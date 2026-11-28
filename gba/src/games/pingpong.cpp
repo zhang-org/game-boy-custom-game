@@ -2332,10 +2332,32 @@ namespace
                     }
 
                     // A good serve: on over the net now.
+                    ball_state from = ball;
                     ball.spin = serve_spin;
                     ball.dip = hitter == PLAYER && last_shot == SHOT_SERVE_FAST && serve_quality_of_last == SERVE_PERFECT ?
                                SERVE_TOPSPIN_DIP : bn::fixed(0);
                     plan_shot(ball, serve_tx, serve_tz, serve_frames);
+
+                    // A serve must stay playable: from a corner, aimed across and curving away (a backspin serve),
+                    // it used to carry on sideways after its bounce to far past where the receiver can reach.
+                    // Then: less curve, and if that isn't enough, aim it a little further in.
+                    for(int attempt = 0; attempt < 6 && ! serve_reachable(); ++attempt)
+                    {
+                        if(attempt < 2 && serve_spin != 0)
+                        {
+                            serve_spin /= 2;
+                        }
+                        else
+                        {
+                            serve_tx = serve_tx * 4 / 5;
+                        }
+
+                        bn::fixed dip = ball.dip;
+                        ball = from;
+                        ball.spin = serve_spin;
+                        ball.dip = dip;
+                        plan_shot(ball, serve_tx, serve_tz, serve_frames);
+                    }
 
                     if(hitter == PLAYER && serve_quality_of_last == SERVE_PERFECT)
                     {
@@ -2434,6 +2456,38 @@ namespace
                     sb::sfx(bn::sound_items::sfx_whoosh);
                 }
             }
+        }
+
+        // Where a serve that has just bounced on the server's side will be when it reaches the receiver: can they
+        // get to it? (After its bounce on the receiver's side, at the receiver's usual depth.)
+        bool serve_reachable() const
+        {
+            ball_state b = ball;
+            bool landed = false;
+            bn::fixed reach_z = hitter == PLAYER ? CPU_HOME_Z : PLAYER_START_Z;
+            bn::fixed limit = hitter == PLAYER ? CPU_X_LIMIT - 6 : PLAYER_X_LIMIT - 4;
+
+            for(int f = 0; f < 200; ++f)
+            {
+                contact c = step_ball(b);
+
+                if(c == C_NET || (c == C_FLOOR && ! landed))
+                {
+                    return true;        // a fault anyway: nothing to fix here
+                }
+
+                if(c == C_TABLE)
+                {
+                    landed = true;
+                }
+
+                if(landed && (c == C_FLOOR || (hitter == PLAYER ? b.z <= reach_z : b.z >= reach_z)))
+                {
+                    return bn::abs(b.x) <= limit;
+                }
+            }
+
+            return true;
         }
 
         // ---- the serve bar (hold A or B; the marker climbs; let go on the white line)
