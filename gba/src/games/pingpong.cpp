@@ -12,13 +12,13 @@
 // sideways while it flies and kicks it sideways when it bounces.
 //
 // How you play:
-//   * Swings are automatic when the ball is in reach. Tap A for a fast drive, tap B for a soft lob,
-//     hold Left/Right while hitting to aim.
-//   * HOLD A (forehand, reaches further right) or B (backhand, reaches further left) to charge a
-//     smash: you move slowly while charging, and LET GO when the ball is in front of you. A full
-//     meter + good timing = PERFECT (hit-stop, flash, shake, big crack).
-//   * Serves bounce on your own side first. Press A (fast serve) or B (spin serve) to toss, then
-//     press again at the top of the toss for a perfect serve.
+//   * Swings are automatic when the ball is in reach (a plain push back; taps of A/B do nothing).
+//   * HOLD A (forehand, reaches further right, aims left) or B (backhand, reaches further left, aims
+//     right) to charge a smash: you move slowly while charging, and LET GO when the ball is in front of
+//     you. Left/Right aim it wider or closer. A full meter + good timing = PERFECT (hit-stop, flash,
+//     shake, big crack).
+//   * Serves bounce on your own side first. HOLD A (topspin, fast) or B (backspin, curves): a marker
+//     climbs a bar and the ball is tossed; let go in the red box for a perfect serve. Left/Right aim.
 //   * The CPU rates every shot you hit (power + how far it must run for the time it has): easy ones
 //     get attacked, hard ones often get a slow high floater back (smash it!), very hard ones make it
 //     miss. Before it hits, it turns its body to the side it will hit to: watch it.
@@ -1052,6 +1052,12 @@ namespace
             cpu->sprite.set_z_order(0);
             cpu->paddle.set_z_order(-2);
             cpu->paddle_side = -1;
+            // A smash you were charging when you picked "Change level" doesn't carry over (in Follow / Random it
+            // came back as a swing at nothing as soon as the drill started).
+            stop_charging();
+            a_hold = b_hold = 0;
+            a_age = b_age = 1000;
+            serve_wait_release = false;
 
             crowd.clear();
             int spot = 0;
@@ -1698,17 +1704,22 @@ namespace
             bn::fixed tx = aim ? bn::fixed(aim * SERVE_AIM_X) : bn::fixed(sb::rand_range(-18, 18));
             me->start_serve_swing();
             bn::fixed hit_x = ball.x, hit_y = ball_screen_y();
+            // A serve is never a PERFECT smash (this used to keep the value from the last point, so after a
+            // PERFECT smash winner your next serve could be "Blocked!" back as if it were that smash).
+            last_perfect = false;
 
-            // First the ball goes down onto your own side ...
+            // First the ball goes down onto your own side (always onto the table: from the edge of the rug the
+            // ball is tossed outside the table, and aiming out wide used to make it miss the table: "Out!") ...
             ball.spin = 0;
+            bn::fixed first_x = clamp(ball.x + (tx - ball.x) / 4, -(TABLE_HALF_W - 4), TABLE_HALF_W - 4);
 
             if(fast && quality == SERVE_PERFECT)
             {
-                plan_shot(ball, ball.x + (tx - ball.x) / 4, SERVE_OWN_BOUNCE_Z, SERVE_PERFECT_HOP_FRAMES, 1);
+                plan_shot(ball, first_x, SERVE_OWN_BOUNCE_Z, SERVE_PERFECT_HOP_FRAMES, 1);
             }
             else
             {
-                plan_shot(ball, ball.x + (tx - ball.x) / 4, SERVE_OWN_BOUNCE_Z, SERVE_FIRST_FRAMES);
+                plan_shot(ball, first_x, SERVE_OWN_BOUNCE_Z, SERVE_FIRST_FRAMES);
             }
 
             // ... then (after that bounce) on to here.
@@ -2432,11 +2443,14 @@ namespace
             serve_marker.set_visible(true);
 
             // The ball is tossed up while the marker climbs, and falls back to paddle height exactly when the
-            // marker reaches the middle of the red box (then keeps falling if you wait).
+            // marker reaches the middle of the red box (then keeps falling if you wait, down to the height of the
+            // table top). It used to fall to 8 below the table top: a late serve was then hit from under the table
+            // and flew up through it, and a late PERFECT topspin serve on Easy (its quick first hop) missed its
+            // bounce on your side and went into the net.
             bn::fixed f = serve_mark / serve_zone_pos;
             ball.x = me->x + 6 * me->serve_dir;
             ball.z = me->z - 3;
-            ball.h = bn::max(bn::fixed(SERVE_PADDLE_HEIGHT) + SERVE_TOSS_HEIGHT * 4 * f * (1 - f), bn::fixed(-8));
+            ball.h = bn::max(bn::fixed(SERVE_PADDLE_HEIGHT) + SERVE_TOSS_HEIGHT * 4 * f * (1 - f), bn::fixed(0));
             ball.vh = 0;
             me->serve_stance = true;
 
@@ -3111,6 +3125,15 @@ namespace
                     a_age = b_age = 1000;
                     a_hold = b_hold = 0;
                     stop_charging();
+
+                    if(serve_aiming)
+                    {
+                        // Paused while holding A/B to serve: that serve is called off (letting go of the button
+                        // in the menu used to serve straight away when it closed). Let go, then hold again.
+                        hide_serve_bar();
+                        serve_wait_release = true;
+                        hint_label.set(-116, 70, "Hold A: topspin  B: backspin", sb::text_color::WHITE);
+                    }
                 }
 
                 if(freeze > 0)
