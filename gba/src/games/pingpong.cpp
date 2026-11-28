@@ -147,6 +147,14 @@ namespace
     // Where a charged shot goes: forehand (A) to the LEFT side of the table, backhand (B) to the RIGHT.
     // Hold the same direction to go wider, the other direction to go closer to the middle.
     constexpr int SMASH_SIDE_X = 26;
+    constexpr int SMASH_WOBBLE_PERFECT = 2;     // a PERFECT smash lands up to this far from where you aimed ...
+    // Off balance: every smash the CPU has to deal with in a rally wears down its dive and its reading of your
+    // wind-up, a step at a time, until the next point: a smash 1 step, a PERFECT one 2, and 1 more when it only
+    // just got there. After TIRED_MAX steps it can't dive or read at all.
+    constexpr int TIRED_MAX = 6;
+    constexpr bn::fixed TIRED_STRETCH = 0.75;   // "only just got there": it needed this much of its time to run
+    constexpr bn::fixed READ_SPEED = 0.4;       // the CPU drifts at this part of its speed while it reads your wind-up
+    constexpr int SMASH_WOBBLE = 8;             // ... any other smash up to this far, always towards the middle
     constexpr int SMASH_WIDE_X = 38;
     constexpr int SMASH_NARROW_X = 12;
     constexpr bn::fixed SMASH_MIN_HEIGHT = 16;  // a charged hit on a ball this high is a SMASH, lower is a power drive
@@ -179,14 +187,15 @@ namespace
     constexpr int SERVE_FIRST_FRAMES = 12;      // flight time from the paddle to that first bounce
     constexpr int SERVE_AIM_X = 30;
     // Fast serve (A): flight frames after the first bounce, and CPU power. [weak, ok, strong, perfect]
-    constexpr int SERVE_FAST_FRAMES[4] = { 46, 40, 34, 18 };
+    constexpr int SERVE_FAST_FRAMES[4] = { 46, 40, 34, 21 };   // (a PERFECT one: SERVE_PERFECT_FRAMES)
     // A plain ball starting low off your side must arc up to clear the net, so plan_shot stretches any fast
     // serve to about 34 frames. A PERFECT topspin serve instead dips (extra pull down while it flies), so it
-    // can be fast and still clear the net. Its first hop onto your side is quick too (SERVE_PERFECT_HOP_FRAMES,
-    // not held back by SHOT_MIN_FRAMES), so it keeps one steady speed, about 2.3-2.4 px/frame the whole way:
-    // a little under a PERFECT smash (2.7) and about twice a strong serve.
+    // can be fast and still clear the net. Its first hop onto your side is quick too (not held back by
+    // SHOT_MIN_FRAMES), so it keeps one steady speed the whole way: about 2.1 px/frame on Medium and Hard,
+    // 1.9 on Easy (a PERFECT smash is about 2.7, a strong serve 1.35). [Easy, Medium, Hard]
     constexpr bn::fixed SERVE_TOPSPIN_DIP = 0.2;
-    constexpr int SERVE_PERFECT_HOP_FRAMES = 10;
+    constexpr int SERVE_PERFECT_FRAMES[3] = { 24, 21, 21 };     // after its bounce on your side
+    constexpr int SERVE_PERFECT_HOP_FRAMES[3] = { 12, 11, 11 }; // the hop onto your side
     constexpr int SERVE_FAST_POWER[4] = { 10, 20, 32, 46 };
     constexpr int SERVE_FAST_DEPTH = -26;
     // Spin serve (B): slower, but curves and kicks sideways after it bounces. [weak, ok, strong, perfect]
@@ -222,15 +231,23 @@ namespace
         int good_serve_floater;     // ... and a strong serve
         int perfect_return;         // % chance it still blocks back one of your PERFECT smashes ...
         int perfect_return_close;   // ... extra % when the smash goes close to where it already stands
-        int perfect_serve_return;   // % chance it gets a PERFECT topspin serve back (as a slow, high lob) when it
-                                    // would otherwise miss it
+        int perfect_serve_return;   // % chance it gets a PERFECT topspin serve back at all ...
+        int perfect_serve_lob;      // ... and then % as a slow, high lob (smash it!) ...
+        int perfect_serve_attack;   // ... % as an attacking shot (the rest: a normal shot)
+        bn::fixed smash_dash;       // it runs this many times faster for your wide smashes (1 = no dive)
+        int smash_save;             // % chance it still gets a (not PERFECT) smash back that it would miss
+        int perfect_spin_return;    // % chance it gets a PERFECT backspin serve back (as a slow lob, diving for it)
+        int read_delay;             // it reads your smash wind-up after you've charged this long (-1: never) ...
+        int read_shift;             // ... and drifts up to this far towards the side the smash will go, slowly
+                                    // (READ_SPEED): the later you start charging, the less far it gets
     };
 
     constexpr cpu_level LEVELS[3] = {
-        //  name      speed react attack weak range miss tell normal attack serve spin% | charge front back  bar   perf str ok | float strong | ret close | serve back
-        { "Easy",   0.95, 12,   14,    50,  26,   82,  30,  58,    46,    58,   0,    30,    10,   3,    0.6,  2,   8,  14,  100, 40,    5,  20,    0 },
-        { "Medium", 1.1,  10,   20,    62,  26,   92,  22,  52,    40,    52,   20,   24,    6,    1,    0.8,  1,   7,  12,  100, 30,    30, 45,    35 },
-        { "Hard",   1.3,  8,    28,    72,  24,   102, 16,  46,    34,    44,   45,   24,    6,    1,    1.05, 1,   5,  10,  85,  20,    45, 40,    75 },
+        //  name      speed react attack weak range miss tell normal attack serve spin% | charge front back  bar   perf str ok | float strong | ret close | perfect serve: back lob attack | dash
+        //                                                                                     (Easy: the same PERFECT window as the others)
+        { "Easy",   0.95, 12,   14,    50,  26,   82,  30,  58,    46,    58,   0,    30,    6,    1,    0.6,  2,   8,  14,  100, 40,    30, 20,    60,  100, 0,   1,   70, 65, -1, 0 },
+        { "Medium", 1.1,  10,   20,    62,  26,   92,  22,  52,    40,    52,   20,   24,    6,    1,    0.8,  1,   7,  12,  100, 30,    35, 45,    70,  80,  0,   1.4, 0, 75, 12, 14 },
+        { "Hard",   1.3,  8,    28,    72,  24,   102, 16,  46,    34,    44,   45,   24,    6,    1,    1.05, 1,   5,  10,  85,  20,    60, 40,    90,  50,  10,  1.5, 0, 85, 4,  22 },
     };
 
     // ---- Training with the ball robot (same Easy / Medium / Hard choice as a match)
@@ -921,7 +938,9 @@ namespace
         int cpu_shot_side = 1;      // which way its shot goes on screen: +1 right (a forehand: its paddle starts on
                                     // the screen-left, its own right hand), -1 left (a backhand). Its wind-up shows it.
         int cpu_reaction = 0;
-        bool cpu_dash = false;      // diving for a PERFECT serve: it runs twice as fast until it hits
+        bool cpu_reading = false;
+        int cpu_tired = 0;          // off-balance steps this rally (see TIRED_MAX)   // drifting towards the side your smash wind-up shows
+        bn::fixed cpu_boost = 1;    // diving for a PERFECT serve or a wide smash: it runs this much faster until it hits
 
         // ---- training with the ball robot (no opponent, no crowd, the basement)
         bool training = false;
@@ -1189,7 +1208,8 @@ namespace
             cpu_target_z = CPU_HOME_Z;
             caught = false;
             ball_hold = 0;
-            cpu_dash = false;
+            cpu_tired = 0;
+            cpu_boost = 1;
             contact_by_cpu = false;
 
             // Follow / Random flow like a rally: the robot's next ball leaves you where you are, still
@@ -1605,7 +1625,12 @@ namespace
             int side = charge_button == 1 ? -1 : 1;
             int aim = aim_input();
             int width = aim == side ? SMASH_WIDE_X : aim == -side ? SMASH_NARROW_X : SMASH_SIDE_X;
-            bn::fixed tx = side * width;
+            // The wobble only ever pulls the smash in towards the middle, never out, and it always lands well
+            // inside the table (a wide smash on Hard could go out).
+            int wobble = perfect ? SMASH_WOBBLE_PERFECT : SMASH_WOBBLE;
+            int x = side * width;
+            x -= (x > 0 ? 1 : x < 0 ? -1 : 0) * sb::rand_range(0, wobble);
+            bn::fixed tx = clamp(bn::fixed(x), -(TABLE_HALF_W - 8), TABLE_HALF_W - 8);
             int slow = high ? SMASH_SLOW_FRAMES : POWER_SLOW_FRAMES;
             int fast = high ? SMASH_FAST_FRAMES : POWER_FAST_FRAMES;
             int frames = slow - (slow - fast) * pct / 100 - (perfect ? PERFECT_FRAMES_BONUS : 0);
@@ -1715,7 +1740,7 @@ namespace
 
             if(fast && quality == SERVE_PERFECT)
             {
-                plan_shot(ball, first_x, SERVE_OWN_BOUNCE_Z, SERVE_PERFECT_HOP_FRAMES, 1);
+                plan_shot(ball, first_x, SERVE_OWN_BOUNCE_Z, SERVE_PERFECT_HOP_FRAMES[g_level_choice], 1);
             }
             else
             {
@@ -1726,7 +1751,8 @@ namespace
             serve_bounce_pending = true;
             serve_tx = tx;
             serve_tz = fast ? SERVE_FAST_DEPTH : SERVE_SPIN_DEPTH;
-            serve_frames = fast ? SERVE_FAST_FRAMES[quality] : SERVE_SPIN_FRAMES[quality];
+            serve_frames = ! fast ? SERVE_SPIN_FRAMES[quality] :
+                           quality == SERVE_PERFECT ? SERVE_PERFECT_FRAMES[g_level_choice] : SERVE_FAST_FRAMES[quality];
             int dir = aim ? aim : (sb::rand_range(0, 1) ? 1 : -1);
             serve_spin = fast ? bn::fixed(0) : SERVE_SPIN_AMOUNT[quality] * dir;
             int power = fast ? SERVE_FAST_POWER[quality] : SERVE_SPIN_POWER[quality];
@@ -1885,7 +1911,7 @@ namespace
             else
             {
                 // Walk back toward the middle, but after a hard shot it needs a moment first.
-                cpu_dash = false;
+                cpu_boost = 1;
                 trail_timer = 0;
                 cpu_target_x = cpu->x / 3;
                 cpu_target_z = CPU_HOME_Z;
@@ -1994,7 +2020,8 @@ namespace
             bn::fixed dist = bn::abs(cpu_target_x - cpu->x) + bn::abs(cpu_target_z - cpu->z) / 2;
             dist = bn::max(dist - (CPU_REACH_X - CPU_HAND_OFFSET), bn::fixed(0));
             int avail = bn::max(frame - level->reaction, 1);
-            bn::fixed run = dist / (level->speed * avail);
+            bool smash = kind == SHOT_SMASH || kind == SHOT_POWER;
+            bn::fixed run = dist / (level->speed * (smash ? dash_now(level->smash_dash) : bn::fixed(1)) * avail);
             int difficulty = power + (run * CPU_RUN_WEIGHT).round_integer() + sb::rand_range(-CPU_JITTER, CPU_JITTER);
 
             // Hard shots: the harder they are, the more likely a slow floater comes back.
@@ -2051,6 +2078,7 @@ namespace
                 if(sb::rand_range(0, 99) < chance)
                 {
                     plan = PLAN_WEAK;
+                    cpu_boost = dash_now(bn::max(level->smash_dash, bn::fixed(1.5)));   // it dives to block it
                 }
             }
             else if(! decided && (difficulty < level->attack_below || (kind == SHOT_LOB && at.h >= SMASH_MIN_HEIGHT)))
@@ -2062,16 +2090,57 @@ namespace
                 plan = PLAN_NORMAL;
             }
 
-            // A PERFECT topspin serve is very fast: on Easy it's an ace, on Medium the CPU sometimes still gets to it
-            // and on Hard most of the time, but only with a slow, high lob (you can smash that). When it goes for
-            // it, it reads it straight away (no reaction time) and dashes, so it can reach the far corner.
+            // Easy: most smashes that aren't PERFECT still come back (as a floater), it dives for them.
+            if(smash && ! last_perfect && plan == PLAN_ERROR && (home_frame >= 0 || any_frame >= 0) &&
+               sb::rand_range(0, 99) < level->smash_save)
+            {
+                plan = PLAN_WEAK;
+                cpu_reaction = 0;
+                cpu_boost = dash_now(2);
+            }
+
+            // A smash out wide: on Medium and Hard it dives for it (runs faster, so it reaches more of them).
+            if(smash && plan != PLAN_ERROR && level->smash_dash > 1 && dist > 12)
+            {
+                cpu_boost = bn::max(cpu_boost, dash_now(level->smash_dash));
+            }
+
+            // Each smash puts it a little more off balance for the rest of the rally.
+            if(smash)
+            {
+                int steps = (last_perfect ? 2 : 1) + (run >= TIRED_STRETCH ? 1 : 0);
+                cpu_tired = bn::min(cpu_tired + steps, TIRED_MAX);
+            }
+
+            // A PERFECT topspin serve is fast: the CPU gets it back 3 times in 5 on Easy, 7 in 10 on Medium and
+            // 9 in 10 on Hard. On Easy always as a slow, high lob (smash it!); higher up it mixes in normal shots,
+            // and on Hard now and then an attack. When it goes for it, it reads it straight away (no reaction
+            // time) and dashes, so it can reach the far corner.
+            // A PERFECT backspin serve curves away: it's an ace about 1 time in 3 on Easy, 1 in 4 on Medium and
+            // less on Hard; otherwise it dives for it and gets a slow lob back.
+            if(kind == SHOT_SERVE_SPIN && serve_quality_of_last == SERVE_PERFECT)
+            {
+                if(sb::rand_range(0, 99) < level->perfect_spin_return)
+                {
+                    plan = PLAN_WEAK;
+                    cpu_reaction = 0;
+                    cpu_boost = 2;
+                }
+                else
+                {
+                    plan = PLAN_ERROR;
+                }
+            }
+
             if(kind == SHOT_SERVE_FAST && serve_quality_of_last == SERVE_PERFECT)
             {
                 if(sb::rand_range(0, 99) < level->perfect_serve_return)
                 {
-                    plan = PLAN_WEAK;
+                    int roll = sb::rand_range(0, 99);
+                    plan = roll < level->perfect_serve_lob ? PLAN_WEAK :
+                           roll < level->perfect_serve_lob + level->perfect_serve_attack ? PLAN_ATTACK : PLAN_NORMAL;
                     cpu_reaction = 0;
-                    cpu_dash = true;        // it dives for it: twice as fast, for this one ball
+                    cpu_boost = 2;          // it dives for it, for this one ball
                 }
                 else
                 {
@@ -2263,10 +2332,32 @@ namespace
                     }
 
                     // A good serve: on over the net now.
+                    ball_state from = ball;
                     ball.spin = serve_spin;
                     ball.dip = hitter == PLAYER && last_shot == SHOT_SERVE_FAST && serve_quality_of_last == SERVE_PERFECT ?
                                SERVE_TOPSPIN_DIP : bn::fixed(0);
                     plan_shot(ball, serve_tx, serve_tz, serve_frames);
+
+                    // A serve must stay playable: from a corner, aimed across and curving away (a backspin serve),
+                    // it used to carry on sideways after its bounce to far past where the receiver can reach.
+                    // Then: less curve, and if that isn't enough, aim it a little further in.
+                    for(int attempt = 0; attempt < 6 && ! serve_reachable(); ++attempt)
+                    {
+                        if(attempt < 2 && serve_spin != 0)
+                        {
+                            serve_spin /= 2;
+                        }
+                        else
+                        {
+                            serve_tx = serve_tx * 4 / 5;
+                        }
+
+                        bn::fixed dip = ball.dip;
+                        ball = from;
+                        ball.spin = serve_spin;
+                        ball.dip = dip;
+                        plan_shot(ball, serve_tx, serve_tz, serve_frames);
+                    }
 
                     if(hitter == PLAYER && serve_quality_of_last == SERVE_PERFECT)
                     {
@@ -2365,6 +2456,38 @@ namespace
                     sb::sfx(bn::sound_items::sfx_whoosh);
                 }
             }
+        }
+
+        // Where a serve that has just bounced on the server's side will be when it reaches the receiver: can they
+        // get to it? (After its bounce on the receiver's side, at the receiver's usual depth.)
+        bool serve_reachable() const
+        {
+            ball_state b = ball;
+            bool landed = false;
+            bn::fixed reach_z = hitter == PLAYER ? CPU_HOME_Z : PLAYER_START_Z;
+            bn::fixed limit = hitter == PLAYER ? CPU_X_LIMIT - 6 : PLAYER_X_LIMIT - 4;
+
+            for(int f = 0; f < 200; ++f)
+            {
+                contact c = step_ball(b);
+
+                if(c == C_NET || (c == C_FLOOR && ! landed))
+                {
+                    return true;        // a fault anyway: nothing to fix here
+                }
+
+                if(c == C_TABLE)
+                {
+                    landed = true;
+                }
+
+                if(landed && (c == C_FLOOR || (hitter == PLAYER ? b.z <= reach_z : b.z >= reach_z)))
+                {
+                    return bn::abs(b.x) <= limit;
+                }
+            }
+
+            return true;
         }
 
         // ---- the serve bar (hold A or B; the marker climbs; let go on the white line)
@@ -2572,6 +2695,36 @@ namespace
             return me->x != old_x || me->z != old_z;
         }
 
+        // How much of its dive / reading the CPU still has this rally (1 fresh .. 0 fully off balance).
+        bn::fixed cpu_fresh() const
+        {
+            return bn::fixed(TIRED_MAX - cpu_tired) / TIRED_MAX;
+        }
+
+        // A dive of `dash` times its speed, worn down by the rally so far.
+        bn::fixed dash_now(bn::fixed dash) const
+        {
+            return 1 + (dash - 1) * cpu_fresh();
+        }
+
+        // Medium and Hard read your smash wind-up, like you read theirs: a forehand (A) goes to your left, a
+        // backhand (B) to your right. Once you've charged a moment it drifts, slowly, towards that side: start
+        // charging late (good timing) and it hardly moves; start too early and it's waiting there.
+        void read_wind_up()
+        {
+            cpu_reading = false;
+
+            if(level->read_delay < 0 || ! charging || charge < level->read_delay || hitter != CPU || point_decided ||
+               st != state::RALLY)
+            {
+                return;
+            }
+
+            int side = charge_button == 1 ? -1 : 1;
+            cpu_target_x = clamp(side * level->read_shift * cpu_fresh(), -CPU_X_LIMIT, CPU_X_LIMIT);
+            cpu_reading = true;     // it only drifts there slowly (see move_cpu)
+        }
+
         bool move_cpu()
         {
             bn::fixed old_x = cpu->x, old_z = cpu->z;
@@ -2582,7 +2735,7 @@ namespace
             }
             else if(! cpu->cheering)
             {
-                bn::fixed speed = cpu_dash ? level->speed * 2 : level->speed;
+                bn::fixed speed = level->speed * (cpu_reading ? READ_SPEED : cpu_boost);
                 cpu->x = approach(cpu->x, cpu_target_x, speed);
                 cpu->z = approach(cpu->z, cpu_target_z, speed);
             }
@@ -2637,6 +2790,7 @@ namespace
             }
 
             update_charge();
+            read_wind_up();
             bool me_moving = move_player();
             bool cpu_moving = move_cpu();
             ++timer;
