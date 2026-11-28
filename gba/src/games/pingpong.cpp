@@ -148,6 +148,7 @@ namespace
     // Hold the same direction to go wider, the other direction to go closer to the middle.
     constexpr int SMASH_SIDE_X = 26;
     constexpr int SMASH_WOBBLE_PERFECT = 2;     // a PERFECT smash lands up to this far from where you aimed ...
+    constexpr bn::fixed READ_SPEED = 0.4;       // the CPU drifts at this part of its speed while it reads your wind-up
     constexpr int SMASH_WOBBLE = 8;             // ... any other smash up to this far, always towards the middle
     constexpr int SMASH_WIDE_X = 38;
     constexpr int SMASH_NARROW_X = 12;
@@ -231,15 +232,16 @@ namespace
         bn::fixed smash_dash;       // it runs this many times faster for your wide smashes (1 = no dive)
         int smash_save;             // % chance it still gets a (not PERFECT) smash back that it would miss
         int read_delay;             // it reads your smash wind-up after you've charged this long (-1: never) ...
-        int read_shift;             // ... and shifts this far towards the side the smash will go (not all the way)
+        int read_shift;             // ... and drifts up to this far towards the side the smash will go, slowly
+                                    // (READ_SPEED): the later you start charging, the less far it gets
     };
 
     constexpr cpu_level LEVELS[3] = {
         //  name      speed react attack weak range miss tell normal attack serve spin% | charge front back  bar   perf str ok | float strong | ret close | perfect serve: back lob attack | dash
         //                                                                                     (Easy: the same PERFECT window as the others)
         { "Easy",   0.95, 12,   14,    50,  26,   82,  30,  58,    46,    58,   0,    30,    6,    1,    0.6,  2,   8,  14,  100, 40,    30, 20,    60,  100, 0,   1,   70, -1, 0 },
-        { "Medium", 1.1,  10,   20,    62,  26,   92,  22,  52,    40,    52,   20,   24,    6,    1,    0.8,  1,   7,  12,  100, 30,    35, 45,    70,  80,  0,   1.4, 0, 14, 10 },
-        { "Hard",   1.3,  8,    28,    72,  24,   102, 16,  46,    34,    44,   45,   24,    6,    1,    1.05, 1,   5,  10,  85,  20,    60, 40,    90,  50,  10,  1.8, 0, 6,  16 },
+        { "Medium", 1.1,  10,   20,    62,  26,   92,  22,  52,    40,    52,   20,   24,    6,    1,    0.8,  1,   7,  12,  100, 30,    35, 45,    70,  80,  0,   1.4, 0, 12, 14 },
+        { "Hard",   1.3,  8,    28,    72,  24,   102, 16,  46,    34,    44,   45,   24,    6,    1,    1.05, 1,   5,  10,  85,  20,    60, 40,    90,  50,  10,  1.8, 0, 4,  22 },
     };
 
     // ---- Training with the ball robot (same Easy / Medium / Hard choice as a match)
@@ -930,6 +932,7 @@ namespace
         int cpu_shot_side = 1;      // which way its shot goes on screen: +1 right (a forehand: its paddle starts on
                                     // the screen-left, its own right hand), -1 left (a backhand). Its wind-up shows it.
         int cpu_reaction = 0;
+        bool cpu_reading = false;   // drifting towards the side your smash wind-up shows
         bn::fixed cpu_boost = 1;    // diving for a PERFECT serve or a wide smash: it runs this much faster until it hits
 
         // ---- training with the ball robot (no opponent, no crowd, the basement)
@@ -2608,10 +2611,12 @@ namespace
         }
 
         // Medium and Hard read your smash wind-up, like you read theirs: a forehand (A) goes to your left, a
-        // backhand (B) to your right. Once you've charged a moment, it shifts part of the way to that side, so
-        // a smash to the far corner is harder, but still on (it never goes all the way).
+        // backhand (B) to your right. Once you've charged a moment it drifts, slowly, towards that side: start
+        // charging late (good timing) and it hardly moves; start too early and it's waiting there.
         void read_wind_up()
         {
+            cpu_reading = false;
+
             if(level->read_delay < 0 || ! charging || charge < level->read_delay || hitter != CPU || point_decided ||
                st != state::RALLY)
             {
@@ -2620,6 +2625,7 @@ namespace
 
             int side = charge_button == 1 ? -1 : 1;
             cpu_target_x = clamp(bn::fixed(side * level->read_shift), -CPU_X_LIMIT, CPU_X_LIMIT);
+            cpu_reading = true;     // it only drifts there slowly (see move_cpu)
         }
 
         bool move_cpu()
@@ -2632,7 +2638,7 @@ namespace
             }
             else if(! cpu->cheering)
             {
-                bn::fixed speed = level->speed * cpu_boost;
+                bn::fixed speed = level->speed * (cpu_reading ? READ_SPEED : cpu_boost);
                 cpu->x = approach(cpu->x, cpu_target_x, speed);
                 cpu->z = approach(cpu->z, cpu_target_z, speed);
             }
