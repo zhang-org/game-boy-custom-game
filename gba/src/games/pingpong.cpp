@@ -148,6 +148,11 @@ namespace
     // Hold the same direction to go wider, the other direction to go closer to the middle.
     constexpr int SMASH_SIDE_X = 26;
     constexpr int SMASH_WOBBLE_PERFECT = 2;     // a PERFECT smash lands up to this far from where you aimed ...
+    // Off balance: every smash the CPU has to deal with in a rally wears down its dive and its reading of your
+    // wind-up, a step at a time, until the next point: a smash 1 step, a PERFECT one 2, and 1 more when it only
+    // just got there. After TIRED_MAX steps it can't dive or read at all.
+    constexpr int TIRED_MAX = 6;
+    constexpr bn::fixed TIRED_STRETCH = 0.75;   // "only just got there": it needed this much of its time to run
     constexpr bn::fixed READ_SPEED = 0.4;       // the CPU drifts at this part of its speed while it reads your wind-up
     constexpr int SMASH_WOBBLE = 8;             // ... any other smash up to this far, always towards the middle
     constexpr int SMASH_WIDE_X = 38;
@@ -933,7 +938,8 @@ namespace
         int cpu_shot_side = 1;      // which way its shot goes on screen: +1 right (a forehand: its paddle starts on
                                     // the screen-left, its own right hand), -1 left (a backhand). Its wind-up shows it.
         int cpu_reaction = 0;
-        bool cpu_reading = false;   // drifting towards the side your smash wind-up shows
+        bool cpu_reading = false;
+        int cpu_tired = 0;          // off-balance steps this rally (see TIRED_MAX)   // drifting towards the side your smash wind-up shows
         bn::fixed cpu_boost = 1;    // diving for a PERFECT serve or a wide smash: it runs this much faster until it hits
 
         // ---- training with the ball robot (no opponent, no crowd, the basement)
@@ -1202,6 +1208,7 @@ namespace
             cpu_target_z = CPU_HOME_Z;
             caught = false;
             ball_hold = 0;
+            cpu_tired = 0;
             cpu_boost = 1;
             contact_by_cpu = false;
 
@@ -2014,7 +2021,7 @@ namespace
             dist = bn::max(dist - (CPU_REACH_X - CPU_HAND_OFFSET), bn::fixed(0));
             int avail = bn::max(frame - level->reaction, 1);
             bool smash = kind == SHOT_SMASH || kind == SHOT_POWER;
-            bn::fixed run = dist / (level->speed * (smash ? level->smash_dash : bn::fixed(1)) * avail);
+            bn::fixed run = dist / (level->speed * (smash ? dash_now(level->smash_dash) : bn::fixed(1)) * avail);
             int difficulty = power + (run * CPU_RUN_WEIGHT).round_integer() + sb::rand_range(-CPU_JITTER, CPU_JITTER);
 
             // Hard shots: the harder they are, the more likely a slow floater comes back.
@@ -2071,7 +2078,7 @@ namespace
                 if(sb::rand_range(0, 99) < chance)
                 {
                     plan = PLAN_WEAK;
-                    cpu_boost = bn::max(level->smash_dash, bn::fixed(1.5));   // it dives to block it
+                    cpu_boost = dash_now(bn::max(level->smash_dash, bn::fixed(1.5)));   // it dives to block it
                 }
             }
             else if(! decided && (difficulty < level->attack_below || (kind == SHOT_LOB && at.h >= SMASH_MIN_HEIGHT)))
@@ -2089,13 +2096,20 @@ namespace
             {
                 plan = PLAN_WEAK;
                 cpu_reaction = 0;
-                cpu_boost = 2;
+                cpu_boost = dash_now(2);
             }
 
             // A smash out wide: on Medium and Hard it dives for it (runs faster, so it reaches more of them).
             if(smash && plan != PLAN_ERROR && level->smash_dash > 1 && dist > 12)
             {
-                cpu_boost = bn::max(cpu_boost, level->smash_dash);
+                cpu_boost = bn::max(cpu_boost, dash_now(level->smash_dash));
+            }
+
+            // Each smash puts it a little more off balance for the rest of the rally.
+            if(smash)
+            {
+                int steps = (last_perfect ? 2 : 1) + (run >= TIRED_STRETCH ? 1 : 0);
+                cpu_tired = bn::min(cpu_tired + steps, TIRED_MAX);
             }
 
             // A PERFECT topspin serve is fast: the CPU gets it back 3 times in 5 on Easy, 7 in 10 on Medium and
@@ -2627,6 +2641,18 @@ namespace
             return me->x != old_x || me->z != old_z;
         }
 
+        // How much of its dive / reading the CPU still has this rally (1 fresh .. 0 fully off balance).
+        bn::fixed cpu_fresh() const
+        {
+            return bn::fixed(TIRED_MAX - cpu_tired) / TIRED_MAX;
+        }
+
+        // A dive of `dash` times its speed, worn down by the rally so far.
+        bn::fixed dash_now(bn::fixed dash) const
+        {
+            return 1 + (dash - 1) * cpu_fresh();
+        }
+
         // Medium and Hard read your smash wind-up, like you read theirs: a forehand (A) goes to your left, a
         // backhand (B) to your right. Once you've charged a moment it drifts, slowly, towards that side: start
         // charging late (good timing) and it hardly moves; start too early and it's waiting there.
@@ -2641,7 +2667,7 @@ namespace
             }
 
             int side = charge_button == 1 ? -1 : 1;
-            cpu_target_x = clamp(bn::fixed(side * level->read_shift), -CPU_X_LIMIT, CPU_X_LIMIT);
+            cpu_target_x = clamp(side * level->read_shift * cpu_fresh(), -CPU_X_LIMIT, CPU_X_LIMIT);
             cpu_reading = true;     // it only drifts there slowly (see move_cpu)
         }
 
