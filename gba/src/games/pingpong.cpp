@@ -230,14 +230,16 @@ namespace
         int perfect_serve_attack;   // ... % as an attacking shot (the rest: a normal shot)
         bn::fixed smash_dash;       // it runs this many times faster for your wide smashes (1 = no dive)
         int smash_save;             // % chance it still gets a (not PERFECT) smash back that it would miss
+        int read_delay;             // it reads your smash wind-up after you've charged this long (-1: never) ...
+        int read_shift;             // ... and shifts this far towards the side the smash will go (not all the way)
     };
 
     constexpr cpu_level LEVELS[3] = {
         //  name      speed react attack weak range miss tell normal attack serve spin% | charge front back  bar   perf str ok | float strong | ret close | perfect serve: back lob attack | dash
         //                                                                                     (Easy: the same PERFECT window as the others)
-        { "Easy",   0.95, 12,   14,    50,  26,   82,  30,  58,    46,    58,   0,    30,    6,    1,    0.6,  2,   8,  14,  100, 40,    30, 20,    60,  100, 0,   1,   70 },
-        { "Medium", 1.1,  10,   20,    62,  26,   92,  22,  52,    40,    52,   20,   24,    6,    1,    0.8,  1,   7,  12,  100, 30,    35, 45,    70,  80,  0,   1.4, 0 },
-        { "Hard",   1.3,  8,    28,    72,  24,   102, 16,  46,    34,    44,   45,   24,    6,    1,    1.05, 1,   5,  10,  85,  20,    60, 40,    90,  50,  10,  1.8, 0 },
+        { "Easy",   0.95, 12,   14,    50,  26,   82,  30,  58,    46,    58,   0,    30,    6,    1,    0.6,  2,   8,  14,  100, 40,    30, 20,    60,  100, 0,   1,   70, -1, 0 },
+        { "Medium", 1.1,  10,   20,    62,  26,   92,  22,  52,    40,    52,   20,   24,    6,    1,    0.8,  1,   7,  12,  100, 30,    35, 45,    70,  80,  0,   1.4, 0, 14, 10 },
+        { "Hard",   1.3,  8,    28,    72,  24,   102, 16,  46,    34,    44,   45,   24,    6,    1,    1.05, 1,   5,  10,  85,  20,    60, 40,    90,  50,  10,  1.8, 0, 6,  16 },
     };
 
     // ---- Training with the ball robot (same Easy / Medium / Hard choice as a match)
@@ -2605,6 +2607,21 @@ namespace
             return me->x != old_x || me->z != old_z;
         }
 
+        // Medium and Hard read your smash wind-up, like you read theirs: a forehand (A) goes to your left, a
+        // backhand (B) to your right. Once you've charged a moment, it shifts part of the way to that side, so
+        // a smash to the far corner is harder, but still on (it never goes all the way).
+        void read_wind_up()
+        {
+            if(level->read_delay < 0 || ! charging || charge < level->read_delay || hitter != CPU || point_decided ||
+               st != state::RALLY)
+            {
+                return;
+            }
+
+            int side = charge_button == 1 ? -1 : 1;
+            cpu_target_x = clamp(bn::fixed(side * level->read_shift), -CPU_X_LIMIT, CPU_X_LIMIT);
+        }
+
         bool move_cpu()
         {
             bn::fixed old_x = cpu->x, old_z = cpu->z;
@@ -2670,6 +2687,7 @@ namespace
             }
 
             update_charge();
+            read_wind_up();
             bool me_moving = move_player();
             bool cpu_moving = move_cpu();
             ++timer;
