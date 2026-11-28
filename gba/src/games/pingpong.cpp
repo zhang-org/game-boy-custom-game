@@ -148,7 +148,7 @@ namespace
     // Hold the same direction to go wider, the other direction to go closer to the middle.
     constexpr int SMASH_SIDE_X = 26;
     constexpr int SMASH_WOBBLE_PERFECT = 2;     // a PERFECT smash lands up to this far from where you aimed ...
-    constexpr int SMASH_WOBBLE = 8;             // ... any other smash up to this far (but always on the table)
+    constexpr int SMASH_WOBBLE = 8;             // ... any other smash up to this far, always towards the middle
     constexpr int SMASH_WIDE_X = 38;
     constexpr int SMASH_NARROW_X = 12;
     constexpr bn::fixed SMASH_MIN_HEIGHT = 16;  // a charged hit on a ball this high is a SMASH, lower is a power drive
@@ -1610,9 +1610,12 @@ namespace
             int side = charge_button == 1 ? -1 : 1;
             int aim = aim_input();
             int width = aim == side ? SMASH_WIDE_X : aim == -side ? SMASH_NARROW_X : SMASH_SIDE_X;
+            // The wobble only ever pulls the smash in towards the middle, never out, and it always lands well
+            // inside the table (a wide smash on Hard could go out).
             int wobble = perfect ? SMASH_WOBBLE_PERFECT : SMASH_WOBBLE;
-            bn::fixed tx = clamp(bn::fixed(side * width + sb::rand_range(-wobble, wobble)),
-                                 -(TABLE_HALF_W - 3), TABLE_HALF_W - 3);
+            int x = side * width;
+            x -= (x > 0 ? 1 : x < 0 ? -1 : 0) * sb::rand_range(0, wobble);
+            bn::fixed tx = clamp(bn::fixed(x), -(TABLE_HALF_W - 8), TABLE_HALF_W - 8);
             int slow = high ? SMASH_SLOW_FRAMES : POWER_SLOW_FRAMES;
             int fast = high ? SMASH_FAST_FRAMES : POWER_FAST_FRAMES;
             int frames = slow - (slow - fast) * pct / 100 - (perfect ? PERFECT_FRAMES_BONUS : 0);
