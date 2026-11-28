@@ -2004,6 +2004,12 @@ namespace
                 }
             }
 
+            // Too hard: it misses (or hits it out). Hard: a slow floater. Otherwise (below) it attacks easy balls
+            // and plays a normal shot on the rest. (These used to be overwritten by the attack / normal choice, so
+            // the CPU never missed or floated on purpose.)
+            bool decided = true;
+            plan = PLAN_NORMAL;
+
             if(home_frame < 0 && any_frame < 0)
             {
                 plan = PLAN_ERROR;
@@ -2020,6 +2026,10 @@ namespace
             {
                 plan = PLAN_WEAK;   // a serve close to an ace: it just gets it back
             }
+            else
+            {
+                decided = false;
+            }
 
             // A PERFECT smash usually wins the point, but it can be blocked back, especially when it goes
             // right at the CPU (it hardly has to move).
@@ -2032,19 +2042,18 @@ namespace
                     plan = PLAN_WEAK;
                 }
             }
-            else if(difficulty < level->attack_below || (kind == SHOT_LOB && at.h >= SMASH_MIN_HEIGHT))
+            else if(! decided && (difficulty < level->attack_below || (kind == SHOT_LOB && at.h >= SMASH_MIN_HEIGHT)))
             {
                 plan = PLAN_ATTACK;
             }
-            else
+            else if(! decided)
             {
                 plan = PLAN_NORMAL;
             }
 
             // A PERFECT topspin serve is very fast: on Easy it's an ace, on Medium the CPU sometimes still gets to it
             // and on Hard most of the time, but only with a slow, high lob (you can smash that). When it goes for
-            // it, it reads it straight away (no reaction time) and dashes, so it can reach the far corner. (This comes last:
-            // the choice above always ends in an attack or a normal shot.)
+            // it, it reads it straight away (no reaction time) and dashes, so it can reach the far corner.
             if(kind == SHOT_SERVE_FAST && serve_quality_of_last == SERVE_PERFECT)
             {
                 if(sb::rand_range(0, 99) < level->perfect_serve_return)
