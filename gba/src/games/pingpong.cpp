@@ -231,6 +231,7 @@ namespace
         int perfect_serve_attack;   // ... % as an attacking shot (the rest: a normal shot)
         bn::fixed smash_dash;       // it runs this many times faster for your wide smashes (1 = no dive)
         int smash_save;             // % chance it still gets a (not PERFECT) smash back that it would miss
+        int perfect_spin_return;    // % chance it gets a PERFECT backspin serve back (as a slow lob, diving for it)
         int read_delay;             // it reads your smash wind-up after you've charged this long (-1: never) ...
         int read_shift;             // ... and drifts up to this far towards the side the smash will go, slowly
                                     // (READ_SPEED): the later you start charging, the less far it gets
@@ -239,9 +240,9 @@ namespace
     constexpr cpu_level LEVELS[3] = {
         //  name      speed react attack weak range miss tell normal attack serve spin% | charge front back  bar   perf str ok | float strong | ret close | perfect serve: back lob attack | dash
         //                                                                                     (Easy: the same PERFECT window as the others)
-        { "Easy",   0.95, 12,   14,    50,  26,   82,  30,  58,    46,    58,   0,    30,    6,    1,    0.6,  2,   8,  14,  100, 40,    30, 20,    60,  100, 0,   1,   70, -1, 0 },
-        { "Medium", 1.1,  10,   20,    62,  26,   92,  22,  52,    40,    52,   20,   24,    6,    1,    0.8,  1,   7,  12,  100, 30,    35, 45,    70,  80,  0,   1.4, 0, 12, 14 },
-        { "Hard",   1.3,  8,    28,    72,  24,   102, 16,  46,    34,    44,   45,   24,    6,    1,    1.05, 1,   5,  10,  85,  20,    60, 40,    90,  50,  10,  1.8, 0, 4,  22 },
+        { "Easy",   0.95, 12,   14,    50,  26,   82,  30,  58,    46,    58,   0,    30,    6,    1,    0.6,  2,   8,  14,  100, 40,    30, 20,    60,  100, 0,   1,   70, 65, -1, 0 },
+        { "Medium", 1.1,  10,   20,    62,  26,   92,  22,  52,    40,    52,   20,   24,    6,    1,    0.8,  1,   7,  12,  100, 30,    35, 45,    70,  80,  0,   1.4, 0, 75, 12, 14 },
+        { "Hard",   1.3,  8,    28,    72,  24,   102, 16,  46,    34,    44,   45,   24,    6,    1,    1.05, 1,   5,  10,  85,  20,    60, 40,    90,  50,  10,  1.5, 0, 85, 4,  22 },
     };
 
     // ---- Training with the ball robot (same Easy / Medium / Hard choice as a match)
@@ -2101,6 +2102,22 @@ namespace
             // 9 in 10 on Hard. On Easy always as a slow, high lob (smash it!); higher up it mixes in normal shots,
             // and on Hard now and then an attack. When it goes for it, it reads it straight away (no reaction
             // time) and dashes, so it can reach the far corner.
+            // A PERFECT backspin serve curves away: it's an ace about 1 time in 3 on Easy, 1 in 4 on Medium and
+            // less on Hard; otherwise it dives for it and gets a slow lob back.
+            if(kind == SHOT_SERVE_SPIN && serve_quality_of_last == SERVE_PERFECT)
+            {
+                if(sb::rand_range(0, 99) < level->perfect_spin_return)
+                {
+                    plan = PLAN_WEAK;
+                    cpu_reaction = 0;
+                    cpu_boost = 2;
+                }
+                else
+                {
+                    plan = PLAN_ERROR;
+                }
+            }
+
             if(kind == SHOT_SERVE_FAST && serve_quality_of_last == SERVE_PERFECT)
             {
                 if(sb::rand_range(0, 99) < level->perfect_serve_return)
