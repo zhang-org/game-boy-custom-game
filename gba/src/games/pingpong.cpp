@@ -229,13 +229,15 @@ namespace
         int perfect_serve_lob;      // ... and then % as a slow, high lob (smash it!) ...
         int perfect_serve_attack;   // ... % as an attacking shot (the rest: a normal shot)
         bn::fixed smash_dash;       // it runs this many times faster for your wide smashes (1 = no dive)
+        int smash_save;             // % chance it still gets a (not PERFECT) smash back that it would miss
     };
 
     constexpr cpu_level LEVELS[3] = {
         //  name      speed react attack weak range miss tell normal attack serve spin% | charge front back  bar   perf str ok | float strong | ret close | perfect serve: back lob attack | dash
-        { "Easy",   0.95, 12,   14,    50,  26,   82,  30,  58,    46,    58,   0,    30,    10,   3,    0.6,  2,   8,  14,  100, 40,    5,  20,    60,  100, 0,   1 },
-        { "Medium", 1.1,  10,   20,    62,  26,   92,  22,  52,    40,    52,   20,   24,    6,    1,    0.8,  1,   7,  12,  100, 30,    35, 45,    70,  80,  0,   1.4 },
-        { "Hard",   1.3,  8,    28,    72,  24,   102, 16,  46,    34,    44,   45,   24,    6,    1,    1.05, 1,   5,  10,  85,  20,    60, 40,    90,  50,  10,  1.8 },
+        //                                                                                     (Easy: the same PERFECT window as the others)
+        { "Easy",   0.95, 12,   14,    50,  26,   82,  30,  58,    46,    58,   0,    30,    6,    1,    0.6,  2,   8,  14,  100, 40,    30, 20,    60,  100, 0,   1,   70 },
+        { "Medium", 1.1,  10,   20,    62,  26,   92,  22,  52,    40,    52,   20,   24,    6,    1,    0.8,  1,   7,  12,  100, 30,    35, 45,    70,  80,  0,   1.4, 0 },
+        { "Hard",   1.3,  8,    28,    72,  24,   102, 16,  46,    34,    44,   45,   24,    6,    1,    1.05, 1,   5,  10,  85,  20,    60, 40,    90,  50,  10,  1.8, 0 },
     };
 
     // ---- Training with the ball robot (same Easy / Medium / Hard choice as a match)
@@ -2063,6 +2065,7 @@ namespace
                 if(sb::rand_range(0, 99) < chance)
                 {
                     plan = PLAN_WEAK;
+                    cpu_boost = bn::max(level->smash_dash, bn::fixed(1.5));   // it dives to block it
                 }
             }
             else if(! decided && (difficulty < level->attack_below || (kind == SHOT_LOB && at.h >= SMASH_MIN_HEIGHT)))
@@ -2074,10 +2077,19 @@ namespace
                 plan = PLAN_NORMAL;
             }
 
+            // Easy: most smashes that aren't PERFECT still come back (as a floater), it dives for them.
+            if(smash && ! last_perfect && plan == PLAN_ERROR && (home_frame >= 0 || any_frame >= 0) &&
+               sb::rand_range(0, 99) < level->smash_save)
+            {
+                plan = PLAN_WEAK;
+                cpu_reaction = 0;
+                cpu_boost = 2;
+            }
+
             // A smash out wide: on Medium and Hard it dives for it (runs faster, so it reaches more of them).
             if(smash && plan != PLAN_ERROR && level->smash_dash > 1 && dist > 12)
             {
-                cpu_boost = level->smash_dash;
+                cpu_boost = bn::max(cpu_boost, level->smash_dash);
             }
 
             // A PERFECT topspin serve is fast: the CPU gets it back 3 times in 5 on Easy, 7 in 10 on Medium and
