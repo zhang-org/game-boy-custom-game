@@ -40,10 +40,12 @@ HAIR = {  # (base, shade, light)
 }
 
 # name, skin, hair colour, hair style, coat, pants, accent (scarf/hat), extras
-# Extras: glasses (or thin_glasses: thinner from the side), a hat (beanie, santa, cap, earmuffs, bow), "open_jacket" (an open hooded jacket over a
+# Extras: glasses (or thin_glasses: thinner from the side, or browline: a red-brown bar on top and gold rims),
+# "white_sneakers", "windbreaker" (a zipped jacket with a stand-up collar, no scarf), "patch" (a yellow badge on the chest), a hat (beanie, santa, cap, earmuffs, bow), "open_jacket" (an open hooded jacket over a
 # t-shirt in the accent colour, no scarf) and "sneakers" (grey sneakers instead of brown boots).
 CHARACTERS = [
-    ("Adam",    "fair",   "black",     "spiky",    "#d83838", "#384878", "#30a050", ["glasses"]),
+    ("Adam",    "fair",   "black",     "parted",   "#5078c8", "#4c4038", "#e0b440", ["windbreaker", "patch",
+                                                                                     "white_sneakers"]),
     ("Charly",  "fair",   "jet",       "undercut", "#404050", "#302c38", "#e8e4d4", ["thin_glasses", "open_jacket",
                                                                                      "sneakers"]),
     ("Billy",   "light",  "brown",     "short",    "#3870d0", "#505058", "#e04040", ["cap"]),
@@ -260,6 +262,63 @@ HAIR_MASKS["undercut"] = {
                  "..HHH...........",
                  "...HH..........."]),
 }
+# A full, fluffy fringe down to the eyebrows (the ears show).
+HAIR_MASKS["fringe"] = {
+    "down": (6, ["....hhhhhhhh....",
+                 "...hhhLLhhhhh...",
+                 "..hhhLhhhhhhhh..",
+                 "..hhhhhhhhhhhh..",
+                 "..hhhhhhhhhhhh..",
+                 "..hhhhhhhhhhhh..",
+                 "..hhH.hhH.hhHh..",
+                 "..h..........h..",
+                 "..H..........H.."]),
+    "up": (6, ["....hhhhhhhh....",
+               "...hhhLLhhhhh...",
+               "..hhhLhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..HhhhhhhhhhhH..",
+               "...HHhHHhHHhH..."]),
+    "side": (6, ["....hhhhhhh.....",
+                 "...hhLLhhhhhh...",
+                 "..hhLhhhhhhhhh..",
+                 "..hhhhhhhhhhhh..",
+                 "..hhhhhhhhhhh...",
+                 "..hhhhhhhhhhh...",
+                 "..hhhhhhhhHhH...",
+                 "..hhhhhH........",
+                 "..hhhhH.........",
+                 "..hhhH..........",
+                 "...HH..........."]),
+}
+# A fluffy fringe parted in the middle: the forehead shows between the two sides.
+HAIR_MASKS["parted"] = {
+    "down": (6, ["....hhhhhhhh....",
+                 "...hhhLLhhhhh...",
+                 "..hhhLhhhLhhhh..",
+                 "..hhhhhhhhhhhh..",
+                 "..hhhhhH.hhhhh..",
+                 "..hhhhH...hhhh..",
+                 "..hhhH.....Hhh..",
+                 "..hH........Hh..",
+                 "..H..........H.."]),
+    "up": HAIR_MASKS["fringe"]["up"],
+    "side": (6, ["....hhhhhhh.....",
+                 "...hhLLhhhhhh...",
+                 "..hhLhhhhhhhhh..",
+                 "..hhhhhhhhhhhhh.",
+                 "..hhhhhhhhhhhhh.",
+                 "..hhhhhhhhhhhh..",
+                 "..hhhhhhHhHhHH..",
+                 "..hhhhH.H.......",           # the sideburn in front of the ear
+                 "..hhhh..........",
+                 "..hhhH..........",
+                 "..HHH..........."]),
+}
 # Pigtail/ponytail hair ties use the accent colour ('a' rows above).
 
 HATS = {
@@ -383,7 +442,11 @@ class Pal:
         if "open_jacket" in extras:
             self.open_jacket = True
             self.accent_s = shade(accent, 0.82)
-        if "sneakers" in extras:
+        self.windbreaker = "windbreaker" in extras
+        self.patch = "patch" in extras
+        if "white_sneakers" in extras:
+            self.boots = rgb("#e0e0ec")
+        elif "sneakers" in extras:
             self.boots = rgb("#a0a4b0")
 
 
@@ -415,7 +478,25 @@ def head_side(c, p, dy=0):
     c.set(11, 16 + dy, BLUSH)
 
 
+def windbreaker_front(c, p, dy=0, arms=True, arm_swing=0):
+    c.rect(4, 19 + dy, 8, 7, p.coat)
+    c.rect(10, 20 + dy, 2, 6, p.coat_s)
+    c.rect(8, 20 + dy, 1, 6, p.coat_s)            # the zip
+    c.rect(5, 19 + dy, 6, 1, p.coat_s)            # the stand-up collar ...
+    c.rect(7, 19 + dy, 2, 1, p.hair_s)            # ... with its dark lining
+    if p.patch:
+        c.rect(9, 21 + dy, 2, 2, GOLD)
+    if arms:
+        for side, x in ((-1, 3), (1, 12)):
+            off = arm_swing * side
+            c.rect(x, 20 + dy + max(0, off), 1, 5, p.coat_s if x == 12 else p.coat)
+            c.set(x, 25 + dy + max(0, off), p.skin)
+
+
 def torso_front(c, p, dy=0, arms=True, arm_swing=0):
+    if p.windbreaker:
+        windbreaker_front(c, p, dy, arms, arm_swing)
+        return
     if p.open_jacket:
         jacket_front(c, p, dy, arms, arm_swing)
         return
@@ -468,7 +549,9 @@ def torso_back(c, p, dy=0, arm_swing=0):
     c.rect(4, 19 + dy, 8, 7, p.coat)
     c.rect(4, 20 + dy, 2, 6, p.coat_s)
     c.rect(4, 25 + dy, 8, 1, p.coat_s)
-    if p.open_jacket:                            # the hood hangs down the back
+    if p.windbreaker:                            # the collar
+        c.rect(5, 19 + dy, 6, 1, p.coat_s)
+    elif p.open_jacket:                          # the hood hangs down the back
         c.rect(5, 19 + dy, 6, 3, p.coat_s)
         c.rect(6, 22 + dy, 4, 1, p.coat_s)
     else:
@@ -486,7 +569,11 @@ def head_back(c, p, dy=0):
 def torso_side(c, p, dy=0, arm=0):
     c.rect(5, 19 + dy, 6, 7, p.coat)
     c.rect(5, 25 + dy, 6, 1, p.coat_s)
-    if p.open_jacket:
+    if p.windbreaker:
+        c.rect(8, 19 + dy, 3, 1, p.coat_s)       # the collar
+        if p.patch:
+            c.set(9, 21 + dy, GOLD)
+    elif p.open_jacket:
         c.rect(10, 20 + dy, 1, 5, p.accent)      # the t-shirt shows at the open front
         c.rect(4, 19 + dy, 3, 3, p.coat_s)       # the hood behind the neck
     else:
@@ -564,6 +651,27 @@ def glasses_side(c, dy=0):
     c.rect(5, 14 + dy, 4, 1, OUTLINE)
 
 
+BROW = rgb("#843828")
+GOLD = rgb("#e0b440")      # the patch
+RIM = rgb("#c8a868")       # thin gold metal
+
+
+def browline_front(c, dy=0):
+    for x0 in (4, 9):
+        c.rect(x0, 13 + dy, 3, 1, BROW)
+        c.set(x0, 14 + dy, RIM)
+        c.set(x0 + 2, 14 + dy, RIM)
+        c.set(x0 + 1, 14 + dy, OUTLINE)            # the eye
+        c.set(x0 + 1, 15 + dy, OUTLINE)
+    c.rect(7, 14 + dy, 2, 1, RIM)                  # the bridge
+
+
+def browline_side(c, dy=0):
+    c.rect(7, 13 + dy, 4, 1, RIM)                  # the arm back to the ear
+    c.rect(11, 13 + dy, 2, 1, BROW)                # the lens edge-on: brown on top, gold below
+    c.set(12, 14 + dy, RIM)
+
+
 def thin_glasses_side(c, dy=0):
     # The lens seen edge-on, a pixel in front of the eye (so the eye still shows), and the arm back to the ear.
     c.rect(12, 13 + dy, 1, 3, OUTLINE)
@@ -584,7 +692,12 @@ def draw_head(c, p, view, style, extras, dy=0, mouth=False):
     if hats and hats[0] in ("beanie", "santa", "cap") and style == "spiky":
         mask = HAIR_MASKS["short"][view]
     apply_mask(c, mask, hair_leg, dy=dy)
-    if "glasses" in extras or "thin_glasses" in extras:
+    if "browline" in extras:
+        if view == "down":
+            browline_front(c, dy)
+        elif view == "side":
+            browline_side(c, dy)
+    elif "glasses" in extras or "thin_glasses" in extras:
         if view == "down":
             glasses_front(c, dy)
         elif view == "side":
