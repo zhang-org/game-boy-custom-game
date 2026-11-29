@@ -65,19 +65,19 @@ namespace
     constexpr int PLAYER_X = -56;                  // screen x of the reindeer (fixed; the world scrolls past)
     constexpr int CEILING_Y = -70;                 // reindeer can't fly higher than this (no penalty, it just stops)
     constexpr int GROUND_Y = 72;                   // screen y of the snowy rooftops: sinking into them = game over
-    constexpr int ROOF_GRACE = 3;                  // ... but only this many px past the top of the snow
+    constexpr int ROOF_GRACE = 4;                  // ... but only this many px past the top of the snow
     constexpr int GROUND_SHIFT = 14;               // the rooftops and skyline are drawn this much lower than in the art
     constexpr int LOWEST_CHIMNEY_TOP = 60;         // a chimney's top is never lower than this (well above the roofs)
     // "Zoomed out": the reindeer and rider are drawn smaller, so there is more room to fly up and down.
     constexpr bn::fixed PLAYER_SCALE = 0.8;
 
     // Grace hitbox around the reindeer's centre (smaller than the art, so near misses count as misses)
-    constexpr int HIT_HALF_W = 5;                  // pixels left/right of centre
-    constexpr int HIT_TOP = 9;                     // pixels above centre (the rider's hat can poke into clouds)
-    constexpr int HIT_BOTTOM = 3;                  // pixels below centre (hooves can dip into chimney snow)
-    constexpr int OBSTACLE_HALF_W = 10;            // collision half width of chimneys and clouds (art is 12-15)
-    constexpr int CORNER_W = 4;                    // the chimney top's corners are rounded: this close to its side ...
-    constexpr int CORNER_DIP = 3;                  // ... you can dip this much lower without hitting it
+    constexpr int HIT_HALF_W = 4;                  // pixels left/right of centre
+    constexpr int HIT_TOP = 7;                     // pixels above centre (the rider's hat can poke into clouds)
+    constexpr int HIT_BOTTOM = 2;                  // pixels below centre (hooves can dip into chimney snow)
+    constexpr int OBSTACLE_HALF_W = 9;             // collision half width of chimneys and clouds (art is 12-15)
+    constexpr int CORNER_W = 5;                    // the chimney top's corners are rounded: this close to its side ...
+    constexpr int CORNER_DIP = 4;                  // ... you can dip this much lower without hitting it
 
     // Scrolling and obstacles: it starts brisk and keeps getting faster, with tighter gaps
     constexpr bn::fixed START_SCROLL = 1.25;       // pixels/frame the world moves at the start: higher = harder
