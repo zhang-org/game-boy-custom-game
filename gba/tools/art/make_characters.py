@@ -31,6 +31,7 @@ SKIN = {  # (base, shade)
 }
 HAIR = {  # (base, shade, light)
     "black": ("#383040", "#201828", "#686078"),
+    "jet": ("#24202c", "#18141c", "#484458"),
     "darkbrown": ("#583828", "#382018", "#806048"),
     "brown": ("#885830", "#603818", "#b08050"),
     "auburn": ("#b84828", "#802818", "#e07850"),
@@ -39,9 +40,12 @@ HAIR = {  # (base, shade, light)
 }
 
 # name, skin, hair colour, hair style, coat, pants, accent (scarf/hat), extras
+# Extras: glasses (or thin_glasses: thinner from the side), a hat (beanie, santa, cap, earmuffs, bow), "open_jacket" (an open hooded jacket over a
+# t-shirt in the accent colour, no scarf) and "sneakers" (grey sneakers instead of brown boots).
 CHARACTERS = [
     ("Adam",    "fair",   "black",     "spiky",    "#d83838", "#384878", "#30a050", ["glasses"]),
-    ("Charly",  "fair",   "black",     "short",    "#38a048", "#484050", "#3870d8", ["beanie"]),
+    ("Charly",  "fair",   "jet",       "undercut", "#404050", "#302c38", "#e8e4d4", ["thin_glasses", "open_jacket",
+                                                                                     "sneakers"]),
     ("Billy",   "light",  "brown",     "short",    "#3870d0", "#505058", "#e04040", ["cap"]),
     ("Bo",      "light",  "blonde",    "bowl",     "#f08828", "#386090", "#f8f8f8", []),
     ("Cherry",  "light",  "auburn",    "long",     "#f080b0", "#584868", "#e03050", ["bow"]),
@@ -227,6 +231,35 @@ HAIR_MASKS["spiky"] = {
     "up": _prepend(HAIR_MASKS["short"]["up"], ["....h..h..h.....", "....hh.hh.hh...."]),
     "side": _prepend(HAIR_MASKS["short"]["side"], ["..h..h..h.......", "..hh.hh.hh......"]),
 }
+# Short sides that go straight up from the sides of the head, flat on top (no poof).
+HAIR_MASKS["undercut"] = {
+    "down": (6, ["....hhhhhhhh....",
+                 "...hhhLLhhhhh...",
+                 "...hhLhhhhhhh...",
+                 "...hhhhhhhhhh...",
+                 "...HhhHhhhhhH...",
+                 "...H........H..."]),
+    "up": (6, ["....hhhhhhhh....",
+               "...hhhLLhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...HHHHHHHHHH...",
+               "...HHHHHHHHHH...",
+               "...HHHHHHHHHH...",
+               "....HHHHHHHH...."]),
+    "side": (6, ["....hhhhhhh.....",
+                 "...hhLLhhhhh....",
+                 "..hhLLhhhhhhh...",
+                 "..hhLhhhhhhhhh..",
+                 "..hhhhhhhhhhhh..",
+                 "..hhhhhhhHhHhh..",
+                 "..hhhhHH........",
+                 "..HHHH..........",
+                 "..HHH...........",
+                 "...HH..........."]),
+}
 # Pigtail/ponytail hair ties use the accent colour ('a' rows above).
 
 HATS = {
@@ -337,7 +370,7 @@ def apply_mask(c, mask, legend, dx=0, dy=0):
 
 # ----------------------------------------------------------------------------- bodies
 class Pal:
-    def __init__(self, skin, hair, coat, pants, accent):
+    def __init__(self, skin, hair, coat, pants, accent, extras=()):
         self.skin, self.skin_s = rgb(SKIN[skin][0]), rgb(SKIN[skin][1])
         self.hair, self.hair_s, self.hair_l = (rgb(v) for v in HAIR[hair])
         self.coat, self.coat_s = rgb(coat), shade(coat)
@@ -346,6 +379,12 @@ class Pal:
         self.accent, self.accent_s = rgb(accent), shade(accent)
         if self.accent == WHITE:
             self.accent_s = rgb("#c8d0e0")
+        self.open_jacket = False
+        if "open_jacket" in extras:
+            self.open_jacket = True
+            self.accent_s = shade(accent, 0.82)
+        if "sneakers" in extras:
+            self.boots = rgb("#a0a4b0")
 
 
 def head_front(c, p, dy=0):
@@ -377,6 +416,9 @@ def head_side(c, p, dy=0):
 
 
 def torso_front(c, p, dy=0, arms=True, arm_swing=0):
+    if p.open_jacket:
+        jacket_front(c, p, dy, arms, arm_swing)
+        return
     c.rect(4, 19 + dy, 8, 7, p.coat)
     c.rect(10, 20 + dy, 2, 6, p.coat_s)
     c.rect(4, 25 + dy, 8, 1, p.coat_s)
@@ -388,6 +430,24 @@ def torso_front(c, p, dy=0, arms=True, arm_swing=0):
     c.rect(4, 20 + dy, 8, 1, p.accent_s)
     c.rect(9, 21 + dy, 2, 2, p.accent)
     c.set(10, 22 + dy, p.accent_s)
+    if arms:
+        for side, x in ((-1, 3), (1, 12)):
+            off = arm_swing * side
+            c.rect(x, 20 + dy + max(0, off), 1, 5, p.coat_s if x == 12 else p.coat)
+            c.set(x, 25 + dy + max(0, off), p.skin)
+
+
+def jacket_front(c, p, dy=0, arms=True, arm_swing=0):
+    c.rect(4, 19 + dy, 8, 7, p.coat)
+    c.rect(10, 20 + dy, 2, 6, p.coat_s)
+    c.rect(6, 20 + dy, 4, 6, p.accent)           # the t-shirt
+    c.rect(9, 21 + dy, 1, 5, p.accent_s)
+    c.rect(6, 21 + dy, 1, 2, p.accent_s)         # its pocket
+    c.rect(5, 20 + dy, 1, 6, p.coat_s)           # the jacket's open edges
+    c.rect(10, 20 + dy, 1, 6, p.coat)
+    c.rect(4, 19 + dy, 8, 1, p.coat_s)           # the hood around the neck
+    c.set(4, 20 + dy, p.coat_s)
+    c.set(11, 20 + dy, p.coat_s)
     if arms:
         for side, x in ((-1, 3), (1, 12)):
             off = arm_swing * side
@@ -408,7 +468,11 @@ def torso_back(c, p, dy=0, arm_swing=0):
     c.rect(4, 19 + dy, 8, 7, p.coat)
     c.rect(4, 20 + dy, 2, 6, p.coat_s)
     c.rect(4, 25 + dy, 8, 1, p.coat_s)
-    c.rect(4, 19 + dy, 8, 1, p.accent)
+    if p.open_jacket:                            # the hood hangs down the back
+        c.rect(5, 19 + dy, 6, 3, p.coat_s)
+        c.rect(6, 22 + dy, 4, 1, p.coat_s)
+    else:
+        c.rect(4, 19 + dy, 8, 1, p.accent)
     for side, x in ((-1, 3), (1, 12)):
         off = arm_swing * side
         c.rect(x, 20 + dy + max(0, off), 1, 5, p.coat_s if x == 3 else p.coat)
@@ -422,9 +486,13 @@ def head_back(c, p, dy=0):
 def torso_side(c, p, dy=0, arm=0):
     c.rect(5, 19 + dy, 6, 7, p.coat)
     c.rect(5, 25 + dy, 6, 1, p.coat_s)
-    c.rect(5, 19 + dy, 6, 2, p.accent)
-    c.rect(5, 20 + dy, 6, 1, p.accent_s)
-    c.rect(4, 21 + dy, 2, 2, p.accent)  # scarf tail behind
+    if p.open_jacket:
+        c.rect(10, 20 + dy, 1, 5, p.accent)      # the t-shirt shows at the open front
+        c.rect(4, 19 + dy, 3, 3, p.coat_s)       # the hood behind the neck
+    else:
+        c.rect(5, 19 + dy, 6, 2, p.accent)
+        c.rect(5, 20 + dy, 6, 1, p.accent_s)
+        c.rect(4, 21 + dy, 2, 2, p.accent)  # scarf tail behind
     # arm: 0 down, 1 forward, -1 back
     if arm == 0:
         c.rect(7, 21 + dy, 2, 4, p.coat_s)
@@ -496,6 +564,12 @@ def glasses_side(c, dy=0):
     c.rect(5, 14 + dy, 4, 1, OUTLINE)
 
 
+def thin_glasses_side(c, dy=0):
+    # The lens seen edge-on, a pixel in front of the eye (so the eye still shows), and the arm back to the ear.
+    c.rect(12, 13 + dy, 1, 3, OUTLINE)
+    c.rect(6, 13 + dy, 6, 1, OUTLINE)
+
+
 def draw_head(c, p, view, style, extras, dy=0, mouth=False):
     hair_leg, hat_leg = legends(p)
     hats = [e for e in extras if e in HATS]
@@ -510,11 +584,11 @@ def draw_head(c, p, view, style, extras, dy=0, mouth=False):
     if hats and hats[0] in ("beanie", "santa", "cap") and style == "spiky":
         mask = HAIR_MASKS["short"][view]
     apply_mask(c, mask, hair_leg, dy=dy)
-    if "glasses" in extras:
+    if "glasses" in extras or "thin_glasses" in extras:
         if view == "down":
             glasses_front(c, dy)
         elif view == "side":
-            glasses_side(c, dy)
+            (thin_glasses_side if "thin_glasses" in extras else glasses_side)(c, dy)
     for h in hats:
         apply_mask(c, HATS[h][view], hat_leg, dy=dy)
 
@@ -577,7 +651,7 @@ KINDS = ["down", "down_a", "down_b", "up", "up_a", "up_b", "side", "side_a", "si
 
 def sheet(entry):
     name, skin, hair, style, coat, pants, accent, extras = entry
-    p = Pal(skin, hair, coat, pants, accent)
+    p = Pal(skin, hair, coat, pants, accent, extras)
     s = Canvas(16, 32 * len(KINDS))
     for i, k in enumerate(KINDS):
         s.blit(frame(p, style, extras, k), 0, 32 * i)
