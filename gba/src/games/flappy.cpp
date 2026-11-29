@@ -1,5 +1,5 @@
 // Jingle Flap: ride a flying reindeer between snowy chimneys and icicle clouds over the rooftops, on a
-// world tour: St. Louis first, then Gainesville, Seattle, the Bay Area and Moorestown in a random order
+// world tour: St. Louis first, then Gainesville, Seattle, the Bay Area, Moorestown and Madison in a random order
 // (a new city every 10 gaps). The reindeer pulls a sleigh full of presents, and drops one down every chimney.
 //
 // Controls: A (or Up) flaps. Start pauses. +1 point for every gap you fly through (+2 per candy cane,
@@ -29,6 +29,7 @@
 #include "bn_regular_bg_items_flappy_roofs.h"
 #include "bn_regular_bg_items_flappy_sky.h"
 #include "bn_regular_bg_items_flappy_city_gnv.h"
+#include "bn_regular_bg_items_flappy_city_msn.h"
 #include "bn_regular_bg_items_flappy_city_mtn.h"
 #include "bn_regular_bg_items_flappy_city_sea.h"
 #include "bn_regular_bg_items_flappy_city_sf.h"
@@ -63,16 +64,22 @@ namespace
     constexpr bn::fixed MAX_FALL_SPEED = 3.3;      // pixels/frame: the fastest the reindeer can drop
     constexpr int PLAYER_X = -56;                  // screen x of the reindeer (fixed; the world scrolls past)
     constexpr int CEILING_Y = -70;                 // reindeer can't fly higher than this (no penalty, it just stops)
-    constexpr int GROUND_Y = 66;                   // screen y of the snowy rooftops: touching it = game over
-    constexpr int GROUND_SHIFT = 8;                // the rooftops and skyline are drawn this much lower than in the art
+    constexpr int GROUND_Y = 72;                   // screen y of the snowy rooftops: sinking into them = game over
+    constexpr int ROOF_GRACE = 8;                  // ... but only this many px past the top of the snow
+    constexpr int GROUND_SHIFT = 14;               // the rooftops and skyline are drawn this much lower than in the art
+    constexpr int LOWEST_CHIMNEY_TOP = 60;         // a chimney's top is never lower than this (well above the roofs)
     // "Zoomed out": the reindeer and rider are drawn smaller, so there is more room to fly up and down.
     constexpr bn::fixed PLAYER_SCALE = 0.8;
 
     // Grace hitbox around the reindeer's centre (smaller than the art, so near misses count as misses)
-    constexpr int HIT_HALF_W = 6;                  // pixels left/right of centre
-    constexpr int HIT_TOP = 10;                    // pixels above centre (the rider's hat can poke into clouds)
-    constexpr int HIT_BOTTOM = 5;                  // pixels below centre (hooves can dip into chimney snow)
-    constexpr int OBSTACLE_HALF_W = 11;            // collision half width of chimneys and clouds (art is 12-15)
+    constexpr int HIT_HALF_W = 4;                  // pixels left/right of centre
+    constexpr int HIT_TOP = 7;                     // pixels above centre (the rider's hat can poke into clouds)
+    constexpr int HIT_BOTTOM = 2;                  // pixels below centre (hooves can dip into chimney snow)
+    constexpr int OBSTACLE_HALF_W = 9;             // collision half width of the clouds (art is 12-15)
+    constexpr int CHIMNEY_HALF_W = 7;              // collision half width of the chimneys (bricks 11, snowy top 15)
+    constexpr int CHIMNEY_TOP_GRACE = 4;           // a chimney's top counts this much lower than it's drawn ...
+    constexpr int CORNER_W = 4;                    // ... and its corners are rounded: this close to its side ...
+    constexpr int CORNER_DIP = 4;                  // ... you can dip this much lower still
 
     // Scrolling and obstacles: it starts brisk and keeps getting faster, with tighter gaps
     constexpr bn::fixed START_SCROLL = 1.25;       // pixels/frame the world moves at the start: higher = harder
@@ -90,7 +97,12 @@ namespace
     constexpr int MAX_GAP_SHIFT = 62;              // max up/down jump of the gap between neighbouring columns ...
     constexpr int MIN_GAP_SHIFT = 22;              // ... and at least this much whenever there is room (big height changes)
     constexpr int MIN_CLOUD = 4;                   // a top cloud always reaches at least this far into the screen
-    constexpr int MIN_CHIMNEY = 6;                 // a chimney always sticks up at least this far above the roofs
+
+    // The first few columns are a warm-up: a wider gap, no tight ones, and only small height changes.
+    constexpr int EASY_COLUMNS = 5;
+    constexpr int EASY_GAP_BONUS = 6;
+    constexpr int EASY_MIN_SHIFT = 6;
+    constexpr int EASY_MAX_SHIFT = 26;
 
     // Candy canes: bonus points in risky spots (right next to a cloud or a chimney)
     constexpr int CANDY_CHANCE = 0;                // % of columns that have one (0 = switched off for now)
@@ -243,11 +255,18 @@ namespace
     int next_gap(round_state& s)
     {
         ++s.columns_built;
+
+        if(s.columns_built <= EASY_COLUMNS)
+        {
+            return s.gap + EASY_GAP_BONUS;
+        }
+
         return s.columns_built % TIGHT_EVERY == 0 ? bn::max(s.gap - TIGHT_SHRINK, TIGHTEST_GAP) : s.gap;
     }
 
-    constexpr int CITY_COUNT = 5;
-    constexpr const char* CITY_NAMES[CITY_COUNT] = { "St. Louis", "Gainesville", "Seattle", "Bay Area", "Moorestown" };
+    constexpr int CITY_COUNT = 6;
+    constexpr const char* CITY_NAMES[CITY_COUNT] = { "St. Louis", "Gainesville", "Seattle", "Bay Area", "Moorestown",
+                                                       "Madison" };
 
     const bn::regular_bg_item& city_item(int city)
     {
@@ -261,6 +280,8 @@ namespace
             return bn::regular_bg_items::flappy_city_sf;
         case 4:
             return bn::regular_bg_items::flappy_city_mtn;
+        case 5:
+            return bn::regular_bg_items::flappy_city_msn;
         default:
             return bn::regular_bg_items::flappy_city_stl;
         }
@@ -335,7 +356,7 @@ namespace
 
     int gap_centre_range_hi(int gap)
     {
-        return GROUND_Y - MIN_CHIMNEY - gap / 2;
+        return LOWEST_CHIMNEY_TOP - gap / 2;
     }
 
     int next_gap_centre(round_state& s, int gap)
@@ -343,28 +364,31 @@ namespace
         int lo = gap_centre_range_lo(gap);
         int hi = gap_centre_range_hi(gap);
         int last = bn::max(lo, bn::min(hi, s.last_gap_centre));
-        int up_room = bn::min(last - lo, MAX_GAP_SHIFT);       // how far the gap can move up ...
-        int down_room = bn::min(hi - last, MAX_GAP_SHIFT);     // ... and down
+        bool easy = s.columns_built <= EASY_COLUMNS;           // (next_gap already counted this column)
+        int max_shift = easy ? EASY_MAX_SHIFT : MAX_GAP_SHIFT;
+        int min_shift = easy ? EASY_MIN_SHIFT : MIN_GAP_SHIFT;
+        int up_room = bn::min(last - lo, max_shift);           // how far the gap can move up ...
+        int down_room = bn::min(hi - last, max_shift);         // ... and down
         bool go_up = sb::rand_range(0, 1) == 0;
 
-        if(go_up && up_room < MIN_GAP_SHIFT)
+        if(go_up && up_room < min_shift)
         {
             go_up = false;
         }
-        else if(! go_up && down_room < MIN_GAP_SHIFT)
+        else if(! go_up && down_room < min_shift)
         {
             go_up = true;
         }
 
         int centre;
 
-        if(go_up && up_room >= MIN_GAP_SHIFT)
+        if(go_up && up_room >= min_shift)
         {
-            centre = last - sb::rand_range(MIN_GAP_SHIFT, up_room);
+            centre = last - sb::rand_range(min_shift, up_room);
         }
-        else if(! go_up && down_room >= MIN_GAP_SHIFT)
+        else if(! go_up && down_room >= min_shift)
         {
-            centre = last + sb::rand_range(MIN_GAP_SHIFT, down_room);
+            centre = last + sb::rand_range(min_shift, down_room);
         }
         else
         {
@@ -797,14 +821,20 @@ void sb::flappy_run()
                     }
                 }
 
-                if(bn::abs(dx) < OBSTACLE_HALF_W + HIT_HALF_W &&
-                   (py - HIT_TOP < c.gap_top || py + HIT_BOTTOM > c.gap_bottom))
+                int adx = bn::abs(dx).round_integer();
+                int chimney_reach = CHIMNEY_HALF_W + HIT_HALF_W;
+                int chimney_top = c.gap_bottom + CHIMNEY_TOP_GRACE +
+                                  (adx > chimney_reach - CORNER_W ? CORNER_DIP : 0);
+                bool hit_cloud = adx < OBSTACLE_HALF_W + HIT_HALF_W && py - HIT_TOP < c.gap_top;
+                bool hit_chimney = adx < chimney_reach && py + HIT_BOTTOM > chimney_top;
+
+                if(hit_cloud || hit_chimney)
                 {
                     crashed = true;
                 }
             }
 
-            if(py + HIT_BOTTOM >= GROUND_Y)
+            if(py + HIT_BOTTOM >= GROUND_Y + ROOF_GRACE)
             {
                 crashed = true;
             }
