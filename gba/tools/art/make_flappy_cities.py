@@ -3,8 +3,9 @@
   flappy_city_stl   St. Louis: the Gateway Arch, the old courthouse dome, downtown
   flappy_city_gnv   Gainesville: a brick clock tower, palm trees with lights, mossy oaks
   flappy_city_sea   Seattle: Mount Rainier, the Space Needle, towers
-  flappy_city_sf    Bay Area: the Golden Gate Bridge, hills, fog, the Palace of Fine Arts
+  flappy_city_sf    Bay Area: the Golden Gate Bridge, the Palace of Fine Arts, Sutro Tower in the fog
   flappy_city_mtn   Moorestown, New Jersey: colonial brick Main Street, a white church, the town tree
+  flappy_city_msn   Madison, Wisconsin: the State Capitol dome, Monona Terrace, a frozen lake with ice shanties
   flappy_candy      16x16 candy cane (bonus pickup)
 
 Each skyline is 512x256 and wraps. The screen shows rows 48..207; the near rooftops cover rows 182..207, so
@@ -234,71 +235,190 @@ def sea(preview):
 # ----------------------------------------------------------------------------- Bay Area
 def sf(preview):
     s = Sky()
-    rnd = random.Random(5)
     hill, hill_d = rgb("#2e4a5a"), rgb("#223a48")
+    tree = rgb("#2a5a48")
     red, red_d = rgb("#e05a30"), rgb("#a03a20")
     fog, fog_s = rgb("#a8b0d0"), rgb("#8890b8")
     ochre, ochre_d = rgb("#d8a070"), rgb("#a87048")
-    deck = GROUND - 20
-    # Dark hills behind; they rise into a headland at both ends of each bridge, so the deck runs into land.
+    water, water_l = rgb("#1c2c58"), rgb("#3a5090")
+    light = rgb("#ff4848")
+    sea = GROUND - 14             # the bay starts here
+    deck = GROUND - 30            # the bridge's roadway
+    tower_top = GROUND - 88
+
+    def fog_bank(x0, x1, y, rnd):
+        """A soft roll of fog: puffy on top, flat underneath."""
+        for x in range(x0, x1):
+            t = (x - x0) / (x1 - x0)
+            h = int(2 + 5 * math.sin(math.pi * t) + 1.5 * math.sin(x / 3.1) + rnd.random())
+            for yy in range(y - h, y + 2):
+                s.put(x, yy, fog if yy < y - 1 or (x + yy) % 3 else fog_s)
+
+    # ---- far away: the East Bay hills, low, all along; Twin Peaks with Sutro Tower on the San Francisco side
     for x in range(W):
-        local = x % 256
-        top = GROUND - 30 + 8 * math.sin(x / 40) + 4 * math.sin(x / 13)
-        for end in (8, 214):
-            d = abs(local - end)
-            if d < 22:
-                top = min(top, deck - 6 - (22 - d) * 0.9)
-        for y in range(int(top), GROUND):
-            s.put(x, y, hill if math.sin(x / 40) > 0 else hill_d)
-    # A bank of fog all the way along, under the decks.
-    for x in range(W):
-        for y in range(deck + 3, deck + 3 + int(5 + 3 * math.sin(x * 2 * math.pi / 64))):
-            s.put(x, y, fog if (x + y) % 5 else fog_s)
+        top = sea - 7 + 3 * math.sin(x / 23) + 2 * math.sin(x / 7)
+        for y in range(int(top), sea):
+            s.put(x, y, hill_d)
     for base in (0, 256):
-        # The bridge: deck from headland to headland, two towers, the cables.
-        t1, t2 = base + 62, base + 160
-        for x in range(base + 8, base + 215):
+        for x in range(base + 196, base + 252):
+            d1, d2 = abs(x - (base + 216)), abs(x - (base + 236))
+            top = sea - max(0, 34 - d1 * 1.3, 30 - d2 * 1.4, 18 - abs(x - (base + 226)) * 0.3)
+            for y in range(int(top), sea):
+                s.put(x, y, hill_d if x > base + 226 else hill)
+        # Sutro Tower: three legs that lean in to a waist, then splay out into three masts (red and white).
+        sx, foot, h = base + 226, sea - 24, 70
+        waist = foot - int(h * 0.62)
+        top = foot - h
+
+        def band(y):
+            return red if ((foot - y) // 6) % 2 == 0 else SNOW
+
+        for y in range(top, foot + 1):
+            if y >= waist:
+                u = (foot - y) / (foot - waist)
+                half = round(9 - 6 * u)
+            else:
+                u = (waist - y) / (waist - top)
+                half = round(3 + 4 * u)
+            s.put(sx - half, y, band(y))
+            s.put(sx + half, y, band(y))
+            s.put(sx, y, band(y))
+        for y, half in ((foot - int(h * 0.3), 6), (waist, 4), (waist - 1, 4), (top + 12, 6)):
+            for x in range(sx - half, sx + half + 1):
+                s.put(x, y, red)
+        for x in (sx - 7, sx, sx + 7):
+            s.put(x, top - 1, band(top))
+            s.put(x, top - 2, light)
+        fog_bank(base + 198, base + 252, foot + 3, random.Random(base + 9))
+
+    # ---- the bay
+    for x in range(W):
+        for y in range(sea, GROUND + 26):
+            ripple = y % 3 == 1 and (x * 7 + y * 13) % 23 < 4
+            s.put(x, y, water_l if ripple else water)
+
+    for base in (0, 256):
+        # ---- the Marin Headlands (left) and the Presidio (right): the bridge runs from one to the other
+        for x in range(base - 16, base + 52):
+            d = x - (base + 8)
+            top = sea - 48 + (d * 1.15 if d > 0 else -d * 2.0) + 1.5 * math.sin(x / 2.3)
+            top = min(top, sea)
+            for y in range(int(top), GROUND + 26):
+                s.put(x, y, hill if x < base + 10 else hill_d)
+        fog_bank(base - 8, base + 34, sea - 40, random.Random(base + 1))
+        for x in range(base + 168, base + 214):
+            top = sea - 10 - min(x - (base + 168), 20) * 0.45 + 1.2 * math.sin(x / 1.7)
+            for y in range(int(top), sea + 2):
+                s.put(x, y, tree if (x // 3 + y // 2) % 4 else hill_d)
+
+        # ---- the Golden Gate Bridge
+        t1, t2 = base + 54, base + 150          # the two towers
+        a1, a2 = base + 26, base + 178          # where the cables come down (the anchorages)
+        # the roadway, from land to land: red on top, a dark truss with a red lattice below
+        for x in range(base + 14, base + 192):
             s.put(x, deck, red)
             s.put(x, deck + 1, red_d)
+            s.put(x, deck + 2, red_d if x % 4 else red)
+            s.put(x, deck + 3, red_d if x % 4 in (1, 2) else OUT_C)
+        for px in (base + 20, base + 36, base + 166, base + 182):      # approach piers on land
+            s.rect(px - 1, deck + 4, 3, sea - deck - 3, red_d)
+        # the towers: stepped Art Deco columns on stone piers, with crossbars and a light on top
         for tx in (t1, t2):
-            s.rect(tx - 3, GROUND - 76, 7, 76 + 26, red)
-            s.rect(tx + 2, GROUND - 76, 2, 76 + 26, red_d)
-            for y in (GROUND - 70, GROUND - 56, GROUND - 42):
+            s.rect(tx - 5, sea - 3, 11, 5, fog_s)
+            for y in range(tower_top, sea - 3):
+                up = (sea - y) / (sea - tower_top)
+                half = 3 if up < 0.45 else 2 if up < 0.8 else 2
+                lean = 0 if up < 0.8 else 1
+                for x in range(tx - half + lean, tx + half + 1 - lean):
+                    s.put(x, y, red if x <= tx else red_d)
+                s.put(tx + half - lean, y, red_d)
+            for y in (tower_top + 4, tower_top + 16, tower_top + 30, tower_top + 44):
                 s.rect(tx - 3, y, 7, 2, red_d)
                 s.put(tx, y + 3, OUT_C)
-        cable_top = GROUND - 74
+                s.put(tx, y + 4, OUT_C)
+            s.rect(tx - 2, tower_top - 1, 5, 1, red_d)
+            s.put(tx, tower_top - 2, light)
+        # the main cable, hanging between the towers, with suspender ropes every 3 px
+        ctop = tower_top + 2
         for x in range(t1, t2 + 1):
             t = (x - t1) / (t2 - t1)
-            y = cable_top + 46 * 4 * t * (1 - t)
+            y = ctop + (deck - 4 - ctop) * 4 * t * (1 - t)
             s.put(x, y, red)
-            if (x - t1) % 6 == 0:
-                for yy in range(int(y) + 1, deck):
+            s.put(x, y + 1, red_d)
+            if (x - t1) % 3 == 0 and 0 < x - t1 < t2 - t1:
+                for yy in range(int(y) + 2, deck):
                     s.put(x, yy, red_d)
-        # side spans: from the tower tops down to the deck at each headland, with a gentle sag
-        for (xa, xb) in ((base + 12, t1), (t2, base + 211)):
+        # the side spans: from the tower tops down to the anchorages
+        for xa, xb in ((a1, t1), (t2, a2)):
             for x in range(xa, xb + 1):
                 t = (x - xa) / (xb - xa)
-                if xa < t1:
-                    y = deck - 3 + (cable_top - deck + 3) * t + 6 * t * (1 - t)
+                if xa == a1:
+                    y = deck - 2 + (ctop - deck + 2) * t ** 1.4
                 else:
-                    y = cable_top + (deck - 3 - cable_top) * t + 6 * t * (1 - t)
+                    y = ctop + (deck - 2 - ctop) * t ** 0.71
                 s.put(x, y, red)
-                if (x - xa) % 6 == 3:
-                    for yy in range(int(y) + 1, deck):
+                s.put(x, y + 1, red_d)
+                if (x - xa) % 3 == 0:
+                    for yy in range(int(y) + 2, deck):
                         s.put(x, yy, red_d)
-        # The Palace of Fine Arts, between the bridges: a domed rotunda on columns, with colonnades.
-        px = base + 236
-        for cx in range(px - 14, px + 15, 4):              # colonnade wings
-            s.rect(cx, GROUND - 12, 2, 12, ochre if cx < px else ochre_d)
-        s.rect(px - 15, GROUND - 14, 31, 2, ochre)
-        for cx in range(px - 7, px + 8, 3):                # the rotunda's columns
-            s.rect(cx, GROUND - 26, 2, 14, ochre if cx < px + 2 else ochre_d)
-        s.rect(px - 9, GROUND - 28, 19, 3, ochre)
-        for i in range(10):                                # the dome
-            half = int(math.sqrt(max(0.0, 100 - (10 - i) ** 2)) * 0.9)
+            ax = xa if xa == a1 else xb
+            s.rect(ax - 2, deck - 3, 5, 3, fog_s)                     # the anchorage block
+
+        # ---- the Palace of Fine Arts by its lagoon: a domed rotunda on paired columns, colonnades curving away
+        px, ground = base + 202, GROUND - 6
+        for x in range(base + 160, base + 256):                      # the shore it stands on, all the way to Marin
+            slope = max(0, (base + 170) - x)
+            for y in range(sea - 2 + slope, GROUND + 26):
+                s.put(x, y, tree if y < sea + 1 or (x * 3 + y) % 9 else hill_d)
+        for y in range(ground, GROUND + 1):                          # the lagoon
+            for x in range(px - 32 + (y - ground), px + 33 - (y - ground)):
+                s.put(x, y, water_l if y == ground or (y % 2 == 0 and (x * 3 + y) % 11 < 5) else water)
+
+        def colonnade(x0, x1, h0, h1):
+            step = 1 if x1 > x0 else -1
+            for i, x in enumerate(range(x0, x1, step)):
+                t = i / abs(x1 - x0)
+                hh = round(h0 + (h1 - h0) * t)
+                if i % 3 == 0:
+                    for y in range(ground - hh, ground):
+                        s.put(x, y, ochre if step < 0 else ochre_d)
+                s.put(x, ground - hh - 1, ochre)
+                s.put(x, ground - hh - 2, ochre_d)
+                if i % 6 == 0:                                       # the planter boxes on top
+                    s.rect(x - 1 if step < 0 else x, ground - hh - 4, 2, 2, ochre)
+
+        colonnade(px - 13, px - 31, 14, 9)
+        colonnade(px + 13, px + 29, 14, 9)
+        # the rotunda: a big arch in the middle, narrower ones on the slanted faces
+        s.rect(px - 12, ground - 20, 25, 20, ochre)
+        s.rect(px + 7, ground - 20, 6, 20, ochre_d)
+        for ax, aw in ((px - 4, 9), (px - 10, 3), (px + 8, 3)):
+            for y in range(ground - 15, ground):
+                for x in range(ax, ax + aw):
+                    r = (x - ax - (aw - 1) / 2) / (aw / 2)
+                    if y > ground - 15 + 3 * (1 - math.sqrt(max(0.0, 1 - r * r))) * (aw > 3) or aw == 3:
+                        s.put(x, y, OUT_C)
+        for cx in (px - 12, px - 6, px + 5, px + 11):                # paired columns
+            s.put(cx + 1, ground - 1, ochre_d)
+        s.rect(px - 13, ground - 22, 27, 2, ochre)                   # the cornice
+        s.rect(px - 13, ground - 20, 27, 1, ochre_d)
+        for cx in (px - 13, px + 12):                                # corner planters
+            s.rect(cx, ground - 25, 2, 3, ochre_d)
+        s.rect(px - 9, ground - 27, 19, 5, ochre)                    # the drum, with panels
+        for x in range(px - 8, px + 9, 3):
+            s.put(x, ground - 25, ochre_d)
+        s.rect(px + 6, ground - 27, 4, 5, ochre_d)
+        for i in range(12):                                          # the dome, with ribs
+            half = int(9.5 * math.sqrt(max(0.0, 1 - ((12 - i) / 12.5) ** 2)))
             for x in range(px - half, px + half + 1):
-                s.put(x, GROUND - 28 - 10 + i, ochre if x < px + half // 3 else ochre_d)
-        s.rect(px, GROUND - 41, 1, 3, ochre_d)
+                col = ochre_d if x > px + half // 3 or (x - px) % 4 == 0 and i > 3 else ochre
+                s.put(x, ground - 39 + i, col)
+        s.rect(px - 1, ground - 42, 3, 3, ochre_d)
+        for y in range(1, 6):                                        # its reflection in the lagoon
+            for x in range(px - 12, px + 13):
+                src = s.get(x, ground - y)
+                if src in (ochre, ochre_d) and (x + y) % 2:
+                    s.put(x, ground + y - 1, ochre_d)
     s.outline()
     s.save("flappy_city_sf", preview)
 
@@ -371,6 +491,99 @@ def mtn(preview):
     s.save("flappy_city_mtn", preview)
 
 
+# ----------------------------------------------------------------------------- Madison, Wisconsin
+def msn(preview):
+    s = Sky()
+    rnd = random.Random(7)
+    white, white_d = rgb("#f0f0f8"), rgb("#a0a4c8")
+    gold = rgb("#f0c040")
+    ice, ice_d = rgb("#a8bce8"), rgb("#7890c8")
+    shanties = [rgb("#c84040"), rgb("#3a8a4a")]
+    lake = GROUND - 11            # the frozen lake in front starts here
+    # Downtown on the isthmus: nothing is allowed to be taller than the Capitol.
+    skyline_filler(s, rnd, [(58, 142), (314, 398)], heights=(12, 34), widths=(12, 22))
+    for base in (0, 256):
+        cx = base + 100
+        # ---- the State Capitol: wings with porticoes, a ring of columns, a tall white dome, a gold statue
+        wing_top = GROUND - 26
+        s.rect(cx - 38, wing_top, 77, 26 + 26, white)
+        s.rect(cx + 30, wing_top, 9, 26 + 26, white_d)
+        s.rect(cx - 38, wing_top, 77, 1, white_d)
+        for wy in range(wing_top + 4, GROUND, 6):                     # rows of lit windows
+            for wx in range(cx - 35, cx + 36, 4):
+                if abs(wx - cx) > 10:
+                    s.rect(wx, wy, 2, 3, WIN if rnd.random() < 0.8 else WIN_W)
+        for px in (cx - 38, cx + 31):                                 # end pavilions
+            s.rect(px, wing_top - 3, 8, 3, white)
+        # the portico: columns under a triangular pediment
+        for x in range(cx - 10, cx + 11, 3):
+            s.rect(x, wing_top + 2, 1, GROUND - wing_top, white_d)
+        s.rect(cx - 11, wing_top, 23, 2, white)
+        for i in range(6):
+            s.rect(cx - 11 + 2 * i, wing_top - 1 - i, 23 - 4 * i, 1, white if i else white_d)
+        # the square base of the dome, then the drum with its ring of columns
+        s.rect(cx - 17, GROUND - 36, 35, 10, white)
+        s.rect(cx + 12, GROUND - 36, 6, 10, white_d)
+        s.rect(cx - 14, GROUND - 52, 29, 16, OUT_C)
+        for x in range(cx - 14, cx + 15, 3):
+            s.rect(x, GROUND - 52, 2, 16, white if x < cx + 8 else white_d)
+        for x in range(cx - 12, cx + 13, 6):
+            s.rect(x, GROUND - 47, 1, 6, WIN)
+        s.rect(cx - 15, GROUND - 53, 31, 2, white)
+        s.rect(cx - 13, GROUND - 57, 27, 4, white)                    # the attic band
+        s.rect(cx + 9, GROUND - 57, 5, 4, white_d)
+        # the dome: a bit taller than a half circle, with ribs
+        dome_h = 18
+        for i in range(dome_h):
+            half = int(12.5 * math.sqrt(max(0.0, 1 - ((dome_h - i) / (dome_h + 0.5)) ** 2)))
+            for x in range(cx - half, cx + half + 1):
+                rib = (x - cx) % 4 == 0 and i > 4
+                s.put(x, GROUND - 57 - dome_h + i, white_d if x > cx + half // 2 or rib else white)
+        # the lantern and the gold statue on top
+        lantern = GROUND - 57 - dome_h
+        s.rect(cx - 3, lantern - 5, 7, 5, white)
+        s.put(cx - 1, lantern - 3, WIN)
+        s.put(cx + 1, lantern - 3, WIN)
+        s.rect(cx - 2, lantern - 6, 5, 1, white_d)
+        s.rect(cx, lantern - 11, 1, 5, gold)
+        s.put(cx - 1, lantern - 9, gold)
+        s.put(cx + 1, lantern - 10, gold)
+        s.put(cx + 1, lantern - 11, gold)
+
+        # ---- Monona Terrace on the lakeshore: a long low curve of white arches
+        mx = base + 176
+        for x in range(mx, mx + 56):
+            t = (x - mx) / 56
+            top = lake - 10 + int(3 * math.sin(math.pi * t))
+            for y in range(top, lake + 1):
+                s.put(x, y, white if x < mx + 48 else white_d)
+        for ax in range(mx + 3, mx + 52, 6):
+            for y in range(lake - 6, lake):
+                for x in range(ax, ax + 4):
+                    if y > lake - 6 or x in (ax + 1, ax + 2):
+                        s.put(x, y, WIN)
+        for x in (mx + 14, mx + 28, mx + 42):                         # the little domes on its roof garden
+            s.rect(x - 1, lake - 12, 3, 2, white_d)
+
+    # ---- the frozen lake, with snow drifts and ice fishing shanties
+    for x in range(W):
+        for y in range(lake, GROUND + 26):
+            s.put(x, y, ice_d if (y - lake) % 4 == 2 and (x * 5 + y) % 17 < 6 else ice)
+        if math.sin(x / 9) + math.sin(x / 4.3) > 1.2:
+            s.put(x, lake, SNOW)
+            s.put(x, lake + 1, SNOW)
+    for k, hx in enumerate((22, 70, 150, 236, 290, 340, 420, 470)):
+        hy = lake + 4 + (k * 3) % 5
+        col = shanties[k % 2]
+        s.rect(hx, hy - 5, 7, 5, col)
+        s.rect(hx - 1, hy - 6, 9, 1, SNOW)
+        s.rect(hx + 2, hy - 3, 2, 2, WIN)
+        s.put(hx + 5, hy - 7, SNOW_S)                                 # a little chimney pipe
+        s.put(hx + 5, hy - 8, SNOW_S)
+    s.outline()
+    s.save("flappy_city_msn", preview)
+
+
 # ----------------------------------------------------------------------------- candy cane
 def candy(preview):
     red, white, out = rgb("#e83838"), rgb("#f8f8f8"), rgb("#401828")
@@ -401,6 +614,7 @@ def main():
     sea(preview)
     sf(preview)
     mtn(preview)
+    msn(preview)
     candy(preview)
     print("Wrote the Jingle Flap cities to", os.path.normpath(OUT))
 
