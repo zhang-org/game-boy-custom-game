@@ -65,7 +65,7 @@ namespace
     constexpr int PLAYER_X = -56;                  // screen x of the reindeer (fixed; the world scrolls past)
     constexpr int CEILING_Y = -70;                 // reindeer can't fly higher than this (no penalty, it just stops)
     constexpr int GROUND_Y = 72;                   // screen y of the snowy rooftops: sinking into them = game over
-    constexpr int ROOF_GRACE = 4;                  // ... but only this many px past the top of the snow
+    constexpr int ROOF_GRACE = 8;                  // ... but only this many px past the top of the snow
     constexpr int GROUND_SHIFT = 14;               // the rooftops and skyline are drawn this much lower than in the art
     constexpr int LOWEST_CHIMNEY_TOP = 60;         // a chimney's top is never lower than this (well above the roofs)
     // "Zoomed out": the reindeer and rider are drawn smaller, so there is more room to fly up and down.
@@ -75,9 +75,11 @@ namespace
     constexpr int HIT_HALF_W = 4;                  // pixels left/right of centre
     constexpr int HIT_TOP = 7;                     // pixels above centre (the rider's hat can poke into clouds)
     constexpr int HIT_BOTTOM = 2;                  // pixels below centre (hooves can dip into chimney snow)
-    constexpr int OBSTACLE_HALF_W = 9;             // collision half width of chimneys and clouds (art is 12-15)
-    constexpr int CORNER_W = 5;                    // the chimney top's corners are rounded: this close to its side ...
-    constexpr int CORNER_DIP = 4;                  // ... you can dip this much lower without hitting it
+    constexpr int OBSTACLE_HALF_W = 9;             // collision half width of the clouds (art is 12-15)
+    constexpr int CHIMNEY_HALF_W = 7;              // collision half width of the chimneys (bricks 11, snowy top 15)
+    constexpr int CHIMNEY_TOP_GRACE = 4;           // a chimney's top counts this much lower than it's drawn ...
+    constexpr int CORNER_W = 4;                    // ... and its corners are rounded: this close to its side ...
+    constexpr int CORNER_DIP = 4;                  // ... you can dip this much lower still
 
     // Scrolling and obstacles: it starts brisk and keeps getting faster, with tighter gaps
     constexpr bn::fixed START_SCROLL = 1.25;       // pixels/frame the world moves at the start: higher = harder
@@ -819,11 +821,14 @@ void sb::flappy_run()
                     }
                 }
 
-                int reach = OBSTACLE_HALF_W + HIT_HALF_W;
                 int adx = bn::abs(dx).round_integer();
-                int chimney_top = c.gap_bottom + (adx > reach - CORNER_W ? CORNER_DIP : 0);
+                int chimney_reach = CHIMNEY_HALF_W + HIT_HALF_W;
+                int chimney_top = c.gap_bottom + CHIMNEY_TOP_GRACE +
+                                  (adx > chimney_reach - CORNER_W ? CORNER_DIP : 0);
+                bool hit_cloud = adx < OBSTACLE_HALF_W + HIT_HALF_W && py - HIT_TOP < c.gap_top;
+                bool hit_chimney = adx < chimney_reach && py + HIT_BOTTOM > chimney_top;
 
-                if(adx < reach && (py - HIT_TOP < c.gap_top || py + HIT_BOTTOM > chimney_top))
+                if(hit_cloud || hit_chimney)
                 {
                     crashed = true;
                 }
