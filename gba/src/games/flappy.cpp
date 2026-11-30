@@ -2,7 +2,7 @@
 // world tour: St. Louis first, then Gainesville, Seattle, the Bay Area, Moorestown and Madison in a random order
 // (a new city every 10 gaps). The reindeer pulls a sleigh full of presents, and drops one down every chimney.
 //
-// Controls: A (or Up) flaps. Start pauses. +1 point for every gap you fly through (+2 per candy cane,
+// Controls: A flaps. Start pauses. +1 point for every gap you fly through (+2 per candy cane,
 // switched off for now: CANDY_CHANCE).
 // Art: tools/art/make_flappy.py, tools/art/make_flappy_cities.py (graphics/flappy/). Song: flappy_song.
 #include "bn_bg_palettes.h"
@@ -47,6 +47,7 @@
 
 #include "sb_audio.h"
 #include "sb_characters.h"
+#include "sb_controls.h"
 #include "sb_core.h"
 #include "sb_games.h"
 #include "sb_snow.h"
@@ -419,38 +420,393 @@ namespace
 
         return REINDEER_GLIDE;
     }
+
+    // Presents falling from the sleigh into a chimney (`col` = which column, they move with it).
+    struct present
+    {
+        bn::sprite_ptr sprite;
+        int col;
+        bn::fixed y, vy;
+    };
+
+    // =============================================================================================
+    // How to play: the controls pages (sb_controls.h). The Miyoo's screen shows a close-up of the rooftops
+    // with your reindeer acting out each page. Keep these in step with the controls when they change.
+    // =============================================================================================
+    constexpr sb::controls_label FLY_LABELS[] = {
+        { sb::KEY_A, "A", "Flap" },
+    };
+    constexpr sb::controls_label PAUSE_LABELS[] = {
+        { sb::KEY_START, "Start", "Pause" }, { 0, "", "How to play" },
+    };
+    constexpr sb::controls_page CONTROLS_PAGES[] = {
+        { "Fly", FLY_LABELS, "Don't touch the chimneys, the icy clouds or the rooftops!", sb::KEY_A },
+        { "Pause and tour", PAUSE_LABELS, "Every 10 gaps you fly to a new city, and it gets faster.",
+          sb::KEY_START },
+    };
+    enum controls_page_index { PAGE_FLY, PAGE_PAUSE };
+
+    // The part of the game screen the Miyoo's screen shows (screen pixel at its top-left corner): the lowest
+    // rooftops at the bottom, where the chimneys stand.
+    constexpr int CROP_X = 24, CROP_Y = 100;
+
+    // The game's scene, hidden while the pages are open: the pages draw their own reindeer, sleigh and chimney
+    // in the Miyoo's screen, and scroll the game's own backgrounds behind it.
+    struct flappy_scene
+    {
+        bn::optional<bn::regular_bg_ptr>& sky;
+        bn::regular_bg_ptr& town;
+        bn::regular_bg_ptr& roofs;
+        bn::fixed& sky_x;
+        bn::fixed& town_x;
+        bn::fixed& roofs_x;
+        bn::sprite_ptr& moon;
+        bn::sprite_ptr& reindeer;
+        bn::sprite_ptr& rider;
+        bn::sprite_ptr& sleigh;
+        bn::vector<bn::sprite_ptr, REIN_BEADS>& reins;
+        bn::vector<column, COLUMN_COUNT>& columns;
+        bn::vector<present, COLUMN_COUNT>& presents;
+        sb::snowfall& snow;
+    };
+
+    class flappy_controls : public sb::controls_animation
+    {
+
+    public:
+        explicit flappy_controls(const flappy_scene& scene) :
+            _scene(scene)
+        {
+        }
+
+        void open() override
+        {
+            set_scene_visible(false);
+
+            // The stars go: the page needs their background (the GBA has 4: the text, the town, the rooftops and
+            // the page). The town at priority 3 with the sprites in front of it, under the near rooftops (2), and
+            // all of it under the page (1). Sprites only use (priority, z) pairs the game already has or a few
+            // new ones: Butano has 16 sort layers in all.
+            _scene.sky.reset();
+            _scene.town.set_priority(3);
+            _scene.roofs.set_priority(2);
+
+            _tilt = bn::sprite_affine_mat_ptr::create();
+            _tilt->set_scale(PLAYER_SCALE);
+            _sleigh_scale = bn::sprite_affine_mat_ptr::create();
+            _sleigh_scale->set_scale(SLEIGH_SCALE);
+            _reindeer = bn::sprite_items::flappy_reindeer.create_sprite(0, 0, REINDEER_GLIDE);
+            _rider = sb::character_sprite(sb::player_character()).create_sprite(0, 0, sb::FRAME_SIDE_SIT);
+            _sleigh = bn::sprite_items::flappy_sleigh.create_sprite(0, 0);
+            _reindeer->set_affine_mat(*_tilt);
+            _rider->set_affine_mat(*_tilt);
+            _sleigh->set_affine_mat(*_sleigh_scale);
+            _cloud_cap = bn::sprite_items::flappy_cloud_cap.create_sprite(0, 0);
+            _cloud = bn::sprite_items::flappy_cloud.create_sprite(0, 0);
+            _chimney_top = bn::sprite_items::flappy_chimney_top.create_sprite(0, 0);
+            _chimney = bn::sprite_items::flappy_chimney.create_sprite(0, 0);
+            _present = bn::sprite_items::flappy_present.create_sprite(0, 0, 0);
+
+            for(int i = 0; i < REIN_BEADS; ++i)
+            {
+                _reins.push_back(bn::sprite_items::flappy_rein.create_sprite(0, 0));
+            }
+
+            for(bn::sprite_ptr* s : all())
+            {
+                s->set_bg_priority(3);
+                s->set_z_order(0);
+            }
+
+            _rider->set_z_order(-1);        // in front of the reindeer
+            _present->set_z_order(1);       // behind the chimney's snowy top: it vanishes inside
+            _sleigh->set_z_order(1);        // the sleigh flies behind the chimneys and clouds, as in the game
+
+            for(bn::sprite_ptr& s : _reins)
+            {
+                s.set_z_order(1);
+            }
+        }
+
+        sb::controls_state frame(int page, int t) override
+        {
+            for(bn::sprite_ptr* s : all())
+            {
+                s->set_visible(false);
+            }
+
+            if(page != PAGE_PAUSE)
+            {
+                _paused.clear();
+            }
+
+            if(page != PAGE_FLY)
+            {
+                _point.clear();
+            }
+
+            switch(page)
+            {
+            case PAGE_FLY:
+                return fly(t);
+            default:
+                return pause(t);
+            }
+        }
+
+        void close() override
+        {
+            _reindeer.reset();
+            _rider.reset();
+            _sleigh.reset();
+            _cloud_cap.reset();
+            _cloud.reset();
+            _chimney_top.reset();
+            _chimney.reset();
+            _present.reset();
+            _reins.clear();
+            _tilt.reset();
+            _sleigh_scale.reset();
+            _paused.clear();
+            _point.clear();
+
+            _scene.sky = bn::regular_bg_items::flappy_sky.create_bg(_scene.sky_x, 0);
+            _scene.sky->set_priority(3);
+            _scene.town.set_priority(2);
+            _scene.roofs.set_priority(1);
+            _scene.town.set_position(_scene.town_x, GROUND_SHIFT);
+            _scene.roofs.set_position(_scene.roofs_x, GROUND_SHIFT);
+            set_scene_visible(true);
+        }
+
+    private:
+        static constexpr int DX = sb::CONTROLS_SCREEN_X - CROP_X;
+        static constexpr int DY = sb::CONTROLS_SCREEN_Y - CROP_Y;
+        static constexpr int REINDEER_LX = 46;      // the reindeer, in the Miyoo's screen (0..72 across)
+        static constexpr int SLEIGH_LX = REINDEER_LX + SLEIGH_X - PLAYER_X;
+
+        flappy_scene _scene;
+        bn::optional<bn::sprite_affine_mat_ptr> _tilt, _sleigh_scale;
+        bn::optional<bn::sprite_ptr> _reindeer, _rider, _sleigh, _cloud_cap, _cloud, _chimney_top, _chimney, _present;
+        bn::vector<bn::sprite_ptr, REIN_BEADS> _reins;
+        sb::label _paused, _point;
+
+        bn::vector<bn::sprite_ptr*, 16> all()
+        {
+            bn::vector<bn::sprite_ptr*, 16> list;
+            bn::optional<bn::sprite_ptr>* singles[] = { &_reindeer, &_rider, &_sleigh, &_cloud_cap, &_cloud,
+                                                        &_chimney_top, &_chimney, &_present };
+
+            for(bn::optional<bn::sprite_ptr>* s : singles)
+            {
+                if(*s)
+                {
+                    list.push_back(&**s);
+                }
+            }
+
+            for(bn::sprite_ptr& s : _reins)
+            {
+                list.push_back(&s);
+            }
+
+            return list;
+        }
+
+        void set_scene_visible(bool visible)
+        {
+            _scene.moon.set_visible(visible);
+            _scene.reindeer.set_visible(visible);
+            _scene.rider.set_visible(visible);
+            _scene.sleigh.set_visible(visible);
+            _scene.snow.set_visible(visible);
+
+            for(bn::sprite_ptr& s : _scene.reins)
+            {
+                s.set_visible(visible);
+            }
+
+            for(column& c : _scene.columns)
+            {
+                for(bn::sprite_ptr& s : c.sprites)
+                {
+                    s.set_visible(visible);
+                }
+
+                if(c.candy)
+                {
+                    c.candy->set_visible(visible);
+                }
+            }
+
+            for(present& p : _scene.presents)
+            {
+                p.sprite.set_visible(visible);
+            }
+        }
+
+        // Butano position of point (lx, ly) of the Miyoo's screen.
+        static bn::fixed bx(bn::fixed lx)
+        {
+            return sb::CONTROLS_SCREEN_X + lx - 120;
+        }
+
+        static bn::fixed by(bn::fixed ly)
+        {
+            return sb::CONTROLS_SCREEN_Y + ly - 80;
+        }
+
+        // The backgrounds, scrolled as if the world had moved `travel` pixels to the left.
+        void place_world(bn::fixed travel)
+        {
+
+            _scene.town.set_position(wrap(_scene.town_x - travel * TOWN_PARALLAX, 512) + DX, GROUND_SHIFT + DY);
+            _scene.roofs.set_position(wrap(-travel, 512) + DX, GROUND_SHIFT + DY);
+        }
+
+        void show(bn::optional<bn::sprite_ptr>& s, bn::fixed lx, bn::fixed ly)
+        {
+            s->set_position(bx(lx), by(ly));
+            s->set_visible(true);
+        }
+
+        // The reindeer, rider, sleigh and reins, the reindeer at height ly with a nose tilt (as in the game).
+        void place_team(bn::fixed ly, bn::fixed vy, int flap_timer)
+        {
+            bn::fixed angle = clamp(-vy * TILT_PER_SPEED, -MAX_TILT_DOWN, MAX_TILT_UP);
+            bn::fixed a = angle < 0 ? angle + 360 : angle;
+            _tilt->set_rotation_angle(a);
+            _reindeer->set_tiles(bn::sprite_items::flappy_reindeer.tiles_item(), reindeer_frame(flap_timer));
+            show(_reindeer, REINDEER_LX, ly);
+            bn::fixed s = bn::degrees_lut_sin(a);
+            bn::fixed c = bn::degrees_lut_cos(a);
+            show(_rider, REINDEER_LX + (c * RIDER_DX + s * RIDER_DY) * PLAYER_SCALE,
+                 ly + (c * RIDER_DY - s * RIDER_DX) * PLAYER_SCALE);
+
+            // The sleigh hangs a little lower, and lags behind the reindeer's height (here: just eased).
+            bn::fixed sleigh_y = ly + SLEIGH_DY + vy * 3;
+            show(_sleigh, SLEIGH_LX, sleigh_y);
+            bn::fixed x0 = SLEIGH_LX + 10, y0 = sleigh_y - 2;
+            bn::fixed x1 = REINDEER_LX - 6, y1 = ly + 1;
+
+            for(int i = 0; i < _reins.size(); ++i)
+            {
+                bn::fixed k = bn::fixed(i + 1) / (REIN_BEADS + 1);
+                _reins[i].set_position(bx(x0 + (x1 - x0) * k), by(y0 + (y1 - y0) * k + (i == REIN_BEADS / 2 ? 2 : 1)));
+                _reins[i].set_visible(true);
+            }
+        }
+
+        // A small hop every `period` frames, from `bottom` (the reindeer's centre). Returns the frame within
+        // the hop, and sets the height and speed.
+        static int hop(int t, int period, bn::fixed bottom, bn::fixed v0, bn::fixed g, bn::fixed& ly, bn::fixed& vy)
+        {
+            int k = t % period;
+            vy = v0 + g * k;
+            ly = bottom + v0 * k + g * k * k / 2;
+            return k;
+        }
+
+        // ---- Fly: a chimney and an icy cloud come by; small flaps keep the reindeer in the gap, the sleigh
+        // drops a present down the chimney, +1.
+        sb::controls_state fly(int t)
+        {
+            constexpr int PERIOD = 100;
+            constexpr int GAP_TOP = 2, GAP_BOTTOM = 34;
+            sb::controls_state state;
+            t %= PERIOD;
+            place_world(START_SCROLL * t);
+            bn::fixed ly, vy;
+            int k = hop(t, 32, 26, bn::fixed(-1.6), bn::fixed(0.1), ly, vy);
+
+            if(k < 6)
+            {
+                state.pressed = sb::KEY_A;
+            }
+
+            place_team(ly, vy, bn::max(0, FLAP_ANIM_FRAMES - k));
+
+            // the column, coming in from the right
+            bn::fixed cx = 92 - START_SCROLL * t;
+            show(_cloud_cap, cx, GAP_TOP - CLOUD_CAP_EDGE + 16);
+            show(_cloud, cx, GAP_TOP - CLOUD_CAP_EDGE + 16 - 48);
+            int top_y = GAP_BOTTOM - CHIMNEY_TOP_SNOW + 8;
+            show(_chimney_top, cx, top_y);
+            show(_chimney, cx, top_y + 40);
+
+            // the present: tossed from the sleigh as it passes over the chimney, then down inside
+            bn::fixed drop_t = (92 - SLEIGH_LX) / START_SCROLL;
+            bn::fixed since = t - drop_t;
+
+            if(since >= 0)
+            {
+                bn::fixed py = ly + SLEIGH_DY - 2 + PRESENT_TOSS * since + PRESENT_GRAVITY * since * since / 2;
+
+                if(py < GAP_BOTTOM + PRESENT_INSIDE)
+                {
+                    show(_present, cx, py);
+                }
+            }
+
+            // +1 once the reindeer is through
+            bn::fixed through_t = (92 - REINDEER_LX + CHIMNEY_HALF_W) / START_SCROLL;
+
+            if(t >= through_t && t < through_t + 30)
+            {
+                if(_point.empty())
+                {
+                    _point.set(bx(REINDEER_LX + 16).round_integer(), by(GAP_TOP + 14).round_integer(), "+1",
+                               sb::text_color::YELLOW, sb::align::CENTER);
+                }
+            }
+            else
+            {
+                _point.clear();
+            }
+
+            return state;
+        }
+
+        // ---- Pause and tour: Start, and the game stops.
+        sb::controls_state pause(int t)
+        {
+            sb::controls_state state;
+            int lt = t % 90;
+            place_world(START_SCROLL / 2 * (lt < 36 ? lt : 36));
+            bn::fixed bob = bn::degrees_lut_sin(((lt < 36 ? lt : 36) * 4) % 360) * 3;
+            place_team(26 + bob, 0, 0);
+
+            if(lt >= 30 && lt < 40)
+            {
+                state.pressed = sb::KEY_START;
+            }
+
+            if(lt >= 36)
+            {
+                if(_paused.empty())
+                {
+                    _paused.set(sb::CONTROLS_SCREEN_X + sb::CONTROLS_SCREEN_W / 2 - 120,
+                                sb::CONTROLS_SCREEN_Y + sb::CONTROLS_SCREEN_H / 2 - 80 - 6, "Paused",
+                                sb::text_color::WHITE, sb::align::CENTER);
+                }
+            }
+            else
+            {
+                _paused.clear();
+            }
+
+            return state;
+        }
+    };
 }
 
 void sb::flappy_run()
 {
-    // Shown on the start screen (scroll with Up/Down) and in the pause menu. '#' = heading.
-    static constexpr bn::string_view howto[] = {
-        "#Fly",
-        "Press A (or Up) to flap.",
-        "Your reindeer falls when",
-        "you stop flapping.",
-        "",
-        "#Score",
-        "Fly through the gaps",
-        "between the chimneys and",
-        "the icy clouds: 1 point",
-        "for every gap. Your",
-        "sleigh drops a present",
-        "down every chimney you",
-        "fly past.",
-        "",
-        "#World tour",
-        "Start in St. Louis. Every",
-        "10 gaps you fly to a new",
-        "city, and it gets faster.",
-        "Some gaps are extra",
-        "tight: watch out!",
-    };
-
     // ---- Scene
     bn::bg_palettes::set_transparent_color(bn::color(2, 3, 8));
-    bn::regular_bg_ptr sky = bn::regular_bg_items::flappy_sky.create_bg(0, 0);
-    sky.set_priority(3);
+    // (optional: the stars are put away while the controls pages are open, to free a background for the page)
+    bn::optional<bn::regular_bg_ptr> sky = bn::regular_bg_items::flappy_sky.create_bg(0, 0);
+    sky->set_priority(3);
     bn::regular_bg_ptr town = bn::regular_bg_items::flappy_city_stl.create_bg(0, GROUND_SHIFT);
     town.set_priority(2);
     tour_order tour;
@@ -499,14 +855,6 @@ void sb::flappy_run()
     {
         h = -8;
     }
-
-    // Presents falling from the sleigh into a chimney (`col` = which column, they move with it).
-    struct present
-    {
-        bn::sprite_ptr sprite;
-        int col;
-        bn::fixed y, vy;
-    };
 
     bn::vector<present, COLUMN_COUNT> presents;
     int present_count = 0;   // picks the next present's colours
@@ -603,7 +951,7 @@ void sb::flappy_run()
         sky_x = wrap(sky_x - speed * SKY_PARALLAX, 256);
         town_x = wrap(town_x - speed * TOWN_PARALLAX, 512);
         roofs_x = wrap(roofs_x - speed, 512);
-        sky.set_x(sky_x);
+        sky->set_x(sky_x);
         town.set_x(town_x);
         roofs.set_x(roofs_x);
         snow.update(-speed * SNOW_PARALLAX);
@@ -662,6 +1010,10 @@ void sb::flappy_run()
         score_label.clear();
     };
 
+    // How to play: the controls pages, the first time and under "How to play" in the pause menu.
+    flappy_controls controls({ sky, town, roofs, sky_x, town_x, roofs_x, moon, reindeer, rider, sleigh, reins, columns,
+                               presents, snow });
+
     reset_round();
     play_music(bn::music_items::flappy_song);
     fade_in();
@@ -671,7 +1023,7 @@ void sb::flappy_run()
 
     while(! quit)
     {
-        if(show_intro && ! game_intro(GAME_FLAPPY, howto))
+        if(show_intro && ! game_intro_pages(GAME_FLAPPY, CONTROLS_PAGES, controls))
         {
             break;
         }
@@ -703,7 +1055,7 @@ void sb::flappy_run()
                 continue;
             }
 
-            if(bn::keypad::a_pressed() || bn::keypad::up_pressed())
+            if(bn::keypad::a_pressed())
             {
                 state.y += bob;
                 tour.shuffle();         // decided now, at the moment of your first flap
@@ -885,7 +1237,7 @@ void sb::flappy_run()
                 }
             }
 
-            flap = bn::keypad::a_pressed() || bn::keypad::up_pressed();
+            flap = bn::keypad::a_pressed();
 
 #ifdef FLAPPY_AUTOPILOT
             if(bn::keypad::r_held())
@@ -948,6 +1300,7 @@ void sb::flappy_run()
         play_music(bn::music_items::flappy_song);
     }
 
+    set_controls_pages({}, nullptr);
     fade_out();
     score_label.clear();
     notice_label.clear();
