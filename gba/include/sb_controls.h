@@ -77,14 +77,15 @@ namespace sb
     public:
         virtual ~controls_animation() = default;
 
-        // The pages are opening: hide whatever of the game shouldn't show.
+        // The pages are opening: hide whatever of the game shouldn't show. Called before the page's background
+        // is created, so a game using all 3 free backgrounds can free one here (and get it back in close()).
         virtual void open() = 0;
 
         // Draws frame `t` (0, 1, 2 ...) of page `page` through the Miyoo's screen and says what is pressed.
         // t starts again at 0 when the page changes.
         virtual controls_state frame(int page, int t) = 0;
 
-        // The pages are closing: put the game back as it was.
+        // The pages are closing: put the game back as it was (the page's background is already gone).
         virtual void close() = 0;
     };
 

@@ -282,9 +282,11 @@ namespace sb
         }
 
         panel_clear();
-        bn::regular_bg_ptr frame = bn::regular_bg_items::controls_frame.create_bg(8, 48);
-        frame.set_priority(1);
+        // The game's side opens first and closes last: it may free one of its backgrounds for the page (the
+        // GBA has only 4, and the text uses one).
         animation.open();
+        bn::optional<bn::regular_bg_ptr> frame = bn::regular_bg_items::controls_frame.create_bg(8, 48);
+        frame->set_priority(1);
 
         int page = 0;
         bool result = false;
@@ -353,6 +355,7 @@ namespace sb
             }
         }
 
+        frame.reset();
         animation.close();
         return result;
     }
