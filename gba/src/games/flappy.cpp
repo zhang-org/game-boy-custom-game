@@ -2,7 +2,7 @@
 // world tour: St. Louis first, then Gainesville, Seattle, the Bay Area, Moorestown and Madison in a random order
 // (a new city every 10 gaps). The reindeer pulls a sleigh full of presents, and drops one down every chimney.
 //
-// Controls: A (or Up) flaps. Start pauses. +1 point for every gap you fly through (+2 per candy cane,
+// Controls: A flaps. Start pauses. +1 point for every gap you fly through (+2 per candy cane,
 // switched off for now: CANDY_CHANCE).
 // Art: tools/art/make_flappy.py, tools/art/make_flappy_cities.py (graphics/flappy/). Song: flappy_song.
 #include "bn_bg_palettes.h"
@@ -435,21 +435,16 @@ namespace
     // =============================================================================================
     constexpr sb::controls_label FLY_LABELS[] = {
         { sb::KEY_A, "A", "Flap" },
-        { sb::KEY_DPAD, "", "Up flaps too" },
-    };
-    constexpr sb::controls_label SCORE_LABELS[] = {
-        { sb::KEY_A, "A", "Flap through" }, { 0, "", "the gaps: +1" },
     };
     constexpr sb::controls_label PAUSE_LABELS[] = {
         { sb::KEY_START, "Start", "Pause" }, { 0, "", "How to play" },
     };
     constexpr sb::controls_page CONTROLS_PAGES[] = {
-        { "Fly", FLY_LABELS, "Your reindeer falls when you stop flapping.", sb::KEY_A | sb::KEY_DPAD },
-        { "Score", SCORE_LABELS, "Don't touch the chimneys, the icy clouds or the rooftops!", sb::KEY_A },
+        { "Fly", FLY_LABELS, "Don't touch the chimneys, the icy clouds or the rooftops!", sb::KEY_A },
         { "Pause and tour", PAUSE_LABELS, "Every 10 gaps you fly to a new city, and it gets faster.",
           sb::KEY_START },
     };
-    enum controls_page_index { PAGE_FLY, PAGE_SCORE, PAGE_PAUSE };
+    enum controls_page_index { PAGE_FLY, PAGE_PAUSE };
 
     // The part of the game screen the Miyoo's screen shows (screen pixel at its top-left corner): the lowest
     // rooftops at the bottom, where the chimneys stand.
@@ -545,7 +540,7 @@ namespace
                 _paused.clear();
             }
 
-            if(page != PAGE_SCORE)
+            if(page != PAGE_FLY)
             {
                 _point.clear();
             }
@@ -554,8 +549,6 @@ namespace
             {
             case PAGE_FLY:
                 return fly(t);
-            case PAGE_SCORE:
-                return score(t);
             default:
                 return pause(t);
             }
@@ -714,26 +707,9 @@ namespace
             return k;
         }
 
-        // ---- Fly: A, and the reindeer hops up; let go, and it falls. The rooftops scroll by.
-        sb::controls_state fly(int t)
-        {
-            sb::controls_state state;
-            place_world(START_SCROLL * t);
-            bn::fixed ly, vy;
-            int k = hop(t, 34, 34, FLAP_SPEED, GRAVITY, ly, vy);
-
-            if(k < 6)
-            {
-                state.pressed = sb::KEY_A;
-            }
-
-            place_team(ly, vy, bn::max(0, FLAP_ANIM_FRAMES - k));
-            return state;
-        }
-
-        // ---- Score: a chimney and an icy cloud come by; small flaps keep the reindeer in the gap, the sleigh
+        // ---- Fly: a chimney and an icy cloud come by; small flaps keep the reindeer in the gap, the sleigh
         // drops a present down the chimney, +1.
-        sb::controls_state score(int t)
+        sb::controls_state fly(int t)
         {
             constexpr int PERIOD = 100;
             constexpr int GAP_TOP = 2, GAP_BOTTOM = 34;
@@ -822,6 +798,14 @@ namespace
             return state;
         }
     };
+
+    // The controls pages every time you come to the game (not only the very first time, as game_intro_pages()
+    // does), and under "How to play" in the pause menu. Returns false for B on the first page (back to the map).
+    bool show_pages_on_start(flappy_controls& controls)
+    {
+        sb::set_controls_pages(CONTROLS_PAGES, &controls);
+        return sb::controls_pages(CONTROLS_PAGES, controls, true);
+    }
 }
 
 void sb::flappy_run()
@@ -1047,7 +1031,7 @@ void sb::flappy_run()
 
     while(! quit)
     {
-        if(show_intro && ! game_intro_pages(GAME_FLAPPY, CONTROLS_PAGES, controls))
+        if(show_intro && ! show_pages_on_start(controls))
         {
             break;
         }
@@ -1079,7 +1063,7 @@ void sb::flappy_run()
                 continue;
             }
 
-            if(bn::keypad::a_pressed() || bn::keypad::up_pressed())
+            if(bn::keypad::a_pressed())
             {
                 state.y += bob;
                 tour.shuffle();         // decided now, at the moment of your first flap
@@ -1261,7 +1245,7 @@ void sb::flappy_run()
                 }
             }
 
-            flap = bn::keypad::a_pressed() || bn::keypad::up_pressed();
+            flap = bn::keypad::a_pressed();
 
 #ifdef FLAPPY_AUTOPILOT
             if(bn::keypad::r_held())
