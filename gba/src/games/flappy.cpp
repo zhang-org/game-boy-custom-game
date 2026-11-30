@@ -798,14 +798,6 @@ namespace
             return state;
         }
     };
-
-    // The controls pages every time you come to the game (not only the very first time, as game_intro_pages()
-    // does), and under "How to play" in the pause menu. Returns false for B on the first page (back to the map).
-    bool show_pages_on_start(flappy_controls& controls)
-    {
-        sb::set_controls_pages(CONTROLS_PAGES, &controls);
-        return sb::controls_pages(CONTROLS_PAGES, controls, true);
-    }
 }
 
 void sb::flappy_run()
@@ -1031,7 +1023,7 @@ void sb::flappy_run()
 
     while(! quit)
     {
-        if(show_intro && ! show_pages_on_start(controls))
+        if(show_intro && ! game_intro_pages(GAME_FLAPPY, CONTROLS_PAGES, controls))
         {
             break;
         }
