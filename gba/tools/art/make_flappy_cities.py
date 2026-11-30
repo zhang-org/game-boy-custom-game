@@ -95,10 +95,21 @@ def stl(preview):
     rnd = random.Random(1)
     steel, steel_l, steel_d = rgb("#b8c0d8"), rgb("#e8ecf8"), rgb("#7880a0")
     dome, dome_d = rgb("#4c9a78"), rgb("#2e6c54")
-    skyline_filler(s, random.Random(2), [(34, 150), (290, 406)])
+    skyline_filler(s, random.Random(2), [(30, 156), (286, 412)])
     for base in (40, 296):
-        # Old courthouse: a building with a green dome, in front of the arch.
-        cx = base + 86
+        ax, half_w, height = base + 46, 38, 92
+        # Downtown seen through and around the arch: a few towers between the legs, and the Old Cathedral's
+        # white steeple (all drawn first, so the arch's legs stand in front of them).
+        for dx, w, h in ((-40, 16, 30), (-24, 13, 36), (-1, 12, 24), (12, 16, 42), (29, 14, 30)):
+            s.building(ax + dx, w, h, rnd)
+        sx = ax - 6
+        s.rect(sx - 2, GROUND - 14, 5, 14, SNOW)
+        s.rect(sx - 1, GROUND - 20, 3, 6, SNOW)
+        for i in range(6):
+            s.put(sx, GROUND - 21 - i, SNOW if i < 5 else SNOW_S)
+        s.put(sx, GROUND - 10, WIN)
+        # Old courthouse: a building with a green dome, in front of the arch's right foot.
+        cx = ax + half_w + 8
         s.building(cx - 14, 28, 20, rnd, snow_top=False)
         for i in range(12):
             half = int(math.sqrt(max(0, 144 - (i - 12) ** 2)) * 0.8)
@@ -106,33 +117,44 @@ def stl(preview):
                 s.put(x, GROUND - 20 - 12 + i, dome if x < cx + half // 2 else dome_d)
         s.rect(cx - 1, GROUND - 20 - 16, 2, 4, dome_d)
         s.rect(cx - 16, GROUND - 21, 32, 2, SNOW)
-        # The Gateway Arch: a weighted catenary as wide as it is tall. Its legs are triangles in cross-section,
-        # so we see two steel faces: a bright one and a shaded one. Thick at the ground, much thinner at the top.
-        ax, half_w, height = base + 40, 38, 82
-        a = 2.4
+        # The Gateway Arch: a weighted catenary as wide as it is tall (the real one's shape: cosh with
+        # a = acosh(3.6), the ratio of its foot and top sections). Thick at the feet, thin at the top, the
+        # thickness tapering along the curve. Lit from the left: a bright inner face, a shaded outer edge,
+        # the right leg darker overall. Each pixel is tested against the centre line, so the edges are clean.
+        a = math.acosh(3.6)
         span = math.cosh(a) - 1
-        for i in range(-half_w * 8, half_w * 8 + 1):
-            x = i / 8
-            t = x / half_w
-            y = GROUND - height * (1 - (math.cosh(a * t) - 1) / span)
-            # slope of the curve, for the direction across the leg
-            dy = height * a * math.sinh(a * t) / span / half_w
-            n = math.hypot(1, dy)
-            nx, ny = -dy / n, 1 / n                  # pointing down/outwards from the curve
-            up = (GROUND - y) / height               # 0 at the ground, 1 at the top
-            thick = 7.5 - 4.5 * up                   # about 7 px at the feet, 3 px at the top
-            for k in range(int(thick * 4) + 1):
-                d = k / 4 - thick / 2
-                px = ax + x + nx * d * (1 if x >= 0 else -1)
-                py = y + ny * d
-                outer = d > 0
-                if x < 0:
-                    col = steel_l if outer else steel
-                else:
-                    col = steel if outer else steel_d
-                if abs(d) > thick / 2 - 0.6:
-                    col = steel_d if x >= 0 else steel
-                s.put(round(px), round(py), col)
+        line = []
+        for i in range(-half_w * 16, half_w * 16 + 1):
+            x = i / 16
+            y = GROUND + 4 - (height + 4) * (1 - (math.cosh(a * x / half_w) - 1) / span)
+            line.append((x, y))
+        arc = [0.0]
+        for (x0, y0), (x1, y1) in zip(line, line[1:]):
+            arc.append(arc[-1] + math.hypot(x1 - x0, y1 - y0))
+        total = arc[-1]
+        for py in range(GROUND - height - 4, GROUND + 4):
+            for px in range(ax - half_w - 6, ax + half_w + 7):
+                best, bi = 1e9, 0
+                for i in range(0, len(line), 2):
+                    x, y = line[i]
+                    d = (ax + x - px) ** 2 + (y - py) ** 2
+                    if d < best:
+                        best, bi = d, i
+                x, y = line[bi]
+                along = abs(arc[bi] - total / 2) / (total / 2)     # 0 at the top, 1 at the feet
+                thick = 3.2 + 6.4 * along ** 1.3
+                dist = math.sqrt(best)
+                if dist > thick / 2:
+                    continue
+                # which side of the centre line: + the outer edge, - the inner face (the curve is convex, so
+                # "inside" is simply below the curve at the pixel's own x)
+                rx = (px - ax) / half_w
+                inner = abs(rx) < 1 and py > GROUND + 4 - (height + 4) * (1 - (math.cosh(a * rx) - 1) / span)
+                u = dist / (thick / 2) * (-1 if inner else 1)
+                lean = max(-1.0, min(1.0, x / half_w))
+                b = 0.6 - 0.35 * lean - 0.35 * u
+                col = steel_l if b > 0.78 else steel if b > 0.38 else steel_d
+                s.put(px, py, col)
     s.outline()
     s.save("flappy_city_stl", preview)
 
