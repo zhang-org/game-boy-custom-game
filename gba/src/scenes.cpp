@@ -375,9 +375,10 @@ namespace sb
         };
 
 #ifdef SB_DEV
-        // Back from the dev menu: straight to "Press START". The build stamp shows in the top-left corner.
+        // Back from the dev menu: straight to "Press START". The build commit shows in the bottom-left corner
+        // (left of the family; above "All gold!" once the ending was seen). The dev menu shows the date too.
         label dev_stamp;
-        dev_stamp.set(-116, -72, dev::build_stamp(), text_color::WHITE);
+        dev_stamp.set(-118, completed ? 54 : 72, dev::build_commit(), text_color::WHITE);
 
         if(g_dev_skip_photo)
         {

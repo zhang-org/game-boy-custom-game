@@ -167,7 +167,8 @@ namespace sb::dev
                    header.data_checksum == dev_sram_checksum(snapshot_offset(slot) + SNAPSHOT_HEADER);
         }
 
-        // "4 gold, 3 presents" (+ ", ending" once the ending was seen): what's in the save right now.
+        // "7 gold (4 hung), 3|" (+ " end" once the ending was seen): Golds earned, Golds handed over (hung on
+        // the tree), presents found ('|' is the present in our font). What's in the save right now.
         bn::string<40> progress_summary()
         {
             int handed = 0;
@@ -177,14 +178,16 @@ namespace sb::dev
                 handed += progress::awarded_tier(game) == progress::TIER_GOLD;
             }
 
-            bn::string<40> text = to_text(handed);
-            text.append(" gold, ");
+            bn::string<40> text = to_text(progress::gold_count());
+            text.append(" gold (");
+            text.append(to_text(handed));
+            text.append(" hung), ");
             text.append(to_text(progress::presents_found_count()));
-            text.append(progress::presents_found_count() == 1 ? " present" : " presents");
+            text.append("|");
 
             if(progress::ending_seen())
             {
-                text.append(", end");
+                text.append(" end");
             }
 
             return text;
@@ -1012,6 +1015,11 @@ namespace sb::dev
         return SB_BUILD_COMMIT " " SB_BUILD_DATE;
     }
 
+    const char* build_commit()
+    {
+        return SB_BUILD_COMMIT;
+    }
+
     const char* scenario_name(scenario s)
     {
         int index = int(s);
@@ -1264,7 +1272,9 @@ namespace sb::dev
             opening.clear();
         }
 
-        run_list(on_map ? "Dev menu (map)" : "Dev menu", 7, 0, row, act, []() { return value_text("~"); });
+        run_list("Dev menu", 7, 0, row, act, [on_map]() {
+            return value_text(on_map ? "from the map" : "from the title");
+        });
 
         fade_out(8);
         panel_clear();

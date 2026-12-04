@@ -102,6 +102,7 @@ namespace sb::dev
 
     // "abc1234 2026-12-04": SB_BUILD_COMMIT and SB_BUILD_DATE (fallbacks "dev" and "?").
     const char* build_stamp();
+    const char* build_commit();     // just SB_BUILD_COMMIT (short enough for a corner of the title screen)
 }
 
 #endif
