@@ -3,6 +3,8 @@
 #include "sb_variants.h"
 
 #ifdef SB_DEV
+    #include <cstddef>
+
     #include "bn_keypad.h"
     #include "bn_sram.h"
     #include "bn_string.h"
@@ -73,7 +75,7 @@ namespace sb
         unsigned checksum(const stored_block& block)
         {
             const unsigned char* bytes = reinterpret_cast<const unsigned char*>(&block);
-            int size = int(reinterpret_cast<const unsigned char*>(&block.checksum) - bytes);
+            int size = int(offsetof(stored_block, checksum));     // everything before the checksum
             unsigned sum = 0x5EED;
 
             for(int i = 0; i < size; ++i)
