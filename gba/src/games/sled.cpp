@@ -1459,7 +1459,8 @@ namespace
     bool choose_course()
     {
         sb::label title;
-        title.set(0, -60, "Which course?", sb::text_color::WHITE, sb::align::CENTER);
+        // Right of your sled (which waits at the top middle), just above the menu box.
+        title.set(16, -50, "Which course?", sb::text_color::WHITE, sb::align::LEFT);
         // Easy / Medium / Hard with the ornament locks and the next ornament goal (sb_ui.h).
         bool chosen = sb::level_menu(sb::GAME_SLED, g_course_choice);
         sb::panel_clear();
