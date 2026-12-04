@@ -74,14 +74,14 @@ namespace
     constexpr int TAP_MAX = 12;                 // A held up to this long = the short throw
     constexpr int CHARGE_FULL = 42;             // A held this long = the longest, fastest throw
     constexpr int COOLDOWN = 26;                // frames after a throw before the next wind-up can start
-    constexpr bn::fixed SHORT_SPEED = 2.6;      // px per frame
-    constexpr bn::fixed LONG_SPEED = 4;
+    constexpr bn::fixed SHORT_SPEED = 2.2;      // px per frame
+    constexpr bn::fixed LONG_SPEED = 3.4;
     constexpr int SHORT_RANGE = 64;             // px a snowball flies before it lands
     constexpr int LONG_RANGE = 180;
     constexpr int THROW_POSE = 8;               // frames of the follow-through pose
 
     // Getting hit.
-    constexpr int HIT_INVULN = 90;              // frames of blinking (can't be hit again)
+    constexpr int HIT_INVULN = 120;             // frames of blinking (can't be hit again)
     constexpr int HIT_STUN = 18;                // frames sitting in the snow (can't move or throw)
     constexpr int HIT_FLASH = 6;                // frames the sprite flashes white
     constexpr int KNOCKBACK = 6;                // px pushed the way the snowball flew
@@ -102,22 +102,23 @@ namespace
         int slop;               // px off the line they accept before throwing (smaller = more accurate)
         int dodge_percent;      // chance to sidestep a snowball coming at them
         int throw_gap;          // extra frames between their throws, on top of the cooldown
+        int roam;               // frames they walk somewhere else after a throw (a moving target is harder to hit)
         int player_bias;        // how much they pick on you (0 = you're just anyone)
         bool lead;              // aim where a walking target will be
         bool strafe;            // keep lining up while winding up
     };
 
     constexpr cpu_def LEVELS[3] = {
-        //  name      reaction slop dodge gap  bias  lead   strafe
-        { "Easy",     34,      6,   15,   60,  10,   false, false },
-        { "Medium",   20,      4,   35,   34,  25,   false, true },
-        { "Hard",     12,      3,   55,   18,  40,   true,  true },
+        //  name      reaction slop dodge gap  roam  bias  lead   strafe
+        { "Easy",     50,      10,  15,   200, 190,  0,    false, false },
+        { "Medium",   34,      7,   30,   170, 150,  4,    false, true },
+        { "Hard",     20,      4,   50,   140, 110,  6,    true,  true },
     };
     constexpr int LEVEL_COUNT = 3;
 
 #ifdef SNOWBALL_AUTOPILOT
     // The bot that plays you in autopilot test builds: a decent player (quick, accurate, dodges about half).
-    constexpr cpu_def AUTOPILOT_SKILL = { "Bot", 16, 3, 45, 24, 0, true, true };
+    constexpr cpu_def AUTOPILOT_SKILL = { "Bot", 14, 3, 70, 40, 40, 0, true, true };
 #endif
 
     constexpr int DODGE_SEE = 64;               // px: how near a snowball must be before a CPU reacts to it
@@ -153,13 +154,14 @@ namespace
     };
     constexpr int WALL_COUNT = int(sizeof(WALLS) / sizeof(WALLS[0]));
 
-    // Starting spots. You always start at the bottom middle.
+    // Starting spots. You always start at the bottom middle, and nobody starts in line with you with nothing in
+    // between (the bottom corners sit behind the corner walls).
     constexpr point SPAWNS[FIGHTERS] = {
-        { 0, 68 }, { -104, -46 }, { 0, -46 }, { 104, -46 }, { -104, -8 }, { 104, -8 }, { -104, 68 }, { 104, 68 },
+        { 0, 68 }, { -104, -46 }, { 0, -46 }, { 104, -46 }, { -104, -8 }, { 104, -8 }, { -104, 50 }, { 104, 50 },
     };
 
-    constexpr int BALLS = 16;
-    constexpr int SPLATS = 8;
+    constexpr int BALLS = 12;
+    constexpr int SPLATS = 6;
 
     // Sprites: BG priority 2 (the arena is 3, HUD sprites 1, text and boxes 0). Few z values (Butano has 16 sort
     // layers): the ground, the depth layer (people, walls and snowballs, sorted by their feet every frame with
@@ -210,6 +212,7 @@ namespace
         bool lined_up = false;
         int hold = 0;           // the current wind-up: release A after this many frames
         int gap = 0;            // frames before it may start another throw
+        int roam = 0;           // frames left walking somewhere else after a throw
         int dodge_wait = 0, dodge = 0, dodge_dx = 0, dodge_dy = 0;
         int seen_ball = -1;     // the last snowball it decided about (one dodge roll per snowball)
         int detour = 0, detour_dx = 0, detour_dy = 0;
@@ -1120,8 +1123,13 @@ namespace
                 p.dx = b.detour_dx;
                 p.dy = b.detour_dy;
             }
-            else if(! has_target)
+            else if(! has_target || b.roam > 0)
             {
+                if(b.roam > 0)
+                {
+                    --b.roam;
+                }
+
                 wander(f, p);
             }
             else
@@ -1184,8 +1192,8 @@ namespace
 
             if(skill.lead)
             {
-                // Where they'll be when the snowball gets there (about 3 px per frame).
-                int frames = along / 3;
+                // Where they'll be when the snowball gets there (about 2.5 px per frame).
+                int frames = along * 2 / 5;
                 tx += bn::clamp((t.vx * frames).round_integer(), -24, 24);
                 ty += bn::clamp((t.vy * frames).round_integer(), -24, 24);
                 ex = tx - fx;
@@ -1241,11 +1249,19 @@ namespace
                 return;
             }
 
+            if(t.invuln > 20)
+            {
+                b.think = bn::min(b.think, 8);      // blinking: no point, look for someone else soon
+                return;
+            }
+
             if(b.react == 0 && b.gap == 0 && f.cooldown == 0)
             {
                 p.a = true;
                 b.hold = hold_for(along);
                 b.gap = skill.throw_gap + sb::rand_range(0, skill.throw_gap / 2);
+                b.roam = skill.roam + sb::rand_range(0, skill.roam / 2);
+                b.goal_timer = 0;       // somewhere new
             }
         }
 
@@ -1720,7 +1736,7 @@ namespace
     int g_level_choice = 0;
 
     // The mode and level menu. Returns false on B (back to the map).
-    bool choose_round()
+    [[maybe_unused]] bool choose_round()
     {
         while(true)
         {
@@ -1750,7 +1766,7 @@ namespace
     }
 
     // The result box. Returns true to play again.
-    bool show_results(const snowball_game& game)
+    [[maybe_unused]] bool show_results(const snowball_game& game)
     {
         // The record first, then the ornament: award_ornament() saves the tier and then waits on its banner,
         // so a power-off during the banner must not lose the record. (The banner plays the jingle: the
@@ -1832,29 +1848,28 @@ namespace
     // win rate (for tuning the CPUs: decision 0008 aims at about 60% / 40% / 25% for a decent player).
     [[noreturn]] void autopilot_rounds(snowball_game& game)
     {
-        int level = bn::clamp(SNOWBALL_AUTOPILOT - 1, 0, LEVEL_COUNT - 1);
-        int rounds = 0, wins = 0, place_sum = 0, frames_sum = 0;
+        // SNOWBALL_AUTOPILOT=1..3: that level; 4: Easy, Medium, Hard in turn.
+        int rounds[LEVEL_COUNT] = {}, wins[LEVEL_COUNT] = {}, place_sum[LEVEL_COUNT] = {}, time_sum[LEVEL_COUNT] = {};
 
-        while(true)
+        for(int n = 0; ; ++n)
         {
+            int level = SNOWBALL_AUTOPILOT >= 4 ? n % LEVEL_COUNT : bn::clamp(SNOWBALL_AUTOPILOT - 1, 0, 2);
             game.reset(level);
             game.set_hud_visible(true);
-            int frames = 0;
 
             while(game.step())
             {
                 sb::update();
-                ++frames;
             }
 
-            ++rounds;
-            wins += game.won();
-            place_sum += game.place();
-            frames_sum += frames;
-            BN_LOG("Snowball autopilot ", LEVELS[level].name, " round ", rounds, ": place ", game.place(),
-                   " hits ", game.hits(), "/", game.throws(), " time ", game.seconds(), "s | wins ", wins, "/",
-                   rounds, " (", wins * 100 / rounds, "%) avg place x10 ", place_sum * 10 / rounds,
-                   " avg time ", frames_sum / rounds / 60, "s");
+            int r = ++rounds[level];
+            wins[level] += game.won();
+            place_sum[level] += game.place();
+            time_sum[level] += game.seconds();
+            BN_LOG("Snowball autopilot ", LEVELS[level].name, " round ", r, ": place ", game.place(),
+                   " hits ", game.hits(), "/", game.throws(), " time ", game.seconds(), "s | wins ", wins[level], "/",
+                   r, " (", wins[level] * 100 / r, "%) avg place x10 ", place_sum[level] * 10 / r,
+                   " avg time ", time_sum[level] / r, "s");
             game.clear_hud();
         }
     }
@@ -1955,8 +1970,10 @@ void sb::snowball_run()
                     break;
                 }
 
+#ifdef SB_DEV
                 BN_LOG("Snowball Battle Royale ", LEVELS[game.level()].name, ": place ", game.place(), " hits ",
                        game.hits(), "/", game.throws(), " time ", game.seconds(), "s");
+#endif
                 game.clear_hud();
 
                 if(! show_results(game))
