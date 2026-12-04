@@ -158,6 +158,7 @@ Learned the hard way while building the GBA game in `gba/`:
 - `SB_TEST_GAME=<id>` boots straight into one game.
 - `SB_TEST_ORNAMENTS=<7 digits>` / `SB_TEST_AWARDED=<7 digits>` set the earned / handed-over ornament tier (0-3) of each game at boot, one digit per game in `sb::game_id` order (e.g. `1200000`). `SB_TEST_PRESENTS=<0-5>` marks that many hidden presents found. The tiers are set exactly at every boot (lower ones too). `SB_PROGRESS_SELFTEST` logs PASS/FAIL lines for `sb_progress` (needs a new save).
 - `SB_TEST_ENDING_SEEN` marks the ending as seen (saved; use a new save to undo it), to see the star on the map tree (the golden one with `SB_TEST_PRESENTS=5`).
+- `SB_TEST_LONG_RECORDS` writes the widest possible record for every game (for checking the map's Start > High scores layout). Records only go up, so use a new save.
 - `SB_TEST_ENDING=0` plays the ending at boot (`=1`: with the golden star), then carries on to the title screen.
 - `SB_TEST_ORNAMENT_SCREEN` opens the ornament screen at boot, again every time it's closed (with `SB_RESOURCE_LOG`, to check it frees everything).
 - To test the full ending flow: `SB_TEST_ORNAMENTS=3333333 SB_TEST_AWARDED=3333330` and a new save, then talk to Adam or Charly: the last Gold is handed over, then the ending plays and the map comes back with the star on the tree.
