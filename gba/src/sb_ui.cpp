@@ -394,9 +394,10 @@ namespace sb
         bn::string<40> g_intro_goal_heading;
         bn::string<40> g_intro_goal;
 
-        bn::span<const bn::string_view> howto_with_goal(int game_index, const bn::span<const bn::string_view>& howto)
+        // (Re)writes the goal lines from the ornament earned so far. Also called each time "How to play" opens
+        // from the pause menu, so the goal is right after an ornament was earned and "Play again" was picked.
+        void set_intro_goal(int game_index)
         {
-            g_intro_lines.clear();
             int tier = progress::earned_tier(game_index);
 
             if(tier >= progress::TIER_GOLD)
@@ -411,6 +412,18 @@ namespace sb
                 g_intro_goal = progress::goal_text(game_index, tier + 1);
             }
 
+            if(g_intro_lines.size() >= 2)
+            {
+                // (a string_view keeps the old length: point the lines at the new text again)
+                g_intro_lines[0] = g_intro_goal_heading;
+                g_intro_lines[1] = g_intro_goal;
+            }
+        }
+
+        bn::span<const bn::string_view> howto_with_goal(int game_index, const bn::span<const bn::string_view>& howto)
+        {
+            g_intro_lines.clear();
+            set_intro_goal(game_index);
             g_intro_lines.push_back(g_intro_goal_heading);
             g_intro_lines.push_back(g_intro_goal);
             g_intro_lines.push_back("");
@@ -526,6 +539,11 @@ namespace sb
         if(g_howto.empty())
         {
             return false;
+        }
+
+        if(g_howto_game >= 0 && g_howto.data() == g_intro_lines.data())
+        {
+            set_intro_goal(g_howto_game);
         }
 
         constexpr int x = 2, y = 1, w = 26, h = 18;
@@ -725,38 +743,39 @@ namespace sb
         }
 
         // The box under a level menu with the next ornament goal.
-        struct goal_box
+    }
+
+    void goal_box::show(int game_index)
+    {
+        panel(X, Y, W, H);
+        _shown = true;
+        int tier = progress::earned_tier(game_index);
+
+        if(tier >= progress::TIER_GOLD)
         {
-            static constexpr int x = 2, y = 14, w = 26, h = 5;
-            label line1, line2;
+            _line1.set(0, text_y(Y + 1) - 2, "{ All gold! {", text_color::RED, align::CENTER);
+            _line2.set(0, text_y(Y + 3) - 4, "Play for fun.", text_color::DARK, align::CENTER);
+            return;
+        }
 
-            void show(int game_index)
-            {
-                panel(x, y, w, h);
-                int tier = progress::earned_tier(game_index);
+        bn::string<40> heading("{ Next ornament: ");
+        heading.append(progress::tier_name(tier + 1));
+        heading.append(" {");
+        _line1.set(0, text_y(Y + 1) - 2, heading, text_color::RED, align::CENTER);
+        _line2.set(0, text_y(Y + 3) - 4, progress::goal_text(game_index, tier + 1), text_color::DARK,
+                   align::CENTER);
+    }
 
-                if(tier >= progress::TIER_GOLD)
-                {
-                    line1.set(0, text_y(y + 1) - 2, "{ All gold! {", text_color::RED, align::CENTER);
-                    line2.set(0, text_y(y + 3) - 4, "Play for fun.", text_color::DARK, align::CENTER);
-                    return;
-                }
+    void goal_box::hide()
+    {
+        _line1.clear();
+        _line2.clear();
 
-                bn::string<40> heading("{ Next ornament: ");
-                heading.append(progress::tier_name(tier + 1));
-                heading.append(" {");
-                line1.set(0, text_y(y + 1) - 2, heading, text_color::RED, align::CENTER);
-                line2.set(0, text_y(y + 3) - 4, progress::goal_text(game_index, tier + 1), text_color::DARK,
-                          align::CENTER);
-            }
-
-            void hide()
-            {
-                line1.clear();
-                line2.clear();
-                clear_rect(x, y, w, h);
-            }
-        };
+        if(_shown)
+        {
+            _shown = false;
+            clear_rect(X, Y, W, H);
+        }
     }
 
     bool level_menu(int game_index, int& level, int x, int y)

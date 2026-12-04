@@ -77,6 +77,22 @@ namespace sb
     // and holds the choice afterwards. Returns false if the player pressed B.
     bool level_menu(int game, int& level, int tile_x = 11, int tile_y = 5);
 
+    // The next ornament goal ("Next ornament: Silver" / "Reach 50", or "All gold!") in a box across the
+    // bottom of the screen (tiles x 2..27, y 14..18). Under the level menus, and on Jingle Flap's "Get ready".
+    class goal_box
+    {
+
+    public:
+        static constexpr int X = 2, Y = 14, W = 26, H = 5;
+
+        void show(int game);
+        void hide();
+
+    private:
+        label _line1, _line2;
+        bool _shown = false;
+    };
+
     // Text drawn greyed out (dark text, half see-through over the box: it uses sprite blending and sets
     // the transparency alpha). For locked choices in menus.
     class faded_label
