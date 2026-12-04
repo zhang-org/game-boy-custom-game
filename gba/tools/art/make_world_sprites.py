@@ -492,14 +492,17 @@ def star(golden):
             if c.get(x, y) is None:
                 c.set(x, y, ANTLER)
     else:
-        polygon(c, star_points(8, 8.8, 6.4, 2.7), ANTLER)
+        # Bright and high contrast, so it reads against the dark green tree top and the snowy sky: a big pale
+        # star with a white middle, a gold shade on the lower right and a dark outline all round.
+        polygon(c, star_points(8, 8.6, 7.2, 3.0), ANTLER)
         for y in range(16):
             for x in range(16):
-                if c.get(x, y) == ANTLER and (x - 8) * 0.6 + (y - 9) > 2.0:
+                if c.get(x, y) == ANTLER and (x - 8) * 0.6 + (y - 9) > 1.8:
                     c.set(x, y, GOLD)
-        c.rect(7, 7, 2, 2, WHITE)
-        c.set(8, 5, WHITE)
-        add_outline(c, GOLD_D)
+        c.rect(7, 6, 2, 4, WHITE)
+        c.rect(6, 7, 4, 2, WHITE)
+        c.set(8, 3, WHITE); c.set(8, 4, WHITE)
+        add_outline(c, OUTL)
     return c
 
 
