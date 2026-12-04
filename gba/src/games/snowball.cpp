@@ -11,9 +11,12 @@
 //   * You're marked with a ring under your feet and an arrow over your head (team A's 16x16 minis).
 //   * CPUs play by the same rules as you: they press the same (virtual) buttons through the same code, so they
 //     never throw faster than you can, and they only know where someone is if they can see them (no wall in
-//     between) or saw them a moment ago. They walk round walls and round each other (a path on an 8 px grid),
-//     line up, lead their shots, sidestep throws they see coming, hide behind walls and come at you from the
-//     side. LEVELS has the numbers per level.
+//     between) or saw them a moment ago. They walk round walls and round each other (a path on an 8 px grid,
+//     pulled into a few straight legs: they walk like you, never zigzag), line up, lead a steady walker's shots
+//     (and aim at where a zigzagger hangs about), sidestep throws they see coming, hide behind walls and come at
+//     you from the side. Only a few go after you at once (max_on_you). In Battle Royale, if you stop throwing
+//     for a while they go and look where they last saw you, so hiding all round doesn't win. LEVELS has the
+//     numbers per level.
 //
 // Modes (sb::mode_menu):
 //   * Battle Royale (ornaments): you + 5 of the family, 3 lives each, last one standing wins. A win on Easy /
@@ -29,10 +32,16 @@
 // score in SNOWBALL_ENDLESS. Art: tools/art/make_snowball.py -> graphics/snowball/ (arena, walls, snowballs, HUD).
 //
 // Dev ROM: the variant "Snowball arena" (sb_variants.h) pins one arena instead of a random one.
-// Test builds: USERFLAGS="-DSB_TEST_GAME=6 -DSNOWBALL_AUTOPILOT=<1..3 a level, 4 all three>" plays rounds with a
-// bot as you, forever, and logs every round ("Snowball autopilot ...") with running totals.
-// -DSNOWBALL_AUTOPILOT_MODE=<0 Battle Royale, 1 Team 3v3, 2 Endless> and -DSNOWBALL_BOT=<0 decent player,
-// 1 camper (stands still, never throws), 2 button masher, 3 strong player> pick the mode and the bot.
+// Test builds (dev ROM): ./build.sh dev -u "-DSB_TEST_GAME=6 -DSNOWBALL_AUTOPILOT=<1..3 a level, 4 all three>"
+// plays rounds with a bot as you, forever, and logs every round ("Snowball autopilot ...") with running totals and
+// how often the CPUs turned. -DSNOWBALL_AUTOPILOT_MODE=<0 Battle Royale, 1 Team 3v3, 2 Endless> and
+// -DSNOWBALL_BOT=<0 decent player, 1 camper (stands still, never throws), 2 button masher, 3 strong player> pick
+// the mode and the bot (on a new save, press A through the how-to pages first). -DSNOWBALL_HITLOG logs every
+// hit on you (who, how far, what you were doing).
+// Dev checks: "CHECK WARN snowball jitter ..." when a CPU turns 3 times in a row less than 8 frames apart (Adam
+// saw them flip left / up / left / up; they must walk like you), "CHECK WARN snowball long round ..." every 10 s
+// once a round passes 2 minutes (with what everyone left is doing), "CHECK FAIL snowball arena ..." for a
+// blocked start or a part of an arena nobody can reach.
 #include "bn_bg_palettes.h"
 #include "bn_color.h"
 #include "bn_fixed.h"
@@ -101,6 +110,8 @@ namespace
     constexpr int ENDLESS_ENTRY_SAFE = 50;      // frames someone walking in blinks (can't be hit)
     constexpr int ENDLESS_RESPAWN = 80;         // frames between two people walking in
     constexpr int WALL_REGROW = 20 * 60;        // frames before a broken wall is built again
+    constexpr int ENDLESS_THREE = 6, ENDLESS_FOUR = 12, ENDLESS_FIVE = 20;     // hits: 3, 4, 5 of them after you
+    constexpr int ENDLESS_MEDIUM = 10, ENDLESS_HARD = 20;                       // hits: they play like Medium, Hard
 
     constexpr int READY_FRAMES = 70;            // "Ready..." before the fight
     constexpr int OVER_FRAMES = 100;            // the last moment plays out before the result box (Start skips it)
@@ -121,14 +132,16 @@ namespace
         int charge_percent;     // chance to charge a long, fast throw (harder to dodge) when the distance allows
         bool flank;             // pick a spot the target isn't facing (it can't throw back at once)
         int player_bias;        // px closer you count as when they pick someone (how much they pick on you)
-        int memory;             // frames they remember where they last saw someone (and go and look there)
+        int memory;             // frames a sighting counts as fresh (they chase it before anyone else)
+        int max_on_you;         // CPUs that go after you at the same time, at most (the others pick someone else)
+        int patience;           // Battle Royale: frames you can go without throwing before they come looking for you
     };
 
     constexpr cpu_def LEVELS[3] = {
-        //  name      react slop dodge side gap  lead cover charge flank  bias memory
-        { "Easy",     42,   8,   15,   0,   150, 0,   15,   10,    false, 0,   150 },
-        { "Medium",   26,   5,   35,   30,  80,  60,  35,   30,    true,  24,  300 },
-        { "Hard",     15,   3,   55,   55,  40,  100, 55,   45,    true,  56,  420 },
+        //  name      react slop dodge side gap  lead cover charge flank  bias memory on_you patience
+        { "Easy",     36,   7,   20,   0,   150, 0,   15,   10,    false, 0,   150,   1,     600 },
+        { "Medium",   30,   5,   35,   30,  135, 60,  35,   30,    true,  10,  300,   2,     360 },
+        { "Hard",     20,   3,   55,   55,  95,  100, 55,   45,    true,  24,  420,   2,     240 },
     };
     constexpr int LEVEL_COUNT = 3;
 
@@ -141,8 +154,21 @@ namespace
     #endif
     // The bot that plays you in autopilot test builds. 0: a decent player (quick, accurate, dodges about half);
     // 3: a strong one.
-    constexpr cpu_def AUTOPILOT_SKILL = { "Bot", 14, 3, 55, 50, 40, 80, 40, 30, true, 0, 300 };
-    constexpr cpu_def STRONG_SKILL = { "Strong", 10, 2, 75, 75, 25, 100, 45, 40, true, 0, 420 };
+    constexpr cpu_def AUTOPILOT_SKILL = { "Bot", 14, 3, 55, 50, 40, 80, 40, 30, true, 0, 300, 9, 0 };
+    constexpr cpu_def STRONG_SKILL = { "Strong", 10, 2, 75, 75, 25, 100, 45, 40, true, 0, 420, 9, 0 };
+#endif
+
+#ifdef SB_DEV
+    #define SNOWBALL_SRC(n) (_src = (n))
+#else
+    #define SNOWBALL_SRC(n) ((void) 0)
+#endif
+
+#ifdef SB_DEV
+    // Dev ROM: a CPU that walks one way for less than this many frames before turning again is jittering (Adam saw
+    // them flip left / up / left / up to fake a diagonal). JITTER_RUN short turns in a row log a CHECK WARN.
+    constexpr int JITTER_SEGMENT = 8;
+    constexpr int JITTER_RUN = 3;
 #endif
 
     constexpr int DODGE_SEE = 72;               // px: how near a snowball must be before a CPU reacts to it
@@ -227,8 +253,17 @@ namespace
     constexpr int NAV_W = (FIELD_RIGHT - FIELD_LEFT) / CELL;        // 28
     constexpr int NAV_H = (FIELD_BOTTOM - FIELD_TOP + CELL - 1) / CELL;   // 16
     constexpr int NAV_CELLS = NAV_W * NAV_H;
-    constexpr int PATH_MAX = 24;                // steps a CPU keeps of its path (it plans again after them)
+    constexpr int CORNERS = 10;                 // corners a CPU keeps of its path (it plans again after them)
+    constexpr int PULL_AHEAD = 28;              // cells looked ahead for a straighter leg (the CPU budget)
     constexpr int PATHS_PER_FRAME = 2;          // path searches per frame at most (the CPU budget)
+    constexpr int LEG_SLACK = 4;                // px off a corner across the leg that's close enough (no tiny legs)
+
+    // CPUs walk like you: in straight legs, not zigzags. They don't turn again within TURN_HOLD frames of a
+    // turn (REVERSE_HOLD to turn right round); asked to, they stand still a moment instead.
+    constexpr int TURN_HOLD = 8;
+    constexpr int REVERSE_HOLD = 14;
+    constexpr int REPLAN_MOVE = 24;             // px the target must move before a CPU picks a new throwing spot
+    constexpr int REPLAN_GAP = 40;              // ... or this many frames and half that
 
     BN_DATA_EWRAM_BSS unsigned short g_bfs_mark[NAV_CELLS];
     BN_DATA_EWRAM_BSS unsigned char g_bfs_from[NAV_CELLS];
@@ -236,14 +271,16 @@ namespace
     BN_DATA_EWRAM_BSS unsigned char g_people_cells[NAV_CELLS];
     unsigned short g_bfs_generation = 0;
 
+    // The middle of a cell, kept inside the field at the edges (else the edge rows and columns, where people
+    // start and stand, would count as walls and nobody could plan a way to someone standing there).
     constexpr int cell_center_x(int column)
     {
-        return FIELD_LEFT + CELL / 2 + column * CELL;
+        return bn::clamp(FIELD_LEFT + CELL / 2 + column * CELL, FIELD_LEFT + FOOT_W, FIELD_RIGHT - FOOT_W);
     }
 
     constexpr int cell_center_y(int row)
     {
-        return FIELD_TOP + CELL / 2 + row * CELL;
+        return bn::clamp(FIELD_TOP + CELL / 2 + row * CELL, FIELD_TOP + FOOT_H, FIELD_BOTTOM - FOOT_H);
     }
 
     int cell_at(int x, int y)
@@ -308,10 +345,16 @@ namespace
         bool threw = false;     // just threw: cover or a new spot next
         int goal_x = 0, goal_y = 0;
         int planned_x = 0, planned_y = 0;       // where the target was when the spot was picked
-        unsigned short path[PATH_MAX] = {};
+        short corner_x[CORNERS] = {}, corner_y[CORNERS] = {};    // the path: straight legs from corner to corner
         int path_len = 0, path_pos = 0;
-        bool path_whole = false;    // the path reaches the goal (else it's the first PATH_MAX steps)
+        bool path_whole = false;    // the last corner is the goal (else it plans the rest of the way there)
         bool need_path = false;
+        int plan_frame = -999;      // when it last picked a spot to throw from
+        int aim_axis = -1;          // the line it's lining up on: -1 none, 0 left / right, 1 up / down
+        int slide = 0;              // frames left of a step sideways into the throwing line (committed)
+        int slide_to = 0;           // the x (aim_axis 1) or y (aim_axis 0) it steps to
+        int face_frame = -999;      // when it last turned (it doesn't turn again at once: no jitter)
+        bool arrived = false;       // got to its spot and still has no shot: pick another
         int dodge_wait = 0, dodge = 0, dodge_dx = 0, dodge_dy = 0;
         int seen_ball = -1;     // the last snowball it decided about (one dodge roll per snowball)
         int seen_windup = -1;   // the last wind-up it decided about (one sidestep roll per throw)
@@ -333,6 +376,7 @@ namespace
         int team = 0;           // Battle Royale: everyone on their own; Team: 0 (yours) / 1; Endless: you 0, them 1
         bn::fixed x = 0, y = 0; // feet
         bn::fixed vx = 0, vy = 0;       // smoothed speed, for CPUs that lead their shots
+        bn::fixed mx = 0, my = 0;       // where they've been hanging about (a slow average of the feet)
         int facing = F_UP;
         int lives = LIVES;
         int invuln = 0, stun = 0, cooldown = 0, pose = 0, flash = 0;
@@ -346,16 +390,24 @@ namespace
         int out_timer = 0;
         int place = 0;          // 1 = won, 6 = out first
         int walk = 0;
+        int steady = 0;         // frames walking the same way without stopping (CPUs only lead a steady walker)
         int look = -1;          // the frame on show (set_tiles only when it changes)
         bool look_flip = false;
         int hits = 0, throws = 0;
         brain b;
+#ifdef SB_DEV
+        int move_dir = -1;      // (dev) the way it last walked, and when it turned to it: for the jitter check
+        int turn_frame = 0;
+        int short_turns = 0;    // turns in a row after less than JITTER_SEGMENT frames of walking one way
+#endif
     };
 
+    // Snowballs, splats and the snowball held over the head only have sprites while they're on show (the how-to
+    // pages need the room: 128 sprites in all).
     struct ball
     {
-        bn::sprite_ptr sprite;
-        bn::sprite_ptr shadow;
+        bn::optional<bn::sprite_ptr> sprite;
+        bn::optional<bn::sprite_ptr> shadow;
         bool active = false;
         int owner = -1;
         int team = -1;          // the thrower's team: snowballs fly through teammates
@@ -377,7 +429,7 @@ namespace
 
     struct splat
     {
-        bn::sprite_ptr sprite;
+        bn::optional<bn::sprite_ptr> sprite;
         int timer = 0;
     };
 
@@ -454,21 +506,12 @@ namespace
 
             for(int i = 0; i < BALLS; ++i)
             {
-                ball b { bn::sprite_items::snowball_ball.create_sprite(0, 0, 0),
-                         bn::sprite_items::snowball_ball.create_sprite(0, 0, 1) };
-                setup_sprite(b.sprite, Z_DEPTH);
-                setup_sprite(b.shadow, Z_GROUND);
-                b.sprite.set_visible(false);
-                b.shadow.set_visible(false);
-                _balls.push_back(bn::move(b));
+                _balls.push_back(ball());
             }
 
             for(int i = 0; i < SPLATS; ++i)
             {
-                splat s { bn::sprite_items::snowball_splat.create_sprite(0, 0, 0) };
-                setup_sprite(s.sprite, Z_AIR);
-                s.sprite.set_visible(false);
-                _splats.push_back(bn::move(s));
+                _splats.push_back(splat());
             }
 
             for(int i = 0; i < LIVES; ++i)
@@ -528,6 +571,28 @@ namespace
                     {
                         endless_update();
                     }
+
+#ifdef SB_DEV
+                    // A round that drags on (everyone left can't get at anyone?): say who's doing what.
+                    if(_play_frames > SUDDEN_DEATH && _play_frames % 600 == 0)
+                    {
+                        SB_WARN("snowball long round ", _play_frames / 60, "s");
+
+                        for(int i = 0; i < _fighters.size(); ++i)
+                        {
+                            const fighter& f = _fighters[i];
+
+                            if(f.active && ! f.out)
+                            {
+                                BN_LOG("  fighter ", i, " at ", f.x.round_integer(), " ", f.y.round_integer(), " face ",
+                                       f.facing, " plan ", int(f.b.state), " target ", f.b.target, " goal ", f.b.goal_x,
+                                       " ", f.b.goal_y, " path ", f.b.path_pos, "/", f.b.path_len, " whole ",
+                                       f.b.path_whole, " need ", f.b.need_path, " charge ", f.charge, " gap ", f.b.gap,
+                                       " react ", f.b.react, " slide ", f.b.slide);
+                            }
+                        }
+                    }
+#endif
                 }
 
                 for(int i = 0; i < _fighters.size(); ++i)
@@ -651,13 +716,19 @@ namespace
 
             for(ball& b : _balls)
             {
-                b.sprite.set_visible(visible && b.active);
-                b.shadow.set_visible(visible && b.active);
+                if(b.sprite)
+                {
+                    b.sprite->set_visible(visible);
+                    b.shadow->set_visible(visible);
+                }
             }
 
             for(splat& s : _splats)
             {
-                s.sprite.set_visible(visible && s.timer > 0);
+                if(s.sprite)
+                {
+                    s.sprite->set_visible(visible);
+                }
             }
 
             _ring.set_visible(false);
@@ -757,6 +828,12 @@ namespace
         bool _won = false;
         bool _told_out = false;     // Team 3v3: "You're out! Go team!" was shown
         int _player_place = 0;
+        int _you_threw = 0;         // (play frame) your last throw: hiding without throwing gets you found
+#ifdef SB_DEV
+        int _turns = 0, _quick_turns = 0, _quick_reversals = 0, _jitter_warnings = 0;
+        int _src = 0;               // what made the CPU's move this frame (1 dodge 2 detour 3 turn-to-throw 4 slide 5 path 6 charge)
+        int _quick_by[8] = {};
+#endif
 
         static void setup_sprite(bn::sprite_ptr& sprite, int z)
         {
@@ -785,6 +862,15 @@ namespace
             _told_out = false;
             _player_place = 0;
             _play_frames = 0;
+            _you_threw = 0;
+#ifdef SB_DEV
+            _turns = _quick_turns = _quick_reversals = _jitter_warnings = 0;
+
+            for(int& q : _quick_by)
+            {
+                q = 0;
+            }
+#endif
             _respawn_timer = ENDLESS_RESPAWN;
             _fighters.clear();
             _order.clear();
@@ -814,14 +900,14 @@ namespace
             for(ball& b : _balls)
             {
                 b.active = false;
-                b.sprite.set_visible(false);
-                b.shadow.set_visible(false);
+                b.sprite.reset();
+                b.shadow.reset();
             }
 
             for(splat& s : _splats)
             {
                 s.timer = 0;
-                s.sprite.set_visible(false);
+                s.sprite.reset();
             }
 
             // The others in a random order.
@@ -882,12 +968,42 @@ namespace
             }
 
             dress_teams(mode == MODE_TEAM);
+            _frame = bn::max(_frame, 1000);
+
+            for(int i = 1; i < _fighters.size(); ++i)
+            {
+                know_places(i);
+            }
 
 #ifdef SB_DEV
             check_arena(arena);
             BN_LOG("Snowball round: ", mode == MODE_ROYALE ? "Battle Royale" : mode == MODE_TEAM ? "Team 3v3" : "Endless",
                    " ", LEVELS[_level].name, " arena ", arena.name);
 #endif
+        }
+
+        // Everyone saw where everyone stood at "Ready..." (or, walking in, where they are now): an old sighting,
+        // where a CPU goes and looks when it has nothing better to do.
+        void know_places(int index)
+        {
+            fighter& f = _fighters[index];
+
+            if(! f.active || ! f.cpu)
+            {
+                return;
+            }
+
+            for(int j = 0; j < _fighters.size(); ++j)
+            {
+                const fighter& o = _fighters[j];
+
+                if(j != index && o.active && ! o.out)
+                {
+                    f.b.seen_frame[j] = _frame - 999;
+                    f.b.seen_x[j] = o.x.round_integer();
+                    f.b.seen_y[j] = o.y.round_integer();
+                }
+            }
         }
 
         static void shuffle(int* items, int count)
@@ -910,14 +1026,13 @@ namespace
             f.team = team;
             f.x = spawn.x;
             f.y = spawn.y;
+            f.mx = spawn.x;
+            f.my = spawn.y;
             f.facing = spawn.y > 30 ? F_UP : spawn.y < -30 ? F_DOWN : spawn.x < 0 ? F_RIGHT : F_LEFT;
             f.lives = _mode == MODE_ENDLESS && f.cpu ? 1 : LIVES;
             f.b.think = sb::rand_range(1, 20);
             f.body = sb::character_mini_sprite(who).create_sprite(spawn.x, spawn.y - 7, MINI_STAND[mini_axis(f.facing)]);
             setup_sprite(*f.body, Z_DEPTH);
-            f.held = bn::sprite_items::snowball_ball.create_sprite(0, 0, 2);
-            setup_sprite(*f.held, Z_AIR);
-            f.held->set_visible(false);
 
             if(_mode == MODE_TEAM && f.cpu)
             {
@@ -1257,6 +1372,7 @@ namespace
             {
                 --f.stun;
                 f.walk = 0;
+                f.steady = 0;
             }
             else
             {
@@ -1281,26 +1397,87 @@ namespace
                 // you can charge, step round a corner, turn and let go.
                 if(p.dx != 0 || p.dy != 0)
                 {
+                    int was_facing = f.facing;
                     f.facing = p.dx < 0 ? F_LEFT : p.dx > 0 ? F_RIGHT : p.dy < 0 ? F_UP : F_DOWN;
+#ifdef SB_DEV
+                    track_turns(index, f.facing);
+#endif
                     bn::fixed speed = f.charge >= 0 ? CHARGE_WALK_SPEED : WALK_SPEED;
                     move(f, speed * p.dx, speed * p.dy);
                     ++f.walk;
+                    f.steady = was_facing == f.facing ? f.steady + 1 : 0;
                 }
                 else
                 {
                     f.walk = 0;
+                    f.steady = 0;
                 }
             }
 
             f.vx = (f.vx * 3 + (f.x - old_x)) / 4;
             f.vy = (f.vy * 3 + (f.y - old_y)) / 4;
+            f.mx += (f.x - f.mx) / 16;
+            f.my += (f.y - f.my) / 16;
         }
+
+#ifdef SB_DEV
+        // Dev ROM: counts how often a CPU changes the way it walks (see JITTER_SEGMENT).
+        void track_turns(int index, int dir)
+        {
+            fighter& f = _fighters[index];
+
+            if(dir == f.move_dir)
+            {
+                return;
+            }
+
+            bool reverse = f.move_dir >= 0 && DIR_X[dir] == -DIR_X[f.move_dir] && DIR_Y[dir] == -DIR_Y[f.move_dir];
+            bool quick = f.move_dir >= 0 && _frame - f.turn_frame < JITTER_SEGMENT;
+            f.move_dir = dir;
+            f.turn_frame = _frame;
+
+            if(! f.cpu || _phase != phase::PLAY)
+            {
+                return;
+            }
+
+            ++_turns;
+
+            if(quick)
+            {
+                ++_quick_turns;
+                ++_quick_by[_src & 7];
+                _quick_reversals += reverse;
+
+                if(++f.short_turns == JITTER_RUN && _jitter_warnings < 4)
+                {
+                    ++_jitter_warnings;
+                    SB_WARN("snowball jitter cpu ", index, " ", JITTER_RUN, " turns in a row under ", JITTER_SEGMENT,
+                            " frames at ", f.x.round_integer(), " ", f.y.round_integer(), " plan ", int(f.b.state));
+                }
+            }
+            else
+            {
+                f.short_turns = 0;
+            }
+        }
+
+    public:
+        int turns() const { return _turns; }
+        int quick_turns() const { return _quick_turns; }
+        int quick_reversals() const { return _quick_reversals; }
+        int quick_by(int src) const { return _quick_by[src]; }
+
+    private:
+#endif
 
         void release(int index)
         {
             fighter& f = _fighters[index];
             int power = throw_power(f.charge);
             f.charge = -1;
+            f.b.aim_axis = -1;
+            f.b.slide = 0;
             f.cooldown = COOLDOWN;
             f.pose = THROW_POSE;
             ++f.throws;
@@ -1319,8 +1496,12 @@ namespace
                     b.range = throw_range(power);
                     b.travelled = 0;
                     b.height = BALL_HEIGHT;
-                    b.sprite.set_visible(! _scene_hidden);
-                    b.shadow.set_visible(! _scene_hidden);
+                    b.sprite = bn::sprite_items::snowball_ball.create_sprite(0, 0, 0);
+                    b.shadow = bn::sprite_items::snowball_ball.create_sprite(0, 0, 1);
+                    setup_sprite(*b.sprite, Z_DEPTH);
+                    setup_sprite(*b.shadow, Z_GROUND);
+                    b.sprite->set_visible(! _scene_hidden);
+                    b.shadow->set_visible(! _scene_hidden);
                     _order_dirty = true;
                     break;
                 }
@@ -1328,6 +1509,7 @@ namespace
 
             if(! f.cpu)
             {
+                _you_threw = _play_frames;
                 sb::sfx(power >= 256 ? bn::sound_items::sfx_pp_charged : bn::sound_items::sfx_whoosh);
             }
         }
@@ -1514,7 +1696,53 @@ namespace
             return goal < 0 ? tail : 0;
         }
 
-        // Plans fighter `index`'s walk to its goal, round walls and (if it can) round other people.
+        // Can someone walk straight from cell a to cell b along a row or a column (nothing in the way)?
+        bool straight_clear(int a, int b, bool avoid_people) const
+        {
+            int ac = a % NAV_W, ar = a / NAV_W, bc = b % NAV_W, br = b / NAV_W;
+            int step = ac != bc ? sign(bc - ac) : sign(br - ar) * NAV_W;
+
+            for(int c = a; c != b; )
+            {
+                c += step;
+
+                if(_nav[c] || (avoid_people && g_people_cells[c]))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        // An L from cell a to cell b (across first, or down first) with nothing in the way: 0 = no, 1 = across
+        // first, 2 = up / down first. `prefer_vertical` is tried first (the way it's walking now: no extra turn).
+        int l_clear(int a, int b, bool prefer_vertical, bool avoid_people) const
+        {
+            int ac = a % NAV_W, ar = a / NAV_W, bc = b % NAV_W, br = b / NAV_W;
+
+            if(ac == bc || ar == br)
+            {
+                return straight_clear(a, b, avoid_people) ? (ac == bc ? 2 : 1) : 0;
+            }
+
+            for(int k = 0; k < 2; ++k)
+            {
+                bool vertical_first = (k == 0) == prefer_vertical;
+                int corner = vertical_first ? br * NAV_W + ac : ar * NAV_W + bc;
+
+                if(! _nav[corner] && ! (avoid_people && g_people_cells[corner]) &&
+                   straight_clear(a, corner, avoid_people) && straight_clear(corner, b, avoid_people))
+                {
+                    return vertical_first ? 2 : 1;
+                }
+            }
+
+            return 0;
+        }
+
+        // Plans fighter `index`'s walk to its goal, round walls and (if it can) round other people: a shortest
+        // way on the grid, pulled straight into as few legs as it can (like you'd walk it: along, then down).
         void find_path(int index)
         {
             fighter& f = _fighters[index];
@@ -1523,58 +1751,134 @@ namespace
             b.path_len = 0;
             b.path_pos = 0;
             b.path_whole = false;
-            int start = cell_at(f.x.round_integer(), f.y.round_integer());
+            int fx = f.x.round_integer(), fy = f.y.round_integer();
+            int start = cell_at(fx, fy);
             int goal = cell_at(b.goal_x, b.goal_y);
 
             if(start == goal)
             {
+                b.corner_x[0] = short(b.goal_x);
+                b.corner_y[0] = short(b.goal_y);
+                b.path_len = 1;
                 b.path_whole = true;
                 return;
             }
 
             ++_paths_this_frame;
+            mark_people(index, true);
+            bool avoid = bfs(start, goal, true);
+            bool found = avoid || bfs(start, goal, false);
 
+            if(found)
+            {
+                // The cells from the goal back to the start, then turned round: g_bfs_queue[0..length) = the way.
+                int length = 0;
+
+                for(int c = goal; c != start; c -= DIR_X[g_bfs_from[c]] + DIR_Y[g_bfs_from[c]] * NAV_W)
+                {
+                    g_bfs_queue[length++] = c;
+                }
+
+                for(int k = 0; k < length / 2; ++k)
+                {
+                    bn::swap(g_bfs_queue[k], g_bfs_queue[length - 1 - k]);
+                }
+
+                // Pull it straight: from each corner, the farthest cell of the way an L reaches.
+                int here = start;
+                bool vertical = f.facing == F_UP || f.facing == F_DOWN;
+                int i = 0;
+
+                while(i < length && b.path_len < CORNERS - 1)
+                {
+                    int reach = i, how = DIR_X[g_bfs_from[g_bfs_queue[i]]] != 0 ? 1 : 2;
+
+                    for(int k = bn::min(length - 1, i + PULL_AHEAD); k > i; --k)
+                    {
+                        int l = l_clear(here, g_bfs_queue[k], vertical, avoid);
+
+                        if(l)
+                        {
+                            reach = k;
+                            how = l;
+                            break;
+                        }
+                    }
+
+                    int to = g_bfs_queue[reach];
+                    int hc = here % NAV_W, hr = here / NAV_W, tc = to % NAV_W, tr = to / NAV_W;
+
+                    if(hc != tc && hr != tr)
+                    {
+                        add_corner(b, how == 2 ? hc : tc, how == 2 ? tr : hr);
+                        vertical = how == 1;
+                    }
+                    else
+                    {
+                        vertical = hc == tc;
+                    }
+
+                    add_corner(b, tc, tr);
+                    here = to;
+                    i = reach + 1;
+                }
+
+                b.path_whole = i >= length;
+
+                // The last corner is the goal itself (not its cell's middle). The leg into it stays straight: the
+                // corner before it moves the same few px.
+                if(b.path_whole && b.path_len > 0)
+                {
+                    int last = b.path_len - 1;
+
+                    if(last > 0)
+                    {
+                        if(b.corner_x[last - 1] == b.corner_x[last])
+                        {
+                            b.corner_x[last - 1] = short(b.goal_x);
+                        }
+                        else
+                        {
+                            b.corner_y[last - 1] = short(b.goal_y);
+                        }
+                    }
+
+                    b.corner_x[last] = short(b.goal_x);
+                    b.corner_y[last] = short(b.goal_y);
+                }
+            }
+
+            mark_people(index, false);
+        }
+
+        void add_corner(brain& b, int column, int row)
+        {
+            int x = cell_center_x(column), y = cell_center_y(row);
+            int n = b.path_len;
+
+            // Two legs the same way in a row are one leg.
+            if(n >= 2 && ((b.corner_x[n - 2] == b.corner_x[n - 1] && b.corner_x[n - 1] == x) ||
+                          (b.corner_y[n - 2] == b.corner_y[n - 1] && b.corner_y[n - 1] == y)))
+            {
+                --n;
+            }
+
+            b.corner_x[n] = short(x);
+            b.corner_y[n] = short(y);
+            b.path_len = n + 1;
+        }
+
+        // The cells someone else stands in (walked round when planning a way).
+        void mark_people(int index, bool on)
+        {
             for(int j = 0; j < _fighters.size(); ++j)
             {
                 const fighter& o = _fighters[j];
 
-                if(j != index && o.active && ! o.out)
+                if(j != index && o.active && (! o.out || ! on))
                 {
-                    g_people_cells[cell_at(o.x.round_integer(), o.y.round_integer())] = 1;
+                    g_people_cells[cell_at(o.x.round_integer(), o.y.round_integer())] = on;
                 }
-            }
-
-            bool found = bfs(start, goal, true) || bfs(start, goal, false);
-
-            for(int j = 0; j < _fighters.size(); ++j)
-            {
-                const fighter& o = _fighters[j];
-
-                if(o.active)
-                {
-                    g_people_cells[cell_at(o.x.round_integer(), o.y.round_integer())] = 0;
-                }
-            }
-
-            if(! found)
-            {
-                return;
-            }
-
-            // Walk back from the goal; keep the first PATH_MAX steps from the start.
-            int length = 0;
-
-            for(int c = goal; c != start; c -= DIR_X[g_bfs_from[c]] + DIR_Y[g_bfs_from[c]] * NAV_W)
-            {
-                g_bfs_queue[length++] = c;
-            }
-
-            b.path_len = bn::min(length, PATH_MAX);
-            b.path_whole = length <= PATH_MAX;
-
-            for(int k = 0; k < b.path_len; ++k)
-            {
-                b.path[k] = g_bfs_queue[length - 1 - k];
             }
         }
 
@@ -1585,6 +1889,7 @@ namespace
             b.need_path = true;
             b.path_len = 0;
             b.path_pos = 0;
+            b.slide = 0;
         }
 
         bool at_goal(const fighter& f) const
@@ -1592,79 +1897,85 @@ namespace
             return bn::abs(f.x.round_integer() - f.b.goal_x) <= 2 && bn::abs(f.y.round_integer() - f.b.goal_y) <= 2;
         }
 
-        // Walks along the path to the goal. Returns false once there (nothing pressed).
+        // Walks along the path to the goal, one straight leg at a time: it finishes a leg before it turns.
+        // Returns false once there (nothing pressed).
         bool follow(int index, pad& p)
         {
             fighter& f = _fighters[index];
             brain& b = f.b;
-            int fx = f.x.round_integer(), fy = f.y.round_integer();
 
             if(at_goal(f))
             {
                 return false;
             }
 
-            if(b.need_path && _paths_this_frame < PATHS_PER_FRAME)
+            if(b.need_path)
             {
+                if(_paths_this_frame >= PATHS_PER_FRAME)
+                {
+                    return true;        // plans next frame (stands still a moment)
+                }
+
                 find_path(index);
             }
 
-            int tx = b.goal_x, ty = b.goal_y;
-            bool step_x = bn::abs(tx - fx) >= bn::abs(ty - fy);
+            int fx = f.x.round_integer(), fy = f.y.round_integer();
 
-            if(b.path_pos < b.path_len)
+            while(b.path_pos < b.path_len)
             {
-                int c = b.path[b.path_pos];
-                bool last = b.path_pos == b.path_len - 1;
+                bool last = b.path_pos == b.path_len - 1 && b.path_whole;
+                int dx = b.corner_x[b.path_pos] - fx, dy = b.corner_y[b.path_pos] - fy;
+                int slack = last ? 2 : LEG_SLACK;
+                bool along_x = bn::abs(dx) > slack, along_y = bn::abs(dy) > slack;
 
-                if(! last || ! b.path_whole)
+                if(! along_x && ! along_y)
                 {
-                    tx = cell_center_x(c % NAV_W);
-                    ty = cell_center_y(c / NAV_W);
-                }
-
-                if(bn::abs(tx - fx) <= 1 && bn::abs(ty - fy) <= 1)
-                {
-                    if(++b.path_pos == b.path_len && ! b.path_whole)
+                    if(last)
                     {
-                        b.need_path = true;     // the rest of a long way
+                        // A few px off the goal: the last little step (or there).
+                        along_x = bn::abs(dx) > 2;
+                        along_y = ! along_x && bn::abs(dy) > 2;
+
+                        if(! along_x && ! along_y)
+                        {
+                            return false;
+                        }
                     }
-
-                    return true;
+                    else
+                    {
+                        ++b.path_pos;
+                        continue;
+                    }
                 }
 
-                // The step's own direction first, after getting into the middle of the row / column.
-                int here = cell_at(fx, fy);
-                step_x = (c % NAV_W) != (here % NAV_W);
+                // Keep walking the way it faces while that still gets it nearer; else the other way.
+                bool facing_x = f.facing == F_LEFT || f.facing == F_RIGHT;
+                bool go_x = along_x && along_y ? facing_x : along_x;
 
-                if(step_x && bn::abs(ty - fy) > 2 && (c / NAV_W) == (here / NAV_W))
+                if(go_x)
                 {
-                    step_x = false;
+                    p.dx = sign(dx);
                 }
-                else if(! step_x && bn::abs(tx - fx) > 2 && (c % NAV_W) == (here % NAV_W))
+                else
                 {
-                    step_x = true;
+                    p.dy = sign(dy);
                 }
 
-                if(step_x && tx == fx)
-                {
-                    step_x = false;
-                }
-                else if(! step_x && ty == fy)
-                {
-                    step_x = true;
-                }
+                return true;
             }
 
-            if(step_x)
+            if(b.path_len == 0 || b.path_whole)
             {
-                p.dx = sign(tx - fx);
-            }
-            else
-            {
-                p.dy = sign(ty - fy);
+                // No way there (the search failed; decide() picks another spot): straight at it, keeping the way
+                // it faces while that still gets it nearer.
+                int dx = b.goal_x - fx, dy = b.goal_y - fy;
+                bool facing_x = f.facing == F_LEFT || f.facing == F_RIGHT;
+                bool go_x = bn::abs(dx) > 2 && (bn::abs(dy) <= 2 || facing_x);
+                (go_x ? p.dx : p.dy) = go_x ? sign(dx) : sign(dy);
+                return true;
             }
 
+            b.need_path = true;     // the rest of a long way
             return true;
         }
 
@@ -1689,6 +2000,12 @@ namespace
                 if(! o.cpu)
                 {
                     score -= skill.player_bias;
+
+                    // Not everyone at once: enough of them on you already? Someone else, if there's anyone.
+                    if(f.b.target != j && after_you(index) >= skill.max_on_you)
+                    {
+                        score += 400;
+                    }
                 }
 
                 if(j == f.b.target)
@@ -1716,6 +2033,20 @@ namespace
             return best;
         }
 
+        // How many other CPUs are after you (fighter 0) right now.
+        int after_you(int index) const
+        {
+            int count = 0;
+
+            for(int j = 1; j < _fighters.size(); ++j)
+            {
+                const fighter& o = _fighters[j];
+                count += j != index && o.active && ! o.out && o.cpu && o.b.target == 0 && o.b.state == plan::ATTACK;
+            }
+
+            return count;
+        }
+
         // Nobody in sight: the enemy it saw last (within its memory), -1 if none.
         int remembered_target(int index, const cpu_def& skill) const
         {
@@ -1737,6 +2068,33 @@ namespace
                 }
 
                 int score = age - (_fighters[j].cpu ? 0 : skill.player_bias * 2);
+
+                if(score < best_score)
+                {
+                    best = j;
+                    best_score = score;
+                }
+            }
+
+            if(best >= 0)
+            {
+                return best;
+            }
+
+            // Nothing fresh: the nearest place it last saw anyone (everyone was seen at the start). Someone who
+            // hides in one place all round gets found; someone on the move doesn't. (No seeing through walls:
+            // it only goes and looks.)
+            const fighter& f = _fighters[index];
+
+            for(int j = 0; j < _fighters.size(); ++j)
+            {
+                if(! live_enemy(index, j) || b.seen_frame[j] == 0)
+                {
+                    continue;
+                }
+
+                int score = bn::abs(b.seen_x[j] - f.x.round_integer()) + bn::abs(b.seen_y[j] - f.y.round_integer()) -
+                            (_fighters[j].cpu ? 0 : skill.player_bias);
 
                 if(score < best_score)
                 {
@@ -1908,7 +2266,28 @@ namespace
 
             if(b.state == plan::COVER && b.plan_timer > 0)
             {
-                if(target >= 0)
+                // Battle Royale: you've been hiding without throwing? It stops fighting far-off people and goes to
+            // where it last saw you (only where it saw you: it doesn't know where you are now).
+            if(_mode == MODE_ROYALE && target != 0 && live_enemy(index, 0) && b.seen_frame[0] > 0 &&
+               _play_frames - _you_threw > skill.patience && after_you(index) < skill.max_on_you + 1)
+            {
+                const fighter& t = _fighters[target >= 0 ? target : 0];
+                int near = target >= 0 ? (bn::abs(t.x - f.x) + bn::abs(t.y - f.y)).integer() : 999;
+
+                if(near > 56)
+                {
+                    if(b.state != plan::HUNT || b.target != 0 || b.goal_x != b.seen_x[0] || b.goal_y != b.seen_y[0])
+                    {
+                        set_goal(b, b.seen_x[0], b.seen_y[0]);
+                    }
+
+                    b.target = 0;
+                    b.state = plan::HUNT;
+                    return;
+                }
+            }
+
+            if(target >= 0)
                 {
                     b.target = target;
                 }
@@ -1925,15 +2304,22 @@ namespace
                 {
                     b.react = bn::max(b.react, skill.reaction);
                     b.lined_up = false;
+                    b.aim_axis = -1;
+                    b.slide = 0;
                 }
 
                 b.target = target;
 
                 bool no_way = ! b.need_path && b.path_len == 0 && ! b.path_whole;     // the last path search failed
+                int moved = bn::abs(tx - b.planned_x) + bn::abs(ty - b.planned_y);
+                int since = _frame - b.plan_frame;
 
-                if(b.state != plan::ATTACK || target != old_target || new_spot || no_way ||
-                   bn::abs(tx - b.planned_x) + bn::abs(ty - b.planned_y) > 16)
+                // A new spot only when the target has really moved (else it would turn back and forth).
+                if(b.state != plan::ATTACK || target != old_target || new_spot || (no_way && since > 20) || b.arrived ||
+                   moved > REPLAN_MOVE || (moved > REPLAN_MOVE / 2 && since > REPLAN_GAP))
                 {
+                    b.plan_frame = _frame;
+                    b.arrived = false;
                     point spot = {};
 
                     if(firing_spot(index, target, skill, new_spot, spot))
@@ -1995,9 +2381,33 @@ namespace
             int dx = tx - fx, dy = ty - fy;
             aim a;
             a.vertical = bn::abs(dx) <= bn::abs(dy);
+
+            // Lining up on one line already: it keeps to it unless the other is clearly better (no flip-flopping
+            // between throwing across and throwing down when the target is about as far both ways).
+            if(f.b.aim_axis >= 0 && (f.b.aim_axis == 1) != a.vertical)
+            {
+                int keep_across = f.b.aim_axis == 1 ? bn::abs(dx) : bn::abs(dy);
+                int keep_along = f.b.aim_axis == 1 ? bn::abs(dy) : bn::abs(dx);
+
+                if(keep_along >= 16 && keep_across <= 24)
+                {
+                    a.vertical = f.b.aim_axis == 1;
+                }
+            }
+
             a.along = a.vertical ? bn::abs(dy) : bn::abs(dx);
 
-            if(skill.lead_percent > 0 && t.stun == 0)
+            // Leading: only someone who has walked the same way for a while (where a zigzagger will be is a
+            // guess, so it aims at where they are).
+            if(skill.lead_percent > 0 && t.stun == 0 && t.steady < 12 && t.walk > 0)
+            {
+                // Zigzagging about: halfway to where they've been hanging about is the best guess.
+                tx = (tx + t.mx.round_integer()) / 2;
+                ty = (ty + t.my.round_integer()) / 2;
+                dx = tx - fx;
+                dy = ty - fy;
+            }
+            else if(skill.lead_percent > 0 && t.stun == 0 && t.steady >= 12)
             {
                 // About 2.5 px per frame, plus the rest of the wind-up.
                 int frames = a.along * 2 / 5 + (f.charge >= 0 ? bn::max(0, WINDUP_MIN - f.charge) : WINDUP_MIN);
@@ -2026,7 +2436,11 @@ namespace
             const fighter& t = _fighters[b.target];
             aim a = aim_at(f, t, skill);
 
-            if(bn::abs(a.across) > skill.slop || a.along < 8 || a.along > LONG_RANGE - 10)
+            // Turning to face them takes a step their way, so it needs a little more room when it still has to
+            // turn (else the step leaves it too close, it backs off, turns again... and never throws).
+            int min_along = f.facing == a.want ? 4 : 12;
+
+            if(bn::abs(a.across) > skill.slop || a.along < min_along || a.along > LONG_RANGE - 10)
             {
                 b.lined_up = false;
                 return false;
@@ -2045,6 +2459,8 @@ namespace
                 b.lined_up = true;
                 b.react = bn::max(b.react, skill.reaction / 2);
             }
+
+            b.aim_axis = a.vertical ? 1 : 0;
 
             if(t.invuln > a.along / 2 + WINDUP_MIN + 6)
             {
@@ -2104,7 +2520,35 @@ namespace
                 return false;
             }
 
-            (a.vertical ? p.dx : p.dy) = sign(a.across);
+            // Steps all the way there before it looks again.
+            b.aim_axis = a.vertical ? 1 : 0;
+            b.slide_to = a.vertical ? lx : ly;
+            b.slide = bn::abs(a.across) * 2 + 6;
+            return keep_sliding(index, p);
+        }
+
+        // A step sideways into the throwing line, kept up until it's there (or can't get further).
+        bool keep_sliding(int index, pad& p)
+        {
+            fighter& f = _fighters[index];
+            brain& b = f.b;
+
+            if(b.slide <= 0 || b.aim_axis < 0)
+            {
+                b.slide = 0;
+                return false;
+            }
+
+            --b.slide;
+            int off = b.slide_to - (b.aim_axis == 1 ? f.x.round_integer() : f.y.round_integer());
+
+            if(bn::abs(off) <= 1)
+            {
+                b.slide = 0;
+                return false;
+            }
+
+            (b.aim_axis == 1 ? p.dx : p.dy) = sign(off);
             return true;
         }
 
@@ -2133,15 +2577,27 @@ namespace
                 return p;
             }
 
-            if(bn::abs(a.across) > 1 && f.charge + 4 < b.hold + 40)
+            if(keep_sliding(index, p))
+            {
+                return p;
+            }
+
+            if(bn::abs(a.across) > skill.slop && f.charge + 4 < b.hold + 40)
             {
                 int s = sign(a.across);
                 int fx = f.x.round_integer(), fy = f.y.round_integer();
 
                 if(! blocked(a.vertical ? fx + s * 3 : fx, a.vertical ? fy : fy + s * 3))
                 {
-                    (a.vertical ? p.dx : p.dy) = s;
-                    return p;
+                    // Steps across into the line (committed, so it doesn't twitch), then turns back to throw.
+                    b.aim_axis = a.vertical ? 1 : 0;
+                    b.slide_to = a.vertical ? fx + a.across : fy + a.across;
+                    b.slide = bn::abs(a.across) * 2 + 4;
+
+                    if(keep_sliding(index, p))
+                    {
+                        return p;
+                    }
                 }
             }
 
@@ -2178,8 +2634,66 @@ namespace
             b.dodge_wait = bn::max(1, delay);
         }
 
-        // A CPU's buttons for this frame.
+        // A CPU's buttons for this frame: what it wants, then the rule that it moves like you (no jitter).
         pad cpu_pad(int index)
+        {
+            fighter& f = _fighters[index];
+            brain& b = f.b;
+            pad p = cpu_wants(index);
+
+            // It never flips its way every few frames. Just turned (or turned right round)? It stands still a
+            // moment rather than turning again. Dodges go at once.
+            if((p.dx != 0 || p.dy != 0) && b.dodge == 0)
+            {
+                int dir = p.dx < 0 ? F_LEFT : p.dx > 0 ? F_RIGHT : p.dy < 0 ? F_UP : F_DOWN;
+
+                if(dir != f.facing)
+                {
+                    bool reverse = DIR_X[dir] == -DIR_X[f.facing] && DIR_Y[dir] == -DIR_Y[f.facing];
+
+                    if(_frame - b.face_frame < (reverse ? REVERSE_HOLD : TURN_HOLD))
+                    {
+                        p.dx = 0;
+                        p.dy = 0;
+                    }
+                }
+            }
+
+            if(p.dx != 0 || p.dy != 0)
+            {
+                int dir = p.dx < 0 ? F_LEFT : p.dx > 0 ? F_RIGHT : p.dy < 0 ? F_UP : F_DOWN;
+
+                if(dir != f.facing && f.stun == 0)
+                {
+                    b.face_frame = _frame;
+                }
+            }
+
+            // Stuck against something: walk round it for a moment, then plan the way again.
+            if(p.dx != 0 || p.dy != 0)
+            {
+                bool moved = bn::abs(f.vx) + bn::abs(f.vy) > bn::fixed(0.2);
+                b.still = moved ? 0 : b.still + 1;
+
+                if(b.still > 12)
+                {
+                    b.still = 0;
+                    int s = sb::rand_range(0, 1) ? 1 : -1;
+                    b.detour = 10;
+                    b.detour_dx = p.dy != 0 ? s : 0;
+                    b.detour_dy = p.dy != 0 ? 0 : s;
+                    b.need_path = true;
+                }
+            }
+            else
+            {
+                b.still = 0;
+            }
+
+            return p;
+        }
+
+        pad cpu_wants(int index)
         {
             fighter& f = _fighters[index];
             brain& b = f.b;
@@ -2197,6 +2711,7 @@ namespace
 
             if(f.charge >= 0)
             {
+                SNOWBALL_SRC(6);
                 return charging_pad(index, skill);
             }
 
@@ -2244,6 +2759,7 @@ namespace
             if(b.dodge > 0)
             {
                 --b.dodge;
+                SNOWBALL_SRC(1);
                 p.dx = b.dodge_dx;
                 p.dy = b.dodge_dy;
                 return p;
@@ -2259,6 +2775,7 @@ namespace
             if(b.detour > 0)
             {
                 --b.detour;
+                SNOWBALL_SRC(2);
                 p.dx = b.detour_dx;
                 p.dy = b.detour_dy;
             }
@@ -2267,13 +2784,18 @@ namespace
                 switch(b.state)
                 {
                 case plan::ATTACK:
-                    if(! try_throw(index, skill, p) && ! slide_into_line(index, skill, p) && ! follow(index, p))
+                    SNOWBALL_SRC(3);
+
+                    if(! try_throw(index, skill, p) && (SNOWBALL_SRC(4), ! keep_sliding(index, p)) &&
+                       ! slide_into_line(index, skill, p) && (SNOWBALL_SRC(5), ! follow(index, p)))
                     {
+                        b.arrived = true;
                         b.think = bn::min(b.think, 4);
                     }
                     break;
 
                 case plan::COVER:
+                    SNOWBALL_SRC(7);
                     // Behind the wall: a quick shot if the target walks into line, else wait there.
                     if(! try_throw(index, skill, p))
                     {
@@ -2288,6 +2810,7 @@ namespace
                     break;
 
                 case plan::HUNT:
+                    SNOWBALL_SRC(5);
                     if(! follow(index, p))
                     {
                         // Nobody here any more: forget them.
@@ -2302,6 +2825,7 @@ namespace
                     break;
 
                 case plan::PATROL:
+                    SNOWBALL_SRC(5);
                     if(! follow(index, p))
                     {
                         b.plan_timer = 0;
@@ -2312,27 +2836,6 @@ namespace
                 default:
                     break;
                 }
-            }
-
-            // Stuck against something: walk round it for a moment, then plan the way again.
-            if(p.dx != 0 || p.dy != 0)
-            {
-                bool moved = bn::abs(f.vx) + bn::abs(f.vy) > bn::fixed(0.2);
-                b.still = moved ? 0 : b.still + 1;
-
-                if(b.still > 12)
-                {
-                    b.still = 0;
-                    int s = sb::rand_range(0, 1) ? 1 : -1;
-                    b.detour = 10;
-                    b.detour_dx = p.dy != 0 ? s : 0;
-                    b.detour_dy = p.dy != 0 ? 0 : s;
-                    b.need_path = true;
-                }
-            }
-            else
-            {
-                b.still = 0;
             }
 
             return p;
@@ -2400,8 +2903,8 @@ namespace
         void land(ball& b, int x, int y, bool in_air)
         {
             b.active = false;
-            b.sprite.set_visible(false);
-            b.shadow.set_visible(false);
+            b.sprite.reset();
+            b.shadow.reset();
             _order_dirty = true;
             show_splat(x, in_air ? y - b.height : y - 1, in_air);
         }
@@ -2446,6 +2949,15 @@ namespace
                 }
 
                 int owner = b.owner;
+#ifdef SNOWBALL_HITLOG
+                if(i == 0)
+                {
+                    const fighter& o = _fighters[owner];
+                    BN_LOG("HIT you by ", owner, " t ", _play_frames, " dist ", b.travelled.integer(), " speed x10 ",
+                           (b.speed * 10).integer(), " you charge ", f.charge, " walk ", f.walk, " steady ", f.steady,
+                           " plan ", int(f.b.state), " their plan ", int(o.b.state), " on you ", after_you(-1));
+                }
+#endif
                 land(b, bx, by, true);
                 hurt(i, b.dir);
 
@@ -2478,6 +2990,8 @@ namespace
             f.b.dodge = 0;
             f.b.dodge_wait = 0;
             f.b.detour = 0;
+            f.b.slide = 0;
+            f.b.aim_axis = -1;
 
             for(int k = 0; k < KNOCKBACK; ++k)
             {
@@ -2552,10 +3066,17 @@ namespace
             }
 
             pick->timer = 18;
-            pick->sprite.set_position(x, y);
-            pick->sprite.set_z_order(in_air ? Z_AIR : Z_GROUND);
-            pick->sprite.set_tiles(bn::sprite_items::snowball_splat.tiles_item(), 0);
-            pick->sprite.set_visible(! _scene_hidden);
+
+            if(! pick->sprite)
+            {
+                pick->sprite = bn::sprite_items::snowball_splat.create_sprite(0, 0, 0);
+                pick->sprite->set_bg_priority(2);
+            }
+
+            pick->sprite->set_position(x, y);
+            pick->sprite->set_z_order(in_air ? Z_AIR : Z_GROUND);
+            pick->sprite->set_tiles(bn::sprite_items::snowball_splat.tiles_item(), 0);
+            pick->sprite->set_visible(! _scene_hidden);
         }
 
         void update_splats()
@@ -2568,11 +3089,11 @@ namespace
 
                     if(s.timer == 0)
                     {
-                        s.sprite.set_visible(false);
+                        s.sprite.reset();
                     }
                     else if(s.timer == 12 || s.timer == 6)
                     {
-                        s.sprite.set_tiles(bn::sprite_items::snowball_splat.tiles_item(), s.timer == 12 ? 1 : 2);
+                        s.sprite->set_tiles(bn::sprite_items::snowball_splat.tiles_item(), s.timer == 12 ? 1 : 2);
                     }
                 }
             }
@@ -2600,12 +3121,12 @@ namespace
         // How many are after you at a score: 2, then up to 5.
         static int endless_people(int score)
         {
-            return score >= 18 ? 5 : score >= 10 ? 4 : score >= 4 ? 3 : 2;
+            return score >= ENDLESS_FIVE ? 5 : score >= ENDLESS_FOUR ? 4 : score >= ENDLESS_THREE ? 3 : 2;
         }
 
         static int endless_level(int score)
         {
-            return score >= 15 ? 2 : score >= 6 ? 1 : 0;
+            return score >= ENDLESS_HARD ? 2 : score >= ENDLESS_MEDIUM ? 1 : 0;
         }
 
         void endless_update()
@@ -2747,6 +3268,7 @@ namespace
 
             enter(slot, choices[sb::rand_range(0, count - 1)], arena.spawns[best], 1);
             _fighters[slot].invuln = ENDLESS_ENTRY_SAFE;
+            know_places(slot);
         }
 
         // ---------------------------------------------------------------- the round
@@ -2842,8 +3364,8 @@ namespace
                 if(b.active)
                 {
                     int x = b.x.round_integer(), y = b.y.round_integer();
-                    b.shadow.set_position(x, y);
-                    b.sprite.set_position(x, y - b.height - 1);
+                    b.shadow->set_position(x, y);
+                    b.sprite->set_position(x, y - b.height - 1);
                 }
             }
 
@@ -2864,7 +3386,7 @@ namespace
             if(f.out && f.out_timer == 0)
             {
                 body.set_visible(false);
-                f.held->set_visible(false);
+                f.held.reset();
 
                 if(f.ring)
                 {
@@ -2928,12 +3450,17 @@ namespace
             if(f.charge > TAP_MAX && ! f.out)
             {
                 int lift = bn::min(3, (f.charge - TAP_MAX) / 8);
+                if(! f.held)
+                {
+                    f.held = bn::sprite_items::snowball_ball.create_sprite(0, 0, 2);
+                    setup_sprite(*f.held, Z_AIR);
+                }
+
                 f.held->set_position(x - DIR_X[f.facing] * 3, y - 19 - lift);
-                f.held->set_visible(true);
             }
             else
             {
-                f.held->set_visible(false);
+                f.held.reset();
             }
 
             if(f.ring)
@@ -2981,7 +3508,7 @@ namespace
             {
                 if(b.active)
                 {
-                    items.push_back({ &b.sprite, b.y.round_integer() * 4 + 2 });
+                    items.push_back({ &*b.sprite, b.y.round_integer() * 4 + 2 });
                 }
             }
 
@@ -3660,7 +4187,9 @@ namespace
 
         if(mode == MODE_ROYALE)
         {
-            record = sb::submit_extra(SNOWBALL_RECORD_SLOT + game.level(), 9 - game.place(), sb::player_character());
+            // (Saved even for last place, so the level shows a result; but no fanfare for coming last.)
+            record = sb::submit_extra(SNOWBALL_RECORD_SLOT + game.level(), 9 - game.place(), sb::player_character()) &&
+                     game.place() < game.people();
             banner = sb::award_ornament(sb::GAME_SNOWBALL, game.level(), game.won() ? 1 : 0) > 0;
         }
         else if(mode == MODE_TEAM)
@@ -3805,7 +4334,10 @@ namespace
                    "bot", SNOWBALL_BOT, " ", LEVELS[level].name, " ", game.arena_name(), " round ", r, ": place ",
                    game.place(), " hits ", game.hits(), "/", game.throws(), " time ", game.seconds(), "s | wins ",
                    wins[level], "/", r, " (", wins[level] * 100 / r, "%) avg place x10 ", place_sum[level] * 10 / r,
-                   " avg hits x10 ", hit_sum[level] * 10 / r, " avg time ", time_sum[level] / r, "s");
+                   " avg hits x10 ", hit_sum[level] * 10 / r, " avg time ", time_sum[level] / r, "s | cpu turns ",
+                   game.turns(), " quick ", game.quick_turns(), " reversals ", game.quick_reversals(), " by dodge ",
+                   game.quick_by(1), " detour ", game.quick_by(2), " turn ", game.quick_by(3), " slide ", game.quick_by(4),
+                   " path ", game.quick_by(5), " charge ", game.quick_by(6), " cover ", game.quick_by(7));
             game.clear_hud();
         }
     }
@@ -3920,7 +4452,8 @@ void sb::snowball_run()
 #ifdef SB_DEV
                 BN_LOG("Snowball ", MODES[game.mode()].name, " ", LEVELS[game.level()].name, " ", game.arena_name(),
                        ": place ", game.place(), " won ", game.won() ? 1 : 0, " hits ", game.hits(), "/",
-                       game.throws(), " time ", game.seconds(), "s");
+                       game.throws(), " time ", game.seconds(), "s cpu turns ", game.turns(), " quick ",
+                       game.quick_turns(), " reversals ", game.quick_reversals());
 #endif
                 game.clear_hud();
 
