@@ -16,7 +16,9 @@
 //   hold KEYS N            hold KEYS (e.g. A, A+RIGHT, START) for N frames
 //   tap KEYS               hold KEYS for 3 frames, then release for 3 frames
 //   shot NAME              save the current screen to out_dir/NAME.png
-//   mash N SEED            press random buttons for N frames (crash/softlock fuzzing; never presses L/R)
+//   mash N SEED [-K1-K2..] press random buttons for N frames (crash/softlock fuzzing; never presses L/R).
+//                          Optional mask: never press these keys, e.g. "mash 3000 7 -B-START" stays in a game
+//                          (B alone leaves most games within ~200 frames). Same random sequence as without it.
 //   peek ADDR              print the byte at ADDR (hex)
 //   waitlog TEXT N         run frames with no buttons until a game log line contains TEXT (may have spaces),
 //                          at most N frames. Prints "WAITLOG OK TEXT (frame F)" or "WAITLOG TIMEOUT TEXT".
@@ -285,8 +287,8 @@ int main(int argc, char** argv) {
     while (fgets(line, sizeof(line), sf)) {
         char* hash = strchr(line, '#');
         if (hash) *hash = 0;
-        char cmd[64] = { 0 }, a1[256] = { 0 }, a2[64] = { 0 };
-        int n = sscanf(line, "%63s %255s %63s", cmd, a1, a2);
+        char cmd[64] = { 0 }, a1[256] = { 0 }, a2[64] = { 0 }, a3[128] = { 0 };
+        int n = sscanf(line, "%63s %255s %63s %127s", cmd, a1, a2, a3);
         if (n <= 0) continue;
         if (strcmp(cmd, "wait") == 0) {
             run(0, atoi(a1));
@@ -300,8 +302,19 @@ int main(int argc, char** argv) {
         } else if (strcmp(cmd, "mash") == 0) {
             int frames = atoi(a1);
             srand(n > 2 ? (unsigned) atoi(a2) : 1);
+            uint32_t allowed = 0xFF;
+            if (n > 3) {
+                if (a3[0] != '-') {
+                    fprintf(stderr, "mash: the key mask is -KEY-KEY... (got %s)\n", a3);
+                    exit(2);
+                }
+                for (char* k = a3; *k; ++k) {
+                    if (*k == '-') *k = '+';        // "-B-START" -> "+B+START" for parse_keys
+                }
+                allowed &= ~parse_keys(a3);
+            }
             for (int i = 0; i < frames; i += 4) {
-                run((uint32_t) rand() & 0xFF, 4);
+                run((uint32_t) rand() & allowed, 4);
             }
         } else if (strcmp(cmd, "waitlog") == 0) {
             // TEXT is everything between "waitlog" and the last word (N).
