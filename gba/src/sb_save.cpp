@@ -24,6 +24,13 @@ namespace sb
         constexpr int slot_offsets[2] = { 0, 1024 };
         constexpr int max_games = 8;
 
+#ifdef SB_DEV
+        // Dev ROM save check (save_write()): true until the first write after save_init() fell back to defaults
+        // or converted an old save. That write's other copy is empty (or the old format), so only the copy just
+        // written is checked. Set again by every save_init() that starts a new save (also Presets > New save).
+        bool g_dev_first_write = true;
+#endif
+
         struct high_score
         {
             int score;
@@ -190,14 +197,30 @@ namespace sb
         if(valid0 && (! valid1 || slots[0].sequence >= slots[1].sequence))
         {
             g_data = slots[0];
+#ifdef SB_DEV
+            if(! valid1)
+            {
+                BN_LOG("CHECK WARN save slot1 invalid, using slot0");
+            }
+#endif
             return;
         }
 
         if(valid1)
         {
             g_data = slots[1];
+#ifdef SB_DEV
+            if(! valid0)
+            {
+                BN_LOG("CHECK WARN save slot0 invalid, using slot1");
+            }
+#endif
             return;
         }
+
+#ifdef SB_DEV
+        g_dev_first_write = true;       // a new or converted save: the next write has no other copy to check
+#endif
 
         // An older save? Convert it.
         save_data_v3 v3_slots[2];
@@ -266,8 +289,7 @@ namespace sb
 
 #ifdef SB_DEV
         // Dev ROM: read both copies back. The one just written must be valid and equal to memory; the other one
-        // valid with the sequence before (except on the first write after boot: a new save has no other copy).
-        static bool first_write = true;
+        // valid with the sequence before (except on the first write of a new save: it has no other copy).
         bool ok = true;
         save_data back;
 
@@ -299,7 +321,7 @@ namespace sb
                 why = "sequence not the one before";
             }
 
-            if(why && (written || ! first_write))
+            if(why && (written || ! g_dev_first_write))
             {
                 BN_LOG("CHECK FAIL save slot", copy, " ", why, " (sequence ", back.sequence, ", expected ",
                        written ? g_data.sequence : g_data.sequence - 1, ")");
@@ -307,7 +329,7 @@ namespace sb
             }
         }
 
-        first_write = false;
+        g_dev_first_write = false;
         SB_EV("save ", ok ? "ok" : "fail");
 #endif
     }
@@ -324,7 +346,9 @@ namespace sb
 
     bool submit_score(int game, int score, int character)
     {
-        return submit(g_data.best[game], score, character);
+        bool beaten = submit(g_data.best[game], score, character);
+        SB_DEV_ONLY(if(beaten) { SB_EV("record best ", game, " ", score, " ", character_name(character)); })
+        return beaten;
     }
 
     int extra_score(int slot)
@@ -339,7 +363,9 @@ namespace sb
 
     bool submit_extra(int slot, int score, int character)
     {
-        return submit(g_data.extra[slot], score, character);
+        bool beaten = submit(g_data.extra[slot], score, character);
+        SB_DEV_ONLY(if(beaten) { SB_EV("record extra ", slot, " ", score, " ", character_name(character)); })
+        return beaten;
     }
 
     void set_extra_score(int slot, int score)
