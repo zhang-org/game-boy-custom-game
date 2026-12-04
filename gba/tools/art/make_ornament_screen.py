@@ -9,6 +9,9 @@ with a hook for each game's ornament.
                                       0 empty ornament (a dashed glass bauble: "not won yet")
                                       1 empty star mount (dashed star: "all gold puts the star here")
   graphics/ui/ornament_corner.bmp   the cursor: one 8x8 corner bracket (the game flips it for the other three)
+  graphics/ui/ornament_gold_text.bmp  a text palette (like font_pal_*.bmp, tools/art/make_ui.py): dark gold ink
+                                    with a light gold shadow, for "Gold" lines on the white info panel (the
+                                    shared YELLOW text is too light on white)
 
 The earned ornaments and the stars themselves come from graphics/world/world_ornaments.bmp
 (tools/art/make_world_sprites.py). The sprites here use exactly the same palette, so on screen they all
@@ -31,9 +34,13 @@ W, H = 240, 160          # what the screen shows
 OX, OY = 8, 48           # where that sits inside the 256x256 background image
 
 CX = 60                  # the tree's middle
-# Ornament centres in game_id order (rows of 2 / 2 / 3, top to bottom), and the star.
-SLOTS = [(45, 64), (75, 64), (35, 95), (85, 95), (23, 126), (60, 128), (97, 126)]
+# Ornament centres in game_id order (rows of 2 / 3 / 2, top to bottom, like the hooks on the town map's tree:
+# TREE_HOOKS in make_world.py), and the star.
+SLOTS = [(45, 65), (75, 65), (27, 98), (60, 98), (93, 98), (41, 129), (79, 129)]
 STAR = (CX, 15)
+
+# The info panel's gold text: (ink, shadow), readable on the white panel.
+GOLD_TEXT = (rgb("#a06800"), rgb("#f0d890"))
 
 # The four tree-light colours (palette entries 1..4, rotated by the game). Unique values, not used elsewhere.
 LIGHTS = [rgb("#f84848"), rgb("#f8d850"), rgb("#58a8f8"), rgb("#f878c0")]
@@ -370,6 +377,11 @@ def main():
     write_json(os.path.join(OUT, "ornament_tree.json"), '{\n    "type": "regular_bg",\n    "bpp_mode": "bpp_8"\n}')
     save_sprite("ornament_marks", ws.sheet([empty_bauble(), empty_star()]), 16)
     save_sprite("ornament_corner", corner(), 8)
+    gold = Canvas(8, 8)
+    gold.set(0, 0, GOLD_TEXT[0])
+    gold.set(1, 0, GOLD_TEXT[1])
+    gold.save_bmp(os.path.join(OUT, "ornament_gold_text.bmp"), bpp=4, palette=list(GOLD_TEXT))
+    write_json(os.path.join(OUT, "ornament_gold_text.json"), '{\n    "type": "sprite_palette",\n    "bpp_mode": "bpp_4"\n}')
     if len(sys.argv) > 1:
         # preview: the picture with every ornament at 2x, gold star, and the panel area greyed
         prev = Canvas(W, H)

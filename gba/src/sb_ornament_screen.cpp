@@ -15,6 +15,7 @@
 #include "bn_sprite_items_ornament_corner.h"
 #include "bn_sprite_items_ornament_marks.h"
 #include "bn_sprite_items_world_ornaments.h"
+#include "bn_sprite_palette_items_ornament_gold_text.h"
 
 #include "sb_audio.h"
 #include "sb_core.h"
@@ -33,10 +34,10 @@ namespace sb
         // Must match SLOTS / STAR in tools/art/make_ornament_screen.py.
         constexpr int SLOT_COUNT = GAME_COUNT + 1;
         constexpr int STAR_SLOT = GAME_COUNT;
-        constexpr int SLOT_X[SLOT_COUNT] = { 45, 75, 35, 85, 23, 60, 97, 60 };
-        constexpr int SLOT_Y[SLOT_COUNT] = { 64, 64, 95, 95, 126, 128, 126, 15 };
+        constexpr int SLOT_X[SLOT_COUNT] = { 45, 75, 27, 60, 93, 41, 79, 60 };
+        constexpr int SLOT_Y[SLOT_COUNT] = { 65, 65, 98, 98, 98, 129, 129, 15 };
         // Rows for Up / Down (the star is a row of its own above the top one).
-        constexpr int SLOT_ROW[SLOT_COUNT] = { 1, 1, 2, 2, 3, 3, 3, 0 };
+        constexpr int SLOT_ROW[SLOT_COUNT] = { 1, 1, 2, 2, 2, 3, 3, 0 };
         constexpr int ROW_COUNT = 4;
 
         // world_ornaments frames (tools/art/make_world_sprites.py) and ornament_marks frames.
@@ -119,6 +120,50 @@ namespace sb
             }
         }
 
+        // A line of text on the info panel. The shared YELLOW text (light yellow) is hard to read on the white
+        // panel, so here YELLOW lines ("Gold ornament", "{ Star {" ...) are written in dark gold instead
+        // (ornament_gold_text, tools/art/make_ornament_screen.py).
+        class panel_line
+        {
+        public:
+            void set(int x, int y, const bn::string_view& text, text_color color, align alignment)
+            {
+                clear();
+
+                if(color != text_color::YELLOW)
+                {
+                    _text.set(x, y, text, color, alignment);
+                    return;
+                }
+
+                bn::sprite_text_generator& generator = text_generator();
+                generator.set_palette_item(bn::sprite_palette_items::ornament_gold_text);
+                generator.set_bg_priority(0);
+
+                if(alignment == align::CENTER)
+                {
+                    generator.set_center_alignment();
+                }
+                else if(alignment == align::RIGHT)
+                {
+                    generator.set_right_alignment();
+                }
+
+                generator.generate(x, y, text, _gold);
+                generator.set_left_alignment();
+            }
+
+            void clear()
+            {
+                _text.clear();
+                _gold.clear();
+            }
+
+        private:
+            label _text;
+            bn::vector<bn::sprite_ptr, 16> _gold;
+        };
+
         class info_panel
         {
         public:
@@ -128,7 +173,7 @@ namespace sb
                 constexpr int Y_TITLE = -66, Y_PLACE = -52, Y_TIER = -33, Y_BEST = -19, Y_NEXT = 0, Y_GOAL = 14;
                 constexpr int Y_GOAL2 = 28, Y_GOLD = 50, Y_PRESENTS = 64;
 
-                for(label& l : _lines)
+                for(panel_line& l : _lines)
                 {
                     l.clear();
                 }
@@ -249,7 +294,7 @@ namespace sb
             }
 
         private:
-            label _lines[9];
+            panel_line _lines[9];
         };
 
         // One hanging thing on the tree (an ornament, an empty bauble or the star), shown at 2x.
