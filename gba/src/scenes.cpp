@@ -455,7 +455,8 @@ namespace sb
                 name.set(0, 50, text, text_color::YELLOW, align::CENTER);
             }
 
-            arrow.set(cell_x(selected), cell_y(selected) - 30 + ((t / 10) % 2), "_", text_color::RED, align::CENTER);
+            // Inside the box, just under its top border, above the head.
+            arrow.set(cell_x(selected), cell_y(selected) - 23 + ((t / 10) % 2), "_", text_color::RED, align::CENTER);
 
             for(int i = 0; i < character_count; ++i)
             {
