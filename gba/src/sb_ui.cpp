@@ -611,10 +611,9 @@ namespace sb
         }
     }
 
-    bool game_over(int game_index, int score, const bn::string_view& detail)
+    bool game_over(int game_index, int score, bool record, const bn::string_view& detail)
     {
         SB_LEAK_GUARD("game_over");
-        bool record = submit_score(game_index, score, player_character());
         if(! g_banner_jingle_played)
         {
             play_jingle(record ? bn::music_items::jingle_record : bn::music_items::jingle_over);

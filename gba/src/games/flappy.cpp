@@ -51,6 +51,7 @@
 #include "sb_core.h"
 #include "sb_games.h"
 #include "sb_progress.h"
+#include "sb_save.h"
 #include "sb_snow.h"
 #include "sb_text.h"
 #include "sb_ui.h"
@@ -1360,8 +1361,11 @@ void sb::flappy_run()
 
         if(quit)
         {
-            // Quit to map mid-run: keep an ornament this run already reached (its pop-up showed), with the
-            // banner, so it's saved and the map hands it over.
+            // Quit to map mid-run: the score so far still counts as a record (saved first, as after a crash),
+            // and an ornament this run already reached (its pop-up showed) is kept, with the banner, so it's
+            // saved and the map hands it over.
+            submit_score(GAME_FLAPPY, state.score, player_character());
+
             if(progress::tier_for_result(GAME_FLAPPY, 0, state.score) > progress::earned_tier(GAME_FLAPPY))
             {
                 score_label.clear();
@@ -1402,10 +1406,13 @@ void sb::flappy_run()
         wait_frames(30);
 
         score_label.clear();  // the result box shows the score (and would sit on top of this label)
-        // Saves the ornament; the banner first if it's new (then game_over() skips its jingle).
+        // The record first, then the ornament: award_ornament() saves the tier and then waits on its banner,
+        // so a power-off during the banner must not lose the record. (The banner plays its jingle, then
+        // game_over() skips its own.)
+        bool record = submit_score(GAME_FLAPPY, state.score, player_character());
         award_ornament(GAME_FLAPPY, 0, state.score);
 
-        if(! game_over(GAME_FLAPPY, state.score))
+        if(! game_over(GAME_FLAPPY, state.score, record))
         {
             break;
         }
