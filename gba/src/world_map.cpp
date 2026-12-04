@@ -584,7 +584,22 @@ namespace sb
 
         void show_high_scores()
         {
-            constexpr int x = 1, y = 1, w = 28, h = 18;
+            // The full screen width: the longest game name and the longest records ("Easy 99f 99.9s  Alyssa")
+            // only just fit side by side (anything wider drops the name below). SB_TEST_LONG_RECORDS shows them.
+            constexpr int x = 0, y = 1, w = 30, h = 18;
+            constexpr int left_x = -110, right_x = 110, gap = 8;
+
+#ifdef SB_TEST_LONG_RECORDS
+            // The widest records there can be, held by the longest names (use a new save: records only go up).
+            submit_score(GAME_FLAPPY, 99999, 9);                          // Alyssa
+            submit_extra(2, 100000 + (99 - 10) * 100 + 11, 5);            // Ping Pong Hard 11-10, Lillian
+            submit_extra(3 + 2, 1000000 - 99999, 4);                      // Sled Hard 999.9s, Cherry
+            submit_extra(12 + 2, 99999, 1);                               // Gift Tower Hard, Charly
+            submit_extra(9 + 1, 9999, 9);                                 // Ice Fishing Medium, Alyssa
+            submit_extra(18, 1000000 - (99 * 10000 + 9999), 9);           // Show Jumping Easy 99f 99.9s
+            submit_extra(15 + 2, 99999, 5);                               // Snowball Fight Hard, Lillian
+#endif
+
             panel(x, y, w, h);
             bn::vector<label, 2 + GAME_COUNT * 2> labels;
             labels.emplace_back();
@@ -594,18 +609,33 @@ namespace sb
             {
                 int ty = -46 + i * 14;
                 labels.emplace_back();
-                labels.back().set(-104, ty, game(i).title);
+                labels.back().set(left_x, ty, game(i).title);
                 labels.emplace_back();
 
                 bn::string<40> text = best_record_text(i, true);
+                int room = right_x - left_x - text_width(game(i).title) - gap;
+
+                if(text_width(text) > room)
+                {
+                    // Too wide next to the game name: drop the holder's name (a compact record is
+                    // "<record>  <name>"). The record alone always fits (at most ~105 of the ~130 px left).
+                    for(int c = text.size() - 2; c > 0; --c)
+                    {
+                        if(text[c] == ' ' && text[c + 1] == ' ')
+                        {
+                            text.resize(c);
+                            break;
+                        }
+                    }
+                }
 
                 if(! text.empty())
                 {
-                    labels.back().set(104, ty, text, text_color::RED, align::RIGHT);
+                    labels.back().set(right_x, ty, text, text_color::RED, align::RIGHT);
                 }
                 else
                 {
-                    labels.back().set(104, ty, "---", text_color::DARK, align::RIGHT);
+                    labels.back().set(right_x, ty, "---", text_color::DARK, align::RIGHT);
                 }
             }
 
