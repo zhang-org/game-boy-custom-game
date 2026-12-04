@@ -50,6 +50,7 @@
 #include "sb_controls.h"
 #include "sb_core.h"
 #include "sb_games.h"
+#include "sb_progress.h"
 #include "sb_snow.h"
 #include "sb_text.h"
 #include "sb_ui.h"
@@ -862,6 +863,18 @@ void sb::flappy_run()
     snowfall snow(SNOWFLAKES, 2);
     bn::vector<column, COLUMN_COUNT> columns;
     label score_label, notice_label, hint_label;
+    label goal_label;       // "Get ready": the next ornament goal
+    label ornament_label;   // the pop-up when the score passes an ornament goal during the run
+
+    // Passing an ornament goal (sb_progress.cpp) that isn't earned yet pops up "BRONZE ORNAMENT!" during play;
+    // it's saved at the end of the run.
+    constexpr int ORNAMENT_POPUP_FRAMES = 110;
+    static constexpr const char* ORNAMENT_POPUPS[3] = {
+        "{ BRONZE ORNAMENT! {", "{ SILVER ORNAMENT! {", "{ GOLD ORNAMENT! {"
+    };
+    int popped_tier = 0;        // the best tier this run has already announced (or earned before)
+    int popup_timer = 0;        // counts down while the pop-up shows
+    int popup_tier = 0;
 
     bn::fixed sky_x = 0, town_x = 0, roofs_x = 0;
     bn::fixed sleigh_y = 0;
@@ -968,10 +981,14 @@ void sb::flappy_run()
         score_label.set_visible(false);
         notice_label.set_visible(false);
         hint_label.set_visible(false);
+        goal_label.set_visible(false);
+        ornament_label.set_visible(false);
         bool leave = game_pause();
         score_label.set_visible(true);
         notice_label.set_visible(true);
         hint_label.set_visible(true);
+        goal_label.set_visible(true);
+        ornament_label.set_visible(true);
         return leave;
     };
 
@@ -1008,6 +1025,54 @@ void sb::flappy_run()
         notice_label.clear();
         hint_label.clear();
         score_label.clear();
+        goal_label.clear();
+        ornament_label.clear();
+        popped_tier = progress::earned_tier(GAME_FLAPPY);
+        popup_timer = 0;
+    };
+
+    // The score went up: pop up an ornament it just reached (not earned before, not announced this run).
+    auto check_ornament = [&]() {
+        int tier = progress::tier_for_result(GAME_FLAPPY, 0, state.score);
+
+        if(tier > popped_tier)
+        {
+            popped_tier = tier;
+            popup_tier = tier;
+            popup_timer = ORNAMENT_POPUP_FRAMES;
+            sfx(bn::sound_items::sfx_record);
+        }
+    };
+
+    // One frame of the pop-up: it drops in with a bounce, stays, blinks and goes. The text is only redrawn
+    // while it moves (every other frame for the first 14 frames), so it costs next to nothing after that.
+    auto update_ornament_popup = [&]() {
+        if(popup_timer <= 0)
+        {
+            return;
+        }
+
+        constexpr int POPUP_Y = -24;
+        constexpr int drop[] = { -40, -26, -14, -4, 4, 2, 0 };
+        int f = ORNAMENT_POPUP_FRAMES - popup_timer;
+        --popup_timer;
+
+        if(popup_timer == 0)
+        {
+            ornament_label.clear();
+        }
+        else if(f < 14)
+        {
+            if(f % 2 == 0)
+            {
+                ornament_label.set(24, POPUP_Y + drop[f / 2], ORNAMENT_POPUPS[popup_tier - 1], text_color::YELLOW,
+                                   align::CENTER);
+            }
+        }
+        else if(popup_timer < 30)
+        {
+            ornament_label.set_visible((popup_timer / 4) % 2 == 0);
+        }
     };
 
     // How to play: the controls pages, the first time and under "How to play" in the pause menu.
@@ -1034,6 +1099,7 @@ void sb::flappy_run()
         // ---- Get ready: hover in place until the first flap.
         notice_label.set(24, -24, "Get ready!", text_color::YELLOW, align::CENTER);
         hint_label.set(24, -6, "Press A to flap", text_color::WHITE, align::CENTER);
+        goal_label.set(24, 14, next_ornament_text(GAME_FLAPPY), text_color::WHITE, align::CENTER);
 
         for(int t = 0; ; ++t)
         {
@@ -1065,6 +1131,7 @@ void sb::flappy_run()
 
         notice_label.clear();
         hint_label.clear();
+        goal_label.clear();
 
         if(quit)
         {
@@ -1140,6 +1207,7 @@ void sb::flappy_run()
                     state.score += CANDY_POINTS;
                     sfx(bn::sound_items::sfx_catch);
                     show_score();
+                    check_ornament();
                     notice_label.set(PLAYER_X + 10, py - 22, "+2", text_color::YELLOW, align::CENTER);
                     notice_timer = 30;
                 }
@@ -1150,6 +1218,7 @@ void sb::flappy_run()
                     ++state.score;
                     ++state.gaps;
                     show_score();   // (the "point" sound plays when the sleigh's present lands in the chimney)
+                    check_ornament();
 
                     if(state.gaps % SPEEDUP_EVERY == 0)
                     {
@@ -1196,6 +1265,8 @@ void sb::flappy_run()
                 notice_label.clear();
                 hint_label.clear();
             }
+
+            update_ornament_popup();
 
             // The skyline changes: fade the old city out, swap, fade the new one in.
             if(city_fade > 0)
@@ -1268,6 +1339,8 @@ void sb::flappy_run()
         sfx(bn::sound_items::sfx_crash);
         notice_label.clear();
         hint_label.clear();     // e.g. "Faster!" (its timer stops counting once you crash)
+        ornament_label.clear();
+        popup_timer = 0;
         set_reindeer_frame(REINDEER_CRASH);
         bn::bg_palettes::set_fade(bn::color(31, 31, 31), bn::fixed(0.5));
         bn::sprite_palettes::set_fade(bn::color(31, 31, 31), bn::fixed(0.5));
@@ -1289,6 +1362,8 @@ void sb::flappy_run()
         wait_frames(30);
 
         score_label.clear();  // the result box shows the score (and would sit on top of this label)
+        // Saves the ornament; the banner first if it's new (then game_over() skips its jingle).
+        award_ornament(GAME_FLAPPY, 0, state.score);
 
         if(! game_over(GAME_FLAPPY, state.score))
         {
@@ -1305,5 +1380,7 @@ void sb::flappy_run()
     score_label.clear();
     notice_label.clear();
     hint_label.clear();
+    goal_label.clear();
+    ornament_label.clear();
     panel_clear();
 }

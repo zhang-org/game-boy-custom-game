@@ -1,6 +1,8 @@
 #include "sb_ui.h"
 
 #include "bn_bg_tiles.h"
+#include "bn_blending.h"
+#include "bn_log.h"
 #include "bn_keypad.h"
 #include "bn_optional.h"
 #include "bn_regular_bg_item.h"
@@ -14,11 +16,13 @@
 #include "bn_music_items.h"
 #include "bn_regular_bg_tiles_items_box_tiles.h"
 #include "bn_sound_items.h"
+#include "bn_sprite_palette_items_font_pal_dark.h"
 
 #include "sb_audio.h"
 #include "sb_controls.h"
 #include "sb_core.h"
 #include "sb_games.h"
+#include "sb_progress.h"
 #include "sb_save.h"
 #include "sb_text.h"
 
@@ -26,6 +30,9 @@ namespace sb
 {
     namespace
     {
+        // award_ornament() just showed the banner (and its jingle): the next game_over() skips its jingle.
+        bool g_banner_jingle_played = false;
+
         constexpr int columns = 32;
         constexpr int rows = 32;
 
@@ -379,8 +386,50 @@ namespace sb
         };
     }
 
-    bool game_intro(int game_index, const bn::span<const bn::string_view>& howto)
+    namespace
     {
+        // The start screen's instructions with the next ornament goal in front (they also show under
+        // "How to play" in the pause menu, so they live as long as the game).
+        bn::vector<bn::string_view, 64> g_intro_lines;
+        bn::string<40> g_intro_goal_heading;
+        bn::string<40> g_intro_goal;
+
+        bn::span<const bn::string_view> howto_with_goal(int game_index, const bn::span<const bn::string_view>& howto)
+        {
+            g_intro_lines.clear();
+            int tier = progress::earned_tier(game_index);
+
+            if(tier >= progress::TIER_GOLD)
+            {
+                g_intro_goal_heading = "#All gold!";
+                g_intro_goal = "Play for fun!";
+            }
+            else
+            {
+                g_intro_goal_heading = "#Next ornament: ";
+                g_intro_goal_heading.append(progress::tier_name(tier + 1));
+                g_intro_goal = progress::goal_text(game_index, tier + 1);
+            }
+
+            g_intro_lines.push_back(g_intro_goal_heading);
+            g_intro_lines.push_back(g_intro_goal);
+            g_intro_lines.push_back("");
+
+            for(const bn::string_view& line : howto)
+            {
+                if(! g_intro_lines.full())
+                {
+                    g_intro_lines.push_back(line);
+                }
+            }
+
+            return bn::span<const bn::string_view>(g_intro_lines.data(), g_intro_lines.size());
+        }
+    }
+
+    bool game_intro(int game_index, const bn::span<const bn::string_view>& game_howto)
+    {
+        bn::span<const bn::string_view> howto = howto_with_goal(game_index, game_howto);
         g_howto = howto;
         g_howto_game = game_index;
 
@@ -542,7 +591,12 @@ namespace sb
     bool game_over(int game_index, int score, const bn::string_view& detail)
     {
         bool record = submit_score(game_index, score, player_character());
-        play_jingle(record ? bn::music_items::jingle_record : bn::music_items::jingle_over);
+        if(! g_banner_jingle_played)
+        {
+            play_jingle(record ? bn::music_items::jingle_record : bn::music_items::jingle_over);
+        }
+
+        g_banner_jingle_played = false;
 
         constexpr int x = 3, y = 1, w = 24, h = 12;
         panel(x, y, w, h);
@@ -607,5 +661,374 @@ namespace sb
 
         clear_rect(x, y, w, h);
         return choice == 0;
+    }
+
+    // ------------------------------------------------------------------------------------------ ornaments
+
+    void faded_label::set(int x, int y, const bn::string_view& text, align alignment)
+    {
+        _sprites.clear();
+
+        bn::sprite_text_generator& generator = text_generator();
+        generator.set_palette_item(bn::sprite_palette_items::font_pal_dark);
+        generator.set_bg_priority(0);
+
+        if(alignment == align::CENTER)
+        {
+            generator.set_center_alignment();
+        }
+        else if(alignment == align::RIGHT)
+        {
+            generator.set_right_alignment();
+        }
+
+        generator.generate(x, y, text, _sprites);
+        generator.set_left_alignment();
+
+        for(bn::sprite_ptr& sprite : _sprites)
+        {
+            sprite.set_blending_enabled(true);
+        }
+
+        bn::blending::set_transparency_alpha(bn::fixed(0.35));
+    }
+
+    bn::string<48> next_ornament_text(int game_index)
+    {
+        int tier = progress::earned_tier(game_index);
+
+        if(tier >= progress::TIER_GOLD)
+        {
+            return bn::string<48>("All gold! Play for fun.");
+        }
+
+        bn::string<48> text(progress::tier_name(tier + 1));
+        text.append(" ornament: ");
+        text.append(progress::goal_text(game_index, tier + 1));
+        return text;
+    }
+
+    namespace
+    {
+        constexpr const char* LEVEL_NAMES[3] = { "Easy", "Medium", "Hard" };
+
+        int highest_open_level(int game_index)
+        {
+            int level = 0;
+
+            while(level < 2 && progress::level_unlocked(game_index, level + 1))
+            {
+                ++level;
+            }
+
+            return level;
+        }
+
+        // The box under a level menu with the next ornament goal.
+        struct goal_box
+        {
+            static constexpr int x = 2, y = 14, w = 26, h = 5;
+            label line1, line2;
+
+            void show(int game_index)
+            {
+                panel(x, y, w, h);
+                int tier = progress::earned_tier(game_index);
+
+                if(tier >= progress::TIER_GOLD)
+                {
+                    line1.set(0, text_y(y + 1) - 2, "{ All gold! {", text_color::RED, align::CENTER);
+                    line2.set(0, text_y(y + 3) - 4, "Play for fun.", text_color::DARK, align::CENTER);
+                    return;
+                }
+
+                bn::string<40> heading("{ Next ornament: ");
+                heading.append(progress::tier_name(tier + 1));
+                heading.append(" {");
+                line1.set(0, text_y(y + 1) - 2, heading, text_color::RED, align::CENTER);
+                line2.set(0, text_y(y + 3) - 4, progress::goal_text(game_index, tier + 1), text_color::DARK,
+                          align::CENTER);
+            }
+
+            void hide()
+            {
+                line1.clear();
+                line2.clear();
+                clear_rect(x, y, w, h);
+            }
+        };
+    }
+
+    bool level_menu(int game_index, int& level, int x, int y)
+    {
+        // The earned tier the menu last saw, per game: when it changes (or the first time), the cursor moves to
+        // the highest open level.
+        static int seen_tier[GAME_COUNT] = { -1, -1, -1, -1, -1, -1, -1 };
+        static_assert(GAME_COUNT == 7, "seen_tier needs one -1 per game");
+
+        int highest = highest_open_level(game_index);
+        int tier = progress::earned_tier(game_index);
+
+        if(seen_tier[game_index] != tier)
+        {
+            seen_tier[game_index] = tier;
+            level = highest;
+        }
+
+        level = bn::max(0, bn::min(level, highest));
+
+        constexpr bn::string_view locked_suffix = "  locked";
+        bool locked[3];
+        int widest = 0;
+
+        for(int i = 0; i < 3; ++i)
+        {
+            locked[i] = ! progress::level_unlocked(game_index, i);
+            int width = text_width(LEVEL_NAMES[i]) + (locked[i] ? text_width(locked_suffix) : 0);
+            widest = bn::max(widest, width);
+        }
+
+        int w = (widest + 7) / 8 + 4;
+        int h = 3 * 2 + 2;
+        x = bn::max(0, bn::min(x, 30 - w));
+        y = bn::max(0, bn::min(y, 20 - h));
+        bn::fixed old_alpha = bn::blending::transparency_alpha();
+
+        panel(x, y, w, h);
+        label names[3];
+        faded_label faded[3];
+
+        for(int i = 0; i < 3; ++i)
+        {
+            if(locked[i])
+            {
+                bn::string<24> text(LEVEL_NAMES[i]);
+                text.append(locked_suffix);
+                faded[i].set(text_x(x + 2), text_y(y + 1 + i * 2), text);
+            }
+            else
+            {
+                names[i].set(text_x(x + 2), text_y(y + 1 + i * 2), LEVEL_NAMES[i]);
+            }
+        }
+
+        goal_box goal;
+        goal.show(game_index);
+        label cursor;
+        int selected = level;
+        bool result = false;
+
+        while(true)
+        {
+            cursor.set(text_x(x) + 8, text_y(y + 1 + selected * 2), ">", text_color::RED);
+            update();
+
+            if(bn::keypad::up_pressed())
+            {
+                selected = (selected + 2) % 3;
+                sfx(bn::sound_items::sfx_select);
+            }
+            else if(bn::keypad::down_pressed())
+            {
+                selected = (selected + 1) % 3;
+                sfx(bn::sound_items::sfx_select);
+            }
+            else if(confirm_pressed())
+            {
+                if(locked[selected])
+                {
+                    // Explain what opens it (the tier before it: Bronze opens Medium, Silver opens Hard).
+                    sfx(bn::sound_items::sfx_bump);
+                    goal.hide();
+                    bn::string<40> line1("Get the ");
+                    line1.append(progress::tier_name(selected));
+                    line1.append(" ornament");
+                    bn::string<40> line2("to unlock ");
+                    line2.append(LEVEL_NAMES[selected]);
+                    line2.append(":");
+                    message(line1, line2, progress::goal_text(game_index, selected));
+                    goal.show(game_index);
+                    continue;
+                }
+
+                sfx(bn::sound_items::sfx_confirm);
+                level = selected;
+                result = true;
+                break;
+            }
+            else if(bn::keypad::b_pressed())
+            {
+                sfx(bn::sound_items::sfx_back);
+                break;
+            }
+        }
+
+        goal.hide();
+        clear_rect(x, y, w, h);
+        bn::blending::set_transparency_alpha(old_alpha);
+        return result;
+    }
+
+    void ornament_banner(int game_index, int tier)
+    {
+        if(tier < progress::TIER_BRONZE || tier > progress::TIER_GOLD)
+        {
+            return;
+        }
+
+        ui_init();
+        constexpr int x = 3, y = 3, w = 24, h = 13;
+        constexpr int home_y = 48;              // where ui_init() puts the layer (map tile 0 at the top)
+        // The layer wraps every 256 px: -120 keeps the box above the screen (all but its last 8 px) without
+        // its top wrapping round into the bottom of the screen.
+        constexpr int start_offset = -120;
+        panel(x, y, w, h);
+        g_bg->set_y(home_y + start_offset);
+
+        play_jingle(bn::music_items::jingle_record);
+
+        // Slide down from above the screen, overshoot a little and settle.
+        constexpr int slide_frames = 18;
+
+        for(int f = 1; f <= slide_frames; ++f)
+        {
+            int left = slide_frames - f;
+            g_bg->set_y(home_y + start_offset * left * left / (slide_frames * slide_frames));
+            update();
+        }
+
+        constexpr int bounce[] = { 6, 9, 7, 3, 0, -2, -1, 0 };
+
+        for(int offset : bounce)
+        {
+            g_bg->set_y(home_y + offset);
+            update();
+        }
+
+        sfx(bn::sound_items::sfx_record);
+
+        static constexpr const char* titles[3] = { "BRONZE ORNAMENT!", "SILVER ORNAMENT!", "GOLD ORNAMENT!" };
+        label title, game_name, goal, collect, next, prompt;
+        label sparkles[4];
+        constexpr int sparkle_x[4] = { -84, 82, -72, 70 };
+        constexpr int sparkle_row[4] = { 0, 0, 2, 2 };     // rows below the title
+
+        game_name.set(0, text_y(y + 3) - 2, game(game_index).title, text_color::BLUE, align::CENTER);
+
+        bn::string<40> goal_line("{ ");
+        goal_line.append(progress::goal_text(game_index, tier));
+        goal_line.append(" {");
+        goal.set(0, text_y(y + 5) - 2, goal_line, text_color::DARK, align::CENTER);
+        collect.set(0, text_y(y + 7) - 2, "Collect it at the big tree!", text_color::DARK, align::CENTER);
+
+        bn::string<48> next_line;
+
+        if(tier >= progress::TIER_GOLD)
+        {
+            next_line = "Top tier! It sparkles!";
+        }
+        else if(game_index == GAME_FLAPPY)
+        {
+            next_line = "Next: ";
+            next_line.append(progress::tier_name(tier + 1));
+            next_line.append(" - ");
+            next_line.append(progress::goal_text(game_index, tier + 1));
+        }
+        else
+        {
+            next_line = LEVEL_NAMES[tier];
+            next_line.append(" is now open!");
+        }
+
+        next.set(0, text_y(y + 9) - 2, next_line, text_color::BLUE, align::CENTER);
+
+        for(int i = 0; i < 4; ++i)
+        {
+            sparkles[i].set(sparkle_x[i], text_y(y + 1 + sparkle_row[i]) - 2, "{", text_color::YELLOW, align::CENTER);
+        }
+
+        // Flash the title, twinkle the stars, then wait for A.
+        constexpr int min_frames = 60;
+        update();
+
+        for(int t = 0; ; ++t)
+        {
+            if(t % 8 == 0)
+            {
+                title.set(0, text_y(y + 1) - 2, titles[tier - 1],
+                          (t / 8) % 2 == 0 ? text_color::YELLOW : text_color::RED, align::CENTER);
+            }
+
+            for(int i = 0; i < 4; ++i)
+            {
+                sparkles[i].set_visible(((t / 6) + i) % 4 < 2);
+            }
+
+            if(t == 24 || t == 40)
+            {
+                sfx(bn::sound_items::sfx_point);
+            }
+
+            if(t >= min_frames)
+            {
+                if(t % 40 == 0)
+                {
+                    prompt.set(0, text_y(y + 11) - 2, "A: Continue", text_color::DARK, align::CENTER);
+                }
+                else if(t % 40 == 30)
+                {
+                    prompt.clear();
+                }
+            }
+
+            update();
+
+            if(t >= min_frames && (bn::keypad::a_pressed() || bn::keypad::b_pressed() ||
+                                   bn::keypad::start_pressed()))
+            {
+                sfx(bn::sound_items::sfx_confirm);
+                break;
+            }
+        }
+
+        title.clear();
+        game_name.clear();
+        goal.clear();
+        collect.clear();
+        next.clear();
+        prompt.clear();
+
+        for(label& sparkle : sparkles)
+        {
+            sparkle.clear();
+        }
+
+        // Slide back up.
+        for(int f = 1; f <= 8; ++f)
+        {
+            g_bg->set_y(home_y + start_offset * f * f / 64);
+            update();
+        }
+
+        clear_rect(x, y, w, h);
+        g_bg->set_y(home_y);
+        // Swallow the button that closed it, so it doesn't also pick a menu entry.
+        update();
+    }
+
+    int award_ornament(int game_index, int level, int value)
+    {
+        int tier = progress::report_result(game_index, level, value);
+        g_banner_jingle_played = false;     // (only flappy calls game_over() right after this)
+        BN_LOG("ORNAMENT game ", game_index, " level ", level, " value ", value, " -> new tier ", tier,
+               " (earned ", progress::earned_tier(game_index), ")");
+
+        if(tier > 0)
+        {
+            ornament_banner(game_index, tier);
+            g_banner_jingle_played = true;
+        }
+
+        return tier;
     }
 }

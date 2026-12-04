@@ -25,6 +25,10 @@ namespace sb::progress
     // Saves the earned tier if it improved. Returns the newly earned tier (1..3), or 0 if nothing new.
     int report_result(int game, int level, int value);
 
+    // The tier a result is worth by the goal table (0..3), whatever was earned before, without saving anything.
+    // Same rules as report_result(): e.g. Jingle Flap's mid-run "BRONZE ORNAMENT!" pop-up asks it.
+    int tier_for_result(int game, int level, int value);
+
     // Level 0 is always open; level 1 needs Bronze, level 2 needs Silver.
     bool level_unlocked(int game, int level);
 

@@ -132,6 +132,11 @@ namespace sb::progress
         return valid_game(game) ? field(STATE_SLOT, game * 2, 2) : TIER_NONE;
     }
 
+    int tier_for_result(int game, int level, int value)
+    {
+        return valid_game(game) ? tier_for(game, level, value) : TIER_NONE;
+    }
+
     int report_result(int game, int level, int value)
     {
         if(! valid_game(game))
@@ -139,7 +144,7 @@ namespace sb::progress
             return TIER_NONE;
         }
 
-        int tier = tier_for(game, level, value);
+        int tier = tier_for_result(game, level, value);
 
         if(tier > earned_tier(game))
         {
@@ -412,6 +417,17 @@ namespace sb::progress
         check(report_result(GAME_CATCH, 0, 10) == 0, "catch 10 -> nothing");
         check(report_result(GAME_SNOWBALL, 5, 1) == 0, "bad level -> nothing");
         check(report_result(GAME_COUNT, 0, 1) == 0 && earned_tier(-1) == 0, "bad game -> nothing");
+
+        // tier_for_result: the goal table only, never saves
+        check(tier_for_result(GAME_FLAPPY, 0, 24) == 0 && tier_for_result(GAME_FLAPPY, 0, 25) == TIER_BRONZE &&
+              tier_for_result(GAME_FLAPPY, 0, 50) == TIER_SILVER && tier_for_result(GAME_FLAPPY, 0, 100) == TIER_GOLD,
+              "tier_for_result: flappy 24/25/50/100");
+        check(tier_for_result(GAME_CATCH, 0, 600) == TIER_BRONZE && tier_for_result(GAME_CATCH, 1, 499) == 0 &&
+              earned_tier(GAME_CATCH) == 0, "tier_for_result: catch levels, nothing saved");
+        check(tier_for_result(GAME_SLED, 2, 4800) == TIER_GOLD && tier_for_result(GAME_SLED, 2, 4801) == 0,
+              "tier_for_result: sled at most");
+        check(tier_for_result(GAME_PINGPONG, 0, 0) == 0 && tier_for_result(GAME_PINGPONG, 3, 1) == 0 &&
+              tier_for_result(-1, 0, 100) == 0, "tier_for_result: loss, bad level, bad game");
 
         // Texts
         check(same(tier_name(TIER_SILVER), "Silver") && same(tier_name(TIER_NONE), ""), "tier names");

@@ -1460,23 +1460,18 @@ namespace
     {
         sb::label title;
         title.set(0, -60, "Which course?", sb::text_color::WHITE, sb::align::CENTER);
-        constexpr bn::string_view items[] = { "Easy", "Medium", "Hard" };
-        int choice = sb::menu(11, 5, items, g_course_choice, true);
+        // Easy / Medium / Hard with the ornament locks and the next ornament goal (sb_ui.h).
+        bool chosen = sb::level_menu(sb::GAME_SLED, g_course_choice);
         sb::panel_clear();
-
-        if(choice < 0)
-        {
-            return false;
-        }
-
-        g_course_choice = choice;
-        return true;
+        return chosen;
     }
 
     // The result box: your time, and the best time on every course. Returns true to ride again.
     bool show_results(sled_game& game)
     {
         int hundredths = game.result_hundredths();
+        // The banner first if it earned an ornament (it plays the jingle: the result box then doesn't).
+        bool banner = sb::award_ornament(sb::GAME_SLED, g_course_choice, hundredths) > 0;
         bool record = sb::submit_extra(SLED_RECORD_SLOT + g_course_choice, SLED_RECORD_BASE - hundredths,
                                        sb::player_character());
 
@@ -1484,7 +1479,11 @@ namespace
         {
             game.save_ghost();      // the new best run becomes the course's ghost
         }
-        sb::play_jingle(record ? bn::music_items::jingle_record : bn::music_items::jingle_over);
+
+        if(! banner)
+        {
+            sb::play_jingle(record ? bn::music_items::jingle_record : bn::music_items::jingle_over);
+        }
 
         sb::panel(3, 0, 24, 14);
         sb::label title, result, detail, heading, lines[COURSE_COUNT], record_label;
