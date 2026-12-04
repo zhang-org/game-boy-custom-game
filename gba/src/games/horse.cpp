@@ -19,6 +19,9 @@
 // (before this file was rewritten); its records in slots 6-8 are no longer used.
 //
 // Art: tools/art/make_horse.py -> graphics/horse/ (reused from the race). Music: horse_song.
+//
+// Modes (sb::mode_menu): "Show jumping" is this course (ornaments), "Cross-country" is the Endless mode in
+// horse_xc.cpp (high score only), ridden with the shared riding core in horse_ride.cpp.
 #include "bn_bg_palettes.h"
 #include "bn_color.h"
 #include "bn_fixed.h"
@@ -57,6 +60,8 @@
 #include "sb_snow.h"
 #include "sb_text.h"
 #include "sb_ui.h"
+
+#include "horse_xc.h"
 
 namespace
 {
@@ -1145,13 +1150,24 @@ namespace
     };
 
     int g_course_choice = 0;
+    int g_mode_choice = 0;
 
-    bool choose_course()
+    // The modes (sb::mode_menu): the course with its ornaments, and Endless cross-country (horse_xc.cpp).
+    enum horse_mode
     {
-        sb::label title;
-        title.set(0, -60, "Which course?", sb::text_color::WHITE, sb::align::CENTER);
-        // Easy / Medium / Hard with the ornament locks and the next ornament goal (sb_ui.h).
-        bool chosen = sb::level_menu(sb::GAME_HORSE, g_course_choice);
+        MODE_COURSE, MODE_ENDLESS
+    };
+
+    constexpr sb::game_mode MODES[] = {
+        { "Show jumping", sb::mode_levels::LOCKED },
+        { "Cross-country", sb::mode_levels::NONE, "Endless: best score only" },
+    };
+
+    bool choose_mode()
+    {
+        // The mode row on top, then Easy / Medium / Hard with the ornament locks and the next ornament goal
+        // (Show jumping), or "Start" (Cross-country). sb_ui.h.
+        bool chosen = sb::mode_menu(sb::GAME_HORSE, MODES, g_mode_choice, g_course_choice);
         sb::panel_clear();
         return chosen;
     }
@@ -1314,11 +1330,18 @@ bn::string<40> sb::horse_best_text(bool compact)
     return level_record_text(HORSE_RECORD_SLOT, COURSE_COUNT, names, record_value_text, compact);
 }
 
-// Records of the other modes for the High scores screen (sb_games.h: game_info::mode_record). None yet: team H
-// returns the Endless record here (record_slot::HORSE_ENDLESS) once Endless exists.
-bool sb::horse_mode_record(int, const char*&, bn::string<40>&)
+// Records of the other modes for the High scores screen (sb_games.h: game_info::mode_record): Endless
+// cross-country's best score (record_slot::HORSE_ENDLESS), as "Show Jumping Endless  123  Ella".
+bool sb::horse_mode_record(int index, const char*& name, bn::string<40>& text)
 {
-    return false;
+    if(index != 0)
+    {
+        return false;
+    }
+
+    name = "Endless";       // the mode menu calls it "Cross-country", with the note "Endless: best score only"
+    text = horse::endless::record_text();
+    return true;
 }
 
 void sb::horse_run()
@@ -1360,10 +1383,37 @@ void sb::horse_run()
         "skip that jump)",
         "Each second over the",
         "time allowed: 1",
+        "",
+        "#Cross-country",
+        "Pick Cross-country in the",
+        "menu (< >) for an endless",
+        "ride over logs, ditches,",
+        "water and banks. Jump up",
+        "onto a bank, then ride",
+        "off the end.",
+        "A knockdown, refusal,",
+        "fall or splash is a",
+        "strike: 3 and you're out.",
+        "Each clear jump scores,",
+        "and more for every 5",
+        "clean in a row.",
     };
 
     {
-        show_round game;
+        // Only one of the two scenes is alive at a time (each has its own backgrounds and sprites). The mode
+        // menu shows over whichever one is there; picking the other mode fades over to its scene.
+        bn::optional<show_round> course;
+        bn::optional<horse::endless> endless;
+
+        if(g_mode_choice == MODE_ENDLESS)
+        {
+            endless.emplace();
+        }
+        else
+        {
+            course.emplace();
+        }
+
         play_music(bn::music_items::horse_song);
 
         if(bn::bg_palettes::fade_intensity() > 0)
@@ -1373,8 +1423,36 @@ void sb::horse_run()
 
         if(game_intro(GAME_HORSE, howto))
         {
-            while(choose_course())
+            while(choose_mode())
             {
+                if(g_mode_choice == MODE_ENDLESS)
+                {
+                    if(! endless)
+                    {
+                        fade_out();
+                        course.reset();
+                        endless.emplace();
+                        fade_in();
+                    }
+
+                    if(! endless->play())
+                    {
+                        break;
+                    }
+
+                    play_music(bn::music_items::horse_song);
+                    continue;
+                }
+
+                if(! course)
+                {
+                    fade_out();
+                    endless.reset();
+                    course.emplace();
+                    fade_in();
+                }
+
+                show_round& game = *course;
                 game.reset(g_course_choice);
                 game.countdown();
                 bool quit = false;
@@ -1422,7 +1500,16 @@ void sb::horse_run()
             }
         }
 
-        game.hide_hud();
+        if(course)
+        {
+            course->hide_hud();
+        }
+
+        if(endless)
+        {
+            endless->set_hud_visible(false);
+        }
+
         fade_out();
     }
 
