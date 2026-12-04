@@ -5,6 +5,7 @@
 #include "bn_fixed.h"
 #include "bn_optional.h"
 #include "bn_regular_bg_ptr.h"
+#include "bn_sprite_affine_mat_ptr.h"
 #include "bn_sprite_ptr.h"
 #include "bn_vector.h"
 
@@ -42,8 +43,12 @@ namespace sb
         // Creates the family off screen (even ones on the left, odd ones on the right) and the camera.
         group_photo();
 
+        // Where the camera on its tripod stands (screen pixels: centre x, feet y).
+        static constexpr int CAMERA_X = 208, CAMERA_FEET_Y = 152;
+
         // Puts someone somewhere else to start from (screen x, on their slot's row), e.g. already near the tree.
-        void set_start_x(int character, bn::fixed x, bool face_left);
+        // They stand facing the camera until it's their turn to walk to their slot.
+        void set_start_x(int character, bn::fixed x);
 
         // Runs one frame of the photo. Returns the stage it's in afterwards (DONE once the flash has faded).
         stage update();
@@ -80,11 +85,13 @@ namespace sb
         bn::vector<member, character_count> _family;
         bn::sprite_ptr _camera;
         bn::optional<bn::regular_bg_ptr> _photo_frame;
-        label _countdown;
+        bn::vector<bn::sprite_ptr, 2> _countdown;
+        bn::optional<bn::sprite_affine_mat_ptr> _countdown_mat;
         stage _now = stage::WALK;
         int _stage_time = 0;
 
         void _show_frame();
+        void _show_countdown(const char* number);
     };
 }
 

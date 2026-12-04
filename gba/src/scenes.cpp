@@ -5,6 +5,7 @@
 #include "bn_optional.h"
 #include "bn_regular_bg_ptr.h"
 #include "bn_sprite_palettes.h"
+#include "bn_sprite_text_generator.h"
 #include "bn_sprite_ptr.h"
 #include "bn_string.h"
 #include "bn_vector.h"
@@ -15,6 +16,7 @@
 #include "bn_regular_bg_items_title_scene.h"
 #include "bn_sprite_items_title_camera.h"
 #include "bn_sprite_items_world_ornaments.h"
+#include "bn_sprite_palette_items_font_pal_yellow.h"
 #include "bn_sound_items.h"
 
 #include "sb_audio.h"
@@ -37,6 +39,7 @@ namespace sb
         constexpr int WALK_DELAY = 9;           // frames between one person and the next starting to walk in
         constexpr int COUNTDOWN_BEAT = 36;      // frames per "3", "2", "1"
         constexpr bn::fixed WALK_SPEED = 1.6;
+        constexpr int COUNTDOWN_X = 208, COUNTDOWN_Y = 110;   // middle of the "3", "2", "1": above the camera
 
         void set_flash(bn::fixed intensity)
         {
@@ -53,7 +56,7 @@ namespace sb
     // ---- the group photo (sb_scenes.h) ----
 
     group_photo::group_photo() :
-        _camera(bn::sprite_items::title_camera.create_sprite(208 - 120, 152 - 96))
+        _camera(bn::sprite_items::title_camera.create_sprite(CAMERA_X - 120, CAMERA_FEET_Y - 96))
     {
         for(int i = 0; i < character_count; ++i)
         {
@@ -70,12 +73,40 @@ namespace sb
         _camera.set_z_order(-152);
     }
 
-    void group_photo::set_start_x(int character, bn::fixed x, bool face_left)
+    void group_photo::set_start_x(int character, bn::fixed x)
     {
+        // Standing there facing the camera; they turn to the side when they start walking to their slot.
         member& p = _family[character];
         p.x = x;
         p.sprite.set_x(x - 120);
-        p.sprite.set_horizontal_flip(face_left);
+        p.sprite.set_tiles(character_sprite(character).tiles_item(), FRAME_DOWN);
+        p.sprite.set_horizontal_flip(false);
+    }
+
+    void group_photo::_show_countdown(const char* number)
+    {
+        // Big (double size) and yellow, just above the camera, so it reads well over the snow.
+        constexpr int x = COUNTDOWN_X - 120, y = COUNTDOWN_Y - 80;
+        _countdown.clear();
+        bn::sprite_text_generator& generator = text_generator();
+        generator.set_palette_item(bn::sprite_palette_items::font_pal_yellow);
+        generator.set_bg_priority(0);
+        generator.set_center_alignment();
+        generator.generate(x, y, number, _countdown);
+        generator.set_left_alignment();
+
+        if(! _countdown_mat)
+        {
+            _countdown_mat = bn::sprite_affine_mat_ptr::create();
+            _countdown_mat->set_scale(2);
+        }
+
+        for(bn::sprite_ptr& sprite : _countdown)
+        {
+            // Every sprite scales around its own middle: move it so the text grows around (x, y) instead.
+            sprite.set_position(sprite.x() * 2 - x, sprite.y() * 2 - y);
+            sprite.set_affine_mat(*_countdown_mat);
+        }
     }
 
     void group_photo::_show_frame()
@@ -183,7 +214,7 @@ namespace sb
             if(_stage_time % COUNTDOWN_BEAT == 1 && beat < 3)
             {
                 static const char* const numbers[3] = { "3", "2", "1" };
-                _countdown.set(88, 66, numbers[beat], text_color::WHITE, align::CENTER);
+                _show_countdown(numbers[beat]);
                 sfx(bn::sound_items::sfx_countdown);
             }
 
@@ -277,7 +308,7 @@ namespace sb
 
             if(completed && completed_note.empty())
             {
-                completed_note.set(-111, 70, "{All gold!", text_color::YELLOW);
+                completed_note.set(-103, 70, "{All gold!", text_color::YELLOW);
                 twinkle = bn::sprite_items::world_ornaments.create_sprite(-1, -37, 23);
                 twinkle->set_bg_priority(2);
                 twinkle->set_z_order(-200);
@@ -426,7 +457,8 @@ namespace sb
                 name.set(0, 50, text, text_color::YELLOW, align::CENTER);
             }
 
-            arrow.set(cell_x(selected), cell_y(selected) - 30 + ((t / 10) % 2), "_", text_color::RED, align::CENTER);
+            // Inside the box, just under its top border, above the head.
+            arrow.set(cell_x(selected), cell_y(selected) - 23 + ((t / 10) % 2), "_", text_color::RED, align::CENTER);
 
             for(int i = 0; i < character_count; ++i)
             {
