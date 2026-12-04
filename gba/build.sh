@@ -8,6 +8,8 @@
 #   ./build.sh dev -r             build the dev ROM, then open it in mGBA (-s, -p and -r can be combined)
 #   ./build.sh -u "<flags>"       extra compiler flags, for this build only (also --userflags; with dev too):
 #                                 ./build.sh dev -u "-DSB_TEST_PRESENTS=3"
+#   ./build.sh all                build both ROMs from the same code: the gift ROM, then the dev ROM (what CI runs;
+#                                 takes no other options, and refuses USERFLAGS so the gift ROM is the real one)
 #   ./build.sh clean              delete build output (normal and dev)
 # The USERFLAGS environment variable still works (-u wins). A normal build with extra flags prints a warning:
 # that ROM is a test build, not the gift.
@@ -20,6 +22,16 @@ export PATH="$DEVKITPRO/tools/bin:$PATH"
 # LIBBUTANOABS can point at another Butano checkout (handy for extra git worktrees).
 if [ -z "${LIBBUTANOABS:-}" ]; then [ -f butano/butano/butano.mak ] || git submodule update --init; fi
 if [ "${1:-}" = "clean" ]; then make clean; make clean DEV=1; exit 0; fi
+# Each build only remakes its own ROM, so building one leaves the other on older code. "all" builds both, so they
+# always match and a change that breaks only one build is caught.
+if [ "${1:-}" = "all" ]; then
+  [ $# -eq 1 ] || { echo "all takes no other options (it builds the gift ROM and the default dev ROM)"; exit 1; }
+  [ -z "${USERFLAGS:-}" ] || { echo "all builds the gift ROM, so USERFLAGS must be empty: unset USERFLAGS"; exit 1; }
+  bash ./build.sh
+  bash ./build.sh dev
+  echo "Built both ROMs from commit $(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
+  exit 0
+fi
 
 DEV=0; RUN=0; SCENARIO=""; PLAYER=""; FLAGS="${USERFLAGS:-}"; FLAGS_FROM="the USERFLAGS environment variable"
 while [ $# -gt 0 ]; do

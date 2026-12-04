@@ -1,0 +1,50 @@
+# Builds both GBA ROMs (the gift ROM and the dev ROM) on every PR that touches gba/, and on main.
+# They come from the same code, but the dev ROM adds #ifdef SB_DEV code, so a change can break one build and not
+# the other. This catches that, whichever brother's agent made the change. The two ROMs are attached to the run
+# (Summary > Artifacts) so either brother can download and play a PR without building it.
+name: GBA build
+
+on:
+  pull_request:
+    paths:
+      - 'gba/**'
+      - '.github/workflows/gba-build.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'gba/**'
+      - '.github/workflows/gba-build.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    # devkitPro's official image: devkitARM, make and the gba tools, like the Mac and Windows setups.
+    container: devkitpro/devkitarm:latest
+    steps:
+      - name: Install git and Python
+        # git so checkout fetches the Butano submodule (and the dev ROM's build stamp works); Butano's asset tools
+        # need Python 3 (standard library only).
+        run: apt-get update && apt-get install -y --no-install-recommends git python3 ca-certificates
+
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Build both ROMs
+        shell: bash
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          cd gba
+          set -o pipefail
+          ./build.sh all 2>&1 | tee build.log
+          # Warnings don't fail the build, but show them on the PR.
+          grep -E 'warning:' build.log | sort -u | while read -r line; do echo "::warning::$line"; done || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snowberry-roms-${{ github.sha }}
+          path: |
+            gba/snowberry.gba
+            gba/snowberry_dev.gba
+          retention-days: 14

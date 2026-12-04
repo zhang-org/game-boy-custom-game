@@ -7,11 +7,13 @@
 #   .\build.ps1 -Dev -Run                build the dev ROM, then open it in mGBA (-Scenario, -Player and -Run can be combined)
 #   .\build.ps1 -UserFlags "<flags>"     extra compiler flags, for this build only (with -Dev too):
 #                                        .\build.ps1 -Dev -UserFlags "-DSB_TEST_PRESENTS=3"
+#   .\build.ps1 -All                     build both ROMs from the same code: the gift ROM, then the dev ROM (what CI
+#                                        runs; takes no other options, and refuses USERFLAGS so the gift ROM is the real one)
 #   .\build.ps1 -Clean                   delete build output (normal and dev)
 # $env:USERFLAGS still works (-UserFlags wins), but it stays set for every later build in that window. A normal
 # build with extra flags prints a warning: that ROM is a test build, not the gift.
 # Needs devkitPro (with the gba-dev packages) in C:\devkitPro and Python 3 in PATH. See README.
-param([switch]$Run, [switch]$Clean, [switch]$Dev, [string]$Scenario = '', [string]$Player = '', [string]$UserFlags = '')
+param([switch]$Run, [switch]$Clean, [switch]$All, [switch]$Dev, [string]$Scenario = '', [string]$Player = '', [string]$UserFlags = '')
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
@@ -56,6 +58,20 @@ if ($Clean) {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     & $make clean DEV=1
     exit $LASTEXITCODE
+}
+# Each build only remakes its own ROM, so building one leaves the other on older code. -All builds both, so they
+# always match and a change that breaks only one build is caught. Same as build.sh all.
+if ($All) {
+    if ($Run -or $Dev -or $Scenario -or $Player -or $PSBoundParameters.ContainsKey('UserFlags')) {
+        Write-Host '-All takes no other options (it builds the gift ROM and the default dev ROM)'; exit 1
+    }
+    if ($env:USERFLAGS) { Write-Host '-All builds the gift ROM, so USERFLAGS must be empty: $env:USERFLAGS = $null'; exit 1 }
+    & $PSCommandPath
+    if ($LASTEXITCODE -ne 0) { exit 1 }
+    & $PSCommandPath -Dev
+    if ($LASTEXITCODE -ne 0) { exit 1 }
+    Write-Host 'Built both ROMs'
+    exit 0
 }
 if ($Scenario -and -not $Dev) { Write-Host "-Scenario only works with -Dev: .\build.ps1 -Dev -Scenario $Scenario"; exit 1 }
 if ($Player -and -not $Dev) { Write-Host "-Player only works with -Dev: .\build.ps1 -Dev -Scenario <name> -Player $Player"; exit 1 }
