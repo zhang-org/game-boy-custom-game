@@ -675,6 +675,7 @@ namespace sb
 
 #ifdef SB_DEV
         int g_dev_high_scores_opened = 0;     // dev ROM: the auto tour checks that its HIGH_SCORES step got here
+        int g_dev_high_scores_details = 0;    // ... and that A opened a game's details page
 #endif
 
         // Drops the holder's name from a compact record ("Med Clear 23.5s  Charly" -> "Med Clear 23.5s"), for
@@ -691,6 +692,44 @@ namespace sb
             }
         }
 
+        // Ice Fishing keeps one record, with no levels (docs/decisions/0009-record-slots.md: FISHING_BEST). The old
+        // Ice Fishing (on main until team F's rewrite lands) still describes three levels, so its record reads
+        // "Easy 120 by Ella": the High scores screen and "How am I doing?" show its one record without a level.
+        // Once the new game is in, its own best_text already says that and this changes nothing.
+        bool fishing_names_levels(int g)
+        {
+            return g == GAME_FISHING && game_level_records(g).levels > 0;
+        }
+
+        // A game's best record in one line (the hardest level with a record first): "Hard 41.3s by Adam", or
+        // "Hard 41.3s  Adam" when compact. Empty if there's none yet. For the High scores list and the guides.
+        bn::string<40> record_summary(int g, bool compact)
+        {
+            if(fishing_names_levels(g))
+            {
+                bn::string<40> text;
+                int value = extra_score(record_slot::FISHING_BEST);
+
+                if(value > 0)
+                {
+                    text.append(to_text(value));
+                    text.append(compact ? "  " : " by ");
+                    text.append(extra_name(record_slot::FISHING_BEST));
+                }
+
+                return text;
+            }
+
+            return best_record_text(g, compact);
+        }
+
+        // The rows of a game's details page: one per level (Easy, Medium, Hard), or one "Best" row for a game
+        // without levels.
+        level_records detail_levels(int g)
+        {
+            return fishing_names_levels(g) ? level_records() : game_level_records(g);
+        }
+
         void show_high_scores()
         {
             SB_DEV_ONLY(++g_dev_high_scores_opened;)
@@ -704,7 +743,8 @@ namespace sb
             // The widest realistic records, held by the widest names (Alyssa and Cherry), on every level up to
             // SB_TEST_LONG_RECORDS (the hardest one with a record is the one shown). The bare switch (= 1, Medium)
             // has the widest long form, for the doormat box ("Medium Clear 99.9s by Alyssa"); =0 (Easy) the
-            // widest compact form, for this list ("Easy Clear 99.9s  Alyssa"). Use a new save: records only go up.
+            // widest compact form, for this list ("Easy Clear 99.9s  Alyssa"); =2 fills every level, for the
+            // details page (A on a game). Use a new save: records only go up.
             constexpr int top_level = SB_TEST_LONG_RECORDS;
             submit_score(GAME_FLAPPY, 99999, 9);                                  // Alyssa
 
@@ -725,10 +765,11 @@ namespace sb
             submit_extra(record_slot::HORSE_ENDLESS, 99999, 4);
 #endif
 
-            // Page 1: each game's main record (as before the big run). Page 2, "Other modes": one line per mode
-            // (game_info::mode_record: Endless, Team...), always there. The modes the big run is adding
-            // (planned_modes) have a row from the start, with "---" until the game returns that mode's record.
-            // Left/Right switch pages.
+            // Page 1: each game's main record, the hardest level with a record (as before the big run). Page 2,
+            // "Other modes": one line per mode (game_info::mode_record: Endless, Team...), always there. The modes
+            // the big run is adding (planned_modes) have a row from the start, with "---" until the game returns
+            // that mode's record. Left/Right switch pages, Up/Down pick a game (its name turns blue), A shows that
+            // game's details page (every level's record, then its other modes), B or Start closes.
             constexpr int max_mode_lines = GAME_COUNT;     // as many rows as page 1
             struct mode_line
             {
@@ -791,9 +832,46 @@ namespace sb
             bn::vector<label, 3 + max_mode_lines * 2> labels;
             int page = 0;
             int pages = mode_lines.empty() ? 1 : 2;
+            int cursor[2] = { 0, 0 };       // the picked row on each page
+            bn::string<48> row_names[max_mode_lines];   // the names on the page shown (to recolour them)
+
+            // A record (or "---") right-aligned on a row, next to the row's name.
+            auto add_record = [&](int name_x, int record_x, int ty, const bn::string_view& name, bn::string<40> text) {
+                labels.emplace_back();
+                int room = record_x - name_x - text_width(name) - gap;
+
+                if(text_width(text) > room)
+                {
+                    // Too wide next to the name: drop the holder's name. The record alone always fits.
+                    drop_holder_name(text);
+                }
+
+                if(! text.empty())
+                {
+                    labels.back().set(record_x, ty, text, text_color::RED, align::RIGHT);
+                }
+                else
+                {
+                    labels.back().set(record_x, ty, "---", text_color::DARK, align::RIGHT);
+                }
+            };
+
+            // Butano frees a sprite's tiles at the next update(): a full redraw first clears the box for one frame,
+            // or the old and new texts together run out of sprite tiles items with long records on every row.
+            auto clear_labels = [&]() {
+                if(! labels.empty())
+                {
+                    labels.clear();
+                    update();
+                }
+            };
+
+            auto row_name_color = [&](int row) {
+                return row == cursor[page] ? text_color::BLUE : text_color::DARK;
+            };
 
             auto draw_page = [&]() {
-                labels.clear();
+                clear_labels();
                 labels.emplace_back();
                 labels.back().set(0, -64, page == 0 ? "{ High Scores {" : "{ Other modes {", text_color::BLUE,
                                   align::CENTER);
@@ -809,7 +887,7 @@ namespace sb
                     if(page == 0)
                     {
                         name = game(i).title;
-                        text = best_record_text(i, true);
+                        text = record_summary(i, true);
                     }
                     else
                     {
@@ -831,39 +909,142 @@ namespace sb
                     }
 
                     labels.emplace_back();
-                    labels.back().set(left_x, ty, name);
-                    labels.emplace_back();
-                    int room = right_x - left_x - text_width(name) - gap;
-
-                    if(text_width(text) > room)
-                    {
-                        // Too wide next to the name: drop the holder's name. The record alone always fits.
-                        drop_holder_name(text);
-                    }
-
-                    if(! text.empty())
-                    {
-                        labels.back().set(right_x, ty, text, text_color::RED, align::RIGHT);
-                    }
-                    else
-                    {
-                        labels.back().set(right_x, ty, "---", text_color::DARK, align::RIGHT);
-                    }
+                    labels.back().set(left_x, ty, name, row_name_color(i));
+                    add_record(left_x, right_x, ty, name, text);
+                    row_names[i] = name;
                 }
 
                 labels.emplace_back();
-                labels.back().set(0, 62, pages == 1 ? "A: OK" : page == 0 ? "A: OK   >: Other modes" :
-                                  "A: OK   <: Back", text_color::DARK, align::CENTER);
+                labels.back().set(0, 62, pages == 1 ? "A: All records   B: Close" :
+                                  page == 0 ? "A: All records   >: Other modes" : "A: All records   <: Back",
+                                  text_color::DARK, align::CENTER);
+            };
+
+            // The details page of game `g`: every level's record (Easy, Medium, Hard, each with its holder), or
+            // "Best" for a game without levels, then the game's other modes (the same rows as page 2). Left/Right
+            // show the other games. Returns the game shown last, or -1 if Start closed the whole screen.
+            auto show_details = [&](int g) {
+                constexpr int detail_left = -100, detail_right = 100;
+                SB_DEV_ONLY(++g_dev_high_scores_details;)
+
+                auto draw_details = [&]() {
+                    SB_EV("high scores details ", g);
+                    clear_labels();
+                    bn::string<48> title("{ ");
+                    title.append(game(g).title);
+                    title.append(" {");
+                    labels.emplace_back();
+                    labels.back().set(0, -64, title, text_color::BLUE, align::CENTER);
+
+                    int ty = -40;
+                    level_records levels = detail_levels(g);
+
+                    if(levels.levels == 0)
+                    {
+                        labels.emplace_back();
+                        labels.back().set(detail_left, ty, "Best");
+                        add_record(detail_left, detail_right, ty, "Best", record_summary(g, true));
+                        ty += 14;
+                    }
+
+                    for(int level = 0; level < levels.levels; ++level)
+                    {
+                        labels.emplace_back();
+                        labels.back().set(detail_left, ty, levels.names[level]);
+                        add_record(detail_left, detail_right, ty, levels.names[level],
+                                   level_record_value_text(levels, level, true));
+                        ty += 14;
+                    }
+
+                    ty += 6;       // (a little gap between the levels and the other modes)
+
+                    for(const mode_line& line : mode_lines)
+                    {
+                        if(line.game_index == g && labels.size() + 3 <= labels.max_size())
+                        {
+                            labels.emplace_back();
+                            labels.back().set(detail_left, ty, line.name);
+                            add_record(detail_left, detail_right, ty, line.name, line.text);
+                            ty += 14;
+                        }
+                    }
+
+                    labels.emplace_back();
+                    labels.back().set(0, 62, "< >: Other games   B: Back", text_color::DARK, align::CENTER);
+                };
+
+                draw_details();
+                update();
+
+                while(true)
+                {
+                    if(bn::keypad::start_pressed())
+                    {
+                        return -1;
+                    }
+
+                    if(bn::keypad::a_pressed() || bn::keypad::b_pressed())
+                    {
+                        return g;
+                    }
+
+                    if(bn::keypad::left_pressed() || bn::keypad::right_pressed())
+                    {
+                        g = (g + (bn::keypad::left_pressed() ? GAME_COUNT - 1 : 1)) % GAME_COUNT;
+                        sfx(bn::sound_items::sfx_select);
+                        draw_details();
+                    }
+
+                    update();
+                }
             };
 
             draw_page();
             update();
 
-            while(! bn::keypad::a_pressed() && ! bn::keypad::b_pressed() && ! bn::keypad::start_pressed())
+            while(! bn::keypad::b_pressed() && ! bn::keypad::start_pressed())
             {
-                bool turn = (page == 0 && bn::keypad::right_pressed()) || (page == 1 && bn::keypad::left_pressed());
+                int rows = page == 0 ? GAME_COUNT : mode_lines.size();
 
-                if(pages > 1 && turn)
+                if(bn::keypad::a_pressed())
+                {
+                    sfx(bn::sound_items::sfx_confirm);
+                    int shown = show_details(page == 0 ? cursor[0] : mode_lines[cursor[1]].game_index);
+
+                    if(shown < 0)
+                    {
+                        break;
+                    }
+
+                    // Back on the list at the game shown last (page 2: its first mode row, if it has one).
+                    sfx(bn::sound_items::sfx_back);
+                    cursor[0] = shown;
+
+                    for(int i = mode_lines.size() - 1; i >= 0; --i)
+                    {
+                        if(mode_lines[i].game_index == shown)
+                        {
+                            cursor[1] = i;
+                        }
+                    }
+
+                    draw_page();
+                }
+                else if(bn::keypad::up_pressed() || bn::keypad::down_pressed())
+                {
+                    // Only the two names change colour (labels: the title, then a name and a record per row).
+                    int old_row = cursor[page];
+                    cursor[page] = (cursor[page] + (bn::keypad::up_pressed() ? rows - 1 : 1)) % rows;
+                    sfx(bn::sound_items::sfx_select);
+
+                    for(int row : { old_row, cursor[page] })
+                    {
+                        int ty = -46 + row * 14;
+                        labels[1 + row * 2].set(left_x, ty, row_names[row], row_name_color(row));
+                    }
+                }
+                else if(pages > 1 && ((page == 0 && bn::keypad::right_pressed()) ||
+                                      (page == 1 && bn::keypad::left_pressed())))
                 {
                     page = 1 - page;
                     sfx(bn::sound_items::sfx_select);
@@ -1127,9 +1308,10 @@ namespace sb
                 bool saw_scene = false;             // ... and whether it was seen while away
                 const int* queued_counter = nullptr;    // QUEUED: the screen's "opened" counter ...
                 int queued_at_action = 0;               // ... when the script started (it must have gone up)
+                int details_at_action = 0;              // HIGH_SCORES: g_dev_high_scores_details then (the same)
                 unsigned map_keys = 0;
                 bool map_keys_set = false;
-                key_step queue[24];
+                key_step queue[32];
                 int queue_length = 0;
                 int queue_pos = 0;
                 int queue_left = 0;
@@ -2494,7 +2676,7 @@ namespace sb
                 for(int i = 0; i < GAME_COUNT && pick < 0; ++i)
                 {
                     int gi = (g_stats_turn + i) % GAME_COUNT;
-                    record = best_record_text(gi, false);
+                    record = record_summary(gi, false);     // (Ice Fishing: no level name, see record_summary)
 
                     if(! record.empty())
                     {
@@ -3281,6 +3463,10 @@ namespace sb
                     {
                         fail(s.what == SETTINGS ? "settings never opened" : "high scores never opened");
                     }
+                    else if(s.what == HIGH_SCORES && g_dev_high_scores_details == g.details_at_action)
+                    {
+                        fail("high scores details never opened");
+                    }
                     else
                     {
                         next_step(true);
@@ -3357,17 +3543,29 @@ namespace sb
                 switch(s.what)
                 {
                 case HIGH_SCORES:
-                    // Both pages: the main records, then "Other modes".
+                    // Both pages: the main records, then (Down twice, A) Sled Dash's details page, Right to Gift
+                    // Tower's, B back to the list, Right to "Other modes", B closes.
                     start_menu(START_MENU_HIGH_SCORES);
                     push(0, 40);
                     push(0, 1, s.shot);
-                    push(0, 10);
+                    push(KEY_DOWN, 1);
+                    push(0, 8);
+                    push(KEY_DOWN, 1);
+                    push(0, 8);
+                    push(KEY_A, 1);
+                    push(0, 30);
+                    push(0, 1, "tour_high_scores_details");
+                    push(KEY_RIGHT, 1);
+                    push(0, 20);
+                    push(KEY_B, 1);
+                    push(0, 20);
                     push(KEY_RIGHT, 1);
                     push(0, 20);
                     push(0, 1, "tour_high_scores_modes");
                     push(0, 10);
-                    push(KEY_A, 1);
+                    push(KEY_B, 1);
                     push(0, 20);
+                    g.details_at_action = g_dev_high_scores_details;
                     start_queued(g_dev_high_scores_opened);
                     return;
 
@@ -3571,6 +3769,10 @@ namespace sb
             SB_SCENE("map");
             fade_in();
 
+            // An A press seen while the map was busy before the walk loop (the dev ROM's star shot): the walk
+            // loop handles it on its first free frame, as if A had been pressed then.
+            [[maybe_unused]] bool queued_a = false;
+
 #ifdef SB_DEV
             // The scenarios that are just a place to stand: their key moment is the map fading in.
             bn::string<32> dev_shot;
@@ -3582,26 +3784,54 @@ namespace sb
                 scenario s = g_dev_scenario;
 
                 // Looks up at the star on the tree (out of sight from in front of it, let alone from a door),
-                // takes the shot, looks back.
+                // takes the shot, looks back. A or B ends it at once, back on the player, and an A also counts
+                // for the walk loop (queued_a): in postending / postgold a quick A starts the talk with the guide
+                // instead of being lost during the pan.
                 auto star_shot = [&](const bn::string_view& name) {
                     int home_x = cam_x.right_shift_integer();
                     int home_y = cam_y.right_shift_integer();
                     int star_x = world_tree_star.x - HALF_MAP;
                     int star_y = world_tree_star.y - HALF_MAP + 40;
+                    bool skip = false;
 
-                    for(int i = 1; i <= 24; ++i)
+                    auto wait_frame = [&]() {
+                        idle(1);
+
+                        if(bn::keypad::a_pressed())
+                        {
+                            queued_a = true;
+                        }
+
+                        skip = skip || bn::keypad::a_pressed() || bn::keypad::b_pressed();
+                    };
+
+                    for(int i = 1; i <= 24 && ! skip; ++i)
                     {
                         pan_camera(home_x + (star_x - home_x) * i / 24, home_y + (star_y - home_y) * i / 24);
-                        idle(1);
+                        wait_frame();
                     }
 
-                    SB_SHOT(name);
-                    idle(50);
+                    if(! skip)
+                    {
+                        SB_SHOT(name);
+                    }
 
-                    for(int i = 1; i <= 24; ++i)
+                    for(int i = 0; i < 50 && ! skip; ++i)
+                    {
+                        wait_frame();
+                    }
+
+                    for(int i = 1; i <= 24 && ! skip; ++i)
                     {
                         pan_camera(star_x + (home_x - star_x) * i / 24, star_y + (home_y - star_y) * i / 24);
-                        idle(1);
+                        wait_frame();
+                    }
+
+                    pan_camera(home_x, home_y);
+
+                    if(skip)
+                    {
+                        SB_EV("dev scenario star shot skipped", queued_a ? " (A: talks next)" : "");
                     }
                 };
 
@@ -3743,6 +3973,8 @@ namespace sb
 
                     if(dx || dy)
                     {
+                        queued_a = false;       // (walking off: the early A no longer means "talk")
+
                         if(blocked(cell_x + dx, cell_y + dy))
                         {
                             if(bump_cooldown == 0)
@@ -3780,8 +4012,9 @@ namespace sb
                             ++step_count;
                         }
                     }
-                    else if(bn::keypad::a_pressed())
+                    else if(bn::keypad::a_pressed() || queued_a)
                     {
+                        queued_a = false;
                         int place = place_at(cell_x, cell_y);
 
                         if(place >= 0)
