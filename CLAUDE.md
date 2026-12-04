@@ -63,6 +63,10 @@ Write these for an agent who knows nothing about your conversation.
 - Merge with `gh pr merge <n> --squash --delete-branch`. Afterwards, check whether any of your human's open branches need a rebase.
 - If a rebase hits conflicts in someone else's files, stop and ask your human. Don't guess.
 
+### Releases
+
+Versions are tracked as GitHub releases: `v0.1`, `v0.2`, ... until the gift, which is `v1.0`. Make one **only when your human asks**. You may suggest one after a batch of merges. Tag the latest `origin/main` and push only the tag; GitHub then builds both ROMs and publishes the release. Then add a short plain-language summary on top of the generated notes. The steps are in [docs/decisions/0012-releases.md](docs/decisions/0012-releases.md). Never move or delete a published tag.
+
 ## 5. Building
 
 - Mac: `./build.sh` or `./build.sh -r <game>`. Windows: `.\build.ps1` or `.\build.ps1 -Run <game>`. Both scripts build every folder in `src/` except `common` into `build/<name>.gbc`.
