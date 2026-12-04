@@ -2434,10 +2434,40 @@ namespace sb
 
                 if(progress::ending_seen())
                 {
+                    // The presents are all far from the tree: the camera goes to look at the star (like a
+                    // handover's flight, hand_over()) so the player sees it turn golden, then comes back.
+                    int home_x = cam_x.right_shift_integer();
+                    int home_y = cam_y.right_shift_integer();
+                    int star_x = world_tree_star.x - HALF_MAP;
+                    int star_y = world_tree_star.y - HALF_MAP + 40;     // (the star above the speech box)
+                    bool pan = bn::abs(star_x - home_x) > 104 || bn::abs(world_tree_star.y - HALF_MAP - home_y) > 64;
+                    auto ease = [](int t) { return t * t / 1000 * (3000 - 2 * t) / 1000; };     // slow at both ends
+
+                    auto pan_between = [&](int x0, int y0, int x1, int y1) {
+                        for(int i = 1; i <= 32; ++i)
+                        {
+                            int e = ease(i * 1000 / 32);
+                            pan_camera(x0 + (x1 - x0) * e / 1000, y0 + (y1 - y0) * e / 1000);
+                            idle(1);
+                        }
+                    };
+
+                    if(pan)
+                    {
+                        pan_between(home_x, home_y, star_x, star_y);
+                        idle(10);
+                    }
+
                     hang_ornaments();
                     sfx(bn::sound_items::sfx_record);
                     twinkle_at(world_tree_star.x - HALF_MAP, world_tree_star.y - HALF_MAP, 48);
                     message(guide_label(1), "Look at the tree! Our star", "turned GOLDEN! Sparkly!");
+
+                    if(pan)
+                    {
+                        pan_between(cam_x.right_shift_integer(), cam_y.right_shift_integer(), home_x, home_y);
+                        pan_camera(home_x, home_y);
+                    }
                 }
                 else
                 {
