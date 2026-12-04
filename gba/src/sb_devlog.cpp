@@ -22,6 +22,13 @@
 #include "sb_progress.h"
 #include "sb_save.h"
 
+#ifdef SB_DEVLOG_SELFTEST
+    #include "bn_optional.h"
+    #include "bn_sram.h"
+    #include "sb_core.h"
+    #include "sb_text.h"
+#endif
+
 // Fallback so this file links on its own; sb_dev.cpp (dev menu core) provides the real one.
 namespace sb::dev
 {
@@ -38,11 +45,16 @@ namespace sb::devlog
         // ---------------------------------------------------------------------------------------- thresholds
         // Measured baselines (2026-12-04): map walking CPU 0.71-0.79, text boxes up to ~0.98, map sprite palettes
         // 15-16/16. Building a scene takes a few slow frames (CPU > 1): those must not count.
-        const bn::fixed CPU_BUSY = 0.97;        // "busy" frame ...
-        constexpr int CPU_BUSY_FRAMES = 30;     // ... this many in a row = FAIL cpu sustained
+        // Busy: a whole second at 0.99+ of a frame without dropping (text boxes sit up to ~0.98, so 0.97 would be
+        // noise). Dropped frames (> 1) count as busy too.
+        const bn::fixed CPU_BUSY = 0.99;        // "busy" frame ...
+        constexpr int CPU_BUSY_FRAMES = 60;     // ... this many in a row = FAIL cpu sustained
         constexpr int STEADY_AFTER = 30;        // frames after a scene starts before dropped frames count
-        constexpr int STUTTER_DROPS = 3;        // this many frames with a missed refresh ...
-        constexpr int STUTTER_WINDOW = 60;      // ... within this many frames = FAIL cpu stutter
+        // Single dropped frames are normal here (opening a text box costs 1.1-1.3 frames, the map drops one every
+        // second or so while you mash through boxes), so only a run of them is a failure: half the frames of
+        // ~1/4 s dropped (the game visibly running at 30 fps).
+        constexpr int STUTTER_DROPS = 8;        // this many frames with a missed refresh ...
+        constexpr int STUTTER_WINDOW = 16;      // ... within this many frames = FAIL cpu stutter
         constexpr int SPRITES_WARN = 120;       // of 128
         constexpr int PALETTES_FULL = 16;       // of 16
         constexpr int DRAW_ORDER_LINES = 4;     // per scene
@@ -119,7 +131,7 @@ namespace sb::devlog
         }
 
         // ----------------------------------------------------------------------------------------- scene state
-        bn::string<15> g_scene("boot");
+        bn::string<23> g_scene("boot");
         int g_scene_frames = 0;
         bool g_toast = false;
 
@@ -128,6 +140,7 @@ namespace sb::devlog
             counts peak;
             bn::fixed cpu_peak;
             int busy_run = 0;
+            int longest_busy = 0;
             int drops = 0;
             int recent_drops[STUTTER_DROPS] = {};   // frame numbers of the last dropped frames (steady play)
             int recent_count = 0;
@@ -143,7 +156,7 @@ namespace sb::devlog
         struct open_scene
         {
             const char* name;
-            bn::string<15> outer;
+            bn::string<23> outer;
             counts base;
             bool toast;
         };
@@ -160,7 +173,7 @@ namespace sb::devlog
             BN_LOG("STAT scene ", g_scene, " frames ", g_scene_frames, " sprites ", p.sprites, "/128 palettes ",
                    p.palettes, "/16 sprite_tiles ", p.sprite_tiles, "/1024 affine ", p.affine, "/32 bg_tiles ",
                    p.bg_tiles, "/2048 bg_cells ", p.bg_cells, " bgs ", p.bgs, " cpu ", g_stats.cpu_peak,
-                   " drops ", g_stats.drops);
+                   " drops ", g_stats.drops, " busy_run ", g_stats.longest_busy);
         }
 
         void run_pending_check()
@@ -236,24 +249,32 @@ namespace sb::devlog
                 if(g_stats.busy_run >= CPU_BUSY_FRAMES && ! g_stats.failed_busy)
                 {
                     g_stats.failed_busy = true;
-                    BN_LOG("CHECK FAIL cpu ", g_scene, " sustained ", g_stats.busy_run, " frames >= ", CPU_BUSY,
+                    BN_LOG("CHECK FAIL cpu ", g_scene, " sustained ", g_stats.busy_run, " frames >= 0.99",
                            " (last ", cpu, ")");
                 }
             }
             else
             {
                 g_stats.busy_run = 0;
+            }
 
-                if(steady)
-                {
-                    g_stats.cpu_peak = bn::max(g_stats.cpu_peak, cpu);
-                }
+            g_stats.longest_busy = bn::max(g_stats.longest_busy, g_stats.busy_run);
+
+            if(steady && bn::core::last_missed_frames() == 0)
+            {
+                g_stats.cpu_peak = bn::max(g_stats.cpu_peak, cpu);    // the busiest frame that made it in time
             }
 
             if(steady && bn::core::last_missed_frames() > 0)
             {
                 ++g_stats.drops;
                 int frame = g_scene_frames;
+
+                if(verbose())
+                {
+                    BN_LOG("STAT drop ", g_scene, " f", frame, " missed ", bn::core::last_missed_frames(), " cpu ",
+                           cpu);
+                }
                 int& count = g_stats.recent_count;
 
                 if(count < STUTTER_DROPS)
@@ -311,7 +332,7 @@ namespace sb::devlog
             log_scene_stats();
         }
 
-        g_scene = bn::string_view(name).substr(0, 15);
+        g_scene = bn::string_view(name).substr(0, 23);
         g_scene_frames = 0;
         g_stats = scene_stats();
         BN_LOG("EV scene ", name);
@@ -437,11 +458,132 @@ namespace sb::devlog
                                 b_name, b.y().round_integer(), b.bg_priority(), b.z_order());
     }
 
+#ifdef SB_DEVLOG_SELFTEST
+    namespace
+    {
+        // make ... USERFLAGS="-DSB_DEV -DSB_DEVLOG_SELFTEST" (with a scratch save: it writes the save): on the
+        // first frame, makes every check fire once on purpose, then carries on. Expected lines are announced
+        // with "SELFTEST expect <check>" before each one.
+        bool g_in_selftest = false;
+
+        void spin_until(bn::fixed cpu)
+        {
+            while(bn::core::current_cpu_usage() < cpu)
+            {
+            }
+        }
+
+        void selftest()
+        {
+            BN_LOG("SELFTEST start");
+            bn::optional<label> leaked;
+
+            BN_LOG("SELFTEST expect leak selftest_scene");
+            scene_begin("selftest_scene");
+            leaked.emplace();
+            leaked->set(0, 0, "LEAK");
+            scene_end();
+            sb::update();
+            leaked.reset();
+            sb::update();
+
+            BN_LOG("SELFTEST expect leak selftest_guard");
+            {
+                leak_guard guard("selftest_guard");
+                leaked.emplace();
+                leaked->set(0, 0, "LEAK");
+            }
+            leaked.reset();
+
+            BN_LOG("SELFTEST expect nothing (a clean scene and guard)");
+            scene_begin("selftest_clean");
+            {
+                leak_guard guard("selftest_clean_guard");
+                label shown;
+                shown.set(0, 0, "OK");
+                sb::update();
+            }
+            scene_end();
+            sb::update();
+
+            BN_LOG("SELFTEST expect draw_order x3 (higher in front, tie, top-layer gap)");
+            check_draw_order("a", 10, 2, -1, "b", 20, 2, 1);
+            check_draw_order("a", 10, 2, 0, "b", 20, 2, 0);
+            check_draw_order("behind_tree", 30, 3, -1, "npc", 20, 2, 0);
+            check_draw_order("ok_low", 30, 2, -1, "ok_high", 20, 2, 1);    // right: no line
+
+            BN_LOG("SELFTEST expect locked 2 2 (Hard sled, if not open)");
+            check_level_open(GAME_SLED, 2);
+
+            BN_LOG("SELFTEST expect progress ending_seen... (ending flag without the gold)");
+            int old_state = extra_score(STATE_SLOT);
+            set_extra_score(STATE_SLOT, old_state | (1 << 15));
+            check_progress();
+            set_extra_score(STATE_SLOT, old_state);
+            check_progress();
+
+            BN_LOG("SELFTEST expect save slot<n> tag/checksum (the newer copy spoiled), then EV save fail");
+            {
+                // The next write goes to the older copy and checks the other one: spoil the newer copy's tag.
+                // The copies are at SRAM offsets 0 and 1024, each starting with the 8-byte tag and the sequence.
+                set_extra_score(STATE_SLOT, old_state ^ 1);          // a write, so both copies are current
+                int seq0 = 0, seq1 = 0;
+                bn::sram::read_offset(seq0, 8);
+                bn::sram::read_offset(seq1, 1024 + 8);
+                char spoiled = 'X';
+                bn::sram::write_offset(spoiled, seq0 > seq1 ? 0 : 1024);    // the newer copy
+                set_extra_score(STATE_SLOT, old_state);              // writes the older copy: checks the spoiled one
+                set_extra_score(STATE_SLOT, old_state ^ 1);          // rewrites the spoiled copy (clean again)
+                set_extra_score(STATE_SLOT, old_state);
+            }
+
+            BN_LOG("SELFTEST expect cpu selftest_stutter stutter");
+            scene("selftest_stutter");
+
+            for(int i = 0; i < STEADY_AFTER + 2; ++i)
+            {
+                sb::update();
+            }
+
+            for(int i = 0; i < STUTTER_DROPS; ++i)
+            {
+                spin_until(bn::fixed(1.3));
+                sb::update();
+                sb::update();
+            }
+
+            BN_LOG("SELFTEST expect cpu selftest_busy sustained");
+            scene("selftest_busy");
+
+            for(int i = 0; i < CPU_BUSY_FRAMES + 2; ++i)
+            {
+                spin_until(bn::fixed(0.995));
+                sb::update();
+            }
+
+            scene("boot");
+            BN_LOG("SELFTEST done");
+        }
+    }
+#endif
+
     void frame(bool toast_visible)
     {
         g_toast = toast_visible;
         run_pending_check();
         track_limits();
+
+#ifdef SB_DEVLOG_SELFTEST
+        static bool done = false;
+
+        if(! done && ! g_in_selftest)
+        {
+            done = true;
+            g_in_selftest = true;
+            selftest();
+            g_in_selftest = false;
+        }
+#endif
     }
 
     bool check_progress()

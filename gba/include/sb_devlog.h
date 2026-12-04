@@ -31,13 +31,17 @@
 //              result, so it's not checked.)
 //   leak       resources not given back: "CHECK FAIL leak <name> sprites a->b palettes a->b ..." (only the
 //              counts that changed). See scene_begin() / leak_guard below.
-//   cpu        "CHECK FAIL cpu <scene> sustained <frames> frames >= 0.97" (busy for 30+ frames in a row) and
-//              "CHECK FAIL cpu <scene> stutter <n> dropped frames in 60" (3+ missed screen refreshes within one
-//              second of steady play: loading hitches right after a scene starts are ignored).
+//   cpu        "CHECK FAIL cpu <scene> sustained <frames> frames >= 0.99" (busy for 60+ frames in a row) and
+//              "CHECK FAIL cpu <scene> stutter <n> dropped frames in <m>" (8+ frames with a missed refresh within
+//              16 frames of steady play; single hitches are normal, the first 30 frames of a scene are ignored).
 //   palettes   "CHECK WARN palettes full <scene>": all 16 sprite palettes in use (once per scene; the map sits
 //              at 15-16/16 normally, so this is a warning).
 //   sprites    "CHECK WARN sprites <scene> <n>/128" when 120+ sprites are in use (once per scene).
 //   draw_order two overlapping people drawn the wrong way round (check_draw_order(), called by the map).
+//
+// Extra dev flags (with -DSB_DEV): -DSB_DEVLOG_VERBOSE forces verbose mode on (STAT lines: per-scene peaks when
+// a scene changes, each dropped frame, leak checks that passed) without the dev menu; -DSB_DEVLOG_SELFTEST makes
+// every check fire once on purpose at the first frame (use a scratch save: it writes the save), to prove they work.
 //
 // Thresholds live in sb_devlog.cpp (top of the file). A check that fires in normal clean play is noise:
 // tune its threshold rather than ignore it.
@@ -84,7 +88,7 @@ namespace sb::devlog
     // ------------------------------------------------------------------------------------------------ scenes
     // Names the scene now on screen: logs "EV scene <name>" (only when it changes, so two callers may name
     // the same scene) and starts the per-scene limit tracking (peaks, the once-per-scene warnings). The name
-    // must be a string literal or otherwise outlive the scene (it's kept as a pointer, copied up to 15 chars).
+    // is copied (up to 23 chars); scene_begin() also keeps the pointer for its leak line, so pass a literal there.
     // Use "game:<id>" for a game: game_scene_name(id) gives it.
     void scene(const char* name);
     const char* current_scene();
