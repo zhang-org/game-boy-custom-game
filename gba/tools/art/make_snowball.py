@@ -9,26 +9,21 @@ Sprites that share ONE palette (FX_PAL, a single sprite palette slot):
   snowball_wall    16x16  a snow-brick block: 0 whole, 1 cracked, 2 crumbling, 3 rubble (walk-through)
   snowball_ball    8x8    0 a snowball, 1 its shadow on the snow, 2 a small snowball (held, wind-up)
   snowball_splat   16x16  0-2 a snowball bursting
-  snowball_ring    16x8   the ring under your feet: 0 gold (you), 1 red, 2 blue, 3 green (teams, later)
-  snowball_arrow   8x8    0, 1 the arrow over your head (it bobs)
   snowball_charge  16x8   0-4 the charge bar over your head while you hold A
   snowball_icons   8x8    0 heart, 1 empty heart, 2 a little person ("left")
-Placeholder 16x16 people (until team A's chr_<name>_mini.bmp art lands, decision 0008 "Art"):
-  snowball_mini_<name>  16x16, the same 12 frames as the 16x32 sheets (include/sb_characters.h), squashed
-                        from graphics/characters/chr_<name>.bmp, keeping that person's palette.
+The people, the ring under your feet and the arrow over your head are team A's 16x16 minis
+(graphics/characters/chr_<name>_mini.bmp, chr_mini_ring.bmp, chr_mini_arrow.bmp: tools/art/make_characters_mini.py).
 
-The walls' places are in src/games/snowball.cpp (WALLS); only their look is drawn here.
+The three arenas' wall layouts are in src/games/snowball.cpp (ARENAS); only the walls' look is drawn here.
 """
 import math
 import os
-import struct
 import sys
 
 from canvas import Canvas, rgb, write_json, save_png
 
 ROOT = os.path.join(os.path.dirname(__file__), "..", "..")
 OUT = os.path.join(ROOT, "graphics", "snowball")
-CHARS = os.path.join(ROOT, "graphics", "characters")
 
 OUTLINE = rgb("#283048")
 WHITE = rgb("#f8f8f8")
@@ -43,10 +38,6 @@ SCREEN_X, SCREEN_Y = 8, 48        # where the 240x160 screen sits in the 256x256
 HUD_H = 14                        # the dark strip at the top (screen y 0..13)
 
 FX_PAL = [OUTLINE, WHITE, SNOW, SNOW_S, SNOW_D, SNOW_DD, ICE, RED, RED_S, GOLD, GOLD_S, PINK, BLUE, GREEN, PINE]
-
-# In sb::characters order (src/sb_characters.cpp).
-NAMES = ["adam", "charly", "billy", "bo", "cherry", "lillian", "cheng", "ella", "aiden", "alyssa"]
-
 
 def outline(c, col=OUTLINE):
     marks = []
@@ -130,9 +121,10 @@ def make_arena():
         for x in range(right, 240):
             s.set(x, y, WHITE if x == right else SNOW_S)
         s.set(right - 1, y, SNOW_D)
-    # A HUD edge line, and little pines in the HUD strip's corners.
+    # A HUD edge line, and little pines in the HUD strip, in the gaps between the HUD's hearts (left), its title
+    # (middle) and its count (right), so nothing of the HUD is drawn on a tree.
     s.hline(0, 239, HUD_H, SNOW_D)
-    for (px, h) in ((6, 9), (14, 7), (225, 8), (233, 10)):
+    for (px, h) in ((58, 9), (66, 7), (170, 8), (178, 10)):
         pine(s, px, HUD_H - 2, h)
     c.blit(s, SCREEN_X, SCREEN_Y)
     return c
@@ -213,26 +205,6 @@ def splat_maker(step):
     return m
 
 
-def ring_maker(col, shade):
-    def m(c):
-        for y in range(8):
-            for x in range(16):
-                d = ((x + 0.5 - 8) / 7.5) ** 2 + ((y + 0.5 - 4) / 3.6) ** 2
-                if 0.45 <= d <= 1.0:
-                    c.set(x, y, col if y < 4 else shade)
-    return m
-
-
-def arrow_maker(step):
-    def m(c):
-        rows = ["#######", ".#####.", "..###..", "...#..."]
-        c.ascii(0, 1 + step, rows, {"#": GOLD})
-        for x in range(1, 4):
-            c.set(x, 1 + step, WHITE)
-        outline(c)
-    return m
-
-
 def charge_maker(level):
     def m(c):
         c.rect(1, 2, 14, 4, OUTLINE)
@@ -263,77 +235,9 @@ SPRITES = {
     "snowball_wall": (16, 16, [wall_maker(0), wall_maker(1), wall_maker(2), wall_maker(3)]),
     "snowball_ball": (8, 8, [ball_maker(0), ball_maker(1), ball_maker(2)]),
     "snowball_splat": (16, 16, [splat_maker(0), splat_maker(1), splat_maker(2)]),
-    "snowball_ring": (16, 8, [ring_maker(GOLD, GOLD_S), ring_maker(RED, RED_S), ring_maker(BLUE, OUTLINE),
-                              ring_maker(GREEN, PINE)]),
-    "snowball_arrow": (8, 8, [arrow_maker(0), arrow_maker(1)]),
     "snowball_charge": (16, 8, [charge_maker(i) for i in range(5)]),
     "snowball_icons": (8, 8, [icon_maker(0), icon_maker(1), icon_maker(2)]),
 }
-
-
-# ============================================================================ placeholder minis
-def read_bmp(path):
-    """An indexed 4bpp BMP -> (width, height, palette list, rows of palette indexes)."""
-    d = open(path, "rb").read()
-    off = struct.unpack_from("<I", d, 10)[0]
-    header = struct.unpack_from("<I", d, 14)[0]
-    w, h = struct.unpack_from("<ii", d, 18)
-    bpp = struct.unpack_from("<H", d, 28)[0]
-    if bpp != 4:
-        sys.exit(f"{path}: expected a 4bpp BMP")
-    count = struct.unpack_from("<I", d, 46)[0] or 16
-    pal = [(d[14 + header + i * 4 + 2], d[14 + header + i * 4 + 1], d[14 + header + i * 4]) for i in range(count)]
-    stride = ((w * 4 + 7) // 8 + 3) & ~3
-    rows = []
-    for y in range(abs(h)):
-        base = off + ((abs(h) - 1 - y) if h > 0 else y) * stride
-        rows.append([(d[base + x // 2] >> 4) if x % 2 == 0 else (d[base + x // 2] & 15) for x in range(w)])
-    return w, abs(h), pal, rows
-
-
-def save_indexed(path, w, rows, pal):
-    """Writes rows of palette indexes as a 4bpp BMP with the given 16-colour palette."""
-    h = len(rows)
-    stride = ((w * 4 + 7) // 8 + 3) & ~3
-    pixels = bytearray()
-    for y in range(h - 1, -1, -1):
-        row = bytearray(stride)
-        for x in range(w):
-            i = rows[y][x]
-            row[x // 2] |= (i << 4) if x % 2 == 0 else i
-        pixels += row
-    pal = (list(pal) + [(0, 0, 0)] * 16)[:16]
-    pal_bytes = b"".join(struct.pack("<BBBB", c[2], c[1], c[0], 0) for c in pal)
-    offset = 14 + 40 + len(pal_bytes)
-    header = struct.pack("<2sIHHI", b"BM", offset + len(pixels), 0, 0, offset)
-    info = struct.pack("<IiiHHIIiiII", 40, w, h, 1, 4, 0, len(pixels), 2835, 2835, 16, 0)
-    with open(path, "wb") as f:
-        f.write(header + info + pal_bytes + pixels)
-
-
-def squash_frame(rows):
-    """One 16x32 frame -> 16x16: the head keeps more rows than the body (a big-headed mini)."""
-    used = [y for y in range(32) if any(rows[y])]
-    if not used:
-        return [[0] * 16 for _ in range(16)]
-    top, bottom = used[0], used[-1]
-    head = top + (bottom - top + 1) * 55 // 100            # rows top..head-1 are the head, roughly
-    src = [top + i * (head - top) // 9 for i in range(9)]  # 9 rows of head
-    src += [head + i * (bottom - head) // 6 for i in range(7)]   # 7 rows of body, ending on the feet
-    return [list(rows[y]) for y in src]
-
-
-def make_minis():
-    made = {}
-    for name in NAMES:
-        w, h, pal, rows = read_bmp(os.path.join(CHARS, f"chr_{name}.bmp"))
-        sheet = []
-        for f in range(h // 32):
-            sheet += squash_frame(rows[f * 32:(f + 1) * 32])
-        save_indexed(os.path.join(OUT, f"snowball_mini_{name}.bmp"), 16, sheet, pal)
-        write_json(os.path.join(OUT, f"snowball_mini_{name}.json"), sprite_json(16))
-        made[name] = (sheet, pal)
-    return made
 
 
 def sprite_json(h):
@@ -361,7 +265,6 @@ def main():
         sheet.save_bmp(os.path.join(OUT, name + ".bmp"), bpp=4, palette=FX_PAL)
         write_json(os.path.join(OUT, name + ".json"), sprite_json(h))
         sheets[name] = sheet
-    minis = make_minis()
     if preview:
         os.makedirs(preview, exist_ok=True)
         scene = Canvas(240, 160)
@@ -377,14 +280,6 @@ def main():
             sp.blit(s, x, 0)
             x += s.w + 4
         save_png(os.path.join(preview, "snowball_sprites.png"), sp, scale=4, background=SKY[3])
-        mp = Canvas(len(NAMES) * 18, 12 * 18)
-        for i, name in enumerate(NAMES):
-            sheet, pal = minis[name]
-            for y, row in enumerate(sheet):
-                for x, idx in enumerate(row):
-                    if idx:
-                        mp.set(i * 18 + x, (y // 16) * 18 + y % 16, pal[idx])
-        save_png(os.path.join(preview, "snowball_minis.png"), mp, scale=4, background=SNOW)
     print(f"Wrote Snowball Fight art to {os.path.normpath(OUT)}")
 
 
