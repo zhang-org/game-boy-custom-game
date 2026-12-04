@@ -75,9 +75,9 @@ namespace
 
     constexpr level_def LEVELS[3] = {
         //  name      start cap  fall          spawn    coal wobble wait coal-s storm drops
-        { "Easy",     40,   40,  0.6,  1.0,    70, 50,  6,   90,    10,  2,     30,   4 },
-        { "Medium",   40,   35,  0.75, 1.3,    60, 42,  11,  110,   8,   3,     22,   5 },
-        { "Hard",     40,   30,  0.9,  1.6,    52, 36,  16,  130,   6,   3,     16,   7 },
+        { "Easy",     40,   40,  0.6,  1.0,    70, 50,  6,   90,    10,  2,     32,   4 },
+        { "Medium",   40,   35,  0.75, 1.3,    60, 42,  11,  110,   8,   3,     24,   5 },
+        { "Hard",     40,   30,  0.9,  1.6,    52, 36,  15,  130,   6,   3,     18,   6 },
     };
     constexpr int LEVEL_COUNT = 3;
     constexpr int RAMP_SECONDS = 60;                  // the drops reach their top speed after this much play
@@ -146,7 +146,7 @@ namespace
     constexpr int FIRST_AWAY_FRAMES = 20;             // ... before the first stop of a round
     constexpr int FLY_DX = 140;                       // it flies in from this far to the side ...
     constexpr int FLY_DY = 160;                       // ... and this high above its stop
-    constexpr int BAR_Y = PARKED_Y - 24;              // the wait bar above it
+    constexpr int BAR_Y = PARKED_Y - 29;              // the wait bar above it
     constexpr int BAR_FRAMES = 16;                    // catch_bar frames: 0 full .. 15 empty
     constexpr int BAR_BLINK_FRAMES = 90;              // the bar blinks for the last 1.5 s
     constexpr int DELIVER_REACH = 22;                 // walk this close to it to deliver
@@ -565,10 +565,13 @@ namespace
         // ---------------------------------------------------------------- input
 #ifdef CATCH_AUTOPILOT
         // Test builds only (make USERFLAGS=-DCATCH_AUTOPILOT=N): walks under the lowest falling present,
-        // balances the stack (steps under the lean), steps away from coal (unless CATCH_AUTOPILOT_DODGE=0, the
-        // "weak" bot) and delivers once it holds N presents and the sleigh is there.
+        // balances the stack (steps under the lean; not with CATCH_AUTOPILOT_BALANCE=0), steps away from coal (not
+        // with CATCH_AUTOPILOT_DODGE=0) and delivers once it holds N presents and the sleigh is there.
 #ifndef CATCH_AUTOPILOT_DODGE
 #define CATCH_AUTOPILOT_DODGE 1
+#endif
+#ifndef CATCH_AUTOPILOT_BALANCE
+#define CATCH_AUTOPILOT_BALANCE 1
 #endif
         bool autopilot_wants_delivery() const
         {
@@ -626,7 +629,7 @@ namespace
             int lean = _lean.integer();
             int lean_v = (_lean_v * 6).integer();
 
-            if(bn::abs(lean + lean_v) > 3 && ! _stack.empty())
+            if(CATCH_AUTOPILOT_BALANCE && bn::abs(lean + lean_v) > 3 && ! _stack.empty())
             {
                 return lean + lean_v > 0 ? 1 : -1;
             }
@@ -1109,7 +1112,7 @@ namespace
 
                 if(show)
                 {
-                    _prompt.set(bn::max(-90, bn::min(90, _cart_x)), PARKED_Y - 38, "A: Deliver",
+                    _prompt.set(bn::max(-90, bn::min(90, _cart_x)), PARKED_Y - 42, "A: Deliver",
                                 sb::text_color::YELLOW, sb::align::CENTER);
                 }
                 else
@@ -1570,7 +1573,7 @@ namespace
         // ---------------------------------------------------------------- effects and HUD
         void show_popup(bn::fixed x, int y, const bn::string_view& text, sb::text_color color)
         {
-            _popup.set(clamp_fixed(x, -76, 76).integer(), y, text, color, sb::align::CENTER);
+            _popup.set(clamp_fixed(x, -64, 64).integer(), y, text, color, sb::align::CENTER);
             _popup_timer = 60;
         }
 

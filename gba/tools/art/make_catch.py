@@ -427,7 +427,7 @@ def parked_sleigh(glow):
     return c
 
 
-SHADOW = rgb("#a8b0e0")
+SHADOW = rgb("#9098d0")
 
 
 def flying_sleigh(step):
