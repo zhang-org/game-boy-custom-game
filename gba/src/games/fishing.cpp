@@ -1,23 +1,28 @@
-// Ice Fishing: depth and bait (docs/decisions/0008-game-redesigns.md, team F).
+// Ice Fishing: depth and bait (docs/decisions/0008-game-redesigns.md, team F; stage 2 from Adam's playtest).
 //
-// One run, no timer and no levels. You start with 5 bait, which work as lives.
+// One run, no timer and no levels. You have 6 bait, and EVERY cast uses one, whatever it brings up.
 //   * Way down: A (or Down) drops the line through the hole in the ice. The hook sinks by itself through 5 zones,
 //     each darker than the last (Shallows, Reeds, Rocks, Dark Water, Abyss). Left/Right steer, Down sinks faster,
 //     A stops the hook so the fish there can bite (A or Down again sinks on), B reels the line back in.
-//   * Each zone has its own obstacles and critters. Touching one snags the hook: 1 bait lost. Junk (a tin can,
-//     an old boot) costs no bait but scores 0 and brings the hook back up.
+//   * Obstacles: rows of drifting ice, reeds, rocks, sunken branches, old nets and tangles of lost line, with gaps
+//     that get narrower deeper down; many rows drift or sway. Touching one snags the hook: that cast brings up
+//     nothing. Obstacles are never alive (Adam's rule): fish are ONLY ever caught, nothing that swims snags.
+//   * Junk (a tin can, an old boot) comes up on the hook for 0 points.
 //   * Way up: only the timing bar. Press A when the marker is in the green. The green shrinks and the marker
-//     speeds up with depth. A miss lets the fish slip down; the third miss and it gets away (1 bait lost).
-//   * Each zone holds only a few fish (no new ones come), so you're pushed deeper. Old Frostjaw, the legendary
-//     fish, waits at the very bottom: landing him ends the run with a bonus for every bait left.
-//   * The run ends when the bait is gone or Old Frostjaw is landed. Medals go by score at any level, like Jingle
-//     Flap (sb_progress.cpp GOALS, kind SCORE, reported with level 0). Best score: record_slot::FISHING_BEST.
+//     speeds up with depth. A miss lets the fish slip down; the third miss and it gets away (0 points).
+//   * So a cast brings up at most one fish: the deep fish are worth far more, but the way down is harder. Each
+//     zone holds only a few fish (no new ones come). Old Frostjaw, the legendary fish (300), waits on the floor.
+//   * The run ends when the 6th cast is over. Medals go by score at any level, like Jingle Flap (sb_progress.cpp
+//     GOALS, kind SCORE, reported with level 0). Best score: record_slot::FISHING_BEST.
 //
 // World layout: the background (fishing_bg, a 256x1024 big map drawn by tools/art/make_fishing.py) is the whole
 // pond, the surface scene on top. Positions in this file are "pond pixels": x is the screen x (Butano, -120..119),
 // `py` is the background row (0 = top of the sky, 1023 = the bottom). A camera scrolls down with the hook;
 // _cam_py is the background row at the top of the screen. Sprites on the pond use the camera (world y = py - 80);
-// the HUD doesn't. Fish, critters, obstacles and junk only have a sprite while they're near the screen.
+// the HUD doesn't. Fish, obstacles and junk only have a sprite while they're near the screen.
+//
+// How to play: picture pages (sb_controls.h) acted out in the pond itself: the camera moves so the right part of
+// the pond shows through the Miyoo's screen (fishing_controls, at the bottom of the namespace).
 //
 // Test builds: make USERFLAGS=-DFISHING_AUTOPILOT=<1..3> plays by itself (1 weak, 2 average, 3 strong; a bare
 // -DFISHING_AUTOPILOT is 1), runs after runs without the results screen, and logs "fishing: run N end ..." per run.
@@ -31,19 +36,21 @@
 #include "bn_log.h"
 #include "bn_math.h"
 #include "bn_optional.h"
+#include "bn_utility.h"
 #include "bn_regular_bg_ptr.h"
 #include "bn_sprite_affine_mat_ptr.h"
 #include "bn_sprite_item.h"
 #include "bn_sprite_palette_ptr.h"
 #include "bn_sprite_ptr.h"
+#include "bn_sprites.h"
 #include "bn_string.h"
 #include "bn_string_view.h"
+#include "bn_unique_ptr.h"
 #include "bn_vector.h"
 
 #include "bn_music_items.h"
 #include "bn_regular_bg_items_fishing_bg.h"
 #include "bn_sound_items.h"
-#include "bn_sprite_items_fishing_angler.h"
 #include "bn_sprite_items_fishing_bait.h"
 #include "bn_sprite_items_fishing_bang.h"
 #include "bn_sprite_items_fishing_bar.h"
@@ -53,9 +60,7 @@
 #include "bn_sprite_items_fishing_bucket.h"
 #include "bn_sprite_items_fishing_can.h"
 #include "bn_sprite_items_fishing_carp.h"
-#include "bn_sprite_items_fishing_crayfish.h"
 #include "bn_sprite_items_fishing_dots.h"
-#include "bn_sprite_items_fishing_eel.h"
 #include "bn_sprite_items_fishing_gauge.h"
 #include "bn_sprite_items_fishing_gauge_mark.h"
 #include "bn_sprite_items_fishing_hook.h"
@@ -65,8 +70,8 @@
 #include "bn_sprite_items_fishing_log.h"
 #include "bn_sprite_items_fishing_marker.h"
 #include "bn_sprite_items_fishing_minnow.h"
+#include "bn_sprite_items_fishing_net.h"
 #include "bn_sprite_items_fishing_perch.h"
-#include "bn_sprite_items_fishing_pike.h"
 #include "bn_sprite_items_fishing_reed.h"
 #include "bn_sprite_items_fishing_rock.h"
 #include "bn_sprite_items_fishing_rod.h"
@@ -74,11 +79,13 @@
 #include "bn_sprite_items_fishing_smoke.h"
 #include "bn_sprite_items_fishing_sparkle.h"
 #include "bn_sprite_items_fishing_splash.h"
+#include "bn_sprite_items_fishing_tangle.h"
 #include "bn_sprite_items_fishing_trout.h"
 #include "bn_sprite_items_fishing_zone.h"
 
 #include "sb_audio.h"
 #include "sb_characters.h"
+#include "sb_controls.h"
 #include "sb_core.h"
 #include "sb_devlog.h"
 #include "sb_games.h"
@@ -95,27 +102,27 @@ namespace
     // =========================================================================== tuning
     // (60 frames = 1 second; speeds in pixels per frame)
 
-    constexpr int START_BAIT = 5;
-    constexpr int BAIT_BONUS = 50;                  // points per bait left when Old Frostjaw is landed
+    constexpr int START_BAIT = 6;                   // one per cast, whatever the cast brings up
 
     // The way down
     constexpr bn::fixed SINK_SPEED = 1.2;           // the hook sinks by itself
-    constexpr bn::fixed SINK_FAST = 3.2;            // ... with Down held
-    constexpr bn::fixed STEER_SPEED = 1.25;         // Left/Right
+    constexpr bn::fixed SINK_FAST = 3;              // ... with Down held
+    constexpr bn::fixed STEER_SPEED = 1.5;          // Left/Right
     constexpr bn::fixed DROP_SPEED = 3;             // through the air, from the rod tip to the water
-    constexpr int WAIT_MIN = 20;                    // frames after stopping before a fish comes over ...
-    constexpr int WAIT_MAX = 60;                    // ... at most
+    constexpr int WAIT_MIN = 40;                    // frames after stopping before a fish comes over ...
+    constexpr int WAIT_MAX = 110;                   // ... at most
     constexpr bn::fixed APPROACH_SPEED = 1.5;       // a fish swimming to the hook
     constexpr int BITE_FRAMES = 24;                 // the "!" shows this long, then the reel starts
-    constexpr int SNAG_FRAMES = 45;                 // the hook shakes on a snag before it's reeled in
+    constexpr int SNAG_FRAMES = 60;                 // the hook shakes on a snag before it's reeled in
 
-    // The way up (the timing bar: a marker sweeps over a 112 px track, press A in the green)
+    // The way up (the timing bar: a marker sweeps over a 112 px track, press A in the green). A little easier than
+    // at the checkpoint (Adam: the risk should be on the way down): a wider green, a slower marker, more slack.
     constexpr int TRACK_WIDTH = 112;
-    constexpr int GREEN_SHALLOW = 46;               // px of green at the surface ...
-    constexpr int GREEN_DEEP = 16;                  // ... and at the bottom
-    constexpr bn::fixed MARKER_SHALLOW = 1.2;       // marker speed at the surface ...
-    constexpr bn::fixed MARKER_DEEP = 3.1;          // ... and at the bottom
-    constexpr int REEL_TOLERANCE = 2;               // px of slack either side of the green
+    constexpr int GREEN_SHALLOW = 52;               // px of green at the surface ...
+    constexpr int GREEN_DEEP = 22;                  // ... and at the bottom
+    constexpr bn::fixed MARKER_SHALLOW = 1.1;       // marker speed at the surface ...
+    constexpr bn::fixed MARKER_DEEP = 2.6;          // ... and at the bottom
+    constexpr int REEL_TOLERANCE = 3;               // px of slack either side of the green
     constexpr int MISSES_TO_ESCAPE = 3;             // the third miss and the fish gets away
     constexpr int SHOW_FRAMES = 80;                 // the "You caught..." box (A closes it after SHOW_SKIP)
     constexpr int SHOW_SKIP = 15;
@@ -133,23 +140,12 @@ namespace
     constexpr int HOLE_X = -55;                     // the hole in the ice (the rod tip is right above it)
     constexpr int FIELD_LEFT = -106;                // the hook and the fish stay between these x
     constexpr int FIELD_RIGHT = 90;                 // (the depth gauge is on the right)
-
-    struct zone_def
-    {
-        const char* name;
-        int fish_kind;
-        int fish_count;
-    };
+    constexpr int WRAP_LEFT = -136;                 // drifting obstacles go round: out on one side, in on the other
+    constexpr int WRAP_SPAN = 272;
 
     enum fish_kind { MINNOW, PERCH, TROUT, SALMON, CARP, LEGEND, KIND_COUNT };
 
-    constexpr zone_def ZONES[ZONE_COUNT] = {
-        { "Shallows", MINNOW, 2 },
-        { "Reeds", PERCH, 2 },
-        { "Rocks", TROUT, 2 },
-        { "Dark Water", SALMON, 2 },
-        { "Abyss", CARP, 2 },               // + Old Frostjaw on the floor
-    };
+    const char* const ZONE_NAMES[ZONE_COUNT] = { "Shallows", "Reeds", "Rocks", "Dark Water", "Abyss" };
 
     struct fish_type
     {
@@ -164,16 +160,33 @@ namespace
     const fish_type FISH_TYPES[KIND_COUNT] = {
         { "Snow Minnow",  10,  &bn::sprite_items::fishing_minnow, 10, 0.5,  2 },
         { "Pine Perch",   20,  &bn::sprite_items::fishing_perch,  11, 0.45, 3 },
-        { "Frost Trout",  35,  &bn::sprite_items::fishing_trout,  13, 0.6,  4 },
-        { "Berry Salmon", 60,  &bn::sprite_items::fishing_salmon, 14, 0.7,  5 },
-        { "Golden Carp",  100, &bn::sprite_items::fishing_carp,   13, 0.4,  6 },
-        { "Old Frostjaw", 300, &bn::sprite_items::fishing_legend, 28, 0.35, 7 },
+        { "Frost Trout",  35,  &bn::sprite_items::fishing_trout,  13, 0.6,  3 },
+        { "Berry Salmon", 60,  &bn::sprite_items::fishing_salmon, 14, 0.7,  4 },
+        { "Golden Carp",  100, &bn::sprite_items::fishing_carp,   13, 0.4,  5 },
+        { "Old Frostjaw", 300, &bn::sprite_items::fishing_legend, 28, 0.35, 6 },
     };
 
-    // Hazards: obstacles (still), critters (moving) and junk. Hit boxes are half sizes around the sprite centre
-    // plus an offset (for a sprite facing right).
-    enum hazard_kind { HZ_ICE, HZ_REED, HZ_ROCK, HZ_LOG, HZ_PIKE, HZ_CRAYFISH, HZ_EEL, HZ_ANGLER, HZ_CAN, HZ_BOOT,
-                       HZ_COUNT };
+    // Where the fish swim: each in a lane between two rows of obstacles (see ROWS), so a hook stopped next to a fish
+    // is out of the way of the drifting rows. Old Frostjaw is added after these, on the floor.
+    struct fish_spot
+    {
+        int zone;
+        int kind;
+        int py;
+    };
+
+    constexpr fish_spot FISH_SPOTS[] = {
+        { 0, MINNOW, 140 }, { 0, MINNOW, 170 }, { 0, MINNOW, 236 },
+        { 1, PERCH, 272 },  { 1, PERCH, 350 },  { 1, PERCH, 385 },
+        { 2, TROUT, 512 },  { 2, TROUT, 558 },  { 2, TROUT, 606 },
+        { 3, SALMON, 693 }, { 3, SALMON, 732 }, { 3, SALMON, 808 },
+        { 4, CARP, 885 },   { 4, CARP, 914 },
+    };
+    constexpr int LEGEND_PY = 978;
+
+    // Obstacles and junk. Hit boxes are half sizes around the sprite centre plus an offset. None of them is alive:
+    // anything that swims is a fish, and fish are only ever caught.
+    enum hazard_kind { HZ_ICE, HZ_REED, HZ_ROCK, HZ_LOG, HZ_NET, HZ_TANGLE, HZ_CAN, HZ_BOOT, HZ_COUNT };
 
     struct hazard_type
     {
@@ -181,28 +194,82 @@ namespace
         const bn::sprite_item* item;
         int half_w, half_h, off_x, off_y;
         bool junk;
-        bool moving;
-        int z;
+    };
+
+    const hazard_type HAZARD_TYPES[HZ_COUNT] = {
+        { "drifting ice", &bn::sprite_items::fishing_ice,    11, 4,  0, 0, false },
+        { "reeds",        &bn::sprite_items::fishing_reed,    6, 27, 0, 3, false },
+        { "rock",         &bn::sprite_items::fishing_rock,   11, 9,  0, 1, false },
+        { "branch",       &bn::sprite_items::fishing_log,    13, 3,  0, 0, false },
+        { "old net",      &bn::sprite_items::fishing_net,    13, 6,  0, 0, false },
+        { "tangled line", &bn::sprite_items::fishing_tangle,  5, 5,  0, 0, false },
+        { "tin can",      &bn::sprite_items::fishing_can,     5, 4,  0, 0, true  },
+        { "old boot",     &bn::sprite_items::fishing_boot,    9, 5, -1, 1, true  },
+    };
+
+    // The rows of obstacles, top to bottom. A row is a line of one kind of obstacle across the pond with gaps
+    // between them (random widths from gap_min to gap_max, new each run). STILL rows stay put, DRIFT rows go
+    // round and round (speed px/frame, + right), SWAY rows swing from side to side (amp px, period frames).
+    // Deeper = more rows, narrower gaps and more of them moving (Adam: "the way down is too easy").
+    enum class motion { STILL, DRIFT, SWAY };
+
+    struct row_def
+    {
+        int zone;
+        int py;
+        int kind;
+        int gap_min, gap_max;
+        motion move;
+        bn::fixed speed;
+        int amp;
+        int period;
+    };
+
+    constexpr row_def ROWS[] = {
+        // Shallows: drifting ice just under the hole (watch it before you drop the line), a drifting branch.
+        { 0, 88,  HZ_ICE,    70, 100, motion::DRIFT, 0.55, 0, 0 },
+        { 0, 108, HZ_ICE,    64, 90,  motion::DRIFT, -0.7, 0, 0 },
+        { 0, 200, HZ_LOG,    56, 84,  motion::DRIFT, 0.45, 0, 0 },
+        // Reeds: walls of reeds, a drifting branch between them.
+        { 1, 306, HZ_REED,   34, 52,  motion::STILL, 0, 0, 0 },
+        { 1, 366, HZ_LOG,    44, 66,  motion::DRIFT, -0.6, 0, 0 },
+        { 1, 424, HZ_REED,   30, 44,  motion::STILL, 0, 0, 0 },
+        // Rocks: boulders, a swaying branch, a drifting tangle of line.
+        { 2, 486, HZ_ROCK,   30, 42,  motion::STILL, 0, 0, 0 },
+        { 2, 534, HZ_LOG,    30, 42,  motion::SWAY,  0, 22, 200 },
+        { 2, 582, HZ_ROCK,   27, 36,  motion::STILL, 0, 0, 0 },
+        { 2, 630, HZ_TANGLE, 40, 60,  motion::DRIFT, 0.9, 0, 0 },
+        // Dark Water: branches, swaying and drifting nets, tangles.
+        { 3, 674, HZ_LOG,    27, 36,  motion::STILL, 0, 0, 0 },
+        { 3, 712, HZ_NET,    28, 36,  motion::SWAY,  0, 26, 160 },
+        { 3, 752, HZ_TANGLE, 32, 50,  motion::DRIFT, -1.1, 0, 0 },
+        { 3, 790, HZ_LOG,    24, 32,  motion::STILL, 0, 0, 0 },
+        { 3, 828, HZ_NET,    34, 46,  motion::DRIFT, 0.6, 0, 0 },
+        // Abyss: rock spires with narrow gaps, a net, fast tangles. Old Frostjaw is on the floor below them.
+        { 4, 866, HZ_ROCK,   24, 30,  motion::STILL, 0, 0, 0 },
+        { 4, 898, HZ_NET,    24, 30,  motion::SWAY,  0, 30, 130 },
+        { 4, 930, HZ_ROCK,   22, 28,  motion::STILL, 0, 0, 0 },
+        { 4, 956, HZ_TANGLE, 28, 40,  motion::DRIFT, 1.3, 0, 0 },
+    };
+    constexpr int ROW_COUNT = int(sizeof(ROWS) / sizeof(ROWS[0]));
+
+    // Junk lying in the lanes (x is random each run).
+    struct junk_spot
+    {
+        int kind;
+        int zone;
+        int py;
+    };
+
+    constexpr junk_spot JUNK_SPOTS[] = {
+        { HZ_CAN, 0, 222 }, { HZ_BOOT, 1, 386 }, { HZ_CAN, 2, 560 }, { HZ_BOOT, 3, 772 },
     };
 
     // Z orders: only a few values (Butano has 16 sprite sort layers in all).
     constexpr int Z_FRONT = -2;     // "!", sparkles, splash
     constexpr int Z_TACKLE = 0;     // hook, line, bobber
-    constexpr int Z_FISH = 1;       // fish and critters
+    constexpr int Z_FISH = 1;       // fish
     constexpr int Z_BACK = 2;       // obstacles, junk, smoke
-
-    const hazard_type HAZARD_TYPES[HZ_COUNT] = {
-        { "drifting ice", &bn::sprite_items::fishing_ice,      11, 4,  0, 0, false, true,  Z_BACK },
-        { "reeds",        &bn::sprite_items::fishing_reed,      6, 27, 0, 3, false, false, Z_BACK },
-        { "rock",         &bn::sprite_items::fishing_rock,     11, 9,  0, 1, false, false, Z_BACK },
-        { "branch",       &bn::sprite_items::fishing_log,      13, 3,  0, 0, false, false, Z_BACK },
-        { "pike",         &bn::sprite_items::fishing_pike,      9, 4, 19, 0, false, true,  Z_FISH },  // the jaws
-        { "crayfish",     &bn::sprite_items::fishing_crayfish,  6, 3,  0, 1, false, true,  Z_FISH },
-        { "eel",          &bn::sprite_items::fishing_eel,      13, 3,  0, 0, false, true,  Z_FISH },
-        { "anglerfish",   &bn::sprite_items::fishing_angler,   10, 7,  0, 2, false, true,  Z_FISH },
-        { "tin can",      &bn::sprite_items::fishing_can,       5, 4,  0, 0, true,  false, Z_BACK },
-        { "old boot",     &bn::sprite_items::fishing_boot,      9, 5, -1, 1, true,  false, Z_BACK },
-    };
 
     // =========================================================================== layout (screen and surface)
     constexpr int CHAR_X = -84;         // the player on the stool (pond pixels, at the surface)
@@ -222,25 +289,28 @@ namespace
     constexpr int BAR_X = -34;          // the reel bar's left edge (4 pieces of 32 px) and centre y (screen)
     constexpr int BAR_Y = -52;
     constexpr int TRACK_X0 = BAR_X + 8;
-    constexpr int MAX_GREEN_PIECES = 6;
+    constexpr int MAX_GREEN_PIECES = 7;
 
     constexpr int GAUGE_X = 114;        // the depth gauge (4 pieces of 8x32) on the right (screen)
     constexpr int GAUGE_TOP = -56;
     constexpr int GAUGE_H = 128;
     constexpr int MARK_X = 106;
     constexpr int DOTS_X = 100;
-    constexpr int BAIT_X = 30;          // the bait icons, top right
+    constexpr int BAIT_X = 4;           // the bait icons, top middle (clear of the chimney smoke on the right)
     constexpr int BAIT_Y = -72;
+    constexpr int HINT_Y_LOW = 70;      // the hint line at the bottom of the screen ...
+    constexpr int HINT_Y_HIGH = -50;    // ... or under the score when the hook is low on the screen (on the floor)
 
     constexpr int TROPHY_X = -18;       // the catch box's fish (screen)
     constexpr int TROPHY_Y = -40;
 
-    constexpr int MAX_LINE_PIECES = 24;
+    constexpr int LINE_PIECE = 16;      // fishing_line pieces are 16x16
+    constexpr int MAX_LINE_PIECES = 13;
     constexpr int BUBBLE_COUNT = 3;
-    constexpr int MAX_HAZARDS = 24;
-    constexpr int MAX_FISH = 14;
+    constexpr int MAX_HAZARDS = 128;
+    constexpr int MAX_FISH = 16;
 
-    // Darker deeper: the fish, critters and obstacles fade towards this colour as the camera goes down.
+    // Darker deeper: the fish and the obstacles fade towards this colour as the camera goes down.
     constexpr bn::color DEEP_COLOR(1, 3, 8);
 
     int zone_of(int py)
@@ -313,12 +383,10 @@ namespace
     {
         int kind = HZ_ROCK;
         int zone = 0;
-        bn::fixed x;
-        bn::fixed py;
-        int home_py = 0;
-        int dir = 1;
-        bn::fixed speed;
-        int timer = 0;
+        int row = -1;           // index in ROWS (-1 for junk)
+        bn::fixed x;            // now (moving rows: from home_x and the run's frame, see x_at())
+        int py = 0;
+        int home_x = 0;
         int variant = 0;        // which picture, for the ones with two (ice, rocks)
         bool gone = false;      // junk that was fished out
         int shown_frame = -1;
@@ -339,22 +407,52 @@ namespace
         bool a = false, b = false, r = false;               // pressed
     };
 
+    // Where hazard h is at frame t of the run (moving rows move as one, so their gaps keep their size).
+    bn::fixed x_at(const hazard& h, int t)
+    {
+        if(h.row < 0)
+        {
+            return h.home_x;
+        }
+
+        const row_def& r = ROWS[h.row];
+
+        switch(r.move)
+        {
+        case motion::DRIFT:
+        {
+            bn::fixed pos = bn::fixed(h.home_x - WRAP_LEFT) + r.speed * t;
+            pos -= WRAP_SPAN * (pos / WRAP_SPAN).floor_integer();
+            return pos + WRAP_LEFT;
+        }
+
+        case motion::SWAY:
+        {
+            int angle = (t % r.period) * 360 / r.period;
+            return h.home_x + bn::degrees_lut_sin(angle) * r.amp;
+        }
+
+        default:
+            return h.home_x;
+        }
+    }
+
 #ifdef FISHING_AUTOPILOT
     struct bot_skill
     {
-        int look_ahead;     // px below the hook it checks for hazards
+        int look_ahead;     // px below the bait it looks for obstacles
+        int margin;         // px it keeps clear of an obstacle's edge
         int jitter;         // timing error on the bar, in tenths of a frame either way
         bool use_down;      // sinks fast when the way is clear
         int lapse;          // chance per 1000 frames of looking away for a moment (no steering)
-        bool legend_last;   // leaves Old Frostjaw for when the other fish are caught
-        bool wary;          // watches the critters: waits for drifting ice to pass the hole, doesn't stop in a
-                            // critter's row and sinks on when one comes for the waiting hook
+        bool predicts;      // works out where moving obstacles will be when the hook gets there
+        int zone_min, zone_max;     // where it fishes (the strong one goes for Old Frostjaw first)
     };
 
     constexpr bot_skill BOT_SKILLS[3] = {
-        { 10, 75, false, 25, false, false },    // 1 weak
-        { 26, 40, true,  6,  true,  true  },    // 2 average
-        { 46, 16, true,  0,  true,  true  },    // 3 strong
+        { 14, 1, 75, false, 30, false, 0, 2 },  // 1 weak
+        { 34, 3, 40, true,  8,  true,  1, 3 },  // 2 average
+        { 56, 4, 16, true,  0,  true,  3, 4 },  // 3 strong
     };
 
     constexpr const bot_skill& BOT = BOT_SKILLS[FISHING_AUTOPILOT - 1];
@@ -383,7 +481,7 @@ namespace
             _bg.set_camera(_camera);
 
             // The palettes that darken with depth (the fish; the obstacles a little), held so the fade stays while
-            // no sprite uses them. The critters don't darken: you must see them coming.
+            // no sprite uses them.
             _dark_palettes.push_back(bn::sprite_items::fishing_minnow.palette_item().create_palette());
             _dark_palettes.push_back(bn::sprite_items::fishing_perch.palette_item().create_palette());
             _dark_palettes.push_back(bn::sprite_items::fishing_rock.palette_item().create_palette());
@@ -423,28 +521,8 @@ namespace
                 _smoke.push_back({ sprite, SMOKE_X, SMOKE_PY, -i * 30 });
             }
 
-            for(int i = 0; i < MAX_LINE_PIECES; ++i)
-            {
-                bn::sprite_ptr piece = bn::sprite_items::fishing_line.create_sprite(0, 0);
-                piece.set_camera(_camera);
-                setup(piece, 2, Z_TACKLE);
-                _line.push_back(piece);
-            }
-
-            for(int i = 0; i < 4; ++i)
-            {
-                bn::sprite_ptr piece = bn::sprite_items::fishing_bar.create_sprite(
-                        BAR_X + 16 + i * 32, BAR_Y, i == 0 ? 0 : i == 3 ? 2 : 1);
-                setup(piece, 1, Z_TACKLE);
-                _bar.push_back(piece);
-            }
-
-            for(int i = 0; i < MAX_GREEN_PIECES; ++i)
-            {
-                bn::sprite_ptr piece = bn::sprite_items::fishing_zone.create_sprite(0, BAR_Y);
-                setup(piece, 1, Z_FISH - 2);
-                _green.push_back(piece);
-            }
+            create_line();
+            create_bar();
 
             for(int i = 0; i < 4; ++i)
             {
@@ -490,17 +568,21 @@ namespace
             ++_run;
             _score = 0;
             _bait = START_BAIT;
+            _casts = 0;
             _catches = 0;
             _best_kind = -1;
             _deepest_zone = 0;
             _legend_landed = false;
-            _bonus = 0;
             _snags = 0;
             _escapes = 0;
             _junk = 0;
+            _empty = 0;
             _run_frames = 0;
 #ifdef FISHING_AUTOPILOT
             _cpu_peak = 0;
+#endif
+#ifdef SB_DEV
+            _sprite_peak = 0;
 #endif
             _shown_score = -1;
             _shown_depth = -1;
@@ -549,10 +631,13 @@ namespace
 #endif
             ++_t;
             ++_run_frames;
+#ifdef SB_DEV
+            _sprite_peak = bn::max(_sprite_peak, bn::sprites::used_items_count());
+#endif
             _in = read_controls();
             update_phase();
-            update_fish();
-            update_hazards();
+            move_fish();
+            show_world();
             update_bubbles();
             update_smoke();
             update_camera(false);
@@ -585,7 +670,6 @@ namespace
         {
             _hud_visible = visible;
             _score_label.set_visible(visible);
-            _depth_label.set_visible(visible);
             _hint_label.set_visible(visible);
             _banner_label.set_visible(visible);
 
@@ -615,9 +699,10 @@ namespace
         int score() const { return _score; }
         int catches() const { return _catches; }
         bool legend_landed() const { return _legend_landed; }
-        int bonus() const { return _bonus; }
         int deepest_zone() const { return _deepest_zone; }
         int run_frames() const { return _run_frames; }
+        int lost() const { return _snags + _escapes; }
+        int junk() const { return _junk; }
 
         bn::string<40> detail() const
         {
@@ -640,13 +725,24 @@ namespace
 
         void log_run_end() const
         {
-            BN_LOG("fishing: run ", _run, " end score ", _score, " fish ", _catches, " bait ", _bait, " legend ",
+            BN_LOG("fishing: run ", _run, " end score ", _score, " fish ", _catches, " casts ", _casts, " legend ",
                    _legend_landed ? 1 : 0, " frames ", _run_frames, " deepest ", _deepest_zone, " snags ", _snags,
-                   " escapes ", _escapes, " junk ", _junk);
+                   " escapes ", _escapes, " junk ", _junk, " empty ", _empty);
 #ifdef FISHING_AUTOPILOT
             BN_LOG("fishing: run ", _run, " cpu peak ", _cpu_peak);
 #endif
+#ifdef SB_DEV
+            BN_LOG("fishing: run ", _run, " sprites peak ", _sprite_peak, "/128");
+#endif
         }
+
+        // ------------------------------------------------------------------ the how-to pages (fishing_controls)
+        // The pages act the game out in the pond itself: the camera moves so the right part shows through the
+        // Miyoo's screen, and a few sprites of their own play the scene. Everything of the game is put away first
+        // (the on-demand sprites and the line are freed: the pages need the room, see "sprite budget" in the PR).
+        void pages_open();
+        sb::controls_state pages_frame(int page, int t);
+        void pages_close();
 
     private:
         bn::camera_ptr _camera;
@@ -675,7 +771,7 @@ namespace
         bn::fixed _bubble_py[BUBBLE_COUNT];
         bn::vector<fish, MAX_FISH> _fish;
         bn::vector<hazard, MAX_HAZARDS> _hazards;
-        sb::label _score_label, _depth_label, _hint_label, _banner_label, _title_label, _points_label;
+        sb::label _score_label, _hint_label, _banner_label, _title_label, _points_label;
 
         controls _in;
         phase _phase = phase::READY;
@@ -688,12 +784,12 @@ namespace
         // The run
         int _score = 0;
         int _bait = START_BAIT;
+        int _casts = 0;
         int _catches = 0;
         int _best_kind = -1;
         int _deepest_zone = 0;
         bool _legend_landed = false;
-        int _bonus = 0;
-        int _snags = 0, _escapes = 0, _junk = 0;
+        int _snags = 0, _escapes = 0, _junk = 0, _empty = 0;
 
         // The hook: _hook_x, _hook_py = the end of the line (the hook's eye); the bait hangs 4 px lower.
         int _rod_frame = ROD_OUT;
@@ -727,14 +823,27 @@ namespace
         const char* _hint_text = "";
         int _hint_timer = 0;
         bn::string<32> _shown_hint;
+        int _shown_hint_y = 0;
         int _shown_score = -1;
         int _shown_depth = -1;
         int _shown_bait = -1;
         int _banner_timer = 0;
         bool _trophy_sparkle = false;
+#ifdef SB_DEV
+        int _sprite_peak = 0;           // the most sprites in a frame of this run (logged at the end)
+#endif
+
+        // The how-to pages' own sprites (pages_open() .. pages_close()).
+        bool _hud_before_pages = false;
+        bn::optional<bn::sprite_ptr> _p_hook, _p_bang, _p_fish, _p_big, _p_sparkle, _p_junk, _p_marker;
+        bn::vector<bn::sprite_ptr, 3> _p_obstacles;
+        bn::vector<bn::sprite_ptr, 4> _p_line;
+        bn::vector<bn::sprite_ptr, 4> _p_bar;
+        sb::label _p_text;
+        const char* _p_text_shown = nullptr;
 
 #ifdef FISHING_AUTOPILOT
-        // The autopilot's plan for this dive.
+        // The autopilot's plan for this cast.
         int _bot_target_zone = 0;
         int _bot_stop_py = 0;
         int _bot_target_x = 0;
@@ -742,7 +851,6 @@ namespace
         int _bot_planned = -1;
         int _bot_lapse = 0;
         int _bot_delay = 0;
-        bool _bot_holding = false;      // stopped above a critter, waiting for it to pass
         bn::fixed _cpu_peak;            // the busiest frame of the run (logged at the end)
 #endif
 
@@ -753,127 +861,136 @@ namespace
             sprite.set_visible(false);
         }
 
+        void create_line()
+        {
+            for(int i = _line.size(); i < MAX_LINE_PIECES; ++i)
+            {
+                bn::sprite_ptr piece = bn::sprite_items::fishing_line.create_sprite(0, 0);
+                piece.set_camera(_camera);
+                setup(piece, 2, Z_TACKLE);
+                _line.push_back(piece);
+            }
+        }
+
+        // The reel bar's pieces (freed while the how-to pages are open).
+        void create_bar()
+        {
+            for(int i = _bar.size(); i < 4; ++i)
+            {
+                bn::sprite_ptr piece = bn::sprite_items::fishing_bar.create_sprite(
+                        BAR_X + 16 + i * 32, BAR_Y, i == 0 ? 0 : i == 3 ? 2 : 1);
+                setup(piece, 1, Z_TACKLE);
+                _bar.push_back(piece);
+            }
+
+            for(int i = _green.size(); i < MAX_GREEN_PIECES; ++i)
+            {
+                bn::sprite_ptr piece = bn::sprite_items::fishing_zone.create_sprite(0, BAR_Y);
+                setup(piece, 1, Z_FISH - 2);
+                _green.push_back(piece);
+            }
+        }
+
         // ------------------------------------------------------------------ setting up a run
         void place_fish()
         {
             _fish.clear();
 
-            for(int z = 0; z < ZONE_COUNT; ++z)
+            for(const fish_spot& spot : FISH_SPOTS)
             {
-                for(int i = 0; i < ZONES[z].fish_count; ++i)
-                {
-                    BN_ASSERT(! _fish.full(), "fishing: too many fish");
-                    fish& f = _fish.emplace_back();
-                    f.kind = ZONES[z].fish_kind;
-                    f.zone = z;
-                    // spread them over the zone's height, a band each
-                    int band = (ZONE_TOP[z + 1] - ZONE_TOP[z] - 60) / ZONES[z].fish_count;
-                    f.home_py = ZONE_TOP[z] + 30 + band * i + sb::rand_range(0, band - 10);
-                    f.py = f.home_py;
-                    f.x = sb::rand_range(FIELD_LEFT + 10, FIELD_RIGHT - 10);
-                    f.dir = sb::rand_range(0, 1) ? 1 : -1;
-                    f.anim = sb::rand_range(0, 63);
-                }
+                BN_ASSERT(! _fish.full(), "fishing: too many fish");
+                fish& f = _fish.emplace_back();
+                f.kind = spot.kind;
+                f.zone = spot.zone;
+                f.home_py = spot.py;
+                f.py = f.home_py;
+                f.x = sb::rand_range(FIELD_LEFT + 10, FIELD_RIGHT - 10);
+                f.dir = sb::rand_range(0, 1) ? 1 : -1;
+                f.anim = sb::rand_range(0, 63);
             }
 
             BN_ASSERT(! _fish.full(), "fishing: too many fish");
             fish& legend = _fish.emplace_back();     // always the last one
             legend.kind = LEGEND;
             legend.zone = ZONE_COUNT - 1;
-            legend.home_py = 976;
+            legend.home_py = LEGEND_PY;
             legend.py = legend.home_py;
             legend.x = sb::rand_range(-60, 40);
             legend.dir = 1;
         }
 
-        // True if (x, py) is far enough from the hazards placed so far.
-        bool free_spot(int x, int py, int min_dx, int min_dy) const
-        {
-            for(const hazard& h : _hazards)
-            {
-                if(bn::abs(h.x.integer() - x) < min_dx && bn::abs(h.py.integer() - py) < min_dy)
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
-
-        void add_hazard(int kind, int zone, int x, int py, bn::fixed speed, int variant)
+        void add_hazard(int kind, int zone, int row, int x, int py, int variant)
         {
             BN_ASSERT(! _hazards.full(), "fishing: too many hazards");
             hazard& h = _hazards.emplace_back();
             h.kind = kind;
             h.zone = zone;
+            h.row = row;
+            h.home_x = x;
             h.x = x;
             h.py = py;
-            h.home_py = py;
-            h.speed = speed;
-            h.dir = sb::rand_range(0, 1) ? 1 : -1;
             h.variant = variant;
-            h.timer = sb::rand_range(0, 90);
         }
 
-        // Puts a hazard somewhere in rows py0..py1, away from the others.
-        void scatter(int kind, int zone, int py0, int py1, bn::fixed speed, int min_dx = 44, int min_dy = 34)
+        // One row of obstacles: pieces with random gaps. A drifting row is spread round its whole loop (so the
+        // gap after the last piece is a real gap too); the others cover the pond plus their swing.
+        void add_row(int row)
         {
-            int x = 0, py = py0;
+            const row_def& r = ROWS[row];
+            const hazard_type& type = HAZARD_TYPES[r.kind];
+            int w = type.half_w * 2;
+            int variants = r.kind == HZ_ICE || r.kind == HZ_ROCK ? 2 : 1;
 
-            for(int tries = 0; tries < 20; ++tries)
+            if(r.move == motion::DRIFT)
             {
-                x = sb::rand_range(FIELD_LEFT + 14, FIELD_RIGHT - 12);
-                py = sb::rand_range(py0, py1);
+                int n = bn::max(1, WRAP_SPAN / (w + (r.gap_min + r.gap_max) / 2));
+                int spare = WRAP_SPAN - n * (w + r.gap_min);
+                int x = WRAP_LEFT + sb::rand_range(0, WRAP_SPAN - 1);
 
-                if(free_spot(x, py, min_dx, min_dy))
+                for(int i = 0; i < n; ++i)
                 {
-                    break;
+                    int cx = x + type.half_w;
+
+                    while(cx >= WRAP_LEFT + WRAP_SPAN)
+                    {
+                        cx -= WRAP_SPAN;
+                    }
+
+                    add_hazard(r.kind, r.zone, row, cx, r.py, r.kind == HZ_ICE ? 0 : sb::rand_range(0, variants - 1));
+                    int extra = i == n - 1 ? 0 : sb::rand_range(0, bn::min(spare, r.gap_max - r.gap_min));
+                    spare -= extra;
+                    x += w + r.gap_min + extra;
                 }
             }
+            else
+            {
+                int left = FIELD_LEFT - r.amp - w;
+                int right = FIELD_RIGHT + r.amp + w;
+                int x = left - sb::rand_range(0, w);
 
-            add_hazard(kind, zone, x, py, speed, sb::rand_range(0, 1));
+                while(x <= right)
+                {
+                    add_hazard(r.kind, r.zone, row, x + type.half_w, r.py, sb::rand_range(0, variants - 1));
+                    x += w + sb::rand_range(r.gap_min, r.gap_max);
+                }
+            }
         }
 
         void place_hazards()
         {
             _hazards.clear();
 
-            // Shallows: ice drifting just under the ice, a tin can.
-            add_hazard(HZ_ICE, 0, sb::rand_range(-100, -20), 86, 0.55, 0);
-            add_hazard(HZ_ICE, 0, sb::rand_range(20, 90), 104, 0.7, 1);
-            scatter(HZ_CAN, 0, 170, 240, 0);
+            for(int row = 0; row < ROW_COUNT; ++row)
+            {
+                add_row(row);
+            }
 
-            // Reeds: clumps of reeds, a hungry pike, an old boot.
-            int t = ZONE_TOP[1];
-            scatter(HZ_REED, 1, t + 36, t + 60, 0, 40, 70);
-            scatter(HZ_REED, 1, t + 96, t + 120, 0, 40, 70);
-            scatter(HZ_REED, 1, t + 150, t + 166, 0, 40, 70);
-            scatter(HZ_PIKE, 1, t + 70, t + 140, 0.6, 0, 0);
-            scatter(HZ_BOOT, 1, t + 40, t + 170, 0);
+            for(const junk_spot& spot : JUNK_SPOTS)
+            {
+                add_hazard(spot.kind, spot.zone, -1, sb::rand_range(FIELD_LEFT + 14, FIELD_RIGHT - 12), spot.py, 0);
+            }
 
-            // Rocks: boulders, crayfish, a tin can.
-            t = ZONE_TOP[2];
-            scatter(HZ_ROCK, 2, t + 30, t + 50, 0);
-            scatter(HZ_ROCK, 2, t + 90, t + 110, 0);
-            scatter(HZ_ROCK, 2, t + 150, t + 170, 0);
-            scatter(HZ_CRAYFISH, 2, t + 60, t + 80, 0.35, 0, 0);
-            scatter(HZ_CRAYFISH, 2, t + 120, t + 140, 0.4, 0, 0);
-            scatter(HZ_CAN, 2, t + 40, t + 170, 0);
-
-            // Dark water: sunken branches, eels, an old boot.
-            t = ZONE_TOP[3];
-            scatter(HZ_LOG, 3, t + 30, t + 50, 0);
-            scatter(HZ_LOG, 3, t + 90, t + 110, 0);
-            scatter(HZ_LOG, 3, t + 150, t + 170, 0);
-            scatter(HZ_EEL, 3, t + 60, t + 80, 0, 0, 0);
-            scatter(HZ_EEL, 3, t + 120, t + 140, 0, 0, 0);
-            scatter(HZ_BOOT, 3, t + 40, t + 170, 0);
-
-            // Abyss: stone spires and an anglerfish. (Old Frostjaw is on the floor.)
-            t = ZONE_TOP[4];
-            scatter(HZ_ROCK, 4, t + 26, t + 44, 0);
-            scatter(HZ_ROCK, 4, t + 78, t + 96, 0);
-            scatter(HZ_ANGLER, 4, t + 50, t + 110, 0.4, 0, 0);
+            BN_LOG("fishing: ", _hazards.size(), " obstacles and junk");
         }
 
         // ------------------------------------------------------------------ input
@@ -929,6 +1046,25 @@ namespace
             return n;
         }
 
+        // The fish that could come for a hook waiting at the bait's depth now (Old Frostjaw never leaves the
+        // floor, so above it he doesn't count).
+        bool can_bite(const fish& f, int zone) const
+        {
+            return f.zone == zone && f.mode == fish_mode::SWIM && (f.kind != LEGEND || bait_py() >= LEGEND_REACH);
+        }
+
+        int biters_here(int zone) const
+        {
+            int n = 0;
+
+            for(const fish& f : _fish)
+            {
+                n += can_bite(f, zone);
+            }
+
+            return n;
+        }
+
         void hint(const char* text, int frames)
         {
             _hint_text = text;
@@ -952,7 +1088,7 @@ namespace
                 _active = -1;
                 _carried = -1;
 #ifdef FISHING_AUTOPILOT
-                bot_plan_dive();
+                bot_plan_cast();
 #endif
                 break;
 
@@ -985,15 +1121,12 @@ namespace
             case phase::READY:
                 if(_hint_timer == 0)
                 {
-                    _hint_text = "A: drop the line";
+                    _hint_text = _bait == 1 ? "Last bait! A: drop the line" : "A: drop the line";
                 }
 
                 if(_in.a || _in.down)
                 {
-                    sb::sfx(bn::sound_items::sfx_cast);
-                    _hint_text = "";
-                    _hint_timer = 0;
-                    enter(phase::DROP);
+                    cast();
                 }
                 break;
 
@@ -1052,6 +1185,25 @@ namespace
             }
         }
 
+        // Every cast uses a bait (Adam, stage 2: whatever comes up, a fish, junk, a snag or nothing).
+        void cast()
+        {
+            --_bait;
+            ++_casts;
+            sb::sfx(bn::sound_items::sfx_cast);
+            _hint_text = "";
+            _hint_timer = 0;
+            BN_LOG("fishing: cast ", _casts, " bait left ", _bait);
+            SB_EV("fishing cast ", _casts, " bait ", _bait);
+            enter(phase::DROP);
+        }
+
+        // The cast is over (the hook is back up): the next one, or the end of the run with the last bait.
+        void end_cast()
+        {
+            enter(_bait > 0 ? phase::READY : phase::OVER);
+        }
+
         void steer()
         {
             if(_in.left)
@@ -1072,11 +1224,22 @@ namespace
             _hook_py += _in.down ? SINK_FAST : SINK_SPEED;
 
 #ifdef SB_DEV
-            // Dev ROM: R skips down to the next zone.
+            // Dev ROM: R skips down to the next zone (into its first fish lane, clear of the obstacles).
             if(_in.r)
             {
                 int z = zone_of(bait_py());
-                _hook_py = z + 1 < ZONE_COUNT ? ZONE_TOP[z + 1] + 8 : HOOK_FLOOR;
+                int target = HOOK_FLOOR;
+
+                for(const fish_spot& spot : FISH_SPOTS)
+                {
+                    if(spot.zone == z + 1)
+                    {
+                        target = spot.py - 9;
+                        break;
+                    }
+                }
+
+                _hook_py = target;
                 SB_EV("fishing dev skip to py ", hook_py());
                 clamp_hook_x();
             }
@@ -1120,7 +1283,7 @@ namespace
 
             _dive_zone = z;
             _deepest_zone = bn::max(_deepest_zone, z);
-            bn::string<32> text(ZONES[z].name);
+            bn::string<32> text(ZONE_NAMES[z]);
             int left = fish_left_in_zone(z);
 
             if(left == 0)
@@ -1137,7 +1300,7 @@ namespace
             _banner_label.set(0, -30, text, sb::text_color::WHITE, sb::align::CENTER);
             _banner_label.set_visible(_hud_visible);
             _banner_timer = 80;
-            SB_EV("fishing zone ", z, " ", ZONES[z].name, " fish ", left);
+            SB_EV("fishing zone ", z, " ", ZONE_NAMES[z], " fish ", left);
 #ifdef SB_DEV
             if(z > 0)
             {
@@ -1169,7 +1332,7 @@ namespace
                 return;
             }
 
-            if(_in.a || _in.down)
+            if((_in.a || _in.down) && _hook_py < HOOK_FLOOR)
             {
                 // Sink on: a fish on its way loses interest.
                 if(f)
@@ -1186,11 +1349,25 @@ namespace
 
             if(! f)
             {
-                if(fish_left_in_zone(zone) == 0)
+                if(biters_here(zone) == 0)
                 {
+                    // Nothing can bite here: say why, and what to do (the checkpoint waited for ever in the Abyss).
                     if(_hint_timer == 0)
                     {
-                        _hint_text = "No fish left here! Go deeper";
+                        bool legend_below = zone == ZONE_COUNT - 1 && _fish.back().mode == fish_mode::SWIM;
+
+                        if(legend_below)
+                        {
+                            _hint_text = "Old Frostjaw is on the floor!";
+                        }
+                        else if(zone < ZONE_COUNT - 1)
+                        {
+                            _hint_text = "No fish left here! Go deeper";
+                        }
+                        else
+                        {
+                            _hint_text = "No fish left! B: reel in";
+                        }
                     }
                 }
                 else
@@ -1209,7 +1386,7 @@ namespace
                 return;
             }
 
-            // The fish swims to the hook (update_fish); when its mouth is there, it bites.
+            // The fish swims to the hook (move_fish); when its mouth is there, it bites.
             bn::fixed dx = mouth_x(*f) - f->x;
             bn::fixed dy = mouth_py() - f->py;
 
@@ -1228,20 +1405,14 @@ namespace
         {
             int best = -1;
             int best_score = 0;
-            bool deep = bait_py() >= LEGEND_REACH;
 
             for(int i = 0; i < _fish.size(); ++i)
             {
                 const fish& f = _fish[i];
 
-                if(f.zone != zone || f.mode != fish_mode::SWIM)
+                if(! can_bite(f, zone))
                 {
                     continue;
-                }
-
-                if(f.kind == LEGEND && ! deep)
-                {
-                    continue;       // he never leaves the floor
                 }
 
                 int d = bn::abs(f.py - bait_py()).integer() * 2 + bn::abs(f.x - _hook_x).integer() +
@@ -1280,7 +1451,16 @@ namespace
             return _hook_py + 5;
         }
 
-        // Checks the hook against the obstacles, critters and junk. Returns true if it hit one.
+        // True if the bait at (bx, by) touches hazard h.
+        static bool touches(const hazard& h, bn::fixed hx, int bx, int by)
+        {
+            const hazard_type& type = HAZARD_TYPES[h.kind];
+            int cx = hx.integer() + type.off_x;
+            int cy = h.py + type.off_y;
+            return bn::abs(cx - bx) <= type.half_w + 1 && bn::abs(cy - by) <= type.half_h + 1;
+        }
+
+        // Checks the hook against the obstacles and junk. Returns true if it hit one.
         bool check_hazards()
         {
             int bx = _hook_x.integer();
@@ -1290,16 +1470,14 @@ namespace
             {
                 hazard& h = _hazards[i];
 
-                if(h.gone || bn::abs(h.py.integer() - by) > 40)
+                if(h.gone || bn::abs(h.py - by) > 40)
                 {
                     continue;
                 }
 
-                const hazard_type& type = HAZARD_TYPES[h.kind];
-                int cx = h.x.integer() + type.off_x * h.dir;
-                int cy = h.py.integer() + type.off_y;
+                h.x = x_at(h, _run_frames);
 
-                if(bn::abs(cx - bx) <= type.half_w + 1 && bn::abs(cy - by) <= type.half_h + 1)
+                if(touches(h, h.x, bx, by))
                 {
                     if(_active >= 0)
                     {
@@ -1307,7 +1485,7 @@ namespace
                         _active = -1;
                     }
 
-                    if(type.junk)
+                    if(HAZARD_TYPES[h.kind].junk)
                     {
                         hook_junk(i);
                     }
@@ -1326,12 +1504,11 @@ namespace
         void snag(const hazard& h)
         {
             const hazard_type& type = HAZARD_TYPES[h.kind];
-            --_bait;
             ++_snags;
             BN_LOG("fishing: snagged on ", type.name, " py ", hook_py(), " bait ", _bait);
             SB_EV("fishing snag ", type.name, " zone ", zone_of(bait_py()), " bait ", _bait);
             sb::sfx(bn::sound_items::sfx_crash);
-            hint(_bait > 0 ? "Snagged! -1 bait" : "Snagged! No bait left", 120);
+            hint("Snagged! Nothing this time", 120);
             enter(phase::SNAG);
         }
 
@@ -1349,6 +1526,7 @@ namespace
 
         void reel_in_empty()
         {
+            ++_empty;
             BN_LOG("fishing: reel in empty from py ", hook_py());
             _hint_text = "";
             _hint_timer = 0;
@@ -1469,12 +1647,11 @@ namespace
 
         void escape(fish& f)
         {
-            --_bait;
             ++_escapes;
             BN_LOG("fishing: escaped ", FISH_TYPES[f.kind].name, " bait ", _bait);
             SB_EV("fishing escape ", FISH_TYPES[f.kind].name, " bait ", _bait);
             sb::sfx(bn::sound_items::sfx_miss);
-            hint(_bait > 0 ? "It got away! -1 bait" : "It got away! No bait left", 120);
+            hint("It got away! Nothing this time", 120);
             f.mode = fish_mode::FLEE;
             f.timer = 70;
             f.dir = f.x < 0 ? -1 : 1;
@@ -1524,13 +1701,9 @@ namespace
             {
                 land_junk();
             }
-            else if(_bait <= 0)
-            {
-                enter(phase::OVER);
-            }
             else
             {
-                enter(phase::READY);
+                end_cast();
             }
         }
 
@@ -1547,6 +1720,11 @@ namespace
                 _best_kind = f.kind;
             }
 
+            if(f.kind == LEGEND)
+            {
+                _legend_landed = true;
+            }
+
             f.mode = fish_mode::CAUGHT;
             f.sprite.reset();
             f.shown_frame = -1;
@@ -1557,20 +1735,6 @@ namespace
 
             bn::string<24> points("+");
             points.append(sb::to_text(type.points));
-
-            if(f.kind == LEGEND)
-            {
-                _legend_landed = true;
-                _bonus = _bait * BAIT_BONUS;
-                _score += _bonus;
-
-                if(_bonus > 0)
-                {
-                    points.append("  bait +");
-                    points.append(sb::to_text(_bonus));
-                }
-            }
-
             show_box(*type.item, type.name, points, f.kind == LEGEND ? 1 : 2, false);
         }
 
@@ -1615,10 +1779,10 @@ namespace
             _trophy.remove_affine_mat();
             _trophy_sparkle = false;
             _player.set_tiles(sb::character_sprite(sb::player_character()).tiles_item(), sb::FRAME_SIDE_SIT);
-            enter(_legend_landed ? phase::OVER : phase::READY);
+            end_cast();
         }
 
-        // ------------------------------------------------------------------ fish and hazards
+        // ------------------------------------------------------------------ fish and obstacles
         bool near_screen(int py, int margin = 40) const
         {
             return py > _cam_py - margin && py < _cam_py + 160 + margin;
@@ -1657,7 +1821,7 @@ namespace
             sprite->set_horizontal_flip(flip);
         }
 
-        void update_fish()
+        void move_fish()
         {
             for(fish& f : _fish)
             {
@@ -1700,6 +1864,13 @@ namespace
                         f.py = mouth_py();
                         f.x = mouth_x(f) - ((f.anim / 5) % 2) * f.dir * 2;
                     }
+                    else if(f.kind == LEGEND)
+                    {
+                        // Old Frostjaw is too big to hang (he'd be under the screen on the floor): he comes up
+                        // level, mouth on the hook, thrashing.
+                        f.py = mouth_py();
+                        f.x = mouth_x(f) - ((f.anim / 6) % 2) * f.dir;
+                    }
                     else
                     {
                         // Hanging from the hook, mouth up, wriggling.
@@ -1727,10 +1898,20 @@ namespace
                 default:
                     break;
                 }
+            }
+        }
 
+        // The sprites of the fish, obstacles and junk near the screen (made, moved or dropped). Moving obstacles
+        // are placed from the run's frame (x_at), so this can run again at any time with the same result (the
+        // how-to pages free these sprites and call it to bring them back).
+        void show_world()
+        {
+            for(fish& f : _fish)
+            {
+                const fish_type& type = FISH_TYPES[f.kind];
                 bool visible = f.mode != fish_mode::CAUGHT && near_screen(f.py.integer());
                 int speed = f.mode == fish_mode::FLEE || f.mode == fish_mode::HOOKED ? 4 : 12;
-                bool hanging = f.mode == fish_mode::HOOKED && _phase != phase::BITE;
+                bool hanging = f.mode == fish_mode::HOOKED && _phase != phase::BITE && f.kind != LEGEND;
                 show_sprite(f.sprite, f.shown_frame, *type.item, (f.anim / speed) % 2, f.x, f.py,
                             ! hanging && f.dir < 0, Z_FISH, visible);
 
@@ -1747,123 +1928,63 @@ namespace
                     }
                 }
             }
-        }
 
-        static void bounce(hazard& h, int margin)
-        {
-            if((h.x > FIELD_RIGHT - margin && h.dir > 0) || (h.x < FIELD_LEFT + margin && h.dir < 0))
-            {
-                h.dir = -h.dir;
-            }
-        }
-
-        void update_hazards()
-        {
             for(int i = 0; i < _hazards.size(); ++i)
             {
                 hazard& h = _hazards[i];
-                ++h.timer;
-                int frame = 0;
-
-                switch(h.kind)
-                {
-                case HZ_ICE:
-                    h.x += h.speed * h.dir;
-
-                    if(h.x > 136)
-                    {
-                        h.x = -136;
-                    }
-                    else if(h.x < -136)
-                    {
-                        h.x = 136;
-                    }
-
-                    frame = h.variant;
-                    break;
-
-                case HZ_REED:
-                    frame = (h.timer / 40) % 2;
-                    break;
-
-                case HZ_ROCK:
-                    frame = h.variant;
-                    break;
-
-                case HZ_PIKE:
-                {
-                    // Patrols, and lunges at a hook that comes close in front of it.
-                    bool hook_near = (_phase == phase::SINK || _phase == phase::WAIT) &&
-                            bn::abs(bait_py() - h.py.integer()) < 12 && bn::abs(_hook_x - h.x) < 64 &&
-                            (_hook_x - h.x) * h.dir > 0;
-                    h.x += (hook_near ? bn::fixed(1.4) : h.speed) * h.dir;
-                    bounce(h, 24);
-                    frame = (h.timer / (hook_near ? 4 : 12)) % 2;
-                    break;
-                }
-
-                case HZ_CRAYFISH:
-                    h.x += h.speed * h.dir;
-                    bounce(h, 8);
-
-                    if(sb::rand_range(0, 239) == 0)
-                    {
-                        h.dir = -h.dir;
-                    }
-
-                    frame = (h.timer / 10) % 2;
-                    break;
-
-                case HZ_EEL:
-                    // Rests, then darts across to the other side.
-                    if(h.speed > 0)
-                    {
-                        h.x += h.speed * h.dir;
-
-                        if((h.dir > 0 && h.x > FIELD_RIGHT - 10) || (h.dir < 0 && h.x < FIELD_LEFT + 14))
-                        {
-                            h.dir = -h.dir;
-                            h.speed = 0;
-                            h.timer = -sb::rand_range(60, 150);
-                        }
-                    }
-                    else if(h.timer >= 0)
-                    {
-                        h.speed = 2.2;
-                    }
-
-                    frame = (bn::abs(h.timer) / (h.speed > 0 ? 6 : 20)) % 2;
-                    h.py = h.home_py + ((bn::abs(h.timer) / 16) % 2);
-                    break;
-
-                case HZ_ANGLER:
-                    h.x += h.speed * h.dir;
-                    bounce(h, 16);
-                    h.py = h.home_py + ((h.timer / 20) % 4 == 1 ? 2 : (h.timer / 20) % 4 == 3 ? -2 : 0);
-                    frame = (h.timer / 24) % 2;
-                    break;
-
-                case HZ_BOOT:
-                    frame = (h.timer / 40) % 2;
-                    break;
-
-                default:
-                    break;
-                }
-
-                bn::fixed x = h.x;
-                bn::fixed py = h.py;
+                bn::fixed x;
+                bn::fixed py;
+                bool visible;
 
                 if(i == _carried)
                 {
                     x = _hook_x + 1;
                     py = _hook_py + 9;
+                    visible = true;
+                }
+                else
+                {
+                    visible = ! h.gone && near_screen(h.py, 24);
+
+                    if(visible)
+                    {
+                        h.x = x_at(h, _run_frames);
+                        visible = h.x > -136 && h.x < 136;
+                    }
+
+                    x = h.x;
+                    py = h.py;
                 }
 
-                const hazard_type& type = HAZARD_TYPES[h.kind];
-                bool flip = h.dir < 0 && type.z == Z_FISH;
-                show_sprite(h.sprite, h.shown_frame, *type.item, frame, x, py, flip, type.z,
-                            ! h.gone && near_screen(py.integer()));
+                int frame = h.variant;
+
+                if(h.kind == HZ_REED || h.kind == HZ_BOOT)
+                {
+                    frame = ((_run_frames + i * 7) / 40) % 2;
+                }
+                else if(h.kind == HZ_NET || h.kind == HZ_TANGLE)
+                {
+                    frame = ((_run_frames + i * 5) / 24) % 2;
+                }
+
+                show_sprite(h.sprite, h.shown_frame, *HAZARD_TYPES[h.kind].item, frame, x, py, false, Z_BACK,
+                            visible);
+            }
+        }
+
+        // Frees the on-demand sprites (show_world() makes them again).
+        void drop_world_sprites()
+        {
+            for(fish& f : _fish)
+            {
+                f.sprite.reset();
+                f.shown_frame = -1;
+            }
+
+            for(hazard& h : _hazards)
+            {
+                h.sprite.reset();
+                h.shown_frame = -1;
             }
         }
 
@@ -1987,26 +2108,39 @@ namespace
             _marker.set_visible(visible);
         }
 
+        // The HUD for this frame (the banner's timer runs down here too).
         void update_hud()
         {
-            if(_shown_score != _score)
+            if(_banner_timer > 0 && --_banner_timer == 0)
             {
-                _shown_score = _score;
-                bn::string<24> text("Score ");
-                text.append(sb::to_text(_score));
-                _score_label.set(-112, -72, text, sb::text_color::WHITE);
-                _score_label.set_visible(_hud_visible);
+                _banner_label.clear();
             }
 
-            int depth = _hook_wet ? bn::max(0, (hook_py() - WATER_PY) / 24) : 0;
+            update_hud_text();
+        }
 
-            if(depth != _shown_depth)
+        void update_hud_text()
+        {
+            // "Score 120   38 m" on one line, top left (the depth only while the hook is in the water; the
+            // checkpoint's "0 m" line under it touched the player's head).
+            int depth = _hook_wet ? bn::max(0, (hook_py() - WATER_PY) / 24) : -1;
+
+            if(_shown_score != _score || depth != _shown_depth)
             {
+                _shown_score = _score;
                 _shown_depth = depth;
-                bn::string<16> text(sb::to_text(depth));
-                text.append(" m");
-                _depth_label.set(-112, -58, text, sb::text_color::WHITE);
-                _depth_label.set_visible(_hud_visible);
+                bn::string<32> text("Score ");
+                text.append(sb::to_text(_score));
+
+                if(depth >= 0)
+                {
+                    text.append("   ");
+                    text.append(sb::to_text(depth));
+                    text.append(" m");
+                }
+
+                _score_label.set(-112, -72, text, sb::text_color::WHITE);
+                _score_label.set_visible(_hud_visible);
             }
 
             if(_bait != _shown_bait)
@@ -2019,16 +2153,16 @@ namespace
                 }
             }
 
-            if(_banner_timer > 0 && --_banner_timer == 0)
-            {
-                _banner_label.clear();
-            }
-
+            // The hint goes up under the score when the hook is low on the screen (on the floor the camera can't
+            // follow it down any more), so it never covers the bait. The reel bar is up there while reeling.
             bn::string_view text(_hint_text);
+            int bait_screen_y = bait_py() - _cam_py - 80;
+            int hint_y = bait_screen_y > 44 && _phase != phase::REEL ? HINT_Y_HIGH : HINT_Y_LOW;
 
-            if(text != _shown_hint)
+            if(text != _shown_hint || hint_y != _shown_hint_y)
             {
                 _shown_hint = text;
+                _shown_hint_y = hint_y;
 
                 if(text.empty())
                 {
@@ -2036,7 +2170,8 @@ namespace
                 }
                 else
                 {
-                    _hint_label.set(0, 70, text, _phase == phase::BITE ? sb::text_color::YELLOW : sb::text_color::WHITE,
+                    _hint_label.set(0, hint_y, text,
+                                    _phase == phase::BITE ? sb::text_color::YELLOW : sb::text_color::WHITE,
                                     sb::align::CENTER);
                     _hint_label.set_visible(_hud_visible);
                 }
@@ -2065,20 +2200,20 @@ namespace
             // The line: straight down from the rod tip to the water (or to the hook while it's out of the water),
             // then leaning from the hole to the hook. Only the pieces near the screen are drawn.
             int piece = 0;
-            int view_top = _cam_py - 8;
-            int view_bottom = _cam_py + 168;
+            int view_top = _cam_py - LINE_PIECE;
+            int view_bottom = _cam_py + 160 + LINE_PIECE;
 
             if(! in_box)
             {
                 int air_bottom = bn::min(bottom, WATER_PY);
 
-                for(int y = top_py; y < air_bottom && piece < MAX_LINE_PIECES; y += 8)
+                for(int y = top_py; y < air_bottom && piece < _line.size(); y += LINE_PIECE)
                 {
-                    int yy = bn::min(y, air_bottom - 8);
+                    int yy = bn::max(top_py, bn::min(y, air_bottom - LINE_PIECE));
 
-                    if(yy + 8 >= view_top && yy <= view_bottom)
+                    if(yy + LINE_PIECE >= view_top && yy <= view_bottom)
                     {
-                        place_line(piece++, tip_x(), yy, 0);
+                        place_line(_line[piece++], tip_x(), yy, 0);
                     }
                 }
 
@@ -2086,19 +2221,19 @@ namespace
                 {
                     int x0 = HOLE_X, y0 = WATER_PY;
                     int dx_total = lx - x0, dy_total = bottom - y0;
-                    int first = y0 + bn::max(0, (view_top - y0) / 8) * 8;
+                    int first = y0 + bn::max(0, (view_top - y0) / LINE_PIECE) * LINE_PIECE;
 
-                    for(int y = first; y < bottom && y <= view_bottom && piece < MAX_LINE_PIECES; y += 8)
+                    for(int y = first; y < bottom && y <= view_bottom && piece < _line.size(); y += LINE_PIECE)
                     {
-                        int yy = bn::max(y0, bn::min(y, bottom - 8));
+                        int yy = bn::max(y0, bn::min(y, bottom - LINE_PIECE));
                         int xa = x0 + dx_total * (yy - y0) / dy_total;
-                        int xb = x0 + dx_total * bn::min(yy + 8 - y0, dy_total) / dy_total;
-                        place_line(piece++, xa, yy, xb - xa);
+                        int xb = x0 + dx_total * bn::min(yy + LINE_PIECE - y0, dy_total) / dy_total;
+                        place_line(_line[piece++], xa, yy, xb - xa);
                     }
                 }
             }
 
-            for(; piece < MAX_LINE_PIECES; ++piece)
+            for(; piece < _line.size(); ++piece)
             {
                 _line[piece].set_visible(false);
             }
@@ -2156,6 +2291,10 @@ namespace
                     _splash.set_tiles(bn::sprite_items::fishing_splash.tiles_item(), fr);
                     ++_splash_t;
                 }
+            }
+            else
+            {
+                _splash.set_visible(false);
             }
 
             // The reel bar.
@@ -2238,68 +2377,87 @@ namespace
             _sparkle.set_tiles(bn::sprite_items::fishing_sparkle.tiles_item(), (_t / 5) % 2);
         }
 
-        // One 8x8 piece of the line, from (x, py) leaning dx px over its 8 rows.
-        void place_line(int index, int x, int py, int dx)
+        // One 16x16 piece of the line, from (x, py) leaning dx px over its 16 rows.
+        static void place_line(bn::sprite_ptr& s, int x, int py, int dx)
         {
-            bn::sprite_ptr& s = _line[index];
-            int k = bn::min(bn::abs(dx), 7);
+            int k = bn::min(bn::abs(dx), LINE_PIECE - 1);
             s.set_tiles(bn::sprite_items::fishing_line.tiles_item(), k);
             s.set_horizontal_flip(dx < 0);
-            s.set_position(dx < 0 ? x - 3 : x + 4, py + 4 - 80);
+            s.set_position(dx < 0 ? x - 7 : x + 8, py + 8 - 80);
             s.set_visible(true);
         }
 
 #ifdef FISHING_AUTOPILOT
         // ------------------------------------------------------------------ the autopilot
-        // Where to go on this dive: the shallowest zone with fish. The average and strong bots leave Old Frostjaw
-        // for last (carp first in the abyss); the weak one sometimes goes a zone deeper.
-        void bot_plan_dive()
+        // Each cast: a zone to fish in (between the bot's zone_min and zone_max, deeper while there's bait to
+        // spare; the strong one goes for Old Frostjaw first), and a fish lane in it to stop in.
+        void bot_plan_cast()
         {
-            int target = ZONE_COUNT - 1;
+            int target = sb::rand_range(BOT.zone_min, BOT.zone_max);
 
-            for(int z = 0; z < ZONE_COUNT; ++z)
+            if(FISHING_AUTOPILOT == 3 && _fish.back().mode != fish_mode::CAUGHT)
+            {
+                target = ZONE_COUNT - 1;
+            }
+
+            // A zone with fish left (deeper first, then shallower).
+            int chosen = -1;
+
+            for(int z = target; z < ZONE_COUNT && chosen < 0; ++z)
             {
                 if(fish_left_in_zone(z) > 0)
                 {
-                    target = z;
-                    break;
+                    chosen = z;
                 }
             }
 
-            if(! BOT.legend_last && target < ZONE_COUNT - 1 && sb::rand_range(0, 9) < 3)
+            for(int z = target - 1; z >= 0 && chosen < 0; --z)
             {
-                ++target;
+                if(fish_left_in_zone(z) > 0)
+                {
+                    chosen = z;
+                }
             }
 
-            _bot_target_zone = target;
-            int carp_left = 0;
+            _bot_target_zone = chosen < 0 ? 0 : chosen;
+            _bot_stop_py = HOOK_FLOOR;
 
-            for(const fish& f : _fish)
-            {
-                carp_left += f.kind == CARP && f.mode != fish_mode::CAUGHT;
-            }
-
-            if(target == ZONE_COUNT - 1 && (carp_left == 0 || (! BOT.legend_last && sb::rand_range(0, 1))))
+            if(_bot_target_zone == ZONE_COUNT - 1 && _fish.back().mode != fish_mode::CAUGHT &&
+               (FISHING_AUTOPILOT == 3 || sb::rand_range(0, 1)))
             {
                 _bot_stop_py = HOOK_FLOOR;      // for Old Frostjaw
             }
             else
             {
-                int t = ZONE_TOP[target];
-                _bot_stop_py = sb::rand_range(t + 50, t + (target == ZONE_COUNT - 1 ? 100 : 150));
+                // The lane of a fish still there.
+                for(const fish& f : _fish)
+                {
+                    if(f.zone == _bot_target_zone && f.kind != LEGEND && f.mode != fish_mode::CAUGHT)
+                    {
+                        _bot_stop_py = f.home_py - 4;
+                        break;
+                    }
+                }
             }
 
             _bot_target_x = sb::rand_range(FIELD_LEFT + 20, FIELD_RIGHT - 20);
-            _bot_delay = sb::rand_range(15, 35);
+            _bot_delay = sb::rand_range(30, 60);
         }
 
-        // The hazard the hook would run into soonest within `range` px below it (-1 if none).
-        int bot_threat(int range) const
+        // The x nearest to `want` where the bait can pass the next row of obstacles below it (within `range` px),
+        // or `want` if nothing is in the way. Sets `blocked_now` if the bait's own column is blocked, and
+        // `arrive` to the frames until the bait gets to that row.
+        int bot_free_x(int want, int range, bool& blocked_now, int& arrive) const
         {
             int bx = _hook_x.integer();
             int by = bait_py();
-            int found = -1;
-            int nearest = 9999;
+            blocked_now = false;
+            arrive = 0;
+
+            // The nearest band of obstacles below (a row, or a single piece of junk).
+            int top_found = 9999;
+            int row_found = -2;
+            int junk_found = -1;
 
             for(int i = 0; i < _hazards.size(); ++i)
             {
@@ -2311,66 +2469,110 @@ namespace
                 }
 
                 const hazard_type& type = HAZARD_TYPES[h.kind];
-                int cx = h.x.integer() + type.off_x * h.dir;
-                int cy = h.py.integer() + type.off_y;
-                int dy = cy - type.half_h - by;
+                int top = h.py + type.off_y - type.half_h - 1;
+                int bottom = h.py + type.off_y + type.half_h + 1;
 
-                if(cy + type.half_h + 2 < by || dy > range)
+                if(bottom < by || top - by > range)
                 {
                     continue;
                 }
 
-                int margin = type.half_w + 5 + (type.moving ? 20 : 0);
-
-                if(bn::abs(cx - bx) <= margin && dy < nearest)
+                if(top < top_found)
                 {
-                    nearest = dy;
-                    found = i;
+                    top_found = top;
+                    row_found = h.row;
+                    junk_found = h.row < 0 ? i : -1;
                 }
             }
 
-            return found;
-        }
-
-        // A moving critter in the bait's row (within `rows`) that's near or coming closer (wary bots).
-        bool bot_critter_near(int rows) const
-        {
-            int bx = _hook_x.integer();
-            int by = bait_py();
-
-            for(const hazard& h : _hazards)
+            if(row_found == -2)
             {
+                return want;
+            }
+
+            bn::fixed speed = SINK_SPEED;
+            arrive = bn::max(0, ((top_found - by) / speed).integer());
+            int t_from = _run_frames + (BOT.predicts ? arrive : 0);
+            int band = 0;
+
+            if(row_found >= 0)
+            {
+                const hazard_type& type = HAZARD_TYPES[ROWS[row_found].kind];
+                band = ((type.half_h * 2 + 3) / speed).integer();     // frames the bait spends in the row
+            }
+
+            // Blocked columns: each piece at the time the bait gets there (and while it passes, for moving rows),
+            // worked out once as a list of intervals.
+            bn::vector<bn::pair<int, int>, 40> spans;
+
+            for(int i = 0; i < _hazards.size() && ! spans.full(); ++i)
+            {
+                const hazard& h = _hazards[i];
+
+                if(h.gone || (junk_found >= 0 ? i != junk_found : h.row != row_found))
+                {
+                    continue;
+                }
+
                 const hazard_type& type = HAZARD_TYPES[h.kind];
+                int samples = BOT.predicts && h.row >= 0 && ROWS[h.row].move != motion::STILL ? 3 : 1;
+                int half = type.half_w + 1 + BOT.margin;
 
-                if(! type.moving || h.kind == HZ_ICE)
+                for(int s = 0; s < samples && ! spans.full(); ++s)
                 {
-                    continue;
-                }
-
-                int cy = h.py.integer() + type.off_y;
-                int dx = bx - h.x.integer();
-
-                if(bn::abs(cy - by) <= type.half_h + rows && bn::abs(dx) < 90 && (dx * h.dir > 0 || bn::abs(dx) < 30))
-                {
-                    return true;
+                    int t = t_from + (samples > 1 ? band * s / 2 : 0);
+                    int cx = x_at(h, t).integer() + type.off_x;
+                    spans.push_back({ cx - half, cx + half });
                 }
             }
 
-            return false;
-        }
+            auto blocked = [&spans](int x) {
+                for(const bn::pair<int, int>& span : spans)
+                {
+                    if(x >= span.first && x <= span.second)
+                    {
+                        return true;
+                    }
+                }
 
-        // Drifting ice about to pass under the hole (wary bots wait before dropping the line).
-        bool bot_ice_at_hole() const
-        {
-            for(const hazard& h : _hazards)
+                return false;
+            };
+
+            blocked_now = blocked(bx);
+            int r = reach(hook_py());
+            int lo = bn::max(FIELD_LEFT, HOLE_X - r);
+            int hi = bn::min(FIELD_RIGHT, HOLE_X + r);
+
+            if(! blocked(want) && want >= lo && want <= hi && (! blocked_now || bn::abs(want - bx) < 4))
             {
-                if(h.kind == HZ_ICE && bn::abs(h.x.integer() - HOLE_X) < 36 && (HOLE_X - h.x.integer()) * h.dir > -14)
+                return want;
+            }
+
+            // The middle of the gap nearest to the bait.
+            for(int d = 0; d < 200; d += 2)
+            {
+                for(int x : { bx - d, bx + d })
                 {
-                    return true;
+                    if(x >= lo && x <= hi && ! blocked(x))
+                    {
+                        int g0 = x, g1 = x;
+
+                        while(g0 - 1 >= lo && ! blocked(g0 - 1))
+                        {
+                            --g0;
+                        }
+
+                        while(g1 + 1 <= hi && ! blocked(g1 + 1))
+                        {
+                            ++g1;
+                        }
+
+                        return (g0 + g1) / 2;
+                    }
                 }
             }
 
-            return false;
+            return bx;
         }
 
         controls bot_controls()
@@ -2380,118 +2582,141 @@ namespace
             if(_bot_lapse > 0)
             {
                 --_bot_lapse;
+
+                // Looking away: the hook just keeps sinking (or waiting).
                 return c;
             }
 
             if(BOT.lapse && sb::rand_range(0, 999) < BOT.lapse)
             {
-                _bot_lapse = 20;
+                _bot_lapse = 24;
             }
 
             switch(_phase)
             {
             case phase::READY:
-                c.a = _phase_t >= _bot_delay && ! (BOT.wary && bot_ice_at_hole());
+            {
+                if(_phase_t < _bot_delay)
+                {
+                    break;
+                }
+
+                // Wary bots wait until the drifting ice under the hole is out of the way.
+                bool clear = true;
+
+                if(BOT.predicts)
+                {
+                    int drop = ((WATER_PY - (tip_py() + HOOK_HANG)) / DROP_SPEED).integer();
+
+                    for(const hazard& h : _hazards)
+                    {
+                        if(h.kind != HZ_ICE)
+                        {
+                            continue;
+                        }
+
+                        int arrive = _run_frames + drop + ((h.py - 8 - WATER_PY) / SINK_SPEED).integer();
+
+                        for(int s = 0; s < 14 && clear; s += 2)
+                        {
+                            clear = bn::abs(x_at(h, arrive + s).integer() - HOLE_X) > 11 + 1 + BOT.margin;
+                        }
+                    }
+                }
+                else
+                {
+                    // The weak one only looks at where the ice is now (and is sometimes too late).
+                    for(const hazard& h : _hazards)
+                    {
+                        if(h.kind == HZ_ICE && bn::abs(x_at(h, _run_frames).integer() - HOLE_X) < 22)
+                        {
+                            clear = false;
+                        }
+                    }
+                }
+
+                c.a = clear || _phase_t > 600;
                 break;
+            }
 
             case phase::SHOW:
-                c.a = _phase_t >= 30;     // reads the catch box, then closes it
+                c.a = _phase_t >= 45;     // reads the catch box, then closes it
                 break;
 
             case phase::SINK:
             case phase::WAIT:
             {
-                int threat = bot_threat(BOT.look_ahead);
-                int zone = zone_of(bait_py());
                 int bx = _hook_x.integer();
+                int zone = zone_of(bait_py());
+                bool there = hook_py() >= _bot_stop_py || hook_py() >= HOOK_FLOOR;
+                bool blocked_now;
+                int arrive;
+                int want = _active >= 0 ? bx : _bot_target_x;
+                int go = bot_free_x(want, BOT.look_ahead, blocked_now, arrive);
 
-                if(threat >= 0)
+                if(_phase == phase::WAIT && _active >= 0)
                 {
-                    const hazard& h = _hazards[threat];
-                    int cx = h.x.integer() + HAZARD_TYPES[h.kind].off_x * h.dir;
-                    int r = reach(hook_py());
-                    bool go_left = bx < cx;
-
-                    if(go_left && bx - 4 < bn::max(FIELD_LEFT, HOLE_X - r))
-                    {
-                        go_left = false;
-                    }
-                    else if(! go_left && bx + 4 > bn::min(FIELD_RIGHT, HOLE_X + r))
-                    {
-                        go_left = true;
-                    }
-
-                    c.left = go_left;
-                    c.right = ! go_left;
+                    // A fish is coming: keep still.
+                    break;
                 }
-                else if(bx < _bot_target_x - 2)
-                {
-                    c.right = true;
-                }
-                else if(bx > _bot_target_x + 2)
+
+                if(go < bx - 1)
                 {
                     c.left = true;
                 }
-
-                bool critter_below = threat >= 0 && HAZARD_TYPES[_hazards[threat].kind].moving;
-
-                if(_phase == phase::SINK && BOT.wary && critter_below && hook_py() < HOOK_FLOOR)
+                else if(go > bx + 1)
                 {
-                    // Stop above it and let it pass.
-                    _bot_holding = true;
-                    c.a = _phase_t > 2;
-                    c.left = c.right = false;
+                    c.right = true;
                 }
-                else if(_phase == phase::WAIT && _bot_holding)
-                {
-                    c.left = c.right = false;
 
-                    if(! critter_below || _phase_t > 300)
-                    {
-                        _bot_holding = false;
-                        c.down = _active < 0;
-                    }
-                }
-                else if(_phase == phase::SINK)
-                {
-                    bool clear = bot_threat(BOT.look_ahead * 2 + 20) < 0;
-                    bool there = zone >= _bot_target_zone && hook_py() >= _bot_stop_py;
-                    c.down = BOT.use_down && clear && hook_py() < _bot_stop_py - 20;
+                // Can the hook get to the free column before it gets to the row? If not, stop above the row and
+                // steer there first (sinking on once it's in line).
+                int frames_needed = (bn::fixed(bn::abs(go - bx)) / STEER_SPEED).integer();
+                bool in_time = ! blocked_now || frames_needed + 2 < arrive;
 
-                    if(there && BOT.wary && bot_critter_near(14) && _bot_stop_py < HOOK_FLOOR)
+                if(_phase == phase::SINK)
+                {
+                    if(there && _phase_t > 2 && ! blocked_now)
                     {
-                        _bot_stop_py = bn::min(HOOK_FLOOR, hook_py() + 16);     // not in a critter's row
+                        c.a = true;         // stop here and fish
+                        c.left = c.right = false;
                     }
-                    else if(there && threat < 0 && _phase_t > 2)
+                    else if(! in_time && BOT.predicts && arrive < 30 && _phase_t > 2)
                     {
-                        c.a = true;
-                        c.down = false;
+                        c.a = true;         // stop and steer to the gap
+                    }
+                    else
+                    {
+                        c.down = BOT.use_down && ! blocked_now && arrive > 24 && hook_py() < _bot_stop_py - 24;
                     }
                 }
                 else
                 {
-                    // A critter coming for the waiting hook: sink on out of its way (if nothing's below).
-                    if(BOT.wary && bot_critter_near(8) && hook_py() < HOOK_FLOOR - 24 && threat < 0)
+                    // Waiting.
+                    if(there)
                     {
-                        _bot_stop_py = hook_py() + 24;
-                        c.down = true;
-                    }
-                    // Waiting: stay still (steering would only drag the fish around).
-                    else if(_active >= 0)
-                    {
-                        c.left = c.right = false;
-                    }
-                    // Nothing left to catch here (or waited too long): go on down.
-                    else if((fish_left_in_zone(zone) == 0 || _phase_t > 400) && hook_py() < HOOK_FLOOR)
-                    {
-                        if(_bot_target_zone <= zone)
+                        // Fishing here: if nothing can bite, go deeper, or reel in at the bottom.
+                        if(biters_here(zone) == 0 || _phase_t > 500)
                         {
-                            _bot_target_zone = bn::min(ZONE_COUNT - 1, zone + 1);
-                            _bot_stop_py = _bot_target_zone == ZONE_COUNT - 1 ? HOOK_FLOOR :
-                                    ZONE_TOP[_bot_target_zone] + sb::rand_range(50, 150);
+                            if(hook_py() >= HOOK_FLOOR)
+                            {
+                                c.b = true;
+                            }
+                            else
+                            {
+                                _bot_stop_py = bn::min(HOOK_FLOOR, ZONE_TOP[bn::min(zone + 1, ZONE_COUNT - 1)] + 40);
+                                c.down = ! blocked_now;
+                            }
                         }
-
-                        c.down = true;
+                        else
+                        {
+                            c.left = c.right = false;
+                        }
+                    }
+                    else if((! blocked_now && bn::abs(go - bx) <= 3) || _phase_t > 240)
+                    {
+                        c.down = true;      // in line with the gap: sink on
+                        c.left = c.right = false;
                     }
                 }
                 break;
@@ -2524,8 +2749,494 @@ namespace
 #endif
     };
 
+    // =========================================================================== how to play (picture pages)
+    // Keep these in step with the game when it changes (Adam's rule: the pages, the goal texts and the results
+    // all say the same thing).
+    constexpr sb::controls_label DOWN_LABELS[] = {
+        { sb::KEY_A, "A", "Drop / stop" },
+        { sb::KEY_DPAD, "", "< > Steer" }, { 0, "", "_ Sink faster" },
+        { sb::KEY_B, "B", "Reel in" },
+    };
+    constexpr sb::controls_label LOOK_LABELS[] = {
+        { 0, "Snag:", "rocks, ice," }, { 0, "", "nets, old line" },
+        { 0, "Fish:", "reel it in!" },
+        { 0, "Junk:", "0 points" },
+    };
+    constexpr sb::controls_label REEL_LABELS[] = {
+        { sb::KEY_A, "A", "In the green" }, { 0, "", "Miss 3 times:" }, { 0, "", "it gets away" },
+    };
+    constexpr sb::controls_label DEEP_LABELS[] = {
+        { sb::KEY_START, "Start", "Pause" }, { 0, "", "How to play" },
+    };
+    constexpr sb::controls_page CONTROLS_PAGES[] = {
+        { "Way down", DOWN_LABELS, "Every cast uses 1 bait, and you have 6. Steer through the gaps!",
+          sb::KEY_A | sb::KEY_DPAD | sb::KEY_B },
+        { "Look out", LOOK_LABELS, "A snag or a fish that gets away: that cast brings up nothing.", 0 },
+        { "Reel in", REEL_LABELS, "Deep fish pull harder: a smaller green and a faster marker.", sb::KEY_A },
+        { "Go deeper", DEEP_LABELS, "Deeper fish score more. Old Frostjaw waits on the floor: 300!",
+          sb::KEY_START },
+    };
+    enum controls_page_index { PAGE_DOWN, PAGE_LOOK, PAGE_REEL, PAGE_DEEP };
+
+    // The part of the pond each page shows through the Miyoo's screen (pond x and row of its top-left corner).
+    constexpr int PAGE_VIEW[4][2] = { { -66, 466 }, { -66, 696 }, { -66, 288 }, { -84, 946 } };
+
+    // Butano position (camera-free, for the HUD-like bits) of point (lx, ly) of the Miyoo's screen.
+    constexpr int screen_bx(int lx) { return sb::CONTROLS_SCREEN_X + lx - 120; }
+    constexpr int screen_by(int ly) { return sb::CONTROLS_SCREEN_Y + ly - 80; }
+
+    void fishing_game::pages_open()
+    {
+        _hud_before_pages = _hud_visible;
+        set_hud_visible(false);
+
+        // Sprite budget: the pages (with their text) take ~45 sprites, so the game frees what it can make again
+        // in pages_close(): the fish and obstacles, the line, the reel bar and the HUD text.
+        drop_world_sprites();
+        _line.clear();
+        _bar.clear();
+        _green.clear();
+        _score_label.clear();
+        _hint_label.clear();
+        _banner_label.clear();
+        _banner_timer = 0;
+
+        for(bn::sprite_ptr* s : { &_player, &_rod, &_bobber, &_hook, &_bang, &_splash, &_sparkle, &_trophy,
+                                  &_bucket })
+        {
+            s->set_visible(false);
+        }
+
+        for(smoke_puff& p : _smoke)
+        {
+            p.sprite.set_visible(false);
+        }
+
+        for(bn::sprite_ptr& b : _bubbles)
+        {
+            b.set_visible(false);
+        }
+
+        // The pages' own sprites, on the pond (camera), at (priority, z) pairs the game already uses.
+        auto make = [this](const bn::sprite_item& item, int z) {
+            bn::sprite_ptr s = item.create_sprite(0, 0);
+            s.set_camera(_camera);
+            s.set_bg_priority(2);
+            s.set_z_order(z);
+            s.set_visible(false);
+            return s;
+        };
+
+        _p_hook = make(bn::sprite_items::fishing_hook, Z_TACKLE);
+        _p_bang = make(bn::sprite_items::fishing_bang, Z_FRONT);
+        _p_fish = make(bn::sprite_items::fishing_salmon, Z_FISH);
+        _p_big = make(bn::sprite_items::fishing_legend, Z_FISH);
+        _p_sparkle = make(bn::sprite_items::fishing_sparkle, Z_FRONT);
+        _p_junk = make(bn::sprite_items::fishing_boot, Z_BACK);
+
+        for(int i = 0; i < 4; ++i)
+        {
+            _p_line.push_back(make(bn::sprite_items::fishing_line, Z_TACKLE));
+        }
+
+        for(int i = 0; i < _p_obstacles.max_size(); ++i)
+        {
+            _p_obstacles.push_back(make(bn::sprite_items::fishing_rock, Z_BACK));
+        }
+
+        // The little reel bar (no camera: it's on the Miyoo's screen like the game's HUD on the real one).
+        for(int i = 0; i < 2; ++i)
+        {
+            bn::sprite_ptr s = bn::sprite_items::fishing_bar.create_sprite(screen_bx(4 + 16 + i * 32), screen_by(8),
+                                                                          i == 0 ? 0 : 2);
+            s.set_bg_priority(2);
+            s.set_z_order(Z_FISH);
+            s.set_visible(false);
+            _p_bar.push_back(s);
+        }
+
+        for(int i = 0; i < 2; ++i)
+        {
+            bn::sprite_ptr s = bn::sprite_items::fishing_zone.create_sprite(0, screen_by(8));
+            s.set_bg_priority(2);
+            s.set_z_order(Z_TACKLE);
+            s.set_visible(false);
+            _p_bar.push_back(s);
+        }
+
+        _p_marker = bn::sprite_items::fishing_marker.create_sprite(0, screen_by(8));
+        _p_marker->set_bg_priority(2);
+        _p_marker->set_z_order(Z_FRONT);
+        _p_marker->set_visible(false);
+        _p_text_shown = nullptr;
+    }
+
+    void fishing_game::pages_close()
+    {
+        _p_hook.reset();
+        _p_bang.reset();
+        _p_fish.reset();
+        _p_big.reset();
+        _p_sparkle.reset();
+        _p_junk.reset();
+        _p_marker.reset();
+        _p_obstacles.clear();
+        _p_line.clear();
+        _p_bar.clear();
+        _p_text.clear();
+        _p_text_shown = nullptr;
+
+        // The game exactly as it was.
+        _camera.set_position(0, _cam_py);
+        create_line();
+        create_bar();
+        _shown_score = -1;
+        _shown_hint = "-";      // (no hint is ever "-": the hint label is made again)
+        update_hud_text();
+        _player.set_visible(true);
+        _bucket.set_visible(true);
+
+        for(smoke_puff& p : _smoke)
+        {
+            p.sprite.set_visible(p.age >= 0 && p.age < 110 && _cam_py < 60);
+        }
+
+        show_world();
+        draw();
+        set_hud_visible(_hud_before_pages);
+    }
+
+    // The pages' scenes. Times are frames; each page loops.
+    sb::controls_state fishing_game::pages_frame(int page, int t)
+    {
+        sb::controls_state state;
+        const int view_x = PAGE_VIEW[page][0];
+        const int view_py = PAGE_VIEW[page][1];
+        _camera.set_position(view_x + 107, view_py - 28);   // pond (view_x, view_py) at the Miyoo screen's corner
+
+        for(bn::sprite_ptr* s : { &*_p_hook, &*_p_bang, &*_p_fish, &*_p_big, &*_p_sparkle, &*_p_junk, &*_p_marker })
+        {
+            s->set_visible(false);
+            s->remove_affine_mat();
+        }
+
+        for(bn::sprite_ptr& s : _p_obstacles)
+        {
+            s.set_visible(false);
+        }
+
+        for(bn::sprite_ptr& s : _p_line)
+        {
+            s.set_visible(false);
+        }
+
+        for(bn::sprite_ptr& s : _p_bar)
+        {
+            s.set_visible(false);
+        }
+
+        const char* text = nullptr;
+        sb::text_color text_color = sb::text_color::WHITE;
+
+        // The line from the top of the view down to the hook at (hx, hpy).
+        auto line_to = [this, view_py](int hx, int hpy) {
+            int y = view_py - 8;
+            int i = 0;
+
+            while(y < hpy && i < _p_line.size())
+            {
+                int yy = bn::min(y, hpy - LINE_PIECE);
+                place_line(_p_line[i++], hx, yy, 0);
+                y += LINE_PIECE;
+            }
+        };
+
+        auto obstacle = [this](int i, const bn::sprite_item& item, int frame, bn::fixed x, int py) {
+            bn::sprite_ptr& s = _p_obstacles[i];
+            s.set_item(item, frame);
+            s.set_position(x, py - 80);
+            s.set_visible(true);
+        };
+
+        auto show = [](bn::optional<bn::sprite_ptr>& s, bn::fixed x, bn::fixed py) {
+            s->set_position(x, py - 80);
+            s->set_visible(true);
+        };
+
+        switch(page)
+        {
+        case PAGE_DOWN:
+        {
+            // The hook sinks into the rocks, steers to the gap and passes; then it stops (A) to let a drifting
+            // branch go by, and sinks on.
+            int k = t % 240;
+            obstacle(0, bn::sprite_items::fishing_rock, 0, -56, 492);
+            obstacle(1, bn::sprite_items::fishing_rock, 1, -6, 492);
+            bn::fixed log_x = bn::fixed(-120) + bn::fixed(0.9) * k;
+            obstacle(2, bn::sprite_items::fishing_log, 0, log_x, 520);
+            bn::fixed hx = -44;
+            bn::fixed hpy;
+
+            if(k < 12)
+            {
+                state.pressed = sb::KEY_A;      // drop the line
+            }
+
+            if(k >= 14 && k < 32)
+            {
+                hx = -44 + bn::fixed(k - 14);   // steer right, into the gap
+                state.dpad = 1;
+            }
+            else if(k >= 32)
+            {
+                hx = -26;
+            }
+
+            if(k < 92)
+            {
+                hpy = 456 + bn::fixed(k) * bn::fixed(0.55);
+            }
+            else if(k < 150)
+            {
+                hpy = 456 + bn::fixed(92) * bn::fixed(0.55);      // stopped: the branch goes by under the hook
+
+                if(k < 100)
+                {
+                    state.pressed = sb::KEY_A;
+                }
+            }
+            else
+            {
+                hpy = 456 + bn::fixed(92) * bn::fixed(0.55) + bn::fixed(k - 150) * bn::fixed(0.6);
+
+                if(k < 158)
+                {
+                    state.pressed = sb::KEY_A;
+                }
+            }
+
+            show(_p_hook, hx + 1, hpy + 4);
+            line_to(hx.integer(), hpy.integer());
+            break;
+        }
+
+        case PAGE_LOOK:
+        {
+            // Three short scenes: an obstacle (a snag), a fish (a bite), junk (an old boot, 0 points).
+            int scene = (t / 130) % 3;
+            int k = t % 130;
+            bn::fixed hx = -30;
+            bn::fixed hpy = 690 + bn::fixed(bn::min(k, 60)) * bn::fixed(0.5);
+
+            if(scene == 0)
+            {
+                // A net drifts into the hook: snag, the hook shakes.
+                bn::fixed net_x = bn::fixed(-100) + bn::fixed(k) * bn::fixed(0.7);
+                obstacle(0, bn::sprite_items::fishing_net, (k / 24) % 2, net_x, 724);
+                bool snagged = net_x >= hx - 14;
+
+                if(snagged)
+                {
+                    net_x = hx - 14;
+                    obstacle(0, bn::sprite_items::fishing_net, (k / 24) % 2, net_x, 724);
+                    hx += (k / 2) % 2;
+                    text = "Snag!";
+                    text_color = sb::text_color::RED;
+                }
+
+                obstacle(1, bn::sprite_items::fishing_rock, 1, -2, 742);
+            }
+            else if(scene == 1)
+            {
+                // Stop (A), a salmon swims over and bites.
+                if(k >= 56 && k < 62)
+                {
+                    state.pressed = sb::KEY_A;
+                }
+
+                bn::fixed fish_x = bn::min(bn::fixed(-110) + bn::fixed(bn::max(0, k - 60)) * bn::fixed(1.5), hx - 13);
+                _p_fish->set_item(bn::sprite_items::fishing_salmon, (k / 10) % 2);
+                show(_p_fish, fish_x, hpy + 5);
+
+                if(fish_x >= hx - 13)
+                {
+                    show(_p_bang, hx + 12, hpy - 14);
+                    _p_bang->set_tiles(bn::sprite_items::fishing_bang.tiles_item(), (k / 6) % 2);
+                    text = "Fish on!";
+                    text_color = sb::text_color::GREEN;
+                }
+            }
+            else
+            {
+                // The hook sinks onto an old boot: it comes up for 0 points.
+                bn::fixed boot_py = 722;
+
+                if(hpy + 4 >= boot_py - 5)
+                {
+                    hpy = bn::fixed(712) - bn::fixed(bn::max(0, k - 70)) * bn::fixed(1.2);
+                    boot_py = hpy + 9;
+                    text = "Junk: 0";
+                    text_color = sb::text_color::YELLOW;
+                }
+
+                show(_p_junk, hx + 1, boot_py);
+                _p_junk->set_tiles(bn::sprite_items::fishing_boot.tiles_item(), (k / 40) % 2);
+            }
+
+            show(_p_hook, hx + 1, hpy + 4);
+            line_to(hx.integer(), hpy.integer());
+            break;
+        }
+
+        case PAGE_REEL:
+        {
+            // The bar at the top of the screen: A in the green and the perch comes up a step; one miss and it
+            // slips down a little.
+            constexpr int GREEN_W = 16;
+            constexpr int GREENS[] = { 6, 28, 12, 26 };
+            constexpr int PRESS_AT[] = { 14, 8, 20, 34 };      // the 2nd press misses
+            int k = t % 280;
+            int step = bn::min(k / 70, 3);
+            int kk = k % 70;
+            // The marker sweeps (bouncing off the left end) to where A is pressed at kk 40, and stays there.
+            int m = bn::abs(PRESS_AT[step] - bn::max(0, 40 - kk) * 6 / 5);
+            int green = GREENS[step];
+            bool pressed = kk >= 40 && kk < 46;
+
+            if(pressed)
+            {
+                state.pressed = sb::KEY_A;
+            }
+
+            int hits = 0;
+            bool missed = false;
+
+            for(int s = 0; s <= step; ++s)
+            {
+                bool done = s < step || kk >= 40;
+                bool hit = PRESS_AT[s] >= GREENS[s] && PRESS_AT[s] <= GREENS[s] + GREEN_W;
+
+                if(done)
+                {
+                    hits += hit;
+                    missed = ! hit && s == step;
+                }
+            }
+
+            for(int i = 0; i < 2; ++i)
+            {
+                _p_bar[i].set_visible(true);
+                _p_bar[2 + i].set_position(screen_bx(4 + 8 + green + i * 8 + 4), screen_by(8));
+                _p_bar[2 + i].set_tiles(bn::sprite_items::fishing_zone.tiles_item(),
+                                        m >= green && m <= green + GREEN_W ? 1 : 0);
+                _p_bar[2 + i].set_visible(true);
+            }
+
+            _p_marker->set_position(screen_bx(4 + 8 + m), screen_by(8));
+            _p_marker->set_visible(true);
+
+            // The perch on the hook, hanging mouth up, a step higher per hit.
+            bn::fixed hx = -30;
+            bn::fixed hpy = 312 - hits * 8 + (missed ? 4 : 0);
+            _p_fish->set_item(bn::sprite_items::fishing_perch, (t / 4) % 2);
+            show(_p_fish, hx + 1, hpy + 5 + FISH_TYPES[PERCH].mouth);
+            _p_fish->set_rotation_angle((t / 5) % 4 == 0 ? 80 : (t / 5) % 4 == 2 ? 100 : 90);
+            show(_p_hook, hx + 1, hpy + 4);
+            line_to(hx.integer(), hpy.integer());
+
+            if(kk >= 40)
+            {
+                text = missed ? "Miss!" : "Hit!";
+                text_color = missed ? sb::text_color::RED : sb::text_color::GREEN;
+            }
+
+            break;
+        }
+
+        default:
+        {
+            // Old Frostjaw on the floor, sparkling; Start pauses.
+            int k = t % 120;
+            int swim = (t / 2) % 120;
+            bn::fixed lx = -60 + (swim < 60 ? swim : 120 - swim) / 2;
+            _p_big->set_tiles(bn::sprite_items::fishing_legend.tiles_item(), (t / 12) % 2);
+            _p_big->set_horizontal_flip(swim >= 60);
+            show(_p_big, lx, LEGEND_PY);
+            int s = (t / 16) % 3;
+            show(_p_sparkle, lx + (s == 0 ? -20 : s == 1 ? 18 : 0), LEGEND_PY + (s == 0 ? -8 : s == 1 ? -4 : 8));
+            _p_sparkle->set_tiles(bn::sprite_items::fishing_sparkle.tiles_item(), (t / 5) % 2);
+            show(_p_hook, -40 + 1, 960 + 4);
+            line_to(-40, 960);
+
+            if(k >= 50 && k < 60)
+            {
+                state.pressed = sb::KEY_START;
+            }
+
+            if(k >= 56)
+            {
+                text = "Paused";
+            }
+            break;
+        }
+        }
+
+#ifdef SB_DEV
+        if(t == 2)
+        {
+            BN_LOG("fishing: how-to page ", page, " sprites ", bn::sprites::used_items_count(), "/128");
+        }
+#endif
+
+        // One short line of text at the top of the Miyoo's screen (made again only when it changes).
+        if(text != _p_text_shown)
+        {
+            _p_text_shown = text;
+
+            if(text)
+            {
+                int y = page == PAGE_REEL ? screen_by(46) : screen_by(8);
+                _p_text.set(screen_bx(sb::CONTROLS_SCREEN_W / 2), y, text, text_color, sb::align::CENTER);
+            }
+            else
+            {
+                _p_text.clear();
+            }
+        }
+
+        return state;
+    }
+
+    class fishing_controls : public sb::controls_animation
+    {
+
+    public:
+        explicit fishing_controls(fishing_game& game) :
+            _game(game)
+        {
+        }
+
+        void open() override
+        {
+            _game.pages_open();
+        }
+
+        sb::controls_state frame(int page, int t) override
+        {
+            return _game.pages_frame(page, t);
+        }
+
+        void close() override
+        {
+            _game.pages_close();
+        }
+
+    private:
+        fishing_game& _game;
+    };
+
     // The result box. Returns true to fish again.
-    bool show_results(const fishing_game& game)
+    [[maybe_unused]] bool show_results(const fishing_game& game)
     {
         // The record first, then the ornament: award_ornament() saves the tier and then waits on its banner, so a
         // power-off during the banner must not lose the record. (The banner plays the jingle: then we don't.)
@@ -2539,7 +3250,7 @@ namespace
 
         // Everything fits in the box (rows 0..13) so the menu below (rows 14..19) doesn't cover it.
         sb::panel(3, 0, 24, 14);
-        sb::label title, result, detail, bonus, deepest, best, record_label;
+        sb::label title, result, detail, casts, deepest, best, record_label;
         title.set(0, -71, game.legend_landed() ? "Old Frostjaw landed!" : "Out of bait!", sb::text_color::BLUE,
                   sb::align::CENTER);
 
@@ -2548,15 +3259,17 @@ namespace
         result.set(0, -56, text, sb::text_color::DARK, sb::align::CENTER);
         detail.set(0, -42, game.detail(), sb::text_color::DARK, sb::align::CENTER);
 
-        if(game.bonus() > 0)
-        {
-            bn::string<40> line("Bait left bonus: +");
-            line.append(sb::to_text(game.bonus()));
-            bonus.set(0, -28, line, sb::text_color::GREEN, sb::align::CENTER);
-        }
+        // What the 6 casts brought up.
+        bn::string<40> line("Fish ");
+        line.append(sb::to_text(game.catches()));
+        line.append("  Junk ");
+        line.append(sb::to_text(game.junk()));
+        line.append("  Lost ");
+        line.append(sb::to_text(game.lost()));
+        casts.set(0, -28, line, sb::text_color::DARK, sb::align::CENTER);
 
         bn::string<40> deep("Deepest: ");
-        deep.append(ZONES[game.deepest_zone()].name);
+        deep.append(ZONE_NAMES[game.deepest_zone()]);
         deepest.set(0, -14, deep, sb::text_color::DARK, sb::align::CENTER);
 
         bn::string<48> best_text("Best: ");
@@ -2587,7 +3300,7 @@ namespace
 }
 
 // The best record on the map, the intro and the high score list (sb_games.h: game_info::best_text):
-// "420 by Adam" (compact: "420  Adam").
+// "420 by Adam" (compact: "420  Adam"). Ice Fishing has no levels, so no level name.
 bn::string<40> sb::fishing_best_text(bool compact)
 {
     bn::string<40> text;
@@ -2605,35 +3318,11 @@ bn::string<40> sb::fishing_best_text(bool compact)
 
 void sb::fishing_run()
 {
-    // Shown on the start screen (scroll with Up/Down) and in the pause menu. '#' = heading.
-    static constexpr bn::string_view howto[] = {
-        "#Way down",
-        "A drops the line. The hook",
-        "sinks by itself: < > steer,",
-        "_ sinks faster, B reels in.",
-        "A stops it: wait for a bite.",
-        "",
-        "#Way up",
-        "Press A when the marker is",
-        "in the green! Deeper fish",
-        "are harder to reel in.",
-        "",
-        "#Bait",
-        "You have 5 bait. Snagging",
-        "rocks, reeds or critters,",
-        "or losing a fish costs 1.",
-        "Junk costs none (0 points).",
-        "",
-        "#Go deeper",
-        "Each zone has only a few",
-        "fish. Deeper = bigger!",
-        "Old Frostjaw waits at the",
-        "very bottom: land him and",
-        "every bait left is +50.",
-    };
-
     {
-        fishing_game game;
+        // On the heap (EWRAM): the pond's ~100 obstacles don't belong on the small stack.
+        bn::unique_ptr<fishing_game> game_ptr = bn::make_unique<fishing_game>();
+        fishing_game& game = *game_ptr;
+        fishing_controls controls(game);
         play_music(bn::music_items::fishing_song);
 
         if(bn::bg_palettes::fade_intensity() > 0)
@@ -2643,7 +3332,7 @@ void sb::fishing_run()
 
         game.set_hud_visible(false);
 
-        if(game_intro(GAME_FISHING, howto))
+        if(game_intro_pages(GAME_FISHING, CONTROLS_PAGES, controls))
         {
             bool first = true;
 
@@ -2708,6 +3397,7 @@ void sb::fishing_run()
             }
         }
 
+        set_controls_pages({}, nullptr);    // the pause menu forgets the pages before the game goes
         game.set_hud_visible(false);
         fade_out();
     }

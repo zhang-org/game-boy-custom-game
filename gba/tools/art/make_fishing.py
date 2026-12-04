@@ -2,25 +2,34 @@
 
     python3 tools/art/make_fishing.py [preview_dir]
 
-Background (256x256, only the top-left 240x160 is on screen):
-  fishing_bg       frozen pond in cross-section: winter sky, far shore with pines and a cabin,
-                   the ice with a fishing hole, layered water, reeds and rocks on the bottom.
+Background (256x1024 big map; x 240..255 never shows):
+  fishing_bg       the whole pond in cross-section: winter sky, far shore with pines and a cabin, the ice
+                   with the fishing hole, then 5 zones of darker and darker water (Shallows, Reeds, Rocks,
+                   Dark Water, Abyss) and the abyss floor. The decorations on it never snag the hook.
 Sprites (all face RIGHT; flip them in code to face left):
-  fishing_rod      32x32, 3 frames: 0 held out, 1 raised (charging a cast), 2 bent (fish on).
-                   The hand is at pixel (3, 27); the tip is listed in ROD_TIPS below.
-  fishing_line     8x8, a 1px vertical line in column 0 (stacked to draw the fishing line).
+  fishing_rod      32x32, 3 frames: 0 held out, 1 raised, 2 bent (fish on). Tips in ROD_TIPS below.
+  fishing_line     16x16, 16 frames: a 1px line from (0, 0) to (k, 15) (stacked along the line).
   fishing_bobber   8x8, 2 frames: 0 floating, 1 dipped (bite).
   fishing_hook     8x8, hook with a worm; the line ties on at pixel (3, 0).
   fishing_bang     16x16 "!" speech bubble, 2 frames (wobble).
-  fishing_meter    16x32 cast power meter, 13 frames (0 = empty .. 12 = full).
   fishing_bar      32x16 reel bar pieces, 3 frames: 0 left end, 1 middle, 2 right end.
   fishing_zone     8x16 green "hit" zone piece, 2 frames: 0 normal, 1 glowing (marker inside).
   fishing_marker   8x16 sweeping marker.
   fishing_splash   16x16 splash, 3 frames.
-  fishing_sparkle  8x8 twinkle, 2 frames (golden carp, catches).
+  fishing_sparkle  8x8 twinkle, 2 frames.
   fishing_bubble   8x8 small air bubble.
-  fishing_<fish>   32x16 fish, 2 swim frames each: minnow, perch, trout, salmon, carp, boot.
-                   The mouth is at the x listed in FISH_MOUTH (y = 8).
+  fishing_smoke    16x16 chimney smoke puff, 3 frames.
+  fishing_bucket   16x16 the catch piling up in the bucket, 6 frames.
+  Fish (only ever caught, never obstacles):
+  fishing_<fish>   32x16, 2 swim frames each: minnow, perch, trout, salmon, carp. The mouth is at the x
+                   listed in FISH_MOUTH (y = 8).
+  fishing_legend   64x32 Old Frostjaw, 2 frames.
+  Obstacles (snag the hook; never alive, so they can't be mistaken for fish):
+  fishing_ice      32x16 drifting ice, 2 variants. fishing_reed 32x64 reeds, 2 frames (sway).
+  fishing_rock     32x32 boulder, 2 variants. fishing_log 32x16 sunken branch.
+  fishing_net      32x16 old torn net with floats, 2 frames. fishing_tangle 16x16 lost line and lure, 2 frames.
+  Junk (hooked and brought up for 0 points): fishing_can 16x16, fishing_boot 32x16.
+  HUD: fishing_bait (8x8, worm / empty hook), fishing_gauge (8x32 x4), fishing_gauge_mark, fishing_dots.
 """
 import os
 import struct
@@ -811,29 +820,6 @@ def make_fish(kind, phase):
     return c
 
 
-def make_pike(phase):
-    """The hungry pike: a long green fish with yellow spots and a duckbill snout full of teeth, 64x32
-    (the fish is in rows 8..23). Faces right like the others; phase 1 = tail wagged."""
-    c = Canvas(64, 32)
-    back, side, belly = rgb("#406820"), rgb("#68a030"), rgb("#f0f0b0")
-    x0, x1, h = 12, 56, 11
-    tail(c, x0 + 1, 16, 9, back, phase)
-    fish_body(c, x0, x1, h, back, side, belly, cy=16)
-    for x in range(x1 - 7, x1 + 4):          # long flat snout
-        c.set(x, 15, side)
-        c.set(x, 16, belly)
-    for x in range(x0 + 8, x1 - 8, 5):       # yellow spots
-        c.set(x, 14 + (x // 5) % 2, rgb("#c8d040"))
-        c.set(x + 1, 14 + (x // 5) % 2, rgb("#c8d040"))
-    for x in range(x0 + 18, x0 + 25):        # dorsal fin set far back
-        c.set(x, 10 - (1 if x < x0 + 22 else 0), back)
-    outline_all(c)
-    for x in range(x1 - 6, x1 + 3, 2):       # teeth
-        c.set(x, 17, WHITE)
-    eye(c, x1 - 9, 13)
-    return c
-
-
 def make_ice_chunk(variant):
     """A slab of broken ice drifting just under the ice, 32x16."""
     c = Canvas(32, 16)
@@ -901,13 +887,14 @@ CAN_RED, CAN_GREY = rgb("#d84040"), rgb("#b8c0c8")
 
 
 def make_line_slopes():
-    """Fishing line pieces, 8x8: frame k is a 1px line from (0, 0) to (k, 7). Flipped in code for lines that
-    lean left. Stacked along the line from the hole to the hook."""
+    """Fishing line pieces, 16x16: frame k is a 1px line from (0, 0) to (k, 15). Flipped in code for lines that
+    lean left. Stacked along the line from the rod tip and the hole to the hook (16 rows per piece, so the
+    longest line on screen takes about 12 sprites)."""
     frames = []
-    for k in range(8):
-        c = Canvas(8, 8)
-        for y in range(8):
-            c.set(round(k * y / 7), y, LINE)
+    for k in range(16):
+        c = Canvas(16, 16)
+        for y in range(16):
+            c.set(round(k * y / 15), y, LINE)
         frames.append(c)
     return stack(frames)
 
@@ -1005,72 +992,52 @@ def make_can():
     return c
 
 
-CRAY, CRAY_D, CRAY_L = rgb("#d86830"), rgb("#984020"), rgb("#f0a060")
-EEL, EEL_D, EEL_L = rgb("#586838"), rgb("#384820"), rgb("#98a868")
-ANG, ANG_D, LURE, LURE_L, TOOTH = rgb("#7c6c98"), rgb("#54446c"), rgb("#f8e858"), rgb("#f8f8c0"), rgb("#e8e8d8")
+NET_C, NET_D, LURE_C = CAN_GREY, LOG_DK, rgb("#f8d040")
 
 
-def make_crayfish(phase):
-    """A crayfish scuttling backwards, 16x16, faces right (claws at the right), 2 frames."""
-    c = Canvas(16, 16)
-    c.ascii(1, 5 + phase, [
-        "...........c.c",
-        "..ttt.....cCcC",
-        ".tbbbbbbbb.cc.",
-        "tbbBbBbBbbbb..",
-        ".tbbbbbbbb.cc.",
-        "..l.l.l.l.cCcC",
-        ".l.l.l.l...c.c",
-    ], {"t": CRAY_D, "b": CRAY, "B": CRAY_D, "c": CRAY, "C": CRAY_L, "l": CRAY_D})
-    outline_all(c)
-    c.set(12, 8 + phase, OUTLINE)
-    return c
-
-
-def make_eel(phase):
-    """An eel darting through the dark water, 32x16, faces right, 2 frames (the body waves)."""
-    import math
+def make_net(phase):
+    """An old torn fishing net drifting in the current (an obstacle: it snags the hook), 32x16, 2 frames (the
+    mesh sways). A rope with red and white floats along the top, the mesh hanging below it, about 28x11."""
     c = Canvas(32, 16)
-    for x in range(2, 29):
-        y = 8 + int(round(2 * math.sin(x / 4.0 + phase * math.pi)))
-        thick = 2 if x > 6 else 1
-        for dy in range(-thick, thick + 1):
-            c.set(x, y + dy, EEL_D if dy < 0 else EEL_L if dy == thick else EEL)
-    # head
-    hy = 8 + int(round(2 * math.sin(28 / 4.0 + phase * math.pi)))
-    c.rect(26, hy - 2, 4, 5, EEL)
-    c.set(29, hy + 1, EEL_D)
+    top = 3
+    for x in range(2, 30):
+        c.set(x, top, NET_D)
+        c.set(x, top + 1, NET_D)
+    # floats on the rope
+    for i, x in enumerate((4, 11, 19, 26)):
+        c.rect(x - 1, top - 2, 3, 4, CAN_RED if i % 2 == 0 else WHITE)
     outline_all(c)
-    c.set(27, hy - 1, LURE)
+    # the mesh (no outline, so it stays see-through): diamonds 6 px wide, the bottom edge sagging and torn
+    for x in range(3, 29):
+        sag = 2 if 9 < x < 22 else 1 if 6 < x < 26 else 0
+        bottom = 12 + sag - (2 if x in (8, 9, 20) else 0)
+        for y in range(top + 2, bottom + 1):
+            shift = phase * ((y - top) // 3)
+            if (x + y + shift) % 6 == 0 or (x - y + shift) % 6 == 0:
+                c.set(x, y, NET_C)
     return c
 
 
-def make_angler(phase):
-    """An anglerfish of the abyss with a glowing lure, 32x32, faces right, 2 frames (the lure glows)."""
-    c = Canvas(32, 32)
-    c.ellipse(14, 18, 10, 8, ANG)
-    for y in range(10, 27):
-        for x in range(4, 25):
-            if c.get(x, y) == ANG and y > 21:
-                c.set(x, y, ANG_D)
-    tail(c, 5, 18, 5, ANG_D, phase)
-    # wide mouth with teeth
-    for x in range(17, 25):
-        c.set(x, 20, OUTLINE)
-    for x in range(18, 25, 2):
-        c.set(x, 19, TOOTH)
-        c.set(x + 1, 21, TOOTH)
-    outline_all(c)
-    eye(c, 19, 15)
-    # the lure on its stalk
-    pts = [(14, 10), (15, 8), (17, 6), (20, 5), (23, 5), (25, 6)]
-    for x, y in pts:
-        c.set(x, y, ANG_D)
-    glow = LURE_L if phase else LURE
-    c.ellipse(26.5, 8.5, 1.8, 1.8, glow)
-    if phase:
-        for x, y in ((26, 4), (30, 8), (26, 12), (23, 9)):
-            c.set(x, y, LURE)
+def make_tangle(phase):
+    """A tangle of lost fishing line with an old lure caught in it (an obstacle), 16x16, 2 frames (it turns
+    over as it drifts). The loops fill about 12x10 around the middle."""
+    import math
+    c = Canvas(16, 16)
+    loops = ((8, 8, 5, 3.5, 0.0), (7, 7, 3, 4.5, 0.7), (9, 9, 4.5, 2.5, 1.9))
+    for (cx, cy, rx, ry, rot) in loops:
+        rot += phase * 0.9
+        for i in range(48):
+            a = i * 2 * math.pi / 48
+            x = rx * math.cos(a)
+            y = ry * math.sin(a)
+            xr = cx + x * math.cos(rot) - y * math.sin(rot)
+            yr = cy + x * math.sin(rot) + y * math.cos(rot)
+            c.set(int(round(xr)), int(round(yr)), WHITE if i % 12 < 9 else CAN_GREY)
+    # the lure: a little yellow and red spoon with a hook
+    lx, ly = (11, 5) if phase == 0 else (4, 10)
+    c.rect(lx, ly, 2, 3, LURE_C)
+    c.set(lx, ly + 2, CAN_RED)
+    c.set(lx + 2, ly + 3, CAN_GREY)
     return c
 
 
@@ -1186,8 +1153,7 @@ FISH_PALETTE = {"minnow": PAL_FISH_A, "trout": PAL_FISH_A, "salmon": PAL_FISH_A,
 
 
 PAL_NATURE = [OUTLINE, WHITE, ROCK_C, ROCK_LT, ROCK_DK, MOSS, REED_C, REED_DK, CATTAIL, LOG_C, LOG_DK, LOG_LT,
-              CAN_RED, CAN_GREY]
-PAL_CRITTER = [OUTLINE, WHITE, CRAY, CRAY_D, CRAY_L, EEL, EEL_D, EEL_L, ANG, ANG_D, LURE, LURE_L, TOOTH]
+              CAN_RED, CAN_GREY, LURE_C]
 PAL_LEGEND = [OUTLINE, WHITE, LEG_S, LEG_SD, LEG_I, LEG_ID, LEG_B, LEG_G, LEG_GD]
 PAL_HUD = [OUTLINE, WHITE] + HUD_ZONE + [HUD_Y, HUD_YD, HUD_GREY, HUD_DARK, rgb("#f088a0"), rgb("#c05070")]
 
@@ -1243,7 +1209,7 @@ def main():
 
     sprites = {
         "fishing_rod": (make_rod(), 32, PAL_TACKLE),
-        "fishing_line": (make_line_slopes(), 8, PAL_TACKLE),
+        "fishing_line": (make_line_slopes(), 16, PAL_TACKLE),
         "fishing_bobber": (make_bobber(), 8, PAL_TACKLE),
         "fishing_hook": (make_hook(), 8, PAL_TACKLE),
         "fishing_bang": (make_bang(), 16, PAL_TACKLE),
@@ -1256,7 +1222,6 @@ def main():
     }
     for kind in FISH_KINDS:
         sprites["fishing_" + kind] = (stack([make_fish(kind, 0), make_fish(kind, 1)]), 16, FISH_PALETTE[kind])
-    sprites["fishing_pike"] = (stack([make_pike(0), make_pike(1)]), 32, PAL_FISH_B)
     sprites["fishing_ice"] = (stack([make_ice_chunk(0), make_ice_chunk(1)]), 16, PAL_TACKLE)
     sprites["fishing_bucket"] = (make_bucket_fill(), 16, PAL_FISH_A)
     sprites["fishing_smoke"] = (make_smoke(), 16, PAL_TACKLE)
@@ -1264,9 +1229,8 @@ def main():
     sprites["fishing_reed"] = (make_reed(), 64, PAL_NATURE)
     sprites["fishing_log"] = (make_log(), 16, PAL_NATURE)
     sprites["fishing_can"] = (make_can(), 16, PAL_NATURE)
-    sprites["fishing_crayfish"] = (stack([make_crayfish(0), make_crayfish(1)]), 16, PAL_CRITTER)
-    sprites["fishing_eel"] = (stack([make_eel(0), make_eel(1)]), 16, PAL_CRITTER)
-    sprites["fishing_angler"] = (stack([make_angler(0), make_angler(1)]), 32, PAL_CRITTER)
+    sprites["fishing_net"] = (stack([make_net(0), make_net(1)]), 16, PAL_NATURE)
+    sprites["fishing_tangle"] = (stack([make_tangle(0), make_tangle(1)]), 16, PAL_NATURE)
     sprites["fishing_legend"] = (stack([make_legend(0), make_legend(1)]), 32, PAL_LEGEND)
     sprites["fishing_bait"] = (make_bait(), 8, PAL_HUD)
     sprites["fishing_gauge"] = (make_gauge(), 32, PAL_HUD)
@@ -1288,12 +1252,12 @@ def main():
         pond.blit(frame_of(sprites["fishing_rod"][0], 32, 0), STOOL_X + 8, ICE_TOP - 38)
         for name, fh, fr, x, y in (("fishing_ice", 16, 0, 140, 90), ("fishing_minnow", 16, 0, 90, 180),
                                    ("fishing_can", 16, 0, 170, 230), ("fishing_reed", 64, 0, 60, 320),
-                                   ("fishing_reed", 64, 1, 150, 380), ("fishing_pike", 32, 0, 100, 420),
+                                   ("fishing_reed", 64, 1, 150, 380), ("fishing_log", 16, 0, 100, 420),
                                    ("fishing_perch", 16, 0, 40, 300), ("fishing_rock", 32, 0, 80, 500),
-                                   ("fishing_rock", 32, 1, 160, 580), ("fishing_crayfish", 16, 0, 120, 540),
+                                   ("fishing_rock", 32, 1, 160, 580), ("fishing_tangle", 16, 0, 120, 540),
                                    ("fishing_trout", 16, 0, 40, 620), ("fishing_log", 16, 0, 70, 700),
-                                   ("fishing_eel", 16, 0, 150, 760), ("fishing_salmon", 16, 0, 60, 800),
-                                   ("fishing_boot", 16, 0, 180, 720), ("fishing_angler", 32, 1, 150, 880),
+                                   ("fishing_net", 16, 0, 150, 760), ("fishing_salmon", 16, 0, 60, 800),
+                                   ("fishing_boot", 16, 0, 180, 720), ("fishing_net", 16, 1, 150, 880),
                                    ("fishing_carp", 16, 0, 60, 920), ("fishing_legend", 32, 0, 100, 962)):
             pond.blit(frame_of(sprites[name][0], fh, fr), x, y)
         for i in range(4):
