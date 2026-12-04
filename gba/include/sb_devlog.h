@@ -38,6 +38,8 @@
 //              at 15-16/16 normally, so this is a warning).
 //   sprites    "CHECK WARN sprites <scene> <n>/128" when 120+ sprites are in use (once per scene).
 //   draw_order two overlapping people drawn the wrong way round (check_draw_order(), called by the map).
+//              With different BG priorities (one behind the top layer) it's "CHECK WARN draw_order_gap": the
+//              known, accepted gap from #52, not a bug.
 //
 // Extra dev flags (with -DSB_DEV): -DSB_DEVLOG_VERBOSE forces verbose mode on (STAT lines: per-scene peaks when
 // a scene changes, each dropped frame, leak checks that passed) without the dev menu; -DSB_DEVLOG_SELFTEST makes
