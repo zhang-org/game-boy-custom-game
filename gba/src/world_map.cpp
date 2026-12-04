@@ -622,23 +622,46 @@ namespace sb
         int g_dev_high_scores_opened = 0;     // dev ROM: the auto tour checks that its HIGH_SCORES step got here
 #endif
 
+        // Drops the holder's name from a compact record ("Med Clear 23.5s  Charly" -> "Med Clear 23.5s"), for
+        // where even the compact record is too wide.
+        void drop_holder_name(bn::string<40>& compact_record)
+        {
+            for(int c = compact_record.size() - 2; c > 0; --c)
+            {
+                if(compact_record[c] == ' ' && compact_record[c + 1] == ' ')
+                {
+                    compact_record.resize(c);
+                    return;
+                }
+            }
+        }
+
         void show_high_scores()
         {
             SB_DEV_ONLY(++g_dev_high_scores_opened;)
-            // The full screen width: the longest game name and the longest records ("Easy 99f 99.9s  Alyssa")
-            // only just fit side by side (anything wider drops the name below). SB_TEST_LONG_RECORDS shows them.
+            // The full screen width: the longest game name next to the widest realistic record ("Show Jumping",
+            // "Easy Clear 99.9s  Alyssa", 224 px) only just fits, 4 px apart (anything wider drops the name).
+            // SB_TEST_LONG_RECORDS=0 shows that one.
             constexpr int x = 0, y = 1, w = 30, h = 18;
-            constexpr int left_x = -110, right_x = 110, gap = 8;
+            constexpr int left_x = -114, right_x = 114, gap = 4;
 
 #ifdef SB_TEST_LONG_RECORDS
-            // The widest records there can be, held by the longest names (use a new save: records only go up).
-            submit_score(GAME_FLAPPY, 99999, 9);                          // Alyssa
-            submit_extra(2, 100000 + (99 - 10) * 100 + 11, 5);            // Ping Pong Hard 11-10, Lillian
-            submit_extra(3 + 2, 1000000 - 99999, 4);                      // Sled Hard 999.9s, Cherry
-            submit_extra(12 + 2, 99999, 1);                               // Gift Tower Hard, Charly
-            submit_extra(9 + 1, 9999, 9);                                 // Ice Fishing Medium, Alyssa
-            submit_extra(18, 1000000 - (99 * 10000 + 9999), 9);           // Show Jumping Easy 99f 99.9s
-            submit_extra(15 + 2, 99999, 5);                               // Snowball Fight Hard, Lillian
+            // The widest realistic records, held by the widest names (Alyssa and Cherry), on every level up to
+            // SB_TEST_LONG_RECORDS (the hardest one with a record is the one shown). The bare switch (= 1, Medium)
+            // has the widest long form, for the doormat box ("Medium Clear 99.9s by Alyssa"); =0 (Easy) the
+            // widest compact form, for this list ("Easy Clear 99.9s  Alyssa"). Use a new save: records only go up.
+            constexpr int top_level = SB_TEST_LONG_RECORDS;
+            submit_score(GAME_FLAPPY, 99999, 9);                                  // Alyssa
+
+            for(int level = 0; level <= top_level; ++level)
+            {
+                submit_extra(level, 100000 + (99 - 20) * 100 + 22, 9);           // Ping Pong 22-20 (deuce)
+                submit_extra(3 + level, 1000000 - 99999, 4);                      // Sled Dash 999.9s, Cherry
+                submit_extra(12 + level, 99999, 9);                               // Gift Tower
+                submit_extra(9 + level, 99999, 4);                                // Ice Fishing, Cherry
+                submit_extra(18 + level, 1000000 - 9999, 9);                      // Show Jumping Clear 99.9s
+                submit_extra(15 + level, 99999, 4);                               // Snowball Fight, Cherry
+            }
 #endif
 
             panel(x, y, w, h);
@@ -658,16 +681,8 @@ namespace sb
 
                 if(text_width(text) > room)
                 {
-                    // Too wide next to the game name: drop the holder's name (a compact record is
-                    // "<record>  <name>"). The record alone always fits (at most ~105 of the ~130 px left).
-                    for(int c = text.size() - 2; c > 0; --c)
-                    {
-                        if(text[c] == ' ' && text[c + 1] == ' ')
-                        {
-                            text.resize(c);
-                            break;
-                        }
-                    }
+                    // Too wide next to the game name: drop the holder's name. The record alone always fits.
+                    drop_holder_name(text);
                 }
 
                 if(! text.empty())
@@ -3590,6 +3605,20 @@ namespace sb
                         bn::string<48> best("{ Best: ");
 
                         bn::string<40> record = best_record_text(place);
+                        // The box has 208 px for the line. The long form can be wider ("Medium Clear 23.5s by
+                        // Charly"): then the compact one ("Med Clear 23.5s  Charly", at most ~150 px), and only if
+                        // even that is too wide, without the name. SB_TEST_LONG_RECORDS shows the widest one.
+                        constexpr int best_room = 208;
+
+                        if(text_width(best) + text_width(record) > best_room)
+                        {
+                            record = best_record_text(place, true);
+
+                            if(text_width(best) + text_width(record) > best_room)
+                            {
+                                drop_holder_name(record);
+                            }
+                        }
 
                         if(! record.empty())
                         {
