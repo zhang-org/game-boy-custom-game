@@ -10,11 +10,11 @@ namespace sb
     {
         GAME_FLAPPY = 0,  // Jingle Flap: fly the sleigh between the chimneys, drop presents (endless, score)
         GAME_PINGPONG,    // Ping Pong Pals: first to 5 (win by 2) vs. the CPU, Easy/Medium/Hard + training
-        GAME_SLED,        // Sled Dash: time trial through slalom gates, Easy/Medium/Hard courses
+        GAME_SLED,        // Sled Dash: time trial through slalom gates, Easy/Medium/Hard courses (+ Endless)
         GAME_CATCH,       // Gift Tower: stack presents in your arms, deliver the tower to the sleigh
-        GAME_FISHING,     // Ice Fishing: cast, wait, reel, fill the bucket (timed rounds)
-        GAME_HORSE,       // Show Jumping: jump a course, fewest faults (clear round = 0)
-        GAME_SNOWBALL,    // Snowball Fight: hit whoever pops up from the forts, 5 waves
+        GAME_FISHING,     // Ice Fishing: sink the hook, reel fish up, 5 bait (score)
+        GAME_HORSE,       // Show Jumping: jump a course, fewest faults (+ Endless cross-country)
+        GAME_SNOWBALL,    // Snowball Fight: Battle Royale arena (+ Team 3v3, Endless)
         GAME_COUNT
     };
 
@@ -27,6 +27,11 @@ namespace sb
         // in sb_save.h), or nullptr for the plain best score. Lets a game with its own kind of record
         // (times, placings, one per difficulty) format it in its own file.
         bn::string<40> (*best_text)(bool compact) = nullptr;
+        // The game's records in its other modes (Endless, Team...), for the High scores screen. For index 0, 1, ...
+        // it sets `name` (the mode, "Endless") and `text` (the compact record, "1234  Adam", or empty if there's
+        // none yet) and returns true; past the last mode it returns false. nullptr = no other modes. Defined in
+        // the game's own file, like best_text, so each team only edits its own game.
+        bool (*mode_record)(int index, const char*& name, bn::string<40>& text) = nullptr;
     };
 
     const game_info& game(int id);
@@ -41,10 +46,16 @@ namespace sb
     void snowball_run();
 
     // Each game's best record as text (game_info::best_text), defined in the game's own file.
+    bn::string<40> sled_best_text(bool compact);
     bn::string<40> catch_best_text(bool compact);
     bn::string<40> fishing_best_text(bool compact);
     bn::string<40> horse_best_text(bool compact);
     bn::string<40> snowball_best_text(bool compact);
+
+    // Each game's records in its other modes (game_info::mode_record), defined in the game's own file.
+    bool sled_mode_record(int index, const char*& name, bn::string<40>& text);
+    bool horse_mode_record(int index, const char*& name, bn::string<40>& text);
+    bool snowball_mode_record(int index, const char*& name, bn::string<40>& text);
 
     // Ping Pong results (src/games/pingpong.cpp). A result is saved as one number that sorts correctly
     // (any win beats any loss, then the bigger margin); these turn it back into text like "5-2".
@@ -53,10 +64,6 @@ namespace sb
     bn::string<8> pingpong_result_text(int value);
     const char* pingpong_level_name(int level);
 
-    // Sled Dash records (src/games/sled.cpp): best time per course, kept in sb_save extra records.
-    int sled_record_slot();                     // first extra record slot (one per course: Easy, Medium, Hard)
-    bn::string<12> sled_record_text(int value); // e.g. "41.3s"
-    const char* sled_course_name(int course);
 
     // Scenes (src/)
     void title_scene();

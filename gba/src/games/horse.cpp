@@ -15,7 +15,7 @@
 //     the fastest time. A round with no faults is a "Clear round!".
 //
 // Records: the best round per course (sb_save extra records HORSE_RECORD_SLOT + course, see
-// docs/decisions/0004-record-slots.md). The old race (rhythm gallop against a rival) is in git history
+// docs/decisions/0009-record-slots.md). The old race (rhythm gallop against a rival) is in git history
 // (before this file was rewritten); its records in slots 6-8 are no longer used.
 //
 // Art: tools/art/make_horse.py -> graphics/horse/ (reused from the race). Music: horse_song.
@@ -94,7 +94,7 @@ namespace
     constexpr int FINISH_COAST_FRAMES = 90;
 
     // Records: sb_save extra record slots HORSE_RECORD_SLOT .. +2 (Easy, Medium, Hard).
-    constexpr int HORSE_RECORD_SLOT = 18;
+    constexpr int HORSE_RECORD_SLOT = sb::record_slot::HORSE_FIRST;
     constexpr int HORSE_RECORD_BASE = 1000000;      // value = BASE - (faults * 10000 + hundredths)
 
     // ---- The jumps ---------------------------------------------------------------------------
@@ -1312,6 +1312,13 @@ bn::string<40> sb::horse_best_text(bool compact)
 {
     static constexpr const char* names[] = { "Easy", "Medium", "Hard" };
     return level_record_text(HORSE_RECORD_SLOT, COURSE_COUNT, names, record_value_text, compact);
+}
+
+// Records of the other modes for the High scores screen (sb_games.h: game_info::mode_record). None yet: team H
+// returns the Endless record here (record_slot::HORSE_ENDLESS) once Endless exists.
+bool sb::horse_mode_record(int, const char*&, bn::string<40>&)
+{
+    return false;
 }
 
 void sb::horse_run()

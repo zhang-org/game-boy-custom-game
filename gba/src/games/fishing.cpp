@@ -5,7 +5,7 @@
 // This is the original (calm) game again, as Charly preferred it, with a few things from the "steer the hook"
 // version (fishing_steer.cpp, only built with make USERFLAGS=-DSB_FISHING_STEER): Easy / Medium / Hard with
 // a best score per level, a bucket that fills up with your catch, and smoke from the cabin chimney.
-// Records: sb_save extra records FISHING_RECORD_SLOT + level (docs/decisions/0002-record-slots.md).
+// Records: sb_save extra records FISHING_RECORD_SLOT + level (docs/decisions/0009-record-slots.md).
 //
 // Scene layout (screen pixels; the art in tools/art/make_fishing.py uses the same numbers):
 // the ice slab is at y 64..71, the fishing hole at x 58..72, the player sits on a stool at x 28.
@@ -78,8 +78,9 @@ namespace
     };
     constexpr int LEVEL_COUNT = 3;
 
-    // Records: sb_save extra record slots FISHING_RECORD_SLOT .. +2 (Easy, Medium, Hard).
-    constexpr int FISHING_RECORD_SLOT = 9;
+    // Records: sb_save extra record slots FISHING_RECORD_SLOT .. +2 (Easy, Medium, Hard). The redesign (decision
+    // 0008) keeps one record in record_slot::FISHING_BEST; 10-11 are retired once it lands.
+    constexpr int FISHING_RECORD_SLOT = sb::record_slot::FISHING_BEST;
 
     constexpr int countdown_beep_from = 5;         // beep every second for the last N seconds
     constexpr int red_time_from = 10;               // the clock turns yellow for the last N seconds

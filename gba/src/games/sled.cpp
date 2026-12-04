@@ -149,6 +149,8 @@ namespace
 
     static_assert(sizeof(ghost_run) <= GHOST_SRAM_STRIDE);
     static_assert(GHOST_SRAM_OFFSET + 3 * GHOST_SRAM_STRIDE <= 32 * 1024);
+    static_assert(GHOST_SRAM_OFFSET == sb::sram_sled_ghosts_offset &&
+                  3 * GHOST_SRAM_STRIDE <= sb::sram_sled_ghosts_size, "the ghosts must stay in their SRAM range");
 
     constexpr char GHOST_TAG[8] = { 'S', 'B', 'G', 'H', 'O', 'S', 'T', '1' };
 
@@ -175,7 +177,7 @@ namespace
                                                 // The trees along the edges are not stored: see edge_trees.
 
     // Records: sb_save extra record slots SLED_RECORD_SLOT .. +2 (Easy, Medium, Hard).
-    constexpr int SLED_RECORD_SLOT = 3;
+    constexpr int SLED_RECORD_SLOT = sb::record_slot::SLED_FIRST;
     constexpr int SLED_RECORD_BASE = 1000000;   // record value = this - time in hundredths (higher = better)
 
     // ------------------------------------------------------------------------ art layout
@@ -1556,24 +1558,31 @@ namespace
     }
 }
 
-namespace sb
+namespace
 {
-    bn::string<12> sled_record_text(int value)
+    // A saved best time as text, "41.3s".
+    bn::string<16> record_value_text(int value)
     {
-        bn::string<12> text = time_text(SLED_RECORD_BASE - value);
+        bn::string<16> text(time_text(SLED_RECORD_BASE - value));
         text.append("s");
         return text;
     }
+}
 
-    const char* sled_course_name(int course)
-    {
-        return COURSES[course].name;
-    }
+// The best record shown on the map, the intro and the high score list (sb_games.h: game_info::best_text):
+// the hardest course with a time, e.g. "Hard 41.3s by Adam".
+bn::string<40> sb::sled_best_text(bool compact)
+{
+    static constexpr const char* names[] = { "Easy", "Medium", "Hard" };
+    static_assert(sizeof(names) / sizeof(names[0]) == COURSE_COUNT);
+    return level_record_text(SLED_RECORD_SLOT, COURSE_COUNT, names, record_value_text, compact);
+}
 
-    int sled_record_slot()
-    {
-        return SLED_RECORD_SLOT;
-    }
+// Records of the other modes for the High scores screen (sb_games.h: game_info::mode_record). None yet: team D
+// returns the Endless record here (record_slot::SLED_ENDLESS) once Endless exists.
+bool sb::sled_mode_record(int, const char*&, bn::string<40>&)
+{
+    return false;
 }
 
 void sb::sled_run()

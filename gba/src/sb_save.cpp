@@ -15,19 +15,19 @@ namespace sb
 {
     namespace
     {
-        // The last letter is the save version. Older saves are converted in save_init():
-        //   '1'/'2' (no extra records): everything is kept except the Ping Pong record (its scoring changed).
-        //   '3' (8 extra records): everything is kept; the instructions-read flags move from extra slot 7 to
-        //       the new last slot. Which game uses which slot: docs/decisions/0002-record-slots.md.
-        constexpr char save_tag[8] = { 'S', 'N', 'O', 'W', 'B', 'R', 'Y', '4' };
-        constexpr int v3_extra_count = 8;
+        // The last letter is the save version ('5': 32 extra records, docs/decisions/0009-record-slots.md).
+        // An older save is not converted: it starts fresh, and its Sled Dash ghosts are erased with it (decided
+        // 2026-12-04, before anyone had the gift). Bump the letter whenever save_data's layout changes.
+        constexpr char save_tag[8] = { 'S', 'N', 'O', 'W', 'B', 'R', 'Y', '5' };
         constexpr int slot_offsets[2] = { 0, 1024 };
+        constexpr int main_save_area_size = 2048;   // both copies (docs/decisions/0007-dev-sram-area.md)
         constexpr int max_games = 8;
 
 #ifdef SB_DEV
         // Dev ROM save check (save_write()): true until the first write after save_init() fell back to defaults
-        // or converted an old save. That write's other copy is empty (or the old format), so only the copy just
-        // written is checked. Set again by every save_init() that starts a new save (also Presets > New save).
+        // (a new save, or an older version that started fresh). That write's other copy is empty (or an older
+        // version), so only the copy just written is checked. Set again by every save_init() that starts a new save
+        // (also Presets > New save and save_reset_all()).
         bool g_dev_first_write = true;
 #endif
 
@@ -49,31 +49,9 @@ namespace sb
             unsigned checksum;
         };
 
-        // The layout of version 3, only read to convert old saves.
-        struct save_data_v3
-        {
-            char tag[8];
-            int sequence;
-            high_score best[max_games];
-            int music_on;
-            int last_character;
-            high_score extra[v3_extra_count];
-            unsigned checksum;
-        };
-
-        // The layout of versions 1 and 2, only read to convert old saves.
-        struct save_data_old
-        {
-            char tag[8];
-            int sequence;
-            high_score best[max_games];
-            int music_on;
-            int last_character;
-            unsigned checksum;
-        };
-
         static_assert(GAME_COUNT <= max_games);
-        static_assert(sizeof(save_data) < 1024);
+        static_assert(sizeof(save_data) < 1024, "save_data must stay under 1024 bytes (two copies in 0-2047)");
+        static_assert(sizeof(save_data) <= slot_offsets[1], "the first copy would overlap the second");
 
         save_data g_data;
 
@@ -90,23 +68,28 @@ namespace sb
             return sum;
         }
 
-        template<typename Data>
-        bool valid(const Data& data, char min_version, char max_version)
+        // The tag's first 7 letters ("SNOWBRY"), whatever the version.
+        bool snowberry_tag(const char* tag)
         {
             for(int i = 0; i < 7; ++i)
             {
-                if(data.tag[i] != save_tag[i])
+                if(tag[i] != save_tag[i])
                 {
                     return false;
                 }
             }
 
-            if(data.tag[7] < min_version || data.tag[7] > max_version)
+            return true;
+        }
+
+        bool valid(const save_data& data)
+        {
+            if(! snowberry_tag(data.tag) || data.tag[7] != save_tag[7])
             {
                 return false;
             }
 
-            if(data.checksum != checksum_of(&data, int(sizeof(Data) - sizeof(unsigned))))
+            if(data.checksum != checksum_of(&data, int(sizeof(save_data) - sizeof(unsigned))))
             {
                 return false;
             }
@@ -191,8 +174,8 @@ namespace sb
         bn::sram::read_offset(slots[0], slot_offsets[0]);
         bn::sram::read_offset(slots[1], slot_offsets[1]);
 
-        bool valid0 = valid(slots[0], save_tag[7], save_tag[7]);
-        bool valid1 = valid(slots[1], save_tag[7], save_tag[7]);
+        bool valid0 = valid(slots[0]);
+        bool valid1 = valid(slots[1]);
 
         if(valid0 && (! valid1 || slots[0].sequence >= slots[1].sequence))
         {
@@ -219,64 +202,25 @@ namespace sb
         }
 
 #ifdef SB_DEV
-        g_dev_first_write = true;       // a new or converted save: the next write has no other copy to check
+        g_dev_first_write = true;       // a new save: the next write has no other copy to check
 #endif
 
-        // An older save? Convert it.
-        save_data_v3 v3_slots[2];
-        bn::sram::read_offset(v3_slots[0], slot_offsets[0]);
-        bn::sram::read_offset(v3_slots[1], slot_offsets[1]);
-        bool v3_0 = valid(v3_slots[0], '3', '3');
-        bool v3_1 = valid(v3_slots[1], '3', '3');
+        // An older version of the save (an earlier build of the game)? It isn't converted: it starts fresh, and so
+        // do its Sled Dash ghosts. (A fresh cartridge reads all 0xFF and keeps its ghost area as it is: empty.)
+        bool older_version = false;
 
-        if(v3_0 || v3_1)
+        for(const save_data& slot : slots)
         {
-            const save_data_v3& old = v3_0 && (! v3_1 || v3_slots[0].sequence >= v3_slots[1].sequence) ?
-                                      v3_slots[0] : v3_slots[1];
-            set_defaults();
-
-            for(int i = 0; i < max_games; ++i)
-            {
-                g_data.best[i] = old.best[i];
-            }
-
-            for(int i = 0; i < v3_extra_count - 1; ++i)
-            {
-                g_data.extra[i] = old.extra[i];
-            }
-
-            g_data.extra[extra_record_count - 1] = old.extra[v3_extra_count - 1];   // instructions-read flags
-            g_data.music_on = old.music_on;
-            g_data.last_character = old.last_character;
-            g_data.sequence = old.sequence;
-            save_write();
-            save_write();
-            return;
+            older_version = older_version || (snowberry_tag(slot.tag) && slot.tag[7] < save_tag[7]);
         }
 
-        save_data_old old_slots[2];
-        bn::sram::read_offset(old_slots[0], slot_offsets[0]);
-        bn::sram::read_offset(old_slots[1], slot_offsets[1]);
-        bool old0 = valid(old_slots[0], '1', '2');
-        bool old1 = valid(old_slots[1], '1', '2');
+        if(older_version)
+        {
+            bn::sram::set_bytes(0xFF, sram_sled_ghosts_size, sram_sled_ghosts_offset);
+            SB_EV("reset older_save");
+        }
+
         set_defaults();
-
-        if(old0 || old1)
-        {
-            const save_data_old& old = old0 && (! old1 || old_slots[0].sequence >= old_slots[1].sequence) ?
-                                       old_slots[0] : old_slots[1];
-
-            for(int i = 0; i < max_games; ++i)
-            {
-                g_data.best[i] = old.best[i];
-            }
-
-            clear_entry(g_data.best[GAME_PINGPONG]);
-            g_data.music_on = old.music_on;
-            g_data.last_character = old.last_character;
-            g_data.sequence = old.sequence;
-        }
-
         save_write();
         save_write();
     }
@@ -299,7 +243,7 @@ namespace sb
             bn::sram::read_offset(back, slot_offsets[copy]);
             const char* why = nullptr;
 
-            if(! valid(back, save_tag[7], save_tag[7]))
+            if(! valid(back))
             {
                 why = "tag/checksum/fields invalid";
             }
@@ -431,7 +375,7 @@ namespace sb
             // The hardest difficulty with a record (a win beats any loss).
             int best_slot = -1;
 
-            for(int slot = 0; slot < 3; ++slot)
+            for(int slot = record_slot::PINGPONG_FIRST; slot < record_slot::PINGPONG_FIRST + 3; ++slot)
             {
                 int value = extra_score(slot);
 
@@ -444,7 +388,8 @@ namespace sb
 
             if(best_slot >= 0)
             {
-                text.append(compact && best_slot == 1 ? "Med" : pingpong_level_name(best_slot));
+                int level = best_slot - record_slot::PINGPONG_FIRST;
+                text.append(compact && level == 1 ? "Med" : pingpong_level_name(level));
                 text.append(" ");
                 text.append(pingpong_result_text(extra_score(best_slot)));
                 text.append(by);
@@ -454,44 +399,97 @@ namespace sb
             return text;
         }
 
-        if(game == GAME_SLED)
-        {
-            // The hardest course with a time.
-            for(int course = 2; course >= 0; --course)
-            {
-                int slot = sled_record_slot() + course;
-
-                if(extra_score(slot) > 0)
-                {
-                    text.append(compact && course == 1 ? "Med" : sled_course_name(course));
-                    text.append(" ");
-                    text.append(sled_record_text(extra_score(slot)));
-                    text.append(by);
-                    text.append(extra_name(slot));
-                    break;
-                }
-            }
-
-            return text;
-        }
-
         return score_record_text(game, compact);
     }
 
-    // The flags live in the last extra record (its score is a bit mask, one bit per game), so the
-    // save layout stays the same.
+    // The flags live in extra record 23 (record_slot::HOWTO_FLAGS: its score is a bit mask, one bit per game).
     bool howto_seen(int game)
     {
-        return (g_data.extra[extra_record_count - 1].score >> game) & 1;
+        return (g_data.extra[record_slot::HOWTO_FLAGS].score >> game) & 1;
     }
 
     void set_howto_seen(int game)
     {
         if(! howto_seen(game))
         {
-            g_data.extra[extra_record_count - 1].score |= 1 << game;
+            g_data.extra[record_slot::HOWTO_FLAGS].score |= 1 << game;
             save_write();
         }
+    }
+
+    // ---- Play counters (record_slot::PLAY_COUNTS): game g's counter in bits 4g..4g+3 (bits 28-31 stay 0, so the
+    // number stays positive). Changing this packing means a new decision file (0009 describes it).
+    namespace
+    {
+        constexpr int play_count_bits = 4;
+        constexpr int play_count_max = (1 << play_count_bits) - 1;
+
+        static_assert(GAME_COUNT * play_count_bits <= 31, "the play counters must fit in a positive int");
+
+        int packed_play_count(int packed, int game)
+        {
+            return (packed >> (game * play_count_bits)) & play_count_max;
+        }
+    }
+
+    void count_play(int game)
+    {
+        if(game < 0 || game >= GAME_COUNT)
+        {
+            return;
+        }
+
+        int packed = extra_score(record_slot::PLAY_COUNTS);
+
+        if(packed_play_count(packed, game) == play_count_max)
+        {
+            // Full: halve every counter (rounded up, so a played game stays above 0) and keep counting.
+            int halved = 0;
+
+            for(int g = 0; g < GAME_COUNT; ++g)
+            {
+                halved |= ((packed_play_count(packed, g) + 1) / 2) << (g * play_count_bits);
+            }
+
+            packed = halved;
+        }
+
+        packed += 1 << (game * play_count_bits);
+        set_extra_score(record_slot::PLAY_COUNTS, packed);
+        SB_EV("play ", game, " ", packed_play_count(packed, game));
+    }
+
+    int play_count(int game)
+    {
+        if(game < 0 || game >= GAME_COUNT)
+        {
+            return 0;
+        }
+
+        return packed_play_count(extra_score(record_slot::PLAY_COUNTS), game);
+    }
+
+    int most_played_game()
+    {
+        int best = -1;
+
+        for(int game = 0; game < GAME_COUNT; ++game)
+        {
+            if(play_count(game) > 0 && (best < 0 || play_count(game) > play_count(best)))
+            {
+                best = game;
+            }
+        }
+
+        return best;
+    }
+
+    void save_reset_all()
+    {
+        SB_EV("reset all");
+        bn::sram::set_bytes(0xFF, main_save_area_size, 0);
+        bn::sram::set_bytes(0xFF, sram_sled_ghosts_size, sram_sled_ghosts_offset);
+        save_init();
     }
 
     bool music_enabled()

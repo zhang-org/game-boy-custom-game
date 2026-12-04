@@ -16,14 +16,19 @@ namespace sb::progress
     // ... and what Adam/Charly have handed over so far (0..3, never more than earned).
     int awarded_tier(int game);
 
-    // Called by a game's results code. level: 0 Easy, 1 Medium, 2 Hard (Jingle Flap passes 0).
-    // value per game:
+    // Called by a game's results code, for its main mode only (Endless and Team modes give no ornaments).
+    // level: 0 Easy, 1 Medium, 2 Hard (games whose goals go by score, Jingle Flap and Ice Fishing, pass 0).
+    // value per game (docs/decisions/0008-game-redesigns.md):
     //   GAME_FLAPPY    score                         GAME_PINGPONG 1 if the player won the match
     //   GAME_SLED      finish time in hundredths     GAME_CATCH    score
-    //   GAME_FISHING   score                         GAME_HORSE    total faults of a finished round
-    //   GAME_SNOWBALL  1 if all 5 waves were cleared
+    //   GAME_FISHING   score (any level)             GAME_HORSE    format Course: total faults of a finished
+    //   GAME_SNOWBALL  1 if the player won                         round; format Accumulator: its points
     // Saves the earned tier if it improved. Returns the newly earned tier (1..3), or 0 if nothing new.
     int report_result(int game, int level, int value);
+
+    // True for a game whose goals are scores at any level (Jingle Flap, Ice Fishing): one run can earn several
+    // tiers, and its tiers don't open levels. False for a game whose levels give the tiers (Easy = Bronze ...).
+    bool goal_by_score(int game);
 
     // The tier a result is worth by the goal table (0..3), whatever was earned before, without saving anything.
     // Same rules as report_result(): e.g. Jingle Flap's mid-run "BRONZE ORNAMENT!" pop-up asks it.

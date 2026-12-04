@@ -43,7 +43,7 @@ The first build compiles Butano and takes a minute or two; after that it takes a
 
 ## How the game works
 - **The big tree needs decorating.** On a new save, Adam and Charly walk over and explain. After that they stand on either side of the tree. A "!" over them means they have something new to say.
-- **One ornament per game, upgraded Bronze → Silver → Gold.** In games with levels, beating Easy gives Bronze, Medium gives Silver and Hard gives Gold. Medium opens after Bronze, Hard after Silver. Jingle Flap goes by score: 25 / 50 / 100. Each game's level menu and how-to page show the next goal.
+- **One ornament per game, upgraded Bronze → Silver → Gold.** In games with levels, beating Easy gives Bronze, Medium gives Silver and Hard gives Gold. Medium opens after Bronze, Hard after Silver. Jingle Flap and Ice Fishing go by score (Jingle Flap: 25 / 50 / 100). Endless and Team modes are for high scores only. Each game's level menu and how-to page show the next goal.
 - **Adam and Charly hand over each new ornament** when you come back from a game, and it appears on the map tree. **Start > Ornaments** (or A at the tree) shows every game's ornament and its exact next goal.
 - **Gold on all 7** → the star goes on the tree, a group photo and the end credits. You can keep playing afterwards.
 - **Extras:** the frozen pond is slippery (you slide until something stops you), and 5 golden presents are hidden around town. Find them all and the star turns gold.
@@ -58,7 +58,7 @@ The first build compiles Butano and takes a minute or two; after that it takes a
 - The horse, reindeer, snow footprints, ornaments, stars, speech bubbles, golden presents and snowman outfits on the map are sprites: `gba/tools/art/make_world_sprites.py`. All of them share **one** 15-colour palette (the map has no free sprite palettes), and the script refuses a new colour. The opening scene (family photo by the tree) is `gba/tools/art/make_title.py` and `gba/src/scenes.cpp`.
 - **The game's name** (title screen): edit the one line in `gba/tools/art/game_title.txt`, then run `python3 gba/tools/art/make_ui.py` and rebuild. The name inside the ROM file is `ROMTITLE` in `gba/Makefile` (12 capital letters at most).
 - Every mini game keeps its difficulty numbers as named constants at the top of `gba/src/games/<game>.cpp`.
-- **Ornament goals** (what earns Bronze/Silver/Gold in each game) are all in the `GOALS` table in `gba/src/sb_progress.cpp`. Change them there only. The rules and save layout are in [docs/decisions/0005](docs/decisions/0005-ornament-progress.md).
+- **Ornament goals** (what earns Bronze/Silver/Gold in each game) are all in the `GOALS` table in `gba/src/sb_progress.cpp`. Change them there only. The rules and save layout are in [docs/decisions/0005](docs/decisions/0005-ornament-progress.md); which game keeps which record is in [0009](docs/decisions/0009-record-slots.md).
 - **What Adam and Charly say** (intro, handovers, hints) and the townsfolk's lines are in `gba/src/world_map.cpp`.
 - **The end credits** are one table, `credits[]`, at the top of `gba/src/sb_ending.cpp`. The ending art is drawn by `gba/tools/art/make_ending.py`, and the ornament screen's tree by `gba/tools/art/make_ornament_screen.py`.
 

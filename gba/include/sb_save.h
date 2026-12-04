@@ -17,16 +17,53 @@ namespace sb
     // Records a finished game's score. Returns true (and saves) if it beat the old record.
     bool submit_score(int game, int score, int character);
 
-    // Extra records, for games that keep more than one (e.g. one per difficulty). Which game uses which
-    // slot is listed in docs/decisions/0002-record-slots.md. The last slot is used internally
-    // (instructions-read flags).
-    constexpr int extra_record_count = 24;
+    // Extra records, for games that keep more than one (e.g. one per difficulty or mode). Which game uses
+    // which slot is listed in docs/decisions/0009-record-slots.md: use the names in sb::record_slot below,
+    // never bare numbers. Higher = better, 0 = no record.
+    constexpr int extra_record_count = 32;
+
+    namespace record_slot
+    {
+        constexpr int PINGPONG_FIRST = 0;       // 0-2   Ping Pong Pals: best match result per level
+        constexpr int SLED_FIRST = 3;           // 3-5   Sled Dash: best time per course (main mode)
+        //                                         6-8   retired (Pony Gallop): never reuse
+        constexpr int FISHING_BEST = 9;         // 9     Ice Fishing: best score (one record, no levels)
+        //                                         10-11 retired (the old Ice Fishing kept one per level: until
+        //                                               its rewrite lands it still writes them): never reuse
+        constexpr int CATCH_FIRST = 12;         // 12-14 Gift Tower: best score per level
+        constexpr int SNOWBALL_FIRST = 15;      // 15-17 Snowball Fight: Battle Royale best result per level
+        constexpr int HORSE_FIRST = 18;         // 18-20 Show Jumping: main mode, best round per level
+        constexpr int PROGRESS_EARNED = 21;     // 21    ornament progress: earned tiers (bit field, sb_progress)
+        constexpr int PROGRESS_STATE = 22;      // 22    ornament progress: awarded tiers and flags (bit field)
+        constexpr int HOWTO_FLAGS = 23;         // 23    instructions-read flags, one bit per game (internal)
+        constexpr int SLED_ENDLESS = 24;        // 24    Sled Dash Endless: best score
+        constexpr int SNOWBALL_ENDLESS = 25;    // 25    Snowball Fight Endless: best score (hits)
+        constexpr int SNOWBALL_TEAM_WINS = 26;  // 26    Snowball Fight Team 3v3: number of wins (a counter)
+        constexpr int HORSE_ENDLESS = 27;       // 27    Show Jumping Endless: best score
+        constexpr int PLAY_COUNTS = 28;         // 28    play counters for "most played" (packed, see below)
+        constexpr int FIRST_FREE = 29;          // 29-31 free: claim one in a new decision file
+    }
+
+    static_assert(record_slot::FIRST_FREE < extra_record_count);
     int extra_score(int slot);
     const char* extra_name(int slot);
     bool submit_extra(int slot, int score, int character);
     // Sets a slot's score even if it is lower (and saves), keeping its name. For slots used as bit fields
-    // (sb_progress, docs/decisions/0005-ornament-progress.md), not for records.
+    // (sb_progress, docs/decisions/0005-ornament-progress.md) or counters, not for records.
     void set_extra_score(int slot, int score);
+
+    // Play counters for "most played" (record_slot::PLAY_COUNTS): 4 bits per game, packed. The map counts one
+    // play each time a game is started from its door (world_map.cpp). When a counter would pass 15, every
+    // counter is halved (rounded up, so a played game never drops back to 0): the order stays about right.
+    void count_play(int game);                  // saved
+    int play_count(int game);                   // 0..15, relative to the other games
+    int most_played_game();                     // the game with the highest counter (lowest id on a tie), or -1
+
+    // Erases everything the cartridge keeps for the player: the main save (records, ornaments, story flags,
+    // presents, outfits, settings, play counters) and the Sled Dash ghosts, then starts a new save as on a
+    // fresh cartridge (save_init()). For Settings > Reset progress. The caller then goes back to the intro.
+    // The dev ROM's own areas (dev settings, variants, snapshots) are left alone.
+    void save_reset_all();
 
     // The best record of a game as text for the map, intro and high score screens, e.g. "1234 by Adam"
     // (Ping Pong: "Hard 5-2 by Adam"). Empty if nobody has a record yet. `compact` drops the "by" and
@@ -53,6 +90,11 @@ namespace sb
 
     // Writes the current data to SRAM (the setters above already call it).
     void save_write();
+
+    // The Sled Dash ghost area of the cartridge SRAM (docs/decisions/0007-dev-sram-area.md). games/sled.cpp
+    // checks that its ghosts fit; save_reset_all() erases it.
+    constexpr int sram_sled_ghosts_offset = 4096;
+    constexpr int sram_sled_ghosts_size = 18688 - 4096;
 }
 
 #ifdef SB_DEV

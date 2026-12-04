@@ -805,6 +805,14 @@ namespace sb
                    align::CENTER);
     }
 
+    void goal_box::show_text(const bn::string_view& line1, const bn::string_view& line2)
+    {
+        panel(X, Y, W, H);
+        _shown = true;
+        _line1.set(0, text_y(Y + 1) - 2, line1, text_color::RED, align::CENTER);
+        _line2.set(0, text_y(Y + 3) - 4, line2, text_color::DARK, align::CENTER);
+    }
+
     void goal_box::hide()
     {
         _line1.clear();
@@ -817,24 +825,45 @@ namespace sb
         }
     }
 
+    namespace
+    {
+        // Where a level menu's cursor starts: the game's remembered `level`, moved to the highest open level the
+        // first time and whenever the earned tier changed since the menu last saw it, never on a locked level.
+        int start_level(int game_index, int level)
+        {
+            // The earned tier the menu last saw, per game.
+            static int seen_tier[GAME_COUNT] = { -1, -1, -1, -1, -1, -1, -1 };
+            static_assert(GAME_COUNT == 7, "seen_tier needs one -1 per game");
+
+            int highest = highest_open_level(game_index);
+            int tier = progress::earned_tier(game_index);
+
+            if(seen_tier[game_index] != tier)
+            {
+                seen_tier[game_index] = tier;
+                level = highest;
+            }
+
+            return bn::max(0, bn::min(level, highest));
+        }
+
+        // "Get the Silver ornament / to unlock Hard: / <goal>", for A on a locked level.
+        void explain_locked_level(int game_index, int level)
+        {
+            bn::string<40> line1("Get the ");
+            line1.append(progress::tier_name(level));
+            line1.append(" ornament");
+            bn::string<40> line2("to unlock ");
+            line2.append(LEVEL_NAMES[level]);
+            line2.append(":");
+            message(line1, line2, progress::goal_text(game_index, level));
+        }
+    }
+
     bool level_menu(int game_index, int& level, int x, int y)
     {
         SB_LEAK_GUARD("level_menu");
-        // The earned tier the menu last saw, per game: when it changes (or the first time), the cursor moves to
-        // the highest open level.
-        static int seen_tier[GAME_COUNT] = { -1, -1, -1, -1, -1, -1, -1 };
-        static_assert(GAME_COUNT == 7, "seen_tier needs one -1 per game");
-
-        int highest = highest_open_level(game_index);
-        int tier = progress::earned_tier(game_index);
-
-        if(seen_tier[game_index] != tier)
-        {
-            seen_tier[game_index] = tier;
-            level = highest;
-        }
-
-        level = bn::max(0, bn::min(level, highest));
+        level = start_level(game_index, level);
 
         constexpr bn::string_view locked_suffix = "  locked";
         bool locked[3];
@@ -899,13 +928,7 @@ namespace sb
                     // Explain what opens it (the tier before it: Bronze opens Medium, Silver opens Hard).
                     sfx(bn::sound_items::sfx_bump);
                     goal.hide();
-                    bn::string<40> line1("Get the ");
-                    line1.append(progress::tier_name(selected));
-                    line1.append(" ornament");
-                    bn::string<40> line2("to unlock ");
-                    line2.append(LEVEL_NAMES[selected]);
-                    line2.append(":");
-                    message(line1, line2, progress::goal_text(game_index, selected));
+                    explain_locked_level(game_index, selected);
                     goal.show(game_index);
                     continue;
                 }
@@ -913,6 +936,166 @@ namespace sb
                 sfx(bn::sound_items::sfx_confirm);
                 level = selected;
                 SB_DEV_ONLY(devlog::check_level_open(game_index, level);)     // dev ROM: never a locked one
+                result = true;
+                break;
+            }
+            else if(bn::keypad::b_pressed())
+            {
+                sfx(bn::sound_items::sfx_back);
+                break;
+            }
+        }
+
+        goal.hide();
+        clear_rect(x, y, w, h);
+        bn::blending::set_transparency_alpha(old_alpha);
+        return result;
+    }
+
+    bool mode_menu(int game_index, bn::span<const game_mode> modes, int& mode, int& level, int x, int y)
+    {
+        SB_LEAK_GUARD("mode_menu");
+        BN_ASSERT(! modes.empty(), "mode_menu: no modes");
+        int mode_count = modes.size();
+        int selected_mode = bn::max(0, bn::min(mode, mode_count - 1));
+        level = start_level(game_index, level);
+        int selected = level;
+
+        // The box fits the widest mode row ("<  Battle Royale  >") and the widest level row ("Medium  locked").
+        constexpr bn::string_view locked_suffix = "  locked";
+        int widest = text_width("Start");
+
+        for(int i = 0; i < 3; ++i)
+        {
+            widest = bn::max(widest, text_width(LEVEL_NAMES[i]) + text_width(locked_suffix));
+        }
+
+        for(const game_mode& m : modes)
+        {
+            widest = bn::max(widest, text_width(m.name) + (mode_count > 1 ? 2 * (text_width("<") + 8) : 0));
+        }
+
+        int w = (widest + 7) / 8 + 4;
+        int h = 4 * 2 + 2;      // the mode row, then 3 level rows
+        x = bn::max(0, bn::min(x, 30 - w));
+        y = bn::max(0, bn::min(y, goal_box::Y - h));
+        bn::fixed old_alpha = bn::blending::transparency_alpha();
+        int center_x = text_x(x) + w * 4;
+
+        panel(x, y, w, h);
+        label mode_name, left_arrow, right_arrow, cursor;
+        label names[3];
+        faded_label faded[3];
+        goal_box goal;
+
+        if(mode_count > 1)
+        {
+            left_arrow.set(text_x(x + 1), text_y(y + 1), "<", text_color::RED);
+            right_arrow.set(text_x(x + w - 1), text_y(y + 1), ">", text_color::RED, align::RIGHT);
+        }
+
+        // Draws the selected mode's name, its level rows and the box below.
+        auto draw_mode = [&]() {
+            const game_mode& m = modes[selected_mode];
+            mode_name.set(center_x, text_y(y + 1), m.name, text_color::BLUE, align::CENTER);
+
+            for(int i = 0; i < 3; ++i)
+            {
+                names[i].clear();
+                faded[i].clear();
+            }
+
+            if(m.levels == mode_levels::NONE)
+            {
+                names[0].set(text_x(x + 2), text_y(y + 3), "Start");
+            }
+            else
+            {
+                for(int i = 0; i < 3; ++i)
+                {
+                    if(m.levels == mode_levels::LOCKED && ! progress::level_unlocked(game_index, i))
+                    {
+                        bn::string<24> text(LEVEL_NAMES[i]);
+                        text.append(locked_suffix);
+                        faded[i].set(text_x(x + 2), text_y(y + 3 + i * 2), text);
+                    }
+                    else
+                    {
+                        names[i].set(text_x(x + 2), text_y(y + 3 + i * 2), LEVEL_NAMES[i]);
+                    }
+                }
+            }
+
+            goal.hide();
+
+            if(m.levels == mode_levels::LOCKED)
+            {
+                goal.show(game_index);
+            }
+            else
+            {
+                goal.show_text(m.name, m.note ? m.note : "Just for fun: no ornaments");
+            }
+        };
+
+        draw_mode();
+        bool result = false;
+
+        while(true)
+        {
+            const game_mode& m = modes[selected_mode];
+            int row = m.levels == mode_levels::NONE ? 0 : selected;
+            cursor.set(text_x(x) + 8, text_y(y + 3 + row * 2), ">", text_color::RED);
+            update();
+
+            if((bn::keypad::left_pressed() || bn::keypad::right_pressed()) && mode_count > 1)
+            {
+                int step = bn::keypad::left_pressed() ? mode_count - 1 : 1;
+                selected_mode = (selected_mode + step) % mode_count;
+
+                if(modes[selected_mode].levels == mode_levels::LOCKED)
+                {
+                    selected = bn::min(selected, highest_open_level(game_index));     // never start on a locked one
+                }
+
+                sfx(bn::sound_items::sfx_select);
+                draw_mode();
+            }
+            else if(bn::keypad::up_pressed() && m.levels != mode_levels::NONE)
+            {
+                selected = (selected + 2) % 3;
+                sfx(bn::sound_items::sfx_select);
+            }
+            else if(bn::keypad::down_pressed() && m.levels != mode_levels::NONE)
+            {
+                selected = (selected + 1) % 3;
+                sfx(bn::sound_items::sfx_select);
+            }
+            else if(confirm_pressed())
+            {
+                if(m.levels == mode_levels::LOCKED && ! progress::level_unlocked(game_index, selected))
+                {
+                    sfx(bn::sound_items::sfx_bump);
+                    goal.hide();
+                    explain_locked_level(game_index, selected);
+                    goal.show(game_index);
+                    continue;
+                }
+
+                sfx(bn::sound_items::sfx_confirm);
+                mode = selected_mode;
+
+                if(m.levels != mode_levels::NONE)
+                {
+                    level = selected;
+                }
+
+                if(m.levels == mode_levels::LOCKED)
+                {
+                    SB_DEV_ONLY(devlog::check_level_open(game_index, level);)     // dev ROM: never a locked one
+                }
+
+                SB_EV("mode ", game_index, " ", mode, " ", m.levels == mode_levels::NONE ? -1 : level);
                 result = true;
                 break;
             }
@@ -988,7 +1171,7 @@ namespace sb
         {
             next_line = "Top tier! It sparkles!";
         }
-        else if(game_index == GAME_FLAPPY)
+        else if(progress::goal_by_score(game_index))
         {
             next_line = "Next: ";
             next_line.append(progress::tier_name(tier + 1));

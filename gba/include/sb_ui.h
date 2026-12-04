@@ -78,6 +78,37 @@ namespace sb
     // and holds the choice afterwards. Returns false if the player pressed B.
     bool level_menu(int game, int& level, int tile_x = 11, int tile_y = 5);
 
+    // ---- Mode picker (docs/decisions/0008-game-redesigns.md) ----
+    // How the levels work in one mode of a game.
+    enum class mode_levels
+    {
+        LOCKED,     // Easy / Medium / Hard with the ornament locks, exactly as level_menu(): the mode with ornaments
+        OPEN,       // Easy / Medium / Hard, all open (a mode without ornaments, e.g. Snowball Fight's Team 3v3)
+        NONE,       // no levels: the menu shows "Start" (e.g. an Endless mode)
+    };
+
+    struct game_mode
+    {
+        const char* name;               // "Battle Royale", "Team 3v3", "Endless" (fits ~16 characters)
+        mode_levels levels;
+        const char* note = nullptr;     // the box below, for a mode that isn't LOCKED (~26 characters):
+                                        // "High score only". nullptr = "Just for fun: no ornaments".
+    };
+
+    // level_menu() with a mode row on top ("<  Battle Royale  >"): Left/Right change the mode, Up/Down the level,
+    // A starts, B goes back. A LOCKED mode's levels behave exactly like level_menu()'s (greyed out, A explains the
+    // lock, the cursor starts on the highest open level the first time and whenever a new one has opened), and
+    // the box below shows the next ornament goal; other modes show their name and note there instead.
+    // `mode` (an index into `modes`) and `level` are the game's remembered choices: keep them in statics in the
+    // game's file and pass them every time. They're only written when A starts a mode (`level` only for a mode
+    // with levels). Returns false on B. Each game declares its own modes in its own file:
+    //   constexpr sb::game_mode MODES[] = { { "Main", sb::mode_levels::LOCKED },
+    //                                       { "Endless", sb::mode_levels::NONE, "High score only" } };
+    //   if(! sb::mode_menu(sb::GAME_SLED, MODES, g_mode_choice, g_course_choice)) { /* back to the map */ }
+    // The box is placed above the goal box (tiles y 14-18): with the default tile_y it spans y 3-12.
+    bool mode_menu(int game, bn::span<const game_mode> modes, int& mode, int& level, int tile_x = 11,
+                   int tile_y = 3);
+
     // The next ornament goal ("Next ornament: Silver" / "Reach 50", or "All gold!") in a box across the
     // bottom of the screen (tiles x 2..27, y 14..18). Under the level menus, and on Jingle Flap's "Get ready".
     class goal_box
@@ -87,6 +118,8 @@ namespace sb
         static constexpr int X = 2, Y = 14, W = 26, H = 5;
 
         void show(int game);
+        // The same box with two lines of your own (red heading, dark text), e.g. a mode without ornaments.
+        void show_text(const bn::string_view& line1, const bn::string_view& line2);
         void hide();
 
     private:

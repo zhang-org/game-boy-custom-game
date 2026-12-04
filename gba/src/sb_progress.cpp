@@ -1,5 +1,8 @@
 // Ornament progress (see sb_progress.h and docs/decisions/0005-ornament-progress.md).
 //
+// The goal table (GOALS below) is shared: the big-run game teams don't edit this file. A team proposes its numbers
+// in its PR (with autopilot data), and the integrator sets them here (docs/decisions/0008-game-redesigns.md).
+//
 // Storage: two sb_save extra records, used as bit fields in their score (like the instructions-read flags
 // in slot 23). 0 = nothing yet, so a new or older save reads as "no ornaments, nothing seen".
 //   slot 21: earned tier of game g in bits 2g..2g+1
@@ -19,14 +22,15 @@
 
 #ifdef SB_PROGRESS_SELFTEST
     #include "bn_log.h"
+    #include "bn_sram.h"
 #endif
 
 namespace sb::progress
 {
     namespace
     {
-        constexpr int EARNED_SLOT = 21;
-        constexpr int STATE_SLOT = 22;
+        constexpr int EARNED_SLOT = record_slot::PROGRESS_EARNED;
+        constexpr int STATE_SLOT = record_slot::PROGRESS_STATE;
 
         constexpr int INTRO_BIT = 14;
         constexpr int ENDING_BIT = 15;
@@ -52,55 +56,45 @@ namespace sb::progress
             const char* text[3];     // Bronze, Silver, Gold: short (they get "Silver: " in front)
         };
 
+        // PLACEHOLDER rows are first guesses for the redesigned games (decision 0008): each team proposes the real
+        // numbers in its PR, from autopilot runs, and the integrator writes them here. The value each game reports
+        // is listed in sb_progress.h (report_result()).
         constexpr goal GOALS[GAME_COUNT] = {
             // GAME_FLAPPY: score
             { goal_kind::SCORE, { 25, 50, 100 }, { "Reach 25", "Reach 50", "Reach 100" } },
             // GAME_PINGPONG: 1 = won the match
             { goal_kind::AT_LEAST, { 1, 1, 1 }, { "Win on Easy", "Win on Medium", "Win on Hard" } },
-            // GAME_SLED: time in hundredths. Riding flat out at cruise speed takes about 36 / 38 / 40 s
+            // GAME_SLED (main mode): time in hundredths. Riding flat out at cruise speed takes about 36 / 38 / 40 s
             // (course length / cruise speed); this leaves room for a couple of crashes or a missed gate (+2 s).
             { goal_kind::AT_MOST, { 4200, 4500, 4800 },
               { "Easy in 42s or less", "Medium in 45s or less", "Hard in 48s or less" } },
-            // GAME_CATCH: score. ~75 / 60 / 60 s rounds; a present is worth ~16 on average, times the stack
-            // bonus (x2 for 3-4). Roughly 20-25 presents delivered in stacks of 3-4 on Easy.
+            // GAME_CATCH: score at a level. PLACEHOLDER (team G): today's numbers, for ~75 / 60 / 60 s rounds.
             { goal_kind::AT_LEAST, { 600, 500, 450 },
               { "600 points on Easy", "500 points on Medium", "450 points on Hard" } },
-            // GAME_FISHING: score. ~10 s per fish, 90 / 90 / 75 s rounds; fish are worth 10-100.
-            { goal_kind::AT_LEAST, { 150, 200, 250 },
-              { "150 points on Easy", "200 points on Medium", "250 points on Hard" } },
-            // GAME_HORSE: faults of a finished round
+            // GAME_FISHING: score at any level, like Jingle Flap (the new game has no levels). PLACEHOLDER (team F).
+            { goal_kind::SCORE, { 150, 300, 500 }, { "Score 150", "Score 300", "Score 500" } },
+            // GAME_HORSE (format "Course", the default): faults of a finished round
             { goal_kind::AT_MOST, { 4, 0, 0 },
               { "Easy, 4 faults or less", "Clear round on Medium", "Clear round on Hard" } },
-            // GAME_SNOWBALL: 1 = all 5 waves cleared
+            // GAME_SNOWBALL: 1 = won (the new game: won Battle Royale at that level; the old one: all 5 waves)
             { goal_kind::AT_LEAST, { 1, 1, 1 }, { "Win on Easy", "Win on Medium", "Win on Hard" } },
         };
 
-#ifdef SB_DEV
-        // Dev ROM: the prototype variant fishing_goals (sb_variants.h) switches Ice Fishing's goals, to play
-        // harder ones side by side. A = the GOALS row (the gift ROM's). B and C were set from autopilot rounds
-        // (it ends a round with ~890 points on Easy and Medium, ~625 on Hard): B is ~40% of that, C ~55-60%.
-        constexpr goal FISHING_GOAL_VARIANTS[] = {
-            GOALS[GAME_FISHING],
-            { goal_kind::AT_LEAST, { 350, 350, 250 },
-              { "350 points on Easy", "350 points on Medium", "250 points on Hard" } },
-            { goal_kind::AT_LEAST, { 500, 500, 350 },
-              { "500 points on Easy", "500 points on Medium", "350 points on Hard" } },
-        };
-
-        static_assert(sizeof(FISHING_GOAL_VARIANTS) / sizeof(FISHING_GOAL_VARIANTS[0]) ==
-                      variant_option_count(variant_id::FISHING_GOALS), "one goal set per fishing_goals option");
+        // Show Jumping's format "Accumulator" (variant horse_format, sb_variants.h): points of a finished round at
+        // a level. PLACEHOLDER (team H). Both ROMs read the variant, so the gift ROM folds to GOALS while the
+        // variant's default is "Course".
+        constexpr goal HORSE_ACCUMULATOR_GOAL =
+            { goal_kind::AT_LEAST, { 24, 32, 40 }, { "24 points on Easy", "32 points on Medium", "40 points on Hard" } };
 
         const goal& goal_of(int game)
         {
-            return game == GAME_FISHING ? FISHING_GOAL_VARIANTS[variant(variant_id::FISHING_GOALS)] : GOALS[game];
-        }
-#else
-        // The gift ROM: always the table above.
-        constexpr const goal& goal_of(int game)
-        {
+            if(game == GAME_HORSE && variant(variant_id::HORSE_FORMAT) == HORSE_FORMAT_ACCUMULATOR)
+            {
+                return HORSE_ACCUMULATOR_GOAL;
+            }
+
             return GOALS[game];
         }
-#endif
 
         bool valid_game(int game)
         {
@@ -183,7 +177,7 @@ namespace sb::progress
 #ifdef SB_DEV
             SB_EV("award ", game, " ", tier);
 
-            for(int open_level = 1; open_level <= 2 && game != GAME_FLAPPY; ++open_level)
+            for(int open_level = 1; open_level <= 2 && ! goal_by_score(game); ++open_level)
             {
                 if(old_tier < open_level && tier >= open_level)
                 {
@@ -197,6 +191,11 @@ namespace sb::progress
         }
 
         return TIER_NONE;
+    }
+
+    bool goal_by_score(int game)
+    {
+        return valid_game(game) && goal_of(game).kind == goal_kind::SCORE;
     }
 
     bool level_unlocked(int game, int level)
@@ -488,8 +487,15 @@ namespace sb::progress
         check(report_result(GAME_SLED, 0, 9999) == 0, "sled slow -> nothing");
         check(report_result(GAME_SLED, 0, 4000) == TIER_BRONZE, "sled 40.00s Easy -> bronze");
 
-        // Fishing / Catch / Snowball: level targets
-        check(report_result(GAME_FISHING, 2, 1000) == TIER_GOLD, "fishing Hard 1000 -> gold");
+        // Fishing: score at any level, like Jingle Flap
+        check(goal_by_score(GAME_FISHING) && goal_by_score(GAME_FLAPPY) && ! goal_by_score(GAME_CATCH) &&
+              ! goal_by_score(GAME_COUNT), "goal_by_score: flappy and fishing only");
+        check(tier_for_result(GAME_FISHING, 0, 149) == 0 && tier_for_result(GAME_FISHING, 0, 150) == TIER_BRONZE &&
+              tier_for_result(GAME_FISHING, 0, 300) == TIER_SILVER && tier_for_result(GAME_FISHING, 0, 500) == TIER_GOLD &&
+              tier_for_result(GAME_FISHING, 2, 150) == TIER_BRONZE, "tier_for_result: fishing 149/150/300/500, any level");
+
+        // Fishing / Catch / Snowball
+        check(report_result(GAME_FISHING, 2, 1000) == TIER_GOLD, "fishing 1000 -> gold");
         check(report_result(GAME_CATCH, 0, 10) == 0, "catch 10 -> nothing");
         check(report_result(GAME_SNOWBALL, 5, 1) == 0, "bad level -> nothing");
         check(report_result(GAME_COUNT, 0, 1) == 0 && earned_tier(-1) == 0, "bad game -> nothing");
@@ -593,6 +599,46 @@ namespace sb::progress
         check(pending_handover_game() != -1, "all gold leaves handovers pending");
         debug_set_awarded(GAME_CATCH, TIER_GOLD);
         check(awarded_tier(GAME_CATCH) == TIER_GOLD, "debug awarded");
+
+        // Play counters (sb_save.h, slot 28): 4 bits per game, halved when one would pass 15
+        check(most_played_game() == -1 && play_count(GAME_SLED) == 0, "no plays on a fresh save");
+        count_play(GAME_SLED);
+        count_play(GAME_SLED);
+        count_play(GAME_HORSE);
+        check(play_count(GAME_SLED) == 2 && play_count(GAME_HORSE) == 1 && most_played_game() == GAME_SLED,
+              "play counters: sled 2, horse 1, most played sled");
+
+        for(int i = 0; i < 14; ++i)
+        {
+            count_play(GAME_HORSE);
+        }
+
+        check(play_count(GAME_HORSE) == 15 && play_count(GAME_SLED) == 2 && most_played_game() == GAME_HORSE,
+              "play counters: horse 15");
+        count_play(GAME_HORSE);
+        check(play_count(GAME_HORSE) == 9 && play_count(GAME_SLED) == 1 && play_count(GAME_FLAPPY) == 0,
+              "play counters halve at 16 (horse 8+1, sled 1, unplayed stays 0)");
+        count_play(-1);
+        count_play(GAME_COUNT);
+        check(extra_score(record_slot::PLAY_COUNTS) > 0 && extra_score(EARNED_SLOT) != 0,
+              "play counters: bad game ignored, tiers untouched");
+        save_init();
+        check(play_count(GAME_HORSE) == 9 && most_played_game() == GAME_HORSE, "play counters survive reload");
+
+        // Reset everything (Settings > Reset progress): main save and Sled ghosts
+        submit_extra(record_slot::SLED_ENDLESS, 1234, 0);
+        unsigned char ghost_byte = 0;
+        bn::sram::write_offset(ghost_byte, sram_sled_ghosts_offset + 1000);     // a stand-in for a Sled ghost
+        save_reset_all();
+        bn::sram::read_offset(ghost_byte, sram_sled_ghosts_offset + 1000);
+        check(ghost_byte == 0xFF, "reset: Sled ghost area erased");
+        check(extra_score(EARNED_SLOT) == 0 && extra_score(STATE_SLOT) == 0 && earned_tier(GAME_FLAPPY) == 0 &&
+              ! intro_seen() && ! ending_seen() && presents_found_count() == 0, "reset: progress and flags gone");
+        check(extra_score(record_slot::SLED_ENDLESS) == 0 && most_played_game() == -1 && best_score(GAME_FLAPPY) == 0,
+              "reset: records and play counters gone");
+        save_init();
+        check(extra_score(EARNED_SLOT) == 0 && extra_score(record_slot::SLED_ENDLESS) == 0,
+              "reset: still empty after reload");
 
         BN_LOG("PROGRESS selftest done: slot21=", extra_score(EARNED_SLOT), " slot22=", extra_score(STATE_SLOT),
                g_failures ? " FAILURES " : " ALL PASS ", g_failures);

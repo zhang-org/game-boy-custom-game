@@ -11,7 +11,11 @@
 //   EV handover <game> <tier>           a tier was handed over (hung on the tree)
 //   EV save <ok|fail>                   the main save was written
 //   EV record best <game> <value> <name>    a game's best score was beaten (sb_save.cpp submit_score)
-//   EV record extra <slot> <value> <name>   an extra record was beaten (submit_extra; slots: decision 0002)
+//   EV record extra <slot> <value> <name>   an extra record was beaten (submit_extra; slots: decision 0009)
+//   EV reset older_save                 save_init() found an older save version: a new save (no conversion)
+//   EV reset all                        save_reset_all(): the main save and the Sled Dash ghosts were erased
+//   EV mode <game> <mode> <level>       sb::mode_menu() started a mode (its index; level -1 = a mode without levels)
+//   EV play <game> <counter>            the map started a game: its play counter (sb::count_play) is now <counter>
 //   EV present <index> <found_count>    a hidden present was found
 //   EV snowman <index> <outfit>         a snowman outfit changed
 //   EV variant <key>=<option letter>    a prototype variant was chosen (and once per variant at boot)
@@ -26,8 +30,8 @@
 // Checks (the <check> word) and where they run:
 //   save       sb_save.cpp save_write(): both SRAM copies read back after every write (tag, checksum, sequence,
 //              the written copy equal to memory). "CHECK FAIL save slot<n> <why>", then "EV save fail". The other
-//              copy isn't checked on the first write of a new save (save_init() fell back to defaults or
-//              converted an old save; also Presets > New save). save_init() logs
+//              copy isn't checked on the first write of a new save (save_init() fell back to defaults, also
+//              for an older save version; Presets > New save; save_reset_all()). save_init() logs
 //              "CHECK WARN save slot<n> invalid, using slot<m>" when one copy is spoiled and it uses the other.
 //   progress   sb_progress.cpp, after every change: awarded <= earned, tiers 0..3, no stray bits in the two
 //              progress records, ending seen => every game's Gold handed over. "CHECK FAIL progress <what>".
