@@ -1,31 +1,55 @@
 """Generates the little animated things on the town map (sprites, not part of the map picture):
 
-  world_prints.bmp   snow footprints (8x8, 4 frames: tall/wide x fresh/faded)
-  world_horse.bmp    the horse in the paddock (32x32, 3 frames: head up, eating, chewing)
-  world_reindeer.bmp the reindeer outside the Roost (32x32, 3 frames: looking, eating, ear flick)
-  world_fx.bmp       an apple and a heart (16x16, 2 frames)
+  world_prints.bmp    snow footprints (8x8, 4 frames)
+                        0 tall fresh, 1 wide fresh, 2 tall faded, 3 wide faded
+  world_horse.bmp     the horse in the paddock (32x32, 3 frames)
+                        0 head up, 1 eating, 2 chewing
+  world_reindeer.bmp  the reindeer outside the Roost (32x32, 3 frames)
+                        0 looking, 1 eating snow, 2 ear flick
+  world_fx.bmp        small effects (16x16, 12 frames)
+                        0 apple, 1 heart, 2 "!" speech bubble, 3 snowball in flight, 4 snowball splat,
+                        5 golden present, 6 golden present glinting, 7 snowman top hat, 8 snowman red scarf,
+                        9 snowman earmuffs, 10 reindeer red glowing nose, 11 "..." thinking bubble
+  world_ornaments.bmp Christmas tree ornaments and stars (16x16, 24 frames)
+                        frame = game_id * 3 + (tier - 1), tier 1 bronze, 2 silver, 3 gold (game ids: sb_games.h)
+                          0 Jingle Flap (reindeer head), 1 Ping Pong (paddle), 2 Sled Dash (sled),
+                          3 Gift Tower (stacked presents), 4 Ice Fishing (fish), 5 Show Jumping (horseshoe),
+                          6 Snowball Fight (pile of snowballs)
+                        21 tree-top star, 22 golden star, 23 sparkle (flash it on gold ornaments / the golden star)
+
+Snowman overlays (world_fx 7-9) are drawn for a ~16px round snowman head:
+  hat (7):      brim on rows 14-15, so put the frame's bottom row 1-2 px into the top of the head.
+  scarf (8):    knot band on rows 0-3, tail hanging down on the right; put row 0 on the head's bottom row.
+  earmuffs (9): band arcs over rows 4-8, puffs on rows 9-15 at x 0-3 and 12-15; put the frame's bottom
+                row on the head's middle row (the puffs cover the sides of the head).
 
 Run:  python3 tools/art/make_world_sprites.py
 Then redraw them in any pixel editor if you like (indexed BMP, 16 colours, first colour = transparent).
 """
+import math
 import os
 from canvas import Canvas, rgb, write_json
 
 ROOT = os.path.join(os.path.dirname(__file__), "..", "..")
 OUT = os.path.join(ROOT, "graphics", "world")
 
-# ONE shared 15-colour palette for all four sheets below. The GBA only has 16 sprite palettes in total (the
-# ten characters, the snowflakes and the text colours already use most of them), and sheets with exactly the
-# same palette share one slot. So: keep every colour in this list, and don't add new ones.
+# ONE shared 15-colour palette for every sheet below. The GBA only has 16 sprite palettes in total (the ten
+# characters, the snowflakes and the text colours already use most of them), and sheets with exactly the same
+# palette share one slot. So: keep every colour in this list, and don't add new ones (swap one out instead).
+# History: DEER, DEER_D and PINK_L were retired to make room for GOLD, GOLD_D and GREY (ornament medals); the
+# reindeer now uses the horse's darker browns, and highlights use WHITE.
 OUTL = rgb("#283048")
-BODY, BODY_D, BODY_L = rgb("#b88060"), rgb("#8a5a3a"), rgb("#d8a880")      # the horse (BODY_L also lights the deer)
+BODY, BODY_D, BODY_L = rgb("#b88060"), rgb("#8a5a3a"), rgb("#d8a880")   # horse browns, also reindeer + bronze
 MANE, WHITE, BLACK = rgb("#583820"), rgb("#f8f8f8"), rgb("#303038")
-DEER, DEER_D, ANTLER = rgb("#a86840"), rgb("#7a4828"), rgb("#e8d0a0")
-RED, GREEN, PINK, PINK_L = rgb("#e83838"), rgb("#50a850"), rgb("#f060a0"), rgb("#ffb0d0")
+GREY, ANTLER = rgb("#7080a0"), rgb("#f0e0a8")                            # silver shade; antlers + pale star
+RED, GREEN, PINK = rgb("#e83838"), rgb("#50a850"), rgb("#f060a0")
+GOLD, GOLD_D = rgb("#f8d030"), rgb("#c88818")
 SNOW_D = rgb("#a0b4dc")
-PALETTE = [OUTL, BODY, BODY_D, BODY_L, MANE, WHITE, BLACK, DEER, DEER_D, ANTLER, RED, GREEN, PINK, PINK_L, SNOW_D]
+PALETTE = [OUTL, BODY, BODY_D, BODY_L, MANE, WHITE, BLACK, GREY, ANTLER, RED, GREEN, PINK, GOLD, GOLD_D, SNOW_D]
+assert len(PALETTE) <= 15 and len(set(PALETTE)) == len(PALETTE)
 # aliases (the same colours under the names the drawing code below uses)
-DEER_L, NOSE, GRASS, LEAF, SNOW_S, RED_D = BODY_L, RED, GREEN, GREEN, WHITE, OUTL
+DEER, DEER_D, DEER_L = BODY_D, MANE, BODY
+NOSE, GRASS, LEAF, SNOW_S, RED_D = RED, GREEN, GREEN, WHITE, OUTL
 
 
 def line(c, x0, y0, x1, y1, thick, col):
@@ -36,15 +60,37 @@ def line(c, x0, y0, x1, y1, thick, col):
         c.rect(x - thick // 2, y - thick // 2, thick, thick, col)
 
 
-def add_outline(c):
+def add_outline(c, col=OUTL):
     marks = []
     for y in range(c.h):
         for x in range(c.w):
-            if c.get(x, y) is None and any(c.get(x + dx, y + dy) not in (None, OUTL)
+            if c.get(x, y) is None and any(c.get(x + dx, y + dy) not in (None, col)
                                           for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
                 marks.append((x, y))
     for x, y in marks:
-        c.set(x, y, OUTL)
+        c.set(x, y, col)
+
+
+def polygon(c, pts, col):
+    """Filled polygon (even-odd rule, sampled at pixel centres)."""
+    for y in range(c.h):
+        for x in range(c.w):
+            px, py, inside = x + 0.5, y + 0.5, False
+            for i in range(len(pts)):
+                (x0, y0), (x1, y1) = pts[i], pts[(i + 1) % len(pts)]
+                if (y0 > py) != (y1 > py) and px < x0 + (py - y0) * (x1 - x0) / (y1 - y0):
+                    inside = not inside
+            if inside:
+                c.set(x, y, col)
+
+
+def star_points(cx, cy, r_out, r_in):
+    pts = []
+    for i in range(10):
+        a = -math.pi / 2 + i * math.pi / 5
+        r = r_out if i % 2 == 0 else r_in
+        pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+    return pts
 
 
 def sheet(frames):
@@ -55,7 +101,13 @@ def sheet(frames):
     return out
 
 
+SHEETS = {}     # name -> (canvas, frame height), for previews
+
+
 def save(name, canvas, frame_h):
+    extra = [c for c in canvas.colors() if c not in PALETTE]
+    assert not extra, f"{name}: colours {extra} are not in the shared palette"
+    SHEETS[name] = (canvas, frame_h)
     canvas.save_bmp(os.path.join(OUT, name + ".bmp"), bpp=4, palette=PALETTE)
     write_json(os.path.join(OUT, name + ".json"), '{\n    "type": "sprite",\n    "height": %d\n}' % frame_h)
 
@@ -171,22 +223,302 @@ def reindeer(frame):
     return c
 
 
-# ----------------------------------------------------------------------------- apple and heart
+# ----------------------------------------------------------------------------- effects
+def bubble(content):
+    """A white speech bubble with a dark outline and a little tail at the bottom; `content` draws inside."""
+    c = Canvas(16, 16)
+    c.rect(2, 1, 12, 10, WHITE)
+    c.rect(1, 2, 14, 8, WHITE)
+    c.rect(6, 11, 3, 1, WHITE)                 # tail
+    c.rect(6, 12, 2, 1, WHITE)
+    c.set(6, 13, WHITE)
+    for x in range(2, 14):                     # soft shadow along the bottom edge
+        c.set(x, 10, SNOW_D)
+    c.set(1, 9, SNOW_D); c.set(14, 9, SNOW_D)
+    content(c)
+    add_outline(c)
+    return c
+
+
 def fx():
     apple = Canvas(16, 16)
     apple.ellipse(8, 9, 5, 5, RED)
-    apple.rect(5, 7, 2, 2, PINK_L)
+    apple.rect(5, 7, 2, 2, WHITE)
+    apple.set(6, 8, PINK)
     apple.rect(8, 3, 1, 3, MANE)
     apple.rect(9, 3, 3, 2, LEAF)
     add_outline(apple)
+
     heart = Canvas(16, 16)
     for (cx, cy) in ((5, 6), (10, 6)):
         heart.ellipse(cx, cy, 3.3, 3.3, PINK)
     for i in range(7):
         heart.hline(2 + i, 13 - i, 8 + i, PINK)
-    heart.set(4, 4, PINK_L); heart.set(5, 4, PINK_L)
+    heart.set(4, 4, WHITE); heart.set(5, 4, WHITE); heart.set(4, 5, WHITE)
     add_outline(heart)
-    save("world_fx", sheet([apple, heart]), 16)
+
+    def exclaim(c):
+        c.rect(7, 2, 2, 5, OUTL)
+        c.rect(7, 8, 2, 2, OUTL)
+    bang = bubble(exclaim)
+
+    def dots(c):
+        for x in (3, 7, 11):
+            c.rect(x, 5, 2, 2, OUTL)
+    think = bubble(dots)
+
+    snowball = Canvas(16, 16)
+    snowball.ellipse(8, 8, 3.5, 3.5, WHITE)
+    snowball.set(9, 10, SNOW_D); snowball.set(10, 9, SNOW_D); snowball.set(8, 10, SNOW_D); snowball.set(10, 8, SNOW_D)
+    add_outline(snowball)
+
+    splat = Canvas(16, 16)
+    splat.ascii(0, 0, [
+        "................",
+        "................",
+        "...W............",
+        "..........W.....",
+        "......W.........",
+        "....W.....W..W..",
+        "...WW.WWWWW.WW..",
+        "....WWWWWWWWW...",
+        "..WWWWWWWWWWWW..",
+        ".WWWWWWWWWWWWWW.",
+        "..ssWWWWWWWWss..",
+        "....ssssssss....",
+    ], {"W": WHITE, "s": SNOW_D})
+    add_outline(splat)
+
+    def present(glint):
+        c = Canvas(16, 16)
+        c.rect(3, 8, 10, 6, GOLD)              # box
+        c.rect(3, 12, 10, 2, GOLD_D)
+        c.rect(2, 6, 12, 3, GOLD)              # lid
+        c.hline(2, 13, 8, GOLD_D)
+        c.rect(7, 6, 2, 8, RED)                # ribbon
+        c.rect(4, 3, 3, 3, RED); c.rect(9, 3, 3, 3, RED)     # bow
+        c.set(5, 4, OUTL); c.set(10, 4, OUTL)
+        c.rect(7, 4, 2, 2, RED)
+        c.set(4, 9, WHITE)
+        if glint:
+            c.set(4, 7, WHITE); c.set(5, 7, WHITE); c.set(3, 9, WHITE); c.set(11, 10, WHITE)
+        add_outline(c)
+        if glint:                              # a twinkle by the lid corner, outside the outline
+            for (x, y) in ((13, 0), (13, 1), (13, 3), (13, 4), (11, 2), (12, 2), (14, 2), (15, 2)):
+                c.set(x, y, GOLD_D if (x, y) in ((13, 0), (13, 4), (11, 2), (15, 2)) else GOLD)
+            c.set(13, 2, WHITE)
+        return c
+
+    hat = Canvas(16, 16)
+    hat.rect(1, 13, 14, 2, BLACK)              # brim
+    hat.rect(4, 5, 8, 8, BLACK)                # crown
+    hat.rect(4, 10, 8, 2, RED)                 # band
+    hat.rect(5, 6, 1, 4, GREY)                 # shine
+    hat.set(10, 10, GREEN); hat.set(11, 9, GREEN); hat.set(10, 9, RED)   # holly sprig on the band
+    add_outline(hat)
+
+    scarf = Canvas(16, 16)
+    scarf.rect(2, 1, 12, 3, RED)               # band round the neck, drooping a little in the middle
+    scarf.set(1, 1, RED); scarf.set(14, 1, RED); scarf.hline(4, 11, 4, RED)
+    for x in (4, 8, 12):                       # white stripes
+        scarf.vline(x, 1, 3, WHITE)
+    scarf.set(8, 4, WHITE)
+    scarf.rect(9, 4, 3, 8, RED)                # hanging tail
+    scarf.hline(9, 11, 7, WHITE)
+    scarf.hline(9, 11, 10, WHITE)
+    scarf.set(9, 12, RED); scarf.set(11, 12, RED)            # fringe
+    scarf.rect(9, 2, 3, 3, RED); scarf.set(10, 3, PINK)       # the knot
+    add_outline(scarf)
+
+    muffs = Canvas(16, 16)
+    for x in range(2, 14):                     # the band, an arc over the top of the head
+        t = (x + 0.5 - 8) / 6.0
+        y = int(round(10 - 5.2 * math.sqrt(max(0.0, 1 - t * t))))
+        muffs.set(x, y, GREY)
+        muffs.set(x, y + 1, BLACK)
+    for cx in (2.5, 13.5):
+        muffs.ellipse(cx, 12.5, 2.6, 3.0, PINK)
+    muffs.set(1, 11, WHITE); muffs.set(12, 11, WHITE); muffs.set(2, 10, WHITE); muffs.set(13, 10, WHITE)
+    add_outline(muffs)
+
+    nose = Canvas(16, 16)
+    nose.ellipse(8, 8, 3.6, 3.6, PINK)
+    nose.ellipse(8, 8, 2.3, 2.3, RED)
+    nose.set(7, 7, WHITE)
+
+    frames = [apple, heart, bang, snowball, splat, present(False), present(True), hat, scarf, muffs, nose, think]
+    save("world_fx", sheet(frames), 16)
+
+
+# ----------------------------------------------------------------------------- ornaments
+#                light     mid      dark     icon     shine
+TIERS = [(BODY_L, BODY, BODY_D, MANE, BODY_L),     # bronze
+         (WHITE, SNOW_D, GREY, OUTL, WHITE),        # silver
+         (WHITE, GOLD, GOLD_D, MANE, WHITE)]        # gold
+
+# 8x8 icons drawn on the ornament's ball. '#' icon colour, 'w' white, 'r' red, 'l' tier light, 'd' tier dark.
+ICONS = [
+    [  # 0 Jingle Flap: a reindeer head with antlers and a red nose
+        "#.#..#.#",
+        ".##..##.",
+        "..####..",
+        ".######.",
+        "..#ll#..",
+        "..####..",
+        "...##...",
+        "...rr...",
+    ],
+    [  # 1 Ping Pong: a red paddle and a white ball
+        "..rrr...",
+        ".rrrrr..",
+        ".rrrrr.w",
+        ".rrrrr..",
+        "..rrr...",
+        "...#....",
+        "...#....",
+        "...#....",
+    ],
+    [  # 2 Sled Dash: a sled with an upturned runner
+        "........",
+        "......#.",
+        ".rrrrr.#",
+        ".rrrrr.#",
+        "..#..#.#",
+        "#######.",
+        "........",
+        "........",
+    ],
+    [  # 3 Gift Tower: two stacked presents with ribbons
+        "..#ww#..",
+        "..#rr#..",
+        "..#rr#..",
+        ".######.",
+        ".##rr##.",
+        ".rrrrrr.",
+        ".##rr##.",
+        ".######.",
+    ],
+    [  # 4 Ice Fishing: a fish
+        "........",
+        ".###...#",
+        "#####.##",
+        "#w######",
+        "#####.##",
+        ".###...#",
+        "........",
+        "........",
+    ],
+    [  # 5 Show Jumping: a lucky horseshoe
+        ".##..##.",
+        "##....##",
+        "#w....w#",
+        "##....##",
+        "##....##",
+        ".#w..w#.",
+        ".######.",
+        "..####..",
+    ],
+    [  # 6 Snowball Fight: a pile of three snowballs
+        "...##...",
+        "..#ww#..",
+        "..#ww#..",
+        ".######.",
+        "#ww##ww#",
+        "#ww##ww#",
+        ".##..##.",
+        "........",
+    ],
+]
+
+
+def ornament(game, tier):
+    light, mid, dark, icon, shine = TIERS[tier]
+    c = Canvas(16, 16)
+    cx, cy, r = 8, 9.5, 5.6
+    c.ellipse(cx, cy, r, r, mid)
+    # shading: dark crescent bottom-right, light top-left
+    for y in range(16):
+        for x in range(16):
+            if c.get(x, y) != mid:
+                continue
+            dx, dy = (x + 0.5 - cx) / r, (y + 0.5 - cy) / r
+            if dx + dy > 0.95:
+                c.set(x, y, dark)
+            elif dx + dy < -1.0:
+                c.set(x, y, light)
+    # icon (8x8, centred on the ball)
+    legend = {"#": icon, "w": WHITE, "r": RED, "l": light, "d": dark}
+    for iy, row in enumerate(ICONS[game]):
+        for ix, ch in enumerate(row[:8]):
+            if ch in legend:
+                c.set(4 + ix, 6 + iy, legend[ch])
+    # shine spot top-left
+    if c.get(4, 6) in (light, mid):
+        c.set(4, 6, shine)
+    if tier == 2:      # gold: a bigger, brighter shine
+        for (x, y) in ((4, 5), (3, 7), (4, 6)):
+            if c.get(x, y) in (light, mid, dark):
+                c.set(x, y, WHITE)
+    add_outline(c)
+    # cap and loop
+    c.rect(6, 2, 4, 2, GREY if tier != 2 else GOLD_D)
+    c.hline(6, 9, 2, SNOW_D if tier != 2 else GOLD)
+    c.hline(5, 10, 1, None)
+    c.set(5, 2, OUTL); c.set(10, 2, OUTL); c.set(5, 3, OUTL); c.set(10, 3, OUTL)
+    c.hline(6, 9, 1, OUTL)
+    c.set(7, 0, OUTL); c.set(8, 0, OUTL); c.set(6, 0, None); c.set(9, 0, None)
+    c.set(7, 1, None); c.set(8, 1, None)
+    c.set(6, 1, OUTL); c.set(9, 1, OUTL)
+    return c
+
+
+def star(golden):
+    c = Canvas(16, 16)
+    if golden:
+        polygon(c, star_points(8, 8.6, 7.4, 3.1), GOLD)
+        # shade the lower-right half
+        for y in range(16):
+            for x in range(16):
+                if c.get(x, y) == GOLD and (x - 8) * 0.6 + (y - 9) > 1.5:
+                    c.set(x, y, GOLD_D)
+        c.rect(7, 6, 2, 3, WHITE)
+        c.set(6, 7, WHITE); c.set(9, 7, ANTLER); c.set(8, 3, ANTLER); c.set(7, 4, ANTLER)
+        add_outline(c, GOLD_D)
+        # glow rays in the corners
+        for (x, y) in ((1, 1), (14, 1), (0, 9), (15, 9), (2, 14), (13, 14)):
+            if c.get(x, y) is None:
+                c.set(x, y, WHITE)
+        for (x, y) in ((2, 2), (13, 2)):
+            if c.get(x, y) is None:
+                c.set(x, y, ANTLER)
+    else:
+        polygon(c, star_points(8, 8.8, 6.4, 2.7), ANTLER)
+        for y in range(16):
+            for x in range(16):
+                if c.get(x, y) == ANTLER and (x - 8) * 0.6 + (y - 9) > 2.0:
+                    c.set(x, y, GOLD)
+        c.rect(7, 7, 2, 2, WHITE)
+        c.set(8, 5, WHITE)
+        add_outline(c, GOLD_D)
+    return c
+
+
+def sparkle():
+    c = Canvas(16, 16)
+    c.vline(8, 3, 13, ANTLER)
+    c.hline(3, 13, 8, ANTLER)
+    c.vline(8, 5, 11, WHITE)
+    c.hline(5, 11, 8, WHITE)
+    for (x, y) in ((7, 7), (9, 7), (7, 9), (9, 9)):
+        c.set(x, y, WHITE)
+    c.set(8, 2, GOLD); c.set(8, 14, GOLD); c.set(2, 8, GOLD); c.set(14, 8, GOLD)
+    return c
+
+
+def ornaments():
+    frames = [ornament(g, t) for g in range(7) for t in range(3)]
+    frames += [star(False), star(True), sparkle()]
+    save("world_ornaments", sheet(frames), 16)
 
 
 def main():
@@ -195,6 +527,7 @@ def main():
     save("world_horse", sheet([horse(i) for i in range(3)]), 32)
     save("world_reindeer", sheet([reindeer(i) for i in range(3)]), 32)
     fx()
+    ornaments()
 
 
 if __name__ == "__main__":
