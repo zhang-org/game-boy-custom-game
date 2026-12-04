@@ -250,7 +250,7 @@ namespace sb::dev
 
         constexpr int ALL_PRESENTS = (1 << progress::PRESENT_COUNT) - 1;
         constexpr int ICE_PRESENT = 1;          // world_present_spots[1] = (8, 24), on the pond
-        constexpr int FIFTH_PRESENT = 4;        // PRESENT_FIVE: (20, 3), by the north path, not on the ice
+        constexpr int FIFTH_PRESENT = 4;        // PRESENT_FIVE: (21, 2), beside the Big Hill, not on the ice
         constexpr int DEFAULT_MEDIUM_GAME = GAME_SLED;
 
         // ------------------------------------------------------------------------------- scenarios

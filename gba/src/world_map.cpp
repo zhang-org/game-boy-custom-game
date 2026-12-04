@@ -75,14 +75,14 @@ namespace sb
         // What the townsfolk say. One line per spot in world_npc_spots (sb_world_layout.h), in the same
         // order: the order the spots are filled, so the most useful lines (SELECT, START) always have someone.
         constexpr const char* npc_lines[world_npc_spot_count][2] = {
-            { "Psst! Press SELECT to turn", "the music on or off." },           // (22, 23)
-            { "Press START to change who", "you're playing as." },              // (3, 9)
-            { "The Rec Hall has a ping pong", "table. Can you beat the CPU?" }, // (24, 19)
-            { "The Big Hill is perfect for", "sledding. Watch out for trees!" },// (24, 9)
-            { "The reindeer at the Roost", "love to fly. Try Jingle Flap!" },   // (7, 8)
-            { "I just love ponies! Go see", "the one at the Stable." },          // (5, 16)    Ella
-            { "I could ride all day. Try", "Pony Gallop at the Stable!" },       // (7, 16)    Alyssa
-            { "The ice is slippery: you slide", "until something stops you!" },  // (9, 21)    Billy
+            { "Psst! Press SELECT to turn", "the music on or off." },           // (14, 25)    Lillian, at the Chen house
+            { "Press START to change who", "you're playing as." },              // (26, 16)    Cheng, at the Peng house
+            { "The Rec Hall has a ping pong", "table. Can you beat the CPU?" }, // (25, 15)    Bo, at the Peng house
+            { "The Big Hill is perfect for", "sledding. Watch out for trees!" },// (13, 6)     Cherry, at the Qiu house
+            { "The reindeer at the Roost", "love to fly. Try Jingle Flap!" },   // (2, 12)     Aiden, at the Wang house
+            { "I just love ponies! Go see", "the one at the Stable." },          // (6, 13)     Ella, at the Wang house
+            { "I could ride all day. Try", "Pony Gallop at the Stable!" },       // (7, 14)     Alyssa, at the Wang house
+            { "The ice is slippery: you slide", "until something stops you!" },  // (9, 24)     Billy, on the Chen house deck
         };
 
         // Adam and Charly stand on either side of the Christmas tree (world_guide_spots): they explain the
@@ -266,8 +266,8 @@ namespace sb
         }
 
         // The horse in the paddock and the reindeer outside the Roost.
-        constexpr int HORSE_X = 9 * CELL - HALF_MAP;       // centre of the paddock (cells 8..9 x 13..14)
-        constexpr int HORSE_Y = 14 * CELL - 6 - HALF_MAP;  // a little higher, so you stand in front of it
+        constexpr int HORSE_X = world_horse.x - HALF_MAP;  // centre of the paddock (make_world.py HORSE) ...
+        constexpr int HORSE_Y = world_horse.y - HALF_MAP;  // ... a little higher, so you stand in front of it
         constexpr int REFLECTION_HEIGHT = 20;              // the reflection is squashed from 32 to this many pixels
         constexpr int REFLECTION_FADE = 8;                 // frames to fade it in or out
         constexpr int FOOTPRINT_POOL = 10;                 // how many snow footprints exist at once
@@ -659,8 +659,10 @@ namespace sb
         }
 
         // Gives every person standing around town a spot: Adam and Charly stand by the tree (see
-        // world_guide_spots, guide_at), people with a favourite place stand near it, everyone else fills the
-        // other spots in list order (the most useful lines first). -1 = nobody there (that is you).
+        // world_guide_spots, guide_at), people with a favourite place (their home) stand there, everyone else fills
+        // the other spots in list order. -1 = nobody there (that is you). The first two spots have the most useful
+        // lines (SELECT, START): if the player is the one who stands there, the nearest other person (their
+        // housemate) takes the spot, so those lines are always spoken.
         void assign_people(int player, int (&who_at_spot)[world_npc_spot_count])
         {
             bool used[character_count] = {};
@@ -710,6 +712,35 @@ namespace sb
                 {
                     who_at_spot[s] = next;
                     used[next] = true;
+                }
+            }
+
+            for(int s = 0; s < 2 && s < world_npc_spot_count; ++s)
+            {
+                if(who_at_spot[s] >= 0)
+                {
+                    continue;
+                }
+
+                int nearest = -1;
+                int nearest_distance = 0;
+
+                for(int t = 2; t < world_npc_spot_count; ++t)
+                {
+                    int distance = bn::abs(world_npc_spots[t].x - world_npc_spots[s].x) +
+                                   bn::abs(world_npc_spots[t].y - world_npc_spots[s].y);
+
+                    if(who_at_spot[t] >= 0 && (nearest < 0 || distance < nearest_distance))
+                    {
+                        nearest = t;
+                        nearest_distance = distance;
+                    }
+                }
+
+                if(nearest >= 0)
+                {
+                    who_at_spot[s] = who_at_spot[nearest];
+                    who_at_spot[nearest] = -1;
                 }
             }
         }
@@ -1573,7 +1604,7 @@ namespace sb
             player.set_camera(camera);
             sort_sprite(player, is_behind_something(player.x(), player.y()));
 
-            // The rest of the family stands around town (each near the place they like best).
+            // The rest of the family stands around town, each by their own home (make_world.py NPC_SPOTS).
             bn::vector<npc, max_npcs> npcs;
             int who_at_spot[world_npc_spot_count];
             assign_people(player_character(), who_at_spot);

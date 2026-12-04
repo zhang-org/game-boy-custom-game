@@ -194,7 +194,7 @@ def audit(m):
                              "wrong": min(wf, wb), "objects": sorted(m.name(o) for o in owners),
                              "who": ["present"], "what": "present"})
     # The horse and the reindeer are always in front of the top layer (world_map.cpp: sort_sprite(.., false)).
-    animals = (("horse", "world_horse.bmp", 9 * CELL, 14 * CELL - 6 + 16),
+    animals = (("horse", "world_horse.bmp", mw.HORSE[0], mw.HORSE[1] + 16),
                ("reindeer_a", "world_reindeer.bmp", 161, 68 + 16), ("reindeer_b", "world_reindeer.bmp", 174, 82 + 16))
     for name, bmp, cx, feet in animals:
         mask = sprite_masks(os.path.join(ROOT, "graphics", "world", bmp), 32, (0, 1, 2))
