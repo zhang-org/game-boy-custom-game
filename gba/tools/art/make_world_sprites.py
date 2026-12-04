@@ -16,6 +16,10 @@
                           3 Gift Tower (stacked presents), 4 Ice Fishing (fish), 5 Show Jumping (horseshoe),
                           6 Snowball Fight (pile of snowballs)
                         21 tree-top star, 22 golden star, 23 sparkle (flash it on gold ornaments / the golden star)
+  world_markers.bmp   dev ROM map overlay markers (8x8, 6 frames; only snowberry_dev.gba shows them)
+                        0 solid cell (red x), 1 doormat (green box), 2 townsfolk spot (pink ring),
+                        3 guide spot (gold diamond), 4 hidden present spot (gold plus),
+                        5 occlusion box corner (white L on the base line; flip it for the right corner)
 
 Snowman overlays (world_fx 7-9) are drawn for a ~16px round snowman head:
   hat (7):      brim on rows 14-15, so put the frame's bottom row 1-2 px into the top of the head.
@@ -524,6 +528,29 @@ def ornaments():
     save("world_ornaments", sheet(frames), 16)
 
 
+# ----------------------------------------------------------------------------- dev overlay markers
+def markers():
+    """Small 8x8 markers for the dev ROM's map overlay (world_map.cpp). Same shared palette, so no new slot."""
+    def frame(rows, legend):
+        c = Canvas(8, 8)
+        c.ascii(0, 0, rows, legend)
+        return c
+
+    solid = frame(["XX....XX", "XXX..XXX", ".XXXXXX.", "..XXXX..", "..XXXX..", ".XXXXXX.", "XXX..XXX", "XX....XX"],
+                  {"X": RED})
+    door = frame(["oooooooo", "oGGGGGGo", "oG....Go", "oG....Go", "oG....Go", "oG....Go", "oGGGGGGo", "oooooooo"],
+                 {"o": OUTL, "G": GREEN})
+    npc = frame(["..oooo..", ".oPPPPo.", "oPP..PPo", "oP....Po", "oP....Po", "oPP..PPo", ".oPPPPo.", "..oooo.."],
+                {"o": OUTL, "P": PINK})
+    guide = frame(["...oo...", "..oYYo..", ".oYYYYo.", "oYYWWYYo", "oYYWWYYo", ".oYYYYo.", "..oYYo..", "...oo..."],
+                  {"o": OUTL, "Y": GOLD, "W": WHITE})
+    present = frame(["..oooo..", "..oYYo..", "oooYYooo", "oYYYYYYo", "oYYYYYYo", "oooYYooo", "..oYYo..", "..oooo.."],
+                    {"o": OUTL, "Y": GOLD_D})
+    corner = frame(["Wo......", "Wo......", "Wo......", "Wo......", "Wo......", "Wo......", "Woooooo.", "WWWWWWWo"],
+                   {"o": OUTL, "W": WHITE})
+    save("world_markers", sheet([solid, door, npc, guide, present, corner]), 8)
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     prints()
@@ -531,6 +558,7 @@ def main():
     save("world_reindeer", sheet([reindeer(i) for i in range(3)]), 32)
     fx()
     ornaments()
+    markers()
 
 
 if __name__ == "__main__":
