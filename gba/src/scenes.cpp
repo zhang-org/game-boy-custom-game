@@ -305,7 +305,12 @@ namespace sb
             }
 
             update();       // Butano frees the title's backgrounds at the next frame
+            // Leak check as on the map (open_menu() logs "EV scene devmenu" itself): scene_end() checks after the
+            // next update(), so that frame runs before the title or the map builds again.
+            SB_SCENE_BEGIN("devmenu");
             dev::open_menu(false);
+            SB_SCENE_END();
+            update();
 
             if(dev::scenario_pending())
             {
@@ -378,7 +383,7 @@ namespace sb
         // Back from the dev menu: straight to "Press START". The build commit shows in the bottom-left corner
         // (left of the family; above "All gold!" once the ending was seen). The dev menu shows the date too.
         label dev_stamp;
-        dev_stamp.set(-118, completed ? 54 : 72, dev::build_commit(), text_color::WHITE);
+        dev_stamp.set(-114, completed ? 54 : 60, dev::build_commit(), text_color::WHITE);    // clear of the frame
 
         if(g_dev_skip_photo)
         {
