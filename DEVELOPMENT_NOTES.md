@@ -158,11 +158,13 @@ Learned the hard way while building the GBA game in `gba/`:
 - `SB_TEST_GAME=<id>` boots straight into one game.
 - `SB_TEST_ORNAMENTS=<7 digits>` / `SB_TEST_AWARDED=<7 digits>` set the earned / handed-over ornament tier (0-3) of each game at boot, one digit per game in `sb::game_id` order (e.g. `1200000`). `SB_TEST_PRESENTS=<0-5>` marks that many hidden presents found. The tiers are set exactly at every boot (lower ones too). `SB_PROGRESS_SELFTEST` logs PASS/FAIL lines for `sb_progress` (needs a new save).
 - `SB_TEST_ENDING_SEEN` marks the ending as seen (saved; use a new save to undo it), to see the star on the map tree (the golden one with `SB_TEST_PRESENTS=5`).
+- `SB_TEST_LONG_RECORDS` writes the widest possible record for every game (for checking the map's Start > High scores layout). Records only go up, so use a new save.
 - `SB_TEST_ENDING=0` plays the ending at boot (`=1`: with the golden star), then carries on to the title screen.
 - `SB_TEST_ORNAMENT_SCREEN` opens the ornament screen at boot, again every time it's closed (with `SB_RESOURCE_LOG`, to check it frees everything).
 - To test the full ending flow: `SB_TEST_ORNAMENTS=3333333 SB_TEST_AWARDED=3333330` and a new save, then talk to Adam or Charly: the last Gold is handed over, then the ending plays and the map comes back with the star on the tree.
 - `make USERFLAGS=...` builds run one after another can quietly reuse old objects. Before each one: wait a second, delete `snowberry.gba`/`snowberry.elf` and touch the files that read the flags (`main.cpp`, `world_map.cpp`, `sb_progress.cpp`, and `sb_core.cpp` for `SB_RESOURCE_LOG`).
 - `SB_RESOURCE_LOG` logs the peak sprites, palettes, tiles and CPU, with one `SCENE` line per scene.
-- Autopilots: `SLED_AUTOPILOT`, `HORSE_AUTOPILOT=1..3`, `FISHING_AUTOPILOT`, `CATCH_AUTOPILOT=N`, `SNOWBALL_AUTOPILOT`, `FLAPPY_AUTOPILOT`.
+- Autopilots: `SLED_AUTOPILOT`, `HORSE_AUTOPILOT=1..3`, `FISHING_AUTOPILOT`, `CATCH_AUTOPILOT=N`, `SNOWBALL_AUTOPILOT`, `FLAPPY_AUTOPILOT` (flies only while R is held, so a script decides when to crash).
+  `FISHING_AUTOPILOT` in the played `fishing.cpp` casts at full power, waits for the "!" and presses A in the middle of the green zone (850 points on Easy in a test run; the ornament goals are 150 / 200 / 250); the "steer the hook" autopilot of the same name is only in `fishing_steer.cpp` (`SB_FISHING_STEER` builds).
 
 With the headless harness (`gba/tools/harness/`), `mash N SEED` fuzzes with random buttons.
