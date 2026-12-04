@@ -21,6 +21,7 @@
 #include "bn_sound_items.h"
 #include "bn_sprite_items_world_fx.h"
 #include "bn_sprite_items_world_horse.h"
+#include "bn_sprite_items_world_ornaments.h"
 #include "bn_sprite_items_world_prints.h"
 #include "bn_sprite_items_world_reindeer.h"
 
@@ -28,6 +29,8 @@
 #include "sb_characters.h"
 #include "sb_core.h"
 #include "sb_games.h"
+#include "sb_ornament_screen.h"
+#include "sb_progress.h"
 #include "sb_save.h"
 #include "sb_snow.h"
 #include "sb_text.h"
@@ -64,10 +67,24 @@ namespace sb
             { "Psst! Press SELECT to turn", "the music on or off." },           // (22, 23)
         };
 
-        // Adam and Charly stand on either side of the Christmas tree (world_guide_spots) and explain
-        // everything. (Their real lines come later.)
+        // Adam and Charly stand on either side of the Christmas tree (world_guide_spots): they explain the
+        // ornaments (the intro), hand them over and give hints. If the player is one of them, the other one
+        // does everything alone (the lines say "we", so they work for one guide or two).
         constexpr const char* guide_names[2] = { "Adam", "Charly" };
-        constexpr const char* guide_lines[2] = { "Hi! We'll explain everything", "soon. Merry Christmas!" };
+
+        // The intro, the first time a save comes to the map (and again from "Explain again" when talking to
+        // them). guide 0 = Adam, 1 = Charly. The first line gets the player's name in front ("Hi Ella!").
+        struct guide_line { int guide; const char* line1; const char* line2; };
+        constexpr guide_line intro_lines[] = {
+            { 0, "Welcome to", "Snowberry! Merry Christmas!" },   // "Hi Ella! Welcome to"
+            { 1, "See our big tree? It's so", "bare, it's shivering!" },
+            { 0, "Every game around town wins", "you an ornament. 7 in all!" },
+            { 1, "Beat Easy for Bronze, Medium", "for Silver and Hard for Gold." },
+            { 0, "Jingle Flap goes by score:", "25, 50 and 100. Flap flap!" },
+            { 1, "Medium opens after Bronze,", "and Hard opens after Silver." },
+            { 0, "Get Gold in all 7 and", "something special happens!" },
+            { 1, "Check them with START, or A", "at the tree. We'll be here!" },
+        };
 
         constexpr int max_npcs = world_npc_spot_count + 2;
 
@@ -134,10 +151,85 @@ namespace sb
         int g_cell_y = -1;
         int g_dir = DIR_DOWN;
 
+        // The ornament progress (earned tiers, 2 bits per game) the last time the player talked to the
+        // guides: when it has changed, a "!" floats over them (they have a new hint). -1 = not set yet.
+        int g_hint_key = -1;
+        int g_hint_turn = 0;                        // rotates the suggested game between equally good ones
+        bool g_ending_placeholder_shown = false;    // placeholder ending: on map start once per power-on
+
+        // What the map does after it closes itself. Each of these needs the whole screen, so the map frees its
+        // backgrounds, sprites and labels first; the player's cell and facing are kept and the map is built
+        // again afterwards (see run_exit_action()).
         enum class action
         {
-            NONE, PLAY, CHANGE_CHARACTER
+            NONE,
+            PLAY,               // play game `next_arg`
+            CHANGE_CHARACTER,
+            ORNAMENTS,          // the ornament screen, cursor on game `next_arg`
+            ENDING              // the big ending (see start_ending())
         };
+
+        // The earned (or, with `awarded`, the handed-over) tiers of every game, 2 bits per game.
+        int progress_key(bool awarded = false)
+        {
+            int key = 0;
+
+            for(int g = 0; g < GAME_COUNT; ++g)
+            {
+                key |= (awarded ? progress::awarded_tier(g) : progress::earned_tier(g)) << (g * 2);
+            }
+
+            return key;
+        }
+
+        // ENDING HOOK
+        // Called when every ornament is gold and the ending hasn't been seen yet: on map start, right after a
+        // handover, or when talking to the guides. The guides are next to the player (or at their spots);
+        // `first` / `second` are their names for the speech boxes ("Adam:", "Charly:"; the same name twice when
+        // the player is one of them). Returns what the map should do next.
+        //
+        // For now it's a placeholder that doesn't set ending_seen(). To wire the real ending, replace the body
+        // with `return action::ENDING;` and call sb::play_ending(golden_star) in run_exit_action() below (the
+        // ENDING case is already there): the map then closes itself exactly like it does for the ornament
+        // screen, plays the ending, and builds itself again afterwards. (Also drop g_ending_placeholder_shown.)
+        action start_ending(const bn::string_view& first, const bn::string_view& second)
+        {
+            message(first, "All gold! You did it! The", "tree looks amazing!");
+            message(second, "(The big ending goes here.)");
+            return action::NONE;
+        }
+
+        // Runs what the map closed itself for. The map scene is gone at this point (backgrounds, sprites and
+        // labels freed), so the next scene has all the memory.
+        void run_exit_action(action next, int arg)
+        {
+            switch(next)
+            {
+            case action::PLAY:
+                game(arg).run();
+                panel_clear();
+                break;
+
+            case action::CHANGE_CHARACTER:
+                character_select_scene(true);
+                break;
+
+            case action::ORNAMENTS:
+                show_ornament_screen(arg);
+                break;
+
+            case action::ENDING:
+                // ENDING HOOK: sb::play_ending(progress::presents_found_count() == progress::PRESENT_COUNT);
+                break;
+
+            default:
+                return;
+            }
+
+            // Butano frees a scene's backgrounds at the next frame, so wait one before the map asks for the space
+            // (its top layer needs 10 blocks in one piece).
+            update();
+        }
 
         char layout_at(int x, int y)
         {
@@ -206,6 +298,128 @@ namespace sb
             int born;           // the step count when it was made
             bool wide;
         };
+
+        // A walk for a guide, cell by cell (the start cell isn't in it).
+        constexpr int MAX_PATH = 40;
+
+        struct cell_path
+        {
+            int length = 0;
+            signed char x[MAX_PATH];
+            signed char y[MAX_PATH];
+        };
+
+        // The shortest walk from (sx, sy) to (tx, ty) over cells where can_walk(x, y) is true (the target too).
+        // Returns false if there is none (or it's longer than MAX_PATH).
+        template<typename CanWalk>
+        bool find_path(int sx, int sy, int tx, int ty, const CanWalk& can_walk, cell_path& path)
+        {
+            constexpr int cells = world_columns * world_rows;
+            constexpr int dx[4] = { 0, 0, -1, 1 };
+            constexpr int dy[4] = { 1, -1, 0, 0 };
+            signed char came_from[cells];       // -1 unvisited, 4 start, else the step (0..3) that got here
+            short queue[cells];
+            int head = 0, tail = 0;
+
+            for(signed char& c : came_from)
+            {
+                c = -1;
+            }
+
+            path.length = 0;
+
+            if(sx == tx && sy == ty)
+            {
+                return true;
+            }
+
+            came_from[sy * world_columns + sx] = 4;
+            queue[tail++] = short(sy * world_columns + sx);
+
+            while(head < tail)
+            {
+                int cell = queue[head++];
+
+                if(cell == ty * world_columns + tx)
+                {
+                    // Count the steps back to the start, then write them in walking order.
+                    int length = 0;
+
+                    for(int c = cell; came_from[c] != 4; ++length)
+                    {
+                        int d = came_from[c];
+                        c -= dy[d] * world_columns + dx[d];
+                    }
+
+                    if(length > MAX_PATH)
+                    {
+                        return false;
+                    }
+
+                    path.length = length;
+
+                    for(int c = cell, i = length - 1; i >= 0; --i)
+                    {
+                        path.x[i] = static_cast<signed char>(c % world_columns);
+                        path.y[i] = static_cast<signed char>(c / world_columns);
+                        int d = came_from[c];
+                        c -= dy[d] * world_columns + dx[d];
+                    }
+
+                    return true;
+                }
+
+                int x = cell % world_columns;
+                int y = cell / world_columns;
+
+                for(int d = 0; d < 4; ++d)
+                {
+                    int nx = x + dx[d];
+                    int ny = y + dy[d];
+
+                    if(nx < 0 || ny < 0 || nx >= world_columns || ny >= world_rows)
+                    {
+                        continue;
+                    }
+
+                    int next = ny * world_columns + nx;
+
+                    if(came_from[next] < 0 && can_walk(nx, ny))
+                    {
+                        came_from[next] = static_cast<signed char>(d);
+                        queue[tail++] = short(next);
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        int stand_frame(int dir)
+        {
+            return dir == DIR_DOWN ? FRAME_DOWN : dir == DIR_UP ? FRAME_UP : FRAME_SIDE;
+        }
+
+        // The direction to face to look from one cell towards another.
+        int direction_towards(int from_x, int from_y, int to_x, int to_y)
+        {
+            int dx = to_x - from_x;
+            int dy = to_y - from_y;
+
+            if(bn::abs(dx) >= bn::abs(dy) && dx != 0)
+            {
+                return dx < 0 ? DIR_LEFT : DIR_RIGHT;
+            }
+
+            return dy < 0 ? DIR_UP : DIR_DOWN;
+        }
+
+        // A cell of the big Christmas tree in the middle of town (face it and press A for the ornament screen).
+        bool tree_cell(int x, int y)
+        {
+            return layout_at(x, y) == 'B' && bn::abs(x - world_tree_front.x) <= 2 && y < world_tree_front.y &&
+                   y >= world_tree_front.y - 6;
+        }
 
         bool same_text(const char* a, const char* b)
         {
@@ -331,7 +545,16 @@ namespace sb
     void world_map_scene()
     {
         action next = action::NONE;
-        int next_game = 0;
+        int next_arg = 0;
+
+#ifdef SB_TEST_ENDING_SEEN
+        // Test builds only (make USERFLAGS=-DSB_TEST_ENDING_SEEN): marks the ending as seen (saved), to see the
+        // star on the map tree (the golden one with SB_TEST_PRESENTS=5).
+        if(! progress::ending_seen())
+        {
+            progress::set_ending_seen();
+        }
+#endif
 
         if(g_cell_x < 0)
         {
@@ -382,6 +605,8 @@ namespace sb
             }
 
             // Adam and Charly by the tree (unless one of them is you).
+            npc* guides[2] = { nullptr, nullptr };
+
             for(int g = 0; g < 2; ++g)
             {
                 int c = character_named(guide_names[g]);
@@ -394,8 +619,74 @@ namespace sb
                     sprite.set_camera(camera);
                     sort_sprite(sprite, is_behind_something(sprite.x(), sprite.y()));
                     npcs.push_back({ x, y, c, world_npc_spot_count + g, sprite });
+                    guides[g] = &npcs.back();       // (the vector never grows past max_npcs, so this stays valid)
                 }
             }
+
+            // The ornaments the guides have hung on the big tree (and the star, after the ending). They hang on
+            // the tree's top layer (same BG priority, sprites win the tie), so a player behind the tree (BG
+            // priority 3) is behind them too, and people in front of the tree (z 0 / -1) are in front of them.
+            constexpr int ORNAMENT_Z = 2;
+            bn::vector<bn::sprite_ptr, GAME_COUNT + 1> ornaments;
+            bn::vector<int, GAME_COUNT + 1> gold_ornaments;     // which of `ornaments` sparkle
+            bn::sprite_ptr sparkle = bn::sprite_items::world_ornaments.create_sprite(0, 0, 23);
+            sparkle.set_camera(camera);
+            sparkle.set_bg_priority(TOP_LAYER_PRIORITY);
+            sparkle.set_z_order(ORNAMENT_Z);
+            sparkle.set_visible(false);
+            int sparkle_timer = 60;
+
+            auto hang_ornaments = [&]() {
+                ornaments.clear();
+                gold_ornaments.clear();
+
+                auto hang = [&](int x, int y, int frame, bool gold) {
+                    bn::sprite_ptr sprite = bn::sprite_items::world_ornaments.create_sprite(
+                                x - HALF_MAP, y - HALF_MAP, frame);
+                    sprite.set_camera(camera);
+                    sprite.set_bg_priority(TOP_LAYER_PRIORITY);
+                    sprite.set_z_order(ORNAMENT_Z);
+
+                    if(gold)
+                    {
+                        gold_ornaments.push_back(ornaments.size());
+                    }
+
+                    ornaments.push_back(sprite);
+                };
+
+                for(int g = 0; g < GAME_COUNT; ++g)
+                {
+                    if(int tier = progress::awarded_tier(g); tier > 0)
+                    {
+                        hang(world_tree_hooks[g].x, world_tree_hooks[g].y, g * 3 + tier - 1, tier == progress::TIER_GOLD);
+                    }
+                }
+
+                if(progress::ending_seen())
+                {
+                    bool golden = progress::presents_found_count() == progress::PRESENT_COUNT;
+                    hang(world_tree_star.x, world_tree_star.y, golden ? 22 : 21, golden);
+                }
+            };
+
+            hang_ornaments();
+
+            // "!" over the guides when they have something to say (bobbing gently).
+            bn::sprite_ptr bubbles[2] = {
+                bn::sprite_items::world_fx.create_sprite(0, 0, 2),
+                bn::sprite_items::world_fx.create_sprite(0, 0, 2)
+            };
+
+            for(bn::sprite_ptr& bubble : bubbles)
+            {
+                bubble.set_camera(camera);
+                bubble.set_bg_priority(1);
+                bubble.set_z_order(-1);
+                bubble.set_visible(false);
+            }
+
+            bool scripted = false;      // the guides are busy (intro, handover): no "!"
 
             // The pony grazing in the paddock, and the reindeer outside the Roost.
             bn::sprite_ptr horse = bn::sprite_items::world_horse.create_sprite(HORSE_X, HORSE_Y);
@@ -496,10 +787,58 @@ namespace sb
                 panel_clear();
             };
 
+            // --- the ornaments sparkle, the "!" over the guides bobs
+            bool guide_news = false;
+
+            auto update_news = [&]() {
+                guide_news = progress::pending_handover_game() >= 0 || ! progress::intro_seen() ||
+                             (g_hint_key >= 0 && g_hint_key != progress_key());
+            };
+
+            update_news();
+
+            auto animate_extras = [&]() {
+                constexpr int SPARKLE_FRAMES = 9;
+
+                if(gold_ornaments.empty())
+                {
+                    sparkle.set_visible(false);
+                }
+                else if(--sparkle_timer == SPARKLE_FRAMES)
+                {
+                    const bn::sprite_ptr& shiny = ornaments[gold_ornaments[rand_range(0, gold_ornaments.size() - 1)]];
+                    sparkle.set_position(shiny.x() + 4, shiny.y() - 4);
+                    sparkle.set_visible(true);
+                }
+                else if(sparkle_timer <= 0)
+                {
+                    sparkle.set_visible(false);
+                    sparkle_timer = rand_range(60, 100) + SPARKLE_FRAMES;
+                }
+
+                constexpr int bob[4] = { 0, -1, -2, -1 };
+                int lift = bob[(frame_count() / 12) % 4];
+
+                for(int g = 0; g < 2; ++g)
+                {
+                    npc* guide = guides[g];
+                    bool show = guide && guide_news && ! scripted && guide->x == world_guide_spots[g].x &&
+                                guide->y == world_guide_spots[g].y;
+                    bubbles[g].set_visible(show);
+
+                    if(show)
+                    {
+                        // The bubble's tail points down at the guide's head.
+                        bubbles[g].set_position(guide->sprite.x() + 3, guide->sprite.y() - 25 + lift);
+                    }
+                }
+            };
+
             auto idle = [&](int frames) {
                 for(int i = 0; i < frames; ++i)
                 {
                     animate_animals();
+                    animate_extras();
                     snow.update();
                     update();
                 }
@@ -570,10 +909,574 @@ namespace sb
                 }
             };
 
+            // --- Adam and Charly: scripted walks, speech boxes, the intro, handovers and hints.
+            auto face_guide = [&](npc& n, int d) {
+                n.sprite.set_tiles(character_sprite(n.character).tiles_item(), stand_frame(d));
+                n.sprite.set_horizontal_flip(d == DIR_LEFT);
+            };
+
+            auto face_player = [&](int d) {
+                dir = d;
+                player.set_tiles(player_item.tiles_item(), stand_frame(d));
+                player.set_horizontal_flip(d == DIR_LEFT);
+            };
+
+            auto put_guide = [&](npc& n, int x, int y) {
+                n.x = x;
+                n.y = y;
+                n.sprite.set_position(world_x(x), world_y(y));
+                sort_sprite(n.sprite, is_behind_something(n.sprite.x(), n.sprite.y()));
+            };
+
+            auto at_spot = [&](int g) {
+                return guides[g]->x == world_guide_spots[g].x && guides[g]->y == world_guide_spots[g].y;
+            };
+
+            // Where a guide may walk: not solid, not the ice, not you, not one of the townsfolk (the other guide
+            // is fine: they walk at the same time).
+            auto guide_can_walk = [&](int x, int y) {
+                char c = layout_at(x, y);
+
+                if(solid_tile(c) || c == '~' || (x == cell_x && y == cell_y))
+                {
+                    return false;
+                }
+
+                npc* other = npc_at(x, y);
+                return ! other || other->spot >= world_npc_spot_count;
+            };
+
+            // Walks the guides along their paths side by side at walking speed,
+            // with walk frames. Like the player, a guide's x/y move to the next cell as the step starts (so the
+            // cell is taken), and they're sorted against the top layer every frame. They end up facing the way
+            // they walked.
+            // With `stop_off_screen`, a guide stops as soon as they've walked off the screen.
+            auto walk_guides = [&](const cell_path (&paths)[2], bool stop_off_screen) {
+                int step[2] = { 0, 0 };
+                int left[2] = { 0, 0 };
+                int walk_dir[2] = { DIR_DOWN, DIR_DOWN };
+
+                while(true)
+                {
+                    bool moving = false;
+
+                    for(int g = 0; g < 2; ++g)
+                    {
+                        npc* n = guides[g];
+
+                        if(! n)
+                        {
+                            continue;
+                        }
+
+                        bool off_screen = bn::abs(n->sprite.x() - cam_x) > 128 || bn::abs(n->sprite.y() - cam_y) > 96;
+
+                        if(left[g] == 0 && step[g] < paths[g].length && ! (stop_off_screen && off_screen))
+                        {
+                            int nx = paths[g].x[step[g]];
+                            int ny = paths[g].y[step[g]];
+                            walk_dir[g] = direction_towards(n->x, n->y, nx, ny);
+                            n->x = nx;
+                            n->y = ny;
+                            left[g] = CELL;
+                            ++step[g];
+                        }
+
+                        if(left[g] > 0)
+                        {
+                            moving = true;
+                            left[g] -= WALK_SPEED;
+                            int d = walk_dir[g];
+                            int dx = d == DIR_LEFT ? -1 : d == DIR_RIGHT ? 1 : 0;
+                            int dy = d == DIR_UP ? -1 : d == DIR_DOWN ? 1 : 0;
+                            n->sprite.set_position(world_x(n->x) - dx * left[g], world_y(n->y) - dy * left[g]);
+                            int frame = stand_frame(d);
+
+                            if(left[g] > 0 && left[g] <= CELL / 2 + 4)
+                            {
+                                frame += 1 + (step[g] & 1);
+                            }
+
+                            n->sprite.set_tiles(character_sprite(n->character).tiles_item(), frame);
+                            n->sprite.set_horizontal_flip(d == DIR_LEFT);
+                            sort_sprite(n->sprite, is_behind_something(n->sprite.x(), n->sprite.y()));
+                        }
+                    }
+
+                    if(! moving)
+                    {
+                        return;
+                    }
+
+                    idle(1);
+                }
+            };
+
+            // A free cell next to the player for each guide (Adam on the left and Charly on the right if they
+            // can). tx[g] = -1: no cell (or no such guide). Returns false if neither got one.
+            auto cells_beside_player = [&](int (&tx)[2], int (&ty)[2]) {
+                constexpr int order[2][4] = { { DIR_LEFT, DIR_DOWN, DIR_UP, DIR_RIGHT },
+                                              { DIR_RIGHT, DIR_DOWN, DIR_UP, DIR_LEFT } };
+                bool any = false;
+
+                for(int g = 0; g < 2; ++g)
+                {
+                    tx[g] = -1;
+                    ty[g] = -1;
+
+                    if(! guides[g])
+                    {
+                        continue;
+                    }
+
+                    for(int d : order[g])
+                    {
+                        int x = cell_x + (d == DIR_LEFT ? -1 : d == DIR_RIGHT ? 1 : 0);
+                        int y = cell_y + (d == DIR_UP ? -1 : d == DIR_DOWN ? 1 : 0);
+                        npc* there = npc_at(x, y);
+
+                        if(guide_can_walk(x, y) && (! there || there == guides[g]) && ! (g == 1 && x == tx[0] && y == ty[0]))
+                        {
+                            tx[g] = x;
+                            ty[g] = y;
+                            any = true;
+                            break;
+                        }
+                    }
+                }
+
+                return any;
+            };
+
+            // Back to their spots by the tree. From far away (a handover at a doormat across town) they walk that
+            // way until they're off the screen, and then simply are back at the tree.
+            auto guides_go_home = [&]() {
+                cell_path paths[2];
+
+                for(int g = 0; g < 2; ++g)
+                {
+                    if(guides[g] && ! at_spot(g))
+                    {
+                        find_path(guides[g]->x, guides[g]->y, world_guide_spots[g].x, world_guide_spots[g].y,
+                                  guide_can_walk, paths[g]);
+                    }
+                }
+
+                walk_guides(paths, true);
+
+                for(int g = 0; g < 2; ++g)
+                {
+                    if(guides[g])
+                    {
+                        put_guide(*guides[g], world_guide_spots[g].x, world_guide_spots[g].y);
+                        face_guide(*guides[g], DIR_DOWN);
+                    }
+                }
+            };
+
+            // "Adam:" (or the other guide's name when Adam is you).
+            auto guide_label = [&](int g) {
+                npc* n = guides[g] ? guides[g] : guides[1 - g];
+                bn::string<16> name(n ? character_name(n->character) : guide_names[g]);
+                name.append(":");
+                return name;
+            };
+
+            // A speech box from guide g; the guide and the player turn to each other.
+            auto say = [&](int g, const bn::string_view& line1, const bn::string_view& line2) {
+                if(npc* n = guides[g] ? guides[g] : guides[1 - g])
+                {
+                    face_guide(*n, direction_towards(n->x, n->y, cell_x, cell_y));
+                    face_player(direction_towards(cell_x, cell_y, n->x, n->y));
+                }
+
+                message(guide_label(g), line1, line2);
+            };
+
+            auto tell_intro = [&]() {
+                for(const guide_line& line : intro_lines)
+                {
+                    if(&line == intro_lines)
+                    {
+                        bn::string<48> hello("Hi ");
+                        hello.append(character_name(player_character()));
+                        hello.append("! ");
+                        hello.append(line.line1);
+                        say(line.guide, hello, line.line2);
+                    }
+                    else
+                    {
+                        say(line.guide, line.line1, line.line2);
+                    }
+                }
+            };
+
+            // The first visit of a save: the guides walk up to you, explain the ornaments and walk back.
+            auto intro = [&]() {
+                idle(30);           // (a moment with the "!" over them)
+                scripted = true;
+                sfx(bn::sound_items::sfx_select);
+                int tx[2], ty[2];
+                cell_path paths[2];
+
+                if(cells_beside_player(tx, ty))
+                {
+                    for(int g = 0; g < 2; ++g)
+                    {
+                        if(tx[g] >= 0 && ! find_path(guides[g]->x, guides[g]->y, tx[g], ty[g], guide_can_walk, paths[g]))
+                        {
+                            put_guide(*guides[g], tx[g], ty[g]);
+                        }
+                    }
+
+                    walk_guides(paths, false);
+                }
+
+                idle(8);
+                tell_intro();
+                guides_go_home();
+                face_player(DIR_DOWN);
+                progress::set_intro_seen();
+                g_hint_key = progress_key();
+                update_news();
+                scripted = false;
+            };
+
+            // "Wow, you earned the Silver ornament for Sled Dash!": the ornament rises over your head with a
+            // jingle, then flies to its hook on the tree. Repeats for every game with a new ornament (only the
+            // best new tier: earned keeps the best one), each time with what just opened and the next goal.
+            auto hand_over = [&]() {
+                int first = 0;
+
+                for(int game_id = progress::pending_handover_game(); game_id >= 0;
+                    game_id = progress::pending_handover_game())
+                {
+                    int old_tier = progress::awarded_tier(game_id);
+                    int tier = progress::earned_tier(game_id);
+                    const char* title = game(game_id).title;
+                    bn::string<48> line1("Wow, you earned the ");
+                    line1.append(progress::tier_name(tier));
+                    bn::string<48> line2("ornament for ");
+                    line2.append(title);
+                    line2.append("!");
+                    say(first, line1, line2);
+
+                    // The ornament rises over your head, like a found treasure ...
+                    bn::sprite_ptr prize = bn::sprite_items::world_ornaments.create_sprite(
+                                pos_x, pos_y - 8, game_id * 3 + tier - 1);
+                    prize.set_camera(camera);
+                    prize.set_bg_priority(1);
+                    prize.set_z_order(-1);
+                    player.set_tiles(player_item.tiles_item(), FRAME_CHEER);
+                    player.set_horizontal_flip(false);
+                    play_jingle(bn::music_items::jingle_record);
+
+                    for(int i = 0; i <= 28; ++i)
+                    {
+                        prize.set_position(pos_x, pos_y - 8 - i);
+                        idle(1);
+                    }
+
+                    // It twinkles while the jingle plays.
+                    sfx(bn::sound_items::sfx_record);
+                    bn::sprite_ptr twinkle = bn::sprite_items::world_ornaments.create_sprite(0, 0, 23);
+                    twinkle.set_camera(camera);
+                    twinkle.set_bg_priority(1);
+                    twinkle.set_z_order(-1);
+                    constexpr int twinkle_x[4] = { 7, -7, 6, -5 };
+                    constexpr int twinkle_y[4] = { -6, -2, 5, -8 };
+
+                    for(int i = 0; i < 64; ++i)
+                    {
+                        int t = (i / 16) % 4;
+                        twinkle.set_visible(i % 16 < 9);
+                        twinkle.set_position(prize.x() + twinkle_x[t], prize.y() + twinkle_y[t]);
+                        idle(1);
+                    }
+
+                    twinkle.set_visible(false);
+                    say(1 - first, "Here it is! We'll hang it", "on the tree right away!");
+
+                    // ... and flies to its hook on the tree.
+                    bn::fixed from_x = prize.x();
+                    bn::fixed from_y = prize.y();
+                    bn::fixed hook_x = world_tree_hooks[game_id].x - HALF_MAP;
+                    bn::fixed hook_y = world_tree_hooks[game_id].y - HALF_MAP;
+                    sfx(bn::sound_items::sfx_whoosh);
+
+                    for(int i = 1; i <= 32; ++i)
+                    {
+                        bn::fixed k = bn::fixed(i) / 32;
+                        prize.set_position(from_x + (hook_x - from_x) * k,
+                                           from_y + (hook_y - from_y) * k - bn::fixed(32) * k * (1 - k) * 4);
+                        idle(1);
+                    }
+
+                    progress::mark_awarded(game_id);
+                    hang_ornaments();
+                    sfx(bn::sound_items::sfx_confirm);
+                    idle(10);
+
+                    if(tier == progress::TIER_GOLD)
+                    {
+                        bn::string<48> done(title);
+                        done.append("! Amazing!");
+                        say(first, "That's Gold! You mastered", done);
+                    }
+                    else
+                    {
+                        bn::string<48> opened;
+
+                        if(game_id == GAME_FLAPPY)
+                        {
+                            opened = "Next goal for ";
+                            opened.append(title);
+                            opened.append(":");
+                        }
+                        else if(old_tier < progress::TIER_BRONZE && tier >= progress::TIER_SILVER)
+                        {
+                            opened = "Medium and Hard are open!";
+                        }
+                        else if(old_tier < progress::TIER_BRONZE)
+                        {
+                            opened = "Medium is open now! Next:";
+                        }
+                        else
+                        {
+                            opened = "Hard is open now! Next:";
+                        }
+
+                        say(first, opened, progress::next_goal_text(game_id));
+                    }
+
+                    first = 1 - first;
+                }
+
+                play_music(bn::music_items::map_song);
+            };
+
+            // The game to suggest: the one with the fewest ornaments (taking turns between equal ones).
+            auto suggested_game = [&](bool next_turn) {
+                int lowest = progress::TIER_GOLD;
+
+                for(int g = 0; g < GAME_COUNT; ++g)
+                {
+                    lowest = bn::min(lowest, progress::earned_tier(g));
+                }
+
+                int candidates = 0;
+
+                for(int g = 0; g < GAME_COUNT; ++g)
+                {
+                    candidates += progress::earned_tier(g) == lowest;
+                }
+
+                int pick = g_hint_turn % candidates;
+
+                if(next_turn)
+                {
+                    ++g_hint_turn;
+                }
+
+                for(int g = 0; g < GAME_COUNT; ++g)
+                {
+                    if(progress::earned_tier(g) == lowest && pick-- == 0)
+                    {
+                        return g;
+                    }
+                }
+
+                return 0;
+            };
+
+            // Talking to a guide when there's nothing to hand over: a hint for what to do next.
+            auto give_hint = [&](int g) {
+                int other = 1 - g;
+                int total = 0;
+
+                for(int gi = 0; gi < GAME_COUNT; ++gi)
+                {
+                    total += progress::earned_tier(gi);
+                }
+
+                if(total == 0)
+                {
+                    say(g, "No ornaments yet? Easy fix:", "every game starts on Easy!");
+                    say(other, "Try Jingle Flap at the Roost,", "or Sled Dash on the Big Hill!");
+                }
+                else if(progress::all_gold())
+                {
+                    say(g, "Thank you! Our tree is the", "prettiest in the world!");
+                    int hidden = progress::PRESENT_COUNT - progress::presents_found_count();
+
+                    if(hidden > 0)
+                    {
+                        bn::string<48> psst("Psst! ");
+                        psst.append(to_text(hidden));
+                        psst.append(hidden == 1 ? " golden present is" : " golden presents are");
+                        say(other, psst, "hidden. Looked behind trees?");
+                    }
+                }
+                else
+                {
+                    // A level that opened since you last talked to us ...
+                    bool told = false;
+
+                    for(int gi = 0; gi < GAME_COUNT && g_hint_key >= 0 && ! told; ++gi)
+                    {
+                        int before = (g_hint_key >> (gi * 2)) & 3;
+                        int now = progress::earned_tier(gi);
+
+                        if(gi != GAME_FLAPPY && now > before && now < progress::TIER_GOLD)
+                        {
+                            bn::string<48> line1(now == progress::TIER_SILVER ?
+                                                 (before == progress::TIER_NONE ? "Medium and Hard are open in" : "Hard is open now in") :
+                                                 "Medium is open now in");
+                            bn::string<48> line2(game(gi).title);
+                            line2.append(". Go for it!");
+                            say(g, line1, line2);
+                            told = true;
+                        }
+                    }
+
+                    // ... and the game with the fewest ornaments, its next goal and where it is.
+                    int pick = suggested_game(true);
+                    bn::string<48> line1("How about ");
+                    line1.append(game(pick).title);
+                    line1.append(" next?");
+                    say(told ? other : g, line1, progress::next_goal_text(pick));
+                    bn::string<48> where("It's at the ");
+                    where.append(game(pick).place);
+                    where.append("!");
+                    say(told ? g : other, where, "We know you can do it!");
+                }
+
+                constexpr bn::string_view items[] = { "Thanks!", "Explain again" };
+
+                if(menu(15, 1, items, 0, true) == 1)
+                {
+                    tell_intro();
+                }
+            };
+
+            // When everything is gold (and the ending hasn't been seen): see start_ending().
+            auto ending_due = [&]() {
+                return progress::all_gold() && ! progress::ending_seen();
+            };
+
+            // Press A facing Adam or Charly.
+            auto talk_to_guide = [&](npc& n) {
+                int g = n.spot - world_npc_spot_count;
+                int old_dir = dir;
+                scripted = true;
+                animate_extras();       // (hides the "!": the speech boxes don't animate the map)
+
+                if(progress::pending_handover_game() >= 0)
+                {
+                    hand_over();
+                }
+                else if(! ending_due())
+                {
+                    give_hint(g);
+                }
+
+                if(ending_due())
+                {
+                    next = start_ending(guide_label(g), guide_label(1 - g));
+                }
+
+                g_hint_key = progress_key();
+                update_news();
+
+                for(npc* guide : guides)
+                {
+                    if(guide)
+                    {
+                        face_guide(*guide, DIR_DOWN);
+                    }
+                }
+
+                face_player(old_dir);
+                scripted = false;
+            };
+
+            // Back from a game with a new ornament: the guides are right there when the map fades in (one step
+            // away: they walk up to you), unless there's no room around you (then they talk from the tree).
+            bool handover = progress::intro_seen() && progress::pending_handover_game() >= 0;
+            cell_path arrive[2];
+
+            if(handover)
+            {
+                scripted = true;
+                int tx[2], ty[2];
+                cells_beside_player(tx, ty);
+
+                for(int g = 0; g < 2; ++g)
+                {
+                    if(tx[g] < 0)
+                    {
+                        continue;
+                    }
+
+                    int ox = tx[g] + (tx[g] - cell_x);
+                    int oy = ty[g] + (ty[g] - cell_y);
+                    npc* there = npc_at(ox, oy);
+
+                    if(guide_can_walk(ox, oy) && (! there || there == guides[g]))
+                    {
+                        put_guide(*guides[g], ox, oy);
+                        arrive[g].length = 1;
+                        arrive[g].x[0] = static_cast<signed char>(tx[g]);
+                        arrive[g].y[0] = static_cast<signed char>(ty[g]);
+                    }
+                    else
+                    {
+                        put_guide(*guides[g], tx[g], ty[g]);
+                        face_guide(*guides[g], direction_towards(tx[g], ty[g], cell_x, cell_y));
+                    }
+                }
+            }
+
+            // After power-on: the guides last talked about what they had handed over (so a handover now is
+            // followed by a "!": they have a new hint).
+            if(g_hint_key < 0 && progress::intro_seen())
+            {
+                g_hint_key = progress_key(true);
+                update_news();
+            }
+
             place_camera();
             animate_animals();
+            animate_extras();
             play_music(bn::music_items::map_song);
             fade_in();
+
+            if(! progress::intro_seen())
+            {
+                intro();
+            }
+            else if(handover)
+            {
+                walk_guides(arrive, false);
+                idle(6);
+                hand_over();
+
+                if(ending_due())
+                {
+                    g_ending_placeholder_shown = true;
+                    next = start_ending(guide_label(0), guide_label(1));
+                }
+
+                guides_go_home();
+                update_news();
+                scripted = false;
+            }
+
+            if(next == action::NONE && ending_due() && ! g_ending_placeholder_shown)
+            {
+                g_ending_placeholder_shown = true;
+                next = start_ending(guide_label(0), guide_label(1));
+            }
 
             while(next == action::NONE)
             {
@@ -669,7 +1572,7 @@ namespace sb
                         {
                             sfx(bn::sound_items::sfx_door);
                             next = action::PLAY;
-                            next_game = place;
+                            next_arg = place;
                         }
                         else
                         {
@@ -680,7 +1583,18 @@ namespace sb
                             {
                                 talk_to_horse();
                             }
-                            else if(npc* n = npc_at(fx, fy))
+                            else if(tree_cell(fx, fy))
+                            {
+                                sfx(bn::sound_items::sfx_select);
+                                next = action::ORNAMENTS;
+                                next_arg = suggested_game(false);
+                            }
+                            else if(npc* n = npc_at(fx, fy); n && n->spot >= world_npc_spot_count)
+                            {
+                                clear_info();
+                                talk_to_guide(*n);
+                            }
+                            else if(n)
                             {
                                 // Turn to face the player while talking.
                                 int face = dir == DIR_DOWN ? FRAME_UP : dir == DIR_UP ? FRAME_DOWN : FRAME_SIDE;
@@ -694,15 +1608,8 @@ namespace sb
                                 panel_clear();
                                 bn::string<24> who_line(character_name(n->character));
                                 who_line.append(":");
-                                if(n->spot >= world_npc_spot_count)
-                                {
-                                    message(who_line, guide_lines[0], guide_lines[1]);
-                                }
-                                else
-                                {
-                                    const char* const* line = npc_lines[n->spot];
-                                    message(who_line, line[0], line[1]);
-                                }
+                                const char* const* line = npc_lines[n->spot];
+                                message(who_line, line[0], line[1]);
                                 n->sprite.set_tiles(character_sprite(n->character).tiles_item(), FRAME_DOWN);
                                 n->sprite.set_horizontal_flip(false);
                             }
@@ -717,14 +1624,19 @@ namespace sb
                         info_hint.clear();
                         shown_place = -2;
                         panel_clear();
-                        constexpr bn::string_view items[] = { "Change character", "High scores", "Close" };
+                        constexpr bn::string_view items[] = { "Ornaments", "Change character", "High scores", "Close" };
                         int choice = menu(15, 1, items, 0, true);
 
                         if(choice == 0)
                         {
-                            next = action::CHANGE_CHARACTER;
+                            next = action::ORNAMENTS;
+                            next_arg = suggested_game(false);
                         }
                         else if(choice == 1)
+                        {
+                            next = action::CHANGE_CHARACTER;
+                        }
+                        else if(choice == 2)
                         {
                             show_high_scores();
                         }
@@ -826,6 +1738,7 @@ namespace sb
                 }
 
                 animate_animals();
+                animate_extras();
 
                 // --- place info box
                 int place = move_left == 0 ? place_at(cell_x, cell_y) : -1;
@@ -886,18 +1799,6 @@ namespace sb
         }
 
         // The map's sprites and background are gone now, so the next scene has all the memory.
-        if(next == action::PLAY)
-        {
-            game(next_game).run();
-            panel_clear();
-            // Butano frees a scene's backgrounds at the next frame, so wait one before the map asks for the space
-            // (its top layer needs 10 blocks in one piece).
-            update();
-        }
-        else if(next == action::CHANGE_CHARACTER)
-        {
-            character_select_scene(true);
-            update();
-        }
+        run_exit_action(next, next_arg);
     }
 }
