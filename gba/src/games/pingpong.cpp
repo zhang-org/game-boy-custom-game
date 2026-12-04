@@ -3965,6 +3965,13 @@ namespace
 
             if(bn::keypad::up_pressed() || bn::keypad::down_pressed())
             {
+                if(kind == 2 && level_locked(values[2]))
+                {
+                    // Leaving the Level row on a locked level: back to the highest open one, so the row
+                    // keeps a highlighted choice and A on Play always starts.
+                    values[2] = highest_open_level();
+                }
+
                 row = (row + (bn::keypad::up_pressed() ? rows - 1 : 1)) % rows;
                 sb::sfx(bn::sound_items::sfx_select);
                 redraw = true;
