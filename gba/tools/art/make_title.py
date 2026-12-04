@@ -1,7 +1,12 @@
 """Generates the art for the opening scene (the family group photo by the big tree):
 
   graphics/ui/title_scene.bmp   the picture behind the family: dusk sky, snowy hills, the big tree (256x256, the
-                                screen shows the 240x160 part at x=8, y=48)
+                                screen shows the 240x160 part at x=8, y=48). The tree is BARE: the ornaments the
+                                player has really earned and the star (after the ending) are sprites
+                                (graphics/world/world_ornaments.bmp) that src/scenes.cpp hangs at TITLE_HOOKS /
+                                TITLE_STAR below (keep them in step with TITLE_ORNAMENT_SPOTS there).
+                                Palette colour 1 is the tree's string of lights, drawn "off": the game lights it
+                                after the ending. Keep it first and unique.
   graphics/ui/title_frame.bmp   a white photo border that appears when the picture is taken
   graphics/ui/title_camera.bmp  the camera on its tripod (16x32, 2 frames: waiting / flash)
 
@@ -27,6 +32,12 @@ SNOW, SNOW_S, SNOW_D, SNOW_DD = rgb("#f0f4fc"), rgb("#dce4f8"), rgb("#c0d0ee"), 
 PINE, PINE_L = rgb("#1c4a48"), rgb("#2c6860")
 TREE_D, TREE_M, TREE_L = rgb("#185838"), rgb("#28784a"), rgb("#48a060")
 TRUNK = rgb("#704028")
+# The title tree's lights (palette entry 1): drawn dark ("off"); scenes.cpp turns them on after the ending.
+TREE_LIGHT_OFF = rgb("#38402c")
+# Where the title's ornament sprites hang (screen pixels, sb::game_id order: rows of 1 / 3 / 3, between the
+# subtitle and the heads of the back row) and the star (on the tip, between the name and the subtitle).
+TITLE_HOOKS = [(120, 69), (103, 82), (120, 84), (137, 82), (98, 95), (120, 97), (142, 95)]
+TITLE_STAR = (120, 43)
 GOLD, RED, BLUE, PINK, PURPLE, WIN = (rgb("#f8d040"), rgb("#e84040"), rgb("#4890f0"), rgb("#f080b8"),
                                       rgb("#a070e0"), rgb("#f8e078"))
 HOUSE, HOUSE_D, ROOF = rgb("#605078"), rgb("#483c64"), rgb("#8a90b8")
@@ -45,7 +56,11 @@ def dither_band(c, y0, y1, col_a, col_b):
                 c.set(x, y, col_b)
 
 
-def scene():
+def scene(bare=False):
+    """The dusk town with the big tree. bare=True (the title screen): no baubles and no star on the tree (the
+    game hangs them as sprites), a slightly wider tree so 7 ornaments fit, and its lights in TREE_LIGHT_OFF.
+    The default (the ending's background, make_ending.py, which paints its own big tree over this one) is
+    unchanged."""
     c = Canvas(W, H)
     # sky: bands with dithered edges
     bands = [0, 12, 24, 36, 48, 58, 68, 78]
@@ -106,8 +121,9 @@ def scene():
     cx, base = 120, 104
     top_y = 50
     height = base - top_y
+    spread = 31 if bare else 27
     for i in range(height):
-        half = 2 + i * 27 // height
+        half = 2 + i * spread // height
         if i % 17 > 14:
             half -= 3
         col = TREE_M if (i // 3) % 3 else TREE_D
@@ -121,17 +137,19 @@ def scene():
     colors = [RED, GOLD, BLUE, PINK, SNOW, PURPLE]
     k = 0
     for i in range(10, height - 4, 7):
-        half = 2 + i * 27 // height
+        if bare:
+            break
+        half = 2 + i * spread // height
         for x in range(cx - half + 3, cx + half - 2, 6):
             c.set(x + (i // 7) % 3, top_y + i, colors[k % 6])
             c.set(x + (i // 7) % 3 + 1, top_y + i, colors[k % 6])
             k += 1
     for i in range(14, height, 9):
-        half = 2 + i * 27 // height
+        half = 2 + i * spread // height
         for x in range(cx - half + 1, cx + half, 3):
-            c.set(x, top_y + i + (x % 3), WIN)
+            c.set(x, top_y + i + (x % 3), TREE_LIGHT_OFF if bare else WIN)
     # big star on top
-    c.ascii(cx - 6, top_y - 11, [
+    c.ascii(cx - 6, top_y - 11, [] if bare else [
         ".....o.....", "....oGo....", "...oGGGo...", "ooooGGGoooo", ".oGGGwGGGo.", "..oGGGGGo..", "...oGGGo...",
         "..oGGoGGo..", "..ooo.ooo..",
     ], {"o": OUTL, "G": GOLD, "w": rgb("#ffffff")})
@@ -223,13 +241,15 @@ def camera():
 
 def main():
     os.makedirs(OUT, exist_ok=True)
-    s = scene()
+    s = scene(bare=True)
     big = Canvas(256, 256)
     big.px = [rgb("#141a48")] * (256 * 256)
     big.blit(s, OX, OY)
-    colours = len(big.colors())
-    print(f"title scene: {colours} colours")
-    big.save_bmp(os.path.join(OUT, "title_scene.bmp"), bpp=8)
+    others = [col for col in big.colors() if col != TREE_LIGHT_OFF]
+    assert TREE_LIGHT_OFF in big.colors(), "the tree lights must be in the picture"
+    palette = [TREE_LIGHT_OFF] + others          # the lights are palette entry 1 (scenes.cpp)
+    print(f"title scene: {len(palette)} colours")
+    big.save_bmp(os.path.join(OUT, "title_scene.bmp"), bpp=8, palette=palette)
     write_json(os.path.join(OUT, "title_scene.json"), '{\n    "type": "regular_bg",\n    "bpp_mode": "bpp_8"\n}')
     fr = frame()
     fr.save_bmp(os.path.join(OUT, "title_frame.bmp"), bpp=4)
@@ -237,7 +257,14 @@ def main():
     camera().save_bmp(os.path.join(OUT, "title_camera.bmp"), bpp=4)
     write_json(os.path.join(OUT, "title_camera.json"), '{\n    "type": "sprite",\n    "height": 32\n}')
     if len(sys.argv) > 1:
-        save_png(sys.argv[1], big, scale=2)
+        # preview: the title tree with every ornament in gold and the star, lights on
+        import make_world_sprites as ws
+        prev = Canvas(W, H)
+        prev.px = [WIN if p == TREE_LIGHT_OFF else p for p in s.px]
+        for g, (ox, oy) in enumerate(TITLE_HOOKS):
+            prev.blit(ws.ornament(g, 2), ox - 8, oy - 8)
+        prev.blit(ws.star(False), TITLE_STAR[0] - 8, TITLE_STAR[1] - 8)
+        save_png(sys.argv[1], prev, scale=2)
 
 
 if __name__ == "__main__":

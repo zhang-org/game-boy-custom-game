@@ -48,6 +48,8 @@ The first build compiles Butano and takes a minute or two; after that it takes a
 - **Gold on all 7** → the star goes on the tree, a group photo and the end credits. You can keep playing afterwards.
 - **Extras:** the frozen pond is slippery (you slide until something stops you), and 5 golden presents are hidden around town. Find them all and the star turns gold.
 - Play as anyone from the character list. If you pick Adam or Charly, the other one does the explaining.
+- **After the ending**, Adam and Charly offer "How am I doing?" (presents found, your most played game, the records) and "Watch the ending again". The title screen's tree shows the ornaments you've collected, and the star once the ending is done.
+- **Start menu:** Ornaments, High scores (Left/Right: the other modes' records), Change character, Title screen, Settings, Close. **Settings > Reset progress** asks twice, then erases everything (ornaments, story, presents, outfits, high scores, Sled Dash ghosts) and starts over from the title.
 
 ## Changing the art and music
 - All art is in `gba/graphics/` as indexed BMP files (16 colours for sprites, first palette colour = transparent). Redraw any of them in Aseprite or Usenti, keeping the same size.
