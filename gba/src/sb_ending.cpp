@@ -557,9 +557,18 @@ namespace sb
             bn::vector<bn::sprite_ptr, character_count> parade;
             bn::fixed parade_x = 0;
 
+            constexpr int loop = PARADE_GAP * character_count;
+
+            // Where person i walks when the parade has gone parade_x pixels.
+            auto parade_spot = [&](int i) {
+                return ((parade_x.integer() + i * PARADE_GAP) % loop) - loop / 2;
+            };
+
             for(int i = 0; i < character_count; ++i)
             {
-                bn::sprite_ptr sprite = character_sprite(i).create_sprite(0, PARADE_FEET_Y - 96, FRAME_SIDE);
+                // Already at their spots while the screen fades in.
+                bn::sprite_ptr sprite = character_sprite(i).create_sprite(parade_spot(i), PARADE_FEET_Y - 96,
+                                                                          FRAME_SIDE);
                 sprite.set_bg_priority(0);
                 sprite.set_z_order(-10);
                 parade.push_back(sprite);
@@ -660,12 +669,9 @@ namespace sb
                     parade_x += PARADE_SPEED;
                 }
 
-                constexpr int loop = PARADE_GAP * character_count;
-
                 for(int i = 0; i < character_count; ++i)
                 {
-                    int x = ((parade_x.integer() + i * PARADE_GAP) % loop) - loop / 2;
-                    parade[i].set_x(x);
+                    parade[i].set_x(parade_spot(i));
 
                     if(ending)
                     {
