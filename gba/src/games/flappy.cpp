@@ -54,6 +54,7 @@
 #include "sb_snow.h"
 #include "sb_text.h"
 #include "sb_ui.h"
+#include "sb_variants.h"
 
 namespace
 {
@@ -64,6 +65,20 @@ namespace
     constexpr bn::fixed FLAP_SPEED = -2.4;         // vertical speed right after a flap (negative = up): more negative = bigger hop
                                                    // (-2.4 = a hop of about 21 px; it was -2.7 = 26 px, too much to steer)
     constexpr bn::fixed MAX_FALL_SPEED = 3.3;      // pixels/frame: the fastest the reindeer can drop
+
+    // Prototype variants (sb_variants.h; the dev ROM switches them, the normal build plays option A).
+    // Gravity: A = the values above, B = snappy (heavier, a harder flap: about the same hop, in less time),
+    // C = floaty (lighter, a softer flap). All three hop about 20 px, so every gap still fits.
+    struct flight_feel
+    {
+        bn::fixed gravity, flap_speed, max_fall_speed;
+    };
+
+    constexpr flight_feel FLIGHT_FEELS[] = {
+        { GRAVITY, FLAP_SPEED, MAX_FALL_SPEED },
+        { 0.20, -2.9, 4.0 },
+        { 0.10, -2.0, 2.6 },
+    };
     constexpr int PLAYER_X = -56;                  // screen x of the reindeer (fixed; the world scrolls past)
     constexpr int CEILING_Y = -70;                 // reindeer can't fly higher than this (no penalty, it just stops)
     constexpr int GROUND_Y = 72;                   // screen y of the snowy rooftops: sinking into them = game over
@@ -86,6 +101,7 @@ namespace
     // Scrolling and obstacles: it starts brisk and keeps getting faster, with tighter gaps
     constexpr bn::fixed START_SCROLL = 1.25;       // pixels/frame the world moves at the start: higher = harder
     constexpr bn::fixed SCROLL_STEP = 0.13;        // added to the scroll speed every SPEEDUP_EVERY gaps
+    constexpr bn::fixed SCROLL_STEPS[] = { SCROLL_STEP, 0.09, 0.18 };     // variant flappy_speedup: A, B gentle, C steep
     constexpr bn::fixed MAX_SCROLL = 2.5;          // scroll speed never goes above this
     constexpr int SPEEDUP_EVERY = 10;              // gaps between speed-ups (also when the city changes)
     constexpr int START_GAP = 60;                  // pixels of open air between top and bottom obstacle at the start
@@ -1097,6 +1113,13 @@ void sb::flappy_run()
         show_intro = false;
         show_score();
 
+        // The prototype variants are read once per run (in the normal build they fold to option A's values).
+        const int feel_option = sb::variant(sb::variant_id::FLAPPY_GRAVITY);
+        const bn::fixed gravity = FLIGHT_FEELS[feel_option].gravity;
+        const bn::fixed flap_speed = FLIGHT_FEELS[feel_option].flap_speed;
+        const bn::fixed max_fall_speed = FLIGHT_FEELS[feel_option].max_fall_speed;
+        const bn::fixed scroll_step = SCROLL_STEPS[sb::variant(sb::variant_id::FLAPPY_SPEEDUP)];
+
         // ---- Get ready: hover in place until the first flap.
         // (In the sky above the Gateway Arch, whose top is at y -25: white text over it was hard to read.)
         notice_label.set(24, -48, "Get ready!", text_color::YELLOW, align::CENTER);
@@ -1152,12 +1175,12 @@ void sb::flappy_run()
         {
             if(flap)
             {
-                state.vy = FLAP_SPEED;
+                state.vy = flap_speed;
                 state.flap_timer = FLAP_ANIM_FRAMES;
                 sfx(bn::sound_items::sfx_flap);
             }
 
-            state.vy = bn::min(state.vy + GRAVITY, MAX_FALL_SPEED);
+            state.vy = bn::min(state.vy + gravity, max_fall_speed);
             state.y += state.vy;
 
             if(state.y < CEILING_Y)
@@ -1234,7 +1257,7 @@ void sb::flappy_run()
                         stop.append(CITY_NAMES[tour.peek_next()]);
                         notice_label.set(24, -56, stop, text_color::YELLOW, align::CENTER);
                         notice_timer = FASTER_NOTICE_FRAMES + 30;
-                        bn::fixed faster = START_SCROLL + SCROLL_STEP * (state.level + 1);
+                        bn::fixed faster = START_SCROLL + scroll_step * (state.level + 1);
 
                         if(faster <= MAX_SCROLL || state.gap > MIN_GAP)
                         {
@@ -1369,7 +1392,7 @@ void sb::flappy_run()
 
         for(int t = 0; t < 90 && state.y + HIT_BOTTOM < GROUND_Y + 4; ++t)
         {
-            state.vy = bn::min(state.vy + GRAVITY * 2, MAX_FALL_SPEED * 2);
+            state.vy = bn::min(state.vy + gravity * 2, max_fall_speed * 2);
             state.y += state.vy;
             place_player(state.y, -MAX_TILT_DOWN);
             snow.update();
