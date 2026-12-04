@@ -1,0 +1,517 @@
+// Ornament progress (see sb_progress.h and docs/decisions/0005-ornament-progress.md).
+//
+// Storage: two sb_save extra records, used as bit fields in their score (like the instructions-read flags
+// in slot 23). 0 = nothing yet, so a new or older save reads as "no ornaments, nothing seen".
+//   slot 21: earned tier of game g in bits 2g..2g+1
+//   slot 22: awarded tier of game g in bits 2g..2g+1 (bits 0-13), intro seen (bit 14), ending seen
+//            (bit 15), presents found (bits 16-20, one per present), snowman i's outfit in bits 21+2i..22+2i
+//
+// Only sb_save's public API is used: submit_extra() saves a record only when the new value is higher. Every
+// change here raises one field and leaves the others alone (tiers only go up, flags only get set), so the
+// packed number always goes up and the save goes through. The one exception is a snowman outfit going
+// down (3 -> 0 when cycling): that can't be saved through submit_extra(), so it is kept in RAM until
+// power-off. (A raw "set extra score" in sb_save would fix it; see the PR notes.)
+#include "sb_progress.h"
+
+#include "bn_string.h"
+
+#include "sb_core.h"
+#include "sb_games.h"
+#include "sb_save.h"
+
+#ifdef SB_PROGRESS_SELFTEST
+    #include "bn_log.h"
+#endif
+
+namespace sb::progress
+{
+    namespace
+    {
+        constexpr int EARNED_SLOT = 21;
+        constexpr int STATE_SLOT = 22;
+
+        constexpr int INTRO_BIT = 14;
+        constexpr int ENDING_BIT = 15;
+        constexpr int PRESENT_FIRST_BIT = 16;
+        constexpr int SNOWMAN_FIRST_BIT = 21;
+
+        static_assert(GAME_COUNT * 2 <= INTRO_BIT, "awarded tiers overlap the story flags");
+        static_assert(SNOWMAN_FIRST_BIT + SNOWMAN_COUNT * 2 <= 31, "slot 22 must stay a positive int");
+
+        // ------------------------------------------------------------------------------- goal table
+        // TODO tune after playtest: every number in this table is a first guess.
+        enum class goal_kind
+        {
+            SCORE,      // value >= target[t] earns tier t+1, at any level (several tiers in one run)
+            AT_LEAST,   // a result at level L earns tier L+1 if value >= target[L]
+            AT_MOST,    // a result at level L earns tier L+1 if value <= target[L]
+        };
+
+        struct goal
+        {
+            goal_kind kind;
+            int target[3];
+            const char* text[3];     // Bronze, Silver, Gold: short (they get "Silver: " in front)
+        };
+
+        constexpr goal GOALS[GAME_COUNT] = {
+            // GAME_FLAPPY: score
+            { goal_kind::SCORE, { 25, 50, 100 }, { "Reach 25", "Reach 50", "Reach 100" } },
+            // GAME_PINGPONG: 1 = won the match
+            { goal_kind::AT_LEAST, { 1, 1, 1 }, { "Win on Easy", "Win on Medium", "Win on Hard" } },
+            // GAME_SLED: time in hundredths. Riding flat out at cruise speed takes about 36 / 38 / 40 s
+            // (course length / cruise speed); this leaves room for a couple of crashes or a missed gate (+2 s).
+            { goal_kind::AT_MOST, { 4200, 4500, 4800 },
+              { "Easy in 42s or less", "Medium in 45s or less", "Hard in 48s or less" } },
+            // GAME_CATCH: score. ~75 / 60 / 60 s rounds; a present is worth ~16 on average, times the stack
+            // bonus (x2 for 3-4). Roughly 20-25 presents delivered in stacks of 3-4 on Easy.
+            { goal_kind::AT_LEAST, { 600, 500, 450 },
+              { "600 points on Easy", "500 points on Medium", "450 points on Hard" } },
+            // GAME_FISHING: score. ~10 s per fish, 90 / 90 / 75 s rounds; fish are worth 10-100.
+            { goal_kind::AT_LEAST, { 150, 200, 250 },
+              { "150 points on Easy", "200 points on Medium", "250 points on Hard" } },
+            // GAME_HORSE: faults of a finished round
+            { goal_kind::AT_MOST, { 4, 0, 0 },
+              { "Easy, 4 faults or less", "Clear round on Medium", "Clear round on Hard" } },
+            // GAME_SNOWBALL: 1 = all 5 waves cleared
+            { goal_kind::AT_LEAST, { 1, 1, 1 }, { "Win on Easy", "Win on Medium", "Win on Hard" } },
+        };
+
+        // Snowman outfits lowered this session (can't be saved, see the top of the file). -1 = none.
+        int g_snowman_override[SNOWMAN_COUNT] = { -1, -1, -1, -1 };
+
+        bool valid_game(int game)
+        {
+            return game >= 0 && game < GAME_COUNT;
+        }
+
+        int field(int slot, int shift, int bits)
+        {
+            return (extra_score(slot) >> shift) & ((1 << bits) - 1);
+        }
+
+        // Writes one field. Returns true if it was saved (the field went up), false if it didn't change
+        // or went down (then nothing is written).
+        bool set_field(int slot, int shift, int bits, int value)
+        {
+            int mask = ((1 << bits) - 1) << shift;
+            int old_value = extra_score(slot);
+            int new_value = (old_value & ~mask) | ((value << shift) & mask);
+            return new_value > old_value && submit_extra(slot, new_value, player_character());
+        }
+
+        // The tier a result earns, ignoring what was earned before.
+        int tier_for(int game, int level, int value)
+        {
+            const goal& g = GOALS[game];
+
+            if(g.kind == goal_kind::SCORE)
+            {
+                int tier = TIER_NONE;
+
+                for(int t = 0; t < 3; ++t)
+                {
+                    if(value >= g.target[t])
+                    {
+                        tier = t + 1;
+                    }
+                }
+
+                return tier;
+            }
+
+            if(level < 0 || level > 2)
+            {
+                return TIER_NONE;
+            }
+
+            bool made_it = g.kind == goal_kind::AT_LEAST ? value >= g.target[level] : value <= g.target[level];
+            return made_it ? level + 1 : TIER_NONE;
+        }
+    }
+
+    int earned_tier(int game)
+    {
+        return valid_game(game) ? field(EARNED_SLOT, game * 2, 2) : TIER_NONE;
+    }
+
+    int awarded_tier(int game)
+    {
+        return valid_game(game) ? field(STATE_SLOT, game * 2, 2) : TIER_NONE;
+    }
+
+    int report_result(int game, int level, int value)
+    {
+        if(! valid_game(game))
+        {
+            return TIER_NONE;
+        }
+
+        int tier = tier_for(game, level, value);
+
+        if(tier > earned_tier(game))
+        {
+            set_field(EARNED_SLOT, game * 2, 2, tier);
+            return tier;
+        }
+
+        return TIER_NONE;
+    }
+
+    bool level_unlocked(int game, int level)
+    {
+        return level <= 0 || earned_tier(game) >= level;
+    }
+
+    const char* goal_text(int game, int tier)
+    {
+        if(! valid_game(game) || tier < TIER_BRONZE || tier > TIER_GOLD)
+        {
+            return "";
+        }
+
+        return GOALS[game].text[tier - 1];
+    }
+
+    const char* next_goal_text(int game)
+    {
+        // A few buffers in turn, so two calls in one expression (or one BN_LOG) don't overwrite each other.
+        static bn::string<40> texts[4];
+        static int next_text = 0;
+        bn::string<40>& text = texts[next_text];
+        next_text = (next_text + 1) % 4;
+        int tier = earned_tier(game);
+
+        if(tier >= TIER_GOLD)
+        {
+            return "All gold!";
+        }
+
+        text = tier_name(tier + 1);
+        text.append(": ");
+        text.append(goal_text(game, tier + 1));
+        return text.c_str();
+    }
+
+    const char* tier_name(int tier)
+    {
+        switch(tier)
+        {
+        case TIER_BRONZE:
+            return "Bronze";
+        case TIER_SILVER:
+            return "Silver";
+        case TIER_GOLD:
+            return "Gold";
+        default:
+            return "";
+        }
+    }
+
+    int pending_handover_game()
+    {
+        int best = -1;
+
+        for(int game = 0; game < GAME_COUNT; ++game)
+        {
+            if(earned_tier(game) > awarded_tier(game) && (best < 0 || earned_tier(game) > earned_tier(best)))
+            {
+                best = game;
+            }
+        }
+
+        return best;
+    }
+
+    void mark_awarded(int game)
+    {
+        if(valid_game(game))
+        {
+            set_field(STATE_SLOT, game * 2, 2, earned_tier(game));
+        }
+    }
+
+    int gold_count()
+    {
+        int count = 0;
+
+        for(int game = 0; game < GAME_COUNT; ++game)
+        {
+            count += earned_tier(game) == TIER_GOLD;
+        }
+
+        return count;
+    }
+
+    bool all_gold()
+    {
+        return gold_count() == GAME_COUNT;
+    }
+
+    bool intro_seen()
+    {
+        return field(STATE_SLOT, INTRO_BIT, 1);
+    }
+
+    void set_intro_seen()
+    {
+        set_field(STATE_SLOT, INTRO_BIT, 1, 1);
+    }
+
+    bool ending_seen()
+    {
+        return field(STATE_SLOT, ENDING_BIT, 1);
+    }
+
+    void set_ending_seen()
+    {
+        set_field(STATE_SLOT, ENDING_BIT, 1, 1);
+    }
+
+    int presents_found_count()
+    {
+        int count = 0;
+
+        for(int i = 0; i < PRESENT_COUNT; ++i)
+        {
+            count += present_found(i);
+        }
+
+        return count;
+    }
+
+    bool present_found(int index)
+    {
+        return index >= 0 && index < PRESENT_COUNT && field(STATE_SLOT, PRESENT_FIRST_BIT + index, 1);
+    }
+
+    void set_present_found(int index)
+    {
+        if(index >= 0 && index < PRESENT_COUNT)
+        {
+            set_field(STATE_SLOT, PRESENT_FIRST_BIT + index, 1, 1);
+        }
+    }
+
+    int snowman_outfit(int index)
+    {
+        if(index < 0 || index >= SNOWMAN_COUNT)
+        {
+            return 0;
+        }
+
+        if(g_snowman_override[index] >= 0)
+        {
+            return g_snowman_override[index];
+        }
+
+        return field(STATE_SLOT, SNOWMAN_FIRST_BIT + index * 2, 2);
+    }
+
+    void set_snowman_outfit(int index, int outfit)
+    {
+        if(index < 0 || index >= SNOWMAN_COUNT || outfit < 0 || outfit >= SNOWMAN_OUTFITS)
+        {
+            return;
+        }
+
+        int saved = field(STATE_SLOT, SNOWMAN_FIRST_BIT + index * 2, 2);
+
+        if(outfit == saved)
+        {
+            g_snowman_override[index] = -1;
+        }
+        else if(set_field(STATE_SLOT, SNOWMAN_FIRST_BIT + index * 2, 2, outfit))
+        {
+            g_snowman_override[index] = -1;
+        }
+        else
+        {
+            g_snowman_override[index] = outfit;     // lower than the saved one: this session only
+        }
+    }
+
+    void debug_set_earned(int game, int tier)
+    {
+        if(valid_game(game) && tier >= TIER_NONE && tier <= TIER_GOLD)
+        {
+            set_field(EARNED_SLOT, game * 2, 2, tier);
+        }
+    }
+
+    void debug_set_awarded(int game, int tier)
+    {
+        if(valid_game(game) && tier >= TIER_NONE && tier <= TIER_GOLD)
+        {
+            // Never more than earned, so a handover can't go negative.
+            set_field(STATE_SLOT, game * 2, 2, tier < earned_tier(game) ? tier : earned_tier(game));
+        }
+    }
+
+#ifdef SB_PROGRESS_SELFTEST
+    namespace
+    {
+        int g_failures = 0;
+
+        void check(bool ok, const char* what)
+        {
+            if(ok)
+            {
+                BN_LOG("PROGRESS PASS ", what);
+            }
+            else
+            {
+                ++g_failures;
+                BN_LOG("PROGRESS FAIL ", what);
+            }
+        }
+
+        bool same(const char* a, const char* b)
+        {
+            return bn::string_view(a) == bn::string_view(b);
+        }
+    }
+
+    void selftest()
+    {
+        g_failures = 0;
+        BN_LOG("PROGRESS selftest start: slot21=", extra_score(EARNED_SLOT), " slot22=", extra_score(STATE_SLOT));
+
+        bool fresh = extra_score(EARNED_SLOT) == 0 && extra_score(STATE_SLOT) == 0;
+        check(fresh, "fresh save reads as all zero (run with a new .sav)");
+
+        if(! fresh)
+        {
+            BN_LOG("PROGRESS selftest needs a fresh save, stopping");
+            return;
+        }
+
+        bool all_zero = true;
+
+        for(int game = 0; game < GAME_COUNT; ++game)
+        {
+            all_zero = all_zero && earned_tier(game) == 0 && awarded_tier(game) == 0;
+        }
+
+        check(all_zero, "no tiers on a fresh save");
+        check(! intro_seen() && ! ending_seen() && presents_found_count() == 0 && snowman_outfit(0) == 0,
+              "no flags on a fresh save");
+        check(pending_handover_game() == -1, "no handover on a fresh save");
+
+        // Locks
+        check(level_unlocked(GAME_SLED, 0) && ! level_unlocked(GAME_SLED, 1) && ! level_unlocked(GAME_SLED, 2),
+              "only Easy open at first");
+
+        // Jingle Flap: score thresholds, several tiers in one run
+        check(report_result(GAME_FLAPPY, 0, 10) == 0, "flappy 10 earns nothing");
+        check(report_result(GAME_FLAPPY, 0, 30) == TIER_BRONZE, "flappy 30 -> bronze");
+        check(report_result(GAME_FLAPPY, 0, 26) == 0, "flappy 26 again -> nothing new");
+        check(report_result(GAME_FLAPPY, 0, 120) == TIER_GOLD, "flappy 120 -> gold (skips silver)");
+        check(earned_tier(GAME_FLAPPY) == TIER_GOLD, "flappy earned gold");
+        check(report_result(GAME_FLAPPY, 0, 60) == 0 && earned_tier(GAME_FLAPPY) == TIER_GOLD,
+              "lower score never lowers a tier");
+        check(level_unlocked(GAME_FLAPPY, 2), "gold opens every level");
+
+        // Ping Pong: win at level L -> tier L+1
+        check(report_result(GAME_PINGPONG, 0, 0) == 0, "pingpong loss earns nothing");
+        check(report_result(GAME_PINGPONG, 1, 1) == TIER_SILVER, "pingpong win Medium -> silver");
+        check(report_result(GAME_PINGPONG, 0, 1) == 0 && earned_tier(GAME_PINGPONG) == TIER_SILVER,
+              "pingpong win Easy after silver -> nothing, stays silver");
+        check(level_unlocked(GAME_PINGPONG, 2) && level_unlocked(GAME_PINGPONG, 1), "silver opens Hard");
+
+        // Show Jumping: faults
+        check(report_result(GAME_HORSE, 0, 8) == 0, "horse Easy 8 faults -> nothing");
+        check(report_result(GAME_HORSE, 0, 4) == TIER_BRONZE, "horse Easy 4 faults -> bronze");
+        check(level_unlocked(GAME_HORSE, 1) && ! level_unlocked(GAME_HORSE, 2), "bronze opens Medium only");
+        check(report_result(GAME_HORSE, 1, 4) == 0, "horse Medium 4 faults -> nothing");
+        check(report_result(GAME_HORSE, 1, 0) == TIER_SILVER, "horse Medium clear -> silver");
+
+        // Sled: time
+        check(report_result(GAME_SLED, 0, 9999) == 0, "sled slow -> nothing");
+        check(report_result(GAME_SLED, 0, 4000) == TIER_BRONZE, "sled 40.00s Easy -> bronze");
+
+        // Fishing / Catch / Snowball: level targets
+        check(report_result(GAME_FISHING, 2, 1000) == TIER_GOLD, "fishing Hard 1000 -> gold");
+        check(report_result(GAME_CATCH, 0, 10) == 0, "catch 10 -> nothing");
+        check(report_result(GAME_SNOWBALL, 5, 1) == 0, "bad level -> nothing");
+        check(report_result(GAME_COUNT, 0, 1) == 0 && earned_tier(-1) == 0, "bad game -> nothing");
+
+        // Texts
+        check(same(tier_name(TIER_SILVER), "Silver") && same(tier_name(TIER_NONE), ""), "tier names");
+        check(same(goal_text(GAME_FLAPPY, TIER_SILVER), "Reach 50"), "goal text");
+        check(same(next_goal_text(GAME_FLAPPY), "All gold!"), "next goal: all gold");
+        check(same(next_goal_text(GAME_PINGPONG), "Gold: Win on Hard"), "next goal: pingpong");
+        check(same(next_goal_text(GAME_CATCH), "Bronze: 600 points on Easy"), "next goal: catch");
+        BN_LOG("PROGRESS next goals: ", next_goal_text(GAME_SLED), " | ", next_goal_text(GAME_HORSE));
+
+        // Gold count
+        check(gold_count() == 2 && ! all_gold(), "two golds");
+
+        // Handover: highest earned first (flappy 3, fishing 3, pingpong 2, horse 2, sled 1)
+        check(pending_handover_game() == GAME_FLAPPY, "handover: flappy first");
+        mark_awarded(GAME_FLAPPY);
+        check(awarded_tier(GAME_FLAPPY) == TIER_GOLD, "flappy awarded gold");
+        check(pending_handover_game() == GAME_FISHING, "handover: fishing next");
+        mark_awarded(GAME_FISHING);
+        check(pending_handover_game() == GAME_PINGPONG, "handover: pingpong next");
+        mark_awarded(GAME_PINGPONG);
+        mark_awarded(GAME_HORSE);
+        check(pending_handover_game() == GAME_SLED, "handover: sled last");
+        mark_awarded(GAME_SLED);
+        check(pending_handover_game() == -1, "handover: none left");
+
+        // Upgrade after an award -> pending again
+        check(report_result(GAME_SLED, 1, 4400) == TIER_SILVER && pending_handover_game() == GAME_SLED,
+              "upgrade makes a new handover");
+        mark_awarded(GAME_SLED);
+
+        // Flags
+        set_intro_seen();
+        check(intro_seen() && ! ending_seen(), "intro flag");
+        set_ending_seen();
+        check(ending_seen(), "ending flag");
+        set_present_found(0);
+        set_present_found(3);
+        set_present_found(3);
+        set_present_found(7);
+        check(presents_found_count() == 2 && present_found(3) && ! present_found(1), "presents");
+
+        // Snowmen
+        set_snowman_outfit(1, 2);
+        check(snowman_outfit(1) == 2, "snowman 1 -> outfit 2");
+        set_snowman_outfit(1, 3);
+        set_snowman_outfit(1, 0);
+        check(snowman_outfit(1) == 0, "snowman 1 cycles back to 0 (this session)");
+        set_snowman_outfit(2, 1);
+        check(snowman_outfit(2) == 1 && snowman_outfit(1) == 0, "snowman 2 -> outfit 1, snowman 1 still 0");
+
+        // Nothing above disturbed the tiers
+        check(awarded_tier(GAME_FLAPPY) == TIER_GOLD && awarded_tier(GAME_SLED) == TIER_SILVER &&
+              earned_tier(GAME_HORSE) == TIER_SILVER, "tiers intact after flag writes");
+
+        // Read the save back from SRAM
+        int slot21 = extra_score(EARNED_SLOT);
+        int slot22 = extra_score(STATE_SLOT);
+        save_init();
+        check(extra_score(EARNED_SLOT) == slot21 && extra_score(STATE_SLOT) == slot22, "SRAM reload keeps 21-22");
+        check(earned_tier(GAME_FISHING) == TIER_GOLD && intro_seen() && presents_found_count() == 2 &&
+              snowman_outfit(2) == 1, "values after reload");
+        BN_LOG("PROGRESS snowman 1 after reload (session-only lowering, expect 0 this session): ",
+               snowman_outfit(1), ", saved field ", field(STATE_SLOT, SNOWMAN_FIRST_BIT + 2, 2));
+
+        // Everything gold
+        for(int game = 0; game < GAME_COUNT; ++game)
+        {
+            debug_set_earned(game, TIER_GOLD);
+        }
+
+        check(all_gold() && gold_count() == GAME_COUNT, "all gold");
+        check(pending_handover_game() != -1, "all gold leaves handovers pending");
+        debug_set_awarded(GAME_CATCH, TIER_GOLD);
+        check(awarded_tier(GAME_CATCH) == TIER_GOLD, "debug awarded");
+
+        BN_LOG("PROGRESS selftest done: slot21=", extra_score(EARNED_SLOT), " slot22=", extra_score(STATE_SLOT),
+               g_failures ? " FAILURES " : " ALL PASS ", g_failures);
+    }
+#endif
+}

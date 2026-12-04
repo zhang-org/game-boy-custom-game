@@ -1,0 +1,74 @@
+// Ornament progress: one ornament per game, upgraded Bronze -> Silver -> Gold, plus the story flags,
+// hidden presents and snowman outfits of the town map. Everything is saved in sb_save extra record
+// slots 21-22 (docs/decisions/0005-ornament-progress.md). The goals live in one table in sb_progress.cpp.
+#ifndef SB_PROGRESS_H
+#define SB_PROGRESS_H
+
+namespace sb::progress
+{
+    constexpr int TIER_NONE = 0, TIER_BRONZE = 1, TIER_SILVER = 2, TIER_GOLD = 3;
+    constexpr int PRESENT_COUNT = 5;
+    constexpr int SNOWMAN_COUNT = 4;
+    constexpr int SNOWMAN_OUTFITS = 4;      // outfit 0..3 (0 = bare)
+
+    // The best tier the player has earned in a game (0..3) ...
+    int earned_tier(int game);
+    // ... and what Adam/Charly have handed over so far (0..3, never more than earned).
+    int awarded_tier(int game);
+
+    // Called by a game's results code. level: 0 Easy, 1 Medium, 2 Hard (Jingle Flap passes 0).
+    // value per game:
+    //   GAME_FLAPPY    score                         GAME_PINGPONG 1 if the player won the match
+    //   GAME_SLED      finish time in hundredths     GAME_CATCH    score
+    //   GAME_FISHING   score                         GAME_HORSE    total faults of a finished round
+    //   GAME_SNOWBALL  1 if all 5 waves were cleared
+    // Saves the earned tier if it improved. Returns the newly earned tier (1..3), or 0 if nothing new.
+    int report_result(int game, int level, int value);
+
+    // Level 0 is always open; level 1 needs Bronze, level 2 needs Silver.
+    bool level_unlocked(int game, int level);
+
+    // The goal for a tier, short (fits ~26 characters): "Win on Medium", "Reach 50".
+    const char* goal_text(int game, int tier);
+    // The next goal with its tier name, "Silver: Reach 50", or "All gold!" when the game is done.
+    // The text is in a small rotating buffer: copy it if you keep it (e.g. into a bn::string).
+    const char* next_goal_text(int game);
+    // "Bronze" / "Silver" / "Gold" ("" for TIER_NONE).
+    const char* tier_name(int tier);
+
+    // A game whose earned tier is above its awarded tier (the highest earned tier first), or -1.
+    int pending_handover_game();
+    // Awarded = earned for that game (saved).
+    void mark_awarded(int game);
+
+    int gold_count();
+    bool all_gold();
+
+    // Story flags (saved).
+    bool intro_seen();
+    void set_intro_seen();
+    bool ending_seen();
+    void set_ending_seen();
+
+    // Hidden golden presents on the town map, index 0..4 (saved).
+    int presents_found_count();
+    bool present_found(int index);
+    void set_present_found(int index);
+
+    // Snowman outfits, snowman index 0..3, outfit 0..3.
+    // NOTE: changing an outfit to a lower number only lasts until power-off for now (see sb_progress.cpp).
+    int snowman_outfit(int index);
+    void set_snowman_outfit(int index, int outfit);
+
+    // Test builds only (main.cpp, SB_TEST_ORNAMENTS / SB_TEST_AWARDED): set the tiers directly.
+    // Like everything here, a tier can't be lowered below what the save already has.
+    void debug_set_earned(int game, int tier);
+    void debug_set_awarded(int game, int tier);
+
+#ifdef SB_PROGRESS_SELFTEST
+    // Logs PASS / FAIL lines (BN_LOG) for the functions above. Changes the save: use a scratch save.
+    void selftest();
+#endif
+}
+
+#endif
