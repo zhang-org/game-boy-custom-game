@@ -8,13 +8,13 @@ namespace sb
 {
     enum game_id
     {
-        GAME_FLAPPY = 0,  // Jingle Flap: fly the reindeer between the chimneys
-        GAME_PINGPONG,    // Ping Pong Pals: first to 7 vs. the CPU
-        GAME_SLED,        // Sled Dash: dodge trees and rocks, grab presents
-        GAME_CATCH,       // Gift Tower (was Gift Catch): stack presents, deliver them to the sleigh
-        GAME_FISHING,     // Ice Fishing: cast, wait, reel
-        GAME_HORSE,       // Pony Gallop: jump the fences
-        GAME_SNOWBALL,    // Snowball Fight: defend the snow fort against the family
+        GAME_FLAPPY = 0,  // Jingle Flap: fly the sleigh between the chimneys, drop presents (endless, score)
+        GAME_PINGPONG,    // Ping Pong Pals: first to 5 (win by 2) vs. the CPU, Easy/Medium/Hard + training
+        GAME_SLED,        // Sled Dash: time trial through slalom gates, Easy/Medium/Hard courses
+        GAME_CATCH,       // Gift Tower: stack presents in your arms, deliver the tower to the sleigh
+        GAME_FISHING,     // Ice Fishing: cast, wait, reel, fill the bucket (timed rounds)
+        GAME_HORSE,       // Show Jumping: jump a course, fewest faults (clear round = 0)
+        GAME_SNOWBALL,    // Snowball Fight: hit whoever pops up from the forts, 5 waves
         GAME_COUNT
     };
 
