@@ -37,7 +37,7 @@ namespace sb
         HORSE_FORMAT,       // Show Jumping main mode: today's Course (A) or Accumulator + joker (B). Team H.
         SPARE_SNOWBALL,     // reserved for team S (Snowball Fight), hidden until used
         SPARE_FISHING,      // reserved for team F (Ice Fishing), hidden until used
-        SPARE_GIFT,         // reserved for team G (Gift Tower), hidden until used
+        GIFT_SLEIGH,        // Gift Tower: after a delivery the sleigh stays its time (A) or takes off (B). Team G.
         SPARE_HORSE,        // reserved for team H (Show Jumping), hidden until used
         SPARE_SLED,         // reserved for team D (Sled Dash), hidden until used
         SPARE_POSTGAME,     // reserved for team P (after the ending, menus), hidden until used
@@ -64,7 +64,7 @@ namespace sb
         { "horse_format", "Jumping format", { "Course", "Accumulator", nullptr, nullptr }, 0 },
         { "spare_snowball", nullptr, { "A", "B", nullptr, nullptr }, 0 },
         { "spare_fishing", nullptr, { "A", "B", nullptr, nullptr }, 0 },
-        { "spare_gift", nullptr, { "A", "B", nullptr, nullptr }, 0 },
+        { "gift_sleigh", "Gift Tower sleigh", { "Stays", "Leaves", nullptr, nullptr }, 0 },
         { "spare_horse", nullptr, { "A", "B", nullptr, nullptr }, 0 },
         { "spare_sled", nullptr, { "A", "B", nullptr, nullptr }, 0 },
         { "spare_postgame", nullptr, { "A", "B", nullptr, nullptr }, 0 },
