@@ -4,14 +4,20 @@ The town is a 32x32 grid of 16x16 cells. build_layout() decides what goes in eac
 draws it. The layout header tells the game which cells are walkable and where the seven places are.
 
 Layout characters:
-  .  snow (walk)        :  path (walk)          T  pine tree        ~  frozen pond
-  #  fence              o  rock / bush          B  building/object (blocked, drawn by a stamp)
+  .  snow (walk)        :  path (walk)          T  pine tree        #  fence
+  ~  frozen pond (walk, but slippery: you slide until something stops you, see world_map.cpp)
+  o  rock (also the rocks and the fishing hole on the ice)
+  B  building/object (blocked, drawn by a painter)        H  the horse (a sprite)
   1-7  doorstep of a place (walk; see sb_games.h: 1 flappy, 2 ping pong, 3 sled, 4 catch,
        5 fishing, 6 horse, 7 snowball fight)
-  N  a family member stands here (walk tile, blocked while they stand on it)
+  N  a family member stands here (walk tile, blocked while they stand on it); includes the two guide spots
   P  where you start
-To move things around, edit build_layout() and STAMPS, then run:
-    python3 tools/art/make_world.py
+The roads, the round plaza and the pond are painted pixel by pixel from shapes (ROADS, PLAZA, POND), so
+their edges are smooth. To move things around, edit build_layout() and the lists below it, then run:
+    python3 tools/art/make_world.py [preview.png]
+It checks the pond puzzle (you can always get off the ice, the present on the ice can be reached) and
+prints the tile counts: both layers are 8bpp and the map uses most of the background VRAM (see
+DEVELOPMENT_NOTES.md section 10), so keep an eye on them.
 """
 import os
 import sys
@@ -41,6 +47,21 @@ CARROT = rgb("#f08030")
 BLACK = rgb("#303038")
 
 
+# The town square: a round cobbled plaza (an ellipse, in map pixels) with the big Christmas tree in the
+# middle. Its centre sits on a tile corner so mirrored 8x8 tiles can be shared (see count_tiles).
+PLAZA = (248, 256, 76, 88)                  # centre x, centre y, radius x, radius y
+TREE_X, TREE_BASE = 248, 256                # the tree's middle (between pixels 247 and 248) and where its branches end
+# The Frozen Pond: an ellipse in map pixels. Cells whose centre is well inside are ice ('~').
+POND = (112, 396, 72, 48)
+ROAD_WIDTH = 24                             # how wide the roads look (you walk on the middle cell)
+FISHING_HOLE = (7, 23)                      # a hole in the ice (a blocked cell, 'o'): you slide up to it
+
+
+def ellipse_r(e, x, y):
+    cx, cy, rx, ry = e
+    return ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2
+
+
 def build_layout():
     g = [["." for _ in range(N)] for _ in range(N)]
 
@@ -49,87 +70,104 @@ def build_layout():
             for x in range(x0, x1 + 1):
                 g[y][x] = ch
 
-    # Forest border.
+    # Forest border, and a few pines in town.
     fill(0, 0, N - 1, 1, "T")
     fill(0, N - 3, N - 1, N - 1, "T")
     fill(0, 0, 1, N - 1, "T")
     fill(N - 2, 0, N - 1, N - 1, "T")
-    for x, y in ((2, 2), (3, 2), (2, 3), (11, 2), (12, 2), (20, 2), (2, 9), (2, 10), (29, 9), (29, 10), (2, 20),
-                 (29, 19), (29, 20), (2, 28), (3, 28), (29, 28), (28, 28), (19, 2), (10, 8), (21, 9), (11, 19),
-                 (20, 19), (14, 28), (15, 28), (13, 28)):
+    for x, y in PINES:
         g[y][x] = "T"
+    for x, y in FOREST_GAPS:
+        g[y][x] = "."
 
-    # Main paths: a ring road and a cross through the square.
-    fill(4, 17, 27, 17, ":")       # east-west road
-    fill(14, 6, 16, 27, ":")       # north-south avenue (3 wide, centred on x=15)
-    fill(5, 7, 26, 7, ":")         # northern lane
-    fill(5, 7, 5, 17, ":")
-    fill(26, 7, 26, 17, ":")
-    fill(9, 17, 9, 21, ":")        # to the pond
-    fill(17, 17, 24, 17, ":")
-    fill(22, 20, 27, 20, ":")      # to the houses
-    fill(22, 17, 22, 20, ":")
-    # Town square around the big tree.
-    fill(12, 10, 18, 16, ":")
+    # The plaza: every cell whose centre is on the cobbles.
+    for y in range(N):
+        for x in range(N):
+            if ellipse_r(PLAZA, x * CELL + 8, y * CELL + 8) <= 1.0:
+                g[y][x] = ":"
+    # Straight roads (one cell wide) from the plaza out to the four sides, and a path to every door.
+    for (x0, y0, x1, y1) in ROADS:
+        fill(x0, y0, x1, y1, ":")
 
-    # Places (footprints are drawn by STAMPS below).
-    fill(3, 3, 7, 5, "B")          # Reindeer Roost barn (5 wide: the door is in the middle cell, x=5)
+    # Places (footprints are drawn by the painters below; their doormat is the cell under the door).
+    fill(3, 3, 7, 5, "B")          # Reindeer Roost barn (door in the middle cell, x=5)
     fill(8, 4, 10, 5, "B")         # reindeer yard + sleigh (the reindeer are sprites, see world_map.cpp)
     g[6][5] = "1"
-    fill(12, 3, 18, 5, "B")        # Toy Workshop (7 wide: door in the middle cell, x=15)
+    fill(12, 3, 18, 5, "B")        # Toy Workshop (door x=15)
     g[6][15] = "4"
     fill(22, 2, 28, 6, "B")        # Big Hill
     g[7][25] = "3"
-    fill(3, 12, 7, 14, "B")        # Stable (5 wide: door in the middle cell, x=5)
-    g[15][5] = "6"
-    fill(8, 12, 11, 15, "#")       # paddock fence (open at the bottom: you walk up to the horse)
-    fill(9, 13, 10, 14, "H")       # the horse (a sprite, see world_map.cpp)
+    fill(2, 12, 6, 14, "B")        # Stable (door x=4)
+    g[15][4] = "6"
+    fill(7, 12, 10, 15, "#")       # paddock fence (open at the bottom: you walk up to the horse)
+    fill(8, 13, 9, 14, "H")        # the horse (a sprite, see world_map.cpp)
+    g[15][8] = "."
     g[15][9] = "."
-    g[15][10] = "."
-    fill(23, 12, 27, 14, "B")      # Rec Hall
-    g[15][25] = "2"
-    for y in range(22, 28):        # Frozen Pond
-        for x in range(5, 14):
-            dx, dy = (x - 9) / 4.6, (y - 24.6) / 3.0
-            if dx * dx + dy * dy <= 1.0:
+    fill(22, 12, 26, 14, "B")      # Rec Hall (door x=24)
+    g[15][24] = "2"
+    for y in range(N):             # Frozen Pond
+        for x in range(N):
+            if ellipse_r(POND, x * CELL + 8, y * CELL + 8) <= 0.8:
                 g[y][x] = "~"
-    g[21][9] = "5"
-    fill(14, 11, 16, 13, "B")      # Christmas tree (3 wide: you can stand next to its middle)
+    g[21][7] = "5"
+    for x, y in ICE_ROCKS + (FISHING_HOLE,):
+        g[y][x] = "o"
+    # The Christmas tree: the trunk, the lowest branches and the presents (people walk behind the rest).
+    fill(14, 12, 16, 16, "B")
+    fill(13, 15, 17, 16, "B")
 
-    # Homes, lamps, decorations.
-    fill(20, 22, 22, 24, "B")
-    fill(24, 22, 28, 24, "B")      # the Snow Fort (5 wide: the gate is in the middle cell, x=26)
-    g[25][26] = "7"
-    fill(23, 26, 25, 28, "B")
-    for x, y in LAMPS:
-        g[y][x] = "B"              # lamp posts
-    for x, y in BENCHES:
-        g[y][x] = "B"              # benches
-    for x, y in SNOWMEN:
-        g[y][x] = "B"              # snowmen
-    for x, y in ((17, 4 + 2), (13, 6)):
-        pass
-    for x, y in ((3, 7), (28, 9), (3, 22), (28, 25), (11, 24), (20, 11), (11, 11), (18, 26)):
-        if g[y][x] == ".":
-            g[y][x] = "o"
-    fill(11, 6, 11, 6, "B")         # present pile by the workshop
-    fill(19, 6, 19, 6, "B")
-    g[6][5] = "1"
+    # Homes along the south lane, the Snow Fort, lamps, benches, snowmen.
+    for (x, y, *_rest) in HOUSES:
+        fill(x, y, x + 2, y + 2, "B")
+    fill(24, 23, 28, 25, "B")      # the Snow Fort (gate in the middle cell, x=26)
+    g[26][26] = "7"
+    for x, y in LAMPS + BENCHES + SNOWMEN:
+        g[y][x] = "B"
+    for x, y in ROCKS:
+        g[y][x] = "o"
+    for x, y in PRESENT_PILES:
+        g[y][x] = "B"
 
     # People and start.
     for x, y, _fav in NPC_SPOTS:
+        g[y][x] = "N"
+    for x, y in GUIDE_SPOTS:
         g[y][x] = "N"
     g[18][15] = "P"
     return g
 
 
-LAMPS = ((13, 9), (17, 9), (13, 16), (17, 16), (6, 18), (25, 18))
-BENCHES = ((12, 13), (18, 13))
-SNOWMEN = ((12, 19), (19, 21), (8, 9))
-# Where the family stands: (cell x, cell y, favourite place or None). Listed in reading order; the
-# game gives the people with a favourite their own spot (Billy loves fishing, Ella and Alyssa horses).
-NPC_SPOTS = ((7, 8, None), (20, 8, None), (24, 9, None), (18, 12, None), (4, 16, "Ella"), (7, 16, "Alyssa"),
-             (7, 19, None), (11, 21, "Billy"), (24, 19, None), (20, 25, None))
+ROADS = (
+    (5, 7, 25, 7),      # the northern lane: Roost (5,6), Workshop (15,6) and the Big Hill (25,7)
+    (15, 8, 15, 10),    # north road into the plaza
+    (4, 17, 10, 17),    # west road
+    (4, 16, 4, 16),     #   up to the Stable door (4,15)
+    (7, 18, 7, 20),     #   down to the Frozen Pond (7,21)
+    (20, 17, 24, 17),   # east road
+    (24, 16, 24, 16),   #   up to the Rec Hall door (24,15)
+    (15, 21, 15, 25),   # south road
+    (13, 26, 26, 26),   # the southern lane: blue house (13,26), red house (18,26), Snow Fort gate (26,26)
+)
+HOUSES = ((12, 23, "blue"), (17, 23, "red"))   # cottages (3x3 cells, door at the bottom middle)
+PINES = ((2, 2), (3, 2), (2, 3), (11, 2), (19, 2), (20, 2), (10, 9), (29, 9), (29, 10), (2, 20), (29, 19),
+         (29, 22), (20, 4), (2, 28), (3, 28), (13, 28), (14, 28), (28, 28), (21, 21), (27, 16))
+FOREST_GAPS = ((30, 21),)       # a little clearing in the eastern forest (a hidden present spot)
+LAMPS = ((11, 11), (19, 11), (11, 20), (19, 20), (6, 18), (25, 18))
+BENCHES = ((13, 21), (17, 21))
+SNOWMEN = ((8, 9), (21, 10), (27, 20), (21, 28))
+ROCKS = ((3, 7), (28, 10), (22, 19), (4, 27))
+ICE_ROCKS = ((4, 23), (3, 24), (9, 24))
+PRESENT_PILES = ((11, 6), (19, 6))
+# Where the family stands: (cell x, cell y, favourite person or None). The game gives the people with a
+# favourite their own spot (Billy loves fishing, Ella and Alyssa horses).
+NPC_SPOTS = ((7, 8, None), (20, 8, None), (3, 9, None), (24, 9, None), (20, 12, None), (5, 16, "Ella"),
+             (7, 16, "Alyssa"), (24, 19, None), (9, 21, "Billy"), (22, 23, None))
+# Adam (left of the tree) and Charly (right), facing south, beside the presents and off the walking line.
+GUIDE_SPOTS = ((12, 16), (18, 16))
+TREE_FRONT = (15, 17)            # stand here and press A facing up to "talk to the tree"
+# Hidden golden presents: walkable, off the paths, not on people's spots. One is on the ice and can
+# only be reached by sliding (main() checks this).
+PRESENT_SPOTS = ((2, 4), (8, 24), (30, 21), (28, 27), (20, 3))
 
 # Everything that can stand in front of or behind a person goes on the "top" layer (see paint()).
 # These are its bounding boxes in map pixels: (x0, x1, top, base). "base" is the line on the ground:
@@ -143,8 +181,12 @@ def cell_hash(x, y):
 
 
 def paint_snow(c, x, y):
+    """A little texture on a plain snow cell (only cells that are still all snow get one, so the edges of
+    the paths and the pond don't make extra tiles)."""
     px, py = x * CELL, y * CELL
-    c.rect(px, py, CELL, CELL, SNOW)
+    if any(c.get(px + i, py + j) != SNOW for i in range(-1, CELL + 1) for j in range(-1, CELL + 1)
+           if 0 <= px + i < N * CELL and 0 <= py + j < N * CELL):
+        return
     h = cell_hash(x, y) % 6
     if h == 0:
         c.ascii(px + 3, py + 4, ["..s..", ".sSs."], {"s": SNOW_S, "S": SNOW_D})
@@ -156,31 +198,51 @@ def paint_snow(c, x, y):
         c.ascii(px + 8, py + 2, ["SsS"], {"s": SNOW_S, "S": SNOW_D})
 
 
-def is_path(g, x, y):
-    return 0 <= x < N and 0 <= y < N and g[y][x] in ":1234567P"
-
-
-def paint_path(c, g, x, y):
-    px, py = x * CELL, y * CELL
-    c.rect(px, py, CELL, CELL, PATH)
-    # cobbles
-    for (sx, sy) in ((1, 1), (9, 1), (5, 6), (13, 6), (1, 11), (9, 11)):
-        c.rect(px + sx, py + sy, 5, 4, PATH_L)
-        c.hline(px + sx, px + sx + 4, py + sy + 4, PATH_D)
-        c.vline(px + sx + 5, py + sy, py + sy + 4, PATH_D)
-    # snowy edges where the path meets snow
-    if not is_path(g, x, y - 1):
-        c.rect(px, py, CELL, 2, SNOW)
-        c.hline(px, px + CELL - 1, py + 2, SNOW_S)
-    if not is_path(g, x, y + 1):
-        c.rect(px, py + CELL - 2, CELL, 2, SNOW)
-        c.hline(px, px + CELL - 1, py + CELL - 3, SNOW_S)
-    if not is_path(g, x - 1, y):
-        c.rect(px, py, 2, CELL, SNOW)
-        c.vline(px + 2, py, py + CELL - 1, SNOW_S)
-    if not is_path(g, x + 1, y):
-        c.rect(px + CELL - 2, py, 2, CELL, SNOW)
-        c.vline(px + CELL - 3, py, py + CELL - 1, SNOW_S)
+def paint_pavement(c, g):
+    """The cobbled paths and the round plaza, painted from a pixel mask so the plaza's edge is a smooth curve
+    and the roads join it without steps. Every edge gets 2 px of snow and a soft line, like a swept path."""
+    import math
+    W = N * CELL
+    mask = bytearray(W * W)
+    cx, cy, rx, ry = PLAZA
+    for y in range(int(cy - ry) - 1, int(cy + ry) + 2):
+        for x in range(int(cx - rx) - 1, int(cx + rx) + 2):
+            if ellipse_r(PLAZA, x + 0.5, y + 0.5) <= 1.0:
+                mask[y * W + x] = 1
+    cells = set()
+    for (x0, y0, x1, y1) in ROADS:
+        cells |= {(x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)}
+    cells |= {(x, y) for y in range(N) for x in range(N) if g[y][x] in "1234567"}
+    # Roads are drawn ROAD_WIDTH px wide, centred on their cells (so a road is centred on the door it leads
+    # to), a little wider than the one cell you walk on.
+    hw = ROAD_WIDTH // 2
+    for (x, y) in cells:
+        for yy in range(y * CELL + 8 - hw, y * CELL + 8 + hw):
+            for xx in range(x * CELL + 8 - hw, x * CELL + 8 + hw):
+                mask[yy * W + xx] = 1
+    for (x0, y0, x1, y1) in ROADS:
+        for yy in range(y0 * CELL + 8 - hw, y1 * CELL + 8 + hw):
+            for xx in range(x0 * CELL + 8 - hw, x1 * CELL + 8 + hw):
+                mask[yy * W + xx] = 1
+    near = sorted(((dx, dy) for dx in range(-3, 4) for dy in range(-3, 4) if 0 < dx * dx + dy * dy <= 9),
+                  key=lambda d: d[0] * d[0] + d[1] * d[1])
+    # Cobbles: a 16x16 pattern that is the same mirrored left-right and up-down, so the plaza (centred on a
+    # tile corner) shares its mirrored edge tiles. Band A stones join the cells above and below.
+    band_a, gap, band_b = "LLLdLLLLLLLLdLLL", "dddddddddddddddd", "pLLLLLLLLLLLLLLp"
+    rows = [band_a] * 4 + [gap] + [band_b] * 6 + [gap] + [band_a] * 4
+    cobble = [[{"p": PATH, "L": PATH_L, "d": PATH_D}[ch] for ch in row] for row in rows]
+    for y in range(W):
+        row = y * W
+        for x in range(W):
+            if not mask[row + x]:
+                continue
+            d = 99
+            for dx, dy in near:
+                xx, yy = x + dx, y + dy
+                if not (0 <= xx < W and 0 <= yy < W) or not mask[yy * W + xx]:
+                    d = math.sqrt(dx * dx + dy * dy)
+                    break
+            c.set(x, y, SNOW if d <= 2 else SNOW_S if d <= 3 else cobble[y % 16][x % 16])
 
 
 def paint_doorstep(c, x, y):
@@ -223,30 +285,81 @@ def paint_tree(c, x, y, top=0):
     c.ascii(px, py + 18, [".....SSSSS......".ljust(16, ".")[15:] + ".....SSSSS......"[:15]], {"S": SNOW_S})
 
 
-def paint_ice(c, g, x, y):
+def pond_depth(x, y):
+    """How far (in pixels, roughly) the pixel is inside the pond's edge; negative outside."""
+    import math
+    cx, cy, rx, ry = POND
+    dx, dy = x + 0.5 - cx, y + 0.5 - cy
+    f = (dx / rx) ** 2 + (dy / ry) ** 2 - 1
+    grad = 2 * math.sqrt((dx / (rx * rx)) ** 2 + (dy / (ry * ry)) ** 2) or 1e-6
+    return -f / grad
+
+
+def paint_pond(c):
+    """The Frozen Pond, painted pixel by pixel: a smooth oval with a snowy lip, a bank on the far (north)
+    side, a lighter rim of shallow ice, a few shine streaks and cracks, reeds and pebbles on the shore."""
+    cx, cy, rx, ry = POND
+    for y in range(cy - ry - 4, cy + ry + 4):
+        for x in range(cx - rx - 4, cx + rx + 4):
+            d = pond_depth(x, y)
+            if d < -2.5:
+                continue
+            up = max(0.0, (cy - (y + 0.5)) / ry)          # 0 at the middle, 1 at the top
+            bank = 3.5 * up ** 1.3                        # the snow bank's face, thickest at the far side
+            if d < 0:
+                col = SPARK if d < -1 else SNOW_S         # snowy lip
+            elif d < bank:
+                col = SNOW_S if d < bank - 1.2 else SNOW_D
+            elif d < bank + 1:
+                col = ICE_DD                              # where the bank meets the ice
+            elif d < bank + 4 or (y > cy and d < 5):
+                col = ICE_L                               # shallow rim
+            else:
+                col = ICE
+            c.set(x, y, col)
+    # Shine streaks and cracks on the ice.
+    for (sx, sy) in ((cx - 36, cy - 20), (cx + 18, cy - 24), (cx - 10, cy + 14), (cx + 34, cy + 2)):
+        for i in range(7):
+            if pond_depth(sx + i, sy - i // 2) > 6:
+                c.set(sx + i, sy - i // 2, ICE_L)
+        for i in range(3):
+            if pond_depth(sx + 2 + i, sy + 2 - i // 2) > 6:
+                c.set(sx + 2 + i, sy + 2 - i // 2, ICE_L)
+    for pts in (((cx - 52, cy + 4), (-1, 0), (-1, 1), (-1, 0), (-1, 1), (0, 1), (-1, 1)),
+                ((cx + 46, cy - 10), (1, -1), (1, 0), (1, -1), (1, 0), (1, 0)),
+                ((cx + 6, cy + 30), (1, 0), (1, 1), (1, 0), (1, 0), (1, 1), (1, 0)),
+                ((cx - 24, cy - 2), (0, 1), (-1, 1), (0, 1), (1, 1), (0, 1))):
+        x, y = pts[0]
+        for (dx, dy) in pts[1:]:
+            c.set(x, y, ICE_D)
+            x, y = x + dx, y + dy
+        c.set(x, y, ICE_D)
+    # Reeds poking out of the snow on the near shore, and pebbles on the lip.
+    for (rx0, ry0) in ((cx - 62, cy + 14), (cx + 60, cy + 12), (cx + 22, cy + 46)):
+        c.ascii(rx0, ry0, [".b...", ".b.b.", "bkbk.", "kgkgb", ".gggk", "..g.."],
+                {"b": BROWN, "k": BROWN_L, "g": GREEN_D})
+    for (px0, py0) in ((cx - 70, cy - 4), (cx + 66, cy - 12), (cx - 30, cy + 47), (cx + 44, cy + 38)):
+        c.ascii(px0, py0, [".oo.", "oRRo", "oDDo", ".oo."], {"o": OUTL, "R": ROCK, "D": ROCK_D})
+
+
+def paint_ice_rock(c, x, y):
+    """A boulder frozen into the pond (you slide up to it and stop)."""
     px, py = x * CELL, y * CELL
-    c.rect(px, py, CELL, CELL, ICE)
-    if (x + y) % 3 == 0:
-        c.hline(px + 3, px + 7, py + 5, ICE_L)
-        c.hline(px + 8, px + 10, py + 6, ICE_L)
-    if (x * 3 + y) % 4 == 1:
-        c.ascii(px + 6, py + 9, ["d..", ".dd", "...d"], {"d": ICE_D})
-
-    def ice(xx, yy):
-        return 0 <= xx < N and 0 <= yy < N and g[yy][xx] == "~"
-
-    if not ice(x, y - 1):
-        c.rect(px, py, CELL, 3, SNOW)
-        c.hline(px, px + CELL - 1, py + 3, ICE_DD)
-    if not ice(x, y + 1):
-        c.rect(px, py + CELL - 3, CELL, 3, SNOW)
-        c.hline(px, px + CELL - 1, py + CELL - 4, ICE_L)
-    if not ice(x - 1, y):
-        c.rect(px, py, 3, CELL, SNOW)
-        c.vline(px + 3, py, py + CELL - 1, ICE_DD)
-    if not ice(x + 1, y):
-        c.rect(px + CELL - 3, py, 3, CELL, SNOW)
-        c.vline(px + CELL - 4, py, py + CELL - 1, ICE_DD)
+    c.ellipse(px + 8, py + 13, 8, 3, ICE_L)
+    c.ascii(px, py + 1, [
+        "................",
+        ".....oooooo.....",
+        "...ooSSwSSSoo...",
+        "..oSSSSSSSSSSo..",
+        "..oRSSSSSSSRRo..",
+        ".oRRRRRRRRRRRDo.",
+        ".oRRRRRRRRRRDDo.",
+        ".oDRRRRRRRRDDDo.",
+        ".oDDRRRRRRDDDDo.",
+        "..oDDDDDDDDDDo..",
+        "...oooooooooo...",
+        "....dddddddd....",
+    ], {"o": OUTL, "S": SNOW, "w": SPARK, "R": ROCK, "D": ROCK_D, "d": ICE_D})
 
 
 def paint_fence(c, g, x, y):
@@ -608,7 +721,7 @@ def paint_rec_hall(c):
     def sign(c, px, py, pw, ph):
         paint_big_paddle(c, px + pw // 2 + 4, py - 2)
         paint_lights(c, px + 4, py + ph // 2 - 1, pw - 8)
-    paint_house(c, 23, 12, BLUE, BLUE_D, wall=rgb("#e8e0f0"), w=5, h=3, sign=sign)
+    paint_house(c, 22, 12, BLUE, BLUE_D, wall=rgb("#e8e0f0"), w=5, h=3, sign=sign)
     x0, x1, top, base = OBJECTS[-1]
     OBJECTS[-1] = (x0, x1, top - 12, base)      # the paddle sticks up above the roof
 
@@ -623,13 +736,13 @@ def paint_stable(c):
             c.set(dx + 1 + i, dy + 1 + i, SNOW)
             c.set(dx + 18 - i, dy + 1 + i, SNOW)
         c.vline(dx + 10, dy + 1, dy + 19, OUTL)
-    paint_house(c, 3, 12, RED_D, OUTL, wall=RED, wall_d=RED_D, w=5, h=3, door=False, sign=sign)
+    paint_house(c, 2, 12, RED_D, OUTL, wall=RED, wall_d=RED_D, w=5, h=3, door=False, sign=sign)
 
 
 def paint_paddock_ground(c):
     """Trampled hay under the horse (the horse itself is a sprite)."""
     for y in range(13 * CELL, 15 * CELL):
-        for x in range(9 * CELL, 11 * CELL):
+        for x in range(8 * CELL, 10 * CELL):
             if cell_hash(x, y) % 7 == 0:
                 c.set(x, y, rgb("#d8c080"))
             elif cell_hash(x, y) % 11 == 0:
@@ -670,46 +783,133 @@ def paint_hill(c):
 
 
 def paint_pond_extras(c):
-    # fishing hole, stool and a little sign on the north shore of the pond
-    px, py = 9 * CELL, 23 * CELL
-    c.ellipse(px + 8, py + 6, 5, 3, ICE_DD, OUTL)
-    c.ellipse(px + 8, py + 6, 3, 1.6, rgb("#285890"))
-    c.ascii(px + 15, py - 2, [".oooo.", "oWWWWo", ".oDDo.", ".o..o."], {"o": OUTL, "W": WOOD, "D": WOOD_D})
+    # The fishing hole (you slide up to it and stop), and a stool and bucket by the doormat on the shore.
+    hx, hy = FISHING_HOLE
+    px, py = hx * CELL, hy * CELL
+    c.ellipse(px + 8, py + 9, 8, 5.5, OUTL)       # (not ellipse's outline: that outlines the colour everywhere)
+    c.ellipse(px + 8, py + 9, 7, 4.5, SNOW_S)
+    c.ellipse(px + 8, py + 9, 5, 3, ICE_DD)
+    c.ellipse(px + 8, py + 10, 3.5, 1.8, rgb("#285890"))
+    c.set(px + 6, py + 8, ICE_L)
+    mx, my = 7 * CELL, 21 * CELL
+    c.ascii(mx + 17, my + 2, [".oooo.", "oWWWWo", ".oDDo.", ".o..o."], {"o": OUTL, "W": WOOD, "D": WOOD_D})
+    c.ascii(mx - 9, my + 5, [".ooo.", "oBBBo", "oBkBo", ".ooo."], {"o": OUTL, "B": BLUE, "k": BLUE_D})
 
 
 def paint_christmas_tree(c):
-    px, py = 15 * CELL + 8 - 16, 11 * CELL - 14    # centred on the middle cell (x=15, i.e. cells 14..16)
-    w = 32
-    OBJECTS.append((px, px + w, py, 14 * CELL))
-    for i in range(48):
-        half = 2 + i * 13 // 48
-        if i % 12 > 9:
-            half -= 2
-        col = TREE_M if (i // 3) % 3 else TREE_D
-        c.hline(px + 16 - half, px + 15 + half, py + 12 + i, col)
-        c.set(px + 15 - half, py + 12 + i, OUTL)
-        c.set(px + 16 + half, py + 12 + i, OUTL)
-    c.rect(px + 13, py + 60, 6, 6, TRUNK)
-    c.rect(px + 10, py + 64, 12, 3, RED)
-    # star
-    c.ascii(px + 11, py + 2, ["....o....", "...oGo...", "ooGGGGGoo", ".oGGwGGo.", "..oGGGo..", ".oGo.oGo.",
-                              ".oo...oo."], {"o": OUTL, "G": GOLD, "w": SPARK})
-    # ornaments + garland
-    cols = [RED, GOLD, BLUE, PINK, SPARK, PURPLE]
-    k = 0
-    for i in range(16, 56, 6):
-        half = 2 + (i - 12) * 13 // 48
-        for x in range(px + 16 - half + 2, px + 15 + half - 1, 5):
-            c.set(x + (i // 6) % 3, py + i, cols[k % len(cols)])
-            k += 1
-    for i in range(10):
-        c.set(px + 9 + i * 2, py + 30 + (i % 3), WIN)
-        c.set(px + 7 + i * 2, py + 46 + (i % 3), WIN)
-    # presents under the tree
-    for bx, col in ((px + 2, RED), (px + 22, BLUE)):
-        c.rect(bx, py + 58, 8, 7, OUTL)
-        c.rect(bx + 1, py + 59, 6, 5, col)
-        c.vline(bx + 4, py + 59, py + 63, GOLD)
+    """The big Christmas tree in the plaza: about 64 px wide and 120 px tall with its star mount. It is drawn
+    without ornaments: the 7 empty hooks (TREE_HOOKS) and the star mount (TREE_STAR) are where the game hangs
+    the ornaments you earn, as sprites. The tree is left-right symmetric around x = TREE_X (between pixels 247
+    and 248, a tile edge), so mirrored tiles are shared and it costs about half the VRAM."""
+    import math
+    cx, base = TREE_X, TREE_BASE
+    OBJECTS.append((cx - 32, cx + 32, TREE_STAR[1] - 4, base + 12))
+    # Tiers from the top: (first row, last row, half width at the top, half width at the bottom).
+    tiers = ((base - 100, base - 72, 1, 15), (base - 80, base - 50, 5, 22), (base - 58, base - 26, 8, 28),
+             (base - 36, base, 11, 32))
+    art = {}
+    P = 8.0                       # branch tips along each tier's bottom edge are this far apart
+
+    def put(u, y, col):           # u = 0, 1, ... columns out from the middle (the left half is a mirror)
+        art[(u, y)] = col
+
+    def tipness(u):
+        # 1 at the middle of a hanging branch tip, 0 between tips.
+        return ((math.cos(2 * math.pi * u / P) + 1) / 2) ** 1.5
+
+    hook_spots = {(hx - cx if hx >= cx else cx - 1 - hx, hy) for hx, hy in TREE_HOOKS}
+
+    def near_hook(u, y):
+        return any(abs(u - hu) <= 4 and abs(y - hy) <= 7 for hu, hy in hook_spots)
+
+    for k, (y0, y1, w0, w1) in enumerate(reversed(tiers)):
+        for y in range(y0, y1 + 4):
+            t = min(1.0, (y - y0) / (y1 - y0))
+            half = w0 + (w1 - w0) * t
+            for u in range(0, int(half + 0.5)):
+                tp = tipness(u)
+                bottom = y1 - 3 + 4 * tp       # the tips hang lower than the gaps between them
+                if y > bottom:
+                    continue
+                e = bottom - y                 # height above this tier's bottom edge
+                side = half - u
+                if e < 1:
+                    col = TREE_D
+                elif e < 3 and tp > 0.35:
+                    col = SNOW if e >= 2 or tp > 0.7 else SNOW_S   # snow lying on the branch tips
+                elif side < 1.5:
+                    col = TREE_D
+                elif y - y0 < 3 and k < 3:
+                    col = TREE_D               # shade under the tier above
+                elif (y - int(u * 0.6)) % 5 == 0 and e > 4:
+                    col = TREE_L               # needles: chevrons drooping outwards
+                elif e < 6 and tp > 0.5:
+                    col = TREE_L
+                else:
+                    col = TREE_M
+                put(u, y, col)
+    # The trunk.
+    for y in range(base - 2, base + 7):
+        for u in range(0, 5):
+            put(u, y, OUTL if u == 4 or y == base + 6 else (TRUNK_D if u == 3 else TRUNK))
+    # Garland swags (gold beads) sagging across each tier, kept clear of the ornament hooks.
+    for prev, (y0, y1, w0, w1) in zip(tiers, tiers[1:]):
+        top_seen = prev[1] + 2               # where this tier shows below the tips of the one above
+        for u in range(0, w1):
+            f = u / w1
+            y = int(top_seen + 1 + 8 * (1 - f * f))
+            for yy, col in ((y, GOLD if u % 3 else WIN), (y + 1, WIN_D)):
+                if art.get((u, yy)) in (TREE_M, TREE_L, TREE_D):
+                    put(u, yy, col)
+    # Coloured lights hanging from the branch tips.
+    lights = [RED, GOLD, BLUE, PINK, GREEN]
+    for k, (y0, y1, w0, w1) in enumerate(tiers):
+        for i, u in enumerate(range(int(P), w1 - 1, int(P))):
+            y = y1 - 3
+            if (u, y + 2) in art and (u, y) in art:
+                col = lights[(i + k * 2) % len(lights)]
+                put(u, y, col)
+                put(u, y + 1, col)
+                put(u, y - 1, OUTL)
+    # The outline around the whole tree.
+    filled = set(art)
+    for (u, y) in list(filled):
+        for du, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nu, ny = u + du, y + dy
+            if nu >= 0 and (nu, ny) not in filled:
+                put(nu, ny, OUTL)
+    # Draw the half, then its mirror.
+    for (u, y), col in art.items():
+        c.set(cx + u, y, col)
+        c.set(cx - 1 - u, y, col)
+    # The empty hooks: small dark gold loops where the ornaments will hang.
+    for (hx, hy) in TREE_HOOKS:
+        c.ascii(hx - 3, hy - 8, ["..kk..", ".k..k.", "..kk..", "..dd..", ".dddd.", "dddddd", ".dddd.", "..dd.."],
+                {"k": WIN_D, "d": TREE_D})
+    # The star mount: a little gold spike on top.
+    sx, sy = TREE_STAR
+    c.ascii(sx - 2, sy - 1, [".kk.", ".kk.", ".kk.", "kGGk", "kGGk", ".kk.", ".kk.", ".kk."],
+            {"k": OUTL, "G": WIN_D})
+
+    def box(bx, by, w, h, col, ribbon):
+        c.rect(bx, by, w, h, OUTL)
+        c.rect(bx + 1, by + 1, w - 2, h - 2, col)
+        c.vline(bx + w // 2, by + 1, by + h - 2, ribbon)
+        c.hline(bx + 1, bx + w - 2, by + h // 2, ribbon)
+        c.ascii(bx + w // 2 - 2, by - 2, ["o..o", ".oo."], {"o": ribbon})
+    # Presents under the tree.
+    box(cx - 34, base - 2, 12, 11, RED, GOLD)
+    box(cx - 24, base + 2, 10, 9, GREEN, RED)
+    box(cx - 14, base + 4, 8, 7, PURPLE, SNOW)
+    box(cx + 7, base + 3, 9, 8, BLUE, SNOW)
+    box(cx + 15, base + 1, 9, 10, GOLD, RED)
+    box(cx + 24, base - 1, 11, 12, RED, GREEN)
+
+
+# Where the ornaments hang (centres, in map pixels), in game order (sb_games.h): Jingle Flap, Ping Pong,
+# Sled Dash, Gift Tower, Ice Fishing, Pony Gallop, Snowball Fight. Ornament sprites are about 12x12.
+TREE_HOOKS = ((238, 196), (258, 196), (230, 220), (248, 220), (266, 220), (236, 244), (260, 244))
+TREE_STAR = (248, 152)            # centre of the 16x16 star sprite on top
 
 
 def paint(g):
@@ -718,15 +918,12 @@ def paint(g):
     c = Canvas(N * CELL, N * CELL)
     top = Canvas(N * CELL, N * CELL)
     # 1. ground
+    c.rect(0, 0, N * CELL, N * CELL, SNOW)
+    paint_pavement(c, g)
+    paint_pond(c)
     for y in range(N):
         for x in range(N):
-            ch = g[y][x]
-            if ch in ":1234567P":
-                paint_path(c, g, x, y)
-            elif ch == "~":
-                paint_ice(c, g, x, y)
-            else:
-                paint_snow(c, x, y)
+            paint_snow(c, x, y)
     for y in range(N):
         for x in range(N):
             if g[y][x] in "1234567":
@@ -739,21 +936,26 @@ def paint(g):
             ch = g[y][x]
             if ch == "#":
                 paint_fence(c, g, x, y)
-            elif ch == "o":
+            elif ch == "o" and (x, y) in ICE_ROCKS:
+                paint_ice_rock(c, x, y)
+            elif ch == "o" and (x, y) != FISHING_HOLE:
                 paint_rock(c, x, y)
     paint_pond_extras(c)
     for x, y in BENCHES:
         paint_bench(c, x, y)
-    for x, y in ((11, 6), (19, 6)):
+    for x, y in PRESENT_PILES:
         paint_presents(c, x, y)
     # 3. tall things on the top layer
     paint_roost(top, c)
     paint_workshop(top)
     paint_stable(top)
     paint_rec_hall(top)
-    paint_house(top, 20, 22, RED, RED_D)
-    paint_snow_fort(top, 24, 22)
-    paint_house(top, 23, 26, BLUE, BLUE_D, wall=rgb("#e8f0f8"))
+    for (x, y, kind) in HOUSES:
+        if kind == "red":
+            paint_house(top, x, y, RED, RED_D)
+        else:
+            paint_house(top, x, y, BLUE, BLUE_D, wall=rgb("#e8f0f8"))
+    paint_snow_fort(top, 24, 23)
     paint_christmas_tree(top)
     for x, y in LAMPS:
         paint_lamp(top, x, y)
@@ -780,6 +982,57 @@ def count_tiles(c):
 
 def walkable(ch):
     return ch in ".:1234567NP"
+
+
+DIRS = ((0, -1), (0, 1), (-1, 0), (1, 0))
+
+
+def slide(g, x, y, dx, dy):
+    """Where a step from (x, y) in direction (dx, dy) ends, with the game's ice rules (world_map.cpp):
+    on ice you keep going until the next cell is blocked (stop on the ice) or not ice (step off and stop).
+    People count as blocked. Returns None if the first step is blocked."""
+    def enterable(cx, cy):
+        return 0 <= cx < N and 0 <= cy < N and (walkable(g[cy][cx]) and g[cy][cx] != "N" or g[cy][cx] == "~")
+    if not enterable(x + dx, y + dy):
+        return None
+    x, y = x + dx, y + dy
+    while g[y][x] == "~" and enterable(x + dx, y + dy):
+        x, y = x + dx, y + dy
+    return x, y
+
+
+def check_ice(g):
+    """Checks the pond puzzle: you can get off the ice from every ice cell, and the present on the ice can be
+    reached from the start. Returns the fewest slides needed to reach it."""
+    from collections import deque
+    ice = [(x, y) for y in range(N) for x in range(N) if g[y][x] == "~"]
+    for (x, y) in ice:
+        seen, q, ok = {(x, y)}, deque([(x, y)]), False
+        while q and not ok:
+            cx, cy = q.popleft()
+            for dx, dy in DIRS:
+                end = slide(g, cx, cy, dx, dy)
+                if end and end not in seen:
+                    if g[end[1]][end[0]] != "~":
+                        ok = True
+                    seen.add(end)
+                    q.append(end)
+        assert ok, f"stuck on the ice at {(x, y)}"
+    start = next((x, y) for y in range(N) for x in range(N) if g[y][x] == "P")
+    dist, q = {start: 0}, deque([start])
+    while q:
+        cx, cy = q.popleft()
+        for dx, dy in DIRS:
+            end = slide(g, cx, cy, dx, dy)
+            if end and end not in dist:
+                dist[end] = dist[(cx, cy)] + (g[end[1]][end[0]] == "~")
+                q.append(end)
+    on_ice = [p for p in PRESENT_SPOTS if g[p[1]][p[0]] == "~"]
+    assert len(on_ice) == 1, "exactly one present spot must be on the ice"
+    for p in PRESENT_SPOTS:
+        assert p in dist, f"present spot {p} can't be reached"
+        assert g[p[1]][p[0]] in ".~", f"present spot {p} must be on snow or ice, not {g[p[1]][p[0]]!r}"
+    return dist[on_ice[0]]
 
 
 def write_layout_header(g):
@@ -815,7 +1068,36 @@ def write_layout_header(g):
               "    constexpr world_object world_objects[world_object_count] = {"]
     for o in kept:
         lines.append(f"        {{ {o[0]}, {o[1]}, {o[2]}, {o[3]} }},")
-    lines += ["    };", "}", "", "#endif", ""]
+    lines += ["    };", ""]
+
+    def cells(items):
+        return ", ".join(f"{{ {x}, {y} }}" for x, y in items)
+    lines += [
+        "    struct world_cell { int x, y; };     // a map cell (0..31)",
+        "    struct world_point { int x, y; };    // a point in map pixels (0..511, from the top-left)",
+        "",
+        "    // Where the two guides stand beside the Christmas tree, facing south: [0] left of the tree (Adam),",
+        "    // [1] right of the tree (Charly). Both are marked 'N' in world_layout.",
+        f"    constexpr world_cell world_guide_spots[2] = {{ {cells(GUIDE_SPOTS)} }};",
+        "    // The cell right in front of the tree: face up here and press A to talk to the tree.",
+        f"    constexpr world_cell world_tree_front = {{ {TREE_FRONT[0]}, {TREE_FRONT[1]} }};",
+        "    // Centres of the 7 empty ornament hooks on the tree, in game order (sb_games.h), and of the star.",
+        f"    constexpr world_point world_tree_hooks[7] = {{ {cells(TREE_HOOKS)} }};",
+        f"    constexpr world_point world_tree_star = {{ {TREE_STAR[0]}, {TREE_STAR[1]} }};",
+        "",
+        "    // Hidden golden presents: walkable cells off the paths (one is on the ice, reached by sliding).",
+        f"    constexpr int world_present_count = {len(PRESENT_SPOTS)};",
+        f"    constexpr world_cell world_present_spots[world_present_count] = {{ {cells(PRESENT_SPOTS)} }};",
+        "    // Benches and snowmen (blocked 'B' cells; stand next to one and face it).",
+        f"    constexpr int world_bench_count = {len(BENCHES)};",
+        f"    constexpr world_cell world_benches[world_bench_count] = {{ {cells(BENCHES)} }};",
+        f"    constexpr int world_snowman_count = {len(SNOWMEN)};",
+        f"    constexpr world_cell world_snowmen[world_snowman_count] = {{ {cells(SNOWMEN)} }};",
+        "",
+        "    // The Frozen Pond's ice, an ellipse in map pixels (centre and radii), for the reflection.",
+        "    struct world_ellipse { int cx, cy, rx, ry; };",
+        f"    constexpr world_ellipse world_pond = {{ {POND[0]}, {POND[1]}, {POND[2]}, {POND[3]} }};",
+        "}", "", "#endif", ""]
     with open(os.path.join(ROOT, "include", "sb_world_layout.h"), "w", newline="\n") as f:
         f.write("\n".join(lines))
 
@@ -823,12 +1105,16 @@ def write_layout_header(g):
 def main():
     os.makedirs(OUT, exist_ok=True)
     g = build_layout()
+    slides = check_ice(g)
+    print(f"pond: every ice cell can get back to the shore; the present on the ice takes {slides} slides")
+    for x, y in GUIDE_SPOTS + PRESENT_SPOTS:
+        assert all((x, y) != (nx, ny) for nx, ny, _f in NPC_SPOTS), (x, y)
     base, top = paint(g)
     # Transparent pixels in the ground would show the backdrop: fill them with snow.
     base.px = [SNOW if p is None else p for p in base.px]
     palette = base.colors() + [col for col in top.colors() if col not in base.colors()]
     print(f"world: {len(palette)} colours; ground ~{count_tiles(base)} tiles, top layer ~{count_tiles(top)} tiles "
-          f"(VRAM budget is tight: keep the total under ~700)")
+          f"(was 194 + 294 before the 2026 rebuild; VRAM is tight: keep the total under ~600)")
     base.save_bmp(os.path.join(OUT, "world_map.bmp"), bpp=8, palette=palette)
     top.save_bmp(os.path.join(OUT, "world_top.bmp"), bpp=8, palette=palette)
     for name in ("world_map", "world_top"):

@@ -1,5 +1,6 @@
 // The walkable town map: the main menu of the game.
 // Walk onto a place's red doormat to see its game and high score, press A to play.
+#include "bn_affine_mat_attributes.h"
 #include "bn_bg_palettes.h"
 #include "bn_blending.h"
 #include "bn_camera_ptr.h"
@@ -7,6 +8,7 @@
 #include "bn_keypad.h"
 #include "bn_optional.h"
 #include "bn_regular_bg_ptr.h"
+#include "bn_sprite_affine_mat_ptr.h"
 #include "bn_span.h"
 #include "bn_sprite_ptr.h"
 #include "bn_string.h"
@@ -39,6 +41,7 @@ namespace sb
         constexpr int CELL = 16;
         constexpr int WALK_SPEED = 2;     // pixels per frame while walking (16 px per cell)
         constexpr int RUN_SPEED = 4;      // pixels per frame while holding B
+        constexpr int SLIDE_SPEED = 3;    // pixels per frame while sliding on the ice
         constexpr int HALF_MAP = 256;     // the map image is 512x512, centred on (0, 0)
 
         enum direction
@@ -51,17 +54,22 @@ namespace sb
         constexpr const char* npc_lines[world_npc_spot_count][2] = {
             { "The reindeer at the Roost", "love to fly. Try Jingle Flap!" },   // (7, 8)
             { "The Toy Workshop needs help", "catching falling presents!" },    // (20, 8)
+            { "Press START to change who", "you're playing as." },              // (3, 9)
             { "The Big Hill is perfect for", "sledding. Watch out for trees!" },// (24, 9)
-            { "Isn't the big tree pretty?", "Merry Christmas!" },               // (18, 12)
-            { "I just love ponies! Go see", "the one at the Stable." },          // (4, 16)    Ella
+            { "Isn't the big tree pretty?", "Merry Christmas!" },               // (20, 12)
+            { "I just love ponies! Go see", "the one at the Stable." },          // (5, 16)    Ella
             { "I could ride all day. Try", "Pony Gallop at the Stable!" },       // (7, 16)    Alyssa
-            { "Press START to change who", "you're playing as." },              // (7, 19)
             { "The Rec Hall has a ping pong", "table. Can you beat the CPU?" }, // (24, 19)
-            { "They say a golden fish lives", "in the Frozen Pond..." },        // (11, 21)   Billy
-            { "Psst! Press SELECT to turn", "the music on or off." },           // (20, 25)
+            { "The ice is slippery: you slide", "until something stops you!" },  // (9, 21)    Billy
+            { "Psst! Press SELECT to turn", "the music on or off." },           // (22, 23)
         };
 
-        constexpr int max_npcs = world_npc_spot_count;
+        // Adam and Charly stand on either side of the Christmas tree (world_guide_spots) and explain
+        // everything. (Their real lines come later.)
+        constexpr const char* guide_names[2] = { "Adam", "Charly" };
+        constexpr const char* guide_lines[2] = { "Hi! We'll explain everything", "soon. Merry Christmas!" };
+
+        constexpr int max_npcs = world_npc_spot_count + 2;
 
         // Draw order. The town picture has two layers: the ground, and a "top" layer with the trees, houses,
         // lamps and snowmen. Sprites normally sit between the two (so they are in front of the ground but
@@ -113,8 +121,10 @@ namespace sb
         }
 
         // The horse in the paddock and the reindeer outside the Roost.
-        constexpr int HORSE_X = 10 * CELL - HALF_MAP;      // centre of the paddock (cells 9..10 x 13..14)
+        constexpr int HORSE_X = 9 * CELL - HALF_MAP;       // centre of the paddock (cells 8..9 x 13..14)
         constexpr int HORSE_Y = 14 * CELL - 6 - HALF_MAP;  // a little higher, so you stand in front of it
+        constexpr int REFLECTION_HEIGHT = 20;              // the reflection is squashed from 32 to this many pixels
+        constexpr int REFLECTION_FADE = 8;                 // frames to fade it in or out
         constexpr int FOOTPRINT_POOL = 10;                 // how many snow footprints exist at once
         constexpr int FOOTPRINT_FRESH_STEPS = 5;           // after this many more steps they turn pale ...
         constexpr int FOOTPRINT_GONE_STEPS = 10;           // ... and after this many they disappear
@@ -141,7 +151,7 @@ namespace sb
 
         bool solid_tile(char c)
         {
-            return c == 'T' || c == '~' || c == '#' || c == 'o' || c == 'B' || c == 'H';
+            return c == 'T' || c == '#' || c == 'o' || c == 'B' || c == 'H';      // ice ('~') is walkable, but slippery
         }
 
         int place_at(int x, int y)
@@ -159,6 +169,29 @@ namespace sb
         {
             // 16x32 character sprites: feet at the bottom of the cell.
             return cell_y * CELL - HALF_MAP;
+        }
+
+        // True when the map pixel (x, y) is on the pond's ice (world_pond, an ellipse).
+        bool on_ice_pixel(int x, int y)
+        {
+            int dx = x - world_pond.cx;
+            int dy = y - world_pond.cy;
+            int rx = world_pond.rx;
+            int ry = world_pond.ry;
+            return dx * dx * ry * ry + dy * dy * rx * rx <= rx * rx * ry * ry;
+        }
+
+        // How many pixels of ice there are straight below the map pixel (x, y) (up to `most`).
+        int ice_below(int x, int y, int most)
+        {
+            int depth = 0;
+
+            while(depth < most && on_ice_pixel(x, y + depth + 1))
+            {
+                depth += 2;
+            }
+
+            return depth;
         }
 
         struct npc
@@ -185,12 +218,34 @@ namespace sb
             return *a == *b;
         }
 
-        // Gives every person standing around town a spot: people with a favourite place stand near it,
-        // everyone else fills the other spots in order. -1 = nobody there (that is you).
+        int character_named(const char* name)
+        {
+            for(int c = 0; c < character_count; ++c)
+            {
+                if(same_text(character_name(c), name))
+                {
+                    return c;
+                }
+            }
+
+            return -1;
+        }
+
+        // Gives every person standing around town a spot: Adam and Charly stand by the tree (see
+        // world_guide_spots, guide_at), people with a favourite place stand near it, everyone else fills the
+        // other spots in order. -1 = nobody there (that is you).
         void assign_people(int player, int (&who_at_spot)[world_npc_spot_count])
         {
             bool used[character_count] = {};
             used[player] = true;
+
+            for(const char* name : guide_names)
+            {
+                if(int c = character_named(name); c >= 0)
+                {
+                    used[c] = true;
+                }
+            }
 
             for(int s = 0; s < world_npc_spot_count; ++s)
             {
@@ -326,6 +381,22 @@ namespace sb
                 }
             }
 
+            // Adam and Charly by the tree (unless one of them is you).
+            for(int g = 0; g < 2; ++g)
+            {
+                int c = character_named(guide_names[g]);
+
+                if(c >= 0 && c != player_character())
+                {
+                    int x = world_guide_spots[g].x;
+                    int y = world_guide_spots[g].y;
+                    bn::sprite_ptr sprite = character_sprite(c).create_sprite(world_x(x), world_y(y));
+                    sprite.set_camera(camera);
+                    sort_sprite(sprite, is_behind_something(sprite.x(), sprite.y()));
+                    npcs.push_back({ x, y, c, world_npc_spot_count + g, sprite });
+                }
+            }
+
             // The pony grazing in the paddock, and the reindeer outside the Roost.
             bn::sprite_ptr horse = bn::sprite_items::world_horse.create_sprite(HORSE_X, HORSE_Y);
             horse.set_camera(camera);
@@ -342,13 +413,20 @@ namespace sb
             // Footprints in the snow, and your reflection in the pond.
             bn::vector<footprint, FOOTPRINT_POOL> footprints;
             bn::blending::set_transparency_alpha(bn::fixed(0.55));
+            // The reflection is you upside down, squashed a little (so it fits on more of the pond) and
+            // see-through. It fades in and out with the blend alpha (it is the only blended sprite here).
             bn::sprite_ptr reflection = player_item.create_sprite(0, 0);
+            bn::affine_mat_attributes reflection_attributes;
+            reflection_attributes.set_vertical_flip(true);
+            reflection_attributes.set_vertical_scale(bn::fixed(REFLECTION_HEIGHT) / 32);
+            bn::sprite_affine_mat_ptr reflection_mat = bn::sprite_affine_mat_ptr::create(reflection_attributes);
+            reflection.set_affine_mat(reflection_mat);
             reflection.set_camera(camera);
-            reflection.set_vertical_flip(true);
             reflection.set_blending_enabled(true);
             reflection.set_bg_priority(PRIORITY_BEHIND);
             reflection.set_z_order(2);
             reflection.set_visible(false);
+            int reflection_level = 0;       // 0 (hidden) .. REFLECTION_FADE (fully shown)
 
             // Apple and heart for the pony (hidden until needed).
             bn::sprite_ptr effect = bn::sprite_items::world_fx.create_sprite(0, 0);
@@ -381,6 +459,7 @@ namespace sb
             int cell_y = g_cell_y;
             int dir = g_dir;
             int move_left = 0;      // pixels left in the current step
+            bool sliding = false;   // the current step is on (or onto, or off) the ice: no walk cycle, no turning
             int step_count = 0;
             int bump_cooldown = 0;
             bn::fixed pos_x = world_x(cell_x);
@@ -498,6 +577,25 @@ namespace sb
 
             while(next == action::NONE)
             {
+                // --- sliding on the ice: once you are on it you keep going until something stops you. The next
+                // cell must be free: if it is ice you slide on, if it is snow or a path you step off and stop.
+                if(move_left == 0 && sliding)
+                {
+                    int dx = dir == DIR_LEFT ? -1 : dir == DIR_RIGHT ? 1 : 0;
+                    int dy = dir == DIR_UP ? -1 : dir == DIR_DOWN ? 1 : 0;
+
+                    if(layout_at(cell_x, cell_y) == '~' && ! blocked(cell_x + dx, cell_y + dy))
+                    {
+                        cell_x += dx;
+                        cell_y += dy;
+                        move_left = CELL;
+                    }
+                    else
+                    {
+                        sliding = false;
+                    }
+                }
+
                 // --- input and movement
                 if(move_left == 0)
                 {
@@ -556,6 +654,7 @@ namespace sb
                                 footprints.push_back({ print, step_count, dx != 0 });
                             }
 
+                            sliding = here == '~' || layout_at(cell_x + dx, cell_y + dy) == '~';
                             cell_x += dx;
                             cell_y += dy;
                             move_left = CELL;
@@ -595,8 +694,15 @@ namespace sb
                                 panel_clear();
                                 bn::string<24> who_line(character_name(n->character));
                                 who_line.append(":");
-                                const char* const* line = npc_lines[n->spot];
-                                message(who_line, line[0], line[1]);
+                                if(n->spot >= world_npc_spot_count)
+                                {
+                                    message(who_line, guide_lines[0], guide_lines[1]);
+                                }
+                                else
+                                {
+                                    const char* const* line = npc_lines[n->spot];
+                                    message(who_line, line[0], line[1]);
+                                }
                                 n->sprite.set_tiles(character_sprite(n->character).tiles_item(), FRAME_DOWN);
                                 n->sprite.set_horizontal_flip(false);
                             }
@@ -632,7 +738,7 @@ namespace sb
 
                 if(move_left > 0)
                 {
-                    int speed = bn::keypad::b_held() ? RUN_SPEED : WALK_SPEED;
+                    int speed = sliding ? SLIDE_SPEED : bn::keypad::b_held() ? RUN_SPEED : WALK_SPEED;
                     speed = bn::min(speed, move_left);
                     move_left -= speed;
                     pos_x += dir == DIR_LEFT ? -speed : dir == DIR_RIGHT ? speed : 0;
@@ -643,7 +749,7 @@ namespace sb
                 int base = dir == DIR_DOWN ? FRAME_DOWN : dir == DIR_UP ? FRAME_UP : FRAME_SIDE;
                 int frame = base;
 
-                if(move_left > 0 && move_left <= CELL / 2 + 4)
+                if(move_left > 0 && move_left <= CELL / 2 + 4 && ! sliding)
                 {
                     frame = base + 1 + (step_count & 1);
                 }
@@ -691,15 +797,32 @@ namespace sb
                     ++i;
                 }
 
-                // Your reflection shows up when you stand on the shore with the pond right below you.
-                bool at_pond = layout_at(cell_x, cell_y + 1) == '~' && layout_at(cell_x, cell_y + 2) == '~';
-                reflection.set_visible(at_pond);
-
-                if(at_pond)
+                // Your reflection shows under you while you are on the ice. It fades in and out, and fades away
+                // where there isn't enough ice below you for it (near the shore), so it never lies on the snow.
                 {
-                    reflection.set_tiles(player_item.tiles_item(), frame);
-                    reflection.set_horizontal_flip(dir == DIR_LEFT);
-                    reflection.set_position(pos_x, pos_y + 2 * FEET_OFFSET);
+                    int feet_x = pos_x.right_shift_integer() + HALF_MAP;
+                    int feet_y = pos_y.right_shift_integer() + HALF_MAP + FEET_OFFSET;
+                    int target = 0;
+
+                    if(layout_at(feet_x / CELL, (feet_y - 1) / CELL) == '~')
+                    {
+                        int depth = bn::min(ice_below(feet_x - 5, feet_y, REFLECTION_HEIGHT),
+                                            bn::min(ice_below(feet_x, feet_y, REFLECTION_HEIGHT),
+                                                    ice_below(feet_x + 5, feet_y, REFLECTION_HEIGHT)));
+                        // Fully shown with REFLECTION_HEIGHT pixels of ice below, gone with 8 or less.
+                        target = bn::clamp((depth - 8) * REFLECTION_FADE / (REFLECTION_HEIGHT - 8), 0, REFLECTION_FADE);
+                    }
+
+                    reflection_level += reflection_level < target ? 1 : reflection_level > target ? -1 : 0;
+                    reflection.set_visible(reflection_level > 0);
+
+                    if(reflection_level > 0)
+                    {
+                        bn::blending::set_transparency_alpha(bn::fixed(0.55) * reflection_level / REFLECTION_FADE);
+                        reflection.set_tiles(player_item.tiles_item(), frame);
+                        reflection_mat.set_horizontal_flip(dir == DIR_LEFT);
+                        reflection.set_position(pos_x, pos_y + FEET_OFFSET + REFLECTION_HEIGHT / 2);
+                    }
                 }
 
                 animate_animals();
