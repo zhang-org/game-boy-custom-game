@@ -69,6 +69,14 @@ int main()
         sb::progress::set_present_found(present);
     }
 #endif
+#ifdef SB_TEST_ENDING_SEEN
+    // make USERFLAGS=-DSB_TEST_ENDING_SEEN: marks the ending as seen (saved), to see the star on the map tree
+    // (the golden one with SB_TEST_PRESENTS=5). Nothing unmarks it: use a new save to undo it.
+    if(! sb::progress::ending_seen())
+    {
+        sb::progress::set_ending_seen();
+    }
+#endif
 #if defined(SB_TEST_ORNAMENTS) || defined(SB_TEST_AWARDED) || defined(SB_TEST_PRESENTS)
     for(int game = 0; game < sb::GAME_COUNT; ++game)
     {

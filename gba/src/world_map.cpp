@@ -1,11 +1,14 @@
 // The walkable town map: the main menu of the game.
 // Walk onto a place's red doormat to see its game and high score, press A to play.
+// Extras: sit on a bench, pet the reindeer, dress the snowmen, find the 5 hidden golden presents, and press A
+// facing nothing to throw a snowball (see "map extras" below).
 #include "bn_affine_mat_attributes.h"
 #include "bn_bg_palettes.h"
 #include "bn_blending.h"
 #include "bn_camera_ptr.h"
 #include "bn_color.h"
 #include "bn_keypad.h"
+#include "bn_music.h"
 #include "bn_optional.h"
 #include "bn_regular_bg_ptr.h"
 #include "bn_sprite_affine_mat_ptr.h"
@@ -28,6 +31,7 @@
 #include "sb_audio.h"
 #include "sb_characters.h"
 #include "sb_core.h"
+#include "sb_ending.h"
 #include "sb_games.h"
 #include "sb_ornament_screen.h"
 #include "sb_progress.h"
@@ -87,6 +91,72 @@ namespace sb
         };
 
         constexpr int max_npcs = world_npc_spot_count + 2;
+
+        // --- map extras: benches, snowmen, snowballs (world_map_scene(), "map extras")
+
+        // Someone close by says one of these when you sit down on a bench.
+        constexpr const char* bench_lines[][2] = {
+            { "Comfy bench, right? Just sit", "and watch the snow fall." },
+            { "Taking a break? Good idea.", "Christmas is busy!" },
+            { "Shh... you can almost hear", "the snowflakes landing." },
+            { "Save me a seat! I'm getting", "some hot cocoa first." },
+        };
+
+        // What each person says when a snowball hits them (by first name; one of three at random).
+        struct snowball_reaction { const char* name; const char* lines[3][2]; };
+        constexpr snowball_reaction snowball_reactions[] = {
+            { "Adam", { { "Hey! I'm supposed to be", "the one in charge here!" },
+                        { "Ha! Nice aim! But I've got", "a whole tree to look after." },
+                        { "Brrr! Right down my collar!", "Oh, you're on!" } } },
+            { "Charly", { { "Whoa! Snowball ambush!", "My glasses are all frosty!" },
+                          { "Good throw! I'll get you", "back, just you wait!" },
+                          { "Ha ha! Okay, you win this", "round. The next one's mine!" } } },
+            { "Billy", { { "Hey! I was busy looking", "at the ice!" },
+                         { "Splat! Right on my hat!", "Good one!" },
+                         { "No fair, I wasn't ready!", "Again, again!" } } },
+            { "Bo", { { "Ha! That tickles!", "Do it again!" },
+                      { "Whoa! Where did that", "come from?!" },
+                      { "Snowball! Snowball!", "I love snowballs!" } } },
+            { "Cherry", { { "Eek! That's cold!", "You're so getting it!" },
+                          { "Hey! My new mittens!", "...Okay, that was funny." },
+                          { "Nice shot! Want to build", "a snowman after this?" } } },
+            { "Lillian", { { "Oh! Snow in my hair!", "Very funny!" },
+                           { "Hee hee! You got me!", "Snowball fight!" },
+                           { "Hey! I was just about to", "make a snow angel!" } } },
+            { "Cheng", { { "Oof! Direct hit!", "Ten points for you!" },
+                         { "Ha! Pretty good arm! Try", "the Snow Fort sometime!" },
+                         { "Whoa! Cold cold cold!", "Okay, I'm awake now!" } } },
+            { "Ella", { { "Hey! I was busy thinking", "about ponies!" },
+                        { "Eek! Snowball! Ha ha,", "do it again!" },
+                        { "Splat! You're lucky", "I like you!" } } },
+            { "Aiden", { { "Bonk! Right on target!", "Not bad!" },
+                         { "Hey! A sneak attack?!", "I'll get you back!" },
+                         { "Ha! You missed... wait,", "no, you didn't." } } },
+            { "Alyssa", { { "Whoa! Even a pony would", "have dodged that! Ha!" },
+                          { "Hey! Snow in my boots!", "Brrr!" },
+                          { "Ha ha! Good throw!", "Rematch later!" } } },
+        };
+
+        // ... and when they throw one back and it hits you.
+        constexpr const char* snowball_hit_back_lines[] = { "Hey!", "Hey! No fair!", "Hey! Okay, we're even!" };
+
+        // A snowman's outfit (world_fx frame 6 + outfit) and what you see the first time you give it one.
+        constexpr const char* outfit_lines[progress::SNOWMAN_OUTFITS][2] = {
+            { "You take the earmuffs off.", "It likes being plain too!" },
+            { "You give the snowman a", "top hat. Dapper!" },
+            { "You swap the hat for a cozy", "red scarf. Toasty!" },
+            { "You swap the scarf for fluffy", "earmuffs. Snug as a bug!" },
+        };
+        // Where each outfit goes, from the snowman's cell: the head is drawn on the top layer from 7 to 3 px
+        // above the top of its cell (tools/art/make_world.py paint_snowman()). Sprite centre offsets in pixels.
+        constexpr int outfit_dx[progress::SNOWMAN_OUTFITS] = { 0, 0, 0, 0 };
+        constexpr int outfit_dy[progress::SNOWMAN_OUTFITS] = { 0, -13, 4, -12 };
+
+        // The reindeer yard by the Roost (blocked cells, the sleigh and the two reindeer).
+        bool reindeer_yard_cell(int x, int y)
+        {
+            return x >= 8 && x <= 10 && y >= 4 && y <= 5;
+        }
 
         // Draw order. The town picture has two layers: the ground, and a "top" layer with the trees, houses,
         // lamps and snowmen. Sprites normally sit between the two (so they are in front of the ground but
@@ -155,7 +225,7 @@ namespace sb
         // guides: when it has changed, a "!" floats over them (they have a new hint). -1 = not set yet.
         int g_hint_key = -1;
         int g_hint_turn = 0;                        // rotates the suggested game between equally good ones
-        bool g_ending_placeholder_shown = false;    // placeholder ending: on map start once per power-on
+        int g_outfits_told = 0;                     // snowman outfits already described (a bit each, per power-on)
 
         // What the map does after it closes itself. Each of these needs the whole screen, so the map frees its
         // backgrounds, sprites and labels first; the player's cell and facing are kept and the map is built
@@ -182,21 +252,17 @@ namespace sb
             return key;
         }
 
-        // ENDING HOOK
         // Called when every ornament is gold and the ending hasn't been seen yet: on map start, right after a
         // handover, or when talking to the guides. The guides are next to the player (or at their spots);
         // `first` / `second` are their names for the speech boxes ("Adam:", "Charly:"; the same name twice when
-        // the player is one of them). Returns what the map should do next.
-        //
-        // For now it's a placeholder that doesn't set ending_seen(). To wire the real ending, replace the body
-        // with `return action::ENDING;` and call sb::play_ending(golden_star) in run_exit_action() below (the
-        // ENDING case is already there): the map then closes itself exactly like it does for the ornament
-        // screen, plays the ending, and builds itself again afterwards. (Also drop g_ending_placeholder_shown.)
+        // the player is one of them). The map then closes itself exactly like it does for the ornament screen,
+        // plays the ending (run_exit_action()) and builds itself again afterwards, now with the star on the
+        // tree (play_ending() marks the ending as seen).
         action start_ending(const bn::string_view& first, const bn::string_view& second)
         {
             message(first, "All gold! You did it! The", "tree looks amazing!");
-            message(second, "(The big ending goes here.)");
-            return action::NONE;
+            message(second, "It just needs one more thing:", "the star! Come on, let's go!");
+            return action::ENDING;
         }
 
         // Runs what the map closed itself for. The map scene is gone at this point (backgrounds, sprites and
@@ -219,7 +285,7 @@ namespace sb
                 break;
 
             case action::ENDING:
-                // ENDING HOOK: sb::play_ending(progress::presents_found_count() == progress::PRESENT_COUNT);
+                play_ending(progress::presents_found_count() == progress::PRESENT_COUNT);
                 break;
 
             default:
@@ -547,15 +613,6 @@ namespace sb
         action next = action::NONE;
         int next_arg = 0;
 
-#ifdef SB_TEST_ENDING_SEEN
-        // Test builds only (make USERFLAGS=-DSB_TEST_ENDING_SEEN): marks the ending as seen (saved), to see the
-        // star on the map tree (the golden one with SB_TEST_PRESENTS=5).
-        if(! progress::ending_seen())
-        {
-            progress::set_ending_seen();
-        }
-#endif
-
         if(g_cell_x < 0)
         {
             for(int y = 0; y < world_rows; ++y)
@@ -726,7 +783,61 @@ namespace sb
             effect.set_z_order(-1);
             effect.set_visible(false);
 
-            auto npc_at = [&npcs](int x, int y) -> npc* {
+            // The hidden golden presents not found yet (glinting now and then). Sorted against the top layer like
+            // a person standing on that cell, so the ones hidden behind trees really are behind them.
+            bn::optional<bn::sprite_ptr> presents[world_present_count];
+
+            for(int i = 0; i < world_present_count; ++i)
+            {
+                if(! progress::present_found(i))
+                {
+                    bn::fixed x = world_x(world_present_spots[i].x);
+                    bn::fixed y = world_y(world_present_spots[i].y);
+                    bn::sprite_ptr sprite = bn::sprite_items::world_fx.create_sprite(x, y + 8, 5);
+                    sprite.set_camera(camera);
+                    sort_sprite(sprite, is_behind_something(x, y));
+                    presents[i] = sprite;
+                }
+            }
+
+            // The snowmen's outfits (a hat, scarf or earmuffs over the snowman on the top layer). Same BG priority
+            // as the top layer (the sprite wins the tie) and z 2 (like the ornaments): a person in front of the
+            // snowman is in front of the outfit, a person behind it is behind it.
+            bn::optional<bn::sprite_ptr> outfits[world_snowman_count];
+
+            auto dress_snowman = [&](int i) {
+                int outfit = progress::snowman_outfit(i);
+
+                if(outfit <= 0 || outfit >= progress::SNOWMAN_OUTFITS)
+                {
+                    outfits[i].reset();
+                    return;
+                }
+
+                bn::fixed x = world_x(world_snowmen[i].x) + outfit_dx[outfit];
+                bn::fixed y = world_snowmen[i].y * CELL - HALF_MAP + outfit_dy[outfit];
+
+                if(outfits[i])
+                {
+                    outfits[i]->set_tiles(bn::sprite_items::world_fx.tiles_item(), 6 + outfit);
+                    outfits[i]->set_position(x, y);
+                }
+                else
+                {
+                    bn::sprite_ptr sprite = bn::sprite_items::world_fx.create_sprite(x, y, 6 + outfit);
+                    sprite.set_camera(camera);
+                    sprite.set_bg_priority(TOP_LAYER_PRIORITY);
+                    sprite.set_z_order(ORNAMENT_Z);
+                    outfits[i] = sprite;
+                }
+            };
+
+            for(int i = 0; i < world_snowman_count; ++i)
+            {
+                dress_snowman(i);
+            }
+
+            auto npc_at =[&npcs](int x, int y) -> npc* {
                 for(npc& n : npcs)
                 {
                     if(n.x == x && n.y == y)
@@ -768,14 +879,39 @@ namespace sb
             // --- little animations: the pony grazes, the reindeer look around
             int horse_override = -1;     // >= 0: show this horse frame (while it is being fed)
 
+            // A petted reindeer (0 = reindeer_a, 1 = reindeer_b, -1 none) looks up with a glowing red nose for
+            // `deer_glow` more frames (world_fx 10 on its nose, blinking).
+            int deer_petted = -1;
+            int deer_glow = 0;
+            bn::optional<bn::sprite_ptr> deer_nose;
+
             auto animate_animals = [&]() {
                 constexpr int horse_pattern[16] = { 0, 0, 0, 0, 0, 1, 1, 2, 1, 1, 2, 1, 1, 0, 0, 0 };
                 constexpr int deer_pattern[12] = { 0, 0, 0, 1, 1, 1, 1, 0, 0, 2, 2, 0 };
                 int t = frame_count();
                 int hf = horse_override >= 0 ? horse_override : horse_pattern[(t / 20) % 16];
                 horse.set_tiles(bn::sprite_items::world_horse.tiles_item(), hf);
-                reindeer_a.set_tiles(bn::sprite_items::world_reindeer.tiles_item(), deer_pattern[(t / 24) % 12]);
-                reindeer_b.set_tiles(bn::sprite_items::world_reindeer.tiles_item(), deer_pattern[(t / 24 + 5) % 12]);
+                reindeer_a.set_tiles(bn::sprite_items::world_reindeer.tiles_item(),
+                                     deer_petted == 0 ? 0 : deer_pattern[(t / 24) % 12]);
+                reindeer_b.set_tiles(bn::sprite_items::world_reindeer.tiles_item(),
+                                     deer_petted == 1 ? 0 : deer_pattern[(t / 24 + 5) % 12]);
+
+                if(deer_nose)
+                {
+                    if(deer_glow > 0)
+                    {
+                        // Frame 0 (head up) has its nose at pixel (30, 9) of the 32x32 picture.
+                        --deer_glow;
+                        const bn::sprite_ptr& deer = deer_petted == 1 ? reindeer_b : reindeer_a;
+                        deer_nose->set_position(deer.x() + 14, deer.y() - 6);
+                        deer_nose->set_visible((deer_glow / 6) % 4 != 0);
+                    }
+                    else
+                    {
+                        deer_nose.reset();
+                        deer_petted = -1;
+                    }
+                }
             };
 
             auto clear_info = [&]() {
@@ -799,6 +935,20 @@ namespace sb
 
             auto animate_extras = [&]() {
                 constexpr int SPARKLE_FRAMES = 9;
+
+                // The hidden presents glint every 36-44 frames (each on its own beat), for 6 frames.
+                for(int i = 0; i < world_present_count; ++i)
+                {
+                    if(presents[i])
+                    {
+                        int beat = (frame_count() + i * 11) % (36 + i * 2);
+
+                        if(beat == 0 || beat == 6)
+                        {
+                            presents[i]->set_tiles(bn::sprite_items::world_fx.tiles_item(), beat == 0 ? 6 : 5);
+                        }
+                    }
+                }
 
                 if(gold_ornaments.empty())
                 {
@@ -834,12 +984,26 @@ namespace sb
                 }
             };
 
+            // While you sit on a bench the snow falls heavier: a few extra flakes, and all of them fall faster.
+            // (Each flake costs about 2% CPU a frame, so only a few extra.)
+            bn::optional<snowfall> heavy_snow;
+
             auto idle = [&](int frames) {
                 for(int i = 0; i < frames; ++i)
                 {
                     animate_animals();
                     animate_extras();
-                    snow.update();
+
+                    if(heavy_snow)
+                    {
+                        snow.update(0, bn::fixed(0.5));
+                        heavy_snow->update(0, bn::fixed(0.75));
+                    }
+                    else
+                    {
+                        snow.update();
+                    }
+
                     update();
                 }
             };
@@ -1361,7 +1525,8 @@ namespace sb
 
             // When everything is gold (and the ending hasn't been seen): see start_ending().
             auto ending_due = [&]() {
-                return progress::all_gold() && ! progress::ending_seen();
+                // (all_gold() counts earned ornaments: the last one is handed over first, then the ending starts)
+                return progress::all_gold() && ! progress::ending_seen() && progress::pending_handover_game() < 0;
             };
 
             // Press A facing Adam or Charly.
@@ -1398,6 +1563,397 @@ namespace sb
 
                 face_player(old_dir);
                 scripted = false;
+            };
+
+            // --- map extras: benches, reindeer, snowmen, hidden presents and snowballs
+
+            auto name_label = [](int character) {
+                bn::string<16> name(character_name(character));
+                name.append(":");
+                return name;
+            };
+
+            // Press A facing a bench: sit down on it (facing you), the music gets softer and the snow heavier,
+            // and someone close by may say something. Any button stands you up again, back where you were.
+            auto sit_on_bench = [&](int bench_x, int bench_y) {
+                constexpr int SIT_DY = -3;      // the sit frame's seat on the bench's planks
+                int old_dir = dir;
+                clear_info();
+                sfx(bn::sound_items::sfx_select);
+                bn::fixed sit_x = world_x(bench_x);
+                bn::fixed sit_y = world_y(bench_y) + SIT_DY;
+                player.set_tiles(player_item.tiles_item(), FRAME_SIT);
+                player.set_horizontal_flip(false);
+                player.set_position(sit_x, sit_y);
+                sort_sprite(player, is_behind_something(sit_x, sit_y));
+                player.set_z_order(-1);
+
+                bool softened = bn::music::playing();
+                bn::fixed old_volume = softened ? bn::music::volume() : bn::fixed(0);
+
+                if(softened)
+                {
+                    bn::music::set_volume(old_volume * 2 / 5);
+                }
+
+                heavy_snow.emplace(6, 1);
+                idle(40);
+
+                // The nearest person within 5 cells of the bench says something.
+                npc* near = nullptr;
+                int near_distance = 6;
+
+                for(npc& n : npcs)
+                {
+                    int distance = bn::max(bn::abs(n.x - bench_x), bn::abs(n.y - bench_y));
+
+                    if(distance < near_distance)
+                    {
+                        near = &n;
+                        near_distance = distance;
+                    }
+                }
+
+                if(near)
+                {
+                    face_guide(*near, direction_towards(near->x, near->y, bench_x, bench_y));
+                    const char* const* line = bench_lines[rand_range(0, int(sizeof(bench_lines) / sizeof(bench_lines[0])) - 1)];
+                    message(name_label(near->character), line[0], line[1]);
+                    face_guide(*near, DIR_DOWN);
+                    idle(1);        // (the A that closed the box doesn't stand you up)
+                }
+
+                while(! bn::keypad::a_pressed() && ! bn::keypad::b_pressed() && ! bn::keypad::start_pressed() &&
+                      ! bn::keypad::up_pressed() && ! bn::keypad::down_pressed() && ! bn::keypad::left_pressed() &&
+                      ! bn::keypad::right_pressed())
+                {
+                    idle(1);
+                }
+
+                if(softened && bn::music::playing())
+                {
+                    bn::music::set_volume(old_volume);
+                }
+
+                heavy_snow.reset();
+                player.set_position(pos_x, pos_y);
+                sort_sprite(player, is_behind_something(pos_x, pos_y));
+                face_player(old_dir);
+                sfx(bn::sound_items::sfx_land);
+                update();       // (so the button that stood you up doesn't also walk or throw)
+            };
+
+            // Press A facing the reindeer yard: the nearest reindeer looks up, hops, and its nose glows red.
+            auto pet_reindeer = [&](int which) {
+                clear_info();
+                bn::sprite_ptr& deer = which == 1 ? reindeer_b : reindeer_a;
+                bn::fixed base_y = deer.y();
+                deer_petted = which;
+                deer_glow = 400;
+
+                if(! deer_nose)
+                {
+                    deer_nose = bn::sprite_items::world_fx.create_sprite(0, 0, 10);
+                    deer_nose->set_camera(camera);
+                    deer_nose->set_bg_priority(1);
+                    deer_nose->set_z_order(-1);
+                }
+
+                sfx(bn::sound_items::sfx_jump);
+
+                for(int hop = 0; hop < 2; ++hop)
+                {
+                    for(int i = 1; i <= 14; ++i)
+                    {
+                        bn::fixed k = bn::fixed(i) / 14;
+                        deer.set_y(base_y - bn::fixed(6) * k * (1 - k) * 4);
+                        idle(1);
+                    }
+                }
+
+                deer.set_y(base_y);
+                effect.set_tiles(bn::sprite_items::world_fx.tiles_item(), 1);
+                effect.set_visible(true);
+                sfx(bn::sound_items::sfx_confirm);
+
+                for(int i = 0; i < 45; ++i)
+                {
+                    effect.set_position(deer.x() + 4, deer.y() - 22 - i / 3);
+                    idle(1);
+                }
+
+                effect.set_visible(false);
+                message("The reindeer nuzzles you.", "Its nose glows!");
+                deer_glow = bn::min(deer_glow, 180);        // it keeps glowing a few more seconds
+            };
+
+            // Press A facing a snowman: the next outfit (bare, top hat, scarf, earmuffs, bare ...), saved.
+            auto change_outfit = [&](int i) {
+                int outfit = (progress::snowman_outfit(i) + 1) % progress::SNOWMAN_OUTFITS;
+                progress::set_snowman_outfit(i, outfit);
+                dress_snowman(i);
+                sfx(outfit ? bn::sound_items::sfx_confirm : bn::sound_items::sfx_whoosh);
+
+                if(! (g_outfits_told & (1 << outfit)))
+                {
+                    g_outfits_told |= 1 << outfit;
+                    clear_info();
+                    idle(10);
+                    message(outfit_lines[outfit][0], outfit_lines[outfit][1]);
+                }
+            };
+
+            auto snowman_at = [](int x, int y) {
+                for(int i = 0; i < world_snowman_count; ++i)
+                {
+                    if(world_snowmen[i].x == x && world_snowmen[i].y == y)
+                    {
+                        return i;
+                    }
+                }
+
+                return -1;
+            };
+
+            auto bench_at = [](int x, int y) {
+                for(const world_cell& bench : world_benches)
+                {
+                    if(bench.x == x && bench.y == y)
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            };
+
+            auto present_at = [&](int x, int y) {
+                for(int i = 0; i < world_present_count; ++i)
+                {
+                    if(presents[i] && world_present_spots[i].x == x && world_present_spots[i].y == y)
+                    {
+                        return i;
+                    }
+                }
+
+                return -1;
+            };
+
+            // A twinkle that flashes around a point for `frames` frames.
+            auto twinkle_at = [&](bn::fixed x, bn::fixed y, int frames) {
+                bn::sprite_ptr twinkle = bn::sprite_items::world_ornaments.create_sprite(0, 0, 23);
+                twinkle.set_camera(camera);
+                twinkle.set_bg_priority(1);
+                twinkle.set_z_order(-1);
+                constexpr int twinkle_x[4] = { 7, -7, 6, -5 };
+                constexpr int twinkle_y[4] = { -6, -2, 5, -8 };
+
+                for(int i = 0; i < frames; ++i)
+                {
+                    int t = (i / 16) % 4;
+                    twinkle.set_visible(i % 16 < 9);
+                    twinkle.set_position(x + twinkle_x[t], y + twinkle_y[t]);
+                    idle(1);
+                }
+            };
+
+            // All 5 presents found: the guides are thrilled, and the star on the tree turns golden (now, if it's
+            // already up, or when the ending puts it up).
+            auto all_presents_found = [&]() {
+                scripted = true;
+                animate_extras();
+                message(guide_label(0), "ALL FIVE?! You found every", "single golden present!");
+
+                if(progress::ending_seen())
+                {
+                    hang_ornaments();
+                    sfx(bn::sound_items::sfx_record);
+                    twinkle_at(world_tree_star.x - HALF_MAP, world_tree_star.y - HALF_MAP, 48);
+                    message(guide_label(1), "Look at the tree! Our star", "turned GOLDEN! Sparkly!");
+                }
+                else
+                {
+                    message(guide_label(1), "When our tree is finished,", "it gets a GOLDEN star!");
+                }
+
+                scripted = false;
+            };
+
+            // Walk onto a hidden present (or face it and press A): it rises over your head with a jingle.
+            auto collect_present = [&](int i) {
+                clear_info();
+                presents[i].reset();
+                progress::set_present_found(i);
+                bn::sprite_ptr prize = bn::sprite_items::world_fx.create_sprite(pos_x, pos_y - 8, 6);
+                prize.set_camera(camera);
+                prize.set_bg_priority(1);
+                prize.set_z_order(-1);
+                player.set_tiles(player_item.tiles_item(), FRAME_CHEER);
+                player.set_horizontal_flip(false);
+                play_jingle(bn::music_items::jingle_record);
+
+                for(int rise = 0; rise <= 24; ++rise)
+                {
+                    prize.set_position(pos_x, pos_y - 8 - rise);
+                    idle(1);
+                }
+
+                sfx(bn::sound_items::sfx_record);
+                twinkle_at(prize.x(), prize.y(), 48);
+                bn::string<32> count("(");
+                count.append(to_text(progress::presents_found_count()));
+                count.append("/");
+                count.append(to_text(progress::PRESENT_COUNT));
+                count.append(")");
+                message("You found a golden present!", count);
+                play_music(bn::music_items::map_song);
+                face_player(dir);
+
+                if(progress::presents_found_count() == progress::PRESENT_COUNT)
+                {
+                    all_presents_found();
+                }
+            };
+
+            // A snowball flying from `from` to `to` (map sprite coordinates) in a little arc. Returns the sprite,
+            // which is a splat on arrival.
+            auto fly_snowball = [&](bn::fixed from_x, bn::fixed from_y, bn::fixed to_x, bn::fixed to_y) {
+                bn::sprite_ptr ball = bn::sprite_items::world_fx.create_sprite(from_x, from_y, 3);
+                ball.set_camera(camera);
+                ball.set_bg_priority(1);
+                ball.set_z_order(-1);
+                int distance = (bn::abs(to_x - from_x) + bn::abs(to_y - from_y)).right_shift_integer();
+                int frames = bn::max(6, distance / 4);
+                sfx(bn::sound_items::sfx_whoosh);
+
+                for(int i = 1; i <= frames; ++i)
+                {
+                    bn::fixed k = bn::fixed(i) / frames;
+                    ball.set_position(from_x + (to_x - from_x) * k,
+                                      from_y + (to_y - from_y) * k - bn::fixed(10) * k * (1 - k) * 4);
+                    idle(1);
+                }
+
+                ball.set_tiles(bn::sprite_items::world_fx.tiles_item(), 4);
+                sfx(bn::sound_items::sfx_land);
+                return ball;
+            };
+
+            // A snowball hit someone: they turn round, say something, and sometimes throw one back.
+            auto snowball_hit = [&](npc& n) {
+                face_guide(n, direction_towards(n.x, n.y, cell_x, cell_y));
+                const char* const* line = nullptr;
+                int pick = rand_range(0, 2);
+
+                for(const snowball_reaction& reaction : snowball_reactions)
+                {
+                    if(same_text(reaction.name, character_name(n.character)))
+                    {
+                        line = reaction.lines[pick];
+                    }
+                }
+
+                if(line)
+                {
+                    message(name_label(n.character), line[0], line[1]);
+                }
+                else
+                {
+                    message(name_label(n.character), "Hey! Snowball!");
+                }
+
+                if(rand_range(0, 2) == 0)
+                {
+                    idle(10);
+                    bn::sprite_ptr splat = fly_snowball(n.sprite.x(), n.sprite.y() + 2, pos_x, pos_y - 4);
+                    player.set_tiles(player_item.tiles_item(), FRAME_CHEER);
+                    player.set_horizontal_flip(false);
+                    idle(24);
+                    splat.set_visible(false);
+                    face_player(direction_towards(cell_x, cell_y, n.x, n.y));
+                    message(name_label(player_character()),
+                            snowball_hit_back_lines[rand_range(0, int(sizeof(snowball_hit_back_lines) / sizeof(snowball_hit_back_lines[0])) - 1)]);
+                }
+
+                face_guide(n, DIR_DOWN);
+            };
+
+            // Press A with nothing in front of you: throw a snowball up to 4 cells ahead. It stops at the first
+            // person or solid thing, else it lands on the snow.
+            auto throw_snowball = [&]() {
+                clear_info();
+                int dx = dir == DIR_LEFT ? -1 : dir == DIR_RIGHT ? 1 : 0;
+                int dy = dir == DIR_UP ? -1 : dir == DIR_DOWN ? 1 : 0;
+                int last_x = cell_x, last_y = cell_y;       // the last free cell it flies over
+                npc* target = nullptr;
+                char wall = 0;
+
+                for(int distance = 1; distance <= 4; ++distance)
+                {
+                    int x = cell_x + dx * distance;
+                    int y = cell_y + dy * distance;
+
+                    if(npc* n = npc_at(x, y))
+                    {
+                        target = n;
+                        break;
+                    }
+
+                    if(solid_tile(layout_at(x, y)))
+                    {
+                        wall = reindeer_yard_cell(x, y) ? 'R' : layout_at(x, y);
+                        break;
+                    }
+
+                    last_x = x;
+                    last_y = y;
+                }
+
+                bn::fixed to_x, to_y;
+
+                if(target)
+                {
+                    to_x = target->sprite.x();
+                    to_y = target->sprite.y() - 2;
+                }
+                else if(wall)
+                {
+                    // It splats on the near side of the solid cell.
+                    to_x = world_x(last_x) + dx * 10;
+                    to_y = world_y(last_y) + 4 + dy * 10;
+                }
+                else
+                {
+                    to_x = world_x(last_x);
+                    to_y = world_y(last_y) + 10;
+                }
+
+                player.set_tiles(player_item.tiles_item(), stand_frame(dir) + 1);
+                bn::sprite_ptr splat = fly_snowball(pos_x + dx * 6, pos_y + 2, to_x, to_y);
+                player.set_tiles(player_item.tiles_item(), stand_frame(dir));
+
+                if(! target && ! wall)
+                {
+                    // On the ground: under people and behind the trees and houses, like the footprints.
+                    splat.set_bg_priority(PRIORITY_BEHIND);
+                    splat.set_z_order(2);
+                }
+
+                idle(target ? 12 : 30);
+                splat.set_visible(false);
+
+                if(target)
+                {
+                    snowball_hit(*target);
+                }
+                else if(wall == 'H')
+                {
+                    message("Pony:", "Neigh?! It shakes the snow", "off its mane and stares.");
+                }
+                else if(wall == 'R')
+                {
+                    message("The reindeer sniffs the snow.", "Not a carrot... Snort!");
+                }
             };
 
             // Back from a game with a new ornament: the guides are right there when the map fades in (one step
@@ -1463,23 +2019,35 @@ namespace sb
 
                 if(ending_due())
                 {
-                    g_ending_placeholder_shown = true;
                     next = start_ending(guide_label(0), guide_label(1));
                 }
+                else
+                {
+                    guides_go_home();       // (before the ending the map just closes: they stay with you)
+                }
 
-                guides_go_home();
                 update_news();
                 scripted = false;
             }
 
-            if(next == action::NONE && ending_due() && ! g_ending_placeholder_shown)
+            if(next == action::NONE && ending_due())
             {
-                g_ending_placeholder_shown = true;
                 next = start_ending(guide_label(0), guide_label(1));
             }
 
+            int snowball_cooldown = 0;
+
             while(next == action::NONE)
             {
+                // --- a hidden present under your feet (also while sliding over the ice)
+                if(move_left == 0)
+                {
+                    if(int p = present_at(cell_x, cell_y); p >= 0)
+                    {
+                        collect_present(p);
+                    }
+                }
+
                 // --- sliding on the ice: once you are on it you keep going until something stops you. The next
                 // cell must be free: if it is ice you slide on, if it is snow or a path you step off and stop.
                 if(move_left == 0 && sliding)
@@ -1613,6 +2181,27 @@ namespace sb
                                 n->sprite.set_tiles(character_sprite(n->character).tiles_item(), FRAME_DOWN);
                                 n->sprite.set_horizontal_flip(false);
                             }
+                            else if(bench_at(fx, fy))
+                            {
+                                sit_on_bench(fx, fy);
+                            }
+                            else if(int s = snowman_at(fx, fy); s >= 0)
+                            {
+                                change_outfit(s);
+                            }
+                            else if(reindeer_yard_cell(fx, fy))
+                            {
+                                pet_reindeer(fy >= 5 ? 1 : 0);
+                            }
+                            else if(int p = present_at(fx, fy); p >= 0)
+                            {
+                                collect_present(p);
+                            }
+                            else if(snowball_cooldown == 0)
+                            {
+                                throw_snowball();
+                                snowball_cooldown = 20;
+                            }
                         }
                     }
                     else if(bn::keypad::start_pressed())
@@ -1646,6 +2235,11 @@ namespace sb
                 if(bump_cooldown > 0)
                 {
                     --bump_cooldown;
+                }
+
+                if(snowball_cooldown > 0)
+                {
+                    --snowball_cooldown;
                 }
 
                 if(move_left > 0)
