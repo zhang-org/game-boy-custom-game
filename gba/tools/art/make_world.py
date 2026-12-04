@@ -884,8 +884,9 @@ def paint_christmas_tree(c):
         c.set(cx - 1 - u, y, col)
     # The empty hooks: small dark gold loops where the ornaments will hang.
     for (hx, hy) in TREE_HOOKS:
-        c.ascii(hx - 3, hy - 8, ["..kk..", ".k..k.", "..kk..", "..dd..", ".dddd.", "dddddd", ".dddd.", "..dd.."],
-                {"k": WIN_D, "d": TREE_D})
+        # (the loop peeks out above a hung 12x12 ornament; the dark spot marks where it hangs)
+        c.ascii(hx - 3, hy - 9, ["..kk..", ".k..k.", "..kk..", "..dd..", "..dd..", ".dddd.", "dddddd", "dddddd",
+                                 "dddddd", ".dddd.", "..dd.."], {"k": WIN_D, "d": TREE_D})
     # The star mount: a little gold spike on top.
     sx, sy = TREE_STAR
     c.ascii(sx - 2, sy - 1, [".kk.", ".kk.", ".kk.", "kGGk", "kGGk", ".kk.", ".kk.", ".kk."],
