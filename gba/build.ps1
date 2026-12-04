@@ -1,9 +1,13 @@
 # Builds the GBA game (gba\snowberry.gba). Windows version of build.sh - keep them doing the same thing.
-#   .\build.ps1          build
-#   .\build.ps1 -Run     build, then open the ROM in mGBA
-#   .\build.ps1 -Clean   delete build output
+#   .\build.ps1                          build
+#   .\build.ps1 -Run                     build, then open the ROM in mGBA
+#   .\build.ps1 -Dev                     build the dev ROM (gba\snowberry_dev.gba, in build_dev\, with -DSB_DEV)
+#   .\build.ps1 -Dev -Scenario <name>    dev ROM that boots straight into a scenario (e.g. intro, handover0, tour)
+#   .\build.ps1 -Dev -Run                build the dev ROM, then open it in mGBA (-Scenario and -Run can be combined)
+#   .\build.ps1 -Clean                   delete build output (normal and dev)
+# Extra compiler flags for either build: $env:USERFLAGS = '-DSB_TEST_PRESENTS=3'; .\build.ps1 -Dev
 # Needs devkitPro (with the gba-dev packages) in C:\devkitPro and Python 3 in PATH. See README.
-param([switch]$Run, [switch]$Clean)
+param([switch]$Run, [switch]$Clean, [switch]$Dev, [string]$Scenario = '')
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
@@ -43,14 +47,37 @@ foreach ($candidate in 'python', 'python3', 'py') {
 }
 if (-not $python) { Write-Host 'Python 3 not found. Install it from python.org (tick "Add to PATH").'; exit 1 }
 
-if ($Clean) { & $make clean; exit $LASTEXITCODE }
+if ($Clean) {
+    & $make clean
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    & $make clean DEV=1
+    exit $LASTEXITCODE
+}
+if ($Scenario -and -not $Dev) { Write-Host "-Scenario only works with -Dev: .\build.ps1 -Dev -Scenario $Scenario"; exit 1 }
 
 $jobs = if ($env:NUMBER_OF_PROCESSORS) { $env:NUMBER_OF_PROCESSORS } else { 4 }
-& $make -j $jobs "PYTHON=$python"
+$makeArgs = @('-j', $jobs, "PYTHON=$python")
+if ($env:USERFLAGS) { $makeArgs += "USERFLAGS=$env:USERFLAGS" }
+$rom = 'snowberry.gba'
+if ($Dev) {
+    $rom = 'snowberry_dev.gba'
+    # Build stamp shown by the dev ROM: short commit (+ if there are uncommitted changes) and the date.
+    # Same as build.sh; the Makefile reads them from the environment.
+    $ErrorActionPreference = 'Continue'
+    $commit = (git rev-parse --short HEAD 2>$null | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or -not $commit) { $commit = 'unknown' }
+    elseif ((git status --porcelain 2>$null | Out-String).Trim()) { $commit += '+' }
+    $ErrorActionPreference = 'Stop'
+    $env:SB_STAMP_COMMIT = $commit
+    $env:SB_STAMP_DATE = Get-Date -Format 'yyyy-MM-dd HH:mm'
+    $makeArgs += 'DEV=1'
+    if ($Scenario) { $makeArgs += "SCENARIO=$Scenario" }
+}
+& $make @makeArgs
 if ($LASTEXITCODE -ne 0) { Write-Host 'BUILD FAILED'; exit 1 }
-Write-Host "Built $PSScriptRoot\snowberry.gba"
+if ($Scenario) { Write-Host "Built $PSScriptRoot\$rom (boots into scenario: $Scenario)" } else { Write-Host "Built $PSScriptRoot\$rom" }
 
 if ($Run) {
     Get-Process mGBA -ErrorAction SilentlyContinue | Stop-Process
-    Start-Process 'C:\Program Files\mGBA\mGBA.exe' -ArgumentList "`"$PSScriptRoot\snowberry.gba`""
+    Start-Process 'C:\Program Files\mGBA\mGBA.exe' -ArgumentList "`"$PSScriptRoot\$rom`""
 }
