@@ -82,9 +82,10 @@ namespace
     constexpr int LEVEL_COUNT = 3;
     constexpr int RAMP_SECONDS = 60;                  // the drops reach their top speed after this much play
 
-    // Time bonus per delivery, in seconds, by the stack's height bonus (x1 .. x5): 1-2 presents +2 s,
-    // 3-4 +3 s, 5-6 +4 s, 7-8 +5 s, 9-10 +6 s. Always clipped to what's left of the level's bonus cap.
-    constexpr int DELIVERY_BONUS_SECONDS[6] = { 0, 2, 3, 4, 5, 6 };
+    // Time bonus per delivery, in seconds, by the stack's height bonus (x1 .. x5): 1-4 presents +1 s,
+    // 5-6 +2 s, 7-8 +3 s, 9-10 +4 s. Always clipped to what's left of the level's bonus cap. (Stage 2: it was
+    // +2 .. +6 s, and Adam found that normal deliveries gave too much time back.)
+    constexpr int DELIVERY_BONUS_SECONDS[6] = { 0, 1, 1, 2, 3, 4 };
     constexpr int CLOCK_SECONDS = 5;                  // a clock present
     constexpr int CLOCK_CHANCE = 4;                   // % chance a drop is a clock present (while bonus is left)
 
@@ -106,12 +107,12 @@ namespace
     constexpr int SPRING_PERMILLE = 80;               // pull back towards straight ...
     constexpr int TIP_PERMILLE_PER_GIFT = 8;          // ... minus this for every present (tall = tippy)
     constexpr int PUSH_PERMILLE = 150;                // a change of speed pushes the lean by this ...
-    constexpr int PUSH_PERMILLE_PER_GIFT = 60;        // ... plus this for every present
+    constexpr int PUSH_PERMILLE_PER_GIFT = 70;        // ... plus this for every present (was 60)
     constexpr int DAMP_PERMILLE = 50;                 // the wobble dies down this much per frame
-    constexpr int CATCH_PUSH_DIVISOR = 14;            // catching off-centre: lean speed += offset / this
-    constexpr int TOPPLE_LEAN = 16;
+    constexpr int CATCH_PUSH_DIVISOR = 12;            // catching off-centre: lean speed += offset / this (was 14)
+    constexpr int TOPPLE_LEAN = 15;                   // (was 16: a little more sensitive since stage 2)
     constexpr int WOBBLE_DROP_TWO_FROM = 6;           // a stack this tall loses two presents, not one
-    constexpr int WARN_LEAN = 9;                      // the stack flashes past this lean
+    constexpr int WARN_LEAN = 8;                      // the stack flashes past this lean (was 9)
     constexpr int CATCH_HALF_WIDTH = 11;              // a present is caught this close to the top of the stack
     constexpr int GIFT_STEP_SMALL = 8;                // height a small present adds to the stack (px)
     constexpr int GIFT_STEP_BIG = 11;                 // ... a big one, a golden one
@@ -146,7 +147,8 @@ namespace
     constexpr int FIRST_AWAY_FRAMES = 20;             // ... before the first stop of a round
     constexpr int FLY_DX = 140;                       // it flies in from this far to the side ...
     constexpr int FLY_DY = 160;                       // ... and this high above its stop
-    constexpr int BAR_Y = PARKED_Y - 29;              // the wait bar above it
+    constexpr int BAR_Y = PARKED_Y + 18;              // the wait bar, on the snow under its runners (above it,
+                                                      // it covered the bottom of your stack when you stood by it)
     constexpr int BAR_FRAMES = 16;                    // catch_bar frames: 0 full .. 15 empty
     constexpr int BAR_BLINK_FRAMES = 90;              // the bar blinks for the last 1.5 s
     constexpr int DELIVER_REACH = 22;                 // walk this close to it to deliver
@@ -168,6 +170,10 @@ namespace
     constexpr int Z_PLAYER = 0;
     constexpr int Z_BACK = 2;
     constexpr int Z_SHADOW = 3;
+
+    // HUD: "Score" on the left, "Stack N: points" in the middle, "Time" on the right; "+1s" / "-3s" pops up
+    // between the last two.
+    constexpr int TIME_POPUP_X = 70;
 
     // Records: sb_save extra record slots CATCH_RECORD_SLOT .. +2 (Easy, Medium, Hard).
     constexpr int CATCH_RECORD_SLOT = sb::record_slot::CATCH_FIRST;
@@ -494,6 +500,9 @@ namespace
         sb::label _score_label, _time_label, _stack_label, _popup, _hint, _prompt, _time_popup;
         bool _shown_prompt = false;
         bool _leave_after_delivery = false;
+#ifdef CATCH_AUTOPILOT_LAG
+        mutable int _autopilot_dir = 0;
+#endif
 
         int _level = 0;
         int _score = 0;
@@ -567,6 +576,8 @@ namespace
         // Test builds only (make USERFLAGS=-DCATCH_AUTOPILOT=N): walks under the lowest falling present,
         // balances the stack (steps under the lean; not with CATCH_AUTOPILOT_BALANCE=0), steps away from coal (not
         // with CATCH_AUTOPILOT_DODGE=0) and delivers once it holds N presents and the sleigh is there.
+        // CATCH_AUTOPILOT_LAG=F makes it look again only every F frames (a slower, more human player: it misses
+        // presents, overshoots and turns back; F = 10 scored about like Adam's first rounds).
 #ifndef CATCH_AUTOPILOT_DODGE
 #define CATCH_AUTOPILOT_DODGE 1
 #endif
@@ -678,7 +689,18 @@ namespace
         int input_direction() const
         {
 #ifdef CATCH_AUTOPILOT
+#ifdef CATCH_AUTOPILOT_LAG
+            // A slower, more human bot: it only looks again every CATCH_AUTOPILOT_LAG frames and keeps going
+            // the way it chose until then (so it overshoots, stops short and turns back, like a person).
+            if(_play_frames % CATCH_AUTOPILOT_LAG == 0)
+            {
+                _autopilot_dir = autopilot_direction();
+            }
+
+            return _autopilot_dir;
+#else
             return autopilot_direction();
+#endif
 #else
             return bn::keypad::left_held() ? -1 : bn::keypad::right_held() ? 1 : 0;
 #endif
@@ -1178,7 +1200,11 @@ namespace
                 _stack.clear();
                 _score += _deliver_points;
                 sb::sfx(bn::sound_items::sfx_record);
-                add_time(_deliver_seconds);
+
+                if(_frames_left > 0)
+                {
+                    add_time(_deliver_seconds);     // (a delivery that ends after time's up scores, but no more time)
+                }
 
                 if(_leave_after_delivery || _cart_left <= 0)
                 {
@@ -1441,7 +1467,9 @@ namespace
                     {
                         animate(it);
 
-                        if(_coal_cooldown == 0 && bn::abs(it.x - _player_x) < BODY_HALF_WIDTH &&
+                        // (Not while you load the sleigh: a delivery that has started always counts in full,
+                        // like a falling lump, which passes by then too.)
+                        if(_coal_cooldown == 0 && _delivering == 0 && bn::abs(it.x - _player_x) < BODY_HALF_WIDTH &&
                            it.y > PLAYER_Y - 6 && _frames_left > 0)
                         {
                             hit_by_coal(it);
@@ -1478,7 +1506,9 @@ namespace
                 bn::fixed dx = it.x - top_x();
                 int ty = top_y();
 
-                if(_delivering == 0 && it.y + 6 >= ty && it.y + 6 <= ty + 8 && dx >= -CATCH_HALF_WIDTH &&
+                // Nothing is caught while you load the sleigh, or once time is up (it falls past, into the snow).
+                if(_delivering == 0 && _frames_left > 0 && it.y + 6 >= ty && it.y + 6 <= ty + 8 &&
+                   dx >= -CATCH_HALF_WIDTH &&
                    dx <= CATCH_HALF_WIDTH && ! (it.type == kind::COAL && _coal_cooldown > 0))
                 {
                     if(it.type == kind::COAL)
@@ -1583,10 +1613,10 @@ namespace
             _hint_timer = 120;
         }
 
-        // "+3s" / "-2s" under the clock.
+        // "+3s" / "-2s" on the HUD row, just left of the clock (lower down, Santa's red sleigh flies behind it).
         void time_popup(const bn::string_view& text, sb::text_color color)
         {
-            _time_popup.set(114, -59, text, color, sb::align::RIGHT);
+            _time_popup.set(TIME_POPUP_X, -72, text, color, sb::align::RIGHT);
             _time_popup_timer = 60;
         }
 
