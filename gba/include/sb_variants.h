@@ -39,7 +39,7 @@ namespace sb
         SPARE_FISHING,      // reserved for team F (Ice Fishing), hidden until used
         SPARE_GIFT,         // reserved for team G (Gift Tower), hidden until used
         SPARE_HORSE,        // reserved for team H (Show Jumping), hidden until used
-        SPARE_SLED,         // reserved for team D (Sled Dash), hidden until used
+        SLED_ENDLESS_PACE,  // Sled Dash Endless: how fast it starts and speeds up (Normal / Gentle / Steep). Team D.
         SPARE_POSTGAME,     // reserved for team P (after the ending, menus), hidden until used
         COUNT
     };
@@ -66,7 +66,7 @@ namespace sb
         { "spare_fishing", nullptr, { "A", "B", nullptr, nullptr }, 0 },
         { "spare_gift", nullptr, { "A", "B", nullptr, nullptr }, 0 },
         { "spare_horse", nullptr, { "A", "B", nullptr, nullptr }, 0 },
-        { "spare_sled", nullptr, { "A", "B", nullptr, nullptr }, 0 },
+        { "sled_endless_pace", "Sled Endless pace", { "Normal", "Gentle", "Steep", nullptr }, 0 },
         { "spare_postgame", nullptr, { "A", "B", nullptr, nullptr }, 0 },
     };
 
