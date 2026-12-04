@@ -41,8 +41,8 @@ int main()
     sb::set_player_character(sb::last_character());
 
     // Test builds only: pre-fill the ornament progress (make USERFLAGS="-DSB_TEST_ORNAMENTS=3333333
-    // -DSB_TEST_AWARDED=1200000 -DSB_TEST_PRESENTS=5"). Tiers can only go up, so use a new save to test
-    // lower values. SB_PROGRESS_SELFTEST runs the progress self-test instead (needs a new save).
+    // -DSB_TEST_AWARDED=1200000 -DSB_TEST_PRESENTS=5"). The tiers are set exactly at every boot.
+    // SB_PROGRESS_SELFTEST runs the progress self-test first (needs a new save).
 #ifdef SB_PROGRESS_SELFTEST
     sb::progress::selftest();
 #endif

@@ -6,16 +6,12 @@
 //   slot 22: awarded tier of game g in bits 2g..2g+1 (bits 0-13), intro seen (bit 14), ending seen
 //            (bit 15), presents found (bits 16-20, one per present), snowman i's outfit in bits 21+2i..22+2i
 //
-// Only sb_save's public API is used: submit_extra() saves a record only when the new value is higher. Every
-// change here raises one field and leaves the others alone (tiers only go up, flags only get set), so the
-// packed number always goes up and the save goes through. The one exception is a snowman outfit going
-// down (3 -> 0 when cycling): that can't be saved through submit_extra(), so it is kept in RAM until
-// power-off. (A raw "set extra score" in sb_save would fix it; see the PR notes.)
+// Fields are written with sb::set_extra_score(), which saves any value (a snowman outfit can go back down).
+// Tiers still only go up: report_result() never lowers one.
 #include "sb_progress.h"
 
 #include "bn_string.h"
 
-#include "sb_core.h"
 #include "sb_games.h"
 #include "sb_save.h"
 
@@ -77,9 +73,6 @@ namespace sb::progress
             { goal_kind::AT_LEAST, { 1, 1, 1 }, { "Win on Easy", "Win on Medium", "Win on Hard" } },
         };
 
-        // Snowman outfits lowered this session (can't be saved, see the top of the file). -1 = none.
-        int g_snowman_override[SNOWMAN_COUNT] = { -1, -1, -1, -1 };
-
         bool valid_game(int game)
         {
             return game >= 0 && game < GAME_COUNT;
@@ -90,14 +83,13 @@ namespace sb::progress
             return (extra_score(slot) >> shift) & ((1 << bits) - 1);
         }
 
-        // Writes one field. Returns true if it was saved (the field went up), false if it didn't change
-        // or went down (then nothing is written).
-        bool set_field(int slot, int shift, int bits, int value)
+        // Writes one field and saves (only if it changed).
+        void set_field(int slot, int shift, int bits, int value)
         {
             int mask = ((1 << bits) - 1) << shift;
             int old_value = extra_score(slot);
             int new_value = (old_value & ~mask) | ((value << shift) & mask);
-            return new_value > old_value && submit_extra(slot, new_value, player_character());
+            set_extra_score(slot, new_value);
         }
 
         // The tier a result earns, ignoring what was earned before.
@@ -300,34 +292,14 @@ namespace sb::progress
             return 0;
         }
 
-        if(g_snowman_override[index] >= 0)
-        {
-            return g_snowman_override[index];
-        }
-
         return field(STATE_SLOT, SNOWMAN_FIRST_BIT + index * 2, 2);
     }
 
     void set_snowman_outfit(int index, int outfit)
     {
-        if(index < 0 || index >= SNOWMAN_COUNT || outfit < 0 || outfit >= SNOWMAN_OUTFITS)
+        if(index >= 0 && index < SNOWMAN_COUNT && outfit >= 0 && outfit < SNOWMAN_OUTFITS)
         {
-            return;
-        }
-
-        int saved = field(STATE_SLOT, SNOWMAN_FIRST_BIT + index * 2, 2);
-
-        if(outfit == saved)
-        {
-            g_snowman_override[index] = -1;
-        }
-        else if(set_field(STATE_SLOT, SNOWMAN_FIRST_BIT + index * 2, 2, outfit))
-        {
-            g_snowman_override[index] = -1;
-        }
-        else
-        {
-            g_snowman_override[index] = outfit;     // lower than the saved one: this session only
+            set_field(STATE_SLOT, SNOWMAN_FIRST_BIT + index * 2, 2, outfit);
         }
     }
 
@@ -336,6 +308,11 @@ namespace sb::progress
         if(valid_game(game) && tier >= TIER_NONE && tier <= TIER_GOLD)
         {
             set_field(EARNED_SLOT, game * 2, 2, tier);
+
+            if(awarded_tier(game) > tier)
+            {
+                set_field(STATE_SLOT, game * 2, 2, tier);     // awarded never above earned
+            }
         }
     }
 
@@ -481,7 +458,7 @@ namespace sb::progress
         check(snowman_outfit(1) == 2, "snowman 1 -> outfit 2");
         set_snowman_outfit(1, 3);
         set_snowman_outfit(1, 0);
-        check(snowman_outfit(1) == 0, "snowman 1 cycles back to 0 (this session)");
+        check(snowman_outfit(1) == 0, "snowman 1 cycles back to 0");
         set_snowman_outfit(2, 1);
         check(snowman_outfit(2) == 1 && snowman_outfit(1) == 0, "snowman 2 -> outfit 1, snowman 1 still 0");
 
@@ -496,8 +473,23 @@ namespace sb::progress
         check(extra_score(EARNED_SLOT) == slot21 && extra_score(STATE_SLOT) == slot22, "SRAM reload keeps 21-22");
         check(earned_tier(GAME_FISHING) == TIER_GOLD && intro_seen() && presents_found_count() == 2 &&
               snowman_outfit(2) == 1, "values after reload");
-        BN_LOG("PROGRESS snowman 1 after reload (session-only lowering, expect 0 this session): ",
-               snowman_outfit(1), ", saved field ", field(STATE_SLOT, SNOWMAN_FIRST_BIT + 2, 2));
+        check(snowman_outfit(1) == 0, "snowman 1 lowered 3 -> 0 survives reload");
+
+        // A lowered outfit is saved and leaves the neighbouring fields alone
+        set_snowman_outfit(3, 3);
+        save_init();
+        check(snowman_outfit(3) == 3, "snowman 3 -> outfit 3 after reload");
+        set_snowman_outfit(3, 1);
+        save_init();
+        check(snowman_outfit(3) == 1 && snowman_outfit(2) == 1 && snowman_outfit(1) == 0,
+              "snowman 3 lowered 3 -> 1 survives reload, others unchanged");
+        check(presents_found_count() == 2 && ending_seen() && awarded_tier(GAME_SLED) == TIER_SILVER,
+              "flags and awarded tiers intact after lowering an outfit");
+
+        // Test switch setter can lower a tier, and pulls awarded down with it
+        debug_set_earned(GAME_SLED, TIER_BRONZE);
+        check(earned_tier(GAME_SLED) == TIER_BRONZE && awarded_tier(GAME_SLED) == TIER_BRONZE,
+              "debug lowering earned lowers awarded");
 
         // Everything gold
         for(int game = 0; game < GAME_COUNT; ++game)

@@ -15,7 +15,7 @@ Replaces the "21-22 free" row of [0004](0004-record-slots.md). The rest of 0004 
   on the map. Earned > awarded means a handover is pending. Awarded never goes above earned.
 
 ## Storage
-Two extra records (`sb::extra_score` / `sb::submit_extra`), used as bit fields in the score, like slot 23.
+Two extra records (`sb::extra_score` / `sb::set_extra_score`), used as bit fields in the score, like slot 23.
 0 means nothing yet, so new and older saves need no conversion and the save version stays the same.
 
 | Slot | Bits | What |
@@ -27,9 +27,9 @@ Two extra records (`sb::extra_score` / `sb::submit_extra`), used as bit fields i
 | 22 | 16-20 | hidden golden present 0-4 found |
 | 22 | 21+2i..22+2i | snowman i's outfit (4 snowmen, outfit 0-3) |
 
-Bits 29-31 of slot 22 stay 0, so the number stays positive. `submit_extra` only saves a higher number, so
-every change must raise one field and leave the others alone (true for tiers and flags). Lowering a snowman
-outfit can't be saved this way yet; it lasts until power-off.
+Bits 29-31 of slot 22 stay 0, so the number stays positive. Slots 21-22 are written with
+`sb::set_extra_score()`, which saves any value, so slot 22 can go down (a snowman outfit cycling back to 0).
+Never use `submit_extra` on these slots: it only saves a higher number. Tiers still never go down in play.
 
 ## Changing it
 Add a new decision file. Moving these bits means converting old saves in `save_init()`.

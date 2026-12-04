@@ -55,13 +55,12 @@ namespace sb::progress
     bool present_found(int index);
     void set_present_found(int index);
 
-    // Snowman outfits, snowman index 0..3, outfit 0..3.
-    // NOTE: changing an outfit to a lower number only lasts until power-off for now (see sb_progress.cpp).
+    // Snowman outfits, snowman index 0..3, outfit 0..3 (saved).
     int snowman_outfit(int index);
     void set_snowman_outfit(int index, int outfit);
 
-    // Test builds only (main.cpp, SB_TEST_ORNAMENTS / SB_TEST_AWARDED): set the tiers directly.
-    // Like everything here, a tier can't be lowered below what the save already has.
+    // Test builds only (main.cpp, SB_TEST_ORNAMENTS / SB_TEST_AWARDED): set the tiers exactly (also lower
+    // ones). Awarded is kept at or below earned.
     void debug_set_earned(int game, int tier);
     void debug_set_awarded(int game, int tier);
 
