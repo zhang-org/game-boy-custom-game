@@ -81,6 +81,8 @@ def build_layout():
         g[y][x] = "T"
     for x, y in FOREST_GAPS:
         g[y][x] = "."
+    for x, y in FOREST_CLEARED:
+        g[y][x] = "B"
 
     # The plaza: every cell whose centre is on the cobbles.
     for y in range(N):
@@ -122,9 +124,12 @@ def build_layout():
     fill(14, 12, 16, 16, "B")
     fill(13, 15, 17, 16, "B")
 
-    # Homes along the south lane, the Snow Fort, lamps, benches, snowmen.
-    for (x, y, *_rest) in HOUSES:
-        fill(x, y, x + 2, y + 2, "B")
+    # The family houses (the Peng house takes a bite out of the eastern forest) and their signs, the Snow
+    # Fort, lamps, benches, snowmen.
+    for (x, y, w, h, _family) in FAMILY_HOUSES:
+        fill(x, y, x + w - 1, y + h - 1, "B")
+    for (x, y, _name, _shift) in FAMILY_SIGNS:
+        g[y][x] = "B"
     fill(24, 23, 28, 25, "B")      # the Snow Fort (gate in the middle cell, x=26)
     g[26][26] = "7"
     for x, y in LAMPS + BENCHES + SNOWMEN:
@@ -149,22 +154,28 @@ ROADS = (
     (4, 17, 10, 17),    # west road
     (4, 16, 4, 16),     #   up to the Stable door (4,15)
     (7, 18, 7, 20),     #   down to the Frozen Pond (7,21)
-    (20, 17, 24, 17),   # east road
+    (20, 17, 29, 17),   # east road, the Ping Pong path: past the Rec Hall ...
     (24, 16, 24, 16),   #   up to the Rec Hall door (24,15)
+    (29, 16, 29, 16),   #   ... on to the Peng family's door (29,16)
     (15, 21, 15, 25),   # south road
-    (13, 26, 26, 26),   # the southern lane: blue house (13,26), red house (18,26), Snow Fort gate (26,26)
+    (13, 26, 26, 26),   # the southern lane: Chen house (13,26), Zhang house (18,26), Snow Fort gate (26,26)
 )
-HOUSES = ((12, 23, "blue"), (17, 23, "red"))   # cottages (3x3 cells, door at the bottom middle)
+# The family houses with no game inside (x, y, width, height in cells, painter); the Toy Workshop and the
+# Stable are family homes too (see FAMILY_SIGNS).
+FAMILY_HOUSES = ((12, 24, 3, 2, "chen"), (17, 23, 3, 3, "zhang"), (28, 13, 3, 3, "peng"))
 # The woods come right up behind the Roost and the Workshop (and fill the nook behind the sleigh), so there
 # is no strip of snow back there that looks walkable but can't be reached.
 BACK_PINES = tuple((x, 2) for x in range(4, 19) if x != 11) + ((8, 3), (9, 3), (10, 3), (11, 3), (11, 4), (11, 5))
-PINES = BACK_PINES + ((2, 2), (3, 2), (2, 3), (11, 2), (19, 2), (20, 2), (10, 9), (29, 9), (29, 10), (2, 20), (29, 19),
-         (29, 22), (20, 4), (2, 28), (3, 28), (13, 28), (14, 28), (28, 28), (21, 21), (27, 16))
-FOREST_GAPS = ((30, 21),)       # a little clearing in the eastern forest (a hidden present spot)
-LAMPS = ((11, 11), (19, 11), (11, 20), (19, 20), (6, 18), (25, 18))
+# (Draw order, depth_audit.py: no walkable cell may have a pine right above it and another right below it. You'd
+# stand in front of the top one's trunk and behind the bottom one's crown, and one sprite can't be both.)
+PINES = BACK_PINES + ((2, 2), (3, 2), (2, 3), (11, 2), (19, 2), (20, 2), (9, 9), (29, 9), (2, 20),
+         (29, 22), (2, 28), (3, 28), (8, 28), (9, 28), (29, 28), (21, 21))
+FOREST_GAPS = ((30, 20), (30, 21))      # a little clearing in the eastern forest (a hidden present spot)
+FOREST_CLEARED = ((30, 16),)            # no pine in front of the Peng house's door (blocked snow, no one stands there)
+LAMPS = ((11, 11), (19, 11), (11, 20), (19, 20), (8, 18), (25, 18))
 BENCHES = ((13, 21), (17, 21))
-SNOWMEN = ((8, 9), (21, 10), (27, 20), (21, 28))
-ROCKS = ((3, 7), (28, 10), (22, 19), (4, 27))
+SNOWMEN = ((8, 9), (20, 10), (26, 19), (23, 28))
+ROCKS = ((3, 7), (28, 10), (22, 19), (4, 27), (27, 15))
 ICE_ROCKS = ((4, 23), (3, 24), (9, 24))
 PRESENT_PILES = ((11, 6), (19, 6))
 # Where the family stands: (cell x, cell y, favourite person or None). The game gives the people with a
@@ -180,12 +191,33 @@ GUIDE_SPOTS = ((12, 16), (18, 16))
 TREE_FRONT = (15, 17)            # stand here and press A facing up to "talk to the tree"
 # Hidden golden presents: walkable, off the paths, not on people's spots. One is on the ice and can
 # only be reached by sliding (main() checks this).
-PRESENT_SPOTS = ((2, 4), (8, 24), (30, 21), (28, 27), (20, 3))
+PRESENT_SPOTS = ((2, 4), (8, 24), (30, 21), (28, 27), (21, 2))
 
 # Everything that can stand in front of or behind a person goes on the "top" layer (see paint()).
 # These are its bounding boxes in map pixels: (x0, x1, top, base). "base" is the line on the ground:
 # people standing lower than it are drawn in front, people standing higher are drawn behind.
 OBJECTS = []
+
+
+class LayerCanvas(Canvas):
+    """The top layer. It remembers which object (an index in OBJECTS) drew each pixel, so depth_audit.py can
+    tell, pixel by pixel, whether a person should be drawn in front of it or behind it, and it keeps nearer
+    objects on top of farther ones. Every painter on this layer appends its OBJECTS box before it draws."""
+
+    def __init__(self, w, h):
+        super().__init__(w, h)
+        self.owner = [-1] * (w * h)
+
+    def set(self, x, y, c):
+        """Like Canvas.set(), but a pixel of something nearer the viewer (a lower base line) is never painted
+        over by something behind it, whatever order the painters run in."""
+        if 0 <= x < self.w and 0 <= y < self.h:
+            i = y * self.w + x
+            k, j = len(OBJECTS) - 1, self.owner[i]
+            if j >= 0 and j != k and OBJECTS[j][3] > OBJECTS[k][3]:
+                return
+            self.px[i] = c
+            self.owner[i] = k
 
 
 # ----------------------------------------------------------------------------- painters
@@ -513,7 +545,7 @@ def paint_snow_fort(c, cx, cy):
         c.hline(x0, x0 + 5, wall_top - 6, SPARK)
         c.vline(x0 + 5, wall_top - 5, wall_top - 1, SNOW_S)
     # Round towers at both ends, a little taller.
-    for tx in (px, px + pw - 14):
+    for tx in (px + 1, px + pw - 15):         # (their outlines stay inside the fort's cells)
         top_y = py - 2
         for y in range(top_y, base):
             for x in range(tx, tx + 14):
@@ -550,8 +582,8 @@ def paint_snow_fort(c, cx, cy):
             if c.get(x, y) in (SNOW, SPARK):
                 c.set(x, y, SNOW_S)
     marks = []
-    for y in range(py - 20, base + 1):
-        for x in range(px - 2, px + pw + 2):
+    for y in range(py - 20, base):              # (inside the fort's cells: nothing pokes out at the sides or
+        for x in range(px, px + pw):            # under it, where people walk beside it)
             if c.get(x, y) is None and any(c.get(x + dx, y + dy) is not None and
                                            px - 1 <= x + dx <= px + pw and py - 20 <= y + dy <= base
                                            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
@@ -650,10 +682,221 @@ def paint_roost(top, base):
         ".oooooooooooooooooooo.",
     ], {"o": OUTL, "R": RED, "D": RED_D, "Y": GOLD, "G": GREEN, "g": GREEN_D, "r": RED_L, "b": BLUE})
     # harness: gold lines from the front of the sleigh to the two reindeer
-    for (x0, y0, x1, y1) in ((px + 20, py + 6, 169, 68), (px + 20, py + 7, 179, 82)):
+    for (x0, y0, x1, y1) in ((px + 20, py + 6, 166, 68), (px + 20, py + 7, 179, 82)):
         steps = max(abs(x1 - x0), abs(y1 - y0))
         for i in range(steps + 1):
             base.set(x0 + (x1 - x0) * i // steps, y0 + (y1 - y0) * i // steps, GOLD)
+
+
+# ----------------------------------------------------------------------------- family houses and their signs
+# Five families have a house in town, each with a small sign: the Chen family's blue ranch by the pond, the
+# Zhang family's red brick house next door, the Peng family's house past the Rec Hall (at the end of the
+# Ping Pong path), the Qiu family at the Toy Workshop and the Wong family at the Stable. The signs show last
+# names: an exception to the first-names rule, for house signs only (docs/decisions/0010-family-house-signs.md).
+# The houses are drawn after the real ones' style (no street addresses anywhere in the repo or the game).
+# (cell x, cell y, name, board shift in px: a multiple of 8, so the "family" line stays the same tiles)
+FAMILY_SIGNS = ((11, 25, "Chen", -8), (21, 25, "Zhang", 0), (27, 16, "Peng", 8), (17, 6, "Qiu", 0), (3, 15, "Wong", -8))
+
+# A tiny font for the signs: capitals 6 px tall, lower case 4 px (rows 2-5), descenders down to row 7.
+SIGN_FONT = {
+    "C": [".###", "#...", "#...", "#...", "#...", ".###"],
+    "P": ["###.", "#..#", "#..#", "###.", "#...", "#..."],
+    "Q": [".##.", "#..#", "#..#", "#..#", "#.##", ".###"],
+    "W": ["#...#", "#...#", "#...#", "#.#.#", "#.#.#", ".#.#."],
+    "Z": ["####", "...#", "..#.", ".#..", "#...", "####"],
+    "a": ["....", "....", ".###", "#..#", "#..#", ".###"],
+    "e": ["....", "....", ".##.", "####", "#...", ".###"],
+    "f": [".##", "#..", "###", "#..", "#..", "#.."],
+    "g": ["....", "....", ".###", "#..#", "#..#", ".###", "...#", "###."],
+    "h": ["#...", "#...", "###.", "#..#", "#..#", "#..#"],
+    "i": ["#", ".", "#", "#", "#", "#"],
+    "l": ["#", "#", "#", "#", "#", "#"],
+    "m": [".....", ".....", "####.", "#.#.#", "#.#.#", "#.#.#"],
+    "n": ["....", "....", "###.", "#..#", "#..#", "#..#"],
+    "o": ["....", "....", ".##.", "#..#", "#..#", ".##."],
+    "u": ["....", "....", "#..#", "#..#", "#..#", ".###"],
+    "y": ["....", "....", "#..#", "#..#", "#..#", ".###", "...#", "###."],
+}
+SIGN_W, SIGN_H = 28, 21                     # the board, frame included
+
+
+def sign_text_width(text):
+    return sum(len(SIGN_FONT[ch][0]) for ch in text) + len(text) - 1
+
+
+def paint_sign_text(c, x, y, text, col):
+    for ch in text:
+        rows = SIGN_FONT[ch]
+        c.ascii(x, y, rows, {"#": col})
+        x += len(rows[0]) + 1
+
+
+def paint_family_sign(c, cx, cy, name, shift=0):
+    """A wooden sign on two posts on cell (cx, cy): "<name>" over "family", dark letters on a light board. The
+    board is wider than the cell (28 px) and pokes 11 px up into the cell above. Every sign has the same board
+    at the same place in its cell, so the "family" line is the same 8x8 tiles on all of them (VRAM)."""
+    x0 = cx * CELL + 8 - SIGN_W // 2 + shift
+    base = (cy + 1) * CELL
+    y0 = base - 5 - SIGN_H
+    OBJECTS.append((x0, x0 + SIGN_W, y0, base))
+    for px in (x0 + 5, x0 + SIGN_W - 7):    # posts
+        c.rect(px, y0 + SIGN_H - 1, 2, 5, WOOD_D)
+        c.set(px - 1, y0 + SIGN_H + 3, OUTL)
+    c.rect(x0, y0, SIGN_W, SIGN_H, OUTL)
+    c.rect(x0 + 1, y0 + 1, SIGN_W - 2, SIGN_H - 2, WOOD)
+    c.rect(x0 + 2, y0 + 2, SIGN_W - 4, SIGN_H - 4, WALL)
+    c.hline(x0 + 1, x0 + SIGN_W - 2, y0, SNOW)          # snow on the top edge
+    c.hline(x0 + 2, x0 + SIGN_W - 3, y0 - 1, SNOW)
+    c.set(x0 + 1, y0 - 1, OUTL)
+    c.set(x0 + SIGN_W - 2, y0 - 1, OUTL)
+    paint_sign_text(c, x0 + (SIGN_W - sign_text_width(name) + 1) // 2, y0 + 2, name, OUTL)
+    paint_sign_text(c, x0 + (SIGN_W - sign_text_width("family") + 1) // 2, y0 + 11, "family", WOOD_D)
+
+
+SIDING_BLUE, SIDING_BLUE_D, SIDING_BLUE_L = rgb("#6890d8"), rgb("#4868b0"), rgb("#90b0e8")
+SLATE, SLATE_D = rgb("#606878"), rgb("#404858")
+BRICK, BRICK_D, MORTAR = rgb("#b84830"), rgb("#883020"), rgb("#d8b8a0")
+TAN, TAN_D, TAN_L = rgb("#d8c098"), rgb("#b09870"), rgb("#e8d8b8")
+ROOF_BROWN, ROOF_BROWN_D = rgb("#705040"), rgb("#503428")
+GARAGE, GARAGE_D = rgb("#e8e8f0"), rgb("#b8b8c8")
+
+
+def roof_rows(c, x0, x1, y0, rows, col, col_d, slope=1):
+    """A roof seen from the front: `rows` rows, each `slope` px wider per side than the one above, ending at
+    x0..x1 at the bottom; snow on the top rows, an eave line at the bottom."""
+    for i in range(rows):
+        inset = (rows - 1 - i) * slope
+        line = col_d if i % 3 == 2 else col
+        c.hline(x0 + inset, x1 - inset, y0 + i, line)
+        c.set(x0 + inset - 1, y0 + i, OUTL)
+        c.set(x1 - inset + 1, y0 + i, OUTL)
+    c.hline(x0 + (rows - 1) * slope, x1 - (rows - 1) * slope, y0 - 1, OUTL)
+    for i in range(min(3, rows)):                       # snow on top
+        inset = (rows - 1 - i) * slope
+        c.hline(x0 + inset, x1 - inset, y0 + i, SNOW if i < 2 else SNOW_S)
+    c.hline(x0 - 1, x1 + 1, y0 + rows, OUTL)
+
+
+def window(c, x, y, w=8, h=8, frame=SNOW):
+    c.rect(x - 1, y - 1, w + 2, h + 2, OUTL)
+    c.rect(x, y, w, h, frame)
+    c.rect(x + 1, y + 1, w - 2, h - 2, WIN)
+    c.hline(x + 1, x + w - 2, y + h // 2, WIN_D)
+    c.vline(x + w // 2, y + 1, y + h - 2, WIN_D)
+
+
+def front_door(c, x, y, h=14, col=BROWN, wreath=True):
+    c.rect(x - 1, y - 1, 10, h + 1, OUTL)
+    c.rect(x, y, 8, h, col)
+    c.vline(x + 4, y, y + h - 1, BROWN_L if col == BROWN else OUTL)
+    c.set(x + 6, y + h // 2 + 1, GOLD)
+    if wreath:
+        c.ascii(x + 2, y + 1, [".gg.", "g..g", "grrg", ".gg."], {"g": GREEN, "r": RED})
+
+
+def garage_door(c, x, y, w, h):
+    c.rect(x - 1, y - 1, w + 2, h + 1, OUTL)
+    c.rect(x, y, w, h, GARAGE)
+    for yy in range(y + 1, y + h):
+        if yy % 4 == 3:                                 # (lined up with the map, so doors share tiles)
+            c.hline(x, x + w - 1, yy, GARAGE_D)
+
+
+def paint_chen_house(c, cx, cy):
+    """The Chen family's house: a blue one-storey ranch with a low snowy roof, an attached garage on the left,
+    a covered front porch and a wreath on the door. 3 x 2 cells."""
+    px, py, pw = cx * CELL, cy * CELL - 8, 3 * CELL
+    base = (cy + 2) * CELL
+    OBJECTS.append((px, px + pw, py - 2, base))
+    roof_rows(c, px + 1, px + pw - 2, py, 14, SLATE, SLATE_D)
+    wy = py + 15
+    for y in range(wy, base):                           # blue siding
+        c.hline(px + 1, px + pw - 2, y, SIDING_BLUE_D if y % 4 == 3 else SIDING_BLUE)
+    c.vline(px, wy, base - 1, OUTL)
+    c.vline(px + pw - 1, wy, base - 1, OUTL)
+    c.vline(px + 1, wy, base - 1, SNOW)                 # white corner trim
+    c.vline(px + pw - 2, wy, base - 1, SNOW)
+    garage_door(c, px + 4, wy + 5, 16, base - wy - 5)   # garage on the left
+    c.vline(px + 21, wy, base - 1, SNOW)
+    # porch: a little roof on two white posts over the door and a window
+    c.hline(px + 22, px + pw - 3, wy + 1, SNOW)
+    c.hline(px + 22, px + pw - 3, wy + 2, SLATE_D)
+    for x in (px + 23, px + pw - 4):
+        c.vline(x, wy + 3, base - 2, SNOW)
+    front_door(c, px + 26, base - 15)
+    window(c, px + 37, wy + 6, 6, 7)
+    c.hline(px + 22, px + pw - 3, base - 1, SNOW_S)     # porch step
+    c.hline(px, px + pw - 1, base - 1, OUTL)
+
+
+def brick_wall(c, x0, x1, y0, y1):
+    """Red brick: 8 x 4 bricks lined up with the map's 8x8 tile grid (so the wall repeats the same tiles)."""
+    for y in range(y0, y1):
+        for x in range(x0, x1):
+            row = y // 4
+            joint = y % 4 == 3 or (x + (4 if row % 2 else 0)) % 8 == 0
+            c.set(x, y, MORTAR if joint else (BRICK_D if y % 4 == 2 else BRICK))     # (a shaded lower edge)
+
+
+def paint_zhang_house(c, cx, cy):
+    """The Zhang family's house: a red brick two-storey with a steep snowy roof, an attached one-storey
+    garage on the left, two upstairs windows and a wreath on the door. 3 x 3 cells."""
+    px, py, pw = cx * CELL, cy * CELL - 8, 3 * CELL
+    base = (cy + 3) * CELL
+    mx = px + 17                                        # the two-storey part: mx .. px + pw - 1
+    OBJECTS.append((px, px + pw, py - 6, base))
+    # chimney
+    c.rect(mx + 4, py - 6, 7, 12, OUTL)
+    c.rect(mx + 5, py - 4, 5, 10, BRICK_D)
+    c.rect(mx + 5, py - 5, 5, 2, SNOW)
+    roof_rows(c, mx + 1, px + pw - 2, py, 14, RED_D, OUTL)
+    wy = py + 15
+    brick_wall(c, mx + 1, px + pw - 1, wy, base)
+    c.vline(mx, wy, base - 1, OUTL)
+    c.vline(px + pw - 1, wy, base - 1, OUTL)
+    window(c, px + 20, wy + 4)                          # upstairs (16 px apart: the same tiles twice)
+    window(c, px + 36, wy + 4)
+    c.rect(px + 20, wy + 12, 8, 1, SNOW)
+    c.rect(px + 36, wy + 12, 8, 1, SNOW)
+    c.hline(mx + 1, px + pw - 2, wy + 16, SNOW_S)       # the line between the storeys
+    front_door(c, mx + 3, base - 15)
+    window(c, px + 36, base - 13, 8, 7)
+    # the garage: a lower roof, then a brick front with a white door
+    gy = py + 26
+    roof_rows(c, px + 1, mx - 1, gy, 6, RED_D, OUTL, slope=0)
+    brick_wall(c, px + 1, mx, gy + 7, base)
+    c.vline(px, gy, base - 1, OUTL)
+    garage_door(c, px + 3, gy + 11, 12, base - gy - 11)
+    c.hline(px, px + pw - 1, base - 1, OUTL)
+
+
+def paint_peng_house(c, cx, cy):
+    """The Peng family's house: a big two-storey with tan siding, a wide two-car garage on the left and a brick
+    front around the door under its own little gable. At the end of the Ping Pong path. 3 x 3 cells."""
+    px, py, pw = cx * CELL, cy * CELL - 8, 3 * CELL
+    base = (cy + 3) * CELL
+    OBJECTS.append((px, px + pw, py - 1, base))
+    roof_rows(c, px + 1, px + pw - 2, py, 13, ROOF_BROWN, ROOF_BROWN_D)
+    wy = py + 14
+    for y in range(wy, base):                           # tan siding
+        c.hline(px + 1, px + pw - 2, y, TAN_D if y % 4 == 3 else TAN)
+    c.vline(px, wy, base - 1, OUTL)
+    c.vline(px + pw - 1, wy, base - 1, OUTL)
+    window(c, px + 4, wy + 4)                           # upstairs (16 px apart: the same tiles three times)
+    window(c, px + 20, wy + 4)
+    window(c, px + 36, wy + 4)
+    c.hline(px + 1, px + pw - 2, wy + 15, SNOW_S)
+    # the two-car garage
+    garage_door(c, px + 4, wy + 21, 16, base - wy - 21)
+    c.hline(px + 2, px + 22, wy + 19, SNOW)
+    # the entry: brick under a little gable, the door over the end of the path
+    brick_wall(c, px + 25, px + pw - 2, wy + 17, base)
+    c.ascii(px + 23, wy + 13, ["......oo.......", ".....oRRo......", "....oRRRRo.....",
+                               "...oRRRRRRo....", "..oSSSSSSSSo...", ".oooooooooooo.."],
+            {"o": OUTL, "R": ROOF_BROWN, "S": SNOW})
+    front_door(c, px + 28, base - 15)
+    window(c, px + 39, base - 13, 5, 7)
+    c.hline(px, px + pw - 1, base - 1, OUTL)
 
 
 def paint_workshop(c):
@@ -739,26 +982,11 @@ def paint_big_paddle(c, cx, cy):
         c.set(bx - 6 - i * 3, by + 2 + i, rgb("#c8d8f0"))
 
 
-def move_to_ground(top, base, before, x0, y0, x1, y_split):
-    """Moves what was just painted on the top layer (compared with `before`, a copy of top.px) above the line
-    y_split, within x0..x1, down to the ground layer. Someone standing behind the building is drawn behind
-    the whole top layer, so a tall thing sticking up above its roof (the Rec Hall's paddle, the Snow Fort's
-    flags) would hide their head; on the ground layer it is drawn under them instead (nobody can stand in
-    front of it: that is the building itself)."""
-    for y in range(max(0, y0), y_split):
-        for x in range(max(0, x0), min(top.w, x1 + 1)):
-            i = y * top.w + x
-            if top.px[i] != before[i]:
-                if top.px[i] is not None:
-                    base.set(x, y, top.px[i])
-                top.px[i] = before[i]
-
-
-def paint_rec_hall(c, base):
+def paint_rec_hall(c):
     def sign(c, px, py, pw, ph):
-        before = list(c.px)
+        # The paddle stands on the roof, in front of anyone walking behind the hall (it is part of the hall's
+        # top-layer picture, and paint() stretches the hall's box up to its top).
         paint_big_paddle(c, px + pw // 2 + 4, py - 2)
-        move_to_ground(c, base, before, px - 40, py - 40, px + pw + 40, py)
         paint_lights(c, px + 4, py + ph // 2 - 1, pw - 8)
     paint_house(c, 22, 12, BLUE, BLUE_D, wall=rgb("#e8e0f0"), w=5, h=3, sign=sign)
 
@@ -977,7 +1205,8 @@ def paint(g):
     """Returns (base, top). `base` is the ground; `top` holds everything people can walk in front of or
     behind (trees, houses, lamps, snowmen), drawn over the people who stand behind it (see world_map.cpp)."""
     c = Canvas(N * CELL, N * CELL)
-    top = Canvas(N * CELL, N * CELL)
+    OBJECTS.clear()
+    top = LayerCanvas(N * CELL, N * CELL)
     # 1. ground
     c.rect(0, 0, N * CELL, N * CELL, SNOW)
     paint_pavement(c, g)
@@ -1014,18 +1243,12 @@ def paint(g):
     paint_roost(top, c)
     paint_workshop(top)
     paint_stable(top)
-    paint_rec_hall(top, c)
-    for (x, y, kind) in HOUSES:
-        if kind == "red":
-            paint_house(top, x, y, RED, RED_D)
-        else:
-            paint_house(top, x, y, BLUE, BLUE_D, wall=rgb("#e8f0f8"))
-    before = list(top.px)
+    paint_rec_hall(top)
+    for (x, y, _w, _h, family) in FAMILY_HOUSES:
+        {"chen": paint_chen_house, "zhang": paint_zhang_house, "peng": paint_peng_house}[family](top, x, y)
+    for (x, y, name, shift) in FAMILY_SIGNS:
+        paint_family_sign(top, x, y, name, shift)
     paint_snow_fort(top, 24, 23)
-    fort_battlements = 23 * CELL - 6 - 2 - 4      # the top of the towers (paint_snow_fort: top_y - 4)
-    move_to_ground(top, c, before, 24 * CELL - 4, 23 * CELL - 40, 29 * CELL + 4, fort_battlements)
-    x0, x1, _top, base = OBJECTS[-1]
-    OBJECTS[-1] = (x0, x1, fort_battlements - 1, base)   # the flags are on the ground layer now
     paint_christmas_tree(top)
     for x, y in LAMPS:
         paint_lamp(top, x, y)
@@ -1035,6 +1258,15 @@ def paint(g):
         for x in range(N):
             if g[y][x] == "T":
                 paint_tree(top, x, y)
+    # Each object's box reaches up to its highest pixel (a chimney, the paddle on the Rec Hall's roof, the Snow
+    # Fort's flags): is_behind_something() only uses the boxes when depth_audit.py's table doesn't cover a spot.
+    tops = [None] * len(OBJECTS)
+    for i, k in enumerate(top.owner):
+        if k >= 0 and tops[k] is None:
+            tops[k] = i // top.w
+    for k, (x0, x1, t, b) in enumerate(OBJECTS):
+        if tops[k] is not None:
+            OBJECTS[k] = (x0, x1, min(t, tops[k]), b)
     return c, top
 
 
@@ -1105,7 +1337,23 @@ def check_ice(g):
     return dist[on_ice[0]]
 
 
-def write_layout_header(g):
+def kept_objects(g):
+    """The OBJECTS boxes that go in the layout header (world_objects), in the same order.
+    Only objects someone can actually stand behind matter, or stand right below with their head over the
+    object's base line (is_behind_something() then keeps them in front of everything: without the object,
+    a pine below them could put them behind the whole top layer, under this one's trunk). A person in row r
+    has their feet at (r + 1) * 16 and their head 30 px higher."""
+    kept = []
+    for (x0, x1, top, base) in OBJECTS:
+        xa, xb = x0 // CELL, (x1 - 1) // CELL
+        ya, yb = top // CELL - 1, (base + 13) // CELL
+        if any(0 <= xx < N and 0 <= yy < N and walkable(g[yy][xx])
+               for xx in range(xa, xb + 1) for yy in range(ya, yb + 1)):
+            kept.append((x0, x1, top, base))
+    return kept
+
+
+def write_layout_header(g, depth, presents_behind, spots):
     lines = ["// Generated by tools/art/make_world.py: the town map layout (32x32 cells of 16x16 px).",
              "// See that script for what each character means.",
              "#ifndef SB_WORLD_LAYOUT_H", "#define SB_WORLD_LAYOUT_H", "", "namespace sb",
@@ -1123,17 +1371,7 @@ def write_layout_header(g):
     for x, y, fav in NPC_SPOTS:
         lines.append(f'        {{ {x}, {y}, {"nullptr" if fav is None else chr(34) + fav + chr(34)} }},')
     lines += ["    };", ""]
-    # Only objects someone can actually stand behind matter, or stand right below with their head over the
-    # object's base line (is_behind_something() then keeps them in front of everything: without the object,
-    # a pine below them could put them behind the whole top layer, under this one's trunk). A person in row r
-    # has their feet at (r + 1) * 16 and their head 30 px higher.
-    kept = []
-    for (x0, x1, top, base) in OBJECTS:
-        xa, xb = x0 // CELL, (x1 - 1) // CELL
-        ya, yb = top // CELL - 1, (base + 13) // CELL
-        if any(0 <= xx < N and 0 <= yy < N and walkable(g[yy][xx])
-               for xx in range(xa, xb + 1) for yy in range(ya, yb + 1)):
-            kept.append((x0, x1, top, base))
+    kept = kept_objects(g)
     lines += ["    // Things people can stand behind, in map pixels (0..511): x0, x1, top, base (the line on the ground).",
               "    // A person whose feet are above `base` (and below `top`) is drawn behind the object.",
               "    struct world_object { short x0, x1, top, base; };",
@@ -1170,7 +1408,27 @@ def write_layout_header(g):
         "    // The Frozen Pond's ice, an ellipse in map pixels (centre and radii), for the reflection.",
         "    struct world_ellipse { int cx, cy, rx, ry; };",
         f"    constexpr world_ellipse world_pond = {{ {POND[0]}, {POND[1]}, {POND[2]}, {POND[3]} }};",
-        "}", "", "#endif", ""]
+        ""]
+    lines += [
+        "    // Draw order, worked out pixel by pixel by tools/art/depth_audit.py for every character: whether a",
+        "    // person is drawn behind the top layer (trees, houses, lamps...) or in front of it. People move one cell",
+        "    // at a time by whole pixels, so they are always on a cell or k px (1..15) right of / below one.",
+        "    // world_depth[y][x][0]: on cell (x, y) (k = 0) and k px to the right of it; [1]: k px below it.",
+        "    // Two bits per k: bit 2k = behind the top layer; bit 2k + 1 = nothing on the top layer overlaps the",
+        "    // person there, so either is fine (sort_people() then puts them behind if someone in front of them is).",
+        "    // Both bits set: no one can be there (a solid cell, or between a cell and a solid one).",
+        "    constexpr unsigned world_depth[world_rows][world_columns][2] = {"]
+    for row in depth:
+        lines.append("        { " + ", ".join(f"{{ 0x{a:x}, 0x{b:x} }}" for a, b in row) + " },")
+    lines += ["    };", "",
+              "    // Whether each hidden present (world_present_spots) is drawn behind the top layer (depth_audit.py).",
+              "    constexpr bool world_present_behind[world_present_count] = { " +
+              ", ".join("true" if b else "false" for b in presents_behind) + " };", "",
+              "    // Dev ROM depth sweep (SCENARIO=depth): the cells where a person overlaps something on the top layer,",
+              "    // visited one by one with a screenshot each.",
+              f"    constexpr int world_depth_spot_count = {len(spots)};",
+              f"    constexpr world_cell world_depth_spots[world_depth_spot_count] = {{ {cells(spots)} }};",
+              "}", "", "#endif", ""]
     with open(os.path.join(ROOT, "include", "sb_world_layout.h"), "w", newline="\n") as f:
         f.write("\n".join(lines))
 
@@ -1192,8 +1450,17 @@ def main():
     top.save_bmp(os.path.join(OUT, "world_top.bmp"), bpp=8, palette=palette)
     for name in ("world_map", "world_top"):
         write_json(os.path.join(OUT, name + ".json"), '{\n    "type": "regular_bg",\n    "bpp_mode": "bpp_8"\n}')
-    write_layout_header(g)
-    if len(sys.argv) > 1:
+    # The depth audit (depth_audit.py): the best draw order for a person at every place they can be, checked
+    # pixel by pixel. It goes into the layout header; places where neither choice is right stop the script.
+    import depth_audit
+    audit = depth_audit.Map(sys.modules[__name__], g, base, top)
+    depth, problems, presents_behind = depth_audit.audit(audit)
+    depth_audit.report(problems)
+    spots = depth_audit.sweep_spots(audit)
+    write_layout_header(g, depth, presents_behind, spots)
+    if problems and "--allow-depth-problems" not in sys.argv:
+        sys.exit("make_world.py: fix the draw order problems above (or pass --allow-depth-problems to look at them)")
+    if len(sys.argv) > 1 and sys.argv[1].endswith(".png"):
         save_png(sys.argv[1], base, scale=1)
         save_png(sys.argv[1].replace(".png", "_top.png"), top, scale=1)
 

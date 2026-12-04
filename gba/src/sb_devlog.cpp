@@ -154,6 +154,9 @@ namespace sb::devlog
             const char* gap_front[DRAW_ORDER_GAP_PAIRS] = {};
             const char* gap_back[DRAW_ORDER_GAP_PAIRS] = {};
             bool gap_overflow = false;
+            int depth_lines = 0;                // CHECK FAIL draw_order_map lines
+            const char* depth_name = nullptr;   // ... and the last one, so someone standing still logs it once
+            int depth_x = -1, depth_y = -1;
         };
 
         scene_stats g_stats;
@@ -497,6 +500,37 @@ namespace sb::devlog
                                 b_name, b.y().round_integer(), b.bg_priority(), b.z_order());
     }
 
+    bool check_depth(const char* name, int x, int feet, bool drawn_behind, bool want_behind)
+    {
+        if(drawn_behind == want_behind)
+        {
+            return true;
+        }
+
+        if(g_stats.depth_name && same_text(g_stats.depth_name, name) && g_stats.depth_x == x && g_stats.depth_y == feet)
+        {
+            return false;
+        }
+
+        g_stats.depth_name = name;
+        g_stats.depth_x = x;
+        g_stats.depth_y = feet;
+
+        if(g_stats.depth_lines < DRAW_ORDER_LINES)
+        {
+            BN_LOG("CHECK FAIL draw_order_map ", g_scene, " ", name, " at ", x, ",", feet, " (cell ", (x - 8) / 16,
+                   ",", (feet - 16) / 16, ") drawn ", drawn_behind ? "behind" : "in front of", " the top layer, want ",
+                   want_behind ? "behind" : "in front");
+        }
+        else if(g_stats.depth_lines == DRAW_ORDER_LINES)
+        {
+            BN_LOG("CHECK WARN draw_order_map ", g_scene, " more failures not shown");
+        }
+
+        ++g_stats.depth_lines;
+        return false;
+    }
+
 #ifdef SB_DEVLOG_SELFTEST
     namespace
     {
@@ -559,6 +593,13 @@ namespace sb::devlog
             }
 
             check_draw_order("c", 10, 2, -1, "d", 20, 2, 1);
+
+            BN_LOG("SELFTEST expect draw_order_map once (a person standing still, checked 3 times)");
+
+            for(int i = 0; i < 3; ++i)
+            {
+                check_depth("selftest", 392, 192, false, true);
+            }
 
             BN_LOG("SELFTEST expect locked 2 2 (Hard sled, if not open)");
             check_level_open(GAME_SLED, 2);
