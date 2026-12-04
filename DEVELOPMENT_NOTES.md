@@ -150,10 +150,18 @@ Learned the hard way while building the GBA game in `gba/`:
 | A `bn::vector` silently stops adding when full | Sled Dash's Hard course lost its finish line this way. Use `BN_ASSERT(! v.full(), ...)` where dropping things would break the game. |
 | Text drawn over menus | HUD labels and HUD sprites at BG priority 0 draw over the UI boxes. Hide them while a box is open (pause, results) and before the intro. |
 | Greyed-out text changes blending | `sb::faded_label` (locked levels in `sb::level_menu` and Ping Pong's menu) uses sprite blending and sets the `bn::blending` transparency alpha to 0.35. `level_menu` and Ping Pong's menu put the old alpha back when they close. Anything else that uses `faded_label` in a scene that also blends (Sled's ghost, Jingle Flap's city fade, the map reflection) must do the same. |
+| The town map's BG memory is nearly full | The map's two layers (ground + top) use about **1280 of the 2048** BG tiles, and the top layer needs 10 blocks in one piece. New map BG art must reuse tiles (keep it on the 16 px grid, repeat patterns) or it won't fit. Anything that needs the screen to itself (games, ornament screen, ending) runs after the map has closed (`run_exit_action()` in `world_map.cpp`). |
+| The map owns the blend alpha | The ice reflection fades by changing the global `bn::blending` transparency alpha every frame. Other map sprites must not use blending (it would fade with the reflection). New map effects (snowballs, presents, the reindeer's nose) use plain sprites. |
+| Map sprites and CPU | The map is at 14/16 sprite palettes (16 while text shows) and ~0.6 CPU walking (each falling snowflake costs about 2%; text boxes reach ~0.95). New map sprites use the world sprite palette (`make_world_sprites.py`) and reuse the existing (bg priority, z) pairs. |
 
 **Test switches** (all off in normal builds; pass them as `make USERFLAGS=...`):
 - `SB_TEST_GAME=<id>` boots straight into one game.
 - `SB_TEST_ORNAMENTS=<7 digits>` / `SB_TEST_AWARDED=<7 digits>` set the earned / handed-over ornament tier (0-3) of each game at boot, one digit per game in `sb::game_id` order (e.g. `1200000`). `SB_TEST_PRESENTS=<0-5>` marks that many hidden presents found. The tiers are set exactly at every boot (lower ones too). `SB_PROGRESS_SELFTEST` logs PASS/FAIL lines for `sb_progress` (needs a new save).
+- `SB_TEST_ENDING_SEEN` marks the ending as seen (saved; use a new save to undo it), to see the star on the map tree (the golden one with `SB_TEST_PRESENTS=5`).
+- `SB_TEST_ENDING=0` plays the ending at boot (`=1`: with the golden star), then carries on to the title screen.
+- `SB_TEST_ORNAMENT_SCREEN` opens the ornament screen at boot, again every time it's closed (with `SB_RESOURCE_LOG`, to check it frees everything).
+- To test the full ending flow: `SB_TEST_ORNAMENTS=3333333 SB_TEST_AWARDED=3333330` and a new save, then talk to Adam or Charly: the last Gold is handed over, then the ending plays and the map comes back with the star on the tree.
+- `make USERFLAGS=...` builds run one after another can quietly reuse old objects. Before each one: wait a second, delete `snowberry.gba`/`snowberry.elf` and touch the files that read the flags (`main.cpp`, `world_map.cpp`, `sb_progress.cpp`, and `sb_core.cpp` for `SB_RESOURCE_LOG`).
 - `SB_RESOURCE_LOG` logs the peak sprites, palettes, tiles and CPU, with one `SCENE` line per scene.
 - Autopilots: `SLED_AUTOPILOT`, `HORSE_AUTOPILOT=1..3`, `FISHING_AUTOPILOT`, `CATCH_AUTOPILOT=N`, `SNOWBALL_AUTOPILOT`, `FLAPPY_AUTOPILOT`.
 
