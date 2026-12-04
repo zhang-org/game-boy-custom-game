@@ -57,7 +57,8 @@ namespace sb::devlog
         constexpr int STUTTER_WINDOW = 16;      // ... within this many frames = FAIL cpu stutter
         constexpr int SPRITES_WARN = 120;       // of 128
         constexpr int PALETTES_FULL = 16;       // of 16
-        constexpr int DRAW_ORDER_LINES = 4;     // per scene
+        constexpr int DRAW_ORDER_LINES = 4;     // CHECK FAIL draw_order lines per scene
+        constexpr int DRAW_ORDER_GAP_PAIRS = 8; // CHECK WARN draw_order_gap lines per scene (one per pair)
         constexpr int MAX_DEPTH = 4;
 
         // Ornament progress records (sb_progress.cpp): slot 21 = earned tiers (2 bits per game), slot 22 = awarded
@@ -148,7 +149,11 @@ namespace sb::devlog
             bool warned_sprites = false;
             bool failed_busy = false;
             bool failed_stutter = false;
-            int draw_order_lines = 0;
+            int draw_order_lines = 0;           // CHECK FAIL draw_order lines (real failures only)
+            int gap_pairs = 0;                  // CHECK WARN draw_order_gap pairs logged (each pair once)
+            const char* gap_front[DRAW_ORDER_GAP_PAIRS] = {};
+            const char* gap_back[DRAW_ORDER_GAP_PAIRS] = {};
+            bool gap_overflow = false;
         };
 
         scene_stats g_stats;
@@ -424,27 +429,56 @@ namespace sb::devlog
             return true;
         }
 
-        if(g_stats.draw_order_lines < DRAW_ORDER_LINES)
+        // Name the one drawn in front first ("over"); for a tie, the lower one first.
+        bool a_first = tie ? a_lower : a_in_front;
+        const char* first = a_first ? a_name : b_name;
+        const char* second = a_first ? b_name : a_name;
+        int fy = a_first ? a_y : b_y, fp = a_first ? a_bg_priority : b_bg_priority;
+        int fz = a_first ? a_z_order : b_z_order;
+        int sy = a_first ? b_y : a_y, sp = a_first ? b_bg_priority : a_bg_priority;
+        int sz = a_first ? b_z_order : a_z_order;
+
+        if(fp != sp)
         {
-            // Name the one drawn in front first ("over"); for a tie, the lower one first.
-            bool a_first = tie ? a_lower : a_in_front;
-            const char* first = a_first ? a_name : b_name;
-            const char* second = a_first ? b_name : a_name;
-            int fy = a_first ? a_y : b_y, fp = a_first ? a_bg_priority : b_bg_priority;
-            int fz = a_first ? a_z_order : b_z_order;
-            int sy = a_first ? b_y : a_y, sp = a_first ? b_bg_priority : a_bg_priority;
-            int sz = a_first ? b_z_order : a_z_order;
             // Different BG priorities: one of the two is behind the top layer (a roof, tree or lamp) and the
             // other isn't. That's the known, accepted draw-order gap from #52 (people on different BG
             // priorities can't be sorted against each other), so it's a warning, not a bug, and clean play
-            // (the tour) stays free of CHECK FAIL lines. Same priority but the wrong z order is a real bug.
-            BN_LOG(fp != sp ? "CHECK WARN draw_order_gap " : "CHECK FAIL draw_order ", g_scene, " ", first,
-                   "(y", fy, ",p", fp, ",z", fz, ")", tie ? " tie " : " over ", second, "(y", sy, ",p", sp, ",z",
-                   sz, ")");
+            // (the tour) stays free of CHECK FAIL lines. It repeats every frame while the two stand there, so
+            // each pair is logged once per scene, with its own budget (it never uses up the FAIL lines below).
+            for(int i = 0; i < g_stats.gap_pairs; ++i)
+            {
+                if(same_text(g_stats.gap_front[i], first) && same_text(g_stats.gap_back[i], second))
+                {
+                    return false;
+                }
+            }
+
+            if(g_stats.gap_pairs < DRAW_ORDER_GAP_PAIRS)
+            {
+                g_stats.gap_front[g_stats.gap_pairs] = first;
+                g_stats.gap_back[g_stats.gap_pairs] = second;
+                ++g_stats.gap_pairs;
+                BN_LOG("CHECK WARN draw_order_gap ", g_scene, " ", first, "(y", fy, ",p", fp, ",z", fz, ") over ",
+                       second, "(y", sy, ",p", sp, ",z", sz, ")");
+            }
+            else if(! g_stats.gap_overflow)
+            {
+                g_stats.gap_overflow = true;
+                BN_LOG("CHECK WARN draw_order_gap ", g_scene, " more pairs not shown");
+            }
+
+            return false;
+        }
+
+        // Same priority but the wrong z order (or a tie): a real bug.
+        if(g_stats.draw_order_lines < DRAW_ORDER_LINES)
+        {
+            BN_LOG("CHECK FAIL draw_order ", g_scene, " ", first, "(y", fy, ",p", fp, ",z", fz, ")",
+                   tie ? " tie " : " over ", second, "(y", sy, ",p", sp, ",z", sz, ")");
         }
         else if(g_stats.draw_order_lines == DRAW_ORDER_LINES)
         {
-            BN_LOG("CHECK WARN draw_order ", g_scene, " more lines not shown");
+            BN_LOG("CHECK WARN draw_order ", g_scene, " more failures not shown");
         }
 
         ++g_stats.draw_order_lines;
@@ -517,6 +551,15 @@ namespace sb::devlog
             check_draw_order("behind_tree", 30, 3, -1, "npc", 20, 2, 0);
             check_draw_order("ok_low", 30, 2, -1, "ok_high", 20, 2, 1);    // right: no line
 
+            BN_LOG("SELFTEST expect draw_order_gap once (a pair repeated 6 times), then draw_order (own budget)");
+
+            for(int i = 0; i < DRAW_ORDER_LINES + 2; ++i)
+            {
+                check_draw_order("gap_a", 30, 3, -1, "gap_b", 20, 2, 0);
+            }
+
+            check_draw_order("c", 10, 2, -1, "d", 20, 2, 1);
+
             BN_LOG("SELFTEST expect locked 2 2 (Hard sled, if not open)");
             check_level_open(GAME_SLED, 2);
 
@@ -542,6 +585,17 @@ namespace sb::devlog
                 set_extra_score(STATE_SLOT, old_state);
             }
 
+            BN_LOG("SELFTEST expect WARN save slot<n> invalid, using slot<m> (save_init with the newer copy spoiled)");
+            {
+                int seq0 = 0, seq1 = 0;
+                bn::sram::read_offset(seq0, 8);
+                bn::sram::read_offset(seq1, 1024 + 8);
+                char spoiled = 'X';
+                bn::sram::write_offset(spoiled, seq0 > seq1 ? 0 : 1024);
+                save_init();                                         // falls back to the older copy (old_state ^ 1)
+                set_extra_score(STATE_SLOT, old_state);              // rewrites the spoiled copy (clean again)
+            }
+
             BN_LOG("SELFTEST expect cpu selftest_stutter stutter");
             scene("selftest_stutter");
 
@@ -557,7 +611,8 @@ namespace sb::devlog
                 sb::update();
             }
 
-            BN_LOG("SELFTEST expect cpu selftest_busy sustained");
+            // Spinning to 0.995 runs a little past the frame now and then, so this also fires the stutter check.
+            BN_LOG("SELFTEST expect cpu selftest_busy stutter, then cpu selftest_busy sustained");
             scene("selftest_busy");
 
             for(int i = 0; i < CPU_BUSY_FRAMES + 2; ++i)

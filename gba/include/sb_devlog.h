@@ -10,6 +10,8 @@
 //   EV unlock <game> <level>            a level became playable
 //   EV handover <game> <tier>           a tier was handed over (hung on the tree)
 //   EV save <ok|fail>                   the main save was written
+//   EV record best <game> <value> <name>    a game's best score was beaten (sb_save.cpp submit_score)
+//   EV record extra <slot> <value> <name>   an extra record was beaten (submit_extra; slots: decision 0002)
 //   EV present <index> <found_count>    a hidden present was found
 //   EV snowman <index> <outfit>         a snowman outfit changed
 //   EV variant <key>=<option letter>    a prototype variant was chosen (and once per variant at boot)
@@ -23,9 +25,13 @@
 //
 // Checks (the <check> word) and where they run:
 //   save       sb_save.cpp save_write(): both SRAM copies read back after every write (tag, checksum, sequence,
-//              the written copy equal to memory). "CHECK FAIL save slot<n> <why>", then "EV save fail".
+//              the written copy equal to memory). "CHECK FAIL save slot<n> <why>", then "EV save fail". The other
+//              copy isn't checked on the first write of a new save (save_init() fell back to defaults or
+//              converted an old save; also Presets > New save). save_init() logs
+//              "CHECK WARN save slot<n> invalid, using slot<m>" when one copy is spoiled and it uses the other.
 //   progress   sb_progress.cpp, after every change: awarded <= earned, tiers 0..3, no stray bits in the two
 //              progress records, ending seen => every game's Gold handed over. "CHECK FAIL progress <what>".
+//              Also once at power-on (sb::dev::boot()), so a save that is already inconsistent is flagged.
 //   locked     a level that isn't open was started: sb::level_menu() and progress::report_result().
 //              "CHECK FAIL locked <game> <level>". (Ping Pong Training may use any level: it never reports a
 //              result, so it's not checked.)
@@ -38,12 +44,21 @@
 //              at 15-16/16 normally, so this is a warning).
 //   sprites    "CHECK WARN sprites <scene> <n>/128" when 120+ sprites are in use (once per scene).
 //   draw_order two overlapping people drawn the wrong way round (check_draw_order(), called by the map).
-//              With different BG priorities (one behind the top layer) it's "CHECK WARN draw_order_gap": the
-//              known, accepted gap from #52, not a bug.
+//              Same BG priority: "CHECK FAIL draw_order ..." (at most 4 per scene, then one
+//              "CHECK WARN draw_order <scene> more failures not shown"). With different BG priorities (one behind
+//              the top layer) it's "CHECK WARN draw_order_gap ...": the known, accepted gap from #52, not a bug.
+//              Each gap pair is logged once per scene (up to 8 pairs, then one
+//              "CHECK WARN draw_order_gap <scene> more pairs not shown"); the gaps never use up the FAIL lines.
+//   tour       "CHECK FAIL tour stuck <step> <why>" (world_map.cpp, SCENARIO=tour only).
 //
 // Extra dev flags (with -DSB_DEV): -DSB_DEVLOG_VERBOSE forces verbose mode on (STAT lines: per-scene peaks when
 // a scene changes, each dropped frame, leak checks that passed) without the dev menu; -DSB_DEVLOG_SELFTEST makes
-// every check fire once on purpose at the first frame (use a scratch save: it writes the save), to prove they work.
+// checks fire once on purpose at the first frame (use a scratch save: it writes the save), to prove they work.
+// Each is announced with a "SELFTEST expect ..." line first. It fires: leak (scene and leak_guard), draw_order
+// (wrong z, tie), draw_order_gap (one line for a pair repeated 6 times; a FAIL after it still shows), locked,
+// progress, save (FAIL, a spoiled copy), save (WARN, save_init() falling back to the other copy), cpu stutter,
+// cpu stutter + sustained (the busy step fires both). Not covered: palettes full, sprites, tour stuck,
+// scenario unknown.
 //
 // Thresholds live in sb_devlog.cpp (top of the file). A check that fires in normal clean play is noise:
 // tune its threshold rather than ignore it.
@@ -147,8 +162,9 @@ namespace sb::devlog
     // Butano: the smaller bg_priority is in front; with the same bg_priority the smaller z_order is in front;
     // with both equal it depends on creation order, which is reported as "tie" (unless the y is equal too).
     // Logs "CHECK FAIL draw_order <scene> <a_name>(y,prio,z) over <b_name>(y,prio,z)" for the wrong pair.
-    // Returns true if the order is right (or they don't need one). At most 4 lines per scene, then a
-    // "CHECK FAIL draw_order <scene> more failures not shown" line.
+    // Returns true if the order is right (or they don't need one). At most 4 FAIL lines per scene, then a
+    // "CHECK WARN draw_order <scene> more failures not shown" line. A pair on different BG priorities is
+    // "CHECK WARN draw_order_gap ..." instead, once per pair per scene, with its own budget (see the top).
     bool check_draw_order(const char* a_name, int a_y, int a_bg_priority, int a_z_order,
                           const char* b_name, int b_y, int b_bg_priority, int b_z_order);
 
