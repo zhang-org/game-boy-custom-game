@@ -619,8 +619,13 @@ namespace sb
             }
         }
 
+#ifdef SB_DEV
+        int g_dev_high_scores_opened = 0;     // dev ROM: the auto tour checks that its HIGH_SCORES step got here
+#endif
+
         void show_high_scores()
         {
+            SB_DEV_ONLY(++g_dev_high_scores_opened;)
             // The full screen width: the longest game name and the longest records ("Easy 99f 99.9s  Alyssa")
             // only just fit side by side (anything wider drops the name below). SB_TEST_LONG_RECORDS shows them.
             constexpr int x = 0, y = 1, w = 30, h = 18;
@@ -882,6 +887,9 @@ namespace sb
                 int done_steps = 0;
                 int target_x = 0, target_y = 0;
                 bool slid = false;
+                const char* want_scene = nullptr;   // AWAY: the scene the step must reach (e.g. "game:3")
+                bool saw_scene = false;             // ... and whether it was seen while away
+                int high_scores_at_action = 0;
                 unsigned map_keys = 0;
                 bool map_keys_set = false;
                 key_step queue[16];
@@ -965,6 +973,12 @@ namespace sb
 
                 ++g.frame;
                 unsigned keys = 0;
+
+                if(g.now == AWAY && g.want_scene && ! g.saw_scene &&
+                   bn::string_view(devlog::current_scene()) == bn::string_view(g.want_scene))
+                {
+                    g.saw_scene = true;
+                }
 
                 if(queue_running())
                 {
@@ -2817,6 +2831,12 @@ namespace sb
                     {
                         fail("never left the map");
                     }
+                    else if(g.want_scene && ! g.saw_scene)
+                    {
+                        BN_LOG("CHECK FAIL tour stuck ", s.name, " never reached scene ", g.want_scene);
+                        ++g.stuck;
+                        next_step(false);
+                    }
                     else
                     {
                         SB_EV("dev tour step ", g.step, " ", s.name, " back on the map");
@@ -2828,7 +2848,16 @@ namespace sb
 
                 if(g.now == QUEUED)
                 {
-                    next_step(true);        // an in-map script (high scores) has finished
+                    // An in-map script (high scores) has finished: did the screen really open?
+                    if(g_dev_high_scores_opened == g.high_scores_at_action)
+                    {
+                        fail("high scores never opened");
+                    }
+                    else
+                    {
+                        next_step(true);
+                    }
+
                     return;
                 }
 
@@ -2851,17 +2880,6 @@ namespace sb
                         SB_EV("dev tour step ", g.step, " ", s.name, " slid to ", cell_x, ",", cell_y,
                               found ? ", ice present found" : ", ice present NOT found");
                         SB_CHECK(g.slid, "tour ice no slide");
-
-                        if(g.slid)
-                        {
-                            dev::checklist_tick(dev::CHECK_ICE);
-                        }
-
-                        if(found)
-                        {
-                            dev::checklist_tick(dev::CHECK_PRESENT_FIRST + dev::scenario_present(dev::scenario::ICE));
-                        }
-
                         next_step(g.slid);
                     }
 
@@ -2875,10 +2893,13 @@ namespace sb
                     return;
                 }
 
-                auto start_away = [&]() {
+                // `scene`: the devlog scene the step must reach while away (checked when back on the map).
+                auto start_away = [&](const char* scene) {
                     run_queue();
                     g.now = AWAY;
                     g.builds_at_action = g.map_builds;
+                    g.want_scene = scene;
+                    g.saw_scene = false;
                 };
 
                 // Screens from the Start menu (items: Ornaments, Change character, High scores, Dev, Close).
@@ -2907,7 +2928,7 @@ namespace sb
                     push(0, 20);
                     run_queue();
                     g.now = QUEUED;
-                    dev::checklist_tick(dev::CHECK_HIGH_SCORES);
+                    g.high_scores_at_action = g_dev_high_scores_opened;
                     return;
 
                 case ORNAMENTS:
@@ -2919,7 +2940,7 @@ namespace sb
                     push(0, 10);
                     push(KEY_B, 1);
                     push(0, 30);
-                    start_away();
+                    start_away(s.what == ORNAMENTS ? "ornaments" : s.what == CHARACTER ? "charselect" : "devmenu");
                     return;
 
                 default:
@@ -2966,7 +2987,7 @@ namespace sb
                         push(0, 110);
                         push(0, 1, s.shot);
                         push(0, 2);
-                        start_away();
+                        start_away(devlog::game_scene_name(s.arg));
                     }
                     else if(s.what == TREE)
                     {
@@ -2978,8 +2999,7 @@ namespace sb
                         push(0, 10);
                         push(KEY_B, 1);
                         push(0, 30);
-                        start_away();
-                        dev::checklist_tick(dev::CHECK_ORNAMENT_SCREEN);
+                        start_away("ornaments");
                     }
                     else
                     {
