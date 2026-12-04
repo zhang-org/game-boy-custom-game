@@ -10,6 +10,8 @@ Sprites (4bpp, 15 colours + transparent):
                        4 hay bale, 5 hay bale knocked, 6 distance flag
   horse_drift.bmp      32x16 frames: 0 snow drift, 1 snow drift kicked flat
   horse_puff.bmp       16x16 frames: 0-2 snow puff (landing dust)
+  horse_xc.bmp         32x32 frames (cross-country): 0 log, 1 log knocked, 2 bank face, 3 bank middle, 4 bank drop
+  horse_xc_ditch.bmp   64x32: an open ditch (cross-country)
 Backgrounds (bpp_4_auto, each image uses <= 15 colours so it needs one palette bank):
   horse_far.bmp   256x256  sky, clouds, distant mountains (scrolls slowest)
   horse_mid.bmp   512x256  snowy hills, pine trees, a red barn and a farmhouse
@@ -671,6 +673,170 @@ def save_course_art(preview):
         save_png(os.path.join(preview, "course.png"), prev, scale=3)
 
 
+# ----------------------------------------------------------------------------- cross-country (Endless)
+# The Endless ride's natural obstacles share ONE palette (XC_PAL): a log, an open ditch and a bank (a raised
+# step of earth you jump up onto and ride down off). Water reuses the course's water ditch (horse_ditch).
+EARTH = rgb("#8c6448")
+EARTH_D = rgb("#5c3c30")
+EARTH_L = rgb("#b08868")
+RING = rgb("#e0b878")           # the log's cut end
+TRENCH = rgb("#30283c")         # the bottom of the ditch
+XC_PAL = [WOOD_O, WOOD, WOOD_S, WOOD_L, SNOW, SNOW_S, EARTH, EARTH_D, EARTH_L, RING, TRENCH, STONE]
+
+XC_BANK_H = 14                  # a bank's top is this many px above the ground (the game uses the same number)
+
+
+def xc_log(knocked=False):
+    """A fallen tree trunk on two short stakes, 32x32, foot on row 31: 24 px long, 14 px tall with its snow.
+    knocked: the trunk has rolled off its stakes onto the ground."""
+    c = Canvas(32, 32)
+    t = Canvas(32, 32)
+    if not knocked:
+        x0, x1, y0, y1 = 4, 27, 19, 28
+        for sx in (8, 22):                          # the stakes it rests on
+            t.vline(sx, 27, 31, WOOD_S)
+            t.vline(sx + 1, 28, 31, WOOD)
+    else:
+        x0, x1, y0, y1 = 7, 30, 23, 31
+        t.set(9, 31, WOOD_S)                        # the stakes, flattened
+        t.hline(8, 12, 30, WOOD_S)
+        t.hline(21, 25, 31, WOOD_S)
+    for y in range(y0, y1 + 1):                     # the trunk, side on, with rounded ends and bark lines
+        inset = 1 if y in (y0, y1) else 0
+        for x in range(x0 + inset, x1 + 1 - inset):
+            col = WOOD_L if y == y0 + 1 else WOOD_S if y >= y1 - 1 else WOOD
+            if col == WOOD and (x * 5 + y * 3) % 11 == 0:
+                col = WOOD_S
+            t.set(x, y, col)
+    for y in range(y0 + 1, y1):                     # the cut end
+        t.set(x1 - 1, y, RING)
+        t.set(x1, y, RING if y0 + 2 < y < y1 - 1 else WOOD_L)
+    t.set(x1 - 1, (y0 + y1) // 2, WOOD_S)
+    t.set(x0 + 6, y0 - 1, WOOD_S)                   # a broken-off branch
+    t.set(x0 + 7, y0 - 2, WOOD_S)
+    outline_all(t, WOOD_O)
+    layer(c, t)
+    if not knocked:
+        for x in range(x0 + 1, x1):                 # snow along the top
+            c.set(x, y0 - 1, SNOW)
+            if (x * 3) % 7 < 4:
+                c.set(x, y0 - 2, SNOW if x % 4 else SNOW_S)
+    else:
+        for x in (3, 6, 14, 27, 30):
+            c.set(x, 30, SNOW)
+            c.set(x + 1, 29, SNOW_S)
+    return c
+
+
+def xc_ditch():
+    """An open ditch cut across the track, 64x32 like the water (the trench is the bottom 16 rows): 40 px wide,
+    earth walls and a dark bottom, snow on the lips."""
+    full = Canvas(64, 32)
+    c = Canvas(64, 16)
+    x0, x1 = 12, 51
+    for x in range(x0, x1 + 1):
+        edge = x in (x0, x0 + 1, x1 - 1, x1)
+        for y in range(1, 15):
+            if y < 3:
+                c.set(x, y, EARTH_L if not edge else EARTH)     # the far wall
+            elif y < 5:
+                c.set(x, y, EARTH)
+            elif edge:
+                c.set(x, y, EARTH_D)
+            else:
+                c.set(x, y, TRENCH if (x * 7 + y * 3) % 17 else EARTH_D)
+        c.set(x, 0, SNOW)
+        c.set(x, 15, SNOW)
+        c.set(x, 14, SNOW_S)
+    for (x, y) in ((18, 9), (30, 11), (41, 8), (47, 12)):          # stones in the bottom
+        c.set(x, y, STONE)
+        c.set(x + 1, y, STONE)
+    for x in (x0 - 1, x1 + 1):                      # snow lumps on the lips
+        c.set(x, 0, SNOW_S)
+        c.set(x, 15, SNOW_S)
+    full.blit(c, 0, 16)
+    return full
+
+
+def xc_bank(piece):
+    """A bank: a step of earth with snow on top, XC_BANK_H px high. 32x32 pieces, foot on row 31, laid side by
+    side: 0 the face you jump up (on the left), 1 the middle (repeats), 2 the drop (on the right)."""
+    c = Canvas(32, 32)
+    top = 31 - XC_BANK_H + 1                        # first row of the top surface (14 px up)
+    b = Canvas(32, 32)
+    for x in range(32):
+        if piece == 0 and x < 1 or piece == 2 and x > 30:
+            continue
+        lo = top
+        if piece == 0:
+            lo = top + max(0, 3 - x) * 3            # a slightly sloped face
+        elif piece == 2:
+            lo = top + max(0, x - 28) * 3
+        for y in range(lo, 32):
+            d = y - lo
+            col = EARTH_L if d < 2 else EARTH if d < 9 else EARTH_D
+            if (x * 5 + y * 7) % 19 == 0:
+                col = EARTH_D
+            if (x * 3 + y * 11) % 29 == 0 and d > 3:
+                col = STONE
+            b.set(x, y, col)
+    layer(c, b)
+    for x in range(32):                             # snow on the top, drooping over the edges
+        if piece == 0 and x < 2 or piece == 2 and x > 29:
+            continue
+        c.set(x, top - 1, SNOW)
+        c.set(x, top, SNOW)
+        c.set(x, top + 1, SNOW_S if (x % 5 == 0) else SNOW)
+        if (x * 7) % 9 < 3:
+            c.set(x, top - 2, SNOW)
+        if x % 6 == 2:
+            c.set(x, top + 2, SNOW_S)
+    if piece == 0:
+        for y in range(top, top + 5):
+            c.set(1, y, SNOW_S)
+    if piece == 2:
+        for y in range(top, top + 5):
+            c.set(30, y, SNOW_S)
+    return c
+
+
+def frames_of(sheet, h, i):
+    f = Canvas(sheet.w, h)
+    f.blit(sheet, 0, -h * i)
+    return f
+
+
+def save_xc_art(preview):
+    """horse_xc 32x32 (0 log, 1 log knocked, 2 bank face, 3 bank middle, 4 bank drop), horse_xc_ditch 64x32
+    (0 open ditch). One palette: XC_PAL."""
+    sheets = {
+        "horse_xc": (32, [xc_log(), xc_log(True), xc_bank(0), xc_bank(1), xc_bank(2)]),
+        "horse_xc_ditch": (32, [xc_ditch()]),
+    }
+    out = []
+    for name, (h, frames) in sheets.items():
+        w = frames[0].w
+        sh = Canvas(w, h * len(frames))
+        for i, f in enumerate(frames):
+            sh.blit(f, 0, h * i)
+        extra = [col for col in sh.colors() if col not in XC_PAL]
+        if extra:
+            sys.exit(f"{name}: colours not in XC_PAL: {extra}")
+        sh.save_bmp(os.path.join(OUT, name + ".bmp"), bpp=4, palette=XC_PAL)
+        write_json(os.path.join(OUT, name + ".json"), SPRITE_JSON % h)
+        out.append(sh)
+    if preview:
+        os.makedirs(preview, exist_ok=True)
+        # The obstacles in a row on the track: log, ditch, bank (face, 2 middles, drop), knocked log.
+        row = Canvas(32 * 9 + 64, 40, rgb("#d0d8e8"))
+        row.blit(frames_of(out[0], 32, 0), 4, 0)
+        row.blit(out[1], 44, 8)
+        for i, p in enumerate((2, 3, 3, 4)):
+            row.blit(frames_of(out[0], 32, p), 120 + 32 * i, 0)
+        row.blit(frames_of(out[0], 32, 1), 260, 0)
+        save_png(os.path.join(preview, "xc.png"), row, scale=4)
+
+
 # ----------------------------------------------------------------------------- backgrounds
 def dither_band(c, y0, y1, top_col, bottom_col, x0=0, x1=None):
     """Fills rows y0..y1-1 with top_col, with a 2-row checker transition into bottom_col at the end."""
@@ -992,6 +1158,7 @@ def main():
     puff = puff_sheet()
     puff.save_bmp(os.path.join(OUT, "horse_puff.bmp"), bpp=4, palette=COURSE_PAL)
     save_course_art(preview)
+    save_xc_art(preview)
     write_json(os.path.join(OUT, "horse_puff.json"), SPRITE_JSON % 16)
 
     bgs = {"horse_far": make_far(), "horse_mid": make_mid(), "horse_near": make_near()}
