@@ -5,6 +5,7 @@
 #include "sb_core.h"
 #ifdef SB_DEV
     #include "sb_dev.h"
+    #include "sb_devlog.h"
 #endif
 #include "sb_games.h"
 #ifdef SB_TEST_ENDING
@@ -110,15 +111,40 @@ int main()
 #ifdef SB_TEST_ENDING
     // Test builds only (make USERFLAGS=-DSB_TEST_ENDING=0, or =1 for the golden star): play the ending at boot,
     // then carry on to the title screen as usual (which then shows that the ending was seen).
+#ifdef SB_DEV
+    // Dev ROM: the ending marks itself seen, and "ending seen" needs every Gold handed over (or the progress check
+    // logs CHECK FAIL progress), so hand them all over first, the way the real ending is reached.
+    for(int game = 0; game < sb::GAME_COUNT; ++game)
+    {
+        sb::progress::debug_set_earned(game, sb::progress::TIER_GOLD);
+        sb::progress::debug_set_awarded(game, sb::progress::TIER_GOLD);
+    }
+#endif
     sb::play_ending(SB_TEST_ENDING != 0);
 #endif
 
 #ifdef SB_TEST_GAME
     // Test builds only (make USERFLAGS=-DSB_TEST_GAME=2): skip the opening, character select and map and
     // go straight into one game (the numbers are sb::game_id). Used with the headless harness.
+#ifdef SB_DEV
+    // Dev ROM: the dev boot still runs (dev settings, variant choices, the checks at boot); a boot scenario is
+    // ignored here (boot() logs a WARN), since there's no map to take it.
+    sb::dev::boot();
+#endif
+
     while(true)
     {
+#ifdef SB_DEV
+        // The scene leak check, as when the map starts a game (world_map.cpp run_exit_action()): the update()
+        // after SB_SCENE_END() is the frame it checks on.
+        SB_SCENE_BEGIN(sb::devlog::game_scene_name(SB_TEST_GAME));
         sb::game(SB_TEST_GAME).run();
+        sb::panel_clear();
+        SB_SCENE_END();
+        sb::update();
+#else
+        sb::game(SB_TEST_GAME).run();
+#endif
     }
 #else
 #ifdef SB_DEV

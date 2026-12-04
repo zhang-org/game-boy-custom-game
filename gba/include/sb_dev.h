@@ -31,7 +31,9 @@ namespace sb::dev
         LAST_GOLD,          // "lastgold": the last Gold handover, then the ending
         ICE,                // "ice": the ice present puzzle, starting at the shore
         PRESENT_FIVE,       // "present5": 4/5 presents found, standing next to the 5th
-        MEDIUM_OPENED,      // "medium": Bronze just handed over in a game, so its Medium has just opened
+        MEDIUM_OPENED,      // "medium": Bronze earned (and handed over) in one game, so its Medium is open
+                            //   (progress::level_unlocked() uses the earned tier). Any game from the dev menu;
+                            //   Sled Dash with SCENARIO=medium.
         POST_ENDING,        // "postending": the town after the ending (star on the tree)
         POST_ENDING_GOLD,   // "postgold": after the ending with all 5 presents (golden star)
         AS_ADAM,            // "adam": play as Adam
@@ -43,12 +45,16 @@ namespace sb::dev
     const char* scenario_name(scenario s);
     scenario scenario_from_name(const char* name);      // NONE if unknown
 
-    // Boot: called by main() right after save_init() / ui_init(). Loads the dev save area, variants and the
-    // checklist. Returns true if a boot scenario was compiled in (SB_DEV_SCENARIO), in which case its state is
-    // already set, it is pending, and main() skips the title and character select and opens the map.
+    // Boot: called by main() right after save_init() / ui_init() (also in SB_TEST_GAME builds). Loads the dev
+    // save area, variants and the checklist, and runs the progress check once. Returns true if a boot scenario
+    // was compiled in (SB_DEV_SCENARIO), in which case its state is already set, it is pending, and main() skips
+    // the title and character select and opens the map. A boot scenario plays as PLAYER=<name> (SB_DEV_PLAYER),
+    // else Billy (not a guide, so both guides talk), except adam / charly. In an SB_TEST_GAME build a boot
+    // scenario is ignored ("CHECK WARN scenario <name> ignored ...") and this returns false.
     bool boot();
 
-    // Starts a scenario: sets its state and makes it pending for the map. Used by the dev menu and boot().
+    // Starts a scenario: sets its state and makes it pending for the map. Used by the dev menu (after a
+    // "Replace the progress?" question) and boot(). Keeps the current player (except adam / charly).
     void start_scenario(scenario s);
 
     // The map calls this once when it opens. Returns the pending scenario and clears it.
@@ -64,7 +70,8 @@ namespace sb::dev
     bool map_overlay_enabled();
     bool verbose_log_enabled();
 
-    // Checklist: ticks a checklist item from code (e.g. the tour), by its index.
+    // Checklist: ticks a checklist item from code, by its index. (The auto tour doesn't: the checklist is
+    // for what a person tested.)
     void checklist_tick(int index);
 
     // ---- added by the dev menu core (D2) ----

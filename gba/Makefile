@@ -30,8 +30,9 @@ USERBUILD   	:=
 EXTTOOL     	:=
 
 #---------------------------------------------------------------------------------------------------------------------
-# Dev ROM: `make DEV=1 [SCENARIO=<name>]` builds snowberry_dev.gba in build_dev/ with -DSB_DEV, a build stamp
-# (SB_BUILD_COMMIT, SB_BUILD_DATE) and, with SCENARIO, -DSB_DEV_SCENARIO="<name>" (boot straight into it).
+# Dev ROM: `make DEV=1 [SCENARIO=<name>] [PLAYER=<name>]` builds snowberry_dev.gba in build_dev/ with -DSB_DEV, a
+# build stamp (SB_BUILD_COMMIT, SB_BUILD_DATE) and, with SCENARIO, -DSB_DEV_SCENARIO="<name>" (boot straight into
+# it). PLAYER (-DSB_DEV_PLAYER) picks a boot scenario's player (default Billy; sb_dev.cpp boot_player()).
 # USERFLAGS given on the command line are still added. Without DEV=1 nothing here applies.
 #---------------------------------------------------------------------------------------------------------------------
 ifdef DEV
@@ -49,9 +50,12 @@ endif
 ifneq ($(SCENARIO),$(shell printf '%s' '$(SCENARIO)' | tr -cd 'A-Za-z0-9_-'))
 $(error SCENARIO may only use letters, digits, _ and -)
 endif
+ifneq ($(PLAYER),$(shell printf '%s' '$(PLAYER)' | tr -cd 'A-Za-z'))
+$(error PLAYER may only use letters (a character's first name, e.g. PLAYER=ella))
+endif
 
 # Flags that decide what every object is compiled with (not the stamp, which changes every build).
-SB_DEV_FLAGS	:=	-DSB_DEV $(if $(SCENARIO),-DSB_DEV_SCENARIO=\"$(SCENARIO)\")
+SB_DEV_FLAGS	:=	-DSB_DEV $(if $(SCENARIO),-DSB_DEV_SCENARIO=\"$(SCENARIO)\") $(if $(PLAYER),-DSB_DEV_PLAYER=\"$(PLAYER)\")
 SB_DEV_FLAGS_ID	:=	$(strip $(SB_DEV_FLAGS) $(USERFLAGS))
 override USERFLAGS	+=	$(SB_DEV_FLAGS) -DSB_BUILD_COMMIT=\"$(SB_STAMP_COMMIT)\" '-DSB_BUILD_DATE="$(SB_STAMP_DATE)"'
 

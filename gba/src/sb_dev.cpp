@@ -569,6 +569,19 @@ namespace sb::dev
             return tier == progress::TIER_NONE ? "None" : progress::tier_name(tier);
         }
 
+        bool all_gold_handed_over()
+        {
+            for(int game_index = 0; game_index < GAME_COUNT; ++game_index)
+            {
+                if(progress::awarded_tier(game_index) != progress::TIER_GOLD)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         void progress_page()
         {
             // Rows: 7 games x (earned, handed over), 5 presents, 4 snowmen, intro, ending, character.
@@ -629,18 +642,31 @@ namespace sb::dev
                 if(i < TIER_ROWS)
                 {
                     int game_index = i / 2;
+                    // Never above earned: the handed-over value wraps within 0..earned (lowering earned lowers it).
+                    int earned = progress::earned_tier(game_index);
+                    int tier = i % 2 ? step(progress::awarded_tier(game_index), earned + 1, k) :
+                                       step(earned, 4, k);
+
+                    // "Ending seen" needs every Gold handed over (the progress check): taking a Gold away clears
+                    // it, after asking, so no edit here leaves a state that check flags.
+                    if(progress::ending_seen() && tier < progress::TIER_GOLD)
+                    {
+                        if(! confirm("Clear Ending seen too?"))
+                        {
+                            return reaction::REDRAW;
+                        }
+
+                        progress::dev_set_ending_seen(false);
+                        SB_EV("dev progress ending 0");
+                    }
 
                     if(i % 2)
                     {
-                        // Never above earned: the value wraps within 0..earned.
-                        int earned = progress::earned_tier(game_index);
-                        int tier = step(progress::awarded_tier(game_index), earned + 1, k);
                         progress::debug_set_awarded(game_index, tier);
                         SB_EV("dev progress given ", game_index, " ", tier);
                     }
                     else
                     {
-                        int tier = step(progress::earned_tier(game_index), 4, k);
                         progress::debug_set_earned(game_index, tier);
                         SB_EV("dev progress earned ", game_index, " ", tier);
                     }
@@ -666,6 +692,23 @@ namespace sb::dev
                 }
                 else if(i == ENDING_ROW)
                 {
+                    if(! progress::ending_seen() && ! all_gold_handed_over())
+                    {
+                        // The ending only plays after the last Gold handover: set that too, after asking.
+                        if(! confirm("Hand over all Gold too?"))
+                        {
+                            return reaction::REDRAW;
+                        }
+
+                        for(int game_index = 0; game_index < GAME_COUNT; ++game_index)
+                        {
+                            progress::debug_set_earned(game_index, progress::TIER_GOLD);
+                            progress::debug_set_awarded(game_index, progress::TIER_GOLD);
+                        }
+
+                        SB_EV("dev progress all_gold");
+                    }
+
                     progress::dev_set_ending_seen(! progress::ending_seen());
                     SB_EV("dev progress ending ", int(progress::ending_seen()));
                 }
@@ -793,6 +836,13 @@ namespace sb::dev
                     {
                         return reaction::NONE;
                     }
+                }
+
+                // Like Presets: a scenario sets the whole ornament state, so ask first (adam / charly only skip
+                // the intro and change the player, so they don't ask).
+                if(s != scenario::AS_ADAM && s != scenario::AS_CHARLY && ! confirm("Replace the progress?"))
+                {
+                    return reaction::REDRAW;
                 }
 
                 start_scenario(s, game_index);
@@ -1165,13 +1215,54 @@ namespace sb::dev
         return s;
     }
 
+#if defined(SB_DEV_SCENARIO) && ! defined(SB_TEST_GAME)
+    namespace
+    {
+        // The player of a boot scenario: PLAYER=<name> (SB_DEV_PLAYER, any case), else Billy. Not Adam or Charly:
+        // they're the guides, so a guide player only ever tests the "one guide explains alone" path (a new save
+        // plays as Adam). Scenarios picked in the dev menu keep the current character.
+        constexpr int DEFAULT_BOOT_PLAYER = 2;      // sb_characters.cpp: 2 = Billy
+
+        int boot_player()
+        {
+    #ifdef SB_DEV_PLAYER
+            bn::string_view wanted(SB_DEV_PLAYER);
+
+            for(int c = 0; c < character_count; ++c)
+            {
+                bn::string_view name(character_name(c));
+                bool same = name.size() == wanted.size();
+
+                for(int i = 0; same && i < name.size(); ++i)
+                {
+                    char a = name[i], b = wanted[i];
+                    same = (a | 0x20) == (b | 0x20);
+                }
+
+                if(same)
+                {
+                    return c;
+                }
+            }
+
+            SB_CHECK(false, "player unknown ", SB_DEV_PLAYER);
+    #endif
+            return DEFAULT_BOOT_PLAYER;
+        }
+    }
+#endif
+
     bool boot()
     {
         load_settings();
         variants_init();
         SB_EV("dev boot ", build_stamp());
+        devlog::check_progress();       // a save that is inconsistent at power-on (the checks only run on a change)
 
-#ifdef SB_DEV_SCENARIO
+#if defined(SB_DEV_SCENARIO) && defined(SB_TEST_GAME)
+        SB_WARN("scenario ", SB_DEV_SCENARIO, " ignored: SB_TEST_GAME build");
+        return false;
+#elif defined(SB_DEV_SCENARIO)
         scenario s = scenario_from_name(SB_DEV_SCENARIO);
 
         if(s == scenario::NONE)
@@ -1181,6 +1272,13 @@ namespace sb::dev
         }
 
         start_scenario(s);
+
+        if(s != scenario::AS_ADAM && s != scenario::AS_CHARLY)
+        {
+            set_player_character(boot_player());
+            SB_EV("dev player ", character_name(player_character()));
+        }
+
         return true;
 #else
         return false;
