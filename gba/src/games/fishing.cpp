@@ -596,6 +596,57 @@ namespace
             return rod_tip_y[_rod_frame];
         }
 
+        // The A button (the only one a round needs). Test builds with make USERFLAGS=-DFISHING_AUTOPILOT also
+        // play by themselves: cast at full power, wait for the "!" and press A in the middle of the green zone.
+        bool a_pressed() const
+        {
+#ifdef FISHING_AUTOPILOT
+            if(autopilot_a(true))
+            {
+                return true;
+            }
+#endif
+            return bn::keypad::a_pressed();
+        }
+
+        bool a_held() const
+        {
+#ifdef FISHING_AUTOPILOT
+            if(autopilot_a(false))
+            {
+                return true;
+            }
+#endif
+            return bn::keypad::a_held();
+        }
+
+#ifdef FISHING_AUTOPILOT
+        bool autopilot_a(bool pressed) const
+        {
+            switch(_phase)
+            {
+            case phase::READY:
+                return pressed && _phase_t == 20;
+
+            case phase::CHARGE:
+                return ! pressed && _charge < charge_frames;
+
+            case phase::WAIT:
+                return pressed && _active >= 0 && _fish[_active].mode == fish_mode::BITE && _phase_t > 0;
+
+            case phase::REEL:
+            {
+                int m = _marker_pos.round_integer();
+                int width = zone_width(fish_types[_fish[_active].kind]);
+                return pressed && m >= _zone_pos + 2 && m <= _zone_pos + width - 2;
+            }
+
+            default:
+                return false;
+            }
+        }
+#endif
+
         bool busy() const
         {
             if(_phase == phase::REEL || _phase == phase::LAND || _phase == phase::SHOW)
@@ -723,7 +774,7 @@ namespace
                         _hint_text = "Hold A to cast!";
                     }
 
-                    if(bn::keypad::a_pressed())
+                    if(a_pressed())
                     {
                         enter(phase::CHARGE);
                     }
@@ -747,7 +798,7 @@ namespace
                 {
                     enter(phase::READY);
                 }
-                else if(! bn::keypad::a_held())
+                else if(! a_held())
                 {
                     int power = _charge <= charge_frames ? _charge : charge_frames * 2 - _charge;
                     _hook_target = hook_min_y + bn::fixed(hook_max_y - hook_min_y) * power / charge_frames;
@@ -796,7 +847,7 @@ namespace
                 break;
 
             case phase::SHOW:
-                if((_phase_t > catch_skip_frames && bn::keypad::a_pressed()) || _phase_t >= catch_show_frames)
+                if((_phase_t > catch_skip_frames && a_pressed()) || _phase_t >= catch_show_frames)
                 {
                     sb::panel_clear();
                     _title_label.clear();
@@ -879,7 +930,7 @@ namespace
             case fish_mode::NIBBLE:
                 _hint_text = "Nibble... wait!";
 
-                if(bn::keypad::a_pressed())
+                if(a_pressed())
                 {
                     BN_LOG("fishing: too soon");
                     sb::sfx(bn::sound_items::sfx_miss);
@@ -899,7 +950,7 @@ namespace
             case fish_mode::BITE:
                 _hint_text = "NOW! Press A!";
 
-                if(bn::keypad::a_pressed())
+                if(a_pressed())
                 {
                     BN_LOG("fishing: hooked ", fish_types[f->kind].name);
                     sb::sfx(bn::sound_items::sfx_catch);
@@ -1024,7 +1075,7 @@ namespace
                 _hook_y = bn::min(_hook_y + 1, target);
             }
 
-            if(bn::keypad::a_pressed())
+            if(a_pressed())
             {
                 int m = _marker_pos.round_integer();
 
