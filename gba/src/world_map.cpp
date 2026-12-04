@@ -1321,6 +1321,30 @@ namespace sb
                 return solid_tile(layout_at(x, y)) || npc_at(x, y) != nullptr;
             };
 
+            // After Change character the player can be on a spot someone now stands on (a guide or townsfolk
+            // spot that was free while the old character stood there, e.g. Adam's spot after switching from
+            // Adam). Step aside onto a free neighbouring cell: plain ground, not the ice, a doormat or a spot.
+            if(npc_at(g_cell_x, g_cell_y))
+            {
+                constexpr int steps[4][2] = { { 0, 1 }, { -1, 0 }, { 1, 0 }, { 0, -1 } };
+
+                for(const auto& step : steps)
+                {
+                    int x = g_cell_x + step[0];
+                    int y = g_cell_y + step[1];
+                    char c = layout_at(x, y);
+
+                    if(! blocked(x, y) && c != '~' && c != 'N' && place_at(x, y) < 0)
+                    {
+                        g_cell_x = x;
+                        g_cell_y = y;
+                        player.set_position(world_x(x), world_y(y));
+                        sort_sprite(player, is_behind_something(player.x(), player.y()));
+                        break;
+                    }
+                }
+            }
+
             snowfall snow(14, 1);
             label info_place, info_game, info_best, info_hint;
             int shown_place = -2;
