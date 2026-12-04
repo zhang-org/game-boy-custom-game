@@ -863,7 +863,8 @@ void sb::flappy_run()
     snowfall snow(SNOWFLAKES, 2);
     bn::vector<column, COLUMN_COUNT> columns;
     label score_label, notice_label, hint_label;
-    label goal_label;       // "Get ready": the next ornament goal
+    goal_box goal_panel;    // "Get ready": the next ornament goal, in a box at the bottom (white text across
+                            // the sky ran over the white Gateway Arch)
     label ornament_label;   // the pop-up when the score passes an ornament goal during the run
 
     // Passing an ornament goal (sb_progress.cpp) that isn't earned yet pops up "BRONZE ORNAMENT!" during play;
@@ -981,13 +982,11 @@ void sb::flappy_run()
         score_label.set_visible(false);
         notice_label.set_visible(false);
         hint_label.set_visible(false);
-        goal_label.set_visible(false);
         ornament_label.set_visible(false);
         bool leave = game_pause();
         score_label.set_visible(true);
         notice_label.set_visible(true);
         hint_label.set_visible(true);
-        goal_label.set_visible(true);
         ornament_label.set_visible(true);
         return leave;
     };
@@ -1025,7 +1024,7 @@ void sb::flappy_run()
         notice_label.clear();
         hint_label.clear();
         score_label.clear();
-        goal_label.clear();
+        goal_panel.hide();
         ornament_label.clear();
         popped_tier = progress::earned_tier(GAME_FLAPPY);
         popup_timer = 0;
@@ -1044,8 +1043,10 @@ void sb::flappy_run()
         }
     };
 
-    // One frame of the pop-up: it drops in with a bounce, stays, blinks and goes. The text is only redrawn
-    // while it moves (every other frame for the first 14 frames), so it costs next to nothing after that.
+    // One frame of the pop-up: it rises in from below with a bounce, stays, blinks and goes. (From below, not
+    // from above: "Next stop" and "Faster!" sit above it and often appear on the same frame, at 50 and 100.)
+    // The text is only redrawn while it moves (every other frame for the first 14 frames), so it costs next
+    // to nothing after that.
     auto update_ornament_popup = [&]() {
         if(popup_timer <= 0)
         {
@@ -1053,7 +1054,7 @@ void sb::flappy_run()
         }
 
         constexpr int POPUP_Y = -24;
-        constexpr int drop[] = { -40, -26, -14, -4, 4, 2, 0 };
+        constexpr int drop[] = { 36, 24, 13, 4, -3, -1, 0 };      // never above y -27 ("Faster!" is at -40)
         int f = ORNAMENT_POPUP_FRAMES - popup_timer;
         --popup_timer;
 
@@ -1097,9 +1098,10 @@ void sb::flappy_run()
         show_score();
 
         // ---- Get ready: hover in place until the first flap.
-        notice_label.set(24, -24, "Get ready!", text_color::YELLOW, align::CENTER);
-        hint_label.set(24, -6, "Press A to flap", text_color::WHITE, align::CENTER);
-        goal_label.set(24, 14, next_ornament_text(GAME_FLAPPY), text_color::WHITE, align::CENTER);
+        // (In the sky above the Gateway Arch, whose top is at y -25: white text over it was hard to read.)
+        notice_label.set(24, -48, "Get ready!", text_color::YELLOW, align::CENTER);
+        hint_label.set(24, -34, "Press A to flap", text_color::WHITE, align::CENTER);
+        goal_panel.show(GAME_FLAPPY);
 
         for(int t = 0; ; ++t)
         {
@@ -1112,12 +1114,15 @@ void sb::flappy_run()
 
             if(bn::keypad::start_pressed())
             {
+                goal_panel.hide();    // (a box: it would show beside the pause box)
+
                 if(pause())
                 {
                     quit = true;
                     break;
                 }
 
+                goal_panel.show(GAME_FLAPPY);
                 continue;
             }
 
@@ -1131,7 +1136,7 @@ void sb::flappy_run()
 
         notice_label.clear();
         hint_label.clear();
-        goal_label.clear();
+        goal_panel.hide();
 
         if(quit)
         {
@@ -1332,6 +1337,18 @@ void sb::flappy_run()
 
         if(quit)
         {
+            // Quit to map mid-run: keep an ornament this run already reached (its pop-up showed), with the
+            // banner, so it's saved and the map hands it over.
+            if(progress::tier_for_result(GAME_FLAPPY, 0, state.score) > progress::earned_tier(GAME_FLAPPY))
+            {
+                score_label.clear();
+                notice_label.clear();
+                hint_label.clear();
+                ornament_label.clear();
+                popup_timer = 0;
+                award_ornament(GAME_FLAPPY, 0, state.score);
+            }
+
             break;
         }
 
@@ -1380,7 +1397,7 @@ void sb::flappy_run()
     score_label.clear();
     notice_label.clear();
     hint_label.clear();
-    goal_label.clear();
+    goal_panel.hide();
     ornament_label.clear();
     panel_clear();
 }

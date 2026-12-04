@@ -1098,8 +1098,10 @@ namespace
 
     bool choose_level()
     {
-        sb::label title;
-        title.set(0, -60, "How busy is Santa?", sb::text_color::WHITE, sb::align::CENTER);
+        // Two lines in the empty sky left of the menu box (one line across the top ran over the sleigh).
+        sb::label title, title2;
+        title.set(-76, -58, "How busy", sb::text_color::WHITE, sb::align::CENTER);
+        title2.set(-76, -45, "is Santa?", sb::text_color::WHITE, sb::align::CENTER);
         // Easy / Medium / Hard with the ornament locks and the next ornament goal (sb_ui.h).
         bool chosen = sb::level_menu(sb::GAME_CATCH, g_level_choice);
         sb::panel_clear();

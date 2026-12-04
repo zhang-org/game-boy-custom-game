@@ -1460,7 +1460,7 @@ namespace
     {
         sb::label title;
         // Right of your sled (which waits at the top middle), just above the menu box.
-        title.set(16, -50, "Which course?", sb::text_color::WHITE, sb::align::LEFT);
+        title.set(16, -50, "Which course?", sb::text_color::DARK, sb::align::LEFT);   // (dark: it's on the snow)
         // Easy / Medium / Hard with the ornament locks and the next ornament goal (sb_ui.h).
         bool chosen = sb::level_menu(sb::GAME_SLED, g_course_choice);
         sb::panel_clear();
@@ -1658,6 +1658,8 @@ void sb::sled_run()
                     break;
                 }
 
+                // Ride again: back to the top of the hill before the course menu (not over the finish line).
+                game.reset(g_course_choice);
                 play_music(bn::music_items::sled_song);
             }
         }
