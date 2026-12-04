@@ -244,6 +244,22 @@ namespace sb
         int g_hint_turn = 0;                        // rotates the suggested game between equally good ones
         int g_hint_game = -1;                       // the game the guides suggested last (-1 = none yet)
         int g_outfits_told = 0;                     // snowman outfits already described (a bit each, per power-on)
+        int g_postgame_turn = 0;                    // after the ending: rotates the guides' greeting ...
+        int g_stats_turn = 0;                       // ... and which game's record "How am I doing?" talks about
+
+        // Everything the map remembers between visits, back to how it is at power-on (Settings > Reset progress).
+        void forget_map_state()
+        {
+            g_cell_x = -1;
+            g_cell_y = -1;
+            g_dir = DIR_DOWN;
+            g_hint_key = -1;
+            g_hint_turn = 0;
+            g_hint_game = -1;
+            g_outfits_told = 0;
+            g_postgame_turn = 0;
+            g_stats_turn = 0;
+        }
 
         // What the map does after it closes itself. Each of these needs the whole screen, so the map frees its
         // backgrounds, sprites and labels first; the player's cell and facing are kept and the map is built
@@ -254,10 +270,20 @@ namespace sb
             PLAY,               // play game `next_arg`
             CHANGE_CHARACTER,
             ORNAMENTS,          // the ornament screen, cursor on game `next_arg`
-            ENDING,             // the big ending (see start_ending())
+            ENDING,             // the big ending (see start_ending()), or watching it again after the ending
+            TITLE,              // Start > Title screen: the title, character select, then the map again
+            RESET,              // Settings > Reset progress (confirmed twice): erase the save, then the title
+                                // and character select, and the map plays the intro as on a new cartridge
 #ifdef SB_DEV
             DEV,                // dev ROM: the dev menu (Start > Dev)
 #endif
+        };
+
+        // The Start menu's items, in order (world_map_scene()); "Dev" only in the dev ROM, then "Close".
+        enum start_menu_item
+        {
+            START_MENU_ORNAMENTS, START_MENU_HIGH_SCORES, START_MENU_CHARACTER, START_MENU_TITLE, START_MENU_SETTINGS,
+            START_MENU_DEV
         };
 
         // The earned (or, with `awarded`, the handed-over) tiers of every game, 2 bits per game.
@@ -315,6 +341,34 @@ namespace sb
             case action::ENDING:
                 SB_SCENE_BEGIN("ending");
                 play_ending(progress::presents_found_count() == progress::PRESENT_COUNT);
+                SB_SCENE_END();
+                break;
+
+            case action::RESET:
+            case action::TITLE:
+                if(next == action::RESET)
+                {
+                    // Everything the cartridge keeps (sb_save.h: records, ornaments, story flags, presents,
+                    // outfits, settings, play counters, the Sled Dash ghosts), and what the map remembers.
+                    save_reset_all();
+                    set_player_character(last_character());
+                    forget_map_state();
+                }
+
+                // As at power-on (main.cpp): the title, then character select. The map is built again by main()'s
+                // loop; after a reset it plays the intro (intro_seen() is false again).
+                SB_SCENE_BEGIN("title");
+                title_scene();
+                SB_SCENE_END();
+                update();
+#ifdef SB_DEV
+                if(dev::scenario_pending())
+                {
+                    break;      // a scenario picked in the title's dev menu: the map takes it
+                }
+#endif
+                SB_SCENE_BEGIN("charselect");
+                character_select_scene(false);
                 SB_SCENE_END();
                 break;
 
@@ -671,8 +725,10 @@ namespace sb
             submit_extra(record_slot::HORSE_ENDLESS, 99999, 4);
 #endif
 
-            // Page 1: each game's main record (as before the big run). Page 2, only when a game has records in other
-            // modes (game_info::mode_record: Endless, Team...): one line per mode. Left/Right switch pages.
+            // Page 1: each game's main record (as before the big run). Page 2, "Other modes": one line per mode
+            // (game_info::mode_record: Endless, Team...), always there. The modes the big run is adding
+            // (planned_modes) have a row from the start, with "---" until the game returns that mode's record.
+            // Left/Right switch pages.
             constexpr int max_mode_lines = GAME_COUNT;     // as many rows as page 1
             struct mode_line
             {
@@ -681,16 +737,28 @@ namespace sb
                 bn::string<40> text;
             };
 
+            // A game's own rows (its mode_record) come first, in its order. A planned mode whose name the game
+            // doesn't return (yet) gets a "---" row after them.
+            struct planned_mode
+            {
+                int game_index;
+                const char* name;
+            };
+
+            constexpr planned_mode planned_modes[] = {
+                { GAME_SLED, "Endless" },
+                { GAME_HORSE, "Endless" },
+                { GAME_SNOWBALL, "Endless" },
+                { GAME_SNOWBALL, "Team 3v3" },
+            };
+
             bn::vector<mode_line, max_mode_lines> mode_lines;
 
             for(int i = 0; i < GAME_COUNT; ++i)
             {
-                if(! game(i).mode_record)
-                {
-                    continue;
-                }
+                int first = mode_lines.size();
 
-                for(int m = 0; ! mode_lines.full(); ++m)
+                for(int m = 0; game(i).mode_record && ! mode_lines.full(); ++m)
                 {
                     const char* name = "";
                     bn::string<40> text;
@@ -701,6 +769,21 @@ namespace sb
                     }
 
                     mode_lines.push_back({ i, name, text });
+                }
+
+                for(const planned_mode& planned : planned_modes)
+                {
+                    bool returned = false;
+
+                    for(int l = first; l < mode_lines.size(); ++l)
+                    {
+                        returned |= bn::string_view(mode_lines[l].name) == bn::string_view(planned.name);
+                    }
+
+                    if(planned.game_index == i && ! returned && ! mode_lines.full())
+                    {
+                        mode_lines.push_back({ i, planned.name, bn::string<40>() });
+                    }
                 }
             }
 
@@ -792,6 +875,59 @@ namespace sb
 
             sfx(bn::sound_items::sfx_back);
             panel_clear();
+        }
+
+#ifdef SB_DEV
+        int g_dev_settings_opened = 0;        // dev ROM: the auto tour checks that its SETTINGS step got here
+#endif
+
+        // A question over the map: up to three lines in a box at the top and the choices below it (the first one
+        // is picked at the start, so put "No" first: a quick A never says yes). Returns the chosen index (B = 0).
+        int ask(const bn::string_view& line1, const bn::string_view& line2, const bn::string_view& line3,
+                const bn::span<const bn::string_view>& choices)
+        {
+            constexpr int x = 1, y = 2, w = 28, h = 7;
+            panel(x, y, w, h);
+            label l1, l2, l3;
+            l1.set(0, -52, line1, text_color::RED, align::CENTER);
+            l2.set(0, -38, line2, text_color::DARK, align::CENTER);
+            l3.set(0, -24, line3, text_color::DARK, align::CENTER);
+            int choice = menu(9, 10, choices, 0, true);
+            l1.clear();
+            l2.clear();
+            l3.clear();
+            panel_clear();
+            return bn::max(choice, 0);
+        }
+
+        // Start > Settings. For now only "Reset progress", asked twice. True when the player said yes both times:
+        // the map then closes itself and run_exit_action(RESET) erases everything and goes back to the title.
+        bool settings_menu()
+        {
+            SB_DEV_ONLY(++g_dev_settings_opened;)
+            constexpr bn::string_view items[] = { "Reset progress", "Back" };
+
+            if(menu(15, 1, items, 0, true) != 0)
+            {
+                return false;
+            }
+
+            constexpr bn::string_view first[] = { "No, keep it", "Yes, erase it" };
+
+            if(ask("Reset progress?", "This erases ALL ornaments, high", "scores, presents and outfits!", first) != 1)
+            {
+                return false;
+            }
+
+            constexpr bn::string_view second[] = { "No!", "Yes, start over" };
+
+            if(ask("Are you really sure?", "It can't be undone: the game", "starts over like brand new.", second) != 1)
+            {
+                return false;
+            }
+
+            SB_EV("settings reset confirmed");
+            return true;
         }
 
 #ifdef SB_DEV
@@ -892,8 +1028,11 @@ namespace sb
             }
             else if(s == scenario::POST_ENDING || s == scenario::POST_ENDING_GOLD)
             {
-                x = world_tree_front.x;
-                y = world_tree_front.y;
+                // Right below a guide, facing them: A starts the post-game talk (Charly, or Adam when the player
+                // is Charly). The tree is a step away.
+                int g = character_named(guide_names[1]) == player_character() ? 0 : 1;
+                x = world_guide_spots[g].x;
+                y = world_guide_spots[g].y + 1;
                 d = DIR_UP;
             }
 
@@ -927,7 +1066,7 @@ namespace sb
         //      cancels menus and leaves every game's intro and screen back to the map.
         namespace tour
         {
-            enum kind { GAME, HIGH_SCORES, ORNAMENTS, CHARACTER, DEVMENU, TREE, ICE };
+            enum kind { GAME, HIGH_SCORES, ORNAMENTS, CHARACTER, TITLE, SETTINGS, DEVMENU, TREE, ICE };
 
             struct step_def
             {
@@ -948,6 +1087,8 @@ namespace sb
                 { HIGH_SCORES, 0, "high_scores", "tour_high_scores" },
                 { ORNAMENTS, 0, "start_ornaments", "tour_ornaments" },
                 { CHARACTER, 0, "character", "tour_character" },
+                { TITLE, 0, "title", "tour_title" },
+                { SETTINGS, 0, "settings", "tour_settings" },
                 { DEVMENU, 0, "devmenu", "tour_devmenu" },
                 { TREE, 0, "tree", "tour_tree" },
                 { ICE, 0, "ice", "tour_ice" },
@@ -984,10 +1125,11 @@ namespace sb
                 bool slid = false;
                 const char* want_scene = nullptr;   // AWAY: the scene the step must reach (e.g. "game:3")
                 bool saw_scene = false;             // ... and whether it was seen while away
-                int high_scores_at_action = 0;
+                const int* queued_counter = nullptr;    // QUEUED: the screen's "opened" counter ...
+                int queued_at_action = 0;               // ... when the script started (it must have gone up)
                 unsigned map_keys = 0;
                 bool map_keys_set = false;
-                key_step queue[16];
+                key_step queue[24];
                 int queue_length = 0;
                 int queue_pos = 0;
                 int queue_left = 0;
@@ -2297,6 +2439,130 @@ namespace sb
                 }
             };
 
+            // --- after the ending: talking to a guide gives a greeting and a menu (see postgame_talk below).
+
+            // "How am I doing?": the golden presents, the most played game and one game's record (a different
+            // game each time), each with a playful line from the other guide.
+            auto tell_stats = [&](int g) {
+                int other = 1 - g;
+
+                // The golden presents.
+                int found = progress::presents_found_count();
+
+                if(found == progress::PRESENT_COUNT)
+                {
+                    say(g, "All 5 golden presents found!", "That's why our star is GOLDEN!");
+                }
+                else
+                {
+                    bn::string<48> line1("Golden presents: ");
+                    line1.append(to_text(found));
+                    line1.append(" of ");
+                    line1.append(to_text(progress::PRESENT_COUNT));
+                    line1.append(" found.");
+                    say(g, line1, found == 0 ? "They're hidden all over town!" :
+                                  "The rest are well hidden. Hmm...");
+                }
+
+                // The most played game (sb::count_play: one per visit through its door).
+                constexpr const char* favourite_lines[GAME_COUNT] = {
+                    "The reindeer love you!",           // Jingle Flap
+                    "Ping, pong, ping, pong...",        // Ping Pong Pals
+                    "Wheee! Down the hill again!",      // Sled Dash
+                    "Santa's best helper!",             // Gift Tower
+                    "The fish know you by name!",       // Ice Fishing
+                    "The pony says thank you!",         // Show Jumping
+                    "Snowball champion of town!",       // Snowball Fight
+                };
+
+                if(int most = most_played_game(); most >= 0)
+                {
+                    bn::string<48> line1("Most played: ");
+                    line1.append(game(most).title);
+                    line1.append("!");
+                    say(other, line1, favourite_lines[most]);
+                }
+                else
+                {
+                    say(other, "Which game is your favourite?", "Play some more and we'll see!");
+                }
+
+                // One game's record, a different one each time (the next game that has one).
+                int pick = -1;
+                bn::string<40> record;
+
+                for(int i = 0; i < GAME_COUNT && pick < 0; ++i)
+                {
+                    int gi = (g_stats_turn + i) % GAME_COUNT;
+                    record = best_record_text(gi, false);
+
+                    if(! record.empty())
+                    {
+                        pick = gi;
+                    }
+                }
+
+                if(pick < 0)
+                {
+                    say(g, "No high scores yet? Go and", "set some! Every game is open.");
+                    return;
+                }
+
+                g_stats_turn = pick + 1;
+                bn::string<48> line1(game(pick).title);
+                line1.append(" record:");
+                bn::string<48> line2(record);
+                line2.append("!");
+                say(g, line1, line2);
+
+                // Is it yours? ("... by Ella": the record text ends with the holder's name.)
+                bn::string_view me(character_name(player_character()));
+                bool mine = record.size() > me.size() + 1 &&
+                            bn::string_view(record).substr(record.size() - me.size()) == me &&
+                            record[record.size() - me.size() - 1] == ' ';
+                constexpr const char* mine_lines[3][2] = {
+                    { "That's YOU! Show-off!", "Ha ha, just kidding. Wow!" },
+                    { "Nice! But can you beat", "your own record?" },
+                    { "Look at that! Nobody in town", "can catch you now!" },
+                };
+                constexpr const char* other_lines[3][2] = {
+                    { "Ooh, beat that and the", "record is yours!" },
+                    { "Think you can do better?", "We think you can!" },
+                    { "That one's tough! Bet you", "can still beat it." },
+                };
+                const char* const* reply = mine ? mine_lines[g_stats_turn % 3] : other_lines[g_stats_turn % 3];
+                say(other, reply[0], reply[1]);
+            };
+
+            // Talking to a guide after the ending (nothing to hand over): a greeting, then "How am I doing?"
+            // (tell_stats), "Watch the ending again" (the map closes and the ending plays, star and credits
+            // included) or "Thanks!".
+            auto postgame_talk = [&](int g) {
+                int other = 1 - g;
+                constexpr const char* greetings[3][2] = {
+                    { "Hi again! The tree still looks", "amazing, all thanks to you!" },
+                    { "Merry Christmas! Want to see", "the big moment again?" },
+                    { "Back for more? The games are", "always open. Go for a record!" },
+                };
+                const char* const* greeting = greetings[g_postgame_turn % 3];
+                ++g_postgame_turn;
+                say(g, greeting[0], greeting[1]);
+
+                constexpr bn::string_view items[] = { "How am I doing?", "Watch the ending again", "Thanks!" };
+                int choice = menu(15, 1, items, 0, true);
+                SB_EV("postgame talk ", choice);
+
+                if(choice == 0)
+                {
+                    tell_stats(g);
+                }
+                else if(choice == 1)
+                {
+                    say(other, "Again? Okay! Everyone, back", "to the tree for the photo!");
+                    next = action::ENDING;
+                }
+            };
+
             // When everything is gold (and the ending hasn't been seen): see start_ending().
             auto ending_due = [&]() {
                 // (all_gold() counts earned ornaments: the last one is handed over first, then the ending starts)
@@ -2313,6 +2579,10 @@ namespace sb
                 if(progress::pending_handover_game() >= 0)
                 {
                     hand_over();
+                }
+                else if(progress::ending_seen())
+                {
+                    postgame_talk(g);
                 }
                 else if(! ending_due())
                 {
@@ -3006,10 +3276,10 @@ namespace sb
 
                 if(g.now == QUEUED)
                 {
-                    // An in-map script (high scores) has finished: did the screen really open?
-                    if(g_dev_high_scores_opened == g.high_scores_at_action)
+                    // An in-map script (high scores, settings) has finished: did the screen really open?
+                    if(! g.queued_counter || *g.queued_counter == g.queued_at_action)
                     {
-                        fail("high scores never opened");
+                        fail(s.what == SETTINGS ? "settings never opened" : "high scores never opened");
                     }
                     else
                     {
@@ -3060,7 +3330,8 @@ namespace sb
                     g.saw_scene = false;
                 };
 
-                // Screens from the Start menu (items: Ornaments, Change character, High scores, Dev, Close).
+                // Screens from the Start menu (start_menu_item: Ornaments, High scores, Change character, Title
+                // screen, Settings, Dev, Close).
                 auto start_menu = [&](int item) {
                     new_queue();
                     push(KEY_START, 1);
@@ -3075,24 +3346,65 @@ namespace sb
                     push(KEY_A, 1);
                 };
 
+                // An in-map script: done when the queue has run (QUEUED above checks `counter` went up).
+                auto start_queued = [&](const int& counter) {
+                    run_queue();
+                    g.now = QUEUED;
+                    g.queued_counter = &counter;
+                    g.queued_at_action = counter;
+                };
+
                 switch(s.what)
                 {
                 case HIGH_SCORES:
-                    start_menu(2);
+                    // Both pages: the main records, then "Other modes".
+                    start_menu(START_MENU_HIGH_SCORES);
                     push(0, 40);
+                    push(0, 1, s.shot);
+                    push(0, 10);
+                    push(KEY_RIGHT, 1);
+                    push(0, 20);
+                    push(0, 1, "tour_high_scores_modes");
+                    push(0, 10);
+                    push(KEY_A, 1);
+                    push(0, 20);
+                    start_queued(g_dev_high_scores_opened);
+                    return;
+
+                case SETTINGS:
+                    // Settings > Reset progress, then "No, keep it" at the first question: nothing is erased.
+                    start_menu(START_MENU_SETTINGS);
+                    push(0, 30);
+                    push(KEY_A, 1);
+                    push(0, 30);
                     push(0, 1, s.shot);
                     push(0, 10);
                     push(KEY_A, 1);
                     push(0, 20);
-                    run_queue();
-                    g.now = QUEUED;
-                    g.high_scores_at_action = g_dev_high_scores_opened;
+                    start_queued(g_dev_settings_opened);
+                    return;
+
+                case TITLE:
+                    // Start > Title screen: the title (START skips its photo, START again), then character
+                    // select (A keeps the same player) and back to the map.
+                    start_menu(START_MENU_TITLE);
+                    push(0, 90);
+                    push(KEY_START, 1);
+                    push(0, 40);
+                    push(0, 1, s.shot);
+                    push(0, 10);
+                    push(KEY_START, 1);
+                    push(0, 70);
+                    push(KEY_A, 1);
+                    push(0, 30);
+                    start_away("title");
                     return;
 
                 case ORNAMENTS:
                 case CHARACTER:
                 case DEVMENU:
-                    start_menu(s.what == ORNAMENTS ? 0 : s.what == CHARACTER ? 1 : 3);
+                    start_menu(s.what == ORNAMENTS ? START_MENU_ORNAMENTS : s.what == CHARACTER ? START_MENU_CHARACTER :
+                               START_MENU_DEV);
                     push(0, 110);
                     push(0, 1, s.shot);
                     push(0, 10);
@@ -3549,29 +3861,42 @@ namespace sb
                         info_hint.clear();
                         shown_place = -2;
                         panel_clear();
+                        // (The dev ROM's auto tour picks these by position: START_MENU_* below.)
 #ifdef SB_DEV
-                        constexpr bn::string_view items[] = { "Ornaments", "Change character", "High scores", "Dev",
-                                                              "Close" };
+                        constexpr bn::string_view items[] = { "Ornaments", "High scores", "Change character",
+                                                              "Title screen", "Settings", "Dev", "Close" };
 #else
-                        constexpr bn::string_view items[] = { "Ornaments", "Change character", "High scores", "Close" };
+                        constexpr bn::string_view items[] = { "Ornaments", "High scores", "Change character",
+                                                              "Title screen", "Settings", "Close" };
 #endif
                         int choice = menu(15, 1, items, 0, true);
 
-                        if(choice == 0)
+                        if(choice == START_MENU_ORNAMENTS)
                         {
                             next = action::ORNAMENTS;
                             next_arg = suggested_game(false);
                         }
-                        else if(choice == 1)
-                        {
-                            next = action::CHANGE_CHARACTER;
-                        }
-                        else if(choice == 2)
+                        else if(choice == START_MENU_HIGH_SCORES)
                         {
                             show_high_scores();
                         }
+                        else if(choice == START_MENU_CHARACTER)
+                        {
+                            next = action::CHANGE_CHARACTER;
+                        }
+                        else if(choice == START_MENU_TITLE)
+                        {
+                            next = action::TITLE;
+                        }
+                        else if(choice == START_MENU_SETTINGS)
+                        {
+                            if(settings_menu())
+                            {
+                                next = action::RESET;
+                            }
+                        }
 #ifdef SB_DEV
-                        else if(choice == 3)
+                        else if(choice == START_MENU_DEV)
                         {
                             next = action::DEV;     // (the map closes first: the dev menu needs the palettes)
                         }
