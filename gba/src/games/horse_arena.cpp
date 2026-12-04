@@ -23,7 +23,9 @@
 // (in the real sport that would be the end of your round: here you ride on so nobody gets stuck).
 //
 // Test builds: USERFLAGS=-DHORSE_AUTOPILOT=1 (perfect), 2 (average) or 3 (weak) ride by themselves (3 rides
-// around the joker); the result line ("Show jumping round: ...") is logged at the end of each round.
+// around the joker); the result line ("Show jumping round: ...") is logged at the end of each round. Add
+// -DHORSE_TEST_REFUSE_B and the autopilot refuses each combination's element b once (the retake from element a).
+// The dev ROM logs every judging event: "EV horse knock|refusal|runout|retake|pass <fence> ...".
 #include "horse_arena.h"
 
 #include "bn_assert.h"
@@ -44,6 +46,7 @@
 
 #include "sb_audio.h"
 #include "sb_core.h"
+#include "sb_devlog.h"
 #include "sb_games.h"
 #include "sb_progress.h"
 #include "sb_save.h"
@@ -598,7 +601,9 @@ namespace sb::horse
     // ------------------------------------------------------------------------------------------- judging
     void arena::judge()
     {
-        if(_next >= _fences.size())
+        // Nothing is judged while the horse turns away and circles back after a refusal: it may still be
+        // standing past a combination's element a, which has to be jumped again, not ridden through.
+        if(_next >= _fences.size() || _ride.refusing())
         {
             return;
         }
@@ -608,16 +613,29 @@ namespace sb::horse
         if(f.kind == F_WATER)
         {
             judge_water(f);
-        }
-        else
-        {
-            judge_poles(f);
+
+            if(! f.done)
+            {
+                refusal_check(f);
+            }
+
+            return;
         }
 
-        if(! f.done)
+        // Poles: on the ground, a refusal comes first. At top speed the horse covers 3-4 px a frame, so its
+        // front can reach the first pole in the same frame it gets to the refusal line: that's one run-out,
+        // not a knockdown as well.
+        if(! _ride.airborne())
         {
             refusal_check(f);
+
+            if(_ride.refusing() || f.done)
+            {
+                return;
+            }
         }
+
+        judge_poles(f);
     }
 
     // Poles: hooves below a pole's top while over it knock it down (one knockdown per fence per attempt).
@@ -694,6 +712,7 @@ namespace sb::horse
             }
         }
 
+        SB_EV("horse knock ", fence_label(f.number, f.letter), " at ", _ride.frames());
         _ride.add_puff(f.x + type.p[pole_index].dx);
         _ride.stumble(30, 10);
         sb::sfx(bn::sound_items::sfx_hurt);
@@ -757,6 +776,7 @@ namespace sb::horse
 
         fence& first = _fences[f.combination_start];
         ++first.refusals;
+        SB_EV("horse ", runout ? "runout " : "refusal ", fence_label(f.number, f.letter), " at ", _ride.frames());
 
         // Circle back for another try, but not past the fence before (or, inside a combination, back to well
         // before element a: the whole combination is jumped again).
@@ -827,6 +847,7 @@ namespace sb::horse
         }
 
         _next = start;
+        SB_EV("horse retake ", fence_label(_fences[start].number, _fences[start].letter));
     }
 
     // The fence is behind you: the next one is up.
@@ -839,6 +860,8 @@ namespace sb::horse
 
         f.done = true;
         _next = bn::max(_next, &f - _fences.begin() + 1);
+        SB_EV("horse pass ", fence_label(f.number, f.letter), f.knocked ? " down" : f.skipped ? " skipped" : " clear",
+              " at ", _ride.frames());
 
         if(f.kind == F_JOKER)
         {
@@ -939,6 +962,15 @@ namespace sb::horse
         {
             return;     // the weak rider goes round the joker
         }
+
+#ifdef HORSE_TEST_REFUSE_B
+        // Test the combination retake: the first try at each element b isn't jumped (a refusal or run-out),
+        // so the whole combination has to be jumped again from element a.
+        if(f.letter == 1 && _fences[f.combination_start].refusals == 0)
+        {
+            return;
+        }
+#endif
 
         int takeoff = takeoff_for(f, _ride.speed()) + _auto_dx;
         bn::fixed d = _ride.distance();

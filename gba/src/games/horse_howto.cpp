@@ -40,7 +40,7 @@ namespace sb::horse
             { sb::KEY_A, "A", "Take off" },
         };
         constexpr sb::controls_label DOUBLE_LABELS[] = {
-            { 0, "5a 5b", "a double:" }, { 0, "", "two fences, 1 or" }, { 0, "", "2 strides apart" },
+            { 0, "5a 5b", "a double" }, { 0, "5a 5b 5c", "a treble" }, { 0, "", "1-2 strides apart" },
         };
         constexpr sb::controls_label FAULTS_LABELS[] = {
             { 0, "4", "Knockdown" }, { 0, "4", "Refusal, run-out" }, { 0, "4", "Foot in water" },
@@ -71,7 +71,7 @@ namespace sb::horse
 
         constexpr sb::controls_page COURSE_PAGES[] = {
             RIDE_PAGE, JUMP_PAGE,
-            { "Doubles", DOUBLE_LABELS, "Set your speed before 5a. A refusal: jump it all again.", 0 },
+            { "Combinations", DOUBLE_LABELS, "Set your speed before 5a. A refusal: jump it all again from 5a.", 0 },
             { "Faults", FAULTS_LABELS, "Fewest faults wins. No faults: a clear round!", 0 },
             { "Clock", CLOCK_LABELS, "Finish inside it: each second over is 1 fault.", sb::KEY_START },
         };
@@ -111,7 +111,9 @@ namespace sb::horse
         constexpr int RIDER_DY = -21;
         constexpr int FENCE_UP = 15;                // a 32 px tall fence sprite's middle above the ground
         constexpr int GAP_UP = 7;                   // the water's and the ditch's
-        constexpr int NOTE_X = 70;                  // notes: right-aligned here, at the top
+        constexpr int NOTE_X = 70;                  // the short value (+4, +16): right-aligned here, at the top
+        constexpr int NOTE_Y = 8;                   // ... clear of the rider (keep it to ~4 characters)
+        constexpr int CAUSE_Y = 50;                 // what happened (Knockdown, the clock): centred under the hooves
         constexpr int Z_PROP = Z_BACK;
         constexpr int Z_RIDER = Z_FRONT;
         constexpr int Z_OVERLAY = Z_FRONT;
@@ -466,14 +468,17 @@ namespace sb::horse
         }
     }
 
+    // What happened, on the ground strip under the hooves: the whole screen's width (up to ~68 px of text), so it
+    // never covers the horse or the rider.
     void howto::note(const char* text, sb::text_color color)
     {
-        _note.set(bx(NOTE_X), by(8), text, color, sb::align::RIGHT);
+        _note.set(bx(36), by(CAUSE_Y), text, color, sb::align::CENTER);
     }
 
+    // The short value (+4, +16, -1) at the top right, beside the rider's head.
     void howto::note2(const char* text, sb::text_color color)
     {
-        _note2.set(bx(NOTE_X), by(22), text, color, sb::align::RIGHT);
+        _note2.set(bx(NOTE_X), by(NOTE_Y), text, color, sb::align::RIGHT);
     }
 
     // The last frames of a loop: Start is pressed and the little game stops ("Paused"). True while paused.
@@ -487,7 +492,7 @@ namespace sb::horse
         if(k == period - 27)
         {
             _note2.clear();
-            _note.set(bx(36), by(8), "Paused", sb::text_color::WHITE, sb::align::CENTER);
+            note("Paused");
         }
 
         return k >= period - 27;
@@ -714,7 +719,7 @@ namespace sb::horse
             _done[0] = true;
             _props[0].sprite.set_tiles(bn::sprite_items::horse_ditch.tiles_item(), 1);
             _pose = 18;
-            note("Water", sb::text_color::WHITE);
+            note("In the water", sb::text_color::WHITE);
             note2("+4", sb::text_color::RED);
         }
 
@@ -787,8 +792,7 @@ namespace sb::horse
         if(_done[0] && ! _done[1] && k >= _mark + 20)
         {
             _done[1] = true;
-            note2(! over ? "In time!" : accumulator ? "-1 point" : "+1 fault",
-                  over ? sb::text_color::RED : sb::text_color::WHITE);
+            note2(! over ? "OK!" : accumulator ? "-1" : "+1", over ? sb::text_color::RED : sb::text_color::WHITE);
         }
 
         return state;
@@ -887,7 +891,7 @@ namespace sb::horse
         if(! _done[0] && _d - HORSE_HALF > X + 7)
         {
             _done[0] = true;
-            note(jump_it ? "Joker" : "Around", sb::text_color::WHITE);
+            note(jump_it ? "Joker clear" : "Ride around", sb::text_color::WHITE);
             note2(jump_it ? "+16" : "0", sb::text_color::WHITE);
         }
 
@@ -979,7 +983,7 @@ namespace sb::horse
             _props[0].sprite.set_tiles(bn::sprite_items::horse_xc.tiles_item(), 1);
             _shoes[strike].set_tiles(bn::sprite_items::horse_notes.tiles_item(), 1);
             _pose = 10;
-            note2(strike == 2 ? "Out!" : "Strike!", sb::text_color::RED);
+            note(strike == 2 ? "Out!" : "Strike!", sb::text_color::RED);
         }
 
         if(_done[0] && _speed > 1 && _pose == 0)

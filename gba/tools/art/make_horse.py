@@ -1,4 +1,4 @@
-"""Generates the Pony Gallop art in gba/graphics/horse/.
+"""Generates the Show Jumping art in gba/graphics/horse/.
 
     python3 tools/art/make_horse.py [PREVIEW_DIR]   # PREVIEW_DIR: optional, writes scaled PNG previews
 
@@ -1324,7 +1324,7 @@ def main():
         save_png(os.path.join(preview, "sprites.png"), sheet, scale=3)
         scene = compose_scene(bgs, horse)
         save_png(os.path.join(preview, "scene.png"), scene, scale=2)
-    print(f"Wrote Pony Gallop art to {os.path.normpath(OUT)}")
+    print(f"Wrote Show Jumping art to {os.path.normpath(OUT)}")
 
 
 def compose_scene(bgs, horse):

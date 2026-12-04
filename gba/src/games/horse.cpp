@@ -38,6 +38,7 @@ namespace
 {
     int g_course_choice = 0;
     int g_mode_choice = 0;
+    bool g_xc_pages_shown = false;      // cross-country's pages came up by themselves once since power-on
 
     // The modes (sb::mode_menu): the arena with its ornaments, and Endless cross-country.
     enum horse_mode
@@ -167,6 +168,20 @@ void sb::horse_run()
                     }
 
                     set_controls_pages(howto.pages(), &howto, GAME_HORSE);
+
+                    // The first time cross-country is picked (no cross-country score saved yet), its own pages
+                    // and its card come up before the ride: the strikes and "no hints out here" are new. B on
+                    // the first page goes back to the mode menu.
+                    if(! g_xc_pages_shown && extra_score(record_slot::HORSE_ENDLESS) <= 0)
+                    {
+                        if(! controls_pages(GAME_HORSE, howto.pages(), howto, false))
+                        {
+                            continue;
+                        }
+
+                        g_xc_pages_shown = true;
+                    }
+
                     again = endless->play();
                 }
                 else
