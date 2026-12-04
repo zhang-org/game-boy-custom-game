@@ -147,10 +147,12 @@ namespace sb
             { "You swap the hat for a cozy", "red scarf. Toasty!" },
             { "You swap the scarf for fluffy", "earmuffs. Snug as a bug!" },
         };
-        // Where each outfit goes, from the snowman's cell: the head is drawn on the top layer from 7 to 3 px
-        // above the top of its cell (tools/art/make_world.py paint_snowman()). Sprite centre offsets in pixels.
+        // Where each outfit goes, from the snowman's cell: the head (12 px wide) is drawn on the top layer from
+        // 10 to 3 px above the top of its cell (tools/art/make_world.py paint_snowman()). Sprite centre offsets
+        // in pixels: the hat's brim sits on the top of the head, the scarf on the neck, and the earmuffs' puffs
+        // hug the sides of the head with the band just over it.
         constexpr int outfit_dx[progress::SNOWMAN_OUTFITS] = { 0, 0, 0, 0 };
-        constexpr int outfit_dy[progress::SNOWMAN_OUTFITS] = { 0, -13, 4, -12 };
+        constexpr int outfit_dy[progress::SNOWMAN_OUTFITS] = { 0, -16, 3, -10 };
 
         // The reindeer yard by the Roost (blocked cells, the sleigh and the two reindeer).
         bool reindeer_yard_cell(int x, int y)
@@ -339,13 +341,26 @@ namespace sb
             return dx * dx * ry * ry + dy * dy * rx * rx <= rx * rx * ry * ry;
         }
 
-        // How many pixels of ice there are straight below the map pixel (x, y) (up to `most`).
-        int ice_below(int x, int y, int most)
+        // True when the map pixel (x, y) is in a rock or the fishing hole on the ice ('o' cells).
+        bool on_rock_pixel(int x, int y)
+        {
+            return x >= 0 && y >= 0 && layout_at(x / CELL, y / CELL) == 'o';
+        }
+
+        // How many pixels of clear ice there are straight below the map pixel (x, y) (up to `most`): it stops
+        // at the shore, and at a rock or the fishing hole. `hit_rock` is set when it stopped at one.
+        int ice_below(int x, int y, int most, bool& hit_rock)
         {
             int depth = 0;
 
             while(depth < most && on_ice_pixel(x, y + depth + 1))
             {
+                if(on_rock_pixel(x, y + depth + 1))
+                {
+                    hit_rock = true;
+                    break;
+                }
+
                 depth += 2;
             }
 
@@ -2309,14 +2324,22 @@ namespace sb
                     int feet_x = pos_x.right_shift_integer() + HALF_MAP;
                     int feet_y = pos_y.right_shift_integer() + HALF_MAP + FEET_OFFSET;
                     int target = 0;
+                    bool hit_rock = false;
 
                     if(layout_at(feet_x / CELL, (feet_y - 1) / CELL) == '~')
                     {
-                        int depth = bn::min(ice_below(feet_x - 5, feet_y, REFLECTION_HEIGHT),
-                                            bn::min(ice_below(feet_x, feet_y, REFLECTION_HEIGHT),
-                                                    ice_below(feet_x + 5, feet_y, REFLECTION_HEIGHT)));
+                        int depth = bn::min(ice_below(feet_x - 6, feet_y, REFLECTION_HEIGHT, hit_rock),
+                                            bn::min(ice_below(feet_x, feet_y, REFLECTION_HEIGHT, hit_rock),
+                                                    ice_below(feet_x + 6, feet_y, REFLECTION_HEIGHT, hit_rock)));
                         // Fully shown with REFLECTION_HEIGHT pixels of ice below, gone with 8 or less.
                         target = bn::clamp((depth - 8) * REFLECTION_FADE / (REFLECTION_HEIGHT - 8), 0, REFLECTION_FADE);
+                    }
+
+                    if(hit_rock)
+                    {
+                        // A rock or the fishing hole is right below you: no reflection at all (fading it out
+                        // would show it over the rock for a few frames).
+                        reflection_level = 0;
                     }
 
                     reflection_level += reflection_level < target ? 1 : reflection_level > target ? -1 : 0;

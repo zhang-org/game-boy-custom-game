@@ -91,11 +91,15 @@ def build_layout():
 
     # Places (footprints are drawn by the painters below; their doormat is the cell under the door).
     fill(3, 3, 7, 5, "B")          # Reindeer Roost barn (door in the middle cell, x=5)
-    fill(8, 4, 10, 5, "B")         # reindeer yard + sleigh (the reindeer are sprites, see world_map.cpp)
+    fill(8, 4, 10, 4, "B")         # reindeer yard + sleigh (the reindeer are sprites, see world_map.cpp);
+    g[5][10] = "B"                 #   only the sleigh's runners reach row 5, so you can walk in front of it
     g[6][5] = "1"
     fill(12, 3, 18, 5, "B")        # Toy Workshop (door x=15)
     g[6][15] = "4"
-    fill(22, 2, 28, 6, "B")        # Big Hill
+    for y in range(2, 7):          # Big Hill: the cells the drawn hill covers (40% or more)
+        for x in range(22, 29):
+            if hill_cover(x, y) >= 0.4:
+                g[y][x] = "B"
     g[7][25] = "3"
     fill(2, 12, 6, 14, "B")        # Stable (door x=4)
     g[15][4] = "6"
@@ -109,6 +113,8 @@ def build_layout():
         for x in range(N):
             if ellipse_r(POND, x * CELL + 8, y * CELL + 8) <= 0.8:
                 g[y][x] = "~"
+    for x, y in ICE_EDGE:          # the ends of the top row, where the painted ice reaches under your feet
+        g[y][x] = "~"
     g[21][7] = "5"
     for x, y in ICE_ROCKS + (FISHING_HOLE,):
         g[y][x] = "o"
@@ -149,7 +155,10 @@ ROADS = (
     (13, 26, 26, 26),   # the southern lane: blue house (13,26), red house (18,26), Snow Fort gate (26,26)
 )
 HOUSES = ((12, 23, "blue"), (17, 23, "red"))   # cottages (3x3 cells, door at the bottom middle)
-PINES = ((2, 2), (3, 2), (2, 3), (11, 2), (19, 2), (20, 2), (10, 9), (29, 9), (29, 10), (2, 20), (29, 19),
+# The woods come right up behind the Roost and the Workshop (and fill the nook behind the sleigh), so there
+# is no strip of snow back there that looks walkable but can't be reached.
+BACK_PINES = tuple((x, 2) for x in range(4, 19) if x != 11) + ((8, 3), (9, 3), (10, 3), (11, 3), (11, 4), (11, 5))
+PINES = BACK_PINES + ((2, 2), (3, 2), (2, 3), (11, 2), (19, 2), (20, 2), (10, 9), (29, 9), (29, 10), (2, 20), (29, 19),
          (29, 22), (20, 4), (2, 28), (3, 28), (13, 28), (14, 28), (28, 28), (21, 21), (27, 16))
 FOREST_GAPS = ((30, 21),)       # a little clearing in the eastern forest (a hidden present spot)
 LAMPS = ((11, 11), (19, 11), (11, 20), (19, 20), (6, 18), (25, 18))
@@ -157,6 +166,7 @@ BENCHES = ((13, 21), (17, 21))
 SNOWMEN = ((8, 9), (21, 10), (27, 20), (21, 28))
 ROCKS = ((3, 7), (28, 10), (22, 19), (4, 27))
 ICE_ROCKS = ((4, 23), (3, 24), (9, 24))
+ICE_EDGE = ((4, 22), (9, 22))      # ice cells just outside the 0.8 rule above (see build_layout)
 PRESENT_PILES = ((11, 6), (19, 6))
 # Where the family stands: (cell x, cell y, favourite person or None). The game gives the people with a
 # favourite their own spot (Billy loves fishing, Ella and Alyssa horses).
@@ -448,19 +458,22 @@ def paint_bench(c, x, y):
 
 
 def paint_snowman(c, x, y):
+    """A plain snowman (coal eyes, carrot nose, buttons, stick arms). Its outfit (hat, scarf, earmuffs) is a
+    sprite drawn over it by world_map.cpp (outfit_dx/outfit_dy there are tuned to this head: 12 px wide,
+    from 10 to 3 px above the top of its cell)."""
     px, py = x * CELL, y * CELL - 10
-    OBJECTS.append((x * CELL + 2, x * CELL + 14, y * CELL - 10, y * CELL + CELL))
-    c.ascii(px, py, [
-        "......oooo......",
-        ".....okkkko.....",
-        "....oookkooo....",
-        ".....owwwwo.....",
-        "....owkwwkwo....",
-        "....owwccwwo....",
-        ".....owwwwo.....",
-        "....orrrrrro....",
-        "...owwwwwwwwo...",
-        "..owwwwkwwwwwo..",
+    OBJECTS.append((x * CELL + 1, x * CELL + 15, y * CELL - 10, y * CELL + CELL))
+    rows = [
+        ".....oooooo.....",
+        "...oowwwwwwoo...",
+        "..owwwwwwwwwso..",
+        "..owwwkwwkwwso..",
+        "..owwwwcccwwso..",
+        "..owwwwwwwwsso..",
+        "...owwwwwwsso...",
+        "....oowwwsoo....",
+        "t..owwwwwwwwo..t",
+        ".towwwwkwwwwwot.",
         "..owwwwwwwwwso..",
         "..owwwwkwwwsso..",
         "...owwwwwwsso...",
@@ -471,7 +484,10 @@ def paint_snowman(c, x, y):
         "..owwwwwwwssso..",
         "...ooooooooooo..",
         "....SSSSSSSSS...",
-    ], {"o": OUTL, "k": BLACK, "w": SPARK, "c": CARROT, "r": RED, "s": SNOW_S, "S": SNOW_D})
+    ]
+    assert all(len(r) == 16 for r in rows)
+    c.ascii(px, py, rows, {"o": OUTL, "k": BLACK, "w": SPARK, "c": CARROT, "s": SNOW_S, "S": SNOW_D,
+                           "t": TRUNK})
 
 
 def paint_snow_fort(c, cx, cy):
@@ -570,9 +586,12 @@ def paint_house(c, cx, cy, roof, roof_d, wall=WALL, wall_d=WALL_D, w=3, h=3, doo
         c.set(px + 5 + i, py + 5, SNOW)
         c.set(px + 4 + i, py + 6, SNOW_S)
     c.hline(px, px + pw - 1, py + roof_h - 1, roof_d)
-    # chimney
-    c.rect(px + pw - 14, py - 6, 6, 8, RED_D if roof != RED else WALL_D)
-    c.rect(px + pw - 14, py - 7, 6, 2, SNOW)
+    # chimney: it goes down through the snow on the roof into the roof's colour, so it sits on the roof
+    # (the snow cap is the same white as the ground behind it), with an outline so it reads on the snow.
+    ch_x = px + pw - 14
+    c.rect(ch_x - 1, py - 6, 8, 12, OUTL)
+    c.rect(ch_x, py - 4, 6, 10, RED_D if roof != RED else WALL_D)
+    c.rect(ch_x, py - 5, 6, 2, SNOW)
     # walls
     wy = py + roof_h
     c.rect(px + 2, wy, pw - 4, ph - roof_h, wall)
@@ -717,13 +736,28 @@ def paint_big_paddle(c, cx, cy):
         c.set(bx - 6 - i * 3, by + 2 + i, rgb("#c8d8f0"))
 
 
-def paint_rec_hall(c):
+def move_to_ground(top, base, before, x0, y0, x1, y_split):
+    """Moves what was just painted on the top layer (compared with `before`, a copy of top.px) above the line
+    y_split, within x0..x1, down to the ground layer. Someone standing behind the building is drawn behind
+    the whole top layer, so a tall thing sticking up above its roof (the Rec Hall's paddle, the Snow Fort's
+    flags) would hide their head; on the ground layer it is drawn under them instead (nobody can stand in
+    front of it: that is the building itself)."""
+    for y in range(max(0, y0), y_split):
+        for x in range(max(0, x0), min(top.w, x1 + 1)):
+            i = y * top.w + x
+            if top.px[i] != before[i]:
+                if top.px[i] is not None:
+                    base.set(x, y, top.px[i])
+                top.px[i] = before[i]
+
+
+def paint_rec_hall(c, base):
     def sign(c, px, py, pw, ph):
+        before = list(c.px)
         paint_big_paddle(c, px + pw // 2 + 4, py - 2)
+        move_to_ground(c, base, before, px - 40, py - 40, px + pw + 40, py)
         paint_lights(c, px + 4, py + ph // 2 - 1, pw - 8)
     paint_house(c, 22, 12, BLUE, BLUE_D, wall=rgb("#e8e0f0"), w=5, h=3, sign=sign)
-    x0, x1, top, base = OBJECTS[-1]
-    OBJECTS[-1] = (x0, x1, top - 12, base)      # the paddle sticks up above the roof
 
 
 def paint_stable(c):
@@ -749,12 +783,35 @@ def paint_paddock_ground(c):
                 c.set(x, y, SNOW_D)
 
 
+HILL = (22 * CELL, 2 * CELL - 4, 29 * CELL - 1, 7 * CELL - 1)    # the Big Hill's box in map pixels
+
+
+def hill_half(y):
+    """The Big Hill's centre x and half width on pixel row y (None above or below it)."""
+    x0, y0, x1, y1 = HILL
+    if not y0 <= y <= y1:
+        return None
+    cx, w = (x0 + x1) // 2, (x1 - x0) // 2
+    t = (y - y0) / (y1 - y0)
+    return cx, int(w * (0.35 + 0.65 * t ** 0.6))
+
+
+def hill_cover(x, y):
+    """How much of cell (x, y) the drawn hill covers (0..1)."""
+    n = 0
+    for yy in range(y * CELL, y * CELL + CELL):
+        h = hill_half(yy)
+        if h:
+            cx, half = h
+            n += max(0, min(x * CELL + CELL, cx + half + 2) - max(x * CELL, cx - half - 1))
+    return n / (CELL * CELL)
+
+
 def paint_hill(c):
-    x0, y0, x1, y1 = 22 * CELL, 2 * CELL - 4, 29 * CELL - 1, 7 * CELL - 1
+    x0, y0, x1, y1 = HILL
     cx, w = (x0 + x1) // 2, (x1 - x0) // 2
     for y in range(y0, y1 + 1):
-        t = (y - y0) / (y1 - y0)
-        half = int(w * (0.35 + 0.65 * t ** 0.6))
+        half = hill_half(y)[1]
         for x in range(cx - half, cx + half + 1):
             d = (x - (cx - half)) / max(1, 2 * half)
             col = SNOW if d < 0.55 else SNOW_S if d < 0.8 else SNOW_D
@@ -946,23 +1003,32 @@ def paint(g):
         paint_bench(c, x, y)
     for x, y in PRESENT_PILES:
         paint_presents(c, x, y)
-    # 3. tall things on the top layer
+    # 3. tall things on the top layer: the woods along the top first (the houses stand in front of them)
+    for y in range(3):
+        for x in range(N):
+            if g[y][x] == "T":
+                paint_tree(top, x, y)
     paint_roost(top, c)
     paint_workshop(top)
     paint_stable(top)
-    paint_rec_hall(top)
+    paint_rec_hall(top, c)
     for (x, y, kind) in HOUSES:
         if kind == "red":
             paint_house(top, x, y, RED, RED_D)
         else:
             paint_house(top, x, y, BLUE, BLUE_D, wall=rgb("#e8f0f8"))
+    before = list(top.px)
     paint_snow_fort(top, 24, 23)
+    fort_battlements = 23 * CELL - 6 - 2 - 4      # the top of the towers (paint_snow_fort: top_y - 4)
+    move_to_ground(top, c, before, 24 * CELL - 4, 23 * CELL - 40, 29 * CELL + 4, fort_battlements)
+    x0, x1, _top, base = OBJECTS[-1]
+    OBJECTS[-1] = (x0, x1, fort_battlements - 1, base)   # the flags are on the ground layer now
     paint_christmas_tree(top)
     for x, y in LAMPS:
         paint_lamp(top, x, y)
     for x, y in SNOWMEN:
         paint_snowman(top, x, y)
-    for y in range(N):
+    for y in range(3, N):
         for x in range(N):
             if g[y][x] == "T":
                 paint_tree(top, x, y)
