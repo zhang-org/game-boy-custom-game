@@ -17,11 +17,11 @@ namespace sb
         "TT.BBBBB..BTBBBBBBB...BBBBBBB.TT",
         "TT...1.....B...4...B..BBBBBBB.TT",
         "TT.o.::::::::::::::::::::3....TT",
-        "TT.....N.......:....N.........TT",
+        "TT.....N.......:..............TT",
         "TT.N....B.T....:........N....TTT",
         "TT.............:.....B......oTTT",
         "TT.........B.:::::.B..........TT",
-        "TTBBBBB####.::BBB::.N.BBBBB...TT",
+        "TTBBBBB####.::BBB::...BBBBB...TT",
         "TTBBBBB#HH#:::BBB:::..BBBBB...TT",
         "TTBBBBB#HH#:::BBB:::..BBBBB...TT",
         "TT..6..#..#::BBBBB::....2.....TT",
@@ -43,21 +43,19 @@ namespace sb
         "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
     };
 
-    // Where the family stands, in reading order. `favourite` is the person who likes this spot
-    // (nullptr = anyone).
+    // Where the family stands, in the order the spots are filled (make_world.py NPC_SPOTS: the most
+    // useful lines first). `favourite` is the person who likes this spot (nullptr = anyone).
     struct world_npc_spot { int x, y; const char* favourite; };
-    constexpr int world_npc_spot_count = 10;
+    constexpr int world_npc_spot_count = 8;
     constexpr world_npc_spot world_npc_spots[world_npc_spot_count] = {
-        { 7, 8, nullptr },
-        { 20, 8, nullptr },
+        { 22, 23, nullptr },
         { 3, 9, nullptr },
+        { 24, 19, nullptr },
         { 24, 9, nullptr },
-        { 20, 12, nullptr },
+        { 7, 8, nullptr },
         { 5, 16, "Ella" },
         { 7, 16, "Alyssa" },
-        { 24, 19, nullptr },
         { 9, 21, "Billy" },
-        { 22, 23, nullptr },
     };
 
     // Things people can stand behind, in map pixels (0..511): x0, x1, top, base (the line on the ground).

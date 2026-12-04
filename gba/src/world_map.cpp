@@ -73,18 +73,16 @@ namespace sb
         };
 
         // What the townsfolk say. One line per spot in world_npc_spots (sb_world_layout.h), in the same
-        // order (reading order: top to bottom, left to right).
+        // order: the order the spots are filled, so the most useful lines (SELECT, START) always have someone.
         constexpr const char* npc_lines[world_npc_spot_count][2] = {
-            { "The reindeer at the Roost", "love to fly. Try Jingle Flap!" },   // (7, 8)
-            { "The Toy Workshop needs help", "catching falling presents!" },    // (20, 8)
+            { "Psst! Press SELECT to turn", "the music on or off." },           // (22, 23)
             { "Press START to change who", "you're playing as." },              // (3, 9)
+            { "The Rec Hall has a ping pong", "table. Can you beat the CPU?" }, // (24, 19)
             { "The Big Hill is perfect for", "sledding. Watch out for trees!" },// (24, 9)
-            { "Isn't the big tree pretty?", "Merry Christmas!" },               // (20, 12)
+            { "The reindeer at the Roost", "love to fly. Try Jingle Flap!" },   // (7, 8)
             { "I just love ponies! Go see", "the one at the Stable." },          // (5, 16)    Ella
             { "I could ride all day. Try", "Pony Gallop at the Stable!" },       // (7, 16)    Alyssa
-            { "The Rec Hall has a ping pong", "table. Can you beat the CPU?" }, // (24, 19)
             { "The ice is slippery: you slide", "until something stops you!" },  // (9, 21)    Billy
-            { "Psst! Press SELECT to turn", "the music on or off." },           // (22, 23)
         };
 
         // Adam and Charly stand on either side of the Christmas tree (world_guide_spots): they explain the
@@ -565,7 +563,7 @@ namespace sb
 
         // Gives every person standing around town a spot: Adam and Charly stand by the tree (see
         // world_guide_spots, guide_at), people with a favourite place stand near it, everyone else fills the
-        // other spots in order. -1 = nobody there (that is you).
+        // other spots in list order (the most useful lines first). -1 = nobody there (that is you).
         void assign_people(int player, int (&who_at_spot)[world_npc_spot_count])
         {
             bool used[character_count] = {};
