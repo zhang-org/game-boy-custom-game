@@ -22,6 +22,10 @@
 #include "sb_audio.h"
 #include "sb_characters.h"
 #include "sb_core.h"
+#ifdef SB_DEV
+    #include "sb_dev.h"
+#endif
+#include "sb_devlog.h"
 #include "sb_games.h"
 #include "sb_progress.h"
 #include "sb_scenes.h"
@@ -276,8 +280,55 @@ namespace sb
 
     // ---- the title screen ----
 
+#ifdef SB_DEV
+    // Dev ROM: L+R+Start on the title closes it and opens the dev menu (sb_dev.h) as its own screen, then the
+    // title comes back (without the group photo) unless a scenario was picked: then main() goes straight to
+    // the map. The title itself is the same function as in the normal build, under another name.
+    namespace
+    {
+        bool g_dev_menu_requested = false;
+        bool g_dev_skip_photo = false;
+    }
+
+    void title_scene_body();
+
     void title_scene()
     {
+        while(true)
+        {
+            g_dev_menu_requested = false;
+            title_scene_body();
+
+            if(! g_dev_menu_requested)
+            {
+                return;
+            }
+
+            update();       // Butano frees the title's backgrounds at the next frame
+            // Leak check as on the map (open_menu() logs "EV scene devmenu" itself): scene_end() checks after the
+            // next update(), so that frame runs before the title or the map builds again.
+            SB_SCENE_BEGIN("devmenu");
+            dev::open_menu(false);
+            SB_SCENE_END();
+            update();
+
+            if(dev::scenario_pending())
+            {
+                return;
+            }
+
+            g_dev_skip_photo = true;
+        }
+    }
+
+    #define SB_TITLE_SCENE title_scene_body
+#else
+    #define SB_TITLE_SCENE title_scene
+#endif
+
+    void SB_TITLE_SCENE()
+    {
+        SB_SCENE("title");
         bn::bg_palettes::set_transparent_color(bn::color(4, 6, 14));
         bn::regular_bg_ptr scene = bn::regular_bg_items::title_scene.create_bg(0, 0);
         scene.set_priority(3);
@@ -327,6 +378,19 @@ namespace sb
             stage_time = 100;
             show_subtitle();
         };
+
+#ifdef SB_DEV
+        // Back from the dev menu: straight to "Press START". The build commit shows in the bottom-left corner
+        // (left of the family; above "All gold!" once the ending was seen). The dev menu shows the date too.
+        label dev_stamp;
+        dev_stamp.set(-114, completed ? 54 : 60, dev::build_commit(), text_color::WHITE);    // clear of the frame
+
+        if(g_dev_skip_photo)
+        {
+            g_dev_skip_photo = false;
+            finish_intro();
+        }
+#endif
 
         while(! done)
         {
@@ -396,6 +460,14 @@ namespace sb
             snow.update();
             update();
 
+#ifdef SB_DEV
+            if(bn::keypad::start_pressed() && bn::keypad::l_held() && bn::keypad::r_held())
+            {
+                g_dev_menu_requested = true;
+                break;
+            }
+#endif
+
             if(bn::keypad::start_pressed() || bn::keypad::a_pressed())
             {
                 if(now == stage::TITLE)
@@ -418,6 +490,7 @@ namespace sb
 
     void character_select_scene(bool from_map)
     {
+        SB_SCENE("charselect");
         bn::bg_palettes::set_transparent_color(bn::color(14, 20, 29));
         snowfall snow(16, 3);
         panel_clear();

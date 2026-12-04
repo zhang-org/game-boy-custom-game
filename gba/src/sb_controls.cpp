@@ -14,6 +14,7 @@
 
 #include "sb_audio.h"
 #include "sb_core.h"
+#include "sb_devlog.h"
 #include "sb_save.h"
 #include "sb_text.h"
 #include "sb_ui.h"
@@ -362,6 +363,9 @@ namespace sb
 
     bool game_intro_pages(int game, bn::span<const controls_page> pages, controls_animation& animation)
     {
+        // Dev ROM: games without sb::level_menu (Jingle Flap, Ping Pong) name their scene here. From the map
+        // it's already "game:<id>" (scene() skips a name that's current); an SB_TEST_GAME build needs it.
+        SB_SCENE(devlog::game_scene_name(game));
         set_controls_pages(pages, &animation);
 
         if(howto_seen(game))

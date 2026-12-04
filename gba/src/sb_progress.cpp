@@ -12,6 +12,7 @@
 
 #include "bn_string.h"
 
+#include "sb_devlog.h"
 #include "sb_games.h"
 #include "sb_save.h"
 
@@ -145,10 +146,25 @@ namespace sb::progress
         }
 
         int tier = tier_for_result(game, level, value);
+        SB_DEV_ONLY(devlog::check_level_open(game, level);)     // dev ROM: a result for a locked level?
 
         if(tier > earned_tier(game))
         {
+            SB_DEV_ONLY(int old_tier = earned_tier(game);)
             set_field(EARNED_SLOT, game * 2, 2, tier);
+#ifdef SB_DEV
+            SB_EV("award ", game, " ", tier);
+
+            for(int open_level = 1; open_level <= 2 && game != GAME_FLAPPY; ++open_level)
+            {
+                if(old_tier < open_level && tier >= open_level)
+                {
+                    SB_EV("unlock ", game, " ", open_level);
+                }
+            }
+
+            devlog::check_progress();
+#endif
             return tier;
         }
 
@@ -224,7 +240,16 @@ namespace sb::progress
     {
         if(valid_game(game))
         {
+            SB_DEV_ONLY(int old_tier = awarded_tier(game);)
             set_field(STATE_SLOT, game * 2, 2, earned_tier(game));
+#ifdef SB_DEV
+            if(awarded_tier(game) != old_tier)
+            {
+                SB_EV("handover ", game, " ", awarded_tier(game));
+            }
+
+            devlog::check_progress();
+#endif
         }
     }
 
@@ -253,6 +278,7 @@ namespace sb::progress
     void set_intro_seen()
     {
         set_field(STATE_SLOT, INTRO_BIT, 1, 1);
+        SB_DEV_ONLY(devlog::check_progress();)
     }
 
     bool ending_seen()
@@ -263,6 +289,7 @@ namespace sb::progress
     void set_ending_seen()
     {
         set_field(STATE_SLOT, ENDING_BIT, 1, 1);
+        SB_DEV_ONLY(devlog::check_progress();)
     }
 
     int presents_found_count()
@@ -286,7 +313,16 @@ namespace sb::progress
     {
         if(index >= 0 && index < PRESENT_COUNT)
         {
+            SB_DEV_ONLY(bool was_found = present_found(index);)
             set_field(STATE_SLOT, PRESENT_FIRST_BIT + index, 1, 1);
+#ifdef SB_DEV
+            if(! was_found)
+            {
+                SB_EV("present ", index, " ", presents_found_count());
+            }
+
+            devlog::check_progress();
+#endif
         }
     }
 
@@ -304,7 +340,16 @@ namespace sb::progress
     {
         if(index >= 0 && index < SNOWMAN_COUNT && outfit >= 0 && outfit < SNOWMAN_OUTFITS)
         {
+            SB_DEV_ONLY(int old_outfit = snowman_outfit(index);)
             set_field(STATE_SLOT, SNOWMAN_FIRST_BIT + index * 2, 2, outfit);
+#ifdef SB_DEV
+            if(outfit != old_outfit)
+            {
+                SB_EV("snowman ", index, " ", outfit);
+            }
+
+            devlog::check_progress();
+#endif
         }
     }
 
@@ -318,6 +363,8 @@ namespace sb::progress
             {
                 set_field(STATE_SLOT, game * 2, 2, tier);     // awarded never above earned
             }
+
+            SB_DEV_ONLY(devlog::check_progress();)
         }
     }
 
@@ -327,6 +374,7 @@ namespace sb::progress
         {
             // Never more than earned, so a handover can't go negative.
             set_field(STATE_SLOT, game * 2, 2, tier < earned_tier(game) ? tier : earned_tier(game));
+            SB_DEV_ONLY(devlog::check_progress();)
         }
     }
 
@@ -523,3 +571,33 @@ namespace sb::progress
     }
 #endif
 }
+
+#ifdef SB_DEV
+// ---- Dev ROM only (sb_progress.h): setters that can also clear flags, for the dev menu ----
+namespace sb::progress
+{
+    void dev_clear()
+    {
+        set_extra_score(EARNED_SLOT, 0);
+        set_extra_score(STATE_SLOT, 0);
+    }
+
+    void dev_set_intro_seen(bool seen)
+    {
+        set_field(STATE_SLOT, INTRO_BIT, 1, seen);
+    }
+
+    void dev_set_ending_seen(bool seen)
+    {
+        set_field(STATE_SLOT, ENDING_BIT, 1, seen);
+    }
+
+    void dev_set_present_found(int index, bool found)
+    {
+        if(index >= 0 && index < PRESENT_COUNT)
+        {
+            set_field(STATE_SLOT, PRESENT_FIRST_BIT + index, 1, found);
+        }
+    }
+}
+#endif

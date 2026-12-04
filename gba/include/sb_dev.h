@@ -1,0 +1,117 @@
+// Dev ROM (snowberry_dev.gba, built with -DSB_DEV): dev menu, progress presets, save snapshots, the test
+// checklist and scenarios. Nothing here exists in the normal build: include it and call it only inside
+// #ifdef SB_DEV.
+//
+// Who does what:
+// - sb_dev.cpp (dev menu core) sets up the *state* of a scenario (progress, presents, flags, player character)
+//   and remembers which scenario is pending.
+// - world_map.cpp takes the pending scenario when the map opens (take_pending_scenario()) and puts the player
+//   in place and starts its trigger (handover, ending, ice, tour...).
+#ifndef SB_DEV_H
+#define SB_DEV_H
+
+#ifdef SB_DEV
+
+namespace sb::dev
+{
+    // Scenario list. Names (scenario_name()) are what `make dev SCENARIO=<name>` / `./build.sh dev -s <name>`
+    // take, and what "EV scenario <name>" logs.
+    enum class scenario
+    {
+        NONE,
+        INTRO,              // "intro": fresh save, the story intro on the map
+        HANDOVER_FLAPPY,    // "handover0" .. "handover6": a tier earned but not handed over, standing on that
+        HANDOVER_PINGPONG,  //   game's doormat; the handover plays
+        HANDOVER_SLED,
+        HANDOVER_CATCH,
+        HANDOVER_FISHING,
+        HANDOVER_HORSE,
+        HANDOVER_SNOWBALL,
+        HANDOVER_MULTI,     // "multi": several tiers earned at once in one game: only the best is handed over
+        LAST_GOLD,          // "lastgold": the last Gold handover, then the ending
+        ICE,                // "ice": the ice present puzzle, starting at the shore
+        PRESENT_FIVE,       // "present5": 4/5 presents found, standing next to the 5th
+        MEDIUM_OPENED,      // "medium": Bronze earned (and handed over) in one game, so its Medium is open
+                            //   (progress::level_unlocked() uses the earned tier). Any game from the dev menu;
+                            //   Sled Dash with SCENARIO=medium.
+        POST_ENDING,        // "postending": the town after the ending (star on the tree)
+        POST_ENDING_GOLD,   // "postgold": after the ending with all 5 presents (golden star)
+        AS_ADAM,            // "adam": play as Adam
+        AS_CHARLY,          // "charly": play as Charly
+        TOUR,               // "tour": the auto tour smoke test (world_map.cpp drives it)
+        COUNT
+    };
+
+    const char* scenario_name(scenario s);
+    scenario scenario_from_name(const char* name);      // NONE if unknown
+
+    // Boot: called by main() right after save_init() / ui_init() (also in SB_TEST_GAME builds). Loads the dev
+    // save area, variants and the checklist, and runs the progress check once. Returns true if a boot scenario
+    // was compiled in (SB_DEV_SCENARIO), in which case its state is already set, it is pending, and main() skips
+    // the title and character select and opens the map. A boot scenario plays as PLAYER=<name> (SB_DEV_PLAYER),
+    // else Billy (not a guide, so both guides talk), except adam / charly. In an SB_TEST_GAME build a boot
+    // scenario is ignored ("CHECK WARN scenario <name> ignored ...") and this returns false.
+    bool boot();
+
+    // Starts a scenario: sets its state and makes it pending for the map. Used by the dev menu (after a
+    // "Replace the progress?" question) and boot(). Keeps the current player (except adam / charly).
+    void start_scenario(scenario s);
+
+    // The map calls this once when it opens. Returns the pending scenario and clears it.
+    scenario take_pending_scenario();
+    // Which game a handover/medium scenario is about (sb::game_id), or -1.
+    int scenario_game(scenario s);
+
+    // The dev menu. `on_map` is true when opened from the map's Start menu. Returns true if the caller must
+    // restart its scene (a preset, snapshot restore or scenario changed the state: the map reopens itself).
+    bool open_menu(bool on_map);
+
+    // Debug toggles (dev menu > Debug), saved in the dev SRAM area.
+    bool map_overlay_enabled();
+    bool verbose_log_enabled();
+
+    // Checklist: ticks a checklist item from code, by its index. (The auto tour doesn't: the checklist is
+    // for what a person tested.)
+    void checklist_tick(int index);
+
+    // ---- added by the dev menu core (D2) ----
+
+    // Checklist indices (the menu shows "n/30 done"). Per-game items are FIRST + sb::game_id.
+    enum checklist_item
+    {
+        CHECK_INTRO = 0,
+        CHECK_HANDOVER_FIRST = 1,       // 1..7: a handover at each game's door
+        CHECK_UNLOCK_FIRST = 8,         // 8..14: each game's Medium and Hard open after Bronze / Silver
+        CHECK_ENDING = 15,
+        CHECK_STAR = 16,                // the star on the tree after the ending
+        CHECK_GOLDEN_STAR = 17,
+        CHECK_PRESENT_FIRST = 18,       // 18..22: each hidden present (present index 0..4; 1 is on the ice)
+        CHECK_ICE = 23,                 // the ice puzzle (sliding to the present)
+        CHECK_SNOWMEN = 24,
+        CHECK_HIGH_SCORES = 25,         // Start > High scores
+        CHECK_ORNAMENT_SCREEN = 26,
+        CHECK_HOWTO = 27,               // every game's How to play
+        CHECK_MUSIC = 28,               // Select toggles the music
+        CHECK_CHARACTER = 29,           // changing the character from the map
+        CHECKLIST_COUNT = 30
+    };
+
+    // Like start_scenario(s), with the game for MEDIUM_OPENED (ignored by the others; the default is Sled Dash).
+    void start_scenario(scenario s, int game);
+
+    // True while a scenario is pending (started but not yet taken by the map). main() uses it to skip the
+    // character select after a scenario was picked on the title screen.
+    bool scenario_pending();
+
+    // The hidden present a scenario is about (ICE: 1, the one on the ice; PRESENT_FIVE: the one still to find),
+    // or -1. The map stands the player next to it (ICE: at the shore).
+    int scenario_present(scenario s);
+
+    // "abc1234 2026-12-04": SB_BUILD_COMMIT and SB_BUILD_DATE (fallbacks "dev" and "?").
+    const char* build_stamp();
+    const char* build_commit();     // just SB_BUILD_COMMIT (short enough for a corner of the title screen)
+}
+
+#endif
+
+#endif

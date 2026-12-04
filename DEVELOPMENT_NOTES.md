@@ -168,3 +168,55 @@ Learned the hard way while building the GBA game in `gba/`:
   `FISHING_AUTOPILOT` in the played `fishing.cpp` casts at full power, waits for the "!" and presses A in the middle of the green zone (850 points on Easy in a test run; the ornament goals are 150 / 200 / 250); the "steer the hook" autopilot of the same name is only in `fishing_steer.cpp` (`SB_FISHING_STEER` builds).
 
 With the headless harness (`gba/tools/harness/`), `mash N SEED` fuzzes with random buttons.
+
+## 11. Dev ROM (snowberry_dev.gba)
+
+A second build of the same code with `-DSB_DEV`, for testing any part of the game without playing up to it, and for reliable AI audits. The gift ROM (`snowberry.gba`) contains none of it: every dev line sits behind `#ifdef SB_DEV` (or the `SB_EV` / `SB_CHECK` / `SB_SCENE` / `SB_DEV_ONLY` macros, which compile to nothing). The dev ROM has its own build folder (`gba/build_dev/`) and its own save (`snowberry_dev.sav`).
+
+**Build**
+- Mac: `./build.sh dev [-s <scenario>] [-p <name>] [-u "<flags>"] [-r]`. Windows: `.\build.ps1 -Dev [-Scenario <name>] [-Player <name>] [-UserFlags "<flags>"] [-Run]`. Or `make DEV=1 [SCENARIO=<name>] [PLAYER=<name>] [USERFLAGS=...]` in `gba/`.
+- `-u` / `-UserFlags` pass extra compiler flags (the §10 test switches) to this one build. The `USERFLAGS` environment variable still works, but in PowerShell `$env:USERFLAGS` stays set for every later build in that window. So a normal build (`snowberry.gba`) with extra flags from either one prints a `WARNING: ... not the gift ROM` line.
+- The title (bottom left) and the dev menu footer show the build stamp: commit (`+` = uncommitted changes) and build date.
+- Changing `SCENARIO` / `USERFLAGS` rebuilds all dev objects by itself (the Makefile remembers the last flags in `build_dev/sb_dev_flags.txt`), so the stale-object trap from §10 doesn't apply to dev builds.
+
+**Dev menu:** L+R+Start on the title screen, or Start > Dev on the map.
+| Page | What |
+|---|---|
+| Progress | Each game's earned and handed-over tier, presents 1-5, snowman outfits, intro / ending seen, player. Saved at once. No edit can leave a state the progress check flags: turning "Ending seen" on asks "Hand over all Gold too?" (Yes sets every Gold earned and handed over), and taking a Gold away while the ending is seen asks "Clear Ending seen too?". |
+| Presets | New save, All Bronze, All Silver, One Gold left, All Gold (7 handovers waiting), All Gold + presents, After the ending. |
+| Scenarios | Sets the state *and* puts you in place on the map (list below). Asks "Replace the progress?" first, like Presets (not for `adam` / `charly`, which keep the progress). Keeps the current player. |
+| Snapshots | 4 slots: Store / Restore / Wipe the main save (not the Sled ghosts, dev settings or variants). |
+| Checklist | 30 test items, ticked with A, saved. "n/30 done". Only a person ticks them (the auto tour doesn't). |
+| Variants | Prototype variants (below). |
+| Debug | Map overlay, verbose event log. |
+
+**Scenarios** (`-s <name>` boots straight into one, skipping the title and character select):
+`intro`, `handover0`..`handover6` (Bronze earned in game N, standing on its doormat; the handover plays), `multi` (Gold earned at once: only Gold is handed over), `lastgold` (last Gold handover → ending → star), `ice` (shore above the ice present), `present5` (4/5 found, next to the 5th), `medium` (Bronze earned and handed over in one game, so its Medium is open: any game from the dev menu, Sled Dash with `SCENARIO=medium`), `postending`, `postgold` (golden star), `adam`, `charly`, `tour`.
+Medium opens when Bronze is **earned**, not when it's handed over (`progress::level_unlocked()` uses the earned tier); Hard opens with Silver earned.
+A boot scenario (`-s`) plays as **Billy**, so both guides (Adam and Charly) talk; a new save would otherwise play as Adam, and then only the "Charly explains alone" path ever gets tested. `-p <name>` / `-Player <name>` / `PLAYER=<name>` picks someone else (a first name, any case; an unknown name logs `CHECK FAIL player unknown <name>` and uses Billy). `adam` and `charly` ignore it. A scenario picked in the dev menu keeps the current player.
+In a dev-ROM handover scenario the ornament's flight can't be skipped with A/B (so a screenshot always shows it landing). The rest plays as in the gift ROM, so the dialogue needs A presses: `waitlog ... done` alone times out on `intro`, the handovers and `lastgold`. Use `tap A` / `wait 30` lines (about 12 for `lastgold` reach the ending), then for example `waitlog EV scene map 6000` for the map after the ending.
+
+**Prototype variants** (`gba/include/sb_variants.h`): alternative versions of a setting to play side by side. Game code reads `sb::variant(sb::variant_id::X)` once per round; the gift ROM gets the default at compile time. Choices are stored by key in dev SRAM and logged (`EV variant flappy_gravity=B`). Today: `flappy_gravity` (Normal / Snappy / Floaty) and `flappy_speedup` (Normal / Gentle / Steep). Workflow: add 2-3 options → Adam and Charly play them and say which wins → make it the only version and delete the entry. How to add one is at the top of `sb_variants.h`.
+
+**Event log and checks** (`gba/include/sb_devlog.h` has the full grammar). The harness prints them as `LOG: ...`:
+- `EV scene <name>`, `EV award/unlock/handover/save/present/snowman/variant/scenario/dev ...`
+- `EV record best <game> <value> <name>` / `EV record extra <slot> <value> <name>`: a record was beaten (slots: [decision 0002](docs/decisions/0002-record-slots.md)).
+- `CHECK FAIL <check> ...` = a bug (clean play never prints one): save integrity, progress consistency (after every change and once at power-on), locked level started, resource leak after a scene, CPU sustained/stutter, draw order of overlapping people (`sort_people`), tour stuck.
+- `CHECK WARN ...` = close to a limit, or worth a look:
+  - `palettes full` is normal on the map while text shows.
+  - `save slot<n> invalid, using slot<m>`: one save copy was spoiled and the other one was loaded.
+  - `draw_order_gap`: the known gap from #52. Each pair is logged once per scene, up to 8 pairs, then `CHECK WARN draw_order_gap <scene> more pairs not shown`. The gap lines have their own budget. Real `CHECK FAIL draw_order` lines are limited to 4 per scene, then `CHECK WARN draw_order <scene> more failures not shown`.
+- `SHOT <name>` = the harness takes a screenshot with `--shot-on-log`.
+- `-DSB_DEVLOG_VERBOSE` adds `STAT` lines (per-scene peaks, leak checks that passed).
+- `-DSB_DEVLOG_SELFTEST` (with a scratch save) fires checks on purpose at the first frame, each announced by a `SELFTEST expect ...` line. It fires: `leak` (a scene and a `leak_guard`), `draw_order` (wrong z, tie), `draw_order_gap` (one line for a pair repeated 6 times, and a FAIL after it still shows), `locked`, `progress`, `save` (FAIL: a spoiled copy), `save` WARN (`save_init()` falling back to the other copy), `cpu ... stutter`, and the busy step's `cpu ... stutter` plus `cpu ... sustained`. It does **not** fire `palettes full`, `sprites`, `tour stuck` or `scenario unknown`.
+- `SB_PROGRESS_SELFTEST` in a dev build also prints `CHECK FAIL locked ...` and `CHECK FAIL progress ...` lines. That's expected: it sets those states on purpose.
+- `SB_TEST_ENDING` in a dev build hands over every Gold first, so the ending it plays doesn't leave "ending seen without all Gold" (which the progress check would flag).
+
+**For AI audits**
+- Boot into the state you need: `make DEV=1 SCENARIO=handover5`, then a short script. Don't walk there with button presses (save state changes the title and character-select steps, so walking scripts break).
+- The full regression sweep is one command: `make DEV=1 SCENARIO=tour`, then `gbaharness snowberry_dev.gba tour.txt out --shot-on-log` with `tour.txt` = `waitlog dev tour done 60000`. The tour walks (BFS) to all 7 doors and enters and leaves each game, opens every Start menu screen and the ornament screen, and slides onto the ice. It logs `EV dev tour step ...`, `SHOT tour_*`, a summary, then `EV dev tour done` (about 3000 frames). A stuck leg logs `CHECK FAIL tour stuck ...` and the tour moves on. A step only passes if it really got there: a game step must see `EV scene game:<id>`, the screens their own scene (`ornaments`, `charselect`, `devmenu`), and High scores must have opened. Clean result: `13/13 steps ok, 0 stuck`. The tour never ticks the checklist.
+- `SB_TEST_GAME=<id>` dev builds (`make DEV=1 USERFLAGS=-DSB_TEST_GAME=0`) run the dev boot too (variant choices, the progress check at power-on; a `SCENARIO` is ignored with a `CHECK WARN`). Each run of the game is its own scene (`EV scene game:<id>`) with the leak check when it ends. Jingle Flap and Ping Pong name their scene in `game_intro_pages()`.
+- Harness extras: `waitlog TEXT N` (run until a log line contains TEXT), `--shot-on-log`, `--frames-log` (`LOG f<frame>: ...`), `mash N SEED -B-START` (random buttons but never these keys; B alone leaves most games within ~200 frames; without the mask the presses are the same as before). Rebuild the harness after pulling (`gba/tools/harness/build_harness.sh`).
+- grep the log for `CHECK FAIL` first.
+- Map overlay (Debug page, or `USERFLAGS=-DSB_DEV_OVERLAY`): markers for doormats, guide / townsfolk / present spots, solid cells near the player, and occlusion box base lines. Up to 32 sprites, world palette (no new palette).
+- Dev SRAM layout: [decision 0007](docs/decisions/0007-dev-sram-area.md).

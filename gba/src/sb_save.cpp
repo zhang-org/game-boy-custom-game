@@ -3,8 +3,13 @@
 #include "bn_sram.h"
 
 #include "sb_characters.h"
+#include "sb_devlog.h"
 #include "sb_games.h"
 #include "sb_text.h"
+
+#ifdef SB_DEV
+    #include "bn_log.h"
+#endif
 
 namespace sb
 {
@@ -18,6 +23,13 @@ namespace sb
         constexpr int v3_extra_count = 8;
         constexpr int slot_offsets[2] = { 0, 1024 };
         constexpr int max_games = 8;
+
+#ifdef SB_DEV
+        // Dev ROM save check (save_write()): true until the first write after save_init() fell back to defaults
+        // or converted an old save. That write's other copy is empty (or the old format), so only the copy just
+        // written is checked. Set again by every save_init() that starts a new save (also Presets > New save).
+        bool g_dev_first_write = true;
+#endif
 
         struct high_score
         {
@@ -185,14 +197,30 @@ namespace sb
         if(valid0 && (! valid1 || slots[0].sequence >= slots[1].sequence))
         {
             g_data = slots[0];
+#ifdef SB_DEV
+            if(! valid1)
+            {
+                BN_LOG("CHECK WARN save slot1 invalid, using slot0");
+            }
+#endif
             return;
         }
 
         if(valid1)
         {
             g_data = slots[1];
+#ifdef SB_DEV
+            if(! valid0)
+            {
+                BN_LOG("CHECK WARN save slot0 invalid, using slot1");
+            }
+#endif
             return;
         }
+
+#ifdef SB_DEV
+        g_dev_first_write = true;       // a new or converted save: the next write has no other copy to check
+#endif
 
         // An older save? Convert it.
         save_data_v3 v3_slots[2];
@@ -258,6 +286,52 @@ namespace sb
         ++g_data.sequence;
         g_data.checksum = checksum_of(&g_data, int(sizeof(save_data) - sizeof(unsigned)));
         bn::sram::write_offset(g_data, slot_offsets[g_data.sequence & 1]);
+
+#ifdef SB_DEV
+        // Dev ROM: read both copies back. The one just written must be valid and equal to memory; the other one
+        // valid with the sequence before (except on the first write of a new save: it has no other copy).
+        bool ok = true;
+        save_data back;
+
+        for(int copy = 0; copy < 2; ++copy)
+        {
+            bool written = copy == (g_data.sequence & 1);
+            bn::sram::read_offset(back, slot_offsets[copy]);
+            const char* why = nullptr;
+
+            if(! valid(back, save_tag[7], save_tag[7]))
+            {
+                why = "tag/checksum/fields invalid";
+            }
+            else if(written)
+            {
+                const unsigned char* a = reinterpret_cast<const unsigned char*>(&back);
+                const unsigned char* b = reinterpret_cast<const unsigned char*>(&g_data);
+
+                for(int i = 0; i < int(sizeof(save_data)) && ! why; ++i)
+                {
+                    if(a[i] != b[i])
+                    {
+                        why = "differs from memory";
+                    }
+                }
+            }
+            else if(! written && back.sequence != g_data.sequence - 1)
+            {
+                why = "sequence not the one before";
+            }
+
+            if(why && (written || ! g_dev_first_write))
+            {
+                BN_LOG("CHECK FAIL save slot", copy, " ", why, " (sequence ", back.sequence, ", expected ",
+                       written ? g_data.sequence : g_data.sequence - 1, ")");
+                ok = false;
+            }
+        }
+
+        g_dev_first_write = false;
+        SB_EV("save ", ok ? "ok" : "fail");
+#endif
     }
 
     int best_score(int game)
@@ -272,7 +346,9 @@ namespace sb
 
     bool submit_score(int game, int score, int character)
     {
-        return submit(g_data.best[game], score, character);
+        bool beaten = submit(g_data.best[game], score, character);
+        SB_DEV_ONLY(if(beaten) { SB_EV("record best ", game, " ", score, " ", character_name(character)); })
+        return beaten;
     }
 
     int extra_score(int slot)
@@ -287,7 +363,9 @@ namespace sb
 
     bool submit_extra(int slot, int score, int character)
     {
-        return submit(g_data.extra[slot], score, character);
+        bool beaten = submit(g_data.extra[slot], score, character);
+        SB_DEV_ONLY(if(beaten) { SB_EV("record extra ", slot, " ", score, " ", character_name(character)); })
+        return beaten;
     }
 
     void set_extra_score(int slot, int score)
@@ -441,3 +519,76 @@ namespace sb
         }
     }
 }
+
+#ifdef SB_DEV
+namespace sb
+{
+    // Dev ROM snapshots (sb_save.h). SRAM is copied through a small buffer, so no 2 KB block sits on the stack.
+    namespace
+    {
+        struct dev_chunk
+        {
+            unsigned char bytes[64];
+        };
+
+        static_assert(dev_main_save_size % sizeof(dev_chunk) == 0);
+
+        unsigned dev_hash(unsigned sum, const dev_chunk& chunk)
+        {
+            for(unsigned char byte : chunk.bytes)
+            {
+                sum = (sum << 5) + sum + byte;
+            }
+
+            return sum;
+        }
+    }
+
+    unsigned dev_copy_main_save_to(int sram_offset)
+    {
+        unsigned sum = 0x1234567;
+
+        for(int at = 0; at < dev_main_save_size; at += int(sizeof(dev_chunk)))
+        {
+            dev_chunk chunk;
+            bn::sram::read_offset(chunk, at);
+            bn::sram::write_offset(chunk, sram_offset + at);
+            sum = dev_hash(sum, chunk);
+        }
+
+        return sum;
+    }
+
+    unsigned dev_sram_checksum(int sram_offset)
+    {
+        unsigned sum = 0x1234567;
+
+        for(int at = 0; at < dev_main_save_size; at += int(sizeof(dev_chunk)))
+        {
+            dev_chunk chunk;
+            bn::sram::read_offset(chunk, sram_offset + at);
+            sum = dev_hash(sum, chunk);
+        }
+
+        return sum;
+    }
+
+    void dev_restore_main_save_from(int sram_offset)
+    {
+        for(int at = 0; at < dev_main_save_size; at += int(sizeof(dev_chunk)))
+        {
+            dev_chunk chunk;
+            bn::sram::read_offset(chunk, sram_offset + at);
+            bn::sram::write_offset(chunk, at);
+        }
+
+        save_init();
+    }
+
+    void dev_new_save()
+    {
+        bn::sram::set_bytes(0xFF, dev_main_save_size, 0);
+        save_init();
+    }
+}
+#endif

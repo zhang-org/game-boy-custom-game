@@ -74,4 +74,16 @@ namespace sb::progress
 #endif
 }
 
+#ifdef SB_DEV
+namespace sb::progress
+{
+    // ---- Dev ROM only (sb_dev.cpp: progress page, presets, scenarios). Each one saves. ----
+    // Clears every ornament tier, story flag, present and snowman outfit (slots 21 and 22 to 0).
+    void dev_clear();
+    void dev_set_intro_seen(bool seen);
+    void dev_set_ending_seen(bool seen);
+    void dev_set_present_found(int index, bool found);
+}
+#endif
+
 #endif

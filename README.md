@@ -65,6 +65,16 @@ The first build compiles Butano and takes a minute or two; after that it takes a
 ## Testing without watching the screen (optional, Mac)
 `gba/tools/harness/` has a headless mGBA test runner that presses buttons from a script and saves screenshots. See the comments in `harness.c` and `build_harness.sh`. `route.py` prints the button presses to walk to any doormat or cell on the town map. Test switches (jump straight into a game, pre-fill ornaments, play the ending, autopilots, resource logging) are listed in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md) §10.
 
+## Testing with the dev ROM
+`./build.sh dev -r` (Windows: `.\build.ps1 -Dev -Run`) builds and opens `gba/snowberry_dev.gba`. It's the same game plus a **dev menu** (L+R+Start on the title, or Start > Dev on the map):
+- set any progress, or apply a preset;
+- jump to a scenario (a handover at any door, the last Gold, the ice puzzle, after the ending...);
+- save snapshots;
+- a test checklist;
+- prototype **variants** to compare (for example Jingle Flap gravity A/B/C: play both and tell Claude which one to keep).
+
+It has its own save file, so your real save is safe. `./build.sh dev -s <scenario>` (Windows: `.\build.ps1 -Dev -Scenario <name>`) boots straight into a scenario, played as Billy unless you add `-p <name>` (`-Player <name>`). Extra test flags for one build: `./build.sh dev -u "-DSB_TEST_PRESENTS=3"` (`-UserFlags "..."`). Details: [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md) §11. The gift ROM (`snowberry.gba`) contains none of the dev code.
+
 ---
 
 # Chromatic mini games (Game Boy Color prototypes)
