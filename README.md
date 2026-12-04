@@ -75,6 +75,8 @@ The first build compiles Butano and takes a minute or two; after that it takes a
 
 It has its own save file, so your real save is safe. `./build.sh dev -s <scenario>` (Windows: `.\build.ps1 -Dev -Scenario <name>`) boots straight into a scenario, played as Billy unless you add `-p <name>` (`-Player <name>`). Extra test flags for one build: `./build.sh dev -u "-DSB_TEST_PRESENTS=3"` (`-UserFlags "..."`). Details: [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md) §11. The gift ROM (`snowberry.gba`) contains none of the dev code.
 
+**Keeping both ROMs in step:** both come from the same code, but each build only remakes its own ROM. `./build.sh all` (Windows: `.\build.ps1 -All`) builds the gift ROM and the dev ROM together; use it before asking for a playtest or merging. GitHub also builds both on every PR that touches `gba/` (the **GBA build** check) and attaches the two ROMs to the run, so a PR can be played without building it.
+
 ---
 
 # Chromatic mini games (Game Boy Color prototypes)
