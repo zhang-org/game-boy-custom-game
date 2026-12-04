@@ -40,6 +40,22 @@
 #include "sb_text.h"
 #include "sb_ui.h"
 #include "sb_world_layout.h"
+#include "sb_devlog.h"
+
+#ifdef SB_DEV
+    #include "bn_core.h"
+    #include "bn_sprite_items_world_markers.h"
+    #include "sb_dev.h"
+
+    // Butano's keypad replay (src/bn_keypad_manager.h, not a public header): bn::core::init() takes "keypad
+    // commands" (two characters per frame) and the keypad reads them instead of the buttons until they run out.
+    // The dev ROM's auto tour feeds its own buttons through it, a frame at a time (see "auto tour" below), so it
+    // drives every screen (text boxes, menus, the games) without changing them.
+    namespace bn::keypad_manager
+    {
+        void init(const string_view& commands);
+    }
+#endif
 
 namespace sb
 {
@@ -239,7 +255,10 @@ namespace sb
             PLAY,               // play game `next_arg`
             CHANGE_CHARACTER,
             ORNAMENTS,          // the ornament screen, cursor on game `next_arg`
-            ENDING              // the big ending (see start_ending())
+            ENDING,             // the big ending (see start_ending())
+#ifdef SB_DEV
+            DEV,                // dev ROM: the dev menu (Start > Dev)
+#endif
         };
 
         // The earned (or, with `awarded`, the handed-over) tiers of every game, 2 bits per game.
@@ -275,21 +294,38 @@ namespace sb
             switch(next)
             {
             case action::PLAY:
+                SB_SCENE_BEGIN(devlog::game_scene_name(arg));
                 game(arg).run();
                 panel_clear();
+                SB_SCENE_END();
                 break;
 
             case action::CHANGE_CHARACTER:
+                SB_SCENE_BEGIN("charselect");
                 character_select_scene(true);
+                SB_SCENE_END();
                 break;
 
             case action::ORNAMENTS:
+                SB_SCENE_BEGIN("ornaments");
                 show_ornament_screen(arg);
+                SB_SCENE_END();
                 break;
 
             case action::ENDING:
+                SB_SCENE_BEGIN("ending");
                 play_ending(progress::presents_found_count() == progress::PRESENT_COUNT);
+                SB_SCENE_END();
                 break;
+
+#ifdef SB_DEV
+            case action::DEV:
+                // (open_menu() logs "EV scene devmenu" itself; the scene_begin() is for the leak check.)
+                SB_SCENE_BEGIN("devmenu");
+                dev::open_menu(true);
+                SB_SCENE_END();
+                break;
+#endif
 
             default:
                 return;
@@ -652,12 +688,386 @@ namespace sb
             sfx(bn::sound_items::sfx_back);
             panel_clear();
         }
+
+#ifdef SB_DEV
+        // ============================================================================================ dev ROM
+        // Everything below (to the matching #endif) exists only in snowberry_dev.gba.
+
+        // ---- scenarios (sb_dev.h): sb_dev.cpp has set the state; the map puts the player in place and plays it.
+        dev::scenario g_dev_scenario = dev::scenario::NONE;     // the one being played (until its key moment)
+        int g_dev_handovers = 0;                                // ornaments hung since it started
+
+        // "scenario_<name>" for SB_SHOT.
+        bn::string<32> scenario_shot_name(dev::scenario s, const char* suffix = "")
+        {
+            bn::string<32> name("scenario_");
+            name.append(dev::scenario_name(s));
+            name.append(suffix);
+            return name;
+        }
+
+        bool find_doormat(int game_id, int& x, int& y)
+        {
+            for(int cy = 0; cy < world_rows; ++cy)
+            {
+                for(int cx = 0; cx < world_columns; ++cx)
+                {
+                    if(world_layout[cy][cx] == '1' + game_id)
+                    {
+                        x = cx;
+                        y = cy;
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        void find_start_cell(int& x, int& y)
+        {
+            for(int cy = 0; cy < world_rows; ++cy)
+            {
+                for(int cx = 0; cx < world_columns; ++cx)
+                {
+                    if(world_layout[cy][cx] == 'P')
+                    {
+                        x = cx;
+                        y = cy;
+                    }
+                }
+            }
+        }
+
+        // Where a scenario starts (g_cell_x, g_cell_y, g_dir), set before the map builds itself.
+        void place_for_scenario(dev::scenario s)
+        {
+            using dev::scenario;
+            int x = -1, y = -1, d = DIR_DOWN;
+            int game_id = dev::scenario_game(s);
+            int present = dev::scenario_present(s);
+
+            if(game_id >= 0)
+            {
+                // On the game's doormat, facing out: just like coming back from that game.
+                find_doormat(game_id, x, y);
+            }
+            else if(s == scenario::ICE && present >= 0)
+            {
+                // On the shore straight above the present on the ice, facing it: DOWN slides onto it.
+                x = world_present_spots[present].x;
+                y = world_present_spots[present].y;
+
+                while(y > 0 && (layout_at(x, y) == '~' || layout_at(x, y) == 'o'))
+                {
+                    --y;
+                }
+            }
+            else if(present >= 0)
+            {
+                // Next to the present, facing it (one step or A collects it).
+                constexpr int dirs[4] = { DIR_RIGHT, DIR_LEFT, DIR_DOWN, DIR_UP };
+                int px = world_present_spots[present].x;
+                int py = world_present_spots[present].y;
+
+                for(int from : dirs)
+                {
+                    int nx = px + (from == DIR_LEFT ? -1 : from == DIR_RIGHT ? 1 : 0);
+                    int ny = py + (from == DIR_UP ? -1 : from == DIR_DOWN ? 1 : 0);
+                    char c = layout_at(nx, ny);
+
+                    if(! solid_tile(c) && c != '~' && c != 'N')
+                    {
+                        x = nx;
+                        y = ny;
+                        d = direction_towards(nx, ny, px, py);
+                        break;
+                    }
+                }
+            }
+            else if(s == scenario::POST_ENDING || s == scenario::POST_ENDING_GOLD)
+            {
+                x = world_tree_front.x;
+                y = world_tree_front.y;
+                d = DIR_UP;
+            }
+
+            if(x < 0)
+            {
+                find_start_cell(x, y);      // intro, adam, charly, tour: where a new save starts
+            }
+
+            g_cell_x = x;
+            g_cell_y = y;
+            g_dir = d;
+
+            // The guides' "!" starts afresh, as after power-on (the scenario replaced the progress). "Medium just
+            // opened": they last talked before that Bronze, so they have the "Medium is open" hint, as in play.
+            g_hint_key = -1;
+            g_hint_game = -1;
+
+            if(s == scenario::MEDIUM_OPENED && game_id >= 0)
+            {
+                g_hint_key = progress_key() & ~(3 << (game_id * 2));
+            }
+
+            g_dev_scenario = s;
+            g_dev_handovers = 0;
+            SB_EV("dev scenario ", dev::scenario_name(s), " at ", x, ",", y);
+        }
+
+        // ---- the auto tour (SCENARIO=tour): walks to every door, enters each game and leaves it, opens every
+        // Start menu screen and the ornament screen at the tree, slides on the ice. It presses the buttons itself:
+        // a Butano update callback (runs inside every bn::core::update(), before the keypad is read) writes one
+        // frame of keypad commands (bn::keypad_manager::init above) per frame, so it reaches every screen.
+        // Who decides the buttons, first match wins:
+        //   1. a queued key script (Start menu, entering a game, ...), which may also log SB_SHOT lines;
+        //   2. the map loop (tour_tick in world_map_scene(): walking with a BFS, starting the scripts);
+        //   3. otherwise (a text box, a game's intro, any other screen): B every 8 frames, which closes text boxes,
+        //      cancels menus and leaves every game's intro and screen back to the map.
+        namespace tour
+        {
+            enum kind { GAME, HIGH_SCORES, ORNAMENTS, CHARACTER, DEVMENU, TREE, ICE };
+
+            struct step_def
+            {
+                kind what;
+                int arg;
+                const char* name;
+                const char* shot;
+            };
+
+            constexpr step_def steps[] = {
+                { GAME, 0, "game0", "tour_game0" },
+                { GAME, 1, "game1", "tour_game1" },
+                { GAME, 2, "game2", "tour_game2" },
+                { GAME, 3, "game3", "tour_game3" },
+                { GAME, 4, "game4", "tour_game4" },
+                { GAME, 5, "game5", "tour_game5" },
+                { GAME, 6, "game6", "tour_game6" },
+                { HIGH_SCORES, 0, "high_scores", "tour_high_scores" },
+                { ORNAMENTS, 0, "start_ornaments", "tour_ornaments" },
+                { CHARACTER, 0, "character", "tour_character" },
+                { DEVMENU, 0, "devmenu", "tour_devmenu" },
+                { TREE, 0, "tree", "tour_tree" },
+                { ICE, 0, "ice", "tour_ice" },
+            };
+
+            constexpr int STEP_COUNT = int(sizeof(steps) / sizeof(steps[0]));
+            constexpr int LEG_FRAMES = 1200;        // a walk (or an in-map step) longer than this is stuck
+            constexpr int AWAY_FRAMES = 3600;       // off the map (a game, a screen) longer than this is stuck
+            constexpr int KEY_FRAMES = 2048;        // frames of keypad commands per bn::keypad_manager::init()
+
+            enum phase { START, WALK, QUEUED, AWAY, SLIDE };
+
+            struct key_step
+            {
+                unsigned short keys;
+                unsigned short frames;
+                const char* shot;
+            };
+
+            struct state
+            {
+                bool active = false;
+                int step = 0;
+                phase now = START;
+                int frame = 0;
+                int leg_start = 0;
+                int last_map_tick = 0;
+                bool away_warned = false;
+                int map_builds = 0;
+                int builds_at_action = 0;
+                int stuck = 0;
+                int done_steps = 0;
+                int target_x = 0, target_y = 0;
+                bool slid = false;
+                unsigned map_keys = 0;
+                bool map_keys_set = false;
+                key_step queue[16];
+                int queue_length = 0;
+                int queue_pos = 0;
+                int queue_left = 0;
+            };
+
+            state g;
+            BN_DATA_EWRAM_BSS char key_buffer[KEY_FRAMES * 2];
+            int key_pos = KEY_FRAMES;           // (init at the first frame)
+            BN_DATA_EWRAM_BSS unsigned char dist[world_columns * world_rows];   // BFS steps to the target
+
+            constexpr unsigned KEY_A = unsigned(bn::keypad::key_type::A);
+            constexpr unsigned KEY_B = unsigned(bn::keypad::key_type::B);
+            constexpr unsigned KEY_START = unsigned(bn::keypad::key_type::START);
+            constexpr unsigned KEY_RIGHT = unsigned(bn::keypad::key_type::RIGHT);
+            constexpr unsigned KEY_LEFT = unsigned(bn::keypad::key_type::LEFT);
+            constexpr unsigned KEY_UP = unsigned(bn::keypad::key_type::UP);
+            constexpr unsigned KEY_DOWN = unsigned(bn::keypad::key_type::DOWN);
+
+            unsigned dir_key(int d)
+            {
+                return d == DIR_LEFT ? KEY_LEFT : d == DIR_RIGHT ? KEY_RIGHT : d == DIR_UP ? KEY_UP : KEY_DOWN;
+            }
+
+            // The buttons for the keypad update of this bn::core::update().
+            void write_keys(unsigned keys)
+            {
+                // A new init() forgets the held keys (one frame could see a "pressed" again), so do it while
+                // nothing is held if there is room left.
+                if(key_pos >= KEY_FRAMES || (key_pos >= KEY_FRAMES - 256 && keys == 0))
+                {
+                    for(char& c : key_buffer)
+                    {
+                        c = '0';
+                    }
+
+                    bn::keypad_manager::init(bn::string_view(key_buffer, KEY_FRAMES * 2));
+                    key_pos = 0;
+                }
+
+                key_buffer[key_pos * 2] = char('0' + (keys & 31));
+                key_buffer[key_pos * 2 + 1] = char('0' + ((keys >> 5) & 31));
+                ++key_pos;
+            }
+
+            void push(unsigned keys, int frames, const char* shot = nullptr)
+            {
+                if(g.queue_length < int(sizeof(g.queue) / sizeof(g.queue[0])))
+                {
+                    g.queue[g.queue_length++] = { static_cast<unsigned short>(keys),
+                                                  static_cast<unsigned short>(frames), shot };
+                }
+            }
+
+            void new_queue()
+            {
+                g.queue_length = 0;
+                g.queue_pos = 0;
+                g.queue_left = 0;
+            }
+
+            void run_queue()
+            {
+                g.queue_pos = 0;
+                g.queue_left = g.queue_length > 0 ? g.queue[0].frames : 0;
+            }
+
+            bool queue_running()
+            {
+                return g.queue_pos < g.queue_length;
+            }
+
+            void frame()
+            {
+                if(! g.active)
+                {
+                    return;
+                }
+
+                ++g.frame;
+                unsigned keys = 0;
+
+                if(queue_running())
+                {
+                    key_step& k = g.queue[g.queue_pos];
+
+                    if(k.shot && g.queue_left == k.frames)
+                    {
+                        SB_SHOT(k.shot);
+                    }
+
+                    keys = k.keys;
+                    g.map_keys_set = false;
+
+                    if(--g.queue_left <= 0)
+                    {
+                        ++g.queue_pos;
+                        g.queue_left = queue_running() ? g.queue[g.queue_pos].frames : 0;
+                    }
+                }
+                else if(g.map_keys_set)
+                {
+                    keys = g.map_keys;
+                    g.map_keys_set = false;
+                }
+                else if(g.frame % 8 == 0)
+                {
+                    keys = KEY_B;
+                }
+
+                if(! g.away_warned && g.frame - g.last_map_tick > AWAY_FRAMES)
+                {
+                    g.away_warned = true;
+                    ++g.stuck;
+                    BN_LOG("CHECK FAIL tour stuck ", g.step < STEP_COUNT ? steps[g.step].name : "end",
+                           " away from the map for ", AWAY_FRAMES, " frames (scene ", devlog::current_scene(), ")");
+                }
+
+                write_keys(keys);
+            }
+
+            void start()
+            {
+                g = state();
+                g.active = true;
+                key_pos = KEY_FRAMES;
+                bn::core::set_update_callback(frame);
+                SB_EV("dev tour start, ", STEP_COUNT, " steps");
+                SB_EV("dev tour step 0 ", steps[0].name);
+            }
+
+            void stop()
+            {
+                g.active = false;
+                bn::core::set_update_callback(nullptr);
+                bn::keypad_manager::init(bn::string_view());        // the real buttons again
+            }
+
+            void next_step(bool ok)
+            {
+                g.done_steps += ok;
+                ++g.step;
+                g.now = START;
+                g.leg_start = g.frame;
+                g.slid = false;
+
+                if(g.step < STEP_COUNT)
+                {
+                    SB_EV("dev tour step ", g.step, " ", steps[g.step].name);
+                }
+            }
+
+            void fail(const char* why)
+            {
+                ++g.stuck;
+                BN_LOG("CHECK FAIL tour stuck ", steps[g.step].name, " ", why);
+                next_step(false);
+            }
+        }
+#endif
     }
 
     void world_map_scene()
     {
         action next = action::NONE;
         int next_arg = 0;
+
+#ifdef SB_DEV
+        // A scenario picked in the dev menu (or compiled in with SCENARIO=<name>): its state is set, put the
+        // player in place; the map then plays it the normal way (intro, handover, ending ...).
+        dev::scenario dev_started = dev::take_pending_scenario();
+
+        if(dev_started != dev::scenario::NONE)
+        {
+            place_for_scenario(dev_started);
+
+            if(dev_started == dev::scenario::TOUR)
+            {
+                tour::start();
+            }
+        }
+
+        ++tour::g.map_builds;
+#endif
 
         if(g_cell_x < 0)
         {
@@ -1083,6 +1493,33 @@ namespace sb
                 {
                     n.sprite.set_z_order(z_for(n.sprite, 0));
                 }
+
+#ifdef SB_DEV
+                // Dev ROM: the player against everyone, the animals too, and the guides (who walk in scenes)
+                // against the townsfolk. "CHECK FAIL draw_order ..." for a pair drawn the wrong way round.
+                const char* player_name = character_name(player_character());
+
+                for(const npc& n : npcs)
+                {
+                    devlog::check_draw_order(player_name, player, character_name(n.character), n.sprite);
+
+                    if(n.spot >= world_npc_spot_count)
+                    {
+                        for(const npc& other : npcs)
+                        {
+                            if(&other != &n)
+                            {
+                                devlog::check_draw_order(character_name(n.character), n.sprite,
+                                                         character_name(other.character), other.sprite);
+                            }
+                        }
+                    }
+                }
+
+                devlog::check_draw_order(player_name, player, "horse", horse);
+                devlog::check_draw_order(player_name, player, "reindeer_a", reindeer_a);
+                devlog::check_draw_order(player_name, player, "reindeer_b", reindeer_b);
+#endif
             };
 
             // How far a scene moved the camera since the last frame (pan_camera()): the snowflakes are on the
@@ -1411,6 +1848,13 @@ namespace sb
                 }
 
                 idle(8);
+#ifdef SB_DEV
+                if(g_dev_scenario == dev::scenario::INTRO)
+                {
+                    SB_SHOT("scenario_intro");      // (taken on the first speech box's frame)
+                    g_dev_scenario = dev::scenario::NONE;
+                }
+#endif
                 tell_intro();
                 guides_go_home();
                 face_player(DIR_DOWN);
@@ -1520,6 +1964,16 @@ namespace sb
                     hang_ornaments();
                     prize.set_visible(false);       // (the one hanging on the tree takes over)
                     sfx(bn::sound_items::sfx_confirm);
+#ifdef SB_DEV
+                    // A handover scenario's key moment: the ornament is on the tree (and on screen).
+                    ++g_dev_handovers;
+
+                    if(g_dev_scenario != dev::scenario::NONE)
+                    {
+                        SB_SHOT(scenario_shot_name(g_dev_scenario, g_dev_scenario == dev::scenario::LAST_GOLD ?
+                                                                    "_handover" : ""));
+                    }
+#endif
 
                     if(pan)
                     {
@@ -2142,6 +2596,435 @@ namespace sb
                 }
             };
 
+#ifdef SB_DEV
+            // --- dev ROM: the map overlay (dev menu > Debug > overlay, or -DSB_DEV_OVERLAY). Pooled 8x8 marker
+            // sprites (world_markers: the shared world palette, so no palette of its own) on the cells around
+            // you, refreshed when you step onto a new cell: doormats, the townsfolk / guide / present spots, solid
+            // cells close by, and the corners of the occlusion boxes (world_objects: the base line a person must
+            // be below to be drawn in front). Same sort layer as the "!" bubbles (BG priority 1, z -1).
+#ifdef SB_DEV_OVERLAY
+            const bool overlay_on = true;
+#else
+            const bool overlay_on = dev::map_overlay_enabled();
+#endif
+            constexpr int OVERLAY_MAX = 32;
+            constexpr int MARK_SOLID = 0, MARK_DOOR = 1, MARK_NPC = 2, MARK_GUIDE = 3, MARK_PRESENT = 4,
+                          MARK_CORNER = 5;
+            bn::vector<bn::sprite_ptr, OVERLAY_MAX> overlay;
+            int overlay_x = -1, overlay_y = -1;
+            bool overlay_logged = false;
+
+            auto refresh_overlay = [&]() {
+                if(! overlay_on || (cell_x == overlay_x && cell_y == overlay_y))
+                {
+                    return;
+                }
+
+                overlay_x = cell_x;
+                overlay_y = cell_y;
+                int used = 0;
+
+                // (x, y): the marker's centre in map pixels (0..511).
+                auto mark = [&](int x, int y, int frame, bool flip) {
+                    if(used >= OVERLAY_MAX)
+                    {
+                        return;
+                    }
+
+                    if(used < overlay.size())
+                    {
+                        bn::sprite_ptr& sprite = overlay[used];
+                        sprite.set_tiles(bn::sprite_items::world_markers.tiles_item(), frame);
+                        sprite.set_position(x - HALF_MAP, y - HALF_MAP);
+                        sprite.set_visible(true);
+                        sprite.set_horizontal_flip(flip);
+                    }
+                    else
+                    {
+                        bn::sprite_ptr sprite = bn::sprite_items::world_markers.create_sprite(x - HALF_MAP, y - HALF_MAP, frame);
+                        sprite.set_camera(camera);
+                        sprite.set_bg_priority(1);
+                        sprite.set_z_order(-1);
+                        sprite.set_horizontal_flip(flip);
+                        overlay.push_back(sprite);
+                    }
+
+                    ++used;
+                };
+
+                int x0 = cell_x - 7, x1 = cell_x + 7, y0 = cell_y - 5, y1 = cell_y + 4;      // about one screen
+                auto in_view = [&](int x, int y) { return x >= x0 && x <= x1 && y >= y0 && y <= y1; };
+                auto mark_cell = [&](int x, int y, int frame) { mark(x * CELL + CELL / 2, y * CELL + CELL / 2, frame, false); };
+
+                for(int y = y0; y <= y1; ++y)
+                {
+                    for(int x = x0; x <= x1; ++x)
+                    {
+                        if(place_at(x, y) >= 0)
+                        {
+                            mark_cell(x, y, MARK_DOOR);
+                        }
+                    }
+                }
+
+                for(const world_cell& spot : world_guide_spots)
+                {
+                    if(in_view(spot.x, spot.y))
+                    {
+                        mark_cell(spot.x, spot.y, MARK_GUIDE);
+                    }
+                }
+
+                for(const world_npc_spot& spot : world_npc_spots)
+                {
+                    if(in_view(spot.x, spot.y))
+                    {
+                        mark_cell(spot.x, spot.y, MARK_NPC);
+                    }
+                }
+
+                for(const world_cell& spot : world_present_spots)
+                {
+                    if(in_view(spot.x, spot.y))
+                    {
+                        mark_cell(spot.x, spot.y, MARK_PRESENT);
+                    }
+                }
+
+                // Solid cells, nearest first (rings 1..2 around you).
+                for(int r = 1; r <= 2; ++r)
+                {
+                    for(int y = cell_y - r; y <= cell_y + r; ++y)
+                    {
+                        for(int x = cell_x - r; x <= cell_x + r; ++x)
+                        {
+                            if(bn::max(bn::abs(x - cell_x), bn::abs(y - cell_y)) == r && solid_tile(layout_at(x, y)))
+                            {
+                                mark_cell(x, y, MARK_SOLID);
+                            }
+                        }
+                    }
+                }
+
+                // Occlusion boxes: an L at each end of the base line.
+                for(const world_object& o : world_objects)
+                {
+                    if(o.x1 >= x0 * CELL && o.x0 < (x1 + 1) * CELL && o.base >= y0 * CELL && o.base < (y1 + 1) * CELL)
+                    {
+                        mark(o.x0 + 4, o.base - 4, MARK_CORNER, false);
+                        mark(o.x1 - 3, o.base - 4, MARK_CORNER, true);
+                    }
+                }
+
+                for(int i = used; i < overlay.size(); ++i)
+                {
+                    overlay[i].set_visible(false);
+                }
+
+                if(! overlay_logged)
+                {
+                    overlay_logged = true;
+                    SB_EV("dev overlay on, ", used, " markers");
+                }
+            };
+
+            // --- dev ROM: the auto tour's map side (see "auto tour" above): runs once per frame of the map loop,
+            // just before its update(), and says which buttons the next frame has.
+            auto tour_walkable = [&](int x, int y) {
+                return ! blocked(x, y) && layout_at(x, y) != '~' && present_at(x, y) < 0;
+            };
+
+            // Steps from every cell to (tx, ty) over tour_walkable cells (255 = no way).
+            auto tour_plan = [&](int tx, int ty) {
+                constexpr int cells = world_columns * world_rows;
+                short queue[cells];
+                int head = 0, tail = 0;
+
+                for(unsigned char& d : tour::dist)
+                {
+                    d = 255;
+                }
+
+                tour::dist[ty * world_columns + tx] = 0;
+                queue[tail++] = short(ty * world_columns + tx);
+
+                while(head < tail)
+                {
+                    int cell = queue[head++];
+                    int x = cell % world_columns;
+                    int y = cell / world_columns;
+
+                    for(int d = 0; d < 4; ++d)
+                    {
+                        int nx = x + (d == DIR_LEFT ? -1 : d == DIR_RIGHT ? 1 : 0);
+                        int ny = y + (d == DIR_UP ? -1 : d == DIR_DOWN ? 1 : 0);
+
+                        if(nx < 0 || ny < 0 || nx >= world_columns || ny >= world_rows)
+                        {
+                            continue;
+                        }
+
+                        int next_cell = ny * world_columns + nx;
+
+                        if(tour::dist[next_cell] == 255 && tour_walkable(nx, ny))
+                        {
+                            tour::dist[next_cell] = static_cast<unsigned char>(bn::min(254, tour::dist[cell] + 1));
+                            queue[tail++] = short(next_cell);
+                        }
+                    }
+                }
+            };
+
+            auto tour_tick = [&]() {
+                using namespace tour;
+
+                if(! g.active)
+                {
+                    return;
+                }
+
+                g.last_map_tick = g.frame;
+                g.away_warned = false;
+
+                if(queue_running())
+                {
+                    return;         // the key script has the buttons
+                }
+
+                if(g.step >= STEP_COUNT)
+                {
+                    SB_EV("dev tour summary: ", g.done_steps, "/", STEP_COUNT, " steps ok, ", g.stuck, " stuck, ",
+                          g.frame, " frames, ", g.map_builds, " map builds");
+                    SB_SHOT("tour_done");
+                    SB_EV("dev tour done");
+                    stop();
+                    return;
+                }
+
+                const step_def& s = steps[g.step];
+                auto say_key = [&](unsigned keys) {
+                    g.map_keys = keys;
+                    g.map_keys_set = true;
+                };
+
+                if(g.now == AWAY)
+                {
+                    // The script took us off the map (a game, a screen): this is the first frame back.
+                    if(g.map_builds == g.builds_at_action)
+                    {
+                        fail("never left the map");
+                    }
+                    else
+                    {
+                        SB_EV("dev tour step ", g.step, " ", s.name, " back on the map");
+                        next_step(true);
+                    }
+
+                    return;
+                }
+
+                if(g.now == QUEUED)
+                {
+                    next_step(true);        // an in-map script (high scores) has finished
+                    return;
+                }
+
+                if(g.frame - g.leg_start > LEG_FRAMES)
+                {
+                    fail(g.now == SLIDE ? "sliding" : "walking");
+                    return;
+                }
+
+                if(g.now == SLIDE)
+                {
+                    if(sliding && ! g.slid)
+                    {
+                        g.slid = true;
+                        SB_SHOT(s.shot);
+                    }
+                    else if(! sliding && move_left == 0)
+                    {
+                        bool found = progress::present_found(dev::scenario_present(dev::scenario::ICE));
+                        SB_EV("dev tour step ", g.step, " ", s.name, " slid to ", cell_x, ",", cell_y,
+                              found ? ", ice present found" : ", ice present NOT found");
+                        SB_CHECK(g.slid, "tour ice no slide");
+
+                        if(g.slid)
+                        {
+                            dev::checklist_tick(dev::CHECK_ICE);
+                        }
+
+                        if(found)
+                        {
+                            dev::checklist_tick(dev::CHECK_PRESENT_FIRST + dev::scenario_present(dev::scenario::ICE));
+                        }
+
+                        next_step(g.slid);
+                    }
+
+                    say_key(0);
+                    return;
+                }
+
+                if(move_left > 0 || sliding)
+                {
+                    say_key(sliding ? 0 : KEY_B | dir_key(dir));      // keep running
+                    return;
+                }
+
+                auto start_away = [&]() {
+                    run_queue();
+                    g.now = AWAY;
+                    g.builds_at_action = g.map_builds;
+                };
+
+                // Screens from the Start menu (items: Ornaments, Change character, High scores, Dev, Close).
+                auto start_menu = [&](int item) {
+                    new_queue();
+                    push(KEY_START, 1);
+                    push(0, 24);
+
+                    for(int i = 0; i < item; ++i)
+                    {
+                        push(KEY_DOWN, 1);
+                        push(0, 8);
+                    }
+
+                    push(KEY_A, 1);
+                };
+
+                switch(s.what)
+                {
+                case HIGH_SCORES:
+                    start_menu(2);
+                    push(0, 40);
+                    push(0, 1, s.shot);
+                    push(0, 10);
+                    push(KEY_A, 1);
+                    push(0, 20);
+                    run_queue();
+                    g.now = QUEUED;
+                    dev::checklist_tick(dev::CHECK_HIGH_SCORES);
+                    return;
+
+                case ORNAMENTS:
+                case CHARACTER:
+                case DEVMENU:
+                    start_menu(s.what == ORNAMENTS ? 0 : s.what == CHARACTER ? 1 : 3);
+                    push(0, 110);
+                    push(0, 1, s.shot);
+                    push(0, 10);
+                    push(KEY_B, 1);
+                    push(0, 30);
+                    start_away();
+                    return;
+
+                default:
+                    break;
+                }
+
+                // Walks: to a doormat, the tree, the pond's shore.
+                if(g.now == START)
+                {
+                    if(s.what == GAME)
+                    {
+                        find_doormat(s.arg, g.target_x, g.target_y);
+                    }
+                    else if(s.what == TREE)
+                    {
+                        g.target_x = world_tree_front.x;
+                        g.target_y = world_tree_front.y;
+                    }
+                    else
+                    {
+                        // Above the ice present: DOWN slides over it (the present is picked up on the way).
+                        int p = dev::scenario_present(dev::scenario::ICE);
+                        g.target_x = world_present_spots[p].x;
+                        g.target_y = world_present_spots[p].y;
+
+                        while(layout_at(g.target_x, g.target_y) == '~' || layout_at(g.target_x, g.target_y) == 'o')
+                        {
+                            --g.target_y;
+                        }
+                    }
+
+                    tour_plan(g.target_x, g.target_y);
+                    g.now = WALK;
+                }
+
+                if(cell_x == g.target_x && cell_y == g.target_y)
+                {
+                    new_queue();
+
+                    if(s.what == GAME)
+                    {
+                        // A on the doormat; the game's intro shows; then B (the default) leaves it.
+                        push(KEY_A, 1);
+                        push(0, 110);
+                        push(0, 1, s.shot);
+                        push(0, 2);
+                        start_away();
+                    }
+                    else if(s.what == TREE)
+                    {
+                        push(KEY_UP, 1);
+                        push(0, 8);
+                        push(KEY_A, 1);
+                        push(0, 110);
+                        push(0, 1, s.shot);
+                        push(0, 10);
+                        push(KEY_B, 1);
+                        push(0, 30);
+                        start_away();
+                        dev::checklist_tick(dev::CHECK_ORNAMENT_SCREEN);
+                    }
+                    else
+                    {
+                        push(KEY_DOWN, 1);
+                        run_queue();
+                        g.now = SLIDE;
+                    }
+
+                    return;
+                }
+
+                int here = tour::dist[cell_y * world_columns + cell_x];
+                int best_dir = -1;
+                constexpr int dirs[4] = { DIR_DOWN, DIR_UP, DIR_LEFT, DIR_RIGHT };
+
+                for(int d : dirs)
+                {
+                    int nx = cell_x + (d == DIR_LEFT ? -1 : d == DIR_RIGHT ? 1 : 0);
+                    int ny = cell_y + (d == DIR_UP ? -1 : d == DIR_DOWN ? 1 : 0);
+
+                    if(nx >= 0 && ny >= 0 && nx < world_columns && ny < world_rows &&
+                       tour::dist[ny * world_columns + nx] < here && tour_walkable(nx, ny))
+                    {
+                        if(best_dir < 0 || d == dir)
+                        {
+                            best_dir = d;       // (straight on if that's as short)
+                        }
+                    }
+                }
+
+                if(best_dir < 0)
+                {
+                    // Not on the plan (someone in the way?): plan again once, else give up on this leg.
+                    tour_plan(g.target_x, g.target_y);
+
+                    if(tour::dist[cell_y * world_columns + cell_x] == 255)
+                    {
+                        fail("no path");
+                    }
+
+                    say_key(0);
+                    return;
+                }
+
+                say_key(KEY_B | dir_key(best_dir));
+            };
+#endif
+
             // Back from a game with a new ornament: the guides are right there when the map fades in (one step
             // away: they walk up to you), unless there's no room around you (then they talk from the tree).
             bool handover = progress::intro_seen() && progress::pending_handover_game() >= 0;
@@ -2190,8 +3073,42 @@ namespace sb
             place_camera();
             animate_animals();
             animate_extras();
+            SB_DEV_ONLY(refresh_overlay();)
             play_music(bn::music_items::map_song);
+            SB_SCENE("map");
             fade_in();
+
+#ifdef SB_DEV
+            // The scenarios that are just a place to stand: their key moment is the map fading in.
+            if(g_dev_scenario != dev::scenario::NONE)
+            {
+                using dev::scenario;
+                scenario s = g_dev_scenario;
+
+                if(s == scenario::LAST_GOLD && progress::ending_seen())
+                {
+                    // Back from the ending: the star is on the tree.
+                    SB_CHECK(ornaments.size() == GAME_COUNT + 1, "scenario lastgold ", ornaments.size(),
+                             " ornaments on the tree after the ending (want ", GAME_COUNT + 1, ")");
+                    SB_EV("dev scenario lastgold done: the ending was seen, star on the tree");
+                    SB_SHOT("scenario_lastgold");
+                    g_dev_scenario = scenario::NONE;
+                }
+                else if(s == scenario::ICE || s == scenario::PRESENT_FIVE || s == scenario::MEDIUM_OPENED ||
+                        s == scenario::POST_ENDING || s == scenario::POST_ENDING_GOLD || s == scenario::AS_ADAM ||
+                        s == scenario::AS_CHARLY || s == scenario::TOUR)
+                {
+                    SB_SHOT(scenario_shot_name(s));
+                    g_dev_scenario = scenario::NONE;
+                }
+                else if(! handover && progress::intro_seen())
+                {
+                    // A handover scenario with nothing to hand over (it can't happen: sb_dev.cpp set one up).
+                    SB_CHECK(false, "scenario ", dev::scenario_name(s), " no handover at the door");
+                    g_dev_scenario = scenario::NONE;
+                }
+            }
+#endif
 
             if(! progress::intro_seen())
             {
@@ -2202,6 +3119,26 @@ namespace sb
                 walk_guides(arrive, false);
                 idle(6);
                 hand_over();
+#ifdef SB_DEV
+                if(g_dev_scenario != dev::scenario::NONE)
+                {
+                    // Several tiers earned in one game ("multi"): only the best one is handed over, once.
+                    dev::scenario s = g_dev_scenario;
+                    int game_id = dev::scenario_game(s);
+                    SB_EV("dev scenario ", dev::scenario_name(s), " handed over ", g_dev_handovers, ", game ", game_id,
+                          " now ", progress::awarded_tier(game_id), "/", progress::earned_tier(game_id));
+                    SB_CHECK(g_dev_handovers == 1, "scenario ", dev::scenario_name(s), " ", g_dev_handovers,
+                             " handovers (want 1)");
+                    SB_CHECK(progress::awarded_tier(game_id) == progress::earned_tier(game_id), "scenario ",
+                             dev::scenario_name(s), " awarded ", progress::awarded_tier(game_id), " earned ",
+                             progress::earned_tier(game_id));
+
+                    if(s != dev::scenario::LAST_GOLD)
+                    {
+                        g_dev_scenario = dev::scenario::NONE;
+                    }
+                }
+#endif
 
                 if(ending_due())
                 {
@@ -2399,7 +3336,12 @@ namespace sb
                         info_hint.clear();
                         shown_place = -2;
                         panel_clear();
+#ifdef SB_DEV
+                        constexpr bn::string_view items[] = { "Ornaments", "Change character", "High scores", "Dev",
+                                                              "Close" };
+#else
                         constexpr bn::string_view items[] = { "Ornaments", "Change character", "High scores", "Close" };
+#endif
                         int choice = menu(15, 1, items, 0, true);
 
                         if(choice == 0)
@@ -2415,6 +3357,12 @@ namespace sb
                         {
                             show_high_scores();
                         }
+#ifdef SB_DEV
+                        else if(choice == 3)
+                        {
+                            next = action::DEV;     // (the map closes first: the dev menu needs the palettes)
+                        }
+#endif
                     }
                 }
 
@@ -2552,6 +3500,10 @@ namespace sb
                     }
                 }
 
+#ifdef SB_DEV
+                refresh_overlay();
+                tour_tick();
+#endif
                 snow.update(-cam_delta.x(), -cam_delta.y());
                 update();
             }
