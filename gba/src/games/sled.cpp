@@ -1470,7 +1470,8 @@ namespace
     bool show_results(sled_game& game)
     {
         int hundredths = game.result_hundredths();
-        sb::award_ornament(sb::GAME_SLED, g_course_choice, hundredths);    // banner first if it earned one
+        // The banner first if it earned an ornament (it plays the jingle: the result box then doesn't).
+        bool banner = sb::award_ornament(sb::GAME_SLED, g_course_choice, hundredths) > 0;
         bool record = sb::submit_extra(SLED_RECORD_SLOT + g_course_choice, SLED_RECORD_BASE - hundredths,
                                        sb::player_character());
 
@@ -1478,7 +1479,11 @@ namespace
         {
             game.save_ghost();      // the new best run becomes the course's ghost
         }
-        sb::play_jingle(record ? bn::music_items::jingle_record : bn::music_items::jingle_over);
+
+        if(! banner)
+        {
+            sb::play_jingle(record ? bn::music_items::jingle_record : bn::music_items::jingle_over);
+        }
 
         sb::panel(3, 0, 24, 14);
         sb::label title, result, detail, heading, lines[COURSE_COUNT], record_label;

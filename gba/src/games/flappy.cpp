@@ -866,9 +866,8 @@ void sb::flappy_run()
     label goal_label;       // "Get ready": the next ornament goal
     label ornament_label;   // the pop-up when the score passes an ornament goal during the run
 
-    // Ornament goals (the scores of GOALS[GAME_FLAPPY] in sb_progress.cpp: keep them the same). Passing one
-    // that isn't earned yet pops up "BRONZE ORNAMENT!" during play; it's saved at the end of the run.
-    constexpr int ORNAMENT_SCORES[3] = { 25, 50, 100 };
+    // Passing an ornament goal (sb_progress.cpp) that isn't earned yet pops up "BRONZE ORNAMENT!" during play;
+    // it's saved at the end of the run.
     constexpr int ORNAMENT_POPUP_FRAMES = 110;
     static constexpr const char* ORNAMENT_POPUPS[3] = {
         "{ BRONZE ORNAMENT! {", "{ SILVER ORNAMENT! {", "{ GOLD ORNAMENT! {"
@@ -1034,12 +1033,7 @@ void sb::flappy_run()
 
     // The score went up: pop up an ornament it just reached (not earned before, not announced this run).
     auto check_ornament = [&]() {
-        int tier = popped_tier;
-
-        while(tier < 3 && state.score >= ORNAMENT_SCORES[tier])
-        {
-            ++tier;
-        }
+        int tier = progress::tier_for_result(GAME_FLAPPY, 0, state.score);
 
         if(tier > popped_tier)
         {
@@ -1368,7 +1362,8 @@ void sb::flappy_run()
         wait_frames(30);
 
         score_label.clear();  // the result box shows the score (and would sit on top of this label)
-        award_ornament(GAME_FLAPPY, 0, state.score);   // saves the ornament; the banner first if it's new
+        // Saves the ornament; the banner first if it's new (then game_over() skips its jingle).
+        award_ornament(GAME_FLAPPY, 0, state.score);
 
         if(! game_over(GAME_FLAPPY, state.score))
         {

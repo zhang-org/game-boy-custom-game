@@ -1276,10 +1276,15 @@ namespace
     // The result box. Returns true to play again.
     bool show_results(const snowball_game& game)
     {
-        sb::award_ornament(sb::GAME_SNOWBALL, game.level(), game.won() ? 1 : 0);    // banner first if earned
+        // The banner first if it earned an ornament (it plays the jingle: the result box then doesn't).
+        bool banner = sb::award_ornament(sb::GAME_SNOWBALL, game.level(), game.won() ? 1 : 0) > 0;
         bool record = game.score() > 0 &&
                       sb::submit_extra(SNOWBALL_RECORD_SLOT + game.level(), game.score(), sb::player_character());
-        sb::play_jingle(record || game.won() ? bn::music_items::jingle_record : bn::music_items::jingle_over);
+
+        if(! banner)
+        {
+            sb::play_jingle(record || game.won() ? bn::music_items::jingle_record : bn::music_items::jingle_over);
+        }
 
         // Everything fits in the box (rows 0..13) so the menu below (rows 14..19) doesn't cover it.
         sb::panel(3, 0, 24, 14);

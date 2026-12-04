@@ -1189,10 +1189,15 @@ namespace
         int hundredths = game.finish_hundredths();
         int faults = game.faults();
         // Every round ends at the finish (two refusals skip a jump instead of eliminating you).
-        sb::award_ornament(sb::GAME_HORSE, game.course(), faults);     // banner first if it earned one
+        // The banner first if it earned an ornament (it plays the jingle: the result box then doesn't).
+        bool banner = sb::award_ornament(sb::GAME_HORSE, game.course(), faults) > 0;
         bool record = sb::submit_extra(HORSE_RECORD_SLOT + game.course(), record_value(faults, hundredths),
                                        sb::player_character());
-        sb::play_jingle(record || faults == 0 ? bn::music_items::jingle_record : bn::music_items::jingle_over);
+
+        if(! banner)
+        {
+            sb::play_jingle(record || faults == 0 ? bn::music_items::jingle_record : bn::music_items::jingle_over);
+        }
 
         // Everything fits in the box (rows 0..13) so the menu below (rows 14..19) doesn't cover it.
         sb::panel(3, 0, 24, 14);

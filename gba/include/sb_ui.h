@@ -58,7 +58,8 @@ namespace sb
 
     // Reports a finished result to sb::progress::report_result() and, if it earned a new ornament tier,
     // shows ornament_banner() right away. Call it once per finished result, before the result box.
-    // Returns the new tier (1..3) or 0.
+    // The banner plays a jingle, so when this returns > 0 the result box shouldn't play its own (game_over()
+    // already skips it). Returns the new tier (1..3) or 0.
     int award_ornament(int game, int level, int value);
 
     // The celebration for a newly earned ornament: a box slides down with "SILVER ORNAMENT!", the game,

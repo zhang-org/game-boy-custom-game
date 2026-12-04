@@ -149,6 +149,7 @@ Learned the hard way while building the GBA game in `gba/`:
 | "No more available colors" | 16 sprite palettes. **The town map uses 15-16** (10 family members each have their own palette, plus the world sprites, snow and up to 4 text colours). Anything new on the map must reuse a palette. Small sprites can share one palette: save them with the same palette list in the art script. |
 | A `bn::vector` silently stops adding when full | Sled Dash's Hard course lost its finish line this way. Use `BN_ASSERT(! v.full(), ...)` where dropping things would break the game. |
 | Text drawn over menus | HUD labels and HUD sprites at BG priority 0 draw over the UI boxes. Hide them while a box is open (pause, results) and before the intro. |
+| Greyed-out text changes blending | `sb::faded_label` (locked levels in `sb::level_menu` and Ping Pong's menu) uses sprite blending and sets the `bn::blending` transparency alpha to 0.35. `level_menu` and Ping Pong's menu put the old alpha back when they close. Anything else that uses `faded_label` in a scene that also blends (Sled's ghost, Jingle Flap's city fade, the map reflection) must do the same. |
 
 **Test switches** (all off in normal builds; pass them as `make USERFLAGS=...`):
 - `SB_TEST_GAME=<id>` boots straight into one game.

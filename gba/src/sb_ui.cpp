@@ -30,6 +30,9 @@ namespace sb
 {
     namespace
     {
+        // award_ornament() just showed the banner (and its jingle): the next game_over() skips its jingle.
+        bool g_banner_jingle_played = false;
+
         constexpr int columns = 32;
         constexpr int rows = 32;
 
@@ -588,7 +591,12 @@ namespace sb
     bool game_over(int game_index, int score, const bn::string_view& detail)
     {
         bool record = submit_score(game_index, score, player_character());
-        play_jingle(record ? bn::music_items::jingle_record : bn::music_items::jingle_over);
+        if(! g_banner_jingle_played)
+        {
+            play_jingle(record ? bn::music_items::jingle_record : bn::music_items::jingle_over);
+        }
+
+        g_banner_jingle_played = false;
 
         constexpr int x = 3, y = 1, w = 24, h = 12;
         panel(x, y, w, h);
@@ -1011,12 +1019,14 @@ namespace sb
     int award_ornament(int game_index, int level, int value)
     {
         int tier = progress::report_result(game_index, level, value);
+        g_banner_jingle_played = false;     // (only flappy calls game_over() right after this)
         BN_LOG("ORNAMENT game ", game_index, " level ", level, " value ", value, " -> new tier ", tier,
                " (earned ", progress::earned_tier(game_index), ")");
 
         if(tier > 0)
         {
             ornament_banner(game_index, tier);
+            g_banner_jingle_played = true;
         }
 
         return tier;

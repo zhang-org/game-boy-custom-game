@@ -4022,9 +4022,14 @@ namespace
         bool won = g.my_points > g.cpu_points;
         int value = sb::pingpong_result_value(g.my_points, g.cpu_points);
         // (Only matches get here: training never ends with a result.)
-        sb::award_ornament(sb::GAME_PINGPONG, g_level_choice, sb::pingpong_result_won(value) ? 1 : 0);
+        // The banner first if it earned an ornament (it plays the jingle: the result box then doesn't).
+        bool banner = sb::award_ornament(sb::GAME_PINGPONG, g_level_choice, sb::pingpong_result_won(value) ? 1 : 0) > 0;
         bool record = sb::submit_extra(g_level_choice, value, sb::player_character());
-        sb::play_jingle(record ? bn::music_items::jingle_record : bn::music_items::jingle_over);
+
+        if(! banner)
+        {
+            sb::play_jingle(record ? bn::music_items::jingle_record : bn::music_items::jingle_over);
+        }
 
         sb::panel(3, 0, 24, 14);
         sb::label title, result, heading, lines[3], record_label;
