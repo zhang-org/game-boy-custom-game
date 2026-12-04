@@ -10,6 +10,7 @@
 #include "bn_regular_bg_items_horse_mid.h"
 #include "bn_regular_bg_items_horse_near.h"
 #include "bn_sound_items.h"
+#include "bn_sprite_items_horse_banner.h"
 #include "bn_sprite_items_horse_horse.h"
 #include "bn_sprite_items_horse_pins.h"
 #include "bn_sprite_items_horse_puff.h"
@@ -17,6 +18,7 @@
 
 #include "sb_audio.h"
 #include "sb_characters.h"
+#include "sb_controls.h"
 #include "sb_core.h"
 
 namespace sb::horse
@@ -46,6 +48,98 @@ namespace sb::horse
         return speed * jump_vy(speed) * 2 / GRAVITY;
     }
 
+    // ------------------------------------------------------------------------------------------- banner
+    void banner::show(const bn::string_view& text, sb::text_color color, int frames)
+    {
+        message m;
+        m.text = text.substr(0, bn::min(text.size(), 40));
+        m.color = color;
+        m.frames = frames;
+
+        if(_age < 0)
+        {
+            start(m);
+        }
+        else if(! _waiting.full())
+        {
+            _waiting.push_back(m);
+        }
+        else
+        {
+            _waiting.back() = m;            // (never happens in play: 4 messages within 40 frames)
+        }
+    }
+
+    void banner::start(const message& m)
+    {
+        _current = m;
+        _age = 0;
+        _label.set(0, Y, _current.text, _current.color, sb::align::CENTER);
+        _label.set_visible(_visible);
+
+        // The plate: 16 px pieces, a little wider than the text, centred.
+        int pieces = bn::max(2, (sb::text_width(_current.text) + 12 + 15) / 16);
+        pieces = bn::min(pieces, _plate.max_size());
+        int left = -pieces * 8 + 8;
+        _plate.clear();
+
+        for(int i = 0; i < pieces; ++i)
+        {
+            int frame = i == 0 ? 0 : i == pieces - 1 ? 2 : 1;
+            bn::sprite_ptr piece = bn::sprite_items::horse_banner.create_sprite(left + i * 16, Y, frame);
+            piece.set_bg_priority(0);
+            piece.set_z_order(1);           // behind the text (BG priority 0, z 0)
+            piece.set_visible(_visible);
+            _plate.push_back(bn::move(piece));
+        }
+    }
+
+    void banner::update()
+    {
+        if(_age < 0)
+        {
+            return;
+        }
+
+        ++_age;
+
+        if(_age >= _current.frames || (! _waiting.empty() && _age >= MIN_FRAMES))
+        {
+            if(_waiting.empty())
+            {
+                _label.clear();
+                _plate.clear();
+                _age = -1;
+            }
+            else
+            {
+                message next = _waiting.front();
+                _waiting.erase(_waiting.begin());
+                start(next);
+            }
+        }
+    }
+
+    void banner::clear()
+    {
+        _waiting.clear();
+        _label.clear();
+        _plate.clear();
+        _age = -1;
+    }
+
+    void banner::set_visible(bool visible)
+    {
+        _visible = visible;
+        _label.set_visible(visible);
+
+        for(bn::sprite_ptr& piece : _plate)
+        {
+            piece.set_visible(visible);
+        }
+    }
+
+    // --------------------------------------------------------------------------------------------- ride
     ride::ride() :
         _far(bn::regular_bg_items::horse_far.create_bg(8, 48)),
         _mid(bn::regular_bg_items::horse_mid.create_bg(136, 48)),
@@ -57,8 +151,8 @@ namespace sb::horse
         _snow(14, 1)
     {
         bn::bg_palettes::set_transparent_color(bn::color(13, 21, 29));
-        _far.set_priority(3);
-        _far.set_z_order(2);
+        _far->set_priority(3);
+        _far->set_z_order(2);
         _mid.set_priority(3);
         _mid.set_z_order(1);
         _near.set_priority(2);
@@ -274,6 +368,18 @@ namespace sb::horse
         _ground.push_back({ x0, x1, height });
     }
 
+    void ride::remove_bank(int x0)
+    {
+        for(int i = 0; i < _ground.size(); ++i)
+        {
+            if(_ground[i].x0 == x0)
+            {
+                _ground.erase(_ground.begin() + i);
+                return;
+            }
+        }
+    }
+
     int ride::ground_at(int world_x) const
     {
         int result = 0;
@@ -394,8 +500,13 @@ namespace sb::horse
 
     void ride::draw(int marker_takeoff)
     {
+        if(_howto)
+        {
+            return;     // the controls pages are showing the track (howto_track())
+        }
+
         int d = _distance.integer();
-        _far.set_x(8 - (d / 8) % 256);
+        _far->set_x(8 - (d / 8) % 256);
         _mid.set_x(136 - (d / 3) % 512);
         _near.set_x(8 - d % 256);
 
@@ -426,5 +537,55 @@ namespace sb::horse
         bn::fixed shown = _refusal > 0 ? bn::fixed(0) : _target_speed;
         int level = ((shown - MIN_SPEED) * 8 / (MAX_SPEED - MIN_SPEED)).round_integer();
         _speed_bar.set_tiles(bn::sprite_items::horse_stamina.tiles_item(), bn::clamp(level, 0, 8));
+    }
+
+    // ------------------------------------------------------------------------------------- controls pages
+    void ride::howto_open()
+    {
+        _howto = true;
+        _far.reset();           // the page's background takes its place
+        _horse.set_visible(false);
+        _rider.set_visible(false);
+        _speed_bar.set_visible(false);
+        _speed_label.set_visible(false);
+        _marker.set_visible(false);
+        _snow.set_visible(false);
+
+        for(puff& p : _puffs)
+        {
+            p.sprite.set_visible(false);
+        }
+    }
+
+    void ride::howto_track(int scroll, int crop_x, int crop_y)
+    {
+        // The track is the near layer (256 px wide, it repeats); the hills behind it never show in the Miyoo's
+        // small screen (the near layer is solid from the paddock fence down).
+        int x = 8 + sb::CONTROLS_SCREEN_X - crop_x - ((scroll % 256) + 256) % 256;
+        _near.set_position(x, 48 + sb::CONTROLS_SCREEN_Y - crop_y);
+    }
+
+    void ride::howto_close()
+    {
+        if(! _far)
+        {
+            _far = bn::regular_bg_items::horse_far.create_bg(8, 48);
+            _far->set_priority(3);
+            _far->set_z_order(2);
+        }
+
+        _howto = false;
+        _near.set_y(48);
+        _horse.set_visible(true);
+        _rider.set_visible(true);
+        _snow.set_visible(true);
+
+        for(puff& p : _puffs)
+        {
+            p.sprite.set_visible(true);
+        }
+
+        set_hud_visible(_hud_visible);
+        draw();
     }
 }

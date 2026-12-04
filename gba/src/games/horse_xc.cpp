@@ -15,8 +15,9 @@
 // up to x5 from 20). The record is record_slot::HORSE_ENDLESS (docs/decisions/0009-record-slots.md).
 //
 // Harder over time: every 8 obstacles is a new stage. Obstacles come closer together, the tall fences and
-// water join in, from stage 4 there are combinations (two obstacles one or two strides apart) and the takeoff
-// marker and the "how to ride it" hints are gone.
+// water join in, and from stage 4 there are combinations (two obstacles one or two strides apart). There are no
+// hints and no takeoff marker at any stage: out in the country you read each obstacle yourself (Adam's playtest
+// of the checkpoint; the arena's Easy course is where the helpers are).
 //
 // Test builds: USERFLAGS=-DHORSE_AUTOPILOT (= 1, perfect), =2 (average: a little early or late, speed a bit
 // off) or =3 (weak) ride by themselves; the result line ("Show jumping endless: ...") is logged at the end.
@@ -56,20 +57,14 @@ namespace sb::horse
 
         struct kind_info
         {
-            const char* name;
-            const char* advice;                     // shown while hints are on
             int half;                               // half width (a bank: 0, it has a length)
             int height;                             // a fence's top (0 = judged on landing: ditch, water)
             bn::fixed best_speed;                   // what the autopilot aims for
         };
 
+        // log, open ditch, post and rails, water, bank, stone wall
         constexpr kind_info KINDS[K_COUNT] = {
-            { "Log",            "any speed",       11, 14, 2.6 },
-            { "Open ditch",     "keep going",      20, 0,  2.4 },
-            { "Post and rails", "slow down!",      6,  23, 1.8 },
-            { "Water",          "go fast!",        30, 0,  2.9 },
-            { "Bank",           "jump up onto it", 0,  BANK_H, 2.2 },
-            { "Stone wall",     "slow, jump high", 9,  26, 1.6 },
+            { 11, 14, 2.6 }, { 20, 0, 2.4 }, { 6, 23, 1.8 }, { 30, 0, 2.9 }, { 0, BANK_H, 2.2 }, { 9, 26, 1.6 },
         };
 
         bool is_fence(int k)
@@ -85,7 +80,6 @@ namespace sb::horse
         constexpr int STRIKES_OUT = 3;
         constexpr int STAGE_EVERY = 8;              // obstacles per stage
         constexpr int STAGE_COUNT = 7;              // the last one goes on for ever
-        constexpr int HINT_STAGES = 3;              // stages 1-3 show the marker and the advice
         constexpr int STREAK_STEP = 5;              // every 5 clean in a row: one more point per jump
         constexpr int MAX_MULTIPLIER = 5;
         constexpr int FIRST_GAP = 300;
@@ -160,11 +154,9 @@ namespace sb::horse
         _falls = 0;
         _splashes = 0;
         _ending = 0;
-        _banner_timer = 0;
         _banner.clear();
         _shown_score = -1;
         _shown_streak = -1;
-        _shown_hint = -1;
         _shown_stage = 0;
 #ifdef HORSE_AUTOPILOT
         _auto_for = -1;
@@ -187,7 +179,6 @@ namespace sb::horse
         _ride.set_hud_visible(visible);
         _score_label.set_visible(visible);
         _streak_label.set_visible(visible);
-        _hint_label.set_visible(visible);
         _banner.set_visible(visible);
 
         for(bn::sprite_ptr& shoe : _shoes)
@@ -196,14 +187,15 @@ namespace sb::horse
         }
     }
 
+    void endless::set_scene_visible(bool visible)
+    {
+        _scene_hidden = ! visible;
+        draw();
+    }
+
     int endless::stage() const
     {
         return bn::min(_passed / STAGE_EVERY, STAGE_COUNT - 1);
-    }
-
-    bool endless::hints() const
-    {
-        return stage() < HINT_STAGES;
     }
 
     // ------------------------------------------------------------------------- playing
@@ -310,12 +302,7 @@ namespace sb::horse
         }
 
         spawn_ahead();
-
-        if(_banner_timer > 0 && --_banner_timer == 0)
-        {
-            _banner.clear();
-        }
-
+        _banner.update();
         bool over = false;
 
         if(_ending > 0)
@@ -324,8 +311,7 @@ namespace sb::horse
 
             if(_ending == OUT_BANNER_AT)
             {
-                show_banner("Three strikes: you're out!", sb::text_color::RED);
-                _banner_timer = OUT_BANNER_AT + 1;
+                _banner.show("Three strikes: you're out!", sb::text_color::RED, OUT_BANNER_AT + 1);
             }
 
             over = _ending == 0;
@@ -564,6 +550,12 @@ namespace sb::horse
         if(o.refusals >= 2)
         {
             o.skipped = true;       // taken out of your way (it isn't drawn any more)
+
+            if(o.kind == K_BANK)
+            {
+                _ride.remove_bank(o.x + 2 - HORSE_HALF);    // and its ground with it (spawn())
+            }
+
             strike(o, "Refused again!");
             pass(o);
         }
@@ -697,21 +689,17 @@ namespace sb::horse
             {
                 bn::string<32> text("Clean streak! x");
                 text.append(sb::to_text(multiplier(_streak)));
-                show_banner(text);
+                _banner.show(text, sb::text_color::BLUE);
             }
         }
 
         if(stage() > _shown_stage)
         {
             _shown_stage = stage();
-
-            if(_banner_timer == 0 || ! o.faulted)
-            {
-                bn::string<32> text("Stage ");
-                text.append(sb::to_text(_shown_stage + 1));
-                text.append(_shown_stage == HINT_STAGES ? ": no more hints!" : "!");
-                show_banner(text, sb::text_color::GREEN);
-            }
+            bn::string<32> text("Stage ");
+            text.append(sb::to_text(_shown_stage + 1));
+            text.append("!");
+            _banner.show(text, sb::text_color::GREEN);
         }
     }
 
@@ -726,7 +714,7 @@ namespace sb::horse
             ++_strikes;
         }
 
-        show_banner(text, sb::text_color::RED);
+        _banner.show(text, sb::text_color::RED);
 
         if(_strikes >= STRIKES_OUT && _ending == 0)
         {
@@ -779,13 +767,6 @@ namespace sb::horse
     }
 
     // ----------------------------------------------------------------------------- HUD
-    void endless::show_banner(const bn::string_view& text, sb::text_color color)
-    {
-        _banner.set(0, -30, text, color, sb::align::CENTER);
-        _banner.set_visible(_hud_visible);
-        _banner_timer = 70;
-    }
-
     void endless::update_hud()
     {
         if(_score != _shown_score || multiplier(_streak) != _shown_streak)
@@ -818,50 +799,11 @@ namespace sb::horse
 
             _streak_label.set_visible(_hud_visible);
         }
-
-        // What's next (and how to ride it, while the hints are on).
-        int i = _ending > 0 ? -2 : next_index();
-        int hint = i < 0 ? i : i + _passed * 16;
-
-        if(hint != _shown_hint)
-        {
-            _shown_hint = hint;
-
-            if(i >= 0)
-            {
-                const kind_info& info = KINDS[_obstacles[i].kind];
-                bn::string<40> text(info.name);
-
-                if(hints())
-                {
-                    text.append(": ");
-                    text.append(info.advice);
-                }
-
-                _hint_label.set(0, -58, text, sb::text_color::YELLOW, sb::align::CENTER);
-            }
-            else
-            {
-                _hint_label.clear();
-            }
-
-            _hint_label.set_visible(_hud_visible);
-        }
     }
 
     void endless::draw()
     {
-        int marker = -1;
-
-        if(hints() && _ending == 0)
-        {
-            if(int i = next_index(); i >= 0)
-            {
-                marker = takeoff_for(_obstacles[i], _ride.target_speed());
-            }
-        }
-
-        _ride.draw(marker);
+        _ride.draw();       // no takeoff marker out here
 
         for(obstacle& o : _obstacles)
         {
@@ -871,7 +813,7 @@ namespace sb::horse
             {
                 int x = sx + o.dx[i];
                 o.sprites[i].set_x(x);
-                o.sprites[i].set_visible(x > -160 && x < 160 && ! o.skipped);
+                o.sprites[i].set_visible(x > -160 && x < 160 && ! o.skipped && ! _scene_hidden);
             }
         }
     }

@@ -13,10 +13,11 @@ namespace sb::horse
 {
     // One cross-country ride after another, over natural obstacles that never end: logs, open ditches,
     // water, banks, then post and rails and stone walls. It gets harder as you go (closer obstacles,
-    // combinations, no takeoff marker). A knockdown, a refusal, a fall or a splash is a strike: three strikes
-    // and you're out. Score = obstacles jumped clear, plus a bonus for clean streaks (every 5 in a row
-    // raises the points per jump, up to 5). The best score is record_slot::HORSE_ENDLESS. No ornaments.
-    class endless
+    // combinations). No hints and no takeoff marker, ever: you read each obstacle yourself (Adam's playtest).
+    // A knockdown, a refusal, a fall or a splash is a strike: three strikes and you're out. Score = obstacles
+    // jumped clear, plus a bonus for clean streaks (every 5 in a row raises the points per jump, up to 5). The
+    // best score is record_slot::HORSE_ENDLESS. No ornaments.
+    class endless : public scene
     {
     public:
         endless();
@@ -29,6 +30,10 @@ namespace sb::horse
         bool play();
 
         void set_hud_visible(bool visible);
+
+        // The controls pages (scene, horse_ride.h).
+        ride& riding() override { return _ride; }
+        void set_scene_visible(bool visible) override;
 
         // The record text for the High scores screen ("123  Ella"), empty if there's none yet.
         static bn::string<40> record_text();
@@ -53,7 +58,8 @@ namespace sb::horse
         ride _ride;
         bn::vector<obstacle, 8> _obstacles;
         bn::vector<bn::sprite_ptr, 3> _shoes;           // strikes left (top right)
-        sb::label _score_label, _streak_label, _hint_label, _banner;
+        sb::label _score_label, _streak_label;
+        banner _banner;
 
         int _cursor = 0;                // world x where the last obstacle laid out ends
         int _last_kind = -1;
@@ -68,12 +74,11 @@ namespace sb::horse
         int _falls = 0;
         int _splashes = 0;
         int _ending = 0;                // > 0: out, counting down to the result box
-        int _banner_timer = 0;
         int _shown_score = -1;
         int _shown_streak = -1;
-        int _shown_hint = -1;
         int _shown_stage = 0;
         bool _hud_visible = false;
+        bool _scene_hidden = false;     // the controls pages are open
 #ifdef HORSE_AUTOPILOT
         int _auto_for = -1;             // the obstacle the autopilot planned for, and its plan
         int _auto_dx = 0;
@@ -81,7 +86,6 @@ namespace sb::horse
 #endif
 
         int stage() const;
-        bool hints() const;
         void countdown();
         bool step();                    // one frame; true when the ride is over
         void spawn_ahead();
@@ -96,7 +100,6 @@ namespace sb::horse
         void refusal_check(obstacle& o);
         void pass(obstacle& o);
         void strike(obstacle& o, const char* text);
-        void show_banner(const bn::string_view& text, sb::text_color color = sb::text_color::YELLOW);
         void update_hud();
         void draw();
         int takeoff_for(const obstacle& o, bn::fixed speed) const;

@@ -5,15 +5,18 @@
 // their own obstacles in world x (the distance ridden, in px), and each frame call step() with the buttons,
 // then judge what happened (just_landed(), height(), front() ...) and call refuse() / stumble() / put_on().
 //
-// The clear-round course in horse.cpp still has its own copy of this code (it is today's default and stays
-// untouched until Adam picks the main format, docs/decisions/0008-game-redesigns.md). The numbers here are the
-// same as that course's, so both formats ride the same horse.
+// Every mode rides with it: the show jumping arena (horse_arena.cpp: both formats of the main mode, the clear
+// round and the Accumulator) and Endless cross-country (horse_xc.cpp). The controls pages (horse.cpp) borrow the
+// scene's track through howto_open() / howto_track() / howto_close().
 #ifndef SB_HORSE_RIDE_H
 #define SB_HORSE_RIDE_H
 
 #include "bn_fixed.h"
+#include "bn_optional.h"
 #include "bn_regular_bg_ptr.h"
 #include "bn_sprite_ptr.h"
+#include "bn_string.h"
+#include "bn_string_view.h"
 #include "bn_vector.h"
 
 #include "sb_snow.h"
@@ -55,6 +58,41 @@ namespace sb::horse
     bn::fixed jump_vy(bn::fixed speed);
     bn::fixed jump_length(bn::fixed speed);
 
+    // A message in the middle of the screen ("Knockdown! 4 faults") on a small white plate, so it reads over
+    // anything behind it (the red barn too). Use the colours made for white boxes: RED, BLUE, GREEN, DARK.
+    // Messages never wipe each other out: a new one waits (up to 3 in line) until the one showing has been up
+    // for at least MIN_FRAMES, then takes over. Call update() once per frame.
+    class banner
+    {
+    public:
+        static constexpr int Y = -40;               // above the horse's highest jump, under the hint line
+        static constexpr int FRAMES = 70;           // how long a message stays up when nothing is waiting
+        static constexpr int MIN_FRAMES = 40;       // ... and at least this long when something is
+
+        void show(const bn::string_view& text, sb::text_color color, int frames = FRAMES);
+        void update();
+        void clear();                               // this one and the waiting ones
+        void set_visible(bool visible);
+        bool showing() const { return _age >= 0; }
+
+    private:
+        struct message
+        {
+            bn::string<40> text;
+            sb::text_color color = sb::text_color::DARK;
+            int frames = FRAMES;
+        };
+
+        sb::label _label;
+        bn::vector<bn::sprite_ptr, 16> _plate;
+        bn::vector<message, 3> _waiting;
+        message _current;
+        int _age = -1;                              // frames the current one has been up (-1: none)
+        bool _visible = true;
+
+        void start(const message& m);
+    };
+
     class ride
     {
     public:
@@ -79,6 +117,7 @@ namespace sb::horse
         // The ground: a raised bank from world x0 to x1 (height px above the track). Old ones behind the horse
         // are dropped when there's no room. The horse steps off the end of a bank on its own (a drop).
         void add_bank(int x0, int x1, int height);
+        void remove_bank(int x0);                       // the bank starting at x0 is gone (taken out of the way)
         int ground_at(int world_x) const;
 
         // State.
@@ -114,6 +153,15 @@ namespace sb::horse
         // Moves everything on screen. marker_takeoff: world x of the best takeoff spot to mark, or < 0 for none.
         void draw(int marker_takeoff = -1);
 
+        // ---- The controls pages (horse.cpp) show a close-up of the track in the Miyoo's screen.
+        // howto_open(): hides the horse, rider, snow, puffs and HUD, and frees the sky background (the page needs
+        // it: the GBA has 4 and the text uses one). howto_track(): places the track so game-screen pixel
+        // (crop_x + scroll, crop_y) shows at the Miyoo screen's top-left. howto_close(): everything back.
+        // Several open / close in a row are fine.
+        void howto_open();
+        void howto_track(int scroll, int crop_x, int crop_y);
+        void howto_close();
+
     private:
         struct ground_span
         {
@@ -127,7 +175,8 @@ namespace sb::horse
             int timer;
         };
 
-        bn::regular_bg_ptr _far, _mid, _near;
+        bn::optional<bn::regular_bg_ptr> _far;
+        bn::regular_bg_ptr _mid, _near;
         bn::sprite_ptr _horse, _rider, _speed_bar, _marker;
         sb::snowfall _snow;
         sb::label _speed_label;
@@ -140,6 +189,7 @@ namespace sb::horse
         bool _just_landed = false;
         bool _just_took_off = false;
         bool _hud_visible = false;
+        bool _howto = false;
         int _refusal = 0;
         int _refusal_back = REFUSAL_BACK_PX;
         int _slow = 0;
@@ -152,6 +202,16 @@ namespace sb::horse
         void update_refusal();
         void update_puffs();
         void animate();
+    };
+
+    // What the controls pages need from whichever mode's scene is alive (the arena or cross-country).
+    class scene
+    {
+    public:
+        virtual ~scene() = default;
+        virtual ride& riding() = 0;
+        // Hides (false) or shows again (true) the mode's own sprites and labels: obstacles, number plates, HUD.
+        virtual void set_scene_visible(bool visible) = 0;
     };
 }
 
