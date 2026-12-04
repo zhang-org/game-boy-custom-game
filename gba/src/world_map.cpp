@@ -1003,9 +1003,61 @@ namespace sb
             // (Each flake costs about 2% CPU a frame, so only a few extra.)
             bn::optional<snowfall> heavy_snow;
 
+            // Draw order between people (the player and everyone on the map, including Adam and Charly while
+            // they walk around in a scene). Of two people whose sprites overlap, the one standing lower on the
+            // screen must be drawn in front. Butano only has a few sort layers, so everyone uses z -1, 0 or 1:
+            // -1 = in front of someone higher up it overlaps, 1 = behind someone lower down, 0 = both or neither.
+            // The horse and the reindeer keep their own z, but people still sort against them.
+            // Runs every frame of normal play and of every scripted scene (idle() calls it).
+            auto sort_people = [&]() {
+                auto overlaps = [](const bn::sprite_ptr& a, const bn::sprite_ptr& b) {
+                    return bn::abs(a.x() - b.x()) < 16 && bn::abs(a.y() - b.y()) < 32;
+                };
+
+                auto z_for = [&](const bn::sprite_ptr& me, int alone_z) {
+                    bool higher_one = false;    // overlaps someone standing higher (I go in front)
+                    bool lower_one = false;     // overlaps someone standing lower (I go behind)
+
+                    auto check = [&](const bn::sprite_ptr& other) {
+                        if(&other == &me || ! other.visible() || ! overlaps(me, other) || other.y() == me.y())
+                        {
+                            return;
+                        }
+
+                        (other.y() < me.y() ? higher_one : lower_one) = true;
+                    };
+
+                    check(player);
+
+                    for(const npc& n : npcs)
+                    {
+                        check(n.sprite);
+                    }
+
+                    check(horse);
+                    check(reindeer_a);
+                    check(reindeer_b);
+
+                    if(higher_one && lower_one)
+                    {
+                        return 0;
+                    }
+
+                    return higher_one ? -1 : lower_one ? 1 : alone_z;
+                };
+
+                player.set_z_order(z_for(player, -1));
+
+                for(npc& n : npcs)
+                {
+                    n.sprite.set_z_order(z_for(n.sprite, 0));
+                }
+            };
+
             auto idle = [&](int frames) {
                 for(int i = 0; i < frames; ++i)
                 {
+                    sort_people();
                     animate_animals();
                     animate_extras();
 
@@ -1105,6 +1157,7 @@ namespace sb
                 n.y = y;
                 n.sprite.set_position(world_x(x), world_y(y));
                 sort_sprite(n.sprite, is_behind_something(n.sprite.x(), n.sprite.y()));
+                sort_people();
             };
 
             auto at_spot = [&](int g) {
@@ -2279,26 +2332,7 @@ namespace sb
                 player.set_horizontal_flip(dir == DIR_LEFT);
                 player.set_position(pos_x, pos_y);
                 sort_sprite(player, is_behind_something(pos_x, pos_y));
-
-                // In front of the people and animals it overlaps that stand higher up, behind the lower ones.
-                int player_z = -1;
-
-                auto check_overlap = [&](const bn::sprite_ptr& other) {
-                    if(bn::abs(other.x() - pos_x) < 16 && bn::abs(other.y() - pos_y) < 32 && other.y() > pos_y)
-                    {
-                        player_z = 1;
-                    }
-                };
-
-                for(const npc& n : npcs)
-                {
-                    check_overlap(n.sprite);
-                }
-
-                check_overlap(horse);
-                check_overlap(reindeer_a);
-                check_overlap(reindeer_b);
-                player.set_z_order(player_z);
+                sort_people();
                 bn::fixed_point cam_delta = place_camera();
 
                 // Footprints get paler, then vanish, as you walk on.
