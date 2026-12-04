@@ -1,4 +1,4 @@
-// Title screen and character select.
+// Title screen and character select, and the group photo they share with the ending.
 #include "bn_bg_palettes.h"
 #include "bn_color.h"
 #include "bn_keypad.h"
@@ -14,12 +14,15 @@
 #include "bn_regular_bg_items_title_logo.h"
 #include "bn_regular_bg_items_title_scene.h"
 #include "bn_sprite_items_title_camera.h"
+#include "bn_sprite_items_world_ornaments.h"
 #include "bn_sound_items.h"
 
 #include "sb_audio.h"
 #include "sb_characters.h"
 #include "sb_core.h"
 #include "sb_games.h"
+#include "sb_progress.h"
+#include "sb_scenes.h"
 #include "sb_snow.h"
 #include "sb_text.h"
 #include "sb_ui.h"
@@ -35,37 +38,218 @@ namespace sb
         constexpr int COUNTDOWN_BEAT = 36;      // frames per "3", "2", "1"
         constexpr bn::fixed WALK_SPEED = 1.6;
 
-        // Where everyone stands: the centre x and the feet y, in screen pixels (0, 0 = top-left corner).
-        // Slot i is for character i: the first five stand in the back row, the rest in front.
-        constexpr int group_slots[character_count][2] = {
-            { 120 - 42, 130 }, { 120 - 18, 130 }, { 120 + 6, 130 }, { 120 + 30, 130 }, { 120 + 54, 130 },
-            { 120 - 54, 146 }, { 120 - 30, 146 }, { 120 - 6, 146 }, { 120 + 18, 146 }, { 120 + 42, 146 },
-        };
-
         void set_flash(bn::fixed intensity)
         {
             bn::bg_palettes::set_fade(bn::color(31, 31, 31), intensity);
             bn::sprite_palettes::set_fade(bn::color(31, 31, 31), intensity);
         }
 
-        struct person
-        {
-            bn::sprite_ptr sprite;
-            bn::fixed x;
-        };
-
         enum class stage
         {
-            WALK, POSE, COUNT, FLASH, TITLE
+            PHOTO, TITLE
         };
     }
+
+    // ---- the group photo (sb_scenes.h) ----
+
+    group_photo::group_photo() :
+        _camera(bn::sprite_items::title_camera.create_sprite(208 - 120, 152 - 96))
+    {
+        for(int i = 0; i < character_count; ++i)
+        {
+            bool from_left = i % 2 == 0;
+            bn::fixed start_x = from_left ? -24 : 264;
+            bn::sprite_ptr sprite = character_sprite(i).create_sprite(start_x - 120, slot_y(i) - 96, FRAME_SIDE);
+            sprite.set_bg_priority(2);
+            sprite.set_z_order(-slot_y(i));
+            sprite.set_horizontal_flip(! from_left);
+            _family.push_back({ sprite, start_x });
+        }
+
+        _camera.set_bg_priority(2);
+        _camera.set_z_order(-152);
+    }
+
+    void group_photo::set_start_x(int character, bn::fixed x, bool face_left)
+    {
+        member& p = _family[character];
+        p.x = x;
+        p.sprite.set_x(x - 120);
+        p.sprite.set_horizontal_flip(face_left);
+    }
+
+    void group_photo::_show_frame()
+    {
+        if(! _photo_frame)
+        {
+            _photo_frame = bn::regular_bg_items::title_frame.create_bg(0, 0);
+            _photo_frame->set_priority(2);
+        }
+    }
+
+    void group_photo::finish()
+    {
+        for(int i = 0; i < character_count; ++i)
+        {
+            _family[i].x = slot_x(i);
+            _family[i].sprite.set_x(_family[i].x - 120);
+            _family[i].sprite.set_horizontal_flip(false);
+        }
+
+        set_flash(0);
+        _countdown.clear();
+        _camera.set_tiles(bn::sprite_items::title_camera.tiles_item(), 0);
+        _show_frame();
+        _now = stage::DONE;
+    }
+
+    void group_photo::bounce(int time)
+    {
+        for(int i = 0; i < character_count; ++i)
+        {
+            bool up = ((time / 20) + i) % 2 == 0;
+            _family[i].sprite.set_tiles(character_sprite(i).tiles_item(), up ? FRAME_CHEER : FRAME_DOWN);
+        }
+    }
+
+    group_photo::stage group_photo::update()
+    {
+        ++_stage_time;
+
+        switch(_now)
+        {
+        case stage::WALK:
+        {
+            bool all_there = true;
+
+            for(int i = 0; i < character_count; ++i)
+            {
+                member& p = _family[i];
+
+                if(_stage_time < i * WALK_DELAY)
+                {
+                    all_there = false;
+                    continue;
+                }
+
+                bn::fixed target = slot_x(i);
+
+                if(p.x != target)
+                {
+                    all_there = false;
+                    bool right = target > p.x;
+                    p.x += right ? WALK_SPEED : -WALK_SPEED;
+
+                    if((right && p.x > target) || (! right && p.x < target))
+                    {
+                        p.x = target;
+                    }
+
+                    int step = (_stage_time / 6 + i) % 4;
+                    int frame = step == 1 ? FRAME_SIDE_WALK_A : step == 3 ? FRAME_SIDE_WALK_B : FRAME_SIDE;
+                    p.sprite.set_tiles(character_sprite(i).tiles_item(), frame);
+                    p.sprite.set_horizontal_flip(! right);
+                    p.sprite.set_x(p.x - 120);
+                }
+                else
+                {
+                    p.sprite.set_tiles(character_sprite(i).tiles_item(), FRAME_DOWN);
+                    p.sprite.set_horizontal_flip(false);
+                }
+            }
+
+            if(all_there)
+            {
+                _now = stage::POSE;
+                _stage_time = 0;
+            }
+
+            break;
+        }
+
+        case stage::POSE:
+            if(_stage_time == 30)
+            {
+                _now = stage::COUNT;
+                _stage_time = 0;
+            }
+
+            break;
+
+        case stage::COUNT:
+        {
+            int beat = _stage_time / COUNTDOWN_BEAT;
+
+            if(_stage_time % COUNTDOWN_BEAT == 1 && beat < 3)
+            {
+                static const char* const numbers[3] = { "3", "2", "1" };
+                _countdown.set(88, 66, numbers[beat], text_color::WHITE, align::CENTER);
+                sfx(bn::sound_items::sfx_countdown);
+            }
+
+            if(_stage_time >= 3 * COUNTDOWN_BEAT + 6)
+            {
+                _countdown.clear();
+                _now = stage::FLASH;
+                _stage_time = 0;
+            }
+
+            break;
+        }
+
+        case stage::FLASH:
+            // A bright white flash; at its brightest the picture is taken.
+            if(_stage_time <= 3)
+            {
+                set_flash(bn::fixed(_stage_time) / 3);
+            }
+
+            if(_stage_time == 3)
+            {
+                sfx(bn::sound_items::sfx_record);
+                _camera.set_tiles(bn::sprite_items::title_camera.tiles_item(), 1);
+
+                for(int i = 0; i < character_count; ++i)
+                {
+                    _family[i].sprite.set_tiles(character_sprite(i).tiles_item(), FRAME_CHEER);
+                }
+
+                _photo_frame = bn::regular_bg_items::title_frame.create_bg(0, 0);
+                _photo_frame->set_priority(2);
+            }
+            else if(_stage_time > 8)
+            {
+                set_flash(bn::max(bn::fixed(0), bn::fixed(1) - bn::fixed(_stage_time - 8) / 26));
+            }
+
+            if(_stage_time == 12)
+            {
+                _camera.set_tiles(bn::sprite_items::title_camera.tiles_item(), 0);
+            }
+
+            if(_stage_time >= 36)
+            {
+                set_flash(0);
+                _now = stage::DONE;
+                _stage_time = 0;
+            }
+
+            break;
+
+        default:
+            break;
+        }
+
+        return _now;
+    }
+
+    // ---- the title screen ----
 
     void title_scene()
     {
         bn::bg_palettes::set_transparent_color(bn::color(4, 6, 14));
         bn::regular_bg_ptr scene = bn::regular_bg_items::title_scene.create_bg(0, 0);
         scene.set_priority(3);
-        bn::optional<bn::regular_bg_ptr> photo_frame;
         // The name is 256 px tall and wraps around, so it waits invisible and starts just above the screen.
         bn::regular_bg_ptr logo = bn::regular_bg_items::title_logo.create_bg(0, -10);
         logo.set_visible(false);
@@ -73,58 +257,44 @@ namespace sb
         snowfall snow(24, 1);
         play_music(bn::music_items::map_song);
 
-        bn::vector<person, character_count> family;
+        group_photo photo;
 
-        for(int i = 0; i < character_count; ++i)
-        {
-            bool from_left = i % 2 == 0;
-            bn::fixed start_x = from_left ? -24 : 264;
-            bn::sprite_ptr sprite = character_sprite(i).create_sprite(start_x - 120, group_slots[i][1] - 96, FRAME_SIDE);
-            sprite.set_bg_priority(2);
-            sprite.set_z_order(-group_slots[i][1]);
-            sprite.set_horizontal_flip(! from_left);
-            family.push_back({ sprite, start_x });
-        }
-
-        bn::sprite_ptr camera = bn::sprite_items::title_camera.create_sprite(208 - 120, 152 - 96);
-        camera.set_bg_priority(2);
-        camera.set_z_order(-152);
-
-        label subtitle, press, countdown;
+        label subtitle, press;
+        // After the ending (sb_ending.h): a little "All gold!" note and a twinkle on the tree's star.
+        bool completed = progress::ending_seen();
+        label completed_note;
+        bn::optional<bn::sprite_ptr> twinkle;
         fade_in();
 
-        stage now = stage::WALK;
+        stage now = stage::PHOTO;
         int stage_time = 0;
         bn::fixed logo_y = -10;
         bn::fixed logo_speed = 0;
         bool done = false;
 
+        auto show_subtitle = [&]() {
+            subtitle.set(0, -22, "Christmas Mini Games", text_color::YELLOW, align::CENTER);
+
+            if(completed && completed_note.empty())
+            {
+                completed_note.set(-111, 70, "{All gold!", text_color::YELLOW);
+                twinkle = bn::sprite_items::world_ornaments.create_sprite(-1, -37, 23);
+                twinkle->set_bg_priority(2);
+                twinkle->set_z_order(-200);
+                twinkle->set_visible(false);
+            }
+        };
+
         // Jumps straight to the end of the opening (pressing START during the intro).
         auto finish_intro = [&]() {
-            for(int i = 0; i < character_count; ++i)
-            {
-                family[i].x = group_slots[i][0];
-                family[i].sprite.set_x(family[i].x - 120);
-                family[i].sprite.set_horizontal_flip(false);
-            }
-
-            set_flash(0);
-            countdown.clear();
-            camera.set_tiles(bn::sprite_items::title_camera.tiles_item(), 0);
-
-            if(! photo_frame)
-            {
-                photo_frame = bn::regular_bg_items::title_frame.create_bg(0, 0);
-                photo_frame->set_priority(2);
-            }
-
+            photo.finish();
             logo_y = TITLE_LOGO_Y;
             logo_speed = 0;
             logo.set_visible(true);
             logo.set_y(logo_y);
             now = stage::TITLE;
             stage_time = 100;
-            subtitle.set(0, -22, "Christmas Mini Games", text_color::YELLOW, align::CENTER);
+            show_subtitle();
         };
 
         while(! done)
@@ -133,118 +303,9 @@ namespace sb
 
             switch(now)
             {
-            case stage::WALK:
-            {
-                bool all_there = true;
-
-                for(int i = 0; i < character_count; ++i)
+            case stage::PHOTO:
+                if(photo.update() == group_photo::stage::DONE)
                 {
-                    person& p = family[i];
-
-                    if(stage_time < i * WALK_DELAY)
-                    {
-                        all_there = false;
-                        continue;
-                    }
-
-                    bn::fixed target = group_slots[i][0];
-
-                    if(p.x != target)
-                    {
-                        all_there = false;
-                        bool right = target > p.x;
-                        p.x += right ? WALK_SPEED : -WALK_SPEED;
-
-                        if((right && p.x > target) || (! right && p.x < target))
-                        {
-                            p.x = target;
-                        }
-
-                        int step = (stage_time / 6 + i) % 4;
-                        int frame = step == 1 ? FRAME_SIDE_WALK_A : step == 3 ? FRAME_SIDE_WALK_B : FRAME_SIDE;
-                        p.sprite.set_tiles(character_sprite(i).tiles_item(), frame);
-                        p.sprite.set_horizontal_flip(! right);
-                        p.sprite.set_x(p.x - 120);
-                    }
-                    else
-                    {
-                        p.sprite.set_tiles(character_sprite(i).tiles_item(), FRAME_DOWN);
-                        p.sprite.set_horizontal_flip(false);
-                    }
-                }
-
-                if(all_there)
-                {
-                    now = stage::POSE;
-                    stage_time = 0;
-                }
-
-                break;
-            }
-
-            case stage::POSE:
-                if(stage_time == 30)
-                {
-                    now = stage::COUNT;
-                    stage_time = 0;
-                }
-
-                break;
-
-            case stage::COUNT:
-            {
-                int beat = stage_time / COUNTDOWN_BEAT;
-
-                if(stage_time % COUNTDOWN_BEAT == 1 && beat < 3)
-                {
-                    static const char* const numbers[3] = { "3", "2", "1" };
-                    countdown.set(88, 66, numbers[beat], text_color::WHITE, align::CENTER);
-                    sfx(bn::sound_items::sfx_countdown);
-                }
-
-                if(stage_time >= 3 * COUNTDOWN_BEAT + 6)
-                {
-                    countdown.clear();
-                    now = stage::FLASH;
-                    stage_time = 0;
-                }
-
-                break;
-            }
-
-            case stage::FLASH:
-                // A bright white flash; at its brightest the picture is taken.
-                if(stage_time <= 3)
-                {
-                    set_flash(bn::fixed(stage_time) / 3);
-                }
-
-                if(stage_time == 3)
-                {
-                    sfx(bn::sound_items::sfx_record);
-                    camera.set_tiles(bn::sprite_items::title_camera.tiles_item(), 1);
-
-                    for(int i = 0; i < character_count; ++i)
-                    {
-                        family[i].sprite.set_tiles(character_sprite(i).tiles_item(), FRAME_CHEER);
-                    }
-
-                    photo_frame = bn::regular_bg_items::title_frame.create_bg(0, 0);
-                    photo_frame->set_priority(2);
-                }
-                else if(stage_time > 8)
-                {
-                    set_flash(bn::max(bn::fixed(0), bn::fixed(1) - bn::fixed(stage_time - 8) / 26));
-                }
-
-                if(stage_time == 12)
-                {
-                    camera.set_tiles(bn::sprite_items::title_camera.tiles_item(), 0);
-                }
-
-                if(stage_time >= 36)
-                {
-                    set_flash(0);
                     now = stage::TITLE;
                     stage_time = 0;
                     logo_speed = 0;
@@ -269,7 +330,7 @@ namespace sb
 
                         if(logo_speed == 0)
                         {
-                            subtitle.set(0, -22, "Christmas Mini Games", text_color::YELLOW, align::CENTER);
+                            show_subtitle();
                         }
                     }
 
@@ -287,11 +348,12 @@ namespace sb
                     }
 
                     // Everybody bounces happily.
-                    for(int i = 0; i < character_count; ++i)
-                    {
-                        bool up = ((stage_time / 20) + i) % 2 == 0;
-                        family[i].sprite.set_tiles(character_sprite(i).tiles_item(), up ? FRAME_CHEER : FRAME_DOWN);
-                    }
+                    photo.bounce(stage_time);
+                }
+
+                if(twinkle)
+                {
+                    twinkle->set_visible(stage_time % 70 < 12);
                 }
 
                 break;
@@ -320,7 +382,7 @@ namespace sb
         fade_out();
         press.clear();
         subtitle.clear();
-        countdown.clear();
+        completed_note.clear();
     }
 
     void character_select_scene(bool from_map)

@@ -4,6 +4,9 @@
 
 #include "sb_core.h"
 #include "sb_games.h"
+#ifdef SB_TEST_ENDING
+    #include "sb_ending.h"
+#endif
 #ifdef SB_TEST_ORNAMENT_SCREEN
     #include "bn_bg_tiles.h"
     #include "bn_sprite_affine_mats.h"
@@ -91,6 +94,12 @@ int main()
                " affine ", bn::sprite_affine_mats::used_count());
         sb::show_ornament_screen(opened % sb::GAME_COUNT);
     }
+#endif
+
+#ifdef SB_TEST_ENDING
+    // Test builds only (make USERFLAGS=-DSB_TEST_ENDING=0, or =1 for the golden star): play the ending at boot,
+    // then carry on to the title screen as usual (which then shows that the ending was seen).
+    sb::play_ending(SB_TEST_ENDING != 0);
 #endif
 
 #ifdef SB_TEST_GAME
