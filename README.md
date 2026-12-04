@@ -73,7 +73,7 @@ The first build compiles Butano and takes a minute or two; after that it takes a
 - a test checklist;
 - prototype **variants** to compare (for example Jingle Flap gravity A/B/C: play both and tell Claude which one to keep).
 
-It has its own save file, so your real save is safe. `./build.sh dev -s <scenario>` boots straight into a scenario. Details: [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md) §11. The gift ROM (`snowberry.gba`) contains none of the dev code.
+It has its own save file, so your real save is safe. `./build.sh dev -s <scenario>` (Windows: `.\build.ps1 -Dev -Scenario <name>`) boots straight into a scenario, played as Billy unless you add `-p <name>` (`-Player <name>`). Extra test flags for one build: `./build.sh dev -u "-DSB_TEST_PRESENTS=3"` (`-UserFlags "..."`). Details: [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md) §11. The gift ROM (`snowberry.gba`) contains none of the dev code.
 
 ---
 
