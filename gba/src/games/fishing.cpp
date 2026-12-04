@@ -623,6 +623,7 @@ namespace
         // Plays one frame. Returns false when the run is over.
         bool frame()
         {
+            restore_after_pages();
 #ifdef FISHING_AUTOPILOT
             if(_run_frames > 2)
             {
@@ -656,6 +657,8 @@ namespace
         // closed it, the points are already counted; the reel bar is wider than the pause box).
         void prepare_pause()
         {
+            restore_after_pages();
+
             if(_phase == phase::SHOW)
             {
                 end_show();
@@ -703,6 +706,7 @@ namespace
         int run_frames() const { return _run_frames; }
         int lost() const { return _snags + _escapes; }
         int junk() const { return _junk; }
+        int empty() const { return _empty; }
 
         bn::string<40> detail() const
         {
@@ -835,6 +839,27 @@ namespace
 
         // The how-to pages' own sprites (pages_open() .. pages_close()).
         bool _hud_before_pages = false;
+        // pages_close() leaves the line, the reel bar, the HUD text and the fish and obstacles for the next frame():
+        // when it runs, the shared pages code still holds its page's text sprites (and may open the pages again
+        // for the ornament card), and deep in the pond those plus the world went over the 128 sprites.
+        bool _restore_pending = false;
+
+        void restore_after_pages()
+        {
+            if(! _restore_pending)
+            {
+                return;
+            }
+
+            _restore_pending = false;
+            create_line();
+            create_bar();
+            _shown_score = -1;
+            _shown_hint = "-";      // (no hint is ever "-": the hint label is made again)
+            update_hud_text();
+            show_world();
+            draw();
+        }
         bn::optional<bn::sprite_ptr> _p_hook, _p_bang, _p_fish, _p_big, _p_sparkle, _p_junk, _p_marker;
         bn::vector<bn::sprite_ptr, 3> _p_obstacles;
         bn::vector<bn::sprite_ptr, 4> _p_line;
@@ -2800,7 +2825,11 @@ namespace
 
     void fishing_game::pages_open()
     {
-        _hud_before_pages = _hud_visible;
+        if(! _restore_pending)
+        {
+            _hud_before_pages = _hud_visible;   // (closed and opened again for the card: the HUD is still hidden)
+        }
+
         set_hud_visible(false);
 
         // Sprite budget: the pages (with their text) take ~45 sprites, so the game frees what it can make again
@@ -2899,13 +2928,10 @@ namespace
         _p_text.clear();
         _p_text_shown = nullptr;
 
-        // The game exactly as it was.
+        // The game as it was. Only sprites that still exist come back here: what pages_open() freed is made again
+        // by the next frame() (restore_after_pages()), once the shared pages code has freed its own text.
         _camera.set_position(0, _cam_py);
-        create_line();
-        create_bar();
-        _shown_score = -1;
-        _shown_hint = "-";      // (no hint is ever "-": the hint label is made again)
-        update_hud_text();
+        _restore_pending = true;
         _player.set_visible(true);
         _bucket.set_visible(true);
 
@@ -2914,8 +2940,6 @@ namespace
             p.sprite.set_visible(p.age >= 0 && p.age < 110 && _cam_py < 60);
         }
 
-        show_world();
-        draw();
         set_hud_visible(_hud_before_pages);
     }
 
@@ -3194,6 +3218,7 @@ namespace
             if(k >= 56)
             {
                 text = "Paused";
+                text_lx = 20;       // left of the line and hook (lx 44), not over them
             }
             break;
         }
@@ -3283,6 +3308,8 @@ namespace
         line.append(sb::to_text(game.junk()));
         line.append("  Lost ");
         line.append(sb::to_text(game.lost()));
+        line.append("  Empty ");
+        line.append(sb::to_text(game.empty()));
         casts.set(0, -28, line, sb::text_color::DARK, sb::align::CENTER);
 
         bn::string<40> deep("Deepest: ");
