@@ -4,9 +4,13 @@
 #   ./build.sh -r                 build, then open the ROM in mGBA
 #   ./build.sh dev                build the dev ROM (gba/snowberry_dev.gba, in build_dev/, with -DSB_DEV)
 #   ./build.sh dev -s <scenario>  dev ROM that boots straight into a scenario (e.g. intro, handover0, tour)
-#   ./build.sh dev -r             build the dev ROM, then open it in mGBA (-s and -r can be combined)
+#   ./build.sh dev -s <scenario> -p <name>   ... played as that character (default Billy; adam/charly ignore it)
+#   ./build.sh dev -r             build the dev ROM, then open it in mGBA (-s, -p and -r can be combined)
+#   ./build.sh -u "<flags>"       extra compiler flags, for this build only (also --userflags; with dev too):
+#                                 ./build.sh dev -u "-DSB_TEST_PRESENTS=3"
 #   ./build.sh clean              delete build output (normal and dev)
-# Extra compiler flags for either build: USERFLAGS="-DSB_TEST_PRESENTS=3" ./build.sh dev
+# The USERFLAGS environment variable still works (-u wins). A normal build with extra flags prints a warning:
+# that ROM is a test build, not the gift.
 set -e
 cd "$(dirname "$0")"
 export DEVKITPRO="${DEVKITPRO:-/opt/devkitpro}"
@@ -17,21 +21,28 @@ export PATH="$DEVKITPRO/tools/bin:$PATH"
 if [ -z "${LIBBUTANOABS:-}" ]; then [ -f butano/butano/butano.mak ] || git submodule update --init; fi
 if [ "${1:-}" = "clean" ]; then make clean; make clean DEV=1; exit 0; fi
 
-DEV=0; RUN=0; SCENARIO=""
+DEV=0; RUN=0; SCENARIO=""; PLAYER=""; FLAGS="${USERFLAGS:-}"; FLAGS_FROM="the USERFLAGS environment variable"
 while [ $# -gt 0 ]; do
   case "$1" in
     dev) DEV=1 ;;
     -r) RUN=1 ;;
     -s) [ -n "${2:-}" ] || { echo "-s needs a scenario name"; exit 1; }; SCENARIO="$2"; shift ;;
+    -p) [ -n "${2:-}" ] || { echo "-p needs a character name"; exit 1; }; PLAYER="$2"; shift ;;
+    -u|--userflags) [ $# -ge 2 ] || { echo "$1 needs the flags in quotes"; exit 1; }; FLAGS="$2"; FLAGS_FROM="$1"; shift ;;
     *) echo "Unknown option: $1 (see the top of build.sh)"; exit 1 ;;
   esac
   shift
 done
 [ -z "$SCENARIO" ] || [ "$DEV" = 1 ] || { echo "-s only works with dev: ./build.sh dev -s $SCENARIO"; exit 1; }
+[ -z "$PLAYER" ] || [ "$DEV" = 1 ] || { echo "-p only works with dev: ./build.sh dev -s <scenario> -p $PLAYER"; exit 1; }
+if [ "$DEV" = 0 ] && [ -n "$FLAGS" ]; then
+  echo "WARNING: normal build with extra flags from $FLAGS_FROM: $FLAGS"
+  echo "WARNING: this snowberry.gba is a test build, not the gift ROM (unset USERFLAGS for the gift)."
+fi
 
 JOBS=$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)
 ARGS=()
-[ -z "${USERFLAGS:-}" ] || ARGS+=("USERFLAGS=$USERFLAGS")
+[ -z "$FLAGS" ] || ARGS+=("USERFLAGS=$FLAGS")
 if [ "$DEV" = 1 ]; then
   ROM=snowberry_dev.gba
   # Build stamp shown by the dev ROM: short commit (+ if there are uncommitted changes) and the date.
@@ -43,6 +54,7 @@ if [ "$DEV" = 1 ]; then
   export SB_STAMP_DATE
   ARGS+=(DEV=1)
   [ -z "$SCENARIO" ] || ARGS+=("SCENARIO=$SCENARIO")
+  [ -z "$PLAYER" ] || ARGS+=("PLAYER=$PLAYER")
 else
   ROM=snowberry.gba
 fi
