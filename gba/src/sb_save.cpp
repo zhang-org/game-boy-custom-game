@@ -441,3 +441,76 @@ namespace sb
         }
     }
 }
+
+#ifdef SB_DEV
+namespace sb
+{
+    // Dev ROM snapshots (sb_save.h). SRAM is copied through a small buffer, so no 2 KB block sits on the stack.
+    namespace
+    {
+        struct dev_chunk
+        {
+            unsigned char bytes[64];
+        };
+
+        static_assert(dev_main_save_size % sizeof(dev_chunk) == 0);
+
+        unsigned dev_hash(unsigned sum, const dev_chunk& chunk)
+        {
+            for(unsigned char byte : chunk.bytes)
+            {
+                sum = (sum << 5) + sum + byte;
+            }
+
+            return sum;
+        }
+    }
+
+    unsigned dev_copy_main_save_to(int sram_offset)
+    {
+        unsigned sum = 0x1234567;
+
+        for(int at = 0; at < dev_main_save_size; at += int(sizeof(dev_chunk)))
+        {
+            dev_chunk chunk;
+            bn::sram::read_offset(chunk, at);
+            bn::sram::write_offset(chunk, sram_offset + at);
+            sum = dev_hash(sum, chunk);
+        }
+
+        return sum;
+    }
+
+    unsigned dev_sram_checksum(int sram_offset)
+    {
+        unsigned sum = 0x1234567;
+
+        for(int at = 0; at < dev_main_save_size; at += int(sizeof(dev_chunk)))
+        {
+            dev_chunk chunk;
+            bn::sram::read_offset(chunk, sram_offset + at);
+            sum = dev_hash(sum, chunk);
+        }
+
+        return sum;
+    }
+
+    void dev_restore_main_save_from(int sram_offset)
+    {
+        for(int at = 0; at < dev_main_save_size; at += int(sizeof(dev_chunk)))
+        {
+            dev_chunk chunk;
+            bn::sram::read_offset(chunk, sram_offset + at);
+            bn::sram::write_offset(chunk, at);
+        }
+
+        save_init();
+    }
+
+    void dev_new_save()
+    {
+        bn::sram::set_bytes(0xFF, dev_main_save_size, 0);
+        save_init();
+    }
+}
+#endif

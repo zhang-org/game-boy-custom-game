@@ -3,6 +3,9 @@
 #include "bn_log.h"
 
 #include "sb_core.h"
+#ifdef SB_DEV
+    #include "sb_dev.h"
+#endif
 #include "sb_games.h"
 #ifdef SB_TEST_ENDING
     #include "sb_ending.h"
@@ -118,8 +121,22 @@ int main()
         sb::game(SB_TEST_GAME).run();
     }
 #else
+#ifdef SB_DEV
+    // Dev ROM: a scenario compiled in (SB_DEV_SCENARIO) or picked on the title's dev menu skips the title and/or
+    // the character select; the map takes it when it opens (sb::dev::take_pending_scenario()).
+    if(! sb::dev::boot())
+    {
+        sb::title_scene();
+
+        if(! sb::dev::scenario_pending())
+        {
+            sb::character_select_scene(false);
+        }
+    }
+#else
     sb::title_scene();
     sb::character_select_scene(false);
+#endif
 
     while(true)
     {

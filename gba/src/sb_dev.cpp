@@ -1,0 +1,1297 @@
+// Dev ROM (snowberry_dev.gba only): the dev menu, progress presets, save snapshots, the test checklist and the
+// state side of the scenarios. See sb_dev.h for who does what, and docs/decisions/0007-dev-sram-area.md for the
+// SRAM it uses (dev settings at 18688, snapshots at 19200; the normal ROM never touches either).
+//
+// The menu is its own screen: a full-screen text box with up to 7 rows, drawn with the sb_ui box layer and
+// sb::label text in only the two colours sb_ui's menus use (dark text, red cursor). It never creates
+// backgrounds or other sprites, so it fits anywhere sb_ui's menus fit. It's still meant to run after the
+// calling scene has closed (the title returns first; the map should close itself like it does for the
+// ornament screen): the map is at 15-16 of 16 sprite palettes with its own text showing.
+#ifdef SB_DEV
+
+#include "sb_dev.h"
+
+#include "bn_bg_palettes.h"
+#include "bn_color.h"
+#include "bn_keypad.h"
+#include "bn_optional.h"
+#include "bn_sram.h"
+#include "bn_string.h"
+#include "bn_string_view.h"
+
+#include "bn_sound_items.h"
+
+#include "sb_audio.h"
+#include "sb_characters.h"
+#include "sb_core.h"
+#include "sb_devlog.h"
+#include "sb_games.h"
+#include "sb_progress.h"
+#include "sb_save.h"
+#include "sb_text.h"
+#include "sb_ui.h"
+#include "sb_variants.h"
+
+#ifndef SB_BUILD_COMMIT
+    #define SB_BUILD_COMMIT "dev"
+#endif
+#ifndef SB_BUILD_DATE
+    #define SB_BUILD_DATE "?"
+#endif
+
+// Until the variants builder's sb_variants.cpp is linked in: a Variants page that says there's nothing yet.
+// Its real (strong) definitions replace these.
+namespace sb
+{
+    __attribute__((weak)) void variants_menu()
+    {
+        message("Variants", "No variants yet.");
+    }
+
+    __attribute__((weak)) void variants_init()
+    {
+    }
+}
+
+namespace sb::dev
+{
+    namespace
+    {
+        // ------------------------------------------------------------------------- SRAM (decision 0007)
+        constexpr int SETTINGS_OFFSET = 18688;      // 256 bytes
+        constexpr int SNAPSHOT_OFFSET = 19200;      // 4 slots of SNAPSHOT_STRIDE bytes, up to 27647
+        constexpr int SNAPSHOT_HEADER = 64;
+        constexpr int SNAPSHOT_STRIDE = SNAPSHOT_HEADER + dev_main_save_size;
+        constexpr int SNAPSHOT_COUNT = 4;
+        static_assert(SNAPSHOT_STRIDE == 2112);
+        static_assert(SNAPSHOT_OFFSET + SNAPSHOT_COUNT * SNAPSHOT_STRIDE <= 27648);
+
+        constexpr char SETTINGS_TAG[8] = { 'S', 'B', 'D', 'E', 'V', 'S', 'T', '1' };
+        constexpr char SNAPSHOT_TAG[8] = { 'S', 'B', 'S', 'N', 'A', 'P', '0', '1' };
+
+        struct dev_settings
+        {
+            char tag[8];
+            unsigned ticks;             // checklist: bit i = item i done
+            unsigned char overlay;      // map debug overlay
+            unsigned char verbose;      // verbose event log
+            unsigned char unused[2];
+            unsigned checksum;
+        };
+
+        static_assert(sizeof(dev_settings) <= 256);
+
+        struct snapshot_header
+        {
+            char tag[8];
+            char info[48];              // "4 gold, 3 presents", 0-terminated
+            unsigned data_checksum;     // of the 2048 bytes that follow (sb::dev_sram_checksum())
+            unsigned checksum;          // of this header up to here
+        };
+
+        static_assert(sizeof(snapshot_header) == SNAPSHOT_HEADER);
+
+        unsigned checksum_of(const void* data, int size)
+        {
+            const unsigned char* bytes = static_cast<const unsigned char*>(data);
+            unsigned sum = 0x7654321;
+
+            for(int i = 0; i < size; ++i)
+            {
+                sum = (sum << 5) + sum + bytes[i];
+            }
+
+            return sum;
+        }
+
+        template<typename Data>
+        bool tag_is(const Data& data, const char (&tag)[8])
+        {
+            for(int i = 0; i < 8; ++i)
+            {
+                if(data.tag[i] != tag[i])
+                {
+                    return false;
+                }
+            }
+
+            return data.checksum == checksum_of(&data, int(sizeof(Data) - sizeof(unsigned)));
+        }
+
+        template<typename Data>
+        void seal(Data& data, const char (&tag)[8])
+        {
+            for(int i = 0; i < 8; ++i)
+            {
+                data.tag[i] = tag[i];
+            }
+
+            data.checksum = checksum_of(&data, int(sizeof(Data) - sizeof(unsigned)));
+        }
+
+        dev_settings g_settings = {};
+
+        void save_settings()
+        {
+            seal(g_settings, SETTINGS_TAG);
+            bn::sram::write_offset(g_settings, SETTINGS_OFFSET);
+        }
+
+        void load_settings()
+        {
+            dev_settings read;
+            bn::sram::read_offset(read, SETTINGS_OFFSET);
+
+            if(tag_is(read, SETTINGS_TAG))
+            {
+                g_settings = read;
+            }
+            else
+            {
+                // A fresh cartridge (0xFF) or garbage: start empty. Written at the first change.
+                g_settings = dev_settings();
+            }
+        }
+
+        int snapshot_offset(int slot)
+        {
+            return SNAPSHOT_OFFSET + slot * SNAPSHOT_STRIDE;
+        }
+
+        // The slot's header if it holds a good snapshot (tag, header and data checksums), else false.
+        bool read_snapshot(int slot, snapshot_header& header)
+        {
+            bn::sram::read_offset(header, snapshot_offset(slot));
+
+            return tag_is(header, SNAPSHOT_TAG) &&
+                   header.data_checksum == dev_sram_checksum(snapshot_offset(slot) + SNAPSHOT_HEADER);
+        }
+
+        // "4 gold, 3 presents" (+ ", ending" once the ending was seen): what's in the save right now.
+        bn::string<40> progress_summary()
+        {
+            int handed = 0;
+
+            for(int game = 0; game < GAME_COUNT; ++game)
+            {
+                handed += progress::awarded_tier(game) == progress::TIER_GOLD;
+            }
+
+            bn::string<40> text = to_text(handed);
+            text.append(" gold, ");
+            text.append(to_text(progress::presents_found_count()));
+            text.append(progress::presents_found_count() == 1 ? " present" : " presents");
+
+            if(progress::ending_seen())
+            {
+                text.append(", end");
+            }
+
+            return text;
+        }
+
+        // ----------------------------------------------------------------------------- state helpers
+
+        // Sets the whole ornament state exactly: one digit (0..3) per game in sb::game_id order for the earned
+        // and the handed-over tiers, a bit per found present, and the story flags. Snowmen go back to bare.
+        void set_state(const char* earned, const char* awarded, int presents, bool intro, bool ending)
+        {
+            progress::dev_clear();
+
+            for(int game = 0; game < GAME_COUNT; ++game)
+            {
+                progress::debug_set_earned(game, earned[game] - '0');
+            }
+
+            for(int game = 0; game < GAME_COUNT; ++game)
+            {
+                progress::debug_set_awarded(game, awarded[game] - '0');
+            }
+
+            for(int present = 0; present < progress::PRESENT_COUNT; ++present)
+            {
+                if(presents & (1 << present))
+                {
+                    progress::dev_set_present_found(present, true);
+                }
+            }
+
+            progress::dev_set_intro_seen(intro);
+            progress::dev_set_ending_seen(ending);
+        }
+
+        // "0000000" with game `game` set to `digit`.
+        struct digits
+        {
+            char text[GAME_COUNT + 1];
+
+            digits(int game = -1, char digit = '0')
+            {
+                for(int g = 0; g < GAME_COUNT; ++g)
+                {
+                    text[g] = g == game ? digit : '0';
+                }
+
+                text[GAME_COUNT] = 0;
+            }
+        };
+
+        constexpr int ALL_PRESENTS = (1 << progress::PRESENT_COUNT) - 1;
+        constexpr int ICE_PRESENT = 1;          // world_present_spots[1] = (8, 24), on the pond
+        constexpr int FIFTH_PRESENT = 4;        // PRESENT_FIVE: (20, 3), by the north path, not on the ice
+        constexpr int DEFAULT_MEDIUM_GAME = GAME_SLED;
+
+        // ------------------------------------------------------------------------------- scenarios
+        struct scenario_entry
+        {
+            const char* name;       // for SB_DEV_SCENARIO and "EV scenario <name>"
+            const char* about;      // short, for the menu
+        };
+
+        constexpr scenario_entry SCENARIOS[int(scenario::COUNT)] = {
+            { "none", "" },
+            { "intro", "New save" },
+            { "handover0", "Flap Bronze" },
+            { "handover1", "Pong Bronze" },
+            { "handover2", "Sled Bronze" },
+            { "handover3", "Gifts Bronze" },
+            { "handover4", "Fish Bronze" },
+            { "handover5", "Horse Bronze" },
+            { "handover6", "Snow Bronze" },
+            { "multi", "Flap B+S+G" },
+            { "lastgold", "Then ending" },
+            { "ice", "Ice present" },
+            { "present5", "4/5 found" },
+            { "medium", "Pick a game" },
+            { "postending", "Star on tree" },
+            { "postgold", "Golden star" },
+            { "adam", "Play as Adam" },
+            { "charly", "Play as Charly" },
+            { "tour", "Smoke test" },
+        };
+
+        scenario g_pending = scenario::NONE;
+        int g_medium_game = DEFAULT_MEDIUM_GAME;
+
+        bool same_text(const char* a, const char* b)
+        {
+            return bn::string_view(a) == bn::string_view(b);
+        }
+
+        // ------------------------------------------------------------------------------ the screen
+        // Tile rows: header at 1, list rows at 3, 5, ... 15, footer at 17 (each text line is 16 px tall).
+        constexpr int ROWS = 7;
+        constexpr int LEFT_X = -104;            // text starts at tile 2
+        constexpr int RIGHT_X = 108;            // values end before the right border
+        constexpr int CURSOR_X = -113;
+
+        constexpr int line_y(int tile_row)
+        {
+            return tile_row * 8 - 72;
+        }
+
+        constexpr int row_y(int row)
+        {
+            return line_y(3 + row * 2);
+        }
+
+        // Every label of one page. Only one page shows at a time: opening a page (or a message) hides the
+        // one below it, which draws itself again afterwards.
+        struct page_view
+        {
+            label header, header_right, footer, footer_right, cursor, more_up, more_down;
+            label names[ROWS], values[ROWS];
+
+            void clear()
+            {
+                header.clear();
+                header_right.clear();
+                footer.clear();
+                footer_right.clear();
+                cursor.clear();
+                more_up.clear();
+                more_down.clear();
+
+                for(int i = 0; i < ROWS; ++i)
+                {
+                    names[i].clear();
+                    values[i].clear();
+                }
+            }
+        };
+
+        page_view* g_view = nullptr;    // the page on screen
+        bool g_view_hidden = false;     // ... was hidden by a message or another page: draw it again
+        bool g_changed = false;         // open_menu() returns it: the save was changed
+
+        void hide_view()
+        {
+            if(g_view)
+            {
+                g_view->clear();
+            }
+
+            panel_clear();
+            g_view_hidden = true;
+        }
+
+        void show_message(const bn::string_view& line1, const bn::string_view& line2 = "",
+                          const bn::string_view& line3 = "")
+        {
+            hide_view();
+            message(line1, line2, line3);
+        }
+
+        // A No / Yes question. True for Yes.
+        bool confirm(const bn::string_view& question)
+        {
+            hide_view();
+            label text;
+            text.set(0, line_y(5), question, text_color::DARK, align::CENTER);
+            panel(1, 3, 28, 5);
+            bn::string_view choices[] = { "No", "Yes" };
+            int choice = menu(11, 9, choices, 0);
+            text.clear();
+            panel_clear();
+            return choice == 1;
+        }
+
+        enum class key
+        {
+            A, LEFT, RIGHT
+        };
+
+        enum class reaction
+        {
+            NONE,       // nothing changed
+            REDRAW,     // the row texts changed
+            CLOSE       // close the page: run_list() returns this row
+        };
+
+        using name_text = bn::string<40>;
+        using value_text = bn::string<40>;
+
+        // A scrolling list page. row(i, name, value) fills a row's texts, act(i, key) reacts to A / Left /
+        // Right on row i, info() is the text at the top right. Up/Down move (held: repeat), L/R jump a page.
+        // Returns the row whose act() returned CLOSE, or -1 when the player pressed B.
+        template<typename Row, typename Act, typename Info>
+        int run_list(const char* title, int count, int start, Row row, Act act, Info info)
+        {
+            hide_view();
+
+            page_view* below = g_view;
+            page_view view;
+            g_view = &view;
+
+            int selected = bn::max(0, bn::min(start, count - 1));
+            int top = bn::max(0, bn::min(selected - ROWS / 2, count - ROWS));
+            int held_frames = 0;
+            int result = -1;
+            bool draw_all = true;
+            bool draw_rows = true;
+
+            while(true)
+            {
+                if(g_view_hidden)
+                {
+                    g_view_hidden = false;
+                    draw_all = true;
+                }
+
+                if(draw_all)
+                {
+                    draw_all = false;
+                    draw_rows = true;
+                    panel(0, 0, 30, 20);
+                    view.header.set(LEFT_X, line_y(1), title);
+                    view.footer.set(LEFT_X, line_y(17), build_stamp());
+                    view.footer_right.set(RIGHT_X, line_y(17), "B: Back", text_color::DARK, align::RIGHT);
+                }
+
+                if(draw_rows)
+                {
+                    draw_rows = false;
+                    view.header_right.set(RIGHT_X, line_y(1), info(), text_color::DARK, align::RIGHT);
+
+                    for(int i = 0; i < ROWS; ++i)
+                    {
+                        int index = top + i;
+
+                        if(index < count)
+                        {
+                            name_text name;
+                            value_text value;
+                            row(index, name, value);
+                            view.names[i].set(LEFT_X, row_y(i), name);
+
+                            if(value.empty())
+                            {
+                                view.values[i].clear();
+                            }
+                            else
+                            {
+                                view.values[i].set(RIGHT_X, row_y(i), value, text_color::DARK, align::RIGHT);
+                            }
+                        }
+                        else
+                        {
+                            view.names[i].clear();
+                            view.values[i].clear();
+                        }
+                    }
+
+                    // '^' / '_' (arrows in our font) in the right border when there's more above / below.
+                    if(top > 0)
+                    {
+                        view.more_up.set(RIGHT_X + 4, row_y(0) - 8, "^", text_color::RED);
+                    }
+                    else
+                    {
+                        view.more_up.clear();
+                    }
+
+                    if(top + ROWS < count)
+                    {
+                        view.more_down.set(RIGHT_X + 4, row_y(ROWS - 1) + 8, "_", text_color::RED);
+                    }
+                    else
+                    {
+                        view.more_down.clear();
+                    }
+                }
+
+                view.cursor.set(CURSOR_X, row_y(selected - top), ">", text_color::RED);
+                update();
+
+                int move = 0;
+                bool up = bn::keypad::up_held(), down = bn::keypad::down_held();
+                held_frames = (up || down) ? held_frames + 1 : 0;
+                bool repeat = held_frames > 18 && held_frames % 4 == 0;
+
+                if(bn::keypad::up_pressed() || (up && repeat))
+                {
+                    move = -1;
+                }
+                else if(bn::keypad::down_pressed() || (down && repeat))
+                {
+                    move = 1;
+                }
+                else if(bn::keypad::l_pressed())
+                {
+                    move = -ROWS;
+                }
+                else if(bn::keypad::r_pressed())
+                {
+                    move = ROWS;
+                }
+
+                if(move != 0 && count > 1)
+                {
+                    if(move == 1 || move == -1)
+                    {
+                        selected = (selected + move + count) % count;      // wraps around like sb::menu
+                    }
+                    else
+                    {
+                        selected = bn::max(0, bn::min(selected + move, count - 1));
+                    }
+
+                    if(selected < top)
+                    {
+                        top = selected;
+                        draw_rows = true;
+                    }
+                    else if(selected >= top + ROWS)
+                    {
+                        top = selected - ROWS + 1;
+                        draw_rows = true;
+                    }
+
+                    sfx(bn::sound_items::sfx_select);
+                    continue;
+                }
+
+                if(bn::keypad::b_pressed())
+                {
+                    sfx(bn::sound_items::sfx_back);
+                    break;
+                }
+
+                bool a = bn::keypad::a_pressed(), left = bn::keypad::left_pressed();
+                bool right = bn::keypad::right_pressed();
+
+                if(a || left || right)
+                {
+                    reaction r = act(selected, a ? key::A : left ? key::LEFT : key::RIGHT);
+
+                    if(r == reaction::CLOSE)
+                    {
+                        result = selected;
+                        break;
+                    }
+
+                    if(r == reaction::REDRAW)
+                    {
+                        sfx(bn::sound_items::sfx_select);
+                        draw_rows = true;
+                    }
+                }
+            }
+
+            view.clear();
+            panel_clear();
+            g_view = below;
+            g_view_hidden = true;
+            return result;
+        }
+
+        // ------------------------------------------------------------------------------------ pages
+
+        // Left / Right / A on a value from 0 to `options - 1`: the new value (A and Right go up, wrapping).
+        int step(int value, int options, key k)
+        {
+            return k == key::LEFT ? (value + options - 1) % options : (value + 1) % options;
+        }
+
+        const char* tier_text(int tier)
+        {
+            return tier == progress::TIER_NONE ? "None" : progress::tier_name(tier);
+        }
+
+        void progress_page()
+        {
+            // Rows: 7 games x (earned, handed over), 5 presents, 4 snowmen, intro, ending, character.
+            constexpr int TIER_ROWS = GAME_COUNT * 2;
+            constexpr int PRESENT_ROW = TIER_ROWS;
+            constexpr int SNOWMAN_ROW = PRESENT_ROW + progress::PRESENT_COUNT;
+            constexpr int INTRO_ROW = SNOWMAN_ROW + progress::SNOWMAN_COUNT;
+            constexpr int ENDING_ROW = INTRO_ROW + 1;
+            constexpr int CHARACTER_ROW = ENDING_ROW + 1;
+            constexpr int COUNT = CHARACTER_ROW + 1;
+
+            auto row = [](int i, name_text& name, value_text& value) {
+                if(i < TIER_ROWS)
+                {
+                    int game_index = i / 2;
+                    name = game(game_index).title;
+                    name.append(i % 2 ? " given" : " earned");
+                    value = tier_text(i % 2 ? progress::awarded_tier(game_index) : progress::earned_tier(game_index));
+                }
+                else if(i < SNOWMAN_ROW)
+                {
+                    int present = i - PRESENT_ROW;
+                    name = "Present ";
+                    name.append(to_text(present + 1));
+
+                    if(present == ICE_PRESENT)
+                    {
+                        name.append(" (ice)");
+                    }
+
+                    value = progress::present_found(present) ? "Found" : "-";
+                }
+                else if(i < INTRO_ROW)
+                {
+                    name = "Snowman ";
+                    name.append(to_text(i - SNOWMAN_ROW + 1));
+                    name.append(" outfit");
+                    value = to_text(progress::snowman_outfit(i - SNOWMAN_ROW));
+                }
+                else if(i == INTRO_ROW)
+                {
+                    name = "Intro seen";
+                    value = progress::intro_seen() ? "Yes" : "No";
+                }
+                else if(i == ENDING_ROW)
+                {
+                    name = "Ending seen";
+                    value = progress::ending_seen() ? "Yes" : "No";
+                }
+                else
+                {
+                    name = "Player";
+                    value = character_name(player_character());
+                }
+            };
+
+            auto act = [](int i, key k) {
+                if(i < TIER_ROWS)
+                {
+                    int game_index = i / 2;
+
+                    if(i % 2)
+                    {
+                        // Never above earned: the value wraps within 0..earned.
+                        int earned = progress::earned_tier(game_index);
+                        int tier = step(progress::awarded_tier(game_index), earned + 1, k);
+                        progress::debug_set_awarded(game_index, tier);
+                        SB_EV("dev progress given ", game_index, " ", tier);
+                    }
+                    else
+                    {
+                        int tier = step(progress::earned_tier(game_index), 4, k);
+                        progress::debug_set_earned(game_index, tier);
+                        SB_EV("dev progress earned ", game_index, " ", tier);
+                    }
+                }
+                else if(i < SNOWMAN_ROW)
+                {
+                    int present = i - PRESENT_ROW;
+                    bool found = ! progress::present_found(present);
+                    progress::dev_set_present_found(present, found);
+                    SB_EV("dev progress present ", present, " ", int(found));
+                }
+                else if(i < INTRO_ROW)
+                {
+                    int snowman = i - SNOWMAN_ROW;
+                    int outfit = step(progress::snowman_outfit(snowman), progress::SNOWMAN_OUTFITS, k);
+                    progress::set_snowman_outfit(snowman, outfit);
+                    SB_EV("dev progress snowman ", snowman, " ", outfit);
+                }
+                else if(i == INTRO_ROW)
+                {
+                    progress::dev_set_intro_seen(! progress::intro_seen());
+                    SB_EV("dev progress intro ", int(progress::intro_seen()));
+                }
+                else if(i == ENDING_ROW)
+                {
+                    progress::dev_set_ending_seen(! progress::ending_seen());
+                    SB_EV("dev progress ending ", int(progress::ending_seen()));
+                }
+                else
+                {
+                    set_player_character(step(player_character(), character_count, k));
+                    SB_EV("dev progress character ", player_character());
+                }
+
+                g_changed = true;
+                return reaction::REDRAW;
+            };
+
+            run_list("Progress", COUNT, 0, row, act, []() { return progress_summary(); });
+        }
+
+        // ---- presets
+        struct preset
+        {
+            const char* name;       // menu
+            const char* key;        // log: "EV dev preset <key>"
+            const char* earned;
+            const char* awarded;
+            int presents;
+            bool ending;
+        };
+
+        // "All Gold" stops just before the handovers: the Silvers are on the tree, the Golds still to hand over
+        // (the way a real playthrough gets there). "One Gold left" leaves Snowball Fight's Gold to earn.
+        constexpr preset PRESETS[] = {
+            { "New save", "new", nullptr, nullptr, 0, false },
+            { "All Bronze", "bronze", "1111111", "1111111", 0, false },
+            { "All Silver", "silver", "2222222", "2222222", 0, false },
+            { "One Gold left", "onegoldleft", "3333332", "3333332", 0, false },
+            { "All Gold", "allgold", "3333333", "2222222", 0, false },
+            { "All Gold + presents", "allgold5", "3333333", "2222222", ALL_PRESENTS, false },
+            { "After the ending", "postending", "3333333", "3333333", 0, true },
+        };
+
+        constexpr int PRESET_COUNT = int(sizeof(PRESETS) / sizeof(PRESETS[0]));
+
+        void apply_preset(int index)
+        {
+            const preset& p = PRESETS[index];
+
+            if(! p.earned)
+            {
+                // A brand new save: scores, settings and progress all wiped (the dev area stays).
+                dev_new_save();
+                set_player_character(last_character());
+            }
+            else
+            {
+                set_state(p.earned, p.awarded, p.presents, true, p.ending);
+            }
+
+            SB_EV("dev preset ", p.key);
+            g_changed = true;
+        }
+
+        void presets_page()
+        {
+            auto row = [](int i, name_text& name, value_text&) {
+                name = PRESETS[i].name;
+            };
+
+            auto act = [](int i, key k) {
+                if(k != key::A)
+                {
+                    return reaction::NONE;
+                }
+
+                if(confirm(i == 0 ? "Wipe the whole save?" : "Replace the progress?"))
+                {
+                    apply_preset(i);
+                    show_message("Preset applied:", PRESETS[i].name, progress_summary());
+                }
+
+                return reaction::REDRAW;
+            };
+
+            run_list("Presets", PRESET_COUNT, 0, row, act, []() { return progress_summary(); });
+        }
+
+        // ---- scenarios
+        int pick_game(const char* title, int start)
+        {
+            auto row = [](int i, name_text& name, value_text& value) {
+                name = game(i).title;
+                value = tier_text(progress::earned_tier(i));
+            };
+
+            auto act = [](int, key k) {
+                return k == key::A ? reaction::CLOSE : reaction::NONE;
+            };
+
+            return run_list(title, GAME_COUNT, start, row, act, []() { return value_text("Pick a game"); });
+        }
+
+        // True if a scenario was started (the menu closes).
+        bool scenarios_page()
+        {
+            constexpr int COUNT = int(scenario::COUNT) - 1;      // without NONE
+            bool started = false;
+
+            auto row = [](int i, name_text& name, value_text& value) {
+                name = SCENARIOS[i + 1].name;
+                value = SCENARIOS[i + 1].about;
+            };
+
+            auto act = [&started](int i, key k) {
+                if(k != key::A)
+                {
+                    return reaction::NONE;
+                }
+
+                scenario s = scenario(i + 1);
+                int game_index = -1;
+
+                if(s == scenario::MEDIUM_OPENED)
+                {
+                    game_index = pick_game("Medium opened", g_medium_game);
+
+                    if(game_index < 0)
+                    {
+                        return reaction::NONE;
+                    }
+                }
+
+                start_scenario(s, game_index);
+                started = true;
+                return reaction::CLOSE;
+            };
+
+            run_list("Scenarios", COUNT, 0, row, act, []() { return value_text("A: Start"); });
+            return started;
+        }
+
+        // ---- snapshots
+        void store_snapshot(int slot)
+        {
+            snapshot_header header = {};
+            bn::string<40> info = progress_summary();
+
+            for(int i = 0; i < info.size() && i < int(sizeof(header.info)) - 1; ++i)
+            {
+                header.info[i] = info[i];
+            }
+
+            header.data_checksum = dev_copy_main_save_to(snapshot_offset(slot) + SNAPSHOT_HEADER);
+            seal(header, SNAPSHOT_TAG);
+            bn::sram::write_offset(header, snapshot_offset(slot));
+            SB_EV("dev snapshot store ", slot, " ", info);
+        }
+
+        void wipe_snapshot(int slot)
+        {
+            bn::sram::set_bytes(0xFF, SNAPSHOT_HEADER, snapshot_offset(slot));
+            SB_EV("dev snapshot wipe ", slot);
+        }
+
+        void restore_snapshot(int slot)
+        {
+            dev_restore_main_save_from(snapshot_offset(slot) + SNAPSHOT_HEADER);
+            set_player_character(last_character());
+            SB_EV("dev snapshot restore ", slot, " ", progress_summary());
+            g_changed = true;
+        }
+
+        // True if a snapshot was restored (the menu closes so the caller rebuilds its scene).
+        bool snapshot_slot_page(int slot)
+        {
+            bool restored = false;
+
+            auto row = [](int i, name_text& name, value_text&) {
+                constexpr const char* NAMES[] = { "Store the save here", "Restore this one", "Wipe this slot" };
+                name = NAMES[i];
+            };
+
+            auto act = [slot, &restored](int i, key k) {
+                if(k != key::A)
+                {
+                    return reaction::NONE;
+                }
+
+                snapshot_header header;
+                bool full = read_snapshot(slot, header);
+
+                if(i == 0)
+                {
+                    if(! full || confirm("Overwrite this slot?"))
+                    {
+                        store_snapshot(slot);
+                        show_message("Stored:", progress_summary());
+                    }
+                }
+                else if(! full)
+                {
+                    show_message("This slot is empty.");
+                }
+                else if(i == 1)
+                {
+                    if(confirm("Replace the save with it?"))
+                    {
+                        restore_snapshot(slot);
+                        restored = true;
+                        return reaction::CLOSE;
+                    }
+                }
+                else if(confirm("Wipe this slot?"))
+                {
+                    wipe_snapshot(slot);
+                }
+
+                return reaction::REDRAW;
+            };
+
+            bn::string<16> title("Slot ");
+            title.append(to_text(slot + 1));
+
+            run_list(title.c_str(), 3, 0, row, act, [slot]() {
+                snapshot_header header;
+                return read_snapshot(slot, header) ? value_text(header.info) : value_text("empty");
+            });
+
+            return restored;
+        }
+
+        bool snapshots_page()
+        {
+            bool restored = false;
+
+            auto row = [](int i, name_text& name, value_text& value) {
+                name = "Slot ";
+                name.append(to_text(i + 1));
+                snapshot_header header;
+                value = read_snapshot(i, header) ? value_text(header.info) : value_text("empty");
+            };
+
+            auto act = [&restored](int i, key k) {
+                if(k != key::A)
+                {
+                    return reaction::NONE;
+                }
+
+                if(snapshot_slot_page(i))
+                {
+                    restored = true;
+                    return reaction::CLOSE;
+                }
+
+                return reaction::REDRAW;
+            };
+
+            run_list("Snapshots", SNAPSHOT_COUNT, 0, row, act, []() {
+                value_text text("Now: ");
+                text.append(progress_summary());
+                return text;
+            });
+
+            if(restored)
+            {
+                show_message("Snapshot restored:", progress_summary());
+            }
+
+            return restored;
+        }
+
+        // ---- checklist
+        constexpr const char* CHECKLIST[CHECKLIST_COUNT] = {
+            "Intro on a new save",
+            "Handover: Jingle Flap", "Handover: Ping Pong", "Handover: Sled Dash", "Handover: Gift Tower",
+            "Handover: Ice Fishing", "Handover: Show Jumping", "Handover: Snowball",
+            "Med/Hard open: Flap", "Med/Hard open: Ping Pong", "Med/Hard open: Sled", "Med/Hard open: Gifts",
+            "Med/Hard open: Fishing", "Med/Hard open: Horse", "Med/Hard open: Snowball",
+            "The ending", "Star on the tree", "Golden star (5 presents)",
+            "Present 1", "Present 2 (on the ice)", "Present 3", "Present 4", "Present 5",
+            "Ice puzzle slide", "Snowman outfits", "High scores screen", "Ornament screen",
+            "How to play, every game", "Music on/off (Select)", "Change character",
+        };
+
+        bool ticked(int index)
+        {
+            return g_settings.ticks & (1u << index);
+        }
+
+        int ticked_count()
+        {
+            int count = 0;
+
+            for(int i = 0; i < CHECKLIST_COUNT; ++i)
+            {
+                count += ticked(i);
+            }
+
+            return count;
+        }
+
+        value_text checklist_info()
+        {
+            value_text text = to_text(ticked_count());
+            text.append("/");
+            text.append(to_text(CHECKLIST_COUNT));
+            text.append(" done");
+            return text;
+        }
+
+        void checklist_page()
+        {
+            auto row = [](int i, name_text& name, value_text& value) {
+                name = CHECKLIST[i];
+                value = ticked(i) ? "{" : "-";      // '{' is the star in our font
+            };
+
+            auto act = [](int i, key k) {
+                if(k != key::A)
+                {
+                    return reaction::NONE;
+                }
+
+                g_settings.ticks ^= 1u << i;
+                save_settings();
+                SB_EV("dev checklist ", i, ticked(i) ? " on" : " off");
+                return reaction::REDRAW;
+            };
+
+            run_list("Checklist", CHECKLIST_COUNT, 0, row, act, checklist_info);
+        }
+
+        // ---- debug
+        void debug_page()
+        {
+            auto row = [](int i, name_text& name, value_text& value) {
+                bool on = i == 0 ? g_settings.overlay : g_settings.verbose;
+                name = i == 0 ? "Map overlay" : "Verbose event log";
+                value = on ? "On" : "Off";
+            };
+
+            auto act = [](int i, key) {
+                unsigned char& toggle = i == 0 ? g_settings.overlay : g_settings.verbose;
+                toggle = ! toggle;
+                save_settings();
+                SB_EV("dev debug ", i == 0 ? "overlay " : "verbose ", toggle ? "on" : "off");
+                return reaction::REDRAW;
+            };
+
+            run_list("Debug", 2, 0, row, act, []() { return value_text(); });
+        }
+    }
+
+    // ---------------------------------------------------------------------------------- public API
+
+    const char* build_stamp()
+    {
+        return SB_BUILD_COMMIT " " SB_BUILD_DATE;
+    }
+
+    const char* scenario_name(scenario s)
+    {
+        int index = int(s);
+        return index >= 0 && index < int(scenario::COUNT) ? SCENARIOS[index].name : "none";
+    }
+
+    scenario scenario_from_name(const char* name)
+    {
+        for(int i = 1; i < int(scenario::COUNT); ++i)
+        {
+            if(same_text(name, SCENARIOS[i].name))
+            {
+                return scenario(i);
+            }
+        }
+
+        return scenario::NONE;
+    }
+
+    int scenario_game(scenario s)
+    {
+        if(s >= scenario::HANDOVER_FLAPPY && s <= scenario::HANDOVER_SNOWBALL)
+        {
+            return int(s) - int(scenario::HANDOVER_FLAPPY);
+        }
+
+        switch(s)
+        {
+        case scenario::HANDOVER_MULTI:
+            return GAME_FLAPPY;
+
+        case scenario::LAST_GOLD:
+            return GAME_SNOWBALL;
+
+        case scenario::MEDIUM_OPENED:
+            return g_medium_game;
+
+        default:
+            return -1;
+        }
+    }
+
+    int scenario_present(scenario s)
+    {
+        return s == scenario::ICE ? ICE_PRESENT : s == scenario::PRESENT_FIVE ? FIFTH_PRESENT : -1;
+    }
+
+    void start_scenario(scenario s)
+    {
+        start_scenario(s, -1);
+    }
+
+    void start_scenario(scenario s, int game_index)
+    {
+        if(s <= scenario::NONE || s >= scenario::COUNT)
+        {
+            return;
+        }
+
+        // Each scenario sets the whole ornament state exactly (scores, settings and the character stay, except
+        // for AS_ADAM / AS_CHARLY), so the map always finds the same thing.
+        if(s >= scenario::HANDOVER_FLAPPY && s <= scenario::HANDOVER_SNOWBALL)
+        {
+            set_state(digits(scenario_game(s), '1').text, digits().text, 0, true, false);
+        }
+        else
+        {
+            switch(s)
+            {
+            case scenario::INTRO:
+                set_state(digits().text, digits().text, 0, false, false);
+                break;
+
+            case scenario::HANDOVER_MULTI:
+                // Bronze, Silver and Gold earned in one go (one long Jingle Flap run): only Gold is handed over.
+                set_state(digits(GAME_FLAPPY, '3').text, digits().text, 0, true, false);
+                break;
+
+            case scenario::LAST_GOLD:
+                set_state("3333333", "3333332", 0, true, false);
+                break;
+
+            case scenario::ICE:
+                set_state(digits().text, digits().text, ALL_PRESENTS & ~(1 << ICE_PRESENT), true, false);
+                break;
+
+            case scenario::PRESENT_FIVE:
+                set_state(digits().text, digits().text, ALL_PRESENTS & ~(1 << FIFTH_PRESENT), true, false);
+                break;
+
+            case scenario::MEDIUM_OPENED:
+                g_medium_game = game_index >= 0 && game_index < GAME_COUNT ? game_index : DEFAULT_MEDIUM_GAME;
+                set_state(digits(g_medium_game, '1').text, digits(g_medium_game, '1').text, 0, true, false);
+                break;
+
+            case scenario::POST_ENDING:
+                set_state("3333333", "3333333", 0, true, true);
+                break;
+
+            case scenario::POST_ENDING_GOLD:
+                set_state("3333333", "3333333", ALL_PRESENTS, true, true);
+                break;
+
+            case scenario::AS_ADAM:
+            case scenario::AS_CHARLY:
+                // Progress stays as it is; only the intro is skipped so the map opens straight away.
+                progress::dev_set_intro_seen(true);
+                set_player_character(s == scenario::AS_ADAM ? 0 : 1);     // sb_characters.cpp: 0 Adam, 1 Charly
+                break;
+
+            case scenario::TOUR:
+                // Mid-game: some ornaments on the tree, one handover waiting, two presents found.
+                set_state("3211000", "3210000", (1 << 0) | (1 << 3), true, false);
+                break;
+
+            default:
+                break;
+            }
+        }
+
+        g_pending = s;
+        g_changed = true;
+        SB_EV("scenario ", scenario_name(s));
+    }
+
+    bool scenario_pending()
+    {
+        return g_pending != scenario::NONE;
+    }
+
+    scenario take_pending_scenario()
+    {
+        scenario s = g_pending;
+        g_pending = scenario::NONE;
+        return s;
+    }
+
+    bool boot()
+    {
+        load_settings();
+        variants_init();
+        SB_EV("dev boot ", build_stamp());
+
+#ifdef SB_DEV_SCENARIO
+        scenario s = scenario_from_name(SB_DEV_SCENARIO);
+
+        if(s == scenario::NONE)
+        {
+            SB_CHECK(false, "scenario unknown ", SB_DEV_SCENARIO);
+            return false;
+        }
+
+        start_scenario(s);
+        return true;
+#else
+        return false;
+#endif
+    }
+
+    bool open_menu(bool on_map)
+    {
+        SB_EV("scene devmenu");
+        g_changed = false;
+
+        // Our own screen: a dark backdrop behind the box (the scene behind has closed), put back afterwards.
+        bn::optional<bn::color> old_backdrop = bn::bg_palettes::transparent_color();
+        bn::bg_palettes::set_transparent_color(bn::color(4, 6, 14));
+        bool faded = is_faded();
+        bool leave = false;
+
+        auto row = [](int i, name_text& name, value_text& value) {
+            constexpr const char* NAMES[] = {
+                "Progress", "Presets", "Scenarios", "Snapshots", "Checklist", "Variants", "Debug"
+            };
+
+            name = NAMES[i];
+
+            switch(i)
+            {
+            case 0:
+                value = progress_summary();
+                break;
+
+            case 4:
+                value = checklist_info();
+                break;
+
+            case 6:
+                value = g_settings.overlay ? "Overlay on" : "";
+                break;
+
+            default:
+                break;
+            }
+        };
+
+        auto act = [&leave](int i, key k) {
+            if(k != key::A)
+            {
+                return reaction::NONE;
+            }
+
+            switch(i)
+            {
+            case 0:
+                progress_page();
+                break;
+
+            case 1:
+                presets_page();
+                break;
+
+            case 2:
+                leave = scenarios_page();
+                break;
+
+            case 3:
+                leave = snapshots_page();
+                break;
+
+            case 4:
+                checklist_page();
+                break;
+
+            case 5:
+                hide_view();
+                variants_menu();
+                panel_clear();
+                break;
+
+            default:
+                debug_page();
+                break;
+            }
+
+            return leave ? reaction::CLOSE : reaction::REDRAW;
+        };
+
+        // The first frame draws the menu; fade in after it if the scene before faded out.
+        page_view* outer = g_view;
+        g_view = nullptr;
+
+        if(faded)
+        {
+            // Draw once while still black, then fade in over it.
+            label opening;
+            panel(0, 0, 30, 20);
+            opening.set(0, 0, "Dev menu", text_color::DARK, align::CENTER);
+            fade_in(8);
+            opening.clear();
+        }
+
+        run_list(on_map ? "Dev menu (map)" : "Dev menu", 7, 0, row, act, []() { return value_text("~"); });
+
+        fade_out(8);
+        panel_clear();
+        g_view = outer;
+        bn::bg_palettes::set_transparent_color(old_backdrop);
+        return g_changed;
+    }
+
+    bool map_overlay_enabled()
+    {
+        return g_settings.overlay;
+    }
+
+    bool verbose_log_enabled()
+    {
+        return g_settings.verbose;
+    }
+
+    void checklist_tick(int index)
+    {
+        if(index >= 0 && index < CHECKLIST_COUNT && ! ticked(index))
+        {
+            g_settings.ticks |= 1u << index;
+            save_settings();
+            SB_EV("dev checklist ", index, " on");
+        }
+    }
+}
+
+#endif

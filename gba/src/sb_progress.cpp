@@ -523,3 +523,33 @@ namespace sb::progress
     }
 #endif
 }
+
+#ifdef SB_DEV
+// ---- Dev ROM only (sb_progress.h): setters that can also clear flags, for the dev menu ----
+namespace sb::progress
+{
+    void dev_clear()
+    {
+        set_extra_score(EARNED_SLOT, 0);
+        set_extra_score(STATE_SLOT, 0);
+    }
+
+    void dev_set_intro_seen(bool seen)
+    {
+        set_field(STATE_SLOT, INTRO_BIT, 1, seen);
+    }
+
+    void dev_set_ending_seen(bool seen)
+    {
+        set_field(STATE_SLOT, ENDING_BIT, 1, seen);
+    }
+
+    void dev_set_present_found(int index, bool found)
+    {
+        if(index >= 0 && index < PRESENT_COUNT)
+        {
+            set_field(STATE_SLOT, PRESENT_FIRST_BIT + index, 1, found);
+        }
+    }
+}
+#endif

@@ -55,4 +55,27 @@ namespace sb
     void save_write();
 }
 
+#ifdef SB_DEV
+namespace sb
+{
+    // ---- Dev ROM only (sb_dev.cpp, docs/decisions/0007-dev-sram-area.md) ----
+    // Save snapshots copy the main save area (both copies of save_data) as raw bytes, so a snapshot restores
+    // exactly what the cartridge held, whatever the save version.
+    constexpr int dev_main_save_size = 2048;
+
+    // Copies the main save area to `sram_offset` and returns the checksum of the copied bytes.
+    unsigned dev_copy_main_save_to(int sram_offset);
+
+    // The checksum of dev_main_save_size bytes at `sram_offset` (to check a snapshot before restoring it).
+    unsigned dev_sram_checksum(int sram_offset);
+
+    // Copies dev_main_save_size bytes from `sram_offset` over the main save area and reloads it into RAM
+    // (save_init()). The caller sets the player character again (set_player_character(last_character())).
+    void dev_restore_main_save_from(int sram_offset);
+
+    // Erases the main save area and reloads it: a brand new save (defaults, written back to SRAM).
+    void dev_new_save();
+}
+#endif
+
 #endif

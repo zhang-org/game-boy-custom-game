@@ -66,6 +66,42 @@ namespace sb::dev
 
     // Checklist: ticks a checklist item from code (e.g. the tour), by its index.
     void checklist_tick(int index);
+
+    // ---- added by the dev menu core (D2) ----
+
+    // Checklist indices (the menu shows "n/30 done"). Per-game items are FIRST + sb::game_id.
+    enum checklist_item
+    {
+        CHECK_INTRO = 0,
+        CHECK_HANDOVER_FIRST = 1,       // 1..7: a handover at each game's door
+        CHECK_UNLOCK_FIRST = 8,         // 8..14: each game's Medium and Hard open after Bronze / Silver
+        CHECK_ENDING = 15,
+        CHECK_STAR = 16,                // the star on the tree after the ending
+        CHECK_GOLDEN_STAR = 17,
+        CHECK_PRESENT_FIRST = 18,       // 18..22: each hidden present (present index 0..4; 1 is on the ice)
+        CHECK_ICE = 23,                 // the ice puzzle (sliding to the present)
+        CHECK_SNOWMEN = 24,
+        CHECK_HIGH_SCORES = 25,         // Start > High scores
+        CHECK_ORNAMENT_SCREEN = 26,
+        CHECK_HOWTO = 27,               // every game's How to play
+        CHECK_MUSIC = 28,               // Select toggles the music
+        CHECK_CHARACTER = 29,           // changing the character from the map
+        CHECKLIST_COUNT = 30
+    };
+
+    // Like start_scenario(s), with the game for MEDIUM_OPENED (ignored by the others; the default is Sled Dash).
+    void start_scenario(scenario s, int game);
+
+    // True while a scenario is pending (started but not yet taken by the map). main() uses it to skip the
+    // character select after a scenario was picked on the title screen.
+    bool scenario_pending();
+
+    // The hidden present a scenario is about (ICE: 1, the one on the ice; PRESENT_FIVE: the one still to find),
+    // or -1. The map stands the player next to it (ICE: at the shore).
+    int scenario_present(scenario s);
+
+    // "abc1234 2026-12-04": SB_BUILD_COMMIT and SB_BUILD_DATE (fallbacks "dev" and "?").
+    const char* build_stamp();
 }
 
 #endif
