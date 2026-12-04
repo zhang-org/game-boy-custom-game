@@ -91,7 +91,8 @@ namespace sb
         constexpr const char* guide_names[2] = { "Adam", "Charly" };
 
         // The intro, the first time a save comes to the map (and again from "Explain again" when talking to
-        // them). guide 0 = Adam, 1 = Charly. The first line gets the player's name in front ("Hi Ella!").
+        // them). guide 0 = Adam, 1 = Charly. The first line gets the player's name in front ("Hi Ella!"),
+        // and "Explain again" leaves it out.
         struct guide_line { int guide; const char* line1; const char* line2; };
         constexpr guide_line intro_lines[] = {
             { 0, "Welcome to", "Snowberry! Merry Christmas!" },   // "Hi Ella! Welcome to"
@@ -805,14 +806,9 @@ namespace sb
             g_dir = d;
 
             // The guides' "!" starts afresh, as after power-on (the scenario replaced the progress). "Medium just
-            // opened": they last talked before that Bronze, so they have the "Medium is open" hint, as in play.
+            // opened" too: in play the Bronze's handover said that Medium opened, so it isn't news (hand_over()).
             g_hint_key = -1;
             g_hint_game = -1;
-
-            if(s == scenario::MEDIUM_OPENED && game_id >= 0)
-            {
-                g_hint_key = progress_key() & ~(3 << (game_id * 2));
-            }
 
             g_dev_scenario = s;
             g_dev_handovers = 0;
@@ -1844,11 +1840,17 @@ namespace sb
                 message(guide_label(g), line1, line2);
             };
 
-            auto tell_intro = [&]() {
+            // `again` ("Explain again"): without the greeting, you've been in town for a while.
+            auto tell_intro = [&](bool again) {
                 for(const guide_line& line : intro_lines)
                 {
                     if(&line == intro_lines)
                     {
+                        if(again)
+                        {
+                            continue;
+                        }
+
                         bn::string<48> hello("Hi ");
                         hello.append(character_name(player_character()));
                         hello.append("! ");
@@ -1891,7 +1893,7 @@ namespace sb
                     g_dev_scenario = dev::scenario::NONE;
                 }
 #endif
-                tell_intro();
+                tell_intro(false);
                 guides_go_home();
                 face_player(DIR_DOWN);
                 progress::set_intro_seen();
@@ -2076,6 +2078,9 @@ namespace sb
                     first = 1 - first;
                 }
 
+                // Each handover said what just opened, so that's not news any more: no "!" over the guides for it
+                // (update_news()) and no "Medium is open now in ..." again in their next hint (give_hint()).
+                g_hint_key = progress_key();
                 play_music(bn::music_items::map_song);
             };
 
@@ -2187,7 +2192,7 @@ namespace sb
 
                 if(menu(15, 1, items, 0, true) == 1)
                 {
-                    tell_intro();
+                    tell_intro(true);
                 }
             };
 
@@ -3137,8 +3142,8 @@ namespace sb
                 }
             }
 
-            // After power-on: the guides last talked about what they had handed over (so a handover now is
-            // followed by a "!": they have a new hint).
+            // After power-on: the guides last talked about what they had handed over (an ornament still to hand
+            // over has its own "!"; the handover then tells what opened, see hand_over()).
             if(g_hint_key < 0 && progress::intro_seen())
             {
                 g_hint_key = progress_key(true);
