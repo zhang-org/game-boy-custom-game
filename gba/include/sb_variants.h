@@ -19,24 +19,40 @@
 //      small constexpr table indexed by the option, so the normal build folds it to the default's values.
 //   3. That's all: the Variants page lists it, the dev save keeps it (stored by key, so adding or deleting
 //      entries never mixes up the others), and the log stamps it.
+//
+// Big run teams (docs/decisions/0008-game-redesigns.md): each team has a SPARE_<team> id and row below, hidden
+// from the menu (title nullptr). To use it, edit only your own id's line and your own row: rename the id and the
+// key (e.g. SPARE_SLED -> SLED_ENDLESS_SPEED, "sled_endless_speed"), give it a title and options. Need a second
+// one? Add it right after your own row, never at the end, so two teams never touch the same lines.
 #ifndef SB_VARIANTS_H
 #define SB_VARIANTS_H
 
 namespace sb
 {
-    // One id per switchable setting. Owned by sb_variants (dev ROM builder D5); add entries at the end.
+    // One id per switchable setting, in the same order as VARIANTS.
     enum class variant_id
     {
         FLAPPY_GRAVITY,     // Jingle Flap: how heavy the reindeer feels (gravity, flap and fall speed)
         FLAPPY_SPEEDUP,     // Jingle Flap: how much faster it gets at every "Faster!"
-        FISHING_GOALS,      // Ice Fishing: the ornament goals (sb_progress.cpp; the gift ROM keeps 150/200/250)
+        HORSE_FORMAT,       // Show Jumping main mode: today's Course (A) or Accumulator + joker (B). Team H.
+        SPARE_SNOWBALL,     // reserved for team S (Snowball Fight), hidden until used
+        SPARE_FISHING,      // reserved for team F (Ice Fishing), hidden until used
+        SPARE_GIFT,         // reserved for team G (Gift Tower), hidden until used
+        SPARE_HORSE,        // reserved for team H (Show Jumping), hidden until used
+        SPARE_SLED,         // reserved for team D (Sled Dash), hidden until used
+        SPARE_POSTGAME,     // reserved for team P (after the ending, menus), hidden until used
         COUNT
     };
+
+    // HORSE_FORMAT's options (horse.cpp and the goal table in sb_progress.cpp read them).
+    constexpr int HORSE_FORMAT_COURSE = 0;
+    constexpr int HORSE_FORMAT_ACCUMULATOR = 1;
 
     struct variant_info
     {
         const char* key;            // short, for the log: "flappy_gravity"
-        const char* title;          // for the menu: "Jingle Flap gravity"
+        const char* title;          // for the menu: "Jingle Flap gravity" (nullptr = a reserved spare: hidden from
+                                    // the menu and the log, always its default)
         const char* options[4];     // option names, nullptr after the last: "Soft", "Snappy", "Floaty"
         int default_option;         // what the normal build plays
     };
@@ -45,7 +61,13 @@ namespace sb
     inline constexpr variant_info VARIANTS[] = {
         { "flappy_gravity", "Jingle Flap gravity", { "Normal", "Snappy", "Floaty", nullptr }, 0 },
         { "flappy_speedup", "Jingle Flap speed-ups", { "Normal", "Gentle", "Steep", nullptr }, 0 },
-        { "fishing_goals", "Ice Fishing goals", { "Normal", "Harder", "Hardest", nullptr }, 0 },
+        { "horse_format", "Jumping format", { "Course", "Accumulator", nullptr, nullptr }, 0 },
+        { "spare_snowball", nullptr, { "A", "B", nullptr, nullptr }, 0 },
+        { "spare_fishing", nullptr, { "A", "B", nullptr, nullptr }, 0 },
+        { "spare_gift", nullptr, { "A", "B", nullptr, nullptr }, 0 },
+        { "spare_horse", nullptr, { "A", "B", nullptr, nullptr }, 0 },
+        { "spare_sled", nullptr, { "A", "B", nullptr, nullptr }, 0 },
+        { "spare_postgame", nullptr, { "A", "B", nullptr, nullptr }, 0 },
     };
 
     static_assert(sizeof(VARIANTS) / sizeof(VARIANTS[0]) == int(variant_id::COUNT),

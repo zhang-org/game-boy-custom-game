@@ -108,6 +108,26 @@ int main()
     }
 #endif
 
+#ifdef SB_TEST_MODE_MENU
+    // Test builds only (USERFLAGS=-DSB_TEST_MODE_MENU): the mode picker (sb::mode_menu, sb_ui.h) with Snowball
+    // Fight's planned modes, over an empty screen, again and again. Logs each choice ("EV mode ..." in the dev ROM).
+    {
+        constexpr sb::game_mode modes[] = {
+            { "Battle Royale", sb::mode_levels::LOCKED },
+            { "Team 3v3", sb::mode_levels::OPEN },
+            { "Endless", sb::mode_levels::NONE, "High score only" },
+        };
+        int mode = 0, level = 0;
+
+        while(true)
+        {
+            bool chosen = sb::mode_menu(sb::GAME_SNOWBALL, modes, mode, level);
+            BN_LOG("SB_TEST mode menu: ", chosen ? "start" : "back", " mode ", mode, " level ", level);
+            sb::update();
+        }
+    }
+#endif
+
 #ifdef SB_TEST_ENDING
     // Test builds only (make USERFLAGS=-DSB_TEST_ENDING=0, or =1 for the golden star): play the ending at boot,
     // then carry on to the title screen as usual (which then shows that the ending was seen).

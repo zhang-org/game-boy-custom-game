@@ -12,7 +12,7 @@
 //     at once, quicker throws). Lose all your hearts and it's over.
 //
 // Records: the best score per level (sb_save extra records SNOWBALL_RECORD_SLOT + level, see
-// docs/decisions/0002-record-slots.md). Art: tools/art/make_snowball.py -> graphics/snowball/.
+// docs/decisions/0009-record-slots.md). Art: tools/art/make_snowball.py -> graphics/snowball/.
 #include "bn_bg_palettes.h"
 #include "bn_color.h"
 #include "bn_fixed.h"
@@ -146,7 +146,7 @@ namespace
     constexpr int Z_BODY = 1;
 
     // Records: sb_save extra record slots SNOWBALL_RECORD_SLOT .. +2 (Easy, Medium, Hard).
-    constexpr int SNOWBALL_RECORD_SLOT = 15;
+    constexpr int SNOWBALL_RECORD_SLOT = sb::record_slot::SNOWBALL_FIRST;
 
     // ============================================================================ data
     enum class foe_state
@@ -1365,6 +1365,13 @@ bn::string<40> sb::snowball_best_text(bool compact)
 {
     static constexpr const char* names[] = { "Easy", "Medium", "Hard" };
     return level_record_text(SNOWBALL_RECORD_SLOT, LEVEL_COUNT, names, record_value_text, compact);
+}
+
+// Records of the other modes for the High scores screen (sb_games.h: game_info::mode_record). None yet: team S
+// returns the Endless and Team records here (record_slot::SNOWBALL_ENDLESS, SNOWBALL_TEAM_WINS) once they exist.
+bool sb::snowball_mode_record(int, const char*&, bn::string<40>&)
+{
+    return false;
 }
 
 void sb::snowball_run()

@@ -63,8 +63,8 @@ namespace sb::devlog
 
         // Ornament progress records (sb_progress.cpp): slot 21 = earned tiers (2 bits per game), slot 22 = awarded
         // tiers (bits 0-13), intro (14), ending (15), presents (16-20), snowmen (21-28).
-        constexpr int EARNED_SLOT = 21;
-        constexpr int STATE_SLOT = 22;
+        constexpr int EARNED_SLOT = record_slot::PROGRESS_EARNED;
+        constexpr int STATE_SLOT = record_slot::PROGRESS_STATE;
         constexpr int STATE_USED_BITS = 29;
 
         struct counts

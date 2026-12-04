@@ -11,7 +11,7 @@
 //   * Short timed rounds; anything still in your arms when time runs out is lost.
 //
 // Records: the best score per level (sb_save extra records CATCH_RECORD_SLOT + level, see
-// docs/decisions/0002-record-slots.md). Art: tools/art/make_catch.py -> graphics/catch/. Music: catch_song.
+// docs/decisions/0009-record-slots.md). Art: tools/art/make_catch.py -> graphics/catch/. Music: catch_song.
 #include "bn_bg_palettes.h"
 #include "bn_color.h"
 #include "bn_fixed.h"
@@ -121,7 +121,7 @@ namespace
     constexpr int Z_BACK = 2;
 
     // Records: sb_save extra record slots CATCH_RECORD_SLOT .. +2 (Easy, Medium, Hard).
-    constexpr int CATCH_RECORD_SLOT = 12;
+    constexpr int CATCH_RECORD_SLOT = sb::record_slot::CATCH_FIRST;
 
     // ============================================================================ data
     enum class kind

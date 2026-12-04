@@ -294,6 +294,7 @@ namespace sb
             {
             case action::PLAY:
                 SB_SCENE_BEGIN(devlog::game_scene_name(arg));
+                count_play(arg);        // for "most played" (sb_save.h): one per visit through the door
                 game(arg).run();
                 panel_clear();
                 SB_SCENE_END();
@@ -655,52 +656,137 @@ namespace sb
 
             for(int level = 0; level <= top_level; ++level)
             {
-                submit_extra(level, 100000 + (99 - 20) * 100 + 22, 9);           // Ping Pong 22-20 (deuce)
-                submit_extra(3 + level, 1000000 - 99999, 4);                      // Sled Dash 999.9s, Cherry
-                submit_extra(12 + level, 99999, 9);                               // Gift Tower
-                submit_extra(9 + level, 99999, 4);                                // Ice Fishing, Cherry
-                submit_extra(18 + level, 1000000 - 9999, 9);                      // Show Jumping Clear 99.9s
-                submit_extra(15 + level, 99999, 4);                               // Snowball Fight, Cherry
+                submit_extra(record_slot::PINGPONG_FIRST + level, 100000 + (99 - 20) * 100 + 22, 9);  // 22-20
+                submit_extra(record_slot::SLED_FIRST + level, 1000000 - 99999, 4);    // Sled Dash 999.9s, Cherry
+                submit_extra(record_slot::CATCH_FIRST + level, 99999, 9);             // Gift Tower
+                submit_extra(record_slot::HORSE_FIRST + level, 1000000 - 9999, 9);    // Show Jumping Clear 99.9s
+                submit_extra(record_slot::SNOWBALL_FIRST + level, 99999, 4);          // Snowball Fight, Cherry
             }
+
+            submit_extra(record_slot::FISHING_BEST, 99999, 4);                         // Ice Fishing, Cherry
+            // The other modes (shown on the second page once the games return them through mode_record)
+            submit_extra(record_slot::SLED_ENDLESS, 99999, 9);
+            submit_extra(record_slot::SNOWBALL_ENDLESS, 99999, 4);
+            submit_extra(record_slot::SNOWBALL_TEAM_WINS, 999, 9);
+            submit_extra(record_slot::HORSE_ENDLESS, 99999, 4);
 #endif
 
-            panel(x, y, w, h);
-            bn::vector<label, 2 + GAME_COUNT * 2> labels;
-            labels.emplace_back();
-            labels.back().set(0, -64, "{ High Scores {", text_color::BLUE, align::CENTER);
+            // Page 1: each game's main record (as before the big run). Page 2, only when a game has records in other
+            // modes (game_info::mode_record: Endless, Team...): one line per mode. Left/Right switch pages.
+            constexpr int max_mode_lines = GAME_COUNT;     // as many rows as page 1
+            struct mode_line
+            {
+                int game_index;
+                const char* name;
+                bn::string<40> text;
+            };
+
+            bn::vector<mode_line, max_mode_lines> mode_lines;
 
             for(int i = 0; i < GAME_COUNT; ++i)
             {
-                int ty = -46 + i * 14;
-                labels.emplace_back();
-                labels.back().set(left_x, ty, game(i).title);
-                labels.emplace_back();
-
-                bn::string<40> text = best_record_text(i, true);
-                int room = right_x - left_x - text_width(game(i).title) - gap;
-
-                if(text_width(text) > room)
+                if(! game(i).mode_record)
                 {
-                    // Too wide next to the game name: drop the holder's name. The record alone always fits.
-                    drop_holder_name(text);
+                    continue;
                 }
 
-                if(! text.empty())
+                for(int m = 0; ! mode_lines.full(); ++m)
                 {
-                    labels.back().set(right_x, ty, text, text_color::RED, align::RIGHT);
-                }
-                else
-                {
-                    labels.back().set(right_x, ty, "---", text_color::DARK, align::RIGHT);
+                    const char* name = "";
+                    bn::string<40> text;
+
+                    if(! game(i).mode_record(m, name, text))
+                    {
+                        break;
+                    }
+
+                    mode_lines.push_back({ i, name, text });
                 }
             }
 
-            labels.emplace_back();
-            labels.back().set(0, 62, "A: OK", text_color::DARK, align::CENTER);
+            panel(x, y, w, h);
+            bn::vector<label, 3 + max_mode_lines * 2> labels;
+            int page = 0;
+            int pages = mode_lines.empty() ? 1 : 2;
+
+            auto draw_page = [&]() {
+                labels.clear();
+                labels.emplace_back();
+                labels.back().set(0, -64, page == 0 ? "{ High Scores {" : "{ Other modes {", text_color::BLUE,
+                                  align::CENTER);
+
+                int rows = page == 0 ? GAME_COUNT : mode_lines.size();
+
+                for(int i = 0; i < rows; ++i)
+                {
+                    int ty = -46 + i * 14;
+                    bn::string<48> name;
+                    bn::string<40> text;
+
+                    if(page == 0)
+                    {
+                        name = game(i).title;
+                        text = best_record_text(i, true);
+                    }
+                    else
+                    {
+                        // "Sled Dash Endless", or just "Endless" under the line before it of the same game
+                        const mode_line& line = mode_lines[i];
+
+                        if(i == 0 || mode_lines[i - 1].game_index != line.game_index)
+                        {
+                            name = game(line.game_index).title;
+                            name.append(" ");
+                        }
+                        else
+                        {
+                            name = "  ";
+                        }
+
+                        name.append(line.name);
+                        text = line.text;
+                    }
+
+                    labels.emplace_back();
+                    labels.back().set(left_x, ty, name);
+                    labels.emplace_back();
+                    int room = right_x - left_x - text_width(name) - gap;
+
+                    if(text_width(text) > room)
+                    {
+                        // Too wide next to the name: drop the holder's name. The record alone always fits.
+                        drop_holder_name(text);
+                    }
+
+                    if(! text.empty())
+                    {
+                        labels.back().set(right_x, ty, text, text_color::RED, align::RIGHT);
+                    }
+                    else
+                    {
+                        labels.back().set(right_x, ty, "---", text_color::DARK, align::RIGHT);
+                    }
+                }
+
+                labels.emplace_back();
+                labels.back().set(0, 62, pages == 1 ? "A: OK" : page == 0 ? "A: OK   >: Other modes" :
+                                  "A: OK   <: Back", text_color::DARK, align::CENTER);
+            };
+
+            draw_page();
             update();
 
             while(! bn::keypad::a_pressed() && ! bn::keypad::b_pressed() && ! bn::keypad::start_pressed())
             {
+                bool turn = (page == 0 && bn::keypad::right_pressed()) || (page == 1 && bn::keypad::left_pressed());
+
+                if(pages > 1 && turn)
+                {
+                    page = 1 - page;
+                    sfx(bn::sound_items::sfx_select);
+                    draw_page();
+                }
+
                 update();
             }
 
@@ -2068,7 +2154,7 @@ namespace sb
                     {
                         bn::string<48> opened;
 
-                        if(game_id == GAME_FLAPPY)
+                        if(progress::goal_by_score(game_id))
                         {
                             opened = "Next goal for ";
                             opened.append(title);
@@ -2178,7 +2264,7 @@ namespace sb
                         int before = (g_hint_key >> (gi * 2)) & 3;
                         int now = progress::earned_tier(gi);
 
-                        if(gi != GAME_FLAPPY && now > before && now < progress::TIER_GOLD)
+                        if(! progress::goal_by_score(gi) && now > before && now < progress::TIER_GOLD)
                         {
                             bn::string<48> line1(now == progress::TIER_SILVER ?
                                                  (before == progress::TIER_NONE ? "Medium and Hard are open in" : "Hard is open now in") :

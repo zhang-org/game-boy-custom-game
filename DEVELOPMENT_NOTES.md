@@ -163,12 +163,13 @@ Learned the hard way while building the GBA game in `gba/`:
   - `=0` (Easy) is the High scores worst case.
   - Records only go up, so use a new save.
 - `SB_TEST_ENDING=0` plays the ending at boot (`=1`: with the golden star), then carries on to the title screen.
+- `SB_TEST_MODE_MENU` shows the mode picker (`sb::mode_menu`, Snowball Fight's planned modes) at boot, again after every choice, and logs it.
 - `SB_TEST_ORNAMENT_SCREEN` opens the ornament screen at boot, again every time it's closed (with `SB_RESOURCE_LOG`, to check it frees everything).
 - To test the full ending flow: `SB_TEST_ORNAMENTS=3333333 SB_TEST_AWARDED=3333330` and a new save, then talk to Adam or Charly: the last Gold is handed over, then the ending plays and the map comes back with the star on the tree.
 - `make USERFLAGS=...` builds run one after another can quietly reuse old objects. Before each one: wait a second, delete `snowberry.gba`/`snowberry.elf` and touch the files that read the flags (`main.cpp`, `world_map.cpp`, `sb_progress.cpp`, and `sb_core.cpp` for `SB_RESOURCE_LOG`).
 - `SB_RESOURCE_LOG` logs the peak sprites, palettes, tiles and CPU, with one `SCENE` line per scene.
 - Autopilots: `SLED_AUTOPILOT`, `HORSE_AUTOPILOT=1..3`, `FISHING_AUTOPILOT`, `CATCH_AUTOPILOT=N`, `SNOWBALL_AUTOPILOT`, `FLAPPY_AUTOPILOT` (flies only while R is held, so a script decides when to crash).
-  `FISHING_AUTOPILOT` in the played `fishing.cpp` casts at full power, waits for the "!" and presses A in the middle of the green zone (850 points on Easy in a test run; the ornament goals are 150 / 200 / 250); the "steer the hook" autopilot of the same name is only in `fishing_steer.cpp` (`SB_FISHING_STEER` builds).
+  `FISHING_AUTOPILOT` in the played `fishing.cpp` casts at full power, waits for the "!" and presses A in the middle of the green zone (850 points on Easy in a test run; the placeholder goals are scores 150 / 300 / 500 at any level until team F's rewrite sets them); the "steer the hook" autopilot of the same name is only in `fishing_steer.cpp` (`SB_FISHING_STEER` builds).
 
 With the headless harness (`gba/tools/harness/`), `mash N SEED` fuzzes with random buttons.
 
@@ -202,16 +203,14 @@ In a dev-ROM handover scenario the ornament's flight can't be skipped with A/B (
 **Prototype variants** (`gba/include/sb_variants.h`): alternative versions of a setting to play side by side. Game code reads `sb::variant(sb::variant_id::X)` once per round; the gift ROM gets the default at compile time. Choices are stored by key in dev SRAM and logged (`EV variant flappy_gravity=B`). Today:
   - `flappy_gravity`: Normal / Snappy / Floaty.
   - `flappy_speedup`: Normal / Gentle / Steep.
-  - `fishing_goals`: Ice Fishing ornament goals.
-    - A = 150 / 200 / 250 (the gift ROM's).
-    - B = 350 / 350 / 250.
-    - C = 500 / 500 / 350.
-    - B and C were calibrated as about 40% and 56% of what the autopilot scores per level. Easy and Medium score the same, and Hard has a shorter round, which is why Hard's goal is lower.
+  - `horse_format`: Show Jumping's main mode, A = Course (today's clear round, the default in both ROMs), B = Accumulator + joker (team H builds it; its ornament goals are `HORSE_ACCUMULATOR_GOAL` in `sb_progress.cpp`).
+  - Hidden `spare_<team>` entries (title `nullptr`): one reserved per big-run team ([decision 0008](docs/decisions/0008-game-redesigns.md)). They don't show on the page or in the log until a team renames and uses its own.
+  - (`fishing_goals` was removed in the big run: Ice Fishing now goes by score at any level.)
  Workflow: add 2-3 options → Adam and Charly play them and say which wins → make it the only version and delete the entry. How to add one is at the top of `sb_variants.h`.
 
 **Event log and checks** (`gba/include/sb_devlog.h` has the full grammar). The harness prints them as `LOG: ...`:
 - `EV scene <name>`, `EV award/unlock/handover/save/present/snowman/variant/scenario/dev ...`
-- `EV record best <game> <value> <name>` / `EV record extra <slot> <value> <name>`: a record was beaten (slots: [decision 0002](docs/decisions/0002-record-slots.md)).
+- `EV record best <game> <value> <name>` / `EV record extra <slot> <value> <name>`: a record was beaten (slots: [decision 0009](docs/decisions/0009-record-slots.md)).
 - `CHECK FAIL <check> ...` = a bug (clean play never prints one): save integrity, progress consistency (after every change and once at power-on), locked level started, resource leak after a scene, CPU sustained/stutter, draw order of overlapping people (`sort_people`), tour stuck.
 - `CHECK WARN ...` = close to a limit, or worth a look:
   - `palettes full` is normal on the map while text shows.

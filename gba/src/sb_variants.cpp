@@ -59,6 +59,12 @@ namespace sb
 
         int g_choice[COUNT];
 
+        // A reserved spare (title nullptr, sb_variants.h): hidden from the menu and the log, always its default.
+        bool hidden(int index)
+        {
+            return VARIANTS[index].title == nullptr;
+        }
+
         unsigned short key_hash(const char* key)
         {
             unsigned hash = 2166136261u;    // FNV-1a
@@ -99,6 +105,11 @@ namespace sb
 
             for(int i = 0; i < COUNT; ++i)
             {
+                if(hidden(i))
+                {
+                    continue;       // (its slot stays empty)
+                }
+
                 block.slots[i].key_hash = key_hash(VARIANTS[i].key);
                 block.slots[i].option = (unsigned char) g_choice[i];
             }
@@ -109,6 +120,11 @@ namespace sb
 
         void log_choice(int index)
         {
+            if(hidden(index))
+            {
+                return;
+            }
+
             char letter[2] = { char('A' + g_choice[index]), 0 };
             SB_EV("variant ", VARIANTS[index].key, "=", letter);
         }
@@ -159,6 +175,11 @@ namespace sb
         {
             for(int i = 0; i < COUNT; ++i)
             {
+                if(hidden(i))
+                {
+                    continue;
+                }
+
                 unsigned short hash = key_hash(VARIANTS[i].key);
 
                 for(const stored_slot& slot : block.slots)
@@ -190,6 +211,24 @@ namespace sb
 
         auto row_y = [](int tile_row) { return tile_row * 8 - 80 + 8; };
 
+        // The entries shown: every variant except the reserved spares.
+        int shown[COUNT];
+        int shown_count = 0;
+
+        for(int i = 0; i < COUNT; ++i)
+        {
+            if(! hidden(i))
+            {
+                shown[shown_count++] = i;
+            }
+        }
+
+        if(shown_count == 0)
+        {
+            message("Variants", "No variants yet.");
+            return;
+        }
+
         panel(0, 0, 30, 20);
         label title, hint1, hint2, more_up, more_down, cursor;
         label rows[VISIBLE];
@@ -210,9 +249,9 @@ namespace sb
                 {
                     int index = top + r;
 
-                    if(index < COUNT)
+                    if(index < shown_count)
                     {
-                        rows[r].set(LEFT, row_y(FIRST_ROW + r * 2), line_text(index));
+                        rows[r].set(LEFT, row_y(FIRST_ROW + r * 2), line_text(shown[index]));
                     }
                     else
                     {
@@ -231,7 +270,7 @@ namespace sb
                     more_up.clear();
                 }
 
-                if(top + VISIBLE < COUNT)
+                if(top + VISIBLE < shown_count)
                 {
                     more_down.set(104, row_y(FIRST_ROW + (VISIBLE - 1) * 2), "_", text_color::RED);
                 }
@@ -253,7 +292,7 @@ namespace sb
 
             if(bn::keypad::up_pressed() || bn::keypad::down_pressed())
             {
-                selected = (selected + (bn::keypad::up_pressed() ? COUNT - 1 : 1)) % COUNT;
+                selected = (selected + (bn::keypad::up_pressed() ? shown_count - 1 : 1)) % shown_count;
                 top = selected < top ? selected : selected >= top + VISIBLE ? selected - VISIBLE + 1 : top;
                 sfx(bn::sound_items::sfx_select);
                 redraw = true;
@@ -261,7 +300,7 @@ namespace sb
             else if(bn::keypad::left_pressed() || bn::keypad::right_pressed() || bn::keypad::a_pressed())
             {
                 int step = bn::keypad::left_pressed() ? -1 : 1;
-                set_variant(variant_id(selected), g_choice[selected] + step);
+                set_variant(variant_id(shown[selected]), g_choice[shown[selected]] + step);
                 sfx(bn::sound_items::sfx_confirm);
                 redraw = true;
             }
