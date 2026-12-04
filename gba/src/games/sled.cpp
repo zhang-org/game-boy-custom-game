@@ -1460,23 +1460,17 @@ namespace
     {
         sb::label title;
         title.set(0, -60, "Which course?", sb::text_color::WHITE, sb::align::CENTER);
-        constexpr bn::string_view items[] = { "Easy", "Medium", "Hard" };
-        int choice = sb::menu(11, 5, items, g_course_choice, true);
+        // Easy / Medium / Hard with the ornament locks and the next ornament goal (sb_ui.h).
+        bool chosen = sb::level_menu(sb::GAME_SLED, g_course_choice);
         sb::panel_clear();
-
-        if(choice < 0)
-        {
-            return false;
-        }
-
-        g_course_choice = choice;
-        return true;
+        return chosen;
     }
 
     // The result box: your time, and the best time on every course. Returns true to ride again.
     bool show_results(sled_game& game)
     {
         int hundredths = game.result_hundredths();
+        sb::award_ornament(sb::GAME_SLED, g_course_choice, hundredths);    // banner first if it earned one
         bool record = sb::submit_extra(SLED_RECORD_SLOT + g_course_choice, SLED_RECORD_BASE - hundredths,
                                        sb::player_character());
 

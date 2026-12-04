@@ -31,6 +31,7 @@
 // Art: tools/art/make_pingpong.py and make_pingpong_basement.py -> graphics/pingpong/.
 // Sounds: tools/music/sfx_pingpong.py.
 #include "bn_bg_palettes.h"
+#include "bn_blending.h"
 #include "bn_color.h"
 #include "bn_fixed.h"
 #include "bn_keypad.h"
@@ -79,6 +80,7 @@
 #include "sb_controls.h"
 #include "sb_core.h"
 #include "sb_games.h"
+#include "sb_progress.h"
 #include "sb_save.h"
 #include "sb_text.h"
 #include "sb_ui.h"
@@ -3806,16 +3808,41 @@ namespace
         }
     };
 
+    // The highest match level the ornaments have opened (Medium needs Bronze, Hard needs Silver).
+    int highest_open_level()
+    {
+        int level = 0;
+
+        while(level < 2 && sb::progress::level_unlocked(sb::GAME_PINGPONG, level + 1))
+        {
+            ++level;
+        }
+
+        return level;
+    }
+
     // The one-screen menu before playing: Match or Training, the drill (training only) and the level.
     // Up/Down picks a row, Left/Right changes it, A starts, B goes back to the map. The room behind the
     // box follows the Play row (the hall for a match, the basement for training). Remembers the last choice.
+    // Match levels the ornaments haven't opened yet are greyed out and can't be started (training is
+    // practice: every level is open there). The hint line shows the next ornament goal.
     bool choose_settings(match& g, bool start_on_level)
     {
+        // A new ornament (or the first visit) moves a match to the highest open level; a locked one never stays.
+        static int seen_tier = -1;
+        int tier = sb::progress::earned_tier(sb::GAME_PINGPONG);
+
+        if(! g_training && (tier != seen_tier || g_level_choice > highest_open_level()))
+        {
+            g_level_choice = highest_open_level();
+        }
+
+        seen_tier = tier;
+
         constexpr bn::string_view plays[] = { "Match", "Training" };
         constexpr bn::string_view drills[] = { "Serve", "Follow", "Random" };
         constexpr bn::string_view levels[] = { "Easy", "Medium", "Hard" };
         constexpr bn::string_view names[] = { "Play", "Drill", "Level" };
-        constexpr const char* match_hint = "Play an opponent.";
         constexpr const char* drill_hints[] = { "Practise your serve.", "The robot aims at you.", "Watch where it aims!" };
         constexpr int box_x = 2, box_w = 26;
         constexpr int option_x = (box_x + 7) * 8 - 120;  // where the choices start (Butano x)
@@ -3825,6 +3852,11 @@ namespace
         int row = start_on_level ? (g_training ? 2 : 1) : 0;    // index into the visible rows
         bool redraw = true;
         sb::label row_names[3], options[3][3], cursor, hint;
+        sb::faded_label locked_options[3];      // locked match levels (on the Level row)
+        bn::fixed old_alpha = bn::blending::transparency_alpha();
+        auto level_locked = [&](int level) {
+            return values[0] == 0 && ! sb::progress::level_unlocked(sb::GAME_PINGPONG, level);
+        };
 
         while(true)
         {
@@ -3854,6 +3886,11 @@ namespace
                     {
                         l.clear();
                     }
+                }
+
+                for(sb::faded_label& l : locked_options)
+                {
+                    l.clear();
                 }
 
                 // The top stays put (so the Play row doesn't jump): the box grows down for the Drill row.
@@ -3888,14 +3925,39 @@ namespace
 
                         sb::text_color color = ! chosen ? sb::text_color::DARK :
                                                r == row ? sb::text_color::RED : sb::text_color::BLUE;
-                        options[r][i].set(x, y, text, color);
+
+                        if(kind == 2 && level_locked(i) && ! (chosen && r == row))
+                        {
+                            locked_options[i].set(x, y, text);
+                        }
+                        else
+                        {
+                            options[r][i].set(x, y, text, color);
+                        }
+
                         x += sb::text_width(text) + 8;
                     }
                 }
 
                 cursor.set(box_x * 8 - 120 + 8, (box_y + 1 + row * 2) * 8 - 80 + 8, ">", sb::text_color::RED);
-                hint.set(0, (box_y + 1 + rows * 2) * 8 - 80 + 8, training ? drill_hints[values[1]] : match_hint,
-                         sb::text_color::DARK, sb::align::CENTER);
+                int hint_y = (box_y + 1 + rows * 2) * 8 - 80 + 8;
+
+                if(training)
+                {
+                    hint.set(0, hint_y, drill_hints[values[1]], sb::text_color::DARK, sb::align::CENTER);
+                }
+                else if(level_locked(values[2]))
+                {
+                    bn::string<40> text("Locked: get ");
+                    text.append(sb::progress::tier_name(values[2]));
+                    text.append(" first");
+                    hint.set(0, hint_y, text, sb::text_color::RED, sb::align::CENTER);
+                }
+                else
+                {
+                    hint.set(0, hint_y, sb::next_ornament_text(sb::GAME_PINGPONG), sb::text_color::DARK,
+                             sb::align::CENTER);
+                }
             }
 
             sb::update();
@@ -3911,12 +3973,33 @@ namespace
             {
                 int n = counts[kind];
                 values[kind] = (values[kind] + (bn::keypad::left_pressed() ? n - 1 : 1)) % n;
+
+                if(kind == 0 && level_locked(values[2]))
+                {
+                    values[2] = highest_open_level();   // back to a match: off a level only training had open
+                }
+
                 sb::sfx(bn::sound_items::sfx_select);
+                redraw = true;
+            }
+            else if(bn::keypad::a_pressed() && level_locked(values[2]))
+            {
+                // A locked match level: say how to open it (Bronze opens Medium, Silver opens Hard).
+                sb::sfx(bn::sound_items::sfx_bump);
+                hint.clear();
+                bn::string<40> line1("Get the ");
+                line1.append(sb::progress::tier_name(values[2]));
+                line1.append(" ornament");
+                bn::string<40> line2("to unlock ");
+                line2.append(levels[values[2]]);
+                line2.append(":");
+                sb::message(line1, line2, sb::progress::goal_text(sb::GAME_PINGPONG, values[2]));
                 redraw = true;
             }
             else if(bn::keypad::a_pressed())
             {
                 sb::sfx(bn::sound_items::sfx_confirm);
+                bn::blending::set_transparency_alpha(old_alpha);
                 g_training = training;
                 g_drill_choice = values[1];
                 g_level_choice = values[2];
@@ -3926,6 +4009,7 @@ namespace
             else if(bn::keypad::b_pressed())
             {
                 sb::sfx(bn::sound_items::sfx_back);
+                bn::blending::set_transparency_alpha(old_alpha);
                 sb::panel_clear();
                 return false;
             }
@@ -3937,6 +4021,8 @@ namespace
     {
         bool won = g.my_points > g.cpu_points;
         int value = sb::pingpong_result_value(g.my_points, g.cpu_points);
+        // (Only matches get here: training never ends with a result.)
+        sb::award_ornament(sb::GAME_PINGPONG, g_level_choice, sb::pingpong_result_won(value) ? 1 : 0);
         bool record = sb::submit_extra(g_level_choice, value, sb::player_character());
         sb::play_jingle(record ? bn::music_items::jingle_record : bn::music_items::jingle_over);
 

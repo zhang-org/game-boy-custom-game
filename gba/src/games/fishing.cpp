@@ -1448,22 +1448,16 @@ namespace
     {
         sb::label title;
         title.set(0, -56, "Which pond?", sb::text_color::WHITE, sb::align::CENTER);
-        constexpr bn::string_view items[] = { "Easy", "Medium", "Hard" };
-        int choice = sb::menu(11, 5, items, g_level_choice, true);
+        // Easy / Medium / Hard with the ornament locks and the next ornament goal (sb_ui.h).
+        bool chosen = sb::level_menu(sb::GAME_FISHING, g_level_choice);
         sb::panel_clear();
-
-        if(choice < 0)
-        {
-            return false;
-        }
-
-        g_level_choice = choice;
-        return true;
+        return chosen;
     }
 
     // The result box: score, the catch, and the best score at every level. Returns true to fish again.
     bool show_results(const fishing_game& game)
     {
+        sb::award_ornament(sb::GAME_FISHING, game.level(), game.score());   // banner first if it earned one
         bool record = sb::submit_extra(FISHING_RECORD_SLOT + game.level(), game.score(), sb::player_character());
         sb::play_jingle(record ? bn::music_items::jingle_record : bn::music_items::jingle_over);
 

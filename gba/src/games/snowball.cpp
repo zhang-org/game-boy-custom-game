@@ -1267,22 +1267,16 @@ namespace
     {
         sb::label title;
         title.set(0, -60, "How tough is everyone?", sb::text_color::WHITE, sb::align::CENTER);
-        constexpr bn::string_view items[] = { "Easy", "Medium", "Hard" };
-        int choice = sb::menu(11, 5, items, g_level_choice, true);
+        // Easy / Medium / Hard with the ornament locks and the next ornament goal (sb_ui.h).
+        bool chosen = sb::level_menu(sb::GAME_SNOWBALL, g_level_choice);
         sb::panel_clear();
-
-        if(choice < 0)
-        {
-            return false;
-        }
-
-        g_level_choice = choice;
-        return true;
+        return chosen;
     }
 
     // The result box. Returns true to play again.
     bool show_results(const snowball_game& game)
     {
+        sb::award_ornament(sb::GAME_SNOWBALL, game.level(), game.won() ? 1 : 0);    // banner first if earned
         bool record = game.score() > 0 &&
                       sb::submit_extra(SNOWBALL_RECORD_SLOT + game.level(), game.score(), sb::player_character());
         sb::play_jingle(record || game.won() ? bn::music_items::jingle_record : bn::music_items::jingle_over);

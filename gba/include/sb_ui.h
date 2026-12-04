@@ -4,7 +4,12 @@
 #define SB_UI_H
 
 #include "bn_span.h"
+#include "bn_sprite_ptr.h"
+#include "bn_string.h"
 #include "bn_string_view.h"
+#include "bn_vector.h"
+
+#include "sb_text.h"
 
 namespace sb
 {
@@ -48,6 +53,41 @@ namespace sb
     // "Play again" / "Back to map". `detail` is an optional extra line (e.g. "You won 7-4!").
     // Returns true to play again.
     bool game_over(int game, int score, const bn::string_view& detail = "");
+
+    // ---- Ornaments (sb_progress.h) ----
+
+    // Reports a finished result to sb::progress::report_result() and, if it earned a new ornament tier,
+    // shows ornament_banner() right away. Call it once per finished result, before the result box.
+    // Returns the new tier (1..3) or 0.
+    int award_ornament(int game, int level, int value);
+
+    // The celebration for a newly earned ornament: a box slides down with "SILVER ORNAMENT!", the game,
+    // the goal and "Collect it at the big tree!", with a jingle and sparkles, and waits for A.
+    // Hide the game's HUD text first (it would draw over the box). Leaves the UI layer empty.
+    void ornament_banner(int game, int tier);
+
+    // "Silver ornament: Win on Medium", or "All gold! Play for fun." when the game is done.
+    bn::string<48> next_ornament_text(int game);
+
+    // The difficulty menu of a game with Easy / Medium / Hard (ornament locks, sb_progress.h): locked levels
+    // are greyed out with "locked" and can't be picked (A explains how to unlock them), and a box below
+    // shows the next ornament goal. `level` is the game's remembered choice: it starts there (moved to the
+    // highest open level the first time and whenever a new level has just opened, never on a locked one)
+    // and holds the choice afterwards. Returns false if the player pressed B.
+    bool level_menu(int game, int& level, int tile_x = 11, int tile_y = 5);
+
+    // Text drawn greyed out (dark text, half see-through over the box: it uses sprite blending and sets
+    // the transparency alpha). For locked choices in menus.
+    class faded_label
+    {
+
+    public:
+        void set(int x, int y, const bn::string_view& text, align alignment = align::LEFT);
+        void clear() { _sprites.clear(); }
+
+    private:
+        bn::vector<bn::sprite_ptr, 16> _sprites;
+    };
 }
 
 #endif
