@@ -152,6 +152,7 @@ Learned the hard way while building the GBA game in `gba/`:
 
 **Test switches** (all off in normal builds; pass them as `make USERFLAGS=...`):
 - `SB_TEST_GAME=<id>` boots straight into one game.
+- `SB_TEST_ORNAMENTS=<7 digits>` / `SB_TEST_AWARDED=<7 digits>` set the earned / handed-over ornament tier (0-3) of each game at boot, one digit per game in `sb::game_id` order (e.g. `1200000`). `SB_TEST_PRESENTS=<0-5>` marks that many hidden presents found. The tiers are set exactly at every boot (lower ones too). `SB_PROGRESS_SELFTEST` logs PASS/FAIL lines for `sb_progress` (needs a new save).
 - `SB_RESOURCE_LOG` logs the peak sprites, palettes, tiles and CPU, with one `SCENE` line per scene.
 - Autopilots: `SLED_AUTOPILOT`, `HORSE_AUTOPILOT=1..3`, `FISHING_AUTOPILOT`, `CATCH_AUTOPILOT=N`, `SNOWBALL_AUTOPILOT`, `FLAPPY_AUTOPILOT`.
 
