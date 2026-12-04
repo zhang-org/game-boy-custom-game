@@ -428,6 +428,31 @@ namespace
             _big_label.clear();
         }
 
+        // Start was pressed: clears what would show through or around the pause box. A catch box that's
+        // still up ends (as if A skipped it; the points are already counted), because the pause box can't
+        // sit on top of it and the trophy sprites would draw over the pause menu. The reel bar is wider than
+        // the pause box, so it's hidden too (draw() shows it again on the next frame).
+        void prepare_pause()
+        {
+            if(_phase == phase::SHOW)
+            {
+                end_show();
+                draw();     // (puts the trophy's sparkle away too)
+            }
+
+            for(bn::sprite_ptr& piece : _bar)
+            {
+                piece.set_visible(false);
+            }
+
+            for(bn::sprite_ptr& piece : _zone)
+            {
+                piece.set_visible(false);
+            }
+
+            _marker.set_visible(false);
+        }
+
         // Hides the HUD text while the intro / game over boxes are up.
         void set_hud_visible(bool visible)
         {
@@ -755,6 +780,20 @@ namespace
         }
 
         // ------------------------------------------------------------------ phases
+        // Closes the catch box and goes back to casting.
+        void end_show()
+        {
+            sb::panel_clear();
+            _title_label.clear();
+            _points_label.clear();
+            _trophy.set_visible(false);
+            _trophy.remove_affine_mat();
+            _trophy_sparkle = false;
+            _player.set_tiles(sb::character_sprite(sb::player_character()).tiles_item(), sb::FRAME_SIDE_SIT);
+            _rod.set_visible(true);
+            enter(phase::READY);
+        }
+
         void update_phase()
         {
             ++_phase_t;
@@ -849,15 +888,7 @@ namespace
             case phase::SHOW:
                 if((_phase_t > catch_skip_frames && a_pressed()) || _phase_t >= catch_show_frames)
                 {
-                    sb::panel_clear();
-                    _title_label.clear();
-                    _points_label.clear();
-                    _trophy.set_visible(false);
-                    _trophy.remove_affine_mat();
-                    _trophy_sparkle = false;
-                    _player.set_tiles(sb::character_sprite(sb::player_character()).tiles_item(), sb::FRAME_SIDE_SIT);
-                    _rod.set_visible(true);
-                    enter(phase::READY);
+                    end_show();
                 }
                 break;
 
@@ -1655,6 +1686,7 @@ void sb::fishing_run()
                 {
                     if(bn::keypad::start_pressed())
                     {
+                        game.prepare_pause();
                         game.set_hud_visible(false);
                         bool leave = game_pause();
                         game.set_hud_visible(true);
