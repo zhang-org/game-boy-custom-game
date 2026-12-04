@@ -51,8 +51,10 @@ BLACK = rgb("#303038")
 # middle. Its centre sits on a tile corner so mirrored 8x8 tiles can be shared (see count_tiles).
 PLAZA = (248, 256, 76, 88)                  # centre x, centre y, radius x, radius y
 TREE_X, TREE_BASE = 248, 256                # the tree's middle (between pixels 247 and 248) and where its branches end
-# The Frozen Pond: an ellipse in map pixels. Cells whose centre is well inside are ice ('~').
-POND = (112, 396, 72, 48)
+# The Frozen Pond: an ellipse in map pixels, sized so the painted ice and the ice cells agree (every ice cell
+# is at least 2/3 painted ice, every snow cell at most 1/4: you stop where the ice visibly ends).
+POND = (112, 391, 68, 45)
+POND_ICE = 0.9                              # ... a cell is ice when ellipse_r() of its centre is at most this
 ROAD_WIDTH = 24                             # how wide the roads look (you walk on the middle cell)
 FISHING_HOLE = (7, 23)                      # a hole in the ice (a blocked cell, 'o'): you slide up to it
 
@@ -111,10 +113,8 @@ def build_layout():
     g[15][24] = "2"
     for y in range(N):             # Frozen Pond
         for x in range(N):
-            if ellipse_r(POND, x * CELL + 8, y * CELL + 8) <= 0.8:
+            if ellipse_r(POND, x * CELL + 8, y * CELL + 8) <= POND_ICE:
                 g[y][x] = "~"
-    for x, y in ICE_EDGE:          # the ends of the top row, where the painted ice reaches under your feet
-        g[y][x] = "~"
     g[21][7] = "5"
     for x, y in ICE_ROCKS + (FISHING_HOLE,):
         g[y][x] = "o"
@@ -166,7 +166,6 @@ BENCHES = ((13, 21), (17, 21))
 SNOWMEN = ((8, 9), (21, 10), (27, 20), (21, 28))
 ROCKS = ((3, 7), (28, 10), (22, 19), (4, 27))
 ICE_ROCKS = ((4, 23), (3, 24), (9, 24))
-ICE_EDGE = ((4, 22), (9, 22))      # ice cells just outside the 0.8 rule above (see build_layout)
 PRESENT_PILES = ((11, 6), (19, 6))
 # Where the family stands: (cell x, cell y, favourite person or None). The game gives the people with a
 # favourite their own spot (Billy loves fishing, Ella and Alyssa horses).
