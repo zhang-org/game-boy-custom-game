@@ -227,6 +227,7 @@ namespace sb
         // guides: when it has changed, a "!" floats over them (they have a new hint). -1 = not set yet.
         int g_hint_key = -1;
         int g_hint_turn = 0;                        // rotates the suggested game between equally good ones
+        int g_hint_game = -1;                       // the game the guides suggested last (-1 = none yet)
         int g_outfits_told = 0;                     // snowman outfits already described (a bit each, per power-on)
 
         // What the map does after it closes itself. Each of these needs the whole screen, so the map frees its
@@ -1518,12 +1519,19 @@ namespace sb
             };
 
             // The game to suggest: the one with the fewest ornaments (taking turns between equal ones).
+            // next_turn = a guide's hint (says it out loud, the next hint suggests the next equal game);
+            // otherwise (the ornament screen) the game the guides suggested last, while it's still a good pick.
             auto suggested_game = [&](bool next_turn) {
                 int lowest = progress::TIER_GOLD;
 
                 for(int g = 0; g < GAME_COUNT; ++g)
                 {
                     lowest = bn::min(lowest, progress::earned_tier(g));
+                }
+
+                if(! next_turn && g_hint_game >= 0 && progress::earned_tier(g_hint_game) == lowest)
+                {
+                    return g_hint_game;
                 }
 
                 int candidates = 0;
@@ -1603,6 +1611,7 @@ namespace sb
 
                     // ... and the game with the fewest ornaments, its next goal and where it is.
                     int pick = suggested_game(true);
+                    g_hint_game = pick;
                     bn::string<48> line1("How about ");
                     line1.append(game(pick).title);
                     line1.append(" next?");
