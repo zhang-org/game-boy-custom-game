@@ -56,7 +56,7 @@ namespace sb
     // ---- the group photo (sb_scenes.h) ----
 
     group_photo::group_photo() :
-        _camera(bn::sprite_items::title_camera.create_sprite(208 - 120, 152 - 96))
+        _camera(bn::sprite_items::title_camera.create_sprite(CAMERA_X - 120, CAMERA_FEET_Y - 96))
     {
         for(int i = 0; i < character_count; ++i)
         {
@@ -73,12 +73,14 @@ namespace sb
         _camera.set_z_order(-152);
     }
 
-    void group_photo::set_start_x(int character, bn::fixed x, bool face_left)
+    void group_photo::set_start_x(int character, bn::fixed x)
     {
+        // Standing there facing the camera; they turn to the side when they start walking to their slot.
         member& p = _family[character];
         p.x = x;
         p.sprite.set_x(x - 120);
-        p.sprite.set_horizontal_flip(face_left);
+        p.sprite.set_tiles(character_sprite(character).tiles_item(), FRAME_DOWN);
+        p.sprite.set_horizontal_flip(false);
     }
 
     void group_photo::_show_countdown(const char* number)

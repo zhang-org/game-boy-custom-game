@@ -43,8 +43,12 @@ namespace sb
         // Creates the family off screen (even ones on the left, odd ones on the right) and the camera.
         group_photo();
 
+        // Where the camera on its tripod stands (screen pixels: centre x, feet y).
+        static constexpr int CAMERA_X = 208, CAMERA_FEET_Y = 152;
+
         // Puts someone somewhere else to start from (screen x, on their slot's row), e.g. already near the tree.
-        void set_start_x(int character, bn::fixed x, bool face_left);
+        // They stand facing the camera until it's their turn to walk to their slot.
+        void set_start_x(int character, bn::fixed x);
 
         // Runs one frame of the photo. Returns the stage it's in afterwards (DONE once the flash has faded).
         stage update();

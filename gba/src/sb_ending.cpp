@@ -20,6 +20,7 @@
 #include "bn_regular_bg_items_ending_sky.h"
 #include "bn_regular_bg_items_ending_tree.h"
 #include "bn_sound_items.h"
+#include "bn_sprite_items_title_camera.h"
 #include "bn_sprite_items_world_ornaments.h"
 #include "bn_sprite_palette_items_font_pal_white.h"
 #include "bn_sprite_palette_items_font_pal_yellow.h"
@@ -88,6 +89,7 @@ namespace sb
         constexpr int ADAM_X = 92, CHARLY_X = 148;   // where Adam and Charly stand by the tree (feet on y 130)
         constexpr int GUIDE_FEET_Y = 130;
         constexpr bn::fixed GUIDE_SPEED = 1.4;
+        constexpr bn::fixed CAMERA_SPEED = 1.5;     // the camera walking in before the photo
 
         // The tree's lights: ending_tree palette colours 1..6 (drawn dark), and the tinsel, 7..8.
         constexpr int LIGHT_INDEX = 1, LIGHT_COUNT = 6, TINSEL_INDEX = 7;
@@ -466,13 +468,33 @@ namespace sb
             tree.wait(90);
             caption.clear();
 
-            // Part 2: the group photo (the same as on the title screen). Adam and Charly are already here.
+            // The camera on its tripod toddles in from the right to where the photo needs it.
+            {
+                constexpr int camera_y = group_photo::CAMERA_FEET_Y - 96;
+                bn::fixed camera_x = 256 + 16;
+                bn::sprite_ptr camera = bn::sprite_items::title_camera.create_sprite(camera_x - 120, camera_y);
+                camera.set_bg_priority(2);
+                camera.set_z_order(-group_photo::CAMERA_FEET_Y);
+
+                for(int t = 0; camera_x > group_photo::CAMERA_X; ++t)
+                {
+                    camera_x = bn::max(bn::fixed(group_photo::CAMERA_X), camera_x - CAMERA_SPEED);
+                    bool hop = camera_x > group_photo::CAMERA_X && (t / 5) % 2 == 1;
+                    camera.set_position(camera_x - 120, camera_y - (hop ? 1 : 0));
+                    tree.frame();
+                }
+
+                tree.wait(10);
+            }
+
+            // Part 2: the group photo (the same as on the title screen). Adam and Charly are already here,
+            // and its camera takes the place of the one that just walked in.
             play_music(bn::music_items::map_song);
             guides[0].reset();
             guides[1].reset();
             group_photo photo;
-            photo.set_start_x(0, ADAM_X, true);
-            photo.set_start_x(1, CHARLY_X, true);
+            photo.set_start_x(0, ADAM_X);
+            photo.set_start_x(1, CHARLY_X);
 
             while(photo.update() != group_photo::stage::DONE)
             {
