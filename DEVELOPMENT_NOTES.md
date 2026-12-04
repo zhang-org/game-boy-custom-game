@@ -169,7 +169,7 @@ Learned the hard way while building the GBA game in `gba/`:
 - `make USERFLAGS=...` builds run one after another can quietly reuse old objects. Before each one: wait a second, delete `snowberry.gba`/`snowberry.elf` and touch the files that read the flags (`main.cpp`, `world_map.cpp`, `sb_progress.cpp`, and `sb_core.cpp` for `SB_RESOURCE_LOG`).
 - `SB_RESOURCE_LOG` logs the peak sprites, palettes, tiles and CPU, with one `SCENE` line per scene.
 - Autopilots: `SLED_AUTOPILOT`, `HORSE_AUTOPILOT=1..3`, `FISHING_AUTOPILOT`, `CATCH_AUTOPILOT=N`, `SNOWBALL_AUTOPILOT`, `FLAPPY_AUTOPILOT` (flies only while R is held, so a script decides when to crash).
-  `FISHING_AUTOPILOT` in the played `fishing.cpp` casts at full power, waits for the "!" and presses A in the middle of the green zone (850 points on Easy in a test run; the placeholder goals are scores 150 / 300 / 500 at any level until team F's rewrite sets them); the "steer the hook" autopilot of the same name is only in `fishing_steer.cpp` (`SB_FISHING_STEER` builds).
+  `FISHING_AUTOPILOT=1..3` (weak / average / strong) plays Ice Fishing run after run with no results screen and logs `fishing: run N end score ... frames ... snags ...` per run (a bare `-DFISHING_AUTOPILOT` is the weak one). Use it with `SB_TEST_GAME=4` and tap A through the first-time how-to pages. In the dev ROM, R skips the sinking hook down to the next zone's first fish lane (press A at once to stop there: the hook keeps sinking).
 
 With the headless harness (`gba/tools/harness/`), `mash N SEED` fuzzes with random buttons.
 

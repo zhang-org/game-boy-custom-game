@@ -235,21 +235,21 @@ namespace
         { 1, 366, HZ_LOG,    44, 66,  motion::DRIFT, -0.6, 0, 0 },
         { 1, 424, HZ_REED,   30, 44,  motion::STILL, 0, 0, 0 },
         // Rocks: boulders, a swaying branch, a drifting tangle of line.
-        { 2, 486, HZ_ROCK,   30, 42,  motion::STILL, 0, 0, 0 },
-        { 2, 534, HZ_LOG,    30, 42,  motion::SWAY,  0, 22, 200 },
-        { 2, 582, HZ_ROCK,   27, 36,  motion::STILL, 0, 0, 0 },
-        { 2, 630, HZ_TANGLE, 40, 60,  motion::DRIFT, 0.9, 0, 0 },
-        // Dark Water: branches, swaying and drifting nets, tangles.
-        { 3, 674, HZ_LOG,    27, 36,  motion::STILL, 0, 0, 0 },
-        { 3, 712, HZ_NET,    28, 36,  motion::SWAY,  0, 26, 160 },
-        { 3, 752, HZ_TANGLE, 32, 50,  motion::DRIFT, -1.1, 0, 0 },
-        { 3, 790, HZ_LOG,    24, 32,  motion::STILL, 0, 0, 0 },
-        { 3, 828, HZ_NET,    34, 46,  motion::DRIFT, 0.6, 0, 0 },
-        // Abyss: rock spires with narrow gaps, a net, fast tangles. Old Frostjaw is on the floor below them.
-        { 4, 866, HZ_ROCK,   24, 30,  motion::STILL, 0, 0, 0 },
-        { 4, 898, HZ_NET,    24, 30,  motion::SWAY,  0, 30, 130 },
-        { 4, 930, HZ_ROCK,   22, 28,  motion::STILL, 0, 0, 0 },
-        { 4, 956, HZ_TANGLE, 28, 40,  motion::DRIFT, 1.3, 0, 0 },
+        { 2, 486, HZ_ROCK,   28, 38,  motion::STILL, 0, 0, 0 },
+        { 2, 534, HZ_LOG,    28, 38,  motion::SWAY,  0, 24, 180 },
+        { 2, 582, HZ_ROCK,   25, 34,  motion::STILL, 0, 0, 0 },
+        { 2, 630, HZ_TANGLE, 34, 50,  motion::DRIFT, 1.0, 0, 0 },
+        // Dark Water: everything moves: drifting and swaying branches, nets and tangles.
+        { 3, 674, HZ_LOG,    26, 34,  motion::DRIFT, -0.5, 0, 0 },
+        { 3, 712, HZ_NET,    26, 34,  motion::SWAY,  0, 28, 150 },
+        { 3, 752, HZ_TANGLE, 26, 40,  motion::DRIFT, -1.2, 0, 0 },
+        { 3, 790, HZ_LOG,    23, 30,  motion::SWAY,  0, 20, 170 },
+        { 3, 828, HZ_NET,    30, 40,  motion::DRIFT, 0.8, 0, 0 },
+        // Abyss: rock spires with narrow gaps, a swaying net, fast tangles. Old Frostjaw is on the floor below.
+        { 4, 866, HZ_ROCK,   22, 27,  motion::STILL, 0, 0, 0 },
+        { 4, 898, HZ_NET,    23, 28,  motion::SWAY,  0, 32, 120 },
+        { 4, 930, HZ_ROCK,   20, 25,  motion::STILL, 0, 0, 0 },
+        { 4, 956, HZ_TANGLE, 24, 34,  motion::DRIFT, 1.5, 0, 0 },
     };
     constexpr int ROW_COUNT = int(sizeof(ROWS) / sizeof(ROWS[0]));
 
@@ -1352,11 +1352,24 @@ namespace
                 if(biters_here(zone) == 0)
                 {
                     // Nothing can bite here: say why, and what to do (the checkpoint waited for ever in the Abyss).
+                    // A fish that got away (fleeing) comes back, so it still counts as there.
                     if(_hint_timer == 0)
                     {
-                        bool legend_below = zone == ZONE_COUNT - 1 && _fish.back().mode == fish_mode::SWIM;
+                        bool legend_below = zone == ZONE_COUNT - 1 && _fish.back().mode != fish_mode::CAUGHT &&
+                                            bait_py() < LEGEND_REACH;
+                        int coming_back = 0;
 
-                        if(legend_below)
+                        for(const fish& other : _fish)
+                        {
+                            coming_back += other.zone == zone && other.mode == fish_mode::FLEE &&
+                                           (other.kind != LEGEND || bait_py() >= LEGEND_REACH);
+                        }
+
+                        if(coming_back)
+                        {
+                            _hint_text = "Waiting for a bite...";
+                        }
+                        else if(legend_below)
                         {
                             _hint_text = "Old Frostjaw is on the floor!";
                         }
@@ -2937,6 +2950,8 @@ namespace
 
         const char* text = nullptr;
         sb::text_color text_color = sb::text_color::WHITE;
+        int text_lx = sb::CONTROLS_SCREEN_W / 2;     // where the text goes in the Miyoo's screen (its centre)
+        int text_ly = 8;
 
         // The line from the top of the view down to the hook at (hx, hpy).
         auto line_to = [this, view_py](int hx, int hpy) {
@@ -3077,6 +3092,7 @@ namespace
                     boot_py = hpy + 9;
                     text = "Junk: 0";
                     text_color = sb::text_color::YELLOW;
+                    text_ly = 48;       // under the boot coming up
                 }
 
                 show(_p_junk, hx + 1, boot_py);
@@ -3135,8 +3151,8 @@ namespace
             _p_marker->set_position(screen_bx(4 + 8 + m), screen_by(8));
             _p_marker->set_visible(true);
 
-            // The perch on the hook, hanging mouth up, a step higher per hit.
-            bn::fixed hx = -30;
+            // The perch on the hook, hanging mouth up, a step higher per hit (left of the "Hit!" text).
+            bn::fixed hx = -50;
             bn::fixed hpy = 312 - hits * 8 + (missed ? 4 : 0);
             _p_fish->set_item(bn::sprite_items::fishing_perch, (t / 4) % 2);
             show(_p_fish, hx + 1, hpy + 5 + FISH_TYPES[PERCH].mouth);
@@ -3148,6 +3164,8 @@ namespace
             {
                 text = missed ? "Miss!" : "Hit!";
                 text_color = missed ? sb::text_color::RED : sb::text_color::GREEN;
+                text_lx = 50;
+                text_ly = 36;
             }
 
             break;
@@ -3195,8 +3213,7 @@ namespace
 
             if(text)
             {
-                int y = page == PAGE_REEL ? screen_by(46) : screen_by(8);
-                _p_text.set(screen_bx(sb::CONTROLS_SCREEN_W / 2), y, text, text_color, sb::align::CENTER);
+                _p_text.set(screen_bx(text_lx), screen_by(text_ly), text, text_color, sb::align::CENTER);
             }
             else
             {
