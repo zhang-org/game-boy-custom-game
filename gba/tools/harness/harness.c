@@ -1,8 +1,15 @@
 // Headless mGBA test harness: plays a ROM with scripted button presses and saves screenshots.
 // Optional developer tool (the game does not need it). Build with tools/harness/build_harness.sh.
 //
-// Usage: gbaharness <rom.gba> <script.txt> <out_dir> [--sav file.sav] [--wav sound.wav]
+// Usage: gbaharness <rom.gba> <script.txt> <out_dir> [--sav file.sav] [--wav sound.wav] [--shot-on-log]
+//                   [--frames-log]
 // --wav records the sound output (32768 Hz stereo, 16-bit) to check volume levels.
+// --shot-on-log: when the game logs a line "SHOT <name>" (SB_SHOT in the dev ROM), save out_dir/<name>.png.
+//   The log comes mid-frame, so the shot is taken at the end of the next frame: it shows what the game set
+//   up before its next bn::core::update() (log SB_SHOT, then update). A repeated name gets _2, _3...
+//   Shots still pending when the script ends are taken then.
+// --frames-log prefixes each game log line with its frame number: "LOG f1234: ..." (the number the SHOT
+//   lines would show after that frame). Off by default, so the output stays "LOG: ...".
 //
 // Script commands, one per line (# starts a comment):
 //   wait N                 run N frames with no buttons held
@@ -11,6 +18,9 @@
 //   shot NAME              save the current screen to out_dir/NAME.png
 //   mash N SEED            press random buttons for N frames (crash/softlock fuzzing; never presses L/R)
 //   peek ADDR              print the byte at ADDR (hex)
+//   waitlog TEXT N         run frames with no buttons until a game log line contains TEXT (may have spaces),
+//                          at most N frames. Prints "WAITLOG OK TEXT (frame F)" or "WAITLOG TIMEOUT TEXT".
+//                          It stops on the frame of that log line: add "wait 1" before a "shot" of its state.
 // Key names: A B SELECT START RIGHT LEFT UP DOWN R L
 // The game's BN_LOG / mGBA debug output is printed to stdout, prefixed with "LOG:".
 
@@ -29,6 +39,42 @@
 #include <string.h>
 
 static int g_errors = 0;
+static long frame_no = 0;
+
+// --shot-on-log: names asked for by "SHOT <name>" log lines, waiting for their frame (see run()).
+static int shot_on_log = 0;
+static int frames_log = 0;
+#define MAX_PENDING 16
+static struct { char name[128]; int frames_left; } pending[MAX_PENDING];
+static int pending_count = 0;
+
+// waitlog: the text being waited for, and whether a log line has contained it.
+static const char* wait_text = NULL;
+static int wait_found = 0;
+
+static void on_game_log(const char* msg) {
+    if (wait_text && strstr(msg, wait_text)) {
+        wait_found = 1;
+    }
+    if (shot_on_log && strncmp(msg, "SHOT ", 5) == 0) {
+        if (pending_count == MAX_PENDING) {
+            fprintf(stderr, "Too many pending shots, dropped: %s\n", msg + 5);
+            return;
+        }
+        // Keep the file name safe: letters, digits, '-', '_' and '.' only.
+        char* name = pending[pending_count].name;
+        size_t n = 0;
+        for (const char* c = msg + 5; *c && n < sizeof(pending[0].name) - 1; ++c) {
+            if (*c == ' ' && n == 0) continue;
+            name[n++] = (isalnum((unsigned char) *c) || *c == '-' || *c == '_' || *c == '.') ? *c : '_';
+        }
+        while (n > 0 && name[n - 1] == '_') --n;
+        if (n == 0) { strcpy(name, "shot"); n = 4; }
+        name[n] = 0;
+        pending[pending_count].frames_left = 1;    // run() takes it at the end of the next frame
+        ++pending_count;
+    }
+}
 
 static void log_cb(struct mLogger* logger, int category, enum mLogLevel level, const char* format, va_list args) {
     (void) logger;
@@ -39,10 +85,19 @@ static void log_cb(struct mLogger* logger, int category, enum mLogLevel level, c
     }
     if (!is_game) {
         ++g_errors;
+        printf("EMU %s: ", cat);
+        vprintf(format, args);
+        printf("\n");
+        return;
     }
-    printf(is_game ? "LOG: " : "EMU %s: ", is_game ? "" : cat);
-    vprintf(format, args);
-    printf("\n");
+    char msg[1024];
+    vsnprintf(msg, sizeof(msg), format, args);
+    if (frames_log) {
+        printf("LOG f%ld: %s\n", frame_no + 1, msg);
+    } else {
+        printf("LOG: %s\n", msg);
+    }
+    on_game_log(msg);
 }
 
 static uint32_t parse_keys(const char* s) {
@@ -70,7 +125,7 @@ static uint32_t parse_keys(const char* s) {
 static struct mCore* core;
 static color_t* framebuffer;
 static unsigned width, height;
-static long frame_no = 0;
+static const char* outdir;
 
 static FILE* wav_file = NULL;
 static long wav_samples = 0;
@@ -91,12 +146,60 @@ static void drain_audio(void) {
     }
 }
 
+static void shot(const char* dir, const char* name);
+
+// --shot-on-log: a repeated name gets _2, _3...
+static void take_log_shot(const char* name) {
+    static struct { char name[128]; int count; } seen[256];
+    static int seen_count = 0;
+    int count = 1;
+    int i = 0;
+    for (; i < seen_count; ++i) {
+        if (strcmp(seen[i].name, name) == 0) {
+            count = ++seen[i].count;
+            break;
+        }
+    }
+    if (i == seen_count && seen_count < 256) {
+        strcpy(seen[seen_count].name, name);
+        seen[seen_count].count = 1;
+        ++seen_count;
+    }
+    char file[160];
+    if (count > 1) {
+        snprintf(file, sizeof(file), "%s_%d", name, count);
+    } else {
+        snprintf(file, sizeof(file), "%s", name);
+    }
+    shot(outdir, file);
+}
+
+// Takes the pending --shot-on-log shots whose frame has come (all of them if `all`), in the order asked.
+static void take_pending_shots(int all) {
+    int kept = 0;
+    for (int i = 0; i < pending_count; ++i) {
+        if (all || pending[i].frames_left <= 0) {
+            take_log_shot(pending[i].name);
+        } else {
+            pending[kept++] = pending[i];
+        }
+    }
+    pending_count = kept;
+}
+
 static void run(uint32_t keys, int frames) {
     core->setKeys(core, keys);
     for (int i = 0; i < frames; ++i) {
+        // Shots asked for before this frame count it down; ones logged during it start counting next frame.
+        int before = pending_count;
         core->runFrame(core);
         drain_audio();
         ++frame_no;
+        if (pending_count) {
+            for (int p = 0; p < before; ++p) --pending[p].frames_left;
+            for (int p = before; p < pending_count; ++p) pending[p].frames_left = 1;
+            take_pending_shots(0);
+        }
     }
 }
 
@@ -123,14 +226,18 @@ int main(int argc, char** argv) {
     }
     const char* rom = argv[1];
     const char* script = argv[2];
-    const char* outdir = argv[3];
+    outdir = argv[3];
     const char* sav = NULL;
     const char* wav = NULL;
-    for (int i = 4; i < argc - 1; ++i) {
-        if (strcmp(argv[i], "--sav") == 0) {
+    for (int i = 4; i < argc; ++i) {
+        if (strcmp(argv[i], "--sav") == 0 && i + 1 < argc) {
             sav = argv[i + 1];
-        } else if (strcmp(argv[i], "--wav") == 0) {
+        } else if (strcmp(argv[i], "--wav") == 0 && i + 1 < argc) {
             wav = argv[i + 1];
+        } else if (strcmp(argv[i], "--shot-on-log") == 0) {
+            shot_on_log = 1;
+        } else if (strcmp(argv[i], "--frames-log") == 0) {
+            frames_log = 1;
         }
     }
 
@@ -196,6 +303,36 @@ int main(int argc, char** argv) {
             for (int i = 0; i < frames; i += 4) {
                 run((uint32_t) rand() & 0xFF, 4);
             }
+        } else if (strcmp(cmd, "waitlog") == 0) {
+            // TEXT is everything between "waitlog" and the last word (N).
+            char* text = line + strspn(line, " \t");
+            text += strlen(cmd);
+            text += strspn(text, " \t");
+            char* end = text + strlen(text);
+            while (end > text && isspace((unsigned char) end[-1])) *--end = 0;
+            char* last = strrchr(text, ' ');
+            char* tab = strrchr(text, '\t');
+            if (tab > last) last = tab;
+            if (!last) {
+                fprintf(stderr, "waitlog needs TEXT and N\n");
+                return 2;
+            }
+            int frames = atoi(last + 1);
+            while (last > text && isspace((unsigned char) last[-1])) --last;
+            *last = 0;
+            wait_text = text;
+            wait_found = 0;
+            int waited = 0;
+            while (!wait_found && waited < frames) {
+                run(0, 1);
+                ++waited;
+            }
+            wait_text = NULL;
+            if (wait_found) {
+                printf("WAITLOG OK %s (frame %ld)\n", text, frame_no);
+            } else {
+                printf("WAITLOG TIMEOUT %s\n", text);
+            }
         } else if (strcmp(cmd, "peek") == 0) {
             uint32_t addr = (uint32_t) strtoul(a1, NULL, 16);
             printf("PEEK %08X = %u\n", addr, core->rawRead8(core, addr, -1));
@@ -205,6 +342,7 @@ int main(int argc, char** argv) {
         }
     }
     fclose(sf);
+    take_pending_shots(1);
 
     if (wav_file) {
         unsigned int data = (unsigned int) (wav_samples * 4), rate = 32768, brate = 32768 * 4, riff = 36 + data;
