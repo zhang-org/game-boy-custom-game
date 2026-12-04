@@ -192,7 +192,7 @@ A second build of the same code with `-DSB_DEV`, for testing any part of the gam
 | Snapshots | 4 slots: Store / Restore / Wipe the main save (not the Sled ghosts, dev settings or variants). |
 | Checklist | 30 test items, ticked with A, saved. "n/30 done". Only a person ticks them (the auto tour doesn't). |
 | Variants | Prototype variants (below). |
-| Debug | Map overlay, verbose event log. |
+| Debug | Map overlay, verbose event log, **Ornament card**: Left/Right pick a game (and on "Card mode" a mode: Main / Endless / Team 3v3), A shows that game's next-ornament card as it is now (§12). |
 
 **Scenarios** (`-s <name>` boots straight into one, skipping the title and character select):
 `intro`, `handover0`..`handover6` (Bronze earned in game N, standing on its doormat; the handover plays), `multi` (Gold earned at once: only Gold is handed over), `lastgold` (last Gold handover → ending → star), `ice` (shore above the ice present), `present5` (4/5 found, next to the 5th), `medium` (Bronze earned and handed over in one game, so its Medium is open: any game from the dev menu, Sled Dash with `SCENARIO=medium`), `postending`, `postgold` (golden star), `adam`, `charly`, `tour`.
@@ -230,3 +230,121 @@ In a dev-ROM handover scenario the ornament's flight can't be skipped with A/B (
 - grep the log for `CHECK FAIL` first.
 - Map overlay (Debug page, or `USERFLAGS=-DSB_DEV_OVERLAY`): markers for doormats, guide / townsfolk / present spots, solid cells near the player, and occlusion box base lines. Up to 32 sprites, world palette (no new palette).
 - Dev SRAM layout: [decision 0007](docs/decisions/0007-dev-sram-area.md).
+
+## 12. Picture how-to pages and the ornament card
+
+Adam's rule for every mini game (stage 2 feedback): the how-to is **picture pages you flip through** (`gba/include/sb_controls.h`, as in Jingle Flap and Ping Pong), never the scrolling text box. Every game's pages end with the shared **next-ornament card**.
+
+### The next-ornament card (shared, automatic)
+
+- `controls_pages()` adds it after the game's own pages. The game writes no code for it.
+  - It shows at the start (the first time a game is played) and under Start > How to play.
+  - The page before it now says "A: Next"; the card says "A: Play".
+- The left side shows the Miyoo with the ornament hanging from a pine branch in its screen. The art is `controls_card`, made by `tools/art/make_controls.py`. The ornament sprites come from `world_ornaments`.
+- What it says depends on the mode:
+
+| Mode | Title bar | Panel |
+|---|---|---|
+| Main mode, not all Gold | Next ornament | Bronze / Silver / Gold in a row (the next one blinks). **"Next: Silver"**, then the goal from `progress::goal_text()` (the one table, `GOALS` in `sb_progress.cpp`, owned by the integrator), the best record, then "Then collect it at the big tree!" |
+| Main mode, Gold earned | All done | **"All done: Gold!"**, "You have every ornament.", the best record |
+| A mode without ornaments | the mode's name ("Endless") | **"Just for fun: high score only"**, then "Best: ..." from the game's `game_info::mode_record`, found **by the mode's name**, or "no record yet" |
+
+- **Which mode it describes:**
+  - `game_intro_pages()` sets it back to the main mode when a run starts.
+  - `sb::mode_menu()` calls `set_card_mode(game, name, levels == LOCKED)` when A starts a mode.
+  - So a game that uses `mode_menu` does nothing extra. A game with a mode choice of its own calls `set_card_mode()` itself.
+  - **The mode's name in your `sb::game_mode` list and in your `mode_record` must be the same string** ("Endless"), or the card shows "no record yet".
+- **Text in sync:** never write the goal into your own pages. The card reads the goal table, so a new goal shows up by itself. Your last page's tip is free for a rule of the game.
+- **See any game's card without playing:** use the dev ROM, Start > Dev > Debug > Ornament card. Set the tiers first on the Progress page. Log line: `EV howto card <game> next|done|fun <tier or mode>`.
+
+### How to convert a game's scrolling how-to into picture controls pages
+
+Worked example: **Gift Tower** (`src/games/catch.cpp`). It works the same way for every game. Jingle Flap (`flappy_controls` in `flappy.cpp`) is the simplest finished example, and Ping Pong (`pingpong_controls`) is the biggest. Read one of them first.
+
+**1. Write the pages** (constexpr, near the top of your game file). Each page has:
+- a title (one or two words);
+- up to about 5 label lines: the button's icon, an optional red name, and the text. A follow-on line has key 0;
+- a tip: blue, wrapped at 126 px, at most about 4 short lines;
+- the buttons to light up on the Miyoo.
+
+A text line is about 16 characters wide after the icon. Pages are flipped with Left/Right, so keep 2-5 pages.
+
+```cpp
+constexpr sb::controls_label WALK_LABELS[] = {
+    { sb::KEY_DPAD, "", "Walk" }, { sb::KEY_B, "B", "Hold: walk" }, { 0, "", "gently" },
+};
+constexpr sb::controls_label DELIVER_LABELS[] = { { sb::KEY_A, "A", "Deliver" }, { 0, "", "at the sleigh" } };
+constexpr sb::controls_label PAUSE_LABELS[] = { { sb::KEY_START, "Start", "Pause" }, { 0, "", "How to play" } };
+constexpr sb::controls_page CONTROLS_PAGES[] = {
+    { "Catch", WALK_LABELS, "Catch presents in your arms. Coal knocks the stack!", sb::KEY_DPAD | sb::KEY_B },
+    { "Deliver", DELIVER_LABELS, "Bring the tower to the sleigh before time runs out.", sb::KEY_A },
+    { "Pause", PAUSE_LABELS, "A taller tower scores more, but it wobbles more.", sb::KEY_START },
+};
+enum { PAGE_CATCH, PAGE_DELIVER, PAGE_PAUSE };
+```
+
+**2. Write the animation:** a `sb::controls_animation` that acts each page out in the Miyoo's screen. The screen is `CONTROLS_SCREEN_X/Y/W/H`, 72x56 at screen (13, 28).
+- `open()`:
+  - Hide your HUD and the game's own sprites.
+  - Create the sprites you need at **BG priority 2 or 3**.
+  - Give them **(priority, z) pairs the game already uses**: Butano has 16 sort layers, and the game's sprites still count.
+  - If your game uses all 3 free backgrounds, free one here.
+- `frame(page, t)`:
+  - Move your backgrounds so the right part of the game shows through the hole: `bg.set_position(8 + CONTROLS_SCREEN_X - crop_x, 48 + CONTROLS_SCREEN_Y - crop_y)` for a 256x256 bg normally at (8, 48).
+  - Place your sprites with `x = CONTROLS_SCREEN_X + lx - 120`, `y = CONTROLS_SCREEN_Y + ly - 80` (lx/ly inside the 72x56 screen).
+  - Return what is pressed: `{ sb::KEY_A, 0 }`, or `dpad = -1 / 1` for left / right. `t` restarts at 0 on every page.
+- `close()`: delete your sprites, then put the game back exactly as it was (HUD, priorities, positions).
+
+```cpp
+class catch_controls : public sb::controls_animation
+{
+public:
+    explicit catch_controls(catch_game& g) : _g(g) {}
+    void open() override { _g.set_hud_visible(false); _g.set_scene_visible(false); /* create sprites */ }
+    sb::controls_state frame(int page, int t) override
+    {
+        _g.place_bg_for_page(CROP[page][0], CROP[page][1]);   // the yard under the Miyoo's screen
+        switch(page)
+        {
+        case PAGE_CATCH: return act_catch(t);    // walk under a falling present; dpad = -1 / 1 while walking
+        case PAGE_DELIVER: return act_deliver(t);
+        default: return act_pause(t);
+        }
+    }
+    void close() override { /* delete sprites */ _g.set_scene_visible(true); _g.set_hud_visible(true); }
+private:
+    catch_game& _g;
+};
+```
+
+**3. Swap the start screen.** In `catch_run()`, replace `game_intro(GAME_CATCH, howto)` with the pages, before the level / mode menu:
+
+```cpp
+catch_controls controls(g);
+if(game_intro_pages(GAME_CATCH, CONTROLS_PAGES, controls))     // shows them the first time, then skips
+{
+    while(choose_level()) { ... }       // sb::level_menu / sb::mode_menu as before
+}
+...
+set_controls_pages({}, nullptr);        // when the game ends: the pause menu forgets the pages (and the card's mode)
+```
+- Keep `game_pause()` as it is: its "How to play" shows the registered pages and the card.
+- Delete the old `howto[]` text array.
+- Nothing else changes for the scrolling games: `game_intro()` and its text box keep working for any game not converted yet.
+
+**4. Check the budgets.** Do it with the most sprites on screen, mid-round: Start > How to play, then flip to the card.
+- **Sprite palettes:** the pages add the button palette and 3 text palettes. The card adds the world sprite palette. "No more available colors" means you have too many.
+- **Sort layers:** "No more sprite sort layers available".
+- **Backgrounds:** the UI text layer plus the page's background use 2 of the 4.
+- **Stack:** don't put big arrays or many `bn::string`s on the stack in `frame()`. The pages run deep inside the pause menu. The card's text wrapping returns string views for that reason (a copy of 8 x 48-character strings crashed the dev menu).
+
+**5. Text in sync.**
+- Grep your game for the old how-to strings and keep the pages, mode notes, goal texts and post-game lines saying the same thing.
+- Propose new goal numbers in your PR. The integrator writes them into `sb_progress.cpp`.
+
+**6. Test it** (dev ROM, harness):
+- **The first-time pages:** `./build.sh dev -u "-DSB_TEST_GAME=<id> -DSB_TEST_ORNAMENTS=<7 digits>"` with a new save. The pages show at once; `tap LEFT` goes to the card (pages wrap), then `shot`.
+- **The pause path:** `tap START`, `tap A` into the round, `tap START`, `tap DOWN`, `tap A` (How to play), `tap LEFT`.
+- **Every tier:** Debug > Ornament card.
+- **The tour:** it must still pass (`SCENARIO=tour`, `waitlog dev tour done`).
+

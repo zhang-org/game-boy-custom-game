@@ -1,20 +1,27 @@
 #include "sb_controls.h"
 
 #include "bn_keypad.h"
+#include "bn_math.h"
 #include "bn_optional.h"
 #include "bn_regular_bg_ptr.h"
+#include "bn_sprite_double_size_mode.h"
 #include "bn_sprite_ptr.h"
 #include "bn_string.h"
 #include "bn_string_view.h"
 #include "bn_vector.h"
 
+#include "bn_regular_bg_items_controls_card.h"
 #include "bn_regular_bg_items_controls_frame.h"
 #include "bn_sound_items.h"
 #include "bn_sprite_items_controls_buttons.h"
+#include "bn_sprite_items_ornament_marks.h"
+#include "bn_sprite_items_world_ornaments.h"
 
 #include "sb_audio.h"
 #include "sb_core.h"
 #include "sb_devlog.h"
+#include "sb_games.h"
+#include "sb_progress.h"
 #include "sb_save.h"
 #include "sb_text.h"
 #include "sb_ui.h"
@@ -48,6 +55,115 @@ namespace sb
         constexpr int TIP_WIDTH = 126;          // ... and wrapped to this width
         constexpr int PANEL_BOTTOM = 156;
 
+        // ---- the next-ornament card
+        // The hook on the card's branch (tools/art/make_controls.py: CARD_HANG): the ornament's loop hangs from it.
+        constexpr int CARD_HANG_X = CONTROLS_SCREEN_X + CONTROLS_SCREEN_W / 2;
+        constexpr int CARD_HANG_Y = CONTROLS_SCREEN_Y + 13;
+        constexpr int CARD_ROW_STEP = 24;
+        // world_ornaments frames (tools/art/make_world_sprites.py: game g's tier t is g * 3 + t - 1) and
+        // ornament_marks frames (tools/art/make_ornament_screen.py). They share one palette (the world sprites').
+        constexpr int FRAME_STAR = 21, FRAME_SPARKLE = 23;
+        constexpr int MARK_EMPTY = 0;
+
+        // The mode the card describes (set_card_mode()): game < 0 = the main mode.
+        struct card_mode
+        {
+            int game = -1;
+            const char* name = nullptr;
+            bool ornaments = true;
+        };
+
+        card_mode g_card_mode;
+
+        // What the card says. Three kinds: the next ornament, all done, a mode without ornaments.
+        struct card_info
+        {
+            enum kind_type { NEXT, DONE, FUN } kind = NEXT;
+            const char* title = "";             // the title bar
+            int tier = 0;                       // NEXT: the next tier; DONE: Gold
+            bn::string<32> heading;             // red: "Next: Silver", "All done: Gold!", "Just for fun:"
+            bn::string<48> text;                // dark, wrapped: the goal, or "high score only"
+            bn::string<48> best;                // dark, wrapped: "Best: 34 by Adam"
+            const char* tip = "";               // blue, wrapped
+        };
+
+        // The record of a mode without ornaments, from the game's mode_record (sb_games.h), by the mode's name.
+        bn::string<40> mode_best(int game_id, const char* mode_name)
+        {
+            const game_info& info = game(game_id);
+            bn::string<40> text;
+
+            if(info.mode_record && mode_name)
+            {
+                for(int index = 0; index < 8; ++index)
+                {
+                    const char* name = nullptr;
+                    bn::string<40> record;
+
+                    if(! info.mode_record(index, name, record))
+                    {
+                        break;
+                    }
+
+                    if(name && bn::string_view(name) == bn::string_view(mode_name))
+                    {
+                        text = record;
+                        break;
+                    }
+                }
+            }
+
+            return text;
+        }
+
+        card_info card_for(int game_id)
+        {
+            card_info card;
+            bool main_mode = g_card_mode.game != game_id || g_card_mode.ornaments;
+
+            if(! main_mode)
+            {
+                card.kind = card_info::FUN;
+                card.title = g_card_mode.name && g_card_mode.name[0] ? g_card_mode.name : "Just for fun";
+                card.heading = "Just for fun:";
+                card.text = "high score only";
+                bn::string<40> record = mode_best(game_id, g_card_mode.name);
+                card.best = "Best: ";
+                card.best.append(record.empty() ? bn::string_view("no record yet") : bn::string_view(record));
+                card.tip = "No ornaments in this mode. Beat your best!";
+                return card;
+            }
+
+            int earned = progress::earned_tier(game_id);
+            bn::string<40> record = best_record_text(game_id);
+
+            if(! record.empty())
+            {
+                card.best = "Best: ";
+                card.best.append(record);
+            }
+
+            if(earned >= progress::TIER_GOLD)
+            {
+                card.kind = card_info::DONE;
+                card.title = "All done";
+                card.tier = progress::TIER_GOLD;
+                card.heading = "All done: Gold!";
+                card.text = "You have every ornament.";
+                card.tip = "Play for fun and beat your best!";
+                return card;
+            }
+
+            card.kind = card_info::NEXT;
+            card.title = "Next ornament";
+            card.tier = earned + 1;
+            card.heading = "Next: ";
+            card.heading.append(progress::tier_name(card.tier));
+            card.text = progress::goal_text(game_id, card.tier);
+            card.tip = "Then collect it at the big tree!";
+            return card;
+        }
+
         int bx(int screen_x)
         {
             return screen_x - 120;
@@ -64,48 +180,38 @@ namespace sb
             return by(top) + 8;
         }
 
-        // Splits `text` into lines no wider than `width` pixels.
-        bn::vector<bn::string<48>, 8> wrap(const char* text, int width)
+        // Splits `text` into lines no wider than `width` pixels. The lines point into `text` (no copies: this
+        // runs deep in the pause menu's stack, and 8 strings of 48 characters a call overflowed it).
+        bn::vector<bn::string_view, 8> wrap(bn::string_view text, int width)
         {
-            bn::vector<bn::string<48>, 8> lines;
-            bn::string<48> line;
-            bn::string_view rest(text);
+            bn::vector<bn::string_view, 8> lines;
+            int count = text.size();
+            int start = 0;          // the line so far is text[start, end)
+            int end = 0;
+            int pos = 0;
 
-            while(! rest.empty())
+            while(pos < count)
             {
-                int space = 0;
+                int space = pos;
 
-                while(space < rest.size() && rest[space] != ' ')
+                while(space < count && text[space] != ' ')
                 {
                     ++space;
                 }
 
-                bn::string_view word = rest.substr(0, space);
-                rest.remove_prefix(bn::min(space + 1, rest.size()));
-
-                bn::string<48> attempt(line);
-
-                if(! attempt.empty())
+                if(end > start && text_width(text.substr(start, space - start)) > width && ! lines.full())
                 {
-                    attempt.push_back(' ');
+                    lines.push_back(text.substr(start, end - start));
+                    start = pos;
                 }
 
-                attempt.append(word);
-
-                if(! line.empty() && text_width(attempt) > width && ! lines.full())
-                {
-                    lines.push_back(line);
-                    line = word;
-                }
-                else
-                {
-                    line = attempt;
-                }
+                end = space;
+                pos = space + 1;
             }
 
-            if(! line.empty() && ! lines.full())
+            if(end > start && ! lines.full())
             {
-                lines.push_back(line);
+                lines.push_back(text.substr(start, end - start));
             }
 
             return lines;
@@ -129,12 +235,25 @@ namespace sb
                 return s;
             }
 
-            void show(const controls_page& page, int index, int count, const char* hint_text)
+            // the card's sprites (world sprite palette)
+            bn::vector<bn::sprite_ptr, 3> row;              // Bronze, Silver, Gold: earned, or an empty bauble
+            bn::optional<bn::sprite_ptr> big;               // the ornament hanging in the Miyoo's screen (2x)
+            bn::optional<bn::sprite_ptr> sparkle;           // twinkles on it now and then
+            int sparkle_t = -1;
+            int sparkle_wait = 0;
+            int card_kind = -1;                             // card_info::kind_type while the card shows
+
+            // Clears the page and draws what every page has: the lit controls and the title bar.
+            void begin(const char* page_title, unsigned lit_keys, int index, int count, const char* hint_text)
             {
                 device.clear();
                 icons.clear();
                 divider.clear();
                 labels.clear();
+                row.clear();
+                big.reset();
+                sparkle.reset();
+                card_kind = -1;
 
                 // the lit controls on the Miyoo
                 const struct { unsigned key; point at; int frame; } lit[] = {
@@ -144,7 +263,7 @@ namespace sb
 
                 for(const auto& l : lit)
                 {
-                    if(page.lit & l.key)
+                    if(lit_keys & l.key)
                     {
                         device_keys[device.size()] = l.key;
                         device.push_back(make(l.frame, l.at.x, l.at.y));
@@ -153,16 +272,170 @@ namespace sb
 
                 // title bar: "< Serve      A: Play  B: Map      1/4 >"
                 left_arrow.set(bx(4), text_mid(0), "<", text_color::RED);
-                title.set(bx(14), text_mid(0), page.title, text_color::BLUE);
+                title.set(bx(14), text_mid(0), page_title, text_color::BLUE);
                 bn::string<8> n = to_text(index + 1);
                 n.append("/");
                 n.append(to_text(count));
                 number.set(bx(229), text_mid(0), n, text_color::DARK, align::RIGHT);
                 // the hint goes in the middle of the space left between the title and the page number
-                int gap_left = 14 + text_width(page.title);
+                int gap_left = 14 + text_width(page_title);
                 int gap_right = 229 - text_width(n);
                 hint.set(bx((gap_left + gap_right) / 2), text_mid(0), hint_text, text_color::DARK, align::CENTER);
                 right_arrow.set(bx(236), text_mid(0), ">", text_color::RED, align::RIGHT);
+            }
+
+            // Centred lines in the panel from screen y `y` (the top of the first one's row). Returns the y after.
+            int centred(const char* text, text_color color, int y, int step)
+            {
+                for(const auto& line : wrap(text, TIP_WIDTH))
+                {
+                    if(labels.full())
+                    {
+                        break;
+                    }
+
+                    labels.emplace_back();
+                    labels.back().set(bx(TIP_X), text_mid(y), line, color, align::CENTER);
+                    y += step;
+                }
+
+                return y;
+            }
+
+            // A line, then the tip (wrapped, blue), from screen y `y`.
+            void divider_and_tip(int y, const char* tip)
+            {
+                y += 3;
+
+                for(int i = 0; i < 4; ++i)
+                {
+                    divider.push_back(make(F_DIVIDER, 122 + i * 32, y));
+                }
+
+                y += 1;
+                auto lines = wrap(tip, TIP_WIDTH);
+                int step = y + (lines.size() - 1) * 13 + 13 <= PANEL_BOTTOM ? 13 : 11;
+
+                for(const auto& line : lines)
+                {
+                    if(labels.full())
+                    {
+                        break;
+                    }
+
+                    labels.emplace_back();
+                    labels.back().set(bx(TIP_X), text_mid(y), line, text_color::BLUE, align::CENTER);
+                    y += step;
+                }
+            }
+
+            // The next-ornament card (the last page).
+            void show_card(int game_id, int index, int count, const char* hint_text)
+            {
+                card_info card = card_for(game_id);
+                begin(card.title, KEY_A, index, count, hint_text);
+                card_kind = card.kind;
+                SB_EV("howto card ", game_id, " ", card.kind == card_info::NEXT ? "next " : card.kind == card_info::DONE ?
+                      "done " : "fun ", card.kind == card_info::FUN ? g_card_mode.name : progress::tier_name(card.tier));
+
+                // the ornament in the Miyoo's screen: the next one (the prize), Gold when done, a plain star for a
+                // mode without ornaments. 2x, its loop on the branch's hook.
+                int big_frame = card.kind == card_info::FUN ? FRAME_STAR : game_id * 3 + card.tier - 1;
+                big = bn::sprite_items::world_ornaments.create_sprite(bx(CARD_HANG_X + 1), by(CARD_HANG_Y + 17),
+                                                                      big_frame);
+                big->set_bg_priority(1);
+                big->set_double_size_mode(bn::sprite_double_size_mode::ENABLED);
+                big->set_scale(2);
+                sparkle = bn::sprite_items::world_ornaments.create_sprite(0, 0, FRAME_SPARKLE);
+                sparkle->set_bg_priority(1);
+                sparkle->set_visible(false);
+                sparkle_t = -1;
+                sparkle_wait = 10;
+
+                // The panel, centred top to bottom: the three ornaments of the main mode in a row (earned ones in
+                // colour, the others empty), the heading, the goal, the best record, a line and the tip.
+                bool has_row = card.kind != card_info::FUN;
+                int heading_lines = wrap(card.heading.c_str(), TIP_WIDTH).size();
+                int text_lines = wrap(card.text.c_str(), TIP_WIDTH).size();
+                int best_lines = card.best.empty() ? 0 : wrap(card.best.c_str(), TIP_WIDTH).size();
+                int tip_lines = wrap(card.tip, TIP_WIDTH).size();
+                int height = (has_row ? 22 : 0) + (heading_lines + text_lines) * LABEL_STEP +
+                             (best_lines ? 2 + best_lines * 12 : 0) + 4 + tip_lines * 13;
+                int y = LABELS_TOP + bn::max(0, (PANEL_BOTTOM - LABELS_TOP - height) / 2);
+
+                if(has_row)
+                {
+                    int earned = progress::earned_tier(game_id);
+
+                    for(int t = 0; t < 3; ++t)
+                    {
+                        int x = bx(TIP_X + (t - 1) * CARD_ROW_STEP);
+                        int row_y = by(y + 8);
+                        bn::sprite_ptr s = t < earned ?
+                                    bn::sprite_items::world_ornaments.create_sprite(x, row_y, game_id * 3 + t) :
+                                    bn::sprite_items::ornament_marks.create_sprite(x, row_y, MARK_EMPTY);
+                        s.set_bg_priority(1);
+                        row.push_back(bn::move(s));
+                    }
+
+                    y += 22;
+                }
+
+                y = centred(card.heading.c_str(), text_color::RED, y, LABEL_STEP);
+                y = centred(card.text.c_str(), text_color::DARK, y, LABEL_STEP);
+
+                if(best_lines)
+                {
+                    y = centred(card.best.c_str(), text_color::DARK, y + 2, 12);
+                }
+
+                divider_and_tip(y, card.tip);
+            }
+
+            // The card's animation: a sparkle twinkles on the ornament now and then (all the time once it's
+            // Gold), and the next ornament in the row blinks.
+            void animate_card(int game_id, int t)
+            {
+                if(! big || ! sparkle)
+                {
+                    return;
+                }
+
+                if(sparkle_t < 0 && --sparkle_wait <= 0)
+                {
+                    // (a fixed pattern of spots around the ornament, so the screenshots repeat)
+                    constexpr int SPOTS[][2] = { { -9, -6 }, { 8, 3 }, { -6, 9 }, { 10, -8 }, { 0, -3 }, { -11, 4 } };
+                    const int* spot = SPOTS[(t / 7) % 6];
+                    sparkle->set_position(bx(CARD_HANG_X + 1 + spot[0]), by(CARD_HANG_Y + 17 + spot[1]));
+                    sparkle->set_visible(true);
+                    sparkle_t = 0;
+                    sparkle_wait = card_kind == card_info::NEXT ? 50 : 16;
+                }
+
+                if(sparkle_t >= 0)
+                {
+                    constexpr int SPARKLE_FRAMES = 20;
+                    bn::fixed scale = bn::degrees_lut_sin(sparkle_t * 180 / SPARKLE_FRAMES);
+                    sparkle->set_scale(bn::max(scale, bn::fixed(0.125)));
+
+                    if(++sparkle_t > SPARKLE_FRAMES)
+                    {
+                        sparkle_t = -1;
+                        sparkle->set_visible(false);
+                    }
+                }
+
+                int earned = progress::earned_tier(game_id);
+
+                if(card_kind == card_info::NEXT && earned < row.size())
+                {
+                    row[earned].set_visible((t / 24) % 2 == 0);
+                }
+            }
+
+            void show(const controls_page& page, int index, int count, const char* hint_text)
+            {
+                begin(page.title, page.lit, index, count, hint_text);
 
                 // the labels
                 int y = LABELS_TOP;
@@ -208,28 +481,7 @@ namespace sb
                 }
 
                 // a line, then the tip
-                y += 3;
-
-                for(int i = 0; i < 4; ++i)
-                {
-                    divider.push_back(make(F_DIVIDER, 122 + i * 32, y));
-                }
-
-                y += 1;
-                auto lines = wrap(page.tip, TIP_WIDTH);
-                int step = y + (lines.size() - 1) * 13 + 13 <= PANEL_BOTTOM ? 13 : 11;
-
-                for(const auto& line : lines)
-                {
-                    if(labels.full())
-                    {
-                        break;
-                    }
-
-                    labels.emplace_back();
-                    labels.back().set(bx(TIP_X), text_mid(y), line, text_color::BLUE, align::CENTER);
-                    y += step;
-                }
+                divider_and_tip(y, page.tip);
             }
 
             // Pressed buttons sink in, and their label icons glow.
@@ -273,11 +525,14 @@ namespace sb
 
         bn::span<const controls_page> g_pages;
         controls_animation* g_animation = nullptr;
+        int g_card_game = -1;           // the game whose card follows the registered pages
     }
 
-    bool controls_pages(bn::span<const controls_page> pages, controls_animation& animation, bool intro)
+    bool controls_pages(int game_id, bn::span<const controls_page> pages, controls_animation& animation, bool intro)
     {
-        if(pages.empty())
+        bool has_card = game_id >= 0 && game_id < GAME_COUNT;
+
+        if(pages.empty() && ! has_card)
         {
             return true;
         }
@@ -289,7 +544,10 @@ namespace sb
         bn::optional<bn::regular_bg_ptr> frame = bn::regular_bg_items::controls_frame.create_bg(8, 48);
         frame->set_priority(1);
 
+        // The game's pages, then the next-ornament card (drawn here, not by the game).
+        int count = pages.size() + (has_card ? 1 : 0);
         int page = 0;
+        bool on_card = false;
         bool result = false;
         bool redraw = true;
         page_view view;
@@ -300,17 +558,45 @@ namespace sb
             {
                 redraw = false;
                 t = 0;
-                bool last = page == pages.size() - 1;
+                bool last = page == count - 1;
                 // B goes back a page, or out from the first one
                 const char* a_hint = last ? "A: Play" : "A: Next";
                 const char* b_hint = page > 0 ? "B: Back" : intro ? "B: Map" : "B: Menu";
                 bn::string<24> hint(a_hint);
                 hint.append("  ");
                 hint.append(b_hint);
-                view.show(pages[page], page, pages.size(), hint.c_str());
+                bool card = has_card && page == pages.size();
+
+                if(card != on_card)
+                {
+                    // The card's page has the Miyoo's screen filled in (the game doesn't show through it). One
+                    // background at a time: the old one goes before the new one is made (BG memory).
+                    on_card = card;
+                    frame.reset();
+                    frame = (card ? bn::regular_bg_items::controls_card : bn::regular_bg_items::controls_frame)
+                                .create_bg(8, 48);
+                    frame->set_priority(1);
+                }
+
+                if(card)
+                {
+                    view.show_card(game_id, page, count, hint.c_str());
+                }
+                else
+                {
+                    view.show(pages[page], page, count, hint.c_str());
+                }
             }
 
-            view.press(animation.frame(page, t));
+            if(on_card)
+            {
+                view.animate_card(game_id, t);
+                view.press(controls_state());
+            }
+            else
+            {
+                view.press(animation.frame(page, t));
+            }
 
             if(t == 0 && is_faded())
             {
@@ -322,14 +608,13 @@ namespace sb
 
             if(bn::keypad::left_pressed() || bn::keypad::right_pressed())
             {
-                int n = pages.size();
-                page = (page + (bn::keypad::left_pressed() ? n - 1 : 1)) % n;
+                page = (page + (bn::keypad::left_pressed() ? count - 1 : 1)) % count;
                 sfx(bn::sound_items::sfx_select);
                 redraw = true;
             }
             else if(bn::keypad::a_pressed() || bn::keypad::start_pressed())
             {
-                if(bn::keypad::a_pressed() && page < pages.size() - 1)
+                if(bn::keypad::a_pressed() && page < count - 1)
                 {
                     ++page;
                     sfx(bn::sound_items::sfx_select);
@@ -356,19 +641,23 @@ namespace sb
             }
         }
 
+        view.row.clear();      // the card's sprites go before the game's side closes (it may need the palettes)
+        view.big.reset();
+        view.sparkle.reset();
         frame.reset();
         animation.close();
         return result;
     }
 
-    bool game_intro_pages(int game, bn::span<const controls_page> pages, controls_animation& animation)
+    bool game_intro_pages(int game_id, bn::span<const controls_page> pages, controls_animation& animation)
     {
         // Dev ROM: games without sb::level_menu (Jingle Flap, Ping Pong) name their scene here. From the map
         // it's already "game:<id>" (scene() skips a name that's current); an SB_TEST_GAME build needs it.
-        SB_SCENE(devlog::game_scene_name(game));
-        set_controls_pages(pages, &animation);
+        SB_SCENE(devlog::game_scene_name(game_id));
+        set_controls_pages(pages, &animation, game_id);
+        reset_card_mode();      // a new run of the game starts in its main mode (mode_menu() comes after this)
 
-        if(howto_seen(game))
+        if(howto_seen(game_id))
         {
             // Seen them before: straight on (they're under "How to play" in the pause menu).
             if(is_faded())
@@ -379,20 +668,26 @@ namespace sb
             return true;
         }
 
-        bool play = controls_pages(pages, animation, true);
+        bool play = controls_pages(game_id, pages, animation, true);
 
         if(play)
         {
-            set_howto_seen(game);
+            set_howto_seen(game_id);
         }
 
         return play;
     }
 
-    void set_controls_pages(bn::span<const controls_page> pages, controls_animation* animation)
+    void set_controls_pages(bn::span<const controls_page> pages, controls_animation* animation, int game_id)
     {
         g_pages = animation ? pages : bn::span<const controls_page>();
         g_animation = animation;
+        g_card_game = animation ? game_id : -1;
+
+        if(! animation)
+        {
+            reset_card_mode();
+        }
     }
 
     int show_controls_pages()
@@ -402,6 +697,18 @@ namespace sb
             return -1;
         }
 
-        return controls_pages(g_pages, *g_animation, false) ? 1 : 0;
+        return controls_pages(g_card_game, g_pages, *g_animation, false) ? 1 : 0;
+    }
+
+    void set_card_mode(int game_id, const char* mode_name, bool ornaments)
+    {
+        g_card_mode.game = game_id;
+        g_card_mode.name = mode_name;
+        g_card_mode.ornaments = ornaments;
+    }
+
+    void reset_card_mode()
+    {
+        g_card_mode = card_mode();
     }
 }

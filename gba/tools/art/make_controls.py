@@ -12,6 +12,10 @@
                       9 A icon, 10 A icon glowing, 11 B icon, 12 B icon glowing,
                       13 D-pad icon, 14 D-pad icon glowing, 15 Start icon, 16 Start icon glowing,
                       17 a divider line (32 px wide, use 4 side by side)
+  controls_card     the same page for the next-ornament card (the last page of every game's controls pages): the
+                    Miyoo's screen is filled with a snowy night and a pine branch, and the game shows the ornament
+                    (graphics/world/world_ornaments, a sprite at 2x) hanging from the branch at CARD_HANG. Same
+                    palette as controls_frame plus the night and pine colours (one 16-colour bank).
 The layout numbers (DEVICE_*, SCREEN_*, CTRL_*) must match include/sb_controls.h.
 """
 import os
@@ -44,6 +48,11 @@ CORNER_R = 18
 CTRL = {"DPAD": (27, 118), "X": (69, 106), "A": (80, 117), "B": (69, 128), "Y": (58, 117),
         "SELECT": (35, 144), "START": (48, 144)}
 PANEL_X0, PANEL_Y0, PANEL_X1, PANEL_Y1 = 100, 22, 235, 156
+# The card's picture: the branch the ornament hangs from (the sprite's loop touches it at CARD_HANG). Keep in sync
+# with CARD_HANG_* in src/sb_controls.cpp.
+CARD_HANG = (SCREEN_X + SCREEN_W // 2, SCREEN_Y + 13)
+NIGHT, NIGHT_LOW = rgb("#1c2450"), rgb("#283468")
+PINE, PINE_D = rgb("#2c7848"), rgb("#184c30")
 
 
 def rounded_rect(c, x, y, w, h, fill, edge):
@@ -98,7 +107,60 @@ def face_button(c, bx, by, fill, dark, state):
         circle(c, bx, by + 1, 6, dark, O)
 
 
-def draw_frame():
+def card_picture(c):
+    """The Miyoo's screen on the ornament card: a snowy night with a pine branch across the top."""
+    x0, y0 = SCREEN_X, SCREEN_Y
+    c.rect(x0, y0, SCREEN_W, SCREEN_H, NIGHT)
+    c.rect(x0, y0 + SCREEN_H - 14, SCREEN_W, 14, NIGHT_LOW)
+    # a snowy ground line at the bottom
+    for x in range(x0, x0 + SCREEN_W):
+        top = y0 + SCREEN_H - 5 + (1 if (x // 9) % 2 else 0)
+        c.vline(x, top, y0 + SCREEN_H - 1, PANEL)
+    # falling snow (a fixed scatter, clear of the ornament in the middle)
+    seed = 7
+    for _ in range(26):
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff
+        sx = x0 + 2 + seed % (SCREEN_W - 4)
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff
+        sy = y0 + 14 + seed % (SCREEN_H - 22)
+        if abs(sx - CARD_HANG[0]) > 19:
+            c.set(sx, sy, PANEL)
+    # the branch: a twig sloping down across the top, needles fanning out below and above, snow on top
+    hx, hy = CARD_HANG
+
+    def twig_y(x):
+        return y0 + 4 + (x - x0) * 5 // SCREEN_W
+
+    for x in range(x0 - 2, x0 + SCREEN_W + 2):
+        ty = twig_y(x)
+        if (x - x0) % 2 == 0:
+            n = 5 if (x // 4) % 2 else 4
+            for d in range(1, n + 1):           # needles down-left and down-right
+                col = PINE if d < n - 1 else PINE_D
+                c.set(x - d // 2, ty + d, col)
+                c.set(x + 1 + d // 2, ty + d, col)
+            for d in range(1, 3):               # short ones up
+                c.set(x - d // 2, ty - d, PINE)
+        c.set(x, ty, PINE_D)
+    for x in range(x0, x0 + SCREEN_W):              # snow clumps on top
+        if (x - x0) % 14 < 8:
+            ty = twig_y(x)
+            c.set(x, ty - 2, PANEL)
+            if (x - x0) % 14 in (2, 3, 4, 5):
+                c.set(x, ty - 3, PANEL)
+    # clip what spilled past the screen's edges back to the screen's dark border
+    for y in range(y0 - 4, y0 + SCREEN_H + 4):
+        for x in list(range(x0 - 4, x0)) + list(range(x0 + SCREEN_W, x0 + SCREEN_W + 4)):
+            c.set(x, y, SCREEN)
+    for x in range(x0 - 4, x0 + SCREEN_W + 4):
+        for y in range(y0 - 4, y0):
+            c.set(x, y, SCREEN)
+    # the hook the ornament hangs from (its loop touches the bottom of it)
+    c.vline(hx, hy - 4, hy - 1, DIM)
+    c.set(hx, hy, DIM_DARK)
+
+
+def draw_frame(card=False):
     c = Canvas(256, 256, fill=BG)
     for y in range(0, 160, 4):
         for x in range((y // 4) % 2 * 4, 240, 8):
@@ -118,9 +180,12 @@ def draw_frame():
             elif d > CORNER_R - 0.6:
                 c.set(x, y, O)
     c.rect(SCREEN_X - 4, SCREEN_Y - 4, SCREEN_W + 8, SCREEN_H + 8, SCREEN)
-    for y in range(SCREEN_Y, SCREEN_Y + SCREEN_H):        # the hole the game shows through
-        for x in range(SCREEN_X, SCREEN_X + SCREEN_W):
-            c.set(x, y, None)
+    if card:
+        card_picture(c)
+    else:
+        for y in range(SCREEN_Y, SCREEN_Y + SCREEN_H):        # the hole the game shows through
+            for x in range(SCREEN_X, SCREEN_X + SCREEN_W):
+                c.set(x, y, None)
     circle(c, DEVICE_X + 44, DEVICE_Y + 80, 2, DIM, DIM_DARK)          # menu button
     dpad(c, *CTRL["DPAD"], DIM_DARK)
     for name in ("X", "A", "B", "Y"):
@@ -191,14 +256,21 @@ def main():
     frame.save_bmp(os.path.join(OUT, "controls_frame.bmp"), bpp=8)
     write_json(os.path.join(OUT, "controls_frame.json"),
                '{\n    "type": "regular_bg",\n    "bpp_mode": "bpp_4_auto"\n}')
+    card = draw_frame(card=True)
+    assert len(card.colors()) <= 15, "the card must fit one 16-colour bank (it replaces the frame in any game)"
+    card.save_bmp(os.path.join(OUT, "controls_card.bmp"), bpp=8)
+    write_json(os.path.join(OUT, "controls_card.json"),
+               '{\n    "type": "regular_bg",\n    "bpp_mode": "bpp_4_auto"\n}')
     buttons = make_buttons()
     buttons.save_bmp(os.path.join(OUT, "controls_buttons.bmp"))
     write_json(os.path.join(OUT, "controls_buttons.json"), '{\n    "type": "sprite",\n    "height": 32\n}')
-    print("frame: %d colours; buttons: %d colours" % (len(frame.colors()), len(buttons.colors())))
+    print("frame: %d colours; card: %d colours; buttons: %d colours" % (len(frame.colors()), len(card.colors()),
+                                                                       len(buttons.colors())))
     if len(sys.argv) > 1:
         d = sys.argv[1]
         os.makedirs(d, exist_ok=True)
         save_png(os.path.join(d, "controls_frame.png"), frame, scale=2, background=(255, 0, 255))
+        save_png(os.path.join(d, "controls_card.png"), card, scale=2, background=(255, 0, 255))
         save_png(os.path.join(d, "controls_buttons.png"), buttons, scale=3)
 
 
