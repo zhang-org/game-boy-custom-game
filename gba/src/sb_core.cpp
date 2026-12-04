@@ -15,6 +15,7 @@
 #endif
 
 #include "sb_audio.h"
+#include "sb_devlog.h"
 #include "sb_save.h"
 #include "sb_text.h"
 
@@ -126,6 +127,7 @@ namespace sb
         g_rng.update();
         ++g_frames;
         bn::core::update();
+        SB_DEV_ONLY(devlog::frame(g_toast_timer > 0);)    // dev ROM: per-frame limits, scene leak checks
 
 #ifdef SB_RESOURCE_LOG
         log_resources();

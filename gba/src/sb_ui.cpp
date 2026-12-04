@@ -21,6 +21,7 @@
 #include "sb_audio.h"
 #include "sb_controls.h"
 #include "sb_core.h"
+#include "sb_devlog.h"
 #include "sb_games.h"
 #include "sb_progress.h"
 #include "sb_save.h"
@@ -241,6 +242,7 @@ namespace sb
 
     void message(const bn::string_view& line1, const bn::string_view& line2, const bn::string_view& line3)
     {
+        SB_LEAK_GUARD("message");      // dev ROM: the box gives back every sprite it made
         constexpr int x = 1, y = 13, w = 28, h = 7;
         panel(x, y, w, h);
 
@@ -442,6 +444,8 @@ namespace sb
 
     bool game_intro(int game_index, const bn::span<const bn::string_view>& game_howto)
     {
+        SB_SCENE(devlog::game_scene_name(game_index));    // dev ROM (the map names it first when it starts a game)
+        SB_LEAK_GUARD("game_intro");
         bn::span<const bn::string_view> howto = howto_with_goal(game_index, game_howto);
         g_howto = howto;
         g_howto_game = game_index;
@@ -576,6 +580,7 @@ namespace sb
 
     bool game_pause()
     {
+        SB_LEAK_GUARD("game_pause");
         sfx(bn::sound_items::sfx_select);
 
         while(true)
@@ -608,6 +613,7 @@ namespace sb
 
     bool game_over(int game_index, int score, const bn::string_view& detail)
     {
+        SB_LEAK_GUARD("game_over");
         bool record = submit_score(game_index, score, player_character());
         if(! g_banner_jingle_played)
         {
@@ -780,6 +786,7 @@ namespace sb
 
     bool level_menu(int game_index, int& level, int x, int y)
     {
+        SB_LEAK_GUARD("level_menu");
         // The earned tier the menu last saw, per game: when it changes (or the first time), the cursor moves to
         // the highest open level.
         static int seen_tier[GAME_COUNT] = { -1, -1, -1, -1, -1, -1, -1 };
@@ -872,6 +879,7 @@ namespace sb
 
                 sfx(bn::sound_items::sfx_confirm);
                 level = selected;
+                SB_DEV_ONLY(devlog::check_level_open(game_index, level);)     // dev ROM: never a locked one
                 result = true;
                 break;
             }
@@ -890,6 +898,7 @@ namespace sb
 
     void ornament_banner(int game_index, int tier)
     {
+        SB_LEAK_GUARD("ornament_banner");
         if(tier < progress::TIER_BRONZE || tier > progress::TIER_GOLD)
         {
             return;

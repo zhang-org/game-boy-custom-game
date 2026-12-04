@@ -3,8 +3,13 @@
 #include "bn_sram.h"
 
 #include "sb_characters.h"
+#include "sb_devlog.h"
 #include "sb_games.h"
 #include "sb_text.h"
+
+#ifdef SB_DEV
+    #include "bn_log.h"
+#endif
 
 namespace sb
 {
@@ -258,6 +263,53 @@ namespace sb
         ++g_data.sequence;
         g_data.checksum = checksum_of(&g_data, int(sizeof(save_data) - sizeof(unsigned)));
         bn::sram::write_offset(g_data, slot_offsets[g_data.sequence & 1]);
+
+#ifdef SB_DEV
+        // Dev ROM: read both copies back. The one just written must be valid and equal to memory; the other one
+        // valid with the sequence before (except on the first write after boot: a new save has no other copy).
+        static bool first_write = true;
+        bool ok = true;
+        save_data back;
+
+        for(int copy = 0; copy < 2; ++copy)
+        {
+            bool written = copy == (g_data.sequence & 1);
+            bn::sram::read_offset(back, slot_offsets[copy]);
+            const char* why = nullptr;
+
+            if(! valid(back, save_tag[7], save_tag[7]))
+            {
+                why = "tag/checksum/fields invalid";
+            }
+            else if(written)
+            {
+                const unsigned char* a = reinterpret_cast<const unsigned char*>(&back);
+                const unsigned char* b = reinterpret_cast<const unsigned char*>(&g_data);
+
+                for(int i = 0; i < int(sizeof(save_data)) && ! why; ++i)
+                {
+                    if(a[i] != b[i])
+                    {
+                        why = "differs from memory";
+                    }
+                }
+            }
+            else if(! written && back.sequence != g_data.sequence - 1)
+            {
+                why = "sequence not the one before";
+            }
+
+            if(why && (written || ! first_write))
+            {
+                BN_LOG("CHECK FAIL save slot", copy, " ", why, " (sequence ", back.sequence, ", expected ",
+                       written ? g_data.sequence : g_data.sequence - 1, ")");
+                ok = false;
+            }
+        }
+
+        first_write = false;
+        SB_EV("save ", ok ? "ok" : "fail");
+#endif
     }
 
     int best_score(int game)
