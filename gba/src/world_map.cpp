@@ -227,6 +227,7 @@ namespace sb
         // guides: when it has changed, a "!" floats over them (they have a new hint). -1 = not set yet.
         int g_hint_key = -1;
         int g_hint_turn = 0;                        // rotates the suggested game between equally good ones
+        int g_hint_game = -1;                       // the game the guides suggested last (-1 = none yet)
         int g_outfits_told = 0;                     // snowman outfits already described (a bit each, per power-on)
 
         // What the map does after it closes itself. Each of these needs the whole screen, so the map frees its
@@ -584,7 +585,22 @@ namespace sb
 
         void show_high_scores()
         {
-            constexpr int x = 1, y = 1, w = 28, h = 18;
+            // The full screen width: the longest game name and the longest records ("Easy 99f 99.9s  Alyssa")
+            // only just fit side by side (anything wider drops the name below). SB_TEST_LONG_RECORDS shows them.
+            constexpr int x = 0, y = 1, w = 30, h = 18;
+            constexpr int left_x = -110, right_x = 110, gap = 8;
+
+#ifdef SB_TEST_LONG_RECORDS
+            // The widest records there can be, held by the longest names (use a new save: records only go up).
+            submit_score(GAME_FLAPPY, 99999, 9);                          // Alyssa
+            submit_extra(2, 100000 + (99 - 10) * 100 + 11, 5);            // Ping Pong Hard 11-10, Lillian
+            submit_extra(3 + 2, 1000000 - 99999, 4);                      // Sled Hard 999.9s, Cherry
+            submit_extra(12 + 2, 99999, 1);                               // Gift Tower Hard, Charly
+            submit_extra(9 + 1, 9999, 9);                                 // Ice Fishing Medium, Alyssa
+            submit_extra(18, 1000000 - (99 * 10000 + 9999), 9);           // Show Jumping Easy 99f 99.9s
+            submit_extra(15 + 2, 99999, 5);                               // Snowball Fight Hard, Lillian
+#endif
+
             panel(x, y, w, h);
             bn::vector<label, 2 + GAME_COUNT * 2> labels;
             labels.emplace_back();
@@ -594,18 +610,33 @@ namespace sb
             {
                 int ty = -46 + i * 14;
                 labels.emplace_back();
-                labels.back().set(-104, ty, game(i).title);
+                labels.back().set(left_x, ty, game(i).title);
                 labels.emplace_back();
 
                 bn::string<40> text = best_record_text(i, true);
+                int room = right_x - left_x - text_width(game(i).title) - gap;
+
+                if(text_width(text) > room)
+                {
+                    // Too wide next to the game name: drop the holder's name (a compact record is
+                    // "<record>  <name>"). The record alone always fits (at most ~105 of the ~130 px left).
+                    for(int c = text.size() - 2; c > 0; --c)
+                    {
+                        if(text[c] == ' ' && text[c + 1] == ' ')
+                        {
+                            text.resize(c);
+                            break;
+                        }
+                    }
+                }
 
                 if(! text.empty())
                 {
-                    labels.back().set(104, ty, text, text_color::RED, align::RIGHT);
+                    labels.back().set(right_x, ty, text, text_color::RED, align::RIGHT);
                 }
                 else
                 {
-                    labels.back().set(104, ty, "---", text_color::DARK, align::RIGHT);
+                    labels.back().set(right_x, ty, "---", text_color::DARK, align::RIGHT);
                 }
             }
 
@@ -1054,25 +1085,40 @@ namespace sb
                 }
             };
 
+            // How far a scene moved the camera since the last frame (pan_camera()): the snowflakes are on the
+            // screen, so they move the other way to stay put in the town.
+            bn::fixed_point camera_moved;
+
             auto idle = [&](int frames) {
                 for(int i = 0; i < frames; ++i)
                 {
                     sort_people();
                     animate_animals();
                     animate_extras();
+                    bn::fixed sx = -camera_moved.x(), sy = -camera_moved.y();
+                    camera_moved = bn::fixed_point();
 
                     if(heavy_snow)
                     {
-                        snow.update(0, bn::fixed(0.5));
-                        heavy_snow->update(0, bn::fixed(0.75));
+                        snow.update(sx, sy + bn::fixed(0.5));
+                        heavy_snow->update(sx, sy + bn::fixed(0.75));
                     }
                     else
                     {
-                        snow.update();
+                        snow.update(sx, sy);
                     }
 
                     update();
                 }
+            };
+
+            // Moves the camera to look at (x, y) (kept inside the map, like place_camera()), for a scene.
+            auto pan_camera = [&](int x, int y) {
+                bn::fixed old_x = cam_x, old_y = cam_y;
+                cam_x = bn::clamp(bn::fixed(x), bn::fixed(-HALF_MAP + 120), bn::fixed(HALF_MAP - 120));
+                cam_y = bn::clamp(bn::fixed(y), bn::fixed(-HALF_MAP + 80), bn::fixed(HALF_MAP - 80));
+                camera.set_position(cam_x, cam_y);
+                camera_moved += bn::fixed_point(cam_x - old_x, cam_y - old_y);
             };
 
             // Walk up to the pony and press A.
@@ -1429,24 +1475,77 @@ namespace sb
                     twinkle.set_visible(false);
                     say(1 - first, "Here it is! We'll hang it", "on the tree right away!");
 
-                    // ... and flies to its hook on the tree.
-                    bn::fixed from_x = prize.x();
-                    bn::fixed from_y = prize.y();
-                    bn::fixed hook_x = world_tree_hooks[game_id].x - HALF_MAP;
-                    bn::fixed hook_y = world_tree_hooks[game_id].y - HALF_MAP;
+                    // ... and flies to its hook on the tree. When the tree is off the screen (a handover at a
+                    // doormat across town) the camera follows it there, shows it landing with a twinkle and pans
+                    // back to you (about 2 s; A or B skips to the end). Whole pixels, in ints (bn::fixed products
+                    // lose precision), so the town scrolls smoothly.
+                    int from_x = prize.x().right_shift_integer();
+                    int from_y = prize.y().right_shift_integer();
+                    int hook_x = world_tree_hooks[game_id].x - HALF_MAP;
+                    int hook_y = world_tree_hooks[game_id].y - HALF_MAP;
+                    int home_x = cam_x.right_shift_integer();
+                    int home_y = cam_y.right_shift_integer();
+                    bool pan = bn::abs(hook_x - home_x) > 104 || bn::abs(hook_y - home_y) > 64;
+                    int flight = pan ? bn::min(56, 32 + (bn::abs(hook_x - from_x) + bn::abs(hook_y - from_y)) / 10) : 32;
+                    bool skip = false;
+                    bool armed = false;     // (the A that closed the last speech box doesn't count)
+
+                    // 0..1000 -> 0..1000, slow at both ends.
+                    auto ease = [](int t) { return t * t / 1000 * (3000 - 2 * t) / 1000; };
+                    auto skip_pressed = [&]() {
+                        skip = skip || (pan && armed && (bn::keypad::a_pressed() || bn::keypad::b_pressed()));
+                        return skip;
+                    };
+
                     sfx(bn::sound_items::sfx_whoosh);
 
-                    for(int i = 1; i <= 32; ++i)
+                    for(int i = 1; i <= flight && ! skip_pressed(); ++i)
                     {
-                        bn::fixed k = bn::fixed(i) / 32;
-                        prize.set_position(from_x + (hook_x - from_x) * k,
-                                           from_y + (hook_y - from_y) * k - bn::fixed(32) * k * (1 - k) * 4);
+                        int t = i * 1000 / flight;
+                        int e = pan ? ease(t) : t;
+                        prize.set_position(from_x + (hook_x - from_x) * e / 1000,
+                                           from_y + (hook_y - from_y) * e / 1000 - 128 * t / 1000 * (1000 - t) / 1000);
+
+                        if(pan)
+                        {
+                            pan_camera(home_x + (hook_x - home_x) * e / 1000, home_y + (hook_y - home_y) * e / 1000);
+                        }
+
                         idle(1);
+                        armed = true;
                     }
 
+                    prize.set_position(hook_x, hook_y);
                     progress::mark_awarded(game_id);
                     hang_ornaments();
+                    prize.set_visible(false);       // (the one hanging on the tree takes over)
                     sfx(bn::sound_items::sfx_confirm);
+
+                    if(pan)
+                    {
+                        for(int i = 0; i < 32 && ! skip_pressed(); ++i)
+                        {
+                            int t = (i / 8) % 4;
+                            twinkle.set_visible(i % 8 < 5);
+                            twinkle.set_position(hook_x + twinkle_x[t], hook_y + twinkle_y[t]);
+                            idle(1);
+                        }
+
+                        twinkle.set_visible(false);
+                        int from_cam_x = cam_x.right_shift_integer();
+                        int from_cam_y = cam_y.right_shift_integer();
+
+                        for(int i = 1; i <= 32 && ! skip_pressed(); ++i)
+                        {
+                            int e = ease(i * 1000 / 32);
+                            pan_camera(from_cam_x + (home_x - from_cam_x) * e / 1000,
+                                       from_cam_y + (home_y - from_cam_y) * e / 1000);
+                            idle(1);
+                        }
+
+                        pan_camera(home_x, home_y);
+                    }
+
                     idle(10);
 
                     if(tier == progress::TIER_GOLD)
@@ -1488,12 +1587,19 @@ namespace sb
             };
 
             // The game to suggest: the one with the fewest ornaments (taking turns between equal ones).
+            // next_turn = a guide's hint (says it out loud, the next hint suggests the next equal game);
+            // otherwise (the ornament screen) the game the guides suggested last, while it's still a good pick.
             auto suggested_game = [&](bool next_turn) {
                 int lowest = progress::TIER_GOLD;
 
                 for(int g = 0; g < GAME_COUNT; ++g)
                 {
                     lowest = bn::min(lowest, progress::earned_tier(g));
+                }
+
+                if(! next_turn && g_hint_game >= 0 && progress::earned_tier(g_hint_game) == lowest)
+                {
+                    return g_hint_game;
                 }
 
                 int candidates = 0;
@@ -1573,6 +1679,7 @@ namespace sb
 
                     // ... and the game with the fewest ornaments, its next goal and where it is.
                     int pick = suggested_game(true);
+                    g_hint_game = pick;
                     bn::string<48> line1("How about ");
                     line1.append(game(pick).title);
                     line1.append(" next?");
@@ -1986,9 +2093,20 @@ namespace sb
                 }
                 else if(wall)
                 {
-                    // It splats on the near side of the solid cell.
-                    to_x = world_x(last_x) + dx * 10;
-                    to_y = world_y(last_y) + 4 + dy * 10;
+                    // It splats on the face of the solid cell, never over the thrower (even when the wall is
+                    // right in front). The splat's pixels reach from 7 px above its centre to 4 px below, and the
+                    // player's head pokes 16 px up into the cell above theirs.
+                    to_x = world_x(last_x) + dx * CELL;
+                    to_y = world_y(last_y) + 4;
+
+                    if(dy < 0)
+                    {
+                        to_y = world_y(last_y) - (last_y == cell_y ? 21 : 4);
+                    }
+                    else if(dy > 0)
+                    {
+                        to_y = world_y(last_y) + CELL + 8;
+                    }
                 }
                 else
                 {

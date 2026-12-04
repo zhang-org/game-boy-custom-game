@@ -172,7 +172,7 @@ namespace sb
 
     // The Frozen Pond's ice, an ellipse in map pixels (centre and radii), for the reflection.
     struct world_ellipse { int cx, cy, rx, ry; };
-    constexpr world_ellipse world_pond = { 112, 396, 72, 48 };
+    constexpr world_ellipse world_pond = { 112, 391, 68, 45 };
 }
 
 #endif
