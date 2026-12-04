@@ -1937,7 +1937,10 @@ namespace sb
                     // 0..1000 -> 0..1000, slow at both ends.
                     auto ease = [](int t) { return t * t / 1000 * (3000 - 2 * t) / 1000; };
                     auto skip_pressed = [&]() {
-                        skip = skip || (pan && armed && (bn::keypad::a_pressed() || bn::keypad::b_pressed()));
+                        skip = skip || (pan && armed && (bn::keypad::a_pressed() || bn::keypad::b_pressed())
+                                        // (dev ROM: a handover scenario's flight can't be skipped, so its
+                                        // SHOT always shows the ornament landing on the tree)
+                                        SB_DEV_ONLY(&& g_dev_scenario == dev::scenario::NONE));
                         return skip;
                     };
 
@@ -3080,10 +3083,37 @@ namespace sb
 
 #ifdef SB_DEV
             // The scenarios that are just a place to stand: their key moment is the map fading in.
+            bn::string<32> dev_shot;
+            int dev_shot_wait = -1;
+
             if(g_dev_scenario != dev::scenario::NONE)
             {
                 using dev::scenario;
                 scenario s = g_dev_scenario;
+
+                // Looks up at the star on the tree (out of sight from in front of it, let alone from a door),
+                // takes the shot, looks back.
+                auto star_shot = [&](const bn::string_view& name) {
+                    int home_x = cam_x.right_shift_integer();
+                    int home_y = cam_y.right_shift_integer();
+                    int star_x = world_tree_star.x - HALF_MAP;
+                    int star_y = world_tree_star.y - HALF_MAP + 40;
+
+                    for(int i = 1; i <= 24; ++i)
+                    {
+                        pan_camera(home_x + (star_x - home_x) * i / 24, home_y + (star_y - home_y) * i / 24);
+                        idle(1);
+                    }
+
+                    SB_SHOT(name);
+                    idle(50);
+
+                    for(int i = 1; i <= 24; ++i)
+                    {
+                        pan_camera(star_x + (home_x - star_x) * i / 24, star_y + (home_y - star_y) * i / 24);
+                        idle(1);
+                    }
+                };
 
                 if(s == scenario::LAST_GOLD && progress::ending_seen())
                 {
@@ -3091,14 +3121,19 @@ namespace sb
                     SB_CHECK(ornaments.size() == GAME_COUNT + 1, "scenario lastgold ", ornaments.size(),
                              " ornaments on the tree after the ending (want ", GAME_COUNT + 1, ")");
                     SB_EV("dev scenario lastgold done: the ending was seen, star on the tree");
-                    SB_SHOT("scenario_lastgold");
+                    star_shot("scenario_lastgold");
+                    g_dev_scenario = scenario::NONE;
+                }
+                else if(s == scenario::POST_ENDING || s == scenario::POST_ENDING_GOLD)
+                {
+                    star_shot(scenario_shot_name(s));
                     g_dev_scenario = scenario::NONE;
                 }
                 else if(s == scenario::ICE || s == scenario::PRESENT_FIVE || s == scenario::MEDIUM_OPENED ||
-                        s == scenario::POST_ENDING || s == scenario::POST_ENDING_GOLD || s == scenario::AS_ADAM ||
-                        s == scenario::AS_CHARLY || s == scenario::TOUR)
+                        s == scenario::AS_ADAM || s == scenario::AS_CHARLY || s == scenario::TOUR)
                 {
-                    SB_SHOT(scenario_shot_name(s));
+                    dev_shot = scenario_shot_name(s);
+                    dev_shot_wait = 12;     // (a few frames into the walk loop: the doormat's info box is up)
                     g_dev_scenario = scenario::NONE;
                 }
                 else if(! handover && progress::intro_seen())
@@ -3503,6 +3538,11 @@ namespace sb
 #ifdef SB_DEV
                 refresh_overlay();
                 tour_tick();
+
+                if(dev_shot_wait >= 0 && dev_shot_wait-- == 0)
+                {
+                    SB_SHOT(dev_shot);
+                }
 #endif
                 snow.update(-cam_delta.x(), -cam_delta.y());
                 update();
