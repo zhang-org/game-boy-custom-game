@@ -4,6 +4,14 @@
 
 #include "sb_core.h"
 #include "sb_games.h"
+#ifdef SB_TEST_ORNAMENT_SCREEN
+    #include "bn_bg_tiles.h"
+    #include "bn_sprite_affine_mats.h"
+    #include "bn_sprite_palettes.h"
+    #include "bn_sprite_tiles.h"
+    #include "bn_sprites.h"
+    #include "sb_ornament_screen.h"
+#endif
 #include "sb_progress.h"
 #include "sb_save.h"
 #include "sb_ui.h"
@@ -70,6 +78,20 @@ int main()
 
     // The text box layer goes first, at the start of BG memory, so it never splits the space the scenes need.
     sb::ui_init();
+
+#ifdef SB_TEST_ORNAMENT_SCREEN
+    // Test builds only (make USERFLAGS=-DSB_TEST_ORNAMENT_SCREEN): open the ornament screen at boot, again each
+    // time it's closed (to check that it frees everything: watch the SB_RESOURCE_LOG lines).
+    for(int opened = 0; ; ++opened)
+    {
+        sb::update();       // Butano frees VRAM at the next frame
+        BN_LOG("SB_TEST ornament screen open #", opened, ": before, sprites ", bn::sprites::used_items_count(),
+               " sprite_tiles ", bn::sprite_tiles::used_tiles_count(), " sprite_colors ",
+               bn::sprite_palettes::used_colors_count(), " bg_tiles ", bn::bg_tiles::used_tiles_count(),
+               " affine ", bn::sprite_affine_mats::used_count());
+        sb::show_ornament_screen(opened % sb::GAME_COUNT);
+    }
+#endif
 
 #ifdef SB_TEST_GAME
     // Test builds only (make USERFLAGS=-DSB_TEST_GAME=2): skip the opening, character select and map and
