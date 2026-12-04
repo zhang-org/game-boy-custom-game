@@ -323,7 +323,7 @@ namespace sb
 
     void SB_TITLE_SCENE()
     {
-        SB_EV("scene title");
+        SB_SCENE("title");
         bn::bg_palettes::set_transparent_color(bn::color(4, 6, 14));
         bn::regular_bg_ptr scene = bn::regular_bg_items::title_scene.create_bg(0, 0);
         scene.set_priority(3);
@@ -485,7 +485,7 @@ namespace sb
 
     void character_select_scene(bool from_map)
     {
-        SB_EV("scene charselect");
+        SB_SCENE("charselect");
         bn::bg_palettes::set_transparent_color(bn::color(14, 20, 29));
         snowfall snow(16, 3);
         panel_clear();

@@ -1189,7 +1189,7 @@ namespace sb::dev
 
     bool open_menu(bool on_map)
     {
-        SB_EV("scene devmenu");
+        SB_SCENE("devmenu");
         g_changed = false;
 
         // Our own screen: a dark backdrop behind the box (the scene behind has closed), put back afterwards.
