@@ -306,7 +306,7 @@ namespace sb
 
             if(completed && completed_note.empty())
             {
-                completed_note.set(-111, 70, "{All gold!", text_color::YELLOW);
+                completed_note.set(-103, 70, "{All gold!", text_color::YELLOW);
                 twinkle = bn::sprite_items::world_ornaments.create_sprite(-1, -37, 23);
                 twinkle->set_bg_priority(2);
                 twinkle->set_z_order(-200);
