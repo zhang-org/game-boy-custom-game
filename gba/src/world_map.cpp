@@ -2025,9 +2025,20 @@ namespace sb
                 }
                 else if(wall)
                 {
-                    // It splats on the near side of the solid cell.
-                    to_x = world_x(last_x) + dx * 10;
-                    to_y = world_y(last_y) + 4 + dy * 10;
+                    // It splats on the face of the solid cell, never over the thrower (even when the wall is
+                    // right in front). The splat's pixels reach from 7 px above its centre to 4 px below, and the
+                    // player's head pokes 16 px up into the cell above theirs.
+                    to_x = world_x(last_x) + dx * CELL;
+                    to_y = world_y(last_y) + 4;
+
+                    if(dy < 0)
+                    {
+                        to_y = world_y(last_y) - (last_y == cell_y ? 21 : 4);
+                    }
+                    else if(dy > 0)
+                    {
+                        to_y = world_y(last_y) + CELL + 8;
+                    }
                 }
                 else
                 {
