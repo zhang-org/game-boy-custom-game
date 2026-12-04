@@ -167,21 +167,29 @@ namespace sb::dev
                    header.data_checksum == dev_sram_checksum(snapshot_offset(slot) + SNAPSHOT_HEADER);
         }
 
-        // "7 gold (4 hung), 3|" (+ " end" once the ending was seen): Golds earned, Golds handed over (hung on
-        // the tree), presents found ('|' is the present in our font). What's in the save right now.
+        // "B2 S1 G4 2 wait 3|" (+ " end" once the ending was seen): how many games have earned Bronze / Silver /
+        // Gold as their best tier, how many handovers are waiting (earned above handed over), and the presents
+        // found ('|' is the present in our font). What's in the save right now, short enough for a header.
         bn::string<40> progress_summary()
         {
-            int handed = 0;
+            int tiers[4] = {};
+            int waiting = 0;
 
             for(int game = 0; game < GAME_COUNT; ++game)
             {
-                handed += progress::awarded_tier(game) == progress::TIER_GOLD;
+                ++tiers[progress::earned_tier(game)];
+                waiting += progress::earned_tier(game) > progress::awarded_tier(game);
             }
 
-            bn::string<40> text = to_text(progress::gold_count());
-            text.append(" gold (");
-            text.append(to_text(handed));
-            text.append(" hung), ");
+            bn::string<40> text("B");
+            text.append(to_text(tiers[progress::TIER_BRONZE]));
+            text.append(" S");
+            text.append(to_text(tiers[progress::TIER_SILVER]));
+            text.append(" G");
+            text.append(to_text(tiers[progress::TIER_GOLD]));
+            text.append(" ");
+            text.append(to_text(waiting));
+            text.append(" wait ");
             text.append(to_text(progress::presents_found_count()));
             text.append("|");
 
