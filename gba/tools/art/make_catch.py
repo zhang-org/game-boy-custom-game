@@ -4,12 +4,14 @@
 
 Files (all names start with catch_ because Butano asset names are global):
   catch_bg       256x256 background: toy workshop street at dusk (screen = pixels 8..247 x 48..207)
-  catch_items    16x16 sprites, frames: 0-2 small presents, 3-4 big presents, 5-6 star present
-                 (two sparkle frames), 7-8 coal (two grumpy frames)
+  catch_items    16x16 sprites, frames: 0-2 small presents, 3-4 big presents, 5-6 golden star present
+                 (two sparkle frames), 7-8 coal (two grumpy frames), 9-10 clock present (the hand ticks)
   catch_basket   32x16 wicker basket held over the player's head, frames: 0 empty, 1 a few gifts, 2 full
                  (not used since Gift Tower: the presents stack in your arms)
   catch_sleigh   64x32 Santa's sleigh + reindeer, facing right, 2 gallop frames
-  catch_parked   32x32 Santa's sleigh parked in the street (where you deliver), 0 normal, 1 sack glowing
+  catch_parked   32x32 the delivery sleigh (where you deliver): 0 parked, 1 sack glowing, 2-3 flying (sparkle
+                 trail under the runners), 4 its shadow on the street (marks where it will land)
+  catch_bar      32x8 the sleigh's wait bar, 16 frames: 0 full .. 15 empty (green, then yellow, then red)
   catch_popup    32x16 floating score numbers: +10 +20 +25 +30 +50 +75 +100 +150, +heart, -heart
                  (not used since Gift Tower: the scores are text)
 """
@@ -146,6 +148,31 @@ def star_present(sparkle):
     return c
 
 
+def clock_present(tick):
+    """A blue present with a clock face on the front: catching it gives a few seconds back."""
+    c = present(BLUE, BLUE_S, GOLD, GOLD_S, True)
+    # Clock face over the ribbon cross (only the sheet's 15 colours: white face, outline ring and hands).
+    for y in range(6, 15):
+        for x in range(3, 13):
+            if (x + 0.5 - 8) ** 2 + (y + 0.5 - 10.5) ** 2 <= 3.6 ** 2:
+                c.set(x, y, WHITE)
+    for y in range(5, 16):
+        for x in range(2, 14):
+            d = (x + 0.5 - 8) ** 2 + (y + 0.5 - 10.5) ** 2
+            if 3.6 ** 2 < d <= 4.6 ** 2:
+                c.set(x, y, OUTLINE)
+    c.set(8, 8, GOLD_S)                     # 12 o'clock mark
+    c.set(7, 10, OUTLINE)                   # centre
+    c.set(8, 10, OUTLINE)
+    if tick:
+        c.set(9, 10, OUTLINE)               # the hand at 3 o'clock
+        c.set(10, 10, OUTLINE)
+    else:
+        c.set(8, 9, OUTLINE)                # the hand at 12 o'clock
+        c.set(8, 8, OUTLINE)
+    return c
+
+
 COAL_SHAPE = [
     "................",
     "......oooo......",
@@ -199,6 +226,8 @@ def make_items(previews):
         star_present(True),
         coal(False),
         coal(True),
+        clock_present(False),
+        clock_present(True),
     ]
     sheet = Canvas(16, 16 * len(frames))
     for i, f in enumerate(frames):
@@ -398,15 +427,68 @@ def parked_sleigh(glow):
     return c
 
 
+SHADOW = rgb("#a8b0e0")
+
+
+def flying_sleigh(step):
+    """The delivery sleigh in the air: the parked sleigh with a sparkle trail under its runners."""
+    c = parked_sleigh(False)
+    sparkles = ((1, 31), (6, 29), (12, 31), (19, 30)) if step == 0 else ((3, 30), (9, 31), (15, 29), (22, 31))
+    for x, y in sparkles:
+        c.set(x, y, GOLD_L)
+    c.set(sparkles[1][0] - 1, sparkles[1][1], WHITE)
+    c.set(sparkles[3][0] + 1, sparkles[3][1], WHITE)
+    return c
+
+
+def sleigh_shadow():
+    """The delivery sleigh's shadow on the street (the runners sit on row 30)."""
+    c = Canvas(32, 32)
+    for y in range(28, 32):
+        for x in range(0, 32):
+            if ((x + 0.5 - 16) / 14.5) ** 2 + ((y + 0.5 - 30) / 2.2) ** 2 <= 1:
+                c.set(x, y, SHADOW)
+    return c
+
+
 def make_sleigh(previews):
     sheet = Canvas(64, 64)
     for i in range(2):
         sheet.blit(sleigh(i), 0, 32 * i)
     save_sprite(sheet, "catch_sleigh", 32, previews)
-    parked = Canvas(32, 64)
-    parked.blit(parked_sleigh(False), 0, 0)
-    parked.blit(parked_sleigh(True), 0, 32)
+    frames = [parked_sleigh(False), parked_sleigh(True), flying_sleigh(0), flying_sleigh(1), sleigh_shadow()]
+    parked = Canvas(32, 32 * len(frames))
+    for i, f in enumerate(frames):
+        parked.blit(f, 0, 32 * i)
     save_sprite(parked, "catch_parked", 32, previews)
+
+
+# ============================================================================ wait bar
+BAR_FRAMES = 16
+BAR_BACK = rgb("#383048")
+
+
+def wait_bar(k):
+    """The sleigh's wait bar: 28 px of fill inside an outline, shrinking from full (k = 0) to empty."""
+    c = Canvas(32, 8)
+    c.rect(1, 1, 30, 6, OUTLINE)
+    c.rect(2, 2, 28, 4, BAR_BACK)
+    left = BAR_FRAMES - 1 - k
+    w = round(28 * left / (BAR_FRAMES - 1))
+    col, col_s = (GREEN, GREEN_S) if left * 2 > BAR_FRAMES - 1 else (GOLD, GOLD_S) if left * 4 > BAR_FRAMES - 1 \
+        else (RED, RED_S)
+    if w > 0:
+        c.rect(2, 2, w, 4, col)
+        c.hline(2, 2 + w - 1, 5, col_s)
+        c.hline(2, 2 + w - 1, 2, WHITE if w > 1 else col)
+    return c
+
+
+def make_bar(previews):
+    sheet = Canvas(32, 8 * BAR_FRAMES)
+    for k in range(BAR_FRAMES):
+        sheet.blit(wait_bar(k), 0, 8 * k)
+    save_sprite(sheet, "catch_bar", 8, previews)
 
 
 # ============================================================================ score popups
@@ -753,6 +835,7 @@ def main():
     make_items(previews)
     make_basket(previews)
     make_sleigh(previews)
+    make_bar(previews)
     make_popups(previews)
     make_bg(previews)
     if len(sys.argv) > 1:
