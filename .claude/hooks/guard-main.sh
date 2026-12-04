@@ -7,12 +7,24 @@ input=$(cat)
 # to scanning the raw JSON. That can only cause an extra block, never a missed one.
 if command -v jq >/dev/null 2>&1; then
   cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty')
+  cwd=$(printf '%s' "$input" | jq -r '.cwd // empty')
 else
   cmd=$input
+  cwd=$(printf '%s' "$input" | sed -nE 's/.*"cwd"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p' | sed 's/\\\\/\\/g')
 fi
 [ -z "$cmd" ] && exit 0
 
 block() { echo "Blocked by .claude/hooks/guard-main.sh: $1 Work on a branch and open a PR (CLAUDE.md section 2)." >&2; exit 2; }
+
+# Check the branch of the folder the command runs in, not always the main checkout: agents working in a
+# git worktree (e.g. .claude/worktrees/...) are on their own branch there. Order: the command's working
+# folder, then a leading `cd <dir>`, then `git -C <dir>`. If any of those can't be entered we stay where
+# we are (the main checkout), which is the old behaviour.
+[ -n "$cwd" ] && cd "$cwd" 2>/dev/null
+lead_cd=$(printf '%s' "$cmd" | sed -nE '1s/^[[:space:]]*cd[[:space:]]+"?([^"&;|[:space:]]+)"?.*/\1/p')
+[ -n "$lead_cd" ] && cd "$lead_cd" 2>/dev/null
+git_c=$(printf '%s' "$cmd" | sed -nE 's/.*git[[:space:]]+-C[[:space:]]+"?([^"[:space:]]+)"?[[:space:]]+(commit|push).*/\1/p' | head -1)
+[ -n "$git_c" ] && cd "$git_c" 2>/dev/null
 branch=$(git branch --show-current 2>/dev/null)
 
 if printf '%s' "$cmd" | grep -Eq '(^|[;&|"[:space:]])git[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?commit\b'; then
