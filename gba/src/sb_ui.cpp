@@ -1095,6 +1095,9 @@ namespace sb
                     SB_DEV_ONLY(devlog::check_level_open(game_index, level);)     // dev ROM: never a locked one
                 }
 
+                // The pause menu's How to play ends on this mode's card (sb_controls.h: a mode without the ornament
+                // locks says "Just for fun: high score only" with its best).
+                set_card_mode(game_index, m.name, m.levels == mode_levels::LOCKED);
                 SB_EV("mode ", game_index, " ", mode, " ", m.levels == mode_levels::NONE ? -1 : level);
                 result = true;
                 break;

@@ -106,6 +106,8 @@ namespace sb
     //                                       { "Endless", sb::mode_levels::NONE, "High score only" } };
     //   if(! sb::mode_menu(sb::GAME_SLED, MODES, g_mode_choice, g_course_choice)) { /* back to the map */ }
     // The box is placed above the goal box (tiles y 14-18): with the default tile_y it spans y 3-12.
+    // A also tells the how-to's ornament card which mode is being played (set_card_mode() in sb_controls.h): a mode
+    // that isn't LOCKED gets "Just for fun: high score only" and its best from game_info::mode_record (same name).
     bool mode_menu(int game, bn::span<const game_mode> modes, int& mode, int& level, int tile_x = 11,
                    int tile_y = 3);
 

@@ -6,6 +6,8 @@
 //
 //   * A goes to the next page; on the last page it goes on to the game. Start goes straight to the game.
 //     B goes back a page; on the first page it leaves (to the map, or back to the pause menu).
+//   * After the game's own pages comes one more, drawn by this module: the NEXT-ORNAMENT CARD (see "The
+//     next-ornament card" below). Every game with controls pages gets it without any code of its own.
 //   * Before playing: game_intro_pages() shows them the first time a game is played (B goes back to the map),
 //     and skips them after that.
 //   * In the pause menu, "How to play" shows the same pages once a game has registered them with
@@ -22,8 +24,12 @@
 // the game already uses, not new ones ("No more sprite sort layers available" otherwise). The page itself
 // uses (1, 0) and the text (0, 0).
 //
-// Art: tools/art/make_controls.py -> graphics/ui/controls_frame (the page) and controls_buttons (lit buttons,
-// label icons). The numbers below must match that script.
+// Art: tools/art/make_controls.py -> graphics/ui/controls_frame (the page), controls_card (the card's page) and
+// controls_buttons (lit buttons, label icons). The numbers below must match that script.
+//
+// HOW TO CONVERT A GAME from the scrolling how-to (game_intro() in sb_ui.h) to these pages: see
+// DEVELOPMENT_NOTES.md section 12, "How to convert a game's scrolling how-to into picture controls pages" (a worked
+// example, step by step).
 #ifndef SB_CONTROLS_H
 #define SB_CONTROLS_H
 
@@ -85,24 +91,50 @@ namespace sb
         // t starts again at 0 when the page changes.
         virtual controls_state frame(int page, int t) = 0;
 
-        // The pages are closing: put the game back as it was (the page's background is already gone).
+        // The pages are closing: put the game back as it was (the page's background is already gone), and clear
+        // everything the animation made, its text labels too.
+        // Also called, then open() again, each time the pages go on to the next-ornament card (frame() isn't
+        // called there): that wipes the animation so nothing of it shows on the card. Text labels are at BG
+        // priority 0, on top of the card, so one that frame() alone clears would stay. open() / close() must
+        // therefore work several times in a row.
         virtual void close() = 0;
     };
 
-    // Shows the pages. Returns true to go on to the game (A on the last page, or Start), false for B on the
-    // first page (back to the map with `intro`, back to the pause menu without).
-    bool controls_pages(bn::span<const controls_page> pages, controls_animation& animation, bool intro);
+    // Shows the pages, then the next-ornament card of `game` (none if game < 0). Returns true to go on to the
+    // game (A on the last page, or Start), false for B on the first page (back to the map with `intro`, back to
+    // the pause menu without). Games don't call it: game_intro_pages() and the pause menu do.
+    bool controls_pages(int game, bn::span<const controls_page> pages, controls_animation& animation, bool intro);
 
     // The start screen of a game with controls pages (instead of game_intro()): shows them the first time the
     // game is played, and registers them for the pause menu. Returns true to play, false to go back to the map.
+    // Call it once when the game starts, before its mode / level menu: it also sets the card back to the main
+    // mode (set_card_mode() below).
     bool game_intro_pages(int game, bn::span<const controls_page> pages, controls_animation& animation);
 
-    // The pages "How to play" in the pause menu shows (none: the game's how-to text, if it has one).
-    void set_controls_pages(bn::span<const controls_page> pages, controls_animation* animation);
+    // The pages "How to play" in the pause menu shows (none: the game's how-to text, if it has one), with the
+    // card of `game` after them. game_intro_pages() calls it for you. When the game ends, clear it with
+    // set_controls_pages({}, nullptr): that also forgets the card's mode.
+    void set_controls_pages(bn::span<const controls_page> pages, controls_animation* animation, int game = -1);
 
     // Shows the registered pages, if any (used by the pause menu): 1 = go back to the game, 0 = back to the
     // pause menu, -1 = there are none.
     int show_controls_pages();
+
+    // ---- The next-ornament card (the last page of every game's controls pages) ----
+    // The Miyoo's screen shows the ornament hanging from a pine branch, and the panel says what to do:
+    //   * the main mode (the one with ornaments): the three ornaments (earned ones in colour), "Next: Silver",
+    //     the goal (progress::goal_text(), the one table in sb_progress.cpp) and the best record;
+    //     "All done: Gold!" once Gold is earned.
+    //   * a mode without ornaments (Endless, Team 3v3...): "Just for fun: high score only" and that mode's best,
+    //     from the game's game_info::mode_record (sb_games.h), found by the mode's name, so the name a game
+    //     gives a mode in its sb::game_mode list and in its mode_record should be the same ("Endless"). If none
+    //     matches and mode_record has exactly one record, the card uses that one.
+    // Nothing to do for a game that uses sb::mode_menu(): it calls set_card_mode() when A starts a mode, and
+    // game_intro_pages() sets the main mode again when the game starts. A game with a mode choice of its own
+    // calls set_card_mode() when a mode starts.
+    void set_card_mode(int game, const char* mode_name, bool ornaments);
+    // Back to the main mode (game_intro_pages() and set_controls_pages({}, nullptr) do it).
+    void reset_card_mode();
 }
 
 #endif

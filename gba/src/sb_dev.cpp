@@ -23,6 +23,7 @@
 
 #include "sb_audio.h"
 #include "sb_characters.h"
+#include "sb_controls.h"
 #include "sb_core.h"
 #include "sb_devlog.h"
 #include "sb_games.h"
@@ -1046,15 +1047,86 @@ namespace sb::dev
         }
 
         // ---- debug
+        // The next-ornament card (sb_controls.h) of any game, in any mode, without playing up to it: the card a
+        // game's How to play ends on. The mode names are the ones the games use for their modes.
+        constexpr const char* CARD_MODES[] = { "Main mode", "Endless", "Team 3v3" };
+        int g_card_game = 0;
+        int g_card_mode = 0;
+
+        // The card alone (no game pages, nothing behind the Miyoo's screen).
+        class no_animation : public controls_animation
+        {
+
+        public:
+            void open() override {}
+            controls_state frame(int, int) override { return controls_state(); }
+            void close() override {}
+        };
+
+        void preview_card()
+        {
+            hide_view();
+            no_animation none;
+
+            if(g_card_mode == 0)
+            {
+                reset_card_mode();
+            }
+            else
+            {
+                set_card_mode(g_card_game, CARD_MODES[g_card_mode], false);
+            }
+
+            SB_EV("dev card ", g_card_game, " ", CARD_MODES[g_card_mode]);
+            controls_pages(g_card_game, {}, none, false);
+            reset_card_mode();
+        }
+
         void debug_page()
         {
             auto row = [](int i, name_text& name, value_text& value) {
-                bool on = i == 0 ? g_settings.overlay : g_settings.verbose;
-                name = i == 0 ? "Map overlay" : "Verbose event log";
-                value = on ? "On" : "Off";
+                if(i < 2)
+                {
+                    bool on = i == 0 ? g_settings.overlay : g_settings.verbose;
+                    name = i == 0 ? "Map overlay" : "Verbose event log";
+                    value = on ? "On" : "Off";
+                }
+                else if(i == 2)
+                {
+                    name = "Ornament card";
+                    value = game(g_card_game).title;
+                }
+                else
+                {
+                    name = "  Card mode";
+                    value = CARD_MODES[g_card_mode];
+                }
             };
 
-            auto act = [](int i, key) {
+            auto act = [](int i, key k) {
+                if(i >= 2)
+                {
+                    // Left / Right: the game (or the mode); A: show the card.
+                    if(k == key::A)
+                    {
+                        preview_card();
+                        return reaction::REDRAW;
+                    }
+
+                    int step = k == key::RIGHT ? 1 : -1;
+
+                    if(i == 2)
+                    {
+                        g_card_game = (g_card_game + step + GAME_COUNT) % GAME_COUNT;
+                    }
+                    else
+                    {
+                        g_card_mode = (g_card_mode + step + 3) % 3;
+                    }
+
+                    return reaction::REDRAW;
+                }
+
                 unsigned char& toggle = i == 0 ? g_settings.overlay : g_settings.verbose;
                 toggle = ! toggle;
                 save_settings();
@@ -1062,7 +1134,7 @@ namespace sb::dev
                 return reaction::REDRAW;
             };
 
-            run_list("Debug", 2, 0, row, act, []() { return value_text(); });
+            run_list("Debug", 4, 0, row, act, []() { return value_text(); });
         }
     }
 
