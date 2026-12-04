@@ -1085,25 +1085,40 @@ namespace sb
                 }
             };
 
+            // How far a scene moved the camera since the last frame (pan_camera()): the snowflakes are on the
+            // screen, so they move the other way to stay put in the town.
+            bn::fixed_point camera_moved;
+
             auto idle = [&](int frames) {
                 for(int i = 0; i < frames; ++i)
                 {
                     sort_people();
                     animate_animals();
                     animate_extras();
+                    bn::fixed sx = -camera_moved.x(), sy = -camera_moved.y();
+                    camera_moved = bn::fixed_point();
 
                     if(heavy_snow)
                     {
-                        snow.update(0, bn::fixed(0.5));
-                        heavy_snow->update(0, bn::fixed(0.75));
+                        snow.update(sx, sy + bn::fixed(0.5));
+                        heavy_snow->update(sx, sy + bn::fixed(0.75));
                     }
                     else
                     {
-                        snow.update();
+                        snow.update(sx, sy);
                     }
 
                     update();
                 }
+            };
+
+            // Moves the camera to look at (x, y) (kept inside the map, like place_camera()), for a scene.
+            auto pan_camera = [&](int x, int y) {
+                bn::fixed old_x = cam_x, old_y = cam_y;
+                cam_x = bn::clamp(bn::fixed(x), bn::fixed(-HALF_MAP + 120), bn::fixed(HALF_MAP - 120));
+                cam_y = bn::clamp(bn::fixed(y), bn::fixed(-HALF_MAP + 80), bn::fixed(HALF_MAP - 80));
+                camera.set_position(cam_x, cam_y);
+                camera_moved += bn::fixed_point(cam_x - old_x, cam_y - old_y);
             };
 
             // Walk up to the pony and press A.
@@ -1460,24 +1475,77 @@ namespace sb
                     twinkle.set_visible(false);
                     say(1 - first, "Here it is! We'll hang it", "on the tree right away!");
 
-                    // ... and flies to its hook on the tree.
-                    bn::fixed from_x = prize.x();
-                    bn::fixed from_y = prize.y();
-                    bn::fixed hook_x = world_tree_hooks[game_id].x - HALF_MAP;
-                    bn::fixed hook_y = world_tree_hooks[game_id].y - HALF_MAP;
+                    // ... and flies to its hook on the tree. When the tree is off the screen (a handover at a
+                    // doormat across town) the camera follows it there, shows it landing with a twinkle and pans
+                    // back to you (about 2 s; A or B skips to the end). Whole pixels, in ints (bn::fixed products
+                    // lose precision), so the town scrolls smoothly.
+                    int from_x = prize.x().right_shift_integer();
+                    int from_y = prize.y().right_shift_integer();
+                    int hook_x = world_tree_hooks[game_id].x - HALF_MAP;
+                    int hook_y = world_tree_hooks[game_id].y - HALF_MAP;
+                    int home_x = cam_x.right_shift_integer();
+                    int home_y = cam_y.right_shift_integer();
+                    bool pan = bn::abs(hook_x - home_x) > 104 || bn::abs(hook_y - home_y) > 64;
+                    int flight = pan ? bn::min(56, 32 + (bn::abs(hook_x - from_x) + bn::abs(hook_y - from_y)) / 10) : 32;
+                    bool skip = false;
+                    bool armed = false;     // (the A that closed the last speech box doesn't count)
+
+                    // 0..1000 -> 0..1000, slow at both ends.
+                    auto ease = [](int t) { return t * t / 1000 * (3000 - 2 * t) / 1000; };
+                    auto skip_pressed = [&]() {
+                        skip = skip || (pan && armed && (bn::keypad::a_pressed() || bn::keypad::b_pressed()));
+                        return skip;
+                    };
+
                     sfx(bn::sound_items::sfx_whoosh);
 
-                    for(int i = 1; i <= 32; ++i)
+                    for(int i = 1; i <= flight && ! skip_pressed(); ++i)
                     {
-                        bn::fixed k = bn::fixed(i) / 32;
-                        prize.set_position(from_x + (hook_x - from_x) * k,
-                                           from_y + (hook_y - from_y) * k - bn::fixed(32) * k * (1 - k) * 4);
+                        int t = i * 1000 / flight;
+                        int e = pan ? ease(t) : t;
+                        prize.set_position(from_x + (hook_x - from_x) * e / 1000,
+                                           from_y + (hook_y - from_y) * e / 1000 - 128 * t / 1000 * (1000 - t) / 1000);
+
+                        if(pan)
+                        {
+                            pan_camera(home_x + (hook_x - home_x) * e / 1000, home_y + (hook_y - home_y) * e / 1000);
+                        }
+
                         idle(1);
+                        armed = true;
                     }
 
+                    prize.set_position(hook_x, hook_y);
                     progress::mark_awarded(game_id);
                     hang_ornaments();
+                    prize.set_visible(false);       // (the one hanging on the tree takes over)
                     sfx(bn::sound_items::sfx_confirm);
+
+                    if(pan)
+                    {
+                        for(int i = 0; i < 32 && ! skip_pressed(); ++i)
+                        {
+                            int t = (i / 8) % 4;
+                            twinkle.set_visible(i % 8 < 5);
+                            twinkle.set_position(hook_x + twinkle_x[t], hook_y + twinkle_y[t]);
+                            idle(1);
+                        }
+
+                        twinkle.set_visible(false);
+                        int from_cam_x = cam_x.right_shift_integer();
+                        int from_cam_y = cam_y.right_shift_integer();
+
+                        for(int i = 1; i <= 32 && ! skip_pressed(); ++i)
+                        {
+                            int e = ease(i * 1000 / 32);
+                            pan_camera(from_cam_x + (home_x - from_cam_x) * e / 1000,
+                                       from_cam_y + (home_y - from_cam_y) * e / 1000);
+                            idle(1);
+                        }
+
+                        pan_camera(home_x, home_y);
+                    }
+
                     idle(10);
 
                     if(tier == progress::TIER_GOLD)
