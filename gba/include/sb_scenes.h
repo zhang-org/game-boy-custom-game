@@ -5,6 +5,7 @@
 #include "bn_fixed.h"
 #include "bn_optional.h"
 #include "bn_regular_bg_ptr.h"
+#include "bn_sprite_affine_mat_ptr.h"
 #include "bn_sprite_ptr.h"
 #include "bn_vector.h"
 
@@ -80,11 +81,13 @@ namespace sb
         bn::vector<member, character_count> _family;
         bn::sprite_ptr _camera;
         bn::optional<bn::regular_bg_ptr> _photo_frame;
-        label _countdown;
+        bn::vector<bn::sprite_ptr, 2> _countdown;
+        bn::optional<bn::sprite_affine_mat_ptr> _countdown_mat;
         stage _now = stage::WALK;
         int _stage_time = 0;
 
         void _show_frame();
+        void _show_countdown(const char* number);
     };
 }
 
