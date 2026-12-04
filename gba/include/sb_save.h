@@ -24,6 +24,9 @@ namespace sb
     int extra_score(int slot);
     const char* extra_name(int slot);
     bool submit_extra(int slot, int score, int character);
+    // Sets a slot's score even if it is lower (and saves), keeping its name. For slots used as bit fields
+    // (sb_progress, docs/decisions/0005-ornament-progress.md), not for records.
+    void set_extra_score(int slot, int score);
 
     // The best record of a game as text for the map, intro and high score screens, e.g. "1234 by Adam"
     // (Ping Pong: "Hard 5-2 by Adam"). Empty if nobody has a record yet. `compact` drops the "by" and

@@ -290,6 +290,15 @@ namespace sb
         return submit(g_data.extra[slot], score, character);
     }
 
+    void set_extra_score(int slot, int score)
+    {
+        if(slot >= 0 && slot < extra_record_count && g_data.extra[slot].score != score)
+        {
+            g_data.extra[slot].score = score;
+            save_write();
+        }
+    }
+
     bn::string<40> score_record_text(int game, bool compact)
     {
         bn::string<40> text;
