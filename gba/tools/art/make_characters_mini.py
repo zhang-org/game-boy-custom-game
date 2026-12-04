@@ -1,0 +1,872 @@
+"""Generates the 16x16 "mini" versions of the 10 family characters, plus the player marker
+(an arrow over the head and a ring under the feet), in gba/graphics/characters/.
+
+The minis are for games that show the whole family on one screen at once (Snowball Fight's arena).
+They're drawn from the same table as the 16x32 sprites (CHARACTERS in make_characters.py: skin,
+hair colour and style, coat, pants, scarf, hats, glasses), so a change to someone's look there
+carries over to their mini when you re-run this script.
+
+Each mini sheet is 16 px wide and 18 frames of 16x16 stacked vertically (16x288), 16 colours.
+Frame order (keep it if you redraw a sheet by hand; the C++ names are in include/sb_characters_mini.h):
+   0 down stand    1 down walk A    2 down walk B
+   3 up stand      4 up walk A      5 up walk B
+   6 side stand    7 side walk A    8 side walk B       (side frames face RIGHT; flip for left)
+   9 down wind-up 10 up wind-up    11 side wind-up      (arm back, snowball in the hand)
+  12 down throw   13 up throw      14 side throw        (arm forward, the ball has just left)
+  15 hit (a snowball splat on the face, eyes squeezed shut)
+  16 down (lying on the snow, knocked out; feet at the right)
+  17 cheer (arms up: the winner)
+
+Every mini uses the SAME palette layout, so a game can recolour parts at run time:
+   0 transparent  1 outline   2 white      3 blush
+   4 skin         5 skin shade
+   6 hair         7 hair shade 8 hair light
+   9 coat        10 coat shade
+  11 pants       12 boots
+  13 extra (hat, bow, earmuffs, hair ties, Adam's badge, Charly's t-shirt)
+  14 scarf       15 scarf shade   <- swap these two for team colours (Snowball Team 3v3)
+Adam (windbreaker) and Charly (open jacket) have no scarf: their 14-15 is a collar in their coat
+colour, which turns into a team-coloured collar when a game swaps 14-15.
+
+The player marker (one shared palette layout, see MARKER_ROLES):
+  chr_mini_arrow.bmp, 16x16 frames: 0 arrow   1 arrow a pixel lower (alternate them for a bob)
+  chr_mini_ring.bmp,  32x16 frames: 0 player (yellow)   1 flash (white)   2 red team   3 blue team   4 green team
+  The ring is wider than a mini so it shows on both sides of the feet; draw it at the mini's (x, y + 2), behind
+  it, and the arrow at (x, y - 14).
+
+Run:
+    python3 tools/art/make_characters_mini.py [contact_sheet.png]
+The optional PNG shows every frame of every character at 4x, next to the 16x32 sprite.
+"""
+import os
+import struct
+import sys
+
+sys.path.insert(0, os.path.dirname(__file__))
+from canvas import rgb, write_json, save_png, Canvas  # noqa: E402
+import make_characters as big  # noqa: E402
+
+ROOT = os.path.join(os.path.dirname(__file__), "..", "..")
+OUT = os.path.join(ROOT, "graphics", "characters")
+
+# ----------------------------------------------------------------------------- palette roles
+ROLES = ["outline", "white", "blush", "skin", "skin_s", "hair", "hair_s", "hair_l", "coat", "coat_s",
+         "pants", "boots", "extra", "scarf", "scarf_s"]
+CODE = {  # one letter per role, for the ASCII art below
+    "o": "outline", "w": "white", "k": "blush", "s": "skin", "S": "skin_s", "h": "hair", "H": "hair_s",
+    "L": "hair_l", "c": "coat", "C": "coat_s", "p": "pants", "b": "boots", "x": "extra", "a": "scarf",
+    "A": "scarf_s",
+}
+INDEX = {role: i + 1 for i, role in enumerate(ROLES)}
+
+FRAMES = ["down", "down_a", "down_b", "up", "up_a", "up_b", "side", "side_a", "side_b",
+          "down_windup", "up_windup", "side_windup", "down_throw", "up_throw", "side_throw",
+          "hit", "knocked", "cheer"]
+
+
+def colours(entry):
+    name, skin, hair, style, coat, pants, accent, extras = entry
+    p = big.Pal(skin, hair, coat, pants, accent, extras)
+    pal = {
+        "outline": big.OUTLINE, "white": big.WHITE, "blush": big.BLUSH,
+        "skin": p.skin, "skin_s": p.skin_s,
+        "hair": p.hair, "hair_s": p.hair_s, "hair_l": p.hair_l,
+        "coat": p.coat, "coat_s": p.coat_s,
+        "pants": p.pants, "boots": p.boots,
+        "extra": p.accent, "scarf": p.accent, "scarf_s": p.accent_s,
+    }
+    if "windbreaker" in extras:          # Adam: gold badge, a stand-up collar in the coat's shade
+        pal["extra"] = big.GOLD
+        pal["scarf"], pal["scarf_s"] = p.coat_s, big.shade("#5078c8", 0.55)
+    if "open_jacket" in extras:          # Charly: the t-shirt shows; the collar is the jacket's hood
+        pal["extra"] = p.accent
+        pal["scarf"], pal["scarf_s"] = big.shade("#404050", 0.8), big.shade("#404050", 0.6)
+    if "santa" in extras:                # Cheng's hat is red like his scarf
+        pal["extra"] = p.accent
+    return pal
+
+
+# ----------------------------------------------------------------------------- a role canvas
+class Mini:
+    """16x16 grid of role letters ('.' = transparent)."""
+
+    def __init__(self, w=16, h=16):
+        self.w, self.h = w, h
+        self.px = [["."] * w for _ in range(h)]
+
+    def get(self, x, y):
+        if 0 <= x < self.w and 0 <= y < self.h:
+            return self.px[y][x]
+        return "."
+
+    def set(self, x, y, ch):
+        if 0 <= x < self.w and 0 <= y < self.h:
+            self.px[y][x] = ch
+
+    def paint(self, rows, dx=0, dy=0, y0=0):
+        """Paints ASCII rows; '.' leaves what's underneath, '_' clears to transparent."""
+        for y, row in enumerate(rows):
+            for x, ch in enumerate(row):
+                if ch == "_":
+                    self.set(x + dx, y0 + y + dy, ".")
+                elif ch != ".":
+                    self.set(x + dx, y0 + y + dy, ch)
+
+    def outline(self):
+        marks = []
+        for y in range(self.h):
+            for x in range(self.w):
+                if self.px[y][x] != ".":
+                    continue
+                for ddx, ddy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    v = self.get(x + ddx, y + ddy)
+                    if v not in (".", "o"):
+                        marks.append((x, y))
+                        break
+        for x, y in marks:
+            self.px[y][x] = "o"
+
+    def flip(self):
+        m = Mini(self.w, self.h)
+        m.px = [list(reversed(r)) for r in self.px]
+        return m
+
+
+# ----------------------------------------------------------------------------- heads
+# Face (down view): skin x4..11, rows 3..9. Eyes at x6 and x9, rows 6-7. Hair masks paint over it.
+HEAD_DOWN = ["................",
+             "................",
+             "................",
+             ".....ssssss.....",
+             "....ssssssss....",
+             "....ssssssss....",
+             "....ssossoss....",
+             "....ssossoss....",
+             "....skssssks....",
+             ".....SssssS....."]
+HEAD_UP = ["................",
+           "................",
+           "................",
+           ".....ssssss.....",
+           "....ssssssss....",
+           "....ssssssss....",
+           "....ssssssss....",
+           "....ssssssss....",
+           "....ssssssss....",
+           ".....SssssS....."]
+# Side (facing right): one eye at x10, the nose at x12.
+HEAD_SIDE = ["................",
+             "................",
+             "................",
+             ".....ssssss.....",
+             "....sssssssss...",
+             "....sssssssss...",
+             "....ssssssoss...",
+             "....ssssssosss..",
+             "....sssssssks...",
+             ".....Sssssss...."]
+
+# Hair: per style, per view, the rows from y=0 ('.' keeps the face, '_' clears it).
+HAIR = {
+    "parted": {   # Adam: a fluffy fringe parted in the middle
+        "down": ["................",
+                 ".....hhhhhh.....",
+                 "....hhLLhhhh....",
+                 "...hhLhhhLhhh...",
+                 "...hhhhhhhhhh...",
+                 "...hhhH..Hhhh...",
+                 "...hhH....Hhh...",
+                 "...hH......Hh...",
+                 "...H........H..."],
+        "up": ["................",
+               ".....hhhhhh.....",
+               "....hhLLhhhh....",
+               "...hhLhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...HhhhhhhhhH...",
+               "....HHhHHhHH...."],
+        "side": ["................",
+                 ".....hhhhhh.....",
+                 "....hhLLhhhhh...",
+                 "...hhLhhhhhhhh..",
+                 "...hhhhhhhhhhh..",
+                 "...hhhhhhhHhHH..",
+                 "...hhhhhH.......",
+                 "...hhhhH........",
+                 "...hhhH.........",
+                 "....HH.........."],
+    },
+    "undercut": {  # Charly: short sides, flat on top, narrower
+        "down": ["................",
+                 "................",
+                 "....hhhhhhhh....",
+                 "....hLLhhhhh....",
+                 "....hhhhhhhh....",
+                 "....HhhHhhhH....",
+                 "....H......H...."],
+        "up": ["................",
+               "................",
+               "....hhhhhhhh....",
+               "....hLLhhhhh....",
+               "....hhhhhhhh....",
+               "....hhhhhhhh....",
+               "....HHHHHHHH....",
+               "....HHHHHHHH....",
+               "....HHHHHHHH....",
+               ".....HHHHHH....."],
+        "side": ["................",
+                 "................",
+                 "....hLLhhhhhh...",
+                 "...hhLhhhhhhh...",
+                 "...hhhhhhhhhh...",
+                 "...hhhhhhHhH....",
+                 "...hhhHH........",
+                 "...HHH..........",
+                 "...HH..........."],
+    },
+    "short": {
+        "down": ["................",
+                 ".....hhhhhh.....",
+                 "....hhLLhhhh....",
+                 "...hhLhhhhhhh...",
+                 "...hhhhhhhhhh...",
+                 "...hhHhhhHhhh...",
+                 "...hH......Hh...",
+                 "...h........h..."],
+        "up": ["................",
+               ".....hhhhhh.....",
+               "....hhLLhhhh....",
+               "...hhLhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...HhhhhhhhhH...",
+               "....HHHHHHHH...."],
+        "side": ["................",
+                 ".....hhhhhh.....",
+                 "....hhLLhhhh....",
+                 "...hhLhhhhhhh...",
+                 "...hhhhhhhhhhh..",
+                 "...hhhhhhhHhH...",
+                 "...hhhhhH.......",
+                 "...hhhhH........",
+                 "...hhhH.........",
+                 "....HH.........."],
+    },
+    "bowl": {      # Bo: a blonde helmet, cut straight across
+        "down": ["................",
+                 ".....hhhhhh.....",
+                 "...hhhLLhhhhh...",
+                 "...hhLhhhhhhh...",
+                 "...hhhhhhhhhh...",
+                 "...HHHHHHHHHH...",
+                 "...hh......hh...",
+                 "...hH......Hh...",
+                 "...HH......HH..."],
+        "up": ["................",
+               ".....hhhhhh.....",
+               "...hhhLLhhhhh...",
+               "...hhLhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...HHHHHHHHHH..."],
+        "side": ["................",
+                 ".....hhhhhh.....",
+                 "...hhhLLhhhhh...",
+                 "...hhLhhhhhhhh..",
+                 "...hhhhhhhhhhh..",
+                 "...hhhhhhHHHHH..",
+                 "...hhhhhh.......",
+                 "...hhhhhH.......",
+                 "...HHHHHH......."],
+    },
+    "curly": {     # Aiden: big, bumpy curls
+        "down": [".....h.hh.h.....",
+                 "...hhhhhhhhhh...",
+                 "..hhhLhhhLhhhh..",
+                 "..hhLhhhLhhhhh..",
+                 "..hhhhhhhhhhhh..",
+                 "..hhHhhHhhHhhh..",
+                 "..hH.H....H.Hh..",
+                 "..hh........hh..",
+                 "..Hh........hH.."],
+        "up": [".....h.hh.h.....",
+               "...hhhhhhhhhh...",
+               "..hhhLhhhLhhhh..",
+               "..hhLhhhLhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..HhhhhhhhhhhH..",
+               "...HHhHHhHHhH..."],
+        "side": ["....h.hh.h......",
+                 "...hhhhhhhhh....",
+                 "..hhLhhhLhhhh...",
+                 "..hLhhhLhhhhhh..",
+                 "..hhhhhhhhhhhh..",
+                 "..hhhhhhhhHhH...",
+                 "..hhhhhhH.......",
+                 "..hhhhhH........",
+                 "..HhhhhH........",
+                 "...HHhH........."],
+    },
+}
+
+
+def _overlay(base, rows, at):
+    out = [r for r in base]
+    while len(out) < at + len(rows):
+        out.append("." * 16)
+    for i, r in enumerate(rows):
+        merged = list(out[at + i])
+        for x, ch in enumerate(r):
+            if ch != ".":
+                merged[x] = ch
+        out[at + i] = "".join(merged)
+    return out
+
+
+HAIR["long"] = {   # Cherry, Lillian: down past the shoulders
+    "down": _overlay(HAIR["short"]["down"], ["..hh........hh..", "..hh........hh..", "..hh........hh..",
+                                             "..hH........Hh..", "..HH........HH..", "...H........H..."], 6),
+    "up": _overlay(HAIR["short"]["up"], ["...hhhhhhhhhh...", "....hhhhhhhh....", ".....hhhhhh.....",
+                                         ".....hhhhhh.....", ".....HhHHhH....."], 9),
+    "side": _overlay(HAIR["short"]["side"], ["...hhhhH........", "..hhhhH.........", "..hhhhH.........",
+                                             "..hhhH..........", "..HhH...........", "...H............"], 7),
+}
+HAIR["ponytail"] = {   # Ella: a ponytail swinging out behind
+    "down": _overlay(HAIR["short"]["down"], ["............hh..", ".............hh.", ".............hH.",
+                                             "............HH..", "............H..."], 5),
+    "up": _overlay(HAIR["short"]["up"], [".......xx.......", ".......hh.......", ".......hh.......",
+                                         ".......hH.......", ".......HH.......", "........H......."], 5),
+    "side": _overlay(HAIR["short"]["side"], ["..x.............", ".hhh............", "hhhH............",
+                                             "hhH.............", "hH..............", "H..............."], 3),
+}
+HAIR["pigtails"] = {   # Alyssa: two bunches with ties
+    "down": _overlay(HAIR["short"]["down"], ["..x..........x..", ".hhh........hhh.", ".hhhH......Hhhh.",
+                                             "..hH........Hh..", "..H..........H.."], 5),
+    "up": _overlay(HAIR["short"]["up"], ["..x..........x..", ".hhh........hhh.", ".hhhH......Hhhh.",
+                                         "..hH........Hh..", "..H..........H.."], 5),
+    "side": _overlay(HAIR["short"]["side"], ["..x.............", ".hhh............", "hhhH............",
+                                             ".hH.............", ".H.............."], 5),
+}
+
+# Hats and hair accessories: rows from y=0, in the extra colour 'x' (or white 'w').
+HATS = {
+    "cap": {     # Billy: red baseball cap with a white button on top
+        "down": [".......ww.......",
+                 ".....xxxxxx.....",
+                 "....xxxxxxxx....",
+                 "...xxxxxxxxxx...",
+                 "..xxxxxxxxxxxx..",
+                 "...hHhhhhhhHh..."],
+        "up": [".......ww.......",
+               ".....xxxxxx.....",
+               "....xxxxxxxx....",
+               "...xxxxxxxxxx...",
+               "...xxxxxxxxxx...",
+               "...x.xx.xx.x...."],
+        "side": ["......ww........",
+                 ".....xxxxxx.....",
+                 "....xxxxxxxx....",
+                 "...xxxxxxxxxx...",
+                 "...xxxxxxxxxxxxx",
+                 "...hhhhhhh......"],
+    },
+    "santa": {   # Cheng: a floppy Santa hat
+        "down": ["............ww..",
+                 "..........xxww..",
+                 "........xxxx....",
+                 ".....xxxxxx.....",
+                 "....xxxxxxxx....",
+                 "...wwwwwwwwww...",
+                 "...hHhhhhhhHh..."],
+        "side": ["ww..............",
+                 "wwxx............",
+                 "..xxxx..........",
+                 "...xxxxxx.......",
+                 "...xxxxxxxx.....",
+                 "...wwwwwwwwww...",
+                 "...hhhhhhhhH...."],
+    },
+    "earmuffs": {   # Ella: a band over the head and two fluffy muffs
+        "down": ["................",
+                 "................",
+                 ".....xxxxxx.....",
+                 "....x......x....",
+                 "...x........x...",
+                 "................",
+                 "..xx........xx..",
+                 "..xx........xx..",
+                 "..wx........xw.."],
+        "up": ["................",
+               "................",
+               ".....xxxxxx.....",
+               "....x......x....",
+               "...x........x...",
+               "................",
+               "..xx........xx..",
+               "..xx........xx..",
+               "..xw........wx.."],
+        "side": ["................",
+                 "................",
+                 "......xxxxx.....",
+                 ".....x....x.....",
+                 ".....x....x.....",
+                 "................",
+                 ".....wx.........",
+                 "....xxxx........",
+                 ".....xx........."],
+    },
+    "bow": {   # Cherry: a big bow on one side
+        "down": ["..........xx.xx.",
+                 "..........xxwxx.",
+                 "...........x.x..",
+                 "................"],
+        "up": [".xx.xx..........",
+               ".xxwxx..........",
+               "..x.x...........",
+               "................"],
+        "side": ["...xx.xx........",
+                 "...xxwxx........",
+                 "....x.x.........",
+                 "................"],
+    },
+}
+HATS["santa"]["up"] = HATS["santa"]["down"]
+
+
+def draw_head(m, entry, view, dy=0, eyes="open"):
+    name, skin, hair, style, coat, pants, accent, extras = entry
+    base = {"down": HEAD_DOWN, "up": HEAD_UP, "side": HEAD_SIDE}[view]
+    m.paint(base, dy=dy)
+    if eyes != "open" and view == "down":
+        for y in (6, 7):                       # wipe the open eyes
+            m.set(6, y + dy, "s")
+            m.set(9, y + dy, "s")
+        if eyes == "squeeze":                  # > <
+            for x, y in ((5, 5), (6, 6), (5, 7), (10, 5), (9, 6), (10, 7)):
+                m.set(x, y + dy, "o")
+        elif eyes == "closed":                 # happy arcs ^ ^
+            for x, y in ((5, 7), (6, 6), (7, 7), (8, 7), (9, 6), (10, 7)):
+                m.set(x, y + dy, "o")
+            m.set(7, 8 + dy, "o")              # open mouth
+            m.set(8, 8 + dy, "o")
+    hats = [e for e in extras if e in HATS]
+    m.paint(HAIR[style][view], dy=dy)
+    if "glasses" in extras or "thin_glasses" in extras:
+        thin = "thin_glasses" in extras
+        if view == "down":
+            # The frame runs across at eye level (arms, eyes, bridge), with a white glint on each lens.
+            m.paint(["................"] * 6 + ["....owoooowo...."], dy=dy)
+            if not thin:   # Lillian's frames are thicker: the lenses' outer edges too
+                m.paint(["................"] * 7 + [".....o....o....."], dy=dy)
+        elif view == "side":
+            m.paint(["................"] * 6 + ["......ooooo.o..."], dy=dy)
+            if not thin:
+                m.set(11, 5 + dy, "o")
+                m.set(11, 7 + dy, "o")
+    for h in hats:
+        m.paint(HATS[h][view], dy=dy)
+
+
+# ----------------------------------------------------------------------------- bodies
+# Rows 10-15. Front: scarf row 10, coat 11-12, hands + hem 13, legs/boots 13-14.
+def body_down(m, dy=0, step=0, arms="down"):
+    m.paint(["....aaaaaaaa....",
+             "....ccccacCC....",
+             "....ccccACCC....",
+             ".....CCCCCC....."], y0=10, dy=dy)
+    if arms == "down":
+        m.paint(["...c........C...",
+                 "...c........C...",
+                 "...s........s..."], y0=11, dy=dy)
+    legs_front(m, step)
+
+
+def legs_front(m, step):
+    rows = {0: ["....pp..pp......"[2:] + "..", "....bb..bb......"[2:] + ".."],
+            -1: ["......pp.pp.....", "......bb........"],
+            1: ["......pp.pp.....", ".........bb....."]}
+    # legs at x5-6 and x9-10
+    if step == 0:
+        m.paint([".....pp..pp.....", ".....bb..bb....."], y0=13)
+    elif step == -1:   # left foot down, right foot lifted
+        m.paint([".....pp..bb.....", ".....bb........."], y0=13)
+    else:
+        m.paint([".....bb..pp.....", ".........bb....."], y0=13)
+    del rows
+
+
+def body_up(m, dy=0, step=0, arms="down"):
+    m.paint(["....aaaaaaaa....",
+             "....CCcccccc....",
+             "....CCcccccc....",
+             ".....CCCCCC....."], y0=10, dy=dy)
+    if arms == "down":
+        m.paint(["...C........c...",
+                 "...C........c...",
+                 "...s........s..."], y0=11, dy=dy)
+    legs_front(m, step)
+
+
+def body_side(m, dy=0, step=0, arm=0):
+    m.paint([".....aaaaaa.....",
+             "....aacccccc....",
+             "....a.cccccc....",
+             "......CCCCCC...."], y0=10, dy=dy)
+    if arm == 0:
+        m.paint(["........CC......",
+                 "........CC......",
+                 "........ss......"], y0=11, dy=dy)
+    elif arm == 1:     # forward
+        m.paint(["........CCC.....",
+                 ".........CCs....",
+                 "................"], y0=11, dy=dy)
+    elif arm == -1:    # back
+        m.paint([".......CC.......",
+                 "......CC........",
+                 ".....s.........."], y0=11, dy=dy)
+    if step == 0:
+        m.paint(["......pppp......", "......bbbbb....."], y0=13)
+    elif step == 1:
+        m.paint(["....pp...pp.....", "...bb.....bb...."], y0=13)
+    else:
+        m.paint([".....pp.pp......", ".....bb.bbb....."], y0=13)
+
+
+def special_marks(m, entry, view, dy=0):
+    """Adam's gold badge, Charly's t-shirt, collars instead of scarves."""
+    name, skin, hair, style, coat, pants, accent, extras = entry
+    if "windbreaker" in extras:
+        if view == "down":
+            m.paint(["....CaaaaaaC....", "....ccccCcxC....", "....ccccCccC...."], y0=10, dy=dy)
+        elif view == "up":
+            m.paint(["....CaaaaaaC....", "....CCcccccc....", "....CCcccccc...."], y0=10, dy=dy)
+        else:
+            m.paint([".....aaaa.......", "....cccccccc....", "....cccccccc...."], y0=10, dy=dy)
+            m.set(9, 11 + dy, "x")
+    elif "open_jacket" in extras:
+        if view == "down":
+            m.paint(["....AaaaaaaA....", "....cCxxxxCC....", "....cCxxxxCC...."], y0=10, dy=dy)
+        elif view == "up":
+            m.paint(["....aaaaaaaa....", "....CCaaaacc....", "....CCccAccc...."], y0=10, dy=dy)
+        else:
+            m.paint(["....aaaa........", "....aacccccx....", ".....ccccccx...."], y0=10, dy=dy)
+
+
+# ----------------------------------------------------------------------------- frames
+SNOWBALL = "w"
+
+
+def frame(entry, kind):
+    m = Mini()
+    extras = entry[7]
+    if kind in ("down", "down_a", "down_b"):
+        step = {"down": 0, "down_a": -1, "down_b": 1}[kind]
+        bob = 0 if step == 0 else -1
+        body_down(m, 0, step)
+        if step:
+            m.paint(["...c........C...", "...c........C...", "...s........s..."], y0=11)
+            # arms swing: the arm on the side of the lifted foot goes forward (down a pixel)
+        special_marks(m, entry, "down")
+        draw_head(m, entry, "down", bob)
+    elif kind in ("up", "up_a", "up_b"):
+        step = {"up": 0, "up_a": -1, "up_b": 1}[kind]
+        bob = 0 if step == 0 else -1
+        body_up(m, 0, step)
+        special_marks(m, entry, "up")
+        draw_head(m, entry, "up", bob)
+    elif kind in ("side", "side_a", "side_b"):
+        step = {"side": 0, "side_a": 1, "side_b": -1}[kind]
+        bob = 0 if step == 0 else -1
+        body_side(m, 0, step, arm=-step)
+        special_marks(m, entry, "side")
+        draw_head(m, entry, "side", bob)
+    elif kind == "down_windup":       # right arm (our left) up behind the head with a snowball
+        body_down(m, 0, 0, arms="none")
+        m.paint(["...c............"[:16], "...c............", "...s............"], y0=11)
+        special_marks(m, entry, "down")
+        draw_head(m, entry, "down", 0)
+        m.paint(["............ww..", "...........wwwC.", "............CC..", "...........CC..."], y0=6)
+    elif kind == "up_windup":
+        body_up(m, 0, 0, arms="none")
+        m.paint(["...C............", "...C............", "...s............"], y0=11)
+        special_marks(m, entry, "up")
+        draw_head(m, entry, "up", 0)
+        m.paint(["............ww..", "...........wwwc.", "............cc..", "...........cc..."], y0=6)
+    elif kind == "side_windup":      # leaning back, ball held behind
+        body_side(m, 0, 2, arm=None)
+        special_marks(m, entry, "side")
+        draw_head(m, entry, "side", 0)
+        m.paint([".ww.............", "wwwCC...........", ".ww.CCC.........", ".......C........"], y0=8)
+    elif kind == "down_throw":       # arm forward at the viewer, a step in
+        body_down(m, 0, 1, arms="none")
+        m.paint(["...c............", "...c............", "...s............"], y0=11)
+        special_marks(m, entry, "down")
+        draw_head(m, entry, "down", 0)
+        m.paint(["..........CCs...", "................"], y0=12)
+    elif kind == "up_throw":
+        body_up(m, 0, 1, arms="none")
+        m.paint(["...C............", "...C............", "...s............"], y0=11)
+        special_marks(m, entry, "up")
+        draw_head(m, entry, "up", 0)
+        m.paint([".............s..", "............cc..", "...........cc..."], y0=8)
+    elif kind == "side_throw":       # lunging forward, arm out in front
+        body_side(m, 0, 1, arm=None)
+        special_marks(m, entry, "side")
+        draw_head(m, entry, "side", 1)
+        m.paint(["........CCCCss..", "........CC......"], y0=11)
+    elif kind == "hit":
+        body_down(m, 0, 0, arms="none")
+        m.paint(["..c..........C..", "..s..........s.."], y0=9)    # arms flung out
+        m.paint(["...c........C...", "...c........C..."], y0=10)
+        special_marks(m, entry, "down")
+        draw_head(m, entry, "down", 0, eyes="squeeze")
+        m.paint(["................"] * 2 + [".......w........", "......www.w.....", ".....wwwww......",
+                                            "......www.......", ".......w........"], y0=0, dy=1)
+    elif kind == "knocked":
+        stand = frame_raw(entry, "down", eyes="closed_flat")
+        m = rotate_lying(stand)
+        return m
+    elif kind == "cheer":
+        body_down(m, 0, 0, arms="none")
+        special_marks(m, entry, "down")
+        draw_head(m, entry, "down", 0, eyes="closed")
+        m.paint(["..s..........s..", "..c..........C..", "..c..........C..", "...c........C..."], y0=7)
+    m.outline()
+    return m
+
+
+def frame_raw(entry, kind, eyes="open"):
+    m = Mini()
+    body_down(m, 0, 0)
+    special_marks(m, entry, "down")
+    draw_head(m, entry, "down", 0)
+    if eyes == "closed_flat":
+        # Eyes shut: one dark pixel each, lower down (reads as a closed line once lying).
+        for x in (6, 9):
+            m.set(x, 6, "s" if m.get(x, 6) == "o" else m.get(x, 6))
+    return m
+
+
+def rotate_lying(stand):
+    """Lies the standing figure down on its back: head on the left, feet on the right."""
+    m = Mini()
+    # rotate 90 degrees counter-clockwise: (x, y) -> (y, 15 - x)
+    for y in range(16):
+        for x in range(16):
+            ch = stand.get(x, y)
+            if ch != ".":
+                m.set(y, 15 - x, ch)
+    # sit it on the ground: move down so the lowest pixel is on row 14
+    rows = [y for y in range(16) if any(m.get(x, y) != "." for x in range(16))]
+    shift = 14 - max(rows)
+    out = Mini()
+    for y in range(16):
+        for x in range(16):
+            ch = m.get(x, y)
+            if ch != ".":
+                out.set(x, y + shift, ch)
+    # dizzy stars above the head
+    out.set(3, 1 + max(0, min(rows) + shift - 4), "x")
+    out.set(6, max(0, min(rows) + shift - 4), "w")
+    out.outline()
+    return out
+
+
+# ----------------------------------------------------------------------------- markers
+MARKER_ROLES = ["outline", "main", "light", "white", "red", "red_s", "blue", "blue_s", "green", "green_s"]
+MARKER_COLOURS = {
+    "outline": big.OUTLINE, "main": rgb("#f8d030"), "light": rgb("#c89018"), "white": big.WHITE,
+    "red": rgb("#e83838"), "red_s": rgb("#a01818"), "blue": rgb("#3878f0"), "blue_s": rgb("#1840a0"),
+    "green": rgb("#38c048"), "green_s": rgb("#187828"),
+}
+ARROW = ["................",
+         "................",
+         "................",
+         "................",
+         ".....oooooo.....",
+         ".....ommmmo.....",
+         ".....ommmmo.....",
+         "...ooommmmooo...",
+         "...ommmmmmmmo...",
+         "....ommmmmmo....",
+         ".....ommmmo.....",
+         "......ommo......",
+         ".......oo.......",
+         "................",
+         "................",
+         "................"]
+RING_W, RING_H = 32, 16
+
+
+def arrow_sheet():
+    frames = []
+    for dy in (0, 1):
+        f = [[None] * 16 for _ in range(16)]
+        for y, r in enumerate(ARROW):
+            for x, ch in enumerate(r):
+                if ch != "." and 0 <= y + dy < 16:
+                    f[y + dy][x] = "outline" if ch == "o" else "main"
+        frames.append(f)
+    return frames
+
+
+def ring_frame(main, back):
+    """The ring lies flat on the snow round the feet: 24 px wide, so it shows on both sides of a 16 px mini.
+    The front half is the bright colour, the back half (partly behind the legs) the shade. Dark edged."""
+    f = [[None] * RING_W for _ in range(RING_H)]
+    cx, cy = 16.0, 11.5
+    for y in range(RING_H):
+        for x in range(RING_W):
+            dx, dy = (x + 0.5 - cx), (y + 0.5 - cy)
+            outer = (dx / 11.5) ** 2 + (dy / 3.6) ** 2 <= 1.0
+            inner = (dx / 9.0) ** 2 + (dy / 2.0) ** 2 <= 1.0
+            if outer and not inner:
+                f[y][x] = main if y >= 11 else back
+    marks = []
+    for y in range(RING_H):
+        for x in range(RING_W):
+            if f[y][x] is None:
+                for ddx, ddy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    xx, yy = x + ddx, y + ddy
+                    if 0 <= xx < RING_W and 0 <= yy < RING_H and f[yy][xx] not in (None, "outline"):
+                        marks.append((x, y))
+                        break
+    for x, y in marks:
+        f[y][x] = "outline"
+    return f
+
+
+def ring_sheet():
+    return [ring_frame("main", "light"), ring_frame("white", "white"), ring_frame("red", "red_s"),
+            ring_frame("blue", "blue_s"), ring_frame("green", "green_s")]
+
+
+# ----------------------------------------------------------------------------- output
+def save_indexed(path, frames, roles, palette, w=16, h=16):
+    """frames: list of h x w grids of role names (None = transparent). Writes a 4bpp BMP."""
+    pal = [(255, 0, 255)] + [palette[r] for r in roles]
+    if len(pal) > 16:
+        raise ValueError(f"{path}: {len(pal) - 1} colours, max 15")
+    pal += [(0, 0, 0)] * (16 - len(pal))
+    idx = {r: i + 1 for i, r in enumerate(roles)}
+    H = h * len(frames)
+    grid = []
+    for f in frames:
+        grid.extend(f)
+    stride = ((w * 4 + 7) // 8 + 3) & ~3
+    pixels = bytearray()
+    for y in range(H - 1, -1, -1):
+        row = bytearray(stride)
+        for x in range(w):
+            r = grid[y][x]
+            i = 0 if r is None else idx[r]
+            row[x // 2] |= (i << 4) if x % 2 == 0 else i
+        pixels += row
+    pal_bytes = b"".join(struct.pack("<BBBB", c[2], c[1], c[0], 0) for c in pal)
+    offset = 14 + 40 + len(pal_bytes)
+    header = struct.pack("<2sIHHI", b"BM", offset + len(pixels), 0, 0, offset)
+    info = struct.pack("<IiiHHIIiiII", 40, w, H, 1, 4, 0, len(pixels), 2835, 2835, 16, 0)
+    with open(path, "wb") as fh:
+        fh.write(header + info + pal_bytes + pixels)
+
+
+def to_roles(m):
+    return [[None if ch == "." else CODE[ch] for ch in row] for row in m.px]
+
+
+def check_frame(name, kind, m):
+    """Every non-transparent pixel must stay inside the 16x16 frame and use a known role."""
+    for row in m.px:
+        for ch in row:
+            if ch != "." and ch not in CODE:
+                sys.exit(f"{name} {kind}: unknown pixel code {ch!r}")
+
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    sheets = []
+    for entry in big.CHARACTERS:
+        frames = []
+        for kind in FRAMES:
+            m = frame(entry, kind)
+            check_frame(entry[0], kind, m)
+            frames.append(to_roles(m))
+        pal = colours(entry)
+        fname = f"chr_{entry[0].lower()}_mini"
+        save_indexed(os.path.join(OUT, fname + ".bmp"), frames, ROLES, pal)
+        write_json(os.path.join(OUT, fname + ".json"), '{\n    "type": "sprite",\n    "height": 16\n}')
+        sheets.append((entry, frames, pal))
+    arrows, rings = arrow_sheet(), ring_sheet()
+    save_indexed(os.path.join(OUT, "chr_mini_arrow.bmp"), arrows, MARKER_ROLES, MARKER_COLOURS)
+    write_json(os.path.join(OUT, "chr_mini_arrow.json"), '{\n    "type": "sprite",\n    "height": 16\n}')
+    save_indexed(os.path.join(OUT, "chr_mini_ring.bmp"), rings, MARKER_ROLES, MARKER_COLOURS, w=RING_W, h=RING_H)
+    write_json(os.path.join(OUT, "chr_mini_ring.json"), '{\n    "type": "sprite",\n    "height": 16\n}')
+    if len(sys.argv) > 1:
+        contact_sheet(sys.argv[1], sheets, arrows, rings)
+    print(f"Wrote {len(sheets)} mini sheets, the arrow and the ring to {os.path.normpath(OUT)}")
+
+
+def contact_sheet(path, sheets, arrows, rings):
+    """One row per person: their 16x32 sprite (front, side) for comparison, then every mini frame and the side
+    stand flipped (walking left). The last row: the arrow, the rings, and each person marked as in a game."""
+    snow = rgb("#e8f0f8")
+    cols = 2 + len(FRAMES) + 1
+    cell = 18
+    rows_h = len(sheets) * 34
+    c = Canvas(cols * cell + 4, rows_h + 2 * 34 + 4, fill=snow)
+    for row, (entry, frames, pal) in enumerate(sheets):
+        y0 = row * 34 + 1
+        s = big.sheet(entry)
+        for i, k in enumerate((0, 6)):
+            for yy in range(32):
+                for xx in range(16):
+                    v = s.get(xx, 32 * k + yy)
+                    if v is not None:
+                        c.set(i * cell + xx, y0 + yy, v)
+        for i, f in enumerate(frames + [frames[6]]):
+            flip = i == len(frames)
+            for yy in range(16):
+                for xx in range(16):
+                    r = f[yy][15 - xx if flip else xx]
+                    if r is not None:
+                        c.set((2 + i) * cell + xx + 2, y0 + 16 + yy, pal[r])
+
+    def put(grid, x0, y0, colours):
+        for yy, line in enumerate(grid):
+            for xx, r in enumerate(line):
+                if r is not None:
+                    c.set(x0 + xx, y0 + yy, colours[r])
+
+    y0 = rows_h + 4
+    for i, f in enumerate(arrows):
+        put(f, 4 + i * cell, y0, MARKER_COLOURS)
+    for i, f in enumerate(rings):
+        put(f, 4 + 2 * cell + i * 34, y0, MARKER_COLOURS)
+    # Everyone as a game shows them: ring behind the feet, the mini, the arrow over the player (the first).
+    y0 = rows_h + 34 + 14
+    for i, (entry, frames, pal) in enumerate(sheets):
+        x0 = 4 + i * 30
+        ring = rings[0] if i == 0 else rings[2 + i % 3]
+        put(ring, x0 - 8, y0 + 2, MARKER_COLOURS)       # the ring goes at the mini's y + 2
+        team = dict(pal)
+        if i:
+            key = ["red", "blue", "green"][i % 3]
+            team["scarf"], team["scarf_s"] = MARKER_COLOURS[key], MARKER_COLOURS[key + "_s"]
+        put(frames[0], x0, y0, team)
+        if i == 0:
+            put(arrows[0], x0, y0 - 14, MARKER_COLOURS)
+    save_png(path, c, scale=4, background=snow)
+
+
+if __name__ == "__main__":
+    main()
