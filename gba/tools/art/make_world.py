@@ -168,9 +168,13 @@ ROCKS = ((3, 7), (28, 10), (22, 19), (4, 27))
 ICE_ROCKS = ((4, 23), (3, 24), (9, 24))
 PRESENT_PILES = ((11, 6), (19, 6))
 # Where the family stands: (cell x, cell y, favourite person or None). The game gives the people with a
-# favourite their own spot (Billy loves fishing, Ella and Alyssa horses).
-NPC_SPOTS = ((7, 8, None), (20, 8, None), (3, 9, None), (24, 9, None), (20, 12, None), (5, 16, "Ella"),
-             (7, 16, "Alyssa"), (24, 19, None), (9, 21, "Billy"), (22, 23, None))
+# favourite their own spot (Billy loves fishing, Ella and Alyssa horses), then fills the others in this order.
+# Only 4 or 5 people are left for the spots without a favourite (10 family members minus the player, the two
+# guides and the three with a favourite), so there are only 5 of those, most useful line first: the SELECT
+# music tip (the only place the game teaches it) and the START tip are always spoken, whoever the player is.
+# The lines are npc_lines in world_map.cpp, in the same order.
+NPC_SPOTS = ((22, 23, None), (3, 9, None), (24, 19, None), (24, 9, None), (7, 8, None),
+             (5, 16, "Ella"), (7, 16, "Alyssa"), (9, 21, "Billy"))
 # Adam (left of the tree) and Charly (right), facing south, beside the presents and off the walking line.
 GUIDE_SPOTS = ((12, 16), (18, 16))
 TREE_FRONT = (15, 17)            # stand here and press A facing up to "talk to the tree"
@@ -1111,19 +1115,22 @@ def write_layout_header(g):
     for row in g:
         lines.append(f'        "{"".join(row)}",')
     lines += ["    };", ""]
-    lines += ["    // Where the family stands, in reading order. `favourite` is the person who likes this spot",
-              "    // (nullptr = anyone).",
+    lines += ["    // Where the family stands, in the order the spots are filled (make_world.py NPC_SPOTS: the most",
+              "    // useful lines first). `favourite` is the person who likes this spot (nullptr = anyone).",
               "    struct world_npc_spot { int x, y; const char* favourite; };",
               f"    constexpr int world_npc_spot_count = {len(NPC_SPOTS)};",
               "    constexpr world_npc_spot world_npc_spots[world_npc_spot_count] = {"]
-    for x, y, fav in sorted(NPC_SPOTS, key=lambda t: (t[1], t[0])):
+    for x, y, fav in NPC_SPOTS:
         lines.append(f'        {{ {x}, {y}, {"nullptr" if fav is None else chr(34) + fav + chr(34)} }},')
     lines += ["    };", ""]
-    # Only objects someone can actually stand behind matter.
+    # Only objects someone can actually stand behind matter, or stand right below with their head over the
+    # object's base line (is_behind_something() then keeps them in front of everything: without the object,
+    # a pine below them could put them behind the whole top layer, under this one's trunk). A person in row r
+    # has their feet at (r + 1) * 16 and their head 30 px higher.
     kept = []
     for (x0, x1, top, base) in OBJECTS:
         xa, xb = x0 // CELL, (x1 - 1) // CELL
-        ya, yb = top // CELL - 1, base // CELL - 1
+        ya, yb = top // CELL - 1, (base + 13) // CELL
         if any(0 <= xx < N and 0 <= yy < N and walkable(g[yy][xx])
                for xx in range(xa, xb + 1) for yy in range(ya, yb + 1)):
             kept.append((x0, x1, top, base))

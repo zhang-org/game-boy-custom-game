@@ -1026,11 +1026,14 @@ namespace
                 lights.push_back(l);
             }
 
+            pick_opponent();
             new_match();
         }
 
         // ------------------------------------------------------------------------------- setup
-        void new_match()
+        // A random opponent for the next match (anyone but you). Picked before the settings menu, so the one
+        // standing at the table during the menu is the one you then play; new_match() keeps it.
+        void pick_opponent()
         {
             opponent = sb::rand_range(0, sb::character_count - 2);
 
@@ -1038,7 +1041,10 @@ namespace
             {
                 ++opponent;
             }
+        }
 
+        void new_match()
+        {
             points_to_win = POINTS_TO_WIN;
             training = g_training;
             drill = g_drill_choice;
@@ -4029,9 +4035,13 @@ namespace
         bool won = g.my_points > g.cpu_points;
         int value = sb::pingpong_result_value(g.my_points, g.cpu_points);
         // (Only matches get here: training never ends with a result.)
-        // The banner first if it earned an ornament (it plays the jingle: the result box then doesn't).
+        // The record first, then the ornament: award_ornament() saves the tier and then waits on its banner,
+        // so a power-off during the banner must not lose the record. (The banner plays the jingle: the
+        // result box then doesn't.)
+        // A loss is still stored when there's no better result (any win beats any loss, so the High scores
+        // can show "Easy 2-5" until you win), but it's never celebrated: no NEW RECORD!, jingle or sound.
+        bool record = sb::submit_extra(g_level_choice, value, sb::player_character()) && won;
         bool banner = sb::award_ornament(sb::GAME_PINGPONG, g_level_choice, sb::pingpong_result_won(value) ? 1 : 0) > 0;
-        bool record = sb::submit_extra(g_level_choice, value, sb::player_character());
 
         if(! banner)
         {
@@ -4191,6 +4201,7 @@ void sb::pingpong_run()
                 if(g.back_to_menu)
                 {
                     changing_level = true;  // "Change level": the menu opens on the Level row
+                    g.new_match();  // (same opponent; the scoreboard behind the menu goes back to 00 00)
                     g.hide_hud();   // "Change level" in the pause menu: back to the menu
                     continue;
                 }
@@ -4204,6 +4215,11 @@ void sb::pingpong_run()
             {
                 break;
             }
+
+            // Play again: the next opponent steps up to the table and the scoreboard is reset before the menu.
+            g.pick_opponent();
+            g.new_match();
+            g.hide_hud();
 
             play_music(bn::music_items::pingpong_song);
         }

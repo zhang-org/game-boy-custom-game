@@ -15,6 +15,7 @@
 #include "sb_devlog.h"
 #include "sb_games.h"
 #include "sb_save.h"
+#include "sb_variants.h"
 
 #ifdef SB_PROGRESS_SELFTEST
     #include "bn_log.h"
@@ -74,6 +75,33 @@ namespace sb::progress
             { goal_kind::AT_LEAST, { 1, 1, 1 }, { "Win on Easy", "Win on Medium", "Win on Hard" } },
         };
 
+#ifdef SB_DEV
+        // Dev ROM: the prototype variant fishing_goals (sb_variants.h) switches Ice Fishing's goals, to play
+        // harder ones side by side. A = the GOALS row (the gift ROM's). B and C were set from autopilot rounds
+        // (it ends a round with ~890 points on Easy and Medium, ~625 on Hard): B is ~40% of that, C ~55-60%.
+        constexpr goal FISHING_GOAL_VARIANTS[] = {
+            GOALS[GAME_FISHING],
+            { goal_kind::AT_LEAST, { 350, 350, 250 },
+              { "350 points on Easy", "350 points on Medium", "250 points on Hard" } },
+            { goal_kind::AT_LEAST, { 500, 500, 350 },
+              { "500 points on Easy", "500 points on Medium", "350 points on Hard" } },
+        };
+
+        static_assert(sizeof(FISHING_GOAL_VARIANTS) / sizeof(FISHING_GOAL_VARIANTS[0]) ==
+                      variant_option_count(variant_id::FISHING_GOALS), "one goal set per fishing_goals option");
+
+        const goal& goal_of(int game)
+        {
+            return game == GAME_FISHING ? FISHING_GOAL_VARIANTS[variant(variant_id::FISHING_GOALS)] : GOALS[game];
+        }
+#else
+        // The gift ROM: always the table above.
+        constexpr const goal& goal_of(int game)
+        {
+            return GOALS[game];
+        }
+#endif
+
         bool valid_game(int game)
         {
             return game >= 0 && game < GAME_COUNT;
@@ -96,7 +124,7 @@ namespace sb::progress
         // The tier a result earns, ignoring what was earned before.
         int tier_for(int game, int level, int value)
         {
-            const goal& g = GOALS[game];
+            const goal& g = goal_of(game);
 
             if(g.kind == goal_kind::SCORE)
             {
@@ -183,7 +211,7 @@ namespace sb::progress
             return "";
         }
 
-        return GOALS[game].text[tier - 1];
+        return goal_of(game).text[tier - 1];
     }
 
     const char* next_goal_text(int game)

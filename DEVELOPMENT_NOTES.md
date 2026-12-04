@@ -158,7 +158,10 @@ Learned the hard way while building the GBA game in `gba/`:
 - `SB_TEST_GAME=<id>` boots straight into one game.
 - `SB_TEST_ORNAMENTS=<7 digits>` / `SB_TEST_AWARDED=<7 digits>` set the earned / handed-over ornament tier (0-3) of each game at boot, one digit per game in `sb::game_id` order (e.g. `1200000`). `SB_TEST_PRESENTS=<0-5>` marks that many hidden presents found. The tiers are set exactly at every boot (lower ones too). `SB_PROGRESS_SELFTEST` logs PASS/FAIL lines for `sb_progress` (needs a new save).
 - `SB_TEST_ENDING_SEEN` marks the ending as seen (saved; use a new save to undo it), to see the star on the map tree (the golden one with `SB_TEST_PRESENTS=5`).
-- `SB_TEST_LONG_RECORDS` writes the widest possible record for every game (for checking the map's Start > High scores layout). Records only go up, so use a new save.
+- `SB_TEST_LONG_RECORDS` writes the widest realistic record for every game: Show Jumping "Clear 99.9s", Ping Pong 22-20, 5-digit scores, held by Alyssa or Cherry. It fills every level up to the given one.
+  - The bare switch (= Medium) is the doormat box's worst case.
+  - `=0` (Easy) is the High scores worst case.
+  - Records only go up, so use a new save.
 - `SB_TEST_ENDING=0` plays the ending at boot (`=1`: with the golden star), then carries on to the title screen.
 - `SB_TEST_ORNAMENT_SCREEN` opens the ornament screen at boot, again every time it's closed (with `SB_RESOURCE_LOG`, to check it frees everything).
 - To test the full ending flow: `SB_TEST_ORNAMENTS=3333333 SB_TEST_AWARDED=3333330` and a new save, then talk to Adam or Charly: the last Gold is handed over, then the ending plays and the map comes back with the star on the tree.
@@ -196,7 +199,15 @@ Medium opens when Bronze is **earned**, not when it's handed over (`progress::le
 A boot scenario (`-s`) plays as **Billy**, so both guides (Adam and Charly) talk; a new save would otherwise play as Adam, and then only the "Charly explains alone" path ever gets tested. `-p <name>` / `-Player <name>` / `PLAYER=<name>` picks someone else (a first name, any case; an unknown name logs `CHECK FAIL player unknown <name>` and uses Billy). `adam` and `charly` ignore it. A scenario picked in the dev menu keeps the current player.
 In a dev-ROM handover scenario the ornament's flight can't be skipped with A/B (so a screenshot always shows it landing). The rest plays as in the gift ROM, so the dialogue needs A presses: `waitlog ... done` alone times out on `intro`, the handovers and `lastgold`. Use `tap A` / `wait 30` lines (about 12 for `lastgold` reach the ending), then for example `waitlog EV scene map 6000` for the map after the ending.
 
-**Prototype variants** (`gba/include/sb_variants.h`): alternative versions of a setting to play side by side. Game code reads `sb::variant(sb::variant_id::X)` once per round; the gift ROM gets the default at compile time. Choices are stored by key in dev SRAM and logged (`EV variant flappy_gravity=B`). Today: `flappy_gravity` (Normal / Snappy / Floaty) and `flappy_speedup` (Normal / Gentle / Steep). Workflow: add 2-3 options → Adam and Charly play them and say which wins → make it the only version and delete the entry. How to add one is at the top of `sb_variants.h`.
+**Prototype variants** (`gba/include/sb_variants.h`): alternative versions of a setting to play side by side. Game code reads `sb::variant(sb::variant_id::X)` once per round; the gift ROM gets the default at compile time. Choices are stored by key in dev SRAM and logged (`EV variant flappy_gravity=B`). Today:
+  - `flappy_gravity`: Normal / Snappy / Floaty.
+  - `flappy_speedup`: Normal / Gentle / Steep.
+  - `fishing_goals`: Ice Fishing ornament goals.
+    - A = 150 / 200 / 250 (the gift ROM's).
+    - B = 350 / 350 / 250.
+    - C = 500 / 500 / 350.
+    - B and C were calibrated as about 40% and 56% of what the autopilot scores per level. Easy and Medium score the same, and Hard has a shorter round, which is why Hard's goal is lower.
+ Workflow: add 2-3 options → Adam and Charly play them and say which wins → make it the only version and delete the entry. How to add one is at the top of `sb_variants.h`.
 
 **Event log and checks** (`gba/include/sb_devlog.h` has the full grammar). The harness prints them as `LOG: ...`:
 - `EV scene <name>`, `EV award/unlock/handover/save/present/snowman/variant/scenario/dev ...`

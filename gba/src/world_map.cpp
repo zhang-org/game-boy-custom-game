@@ -73,18 +73,16 @@ namespace sb
         };
 
         // What the townsfolk say. One line per spot in world_npc_spots (sb_world_layout.h), in the same
-        // order (reading order: top to bottom, left to right).
+        // order: the order the spots are filled, so the most useful lines (SELECT, START) always have someone.
         constexpr const char* npc_lines[world_npc_spot_count][2] = {
-            { "The reindeer at the Roost", "love to fly. Try Jingle Flap!" },   // (7, 8)
-            { "The Toy Workshop needs help", "catching falling presents!" },    // (20, 8)
+            { "Psst! Press SELECT to turn", "the music on or off." },           // (22, 23)
             { "Press START to change who", "you're playing as." },              // (3, 9)
+            { "The Rec Hall has a ping pong", "table. Can you beat the CPU?" }, // (24, 19)
             { "The Big Hill is perfect for", "sledding. Watch out for trees!" },// (24, 9)
-            { "Isn't the big tree pretty?", "Merry Christmas!" },               // (20, 12)
+            { "The reindeer at the Roost", "love to fly. Try Jingle Flap!" },   // (7, 8)
             { "I just love ponies! Go see", "the one at the Stable." },          // (5, 16)    Ella
             { "I could ride all day. Try", "Pony Gallop at the Stable!" },       // (7, 16)    Alyssa
-            { "The Rec Hall has a ping pong", "table. Can you beat the CPU?" }, // (24, 19)
             { "The ice is slippery: you slide", "until something stops you!" },  // (9, 21)    Billy
-            { "Psst! Press SELECT to turn", "the music on or off." },           // (22, 23)
         };
 
         // Adam and Charly stand on either side of the Christmas tree (world_guide_spots): they explain the
@@ -93,7 +91,8 @@ namespace sb
         constexpr const char* guide_names[2] = { "Adam", "Charly" };
 
         // The intro, the first time a save comes to the map (and again from "Explain again" when talking to
-        // them). guide 0 = Adam, 1 = Charly. The first line gets the player's name in front ("Hi Ella!").
+        // them). guide 0 = Adam, 1 = Charly. The first line gets the player's name in front ("Hi Ella!"),
+        // and "Explain again" leaves it out.
         struct guide_line { int guide; const char* line1; const char* line2; };
         constexpr guide_line intro_lines[] = {
             { 0, "Welcome to", "Snowberry! Merry Christmas!" },   // "Hi Ella! Welcome to"
@@ -565,7 +564,7 @@ namespace sb
 
         // Gives every person standing around town a spot: Adam and Charly stand by the tree (see
         // world_guide_spots, guide_at), people with a favourite place stand near it, everyone else fills the
-        // other spots in order. -1 = nobody there (that is you).
+        // other spots in list order (the most useful lines first). -1 = nobody there (that is you).
         void assign_people(int player, int (&who_at_spot)[world_npc_spot_count])
         {
             bool used[character_count] = {};
@@ -623,23 +622,46 @@ namespace sb
         int g_dev_high_scores_opened = 0;     // dev ROM: the auto tour checks that its HIGH_SCORES step got here
 #endif
 
+        // Drops the holder's name from a compact record ("Med Clear 23.5s  Charly" -> "Med Clear 23.5s"), for
+        // where even the compact record is too wide.
+        void drop_holder_name(bn::string<40>& compact_record)
+        {
+            for(int c = compact_record.size() - 2; c > 0; --c)
+            {
+                if(compact_record[c] == ' ' && compact_record[c + 1] == ' ')
+                {
+                    compact_record.resize(c);
+                    return;
+                }
+            }
+        }
+
         void show_high_scores()
         {
             SB_DEV_ONLY(++g_dev_high_scores_opened;)
-            // The full screen width: the longest game name and the longest records ("Easy 99f 99.9s  Alyssa")
-            // only just fit side by side (anything wider drops the name below). SB_TEST_LONG_RECORDS shows them.
+            // The full screen width: the longest game name next to the widest realistic record ("Show Jumping",
+            // "Easy Clear 99.9s  Alyssa", 224 px) only just fits, 4 px apart (anything wider drops the name).
+            // SB_TEST_LONG_RECORDS=0 shows that one.
             constexpr int x = 0, y = 1, w = 30, h = 18;
-            constexpr int left_x = -110, right_x = 110, gap = 8;
+            constexpr int left_x = -114, right_x = 114, gap = 4;
 
 #ifdef SB_TEST_LONG_RECORDS
-            // The widest records there can be, held by the longest names (use a new save: records only go up).
-            submit_score(GAME_FLAPPY, 99999, 9);                          // Alyssa
-            submit_extra(2, 100000 + (99 - 10) * 100 + 11, 5);            // Ping Pong Hard 11-10, Lillian
-            submit_extra(3 + 2, 1000000 - 99999, 4);                      // Sled Hard 999.9s, Cherry
-            submit_extra(12 + 2, 99999, 1);                               // Gift Tower Hard, Charly
-            submit_extra(9 + 1, 9999, 9);                                 // Ice Fishing Medium, Alyssa
-            submit_extra(18, 1000000 - (99 * 10000 + 9999), 9);           // Show Jumping Easy 99f 99.9s
-            submit_extra(15 + 2, 99999, 5);                               // Snowball Fight Hard, Lillian
+            // The widest realistic records, held by the widest names (Alyssa and Cherry), on every level up to
+            // SB_TEST_LONG_RECORDS (the hardest one with a record is the one shown). The bare switch (= 1, Medium)
+            // has the widest long form, for the doormat box ("Medium Clear 99.9s by Alyssa"); =0 (Easy) the
+            // widest compact form, for this list ("Easy Clear 99.9s  Alyssa"). Use a new save: records only go up.
+            constexpr int top_level = SB_TEST_LONG_RECORDS;
+            submit_score(GAME_FLAPPY, 99999, 9);                                  // Alyssa
+
+            for(int level = 0; level <= top_level; ++level)
+            {
+                submit_extra(level, 100000 + (99 - 20) * 100 + 22, 9);           // Ping Pong 22-20 (deuce)
+                submit_extra(3 + level, 1000000 - 99999, 4);                      // Sled Dash 999.9s, Cherry
+                submit_extra(12 + level, 99999, 9);                               // Gift Tower
+                submit_extra(9 + level, 99999, 4);                                // Ice Fishing, Cherry
+                submit_extra(18 + level, 1000000 - 9999, 9);                      // Show Jumping Clear 99.9s
+                submit_extra(15 + level, 99999, 4);                               // Snowball Fight, Cherry
+            }
 #endif
 
             panel(x, y, w, h);
@@ -659,16 +681,8 @@ namespace sb
 
                 if(text_width(text) > room)
                 {
-                    // Too wide next to the game name: drop the holder's name (a compact record is
-                    // "<record>  <name>"). The record alone always fits (at most ~105 of the ~130 px left).
-                    for(int c = text.size() - 2; c > 0; --c)
-                    {
-                        if(text[c] == ' ' && text[c + 1] == ' ')
-                        {
-                            text.resize(c);
-                            break;
-                        }
-                    }
+                    // Too wide next to the game name: drop the holder's name. The record alone always fits.
+                    drop_holder_name(text);
                 }
 
                 if(! text.empty())
@@ -807,14 +821,9 @@ namespace sb
             g_dir = d;
 
             // The guides' "!" starts afresh, as after power-on (the scenario replaced the progress). "Medium just
-            // opened": they last talked before that Bronze, so they have the "Medium is open" hint, as in play.
+            // opened" too: in play the Bronze's handover said that Medium opened, so it isn't news (hand_over()).
             g_hint_key = -1;
             g_hint_game = -1;
-
-            if(s == scenario::MEDIUM_OPENED && game_id >= 0)
-            {
-                g_hint_key = progress_key() & ~(3 << (game_id * 2));
-            }
 
             g_dev_scenario = s;
             g_dev_handovers = 0;
@@ -1323,6 +1332,30 @@ namespace sb
                 return solid_tile(layout_at(x, y)) || npc_at(x, y) != nullptr;
             };
 
+            // After Change character the player can be on a spot someone now stands on (a guide or townsfolk
+            // spot that was free while the old character stood there, e.g. Adam's spot after switching from
+            // Adam). Step aside onto a free neighbouring cell: plain ground, not the ice, a doormat or a spot.
+            if(npc_at(g_cell_x, g_cell_y))
+            {
+                constexpr int steps[4][2] = { { 0, 1 }, { -1, 0 }, { 1, 0 }, { 0, -1 } };
+
+                for(const auto& step : steps)
+                {
+                    int x = g_cell_x + step[0];
+                    int y = g_cell_y + step[1];
+                    char c = layout_at(x, y);
+
+                    if(! blocked(x, y) && c != '~' && c != 'N' && place_at(x, y) < 0)
+                    {
+                        g_cell_x = x;
+                        g_cell_y = y;
+                        player.set_position(world_x(x), world_y(y));
+                        sort_sprite(player, is_behind_something(player.x(), player.y()));
+                        break;
+                    }
+                }
+            }
+
             snowfall snow(14, 1);
             label info_place, info_game, info_best, info_hint;
             int shown_place = -2;
@@ -1822,11 +1855,17 @@ namespace sb
                 message(guide_label(g), line1, line2);
             };
 
-            auto tell_intro = [&]() {
+            // `again` ("Explain again"): without the greeting, you've been in town for a while.
+            auto tell_intro = [&](bool again) {
                 for(const guide_line& line : intro_lines)
                 {
                     if(&line == intro_lines)
                     {
+                        if(again)
+                        {
+                            continue;
+                        }
+
                         bn::string<48> hello("Hi ");
                         hello.append(character_name(player_character()));
                         hello.append("! ");
@@ -1869,7 +1908,7 @@ namespace sb
                     g_dev_scenario = dev::scenario::NONE;
                 }
 #endif
-                tell_intro();
+                tell_intro(false);
                 guides_go_home();
                 face_player(DIR_DOWN);
                 progress::set_intro_seen();
@@ -2054,6 +2093,9 @@ namespace sb
                     first = 1 - first;
                 }
 
+                // Each handover said what just opened, so that's not news any more: no "!" over the guides for it
+                // (update_news()) and no "Medium is open now in ..." again in their next hint (give_hint()).
+                g_hint_key = progress_key();
                 play_music(bn::music_items::map_song);
             };
 
@@ -2165,7 +2207,7 @@ namespace sb
 
                 if(menu(15, 1, items, 0, true) == 1)
                 {
-                    tell_intro();
+                    tell_intro(true);
                 }
             };
 
@@ -2412,10 +2454,40 @@ namespace sb
 
                 if(progress::ending_seen())
                 {
+                    // The presents are all far from the tree: the camera goes to look at the star (like a
+                    // handover's flight, hand_over()) so the player sees it turn golden, then comes back.
+                    int home_x = cam_x.right_shift_integer();
+                    int home_y = cam_y.right_shift_integer();
+                    int star_x = world_tree_star.x - HALF_MAP;
+                    int star_y = world_tree_star.y - HALF_MAP + 40;     // (the star above the speech box)
+                    bool pan = bn::abs(star_x - home_x) > 104 || bn::abs(world_tree_star.y - HALF_MAP - home_y) > 64;
+                    auto ease = [](int t) { return t * t / 1000 * (3000 - 2 * t) / 1000; };     // slow at both ends
+
+                    auto pan_between = [&](int x0, int y0, int x1, int y1) {
+                        for(int i = 1; i <= 32; ++i)
+                        {
+                            int e = ease(i * 1000 / 32);
+                            pan_camera(x0 + (x1 - x0) * e / 1000, y0 + (y1 - y0) * e / 1000);
+                            idle(1);
+                        }
+                    };
+
+                    if(pan)
+                    {
+                        pan_between(home_x, home_y, star_x, star_y);
+                        idle(10);
+                    }
+
                     hang_ornaments();
                     sfx(bn::sound_items::sfx_record);
                     twinkle_at(world_tree_star.x - HALF_MAP, world_tree_star.y - HALF_MAP, 48);
                     message(guide_label(1), "Look at the tree! Our star", "turned GOLDEN! Sparkly!");
+
+                    if(pan)
+                    {
+                        pan_between(cam_x.right_shift_integer(), cam_y.right_shift_integer(), home_x, home_y);
+                        pan_camera(home_x, home_y);
+                    }
                 }
                 else
                 {
@@ -3085,8 +3157,8 @@ namespace sb
                 }
             }
 
-            // After power-on: the guides last talked about what they had handed over (so a handover now is
-            // followed by a "!": they have a new hint).
+            // After power-on: the guides last talked about what they had handed over (an ornament still to hand
+            // over has its own "!"; the handover then tells what opened, see hand_over()).
             if(g_hint_key < 0 && progress::intro_seen())
             {
                 g_hint_key = progress_key(true);
@@ -3533,6 +3605,20 @@ namespace sb
                         bn::string<48> best("{ Best: ");
 
                         bn::string<40> record = best_record_text(place);
+                        // The box has 208 px for the line. The long form can be wider ("Medium Clear 23.5s by
+                        // Charly"): then the compact one ("Med Clear 23.5s  Charly", at most ~150 px), and only if
+                        // even that is too wide, without the name. SB_TEST_LONG_RECORDS shows the widest one.
+                        constexpr int best_room = 208;
+
+                        if(text_width(best) + text_width(record) > best_room)
+                        {
+                            record = best_record_text(place, true);
+
+                            if(text_width(best) + text_width(record) > best_room)
+                            {
+                                drop_holder_name(record);
+                            }
+                        }
 
                         if(! record.empty())
                         {

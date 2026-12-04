@@ -17,11 +17,11 @@ namespace sb
         "TT.BBBBB..BTBBBBBBB...BBBBBBB.TT",
         "TT...1.....B...4...B..BBBBBBB.TT",
         "TT.o.::::::::::::::::::::3....TT",
-        "TT.....N.......:....N.........TT",
+        "TT.....N.......:..............TT",
         "TT.N....B.T....:........N....TTT",
         "TT.............:.....B......oTTT",
         "TT.........B.:::::.B..........TT",
-        "TTBBBBB####.::BBB::.N.BBBBB...TT",
+        "TTBBBBB####.::BBB::...BBBBB...TT",
         "TTBBBBB#HH#:::BBB:::..BBBBB...TT",
         "TTBBBBB#HH#:::BBB:::..BBBBB...TT",
         "TT..6..#..#::BBBBB::....2.....TT",
@@ -43,28 +43,34 @@ namespace sb
         "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
     };
 
-    // Where the family stands, in reading order. `favourite` is the person who likes this spot
-    // (nullptr = anyone).
+    // Where the family stands, in the order the spots are filled (make_world.py NPC_SPOTS: the most
+    // useful lines first). `favourite` is the person who likes this spot (nullptr = anyone).
     struct world_npc_spot { int x, y; const char* favourite; };
-    constexpr int world_npc_spot_count = 10;
+    constexpr int world_npc_spot_count = 8;
     constexpr world_npc_spot world_npc_spots[world_npc_spot_count] = {
-        { 7, 8, nullptr },
-        { 20, 8, nullptr },
+        { 22, 23, nullptr },
         { 3, 9, nullptr },
+        { 24, 19, nullptr },
         { 24, 9, nullptr },
-        { 20, 12, nullptr },
+        { 7, 8, nullptr },
         { 5, 16, "Ella" },
         { 7, 16, "Alyssa" },
-        { 24, 19, nullptr },
         { 9, 21, "Billy" },
-        { 22, 23, nullptr },
     };
 
     // Things people can stand behind, in map pixels (0..511): x0, x1, top, base (the line on the ground).
     // A person whose feet are above `base` (and below `top`) is drawn behind the object.
     struct world_object { short x0, x1, top, base; };
-    constexpr int world_object_count = 82;
+    constexpr int world_object_count = 92;
     constexpr world_object world_objects[world_object_count] = {
+        { 337, 351, 8, 32 },
+        { 353, 367, 8, 32 },
+        { 449, 463, 8, 32 },
+        { 465, 479, 8, 32 },
+        { 305, 319, 24, 48 },
+        { 321, 335, 24, 48 },
+        { 48, 128, 33, 96 },
+        { 192, 304, 33, 96 },
         { 32, 112, 177, 240 },
         { 352, 432, 177, 240 },
         { 192, 240, 353, 416 },
@@ -81,6 +87,7 @@ namespace sb
         { 337, 351, 150, 176 },
         { 433, 447, 310, 336 },
         { 337, 351, 438, 464 },
+        { 33, 47, 40, 64 },
         { 321, 335, 56, 80 },
         { 161, 175, 136, 160 },
         { 465, 479, 136, 160 },
@@ -88,6 +95,7 @@ namespace sb
         { 433, 447, 248, 272 },
         { 465, 479, 296, 320 },
         { 33, 47, 312, 336 },
+        { 481, 495, 312, 336 },
         { 337, 351, 328, 352 },
         { 465, 479, 344, 368 },
         { 481, 495, 344, 368 },

@@ -53,6 +53,48 @@ namespace sb
             }
         };
 
+        // "{ Best: " and the game's record, in the widest form that fits in max_width pixels: the long form
+        // ("Medium Clear 23.5s by Charly"), then without " by <name>", then the compact form ("Med Clear
+        // 23.5s  Charly"). Empty if the game has no record yet.
+        bn::string<48> best_line(int game_index, int max_width)
+        {
+            bn::string<40> record = best_record_text(game_index);
+            bn::string<48> text;
+
+            if(record.empty())
+            {
+                return text;
+            }
+
+            text = "{ Best: ";
+            text.append(record);
+
+            if(text_width(text) <= max_width)
+            {
+                return text;
+            }
+
+            // Without the name: cut at the last " by ".
+            for(int i = record.size() - 4; i > 0; --i)
+            {
+                if(bn::string_view(record.data() + i, 4) == " by ")
+                {
+                    text = "{ Best: ";
+                    text.append(bn::string_view(record.data(), i));
+                    break;
+                }
+            }
+
+            if(text_width(text) <= max_width)
+            {
+                return text;
+            }
+
+            text = "{ Best: ";
+            text.append(best_record_text(game_index, true));
+            return text;
+        }
+
         panel_map g_map;
         bn::optional<bn::regular_bg_ptr> g_bg;
         bn::optional<bn::regular_bg_map_ptr> g_bg_map;
@@ -462,35 +504,32 @@ namespace sb
         label title, best, start;
         title.set(0, text_y(y + 1), info.title, text_color::BLUE, align::CENTER);
 
-        bn::string<48> best_text;
-        bn::string<40> record = best_record_text(game_index);
+        bn::string<48> best_text = best_line(game_index, (w - 2) * 8);     // (inside the box's border)
+        bool has_record = ! best_text.empty();
 
-        if(! record.empty())
-        {
-            best_text.append("{ Best: ");
-            best_text.append(record);
-        }
-        else
+        if(! has_record)
         {
             best_text.append(info.place);
         }
 
-        best.set(0, text_y(y + 3) - 6, best_text, record.empty() ? text_color::GREEN : text_color::RED, align::CENTER);
+        best.set(0, text_y(y + 3) - 6, best_text, has_record ? text_color::RED : text_color::GREEN, align::CENTER);
 
         howto_text text;
         text.lines = howto;
         text.x = x;
         text.draw();
 
-        // The very first time, read it all: A only works once you have scrolled to the bottom.
+        // The very first time, read it all: A only works once you have scrolled to the bottom (once is
+        // enough: scrolling back up to reread something keeps it unlocked).
         bool must_read = ! howto_seen(game_index);
+        bool can_start = ! must_read;
         update();
         bool result = false;
 
         for(int t = 0; ; ++t)
         {
             text.update_scroll(t);
-            bool can_start = ! must_read || text.at_bottom();
+            can_start = can_start || text.at_bottom();
 
             if(t % 40 == 0)
             {
@@ -611,10 +650,9 @@ namespace sb
         }
     }
 
-    bool game_over(int game_index, int score, const bn::string_view& detail)
+    bool game_over(int game_index, int score, bool record, const bn::string_view& detail)
     {
         SB_LEAK_GUARD("game_over");
-        bool record = submit_score(game_index, score, player_character());
         if(! g_banner_jingle_played)
         {
             play_jingle(record ? bn::music_items::jingle_record : bn::music_items::jingle_over);
@@ -637,14 +675,9 @@ namespace sb
         score_text.append(to_text(score));
         score_label.set(0, text_y(y + 5), score_text, text_color::DARK, align::CENTER);
 
-        bn::string<48> best_text("{ Best: ");
-        bn::string<40> best_record = best_record_text(game_index);
+        bn::string<48> best_text = best_line(game_index, (w - 2) * 8);     // (inside the box's border)
 
-        if(! best_record.empty())
-        {
-            best_text.append(best_record);
-        }
-        else
+        if(best_text.empty())
         {
             best_text = "No record yet";
         }
@@ -723,7 +756,7 @@ namespace sb
 
         if(tier >= progress::TIER_GOLD)
         {
-            return bn::string<48>("All gold! Play for fun.");
+            return bn::string<48>("All gold! Play for fun!");
         }
 
         bn::string<48> text(progress::tier_name(tier + 1));
@@ -760,7 +793,7 @@ namespace sb
         if(tier >= progress::TIER_GOLD)
         {
             _line1.set(0, text_y(Y + 1) - 2, "{ All gold! {", text_color::RED, align::CENTER);
-            _line2.set(0, text_y(Y + 3) - 4, "Play for fun.", text_color::DARK, align::CENTER);
+            _line2.set(0, text_y(Y + 3) - 4, "Play for fun!", text_color::DARK, align::CENTER);
             return;
         }
 

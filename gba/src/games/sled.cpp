@@ -1471,8 +1471,9 @@ namespace
     bool show_results(sled_game& game)
     {
         int hundredths = game.result_hundredths();
-        // The banner first if it earned an ornament (it plays the jingle: the result box then doesn't).
-        bool banner = sb::award_ornament(sb::GAME_SLED, g_course_choice, hundredths) > 0;
+        // The record first, then the ornament: award_ornament() saves the tier and then waits on its banner,
+        // so a power-off during the banner must not lose the record. (The banner plays the jingle: the
+        // result box then doesn't.)
         bool record = sb::submit_extra(SLED_RECORD_SLOT + g_course_choice, SLED_RECORD_BASE - hundredths,
                                        sb::player_character());
 
@@ -1480,6 +1481,8 @@ namespace
         {
             game.save_ghost();      // the new best run becomes the course's ghost
         }
+
+        bool banner = sb::award_ornament(sb::GAME_SLED, g_course_choice, hundredths) > 0;
 
         if(! banner)
         {

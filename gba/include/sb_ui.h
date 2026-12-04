@@ -49,10 +49,11 @@ namespace sb
     // Returns true if the player chose to quit to the map.
     bool game_pause();
 
-    // Records the score, shows the result box (score, best score + name, NEW RECORD!) and asks
-    // "Play again" / "Back to map". `detail` is an optional extra line (e.g. "You won 7-4!").
-    // Returns true to play again.
-    bool game_over(int game, int score, const bn::string_view& detail = "");
+    // Shows the result box (score, best score + name, NEW RECORD! when `record`) and asks "Play again" /
+    // "Back to map". `detail` is an optional extra line (e.g. "You won 7-4!"). Returns true to play again.
+    // The caller records the score first (record = submit_score(...)), then award_ornament(), then this:
+    // the record is saved before the ornament banner waits for a button.
+    bool game_over(int game, int score, bool record, const bn::string_view& detail = "");
 
     // ---- Ornaments (sb_progress.h) ----
 
@@ -67,7 +68,7 @@ namespace sb
     // Hide the game's HUD text first (it would draw over the box). Leaves the UI layer empty.
     void ornament_banner(int game, int tier);
 
-    // "Silver ornament: Win on Medium", or "All gold! Play for fun." when the game is done.
+    // "Silver ornament: Win on Medium", or "All gold! Play for fun!" when the game is done.
     bn::string<48> next_ornament_text(int game);
 
     // The difficulty menu of a game with Easy / Medium / Hard (ornament locks, sb_progress.h): locked levels

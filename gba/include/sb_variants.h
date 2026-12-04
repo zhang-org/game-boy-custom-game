@@ -29,6 +29,7 @@ namespace sb
     {
         FLAPPY_GRAVITY,     // Jingle Flap: how heavy the reindeer feels (gravity, flap and fall speed)
         FLAPPY_SPEEDUP,     // Jingle Flap: how much faster it gets at every "Faster!"
+        FISHING_GOALS,      // Ice Fishing: the ornament goals (sb_progress.cpp; the gift ROM keeps 150/200/250)
         COUNT
     };
 
@@ -44,6 +45,7 @@ namespace sb
     inline constexpr variant_info VARIANTS[] = {
         { "flappy_gravity", "Jingle Flap gravity", { "Normal", "Snappy", "Floaty", nullptr }, 0 },
         { "flappy_speedup", "Jingle Flap speed-ups", { "Normal", "Gentle", "Steep", nullptr }, 0 },
+        { "fishing_goals", "Ice Fishing goals", { "Normal", "Harder", "Hardest", nullptr }, 0 },
     };
 
     static_assert(sizeof(VARIANTS) / sizeof(VARIANTS[0]) == int(variant_id::COUNT),

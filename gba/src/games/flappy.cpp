@@ -14,8 +14,12 @@
 #include "bn_math.h"
 #include "bn_regular_bg_ptr.h"
 #include "bn_sprite_affine_mat_ptr.h"
+#include "bn_sprite_palette_item.h"
 #include "bn_sprite_palettes.h"
 #include "bn_sprite_ptr.h"
+#include "bn_sprite_palette_ptr.h"
+#include "bn_sprite_text_generator.h"
+#include "bn_sprite_tiles_ptr.h"
 #include "bn_string.h"
 #include "bn_string_view.h"
 #include "bn_vector.h"
@@ -51,6 +55,7 @@
 #include "sb_core.h"
 #include "sb_games.h"
 #include "sb_progress.h"
+#include "sb_save.h"
 #include "sb_snow.h"
 #include "sb_text.h"
 #include "sb_ui.h"
@@ -438,6 +443,70 @@ namespace
         return REINDEER_GLIDE;
     }
 
+    // The score: white text with a dark outline. It flies over the dark sky and the white icy clouds alike
+    // (plain white text over a cloud showed only its drop shadow). The outline is the text drawn 4 times in
+    // navy (the white font's shadow colour), 1 px left / right / up / down, behind the white text.
+    constexpr bn::color OUTLINE_COLORS[16] = { bn::color(31, 0, 31), bn::color(5, 5, 7), bn::color(5, 5, 7) };
+    constexpr bn::sprite_palette_item OUTLINE_PALETTE(OUTLINE_COLORS, bn::bpp_mode::BPP_4);
+
+    class outlined_label
+    {
+    public:
+        void set(int x, int y, const bn::string_view& text, sb::text_color color)
+        {
+            _outline.clear();
+            bn::sprite_text_generator& generator = sb::text_generator();
+            generator.set_palette_item(OUTLINE_PALETTE);
+            generator.set_bg_priority(0);
+            generator.set_left_alignment();
+            generator.generate(x - 1, y, text, _outline);
+
+            // The other 3 copies share the first one's tiles: writing the text's tiles is the slow part (it
+            // happens at every point), so this costs about as much as one more label, not three.
+            constexpr int offsets[3][2] = { { 2, 0 }, { 1, -1 }, { 1, 1 } };
+            int generated = _outline.size();
+
+            for(const auto& offset : offsets)
+            {
+                for(int i = 0; i < generated; ++i)
+                {
+                    const bn::sprite_ptr& first = _outline[i];
+                    bn::sprite_ptr copy = bn::sprite_ptr::create(first.x() + offset[0], first.y() + offset[1],
+                                                                 first.shape_size(), first.tiles(), first.palette());
+                    copy.set_bg_priority(0);
+                    _outline.push_back(bn::move(copy));
+                }
+            }
+
+            for(bn::sprite_ptr& sprite : _outline)
+            {
+                sprite.set_z_order(1);      // behind the white text (same bg priority)
+            }
+
+            _text.set(x, y, text, color);
+        }
+
+        void clear()
+        {
+            _outline.clear();
+            _text.clear();
+        }
+
+        void set_visible(bool visible)
+        {
+            for(bn::sprite_ptr& sprite : _outline)
+            {
+                sprite.set_visible(visible);
+            }
+
+            _text.set_visible(visible);
+        }
+
+    private:
+        bn::vector<bn::sprite_ptr, 24> _outline;
+        sb::label _text;
+    };
+
     // Presents falling from the sleigh into a chimney (`col` = which column, they move with it).
     struct present
     {
@@ -458,7 +527,7 @@ namespace
     };
     constexpr sb::controls_page CONTROLS_PAGES[] = {
         { "Fly", FLY_LABELS, "Don't touch the chimneys, the icy clouds or the rooftops!", sb::KEY_A },
-        { "Pause and tour", PAUSE_LABELS, "Every 10 gaps you fly to a new city, and it gets faster.",
+        { "Pause", PAUSE_LABELS, "Every 10 gaps you fly to a new city, and it gets faster.",
           sb::KEY_START },
     };
     enum controls_page_index { PAGE_FLY, PAGE_PAUSE };
@@ -803,7 +872,7 @@ namespace
                 if(_paused.empty())
                 {
                     _paused.set(sb::CONTROLS_SCREEN_X + sb::CONTROLS_SCREEN_W / 2 - 120,
-                                sb::CONTROLS_SCREEN_Y + sb::CONTROLS_SCREEN_H / 2 - 80 - 6, "Paused",
+                                sb::CONTROLS_SCREEN_Y + 7 - 80, "Paused",   // (at the top: the team is in the middle)
                                 sb::text_color::WHITE, sb::align::CENTER);
                 }
             }
@@ -878,7 +947,8 @@ void sb::flappy_run()
 
     snowfall snow(SNOWFLAKES, 2);
     bn::vector<column, COLUMN_COUNT> columns;
-    label score_label, notice_label, hint_label;
+    outlined_label score_label;
+    label notice_label, hint_label;
     goal_box goal_panel;    // "Get ready": the next ornament goal, in a box at the bottom (white text across
                             // the sky ran over the white Gateway Arch)
     label ornament_label;   // the pop-up when the score passes an ornament goal during the run
@@ -1360,8 +1430,11 @@ void sb::flappy_run()
 
         if(quit)
         {
-            // Quit to map mid-run: keep an ornament this run already reached (its pop-up showed), with the
-            // banner, so it's saved and the map hands it over.
+            // Quit to map mid-run: the score so far still counts as a record (saved first, as after a crash),
+            // and an ornament this run already reached (its pop-up showed) is kept, with the banner, so it's
+            // saved and the map hands it over.
+            submit_score(GAME_FLAPPY, state.score, player_character());
+
             if(progress::tier_for_result(GAME_FLAPPY, 0, state.score) > progress::earned_tier(GAME_FLAPPY))
             {
                 score_label.clear();
@@ -1402,10 +1475,13 @@ void sb::flappy_run()
         wait_frames(30);
 
         score_label.clear();  // the result box shows the score (and would sit on top of this label)
-        // Saves the ornament; the banner first if it's new (then game_over() skips its jingle).
+        // The record first, then the ornament: award_ornament() saves the tier and then waits on its banner,
+        // so a power-off during the banner must not lose the record. (The banner plays its jingle, then
+        // game_over() skips its own.)
+        bool record = submit_score(GAME_FLAPPY, state.score, player_character());
         award_ornament(GAME_FLAPPY, 0, state.score);
 
-        if(! game_over(GAME_FLAPPY, state.score))
+        if(! game_over(GAME_FLAPPY, state.score, record))
         {
             break;
         }

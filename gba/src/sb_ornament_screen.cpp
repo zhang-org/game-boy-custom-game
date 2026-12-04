@@ -8,6 +8,7 @@
 #include "bn_sprite_double_size_mode.h"
 #include "bn_sprite_ptr.h"
 #include "bn_string.h"
+#include "bn_utility.h"
 #include "bn_vector.h"
 
 #include "bn_regular_bg_items_ornament_tree.h"
@@ -153,6 +154,16 @@ namespace sb
                 generator.set_left_alignment();
             }
 
+            void set_visible(bool visible)
+            {
+                _text.set_visible(visible);
+
+                for(bn::sprite_ptr& sprite : _gold)
+                {
+                    sprite.set_visible(visible);
+                }
+            }
+
             void clear()
             {
                 _text.clear();
@@ -164,18 +175,141 @@ namespace sb
             bn::vector<bn::sprite_ptr, 16> _gold;
         };
 
+        // The info panel's lines (Butano y of each line's middle). A record takes two lines, "Best by <name>" and
+        // then the record: the widest records ("Med Clear 23.5s", "Hard 99f 99.9s") leave no room on the same
+        // line for "Best:" or the name, and the player should always see their best.
+        constexpr int Y_TITLE = -66, Y_PLACE = -52, Y_TIER = -33, Y_BEST = -20, Y_BEST2 = -7, Y_NOT_PLAYED = -14;
+        constexpr int Y_NEXT = 6, Y_GOAL = 20, Y_GOAL2 = 34, Y_GOLD = 50, Y_PRESENTS = 64;
+
+        enum line_id
+        {
+            LINE_TITLE, LINE_PLACE, LINE_TIER, LINE_BEST, LINE_BEST2, LINE_NEXT, LINE_GOAL, LINE_GOAL2, LINE_GOLD,
+            LINE_PRESENTS, LINE_COUNT
+        };
+
+        // What one line shows (empty text = nothing).
+        struct line_spec
+        {
+            bn::string<40> text;
+            text_color color = text_color::DARK;
+            int y = 0;
+
+            bool operator==(const line_spec& other) const
+            {
+                return text == other.text && color == other.color && y == other.y;
+            }
+        };
+
+        // Writing a line of text costs about a tenth of a frame, so redrawing the whole panel at once when the cursor
+        // moved took more than a frame (a dropped frame). Instead, show() only works out the new page, and update()
+        // draws the lines that changed a few per frame, hidden; once they're all drawn it shows them and drops the
+        // old ones in the same frame, so the panel never looks half drawn. Lines that stay the same (the totals,
+        // often the tier and the next goal) aren't redrawn at all.
         class info_panel
         {
         public:
+            // Lines drawn per frame, on top of the screen's own ~0.15 of a frame.
+            static constexpr int LINES_PER_FRAME = 3;
+
+            info_panel()
+            {
+                for(int i = 0; i < LINE_COUNT; ++i)
+                {
+                    _front[i] = &_lines[0][i];
+                    _back[i] = &_lines[1][i];
+                }
+            }
+
+            // Starts drawing `slot`'s page (update() finishes it).
             void show(int slot)
             {
-                // Lines (Butano y of each line's middle).
-                constexpr int Y_TITLE = -66, Y_PLACE = -52, Y_TIER = -33, Y_BEST = -19, Y_NEXT = 0, Y_GOAL = 14;
-                constexpr int Y_GOAL2 = 28, Y_GOLD = 50, Y_PRESENTS = 64;
-
-                for(panel_line& l : _lines)
+                // Lines drawn for a page that wasn't shown yet are dropped (the cursor moved on).
+                for(int i = 0; i < LINE_COUNT; ++i)
                 {
-                    l.clear();
+                    if(_changed[i])
+                    {
+                        _back[i]->clear();
+                        _changed[i] = false;
+                    }
+                }
+
+                _compose(slot);
+                _next = 0;
+            }
+
+            // Draws and shows a page at once (the first one, while the screen is still faded out).
+            void show_now(int slot)
+            {
+                show(slot);
+                update(LINE_COUNT);
+            }
+
+            // Call once per frame.
+            void update(int budget = LINES_PER_FRAME)
+            {
+                if(_next < 0)
+                {
+                    return;
+                }
+
+                for(; _next < LINE_COUNT && budget > 0; ++_next)
+                {
+                    const line_spec& wanted = _wanted[_next];
+
+                    if(! (wanted == _shown[_next]))
+                    {
+                        _changed[_next] = true;
+
+                        if(! wanted.text.empty())
+                        {
+                            _back[_next]->set(TEXT_X, sy(80) + wanted.y, wanted.text, wanted.color, align::CENTER);
+                            _back[_next]->set_visible(false);
+                            --budget;
+                        }
+                    }
+                }
+
+                if(_next < LINE_COUNT)
+                {
+                    return;
+                }
+
+                for(int i = 0; i < LINE_COUNT; ++i)
+                {
+                    if(_changed[i])
+                    {
+                        _front[i]->clear();
+                        bn::swap(_front[i], _back[i]);
+                        _front[i]->set_visible(true);
+                        _shown[i] = _wanted[i];
+                        _changed[i] = false;
+                    }
+                }
+
+                _next = -1;
+            }
+
+        private:
+            panel_line _lines[2][LINE_COUNT];
+            panel_line* _front[LINE_COUNT];     // the lines on screen
+            panel_line* _back[LINE_COUNT];      // the lines being drawn (hidden)
+            line_spec _shown[LINE_COUNT];
+            line_spec _wanted[LINE_COUNT];
+            bool _changed[LINE_COUNT] = {};
+            int _next = -1;     // the next line update() looks at, or -1 once the page is shown
+
+            void _want(int line, const bn::string_view& text, text_color color, int y)
+            {
+                _wanted[line].text = text;
+                _wanted[line].color = color;
+                _wanted[line].y = y;
+            }
+
+            void _compose(int slot)
+            {
+                for(line_spec& line : _wanted)
+                {
+                    line = line_spec();
                 }
 
                 bn::string<40> goal1, goal2;
@@ -183,13 +317,13 @@ namespace sb
                 if(slot == STAR_SLOT)
                 {
                     int state = star_state();
-                    _lines[0].set(TEXT_X, sy(80) + Y_TITLE, "The Star", text_color::DARK, align::CENTER);
-                    _lines[1].set(TEXT_X, sy(80) + Y_PLACE, "Top of the tree", text_color::BLUE, align::CENTER);
+                    _want(LINE_TITLE, "The Star", text_color::DARK, Y_TITLE);
+                    _want(LINE_PLACE, "Top of the tree", text_color::BLUE, Y_PLACE);
 
                     if(state == 0)
                     {
-                        _lines[2].set(TEXT_X, sy(80) + Y_TIER, "Not yet", text_color::DARK, align::CENTER);
-                        _lines[3].set(TEXT_X, sy(80) + Y_NEXT, "Next: the Star", text_color::GREEN, align::CENTER);
+                        _want(LINE_TIER, "Not yet", text_color::DARK, Y_TIER);
+                        _want(LINE_NEXT, "Next: the Star", text_color::GREEN, Y_NEXT);
                         int to_go = GAME_COUNT - progress::gold_count();
                         goal1 = "Gold on all 7";
                         goal2 = to_text(to_go);
@@ -197,8 +331,8 @@ namespace sb
                     }
                     else if(state == 1)
                     {
-                        _lines[2].set(TEXT_X, sy(80) + Y_TIER, "{ Star {", text_color::YELLOW, align::CENTER);
-                        _lines[3].set(TEXT_X, sy(80) + Y_NEXT, "Next: Golden", text_color::GREEN, align::CENTER);
+                        _want(LINE_TIER, "{ Star {", text_color::YELLOW, Y_TIER);
+                        _want(LINE_NEXT, "Next: Golden", text_color::GREEN, Y_NEXT);
                         int to_find = progress::PRESENT_COUNT - progress::presents_found_count();
                         bn::string<40> find("Find ");
                         find.append(to_text(to_find));
@@ -207,20 +341,20 @@ namespace sb
                     }
                     else
                     {
-                        _lines[2].set(TEXT_X, sy(80) + Y_TIER, "{ Golden Star {", text_color::YELLOW, align::CENTER);
-                        _lines[3].set(TEXT_X, sy(80) + Y_NEXT, "All done!", text_color::GREEN, align::CENTER);
+                        _want(LINE_TIER, "{ Golden Star {", text_color::YELLOW, Y_TIER);
+                        _want(LINE_NEXT, "All done!", text_color::GREEN, Y_NEXT);
                     }
                 }
                 else
                 {
                     const game_info& info = game(slot);
                     int tier = progress::earned_tier(slot);
-                    _lines[0].set(TEXT_X, sy(80) + Y_TITLE, info.title, text_color::DARK, align::CENTER);
-                    _lines[1].set(TEXT_X, sy(80) + Y_PLACE, info.place, text_color::BLUE, align::CENTER);
+                    _want(LINE_TITLE, info.title, text_color::DARK, Y_TITLE);
+                    _want(LINE_PLACE, info.place, text_color::BLUE, Y_PLACE);
 
                     if(tier == progress::TIER_NONE)
                     {
-                        _lines[2].set(TEXT_X, sy(80) + Y_TIER, "No ornament yet", text_color::DARK, align::CENTER);
+                        _want(LINE_TIER, "No ornament yet", text_color::DARK, Y_TIER);
                     }
                     else
                     {
@@ -228,73 +362,71 @@ namespace sb
                         tier_line.append(" ornament");
                         text_color color = tier == progress::TIER_GOLD ? text_color::YELLOW :
                                            tier == progress::TIER_SILVER ? text_color::BLUE : text_color::RED;
-                        _lines[2].set(TEXT_X, sy(80) + Y_TIER, tier_line, color, align::CENTER);
+                        _want(LINE_TIER, tier_line, color, Y_TIER);
                     }
 
-                    // The best result so far, so the player can see how close the next goal is.
+                    // The best result so far, so the player can see how close the next goal is. A compact record is
+                    // "<record>  <name>" (as on the high score list): the name goes on the first line.
                     bn::string<40> best = best_record_text(slot, true);
 
                     if(best.empty())
                     {
-                        _lines[8].set(TEXT_X, sy(80) + Y_BEST, "Not played yet", text_color::DARK, align::CENTER);
+                        _want(LINE_BEST, "Not played yet", text_color::DARK, Y_NOT_PLAYED);
                     }
                     else
                     {
-                        bn::string<48> best_line("Best: ");
-                        best_line.append(best);
+                        bn::string<40> best_by("Best:");
 
-                        if(text_width(best_line) <= TEXT_MAX_W)
+                        for(int c = best.size() - 2; c > 0; --c)
                         {
-                            _lines[8].set(TEXT_X, sy(80) + Y_BEST, best_line, text_color::RED, align::CENTER);
+                            if(best[c] == ' ' && best[c + 1] == ' ')
+                            {
+                                bn::string<40> by("Best by ");
+                                by.append(best.data() + c + 2, best.size() - c - 2);
+
+                                if(text_width(by) <= TEXT_MAX_W)
+                                {
+                                    best_by = by;
+                                }
+
+                                best.resize(c);
+                                break;
+                            }
                         }
-                        else if(text_width(best) <= TEXT_MAX_W)
-                        {
-                            _lines[8].set(TEXT_X, sy(80) + Y_BEST, best, text_color::RED, align::CENTER);
-                        }
+
+                        _want(LINE_BEST, best_by, text_color::DARK, Y_BEST);
+                        _want(LINE_BEST2, best, text_color::RED, Y_BEST2);
                     }
 
                     if(tier < progress::TIER_GOLD)
                     {
                         bn::string<24> next("Next: ");
                         next.append(progress::tier_name(tier + 1));
-                        _lines[3].set(TEXT_X, sy(80) + Y_NEXT, next, text_color::GREEN, align::CENTER);
+                        _want(LINE_NEXT, next, text_color::GREEN, Y_NEXT);
                         wrap(progress::goal_text(slot, tier + 1), goal1, goal2);
                     }
                     else
                     {
-                        _lines[3].set(TEXT_X, sy(80) + Y_NEXT, "Gold! All done", text_color::GREEN, align::CENTER);
+                        _want(LINE_NEXT, "Gold! All done", text_color::GREEN, Y_NEXT);
                     }
                 }
 
-                if(! goal1.empty())
-                {
-                    _lines[4].set(TEXT_X, sy(80) + Y_GOAL, goal1, text_color::DARK, align::CENTER);
-                }
-
-                if(! goal2.empty())
-                {
-                    _lines[5].set(TEXT_X, sy(80) + Y_GOAL2, goal2, text_color::DARK, align::CENTER);
-                }
+                _want(LINE_GOAL, goal1, text_color::DARK, Y_GOAL);
+                _want(LINE_GOAL2, goal2, text_color::DARK, Y_GOAL2);
 
                 bn::string<24> gold("{ Gold ");
                 gold.append(to_text(progress::gold_count()));
                 gold.append("/");
                 gold.append(to_text(GAME_COUNT));
-                _lines[6].set(TEXT_X, sy(80) + Y_GOLD, gold, progress::all_gold() ? text_color::YELLOW : text_color::DARK,
-                              align::CENTER);
+                _want(LINE_GOLD, gold, progress::all_gold() ? text_color::YELLOW : text_color::DARK, Y_GOLD);
 
                 bn::string<24> presents("| Presents ");
                 presents.append(to_text(progress::presents_found_count()));
                 presents.append("/");
                 presents.append(to_text(progress::PRESENT_COUNT));
                 bool all_presents = progress::presents_found_count() >= progress::PRESENT_COUNT;
-                _lines[7].set(TEXT_X, sy(80) + Y_PRESENTS, presents, all_presents ? text_color::YELLOW : text_color::DARK,
-                              align::CENTER);
-
+                _want(LINE_PRESENTS, presents, all_presents ? text_color::YELLOW : text_color::DARK, Y_PRESENTS);
             }
-
-        private:
-            panel_line _lines[9];
         };
 
         // One hanging thing on the tree (an ornament, an empty bauble or the star), shown at 2x.
@@ -434,7 +566,7 @@ namespace sb
             snowfall snow(14, SPRITE_PRIORITY);
             panel(PANEL_X, 0, PANEL_W, 20);
             info_panel info;
-            info.show(selected);
+            info.show_now(selected);
 
             bn::fixed cursor_x = SLOT_X[selected];
             bn::fixed cursor_y = SLOT_Y[selected];
@@ -507,6 +639,7 @@ namespace sb
                 // The tree lights twinkle (faster once every ornament is gold: the tree lights up).
                 tree_palette.set_rotate_count((t / lights_frames) % LIGHTS_COUNT);
                 snow.update();
+                info.update();
 
                 if(first_frame)
                 {

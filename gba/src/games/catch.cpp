@@ -1111,10 +1111,12 @@ namespace
     // The result box: score, deliveries, and the best score at every level. Returns true to play again.
     bool show_results(const catch_game& game)
     {
-        // The banner first if it earned an ornament (it plays the jingle: the result box then doesn't).
-        bool banner = sb::award_ornament(sb::GAME_CATCH, game.level(), game.score()) > 0;
+        // The record first, then the ornament: award_ornament() saves the tier and then waits on its banner,
+        // so a power-off during the banner must not lose the record. (The banner plays the jingle: the
+        // result box then doesn't.)
         bool record = game.score() > 0 &&
                       sb::submit_extra(CATCH_RECORD_SLOT + game.level(), game.score(), sb::player_character());
+        bool banner = sb::award_ornament(sb::GAME_CATCH, game.level(), game.score()) > 0;
 
         if(! banner)
         {
