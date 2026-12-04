@@ -11,10 +11,10 @@ namespace sb
     constexpr const char* world_layout[world_rows] = {
         "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
         "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
-        "TTTT.......T.......TT.BBBBBBB.TT",
-        "TTTBBBBB....BBBBBBB...BBBBBBB.TT",
-        "TT.BBBBBBBB.BBBBBBB.T.BBBBBBB.TT",
-        "TT.BBBBBBBB.BBBBBBB...BBBBBBB.TT",
+        "TTTTTTTTTTTTTTTTTTTTT..BBBBB..TT",
+        "TTTBBBBBTTTTBBBBBBB....BBBBB..TT",
+        "TT.BBBBBBBBTBBBBBBB.T..BBBBB..TT",
+        "TT.BBBBB..BTBBBBBBB...BBBBBBB.TT",
         "TT...1.....B...4...B..BBBBBBB.TT",
         "TT.o.::::::::::::::::::::3....TT",
         "TT.....N.......:....N.........TT",
@@ -31,7 +31,7 @@ namespace sb
         "TT.....:....:::::::...o.N....TTT",
         "TTT....:...B.:::::.B.......B..TT",
         "TT.....5.N...B.:.B...T.........T",
-        "TT...~~~~......:.............TTT",
+        "TT..~~~~~~.....:.............TTT",
         "TT.~o~~o~~~.BBB:.BBB..N.BBBBB.TT",
         "TT.o~~~~~o~.BBB:.BBB....BBBBB.TT",
         "TT.~~~~~~~~.BBB:.BBB....BBBBB.TT",
@@ -63,15 +63,13 @@ namespace sb
     // Things people can stand behind, in map pixels (0..511): x0, x1, top, base (the line on the ground).
     // A person whose feet are above `base` (and below `top`) is drawn behind the object.
     struct world_object { short x0, x1, top, base; };
-    constexpr int world_object_count = 84;
+    constexpr int world_object_count = 82;
     constexpr world_object world_objects[world_object_count] = {
-        { 48, 128, 33, 96 },
-        { 192, 304, 33, 96 },
         { 32, 112, 177, 240 },
-        { 352, 432, 165, 240 },
+        { 352, 432, 177, 240 },
         { 192, 240, 353, 416 },
         { 272, 320, 353, 416 },
-        { 384, 464, 348, 416 },
+        { 384, 464, 355, 416 },
         { 216, 280, 148, 268 },
         { 181, 187, 164, 192 },
         { 309, 315, 164, 192 },
@@ -79,10 +77,10 @@ namespace sb
         { 309, 315, 308, 336 },
         { 101, 107, 276, 304 },
         { 405, 411, 276, 304 },
-        { 130, 142, 134, 160 },
-        { 338, 350, 150, 176 },
-        { 434, 446, 310, 336 },
-        { 338, 350, 438, 464 },
+        { 129, 143, 134, 160 },
+        { 337, 351, 150, 176 },
+        { 433, 447, 310, 336 },
+        { 337, 351, 438, 464 },
         { 321, 335, 56, 80 },
         { 161, 175, 136, 160 },
         { 465, 479, 136, 160 },
