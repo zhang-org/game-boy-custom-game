@@ -1,6 +1,6 @@
 # Snowberry (GBA Christmas game)
 
-A Game Boy Advance collection of six winter mini games starring the family, played on a Miyoo Mini Plus (or any GBA emulator). Everything lives in [gba/](gba/). It's built with [Butano](https://github.com/GValiente/butano) (C++, zlib license), which is included as a git submodule in `gba/butano`.
+A Game Boy Advance Christmas game: seven winter mini games around a snowy town, starring friends and family, played on a Miyoo Mini Plus (or any GBA emulator). Everything lives in [gba/](gba/). It's built with [Butano](https://github.com/GValiente/butano) (C++, zlib license), which is included as a git submodule in `gba/butano`.
 
 ## GBA game setup
 
@@ -35,9 +35,19 @@ cd gba
 ```
 The first build compiles Butano and takes a minute or two; after that it takes a few seconds.
 
-**On the Miyoo Mini Plus (Onion OS):** copy `gba/snowberry.gba` to `Roms/GBA/` on the SD card. High scores are saved in the game's save file (SRAM), so they survive turning it off. If anything looks or sounds off with the default gpSP core, switch the game to the mGBA core (in Onion's game options).
+**On the Miyoo Mini Plus (Onion OS):** copy `gba/snowberry.gba` to `Roms/GBA/` on the SD card. High scores and ornament progress are saved in the game's save file (SRAM), so they survive turning it off. If anything looks or sounds off with the default gpSP core, switch the game to the mGBA core (in Onion's game options).
 
 **Controls:** D-pad walk/move, A action, B back (hold B to run on the map), Start menu/pause, Select music on/off. mGBA keys: X = A, Z = B, Enter = Start, Backspace = Select.
+
+**On the map, A does whatever is in front of you:** enter a game (on its doormat), talk to someone, open the ornament screen (at the big tree), sit on a bench, pet the reindeer, dress a snowman, pick up a golden present, or, with nothing in front of you, throw a snowball.
+
+## How the game works
+- **The big tree needs decorating.** On a new save, Adam and Charly walk over and explain. After that they stand on either side of the tree. A "!" over them means they have something new to say.
+- **One ornament per game, upgraded Bronze → Silver → Gold.** In games with levels, beating Easy gives Bronze, Medium gives Silver and Hard gives Gold. Medium opens after Bronze, Hard after Silver. Jingle Flap goes by score: 25 / 50 / 100. Each game's level menu and how-to page show the next goal.
+- **Adam and Charly hand over each new ornament** when you come back from a game, and it appears on the map tree. **Start > Ornaments** (or A at the tree) shows every game's ornament and its exact next goal.
+- **Gold on all 7** → the star goes on the tree, a group photo and the end credits. You can keep playing afterwards.
+- **Extras:** the frozen pond is slippery (you slide until something stops you), and 5 golden presents are hidden around town. Find them all and the star turns gold.
+- Play as anyone from the character list. If you pick Adam or Charly, the other one does the explaining.
 
 ## Changing the art and music
 - All art is in `gba/graphics/` as indexed BMP files (16 colours for sprites, first palette colour = transparent). Redraw any of them in Aseprite or Usenti, keeping the same size.
@@ -45,12 +55,15 @@ The first build compiles Butano and takes a minute or two; after that it takes a
 - Characters: `gba/graphics/characters/chr_<name>.bmp`, 12 frames of 16x32 (frame order in `gba/include/sb_characters.h`). To change someone's hair, clothes or hat, edit their line in `gba/tools/art/make_characters.py` and run it.
 - Music: songs are written as note text in `gba/tools/music/songs.py`; sound effects are recipes in `gba/tools/music/make_audio.py`. Run `python3 gba/tools/music/make_audio.py` to regenerate `gba/audio/`.
 - The town layout (where things are, what you can walk on) is in `gba/tools/art/make_world.py`. It draws two pictures (the ground and a "top" layer with trees, houses and lamps, so people can walk behind them) and writes `gba/include/sb_world_layout.h`.
-- The horse, reindeer and snow footprints on the map are sprites: `gba/tools/art/make_world_sprites.py`. The opening scene (family photo by the tree) is `gba/tools/art/make_title.py` and `gba/src/scenes.cpp`.
+- The horse, reindeer, snow footprints, ornaments, stars, speech bubbles, golden presents and snowman outfits on the map are sprites: `gba/tools/art/make_world_sprites.py`. All of them share **one** 15-colour palette (the map has no free sprite palettes), and the script refuses a new colour. The opening scene (family photo by the tree) is `gba/tools/art/make_title.py` and `gba/src/scenes.cpp`.
 - **The game's name** (title screen): edit the one line in `gba/tools/art/game_title.txt`, then run `python3 gba/tools/art/make_ui.py` and rebuild. The name inside the ROM file is `ROMTITLE` in `gba/Makefile` (12 capital letters at most).
 - Every mini game keeps its difficulty numbers as named constants at the top of `gba/src/games/<game>.cpp`.
+- **Ornament goals** (what earns Bronze/Silver/Gold in each game) are all in the `GOALS` table in `gba/src/sb_progress.cpp`. Change them there only. The rules and save layout are in [docs/decisions/0005](docs/decisions/0005-ornament-progress.md).
+- **What Adam and Charly say** (intro, handovers, hints) and the townsfolk's lines are in `gba/src/world_map.cpp`.
+- **The end credits** are one table, `credits[]`, at the top of `gba/src/sb_ending.cpp`. The ending art is drawn by `gba/tools/art/make_ending.py`, and the ornament screen's tree by `gba/tools/art/make_ornament_screen.py`.
 
 ## Testing without watching the screen (optional, Mac)
-`gba/tools/harness/` has a headless mGBA test runner that presses buttons from a script and saves screenshots. See the comments in `harness.c` and `build_harness.sh`.
+`gba/tools/harness/` has a headless mGBA test runner that presses buttons from a script and saves screenshots. See the comments in `harness.c` and `build_harness.sh`. `route.py` prints the button presses to walk to any doormat or cell on the town map. Test switches (jump straight into a game, pre-fill ornaments, play the ending, autopilots, resource logging) are listed in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md) §10.
 
 ---
 
