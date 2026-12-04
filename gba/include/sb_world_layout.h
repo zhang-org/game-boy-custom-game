@@ -11,33 +11,33 @@ namespace sb
     constexpr const char* world_layout[world_rows] = {
         "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
         "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
-        "TTTT.......TT......TT.BBBBBBB.TT",
+        "TTTT.......T.......TT.BBBBBBB.TT",
         "TTTBBBBB....BBBBBBB...BBBBBBB.TT",
+        "TT.BBBBBBBB.BBBBBBB.T.BBBBBBB.TT",
         "TT.BBBBBBBB.BBBBBBB...BBBBBBB.TT",
-        "TT.BBBBBBBB.BBBBBBB...BBBBBBB.TT",
-        "TT...1.....B..:4:..B..BBBBBBB.TT",
-        "TT.o.::::::::::::::::::::3:...TT",
-        "TT...:.N..T...:::...N.....:...TT",
-        "TTT..:..B....B:::B...T..N.:.oTTT",
-        "TTT..:......:::::::.......:..TTT",
-        "TT...:.....o::BBB::.o.....:...TT",
-        "TT.BBBBB####::BBB:N....BBBBB..TT",
-        "TT.BBBBB#HH#B:BBB:B....BBBBB..TT",
-        "TT.BBBBB#HH#:::::::....BBBBB..TT",
-        "TT...6..#..#:::::::......2:...TT",
-        "TT..N:.N....:B:::B:.......:...TT",
-        "TT..::::::::::::::::::::::::..TT",
-        "TT....B..:....:P:.....:..B....TT",
-        "TT.....N.:.TB.:::...T.:.N....TTT",
-        "TTT......:....:::.....::::::.TTT",
-        "TT.......5.N..:::..B..........TT",
-        "TT.o...~~~~~..:::...BBB.BBBBB.TT",
-        "TT....~~~~~~~.:::...BBB.BBBBB.TT",
-        "TT...~~~~~~~~~:::...BBB.BBBBB.TT",
-        "TT...~~~~~~~~~:::...N.....7.o.TT",
-        "TT...~~~~~~~~~:::.o....BBB....TT",
-        "TT.....~~~~~..:::......BBB....TT",
-        "TTTT.........TTT.......BBB..TTTT",
+        "TT...1.....B...4...B..BBBBBBB.TT",
+        "TT.o.::::::::::::::::::::3....TT",
+        "TT.....N.......:....N.........TT",
+        "TT.N....B.T....:........N....TTT",
+        "TT.............:.....B......oTTT",
+        "TT.........B.:::::.B..........TT",
+        "TTBBBBB####.::BBB::.N.BBBBB...TT",
+        "TTBBBBB#HH#:::BBB:::..BBBBB...TT",
+        "TTBBBBB#HH#:::BBB:::..BBBBB...TT",
+        "TT..6..#..#::BBBBB::....2.....TT",
+        "TT..:N.N...:NBBBBBN:....:..T..TT",
+        "TT..:::::::::::::::::::::.....TT",
+        "TT....B:...::::P::::.....B....TT",
+        "TT.....:....:::::::...o.N....TTT",
+        "TTT....:...B.:::::.B.......B..TT",
+        "TT.....5.N...B.:.B...T.........T",
+        "TT...~~~~......:.............TTT",
+        "TT.~o~~o~~~.BBB:.BBB..N.BBBBB.TT",
+        "TT.o~~~~~o~.BBB:.BBB....BBBBB.TT",
+        "TT.~~~~~~~~.BBB:.BBB....BBBBB.TT",
+        "TT..~~~~~~...:::::::::::::7...TT",
+        "TT..o.........................TT",
+        "TTTT.........TT......B......T.TT",
         "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
         "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
         "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
@@ -50,56 +50,55 @@ namespace sb
     constexpr world_npc_spot world_npc_spots[world_npc_spot_count] = {
         { 7, 8, nullptr },
         { 20, 8, nullptr },
+        { 3, 9, nullptr },
         { 24, 9, nullptr },
-        { 18, 12, nullptr },
-        { 4, 16, "Ella" },
+        { 20, 12, nullptr },
+        { 5, 16, "Ella" },
         { 7, 16, "Alyssa" },
-        { 7, 19, nullptr },
         { 24, 19, nullptr },
-        { 11, 21, "Billy" },
-        { 20, 25, nullptr },
+        { 9, 21, "Billy" },
+        { 22, 23, nullptr },
     };
 
     // Things people can stand behind, in map pixels (0..511): x0, x1, top, base (the line on the ground).
     // A person whose feet are above `base` (and below `top`) is drawn behind the object.
     struct world_object { short x0, x1, top, base; };
-    constexpr int world_object_count = 78;
+    constexpr int world_object_count = 84;
     constexpr world_object world_objects[world_object_count] = {
         { 48, 128, 33, 96 },
         { 192, 304, 33, 96 },
-        { 48, 128, 177, 240 },
-        { 368, 448, 165, 240 },
-        { 320, 368, 337, 400 },
-        { 384, 464, 332, 400 },
-        { 368, 416, 401, 464 },
-        { 232, 264, 162, 224 },
-        { 213, 219, 132, 160 },
-        { 277, 283, 132, 160 },
-        { 213, 219, 244, 272 },
-        { 277, 283, 244, 272 },
+        { 32, 112, 177, 240 },
+        { 352, 432, 165, 240 },
+        { 192, 240, 353, 416 },
+        { 272, 320, 353, 416 },
+        { 384, 464, 348, 416 },
+        { 216, 280, 148, 268 },
+        { 181, 187, 164, 192 },
+        { 309, 315, 164, 192 },
+        { 181, 187, 308, 336 },
+        { 309, 315, 308, 336 },
         { 101, 107, 276, 304 },
         { 405, 411, 276, 304 },
-        { 194, 206, 294, 320 },
-        { 306, 318, 326, 352 },
         { 130, 142, 134, 160 },
-        { 161, 175, 120, 144 },
-        { 33, 47, 136, 160 },
-        { 337, 351, 136, 160 },
+        { 338, 350, 150, 176 },
+        { 434, 446, 310, 336 },
+        { 338, 350, 438, 464 },
+        { 321, 335, 56, 80 },
+        { 161, 175, 136, 160 },
         { 465, 479, 136, 160 },
-        { 33, 47, 152, 176 },
         { 465, 479, 152, 176 },
-        { 177, 191, 296, 320 },
-        { 321, 335, 296, 320 },
+        { 433, 447, 248, 272 },
         { 465, 479, 296, 320 },
         { 33, 47, 312, 336 },
-        { 465, 479, 312, 336 },
+        { 337, 351, 328, 352 },
+        { 465, 479, 344, 368 },
+        { 481, 495, 344, 368 },
+        { 481, 495, 360, 384 },
         { 33, 47, 440, 464 },
         { 49, 63, 440, 464 },
         { 209, 223, 440, 464 },
         { 225, 239, 440, 464 },
-        { 241, 255, 440, 464 },
         { 449, 463, 440, 464 },
-        { 465, 479, 440, 464 },
         { 33, 47, 456, 480 },
         { 49, 63, 456, 480 },
         { 65, 79, 456, 480 },
@@ -121,6 +120,9 @@ namespace sb
         { 321, 335, 456, 480 },
         { 337, 351, 456, 480 },
         { 353, 367, 456, 480 },
+        { 369, 383, 456, 480 },
+        { 385, 399, 456, 480 },
+        { 401, 415, 456, 480 },
         { 417, 431, 456, 480 },
         { 433, 447, 456, 480 },
         { 449, 463, 456, 480 },
@@ -134,16 +136,45 @@ namespace sb
         { 161, 175, 472, 496 },
         { 177, 191, 472, 496 },
         { 193, 207, 472, 496 },
+        { 241, 255, 472, 496 },
         { 257, 271, 472, 496 },
         { 273, 287, 472, 496 },
         { 289, 303, 472, 496 },
         { 305, 319, 472, 496 },
         { 321, 335, 472, 496 },
-        { 337, 351, 472, 496 },
         { 353, 367, 472, 496 },
+        { 369, 383, 472, 496 },
+        { 385, 399, 472, 496 },
+        { 401, 415, 472, 496 },
         { 417, 431, 472, 496 },
         { 433, 447, 472, 496 },
+        { 465, 479, 472, 496 },
     };
+
+    struct world_cell { int x, y; };     // a map cell (0..31)
+    struct world_point { int x, y; };    // a point in map pixels (0..511, from the top-left)
+
+    // Where the two guides stand beside the Christmas tree, facing south: [0] left of the tree (Adam),
+    // [1] right of the tree (Charly). Both are marked 'N' in world_layout.
+    constexpr world_cell world_guide_spots[2] = { { 12, 16 }, { 18, 16 } };
+    // The cell right in front of the tree: face up here and press A to talk to the tree.
+    constexpr world_cell world_tree_front = { 15, 17 };
+    // Centres of the 7 empty ornament hooks on the tree, in game order (sb_games.h), and of the star.
+    constexpr world_point world_tree_hooks[7] = { { 238, 196 }, { 258, 196 }, { 230, 220 }, { 248, 220 }, { 266, 220 }, { 236, 244 }, { 260, 244 } };
+    constexpr world_point world_tree_star = { 248, 152 };
+
+    // Hidden golden presents: walkable cells off the paths (one is on the ice, reached by sliding).
+    constexpr int world_present_count = 5;
+    constexpr world_cell world_present_spots[world_present_count] = { { 2, 4 }, { 8, 24 }, { 30, 21 }, { 28, 27 }, { 20, 3 } };
+    // Benches and snowmen (blocked 'B' cells; stand next to one and face it).
+    constexpr int world_bench_count = 2;
+    constexpr world_cell world_benches[world_bench_count] = { { 13, 21 }, { 17, 21 } };
+    constexpr int world_snowman_count = 4;
+    constexpr world_cell world_snowmen[world_snowman_count] = { { 8, 9 }, { 21, 10 }, { 27, 20 }, { 21, 28 } };
+
+    // The Frozen Pond's ice, an ellipse in map pixels (centre and radii), for the reflection.
+    struct world_ellipse { int cx, cy, rx, ry; };
+    constexpr world_ellipse world_pond = { 112, 396, 72, 48 };
 }
 
 #endif
