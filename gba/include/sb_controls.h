@@ -91,7 +91,12 @@ namespace sb
         // t starts again at 0 when the page changes.
         virtual controls_state frame(int page, int t) = 0;
 
-        // The pages are closing: put the game back as it was (the page's background is already gone).
+        // The pages are closing: put the game back as it was (the page's background is already gone), and clear
+        // everything the animation made, its text labels too.
+        // Also called, then open() again, each time the pages go on to the next-ornament card (frame() isn't
+        // called there): that wipes the animation so nothing of it shows on the card. Text labels are at BG
+        // priority 0, on top of the card, so one that frame() alone clears would stay. open() / close() must
+        // therefore work several times in a row.
         virtual void close() = 0;
     };
 
@@ -122,7 +127,8 @@ namespace sb
     //     "All done: Gold!" once Gold is earned.
     //   * a mode without ornaments (Endless, Team 3v3...): "Just for fun: high score only" and that mode's best,
     //     from the game's game_info::mode_record (sb_games.h), found by the mode's name, so the name a game
-    //     gives a mode in its sb::game_mode list and in its mode_record must be the same ("Endless").
+    //     gives a mode in its sb::game_mode list and in its mode_record should be the same ("Endless"). If none
+    //     matches and mode_record has exactly one record, the card uses that one.
     // Nothing to do for a game that uses sb::mode_menu(): it calls set_card_mode() when A starts a mode, and
     // game_intro_pages() sets the main mode again when the game starts. A game with a mode choice of its own
     // calls set_card_mode() when a mode starts.

@@ -253,13 +253,14 @@ Adam's rule for every mini game (stage 2 feedback): the how-to is **picture page
   - `game_intro_pages()` sets it back to the main mode when a run starts.
   - `sb::mode_menu()` calls `set_card_mode(game, name, levels == LOCKED)` when A starts a mode.
   - So a game that uses `mode_menu` does nothing extra. A game with a mode choice of its own calls `set_card_mode()` itself.
-  - **The mode's name in your `sb::game_mode` list and in your `mode_record` must be the same string** ("Endless"), or the card shows "no record yet".
+  - **The mode's name in your `sb::game_mode` list and in your `mode_record` should be the same string** ("Endless"). If no record has that name, the card falls back to the game's only record when `mode_record` returns exactly one; with two or more differently named records it shows "no record yet". (Show Jumping's "Cross-country" menu mode with an "Endless" record works through that fallback.)
+  - Known gap: Ping Pong's Training (its own menu in `pingpong.cpp`) doesn't call `set_card_mode()`, so its pause > How to play still shows the main-mode card. Fix it in the next Ping Pong cleanup.
 - **Text in sync:** never write the goal into your own pages. The card reads the goal table, so a new goal shows up by itself. Your last page's tip is free for a rule of the game.
 - **See any game's card without playing:** use the dev ROM, Start > Dev > Debug > Ornament card. Set the tiers first on the Progress page. Log line: `EV howto card <game> next|done|fun <tier or mode>`.
 
 ### How to convert a game's scrolling how-to into picture controls pages
 
-Worked example: **Gift Tower** (`src/games/catch.cpp`). It works the same way for every game. Jingle Flap (`flappy_controls` in `flappy.cpp`) is the simplest finished example, and Ping Pong (`pingpong_controls`) is the biggest. Read one of them first.
+Worked example: **a sketch for Gift Tower** (`src/games/catch.cpp`). The page data is real-looking, but the animation code below calls helpers that **don't exist** (`catch_controls`, `set_hud_visible`, `place_bg_for_page`, `act_catch`...): they stand for whatever your game has. It works the same way for every game. Jingle Flap (`flappy_controls` in `flappy.cpp`) is the simplest finished example, and Ping Pong (`pingpong_controls`) is the biggest. Read one of them first.
 
 **1. Write the pages** (constexpr, near the top of your game file). Each page has:
 - a title (one or two words);
@@ -293,7 +294,11 @@ enum { PAGE_CATCH, PAGE_DELIVER, PAGE_PAUSE };
   - Move your backgrounds so the right part of the game shows through the hole: `bg.set_position(8 + CONTROLS_SCREEN_X - crop_x, 48 + CONTROLS_SCREEN_Y - crop_y)` for a 256x256 bg normally at (8, 48).
   - Place your sprites with `x = CONTROLS_SCREEN_X + lx - 120`, `y = CONTROLS_SCREEN_Y + ly - 80` (lx/ly inside the 72x56 screen).
   - Return what is pressed: `{ sb::KEY_A, 0 }`, or `dpad = -1 / 1` for left / right. `t` restarts at 0 on every page.
-- `close()`: delete your sprites, then put the game back exactly as it was (HUD, priorities, positions).
+- `close()`: delete your sprites, then put the game back exactly as it was (HUD, priorities, positions). **Also clear every text label your animation made** (`sb::label::clear()`).
+- **Labels and the card.** Your sprites sit at BG priority 2/3, under the page, but text labels (`sb::label`, "Paused", "+1") are at priority 0 and draw on top of everything. `frame()` stops being called while the card shows, so a label your animation only clears inside `frame()` would stay on the card. To stop that, `controls_pages()` calls **`close()` then `open()`** (with no frame drawn in between) each time it goes from your pages to the card. So:
+  - `close()` must leave nothing of the animation on screen, labels included;
+  - `open()` / `close()` must work more than once in a row (open, close, open, close);
+  - the page's background is already gone during that `close()` and is made again after `open()`, the same as at the start and end of the pages. That's why Jingle Flap can take its sky background back in `close()` and free it again in `open()` within the 4-background limit.
 
 ```cpp
 class catch_controls : public sb::controls_animation
@@ -344,6 +349,7 @@ set_controls_pages({}, nullptr);        // when the game ends: the pause menu fo
 
 **6. Test it** (dev ROM, harness):
 - **The first-time pages:** `./build.sh dev -u "-DSB_TEST_GAME=<id> -DSB_TEST_ORNAMENTS=<7 digits>"` with a new save. The pages show at once; `tap LEFT` goes to the card (pages wrap), then `shot`.
+- **Leftover labels:** reach the card both ways, with A through all the pages (`tap A`, `wait 80`, ... then `shot`) and with Left from page 1 after its animation has run a while. Nothing of the animation may show on the card, especially text such as "Paused" or "+1".
 - **The pause path:** `tap START`, `tap A` into the round, `tap START`, `tap DOWN`, `tap A` (How to play), `tap LEFT`.
 - **Every tier:** Debug > Ornament card.
 - **The tour:** it must still pass (`SCENARIO=tour`, `waitlog dev tour done`).

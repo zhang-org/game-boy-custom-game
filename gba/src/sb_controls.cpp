@@ -82,16 +82,20 @@ namespace sb
             const char* title = "";             // the title bar
             int tier = 0;                       // NEXT: the next tier; DONE: Gold
             bn::string<32> heading;             // red: "Next: Silver", "All done: Gold!", "Just for fun:"
-            bn::string<48> text;                // dark, wrapped: the goal, or "high score only"
+            const char* text = "";              // dark, wrapped: the goal (progress::goal_text()), or "high score only"
             bn::string<48> best;                // dark, wrapped: "Best: 34 by Adam"
             const char* tip = "";               // blue, wrapped
         };
 
-        // The record of a mode without ornaments, from the game's mode_record (sb_games.h), by the mode's name.
+        // The record of a mode without ornaments, from the game's mode_record (sb_games.h), by the mode's name. If
+        // no record has that name and the game has only one record, it's that one: a game with a single extra mode
+        // may name it differently in its menu ("Cross-country") and on the High scores screen ("Endless").
         bn::string<40> mode_best(int game_id, const char* mode_name)
         {
             const game_info& info = game(game_id);
             bn::string<40> text;
+            bn::string<40> only;
+            int records = 0;
 
             if(info.mode_record && mode_name)
             {
@@ -107,10 +111,19 @@ namespace sb
 
                     if(name && bn::string_view(name) == bn::string_view(mode_name))
                     {
-                        text = record;
-                        break;
+                        return record;
+                    }
+
+                    if(++records == 1)
+                    {
+                        only = record;
                     }
                 }
+            }
+
+            if(records == 1)
+            {
+                text = only;
             }
 
             return text;
@@ -356,12 +369,32 @@ namespace sb
                 // colour, the others empty), the heading, the goal, the best record, a line and the tip.
                 bool has_row = card.kind != card_info::FUN;
                 int heading_lines = wrap(card.heading.c_str(), TIP_WIDTH).size();
-                int text_lines = wrap(card.text.c_str(), TIP_WIDTH).size();
+                int text_lines = wrap(card.text, TIP_WIDTH).size();
                 int best_lines = card.best.empty() ? 0 : wrap(card.best.c_str(), TIP_WIDTH).size();
                 int tip_lines = wrap(card.tip, TIP_WIDTH).size();
-                int height = (has_row ? 22 : 0) + (heading_lines + text_lines) * LABEL_STEP +
-                             (best_lines ? 2 + best_lines * 12 : 0) + 4 + tip_lines * 13;
-                int y = LABELS_TOP + bn::max(0, (PANEL_BOTTOM - LABELS_TOP - height) / 2);
+                auto height = [&]{
+                    return (has_row ? 22 : 0) + (heading_lines + text_lines) * LABEL_STEP +
+                           (best_lines ? 2 + best_lines * 12 : 0) + 4 + tip_lines * 13;
+                };
+
+                // A long goal text (sb_progress.cpp's GOALS: keep them to ~26 characters) mustn't run off the
+                // panel: the best record goes first, then the tip, then the row.
+                if(height() > PANEL_BOTTOM - LABELS_TOP)
+                {
+                    best_lines = 0;
+                }
+
+                if(height() > PANEL_BOTTOM - LABELS_TOP)
+                {
+                    tip_lines = 0;
+                }
+
+                if(height() > PANEL_BOTTOM - LABELS_TOP)
+                {
+                    has_row = false;
+                }
+
+                int y = LABELS_TOP + bn::max(0, (PANEL_BOTTOM - LABELS_TOP - height()) / 2);
 
                 if(has_row)
                 {
@@ -382,14 +415,17 @@ namespace sb
                 }
 
                 y = centred(card.heading.c_str(), text_color::RED, y, LABEL_STEP);
-                y = centred(card.text.c_str(), text_color::DARK, y, LABEL_STEP);
+                y = centred(card.text, text_color::DARK, y, LABEL_STEP);
 
                 if(best_lines)
                 {
                     y = centred(card.best.c_str(), text_color::DARK, y + 2, 12);
                 }
 
-                divider_and_tip(y, card.tip);
+                if(tip_lines)
+                {
+                    divider_and_tip(y, card.tip);
+                }
             }
 
             // The card's animation: a sparkle twinkles on the ornament now and then (all the time once it's
@@ -548,6 +584,7 @@ namespace sb
         int count = pages.size() + (has_card ? 1 : 0);
         int page = 0;
         bool on_card = false;
+        bool animated = false;          // frame() has drawn something since the last open()
         bool result = false;
         bool redraw = true;
         page_view view;
@@ -573,6 +610,20 @@ namespace sb
                     // background at a time: the old one goes before the new one is made (BG memory).
                     on_card = card;
                     frame.reset();
+
+                    if(card && animated)
+                    {
+                        // The game's animation stops while the card shows, so whatever it left on screen would
+                        // stay: its sprites are under the card (BG priority 2/3), but its text labels ("Paused",
+                        // "+1") are at priority 0, on top of it. close() then open() wipes the animation clean,
+                        // with the same rules as at the start and end of the pages: the page's background is
+                        // gone during close() (a game may take a background back there, Jingle Flap's sky) and
+                        // made again after open() (which frees it again). Nothing is drawn in between: no update.
+                        animation.close();
+                        animation.open();
+                        animated = false;
+                    }
+
                     frame = (card ? bn::regular_bg_items::controls_card : bn::regular_bg_items::controls_frame)
                                 .create_bg(8, 48);
                     frame->set_priority(1);
@@ -596,6 +647,7 @@ namespace sb
             else
             {
                 view.press(animation.frame(page, t));
+                animated = true;
             }
 
             if(t == 0 && is_faded())
