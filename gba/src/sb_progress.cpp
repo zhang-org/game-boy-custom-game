@@ -68,11 +68,13 @@ namespace sb::progress
             // (course length / cruise speed); this leaves room for a couple of crashes or a missed gate (+2 s).
             { goal_kind::AT_MOST, { 4200, 4500, 4800 },
               { "Easy in 42s or less", "Medium in 45s or less", "Hard in 48s or less" } },
-            // GAME_CATCH: score at a level. PLACEHOLDER (team G): today's numbers, for ~75 / 60 / 60 s rounds.
-            { goal_kind::AT_LEAST, { 600, 500, 450 },
-              { "600 points on Easy", "500 points on Medium", "450 points on Hard" } },
-            // GAME_FISHING: score at any level, like Jingle Flap (the new game has no levels). PLACEHOLDER (team F).
-            { goal_kind::SCORE, { 150, 300, 500 }, { "Score 150", "Score 300", "Score 500" } },
+            // GAME_CATCH: score at a level. Team G's proposal (PR #62, bot pass rates 16/16, 11-13/16, 2-6/16);
+            // set for the checkpoint preview, to check in Adam's playtest.
+            { goal_kind::AT_LEAST, { 800, 1000, 1200 },
+              { "800 points on Easy", "1000 points on Medium", "1200 points on Hard" } },
+            // GAME_FISHING: score at any level, like Jingle Flap (the new game has no levels). Team F's proposal
+            // (PR #68): 450 is the best score without Old Frostjaw, so Gold means landing him. Checkpoint preview.
+            { goal_kind::SCORE, { 150, 400, 850 }, { "Score 150", "Score 400", "Score 850" } },
             // GAME_HORSE (format "Course", the default): faults of a finished round
             { goal_kind::AT_MOST, { 4, 0, 0 },
               { "Easy, 4 faults or less", "Clear round on Medium", "Clear round on Hard" } },
@@ -491,8 +493,8 @@ namespace sb::progress
         check(goal_by_score(GAME_FISHING) && goal_by_score(GAME_FLAPPY) && ! goal_by_score(GAME_CATCH) &&
               ! goal_by_score(GAME_COUNT), "goal_by_score: flappy and fishing only");
         check(tier_for_result(GAME_FISHING, 0, 149) == 0 && tier_for_result(GAME_FISHING, 0, 150) == TIER_BRONZE &&
-              tier_for_result(GAME_FISHING, 0, 300) == TIER_SILVER && tier_for_result(GAME_FISHING, 0, 500) == TIER_GOLD &&
-              tier_for_result(GAME_FISHING, 2, 150) == TIER_BRONZE, "tier_for_result: fishing 149/150/300/500, any level");
+              tier_for_result(GAME_FISHING, 0, 400) == TIER_SILVER && tier_for_result(GAME_FISHING, 0, 850) == TIER_GOLD &&
+              tier_for_result(GAME_FISHING, 2, 150) == TIER_BRONZE, "tier_for_result: fishing 149/150/400/850, any level");
 
         // Fishing / Catch / Snowball
         check(report_result(GAME_FISHING, 2, 1000) == TIER_GOLD, "fishing 1000 -> gold");
@@ -504,7 +506,7 @@ namespace sb::progress
         check(tier_for_result(GAME_FLAPPY, 0, 24) == 0 && tier_for_result(GAME_FLAPPY, 0, 25) == TIER_BRONZE &&
               tier_for_result(GAME_FLAPPY, 0, 50) == TIER_SILVER && tier_for_result(GAME_FLAPPY, 0, 100) == TIER_GOLD,
               "tier_for_result: flappy 24/25/50/100");
-        check(tier_for_result(GAME_CATCH, 0, 600) == TIER_BRONZE && tier_for_result(GAME_CATCH, 1, 499) == 0 &&
+        check(tier_for_result(GAME_CATCH, 0, 800) == TIER_BRONZE && tier_for_result(GAME_CATCH, 1, 999) == 0 &&
               earned_tier(GAME_CATCH) == 0, "tier_for_result: catch levels, nothing saved");
         check(tier_for_result(GAME_SLED, 2, 4800) == TIER_GOLD && tier_for_result(GAME_SLED, 2, 4801) == 0,
               "tier_for_result: sled at most");
@@ -516,7 +518,7 @@ namespace sb::progress
         check(same(goal_text(GAME_FLAPPY, TIER_SILVER), "Reach 50"), "goal text");
         check(same(next_goal_text(GAME_FLAPPY), "All gold!"), "next goal: all gold");
         check(same(next_goal_text(GAME_PINGPONG), "Gold: Win on Hard"), "next goal: pingpong");
-        check(same(next_goal_text(GAME_CATCH), "Bronze: 600 points on Easy"), "next goal: catch");
+        check(same(next_goal_text(GAME_CATCH), "Bronze: 800 points on Easy"), "next goal: catch");
         BN_LOG("PROGRESS next goals: ", next_goal_text(GAME_SLED), " | ", next_goal_text(GAME_HORSE));
 
         // Gold count
