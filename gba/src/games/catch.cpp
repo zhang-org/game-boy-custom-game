@@ -29,6 +29,7 @@
 #include "bn_keypad.h"
 #include "bn_log.h"
 #include "bn_math.h"
+#include "bn_optional.h"
 #include "bn_regular_bg_ptr.h"
 #include "bn_sprite_ptr.h"
 #include "bn_string.h"
@@ -45,6 +46,7 @@
 
 #include "sb_audio.h"
 #include "sb_characters.h"
+#include "sb_controls.h"
 #include "sb_core.h"
 #include "sb_devlog.h"
 #include "sb_games.h"
@@ -474,6 +476,83 @@ namespace
             _time_popup.set_visible(visible);
         }
 
+        // ---- The how-to pages (catch_controls below) act the game out with their own sprites in the Miyoo's
+        // screen. While they're open, this scene hides (its sprites sit at BG priority 1, over the page), and it
+        // comes back exactly as it was, mid-round too. The HUD is the caller's (catch_run hides it to pause).
+        void hide_for_pages()
+        {
+            if(_hidden_for_pages)
+            {
+                return;
+            }
+
+            _hidden_for_pages = true;
+            _pages_visible = 0;
+            _pages_stack_visible = 0;
+            bn::sprite_ptr* singles[] = { &_sleigh, &_cart, &_cart_shadow, &_bar, &_player };
+            int bit = 0;
+
+            for(bn::sprite_ptr* sprite : singles)
+            {
+                _pages_visible |= sprite->visible() ? 1u << bit : 0u;
+                sprite->set_visible(false);
+                ++bit;
+            }
+
+            for(item& it : _items)
+            {
+                _pages_visible |= it.sprite.visible() ? 1u << bit : 0u;
+                it.sprite.set_visible(false);
+                ++bit;
+            }
+
+            for(int i = 0; i < _stack.size(); ++i)
+            {
+                _pages_stack_visible |= _stack[i].sprite.visible() ? 1u << i : 0u;
+                _stack[i].sprite.set_visible(false);
+            }
+
+            _snow.set_visible(false);
+        }
+
+        void show_after_pages()
+        {
+            if(! _hidden_for_pages)
+            {
+                return;
+            }
+
+            _hidden_for_pages = false;
+            bn::sprite_ptr* singles[] = { &_sleigh, &_cart, &_cart_shadow, &_bar, &_player };
+            int bit = 0;
+
+            for(bn::sprite_ptr* sprite : singles)
+            {
+                sprite->set_visible(_pages_visible & (1u << bit));
+                ++bit;
+            }
+
+            for(item& it : _items)
+            {
+                it.sprite.set_visible(_pages_visible & (1u << bit));
+                ++bit;
+            }
+
+            for(int i = 0; i < _stack.size(); ++i)
+            {
+                _stack[i].sprite.set_visible(_pages_stack_visible & (1u << i));
+            }
+
+            _snow.set_visible(true);
+            _bg.set_position(0, 0);
+        }
+
+        // The street behind the pages' little scene (moved so the right part shows through the Miyoo's screen).
+        void place_bg_for_pages(int x, int y)
+        {
+            _bg.set_position(x, y);
+        }
+
         void clear_hud()
         {
             _score_label.clear();
@@ -500,6 +579,10 @@ namespace
         sb::label _score_label, _time_label, _stack_label, _popup, _hint, _prompt, _time_popup;
         bool _shown_prompt = false;
         bool _leave_after_delivery = false;
+        bool _hidden_for_pages = false;
+        unsigned _pages_visible = 0;        // which sprites were showing when the pages opened (see hide_for_pages)
+        unsigned _pages_stack_visible = 0;
+        static_assert(5 + ITEM_COUNT <= 32, "hide_for_pages: one bit per sprite");
 #ifdef CATCH_AUTOPILOT_LAG
         mutable int _autopilot_dir = 0;
 #endif
@@ -1696,6 +1779,612 @@ namespace
         }
     };
 
+    // ============================================================================ how to play
+    // The controls pages (sb_controls.h), the first time and under "How to play" in the pause menu, then the
+    // shared next-ornament card. The Miyoo's screen shows a close-up of the street with you acting out each page.
+    // TEXT IN SYNC: these pages are the only how-to text. When the rules or numbers change, change them here (the
+    // static_asserts below stop the build when a number the text quotes changes). The goals are on the card.
+    constexpr sb::controls_label CATCH_LABELS[] = {
+        { sb::KEY_DPAD, "", "Walk" }, { 0, "", "Catch presents" }, { 0, "", "on your stack" },
+    };
+    constexpr sb::controls_label DELIVER_LABELS[] = {
+        { sb::KEY_A, "A", "Deliver at" }, { 0, "", "the sleigh" },
+    };
+    constexpr sb::controls_label WOBBLE_LABELS[] = {
+        { sb::KEY_DPAD, "", "Moving tips" }, { 0, "", "the stack" }, { sb::KEY_B, "B", "Hold: walk" },
+        { 0, "", "gently" },
+    };
+    constexpr sb::controls_label COAL_LABELS[] = {
+        { sb::KEY_DPAD, "", "Dodge coal!" },
+    };
+    constexpr sb::controls_label TIME_LABELS[] = {
+        { sb::KEY_START, "Start", "Pause" }, { 0, "", "How to play" },
+    };
+    constexpr sb::controls_page CONTROLS_PAGES[] = {
+        { "Catch", CATCH_LABELS, "Present 10, big 25, golden 100. Catch them on top!", sb::KEY_DPAD },
+        { "Deliver", DELIVER_LABELS, "Taller = more: 3 x2, 5 x3, 7 x4, 9 x5. Go before its bar runs out!",
+          sb::KEY_A },
+        { "Wobble", WOBBLE_LABELS, "Step under the lean. Lean too far and the top falls off!",
+          sb::KEY_DPAD | sb::KEY_B },
+        { "Coal", COAL_LABELS, "Coal knocks your whole stack over and costs time. Storm coal bounces!",
+          sb::KEY_DPAD },
+        { "Time", TIME_LABELS, "Each delivery wins a little time back, a clock present more!",
+          sb::KEY_START },
+    };
+    enum controls_page_index { PAGE_CATCH, PAGE_DELIVER, PAGE_WOBBLE, PAGE_COAL, PAGE_TIME };
+
+    // The numbers the pages quote. If one of these fails, change the page text above, then the number here.
+    static_assert(POINTS_SMALL == 10 && POINTS_BIG == 25 && POINTS_GOLD == 100, "Catch page: present points");
+    static_assert(DELIVERY_BONUS_SECONDS[1] <= 1 && DELIVERY_BONUS_SECONDS[2] <= 1, "Time page: 'a little time'");
+
+    class catch_controls : public sb::controls_animation
+    {
+
+    public:
+        explicit catch_controls(catch_game& game) :
+            _game(game)
+        {
+        }
+
+        void open() override
+        {
+            _game.hide_for_pages();
+            const bn::sprite_item& player = sb::character_sprite(sb::player_character());
+            _player = player.create_sprite(0, 0, sb::FRAME_DOWN);
+            _player->set_z_order(Z_PLAYER);
+            _cart = bn::sprite_items::catch_parked.create_sprite(0, 0, PARKED_FRAME_IDLE);
+            _cart->set_z_order(Z_BACK);
+            _shadow = bn::sprite_items::catch_parked.create_sprite(0, 0, PARKED_FRAME_SHADOW);
+            _shadow->set_z_order(Z_SHADOW);
+            _bar = bn::sprite_items::catch_bar.create_sprite(0, 0);
+            _bar->set_z_order(Z_BACK);
+
+            for(int i = 0; i < SHOW_STACK; ++i)
+            {
+                _gifts.push_back(bn::sprite_items::catch_items.create_sprite(0, 0));
+                _gifts.back().set_z_order(Z_STACK);
+            }
+
+            for(int i = 0; i < SHOW_ITEMS; ++i)
+            {
+                _items.push_back(bn::sprite_items::catch_items.create_sprite(0, 0));
+                _items.back().set_z_order(Z_BACK);
+            }
+
+            // Under the page (BG priority 1), over the street (3). The z orders are the game's own, so the only
+            // new sort layers are these few at priority 3 (Butano has 16 in all).
+            for(bn::sprite_ptr* sprite : all())
+            {
+                sprite->set_bg_priority(3);
+                sprite->set_visible(false);
+            }
+        }
+
+        sb::controls_state frame(int page, int t) override
+        {
+            for(bn::sprite_ptr* sprite : all())
+            {
+                sprite->set_visible(false);
+            }
+
+            if(page != _page)
+            {
+                // Labels only belong to the page that made them.
+                _page = page;
+                _label.clear();
+                _label2.clear();
+            }
+
+            switch(page)
+            {
+            case PAGE_CATCH:
+                return act_catch(t);
+            case PAGE_DELIVER:
+                return act_deliver(t);
+            case PAGE_WOBBLE:
+                return act_wobble(t);
+            case PAGE_COAL:
+                return act_coal(t);
+            default:
+                return act_time(t);
+            }
+        }
+
+        void close() override
+        {
+            _player.reset();
+            _cart.reset();
+            _shadow.reset();
+            _bar.reset();
+            _gifts.clear();
+            _items.clear();
+            _label.clear();
+            _label2.clear();
+            _page = -1;
+            _game.show_after_pages();
+        }
+
+    private:
+        static constexpr int SHOW_STACK = 3;        // the most presents a page stacks (more don't fit the screen)
+        static constexpr int SHOW_ITEMS = 3;        // falling / tumbling things at once
+        static constexpr int WIN_W = sb::CONTROLS_SCREEN_W;
+        static constexpr int WIN_H = sb::CONTROLS_SCREEN_H;
+        static constexpr int STREET_Y = 46;         // the game's y in the middle of the Miyoo's screen: you, feet down
+        static constexpr int DROP_START_Y = -10;    // where a present starts falling (above the Miyoo's screen)
+
+        catch_game& _game;
+        bn::optional<bn::sprite_ptr> _player, _cart, _shadow, _bar;
+        bn::vector<bn::sprite_ptr, SHOW_STACK> _gifts;
+        bn::vector<bn::sprite_ptr, SHOW_ITEMS> _items;
+        sb::label _label, _label2;
+        int _page = -1;
+        int _dx = 0, _dy = 0;       // game position -> position in the Miyoo's screen
+
+        bn::vector<bn::sprite_ptr*, 16> all()
+        {
+            bn::vector<bn::sprite_ptr*, 16> list;
+            bn::optional<bn::sprite_ptr>* singles[] = { &_player, &_cart, &_shadow, &_bar };
+
+            for(bn::optional<bn::sprite_ptr>* sprite : singles)
+            {
+                if(*sprite)
+                {
+                    list.push_back(&**sprite);
+                }
+            }
+
+            for(bn::sprite_ptr& sprite : _gifts)
+            {
+                list.push_back(&sprite);
+            }
+
+            for(bn::sprite_ptr& sprite : _items)
+            {
+                list.push_back(&sprite);
+            }
+
+            return list;
+        }
+
+        // The Miyoo's screen shows the street around game position (cx, cy), scrolled to fit.
+        void look_at(int cx, int cy = STREET_Y)
+        {
+            _dx = sb::CONTROLS_SCREEN_X - (cx - WIN_W / 2 + 120);
+            _dy = sb::CONTROLS_SCREEN_Y - (cy - WIN_H / 2 + 80);
+            _game.place_bg_for_pages(_dx, _dy);
+        }
+
+        void put(bn::sprite_ptr& sprite, bn::fixed x, bn::fixed y)
+        {
+            sprite.set_position(x + _dx, y + _dy);
+            sprite.set_visible(true);
+        }
+
+        // A text label at game position (x, y), kept inside the Miyoo's screen (labels draw over the page).
+        void say(sb::label& label, bool show, int x, int y, const bn::string_view& text, sb::text_color color)
+        {
+            if(! show)
+            {
+                label.clear();
+                return;
+            }
+
+            if(label.empty())
+            {
+                int half = sb::text_width(text) / 2 + 2;
+                int left = sb::CONTROLS_SCREEN_X - 120 + half;
+                int right = sb::CONTROLS_SCREEN_X + WIN_W - 120 - half;
+                label.set(bn::max(left, bn::min(right, x + _dx)), y + _dy, text, color, sb::align::CENTER);
+            }
+        }
+
+        // Smooth walk from x0 (until t0) to x1 (from t1).
+        static bn::fixed walk(int t, int t0, int t1, int x0, int x1)
+        {
+            if(t <= t0)
+            {
+                return x0;
+            }
+
+            if(t >= t1)
+            {
+                return x1;
+            }
+
+            int k = (t - t0) * 1000 / (t1 - t0);
+            int ease = k * k / 1000 * (3000 - 2 * k) / 1000;    // smoothstep, 0..1000
+            return x0 + bn::fixed(x1 - x0) * ease / 1000;
+        }
+
+        // A sway: sin of (k / period) turns, -1..1 (bn::sin wants an angle within one turn).
+        static bn::fixed wave(int k, int period)
+        {
+            return bn::sin(bn::fixed(k % period) / period);
+        }
+
+        static int walk_dir(int t, int t0, int t1, int x0, int x1)
+        {
+            return t > t0 && t < t1 ? (x1 > x0 ? 1 : -1) : 0;
+        }
+
+        // The game's catch height: an item is caught when its centre reaches this, on a stack of n small presents.
+        static int catch_y(int n)
+        {
+            return (n == 0 ? STACK_BASE_Y + 2 : STACK_BASE_Y - GIFT_STEP_SMALL * (n - 1) - 2) - 6;
+        }
+
+        // You (arms up with a stack, walking frames without), at x.
+        void place_player(bn::fixed x, int n, int dir, int t, bool blink = false)
+        {
+            int frame = n > 0 ? sb::FRAME_CHEER : sb::FRAME_DOWN;
+            int step = (t / 5) % 4;
+
+            if(dir != 0 && n == 0)
+            {
+                frame = step == 1 ? sb::FRAME_SIDE_WALK_A : step == 3 ? sb::FRAME_SIDE_WALK_B : sb::FRAME_SIDE;
+            }
+
+            _player->set_tiles(sb::character_sprite(sb::player_character()).tiles_item(), frame);
+            _player->set_horizontal_flip(dir < 0 && n == 0);
+            put(*_player, x, PLAYER_Y + (dir != 0 && (t / 5) % 2 ? 1 : 0));
+            _player->set_visible(! blink || (t / 3) % 2 == 0);
+        }
+
+        // A stack of n small presents over x, the top `lean` px to the side (the same curve as the game).
+        void place_stack(bn::fixed x, int n, bn::fixed lean)
+        {
+            for(int i = 0; i < n && i < _gifts.size(); ++i)
+            {
+                int rel = (i + 1) * 1000 / n;
+                int bend = rel * rel / 1000;
+                _gifts[i].set_tiles(bn::sprite_items::catch_items.tiles_item(), ITEM_FRAME_SMALL + (i * 2) % 3);
+                put(_gifts[i], x + lean * bend / 1000, STACK_BASE_Y - GIFT_STEP_SMALL * i);
+            }
+        }
+
+        void place_item(int index, int frame, bn::fixed x, bn::fixed y)
+        {
+            _items[index].set_tiles(bn::sprite_items::catch_items.tiles_item(), frame);
+            put(_items[index], x, y);
+        }
+
+        // Something knocked off: flies up and away, then lies in the snow (dt frames after it started).
+        void place_tumble(int index, int frame, int x0, int y0, bn::fixed vx, bn::fixed vy, int dt)
+        {
+            bn::fixed y = y0 + vy * dt + bn::fixed(dt * dt) / 16;      // gravity 1/8 a frame, as in the game
+
+            if(y > GROUND_Y)
+            {
+                y = GROUND_Y;
+            }
+
+            place_item(index, frame, x0 + vx * dt, y);
+        }
+
+        // ---- Catch: walk under three presents, one after the other, and stack them up.
+        sb::controls_state act_catch(int t)
+        {
+            constexpr int PERIOD = 290;
+            constexpr int DROP_X[3] = { 14, -14, 6 };
+            constexpr int LAND_T[3] = { 60, 130, 200 };      // when each one lands on the stack
+            constexpr int WALK_T[3] = { 18, 86, 156 };       // when you start walking under it
+            constexpr bn::fixed FALL = 0.8;
+            t %= PERIOD;
+            look_at(0);
+            sb::controls_state state;
+            int x_from = -18;
+            bn::fixed x = x_from;
+            int n = 0;
+            int dir = 0;
+
+            for(int k = 0; k < 3; ++k)
+            {
+                x = walk(t, WALK_T[k], WALK_T[k] + 26, x_from, DROP_X[k]);
+                dir = walk_dir(t, WALK_T[k], WALK_T[k] + 26, x_from, DROP_X[k]);
+
+                if(t < WALK_T[k] + 26)
+                {
+                    break;
+                }
+
+                x_from = DROP_X[k];
+            }
+
+            for(int k = 0; k < 3; ++k)
+            {
+                if(t >= LAND_T[k])
+                {
+                    n = k + 1;
+                }
+                else
+                {
+                    bn::fixed y = catch_y(k) - FALL * (LAND_T[k] - t);
+
+                    if(y > DROP_START_Y)
+                    {
+                        place_item(k, ITEM_FRAME_SMALL + (k * 2) % 3, DROP_X[k], y);
+                    }
+                }
+            }
+
+            // A little sway after each catch and stop.
+            bn::fixed lean = 0;
+
+            for(int k = 0; k < 3; ++k)
+            {
+                int since = t - LAND_T[k];
+
+                if(since >= 0 && since < 40)
+                {
+                    lean = wave(since, 30) * 3 * (40 - since) / 40;
+                }
+            }
+
+            bool shown = t < PERIOD - 24 || (t / 4) % 2 == 0;      // the stack blinks away before the loop
+
+            if(shown)
+            {
+                place_stack(x, n, lean);
+            }
+
+            place_player(x, shown ? n : 0, dir, t);
+            state.dpad = dir;
+            return state;
+        }
+
+        // ---- Deliver: the sleigh lands, you bring it a stack of 3 and press A. +points, +time, and its bar runs
+        // down until it takes off again.
+        sb::controls_state act_deliver(int t)
+        {
+            constexpr int PERIOD = 330;
+            constexpr int CART_X = 18;
+            constexpr int LAND = 48, PRESS = 92, LEAVE = 296;
+            constexpr int STACK = 3;
+            constexpr int LOADED = PRESS + 6 + STACK * DELIVER_FRAMES_PER_GIFT;
+            t %= PERIOD;
+            look_at(0, STREET_Y + 4);       // a little lower: the sleigh's wait bar is under its runners
+            sb::controls_state state;
+
+            // The sleigh: flies in from the right (its shadow blinks where it will land), waits, flies off.
+            int cart_frame = PARKED_FRAME_IDLE;
+            bn::fixed cart_x = CART_X, cart_y = PARKED_Y;
+
+            if(t < LAND || t >= LEAVE)
+            {
+                int u = t < LAND ? (LAND - t) * 1000 / LAND : (t - LEAVE) * 1000 / (PERIOD - LEAVE);
+                cart_x = CART_X + u * 70 / 1000;
+                cart_y = PARKED_Y - (u * u / 1000) * 90 / 1000;
+                cart_frame = PARKED_FRAME_FLY + (t / 6) % 2;
+            }
+            else if(t >= PRESS + 6 && t < LOADED)
+            {
+                cart_frame = (t / 4) % 2 ? PARKED_FRAME_GLOW : PARKED_FRAME_IDLE;
+            }
+
+            _cart->set_tiles(bn::sprite_items::catch_parked.tiles_item(), cart_frame);
+            _cart->set_horizontal_flip(false);
+            put(*_cart, cart_x, cart_y);
+
+            if(t < LEAVE)
+            {
+                if(t >= LAND || (t / 8) % 4 != 3)
+                {
+                    put(*_shadow, CART_X, PARKED_Y);
+                }
+
+                if(t >= LAND)
+                {
+                    // Its wait bar, running down (faster than in the game), blinking at the end.
+                    int used = (t - LAND) * BAR_FRAMES / (LEAVE - LAND);
+                    _bar->set_tiles(bn::sprite_items::catch_bar.tiles_item(), bn::min(BAR_FRAMES - 1, used));
+
+                    if(LEAVE - t > 40 || (t / 6) % 2 == 0)
+                    {
+                        put(*_bar, CART_X, BAR_Y);
+                    }
+                }
+            }
+
+            // You: walk over with a stack of 3, press A, then step back.
+            bn::fixed x = t < 200 ? walk(t, 52, 80, -26, CART_X - 20) : walk(t, 200, 226, CART_X - 20, -22);
+            int dir = t < 200 ? walk_dir(t, 52, 80, -26, CART_X - 20) : walk_dir(t, 200, 226, CART_X - 20, -22);
+            int n = STACK;
+
+            if(t >= PRESS + 6)
+            {
+                n = bn::max(0, STACK - (t - PRESS - 6) / DELIVER_FRAMES_PER_GIFT - 1);
+            }
+
+            bn::fixed lean = t >= 80 && t < 110 ? wave(t - 80, 30) * -2 * (110 - t) / 30 : bn::fixed(0);
+            place_stack(x, n, lean);
+            place_player(x, n, dir, t);
+
+            if(t >= PRESS && t < PRESS + 6)
+            {
+                state.pressed = sb::KEY_A;
+            }
+
+            // "+60 (x2)" over the sleigh, then "+1s".
+            constexpr int POINTS = STACK * POINTS_SMALL * 2;
+            static_assert(STACK >= 3 && STACK <= 4, "the label below says x2");
+            constexpr int SECONDS = DELIVERY_BONUS_SECONDS[2];
+            bn::string<16> points("+");
+            points.append(sb::to_text(POINTS));
+            points.append(" (x2)");
+            say(_label, t >= PRESS + 6 && t < LOADED + 40, CART_X, PARKED_Y - 30, points, sb::text_color::YELLOW);
+            bn::string<8> seconds("+");
+            seconds.append(sb::to_text(SECONDS));
+            seconds.append("s");
+            say(_label2, t >= LOADED + 40 && t < LOADED + 100, CART_X - 20, PARKED_Y - 30, seconds,
+                sb::text_color::GREEN);
+            state.dpad = dir;
+            return state;
+        }
+
+        // ---- Wobble: run and stop hard with a stack of 3, it sways and the top present falls off. Then hold B
+        // and tiptoe: it barely moves.
+        sb::controls_state act_wobble(int t)
+        {
+            constexpr int PERIOD = 350;
+            constexpr int RUN = 10, STOP = 38, BACK = 44, BACK_END = 60, SWAY = 24, FALL = SWAY + 35, GENTLE = 170;
+            t %= PERIOD;
+            look_at(0);
+            sb::controls_state state;
+
+            if(t < GENTLE)
+            {
+                // Fast left, then a hard turn back right: the stack swings further each time and the top slides
+                // off to the left.
+                bn::fixed x = t < BACK ? walk(t, RUN, STOP, 26, -4) : walk(t, BACK, BACK_END, -4, 20);
+                int dir = t < BACK ? walk_dir(t, RUN, STOP, 26, -4) : walk_dir(t, BACK, BACK_END, -4, 20);
+                bn::fixed lean;
+                int n = t < FALL ? 3 : 2;
+
+                if(t >= SWAY && t < FALL)
+                {
+                    // A swing that grows (one sway every 28 frames), furthest to the left at FALL.
+                    int k = t - SWAY;
+                    lean = wave(k, 28) * -(4 + bn::fixed(k) * 7 / 20);
+                }
+                else if(t >= FALL)
+                {
+                    int k = t - FALL;
+                    lean = wave(k, 36) * bn::max(0, 40 - k) * 3 / 40;
+                }
+
+                place_stack(x, n, lean);
+                place_player(x, n, dir, t);
+
+                if(t >= FALL)
+                {
+                    // The top present, off to the side it leaned, into the snow; it blinks away.
+                    int dt = t - FALL;
+                    bool shown = dt < 70 || (dt / 3) % 2 == 0;
+
+                    if(dt < 90 && shown)
+                    {
+                        place_tumble(0, ITEM_FRAME_SMALL + 1, 20 - 14, STACK_BASE_Y - 2 * GIFT_STEP_SMALL,
+                                     bn::fixed(-0.5), -1, dt);
+                    }
+                }
+
+                say(_label, t >= FALL && t < 130, -36, STREET_Y - WIN_H / 2 + 7, "Wobble!", sb::text_color::RED);
+                state.dpad = dir;
+                return state;
+            }
+
+            // Hold B and walk gently: slow steps, the stack hardly sways.
+            int k = t - GENTLE;
+            bn::fixed x = k < 100 ? walk(k, 14, 74, -24, 18) : walk(k, 100, 160, 18, -12);
+            int dir = k < 100 ? walk_dir(k, 14, 74, -24, 18) : walk_dir(k, 100, 160, 18, -12);
+            bn::fixed lean = dir == 0 ? bn::fixed(0) : (wave(k, 40) + 1) * -dir;
+            place_stack(x, 3, lean);
+            place_player(x, 3, dir, t / 2);
+            state.pressed = k >= 6 && k < 166 ? unsigned(sb::KEY_B) : 0u;
+            state.dpad = dir;
+            return state;
+        }
+
+        // ---- Coal: step out from under one lump; the next one lands on your stack and knocks it all over.
+        sb::controls_state act_coal(int t)
+        {
+            constexpr int PERIOD = 330;
+            constexpr bn::fixed FALL = 0.9;
+            constexpr int COAL1_X = 2, COAL2_T = 140, COAL2_X = -20, HIT = COAL2_T + 40;
+            t %= PERIOD;
+            look_at(0);
+            sb::controls_state state;
+            int coal_frame = ITEM_FRAME_COAL + (t / 20) % 2;
+
+            // Part 1: the first lump falls at you, you step left, it thumps into the snow.
+            bn::fixed y1 = DROP_START_Y + FALL * t;
+
+            if(y1 >= GROUND_Y)
+            {
+                y1 = GROUND_Y;
+            }
+
+            if(t < 130 && (t < 110 || (t / 3) % 2 == 0))
+            {
+                place_item(0, coal_frame, COAL1_X, y1);
+            }
+
+            bn::fixed x = walk(t, 14, 34, 2, COAL2_X);
+            int dir = walk_dir(t, 14, 34, 2, COAL2_X);
+
+            // Part 2: the second lump falls right on your stack.
+            bn::fixed y2 = catch_y(2) - FALL * (HIT - t);
+            int n = t < HIT ? 2 : 0;
+
+            if(t >= COAL2_T && t < HIT && y2 > DROP_START_Y)
+            {
+                place_item(1, coal_frame, COAL2_X, y2);
+            }
+
+            place_stack(x, n, 0);
+            place_player(x, n, dir, t, t >= HIT && t < HIT + COAL_COOLDOWN);
+
+            if(t >= HIT)
+            {
+                int dt = t - HIT;
+                bool shown = dt < 110 || (dt / 3) % 2 == 0;
+
+                if(dt < 130 && shown)
+                {
+                    // The two presents fly off to both sides, the coal bounces away.
+                    place_tumble(0, ITEM_FRAME_SMALL, COAL2_X, STACK_BASE_Y, bn::fixed(-0.4), bn::fixed(-1.2), dt);
+                    place_tumble(1, ITEM_FRAME_SMALL + 2, COAL2_X, STACK_BASE_Y - GIFT_STEP_SMALL, bn::fixed(0.8),
+                                 bn::fixed(-1.5), dt);
+                    place_tumble(2, coal_frame, COAL2_X, catch_y(2), 1, -1, dt);
+                }
+            }
+
+            say(_label, t >= HIT && t < HIT + 80, 36, STREET_Y - 6, "Coal!", sb::text_color::RED);
+            state.dpad = dir;
+            return state;
+        }
+
+        // ---- Time: catch a clock present for more time. Start pauses.
+        sb::controls_state act_time(int t)
+        {
+            constexpr int PERIOD = 250;
+            constexpr int CLOCK_X = 10, LAND = 60, PAUSE = 150;
+            constexpr bn::fixed FALL = 0.75;
+            t %= PERIOD;
+            look_at(0);
+            sb::controls_state state;
+            int moving = t < PAUSE ? t : PAUSE;     // the scene stops when it's paused
+            bn::fixed x = walk(moving, 12, 40, -16, CLOCK_X);
+            int dir = t < PAUSE ? walk_dir(t, 12, 40, -16, CLOCK_X) : 0;
+
+            if(t < LAND)
+            {
+                bn::fixed y = catch_y(0) - FALL * (LAND - t);
+
+                if(y > DROP_START_Y)
+                {
+                    place_item(0, ITEM_FRAME_CLOCK + (t / 15) % 2, CLOCK_X, y);
+                }
+            }
+
+            place_player(x, 0, dir, moving);
+
+            bn::string<8> seconds("+");
+            seconds.append(sb::to_text(CLOCK_SECONDS));
+            seconds.append("s");
+            say(_label, t >= LAND && t < 130, CLOCK_X, STACK_BASE_Y - 14, seconds, sb::text_color::GREEN);
+
+            if(t >= PAUSE - 6 && t < PAUSE)
+            {
+                state.pressed = sb::KEY_START;
+            }
+
+            say(_label2, t >= PAUSE, 0, STREET_Y - WIN_H / 2 + 8, "Paused", sb::text_color::WHITE);
+            state.dpad = dir;
+            return state;
+        }
+    };
+
     int g_level_choice = 0;
 
     bool choose_level()
@@ -1809,46 +2498,6 @@ bn::string<40> sb::catch_best_text(bool compact)
 
 void sb::catch_run()
 {
-    // Shown on the start screen (scroll with Up/Down) and in the pause menu. '#' = heading.
-    static constexpr bn::string_view howto[] = {
-        "#Build a tower",
-        "< > walk. Catch Santa's",
-        "presents on top of the",
-        "stack in your arms.",
-        "Gift 10  Big 25  { 100",
-        "",
-        "#Deliver",
-        "The sleigh lands at a",
-        "new spot on the street",
-        "and waits until its bar",
-        "runs out. Press A next",
-        "to it to cash in your",
-        "stack. Taller = more:",
-        "3 presents x2, 5 x3,",
-        "7 x4, 9 or 10 x5!",
-        "",
-        "#Time",
-        "Every delivery wins a",
-        "few seconds back (more",
-        "for tall stacks), and so",
-        "does a clock present.",
-        "What's still in your",
-        "arms at the end is lost.",
-        "",
-        "#Don't let it fall",
-        "Moving makes the stack",
-        "wobble: step under the",
-        "lean. Hold B to walk",
-        "gently. Lean too far and",
-        "the top presents fall.",
-        "",
-        "#Watch out for coal",
-        "Coal knocks your whole",
-        "stack over and costs",
-        "time. In a coal storm it",
-        "falls fast and bounces!",
-    };
-
     bn::bg_palettes::set_transparent_color(bn::color(4, 5, 12));
 
     {
@@ -1857,7 +2506,10 @@ void sb::catch_run()
         play_music(bn::music_items::catch_song);
         fade_in();
 
-        if(game_intro(GAME_CATCH, howto))
+        // How to play: the picture pages (and the next-ornament card) the first time, and in the pause menu.
+        catch_controls controls(g);
+
+        if(game_intro_pages(GAME_CATCH, CONTROLS_PAGES, controls))
         {
             while(choose_level())
             {
@@ -1908,6 +2560,7 @@ void sb::catch_run()
 
         fade_out();
         g.clear_hud();
+        set_controls_pages({}, nullptr);    // the pause menu forgets the pages (they point at `controls`)
     }
 
     panel_clear();
