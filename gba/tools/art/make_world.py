@@ -1123,11 +1123,14 @@ def write_layout_header(g):
     for x, y, fav in NPC_SPOTS:
         lines.append(f'        {{ {x}, {y}, {"nullptr" if fav is None else chr(34) + fav + chr(34)} }},')
     lines += ["    };", ""]
-    # Only objects someone can actually stand behind matter.
+    # Only objects someone can actually stand behind matter, or stand right below with their head over the
+    # object's base line (is_behind_something() then keeps them in front of everything: without the object,
+    # a pine below them could put them behind the whole top layer, under this one's trunk). A person in row r
+    # has their feet at (r + 1) * 16 and their head 30 px higher.
     kept = []
     for (x0, x1, top, base) in OBJECTS:
         xa, xb = x0 // CELL, (x1 - 1) // CELL
-        ya, yb = top // CELL - 1, base // CELL - 1
+        ya, yb = top // CELL - 1, (base + 13) // CELL
         if any(0 <= xx < N and 0 <= yy < N and walkable(g[yy][xx])
                for xx in range(xa, xb + 1) for yy in range(ya, yb + 1)):
             kept.append((x0, x1, top, base))

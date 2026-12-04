@@ -61,8 +61,16 @@ namespace sb
     // Things people can stand behind, in map pixels (0..511): x0, x1, top, base (the line on the ground).
     // A person whose feet are above `base` (and below `top`) is drawn behind the object.
     struct world_object { short x0, x1, top, base; };
-    constexpr int world_object_count = 82;
+    constexpr int world_object_count = 92;
     constexpr world_object world_objects[world_object_count] = {
+        { 337, 351, 8, 32 },
+        { 353, 367, 8, 32 },
+        { 449, 463, 8, 32 },
+        { 465, 479, 8, 32 },
+        { 305, 319, 24, 48 },
+        { 321, 335, 24, 48 },
+        { 48, 128, 33, 96 },
+        { 192, 304, 33, 96 },
         { 32, 112, 177, 240 },
         { 352, 432, 177, 240 },
         { 192, 240, 353, 416 },
@@ -79,6 +87,7 @@ namespace sb
         { 337, 351, 150, 176 },
         { 433, 447, 310, 336 },
         { 337, 351, 438, 464 },
+        { 33, 47, 40, 64 },
         { 321, 335, 56, 80 },
         { 161, 175, 136, 160 },
         { 465, 479, 136, 160 },
@@ -86,6 +95,7 @@ namespace sb
         { 433, 447, 248, 272 },
         { 465, 479, 296, 320 },
         { 33, 47, 312, 336 },
+        { 481, 495, 312, 336 },
         { 337, 351, 328, 352 },
         { 465, 479, 344, 368 },
         { 481, 495, 344, 368 },
