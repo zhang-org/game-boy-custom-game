@@ -315,7 +315,7 @@ HAIR = {
                  "...hhhH.........",
                  "....HH.........."],
     },
-    "curtain": {  # Cherry (decision 0044): a shoulder-length bob, middle part, curtain bangs, close to the face
+    "curtain": {  # Cherry (decision 0044): past the shoulders, layered, middle part, wispy see-through curtain bangs
         "down": ["................",
                  ".....hhhhhh.....",
                  "....hhhLLhhh....",
@@ -323,10 +323,11 @@ HAIR = {
                  "...hhH....Hhh...",
                  "...hH......Hh...",
                  "...hh......hh...",
-                 "...hh......hh...",
-                 "...hh......hh...",
                  "..hhh......hhh..",
-                 "..hH........Hh.."],
+                 "..hhh......hhh..",
+                 "..hhh......hhh..",
+                 "..hhH......Hhh..",
+                 "..H.H......H.H.."],
         "up": ["................",
                ".....hhhhhh.....",
                "....hhhhhhhh....",
@@ -337,7 +338,8 @@ HAIR = {
                "...hhhhhhhhhh...",
                "...hhhhhhhhhh...",
                "..hhhhhhhhhhhh..",
-               "..HhHHhHHhHHhH.."],
+               "..hhhhhhhhhhhh..",
+               "..HhH.hHHh.HhH.."],
         "side": ["................",
                  ".....hhhhhh.....",
                  "....hhhLLhhh....",
@@ -345,10 +347,11 @@ HAIR = {
                  "...hhhhhhhhhhh..",
                  "...hhhhhhhH.H...",
                  "...hhhhhH.......",
-                 "...hhhhh........",
-                 "...hhhhh........",
+                 "..hhhhhh........",
+                 "..hhhhhh........",
                  "..hhhhhH........",
-                 "..hHhH.........."],
+                 "..hhhhhH........",
+                 "..hH.hH........."],
     },
     "longpart": {  # Lillian: very long and straight, a middle part, no fringe
         "down": ["................",
@@ -666,6 +669,11 @@ def draw_head(m, entry, view, dy=0, eyes="open"):
                 m.set(x, y + dy, "o")
             m.set(7, 8 + dy, "o")              # open mouth
             m.set(8, 8 + dy, "o")
+    if "grin" in extras and eyes == "open" and view == "down":   # Cherry's big smile (decision 0044)
+        m.set(7, 9 + dy, "w")
+        m.set(8, 9 + dy, "w")
+        m.set(6, 9 + dy, "o")
+        m.set(9, 9 + dy, "o")
     hats = [e for e in extras if e in HATS]
     m.paint(HAIR[style][view], dy=dy)
     if any(e.startswith("frames:") for e in extras):
@@ -673,18 +681,18 @@ def draw_head(m, entry, view, dy=0, eyes="open"):
         # meeting at the bridge; the arm runs back to the ear over skin only.
         g = frame_role(extras)
         if "wide_frames" in extras:
-            # Cherry's (decision 0044): squarer, the tops running straight in to the bridge, the arm at the top.
+            # Cherry's (decision 0044): round, a little wider at the top (the outer top corner filled).
             if view == "down":
-                for x, y in ((6, 5), (7, 5), (8, 5), (9, 5), (5, 6), (5, 7), (7, 6), (7, 7), (8, 6), (8, 7),
+                for x, y in ((5, 5), (6, 5), (9, 5), (10, 5), (5, 6), (5, 7), (7, 6), (7, 7), (8, 6), (8, 7),
                              (10, 6), (10, 7), (6, 8), (9, 8)):
                     m.set(x, y + dy, g)
             elif view == "side":
-                for x, y in ((10, 5), (11, 5), (9, 6), (9, 7), (11, 6), (11, 7), (10, 8)):
+                for x, y in ((10, 5), (9, 6), (9, 7), (11, 6), (11, 7), (10, 8)):
                     m.set(x, y + dy, g)
-                for x in range(9, 4, -1):
-                    if m.get(x, 5 + dy) != "s":
+                for x in range(8, 4, -1):
+                    if m.get(x, 6 + dy) != "s":
                         break
-                    m.set(x, 5 + dy, g)
+                    m.set(x, 6 + dy, g)
         elif view == "down":
             for x0 in (5, 8):
                 m.set(x0, 6 + dy, g)
