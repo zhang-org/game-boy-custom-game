@@ -48,18 +48,21 @@ namespace sb
         constexpr bn::fixed WALK_SPEED = 1.6;
         constexpr int COUNTDOWN_X = 208, COUNTDOWN_Y = 110;   // middle of the "3", "2", "1": above the camera
 
-        // The title tree is bare (tools/art/make_title.py): the ornaments the guides have handed over hang on it
-        // in their tiers, and the star goes on top after the ending. Screen pixels (top-left 0, 0), sb::game_id
-        // order; they must match TITLE_HOOKS / TITLE_STAR in make_title.py.
-        constexpr int TITLE_ORNAMENT_SPOTS[GAME_COUNT][2] = {
-            { 120, 69 }, { 103, 82 }, { 120, 84 }, { 137, 82 }, { 98, 95 }, { 120, 97 }, { 142, 95 },
+        // The title tree (tools/art/make_title.py) is always the same, fully decorated tree with presents under it:
+        // it does not show progress (decision 0036). title_scene palette entries 1-3 are its three groups of
+        // lights (TREE_LIGHTS there, drawn lit); they take turns to dim, so the lights chase round the tree.
+        constexpr int TREE_LIGHT_FIRST = 1, TREE_LIGHT_GROUPS = 3, TREE_LIGHT_STEP = 14;   // frames per step
+        constexpr bn::color TREE_LIGHT_ON[TREE_LIGHT_GROUPS] = {
+            bn::color(31, 26, 11), bn::color(31, 10, 9), bn::color(11, 25, 31)
         };
-        constexpr int TITLE_STAR_X = 120, TITLE_STAR_Y = 43;
-        constexpr int STAR_FRAME = 21, GOLDEN_STAR_FRAME = 22, SPARKLE_FRAME = 23;   // world_ornaments frames
-        // title_scene palette entry 1 is the tree's string of lights, drawn "off"; after the ending they're on
-        // and twinkle between these two.
-        constexpr int TREE_LIGHT_INDEX = 1;
-        constexpr bn::color TREE_LIGHT_ON = bn::color(31, 28, 15), TREE_LIGHT_DIM = bn::color(26, 21, 9);
+        constexpr bn::color TREE_LIGHT_DIM[TREE_LIGHT_GROUPS] = {
+            bn::color(18, 14, 5), bn::color(18, 5, 5), bn::color(5, 13, 18)
+        };
+        // Where a sparkle twinkles in turn (screen pixels, top-left 0, 0): the star, then four baubles' shine.
+        // Must match TITLE_SHINY in make_title.py.
+        constexpr int TITLE_SHINY_SPOTS[][2] = { { 120, 42 }, { 107, 64 }, { 131, 72 }, { 101, 80 }, { 140, 84 } };
+        constexpr int TITLE_SHINY_COUNT = sizeof(TITLE_SHINY_SPOTS) / sizeof(TITLE_SHINY_SPOTS[0]);
+        constexpr int SPARKLE_FRAME = 23;       // world_ornaments frame
 
         void set_flash(bn::fixed intensity)
         {
@@ -358,60 +361,33 @@ namespace sb
         group_photo photo;
 
         label subtitle, press;
-        // After the ending (sb_ending.h): a little "All gold!" note, the star on the tree and its lights on.
+        // After the ending (sb_ending.h): a little "All gold!" note under the family. (The tree itself is the
+        // same for everybody.)
         bool completed = progress::ending_seen();
         label completed_note;
 
-        // The tree shows what the player has really earned: each ornament the guides have handed over (the same
-        // ones as on the town's big tree), in its tier, and the star once the ending was seen. Behind the family
-        // (BG priority 3, in front of the picture).
-        bn::vector<bn::sprite_ptr, GAME_COUNT + 1> tree_ornaments;
-        bn::vector<bn::fixed_point, GAME_COUNT + 1> shiny;       // where the twinkle goes: the star and the golds
-
-        for(int g = 0; g < GAME_COUNT; ++g)
-        {
-            if(int tier = progress::awarded_tier(g); tier > 0)
-            {
-                bn::fixed_point at(TITLE_ORNAMENT_SPOTS[g][0] - 120, TITLE_ORNAMENT_SPOTS[g][1] - 80);
-                tree_ornaments.push_back(bn::sprite_items::world_ornaments.create_sprite(at, g * 3 + tier - 1));
-
-                if(tier == progress::TIER_GOLD)
-                {
-                    shiny.push_back(at + bn::fixed_point(-3, -3));
-                }
-            }
-        }
-
-        if(completed)
-        {
-            bool golden = progress::presents_found_count() == progress::PRESENT_COUNT;
-            bn::fixed_point at(TITLE_STAR_X - 120, TITLE_STAR_Y - 80);
-            tree_ornaments.push_back(bn::sprite_items::world_ornaments.create_sprite(
-                                         at, golden ? GOLDEN_STAR_FRAME : STAR_FRAME));
-            shiny.push_back(at + bn::fixed_point(-1, -4));
-        }
-
-        for(bn::sprite_ptr& ornament : tree_ornaments)
-        {
-            ornament.set_bg_priority(3);
-            ornament.set_z_order(10);
-        }
-
-        // A twinkle that visits the star and the gold ornaments in turn (after the photo).
+        // A sparkle that visits the star and some baubles in turn (after the photo).
         bn::optional<bn::sprite_ptr> twinkle;
         int twinkle_spot = 0;
 
-        auto set_lights = [&](bool dim) {
-            bn::bg_palette_ptr palette = scene.palette();
-            palette.set_color(TREE_LIGHT_INDEX, dim ? TREE_LIGHT_DIM : TREE_LIGHT_ON);
+        auto twinkle_at = [](int spot) {
+            return bn::fixed_point(TITLE_SHINY_SPOTS[spot][0] - 120, TITLE_SHINY_SPOTS[spot][1] - 80);
         };
 
-        if(completed)
-        {
-            set_lights(false);
-        }
+        // The lights chase round the tree from the start: one group of three is dim at a time.
+        auto set_lights = [&](int step) {
+            bn::bg_palette_ptr palette = scene.palette();
 
-        SB_EV("title tree ", tree_ornaments.size() - int(completed), " ornaments", completed ? ", star" : "");
+            for(int g = 0; g < TREE_LIGHT_GROUPS; ++g)
+            {
+                palette.set_color(TREE_LIGHT_FIRST + g, g == step % TREE_LIGHT_GROUPS ? TREE_LIGHT_DIM[g] :
+                                                                                         TREE_LIGHT_ON[g]);
+            }
+        };
+
+        int light_time = 0;
+        set_lights(0);
+        SB_EV("title tree");
         fade_in();
 
         stage now = stage::PHOTO;
@@ -428,9 +404,9 @@ namespace sb
                 completed_note.set(-103, 70, "{All gold!", text_color::YELLOW);
             }
 
-            if(! shiny.empty() && ! twinkle)
+            if(! twinkle)
             {
-                twinkle = bn::sprite_items::world_ornaments.create_sprite(shiny[0], SPARKLE_FRAME);
+                twinkle = bn::sprite_items::world_ornaments.create_sprite(twinkle_at(0), SPARKLE_FRAME);
                 twinkle->set_bg_priority(2);
                 twinkle->set_z_order(-200);
                 twinkle->set_visible(false);
@@ -521,22 +497,22 @@ namespace sb
                     // Every 70 frames on the next shiny thing, for 12 frames.
                     if(stage_time % 70 == 0)
                     {
-                        twinkle_spot = (twinkle_spot + 1) % shiny.size();
-                        twinkle->set_position(shiny[twinkle_spot]);
+                        twinkle_spot = (twinkle_spot + 1) % TITLE_SHINY_COUNT;
+                        twinkle->set_position(twinkle_at(twinkle_spot));
                     }
 
                     twinkle->set_visible(stage_time % 70 < 12);
-                }
-
-                if(completed && stage_time % 24 == 0)
-                {
-                    set_lights((stage_time / 24) % 2 == 1);
                 }
 
                 break;
 
             default:
                 break;
+            }
+
+            if(++light_time % TREE_LIGHT_STEP == 0)
+            {
+                set_lights(light_time / TREE_LIGHT_STEP);
             }
 
             snow.update();
@@ -597,14 +573,17 @@ namespace sb
 
         // The chosen box: a red border with the arrow hanging from the middle of its top edge (one sprite, see
         // save_select_frame() in tools/art/make_ui.py). It sits still; the box's centre is 10 px above cell_y.
-        bn::sprite_ptr highlight = bn::sprite_items::select_frame.create_sprite(0, 0);
+        // Created on the current player's box straight away: fade_in() below already shows frames, and a frame
+        // made at (0, 0) flashed in the middle of the screen for one of them.
+        int selected = player_character();
+        bn::sprite_ptr highlight = bn::sprite_items::select_frame.create_sprite(cell_x(selected),
+                                                                               cell_y(selected) - 10);
         highlight.set_bg_priority(0);
 
         label title, name, hint;
         title.set(0, -68, "Who's playing?", text_color::WHITE, align::CENTER);
         hint.set(0, 70, from_map ? "A: Choose   B: Back" : "A: Choose", text_color::WHITE, align::CENTER);
 
-        int selected = player_character();
         int shown = -1;
 
         fade_in();
