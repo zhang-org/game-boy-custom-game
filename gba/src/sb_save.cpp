@@ -335,9 +335,26 @@ namespace sb
         return text;
     }
 
+    namespace
+    {
+        // Set by game_level_records() while it calls a game's best_text: level_record_text() fills it in.
+        level_records* g_level_capture = nullptr;
+        const char* g_pingpong_names[3] = {};      // Ping Pong's level names, for game_level_records()
+
+        bn::string<16> pingpong_value_text(int value)
+        {
+            return bn::string<16>(pingpong_result_text(value));
+        }
+    }
+
     bn::string<40> level_record_text(int first_slot, int levels, const char* const* level_names,
                                      bn::string<16> (*value_text)(int value), bool compact)
     {
+        if(g_level_capture)
+        {
+            *g_level_capture = { first_slot, levels, level_names, value_text };
+        }
+
         bn::string<40> text;
 
         for(int level = levels - 1; level >= 0; --level)
@@ -400,6 +417,46 @@ namespace sb
         }
 
         return score_record_text(game, compact);
+    }
+
+    level_records game_level_records(int game)
+    {
+        level_records result;
+
+        if(game == GAME_PINGPONG)
+        {
+            for(int level = 0; level < 3; ++level)
+            {
+                g_pingpong_names[level] = pingpong_level_name(level);
+            }
+
+            result = { record_slot::PINGPONG_FIRST, 3, g_pingpong_names, pingpong_value_text };
+        }
+        else if(sb::game(game).best_text)
+        {
+            // The game's best_text describes its levels to level_record_text() (if it has any): keep that.
+            g_level_capture = &result;
+            sb::game(game).best_text(true);
+            g_level_capture = nullptr;
+        }
+
+        return result;
+    }
+
+    bn::string<40> level_record_value_text(const level_records& records, int level, bool compact)
+    {
+        bn::string<40> text;
+        int slot = records.first_slot + level;
+        int value = level >= 0 && level < records.levels ? extra_score(slot) : 0;
+
+        if(value > 0)
+        {
+            text.append(records.value_text(value));
+            text.append(compact ? "  " : " by ");
+            text.append(extra_name(slot));
+        }
+
+        return text;
     }
 
     // The flags live in extra record 23 (record_slot::HOWTO_FLAGS: its score is a bit mask, one bit per game).

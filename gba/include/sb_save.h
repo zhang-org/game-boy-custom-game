@@ -78,6 +78,25 @@ namespace sb
     bn::string<40> level_record_text(int first_slot, int levels, const char* const* level_names,
                                      bn::string<16> (*value_text)(int value), bool compact);
 
+    // Every level's record of a game, for the High scores details page (one row per level). A game describes its
+    // levels to level_record_text() from its best_text; game_level_records() calls that best_text and keeps what it
+    // passed, so no game file needs a new hook. Ping Pong (no best_text) is built in. levels = 0: the game keeps
+    // one record (Jingle Flap, the new Ice Fishing), shown by best_record_text(). The names and value_text a game
+    // passes must outlive the call (static arrays and functions, as every game's are).
+    struct level_records
+    {
+        int first_slot = 0;
+        int levels = 0;
+        const char* const* names = nullptr;                 // "Easy", "Medium", "Hard"
+        bn::string<16> (*value_text)(int value) = nullptr;  // the game's own formatting ("41.3s", "5-2")
+    };
+
+    level_records game_level_records(int game);
+
+    // One level's record from game_level_records(), without the level name: "41.3s  Adam" (compact) or
+    // "41.3s by Adam". Empty if that level has no record yet.
+    bn::string<40> level_record_value_text(const level_records& records, int level, bool compact);
+
     // Has the player read (scrolled to the end of) a game's instructions at least once?
     bool howto_seen(int game);
     void set_howto_seen(int game);           // saved

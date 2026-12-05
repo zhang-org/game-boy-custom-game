@@ -244,6 +244,22 @@ namespace sb
         int g_hint_turn = 0;                        // rotates the suggested game between equally good ones
         int g_hint_game = -1;                       // the game the guides suggested last (-1 = none yet)
         int g_outfits_told = 0;                     // snowman outfits already described (a bit each, per power-on)
+        int g_postgame_turn = 0;                    // after the ending: rotates the guides' greeting ...
+        int g_stats_turn = 0;                       // ... and which game's record "How am I doing?" talks about
+
+        // Everything the map remembers between visits, back to how it is at power-on (Settings > Reset progress).
+        void forget_map_state()
+        {
+            g_cell_x = -1;
+            g_cell_y = -1;
+            g_dir = DIR_DOWN;
+            g_hint_key = -1;
+            g_hint_turn = 0;
+            g_hint_game = -1;
+            g_outfits_told = 0;
+            g_postgame_turn = 0;
+            g_stats_turn = 0;
+        }
 
         // What the map does after it closes itself. Each of these needs the whole screen, so the map frees its
         // backgrounds, sprites and labels first; the player's cell and facing are kept and the map is built
@@ -254,10 +270,20 @@ namespace sb
             PLAY,               // play game `next_arg`
             CHANGE_CHARACTER,
             ORNAMENTS,          // the ornament screen, cursor on game `next_arg`
-            ENDING,             // the big ending (see start_ending())
+            ENDING,             // the big ending (see start_ending()), or watching it again after the ending
+            TITLE,              // Start > Title screen: the title, character select, then the map again
+            RESET,              // Settings > Reset progress (confirmed twice): erase the save, then the title
+                                // and character select, and the map plays the intro as on a new cartridge
 #ifdef SB_DEV
             DEV,                // dev ROM: the dev menu (Start > Dev)
 #endif
+        };
+
+        // The Start menu's items, in order (world_map_scene()); "Dev" only in the dev ROM, then "Close".
+        enum start_menu_item
+        {
+            START_MENU_ORNAMENTS, START_MENU_HIGH_SCORES, START_MENU_CHARACTER, START_MENU_TITLE, START_MENU_SETTINGS,
+            START_MENU_DEV
         };
 
         // The earned (or, with `awarded`, the handed-over) tiers of every game, 2 bits per game.
@@ -315,6 +341,34 @@ namespace sb
             case action::ENDING:
                 SB_SCENE_BEGIN("ending");
                 play_ending(progress::presents_found_count() == progress::PRESENT_COUNT);
+                SB_SCENE_END();
+                break;
+
+            case action::RESET:
+            case action::TITLE:
+                if(next == action::RESET)
+                {
+                    // Everything the cartridge keeps (sb_save.h: records, ornaments, story flags, presents,
+                    // outfits, settings, play counters, the Sled Dash ghosts), and what the map remembers.
+                    save_reset_all();
+                    set_player_character(last_character());
+                    forget_map_state();
+                }
+
+                // As at power-on (main.cpp): the title, then character select. The map is built again by main()'s
+                // loop; after a reset it plays the intro (intro_seen() is false again).
+                SB_SCENE_BEGIN("title");
+                title_scene();
+                SB_SCENE_END();
+                update();
+#ifdef SB_DEV
+                if(dev::scenario_pending())
+                {
+                    break;      // a scenario picked in the title's dev menu: the map takes it
+                }
+#endif
+                SB_SCENE_BEGIN("charselect");
+                character_select_scene(false);
                 SB_SCENE_END();
                 break;
 
@@ -621,6 +675,7 @@ namespace sb
 
 #ifdef SB_DEV
         int g_dev_high_scores_opened = 0;     // dev ROM: the auto tour checks that its HIGH_SCORES step got here
+        int g_dev_high_scores_details = 0;    // ... and that A opened a game's details page
 #endif
 
         // Drops the holder's name from a compact record ("Med Clear 23.5s  Charly" -> "Med Clear 23.5s"), for
@@ -637,6 +692,44 @@ namespace sb
             }
         }
 
+        // Ice Fishing keeps one record, with no levels (docs/decisions/0009-record-slots.md: FISHING_BEST). The old
+        // Ice Fishing (on main until team F's rewrite lands) still describes three levels, so its record reads
+        // "Easy 120 by Ella": the High scores screen and "How am I doing?" show its one record without a level.
+        // Once the new game is in, its own best_text already says that and this changes nothing.
+        bool fishing_names_levels(int g)
+        {
+            return g == GAME_FISHING && game_level_records(g).levels > 0;
+        }
+
+        // A game's best record in one line (the hardest level with a record first): "Hard 41.3s by Adam", or
+        // "Hard 41.3s  Adam" when compact. Empty if there's none yet. For the High scores list and the guides.
+        bn::string<40> record_summary(int g, bool compact)
+        {
+            if(fishing_names_levels(g))
+            {
+                bn::string<40> text;
+                int value = extra_score(record_slot::FISHING_BEST);
+
+                if(value > 0)
+                {
+                    text.append(to_text(value));
+                    text.append(compact ? "  " : " by ");
+                    text.append(extra_name(record_slot::FISHING_BEST));
+                }
+
+                return text;
+            }
+
+            return best_record_text(g, compact);
+        }
+
+        // The rows of a game's details page: one per level (Easy, Medium, Hard), or one "Best" row for a game
+        // without levels.
+        level_records detail_levels(int g)
+        {
+            return fishing_names_levels(g) ? level_records() : game_level_records(g);
+        }
+
         void show_high_scores()
         {
             SB_DEV_ONLY(++g_dev_high_scores_opened;)
@@ -650,7 +743,8 @@ namespace sb
             // The widest realistic records, held by the widest names (Alyssa and Cherry), on every level up to
             // SB_TEST_LONG_RECORDS (the hardest one with a record is the one shown). The bare switch (= 1, Medium)
             // has the widest long form, for the doormat box ("Medium Clear 99.9s by Alyssa"); =0 (Easy) the
-            // widest compact form, for this list ("Easy Clear 99.9s  Alyssa"). Use a new save: records only go up.
+            // widest compact form, for this list ("Easy Clear 99.9s  Alyssa"); =2 fills every level, for the
+            // details page (A on a game). Use a new save: records only go up.
             constexpr int top_level = SB_TEST_LONG_RECORDS;
             submit_score(GAME_FLAPPY, 99999, 9);                                  // Alyssa
 
@@ -671,8 +765,11 @@ namespace sb
             submit_extra(record_slot::HORSE_ENDLESS, 99999, 4);
 #endif
 
-            // Page 1: each game's main record (as before the big run). Page 2, only when a game has records in other
-            // modes (game_info::mode_record: Endless, Team...): one line per mode. Left/Right switch pages.
+            // Page 1: each game's main record, the hardest level with a record (as before the big run). Page 2,
+            // "Other modes": one line per mode (game_info::mode_record: Endless, Team...), always there. The modes
+            // the big run is adding (planned_modes) have a row from the start, with "---" until the game returns
+            // that mode's record. Left/Right switch pages, Up/Down pick a game (its name turns blue), A shows that
+            // game's details page (every level's record, then its other modes), B or Start closes.
             constexpr int max_mode_lines = GAME_COUNT;     // as many rows as page 1
             struct mode_line
             {
@@ -681,16 +778,28 @@ namespace sb
                 bn::string<40> text;
             };
 
+            // A game's own rows (its mode_record) come first, in its order. A planned mode whose name the game
+            // doesn't return (yet) gets a "---" row after them.
+            struct planned_mode
+            {
+                int game_index;
+                const char* name;
+            };
+
+            constexpr planned_mode planned_modes[] = {
+                { GAME_SLED, "Endless" },
+                { GAME_HORSE, "Endless" },
+                { GAME_SNOWBALL, "Endless" },
+                { GAME_SNOWBALL, "Team 3v3" },
+            };
+
             bn::vector<mode_line, max_mode_lines> mode_lines;
 
             for(int i = 0; i < GAME_COUNT; ++i)
             {
-                if(! game(i).mode_record)
-                {
-                    continue;
-                }
+                int first = mode_lines.size();
 
-                for(int m = 0; ! mode_lines.full(); ++m)
+                for(int m = 0; game(i).mode_record && ! mode_lines.full(); ++m)
                 {
                     const char* name = "";
                     bn::string<40> text;
@@ -702,15 +811,67 @@ namespace sb
 
                     mode_lines.push_back({ i, name, text });
                 }
+
+                for(const planned_mode& planned : planned_modes)
+                {
+                    bool returned = false;
+
+                    for(int l = first; l < mode_lines.size(); ++l)
+                    {
+                        returned |= bn::string_view(mode_lines[l].name) == bn::string_view(planned.name);
+                    }
+
+                    if(planned.game_index == i && ! returned && ! mode_lines.full())
+                    {
+                        mode_lines.push_back({ i, planned.name, bn::string<40>() });
+                    }
+                }
             }
 
             panel(x, y, w, h);
             bn::vector<label, 3 + max_mode_lines * 2> labels;
             int page = 0;
             int pages = mode_lines.empty() ? 1 : 2;
+            int cursor[2] = { 0, 0 };       // the picked row on each page
+            bn::string<48> row_names[max_mode_lines];   // the names on the page shown (to recolour them)
+
+            // A record (or "---") right-aligned on a row, next to the row's name.
+            auto add_record = [&](int name_x, int record_x, int ty, const bn::string_view& name, bn::string<40> text) {
+                labels.emplace_back();
+                int room = record_x - name_x - text_width(name) - gap;
+
+                if(text_width(text) > room)
+                {
+                    // Too wide next to the name: drop the holder's name. The record alone always fits.
+                    drop_holder_name(text);
+                }
+
+                if(! text.empty())
+                {
+                    labels.back().set(record_x, ty, text, text_color::RED, align::RIGHT);
+                }
+                else
+                {
+                    labels.back().set(record_x, ty, "---", text_color::DARK, align::RIGHT);
+                }
+            };
+
+            // Butano frees a sprite's tiles at the next update(): a full redraw first clears the box for one frame,
+            // or the old and new texts together run out of sprite tiles items with long records on every row.
+            auto clear_labels = [&]() {
+                if(! labels.empty())
+                {
+                    labels.clear();
+                    update();
+                }
+            };
+
+            auto row_name_color = [&](int row) {
+                return row == cursor[page] ? text_color::BLUE : text_color::DARK;
+            };
 
             auto draw_page = [&]() {
-                labels.clear();
+                clear_labels();
                 labels.emplace_back();
                 labels.back().set(0, -64, page == 0 ? "{ High Scores {" : "{ Other modes {", text_color::BLUE,
                                   align::CENTER);
@@ -726,7 +887,7 @@ namespace sb
                     if(page == 0)
                     {
                         name = game(i).title;
-                        text = best_record_text(i, true);
+                        text = record_summary(i, true);
                     }
                     else
                     {
@@ -748,39 +909,142 @@ namespace sb
                     }
 
                     labels.emplace_back();
-                    labels.back().set(left_x, ty, name);
-                    labels.emplace_back();
-                    int room = right_x - left_x - text_width(name) - gap;
-
-                    if(text_width(text) > room)
-                    {
-                        // Too wide next to the name: drop the holder's name. The record alone always fits.
-                        drop_holder_name(text);
-                    }
-
-                    if(! text.empty())
-                    {
-                        labels.back().set(right_x, ty, text, text_color::RED, align::RIGHT);
-                    }
-                    else
-                    {
-                        labels.back().set(right_x, ty, "---", text_color::DARK, align::RIGHT);
-                    }
+                    labels.back().set(left_x, ty, name, row_name_color(i));
+                    add_record(left_x, right_x, ty, name, text);
+                    row_names[i] = name;
                 }
 
                 labels.emplace_back();
-                labels.back().set(0, 62, pages == 1 ? "A: OK" : page == 0 ? "A: OK   >: Other modes" :
-                                  "A: OK   <: Back", text_color::DARK, align::CENTER);
+                labels.back().set(0, 62, pages == 1 ? "A: All records   B: Close" :
+                                  page == 0 ? "A: All records   >: Other modes" : "A: All records   <: Back",
+                                  text_color::DARK, align::CENTER);
+            };
+
+            // The details page of game `g`: every level's record (Easy, Medium, Hard, each with its holder), or
+            // "Best" for a game without levels, then the game's other modes (the same rows as page 2). Left/Right
+            // show the other games. Returns the game shown last, or -1 if Start closed the whole screen.
+            auto show_details = [&](int g) {
+                constexpr int detail_left = -100, detail_right = 100;
+                SB_DEV_ONLY(++g_dev_high_scores_details;)
+
+                auto draw_details = [&]() {
+                    SB_EV("high scores details ", g);
+                    clear_labels();
+                    bn::string<48> title("{ ");
+                    title.append(game(g).title);
+                    title.append(" {");
+                    labels.emplace_back();
+                    labels.back().set(0, -64, title, text_color::BLUE, align::CENTER);
+
+                    int ty = -40;
+                    level_records levels = detail_levels(g);
+
+                    if(levels.levels == 0)
+                    {
+                        labels.emplace_back();
+                        labels.back().set(detail_left, ty, "Best");
+                        add_record(detail_left, detail_right, ty, "Best", record_summary(g, true));
+                        ty += 14;
+                    }
+
+                    for(int level = 0; level < levels.levels; ++level)
+                    {
+                        labels.emplace_back();
+                        labels.back().set(detail_left, ty, levels.names[level]);
+                        add_record(detail_left, detail_right, ty, levels.names[level],
+                                   level_record_value_text(levels, level, true));
+                        ty += 14;
+                    }
+
+                    ty += 6;       // (a little gap between the levels and the other modes)
+
+                    for(const mode_line& line : mode_lines)
+                    {
+                        if(line.game_index == g && labels.size() + 3 <= labels.max_size())
+                        {
+                            labels.emplace_back();
+                            labels.back().set(detail_left, ty, line.name);
+                            add_record(detail_left, detail_right, ty, line.name, line.text);
+                            ty += 14;
+                        }
+                    }
+
+                    labels.emplace_back();
+                    labels.back().set(0, 62, "< >: Other games   B: Back", text_color::DARK, align::CENTER);
+                };
+
+                draw_details();
+                update();
+
+                while(true)
+                {
+                    if(bn::keypad::start_pressed())
+                    {
+                        return -1;
+                    }
+
+                    if(bn::keypad::a_pressed() || bn::keypad::b_pressed())
+                    {
+                        return g;
+                    }
+
+                    if(bn::keypad::left_pressed() || bn::keypad::right_pressed())
+                    {
+                        g = (g + (bn::keypad::left_pressed() ? GAME_COUNT - 1 : 1)) % GAME_COUNT;
+                        sfx(bn::sound_items::sfx_select);
+                        draw_details();
+                    }
+
+                    update();
+                }
             };
 
             draw_page();
             update();
 
-            while(! bn::keypad::a_pressed() && ! bn::keypad::b_pressed() && ! bn::keypad::start_pressed())
+            while(! bn::keypad::b_pressed() && ! bn::keypad::start_pressed())
             {
-                bool turn = (page == 0 && bn::keypad::right_pressed()) || (page == 1 && bn::keypad::left_pressed());
+                int rows = page == 0 ? GAME_COUNT : mode_lines.size();
 
-                if(pages > 1 && turn)
+                if(bn::keypad::a_pressed())
+                {
+                    sfx(bn::sound_items::sfx_confirm);
+                    int shown = show_details(page == 0 ? cursor[0] : mode_lines[cursor[1]].game_index);
+
+                    if(shown < 0)
+                    {
+                        break;
+                    }
+
+                    // Back on the list at the game shown last (page 2: its first mode row, if it has one).
+                    sfx(bn::sound_items::sfx_back);
+                    cursor[0] = shown;
+
+                    for(int i = mode_lines.size() - 1; i >= 0; --i)
+                    {
+                        if(mode_lines[i].game_index == shown)
+                        {
+                            cursor[1] = i;
+                        }
+                    }
+
+                    draw_page();
+                }
+                else if(bn::keypad::up_pressed() || bn::keypad::down_pressed())
+                {
+                    // Only the two names change colour (labels: the title, then a name and a record per row).
+                    int old_row = cursor[page];
+                    cursor[page] = (cursor[page] + (bn::keypad::up_pressed() ? rows - 1 : 1)) % rows;
+                    sfx(bn::sound_items::sfx_select);
+
+                    for(int row : { old_row, cursor[page] })
+                    {
+                        int ty = -46 + row * 14;
+                        labels[1 + row * 2].set(left_x, ty, row_names[row], row_name_color(row));
+                    }
+                }
+                else if(pages > 1 && ((page == 0 && bn::keypad::right_pressed()) ||
+                                      (page == 1 && bn::keypad::left_pressed())))
                 {
                     page = 1 - page;
                     sfx(bn::sound_items::sfx_select);
@@ -792,6 +1056,59 @@ namespace sb
 
             sfx(bn::sound_items::sfx_back);
             panel_clear();
+        }
+
+#ifdef SB_DEV
+        int g_dev_settings_opened = 0;        // dev ROM: the auto tour checks that its SETTINGS step got here
+#endif
+
+        // A question over the map: up to three lines in a box at the top and the choices below it (the first one
+        // is picked at the start, so put "No" first: a quick A never says yes). Returns the chosen index (B = 0).
+        int ask(const bn::string_view& line1, const bn::string_view& line2, const bn::string_view& line3,
+                const bn::span<const bn::string_view>& choices)
+        {
+            constexpr int x = 1, y = 2, w = 28, h = 7;
+            panel(x, y, w, h);
+            label l1, l2, l3;
+            l1.set(0, -52, line1, text_color::RED, align::CENTER);
+            l2.set(0, -38, line2, text_color::DARK, align::CENTER);
+            l3.set(0, -24, line3, text_color::DARK, align::CENTER);
+            int choice = menu(9, 10, choices, 0, true);
+            l1.clear();
+            l2.clear();
+            l3.clear();
+            panel_clear();
+            return bn::max(choice, 0);
+        }
+
+        // Start > Settings. For now only "Reset progress", asked twice. True when the player said yes both times:
+        // the map then closes itself and run_exit_action(RESET) erases everything and goes back to the title.
+        bool settings_menu()
+        {
+            SB_DEV_ONLY(++g_dev_settings_opened;)
+            constexpr bn::string_view items[] = { "Reset progress", "Back" };
+
+            if(menu(15, 1, items, 0, true) != 0)
+            {
+                return false;
+            }
+
+            constexpr bn::string_view first[] = { "No, keep it", "Yes, erase it" };
+
+            if(ask("Reset progress?", "This erases ALL ornaments, high", "scores, presents and outfits!", first) != 1)
+            {
+                return false;
+            }
+
+            constexpr bn::string_view second[] = { "No!", "Yes, start over" };
+
+            if(ask("Are you really sure?", "It can't be undone: the game", "starts over like brand new.", second) != 1)
+            {
+                return false;
+            }
+
+            SB_EV("settings reset confirmed");
+            return true;
         }
 
 #ifdef SB_DEV
@@ -892,8 +1209,11 @@ namespace sb
             }
             else if(s == scenario::POST_ENDING || s == scenario::POST_ENDING_GOLD)
             {
-                x = world_tree_front.x;
-                y = world_tree_front.y;
+                // Right below a guide, facing them: A starts the post-game talk (Charly, or Adam when the player
+                // is Charly). The tree is a step away.
+                int g = character_named(guide_names[1]) == player_character() ? 0 : 1;
+                x = world_guide_spots[g].x;
+                y = world_guide_spots[g].y + 1;
                 d = DIR_UP;
             }
 
@@ -927,7 +1247,7 @@ namespace sb
         //      cancels menus and leaves every game's intro and screen back to the map.
         namespace tour
         {
-            enum kind { GAME, HIGH_SCORES, ORNAMENTS, CHARACTER, DEVMENU, TREE, ICE };
+            enum kind { GAME, HIGH_SCORES, ORNAMENTS, CHARACTER, TITLE, SETTINGS, DEVMENU, TREE, ICE };
 
             struct step_def
             {
@@ -948,6 +1268,8 @@ namespace sb
                 { HIGH_SCORES, 0, "high_scores", "tour_high_scores" },
                 { ORNAMENTS, 0, "start_ornaments", "tour_ornaments" },
                 { CHARACTER, 0, "character", "tour_character" },
+                { TITLE, 0, "title", "tour_title" },
+                { SETTINGS, 0, "settings", "tour_settings" },
                 { DEVMENU, 0, "devmenu", "tour_devmenu" },
                 { TREE, 0, "tree", "tour_tree" },
                 { ICE, 0, "ice", "tour_ice" },
@@ -984,10 +1306,12 @@ namespace sb
                 bool slid = false;
                 const char* want_scene = nullptr;   // AWAY: the scene the step must reach (e.g. "game:3")
                 bool saw_scene = false;             // ... and whether it was seen while away
-                int high_scores_at_action = 0;
+                const int* queued_counter = nullptr;    // QUEUED: the screen's "opened" counter ...
+                int queued_at_action = 0;               // ... when the script started (it must have gone up)
+                int details_at_action = 0;              // HIGH_SCORES: g_dev_high_scores_details then (the same)
                 unsigned map_keys = 0;
                 bool map_keys_set = false;
-                key_step queue[16];
+                key_step queue[32];
                 int queue_length = 0;
                 int queue_pos = 0;
                 int queue_left = 0;
@@ -2297,6 +2621,130 @@ namespace sb
                 }
             };
 
+            // --- after the ending: talking to a guide gives a greeting and a menu (see postgame_talk below).
+
+            // "How am I doing?": the golden presents, the most played game and one game's record (a different
+            // game each time), each with a playful line from the other guide.
+            auto tell_stats = [&](int g) {
+                int other = 1 - g;
+
+                // The golden presents.
+                int found = progress::presents_found_count();
+
+                if(found == progress::PRESENT_COUNT)
+                {
+                    say(g, "All 5 golden presents found!", "That's why our star is GOLDEN!");
+                }
+                else
+                {
+                    bn::string<48> line1("Golden presents: ");
+                    line1.append(to_text(found));
+                    line1.append(" of ");
+                    line1.append(to_text(progress::PRESENT_COUNT));
+                    line1.append(" found.");
+                    say(g, line1, found == 0 ? "They're hidden all over town!" :
+                                  "The rest are well hidden. Hmm...");
+                }
+
+                // The most played game (sb::count_play: one per visit through its door).
+                constexpr const char* favourite_lines[GAME_COUNT] = {
+                    "The reindeer love you!",           // Jingle Flap
+                    "Ping, pong, ping, pong...",        // Ping Pong Pals
+                    "Wheee! Down the hill again!",      // Sled Dash
+                    "Santa's best helper!",             // Gift Tower
+                    "The fish know you by name!",       // Ice Fishing
+                    "The pony says thank you!",         // Show Jumping
+                    "Snowball champion of town!",       // Snowball Fight
+                };
+
+                if(int most = most_played_game(); most >= 0)
+                {
+                    bn::string<48> line1("Most played: ");
+                    line1.append(game(most).title);
+                    line1.append("!");
+                    say(other, line1, favourite_lines[most]);
+                }
+                else
+                {
+                    say(other, "Which game is your favourite?", "Play some more and we'll see!");
+                }
+
+                // One game's record, a different one each time (the next game that has one).
+                int pick = -1;
+                bn::string<40> record;
+
+                for(int i = 0; i < GAME_COUNT && pick < 0; ++i)
+                {
+                    int gi = (g_stats_turn + i) % GAME_COUNT;
+                    record = record_summary(gi, false);     // (Ice Fishing: no level name, see record_summary)
+
+                    if(! record.empty())
+                    {
+                        pick = gi;
+                    }
+                }
+
+                if(pick < 0)
+                {
+                    say(g, "No high scores yet? Go and", "set some! Every game is open.");
+                    return;
+                }
+
+                g_stats_turn = pick + 1;
+                bn::string<48> line1(game(pick).title);
+                line1.append(" record:");
+                bn::string<48> line2(record);
+                line2.append("!");
+                say(g, line1, line2);
+
+                // Is it yours? ("... by Ella": the record text ends with the holder's name.)
+                bn::string_view me(character_name(player_character()));
+                bool mine = record.size() > me.size() + 1 &&
+                            bn::string_view(record).substr(record.size() - me.size()) == me &&
+                            record[record.size() - me.size() - 1] == ' ';
+                constexpr const char* mine_lines[3][2] = {
+                    { "That's YOU! Show-off!", "Ha ha, just kidding. Wow!" },
+                    { "Nice! But can you beat", "your own record?" },
+                    { "Look at that! Nobody in town", "can catch you now!" },
+                };
+                constexpr const char* other_lines[3][2] = {
+                    { "Ooh, beat that and the", "record is yours!" },
+                    { "Think you can do better?", "We think you can!" },
+                    { "That one's tough! Bet you", "can still beat it." },
+                };
+                const char* const* reply = mine ? mine_lines[g_stats_turn % 3] : other_lines[g_stats_turn % 3];
+                say(other, reply[0], reply[1]);
+            };
+
+            // Talking to a guide after the ending (nothing to hand over): a greeting, then "How am I doing?"
+            // (tell_stats), "Watch the ending again" (the map closes and the ending plays, star and credits
+            // included) or "Thanks!".
+            auto postgame_talk = [&](int g) {
+                int other = 1 - g;
+                constexpr const char* greetings[3][2] = {
+                    { "Hi again! The tree still looks", "amazing, all thanks to you!" },
+                    { "Merry Christmas! Want to see", "the big moment again?" },
+                    { "Back for more? The games are", "always open. Go for a record!" },
+                };
+                const char* const* greeting = greetings[g_postgame_turn % 3];
+                ++g_postgame_turn;
+                say(g, greeting[0], greeting[1]);
+
+                constexpr bn::string_view items[] = { "How am I doing?", "Watch the ending again", "Thanks!" };
+                int choice = menu(15, 1, items, 0, true);
+                SB_EV("postgame talk ", choice);
+
+                if(choice == 0)
+                {
+                    tell_stats(g);
+                }
+                else if(choice == 1)
+                {
+                    say(other, "Again? Okay! Everyone, back", "to the tree for the photo!");
+                    next = action::ENDING;
+                }
+            };
+
             // When everything is gold (and the ending hasn't been seen): see start_ending().
             auto ending_due = [&]() {
                 // (all_gold() counts earned ornaments: the last one is handed over first, then the ending starts)
@@ -2313,6 +2761,10 @@ namespace sb
                 if(progress::pending_handover_game() >= 0)
                 {
                     hand_over();
+                }
+                else if(progress::ending_seen())
+                {
+                    postgame_talk(g);
                 }
                 else if(! ending_due())
                 {
@@ -3006,10 +3458,14 @@ namespace sb
 
                 if(g.now == QUEUED)
                 {
-                    // An in-map script (high scores) has finished: did the screen really open?
-                    if(g_dev_high_scores_opened == g.high_scores_at_action)
+                    // An in-map script (high scores, settings) has finished: did the screen really open?
+                    if(! g.queued_counter || *g.queued_counter == g.queued_at_action)
                     {
-                        fail("high scores never opened");
+                        fail(s.what == SETTINGS ? "settings never opened" : "high scores never opened");
+                    }
+                    else if(s.what == HIGH_SCORES && g_dev_high_scores_details == g.details_at_action)
+                    {
+                        fail("high scores details never opened");
                     }
                     else
                     {
@@ -3060,7 +3516,8 @@ namespace sb
                     g.saw_scene = false;
                 };
 
-                // Screens from the Start menu (items: Ornaments, Change character, High scores, Dev, Close).
+                // Screens from the Start menu (start_menu_item: Ornaments, High scores, Change character, Title
+                // screen, Settings, Dev, Close).
                 auto start_menu = [&](int item) {
                     new_queue();
                     push(KEY_START, 1);
@@ -3075,24 +3532,77 @@ namespace sb
                     push(KEY_A, 1);
                 };
 
+                // An in-map script: done when the queue has run (QUEUED above checks `counter` went up).
+                auto start_queued = [&](const int& counter) {
+                    run_queue();
+                    g.now = QUEUED;
+                    g.queued_counter = &counter;
+                    g.queued_at_action = counter;
+                };
+
                 switch(s.what)
                 {
                 case HIGH_SCORES:
-                    start_menu(2);
+                    // Both pages: the main records, then (Down twice, A) Sled Dash's details page, Right to Gift
+                    // Tower's, B back to the list, Right to "Other modes", B closes.
+                    start_menu(START_MENU_HIGH_SCORES);
                     push(0, 40);
+                    push(0, 1, s.shot);
+                    push(KEY_DOWN, 1);
+                    push(0, 8);
+                    push(KEY_DOWN, 1);
+                    push(0, 8);
+                    push(KEY_A, 1);
+                    push(0, 30);
+                    push(0, 1, "tour_high_scores_details");
+                    push(KEY_RIGHT, 1);
+                    push(0, 20);
+                    push(KEY_B, 1);
+                    push(0, 20);
+                    push(KEY_RIGHT, 1);
+                    push(0, 20);
+                    push(0, 1, "tour_high_scores_modes");
+                    push(0, 10);
+                    push(KEY_B, 1);
+                    push(0, 20);
+                    g.details_at_action = g_dev_high_scores_details;
+                    start_queued(g_dev_high_scores_opened);
+                    return;
+
+                case SETTINGS:
+                    // Settings > Reset progress, then "No, keep it" at the first question: nothing is erased.
+                    start_menu(START_MENU_SETTINGS);
+                    push(0, 30);
+                    push(KEY_A, 1);
+                    push(0, 30);
                     push(0, 1, s.shot);
                     push(0, 10);
                     push(KEY_A, 1);
                     push(0, 20);
-                    run_queue();
-                    g.now = QUEUED;
-                    g.high_scores_at_action = g_dev_high_scores_opened;
+                    start_queued(g_dev_settings_opened);
+                    return;
+
+                case TITLE:
+                    // Start > Title screen: the title (START skips its photo, START again), then character
+                    // select (A keeps the same player) and back to the map.
+                    start_menu(START_MENU_TITLE);
+                    push(0, 90);
+                    push(KEY_START, 1);
+                    push(0, 40);
+                    push(0, 1, s.shot);
+                    push(0, 10);
+                    push(KEY_START, 1);
+                    push(0, 70);
+                    push(KEY_A, 1);
+                    push(0, 30);
+                    start_away("title");
                     return;
 
                 case ORNAMENTS:
                 case CHARACTER:
                 case DEVMENU:
-                    start_menu(s.what == ORNAMENTS ? 0 : s.what == CHARACTER ? 1 : 3);
+                    start_menu(s.what == ORNAMENTS ? START_MENU_ORNAMENTS : s.what == CHARACTER ? START_MENU_CHARACTER :
+                               START_MENU_DEV);
                     push(0, 110);
                     push(0, 1, s.shot);
                     push(0, 10);
@@ -3259,6 +3769,10 @@ namespace sb
             SB_SCENE("map");
             fade_in();
 
+            // An A press seen while the map was busy before the walk loop (the dev ROM's star shot): the walk
+            // loop handles it on its first free frame, as if A had been pressed then.
+            [[maybe_unused]] bool queued_a = false;
+
 #ifdef SB_DEV
             // The scenarios that are just a place to stand: their key moment is the map fading in.
             bn::string<32> dev_shot;
@@ -3270,26 +3784,54 @@ namespace sb
                 scenario s = g_dev_scenario;
 
                 // Looks up at the star on the tree (out of sight from in front of it, let alone from a door),
-                // takes the shot, looks back.
+                // takes the shot, looks back. A or B ends it at once, back on the player, and an A also counts
+                // for the walk loop (queued_a): in postending / postgold a quick A starts the talk with the guide
+                // instead of being lost during the pan.
                 auto star_shot = [&](const bn::string_view& name) {
                     int home_x = cam_x.right_shift_integer();
                     int home_y = cam_y.right_shift_integer();
                     int star_x = world_tree_star.x - HALF_MAP;
                     int star_y = world_tree_star.y - HALF_MAP + 40;
+                    bool skip = false;
 
-                    for(int i = 1; i <= 24; ++i)
+                    auto wait_frame = [&]() {
+                        idle(1);
+
+                        if(bn::keypad::a_pressed())
+                        {
+                            queued_a = true;
+                        }
+
+                        skip = skip || bn::keypad::a_pressed() || bn::keypad::b_pressed();
+                    };
+
+                    for(int i = 1; i <= 24 && ! skip; ++i)
                     {
                         pan_camera(home_x + (star_x - home_x) * i / 24, home_y + (star_y - home_y) * i / 24);
-                        idle(1);
+                        wait_frame();
                     }
 
-                    SB_SHOT(name);
-                    idle(50);
+                    if(! skip)
+                    {
+                        SB_SHOT(name);
+                    }
 
-                    for(int i = 1; i <= 24; ++i)
+                    for(int i = 0; i < 50 && ! skip; ++i)
+                    {
+                        wait_frame();
+                    }
+
+                    for(int i = 1; i <= 24 && ! skip; ++i)
                     {
                         pan_camera(star_x + (home_x - star_x) * i / 24, star_y + (home_y - star_y) * i / 24);
-                        idle(1);
+                        wait_frame();
+                    }
+
+                    pan_camera(home_x, home_y);
+
+                    if(skip)
+                    {
+                        SB_EV("dev scenario star shot skipped", queued_a ? " (A: talks next)" : "");
                     }
                 };
 
@@ -3431,6 +3973,8 @@ namespace sb
 
                     if(dx || dy)
                     {
+                        queued_a = false;       // (walking off: the early A no longer means "talk")
+
                         if(blocked(cell_x + dx, cell_y + dy))
                         {
                             if(bump_cooldown == 0)
@@ -3468,8 +4012,9 @@ namespace sb
                             ++step_count;
                         }
                     }
-                    else if(bn::keypad::a_pressed())
+                    else if(bn::keypad::a_pressed() || queued_a)
                     {
+                        queued_a = false;
                         int place = place_at(cell_x, cell_y);
 
                         if(place >= 0)
@@ -3549,29 +4094,42 @@ namespace sb
                         info_hint.clear();
                         shown_place = -2;
                         panel_clear();
+                        // (The dev ROM's auto tour picks these by position: START_MENU_* below.)
 #ifdef SB_DEV
-                        constexpr bn::string_view items[] = { "Ornaments", "Change character", "High scores", "Dev",
-                                                              "Close" };
+                        constexpr bn::string_view items[] = { "Ornaments", "High scores", "Change character",
+                                                              "Title screen", "Settings", "Dev", "Close" };
 #else
-                        constexpr bn::string_view items[] = { "Ornaments", "Change character", "High scores", "Close" };
+                        constexpr bn::string_view items[] = { "Ornaments", "High scores", "Change character",
+                                                              "Title screen", "Settings", "Close" };
 #endif
                         int choice = menu(15, 1, items, 0, true);
 
-                        if(choice == 0)
+                        if(choice == START_MENU_ORNAMENTS)
                         {
                             next = action::ORNAMENTS;
                             next_arg = suggested_game(false);
                         }
-                        else if(choice == 1)
-                        {
-                            next = action::CHANGE_CHARACTER;
-                        }
-                        else if(choice == 2)
+                        else if(choice == START_MENU_HIGH_SCORES)
                         {
                             show_high_scores();
                         }
+                        else if(choice == START_MENU_CHARACTER)
+                        {
+                            next = action::CHANGE_CHARACTER;
+                        }
+                        else if(choice == START_MENU_TITLE)
+                        {
+                            next = action::TITLE;
+                        }
+                        else if(choice == START_MENU_SETTINGS)
+                        {
+                            if(settings_menu())
+                            {
+                                next = action::RESET;
+                            }
+                        }
 #ifdef SB_DEV
-                        else if(choice == 3)
+                        else if(choice == START_MENU_DEV)
                         {
                             next = action::DEV;     // (the map closes first: the dev menu needs the palettes)
                         }
