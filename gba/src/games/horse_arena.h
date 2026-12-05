@@ -46,6 +46,9 @@ namespace sb::horse
         // The course format's record (record_slot::HORSE_FIRST + level): "Clear 41.3s" / "4f 45.2s".
         static bn::string<16> record_value_text(int value);
 
+        // The Accumulator format's record (record_slot::HORSE_ACCUM_FIRST + level): "40 pts".
+        static bn::string<16> accumulator_value_text(int value);
+
         static constexpr int MAX_FENCES = 16;
 
     private:
