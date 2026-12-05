@@ -17,10 +17,10 @@ namespace sb::progress
     int awarded_tier(int game);
 
     // Called by a game's results code, for its main mode only (Endless and Team modes give no ornaments).
-    // level: 0 Easy, 1 Medium, 2 Hard (games whose goals go by score, Jingle Flap and Ice Fishing, pass 0).
+    // level: 0 Easy, 1 Medium, 2 Hard (games whose goals go by score, Jingle Flap, Ice Fishing and Star Climb, pass 0).
     // value per game (docs/decisions/0008-game-redesigns.md):
     //   GAME_FLAPPY    score                         GAME_PINGPONG 1 if the player won the match
-    //   GAME_SLED      finish time in hundredths     GAME_CATCH    score
+    //   GAME_SLED      finish time in hundredths     GAME_CLIMB    height in metres (any level)
     //   GAME_FISHING   score (any level)             GAME_HORSE    total faults of a finished round (4 per
     //   GAME_SNOWBALL  1 if the player won                         knockdown or foot in the water)
     // Saves the earned tier if it improved. Returns the newly earned tier (1..3), or 0 if nothing new.

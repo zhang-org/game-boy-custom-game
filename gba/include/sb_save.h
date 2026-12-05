@@ -30,7 +30,8 @@ namespace sb
         constexpr int FISHING_BEST = 9;         // 9     Ice Fishing: best score (one record, no levels)
         //                                         10-11 retired (the old Ice Fishing kept one per level: until
         //                                               its rewrite lands it still writes them): never reuse
-        constexpr int CATCH_FIRST = 12;         // 12-14 Gift Tower: best score per level
+        constexpr int CATCH_FIRST = 12;         // 12-14 retired (Gift Tower, replaced by Star Climb, whose best height is
+        //                                               the game's best score: decision 0021): never reuse
         constexpr int SNOWBALL_FIRST = 15;      // 15-17 Snowball Fight: Battle Royale most wins per level (tally leader)
         constexpr int HORSE_FIRST = 18;         // 18-20 Show Jumping: main mode, fewest faults per level (0020)
         constexpr int PROGRESS_EARNED = 21;     // 21    ornament progress: earned tiers (bit field, sb_progress)

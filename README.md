@@ -43,7 +43,7 @@ The first build compiles Butano and takes a minute or two; after that it takes a
 
 ## How the game works
 - **The big tree needs decorating.** On a new save, Adam and Charly walk over and explain. After that they stand on either side of the tree. A "!" over them means they have something new to say.
-- **One ornament per game, upgraded Bronze → Silver → Gold.** In games with levels, beating Easy gives Bronze, Medium gives Silver and Hard gives Gold. Medium opens after Bronze, Hard after Silver. Jingle Flap and Ice Fishing go by score (Jingle Flap: 25 / 50 / 100). Endless and Team modes are for high scores only. Each game's level menu and how-to page show the next goal.
+- **One ornament per game, upgraded Bronze → Silver → Gold.** In games with levels, beating Easy gives Bronze, Medium gives Silver and Hard gives Gold. Medium opens after Bronze, Hard after Silver. Jingle Flap, Ice Fishing and Star Climb go by score (Jingle Flap: 25 / 50 / 100; Star Climb: the height in metres). Endless and Team modes are for high scores only. Each game's level menu and how-to page show the next goal.
 - **Adam and Charly hand over each new ornament** when you come back from a game, and it appears on the map tree. **Start > Ornaments** (or A at the tree) shows every game's ornament and its exact next goal.
 - **Gold on all 7** → the star goes on the tree, a group photo and the end credits. You can keep playing afterwards.
 - **Extras:** the frozen pond is slippery (you slide until something stops you), and 5 golden presents are hidden around town. Find them all and the star turns gold.

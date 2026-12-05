@@ -37,7 +37,7 @@ namespace sb
         HORSE_FORMAT,       // retired (decision 0020: the Accumulator is gone): hidden, always A = Course
         SNOWBALL_ARENA,     // Snowball Fight: Random (each round, as the gift plays) or always arena 1 / 2 / 3. Team S.
         SPARE_FISHING,      // reserved for team F (Ice Fishing), hidden until used
-        GIFT_SLEIGH,        // Gift Tower: after a delivery the sleigh stays its time (A) or takes off (B). Team G.
+        CLIMB_FEEL,         // Star Climb: how the bounce feels, Normal (A) / Snappy (B) / Floaty (C). Decision 0021.
         SPARE_HORSE,        // reserved for team H (Show Jumping), hidden until used
         SLED_ENDLESS_PACE,  // Sled Dash Endless: how fast it starts and speeds up (Normal / Gentle / Steep). Team D.
         SPARE_POSTGAME,     // reserved for team P (after the ending, menus), hidden until used
@@ -66,7 +66,7 @@ namespace sb
         { "horse_format", nullptr, { "Course", "Accumulator", nullptr, nullptr }, 0 },
         { "snowball_arena", "Snowball arena", { "Random", "Fort", "Lanes", "Yard" }, 0 },
         { "spare_fishing", nullptr, { "A", "B", nullptr, nullptr }, 0 },
-        { "gift_sleigh", "Gift Tower sleigh", { "Stays", "Leaves", nullptr, nullptr }, 0 },
+        { "climb_feel", "Star Climb bounce", { "Normal", "Snappy", "Floaty", nullptr }, 0 },
         { "spare_horse", nullptr, { "A", "B", nullptr, nullptr }, 0 },
         { "sled_endless_pace", "Sled Endless pace", { "Normal", "Gentle", "Steep", nullptr }, 0 },
         { "spare_postgame", nullptr, { "A", "B", nullptr, nullptr }, 0 },
