@@ -196,6 +196,7 @@ namespace sb::horse
         _anim = 0;
         _airborne = false;
         _holding = false;
+        _ducking = false;
         _stopping = false;
         _just_landed = false;
         _just_took_off = false;
@@ -209,7 +210,7 @@ namespace sb::horse
         draw();
     }
 
-    void ride::step(bool jump_pressed, bool jump_held)
+    void ride::step(bool jump_pressed, bool jump_held, bool duck_held)
     {
         _just_landed = false;
         _just_took_off = false;
@@ -234,7 +235,7 @@ namespace sb::horse
         }
 
         _distance += _speed;
-        physics(jump_pressed, jump_held);
+        physics(jump_pressed, jump_held, duck_held);
         update_puffs();
 
         if(_pose > 0)
@@ -251,8 +252,10 @@ namespace sb::horse
         _snow.update();
     }
 
-    void ride::physics(bool jump_pressed, bool jump_held)
+    void ride::physics(bool jump_pressed, bool jump_held, bool duck_held)
     {
+        _ducking = duck_held && ! _airborne && ! _stopping;
+
         if(jump_pressed)
         {
             _buffer = BUFFER_FRAMES;
@@ -269,7 +272,7 @@ namespace sb::horse
                 --_recover;
             }
 
-            if(! _stopping && _t > 1 && _buffer > 0 && _recover == 0)
+            if(! _stopping && ! _ducking && _t > 1 && _buffer > 0 && _recover == 0)
             {
                 // A buffered press that was already let go is a small jump.
                 _airborne = true;
@@ -301,6 +304,7 @@ namespace sb::horse
             _vy = 0;
             _airborne = false;
             _holding = false;
+            _ducking = duck_held && ! _stopping;
             _just_landed = true;
             _recover = RECOVER_FRAMES;
             sb::sfx(bn::sound_items::sfx_land);
@@ -422,7 +426,9 @@ namespace sb::horse
         int hy = GROUND_Y - 15 - _height.integer();
         _horse.set_tiles(bn::sprite_items::horse_horse.tiles_item(), _horse_frame);
         _horse.set_position(PLAYER_X, hy);
-        _rider.set_position(PLAYER_X + RIDER_DX, hy + RIDER_DY + bob);
+        int duck_dx = _ducking ? DUCK_DX : 0;
+        int duck_dy = _ducking ? DUCK_DY : 0;
+        _rider.set_position(PLAYER_X + RIDER_DX + duck_dx, hy + RIDER_DY + bob + duck_dy);
 
         bool marker = false;
 

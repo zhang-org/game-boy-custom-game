@@ -7,16 +7,18 @@
 #include "bn_string.h"
 #include "bn_vector.h"
 
+#include "horse_jumps.h"
 #include "horse_ride.h"
 #include "sb_text.h"
 
 namespace sb::horse
 {
-    // A round over a course of fences (decision 0025). The horse gallops on its own: tap A for a small fence,
-    // hold A for a tall one. A jump that's too small knocks a pole down; a jump that's too big is fine. The HUD
-    // counts the poles knocked ("Knocked: 2"); fewest is best. Easy, Medium and Hard (Bronze, Silver, Gold) are
-    // three courses: each one faster, with more tall fences. Only Easy has the helpers: the "Small fence: tap A"
-    // line at the top and the takeoff pin on the ground.
+    // A round over a course of fences (decisions 0025 and 0032). The horse gallops on its own: tap A for a small
+    // fence, hold A for a tall one. A jump that's too small knocks a pole down; a jump that's too big is fine. Rings
+    // must be jumped through at the right height (low: tap, high: hold), and garlands ducked under (hold Down). The
+    // HUD counts what's knocked ("Knocked: 2"); fewest is best. Easy, Medium and Hard (Bronze, Silver, Gold) are
+    // three courses: each one faster, with more tall fences, rings and garlands. Only Easy has the helpers: the
+    // "Small fence: tap A" line at the top and the takeoff pin on the ground.
     class arena : public scene
     {
     public:
@@ -42,18 +44,8 @@ namespace sb::horse
         static constexpr int MAX_FENCES = 16;
 
     private:
-        struct fence
-        {
-            int x = 0;                                  // world x of its middle
-            int kind = 0;
-            bn::optional<bn::sprite_ptr> sprite;        // only while it's near the screen
-            bool knocked = false;                       // a pole came down
-            int falling = 0;                            // frames left of the pole falling
-            bool done = false;                          // behind you: the next one is up
-        };
-
         ride _ride;
-        bn::vector<fence, MAX_FENCES> _fences;
+        bn::vector<obstacle, MAX_FENCES> _fences;
         bn::optional<bn::sprite_ptr> _finish, _finish_strip;
         sb::label _knocked_label, _hint_label;
         banner _banner;
@@ -75,22 +67,23 @@ namespace sb::horse
         int _auto_dx = 0;
         int _auto_hold = 0;
         int _auto_held = -1;            // frames A has been held for this jump (-1: not jumping)
+        int _auto_duck = 0;             // where it starts and stops ducking (a garland), from its middle
+        int _auto_unduck = 0;
 #endif
 
         bool helpers() const;
 
         void countdown();
         bool step();                    // one frame; true when the round is over
-        void set_frame(fence& f);
         void judge();
-        void knock(fence& f);
-        void pass(fence& f);
+        void knock(obstacle& f);
+        void pass(obstacle& f);
         void cross_finish();
         void update_hud();
         void draw();
         bool results();
-        void autopilot(bool& pressed, bool& held);
-        int takeoff_for(const fence& f) const;
+        void autopilot(bool& pressed, bool& held, bool& duck);
+        int takeoff_for(const obstacle& f) const;
     };
 }
 

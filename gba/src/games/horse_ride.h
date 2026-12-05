@@ -42,6 +42,8 @@ namespace sb::horse
 
     constexpr int HORSE_HALF = 6;                   // half width of the horse's legs (the hitbox)
     constexpr int HIT_TOLERANCE = 4;                // hooves may brush this many px into a fence
+    constexpr int DUCK_DX = 3;                      // ducking: the rider leans forward ...
+    constexpr int DUCK_DY = 11;                     // ... and down, under a garland (decision 0032)
 
     // ---- Layout (Butano coordinates: (0, 0) is the screen centre) ----
     constexpr int PLAYER_X = -56;                   // horse sprite centre x
@@ -110,9 +112,11 @@ namespace sb::horse
         void set_pace(bn::fixed pace) { _pace = pace; }
         bn::fixed pace() const { return _pace; }
 
-        // One frame. jump_pressed: A pressed this frame; jump_held: A is down. In the air the press is kept for
-        // BUFFER_FRAMES (it jumps as soon as it can). Sets just_landed() / just_took_off() for this frame.
-        void step(bool jump_pressed, bool jump_held);
+        // One frame. jump_pressed: A pressed this frame; jump_held: A is down; duck_held: Down is down (decision
+        // 0032: on the ground the rider ducks flat on the horse's neck, under a garland; no takeoff while ducking).
+        // In the air the press is kept for BUFFER_FRAMES (it jumps as soon as it can). Sets just_landed() /
+        // just_took_off() for this frame.
+        void step(bool jump_pressed, bool jump_held, bool duck_held = false);
 
         // A frame standing still (the countdown): only the snow moves.
         void idle();
@@ -129,6 +133,7 @@ namespace sb::horse
         bn::fixed speed() const { return _speed; }
         int height() const { return _height.integer(); }
         bool airborne() const { return _airborne; }
+        bool ducking() const { return _ducking; }
         bool stopped() const { return _stopping && _speed == 0; }
         bool just_landed() const { return _just_landed; }
         bool just_took_off() const { return _just_took_off; }
@@ -178,6 +183,7 @@ namespace sb::horse
         bn::fixed _distance, _speed, _pace, _height, _vy, _anim;
         bool _airborne = false;
         bool _holding = false;
+        bool _ducking = false;
         bool _stopping = false;
         bool _just_landed = false;
         bool _just_took_off = false;
@@ -190,7 +196,7 @@ namespace sb::horse
         int _t = 0;
         int _horse_frame = 0;
 
-        void physics(bool jump_pressed, bool jump_held);
+        void physics(bool jump_pressed, bool jump_held, bool duck_held);
         void update_puffs();
         void animate();
     };
