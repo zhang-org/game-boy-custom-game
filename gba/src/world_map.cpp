@@ -24,6 +24,7 @@
 #include "bn_regular_bg_items_world_map.h"
 #include "bn_regular_bg_items_world_top.h"
 #include "bn_sound_items.h"
+#include "bn_sprite_items_world_doors.h"
 #include "bn_sprite_items_world_fx.h"
 #include "bn_sprite_items_world_horse.h"
 #include "bn_sprite_items_world_ornaments.h"
@@ -2017,6 +2018,31 @@ namespace sb
                 }
             }
 
+            // --- a badge over every game's door (world_doors, frame = game id; make_world.py world_door_markers),
+            // bobbing gently, so the entrances are easy to spot (stage 4, decision 0026: no signs). The pair the smoke and
+            // the "!" bubbles use (BG priority 1, z -1): no new sprite sort layer, and the world sprite palette.
+            bn::vector<bn::sprite_ptr, GAME_COUNT> door_badges;
+
+            for(int game = 0; game < GAME_COUNT; ++game)
+            {
+                bn::sprite_ptr badge = bn::sprite_items::world_doors.create_sprite(
+                    world_door_markers[game].x - HALF_MAP, world_door_markers[game].y - HALF_MAP, game);
+                badge.set_camera(camera);
+                badge.set_bg_priority(1);
+                badge.set_z_order(-1);
+                door_badges.push_back(badge);
+            }
+
+            auto animate_door_badges = [&]() {
+                // Down 0, 1, 2, 1 px, a step every 16 frames (each badge a little out of step with the next).
+                constexpr int bob[4] = { 0, 1, 2, 1 };
+
+                for(int game = 0; game < door_badges.size(); ++game)
+                {
+                    door_badges[game].set_y(world_door_markers[game].y - HALF_MAP + bob[(frame_count() / 16 + game) % 4]);
+                }
+            };
+
             // --- little animations: the pony grazes, the reindeer look around
             int horse_override = -1;     // >= 0: show this horse frame (while it is being fed)
 
@@ -2028,6 +2054,7 @@ namespace sb
 
             auto animate_animals = [&]() {
                 animate_smoke();
+                animate_door_badges();
                 constexpr int horse_pattern[16] = { 0, 0, 0, 0, 0, 1, 1, 2, 1, 1, 2, 1, 1, 0, 0, 0 };
                 constexpr int deer_pattern[12] = { 0, 0, 0, 1, 1, 1, 1, 0, 0, 2, 2, 0 };
                 int t = frame_count();

@@ -19,6 +19,12 @@
                           3 Star Climb at the Toy Workshop (stacked presents), 4 Ice Fishing (fish), 5 Show Jumping (horseshoe),
                           6 Snowball Fight (pile of snowballs)
                         21 tree-top star, 22 golden star, 23 sparkle (flash it on gold ornaments / the golden star)
+  world_doors.bmp     a marker at every game's door (16x16, 7 frames, frame = game id, sb_games.h): a round white
+                        badge with a gold rim and a little point at the bottom, the game's picture in it, bobbing
+                        gently over the door (world_map.cpp; stage 4, decision 0026: the signs are gone)
+                          0 Jingle Flap (reindeer head), 1 Ping Pong (paddle and ball), 2 Sled Dash (sled),
+                          3 Star Climb (star), 4 Ice Fishing (fish), 5 Show Jumping (horseshoe),
+                          6 Snowball Fight (snowball)
   world_markers.bmp   dev ROM map overlay markers (8x8, 6 frames; only snowberry_dev.gba shows them)
                         0 solid cell (red x), 1 doormat (green box), 2 townsfolk spot (pink ring),
                         3 guide spot (gold diamond), 4 hidden present spot (gold plus),
@@ -646,6 +652,117 @@ def ornaments():
     save("world_ornaments", sheet(frames), 16)
 
 
+# ----------------------------------------------------------------------------- game door markers
+# 9x9 pictures for the door badges (our own drawings). Legend below in door_badge().
+DOOR_ICONS = [
+    [  # 0 Jingle Flap: a reindeer's head, antlers and a red nose
+        "a.a...a.a",
+        ".aa...aa.",
+        "..a...a..",
+        "..bbbbb..",
+        ".bwkbwkb.",
+        "..bbbbb..",
+        "..bBBBb..",
+        "...BBB...",
+        "....r....",
+    ],
+    [  # 1 Ping Pong: a red paddle with a wooden handle, and a ball
+        ".rrrr...w",
+        "rrrrrr...",
+        "rrRrrr...",
+        "rrrrrr...",
+        ".rrrr....",
+        "..ddb....",
+        "...bd....",
+        "....bd...",
+        ".....d...",
+    ],
+    [  # 2 Sled Dash: a red sled on runners curling up at the front
+        ".........",
+        ".........",
+        "..rrrrr..",
+        ".rrRRRrr.",
+        ".rrrrrrr.",
+        "..k...k.k",
+        "kkkkkkkk.",
+        ".........",
+        ".........",
+    ],
+    [  # 3 Star Climb: a gold star
+        "....g....",
+        "....g....",
+        "...ggg...",
+        "gggggGggg",
+        ".ggggGgg.",
+        "..gggGg..",
+        "..ggGGG..",
+        ".gGG.GGg.",
+        ".g.....G.",
+    ],
+    [  # 4 Ice Fishing: a fish
+        ".........",
+        "..sss...s",
+        ".sssss.ss",
+        "sksssssss",
+        "sssssss.s",
+        ".lllll..l",
+        "..lll....",
+        ".........",
+        ".........",
+    ],
+    [  # 5 Show Jumping: a lucky horseshoe, open end up
+        ".gg...gg.",
+        ".gG...Gg.",
+        "gGk...kGg",
+        "gG.....Gg",
+        "gGk...kGg",
+        "gGG...GGg",
+        ".gGG.GGg.",
+        "..gGGGg..",
+        "...ggg...",
+    ],
+    [  # 6 Snowball Fight: a snowball flying, shaded so it reads on the white badge
+        ".........",
+        "....sss..",
+        "...swwws.",
+        "ll.swwwls",
+        "..swwwlls",
+        "ll.swllls",
+        "...sllls.",
+        "....sss..",
+        ".........",
+    ],
+]
+
+
+def door_badge(game):
+    """A game door's marker: a round white badge with a red rim and a short point underneath (it points down at
+    the door), the game's picture inside, outlined so it reads on snow, roofs and walls alike."""
+    c = Canvas(16, 16)
+    cx, cy, r = 8, 7, 6.9
+    for y in range(16):
+        for x in range(16):
+            d = math.hypot(x + 0.5 - cx, y + 0.5 - cy)
+            if d <= r:
+                c.set(x, y, RED if d > r - 1.1 else WHITE)
+    for i, row in enumerate(("..rrrrr..", "...rrr...", "....r....")):  # the point under the badge
+        for j, ch in enumerate(row):
+            if ch != "." and c.get(4 + j, 12 + i) is None:
+                c.set(4 + j, 12 + i, RED)
+    legend = {"a": ANTLER, "b": BODY, "B": BODY_D, "w": WHITE, "W": WHITE, "k": OUTL, "r": RED, "R": PINK,
+              "d": MANE, "g": GOLD, "G": GOLD_D, "s": GREY, "l": SNOW_D}
+    for iy, row in enumerate(DOOR_ICONS[game]):
+        for ix, ch in enumerate(row):
+            if ch != ".":
+                c.set(4 + ix, 3 + iy, legend[ch])
+    add_outline(c)
+    return c
+
+
+def doors():
+    save("world_doors", sheet([door_badge(g) for g in range(7)]), 16)
+
+
 # ----------------------------------------------------------------------------- dev overlay markers
 def markers():
     """Small 8x8 markers for the dev ROM's map overlay (world_map.cpp). Same shared palette, so no new slot."""
@@ -676,6 +793,7 @@ def main():
     save("world_reindeer", sheet([reindeer(i) for i in range(3)]), 32)
     fx()
     ornaments()
+    doors()
     markers()
 
 
