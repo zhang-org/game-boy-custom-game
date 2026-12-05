@@ -12,12 +12,14 @@
 // - Endless (high score only): the same random hill with no end. It speeds up (ENDLESS_PACES) and gets tighter
 //   (a tier every ENDLESS_TIER_EVERY pixels), HEARTS hearts (only crashes cost one: a missed gate just scores
 //   nothing). Quitting from the pause menu keeps the score.
+// Family on the sides (decision 0034): now and then the bank trees open up on one side and someone in the family
+//   (every other time a brother or sister) walks in and waves, or sleds alongside for a bit. Just for show.
 // The family (decision 0034): at the top, the player's brother or sister pushes the sled off during the countdown
 //   and "GO!" (family_pushers(): Cherry gets Charly, a Wang gets the other two); at a level's finish line everyone
 //   else runs in from both sides and cheers at the bottom (finish_cheer(); A skips to the results).
-// Scoring, Endless only (no streak, no multiplier; decision 0023): a point per metre (PX_PER_METRE pixels),
-//   GATE_POINTS for every gate you ride through, GOLDEN_POINTS for every 10th gate (golden), JUMP_POINTS for every
-//   jump. In the air the rider does a trick in both modes (trick_pose()).
+// Scoring, Endless only (decisions 0023 and 0034): a point per metre (PX_PER_METRE pixels), a gate you ride
+//   through is GATE_POINTS_START (+10), and every 10th gate (golden) you ride through makes it GATE_POINTS_RAISE
+//   more from then on (+20, +30 ...: gate_value()), JUMP_POINTS for every jump. In the air the rider does a trick in both modes (trick_pose()).
 // Records (decision 0030): only Endless's best score (record_slot::SLED_ENDLESS). Slots SLED_FIRST .. +2 (the old
 //   per-level scores) are unused.
 // Obstacles: each one is a tree, rock, two rocks or snowman for the game (its hitbox, obstacle_boxes) and has a
@@ -142,13 +144,14 @@ namespace
     constexpr int SLALOM_SWING_PCT = 45;        // a level's slalom: sideways px per 100 down to the next gate, at most
     constexpr int JUMP_GATE_SHIFT = 12;         // a level's gate after a jump: this far from the ramp's line, at most
 
-    // Scoring (Endless only; decisions 0023 and 0030). Riding scores a point per metre: about 12 a second at the
-    // start, 24 at the top speed. A gate is worth about 20 m of riding (the gap to the next gate is 25-30 m in a
-    // slalom), a golden gate five gates, a jump (rarer than gates: about one section in six) two and a half.
-    // The levels count the metres (how far you got) but score nothing.
+    // Scoring (Endless only; decisions 0023, 0030 and 0034). Riding scores a point per metre: about 12 a second
+    // at the start, 24 at the top speed. A gate starts at GATE_POINTS_START, and every golden gate you ride THROUGH
+    // makes all the gates after it worth GATE_POINTS_RAISE more (+10, then +20 after the first gold, +30 after the
+    // second ...); the golden gate itself already scores the new value ("Gates now +20!"). Riding past a golden
+    // gate raises nothing. A jump (about one section in six) is JUMP_POINTS. The levels score nothing.
     constexpr int PX_PER_METRE = 10;
-    constexpr int GATE_POINTS = 20;             // TEXT IN SYNC: the "Endless" how-to page says "+20"
-    constexpr int GOLDEN_POINTS = 100;          // ... "+100"
+    constexpr int GATE_POINTS_START = 10;       // TEXT IN SYNC: the "Endless" how-to page says "Gate +10" ...
+    constexpr int GATE_POINTS_RAISE = 10;       // ... "Gold gate: gates +10"
     constexpr int GOLDEN_EVERY = 10;            // every 10th gate is golden (the "Steer" page: "Every 10th gate
                                                 // is gold.")
     constexpr int JUMP_POINTS = 50;             // ... the "Endless" page says "+50"
@@ -196,9 +199,9 @@ namespace
     constexpr int CHEER_SKIP_FROM = 80;         // A skips to the results from here on
     // The family (decision 0034). At the top of the hill the player's brother or sister pushes the sled off
     // (family_pushers()); at a level's finish line everyone else runs in from both sides and cheers.
-    constexpr int PUSH_BEHIND = 15;             // the pushers stand this far up the hill from the sled ...
-    constexpr int PUSH_SPREAD = 10;             // ... (two of them, the Wangs: this far either side of it; one:
-                                                // half that to the left)
+    constexpr int PUSH_BEHIND = 6;              // the pushers stand this far up the hill from the sled ...
+    constexpr int PUSH_SPREAD = 17;             // ... and this far to its side (one: on the left; two, the Wangs:
+                                                // one each side), so you see all of them, hands on the sled
     constexpr int PUSH_FRAMES = 30;             // after "GO!" they run with the sled this long, then let go and wave
     constexpr bn::fixed PUSH_ACCEL = bn::fixed(1) / 20;     // the push: 1.5 px/frame when they let go
     constexpr int BANKS_END_BEFORE = 110;       // a level's bank trees end this far above the finish line (off
@@ -207,6 +210,21 @@ namespace
     constexpr int CROWD_SPACING = 20;           // ... in a shallow V, this far apart
     constexpr int CROWD_RUN_FROM = 160;         // they run in from this far out to the sides (off screen)
     constexpr bn::fixed CROWD_RUN_SPEED = bn::fixed(5) / 2;
+    // Family on the sides (decision 0034): now and then the bank trees on one side stop for a stretch (an opening)
+    // and someone in the family comes through it: walks in and waves as you go by, or sleds alongside you for a
+    // bit. Just for show: no collision, no effect on the run, always out at the bank (never among the obstacles).
+    // The player's brothers and sisters come every other time (side_family_pick()).
+    constexpr bool SIDE_FAMILY = true;
+    constexpr int OPEN_FIRST = 600;             // the first opening is at least this far down the hill
+    constexpr int OPEN_LEN = 360;               // an opening is this long (no bank trees on that side)
+    constexpr int OPEN_GAP_MIN = 650;           // from the end of one opening to the start of the next ...
+    constexpr int OPEN_GAP_MAX = 1000;          // ... (Easy: 4 or 5 a ride, Hard: 6 or 7)
+    constexpr int OPEN_END_BEFORE = 600;        // a level: no opening starts closer than this to the finish
+    constexpr int SIDE_SPOT_X = 114;            // where a walker stands and a sledder rides (course x, either side;
+                                                // the sled reaches 84, the bank trees stand at 100-138)
+    constexpr int SIDE_OUT_X = 172;             // off the screen at the side
+    constexpr bn::fixed SIDE_WALK_SPEED = bn::fixed(5) / 4;
+    constexpr bn::fixed SIDE_SLED_SPEED = bn::fixed(5) / 2;     // a sledder's sideways speed, in and out
     // The wipeout scene after the last crash (wipe_step()), in frames from the crash.
     constexpr int WIPE_GREY_FRAMES = 30;        // the hill fades to grey (the rider keeps its colours)
     constexpr int WIPE_TUMBLE_FRAMES = 72;      // the rider tumbles through the air ...
@@ -410,7 +428,8 @@ namespace
         }
     };
 
-    // The trees along both edges of the hill, made a pair at a time as the sled gets near them.
+    // The trees along both edges of the hill, made a pair at a time as the sled gets near them. Now and then one
+    // side has an opening (SIDE_FAMILY): no trees there for OPEN_LEN, for a family member to come through.
     struct edge_trees
     {
         static constexpr int FIRST = 60;
@@ -423,20 +442,39 @@ namespace
         int pending_count = 0;
         int pending_index = 0;
 
-        // From `first` down to `end` (a level's finish plus a bit; Endless: as good as forever).
-        void reset(unsigned seed, int first, int end)
+        // The openings: their own random numbers (the trees are the same with or without them).
+        course_random open_rnd;
+        int open_next = 0x3fffffff;     // the next opening starts at the first pair from here on ...
+        int open_last = 0;              // ... unless that's past here (a level: well above the finish)
+        int open_d0 = 0, open_d1 = -1;  // the last opening (no trees on open_side between these)
+        int open_side = 0;
+        bool open_new = false;          // made, not yet taken by the game (take_opening())
+
+        // From `first` down to `end` (a level's finish plus a bit; Endless: as good as forever). Openings start
+        // between OPEN_FIRST and `last_open`.
+        void reset(unsigned seed, int first, int end, int last_open)
         {
             rnd = { seed };
             next_d = first;
             end_d = end;
             pending_count = 0;
             pending_index = 0;
+            open_rnd = { seed ^ 0x9e3779b9u };
+            open_next = first - FIRST + OPEN_FIRST + open_rnd.range(0, 200);
+            open_last = SIDE_FAMILY ? last_open : -1;
+            open_d0 = 0;
+            open_d1 = -1;
+            open_side = 0;
+            open_new = false;
         }
 
         // Endless: moves every distance back by `by` (sled_game::endless_rebase()).
         void shift(int by)
         {
             next_d -= by;
+            open_next -= by;
+            open_d0 -= by;
+            open_d1 -= by;
 
             for(course_item& it : pending)
             {
@@ -444,14 +482,44 @@ namespace
             }
         }
 
+        // A tree at distance d on `side` (-1 left, 1 right) would stand in the opening (a 32 px tree, both ends).
+        bool in_opening(int side, int d) const
+        {
+            return side == open_side && d >= open_d0 - 20 && d <= open_d1 + 12;
+        }
+
+        // A new opening within `ahead` of distance `travel` (once each): its start, end and side.
+        bool take_opening(int travel, int ahead, int& d0, int& d1, int& side)
+        {
+            if(! open_new || open_d0 - travel > ahead)
+            {
+                return false;
+            }
+
+            open_new = false;
+            d0 = open_d0;
+            d1 = open_d1;
+            side = open_side;
+            return true;
+        }
+
         // The next tree, if it is within `ahead` of distance `travel`.
         bool next(int travel, int ahead, course_item& out)
         {
-            if(pending_index == pending_count)
+            while(pending_index == pending_count)
             {
                 if(next_d >= end_d)
                 {
                     return false;
+                }
+
+                if(next_d >= open_next && next_d <= open_last)
+                {
+                    open_d0 = next_d;
+                    open_d1 = next_d + OPEN_LEN;
+                    open_side = open_rnd.range(0, 1) ? 1 : -1;
+                    open_new = true;
+                    open_next = open_d1 + open_rnd.range(OPEN_GAP_MIN, OPEN_GAP_MAX);
                 }
 
                 // Out of reach of the sled: SLED_X_LIMIT + half a sled < 100 - half a tree.
@@ -465,11 +533,21 @@ namespace
                 // (Out of reach, so their looks only dress the banks: mostly trees, now and then a bush or stump.)
                 int left_look = look_for(left_type, next_d, left_x, EDGE_LOOKS, true);
                 int right_look = look_for(right_type, right_d, right_x, EDGE_LOOKS, true);
-                pending[0] = { next_d, short(left_x), char(left_type), char(obstacle_variant(left_look, left_flip)) };
-                pending[1] = { right_d, short(right_x), char(right_type),
-                               char(obstacle_variant(right_look, right_flip)) };
-                pending_count = 2;
+                pending_count = 0;
                 pending_index = 0;
+
+                if(! in_opening(-1, next_d))
+                {
+                    pending[pending_count++] = { next_d, short(left_x), char(left_type),
+                                                 char(obstacle_variant(left_look, left_flip)) };
+                }
+
+                if(! in_opening(1, right_d))
+                {
+                    pending[pending_count++] = { right_d, short(right_x), char(right_type),
+                                                 char(obstacle_variant(right_look, right_flip)) };
+                }
+
                 next_d += rnd.range(36, 64);
             }
 
@@ -627,6 +705,50 @@ namespace
         }
     };
 
+    // Family on the sides (decision 0034): who comes through the `n`-th opening of a run (0, 1, ...). Every other
+    // one is the player's brother or sister (family_pushers(): Cherry, who has none, gets Charly), in turn; the
+    // ones between are anyone else, at random, never the one just before.
+    int side_family_pick(int player, int n, int last)
+    {
+        int near[2];
+        int near_count = family_pushers(player, near);
+
+        if(n % 2 == 0)
+        {
+            return near[(n / 2) % near_count];
+        }
+
+        for(int tries = 0; tries < 16; ++tries)
+        {
+            int c = sb::rand_range(0, sb::character_count - 1);
+
+            if(c != player && c != last && c != near[0] && c != near[1])
+            {
+                return c;
+            }
+        }
+
+        return near[0];
+    }
+
+    // The one family member out at the side of the hill right now (side_family_*()).
+    struct side_cameo
+    {
+        enum { NONE = -1, WAITING, COMING, THERE, GOING };
+
+        bn::optional<bn::sprite_ptr> person, sled;
+        int phase = NONE;
+        int character = 0;
+        bool sledding = false;  // sleds alongside you (else walks in, waves and walks off)
+        int side = 1;           // -1 left, 1 right
+        int d0 = 0, d1 = 0;     // the opening
+        bn::fixed x, d;         // course x, and distance down the hill (a sledder: its sled)
+        int t = 0;
+        int frame = -1;
+        bool flipped = false;
+        int sled_frame = -1;
+    };
+
     // The sled and rider in the air, `t` frames after take-off: sets `mat` (the zoom plus the trick's turn) and
     // gives the rider's offset from the sled (course pixels) and whether the rider waves both arms (FRAME_CHEER).
     // Used by the game and by the how-to pages, so they look the same.
@@ -742,7 +864,8 @@ namespace
             _finish_d = def.length;
             // (The bank trees stop BANKS_END_BEFORE above the finish line, so they're off screen when the family's
             // crowd needs their palette: finish_cheer().)
-            _edges.reset(_seed * 2654435761u, edge_trees::FIRST + start_d, def.length - BANKS_END_BEFORE);
+            _edges.reset(_seed * 2654435761u, edge_trees::FIRST + start_d, def.length - BANKS_END_BEFORE,
+                         def.length - OPEN_END_BEFORE);
             SB_EV("sled level start ", level, " seed ", _seed, " length ", def.length);
             hill_generate();
             spawn_items();
@@ -757,7 +880,7 @@ namespace
             _pace = bn::clamp(sb::variant(sb::variant_id::SLED_ENDLESS_PACE), 0, 2);
             reset_run(ENDLESS_PACES[_pace], 0);
             _finish_d = 0x3fffffff;
-            _edges.reset(_seed * 2654435761u, edge_trees::FIRST, 0x3fffffff);
+            _edges.reset(_seed * 2654435761u, edge_trees::FIRST, 0x3fffffff, 0x3fffffff);
             SB_EV("sled endless start seed ", _seed, " pace ", _pace);
             hill_generate();
             spawn_items();
@@ -867,6 +990,13 @@ namespace
             return _jumps;
         }
 
+        // Endless: what a gate is worth now. +10 to start, +10 more for every golden gate ridden through
+        // (decision 0034). (A level scores nothing.)
+        int gate_value() const
+        {
+            return GATE_POINTS_START + GATE_POINTS_RAISE * _golden_passed;
+        }
+
         int crash_count() const
         {
             return _crash_count;
@@ -950,6 +1080,8 @@ namespace
             // The pushers go (their palettes: the pages need room) and come back in show_scene().
             _pushers_hidden = ! _pushers.empty();
             _pushers.clear();
+            _side.person.reset();       // (and the one at the side: show_scene() brings them back)
+            _side.sled.reset();
             _snow.set_visible(false);
         }
 
@@ -985,6 +1117,13 @@ namespace
             }
 
             _pushers_hidden = false;
+
+            if(_side.phase > side_cameo::WAITING)
+            {
+                make_side_sprites();
+                place_side();
+            }
+
             _snow.set_visible(true);
         }
 
@@ -1078,6 +1217,7 @@ namespace
                 _vx = _vx * bn::fixed(9) / 10;
                 scroll_world();
                 spawn_items();
+                place_side();
                 update_fx();
                 update_sparks();
                 update_crowd();
@@ -1105,6 +1245,7 @@ namespace
             steer();
             scroll_world();
             spawn_items();
+            update_side();
             spawn_tracks();
             check_course();
 
@@ -1196,6 +1337,10 @@ namespace
         bn::vector<family_member, sb::character_count - 1> _crowd;
         int _cheer_t = 0;                       // frames since the crowd came
         bool _crowd_waiting = false;            // over the finish line: the crowd comes once it fits
+        side_cameo _side;                       // family on the sides (decision 0034; update_side())
+        int _side_count = 0;                    // ... openings so far this run
+        int _side_last = -1;                    // ... who came through the last one
+        int _side_kind = 0;                     // ... the first one sleds (1) or walks (0), then it mixes
 
         // The wipeout scene (wipe_step())
         int _wipe = -1;                         // frames since the last crash (-1: not wiping)
@@ -1321,6 +1466,10 @@ namespace
             _push_t = -1;
             _pushers_hidden = false;
             end_cheer();
+            clear_side();
+            _side_count = 0;
+            _side_last = -1;
+            _side_kind = sb::rand_range(0, 1);
             make_tracks();
             make_puffs();
         }
@@ -1925,8 +2074,20 @@ namespace
 
                     if(_endless)
                     {
-                        _bonus += GOLDEN_POINTS;
-                        popup_points("Gold gate! ", GOLDEN_POINTS);
+                        // Every gate from here on is worth more, this one too (decision 0034).
+                        _bonus += gate_value();
+                        bn::string<24> text("Gates now +");
+                        text.append(sb::to_text(gate_value()));
+                        text.append("!");
+                        popup(text, sb::text_color::YELLOW);
+                        _popup_timer = 70;
+                        SB_EV("sled gates now ", gate_value());
+#ifdef SB_DEV
+                        if(_golden_passed == 1)
+                        {
+                            SB_SHOT("sled_gates_now");
+                        }
+#endif
                     }
                 }
                 else
@@ -1935,8 +2096,8 @@ namespace
 
                     if(_endless)
                     {
-                        _bonus += GATE_POINTS;
-                        popup_points("", GATE_POINTS);
+                        _bonus += gate_value();
+                        popup_points("", gate_value());
                     }
                 }
 
@@ -2098,6 +2259,11 @@ namespace
             add_grey(_tracks[0].sprite.palette());
             add_grey(_puffs[0].sprite.palette());
 
+            if(_side.person)
+            {
+                add_grey(_side.person->palette());     // the family member at the side
+            }
+
             for(world_obj& o : _objects)
             {
                 if(o.active && o.a && o.it.type < IT_GATE)
@@ -2151,6 +2317,7 @@ namespace
             _x = bn::clamp(_x + _vx, bn::fixed(-SLED_X_LIMIT), bn::fixed(SLED_X_LIMIT));
             scroll_world();
             spawn_items();
+            place_side();       // (standing still: it's slow motion)
             update_fx();
 
             if(t % 3 == 0)
@@ -2438,8 +2605,8 @@ namespace
 
                 if(pushing)
                 {
-                    // (One pusher stands a little to the side, so you see more of them than a head.)
-                    m.x = _pushers.size() == 1 ? _x - PUSH_SPREAD / 2 : _x + (i == 0 ? -PUSH_SPREAD : PUSH_SPREAD);
+                    // (Beside the sled's back corners, so you see all of them: one on the left, two one each side.)
+                    m.x = _pushers.size() == 1 || i == 0 ? _x - PUSH_SPREAD : _x + PUSH_SPREAD;
                     m.d = _travel - PUSH_BEHIND;
                     frame = _push_t < 0 ? sb::FRAME_DOWN :
                             (_push_t / 5) % 2 ? sb::FRAME_DOWN_WALK_A : sb::FRAME_DOWN_WALK_B;
@@ -2452,6 +2619,246 @@ namespace
                 set_family_frame(m, frame, false);
                 place_family(m, Z_BEHIND);
             }
+        }
+
+        // ---- Family on the sides (decision 0034): the bank trees leave an opening on one side now and then
+        // (edge_trees), and when it comes up the hill someone in the family comes through it: a walker walks in to
+        // the edge of the run, waves both arms as you go by and walks off; a sledder sleds in, rides along beside
+        // you and turns off before the trees start again. Just for show: no collision, nothing to do with the run.
+        void clear_side()
+        {
+            _side.person.reset();
+            _side.sled.reset();
+            _side.phase = side_cameo::NONE;
+        }
+
+        void make_side_sprites()
+        {
+            side_cameo& c = _side;
+            c.frame = c.sledding ? sb::FRAME_SIT : sb::FRAME_SIDE;
+            c.flipped = false;
+            c.person = family_sprite(c.character, c.x, c.d, c.frame);
+
+            if(c.sledding)
+            {
+                c.sled_frame = 0;
+                c.sled = make_sprite(bn::sprite_items::sled_sled, 0);
+            }
+        }
+
+        void set_side_frames(int frame, bool flipped, int sled_frame)
+        {
+            side_cameo& c = _side;
+
+            if(frame != c.frame)
+            {
+                c.frame = frame;
+                c.person->set_tiles(sb::character_sprite(c.character).tiles_item(), frame);
+            }
+
+            if(flipped != c.flipped)
+            {
+                c.flipped = flipped;
+                c.person->set_affine_mat(flipped ? _zoom_flipped : _zoom);
+            }
+
+            if(c.sled && sled_frame != c.sled_frame)
+            {
+                c.sled_frame = sled_frame;
+                c.sled->set_tiles(bn::sprite_items::sled_sled.tiles_item(), sled_frame);
+            }
+        }
+
+        void place_side()
+        {
+            side_cameo& c = _side;
+
+            if(! c.person)
+            {
+                return;
+            }
+
+            bn::fixed y = bn::fixed(SLED_Y) + c.d - _travel;
+
+            if(c.sledding)
+            {
+                c.sled->set_position(draw_x(c.x), draw_y(y));
+                c.sled->set_z_order(Z_SLED);
+                c.person->set_position(draw_x(c.x), draw_y(y + RIDER_DY));
+                c.person->set_z_order(Z_RIDER);
+            }
+            else
+            {
+                c.person->set_position(draw_x(c.x), draw_y(y));
+                c.person->set_z_order(z_for(y.integer() + FOOT_OFFSET));
+            }
+        }
+
+        // One riding frame: a new opening coming up picks who comes through it; then they come, stay and go.
+        void update_side()
+        {
+            side_cameo& c = _side;
+            int travel = _travel.integer();
+
+            if(c.phase == side_cameo::NONE)
+            {
+                int d0, d1, side;
+
+                if(_edges.take_opening(travel, SPAWN_AHEAD, d0, d1, side))
+                {
+                    c.phase = side_cameo::WAITING;
+                    c.d0 = d0;
+                    c.d1 = d1;
+                    c.side = side;
+                    c.character = side_family_pick(sb::player_character(), _side_count, _side_last);
+                    c.sledding = ((_side_count + _side_count / 2 + _side_kind) & 1) != 0;    // (siblings take turns too)
+                    _side_last = c.character;
+                    ++_side_count;
+                    SB_EV("sled side ", sb::character_name(c.character), c.sledding ? " sleds" : " walks", " at ",
+                          _base + d0, side < 0 ? " left" : " right");
+                }
+
+                return;
+            }
+
+            bn::fixed out = c.side * SIDE_OUT_X;
+            bn::fixed spot = c.side * SIDE_SPOT_X;
+            bn::fixed y = bn::fixed(SLED_Y) + c.d - _travel;
+            ++c.t;
+
+            if(c.phase == side_cameo::WAITING)
+            {
+                // A walker sets off in time to be there (the middle of the opening) ~90 px before you reach it, at
+                // any speed (slow: you see them walk in); a sledder comes as the opening reaches the sled.
+                int walk_ahead = 90 + (cruise() * 50).integer();
+
+                if(c.sledding ? travel >= c.d0 - 30 : c.d0 + OPEN_LEN / 2 - travel <= walk_ahead)
+                {
+                    c.x = out;
+                    c.d = c.sledding ? travel + 20 : c.d0 + OPEN_LEN / 2;
+                    c.phase = side_cameo::COMING;
+                    c.t = 0;
+                    make_side_sprites();
+                    place_side();
+                }
+                else if(travel > c.d1)
+                {
+                    clear_side();       // (gone by: can't happen at any speed the hill has, but just in case)
+                }
+
+                return;
+            }
+
+            if(y < DESPAWN_Y - 24 || (c.sledding && y > 150))
+            {
+                clear_side();           // off the top (or a sledder left far behind, after you crash)
+                return;
+            }
+
+            if(c.sledding)
+            {
+                // Rides down a little faster than your top speed, so it slowly pulls ahead; turns off in time to be
+                // out before the trees start again.
+                bn::fixed v = cruise() + bn::fixed(1) / 8;
+                c.d += v;
+                int lean_in = c.side > 0 ? 1 : 2;       // (sled frames: 1 leans left, 2 right)
+                int lean = 0;
+
+                if(c.phase == side_cameo::COMING)
+                {
+                    c.x = c.side > 0 ? bn::max(spot, c.x - SIDE_SLED_SPEED) : bn::min(spot, c.x + SIDE_SLED_SPEED);
+                    lean = lean_in;
+
+                    if(c.x == spot)
+                    {
+                        c.phase = side_cameo::THERE;
+                        c.t = 0;
+                    }
+                }
+                else if(c.phase == side_cameo::THERE)
+                {
+                    int frames_out = ((SIDE_OUT_X - SIDE_SPOT_X) / SIDE_SLED_SPEED).integer() + 4;
+
+                    if(c.d + v * frames_out + 16 >= c.d1)
+                    {
+                        c.phase = side_cameo::GOING;
+                        c.t = 0;
+                    }
+#ifdef SB_DEV
+                    if(c.t == 16)
+                    {
+                        SB_SHOT("sled_side_sled");
+                    }
+#endif
+                }
+                else
+                {
+                    c.x = c.side > 0 ? bn::min(out, c.x + SIDE_SLED_SPEED) : bn::max(out, c.x - SIDE_SLED_SPEED);
+                    lean = 3 - lean_in;
+
+                    if(c.x == out)
+                    {
+                        clear_side();
+                        return;
+                    }
+                }
+
+                // Riding along: a wave now and then (both arms up for a moment).
+                bool wave = c.phase == side_cameo::THERE && (c.t / 14) % 3 == 1;
+                set_side_frames(wave ? sb::FRAME_CHEER : sb::FRAME_SIT, false, lean);
+            }
+            else
+            {
+                int frame;
+                bool flipped = false;
+                int walk = (c.t / 6) % 2 ? sb::FRAME_SIDE_WALK_A : sb::FRAME_SIDE_WALK_B;
+
+                if(c.phase == side_cameo::COMING)
+                {
+                    c.x = c.side > 0 ? bn::max(spot, c.x - SIDE_WALK_SPEED) : bn::min(spot, c.x + SIDE_WALK_SPEED);
+                    frame = walk;
+                    flipped = c.side > 0;       // (FRAME_SIDE faces right)
+
+                    if(c.x == spot)
+                    {
+                        c.phase = side_cameo::THERE;
+                        c.t = 0;
+                    }
+                }
+                else if(c.phase == side_cameo::THERE)
+                {
+                    // Waves both arms as you go by, then walks off once you're past.
+                    frame = (c.t / 9) % 2 ? sb::FRAME_CHEER : sb::FRAME_DOWN;
+
+                    if(y < SLED_Y - 30)
+                    {
+                        c.phase = side_cameo::GOING;
+                        c.t = 0;
+                    }
+#ifdef SB_DEV
+                    if(c.t == 30)
+                    {
+                        SB_SHOT("sled_side_walk");
+                    }
+#endif
+                }
+                else
+                {
+                    c.x = c.side > 0 ? bn::min(out, c.x + SIDE_WALK_SPEED) : bn::max(out, c.x - SIDE_WALK_SPEED);
+                    frame = walk;
+                    flipped = c.side < 0;
+
+                    if(c.x == out)
+                    {
+                        clear_side();
+                        return;
+                    }
+                }
+
+                set_side_frames(frame, flipped, 0);
+            }
+
+            place_side();
         }
 
         // Over a level's finish line: everyone else in the family runs in from both sides to the bottom of the hill
@@ -2474,6 +2881,7 @@ namespace
 
             _tracks.clear();
             _puffs.clear();
+            clear_side();               // (long gone by now: no opening near the finish)
             _hearts_label.clear();
             _shown_lives = -1;
             _cheer_t = 0;
@@ -2674,6 +3082,13 @@ namespace
             _crashed_d -= by;
             _edges.shift(by);
             _edge_item.d -= by;
+
+            if(_side.phase != side_cameo::NONE)
+            {
+                _side.d0 -= by;
+                _side.d1 -= by;
+                _side.d -= by;
+            }
 
             for(course_item& it : _items)
             {
@@ -3322,7 +3737,7 @@ namespace
     // menu, followed by the shared next-ornament card. The Miyoo's screen shows a piece of the hill with your
     // sled acting out each page. Worded like Jingle Flap and Ping Pong (decision 0018). Keep these in step with
     // the game (TEXT IN SYNC): GOLDEN_EVERY, HEARTS, no brake, and the points (Endless only, decision 0030:
-    // GATE_POINTS, GOLDEN_POINTS, JUMP_POINTS) only on the "Endless" page.
+    // GATE_POINTS_START, GATE_POINTS_RAISE, JUMP_POINTS) only on the "Endless" page.
     // =============================================================================================
     constexpr sb::controls_label STEER_LABELS[] = {
         { sb::KEY_DPAD, "", "Steer" }, { 0, "", "through gates" },
@@ -3331,10 +3746,10 @@ namespace
         { sb::KEY_DPAD, "", "Ramp" }, { 0, "", "jump the log" },
     };
     constexpr sb::controls_label HEARTS_LABELS[] = {
-        { sb::KEY_DPAD, "", "Dodge" }, { 0, "Crash", "lose a @" }, { 0, "Miss gate", "lose a @" },
+        { sb::KEY_DPAD, "", "Dodge" }, { 0, "Crash", "-1 @" }, { 0, "Miss gate", "-1 @" },
     };
     constexpr sb::controls_label ENDLESS_LABELS[] = {
-        { 0, "Gate", "+20" }, { 0, "Gold gate", "+100" }, { 0, "Jump", "+50" },
+        { 0, "Gate", "+10" }, { 0, "Gold gate", "gates +10" }, { 0, "Jump", "+50" },
     };
     constexpr sb::controls_label PAUSE_LABELS[] = {
         { sb::KEY_START, "Start", "Pause" }, { 0, "", "How to play" },
@@ -3343,7 +3758,7 @@ namespace
         { "Steer", STEER_LABELS, "Miss a gate and you lose a @. Every 10th gate is gold.", sb::KEY_DPAD },
         { "Jump", JUMP_LABELS, "Every jump is a trick!", sb::KEY_DPAD },
         { "Hearts", HEARTS_LABELS, "Reach the finish before your hearts run out!", sb::KEY_DPAD },
-        { "Endless", ENDLESS_LABELS, "No finish line: faster and faster! Missing a gate costs no @.", sb::KEY_DPAD },
+        { "Endless", ENDLESS_LABELS, "Faster and faster! Each gold gate makes every gate worth 10 more. Misses cost no @.", sb::KEY_DPAD },
         { "Pause", PAUSE_LABELS, "Quit Endless and your score still counts.", sb::KEY_START },
     };
     enum controls_page_index { PAGE_STEER, PAGE_JUMP, PAGE_HEARTS, PAGE_ENDLESS, PAGE_PAUSE };
@@ -3698,11 +4113,11 @@ namespace
                         sb::text_color::RED, sb::align::RIGHT);
         }
 
-        // ---- Steer: red, blue, then a golden gate that sparkles. Endless: the same with the points, "+20", "+20",
-        // "+100" (a level has none, decision 0030).
+        // ---- Steer: red, blue, a golden gate that sparkles, then blue. Endless: the same with the points, "+10",
+        // "+10", "Gates +20!", "+20" (decision 0034; a level has none, decision 0030).
         sb::controls_state gates_page(int t, bool points)
         {
-            constexpr int COUNT = 3;
+            constexpr int COUNT = 4;
             constexpr int FIRST = 70;
             constexpr int SPACING = 90;
             constexpr int GOLD = 2;         // the third gate is golden
@@ -3723,8 +4138,15 @@ namespace
 
                 if(points)
                 {
-                    bn::string<16> text("+");
-                    text.append(sb::to_text(golden ? GOLDEN_POINTS : GATE_POINTS));
+                    int value = GATE_POINTS_START + (_step >= GOLD ? GATE_POINTS_RAISE : 0);
+                    bn::string<16> text(golden ? "Gates +" : "+");
+                    text.append(sb::to_text(value));
+
+                    if(golden)
+                    {
+                        text.append("!");
+                    }
+
                     note(text, sb::text_color::YELLOW, golden ? 60 : 40);
                 }
 
@@ -4066,7 +4488,8 @@ namespace
         if(game.golden_passed() > 0)
         {
             bn::string<40> line(sb::to_text(game.golden_passed()));
-            line.append(game.golden_passed() == 1 ? " gold gate" : " gold gates");
+            line.append(game.golden_passed() == 1 ? " gold gate: gates +" : " gold gates: gates +");
+            line.append(sb::to_text(game.gate_value()));
             golden.set(0, -28, line, sb::text_color::DARK, sb::align::CENTER);
         }
 

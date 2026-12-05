@@ -1,6 +1,6 @@
-# 0034: Sled Dash: a missed gate costs a heart in the levels, and the family pushes you off and cheers at the finish
+# 0034: Sled Dash: a missed gate costs a heart in the levels, the family pushes you off, waves from the sides and cheers at the finish, and Endless gates go up in value
 
-Date: 2026-12-05 · Status: accepted (Adam, Preview 4 playtest) · Adds to [0023](0023-sled-hearts-levels.md) and [0030](0030-sled-level-scoring-removed.md); everything else in them still applies
+Date: 2026-12-05 · Status: accepted (Adam, Preview 4 playtest; second round from Adam's PR review the same day) · Adds to [0023](0023-sled-hearts-levels.md) and [0030](0030-sled-level-scoring-removed.md), and replaces 0023's Endless gate points; everything else in them still applies
 
 ## Why
 Adam, after playing Preview 4: in Easy / Medium / Hard "the poles don't do anything at all": they should cost a heart if you miss them, in the levels only, not in Endless, where gates work differently (points). And: "the person you're related to will push your sled down to get you started, and then everyone will also be at the bottom to cheer you for making it". Cherry has no siblings, so Charly pushes her. The Wangs are three, so both of the other siblings push.
@@ -33,7 +33,7 @@ Easy is still cleared by everyone, and no bot lost a heart to a missed gate on E
 
 ## The family
 ### The push (every run, Endless too)
-- When the countdown starts, the player's **sibling** stands right behind the sled with their hands on it. At "GO!" they run with the sled for half a second (`PUSH_FRAMES`). The sled starts from a standstill and is pushed up to 1.5 px/frame (before, it started at half the top speed). Then they let go and stay put, waving, and the hill carries them off the top of the screen. It adds no time: you can steer from "GO!" as before.
+- When the countdown starts, the player's **sibling** stands at the sled's back corner with their hands on it: beside it and a little up the hill (`PUSH_SPREAD` 17 px to the side, `PUSH_BEHIND` 6 px up), so you see all of them, not just a head. One pusher stands on the left; two (the Wangs) stand one on each side. At "GO!" they run with the sled for half a second (`PUSH_FRAMES`). The sled starts from a standstill and is pushed up to 1.5 px/frame (before, it started at half the top speed). Then they let go and stay put, waving, and the hill carries them off the top of the screen. It adds no time: you can steer from "GO!" as before.
 - Who pushes (`family_pushers()`):
 
   | Player | Pushed by |
@@ -58,8 +58,8 @@ Easy is still cleared by everyone, and no bot lost a heart to a missed gate on E
 
 ## How to play (text in sync)
 - **Steer** tip: "Miss a gate and you lose a @. Every 10th gate is gold."
-- **Hearts** labels: `+ Dodge / Crash lose a @ / Miss gate lose a @`. The demo now dodges a bush, rides past a gate ("Missed!", a heart), hits a boulder ("Crash!", another) and reaches the finish with one heart left.
-- **Endless** tip: "No finish line: faster and faster! Missing a gate costs no @."
+- **Hearts** labels: `+ Dodge / Crash -1 @ / Miss gate -1 @` (shortened in round 2: "lose a @" touched the panel's border). The demo now dodges a bush, rides past a gate ("Missed!", a heart), hits a boulder ("Crash!", another) and reaches the finish with one heart left.
+- **Endless**: see round 2 below.
 - The ornament goals ("Reach the finish on Easy" ..., `GOALS` in `sb_progress.cpp`) are still true and are unchanged.
 
 ## Test switches
@@ -69,3 +69,30 @@ Easy is still cleared by everyone, and no bot lost a heart to a missed gate on E
 
 ## Changing it
 The numbers are at the top of `sled.cpp` (`MISSED_GATE_COSTS_HEART`, `SLALOM_SWING_PCT`, `JUMP_GATE_SHIFT`, `PUSH_*`, `CROWD_*`, `FINISH_STOP`, `CHEER_*`, `BANKS_END_BEFORE`). Change the how-to pages along with the miss rule. Anything new on screen during the cheer needs a palette: the crowd leaves only one free.
+
+## Round 2 (Adam's PR review)
+
+### Endless: gates go up in value
+Adam: "normal gates start at +10. Each golden gate you pass raises the value of all following gates by 10."
+- A gate you ride through is worth **+10** to start (`GATE_POINTS_START`). Every **golden gate you ride through** (every 10th gate) makes every gate after it worth **10 more** (`GATE_POINTS_RAISE`): +20 after the first gold, +30 after the second, and so on. There's no cap.
+- **The golden gate itself scores the new value**: the first one gives +20, the second +30. A yellow "**Gates now +20!**" shows a little longer than the usual popup. The old flat +100 for a golden gate is gone; the raise is what makes it worth riding for.
+- **Missing a golden gate raises nothing.** You have to ride through it, and the next gold is 10 gates later. "Missed the gold!" still shows. Missed gates still cost no heart in Endless.
+- Tricks stay **+50** (`JUMP_POINTS`), and you still get a point per metre.
+- You see the current value in every gate's "+20" popup and in the "Gates now ..." banner.
+- **Results:** the Endless box's gold line now says what gates were worth at the end, e.g. "2 gold gates: gates +30". The record is still Endless's best score in the same slot. Old scores came from +20 gates and +100 golds, and the totals come out about the same (strong bot, one Endless ride: 51 gates, 5 golds, 8 jumps = 2020 bonus; the old points would have given 1820).
+- **How to play, Endless page:** `Gate +10 / Gold gate gates +10 / Jump +50`, tip "Faster and faster! Each gold gate makes every gate worth 10 more. Misses cost no @." The demo shows "+10", "+10", "Gates +20!" at the golden gate, then "+20".
+- `gate_value()` in `sled.cpp`, and the dev log says `EV sled gates now <value>`. The first raise also logs `SHOT sled_gates_now`.
+
+### Family on the sides
+Adam: the sides of the course are blocked off, so add openings where other family members come through or sled or walk alongside, mostly the player's siblings. It's just for show.
+- Now and then the bank trees on **one side** stop for `OPEN_LEN` (360 px, a bit more than a screen), which makes an **opening**. The first one is at least 600 px down the hill. After that, each one is 650 to 1000 px after the end of the last (`OPEN_GAP_*`). That's **3 on Easy, about 4 on Medium and 5 on Hard**, and about one every 1100 px in **Endless**. In a level, no opening starts within 600 px of the finish (`OPEN_END_BEFORE`), so they never get in the way of the finish crowd. The openings use their own random numbers, so the trees are otherwise the same as before.
+- Someone in the family comes through each opening. The two kinds mix:
+  - **Walker:** walks in from off screen to the edge of the run (x 114, out at the bank), waves both arms as you go by, and walks off once you're past. They set off in time to arrive about 90 px before you reach them, at any speed: when you're slow you see them walk in.
+  - **Sledder:** sleds in from the side as the opening reaches you, rides along beside you a little faster than your top speed, waving now and then, and turns off before the trees start again.
+- **Who:** every other one is the player's **brother or sister**, the same people as the pushers (`family_pushers()`). Cherry has no siblings, so she gets Charly, and a Wang gets the other two in turn. The ones in between are **anyone else**, picked at random, never the same person twice in a row (`side_family_pick()`).
+- **Never in the way:** there's no collision and no effect on the run. They stay out at the bank (the sled reaches x 84, the bank trees stand at 100 to 138), never among the obstacles. There's one at a time, with 1 to 2 sprites (the person, plus a sled from the player's sled palette) and **1 extra palette**.
+- They give their sprites up for the how-to pages and come back after. In a wipeout they stand still and turn grey with the hill. They're gone before the finish crowd.
+- `SIDE_FAMILY` at the top of `sled.cpp` turns it off. The dev log says `EV sled side <name> walks|sleds at <d> left|right`, then `SHOT sled_side_walk` / `sled_side_sled`.
+
+### Note for Adam: who counts as siblings
+The code has no sibling table. Billy and Lillian count as siblings because they share the Chen house, and Cheng and Bo because they share the Peng house (decision 0011). If that's wrong, change `family_pushers()`: it decides both who pushes and who comes to the sides most.
