@@ -70,11 +70,10 @@ namespace sb::progress
             { goal_kind::SCORE, { 25, 50, 100 }, { "Reach 25", "Reach 50", "Reach 100" } },
             // GAME_PINGPONG: 1 = won the match
             { goal_kind::AT_LEAST, { 1, 1, 1 }, { "Win on Easy", "Win on Medium", "Win on Hard" } },
-            // GAME_SLED (Time Trial): time in hundredths. Riding flat out takes about 35 / 37.6 / 39.5 s, and a bot
-            // that never dodges (2-4 crashes) finishes in about 35.6 / 39.7 / 41.6 s: room for a few crashes or a
-            // missed gate (stage 2, PR #66).
-            { goal_kind::AT_MOST, { 4200, 4500, 4800 },
-              { "Easy in 42s or less", "Medium in 45s or less", "Hard in 48s or less" } },
+            // GAME_SLED (Downhill): 1 = reached the finish line of that level with a heart left (stage 3: no timer,
+            // 3 hearts; decision 0023).
+            { goal_kind::AT_LEAST, { 1, 1, 1 },
+              { "Reach the finish on Easy", "Reach the finish on Medium", "Reach the finish on Hard" } },
             // GAME_CATCH: score at a level. Adam asked for about 550 / 650 / 750 (he scored ~700 on Hard on his first
             // try) with the old delivery bonus, and to recheck after the cut. Human-like bots (CATCH_AUTOPILOT_LAG
             // 8-10, 32 rounds per level) passed his numbers in 84 / 62 / 25 % of rounds with the old bonus, and pass
@@ -528,9 +527,9 @@ namespace sb::progress
         check(report_result(GAME_HORSE, 1, 4) == 0, "horse Medium 4 faults -> nothing");
         check(report_result(GAME_HORSE, 1, 0) == TIER_SILVER, "horse Medium clear -> silver");
 
-        // Sled: time
-        check(report_result(GAME_SLED, 0, 9999) == 0, "sled slow -> nothing");
-        check(report_result(GAME_SLED, 0, 4000) == TIER_BRONZE, "sled 40.00s Easy -> bronze");
+        // Sled: 1 = reached the finish
+        check(report_result(GAME_SLED, 0, 0) == 0, "sled wipeout -> nothing");
+        check(report_result(GAME_SLED, 0, 1) == TIER_BRONZE, "sled finish on Easy -> bronze");
 
         // Fishing: score at any level, like Jingle Flap
         check(goal_by_score(GAME_FISHING) && goal_by_score(GAME_FLAPPY) && ! goal_by_score(GAME_CATCH) &&
@@ -554,8 +553,8 @@ namespace sb::progress
               tier_for_result(GAME_CATCH, 1, 549) == 0 && tier_for_result(GAME_CATCH, 1, 550) == TIER_SILVER &&
               tier_for_result(GAME_CATCH, 2, 650) == TIER_GOLD && earned_tier(GAME_CATCH) == 0,
               "tier_for_result: catch levels, nothing saved");
-        check(tier_for_result(GAME_SLED, 2, 4800) == TIER_GOLD && tier_for_result(GAME_SLED, 2, 4801) == 0,
-              "tier_for_result: sled at most");
+        check(tier_for_result(GAME_SLED, 2, 1) == TIER_GOLD && tier_for_result(GAME_SLED, 2, 0) == 0,
+              "tier_for_result: sled finish on Hard");
         check(tier_for_result(GAME_PINGPONG, 0, 0) == 0 && tier_for_result(GAME_PINGPONG, 3, 1) == 0 &&
               tier_for_result(-1, 0, 100) == 0, "tier_for_result: loss, bad level, bad game");
 
@@ -584,7 +583,7 @@ namespace sb::progress
         check(pending_handover_game() == -1, "handover: none left");
 
         // Upgrade after an award -> pending again
-        check(report_result(GAME_SLED, 1, 4400) == TIER_SILVER && pending_handover_game() == GAME_SLED,
+        check(report_result(GAME_SLED, 1, 1) == TIER_SILVER && pending_handover_game() == GAME_SLED,
               "upgrade makes a new handover");
         mark_awarded(GAME_SLED);
 
