@@ -97,20 +97,17 @@ namespace sb
         constexpr const char* guide_names[2] = { "Adam", "Charly" };
         constexpr int guide_roles[2] = { npc_role::GUIDE_ADAM, npc_role::GUIDE_CHARLY };
 
-        // The intro, the first time a save comes to the map (and again from "Explain again" when talking to
-        // them). guide 0 = Adam, 1 = Charly. The first line gets the player's name in front ("Hi Ella!"),
-        // and "Explain again" leaves it out.
+        // The intro, the first time a save comes to the map (it plays once: there's no "Explain again" any more).
+        // guide 0 = Adam, 1 = Charly. The first line gets the player's name in front ("Hi Ella!"). Lines from the
+        // personalization doc (stage 4): the score lines and "Medium opens after Bronze" are gone.
         struct guide_line { int guide; const char* line1; const char* line2; };
         constexpr guide_line intro_lines[] = {
             { 0, "Welcome to", "Snowberry! Merry Christmas!" },   // "Hi Ella! Welcome to"
-            { 1, "See our big tree? It's so", "bare, it's shivering!" },
-            { 0, "Every game around town wins", "you an ornament. 7 in all!" },
+            { 1, "Our tree is a bit barren.", "Please help us decorate it!" },
+            { 0, "Every game around town wins", "you an ornament. 7 in total!" },
             { 1, "Beat Easy for Bronze, Medium", "for Silver and Hard for Gold." },
-            { 0, "Medium opens after Bronze,", "and Hard opens after Silver." },
-            { 1, "Jingle Flap goes by score:", "25, 50 and 100. Flap flap!" },
-            { 0, "Ice Fishing and Star Climb", "go by score too!" },       // (Star Climb: decision 0021's name)
-            { 1, "Get Gold in all 7 and", "something special happens!" },
-            { 0, "Check them with START, or A", "at the tree. We'll be here!" },
+            { 0, "Get Gold in all 7 to help", "us decorate the tree!" },
+            { 1, "Click A on the tree to check", "your progress!" },
         };
 
         constexpr int max_npcs = world_npc_spot_count + 2;
@@ -135,37 +132,60 @@ namespace sb
         // What each person says when a snowball hits them (by first name; one of three at random).
         struct snowball_reaction { const char* name; const char* lines[3][2]; };
         constexpr snowball_reaction snowball_reactions[] = {
-            { "Adam", { { "Hey! I'm supposed to be", "the one in charge here!" },
-                        { "Ha! Nice aim! But I've got", "a whole tree to look after." },
-                        { "Brrr! Right down my collar!", "Oh, you're on!" } } },
-            { "Charly", { { "Whoa! Snowball ambush!", "My glasses are all frosty!" },
-                          { "Good throw! I'll get you", "back, just you wait!" },
-                          { "Ha ha! Okay, you win this", "round. The next one's mine!" } } },
-            { "Billy", { { "Hey! I was busy looking", "at the ice!" },
+            { "Adam", { { "Stop doing that.", "" },
+                        { "Chill bruh.", "" },
+                        { "...", "" } } },
+            { "Charly", { { "Hey! Not in the glasses!", "" },
+                          { "Ok, nice throw.", "" },
+                          { "Bruh, c'mon dawg.", "" } } },
+            { "Billy", { { "Hey, I'm fishing here.", "" },
                          { "Splat! Right on my hat!", "Good one!" },
-                         { "No fair, I wasn't ready!", "Again, again!" } } },
+                         { "...", "" } } },
             { "Bo", { { "Ha! That tickles!", "Do it again!" },
                       { "Whoa! Where did that", "come from?!" },
                       { "Snowball! Snowball!", "I love snowballs!" } } },
             { "Cherry", { { "Eek! That's cold!", "You're so getting it!" },
                           { "Hey! My new mittens!", "...Okay, that was funny." },
-                          { "Nice shot! Want to build", "a snowman after this?" } } },
-            { "Lillian", { { "Oh! Snow in my hair!", "Very funny!" },
-                           { "Hee hee! You got me!", "Snowball fight!" },
-                           { "Hey! I was just about to", "make a snow angel!" } } },
-            { "Cheng", { { "Oof! Direct hit!", "Ten points for you!" },
+                          { "...", "" } } },
+            { "Lillian", { { "Bruh, stop.", "" },
+                           { "Hey, stop that.", "" },
+                           { "...", "" } } },
+            { "Cheng", { { "Hey! Hit Bo next!", "" },
                          { "Ha! Pretty good arm! Try", "the Snow Fort sometime!" },
-                         { "Whoa! Cold cold cold!", "Okay, I'm awake now!" } } },
+                         { "...", "" } } },
             { "Ella", { { "Hey! I was busy thinking", "about ponies!" },
                         { "Eek! Snowball! Ha ha,", "do it again!" },
-                        { "Splat! You're lucky", "I like you!" } } },
+                        { "...", "" } } },
             { "Aiden", { { "Bonk! Right on target!", "Not bad!" },
                          { "Hey! A sneak attack?!", "I'll get you back!" },
-                         { "Ha! You missed... wait,", "no, you didn't." } } },
+                         { "...", "" } } },
             { "Alyssa", { { "Whoa! Even a pony would", "have dodged that! Ha!" },
                           { "Hey! Snow in my boots!", "Brrr!" },
-                          { "Ha ha! Good throw!", "Rematch later!" } } },
+                          { "...", "" } } },
         };
+
+        // Siblings: when the player is one of `throwers` and hits `target`, the target always says this instead,
+        // with the thrower's name: "Hey, stop that, Aiden!" (Ella and Alyssa, from the personalization doc).
+        struct sibling_snowball_line { int target; int throwers[2]; const char* after_name; const char* line2; };
+        constexpr sibling_snowball_line sibling_snowball_lines[] = {
+            { chr::ELLA, { chr::AIDEN, chr::ALYSSA }, "!", "" },
+            { chr::ALYSSA, { chr::ELLA, chr::AIDEN }, ".", "I'm telling mom!" },
+        };
+
+        // Who each hidden present is for: present i is for character i (sb::chr order: Adam, Charly, Billy, ...), so
+        // with progress::PRESENT_COUNT = 10 there's one for everyone. "A present for Bo!" when you find it.
+        int present_owner(int present)
+        {
+            return present % character_count;
+        }
+
+        // A present count in capitals, for "ALL TEN?!" (follows progress::PRESENT_COUNT).
+        const char* count_in_capitals(int count)
+        {
+            constexpr const char* words[] = { "ZERO", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT",
+                                              "NINE", "TEN", "ELEVEN", "TWELVE" };
+            return count >= 0 && count < int(sizeof(words) / sizeof(words[0])) ? words[count] : "OF THEM";
+        }
 
         // ... and when they throw one back and it hits you.
         constexpr const char* snowball_hit_back_lines[] = { "Hey!", "Hey! No fair!", "Hey! Okay, we're even!" };
@@ -2542,17 +2562,12 @@ namespace sb
                 message(guide_label(g), line1, line2);
             };
 
-            // `again` ("Explain again"): without the greeting, you've been in town for a while.
-            auto tell_intro = [&](bool again) {
+            // The intro's lines, the first with the player's name in front ("Hi Ella! Welcome to").
+            auto tell_intro = [&]() {
                 for(const guide_line& line : intro_lines)
                 {
                     if(&line == intro_lines)
                     {
-                        if(again)
-                        {
-                            continue;
-                        }
-
                         bn::string<48> hello("Hi ");
                         hello.append(character_name(player_character()));
                         hello.append("! ");
@@ -2595,7 +2610,7 @@ namespace sb
                     g_dev_scenario = dev::scenario::NONE;
                 }
 #endif
-                tell_intro(false);
+                tell_intro();
                 guides_go_home();
                 face_player(DIR_DOWN);
                 progress::set_intro_seen();
@@ -2903,14 +2918,9 @@ namespace sb
                     say(told ? g : other, where, "We know you can do it!");
                 }
 
+                // (No "Thanks! / Explain again" menu after the hint any more: the talk just ends.)
                 tell_igloo_news(other);
-
-                constexpr bn::string_view items[] = { "Thanks!", "Explain again" };
-
-                if(menu(15, 1, items, 0, true) == 1)
-                {
-                    tell_intro(true);
-                }
+                SB_EV("hint done");
             };
 
             // --- after the ending: talking to a guide gives a greeting and a menu (see postgame_talk below).
@@ -2925,7 +2935,10 @@ namespace sb
 
                 if(found == progress::PRESENT_COUNT)
                 {
-                    say(g, "All 5 presents found! That's", "why our star is GOLDEN!");
+                    bn::string<48> all("All ");
+                    all.append(to_text(progress::PRESENT_COUNT));
+                    all.append(" presents found! That's");
+                    say(g, all, "why our star is GOLDEN!");
                 }
                 else
                 {
@@ -2936,6 +2949,21 @@ namespace sb
                     line1.append(" found.");
                     say(g, line1, found == 0 ? "They're hidden all over town!" :
                                   "The rest are well hidden. Hmm...");
+                }
+
+                // The King of the Pond, once anyone has caught him (progress::king_caught_count(), everyone together).
+                if(int caught = progress::king_caught_count(); caught > 0)
+                {
+                    bn::string<48> pond("the Pond!");
+
+                    if(caught > 1)
+                    {
+                        pond.append(" ");
+                        pond.append(to_text(caught));
+                        pond.append(" times!");
+                    }
+
+                    say(other, "You caught the King of", pond);
                 }
 
                 // The most played game (sb::count_play: one per visit through its door).
@@ -3015,8 +3043,8 @@ namespace sb
                 int other = 1 - g;
                 constexpr const char* greetings[3][2] = {
                     { "Hi again! The tree still looks", "amazing, all thanks to you!" },
-                    { "Merry Christmas! Want to see", "the big moment again?" },
-                    { "Back for more? The games are", "always open. Go for a record!" },
+                    { "Merry Christmas!", "" },
+                    { "Thanks for playing our game!", "We hope you liked it!" },
                 };
                 const char* const* greeting = greetings[g_postgame_turn % 3];
                 ++g_postgame_turn;
@@ -3276,12 +3304,15 @@ namespace sb
                 }
             };
 
-            // All 5 presents found: the guides are thrilled, and the star on the tree turns golden (now, if it's
+            // Every present found: the guides are thrilled, and the star on the tree turns golden (now, if it's
             // already up, or when the ending puts it up).
             auto all_presents_found = [&]() {
                 scripted = true;
                 animate_extras();
-                message(guide_label(0), "ALL FIVE?! You found every", "single present! What a pile!");
+                bn::string<48> all("ALL ");
+                all.append(count_in_capitals(progress::PRESENT_COUNT));
+                all.append("?! Thanks for finding");
+                message(guide_label(0), all, "our lost presents!");
 
                 if(progress::ending_seen())
                 {
@@ -3356,7 +3387,11 @@ namespace sb
                 count.append("/");
                 count.append(to_text(progress::PRESENT_COUNT));
                 count.append(") It goes under the tree!");
-                message("You found a present!", count);
+                int owner = present_owner(i);
+                bn::string<32> found_for("A present for ");
+                found_for.append(owner == player_character() ? "you" : character_name(owner));
+                found_for.append("!");
+                message(found_for, count);
 
                 // ... and off it goes to the tree.
                 int from_x = prize.x().right_shift_integer();
@@ -3441,7 +3476,8 @@ namespace sb
             // --- the igloo's fisher (npc_role::IGLOO_FISHER, decision 0022): Billy, or his stand-in when you play as Billy.
             // Before the fishing Gold: hints about the King of the Pond (and the old ice tip). After it: the King bait
             // (progress::give_king_bait(), once) and the mystery. With the bait: how to find the King. After anyone
-            // caught him (progress::king_caught_count()): a happy reaction. The stand-in's lines talk to Billy (you).
+            // caught him (progress::king_caught_count()): a happy reaction. The stand-in's lines talk to Billy (you,
+            // the player, right here): never as if Billy were away.
             auto talk_to_igloo = [&](npc& n) {
                 bool stood_in = npc_role_stood_in(npc_role::IGLOO_FISHER, player_character());
                 bn::string<16> label = name_label(n.character);
@@ -3512,7 +3548,7 @@ namespace sb
                     // The Gold: the King bait, once.
                     if(stood_in)
                     {
-                        line(with_you("Gold at Ice Fishing, ", "!"), "You left this in the igloo:");
+                        line(with_you("Gold at Ice Fishing, ", "!"), "Here's your secret King bait!");
                     }
                     else
                     {
@@ -3631,7 +3667,26 @@ namespace sb
                     }
                 }
 
-                if(line)
+                const sibling_snowball_line* sibling = nullptr;
+
+                for(const sibling_snowball_line& s : sibling_snowball_lines)
+                {
+                    if(s.target == n.character &&
+                       (s.throwers[0] == player_character() || s.throwers[1] == player_character()))
+                    {
+                        sibling = &s;
+                    }
+                }
+
+                if(sibling)
+                {
+                    bn::string<48> stop("Hey, stop that, ");
+                    stop.append(character_name(player_character()));
+                    stop.append(sibling->after_name);
+                    message(name_label(n.character), stop, sibling->line2);
+                    SB_EV("snowball sibling ", character_name(n.character), " ", character_name(player_character()));
+                }
+                else if(line)
                 {
                     message(name_label(n.character), line[0], line[1]);
                 }
