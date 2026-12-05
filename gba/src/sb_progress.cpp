@@ -18,7 +18,6 @@
 #include "sb_devlog.h"
 #include "sb_games.h"
 #include "sb_save.h"
-#include "sb_variants.h"
 
 #ifdef SB_PROGRESS_SELFTEST
     #include "bn_log.h"
@@ -37,11 +36,19 @@ namespace sb::progress
         constexpr int PRESENT_FIRST_BIT = 16;
         constexpr int SNOWMAN_FIRST_BIT = 21;
 
+        // King of the Pond (decision 0018): bit 0 = has the bait, bits 1-8 = times caught.
+        constexpr int KING_SLOT = record_slot::FISHING_KING;
+        constexpr int KING_BAIT_BIT = 0;
+        constexpr int KING_COUNT_SHIFT = 1;
+        constexpr int KING_COUNT_BITS = 8;
+        static_assert(KING_CAUGHT_MAX == (1 << KING_COUNT_BITS) - 1);
+
         static_assert(GAME_COUNT * 2 <= INTRO_BIT, "awarded tiers overlap the story flags");
         static_assert(SNOWMAN_FIRST_BIT + SNOWMAN_COUNT * 2 <= 31, "slot 22 must stay a positive int");
 
         // ------------------------------------------------------------------------------- goal table
-        // Set by the stage-2 integrator from the teams' autopilot runs and Adam's playtest scores (2026-12-04).
+        // Set by the integrators from the teams' autopilot runs and Adam's playtest scores (stage 2: 2026-12-04;
+        // stage 3: Star Climb, Ice Fishing and Show Jumping, 2026-12-05).
         enum class goal_kind
         {
             SCORE,      // value >= target[t] earns tier t+1, at any level (several tiers in one run)
@@ -63,41 +70,32 @@ namespace sb::progress
             { goal_kind::SCORE, { 25, 50, 100 }, { "Reach 25", "Reach 50", "Reach 100" } },
             // GAME_PINGPONG: 1 = won the match
             { goal_kind::AT_LEAST, { 1, 1, 1 }, { "Win on Easy", "Win on Medium", "Win on Hard" } },
-            // GAME_SLED (Time Trial): time in hundredths. Riding flat out takes about 35 / 37.6 / 39.5 s, and a bot
-            // that never dodges (2-4 crashes) finishes in about 35.6 / 39.7 / 41.6 s: room for a few crashes or a
-            // missed gate (stage 2, PR #66).
-            { goal_kind::AT_MOST, { 4200, 4500, 4800 },
-              { "Easy in 42s or less", "Medium in 45s or less", "Hard in 48s or less" } },
-            // GAME_CATCH: score at a level. Adam asked for about 550 / 650 / 750 (he scored ~700 on Hard on his first
-            // try) with the old delivery bonus, and to recheck after the cut. Human-like bots (CATCH_AUTOPILOT_LAG
-            // 8-10, 32 rounds per level) passed his numbers in 84 / 62 / 25 % of rounds with the old bonus, and pass
-            // these in 75-87 / 43-53 / 9-37 % with the +1 s bonus: about the same difficulty (PR #62).
-            { goal_kind::AT_LEAST, { 500, 550, 650 },
-              { "500 points on Easy", "550 points on Medium", "650 points on Hard" } },
-            // GAME_FISHING: score at any level, like Jingle Flap (the game has no levels). The average bot reaches
-            // 100 in ~95 % of runs and 200 in ~10-15 %; Gold needs Old Frostjaw (300) plus one more fish, so 350
-            // rather than 400 (the strong bot reached 400 in 4/17 to 13/26 runs, PR #68).
-            { goal_kind::SCORE, { 100, 200, 350 }, { "Score 100", "Score 200", "Score 350" } },
-            // GAME_HORSE (format "Course", the default): faults of a finished round
-            { goal_kind::AT_MOST, { 4, 0, 0 },
-              { "Easy, 4 faults or less", "Clear round on Medium", "Clear round on Hard" } },
+            // GAME_SLED (Downhill): 1 = reached the finish line of that level with a heart left (stage 3: no timer,
+            // 3 hearts; decision 0023).
+            { goal_kind::AT_LEAST, { 1, 1, 1 },
+              { "Reach the finish on Easy", "Reach the finish on Medium", "Reach the finish on Hard" } },
+            // GAME_CLIMB (Star Climb, Gift Tower's slot): best height in metres, at any level (decision 0021).
+            // 150 m is just past the rooftops, 400 m in the clouds, 750 m among the stars. CLIMB_AUTOPILOT bots
+            // (300 000 frames each) reach them in 65 / 12 / 2 % (weak), 81 / 55 / 21 % (average) and 88 / 63 / 38 %
+            // (strong) of climbs (PR #85).
+            { goal_kind::SCORE, { 150, 400, 750 }, { "Reach 150 m", "Reach 400 m", "Reach 750 m" } },
+            // GAME_FISHING: score of a 3-cast run, at any level (decision 0019). FISHING_AUTOPILOT bots (150 000
+            // frames each) reach them in 80 / 15 / 2 % (weak), 100 / 81 / 17 % (average) and 100 / 92 / 30 %
+            // (strong) of runs; the bots steer better than people, so real players land between weak and average
+            // (PR #84). Gold gives the King bait on the map.
+            { goal_kind::SCORE, { 200, 400, 600 }, { "Score 200", "Score 400", "Score 600" } },
+            // GAME_HORSE: faults of a finished round (decision 0020). Share of rounds at the limit, HORSE_AUTOPILOT
+            // (about 43 rounds per level, PR #86): Easy 8 or less: weak 65 %; Medium 4 or less: average 81 %, weak
+            // 18 %; Hard clear: average 32 %, weak never. Bronze stays forgiving (always holding A reaches it about
+            // half the time on Easy), from Medium on no single hold works.
+            { goal_kind::AT_MOST, { 8, 4, 0 },
+              { "Easy, 8 faults or less", "Medium, 4 faults or less", "Clear round on Hard" } },
             // GAME_SNOWBALL: 1 = won (the new game: won Battle Royale at that level; the old one: all 5 waves)
             { goal_kind::AT_LEAST, { 1, 1, 1 }, { "Win on Easy", "Win on Medium", "Win on Hard" } },
         };
 
-        // Show Jumping's format "Accumulator" (variant horse_format, sb_variants.h): points of a finished round at
-        // a level (team H's numbers, PR #67). Both ROMs read the variant, so the gift ROM folds to GOALS while the
-        // variant's default is "Course".
-        constexpr goal HORSE_ACCUMULATOR_GOAL =
-            { goal_kind::AT_LEAST, { 24, 32, 40 }, { "24 points on Easy", "32 points on Medium", "40 points on Hard" } };
-
         const goal& goal_of(int game)
         {
-            if(game == GAME_HORSE && variant(variant_id::HORSE_FORMAT) == HORSE_FORMAT_ACCUMULATOR)
-            {
-                return HORSE_ACCUMULATOR_GOAL;
-            }
-
             return GOALS[game];
         }
 
@@ -385,6 +383,39 @@ namespace sb::progress
         }
     }
 
+    bool has_king_bait()
+    {
+        return field(KING_SLOT, KING_BAIT_BIT, 1);
+    }
+
+    void give_king_bait()
+    {
+        if(! has_king_bait())
+        {
+            set_field(KING_SLOT, KING_BAIT_BIT, 1, 1);
+            SB_EV("king bait");
+            SB_DEV_ONLY(devlog::check_progress();)
+        }
+    }
+
+    int king_caught_count()
+    {
+        return field(KING_SLOT, KING_COUNT_SHIFT, KING_COUNT_BITS);
+    }
+
+    void add_king_caught()
+    {
+        int count = king_caught_count();
+
+        if(count < KING_CAUGHT_MAX)
+        {
+            set_field(KING_SLOT, KING_COUNT_SHIFT, KING_COUNT_BITS, count + 1);
+        }
+
+        SB_EV("king caught ", king_caught_count());
+        SB_DEV_ONLY(devlog::check_progress();)
+    }
+
     void debug_set_earned(int game, int tier)
     {
         if(valid_game(game) && tier >= TIER_NONE && tier <= TIER_GOLD)
@@ -482,27 +513,29 @@ namespace sb::progress
         check(level_unlocked(GAME_PINGPONG, 2) && level_unlocked(GAME_PINGPONG, 1), "silver opens Hard");
 
         // Show Jumping: faults
-        check(report_result(GAME_HORSE, 0, 8) == 0, "horse Easy 8 faults -> nothing");
-        check(report_result(GAME_HORSE, 0, 4) == TIER_BRONZE, "horse Easy 4 faults -> bronze");
+        check(report_result(GAME_HORSE, 0, 12) == 0, "horse Easy 12 faults -> nothing");
+        check(report_result(GAME_HORSE, 0, 8) == TIER_BRONZE, "horse Easy 8 faults -> bronze");
         check(level_unlocked(GAME_HORSE, 1) && ! level_unlocked(GAME_HORSE, 2), "bronze opens Medium only");
-        check(report_result(GAME_HORSE, 1, 4) == 0, "horse Medium 4 faults -> nothing");
-        check(report_result(GAME_HORSE, 1, 0) == TIER_SILVER, "horse Medium clear -> silver");
+        check(report_result(GAME_HORSE, 1, 8) == 0, "horse Medium 8 faults -> nothing");
+        check(report_result(GAME_HORSE, 1, 4) == TIER_SILVER, "horse Medium 4 faults -> silver");
+        check(tier_for_result(GAME_HORSE, 2, 4) == 0 && tier_for_result(GAME_HORSE, 2, 0) == TIER_GOLD,
+              "tier_for_result: horse Hard needs a clear round");
 
-        // Sled: time
-        check(report_result(GAME_SLED, 0, 9999) == 0, "sled slow -> nothing");
-        check(report_result(GAME_SLED, 0, 4000) == TIER_BRONZE, "sled 40.00s Easy -> bronze");
+        // Sled: 1 = reached the finish
+        check(report_result(GAME_SLED, 0, 0) == 0, "sled wipeout -> nothing");
+        check(report_result(GAME_SLED, 0, 1) == TIER_BRONZE, "sled finish on Easy -> bronze");
 
         // Fishing: score at any level, like Jingle Flap
-        check(goal_by_score(GAME_FISHING) && goal_by_score(GAME_FLAPPY) && ! goal_by_score(GAME_CATCH) &&
-              ! goal_by_score(GAME_COUNT), "goal_by_score: flappy and fishing only");
-        check(tier_for_result(GAME_FISHING, 0, 99) == 0 && tier_for_result(GAME_FISHING, 0, 100) == TIER_BRONZE &&
-              tier_for_result(GAME_FISHING, 0, 200) == TIER_SILVER && tier_for_result(GAME_FISHING, 0, 349) == TIER_SILVER &&
-              tier_for_result(GAME_FISHING, 0, 350) == TIER_GOLD &&
-              tier_for_result(GAME_FISHING, 2, 100) == TIER_BRONZE, "tier_for_result: fishing 99/100/200/349/350, any level");
+        check(goal_by_score(GAME_FISHING) && goal_by_score(GAME_FLAPPY) && goal_by_score(GAME_CLIMB) &&
+              ! goal_by_score(GAME_HORSE) && ! goal_by_score(GAME_COUNT), "goal_by_score: flappy, climb and fishing only");
+        check(tier_for_result(GAME_FISHING, 0, 199) == 0 && tier_for_result(GAME_FISHING, 0, 200) == TIER_BRONZE &&
+              tier_for_result(GAME_FISHING, 0, 400) == TIER_SILVER && tier_for_result(GAME_FISHING, 0, 599) == TIER_SILVER &&
+              tier_for_result(GAME_FISHING, 0, 600) == TIER_GOLD &&
+              tier_for_result(GAME_FISHING, 2, 200) == TIER_BRONZE, "tier_for_result: fishing 199/200/400/599/600, any level");
 
-        // Fishing / Catch / Snowball
+        // Fishing / Star Climb / Snowball
         check(report_result(GAME_FISHING, 2, 1000) == TIER_GOLD, "fishing 1000 -> gold");
-        check(report_result(GAME_CATCH, 0, 10) == 0, "catch 10 -> nothing");
+        check(report_result(GAME_CLIMB, 0, 10) == 0, "climb 10 m -> nothing");
         check(report_result(GAME_SNOWBALL, 5, 1) == 0, "bad level -> nothing");
         check(report_result(GAME_COUNT, 0, 1) == 0 && earned_tier(-1) == 0, "bad game -> nothing");
 
@@ -510,12 +543,12 @@ namespace sb::progress
         check(tier_for_result(GAME_FLAPPY, 0, 24) == 0 && tier_for_result(GAME_FLAPPY, 0, 25) == TIER_BRONZE &&
               tier_for_result(GAME_FLAPPY, 0, 50) == TIER_SILVER && tier_for_result(GAME_FLAPPY, 0, 100) == TIER_GOLD,
               "tier_for_result: flappy 24/25/50/100");
-        check(tier_for_result(GAME_CATCH, 0, 500) == TIER_BRONZE && tier_for_result(GAME_CATCH, 0, 499) == 0 &&
-              tier_for_result(GAME_CATCH, 1, 549) == 0 && tier_for_result(GAME_CATCH, 1, 550) == TIER_SILVER &&
-              tier_for_result(GAME_CATCH, 2, 650) == TIER_GOLD && earned_tier(GAME_CATCH) == 0,
-              "tier_for_result: catch levels, nothing saved");
-        check(tier_for_result(GAME_SLED, 2, 4800) == TIER_GOLD && tier_for_result(GAME_SLED, 2, 4801) == 0,
-              "tier_for_result: sled at most");
+        check(tier_for_result(GAME_CLIMB, 0, 149) == 0 && tier_for_result(GAME_CLIMB, 0, 150) == TIER_BRONZE &&
+              tier_for_result(GAME_CLIMB, 0, 400) == TIER_SILVER && tier_for_result(GAME_CLIMB, 0, 749) == TIER_SILVER &&
+              tier_for_result(GAME_CLIMB, 1, 750) == TIER_GOLD && earned_tier(GAME_CLIMB) == 0,
+              "tier_for_result: climb 149/150/400/749/750 m, any level, nothing saved");
+        check(tier_for_result(GAME_SLED, 2, 1) == TIER_GOLD && tier_for_result(GAME_SLED, 2, 0) == 0,
+              "tier_for_result: sled finish on Hard");
         check(tier_for_result(GAME_PINGPONG, 0, 0) == 0 && tier_for_result(GAME_PINGPONG, 3, 1) == 0 &&
               tier_for_result(-1, 0, 100) == 0, "tier_for_result: loss, bad level, bad game");
 
@@ -524,7 +557,7 @@ namespace sb::progress
         check(same(goal_text(GAME_FLAPPY, TIER_SILVER), "Reach 50"), "goal text");
         check(same(next_goal_text(GAME_FLAPPY), "All gold!"), "next goal: all gold");
         check(same(next_goal_text(GAME_PINGPONG), "Gold: Win on Hard"), "next goal: pingpong");
-        check(same(next_goal_text(GAME_CATCH), "Bronze: 500 points on Easy"), "next goal: catch");
+        check(same(next_goal_text(GAME_CLIMB), "Bronze: Reach 150 m"), "next goal: climb");
         BN_LOG("PROGRESS next goals: ", next_goal_text(GAME_SLED), " | ", next_goal_text(GAME_HORSE));
 
         // Gold count
@@ -544,7 +577,7 @@ namespace sb::progress
         check(pending_handover_game() == -1, "handover: none left");
 
         // Upgrade after an award -> pending again
-        check(report_result(GAME_SLED, 1, 4400) == TIER_SILVER && pending_handover_game() == GAME_SLED,
+        check(report_result(GAME_SLED, 1, 1) == TIER_SILVER && pending_handover_game() == GAME_SLED,
               "upgrade makes a new handover");
         mark_awarded(GAME_SLED);
 
@@ -605,8 +638,8 @@ namespace sb::progress
 
         check(all_gold() && gold_count() == GAME_COUNT, "all gold");
         check(pending_handover_game() != -1, "all gold leaves handovers pending");
-        debug_set_awarded(GAME_CATCH, TIER_GOLD);
-        check(awarded_tier(GAME_CATCH) == TIER_GOLD, "debug awarded");
+        debug_set_awarded(GAME_CLIMB, TIER_GOLD);
+        check(awarded_tier(GAME_CLIMB) == TIER_GOLD, "debug awarded");
 
         // Play counters (sb_save.h, slot 28): 4 bits per game, halved when one would pass 15
         check(most_played_game() == -1 && play_count(GAME_SLED) == 0, "no plays on a fresh save");
@@ -660,6 +693,28 @@ namespace sb::progress
         check(win_count(PINGPONG, 2, 9) == 2 && win_leader(PINGPONG, 2).character == 9 &&
               win_count(SNOWBALL_ROYALE, 0, 0) == win_tally_max, "tally: survives reload");
 
+        // King of the Pond (decision 0018, slot 33): bait flag and count, independent of each other
+        check(! has_king_bait() && king_caught_count() == 0, "king: no bait, none caught on a fresh save");
+        int slot22_before_king = extra_score(STATE_SLOT);
+        give_king_bait();
+        give_king_bait();
+        check(has_king_bait() && king_caught_count() == 0 && extra_score(KING_SLOT) == 1, "king: bait given (twice)");
+        add_king_caught();
+        add_king_caught();
+        check(has_king_bait() && king_caught_count() == 2, "king: caught twice, bait kept");
+        check(extra_score(STATE_SLOT) == slot22_before_king && earned_tier(GAME_FISHING) == TIER_GOLD,
+              "king: progress bits untouched");
+        save_init();
+        check(has_king_bait() && king_caught_count() == 2, "king: survives reload");
+
+        for(int i = 0; i < KING_CAUGHT_MAX + 5; ++i)
+        {
+            add_king_caught();
+        }
+
+        check(king_caught_count() == KING_CAUGHT_MAX && has_king_bait() && extra_score(KING_SLOT) > 0,
+              "king: count stops at the max, bait kept");
+
         // Reset everything (Settings > Reset progress): main save and Sled ghosts
         submit_extra(record_slot::SLED_ENDLESS, 1234, 0);
         unsigned char ghost_byte = 0;
@@ -671,6 +726,7 @@ namespace sb::progress
               ! intro_seen() && ! ending_seen() && presents_found_count() == 0, "reset: progress and flags gone");
         check(extra_score(record_slot::SLED_ENDLESS) == 0 && most_played_game() == -1 && best_score(GAME_FLAPPY) == 0,
               "reset: records and play counters gone");
+        check(! has_king_bait() && king_caught_count() == 0 && extra_score(KING_SLOT) == 0, "reset: King bait gone");
         save_init();
         check(extra_score(EARNED_SLOT) == 0 && extra_score(record_slot::SLED_ENDLESS) == 0,
               "reset: still empty after reload");
@@ -689,6 +745,18 @@ namespace sb::progress
     {
         set_extra_score(EARNED_SLOT, 0);
         set_extra_score(STATE_SLOT, 0);
+        set_extra_score(KING_SLOT, 0);
+    }
+
+    void dev_set_king_bait(bool has_bait)
+    {
+        set_field(KING_SLOT, KING_BAIT_BIT, 1, has_bait);
+    }
+
+    void dev_set_king_caught(int count)
+    {
+        count = count < 0 ? 0 : count > KING_CAUGHT_MAX ? KING_CAUGHT_MAX : count;
+        set_field(KING_SLOT, KING_COUNT_SHIFT, KING_COUNT_BITS, count);
     }
 
     void dev_set_intro_seen(bool seen)

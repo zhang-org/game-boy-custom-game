@@ -25,14 +25,15 @@ namespace sb
     namespace record_slot
     {
         constexpr int PINGPONG_FIRST = 0;       // 0-2   Ping Pong Pals: the most wins per level (win tally leader)
-        constexpr int SLED_FIRST = 3;           // 3-5   Sled Dash: best time per course (main mode)
+        constexpr int SLED_FIRST = 3;           // 3-5   Sled Dash: best score per level, finished runs (0023)
         //                                         6-8   retired (Pony Gallop): never reuse
         constexpr int FISHING_BEST = 9;         // 9     Ice Fishing: best score (one record, no levels)
         //                                         10-11 retired (the old Ice Fishing kept one per level: until
         //                                               its rewrite lands it still writes them): never reuse
-        constexpr int CATCH_FIRST = 12;         // 12-14 Gift Tower: best score per level
+        constexpr int CATCH_FIRST = 12;         // 12-14 retired (Gift Tower, replaced by Star Climb, whose best height is
+        //                                               the game's best score: decision 0021): never reuse
         constexpr int SNOWBALL_FIRST = 15;      // 15-17 Snowball Fight: Battle Royale most wins per level (tally leader)
-        constexpr int HORSE_FIRST = 18;         // 18-20 Show Jumping: main mode (Course), best round per level
+        constexpr int HORSE_FIRST = 18;         // 18-20 Show Jumping: main mode, fewest faults per level (0020)
         constexpr int PROGRESS_EARNED = 21;     // 21    ornament progress: earned tiers (bit field, sb_progress)
         constexpr int PROGRESS_STATE = 22;      // 22    ornament progress: awarded tiers and flags (bit field)
         constexpr int HOWTO_FLAGS = 23;         // 23    instructions-read flags, one bit per game (internal)
@@ -41,9 +42,14 @@ namespace sb
         constexpr int SNOWBALL_TEAM_WINS = 26;  // 26    Snowball Fight Team 3v3: number of wins (a counter)
         constexpr int HORSE_ENDLESS = 27;       // 27    Show Jumping Endless: best score
         constexpr int PLAY_COUNTS = 28;         // 28    play counters for "most played" (packed, see below)
-        constexpr int HORSE_ACCUM_FIRST = 29;   // 29-31 Show Jumping Accumulator: best points per level
+        constexpr int HORSE_ACCUM_FIRST = 29;   // 29-31 retired (Show Jumping's Accumulator, gone in decision
+        //                                               0020): never reuse. The name stays for the dev ROM's
+        //                                               long-records test in world_map.cpp
         constexpr int FISHING_BIGGEST = 32;     // 32    Ice Fishing: the biggest single fish (the game encodes it)
-        constexpr int FIRST_FREE = 33;          // 33-39 free: claim one in a new decision file
+        constexpr int FISHING_KING = 33;        // 33    King of the Pond: bait flag (bit 0), times caught (bits 1-8).
+        //                                               A bit field: use sb::progress (has_king_bait() ...), never
+        //                                               submit_extra (decision 0018)
+        constexpr int FIRST_FREE = 34;          // 34-39 free: claim one in a new decision file
     }
 
     static_assert(record_slot::FIRST_FREE < extra_record_count);
@@ -150,8 +156,8 @@ namespace sb
     // Writes the current data to SRAM (the setters above already call it).
     void save_write();
 
-    // The Sled Dash ghost area of the cartridge SRAM (docs/decisions/0007-dev-sram-area.md). games/sled.cpp
-    // checks that its ghosts fit; save_reset_all() erases it.
+    // The old Sled Dash ghost area of the cartridge SRAM (docs/decisions/0007-dev-sram-area.md). Unused since
+    // stage 3 (no ghost, decision 0023); save_reset_all() still erases it, so it stays blank for a future user.
     constexpr int sram_sled_ghosts_offset = 4096;
     constexpr int sram_sled_ghosts_size = 18688 - 4096;
 }

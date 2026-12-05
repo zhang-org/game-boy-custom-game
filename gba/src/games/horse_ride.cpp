@@ -14,7 +14,6 @@
 #include "bn_sprite_items_horse_horse.h"
 #include "bn_sprite_items_horse_pins.h"
 #include "bn_sprite_items_horse_puff.h"
-#include "bn_sprite_items_horse_stamina.h"
 
 #include "sb_audio.h"
 #include "sb_characters.h"
@@ -38,14 +37,34 @@ namespace sb::horse
         constexpr bn::fixed SLOW_FACTOR = 0.8;      // speed while stumbling
     }
 
-    bn::fixed jump_vy(bn::fixed speed)
+    // The same steps as ride::physics(), from takeoff to landing on flat ground.
+    jump_shape jump_path(int hold, bn::fixed pace)
     {
-        return JUMP_VY_FAST + (MAX_SPEED - speed) * JUMP_VY_PER_SPEED;
-    }
+        jump_shape shape;
+        bn::fixed h = 0;
+        bn::fixed vy = JUMP_VY;
+        bn::fixed best = 0;
 
-    bn::fixed jump_length(bn::fixed speed)
-    {
-        return speed * jump_vy(speed) * 2 / GRAVITY;
+        for(int t = 1; t < 200; ++t)
+        {
+            h += vy;
+            vy -= t <= hold && t <= HOLD_MAX && vy > 0 ? HOLD_GRAVITY : GRAVITY;
+
+            if(h > best)
+            {
+                best = h;
+                shape.to_apex = (pace * t).integer();
+            }
+
+            if(h <= 0 && vy < 0)
+            {
+                shape.length = (pace * t).integer();
+                break;
+            }
+        }
+
+        shape.height = best.integer();
+        return shape;
     }
 
     // ------------------------------------------------------------------------------------------- banner
@@ -146,7 +165,6 @@ namespace sb::horse
         _near(bn::regular_bg_items::horse_near.create_bg(8, 48)),
         _horse(bn::sprite_items::horse_horse.create_sprite(PLAYER_X, GROUND_Y - 15, HF_STAND)),
         _rider(sb::character_sprite(sb::player_character()).create_sprite(0, 0, sb::FRAME_SIDE_SIT)),
-        _speed_bar(bn::sprite_items::horse_stamina.create_sprite(SPEED_BAR_X, SPEED_BAR_Y, 0)),
         _marker(bn::sprite_items::horse_pins.create_sprite(0, GROUND_Y + 5, 0)),
         _snow(14, 1)
     {
@@ -161,11 +179,10 @@ namespace sb::horse
         _horse.set_z_order(Z_HORSE);
         _rider.set_bg_priority(1);
         _rider.set_z_order(Z_FRONT);
-        _speed_bar.set_bg_priority(0);
-        _speed_bar.set_z_order(Z_HORSE);
         _marker.set_bg_priority(1);
         _marker.set_z_order(Z_BACK);
         _marker.set_visible(false);
+        _pace = START_PACE;
         reset();
     }
 
@@ -175,17 +192,18 @@ namespace sb::horse
         _puffs.clear();
         _distance = 0;
         _speed = 0;
-        _target_speed = START_SPEED;
         _height = 0;
         _vy = 0;
         _anim = 0;
-        _refusal_from = 0;
+        _top = 0;
         _airborne = false;
+        _holding = false;
         _stopping = false;
         _just_landed = false;
         _just_took_off = false;
-        _refusal = 0;
-        _refusal_back = REFUSAL_BACK_PX;
+        _hold_t = 0;
+        _buffer = 0;
+        _recover = 0;
         _slow = 0;
         _pose = 0;
         _t = 0;
@@ -194,7 +212,7 @@ namespace sb::horse
         draw();
     }
 
-    void ride::step(bool faster, bool slower, bool jump)
+    void ride::step(bool jump_pressed, bool jump_held)
     {
         _just_landed = false;
         _just_took_off = false;
@@ -206,19 +224,20 @@ namespace sb::horse
         else
         {
             ++_t;
-            control_speed(faster, slower);
+
+            // The horse eases to its pace (from a standstill at "GO!", or after a stumble).
+            if(_speed < _pace)
+            {
+                _speed = bn::min(_pace, _speed + bn::fixed(0.06));
+            }
+            else
+            {
+                _speed = bn::max(_pace, _speed - bn::fixed(0.08));
+            }
         }
 
-        if(_refusal > 0)
-        {
-            update_refusal();
-        }
-        else
-        {
-            _distance += _slow > 0 ? _speed * SLOW_FACTOR : _speed;
-        }
-
-        physics(jump);
+        _distance += _slow > 0 ? _speed * SLOW_FACTOR : _speed;
+        physics(jump_pressed, jump_held);
         update_puffs();
 
         if(_slow > 0)
@@ -240,53 +259,47 @@ namespace sb::horse
         _snow.update();
     }
 
-    void ride::control_speed(bool faster, bool slower)
-    {
-        if(_refusal > 0 || _airborne)
-        {
-            return;
-        }
-
-        if(faster && ! slower)
-        {
-            _target_speed = bn::min(MAX_SPEED, _target_speed + SPEED_UP);
-        }
-        else if(slower && ! faster)
-        {
-            _target_speed = bn::max(MIN_SPEED, _target_speed - SLOW_DOWN);
-        }
-
-        // The horse follows quickly (it starts from a standstill at "GO!").
-        if(_speed < _target_speed)
-        {
-            _speed = bn::min(_target_speed, _speed + bn::fixed(0.06));
-        }
-        else
-        {
-            _speed = bn::max(_target_speed, _speed - bn::fixed(0.08));
-        }
-    }
-
-    void ride::physics(bool jump)
+    void ride::physics(bool jump_pressed, bool jump_held)
     {
         int ground = ground_at(centre());
 
+        if(jump_pressed)
+        {
+            _buffer = BUFFER_FRAMES;
+        }
+        else if(_buffer > 0)
+        {
+            --_buffer;
+        }
+
         if(! _airborne)
         {
-            if(! _stopping && _refusal == 0 && _t > 1 && jump)
+            if(_recover > 0)
             {
+                --_recover;
+            }
+
+            if(! _stopping && _t > 1 && _buffer > 0 && _recover == 0)
+            {
+                // A buffered press that was already let go is a small jump.
                 _airborne = true;
                 _just_took_off = true;
-                _vy = jump_vy(_speed);
+                _holding = jump_held;
+                _hold_t = 0;
+                _buffer = 0;
+                _vy = JUMP_VY;
+                _top = _height;
                 sb::sfx(bn::sound_items::sfx_jump);
                 return;
             }
 
-            if(_height > ground && _refusal == 0)
+            if(_height > ground)
             {
                 // Rode off the end of a bank: drop down.
                 _airborne = true;
+                _holding = false;
                 _vy = 0;
+                _top = _height;
             }
             else
             {
@@ -295,48 +308,27 @@ namespace sb::horse
             }
         }
 
+        if(! jump_held)
+        {
+            _holding = false;
+        }
+
+        ++_hold_t;
         _height += _vy;
-        _vy -= GRAVITY;
+        _vy -= _holding && _hold_t <= HOLD_MAX && _vy > 0 ? HOLD_GRAVITY : GRAVITY;
+        _top = bn::max(_top, _height);
 
         if(_height <= ground && _vy < 0)
         {
             _height = ground;
             _vy = 0;
             _airborne = false;
+            _holding = false;
             _just_landed = true;
+            _recover = RECOVER_FRAMES;
             sb::sfx(bn::sound_items::sfx_land);
             add_puff(centre() - 8);
             add_puff(centre() + 12);
-        }
-    }
-
-    void ride::refuse(int back_px)
-    {
-        _refusal = REFUSAL_FRAMES;
-        _refusal_from = _distance;
-        _refusal_back = bn::max(0, back_px);
-        _speed = 0;
-        _pose = 24;
-        sb::sfx(bn::sound_items::sfx_miss);
-    }
-
-    // Stop, then circle back to try again (shown as backing away from the obstacle).
-    void ride::update_refusal()
-    {
-        --_refusal;
-        int t = REFUSAL_FRAMES - _refusal;
-
-        if(t > 20)
-        {
-            // Ease back _refusal_back px over the remaining frames.
-            bn::fixed k = bn::fixed(t - 20) / (REFUSAL_FRAMES - 20);
-            _distance = _refusal_from - k * (2 - k) * _refusal_back;
-        }
-
-        if(_refusal == 0)
-        {
-            _target_speed = bn::max(MIN_SPEED, bn::min(_target_speed, START_SPEED));
-            _speed = MIN_SPEED;
         }
     }
 
@@ -344,6 +336,14 @@ namespace sb::horse
     {
         _slow = bn::max(_slow, slow_frames);
         _pose = bn::max(_pose, pose_frames);
+    }
+
+    void ride::land_heavy()
+    {
+        _recover = bn::max(_recover, HEAVY_FRAMES);
+        _pose = bn::max(_pose, HEAVY_FRAMES);
+        add_puff(centre() + 4);
+        sb::sfx(bn::sound_items::sfx_bump);
     }
 
     void ride::put_on(int ground_height)
@@ -368,18 +368,6 @@ namespace sb::horse
         _ground.push_back({ x0, x1, height });
     }
 
-    void ride::remove_bank(int x0)
-    {
-        for(int i = 0; i < _ground.size(); ++i)
-        {
-            if(_ground[i].x0 == x0)
-            {
-                _ground.erase(_ground.begin() + i);
-                return;
-            }
-        }
-    }
-
     int ride::ground_at(int world_x) const
     {
         int result = 0;
@@ -399,7 +387,6 @@ namespace sb::horse
     {
         BN_ASSERT(dx % WORLD_SHIFT_STEP == 0, "shift_world: not a multiple of WORLD_SHIFT_STEP: ", dx);
         _distance -= dx;
-        _refusal_from -= dx;
 
         for(ground_span& g : _ground)
         {
@@ -456,15 +443,14 @@ namespace sb::horse
         {
             _horse_frame = HF_JUMP;
         }
-        else if(_speed < bn::fixed(0.3) && _refusal == 0)
+        else if(_speed < bn::fixed(0.3))
         {
             _horse_frame = HF_STAND;
         }
         else
         {
             // Four gallop poses per stride; a clip-clop on every stride.
-            bn::fixed pace = _refusal > 0 ? bn::fixed(1.6) : _speed;
-            _anim += pace * bn::fixed(0.085);
+            _anim += _speed * bn::fixed(0.085);
 
             if(_anim >= 4)
             {
@@ -483,14 +469,6 @@ namespace sb::horse
     void ride::set_hud_visible(bool visible)
     {
         _hud_visible = visible;
-        _speed_bar.set_visible(visible);
-
-        if(visible && _speed_label.empty())
-        {
-            _speed_label.set(SPEED_BAR_X + 18, SPEED_BAR_Y, "Speed", sb::text_color::WHITE);
-        }
-
-        _speed_label.set_visible(visible);
 
         if(! visible)
         {
@@ -512,16 +490,13 @@ namespace sb::horse
 
         int bob = frame_bob[_horse_frame];
         int hy = GROUND_Y - 15 - _height.integer();
-        bool turned = _refusal > 20 && _refusal < REFUSAL_FRAMES - 4;     // turning away
         _horse.set_tiles(bn::sprite_items::horse_horse.tiles_item(), _horse_frame);
         _horse.set_position(PLAYER_X, hy);
-        _horse.set_horizontal_flip(turned);
-        _rider.set_horizontal_flip(turned);
-        _rider.set_position(PLAYER_X + (turned ? -RIDER_DX : RIDER_DX), hy + RIDER_DY + bob);
+        _rider.set_position(PLAYER_X + RIDER_DX, hy + RIDER_DY + bob);
 
         bool marker = false;
 
-        if(marker_takeoff >= 0 && ! _airborne && _refusal == 0 && ! _stopping)
+        if(marker_takeoff >= 0 && ! _airborne && ! _stopping)
         {
             int sx = screen_x(marker_takeoff);
 
@@ -533,10 +508,6 @@ namespace sb::horse
         }
 
         _marker.set_visible(marker && _hud_visible);
-
-        bn::fixed shown = _refusal > 0 ? bn::fixed(0) : _target_speed;
-        int level = ((shown - MIN_SPEED) * 8 / (MAX_SPEED - MIN_SPEED)).round_integer();
-        _speed_bar.set_tiles(bn::sprite_items::horse_stamina.tiles_item(), bn::clamp(level, 0, 8));
     }
 
     // ------------------------------------------------------------------------------------- controls pages
@@ -546,8 +517,6 @@ namespace sb::horse
         _far.reset();           // the page's background takes its place
         _horse.set_visible(false);
         _rider.set_visible(false);
-        _speed_bar.set_visible(false);
-        _speed_label.set_visible(false);
         _marker.set_visible(false);
         _snow.set_visible(false);
 

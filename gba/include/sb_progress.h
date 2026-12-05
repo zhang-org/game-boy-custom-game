@@ -17,16 +17,16 @@ namespace sb::progress
     int awarded_tier(int game);
 
     // Called by a game's results code, for its main mode only (Endless and Team modes give no ornaments).
-    // level: 0 Easy, 1 Medium, 2 Hard (games whose goals go by score, Jingle Flap and Ice Fishing, pass 0).
+    // level: 0 Easy, 1 Medium, 2 Hard (games whose goals go by score, Jingle Flap, Ice Fishing and Star Climb, pass 0).
     // value per game (docs/decisions/0008-game-redesigns.md):
     //   GAME_FLAPPY    score                         GAME_PINGPONG 1 if the player won the match
-    //   GAME_SLED      finish time in hundredths     GAME_CATCH    score
-    //   GAME_FISHING   score (any level)             GAME_HORSE    format Course: total faults of a finished
-    //   GAME_SNOWBALL  1 if the player won                         round; format Accumulator: its points
+    //   GAME_SLED      1 if it reached the finish    GAME_CLIMB    height in metres (any level)
+    //   GAME_FISHING   score (any level)             GAME_HORSE    total faults of a finished round (4 per
+    //   GAME_SNOWBALL  1 if the player won                         knockdown or foot in the water)
     // Saves the earned tier if it improved. Returns the newly earned tier (1..3), or 0 if nothing new.
     int report_result(int game, int level, int value);
 
-    // True for a game whose goals are scores at any level (Jingle Flap, Ice Fishing): one run can earn several
+    // True for a game whose goals are scores at any level (Jingle Flap, Ice Fishing, Star Climb): one run can earn several
     // tiers, and its tiers don't open levels. False for a game whose levels give the tiers (Easy = Bronze ...).
     bool goal_by_score(int game);
 
@@ -59,7 +59,7 @@ namespace sb::progress
     bool ending_seen();
     void set_ending_seen();
 
-    // Hidden golden presents on the town map, index 0..4 (saved).
+    // The 5 hidden presents on the town map, index 0..4 (saved; each found one goes under the tree).
     int presents_found_count();
     bool present_found(int index);
     void set_present_found(int index);
@@ -67,6 +67,15 @@ namespace sb::progress
     // Snowman outfits, snowman index 0..3, outfit 0..3 (saved).
     int snowman_outfit(int index);
     void set_snowman_outfit(int index, int outfit);
+
+    // King of the Pond (Ice Fishing, decision 0018): saved in record slot FISHING_KING (33). Reset progress clears it.
+    // Billy (or his stand-in, sb::npc_role::IGLOO_FISHER) gives the bait on the map after the fishing Gold; the bait
+    // is kept for good (catching the King doesn't use it up), so the King can be caught again and again.
+    constexpr int KING_CAUGHT_MAX = 255;    // the count stops here
+    bool has_king_bait();
+    void give_king_bait();                  // saved (does nothing if the player already has it)
+    int king_caught_count();                // 0..KING_CAUGHT_MAX, everyone together
+    void add_king_caught();                 // saved, +1 (stops at KING_CAUGHT_MAX)
 
     // Test builds only (main.cpp, SB_TEST_ORNAMENTS / SB_TEST_AWARDED): set the tiers exactly (also lower
     // ones). Awarded is kept at or below earned.
@@ -83,11 +92,15 @@ namespace sb::progress
 namespace sb::progress
 {
     // ---- Dev ROM only (sb_dev.cpp: progress page, presets, scenarios). Each one saves. ----
-    // Clears every ornament tier, story flag, present and snowman outfit (slots 21 and 22 to 0).
+    // Clears every ornament tier, story flag, present and snowman outfit, and the King bait and count (slots 21,
+    // 22 and 33 to 0).
     void dev_clear();
     void dev_set_intro_seen(bool seen);
     void dev_set_ending_seen(bool seen);
     void dev_set_present_found(int index, bool found);
+    // King of the Pond (slot 33): bait on/off, and the times caught set exactly (0..KING_CAUGHT_MAX).
+    void dev_set_king_bait(bool has_bait);
+    void dev_set_king_caught(int count);
 }
 #endif
 

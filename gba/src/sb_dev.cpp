@@ -267,7 +267,7 @@ namespace sb::dev
             { "handover0", "Flap Bronze" },
             { "handover1", "Pong Bronze" },
             { "handover2", "Sled Bronze" },
-            { "handover3", "Gifts Bronze" },
+            { "handover3", "Climb Bronze" },
             { "handover4", "Fish Bronze" },
             { "handover5", "Horse Bronze" },
             { "handover6", "Snow Bronze" },
@@ -282,6 +282,12 @@ namespace sb::dev
             { "charly", "Play as Charly" },
             { "tour", "Smoke test" },
             { "depth", "Draw order" },
+            { "igloo", "Igloo fisher" },
+            { "looks", "Town photos" },
+            { "presents", "All 5 presents" },
+            { "kingbait", "Billy's bait" },
+            { "asbilly", "Billy: stand-in" },
+            { "kingcaught", "King caught" },
         };
 
         scenario g_pending = scenario::NONE;
@@ -290,6 +296,23 @@ namespace sb::dev
         bool same_text(const char* a, const char* b)
         {
             return bn::string_view(a) == bn::string_view(b);
+        }
+
+        // Who a scenario plays as, given the player it would keep: the igloo scenarios (decision 0022) need Billy
+        // (asbilly: his stand-in runs the igloo) or anyone but Billy (kingbait: Billy himself hands over the bait).
+        int scenario_player(scenario s, int player)
+        {
+            if(s == scenario::AS_BILLY)
+            {
+                return chr::BILLY;
+            }
+
+            if(s == scenario::KING_BAIT && player == chr::BILLY)
+            {
+                return chr::ELLA;
+            }
+
+            return player;
         }
 
         // ------------------------------------------------------------------------------ the screen
@@ -587,13 +610,16 @@ namespace sb::dev
 
         void progress_page()
         {
-            // Rows: 7 games x (earned, handed over), 5 presents, 4 snowmen, intro, ending, character.
+            // Rows: 7 games x (earned, handed over), 5 presents, 4 snowmen, intro, ending, King bait, King caught,
+            // character.
             constexpr int TIER_ROWS = GAME_COUNT * 2;
             constexpr int PRESENT_ROW = TIER_ROWS;
             constexpr int SNOWMAN_ROW = PRESENT_ROW + progress::PRESENT_COUNT;
             constexpr int INTRO_ROW = SNOWMAN_ROW + progress::SNOWMAN_COUNT;
             constexpr int ENDING_ROW = INTRO_ROW + 1;
-            constexpr int CHARACTER_ROW = ENDING_ROW + 1;
+            constexpr int KING_BAIT_ROW = ENDING_ROW + 1;       // King of the Pond (decision 0018, slot 33)
+            constexpr int KING_CAUGHT_ROW = KING_BAIT_ROW + 1;
+            constexpr int CHARACTER_ROW = KING_CAUGHT_ROW + 1;
             constexpr int COUNT = CHARACTER_ROW + 1;
 
             auto row = [](int i, name_text& name, value_text& value) {
@@ -633,6 +659,16 @@ namespace sb::dev
                 {
                     name = "Ending seen";
                     value = progress::ending_seen() ? "Yes" : "No";
+                }
+                else if(i == KING_BAIT_ROW)
+                {
+                    name = "King bait";
+                    value = progress::has_king_bait() ? "Yes" : "No";
+                }
+                else if(i == KING_CAUGHT_ROW)
+                {
+                    name = "King caught";
+                    value = to_text(progress::king_caught_count());
                 }
                 else
                 {
@@ -714,6 +750,17 @@ namespace sb::dev
 
                     progress::dev_set_ending_seen(! progress::ending_seen());
                     SB_EV("dev progress ending ", int(progress::ending_seen()));
+                }
+                else if(i == KING_BAIT_ROW)
+                {
+                    progress::dev_set_king_bait(! progress::has_king_bait());
+                    SB_EV("dev progress king_bait ", int(progress::has_king_bait()));
+                }
+                else if(i == KING_CAUGHT_ROW)
+                {
+                    // 0..3 is plenty to see "caught before" lines; Left from 0 wraps to 3.
+                    progress::dev_set_king_caught(step(progress::king_caught_count() < 3 ? progress::king_caught_count() : 3, 4, k));
+                    SB_EV("dev progress king_caught ", progress::king_caught_count());
                 }
                 else
                 {
@@ -990,9 +1037,9 @@ namespace sb::dev
         // ---- checklist
         constexpr const char* CHECKLIST[CHECKLIST_COUNT] = {
             "Intro on a new save",
-            "Handover: Jingle Flap", "Handover: Ping Pong", "Handover: Sled Dash", "Handover: Gift Tower",
+            "Handover: Jingle Flap", "Handover: Ping Pong", "Handover: Sled Dash", "Handover: Star Climb",
             "Handover: Ice Fishing", "Handover: Show Jumping", "Handover: Snowball",
-            "Med/Hard open: Flap", "Med/Hard open: Ping Pong", "Med/Hard open: Sled", "Med/Hard open: Gifts",
+            "Med/Hard open: Flap", "Med/Hard open: Ping Pong", "Med/Hard open: Sled", "Med/Hard open: Climb",
             "Med/Hard open: Fishing", "Med/Hard open: Horse", "Med/Hard open: Snowball",
             "The ending", "Star on the tree", "Golden star (5 presents)",
             "Present 1", "Present 2 (on the ice)", "Present 3", "Present 4", "Present 5",
@@ -1272,6 +1319,36 @@ namespace sb::dev
                 set_state("0000000", "0000000", 0, true, false);
                 break;
 
+            case scenario::IGLOO:
+                // Fishing not started yet (Part B: Billy's lines depend on the fishing tier and the King bait).
+                set_state("0000000", "0000000", 0, true, false);
+                break;
+
+            case scenario::LOOKS:
+                // Mid-game, like the tour: ornaments on the tree, nothing to hand over (no one walks up to you).
+                set_state("3211000", "3211000", (1 << 0) | (1 << 3), true, false);
+                break;
+
+            case scenario::PRESENTS_ALL:
+                // Mid-game with every present found: the whole pile under the tree (the star comes with the ending).
+                set_state("3211000", "3211000", ALL_PRESENTS, true, false);
+                break;
+
+            case scenario::KING_BAIT:
+            case scenario::AS_BILLY:
+            case scenario::KING_CAUGHT:
+                // Ice Fishing Gold, handed over (nothing for the guides to do), and the King bait / catch as named.
+                set_state(digits(GAME_FISHING, '3').text, digits(GAME_FISHING, '3').text, 0, true, false);
+
+                if(s == scenario::KING_CAUGHT)
+                {
+                    progress::dev_set_king_bait(true);
+                    progress::dev_set_king_caught(1);
+                }
+
+                set_player_character(scenario_player(s, player_character()));
+                break;
+
             default:
                 break;
             }
@@ -1337,6 +1414,7 @@ namespace sb::dev
         variants_init();
         SB_EV("dev boot ", build_stamp());
         devlog::check_progress();       // a save that is inconsistent at power-on (the checks only run on a change)
+        npc_roles_selfcheck();          // the NPC stand-in table (sb_characters.h), for every player
 
 #if defined(SB_DEV_SCENARIO) && defined(SB_TEST_GAME)
         SB_WARN("scenario ", SB_DEV_SCENARIO, " ignored: SB_TEST_GAME build");
@@ -1354,7 +1432,7 @@ namespace sb::dev
 
         if(s != scenario::AS_ADAM && s != scenario::AS_CHARLY)
         {
-            set_player_character(boot_player());
+            set_player_character(scenario_player(s, boot_player()));
             SB_EV("dev player ", character_name(player_character()));
         }
 

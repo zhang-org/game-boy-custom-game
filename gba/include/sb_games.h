@@ -10,9 +10,9 @@ namespace sb
     {
         GAME_FLAPPY = 0,  // Jingle Flap: fly the sleigh between the chimneys, drop presents (endless, score)
         GAME_PINGPONG,    // Ping Pong Pals: first to 5 (win by 2) vs. the CPU, Easy/Medium/Hard + training
-        GAME_SLED,        // Sled Dash: time trial through slalom gates, Easy/Medium/Hard courses (+ Endless)
-        GAME_CATCH,       // Gift Tower: stack presents in your arms, deliver the tower to the sleigh
-        GAME_FISHING,     // Ice Fishing: steer the hook down, reel fish up, 6 casts of bait (score)
+        GAME_SLED,        // Sled Dash: ride to the finish line with 3 hearts, Easy/Medium/Hard (+ Endless, score)
+        GAME_CLIMB,       // Star Climb (the Toy Workshop): endless jumper, bounce up from shelf to shelf (height)
+        GAME_FISHING,     // Ice Fishing: 3 casts, the power meter sets the depth, hook fish on the way up (score)
         GAME_HORSE,       // Show Jumping: jump a course, fewest faults (+ Endless cross-country)
         GAME_SNOWBALL,    // Snowball Fight: Battle Royale arena (+ Team 3v3, Endless)
         GAME_COUNT
@@ -44,14 +44,14 @@ namespace sb
     void flappy_run();
     void pingpong_run();
     void sled_run();
-    void catch_run();
+    void climb_run();
     void fishing_run();
     void horse_run();
     void snowball_run();
 
     // Each game's best record as text (game_info::best_text), defined in the game's own file.
     bn::string<40> sled_best_text(bool compact);
-    bn::string<40> catch_best_text(bool compact);
+    bn::string<40> climb_best_text(bool compact);
     bn::string<40> fishing_best_text(bool compact);
     bn::string<40> horse_best_text(bool compact);
     bn::string<40> snowball_best_text(bool compact);

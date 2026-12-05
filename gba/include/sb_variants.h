@@ -34,19 +34,19 @@ namespace sb
     {
         FLAPPY_GRAVITY,     // Jingle Flap: how heavy the reindeer feels (gravity, flap and fall speed)
         FLAPPY_SPEEDUP,     // Jingle Flap: how much faster it gets at every "Faster!"
-        HORSE_FORMAT,       // Show Jumping main mode: today's Course (A) or Accumulator + joker (B). Team H.
+        HORSE_FORMAT,       // retired (decision 0020: the Accumulator is gone): hidden, always A = Course
         SNOWBALL_ARENA,     // Snowball Fight: Random (each round, as the gift plays) or always arena 1 / 2 / 3. Team S.
         SPARE_FISHING,      // reserved for team F (Ice Fishing), hidden until used
-        GIFT_SLEIGH,        // Gift Tower: after a delivery the sleigh stays its time (A) or takes off (B). Team G.
+        CLIMB_FEEL,         // Star Climb: how the bounce feels, Normal (A) / Snappy (B) / Floaty (C). Decision 0021.
         SPARE_HORSE,        // reserved for team H (Show Jumping), hidden until used
         SLED_ENDLESS_PACE,  // Sled Dash Endless: how fast it starts and speeds up (Normal / Gentle / Steep). Team D.
         SPARE_POSTGAME,     // reserved for team P (after the ending, menus), hidden until used
         COUNT
     };
 
-    // HORSE_FORMAT's options (horse.cpp and the goal table in sb_progress.cpp read them).
-    constexpr int HORSE_FORMAT_COURSE = 0;
-    constexpr int HORSE_FORMAT_ACCUMULATOR = 1;
+    // HORSE_FORMAT was retired by decision 0020: the entry is hidden (title nullptr) and nothing reads it. Its row
+    // stays so the later variants keep their saved index. (Its option constants and Show Jumping's Accumulator goal
+    // were deleted in Preview 3.)
 
     struct variant_info
     {
@@ -61,10 +61,10 @@ namespace sb
     inline constexpr variant_info VARIANTS[] = {
         { "flappy_gravity", "Jingle Flap gravity", { "Normal", "Snappy", "Floaty", nullptr }, 0 },
         { "flappy_speedup", "Jingle Flap speed-ups", { "Normal", "Gentle", "Steep", nullptr }, 0 },
-        { "horse_format", "Jumping format", { "Course", "Accumulator", nullptr, nullptr }, 0 },
+        { "horse_format", nullptr, { "Course", "Accumulator", nullptr, nullptr }, 0 },
         { "snowball_arena", "Snowball arena", { "Random", "Fort", "Lanes", "Yard" }, 0 },
         { "spare_fishing", nullptr, { "A", "B", nullptr, nullptr }, 0 },
-        { "gift_sleigh", "Gift Tower sleigh", { "Stays", "Leaves", nullptr, nullptr }, 0 },
+        { "climb_feel", "Star Climb bounce", { "Normal", "Snappy", "Floaty", nullptr }, 0 },
         { "spare_horse", nullptr, { "A", "B", nullptr, nullptr }, 0 },
         { "sled_endless_pace", "Sled Endless pace", { "Normal", "Gentle", "Steep", nullptr }, 0 },
         { "spare_postgame", nullptr, { "A", "B", nullptr, nullptr }, 0 },

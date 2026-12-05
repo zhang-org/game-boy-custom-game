@@ -13,8 +13,8 @@ Files (all names start with sled_ because Butano asset names are global):
   sled_fx.bmp         16x16 sprite, 3 frames: big sparkle, small sparkle, crash star.
   sled_puff.bmp       8x8 sprite, 3 frames: snow spray puffs (big to small).
   sled_track.bmp      32x8 sprite, 3 frames: runner tracks straight, drifting left, drifting right.
-  sled_course.bmp     32x32 sprite, 5 frames: red gate, blue gate, log (left half), log (right half),
-                      the sled's shadow (while it flies off a ramp).
+  sled_course.bmp     32x32 sprite, 6 frames: red gate, blue gate, log (left half), log (right half),
+                      the sled's shadow (while it flies off a ramp), golden gate (every 10th gate).
   sled_ramp.bmp       64x32 sprite: the wide snow ramp (same palette as sled_course).
   sled_banner.bmp     64x32 sprite, 2 frames: the finish banner's left and right halves.
 
@@ -509,7 +509,7 @@ def hill():
 # ---------------------------------------------------------------------------------- the race course
 # Gates, ramps, logs, the sled's shadow and the finish banner share ONE palette (one sprite palette slot).
 COURSE_PAL = [OUTLINE, WHITE, SNOW, SNOW_S, SNOW_D, RED, RED_D, BLUE, BLUE_D, WOOD, WOOD_D, WOOD_L,
-              rgb("#303038"), GOLD]
+              rgb("#303038"), GOLD, GOLD_D]
 CHECK_BLACK = rgb("#303038")
 
 
@@ -526,6 +526,29 @@ def frame_gate(flag, flag_d):
     c.set(15, 3, GOLD)
     c.set(16, 3, GOLD)
     for x in range(12, 20):                         # a little snow heap at the foot
+        c.set(x, 29, SNOW_S)
+    outline(c)
+    return c
+
+
+def frame_gold_gate():
+    """The golden gate (every 10th gate, worth more): a gold and white pole with a gold pennant carrying a white
+    star, a sparkle on top. Same footprint as frame_gate() (pole at x=15, foot at row 28)."""
+    c = Canvas(32, 32)
+    for y in range(4, 29):
+        c.set(15, y, WHITE if (y // 3) % 2 else GOLD)
+        c.set(16, y, SNOW_S if (y // 3) % 2 else GOLD_D)
+    for y in range(4, 15):                          # a bigger pennant than the red / blue flags
+        w = 11 - abs(y - 9)
+        for x in range(17, 17 + w):
+            c.set(x, y, GOLD if x < 17 + w - 2 else GOLD_D)
+    for x, y in ((21, 7), (20, 8), (21, 8), (22, 8), (19, 9), (20, 9), (21, 9), (22, 9), (23, 9),
+                 (20, 10), (21, 10), (22, 10), (20, 11), (22, 11)):
+        c.set(x, y, WHITE)                          # the star
+    for dx, dy in ((0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)):
+        c.set(15 + dx, 2 + dy, WHITE)               # a sparkle on top of the pole
+    c.set(15, 2, GOLD)
+    for x in range(11, 21):                         # a little snow heap at the foot
         c.set(x, 29, SNOW_S)
     outline(c)
     return c
@@ -648,7 +671,7 @@ def main():
     save_sprite("sled_puff", [frame_puff(2), frame_puff(1), frame_puff(0)], preview_dir)
     save_sprite("sled_track", [frame_track(0), frame_track(-1), frame_track(1)], preview_dir)
     save_sprite("sled_course", [frame_gate(RED, RED_D), frame_gate(BLUE, BLUE_D), frame_log(0),
-                                frame_log(1), frame_shadow()], preview_dir, COURSE_PAL)
+                                frame_log(1), frame_shadow(), frame_gold_gate()], preview_dir, COURSE_PAL)
     save_sprite("sled_ramp", [frame_ramp()], preview_dir, COURSE_PAL)
     save_sprite("sled_banner", [frame_banner(0), frame_banner(1)], preview_dir, COURSE_PAL)
 
