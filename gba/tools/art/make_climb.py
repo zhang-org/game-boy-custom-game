@@ -692,12 +692,12 @@ def bg_roofs(previews):
     """Above the workshop: the town's snowy rooftops at night, a hillside of houses stacked one row behind the
     next (each row's walls run down behind the roofs of the row in front), lit windows, smoking chimneys."""
     sky = rgb("#1c2048")
-    roof = rgb("#a8b0d8")
-    roof_s = rgb("#6c74a0")
-    wall = rgb("#3a3260")
-    wall_d = rgb("#2a2450")
-    lit = rgb("#d8b058")
-    lit_d = rgb("#8c6a38")
+    roof = rgb("#7c84ac")
+    roof_s = rgb("#565c88")
+    wall = rgb("#302a54")
+    wall_d = rgb("#221e44")
+    lit = rgb("#a88a48")
+    lit_d = rgb("#6c5434")
     brick = rgb("#5c3444")
     smoke = rgb("#4a5080")
     star = rgb("#a0a8d8")

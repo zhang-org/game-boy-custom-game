@@ -114,8 +114,9 @@ namespace
     constexpr fixed BOOST_SPEED = 7;        // ... at this speed (about 84 m)
 
     // ------------------------------------------------------------------------------------------ the level
-    // The "chain": a line of platforms you can bounce on (shelves, movers, cloud puffs), each at most MAX_GAP above
-    // the one before. Gingerbread and the extra shelves between them are never part of it. The gaps grow with the
+    // The "chain": a line of platforms you can bounce on that stay (shelves and movers), each at most MAX_GAP above
+    // the one before. Gingerbread, cloud puffs (gone once used) and the spare shelves between them are never part
+    // of it. A platform whose surface goes below the bottom of the screen is gone: nothing solid you can't see. The gaps grow with the
     // height (metres m) from 16-28 px at the start to 36-54 px from about 650 m on.
     constexpr int MAX_GAP = 54;
     static_assert(MAX_GAP <= JUMP_HEIGHT - 12, "the chain must stay reachable with room to spare");
@@ -400,7 +401,8 @@ namespace
             switch(_phase)
             {
             case phase::READY:
-                if(in.throw_ball || in.left || in.right)
+                // (Not in the first frames: the A that closed the pages or the result box is still down.)
+                if(_frames > 10 && (in.throw_ball || in.left || in.right))
                 {
                     _phase = phase::PLAY;
                     bounce(_feel.bounce);
@@ -489,19 +491,18 @@ namespace
             return _hits;
         }
 
-        // "Get ready": text in the middle of the playfield and the next ornament in a box.
+        // "Get ready": text in the middle of the playfield. (The next ornament is in the left panel, so no goal box:
+        // it would cover you on the floor.)
         void show_ready()
         {
             _ready1.set(0, -46, "Get ready!", sb::text_color::YELLOW, sb::align::CENTER);
             _ready2.set(0, -32, "Press A", sb::text_color::WHITE, sb::align::CENTER);
-            _goal.show(sb::GAME_CLIMB);
         }
 
         void hide_ready()
         {
             _ready1.clear();
             _ready2.clear();
-            _goal.hide();
         }
 
         // The HUD text and the ready box: hidden under the pause box, the pages and the results.
@@ -518,15 +519,6 @@ namespace
             {
                 _hud_ornament->set_visible(visible);
             }
-
-            if(! visible)
-            {
-                _goal.hide();
-            }
-            else if(_phase == phase::READY)
-            {
-                _goal.show(sb::GAME_CLIMB);
-            }
         }
 
         void clear_hud()
@@ -538,7 +530,6 @@ namespace
                 l->clear();
             }
 
-            _goal.hide();
             _hud_ornament.reset();
             _shown_metres = -1;
             _next_tier_shown = -1;
@@ -671,7 +662,6 @@ namespace
         bn::optional<bn::sprite_ptr> _hud_ornament;     // the next ornament, in the left panel
         sb::label _hud_best_title, _hud_best, _hud_best_name;
         sb::label _notice, _popup, _ready1, _ready2;
-        sb::goal_box _goal;
 
         int metres_at(fixed y) const
         {
@@ -713,10 +703,10 @@ namespace
 
             if(_daze > 0)
             {
-                dir = 0;
+                // Knocked: you fly off sideways, away from the toy (no steering, no friction), so you don't land
+                // back on it.
             }
-
-            if(dir != 0)
+            else if(dir != 0)
             {
                 bool turning = (_vx > 0 && dir < 0) || (_vx < 0 && dir > 0);
                 fixed accel = turning ? _feel.accel * 2 : _feel.accel;
@@ -837,7 +827,7 @@ namespace
                     --p.spring_pop;
                 }
 
-                bool gone = p.y < _cam - 80 - 24 || (p.kind == PUFF && p.state > 14) ||
+                bool gone = p.y < _cam - 82 || (p.kind == PUFF && p.state > 14) ||
                             (p.kind == GINGER && p.state > 70);
 
                 if(gone)
@@ -892,7 +882,8 @@ namespace
                     }
                 }
 
-                if(f.y < _cam - 80 - 40)
+                // (A soldier goes with his shelf, when its surface leaves the bottom of the screen.)
+                if(f.y < _cam - 80 - 40 || (f.kind == SOLDIER && ! f.knocked && f.y < _cam - 82))
                 {
                     _foes.erase(_foes.begin() + i);
                     continue;
@@ -940,7 +931,7 @@ namespace
                 }
                 else if(r.leaving)
                 {
-                    r.y += 3;
+                    r.y += 9;           // off up and away, faster than you're still rising
                     r.x += 2;
 
                     if(r.y > _cam + 110)
@@ -954,7 +945,7 @@ namespace
                 }
             }
 
-            if(_floor_alive && _cam > 80 + 40)
+            if(_floor_alive && _cam > 82)
             {
                 _floor_alive = false;
                 _floor.clear();
@@ -1154,7 +1145,7 @@ namespace
                     _daze = DAZE_FRAMES;
                     _safe = SAFE_FRAMES;
                     _vy = bn::min(_vy, fixed(0));
-                    _vx = 0;
+                    _vx = wrap_dx(f.x, _x) >= 0 ? _feel.max_vx : -_feel.max_vx;
                     _flip = 0;
                     ++_hits;
                     sb::sfx(bn::sound_items::sfx_hurt);
@@ -1344,20 +1335,10 @@ namespace
             fixed y = _gen_y + gap;
             fixed prev_x = _gen_x;
 
-            // What the next chain platform is.
+            // What the next chain platform is: a shelf or a mover (both stay; a cloud puff is never part of the
+            // chain, since it's gone once used and you could miss the next one and fall back below it).
             int mover_pct = m < 40 ? 0 : bn::min(10 + (m - 40) / 30, 35);
-            int puff_pct = m < 120 ? 0 : bn::min(8 + (m - 120) / 60, 20);
-            int roll = sb::rand_range(0, 99);
-            platform_kind kind = SHELF;
-
-            if(roll < mover_pct && gap <= 48)
-            {
-                kind = MOVER;
-            }
-            else if(roll < mover_pct + puff_pct)
-            {
-                kind = PUFF;
-            }
+            platform_kind kind = gap <= 48 && sb::rand_range(0, 99) < mover_pct ? MOVER : SHELF;
 
             fixed x = pick_x(prev_x, gap);
             platform& p = add_platform(kind, x, y, true);
@@ -1383,15 +1364,22 @@ namespace
 
             SB_CHECK(gap <= MAX_GAP && gap > 0, "climb gap ", gap, " at ", m);
 
-            // Extras between the last chain platform and this one: a spare shelf low down, gingerbread higher up.
+            // Extras between the last chain platform and this one: a spare shelf low down, gingerbread and cloud
+            // puffs higher up.
             fixed mid = _gen_y + gap / 2;
             bool room = gap >= 26 && _platforms.size() < _platforms.max_size() - 4;
             int spare_pct = m < 100 ? 45 : bn::max(10, 45 - (m - 100) / 10);
             int ginger_pct = m < 60 ? 0 : bn::min(15 + (m - 60) / 15, 40);
+            int puff_pct = m < 120 ? 0 : bn::min(15 + (m - 120) / 40, 30);
+            int extra_roll = sb::rand_range(0, 99);
 
-            if(room && sb::rand_range(0, 99) < ginger_pct)
+            if(room && extra_roll < ginger_pct)
             {
                 add_platform(GINGER, pick_x_away(prev_x, x, 34), mid + sb::rand_range(-4, 4), false);
+            }
+            else if(room && extra_roll < ginger_pct + puff_pct)
+            {
+                add_platform(PUFF, pick_x_away(prev_x, x, 34), mid + sb::rand_range(-4, 4), false);
             }
             else if(room && sb::rand_range(0, 99) < spare_pct)
             {
@@ -2042,7 +2030,7 @@ namespace
 
         sb::controls_state frame(int page, int t) override
         {
-            // The workshop wall behind (the first shelf of toys at the top of the Miyoo's screen).
+            // The workshop wall behind: planks and a lantern, below the first shelf of toys.
             _game.backdrop().set_position(8 + sb::CONTROLS_SCREEN_X - 110, 48 + sb::CONTROLS_SCREEN_Y - 70);
             hide_all();
 

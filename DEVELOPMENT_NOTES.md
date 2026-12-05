@@ -171,12 +171,13 @@ Learned the hard way while building the GBA game in `gba/`:
 - To test the full ending flow: `SB_TEST_ORNAMENTS=3333333 SB_TEST_AWARDED=3333330` and a new save, then talk to Adam or Charly: the last Gold is handed over, then the ending plays and the map comes back with the star on the tree.
 - `make USERFLAGS=...` builds run one after another can quietly reuse old objects. Before each one: wait a second, delete `snowberry.gba`/`snowberry.elf` and touch the files that read the flags (`main.cpp`, `world_map.cpp`, `sb_progress.cpp`, and `sb_core.cpp` for `SB_RESOURCE_LOG`).
 - `SB_RESOURCE_LOG` logs the peak sprites, palettes, tiles and CPU, with one `SCENE` line per scene.
+- Star Climb ([decision 0021](docs/decisions/0021-star-climb.md)): `CLIMB_TEST_START=<metres>` starts the climb that high (to see the rooftops, clouds or stars at once); in the dev ROM, R during a climb calls the reindeer.
 - Show Jumping switches:
   - `HORSE_TEST_FORMAT=0|1` (dev ROM only) sets the `horse_format` variant at boot: 0 = Course, 1 = Accumulator + joker, without the Variants page.
   - `HORSE_XC_ONLY=<kind>` makes every cross-country obstacle one kind (see `pick_kind()` in `horse_xc.cpp`; 4 = the bank).
   - `HORSE_TEST_REFUSE_B` (with `HORSE_AUTOPILOT`) never jumps element b of a combination the first time, to test the retake from element a.
   - The dev ROM logs `EV horse knock|refusal|runout|retake|pass <fence> ...` for every judging event in the arena.
-- Autopilots: `SLED_AUTOPILOT` (Time Trial: steers for the gates, no dodging; Endless: dodges too, `=1` weak / `=2` average / `=3` strong, which chases gates; the dev log shows `EV sled jump`, `EV sled hit <thing>` and `EV sled trial over ...`, and `SLED_TEST_NO_LAUNCH` brings back the old jumps that landed on the log), `HORSE_AUTOPILOT=1..3`, `FISHING_AUTOPILOT`, `CATCH_AUTOPILOT=N`, `SNOWBALL_AUTOPILOT`, `FLAPPY_AUTOPILOT` (flies only while R is held, so a script decides when to crash).
+- Autopilots: `SLED_AUTOPILOT` (Time Trial: steers for the gates, no dodging; Endless: dodges too, `=1` weak / `=2` average / `=3` strong, which chases gates; the dev log shows `EV sled jump`, `EV sled hit <thing>` and `EV sled trial over ...`, and `SLED_TEST_NO_LAUNCH` brings back the old jumps that landed on the log), `HORSE_AUTOPILOT=1..3`, `FISHING_AUTOPILOT`, `CLIMB_AUTOPILOT=1..3` (Star Climb: weak / average / strong, climb after climb, logs `climb: run N end height H ...`; with `SB_TEST_GAME=3`), `SNOWBALL_AUTOPILOT`, `FLAPPY_AUTOPILOT` (flies only while R is held, so a script decides when to crash).
   `FISHING_AUTOPILOT=1..3` (weak / average / strong) plays Ice Fishing run after run with no results screen and logs `fishing: run N end score ... frames ... snags ...` per run (a bare `-DFISHING_AUTOPILOT` is the weak one). Use it with `SB_TEST_GAME=4` and tap A through the first-time how-to pages. In the dev ROM, R skips the sinking hook down to the next zone's first fish lane (press A at once to stop there: the hook keeps sinking).
 
 With the headless harness (`gba/tools/harness/`), `mash N SEED` fuzzes with random buttons.
@@ -284,7 +285,7 @@ Adam's rule for every mini game (stage 2 feedback): the how-to is **picture page
 
 ### How to convert a game's scrolling how-to into picture controls pages
 
-Worked example: **a sketch for Gift Tower** (`src/games/catch.cpp`). The page data is real-looking, but the animation code below calls helpers that **don't exist** (`catch_controls`, `set_hud_visible`, `place_bg_for_page`, `act_catch`...): they stand for whatever your game has. It works the same way for every game. Jingle Flap (`flappy_controls` in `flappy.cpp`) is the simplest finished example, and Ping Pong (`pingpong_controls`) is the biggest. Read one of them first.
+Worked example: **a sketch for Gift Tower** (the old `src/games/catch.cpp`, since replaced by Star Climb, whose `climb_controls` is a real one). The page data is real-looking, but the animation code below calls helpers that **don't exist** (`catch_controls`, `set_hud_visible`, `place_bg_for_page`, `act_catch`...): they stand for whatever your game has. It works the same way for every game. Jingle Flap (`flappy_controls` in `flappy.cpp`) is the simplest finished example, and Ping Pong (`pingpong_controls`) is the biggest. Read one of them first.
 
 **1. Write the pages** (constexpr, near the top of your game file). Each page has:
 - a title (one or two words): the topic, shown as the panel's header (the game's name goes at the top left by itself);
