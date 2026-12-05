@@ -146,7 +146,7 @@ namespace
         //  name      react slop dodge side gap  lead cover charge flank  bias memory on_you patience
         { "Easy",     28,   5,   40,   25,  120, 40,  30,   20,    false, 30,  240,   2,     480 },
         { "Medium",   24,   4,   55,   50,  110, 80,  45,   35,    true,  40,  360,   2,     300 },
-        { "Hard",     15,   3,   75,   75,  80,  100, 55,   50,    true,  60,  420,   2,     240 },
+        { "Hard",     15,   3,   75,   75,  85,  100, 55,   50,    true,  50,  420,   2,     240 },
     };
     constexpr int LEVEL_COUNT = 3;
 
@@ -4585,7 +4585,7 @@ namespace
 
 #ifdef SNOWBALL_AUTOPILOT
     // Test builds: a bot plays you, round after round, and every round is logged with running totals (for tuning
-    // the CPUs: decision 0008 aims at about 60% / 40% / 25% Battle Royale wins for a decent player).
+    // the CPUs: decision 0011 aims at about 45% / 25% / 12% Battle Royale wins for a decent player).
     [[noreturn]] void autopilot_rounds(snowball_game& game)
     {
         // SNOWBALL_AUTOPILOT=1..3: that level; 4: Easy, Medium, Hard in turn.
