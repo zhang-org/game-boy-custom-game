@@ -193,6 +193,7 @@ A second build of the same code with `-DSB_DEV`, for testing any part of the gam
 | Checklist | 30 test items, ticked with A, saved. "n/30 done". Only a person ticks them (the auto tour doesn't). |
 | Variants | Prototype variants (below). |
 | Debug | Map overlay, verbose event log, **Ornament card**: Left/Right pick a game (and on "Card mode" a mode: Main / Endless / Team 3v3), A shows that game's next-ornament card as it is now (§12). |
+| Mini art | The 16x16 minis of all 10 characters on the snow (`sb_characters_mini.h`): Left/Right cycles walk / throw / hit / knocked down / cheer, Up/Down moves the player arrow and ring, A puts on team scarves and rings. |
 
 **Scenarios** (`-s <name>` boots straight into one, skipping the title and character select):
 `intro`, `handover0`..`handover6` (Bronze earned in game N, standing on its doormat; the handover plays), `multi` (Gold earned at once: only Gold is handed over), `lastgold` (last Gold handover → ending → star), `ice` (shore above the ice present), `present5` (4/5 found, next to the 5th), `medium` (Bronze earned and handed over in one game, so its Medium is open: any game from the dev menu, Sled Dash with `SCENARIO=medium`), `postending`, `postgold` (golden star), `adam`, `charly`, `tour`.
