@@ -152,6 +152,7 @@ namespace
     struct fish_type
     {
         const char* name;
+        const char* short_name; // in the compact records (the High scores rows are narrow)
         int points;
         const bn::sprite_item* item;
         int mouth;              // px from the sprite centre to the mouth (fish face right)
@@ -166,13 +167,13 @@ namespace
     // The order of the kinds is saved in the biggest fish record (biggest_fish_value), so only add at the end.
     // KING (the old Old Frostjaw's index) is only ever caught in the cutscene.
     const fish_type FISH_TYPES[KIND_COUNT] = {
-        { "Snow Minnow",      10,  &bn::sprite_items::fishing_minnow, 11, 7,  3, 0.55, 30, 0 },
-        { "Pine Perch",       15,  &bn::sprite_items::fishing_perch,  12, 10, 4, 0.5,  25, 0 },
-        { "Frost Trout",      25,  &bn::sprite_items::fishing_trout,  13, 13, 5, 0.6,  18, 0 },
-        { "Berry Salmon",     40,  &bn::sprite_items::fishing_salmon, 14, 15, 5, 0.7,  13, 0 },
-        { "Golden Carp",      60,  &bn::sprite_items::fishing_carp,   15, 15, 6, 0.55, 9,  1 },
-        { "King of the Pond", KING_POINTS, &bn::sprite_items::fishing_king, 29, 22, 10, 0.4, 0, 2 },
-        { "Aurora Pike",      100, &bn::sprite_items::fishing_aurora, 15, 16, 5, 0.9,  5,  2 },
+        { "Snow Minnow",      "Minnow", 10,  &bn::sprite_items::fishing_minnow, 11, 7,  3, 0.55, 30, 0 },
+        { "Pine Perch",       "Perch",  15,  &bn::sprite_items::fishing_perch,  12, 10, 4, 0.5,  25, 0 },
+        { "Frost Trout",      "Trout",  25,  &bn::sprite_items::fishing_trout,  13, 13, 5, 0.6,  18, 0 },
+        { "Berry Salmon",     "Salmon", 40,  &bn::sprite_items::fishing_salmon, 14, 15, 5, 0.7,  13, 0 },
+        { "Golden Carp",      "Carp",   60,  &bn::sprite_items::fishing_carp,   15, 15, 6, 0.55, 9,  1 },
+        { "King of the Pond", "King",   KING_POINTS, &bn::sprite_items::fishing_king, 29, 22, 10, 0.4, 0, 2 },
+        { "Aurora Pike",      "Aurora", 100, &bn::sprite_items::fishing_aurora, 15, 16, 5, 0.9,  5,  2 },
     };
 
     int random_kind()
@@ -2711,7 +2712,7 @@ namespace
             _player.set_position(CHAR_X, CHAR_PY - 80);
             _rod.set_visible(true);
             int meter = k < press ? 30 + (PERFECT_MID - 30) * k / press : PERFECT_MID;
-            bool meter_shown = k < press + 24;
+            bool meter_shown = k < press + 10;
 
             for(bn::sprite_ptr& s : _p_meter)
             {
@@ -2745,11 +2746,11 @@ namespace
                 put(_p_hook, x + 1, py + 4);
             }
 
-            if(k >= press && k < press + 70)
+            if(k >= press + 10 && k < press + 70)
             {
                 text = "Perfect!";
                 text_color = sb::text_color::YELLOW;
-                text_ly = 47;
+                text_ly = 7;
             }
             break;
         }
@@ -2800,7 +2801,7 @@ namespace
 
             if(k < 105)
             {
-                swim(_p_fish_b, CARP, 60 - (k - 50) * 4 / 5 - (k < 50 ? 40 : 0), view_py + 34, true, t);
+                swim(_p_fish_b, CARP, k < 50 ? 80 : 80 - (k - 50) * 65 / 55, view_py + 34, true, t);
             }
             else
             {
@@ -2929,19 +2930,26 @@ namespace
         return FISH_TYPES[kind].points * 16 + kind + 1;
     }
 
-    // "Golden Carp" (the fish in a biggest-fish value), or empty for no record.
-    const char* biggest_fish_name(int value)
+    // "Golden Carp" (compact: "Carp"), the fish in a biggest-fish value, or empty for no record.
+    const char* biggest_fish_name(int value, bool compact)
     {
         int kind = (value - 1) % 16;
-        return value > 0 && kind < KIND_COUNT ? FISH_TYPES[kind].name : "";
+
+        if(value <= 0 || kind >= KIND_COUNT)
+        {
+            return "";
+        }
+
+        return compact ? FISH_TYPES[kind].short_name : FISH_TYPES[kind].name;
     }
 
-    // "Golden Carp by Ella" (compact: "Golden Carp  Ella"), or empty if nobody has landed a fish yet.
+    // "Golden Carp by Ella" (compact: "Carp  Ella", which fits the High scores rows), or empty if nobody has
+    // landed a fish yet.
     bn::string<40> biggest_fish_text(bool compact)
     {
         bn::string<40> text;
         int value = sb::extra_score(sb::record_slot::FISHING_BIGGEST);
-        const char* name = biggest_fish_name(value);
+        const char* name = biggest_fish_name(value, compact);
 
         if(name[0])
         {
@@ -3033,8 +3041,9 @@ bn::string<40> sb::fishing_best_text(bool compact)
 }
 
 // Ice Fishing's other record for the High scores screen (sb_games.h: game_info::mode_record): the biggest single
-// fish anyone has landed (record_slot::FISHING_BIGGEST), "Biggest fish  Golden Carp  Ella". It shows on the High
-// scores details page under the best score, and on the "Other modes" page.
+// fish anyone has landed (record_slot::FISHING_BIGGEST), "Biggest  Carp  Ella" (short: the "Other modes" row is
+// "Ice Fishing Biggest  King  Alyssa" at its widest). It shows on the High scores details page under the best
+// score, and on the "Other modes" page.
 bool sb::fishing_mode_record(int index, const char*& name, bn::string<40>& text)
 {
     if(index != 0)
@@ -3042,7 +3051,7 @@ bool sb::fishing_mode_record(int index, const char*& name, bn::string<40>& text)
         return false;
     }
 
-    name = "Biggest fish";
+    name = "Biggest";
     text = biggest_fish_text(true);
     return true;
 }
