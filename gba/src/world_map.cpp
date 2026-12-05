@@ -2020,16 +2020,23 @@ namespace sb
             bn::vector<bn::sprite_ptr, world_chimney_count * SMOKE_PER_CHIMNEY> smoke;
             int smoke_frame[world_chimney_count * SMOKE_PER_CHIMNEY];
 
-            for(int i = 0; i < world_chimney_count * SMOKE_PER_CHIMNEY; ++i)
-            {
-                bn::sprite_ptr puff = bn::sprite_items::world_fx.create_sprite(0, 0, SMOKE_FRAME);
-                puff.set_camera(camera);
-                puff.set_bg_priority(1);
-                puff.set_z_order(-1);
-                puff.set_visible(false);
-                smoke.push_back(puff);
-                smoke_frame[i] = SMOKE_FRAME;
-            }
+            // (High scores lets the smoke go while it's open: with the widest records its text needs every sprite the
+            // puffs would hold. make_smoke() brings them back.)
+            auto make_smoke = [&]() {
+                smoke.clear();
+
+                for(int i = 0; i < world_chimney_count * SMOKE_PER_CHIMNEY; ++i)
+                {
+                    bn::sprite_ptr puff = bn::sprite_items::world_fx.create_sprite(0, 0, SMOKE_FRAME);
+                    puff.set_camera(camera);
+                    puff.set_bg_priority(1);
+                    puff.set_z_order(-1);
+                    puff.set_visible(false);
+                    smoke.push_back(puff);
+                    smoke_frame[i] = SMOKE_FRAME;
+                }
+            };
+            make_smoke();
 
             auto animate_smoke = [&]() {
                 int t0 = frame_count();
@@ -4910,7 +4917,9 @@ namespace sb
                         }
                         else if(choice == START_MENU_HIGH_SCORES)
                         {
+                            smoke.clear();      // (sprites for the widest records; see make_smoke())
                             show_high_scores();
+                            make_smoke();
                         }
                         else if(choice == START_MENU_CHARACTER)
                         {
