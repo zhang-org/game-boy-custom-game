@@ -48,7 +48,7 @@ HAIR = {  # (base, shade, light)
 # t-shirt in the accent colour, no scarf) and "sneakers" (grey sneakers instead of brown boots).
 # Added for the stage 4 redraw (decision 0028, looks from family photos):
 #   "frames:#rrggbb"  thin metal glasses in that colour (the eyes show through the lenses)
-#   "wide_frames"     with frames: round lenses a little wider at the top (Cherry, decision 0044)
+#   "wide_frames"     with frames: bigger, squarer lenses, flat on top and joined at the bridge (Cherry, decision 0044)
 #   "grin"            a big open smile, facing the viewer (Cherry, decision 0044)
 #   "boots:#rrggbb"   shoes/boots in that colour        "tall_boots"  riding boots up to the knee
 #   "collar:#rrggbb"  a windbreaker's stand-up collar in that colour (default: the coat's shade)
@@ -81,10 +81,9 @@ CHARACTERS = [
     ("Bo",      "light",  "black",     "neat",     "#c05030", "#303038", "#505460", ["windbreaker", "puffer",
                                                                                      "boots:#808898"]),
     # Very dark brown, nearly black hair a little past the shoulders, layered and a bit messy, with wispy see-through
-    # curtain bangs parted in the middle; big, thin, rounded rose-gold glasses; a big smile; a black wool coat, her
+    # curtain bangs parted in the middle (kept off the face); big, thin, squarish light grey glasses; a black wool coat, her
     # handmade scarf (bold red with white knitted stripes, the ends hanging down), grey trousers.
-    ("Cherry",  "fair",   "nearblack", "curtain",  "#383848", "#787c88", "#e82838", ["frames:#b0786c", "wide_frames",
-                                                                                     "grin",
+    ("Cherry",  "fair",   "nearblack", "curtain",  "#383848", "#787c88", "#e82838", ["frames:#c8c8d0", "wide_frames",
                                                                                      "boots:#484850",
                                                                                      "knit_scarf"]),
     # Very long straight black hair with a middle part, a cream fleece zipped up, taupe trousers.
@@ -489,8 +488,8 @@ HAIR_MASKS["curtain"] = {
                  "..hhhLhHHhLhhh..",
                  "..hhhhH..Hhhhh..",
                  "..hhhH....Hhhh..",
-                 "..hH.H....H.Hh..",
-                 "..hH.H....H.Hh..",
+                 "..hhH......Hhh..",
+                 "..hhH......Hhh..",
                  "..hh........hh..",
                  "..hh........hh..",
                  ".hhh........hhh.",
@@ -518,8 +517,8 @@ HAIR_MASKS["curtain"] = {
                  "...hhhhLLhhhh...",
                  "..hhhhhhhLhhhh..",
                  "..hhhhhhhhhhhh..",
-                 "..hhhhhhhhH.hh..",
-                 "..hhhhhhhH.H.H..",
+                 "..hhhhhhhhhhhh..",
+                 "..hhhhhhhhH.Hh..",
                  "..hhhhhhH....H..",
                  "..hhhhhH........",
                  ".hhhhhhH........",
@@ -1110,9 +1109,9 @@ def frames_side(c, col, dy=0, skin=None):
 
 
 def wide_frames_front(c, col, dy=0):
-    """Cherry's glasses (decision 0044): big, thin rose-gold metal frames, a round lens round each eye, a little
-    wider at the top (the outer top corner filled, the bottom rounded off). The eye and skin show inside."""
-    for x0, top in ((3, 3), (8, 9)):
+    """Cherry's glasses (decision 0044): big, thin light grey metal frames, a soft square round each eye, the outer
+    corners rounded and the tops running straight in to the bridge. The eye and skin show inside."""
+    for x0, top in ((3, 4), (8, 8)):
         c.rect(top, 13 + dy, 4, 1, col)            # the top rim (out to the outer corner)
         c.rect(x0, 14 + dy, 1, 2, col)             # the outer and inner edges, meeting at the bridge
         c.rect(x0 + 4, 14 + dy, 1, 2, col)
@@ -1121,14 +1120,14 @@ def wide_frames_front(c, col, dy=0):
 
 def wide_frames_side(c, col, dy=0, skin=None):
     """... from the side: the same lens round the eye, and the arm back to the ear (only over skin)."""
-    c.rect(10, 13 + dy, 3, 1, col)
+    c.rect(9, 13 + dy, 4, 1, col)
     c.rect(9, 14 + dy, 1, 2, col)
     c.rect(12, 14 + dy, 1, 2, col)
     c.rect(10, 16 + dy, 2, 1, col)
     for x in range(8, 4, -1):
-        if c.get(x, 14 + dy) != skin:
+        if c.get(x, 13 + dy) != skin:
             break
-        c.set(x, 14 + dy, col)
+        c.set(x, 13 + dy, col)
 
 
 def grin_front(c, dy=0):

@@ -681,18 +681,18 @@ def draw_head(m, entry, view, dy=0, eyes="open"):
         # meeting at the bridge; the arm runs back to the ear over skin only.
         g = frame_role(extras)
         if "wide_frames" in extras:
-            # Cherry's (decision 0044): round, a little wider at the top (the outer top corner filled).
+            # Cherry's (decision 0044): squarer, the tops running straight in to the bridge, the arm at the top.
             if view == "down":
-                for x, y in ((5, 5), (6, 5), (9, 5), (10, 5), (5, 6), (5, 7), (7, 6), (7, 7), (8, 6), (8, 7),
+                for x, y in ((6, 5), (7, 5), (8, 5), (9, 5), (5, 6), (5, 7), (7, 6), (7, 7), (8, 6), (8, 7),
                              (10, 6), (10, 7), (6, 8), (9, 8)):
                     m.set(x, y + dy, g)
             elif view == "side":
-                for x, y in ((10, 5), (9, 6), (9, 7), (11, 6), (11, 7), (10, 8)):
+                for x, y in ((10, 5), (11, 5), (9, 6), (9, 7), (11, 6), (11, 7), (10, 8)):
                     m.set(x, y + dy, g)
-                for x in range(8, 4, -1):
-                    if m.get(x, 6 + dy) != "s":
+                for x in range(9, 4, -1):
+                    if m.get(x, 5 + dy) != "s":
                         break
-                    m.set(x, 6 + dy, g)
+                    m.set(x, 5 + dy, g)
         elif view == "down":
             for x0 in (5, 8):
                 m.set(x0, 6 + dy, g)
