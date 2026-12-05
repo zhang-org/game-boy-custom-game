@@ -250,8 +250,8 @@ namespace sb::dev
         };
 
         constexpr int ALL_PRESENTS = (1 << progress::PRESENT_COUNT) - 1;
-        constexpr int ICE_PRESENT = 1;          // world_present_spots[1] = (8, 24), on the pond
-        constexpr int FIFTH_PRESENT = 4;        // PRESENT_FIVE: (21, 2), beside the Big Hill, not on the ice
+        constexpr int ICE_PRESENT = 1;          // world_present_spots[1] = (8, 24), on the pond (Charly's)
+        constexpr int LAST_PRESENT = progress::PRESENT_COUNT - 1;   // PRESENT_LAST: (2, 27), Alyssa's, not on the ice
         constexpr int DEFAULT_MEDIUM_GAME = GAME_SLED;
 
         // ------------------------------------------------------------------------------- scenarios
@@ -274,7 +274,7 @@ namespace sb::dev
             { "multi", "Flap B+S+G" },
             { "lastgold", "Then ending" },
             { "ice", "Ice present" },
-            { "present5", "4/5 found" },
+            { "present10", "9/10 found" },
             { "medium", "Pick a game" },
             { "postending", "Star on tree" },
             { "postgold", "Golden star" },
@@ -284,7 +284,7 @@ namespace sb::dev
             { "depth", "Draw order" },
             { "igloo", "Igloo fisher" },
             { "looks", "Town photos" },
-            { "presents", "All 5 presents" },
+            { "presents", "All 10 presents" },
             { "kingbait", "Billy's bait" },
             { "asbilly", "Billy: stand-in" },
             { "kingcaught", "King caught" },
@@ -610,7 +610,7 @@ namespace sb::dev
 
         void progress_page()
         {
-            // Rows: 7 games x (earned, handed over), 5 presents, 4 snowmen, intro, ending, King bait, King caught,
+            // Rows: 7 games x (earned, handed over), 10 presents, 4 snowmen, intro, ending, King bait, King caught,
             // character.
             constexpr int TIER_ROWS = GAME_COUNT * 2;
             constexpr int PRESENT_ROW = TIER_ROWS;
@@ -635,6 +635,8 @@ namespace sb::dev
                     int present = i - PRESENT_ROW;
                     name = "Present ";
                     name.append(to_text(present + 1));
+                    name.append(" ");
+                    name.append(character_name(present));     // (present i is for character i, decision 0026)
 
                     if(present == ICE_PRESENT)
                     {
@@ -1041,8 +1043,8 @@ namespace sb::dev
             "Handover: Ice Fishing", "Handover: Show Jumping", "Handover: Snowball",
             "Med/Hard open: Flap", "Med/Hard open: Ping Pong", "Med/Hard open: Sled", "Med/Hard open: Climb",
             "Med/Hard open: Fishing", "Med/Hard open: Horse", "Med/Hard open: Snowball",
-            "The ending", "Star on the tree", "Golden star (5 presents)",
-            "Present 1", "Present 2 (on the ice)", "Present 3", "Present 4", "Present 5",
+            "The ending", "Star on the tree", "Golden star (10 presents)",
+            "Presents 1 and 6", "Presents 2 (ice) and 7", "Presents 3 and 8", "Presents 4 and 9", "Presents 5 and 10",
             "Ice puzzle slide", "Snowman outfits", "High scores screen", "Ornament screen",
             "How to play, every game", "Music on/off (Select)", "Change character",
         };
@@ -1243,7 +1245,7 @@ namespace sb::dev
 
     int scenario_present(scenario s)
     {
-        return s == scenario::ICE ? ICE_PRESENT : s == scenario::PRESENT_FIVE ? FIFTH_PRESENT : -1;
+        return s == scenario::ICE ? ICE_PRESENT : s == scenario::PRESENT_LAST ? LAST_PRESENT : -1;
     }
 
     void start_scenario(scenario s)
@@ -1285,8 +1287,8 @@ namespace sb::dev
                 set_state(digits().text, digits().text, ALL_PRESENTS & ~(1 << ICE_PRESENT), true, false);
                 break;
 
-            case scenario::PRESENT_FIVE:
-                set_state(digits().text, digits().text, ALL_PRESENTS & ~(1 << FIFTH_PRESENT), true, false);
+            case scenario::PRESENT_LAST:
+                set_state(digits().text, digits().text, ALL_PRESENTS & ~(1 << LAST_PRESENT), true, false);
                 break;
 
             case scenario::MEDIUM_OPENED:

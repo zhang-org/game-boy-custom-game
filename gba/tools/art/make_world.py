@@ -47,19 +47,26 @@ CARROT = rgb("#f08030")
 BLACK = rgb("#303038")
 
 
-# The town square: a round cobbled plaza (an ellipse, in map pixels) with the big Christmas tree in the
-# middle. Its centre sits on a tile corner so mirrored 8x8 tiles can be shared (see count_tiles).
-PLAZA = (248, 256, 76, 88)                  # centre x, centre y, radius x, radius y
+# The town square round the big Christmas tree (stage 4: smaller and more natural; it was one big oval Adam found
+# "big and unnerving"): two overlapping ellipses in map pixels (centre x, centre y, radius x, radius y), a wider one
+# in front of the tree where the guides stand and the roads meet, and a narrower one round the back of the tree where
+# the north road comes in. Its edge follows the stones (paint_pavement()), so it isn't a perfect curve. Centred on a
+# tile edge (x = 248) like the tree.
+PLAZA = ((248, 264, 60, 56),)
 TREE_X, TREE_BASE = 248, 256                # the tree's middle (between pixels 247 and 248) and where its branches end
 # The Frozen Pond: an ellipse in map pixels, sized so the painted ice and the ice cells agree (every ice cell
 # is at least 2/3 painted ice, every snow cell at most 1/4: you stop where the ice visibly ends).
-POND = (90, 392, 58, 45)
+POND = (88, 392, 58, 45)
 POND_ICE = 0.9                              # ... a cell is ice when ellipse_r() of its centre is at most this
 
 
 def ellipse_r(e, x, y):
     cx, cy, rx, ry = e
     return ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2
+
+
+def on_plaza(x, y):
+    return any(ellipse_r(e, x, y) <= 1.0 for e in PLAZA)
 
 
 def build_layout():
@@ -85,7 +92,7 @@ def build_layout():
     # The plaza: every cell whose centre is on the cobbles.
     for y in range(N):
         for x in range(N):
-            if ellipse_r(PLAZA, x * CELL + 8, y * CELL + 8) <= 1.0:
+            if on_plaza(x * CELL + 8, y * CELL + 8):
                 g[y][x] = ":"
     # Straight roads (one cell wide) from the plaza out to the four sides, and a path to every door.
     for (x0, y0, x1, y1) in ROADS:
@@ -158,14 +165,14 @@ def build_layout():
 # Either way every path looks the same width (PATH_WIDTH) and you can always walk two abreast.
 ROADS = (
     (5, 7, 25, 8),      # the northern lane: Roost (5,6), Workshop (15,6) and the Big Hill (25,7)
-    (15, 9, 15, 10),    # north road into the plaza (lined up with the tree)
-    (3, 17, 10, 18),    # west road: past the Stable's door (9,16) ...
+    (15, 9, 15, 11),    # north road into the plaza (lined up with the tree)
+    (3, 17, 12, 18),    # west road: past the Stable's door (9,16) ...
     (4, 13, 4, 16),     #   ... up to the Wang family's front door (4,12)
     (7, 19, 7, 20),     #   down to the Frozen Pond: it ends at the Ice Fishing doormat (7,21), by Billy's igloo
-    (20, 17, 27, 18),   # east road, the Ping Pong path: past the Rec Hall ...
+    (18, 17, 27, 18),   # east road, the Ping Pong path: past the Rec Hall ...
     (21, 16, 21, 16),   #   up to the Rec Hall door (21,15)
     (26, 15, 27, 16),   #   ... on to the Peng family's front door (between cells 26 and 27, row 14)
-    (15, 21, 15, 25),   # south road (lined up with the tree)
+    (15, 19, 15, 25),   # south road (lined up with the tree)
     (10, 26, 27, 27),   # the southern lane: Chen house, Zhang house, Snow Fort gate (26,26)
 )
 PATH_WIDTH = 36                 # how wide every path looks, in pixels (a little over 2 cells)
@@ -189,6 +196,10 @@ IGLOO_BUCKET = (5, 21)
 IGLOO_HOLE = (6, 22)
 IGLOO_HOLE_CELLS = ((6, 22), (7, 22))
 IGLOO_FISHER_SPOT = (6, 21)
+# The King of the Pond trophy (world_map.cpp, the world_trophy sprite, 32x16; stage 4, decision 0026): once the King
+# has been caught it hangs on the igloo, right over its doorway (paint_igloo(): the doorway's middle is 9 px right of
+# the igloo's, its top 17 px above the igloo's base). Its centre in map pixels.
+TROPHY = (IGLOO[0] * CELL + IGLOO[2] * CELL // 2 + 9, (IGLOO[1] + IGLOO[3]) * CELL - 26)
 # The woods come right up behind the Roost and the Workshop (and fill the nook behind the sleigh), so there
 # is no strip of snow back there that looks walkable but can't be reached.
 BACK_PINES = tuple((x, 2) for x in range(4, 19) if x != 11) + ((8, 3), (9, 3), (10, 3), (11, 3), (11, 4), (11, 5))
@@ -222,13 +233,19 @@ NPC_SPOTS = ((12, 25, "Lillian"), (29, 16, "Cheng"), (28, 15, "Bo"), (13, 6, "Ch
 # walkway round the plaza.
 GUIDE_SPOTS = ((13, 16), (17, 16))
 TREE_FRONT = (15, 17)            # stand here and press A facing up to "talk to the tree"
-# Hidden presents (5 colours and sizes, world_fx 16-20): walkable, off the paths, not on people's spots. One is on the ice and can
-# only be reached by sliding (main() checks this).
-PRESENT_SPOTS = ((2, 4), (8, 24), (30, 21), (28, 27), (21, 2))
+# Hidden presents (stage 4: 10, one for each of the family, index = character id in sb_characters.h, each its own
+# wrapping and size, world_fx 16-25): walkable, off the paths, not on people's spots, spread over the whole town and
+# tucked into corners (behind a house, beside the Big Hill, in a clearing in the woods). One is on the ice and can
+# only be reached by sliding (main() checks this). The first 5 kept their stage 3 spots, so old saves still match.
+PRESENT_SPOTS = ((2, 4), (8, 24), (30, 21), (28, 27), (21, 2),
+                 (2, 9), (23, 22), (29, 3), (24, 12), (2, 27))
 # Under the tree (it starts bare): where the presents found go, one slot per hidden present (world_present_spots
-# order), as the centres of up to 16x16 sprites in map pixels. Between the guides, in front of the trunk, the back
-# row first (a present further down is drawn in front).
-TREE_PRESENT_SLOTS = ((230, 262), (266, 262), (248, 266), (238, 270), (258, 270))
+# order), as the centres of 16x16 sprites in map pixels (each box stands on its sprite's row 14). A little pile
+# between the guides, in front of the trunk: 4 big ones at the back, 3 in the middle, 3 small ones in front (a
+# present further down is drawn in front).
+TREE_PRESENT_SLOTS = ((229, 255), (243, 254), (256, 255), (268, 256),
+                      (235, 261), (249, 262), (262, 261),
+                      (231, 268), (245, 268), (258, 269))
 # The dev ROM's camera tour (SCENARIO=looks): where the player stands for each screenshot ("SHOT look_<name>"), so
 # the camera shows every house, the tree and the guides, the igloo and every path. Walkable, nobody's spot.
 LOOK_SPOTS = (("roost", 7, 8), ("north_lane", 15, 8), ("wang", 5, 13), ("west_road", 6, 18), ("igloo", 6, 19),
@@ -334,16 +351,65 @@ def door_box(x, y):
     return (x * CELL - m, y * CELL - 2, (x + 1) * CELL + m, (y + 1) * CELL + 2)
 
 
+# The stones: one 16x16 block that repeats (a letter per stone, p a stone's rounded corner, d the gap). Two courses,
+# offset like a wall: an 8 px course of a wide stone (A) and a narrower one (B), a 6 px course of a short stone (C) and
+# a long one (D), each its own shade (STONE_COLS). The block reads the same backwards and upside down
+# (x <-> 15 - x, y <-> 15 - y; every stone is symmetric itself), so mirrored 8x8 tiles are shared: the plaza is
+# centred on a tile corner, and the paths' left and right (top and bottom) edges share tiles too (VRAM).
+STONES = ("BBBdAAAAAAAAdBBB",
+          "BBBdAAAAAAAAdBBB",
+          "BBBdAAAAAAAAdBBB",
+          "BBpdpAAAAAApdpBB",
+          "dddddddddddddddd",
+          "DDDDpdpCCpdpDDDD",
+          "DDDDDdCCCCdDDDDD",
+          "DDDDDdCCCCdDDDDD",
+          "DDDDDdCCCCdDDDDD",
+          "DDDDDdCCCCdDDDDD",
+          "DDDDpdpCCpdpDDDD",
+          "dddddddddddddddd",
+          "BBpdpAAAAAApdpBB",
+          "BBBdAAAAAAAAdBBB",
+          "BBBdAAAAAAAAdBBB",
+          "BBBdAAAAAAAAdBBB")
+STONE_L, STONE_M = rgb("#e0d0b8"), rgb("#dcc8a8")       # two more shades of stone among the path's light tan
+STONE_COLS = {"A": PATH_L, "B": STONE_L, "C": STONE_M, "D": PATH_L, "p": PATH, "d": PATH_D}
+# The edge isn't a perfect line. Along it, each 16 px stretch is either straight or the snow reaches a little further
+# in (picked by its position, the same on both sides of the tree, so the plaza's mirrored tiles are still shared).
+# EDGE_SHAPES are px of extra snow at each position in the stretch (0 at both ends, so any two join up; each reads the
+# same backwards). Each shape costs ~25 ground tiles (every kind of edge gets a second version), so only two.
+EDGE_SHAPES = ((0,) * 16,
+               (0, 0, 0, 0.4, 0.9, 1.3, 1.5, 1.6, 1.6, 1.5, 1.3, 0.9, 0.4, 0, 0, 0))
+EDGE_PICK = (0, 1, 0, 0, 1, 1, 0, 1, 0, 0, 0)    # which shape each stretch takes (by a hash of its position)
+
+
+def edge_bump(x, y, across):
+    """The extra snow at map pixel (x, y) by an edge that runs across (else up and down): the EDGE_SHAPES of the 16 px
+    stretch it's in, along the edge (mirrored round the plaza's centre, x = 248 and y = 264, so both sides match)."""
+    if across:
+        bx = min(x // 16, (495 - x) // 16)
+        return EDGE_SHAPES[EDGE_PICK[(bx * 5 + 3) % len(EDGE_PICK)]][x % 16]
+    by = min(y // 16, (527 - y) // 16)
+    return EDGE_SHAPES[EDGE_PICK[(by * 7 + 1) % len(EDGE_PICK)]][y % 16]
+
+
+STONE_G, STONE_GD = rgb("#d0c0a8"), rgb("#b8a080")      # a darker, worn stone, here and there
+# Here and there a stone looks a little different (snow on it, a worn darker stone): (x0, y0, x1, y1) in the block, which
+# look, and how often (1 in n of the blocks that are all stones, picked by position). Each costs 2 tiles.
+STONE_VARIANTS = (((6, 5, 9, 10), "snow", 11), ((4, 12, 11, 15), "worn", 13), ((13, 12, 18, 15), "snow", 17))
+
+
 def paint_pavement(c, g):
-    """The cobbled paths and the round plaza, painted from a pixel mask so the plaza's edge is a smooth curve
-    and the roads join it without steps. Every edge gets 2 px of snow and a soft line, like a swept path."""
+    """The stone paths and the plaza round the tree, painted from a pixel mask (the plaza's ellipse, every road's
+    box, a patch at every doormat). Stage 4 (Adam: natural stone paths with a little variance, nothing distracting):
+    rounded stones in two courses, the edge slightly uneven (the snow creeps in along the gaps), with a soft snowy rim,
+    and here and there a stone with snow on it or a greyer one. The walkable cells are the same as before."""
     import math
     W = N * CELL
     mask = bytearray(W * W)
-    cx, cy, rx, ry = PLAZA
-    for y in range(int(cy - ry) - 1, int(cy + ry) + 2):
-        for x in range(int(cx - rx) - 1, int(cx + rx) + 2):
-            if ellipse_r(PLAZA, x + 0.5, y + 0.5) <= 1.0:
+    for y in range(W):
+        for x in range(W):
+            if on_plaza(x + 0.5, y + 0.5):
                 mask[y * W + x] = 1
     # Every path is PATH_WIDTH px wide (road_box()); a doormat gets a patch as wide as a path, centred on it.
     for (x0, y0, x1, y1) in [road_box(r) for r in ROADS] + [door_box(x, y) for y in range(N) for x in range(N)
@@ -351,25 +417,59 @@ def paint_pavement(c, g):
         for yy in range(y0, y1):
             for xx in range(x0, x1):
                 mask[yy * W + xx] = 1
-    near = sorted(((dx, dy) for dx in range(-3, 4) for dy in range(-3, 4) if 0 < dx * dx + dy * dy <= 9),
+    R = 5
+    near = sorted(((dx, dy) for dx in range(-R, R + 1) for dy in range(-R, R + 1) if 0 < dx * dx + dy * dy <= R * R),
                   key=lambda d: d[0] * d[0] + d[1] * d[1])
-    # Cobbles: a 16x16 pattern that is the same mirrored left-right and up-down, so the plaza (centred on a
-    # tile corner) shares its mirrored edge tiles. Band A stones join the cells above and below.
-    band_a, gap, band_b = "LLLdLLLLLLLLdLLL", "dddddddddddddddd", "pLLLLLLLLLLLLLLp"
-    rows = [band_a] * 4 + [gap] + [band_b] * 6 + [gap] + [band_a] * 4
-    cobble = [[{"p": PATH, "L": PATH_L, "d": PATH_D}[ch] for ch in row] for row in rows]
+    cols = STONE_COLS
+    interior = bytearray(W * W)         # 1 = all stones around here (for the odd stones, below)
     for y in range(W):
         row = y * W
         for x in range(W):
             if not mask[row + x]:
                 continue
-            d = 99
+            d, across = 99, True
             for dx, dy in near:
                 xx, yy = x + dx, y + dy
                 if not (0 <= xx < W and 0 <= yy < W) or not mask[yy * W + xx]:
-                    d = math.sqrt(dx * dx + dy * dy)
+                    d, across = math.sqrt(dx * dx + dy * dy), abs(dy) >= abs(dx)
                     break
-            c.set(x, y, SNOW if d <= 2 else SNOW_S if d <= 3 else cobble[y % 16][x % 16])
+            bump = edge_bump(x, y, across)
+            if d <= 1.6 + bump:
+                c.set(x, y, SNOW)
+            elif d <= 2.6 + bump:
+                c.set(x, y, SNOW_S)
+            else:
+                ch = STONES[y % 16][x % 16]
+                if ch not in "pd" and d <= 3.6 + bump:
+                    ch = "p"            # stones right by the snow look rounder
+                c.set(x, y, cols[ch])
+                interior[row + x] = d > 5
+    # The odd stones: whole 16x16 blocks of stones only.
+    for by in range(N * 2):
+        for bx in range(N * 2):
+            x0, y0 = bx * 16, by * 16
+            if x0 + 20 > W or y0 + 20 > W:
+                continue
+            if not all(interior[(y0 + yy) * W + x0 + xx] for yy in range(20) for xx in range(20)):
+                continue
+            h = (bx * 7919 + by * 104729) % 9973
+            for (sx0, sy0, sx1, sy1), look, n in STONE_VARIANTS:
+                if h % n:
+                    continue
+                for yy in range(sy0, sy1 + 1):
+                    for xx in range(sx0, sx1 + 1):
+                        ch = STONES[yy % 16][xx % 16]
+                        if ch == "d":
+                            continue
+                        top = STONES[(yy - 1) % 16][xx % 16] == "d"
+                        if look == "snow":
+                            col = SNOW if top or (yy == sy0 + 1 and (xx % 3) != 1) else None
+                            col = col or (SNOW_S if yy == sy0 + 2 and (xx % 2) == 0 else None)
+                        else:
+                            col = STONE_GD if ch == "p" else STONE_G
+                        if col:
+                            c.set(x0 + xx, y0 + yy, col)
+                break
 
 
 def paint_doorstep(c, x, y):
@@ -1307,24 +1407,32 @@ def paint_igloo(c):
             if d <= 1.0:
                 c.set(x, y, OUTL if d > 0.86 else SNOW_S if d > 0.5 else BLUE_D if d > 0.36 else OUTL)
     c.hline(x0 + 3, x0 + iw * CELL - 4, base - 1, SNOW_D)  # its shadow on the snow
-    # the bucket of fish: a grey pail with three fish tails and a head sticking out
+    # Billy's fish cooler, like the one in the Ice Fishing game (make_fishing.py make_cooler(), its HUD): a red box
+    # with a white band and a handle, its white lid open and leaning back, and fish tails sticking out over the rim
+    # (stage 4: the old grey pail looked like a flower pot). Our own drawing, on the ground (its cell is blocked).
     bx, by = IGLOO_BUCKET[0] * CELL, IGLOO_BUCKET[1] * CELL
-    c.ascii(bx + 1, by + 1, [
-        "...b....G.....",
-        "..bBb..GgG....",
-        "...b.o.oGo.y..",
-        "..ooBoogooyYy.",
-        ".oRRRRRRRRRRo.",
-        ".oWWWWWWWWWWo.",
-        "..oRRRRRRRRo..",
-        "..oRRRRRRRDo..",
-        "..oRRRRRRDDo..",
-        "...oRRRRDDo...",
-        "...oRRRRDDo...",
-        "....oooooo....",
-        "....ssssss....",
-    ], {"o": OUTL, "R": ROCK, "D": ROCK_D, "W": SPARK, "b": BLUE, "B": BLUE_D, "G": GREEN, "g": GREEN_D,
-        "y": GOLD, "Y": WIN_D, "s": SNOW_D})
+    k = Canvas(16, 16)
+    for i in range(3):                                    # the lid, open, leaning back
+        k.hline(2 + i, 11 + i, 1 + i, SPARK if i < 2 else SNOW_S)
+    for (x, col) in ((3, ICE_D), (7, GOLD), (11, PINK)):  # fish tails over the rim
+        k.rect(x, 5, 2, 2, col)
+        k.hline(x - 1, x + 2, 4, col)
+        k.set(x - 1, 3, col)
+        k.set(x + 2, 3, col)
+    k.rect(1, 7, 14, 8, RED)                              # the box
+    k.rect(1, 7, 14, 2, SPARK)                            # ... its white band
+    k.hline(1, 14, 9, SNOW_S)
+    k.hline(2, 13, 14, RED_D)
+    k.vline(14, 9, 14, RED_D)
+    k.rect(6, 11, 4, 1, RED_D)                            # ... and handle
+    marks = [(x, y) for y in range(16) for x in range(16) if k.get(x, y) is None and
+             any(k.get(x + dx, y + dy) not in (None, OUTL) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))]
+    for (x, y) in marks:
+        k.set(x, y, OUTL)
+    for y in range(16):
+        for x in range(16):
+            if k.get(x, y) is not None:
+                c.set(bx + x, by + y, k.get(x, y))
     # The pond's one fishing hole, two cells wide (IGLOO_HOLE_CELLS): its left half right at the feet of whoever
     # stands at IGLOO_FISHER_SPOT (where the rod's line drops, world_map.cpp: 4 px up from IGLOO_HOLE's cell), its right
     # half right below the Ice Fishing doormat.
@@ -1691,6 +1799,8 @@ def write_layout_header(g, depth, presents_behind, spots):
         "    // facing the hole in the ice right below it.",
         f"    constexpr world_cell world_igloo_fisher_spot = {{ {IGLOO_FISHER_SPOT[0]}, {IGLOO_FISHER_SPOT[1]} }};",
         f"    constexpr world_cell world_igloo_hole = {{ {IGLOO_HOLE[0]}, {IGLOO_HOLE[1]} }};",
+        "    // The King of the Pond trophy over the igloo's doorway (the world_trophy sprite, 32x16): its centre.",
+        f"    constexpr world_point world_igloo_trophy = {{ {TROPHY[0]}, {TROPHY[1]} }};",
         "    // The dev ROM's camera tour (SCENARIO=looks): where the player stands for each screenshot, and its name.",
         f"    constexpr int world_look_spot_count = {len(LOOK_SPOTS)};",
         f"    constexpr world_cell world_look_spots[world_look_spot_count] = {{ {cells([(x, y) for _n, x, y in LOOK_SPOTS])} }};",
@@ -1750,8 +1860,13 @@ def main():
     # Transparent pixels in the ground would show the backdrop: fill them with snow.
     base.px = [SNOW if p is None else p for p in base.px]
     palette = base.colors() + [col for col in top.colors() if col not in base.colors()]
-    print(f"world: {len(palette)} colours; ground ~{count_tiles(base)} tiles, top layer ~{count_tiles(top)} tiles "
-          f"(was 194 + 294 before the 2026 rebuild; VRAM is tight: keep the total under ~600)")
+    # VRAM (DEVELOPMENT_NOTES.md section 10): BG tiles go in blocks of 32 8bpp tiles, and the map may use 22 blocks for
+    # its two layers (Preview 3: 8 + 14; stage 4: the paths take a 9th ground block, the top layer is down to 13).
+    ground_tiles, top_tiles = count_tiles(base), count_tiles(top)
+    blocks = (ground_tiles + 31) // 32 + (top_tiles + 31) // 32
+    print(f"world: {len(palette)} colours; ground ~{ground_tiles} tiles ({(ground_tiles + 31) // 32} blocks), top layer "
+          f"~{top_tiles} tiles ({(top_tiles + 31) // 32} blocks): {blocks} of the 22 blocks the map may use")
+    assert blocks <= 22, "make_world.py: the map's BG tiles don't fit in VRAM any more (DEVELOPMENT_NOTES.md section 10)"
     base.save_bmp(os.path.join(OUT, "world_map.bmp"), bpp=8, palette=palette)
     top.save_bmp(os.path.join(OUT, "world_top.bmp"), bpp=8, palette=palette)
     for name in ("world_map", "world_top"):

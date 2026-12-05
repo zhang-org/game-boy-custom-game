@@ -20,16 +20,16 @@ namespace sb
         "TT...:::::::::::::::::::::.B..TT",
         "TT......####.B.:.B...........TTT",
         "TTBBBBBB#HH....:.........o....TT",
-        "TTBBBBBB#HH..:::::............TT",
-        "TTBBBBBB####::BBB::BBBB..BBBBBBT",
-        "TT..:.NNBBB:::BBB::BBBB..BBBBBBT",
-        "TTN.:...BBB:::BBB::BBBB..BBBBBBT",
-        "TT..:...BBB::BBBBB::B2B...::N.BT",
-        "TT..:.B.B6B::NBBBN::.:....::.NTT",
+        "TTBBBBBB#HH....:..............TT",
+        "TTBBBBBB####..BBB..BBBB..BBBBBBT",
+        "TT..:.NNBBB...BBB..BBBB..BBBBBBT",
+        "TTN.:...BBB.::BBB::BBBB..BBBBBBT",
+        "TT..:...BBB.:BBBBB:.B2B...::N.BT",
+        "TT..:.B.B6B.:NBBBN:..:....::.NTT",
         "TT.:::::::::::::::::::::::::..TT",
         "TT.::::::::::::P::::::::::::..TT",
-        "TT.....:....:::::::...o.......TT",
-        "TTBBB..:...B.:::::.B...........T",
+        "TT.....:......:::.....o.......TT",
+        "TTBBB..:...B...:...B...........T",
         "TTBBBBN5.......:...............T",
         "TT.~~~oo..BBBB.:.BBBBBB.......TT",
         "TT~~o~~~~.BBBB.:.BBBBBB.BBBBB.TT",
@@ -167,7 +167,7 @@ namespace sb
     constexpr world_point world_tree_star = { 248, 152 };
     // Under the tree (it starts bare): where each hidden present found goes (world_present_spots order), the
     // centre of its sprite. The back row first.
-    constexpr world_point world_tree_present_slots[5] = { { 230, 262 }, { 266, 262 }, { 248, 266 }, { 238, 270 }, { 258, 270 } };
+    constexpr world_point world_tree_present_slots[10] = { { 229, 255 }, { 243, 254 }, { 256, 255 }, { 268, 256 }, { 235, 261 }, { 249, 262 }, { 262, 261 }, { 231, 268 }, { 245, 268 }, { 258, 269 } };
     // Game door markers (the world_doors sprites, frame = game id, sb_games.h): where each game's badge floats
     // over its door, its centre (Ice Fishing's over the fishing hole below its doormat).
     constexpr world_point world_door_markers[7] = { { 88, 70 }, { 344, 214 }, { 408, 86 }, { 248, 70 }, { 120, 361 }, { 152, 230 }, { 424, 390 } };
@@ -178,6 +178,8 @@ namespace sb
     // facing the hole in the ice right below it.
     constexpr world_cell world_igloo_fisher_spot = { 6, 21 };
     constexpr world_cell world_igloo_hole = { 6, 22 };
+    // The King of the Pond trophy over the igloo's doorway (the world_trophy sprite, 32x16): its centre.
+    constexpr world_point world_igloo_trophy = { 65, 326 };
     // The dev ROM's camera tour (SCENARIO=looks): where the player stands for each screenshot, and its name.
     constexpr int world_look_spot_count = 14;
     constexpr world_cell world_look_spots[world_look_spot_count] = { { 7, 8 }, { 15, 8 }, { 5, 13 }, { 6, 18 }, { 6, 19 }, { 9, 23 }, { 11, 14 }, { 14, 24 }, { 23, 24 }, { 19, 26 }, { 27, 27 }, { 21, 16 }, { 24, 15 }, { 24, 18 } };
@@ -186,8 +188,8 @@ namespace sb
     constexpr world_point world_horse = { 160, 170 };
 
     // Hidden presents (world_fx 16 + i, each its own colour and size): walkable cells off the paths (one is on the ice).
-    constexpr int world_present_count = 5;
-    constexpr world_cell world_present_spots[world_present_count] = { { 2, 4 }, { 8, 24 }, { 30, 21 }, { 28, 27 }, { 21, 2 } };
+    constexpr int world_present_count = 10;
+    constexpr world_cell world_present_spots[world_present_count] = { { 2, 4 }, { 8, 24 }, { 30, 21 }, { 28, 27 }, { 21, 2 }, { 2, 9 }, { 23, 22 }, { 29, 3 }, { 24, 12 }, { 2, 27 } };
     // Benches and snowmen (blocked 'B' cells; stand next to one and face it).
     constexpr int world_bench_count = 2;
     constexpr world_cell world_benches[world_bench_count] = { { 11, 20 }, { 19, 20 } };
@@ -196,7 +198,7 @@ namespace sb
 
     // The Frozen Pond's ice, an ellipse in map pixels (centre and radii), for the reflection.
     struct world_ellipse { int cx, cy, rx, ry; };
-    constexpr world_ellipse world_pond = { 90, 392, 58, 45 };
+    constexpr world_ellipse world_pond = { 88, 392, 58, 45 };
 
     // Draw order, worked out pixel by pixel by tools/art/depth_audit.py for every character: whether a
     // person is drawn behind the top layer (trees, houses, lamps...) or in front of it. People move one cell
@@ -241,7 +243,7 @@ namespace sb
     };
 
     // Whether each hidden present (world_present_spots) is drawn behind the top layer (depth_audit.py).
-    constexpr bool world_present_behind[world_present_count] = { false, false, true, false, false };
+    constexpr bool world_present_behind[world_present_count] = { false, false, true, false, false, true, false, false, false, true };
 
     // Dev ROM depth sweep (SCENARIO=depth): the cells where a person overlaps something on the top layer,
     // visited one by one with a screenshot each.
