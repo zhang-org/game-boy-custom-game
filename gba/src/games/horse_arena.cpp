@@ -141,7 +141,7 @@ namespace sb::horse
         };
 
         // Related distances inside combinations (middle to middle): one or two strides between landing and takeoff.
-        constexpr short ONE_STRIDE = 150;
+        constexpr short ONE_STRIDE = 140;
         constexpr short TWO_STRIDES = 190;
 
         constexpr course_fence EASY_COURSE[] = {
@@ -171,7 +171,7 @@ namespace sb::horse
         };
 
         constexpr course_def COURSES[3] = {
-            { EASY_COURSE, 9, 2.3 }, { MEDIUM_COURSE, 12, 2.4 }, { HARD_COURSE, 15, 2.6 },
+            { EASY_COURSE, 9, 2.3 }, { MEDIUM_COURSE, 12, 2.4 }, { HARD_COURSE, 15, 2.5 },
         };
 
         constexpr const char* LEVEL_NAMES[] = { "Easy", "Medium", "Hard" };

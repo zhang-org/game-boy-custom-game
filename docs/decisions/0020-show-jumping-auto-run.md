@@ -13,7 +13,7 @@ Adam's stage 3 note: *"Show Jumping (simplify)"*.
 - Miss the takeoff and the horse crashes through the poles (a knockdown: the pole falls out of its cups) or splashes through the water.
 
 ### Main mode: "Show jumping" (Easy / Medium / Hard)
-- Three courses, each a little faster: 2.3, 2.4 and 2.6 px a frame. Easy has 8 numbered fences (one double), Medium 10 (two doubles, the water, the wall, the triple bar), Hard 12 (a treble, a double, two walls, two triple bars, the water, the liverpool).
+- Three courses, each a little faster: 2.3, 2.4 and 2.5 px a frame. Easy has 8 numbered fences (one double), Medium 10 (two doubles, the water, the wall, the triple bar), Hard 12 (a treble, a double, two walls, two triple bars, the water, the liverpool).
 - **Faults:** a knockdown 4, a foot in the water 4. Fewest faults is best; none is a clear round.
 - **Ornaments** (the `GOALS` value is still the round's faults, so `report_result()` doesn't change): Bronze on Easy, Silver on Medium, Gold on Hard, each for few enough faults. The numbers are the integrator's (`sb_progress.cpp`); the proposal and bot data are in the PR.
 - Easy keeps its helpers: the "what's next" line ("4: oxer, hold A long") and the takeoff pin on the ground.
