@@ -45,7 +45,9 @@ namespace sb
         constexpr int HORSE_ACCUM_FIRST = 29;   // 29-31 retired (Show Jumping's Accumulator, gone in decision
         //                                               0020): never reuse. The name stays for the dev ROM's
         //                                               long-records test in world_map.cpp
-        constexpr int FISHING_BIGGEST = 32;     // 32    Ice Fishing: the biggest single fish (the game encodes it)
+        constexpr int FISHING_BIGGEST = 32;     // 32    retired (Ice Fishing's biggest fish, dropped in decision 0029):
+        //                                               never reuse. The name stays for the dev ROM's long-records
+        //                                               test in world_map.cpp
         constexpr int FISHING_KING = 33;        // 33    King of the Pond: bait flag (bit 0), times caught (bits 1-8).
         //                                               A bit field: use sb::progress (has_king_bait() ...), never
         //                                               submit_extra (decision 0018)
