@@ -24,7 +24,7 @@
 #include "bn_regular_bg_items_world_map.h"
 #include "bn_regular_bg_items_world_top.h"
 #include "bn_sound_items.h"
-#include "bn_sprite_items_world_doors.h"
+#include "bn_sprite_items_world_door_glint.h"
 #include "bn_sprite_items_world_fx.h"
 #include "bn_sprite_items_world_trophy.h"
 #include "bn_sprite_items_world_horse.h"
@@ -1801,10 +1801,14 @@ namespace sb
 
             hang_ornaments();
 
-            // The presents found so far, under the tree (it starts bare): present i at world_tree_present_slots[i]. Like
-            // the ornaments, on the tree's top layer's BG priority with z ORNAMENT_Z (sprites win the tie), so they're
-            // in front of the tree and behind the people in front of them. The slots go back row first, and each
-            // one is put above the ones before it, so a present further down is drawn in front.
+            // The presents found so far, under the tree (it starts bare): present i at world_tree_present_slots[i].
+            // Between the two map layers (map polish 5, decision 0031; they used to be on the top layer's priority and
+            // covered the tree's lowest branches): in front of the ground, where make_world.py draws the trunk below
+            // the branches, and behind the top layer, so the branches hang over their tops. Everyone near them is
+            // in front of them: the guides and whoever stands in front of the tree (in front of the top layer), and
+            // people behind the tree (also between the layers, but z 0 / +-1 beats z 2) never overlap them. The pair
+            // the footprints and the ice reflection use (BG priority 3, z 2): no new sort layer. The slots go back
+            // row first, and each one is put above the ones before it, so a present further down is drawn in front.
             bn::optional<bn::sprite_ptr> tree_presents[world_present_count];
 
             auto place_tree_present = [&](int i) {
@@ -1814,8 +1818,8 @@ namespace sb
                                 world_tree_present_slots[i].x - HALF_MAP, world_tree_present_slots[i].y - HALF_MAP,
                                 PRESENT_FRAME + i);
                     sprite.set_camera(camera);
-                    sprite.set_bg_priority(TOP_LAYER_PRIORITY);
-                    sprite.set_z_order(ORNAMENT_Z);
+                    sprite.set_bg_priority(GROUND_PRIORITY);
+                    sprite.set_z_order(2);
                     tree_presents[i] = sprite;
                 }
 
@@ -2096,28 +2100,60 @@ namespace sb
                 igloo_trophy->set_z_order(-1);
             }
 
-            // --- a badge over every game's door (world_doors, frame = game id; make_world.py world_door_markers),
-            // bobbing gently, so the entrances are easy to spot (stage 4, decision 0026: no signs). The pair the smoke and
-            // the "!" bubbles use (BG priority 1, z -1): no new sprite sort layer, and the world sprite palette.
-            bn::vector<bn::sprite_ptr, GAME_COUNT> door_badges;
+            // --- a glint twinkles on every game's doormat now and then (world_door_glint 0, 1, 2, 1, 0: a sparkle that
+            // comes and fades, twice, at two spots on the mat), a little more often when you're near, so you can tell
+            // there's something there to stand on (map polish 5, decision 0031: it replaced the stage 4 badges over the
+            // doors, which caught the eye too much). On the ground between the two map layers, under everyone: the pair
+            // the footprints use (BG priority 3, z 2), so no new sprite sort layer, and the world sprite palette.
+            bn::vector<bn::sprite_ptr, GAME_COUNT> door_glints;
+            int glint_frame[GAME_COUNT];            // the frame each one shows (so the tiles change only when it does)
 
             for(int game = 0; game < GAME_COUNT; ++game)
             {
-                bn::sprite_ptr badge = bn::sprite_items::world_doors.create_sprite(
-                    world_door_markers[game].x - HALF_MAP, world_door_markers[game].y - HALF_MAP, game);
-                badge.set_camera(camera);
-                badge.set_bg_priority(1);
-                badge.set_z_order(-1);
-                door_badges.push_back(badge);
+                bn::sprite_ptr glint = bn::sprite_items::world_door_glint.create_sprite(0, 0);
+                glint.set_camera(camera);
+                glint.set_bg_priority(GROUND_PRIORITY);
+                glint.set_z_order(2);
+                glint.set_visible(false);
+                door_glints.push_back(glint);
+                glint_frame[game] = 0;
             }
 
-            auto animate_door_badges = [&]() {
-                // Down 0, 1, 2, 1 px, a step every 16 frames (each badge a little out of step with the next).
-                constexpr int bob[4] = { 0, 1, 2, 1 };
+            auto animate_door_glints = [&]() {
+                // Where a glint can be on the mat (its centre, from the mat cell's top left: on the red inside).
+                constexpr int spots[6][2] = { { 5, 6 }, { 10, 9 }, { 8, 5 }, { 5, 10 }, { 11, 6 }, { 8, 9 } };
+                constexpr int frames[5] = { 0, 1, 2, 1, 0 };
+                constexpr int STEP = 5;                 // frames per glint frame: a glint lasts 25 frames
+                constexpr int SECOND = 32;              // the second glint starts this many frames after the first
 
-                for(int game = 0; game < door_badges.size(); ++game)
+                for(int game = 0; game < door_glints.size(); ++game)
                 {
-                    door_badges[game].set_y(world_door_markers[game].y - HALF_MAP + bob[(frame_count() / 16 + game) % 4]);
+                    const world_cell& mat = world_doormats[game];
+                    bool near = bn::abs(mat.x - cell_x) + bn::abs(mat.y - cell_y) <= 3;
+                    int period = near ? 70 : 170;       // one pair of glints every this many frames
+                    int t = frame_count() + game * 47;  // (each mat out of step with the others)
+                    int cycle = t / period;
+                    int phase = t % period;
+                    int k = phase < SECOND ? 0 : 1;
+                    int f = (phase - k * SECOND) / STEP;
+                    bn::sprite_ptr& glint = door_glints[game];
+
+                    if(f < 5)
+                    {
+                        const int* spot = spots[(cycle * 2 + k + game) % 6];
+                        glint.set_position(mat.x * CELL + spot[0] - HALF_MAP + 1, mat.y * CELL + spot[1] - HALF_MAP + 1);
+                        glint.set_visible(true);
+
+                        if(frames[f] != glint_frame[game])
+                        {
+                            glint.set_tiles(bn::sprite_items::world_door_glint.tiles_item(), frames[f]);
+                            glint_frame[game] = frames[f];
+                        }
+                    }
+                    else
+                    {
+                        glint.set_visible(false);
+                    }
                 }
             };
 
@@ -2132,7 +2168,7 @@ namespace sb
 
             auto animate_animals = [&]() {
                 animate_smoke();
-                animate_door_badges();
+                animate_door_glints();
                 constexpr int horse_pattern[16] = { 0, 0, 0, 0, 0, 1, 1, 2, 1, 1, 2, 1, 1, 0, 0, 0 };
                 constexpr int deer_pattern[12] = { 0, 0, 0, 1, 1, 1, 1, 0, 0, 2, 2, 0 };
                 int t = frame_count();

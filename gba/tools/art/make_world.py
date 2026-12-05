@@ -54,6 +54,7 @@ BLACK = rgb("#303038")
 # tile edge (x = 248) like the tree.
 PLAZA = ((248, 264, 60, 56),)
 TREE_X, TREE_BASE = 248, 256                # the tree's middle (between pixels 247 and 248) and where its branches end
+TRUNK_HALF = 5                              # the trunk (with its outline) is this many px either side of TREE_X
 # The Frozen Pond: an ellipse in map pixels, sized so the painted ice and the ice cells agree (every ice cell
 # is at least 2/3 painted ice, every snow cell at most 1/4: you stop where the ice visibly ends).
 POND = (88, 392, 58, 45)
@@ -117,8 +118,8 @@ def build_layout():
     fill(px0 + 1, py0 + 1, px1 - 1, py1 - 1, "H")
     for y in range(py0 + 1, py1):
         g[y][px1] = "."
-    fill(19, 12, 22, 14, "B")      # Rec Hall, the Ping Pong hall (4 cells: door x=21, right of its middle)
-    g[15][21] = "2"
+    fill(*REC_HALL, "B")           # Rec Hall, the Ping Pong hall (3 cells wide, 5 deep: door x=21, in its middle)
+    g[REC_HALL[3] + 1][21] = "2"
     for y in range(N):             # Frozen Pond
         for x in range(N):
             if ellipse_r(POND, x * CELL + 8, y * CELL + 8) <= POND_ICE:
@@ -184,18 +185,26 @@ PATH_WIDTH = 36                 # how wide every path looks, in pixels (a little
 # Zhang houses stand one row up from the southern lane, so each has a front yard (row 25) where Lillian stands by her
 # door, like the Peng and Wang houses' yards.
 FAMILY_HOUSES = ((10, 22, 4, 3, "chen"), (17, 22, 6, 3, "zhang"), (25, 12, 6, 3, "peng"), (2, 10, 6, 3, "wang"))
+# The Rec Hall, the Ping Pong hall (x0, y0, x1, y1 of its cells; paint_rec_hall()). Map polish 5 (decision 0031): 3
+# cells wide (it was 4, 19-22) so the way up the plaza's east side (cells 18-19) is 2 cells wide past Charly, and 5
+# deep (rows 10-14; it was 3) instead: a long hall with its gable end and door facing the plaza, the door in the
+# middle (21, 15) between two windows. The 2-cell walkway (23-24) to the Peng house stays.
+REC_HALL = (20, 10, 22, 14)
 # The pony's paddock (x0, y0, x1, y1 of its fence), open on the right side.
 PADDOCK = (8, 9, 11, 12)
-# Billy's igloo by the pond (x, y, width, height in cells; blocked, drawn on the ground), his bucket of fish, and the
-# pond's one fishing hole (stage 4: there was a second one). He stands at IGLOO_FISHER_SPOT, right beside the Ice
-# Fishing doormat (7,21), and fishes into the hole's left half (IGLOO_HOLE, right below him). The hole is two cells
-# wide (IGLOO_HOLE_CELLS, both blocked): its right half is right below the doormat, so the walkway ends at the doormat
+# Billy's igloo by the pond (x, y, width, height in cells; blocked, drawn on the ground), his fish cooler, and the
+# pond's one fishing hole (stage 4: there was a second one). Map polish 5 (decision 0031): he stood right beside the
+# Ice Fishing doormat (7,21), so trying to talk to him often put you in the game. Now he stands at IGLOO_FISHER_SPOT
+# by the igloo's doorway, two cells left of the doormat, with his cooler (IGLOO_BUCKET) between him and the doormat,
+# and fishes into the hole's left end (IGLOO_HOLE, right below him). You talk to him from the cell above him (5,20),
+# which isn't next to the doormat; the cooler blocks the way round. The hole is a long one, three cells wide
+# (IGLOO_HOLE_CELLS, all blocked): its right end is right below the doormat, so the walkway still ends at the doormat
 # and you can't step past it onto the ice.
 IGLOO = (2, 20, 3, 2)
-IGLOO_BUCKET = (5, 21)
-IGLOO_HOLE = (6, 22)
-IGLOO_HOLE_CELLS = ((6, 22), (7, 22))
-IGLOO_FISHER_SPOT = (6, 21)
+IGLOO_BUCKET = (6, 21)
+IGLOO_HOLE = (5, 22)
+IGLOO_HOLE_CELLS = ((5, 22), (6, 22), (7, 22))
+IGLOO_FISHER_SPOT = (5, 21)
 # The King of the Pond trophy (world_map.cpp, the world_trophy sprite, 32x16; stage 4, decision 0026): once the King
 # has been caught it hangs on the igloo, right over its doorway (paint_igloo(): the doorway's middle is 9 px right of
 # the igloo's, its top 17 px above the igloo's base). Its centre in map pixels.
@@ -243,32 +252,24 @@ PRESENT_SPOTS = ((2, 4), (8, 24), (30, 21), (28, 27), (21, 2),
 # Under the tree (it starts bare): where the presents found go, one slot per hidden present (world_present_spots
 # order), as the centres of 16x16 sprites in map pixels (each box stands on its sprite's row 14). A little pile
 # between the guides, in front of the trunk: 4 big ones at the back, 3 in the middle, 3 small ones in front (a
-# present further down is drawn in front).
-TREE_PRESENT_SLOTS = ((232, 255), (243, 254), (254, 255), (265, 256),
-                      (237, 261), (249, 262), (260, 261),
-                      (234, 268), (246, 268), (258, 269))
+# present further down is drawn in front). Map polish 5 (decision 0031): they're sprites between the two map layers,
+# so the lowest branches hang over the back row's tops (paint_christmas_tree() puts the trunk below the branches on the
+# ground layer, behind them); the boxes stand on the ground from y 265 (the back row) to 272 (the front row, the
+# bottom of the tree's blocked cells), never in a cell anyone walks on.
+TREE_PRESENT_SLOTS = ((227, 260), (241, 259), (255, 259), (269, 260),
+                      (234, 263), (248, 264), (262, 263),
+                      (226, 266), (248, 266), (270, 266))
 # The dev ROM's camera tour (SCENARIO=looks): where the player stands for each screenshot ("SHOT look_<name>"), so
 # the camera shows every house, the tree and the guides, the igloo and every path. Walkable, nobody's spot.
 LOOK_SPOTS = (("roost", 7, 8), ("north_lane", 15, 8), ("wang", 5, 13), ("west_road", 6, 18), ("igloo", 6, 19),
               ("pond", 9, 23), ("tree_guides", 11, 14), ("chen", 14, 24), ("zhang", 23, 24), ("south_lane", 19, 26),
               ("fort", 27, 27), ("rec_hall", 21, 16), ("peng", 24, 15), ("east_road", 24, 18))
-# Game door markers (world_map.cpp, the world_doors sprites; stage 4, decision 0026: no signs, so every game's door
-# gets a badge with its picture, bobbing gently). Each badge floats DOOR_MARKER_RISE px above the middle of its
-# doormat's top edge, so its point sits just over the door (the person on the doormat stands below it). Ice Fishing
-# has no door: its badge floats over the fishing hole's right half, right below its doormat (door_markers()).
-DOOR_MARKER_RISE = 26
-
-
-def door_markers(g):
-    """The badge centres in map pixels, in game order (sb_games.h: doormat '1' + game id)."""
-    out = []
-    for game in range(7):
-        x, y = next((x, y) for y in range(N) for x in range(N) if g[y][x] == str(game + 1))
-        if g[y + 1][x] == "o" and (x, y + 1) in IGLOO_HOLE_CELLS:       # Ice Fishing: over the hole below the mat
-            out.append((x * CELL + CELL // 2, (y + 1) * CELL + 9))
-        else:
-            out.append((x * CELL + CELL // 2, y * CELL - DOOR_MARKER_RISE))
-    return out
+# Game doormats (world_map.cpp twinkles a glint on each now and then, the world_door_glint sprite; map polish 5,
+# decision 0031: it replaced the stage 4 badges over the doors, which caught the eye too much). In game order
+# (sb_games.h: doormat '1' + game id).
+def doormats(g):
+    """Each game's doormat cell, in game order."""
+    return [next((x, y) for y in range(N) for x in range(N) if g[y][x] == str(game + 1)) for game in range(7)]
 
 
 # Chimneys with smoke rising from them (world_map.cpp): the middle of each chimney's top, in map pixels. Every
@@ -1079,10 +1080,12 @@ def paint_peng_house(c, cx, cy):
     window over the front door; the two-car garage is on the right, under its own front gable of pale siding, with a
     white door). At the end of the Ping Pong path; it takes a bite out of the eastern woods. 6 x 3 cells since stage 4,
     the same size as the Zhang house (the Rec Hall got narrower to make room). The front door is over the line
-    between cells cx + 1 and cx + 2, at the top of its 2-cell path (ROADS)."""
+    between cells cx + 1 and cx + 2, at the top of its 2-cell path (ROADS). Map polish 5 (decision 0031): the brick
+    part is 4 cells wide (it was 58 px), so the brick either side of the white entry is the same, a mirror image (26 px,
+    a window upstairs and downstairs 8 px from the entry); the garage is 2 cells."""
     px, pw, base = cx * CELL, 6 * CELL, (cy + 3) * CELL
     OBJECTS.append((px, px + pw, base - 64, base))
-    mx = px + 58
+    mx = px + 63                                        # (the line between the brick part and the garage)
     roof_rows(c, px + 1, mx - 1, base - 62, 16, SLATE, SLATE_D)
     brick_wall(c, px + 1, mx, base - 45, base - 1)
     walls_outline(c, px, mx, base - 46, base)
@@ -1103,9 +1106,9 @@ def paint_peng_house(c, cx, cy):
     c.rect(ex + 1, base - 15, 6, 14, BROWN)
     c.ascii(ex + 2, base - 14, [".gg.", "g..g", "grrg", ".gg."], {"g": GREEN, "r": RED})
     # the garage on the right
-    eave = gable(c, mx, px + pw - 1, base - 52, CREAM, CREAM_D, SLATE, SLATE_D)
+    eave = gable(c, mx + 1, px + pw - 1, base - 48, CREAM, CREAM_D, SLATE, SLATE_D)
     siding(c, mx + 1, px + pw - 2, eave, base - 1, CREAM, CREAM_D)
-    c.ascii(mx + 17, eave - 8, [".oo.", "oSSo", "osso", "oSSo", ".oo."], {"o": OUTL, "S": SNOW, "s": CREAM_D})
+    c.ascii(mx + 15, eave - 8, [".oo.", "oSSo", "osso", "oSSo", ".oo."], {"o": OUTL, "S": SNOW, "s": CREAM_D})
     garage_door(c, mx + 4, base - 18, px + pw - mx - 8, 18)
     walls_outline(c, mx, px + pw - 1, eave, base)
 
@@ -1182,13 +1185,17 @@ def paint_workshop(c):
         c.rect(x, base - 21, 4, 2, BLUE_D)
 
 
-def paint_big_paddle(c, cx, cy):
+def paint_big_paddle(c, cx, cy, roof=(BLUE, BLUE_D)):
     """A giant table tennis bat leaning on the roof, tilted, drawn by rotating a real paddle shape:
     a round blade (red rubber, thin black edge, a visible wooden side for thickness) and a flared handle."""
     import math
     RUBBER, RUBBER_D, RUBBER_L = rgb("#e83838"), rgb("#b02838"), rgb("#ff8c8c")
     EDGE, SIDE = rgb("#303038"), rgb("#c89058")
     angle = math.radians(-28)                      # leaning to the right
+
+    def get(x, y):                                 # (what is there, on the top layer or, below it, on the ground)
+        v, ground = c.get(x, y), getattr(c, "ground", None)
+        return v if v is not None or ground is None else ground.get(x, y)
     ca, sa = math.cos(angle), math.sin(angle)
     RX, RY = 12.5, 13.5                            # blade half-width / half-height
     HL = 14                                         # handle length below the blade
@@ -1226,8 +1233,11 @@ def paint_big_paddle(c, cx, cy):
                            "grip": WOOD, "grip_l": WOOD_L, "cap": WOOD_D}[what]
                 c.set(cx + ox + x, cy + oy + y, col)
 
-    # shadow on the roof
-    c.ellipse(cx + 6, cy + 24, 15, 3, rgb("#3868b0"))
+    # shadow on the roof (only on the roof, never past its edges)
+    for y in range(cy + 20, cy + 29):
+        for x in range(cx - 10, cx + 23):
+            if ((x + 0.5 - cx - 6) / 15) ** 2 + ((y + 0.5 - cy - 24) / 3) ** 2 <= 1.0 and get(x, y) in roof:
+                c.set(x, y, rgb("#3868b0"))
     # the side of the bat (its thickness) first, then the face on top
     raster(2, 2, True)
     raster(1, 1, True)
@@ -1236,8 +1246,8 @@ def paint_big_paddle(c, cx, cy):
     marks = []
     for y in range(cy - 30, cy + 31):
         for x in range(cx - 30, cx + 31):
-            if c.get(x, y) in (None, BLUE, BLUE_D, SNOW, SNOW_S, rgb("#3868b0")):
-                if any(c.get(x + dx, y + dy) in (RUBBER, RUBBER_D, RUBBER_L, EDGE, SIDE, WOOD, WOOD_L, WOOD_D)
+            if get(x, y) in (None, SNOW, SNOW_S, rgb("#3868b0")) + tuple(roof):
+                if any(get(x + dx, y + dy) in (RUBBER, RUBBER_D, RUBBER_L, EDGE, SIDE, WOOD, WOOD_L, WOOD_D)
                        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
                     marks.append((x, y))
     for x, y in marks:
@@ -1252,14 +1262,48 @@ def paint_big_paddle(c, cx, cy):
 
 
 def paint_rec_hall(c):
-    """The Rec Hall (Ping Pong), 4 cells wide since stage 4 (it was 5: the Peng house next door got the room). Its door
-    is the middle of cell 21, right of the hall's middle, with a window either side of it."""
-    def extra(c, px, py, pw, ph):
-        # The paddle stands on the roof, in front of anyone walking behind the hall (it is part of the hall's
-        # top-layer picture, and paint() stretches the hall's box up to its top).
-        paint_big_paddle(c, px + pw // 2 + 2, py - 2)
-        paint_lights(c, px + 4, py + ph // 2 - 1, pw - 8)
-    paint_house(c, 19, 12, BLUE, BLUE_D, wall=rgb("#e8e0f0"), w=4, h=3, extra=extra, door_dx=8, window_xs=(6, 22, 50))
+    """The Rec Hall (Ping Pong). Map polish 5 (decision 0031): 3 cells wide and 5 deep (REC_HALL), a long hall seen from
+    its gable end: the blue roof runs back from the front gable (its left slope in the light, its right one in shade,
+    snow along the ridge and the back), the big paddle lying on it; the front is left-right symmetric round the door in
+    the middle of cell 21, a window either side and a round window up in the gable."""
+    x0, y0, x1, y1 = REC_HALL
+    px, pw, base = x0 * CELL, (x1 - x0 + 1) * CELL, (y1 + 1) * CELL
+    back = y0 * CELL - 10                               # the roof's back edge (it reaches a little over the row above)
+    mid = px + pw // 2                                  # the ridge: columns mid - 1 | mid
+    peak = base - 56                                    # the gable's peak; its eaves are pw / 2 rows lower
+    OBJECTS.append((px, px + pw, back - 1, base))
+    shade = rgb("#3868b0")
+    # The roof seen from above, from the back edge down to the gable (the gable is drawn over its lower end).
+    for y in range(back, peak + pw // 2):
+        for x in range(px, px + pw):
+            col = BLUE if x < mid else shade
+            c.set(x, y, BLUE_D if y % 4 == 3 else col)
+    for y in range(back, peak):                          # snow along the ridge
+        c.hline(mid - 2, mid + 1, y, SNOW if y % 4 != 3 else SNOW_S)
+    c.rect(px, back, pw, 4, SNOW)                        # ... and along the back edge
+    c.hline(px, px + pw - 1, back + 4, SNOW_S)
+    for i in range(0, pw - 4, 6):                        # (icicle-ish drips of snow under it)
+        c.set(px + 2 + i, back + 5, SNOW)
+    c.hline(px, px + pw - 1, back - 1, OUTL)
+    c.vline(px, back, base - 1, OUTL)
+    c.vline(px + pw - 1, back, base - 1, OUTL)
+    # The front: the gable (roof slopes with snow and white trim, lilac siding in the triangle) over the wall.
+    wall, wall_d = rgb("#e8e0f0"), WALL_D
+    eave = gable(c, px, px + pw - 1, peak, wall, wall_d, BLUE, BLUE_D)
+    c.rect(px + 1, eave, pw - 2, base - eave, wall)
+    c.rect(px + 1, base - 3, pw - 2, 3, wall_d)
+    walls_outline(c, px, px + pw - 1, eave, base)
+    c.ellipse(mid, peak + 16, 4.5, 4.5, OUTL)       # the round window up in the gable
+    c.ellipse(mid, peak + 16, 3.5, 3.5, WIN)
+    c.hline(mid - 3, mid + 2, peak + 16, WIN_D)
+    c.vline(mid - 1, peak + 13, peak + 18, WIN_D)
+    c.vline(mid, peak + 13, peak + 18, WIN_D)
+    paint_lights(c, px + 4, eave + 1, pw - 8)            # Christmas lights along the eaves
+    for wx in (mid - 16, mid + 8):                       # a window either side of the door
+        house_window(c, wx, base - 28)
+    front_door(c, mid - 4, base - 15)
+    # The paddle lies on the roof (part of the hall's top-layer picture: paint() stretches the hall's box up to it).
+    paint_big_paddle(c, mid + 4, back + 15, roof=(BLUE, BLUE_D, shade))
 
 
 def paint_stable(c):
@@ -1434,11 +1478,11 @@ def paint_igloo(c):
         for x in range(16):
             if k.get(x, y) is not None:
                 c.set(bx + x, by + y, k.get(x, y))
-    # The pond's one fishing hole, two cells wide (IGLOO_HOLE_CELLS): its left half right at the feet of whoever
-    # stands at IGLOO_FISHER_SPOT (where the rod's line drops, world_map.cpp: 4 px up from IGLOO_HOLE's cell), its right
-    # half right below the Ice Fishing doormat.
+    # The pond's one fishing hole, a long one three cells wide (IGLOO_HOLE_CELLS): its left end right at the feet of
+    # whoever stands at IGLOO_FISHER_SPOT (where the rod's line drops, world_map.cpp: 4 px up from IGLOO_HOLE's cell),
+    # its right end right below the Ice Fishing doormat.
     (hx0, hy), (hx1, _) = IGLOO_HOLE_CELLS[0], IGLOO_HOLE_CELLS[-1]
-    fishing_hole(c, (hx0 + hx1 + 1) * CELL / 2, hy * CELL + 5, rx=13)
+    fishing_hole(c, (hx0 + hx1 + 1) * CELL / 2, hy * CELL + 5, rx=(hx1 - hx0 + 1) * CELL / 2 - 3)
 
 
 def paint_christmas_tree(c):
@@ -1523,10 +1567,15 @@ def paint_christmas_tree(c):
             nu, ny = u + du, y + dy
             if nu >= 0 and (nu, ny) not in filled:
                 put(nu, ny, OUTL)
-    # Draw the half, then its mirror.
+    # Draw the half, then its mirror. The trunk below the lowest branches goes on the ground layer (map polish 5,
+    # decision 0031): the presents found go under the tree as sprites between the two layers (world_map.cpp), so they
+    # stand in front of the trunk and the branches hang over their tops, like real presents under a tree.
     for (u, y), col in art.items():
-        c.set(cx + u, y, col)
-        c.set(cx - 1 - u, y, col)
+        for x in (cx + u, cx - 1 - u):
+            if u <= TRUNK_HALF and y >= base - 1:
+                c.ground.set(x, y, col)
+            else:
+                c.set(x, y, col)
     # The empty hooks: small dark gold loops where the ornaments will hang.
     for (hx, hy) in TREE_HOOKS:
         # (the loop peeks out above a hung 12x12 ornament; the dark spot marks where it hangs)
@@ -1589,7 +1638,8 @@ def paint(g):
     top.ground, to_ground = c, top.to_ground
     to_ground[len(OBJECTS)] = 13 * CELL         # the Stable's walls (rows 13-15) ...
     paint_stable(top)
-    to_ground[len(OBJECTS)] = 14 * CELL         # ... and the bottom row of the Rec Hall's
+    to_ground[len(OBJECTS)] = REC_HALL[1] * CELL    # ... and the Rec Hall below its back edge (no one stands where it
+    #                                                 overlaps them there; people behind it stand in the row above it)
     paint_rec_hall(top)
     for (x, y, _w, _h, family) in FAMILY_HOUSES:
         {"chen": paint_chen_house, "zhang": paint_zhang_house, "peng": paint_peng_house,
@@ -1790,9 +1840,8 @@ def write_layout_header(g, depth, presents_behind, spots):
         "    // Under the tree (it starts bare): where each hidden present found goes (world_present_spots order), the",
         "    // centre of its sprite. The back row first.",
         f"    constexpr world_point world_tree_present_slots[{len(TREE_PRESENT_SLOTS)}] = {{ {cells(TREE_PRESENT_SLOTS)} }};",
-        "    // Game door markers (the world_doors sprites, frame = game id, sb_games.h): where each game's badge floats",
-        "    // over its door, its centre (Ice Fishing's over the fishing hole below its doormat).",
-        f"    constexpr world_point world_door_markers[7] = {{ {cells(door_markers(g))} }};",
+        "    // Each game's doormat, in game order (sb_games.h): a glint twinkles on it now and then (world_door_glint).",
+        f"    constexpr world_cell world_doormats[7] = {{ {cells(doormats(g))} }};",
         "    // Chimneys with smoke rising from them: the middle of each chimney's top.",
         f"    constexpr int world_chimney_count = {len(CHIMNEYS)};",
         f"    constexpr world_point world_chimneys[world_chimney_count] = {{ {cells(CHIMNEYS)} }};",
