@@ -25,7 +25,7 @@ namespace sb
     namespace record_slot
     {
         constexpr int PINGPONG_FIRST = 0;       // 0-2   Ping Pong Pals: the most wins per level (win tally leader)
-        constexpr int SLED_FIRST = 3;           // 3-5   Sled Dash: best time per course (main mode)
+        constexpr int SLED_FIRST = 3;           // 3-5   Sled Dash: best score per level, finished runs (0023)
         //                                         6-8   retired (Pony Gallop): never reuse
         constexpr int FISHING_BEST = 9;         // 9     Ice Fishing: best score (one record, no levels)
         //                                         10-11 retired (the old Ice Fishing kept one per level: until
@@ -153,8 +153,8 @@ namespace sb
     // Writes the current data to SRAM (the setters above already call it).
     void save_write();
 
-    // The Sled Dash ghost area of the cartridge SRAM (docs/decisions/0007-dev-sram-area.md). games/sled.cpp
-    // checks that its ghosts fit; save_reset_all() erases it.
+    // The old Sled Dash ghost area of the cartridge SRAM (docs/decisions/0007-dev-sram-area.md). Unused since
+    // stage 3 (no ghost, decision 0023); save_reset_all() still erases it, so it stays blank for a future user.
     constexpr int sram_sled_ghosts_offset = 4096;
     constexpr int sram_sled_ghosts_size = 18688 - 4096;
 }

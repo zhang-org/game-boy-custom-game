@@ -1,35 +1,40 @@
-// Sled Dash: a downhill time trial on the Big Hill, plus an Endless ride.
+// Sled Dash: ride down the Big Hill to the finish line, plus an Endless ride.
 //
-// Two modes (the mode picker, sb::mode_menu; docs/decisions/0008-game-redesigns.md):
-// - Time Trial (the main mode, ornaments): pick a course (Easy, Medium or Hard). Every course is the same each
-//   time you ride it, so you can learn it and beat your best time. Steer through the slalom gates (a missed
-//   gate adds MISSED_GATE_PENALTY), hit the snow ramps to fly over logs, and dodge trees, rocks and snowmen (a
-//   crash costs you speed). Hold B to brake and carve (slower, sharper turns). (There used to be a "tuck" on
-//   A: too fast to dodge anything.)
-// - Endless (high score only, record_slot::SLED_ENDLESS, no ghost): a random hill made of sections (open
-//   snow, slalom, jump, forest, chute; see "Endless mode" below) laid out just ahead of the sled, so every
-//   run is different. It speeds up every ENDLESS_PACES[].every pixels, and the 3rd crash ends the run.
-//   No brake (B does nothing). Gates are optional: each one scores GATE_POINTS times the streak (gates in a
-//   row, no limit). Score = metres (PX_PER_METRE pixels) + gate bonus. Quitting from the pause menu keeps the
-//   score. Dev ROM variant sled_endless_pace: Normal/Gentle/Steep.
-// Ramps: a ramp throws you forward at LAUNCH_SPEED or faster, so the log behind it is always cleared, at
-//   any speed (Adam's checkpoint playtest: on Easy every jump used to land on the log).
+// Two modes (the mode picker, sb::mode_menu; docs/decisions/0016-mode-menu-one-list.md):
+// - Downhill (the main mode, ornaments): pick a level (Easy, Medium or Hard) and ride to the finish line at the
+//   bottom of the hill with HEARTS hearts. A crash costs a heart and most of your speed; losing the last one is a
+//   wipeout. Reaching the finish clears the level: Bronze = Easy, Silver = Medium, Gold = Hard. No timer, no ghost.
+//   Every ride is a new random hill, laid out from the level's row in LEVELS (length, speed, difficulty tiers),
+//   so it's never the same ride twice; the safe line (see "The hill") keeps it passable.
+// - Endless (high score only): the same random hill with no end. It speeds up (ENDLESS_PACES) and gets tighter
+//   (a tier every ENDLESS_TIER_EVERY pixels), HEARTS hearts. Quitting from the pause menu keeps the score.
+// Scoring, the same in both modes (no streak, no multiplier; docs/decisions/0023-sled-hearts-levels.md): a point
+//   per metre (PX_PER_METRE pixels), GATE_POINTS for every gate you ride through, GOLDEN_POINTS for every 10th
+//   gate (golden), JUMP_POINTS for every jump. In the air the rider does a trick (trick_pose()).
+// Records (decision 0023): each level's best score from runs that reached the finish (record_slot::SLED_FIRST +
+//   level), and Endless's best score (record_slot::SLED_ENDLESS).
+// No brake: B does nothing. With hearts and no timer, holding a brake would make every level a slow, safe crawl.
+// Ramps: a ramp throws you forward at LAUNCH_SPEED or faster, so the log behind it is always cleared, at any speed.
 // How to play: picture pages (CONTROLS_PAGES, sled_controls; sb_controls.h), then the shared next-ornament card.
 //
-// View: top-down 3/4. The sled stays in the upper part of the screen and the course scrolls UP past it.
+// View: top-down 3/4. The sled stays in the upper part of the screen and the hill scrolls UP past it.
 // Everything is drawn at ZOOM (80%) so you can see further down the hill. All the game logic works in
-// unzoomed "course" coordinates (as before the zoom); only draw_x() / draw_y() scale things for the screen.
-// Records: the best time on each course (sb_save extra records SLED_RECORD_SLOT + course).
-// Ghost: your best run on each course is saved too (SRAM from GHOST_SRAM_OFFSET, see
-// docs/decisions/0003-sram-map.md) and rides along as a see-through sled.
+// unzoomed "course" coordinates; only draw_x() / draw_y() scale things for the screen.
+//
+// Test switches (make USERFLAGS=..., with -DSB_TEST_GAME=2; DEVELOPMENT_NOTES section 10):
+//   SLED_AUTOPILOT=1|2|3       a bot steers (weak / average / strong)
+//   SLED_BOT_LOOP=0|1|2|3      with SLED_AUTOPILOT: rides level 0-2 (or 3 = Endless) SLED_BOT_RUNS times in a row
+//                              with no menus, logging "EV sled bot ..." per run, then "EV sled bot done"
+//   SLED_TEST_FINISH=0|1|2     starts that level a few seconds before its finish line (banner, celebration, the
+//                              results and the ornament), "SHOT sled_finish" as you cross it
+//   SLED_TEST_TRICK=0..3 | 9   starts Easy with a ramp straight ahead after every section: that trick (spin, flip,
+//                              hands, roll) on every jump, or 9 = each in turn; "SHOT sled_trick_<name>" mid-air
+//   SLED_TEST_NO_LAUNCH        the old jumps that landed on the log, to compare
 //
 // Art: tools/art/make_sled.py -> graphics/sled/. Music: sled_song.
 #include "bn_bg_palettes.h"
-#include "bn_blending.h"
 #include "bn_color.h"
 #include "bn_sprite_affine_mat_ptr.h"
-#include "bn_sram.h"
-#include "bn_unique_ptr.h"
 #include "bn_fixed.h"
 #include "bn_keypad.h"
 #include "bn_log.h"
@@ -68,50 +73,64 @@
 namespace
 {
     // ---------------------------------------------------------------------------- tuning
-    // Speeds are in pixels per frame (60 frames per second). Distances along the course are in pixels.
+    // Speeds are in pixels per frame (60 frames per second). Distances down the hill are in pixels.
 
-    // The three courses. Everything about how hard a course is lives in one row.
-    struct course_def
+    // How the top speed goes up during a ride.
+    struct pace_def
+    {
+        bn::fixed start;        // top speed at the start ...
+        bn::fixed step;         // ... + this ...
+        int every;              // ... every this many pixels ...
+        bn::fixed top;          // ... up to this
+    };
+
+    // The three levels (Downhill). Everything about how hard a level is lives in one row. The difficulty tier
+    // (see sled_game::hill_section()) goes from tier_first at the start to tier_last near the finish: higher
+    // tiers bring narrower gates, less room beside the safe line, forests (tier 1+), chutes and double logs (2+).
+    // Tuned with the bots (SLED_BOT_LOOP; numbers in decision 0023): Easy is cleared by nearly everyone, Hard
+    // needs skill.
+    struct level_def
     {
         const char* name;
         int length;             // pixels from the start to the finish line
-        int gate_min, gate_max; // distance between gates
-        int gate_half;          // half the width of a gate (between the poles)
-        int swing_min, swing_max; // how far left/right of the middle the gates sit
-        int ramp_every;         // a ramp (with a log after it) every this many gates
-        int obstacles;          // obstacles between two gates (plus 0..1 random)
-        int clearance;          // obstacles stay at least this far from the line between two gates
-        bn::fixed cruise;       // normal top speed
-        unsigned seed;          // the course layout (same every time)
+        pace_def pace;
+        int tier_first, tier_last;
     };
 
-    constexpr course_def COURSES[3] = {
-        //  name      length  gates      half  swing     ramp obst clear cruise seed
-        { "Easy",   4200,   280, 340,  29,   22, 44,   6,   1,   28,   2.0,  1201 },
-        { "Medium", 5300,   240, 300,  24,   30, 56,   4,   2,   22,   2.35, 7703 },
-        { "Hard",   6400,   200, 260,  20,   36, 66,   3,   3,   18,   2.7,  4419 },
+    constexpr level_def LEVELS[3] = {
+        //  name      length   start  step  every  top    tiers
+        { "Easy",     4800,  { 2.0,   0.1,  1600,  2.3 },  0, 1 },
+        { "Medium",   6000,  { 2.5,   0.15, 1500,  3.1 },  2, 4 },
+        { "Hard",     7200,  { 3.0,   0.2,  1400,  3.8 },  4, 6 },
     };
-    constexpr int COURSE_COUNT = 3;
+    constexpr int LEVEL_COUNT = 3;
 
-    constexpr bn::fixed BRAKE_SPEED = 0.5;      // hold B: top speed x this ...
-    constexpr bn::fixed BRAKE_STEER = 1.4;      // ... and you turn sharper
-    constexpr bn::fixed SPEED_EASE_UP = bn::fixed(1) / 50;   // how quickly you pick up speed
-    constexpr bn::fixed SPEED_EASE_DOWN = bn::fixed(1) / 16; // ... and lose it
+    constexpr int HEARTS = 3;                   // crashes you can take: the last one is a wipeout
 
-    constexpr int MISSED_GATE_PENALTY = 120;    // frames (2 seconds) added for every missed gate
+    // Scoring (both modes; decision 0023). Riding scores a point per metre: about 12 a second at the start, 24 at
+    // Endless's top speed. A gate is worth about 20 m of riding (the gap to the next gate is 25-30 m in a
+    // slalom), a golden gate five gates, a jump (rarer than gates: about one section in six) two and a half.
+    constexpr int PX_PER_METRE = 10;
+    constexpr int GATE_POINTS = 20;             // TEXT IN SYNC: the "Gates" how-to page says "+20"
+    constexpr int GOLDEN_POINTS = 100;          // ... "+100"
+    constexpr int GOLDEN_EVERY = 10;            // every 10th gate is golden ("Every 10th gate is gold.")
+    constexpr int JUMP_POINTS = 50;             // ... the "Jump" page says "+50"
+
     constexpr int AIR_FRAMES = 42;              // time in the air after a ramp
     constexpr int AIR_HEIGHT = 16;              // how high the sled flies
     constexpr bn::fixed RAMP_BONUS = 0.5;       // extra speed when you land
+    constexpr bn::fixed SPEED_EASE_UP = bn::fixed(1) / 50;   // how quickly you pick up speed
+    constexpr bn::fixed SPEED_EASE_DOWN = bn::fixed(1) / 16; // ... and lose it
 #ifdef SLED_TEST_NO_LAUNCH
     constexpr bn::fixed LAUNCH_SPEED = 0;       // test builds: the old jumps (no throw), to compare
 #else
     constexpr bn::fixed LAUNCH_SPEED = 2.5;     // a ramp throws you forward at least this fast, so every jump clears
-                                                // its log (LOG_AFTER_RAMP), whatever your speed: braking, Easy's
-                                                // 2.0, Endless's start. The log has to be 8 px behind the sled when
-                                                // you land: from a ramp 8 px ahead that's 92 px of flight, 2.19 px
-                                                // a frame for AIR_FRAMES; 2.5 flies 105 (13 px to spare).
+                                                // its log (LOG_AFTER_RAMP), whatever your speed (Easy starts at
+                                                // 2.0). The log has to be 8 px behind the sled when you land: from
+                                                // a ramp 8 px ahead that's 92 px of flight, 2.19 px a frame for
+                                                // AIR_FRAMES; 2.5 flies 105 (13 px to spare).
 #endif
-    constexpr int LOG_AFTER_RAMP = 76;          // the log lies this far past its ramp (courses and Endless)
+    constexpr int LOG_AFTER_RAMP = 76;          // the log lies this far past its ramp
     constexpr int RAMP_HALF = 20;               // hit the ramp within this many pixels of its middle (the art
                                                 // in make_sled.py: lip 36 px wide, foot 44 px)
     constexpr int GATE_MARGIN = 0;              // the sled's middle must be this far inside the poles
@@ -128,18 +147,19 @@ namespace
     constexpr bn::fixed CRASH_SPEED_FACTOR = bn::fixed(1) / 4; // speed kept right after a crash
     constexpr bn::fixed CRASH_BUMP = bn::fixed(3) / 2;         // sideways push away from what you hit
 
-    // Where the sled rides and how far it can go sideways (course coordinates: the y of things on the course
+    // Where the sled rides and how far it can go sideways (course coordinates: the y of things on the hill
     // is SLED_Y + their distance below the sled).
     constexpr int SLED_Y = -36;
     constexpr int SLED_X_LIMIT = 84;
-    constexpr int START_CLEAR = 220;            // pixels of open hill before the first gate
+    constexpr int START_CLEAR = 220;            // pixels of open hill before the first section
     constexpr int SPAWN_AHEAD = 200;            // things appear this far below the sled (just off screen)
     constexpr int DESPAWN_Y = -104;
-    constexpr int FINISH_COAST_FRAMES = 80;     // gliding to a stop after the finish line
+    constexpr int FINISH_COAST_FRAMES = 120;    // gliding to a stop after the finish line (the celebration)
+    constexpr int WIPEOUT_FRAMES = 90;          // sliding to a stop after the last crash
     constexpr int MENU_SLED_X = -16;            // the sled waits here while the mode menu covers the middle, and
                                                 // slides back to x 0 during the countdown (runs start at 0)
 
-    // Zoomed out: the course is drawn at ZOOM, with the sled at screen y SLED_DRAW_Y. At 80% with the sled
+    // Zoomed out: the hill is drawn at ZOOM, with the sled at screen y SLED_DRAW_Y. At 80% with the sled
     // 16 px higher you see ~165 px of hill ahead instead of 116.
     constexpr bn::fixed ZOOM = 0.8;
     constexpr int SLED_DRAW_Y = -52;
@@ -154,87 +174,38 @@ namespace
         return SLED_DRAW_Y + (y - SLED_Y) * ZOOM;
     }
 
-    // The ghost: your best run on each course, a sample every GHOST_EVERY frames (up to GHOST_MAX samples,
-    // ~100 s), saved in SRAM after the main save (sb_save uses bytes 0..2047).
-    constexpr int GHOST_EVERY = 4;
-    constexpr int GHOST_MAX = 1536;
-    constexpr int GHOST_SRAM_OFFSET = 4096;
-    constexpr int GHOST_SRAM_STRIDE = 4864;     // bytes per course
-    constexpr bn::fixed GHOST_ALPHA = 0.5;
-
-    struct ghost_run
-    {
-        char tag[8];                // "SBGHOST1"
-        int course;
-        int character;
-        int count;                  // samples used
-        signed char x[GHOST_MAX];   // sled x
-        unsigned short d[GHOST_MAX]; // distance travelled
-        unsigned checksum;
-    };
-
-    static_assert(sizeof(ghost_run) <= GHOST_SRAM_STRIDE);
-    static_assert(GHOST_SRAM_OFFSET + 3 * GHOST_SRAM_STRIDE <= 32 * 1024);
-    static_assert(GHOST_SRAM_OFFSET == sb::sram_sled_ghosts_offset &&
-                  3 * GHOST_SRAM_STRIDE <= sb::sram_sled_ghosts_size, "the ghosts must stay in their SRAM range");
-
-    constexpr char GHOST_TAG[8] = { 'S', 'B', 'G', 'H', 'O', 'S', 'T', '1' };
-
-    unsigned ghost_checksum(const ghost_run& g)
-    {
-        const unsigned char* bytes = reinterpret_cast<const unsigned char*>(&g);
-        unsigned sum = 0x5eed;
-
-        for(int i = 0; i < int(sizeof(ghost_run) - sizeof(unsigned)); ++i)
-        {
-            sum = (sum << 5) + sum + bytes[i];
-        }
-
-        return sum;
-    }
-
     // Pools.
-    constexpr int OBJECT_POOL = 40;             // (Endless's dense forest rows need more than 32)
+    constexpr int OBJECT_POOL = 40;             // (dense forest rows need more than 32)
     constexpr int TRACK_POOL = 14;
     constexpr int PUFF_POOL = 8;
+    constexpr int SPARK_POOL = 6;               // the celebration at the finish line
     constexpr int SNOWFLAKES = 12;
     constexpr int TRACK_STEP = 6;
-    constexpr int MAX_ITEMS = 300;              // gates, obstacles, ramps, logs and the finish (Hard uses ~150).
-                                                // The trees along the edges are not stored: see edge_trees.
-                                                // (Endless keeps only the items ahead of the sled: < 100.)
+    constexpr int MAX_ITEMS = 128;              // gates, obstacles, ramps, logs and the finish laid out ahead of the
+                                                // sled (never more than ~100: the hill is made as you ride, see
+                                                // hill_generate()). The trees along the edges are not stored.
 
-    // Records: sb_save extra record slots SLED_RECORD_SLOT .. +2 (Easy, Medium, Hard).
+    // Records (decision 0023): extra record slots SLED_RECORD_SLOT .. +2 (Easy, Medium, Hard) = the best score of
+    // a run that reached the finish. Until stage 3 they held 1000000 - the best time in hundredths (always
+    // 900001 or more); sled_forget_old_times() clears such a value once, so it can't block the new records.
     constexpr int SLED_RECORD_SLOT = sb::record_slot::SLED_FIRST;
-    constexpr int SLED_RECORD_BASE = 1000000;   // record value = this - time in hundredths (higher = better)
+    constexpr int OLD_TIME_FLOOR = 900000;
 
-    // ------------------------------------------------------------------------ Endless mode
-    // Record: sb_save extra record slot SLED_ENDLESS_SLOT, the best score (higher = better, 0 = none).
+    // ------------------------------------------------------------------------ Endless
+    // Record: extra record slot SLED_ENDLESS_SLOT, the best score (higher = better, 0 = none).
     constexpr int SLED_ENDLESS_SLOT = sb::record_slot::SLED_ENDLESS;
-    constexpr int ENDLESS_CRASHES = 3;          // the 3rd crash ends the run
-    constexpr int PX_PER_METRE = 10;            // score: one point per metre ...
-    constexpr int GATE_POINTS = 10;             // ... plus this x the streak for every gate (no limit: x12 = 120)
-    constexpr int STREAK_BOX_X = 25, STREAK_BOX_Y = 2, STREAK_BOX_W = 5;   // the streak's box (tiles), under the hearts
-    constexpr int ENDLESS_AHEAD = 520;          // lay out sections until this far below the sled
-    constexpr int ENDLESS_TIER_EVERY = 2400;    // pixels (240 m) per difficulty tier: tighter gates, more trees
-    constexpr int ENDLESS_TIER_MAX = 6;
+    constexpr int HILL_AHEAD = 520;             // lay out sections until this far below the sled
+    constexpr int ENDLESS_TIER_EVERY = 2400;    // pixels (240 m) per difficulty tier
+    constexpr int TIER_MAX = 6;
 #ifdef SLED_TEST_REBASE
     constexpr int ENDLESS_REBASE = SLED_TEST_REBASE;    // test builds: move distances back often, to test it
 #else
     constexpr int ENDLESS_REBASE = 16384;       // distances are moved back by this once the sled passes 2x it
                                                 // (bn::fixed overflows above ~500 000: DEVELOPMENT_NOTES §10)
 #endif
-    constexpr int ENDLESS_WIPEOUT_FRAMES = 90;  // sliding to a stop after the last crash
 
-    // How it speeds up. One row per option of the dev ROM variant sled_endless_pace (the gift ROM plays row 0).
-    struct endless_pace
-    {
-        bn::fixed start;        // top speed at the start (Easy's course is 2.0, Hard's 2.7)
-        bn::fixed step;         // + this at every "Faster!" ...
-        int every;              // ... every this many pixels
-        bn::fixed top;          // and never more than this
-    };
-
-    constexpr endless_pace ENDLESS_PACES[] = {
+    // How Endless speeds up. One row per option of the dev ROM variant sled_endless_pace (the gift ROM plays row 0).
+    constexpr pace_def ENDLESS_PACES[] = {
         { 2.1, 0.15, 1500, 4.0 },   // Normal: top speed after ~1950 m
         { 2.0, 0.1, 1800, 3.6 },    // Gentle
         { 2.3, 0.2, 1300, 4.4 },    // Steep
@@ -242,9 +213,16 @@ namespace
     static_assert(sizeof(ENDLESS_PACES) / sizeof(ENDLESS_PACES[0]) ==
                   sb::variant_option_count(sb::variant_id::SLED_ENDLESS_PACE));
 
-    // The kinds of section the Endless hill is made of (see sled_game::endless_section()).
+    // The kinds of section the hill is made of (see sled_game::hill_section()).
     enum section_type { SEC_OPEN, SEC_SLALOM, SEC_JUMP, SEC_FOREST, SEC_CHUTE, SEC_COUNT };
     [[maybe_unused]] constexpr const char* SECTION_NAMES[SEC_COUNT] = { "open", "slalom", "jump", "forest", "chute" };
+
+    // ------------------------------------------------------------------------ tricks
+    // In the air after a ramp the rider does a trick, picked at random (never the same one twice in a row). They
+    // are poses of the sled and rider sprites (trick_pose()): no extra art.
+    enum trick_kind { TRICK_SPIN, TRICK_FLIP, TRICK_HANDS, TRICK_ROLL, TRICK_COUNT };
+    constexpr const char* TRICK_NAMES[TRICK_COUNT] = { "Spin!", "Flip!", "No hands!", "Barrel roll!" };
+    [[maybe_unused]] constexpr const char* TRICK_KEYS[TRICK_COUNT] = { "spin", "flip", "hands", "roll" };
 
     // ------------------------------------------------------------------------ art layout
     constexpr int SPRITE_PRIORITY = 2;
@@ -260,7 +238,7 @@ namespace
     [[maybe_unused]] constexpr const char* ITEM_NAMES[] = { "pine", "snowy_pine", "rock", "rocks", "snowman", "gate",
                                                             "ramp", "log", "finish" };
 
-    enum course_frame { CF_GATE_RED = 0, CF_GATE_BLUE, CF_LOG_L, CF_LOG_R, CF_SHADOW };
+    enum course_frame { CF_GATE_RED = 0, CF_GATE_BLUE, CF_LOG_L, CF_LOG_R, CF_SHADOW, CF_GATE_GOLD };
 
     struct hitbox
     {
@@ -292,16 +270,26 @@ namespace
         return foot_y > SLED_Y + SLED_FOOT_OFFSET ? Z_FRONT : Z_BEHIND;
     }
 
-    // One thing on the course, at distance d from the start.
+    // One thing on the hill, at distance d from the start.
     struct course_item
     {
         int d;
         short x;
         char type;
-        char variant;   // gate colour, obstacle flip
+        char variant;   // obstacles: flipped. Gates: colour (bit 0), golden (bit 1), half width (bits 2-7)
     };
 
-    // A tiny random generator just for laying out courses, so each course is the same every time.
+    int gate_half(const course_item& it)
+    {
+        return static_cast<unsigned char>(it.variant) >> 2;
+    }
+
+    bool gate_golden(const course_item& it)
+    {
+        return (it.variant & 2) != 0;
+    }
+
+    // A tiny random generator for laying out the hill (each run starts it from its own seed).
     struct course_random
     {
         unsigned state;
@@ -313,7 +301,7 @@ namespace
         }
     };
 
-    // The trees along both edges of the course, made a pair at a time as the sled gets near them.
+    // The trees along both edges of the hill, made a pair at a time as the sled gets near them.
     struct edge_trees
     {
         static constexpr int FIRST = 60;
@@ -325,21 +313,12 @@ namespace
         int pending_count = 0;
         int pending_index = 0;
 
-        void reset(const course_def& c)
-        {
-            rnd = { c.seed };
-            next_d = FIRST;
-            end_d = c.length + 120;
-            pending_count = 0;
-            pending_index = 0;
-        }
-
-        // Endless: trees all the way down, from a random seed.
-        void reset_endless(unsigned seed)
+        // From `first` down to `end` (a level's finish plus a bit; Endless: as good as forever).
+        void reset(unsigned seed, int first, int end)
         {
             rnd = { seed };
-            next_d = FIRST;
-            end_d = 0x3fffffff;
+            next_d = first;
+            end_d = end;
             pending_count = 0;
             pending_index = 0;
         }
@@ -365,10 +344,7 @@ namespace
                     return false;
                 }
 
-                // 7 random numbers per pair, then 1 for the gap to the next pair (see skip()).
-                // (Further out than before the zoom, so they line the screen's edges. Out of reach of the
-                // sled: SLED_X_LIMIT + half a sled < 100 - half a tree. The ranges don't change how many
-                // random numbers are used, so the courses keep their layout.)
+                // Out of reach of the sled: SLED_X_LIMIT + half a sled < 100 - half a tree.
                 int left_x = -rnd.range(100, 138);
                 int left_type = rnd.range(0, 1) ? IT_PINE : IT_SNOWY_PINE;
                 int left_flip = rnd.range(0, 1);
@@ -391,159 +367,12 @@ namespace
             out = pending[pending_index++];
             return true;
         }
-
-        // Moves `rnd` past the random numbers the edge trees use (the course is laid out after them).
-        static void skip(const course_def& c, course_random& rnd)
-        {
-            for(int d = FIRST; d < c.length + 120; d += rnd.range(36, 64))
-            {
-                for(int i = 0; i < 7; ++i)
-                {
-                    rnd.range(0, 1);
-                }
-            }
-        }
     };
-
-    void build_course(int course, bn::vector<course_item, MAX_ITEMS>& items)
-    {
-        const course_def& c = COURSES[course];
-        course_random rnd = { c.seed };
-        items.clear();
-
-        auto add = [&](int d, int x, int type, int variant) {
-            BN_ASSERT(! items.full(), "Sled course ", course, " has more than MAX_ITEMS items");
-            items.push_back({ d, short(x), char(type), char(variant) });
-        };
-
-        auto pick_obstacle = [&]() {
-            int roll = rnd.range(0, 99);
-            return roll < 42 ? IT_PINE : roll < 62 ? IT_SNOWY_PINE : roll < 82 ? IT_ROCK : roll < 91 ? IT_ROCKS : IT_SNOWMAN;
-        };
-
-        int d = START_CLEAR;
-        int x = 0;
-        int gate = 0;
-        int until_ramp = c.ramp_every;
-
-        // The trees along both edges are made while you ride (edge_trees), not stored: there are ~250 of
-        // them on Hard, which used to fill the list and cut the course off (no finish line). Skip the same
-        // random numbers here so every course keeps the layout it had before.
-        edge_trees::skip(c, rnd);
-
-        while(d < c.length - 160)
-        {
-            int side = gate % 2 == 0 ? 1 : -1;
-            int nx = side * rnd.range(c.swing_min, c.swing_max);
-            add(d, nx, IT_GATE, gate % 2);
-            ++gate;
-
-            int nd = d + rnd.range(c.gate_min, c.gate_max);
-
-            if(nd >= c.length - 160)
-            {
-                break;
-            }
-
-            int nx2 = -side * rnd.range(c.swing_min, c.swing_max);
-
-            auto line_x = [&](int dd) {
-                return nx + (nx2 - nx) * (dd - d) / (nd - d);
-            };
-
-            // Sometimes a ramp on the racing line, and a log across the line right after it.
-            bool ramp_here = --until_ramp == 0;
-
-            if(ramp_here)
-            {
-                until_ramp = c.ramp_every;
-                int rd = d + (nd - d) * 30 / 100;
-                add(rd, line_x(rd), IT_RAMP, 0);
-                int ld = rd + LOG_AFTER_RAMP;
-                add(ld, line_x(ld), IT_LOG, 0);
-            }
-
-            // Obstacles off the racing line.
-            int count = c.obstacles + rnd.range(0, 1);
-
-            for(int i = 0; i < count; ++i)
-            {
-                for(int attempt = 0; attempt < 10; ++attempt)
-                {
-                    int od = rnd.range(d + 50, nd - 50);
-                    int ox = rnd.range(-80, 80);
-
-                    if(bn::abs(ox - line_x(od)) < c.clearance + 14)
-                    {
-                        continue;
-                    }
-
-                    if(ramp_here && od > d + (nd - d) * 20 / 100 && od < d + (nd - d) * 30 / 100 + 110)
-                    {
-                        continue;   // keep the ramp and its landing clear
-                    }
-
-                    add(od, ox, pick_obstacle(), rnd.range(0, 1));
-                    break;
-                }
-            }
-
-            d = nd;
-            x = nx2;
-        }
-
-        (void) x;
-        add(c.length, 0, IT_FINISH, 0);
-        BN_LOG("Sled course ", course, ": ", items.size(), " items, ", gate, " gates");
-
-        // Sort by distance (insertion sort: a few hundred items, once per run).
-        for(int i = 1; i < items.size(); ++i)
-        {
-            course_item key = items[i];
-            int j = i - 1;
-
-            while(j >= 0 && items[j].d > key.d)
-            {
-                items[j + 1] = items[j];
-                --j;
-            }
-
-            items[j + 1] = key;
-        }
-
-        BN_ASSERT(items.back().type == IT_FINISH, "Sled course ", course, " doesn't end with the finish line");
-    }
-
-    int count_gates(const bn::vector<course_item, MAX_ITEMS>& items)
-    {
-        int n = 0;
-
-        for(const course_item& it : items)
-        {
-            n += it.type == IT_GATE;
-        }
-
-        return n;
-    }
-
-    // "41.3" (seconds with one decimal) from hundredths of a second.
-    bn::string<12> time_text(int hundredths)
-    {
-        bn::string<12> text(sb::to_text(hundredths / 100));
-        text.append(".");
-        text.append(sb::to_text((hundredths / 10) % 10));
-        return text;
-    }
-
-    int frames_to_hundredths(int frames)
-    {
-        return frames * 100 / 60;
-    }
 
     struct world_obj
     {
         bn::optional<bn::sprite_ptr> a, b;
-        course_item it = {};    // a copy (edge trees are not in the course list)
+        course_item it = {};    // a copy (edge trees are not in the item list)
         bool active = false;
         bn::fixed y;
         bool checked = false;   // gates and ramps: already passed the sled
@@ -564,8 +393,16 @@ namespace
         bool active = false;
     };
 
-    // Endless: the clear way down through a section, as points joined by straight lines. Obstacles keep away
-    // from it, so there's always a way through (gates sit on it; you can also leave it, at your own risk).
+    // The finish celebration: sparkles bursting up from the banner.
+    struct spark
+    {
+        bn::optional<bn::sprite_ptr> sprite;
+        bn::fixed x, y, dx, dy;
+        int age = 0;
+    };
+
+    // The clear way down through a section, as points joined by straight lines. Obstacles keep away from it, so
+    // there's always a way through (gates sit on it; you can also leave it, at your own risk).
     struct safe_line
     {
         static constexpr int MAX_POINTS = 12;
@@ -583,6 +420,11 @@ namespace
 
         int at(int dd) const
         {
+            if(count == 0)
+            {
+                return 0;
+            }
+
             if(dd <= d[0])
             {
                 return x[0];
@@ -600,12 +442,71 @@ namespace
         }
     };
 
-    // Endless: a move from x towards `to` over `dd` pixels of hill, no steeper than `slope_pct` (sideways pixels
-    // per 100 down). 35 is safe at the top speed: STEER_MAX 2 px/frame against 4 px/frame down, minus the slide.
+    // A move from x towards `to` over `dd` pixels of hill, no steeper than `slope_pct` (sideways pixels per 100
+    // down). 35 is safe at the top speed: STEER_MAX 2 px/frame against 4 px/frame down, minus the slide.
     int reach(int from, int to, int dd, int slope_pct)
     {
         int most = dd * slope_pct / 100;
         return bn::clamp(to, from - most, from + most);
+    }
+
+    // The sled and rider in the air, `t` frames after take-off: sets `mat` (the zoom plus the trick's turn) and
+    // gives the rider's offset from the sled (course pixels) and whether the rider waves both arms (FRAME_CHEER).
+    // Used by the game and by the how-to pages, so they look the same.
+    //   Spin: a full turn, flat. Flip: head over heels (squashed upside down and back). Barrel roll: a sideways
+    //   roll (squashed mirror image and back). No hands: the rider stands up, arms in the air, the sled wobbles.
+    void trick_pose(bn::sprite_affine_mat_ptr& mat, int trick, int t, bn::fixed& rider_dx, bn::fixed& rider_dy,
+                    bool& cheer)
+    {
+        constexpr int T0 = 4;                   // the trick starts 4 frames after take-off ...
+        constexpr int T1 = AIR_FRAMES - 6;      // ... and is done 6 frames before landing
+        constexpr bn::fixed THIN = bn::fixed(1) / 16;   // (an affine scale must stay above 0)
+        int k = bn::clamp(t - T0, 0, T1 - T0);
+        bn::fixed turn = bn::fixed(360) * k / (T1 - T0);
+        mat.set_rotation_angle(0);
+        mat.set_scale(ZOOM);
+        mat.set_horizontal_flip(false);
+        mat.set_vertical_flip(false);
+        rider_dx = 0;
+        rider_dy = RIDER_DY;
+        cheer = false;
+
+        switch(trick)
+        {
+        case TRICK_SPIN:
+        {
+            bn::fixed angle = turn < 360 ? turn : bn::fixed(0);
+            mat.set_rotation_angle(angle);
+            // The rider turns round the sled with it (counter-clockwise, as Butano turns sprites).
+            rider_dx = RIDER_DY * bn::degrees_lut_sin(angle);
+            rider_dy = RIDER_DY * bn::degrees_lut_cos(angle);
+            break;
+        }
+        case TRICK_FLIP:
+        {
+            bn::fixed c = bn::degrees_lut_cos(turn);
+            mat.set_vertical_scale(bn::max(bn::abs(c) * ZOOM, THIN));
+            mat.set_vertical_flip(c < 0);
+            rider_dy = RIDER_DY * c;
+            break;
+        }
+        case TRICK_ROLL:
+        {
+            bn::fixed c = bn::degrees_lut_cos(turn);
+            mat.set_horizontal_scale(bn::max(bn::abs(c) * ZOOM, THIN));
+            mat.set_horizontal_flip(c < 0);
+            break;
+        }
+        default:    // TRICK_HANDS
+        {
+            cheer = k > 0 && k < T1 - T0;
+            bn::fixed s = bn::degrees_lut_sin(turn);
+            rider_dy = RIDER_DY - bn::abs(s) * 4;
+            bn::fixed wobble = s * 8;
+            mat.set_rotation_angle(wobble < 0 ? wobble + 360 : wobble);
+            break;
+        }
+        }
     }
 
     class sled_game
@@ -617,16 +518,15 @@ namespace
             _rider(sb::character_sprite(sb::player_character()).create_sprite(0, SLED_Y + RIDER_DY, sb::FRAME_SIT)),
             _shadow(bn::sprite_items::sled_course.create_sprite(0, SLED_Y, CF_SHADOW)),
             _fx(bn::sprite_items::sled_fx.create_sprite(0, 0, 0)),
-            _ghost_sled(bn::sprite_items::sled_sled.create_sprite(0, 200, 0)),
             _zoom(bn::sprite_affine_mat_ptr::create()),
             _zoom_flipped(bn::sprite_affine_mat_ptr::create()),
-            _snow(SNOWFLAKES, 1),
-            _ghost(bn::make_unique<ghost_run>()),
-            _recording(bn::make_unique<ghost_run>())
+            _trick_mat(bn::sprite_affine_mat_ptr::create()),
+            _snow(SNOWFLAKES, 1)
         {
             _zoom.set_scale(ZOOM);
             _zoom_flipped.set_scale(ZOOM);
             _zoom_flipped.set_horizontal_flip(true);
+            _trick_mat.set_scale(ZOOM);
             _bg.set_priority(BG_PRIORITY);
             _sled.set_bg_priority(SPRITE_PRIORITY);
             _sled.set_affine_mat(_zoom);
@@ -639,11 +539,6 @@ namespace
             _fx.set_bg_priority(SPRITE_PRIORITY);
             _fx.set_affine_mat(_zoom);
             _fx.set_visible(false);
-            _ghost_sled.set_bg_priority(SPRITE_PRIORITY);
-            _ghost_sled.set_affine_mat(_zoom);
-            _ghost_sled.set_z_order(Z_BEHIND);
-            _ghost_sled.set_blending_enabled(true);
-            _ghost_sled.set_visible(false);
 
             for(int i = 0; i < OBJECT_POOL; ++i)
             {
@@ -667,53 +562,40 @@ namespace
                 sprite.set_visible(false);
                 _puffs.push_back({ sprite, 0, 0, 0, 0, false });
             }
+
+            for(int i = 0; i < SPARK_POOL; ++i)
+            {
+                _sparks.push_back(spark());
+            }
         }
 
-        void reset(int course)
+        // A level (Downhill): a new random hill down to the finish line. `start_d` > 0 (test builds only) starts
+        // that far down the hill.
+        void reset_level(int level, int start_d = 0)
         {
             _endless = false;
-            _course = course;
-            build_course(course, _items);
-            _total_gates = count_gates(_items);
-            reset_run();
-            _edges.reset(def());
-            load_ghost();
-            _recording->count = 1;
-            _recording->x[0] = 0;
-            _recording->d[0] = 0;
+            _level = level;
+            const level_def& def = LEVELS[level];
+            reset_run(def.pace, start_d);
+            _finish_d = def.length;
+            _edges.reset(_seed * 2654435761u, edge_trees::FIRST + start_d, def.length + 600);
+            SB_EV("sled level start ", level, " seed ", _seed, " length ", def.length);
+            hill_generate();
             spawn_items();
             place_sled();
-            place_ghost();
         }
 
-        // Endless mode: a new random hill (see "Endless mode" further down).
+        // Endless: a new random hill with no end.
         void reset_endless()
         {
             _endless = true;
-            _course = 0;                    // (def() stays valid; Endless doesn't use the course rows)
-            _items.clear();
-            _total_gates = 0;
-            reset_run();
-            _seed = sb::rng().get() | 1;
-            _gen = { _seed };
-            _edges.reset_endless(_seed * 2654435761u);
+            _level = 0;
             _pace = bn::clamp(sb::variant(sb::variant_id::SLED_ENDLESS_PACE), 0, 2);
-            _cruise = ENDLESS_PACES[_pace].start;
-            _next_speedup = ENDLESS_PACES[_pace].every;
-            _base = 0;
-            _crashes = 0;
-            _streak = 0;
-            _best_streak = 0;
-            _gate_bonus = 0;
-            _gen_d = START_CLEAR;
-            _gen_x = 0;
-            _last_section = -1;
-            _sections = 0;
-            _ghost->count = 0;              // no ghost in Endless
-            _ghost_rider.reset();
-            _ghost_sled.set_visible(false);
+            reset_run(ENDLESS_PACES[_pace], 0);
+            _finish_d = 0x3fffffff;
+            _edges.reset(_seed * 2654435761u, edge_trees::FIRST, 0x3fffffff);
             SB_EV("sled endless start seed ", _seed, " pace ", _pace);
-            endless_generate();
+            hill_generate();
             spawn_items();
             place_sled();
         }
@@ -730,19 +612,26 @@ namespace
             place_sled();
         }
 
-        int endless_metres() const
+        // ---- The run's result (also while riding: the HUD shows it)
+        int metres() const
         {
-            return (_base + _travel.integer()) / PX_PER_METRE;
+            int d = _final_travel >= 0 ? _final_travel : _base + _travel.integer();
+            return bn::min(d, _finish_d) / PX_PER_METRE;
         }
 
-        int gate_bonus() const
+        int bonus() const
         {
-            return _gate_bonus;
+            return _bonus;
         }
 
-        int endless_score() const
+        int score() const
         {
-            return endless_metres() + _gate_bonus;
+            return metres() + _bonus;
+        }
+
+        bool cleared() const
+        {
+            return _cleared;
         }
 
         int gates_passed() const
@@ -750,9 +639,24 @@ namespace
             return _gates_passed;
         }
 
-        int best_streak() const
+        int gates_missed() const
         {
-            return _best_streak;
+            return _gates_missed;
+        }
+
+        int golden_passed() const
+        {
+            return _golden_passed;
+        }
+
+        int jumps() const
+        {
+            return _jumps;
+        }
+
+        int crash_count() const
+        {
+            return _crash_count;
         }
 
         int run_frames() const
@@ -765,150 +669,31 @@ namespace
             return _seed;
         }
 
-    private:
-        // What both modes start a run with.
-        void reset_run()
+        int finish_metres() const
         {
-            _next_item = 0;
-            _edge_waiting = false;
-            _x = 0;
-            _vx = 0;
-            _speed = 0;
-            _travel = 0;
-            _frames = 0;
-            _time_frames = 0;
-            _penalty_frames = 0;
-            _gates_passed = 0;
-            _gates_missed = 0;
-            _crash = 0;
-            _crash_count = 0;
-            _crashed_d = -0x3fffffff;
-            _crashed_x = 0;
-            _jumps = 0;
-            _air = 0;
-            _countdown = 3 * COUNT_STEP;
-            _finished = false;
-            _coast = 0;
-            _fx_timer = 0;
-            _popup_timer = 0;
-            _bg_y = 0;
-            _next_track = TRACK_STEP;
-            _shown_score = -1;
-            _shown_lives = -1;
-            _shown_streak = -1;
-#ifdef SB_DEV
-            _pool_warned = false;
-#endif
-
-            for(world_obj& o : _objects)
-            {
-                o.a.reset();
-                o.b.reset();
-                o.active = false;
-            }
-
-            for(track& t : _tracks)
-            {
-                t.active = false;
-                t.sprite.set_visible(false);
-            }
-
-            for(puff& p : _puffs)
-            {
-                p.active = false;
-                p.sprite.set_visible(false);
-            }
-
-            _fx.set_visible(false);
-            _shadow.set_visible(false);
-            _popup.clear();
-            _count_label.clear();
-            _streak_label.clear();
-            _bg.set_y(0);
-        }
-
-    public:
-
-        // Saves this run as the course's ghost (call when it set a new record).
-        void save_ghost()
-        {
-            ghost_run& g = *_recording;
-
-            for(int i = 0; i < 8; ++i)
-            {
-                g.tag[i] = GHOST_TAG[i];
-            }
-
-            g.course = _course;
-            g.character = sb::player_character();
-            g.checksum = ghost_checksum(g);
-            bn::sram::write_offset(g, GHOST_SRAM_OFFSET + _course * GHOST_SRAM_STRIDE);
-        }
-
-        // Total time in hundredths of a second (riding time + penalties).
-        int result_hundredths() const
-        {
-            return frames_to_hundredths(_time_frames + _penalty_frames);
-        }
-
-        int gates_missed() const
-        {
-            return _gates_missed;
-        }
-
-        int crash_count() const
-        {
-            return _crash_count;
-        }
-
-        int jumps() const
-        {
-            return _jumps;
-        }
-
-        int total_gates() const
-        {
-            return _total_gates;
+            return _finish_d / PX_PER_METRE;
         }
 
         void hide_hud()
         {
-            _time_label.clear();
-            _gates_label.clear();
+            _score_label.clear();
+            _hearts_label.clear();
+            _togo_label.clear();
             _popup.clear();
             _count_label.clear();
-            _streak_label.clear();
-
-            if(_shown_streak > 1)
-            {
-                sb::panel_clear();      // the streak's box
-            }
-
-            _shown_streak = -1;
+            _shown_score = -1;
+            _shown_lives = -1;
+            _shown_togo = -1;
         }
 
-        // Hides the HUD for the pause menu and the how-to pages (they clear the boxes), and shows it again after.
+        // Hides the HUD for the pause menu and the how-to pages, and shows it again after.
         void set_hud_visible(bool visible)
         {
-            _time_label.set_visible(visible);
-            _gates_label.set_visible(visible);
+            _score_label.set_visible(visible);
+            _hearts_label.set_visible(visible);
+            _togo_label.set_visible(visible);
             _popup.set_visible(visible);
             _count_label.set_visible(visible);
-
-            if(! visible)
-            {
-                if(_shown_streak > 1)
-                {
-                    sb::panel_clear();
-                }
-
-                _streak_label.clear();
-                _shown_streak = -1;     // the next frame draws the streak's box again
-            }
-            else if(_endless && _countdown == 0)
-            {
-                endless_hud();
-            }
         }
 
         // ---- For the how-to pages (sled_controls below): they hide the game's own sprites and act each page out
@@ -919,12 +704,6 @@ namespace
             _rider.set_visible(false);
             _shadow.set_visible(false);
             _fx.set_visible(false);
-            _ghost_sled.set_visible(false);
-
-            if(_ghost_rider)
-            {
-                _ghost_rider->set_visible(false);
-            }
 
             // The things on the hill give their sprites back (up to ~50 in a forest: the pages need room, Butano
             // has 128). They stay on the hill (active) and get new ones in show_scene().
@@ -944,6 +723,11 @@ namespace
                 p.sprite.set_visible(false);
             }
 
+            for(spark& s : _sparks)
+            {
+                s.sprite.reset();       // (the celebration doesn't come back: it only lasts a moment)
+            }
+
             _snow.set_visible(false);
         }
 
@@ -951,7 +735,6 @@ namespace
         {
             _bg.set_position(0, _bg_y);
             place_sled();       // the sled, rider and shadow (blinking, flying) as they were
-            place_ghost();
             _fx.set_visible(_fx_timer > 0);
 
             for(world_obj& o : _objects)
@@ -986,7 +769,7 @@ namespace
             return _zoom;
         }
 
-        // One frame. Returns true when the run is over (finished and stopped).
+        // One frame. Returns true when the run is over (finished or wiped out, and stopped).
         bool step()
         {
             ++_frames;
@@ -1009,36 +792,32 @@ namespace
                 _speed = _speed * bn::fixed(96) / 100;
                 _vx = _vx * bn::fixed(9) / 10;
                 scroll_world();
+                spawn_items();
                 update_fx();
+                update_sparks();
                 _snow.update(0, -_speed / 2 * ZOOM);
                 place_sled();
-                place_ghost();
                 return --_coast <= 0;
             }
 
             ++_time_frames;
+            pace_update();
+            hill_generate();
 
-            if(_endless)
+            if(_endless && _travel.integer() > 2 * ENDLESS_REBASE)
             {
-                endless_update();
+                endless_rebase(ENDLESS_REBASE);
             }
 
             update_speed();
             steer();
             scroll_world();
-
-            if(! _endless)
-            {
-                record_ghost();
-            }
-
             spawn_items();
             spawn_tracks();
             check_course();
             update_fx();
             _snow.update(0, -_speed * bn::fixed(7) / 10 * ZOOM);
             place_sled();
-            place_ghost();
             update_hud();
             return false;
         }
@@ -1051,13 +830,10 @@ namespace
         bn::sprite_ptr _rider;
         bn::sprite_ptr _shadow;
         bn::sprite_ptr _fx;
-        bn::sprite_ptr _ghost_sled;
         bn::sprite_affine_mat_ptr _zoom;
         bn::sprite_affine_mat_ptr _zoom_flipped;
+        bn::sprite_affine_mat_ptr _trick_mat;   // the sled and rider while they do a trick in the air
         sb::snowfall _snow;
-        bn::unique_ptr<ghost_run> _ghost;       // the best run on this course (count 0 = none yet)
-        bn::unique_ptr<ghost_run> _recording;   // this run
-        bn::optional<bn::sprite_ptr> _ghost_rider;
         bn::fixed _fx_x, _fx_y;
         bn::vector<course_item, MAX_ITEMS> _items;
         edge_trees _edges;
@@ -1066,69 +842,159 @@ namespace
         bn::vector<world_obj, OBJECT_POOL> _objects;
         bn::vector<track, TRACK_POOL> _tracks;
         bn::vector<puff, PUFF_POOL> _puffs;
-        sb::label _time_label, _gates_label, _popup, _count_label;
-        sb::label _streak_label;                // Endless: "x3" while you're on a streak
+        bn::vector<spark, SPARK_POOL> _sparks;
+        sb::label _score_label, _hearts_label, _togo_label, _popup, _count_label;
 
-        int _course = 0;
+        bool _endless = false;
+        int _level = 0;
+        int _pace = 0;                          // Endless: ENDLESS_PACES row
+        pace_def _pace_def = {};
+        bn::fixed _cruise;                      // the top speed now
+        int _next_speedup = 0;                  // distance (from the very start) of the next speed-up
+        int _finish_d = 0;                      // a level's finish line (Endless: out of reach)
         int _next_item = 0;
-        int _total_gates = 0;
         bn::fixed _x, _vx, _speed, _travel, _bg_y, _next_track;
         int _frames = 0;
         int _time_frames = 0;
-        int _penalty_frames = 0;
         int _gates_passed = 0;
         int _gates_missed = 0;
-        int _crash = 0;
-        int _crash_count = 0;                   // crashes this run (Endless: _crashes counts towards the wipeout)
+        int _golden_passed = 0;
+        int _bonus = 0;                         // gate, golden gate and jump points
+        int _crash = 0;                         // blinking after a crash (frames left)
+        int _crash_count = 0;                   // crashes this run: hearts lost
         int _crashed_d = 0, _crashed_x = 0;     // the last thing you hit (it can't hit you again)
         int _jumps = 0;
         int _air = 0;
+        int _trick = 0;
+        int _last_trick = -1;
+        bool _cheer = false;                    // the rider waves both arms (after the finish line)
+        int _rider_frame = sb::FRAME_SIT;
+        bool _tricking = false;                 // the sled and rider use _trick_mat
         int _countdown = 0;
         bool _finished = false;
+        bool _cleared = false;
+        int _final_travel = -1;                 // the distance when the run ended (-1 while riding)
         int _coast = 0;
         int _fx_timer = 0;
         int _fx_frame = 0;
         int _popup_timer = 0;
-        int _shown_tenths = -1;
-        int _shown_gates = -1;
-
-        // Endless mode
-        bool _endless = false;
-        unsigned _seed = 0;
-        course_random _gen = { 1 };             // lays out the sections
-        int _pace = 0;                          // ENDLESS_PACES row
-        bn::fixed _cruise;                      // the top speed now
-        int _next_speedup = 0;                  // distance (from the very start) of the next "Faster!"
-        int _base = 0;                          // how far every distance has been moved back (endless_rebase())
-        int _crashes = 0;
-        int _streak = 0;                        // gates in a row
-        int _best_streak = 0;
-        int _gate_bonus = 0;
-        int _gen_d = 0, _gen_x = 0;             // where the next section starts, and the safe line's x there
-        int _last_section = -1;
-        int _sections = 0;
         int _shown_score = -1;
         int _shown_lives = -1;
-        int _shown_streak = -1;
+        int _shown_togo = -1;
+
+        // The hill (see "The hill" below)
+        unsigned _seed = 0;
+        course_random _gen = { 1 };             // lays out the sections
+        int _base = 0;                          // Endless: how far every distance has been moved back
+        int _gen_d = 0, _gen_x = 0;             // where the next section starts, and the safe line's x there
+        bool _gen_done = false;                 // a level: the finish line is laid out
+        int _gates_made = 0;                    // gates laid out so far (every GOLDEN_EVERY-th is golden)
+        int _last_section = -1;
+        int _sections = 0;
+        safe_line _line;                        // the last section's safe line
 #ifdef SB_DEV
         bool _pool_warned = false;
 #endif
+#ifdef SLED_AUTOPILOT
+        static constexpr int BOT_SKILL = SLED_AUTOPILOT + 0 < 1 ? 2 : SLED_AUTOPILOT + 0 > 3 ? 3 : SLED_AUTOPILOT + 0;
+    #ifdef SLED_BOT_LAG
+        static constexpr int AUTOPILOT_LAG = SLED_BOT_LAG;
+    #else
+        static constexpr int AUTOPILOT_LAG = BOT_SKILL == 1 ? 14 : BOT_SKILL == 2 ? 9 : 5;     // frames
+    #endif
+        static constexpr int BOT_LAG_SLOTS = 32;
+        int _bot_targets[BOT_LAG_SLOTS] = {};
+#endif
 
-        const course_def& def() const
+        // What both modes start a run with: a new seed, the hill empty, the sled at the top.
+        void reset_run(const pace_def& pace, int start_d)
         {
-            return COURSES[_course];
+            _seed = sb::rng().get() | 1;
+            _gen = { _seed };
+            _pace_def = pace;
+            _cruise = pace.start;
+            _next_speedup = start_d + pace.every;
+            _items.clear();
+            _next_item = 0;
+            _edge_waiting = false;
+            _x = 0;
+            _vx = 0;
+            _speed = 0;
+            _travel = start_d;
+            _frames = 0;
+            _time_frames = 0;
+            _gates_passed = 0;
+            _gates_missed = 0;
+            _golden_passed = 0;
+            _bonus = 0;
+            _crash = 0;
+            _crash_count = 0;
+            _crashed_d = -0x3fffffff;
+            _crashed_x = 0;
+            _jumps = 0;
+            _air = 0;
+            _last_trick = -1;
+            _cheer = false;
+            end_trick();
+            _countdown = 3 * COUNT_STEP;
+            _finished = false;
+            _cleared = false;
+            _final_travel = -1;
+            _coast = 0;
+            _fx_timer = 0;
+            _popup_timer = 0;
+            _bg_y = 0;
+            _next_track = TRACK_STEP;
+            _shown_score = -1;
+            _shown_lives = -1;
+            _shown_togo = -1;
+            _base = 0;
+            _gen_d = start_d + START_CLEAR;
+            _gen_x = 0;
+            _gen_done = false;
+            _gates_made = 0;
+            _last_section = -1;
+            _sections = 0;
+            _line = safe_line();
+#ifdef SB_DEV
+            _pool_warned = false;
+#endif
+
+            for(world_obj& o : _objects)
+            {
+                o.a.reset();
+                o.b.reset();
+                o.active = false;
+            }
+
+            for(track& t : _tracks)
+            {
+                t.active = false;
+                t.sprite.set_visible(false);
+            }
+
+            for(puff& p : _puffs)
+            {
+                p.active = false;
+                p.sprite.set_visible(false);
+            }
+
+            for(spark& s : _sparks)
+            {
+                s.sprite.reset();
+            }
+
+            _fx.set_visible(false);
+            _shadow.set_visible(false);
+            _popup.clear();
+            _count_label.clear();
+            _bg.set_y(0);
         }
 
-        // The top speed: the course's, or Endless's (it goes up as you go).
+        // The top speed now.
         bn::fixed cruise() const
         {
-            return _endless ? _cruise : def().cruise;
-        }
-
-        // Half the width of a gate. Endless keeps it in the item (it narrows as you go): variant = colour + 2 x half.
-        int gate_half(const course_item& it) const
-        {
-            return _endless ? it.variant >> 1 : def().gate_half;
+            return _cruise;
         }
 
         // ------------------------------------------------------------------- per frame
@@ -1147,17 +1013,31 @@ namespace
                 _count_label.set(0, 8, "GO!", sb::text_color::YELLOW, sb::align::CENTER);
                 sb::sfx(bn::sound_items::sfx_go);
                 _speed = cruise() / 2;
-                _shown_tenths = -1;
-                _shown_gates = -1;
                 update_hud();
             }
         }
 
-        // Hold B to brake (Time Trial only: Endless has no brake, Adam's playtest: holding it the whole way made
-        // Endless slow and safe).
-        bool braking() const
+        // The top speed goes up every _pace_def.every pixels (Endless says "Faster!"; a level speeds up quietly).
+        void pace_update()
         {
-            return ! _endless && bn::keypad::b_held();
+            if(_base + _travel.integer() < _next_speedup)
+            {
+                return;
+            }
+
+            _next_speedup += _pace_def.every;
+
+            if(_cruise < _pace_def.top)
+            {
+                _cruise = bn::min(_pace_def.top, _cruise + _pace_def.step);
+                SB_EV("sled faster ", _cruise, " at ", metres(), " m");
+
+                if(_endless)
+                {
+                    popup("Faster!", sb::text_color::YELLOW);
+                    sb::sfx(bn::sound_items::sfx_go);
+                }
+            }
         }
 
         void update_speed()
@@ -1174,11 +1054,6 @@ namespace
 
             bn::fixed target = cruise();
 
-            if(braking())
-            {
-                target *= BRAKE_SPEED;
-            }
-
             if(_speed < target)
             {
                 _speed = bn::min(target, _speed + SPEED_EASE_UP);
@@ -1186,13 +1061,6 @@ namespace
             else if(_air == 0)
             {
                 _speed = bn::max(target, _speed - SPEED_EASE_DOWN);
-            }
-
-            // Spray when braking.
-            if(braking() && _speed > 1 && _frames % 5 == 0 && _air == 0)
-            {
-                spawn_puff(_x - 11, -1);
-                spawn_puff(_x + 11, 1);
             }
         }
 
@@ -1202,30 +1070,18 @@ namespace
             bool right = bn::keypad::right_held();
 
 #ifdef SLED_AUTOPILOT
-            // Test builds only (make USERFLAGS=-DSLED_AUTOPILOT): steers for the middle of the next gate or
-            // ramp, so the harness can ride a whole course. It does not dodge obstacles. (Endless: it does, see
-            // endless_autopilot_target().)
-            if(_endless)
+            // Test builds only (make USERFLAGS=-DSLED_AUTOPILOT=1..3): see autopilot_target(). Like a person, the
+            // bot reacts late: it steers for the target it chose AUTOPILOT_LAG frames ago.
             {
-                bn::fixed ahead = _x + _vx * 8;
-                int target = endless_autopilot_target();
+                _bot_targets[_frames % BOT_LAG_SLOTS] = autopilot_target();
+                int lag = bn::min(AUTOPILOT_LAG, _time_frames);
+                int target = _bot_targets[(_frames - lag + BOT_LAG_SLOTS) % BOT_LAG_SLOTS];
+                bn::fixed ahead = _x + _vx * 8;     // where the slide takes us
                 left = ahead > target + 2;
                 right = ahead < target - 2;
             }
-            else for(int i = 0; i < _items.size(); ++i)
-            {
-                const course_item& it = _items[i];
-
-                if((it.type == IT_GATE || it.type == IT_RAMP || it.type == IT_FINISH) && it.d > _travel + 4)
-                {
-                    bn::fixed ahead = _x + _vx * 8;     // where the slide takes us
-                    left = ahead > it.x + 2;
-                    right = ahead < it.x - 2;
-                    break;
-                }
-            }
 #endif
-            bn::fixed grip = braking() ? BRAKE_STEER : bn::fixed(1);
+            bn::fixed grip = 1;
 
             if(_air > 0)
             {
@@ -1250,8 +1106,7 @@ namespace
                 }
             }
 
-            bn::fixed max = STEER_MAX * (braking() ? BRAKE_STEER : bn::fixed(1));
-            _vx = bn::clamp(_vx, -max, max);
+            _vx = bn::clamp(_vx, -STEER_MAX, STEER_MAX);
             _x += _vx;
 
             if(_x < -SLED_X_LIMIT)
@@ -1435,7 +1290,7 @@ namespace
             }
         }
 
-        // Puts a course item on screen. Returns false if all the object slots are in use.
+        // Puts an item on screen. Returns false if all the object slots are in use.
         bool spawn(const course_item& it)
         {
             world_obj* slot = nullptr;
@@ -1470,38 +1325,37 @@ namespace
             return true;
         }
 
-        // The sprites of a course item (when it comes on screen, and again after the how-to pages).
+        // The sprites of an item (when it comes on screen, and again after the how-to pages).
         void make_sprites(world_obj& o)
         {
             const course_item& it = o.it;
-            world_obj* slot = &o;
 
             switch(it.type)
             {
             case IT_GATE:
             {
-                int frame = (it.variant & 1) ? CF_GATE_BLUE : CF_GATE_RED;
-                slot->a = make_sprite(bn::sprite_items::sled_course, frame);
-                slot->b = make_sprite(bn::sprite_items::sled_course, frame);
+                int frame = gate_golden(it) ? CF_GATE_GOLD : (it.variant & 1) ? CF_GATE_BLUE : CF_GATE_RED;
+                o.a = make_sprite(bn::sprite_items::sled_course, frame);
+                o.b = make_sprite(bn::sprite_items::sled_course, frame);
                 break;
             }
             case IT_RAMP:
-                slot->a = make_sprite(bn::sprite_items::sled_ramp, 0);
+                o.a = make_sprite(bn::sprite_items::sled_ramp, 0);
                 break;
             case IT_LOG:
-                slot->a = make_sprite(bn::sprite_items::sled_course, CF_LOG_L);
-                slot->b = make_sprite(bn::sprite_items::sled_course, CF_LOG_R);
+                o.a = make_sprite(bn::sprite_items::sled_course, CF_LOG_L);
+                o.b = make_sprite(bn::sprite_items::sled_course, CF_LOG_R);
                 break;
             case IT_FINISH:
-                slot->a = make_sprite(bn::sprite_items::sled_banner, 0);
-                slot->b = make_sprite(bn::sprite_items::sled_banner, 1);
+                o.a = make_sprite(bn::sprite_items::sled_banner, 0);
+                o.b = make_sprite(bn::sprite_items::sled_banner, 1);
                 break;
             default:
-                slot->a = make_sprite(bn::sprite_items::sled_obstacles, it.type);
+                o.a = make_sprite(bn::sprite_items::sled_obstacles, it.type);
                 // (Affine sprites flip with their matrix, not set_horizontal_flip().)
                 if(it.type != IT_SNOWMAN && it.variant)
                 {
-                    slot->a->set_affine_mat(_zoom_flipped);
+                    o.a->set_affine_mat(_zoom_flipped);
                 }
                 break;
             }
@@ -1563,16 +1417,20 @@ namespace
             _popup_timer = 50;
         }
 
-        // ----------------------------------------------------------------- the course
+        void popup_points(const char* prefix, int points)
+        {
+            bn::string<24> text(prefix);
+            text.append("+");
+            text.append(sb::to_text(points));
+            popup(text, sb::text_color::YELLOW);
+        }
+
+        // ----------------------------------------------------------------- riding
         void check_course()
         {
             if(_air > 0 && --_air == 0)
             {
-                // Landed: a burst of speed.
-                _speed += RAMP_BONUS;
-                sb::sfx(bn::sound_items::sfx_land);
-                spawn_puff(_x - 10, -1);
-                spawn_puff(_x + 10, 1);
+                land();
             }
 
             int sl = (_x - sled_box.half_w).integer();
@@ -1597,23 +1455,7 @@ namespace
                     if(! o.checked && oy <= SLED_Y + 6)
                     {
                         o.checked = true;
-
-                        if(_endless)
-                        {
-                            endless_gate(bn::abs(_x - it.x) < gate_half(it) - GATE_MARGIN);
-                        }
-                        else if(bn::abs(_x - it.x) < def().gate_half - GATE_MARGIN)
-                        {
-                            ++_gates_passed;
-                            sb::sfx(bn::sound_items::sfx_select);
-                        }
-                        else
-                        {
-                            ++_gates_missed;
-                            _penalty_frames += MISSED_GATE_PENALTY;
-                            sb::sfx(bn::sound_items::sfx_miss);
-                            popup("Missed gate! +2s", sb::text_color::RED);
-                        }
+                        gate(bn::abs(_x - it.x) < gate_half(it) - GATE_MARGIN, gate_golden(it), it.x);
                     }
                     break;
 
@@ -1624,12 +1466,7 @@ namespace
 
                         if(_air == 0 && _crash == 0 && bn::abs(_x - it.x) < RAMP_HALF)
                         {
-                            _air = AIR_FRAMES;
-                            _speed = bn::max(_speed, LAUNCH_SPEED);    // (it doesn't slow down in the air)
-                            ++_jumps;
-                            SB_EV("sled jump ", _jumps, " speed ", _speed, " at ", _travel.integer());
-                            sb::sfx(bn::sound_items::sfx_jump);
-                            popup("Big air!", sb::text_color::YELLOW);
+                            take_off();
                         }
                     }
                     break;
@@ -1670,10 +1507,92 @@ namespace
             }
         }
 
+        // A gate reached the sled: through it (between the poles) or past it.
+        void gate(bool passed, bool golden, [[maybe_unused]] int gx)
+        {
+            if(passed)
+            {
+                ++_gates_passed;
+
+                if(golden)
+                {
+                    ++_golden_passed;
+                    _bonus += GOLDEN_POINTS;
+                    sb::sfx(bn::sound_items::sfx_pp_perfect);
+                    show_fx(_x.integer(), SLED_Y - 6, 0);   // a big sparkle
+                    popup_points("Gold gate! ", GOLDEN_POINTS);
+                    SB_EV("sled golden gate ", _golden_passed, " at ", metres(), " m");
+                }
+                else
+                {
+                    _bonus += GATE_POINTS;
+                    sb::sfx(bn::sound_items::sfx_select);
+                    popup_points("", GATE_POINTS);
+                }
+            }
+            else
+            {
+                ++_gates_missed;
+                sb::sfx(bn::sound_items::sfx_miss);
+
+                if(golden)
+                {
+                    popup("Missed the gold!", sb::text_color::RED);
+                }
+            }
+        }
+
+        // Up the ramp: into the air, with a trick (never the same one twice in a row).
+        void take_off()
+        {
+            _air = AIR_FRAMES;
+            _speed = bn::max(_speed, LAUNCH_SPEED);    // (it doesn't slow down in the air)
+            ++_jumps;
+#if defined(SLED_TEST_TRICK)
+            _trick = SLED_TEST_TRICK >= 0 && SLED_TEST_TRICK < TRICK_COUNT ? SLED_TEST_TRICK : (_jumps - 1) % TRICK_COUNT;
+#else
+            _trick = sb::rand_range(0, TRICK_COUNT - 2);
+
+            if(_last_trick >= 0 && _trick >= _last_trick)
+            {
+                ++_trick;
+            }
+#endif
+            _last_trick = _trick;
+            _tricking = true;
+            _sled.set_affine_mat(_trick_mat);
+            _rider.set_affine_mat(_trick_mat);
+            SB_EV("sled jump ", _jumps, " trick ", TRICK_KEYS[_trick], " speed ", _speed, " at ", _travel.integer());
+            sb::sfx(bn::sound_items::sfx_whoosh);
+            popup(TRICK_NAMES[_trick], sb::text_color::YELLOW);
+        }
+
+        void land()
+        {
+            end_trick();
+            _speed += RAMP_BONUS;
+            _bonus += JUMP_POINTS;
+            sb::sfx(bn::sound_items::sfx_land);
+            spawn_puff(_x - 10, -1);
+            spawn_puff(_x + 10, 1);
+            popup_points("", JUMP_POINTS);
+        }
+
+        // Back to the plain zoom (landed, or the run ended).
+        void end_trick()
+        {
+            if(_tricking)
+            {
+                _tricking = false;
+                _sled.set_affine_mat(_zoom);
+                _rider.set_affine_mat(_zoom);
+            }
+        }
+
         void crash(int ox, int oy, [[maybe_unused]] int type)
         {
             ++_crash_count;
-            SB_EV("sled hit ", ITEM_NAMES[type], " speed ", _speed, " at ", _travel.integer());
+            SB_EV("sled hit ", ITEM_NAMES[type], " speed ", _speed, " at ", _travel.integer(), " crash ", _crash_count);
             sb::sfx(bn::sound_items::sfx_crash);
             _speed *= CRASH_SPEED_FACTOR;
             _vx = _x < ox ? -CRASH_BUMP : CRASH_BUMP;
@@ -1686,21 +1605,83 @@ namespace
                 spawn_puff(_x - 10 + i * 10, i - 1);
             }
 
-            if(_endless)
+            if(_crash_count >= HEARTS)
             {
-                endless_crash();
+                wipeout();
             }
         }
 
-        void finish()
+        // The run is over: the distance stops counting.
+        void end_run(bool cleared, int coast)
         {
             _finished = true;
-            _coast = FINISH_COAST_FRAMES;
+            _cleared = cleared;
+            _final_travel = _base + _travel.integer();
+            _coast = coast;
             _air = 0;
+            end_trick();
+            _popup.clear();
+            _popup_timer = 0;
+            _togo_label.clear();
+            update_hud();
+        }
+
+        void wipeout()
+        {
+            end_run(false, WIPEOUT_FRAMES);
+            _count_label.set(0, 8, "Wipeout!", sb::text_color::RED, sb::align::CENTER);
+        }
+
+        // Over the finish line: the level is cleared. The rider cheers and sparkles burst from the banner.
+        void finish()
+        {
+            end_run(true, FINISH_COAST_FRAMES);
+            _cheer = true;
             sb::sfx(bn::sound_items::sfx_record);
             show_fx(_x.integer(), SLED_Y - 4, 0);
-            update_hud();
             _count_label.set(0, 8, "Finish!", sb::text_color::YELLOW, sb::align::CENTER);
+
+            for(int i = 0; i < _sparks.size(); ++i)
+            {
+                spark& s = _sparks[i];
+                s.sprite = make_sprite(bn::sprite_items::sled_fx, i % 2);
+                s.sprite->set_z_order(Z_FX);
+                s.x = -50 + i * 20;
+                s.y = SLED_Y + 6;
+                s.dx = bn::fixed(i * 2 - 5) / 8;
+                s.dy = -bn::fixed(3) / 2 - bn::fixed(i % 3) / 4;
+                s.age = 0;
+                s.sprite->set_position(draw_x(s.x), draw_y(s.y));
+            }
+
+#if defined(SB_DEV) && defined(SLED_TEST_FINISH)
+            SB_SHOT("sled_finish");
+#endif
+        }
+
+        void update_sparks()
+        {
+            for(spark& s : _sparks)
+            {
+                if(! s.sprite)
+                {
+                    continue;
+                }
+
+                ++s.age;
+
+                if(s.age >= 56)
+                {
+                    s.sprite.reset();
+                    continue;
+                }
+
+                s.x += s.dx;
+                s.y += s.dy;
+                s.dy += bn::fixed(1) / 16;      // they fall back down
+                s.sprite->set_position(draw_x(s.x), draw_y(s.y));
+                s.sprite->set_tiles(bn::sprite_items::sled_fx.tiles_item(), (s.age / 6) % 2);
+            }
         }
 
         void show_fx(int x, int y, int frame)
@@ -1740,131 +1721,23 @@ namespace
             }
         }
 
-        // ---------------------------------------------------------------- the ghost
-        void load_ghost()
+        // ------------------------------------------------------------------- the hill
+        // The hill is laid out a section at a time, HILL_AHEAD pixels ahead of the sled, from the run's own random
+        // numbers (_gen), so every ride is different. Each section has a safe line from where the last one ended
+        // (_gen_x) and keeps its obstacles off it. Sections get tighter with the tier: a level's goes from
+        // tier_first to tier_last on the way down, Endless's goes up every ENDLESS_TIER_EVERY pixels. A level ends
+        // with finish_section(): a short run-in and the finish line at exactly the level's length.
+
+        int tier_at(int d) const
         {
-            ghost_run& g = *_ghost;
-            bn::sram::read_offset(g, GHOST_SRAM_OFFSET + _course * GHOST_SRAM_STRIDE);
-            bool ok = g.course == _course && g.count > 1 && g.count <= GHOST_MAX && g.checksum == ghost_checksum(g);
-
-            for(int i = 0; i < 8 && ok; ++i)
+            if(_endless)
             {
-                ok = g.tag[i] == GHOST_TAG[i];
+                return bn::min((_base + d) / ENDLESS_TIER_EVERY, TIER_MAX);
             }
 
-            if(! ok || g.character < 0 || g.character >= sb::character_count)
-            {
-                g.count = 0;
-            }
-
-            _ghost_rider.reset();
-            _ghost_sled.set_visible(false);
-
-            if(g.count > 0)
-            {
-                _ghost_rider = sb::character_sprite(g.character).create_sprite(0, 200, sb::FRAME_SIT);
-                _ghost_rider->set_bg_priority(SPRITE_PRIORITY);
-                _ghost_rider->set_affine_mat(_zoom);
-                _ghost_rider->set_z_order(Z_BEHIND);
-                _ghost_rider->set_blending_enabled(true);
-                _ghost_rider->set_visible(false);
-                bn::blending::set_transparency_alpha(GHOST_ALPHA);
-            }
-        }
-
-        void record_ghost()
-        {
-            ghost_run& g = *_recording;
-
-            if(_time_frames % GHOST_EVERY != 0 || g.count >= GHOST_MAX)
-            {
-                return;
-            }
-
-            g.x[g.count] = static_cast<signed char>(_x.round_integer());
-            g.d[g.count] = static_cast<unsigned short>(bn::min(_travel.integer(), 65535));
-            ++g.count;
-        }
-
-        // The ghost sled where your best run was at this moment of the race (between two samples).
-        void place_ghost()
-        {
-            const ghost_run& g = *_ghost;
-
-            if(g.count == 0 || ! _ghost_rider)
-            {
-                return;
-            }
-
-            int k = _time_frames / GHOST_EVERY;
-            int frac = _time_frames % GHOST_EVERY;
-            bn::fixed gx, gd;
-            int lean = 0;
-
-            if(k + 1 < g.count)
-            {
-                gx = bn::fixed(g.x[k]) + bn::fixed(g.x[k + 1] - g.x[k]) * frac / GHOST_EVERY;
-                gd = bn::fixed(g.d[k]) + bn::fixed(g.d[k + 1] - g.d[k]) * frac / GHOST_EVERY;
-                lean = g.x[k + 1] - g.x[k];
-            }
-            else
-            {
-                gx = g.x[g.count - 1];      // the ghost has finished: it waits at the finish line
-                gd = g.d[g.count - 1];
-            }
-
-            bn::fixed gy = bn::fixed(SLED_Y) + (gd - _travel);
-            bool visible = gy > DESPAWN_Y && gy < SLED_Y + SPAWN_AHEAD;
-            _ghost_sled.set_visible(visible);
-            _ghost_rider->set_visible(visible);
-
-            if(visible)
-            {
-                int frame = lean < -2 ? 1 : lean > 2 ? 2 : 0;   // samples are 4 frames apart: > 0.6 px/frame
-                _ghost_sled.set_tiles(bn::sprite_items::sled_sled.tiles_item(), frame);
-                _ghost_sled.set_position(draw_x(gx), draw_y(gy));
-                _ghost_rider->set_position(draw_x(gx + (frame == 1 ? -1 : frame == 2 ? 1 : 0)),
-                                           draw_y(gy + RIDER_DY));
-            }
-        }
-
-        // ------------------------------------------------------------- Endless mode
-        // The hill is laid out a section at a time, ENDLESS_AHEAD pixels ahead of the sled, from the run's own
-        // random numbers (_gen). Each section has a safe line from where the last one ended (_gen_x) and keeps
-        // its obstacles off it. Sections get tighter with the tier (every ENDLESS_TIER_EVERY pixels).
-
-        const endless_pace& pace() const
-        {
-            return ENDLESS_PACES[_pace];
-        }
-
-        int tier() const
-        {
-            return bn::min((_base + _gen_d) / ENDLESS_TIER_EVERY, ENDLESS_TIER_MAX);
-        }
-
-        // Once a frame while riding: speed-ups, new sections, moving distances back.
-        void endless_update()
-        {
-            if(_base + _travel.integer() >= _next_speedup)
-            {
-                _next_speedup += pace().every;
-
-                if(_cruise < pace().top)
-                {
-                    _cruise = bn::min(pace().top, _cruise + pace().step);
-                    popup("Faster!", sb::text_color::YELLOW);
-                    sb::sfx(bn::sound_items::sfx_go);
-                    SB_EV("sled faster ", _cruise, " at ", endless_metres(), " m");
-                }
-            }
-
-            endless_generate();
-
-            if(_travel.integer() > 2 * ENDLESS_REBASE)
-            {
-                endless_rebase(ENDLESS_REBASE);
-            }
+            const level_def& def = LEVELS[_level];
+            int span = def.tier_last - def.tier_first + 1;
+            return bn::min(def.tier_first + span * bn::max(0, d) / def.length, def.tier_last);
         }
 
         void endless_rebase(int by)
@@ -1890,9 +1763,9 @@ namespace
             }
         }
 
-        void endless_generate()
+        void hill_generate()
         {
-            while(_gen_d - _travel.integer() < ENDLESS_AHEAD)
+            while(! _gen_done && _gen_d - _travel.integer() < HILL_AHEAD)
             {
                 // The items already on screen are copies (world_obj::it): drop them from the list.
                 if(_next_item > 0)
@@ -1901,8 +1774,14 @@ namespace
                     _next_item = 0;
                 }
 
+                if(! _endless && _gen_d >= _finish_d - 600)
+                {
+                    finish_section();
+                    break;
+                }
+
                 int first = _items.size();
-                endless_section();
+                hill_section();
 
                 // Sort the new section by distance (the sections follow each other, so the list stays sorted).
                 for(int i = first + 1; i < _items.size(); ++i)
@@ -1918,19 +1797,38 @@ namespace
 
                     _items[j + 1] = key;
                 }
+
+                // A level: a section that runs into the last 300 px is cut short there (its last items dropped),
+                // and the run-in to the finish line follows.
+                if(! _endless && _gen_d > _finish_d - 300)
+                {
+                    int cut = _finish_d - 300;
+
+                    while(_items.size() > first && _items.back().d >= cut)
+                    {
+                        _gates_made -= _items.back().type == IT_GATE;
+                        _items.pop_back();
+                    }
+
+                    _gen_x = bn::clamp(_line.at(cut), -60, 60);
+                    _gen_d = cut;
+                }
             }
         }
 
-        void endless_add(int d, int x, int type, int variant)
+        void add_item(int d, int x, int type, int variant)
         {
-            BN_ASSERT(! _items.full(), "Sled Endless has more than MAX_ITEMS items ahead");
+            BN_ASSERT(! _items.full(), "Sled has more than MAX_ITEMS items ahead");
             _items.push_back({ d, short(x), char(type), char(variant) });
         }
 
-        void endless_gate_item(int d, int x, int half)
+        // A gate: every GOLDEN_EVERY-th one is golden.
+        void gate_item(int d, int x, int half)
         {
-            endless_add(d, x, IT_GATE, (_total_gates % 2) | (half << 1));
-            ++_total_gates;
+            BN_ASSERT(half > 0 && half < 64, "Sled gate half width ", half);
+            ++_gates_made;
+            bool golden = _gates_made % GOLDEN_EVERY == 0;
+            add_item(d, x, IT_GATE, (half << 2) | (golden ? 2 : 0) | (_gates_made % 2));
         }
 
         int pick_obstacle(bool forest)
@@ -1946,9 +1844,9 @@ namespace
                    IT_SNOWMAN;
         }
 
-        // One obstacle between d0 and d1, at least `clear` (plus its own half width) from the safe line, away
-        // from the gates' rows (no gate pole hidden in a tree). False if there was no room in 10 tries.
-        bool endless_scatter(const safe_line& line, int d0, int d1, int clear, bool forest)
+        // One obstacle between d0 and d1, at least `clear` (plus its own half width) from the safe line. False if
+        // there was no room in 10 tries.
+        bool scatter(const safe_line& line, int d0, int d1, int clear, bool forest)
         {
             if(d1 <= d0)
             {
@@ -1968,7 +1866,7 @@ namespace
                     continue;
                 }
 
-                endless_add(od, ox, type, _gen.range(0, 1));
+                add_item(od, ox, type, _gen.range(0, 1));
                 return true;
             }
 
@@ -1976,11 +1874,11 @@ namespace
         }
 
         // Lays out the next section from (_gen_d, _gen_x) and moves them to its end.
-        void endless_section()
+        void hill_section()
         {
-            int t = tier();
+            int t = tier_at(_gen_d);
             int clear = 30 - t;                 // snow kept free either side of the safe line (to the obstacle)
-            int half = 30 - t;                  // gate half width: 30 .. 24 (the courses: Easy 29, Hard 20)
+            int half = 30 - t;                  // gate half width: 30 .. 24
             int d0 = _gen_d;
             int x0 = _gen_x;
             int type = SEC_OPEN;
@@ -1996,6 +1894,10 @@ namespace
                 }
                 while(type == _last_section || (type == SEC_FOREST && t < 1) || (type == SEC_CHUTE && t < 2));
             }
+
+#ifdef SLED_TEST_TRICK
+            type = SEC_JUMP;                    // test builds: a ramp straight ahead, again and again
+#endif
 
             safe_line line;
             line.add(d0, x0);
@@ -2015,19 +1917,19 @@ namespace
                 for(int g = 1; g <= gates; ++g)
                 {
                     int gd = d0 + len * g / (gates + 1);
-                    endless_gate_item(gd, line.at(gd), half + 4);
+                    gate_item(gd, line.at(gd), half + 4);
                 }
 
                 for(int i = 1 + t / 2; i > 0; --i)
                 {
-                    endless_scatter(line, d0 + 50, end - 30, clear + 8, false);
+                    scatter(line, d0 + 50, end - 30, clear + 8, false);
                 }
                 break;
             }
 
             case SEC_SLALOM:
             {
-                // Gates swinging left and right, like the courses, obstacles in between off the line.
+                // Gates swinging left and right, obstacles in between off the line.
                 int gates = bn::min(6, _gen.range(3, 4 + t / 3));
                 int side = x0 > 0 ? -1 : 1;
                 int gx = side * _gen.range(22 + 2 * t, 44 + 3 * t);
@@ -2036,7 +1938,7 @@ namespace
                 for(int g = 0; g < gates; ++g)
                 {
                     line.add(d, gx);
-                    endless_gate_item(d, gx, half);
+                    gate_item(d, gx, half);
 
                     if(g + 1 < gates)
                     {
@@ -2052,7 +1954,7 @@ namespace
 
                         for(int i = 0; i < count; ++i)
                         {
-                            endless_scatter(stretch, d + 50, nd - 50, clear, false);
+                            scatter(stretch, d + 50, nd - 50, clear, false);
                         }
 
                         d = nd;
@@ -2070,33 +1972,36 @@ namespace
                 // A ramp on the line with a log right after it (two logs side by side from tier 2: go round
                 // the long way or jump), then a gate where you land.
                 int rx = bn::clamp(reach(x0, _gen.range(-45, 45), 140, 35), -50, 50);
+#ifdef SLED_TEST_TRICK
+                rx = 0;                         // straight ahead of a sled that isn't steered
+#endif
                 int rd = d0 + bn::max(140, bn::abs(rx - x0) * 3);
                 int ld = rd + LOG_AFTER_RAMP;
                 line.add(rd, rx);
-                endless_add(rd, rx, IT_RAMP, 0);
+                add_item(rd, rx, IT_RAMP, 0);
 
                 if(t >= 2)
                 {
-                    endless_add(ld, rx - 29, IT_LOG, 0);
-                    endless_add(ld, rx + 29, IT_LOG, 0);
+                    add_item(ld, rx - 29, IT_LOG, 0);
+                    add_item(ld, rx + 29, IT_LOG, 0);
                 }
                 else
                 {
-                    endless_add(ld, rx, IT_LOG, 0);
+                    add_item(ld, rx, IT_LOG, 0);
                 }
 
                 // Flying at the top speed covers AIR_FRAMES x 4.4 = 185 px: the gate is past that.
                 int gd = rd + _gen.range(200, 230);
                 int gx = bn::clamp(rx + _gen.range(-24, 24), -60, 60);
                 line.add(gd, gx);
-                endless_gate_item(gd, gx, half);
+                gate_item(gd, gx, half);
                 end = gd + 60;
                 line.add(end, gx);
 
                 // Something off to the side on the way in.
                 if(t >= 1)
                 {
-                    endless_scatter(line, d0 + 30, rd - 40, clear + 8, false);
+                    scatter(line, d0 + 30, rd - 40, clear + 8, false);
                 }
                 break;
             }
@@ -2121,7 +2026,7 @@ namespace
 
                 if(gate_d > 0)
                 {
-                    endless_gate_item(gate_d, line.at(gate_d), half);
+                    gate_item(gate_d, line.at(gate_d), half);
                 }
 
                 int per_row = bn::min(3, 2 + t / 4);
@@ -2135,7 +2040,7 @@ namespace
 
                     for(int i = 0; i < per_row; ++i)
                     {
-                        endless_scatter(line, row, row + 8, clear, true);
+                        scatter(line, row, row + 8, clear, true);
                     }
                 }
                 break;
@@ -2144,7 +2049,7 @@ namespace
             case SEC_CHUTE:
             default:
             {
-                // A corridor between two lines of trees, with gates inside it: stay in for a streak.
+                // A corridor between two lines of trees, with gates inside it.
                 int len = _gen.range(400, 540);
                 int wall = 34 - t;              // the trees' inner edges: wall - 7 from the line
                 end = d0 + len;
@@ -2166,8 +2071,8 @@ namespace
                 for(int rd = wall_from; rd < end - 20; rd += 46, ++row)
                 {
                     int lx = line.at(rd);
-                    endless_add(rd, lx - wall - 7, row % 3 == 0 ? IT_SNOWY_PINE : IT_PINE, 0);
-                    endless_add(rd, lx + wall + 7, row % 3 == 1 ? IT_SNOWY_PINE : IT_PINE, 1);
+                    add_item(rd, lx - wall - 7, row % 3 == 0 ? IT_SNOWY_PINE : IT_PINE, 0);
+                    add_item(rd, lx + wall + 7, row % 3 == 1 ? IT_SNOWY_PINE : IT_PINE, 1);
 
                     // Now and then a tree outside, so the outside isn't a free run.
                     if(row % 2 == 1)
@@ -2177,7 +2082,7 @@ namespace
 
                         if(ox > -84 && ox < 84)
                         {
-                            endless_add(rd + 23, ox, pick_obstacle(true), _gen.range(0, 1));
+                            add_item(rd + 23, ox, pick_obstacle(true), _gen.range(0, 1));
                         }
                     }
 
@@ -2185,7 +2090,7 @@ namespace
                     if(row % 3 == 1)
                     {
                         int gd = rd + 23;
-                        endless_gate_item(gd, line.at(gd), wall - 8);
+                        gate_item(gd, line.at(gd), wall - 8);
                     }
                 }
                 break;
@@ -2194,134 +2099,61 @@ namespace
 
             _gen_d = end;
             _gen_x = line.at(end);
+            _line = line;
             _last_section = type;
             ++_sections;
             SB_EV("sled section ", SECTION_NAMES[type], " at ", (_base + d0) / PX_PER_METRE, " m tier ", t);
         }
 
-        void endless_gate(bool passed)
+        // A level's last stretch, from (_gen_d, _gen_x) (300-600 px before the finish): wide gates swinging left
+        // and right, a few obstacles off the line, the last 160 px clear, the finish banner at exactly the level's
+        // length, then open snow.
+        void finish_section()
         {
-            if(passed)
-            {
-                ++_gates_passed;
-                ++_streak;
-                _best_streak = bn::max(_best_streak, _streak);
-                int multiplier = _streak;       // no cap (Adam): the longer the streak, the more each gate is worth
-                int points = GATE_POINTS * multiplier;
-                _gate_bonus += points;
-                sb::sfx(multiplier > 1 ? bn::sound_items::sfx_point : bn::sound_items::sfx_select);
-                bn::string<16> text("+");
-                text.append(sb::to_text(points));
-                popup(text, sb::text_color::YELLOW);
-            }
-            else
-            {
-                ++_gates_missed;
-                sb::sfx(bn::sound_items::sfx_miss);
+            int t = tier_at(_gen_d);
+            int clear = 30 - t;
+            int half = 30 - t;
+            int d = _gen_d;
+            int x = _gen_x;
+            int last = _finish_d - 160;
+            int side = x > 0 ? -1 : 1;
 
-                if(_streak > 1)
+            while(last - d >= 200)
+            {
+                int dd = _gen.range(160, 220);
+                int nd = d + dd;
+                int nx = reach(x, side * _gen.range(14, 34), dd, 35);
+                gate_item(nd, nx, half + 4);
+
+                safe_line stretch;
+                stretch.add(d, x);
+                stretch.add(nd, nx);
+
+                for(int i = t / 3 + _gen.range(0, 1); i > 0; --i)
                 {
-                    popup("Streak lost", sb::text_color::RED);
+                    scatter(stretch, d + 50, nd - 40, clear + 4, false);
                 }
 
-                _streak = 0;
-            }
-        }
-
-        void endless_crash()
-        {
-            ++_crashes;
-            _streak = 0;
-            SB_EV("sled crash ", _crashes, " at ", endless_metres(), " m");
-
-            if(_crashes >= ENDLESS_CRASHES)
-            {
-                _finished = true;
-                _coast = ENDLESS_WIPEOUT_FRAMES;
-                _air = 0;
-                _popup.clear();
-                _popup_timer = 0;
-                endless_hud();
-                _count_label.set(0, 8, "Wipeout!", sb::text_color::RED, sb::align::CENTER);
-            }
-        }
-
-        // Score (top left), crashes left as hearts (top right), the streak (top middle).
-        void endless_hud()
-        {
-            int score = endless_score();
-
-            if(score != _shown_score)
-            {
-                _shown_score = score;
-                bn::string<24> text("Score ");
-                text.append(sb::to_text(score));
-                _time_label.set(-114, -71, text, sb::text_color::WHITE);
+                d = nd;
+                x = nx;
+                side = -side;
             }
 
-            int lives = ENDLESS_CRASHES - _crashes;
-
-            if(lives != _shown_lives)
-            {
-                _shown_lives = lives;
-                bn::string<8> hearts;
-
-                for(int i = 0; i < lives; ++i)
-                {
-                    hearts.append("@");
-                }
-
-                if(hearts.empty())
-                {
-                    _gates_label.clear();
-                }
-                else
-                {
-                    _gates_label.set(114, -71, hearts, sb::text_color::RED, sb::align::RIGHT);
-                }
-            }
-
-            int streak = _streak;
-
-            if(streak != _shown_streak)
-            {
-                bool was_shown = _shown_streak > 1;
-                _shown_streak = streak;
-
-                if(streak > 1)
-                {
-                    // In its own box at the right edge, under the hearts: over the edge trees, where gates and the
-                    // sled never go (the sled reaches screen x 200 at most), so nothing scrolls across it.
-                    if(! was_shown)
-                    {
-                        sb::panel(STREAK_BOX_X, STREAK_BOX_Y, STREAK_BOX_W, 3);
-                    }
-
-                    bn::string<12> text("x");
-                    text.append(sb::to_text(streak));
-                    _streak_label.set(STREAK_BOX_X * 8 + STREAK_BOX_W * 4 - 120, STREAK_BOX_Y * 8 + 12 - 80, text,
-                                      sb::text_color::RED, sb::align::CENTER);
-                }
-                else
-                {
-                    _streak_label.clear();
-
-                    if(was_shown)
-                    {
-                        sb::panel_clear();      // (the only box while riding)
-                    }
-                }
-            }
+            add_item(_finish_d, 0, IT_FINISH, 0);
+            _gen_d = _finish_d + 400;
+            _gen_x = 0;
+            _gen_done = true;
+            SB_EV("sled section finish at ", _finish_d / PX_PER_METRE, " m tier ", t);
         }
 
 #ifdef SLED_AUTOPILOT
-        // Test builds only: where the Endless autopilot wants to be. It tries x positions across the hill and
-        // picks the one with the fewest obstacles in the next `look` pixels, near the next gate or ramp.
-        // SLED_AUTOPILOT=1 (weak: looks 80 px ahead, ignores gates), 2 (average), 3 (strong: looks further,
-        // chases gates).
-        int endless_autopilot_target() const
+        // Test builds only: where the autopilot wants to be. It tries x positions across the hill and picks the
+        // one with the fewest obstacles in the next `look` pixels, near the next gate or ramp.
+        // SLED_AUTOPILOT=1 (weak: looks 80 px ahead, ignores gates, reacts 14 frames late), 2 (average, 9 frames),
+        // 3 (strong: looks further, chases gates, 5 frames). SLED_BOT_LAG=<frames> sets the lag for any skill.
+        int autopilot_target() const
         {
-            constexpr int skill = SLED_AUTOPILOT + 0 < 1 ? 2 : SLED_AUTOPILOT + 0 > 3 ? 3 : SLED_AUTOPILOT + 0;
+            constexpr int skill = BOT_SKILL;
             constexpr int look = skill == 1 ? 80 : skill == 2 ? 120 : 160;
             constexpr int gate_weight = skill == 1 ? 0 : skill == 2 ? 1 : 3;
             int travel = _travel.integer();
@@ -2408,7 +2240,9 @@ namespace
         void place_sled()
         {
             int frame = 0;
-            int rider_dx = 0;
+            bn::fixed rider_dx = 0;
+            bn::fixed rider_dy = RIDER_DY;
+            bool cheer = _cheer;
 
             if(_vx < -LEAN_THRESHOLD)
             {
@@ -2421,13 +2255,21 @@ namespace
                 rider_dx = 1;
             }
 
-            // Flying: up in an arc, with the shadow staying on the snow.
+            // Flying: up in an arc, with the shadow staying on the snow, doing a trick.
             int lift = 0;
 
             if(_air > 0)
             {
                 int t = AIR_FRAMES - _air;
                 lift = AIR_HEIGHT * 4 * t * _air / (AIR_FRAMES * AIR_FRAMES);
+                frame = 0;
+                trick_pose(_trick_mat, _trick, t, rider_dx, rider_dy, cheer);
+#if defined(SB_DEV) && defined(SLED_TEST_TRICK)
+                if(t == AIR_FRAMES / 2)
+                {
+                    BN_LOG("SHOT sled_trick_", TRICK_KEYS[_trick]);
+                }
+#endif
             }
 
             _shadow.set_visible(_air > 0);
@@ -2436,43 +2278,79 @@ namespace
             int rattle = (_speed > 2 && _air == 0 && (_frames / 3) % 2 == 0) ? 1 : 0;
             _sled.set_tiles(bn::sprite_items::sled_sled.tiles_item(), frame);
             _sled.set_position(draw_x(_x), draw_y(SLED_Y + rattle - lift));
-            _rider.set_position(draw_x(_x + rider_dx), draw_y(SLED_Y + RIDER_DY + rattle - lift));
+            _rider.set_position(draw_x(_x + rider_dx), draw_y(SLED_Y + rider_dy + rattle - lift));
             _sled.set_z_order(Z_SLED);
             _rider.set_z_order(Z_RIDER);
+
+            int rider_frame = cheer ? sb::FRAME_CHEER : sb::FRAME_SIT;
+
+            if(rider_frame != _rider_frame)
+            {
+                _rider_frame = rider_frame;
+                _rider.set_tiles(sb::character_sprite(sb::player_character()).tiles_item(), rider_frame);
+            }
 
             bool visible = _crash == 0 || (_crash / 4) % 2 == 0;
             _sled.set_visible(visible);
             _rider.set_visible(visible);
         }
 
+        // Score (top left), hearts (top right), and on a level how far the finish line is (under the hearts).
         void update_hud()
         {
-            if(_endless)
+            int value = score();
+
+            if(value != _shown_score)
             {
-                endless_hud();
-                return;
+                _shown_score = value;
+                bn::string<24> text("Score ");
+                text.append(sb::to_text(value));
+                _score_label.set(-114, -71, text, sb::text_color::WHITE);
             }
 
-            int tenths = frames_to_hundredths(_time_frames + _penalty_frames) / 10;
+            int lives = bn::max(0, HEARTS - _crash_count);
 
-            if(tenths != _shown_tenths)
+            if(lives != _shown_lives)
             {
-                _shown_tenths = tenths;
-                bn::string<24> text("Time ");
-                text.append(time_text(tenths * 10));
-                _time_label.set(-114, -71, text, sb::text_color::WHITE);
+                _shown_lives = lives;
+                bn::string<8> hearts;
+
+                for(int i = 0; i < lives; ++i)
+                {
+                    hearts.append("@");
+                }
+
+                if(hearts.empty())
+                {
+                    _hearts_label.clear();
+                }
+                else
+                {
+                    _hearts_label.set(114, -71, hearts, sb::text_color::RED, sb::align::RIGHT);
+                }
             }
 
-            int done = _gates_passed + _gates_missed;
-
-            if(done != _shown_gates)
+            if(! _endless && ! _finished)
             {
-                _shown_gates = done;
-                bn::string<24> text("Gates ");
-                text.append(sb::to_text(_gates_passed));
-                text.append("/");
-                text.append(sb::to_text(_total_gates));
-                _gates_label.set(114, -71, text, sb::text_color::WHITE, sb::align::RIGHT);
+                // In steps of 10 m (a label costs a little to redraw).
+                int togo = bn::max(0, _finish_d - (_final_travel >= 0 ? _final_travel : _travel.integer()));
+                togo = (togo / PX_PER_METRE + 9) / 10 * 10;
+
+                if(togo != _shown_togo)
+                {
+                    _shown_togo = togo;
+
+                    if(togo == 0)
+                    {
+                        _togo_label.clear();
+                    }
+                    else
+                    {
+                        bn::string<24> text(sb::to_text(togo));
+                        text.append(" m to go");
+                        _togo_label.set(114, -59, text, sb::text_color::WHITE, sb::align::RIGHT);
+                    }
+                }
             }
         }
     };
@@ -2480,38 +2358,33 @@ namespace
     // =============================================================================================
     // How to play: the controls pages (sb_controls.h), the first time and under "How to play" in the pause
     // menu, followed by the shared next-ornament card. The Miyoo's screen shows a piece of the hill with your
-    // sled acting out each page. Keep these in step with the game (TEXT IN SYNC): the brake is Time Trial only,
-    // Endless has no brake and an endless streak, a ramp always clears its log.
+    // sled acting out each page. Worded like Jingle Flap and Ping Pong (decision 0018). Keep these in step with
+    // the game (TEXT IN SYNC): GATE_POINTS, GOLDEN_POINTS, GOLDEN_EVERY, JUMP_POINTS, HEARTS, no brake.
     // =============================================================================================
-    constexpr sb::controls_label STEER_LABELS[] = {
-        { sb::KEY_DPAD, "", "Steer" }, { 0, "", "You slide a bit:" }, { 0, "", "steer early!" },
-    };
-    constexpr sb::controls_label BRAKE_LABELS[] = {
-        { sb::KEY_B, "B", "Hold: brake" }, { 0, "", "and turn sharper" },
+    constexpr sb::controls_label GATES_LABELS[] = {
+        { sb::KEY_DPAD, "", "Steer" }, { 0, "Gate", "+20" }, { 0, "Gold gate", "+100" },
     };
     constexpr sb::controls_label JUMP_LABELS[] = {
-        { sb::KEY_DPAD, "", "Aim for a ramp" }, { 0, "", "to fly over" }, { 0, "", "the log" },
+        { sb::KEY_DPAD, "", "Ramp" }, { 0, "", "jump the log" },
     };
-    constexpr sb::controls_label ENDLESS_LABELS[] = {
-        { sb::KEY_DPAD, "", "Steer" }, { sb::KEY_B, "B", "No brake!" },
+    constexpr sb::controls_label HEARTS_LABELS[] = {
+        { sb::KEY_DPAD, "", "Dodge" }, { 0, "Crash", "lose a @" },
     };
     constexpr sb::controls_label PAUSE_LABELS[] = {
         { sb::KEY_START, "Start", "Pause" }, { 0, "", "How to play" },
     };
     constexpr sb::controls_page CONTROLS_PAGES[] = {
-        { "Steer", STEER_LABELS, "Ride between the two flags of every gate. Time Trial: a miss adds 2 s.",
-          sb::KEY_DPAD },
-        { "Brake", BRAKE_LABELS, "Time Trial only. In Endless, B does nothing!", sb::KEY_B },
-        { "Jump", JUMP_LABELS, "Trees, rocks, snowmen and logs: crash! You slow right down.", sb::KEY_DPAD },
-        { "Endless", ENDLESS_LABELS, "A new hill every ride, faster and faster. 3 crashes: out! Gates in a row: "
-          "x2, x3, x4... no limit!", sb::KEY_DPAD },
-        { "Pause", PAUSE_LABELS, "Time Trial: beat your best time, then race your ghost!", sb::KEY_START },
+        { "Gates", GATES_LABELS, "Every 10th gate is gold.", sb::KEY_DPAD },
+        { "Jump", JUMP_LABELS, "Every jump is a trick: +50!", sb::KEY_DPAD },
+        { "Hearts", HEARTS_LABELS, "Reach the finish before your hearts run out!", sb::KEY_DPAD },
+        { "Pause", PAUSE_LABELS, "Endless: no finish line, faster and faster.", sb::KEY_START },
     };
-    enum controls_page_index { PAGE_STEER, PAGE_BRAKE, PAGE_JUMP, PAGE_ENDLESS, PAGE_PAUSE };
+    enum controls_page_index { PAGE_GATES, PAGE_JUMP, PAGE_HEARTS, PAGE_PAUSE };
 
     // The pages' animation. It hides the game's sprites (sled_game::hide_scene()) and rides a little demo of its
-    // own through the Miyoo's screen: the hill background scrolled into it, and its own sled, gates, ramp, log
-    // and tree at the game's zoom, using the game's (BG priority, z) pairs (Butano has 16 sort layers in all).
+    // own through the Miyoo's screen: the hill background scrolled into it, and its own sled, gates, ramp, log,
+    // tree, rock and finish banner at the game's zoom, using the game's (BG priority, z) pairs (Butano has 16
+    // sort layers in all).
     class sled_controls : public sb::controls_animation
     {
 
@@ -2525,10 +2398,14 @@ namespace
         {
             _game.hide_scene();
             const bn::sprite_affine_mat_ptr& zoom = _game.zoom();
+            _trick_mat = bn::sprite_affine_mat_ptr::create();
+            _trick_mat->set_scale(ZOOM);
             _sled = make(bn::sprite_items::sled_sled, 0, zoom);
             _rider = sb::character_sprite(sb::player_character()).create_sprite(0, 0, sb::FRAME_SIT);
             _rider->set_bg_priority(SPRITE_PRIORITY);
             _rider->set_affine_mat(zoom);
+            _rider->set_visible(false);
+            _rider_frame = sb::FRAME_SIT;
             _shadow = make(bn::sprite_items::sled_course, CF_SHADOW, zoom);
 
             for(int i = 0; i < GATES; ++i)
@@ -2542,6 +2419,10 @@ namespace
             _log_l = make(bn::sprite_items::sled_course, CF_LOG_L, zoom);
             _log_r = make(bn::sprite_items::sled_course, CF_LOG_R, zoom);
             _tree = make(bn::sprite_items::sled_obstacles, IT_SNOWY_PINE, zoom);
+            _rock = make(bn::sprite_items::sled_obstacles, IT_ROCK, zoom);
+            _banner_l = make(bn::sprite_items::sled_banner, 0, zoom);
+            _banner_r = make(bn::sprite_items::sled_banner, 1, zoom);
+            _fx = make(bn::sprite_items::sled_fx, 0, zoom);
 
             for(int i = 0; i < 2; ++i)
             {
@@ -2549,6 +2430,7 @@ namespace
             }
 
             _page = -1;
+            _loops = 0;
         }
 
         sb::controls_state frame(int page, int t) override
@@ -2557,7 +2439,10 @@ namespace
             {
                 _page = page;
                 _note.clear();
+                _hearts.clear();
+                _shown_hearts = -1;
                 _note_timer = 0;
+                _loops = 0;
                 restart();
             }
 
@@ -2570,17 +2455,14 @@ namespace
 
             switch(page)
             {
-            case PAGE_STEER:
-                state = steer_page(t);
-                break;
-            case PAGE_BRAKE:
-                state = brake_page(t);
+            case PAGE_GATES:
+                state = gates_page(t);
                 break;
             case PAGE_JUMP:
                 state = jump_page(t);
                 break;
-            case PAGE_ENDLESS:
-                state = endless_page(t);
+            case PAGE_HEARTS:
+                state = hearts_page(t);
                 break;
             default:
                 state = pause_page(t);
@@ -2605,8 +2487,15 @@ namespace
             _log_l.reset();
             _log_r.reset();
             _tree.reset();
+            _rock.reset();
+            _banner_l.reset();
+            _banner_r.reset();
+            _fx.reset();
             _puffs.clear();
+            _trick_mat.reset();
             _note.clear();
+            _hearts.clear();
+            _shown_hearts = -1;
             _note_timer = 0;
             _game.show_scene();
         }
@@ -2615,20 +2504,29 @@ namespace
         static constexpr int GATES = 2;
         static constexpr int SLED_LY = 13;      // the sled's height in the Miyoo's screen (0..56 down)
         static constexpr int MID_LX = sb::CONTROLS_SCREEN_W / 2;
+        static constexpr bn::fixed DEMO_SPEED = 2;
 
         sled_game& _game;
-        bn::optional<bn::sprite_ptr> _sled, _rider, _shadow, _ramp, _log_l, _log_r, _tree;
+        bn::optional<bn::sprite_affine_mat_ptr> _trick_mat;
+        bn::optional<bn::sprite_ptr> _sled, _rider, _shadow, _ramp, _log_l, _log_r, _tree, _rock, _banner_l, _banner_r,
+                                     _fx;
         bn::vector<bn::sprite_ptr, GATES * 2> _flags;
         bn::vector<bn::sprite_ptr, 2> _puffs;
-        sb::label _note;            // "+20", "Paused"
+        sb::label _note;            // "+20", "Spin!", "Paused"
+        sb::label _hearts;          // the hearts page: "@@@"
         int _note_timer = 0;
         int _page = -1;
+        int _loops = 0;             // how many times this page's demo has started again
+        int _rider_frame = sb::FRAME_SIT;
+        int _shown_hearts = -1;
 
         // The demo ride: course coordinates, like the game.
         bn::fixed _x, _vx, _travel, _speed;
         int _air = 0;
-        int _gate_index = 0;
-        int _streak = 0;
+        int _trick = 0;
+        int _crash = 0;
+        int _step = 0;              // how far the page's little story has got
+        bool _cheer = false;
 
         static bn::sprite_ptr make(const bn::sprite_item& item, int frame, const bn::sprite_affine_mat_ptr& zoom)
         {
@@ -2639,10 +2537,11 @@ namespace
             return sprite;
         }
 
-        bn::vector<bn::sprite_ptr*, 16> all()
+        bn::vector<bn::sprite_ptr*, 20> all()
         {
-            bn::vector<bn::sprite_ptr*, 16> list;
-            bn::optional<bn::sprite_ptr>* singles[] = { &_sled, &_rider, &_shadow, &_ramp, &_log_l, &_log_r, &_tree };
+            bn::vector<bn::sprite_ptr*, 20> list;
+            bn::optional<bn::sprite_ptr>* singles[] = { &_sled, &_rider, &_shadow, &_ramp, &_log_l, &_log_r, &_tree,
+                                                        &_rock, &_banner_l, &_banner_r, &_fx };
 
             for(bn::optional<bn::sprite_ptr>* s : singles)
             {
@@ -2670,10 +2569,23 @@ namespace
             _x = 0;
             _vx = 0;
             _travel = 0;
-            _speed = 2;
+            _speed = DEMO_SPEED;
             _air = 0;
-            _gate_index = 0;
-            _streak = 0;
+            _crash = 0;
+            _step = 0;
+            _cheer = false;
+            set_flying(false);
+        }
+
+        // The sled and rider use the trick's matrix while flying.
+        void set_flying(bool flying)
+        {
+            if(_sled && _trick_mat)
+            {
+                const bn::sprite_affine_mat_ptr& mat = flying ? *_trick_mat : _game.zoom();
+                _sled->set_affine_mat(mat);
+                _rider->set_affine_mat(mat);
+            }
         }
 
         // Butano position of a point of the Miyoo's screen.
@@ -2707,10 +2619,18 @@ namespace
             return d > _travel ? Z_FRONT : Z_BEHIND;
         }
 
-        void put_gate(int index, int x, int d, int half)
+        void put_gate(int index, int x, int d, int half, int frame)
         {
+            _flags[index * 2].set_tiles(bn::sprite_items::sled_course.tiles_item(), frame);
+            _flags[index * 2 + 1].set_tiles(bn::sprite_items::sled_course.tiles_item(), frame);
             put(_flags[index * 2], x - half, d, z_at(d));
             put(_flags[index * 2 + 1], x + half, d, z_at(d));
+        }
+
+        void put_banner(int d)
+        {
+            put(*_banner_l, -32, d, Z_FRONT);
+            put(*_banner_r, 32, d, Z_FRONT);
         }
 
         // The hill background, scrolled with the ride (its middle in the Miyoo's screen).
@@ -2722,15 +2642,11 @@ namespace
         }
 
         // Steers like the game (the same slide), towards x `target`. Returns the d-pad pressed.
-        int steer_to(bn::fixed target, bn::fixed grip = 1, bn::fixed max = STEER_MAX)
+        int steer_to(bn::fixed target)
         {
             bn::fixed ahead = _x + _vx * 8;
             int dpad = ahead > target + 2 ? -1 : ahead < target - 2 ? 1 : 0;
-
-            if(_air > 0)
-            {
-                grip /= 3;
-            }
+            bn::fixed grip = _air > 0 ? bn::fixed(1) / 3 : bn::fixed(1);
 
             if(dpad < 0)
             {
@@ -2745,27 +2661,46 @@ namespace
                 _vx *= STEER_FRICTION;
             }
 
-            _vx = bn::clamp(_vx, -max, max);
+            _vx = bn::clamp(_vx, -STEER_MAX, STEER_MAX);
             _x += _vx;
             return dpad;
         }
 
-        // The sled and rider (leaning with the slide, up in an arc when flying, the shadow on the snow).
+        // The sled and rider (leaning with the slide, up in an arc doing a trick when flying, blinking after a
+        // crash, the shadow on the snow).
         void place_sled()
         {
             int frame = _vx < -LEAN_THRESHOLD ? 1 : _vx > LEAN_THRESHOLD ? 2 : 0;
+            bn::fixed rider_dx = frame == 1 ? -1 : frame == 2 ? 1 : 0;
+            bn::fixed rider_dy = RIDER_DY;
+            bool cheer = _cheer;
             int lift = 0;
 
             if(_air > 0)
             {
                 int t = AIR_FRAMES - _air;
                 lift = AIR_HEIGHT * 4 * t * _air / (AIR_FRAMES * AIR_FRAMES);
+                frame = 0;
+                trick_pose(*_trick_mat, _trick, t, rider_dx, rider_dy, cheer);
                 put(*_shadow, _x, _travel + 8, Z_BEHIND);
+            }
+
+            int rider_frame = cheer ? sb::FRAME_CHEER : sb::FRAME_SIT;
+
+            if(rider_frame != _rider_frame)
+            {
+                _rider_frame = rider_frame;
+                _rider->set_tiles(sb::character_sprite(sb::player_character()).tiles_item(), rider_frame);
+            }
+
+            if(_crash > 0 && (_crash / 4) % 2 == 1)
+            {
+                return;     // blinking
             }
 
             _sled->set_tiles(bn::sprite_items::sled_sled.tiles_item(), frame);
             put(*_sled, _x, _travel - lift, Z_SLED);
-            put(*_rider, _x + (frame == 1 ? -1 : frame == 2 ? 1 : 0), _travel + RIDER_DY - lift, Z_RIDER);
+            put(*_rider, _x + rider_dx, _travel + rider_dy - lift, Z_RIDER);
         }
 
         void note(const bn::string_view& text, sb::text_color color, int frames)
@@ -2774,78 +2709,85 @@ namespace
             _note_timer = frames;
         }
 
-        void spray(int t)
+        void show_hearts(int count)
         {
-            for(int i = 0; i < _puffs.size(); ++i)
+            if(count == _shown_hearts)
             {
-                int age = (t + i * 9) % 18;
-                int side = i == 0 ? -1 : 1;
-                _puffs[i].set_tiles(bn::sprite_items::sled_puff.tiles_item(), age / 6);
-                put(_puffs[i], _x + side * (11 + age / 2), _travel + 10 - age / 2, Z_BEHIND);
+                return;
             }
+
+            _shown_hearts = count;
+            bn::string<8> text;
+
+            for(int i = 0; i < count; ++i)
+            {
+                text.append("@");
+            }
+
+            _hearts.set(bx(sb::CONTROLS_SCREEN_W - 3).round_integer(), by(7).round_integer(), text,
+                        sb::text_color::RED, sb::align::RIGHT);
         }
 
-        // ---- Steer: two gates, left then right; the sled slides through both.
-        sb::controls_state steer_page(int t)
+        // ---- Gates: red, blue, then a golden gate; "+20", "+20", "+100".
+        sb::controls_state gates_page(int t)
         {
-            constexpr int PERIOD = 170;
-            constexpr int GATE_X[GATES] = { 10, -10 };   // (both flags inside the Miyoo's screen)
-            constexpr int GATE_D[GATES] = { 110, 230 };
+            constexpr int COUNT = 3;
+            constexpr int FIRST = 70;
+            constexpr int SPACING = 90;
+            constexpr int GOLD = 2;         // the third gate is golden
+            auto gate_d = [&](int i) { return FIRST + i * SPACING; };
+            auto gate_x = [&](int i) { return i % 2 ? -10 : 10; };
 
-            if(t % PERIOD == 0)
+            if(_travel > gate_d(COUNT - 1) + 70)
             {
                 restart();
             }
 
+            (void) t;
             _travel += _speed;
-            int next = _travel < GATE_D[0] ? 0 : 1;
+
+            if(_step < COUNT && _travel >= gate_d(_step) - 6)
+            {
+                bool golden = _step == GOLD;
+                bn::string<16> text("+");
+                text.append(sb::to_text(golden ? GOLDEN_POINTS : GATE_POINTS));
+                note(text, sb::text_color::YELLOW, golden ? 60 : 40);
+
+                if(golden)
+                {
+                    _fx->set_tiles(bn::sprite_items::sled_fx.tiles_item(), 0);
+                }
+
+                ++_step;
+            }
+
             sb::controls_state state;
-            state.dpad = steer_to(GATE_X[next]);
+            int next = bn::min(_step, COUNT - 1);
+            state.dpad = steer_to(gate_x(next));
             place_hill();
 
-            for(int g = 0; g < GATES; ++g)
+            for(int i = 0; i < GATES; ++i)
             {
-                put_gate(g, GATE_X[g], GATE_D[g], COURSES[0].gate_half);
+                int g = bn::max(0, _step - 1) + i;
+
+                if(g < COUNT)
+                {
+                    put_gate(i, gate_x(g), gate_d(g), 26, g == GOLD ? CF_GATE_GOLD : g % 2 ? CF_GATE_BLUE : CF_GATE_RED);
+                }
+            }
+
+            // A sparkle over the sled right after the golden gate.
+            if(_step > GOLD && _travel < gate_d(GOLD) + 40)
+            {
+                put(*_fx, _x, _travel - 14, Z_FX);
             }
 
             place_sled();
             return state;
         }
 
-        // ---- Brake: a tree straight ahead; hold B, the sled slows down, sprays snow and carves round it.
-        sb::controls_state brake_page(int t)
-        {
-            constexpr int PERIOD = 150;
-            constexpr int TREE_D = 120;
-            int lt = t % PERIOD;
-
-            if(lt == 0)
-            {
-                restart();
-            }
-
-            bool brake = lt >= 20 && lt < 110;
-            bn::fixed target_speed = brake ? COURSES[0].cruise * BRAKE_SPEED : COURSES[0].cruise;
-            _speed = _speed < target_speed ? bn::min(target_speed, _speed + SPEED_EASE_UP) :
-                                             bn::max(target_speed, _speed - SPEED_EASE_DOWN);
-            _travel += _speed;
-            sb::controls_state state;
-            bn::fixed grip = brake ? BRAKE_STEER : bn::fixed(1);
-            state.dpad = steer_to(_travel > TREE_D + 10 ? 0 : brake ? 30 : 0, grip, STEER_MAX * grip);
-            state.pressed = brake ? unsigned(sb::KEY_B) : 0u;
-            place_hill();
-            put(*_tree, 0, TREE_D, z_at(TREE_D));
-
-            if(brake && _speed > 1)
-            {
-                spray(lt);
-            }
-
-            place_sled();
-            return state;
-        }
-
-        // ---- Jump: a ramp with a log behind it; the sled goes up the ramp and flies over the log.
+        // ---- Jump: a ramp with a log behind it; the sled flies over the log doing a trick (a different one each
+        // time round), "+50" when it lands.
         sb::controls_state jump_page(int t)
         {
             constexpr int PERIOD = 130;
@@ -2855,24 +2797,32 @@ namespace
             if(lt == 0)
             {
                 restart();
+                _trick = _loops % TRICK_COUNT;
+                ++_loops;
             }
 
             if(_air > 0 && --_air == 0)
             {
                 _speed += RAMP_BONUS;
+                set_flying(false);
+                bn::string<8> text("+");
+                text.append(sb::to_text(JUMP_POINTS));
+                note(text, sb::text_color::YELLOW, 40);
             }
             else if(_air == 0)
             {
-                _speed = bn::max(COURSES[0].cruise, _speed - SPEED_EASE_DOWN);
+                _speed = bn::max(DEMO_SPEED, _speed - SPEED_EASE_DOWN);
             }
 
             _travel += _speed;
 
-            if(_air == 0 && _travel >= RAMP_D - 8 && _travel < RAMP_D)
+            if(_air == 0 && _step == 0 && _travel >= RAMP_D - 8)
             {
+                _step = 1;
                 _air = AIR_FRAMES;
                 _speed = bn::max(_speed, LAUNCH_SPEED);
-                note("Big air!", sb::text_color::YELLOW, 50);
+                set_flying(true);
+                note(TRICK_NAMES[_trick], sb::text_color::YELLOW, AIR_FRAMES);
             }
 
             sb::controls_state state;
@@ -2885,45 +2835,66 @@ namespace
             return state;
         }
 
-        // ---- Endless: gate after gate in a row, the streak multiplies the points: +10, +20, +30...
-        sb::controls_state endless_page(int t)
+        // ---- Hearts: the sled dodges a tree, then hits a rock (a heart lost, "Crash!"), then rides over the finish
+        // line and cheers.
+        sb::controls_state hearts_page(int t)
         {
-            constexpr int SPACING = 90;
-            constexpr int FIRST = 70;
-            constexpr int ROUNDS = 4;       // gates, then it starts again
+            constexpr int TREE_D = 80;
+            constexpr int ROCK_D = 190;
+            constexpr int FINISH_D = 320;
 
-            if(t % (ROUNDS * SPACING / 2 + 50) == 0)
+            if(_travel > FINISH_D + 90)
             {
                 restart();
-                _speed = ENDLESS_PACES[0].start;
             }
 
+            (void) t;
+
+            if(_crash > 0)
+            {
+                --_crash;
+            }
+
+            _speed = bn::min(DEMO_SPEED, _speed + SPEED_EASE_UP);
             _travel += _speed;
-            auto gate_d = [&](int i) { return FIRST + i * SPACING; };
-            auto gate_x = [&](int i) { return i % 2 ? -8 : 8; };
+            sb::controls_state state;
 
-            if(_gate_index < ROUNDS && _travel >= gate_d(_gate_index) - 6)
+            // Dodge the tree (steer out and back), then ride straight at the rock.
+            bn::fixed target = _travel > TREE_D - 70 && _travel < TREE_D + 20 ? bn::fixed(30) : bn::fixed(0);
+            state.dpad = _crash > 0 ? 0 : steer_to(target);
+
+            if(_crash > 0)
             {
-                ++_gate_index;
-                ++_streak;
-                bn::string<8> text("+");
-                text.append(sb::to_text(GATE_POINTS * _streak));
-                note(text, sb::text_color::YELLOW, 40);
+                _vx *= STEER_FRICTION;
+                _x += _vx;
             }
 
-            sb::controls_state state;
-            int next = bn::min(_gate_index, ROUNDS - 1);
-            state.dpad = steer_to(gate_x(next));
-            place_hill();
-
-            for(int i = 0; i < GATES; ++i)
+            if(_step == 0 && _travel >= ROCK_D - 10)
             {
-                int g = bn::max(0, _gate_index - 1) + i;
+                _step = 1;
+                _crash = CRASH_FRAMES * 2 / 3;
+                _speed *= CRASH_SPEED_FACTOR;
+                _vx = -CRASH_BUMP;
+                note("Crash!", sb::text_color::RED, 40);
+                _fx->set_tiles(bn::sprite_items::sled_fx.tiles_item(), 2);
+            }
 
-                if(g < ROUNDS)
-                {
-                    put_gate(i, gate_x(g), gate_d(g), 26);
-                }
+            if(_step == 1 && _travel >= FINISH_D - 8)
+            {
+                _step = 2;
+                _cheer = true;
+                note("Finish!", sb::text_color::YELLOW, 60);
+            }
+
+            show_hearts(_step >= 1 ? HEARTS - 1 : HEARTS);
+            place_hill();
+            put(*_tree, 0, TREE_D, z_at(TREE_D));
+            put(*_rock, 0, ROCK_D, z_at(ROCK_D));
+            put_banner(FINISH_D);
+
+            if(_step == 1 && _travel < ROCK_D + 16)
+            {
+                put(*_fx, 0, ROCK_D - 6, Z_FX);
             }
 
             place_sled();
@@ -2969,26 +2940,40 @@ namespace
         }
     };
 
-    // The modes (sb::mode_menu): the Time Trial courses (ornaments) and Endless (high score only).
-    enum sled_mode { MODE_TIME_TRIAL, MODE_ENDLESS };
+    // The modes (sb::mode_menu): Downhill's levels (ornaments) and Endless (high score only).
+    enum sled_mode { MODE_DOWNHILL, MODE_ENDLESS };
     constexpr sb::game_mode MODES[] = {
-        { "Time Trial", sb::mode_levels::LOCKED },
-        { "Endless", sb::mode_levels::NONE, "No brake, no ornaments" },
+        { "Downhill", sb::mode_levels::LOCKED },
+        { "Endless", sb::mode_levels::NONE, "High score only" },
     };
 
-    int g_mode_choice = MODE_TIME_TRIAL;
-    int g_course_choice = 0;
+    int g_mode_choice = MODE_DOWNHILL;
+    int g_level_choice = 0;
 
-    bool choose_course(sled_game& game)
+    bool choose_mode(sled_game& game)
     {
         game.wait_aside();
 
-        // The mode row on top, then Easy / Medium / Hard with the ornament locks (Time Trial) or Start (Endless),
-        // and the next ornament goal below (sb_ui.h). On the right, clear of your sled (it waits at the top
-        // middle), just above the goal box.
-        bool chosen = sb::mode_menu(sb::GAME_SLED, MODES, g_mode_choice, g_course_choice, 17, 4);
+        // The mode headers with Easy / Medium / Hard (ornament locks) and Endless's Play, and the next ornament
+        // goal below (sb_ui.h). On the right, clear of your sled (it waits at the top middle), just above the
+        // goal box.
+        bool chosen = sb::mode_menu(sb::GAME_SLED, MODES, g_mode_choice, g_level_choice, 17, 4);
         sb::panel_clear();
         return chosen;
+    }
+
+    // Stage 3 changed what slots SLED_FIRST .. +2 hold (best time -> best score, decision 0023). A value from
+    // before (1000000 - hundredths: 900001 or more) would beat every score, so it is cleared.
+    void sled_forget_old_times()
+    {
+        for(int level = 0; level < LEVEL_COUNT; ++level)
+        {
+            if(sb::extra_score(SLED_RECORD_SLOT + level) >= OLD_TIME_FLOOR)
+            {
+                sb::set_extra_score(SLED_RECORD_SLOT + level, 0);
+                SB_EV("sled old best time cleared level ", level);
+            }
+        }
     }
 
     // The Endless best as text, "1234 by Adam" ("1234  Adam" compact; empty if nobody has ridden it yet, "---"
@@ -3012,11 +2997,34 @@ namespace
         return text;
     }
 
+    // "480 m  12 gates  2 tricks": where the score came from.
+    bn::string<40> breakdown_text(const sled_game& game)
+    {
+        bn::string<40> text(sb::to_text(game.metres()));
+        text.append(" m  ");
+        text.append(sb::to_text(game.gates_passed()));
+        text.append(game.gates_passed() == 1 ? " gate  " : " gates  ");
+        text.append(sb::to_text(game.jumps()));
+        text.append(game.jumps() == 1 ? " trick" : " tricks");
+        return text;
+    }
+
+    [[maybe_unused]] void log_run(const char* what, const sled_game& game, int level)
+    {
+        SB_EV("sled ", what, " level ", level, game.cleared() ? " cleared" : " wipeout", " score ", game.score(),
+              " m ", game.metres(), " bonus ", game.bonus(), " gates ", game.gates_passed(), "/",
+              game.gates_passed() + game.gates_missed(), " gold ", game.golden_passed(), " jumps ", game.jumps(),
+              " crashes ", game.crash_count(), " frames ", game.run_frames(), " seed ", game.seed());
+        (void) what;
+        (void) game;
+        (void) level;
+    }
+
     // Endless, quit from the pause menu: the score so far is saved as if the run had ended (Adam's checkpoint
     // review: quitting used to throw it away). A new record gets a short message; otherwise it goes quietly.
     void save_endless_on_quit(sled_game& game)
     {
-        int score = game.endless_score();
+        int score = game.score();
 
         if(game.run_frames() == 0 || score <= 0)
         {
@@ -3024,8 +3032,7 @@ namespace
         }
 
         bool record = sb::submit_extra(SLED_ENDLESS_SLOT, score, sb::player_character());
-        SB_EV("sled endless quit score ", score, " m ", game.endless_metres(), " bonus ", game.gate_bonus(),
-              record ? " record" : "");
+        SB_EV("sled endless quit score ", score, " m ", game.metres(), " bonus ", game.bonus(), record ? " record" : "");
 
         if(record)
         {
@@ -3037,40 +3044,10 @@ namespace
         }
     }
 
-    // Endless: the result box (score, distance, gates, best score). Returns true to ride again.
-    bool show_endless_results(sled_game& game)
+    // Blinks "NEW RECORD!" for a moment, then asks what next. Returns true to ride again.
+    bool results_menu(bool record, const bn::string_view& again)
     {
-        int score = game.endless_score();
-        // High score only: no ornament (docs/decisions/0008-game-redesigns.md).
-        bool record = sb::submit_extra(SLED_ENDLESS_SLOT, score, sb::player_character());
-        SB_EV("sled endless over score ", score, " m ", game.endless_metres(), " bonus ", game.gate_bonus(),
-              " gates ", game.gates_passed(), "/", game.gates_passed() + game.gates_missed(), " streak ",
-              game.best_streak(), " jumps ", game.jumps(), " frames ", game.run_frames(), " seed ", game.seed());
-        sb::play_jingle(record ? bn::music_items::jingle_record : bn::music_items::jingle_over);
-
-        sb::panel(3, 0, 24, 14);
-        sb::label title, result, distance, gates, heading, best, record_label;
-        title.set(0, -70, "Wipeout!", sb::text_color::BLUE, sb::align::CENTER);
-
-        bn::string<40> text("Score ");
-        text.append(sb::to_text(score));
-        result.set(0, -56, text, sb::text_color::DARK, sb::align::CENTER);
-
-        bn::string<40> line(sb::to_text(game.endless_metres()));
-        line.append(" m + ");
-        line.append(sb::to_text(game.gate_bonus()));
-        line.append(" gate bonus");
-        distance.set(0, -42, line, sb::text_color::DARK, sb::align::CENTER);
-
-        bn::string<40> gate_line(sb::to_text(game.gates_passed()));
-        gate_line.append("/");
-        gate_line.append(sb::to_text(game.gates_passed() + game.gates_missed()));
-        gate_line.append(" gates, best streak ");
-        gate_line.append(sb::to_text(game.best_streak()));
-        gates.set(0, -28, gate_line, sb::text_color::DARK, sb::align::CENTER);
-
-        heading.set(0, -10, "{ Best {", sb::text_color::RED, sb::align::CENTER);
-        best.set(0, 4, endless_record_text(false), sb::text_color::BLUE, sb::align::CENTER);
+        sb::label record_label;
 
         for(int t = 0; t < 50; ++t)
         {
@@ -3087,121 +3064,170 @@ namespace
             sb::sfx(bn::sound_items::sfx_record);
         }
 
-        constexpr bn::string_view items[] = { "Ride again", "Back to map" };
+        const bn::string_view items[] = { again, "Back to map" };
         int choice = sb::menu(8, 14, items, 0, true);
         sb::panel_clear();
         return choice == 0;
     }
 
-    // The result box: your time, and the best time on every course. Returns true to ride again.
-    bool show_results(sled_game& game)
+    // Endless: the result box (score, where it came from, the best score). Returns true to ride again.
+    bool show_endless_results(sled_game& game)
     {
-        int hundredths = game.result_hundredths();
-        SB_EV("sled trial over course ", g_course_choice, " time ", hundredths, " missed ", game.gates_missed(), "/",
-              game.total_gates(), " crashes ", game.crash_count(), " jumps ", game.jumps(), " frames ", game.run_frames());
-        // The record first, then the ornament: award_ornament() saves the tier and then waits on its banner,
-        // so a power-off during the banner must not lose the record. (The banner plays the jingle: the
-        // result box then doesn't.)
-        bool record = sb::submit_extra(SLED_RECORD_SLOT + g_course_choice, SLED_RECORD_BASE - hundredths,
-                                       sb::player_character());
+        int score = game.score();
+        // High score only: no ornament.
+        bool record = sb::submit_extra(SLED_ENDLESS_SLOT, score, sb::player_character());
+        log_run("endless over", game, -1);
+        sb::play_jingle(record ? bn::music_items::jingle_record : bn::music_items::jingle_over);
 
-        if(record)
+        sb::panel(3, 0, 24, 14);
+        sb::label title, result, detail, golden, heading, best;
+        title.set(0, -70, "Wipeout!", sb::text_color::BLUE, sb::align::CENTER);
+
+        bn::string<40> text("Score ");
+        text.append(sb::to_text(score));
+        result.set(0, -56, text, sb::text_color::DARK, sb::align::CENTER);
+        detail.set(0, -42, breakdown_text(game), sb::text_color::DARK, sb::align::CENTER);
+
+        if(game.golden_passed() > 0)
         {
-            game.save_ghost();      // the new best run becomes the course's ghost
+            bn::string<40> line(sb::to_text(game.golden_passed()));
+            line.append(game.golden_passed() == 1 ? " gold gate" : " gold gates");
+            golden.set(0, -28, line, sb::text_color::DARK, sb::align::CENTER);
         }
 
-        bool banner = sb::award_ornament(sb::GAME_SLED, g_course_choice, hundredths) > 0;
+        heading.set(0, -10, "{ Best {", sb::text_color::RED, sb::align::CENTER);
+        best.set(0, 4, endless_record_text(false), sb::text_color::BLUE, sb::align::CENTER);
+        return results_menu(record, "Ride again");
+    }
+
+    // A level: the result box. Reached the finish: the score (it counts as a record), the ornament, the best scores.
+    // Wiped out: how far you got. Returns true to ride again.
+    bool show_level_results(sled_game& game, int level)
+    {
+        bool cleared = game.cleared();
+        int score = game.score();
+        log_run("level over", game, level);
+        bool record = false;
+        bool banner = false;
+
+        if(cleared)
+        {
+            // The record first, then the ornament: award_ornament() saves the tier and then waits on its banner,
+            // so a power-off during the banner must not lose the record. (The banner plays the jingle: the
+            // result box then doesn't.)
+            record = sb::submit_extra(SLED_RECORD_SLOT + level, score, sb::player_character());
+            banner = sb::award_ornament(sb::GAME_SLED, level, 1) > 0;
+        }
 
         if(! banner)
         {
-            sb::play_jingle(record ? bn::music_items::jingle_record : bn::music_items::jingle_over);
+            sb::play_jingle(cleared ? bn::music_items::jingle_record : bn::music_items::jingle_over);
         }
 
         sb::panel(3, 0, 24, 14);
-        sb::label title, result, detail, heading, lines[COURSE_COUNT], record_label;
-        title.set(0, -70, "Finished!", sb::text_color::BLUE, sb::align::CENTER);
+        sb::label title, result, detail, heading, lines[LEVEL_COUNT], hint;
+        title.set(0, -70, cleared ? "Finish!" : "Wipeout!", sb::text_color::BLUE, sb::align::CENTER);
 
-        bn::string<40> text(COURSES[g_course_choice].name);
-        text.append(": ");
-        text.append(time_text(hundredths));
-        text.append(" seconds");
-        result.set(0, -56, text, sb::text_color::DARK, sb::align::CENTER);
+        bn::string<40> text(LEVELS[level].name);
 
-        bn::string<40> gates(sb::to_text(game.total_gates() - game.gates_missed()));
-        gates.append("/");
-        gates.append(sb::to_text(game.total_gates()));
-        gates.append(" gates");
-
-        if(game.gates_missed() > 0)
+        if(cleared)
         {
-            gates.append(" (+");
-            gates.append(sb::to_text(game.gates_missed() * 2));
-            gates.append("s)");
+            text.append(": score ");
+            text.append(sb::to_text(score));
+        }
+        else
+        {
+            text.append(": ");
+            text.append(sb::to_text(game.metres()));
+            text.append(" of ");
+            text.append(sb::to_text(game.finish_metres()));
+            text.append(" m");
         }
 
-        detail.set(0, -44, gates, sb::text_color::DARK, sb::align::CENTER);
-        heading.set(0, -30, "{ Best times {", sb::text_color::RED, sb::align::CENTER);
+        result.set(0, -56, text, sb::text_color::DARK, sb::align::CENTER);
+        detail.set(0, -44, breakdown_text(game), sb::text_color::DARK, sb::align::CENTER);
+        heading.set(0, -30, "{ Best scores {", sb::text_color::RED, sb::align::CENTER);
 
-        for(int c = 0; c < COURSE_COUNT; ++c)
+        for(int l = 0; l < LEVEL_COUNT; ++l)
         {
-            bn::string<40> line(COURSES[c].name);
+            bn::string<40> line(LEVELS[l].name);
             line.append(":  ");
-            int value = sb::extra_score(SLED_RECORD_SLOT + c);
+            int value = sb::extra_score(SLED_RECORD_SLOT + l);
 
             if(value > 0)
             {
-                line.append(time_text(SLED_RECORD_BASE - value));
-                line.append("s  ");
-                line.append(sb::extra_name(SLED_RECORD_SLOT + c));
+                line.append(sb::to_text(value));
+                line.append("  ");
+                line.append(sb::extra_name(SLED_RECORD_SLOT + l));
             }
             else
             {
                 line.append("---");
             }
 
-            lines[c].set(-72, -16 + c * 14, line, c == g_course_choice ? sb::text_color::BLUE : sb::text_color::DARK);
+            lines[l].set(-72, -16 + l * 14, line, l == level ? sb::text_color::BLUE : sb::text_color::DARK);
         }
 
-        for(int t = 0; t < 50; ++t)
+        if(! cleared)
         {
-            if(record && t % 20 == 0)
+            hint.set(0, 26, "Reach the finish to score!", sb::text_color::DARK, sb::align::CENTER);
+        }
+
+        return results_menu(record, cleared ? "Ride again" : "Try again");
+    }
+
+#if defined(SLED_BOT_LOOP) && defined(SLED_AUTOPILOT)
+    // Test builds only: the bot rides SLED_BOT_RUNS runs in a row (no menus, results or records) and logs each.
+    #ifndef SLED_BOT_RUNS
+        #define SLED_BOT_RUNS 30
+    #endif
+    void bot_loop(sled_game& game)
+    {
+        constexpr int mode = SLED_BOT_LOOP;
+
+        for(int run = 0; run < SLED_BOT_RUNS; ++run)
+        {
+            if(mode >= LEVEL_COUNT)
             {
-                record_label.set(0, 26, "{ NEW RECORD! {", sb::text_color::YELLOW, sb::align::CENTER);
+                game.reset_endless();
+            }
+            else
+            {
+                game.reset_level(mode);
             }
 
+            while(! game.step())
+            {
+                sb::update();
+            }
+
+            log_run("bot", game, mode >= LEVEL_COUNT ? -1 : mode);
+        }
+
+        SB_EV("sled bot done");
+
+        while(true)
+        {
             sb::update();
         }
-
-        if(record)
-        {
-            sb::sfx(bn::sound_items::sfx_record);
-        }
-
-        constexpr bn::string_view items[] = { "Ride again", "Back to map" };
-        int choice = sb::menu(8, 14, items, 0, true);
-        sb::panel_clear();
-        return choice == 0;
     }
-}
+#endif
 
-namespace
-{
-    // A saved best time as text, "41.3s".
+    // The best score of a level, as text.
     bn::string<16> record_value_text(int value)
     {
-        bn::string<16> text(time_text(SLED_RECORD_BASE - value));
-        text.append("s");
-        return text;
+        return sb::to_text(value);
     }
 }
 
 // The best record shown on the map, the intro and the high score list (sb_games.h: game_info::best_text):
-// the hardest course with a time, e.g. "Hard 41.3s by Adam".
+// the hardest level with a score, e.g. "Hard 1234 by Adam".
 bn::string<40> sb::sled_best_text(bool compact)
 {
     static constexpr const char* names[] = { "Easy", "Medium", "Hard" };
-    static_assert(sizeof(names) / sizeof(names[0]) == COURSE_COUNT);
-    return level_record_text(SLED_RECORD_SLOT, COURSE_COUNT, names, record_value_text, compact);
+    static_assert(sizeof(names) / sizeof(names[0]) == LEVEL_COUNT);
+    sled_forget_old_times();
+    return level_record_text(SLED_RECORD_SLOT, LEVEL_COUNT, names, record_value_text, compact);
 }
 
 // Records of the other modes for the High scores screen (sb_games.h: game_info::mode_record): Endless.
@@ -3220,19 +3246,42 @@ bool sb::sled_mode_record(int index, const char*& name, bn::string<40>& text)
 void sb::sled_run()
 {
     bn::bg_palettes::set_transparent_color(bn::color(29, 30, 31));
+    sled_forget_old_times();
 
     {
         sled_game game;
-        game.reset(g_course_choice);
+        game.reset_level(g_level_choice);
         play_music(bn::music_items::sled_song);
         fade_in();
 
         // How to play: the picture pages (sb_controls.h), the first time and under "How to play" in the pause menu.
         sled_controls controls(game);
 
-        if(game_intro_pages(GAME_SLED, CONTROLS_PAGES, controls))
+#if defined(SLED_BOT_LOOP) && defined(SLED_AUTOPILOT)
+        set_controls_pages(CONTROLS_PAGES, &controls, GAME_SLED);
+        bot_loop(game);
+#endif
+
+#if defined(SLED_TEST_FINISH) || defined(SLED_TEST_TRICK)
+        // Test builds: no pages or menu, straight onto the hill.
+        set_controls_pages(CONTROLS_PAGES, &controls, GAME_SLED);
+        bool skip_menu = true;
+        bool play = true;
+    #ifdef SLED_TEST_FINISH
+        g_mode_choice = MODE_DOWNHILL;
+        g_level_choice = bn::clamp(SLED_TEST_FINISH + 0, 0, LEVEL_COUNT - 1);
+    #else
+        g_mode_choice = MODE_DOWNHILL;
+        g_level_choice = 0;
+    #endif
+#else
+        bool skip_menu = false;
+        bool play = game_intro_pages(GAME_SLED, CONTROLS_PAGES, controls);
+#endif
+
+        if(play)
         {
-            while(choose_course(game))
+            while(skip_menu || choose_mode(game))
             {
                 bool endless = g_mode_choice == MODE_ENDLESS;
 
@@ -3242,9 +3291,19 @@ void sb::sled_run()
                 }
                 else
                 {
-                    game.reset(g_course_choice);
+#ifdef SLED_TEST_FINISH
+                    if(skip_menu)
+                    {
+                        game.reset_level(g_level_choice, LEVELS[g_level_choice].length - 480);
+                    }
+                    else
+#endif
+                    {
+                        game.reset_level(g_level_choice);
+                    }
                 }
 
+                skip_menu = false;
                 game.wait_aside();      // (where it waited during the menu: the countdown slides it back)
 
                 bool quit = false;
@@ -3278,19 +3337,23 @@ void sb::sled_run()
                     {
                         save_endless_on_quit(game);     // the score so far still counts
                     }
+                    else
+                    {
+                        log_run("level quit", game, g_level_choice);    // nothing is kept
+                    }
 
                     break;
                 }
 
                 game.hide_hud();
 
-                if(! (endless ? show_endless_results(game) : show_results(game)))
+                if(! (endless ? show_endless_results(game) : show_level_results(game, g_level_choice)))
                 {
                     break;
                 }
 
-                // Ride again: back to the top of the hill before the course menu (not over the finish line).
-                game.reset(g_course_choice);
+                // Ride again: back to the top of the hill before the mode menu (not over the finish line).
+                game.reset_level(g_level_choice);
                 play_music(bn::music_items::sled_song);
             }
         }
