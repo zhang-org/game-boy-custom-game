@@ -37,8 +37,9 @@
 // how often the CPUs turned. -DSNOWBALL_AUTOPILOT_MODE=<0 Battle Royale, 1 Team 3v3, 2 Endless> and
 // -DSNOWBALL_BOT=<0 decent player, 1 camper (stands still, never throws), 2 button masher, 3 strong player> pick
 // the mode and the bot (on a new save, press A through the how-to pages first). -DSNOWBALL_HITLOG logs every
-// hit on you (who, how far, what you were doing).
-// Dev checks: "CHECK WARN snowball jitter ..." when a CPU turns 3 times in a row less than 8 frames apart (Adam
+// hit on you (who, how far, what you were doing). -DSNOWBALL_TRACK logs every CPU every frame ("TRK frame index
+// x*4 y*4 facing walking charge stun source plan out"; source: see _src) for measuring jitter and overlaps.
+// Dev checks: "CHECK WARN snowball jitter ..." when a CPU turns 5 times within 1 second, stops included (Adam
 // saw them flip left / up / left / up; they must walk like you), "CHECK WARN snowball long round ..." every 10 s
 // once a round passes 2 minutes (with what everyone left is doing), "CHECK FAIL snowball arena ..." for a
 // blocked start or a part of an arena nobody can reach.
@@ -50,8 +51,10 @@
 #include "bn_math.h"
 #include "bn_optional.h"
 #include "bn_regular_bg_ptr.h"
+#include "bn_sprite_item.h"
 #include "bn_sprite_palette_ptr.h"
 #include "bn_sprite_ptr.h"
+#include "bn_sprite_tiles_ptr.h"
 #include "bn_string.h"
 #include "bn_string_view.h"
 #include "bn_vector.h"
@@ -139,9 +142,9 @@ namespace
 
     constexpr cpu_def LEVELS[3] = {
         //  name      react slop dodge side gap  lead cover charge flank  bias memory on_you patience
-        { "Easy",     36,   7,   20,   0,   150, 0,   15,   10,    false, 0,   150,   1,     600 },
-        { "Medium",   30,   5,   35,   30,  135, 60,  35,   30,    true,  10,  300,   2,     360 },
-        { "Hard",     20,   3,   55,   55,  95,  100, 55,   45,    true,  24,  420,   2,     240 },
+        { "Easy",     32,   6,   25,   0,   140, 0,   15,   10,    false, 0,   150,   1,     600 },
+        { "Medium",   27,   5,   40,   35,  125, 60,  35,   30,    true,  10,  300,   2,     360 },
+        { "Hard",     16,   3,   65,   65,  85,  100, 55,   45,    true,  24,  420,   2,     240 },
     };
     constexpr int LEVEL_COUNT = 3;
 
@@ -165,10 +168,11 @@ namespace
 #endif
 
 #ifdef SB_DEV
-    // Dev ROM: a CPU that walks one way for less than this many frames before turning again is jittering (Adam saw
-    // them flip left / up / left / up to fake a diagonal). JITTER_RUN short turns in a row log a CHECK WARN.
-    constexpr int JITTER_SEGMENT = 8;
-    constexpr int JITTER_RUN = 3;
+    // Dev ROM: a CPU that turns (changes the way it faces) JITTER_TURNS times within one second is jittering (Adam
+    // saw them flip left / up / left / up; he wants no flips faster than a few a second). Standing still between
+    // the turns doesn't hide it: the second counts from the first of the turns. Logs a CHECK WARN.
+    constexpr int JITTER_TURNS = 5;
+    constexpr int JITTER_WINDOW = 60;
 #endif
 
     constexpr int DODGE_SEE = 72;               // px: how near a snowball must be before a CPU reacts to it
@@ -258,17 +262,42 @@ namespace
     constexpr int PATHS_PER_FRAME = 2;          // path searches per frame at most (the CPU budget)
     constexpr int LEG_SLACK = 4;                // px off a corner across the leg that's close enough (no tiny legs)
 
-    // CPUs walk like you: in straight legs, not zigzags. They don't turn again within TURN_HOLD frames of a
-    // turn (REVERSE_HOLD to turn right round); asked to, they stand still a moment instead.
-    constexpr int TURN_HOLD = 8;
-    constexpr int REVERSE_HOLD = 14;
+    // CPUs walk like you: in straight legs, not zigzags. A step they start goes on for at least MIN_STEP frames
+    // (unless they stop: there, or blocked), and they don't turn again within TURN_HOLD frames of a turn
+    // (REVERSE_HOLD to turn right round); asked to, they stand still a moment instead. That caps a CPU at about
+    // 3 turns a second even when its plans change every frame (Adam: no flipping left / up / left / up). The
+    // brain itself keeps to its plans (slides, legs) so these limits rarely bite. Dodges turn at once.
+    constexpr int MIN_STEP = 6;
+    constexpr int TURN_HOLD = 18;
+    constexpr int REVERSE_HOLD = 24;
+    constexpr int SLIDE_REST = 40;              // frames before a CPU steps back the other way across a line
     constexpr int REPLAN_MOVE = 24;             // px the target must move before a CPU picks a new throwing spot
     constexpr int REPLAN_GAP = 40;              // ... or this many frames and half that
 
-    BN_DATA_EWRAM_BSS unsigned short g_bfs_mark[NAV_CELLS];
-    BN_DATA_EWRAM_BSS unsigned char g_bfs_from[NAV_CELLS];
-    BN_DATA_EWRAM_BSS unsigned short g_bfs_queue[NAV_CELLS];
-    BN_DATA_EWRAM_BSS unsigned char g_people_cells[NAV_CELLS];
+    // Column and row of each grid cell (the path search runs every frame: no divisions, the GBA has no divider).
+    struct cell_table
+    {
+        unsigned char column[NAV_CELLS];
+        unsigned char row[NAV_CELLS];
+
+        constexpr cell_table() :
+            column(),
+            row()
+        {
+            for(int c = 0; c < NAV_CELLS; ++c)
+            {
+                column[c] = (unsigned char) (c % NAV_W);
+                row[c] = (unsigned char) (c / NAV_W);
+            }
+        }
+    };
+
+    constexpr cell_table CELLS;
+
+    unsigned short g_bfs_mark[NAV_CELLS];       // IWRAM (fast): the path search reads them every frame
+    unsigned char g_bfs_from[NAV_CELLS];
+    unsigned short g_bfs_queue[NAV_CELLS];
+    unsigned char g_people_cells[NAV_CELLS];
     unsigned short g_bfs_generation = 0;
 
     // The middle of a cell, kept inside the field at the edges (else the edge rows and columns, where people
@@ -353,6 +382,8 @@ namespace
         int aim_axis = -1;          // the line it's lining up on: -1 none, 0 left / right, 1 up / down
         int slide = 0;              // frames left of a step sideways into the throwing line (committed)
         int slide_to = 0;           // the x (aim_axis 1) or y (aim_axis 0) it steps to
+        int slide_dir = 0;          // the way its last slide went (-1 / 1 along aim_axis) and when it started:
+        int slide_frame = -999;     // it doesn't step straight back across the line (the target zigzags)
         int face_frame = -999;      // when it last turned (it doesn't turn again at once: no jitter)
         bool arrived = false;       // got to its spot and still has no shot: pick another
         int dodge_wait = 0, dodge = 0, dodge_dx = 0, dodge_dy = 0;
@@ -396,9 +427,9 @@ namespace
         int hits = 0, throws = 0;
         brain b;
 #ifdef SB_DEV
-        int move_dir = -1;      // (dev) the way it last walked, and when it turned to it: for the jitter check
-        int turn_frame = 0;
-        int short_turns = 0;    // turns in a row after less than JITTER_SEGMENT frames of walking one way
+        int move_dir = -1;      // (dev) the way it last walked, and the frames of its last turns (jitter check)
+        int turn_at[JITTER_TURNS] = {};
+        int turn_count = 0;
 #endif
     };
 
@@ -573,6 +604,11 @@ namespace
                     }
 
 #ifdef SB_DEV
+                    for(const fighter& f : _fighters)
+                    {
+                        _cpu_frames += f.active && f.cpu && ! f.out;
+                    }
+
                     // A round that drags on (everyone left can't get at anyone?): say who's doing what.
                     if(_play_frames > SUDDEN_DEATH && _play_frames % 600 == 0)
                     {
@@ -616,8 +652,17 @@ namespace
                     }
 
                     control(i, p);
+#ifdef SNOWBALL_TRACK
+                    if(f.cpu && _phase == phase::PLAY)
+                    {
+                        BN_LOG("TRK ", _frame, " ", i, " ", (f.x * 4).round_integer(), " ", (f.y * 4).round_integer(), " ",
+                               f.facing, " ", p.dx != 0 || p.dy != 0, " ", f.charge, " ", f.stun, " ", _src, " ",
+                               int(f.b.state), " ", f.out);
+                    }
+#endif
                 }
 
+                separate_people();
                 update_balls();
                 resolve_outs();
                 check_round_end();
@@ -707,6 +752,13 @@ namespace
                         (*s)->set_visible(false);
                     }
                 }
+
+                // The how-to's close-up borrows these palettes: no white hit flash there (render() puts it back).
+                if(! visible && f.body)
+                {
+                    bn::sprite_palette_ptr palette = f.body->palette();
+                    palette.set_fade_intensity(0);
+                }
             }
 
             for(wall& w : _walls)
@@ -752,6 +804,7 @@ namespace
         int level() const { return _level; }
         int start_level() const { return _start_level; }
         bool won() const { return _won; }
+        bool draw() const { return _draw; }
         int place() const { return _player_place; }
         int hits() const { return _fighters[0].hits; }
         int throws() const { return _fighters[0].throws; }
@@ -760,18 +813,49 @@ namespace
         const char* arena_name() const { return ARENAS[_arena_index].name; }
         int team_color(int team) const { return _team_color[team]; }
 
-        // Characters on show (for the how-to's close-up): the n-th CPU in the arena, or -1.
+        // Characters on show (for the how-to's close-up): the n-th CPU in the arena (in Team 3v3 the n-th on the
+        // other team, whose scarf matches the ring the close-up gives them), or -1.
         int cpu_character(int n) const
         {
             for(const fighter& f : _fighters)
             {
-                if(f.active && f.cpu && f.body && n-- == 0)
+                if(f.active && f.cpu && f.body && (_mode != MODE_TEAM || f.team != _fighters[0].team) && n-- == 0)
                 {
                     return f.who;
                 }
             }
 
             return -1;
+        }
+
+        // Is `who` in the arena (their palette may carry a team scarf)?
+        bool in_arena(int who) const
+        {
+            for(const fighter& f : _fighters)
+            {
+                if(f.active && f.body && f.who == who)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // The palette `who`'s sprite in the arena uses, if they're there. The close-up must share it: a new sprite
+        // from the character's sprite item would load a second copy once a team scarf has changed it, and Team
+        // 3v3 has no sprite palettes to spare (16 of 16 with the pages and card otherwise: a crash).
+        bn::optional<bn::sprite_palette_ptr> person_palette(int who) const
+        {
+            for(const fighter& f : _fighters)
+            {
+                if(f.active && f.body && f.who == who)
+                {
+                    return f.body->palette();
+                }
+            }
+
+            return bn::nullopt;
         }
 
         int cpu_team(int n) const
@@ -826,13 +910,14 @@ namespace
         int _paths_this_frame = 0;
         int _respawn_timer = 0;
         bool _won = false;
+        bool _draw = false;         // Team 3v3: both teams out on the same frame
         bool _told_out = false;     // Team 3v3: "You're out! Go team!" was shown
         int _player_place = 0;
         int _you_threw = 0;         // (play frame) your last throw: hiding without throwing gets you found
 #ifdef SB_DEV
-        int _turns = 0, _quick_turns = 0, _quick_reversals = 0, _jitter_warnings = 0;
+        int _turns = 0, _busy_seconds = 0, _cpu_frames = 0, _jitter_warnings = 0;
         int _src = 0;               // what made the CPU's move this frame (1 dodge 2 detour 3 turn-to-throw 4 slide 5 path 6 charge)
-        int _quick_by[8] = {};
+        int _busy_by[8] = {};       // what made the turn that ended each busy second (see _src)
 #endif
 
         static void setup_sprite(bn::sprite_ptr& sprite, int z)
@@ -859,14 +944,15 @@ namespace
             _level = mode == MODE_ENDLESS ? 0 : level;
             _start_level = _level;
             _won = false;
+            _draw = false;
             _told_out = false;
             _player_place = 0;
             _play_frames = 0;
             _you_threw = 0;
 #ifdef SB_DEV
-            _turns = _quick_turns = _quick_reversals = _jitter_warnings = 0;
+            _turns = _busy_seconds = _cpu_frames = _jitter_warnings = 0;
 
-            for(int& q : _quick_by)
+            for(int& q : _busy_by)
             {
                 q = 0;
             }
@@ -1235,6 +1321,75 @@ namespace
         }
 
         // Moves someone, sliding round corners: blocked one way, a free spot a few px to the side nudges them there.
+        // People don't stand on each other: two whose feet overlap drift apart a little each frame (a CPU makes way
+        // for you; two CPUs both give a little). Never into a wall.
+        void separate_people()
+        {
+            constexpr int APART_X = 10, APART_Y = 8;
+            constexpr bn::fixed PUSH = 0.5;
+
+            for(int i = 0; i < _fighters.size(); ++i)
+            {
+                fighter& a = _fighters[i];
+
+                if(! a.active || a.out)
+                {
+                    continue;
+                }
+
+                for(int j = i + 1; j < _fighters.size(); ++j)
+                {
+                    fighter& c = _fighters[j];
+
+                    if(! c.active || c.out)
+                    {
+                        continue;
+                    }
+
+                    bn::fixed dx = c.x - a.x, dy = c.y - a.y;
+
+                    if(bn::abs(dx) >= APART_X || bn::abs(dy) >= APART_Y)
+                    {
+                        continue;
+                    }
+
+                    // Apart along the way that's quicker to clear.
+                    bool along_x = (APART_X - bn::abs(dx)) * APART_Y <= (APART_Y - bn::abs(dy)) * APART_X;
+                    int s = along_x ? (dx > 0 ? 1 : dx < 0 ? -1 : (i & 1 ? 1 : -1)) :
+                                      (dy > 0 ? 1 : dy < 0 ? -1 : (i & 1 ? 1 : -1));
+
+                    for(int tries = 0; tries < 2; ++tries)
+                    {
+                        bool moved = a.cpu && push(a, along_x ? -s * PUSH : 0, along_x ? 0 : -s * PUSH);
+                        moved = push(c, along_x ? s * PUSH : 0, along_x ? 0 : s * PUSH) || moved;
+
+                        if(moved)
+                        {
+                            break;
+                        }
+
+                        // Both against walls that way (in a corner, in a gap): apart the other way.
+                        along_x = ! along_x;
+                        s = along_x ? (dx >= 0 ? 1 : -1) : (dy >= 0 ? 1 : -1);
+                    }
+                }
+            }
+        }
+
+        bool push(fighter& f, bn::fixed dx, bn::fixed dy)
+        {
+            bn::fixed nx = f.x + dx, ny = f.y + dy;
+
+            if(blocked(nx.round_integer(), ny.round_integer()))
+            {
+                return false;
+            }
+
+            f.x = nx;
+            f.y = ny;
+            return true;
+        }
+
         void move(fighter& f, bn::fixed dx, bn::fixed dy)
         {
             int y = f.y.round_integer();
@@ -1421,7 +1576,7 @@ namespace
         }
 
 #ifdef SB_DEV
-        // Dev ROM: counts how often a CPU changes the way it walks (see JITTER_SEGMENT).
+        // Dev ROM: counts how often a CPU changes the way it faces (see JITTER_TURNS).
         void track_turns(int index, int dir)
         {
             fighter& f = _fighters[index];
@@ -1431,42 +1586,40 @@ namespace
                 return;
             }
 
-            bool reverse = f.move_dir >= 0 && DIR_X[dir] == -DIR_X[f.move_dir] && DIR_Y[dir] == -DIR_Y[f.move_dir];
-            bool quick = f.move_dir >= 0 && _frame - f.turn_frame < JITTER_SEGMENT;
+            bool first = f.move_dir < 0;
             f.move_dir = dir;
-            f.turn_frame = _frame;
 
-            if(! f.cpu || _phase != phase::PLAY)
+            if(first || ! f.cpu || _phase != phase::PLAY)
             {
                 return;
             }
 
             ++_turns;
+            f.turn_at[f.turn_count % JITTER_TURNS] = _frame;
+            ++f.turn_count;
+            int oldest = f.turn_at[f.turn_count % JITTER_TURNS];      // the first of the last JITTER_TURNS turns
 
-            if(quick)
+            if(f.turn_count >= JITTER_TURNS && _frame - oldest < JITTER_WINDOW)
             {
-                ++_quick_turns;
-                ++_quick_by[_src & 7];
-                _quick_reversals += reverse;
+                ++_busy_seconds;
+                ++_busy_by[_src & 7];
+                f.turn_count = 0;       // the next busy second starts afresh
 
-                if(++f.short_turns == JITTER_RUN && _jitter_warnings < 4)
+                if(_jitter_warnings < 4)
                 {
                     ++_jitter_warnings;
-                    SB_WARN("snowball jitter cpu ", index, " ", JITTER_RUN, " turns in a row under ", JITTER_SEGMENT,
+                    SB_WARN("snowball jitter cpu ", index, " ", JITTER_TURNS, " turns in ", _frame - oldest,
                             " frames at ", f.x.round_integer(), " ", f.y.round_integer(), " plan ", int(f.b.state));
                 }
-            }
-            else
-            {
-                f.short_turns = 0;
             }
         }
 
     public:
         int turns() const { return _turns; }
-        int quick_turns() const { return _quick_turns; }
-        int quick_reversals() const { return _quick_reversals; }
-        int quick_by(int src) const { return _quick_by[src]; }
+        // CPU turns a minute, per CPU (x10), and seconds with JITTER_TURNS turns or more.
+        int turns_per_minute_x10() const { return _cpu_frames ? int(_turns * 36000LL / _cpu_frames) : 0; }
+        int busy_seconds() const { return _busy_seconds; }
+        int busy_by(int src) const { return _busy_by[src]; }
 
     private:
 #endif
@@ -1669,7 +1822,7 @@ namespace
                     return 1;
                 }
 
-                int column = c % NAV_W, row = c / NAV_W;
+                int column = CELLS.column[c], row = CELLS.row[c];
 
                 for(int d = 0; d < 4; ++d)
                 {
@@ -1699,7 +1852,7 @@ namespace
         // Can someone walk straight from cell a to cell b along a row or a column (nothing in the way)?
         bool straight_clear(int a, int b, bool avoid_people) const
         {
-            int ac = a % NAV_W, ar = a / NAV_W, bc = b % NAV_W, br = b / NAV_W;
+            int ac = CELLS.column[a], ar = CELLS.row[a], bc = CELLS.column[b], br = CELLS.row[b];
             int step = ac != bc ? sign(bc - ac) : sign(br - ar) * NAV_W;
 
             for(int c = a; c != b; )
@@ -1719,7 +1872,7 @@ namespace
         // first, 2 = up / down first. `prefer_vertical` is tried first (the way it's walking now: no extra turn).
         int l_clear(int a, int b, bool prefer_vertical, bool avoid_people) const
         {
-            int ac = a % NAV_W, ar = a / NAV_W, bc = b % NAV_W, br = b / NAV_W;
+            int ac = CELLS.column[a], ar = CELLS.row[a], bc = CELLS.column[b], br = CELLS.row[b];
 
             if(ac == bc || ar == br)
             {
@@ -1806,7 +1959,7 @@ namespace
                     }
 
                     int to = g_bfs_queue[reach];
-                    int hc = here % NAV_W, hr = here / NAV_W, tc = to % NAV_W, tr = to / NAV_W;
+                    int hc = CELLS.column[here], hr = CELLS.row[here], tc = CELLS.column[to], tr = CELLS.row[to];
 
                     if(hc != tc && hr != tr)
                     {
@@ -1897,6 +2050,31 @@ namespace
             return bn::abs(f.x.round_integer() - f.b.goal_x) <= 2 && bn::abs(f.y.round_integer() - f.b.goal_y) <= 2;
         }
 
+        // Nearly there, but someone else stands on the spot: near enough (else the two would push and shove).
+        bool near_taken_goal(int index) const
+        {
+            const fighter& f = _fighters[index];
+            int gx = f.b.goal_x, gy = f.b.goal_y;
+
+            if(bn::abs(f.x.round_integer() - gx) > 14 || bn::abs(f.y.round_integer() - gy) > 10)
+            {
+                return false;
+            }
+
+            for(int j = 0; j < _fighters.size(); ++j)
+            {
+                const fighter& o = _fighters[j];
+
+                if(j != index && o.active && ! o.out && bn::abs(o.x.round_integer() - gx) < 10 &&
+                   bn::abs(o.y.round_integer() - gy) < 8)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         // Walks along the path to the goal, one straight leg at a time: it finishes a leg before it turns.
         // Returns false once there (nothing pressed).
         bool follow(int index, pad& p)
@@ -1904,7 +2082,7 @@ namespace
             fighter& f = _fighters[index];
             brain& b = f.b;
 
-            if(at_goal(f))
+            if(at_goal(f) || near_taken_goal(index))
             {
                 return false;
             }
@@ -2520,11 +2698,43 @@ namespace
                 return false;
             }
 
-            // Steps all the way there before it looks again.
-            b.aim_axis = a.vertical ? 1 : 0;
-            b.slide_to = a.vertical ? lx : ly;
-            b.slide = bn::abs(a.across) * 2 + 6;
+            if(bn::abs(a.across) <= skill.slop)
+            {
+                // In line already: waiting to throw, it stays put; anything else, on to its spot.
+                return f.cooldown > 0 || b.gap > 0;
+            }
+
+            if(! start_slide(f, a.vertical ? 1 : 0, a.vertical ? lx : ly, bn::abs(a.across) * 2 + 6))
+            {
+                return true;        // it just came the other way: it waits for them to come into line
+            }
+
             return keep_sliding(index, p);
+        }
+
+        // Starts a step sideways to `to` along aim_axis `axis` (1: x, 0: y), unless that's straight back the way
+        // its last slide went (the target zigzagging, or a lead that swings about): false, it waits instead.
+        bool start_slide(fighter& f, int axis, int to, int frames)
+        {
+            brain& b = f.b;
+            int dir = sign(to - (axis == 1 ? f.x.round_integer() : f.y.round_integer()));
+
+            if(dir != 0 && dir == -b.slide_dir && axis == b.aim_axis && _frame - b.slide_frame < SLIDE_REST)
+            {
+                return false;
+            }
+
+            b.aim_axis = axis;
+            b.slide_to = to;
+            b.slide = frames;
+
+            if(dir != b.slide_dir || _frame - b.slide_frame >= SLIDE_REST)
+            {
+                b.slide_frame = _frame;
+            }
+
+            b.slide_dir = dir;
+            return true;
         }
 
         // A step sideways into the throwing line, kept up until it's there (or can't get further).
@@ -2587,13 +2797,11 @@ namespace
                 int s = sign(a.across);
                 int fx = f.x.round_integer(), fy = f.y.round_integer();
 
-                if(! blocked(a.vertical ? fx + s * 3 : fx, a.vertical ? fy : fy + s * 3))
+                if(! blocked(a.vertical ? fx + s * 3 : fx, a.vertical ? fy : fy + s * 3) &&
+                   start_slide(f, a.vertical ? 1 : 0, a.vertical ? fx + a.across : fy + a.across,
+                               bn::abs(a.across) * 2 + 4))
                 {
                     // Steps across into the line (committed, so it doesn't twitch), then turns back to throw.
-                    b.aim_axis = a.vertical ? 1 : 0;
-                    b.slide_to = a.vertical ? fx + a.across : fy + a.across;
-                    b.slide = bn::abs(a.across) * 2 + 4;
-
                     if(keep_sliding(index, p))
                     {
                         return p;
@@ -2641,20 +2849,33 @@ namespace
             brain& b = f.b;
             pad p = cpu_wants(index);
 
-            // It never flips its way every few frames. Just turned (or turned right round)? It stands still a
-            // moment rather than turning again. Dodges go at once.
-            if((p.dx != 0 || p.dy != 0) && b.dodge == 0)
+            // It never flips its way every few frames (see MIN_STEP). Dodges go at once. (The autopilot's bot
+            // plays you, and you turn whenever you like: not it.)
+            if((p.dx != 0 || p.dy != 0) && b.dodge == 0 && f.stun == 0 && f.cpu)
             {
                 int dir = p.dx < 0 ? F_LEFT : p.dx > 0 ? F_RIGHT : p.dy < 0 ? F_UP : F_DOWN;
 
                 if(dir != f.facing)
                 {
-                    bool reverse = DIR_X[dir] == -DIR_X[f.facing] && DIR_Y[dir] == -DIR_Y[f.facing];
+                    int fx = f.x.round_integer(), fy = f.y.round_integer();
 
-                    if(_frame - b.face_frame < (reverse ? REVERSE_HOLD : TURN_HOLD))
+                    if(f.walk > 0 && f.steady + 1 < MIN_STEP &&
+                       ! blocked(fx + DIR_X[f.facing] * 2, fy + DIR_Y[f.facing] * 2))
                     {
-                        p.dx = 0;
-                        p.dy = 0;
+                        // A step just started: it finishes it rather than turning off at once.
+                        p.dx = DIR_X[f.facing];
+                        p.dy = DIR_Y[f.facing];
+                    }
+                    else
+                    {
+                        // Just turned (or turned right round)? It stands still a moment rather than turning again.
+                        bool reverse = DIR_X[dir] == -DIR_X[f.facing] && DIR_Y[dir] == -DIR_Y[f.facing];
+
+                        if(_frame - b.face_frame < (reverse ? REVERSE_HOLD : TURN_HOLD))
+                        {
+                            p.dx = 0;
+                            p.dy = 0;
+                        }
                     }
                 }
             }
@@ -2699,6 +2920,7 @@ namespace
             brain& b = f.b;
             const cpu_def& skill = skill_of(f);
             pad p;
+            SNOWBALL_SRC(0);
 
             if(f.out || f.stun > 0)
             {
@@ -3320,13 +3542,14 @@ namespace
                 }
 
                 _won = theirs == 0 && ours > 0;
+                _draw = theirs == 0 && ours == 0;
 
                 for(fighter& f : _fighters)
                 {
                     f.cheer = f.active && ! f.out && f.team == (_won ? 0 : 1);
                 }
 
-                show_banner(_won ? "Your team wins!" : ours == 0 && theirs == 0 ? "Everyone's out!" : "Your team lost!",
+                show_banner(_won ? "Your team wins!" : _draw ? "Everyone's out!" : "Your team lost!",
                             _won ? sb::text_color::YELLOW : sb::text_color::RED, OVER_FRAMES);
             }
             else
@@ -3730,9 +3953,10 @@ namespace
 
             for(int i = 1; i < 3; ++i)
             {
+                // Someone not in the arena at all (in Team 3v3 a team-mate's scarf would be the wrong colour).
                 for(int c = 0; _who[i] < 0 && c < sb::character_count; ++c)
                 {
-                    if(c != _who[0] && c != _who[1])
+                    if(c != _who[0] && c != _who[1] && ! _game.in_arena(c))
                     {
                         _who[i] = c;
                     }
@@ -3741,7 +3965,20 @@ namespace
 
             for(int i = 0; i < 3; ++i)
             {
-                _people[i] = sb::character_mini_sprite(_who[i]).create_sprite(0, 0, sb::MINI_DOWN);
+                // Share the arena's palette when they're there (see person_palette()).
+                const bn::sprite_item& item = sb::character_mini_sprite(_who[i]);
+                bn::optional<bn::sprite_palette_ptr> palette = _game.person_palette(_who[i]);
+
+                if(palette)
+                {
+                    _people[i] = bn::sprite_ptr::create(item.shape_size(), item.tiles_item().create_tiles(sb::MINI_DOWN),
+                                                        *palette);
+                }
+                else
+                {
+                    _people[i] = item.create_sprite(0, 0, sb::MINI_DOWN);
+                }
+
                 setup(*_people[i], Z_DEPTH);
             }
 
@@ -4256,7 +4493,7 @@ namespace
         }
         else if(mode == MODE_TEAM)
         {
-            title.set(0, -71, game.won() ? "Your team wins!" : "Your team lost!",
+            title.set(0, -71, game.won() ? "Your team wins!" : game.draw() ? "It's a draw!" : "Your team lost!",
                       game.won() ? sb::text_color::BLUE : sb::text_color::RED, sb::align::CENTER);
             bn::string<40> text("Team 3v3, ");
             text.append(LEVELS[game.level()].name);
@@ -4335,9 +4572,9 @@ namespace
                    game.place(), " hits ", game.hits(), "/", game.throws(), " time ", game.seconds(), "s | wins ",
                    wins[level], "/", r, " (", wins[level] * 100 / r, "%) avg place x10 ", place_sum[level] * 10 / r,
                    " avg hits x10 ", hit_sum[level] * 10 / r, " avg time ", time_sum[level] / r, "s | cpu turns ",
-                   game.turns(), " quick ", game.quick_turns(), " reversals ", game.quick_reversals(), " by dodge ",
-                   game.quick_by(1), " detour ", game.quick_by(2), " turn ", game.quick_by(3), " slide ", game.quick_by(4),
-                   " path ", game.quick_by(5), " charge ", game.quick_by(6), " cover ", game.quick_by(7));
+                   game.turns(), " per min x10 ", game.turns_per_minute_x10(), " jittery seconds ", game.busy_seconds(),
+                   " by dodge ", game.busy_by(1), " detour ", game.busy_by(2), " turn ", game.busy_by(3), " slide ",
+                   game.busy_by(4), " path ", game.busy_by(5), " charge ", game.busy_by(6), " cover ", game.busy_by(7));
             game.clear_hud();
         }
     }
@@ -4452,8 +4689,8 @@ void sb::snowball_run()
 #ifdef SB_DEV
                 BN_LOG("Snowball ", MODES[game.mode()].name, " ", LEVELS[game.level()].name, " ", game.arena_name(),
                        ": place ", game.place(), " won ", game.won() ? 1 : 0, " hits ", game.hits(), "/",
-                       game.throws(), " time ", game.seconds(), "s cpu turns ", game.turns(), " quick ",
-                       game.quick_turns(), " reversals ", game.quick_reversals());
+                       game.throws(), " time ", game.seconds(), "s cpu turns ", game.turns(), " per min x10 ",
+                       game.turns_per_minute_x10(), " jittery seconds ", game.busy_seconds());
 #endif
                 game.clear_hud();
 

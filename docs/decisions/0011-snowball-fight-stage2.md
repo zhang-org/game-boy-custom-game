@@ -18,7 +18,7 @@ Adam played the checkpoint build (`b8034dc`) on 2026-12-04 and beat Hard on his 
 - **B does nothing** (Adam's choice).
 - **The people are the 16x16 minis** (from #64), with an arrow and a ring for you. In Team 3v3 the rings and scarves are the team colours.
 - **CPUs, harder but fair.** The no-cheating rules stay: CPUs never see through walls, and they press the same buttons as you through the same code, so they never throw faster than you can. Within those rules they:
-  - **walk like you:** they plan a way round walls and round each other, in a few straight legs. They don't turn again within a few frames of a turn, so they never jitter;
+  - **walk like you:** they plan a way round walls and round each other, in a few straight legs, and finish a step once they start it. They don't turn again within 18 frames of a turn (24 to turn right round), so at most about 3 turns a second (dodging aside); people who end up on top of each other drift apart;
   - **aim:** they lead a steady walker's shots, and aim at where a zigzagger hangs about;
   - **defend:** they sidestep throws they see coming and hide behind walls after a throw;
   - **attack:** they come at you from the side (on Medium and Hard) and pick on you more on Hard;
@@ -30,4 +30,4 @@ Adam played the checkpoint build (`b8034dc`) on 2026-12-04 and beat Hard on his 
 - **How to play** is the picture controls pages plus the shared next-ornament card ([decision 0008](0008-game-redesigns.md), DEVELOPMENT_NOTES section 12). The mode page follows the mode being played.
 
 ## How we check it
-The autopilot (`-DSNOWBALL_AUTOPILOT`, see the top of `snowball.cpp`) plays Battle Royale with 4 bots: decent, strong, camper and masher. The goal is still about 60% / 40% / 25% wins for the decent bot. A camper should (almost) never win and should place low, and a masher should do no better than the decent bot. The dev ROM logs `CHECK WARN snowball jitter` if a CPU turns 3 times in a row less than 8 frames apart.
+The autopilot (`-DSNOWBALL_AUTOPILOT`, see the top of `snowball.cpp`) plays Battle Royale with 4 bots: decent, strong, camper and masher. The goal is still about 60% / 40% / 25% wins for the decent bot. A camper should (almost) never win and should place low, and a masher should do no better than the decent bot. The dev ROM logs `CHECK WARN snowball jitter` if a CPU turns 5 times within 1 second (standing still between turns still counts), and the autopilot logs the CPUs' turns a minute and those jittery seconds. `-DSNOWBALL_TRACK` logs every CPU's position, facing and plan every frame (`TRK ...` lines) for a closer look.
