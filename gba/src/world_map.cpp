@@ -75,14 +75,14 @@ namespace sb
         // What the townsfolk say. One line per spot in world_npc_spots (sb_world_layout.h), in the same
         // order: the order the spots are filled, so the most useful lines (SELECT, START) always have someone.
         constexpr const char* npc_lines[world_npc_spot_count][2] = {
-            { "Psst! Press SELECT to turn", "the music on or off." },           // (14, 25)    Lillian, at the Chen house
-            { "Press START to change who", "you're playing as." },              // (26, 16)    Cheng, at the Peng house
+            { "Psst! Press SELECT to turn", "the music on or off." },           // (9, 24)     Lillian, at the Chen house
+            { "Press START to change who", "you're playing as." },              // (29, 16)    Cheng, at the Peng house
             { "The Rec Hall has a ping pong", "table. Can you beat the CPU?" }, // (25, 15)    Bo, at the Peng house
             { "The Big Hill is perfect for", "sledding. Watch out for trees!" },// (13, 6)     Cherry, at the Qiu house
-            { "The reindeer at the Roost", "love to fly. Try Jingle Flap!" },   // (2, 12)     Aiden, at the Wang house
+            { "The reindeer at the Roost", "love to fly. Try Jingle Flap!" },   // (2, 14)     Aiden, at the Wang house
             { "I just love ponies! Go see", "the one at the Stable." },          // (6, 13)     Ella, at the Wang house
-            { "I could ride all day. Try", "Pony Gallop at the Stable!" },       // (7, 14)     Alyssa, at the Wang house
-            { "The ice is slippery: you slide", "until something stops you!" },  // (9, 24)     Billy, on the Chen house deck
+            { "I could ride all day. Try", "Pony Gallop at the Stable!" },       // (7, 13)     Alyssa, at the Wang house
+            { "The ice is slippery: you slide", "until something stops you!" },  // (5, 21)     Billy, fishing by his igloo
         };
 
         // Adam and Charly stand on either side of the Christmas tree (world_guide_spots): they explain the
@@ -1286,6 +1286,18 @@ namespace sb
                     }
                 }
             }
+            else if(s == scenario::IGLOO)
+            {
+                // Right above the igloo's fisher, facing them: A talks to them.
+                x = world_igloo_fisher_spot.x;
+                y = world_igloo_fisher_spot.y - 1;
+                d = DIR_DOWN;
+            }
+            else if(s == scenario::LOOKS)
+            {
+                x = world_look_spots[0].x;
+                y = world_look_spots[0].y;
+            }
             else if(s == scenario::POST_ENDING || s == scenario::POST_ENDING_GOLD)
             {
                 // Right below a guide, facing them: A starts the post-game talk (Charly, or Adam when the player
@@ -1869,6 +1881,58 @@ namespace sb
                 return bn::fixed_point(cam_x - old_x, cam_y - old_y);
             };
 
+            // --- chimney smoke: three puffs per chimney (make_world.py CHIMNEYS), rising, drifting a little to the right,
+            // growing and thinning out (world_fx 12-14), then starting again at the chimney. Over the top layer (BG
+            // priority 1, z -1, the pair the "!" bubbles use: no new sprite sort layer).
+            constexpr int SMOKE_PER_CHIMNEY = 3;
+            constexpr int SMOKE_LIFE = 120;         // frames from the chimney top until a puff starts again
+            constexpr int SMOKE_FRAME = 12;         // world_fx: the first (smallest) puff
+            bn::vector<bn::sprite_ptr, world_chimney_count * SMOKE_PER_CHIMNEY> smoke;
+
+            for(int i = 0; i < world_chimney_count * SMOKE_PER_CHIMNEY; ++i)
+            {
+                bn::sprite_ptr puff = bn::sprite_items::world_fx.create_sprite(0, 0, SMOKE_FRAME);
+                puff.set_camera(camera);
+                puff.set_bg_priority(1);
+                puff.set_z_order(-1);
+                smoke.push_back(puff);
+            }
+
+            auto animate_smoke = [&]() {
+                int t0 = frame_count();
+
+                for(int i = 0; i < smoke.size(); ++i)
+                {
+                    const world_point& chimney = world_chimneys[i / SMOKE_PER_CHIMNEY];
+                    // (each chimney's puffs are half a life apart, and the chimneys are out of step with each other)
+                    int t = (t0 + (i % SMOKE_PER_CHIMNEY) * SMOKE_LIFE / SMOKE_PER_CHIMNEY + (i / SMOKE_PER_CHIMNEY) * 37) %
+                            SMOKE_LIFE;
+                    int rise = t * 2 / 5;                                   // 48 px over its life
+                    int drift = t / 16 + ((t / 20) % 2);                    // ... 8 px to the right, wobbling
+                    smoke[i].set_position(chimney.x - HALF_MAP + drift, chimney.y - HALF_MAP - 6 - rise);
+                    smoke[i].set_tiles(bn::sprite_items::world_fx.tiles_item(),
+                                       SMOKE_FRAME + bn::min(t * 3 / SMOKE_LIFE, 2));
+                }
+            };
+
+            // --- the igloo's fisher (Billy, or whoever stands in for him) holds a short rod over the hole in the ice in
+            // front of them (world_fx 15). Only when someone stands there. Nothing on the top layer is near it.
+            bn::optional<bn::sprite_ptr> igloo_rod;
+
+            for(npc& n : npcs)
+            {
+                if(n.x == world_igloo_fisher_spot.x && n.y == world_igloo_fisher_spot.y)
+                {
+                    // (the grip is in their hands; the line drops into the hole, which make_world.py draws 4 px up
+                    // from its cell, at their feet)
+                    igloo_rod = bn::sprite_items::world_fx.create_sprite(
+                        world_igloo_hole.x * CELL + CELL / 2 - HALF_MAP, world_igloo_hole.y * CELL - 5 - HALF_MAP, 15);
+                    igloo_rod->set_camera(camera);
+                    igloo_rod->set_bg_priority(1);      // (in front of them; the pair the "!" bubbles use)
+                    igloo_rod->set_z_order(-1);
+                }
+            }
+
             // --- little animations: the pony grazes, the reindeer look around
             int horse_override = -1;     // >= 0: show this horse frame (while it is being fed)
 
@@ -1879,6 +1943,7 @@ namespace sb
             bn::optional<bn::sprite_ptr> deer_nose;
 
             auto animate_animals = [&]() {
+                animate_smoke();
                 constexpr int horse_pattern[16] = { 0, 0, 0, 0, 0, 1, 1, 2, 1, 1, 2, 1, 1, 0, 0, 0 };
                 constexpr int deer_pattern[12] = { 0, 0, 0, 1, 1, 1, 1, 0, 0, 2, 2, 0 };
                 int t = frame_count();
@@ -3973,6 +4038,44 @@ namespace sb
                 depth_shot_due = true;
             };
 
+            // The camera tour (SCENARIO=looks): the player jumps to each of world_look_spots, facing down, and after
+            // a moment (the chimney smoke is up) "SHOT look_<name>"; then "EV dev looks done".
+            int look_spot = -1;             // >= 0: the tour is on, at this spot
+            int look_wait = 0;
+
+            auto look_tick = [&]() {
+                if(look_spot < 0)
+                {
+                    return;
+                }
+
+                if(look_wait > 0)
+                {
+                    if(--look_wait == 0)
+                    {
+                        BN_LOG("SHOT look_", world_look_names[look_spot]);
+                        ++look_spot;
+                    }
+
+                    return;
+                }
+
+                if(look_spot >= world_look_spot_count)
+                {
+                    SB_EV("dev looks done, ", world_look_spot_count, " spots");
+                    look_spot = -1;
+                    return;
+                }
+
+                cell_x = world_look_spots[look_spot].x;
+                cell_y = world_look_spots[look_spot].y;
+                pos_x = world_x(cell_x);
+                pos_y = world_y(cell_y);
+                dir = DIR_DOWN;
+                move_left = 0;
+                look_wait = 40;
+            };
+
             if(g_dev_scenario != dev::scenario::NONE)
             {
                 using dev::scenario;
@@ -4055,6 +4158,18 @@ namespace sb
                 {
                     SB_EV("dev depth sweep start, ", world_depth_spot_count, " spots");
                     depth_spot = 0;
+                    g_dev_scenario = scenario::NONE;
+                }
+                else if(s == scenario::IGLOO)
+                {
+                    dev_shot = scenario_shot_name(s);
+                    dev_shot_wait = 30;     // (the smoke is up)
+                    g_dev_scenario = scenario::NONE;
+                }
+                else if(s == scenario::LOOKS)
+                {
+                    SB_EV("dev looks start, ", world_look_spot_count, " spots");
+                    look_spot = 0;
                     g_dev_scenario = scenario::NONE;
                 }
                 else if(! handover && progress::intro_seen())
@@ -4490,6 +4605,7 @@ namespace sb
                 refresh_overlay();
                 tour_tick();
                 depth_tick();
+                look_tick();
 
                 if(dev_shot_wait >= 0 && dev_shot_wait-- == 0)
                 {

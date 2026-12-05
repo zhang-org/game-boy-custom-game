@@ -41,6 +41,9 @@ namespace sb::dev
         TOUR,               // "tour": the auto tour smoke test (world_map.cpp drives it)
         DEPTH,              // "depth": the draw order sweep: the player visits every spot next to a tree, roof,
                             //   lamp or snowman with a screenshot each (world_map.cpp, tools/art/depth_audit.py)
+        IGLOO,              // "igloo": standing right above the igloo's fisher by the pond, facing them (A talks)
+        LOOKS,              // "looks": a camera tour of the town for screenshots: every house, the tree and the
+                            //   guides, the igloo, every path ("SHOT look_<name>", make_world.py LOOK_SPOTS)
         COUNT
     };
 

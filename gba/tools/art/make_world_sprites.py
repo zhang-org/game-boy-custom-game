@@ -6,7 +6,7 @@
                         0 head up, 1 eating, 2 chewing
   world_reindeer.bmp  the reindeer outside the Roost (32x32, 3 frames)
                         0 looking, 1 eating snow, 2 ear flick
-  world_fx.bmp        small effects (16x16, 12 frames)
+  world_fx.bmp        small effects (16x16, 16 frames: ... 12-14 chimney smoke, 15 the igloo fishing rod)
                         0 apple, 1 heart, 2 "!" speech bubble, 3 snowball in flight, 4 snowball splat,
                         5 golden present, 6 golden present glinting, 7 snowman top hat, 8 snowman red scarf,
                         9 snowman earmuffs, 10 reindeer red glowing nose, 11 "..." thinking bubble
@@ -350,7 +350,48 @@ def fx():
     nose.ellipse(8, 8, 2.3, 2.3, RED)
     nose.set(7, 7, WHITE)
 
+    # Chimney smoke (world_map.cpp): a puff that grows and fades as it rises, 3 frames. Fresh smoke is grey and
+    # dense, then it turns paler and thins out into the white of the snow behind the roofs.
+    def puff(r, body, shade, edge, holes=()):
+        c = Canvas(16, 16)
+        blobs = ((0, -0.25, 0.8), (-0.55, 0.3, 0.62), (0.55, 0.3, 0.66))      # three round lumps
+        for (dx, dy, k) in blobs:
+            c.ellipse(8 + dx * r, 8 + dy * r, r * k + 0.6, r * k + 0.6, body)
+        for y in range(15, -1, -1):            # shade the underside of each lump
+            for x in range(16):
+                if c.get(x, y) == body and c.get(x, y + 1) is None and c.get(x + 1, y) is not None:
+                    c.set(x, y, shade)
+        for (x, y) in holes:                   # thinning out: gaps in the cloud
+            c.set(x, y, None)
+        add_outline(c, edge)
+        return c
+    smoke = [puff(3.2, SNOW_D, GREY, GREY), puff(4.4, WHITE, SNOW_D, SNOW_D),
+             puff(5.6, WHITE, WHITE, SNOW_D, ((6, 9), (7, 9), (10, 7), (9, 11), (4, 7), (11, 10), (8, 4), (12, 8)))]
+
+    # Billy's short ice-fishing rod (world_map.cpp: held by whoever fishes at the igloo, facing the hole below them):
+    # a cork grip at the top (in their hands), the rod reaching down to the right, and the line dropping into the hole.
+    rod = Canvas(16, 16)
+    rod.ascii(0, 0, [
+        ".....kk.........",
+        ".....kkK........",
+        "......KKo.......",
+        "........oo......",
+        "..........o.....",
+        "...........o....",
+        "............o...",
+        "............g...",
+        "............g...",
+        "............g...",
+        "............g...",
+        "............g...",
+        "............g...",
+        "...........RRR..",
+        "............R...",
+        "................",
+    ], {"k": BODY, "K": BODY_D, "o": BLACK, "R": RED, "g": GREY})
+
     frames = [apple, heart, bang, snowball, splat, present(False), present(True), hat, scarf, muffs, nose, think]
+    frames += smoke + [rod]                    # 12, 13, 14: smoke; 15: the fishing rod
     save("world_fx", sheet(frames), 16)
 
 

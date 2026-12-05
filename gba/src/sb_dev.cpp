@@ -282,6 +282,8 @@ namespace sb::dev
             { "charly", "Play as Charly" },
             { "tour", "Smoke test" },
             { "depth", "Draw order" },
+            { "igloo", "Igloo fisher" },
+            { "looks", "Town photos" },
         };
 
         scenario g_pending = scenario::NONE;
@@ -1294,6 +1296,16 @@ namespace sb::dev
             case scenario::DEPTH:
                 // Nothing to hand over (so no one walks up to you), every present still hidden (to see them too).
                 set_state("0000000", "0000000", 0, true, false);
+                break;
+
+            case scenario::IGLOO:
+                // Fishing not started yet (Part B: Billy's lines depend on the fishing tier and the King bait).
+                set_state("0000000", "0000000", 0, true, false);
+                break;
+
+            case scenario::LOOKS:
+                // Mid-game, like the tour: ornaments on the tree, nothing to hand over (no one walks up to you).
+                set_state("3211000", "3211000", (1 << 0) | (1 << 3), true, false);
                 break;
 
             default:
