@@ -3601,7 +3601,7 @@ namespace sb
                     {
                         if(stood_in)
                         {
-                            line(with_you("Hi ", "! I'm minding your"), "igloo. Any sign of the King?");
+                            line(with_you("Hi ", "! Mind if I fish"), "here? Any sign of the King?");
                         }
                         else
                         {
