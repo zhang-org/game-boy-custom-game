@@ -56,7 +56,8 @@
 //                              loses none
 //   SLED_TEST_PLAYER=<id>      rides as that character (sb::chr): who pushes at the top, who cheers at the finish
 // The family (decision 0034): every run, the dev ROM logs "EV sled push <names>" and "SHOT sled_push"; a level's
-//   finish "EV sled finish crowd 9" and "SHOT sled_cheer".
+//   finish "EV sled finish crowd 9", "SHOT sled_cheer_run" (twice, mid run-in) and "SHOT sled_cheer"; a level's
+//   results box "SHOT sled_results".
 //
 // Art: tools/art/make_sled.py -> graphics/sled/. Music: sled_song.
 #include "bn_bg_palette_ptr.h"
@@ -1029,6 +1030,7 @@ namespace
         {
             _score_label.clear();
             _hearts_label.clear();
+            _lost_label.clear();
             _togo_label.clear();
             _popup.clear();
             _count_label.clear();
@@ -1042,6 +1044,7 @@ namespace
         {
             _score_label.set_visible(visible);
             _hearts_label.set_visible(visible);
+            _lost_label.set_visible(visible);
             _togo_label.set_visible(visible);
             _popup.set_visible(visible);
             _count_label.set_visible(visible);
@@ -1324,7 +1327,7 @@ namespace
         bn::vector<track, TRACK_POOL> _tracks;
         bn::vector<puff, PUFF_POOL> _puffs;
         bn::vector<spark, SPARK_POOL> _sparks;
-        sb::label _score_label, _hearts_label, _togo_label, _popup, _count_label;
+        sb::label _score_label, _hearts_label, _lost_label, _togo_label, _popup, _count_label;
 
         bool _endless = false;
         int _level = 0;
@@ -2928,6 +2931,7 @@ namespace
             SB_CHECK(_shown_lives == HEARTS - _crash_count, "sled cheer_hearts hud ", _shown_lives, " left ",
                      HEARTS - _crash_count);
             _hearts_label.clear();
+            _lost_label.clear();
             _shown_lives = -1;
             _cheer_t = 0;
             int player = sb::player_character();
@@ -3030,7 +3034,37 @@ namespace
                 place_family(m, Z_FRONT, hop);
             }
 
+            if(_cheer_t == 1)
+            {
+                // Depth: everyone shares one z order (Butano has few sort layers), so stack them once by how far
+                // down the hill they stand, back to front: the ones lower on screen are in front, and someone
+                // running in passes in front of (or behind) the people who already stopped. Their ground never
+                // changes (only the hop), so once is enough.
+                bool placed[sb::character_count] = {};
+
+                for(int n = 0; n < _crowd.size(); ++n)
+                {
+                    int back = -1;
+
+                    for(int i = 0; i < _crowd.size(); ++i)
+                    {
+                        if(! placed[i] && (back < 0 || _crowd[i].d < _crowd[back].d))
+                        {
+                            back = i;
+                        }
+                    }
+
+                    placed[back] = true;
+                    _crowd[back].sprite.put_above();
+                }
+            }
+
 #ifdef SB_DEV
+            if(_cheer_t == 40 || _cheer_t == 60)
+            {
+                SB_SHOT("sled_cheer_run");     // mid run-in: runners passing the ones who already stopped (depth)
+            }
+
             if(_cheer_t == 110)
             {
                 SB_SHOT("sled_cheer");
@@ -3734,13 +3768,17 @@ namespace
 
             if(lives != _shown_lives)
             {
+                // All three hearts: the ones you still have in red, the lost ones greyed out on the right.
                 _shown_lives = lives;
-                bn::string<8> hearts;
+                bn::string<8> hearts, lost;
 
-                for(int i = 0; i < lives; ++i)
+                for(int i = 0; i < HEARTS; ++i)
                 {
-                    hearts.append("@");
+                    (i < lives ? hearts : lost).append("@");
                 }
+
+                int lost_x = 114;
+                int hearts_x = lost.empty() ? lost_x : lost_x - sb::text_width(lost);
 
                 if(hearts.empty())
                 {
@@ -3748,7 +3786,16 @@ namespace
                 }
                 else
                 {
-                    _hearts_label.set(114, -71, hearts, sb::text_color::RED, sb::align::RIGHT);
+                    _hearts_label.set(hearts_x, -71, hearts, sb::text_color::RED, sb::align::RIGHT);
+                }
+
+                if(lost.empty())
+                {
+                    _lost_label.clear();
+                }
+                else
+                {
+                    _lost_label.set(lost_x, -71, lost, sb::text_color::GREY, sb::align::RIGHT);
                 }
             }
 
@@ -4498,6 +4545,13 @@ namespace
                 record_label.set(0, 26, "{ NEW RECORD! {", sb::text_color::YELLOW, sb::align::CENTER);
             }
 
+#ifdef SB_DEV
+            if(t == 10)
+            {
+                SB_SHOT("sled_results");
+            }
+#endif
+
             sb::update();
         }
 
@@ -4564,22 +4618,34 @@ namespace
         }
 
         sb::panel(3, 0, 24, 14);
-        sb::label title, result, detail, heading, lines[LEVEL_COUNT], hint;
+        sb::label title, result, kept_label, lost_label, detail, heading, lines[LEVEL_COUNT], hint;
         title.set(0, -70, cleared ? "Finish!" : "Wipeout!", sb::text_color::BLUE, sb::align::CENTER);
 
         bn::string<40> text(LEVELS[level].name);
 
         if(cleared)
         {
+            // "Easy: made it!" and all three hearts: the ones you kept in red, the lost ones greyed out.
             int hearts = bn::max(1, HEARTS - game.crash_count());
-            text.append(": made it, ");
+            text.append(": made it! ");
+            bn::string<8> kept, lost;
 
-            for(int i = 0; i < hearts; ++i)
+            for(int i = 0; i < HEARTS; ++i)
             {
-                text.append("@");
+                (i < hearts ? kept : lost).append("@");
             }
 
-            text.append(" left");
+            int text_w = sb::text_width(text);
+            int kept_w = sb::text_width(kept);
+            int x = -(text_w + kept_w + (lost.empty() ? 0 : sb::text_width(lost))) / 2;
+            result.set(x, -56, text, sb::text_color::DARK);
+            kept_label.set(x + text_w, -56, kept, sb::text_color::RED);
+
+            if(! lost.empty())
+            {
+                lost_label.set(x + text_w + kept_w, -56, lost, sb::text_color::GREY);
+            }
+
             SB_EV("sled results hearts ", hearts, " lost ", game.crash_count());
         }
         else
@@ -4589,9 +4655,9 @@ namespace
             text.append(" of ");
             text.append(sb::to_text(game.finish_metres()));
             text.append(" m");
+            result.set(0, -56, text, sb::text_color::DARK, sb::align::CENTER);
         }
 
-        result.set(0, -56, text, sb::text_color::DARK, sb::align::CENTER);
         detail.set(0, -44, breakdown_text(game, false), sb::text_color::DARK, sb::align::CENTER);
         heading.set(0, -30, "{ Ornaments {", sb::text_color::RED, sb::align::CENTER);
 
