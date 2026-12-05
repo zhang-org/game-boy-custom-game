@@ -15,11 +15,11 @@ namespace sb
 {
     namespace
     {
-        // The last letter is the save version ('6': 32 extra records, docs/decisions/0009-record-slots.md, plus
+        // The last letter is the save version ('7': 40 extra records, docs/decisions/0017-record-slots.md, plus
         // the win tallies, docs/decisions/0013-win-tallies.md).
         // An older save is not converted: it starts fresh, and its Sled Dash ghosts are erased with it (decided
         // 2026-12-04, before anyone had the gift). Bump the letter whenever save_data's layout changes.
-        constexpr char save_tag[8] = { 'S', 'N', 'O', 'W', 'B', 'R', 'Y', '6' };
+        constexpr char save_tag[8] = { 'S', 'N', 'O', 'W', 'B', 'R', 'Y', '7' };
         constexpr int slot_offsets[2] = { 0, 1024 };
         constexpr int main_save_area_size = 2048;   // both copies (docs/decisions/0007-dev-sram-area.md)
         constexpr int max_games = 8;
@@ -47,16 +47,19 @@ namespace sb
             int music_on;
             int last_character;
             high_score extra[extra_record_count];
-            unsigned char wins[win_tally_count][win_tally_levels][win_tally_people];   // see add_win()
+            unsigned char wins[win_tally_count][win_tally_levels][win_tally_people];   // see record_win()
             unsigned checksum;
         };
 
         static_assert(GAME_COUNT <= max_games);
-        static_assert(win_tally_people == character_count);
+        static_assert(win_tally_people == character_count, "a win tally counts every character");
         static_assert(sizeof(save_data) < 1024, "save_data must stay under 1024 bytes (two copies in 0-2047)");
         static_assert(sizeof(save_data) <= slot_offsets[1], "the first copy would overlap the second");
 
-        save_data g_data;
+        // In EWRAM, like the copy save_init() reads: the save is about 1 KB, and IWRAM is the stack's
+        // (DEVELOPMENT_NOTES section 10: a game hangs on its first screen when the stack runs out).
+        BN_DATA_EWRAM_BSS save_data g_data;
+        BN_DATA_EWRAM_BSS save_data g_scratch;     // save_init() and the dev ROM's read-back in save_write()
 
         unsigned checksum_of(const void* data, int size)
         {
@@ -173,32 +176,33 @@ namespace sb
 
     void save_init()
     {
-        save_data slots[2];
-        bn::sram::read_offset(slots[0], slot_offsets[0]);
-        bn::sram::read_offset(slots[1], slot_offsets[1]);
+        // One copy at a time through g_scratch (no 2 KB of copies on the stack): the valid copy with the higher
+        // sequence wins.
+        bool valid_copy[2] = { false, false };
+        bool older_version = false;
+        int loaded = -1;
 
-        bool valid0 = valid(slots[0]);
-        bool valid1 = valid(slots[1]);
-
-        if(valid0 && (! valid1 || slots[0].sequence >= slots[1].sequence))
+        for(int copy = 0; copy < 2; ++copy)
         {
-            g_data = slots[0];
-#ifdef SB_DEV
-            if(! valid1)
+            bn::sram::read_offset(g_scratch, slot_offsets[copy]);
+            valid_copy[copy] = valid(g_scratch);
+            older_version = older_version || (snowberry_tag(g_scratch.tag) && g_scratch.tag[7] < save_tag[7]);
+
+            if(valid_copy[copy] && (loaded < 0 || g_scratch.sequence > g_data.sequence))
             {
-                BN_LOG("CHECK WARN save slot1 invalid, using slot0");
+                g_data = g_scratch;
+                loaded = copy;
             }
-#endif
-            return;
         }
 
-        if(valid1)
+        if(loaded >= 0)
         {
-            g_data = slots[1];
 #ifdef SB_DEV
-            if(! valid0)
+            int other = 1 - loaded;
+
+            if(! valid_copy[other])
             {
-                BN_LOG("CHECK WARN save slot0 invalid, using slot1");
+                BN_LOG("CHECK WARN save slot", other, " invalid, using slot", loaded);
             }
 #endif
             return;
@@ -210,13 +214,6 @@ namespace sb
 
         // An older version of the save (an earlier build of the game)? It isn't converted: it starts fresh, and so
         // do its Sled Dash ghosts. (A fresh cartridge reads all 0xFF and keeps its ghost area as it is: empty.)
-        bool older_version = false;
-
-        for(const save_data& slot : slots)
-        {
-            older_version = older_version || (snowberry_tag(slot.tag) && slot.tag[7] < save_tag[7]);
-        }
-
         if(older_version)
         {
             bn::sram::set_bytes(0xFF, sram_sled_ghosts_size, sram_sled_ghosts_offset);
@@ -238,7 +235,7 @@ namespace sb
         // Dev ROM: read both copies back. The one just written must be valid and equal to memory; the other one
         // valid with the sequence before (except on the first write of a new save: it has no other copy).
         bool ok = true;
-        save_data back;
+        save_data& back = g_scratch;
 
         for(int copy = 0; copy < 2; ++copy)
         {
@@ -322,6 +319,84 @@ namespace sb
             g_data.extra[slot].score = score;
             save_write();
         }
+    }
+
+    // ---- Win tallies (decisions 0013 and 0017): g_data.wins[tally][level][character] counts that person's wins
+    // (stops at win_tally_max). The level's leader is the record in leader_first[tally] + level: its score is the
+    // leader's count.
+    namespace
+    {
+        constexpr int leader_first[win_tally_count] = { record_slot::SNOWBALL_FIRST, record_slot::PINGPONG_FIRST };
+
+        bool win_args_ok(int tally, int level, int character)
+        {
+            return tally >= 0 && tally < win_tally_count && level >= 0 && level < win_tally_levels &&
+                   character >= 0 && character < win_tally_people;
+        }
+
+        // Adds one win (not saved) and returns the new count.
+        int count_win(int tally, int level, int character)
+        {
+            unsigned char& count = g_data.wins[tally][level][character];
+
+            if(count < win_tally_max)
+            {
+                ++count;
+            }
+
+            SB_EV("win ", tally, " ", level, " ", character_name(character), " ", int(count));
+            return count;
+        }
+
+        // The level's leader record, if it really is one: a holder whose count is the record's score. Anything
+        // else (SB_TEST_LONG_RECORDS' 99999, or a hand-edited save) counts as no leader, and the next win
+        // replaces it.
+        bool leader_valid(int tally, int level)
+        {
+            const high_score& entry = g_data.extra[leader_first[tally] + level];
+            return entry.score > 0 && entry.character >= 0 && entry.character < win_tally_people &&
+                   entry.score == g_data.wins[tally][level][entry.character];
+        }
+    }
+
+    bool record_win(int tally, int level, int character)
+    {
+        if(! win_args_ok(tally, level, character))
+        {
+            return false;
+        }
+
+        int slot = leader_first[tally] + level;
+
+        if(! leader_valid(tally, level))
+        {
+            clear_entry(g_data.extra[slot]);
+        }
+
+        int count = count_win(tally, level, character);
+
+        // submit_extra() saves when the lead changes or grows; a win that doesn't lead still has to be saved.
+        if(submit_extra(slot, count, character))
+        {
+            return true;
+        }
+
+        save_write();
+        return false;
+    }
+
+    win_lead win_leader(int tally, int level)
+    {
+        win_lead lead;
+
+        if(tally >= 0 && tally < win_tally_count && level >= 0 && level < win_tally_levels && leader_valid(tally, level))
+        {
+            const high_score& entry = g_data.extra[leader_first[tally] + level];
+            lead.character = entry.character;
+            lead.wins = entry.score;
+        }
+
+        return lead;
     }
 
     bn::string<40> score_record_text(int game, bool compact)
@@ -478,7 +553,7 @@ namespace sb
     }
 
     // ---- Play counters (record_slot::PLAY_COUNTS): game g's counter in bits 4g..4g+3 (bits 28-31 stay 0, so the
-    // number stays positive). Changing this packing means a new decision file (0009 describes it).
+    // number stays positive). Changing this packing means a new decision file (0017 describes it).
     namespace
     {
         constexpr int play_count_bits = 4;
@@ -521,28 +596,19 @@ namespace sb
 
     int add_win(int tally, int level, int character)
     {
-        if(tally < 0 || tally >= win_tally_count || level < 0 || level >= win_tally_levels || character < 0 ||
-           character >= win_tally_people)
+        if(! win_args_ok(tally, level, character))
         {
             return 0;
         }
 
-        unsigned char& count = g_data.wins[tally][level][character];
-
-        if(count < 255)
-        {
-            ++count;
-            save_write();
-        }
-
-        SB_EV("win ", tally, " ", level, " ", character_name(character), " ", int(count));
+        int count = count_win(tally, level, character);
+        save_write();
         return count;
     }
 
     int win_count(int tally, int level, int character)
     {
-        if(tally < 0 || tally >= win_tally_count || level < 0 || level >= win_tally_levels || character < 0 ||
-           character >= win_tally_people)
+        if(! win_args_ok(tally, level, character))
         {
             return 0;
         }
