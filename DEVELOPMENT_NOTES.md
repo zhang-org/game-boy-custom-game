@@ -177,7 +177,7 @@ Learned the hard way while building the GBA game in `gba/`:
   - `HORSE_TEST_REFUSE_B` (with `HORSE_AUTOPILOT`) never jumps element b of a combination the first time, to test the retake from element a.
   - The dev ROM logs `EV horse knock|refusal|runout|retake|pass <fence> ...` for every judging event in the arena.
 - Autopilots: `SLED_AUTOPILOT` (Time Trial: steers for the gates, no dodging; Endless: dodges too, `=1` weak / `=2` average / `=3` strong, which chases gates; the dev log shows `EV sled jump`, `EV sled hit <thing>` and `EV sled trial over ...`, and `SLED_TEST_NO_LAUNCH` brings back the old jumps that landed on the log), `HORSE_AUTOPILOT=1..3`, `FISHING_AUTOPILOT`, `CATCH_AUTOPILOT=N`, `SNOWBALL_AUTOPILOT`, `FLAPPY_AUTOPILOT` (flies only while R is held, so a script decides when to crash).
-  `FISHING_AUTOPILOT` in the played `fishing.cpp` casts at full power, waits for the "!" and presses A in the middle of the green zone (850 points on Easy in a test run; the placeholder goals are scores 150 / 300 / 500 at any level until team F's rewrite sets them); the "steer the hook" autopilot of the same name is only in `fishing_steer.cpp` (`SB_FISHING_STEER` builds).
+  `FISHING_AUTOPILOT=1..3` (weak / average / strong) plays Ice Fishing run after run with no results screen and logs `fishing: run N end score ... frames ... snags ...` per run (a bare `-DFISHING_AUTOPILOT` is the weak one). Use it with `SB_TEST_GAME=4` and tap A through the first-time how-to pages. In the dev ROM, R skips the sinking hook down to the next zone's first fish lane (press A at once to stop there: the hook keeps sinking).
 
 With the headless harness (`gba/tools/harness/`), `mash N SEED` fuzzes with random buttons.
 

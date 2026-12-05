@@ -12,7 +12,7 @@ namespace sb
         GAME_PINGPONG,    // Ping Pong Pals: first to 5 (win by 2) vs. the CPU, Easy/Medium/Hard + training
         GAME_SLED,        // Sled Dash: time trial through slalom gates, Easy/Medium/Hard courses (+ Endless)
         GAME_CATCH,       // Gift Tower: stack presents in your arms, deliver the tower to the sleigh
-        GAME_FISHING,     // Ice Fishing: sink the hook, reel fish up, 5 bait (score)
+        GAME_FISHING,     // Ice Fishing: steer the hook down, reel fish up, 6 casts of bait (score)
         GAME_HORSE,       // Show Jumping: jump a course, fewest faults (+ Endless cross-country)
         GAME_SNOWBALL,    // Snowball Fight: Battle Royale arena (+ Team 3v3, Endless)
         GAME_COUNT
