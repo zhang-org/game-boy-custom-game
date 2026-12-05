@@ -1,4 +1,4 @@
-// Star Climb (the Toy Workshop, decisions 0021 and 0027): an endless jumper. Your character bounces by themselves
+// Star Climb (the Toy Workshop, decisions 0021, 0027 and 0035): an endless jumper. Your character bounces by themselves
 // from toy shelf to toy shelf, up out of Santa's workshop, past the town's rooftops, through the clouds and on into
 // the stars. Left/Right steers (off one side of the playfield, back on the other); that's all the controls.
 // Fall off the bottom of the screen and the climb is over: the record is the best height in metres.
@@ -10,7 +10,8 @@
 //     Higher up the gaps grow, more platforms move (and faster), more of the in-between ones are gingerbread or
 //     cloud puffs, and the spare shelves that catch a missed jump thin out.
 //   * Zoomed out (decision 0027): the world is drawn at about 3/4 of the old size (smaller platforms, the
-//     character scaled to 3/4) and the camera keeps you low on the screen, so you see about two bounces ahead.
+//     character scaled to 3/4) and the camera keeps you low on the screen, so you see about 100 px above your
+//     feet (two and a half of the biggest gaps). Since decision 0035 the bounce is 60 px (was 52).
 //   * The playfield is the middle 144 px of the screen; the side panels show the height, the next ornament and
 //     the best. There is always a platform you can reach: two bounceable platforms that stay are never more than
 //     MAX_GAP apart (one bounce is about JUMP_HEIGHT).
@@ -77,7 +78,7 @@ namespace
     // is the height at the middle of the screen, so a thing at height y is drawn at screen y = cam - y.
     //
     // Zoomed out (decision 0027): everything is drawn at about 3/4 of the stage 3 size. The character sprite is
-    // scaled by ZOOM, the platforms are drawn 24 px wide (were 30), a bounce is 52 px (was 68) and a metre is
+    // scaled by ZOOM, the platforms are drawn 24 px wide (were 30), a bounce is 52 px (was 68; 60 since decision 0035) and a metre is
     // 7.5 px (was 10), so the heights in metres, and the goals, mean about the same climb as before.
     constexpr int FIELD_HALF = 72;          // the playfield is x -72..71 (144 px); the side panels cover the rest
     constexpr int FIELD_W = FIELD_HALF * 2;
@@ -98,8 +99,10 @@ namespace
     // ------------------------------------------------------------------------------------------ feel
     // How the bounce feels (variant climb_feel). Every row bounces about JUMP_HEIGHT px (bounce^2 / 2 gravity):
     // the level generator is built on that. Speeds in px/frame, accelerations in px/frame^2. Stage 4 made every
-    // bounce gentler (decision 0027): Normal takes about 0.97 s up and down (was 0.83 s) for the same climb, and
-    // the steering is scaled down with the zoom (about 0.85x), so it feels the same against the smaller world.
+    // bounce gentler (decision 0027): Normal took about 0.97 s up and down (was 0.83 s), and the steering is scaled
+    // down with the zoom (about 0.85x), so it feels the same against the smaller world. Round 5 (decision 0035)
+    // made the bounce about 15% higher (60 px, was 52) and only about 4% longer (Normal 1.0 s), so the gentle
+    // timing stays; the spring still lifts SPRING_HEIGHT.
     struct feel
     {
         fixed gravity, bounce, spring, max_fall;
@@ -107,19 +110,19 @@ namespace
     };
 
     constexpr feel FEELS[] = {
-        { 0.124, 3.59, 5.79, 3.9, 2.1, 0.38, 0.26 },     // A Normal: a bounce takes about 0.97 s
-        { 0.16, 4.08, 6.57, 4.45, 2.4, 0.51, 0.38 },     // B Snappy: heavier and quicker (0.85 s)
-        { 0.0955, 3.15, 5.08, 3.45, 1.9, 0.30, 0.19 },    // C Floaty: lighter and slower (1.1 s)
+        { 0.1333, 4.0, 6.0, 4.35, 2.1, 0.38, 0.26 },      // A Normal: a bounce takes about 1.0 s
+        { 0.1719, 4.542, 6.813, 4.95, 2.4, 0.51, 0.38 },  // B Snappy: heavier and quicker (0.88 s)
+        { 0.10275, 3.511, 5.267, 3.85, 1.9, 0.30, 0.19 }, // C Floaty: lighter and slower (1.14 s)
     };
     static_assert(sizeof(FEELS) / sizeof(FEELS[0]) == sb::variant_option_count(sb::variant_id::CLIMB_FEEL));
 
-    constexpr int JUMP_HEIGHT = 52;         // a normal bounce lifts the feet this high (all feels)
+    constexpr int JUMP_HEIGHT = 60;         // a normal bounce lifts the feet this high (all feels; 52 before 0035)
     constexpr int SPRING_HEIGHT = 135;      // a jack-in-the-box: about 18 m
     constexpr int FOOT_HALF = 6;            // landing reach either side of the feet's middle (to the scaled body's edge and a pixel more)
     constexpr int BODY_H = 18;              // the (scaled) character's height above the feet, for the reindeer
-    constexpr int CAM_FEET = 24;            // rising, the camera keeps the feet at or below screen y +24 (low on
+    constexpr int CAM_FEET = 18;            // rising, the camera keeps the feet at or below screen y +18 (low on
                                             // the screen, so you see far up; the platform you bounced from stays
-                                            // on screen: at most 24 + 52 = 76 px below the middle)
+                                            // on screen: at most 18 + 60 = 78 px below the middle; 24 before 0035)
     constexpr int BOOST_FRAMES = 120;       // the reindeer tows you up for 2 s ...
     constexpr fixed BOOST_SPEED = 5.25;     // ... at this speed (630 px, about 84 m)
 
@@ -1776,8 +1779,8 @@ namespace
             shelf(1, F_SHELF, 54, SURF);
             int k = t % 294;
             fixed lx = fixed(k) * 72 / 294;     // right round once in 294 frames (7 bounces)
-            fixed h = hop(t, 42, 22);
-            int frame = h > 15 ? sb::FRAME_SIDE_WALK_A : sb::FRAME_SIDE;
+            fixed h = hop(t, 42, 25);      // 25 px (was 22): the higher bounce of decision 0035
+            int frame = h > 17 ? sb::FRAME_SIDE_WALK_A : sb::FRAME_SIDE;
             player(frame, lx, SURF - h, false);
             state.dpad = 1;
             return state;
