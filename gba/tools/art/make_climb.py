@@ -5,25 +5,23 @@
 All of it is our own, drawn here with code (decision 0021). Files (names start with climb_: Butano asset names
 are global):
 
-  climb_platforms  32x16 sprites, the things you bounce on. The top surface is row SURFACE_ROW (4) of every frame:
+  climb_platforms  32x16 sprites, the things you bounce on. The top surface is row SURFACE_ROW (4) of every frame,
+                   24 px wide (columns 4-27; stage 4 zoomed the game out, decision 0027):
                    0 toy shelf, 1 snowy shelf (above the workshop), 2 gingerbread, 3 gingerbread cracked,
                    4 gingerbread broken in two (falling), 5 cloud puff, 6 cloud puff popping, 7-8 toy train
                    (wheels turn), 9-10 flying sled (sparkle), 11 the workshop floor (5 of them side by side)
   climb_spring     16x32 jack-in-the-box: 0 shut, 1 popped (the spring and the jester up). The box's bottom is the
-                   frame's bottom row; its lid is row 22.
-  climb_soldier    16x32 wind-up toy soldier: 0-1 marching (the key turns), 2 knocked out. Feet on the bottom row.
-  climb_imp        16x16 snow imp: 0-1 hovering (wings flap), 2 hit
-  climb_cloud      32x16 grumpy snow cloud: 0-1 huffing, 2 hit (a snowball splat on its face)
-  climb_snowball   8x8: 0 snowball, 1 splat
+                   frame's bottom row; its lid is rows 23-24.
   climb_reindeer   32x32 the reindeer that tows you up (seen from below and the side): 0-1 flying
-  climb_marks      16x16: 0 stomp star, 1 sparkle, 2 dizzy stars (over a knocked-down player)
+  (Stage 4 removed the toys, the snowball and the marks: climb_soldier, climb_imp, climb_cloud, climb_snowball and
+  climb_marks are gone with them, decision 0027.)
   climb_frame      256x256 background: the side panels (screen columns 0-39 and 200-239) around the 160 px middle (a 144 px playfield inside candy-cane stripes)
   climb_bg_shop    256x256 backdrops, each tiling top to bottom, scrolled slowly behind the playfield:
   climb_bg_roofs     the workshop's toy shelves, the town's rooftops at night, the clouds, the stars
   climb_bg_clouds
   climb_bg_stars
 
-The sprites share three palettes (PLAT, FOE, FX below), so the game uses few of the GBA's 16 sprite palettes.
+The sprites share two palettes (PLAT and FX below), so the game uses few of the GBA's 16 sprite palettes.
 """
 import math
 import os
@@ -54,17 +52,6 @@ IRON = rgb("#383850")
 PINK = rgb("#f088a8")
 SKIN = rgb("#f8c8a0")
 PLAT = [OUTLINE, WOOD_D, WOOD, WOOD_L, WHITE, SNOW_S, STEEL, RED, RED_D, GREEN, GREEN_D, GOLD, IRON, PINK, SKIN]
-
-BLUE = rgb("#3058c8")
-BLUE_D = rgb("#202c70")
-HAT = rgb("#282838")
-FACE = rgb("#f0b890")
-ICE = rgb("#a8e0f8")
-ICE_D = rgb("#5890d0")
-CLOUD = rgb("#a0a8c0")
-CLOUD_D = rgb("#646c88")
-CHEEK = rgb("#f08890")
-FOE = [OUTLINE, RED, RED_D, BLUE, BLUE_D, HAT, GOLD, FACE, WHITE, ICE, ICE_D, CLOUD, CLOUD_D, CHEEK]
 
 FUR_D = rgb("#5a3418")
 FUR = rgb("#8c5a30")
@@ -119,30 +106,35 @@ def save_sprite(canvas, name, palette, previews):
 
 
 # ---------------------------------------------------------------------------------------------- platforms
+# Stage 4 zoomed the game out (decision 0027): every platform's surface is 24 px wide (columns 4-27 of the 32x16
+# frame; the game's PLATFORM_HALF is 12), and the jack-in-the-box is smaller. The workshop floor stays 32 px.
+LEFT, RIGHT = 4, 27                    # the surface's first and last column
+
+
 def shelf(snowy):
     """A toy shelf: a light wooden plank (the surface is row 4) on two dark brackets."""
     c = Canvas(32, 16)
-    c.rect(1, 4, 30, 4, WOOD_L)
-    c.hline(1, 30, 6, WOOD)
-    c.hline(1, 30, 7, WOOD)
-    for x in (6, 14, 23):          # wood grain
+    c.rect(LEFT, 4, 24, 4, WOOD_L)
+    c.hline(LEFT, RIGHT, 6, WOOD)
+    c.hline(LEFT, RIGHT, 7, WOOD)
+    for x in (8, 15, 22):              # wood grain
         c.set(x, 5, WOOD)
     # Brackets under the plank.
-    for bx in (5, 25):
-        c.rect(bx, 8, 2, 4, WOOD_D)
-        c.set(bx + 1, 12, WOOD_D)
+    for bx in (7, 23):
+        c.rect(bx, 8, 2, 3, WOOD_D)
+        c.set(bx + 1, 11, WOOD_D)
     if snowy:
-        c.hline(1, 30, 3, WHITE)
-        c.hline(2, 29, 2, WHITE)
-        for x in (4, 9, 13, 20, 27):
+        c.hline(LEFT, RIGHT, 3, WHITE)
+        c.hline(LEFT + 1, RIGHT - 1, 2, WHITE)
+        for x in (7, 12, 17, 24):
             c.set(x, 1, WHITE)
-        for x in (3, 11, 18, 26):  # icicles under the plank
+        for x in (6, 13, 19, 25):      # icicles under the plank
             c.set(x, 8, SNOW_S)
             c.set(x, 9, SNOW_S)
     else:
         # Little toys on the shelf's front edge would stick up into the feet: a red trim instead.
-        c.hline(1, 30, 7, RED)
-        for x in range(3, 30, 6):
+        c.hline(LEFT, RIGHT, 7, RED)
+        for x in range(6, RIGHT, 5):
             c.set(x, 7, GOLD)
     outline(c)
     return c
@@ -151,40 +143,40 @@ def shelf(snowy):
 def gingerbread(stage):
     """Gingerbread biscuit bar with white icing zigzag and pink buttons. stage 0 whole, 1 cracked, 2 broken."""
     c = Canvas(32, 16)
-    base = Canvas(30, 6)
-    base.rect(0, 0, 30, 6, WOOD)
-    base.hline(0, 29, 5, WOOD_D)
-    for x in range(30):            # icing zigzag
-        y = 1 + (1 if (x // 2) % 2 else 0)
+    base = Canvas(24, 5)
+    base.rect(0, 0, 24, 5, WOOD)
+    base.hline(0, 23, 4, WOOD_D)
+    for x in range(24):                # icing zigzag
+        y = 1 if (x // 2) % 2 else 0
         base.set(x, y, WHITE)
-    for x in (5, 15, 24):
-        base.set(x, 3, PINK)
-        base.set(x + 1, 3, PINK)
+    for x in (4, 11, 18):
+        base.set(x, 2, PINK)
+        base.set(x + 1, 2, PINK)
     if stage == 0:
-        c.blit(base, 1, 4)
+        c.blit(base, LEFT, 4)
     elif stage == 1:
-        c.blit(base, 1, 4)
-        for y, x in ((4, 15), (5, 16), (6, 15), (7, 16), (8, 16), (9, 15)):
+        c.blit(base, LEFT, 4)
+        for y, x in ((4, 15), (5, 16), (6, 15), (7, 16), (8, 16)):
             c.set(x, y, WOOD_D)
     else:
-        left = Canvas(15, 6)
-        right = Canvas(15, 6)
-        for y in range(6):
-            for x in range(15):
+        left = Canvas(12, 5)
+        right = Canvas(12, 5)
+        for y in range(5):
+            for x in range(12):
                 left.set(x, y, base.get(x, y))
-                right.set(x, y, base.get(15 + x, y))
+                right.set(x, y, base.get(12 + x, y))
         # The halves tip away from each other.
-        for x in range(15):
-            for y in range(6):
+        for x in range(12):
+            for y in range(5):
                 v = left.get(x, y)
                 if v is not None:
-                    c.set(x, 6 + y + (14 - x) // 5, v)
+                    c.set(LEFT - 1 + x, 6 + y + (11 - x) // 4, v)
                 v = right.get(x, y)
                 if v is not None:
-                    c.set(17 + x, 6 + y + x // 5, v)
+                    c.set(LEFT + 13 + x, 6 + y + x // 4, v)
         c.set(15, 13, WOOD_L)
         c.set(13, 14, WOOD)
-        c.set(19, 15, WOOD)
+        c.set(18, 14, WOOD)
     outline(c)
     return c
 
@@ -193,16 +185,16 @@ def cloud_puff(popping):
     """A small fluffy cloud you can bounce on once."""
     c = Canvas(32, 16)
     if not popping:
-        for cx, cy, r in ((8, 9, 4.5), (16, 7, 5.5), (24, 9, 4.5), (12, 10, 4), (20, 10, 4)):
+        for cx, cy, r in ((9.5, 9, 3.8), (16, 7.5, 4.6), (22.5, 9, 3.8), (13, 10, 3.4), (19, 10, 3.4)):
             disc(c, cx, cy, r, WHITE)
-        for x in range(4, 29):     # flat-ish shaded bottom
-            for y in range(11, 15):
-                if c.get(x, y) == WHITE and y >= 12:
+        for x in range(5, 28):         # flat-ish shaded bottom
+            for y in range(12, 15):
+                if c.get(x, y) == WHITE:
                     c.set(x, y, SNOW_S)
-        c.set(13, 7, SNOW_S)
+        c.set(14, 7, SNOW_S)
         c.set(19, 6, SNOW_S)
     else:
-        for cx, cy, r in ((5, 8, 2.5), (13, 5, 3), (21, 6, 2.5), (27, 10, 2), (10, 12, 2), (19, 12, 2.5)):
+        for cx, cy, r in ((7, 8, 2.2), (14, 5, 2.6), (20, 6, 2.2), (25, 10, 1.8), (11, 12, 1.8), (19, 12, 2.2)):
             disc(c, cx, cy, r, WHITE)
             c.set(int(cx), int(cy + r - 1), SNOW_S)
     outline(c, STEEL)
@@ -213,55 +205,52 @@ def toy_train(phase):
     """A toy train: engine (front, right) and one carriage. The roofs are the surface (row 4)."""
     c = Canvas(32, 16)
     # Carriage (left): green with gold windows.
-    c.rect(1, 5, 13, 7, GREEN)
-    c.hline(1, 13, 11, GREEN_D)
-    c.rect(1, 4, 13, 1, RED)
-    for wx in (3, 8):
-        c.rect(wx, 6, 3, 3, GOLD)
-    # Engine (right): red body, black boiler front, a cab with a gold window.
-    c.rect(16, 4, 7, 8, RED)
-    c.rect(18, 6, 3, 3, GOLD)
-    c.rect(23, 7, 7, 5, RED)
-    c.hline(23, 29, 7, RED_D)
-    c.rect(29, 8, 2, 4, IRON)
-    c.rect(25, 3, 2, 4, IRON)          # chimney
-    c.set(25, 2, IRON)
-    c.set(26, 2, IRON)
-    c.rect(16, 4, 7, 1, IRON)          # cab roof
-    c.hline(14, 15, 9, IRON)           # coupling
+    c.rect(4, 5, 9, 6, GREEN)
+    c.hline(4, 12, 10, GREEN_D)
+    c.rect(4, 4, 9, 1, RED)
+    for wx in (5, 9):
+        c.rect(wx, 6, 2, 2, GOLD)
+    # Engine (right): red cab with a gold window, a red boiler with a black front.
+    c.rect(14, 4, 5, 7, RED)
+    c.rect(15, 6, 2, 2, GOLD)
+    c.rect(19, 6, 8, 5, RED)
+    c.hline(19, 26, 6, RED_D)
+    c.rect(26, 7, 2, 4, IRON)
+    c.rect(22, 3, 2, 3, IRON)          # chimney
+    c.rect(14, 4, 5, 1, IRON)          # cab roof
+    c.set(13, 8, IRON)                 # coupling
     # Wheels.
-    for wx in (3, 10, 18, 26):
-        c.rect(wx, 12, 3, 3, IRON)
+    for wx in (5, 9, 15, 22):
+        c.rect(wx, 11, 3, 3, IRON)
         spoke = (wx + phase) % 2
-        c.set(wx + 1, 13, GOLD if spoke else STEEL)
+        c.set(wx + 1, 12, GOLD if spoke else STEEL)
     outline(c)
     # Puff of steam over the chimney (not outlined).
     if phase == 0:
-        c.set(24, 0, WHITE)
-        c.set(25, 0, WHITE)
+        c.set(22, 1, WHITE)
+        c.set(23, 0, WHITE)
     else:
-        c.set(26, 0, WHITE)
-        c.set(27, 1, WHITE)
+        c.set(24, 0, WHITE)
+        c.set(25, 1, WHITE)
     return c
 
 
 def flying_sled(phase):
     """Santa's spare sled: red with gold runners, a sparkle trail. The seat top is the surface (row 4)."""
     c = Canvas(32, 16)
-    c.rect(3, 4, 25, 6, RED)
-    c.hline(3, 27, 4, RED_D)
-    c.hline(4, 26, 9, RED_D)
-    c.rect(26, 2, 3, 7, RED)           # curled front
-    c.set(28, 1, RED)
-    c.hline(5, 25, 6, GOLD)            # gold trim
+    c.rect(5, 4, 19, 5, RED)
+    c.hline(5, 23, 4, RED_D)
+    c.hline(6, 22, 8, RED_D)
+    c.rect(23, 2, 3, 6, RED)           # curled front
+    c.set(25, 1, RED)
+    c.hline(7, 21, 6, GOLD)            # gold trim
     # Runners.
-    c.hline(2, 28, 12, GOLD)
-    c.set(29, 11, GOLD)
-    c.set(30, 10, GOLD)
-    for x in (7, 22):
-        c.vline(x, 10, 11, GOLD)
+    c.hline(5, 26, 11, GOLD)
+    c.set(27, 10, GOLD)
+    for x in (9, 20):
+        c.vline(x, 9, 10, GOLD)
     outline(c)
-    for i, (x, y) in enumerate(((0, 13), (1, 9), (0, 5))):
+    for i, (x, y) in enumerate(((1, 12), (2, 8), (1, 5))):
         if (i + phase) % 2 == 0:
             c.set(x, y, GOLD)
     return c
@@ -290,37 +279,34 @@ def make_platforms(previews):
 
 
 def jack(popped):
-    """Jack-in-the-box: a red and gold box (rows 22-31) and, popped, a jester's head on a spring."""
+    """Jack-in-the-box: a red and gold box (rows 25-31) and, popped, a jester's head on a spring."""
     c = Canvas(16, 32)
-    c.rect(2, 23, 12, 9, RED)
-    c.rect(2, 23, 12, 1, GOLD)
-    c.vline(7, 24, 31, GOLD)
-    c.vline(8, 24, 31, GOLD)
-    c.rect(4, 26, 2, 2, GOLD)
-    c.rect(10, 28, 2, 2, GOLD)
-    c.hline(2, 13, 31, RED_D)
+    c.rect(3, 25, 10, 7, RED)
+    c.rect(3, 25, 10, 1, GOLD)
+    c.vline(7, 26, 31, GOLD)
+    c.vline(8, 26, 31, GOLD)
+    c.set(5, 28, GOLD)
+    c.set(10, 29, GOLD)
+    c.hline(3, 12, 31, RED_D)
     if not popped:
-        c.rect(1, 21, 14, 2, GREEN)   # the shut lid
-        c.hline(1, 14, 22, GREEN_D)
-        c.set(14, 25, WOOD_L)         # the crank
-        c.set(15, 24, WOOD_L)
+        c.rect(2, 23, 12, 2, GREEN)   # the shut lid
+        c.hline(2, 13, 24, GREEN_D)
+        c.set(13, 27, WOOD_L)         # the crank
+        c.set(14, 26, WOOD_L)
     else:
-        c.rect(0, 15, 2, 7, GREEN)    # the lid, flung open to the left
-        c.vline(1, 15, 21, GREEN_D)
-        for i, y in enumerate(range(12, 23)):   # the spring
+        c.rect(1, 18, 2, 6, GREEN)    # the lid, flung open to the left
+        c.vline(2, 18, 23, GREEN_D)
+        for i, y in enumerate(range(15, 25)):   # the spring
             c.set(6 + (i % 2) * 3, y, STEEL)
             c.set(7 + (i % 2), y, WHITE if i % 2 else STEEL)
-        disc(c, 8, 6, 4.5, SKIN)      # the jester's head
-        c.set(6, 6, OUTLINE)
-        c.set(10, 6, OUTLINE)
-        c.set(8, 8, RED)
-        c.hline(6, 10, 9, RED_D)
-        c.hline(3, 13, 2, PINK)       # a two-pointed hat
-        c.rect(3, 0, 2, 2, PINK)
-        c.rect(12, 0, 2, 2, GREEN)
-        c.set(5, 1, PINK)
-        c.set(11, 1, GREEN)
-        c.hline(4, 12, 11, WHITE)     # ruff
+        disc(c, 8, 10, 3.6, SKIN)     # the jester's head
+        c.set(7, 10, OUTLINE)
+        c.set(9, 10, OUTLINE)
+        c.set(8, 12, RED)
+        c.hline(4, 12, 6, PINK)       # a two-pointed hat
+        c.rect(4, 4, 2, 2, PINK)
+        c.rect(11, 4, 2, 2, GREEN)
+        c.hline(5, 11, 14, WHITE)     # ruff
     outline(c)
     return c
 
@@ -329,155 +315,7 @@ def make_spring(previews):
     save_sprite(sheet([jack(False), jack(True)], 16, 32), "climb_spring", PLAT, previews)
 
 
-# ---------------------------------------------------------------------------------------------- enemies
-def soldier(step):
-    """A wind-up toy soldier marching right (the game flips it): tall black hat, red coat, a gold key."""
-    c = Canvas(16, 32)
-    if step == 2:                      # knocked out: tipped over, stars come from the game
-        c.rect(1, 25, 4, 5, HAT)
-        c.rect(5, 25, 3, 5, FACE)
-        c.rect(8, 24, 5, 7, RED)
-        c.rect(13, 25, 3, 5, BLUE)
-        c.set(6, 26, OUTLINE)
-        c.set(6, 28, OUTLINE)
-        c.rect(9, 21, 1, 3, GOLD)
-        c.rect(8, 20, 3, 1, GOLD)
-        outline(c)
-        return c
-    c.rect(5, 10, 6, 6, HAT)           # the tall hat
-    c.hline(5, 10, 10, IRON_HAT)
-    c.rect(5, 15, 6, 1, GOLD)          # chin strap
-    c.rect(6, 16, 4, 3, FACE)
-    c.set(8, 17, OUTLINE)
-    c.set(6, 18, CHEEK)
-    c.rect(4, 19, 8, 6, RED)           # coat
-    c.vline(7, 19, 24, GOLD)           # buttons
-    c.hline(4, 11, 22, WHITE)          # belt
-    c.rect(1, 18, 3, 3, GOLD)          # the wind-up key on his back
-    c.set(2, 17 if step == 0 else 21, GOLD)
-    c.set(0, 19, GOLD)
-    if step == 0:                      # legs
-        c.rect(5, 25, 2, 6, BLUE)
-        c.rect(9, 25, 2, 6, BLUE)
-        c.hline(4, 6, 31, OUTLINE_FOE)
-        c.hline(9, 11, 31, OUTLINE_FOE)
-    else:
-        c.rect(6, 25, 2, 6, BLUE)
-        c.rect(8, 25, 2, 5, BLUE_D)
-        c.hline(6, 8, 31, OUTLINE_FOE)
-        c.hline(8, 10, 30, OUTLINE_FOE)
-    c.rect(12, 19, 2, 5, RED_D)        # arm swinging
-    c.set(12 + step, 24, FACE)
-    outline(c)
-    return c
-
-
-IRON_HAT = rgb("#282838")
-OUTLINE_FOE = OUTLINE
-
-
-def imp(frame):
-    """A snow imp: a round icy blue sprite with pointy ears, frosty wings and a cheeky grin."""
-    c = Canvas(16, 16)
-    hit = frame == 2
-    disc(c, 8, 9, 5, ICE)
-    for x in range(4, 13):
-        for y in range(11, 15):
-            if c.get(x, y) == ICE:
-                c.set(x, y, ICE_D)
-    c.set(4, 3, ICE)                   # ears
-    c.set(4, 4, ICE)
-    c.set(5, 5, ICE)
-    c.set(12, 3, ICE)
-    c.set(12, 4, ICE)
-    c.set(11, 5, ICE)
-    if hit:
-        for x, y in ((6, 8), (10, 8)):
-            c.set(x - 1, y - 1, OUTLINE)
-            c.set(x + 1, y + 1, OUTLINE)
-            c.set(x, y, OUTLINE)
-        c.hline(7, 9, 11, OUTLINE)
-    else:
-        c.set(6, 8, OUTLINE)
-        c.set(10, 8, OUTLINE)
-        c.set(6, 7, WHITE)
-        c.set(10, 7, WHITE)
-        c.hline(6, 10, 11, OUTLINE)    # grin
-        c.set(5, 10, OUTLINE)
-        c.set(11, 10, OUTLINE)
-        c.set(4, 10, CHEEK)
-        c.set(12, 10, CHEEK)
-    # Wings, up or down.
-    up = frame == 0
-    for side in (-1, 1):
-        x0 = 8 + side * 6
-        if up:
-            c.set(x0, 6, WHITE)
-            c.set(x0 + side, 5, WHITE)
-            c.set(x0 + side, 6, WHITE)
-            c.set(x0 + 2 * side, 4, WHITE)
-        else:
-            c.set(x0, 10, WHITE)
-            c.set(x0 + side, 11, WHITE)
-            c.set(x0 + side, 10, WHITE)
-            c.set(x0 + 2 * side, 12, WHITE)
-    outline(c)
-    return c
-
-
-def grumpy_cloud(frame):
-    """A grumpy snow cloud: dark-bottomed, frowning, puffing a little gust."""
-    c = Canvas(32, 16)
-    for cx, cy, r in ((8, 9, 5), (15, 6, 6), (23, 8, 5.5), (12, 10, 4.5), (20, 11, 4)):
-        disc(c, cx, cy, r, CLOUD)
-    for x in range(32):
-        for y in range(10, 16):
-            if c.get(x, y) == CLOUD:
-                c.set(x, y, CLOUD_D)
-    # Face.
-    c.hline(10, 12, 6, OUTLINE)        # angry brows
-    c.set(13, 7, OUTLINE)
-    c.hline(18, 20, 6, OUTLINE)
-    c.set(17, 7, OUTLINE)
-    if frame == 2:
-        c.rect(11, 8, 2, 2, OUTLINE)
-        disc(c, 18, 9, 2.5, WHITE)     # splat
-        c.set(21, 7, WHITE)
-        c.set(15, 11, WHITE)
-    else:
-        c.rect(11, 8, 2, 2, OUTLINE)
-        c.rect(18, 8, 2, 2, OUTLINE)
-        c.hline(13, 17, 11 if frame == 0 else 12, OUTLINE)   # a frown
-        c.set(12, 12 if frame == 0 else 13, OUTLINE)
-        c.set(18, 12 if frame == 0 else 13, OUTLINE)
-    outline(c)
-    # Snowflakes falling under it.
-    flakes = ((6, 15), (14, 15), (26, 14)) if frame == 0 else ((10, 15), (21, 15), (29, 13))
-    for x, y in flakes:
-        c.set(x, y, WHITE)
-    return c
-
-
-def make_enemies(previews):
-    save_sprite(sheet([soldier(0), soldier(1), soldier(2)], 16, 32), "climb_soldier", FOE, previews)
-    save_sprite(sheet([imp(0), imp(1), imp(2)], 16, 16), "climb_imp", FOE, previews)
-    save_sprite(sheet([grumpy_cloud(0), grumpy_cloud(1), grumpy_cloud(2)], 32, 16), "climb_cloud", FOE, previews)
-
-
 # ---------------------------------------------------------------------------------------------- fx
-def snowball(frame):
-    c = Canvas(8, 8)
-    if frame == 0:
-        disc(c, 4, 4, 2.6, WHITE)
-        c.set(5, 5, SNOW_S)
-        c.set(4, 5, SNOW_S)
-        outline(c, STEEL)
-    else:
-        for x, y in ((1, 1), (6, 1), (3, 3), (4, 4), (1, 6), (6, 6), (4, 2), (2, 4), (5, 5)):
-            c.set(x, y, WHITE)
-    return c
-
-
 def reindeer(frame):
     """A flying reindeer seen from the side, legs tucked or stretched, a gold harness to hang on to."""
     c = Canvas(32, 32)
@@ -534,37 +372,8 @@ def reindeer(frame):
     return c
 
 
-def marks(frame):
-    c = Canvas(16, 16)
-    if frame == 0:                     # stomp: a yellow burst
-        for i in range(8):
-            a = i * math.pi / 4
-            for r in (4, 5, 6):
-                c.set(int(round(8 + r * math.cos(a))), int(round(8 + r * math.sin(a))), rgb("#fff080"))
-        disc(c, 8, 8, 2, WHITE)
-    elif frame == 1:                   # sparkle
-        c.vline(8, 2, 13, rgb("#fff080"))
-        c.hline(2, 13, 8, rgb("#fff080"))
-        c.set(8, 8, WHITE)
-        for d in (1, 2):
-            c.set(8 + d, 8 + d, GOLD)
-            c.set(8 - d, 8 - d, GOLD)
-            c.set(8 + d, 8 - d, GOLD)
-            c.set(8 - d, 8 + d, GOLD)
-    else:                              # dizzy stars
-        for x, y in ((3, 6), (12, 4), (8, 10)):
-            c.set(x, y, rgb("#fff080"))
-            c.set(x - 1, y, GOLD)
-            c.set(x + 1, y, GOLD)
-            c.set(x, y - 1, GOLD)
-            c.set(x, y + 1, GOLD)
-    return c
-
-
 def make_fx(previews):
-    save_sprite(sheet([snowball(0), snowball(1)], 8, 8), "climb_snowball", FX, previews)
     save_sprite(sheet([reindeer(0), reindeer(1)], 32, 32), "climb_reindeer", FX, previews)
-    save_sprite(sheet([marks(0), marks(1), marks(2)], 16, 16), "climb_marks", FX, previews)
 
 
 # ---------------------------------------------------------------------------------------------- backgrounds
@@ -896,7 +705,6 @@ def main():
     previews = []
     make_platforms(previews)
     make_spring(previews)
-    make_enemies(previews)
     make_fx(previews)
     bg_frame(previews)
     bg_shop(previews)
