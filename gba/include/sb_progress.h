@@ -77,6 +77,12 @@ namespace sb::progress
     void give_king_bait();                  // saved (does nothing if the player already has it)
     int king_caught_count();                // 0..KING_CAUGHT_MAX, everyone together
     void add_king_caught();                 // saved, +1 (stops at KING_CAUGHT_MAX)
+    // The King's trophy over the igloo (decision 0037): the first time you're back on the map after a catch, the
+    // igloo's fisher walks up, thanks you and hangs it; the map then shows it for good. The catcher is the
+    // character who brought the King back (the plaque names them), sb::chr ids.
+    bool king_trophy_hung();
+    int king_trophy_catcher();              // -1 while not hung
+    void hang_king_trophy(int catcher);     // saved (once; needs king_caught_count() > 0)
 
     // Test builds only (main.cpp, SB_TEST_ORNAMENTS / SB_TEST_AWARDED): set the tiers exactly (also lower
     // ones). Awarded is kept at or below earned.
@@ -101,7 +107,8 @@ namespace sb::progress
     void dev_set_present_found(int index, bool found);
     // King of the Pond (slot 33): bait on/off, and the times caught set exactly (0..KING_CAUGHT_MAX).
     void dev_set_king_bait(bool has_bait);
-    void dev_set_king_caught(int count);
+    void dev_set_king_caught(int count);    // (0 also takes the trophy down)
+    void dev_set_king_trophy(int catcher);  // -1: not hung
 }
 #endif
 

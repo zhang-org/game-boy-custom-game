@@ -17,6 +17,7 @@
 #include "bn_sprites.h"
 #include "bn_string.h"
 
+#include "sb_characters.h"
 #include "sb_dev.h"
 #include "sb_games.h"
 #include "sb_progress.h"
@@ -66,8 +67,8 @@ namespace sb::devlog
         constexpr int EARNED_SLOT = record_slot::PROGRESS_EARNED;
         constexpr int STATE_SLOT = record_slot::PROGRESS_STATE;
         constexpr int STATE_USED_BITS = 29;
-        constexpr int KING_SLOT = record_slot::FISHING_KING;    // King bait bit 0, times caught bits 1-8 (0018)
-        constexpr int KING_USED_BITS = 9;
+        constexpr int KING_SLOT = record_slot::FISHING_KING;    // King bait bit 0, times caught bits 1-8 (0018),
+        constexpr int KING_USED_BITS = 13;                      //   the trophy's catcher + 1 bits 9-12 (0037)
 
         struct counts
         {
@@ -710,7 +711,9 @@ namespace sb::devlog
 
         int king_bits = extra_score(KING_SLOT);
 
-        if(king_bits < 0 || (king_bits >> KING_USED_BITS) != 0)
+        if(king_bits < 0 || (king_bits >> KING_USED_BITS) != 0 ||
+           (progress::king_trophy_hung() && (progress::king_caught_count() == 0 ||
+                                             progress::king_trophy_catcher() >= character_count)))
         {
             text.append(" king_record ");
             text.append(bn::to_string<12>(king_bits));

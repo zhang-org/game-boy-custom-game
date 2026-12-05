@@ -24,7 +24,7 @@
 #include "bn_regular_bg_items_world_map.h"
 #include "bn_regular_bg_items_world_top.h"
 #include "bn_sound_items.h"
-#include "bn_sprite_items_world_doors.h"
+#include "bn_sprite_items_world_door_glint.h"
 #include "bn_sprite_items_world_fx.h"
 #include "bn_sprite_items_world_trophy.h"
 #include "bn_sprite_items_world_horse.h"
@@ -1332,14 +1332,12 @@ namespace sb
             }
             else if(s == scenario::ICE && present >= 0)
             {
-                // On the shore straight above the present on the ice, facing it: DOWN slides onto it.
-                x = world_present_spots[present].x;
-                y = world_present_spots[present].y;
-
-                while(y > 0 && (layout_at(x, y) == '~' || layout_at(x, y) == 'o'))
-                {
-                    --y;
-                }
+                // On the shore where the pond puzzle starts (make_world.py check_ice(), decision 0037), facing the
+                // first slide: world_ice_moves in order ("LDLU") pick up the present on the ice.
+                x = world_ice_start.x;
+                y = world_ice_start.y;
+                char first = world_ice_moves[0];
+                d = first == 'L' ? DIR_LEFT : first == 'R' ? DIR_RIGHT : first == 'U' ? DIR_UP : DIR_DOWN;
             }
             else if(present >= 0)
             {
@@ -1363,8 +1361,7 @@ namespace sb
                     }
                 }
             }
-            else if(s == scenario::IGLOO || s == scenario::KING_BAIT || s == scenario::AS_BILLY ||
-                    s == scenario::KING_CAUGHT)
+            else if(s == scenario::IGLOO || s == scenario::KING_CAUGHT || s == scenario::KING_HUNT)
             {
                 // Right above the igloo's fisher, facing them: A talks to them.
                 x = world_igloo_fisher_spot.x;
@@ -1480,6 +1477,7 @@ namespace sb
                 int done_steps = 0;
                 int target_x = 0, target_y = 0;
                 bool slid = false;
+                int ice_move = 0;                   // ICE: the next slide of world_ice_moves
                 const char* want_scene = nullptr;   // AWAY: the scene the step must reach (e.g. "game:3")
                 bool saw_scene = false;             // ... and whether it was seen while away
                 const int* queued_counter = nullptr;    // QUEUED: the screen's "opened" counter ...
@@ -1509,6 +1507,13 @@ namespace sb
             unsigned dir_key(int d)
             {
                 return d == DIR_LEFT ? KEY_LEFT : d == DIR_RIGHT ? KEY_RIGHT : d == DIR_UP ? KEY_UP : KEY_DOWN;
+            }
+
+            // The key for slide i of the pond puzzle's solution (world_ice_moves: "L", "R", "U", "D").
+            unsigned ice_move_key(int i)
+            {
+                char c = world_ice_moves[i];
+                return c == 'L' ? KEY_LEFT : c == 'R' ? KEY_RIGHT : c == 'U' ? KEY_UP : KEY_DOWN;
             }
 
             // The buttons for the keypad update of this bn::core::update().
@@ -1801,10 +1806,14 @@ namespace sb
 
             hang_ornaments();
 
-            // The presents found so far, under the tree (it starts bare): present i at world_tree_present_slots[i]. Like
-            // the ornaments, on the tree's top layer's BG priority with z ORNAMENT_Z (sprites win the tie), so they're
-            // in front of the tree and behind the people in front of them. The slots go back row first, and each
-            // one is put above the ones before it, so a present further down is drawn in front.
+            // The presents found so far, under the tree (it starts bare): present i at world_tree_present_slots[i].
+            // Between the two map layers (map polish 5, decision 0031; they used to be on the top layer's priority and
+            // covered the tree's lowest branches): in front of the ground, where make_world.py draws the trunk below
+            // the branches, and behind the top layer, so the branches hang over their tops. Everyone near them is
+            // in front of them: the guides and whoever stands in front of the tree (in front of the top layer), and
+            // people behind the tree (also between the layers, but z 0 / +-1 beats z 2) never overlap them. The pair
+            // the footprints and the ice reflection use (BG priority 3, z 2): no new sort layer. The slots go back
+            // row first, and each one is put above the ones before it, so a present further down is drawn in front.
             bn::optional<bn::sprite_ptr> tree_presents[world_present_count];
 
             auto place_tree_present = [&](int i) {
@@ -1814,8 +1823,8 @@ namespace sb
                                 world_tree_present_slots[i].x - HALF_MAP, world_tree_present_slots[i].y - HALF_MAP,
                                 PRESENT_FRAME + i);
                     sprite.set_camera(camera);
-                    sprite.set_bg_priority(TOP_LAYER_PRIORITY);
-                    sprite.set_z_order(ORNAMENT_Z);
+                    sprite.set_bg_priority(GROUND_PRIORITY);
+                    sprite.set_z_order(2);
                     tree_presents[i] = sprite;
                 }
 
@@ -2087,37 +2096,75 @@ namespace sb
             // igloo's back (feet right above it) stays behind it.
             bn::optional<bn::sprite_ptr> igloo_trophy;
 
-            if(progress::king_caught_count() > 0)
-            {
+            // Since decision 0037 it goes up when the fisher hangs it (fisher_hangs_trophy(), the first time you're back
+            // on the map after a catch): until then it isn't there.
+            auto make_igloo_trophy = [&]() {
                 igloo_trophy = bn::sprite_items::world_trophy.create_sprite(world_igloo_trophy.x - HALF_MAP,
                                                                             world_igloo_trophy.y - HALF_MAP);
                 igloo_trophy->set_camera(camera);
                 igloo_trophy->set_bg_priority(1);
                 igloo_trophy->set_z_order(-1);
+            };
+
+            if(progress::king_caught_count() > 0 && progress::king_trophy_hung())
+            {
+                make_igloo_trophy();
             }
 
-            // --- a badge over every game's door (world_doors, frame = game id; make_world.py world_door_markers),
-            // bobbing gently, so the entrances are easy to spot (stage 4, decision 0026: no signs). The pair the smoke and
-            // the "!" bubbles use (BG priority 1, z -1): no new sprite sort layer, and the world sprite palette.
-            bn::vector<bn::sprite_ptr, GAME_COUNT> door_badges;
+            // --- a glint twinkles on every game's doormat now and then (world_door_glint 0, 1, 2, 1, 0: a sparkle that
+            // comes and fades, twice, at two spots on the mat), a little more often when you're near, so you can tell
+            // there's something there to stand on (map polish 5, decision 0031: it replaced the stage 4 badges over the
+            // doors, which caught the eye too much). On the ground between the two map layers, under everyone: the pair
+            // the footprints use (BG priority 3, z 2), so no new sprite sort layer, and the world sprite palette.
+            bn::vector<bn::sprite_ptr, GAME_COUNT> door_glints;
+            int glint_frame[GAME_COUNT];            // the frame each one shows (so the tiles change only when it does)
 
             for(int game = 0; game < GAME_COUNT; ++game)
             {
-                bn::sprite_ptr badge = bn::sprite_items::world_doors.create_sprite(
-                    world_door_markers[game].x - HALF_MAP, world_door_markers[game].y - HALF_MAP, game);
-                badge.set_camera(camera);
-                badge.set_bg_priority(1);
-                badge.set_z_order(-1);
-                door_badges.push_back(badge);
+                bn::sprite_ptr glint = bn::sprite_items::world_door_glint.create_sprite(0, 0);
+                glint.set_camera(camera);
+                glint.set_bg_priority(GROUND_PRIORITY);
+                glint.set_z_order(2);
+                glint.set_visible(false);
+                door_glints.push_back(glint);
+                glint_frame[game] = 0;
             }
 
-            auto animate_door_badges = [&]() {
-                // Down 0, 1, 2, 1 px, a step every 16 frames (each badge a little out of step with the next).
-                constexpr int bob[4] = { 0, 1, 2, 1 };
+            auto animate_door_glints = [&]() {
+                // Where a glint can be on the mat (its centre, from the mat cell's top left: on the red inside).
+                constexpr int spots[6][2] = { { 5, 6 }, { 10, 9 }, { 8, 5 }, { 5, 10 }, { 11, 6 }, { 8, 9 } };
+                constexpr int frames[5] = { 0, 1, 2, 1, 0 };
+                constexpr int STEP = 5;                 // frames per glint frame: a glint lasts 25 frames
+                constexpr int SECOND = 32;              // the second glint starts this many frames after the first
 
-                for(int game = 0; game < door_badges.size(); ++game)
+                for(int game = 0; game < door_glints.size(); ++game)
                 {
-                    door_badges[game].set_y(world_door_markers[game].y - HALF_MAP + bob[(frame_count() / 16 + game) % 4]);
+                    const world_cell& mat = world_doormats[game];
+                    bool near = bn::abs(mat.x - cell_x) + bn::abs(mat.y - cell_y) <= 3;
+                    int period = near ? 70 : 170;       // one pair of glints every this many frames
+                    int t = frame_count() + game * 47;  // (each mat out of step with the others)
+                    int cycle = t / period;
+                    int phase = t % period;
+                    int k = phase < SECOND ? 0 : 1;
+                    int f = (phase - k * SECOND) / STEP;
+                    bn::sprite_ptr& glint = door_glints[game];
+
+                    if(f < 5)
+                    {
+                        const int* spot = spots[(cycle * 2 + k + game) % 6];
+                        glint.set_position(mat.x * CELL + spot[0] - HALF_MAP + 1, mat.y * CELL + spot[1] - HALF_MAP + 1);
+                        glint.set_visible(true);
+
+                        if(frames[f] != glint_frame[game])
+                        {
+                            glint.set_tiles(bn::sprite_items::world_door_glint.tiles_item(), frames[f]);
+                            glint_frame[game] = frames[f];
+                        }
+                    }
+                    else
+                    {
+                        glint.set_visible(false);
+                    }
                 }
             };
 
@@ -2132,7 +2179,7 @@ namespace sb
 
             auto animate_animals = [&]() {
                 animate_smoke();
-                animate_door_badges();
+                animate_door_glints();
                 constexpr int horse_pattern[16] = { 0, 0, 0, 0, 0, 1, 1, 2, 1, 1, 2, 1, 1, 0, 0, 0 };
                 constexpr int deer_pattern[12] = { 0, 0, 0, 1, 1, 1, 1, 0, 0, 2, 2, 0 };
                 int t = frame_count();
@@ -2505,7 +2552,8 @@ namespace sb
             // cell is taken), and they're sorted against the top layer every frame. They end up facing the way
             // they walked.
             // With `stop_off_screen`, a guide stops as soon as they've walked off the screen.
-            auto walk_guides = [&](const cell_path (&paths)[2], bool stop_off_screen) {
+            // walk_npcs() walks any two people that way (nullptr: nobody); the igloo's fisher uses it too.
+            auto walk_npcs = [&](npc* const (&who)[2], const cell_path (&paths)[2], bool stop_off_screen) {
                 int step[2] = { 0, 0 };
                 int left[2] = { 0, 0 };
                 int walk_dir[2] = { DIR_DOWN, DIR_DOWN };
@@ -2516,7 +2564,7 @@ namespace sb
 
                     for(int g = 0; g < 2; ++g)
                     {
-                        npc* n = guides[g];
+                        npc* n = who[g];
 
                         if(! n)
                         {
@@ -2564,6 +2612,10 @@ namespace sb
 
                     idle(1);
                 }
+            };
+
+            auto walk_guides = [&](const cell_path (&paths)[2], bool stop_off_screen) {
+                walk_npcs(guides, paths, stop_off_screen);
             };
 
             // A free cell next to the player for each guide (Adam on the left and Charly on the right if they
@@ -3558,41 +3610,435 @@ namespace sb
                 }
             };
 
-            // --- the igloo's fisher (npc_role::IGLOO_FISHER, decision 0022): Billy, or his stand-in when you play as Billy.
-            // Before the fishing Gold: hints about the King of the Pond (and the old ice tip). After it: the King bait
-            // (progress::give_king_bait(), once) and the mystery. With the bait: how to find the King. After anyone
-            // caught him (progress::king_caught_count()): a happy reaction. The stand-in's lines talk to Billy (you,
-            // the player, right here): never as if Billy were away.
-            auto talk_to_igloo = [&](npc& n) {
-                bool stood_in = npc_role_stood_in(npc_role::IGLOO_FISHER, player_character());
-                bn::string<16> label = name_label(n.character);
-                bn::string_view you(character_name(player_character()));     // (stood in: you're Billy)
-                int turn = g_igloo_turn++ % 3;
+            // --- the igloo's fisher (npc_role::IGLOO_FISHER, decisions 0022 and 0037): Billy, or his stand-in when you
+            // play as Billy. The stand-in's lines talk to Billy (you, the player, right here): never as if Billy were
+            // away. Adam's rule (decision 0037): nobody on the map ever explains HOW to catch the King. Ice Fishing's
+            // swim-by hints teach that; the fisher only tells the legend, gives the golden bait and cheers you on.
+            //   - Before the fishing Gold: the King of the Pond is a mystery (and the old ice tip).
+            //   - Right after the Gold's handover: the fisher walks up to you with the legend and the bait
+            //     (fisher_walks_up_with_bait(); talking to them gives it too if that couldn't happen).
+            //   - With the bait: short lines about the King and the bait, rotating, until he's caught.
+            //   - Back on the map after a catch: the fisher walks up, thanks you and hangs the trophy over the igloo
+            //     door (fisher_thanks_for_king()). Then the brag lines, and the trophy has a plaque (A facing it).
+            auto igloo_fisher = [&]() -> npc* {
+                for(npc& n : npcs)
+                {
+                    if(n.spot < world_npc_spot_count && spot_role(n.spot) == npc_role::IGLOO_FISHER)
+                    {
+                        return &n;
+                    }
+                }
 
-                // Turn to the player (the rod goes away while they talk: it only fits facing the hole).
-                int face = dir == DIR_DOWN ? FRAME_UP : dir == DIR_UP ? FRAME_DOWN : FRAME_SIDE;
-                n.sprite.set_tiles(character_sprite(n.character).tiles_item(), face);
-                n.sprite.set_horizontal_flip(dir == DIR_RIGHT);
+                return nullptr;
+            };
+
+            auto fisher_line = [&](const npc& n, const bn::string_view& line1, const bn::string_view& line2) {
+                message(name_label(n.character), line1, line2);
+            };
+
+            // "<before><your name><after>" (the stand-in talking to Billy: "Gold at Ice Fishing, Billy!").
+            auto with_you = [&](const char* before, const char* after) {
+                bn::string<48> text(before);
+                text.append(character_name(player_character()));
+                text.append(after);
+                return text;
+            };
+
+            // The fisher and you turn to each other (the rod goes away: it only fits facing the hole).
+            auto fisher_faces_you = [&](npc& n) {
+                face_guide(n, direction_towards(n.x, n.y, cell_x, cell_y));
+                face_player(direction_towards(cell_x, cell_y, n.x, n.y));
+
+                if(igloo_rod)
+                {
+                    igloo_rod->set_visible(false);
+                }
+            };
+
+            // Back at the igloo: facing the hole, rod in hand.
+            auto fisher_fishes = [&](npc& n) {
+                face_guide(n, DIR_DOWN);
+
+                if(igloo_rod)
+                {
+                    igloo_rod->set_visible(n.x == world_igloo_fisher_spot.x && n.y == world_igloo_fisher_spot.y);
+                }
+            };
+
+            // Where the fisher may walk: like the guides (not the ice, not you), and nobody else's cell either.
+            auto fisher_can_walk = [&](int x, int y) {
+                return guide_can_walk(x, y) && ! npc_at(x, y);
+            };
+
+            // The fisher walks up to you: to the free cell beside you nearest to them, preferring your left or right
+            // (side by side, both in plain sight: a few steps more are fine), else above or below you. Steps that
+            // would be off the screen are skipped, so from far away they just walk into view. Returns false (and
+            // nobody moves) if there's no way to you.
+            auto fisher_walks_to_you = [&](npc& n) {
+                if(bn::abs(n.x - cell_x) + bn::abs(n.y - cell_y) == 1)
+                {
+                    return true;        // (right beside you already)
+                }
+
+                cell_path best;
+                bool found = false;
+                int best_cost = 0;
+                constexpr int dirs[4] = { DIR_LEFT, DIR_RIGHT, DIR_UP, DIR_DOWN };
+                constexpr int ABOVE_OR_BELOW = 4;       // (extra steps a cell beside you is worth)
+
+                for(int d : dirs)
+                {
+                    int x = cell_x + (d == DIR_LEFT ? -1 : d == DIR_RIGHT ? 1 : 0);
+                    int y = cell_y + (d == DIR_UP ? -1 : d == DIR_DOWN ? 1 : 0);
+                    cell_path path;
+
+                    if(fisher_can_walk(x, y) && find_path(n.x, n.y, x, y, fisher_can_walk, path))
+                    {
+                        int cost = path.length + (d == DIR_UP || d == DIR_DOWN ? ABOVE_OR_BELOW : 0);
+
+                        if(! found || cost < best_cost)
+                        {
+                            best = path;
+                            best_cost = cost;
+                            found = true;
+                        }
+                    }
+                }
+
+                if(! found)
+                {
+                    SB_EV("igloo fisher can't reach you at ", cell_x, ",", cell_y);
+                    return false;
+                }
 
                 if(igloo_rod)
                 {
                     igloo_rod->set_visible(false);
                 }
 
-                auto line = [&](const bn::string_view& line1, const bn::string_view& line2) {
-                    message(label, line1, line2);
+                // Skip the steps off the screen (the camera stays on you).
+                auto on_screen = [&](int x, int y) {
+                    return bn::abs(world_x(x) - cam_x) <= 120 + CELL && bn::abs(world_y(y) - cam_y) <= 80 + CELL;
+                };
+                int first = 0;
+
+                while(first < best.length - 1 && ! on_screen(best.x[first], best.y[first]) &&
+                      ! on_screen(n.x, n.y))
+                {
+                    ++first;
+                }
+
+                if(first > 0)
+                {
+                    put_guide(n, best.x[first - 1], best.y[first - 1]);
+                }
+
+                npc* who[2] = { &n, nullptr };
+                cell_path paths[2];
+                paths[0].length = best.length - first;
+
+                for(int i = 0; i < paths[0].length; ++i)
+                {
+                    paths[0].x[i] = best.x[first + i];
+                    paths[0].y[i] = best.y[first + i];
+                }
+
+                walk_npcs(who, paths, false);
+                SB_EV("igloo fisher walked up to you at ", cell_x, ",", cell_y);
+                return true;
+            };
+
+            // ... and back to the igloo (off the screen they're simply back), facing the hole.
+            auto fisher_goes_home = [&](npc& n) {
+                int hx = world_igloo_fisher_spot.x, hy = world_igloo_fisher_spot.y;
+                npc* who[2] = { &n, nullptr };
+                cell_path paths[2];
+
+                if(! (n.x == hx && n.y == hy) && find_path(n.x, n.y, hx, hy, fisher_can_walk, paths[0]))
+                {
+                    walk_npcs(who, paths, true);
+                }
+
+                put_guide(n, hx, hy);
+                fisher_fishes(n);
+            };
+
+            // "Hey, Ella! Wait up!": the fisher calls you, with a "!" over their head, and turns your way.
+            auto fisher_calls_you = [&](npc& n, const bn::string_view& call) {
+                face_guide(n, direction_towards(n.x, n.y, cell_x, cell_y));
+                bn::sprite_ptr bubble = bn::sprite_items::world_fx.create_sprite(n.sprite.x() + 3, n.sprite.y() - 25, 2);
+                bubble.set_camera(camera);
+                bubble.set_bg_priority(1);
+                bubble.set_z_order(-1);
+                sfx(bn::sound_items::sfx_select);
+                idle(30);
+                fisher_line(n, call, "");
+            };
+
+            // The legend and the golden King bait (once): it rises over your head with a jingle. No rules about how
+            // to catch him (decision 0037).
+            auto fisher_gives_bait = [&](npc& n) {
+                bool stood_in = npc_role_stood_in(npc_role::IGLOO_FISHER, player_character());
+                fisher_faces_you(n);
+
+                if(stood_in)
+                {
+                    fisher_line(n, with_you("Gold at Ice Fishing, ", "!"), "Then it's time!");
+                    fisher_line(n, "Remember the KING OF THE", "POND, under this very ice?");
+                    fisher_line(n, "You always said he's the", "biggest fish in the world...");
+                    fisher_line(n, "...and he's never once", "taken your hook!");
+                    fisher_line(n, "You left your secret golden", "bait in the igloo. Here!");
+                }
+                else
+                {
+                    fisher_line(n, "Gold at Ice Fishing? Wow!", "Then you're ready. Listen...");
+                    fisher_line(n, "Something lives under this", "ice: the KING OF THE POND.");
+                    fisher_line(n, "The biggest fish in the", "world! Nobody's caught him.");
+                    fisher_line(n, "I've fished here all my life.", "He's never once bitten!");
+                    fisher_line(n, "So I want you to have this:", "my secret golden bait!");
+                }
+
+                progress::give_king_bait();
+                clear_info();
+                bn::sprite_ptr prize = bn::sprite_items::world_fx.create_sprite(pos_x, pos_y - 8, KING_BAIT_FRAME);
+                prize.set_camera(camera);
+                prize.set_bg_priority(1);
+                prize.set_z_order(-1);
+                player.set_tiles(player_item.tiles_item(), FRAME_CHEER);
+                player.set_horizontal_flip(false);
+                play_jingle(bn::music_items::jingle_record);
+
+                for(int rise = 0; rise <= 24; ++rise)
+                {
+                    prize.set_position(pos_x, pos_y - 8 - rise);
+                    idle(1);
+                }
+
+                sfx(bn::sound_items::sfx_record);
+                SB_SHOT("igloo_king_bait");
+                twinkle_at(prize.x(), prize.y(), 48);
+                message("You got the golden King bait!", "Take it to Ice Fishing!");
+                prize.set_visible(false);
+                play_music(bn::music_items::map_song);
+                fisher_faces_you(n);
+
+                if(stood_in)
+                {
+                    fisher_line(n, with_you("This could be the day, ", "!"), "I'll be cheering for you!");
+                }
+                else
+                {
+                    fisher_line(n, "Maybe YOU can catch him.", "Good luck out there!");
+                }
+
+                g_igloo_turn = 0;       // (next time: the first of the short lines)
+            };
+
+            // Right after the fishing Gold's handover (or on the next visit to the map, if the ending came first):
+            // the fisher calls you and walks up with the bait, then goes back to fishing. Adam: "very important" that
+            // it's clear. Returns false if they couldn't reach you (then talking to them gives the bait).
+            auto fisher_walks_up_with_bait = [&](npc& n) {
+                scripted = true;
+                SB_EV("igloo fisher walks up with the bait: ", character_name(n.character));
+                fisher_calls_you(n, with_you(npc_role_stood_in(npc_role::IGLOO_FISHER, player_character()) ? "" :
+                                             "Hey, ", "! Wait up!"));
+                bool reached = fisher_walks_to_you(n);
+
+                if(reached)
+                {
+                    idle(6);
+                    SB_SHOT("igloo_walkup_bait");
+                    fisher_gives_bait(n);
+                }
+
+                fisher_goes_home(n);
+                scripted = false;
+                return reached;
+            };
+
+            // The fisher hangs the King's trophy over the igloo's door: it drops into place with a twinkle and the
+            // record jingle. When the igloo is off the screen the camera goes to look, then comes back.
+            auto fisher_hangs_trophy = [&](npc& n) {
+                int home_x = cam_x.right_shift_integer();
+                int home_y = cam_y.right_shift_integer();
+                int tx = world_igloo_trophy.x - HALF_MAP;
+                int ty = world_igloo_trophy.y - HALF_MAP;
+                bool pan = bn::abs(tx - home_x) > 96 || bn::abs(ty - home_y) > 48;
+                auto ease = [](int t) { return t * t / 1000 * (3000 - 2 * t) / 1000; };     // slow at both ends
+                auto pan_between = [&](int x0, int y0, int x1, int y1) {
+                    for(int i = 1; i <= 32; ++i)
+                    {
+                        int e = ease(i * 1000 / 32);
+                        pan_camera(x0 + (x1 - x0) * e / 1000, y0 + (y1 - y0) * e / 1000);
+                        idle(1);
+                    }
                 };
 
-                auto with_you = [&](const char* before, const char* after) {
-                    bn::string<48> text(before);
-                    text.append(you);
-                    text.append(after);
-                    return text;
+                if(pan)
+                {
+                    pan_between(home_x, home_y, tx, ty + 24);
+                    idle(8);
+                }
+
+                face_guide(n, DIR_LEFT);        // (the igloo is on their left)
+
+                if(igloo_rod)
+                {
+                    igloo_rod->set_visible(false);
+                }
+
+                idle(12);
+                progress::hang_king_trophy(player_character());
+                make_igloo_trophy();
+                sfx(bn::sound_items::sfx_whoosh);
+
+                for(int i = 0; i <= 10; ++i)
+                {
+                    igloo_trophy->set_y(ty - 10 + i);
+                    idle(1);
+                }
+
+                sfx(bn::sound_items::sfx_confirm);
+                play_jingle(bn::music_items::jingle_record);
+                twinkle_at(tx, ty, 48);
+                SB_SHOT("igloo_trophy_hung");
+                bool stood_in = npc_role_stood_in(npc_role::IGLOO_FISHER, player_character());
+
+                if(stood_in)
+                {
+                    fisher_line(n, "There! Your King, Billy,", "right over your door!");
+                    fisher_line(n, "The whole town will know", "who caught him!");
+                }
+                else
+                {
+                    fisher_line(n, "There! The King of the Pond,", "right over my door!");
+                    fisher_line(n, with_you("Thank you, ", "! Best day"), "of my whole life!");
+                }
+
+                play_music(bn::music_items::map_song);
+
+                if(pan)
+                {
+                    pan_between(cam_x.right_shift_integer(), cam_y.right_shift_integer(), home_x, home_y);
+                    pan_camera(home_x, home_y);
+                }
+
+                fisher_fishes(n);
+                g_igloo_turn = 0;
+            };
+
+            // Back on the map after catching the King (trophy not up yet): the fisher runs up, thanks you, goes back
+            // and hangs the trophy over the igloo's door.
+            auto fisher_thanks_for_king = [&](npc& n) {
+                scripted = true;
+                bool stood_in = npc_role_stood_in(npc_role::IGLOO_FISHER, player_character());
+                SB_EV("igloo fisher thanks you for the King: ", character_name(n.character));
+                fisher_calls_you(n, with_you("", "!! You did it!!"));
+
+                if(fisher_walks_to_you(n))
+                {
+                    idle(6);
+                    fisher_faces_you(n);
+                    SB_SHOT("igloo_walkup_king");
+
+                    if(stood_in)
+                    {
+                        fisher_line(n, "Oh my goodness, Billy! You", "caught the KING OF THE POND!");
+                        fisher_line(n, "After all those years of", "trying! I'm so happy!");
+                        fisher_line(n, "I carved a King plaque for", "your igloo. Come and see!");
+                    }
+                    else
+                    {
+                        fisher_line(n, "Oh my goodness, THANK YOU!", "You caught the KING!");
+                        fisher_line(n, "All my life I dreamed of", "seeing him. And you did it!");
+                        fisher_line(n, "I carved a King plaque for", "this day. Come and see!");
+                    }
+                }
+
+                fisher_goes_home(n);
+                fisher_hangs_trophy(n);
+                scripted = false;
+            };
+
+            // When the map opens (after the intro and any handovers): the King's trophy to hang, or the bait to give.
+            auto igloo_news_on_arrival = [&]() {
+                npc* n = igloo_fisher();
+
+                if(! n || ! progress::intro_seen())
+                {
+                    return;
+                }
+
+                if(progress::king_caught_count() > 0 && ! progress::king_trophy_hung())
+                {
+                    fisher_thanks_for_king(*n);
+                    update_news();
+                }
+                else if(progress::earned_tier(GAME_FISHING) >= progress::TIER_GOLD && ! progress::has_king_bait())
+                {
+                    fisher_walks_up_with_bait(*n);
+                    update_news();
+                }
+            };
+
+            // Facing the trophy over the igloo's door (the igloo cells under it) once it's up.
+            auto trophy_cell = [&](int x, int y) {
+                return igloo_trophy && layout_at(x, y) == 'B' && y == world_igloo_trophy.y / CELL &&
+                       bn::abs(x * CELL + CELL / 2 - world_igloo_trophy.x) <= CELL;
+            };
+
+            // Its plaque: who brought the King back first, and their helper (the igloo's fisher for them).
+            auto read_plaque = [&]() {
+                clear_info();
+                sfx(bn::sound_items::sfx_select);
+                int catcher = progress::king_trophy_catcher();
+                bn::string<48> by("Caught by ");
+
+                if(catcher >= 0)
+                {
+                    by.append(character_name(catcher));
+                    int helper = npc_role_filler(npc_role::IGLOO_FISHER, catcher);
+
+                    if(helper >= 0 && helper != catcher)
+                    {
+                        by.append(" and ");
+                        by.append(character_name(helper));
+                    }
+
+                    by.append("!");
+                }
+
+                int caught = progress::king_caught_count();
+                bn::string<48> fun;
+
+                if(caught > 1)
+                {
+                    fun = "Caught ";
+                    fun.append(to_text(caught));
+                    fun.append(" times so far!");
+                }
+                else
+                {
+                    fun = "Biggest fish in the world!";
+                }
+
+                SB_EV("igloo trophy plaque, catcher ", catcher, ", caught ", caught);
+                message("KING OF THE POND", catcher >= 0 ? bn::string_view(by) : bn::string_view(), fun);
+            };
+
+            // Talking to the fisher (A, facing them). The lines rotate each time.
+            auto talk_to_igloo = [&](npc& n) {
+                bool stood_in = npc_role_stood_in(npc_role::IGLOO_FISHER, player_character());
+                int turn = g_igloo_turn++ % 3;
+                fisher_faces_you(n);
+
+                auto line = [&](const bn::string_view& line1, const bn::string_view& line2) {
+                    fisher_line(n, line1, line2);
                 };
 
                 if(progress::king_caught_count() > 0)
                 {
-                    // Someone caught him: Billy can't believe it (the fishing cutscene has him run in to help).
+                    // Someone caught him: the fisher can't believe it (the fishing cutscene has them run in to help).
                     if(turn == 0)
                     {
                         stood_in ? line(with_you("", ", you caught the KING!"), "After all these years!")
@@ -3612,9 +4058,8 @@ namespace sb
                         line(times, caught == 1 ? "Can you catch him again?" : "He keeps coming back!");
                     }
 
-                    // The trophy over the igloo's door (map team, stage 4, decision 0026): the fisher shows it off. The
-                    // stand-in talks to Billy (you): it's your igloo and your King.
-                    if(turn == 0)
+                    // The trophy over the igloo's door (decisions 0026 and 0037): the fisher shows it off.
+                    if(turn == 0 && igloo_trophy)
                     {
                         stood_in ? line(with_you("Look up, ", "! Your King"), "hangs right over your door!")
                                  : line("See him over my door? Best", "trophy in the whole town!");
@@ -3622,70 +4067,27 @@ namespace sb
                 }
                 else if(progress::has_king_bait())
                 {
+                    // Hunting the King: short lines about him and the bait (never how to catch him).
                     if(turn == 0)
                     {
-                        stood_in ? line("Hit the gold zone 3 times in", with_you("one go! Go get him, ", "!"))
-                                 : line("Got my King bait? Hit the", "gold zone 3 times in one go!");
+                        stood_in ? line(with_you("Still after the King, ", "?"), "Your golden bait's ready!")
+                                 : line("Got my golden bait on your", "hook? The King's out there!");
                     }
                     else if(turn == 1)
                     {
-                        line("Seen a big shadow? Felt a", "rumble? That's the King!");
+                        stood_in ? line("I felt a big THUMP under", "the ice. Was that him?!")
+                                 : line("Some nights I hear him bump", "the ice. THUMP! Big fella!");
                     }
                     else
                     {
-                        line(npc_lines[n.spot][0], npc_lines[n.spot][1]);
+                        stood_in ? line("When you catch him, I'll", "cheer the loudest. Promise!")
+                                 : line("He's sneaky, that King. But", "I bet you'll get him!");
                     }
                 }
                 else if(progress::earned_tier(GAME_FISHING) >= progress::TIER_GOLD)
                 {
-                    // The Gold: the King bait, once.
-                    if(stood_in)
-                    {
-                        line(with_you("Gold at Ice Fishing, ", "!"), "Here's your secret King bait!");
-                    }
-                    else
-                    {
-                        line("You won Gold at Ice Fishing?", "Then you're ready. Psst...");
-                        line("This is my secret King bait.", "Here, it's yours!");
-                    }
-
-                    progress::give_king_bait();
-                    clear_info();
-                    bn::sprite_ptr prize = bn::sprite_items::world_fx.create_sprite(pos_x, pos_y - 8, KING_BAIT_FRAME);
-                    prize.set_camera(camera);
-                    prize.set_bg_priority(1);
-                    prize.set_z_order(-1);
-                    player.set_tiles(player_item.tiles_item(), FRAME_CHEER);
-                    player.set_horizontal_flip(false);
-                    play_jingle(bn::music_items::jingle_record);
-
-                    for(int rise = 0; rise <= 24; ++rise)
-                    {
-                        prize.set_position(pos_x, pos_y - 8 - rise);
-                        idle(1);
-                    }
-
-                    sfx(bn::sound_items::sfx_record);
-                    SB_SHOT("igloo_king_bait");
-                    twinkle_at(prize.x(), prize.y(), 48);
-                    message("You got the King bait!", "Take it to Ice Fishing!");
-                    prize.set_visible(false);
-                    play_music(bn::music_items::map_song);
-                    face_player(dir);
-
-                    if(stood_in)
-                    {
-                        line("The King of the Pond! You've", "never caught him. Not yet!");
-                    }
-                    else
-                    {
-                        line("The King of the Pond is the", "biggest fish in the world.");
-                        line("I've fished here my whole", "life and NEVER caught him!");
-                    }
-
-                    line("Hit the gold zone 3 times in", "one go, and he might bite!");
-                    line("If he does, shout! I'll come", "running to help you reel!");
-                    g_igloo_turn = 1;       // (next time: the shadow hint)
+                    // The Gold, and they couldn't walk up to you: the legend and the bait now.
+                    fisher_gives_bait(n);
                 }
                 else
                 {
@@ -3713,13 +4115,7 @@ namespace sb
                     }
                 }
 
-                n.sprite.set_tiles(character_sprite(n.character).tiles_item(), FRAME_DOWN);
-                n.sprite.set_horizontal_flip(false);
-
-                if(igloo_rod)
-                {
-                    igloo_rod->set_visible(true);
-                }
+                fisher_fishes(n);
             };
 
             // A snowball flying from `from` to `to` (map sprite coordinates) in a little arc. Returns the sprite,
@@ -4164,13 +4560,22 @@ namespace sb
                         g.slid = true;
                         SB_SHOT(s.shot);
                     }
+                    else if(! sliding && move_left == 0 && world_ice_moves[g.ice_move])
+                    {
+                        // Stopped: the puzzle's next slide.
+                        new_queue();
+                        push(ice_move_key(g.ice_move++), 1);
+                        run_queue();
+                        return;
+                    }
                     else if(! sliding && move_left == 0)
                     {
                         bool found = progress::present_found(dev::scenario_present(dev::scenario::ICE));
                         SB_EV("dev tour step ", g.step, " ", s.name, " slid to ", cell_x, ",", cell_y,
                               found ? ", ice present found" : ", ice present NOT found");
                         SB_CHECK(g.slid, "tour ice no slide");
-                        next_step(g.slid);
+                        SB_CHECK(found, "tour ice present not found after ", g.ice_move, " slides");
+                        next_step(g.slid && found);
                     }
 
                     say_key(0);
@@ -4305,15 +4710,11 @@ namespace sb
                     }
                     else
                     {
-                        // Above the ice present: DOWN slides over it (the present is picked up on the way).
-                        int p = dev::scenario_present(dev::scenario::ICE);
-                        g.target_x = world_present_spots[p].x;
-                        g.target_y = world_present_spots[p].y;
-
-                        while(layout_at(g.target_x, g.target_y) == '~' || layout_at(g.target_x, g.target_y) == 'o')
-                        {
-                            --g.target_y;
-                        }
+                        // The pond puzzle's start on the shore (make_world.py check_ice(), decision 0037): then the
+                        // slides in world_ice_moves pick up the present on the ice on the way.
+                        g.target_x = world_ice_start.x;
+                        g.target_y = world_ice_start.y;
+                        g.ice_move = 0;
                     }
 
                     tour_plan(g.target_x, g.target_y);
@@ -4347,7 +4748,7 @@ namespace sb
                     }
                     else
                     {
-                        push(KEY_DOWN, 1);
+                        push(ice_move_key(g.ice_move++), 1);
                         run_queue();
                         g.now = SLIDE;
                     }
@@ -4645,7 +5046,8 @@ namespace sb
                     g_dev_scenario = scenario::NONE;
                 }
                 else if(s == scenario::IGLOO || s == scenario::KING_BAIT || s == scenario::AS_BILLY ||
-                        s == scenario::KING_CAUGHT || s == scenario::PRESENTS_ALL)
+                        s == scenario::KING_CAUGHT || s == scenario::KING_FRESH || s == scenario::KING_HUNT ||
+                        s == scenario::PRESENTS_ALL)
                 {
                     dev_shot = scenario_shot_name(s);
                     dev_shot_wait = 30;     // (the smoke is up)
@@ -4712,6 +5114,13 @@ namespace sb
             if(next == action::NONE && ending_due())
             {
                 next = start_ending(guide_label(0), guide_label(1));
+            }
+
+            // The igloo's fisher's news (decision 0037): the King's trophy to hang, or the King bait after the fishing
+            // Gold (right after its handover).
+            if(next == action::NONE)
+            {
+                igloo_news_on_arrival();
             }
 
             int snowball_cooldown = 0;
@@ -4867,6 +5276,10 @@ namespace sb
                                 message(who_line, line[0], line[1]);
                                 n->sprite.set_tiles(character_sprite(n->character).tiles_item(), FRAME_DOWN);
                                 n->sprite.set_horizontal_flip(false);
+                            }
+                            else if(trophy_cell(fx, fy))
+                            {
+                                read_plaque();
                             }
                             else if(bench_at(fx, fy))
                             {

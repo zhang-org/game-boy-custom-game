@@ -51,12 +51,16 @@ namespace sb::progress
             return index < PRESENTS_IN_STATE ? PRESENT_FIRST_BIT + index : index - PRESENTS_IN_STATE;
         }
 
-        // King of the Pond (decision 0018): bit 0 = has the bait, bits 1-8 = times caught.
+        // King of the Pond (decision 0018): bit 0 = has the bait, bits 1-8 = times caught, bits 9-12 = the trophy
+        // over the igloo: 0 = not hung yet, else the character who brought the King back + 1 (decision 0037).
         constexpr int KING_SLOT = record_slot::FISHING_KING;
         constexpr int KING_BAIT_BIT = 0;
         constexpr int KING_COUNT_SHIFT = 1;
         constexpr int KING_COUNT_BITS = 8;
+        constexpr int KING_TROPHY_SHIFT = 9;
+        constexpr int KING_TROPHY_BITS = 4;
         static_assert(KING_CAUGHT_MAX == (1 << KING_COUNT_BITS) - 1);
+        static_assert(KING_COUNT_SHIFT + KING_COUNT_BITS == KING_TROPHY_SHIFT);
 
         static_assert(GAME_COUNT * 2 <= INTRO_BIT, "awarded tiers overlap the story flags");
         static_assert(SNOWMAN_FIRST_BIT + SNOWMAN_COUNT * 2 <= 31, "slot 22 must stay a positive int");
@@ -435,6 +439,26 @@ namespace sb::progress
         SB_DEV_ONLY(devlog::check_progress();)
     }
 
+    bool king_trophy_hung()
+    {
+        return field(KING_SLOT, KING_TROPHY_SHIFT, KING_TROPHY_BITS) != 0;
+    }
+
+    int king_trophy_catcher()
+    {
+        return field(KING_SLOT, KING_TROPHY_SHIFT, KING_TROPHY_BITS) - 1;
+    }
+
+    void hang_king_trophy(int catcher)
+    {
+        if(! king_trophy_hung() && king_caught_count() > 0 && catcher >= 0 && catcher < (1 << KING_TROPHY_BITS) - 1)
+        {
+            set_field(KING_SLOT, KING_TROPHY_SHIFT, KING_TROPHY_BITS, catcher + 1);
+            SB_EV("king trophy hung ", catcher);
+            SB_DEV_ONLY(devlog::check_progress();)
+        }
+    }
+
     void debug_set_earned(int game, int tier)
     {
         if(valid_game(game) && tier >= TIER_NONE && tier <= TIER_GOLD)
@@ -725,18 +749,23 @@ namespace sb::progress
         add_king_caught();
         add_king_caught();
         check(has_king_bait() && king_caught_count() == 2, "king: caught twice, bait kept");
+        check(! king_trophy_hung() && king_trophy_catcher() == -1, "king: trophy not hung yet");
+        hang_king_trophy(7);
+        hang_king_trophy(2);
+        check(king_trophy_hung() && king_trophy_catcher() == 7 && king_caught_count() == 2 && has_king_bait(),
+              "king: trophy hung once, by the first catcher");
         check(extra_score(STATE_SLOT) == slot22_before_king && earned_tier(GAME_FISHING) == TIER_GOLD,
               "king: progress bits untouched");
         save_init();
-        check(has_king_bait() && king_caught_count() == 2, "king: survives reload");
+        check(has_king_bait() && king_caught_count() == 2 && king_trophy_catcher() == 7, "king: survives reload");
 
         for(int i = 0; i < KING_CAUGHT_MAX + 5; ++i)
         {
             add_king_caught();
         }
 
-        check(king_caught_count() == KING_CAUGHT_MAX && has_king_bait() && extra_score(KING_SLOT) > 0,
-              "king: count stops at the max, bait kept");
+        check(king_caught_count() == KING_CAUGHT_MAX && has_king_bait() && extra_score(KING_SLOT) > 0 &&
+              king_trophy_catcher() == 7, "king: count stops at the max, bait and trophy kept");
 
         // Reset everything (Settings > Reset progress): main save and Sled ghosts
         submit_extra(record_slot::SLED_ENDLESS, 1234, 0);
@@ -782,6 +811,17 @@ namespace sb::progress
     {
         count = count < 0 ? 0 : count > KING_CAUGHT_MAX ? KING_CAUGHT_MAX : count;
         set_field(KING_SLOT, KING_COUNT_SHIFT, KING_COUNT_BITS, count);
+
+        if(count == 0)
+        {
+            set_field(KING_SLOT, KING_TROPHY_SHIFT, KING_TROPHY_BITS, 0);     // (no King, no trophy)
+        }
+    }
+
+    void dev_set_king_trophy(int catcher)
+    {
+        set_field(KING_SLOT, KING_TROPHY_SHIFT, KING_TROPHY_BITS,
+                  catcher >= 0 && catcher < (1 << KING_TROPHY_BITS) - 1 ? catcher + 1 : 0);
     }
 
     void dev_set_intro_seen(bool seen)

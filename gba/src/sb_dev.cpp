@@ -250,7 +250,7 @@ namespace sb::dev
         };
 
         constexpr int ALL_PRESENTS = (1 << progress::PRESENT_COUNT) - 1;
-        constexpr int ICE_PRESENT = 1;          // world_present_spots[1] = (8, 24), on the pond (Charly's)
+        constexpr int ICE_PRESENT = 1;          // world_present_spots[1] = (2, 24), on the pond (Charly's)
         constexpr int LAST_PRESENT = progress::PRESENT_COUNT - 1;   // PRESENT_LAST: (5, 27), Alyssa's, not on the ice
         constexpr int DEFAULT_MEDIUM_GAME = GAME_SLED;
 
@@ -288,6 +288,8 @@ namespace sb::dev
             { "kingbait", "Billy's bait" },
             { "asbilly", "Billy: stand-in" },
             { "kingcaught", "King caught" },
+            { "kingfresh", "King just caught" },
+            { "kinghunt", "Hunting the King" },
         };
 
         scenario g_pending = scenario::NONE;
@@ -299,7 +301,7 @@ namespace sb::dev
         }
 
         // Who a scenario plays as, given the player it would keep: the igloo scenarios (decision 0022) need Billy
-        // (asbilly: his stand-in runs the igloo) or anyone but Billy (kingbait: Billy himself hands over the bait).
+        // (asbilly: his stand-in runs the igloo) or anyone but Billy (kingbait: Billy himself walks up with the bait).
         int scenario_player(scenario s, int player)
         {
             if(s == scenario::AS_BILLY)
@@ -1238,6 +1240,11 @@ namespace sb::dev
         case scenario::MEDIUM_OPENED:
             return g_medium_game;
 
+        case scenario::KING_BAIT:       // (back from Ice Fishing: on its doormat)
+        case scenario::AS_BILLY:
+        case scenario::KING_FRESH:
+            return GAME_FISHING;
+
         default:
             return -1;
         }
@@ -1281,6 +1288,7 @@ namespace sb::dev
 
             case scenario::LAST_GOLD:
                 set_state("3333333", "3333332", 0, true, false);
+                progress::dev_set_king_bait(true);      // (Billy gave it with the fishing Gold: he doesn't walk up)
                 break;
 
             case scenario::ICE:
@@ -1298,10 +1306,12 @@ namespace sb::dev
 
             case scenario::POST_ENDING:
                 set_state("3333333", "3333333", 0, true, true);
+                progress::dev_set_king_bait(true);      // (as in lastgold)
                 break;
 
             case scenario::POST_ENDING_GOLD:
                 set_state("3333333", "3333333", ALL_PRESENTS, true, true);
+                progress::dev_set_king_bait(true);
                 break;
 
             case scenario::AS_ADAM:
@@ -1338,14 +1348,24 @@ namespace sb::dev
 
             case scenario::KING_BAIT:
             case scenario::AS_BILLY:
-            case scenario::KING_CAUGHT:
-                // Ice Fishing Gold, handed over (nothing for the guides to do), and the King bait / catch as named.
-                set_state(digits(GAME_FISHING, '3').text, digits(GAME_FISHING, '3').text, 0, true, false);
+                // Ice Fishing Gold just earned (Silver handed over before): the guides hand it over at the doormat,
+                // then the igloo's fisher walks up with the King bait (decision 0037).
+                set_state(digits(GAME_FISHING, '3').text, digits(GAME_FISHING, '2').text, 0, true, false);
+                set_player_character(scenario_player(s, player_character()));
+                break;
 
-                if(s == scenario::KING_CAUGHT)
+            case scenario::KING_CAUGHT:
+            case scenario::KING_FRESH:
+            case scenario::KING_HUNT:
+                // Ice Fishing Gold, handed over (nothing for the guides to do), the King bait, and the King as named.
+                set_state(digits(GAME_FISHING, '3').text, digits(GAME_FISHING, '3').text, 0, true, false);
+                progress::dev_set_king_bait(true);
+
+                if(s != scenario::KING_HUNT)
                 {
-                    progress::dev_set_king_bait(true);
                     progress::dev_set_king_caught(1);
+                    progress::dev_set_king_trophy(s == scenario::KING_CAUGHT ? scenario_player(s, player_character())
+                                                                             : -1);
                 }
 
                 set_player_character(scenario_player(s, player_character()));
@@ -1436,6 +1456,11 @@ namespace sb::dev
         {
             set_player_character(scenario_player(s, boot_player()));
             SB_EV("dev player ", character_name(player_character()));
+
+            if(s == scenario::KING_CAUGHT)
+            {
+                progress::dev_set_king_trophy(player_character());      // (the plaque names the boot player)
+            }
         }
 
         return true;
