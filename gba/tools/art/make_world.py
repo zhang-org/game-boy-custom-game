@@ -165,7 +165,9 @@ def build_layout():
 #     like the others, centred on the door, and the cells on both sides must be free (check_paths()).
 # Either way every path looks the same width (PATH_WIDTH) and you can always walk two abreast.
 ROADS = (
-    (5, 7, 25, 8),      # the northern lane: Roost (5,6), Workshop (15,6) and the Big Hill (25,7)
+    (3, 7, 28, 8),      # the northern lane: Roost (5,6), Workshop (15,6) and the Big Hill (25,7). Living town (decision
+                        # 0039): it ends flush with the Roost's left wall and the Big Hill's right foot, the way the
+                        # southern lane ends under the Chen house's left wall and the Snow Fort's right tower
     (15, 9, 15, 11),    # north road into the plaza (lined up with the tree)
     (3, 17, 12, 18),    # west road: past the Stable's door (9,16) ...
     (4, 13, 4, 16),     #   ... up to the Wang family's front door (4,12)
@@ -225,8 +227,9 @@ FOREST_CLEARED = ((30, 15),)
 LAMPS = ((13, 9), (17, 9), (14, 6), (16, 6), (20, 15), (22, 15), (8, 16), (10, 16))
 BENCHES = ((11, 20), (19, 20))         # (by the plaza, either side of the south road, clear of the Chen and Zhang roofs)
 # Snowmen decorate a yard: the Roost's, the Wang house's, the Zhang house's (beside the front door, clear of the
-# garage door), and the snow at the foot of the Big Hill.
-SNOWMEN = ((3, 6), (6, 16), (17, 25), (27, 8))
+# garage door), and the snow at the foot of the Big Hill, just past the end of the northern lane (living town: it stood
+# at (27, 8), where the lane goes now; saves keep its outfit by index).
+SNOWMEN = ((3, 6), (6, 16), (17, 25), (29, 8))
 ROCKS = ((25, 10), (22, 19), (4, 27))
 # The pond puzzle (decision 0037, Adam: bring back the slide puzzle of PR #46): the present on the ice (PRESENT_SPOTS[1])
 # can only be reached by sliding round these boulders in the right order, at least ICE_MIN_SLIDES slides (check_ice()).
@@ -249,6 +252,15 @@ NPC_SPOTS = ((12, 25, "Lillian"), (29, 16, "Cheng"), (28, 15, "Bo"), (13, 6, "Ch
 # walkway round the plaza.
 GUIDE_SPOTS = ((13, 16), (17, 16))
 TREE_FRONT = (15, 17)            # stand here and press A facing up to "talk to the tree"
+# The living town (decision 0039): Cheng jogs round the Rec Hall, a loop of cells (corners, in order: he runs from
+# one to the next in a straight line and back to the first). The north side is the snow between the hall and the
+# northern lane, the east side the walkway between the hall and the Peng house, the south side the east road, and the
+# west side the snow beside the plaza's east walkway. check_jog_route() makes sure every cell is walkable, off the
+# doormats, door paths, presents and people's spots, and that Cheng standing on any one of them never cuts anybody off
+# from anywhere (so he can never trap you or block a door).
+JOG_CORNERS = ((19, 9), (23, 9), (23, 18), (19, 18))
+# Lillian's cats (Pepper and Begonia) stay within this many cells of her (world_map.cpp), on snow or paths.
+CAT_HOME_RADIUS = 2
 # Hidden presents (stage 4: 10, one for each of the family, index = character id in sb_characters.h, each its own
 # wrapping and size, world_fx 16-25): walkable, off the paths, not on people's spots, spread over the whole town and
 # tucked into corners (behind a house, beside the Big Hill, in a clearing in the woods). One is on the ice and can
@@ -258,20 +270,27 @@ TREE_FRONT = (15, 17)            # stand here and press A facing up to "talk to 
 PRESENT_SPOTS = ((2, 4), (2, 24), (30, 21), (28, 27), (21, 2),
                  (2, 9), (23, 22), (29, 3), (24, 12), (5, 27))
 # Under the tree (it starts bare): where the presents found go, one slot per hidden present (world_present_spots
-# order), as the centres of 16x16 sprites in map pixels (each box stands on its sprite's row 14). A little pile
-# between the guides, in front of the trunk: 4 big ones at the back, 3 in the middle, 3 small ones in front (a
-# present further down is drawn in front). Map polish 5 (decision 0031): they're sprites between the two map layers,
-# so the lowest branches hang over the back row's tops (paint_christmas_tree() puts the trunk below the branches on the
-# ground layer, behind them); the boxes stand on the ground from y 265 (the back row) to 272 (the front row, the
-# bottom of the tree's blocked cells), never in a cell anyone walks on.
-TREE_PRESENT_SLOTS = ((227, 260), (241, 259), (255, 259), (269, 260),
-                      (234, 263), (248, 264), (262, 263),
-                      (226, 266), (248, 266), (270, 266))
+# order), as the centres of 16x16 sprites in map pixels. They show the smaller pile frames (world_fx 37-46,
+# make_world_sprites.py pile_present(): each box stands on its sprite's row 14, its outline on row 15). Living town
+# (decision 0039; it replaces map polish 5's pile, decision 0031, whose big boxes poked up between the lowest branch
+# tips and read as drawn over the tree): a pile of 2 rows of 5 on the ground at the foot of the tree, ENTIRELY below
+# the branches and between the guides, so nothing can ever cover a branch or a guide. The back row (0-4) stands on
+# y 267, the front row (5-9, drawn in front) on y 271, the bottom of the tree's blocked cells, never in a cell anyone
+# walks on. check_tree_pile() (depth_audit.py) stops the script if a box touches the top layer, a guide, or a walkable
+# cell. Any number from 1 to 10 looks right, because each present has its own slot.
+TREE_PRESENT_SLOTS = ((228, 260), (239, 260), (250, 260), (260, 260), (268, 260),
+                      (231, 264), (241, 264), (250, 264), (259, 264), (267, 264))
 # The dev ROM's camera tour (SCENARIO=looks): where the player stands for each screenshot ("SHOT look_<name>"), so
 # the camera shows every house, the tree and the guides, the igloo and every path. Walkable, nobody's spot.
 LOOK_SPOTS = (("roost", 7, 8), ("north_lane", 15, 8), ("wang", 5, 13), ("west_road", 6, 18), ("igloo", 6, 19),
               ("pond", 9, 23), ("tree_guides", 11, 14), ("chen", 14, 24), ("zhang", 23, 24), ("south_lane", 19, 26),
-              ("fort", 27, 27), ("rec_hall", 21, 16), ("peng", 24, 15), ("east_road", 24, 18))
+              ("fort", 27, 27), ("rec_hall", 21, 16), ("peng", 24, 15), ("east_road", 24, 18), ("big_hill", 26, 9))
+# The same camera tour round the tree, for checking the pile of presents under it against the guides and the player
+# (living town, decision 0039): build the dev ROM with USERFLAGS=-DSB_LOOKS_TREE (and SB_TEST_PRESENTS=<n>).
+TREE_LOOK_SPOTS = (("tree_left_back", 12, 15), ("tree_left", 12, 16), ("tree_below_adam", 13, 17),
+                   ("tree_front_left", 14, 17), ("tree_front", 15, 17), ("tree_front_right", 16, 17),
+                   ("tree_below_charly", 17, 17), ("tree_right", 18, 16), ("tree_right_back", 18, 15),
+                   ("tree_side_left", 13, 14), ("tree_side_right", 17, 14), ("tree_behind", 15, 11))
 # Game doormats (world_map.cpp twinkles a glint on each now and then, the world_door_glint sprite; map polish 5,
 # decision 0031: it replaced the stage 4 badges over the doors, which caught the eye too much). In game order
 # (sb_games.h: doormat '1' + game id).
@@ -1193,87 +1212,12 @@ def paint_workshop(c):
         c.rect(x, base - 21, 4, 2, BLUE_D)
 
 
-def paint_big_paddle(c, cx, cy, roof=(BLUE, BLUE_D)):
-    """A giant table tennis bat leaning on the roof, tilted, drawn by rotating a real paddle shape:
-    a round blade (red rubber, thin black edge, a visible wooden side for thickness) and a flared handle."""
-    import math
-    RUBBER, RUBBER_D, RUBBER_L = rgb("#e83838"), rgb("#b02838"), rgb("#ff8c8c")
-    EDGE, SIDE = rgb("#303038"), rgb("#c89058")
-    angle = math.radians(-28)                      # leaning to the right
-
-    def get(x, y):                                 # (what is there, on the top layer or, below it, on the ground)
-        v, ground = c.get(x, y), getattr(c, "ground", None)
-        return v if v is not None or ground is None else ground.get(x, y)
-    ca, sa = math.cos(angle), math.sin(angle)
-    RX, RY = 12.5, 13.5                            # blade half-width / half-height
-    HL = 14                                         # handle length below the blade
-
-    def shape(u, v):
-        """What is at local point (u, v)? (v grows down the handle.)"""
-        d = (u / RX) ** 2 + (v / RY) ** 2
-        if d <= 1.0:
-            if d > 0.86:
-                return "edge"
-            if u < -0.25 * RX and v < -0.2 * RY and d < 0.55 and d > 0.25:
-                return "shine"
-            return "rubber_d" if (u * 0.7 + v) > 0.55 * RY else "rubber"
-        if RY - 3 <= v <= RY + HL:
-            t = (v - (RY - 3)) / (HL + 3)
-            half = 2.2 + 1.6 * t * t                  # the grip flares out at the end
-            if abs(u) <= half:
-                if v >= RY + HL - 1.5:
-                    return "cap"
-                return "grip_l" if int(v) % 4 == 0 else "grip"
-        return None
-
-    def raster(ox, oy, side):
-        for y in range(-26, 27):
-            for x in range(-26, 27):
-                u = x * ca + y * sa
-                v = -x * sa + y * ca
-                what = shape(u, v)
-                if what is None:
-                    continue
-                if side:
-                    col = SIDE if what in ("edge", "rubber", "rubber_d", "shine") else WOOD_D
-                else:
-                    col = {"edge": EDGE, "rubber": RUBBER, "rubber_d": RUBBER_D, "shine": RUBBER_L,
-                           "grip": WOOD, "grip_l": WOOD_L, "cap": WOOD_D}[what]
-                c.set(cx + ox + x, cy + oy + y, col)
-
-    # shadow on the roof (only on the roof, never past its edges)
-    for y in range(cy + 20, cy + 29):
-        for x in range(cx - 10, cx + 23):
-            if ((x + 0.5 - cx - 6) / 15) ** 2 + ((y + 0.5 - cy - 24) / 3) ** 2 <= 1.0 and get(x, y) in roof:
-                c.set(x, y, rgb("#3868b0"))
-    # the side of the bat (its thickness) first, then the face on top
-    raster(2, 2, True)
-    raster(1, 1, True)
-    raster(0, 0, False)
-    # outline everything
-    marks = []
-    for y in range(cy - 30, cy + 31):
-        for x in range(cx - 30, cx + 31):
-            if get(x, y) in (None, SNOW, SNOW_S, rgb("#3868b0")) + tuple(roof):
-                if any(get(x + dx, y + dy) in (RUBBER, RUBBER_D, RUBBER_L, EDGE, SIDE, WOOD, WOOD_L, WOOD_D)
-                       for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
-                    marks.append((x, y))
-    for x, y in marks:
-        c.set(x, y, OUTL)
-    # the ball, flying past
-    bx, by = cx - 20, cy - 10
-    c.ellipse(bx, by, 3.5, 3.5, SPARK, OUTL)
-    c.set(bx - 1, by - 1, rgb("#ffffff"))
-    c.set(bx + 1, by + 1, rgb("#c8d8f0"))
-    for i in range(3):
-        c.set(bx - 6 - i * 3, by + 2 + i, rgb("#c8d8f0"))
-
-
 def paint_rec_hall(c):
     """The Rec Hall (Ping Pong). Map polish 5 (decision 0031): 3 cells wide and 5 deep (REC_HALL), a long hall seen from
     its gable end: the blue roof runs back from the front gable (its left slope in the light, its right one in shade,
-    snow along the ridge and the back), the big paddle lying on it; the front is left-right symmetric round the door in
-    the middle of cell 21, a window either side and a round window up in the gable."""
+    snow along the ridge and the back); the front is left-right symmetric round the door in the middle of cell 21, a
+    window either side, and the paddle sign over the door (living town, decision 0039; the paddle used to lie on the
+    roof, out of sight from the doormat, and the sign now covers the old round gable window)."""
     x0, y0, x1, y1 = REC_HALL
     px, pw, base = x0 * CELL, (x1 - x0 + 1) * CELL, (y1 + 1) * CELL
     back = y0 * CELL - 10                               # the roof's back edge (it reaches a little over the row above)
@@ -1301,17 +1245,37 @@ def paint_rec_hall(c):
     c.rect(px + 1, eave, pw - 2, base - eave, wall)
     c.rect(px + 1, base - 3, pw - 2, 3, wall_d)
     walls_outline(c, px, px + pw - 1, eave, base)
-    c.ellipse(mid, peak + 16, 4.5, 4.5, OUTL)       # the round window up in the gable
-    c.ellipse(mid, peak + 16, 3.5, 3.5, WIN)
-    c.hline(mid - 3, mid + 2, peak + 16, WIN_D)
-    c.vline(mid - 1, peak + 13, peak + 18, WIN_D)
-    c.vline(mid, peak + 13, peak + 18, WIN_D)
     paint_lights(c, px + 4, eave + 1, pw - 8)            # Christmas lights along the eaves
     for wx in (mid - 16, mid + 8):                       # a window either side of the door
         house_window(c, wx, base - 28)
     front_door(c, mid - 4, base - 15)
-    # The paddle lies on the roof (part of the hall's top-layer picture: paint() stretches the hall's box up to it).
-    paint_big_paddle(c, mid + 4, back + 15, roof=(BLUE, BLUE_D, shade))
+    # The paddle sign on the front (living town, decision 0039: the paddle lying on the roof was out of sight from the
+    # doormat): a big upright paddle mounted over the door, between the windows, its blade over the gable.
+    paint_paddle_sign(c, mid, base - 37)
+
+
+def paint_paddle_sign(c, mid, cy):
+    """The Rec Hall's sign: a table tennis paddle standing up on the front wall, the round red blade (centre (mid - 0.5,
+    cy), a dark edge, a shine) over the gable and the wooden handle down to just above the door, with a white ball
+    beside the blade. On the ground layer with the rest of the hall's front (nobody stands in front of it)."""
+    RUBBER, RUBBER_D, RUBBER_L = rgb("#e83838"), rgb("#b02838"), rgb("#ff8c8c")
+    WOOD, WOOD_D = rgb("#c89058"), rgb("#8a5a3a")
+    RX, RY = 7.5, 8.0
+    for y in range(int(cy - RY) - 1, int(cy + RY) + 2):
+        for x in range(mid - 10, mid + 10):
+            u, v = x + 0.5 - mid, y + 0.5 - cy
+            d = (u / RX) ** 2 + (v / RY) ** 2
+            if d <= 1.0:
+                col = OUTL if d > 0.78 else RUBBER_L if (u < -2 and v < -2 and d > 0.25) else \
+                    RUBBER_D if u + v > 4.5 else RUBBER
+                c.set(x, y, col)
+    top = int(cy + RY) - 1                                 # the handle, from under the blade down to the door
+    for y in range(top, top + 12):
+        half = 2 if y < top + 9 else 3                    # the grip flares out at its end
+        for x in range(mid - half - 1, mid + half + 1):
+            edge = x in (mid - half - 1, mid + half) or y == top + 11
+            c.set(x, y, OUTL if edge else (WOOD_D if x >= mid + half - 1 or y % 3 == 0 else WOOD))
+    c.ascii(mid + 6, int(cy - RY) - 1, [".kkk.", "kwwwk", "kwwSk", ".kkk."], {"k": OUTL, "w": SNOW, "S": SNOW_S})
 
 
 def paint_stable(c):
@@ -1662,7 +1626,7 @@ def paint(g):
         for x in range(N):
             if g[y][x] == "T":
                 paint_tree(top, x, y)
-    # Each object's box reaches up to its highest pixel (a chimney, the paddle on the Rec Hall's roof, the Snow
+    # Each object's box reaches up to its highest pixel (a chimney, the Snow
     # Fort's flags): is_behind_something() only uses the boxes when depth_audit.py's table doesn't cover a spot.
     # Some buildings' lower parts go on the ground: no one can stand where they would overlap them (people stand
     # beside a building, in their own cells, or in the row above it, behind the roof, which stays on the top layer).
@@ -1819,6 +1783,46 @@ def check_ice(g):
     return slides
 
 
+def jog_route():
+    """JOG_CORNERS as the loop of cells Cheng runs, in order (the first corner once)."""
+    cells = []
+    for (x0, y0), (x1, y1) in zip(JOG_CORNERS, JOG_CORNERS[1:] + JOG_CORNERS[:1]):
+        assert x0 == x1 or y0 == y1, f"jog route: {(x0, y0)} -> {(x1, y1)} isn't a straight line"
+        n = max(abs(x1 - x0), abs(y1 - y0))
+        for i in range(n):
+            cells.append((x0 + (x1 - x0) * i // n, y0 + (y1 - y0) * i // n))
+    return cells
+
+
+def check_jog_route(g):
+    """Cheng's jogging loop (living town, decision 0039): stops the script if a cell isn't plain walkable ground (snow
+    or path: no doormat, no ice, nobody's spot, no present, not right outside a door), or if Cheng standing on it would
+    cut any walkable cell off from the rest (he'd trap you, or block a door)."""
+    route = jog_route()
+    doors_out = {(x, y + 1) for x, y in doormats(g)}
+    people = {(x, y) for x, y, _f in NPC_SPOTS} | set(GUIDE_SPOTS)
+    for x, y in route:
+        assert g[y][x] in ".:", f"jog route: cell {(x, y)} is {g[y][x]!r}, not snow or path"
+        assert (x, y) not in people | set(PRESENT_SPOTS) | doors_out, f"jog route: cell {(x, y)} is someone's spot, " \
+            "a present or right outside a door"
+    walkable = {(x, y) for y in range(N) for x in range(N) if g[y][x] in ".:1234567NP~"}
+
+    def reachable(without):
+        start = next(c for c in walkable if c != without)
+        seen, todo = {start}, [start]
+        while todo:
+            x, y = todo.pop()
+            for n in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                if n in walkable and n != without and n not in seen:
+                    seen.add(n)
+                    todo.append(n)
+        return len(seen)
+    everything = reachable(None)
+    for cell in route:
+        assert reachable(cell) == everything - 1, f"jog route: Cheng at {cell} would cut some cells off"
+    return len(route)
+
+
 def check_paths(g):
     """Adam's rule (stage 3): every path is at least 2 cells wide. A 2-cell-thick path must be all walkable; a 1-cell
     one (to a door, or lined up with the tree) must have walkable cells on both sides too, so nothing (a lamp, a
@@ -1916,11 +1920,21 @@ def write_layout_header(g, depth, presents_behind, spots):
         f"    constexpr world_cell world_igloo_hole = {{ {IGLOO_HOLE[0]}, {IGLOO_HOLE[1]} }};",
         "    // The King of the Pond trophy over the igloo's doorway (the world_trophy sprite, 32x16): its centre.",
         f"    constexpr world_point world_igloo_trophy = {{ {TROPHY[0]}, {TROPHY[1]} }};",
+        "    // The living town (decision 0039): the loop Cheng jogs (cells in order; he runs it either way round), and",
+        "    // how far from Lillian her cats wander.",
+        f"    constexpr int world_jog_route_count = {len(jog_route())};",
+        f"    constexpr world_cell world_jog_route[world_jog_route_count] = {{ {cells(jog_route())} }};",
+        f"    constexpr int world_cat_home_radius = {CAT_HOME_RADIUS};",
         "    // The dev ROM's camera tour (SCENARIO=looks): where the player stands for each screenshot, and its name.",
         f"    constexpr int world_look_spot_count = {len(LOOK_SPOTS)};",
         f"    constexpr world_cell world_look_spots[world_look_spot_count] = {{ {cells([(x, y) for _n, x, y in LOOK_SPOTS])} }};",
         "    constexpr const char* world_look_names[world_look_spot_count] = { " +
         ", ".join(chr(34) + n + chr(34) for n, _x, _y in LOOK_SPOTS) + " };",
+        "    // ... and round the tree (dev ROM with -DSB_LOOKS_TREE: the pile of presents, the guides and you).",
+        f"    constexpr int world_tree_look_spot_count = {len(TREE_LOOK_SPOTS)};",
+        f"    constexpr world_cell world_tree_look_spots[world_tree_look_spot_count] = {{ {cells([(x, y) for _n, x, y in TREE_LOOK_SPOTS])} }};",
+        "    constexpr const char* world_tree_look_names[world_tree_look_spot_count] = { " +
+        ", ".join(chr(34) + n + chr(34) for n, _x, _y in TREE_LOOK_SPOTS) + " };",
         "    // The horse in the paddock (a sprite): its centre, a little higher than the bottom of its 'H' cells.",
         f"    constexpr world_point world_horse = {{ {HORSE[0]}, {HORSE[1]} }};",
         "",
@@ -1970,11 +1984,12 @@ def main():
     g = build_layout()
     slides = check_ice(g)
     print(f"paths: all {check_paths(g)} are at least 2 cells wide, nothing pinches them")
+    print(f"jog route: {check_jog_route(g)} cells round the Rec Hall, walkable, and Cheng never cuts anyone off")
     print(f"pond: every ice cell can get back to the shore; the present on the ice can't be walked to and takes "
           f"{slides} slides (at least {ICE_MIN_SLIDES}): from {ICE_SOLUTION[0]}, {' '.join(ICE_SOLUTION[1])}")
     for x, y in GUIDE_SPOTS + PRESENT_SPOTS:
         assert all((x, y) != (nx, ny) for nx, ny, _f in NPC_SPOTS), (x, y)
-    for name, x, y in LOOK_SPOTS:
+    for name, x, y in LOOK_SPOTS + TREE_LOOK_SPOTS:
         assert g[y][x] in ".:1234567P" and (x, y) not in PRESENT_SPOTS, f"look spot {name} at {(x, y)}"
     base, top = paint(g)
     # Transparent pixels in the ground would show the backdrop: fill them with snow.

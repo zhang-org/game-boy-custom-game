@@ -808,6 +808,13 @@ def special_marks(m, entry, view, dy=0):
             for x in range(4, 12):
                 if m.get(x, y + dy) == "c" and (x + y) % 2 == 0:
                     m.set(x, y + dy, P)
+    elif "knit_scarf" in extras:         # Cherry's handmade scarf: both ends hang down, white stripes at the ends
+        if view == "down":
+            m.paint(["....aAaAaAaA....", "....cacccacC....", "....cwccCwCC...."], y0=10, dy=dy)
+        elif view == "up":
+            m.paint(["....AaAaAaAa....", "....CCcaaccc....", "....CCcwwccc...."], y0=10, dy=dy)
+        else:
+            m.set(4, 12 + dy, "w")
     elif "open_jacket" in extras:
         if view == "down":
             m.paint(["....AaaaaaaA....", "....cCxxxxCC....", "....cCxxxxCC...."], y0=10, dy=dy)
