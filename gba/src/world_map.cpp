@@ -1888,6 +1888,7 @@ namespace sb
             constexpr int SMOKE_LIFE = 120;         // frames from the chimney top until a puff starts again
             constexpr int SMOKE_FRAME = 12;         // world_fx: the first (smallest) puff
             bn::vector<bn::sprite_ptr, world_chimney_count * SMOKE_PER_CHIMNEY> smoke;
+            int smoke_frame[world_chimney_count * SMOKE_PER_CHIMNEY];
 
             for(int i = 0; i < world_chimney_count * SMOKE_PER_CHIMNEY; ++i)
             {
@@ -1896,12 +1897,14 @@ namespace sb
                 puff.set_bg_priority(1);
                 puff.set_z_order(-1);
                 smoke.push_back(puff);
+                smoke_frame[i] = SMOKE_FRAME;
             }
 
             auto animate_smoke = [&]() {
                 int t0 = frame_count();
 
-                for(int i = 0; i < smoke.size(); ++i)
+                // (half the puffs each frame: they move less than a pixel per frame, and it halves the CPU cost)
+                for(int i = t0 % 2; i < smoke.size(); i += 2)
                 {
                     const world_point& chimney = world_chimneys[i / SMOKE_PER_CHIMNEY];
                     // (each chimney's puffs are half a life apart, and the chimneys are out of step with each other)
@@ -1910,8 +1913,13 @@ namespace sb
                     int rise = t * 2 / 5;                                   // 48 px over its life
                     int drift = t / 16 + ((t / 20) % 2);                    // ... 8 px to the right, wobbling
                     smoke[i].set_position(chimney.x - HALF_MAP + drift, chimney.y - HALF_MAP - 6 - rise);
-                    smoke[i].set_tiles(bn::sprite_items::world_fx.tiles_item(),
-                                       SMOKE_FRAME + bn::min(t * 3 / SMOKE_LIFE, 2));
+                    int frame = SMOKE_FRAME + bn::min(t * 3 / SMOKE_LIFE, 2);
+
+                    if(frame != smoke_frame[i])     // (new tiles only when the puff grows: cheaper)
+                    {
+                        smoke[i].set_tiles(bn::sprite_items::world_fx.tiles_item(), frame);
+                        smoke_frame[i] = frame;
+                    }
                 }
             };
 
