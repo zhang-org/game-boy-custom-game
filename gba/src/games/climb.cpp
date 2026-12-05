@@ -132,11 +132,12 @@ namespace
     static_assert(MAX_GAP <= JUMP_HEIGHT - 12, "the chain must stay reachable with room to spare");
     static_assert(CAM_FEET + JUMP_HEIGHT < 80, "the platform you bounced from must stay on screen");
     constexpr int PLATFORM_HALF = 12;       // a platform's surface is 24 px wide
-    constexpr int SPRING_TOP = 7;           // a shut jack-in-the-box's lid, above its platform's surface
+    constexpr int SPRING_TOP = 9;           // a shut jack-in-the-box's lid, above its platform's surface (it
+                                            // matches the art: climb_spring's lid band, drawn 16 px up)
     constexpr int SPRING_HALF = 5;
     // A chain shelf with a jack-in-the-box is at most this far above the last one, so the lid (SPRING_TOP higher than
     // the shelf) is as easy to catch as the biggest plain gap is to land on.
-    constexpr int SPRING_MAX_GAP = 36;
+    constexpr int SPRING_MAX_GAP = 35;
     static_assert(SPRING_MAX_GAP + SPRING_TOP <= JUMP_HEIGHT - 8, "a jack-in-the-box's lid must stay catchable");
     constexpr int SURFACE_ROW = 4;          // the platform frames' surface row (make_climb.py)
 

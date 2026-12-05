@@ -63,7 +63,8 @@ namespace sb::progress
 
         // ------------------------------------------------------------------------------- goal table
         // Set by the integrators from the teams' autopilot runs and Adam's playtest scores (stage 2: 2026-12-04;
-        // stage 3: Star Climb, Ice Fishing and Show Jumping, 2026-12-05).
+        // stage 3: Star Climb, Ice Fishing and Show Jumping, 2026-12-05; stage 4: Star Climb Bronze and Show
+        // Jumping's knocked poles, 2026-12-05).
         enum class goal_kind
         {
             SCORE,      // value >= target[t] earns tier t+1, at any level (several tiers in one run)
@@ -90,19 +91,22 @@ namespace sb::progress
             { goal_kind::AT_LEAST, { 1, 1, 1 },
               { "Reach the finish on Easy", "Reach the finish on Medium", "Reach the finish on Hard" } },
             // GAME_CLIMB (Star Climb, Gift Tower's slot): best height in metres, at any level (decision 0021).
-            // 150 m is just past the rooftops, 400 m in the clouds, 750 m among the stars. CLIMB_AUTOPILOT bots
-            // (300 000 frames each) reach them in 65 / 12 / 2 % (weak), 81 / 55 / 21 % (average) and 88 / 63 / 38 %
-            // (strong) of climbs (PR #85).
-            { goal_kind::SCORE, { 150, 400, 750 }, { "Reach 150 m", "Reach 400 m", "Reach 750 m" } },
-            // GAME_FISHING: score of a 3-cast run, at any level (decision 0019). FISHING_AUTOPILOT bots (150 000
-            // frames each) reach them in 80 / 15 / 2 % (weak), 100 / 81 / 17 % (average) and 100 / 92 / 30 %
-            // (strong) of runs; the bots steer better than people, so real players land between weak and average
-            // (PR #84). Gold gives the King bait on the map.
+            // 120 m is where the rooftops start, 400 m in the clouds, 750 m among the stars. Stage 4 (no toys, gentler
+            // jumps, decision 0027): CLIMB_AUTOPILOT bots (2 x 1 200 000 frames each) reach them in 56 / 16 / 2 %
+            // (weak), 94 / 82 / 27 % (average) and 99 / 95 / 50 % (strong) of climbs (PR #95). Bronze moved from
+            // 150 m (weak 48 %) so the weakest climbers keep about their Preview 3 share; Silver and Gold stay put
+            // and are a little easier than before, in the spirit of Adam's "a little too much".
+            { goal_kind::SCORE, { 120, 400, 750 }, { "Reach 120 m", "Reach 400 m", "Reach 750 m" } },
+            // GAME_FISHING: score of a 3-cast run, at any level (decision 0019). Stage 4 (a fixed set of fish per
+            // cast, deeper casts, decision 0029): FISHING_AUTOPILOT bots (2 x 150 000 frames each) reach them in
+            // 58 / 3-6 / 0 % (weak, which never waits for a fish), 100 / 93-96 / 20-26 % (average) and
+            // 100 / 94-100 / 39-50 % (strong) of runs (PR #97). Gold gives the King bait on the map.
             { goal_kind::SCORE, { 200, 400, 600 }, { "Score 200", "Score 400", "Score 600" } },
-            // GAME_HORSE: poles knocked in a finished round (decision 0025). PROPOSED by the Show Jumping team (stage
-            // 4, PR #94), for the integrator to confirm: HORSE_AUTOPILOT bots (138 rounds per level) reach Easy 2 or
-            // fewer in 98 % (weak) / 100 % (average) of rounds, Medium 1 or fewer in 37 % / 98 %, Hard none in
-            // 6 % / 75 %. The strong bot and "always hold A" never knock a pole (a jump too big is fine).
+            // GAME_HORSE: poles knocked in a finished round (decision 0025; set by the stage 4 integrator from PR #94):
+            // HORSE_AUTOPILOT bots (138 rounds per level) reach Easy 2 or fewer in 98 % (weak) / 100 % (average) of
+            // rounds, Medium 1 or fewer in 37 % / 98 %, Hard none in 6 % / 75 %. The strong bot never knocks a pole.
+            // An average player gets Bronze and Silver; Gold needs a clean Hard round (4 walls with a narrow window).
+            // "Always hold A" also works (a jump too big is fine): with weak timing it rides Hard clean in 82 %.
             { goal_kind::AT_MOST, { 2, 1, 0 },
               { "Easy, up to 2 knocked", "Medium, up to 1 knocked", "Hard, nothing knocked" } },
             // GAME_SNOWBALL: 1 = won (the new game: won Battle Royale at that level; the old one: all 5 waves)
@@ -559,10 +563,10 @@ namespace sb::progress
         check(tier_for_result(GAME_FLAPPY, 0, 24) == 0 && tier_for_result(GAME_FLAPPY, 0, 25) == TIER_BRONZE &&
               tier_for_result(GAME_FLAPPY, 0, 50) == TIER_SILVER && tier_for_result(GAME_FLAPPY, 0, 100) == TIER_GOLD,
               "tier_for_result: flappy 24/25/50/100");
-        check(tier_for_result(GAME_CLIMB, 0, 149) == 0 && tier_for_result(GAME_CLIMB, 0, 150) == TIER_BRONZE &&
+        check(tier_for_result(GAME_CLIMB, 0, 119) == 0 && tier_for_result(GAME_CLIMB, 0, 120) == TIER_BRONZE &&
               tier_for_result(GAME_CLIMB, 0, 400) == TIER_SILVER && tier_for_result(GAME_CLIMB, 0, 749) == TIER_SILVER &&
               tier_for_result(GAME_CLIMB, 1, 750) == TIER_GOLD && earned_tier(GAME_CLIMB) == 0,
-              "tier_for_result: climb 149/150/400/749/750 m, any level, nothing saved");
+              "tier_for_result: climb 119/120/400/749/750 m, any level, nothing saved");
         check(tier_for_result(GAME_SLED, 2, 1) == TIER_GOLD && tier_for_result(GAME_SLED, 2, 0) == 0,
               "tier_for_result: sled finish on Hard");
         check(tier_for_result(GAME_PINGPONG, 0, 0) == 0 && tier_for_result(GAME_PINGPONG, 3, 1) == 0 &&
@@ -573,7 +577,7 @@ namespace sb::progress
         check(same(goal_text(GAME_FLAPPY, TIER_SILVER), "Reach 50"), "goal text");
         check(same(next_goal_text(GAME_FLAPPY), "All gold!"), "next goal: all gold");
         check(same(next_goal_text(GAME_PINGPONG), "Gold: Win on Hard"), "next goal: pingpong");
-        check(same(next_goal_text(GAME_CLIMB), "Bronze: Reach 150 m"), "next goal: climb");
+        check(same(next_goal_text(GAME_CLIMB), "Bronze: Reach 120 m"), "next goal: climb");
         BN_LOG("PROGRESS next goals: ", next_goal_text(GAME_SLED), " | ", next_goal_text(GAME_HORSE));
 
         // Gold count

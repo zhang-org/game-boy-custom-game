@@ -587,6 +587,12 @@ namespace
                 move_fish();
                 move_escapees();
                 update_drops();
+
+                // (The controls are read once a frame: once the cutscene is over, the same A mustn't also cast.)
+                if(_phase != phase::KING)
+                {
+                    break;
+                }
             }
 
             show_world();

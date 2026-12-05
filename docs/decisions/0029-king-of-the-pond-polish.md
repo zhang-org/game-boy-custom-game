@@ -52,7 +52,7 @@ With the bait (`progress::has_king_bait()`): a **golden hook and worm** on the l
 ## Records
 
 - Ice Fishing keeps **one record: the best score** (slot 9, `FISHING_BEST`).
-- **Slot 32 (`FISHING_BIGGEST`) is retired: never reuse it.** The game no longer writes or reads it; the results screen, High scores (the "Other modes" row and the details page) and `game_info::mode_record` (Ice Fishing has none now) no longer show it. The name stays in `sb::record_slot` only for the dev ROM's long-records test in `world_map.cpp` (it can go when someone next edits that test). No save version change: nothing reads the old value.
+- **Slot 32 (`FISHING_BIGGEST`) is retired: never reuse it.** The game no longer writes or reads it; the results screen, High scores (the "Other modes" row and the details page) and `game_info::mode_record` (Ice Fishing has none now) no longer show it. The name stays in `sb::record_slot` as a marker; the dev ROM's long-records test no longer writes it (removed by the Preview 4 integrator). No save version change: nothing reads the old value.
 - Catching the King is celebrated in the game and counted in slot 33, but not saved as a record.
 
 ## Goals (unchanged: 200 / 400 / 600)

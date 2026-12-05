@@ -66,6 +66,7 @@ namespace sb::horse
         int _ending = 0;                // > 0: out, counting down to the result box
         int _shown_score = -1;
         int _shown_streak = -1;
+        int _shown_run = -1;         // the "N in a row" label's N (a knock resets it without changing the score)
         int _shown_stage = 0;
         bool _hud_visible = false;
         bool _scene_hidden = false;     // the controls pages are open

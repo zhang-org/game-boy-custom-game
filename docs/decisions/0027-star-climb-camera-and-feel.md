@@ -6,7 +6,7 @@ Date: 2026-12-05 · Status: accepted (Adam's stage 4 plan, from the Preview 3 pl
 Adam: you couldn't see far enough above you, the bounce was a bit fast, and the enemies and snowball throwing were "a little too much" because you couldn't see them coming.
 
 ## Decision
-- **Zoomed out to about 3/4.** The character sprite is scaled to 0.75 (`ZOOM`, the affine matrix it already had for squash and spin). Platforms are 24 px wide (were 30; `PLATFORM_HALF` 12), the jack-in-the-box is smaller (lid 7 px above the shelf), the reindeer and the workshop floor stay as they were. The playfield is still the middle 144 px.
+- **Zoomed out to about 3/4.** The character sprite is scaled to 0.75 (`ZOOM`, the affine matrix it already had for squash and spin). Platforms are 24 px wide (were 30; `PLATFORM_HALF` 12), the jack-in-the-box is smaller (lid 9 px above the shelf, where the art draws it), the reindeer and the workshop floor stay as they were. The playfield is still the middle 144 px.
 - **Metres follow the zoom:** 2 m every 15 px (7.5 px a metre, was 10). A bounce is about 7 m, as before, so a height in metres means about the same climb and the goals still fit.
 - **Lower on the screen:** while you rise, the camera keeps your feet 24 px below the middle (was 4). You see about two bounces above you (was about 1.2). The platform you bounced from still stays on screen after a miss (at most 24 + 52 = 76 px below the middle; a `static_assert` guards it).
 - **Gentler bounce, same reach.** Every feel still lifts the feet the same height (`JUMP_HEIGHT` 52 px, about 50 px frame by frame):
@@ -24,7 +24,7 @@ Adam: you couldn't see far enough above you, the bounce was a bit fast, and the 
 
 ## Always reachable, harder with height (replaces 0021's numbers)
 - The chain promise is the same: shelves and movers that stay, each at most `MAX_GAP` = **40 px** above the one before (`JUMP_HEIGHT` - 12; the dev ROM still checks every gap). Gingerbread, cloud puffs and spare shelves are never part of it.
-- A chain shelf with a jack-in-the-box is at most `SPRING_MAX_GAP` = **36 px** above the one before, so its lid (7 px higher) is at most 43 px up, about 7 px under the top of a bounce (a `static_assert` keeps it within `JUMP_HEIGHT` - 8). Below the lid's top the box doesn't stop you, so the shelf beside it is always landable too.
+- A chain shelf with a jack-in-the-box is at most `SPRING_MAX_GAP` = **35 px** above the one before, so its lid (9 px higher) is at most 44 px up, about 8 px under the top of a bounce (a `static_assert` keeps it within `JUMP_HEIGHT` - 8). Below the lid's top the box doesn't stop you, so the shelf beside it is always landable too.
 - At the start, the shelves under "Get ready! / Press A" keep to the sides, so no shelf runs through the words.
 - After a gap over 30 px the next chain platform is at most 72 px round the wrap from the last one, 44 px at the biggest gap. From 300 m that allowance widens by 1 px every 10 m, until from 580 m it can be anywhere (a full-speed steer covers about 80 px before the feet drop to the next surface at the biggest gap).
 - With height `m` in metres, the toys' job is now done by the platforms:

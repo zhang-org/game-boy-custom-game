@@ -886,7 +886,6 @@ namespace sb
             }
 
             submit_extra(record_slot::FISHING_BEST, 99999, 4);                         // Ice Fishing, Cherry
-            submit_extra(record_slot::FISHING_BIGGEST, 500 * 16 + 5 + 1, 4);           // King of the Pond (fishing.cpp)
             // The other modes (shown on the second page once the games return them through mode_record). Sled Dash's
             // Endless is its only record (decision 0030), so it shows on the first page.
             submit_extra(record_slot::SLED_ENDLESS, 99999, 9);
@@ -3751,6 +3750,12 @@ namespace sb
                     if(same_text(reaction.name, character_name(n.character)))
                     {
                         line = reaction.lines[pick];
+
+                        // (Cheng doesn't tell Bo to hit Bo.)
+                        if(player_character() == chr::BO && same_text(line[0], "Hey! Hit Bo next!"))
+                        {
+                            line = reaction.lines[1];
+                        }
                     }
                 }
 

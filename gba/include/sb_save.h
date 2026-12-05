@@ -45,11 +45,11 @@ namespace sb
         constexpr int HORSE_ENDLESS = 27;       // 27    Show Jumping Endless: best score
         constexpr int PLAY_COUNTS = 28;         // 28    play counters for "most played" (packed, see below)
         constexpr int HORSE_ACCUM_FIRST = 29;   // 29-31 retired (Show Jumping's Accumulator, gone in decision
-        //                                               0020): never reuse. The name stays for the dev ROM's
-        //                                               long-records test in world_map.cpp
+        //                                               0020): never reuse. Nothing reads or writes it; the
+        //                                               name stays as a marker
         constexpr int FISHING_BIGGEST = 32;     // 32    retired (Ice Fishing's biggest fish, dropped in decision 0029):
-        //                                               never reuse. The name stays for the dev ROM's long-records
-        //                                               test in world_map.cpp
+        //                                               never reuse. Nothing reads or writes it; the name stays
+        //                                               as a marker
         constexpr int FISHING_KING = 33;        // 33    King of the Pond: bait flag (bit 0), times caught (bits 1-8).
         //                                               A bit field: use sb::progress (has_king_bait() ...), never
         //                                               submit_extra (decision 0018)

@@ -133,6 +133,7 @@ namespace sb::horse
         _banner.clear();
         _shown_score = -1;
         _shown_streak = -1;
+        _shown_run = -1;
         _shown_stage = 0;
         _ride.set_pace(PACE[0]);
 #ifdef HORSE_AUTOPILOT
@@ -444,6 +445,10 @@ namespace sb::horse
 
         if(_knocked >= KNOCKS_OUT && _ending == 0)
         {
+            // judge() stops now, so this fence would never be passed: count it here, so the card's "Fences N"
+            // includes the one that knocked you out.
+            o.done = true;
+            ++_passed;
             _ending = ENDING_FRAMES;
             _ride.stop();
         }
@@ -548,9 +553,10 @@ namespace sb::horse
     // ----------------------------------------------------------------------------- HUD
     void endless::update_hud()
     {
-        if(_score != _shown_score || multiplier(_streak) != _shown_streak)
+        if(_score != _shown_score || multiplier(_streak) != _shown_streak || _streak != _shown_run)
         {
             _shown_score = _score;
+            _shown_run = _streak;
             _shown_streak = multiplier(_streak);
             bn::string<24> text("Score ");
             text.append(sb::to_text(_score));

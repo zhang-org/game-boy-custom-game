@@ -208,7 +208,7 @@ A second build of the same code with `-DSB_DEV`, for testing any part of the gam
 **Dev menu:** L+R+Start on the title screen, or Start > Dev on the map.
 | Page | What |
 |---|---|
-| Progress | Each game's earned and handed-over tier, presents 1-5, snowman outfits, intro / ending seen, King bait and King caught (0-3), player. Saved at once. No edit can leave a state the progress check flags: turning "Ending seen" on asks "Hand over all Gold too?" (Yes sets every Gold earned and handed over), and taking a Gold away while the ending is seen asks "Clear Ending seen too?". |
+| Progress | Each game's earned and handed-over tier, presents 1-10 (with who each is for), snowman outfits, intro / ending seen, King bait and King caught (0-3), player. Saved at once. No edit can leave a state the progress check flags: turning "Ending seen" on asks "Hand over all Gold too?" (Yes sets every Gold earned and handed over), and taking a Gold away while the ending is seen asks "Clear Ending seen too?". |
 | Presets | New save, All Bronze, All Silver, One Gold left, All Gold (7 handovers waiting), All Gold + presents, After the ending. |
 | Scenarios | Sets the state *and* puts you in place on the map (list below). Asks "Replace the progress?" first, like Presets (not for `adam` / `charly`, which keep the progress). Keeps the current player. |
 | Snapshots | 4 slots: Store / Restore / Wipe the main save (not the dev settings or variants). |
