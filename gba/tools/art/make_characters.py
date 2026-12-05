@@ -54,7 +54,6 @@ HAIR = {  # (base, shade, light)
 # Added for the round 5 tweaks (still decision 0028):
 #   "vest"            a sleeveless fishing vest (the coat colour) with pocket flaps, over a check flannel shirt
 #                     in the accent colour (the sleeves show the shirt too)
-#   "watchcap"        a hat: a snug knit fisherman's cap with a ribbed cuff, in the accent colour
 #   "sweater:#rrggbb" a knitted Christmas jumper (the coat colour) with a zigzag band, snowflake dots and a
 #                     ribbed hem and cuffs in that colour
 # Adam and Charly keep their looks (Adam only got new hair). Charly is NOT to be changed.
@@ -63,16 +62,17 @@ CHARACTERS = [
                                                                                      "white_sneakers"]),
     ("Charly",  "fair",   "jet",       "undercut", "#404050", "#302c38", "#e8e4d4", ["thin_glasses", "open_jacket",
                                                                                      "sneakers"]),
-    # A fisherman: shaggy black hair to the shoulders under a red knit watch cap, thin silver glasses, a khaki
-    # fishing vest with pocket flaps over a red check flannel shirt, olive waders and tall green rubber boots.
-    ("Billy",   "fair",   "black",     "shaggy",   "#a09858", "#607050", "#d03838", ["vest", "watchcap",
+    # A fisherman: thick shaggy black hair to the chin (no hat), thin silver glasses, a khaki fishing vest with
+    # pocket flaps over a red check flannel shirt, olive waders and tall green rubber boots.
+    ("Billy",   "fair",   "black",     "shaggy",   "#a09858", "#607050", "#d03838", ["vest",
                                                                                      "frames:#707888", "tall_boots",
                                                                                      "boots:#3c4834"]),
     # Tall; neat short black hair swept to the side; a rust-red puffer with charcoal shoulders, black trousers.
     ("Bo",      "light",  "black",     "neat",     "#c05030", "#303038", "#505460", ["windbreaker", "puffer",
                                                                                      "boots:#808898"]),
-    # Dark brown shoulder-length bob with a side part, thin gold glasses, a black wool coat, red scarf, grey trousers.
-    ("Cherry",  "fair",   "espresso",  "bob",      "#383848", "#787c88", "#d83838", ["frames:#a07838",
+    # Straight dark brown hair just past the shoulders with wispy curtain bangs, thin gold glasses, a black wool
+    # coat, red scarf, grey trousers.
+    ("Cherry",  "fair",   "espresso",  "curtain",  "#383848", "#787c88", "#d83838", ["frames:#a07838",
                                                                                      "boots:#484850"]),
     # Very long straight black hair with a middle part, a cream fleece zipped up, taupe trousers.
     ("Lillian", "warm",   "black",     "longpart", "#f0e8d8", "#806860", "#c8b8a0", ["windbreaker"]),
@@ -80,9 +80,9 @@ CHARACTERS = [
     # zigzag band and snowflakes on black), light grey joggers, white sneakers.
     ("Cheng",   "fair",   "black",     "fringe",   "#303038", "#a8a8b0", "#d83838", ["santa", "sweater:#f8f8f8",
                                                                                      "white_sneakers"]),
-    # Dark hair in a low ponytail (a red tie), thin rose-gold glasses, a green Christmas jumper with a white zigzag
-    # band and snowflakes, taupe riding breeches and tall black riding boots.
-    ("Ella",    "warm",   "black",     "sleek",    "#309048", "#a89488", "#e03848", ["frames:#a86858", "tall_boots",
+    # Straight black hair worn down past the shoulders (middle part, no fringe), thin rose-gold glasses, a green
+    # Christmas jumper with a white zigzag band and snowflakes, taupe riding breeches and tall black riding boots.
+    ("Ella",    "warm",   "black",     "straight", "#309048", "#a89488", "#e03848", ["frames:#a86858", "tall_boots",
                                                                                      "boots:#303038",
                                                                                      "sweater:#f8f8f8"]),
     # A boy; black hair buzzed short, a dark navy jacket with a lighter navy collar, grey joggers.
@@ -364,50 +364,45 @@ HAIR_MASKS["parted"] = {
                  "..hhhH..........",
                  "...HH..........."]),
 }
-# Billy: shaggy hair down to the shoulders, a middle-parted fringe to the eyebrows, the ends flicking out.
+# Billy: thick black hair to the chin with lots of volume, a fringe to the glasses (a little gap where it
+# parts), wavy edges, the ends flicking out at the jaw. No hat.
 HAIR_MASKS["shaggy"] = {
     "down": (6, ["....hhhhhhhh....",
                  "...hhhLLhhhhh...",
-                 ".hhhhLhhhhLhhhh.",
+                 "..hhLhhhhhLLhh..",
                  ".hhhhhhhhhhhhhh.",
+                 "hhhhhhhhhhhhhhhh",
                  ".hhhhhhhhhhhhhh.",
-                 ".hhhhhhH.hhhhhh.",
-                 ".hhhhhH...Hhhhh.",
-                 ".hhhhH.....Hhhh.",
-                 ".hhh........hhh.",
-                 ".hhh........hhh.",
-                 ".hhh........hhh.",
+                 ".hhhhhhHHhhhhhh.",
+                 ".hhhhhH..Hhhhhh.",
                  ".hhH........Hhh.",
+                 "hhhH........Hhhh",
                  ".hhH........Hhh.",
                  "hhH..........Hhh",
                  "hH............Hh"]),
     "up": (6, ["....hhhhhhhh....",
                "...hhhLLhhhhh...",
-               ".hhhhLhhhhhhhhh.",
+               "..hhLhhhhhLLhh..",
                ".hhhhhhhhhhhhhh.",
-               ".hhhhhhhhhhhhhh.",
-               ".hhhhhhhhhhhhhh.",
-               ".hhhhhhhhhhhhhh.",
-               ".hhhhhhhhhhhhhh.",
-               ".hhhhhhhhhhhhhh.",
+               "hhhhhhhhhhhhhhhh",
                ".hhhhhhhhhhhhhh.",
                ".hhhhhhhhhhhhhh.",
                ".hhhhhhhhhhhhhh.",
                ".hhhhhhhhhhhhhh.",
                "hhhhhhhhhhhhhhhh",
-               "HhHHhHHhhHHhHHhH"]),
+               ".hhhhhhhhhhhhhh.",
+               "hhhhhhhhhhhhhhhh",
+               "HhH.HHhHHhHH.HhH"]),
     "side": (6, ["....hhhhhhh.....",
                  "...hhLLhhhhhh...",
-                 ".hhhLhhhhhhhhh..",
+                 "..hhLhhhhhLLhh..",
                  ".hhhhhhhhhhhhhh.",
+                 "hhhhhhhhhhhhhhh.",
                  ".hhhhhhhhhhhhhh.",
-                 ".hhhhhhhhhhHhhH.",
-                 ".hhhhhhhhH.H..H.",
-                 ".hhhhhhhH.......",
-                 ".hhhhhhh........",
-                 ".hhhhhhh........",
+                 ".hhhhhhhhhHhhH..",
+                 ".hhhhhhhH.H.....",
                  ".hhhhhhH........",
-                 ".hhhhhH.........",
+                 "hhhhhhhH........",
                  ".hhhhhH.........",
                  "hhhhhH..........",
                  "hHhH............"]),
@@ -472,53 +467,57 @@ HAIR_MASKS["buzz"] = {
                  "..HHH...........",
                  "...H............"]),
 }
-# Cherry: a shoulder-length bob with a side part; the fringe sweeps across, strands frame the face.
-HAIR_MASKS["bob"] = {
+# Cherry: straight dark brown hair just past the shoulders, parted near the middle, wispy curtain bangs that
+# fall either side of the forehead and frame the face, the ends flicking out a little.
+HAIR_MASKS["curtain"] = {
     "down": (6, ["....hhhhhhhh....",
-                 "...hhhhhLLhhh...",
-                 "..hhhhhhLhhhhh..",
-                 "..hhhhhhhhhhhh..",
-                 "..hhhhhhhhhhhh..",
-                 "..hhhhhhhhhHhh..",
-                 "..hhhhhhhH..hh..",
-                 "..hhhhhH....hh..",
-                 "..hhH.......hh..",
-                 "..hh........hh..",
+                 "...hhhhLLhhhh...",
+                 "..hhhhLhHLhhhh..",
+                 "..hhhhhH.Hhhhh..",
+                 "..hhhhH...Hhhh..",
+                 ".hhhhH.....Hhhh.",
+                 ".hhhH......Hhhh.",
+                 ".hhH........Hhh.",
+                 ".hhh........hhh.",
+                 ".hhh........hhh.",
+                 ".hhh........hhh.",
                  ".hhh........hhh.",
                  ".hhh........hhh.",
                  ".hhH........Hhh.",
-                 ".HhH........HhH.",
-                 "..H..........H.."]),
+                 "hhH..........Hhh",
+                 "hH............Hh"]),
     "up": (6, ["....hhhhhhhh....",
-               "...hhhhhLLhhh...",
-               "..hhhhhhLhhhhh..",
-               "..hhhhhhhhhhhh..",
-               "..hhhhhhhhhhhh..",
-               "..hhhhhhhhhhhh..",
-               "..hhhhhhhhhhhh..",
-               "..hhhhhhhhhhhh..",
-               "..hhhhhhhhhhhh..",
-               "..hhhhhhhhhhhh..",
+               "...hhhhhhhhhh...",
+               "..hhhhhLLhhhhh..",
                "..hhhhhhhhhhhh..",
                "..hhhhhhhhhhhh..",
                ".hhhhhhhhhhhhhh.",
-               ".HhhhhhhhhhhhhH.",
-               "..HHhHHhHHhHHH.."]),
+               ".hhhhhhhhhhhhhh.",
+               ".hhhhhhhhhhhhhh.",
+               ".hhhhhhhhhhhhhh.",
+               ".hhhhhhhhhhhhhh.",
+               ".hhhhhhhhhhhhhh.",
+               ".hhhhhhhhhhhhhh.",
+               ".hhhhhhhhhhhhhh.",
+               ".hhhhhhhhhhhhhh.",
+               "hhhhhhhhhhhhhhhh",
+               "HhHHhHHhHHhHHhHH"]),
     "side": (6, ["....hhhhhhh.....",
                  "...hhhhLLhhhh...",
-                 "..hhhhhhLhhhhh..",
+                 "..hhhhhhhLhhhh..",
                  "..hhhhhhhhhhhh..",
-                 "..hhhhhhhhhhhh..",
-                 "..hhhhhhhhhHHh..",
-                 "..hhhhhhhHH.....",
-                 "..hhhhhhH.......",
-                 "..hhhhhh........",
-                 "..hhhhhh........",
-                 "..hhhhhh........",
-                 "..hhhhhh........",
-                 "..hhhhhH........",
-                 "..HhhhH.........",
-                 "...HHH.........."]),
+                 ".hhhhhhhhhhhhh..",
+                 ".hhhhhhhhhH.Hh..",
+                 ".hhhhhhhH....H..",
+                 ".hhhhhhH........",
+                 ".hhhhhhH........",
+                 ".hhhhhhh........",
+                 ".hhhhhhH........",
+                 ".hhhhhhH........",
+                 ".hhhhhh.........",
+                 ".hhhhhH.........",
+                 "hhhhhH..........",
+                 "hHhHH..........."]),
 }
 # Lillian: very long, straight hair with a middle part and no fringe, falling past the chest.
 _LONG_SIDES = ["..hh........hh.."] * 9
@@ -545,22 +544,14 @@ HAIR_MASKS["longpart"] = {
                  "..HhhH..........",
                  "...HH..........."]),
 }
-# Ella: pulled back with a middle part (no fringe), tied in a ponytail.
-HAIR_MASKS["sleekbase"] = {
-    "down": (6, HAIR_MASKS["longpart"]["down"][1][:9] + ["..H..........H.."]),
-    "up": (6, HAIR_MASKS["longpart"]["up"][1][:10] + ["..HhhhhhhhhhhH..", "...HHHHHHHHHH..."]),
-    "side": (6, HAIR_MASKS["longpart"]["side"][1][:8] + ["..hhhhH.........", "..HHHH.........."]),
-}
-HAIR_MASKS["sleek"] = {
-    "down": _extend("sleekbase", "down", 10, ["............hh..", ".............hh.", ".............hh.",
-                                              ".............hH.", ".............Hh.", "............HH..",
-                                              "............H..."]),
-    "up": _extend("sleekbase", "up", 14, ["......aaaa......", "......hhhh......", ".......hh.......",
-                                          ".......hH.......", ".......HH.......", ".......hh.......",
-                                          ".......Hh.......", "........H......."]),
-    "side": _extend("sleekbase", "side", 13, ["..a.............", ".hhh............", "hhhH............",
-                                              "hhH.............", "hH..............", "hH..............",
-                                              "H..............."]),
+# Ella: sleek and straight with a middle part and no fringe, worn down: past the shoulders, cut straight across
+# (clearly shorter than Lillian's).
+HAIR_MASKS["straight"] = {
+    "down": (6, HAIR_MASKS["longpart"]["down"][1][:7] + ["..hh........hh.."] * 7 + ["..hH........Hh..",
+                                                                                     "..HH........HH.."]),
+    "up": (6, HAIR_MASKS["longpart"]["up"][1][:14] + ["..HhhhhhhhhhhH..", "..HHHHHHHHHHHH.."]),
+    "side": (6, HAIR_MASKS["longpart"]["side"][1][:13] + ["..hhhhh.........", "..hhhhH.........",
+                                                          "..HHHH.........."]),
 }
 # Pigtail/ponytail hair ties use the accent colour ('a' rows above).
 
@@ -654,19 +645,6 @@ HATS = {
                      "....a...a......."]),
     },
 }
-HATS["watchcap"] = {   # Billy: a snug knit fisherman's cap, the cuff turned up (the hair pokes out below)
-    "down": (6, ["....aaaaaaaa....",
-                 "...aaaaaaaaaa...",
-                 "..aaaaaaaaaaaa..",
-                 "..AaAaAaAaAaAa..",
-                 "..AAAAAAAAAAAA.."]),
-    "side": (6, ["....aaaaaaa.....",
-                 "...aaaaaaaaaa...",
-                 "..aaaaaaaaaaaa..",
-                 "..AaAaAaAaAaAa..",
-                 "..AAAAAAAAAAAA.."]),
-}
-HATS["watchcap"]["up"] = HATS["watchcap"]["down"]
 HATS["beanie"]["up"] = HATS["beanie"]["down"]
 HATS["santa"]["up"] = HATS["santa"]["down"]
 HATS["cap"]["up"] = (5, ["......aaaa......", "....aaaaaaaa....", "...aaaaaaaaaa...", "..aaaaaaaaaaaa..",
@@ -1038,19 +1016,25 @@ def thin_glasses_side(c, dy=0):
 
 
 def frames_front(c, col, dy=0):
-    """Thin metal frames: two lenses side by side round the eyes (skin and the eye show inside)."""
-    for x0 in (4, 8):
-        c.rect(x0, 13 + dy, 4, 1, col)
-        c.rect(x0 + 1, 16 + dy, 2, 1, col)
-        c.rect(x0, 14 + dy, 1, 2, col)
-        c.rect(x0 + 3, 14 + dy, 1, 2, col)
+    """Thin metal frames: a small round lens round each eye (skin and the eye show inside), the two lenses
+    meeting at the bridge."""
+    for x0 in (3, 8):
+        c.rect(x0 + 1, 13 + dy, 3, 1, col)         # the top rim
+        c.rect(x0 + 1, 16 + dy, 3, 1, col)         # the bottom rim
+        c.rect(x0, 14 + dy, 1, 2, col)             # the outer and inner edges
+        c.rect(x0 + 4, 14 + dy, 1, 2, col)
 
 
-def frames_side(c, col, dy=0):
-    c.rect(9, 13 + dy, 4, 1, col)
+def frames_side(c, col, dy=0, skin=None):
+    """The same round lens round the eye seen from the side, and the arm back to the ear (only over skin)."""
+    c.rect(10, 13 + dy, 2, 1, col)
+    c.rect(10, 16 + dy, 2, 1, col)
+    c.rect(9, 14 + dy, 1, 2, col)
     c.rect(12, 14 + dy, 1, 2, col)
-    c.rect(9, 16 + dy, 3, 1, col)
-    c.rect(5, 14 + dy, 4, 1, col)                  # the arm back to the ear
+    for x in range(8, 4, -1):
+        if c.get(x, 14 + dy) != skin:
+            break
+        c.set(x, 14 + dy, col)
 
 
 def draw_head(c, p, view, style, extras, dy=0, mouth=False):
@@ -1071,7 +1055,7 @@ def draw_head(c, p, view, style, extras, dy=0, mouth=False):
         if view == "down":
             frames_front(c, p.frames, dy)
         elif view == "side":
-            frames_side(c, p.frames, dy)
+            frames_side(c, p.frames, dy, p.skin)
     elif "browline" in extras:
         if view == "down":
             browline_front(c, dy)

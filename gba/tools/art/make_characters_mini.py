@@ -23,7 +23,7 @@ Every mini uses the SAME palette layout, so a game can recolour parts at run tim
    6 hair         7 hair shade 8 hair light
    9 coat        10 coat shade
   11 pants       12 boots
-  13 extra (hat, bow, earmuffs, hair ties, Adam's badge, Charly's t-shirt)
+  13 extra (hat, bow, earmuffs, hair ties, Adam's badge, Charly's t-shirt, Cherry's and Ella's glasses)
   14 scarf       15 scarf shade   <- swap these two for team colours (Snowball Team 3v3)
 Adam (windbreaker) and Charly (open jacket) have no scarf: their 14-15 is a collar in their coat
 colour, which turns into a team-coloured collar when a game swaps 14-15.
@@ -85,13 +85,15 @@ def colours(entry):
     if "open_jacket" in extras:          # the t-shirt shows; the collar is the jacket's hood (Charly, Billy)
         pal["extra"] = p.accent
         pal["scarf"], pal["scarf_s"] = big.shade(coat, 0.8), big.shade(coat, 0.6)
-    if "vest" in extras:                 # Billy: the shirt and cap show; the collar is the vest's shoulders
+    if "vest" in extras:                 # Billy: the shirt shows; the collar is the vest's shoulders
         pal["extra"] = p.accent
         pal["scarf"], pal["scarf_s"] = p.coat_s, big.shade(coat, 0.55)
     if p.pattern is not None:            # a Christmas jumper: the neckline is the collar (team colour)
         pal["scarf"], pal["scarf_s"] = p.coat_s, big.shade(coat, 0.55)
     if "santa" in extras:                # Cheng's hat is red
         pal["extra"] = p.accent
+    if p.frames is not None and frame_role(extras) == "x":   # metal glasses in their own colour (Cherry, Ella)
+        pal["extra"] = p.frames
     return pal
 
 
@@ -207,40 +209,37 @@ HAIR = {
                  "...hhhH.........",
                  "....HH.........."],
     },
-    "shaggy": {   # Billy: shaggy, to the shoulders, a middle-parted fringe
+    "shaggy": {   # Billy: thick and wavy to the chin, a fringe to the glasses parted a little, the ends flick out
         "down": ["................",
                  ".....hhhhhh.....",
-                 "....hhLLhhhh....",
-                 "..hhhLhhhhLhhh..",
+                 "....hhLLhhLh....",
+                 "..hhhLhhhhhhhh..",
                  "..hhhhhhhhhhhh..",
-                 "..hhhhhH.hhhhh..",
-                 "..hhhH....Hhhh..",
+                 "..hhhhH..Hhhhh..",
                  "..hhh......hhh..",
-                 "..hhh......hhh..",
+                 ".hhhH......Hhhh.",
                  "..hhH......Hhh..",
                  ".hH..........Hh."],
         "up": ["................",
                ".....hhhhhh.....",
-               "....hhLLhhhh....",
+               "....hhLLhhLh....",
                "..hhhLhhhhhhhh..",
                "..hhhhhhhhhhhh..",
                "..hhhhhhhhhhhh..",
                "..hhhhhhhhhhhh..",
-               "..hhhhhhhhhhhh..",
-               "..hhhhhhhhhhhh..",
+               ".hhhhhhhhhhhhhh.",
                "..hhhhhhhhhhhh..",
                ".hHhHHhHHhHHhHh."],
         "side": ["................",
                  ".....hhhhhh.....",
-                 "....hhLLhhhhh...",
+                 "....hhLLhhLhh...",
                  "..hhhLhhhhhhhh..",
                  "..hhhhhhhhhhhhh.",
                  "..hhhhhhhhHhhH..",
-                 "..hhhhhhH.H.....",
-                 "..hhhhhh........",
-                 "..hhhhhH........",
+                 "..hhhhhhH.......",
+                 ".hhhhhhH........",
                  "..hhhhH.........",
-                 ".hhHH..........."],
+                 ".hHhH..........."],
     },
     "neat": {     # Bo: short and neat, swept to one side, the ears show
         "down": ["................",
@@ -316,40 +315,43 @@ HAIR = {
                  "...hhhH.........",
                  "....HH.........."],
     },
-    "bob": {      # Cherry: a shoulder-length bob with a side part
+    "curtain": {  # Cherry: straight, just past the shoulders, parted near the middle, wispy curtain bangs
         "down": ["................",
                  ".....hhhhhh.....",
                  "....hhhLLhhh....",
-                 "...hhhhLhhhhh...",
-                 "...hhhhhhhhhh...",
-                 "...hhhhhhH.hh...",
-                 "...hhH.....hh...",
+                 "...hhhLhHhhhh...",
+                 "..hhhhH..Hhhhh..",
+                 "..hhhH....Hhhh..",
                  "..hhh......hhh..",
                  "..hhh......hhh..",
-                 "..hhH......Hhh..",
-                 "..HH........HH.."],
+                 "..hhh......hhh..",
+                 "..hhh......hhh..",
+                 ".hhH........Hhh.",
+                 ".hH..........Hh."],
         "up": ["................",
                ".....hhhhhh.....",
-               "....hhhLLhhh....",
-               "...hhhhLhhhhh...",
-               "...hhhhhhhhhh...",
-               "...hhhhhhhhhh...",
-               "...hhhhhhhhhh...",
+               "....hhhhhhhh....",
+               "...hhhhLLhhhh...",
                "..hhhhhhhhhhhh..",
                "..hhhhhhhhhhhh..",
-               "..HhhhhhhhhhhH..",
-               "...HHhHHhHHhH..."],
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               ".hHhHHhHHhHHhHh."],
         "side": ["................",
                  ".....hhhhhh.....",
                  "....hhhLLhhh....",
-                 "...hhhhhLhhhhh..",
-                 "...hhhhhhhhhhh..",
-                 "...hhhhhhhHHH...",
+                 "...hhhhhhLhhhh..",
+                 "..hhhhhhhhhhhh..",
+                 "..hhhhhhhhH.H...",
                  "..hhhhhhH.......",
                  "..hhhhhh........",
                  "..hhhhhh........",
-                 "..HhhhhH........",
-                 "...HHHH........."],
+                 "..hhhhhH........",
+                 "..hhhhH.........",
+                 ".hHhH..........."],
     },
     "longpart": {  # Lillian: very long and straight, a middle part, no fringe
         "down": ["................",
@@ -545,16 +547,10 @@ HAIR["ponytail"] = {   # Ella: a ponytail swinging out behind
                                              "hhH.............", "hH..............", "H..............."], 3),
 }
 HAIR["fringe"]["up"] = HAIR["short"]["up"]
-HAIR["sleek"] = {   # Ella: pulled back with a middle part, and a ponytail
-    "down": _overlay(HAIR["longpart"]["down"][:7] + ["...h........h..."],
-                     ["............hh..", ".............hh.", ".............hH.",
-                      "............HH..", "............H..."], 5),
-    "up": _overlay(HAIR["longpart"]["up"][:8] + ["...HhhhhhhhhH...", "....HHHHHHHH...."],
-                   [".......xx.......", ".......hh.......", ".......hh.......",
-                    ".......hH.......", ".......HH.......", "........H......."], 8),
-    "side": _overlay(HAIR["longpart"]["side"][:6] + ["...hhhhH........", "...hhhH.........", "....HH.........."],
-                     ["..x.............", ".hhh............", "hhhH............",
-                      "hhH.............", "hH..............", "H..............."], 4),
+HAIR["straight"] = {   # Ella: sleek and straight, a middle part, worn down past the shoulders (shorter than Lillian's)
+    "down": HAIR["longpart"]["down"][:11] + ["..HHH......HHH.."],
+    "up": HAIR["longpart"]["up"][:11] + ["...HHHHHHHHHH..."],
+    "side": HAIR["longpart"]["side"][:11] + ["..HHHH.........."],
 }
 HAIR["pigtails"] = {   # Alyssa: two bunches with ties
     "down": _overlay(HAIR["short"]["down"], ["..x..........x..", ".hhh........hhh.", ".hhhH......Hhhh.",
@@ -647,20 +643,14 @@ HATS = {
                  "................"],
     },
 }
-HATS["watchcap"] = {   # Billy: a snug knit fisherman's cap (from row 1, so the knocked-out frame keeps its edge)
-    "down": ["................",
-             ".....xxxxxx.....",
-             "....xxxxxxxx....",
-             "...xxxxxxxxxx...",
-             "...xoxoxoxoxx..."],
-    "side": ["................",
-             ".....xxxxxx.....",
-             "....xxxxxxxx....",
-             "...xxxxxxxxxx...",
-             "...xxoxoxoxox..."],
-}
-HATS["watchcap"]["up"] = HATS["watchcap"]["down"]
 HATS["santa"]["up"] = HATS["santa"]["down"]
+
+
+def frame_role(extras):
+    """Which palette role draws metal frames: the extra colour (13) if nothing else uses it, otherwise the hair
+    light (8), which suits grey frames (Billy: his extra colour is the flannel shirt)."""
+    busy = {"vest", "windbreaker", "open_jacket"} | set(HATS)
+    return "L" if busy & set(extras) else "x"
 
 
 def draw_head(m, entry, view, dy=0, eyes="open"):
@@ -681,13 +671,31 @@ def draw_head(m, entry, view, dy=0, eyes="open"):
             m.set(8, 8 + dy, "o")
     hats = [e for e in extras if e in HATS]
     m.paint(HAIR[style][view], dy=dy)
-    frames = any(e.startswith("frames:") for e in extras)
-    if "glasses" in extras or "thin_glasses" in extras or frames:
-        thin = "thin_glasses" in extras or frames
+    if any(e.startswith("frames:") for e in extras):
+        # Thin metal frames: a little round lens round each eye (rim above, below and either side), the lenses
+        # meeting at the bridge; the arm runs back to the ear over skin only.
+        g = frame_role(extras)
+        if view == "down":
+            for x0 in (5, 8):
+                m.set(x0, 6 + dy, g)
+                m.set(x0, 7 + dy, g)
+                m.set(x0 + 2, 6 + dy, g)
+                m.set(x0 + 2, 7 + dy, g)
+                m.set(x0 + 1, 5 + dy, g)
+                m.set(x0 + 1, 8 + dy, g)
+        elif view == "side":
+            for x, y in ((9, 6), (9, 7), (11, 6), (11, 7), (10, 5), (10, 8)):
+                m.set(x, y + dy, g)
+            for x in range(8, 4, -1):
+                if m.get(x, 6 + dy) != "s":
+                    break
+                m.set(x, 6 + dy, g)
+    elif "glasses" in extras or "thin_glasses" in extras:
+        thin = "thin_glasses" in extras
         if view == "down":
             # The frame runs across at eye level (arms, eyes, bridge), with a white glint on each lens.
             m.paint(["................"] * 6 + ["....owoooowo...."], dy=dy)
-            if not thin:   # Lillian's frames are thicker: the lenses' outer edges too
+            if not thin:   # thicker frames: the lenses' outer edges too
                 m.paint(["................"] * 7 + [".....o....o....."], dy=dy)
         elif view == "side":
             m.paint(["................"] * 6 + ["......ooooo.o..."], dy=dy)
