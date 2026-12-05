@@ -69,6 +69,19 @@ namespace sb::progress
     int snowman_outfit(int index);
     void set_snowman_outfit(int index, int outfit);
 
+    // Ma Long, Ping Pong's secret opponent (decision 0040), just for fun like the King of the Pond: no effect on
+    // ornaments, goals, levels or the ending. Saved in record slot PINGPONG_MALONG (35); Reset progress clears it.
+    constexpr int MALONG_WINS_MAX = 255;    // the win count stops here
+    bool malong_unlocked();                 // Ping Pong's Gold is earned (won on Hard): he's in Ping Pong's menu
+    bool malong_beaten();                   // beaten at least once ...
+    bool has_golden_paddle();               // ... which gave the player his golden paddle (the same thing)
+    int malong_wins();                      // 0..MALONG_WINS_MAX: matches won against him, everyone together
+    // A match against him was won: saved (beaten, +1 win). Returns true the first time (the paddle scene plays).
+    bool set_malong_beaten();
+    // The map tells the player about him once, after the Ping Pong Gold (Bo walks up): the map team's flag.
+    bool malong_announced();
+    void set_malong_announced();            // saved (once)
+
     // King of the Pond (Ice Fishing, decision 0018): saved in record slot FISHING_KING (33). Reset progress clears it.
     // Billy (or his stand-in, sb::npc_role::IGLOO_FISHER) gives the bait on the map after the fishing Gold; the bait
     // is kept for good (catching the King doesn't use it up), so the King can be caught again and again.
@@ -99,12 +112,17 @@ namespace sb::progress
 namespace sb::progress
 {
     // ---- Dev ROM only (sb_dev.cpp: progress page, presets, scenarios). Each one saves. ----
-    // Clears every ornament tier, story flag, present and snowman outfit, and the King bait and count (slots 21,
-    // 22 and 33 to 0).
+    // Clears every ornament tier, story flag, present and snowman outfit, the King bait and count and Ma Long
+    // (slots 21, 22, 33, 34 and 35 to 0).
     void dev_clear();
     void dev_set_intro_seen(bool seen);
     void dev_set_ending_seen(bool seen);
     void dev_set_present_found(int index, bool found);
+    // Ma Long (slot 35): beaten (the golden paddle) on/off, the win count (0..MALONG_WINS_MAX; > 0 also means beaten,
+    // 0 with beaten false), and the map's "announced" flag.
+    void dev_set_malong_beaten(bool beaten);
+    void dev_set_malong_wins(int wins);
+    void dev_set_malong_announced(bool announced);
     // King of the Pond (slot 33): bait on/off, and the times caught set exactly (0..KING_CAUGHT_MAX).
     void dev_set_king_bait(bool has_bait);
     void dev_set_king_caught(int count);    // (0 also takes the trophy down)

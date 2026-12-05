@@ -316,6 +316,7 @@ namespace sb::devlog
         int g_bad_earned = -1;
         int g_bad_state = -1;
         int g_bad_king = -1;
+        int g_bad_malong = -1;
 
         bool same_text(const char* a, const char* b)
         {
@@ -745,16 +746,29 @@ namespace sb::devlog
             text.append(" ending_seen_without_all_gold_handed_over");
         }
 
+        // Ma Long (decision 0040, slot 35): beaten bit 0, announced bit 1, wins bits 2-9; beaten exactly when he
+        // has been beaten at least once.
+        int malong_bits = extra_score(record_slot::PINGPONG_MALONG);
+
+        if(malong_bits < 0 || (malong_bits >> 10) != 0 || progress::malong_beaten() != (progress::malong_wins() > 0))
+        {
+            text.append(" malong_record ");
+            text.append(bn::to_string<12>(malong_bits));
+        }
+
         if(text.empty())
         {
             g_bad_earned = -1;
             g_bad_state = -1;
             g_bad_king = -1;
+            g_bad_malong = -1;
             return true;
         }
 
-        if(earned_bits != g_bad_earned || state_bits != g_bad_state || king_bits != g_bad_king)
+        if(earned_bits != g_bad_earned || state_bits != g_bad_state || king_bits != g_bad_king ||
+           malong_bits != g_bad_malong)
         {
+            g_bad_malong = malong_bits;
             g_bad_king = king_bits;
             g_bad_earned = earned_bits;
             g_bad_state = state_bits;

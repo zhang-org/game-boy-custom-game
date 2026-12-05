@@ -55,7 +55,10 @@ namespace sb
         //                                               submit_extra (decision 0018)
         constexpr int PRESENTS_MORE = 34;       // 34    hidden presents 5-9 found (bits 0-4; 0-4 are in slot 22). A bit
         //                                               field: use sb::progress (present_found() ...), decision 0026
-        constexpr int FIRST_FREE = 35;          // 35-39 free: claim one in a new decision file
+        constexpr int PINGPONG_MALONG = 35;     // 35    Ma Long, Ping Pong's secret opponent: beaten (bit 0, = the golden
+        //                                               paddle), announced on the map (bit 1), wins (bits 2-9). A bit
+        //                                               field: use sb::progress (malong_beaten() ...), decision 0040
+        constexpr int FIRST_FREE = 36;          // 36-39 free: claim one in a new decision file
     }
 
     static_assert(record_slot::FIRST_FREE < extra_record_count);

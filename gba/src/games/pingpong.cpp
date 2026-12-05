@@ -28,7 +28,13 @@
 // so you only practise the timing of your swing. Random: it shoots all over the table, and turns its
 // head just before, so you can see where the ball will go. It never ends: Start to change or quit.
 //
-// Art: tools/art/make_pingpong.py and make_pingpong_basement.py -> graphics/pingpong/.
+// Ma Long (decision 0040): once Ping Pong's Gold is earned (a win on Hard), the table tennis legend MA LONG is a third
+// choice on the menu's Play row. Just for fun, like the King of the Pond: no ornaments, goals or records. He smashes
+// most balls, fast and with spin now and then; a hard shot of yours makes him lob, and a smash of his lob usually
+// wins the point. Beat him once and he gives you his GOLDEN PADDLE: your paddle in every match from then on.
+//
+// Art: tools/art/make_pingpong.py and make_pingpong_basement.py -> graphics/pingpong/ (Ma Long and the golden
+// paddle: make_pingpong_malong.py).
 // Sounds: tools/music/sfx_pingpong.py.
 #include "bn_bg_palettes.h"
 #include "bn_blending.h"
@@ -54,8 +60,12 @@
 #include "bn_sprite_items_pingpong_ball.h"
 #include "bn_sprite_items_pingpong_burst.h"
 #include "bn_sprite_items_pingpong_digits.h"
+#include "bn_sprite_double_size_mode.h"
 #include "bn_sprite_items_pingpong_flake.h"
+#include "bn_sprite_items_pingpong_gpaddle.h"
+#include "bn_sprite_items_pingpong_gsparkle.h"
 #include "bn_sprite_items_pingpong_light.h"
+#include "bn_sprite_items_pingpong_malong.h"
 #include "bn_sprite_items_pingpong_vmeter.h"
 #include "bn_sprite_items_pingpong_oball.h"
 #include "bn_sprite_items_pingpong_paddle.h"
@@ -79,6 +89,7 @@
 #include "sb_characters.h"
 #include "sb_controls.h"
 #include "sb_core.h"
+#include "sb_devlog.h"
 #include "sb_games.h"
 #include "sb_progress.h"
 #include "sb_save.h"
@@ -253,6 +264,37 @@ namespace
         { "Hard",   1.3,  8,    28,    72,  24,   102, 16,  46,    34,    44,   45,   24,    6,    1,    1.05, 1,   5,  10,  85,  20,    60, 40,    90,  50,  10,  1.5, 0, 85, 4,  22 },
     };
 
+    // ---- MA LONG, the secret opponent (decision 0040). Your side (smash meter, PERFECT window, serve bar) is the
+    // same as on Hard; his side is faster in every way. How he picks his shots is in malong_plan() (it replaces
+    // the levels' attack / normal / floater choice):
+    //   * Comfortable (an easy ball of yours): he smashes it, MALONG_SMASH_PERCENT of the time (attack_frames,
+    //     fast but not perfect, to the side away from you), or plays a fast drive. MALONG_SPIN_PERCENT of them
+    //     carry sidespin: the ball curves and kicks sideways when it bounces.
+    //   * Under pressure (your shot's difficulty, as for the others: power + how far he runs): from
+    //     weak_from - weak_chance_range his chance of having to LOB grows to 100 % at weak_from; from miss_from he
+    //     misses. His lob is a slow, high floater: smash it!
+    //   * Your smash of his lob: he's stranded, MALONG_LOB_PUNISH % of the time it's a winner (a PERFECT one
+    //     MALONG_LOB_PUNISH_PERFECT %); otherwise he scrambles another lob back.
+    //   * Now and then an unforced error (MALONG_ERROR_PERCENT): fast, not perfect.
+    // Tuned with the PINGPONG_AUTOPILOT bots (decision 0040 has the numbers).
+    constexpr cpu_level MALONG_LEVEL =
+        //  name      speed react attack weak range miss tell normal attack serve spin% | charge front back  bar   perf str ok | float strong | ret close | perfect serve: back lob attack | dash
+        { "Ma Long", 1.6,  6,   0,     170, 65,   185, 12,  30,    20,    38,   50,   24,    6,    1,    1.05, 1,   5,  10,  60,  20,    0,  0,     95,  40,  20,  1.6, 0, 80, 4,  22 };
+    constexpr int MALONG_SMASH_PERCENT = 70;    // a comfortable ball: a smash (else a fast drive) ...
+    constexpr int MALONG_AIM_MIN = 20;          // ... aimed this far ...
+    constexpr int MALONG_AIM_MAX = 38;          // ... to this far out, on the side away from you, ...
+    constexpr int MALONG_SMASH_DEPTH_MIN = 26;  // ... and deep: it lands this far ...
+    constexpr int MALONG_SMASH_DEPTH_MAX = 33;  // ... to this far from the net (the end of the table is at 36)
+    constexpr int MALONG_SPIN_PERCENT = 40;     // smashes and drives with sidespin ...
+    constexpr bn::fixed MALONG_SPIN = 0.028;    // ... this much sideways push per frame (a PERFECT spin serve: 0.03)
+    constexpr bn::fixed MALONG_SMASH_DIP = 0.2; // topspin: extra pull down while his smash flies (gone at its bounce),
+    constexpr bn::fixed MALONG_DRIVE_DIP = 0.1; // so it can be fast and still clear the net (a plain ball would arc)
+    constexpr int MALONG_ERROR_PERCENT = 2;     // an easy ball still goes in the net or long now and then
+    constexpr int MALONG_LOB_PUNISH = 60;       // your smash of his lob wins the point this often ...
+    constexpr int MALONG_LOB_PUNISH_PERFECT = 85;   // ... a PERFECT one this often
+    constexpr int MALONG_PERFECT_SERVE_LOB = 25;    // a PERFECT serve of yours: he has to lob it this often
+    constexpr const char* MALONG_NAME = "Ma Long";
+
     // ---- Training with the ball robot (same Easy / Medium / Hard choice as a match)
     struct train_level
     {
@@ -313,6 +355,9 @@ namespace
     constexpr int PERFECT_SHAKE_FRAMES = 14;    // screen shake after it
     constexpr bn::fixed PERFECT_FLASH = 0.6;    // white flash strength (fades out)
     constexpr int TRAIL_LENGTH = 3;             // ghost balls behind a smash
+    constexpr int GOLD_SHINE_EVERY = 110;       // the golden paddle's shine sweeps across it this often (frames) ...
+    constexpr int GOLD_TWINKLE_FROM = 6;        // ... and a sparkle twinkles at its tip from here
+    constexpr int GOLD_TWINKLE_FRAMES = 15;     // ... for this long
 
     // ---- SORT LAYERS: Butano can only handle 16 different (BG priority, z order) pairs among the sprites
     // on screen at once ("No more sprite sort layers available"). Reuse the same few z values.
@@ -397,6 +442,46 @@ namespace
     int g_level_choice = 1;
     bool g_training = false;
     int g_drill_choice = DRILL_FOLLOW;
+    bool g_malong = false;      // a match against Ma Long (the Play row's third choice, once unlocked)
+
+    // Index into the per-level tables of your side (serve timing, serve bar zones): Ma Long uses Hard's.
+    int player_level_index()
+    {
+        return g_malong && ! g_training ? 2 : g_level_choice;
+    }
+
+    // ---- Buttons in a match. A bot can press them instead (PINGPONG_AUTOPILOT, test builds only).
+#ifdef PINGPONG_AUTOPILOT
+    struct bot_buttons
+    {
+        bool a = false, b = false, left = false, right = false, up = false, down = false;
+    };
+
+    bot_buttons g_bot_now, g_bot_before;
+#endif
+
+    namespace keys
+    {
+#ifdef PINGPONG_AUTOPILOT
+        bool a_held() { return g_bot_now.a; }
+        bool b_held() { return g_bot_now.b; }
+        bool left_held() { return g_bot_now.left; }
+        bool right_held() { return g_bot_now.right; }
+        bool up_held() { return g_bot_now.up; }
+        bool down_held() { return g_bot_now.down; }
+        bool a_pressed() { return g_bot_now.a && ! g_bot_before.a; }
+        bool b_pressed() { return g_bot_now.b && ! g_bot_before.b; }
+#else
+        bool a_held() { return bn::keypad::a_held(); }
+        bool b_held() { return bn::keypad::b_held(); }
+        bool left_held() { return bn::keypad::left_held(); }
+        bool right_held() { return bn::keypad::right_held(); }
+        bool up_held() { return bn::keypad::up_held(); }
+        bool down_held() { return bn::keypad::down_held(); }
+        bool a_pressed() { return bn::keypad::a_pressed(); }
+        bool b_pressed() { return bn::keypad::b_pressed(); }
+#endif
+    }
 
     bool over_table(bn::fixed x, bn::fixed z)
     {
@@ -591,13 +676,36 @@ namespace
         int serve_swing = 0;        // counts down during the serve's own swing
         int serve_dir = 1;          // serving: 1 = facing right (from the left half of the table), -1 = facing left
         bool facing_up;
+        const bn::sprite_item* body_item;       // the character's sheet, or Ma Long's (decision 0040)
+        bool golden = false;                    // the golden paddle (Ma Long's prize): gold, with a shine
 
-        actor(int chr, bool up, bn::fixed start_x, bn::fixed start_z) :
+        // `body`: another 16x32 sheet in the family's frame order (Ma Long), instead of the character's.
+        actor(int chr, bool up, bn::fixed start_x, bn::fixed start_z, const bn::sprite_item* body = nullptr) :
             character(chr),
-            sprite(sb::character_sprite(chr).create_sprite(0, 0, up ? sb::FRAME_UP : sb::FRAME_DOWN)),
+            sprite((body ? *body : sb::character_sprite(chr)).create_sprite(0, 0, up ? sb::FRAME_UP : sb::FRAME_DOWN)),
             paddle(bn::sprite_items::pingpong_paddle.create_sprite(0, 0, 0)),
-            x(start_x), z(start_z), facing_up(up)
+            x(start_x), z(start_z), facing_up(up), body_item(body ? body : &sb::character_sprite(chr))
         {
+        }
+
+        // Swaps the paddle for the golden one (same palette as the normal paddle: no new sprite palette).
+        void set_golden(bool on)
+        {
+            golden = on;
+            paddle.set_item(on ? bn::sprite_items::pingpong_gpaddle : bn::sprite_items::pingpong_paddle, 0);
+        }
+
+        // The golden paddle's shine: a white glint sweeps across the blade every GOLD_SHINE_EVERY frames
+        // (pingpong_gpaddle frames 5-9, then 10-14).
+        int paddle_frame_offset() const
+        {
+            if(! golden)
+            {
+                return 0;
+            }
+
+            int t = sb::frame_count() % GOLD_SHINE_EVERY;
+            return t < 4 ? 5 : t < 8 ? 10 : 0;
         }
 
         int center_y() const
@@ -698,7 +806,7 @@ namespace
             }
 
             sprite.set_position(x.round_integer(), cy - lift);
-            sprite.set_tiles(sb::character_sprite(character).tiles_item(), frame);
+            sprite.set_tiles(body_item->tiles_item(), frame);
             sprite.set_horizontal_flip(flip);
 
             // Paddle: at the hand when resting, pulled back when winding up, reaching for the ball when swinging.
@@ -847,7 +955,8 @@ namespace
             }
 
             windup_t = windup != 0 ? windup_t + 1 : 0;
-            paddle.set_tiles(bn::sprite_items::pingpong_paddle.tiles_item(), pframe);
+            paddle.set_tiles(golden ? bn::sprite_items::pingpong_gpaddle.tiles_item() :
+                                      bn::sprite_items::pingpong_paddle.tiles_item(), pframe + paddle_frame_offset());
             paddle.set_horizontal_flip(pside < 0);
             paddle.set_position(px.round_integer(), py.round_integer());
         }
@@ -886,7 +995,15 @@ namespace
         int message_timer = 0;
 
         // ---- match
-        int opponent = 0;
+        int opponent = 0;           // a family member (sb::chr); unused while `malong`
+        bool malong = false;        // playing Ma Long (decision 0040)
+        bn::sprite_ptr sparkle = bn::sprite_items::pingpong_gsparkle.create_sprite(0, 0, 0);  // the golden paddle's twinkle
+        shot_kind cpu_last_kind = SHOT_CPU_NORMAL;  // its last shot this rally (Ma Long: was it a lob?)
+        int shot_in = 0;            // dev ROM: a screenshot this many frames from now (SB_SHOT shot_name)
+        const char* shot_name = "";
+        bool malong_smash_shot = false;
+        int malong_lobs = 0;        // this match: his lobs ...
+        int malong_lob_points = 0;  // ... and your smashes of one that he couldn't get back (test builds log them)
         int points_to_win = 5;
         const cpu_level* level = &LEVELS[1];
         int my_points = 0, cpu_points = 0;
@@ -983,6 +1100,9 @@ namespace
             burst.set_bg_priority(1);
             burst.set_z_order(-5);
             burst.set_visible(false);
+            sparkle.set_bg_priority(1);         // (your paddle's (priority, z) pair: no new sort layer)
+            sparkle.set_z_order(-2);
+            sparkle.set_visible(false);
 
 
             serve_bar.set_bg_priority(1);
@@ -1062,51 +1182,22 @@ namespace
             }
             else
             {
-                level = &LEVELS[g_level_choice];
+                level = g_malong ? &MALONG_LEVEL : &LEVELS[g_level_choice];
             }
 
             target_ready = false;
             back_to_menu = false;
-            me.reset();
-            cpu.reset();
-            me.emplace(sb::player_character(), true, bn::fixed(0), PLAYER_START_Z);
-            cpu.emplace(opponent, false, bn::fixed(0), CPU_HOME_Z);
-            me->sprite.set_bg_priority(1);
-            me->paddle.set_bg_priority(1);
-            me->sprite.set_z_order(0);
-            me->paddle.set_z_order(-2);
-            cpu->sprite.set_bg_priority(3);
-            cpu->paddle.set_bg_priority(3);
-            cpu->sprite.set_z_order(0);
-            cpu->paddle.set_z_order(-2);
-            cpu->paddle_side = -1;
+            make_people(g_malong && ! training);
             // A smash you were charging when you picked "Change level" doesn't carry over (in Follow / Random it
             // came back as a swing at nothing as soon as the drill started).
             stop_charging();
             a_hold = b_hold = 0;
             a_age = b_age = 1000;
             serve_wait_release = false;
-
-            crowd.clear();
-            int spot = 0;
-
-            // (Built for training too, so they're there if the menu shows the hall: set_room hides them.)
-            for(int c = 0; c < sb::character_count && spot < 8; ++c)
-            {
-                if(c == sb::player_character() || c == opponent)
-                {
-                    continue;
-                }
-
-                const int* at = SPECTATOR_SPOTS[spot];
-                bn::sprite_ptr sprite = crowd_sprite(c).create_sprite(at[0], at[1], CROWD_SIDE);
-                sprite.set_horizontal_flip(at[2] < 0);
-                sprite.set_bg_priority(2);
-                sprite.set_z_order(at[1] > 0 ? -1 : 0);   // front row in front (only 2 values: see SORT LAYERS)
-                crowd.push_back({ sprite, spot });
-                ++spot;
-            }
-
+            malong_lobs = 0;
+            malong_lob_points = 0;
+            malong_smash_shot = false;
+            shot_in = 0;
             cheer_timer = 0;
             my_points = 0;
             cpu_points = 0;
@@ -1122,6 +1213,69 @@ namespace
             message_label.clear();
             hint_label.clear();
             draw();
+        }
+
+        // You, your opponent (a family member, or Ma Long) and the spectators: everyone else who fits. Your paddle
+        // is the golden one once Ma Long has been beaten (decision 0040).
+        void make_people(bool legend)
+        {
+            malong = legend;
+            me.reset();
+            cpu.reset();
+            crowd.clear();     // (before the new opponent: their palettes go first)
+            me.emplace(sb::player_character(), true, bn::fixed(0), PLAYER_START_Z);
+            cpu.emplace(opponent, false, bn::fixed(0), CPU_HOME_Z, malong ? &bn::sprite_items::pingpong_malong : nullptr);
+            me->sprite.set_bg_priority(1);
+            me->paddle.set_bg_priority(1);
+            me->sprite.set_z_order(0);
+            me->paddle.set_z_order(-2);
+            me->set_golden(sb::progress::has_golden_paddle());
+            cpu->sprite.set_bg_priority(3);
+            cpu->paddle.set_bg_priority(3);
+            cpu->sprite.set_z_order(0);
+            cpu->paddle.set_z_order(-2);
+            cpu->paddle_side = -1;
+            int spot = 0;
+
+            // (Built for training too, so they're there if the menu shows the hall: set_room hides them.)
+            // Against Ma Long all 9 others would watch: the first 8 fit.
+            for(int c = 0; c < sb::character_count && spot < 8; ++c)
+            {
+                if(! watches(c))
+                {
+                    continue;
+                }
+
+                const int* at = SPECTATOR_SPOTS[spot];
+                bn::sprite_ptr sprite = crowd_sprite(c).create_sprite(at[0], at[1], CROWD_SIDE);
+                sprite.set_horizontal_flip(at[2] < 0);
+                sprite.set_bg_priority(2);
+                sprite.set_z_order(at[1] > 0 ? -1 : 0);   // front row in front (only 2 values: see SORT LAYERS)
+                crowd.push_back({ sprite, spot });
+                ++spot;
+            }
+        }
+
+        // Does character c stand with the spectators? (Everyone but you and your opponent.)
+        bool watches(int c) const
+        {
+            return c != sb::player_character() && (malong || c != opponent);
+        }
+
+        const char* opponent_name() const
+        {
+            return malong ? MALONG_NAME : sb::character_name(opponent);
+        }
+
+        // The menu: Ma Long (or the family opponent again) steps up to the table when his choice is highlighted.
+        void show_opponent(bool legend)
+        {
+            if(legend != malong)
+            {
+                make_people(legend);
+                set_room(in_basement);
+                draw();
+            }
         }
 
         // The rec hall (matches) or the basement with the ball robot (training). The menu calls this too,
@@ -1220,6 +1374,7 @@ namespace
             cpu_tired = 0;
             cpu_boost = 1;
             contact_by_cpu = false;
+            cpu_last_kind = SHOT_CPU_NORMAL;
 
             // Follow / Random flow like a rally: the robot's next ball leaves you where you are, still
             // charging a smash if you are.
@@ -1259,7 +1414,7 @@ namespace
             {
                 cpu_target_x = sb::rand_range(0, 1) ? CPU_SERVE_CORNER_X : -CPU_SERVE_CORNER_X;
                 cpu->serve_dir = cpu_target_x > 0 ? -1 : 1;     // from its corner it faces into the table
-                bn::string<32> text(sb::character_name(opponent));
+                bn::string<32> text(opponent_name());
                 text.append(" serves");
                 show_message(text, sb::text_color::WHITE, 70);
                 hint_label.clear();
@@ -1429,7 +1584,7 @@ namespace
         void update_score_label()
         {
             const char* mine = sb::character_name(sb::player_character());
-            const char* theirs = sb::character_name(opponent);
+            const char* theirs = opponent_name();
             bn::string<32> text(mine);
             text.append(" vs ");
             text.append(theirs);
@@ -1502,7 +1657,7 @@ namespace
         // ------------------------------------------------------------------------------- input
         int aim_input() const
         {
-            return bn::keypad::left_held() ? -1 : bn::keypad::right_held() ? 1 : 0;
+            return keys::left_held() ? -1 : keys::right_held() ? 1 : 0;
         }
 
         // Which tap shot the buttons ask for: the most recently tapped of A and B.
@@ -1679,6 +1834,12 @@ namespace
             if(contact_by_cpu)
             {
                 contact_by_cpu = false;
+
+                if(contact_attack && malong)
+                {
+                    start_trail(ball.x, ball_screen_y(), 24);     // his smashes are fast: a ghost trail
+                }
+
                 sb::sfx(contact_attack ? bn::sound_items::sfx_smash : bn::sound_items::sfx_paddle);
                 return;
             }
@@ -1749,7 +1910,7 @@ namespace
 
             if(fast && quality == SERVE_PERFECT)
             {
-                plan_shot(ball, first_x, SERVE_OWN_BOUNCE_Z, SERVE_PERFECT_HOP_FRAMES[g_level_choice], 1);
+                plan_shot(ball, first_x, SERVE_OWN_BOUNCE_Z, SERVE_PERFECT_HOP_FRAMES[player_level_index()], 1);
             }
             else
             {
@@ -1761,7 +1922,7 @@ namespace
             serve_tx = tx;
             serve_tz = fast ? SERVE_FAST_DEPTH : SERVE_SPIN_DEPTH;
             serve_frames = ! fast ? SERVE_SPIN_FRAMES[quality] :
-                           quality == SERVE_PERFECT ? SERVE_PERFECT_FRAMES[g_level_choice] : SERVE_FAST_FRAMES[quality];
+                           quality == SERVE_PERFECT ? SERVE_PERFECT_FRAMES[player_level_index()] : SERVE_FAST_FRAMES[quality];
             int dir = aim ? aim : (sb::rand_range(0, 1) ? 1 : -1);
             serve_spin = fast ? bn::fixed(0) : SERVE_SPIN_AMOUNT[quality] * dir;
             int power = fast ? SERVE_FAST_POWER[quality] : SERVE_SPIN_POWER[quality];
@@ -1838,11 +1999,19 @@ namespace
             // Its shot goes the way it showed (see think_cpu).
             bn::fixed tx = cpu_shot_x;
 
+            if(malong && (plan == PLAN_ATTACK || plan == PLAN_NORMAL))
+            {
+                ball.spin = malong_spin;    // sidespin: it curves, and kicks sideways off the bounce (plan_shot allows for it)
+                // Heavy topspin: it dips, so it can be fast and still clear the net (like your PERFECT topspin serve).
+                ball.dip = plan == PLAN_ATTACK ? MALONG_SMASH_DIP : MALONG_DRIVE_DIP;
+            }
+
             switch(plan)
             {
             case PLAN_ATTACK:
                 kind = SHOT_CPU_ATTACK;
-                plan_shot(ball, tx, sb::rand_range(22, 32), level->attack_frames - speedup);
+                plan_shot(ball, tx, malong ? sb::rand_range(MALONG_SMASH_DEPTH_MIN, MALONG_SMASH_DEPTH_MAX) :
+                                             sb::rand_range(22, 32), level->attack_frames - speedup);
                 break;
             case PLAN_NORMAL:
                 plan_shot(ball, tx, sb::rand_range(14, 30), level->normal_frames - speedup);
@@ -1881,10 +2050,29 @@ namespace
             }
             }
 
-            if(kind == SHOT_CPU_WEAK)
+            if(kind == SHOT_CPU_WEAK && malong)
+            {
+                ++malong_lobs;
+                show_message("Ma Long lobs! Smash it!", sb::text_color::WHITE, 30);
+
+                if(malong_lobs == 1)
+                {
+                    shot_in = 12;               // (dev ROM: a screenshot of his first lob, high in the air)
+                    shot_name = "pingpong_malong_lob";
+                }
+            }
+            else if(kind == SHOT_CPU_ATTACK && malong && ! malong_smash_shot)
+            {
+                malong_smash_shot = true;
+                shot_in = 7;                    // (his first smash, flying with its trail)
+                shot_name = "pingpong_malong_smash";
+            }
+            else if(kind == SHOT_CPU_WEAK)
             {
                 show_message(last_perfect ? "Blocked! Smash again!" : "A floater! Smash it!", sb::text_color::WHITE, 30);
             }
+
+            cpu_last_kind = kind;
 
             after_hit(CPU, kind, 0);
 
@@ -2157,11 +2345,17 @@ namespace
                 }
             }
 
+            // Ma Long decides his own way (decision 0040).
+            if(malong)
+            {
+                plan = malong_plan(kind, difficulty, smash, home_frame >= 0 || any_frame >= 0);
+            }
+
             // Where its shot will go (it turns that way before hitting, so you can read it).
             switch(plan)
             {
             case PLAN_ATTACK:
-                cpu_shot_x = cpu_aim_x(true, 16, 34);
+                cpu_shot_x = malong ? cpu_aim_x(true, MALONG_AIM_MIN, MALONG_AIM_MAX) : cpu_aim_x(true, 16, 34);
                 break;
             case PLAN_NORMAL:
                 cpu_shot_x = cpu_aim_x(sb::rand_range(0, 1) == 0, 6, 30);
@@ -2195,6 +2389,81 @@ namespace
                 BN_LOG("PP shot kind=", int(kind), " frame=", frame, " run=", run, " diff=", difficulty,
                        " plan=", int(plan));
             }
+
+#if defined(PINGPONG_AUTOPILOT) && defined(PINGPONG_BOT_POINTS)
+            BN_LOG("PPSHOT kind ", int(kind), " power ", power, " frame ", frame, " run ", run, " diff ", difficulty,
+                   " plan ", int(plan), " perfect ", int(last_perfect));
+#endif
+        }
+
+        // Ma Long's choice for the ball you just hit (see MALONG_LEVEL): smash, fast drive, lob or miss. Also sets
+        // the spin of his next shot (malong_spin) and whether he dives (cpu_boost) or reacts at once.
+        bn::fixed malong_spin = 0;
+
+        cpu_plan malong_plan(shot_kind kind, int difficulty, bool smash, bool reachable)
+        {
+            malong_spin = 0;
+            cpu_reaction = level->reaction;
+            cpu_boost = smash ? dash_now(level->smash_dash) : bn::fixed(1);
+
+            if(! reachable)
+            {
+                return PLAN_ERROR;
+            }
+
+            // Your smash of his lob: he's stranded at the back.
+            if(smash && cpu_last_kind == SHOT_CPU_WEAK)
+            {
+                int punish = last_perfect ? MALONG_LOB_PUNISH_PERFECT : MALONG_LOB_PUNISH;
+
+                if(sb::rand_range(0, 99) < punish)
+                {
+                    ++malong_lob_points;
+                    return PLAN_ERROR;
+                }
+
+                cpu_reaction = 0;
+                cpu_boost = dash_now(2);
+                return PLAN_WEAK;           // scrambles another lob back
+            }
+
+            if(difficulty >= level->miss_from)
+            {
+                return PLAN_ERROR;
+            }
+
+            // Under pressure: the harder your shot, the likelier he has to lob.
+            int lob_start = level->weak_from - level->weak_chance_range;
+            int lob_chance = difficulty <= lob_start ? 0 :
+                             bn::min(100, (difficulty - lob_start) * 100 / level->weak_chance_range);
+
+            if(kind == SHOT_SERVE_FAST || kind == SHOT_SERVE_SPIN)
+            {
+                if(serve_quality_of_last == SERVE_PERFECT)
+                {
+                    lob_chance = bn::max(lob_chance, MALONG_PERFECT_SERVE_LOB);
+                }
+
+                cpu_reaction = 0;           // he reads serves at once
+            }
+
+            if(sb::rand_range(0, 99) < lob_chance)
+            {
+                return PLAN_WEAK;
+            }
+
+            // Fast, not perfect.
+            if(sb::rand_range(0, 99) < MALONG_ERROR_PERCENT)
+            {
+                return PLAN_ERROR;
+            }
+
+            if(sb::rand_range(0, 99) < MALONG_SPIN_PERCENT)
+            {
+                malong_spin = sb::rand_range(0, 1) ? MALONG_SPIN : -MALONG_SPIN;
+            }
+
+            return sb::rand_range(0, 99) < MALONG_SMASH_PERCENT ? PLAN_ATTACK : PLAN_NORMAL;
         }
 
         // ------------------------------------------------------------------------------- points
@@ -2240,6 +2509,11 @@ namespace
                 BN_LOG("PP point winner=", winner, " score=", my_points, "-", cpu_points, " rally=", rally_hits,
                        " why=", why);
             }
+
+#if defined(PINGPONG_AUTOPILOT) && defined(PINGPONG_BOT_POINTS)
+            BN_LOG("PPPOINT ", winner == PLAYER ? "bot" : "cpu", " ", why, " rally ", rally_hits, " last ", int(last_shot),
+                   " cpu_last ", int(cpu_last_kind), " server ", server, " serveq ", serve_quality_of_last);
+#endif
         }
 
         void receiver_failed()
@@ -2519,7 +2793,7 @@ namespace
         {
             if(serve_wait_release)
             {
-                if(! bn::keypad::a_held() && ! bn::keypad::b_held())
+                if(! keys::a_held() && ! keys::b_held())
                 {
                     serve_wait_release = false;
                 }
@@ -2531,8 +2805,8 @@ namespace
             {
                 // On the right half of the table you face left and serve the other way.
                 me->serve_dir = me->x > 0 ? -1 : 1;
-                bool a = bn::keypad::a_pressed();
-                bool b = bn::keypad::b_pressed();
+                bool a = keys::a_pressed();
+                bool b = keys::b_pressed();
 
                 if(! a && ! b)
                 {
@@ -2566,7 +2840,7 @@ namespace
             int bottom = me->center_y() + 14;          // screen y of the bar's bottom end
             serve_bar.set_position(bx, bottom - 16);
             serve_bar_top.set_position(bx, bottom - 48);
-            serve_zone.set_tiles(bn::sprite_items::pingpong_vzone.tiles_item(), g_level_choice);
+            serve_zone.set_tiles(bn::sprite_items::pingpong_vzone.tiles_item(), player_level_index());
             serve_zone.set_position(bx, bottom - 2 - serve_zone_pos);
             serve_marker.set_position(bx, (bottom - 2 - serve_mark).round_integer());
             serve_bar.set_visible(true);
@@ -2586,7 +2860,7 @@ namespace
             ball.vh = 0;
             me->serve_stance = true;
 
-            bool held = serve_button == 1 ? bn::keypad::a_held() : bn::keypad::b_held();
+            bool held = serve_button == 1 ? keys::a_held() : keys::b_held();
 
             if(! held)
             {
@@ -2609,8 +2883,8 @@ namespace
 
         void update_charge()
         {
-            a_hold = bn::keypad::a_held() ? a_hold + 1 : 0;
-            b_hold = bn::keypad::b_held() ? b_hold + 1 : 0;
+            a_hold = keys::a_held() ? a_hold + 1 : 0;
+            b_hold = keys::b_held() ? b_hold + 1 : 0;
 
             // (In Follow / Random you can wind up any time, even before the robot's next ball is out.)
             bool can_charge = ((st == state::RALLY && ! point_decided) || rally_drill()) && ! me->cheering;
@@ -2636,7 +2910,7 @@ namespace
                 return;
             }
 
-            bool held = charge_button == 1 ? bn::keypad::a_held() : bn::keypad::b_held();
+            bool held = charge_button == 1 ? keys::a_held() : keys::b_held();
 
             if(held)
             {
@@ -2666,11 +2940,11 @@ namespace
 
             if(! me->cheering && ! aiming_serve)
             {
-                if(bn::keypad::left_held())
+                if(keys::left_held())
                 {
                     me->x -= PLAYER_SPEED * factor;
                 }
-                else if(bn::keypad::right_held())
+                else if(keys::right_held())
                 {
                     me->x += PLAYER_SPEED * factor;
                 }
@@ -2681,11 +2955,11 @@ namespace
                 // During your own serve you stay at the serving line.
                 if(! (server == PLAYER && (st == state::SERVE || st == state::TOSS)))
                 {
-                    if(bn::keypad::up_held())
+                    if(keys::up_held())
                     {
                         me->z -= PLAYER_SPEED_Z * factor;
                     }
-                    else if(bn::keypad::down_held())
+                    else if(keys::down_held())
                     {
                         me->z += PLAYER_SPEED_Z * factor;
                     }
@@ -2772,18 +3046,239 @@ namespace
             }
         }
 
+
+#ifdef PINGPONG_AUTOPILOT
+        // ------------------------------------------------------------------------------- the test bot
+        // PINGPONG_AUTOPILOT=1|2|3 (weak / average / strong) plays your side with the same buttons you have (test
+        // builds only, decision 0040). It sees a ball only `lag` frames after it was hit, works out where it will
+        // reach you, walks there (give or take `pos_err` px) and, `smash_pct` % of the time when there's time,
+        // charges a smash (always against a lob, except the weak one), aiming away from the CPU and letting go up to
+        // `timing_err` frames off. It serves with A (topspin), letting go up to `serve_err` px off the line.
+        struct bot_skill
+        {
+            int lag, pos_err, smash_pct, timing_err, serve_err;
+            bool aims, reads_tell;
+        };
+
+        static constexpr bot_skill BOT_SKILLS[3] = {
+            { 14, 8, 20, 5, 7, false, false },  // weak
+            { 9,  5, 55, 3, 4, true,  false },  // average
+            { 6,  3, 95, 2, 2, true,  true },   // strong
+        };
+
+        const bot_skill& bot() const
+        {
+            return BOT_SKILLS[bn::clamp(PINGPONG_AUTOPILOT, 1, 3) - 1];
+        }
+
+        int bot_seen = 0;           // frames since the CPU's last hit (the bot reacts after `lag`)
+        int bot_rally_hits = -1;    // rally_hits when it planned (a new ball: plan again)
+        bool bot_planned = false;
+        bool bot_charge = false;    // charge a smash for this ball
+        int bot_button = 1;         // 1 = A (forehand, to your left), 2 = B (backhand, to your right)
+        int bot_aim = 0;
+        int bot_err_x = 0;
+        int bot_err_t = 0;
+        int bot_serve_err = 0;
+        bn::fixed bot_hit_x = 0;    // where the ball will reach you ...
+        int bot_hit_frame = 0;      // ... this many frames from when it planned
+        int bot_plan_frame = 0;
+        int bot_frame = 0;
+
+        // Where the CPU's ball will be when you can hit it: the first frame after its bounce on your side that it's
+        // in front of you (inside your reach), at a hittable height. Returns false if it won't get there.
+        bool bot_predict(bn::fixed& x, int& frames) const
+        {
+            ball_state b = ball;
+            bool bounced = bounces >= 1 && ! serve_bounce_pending;
+            bool own_bounce = serve_bounce_pending;     // a CPU serve bounces on its own side first
+
+            for(int f = 1; f < 200; ++f)
+            {
+                contact c = step_ball(b);
+
+                if(c == C_NET || c == C_FLOOR)
+                {
+                    return false;
+                }
+
+                if(c == C_TABLE)
+                {
+                    if(own_bounce && b.z < 0)
+                    {
+                        own_bounce = false;
+                        return false;           // re-planned after the serve's own bounce (its path changes)
+                    }
+
+                    if(b.z > 0)
+                    {
+                        if(bounced)
+                        {
+                            return false;       // a second bounce: too late
+                        }
+
+                        bounced = true;
+                    }
+                }
+
+                if(bounced && b.h >= HIT_MIN_H && b.z >= PLAYER_START_Z - PLAYER_REACH_FRONT + 4)
+                {
+                    x = b.x;
+                    frames = f + ball_hold;
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        void bot_think()
+        {
+            g_bot_before = g_bot_now;
+            g_bot_now = {};
+            ++bot_frame;
+
+            if(training || point_decided || st == state::DONE || st == state::POINT)
+            {
+                bot_planned = false;
+                return;
+            }
+
+            const bot_skill& k = bot();
+            bot_buttons& out = g_bot_now;
+
+            // ---- serving
+            if(st == state::SERVE && server == PLAYER)
+            {
+                if(serve_wait_release || timer < 20)
+                {
+                    return;
+                }
+
+                if(! serve_aiming)
+                {
+                    out.a = true;
+                    bot_serve_err = sb::rand_range(-k.serve_err, k.serve_err);
+                    return;
+                }
+
+                out.a = serve_mark + level->serve_speed < serve_zone_pos + bot_serve_err;
+                return;
+            }
+
+            bn::fixed want_x = 0;
+
+            if(st == state::RALLY && hitter == CPU)
+            {
+                if(bot_rally_hits != rally_hits)
+                {
+                    bot_rally_hits = rally_hits;
+                    bot_seen = 0;
+                    bot_planned = false;
+                }
+
+                ++bot_seen;
+
+                if(bot_seen < k.lag)
+                {
+                    want_x = me->x;     // hasn't read it yet
+                }
+                else
+                {
+                    if(! bot_planned)
+                    {
+                        int frames;
+
+                        if(bot_predict(bot_hit_x, frames))
+                        {
+                            bot_planned = true;
+                            bot_plan_frame = bot_frame;
+                            bot_hit_frame = frames;
+                            bool lob = cpu_last_kind == SHOT_CPU_WEAK;
+                            int pct = lob && PINGPONG_AUTOPILOT > 1 ? 100 : k.smash_pct;
+                            bot_charge = sb::rand_range(0, 99) < pct;
+                            // Away from the CPU: a forehand (A) goes to your left, a backhand (B) to your right.
+                            bot_button = cpu->x > 0 ? 1 : 2;
+                            bot_aim = k.aims ? (bot_button == 1 ? -1 : 1) : 0;
+                            bot_err_x = sb::rand_range(-k.pos_err, k.pos_err);
+                            bot_err_t = sb::rand_range(-k.timing_err, k.timing_err);
+                        }
+                    }
+
+                    if(bot_planned)
+                    {
+                        // Stand so the ball comes to the paddle side (forehand: on your right).
+                        int side = bot_charge ? (bot_button == 1 ? 9 : -9) : 0;
+                        want_x = bot_hit_x - side + bot_err_x;
+                        int left = bot_hit_frame - (bot_frame - bot_plan_frame);
+                        int need = CHARGE_START_FRAMES + level->charge_frames + 2;
+
+                        if(bot_charge && (charging || left <= need))
+                        {
+                            bool hold = true;
+
+                            if(charging && bounces == 1)
+                            {
+                                // Let go when the ball is in the PERFECT window (give or take timing_err frames).
+                                bn::fixed dz = ball.z + ball.vz * bot_err_t - me->z;
+                                hold = dz < -(level->sweet_front + level->sweet_back) / 2;
+                            }
+
+                            (bot_button == 1 ? out.a : out.b) = hold;
+
+                            if(! hold)
+                            {
+                                out.left = bot_aim < 0;
+                                out.right = bot_aim > 0;
+                                return;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        want_x = bn::clamp(ball.x, -PLAYER_X_LIMIT, PLAYER_X_LIMIT);
+                    }
+                }
+            }
+            else
+            {
+                bot_planned = false;
+                // The ball is going away: back to the middle, or (strong) towards the side the CPU turned to.
+                want_x = k.reads_tell && cpu->windup != 0 ? bn::fixed(cpu->windup * 14) : bn::fixed(0);
+            }
+
+            bn::fixed d = want_x - me->x;
+
+            if(d > 1)
+            {
+                out.right = true;
+            }
+            else if(d < -1)
+            {
+                out.left = true;
+            }
+
+            // Stay at the usual depth.
+            out.up = me->z > PLAYER_START_Z + 1;
+            out.down = me->z < PLAYER_START_Z - 1;
+        }
+#endif
+
         // One frame of play. Returns false when the match is over.
         bool tick()
         {
+#ifdef PINGPONG_AUTOPILOT
+            bot_think();
+#endif
             ++a_age;
             ++b_age;
 
-            if(bn::keypad::a_pressed())
+            if(keys::a_pressed())
             {
                 a_age = 0;
             }
 
-            if(bn::keypad::b_pressed())
+            if(keys::b_pressed())
             {
                 b_age = 0;
             }
@@ -2895,12 +3390,12 @@ namespace
 
                         if(won)
                         {
-                            text = "You win!";
+                            text = malong ? "You beat Ma Long!" : "You win!";
                             sb::sfx(bn::sound_items::sfx_record);
                         }
                         else
                         {
-                            text = sb::character_name(opponent);
+                            text = opponent_name();
                             text.append(" wins!");
                         }
 
@@ -2939,12 +3434,19 @@ namespace
             draw_actors(me_moving, cpu_moving);
             draw_ball();
             animate_scenery();
+
+            if(shot_in > 0 && --shot_in == 0)
+            {
+                SB_SHOT(shot_name);
+            }
+
             return true;
         }
 
         void draw_actors(bool me_moving, bool cpu_moving)
         {
             me->draw(me_moving);
+            draw_twinkle();
             cpu->draw(cpu_moving);
             cpu->sprite.set_visible(! in_basement);
             cpu->paddle.set_visible(! in_basement);
@@ -2963,6 +3465,20 @@ namespace
                 int f = bn::min(charge * 8 / level->charge_frames, 8);
                 meter.set_tiles(bn::sprite_items::pingpong_vmeter.tiles_item(), f);
                 meter.set_position((me->x + me->charge_side * 21).round_integer(), me->center_y() - 2);
+            }
+        }
+
+        // The golden paddle twinkles at its tip now and then, right after its shine.
+        void draw_twinkle()
+        {
+            int t = sb::frame_count() % GOLD_SHINE_EVERY - GOLD_TWINKLE_FROM;
+            bool on = me->golden && me->paddle.visible() && t >= 0 && t < GOLD_TWINKLE_FRAMES;
+            sparkle.set_visible(on);
+
+            if(on)
+            {
+                sparkle.set_tiles(bn::sprite_items::pingpong_gsparkle.tiles_item(), t * 3 / GOLD_TWINKLE_FRAMES);
+                sparkle.set_position(me->paddle.x() + (me->paddle.horizontal_flip() ? -3 : 3), me->paddle.y() - 4);
             }
         }
 
@@ -3080,7 +3596,7 @@ namespace
 
             for(; c < sb::character_count; ++c)
             {
-                if(c == sb::player_character() || c == opponent)
+                if(! watches(c))
                 {
                     continue;
                 }
@@ -3238,6 +3754,8 @@ namespace
                 cpu->paddle.set_visible(show);
             }
 
+            sparkle.set_visible(false);         // (draw_twinkle() brings it back)
+
             if(hidden)
             {
                 set_paused_visibility(false);   // (whoever opened the pages shows the text again: play() does)
@@ -3250,6 +3768,161 @@ namespace
             hint_label.set_visible(visible);
             score_label.set_visible(visible);
             timing_label.set_visible(visible);
+        }
+
+        // ------------------------------------------------------------------------------- Ma Long's prize
+        // One frame of a scene after a match: the people (still), the crowd and the effects, no ball.
+        void scene_frame()
+        {
+            sb::update();
+            update_effects();
+            me->draw(false);
+            cpu->draw(false);
+            draw_twinkle();
+            animate_scenery();
+        }
+
+        // You beat Ma Long (decision 0040): everyone cheers, and the first time he gives you his GOLDEN PADDLE. It
+        // flies over the table, spinning and sparkling, into your hand: your paddle in every match from now on.
+        // About 6 s the first time (A after the paddle lands goes on), 2 s after that.
+        void malong_celebration(bool first)
+        {
+            hide_hud();
+            me->cheering = true;
+            cpu->cheering = true;               // he applauds you
+            cheer_timer = 1000;
+            sb::play_jingle(bn::music_items::jingle_record);
+            show_message("You beat MA LONG!", sb::text_color::YELLOW, 1000);
+            SB_SHOT("pingpong_malong_beaten");
+
+            for(int t = 0; t < 80; ++t)
+            {
+                scene_frame();
+            }
+
+            if(! first)
+            {
+                show_message("Ma Long: What a match!", sb::text_color::WHITE, 1000);
+
+                for(int t = 0; t < 70; ++t)
+                {
+                    scene_frame();
+                }
+
+                end_celebration();
+                return;
+            }
+
+            // He holds up his golden paddle ...
+            cpu->cheering = false;
+            show_message("Ma Long: Take my GOLDEN PADDLE!", sb::text_color::WHITE, 1000);
+            bn::fixed from_x = cpu->x, from_y = cpu->center_y() - 14;
+            bn::sprite_ptr prize = bn::sprite_items::pingpong_gpaddle.create_sprite(from_x, from_y, 0);
+            prize.set_double_size_mode(bn::sprite_double_size_mode::ENABLED);
+            prize.set_bg_priority(1);
+            prize.set_z_order(-5);              // (the burst's pair)
+            prize.set_scale(bn::fixed(0.5));
+            bn::vector<bn::sprite_ptr, 3> twinkles;
+
+            for(int i = 0; i < 3; ++i)
+            {
+                bn::sprite_ptr tw = bn::sprite_items::pingpong_gsparkle.create_sprite(from_x, from_y, i);
+                tw.set_bg_priority(1);
+                tw.set_z_order(-2);
+                twinkles.push_back(tw);
+            }
+
+            start_burst(from_x, from_y);
+            sb::sfx(bn::sound_items::sfx_pp_charged);
+
+            for(int t = 0; t < 60; ++t)
+            {
+                // It grows to twice the size, shining.
+                prize.set_scale(bn::min(bn::fixed(2), bn::fixed(0.5) + bn::fixed(t) / 24));
+                prize.set_tiles(bn::sprite_items::pingpong_gpaddle.tiles_item(), (t / 6) % 3 * 5);
+
+                for(int i = 0; i < 3; ++i)
+                {
+                    int a = (t * 8 + i * 120) % 360;
+                    twinkles[i].set_position(from_x + bn::degrees_lut_cos(a) * 16, from_y + bn::degrees_lut_sin(a) * 10);
+                    twinkles[i].set_tiles(bn::sprite_items::pingpong_gsparkle.tiles_item(), (t / 4 + i) % 3);
+                }
+
+                scene_frame();
+            }
+
+            // ... and sends it over the table, spinning, into your hand.
+            sb::sfx(bn::sound_items::sfx_whoosh);
+            constexpr int FLIGHT = 56;
+            bn::fixed to_x = me->x + 9, to_y = me->center_y() - 10;
+
+            for(int t = 1; t <= FLIGHT; ++t)
+            {
+                bn::fixed f = bn::fixed(t) / FLIGHT;
+                bn::fixed x = from_x + (to_x - from_x) * f;
+                bn::fixed y = from_y + (to_y - from_y) * f - bn::fixed(36) * 4 * f * (1 - f);
+                prize.set_position(x, y);
+                prize.set_rotation_angle((t * 13) % 360);
+                prize.set_scale(bn::fixed(2) - f);
+
+                for(int i = 0; i < 3; ++i)
+                {
+                    bn::fixed back = bn::max(bn::fixed(0), f - bn::fixed(i + 1) / 14);
+                    twinkles[i].set_position(from_x + (to_x - from_x) * back,
+                                             from_y + (to_y - from_y) * back - bn::fixed(36) * 4 * back * (1 - back));
+                    twinkles[i].set_tiles(bn::sprite_items::pingpong_gsparkle.tiles_item(), (t / 3 + i) % 3);
+                }
+
+                scene_frame();
+            }
+
+            // It lands: flash, shake, and your paddle is golden.
+            prize.set_visible(false);
+            me->set_golden(true);
+            flash = PERFECT_FLASH;
+            shake = PERFECT_SHAKE_FRAMES;
+            start_burst(to_x, to_y);
+            sb::sfx(bn::sound_items::sfx_pp_perfect);
+            sb::sfx(bn::sound_items::sfx_record);
+            show_message("{ GOLDEN PADDLE! {", sb::text_color::YELLOW, 1000);
+            hint_label.set(0, 8, "Yours now, in every match!", sb::text_color::WHITE, sb::align::CENTER);
+            SB_EV("pingpong golden paddle given");
+
+            for(int t = 0; t < 200; ++t)
+            {
+                // Sparkles circle you while you hold it up.
+                for(int i = 0; i < 3; ++i)
+                {
+                    int a = (t * 6 + i * 120) % 360;
+                    twinkles[i].set_position(me->x + bn::degrees_lut_cos(a) * 18,
+                                             me->center_y() - 6 + bn::degrees_lut_sin(a) * 12);
+                    twinkles[i].set_tiles(bn::sprite_items::pingpong_gsparkle.tiles_item(), (t / 4 + i) % 3);
+                }
+
+                if(t == 30)
+                {
+                    SB_SHOT("pingpong_golden_paddle");
+                }
+
+                scene_frame();
+
+                if(t >= 90 && bn::keypad::a_pressed())
+                {
+                    break;
+                }
+            }
+
+            end_celebration();
+        }
+
+        void end_celebration()
+        {
+            cheer_timer = 0;
+            me->cheering = false;
+            cpu->cheering = false;
+            clear_effects();
+            hide_hud();
+            sparkle.set_visible(false);
         }
 
         // Plays one match. Returns false if the player quit from the pause menu.
@@ -3833,8 +4506,17 @@ namespace
     // box follows the Play row (the hall for a match, the basement for training). Remembers the last choice.
     // Match levels the ornaments haven't opened yet are greyed out and can't be started (training is
     // practice: every level is open there). The hint line shows the next ornament goal.
+    // Once Ping Pong's Gold is earned, the Play row has a third choice, Ma Long (decision 0040): no Level row then,
+    // he stands at the table, and the box is a little wider so the three choices fit.
     bool choose_settings(match& g, bool start_on_level)
     {
+        const bool legend_open = sb::progress::malong_unlocked();
+
+        if(! legend_open)
+        {
+            g_malong = false;
+        }
+
         // A new ornament (or the first visit) moves a match to the highest open level; a locked one never stays.
         static int seen_tier = -1;
         int tier = sb::progress::earned_tier(sb::GAME_PINGPONG);
@@ -3846,17 +4528,17 @@ namespace
 
         seen_tier = tier;
 
-        constexpr bn::string_view plays[] = { "Match", "Training" };
+        constexpr bn::string_view plays[] = { "Match", "Training", MALONG_NAME };
         constexpr bn::string_view drills[] = { "Serve", "Follow", "Random" };
         constexpr bn::string_view levels[] = { "Easy", "Medium", "Hard" };
         constexpr bn::string_view names[] = { "Play", "Drill", "Level" };
         constexpr const char* drill_hints[] = { "Practise your serve.", "The robot aims at you.", "Watch where it aims!" };
-        constexpr int box_x = 2, box_w = 26;
-        constexpr int option_x = (box_x + 7) * 8 - 120;  // where the choices start (Butano x)
+        const int box_x = legend_open ? 1 : 2, box_w = legend_open ? 28 : 26;
+        const int option_x = (box_x + 7) * 8 - 120;  // where the choices start (Butano x)
 
-        int values[3] = { g_training ? 1 : 0, g_drill_choice, g_level_choice };
-        constexpr int counts[3] = { 2, 3, 3 };
-        int row = start_on_level ? (g_training ? 2 : 1) : 0;    // index into the visible rows
+        int values[3] = { g_malong ? 2 : g_training ? 1 : 0, g_drill_choice, g_level_choice };
+        const int counts[3] = { legend_open ? 3 : 2, 3, 3 };
+        int row = start_on_level && ! g_malong ? (g_training ? 2 : 1) : 0;    // index into the visible rows
         bool redraw = true;
         sb::label row_names[3], options[3][3], cursor, hint;
         sb::faded_label locked_options[3];      // locked match levels (on the Level row)
@@ -3868,10 +4550,15 @@ namespace
         while(true)
         {
             bool training = values[0] == 1;
-            int kinds[3] = { 0, 1, 2 };     // Play, Drill, Level (no Drill row for a match)
+            bool legend = values[0] == 2;
+            int kinds[3] = { 0, 1, 2 };     // Play, Drill, Level (no Drill row for a match, only Play for Ma Long)
             int rows = 3;
 
-            if(! training)
+            if(legend)
+            {
+                rows = 1;
+            }
+            else if(! training)
             {
                 kinds[1] = 2;
                 rows = 2;
@@ -3880,6 +4567,7 @@ namespace
             if(redraw)
             {
                 redraw = false;
+                g.show_opponent(legend);
                 g.set_room(training);
 
                 for(sb::label& l : row_names)
@@ -3949,7 +4637,25 @@ namespace
                 cursor.set(box_x * 8 - 120 + 8, (box_y + 1 + row * 2) * 8 - 80 + 8, ">", sb::text_color::RED);
                 int hint_y = (box_y + 1 + rows * 2) * 8 - 80 + 8;
 
-                if(training)
+                if(legend)
+                {
+                    bn::string<40> text;
+
+                    if(sb::progress::malong_beaten())
+                    {
+                        text.append("You beat him ");
+                        text.append(sb::to_text(sb::progress::malong_wins()));
+                        text.append(sb::progress::malong_wins() == 1 ? " time!" : " times!");
+                    }
+                    else
+                    {
+                        text.append("The legend! Beat him for a prize!");
+                    }
+
+                    hint.set(0, hint_y, text, sb::text_color::DARK, sb::align::CENTER);
+                    SB_SHOT("pingpong_menu_malong");
+                }
+                else if(training)
                 {
                     hint.set(0, hint_y, drill_hints[values[1]], sb::text_color::DARK, sb::align::CENTER);
                 }
@@ -4015,6 +4721,7 @@ namespace
                 sb::sfx(bn::sound_items::sfx_confirm);
                 bn::blending::set_transparency_alpha(old_alpha);
                 g_training = training;
+                g_malong = legend;
                 g_drill_choice = values[1];
                 g_level_choice = values[2];
                 sb::panel_clear();
@@ -4028,6 +4735,59 @@ namespace
                 return false;
             }
         }
+    }
+
+    // Before the first match against Ma Long on each visit: who he is and the trick (decision 0040).
+    void malong_intro()
+    {
+        SB_SHOT("pingpong_malong_intro");
+        sb::message("Ma Long, the table tennis legend!", "He smashes hard. Make him lob,", "then smash it!");
+    }
+
+    // The result box after a match against Ma Long: no ornament, no records, just the wins against him (decision
+    // 0040). `first`: this win gave you the golden paddle (the celebration already played its jingle). Returns
+    // true to play again.
+    bool show_malong_results(const match& g, bool won, bool first)
+    {
+        if(! won)
+        {
+            sb::play_jingle(bn::music_items::jingle_over);
+        }
+
+        sb::panel(3, 0, 24, 14);
+        sb::label title, result, heading, wins_label, paddle_label;
+        title.set(0, -70, won ? "You win!" : "Good game!", sb::text_color::BLUE, sb::align::CENTER);
+        bn::string<40> text(won ? "You beat Ma Long " : "Ma Long won ");
+        text.append(sb::to_text(bn::max(g.my_points, g.cpu_points)));
+        text.append("-");
+        text.append(sb::to_text(bn::min(g.my_points, g.cpu_points)));
+        result.set(0, -54, text, sb::text_color::DARK, sb::align::CENTER);
+        heading.set(0, -36, "{ The legend {", sb::text_color::RED, sb::align::CENTER);
+        int wins = sb::progress::malong_wins();
+        bn::string<40> line("Wins against him: ");
+        line.append(sb::to_text(wins));
+        wins_label.set(0, -20, line, sb::text_color::DARK, sb::align::CENTER);
+
+        if(sb::progress::has_golden_paddle())
+        {
+            paddle_label.set(0, -4, first ? "The golden paddle is yours!" : "You play with his golden paddle.",
+                             first ? sb::text_color::YELLOW : sb::text_color::DARK, sb::align::CENTER);
+        }
+        else
+        {
+            paddle_label.set(0, -4, "Make him lob, then smash!", sb::text_color::DARK, sb::align::CENTER);
+        }
+
+        for(int t = 0; t < 30; ++t)
+        {
+            sb::update();
+        }
+
+        SB_SHOT("pingpong_malong_results");
+        constexpr bn::string_view items[] = { "Play again", "Back to map" };
+        int choice = sb::menu(8, 14, items, 0, true);
+        sb::panel_clear();
+        return choice == 0;
     }
 
     // The result box: who won, and who has the most wins on every difficulty. Returns true to play again.
@@ -4172,6 +4932,60 @@ void sb::pingpong_run()
 
         bool first = true;
         bool changing_level = false;
+        bool malong_met = false;
+
+#if defined(PINGPONG_TEST_MALONG) && defined(SB_DEV)
+        // Test builds: PINGPONG_TEST_MALONG=1 opens Ma Long (Ping Pong Gold earned and handed over), =2 also beaten
+        // (the golden paddle). Add PINGPONG_TEST_MALONG_WIN and a match against him ends at once, won 5-3: the
+        // celebration and the result box.
+        sb::progress::debug_set_earned(GAME_PINGPONG, sb::progress::TIER_GOLD);
+        sb::progress::debug_set_awarded(GAME_PINGPONG, sb::progress::TIER_GOLD);
+        sb::progress::dev_set_malong_wins(PINGPONG_TEST_MALONG >= 2 ? 1 : 0);
+#endif
+
+#ifdef PINGPONG_AUTOPILOT
+        // Test builds: the bot plays PINGPONG_BOT_MATCHES matches (default 30) at PINGPONG_BOT_LEVEL (0 Easy ..
+        // 2 Hard, 3 Ma Long; default 3) with no pages, menus, results, records or ornaments, and logs each one.
+    #ifndef PINGPONG_BOT_LEVEL
+        #define PINGPONG_BOT_LEVEL 3
+    #endif
+    #ifndef PINGPONG_BOT_MATCHES
+        #define PINGPONG_BOT_MATCHES 30
+    #endif
+        {
+            g_training = false;
+            g_malong = PINGPONG_BOT_LEVEL == 3;
+            g_level_choice = g_malong ? 2 : PINGPONG_BOT_LEVEL;
+            int won = 0, points_for = 0, points_against = 0, lobs = 0, lob_points = 0;
+
+            for(int n = 1; n <= PINGPONG_BOT_MATCHES; ++n)
+            {
+                g.pick_opponent();
+                g.new_match();
+                int start = sb::frame_count();
+                g.play();
+                bool w = g.my_points > g.cpu_points;
+                won += w;
+                points_for += g.my_points;
+                points_against += g.cpu_points;
+                lobs += g.malong_lobs;
+                lob_points += g.malong_lob_points;
+                BN_LOG("PPBOT match ", n, " level ", PINGPONG_BOT_LEVEL, " bot ", PINGPONG_AUTOPILOT, w ? " won " : " lost ",
+                       g.my_points, "-", g.cpu_points, " lobs ", g.malong_lobs, " lob_points ", g.malong_lob_points,
+                       " frames ", sb::frame_count() - start);
+                g.hide_hud();
+            }
+
+            BN_LOG("PPBOT done level ", PINGPONG_BOT_LEVEL, " bot ", PINGPONG_AUTOPILOT, " won ", won, " of ",
+                   PINGPONG_BOT_MATCHES, " points ", points_for, "-", points_against, " lobs ", lobs, " lob_points ",
+                   lob_points);
+
+            while(true)
+            {
+                sb::update();
+            }
+        }
+#endif
 
         while(true)
         {
@@ -4194,6 +5008,22 @@ void sb::pingpong_run()
             g.new_match();
             changing_level = false;
 
+            if(g.malong && ! malong_met)
+            {
+                malong_intro();             // (once per visit)
+                malong_met = true;
+            }
+
+#ifdef PINGPONG_TEST_MALONG_WIN
+            if(g.malong)
+            {
+                g.my_points = 5;
+                g.cpu_points = 3;
+                g.update_score_label();
+                g.me->cheering = true;
+            }
+            else
+#endif
             if(! g.play())
             {
                 if(g.back_to_menu)
@@ -4209,7 +5039,23 @@ void sb::pingpong_run()
 
             g.hide_hud();
 
-            if(! show_results(g))
+            if(g.malong)
+            {
+                // Ma Long (decision 0040): a win is saved first (the golden paddle the first time), then celebrated.
+                bool won = g.my_points > g.cpu_points;
+                bool paddle_now = won && sb::progress::set_malong_beaten();
+
+                if(won)
+                {
+                    g.malong_celebration(paddle_now);
+                }
+
+                if(! show_malong_results(g, won, paddle_now))
+                {
+                    break;
+                }
+            }
+            else if(! show_results(g))
             {
                 break;
             }
