@@ -30,11 +30,11 @@ namespace sb::horse
         // Horse sheet frames.
         enum horse_frame
         {
-            HF_GALLOP = 0, HF_JUMP = 4, HF_STUMBLE = 5, HF_STAND = 6
+            HF_GALLOP = 0, HF_JUMP = 4, HF_DUCK = 5, HF_STAND = 6
         };
 
         constexpr int frame_bob[] = { -1, 0, 1, 0, -1, 2, 0 };
-        constexpr bn::fixed SLOW_FACTOR = 0.8;      // speed while stumbling
+        constexpr int KNOCKED_POSE_FRAMES = 10;     // the head-down pose after hitting a pole
     }
 
     // The same steps as ride::physics(), from takeoff to landing on flat ground.
@@ -188,14 +188,12 @@ namespace sb::horse
 
     void ride::reset()
     {
-        _ground.clear();
         _puffs.clear();
         _distance = 0;
         _speed = 0;
         _height = 0;
         _vy = 0;
         _anim = 0;
-        _top = 0;
         _airborne = false;
         _holding = false;
         _stopping = false;
@@ -204,7 +202,6 @@ namespace sb::horse
         _hold_t = 0;
         _buffer = 0;
         _recover = 0;
-        _slow = 0;
         _pose = 0;
         _t = 0;
         _horse_frame = HF_STAND;
@@ -225,7 +222,7 @@ namespace sb::horse
         {
             ++_t;
 
-            // The horse eases to its pace (from a standstill at "GO!", or after a stumble).
+            // The horse eases to its pace (from a standstill at "GO!").
             if(_speed < _pace)
             {
                 _speed = bn::min(_pace, _speed + bn::fixed(0.06));
@@ -236,14 +233,9 @@ namespace sb::horse
             }
         }
 
-        _distance += _slow > 0 ? _speed * SLOW_FACTOR : _speed;
+        _distance += _speed;
         physics(jump_pressed, jump_held);
         update_puffs();
-
-        if(_slow > 0)
-        {
-            --_slow;
-        }
 
         if(_pose > 0)
         {
@@ -261,8 +253,6 @@ namespace sb::horse
 
     void ride::physics(bool jump_pressed, bool jump_held)
     {
-        int ground = ground_at(centre());
-
         if(jump_pressed)
         {
             _buffer = BUFFER_FRAMES;
@@ -288,24 +278,12 @@ namespace sb::horse
                 _hold_t = 0;
                 _buffer = 0;
                 _vy = JUMP_VY;
-                _top = _height;
                 sb::sfx(bn::sound_items::sfx_jump);
                 return;
             }
 
-            if(_height > ground)
-            {
-                // Rode off the end of a bank: drop down.
-                _airborne = true;
-                _holding = false;
-                _vy = 0;
-                _top = _height;
-            }
-            else
-            {
-                _height = ground;
-                return;
-            }
+            _height = 0;
+            return;
         }
 
         if(! jump_held)
@@ -316,11 +294,10 @@ namespace sb::horse
         ++_hold_t;
         _height += _vy;
         _vy -= _holding && _hold_t <= HOLD_MAX && _vy > 0 ? HOLD_GRAVITY : GRAVITY;
-        _top = bn::max(_top, _height);
 
-        if(_height <= ground && _vy < 0)
+        if(_height <= 0 && _vy < 0)
         {
-            _height = ground;
+            _height = 0;
             _vy = 0;
             _airborne = false;
             _holding = false;
@@ -332,25 +309,9 @@ namespace sb::horse
         }
     }
 
-    void ride::stumble(int slow_frames, int pose_frames)
+    void ride::knocked()
     {
-        _slow = bn::max(_slow, slow_frames);
-        _pose = bn::max(_pose, pose_frames);
-    }
-
-    void ride::land_heavy()
-    {
-        _recover = bn::max(_recover, HEAVY_FRAMES);
-        _pose = bn::max(_pose, HEAVY_FRAMES);
-        add_puff(centre() + 4);
-        sb::sfx(bn::sound_items::sfx_bump);
-    }
-
-    void ride::put_on(int ground_height)
-    {
-        _height = ground_height;
-        _vy = 0;
-        _airborne = false;
+        _pose = bn::max(_pose, KNOCKED_POSE_FRAMES);
     }
 
     void ride::stop()
@@ -358,41 +319,10 @@ namespace sb::horse
         _stopping = true;
     }
 
-    void ride::add_bank(int x0, int x1, int height)
-    {
-        if(_ground.full())
-        {
-            _ground.erase(_ground.begin());     // the oldest one, long behind the horse
-        }
-
-        _ground.push_back({ x0, x1, height });
-    }
-
-    int ride::ground_at(int world_x) const
-    {
-        int result = 0;
-
-        for(const ground_span& g : _ground)
-        {
-            if(world_x >= g.x0 && world_x <= g.x1)
-            {
-                result = bn::max(result, g.height);
-            }
-        }
-
-        return result;
-    }
-
     void ride::shift_world(int dx)
     {
         BN_ASSERT(dx % WORLD_SHIFT_STEP == 0, "shift_world: not a multiple of WORLD_SHIFT_STEP: ", dx);
         _distance -= dx;
-
-        for(ground_span& g : _ground)
-        {
-            g.x0 -= dx;
-            g.x1 -= dx;
-        }
 
         for(puff& p : _puffs)
         {
@@ -407,7 +337,7 @@ namespace sb::horse
             _puffs.erase(_puffs.begin());
         }
 
-        int y = GROUND_Y - 7 - ground_at(world_x);
+        int y = GROUND_Y - 7;
         bn::sprite_ptr sprite = bn::sprite_items::horse_puff.create_sprite(screen_x(world_x), y, 0);
         sprite.set_bg_priority(1);
         sprite.set_z_order(Z_FRONT);
@@ -437,7 +367,7 @@ namespace sb::horse
     {
         if(_pose > 0)
         {
-            _horse_frame = HF_STUMBLE;
+            _horse_frame = HF_DUCK;
         }
         else if(_airborne)
         {
@@ -502,7 +432,7 @@ namespace sb::horse
 
             if(sx > PLAYER_X - 4 && sx < 130)
             {
-                _marker.set_position(sx, GROUND_Y + 5 - ground_at(marker_takeoff));
+                _marker.set_position(sx, GROUND_Y + 5);
                 marker = true;
             }
         }

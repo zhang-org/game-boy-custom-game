@@ -1,19 +1,20 @@
 // Show Jumping (was Pony Gallop): ride in the show jumping arena at the Stable, or cross-country for ever.
 //
-// The horse gallops on its own (a side-scrolling auto-run, decision 0020): A jumps, and holding A longer makes a
-// higher, longer jump for the tall and wide fences (the oxer, the triple bar, the wall, the water).
+// The horse gallops on its own (a side-scrolling auto-run, decisions 0020 and 0025): tap A for a small fence, hold
+// A for a tall one. A jump that's too small knocks a pole down; a jump that's too big is fine.
 //
 // Modes (sb::mode_menu):
 //   * "Show jumping" (the main mode, Bronze / Silver / Gold from Easy / Medium / Hard): a round over a course of
-//     numbered fences in the arena, horse_arena.cpp. Fewest faults (4 per knockdown or foot in the water).
-//   * "Cross-country": Endless, 3 strikes, high score only, horse_xc.cpp.
+//     fences in the arena, horse_arena.cpp. Fewest poles knocked.
+//   * "Cross-country": Endless, knock 3 and you're out, high score only, horse_xc.cpp.
 // Both ride with the shared core in horse_ride.cpp.
 //
 // How to play: the picture controls pages (horse_howto.cpp), one set per mode, then the shared next-ornament card.
 //
-// Records (docs/decisions/0020-show-jumping-auto-run.md): the main mode's fewest faults per level
-// (record_slot::HORSE_FIRST + level), Endless's best score (record_slot::HORSE_ENDLESS). The Accumulator format and
-// its records (slots 29-31) are gone; those slots are retired. The old race's records in slots 6-8 are retired too.
+// Records (docs/decisions/0025-show-jumping-simple.md): the main mode's fewest poles knocked per level
+// (record_slot::HORSE_FIRST + level), Cross-country's best score (record_slot::HORSE_ENDLESS). The Accumulator
+// format and its records (slots 29-31) are gone; those slots are retired. The old race's records in slots 6-8 are
+// retired too.
 //
 // Art: tools/art/make_horse.py -> graphics/horse/. Music: horse_song.
 #include "bn_bg_palettes.h"
@@ -53,15 +54,16 @@ namespace
 }
 
 // The best record shown on the map, the intro, the card and the high score list (sb_games.h: game_info::best_text):
-// the hardest course with a round, e.g. "Hard Clear round by Ella". The High scores details page lists every level.
+// the hardest course with a round, e.g. "Hard 0 knocked by Ella". The High scores details page lists every level.
 bn::string<40> sb::horse_best_text(bool compact)
 {
     static constexpr const char* names[] = { "Easy", "Medium", "Hard" };
     return level_record_text(record_slot::HORSE_FIRST, 3, names, horse::arena::record_value_text, compact);
 }
 
-// Records of the other modes for the High scores screen (sb_games.h: game_info::mode_record): Endless
-// cross-country's best score (record_slot::HORSE_ENDLESS), as "Show Jumping Endless  123  Ella".
+// Records of the other modes for the High scores screen (sb_games.h: game_info::mode_record): Cross-country's best
+// score (record_slot::HORSE_ENDLESS), as "Cross-country  123  Ella". The same name as in the mode menu, so the
+// ornament card finds it by name.
 bool sb::horse_mode_record(int index, const char*& name, bn::string<40>& text)
 {
     if(index != 0)
@@ -69,7 +71,7 @@ bool sb::horse_mode_record(int index, const char*& name, bn::string<40>& text)
         return false;
     }
 
-    name = "Endless";       // the mode menu calls it "Cross-country" (the card finds it as the only record)
+    name = MODES[MODE_ENDLESS].name;    // "Cross-country", as in the mode menu (decision 0025)
     text = horse::endless::record_text();
     return true;
 }
@@ -145,7 +147,7 @@ void sb::horse_run()
                     set_controls_pages(howto.pages(), &howto, GAME_HORSE);
 
                     // The first time cross-country is picked (no cross-country score saved yet), its own pages
-                    // and its card come up before the ride: the strikes and the banks are new. B on the first
+                    // and its card come up before the ride: the 3 knocks and the score are new. B on the first
                     // page goes back to the mode menu.
                     if(! g_xc_pages_shown && extra_score(record_slot::HORSE_ENDLESS) <= 0)
                     {

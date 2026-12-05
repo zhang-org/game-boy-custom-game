@@ -84,12 +84,12 @@ namespace sb::progress
             // (strong) of runs; the bots steer better than people, so real players land between weak and average
             // (PR #84). Gold gives the King bait on the map.
             { goal_kind::SCORE, { 200, 400, 600 }, { "Score 200", "Score 400", "Score 600" } },
-            // GAME_HORSE: faults of a finished round (decision 0020). Share of rounds at the limit, HORSE_AUTOPILOT
-            // (about 43 rounds per level, PR #86): Easy 8 or less: weak 65 %; Medium 4 or less: average 81 %, weak
-            // 18 %; Hard clear: average 32 %, weak never. Bronze stays forgiving (always holding A reaches it about
-            // half the time on Easy), from Medium on no single hold works.
-            { goal_kind::AT_MOST, { 8, 4, 0 },
-              { "Easy, 8 faults or less", "Medium, 4 faults or less", "Clear round on Hard" } },
+            // GAME_HORSE: poles knocked in a finished round (decision 0025). PROPOSED by the Show Jumping team (stage
+            // 4, PR #94), for the integrator to confirm: HORSE_AUTOPILOT bots (138 rounds per level) reach Easy 2 or
+            // fewer in 98 % (weak) / 100 % (average) of rounds, Medium 1 or fewer in 37 % / 98 %, Hard none in
+            // 6 % / 75 %. The strong bot and "always hold A" never knock a pole (a jump too big is fine).
+            { goal_kind::AT_MOST, { 2, 1, 0 },
+              { "Easy, up to 2 knocked", "Medium, up to 1 knocked", "Hard, nothing knocked" } },
             // GAME_SNOWBALL: 1 = won (the new game: won Battle Royale at that level; the old one: all 5 waves)
             { goal_kind::AT_LEAST, { 1, 1, 1 }, { "Win on Easy", "Win on Medium", "Win on Hard" } },
         };
@@ -512,14 +512,15 @@ namespace sb::progress
               "pingpong win Easy after silver -> nothing, stays silver");
         check(level_unlocked(GAME_PINGPONG, 2) && level_unlocked(GAME_PINGPONG, 1), "silver opens Hard");
 
-        // Show Jumping: faults
-        check(report_result(GAME_HORSE, 0, 12) == 0, "horse Easy 12 faults -> nothing");
-        check(report_result(GAME_HORSE, 0, 8) == TIER_BRONZE, "horse Easy 8 faults -> bronze");
+        // Show Jumping: poles knocked (decision 0025; the checks follow the GOALS row)
+        constexpr const goal& horse = GOALS[GAME_HORSE];
+        check(report_result(GAME_HORSE, 0, horse.target[0] + 1) == 0, "horse Easy one knock too many -> nothing");
+        check(report_result(GAME_HORSE, 0, horse.target[0]) == TIER_BRONZE, "horse Easy at the limit -> bronze");
         check(level_unlocked(GAME_HORSE, 1) && ! level_unlocked(GAME_HORSE, 2), "bronze opens Medium only");
-        check(report_result(GAME_HORSE, 1, 8) == 0, "horse Medium 8 faults -> nothing");
-        check(report_result(GAME_HORSE, 1, 4) == TIER_SILVER, "horse Medium 4 faults -> silver");
-        check(tier_for_result(GAME_HORSE, 2, 4) == 0 && tier_for_result(GAME_HORSE, 2, 0) == TIER_GOLD,
-              "tier_for_result: horse Hard needs a clear round");
+        check(report_result(GAME_HORSE, 1, horse.target[1] + 1) == 0, "horse Medium one knock too many -> nothing");
+        check(report_result(GAME_HORSE, 1, horse.target[1]) == TIER_SILVER, "horse Medium at the limit -> silver");
+        check(tier_for_result(GAME_HORSE, 2, horse.target[2] + 1) == 0 && tier_for_result(GAME_HORSE, 2, 0) == TIER_GOLD,
+              "tier_for_result: horse Hard at most its limit");
 
         // Sled: 1 = reached the finish
         check(report_result(GAME_SLED, 0, 0) == 0, "sled wipeout -> nothing");

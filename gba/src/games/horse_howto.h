@@ -58,10 +58,7 @@ namespace sb::horse
 
         bn::optional<bn::sprite_affine_mat_ptr> _mat;
         bn::optional<bn::sprite_ptr> _horse, _rider, _extra;   // _extra: the takeoff pin
-        bn::vector<prop, 8> _props;
-        bn::vector<bn::sprite_ptr, 6> _plates;
-        bn::vector<int, 6> _plate_x;            // the world x of each board ...
-        bn::vector<short, 6> _plate_dx;         // ... and its text sprite's offset from it
+        bn::vector<prop, 4> _props;
         bn::vector<bn::sprite_ptr, 3> _shoes;
         bn::vector<jump_plan, 3> _plans;
         sb::label _note, _note2;
@@ -78,30 +75,24 @@ namespace sb::horse
         int _pose = 0;
         int _mark = 0;          // an act's own frame mark
         int _frame = 0;
-        int _bank_x0 = 0, _bank_x1 = -1;
-        bool _done[4] = {};     // per prop: knocked / landed in
+        bool _done[4] = {};     // per prop: knocked / landed
 
         void build(int loop);
         void reset_ride(bn::fixed speed);
         void plan(int fence_x, int hold);           // a jump with the top over fence_x
         bool drive(sb::controls_state& state);      // the planned jumps: presses A; true the frame it lands
         bool ride_step(bool pressed, bool held);    // true the frame it lands
-        int ground(int x) const;
         void add_prop(const bn::sprite_item& item, int frame, int x, int up, bool scaled = true);
         void add_fence(int element, int x);
-        void add_plate(const char* text, int x);
         void draw_all();
         void note(const char* text, sb::text_color color = sb::text_color::WHITE);
         void note2(const char* text, sb::text_color color = sb::text_color::WHITE);
         bool pause_blip(int k, int period, sb::controls_state& state);
-        void slow_after_fault();
 
         sb::controls_state act_jump(int t, bool cross_country);
-        sb::controls_state act_faults(int t);
-        sb::controls_state act_double(int t);
+        sb::controls_state act_knocked(int t);
         sb::controls_state act_pause(int t);
-        sb::controls_state act_banks(int t);
-        sb::controls_state act_strikes(int t);
+        sb::controls_state act_out(int t);
     };
 }
 
