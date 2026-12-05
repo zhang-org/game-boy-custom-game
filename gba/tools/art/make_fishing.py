@@ -18,6 +18,8 @@ Sprites (all face RIGHT; flip them in code to face left):
   more it sparkles: minnow (small, grey) < perch < trout < salmon < carp (gold) < aurora (long, glowing).
   FISH_SIZE below gives each one's mouth and tail tip (px from the sprite centre), for the hook and the chain.
   fishing_king     64x32 the King of the Pond: 2 swim frames + frame 2, his dark shadow (the hints).
+  fishing_shark    64x32 the Ice Shark (2 frames), fishing_shark_shadow its 3/4-size silhouette (the warning
+                   pass in the background), fishing_target 16x16 the red mark where it locked on.
   Obstacles (they knock your newest fish off; never alive): fishing_rock 32x32 (2 variants), fishing_log 32x16
                    sunken branch, fishing_net 32x16 (2 frames), fishing_tangle 16x16 (2 frames).
   HUD: fishing_bait 8x8 (worm = a cast left / empty hook), fishing_cooler 32x32 (4 frames: empty .. full),
@@ -812,6 +814,27 @@ def make_shark(phase):
     return c
 
 
+def make_shark_shadow():
+    """64x32, 2 frames (tail up, tail down): the Ice Shark's silhouette at 3/4 size in the darkest colour, the
+    shadow that crosses the BACKGROUND (behind the fish) a few seconds before it attacks (round 6, Adam: "if you
+    see it in the background go across once as like a shadow, then you know that it's about to come attack you").
+    A shark's shape (tall fin, crescent tail), so it never reads as the King's round shadow."""
+    frames = []
+    for phase in (0, 1):
+        shape = make_shark(phase)
+        c = Canvas(64, 32)
+        for y in range(32):
+            for x in range(64):
+                sx, sy = 32 + (x - 32) * 4 / 3, 16 + (y - 16) * 4 / 3
+                if not (0 <= sx < 64 and 0 <= sy < 32):
+                    continue
+                v = shape.get(int(sx), int(sy))
+                if v is not None and v != SHARK_M and sx < 59:     # (its jaws open)
+                    c.set(x, y, OUTLINE)
+        frames.append(c)
+    return stack(frames)
+
+
 def make_target():
     """16x16, 2 frames (pulsing): the red crosshair where the Ice Shark locked on, so the player sees where it's
     going and steers clear."""
@@ -1409,6 +1432,7 @@ def main():
     sprites["fishing_net"] = (stack([make_net(0), make_net(1)]), 16, PAL_NATURE)
     sprites["fishing_tangle"] = (stack([make_tangle(0), make_tangle(1)]), 16, PAL_NATURE)
     sprites["fishing_shark"] = (stack([make_shark(0), make_shark(1)]), 32, PAL_NATURE)
+    sprites["fishing_shark_shadow"] = (make_shark_shadow(), 32, PAL_NATURE)
     sprites["fishing_target"] = (make_target(), 16, PAL_NATURE)
     sprites["fishing_bait"] = (make_bait(), 8, PAL_HUD)
     sprites["fishing_cooler"] = (make_cooler(), 32, PAL_HUD)
@@ -1462,9 +1486,10 @@ def main():
             for p in (0, 1):
                 fish.blit(frame_of(sprites["fishing_" + kind][0], 16, p), p * 36, i * 18)
         save_png(os.path.join(preview_dir, "fishing_fish.png"), fish, scale=6, background=DEPTH_STOPS[3][1])
-        shark = Canvas(64 * 2 + 24 + 16, 32)
+        shark = Canvas(64 * 2 + 24 + 16, 64)
         for p in (0, 1):
             shark.blit(frame_of(sprites["fishing_shark"][0], 32, p), p * 68, 0)
+            shark.blit(frame_of(sprites["fishing_shark_shadow"][0], 32, p), p * 68, 32)
         shark.blit(frame_of(sprites["fishing_target"][0], 16, 0), 140, 0)
         shark.blit(frame_of(sprites["fishing_target"][0], 16, 1), 140, 16)
         save_png(os.path.join(preview_dir, "fishing_shark.png"), shark, scale=6, background=DEPTH_STOPS[4][1])
