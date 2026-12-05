@@ -25,11 +25,11 @@ A miss now costs something, so a level's gates must always be reachable at its t
 
 | Bot | Easy cleared | Medium cleared | Hard cleared |
 |---|---|---|---|
-| weak | 100 % (was 100 %) | 40 % (53 %) | 0 % (7 %) |
-| average | 100 % (100 %) | 97 % (100 %) | 70 % (60 %) |
-| strong | 100 % (100 %) | 100 % (97 %) | 93 % (83 %) |
+| weak | 100 % (was 100 %) | 47 % (53 %) | 0 % (7 %) |
+| average | 100 % (100 %) | 100 % (100 %) | 73 % (60 %) |
+| strong | 100 % (100 %) | 100 % (97 %) | 97 % (83 %) |
 
-Easy is still cleared by everyone, and no bot lost a heart to a missed gate on Easy. Before the fairness changes, with the old gates, the average bot cleared Hard only 43 % of the time, mostly because it lost hearts to slalom gates that were too far across.
+Easy is still cleared by everyone, and no bot lost a heart to a missed gate on Easy. The weak bot (14 frames late, 80 px look-ahead) loses about half a heart per Medium run to misses. Endless is unchanged: the average bot's median score is 2818 (0023: 2750), with no hearts lost to gates. Before the fairness changes, with the old gates, the average bot cleared Hard only 43 % of the time, mostly because it lost hearts to slalom gates that were too far across.
 
 ## The family
 ### The push (every run, Endless too)
