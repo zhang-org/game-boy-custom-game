@@ -129,8 +129,8 @@ namespace sb::horse
             return RECORD_BASE - bn::min(knocked, MAX_KNOCKED) * 10000;
         }
 
-        // A short name for the dev log: the fence's place in the course (1, 2 ...) and its kind.
-        bn::string<12> fence_name(int index, int k)
+        // A short name for the dev log (unused in the gift ROM): the fence's place in the course (1, 2 ...) and its kind.
+        [[maybe_unused]] bn::string<12> fence_name(int index, int k)
         {
             bn::string<12> text(sb::to_text(index + 1));
             text.append(k == F_WALL ? "-wall" : TYPES[k].tall ? "-tall" : "-small");
