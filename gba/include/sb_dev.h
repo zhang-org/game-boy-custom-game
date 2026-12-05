@@ -39,6 +39,8 @@ namespace sb::dev
         AS_ADAM,            // "adam": play as Adam
         AS_CHARLY,          // "charly": play as Charly
         TOUR,               // "tour": the auto tour smoke test (world_map.cpp drives it)
+        DEPTH,              // "depth": the draw order sweep: the player visits every spot next to a tree, roof,
+                            //   lamp or snowman with a screenshot each (world_map.cpp, tools/art/depth_audit.py)
         COUNT
     };
 

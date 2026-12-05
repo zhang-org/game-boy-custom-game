@@ -23,6 +23,7 @@
 
 #include "sb_audio.h"
 #include "sb_characters.h"
+#include "sb_characters_mini.h"
 #include "sb_controls.h"
 #include "sb_core.h"
 #include "sb_devlog.h"
@@ -250,7 +251,7 @@ namespace sb::dev
 
         constexpr int ALL_PRESENTS = (1 << progress::PRESENT_COUNT) - 1;
         constexpr int ICE_PRESENT = 1;          // world_present_spots[1] = (8, 24), on the pond
-        constexpr int FIFTH_PRESENT = 4;        // PRESENT_FIVE: (20, 3), by the north path, not on the ice
+        constexpr int FIFTH_PRESENT = 4;        // PRESENT_FIVE: (21, 2), beside the Big Hill, not on the ice
         constexpr int DEFAULT_MEDIUM_GAME = GAME_SLED;
 
         // ------------------------------------------------------------------------------- scenarios
@@ -280,6 +281,7 @@ namespace sb::dev
             { "adam", "Play as Adam" },
             { "charly", "Play as Charly" },
             { "tour", "Smoke test" },
+            { "depth", "Draw order" },
         };
 
         scenario g_pending = scenario::NONE;
@@ -1265,6 +1267,11 @@ namespace sb::dev
                 set_state("3211000", "3210000", (1 << 0) | (1 << 3), true, false);
                 break;
 
+            case scenario::DEPTH:
+                // Nothing to hand over (so no one walks up to you), every present still hidden (to see them too).
+                set_state("0000000", "0000000", 0, true, false);
+                break;
+
             default:
                 break;
             }
@@ -1370,7 +1377,7 @@ namespace sb::dev
 
         auto row = [](int i, name_text& name, value_text& value) {
             constexpr const char* NAMES[] = {
-                "Progress", "Presets", "Scenarios", "Snapshots", "Checklist", "Variants", "Debug"
+                "Progress", "Presets", "Scenarios", "Snapshots", "Checklist", "Variants", "Debug", "Mini art"
             };
 
             name = NAMES[i];
@@ -1428,6 +1435,12 @@ namespace sb::dev
                 panel_clear();
                 break;
 
+            case 7:
+                hide_view();
+                mini_art_gallery();
+                panel_clear();
+                break;
+
             default:
                 debug_page();
                 break;
@@ -1450,7 +1463,7 @@ namespace sb::dev
             opening.clear();
         }
 
-        run_list("Dev menu", 7, 0, row, act, [on_map]() {
+        run_list("Dev menu", 8, 0, row, act, [on_map]() {
             return value_text(on_map ? "from the map" : "from the title");
         });
 

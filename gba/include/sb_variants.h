@@ -35,11 +35,11 @@ namespace sb
         FLAPPY_GRAVITY,     // Jingle Flap: how heavy the reindeer feels (gravity, flap and fall speed)
         FLAPPY_SPEEDUP,     // Jingle Flap: how much faster it gets at every "Faster!"
         HORSE_FORMAT,       // Show Jumping main mode: today's Course (A) or Accumulator + joker (B). Team H.
-        SPARE_SNOWBALL,     // reserved for team S (Snowball Fight), hidden until used
+        SNOWBALL_ARENA,     // Snowball Fight: Random (each round, as the gift plays) or always arena 1 / 2 / 3. Team S.
         SPARE_FISHING,      // reserved for team F (Ice Fishing), hidden until used
-        SPARE_GIFT,         // reserved for team G (Gift Tower), hidden until used
+        GIFT_SLEIGH,        // Gift Tower: after a delivery the sleigh stays its time (A) or takes off (B). Team G.
         SPARE_HORSE,        // reserved for team H (Show Jumping), hidden until used
-        SPARE_SLED,         // reserved for team D (Sled Dash), hidden until used
+        SLED_ENDLESS_PACE,  // Sled Dash Endless: how fast it starts and speeds up (Normal / Gentle / Steep). Team D.
         SPARE_POSTGAME,     // reserved for team P (after the ending, menus), hidden until used
         COUNT
     };
@@ -62,11 +62,11 @@ namespace sb
         { "flappy_gravity", "Jingle Flap gravity", { "Normal", "Snappy", "Floaty", nullptr }, 0 },
         { "flappy_speedup", "Jingle Flap speed-ups", { "Normal", "Gentle", "Steep", nullptr }, 0 },
         { "horse_format", "Jumping format", { "Course", "Accumulator", nullptr, nullptr }, 0 },
-        { "spare_snowball", nullptr, { "A", "B", nullptr, nullptr }, 0 },
+        { "snowball_arena", "Snowball arena", { "Random", "Fort", "Lanes", "Yard" }, 0 },
         { "spare_fishing", nullptr, { "A", "B", nullptr, nullptr }, 0 },
-        { "spare_gift", nullptr, { "A", "B", nullptr, nullptr }, 0 },
+        { "gift_sleigh", "Gift Tower sleigh", { "Stays", "Leaves", nullptr, nullptr }, 0 },
         { "spare_horse", nullptr, { "A", "B", nullptr, nullptr }, 0 },
-        { "spare_sled", nullptr, { "A", "B", nullptr, nullptr }, 0 },
+        { "sled_endless_pace", "Sled Endless pace", { "Normal", "Gentle", "Steep", nullptr }, 0 },
         { "spare_postgame", nullptr, { "A", "B", nullptr, nullptr }, 0 },
     };
 

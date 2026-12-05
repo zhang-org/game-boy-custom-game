@@ -41,7 +41,7 @@ namespace sb::progress
         static_assert(SNOWMAN_FIRST_BIT + SNOWMAN_COUNT * 2 <= 31, "slot 22 must stay a positive int");
 
         // ------------------------------------------------------------------------------- goal table
-        // TODO tune after playtest: every number in this table is a first guess.
+        // Set by the stage-2 integrator from the teams' autopilot runs and Adam's playtest scores (2026-12-04).
         enum class goal_kind
         {
             SCORE,      // value >= target[t] earns tier t+1, at any level (several tiers in one run)
@@ -56,23 +56,28 @@ namespace sb::progress
             const char* text[3];     // Bronze, Silver, Gold: short (they get "Silver: " in front)
         };
 
-        // PLACEHOLDER rows are first guesses for the redesigned games (decision 0008): each team proposes the real
-        // numbers in its PR, from autopilot runs, and the integrator writes them here. The value each game reports
-        // is listed in sb_progress.h (report_result()).
+        // Each team proposes its numbers in its PR, from autopilot runs, and the integrator writes them here
+        // (decision 0008). The value each game reports is listed in sb_progress.h (report_result()).
         constexpr goal GOALS[GAME_COUNT] = {
             // GAME_FLAPPY: score
             { goal_kind::SCORE, { 25, 50, 100 }, { "Reach 25", "Reach 50", "Reach 100" } },
             // GAME_PINGPONG: 1 = won the match
             { goal_kind::AT_LEAST, { 1, 1, 1 }, { "Win on Easy", "Win on Medium", "Win on Hard" } },
-            // GAME_SLED (main mode): time in hundredths. Riding flat out at cruise speed takes about 36 / 38 / 40 s
-            // (course length / cruise speed); this leaves room for a couple of crashes or a missed gate (+2 s).
+            // GAME_SLED (Time Trial): time in hundredths. Riding flat out takes about 35 / 37.6 / 39.5 s, and a bot
+            // that never dodges (2-4 crashes) finishes in about 35.6 / 39.7 / 41.6 s: room for a few crashes or a
+            // missed gate (stage 2, PR #66).
             { goal_kind::AT_MOST, { 4200, 4500, 4800 },
               { "Easy in 42s or less", "Medium in 45s or less", "Hard in 48s or less" } },
-            // GAME_CATCH: score at a level. PLACEHOLDER (team G): today's numbers, for ~75 / 60 / 60 s rounds.
-            { goal_kind::AT_LEAST, { 600, 500, 450 },
-              { "600 points on Easy", "500 points on Medium", "450 points on Hard" } },
-            // GAME_FISHING: score at any level, like Jingle Flap (the new game has no levels). PLACEHOLDER (team F).
-            { goal_kind::SCORE, { 150, 300, 500 }, { "Score 150", "Score 300", "Score 500" } },
+            // GAME_CATCH: score at a level. Adam asked for about 550 / 650 / 750 (he scored ~700 on Hard on his first
+            // try) with the old delivery bonus, and to recheck after the cut. Human-like bots (CATCH_AUTOPILOT_LAG
+            // 8-10, 32 rounds per level) passed his numbers in 84 / 62 / 25 % of rounds with the old bonus, and pass
+            // these in 75-87 / 43-53 / 9-37 % with the +1 s bonus: about the same difficulty (PR #62).
+            { goal_kind::AT_LEAST, { 500, 550, 650 },
+              { "500 points on Easy", "550 points on Medium", "650 points on Hard" } },
+            // GAME_FISHING: score at any level, like Jingle Flap (the game has no levels). The average bot reaches
+            // 100 in ~95 % of runs and 200 in ~10-15 %; Gold needs Old Frostjaw (300) plus one more fish, so 350
+            // rather than 400 (the strong bot reached 400 in 4/17 to 13/26 runs, PR #68).
+            { goal_kind::SCORE, { 100, 200, 350 }, { "Score 100", "Score 200", "Score 350" } },
             // GAME_HORSE (format "Course", the default): faults of a finished round
             { goal_kind::AT_MOST, { 4, 0, 0 },
               { "Easy, 4 faults or less", "Clear round on Medium", "Clear round on Hard" } },
@@ -81,7 +86,7 @@ namespace sb::progress
         };
 
         // Show Jumping's format "Accumulator" (variant horse_format, sb_variants.h): points of a finished round at
-        // a level. PLACEHOLDER (team H). Both ROMs read the variant, so the gift ROM folds to GOALS while the
+        // a level (team H's numbers, PR #67). Both ROMs read the variant, so the gift ROM folds to GOALS while the
         // variant's default is "Course".
         constexpr goal HORSE_ACCUMULATOR_GOAL =
             { goal_kind::AT_LEAST, { 24, 32, 40 }, { "24 points on Easy", "32 points on Medium", "40 points on Hard" } };
@@ -490,9 +495,10 @@ namespace sb::progress
         // Fishing: score at any level, like Jingle Flap
         check(goal_by_score(GAME_FISHING) && goal_by_score(GAME_FLAPPY) && ! goal_by_score(GAME_CATCH) &&
               ! goal_by_score(GAME_COUNT), "goal_by_score: flappy and fishing only");
-        check(tier_for_result(GAME_FISHING, 0, 149) == 0 && tier_for_result(GAME_FISHING, 0, 150) == TIER_BRONZE &&
-              tier_for_result(GAME_FISHING, 0, 300) == TIER_SILVER && tier_for_result(GAME_FISHING, 0, 500) == TIER_GOLD &&
-              tier_for_result(GAME_FISHING, 2, 150) == TIER_BRONZE, "tier_for_result: fishing 149/150/300/500, any level");
+        check(tier_for_result(GAME_FISHING, 0, 99) == 0 && tier_for_result(GAME_FISHING, 0, 100) == TIER_BRONZE &&
+              tier_for_result(GAME_FISHING, 0, 200) == TIER_SILVER && tier_for_result(GAME_FISHING, 0, 349) == TIER_SILVER &&
+              tier_for_result(GAME_FISHING, 0, 350) == TIER_GOLD &&
+              tier_for_result(GAME_FISHING, 2, 100) == TIER_BRONZE, "tier_for_result: fishing 99/100/200/349/350, any level");
 
         // Fishing / Catch / Snowball
         check(report_result(GAME_FISHING, 2, 1000) == TIER_GOLD, "fishing 1000 -> gold");
@@ -504,8 +510,10 @@ namespace sb::progress
         check(tier_for_result(GAME_FLAPPY, 0, 24) == 0 && tier_for_result(GAME_FLAPPY, 0, 25) == TIER_BRONZE &&
               tier_for_result(GAME_FLAPPY, 0, 50) == TIER_SILVER && tier_for_result(GAME_FLAPPY, 0, 100) == TIER_GOLD,
               "tier_for_result: flappy 24/25/50/100");
-        check(tier_for_result(GAME_CATCH, 0, 600) == TIER_BRONZE && tier_for_result(GAME_CATCH, 1, 499) == 0 &&
-              earned_tier(GAME_CATCH) == 0, "tier_for_result: catch levels, nothing saved");
+        check(tier_for_result(GAME_CATCH, 0, 500) == TIER_BRONZE && tier_for_result(GAME_CATCH, 0, 499) == 0 &&
+              tier_for_result(GAME_CATCH, 1, 549) == 0 && tier_for_result(GAME_CATCH, 1, 550) == TIER_SILVER &&
+              tier_for_result(GAME_CATCH, 2, 650) == TIER_GOLD && earned_tier(GAME_CATCH) == 0,
+              "tier_for_result: catch levels, nothing saved");
         check(tier_for_result(GAME_SLED, 2, 4800) == TIER_GOLD && tier_for_result(GAME_SLED, 2, 4801) == 0,
               "tier_for_result: sled at most");
         check(tier_for_result(GAME_PINGPONG, 0, 0) == 0 && tier_for_result(GAME_PINGPONG, 3, 1) == 0 &&
@@ -516,7 +524,7 @@ namespace sb::progress
         check(same(goal_text(GAME_FLAPPY, TIER_SILVER), "Reach 50"), "goal text");
         check(same(next_goal_text(GAME_FLAPPY), "All gold!"), "next goal: all gold");
         check(same(next_goal_text(GAME_PINGPONG), "Gold: Win on Hard"), "next goal: pingpong");
-        check(same(next_goal_text(GAME_CATCH), "Bronze: 600 points on Easy"), "next goal: catch");
+        check(same(next_goal_text(GAME_CATCH), "Bronze: 500 points on Easy"), "next goal: catch");
         BN_LOG("PROGRESS next goals: ", next_goal_text(GAME_SLED), " | ", next_goal_text(GAME_HORSE));
 
         // Gold count

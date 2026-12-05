@@ -11,6 +11,7 @@
 #include "bn_regular_bg_map_ptr.h"
 #include "bn_regular_bg_ptr.h"
 #include "bn_string.h"
+#include "bn_vector.h"
 
 #include "bn_bg_palette_items_box_palette.h"
 #include "bn_music_items.h"
@@ -952,142 +953,273 @@ namespace sb
         return result;
     }
 
+    namespace
+    {
+        // One row of mode_menu()'s list: a mode's header ("Battle Royale"), one of its levels, or "Play" for a mode
+        // without levels.
+        struct mode_row
+        {
+            enum kind_type : int8_t { HEADER, LEVEL, PLAY } kind;
+            int8_t mode;
+            int8_t level;       // LEVEL: 0..2
+        };
+
+        constexpr int MODE_ROW_STEP = 12;       // px between the list's rows
+        constexpr int MODE_ROW_TOP = 13;        // the first row's middle, px below the box's top
+        constexpr int MODE_ROW_BOTTOM = 12;     // the last row's middle, px above the box's bottom
+        constexpr int MODE_HEADER_X = 8;        // px from the box's left: a header
+        constexpr int MODE_CURSOR_X = 12;       // ... the cursor
+        constexpr int MODE_ENTRY_X = 22;        // ... an entry (a level, "Play")
+        constexpr int MODE_MAX_ROWS = 32;
+        constexpr int MODE_MAX_VISIBLE = 8;
+        constexpr int MODE_TOP_LIMIT = 3;       // the box may grow up to this tile row (or the caller's, if higher)
+    }
+
     bool mode_menu(int game_index, bn::span<const game_mode> modes, int& mode, int& level, int x, int y)
     {
         SB_LEAK_GUARD("mode_menu");
         BN_ASSERT(! modes.empty(), "mode_menu: no modes");
-        int mode_count = modes.size();
-        int selected_mode = bn::max(0, bn::min(mode, mode_count - 1));
-        level = start_level(game_index, level);
-        int selected = level;
-
-        // The box fits the widest mode row ("<  Battle Royale  >") and the widest level row ("Medium  locked").
         constexpr bn::string_view locked_suffix = "  locked";
-        int widest = text_width("Start");
+        constexpr bn::string_view play_text = "Play";
 
-        for(int i = 0; i < 3; ++i)
+        // The list: each mode's header, then its levels (or "Play"), and the width they need.
+        bn::vector<mode_row, MODE_MAX_ROWS> rows;
+        int widest = 0;
+
+        for(int m = 0; m < modes.size(); ++m)
         {
-            widest = bn::max(widest, text_width(LEVEL_NAMES[i]) + text_width(locked_suffix));
-        }
+            const game_mode& gm = modes[m];
+            BN_ASSERT(rows.size() + 4 <= MODE_MAX_ROWS, "mode_menu: too many modes");
+            rows.push_back({ mode_row::HEADER, int8_t(m), 0 });
+            widest = bn::max(widest, MODE_HEADER_X + text_width(gm.name));
 
-        for(const game_mode& m : modes)
-        {
-            widest = bn::max(widest, text_width(m.name) + (mode_count > 1 ? 2 * (text_width("<") + 8) : 0));
-        }
-
-        int w = (widest + 7) / 8 + 4;
-        int h = 4 * 2 + 2;      // the mode row, then 3 level rows
-        x = bn::max(0, bn::min(x, 30 - w));
-        y = bn::max(0, bn::min(y, goal_box::Y - h));
-        bn::fixed old_alpha = bn::blending::transparency_alpha();
-        int center_x = text_x(x) + w * 4;
-
-        panel(x, y, w, h);
-        label mode_name, left_arrow, right_arrow, cursor;
-        label names[3];
-        faded_label faded[3];
-        goal_box goal;
-
-        if(mode_count > 1)
-        {
-            left_arrow.set(text_x(x + 1), text_y(y + 1), "<", text_color::RED);
-            right_arrow.set(text_x(x + w - 1), text_y(y + 1), ">", text_color::RED, align::RIGHT);
-        }
-
-        // Draws the selected mode's name, its level rows and the box below.
-        auto draw_mode = [&]() {
-            const game_mode& m = modes[selected_mode];
-            mode_name.set(center_x, text_y(y + 1), m.name, text_color::BLUE, align::CENTER);
-
-            for(int i = 0; i < 3; ++i)
+            if(gm.levels == mode_levels::NONE)
             {
-                names[i].clear();
-                faded[i].clear();
-            }
-
-            if(m.levels == mode_levels::NONE)
-            {
-                names[0].set(text_x(x + 2), text_y(y + 3), "Start");
+                rows.push_back({ mode_row::PLAY, int8_t(m), 0 });
+                widest = bn::max(widest, MODE_ENTRY_X + text_width(play_text));
             }
             else
             {
                 for(int i = 0; i < 3; ++i)
                 {
-                    if(m.levels == mode_levels::LOCKED && ! progress::level_unlocked(game_index, i))
-                    {
-                        bn::string<24> text(LEVEL_NAMES[i]);
-                        text.append(locked_suffix);
-                        faded[i].set(text_x(x + 2), text_y(y + 3 + i * 2), text);
-                    }
-                    else
-                    {
-                        names[i].set(text_x(x + 2), text_y(y + 3 + i * 2), LEVEL_NAMES[i]);
-                    }
+                    bool locked = gm.levels == mode_levels::LOCKED && ! progress::level_unlocked(game_index, i);
+                    rows.push_back({ mode_row::LEVEL, int8_t(m), int8_t(i) });
+                    widest = bn::max(widest, MODE_ENTRY_X + text_width(LEVEL_NAMES[i]) +
+                                             (locked ? text_width(locked_suffix) : 0));
+                }
+            }
+        }
+
+        auto locked_row = [&](const mode_row& r) {
+            return r.kind == mode_row::LEVEL && modes[r.mode].levels == mode_levels::LOCKED &&
+                   ! progress::level_unlocked(game_index, r.level);
+        };
+
+        // The box: from the caller's tile row (or higher, up to MODE_TOP_LIMIT, if the list needs it) down to the
+        // goal box at most. A list too long for that scrolls, with arrows at the right.
+        int total = rows.size();
+        int top_limit = bn::min(y, MODE_TOP_LIMIT);
+        int max_h = goal_box::Y - top_limit;
+        int max_visible = bn::min(MODE_MAX_VISIBLE,
+                                  (max_h * 8 - MODE_ROW_TOP - MODE_ROW_BOTTOM) / MODE_ROW_STEP + 1);
+        int visible = bn::min(total, max_visible);
+        bool scrolls = visible < total;
+        int h = (MODE_ROW_TOP + (visible - 1) * MODE_ROW_STEP + MODE_ROW_BOTTOM + 7) / 8;
+        int w = (widest + 8 + (scrolls ? 8 : 0) + 7) / 8;
+        x = bn::max(0, bn::min(x, 30 - w));
+        y = bn::max(top_limit, bn::min(y, goal_box::Y - h));
+        bn::fixed old_alpha = bn::blending::transparency_alpha();
+        int left = text_x(x);
+        int top = y * 8 - 80;
+
+        auto row_y = [&](int visible_index) {
+            return top + MODE_ROW_TOP + visible_index * MODE_ROW_STEP;
+        };
+
+        // Where the cursor starts: the remembered mode and level (a LOCKED mode's never on a locked level, and on
+        // the highest open one the first time and whenever a new one has opened, as in level_menu()).
+        int start_mode = bn::max(0, bn::min(mode, modes.size() - 1));
+        int open_level = start_level(game_index, level);
+        int cursor = 0;
+
+        for(int r = 0; r < total; ++r)
+        {
+            const mode_row& row = rows[r];
+
+            if(row.mode != start_mode || row.kind == mode_row::HEADER)
+            {
+                continue;
+            }
+
+            if(row.kind == mode_row::PLAY ||
+               row.level == (modes[start_mode].levels == mode_levels::LOCKED ? open_level :
+                             bn::max(0, bn::min(level, 2))))
+            {
+                cursor = r;
+                break;
+            }
+        }
+
+        panel(x, y, w, h);
+        label names[MODE_MAX_VISIBLE];
+        faded_label faded[MODE_MAX_VISIBLE];
+        label up_arrow, down_arrow, cursor_label;
+        goal_box goal;
+        int first = 0;              // the first visible row
+        int drawn_first = -1;
+        int goal_mode = -1;         // the mode the goal box describes
+
+        // Keeps the cursor on screen, with its mode's header too when it's the first entry.
+        auto scroll_to_cursor = [&]() {
+            if(cursor - 1 >= 0 && rows[cursor - 1].kind == mode_row::HEADER && cursor - 1 < first)
+            {
+                first = cursor - 1;
+            }
+            else if(cursor < first)
+            {
+                first = cursor;
+            }
+            else if(cursor >= first + visible)
+            {
+                first = cursor - visible + 1;
+            }
+
+            first = bn::max(0, bn::min(first, total - visible));
+        };
+
+        auto draw_rows = [&]() {
+            for(int i = 0; i < visible; ++i)
+            {
+                const mode_row& row = rows[first + i];
+                names[i].clear();
+                faded[i].clear();
+
+                if(row.kind == mode_row::HEADER)
+                {
+                    names[i].set(left + MODE_HEADER_X, row_y(i), modes[row.mode].name, text_color::BLUE);
+                }
+                else if(row.kind == mode_row::PLAY)
+                {
+                    names[i].set(left + MODE_ENTRY_X, row_y(i), play_text);
+                }
+                else if(locked_row(row))
+                {
+                    bn::string<24> text(LEVEL_NAMES[row.level]);
+                    text.append(locked_suffix);
+                    faded[i].set(left + MODE_ENTRY_X, row_y(i), text);
+                }
+                else
+                {
+                    names[i].set(left + MODE_ENTRY_X, row_y(i), LEVEL_NAMES[row.level]);
                 }
             }
 
+            int arrow_x = left + w * 8 - 6;
+
+            if(first > 0)
+            {
+                up_arrow.set(arrow_x, row_y(0), "^", text_color::RED, align::RIGHT);
+            }
+            else
+            {
+                up_arrow.clear();
+            }
+
+            if(first + visible < total)
+            {
+                down_arrow.set(arrow_x, row_y(visible - 1), "_", text_color::RED, align::RIGHT);
+            }
+            else
+            {
+                down_arrow.clear();
+            }
+
+            drawn_first = first;
+        };
+
+        // The box below follows the highlighted entry's mode: the next ornament for the LOCKED mode, the mode's
+        // note for the others.
+        auto draw_goal = [&]() {
+            int m = rows[cursor].mode;
+
+            if(m == goal_mode)
+            {
+                return;
+            }
+
+            goal_mode = m;
             goal.hide();
 
-            if(m.levels == mode_levels::LOCKED)
+            if(modes[m].levels == mode_levels::LOCKED)
             {
                 goal.show(game_index);
             }
             else
             {
-                goal.show_text(m.name, m.note ? m.note : "Just for fun: no ornaments");
+                goal.show_text(modes[m].name, modes[m].note ? modes[m].note : "Just for fun: no ornaments");
             }
         };
 
-        draw_mode();
+        auto highlight = [&]() {
+            scroll_to_cursor();
+
+            if(first != drawn_first)
+            {
+                draw_rows();
+            }
+
+            cursor_label.set(left + MODE_CURSOR_X, row_y(cursor - first), ">", text_color::RED);
+            draw_goal();
+            SB_EV("menu ", game_index, " ", rows[cursor].mode, " ",
+                  rows[cursor].kind == mode_row::PLAY ? -1 : int(rows[cursor].level), locked_row(rows[cursor]) ?
+                  " locked" : "");
+        };
+
+        // The next / previous entry (headers are skipped), wrapping around.
+        auto step = [&](int direction) {
+            do
+            {
+                cursor = (cursor + direction + total) % total;
+            }
+            while(rows[cursor].kind == mode_row::HEADER);
+        };
+
+        highlight();
         bool result = false;
 
         while(true)
         {
-            const game_mode& m = modes[selected_mode];
-            int row = m.levels == mode_levels::NONE ? 0 : selected;
-            cursor.set(text_x(x) + 8, text_y(y + 3 + row * 2), ">", text_color::RED);
             update();
 
-            if((bn::keypad::left_pressed() || bn::keypad::right_pressed()) && mode_count > 1)
+            if(bn::keypad::up_pressed() || bn::keypad::down_pressed())
             {
-                int step = bn::keypad::left_pressed() ? mode_count - 1 : 1;
-                selected_mode = (selected_mode + step) % mode_count;
-
-                if(modes[selected_mode].levels == mode_levels::LOCKED)
-                {
-                    selected = bn::min(selected, highest_open_level(game_index));     // never start on a locked one
-                }
-
+                step(bn::keypad::up_pressed() ? -1 : 1);
                 sfx(bn::sound_items::sfx_select);
-                draw_mode();
-            }
-            else if(bn::keypad::up_pressed() && m.levels != mode_levels::NONE)
-            {
-                selected = (selected + 2) % 3;
-                sfx(bn::sound_items::sfx_select);
-            }
-            else if(bn::keypad::down_pressed() && m.levels != mode_levels::NONE)
-            {
-                selected = (selected + 1) % 3;
-                sfx(bn::sound_items::sfx_select);
+                highlight();
             }
             else if(confirm_pressed())
             {
-                if(m.levels == mode_levels::LOCKED && ! progress::level_unlocked(game_index, selected))
+                const mode_row& row = rows[cursor];
+                const game_mode& m = modes[row.mode];
+
+                if(locked_row(row))
                 {
+                    // Explain what opens it (the tier before it: Bronze opens Medium, Silver opens Hard).
                     sfx(bn::sound_items::sfx_bump);
                     goal.hide();
-                    explain_locked_level(game_index, selected);
-                    goal.show(game_index);
+                    explain_locked_level(game_index, row.level);
+                    panel(x, y, w, h);      // the message's box can reach the list's bottom edge: draw it again
+                    goal_mode = -1;
+                    draw_goal();
                     continue;
                 }
 
                 sfx(bn::sound_items::sfx_confirm);
-                mode = selected_mode;
+                mode = row.mode;
 
-                if(m.levels != mode_levels::NONE)
+                if(row.kind == mode_row::LEVEL)
                 {
-                    level = selected;
+                    level = row.level;
                 }
 
                 if(m.levels == mode_levels::LOCKED)

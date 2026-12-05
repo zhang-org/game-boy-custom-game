@@ -12,7 +12,7 @@ namespace sb
         GAME_PINGPONG,    // Ping Pong Pals: first to 5 (win by 2) vs. the CPU, Easy/Medium/Hard + training
         GAME_SLED,        // Sled Dash: time trial through slalom gates, Easy/Medium/Hard courses (+ Endless)
         GAME_CATCH,       // Gift Tower: stack presents in your arms, deliver the tower to the sleigh
-        GAME_FISHING,     // Ice Fishing: sink the hook, reel fish up, 5 bait (score)
+        GAME_FISHING,     // Ice Fishing: steer the hook down, reel fish up, 6 casts of bait (score)
         GAME_HORSE,       // Show Jumping: jump a course, fewest faults (+ Endless cross-country)
         GAME_SNOWBALL,    // Snowball Fight: Battle Royale arena (+ Team 3v3, Endless)
         GAME_COUNT
@@ -21,6 +21,7 @@ namespace sb
     struct game_info
     {
         const char* title;   // name of the game, e.g. "Sled Dash"
+        const char* short_title;    // the name where room is short, e.g. "Snowball": the top left of the how-to pages
         const char* place;   // place on the map, e.g. "Big Hill"
         void (*run)();       // plays the game (intro, play, game over, retry) and returns to the map
         // The game's best record as text for the map, intro and high score list (see best_record_text()
@@ -35,6 +36,9 @@ namespace sb
     };
 
     const game_info& game(int id);
+
+    // The game's short name (game_info::short_title, or its title if it has none).
+    const char* short_title(int id);
 
     // Each game's entry point (src/games/<name>.cpp). They read sb::player_character().
     void flappy_run();

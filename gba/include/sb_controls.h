@@ -1,8 +1,10 @@
 // Controls pages: how to play, shown as pictures instead of a long text.
 //
 // Each page shows a Miyoo Mini Plus (the buttons the page is about light up, and sink in while they're
-// "pressed"), a close-up of the game on the Miyoo's screen acting out what the buttons do, a short list of
-// labels and a tip. Left / Right flips the pages.
+// "pressed"), a close-up of the game on the Miyoo's screen acting out what the buttons do, and a panel with the
+// page's topic as its header (controls_page::title, "Brake"), a short list of labels and a tip. The title bar's
+// left shows the game's short name (game_info::short_title in sb_games.cpp, "Snowball"), the same on every page of
+// the game and on the card, from the game id the pages were registered with. Left / Right flips the pages.
 //
 //   * A goes to the next page; on the last page it goes on to the game. Start goes straight to the game.
 //     B goes back a page; on the first page it leaves (to the map, or back to the pause menu).
@@ -63,9 +65,11 @@ namespace sb
 
     struct controls_page
     {
-        const char* title;
+        const char* title;      // the topic: the panel's header (one or two words, at most 126 px)
         bn::span<const controls_label> labels;
-        const char* tip;        // wrapped to fit, in blue under the labels
+        const char* tip;        // wrapped to fit, in blue under the labels. Labels and tip share the panel under the
+                                // header: lines close up to fit ~5 labels and ~4 tip lines (more logs CHECK FAIL
+                                // howto page_overflow in the dev ROM)
         unsigned lit;           // the controls this page is about (KEY_* mask)
     };
 
