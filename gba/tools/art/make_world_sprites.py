@@ -788,13 +788,14 @@ def markers():
 
 
 # Lillian's cats on the map (living town, decision 0039), our own pixel art: PEPPER, a fat white cat with grey and orange
-# calico patches, and BEGONIA, a slimmer brown tabby. 16x16, in the shared world palette, feet on row 14 (outline on 15)
+# calico patches, and BEGONIA, a slimmer grey tabby (decision 0041: grey with dark stripes, a white muzzle, chest and
+# paws; she was brown before). 16x16, in the shared world palette, feet on row 14 (outline on 15)
 # like the presents, so a cat stands on the bottom of its cell. Per cat: 0 sitting (facing you), 1-2 walking (facing
 # right; flip for left), 3 grooming (a paw up to its face), 4 asleep (curled up), 5 sitting with its eyes shut (purring).
 # Letters: b fur, s fur shade, p q patches / stripes, w light (muzzle, chest), e eye, k shut eye, n nose.
 CAT_LEGENDS = {
     "pepper": {"b": WHITE, "s": SNOW_D, "p": GREY, "q": GOLD_D, "w": WHITE, "e": OUTL, "k": OUTL, "n": PINK},
-    "begonia": {"b": BODY, "s": BODY_D, "p": MANE, "q": BODY_D, "w": BODY_L, "e": OUTL, "k": OUTL, "n": PINK},
+    "begonia": {"b": GREY, "p": OUTL, "w": WHITE, "e": OUTL, "k": OUTL, "n": PINK},
 }
 CAT_ART = {
     "pepper": {
@@ -814,20 +815,20 @@ CAT_ART = {
                  "...bbb.bb.bbbpp."],
     },
     "begonia": {
-        "sit": [".....q...q......", ".....qq.qq......", ".....bpbpb......", ".....bebeb......", ".....bwnwb......",
-                "......bwb.......", ".....bbpbb......", "....bpbwbpb.....", "....bbpwpbb.pp..", "....pbbbbbpbbp..",
-                ".....bb.bb......"],
-        "walk_a": ["..........q.q...", "..........qqqq..", ".p........bpbeb.", ".b.......bbbbwn.", "..bpbpbpbbbww...",
-                   "..bpbpbpbbbb....", "..sbbbbbbbbs....", "..b.b....b.b....", ".b...b..b...b..."],
-        "walk_b": ["..........q.q...", "..........qqqq..", "..p.......bpbeb.", ".b.......bbbbwn.", "..bpbpbpbbbww...",
-                   "..bpbpbpbbbb....", "..sbbbbbbbbs....", "...bb....bb.....", "...bb....bb....."],
-        "groom": ["..........q.q...", "..........qqqq..", "..........bpbkb.", "...bpbp...bbbbwn", "..bpbpbp.bbbbw..",
-                  "..bpbpbpbbbbw...", "..sbbbbbbbbs....", "..sbbbbbbbbb....", ".pp.bb...bb....."],
-        "sleep": ["..........q.q...", "....bpbp..qqqq..", "...bpbpbpbbpbbb.", "..bpbpbpbbbkbkb.", "..sbbbbbbbbbbwn.",
-                  "..sbbbbbbbbbbb..", "...pbpbpbpbpb..."],
-        "purr": [".....q...q......", ".....qq.qq......", ".....bpbpb......", ".....bkbkb......", ".....bwnwb......",
-                 "......bwb.......", ".....bbpbb......", "....bpbwbpb.....", "....bbpwpbb.pp..", "....pbbbbbpbbp..",
-                 ".....bb.bb......"],
+        "sit": [".....b...b......", ".....bb.bb......", ".....bpbpb......", ".....bebeb......", ".....wwnww......",
+                "......www.......", ".....bpwpb......", "....bpbwbpb.....", "....pbbwbbp.bp..", "....bpbbbpbpbb..",
+                ".....ww.ww......"],
+        "walk_a": ["..........b.b...", "..........bbbb..", ".p........bpbeb.", ".b.......bbbbwn.", ".p.......bbbww..",
+                   "..pbpbpbpbbw....", "..pbpbpbpbbw....", "..bbbbbbbbbb....", "..b.b....b.b....", ".w...w..w...w..."],
+        "walk_b": ["..........b.b...", "..........bbbb..", "..p.......bpbeb.", ".b........bbbwn.", "..p......bbbww..",
+                   "..pbpbpbpbbw....", "..pbpbpbpbbw....", "..bbbbbbbbbb....", "...bb....bb.....", "...ww....ww....."],
+        "groom": ["..........b.b...", "..........bbbb..", "..........bpbkb.", "...........bbwn.", "..pbpbp...bbww..",
+                  "..pbpbpbbbbww...", "..bpbpbpbbbbw...", "..bbbbbbbbbb....", ".pb.ww...ww....."],
+        "sleep": ["..........b.b...", "....pbpb..bbbb..", "...bpbpbpbbpbbb.", "..pbpbpbbbbkbkb.", "..bbbbbbbbbbbwn.",
+                  "..bbbbbbbbbbww..", "...pbpbpbpbpb..."],
+        "purr": [".....b...b......", ".....bb.bb......", ".....bpbpb......", ".....bkbkb......", ".....wwnww......",
+                 "......www.......", ".....bpwpb......", "....bpbwbpb.....", "....pbbwbbp.bp..", "....bpbbbpbpbb..",
+                 ".....ww.ww......"],
     },
 }
 CAT_POSES = ("sit", "walk_a", "walk_b", "groom", "sleep", "purr")
