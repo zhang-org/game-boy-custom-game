@@ -181,12 +181,12 @@ def audit(m):
                 f"step {x},{y}->{x + (d == 0)},{y + (d == 1)} +{k}px"
             problems.append({"label": label, "cx": cx, "feet": feet, "behind": behind, "wrong": min(wf, wb),
                              "objects": sorted(m.name(o) for o in owners), "who": who, "what": "person"})
-    # The hidden presents (present i: world_fx frame 16 + i, glinting 21 + i, 16x16, feet on the bottom of their
-    # cell). Each has its own size, so each is checked with its own shape.
+    # The hidden presents (present i: world_fx frame 16 + i, glinting 16 + count + i, 16x16, feet on the bottom of
+    # their cell). Each has its own size, so each is checked with its own shape.
     fx = os.path.join(ROOT, "graphics", "world", "world_fx.bmp")
     presents_behind = []
     for i, (x, y) in enumerate(mw.PRESENT_SPOTS):
-        present = sprite_masks(fx, 16, (16 + i, 21 + i))
+        present = sprite_masks(fx, 16, (16 + i, 16 + len(mw.PRESENT_SPOTS) + i))
         cx, feet = x * CELL + 8, (y + 1) * CELL
         wf, wb, owners = m.score(present, cx - 8, feet - 16, feet)
         presents_behind.append(wb < wf)

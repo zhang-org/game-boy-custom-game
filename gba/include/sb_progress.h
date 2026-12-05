@@ -7,7 +7,7 @@
 namespace sb::progress
 {
     constexpr int TIER_NONE = 0, TIER_BRONZE = 1, TIER_SILVER = 2, TIER_GOLD = 3;
-    constexpr int PRESENT_COUNT = 5;
+    constexpr int PRESENT_COUNT = 10;       // one for each of the family (stage 4, decision 0026)
     constexpr int SNOWMAN_COUNT = 4;
     constexpr int SNOWMAN_OUTFITS = 4;      // outfit 0..3 (0 = bare)
 
@@ -59,7 +59,8 @@ namespace sb::progress
     bool ending_seen();
     void set_ending_seen();
 
-    // The 5 hidden presents on the town map, index 0..4 (saved; each found one goes under the tree).
+    // The 10 hidden presents on the town map, index 0..9 = the character each one is for (sb::chr; saved: 0-4 in
+    // slot 22, 5-9 in slot 34, decision 0026; each found one goes under the tree).
     int presents_found_count();
     bool present_found(int index);
     void set_present_found(int index);

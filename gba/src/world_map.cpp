@@ -1,7 +1,7 @@
 // The walkable town map: the main menu of the game.
 // Walk onto a place's red doormat to see its game and high score, press A to play.
-// Extras: sit on a bench, pet the reindeer, dress the snowmen, find the 5 hidden presents (each one found goes under
-// the big tree), and press A facing nothing to throw a snowball (see "map extras" below).
+// Extras: sit on a bench, pet the reindeer, dress the snowmen, find the 10 hidden presents (one for each of the family;
+// each one found goes under the big tree), and press A facing nothing to throw a snowball (see "map extras" below).
 // Who stands where: the NPC stand-in table (sb_characters.h, decision 0018), see assign_people(). Billy fishes by his
 // igloo at the pond and hands out the King of the Pond bait (talk_to_igloo, decision 0022).
 #include "bn_affine_mat_attributes.h"
@@ -24,7 +24,9 @@
 #include "bn_regular_bg_items_world_map.h"
 #include "bn_regular_bg_items_world_top.h"
 #include "bn_sound_items.h"
+#include "bn_sprite_items_world_doors.h"
 #include "bn_sprite_items_world_fx.h"
+#include "bn_sprite_items_world_trophy.h"
 #include "bn_sprite_items_world_horse.h"
 #include "bn_sprite_items_world_ornaments.h"
 #include "bn_sprite_items_world_prints.h"
@@ -112,12 +114,14 @@ namespace sb
 
         constexpr int max_npcs = world_npc_spot_count + 2;
 
-        // The 5 hidden presents (decision 0022): each its own colour and size. world_fx frames (make_world_sprites.py):
-        // present i is PRESENT_FRAME + i, glinting PRESENT_GLINT_FRAME + i. Found, it sits under the big tree at
+        // The 10 hidden presents (stage 4, decision 0026): one for each of the family (present i is for character i,
+        // sb::chr), each its own wrapping and size. world_fx frames (make_world_sprites.py): present i is
+        // PRESENT_FRAME + i, glinting PRESENT_GLINT_FRAME + i. Found, it sits under the big tree at
         // world_tree_present_slots[i].
         constexpr int PRESENT_FRAME = 16;
-        constexpr int PRESENT_GLINT_FRAME = 21;
-        constexpr int KING_BAIT_FRAME = 26;     // Billy's King of the Pond bait, rising over your head
+        constexpr int PRESENT_GLINT_FRAME = PRESENT_FRAME + world_present_count;
+        constexpr int KING_BAIT_FRAME = PRESENT_GLINT_FRAME + world_present_count;     // Billy's King of the Pond bait
+        static_assert(world_present_count == progress::PRESENT_COUNT, "make_world.py and sb_progress.h disagree");
 
         // --- map extras: benches, snowmen, snowballs (world_map_scene(), "map extras")
 
@@ -2005,11 +2009,14 @@ namespace sb
                 return bn::fixed_point(cam_x - old_x, cam_y - old_y);
             };
 
-            // --- chimney smoke: three puffs per chimney (make_world.py CHIMNEYS), rising, drifting a little to the right,
-            // growing and thinning out (world_fx 12-14), then starting again at the chimney. Over the top layer (BG
-            // priority 1, z -1, the pair the "!" bubbles use: no new sprite sort layer).
-            constexpr int SMOKE_PER_CHIMNEY = 3;
+            // --- chimney smoke, like the Ice Fishing cabin's (fishing.cpp update_smoke(); stage 4: it was fast and choppy):
+            // four soft puffs per chimney (make_world.py CHIMNEYS), one every 30 frames, each rising slowly (0.3 px a frame)
+            // and drifting a little to the right (0.2 px), growing and thinning out (world_fx 12-14), gone after 110
+            // frames. Over the top layer (BG priority 1, z -1, the pair the "!" bubbles use: no new sprite sort layer).
+            constexpr int SMOKE_PER_CHIMNEY = 4;
             constexpr int SMOKE_LIFE = 120;         // frames from the chimney top until a puff starts again
+            constexpr int SMOKE_SHOWN = 110;        // ... it's gone (faded out) for the last few
+            constexpr int SMOKE_GROW = 36;          // frames per puff size
             constexpr int SMOKE_FRAME = 12;         // world_fx: the first (smallest) puff
             bn::vector<bn::sprite_ptr, world_chimney_count * SMOKE_PER_CHIMNEY> smoke;
             int smoke_frame[world_chimney_count * SMOKE_PER_CHIMNEY];
@@ -2020,6 +2027,7 @@ namespace sb
                 puff.set_camera(camera);
                 puff.set_bg_priority(1);
                 puff.set_z_order(-1);
+                puff.set_visible(false);
                 smoke.push_back(puff);
                 smoke_frame[i] = SMOKE_FRAME;
             }
@@ -2027,21 +2035,23 @@ namespace sb
             auto animate_smoke = [&]() {
                 int t0 = frame_count();
 
-                // (half the puffs each frame: they move less than a pixel per frame, and it halves the CPU cost)
+                // (half the puffs each frame, the other half the next: the position comes from the time, so each puff
+                // still moves smoothly, and it halves the CPU cost)
                 for(int i = t0 % 2; i < smoke.size(); i += 2)
                 {
                     const world_point& chimney = world_chimneys[i / SMOKE_PER_CHIMNEY];
-                    // (each chimney's puffs are half a life apart, and the chimneys are out of step with each other)
+                    // (each chimney's puffs are 30 frames apart, and the chimneys are out of step with each other)
                     int t = (t0 + (i % SMOKE_PER_CHIMNEY) * SMOKE_LIFE / SMOKE_PER_CHIMNEY + (i / SMOKE_PER_CHIMNEY) * 37) %
                             SMOKE_LIFE;
-                    int rise = t * 2 / 5;                                   // 48 px over its life
-                    int drift = t / 16 + ((t / 20) % 2);                    // ... 8 px to the right, wobbling
-                    smoke[i].set_position(chimney.x - HALF_MAP + drift, chimney.y - HALF_MAP - 6 - rise);
-                    int frame = SMOKE_FRAME + bn::min(t * 3 / SMOKE_LIFE, 2);
+                    bn::sprite_ptr& puff = smoke[i];
+                    puff.set_visible(t < SMOKE_SHOWN);
+                    puff.set_position(bn::fixed(chimney.x - HALF_MAP) + bn::fixed(t) / 5,             // 0.2 px a frame
+                                      bn::fixed(chimney.y - HALF_MAP - 6) - bn::fixed(t * 3) / 10);    // 0.3 px a frame
+                    int frame = SMOKE_FRAME + bn::min(t / SMOKE_GROW, 2);
 
                     if(frame != smoke_frame[i])     // (new tiles only when the puff grows: cheaper)
                     {
-                        smoke[i].set_tiles(bn::sprite_items::world_fx.tiles_item(), frame);
+                        puff.set_tiles(bn::sprite_items::world_fx.tiles_item(), frame);
                         smoke_frame[i] = frame;
                     }
                 }
@@ -2065,6 +2075,46 @@ namespace sb
                 }
             }
 
+            // --- the King of the Pond trophy (world_trophy, 32x16) hangs over the igloo's doorway once anyone has caught
+            // the King (progress::king_caught_count(); stage 4, decision 0026). The igloo is on the ground layer and nothing
+            // on the top layer is near it; it's on the pair the rod and the "!" bubbles use, so whoever walks along the
+            // igloo's back (feet right above it) stays behind it.
+            bn::optional<bn::sprite_ptr> igloo_trophy;
+
+            if(progress::king_caught_count() > 0)
+            {
+                igloo_trophy = bn::sprite_items::world_trophy.create_sprite(world_igloo_trophy.x - HALF_MAP,
+                                                                            world_igloo_trophy.y - HALF_MAP);
+                igloo_trophy->set_camera(camera);
+                igloo_trophy->set_bg_priority(1);
+                igloo_trophy->set_z_order(-1);
+            }
+
+            // --- a badge over every game's door (world_doors, frame = game id; make_world.py world_door_markers),
+            // bobbing gently, so the entrances are easy to spot (stage 4, decision 0026: no signs). The pair the smoke and
+            // the "!" bubbles use (BG priority 1, z -1): no new sprite sort layer, and the world sprite palette.
+            bn::vector<bn::sprite_ptr, GAME_COUNT> door_badges;
+
+            for(int game = 0; game < GAME_COUNT; ++game)
+            {
+                bn::sprite_ptr badge = bn::sprite_items::world_doors.create_sprite(
+                    world_door_markers[game].x - HALF_MAP, world_door_markers[game].y - HALF_MAP, game);
+                badge.set_camera(camera);
+                badge.set_bg_priority(1);
+                badge.set_z_order(-1);
+                door_badges.push_back(badge);
+            }
+
+            auto animate_door_badges = [&]() {
+                // Down 0, 1, 2, 1 px, a step every 16 frames (each badge a little out of step with the next).
+                constexpr int bob[4] = { 0, 1, 2, 1 };
+
+                for(int game = 0; game < door_badges.size(); ++game)
+                {
+                    door_badges[game].set_y(world_door_markers[game].y - HALF_MAP + bob[(frame_count() / 16 + game) % 4]);
+                }
+            };
+
             // --- little animations: the pony grazes, the reindeer look around
             int horse_override = -1;     // >= 0: show this horse frame (while it is being fed)
 
@@ -2076,6 +2126,7 @@ namespace sb
 
             auto animate_animals = [&]() {
                 animate_smoke();
+                animate_door_badges();
                 constexpr int horse_pattern[16] = { 0, 0, 0, 0, 0, 1, 1, 2, 1, 1, 2, 1, 1, 0, 0, 0 };
                 constexpr int deer_pattern[12] = { 0, 0, 0, 1, 1, 1, 1, 0, 0, 2, 2, 0 };
                 int t = frame_count();
@@ -3410,16 +3461,16 @@ namespace sb
 
                 sfx(bn::sound_items::sfx_record);
                 twinkle_at(prize.x(), prize.y(), 48);
-                bn::string<32> count("(");
-                count.append(to_text(progress::presents_found_count()));
-                count.append("/");
-                count.append(to_text(progress::PRESENT_COUNT));
-                count.append(") It goes under the tree!");
+                // Who it's for (present_owner: present i is for character i), and how many are found.
                 int owner = present_owner(i);
-                bn::string<32> found_for("A present for ");
-                found_for.append(owner == player_character() ? "you" : character_name(owner));
-                found_for.append("!");
-                message(found_for, count);
+                bn::string<32> whose("A present for ");
+                whose.append(owner == player_character() ? "you" : character_name(owner));
+                whose.append("!");
+                bn::string<32> count(to_text(progress::presents_found_count()));
+                count.append(" of ");
+                count.append(to_text(progress::PRESENT_COUNT));
+                count.append(" found.");
+                message(whose, count, "It goes under the tree!");
 
                 // ... and off it goes to the tree.
                 int from_x = prize.x().right_shift_integer();
@@ -3553,6 +3604,14 @@ namespace sb
                         times.append(to_text(caught));
                         times.append(caught == 1 ? " time!" : " times!");
                         line(times, caught == 1 ? "Can you catch him again?" : "He keeps coming back!");
+                    }
+
+                    // The trophy over the igloo's door (map team, stage 4, decision 0026): the fisher shows it off. The
+                    // stand-in talks to Billy (you): it's your igloo and your King.
+                    if(turn == 0)
+                    {
+                        stood_in ? line(with_you("Look up, ", "! Your King"), "hangs right over your door!")
+                                 : line("See him over my door? Best", "trophy in the whole town!");
                     }
                 }
                 else if(progress::has_king_bait())
@@ -4560,7 +4619,7 @@ namespace sb
                     star_shot(scenario_shot_name(s));
                     g_dev_scenario = scenario::NONE;
                 }
-                else if(s == scenario::ICE || s == scenario::PRESENT_FIVE || s == scenario::MEDIUM_OPENED ||
+                else if(s == scenario::ICE || s == scenario::PRESENT_LAST || s == scenario::MEDIUM_OPENED ||
                         s == scenario::AS_ADAM || s == scenario::AS_CHARLY || s == scenario::TOUR)
                 {
                     dev_shot = scenario_shot_name(s);

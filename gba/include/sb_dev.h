@@ -30,12 +30,12 @@ namespace sb::dev
         HANDOVER_MULTI,     // "multi": several tiers earned at once in one game: only the best is handed over
         LAST_GOLD,          // "lastgold": the last Gold handover, then the ending
         ICE,                // "ice": the ice present puzzle, starting at the shore
-        PRESENT_FIVE,       // "present5": 4/5 presents found, standing next to the 5th
+        PRESENT_LAST,       // "present10": 9/10 presents found, standing next to the 10th
         MEDIUM_OPENED,      // "medium": Bronze earned (and handed over) in one game, so its Medium is open
                             //   (progress::level_unlocked() uses the earned tier). Any game from the dev menu;
                             //   Sled Dash with SCENARIO=medium.
         POST_ENDING,        // "postending": the town after the ending (star on the tree)
-        POST_ENDING_GOLD,   // "postgold": after the ending with all 5 presents (golden star)
+        POST_ENDING_GOLD,   // "postgold": after the ending with all 10 presents (golden star)
         AS_ADAM,            // "adam": play as Adam
         AS_CHARLY,          // "charly": play as Charly
         TOUR,               // "tour": the auto tour smoke test (world_map.cpp drives it)
@@ -44,7 +44,7 @@ namespace sb::dev
         IGLOO,              // "igloo": standing right above the igloo's fisher by the pond, facing them (A talks)
         LOOKS,              // "looks": a camera tour of the town for screenshots: every house, the tree and the
                             //   guides, the igloo, every path ("SHOT look_<name>", make_world.py LOOK_SPOTS)
-        PRESENTS_ALL,       // "presents": all 5 hidden presents found (mid-game, no star yet), a step in front
+        PRESENTS_ALL,       // "presents": all 10 hidden presents found (mid-game, no star yet), a step in front
                             //   of the tree: the pile under it ("SHOT scenario_presents")
         KING_BAIT,          // "kingbait": Ice Fishing Gold (handed over), no King bait yet, right above the igloo's
                             //   fisher: A, and Billy gives the bait (as Billy: plays as Ella, so Billy is there)
@@ -116,7 +116,7 @@ namespace sb::dev
     // character select after a scenario was picked on the title screen.
     bool scenario_pending();
 
-    // The hidden present a scenario is about (ICE: 1, the one on the ice; PRESENT_FIVE: the one still to find),
+    // The hidden present a scenario is about (ICE: 1, the one on the ice; PRESENT_LAST: the one still to find),
     // or -1. The map stands the player next to it (ICE: at the shore).
     int scenario_present(scenario s);
 

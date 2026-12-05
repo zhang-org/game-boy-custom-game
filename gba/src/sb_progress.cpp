@@ -33,8 +33,23 @@ namespace sb::progress
 
         constexpr int INTRO_BIT = 14;
         constexpr int ENDING_BIT = 15;
-        constexpr int PRESENT_FIRST_BIT = 16;
+        constexpr int PRESENT_FIRST_BIT = 16;   // presents 0-4 (stage 3 had 5) ...
         constexpr int SNOWMAN_FIRST_BIT = 21;
+        constexpr int PRESENTS_IN_STATE = 5;
+        constexpr int MORE_PRESENTS_SLOT = record_slot::PRESENTS_MORE;     // ... and 5-9 (stage 4: 10, decision 0026)
+        static_assert(PRESENT_FIRST_BIT + PRESENTS_IN_STATE <= SNOWMAN_FIRST_BIT, "presents overlap the snowmen");
+        static_assert(PRESENT_COUNT - PRESENTS_IN_STATE <= 30, "slot 34 must stay a positive int");
+
+        // Where present `index` is saved: (slot, bit).
+        int present_slot(int index)
+        {
+            return index < PRESENTS_IN_STATE ? STATE_SLOT : MORE_PRESENTS_SLOT;
+        }
+
+        int present_bit(int index)
+        {
+            return index < PRESENTS_IN_STATE ? PRESENT_FIRST_BIT + index : index - PRESENTS_IN_STATE;
+        }
 
         // King of the Pond (decision 0018): bit 0 = has the bait, bits 1-8 = times caught.
         constexpr int KING_SLOT = record_slot::FISHING_KING;
@@ -336,7 +351,7 @@ namespace sb::progress
 
     bool present_found(int index)
     {
-        return index >= 0 && index < PRESENT_COUNT && field(STATE_SLOT, PRESENT_FIRST_BIT + index, 1);
+        return index >= 0 && index < PRESENT_COUNT && field(present_slot(index), present_bit(index), 1);
     }
 
     void set_present_found(int index)
@@ -344,7 +359,7 @@ namespace sb::progress
         if(index >= 0 && index < PRESENT_COUNT)
         {
             SB_DEV_ONLY(bool was_found = present_found(index);)
-            set_field(STATE_SLOT, PRESENT_FIRST_BIT + index, 1, 1);
+            set_field(present_slot(index), present_bit(index), 1, 1);
 #ifdef SB_DEV
             if(! was_found)
             {
@@ -590,8 +605,11 @@ namespace sb::progress
         set_present_found(0);
         set_present_found(3);
         set_present_found(3);
-        set_present_found(7);
+        set_present_found(PRESENT_COUNT + 2);   // (out of range: nothing happens)
         check(presents_found_count() == 2 && present_found(3) && ! present_found(1), "presents");
+        set_present_found(7);                   // (presents 5-9 live in slot 34, decision 0026)
+        check(presents_found_count() == 3 && present_found(7) && ! present_found(6) &&
+              extra_score(MORE_PRESENTS_SLOT) == 1 << 2, "presents 5-9 in slot 34");
 
         // Snowmen
         set_snowman_outfit(1, 2);
@@ -611,7 +629,7 @@ namespace sb::progress
         int slot22 = extra_score(STATE_SLOT);
         save_init();
         check(extra_score(EARNED_SLOT) == slot21 && extra_score(STATE_SLOT) == slot22, "SRAM reload keeps 21-22");
-        check(earned_tier(GAME_FISHING) == TIER_GOLD && intro_seen() && presents_found_count() == 2 &&
+        check(earned_tier(GAME_FISHING) == TIER_GOLD && intro_seen() && presents_found_count() == 3 &&
               snowman_outfit(2) == 1, "values after reload");
         check(snowman_outfit(1) == 0, "snowman 1 lowered 3 -> 0 survives reload");
 
@@ -623,7 +641,7 @@ namespace sb::progress
         save_init();
         check(snowman_outfit(3) == 1 && snowman_outfit(2) == 1 && snowman_outfit(1) == 0,
               "snowman 3 lowered 3 -> 1 survives reload, others unchanged");
-        check(presents_found_count() == 2 && ending_seen() && awarded_tier(GAME_SLED) == TIER_SILVER,
+        check(presents_found_count() == 3 && ending_seen() && awarded_tier(GAME_SLED) == TIER_SILVER,
               "flags and awarded tiers intact after lowering an outfit");
 
         // Test switch setter can lower a tier, and pulls awarded down with it
@@ -724,7 +742,8 @@ namespace sb::progress
         bn::sram::read_offset(ghost_byte, sram_sled_ghosts_offset + 1000);
         check(ghost_byte == 0xFF, "reset: Sled ghost area erased");
         check(extra_score(EARNED_SLOT) == 0 && extra_score(STATE_SLOT) == 0 && earned_tier(GAME_FLAPPY) == 0 &&
-              ! intro_seen() && ! ending_seen() && presents_found_count() == 0, "reset: progress and flags gone");
+              ! intro_seen() && ! ending_seen() && presents_found_count() == 0 && extra_score(MORE_PRESENTS_SLOT) == 0,
+              "reset: progress and flags gone");
         check(extra_score(record_slot::SLED_ENDLESS) == 0 && most_played_game() == -1 && best_score(GAME_FLAPPY) == 0,
               "reset: records and play counters gone");
         check(! has_king_bait() && king_caught_count() == 0 && extra_score(KING_SLOT) == 0, "reset: King bait gone");
@@ -747,6 +766,7 @@ namespace sb::progress
         set_extra_score(EARNED_SLOT, 0);
         set_extra_score(STATE_SLOT, 0);
         set_extra_score(KING_SLOT, 0);
+        set_extra_score(MORE_PRESENTS_SLOT, 0);
     }
 
     void dev_set_king_bait(bool has_bait)
@@ -774,7 +794,7 @@ namespace sb::progress
     {
         if(index >= 0 && index < PRESENT_COUNT)
         {
-            set_field(STATE_SLOT, PRESENT_FIRST_BIT + index, 1, found);
+            set_field(present_slot(index), present_bit(index), 1, found);
         }
     }
 }
