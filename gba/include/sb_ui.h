@@ -78,34 +78,40 @@ namespace sb
     // and holds the choice afterwards. Returns false if the player pressed B.
     bool level_menu(int game, int& level, int tile_x = 11, int tile_y = 5);
 
-    // ---- Mode picker (docs/decisions/0008-game-redesigns.md) ----
+    // ---- Mode picker (docs/decisions/0008-game-redesigns.md, one list since 0016-mode-menu-one-list.md) ----
     // How the levels work in one mode of a game.
     enum class mode_levels
     {
         LOCKED,     // Easy / Medium / Hard with the ornament locks, exactly as level_menu(): the mode with ornaments
         OPEN,       // Easy / Medium / Hard, all open (a mode without ornaments, e.g. Snowball Fight's Team 3v3)
-        NONE,       // no levels: the menu shows "Start" (e.g. an Endless mode)
+        NONE,       // no levels: the menu shows "Play" under the mode's header (e.g. an Endless mode)
     };
 
     struct game_mode
     {
-        const char* name;               // "Battle Royale", "Team 3v3", "Endless" (fits ~16 characters)
+        const char* name;               // "Battle Royale", "Team 3v3", "Endless": the mode's header in the list
         mode_levels levels;
         const char* note = nullptr;     // the box below, for a mode that isn't LOCKED (~26 characters):
                                         // "High score only". nullptr = "Just for fun: no ornaments".
     };
 
-    // level_menu() with a mode row on top ("<  Battle Royale  >"): Left/Right change the mode, Up/Down the level,
-    // A starts, B goes back. A LOCKED mode's levels behave exactly like level_menu()'s (greyed out, A explains the
-    // lock, the cursor starts on the highest open level the first time and whenever a new one has opened), and
-    // the box below shows the next ornament goal; other modes show their name and note there instead.
-    // `mode` (an index into `modes`) and `level` are the game's remembered choices: keep them in statics in the
-    // game's file and pass them every time. They're only written when A starts a mode (`level` only for a mode
-    // with levels). Returns false on B. Each game declares its own modes in its own file:
-    //   constexpr sb::game_mode MODES[] = { { "Main", sb::mode_levels::LOCKED },
+    // The start menu of a game with several modes (docs/decisions/0016-mode-menu-one-list.md): ONE list of every
+    // playable option, grouped under a blue header per mode, e.g. Snowball Fight:
+    //     Battle Royale / > Easy / Medium  locked / Hard  locked / Team 3v3 / Easy / Medium / Hard / Endless / Play
+    // Up/Down move the cursor through the entries (it skips the headers and wraps around), A starts, B goes back.
+    // A LOCKED mode's levels behave exactly like level_menu()'s (greyed out with "locked", A explains the lock, the
+    // cursor starts on the highest open level the first time and whenever a new one has opened). The goal box below
+    // follows the highlighted entry: the next ornament goal for the LOCKED mode, the mode's name and note for the
+    // others. A list taller than the room above the goal box scrolls, with red arrows at the right.
+    // `mode` (an index into `modes`) and `level` are the game's remembered choices (the cursor starts there): keep
+    // them in statics in the game's file and pass them every time. They're only written when A starts a mode
+    // (`level` only for a mode with levels). Returns false on B. Each game declares its own modes in its own file:
+    //   constexpr sb::game_mode MODES[] = { { "Time Trial", sb::mode_levels::LOCKED },
     //                                       { "Endless", sb::mode_levels::NONE, "High score only" } };
     //   if(! sb::mode_menu(sb::GAME_SLED, MODES, g_mode_choice, g_course_choice)) { /* back to the map */ }
-    // The box is placed above the goal box (tiles y 14-18): with the default tile_y it spans y 3-12.
+    // The box's top-left is (tile_x, tile_y); it reaches down to just above the goal box (tiles y 14-18) at most,
+    // and grows up to tile row 3 (or tile_y, if that's higher) if the list needs it. 6 rows fit without scrolling
+    // from row 3 (a LOCKED or OPEN mode takes 4 rows, a NONE mode 2).
     // A also tells the how-to's ornament card which mode is being played (set_card_mode() in sb_controls.h): a mode
     // that isn't LOCKED gets "Just for fun: high score only" and its best from game_info::mode_record (same name).
     bool mode_menu(int game, bn::span<const game_mode> modes, int& mode, int& level, int tile_x = 11,

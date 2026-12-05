@@ -163,7 +163,7 @@ Learned the hard way while building the GBA game in `gba/`:
   - `=0` (Easy) is the High scores worst case.
   - Records only go up, so use a new save.
 - `SB_TEST_ENDING=0` plays the ending at boot (`=1`: with the golden star), then carries on to the title screen.
-- `SB_TEST_MODE_MENU` shows the mode picker (`sb::mode_menu`, Snowball Fight's planned modes) at boot, again after every choice, and logs it.
+- `SB_TEST_MODE_MENU` shows the mode picker (`sb::mode_menu`, Snowball Fight's planned modes) at boot, again after every choice, and logs it. The picker is one list with a header per mode ([decision 0016](docs/decisions/0016-mode-menu-one-list.md)); in the dev ROM each move logs `EV menu <game> <mode> <level, -1 for Play> [locked]`.
 - `SB_TEST_ORNAMENT_SCREEN` opens the ornament screen at boot, again every time it's closed (with `SB_RESOURCE_LOG`, to check it frees everything).
 - To test the full ending flow: `SB_TEST_ORNAMENTS=3333333 SB_TEST_AWARDED=3333330` and a new save, then talk to Adam or Charly: the last Gold is handed over, then the ending plays and the map comes back with the star on the tree.
 - `make USERFLAGS=...` builds run one after another can quietly reuse old objects. Before each one: wait a second, delete `snowberry.gba`/`snowberry.elf` and touch the files that read the flags (`main.cpp`, `world_map.cpp`, `sb_progress.cpp`, and `sb_core.cpp` for `SB_RESOURCE_LOG`).

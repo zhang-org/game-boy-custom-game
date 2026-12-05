@@ -519,7 +519,7 @@ namespace sb
 
             // The line steps that fit the page under the header: the normal ones, or closer tip lines, then closer
             // label lines, then the closest lines the font allows.
-            static page_steps fit_page(int game_id, const controls_page& page)
+            static page_steps fit_page([[maybe_unused]] int game_id, const controls_page& page)
             {
                 constexpr int room = PANEL_BOTTOM - BODY_TOP;
                 constexpr page_steps tries[] = {
