@@ -837,8 +837,8 @@ namespace sb
         void show_high_scores()
         {
             SB_DEV_ONLY(++g_dev_high_scores_opened;)
-            // The full screen width: the longest game name next to the widest realistic record ("Show Jumping",
-            // "Easy Clear round  Alyssa") fits, 4 px apart (anything wider drops the name).
+            // The full screen width: the game name, then the record and its holder, 4 px apart. A record too wide
+            // for both drops the name: Show Jumping's "Easy Clear round" does for Alyssa (stage 3).
             // SB_TEST_LONG_RECORDS=0 shows that one.
             constexpr int x = 0, y = 1, w = 30, h = 18;
             constexpr int left_x = -114, right_x = 114, gap = 4;
