@@ -835,6 +835,12 @@ namespace sb
             submit_extra(record_slot::SNOWBALL_ENDLESS, 99999, 4);
             submit_extra(record_slot::SNOWBALL_TEAM_WINS, 999, 9);
             submit_extra(record_slot::HORSE_ENDLESS, 99999, 4);
+
+            for(int level = 0; level <= top_level; ++level)
+            {
+                // Show Jumping Accumulator "999 pts" (dev variant B; horse_arena.cpp's 1 + points * 10000 + ...)
+                submit_extra(record_slot::HORSE_ACCUM_FIRST + level, 1 + 999 * 10000, 9);
+            }
 #endif
 
             // Page 1: each game's main record, the hardest level with a record (as before the big run). Page 2,
