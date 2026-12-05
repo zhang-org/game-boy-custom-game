@@ -59,6 +59,10 @@ Stage 4 (0029) had 58 / 3-6 / 0 % (weak), 100 / 93-96 / 20-26 % (average) and 10
 - **The strong bot** gets Gold in about half its runs, back to stage 4's level. A very good player still gets Gold, so we kept 600.
 - A run takes a median of 4 700-5 900 frames (80-100 s). The best run was 795 (the maximum without the King is still 885).
 
+## The King's crown (round 6)
+
+Adam: "the King of the Pond's crown should be fixed and put on his head, the positioning is off." The crown was drawn into the King's picture as his dorsal fin, halfway down his back. It is now a real crown on top of his head: a flat golden band with three points and three jewels, whose bottom row sits 1-4 px inside his forehead, with a dark rim where it rests. A red dorsal fin with golden rays takes its old place on his back. The crown is part of `fishing_king` (and of his shadow, `fishing_king_shadow`), not a separate sprite, so it moves, flips and animates with him in every scene. The igloo's King trophy on the town map (`trophy()` in `make_world_sprites.py`) is separate art and still has its crown on the back.
+
 ## Testing
 
 `FISHING_TEST_SHARK` (the shadow comes half a second after the first fish is hooked, then again every 4 s of reeling) and `FISHING_NO_SHARK` (none, for comparing), with `SB_TEST_GAME=4` and `FISHING_AUTOPILOT=1..3`. The average and strong bots reel up fast once the shark has locked on near the bait; the weak one doesn't watch for it. The run line ends `sharks <n> bites <n> eaten <n>` (`sharks` counts shadows). The log has `SHOT fishing_shark_shadow / _warn / _dash / _pass / _bite / _ate` and `EV fishing shark shadow|warn|lock|ate|dodged`. DEVELOPMENT_NOTES section 10 has the details.

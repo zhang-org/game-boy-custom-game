@@ -978,8 +978,8 @@ def make_fish(kind, phase):
 
 
 # The King of the Pond (decisions 0019 and 0029): a HUGE old fish, 128x64 (two 64x64 sprites side by side, 4 frames
-# in fishing_king: left 0, right 0, left 1, right 1). Deep teal with golden-rimmed scales, a golden crown for a
-# dorsal fin (five points, red and blue jewels), a flowing red-and-gold tail, a golden pectoral fin, a long white
+# in fishing_king: left 0, right 0, left 1, right 1). Deep teal with golden-rimmed scales, a golden crown on his
+# head (three points, red and blue jewels; round 6), a red dorsal fin, a flowing red-and-gold tail, a golden pectoral fin, a long white
 # beard of whiskers, and a shimmering glow around him that moves between the two frames. Faces right.
 # fishing_king_shadow (64x32) is his silhouette, half size, in one dark colour, for the hints after a perfect cast.
 KING_B, KING_S, KING_L = rgb("#1c5850"), rgb("#2c8070"), rgb("#d8e8c0")
@@ -988,6 +988,19 @@ KING_SCALE, KING_SHADOW = rgb("#3c9c88"), rgb("#183058")
 KING_GLOW, KING_GLOW2, KING_JEWEL = rgb("#a0f0f0"), rgb("#f8f0a0"), rgb("#4870e8")
 KING_W_PX, KING_H_PX = 128, 64
 KING_MOUTH = {}         # "x", "y": the mouth, px from the centre of the 128x64 picture (printed for fishing.cpp)
+
+
+# The crown on his head: a flat band (x 90..104, rows 16..20) whose bottom row sits 1-4px down inside his forehead
+# (its top is rows 16..19 there), so it never floats, with a dark rim under it and three points with round tips.
+KING_CROWN_X0, KING_CROWN_X1, KING_CROWN_TOP, KING_CROWN_BOTTOM = 90, 104, 16, 20
+KING_CROWN_POINTS = ((92, 5), (97, 7), (102, 5))        # (x, height above the band)
+
+
+def king_body_top(x0, x1, h, cy, x):
+    """The top row of the King's body at column x (the same profile as fish_body)."""
+    t = (x - x0) / (x1 - x0)
+    prof = 0.35 + 0.65 * (t / 0.65) ** 0.7 if t < 0.65 else (1 - ((t - 0.65) / 0.35) ** 2.2) ** 0.5
+    return round(cy - max(1.0, h / 2 * prof))
 
 
 def king_tail(c, x, cy, phase):
@@ -1014,19 +1027,25 @@ def king_picture(phase):
     c = Canvas(KING_W_PX, KING_H_PX)
     x0, x1, h, cy = 24, 118, 40, 36
     king_tail(c, x0 + 2, cy, phase)
-    # the golden crown: a band along the back with five points (the middle one tallest)
-    crown_x0, crown_x1 = 52, 92
-    for x in range(crown_x0, crown_x1 + 1):
-        c.vline(x, 15, 20, KING_G)
-    points = ((54, 8), (63, 11), (72, 14), (81, 11), (90, 8))      # (x, height above the band)
-    for i, (px, ph) in enumerate(points):
-        for k in range(ph):
-            half = max(0, (ph - k) * 3 // ph)
-            c.hline(px - half, px + half, 15 - k, KING_G if k < ph - 1 else KING_W)
-    for x in range(crown_x0, crown_x1 + 1):
-        c.set(x, 20, KING_GD)
-        c.set(x, 15, KING_GD if x % 3 else KING_G)
+    # a red dorsal fin with golden rays along his back (the crown sits on his head, below)
+    for x in range(56, 87):
+        k = x - 56
+        fh = min(7, 2 + k // 3) if k < 18 else max(2, 7 - (k - 18) // 2)
+        top = king_body_top(x0, x1, h, cy, x)
+        for y in range(top - fh, top + 2):
+            c.set(x, y, KING_G if (x % 5 == 0 or y == top - fh) else KING_F)
     fish_body(c, x0, x1, h, KING_B, KING_S, KING_L, cy=cy)
+    # the golden crown, sitting on top of his head (Adam, round 6: "put it on his head")
+    for x in range(KING_CROWN_X0, KING_CROWN_X1 + 1):
+        for y in range(KING_CROWN_TOP, KING_CROWN_BOTTOM + 1):
+            c.set(x, y, KING_GD if y == KING_CROWN_BOTTOM else KING_G)
+        c.set(x, KING_CROWN_BOTTOM + 1, OUTLINE)            # the dark rim where it rests on his head
+    for px, ph in KING_CROWN_POINTS:
+        for k in range(1, ph + 1):
+            half = 2 if k <= 2 else 1 if k < ph else 0
+            c.hline(px - half, px + half, KING_CROWN_TOP - k, KING_G)
+        c.hline(px - 1, px + 1, KING_CROWN_TOP - ph - 1, KING_G)    # a round ball on the tip
+        c.set(px, KING_CROWN_TOP - ph - 2, KING_G)
     # golden-rimmed scales: rows of little arcs, light teal with a gold rim on the top rows
     for row, y in enumerate(range(23, 48, 4)):
         for x in range(x0 + 10 + (row % 2) * 3, x1 - 26, 6):
@@ -1064,12 +1083,14 @@ def king_picture(phase):
             curl = (i * i) // 60
             c.set(x - curl + sway, y + i, KING_W)
     outline_all(c)
-    # jewels on the crown band (after the outline so they stay bright)
-    for jx, col in ((58, KING_F), (67, KING_JEWEL), (77, KING_F), (86, KING_JEWEL)):
-        c.rect(jx, 16, 2, 3, col)
-        c.set(jx, 16, WHITE)
-    for px, ph in points:
-        c.set(px, 15 - ph, WHITE)                  # a white glint on each tip
+    # jewels on the crown band, a shine along its top and a glint on each tip (after the outline so they stay bright)
+    for x in range(KING_CROWN_X0 + 1, KING_CROWN_X1):
+        c.set(x, KING_CROWN_TOP, KING_GLOW2)
+    for (px, _), col in zip(KING_CROWN_POINTS, (KING_F, KING_JEWEL, KING_F)):
+        c.rect(px - 1, KING_CROWN_TOP + 1, 3, 3, col)
+        c.set(px - 1, KING_CROWN_TOP + 1, WHITE)
+    for px, ph in KING_CROWN_POINTS:
+        c.set(px, KING_CROWN_TOP - ph - 1, WHITE)
     # the eye: big and round, a golden ring, a glint, and a wise old brow
     ex, ey = x1 - 13, 29
     c.ascii(ex - 3, ey - 3, [".www.", "wwggw", "wgoow", "wgoow", ".www."],
