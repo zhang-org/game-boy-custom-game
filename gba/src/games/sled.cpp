@@ -1949,11 +1949,8 @@ namespace
 
             wipe_place_riders(t);
 
-            if(t == 0)
-            {
-                // (The crash sound and star come from crash().)
-            }
-            else if(t == WIPE_TUMBLE_FRAMES)
+            // (The crash sound and star at t 0 come from crash().)
+            if(t == WIPE_TUMBLE_FRAMES)
             {
                 sb::sfx(bn::sound_items::sfx_land);
                 bn::fixed ry = SLED_Y + WIPE_THROW + 8 - _wipe_cam;
