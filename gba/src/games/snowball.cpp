@@ -1,5 +1,5 @@
 // Snowball Fight: snowball battles in a walled snowy yard (docs/decisions/0008-game-redesigns.md and
-// 0011-snowball-fight-stage2.md, team S).
+// 0014-snowball-fight-stage2.md, team S).
 //
 //   * One screen with snow-brick walls, in one of 3 arenas picked at random each round (ARENAS: Fort, Lanes, Yard).
 //     Walls break after 4 hits (any snowball that reaches one, tap or charged, near or far); you hide by moving
@@ -2238,6 +2238,20 @@ namespace
             return count;
         }
 
+        // How many other CPUs are on their way to where they last saw you (fighter 0).
+        int hunting_you(int index) const
+        {
+            int count = 0;
+
+            for(int j = 1; j < _fighters.size(); ++j)
+            {
+                const fighter& o = _fighters[j];
+                count += j != index && o.active && ! o.out && o.cpu && o.b.target == 0 && o.b.state == plan::HUNT;
+            }
+
+            return count;
+        }
+
         // Nobody in sight: the enemy it saw last (within its memory), -1 if none.
         int remembered_target(int index, const cpu_def& skill) const
         {
@@ -2455,12 +2469,12 @@ namespace
                 new_spot = true;
             }
 
-            if(b.state == plan::COVER && b.plan_timer > 0)
-            {
-                // Battle Royale: you've been hiding without throwing? It stops fighting far-off people and goes to
-            // where it last saw you (only where it saw you: it doesn't know where you are now).
+            // Battle Royale: you've been hiding without throwing? Any CPU (fighting someone far off, resting behind
+            // a wall or looking round) stops and goes to where it last saw you (only where it saw you: it doesn't
+            // know where you are now). A few at most, counting the ones already on you, so camping gets you found
+            // but an active player isn't swarmed by everyone.
             if(_mode == MODE_ROYALE && target != 0 && live_enemy(index, 0) && b.seen_frame[0] > 0 &&
-               _play_frames - _you_threw > skill.patience && after_you(index) < skill.max_on_you + 1)
+               _play_frames - _you_threw > skill.patience && after_you(index) + hunting_you(index) <= skill.max_on_you)
             {
                 const fighter& t = _fighters[target >= 0 ? target : 0];
                 int near = target >= 0 ? (bn::abs(t.x - f.x) + bn::abs(t.y - f.y)).integer() : 999;
@@ -2479,7 +2493,9 @@ namespace
                 }
             }
 
-            if(target >= 0)
+            if(b.state == plan::COVER && b.plan_timer > 0)
+            {
+                if(target >= 0)
                 {
                     b.target = target;
                 }
@@ -4588,7 +4604,7 @@ namespace
 
 #ifdef SNOWBALL_AUTOPILOT
     // Test builds: a bot plays you, round after round, and every round is logged with running totals (for tuning
-    // the CPUs: decision 0011 aims at about 45% / 25% / 12% Battle Royale wins for a decent player).
+    // the CPUs: decision 0014 aims at about 45% / 25% / 12% Battle Royale wins for a decent player).
     [[noreturn]] void autopilot_rounds(snowball_game& game)
     {
         // SNOWBALL_AUTOPILOT=1..3: that level; 4: Easy, Medium, Hard in turn.

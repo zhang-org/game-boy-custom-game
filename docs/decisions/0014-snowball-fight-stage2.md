@@ -1,4 +1,4 @@
-# 0011: Snowball Fight after Adam's checkpoint playtest
+# 0014: Snowball Fight after Adam's checkpoint playtest
 
 Date: 2026-12-04 · Status: accepted
 
@@ -28,7 +28,7 @@ His second play (build `3226948`, 18:45): movement was "a lot better", but the C
   - **defend:** they sidestep throws they see coming and hide behind walls after a throw;
   - **attack:** they come at you from the side (on Medium and Hard) and pick on you more than on each other, on every level (most on Hard);
   - **share you out:** only 2 go after you at once;
-  - **look for hiders:** in Battle Royale, if you stop throwing for a while (Easy 8 s, Medium 5 s, Hard 4 s), they go and look where they last saw you (everyone sees where everyone starts). Twice that long and they leave even a fight nearby to come and look. They only go to where they saw you, so hiding all round doesn't win.
+  - **look for hiders:** in Battle Royale, if you stop throwing for a while (Easy 8 s, Medium 5 s, Hard 4 s), any CPU that isn't already fighting someone close by (attacking someone far off, resting behind a wall or looking round) goes and looks where it last saw you (everyone sees where everyone starts). At most 3 come for you at once, counting the ones already after you. Twice that long and they leave even a fight nearby to come and look. They only go to where they saw you, so hiding all round doesn't win.
 
   The numbers per level are the `LEVELS` table at the top of `gba/src/games/snowball.cpp`.
 - **Endless:** 1 hit knocks a CPU out and someone new walks in. They play like Easy until 10 hits, like Medium until 20 hits, then like Hard. There are 3 of them from 6 hits, 4 from 12 and 5 from 20. Broken walls are built again after 20 s.
