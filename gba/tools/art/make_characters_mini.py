@@ -85,7 +85,12 @@ def colours(entry):
     if "open_jacket" in extras:          # the t-shirt shows; the collar is the jacket's hood (Charly, Billy)
         pal["extra"] = p.accent
         pal["scarf"], pal["scarf_s"] = big.shade(coat, 0.8), big.shade(coat, 0.6)
-    if "santa" in extras:                # Cheng's hat is red like his scarf
+    if "vest" in extras:                 # Billy: the shirt and cap show; the collar is the vest's shoulders
+        pal["extra"] = p.accent
+        pal["scarf"], pal["scarf_s"] = p.coat_s, big.shade(coat, 0.55)
+    if p.pattern is not None:            # a Christmas jumper: the neckline is the collar (team colour)
+        pal["scarf"], pal["scarf_s"] = p.coat_s, big.shade(coat, 0.55)
+    if "santa" in extras:                # Cheng's hat is red
         pal["extra"] = p.accent
     return pal
 
@@ -172,34 +177,33 @@ HEAD_SIDE = ["................",
 
 # Hair: per style, per view, the rows from y=0 ('.' keeps the face, '_' clears it).
 HAIR = {
-    "parted": {   # Adam: thick, messy hair with volume, the fringe parted in the middle in wisps
-        "down": [".....hhhhhh.....",
-                 "....hhLLhhhh....",
-                 "..hhhLhhhLhhhh..",
-                 "..hhhhhhhhhhhh..",
-                 "..hhhhhH.hhhhh..",
+    "parted": {   # Adam: volume on top, a clear middle part, the fringe swept back to the sides. Starts on
+                  # row 1 and stays inside x3..12 so the knocked-out frame keeps a clean edge and sits like the rest
+        "down": ["................",
+                 ".....hhh.hhh....",
+                 "....hLhhHhLhh...",
+                 "...hhhhhHhhhh...",
+                 "...hhhhH.Hhhh...",
                  "...hhhH...Hhh...",
-                 "...hhH.....hh...",
                  "...hH......Hh...",
-                 "...H........H..."],
-        "up": [".....hhhhhh.....",
-               "....hhLLhhhh....",
-               "..hhhLhhhhhhhh..",
-               "..hhhhhhhhhhhh..",
+                 "...h........h..."],
+        "up": ["................",
+               ".....hhhhhh.....",
+               "....hhLhhhLh....",
+               "...hhhhhhhhhh...",
                "...hhhhhhhhhh...",
                "...hhhhhhhhhh...",
                "...hhhhhhhhhh...",
                "...hhhhhhhhhh...",
                "...HhhhhhhhhH...",
                "....HHhHHhHH...."],
-        "side": [".....hhhhhh.....",
-                 "....hhLLhhhhh...",
-                 "..hhhLhhhhLhhh..",
-                 "..hhhhhhhhhhhh..",
-                 "..hhhhhhhhHhhH..",
-                 "...hhhhhH.H.H...",
+        "side": ["................",
+                 ".....hhhhhh.....",
+                 "....hLhhhhLh....",
+                 "...hhhhhhhhhhh..",
+                 "...hhhhhhhhhHH..",
+                 "...hhhhhH.......",
                  "...hhhhH........",
-                 "...hhhh.........",
                  "...hhhH.........",
                  "....HH.........."],
     },
@@ -643,6 +647,19 @@ HATS = {
                  "................"],
     },
 }
+HATS["watchcap"] = {   # Billy: a snug knit fisherman's cap (from row 1, so the knocked-out frame keeps its edge)
+    "down": ["................",
+             ".....xxxxxx.....",
+             "....xxxxxxxx....",
+             "...xxxxxxxxxx...",
+             "...xoxoxoxoxx..."],
+    "side": ["................",
+             ".....xxxxxx.....",
+             "....xxxxxxxx....",
+             "...xxxxxxxxxx...",
+             "...xxoxoxoxox..."],
+}
+HATS["watchcap"]["up"] = HATS["watchcap"]["down"]
 HATS["santa"]["up"] = HATS["santa"]["down"]
 
 
@@ -762,6 +779,27 @@ def special_marks(m, entry, view, dy=0):
             m.paint(["....xxxxxxxx...."], y0=11, dy=dy)
             if view == "down":
                 m.set(8, 12 + dy, "C")
+    elif "vest" in extras:               # Billy: vest shoulders, the shirt down the middle, pocket flaps
+        if view == "down":
+            m.paint(["....aaxxxxaa....", "....CcxxxxcC....", "....cCxxxxCc...."], y0=10, dy=dy)
+        elif view == "up":
+            m.paint(["....aaxxxxaa....", "....CCcccccc....", "....CCcCCccc...."], y0=10, dy=dy)
+        else:
+            m.paint(["....aaax........", "....cccccccx....", ".....cccccCx...."], y0=10, dy=dy)
+    elif opt_pattern(extras):            # a Christmas jumper: knitted check band in the pattern colour
+        if view == "down":                # no scarf knot: plain knit body, the neckline as the collar
+            m.paint(["....CaaaaaaC....", "....ccccccCC....", "....ccccccCC...."], y0=10, dy=dy)
+        elif view == "up":
+            m.paint(["....CaaaaaaC...."], y0=10, dy=dy)
+        else:
+            m.paint([".....aaaa......."], y0=10, dy=dy)
+            for x, y in ((4, 11), (5, 11), (4, 12)):    # no scarf tail behind
+                m.set(x, y + dy, ".")
+        P = "w" if opt_pattern(extras).lower() == "#f8f8f8" else "x"
+        for y in (11, 12):
+            for x in range(4, 12):
+                if m.get(x, y + dy) == "c" and (x + y) % 2 == 0:
+                    m.set(x, y + dy, P)
     elif "open_jacket" in extras:
         if view == "down":
             m.paint(["....AaaaaaaA....", "....cCxxxxCC....", "....cCxxxxCC...."], y0=10, dy=dy)
@@ -769,6 +807,23 @@ def special_marks(m, entry, view, dy=0):
             m.paint(["....aaaaaaaa....", "....CCaaaacc....", "....CCccAccc...."], y0=10, dy=dy)
         else:
             m.paint(["....aaaa........", "....aacccccx....", ".....ccccccx...."], y0=10, dy=dy)
+
+
+def opt_pattern(extras):
+    for e in extras:
+        if e.startswith("sweater:"):
+            return e.split(":")[1]
+    return None
+
+
+def vest_sleeves(m, entry):
+    """A vest has no sleeves: arm pixels outside the body (x<4 or x>11) show the shirt instead of the coat."""
+    if "vest" not in entry[7]:
+        return
+    for y in range(16):
+        for x in list(range(0, 4)) + list(range(12, 16)):
+            if m.get(x, y) in ("c", "C"):
+                m.set(x, y, "x")
 
 
 # ----------------------------------------------------------------------------- frames
@@ -850,6 +905,8 @@ def frame(entry, kind):
         special_marks(m, entry, "down")
         draw_head(m, entry, "down", 0, eyes="closed")
         m.paint(["..s..........s..", "..c..........C..", "..c..........C..", "...c........C..."], y0=7)
+    if not kind.startswith("side"):
+        vest_sleeves(m, entry)
     m.outline()
     return m
 
@@ -859,6 +916,7 @@ def frame_raw(entry, kind, eyes="open"):
     body_down(m, 0, 0)
     special_marks(m, entry, "down")
     draw_head(m, entry, "down", 0)
+    vest_sleeves(m, entry)
     if eyes == "closed_flat":
         # Eyes shut: one dark pixel each, lower down (reads as a closed line once lying).
         for x in (6, 9):

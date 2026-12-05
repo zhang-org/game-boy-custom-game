@@ -51,14 +51,23 @@ HAIR = {  # (base, shade, light)
 #   "collar:#rrggbb"  a windbreaker's stand-up collar in that colour (default: the coat's shade)
 #   "puffer"          with "windbreaker": a quilted puffer jacket, the shoulders in the accent colour
 #   "kid"             a child: head and coat sit a pixel lower, so they stand a pixel shorter
+# Added for the round 5 tweaks (still decision 0028):
+#   "vest"            a sleeveless fishing vest (the coat colour) with pocket flaps, over a check flannel shirt
+#                     in the accent colour (the sleeves show the shirt too)
+#   "watchcap"        a hat: a snug knit fisherman's cap with a ribbed cuff, in the accent colour
+#   "sweater:#rrggbb" a knitted Christmas jumper (the coat colour) with a zigzag band, snowflake dots and a
+#                     ribbed hem and cuffs in that colour
 # Adam and Charly keep their looks (Adam only got new hair). Charly is NOT to be changed.
 CHARACTERS = [
     ("Adam",    "fair",   "black",     "parted",   "#5078c8", "#4c4038", "#e0b440", ["windbreaker", "patch",
                                                                                      "white_sneakers"]),
     ("Charly",  "fair",   "jet",       "undercut", "#404050", "#302c38", "#e8e4d4", ["thin_glasses", "open_jacket",
                                                                                      "sneakers"]),
-    # Shaggy black hair to the shoulders, thin silver glasses, a tan work jacket open over a red t-shirt, jeans.
-    ("Billy",   "fair",   "black",     "shaggy",   "#b89048", "#4868a0", "#d83838", ["open_jacket", "frames:#707888"]),
+    # A fisherman: shaggy black hair to the shoulders under a red knit watch cap, thin silver glasses, a khaki
+    # fishing vest with pocket flaps over a red check flannel shirt, olive waders and tall green rubber boots.
+    ("Billy",   "fair",   "black",     "shaggy",   "#a09858", "#607050", "#d03838", ["vest", "watchcap",
+                                                                                     "frames:#707888", "tall_boots",
+                                                                                     "boots:#3c4834"]),
     # Tall; neat short black hair swept to the side; a rust-red puffer with charcoal shoulders, black trousers.
     ("Bo",      "light",  "black",     "neat",     "#c05030", "#303038", "#505460", ["windbreaker", "puffer",
                                                                                      "boots:#808898"]),
@@ -67,15 +76,17 @@ CHARACTERS = [
                                                                                      "boots:#484850"]),
     # Very long straight black hair with a middle part, a cream fleece zipped up, taupe trousers.
     ("Lillian", "warm",   "black",     "longpart", "#f0e8d8", "#806860", "#c8b8a0", ["windbreaker"]),
-    # Tall; short black hair with a full fringe, a black zip-up fleece, light grey joggers, white sneakers.
-    ("Cheng",   "fair",   "black",     "fringe",   "#383c4c", "#a8a8b0", "#a0a0a8", ["windbreaker", "collar:#a8acb8",
+    # Tall; short black hair with a full fringe under a red Santa hat, a black-and-white Christmas jumper (white
+    # zigzag band and snowflakes on black), light grey joggers, white sneakers.
+    ("Cheng",   "fair",   "black",     "fringe",   "#303038", "#a8a8b0", "#d83838", ["santa", "sweater:#f8f8f8",
                                                                                      "white_sneakers"]),
-    # Dark hair in a low ponytail, thin rose-gold glasses, a lemon-yellow coat with a pink scarf, taupe riding
-    # breeches and tall black riding boots.
-    ("Ella",    "warm",   "black",     "sleek",    "#f0d860", "#a89488", "#f07090", ["frames:#a86858", "tall_boots",
-                                                                                     "boots:#303038"]),
-    # A boy; black hair buzzed short, a navy jacket with a bright blue collar, grey joggers.
-    ("Aiden",   "warm",   "black",     "buzz",     "#2c3858", "#9898a0", "#3880e8", ["windbreaker", "collar:#3880e8",
+    # Dark hair in a low ponytail (a red tie), thin rose-gold glasses, a green Christmas jumper with a white zigzag
+    # band and snowflakes, taupe riding breeches and tall black riding boots.
+    ("Ella",    "warm",   "black",     "sleek",    "#309048", "#a89488", "#e03848", ["frames:#a86858", "tall_boots",
+                                                                                     "boots:#303038",
+                                                                                     "sweater:#f8f8f8"]),
+    # A boy; black hair buzzed short, a dark navy jacket with a lighter navy collar, grey joggers.
+    ("Aiden",   "warm",   "black",     "buzz",     "#28407c", "#9898a0", "#4868b0", ["windbreaker", "collar:#4868b0",
                                                                                      "kid", "sneakers"]),
     # A girl; long black hair, a black jacket with a pink scarf, cream trousers, pink sneakers.
     ("Alyssa",  "fair",   "black",     "long",     "#383440", "#e0d4c0", "#f088b0", ["kid", "boots:#e8a0b0"]),
@@ -318,43 +329,38 @@ HAIR_MASKS["fringe"] = {
                  "..hhhH..........",
                  "...HH..........."]),
 }
-# Adam: thick, messy black hair with lots of volume on top and a fringe parted in the middle (a narrow gap
-# of forehead), the ends hanging to the eyebrows in wisps, the sides down over the tops of the ears.
+# Adam: thick black hair with volume on top, a clear middle part, the fringe swept back off the face to each side
+# (the forehead shows), short sides over the tops of the ears. Kept inside x3..12 below row 10 so the cheer pose's
+# raised arms (x2 and x13) stay clear.
 HAIR_MASKS["parted"] = {
-    "down": (5, ["....hhhhhhh.....",
-                 "...hhhLLhhhhh...",
-                 "..hhhLhhhhLhhh..",
-                 ".hhhhhhhhhhhhhh.",
-                 ".hhhhhhhhhhhhhh.",
-                 "..hhhhhH.hhhhh..",
+    "down": (5, ["....hhhh.hhhh...",
+                 "...hhLhhHhLhh...",
+                 "..hhLhhhHhhhLh..",
+                 "..hhhhhhHhhhhh..",
+                 "..hhhhhH.Hhhhh..",
                  "..hhhhH...Hhhh..",
-                 "..hhHH....HHhh..",
-                 "..hhH......Hhh..",
-                 "..hh........hh..",
-                 "..hH........Hh..",
-                 "..H..........H.."]),
-    "up": (5, ["....hhhhhhh.....",
-               "...hhhLLhhhhh...",
-               "..hhhLhhhhLhhh..",
-               ".hhhhhhhhhhhhhh.",
-               ".hhhhhhhhhhhhhh.",
+                 "...hhH.....Hh...",
+                 "...hh......hh...",
+                 "...H........H..."]),
+    "up": (5, ["....hhhhhhhh....",
+               "...hhLhhHhLhh...",
+               "..hhLhhhhhhhLh..",
                "..hhhhhhhhhhhh..",
                "..hhhhhhhhhhhh..",
                "..hhhhhhhhhhhh..",
-               "..hhhhhhhhhhhh..",
-               "..hhhhhhhhhhhh..",
-               "..HhhhhhhhhhhH..",
-               "...HHhHHhHHhH..."]),
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...HhhhhhhhhH...",
+               "....HHhHHhHH...."]),
     "side": (5, ["....hhhhhhh.....",
-                 "...hhLLhhhhhh...",
-                 "..hhLhhhhhLhhh..",
-                 ".hhhhhhhhhhhhh..",
-                 ".hhhhhhhhhhhhhh.",
-                 ".hhhhhhhhhhhhh..",
-                 ".hhhhhhhhhHhhHh.",
-                 "..hhhhhhH.H..H..",
-                 "..hhhhH.H.......",
-                 "..hhhh..........",
+                 "...hhLhhhhhhh...",
+                 "..hhLhhhhhhLhh..",
+                 "..hhhhhhhhhhhhh.",
+                 "..hhhhhhhhhhhhh.",
+                 "..hhhhhhhhhhHH..",
+                 "..hhhhhhH.......",
+                 "..hhhhH.........",
                  "..hhhH..........",
                  "...HH..........."]),
 }
@@ -648,6 +654,19 @@ HATS = {
                      "....a...a......."]),
     },
 }
+HATS["watchcap"] = {   # Billy: a snug knit fisherman's cap, the cuff turned up (the hair pokes out below)
+    "down": (6, ["....aaaaaaaa....",
+                 "...aaaaaaaaaa...",
+                 "..aaaaaaaaaaaa..",
+                 "..AaAaAaAaAaAa..",
+                 "..AAAAAAAAAAAA.."]),
+    "side": (6, ["....aaaaaaa.....",
+                 "...aaaaaaaaaa...",
+                 "..aaaaaaaaaaaa..",
+                 "..AaAaAaAaAaAa..",
+                 "..AAAAAAAAAAAA.."]),
+}
+HATS["watchcap"]["up"] = HATS["watchcap"]["down"]
 HATS["beanie"]["up"] = HATS["beanie"]["down"]
 HATS["santa"]["up"] = HATS["santa"]["down"]
 HATS["cap"]["up"] = (5, ["......aaaa......", "....aaaaaaaa....", "...aaaaaaaaaa...", "..aaaaaaaaaaaa..",
@@ -693,6 +712,11 @@ class Pal:
         self.puffer = "puffer" in extras
         self.tall_boots = "tall_boots" in extras
         self.kid = 1 if "kid" in extras else 0
+        self.vest = "vest" in extras
+        self.pattern = rgb(opt["sweater"]) if "sweater" in opt else None
+        self.arm, self.arm_s = self.coat, self.coat_s     # sleeves (a vest shows the shirt's sleeves)
+        if self.vest:
+            self.arm, self.arm_s = self.accent, self.accent_s
 
 
 def head_front(c, p, dy=0):
@@ -739,13 +763,19 @@ def windbreaker_front(c, p, dy=0, arms=True, arm_swing=0):
     if arms:
         for side, x in ((-1, 3), (1, 12)):
             off = arm_swing * side
-            c.rect(x, 20 + dy + max(0, off), 1, 5, p.coat_s if x == 12 else p.coat)
+            c.rect(x, 20 + dy + max(0, off), 1, 5, p.arm_s if x == 12 else p.arm)
             c.set(x, 25 + dy + max(0, off), p.skin)
             if p.puffer:
                 c.set(x, 20 + dy + max(0, off), p.accent_s if x == 12 else p.accent)
 
 
 def torso_front(c, p, dy=0, arms=True, arm_swing=0):
+    if p.vest:
+        vest_front(c, p, dy, arms, arm_swing)
+        return
+    if p.pattern is not None:
+        sweater_front(c, p, dy, arms, arm_swing)
+        return
     if p.windbreaker:
         windbreaker_front(c, p, dy, arms, arm_swing)
         return
@@ -766,7 +796,7 @@ def torso_front(c, p, dy=0, arms=True, arm_swing=0):
     if arms:
         for side, x in ((-1, 3), (1, 12)):
             off = arm_swing * side
-            c.rect(x, 20 + dy + max(0, off), 1, 5, p.coat_s if x == 12 else p.coat)
+            c.rect(x, 20 + dy + max(0, off), 1, 5, p.arm_s if x == 12 else p.arm)
             c.set(x, 25 + dy + max(0, off), p.skin)
 
 
@@ -784,7 +814,53 @@ def jacket_front(c, p, dy=0, arms=True, arm_swing=0):
     if arms:
         for side, x in ((-1, 3), (1, 12)):
             off = arm_swing * side
+            c.rect(x, 20 + dy + max(0, off), 1, 5, p.arm_s if x == 12 else p.arm)
+            c.set(x, 25 + dy + max(0, off), p.skin)
+
+
+def vest_front(c, p, dy=0, arms=True, arm_swing=0):
+    """A fishing vest (coat colour) open over a check flannel shirt (accent colour)."""
+    c.rect(4, 19 + dy, 8, 7, p.coat)
+    c.rect(6, 19 + dy, 4, 7, p.accent)           # the shirt, checked
+    for y in range(19, 26):
+        for x in range(6, 10):
+            if y % 2 == 0 or x == 7:
+                c.set(x, y + dy, p.accent_s)
+    c.set(5, 19 + dy, p.accent)                  # its collar points
+    c.set(10, 19 + dy, p.accent)
+    c.rect(5, 20 + dy, 1, 6, p.coat_s)           # the vest's open edges
+    c.rect(11, 20 + dy, 1, 6, p.coat_s)
+    for y in (21, 23):                           # pocket flaps, two each side
+        c.set(4, y + dy, p.coat_s)
+        c.set(10, y + dy, p.coat_s)
+    if arms:
+        for side, x in ((-1, 3), (1, 12)):
+            off = arm_swing * side
+            c.rect(x, 20 + dy + max(0, off), 1, 5, p.arm_s if x == 12 else p.arm)
+            c.set(x, 25 + dy + max(0, off), p.skin)
+
+
+def sweater_band(c, p, x0, x1, dy=0):
+    """The jumper's zigzag band (rows 21-22) and snowflake dots (row 24)."""
+    for x in range(x0, x1):
+        c.set(x, 21 + dy + (x % 2), p.pattern)
+    for x in range(x0 + 1, x1 - 1, 3):
+        c.set(x, 24 + dy, p.pattern)
+
+
+def sweater_front(c, p, dy=0, arms=True, arm_swing=0):
+    c.rect(4, 19 + dy, 8, 7, p.coat)
+    c.rect(10, 20 + dy, 2, 6, p.coat_s)
+    c.rect(6, 19 + dy, 4, 1, p.coat_s)           # the crew neck
+    c.rect(4, 25 + dy, 8, 1, p.pattern)          # the ribbed hem
+    for x in range(5, 12, 2):
+        c.set(x, 25 + dy, p.coat_s)
+    sweater_band(c, p, 4, 12, dy)
+    if arms:
+        for side, x in ((-1, 3), (1, 12)):
+            off = arm_swing * side
             c.rect(x, 20 + dy + max(0, off), 1, 5, p.coat_s if x == 12 else p.coat)
+            c.set(x, 24 + dy + max(0, off), p.pattern)      # the cuff
             c.set(x, 25 + dy + max(0, off), p.skin)
 
 
@@ -807,6 +883,17 @@ def torso_back(c, p, dy=0, arm_swing=0):
             c.rect(4, 22 + dy, 8, 1, p.coat_s)
             c.rect(4, 24 + dy, 8, 1, p.coat_s)
         c.rect(5, 19 + dy, 6, 1, p.collar)
+    elif p.vest:                                 # the big game pocket across the back
+        c.rect(4, 19 + dy, 1, 1, p.accent)
+        c.rect(11, 19 + dy, 1, 1, p.accent)
+        c.rect(5, 19 + dy, 6, 1, p.accent_s)     # the shirt collar
+        c.rect(5, 22 + dy, 6, 1, p.coat_s)
+    elif p.pattern is not None:
+        c.rect(6, 19 + dy, 4, 1, p.coat_s)
+        sweater_band(c, p, 4, 12, dy)
+        c.rect(4, 25 + dy, 8, 1, p.pattern)
+        for x in range(4, 12, 2):
+            c.set(x, 25 + dy, p.coat_s)
     elif p.open_jacket:                          # the hood hangs down the back
         c.rect(5, 19 + dy, 6, 3, p.coat_s)
         c.rect(6, 22 + dy, 4, 1, p.coat_s)
@@ -814,7 +901,7 @@ def torso_back(c, p, dy=0, arm_swing=0):
         c.rect(4, 19 + dy, 8, 1, p.accent)
     for side, x in ((-1, 3), (1, 12)):
         off = arm_swing * side
-        c.rect(x, 20 + dy + max(0, off), 1, 5, p.coat_s if x == 3 else p.coat)
+        c.rect(x, 20 + dy + max(0, off), 1, 5, p.arm_s if x == 3 else p.arm)
         c.set(x, 25 + dy + max(0, off), p.skin)
 
 
@@ -833,6 +920,18 @@ def torso_side(c, p, dy=0, arm=0):
         c.rect(8, 19 + dy, 3, 1, p.collar)       # the collar
         if p.patch:
             c.set(9, 21 + dy, GOLD)
+    elif p.vest:
+        c.rect(10, 19 + dy, 1, 6, p.accent)      # the shirt shows at the open front
+        c.set(10, 20 + dy, p.accent_s)
+        c.set(10, 22 + dy, p.accent_s)
+        c.set(9, 22 + dy, p.coat_s)              # a pocket flap
+        c.rect(8, 19 + dy, 2, 1, p.accent_s)     # the shirt collar
+    elif p.pattern is not None:
+        c.rect(8, 19 + dy, 3, 1, p.coat_s)       # the crew neck
+        sweater_band(c, p, 5, 11, dy)
+        c.rect(5, 25 + dy, 6, 1, p.pattern)
+        for x in range(6, 11, 2):
+            c.set(x, 25 + dy, p.coat_s)
     elif p.open_jacket:
         c.rect(10, 20 + dy, 1, 5, p.accent)      # the t-shirt shows at the open front
         c.rect(4, 19 + dy, 3, 3, p.coat_s)       # the hood behind the neck
@@ -842,15 +941,15 @@ def torso_side(c, p, dy=0, arm=0):
         c.rect(4, 21 + dy, 2, 2, p.accent)  # scarf tail behind
     # arm: 0 down, 1 forward, -1 back
     if arm == 0:
-        c.rect(7, 21 + dy, 2, 4, p.coat_s)
+        c.rect(7, 21 + dy, 2, 4, p.arm_s)
         c.rect(7, 25 + dy, 2, 1, p.skin)
     elif arm == 1:
-        c.rect(8, 21 + dy, 2, 3, p.coat_s)
-        c.rect(10, 23 + dy, 1, 1, p.coat_s)
+        c.rect(8, 21 + dy, 2, 3, p.arm_s)
+        c.rect(10, 23 + dy, 1, 1, p.arm_s)
         c.rect(11, 23 + dy, 1, 1, p.skin)
     else:
-        c.rect(6, 21 + dy, 2, 3, p.coat_s)
-        c.rect(4, 23 + dy, 2, 1, p.coat_s)
+        c.rect(6, 21 + dy, 2, 3, p.arm_s)
+        c.rect(4, 23 + dy, 2, 1, p.arm_s)
         c.rect(3, 23 + dy, 1, 1, p.skin)
 
 
@@ -1028,8 +1127,8 @@ def _frame(p, style, extras, kind):
         c.rect(3, 28 + dy - 1, 3, 2, p.boots)
         c.rect(10, 28 + dy - 1, 3, 2, p.boots)
         torso_front(c, p, dy + k, arms=False)
-        c.rect(2, 22 + dy, 2, 3, p.coat)
-        c.rect(12, 22 + dy, 2, 3, p.coat_s)
+        c.rect(2, 22 + dy, 2, 3, p.arm)
+        c.rect(12, 22 + dy, 2, 3, p.arm_s)
         c.set(2, 25 + dy, p.skin)
         c.set(13, 25 + dy, p.skin)
         draw_head(c, p, "down", style, extras, dy + k)
@@ -1044,8 +1143,8 @@ def _frame(p, style, extras, kind):
     elif kind == "cheer":
         legs_front(c, p, 0, 0)
         torso_front(c, p, k, arms=False)
-        c.rect(2, 13 + k, 1, 7, p.coat)
-        c.rect(13, 13 + k, 1, 7, p.coat_s)
+        c.rect(2, 13 + k, 1, 7, p.arm)
+        c.rect(13, 13 + k, 1, 7, p.arm_s)
         c.rect(2, 11 + k, 1, 2, p.skin)
         c.rect(13, 11 + k, 1, 2, p.skin)
         draw_head(c, p, "down", style, extras, k, mouth=True)
