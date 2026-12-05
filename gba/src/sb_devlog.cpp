@@ -66,6 +66,8 @@ namespace sb::devlog
         constexpr int EARNED_SLOT = record_slot::PROGRESS_EARNED;
         constexpr int STATE_SLOT = record_slot::PROGRESS_STATE;
         constexpr int STATE_USED_BITS = 29;
+        constexpr int KING_SLOT = record_slot::FISHING_KING;    // King bait bit 0, times caught bits 1-8 (0018)
+        constexpr int KING_USED_BITS = 9;
 
         struct counts
         {
@@ -312,6 +314,7 @@ namespace sb::devlog
         // Progress: the last inconsistent state logged (so a broken state isn't logged at every save).
         int g_bad_earned = -1;
         int g_bad_state = -1;
+        int g_bad_king = -1;
 
         bool same_text(const char* a, const char* b)
         {
@@ -705,6 +708,14 @@ namespace sb::devlog
             text.append(bn::to_string<12>(state_bits));
         }
 
+        int king_bits = extra_score(KING_SLOT);
+
+        if(king_bits < 0 || (king_bits >> KING_USED_BITS) != 0)
+        {
+            text.append(" king_record ");
+            text.append(bn::to_string<12>(king_bits));
+        }
+
         bool all_handed_over = true;
 
         for(int game = 0; game < GAME_COUNT; ++game)
@@ -735,11 +746,13 @@ namespace sb::devlog
         {
             g_bad_earned = -1;
             g_bad_state = -1;
+            g_bad_king = -1;
             return true;
         }
 
-        if(earned_bits != g_bad_earned || state_bits != g_bad_state)
+        if(earned_bits != g_bad_earned || state_bits != g_bad_state || king_bits != g_bad_king)
         {
+            g_bad_king = king_bits;
             g_bad_earned = earned_bits;
             g_bad_state = state_bits;
             BN_LOG("CHECK FAIL progress", text);

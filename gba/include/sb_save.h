@@ -43,7 +43,10 @@ namespace sb
         constexpr int PLAY_COUNTS = 28;         // 28    play counters for "most played" (packed, see below)
         constexpr int HORSE_ACCUM_FIRST = 29;   // 29-31 Show Jumping Accumulator: best points per level
         constexpr int FISHING_BIGGEST = 32;     // 32    Ice Fishing: the biggest single fish (the game encodes it)
-        constexpr int FIRST_FREE = 33;          // 33-39 free: claim one in a new decision file
+        constexpr int FISHING_KING = 33;        // 33    King of the Pond: bait flag (bit 0), times caught (bits 1-8).
+        //                                               A bit field: use sb::progress (has_king_bait() ...), never
+        //                                               submit_extra (decision 0018)
+        constexpr int FIRST_FREE = 34;          // 34-39 free: claim one in a new decision file
     }
 
     static_assert(record_slot::FIRST_FREE < extra_record_count);

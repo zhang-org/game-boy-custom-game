@@ -73,6 +73,11 @@ int main()
         sb::progress::set_present_found(present);
     }
 #endif
+#ifdef SB_TEST_KING_BAIT
+    // make USERFLAGS=-DSB_TEST_KING_BAIT: gives the King of the Pond bait at boot (saved, decision 0018), as Billy
+    // would after the fishing Gold. Nothing takes it away: use a new save (or Presets > New save in the dev ROM).
+    sb::progress::give_king_bait();
+#endif
 #ifdef SB_TEST_ENDING_SEEN
     // make USERFLAGS=-DSB_TEST_ENDING_SEEN: marks the ending as seen (saved), to see the star on the map tree
     // (the golden one with SB_TEST_PRESENTS=5). Nothing unmarks it: use a new save to undo it.

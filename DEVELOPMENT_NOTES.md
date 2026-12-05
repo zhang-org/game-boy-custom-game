@@ -194,7 +194,7 @@ A second build of the same code with `-DSB_DEV`, for testing any part of the gam
 **Dev menu:** L+R+Start on the title screen, or Start > Dev on the map.
 | Page | What |
 |---|---|
-| Progress | Each game's earned and handed-over tier, presents 1-5, snowman outfits, intro / ending seen, player. Saved at once. No edit can leave a state the progress check flags: turning "Ending seen" on asks "Hand over all Gold too?" (Yes sets every Gold earned and handed over), and taking a Gold away while the ending is seen asks "Clear Ending seen too?". |
+| Progress | Each game's earned and handed-over tier, presents 1-5, snowman outfits, intro / ending seen, King bait and King caught (0-3), player. Saved at once. No edit can leave a state the progress check flags: turning "Ending seen" on asks "Hand over all Gold too?" (Yes sets every Gold earned and handed over), and taking a Gold away while the ending is seen asks "Clear Ending seen too?". |
 | Presets | New save, All Bronze, All Silver, One Gold left, All Gold (7 handovers waiting), All Gold + presents, After the ending. |
 | Scenarios | Sets the state *and* puts you in place on the map (list below). Asks "Replace the progress?" first, like Presets (not for `adam` / `charly`, which keep the progress). Keeps the current player. |
 | Snapshots | 4 slots: Store / Restore / Wipe the main save (not the Sled ghosts, dev settings or variants). |
@@ -220,6 +220,7 @@ In a dev-ROM handover scenario the ornament's flight can't be skipped with A/B (
 
 **Event log and checks** (`gba/include/sb_devlog.h` has the full grammar). The harness prints them as `LOG: ...`:
 - `EV scene <name>`, `EV award/unlock/handover/save/present/snowman/variant/scenario/dev ...`
+- `EV king bait` / `EV king caught <n>`: the King of the Pond bait was given / the King was caught ([decision 0018](docs/decisions/0018-howto-wording-king-bait-stand-ins.md)). `EV npc_roles ok <n>` at every dev boot: the NPC stand-in table passed its checks for every player (else `CHECK FAIL npc_roles <player> <role> <why>`).
 - `EV record best <game> <value> <name>` / `EV record extra <slot> <value> <name>`: a record was beaten (slots: [decision 0017](docs/decisions/0017-record-slots.md)). `EV win <tally> <level> <name> <count>`: a win counted in a win tally (`sb::record_win`, decisions [0013](docs/decisions/0013-win-tallies.md) and 0017).
 - `CHECK FAIL <check> ...` = a bug (clean play never prints one): save integrity, progress consistency (after every change and once at power-on), locked level started, resource leak after a scene, CPU sustained/stutter, draw order of overlapping people (`sort_people`), `draw_order_map` (someone drawn in front of / behind the map's top layer against the depth audit's table: a code path that moved a person and didn't sort them, or a stale table), tour stuck.
 - `CHECK WARN ...` = close to a limit, or worth a look:
@@ -229,6 +230,9 @@ In a dev-ROM handover scenario the ornament's flight can't be skipped with A/B (
 - `SHOT <name>` = the harness takes a screenshot with `--shot-on-log`.
 - `-DSB_DEVLOG_VERBOSE` adds `STAT` lines (per-scene peaks, leak checks that passed).
 - `-DSB_DEVLOG_SELFTEST` (with a scratch save) fires checks on purpose at the first frame, each announced by a `SELFTEST expect ...` line. It fires: `leak` (a scene and a `leak_guard`), `draw_order` (wrong z, tie), `draw_order_gap` (one line for a pair repeated 6 times, and a FAIL after it still shows), `draw_order_map` (once for 3 checks in the same place), `locked`, `progress`, `save` (FAIL: a spoiled copy), `save` WARN (`save_init()` falling back to the other copy), `cpu ... stutter`, and the busy step's `cpu ... stutter` plus `cpu ... sustained`. It does **not** fire `palettes full`, `sprites`, `tour stuck` or `scenario unknown`.
+- **Stage 3 foundation APIs** ([decision 0018](docs/decisions/0018-howto-wording-king-bait-stand-ins.md)):
+  - King of the Pond, record slot 33 (`sb_progress.h`): `progress::has_king_bait()`, `give_king_bait()`, `king_caught_count()`, `add_king_caught()`. Reset progress clears it. `-DSB_TEST_KING_BAIT` gives the bait at boot; the dev Progress page toggles it. `SB_PROGRESS_SELFTEST` checks it (`PROGRESS PASS king: ...`).
+  - NPC stand-ins (`sb_characters.h`): `sb::npc_role::IGLOO_FISHER` etc., `npc_role_filler(role, player)` gives who stands there (-1 = nobody), `npc_role_stood_in()`, `npc_role_of()`, and `sb::chr::BILLY` etc. for character ids. The dev boot checks the table (`EV npc_roles ok`).
 - `SB_PROGRESS_SELFTEST` in a dev build also prints `CHECK FAIL locked ...` and `CHECK FAIL progress ...` lines. That's expected: it sets those states on purpose.
 - `SB_TEST_ENDING` in a dev build hands over every Gold first, so the ending it plays doesn't leave "ending seen without all Gold" (which the progress check would flag).
 
@@ -245,6 +249,8 @@ In a dev-ROM handover scenario the ornament's flight can't be skipped with A/B (
 ## 12. Picture how-to pages and the ornament card
 
 Adam's rule for every mini game (stage 2 feedback): the how-to is **picture pages you flip through** (`gba/include/sb_controls.h`, as in Jingle Flap and Ping Pong), never the scrolling text box. Every game's pages end with the shared **next-ornament card**.
+
+**Wording ([decision 0018](docs/decisions/0018-howto-wording-king-bait-stand-ins.md)):** Jingle Flap and Ping Pong are the model and stay as they are (so does the card). Headers 1-2 words, control rows `A  Flap` (button + 1-2 words, an optional 2-3 word follow-on), a tip of about 8 words (12 at most), no goals. 0018 has before/after examples for Sled Dash, Snowball Fight, Ice Fishing and Show Jumping.
 
 ### Page layout (shared, automatic)
 

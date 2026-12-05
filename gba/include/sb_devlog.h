@@ -19,6 +19,9 @@
 //   EV win <tally> <level> <name> <n>   a win was counted in a win tally (sb::record_win, decision 0013): now <n>
 //   EV present <index> <found_count>    a hidden present was found
 //   EV snowman <index> <outfit>         a snowman outfit changed
+//   EV king bait                        the King of the Pond bait was given (progress::give_king_bait, 0018)
+//   EV king caught <n>                  the King of the Pond was caught: n times in all (progress::add_king_caught)
+//   EV npc_roles ok <checks>            dev boot: the NPC stand-in table passed its checks (sb_characters.h)
 //   EV variant <key>=<option letter>    a prototype variant was chosen (and once per variant at boot)
 //   EV scenario <name>                  a dev scenario started
 //   EV dev <what>                       anything else from the dev menu (preset, snapshot, checklist)
@@ -35,7 +38,8 @@
 //              for an older save version; Presets > New save; save_reset_all()). save_init() logs
 //              "CHECK WARN save slot<n> invalid, using slot<m>" when one copy is spoiled and it uses the other.
 //   progress   sb_progress.cpp, after every change: awarded <= earned, tiers 0..3, no stray bits in the two
-//              progress records, ending seen => every game's Gold handed over. "CHECK FAIL progress <what>".
+//              progress records (and the King of the Pond slot 33), ending seen => every game's Gold handed over.
+//              "CHECK FAIL progress <what>".
 //              Also once at power-on (sb::dev::boot()), so a save that is already inconsistent is flagged.
 //   locked     a level that isn't open was started: sb::level_menu() and progress::report_result().
 //              "CHECK FAIL locked <game> <level>". (Ping Pong Training may use any level: it never reports a
@@ -59,6 +63,9 @@
 //   draw_order_map  a person drawn in front of / behind the map's top layer the wrong way for where they stand
 //              (check_depth(), checked against the depth audit's table): "CHECK FAIL draw_order_map ..." (at most
 //              4 per scene, then "CHECK WARN draw_order_map <scene> more failures not shown").
+//   npc_roles  dev boot (sb::dev::boot()): the NPC stand-in table (sb_characters.h) for every player: each role
+//              filled by its default or stand-in, nobody twice, the player never, the guides' rule. "CHECK FAIL
+//              npc_roles <player> <role> <why>".
 //   tour       "CHECK FAIL tour stuck <step> <why>" (world_map.cpp, SCENARIO=tour only).
 //
 // Extra dev flags (with -DSB_DEV): -DSB_DEVLOG_VERBOSE forces verbose mode on (STAT lines: per-scene peaks when
