@@ -7,6 +7,7 @@
 #include "bn_sprite_palette_items_font_pal_blue.h"
 #include "bn_sprite_palette_items_font_pal_dark.h"
 #include "bn_sprite_palette_items_font_pal_green.h"
+#include "bn_sprite_palette_items_font_pal_grey.h"
 #include "bn_sprite_palette_items_font_pal_red.h"
 #include "bn_sprite_palette_items_font_pal_white.h"
 #include "bn_sprite_palette_items_font_pal_yellow.h"
@@ -33,6 +34,8 @@ namespace sb
                 return bn::sprite_palette_items::font_pal_blue;
             case text_color::GREEN:
                 return bn::sprite_palette_items::font_pal_green;
+            case text_color::GREY:
+                return bn::sprite_palette_items::font_pal_grey;
             default:
                 return bn::sprite_palette_items::font_pal_dark;
             }

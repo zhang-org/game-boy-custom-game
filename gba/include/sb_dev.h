@@ -46,12 +46,16 @@ namespace sb::dev
                             //   guides, the igloo, every path ("SHOT look_<name>", make_world.py LOOK_SPOTS)
         PRESENTS_ALL,       // "presents": all 10 hidden presents found (mid-game, no star yet), a step in front
                             //   of the tree: the pile under it ("SHOT scenario_presents")
-        KING_BAIT,          // "kingbait": Ice Fishing Gold (handed over), no King bait yet, right above the igloo's
-                            //   fisher: A, and Billy gives the bait (as Billy: plays as Ella, so Billy is there)
-        AS_BILLY,           // "asbilly": play as Billy (his stand-in runs the igloo), Ice Fishing Gold, no bait yet,
-                            //   right above the igloo: A, and the stand-in gives Billy his bait
-        KING_CAUGHT,        // "kingcaught": the King bait and the King caught once, right above the igloo: A, and
-                            //   the fisher reacts (any player; as Billy, the stand-in's lines)
+        KING_BAIT,          // "kingbait": back from Ice Fishing with its Gold (not handed over yet), on its doormat:
+                            //   the guides hand over the ornament, then Billy walks up and gives the King bait
+                            //   (decision 0037; as Billy: plays as Ella, so Billy is there)
+        AS_BILLY,           // "asbilly": the same, played as Billy: his stand-in walks up and gives Billy his bait
+        KING_CAUGHT,        // "kingcaught": the King bait, the King caught once and his trophy hung over the igloo,
+                            //   right above the igloo: A, and the fisher brags (any player; as Billy, the stand-in)
+        KING_FRESH,         // "kingfresh": back from Ice Fishing with the King just caught (trophy not hung yet), on
+                            //   its doormat: the igloo's fisher walks up, thanks you and hangs the trophy (0037)
+        KING_HUNT,          // "kinghunt": the King bait given, the King not caught yet, right above the igloo: A, and
+                            //   the fisher's short lines about the King and the bait (they rotate)
         COUNT
     };
 

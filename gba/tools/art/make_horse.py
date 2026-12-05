@@ -8,13 +8,13 @@ Sprites (4bpp, 15 colours + transparent):
   horse_rival_pal.bmp  palette swap for the rival's horse (grey horse, blue blanket); same colour order
   horse_obstacles.bmp  16x32 frames: 0 low fence, 1 tall fence (cross-country's post and rails), 2 low fence
                        knocked, 3 tall fence knocked, 4 hay bale, 5 hay bale knocked, 6 distance flag
-  horse_fences.bmp     32x64 frames: the show jumping arena's fences (decisions 0020, 0025), 3 per element
-                       (standing, a pole falling, down): see FENCE_ELEMENTS
+  horse_fences.bmp     32x64 frames: the show jumping fences and the garland (decisions 0020, 0025, 0032), 3 per
+                       element (standing, a pole falling, down): see FENCE_ELEMENTS
+  horse_rings.bmp      32x64 frames: the ring (decision 0032): 0 far half, 1 near half, 2 knocked (on the ground)
+  horse_ribbon.bmp     8x32 frames: 0 a piece of the ribbon a ring hangs from, 1 its top end with a gold hanger
   horse_banner.bmp     16x16 frames: 0 left end, 1 middle, 2 right end of the white plate behind messages
   horse_drift.bmp      32x16 frames: 0 snow drift, 1 snow drift kicked flat
   horse_puff.bmp       16x16 frames: 0-2 snow puff (landing dust)
-  horse_xc.bmp         32x32 frames (cross-country): 0 log, 1 log knocked
-  horse_course.bmp     32x32 frames (cross-country): 0 stone wall, 1 stone wall knocked
 Backgrounds (bpp_4_auto, each image uses <= 15 colours so it needs one palette bank):
   horse_far.bmp   256x256  sky, clouds, distant mountains (scrolls slowest)
   horse_mid.bmp   512x256  snowy hills, pine trees, a red barn and a farmhouse
@@ -622,11 +622,10 @@ def pin(col):
 
 
 def save_course_art(preview):
-    """horse_course 32x32 (0 wall, 1 wall knocked), horse_finish 32x64,
+    """horse_finish 32x64,
     horse_strip 8x32, horse_notes 16x16 (0 shoe, 1 dim shoe, 2-5 ring idle/perfect/good/tired),
     horse_bar 32x8 (0 bar, 1 bar end), horse_pins 8x8 (0 the takeoff pin, 1 rival)."""
     sheets = {
-        "horse_course": (32, [stone_wall(), stone_wall(True)]),
         "horse_finish": (64, [finish_pole()]),
         "horse_strip": (32, [finish_strip()]),
         "horse_notes": (16, [horseshoe(), horseshoe(True)] + [target_ring(k) for k in range(4)]),
@@ -657,9 +656,9 @@ def save_course_art(preview):
         save_png(os.path.join(preview, "course.png"), prev, scale=3)
 
 
-# ----------------------------------------------------------------------------- cross-country (Endless)
-# The Endless ride's log (its small fence, decision 0025) has its own palette (XC_PAL). The tall fences are the
-# post and rails (horse_obstacles) and the stone wall (horse_course).
+# ----------------------------------------------------------------------------- cross-country (Endless), retired
+# Cross-country rides over the arena's own obstacles since decision 0032, so the log (xc_log) and the stone wall
+# (stone_wall) are no longer saved. Their drawing code stays here in case country fences come back.
 EARTH = rgb("#8c6448")
 EARTH_D = rgb("#5c3c30")
 EARTH_L = rgb("#b08868")
@@ -917,14 +916,76 @@ def brick_wall(state):
     return c
 
 
-# The elements, in the order of horse_arena.cpp's `kind` enum: (name, args). Each has 3 frames. Small fences are
-# 15 px high (tap A), tall ones 25 (hold A), the wall 29 (decision 0025).
+GARLAND_LOW = 41                # the garland's lowest point, px above the ground at the middle (decision 0032)
+
+
+def _garland_path(c, pts, baubles=True):
+    """A thick Christmas garland along pts (a list of (x, y)), with red and gold baubles hanging under it."""
+    for (x, y) in pts:
+        c.set(x, y - 1, F_GREEN)
+        c.set(x, y, F_GREEN_D if x % 2 else F_GREEN)
+        c.set(x, y + 1, F_GREEN if x % 2 else F_GREEN_D)
+        c.set(x, y + 2, F_GREEN_D)
+    for (x, y) in pts:
+        for yy in (y - 2, y + 3):
+            if c.get(x, yy) is None:
+                c.set(x, yy, F_INK)
+    if baubles:
+        for i, (x, y) in enumerate(pts):
+            if i % 4 == 2:
+                c.set(x, y + 3, F_RED if (i // 4) % 2 == 0 else F_GOLD)
+                c.set(x, y + 4, F_INK)
+
+
+def garland(state):
+    """The duck obstacle (decision 0032): a green garland with baubles strung across the track between two tall
+    white posts, low enough that a rider sitting up hits it (GARLAND_LOW above the ground in the middle). state 0
+    up, 1 torn off the near post (hanging from the far one), 2 lying on the ground."""
+    c = Canvas(32, 64)
+    g = FENCE_GROUND
+    post_h = 47
+    (nx, ny), (fx, fy) = fence_cups(0)
+    wing_standard(c, fx, fy, post_h, "red", +1, wing=False)
+    a = (nx + 1, ny - post_h + 1)                   # tied just under the near post's cap ...
+    b = (fx, fy - post_h + 1)                       # ... and the far one's
+    mid_y = g - GARLAND_LOW
+    pts = []
+    if state == 0:
+        lin = (a[1] + b[1]) / 2
+        sag = mid_y - lin
+        for x in range(a[0], b[0] + 1):
+            s = (x - a[0]) / (b[0] - a[0])
+            pts.append((x, round(a[1] + (b[1] - a[1]) * s + sag * 4 * s * (1 - s))))
+    elif state == 1:                                # hangs from the far post down to the ground
+        for i in range(0, 41):
+            s = i / 40
+            pts.append((round(b[0] - 12 * s + 2 * math.sin(s * 6)), round(b[1] + (g + 2 - b[1]) * s)))
+    else:                                           # lies on the ground in front of the posts
+        for x in range(4, 27):
+            pts.append((x, g + 3 - (x - 4) * DEPTH_Y // 22 + (1 if x % 6 < 3 else 0)))
+    # one pixel wide path without gaps
+    path = []
+    for p in pts:
+        if path:
+            for q in _line_points(path[-1][0], path[-1][1], p[0], p[1])[1:]:
+                path.append(q)
+        else:
+            path.append(p)
+    _garland_path(c, path)
+    wing_standard(c, nx, ny, post_h, "red", -1, wing=False)
+    return c
+
+
+# The elements, in the order of horse_jumps.h's `obstacle_kind` enum: (name, args). Each has 3 frames. Small fences
+# are 15 px high (tap A), tall ones 25 (hold A), the wall 29 (decision 0025). The garland (decision 0032) hangs over
+# the track: hold Down to duck under it.
 FENCE_ELEMENTS = [
     ("small red", dict(heights=[15, 8], colour="red")),
     ("small blue", dict(heights=[15, 8], colour="blue")),
     ("tall blue", dict(heights=[25, 17, 9], colour="blue")),
     ("tall red", dict(heights=[25, 17, 9], colour="red")),
     ("wall", None),
+    ("garland", "garland"),
 ]
 
 
@@ -932,16 +993,110 @@ def fence_sheet():
     frames = []
     for name, args in FENCE_ELEMENTS:
         for state in range(3):
-            frames.append(brick_wall(state) if args is None else fence_element(state=state, **args))
+            if args is None:
+                frames.append(brick_wall(state))
+            elif args == "garland":
+                frames.append(garland(state))
+            else:
+                frames.append(fence_element(state=state, **args))
     sh = Canvas(32, 64 * len(frames))
     for i, f in enumerate(frames):
         sh.blit(f, 0, 64 * i)
     return sh, frames
 
 
+# ----------------------------------------------------------------------------- the rings (decision 0032)
+# A big Christmas wreath hung on a long red ribbon over the track: the horse and rider jump through it. Seen at the
+# fence angle, so it's a tall, thin ellipse: the near half (left) draws in front of the horse and rider, the far half
+# (right) behind, so they pass through it. The game hangs it low (tap A) or high (hold A).
+RING_R = 27                     # the wreath's middle line: px from the centre, up and down
+RING_U = 8                      # ... and across (the depth: the near side is left and lower)
+
+
+def _ring_full():
+    c = Canvas(32, 64)
+    cx, cy = 16, 32
+    pts = []
+    for i in range(240):
+        th = 2 * math.pi * i / 240
+        u = math.cos(th)
+        pts.append((cx + RING_U * u, cy - RING_U / 2 * u - RING_R * math.sin(th), th))
+    for (x, y, th) in pts:
+        disc(c, x, y, 2.6, F_GREEN)
+    for (x, y, th) in pts:                          # the shade on the inside of the wreath
+        ix = x - (x - cx) * 0.1
+        iy = y - (y - cy) * 0.09
+        c.set(int(ix), int(iy), F_GREEN_D)
+    for k, (x, y, th) in enumerate(pts):            # berries and gold bits
+        if k % 20 == 7:
+            c.set(int(x), int(y), F_RED)
+        elif k % 20 == 17:
+            c.set(int(x), int(y), F_GOLD)
+    outline_all(c, F_INK)
+    # The bow at the top (on the near side of the knot, so it draws in front).
+    bx, by = cx - 1, cy - RING_R - 1
+    for dx, dy in ((-3, -1), (-2, -1), (-2, 0), (-1, 0), (1, 0), (2, 0), (2, -1), (3, -1), (-3, 0), (3, 0),
+                   (0, 0), (-1, 1), (1, 1), (-2, 2), (2, 2)):
+        c.set(bx + dx, by + dy, F_RED_D if dy == 2 or abs(dx) == 3 else F_RED)
+    return c
+
+
+def ring_frames():
+    """horse_rings 32x64: 0 the far half (with the ribbon's end), 1 the near half and the bow, 2 the wreath lying on the
+    ground (knocked: the ribbon snapped; row FENCE_GROUND is the ground, as the fences)."""
+    full = _ring_full()
+    back, front = Canvas(32, 64), Canvas(32, 64)
+    top = 32 - RING_R - 3
+    for y in range(64):
+        for x in range(32):
+            col = full.get(x, y)
+            if col is None:
+                continue
+            (front if x < 16 or y < top + 4 else back).set(x, y, col)
+    for y in range(0, top + 1):                     # the ribbon down to the knot
+        back.set(15, y, F_RED)
+        back.set(16, y, F_RED_D)
+    fallen = Canvas(32, 64)
+    g = FENCE_GROUND
+    for i in range(200):
+        ph = 2 * math.pi * i / 200
+        disc(fallen, 16 + 12 * math.cos(ph), g - 1 + 2.5 * math.sin(ph), 1.6, F_GREEN)
+    for i in range(0, 200, 25):
+        ph = 2 * math.pi * i / 200
+        fallen.set(int(16 + 12 * math.cos(ph)), int(g - 1 + 2.5 * math.sin(ph)), F_RED if i % 50 else F_GOLD)
+    outline_all(fallen, F_INK)
+    for dx in (-2, -1, 1, 2):
+        fallen.set(4 + dx, g - 2 + abs(dx) // 2, F_RED)
+    fallen.set(4, g - 1, F_RED_D)
+    return [back, front, fallen]
+
+
+RIBBON_HOOK_ROW = 8             # the end piece's gold hanger starts on this row (RIBBON_HOOK_ROW in horse_jumps.cpp)
+
+
+def ribbon_piece():
+    """horse_ribbon 8x32 frames: 0 a piece of the red ribbon a ring hangs from, 1 the ribbon's top end, hung from a
+    small gold hanger (the game stacks plain pieces up from the ring and puts the end piece just below the HUD)."""
+    c = Canvas(8, 64)
+    for y in range(32):
+        c.set(3, y, F_RED)
+        c.set(4, y, F_RED_D)
+    h = 32 + RIBBON_HOOK_ROW
+    for x, y in ((3, 0), (4, 0), (2, 1), (5, 1), (2, 2), (5, 2), (3, 3), (4, 3)):
+        c.set(x, h + y, F_GOLD)
+    for y in range(h + 4, 64):
+        c.set(3, y, F_RED)
+        c.set(4, y, F_RED_D)
+    return c
+
+
 def save_fence_art(preview):
     sh, frames = fence_sheet()
-    for name, canvas, h in (("horse_fences", sh, 64),):
+    rings = ring_frames()
+    ring_sheet = Canvas(32, 64 * len(rings))
+    for i, f in enumerate(rings):
+        ring_sheet.blit(f, 0, 64 * i)
+    for name, canvas, h in (("horse_fences", sh, 64), ("horse_rings", ring_sheet, 64), ("horse_ribbon", ribbon_piece(), 32)):
         extra = [col for col in canvas.colors() if col not in FENCE_PAL]
         if extra:
             sys.exit(f"{name}: colours not in FENCE_PAL: {extra}")
@@ -959,6 +1114,19 @@ def save_fence_art(preview):
             for st in range(3):
                 prev.blit(frames[i * 3 + st], 32 * i, 64 * st)
         save_png(os.path.join(preview, "fences.png"), prev, scale=4)
+        # The rings: low and high, as in the game (decision 0032), next to a horse and rider for scale.
+        sc = Canvas(32 * 4, 110, rgb("#e8eef8"))
+        gy = 100
+        sc.hline(0, sc.w - 1, gy, rgb("#c8d4e8"))
+        for i, centre in enumerate((40, 58)):
+            ox = 16 + 48 * i
+            top = gy - centre - 32
+            sc.blit(rings[0], ox, top)
+            sc.blit(rings[1], ox, top)
+            for y in range(0, top):
+                sc.set(ox + 15, y, F_RED)
+        sc.blit(rings[2], 96, gy - FENCE_GROUND)
+        save_png(os.path.join(preview, "rings.png"), sc, scale=4)
 
 
 # ----------------------------------------------------------------------------- backgrounds
@@ -1285,7 +1453,6 @@ def main():
     puff = puff_sheet()
     puff.save_bmp(os.path.join(OUT, "horse_puff.bmp"), bpp=4, palette=COURSE_PAL)
     save_course_art(preview)
-    save_xc_art(preview)
     save_fence_art(preview)
     write_json(os.path.join(OUT, "horse_puff.json"), SPRITE_JSON % 16)
 

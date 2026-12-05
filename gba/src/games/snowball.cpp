@@ -4209,7 +4209,7 @@ namespace
         { sb::KEY_DPAD, "", "Dodge" }, { 0, "", "arm back: a throw!" },
     };
     constexpr sb::controls_label PAUSE_LABELS[] = {
-        { sb::KEY_START, "Start", "Pause" }, { 0, "", "How to play" },
+        { sb::KEY_START, "Start", "Pause" }, { 0, "", "Change level" }, { 0, "", "How to play" },
     };
     constexpr const char* WALK_TIP = "2 hits break a wall.";
     constexpr const char* THROW_TIP = "Snowballs fly the way you face.";
@@ -5066,6 +5066,12 @@ void sb::snowball_run()
                     if(game.mode() == MODE_ENDLESS && game.hits() > 0)
                     {
                         submit_extra(record_slot::SNOWBALL_ENDLESS, game.hits(), player_character());
+                    }
+
+                    if(change_level_chosen())
+                    {
+                        game.clear_hud();       // Start > Change level (sb_ui.h): back to the mode menu
+                        continue;
                     }
 
                     break;

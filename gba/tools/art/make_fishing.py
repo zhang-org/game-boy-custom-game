@@ -2,7 +2,7 @@
 
     python3 tools/art/make_fishing.py [preview_dir]
 
-Background (256x768 big regular bg; x 240..255 never shows):
+Background (256x1024 big regular bg; x 240..255 never shows; the camera never goes below the sandy floor):
   fishing_bg       the pond in cross-section: a winter sky, the far shore with pines and a cabin, the ice with the
                    fishing hole, then one calm, deep, clear pond (a smooth light-to-deep blue gradient, soft light
                    rays from the hole, faint weeds at the sides) down to a sandy floor. Nothing on it snags.
@@ -18,6 +18,8 @@ Sprites (all face RIGHT; flip them in code to face left):
   more it sparkles: minnow (small, grey) < perch < trout < salmon < carp (gold) < aurora (long, glowing).
   FISH_SIZE below gives each one's mouth and tail tip (px from the sprite centre), for the hook and the chain.
   fishing_king     64x32 the King of the Pond: 2 swim frames + frame 2, his dark shadow (the hints).
+  fishing_shark    64x32 the Ice Shark (2 frames), fishing_shark_shadow its 3/4-size silhouette (the warning
+                   pass in the background), fishing_target 16x16 the red mark where it locked on.
   Obstacles (they knock your newest fish off; never alive): fishing_rock 32x32 (2 variants), fishing_log 32x16
                    sunken branch, fishing_net 32x16 (2 frames), fishing_tangle 16x16 (2 frames).
   HUD: fishing_bait 8x8 (worm = a cast left / empty hook), fishing_cooler 32x32 (4 frames: empty .. full),
@@ -291,16 +293,18 @@ def stool(c):
 
 
 # ---- the pond below the ice: one calm, clear, deep pond (Adam, stage 3: "chill and good-looking").
-# World layout in background pixels (keep in sync with src/games/fishing.cpp): the background is 256x768 and the
+# World layout in background pixels (keep in sync with src/games/fishing.cpp): the background is 256x1024 and the
 # camera scrolls down with the hook. The water starts under the ice at ICE_BOTTOM; the sandy floor at POND_FLOOR.
-BG_H = 768            # stage 4 (decision 0029): about half as deep again, so a strong cast has more water
-POND_FLOOR = 700
+# Round 5 (decision 0033): about 12 % deeper again. The map is 1024 rows (a Butano big map is a multiple of 256
+# px); the camera stops above the floor, so the rows under it are plain sand that never shows.
+BG_H = 1024           # stage 4 (decision 0029): 768
+POND_FLOOR = 774      # stage 4: 700
 
 # Water colour stops (row, colour): a smooth gradient from sunlit turquoise to a deep (but never murky) blue,
-# dithered between neighbours so it reads as one soft fade.
-DEPTH_STOPS = [(72, rgb("#68c0e8")), (150, rgb("#58b0e0")), (240, rgb("#48a0d8")), (330, rgb("#4090d0")),
-               (420, rgb("#3880c0")), (510, rgb("#3070b0")), (600, rgb("#2c64a0")), (690, rgb("#285890")),
-               (768, rgb("#205088"))]
+# dithered between neighbours so it reads as one soft fade. (Stage 4's stops, stretched to the deeper floor.)
+_STOPS_STAGE4 = [(72, "#68c0e8"), (150, "#58b0e0"), (240, "#48a0d8"), (330, "#4090d0"), (420, "#3880c0"),
+                 (510, "#3070b0"), (600, "#2c64a0"), (690, "#285890"), (768, "#205088")]
+DEPTH_STOPS = [(72 + (y - 72) * (POND_FLOOR - 72) // (700 - 72), rgb(col)) for y, col in _STOPS_STAGE4]
 BAYER4 = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
 RAY_C = rgb("#88d0f0")
 WEED_FAR, WEED_FAR_D = rgb("#3c8ca8"), rgb("#307890")       # soft, low-contrast weeds far behind
@@ -741,6 +745,117 @@ def make_tangle(phase):
     return c
 
 
+# =============================================================================== the Ice Shark (round 5)
+# The one bad fish (Adam, Preview 4 playtest): it never gets caught. Once in a while during a reel it shows up at
+# the side of the screen, locks onto where the hook is and darts at that spot in a straight line; a bite eats your
+# newest fish. It must read as BAD at a glance and never as a catchable fish: much bigger than any of them (about
+# 54x22 in a 64x32 sprite), dark slate blue with a pale belly, a tall dorsal fin, a scarred back, a red eye under
+# an angry brow and a wide open mouth full of white teeth. Our own design (on the obstacles' palette).
+SHARK_B, SHARK_M, SHARK_SC = rgb("#34405c"), rgb("#701830"), rgb("#8898b0")
+SHARK_MOUTH = {}        # "x", "y": the middle of its open mouth, px from the sprite centre (32, 16), for fishing.cpp
+
+
+def make_shark(phase):
+    """64x32, facing right. phase 0: mouth open, tail up; phase 1: mouth wide open (chomping), tail down."""
+    c = Canvas(64, 32)
+    cy = 17
+    x0, x1 = 12, 58          # the tail end and the nose of the body
+    # the tail: a tall crescent, the top lobe longer (a shark's), wagging with the phase
+    wag = -1 if phase == 0 else 1
+    for i in range(10):
+        x = x0 - i
+        shift = wag if i > 4 else 0
+        top = cy - 2 - (i * 12) // 9 + shift
+        bot = cy + 1 + (i * 7) // 9 + shift
+        for y in range(top, bot + 1):
+            if i > 5 and cy - 3 + shift + (9 - i) <= y <= cy + shift + (i - 7):
+                continue        # the crescent's notch
+            c.set(x, y, SHARK_B if y < cy + 2 + shift else ROCK_C)
+    # the body: dark back, slate side, pale belly
+    fish_body(c, x0, x1, 18, SHARK_B, ROCK_C, CAN_GREY, cy=cy)
+    for x in range(x0 + 6, x1 - 8):            # a white belly line (counter-shading)
+        bottom = max(y for y in range(32) if c.get(x, y) is not None)
+        c.set(x, bottom, WHITE)
+    # the dorsal fin: a tall swept-back triangle
+    for i in range(10):
+        y = cy - 8 - i
+        for x in range(28 + i, 40 - i // 3):
+            c.set(x, y, SHARK_B)
+    # the pectoral fin, swept back under the body
+    for i in range(6):
+        for x in range(38 - i, 43 - i // 2):
+            c.set(x, cy + 8 + i // 2, SHARK_B)
+    # scars across the back
+    for x, y in ((22, cy - 5), (23, cy - 4), (24, cy - 3), (25, cy - 5), (26, cy - 4), (27, cy - 3)):
+        c.set(x, y, SHARK_SC)
+    # gill slits
+    for gx in (40, 42, 44):
+        c.vline(gx, cy - 2, cy + 3, SHARK_B)
+    # the open mouth: a wedge cut from the nose, dark red inside, white teeth on both jaws
+    open_h = 4 if phase == 0 else 6
+    for x in range(46, x1 + 2):
+        k = (x - 46) / (x1 + 1 - 46)
+        half = 0.5 + open_h * k
+        top, bot = int(round(cy + 2 - half)), int(round(cy + 2 + half))
+        for y in range(top, bot + 1):
+            c.set(x, y, SHARK_M)
+        if x > 49 and x % 2 == 0:
+            c.vline(x, top, top + 1, WHITE)         # pointed teeth on the top jaw ...
+        if x > 49 and x % 2 == 1:
+            c.vline(x, bot - 1, bot, WHITE)         # ... and on the bottom one, in between
+    # a red eye under an angry brow (slanting down towards the nose)
+    ex, ey = 50, cy - 5
+    c.rect(ex, ey, 3, 2, CAN_RED)
+    c.set(ex + 2, ey, WHITE)
+    for i in range(5):
+        c.set(ex - 2 + i, ey - 3 + i // 2, OUTLINE)
+    outline_all(c)
+    SHARK_MOUTH.update({"x": x1 - 32, "y": cy + 2 - 16})
+    return c
+
+
+def make_shark_shadow():
+    """64x32, 2 frames (tail up, tail down): the Ice Shark's silhouette at 3/4 size in the darkest colour, the
+    shadow that crosses the BACKGROUND (behind the fish) a few seconds before it attacks (round 6, Adam: "if you
+    see it in the background go across once as like a shadow, then you know that it's about to come attack you").
+    A shark's shape (tall fin, crescent tail), so it never reads as the King's round shadow."""
+    frames = []
+    for phase in (0, 1):
+        shape = make_shark(phase)
+        c = Canvas(64, 32)
+        for y in range(32):
+            for x in range(64):
+                sx, sy = 32 + (x - 32) * 4 / 3, 16 + (y - 16) * 4 / 3
+                if not (0 <= sx < 64 and 0 <= sy < 32):
+                    continue
+                v = shape.get(int(sx), int(sy))
+                if v is not None and v != SHARK_M and sx < 59:     # (its jaws open)
+                    c.set(x, y, OUTLINE)
+        frames.append(c)
+    return stack(frames)
+
+
+def make_target():
+    """16x16, 2 frames (pulsing): the red crosshair where the Ice Shark locked on, so the player sees where it's
+    going and steers clear."""
+    frames = []
+    for r in (6, 5):
+        c = Canvas(16, 16)
+        for i in range(48):
+            a = i * 2 * math.pi / 48
+            if (i + 6) % 12 > 3:            # a ring with four gaps
+                c.set(int(round(7.5 + r * math.cos(a))), int(round(7.5 + r * math.sin(a))), CAN_RED)
+        for d in (1, 2):                    # four ticks pointing in
+            c.set(7, 7 - r + d, CAN_RED)
+            c.set(8, 8 + r - d, CAN_RED)
+            c.set(7 - r + d, 8, CAN_RED)
+            c.set(8 + r - d, 7, CAN_RED)
+        c.rect(7, 7, 2, 2, WHITE)
+        outline_all(c)
+        frames.append(c)
+    return stack(frames)
+
+
 LEG_S, LEG_SD, LEG_I, LEG_ID, LEG_B, LEG_G, LEG_GD = (rgb("#b8c8d8"), rgb("#7888a0"), rgb("#d8f0f8"),
                                                        rgb("#5878a0"), rgb("#f0f8f8"), rgb("#f8d040"),
                                                        rgb("#c89020"))
@@ -863,8 +978,8 @@ def make_fish(kind, phase):
 
 
 # The King of the Pond (decisions 0019 and 0029): a HUGE old fish, 128x64 (two 64x64 sprites side by side, 4 frames
-# in fishing_king: left 0, right 0, left 1, right 1). Deep teal with golden-rimmed scales, a golden crown for a
-# dorsal fin (five points, red and blue jewels), a flowing red-and-gold tail, a golden pectoral fin, a long white
+# in fishing_king: left 0, right 0, left 1, right 1). Deep teal with golden-rimmed scales, a golden crown on his
+# head (three points, red and blue jewels; round 6), a red dorsal fin, a flowing red-and-gold tail, a golden pectoral fin, a long white
 # beard of whiskers, and a shimmering glow around him that moves between the two frames. Faces right.
 # fishing_king_shadow (64x32) is his silhouette, half size, in one dark colour, for the hints after a perfect cast.
 KING_B, KING_S, KING_L = rgb("#1c5850"), rgb("#2c8070"), rgb("#d8e8c0")
@@ -873,6 +988,19 @@ KING_SCALE, KING_SHADOW = rgb("#3c9c88"), rgb("#183058")
 KING_GLOW, KING_GLOW2, KING_JEWEL = rgb("#a0f0f0"), rgb("#f8f0a0"), rgb("#4870e8")
 KING_W_PX, KING_H_PX = 128, 64
 KING_MOUTH = {}         # "x", "y": the mouth, px from the centre of the 128x64 picture (printed for fishing.cpp)
+
+
+# The crown on his head: a flat band (x 90..104, rows 16..20) whose bottom row sits 1-4px down inside his forehead
+# (its top is rows 16..19 there), so it never floats, with a dark rim under it and three points with round tips.
+KING_CROWN_X0, KING_CROWN_X1, KING_CROWN_TOP, KING_CROWN_BOTTOM = 90, 104, 16, 20
+KING_CROWN_POINTS = ((92, 5), (97, 7), (102, 5))        # (x, height above the band)
+
+
+def king_body_top(x0, x1, h, cy, x):
+    """The top row of the King's body at column x (the same profile as fish_body)."""
+    t = (x - x0) / (x1 - x0)
+    prof = 0.35 + 0.65 * (t / 0.65) ** 0.7 if t < 0.65 else (1 - ((t - 0.65) / 0.35) ** 2.2) ** 0.5
+    return round(cy - max(1.0, h / 2 * prof))
 
 
 def king_tail(c, x, cy, phase):
@@ -899,19 +1027,25 @@ def king_picture(phase):
     c = Canvas(KING_W_PX, KING_H_PX)
     x0, x1, h, cy = 24, 118, 40, 36
     king_tail(c, x0 + 2, cy, phase)
-    # the golden crown: a band along the back with five points (the middle one tallest)
-    crown_x0, crown_x1 = 52, 92
-    for x in range(crown_x0, crown_x1 + 1):
-        c.vline(x, 15, 20, KING_G)
-    points = ((54, 8), (63, 11), (72, 14), (81, 11), (90, 8))      # (x, height above the band)
-    for i, (px, ph) in enumerate(points):
-        for k in range(ph):
-            half = max(0, (ph - k) * 3 // ph)
-            c.hline(px - half, px + half, 15 - k, KING_G if k < ph - 1 else KING_W)
-    for x in range(crown_x0, crown_x1 + 1):
-        c.set(x, 20, KING_GD)
-        c.set(x, 15, KING_GD if x % 3 else KING_G)
+    # a red dorsal fin with golden rays along his back (the crown sits on his head, below)
+    for x in range(56, 87):
+        k = x - 56
+        fh = min(7, 2 + k // 3) if k < 18 else max(2, 7 - (k - 18) // 2)
+        top = king_body_top(x0, x1, h, cy, x)
+        for y in range(top - fh, top + 2):
+            c.set(x, y, KING_G if (x % 5 == 0 or y == top - fh) else KING_F)
     fish_body(c, x0, x1, h, KING_B, KING_S, KING_L, cy=cy)
+    # the golden crown, sitting on top of his head (Adam, round 6: "put it on his head")
+    for x in range(KING_CROWN_X0, KING_CROWN_X1 + 1):
+        for y in range(KING_CROWN_TOP, KING_CROWN_BOTTOM + 1):
+            c.set(x, y, KING_GD if y == KING_CROWN_BOTTOM else KING_G)
+        c.set(x, KING_CROWN_BOTTOM + 1, OUTLINE)            # the dark rim where it rests on his head
+    for px, ph in KING_CROWN_POINTS:
+        for k in range(1, ph + 1):
+            half = 2 if k <= 2 else 1 if k < ph else 0
+            c.hline(px - half, px + half, KING_CROWN_TOP - k, KING_G)
+        c.hline(px - 1, px + 1, KING_CROWN_TOP - ph - 1, KING_G)    # a round ball on the tip
+        c.set(px, KING_CROWN_TOP - ph - 2, KING_G)
     # golden-rimmed scales: rows of little arcs, light teal with a gold rim on the top rows
     for row, y in enumerate(range(23, 48, 4)):
         for x in range(x0 + 10 + (row % 2) * 3, x1 - 26, 6):
@@ -949,12 +1083,14 @@ def king_picture(phase):
             curl = (i * i) // 60
             c.set(x - curl + sway, y + i, KING_W)
     outline_all(c)
-    # jewels on the crown band (after the outline so they stay bright)
-    for jx, col in ((58, KING_F), (67, KING_JEWEL), (77, KING_F), (86, KING_JEWEL)):
-        c.rect(jx, 16, 2, 3, col)
-        c.set(jx, 16, WHITE)
-    for px, ph in points:
-        c.set(px, 15 - ph, WHITE)                  # a white glint on each tip
+    # jewels on the crown band, a shine along its top and a glint on each tip (after the outline so they stay bright)
+    for x in range(KING_CROWN_X0 + 1, KING_CROWN_X1):
+        c.set(x, KING_CROWN_TOP, KING_GLOW2)
+    for (px, _), col in zip(KING_CROWN_POINTS, (KING_F, KING_JEWEL, KING_F)):
+        c.rect(px - 1, KING_CROWN_TOP + 1, 3, 3, col)
+        c.set(px - 1, KING_CROWN_TOP + 1, WHITE)
+    for px, ph in KING_CROWN_POINTS:
+        c.set(px, KING_CROWN_TOP - ph - 1, WHITE)
     # the eye: big and round, a golden ring, a glint, and a wise old brow
     ex, ey = x1 - 13, 29
     c.ascii(ex - 3, ey - 3, [".www.", "wwggw", "wgoow", "wgoow", ".www."],
@@ -1219,7 +1355,8 @@ FISH_PALETTE = {"minnow": PAL_FISH_A, "perch": PAL_FISH_A, "trout": PAL_FISH_A,
                 "salmon": PAL_FISH_B, "carp": PAL_FISH_B, "aurora": PAL_FISH_B}
 PAL_KING = [OUTLINE, WHITE, KING_B, KING_S, KING_L, KING_G, KING_GD, KING_F, KING_W, KING_SCALE, KING_SHADOW,
             KING_GLOW, KING_GLOW2, KING_JEWEL]
-PAL_NATURE = [OUTLINE, WHITE, ROCK_C, ROCK_LT, ROCK_DK, MOSS, LOG_C, LOG_DK, LOG_LT, CAN_RED, CAN_GREY, LURE_C]
+PAL_NATURE = [OUTLINE, WHITE, ROCK_C, ROCK_LT, ROCK_DK, MOSS, LOG_C, LOG_DK, LOG_LT, CAN_RED, CAN_GREY, LURE_C,
+              SHARK_B, SHARK_M, SHARK_SC]     # (the Ice Shark and its target too, round 5)
 PAL_HUD = [OUTLINE, WHITE, COOL_R, COOL_RD, COOL_G, MET_B, MET_G, MET_Y, MET_O, GOLD, GOLD_D, WORM, WORM_D,
            HUD_GREY, TAIL_C]
 
@@ -1315,6 +1452,9 @@ def main():
     sprites["fishing_log"] = (make_log(), 16, PAL_NATURE)
     sprites["fishing_net"] = (stack([make_net(0), make_net(1)]), 16, PAL_NATURE)
     sprites["fishing_tangle"] = (stack([make_tangle(0), make_tangle(1)]), 16, PAL_NATURE)
+    sprites["fishing_shark"] = (stack([make_shark(0), make_shark(1)]), 32, PAL_NATURE)
+    sprites["fishing_shark_shadow"] = (make_shark_shadow(), 32, PAL_NATURE)
+    sprites["fishing_target"] = (make_target(), 16, PAL_NATURE)
     sprites["fishing_bait"] = (make_bait(), 8, PAL_HUD)
     sprites["fishing_cooler"] = (make_cooler(), 32, PAL_HUD)
     sprites["fishing_meter"] = (make_meter(), 16, PAL_HUD)
@@ -1333,6 +1473,7 @@ def main():
     sprites = {k: (v[0], v[1]) for k, v in sprites.items()}
     print("fish size (mouth x, tail x from the centre):", FISH_SIZE)
     print("King of the Pond mouth (from the centre of his 128x64 picture):", KING_MOUTH)
+    print("Ice Shark mouth (from the centre of its 64x32 picture):", SHARK_MOUTH)
     print(f"Wrote {1 + len(sprites)} images to {os.path.normpath(OUT)}")
 
     if preview_dir:
@@ -1366,6 +1507,13 @@ def main():
             for p in (0, 1):
                 fish.blit(frame_of(sprites["fishing_" + kind][0], 16, p), p * 36, i * 18)
         save_png(os.path.join(preview_dir, "fishing_fish.png"), fish, scale=6, background=DEPTH_STOPS[3][1])
+        shark = Canvas(64 * 2 + 24 + 16, 64)
+        for p in (0, 1):
+            shark.blit(frame_of(sprites["fishing_shark"][0], 32, p), p * 68, 0)
+            shark.blit(frame_of(sprites["fishing_shark_shadow"][0], 32, p), p * 68, 32)
+        shark.blit(frame_of(sprites["fishing_target"][0], 16, 0), 140, 0)
+        shark.blit(frame_of(sprites["fishing_target"][0], 16, 1), 140, 16)
+        save_png(os.path.join(preview_dir, "fishing_shark.png"), shark, scale=6, background=DEPTH_STOPS[4][1])
         king = Canvas(128 * 2 + 8, 64 + 4 + 32 + 4 + 64)
         for p in range(2):
             king.blit(king_picture(p), p * 132, 0)

@@ -20,7 +20,8 @@ namespace sb
         YELLOW,  // highlights, "NEW RECORD!"
         RED,
         BLUE,
-        GREEN
+        GREEN,
+        GREY     // light grey: greyed-out things on white text boxes (lost hearts)
     };
 
     enum class align

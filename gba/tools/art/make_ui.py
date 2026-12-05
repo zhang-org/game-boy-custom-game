@@ -161,6 +161,7 @@ TEXT_PALETTES = {
     "red": (rgb("#e83030"), rgb("#f8c0c0")),      # warnings, on white boxes
     "blue": (rgb("#2858c8"), rgb("#c0d0f0")),     # names, on white boxes
     "green": (rgb("#208838"), rgb("#b8e8b0")),    # good things, on white boxes
+    "grey": (rgb("#a8a8a8"), rgb("#e0e0d8")),     # greyed out (lost hearts), on white boxes
 }
 
 
@@ -241,6 +242,39 @@ def save_box():
     write_json(os.path.join(OUT, "box_palette.json"), '{\n    "type": "bg_palette",\n    "bpp_mode": "bpp_4"\n}')
 
 
+# ---------------------------------------------------------------- character select highlight
+def save_select_frame():
+    """The red border around the chosen box on "Who's playing?" (scenes.cpp), as one 64x64 sprite: a 48x48 box
+    (6x6 tiles, the panel's size there) at (8, 8), so the sprite's centre is the box's centre. 3 px of red over
+    the panel's 2 px blue border, with its rounded corners, and a red arrow hanging from the middle of the top
+    border, pointing down at the character."""
+    dark, red = rgb("#a01828"), rgb("#e83030")
+    c = Canvas(64, 64)
+    o, n = 8, 48
+    for ring, col in ((0, dark), (1, red), (2, red)):
+        for i in range(n - 2 * ring):
+            # the panel's corners are cut by 2 px (outer ring) and 1 px (next ring): keep the same shape
+            cut = max(0, 2 - ring)
+            if cut <= i < n - 2 * ring - cut:
+                c.set(o + ring + i, o + ring, col)
+                c.set(o + ring + i, o + n - 1 - ring, col)
+                c.set(o + ring, o + ring + i, col)
+                c.set(o + n - 1 - ring, o + ring + i, col)
+    c.set(o + 1, o + 1, dark)
+    c.set(o + n - 2, o + 1, dark)
+    c.set(o + 1, o + n - 2, dark)
+    c.set(o + n - 2, o + n - 2, dark)
+    # The arrow: 10, 8, 6, 4, 2 px wide under the top border, dark at its slanted edges.
+    for k in range(5):
+        y = o + 3 + k
+        x0, x1 = o + n // 2 - 5 + k, o + n // 2 + 4 - k
+        c.hline(x0, x1, y, red)
+        c.set(x0, y, dark)
+        c.set(x1, y, dark)
+    c.save_bmp(os.path.join(OUT, "select_frame.bmp"), bpp=4)
+    write_json(os.path.join(OUT, "select_frame.json"), '{\n    "type": "sprite",\n    "height": 64\n}')
+
+
 # ---------------------------------------------------------------- snowflakes
 def save_snow():
     W, B = rgb("#f8f8f8"), rgb("#b8d0f0")
@@ -305,6 +339,7 @@ if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     save_font()
     save_box()
+    save_select_frame()
     save_snow()
     save_logo()
     print("UI art written to", os.path.normpath(OUT))

@@ -5,6 +5,10 @@
 #include "bn_bg_palettes.h"
 #include "bn_color.h"
 #include "bn_math.h"
+#include "bn_sprite_builder.h"
+#include "bn_sprite_double_size_mode.h"
+#include "bn_sprite_shape_size.h"
+#include "bn_tile.h"
 
 #include "bn_regular_bg_items_horse_far.h"
 #include "bn_regular_bg_items_horse_mid.h"
@@ -158,13 +162,110 @@ namespace sb::horse
         }
     }
 
+    // -------------------------------------------------------------------------------------------- rider
+    namespace
+    {
+        constexpr int FRAME_TILES = 8;              // a 16x32 frame: 2 tiles across, 4 down (row-major)
+        constexpr int LEGS_FIRST_TILE = 6;          // its bottom tile row: rows 24-31, the legs
+
+        // A copy of the player's sitting frame with only tiles [first, last) kept (the others clear).
+        bn::sprite_tiles_ptr frame_part(int first, int last)
+        {
+            bn::span<const bn::tile> frame = sb::character_sprite(sb::player_character()).tiles_item()
+                                                 .graphics_tiles_ref(sb::FRAME_SIDE_SIT);
+            bn::sprite_tiles_ptr part = bn::sprite_tiles_ptr::allocate(FRAME_TILES, bn::bpp_mode::BPP_4);
+            bn::span<bn::tile> vram = *part.vram();
+
+            for(int i = 0; i < FRAME_TILES; ++i)
+            {
+                vram[i] = i >= first && i < last ? frame[i] : bn::tile();
+            }
+
+            return part;
+        }
+
+        bn::sprite_ptr rider_sprite(const bn::sprite_tiles_ptr& tiles, int bg_priority, int z_order)
+        {
+            bn::sprite_builder builder(bn::sprite_shape_size(16, 32),
+                                       tiles, sb::character_sprite(sb::player_character()).palette_item()
+                                                  .create_palette());
+            builder.set_bg_priority(bg_priority);
+            builder.set_z_order(z_order);
+            return builder.release_build();
+        }
+    }
+
+    rider::rider(int bg_priority, int z_order, bn::fixed scale) :
+        _torso_tiles(frame_part(0, LEGS_FIRST_TILE)),
+        _legs_tiles(frame_part(LEGS_FIRST_TILE, FRAME_TILES)),
+        _body(sb::character_sprite(sb::player_character()).create_sprite(0, 0, sb::FRAME_SIDE_SIT)),
+        _torso(rider_sprite(_torso_tiles, bg_priority, z_order)),
+        _scale(scale)
+    {
+        _body.set_bg_priority(bg_priority);
+        _body.set_z_order(z_order);
+
+        if(scale != 1)
+        {
+            _body.set_scale(scale);
+        }
+
+        // Forward is clockwise on screen (the rider faces right); Butano turns counterclockwise.
+        _torso.set_rotation_angle(360 - CROUCH_ANGLE);
+        _torso.set_scale(scale);
+        _torso.set_double_size_mode(bn::sprite_double_size_mode::ENABLED);   // room for the turned frame
+        _torso.set_visible(false);
+    }
+
+    void rider::place(bn::fixed x, bn::fixed y, bool crouched)
+    {
+        if(crouched != _crouched)
+        {
+            _crouched = crouched;
+
+            if(crouched)
+            {
+                _body.set_tiles(_legs_tiles);
+            }
+            else
+            {
+                _body.set_tiles(sb::character_sprite(sb::player_character()).tiles_item(), sb::FRAME_SIDE_SIT);
+            }
+
+            _torso.set_visible(crouched && _visible);
+        }
+
+        if(! crouched)
+        {
+            _body.set_position(x, y);
+            return;
+        }
+
+        // The waist (the top of the legs' row, 8 px below the frame's centre) stays where it was, a little
+        // lower; the head and body turn about it. The torso's centre is 8 px above the waist before the turn.
+        bn::fixed drop = CROUCH_DROP * _scale;
+        bn::fixed waist_y = y + 8 * _scale + drop;
+        bn::fixed half = 8 * _scale;
+        bn::fixed s = bn::degrees_lut_sin(CROUCH_ANGLE);
+        bn::fixed c = bn::degrees_lut_cos(CROUCH_ANGLE);
+        _body.set_position(x, y + drop);
+        _torso.set_position(x + half * s, waist_y - half * c);
+    }
+
+    void rider::set_visible(bool visible)
+    {
+        _visible = visible;
+        _body.set_visible(visible);
+        _torso.set_visible(visible && _crouched);
+    }
+
     // --------------------------------------------------------------------------------------------- ride
     ride::ride() :
         _far(bn::regular_bg_items::horse_far.create_bg(8, 48)),
         _mid(bn::regular_bg_items::horse_mid.create_bg(136, 48)),
         _near(bn::regular_bg_items::horse_near.create_bg(8, 48)),
         _horse(bn::sprite_items::horse_horse.create_sprite(PLAYER_X, GROUND_Y - 15, HF_STAND)),
-        _rider(sb::character_sprite(sb::player_character()).create_sprite(0, 0, sb::FRAME_SIDE_SIT)),
+        _rider(1, Z_FRONT),
         _marker(bn::sprite_items::horse_pins.create_sprite(0, GROUND_Y + 5, 0)),
         _snow(14, 1)
     {
@@ -177,8 +278,6 @@ namespace sb::horse
 
         _horse.set_bg_priority(1);
         _horse.set_z_order(Z_HORSE);
-        _rider.set_bg_priority(1);
-        _rider.set_z_order(Z_FRONT);
         _marker.set_bg_priority(1);
         _marker.set_z_order(Z_BACK);
         _marker.set_visible(false);
@@ -196,6 +295,7 @@ namespace sb::horse
         _anim = 0;
         _airborne = false;
         _holding = false;
+        _ducking = false;
         _stopping = false;
         _just_landed = false;
         _just_took_off = false;
@@ -209,7 +309,7 @@ namespace sb::horse
         draw();
     }
 
-    void ride::step(bool jump_pressed, bool jump_held)
+    void ride::step(bool jump_pressed, bool jump_held, bool duck_held)
     {
         _just_landed = false;
         _just_took_off = false;
@@ -234,7 +334,7 @@ namespace sb::horse
         }
 
         _distance += _speed;
-        physics(jump_pressed, jump_held);
+        physics(jump_pressed, jump_held, duck_held);
         update_puffs();
 
         if(_pose > 0)
@@ -251,8 +351,10 @@ namespace sb::horse
         _snow.update();
     }
 
-    void ride::physics(bool jump_pressed, bool jump_held)
+    void ride::physics(bool jump_pressed, bool jump_held, bool duck_held)
     {
+        _ducking = duck_held && ! _airborne && ! _stopping;
+
         if(jump_pressed)
         {
             _buffer = BUFFER_FRAMES;
@@ -262,6 +364,12 @@ namespace sb::horse
             --_buffer;
         }
 
+        if(_ducking)
+        {
+            // An A press while ducking (B held) is dropped, so letting go of B doesn't set off a late jump.
+            _buffer = 0;
+        }
+
         if(! _airborne)
         {
             if(_recover > 0)
@@ -269,7 +377,7 @@ namespace sb::horse
                 --_recover;
             }
 
-            if(! _stopping && _t > 1 && _buffer > 0 && _recover == 0)
+            if(! _stopping && ! _ducking && _t > 1 && _buffer > 0 && _recover == 0)
             {
                 // A buffered press that was already let go is a small jump.
                 _airborne = true;
@@ -301,6 +409,7 @@ namespace sb::horse
             _vy = 0;
             _airborne = false;
             _holding = false;
+            _ducking = duck_held && ! _stopping;
             _just_landed = true;
             _recover = RECOVER_FRAMES;
             sb::sfx(bn::sound_items::sfx_land);
@@ -422,7 +531,7 @@ namespace sb::horse
         int hy = GROUND_Y - 15 - _height.integer();
         _horse.set_tiles(bn::sprite_items::horse_horse.tiles_item(), _horse_frame);
         _horse.set_position(PLAYER_X, hy);
-        _rider.set_position(PLAYER_X + RIDER_DX, hy + RIDER_DY + bob);
+        _rider.place(PLAYER_X + RIDER_DX, hy + RIDER_DY + bob, _ducking);
 
         bool marker = false;
 

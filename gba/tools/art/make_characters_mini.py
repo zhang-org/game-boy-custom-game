@@ -23,7 +23,7 @@ Every mini uses the SAME palette layout, so a game can recolour parts at run tim
    6 hair         7 hair shade 8 hair light
    9 coat        10 coat shade
   11 pants       12 boots
-  13 extra (hat, bow, earmuffs, hair ties, Adam's badge, Charly's t-shirt)
+  13 extra (hat, bow, earmuffs, hair ties, Adam's badge, Charly's t-shirt, Cherry's and Ella's glasses)
   14 scarf       15 scarf shade   <- swap these two for team colours (Snowball Team 3v3)
 Adam (windbreaker) and Charly (open jacket) have no scarf: their 14-15 is a collar in their coat
 colour, which turns into a team-coloured collar when a game swaps 14-15.
@@ -75,14 +75,25 @@ def colours(entry):
         "pants": p.pants, "boots": p.boots,
         "extra": p.accent, "scarf": p.accent, "scarf_s": p.accent_s,
     }
-    if "windbreaker" in extras:          # Adam: gold badge, a stand-up collar in the coat's shade
-        pal["extra"] = big.GOLD
-        pal["scarf"], pal["scarf_s"] = p.coat_s, big.shade("#5078c8", 0.55)
-    if "open_jacket" in extras:          # Charly: the t-shirt shows; the collar is the jacket's hood
+    opt = {e.split(":")[0]: e.split(":")[1] for e in extras if ":" in e}
+    if "windbreaker" in extras:          # a stand-up collar (Adam: in the coat's shade, and his gold badge)
+        pal["extra"] = big.GOLD if "patch" in extras else p.accent
+        if "collar" in opt:
+            pal["scarf"], pal["scarf_s"] = p.collar, big.shade(opt["collar"])
+        else:
+            pal["scarf"], pal["scarf_s"] = p.coat_s, big.shade(coat, 0.55)
+    if "open_jacket" in extras:          # the t-shirt shows; the collar is the jacket's hood (Charly, Billy)
         pal["extra"] = p.accent
-        pal["scarf"], pal["scarf_s"] = big.shade("#404050", 0.8), big.shade("#404050", 0.6)
-    if "santa" in extras:                # Cheng's hat is red like his scarf
+        pal["scarf"], pal["scarf_s"] = big.shade(coat, 0.8), big.shade(coat, 0.6)
+    if "vest" in extras:                 # Billy: the shirt shows; the collar is the vest's shoulders
         pal["extra"] = p.accent
+        pal["scarf"], pal["scarf_s"] = p.coat_s, big.shade(coat, 0.55)
+    if p.pattern is not None:            # a Christmas jumper: the neckline is the collar (team colour)
+        pal["scarf"], pal["scarf_s"] = p.coat_s, big.shade(coat, 0.55)
+    if "santa" in extras:                # Cheng's hat is red
+        pal["extra"] = p.accent
+    if p.frames is not None and frame_role(extras) == "x":   # metal glasses in their own colour (Cherry, Ella)
+        pal["extra"] = p.frames
     return pal
 
 
@@ -168,20 +179,20 @@ HEAD_SIDE = ["................",
 
 # Hair: per style, per view, the rows from y=0 ('.' keeps the face, '_' clears it).
 HAIR = {
-    "parted": {   # Adam: a fluffy fringe parted in the middle
+    "parted": {   # Adam: volume on top, a clear middle part, the fringe swept back to the sides. Starts on
+                  # row 1 and stays inside x3..12 so the knocked-out frame keeps a clean edge and sits like the rest
         "down": ["................",
-                 ".....hhhhhh.....",
-                 "....hhLLhhhh....",
-                 "...hhLhhhLhhh...",
-                 "...hhhhhhhhhh...",
-                 "...hhhH..Hhhh...",
-                 "...hhH....Hhh...",
+                 ".....hhh.hhh....",
+                 "....hLhhHhLhh...",
+                 "...hhhhhHhhhh...",
+                 "...hhhhH.Hhhh...",
+                 "...hhhH...Hhh...",
                  "...hH......Hh...",
-                 "...H........H..."],
+                 "...h........h..."],
         "up": ["................",
                ".....hhhhhh.....",
-               "....hhLLhhhh....",
-               "...hhLhhhhhhh...",
+               "....hhLhhhLh....",
+               "...hhhhhhhhhh...",
                "...hhhhhhhhhh...",
                "...hhhhhhhhhh...",
                "...hhhhhhhhhh...",
@@ -190,14 +201,200 @@ HAIR = {
                "....HHhHHhHH...."],
         "side": ["................",
                  ".....hhhhhh.....",
-                 "....hhLLhhhhh...",
-                 "...hhLhhhhhhhh..",
+                 "....hLhhhhLh....",
                  "...hhhhhhhhhhh..",
-                 "...hhhhhhhHhHH..",
+                 "...hhhhhhhhhHH..",
                  "...hhhhhH.......",
                  "...hhhhH........",
                  "...hhhH.........",
                  "....HH.........."],
+    },
+    "shaggy": {   # Billy: thick and wavy to the chin, a fringe to the glasses parted a little, the ends flick out
+        "down": ["................",
+                 ".....hhhhhh.....",
+                 "....hhLLhhLh....",
+                 "..hhhLhhhhhhhh..",
+                 "..hhhhhhhhhhhh..",
+                 "..hhhhH..Hhhhh..",
+                 "..hhh......hhh..",
+                 ".hhhH......Hhhh.",
+                 "..hhH......Hhh..",
+                 ".hH..........Hh."],
+        "up": ["................",
+               ".....hhhhhh.....",
+               "....hhLLhhLh....",
+               "..hhhLhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               ".hhhhhhhhhhhhhh.",
+               "..hhhhhhhhhhhh..",
+               ".hHhHHhHHhHHhHh."],
+        "side": ["................",
+                 ".....hhhhhh.....",
+                 "....hhLLhhLhh...",
+                 "..hhhLhhhhhhhh..",
+                 "..hhhhhhhhhhhhh.",
+                 "..hhhhhhhhHhhH..",
+                 "..hhhhhhH.......",
+                 ".hhhhhhH........",
+                 "..hhhhH.........",
+                 ".hHhH..........."],
+    },
+    "neat": {     # Bo: short and neat, swept to one side, the ears show
+        "down": ["................",
+                 "......hhhhh.....",
+                 "....hhhhhLLh....",
+                 "...hhhhhhhLhh...",
+                 "...hhhhhhhhhh...",
+                 "...hhhhhhH.hh...",
+                 "...hHHH....Hh...",
+                 "...H........H..."],
+        "up": ["................",
+               "......hhhhh.....",
+               "....hhhhhLLh....",
+               "...hhhhhhhLhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "....HHHHHHHH...."],
+        "side": ["................",
+                 ".....hhhhh......",
+                 "....hhhhhLLh....",
+                 "...hhhhhhhhLh...",
+                 "...hhhhhhhhhhh..",
+                 "...hhhhhhhHH....",
+                 "...hhhhH........",
+                 "...hhH..........",
+                 "...HH..........."],
+    },
+    "buzz": {     # Aiden: buzzed short
+        "down": ["................",
+                 "................",
+                 ".....hhhhhh.....",
+                 "....hhLLhhhh....",
+                 "....hLhhhhhh....",
+                 "....HhhhhhhH....",
+                 "....H......H...."],
+        "up": ["................",
+               "................",
+               ".....hhhhhh.....",
+               "....hhLLhhhh....",
+               "....hhhhhhhh....",
+               "....hhhhhhhh....",
+               "....hhhhhhhh....",
+               "....HHHHHHHH....",
+               ".....HHHHHH....."],
+        "side": ["................",
+                 "................",
+                 ".....hhhhhh.....",
+                 "....hhLLhhhh....",
+                 "....hLhhhhhhh...",
+                 "....hhhhhHHH....",
+                 "....HHH.........",
+                 "....HH.........."],
+    },
+    "fringe": {   # Cheng: a full fringe down to the eyebrows
+        "down": ["................",
+                 ".....hhhhhh.....",
+                 "....hhLLhhhh....",
+                 "...hhLhhhhhhh...",
+                 "...hhhhhhhhhh...",
+                 "...hHhhHhhHhh...",
+                 "...h........h...",
+                 "...H........H..."],
+        "side": ["................",
+                 ".....hhhhhh.....",
+                 "....hhLLhhhhh...",
+                 "...hhLhhhhhhhh..",
+                 "...hhhhhhhhhhh..",
+                 "...hhhhhhhhHhH..",
+                 "...hhhhhH.......",
+                 "...hhhhH........",
+                 "...hhhH.........",
+                 "....HH.........."],
+    },
+    "curtain": {  # Cherry: straight, just past the shoulders, parted near the middle, wispy curtain bangs
+        "down": ["................",
+                 ".....hhhhhh.....",
+                 "....hhhLLhhh....",
+                 "...hhhLhHhhhh...",
+                 "..hhhhH..Hhhhh..",
+                 "..hhhH....Hhhh..",
+                 "..hhh......hhh..",
+                 "..hhh......hhh..",
+                 "..hhh......hhh..",
+                 "..hhh......hhh..",
+                 ".hhH........Hhh.",
+                 ".hH..........Hh."],
+        "up": ["................",
+               ".....hhhhhh.....",
+               "....hhhhhhhh....",
+               "...hhhhLLhhhh...",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               ".hHhHHhHHhHHhHh."],
+        "side": ["................",
+                 ".....hhhhhh.....",
+                 "....hhhLLhhh....",
+                 "...hhhhhhLhhhh..",
+                 "..hhhhhhhhhhhh..",
+                 "..hhhhhhhhH.H...",
+                 "..hhhhhhH.......",
+                 "..hhhhhh........",
+                 "..hhhhhh........",
+                 "..hhhhhH........",
+                 "..hhhhH.........",
+                 ".hHhH..........."],
+    },
+    "longpart": {  # Lillian: very long and straight, a middle part, no fringe
+        "down": ["................",
+                 ".....hhhhhh.....",
+                 "....hhhLhhhh....",
+                 "...hhhhLhhhhh...",
+                 "...hhhh.hhhhh...",
+                 "...hhh....hhh...",
+                 "...hh......hh...",
+                 "..hhh......hhh..",
+                 "..hhh......hhh..",
+                 "..hhh......hhh..",
+                 "..hhh......hhh..",
+                 "..hhh......hhh..",
+                 "..hH........Hh..",
+                 "..H..........H.."],
+        "up": ["................",
+               ".....hhhhhh.....",
+               "....hhhhhhhh....",
+               "...hhhhLhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...HhHhHHhHhH..."],
+        "side": ["................",
+                 ".....hhhhhh.....",
+                 "....hhhLLhhh....",
+                 "...hhhhhLhhhh...",
+                 "...hhhhhhhhhhh..",
+                 "...hhhhhhhHH....",
+                 "..hhhhhhH.......",
+                 "..hhhhhh........",
+                 "..hhhhhh........",
+                 "..hhhhh.........",
+                 "..hhhhh.........",
+                 "..hhhhh.........",
+                 "..HhhH..........",
+                 "...HH..........."],
     },
     "undercut": {  # Charly: short sides, flat on top, narrower
         "down": ["................",
@@ -349,6 +546,12 @@ HAIR["ponytail"] = {   # Ella: a ponytail swinging out behind
     "side": _overlay(HAIR["short"]["side"], ["..x.............", ".hhh............", "hhhH............",
                                              "hhH.............", "hH..............", "H..............."], 3),
 }
+HAIR["fringe"]["up"] = HAIR["short"]["up"]
+HAIR["straight"] = {   # Ella: sleek and straight, a middle part, worn down past the shoulders (shorter than Lillian's)
+    "down": HAIR["longpart"]["down"][:11] + ["..HHH......HHH.."],
+    "up": HAIR["longpart"]["up"][:11] + ["...HHHHHHHHHH..."],
+    "side": HAIR["longpart"]["side"][:11] + ["..HHHH.........."],
+}
 HAIR["pigtails"] = {   # Alyssa: two bunches with ties
     "down": _overlay(HAIR["short"]["down"], ["..x..........x..", ".hhh........hhh.", ".hhhH......Hhhh.",
                                              "..hH........Hh..", "..H..........H.."], 5),
@@ -443,6 +646,13 @@ HATS = {
 HATS["santa"]["up"] = HATS["santa"]["down"]
 
 
+def frame_role(extras):
+    """Which palette role draws metal frames: the extra colour (13) if nothing else uses it, otherwise the hair
+    light (8), which suits grey frames (Billy: his extra colour is the flannel shirt)."""
+    busy = {"vest", "windbreaker", "open_jacket"} | set(HATS)
+    return "L" if busy & set(extras) else "x"
+
+
 def draw_head(m, entry, view, dy=0, eyes="open"):
     name, skin, hair, style, coat, pants, accent, extras = entry
     base = {"down": HEAD_DOWN, "up": HEAD_UP, "side": HEAD_SIDE}[view]
@@ -461,12 +671,31 @@ def draw_head(m, entry, view, dy=0, eyes="open"):
             m.set(8, 8 + dy, "o")
     hats = [e for e in extras if e in HATS]
     m.paint(HAIR[style][view], dy=dy)
-    if "glasses" in extras or "thin_glasses" in extras:
+    if any(e.startswith("frames:") for e in extras):
+        # Thin metal frames: a little round lens round each eye (rim above, below and either side), the lenses
+        # meeting at the bridge; the arm runs back to the ear over skin only.
+        g = frame_role(extras)
+        if view == "down":
+            for x0 in (5, 8):
+                m.set(x0, 6 + dy, g)
+                m.set(x0, 7 + dy, g)
+                m.set(x0 + 2, 6 + dy, g)
+                m.set(x0 + 2, 7 + dy, g)
+                m.set(x0 + 1, 5 + dy, g)
+                m.set(x0 + 1, 8 + dy, g)
+        elif view == "side":
+            for x, y in ((9, 6), (9, 7), (11, 6), (11, 7), (10, 5), (10, 8)):
+                m.set(x, y + dy, g)
+            for x in range(8, 4, -1):
+                if m.get(x, 6 + dy) != "s":
+                    break
+                m.set(x, 6 + dy, g)
+    elif "glasses" in extras or "thin_glasses" in extras:
         thin = "thin_glasses" in extras
         if view == "down":
             # The frame runs across at eye level (arms, eyes, bridge), with a white glint on each lens.
             m.paint(["................"] * 6 + ["....owoooowo...."], dy=dy)
-            if not thin:   # Lillian's frames are thicker: the lenses' outer edges too
+            if not thin:   # thicker frames: the lenses' outer edges too
                 m.paint(["................"] * 7 + [".....o....o....."], dy=dy)
         elif view == "side":
             m.paint(["................"] * 6 + ["......ooooo.o..."], dy=dy)
@@ -546,13 +775,46 @@ def special_marks(m, entry, view, dy=0):
     """Adam's gold badge, Charly's t-shirt, collars instead of scarves."""
     name, skin, hair, style, coat, pants, accent, extras = entry
     if "windbreaker" in extras:
+        badge = "x" if "patch" in extras else "c"
         if view == "down":
-            m.paint(["....CaaaaaaC....", "....ccccCcxC....", "....ccccCccC...."], y0=10, dy=dy)
+            m.paint(["....CaaaaaaC....", "....ccccCc" + badge + "C....", "....ccccCccC...."], y0=10, dy=dy)
         elif view == "up":
             m.paint(["....CaaaaaaC....", "....CCcccccc....", "....CCcccccc...."], y0=10, dy=dy)
         else:
             m.paint([".....aaaa.......", "....cccccccc....", "....cccccccc...."], y0=10, dy=dy)
-            m.set(9, 11 + dy, "x")
+            m.set(9, 11 + dy, badge)
+        if "puffer" in extras:           # Bo: charcoal shoulders over the quilted coat
+            m.paint(["....xxxxxxxx...."], y0=11, dy=dy)
+            if view == "down":
+                m.set(8, 12 + dy, "C")
+    elif "vest" in extras:               # Billy: vest shoulders, the shirt down the middle, pocket flaps
+        if view == "down":
+            m.paint(["....aaxxxxaa....", "....CcxxxxcC....", "....cCxxxxCc...."], y0=10, dy=dy)
+        elif view == "up":
+            m.paint(["....aaxxxxaa....", "....CCcccccc....", "....CCcCCccc...."], y0=10, dy=dy)
+        else:
+            m.paint(["....aaax........", "....cccccccx....", ".....cccccCx...."], y0=10, dy=dy)
+    elif opt_pattern(extras):            # a Christmas jumper: knitted check band in the pattern colour
+        if view == "down":                # no scarf knot: plain knit body, the neckline as the collar
+            m.paint(["....CaaaaaaC....", "....ccccccCC....", "....ccccccCC...."], y0=10, dy=dy)
+        elif view == "up":
+            m.paint(["....CaaaaaaC...."], y0=10, dy=dy)
+        else:
+            m.paint([".....aaaa......."], y0=10, dy=dy)
+            for x, y in ((4, 11), (5, 11), (4, 12)):    # no scarf tail behind
+                m.set(x, y + dy, ".")
+        P = "w" if opt_pattern(extras).lower() == "#f8f8f8" else "x"
+        for y in (11, 12):
+            for x in range(4, 12):
+                if m.get(x, y + dy) == "c" and (x + y) % 2 == 0:
+                    m.set(x, y + dy, P)
+    elif "knit_scarf" in extras:         # Cherry's handmade scarf: both ends hang down, white stripes at the ends
+        if view == "down":
+            m.paint(["....aAaAaAaA....", "....cacccacC....", "....cwccCwCC...."], y0=10, dy=dy)
+        elif view == "up":
+            m.paint(["....AaAaAaAa....", "....CCcaaccc....", "....CCcwwccc...."], y0=10, dy=dy)
+        else:
+            m.set(4, 12 + dy, "w")
     elif "open_jacket" in extras:
         if view == "down":
             m.paint(["....AaaaaaaA....", "....cCxxxxCC....", "....cCxxxxCC...."], y0=10, dy=dy)
@@ -560,6 +822,23 @@ def special_marks(m, entry, view, dy=0):
             m.paint(["....aaaaaaaa....", "....CCaaaacc....", "....CCccAccc...."], y0=10, dy=dy)
         else:
             m.paint(["....aaaa........", "....aacccccx....", ".....ccccccx...."], y0=10, dy=dy)
+
+
+def opt_pattern(extras):
+    for e in extras:
+        if e.startswith("sweater:"):
+            return e.split(":")[1]
+    return None
+
+
+def vest_sleeves(m, entry):
+    """A vest has no sleeves: arm pixels outside the body (x<4 or x>11) show the shirt instead of the coat."""
+    if "vest" not in entry[7]:
+        return
+    for y in range(16):
+        for x in list(range(0, 4)) + list(range(12, 16)):
+            if m.get(x, y) in ("c", "C"):
+                m.set(x, y, "x")
 
 
 # ----------------------------------------------------------------------------- frames
@@ -641,6 +920,8 @@ def frame(entry, kind):
         special_marks(m, entry, "down")
         draw_head(m, entry, "down", 0, eyes="closed")
         m.paint(["..s..........s..", "..c..........C..", "..c..........C..", "...c........C..."], y0=7)
+    if not kind.startswith("side"):
+        vest_sleeves(m, entry)
     m.outline()
     return m
 
@@ -650,6 +931,7 @@ def frame_raw(entry, kind, eyes="open"):
     body_down(m, 0, 0)
     special_marks(m, entry, "down")
     draw_head(m, entry, "down", 0)
+    vest_sleeves(m, entry)
     if eyes == "closed_flat":
         # Eyes shut: one dark pixel each, lower down (reads as a closed line once lying).
         for x in (6, 9):

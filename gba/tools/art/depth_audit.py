@@ -194,6 +194,26 @@ def audit(m):
             problems.append({"label": f"present {x},{y}", "cx": cx, "feet": feet, "behind": wb < wf,
                              "wrong": min(wf, wb), "objects": sorted(m.name(o) for o in owners),
                              "who": ["present"], "what": "present"})
+    # The pile under the tree (living town, decision 0039: world_fx 37 + i at TREE_PRESENT_SLOTS[i], between the two
+    # layers): no box may touch the top layer (Adam: boxes peeking between the lowest branch tips looked drawn over the
+    # tree), a guide (Adam's or Charly's standing, walking or cheering frames at their spots) or a walkable cell other
+    # than the guides' spots (a box's edge may reach into those cells, beside the guide, never under them).
+    guide_mask = set()
+    for c in ("adam", "charly"):
+        guide_mask |= sprite_masks(os.path.join(ROOT, "graphics", "characters", f"chr_{c}.bmp"), 32, range(12),
+                                   flip_too=True)
+    guide_px = {(gx * CELL + dx, (gy + 1) * CELL - 32 + dy) for gx, gy in mw.GUIDE_SPOTS for dx, dy in guide_mask}
+    for i, (cx, cy) in enumerate(mw.TREE_PRESENT_SLOTS):
+        for dx, dy in sprite_masks(fx, 16, (37 + i,)):
+            x, y = cx - 8 + dx, cy - 8 + dy
+            what = ("the top layer" if m.top.px[y * W + x] is not None else "a guide" if (x, y) in guide_px else
+                    "a walkable cell" if enterable(m.g, x // CELL, y // CELL) and
+                    (x // CELL, y // CELL) not in mw.GUIDE_SPOTS else None)
+            if what:
+                problems.append({"label": f"tree pile present {i} at {x},{y}", "cx": cx, "feet": cy + 8,
+                                 "behind": True, "wrong": 1, "objects": [what], "who": ["present"],
+                                 "what": "tree pile"})
+                break
     # The horse and the reindeer are always in front of the top layer (world_map.cpp: sort_sprite(.., false)).
     animals = (("horse", "world_horse.bmp", mw.HORSE[0], mw.HORSE[1] + 16),
                ("reindeer_a", "world_reindeer.bmp", 161, 68 + 16), ("reindeer_b", "world_reindeer.bmp", 174, 82 + 16))

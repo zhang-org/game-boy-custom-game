@@ -6,10 +6,11 @@
 // the Miyoo's A button stays lit for as long as the little rider holds it: a tap for a small fence, a long hold for
 // a tall one.
 //
-// Wording: decisions 0018 and 0025 (Jingle Flap and Ping Pong are the model): 1-2 word headers, "Tap A  small
-// fence" rows, one short tip, plain words (no show jumping terms). TEXT IN SYNC: these pages are the rules. When a
-// rule changes (the knocks, the hold), change the page here too, and the hint line / results in horse_arena.cpp or
-// horse_xc.cpp.
+// Wording: decisions 0018, 0025 and 0032 (Jingle Flap and Ping Pong are the model): 1-2 word headers, "Tap A  small
+// fence" rows, one short tip, plain words (no show jumping terms). One page per kind of obstacle (fences, rings, the
+// garland); both modes have the same obstacles, so the pages are the same but for the last one. TEXT IN SYNC: these
+// pages are the rules. When a rule changes (the knocks, the hold, the duck), change the page here too, and the hint
+// line / banners in horse_jumps.cpp and the results in horse_arena.cpp or horse_xc.cpp.
 #include "horse_howto.h"
 
 #include "bn_math.h"
@@ -18,9 +19,10 @@
 #include "bn_sprite_items_horse_fences.h"
 #include "bn_sprite_items_horse_horse.h"
 #include "bn_sprite_items_horse_notes.h"
-#include "bn_sprite_items_horse_obstacles.h"
 #include "bn_sprite_items_horse_pins.h"
-#include "bn_sprite_items_horse_xc.h"
+#include "bn_sprite_items_horse_rings.h"
+
+#include "horse_jumps.h"
 
 #include "sb_characters.h"
 #include "sb_core.h"
@@ -33,14 +35,17 @@ namespace sb::horse
         constexpr sb::controls_label JUMP_LABELS[] = {
             { sb::KEY_A, "Tap A", "small fence" }, { sb::KEY_A, "Hold A", "tall fence" },
         };
+        constexpr sb::controls_label RING_LABELS[] = {
+            { sb::KEY_A, "Tap A", "low ring" }, { sb::KEY_A, "Hold A", "high ring" },
+        };
+        constexpr sb::controls_label DUCK_LABELS[] = {
+            { sb::KEY_B, "Hold B", "duck" }, { 0, "", "under garlands" },
+        };
         constexpr sb::controls_label KNOCK_LABELS[] = {
-            { 0, "Too low", "pole down" }, { 0, "Too high", "fine!" },
+            { 0, "Too low", "knocked" }, { 0, "Too high", "fine, but" }, { 0, "", "rings: knocked" },
         };
         constexpr sb::controls_label PAUSE_LABELS[] = {
-            { sb::KEY_START, "Start", "Pause" }, { 0, "", "How to play" },
-        };
-        constexpr sb::controls_label XC_JUMP_LABELS[] = {
-            { sb::KEY_A, "Tap A", "log" }, { sb::KEY_A, "Hold A", "tall fence" },
+            { sb::KEY_START, "Start", "Pause" }, { 0, "", "Change level" }, { 0, "", "How to play" },
         };
         constexpr sb::controls_label OUT_LABELS[] = {
             { 0, "3", "knocked: out" }, { sb::KEY_START, "Start", "Pause" },
@@ -48,32 +53,39 @@ namespace sb::horse
 
         constexpr sb::controls_page COURSE_PAGES[] = {
             { "Jump", JUMP_LABELS, "Jump higher over the tall fences!", sb::KEY_A },
-            { "Knocked", KNOCK_LABELS, "Knock as few poles as you can.", sb::KEY_A },
+            { "Rings", RING_LABELS, "Jump through the middle!", sb::KEY_A },
+            { "Duck", DUCK_LABELS, "Hold B until you're past it.", sb::KEY_B },
+            { "Knocked", KNOCK_LABELS, "Knock as few as you can.", sb::KEY_A },
             { "Pause", PAUSE_LABELS, "Easy: a pin shows where to jump.", sb::KEY_START },
         };
 
         constexpr sb::controls_page CROSS_COUNTRY_PAGES[] = {
-            { "Jump", XC_JUMP_LABELS, "Rails and walls are tall fences.", sb::KEY_A },
+            { "Jump", JUMP_LABELS, "Jump higher over the tall fences!", sb::KEY_A },
+            { "Rings", RING_LABELS, "Jump through the middle!", sb::KEY_A },
+            { "Duck", DUCK_LABELS, "Hold B until you're past it.", sb::KEY_B },
             { "Knocks", OUT_LABELS, "Jumps in a row score more.", sb::KEY_START },
         };
 
         // What each page acts out.
         enum act
         {
-            ACT_JUMP, ACT_JUMP_XC, ACT_KNOCKED, ACT_PAUSE, ACT_OUT
+            ACT_JUMP, ACT_RINGS, ACT_DUCK, ACT_KNOCKED, ACT_PAUSE, ACT_OUT
         };
 
-        constexpr int COURSE_ACTS[] = { ACT_JUMP, ACT_KNOCKED, ACT_PAUSE };
-        constexpr int CROSS_COUNTRY_ACTS[] = { ACT_JUMP_XC, ACT_OUT };
+        constexpr int COURSE_ACTS[] = { ACT_JUMP, ACT_RINGS, ACT_DUCK, ACT_KNOCKED, ACT_PAUSE };
+        constexpr int CROSS_COUNTRY_ACTS[] = { ACT_JUMP, ACT_RINGS, ACT_DUCK, ACT_OUT };
 
-        // horse_fences elements (as horse_arena.cpp: 3 frames each, standing / falling / down).
+        // horse_fences elements (horse_jumps.h: 3 frames each, standing / falling / down).
         enum element
         {
-            E_SMALL_RED = 0, E_SMALL_BLUE = 1, E_TALL_BLUE = 2, E_TALL_RED = 3, E_WALL = 4
+            E_SMALL_RED = K_SMALL_RED, E_SMALL_BLUE = K_SMALL_BLUE, E_TALL_BLUE = K_TALL_BLUE,
+            E_TALL_RED = K_TALL_RED, E_WALL = K_WALL, E_GARLAND = K_GARLAND
         };
 
-        constexpr int TALL_TOP = 25;                // a tall fence's top pole (horse_arena.cpp: TYPES)
-        constexpr int LOG_TOP = 14;                 // the log's (horse_xc.cpp: KINDS)
+        constexpr int SMALL_TOP = 15;               // a small fence's top pole (horse_jumps.cpp: TYPES)
+        constexpr int TALL_TOP = 25;                // a tall fence's
+        constexpr int RING_LOW_UP = 40;             // the rings' middles (horse_jumps.cpp)
+        constexpr int RING_HIGH_UP = 58;
 
         // ---- The little scene
         constexpr bn::fixed SCALE = 0.75;
@@ -83,7 +95,6 @@ namespace sb::horse
         constexpr int RIDER_DX = -2;                // as in horse_ride.cpp
         constexpr int RIDER_DY = -21;
         constexpr int FENCE_UP = 23;                // a 32x64 show jumping fence's middle above the ground
-        constexpr int XC_UP = 15;                   // a 32x32 cross-country log's, or the 16x32 post and rails'
         constexpr int NOTE_X = 70;                  // the short value (1): right-aligned here, at the top
         constexpr int NOTE_Y = 8;                   // ... clear of the rider's head (at most ~8 characters)
         constexpr int CAUSE_Y = 50;                 // what happened (Knocked!): centred under the hooves
@@ -136,10 +147,7 @@ namespace sb::horse
         _horse->set_bg_priority(2);
         _horse->set_z_order(Z_HORSE);
         _horse->set_affine_mat(*_mat);
-        _rider = sb::character_sprite(sb::player_character()).create_sprite(0, 0, sb::FRAME_SIDE_SIT);
-        _rider->set_bg_priority(2);
-        _rider->set_z_order(Z_RIDER);
-        _rider->set_affine_mat(*_mat);
+        _rider.emplace(2, Z_RIDER, SCALE);
         _act = -1;
         _loop = -1;
     }
@@ -183,10 +191,13 @@ namespace sb::horse
         switch(a)
         {
         case ACT_JUMP:
-            state = act_jump(t, false);
+            state = act_jump(t);
             break;
-        case ACT_JUMP_XC:
-            state = act_jump(t, true);
+        case ACT_RINGS:
+            state = act_rings(t);
+            break;
+        case ACT_DUCK:
+            state = act_duck(t);
             break;
         case ACT_KNOCKED:
             state = act_knocked(t);
@@ -233,6 +244,7 @@ namespace sb::horse
         _anim = 0;
         _air = false;
         _holding = false;
+        _duck = false;
         _hold_t = 0;
         _held = -1;
         _hold_for = 0;
@@ -328,6 +340,11 @@ namespace sb::horse
             }
         }
 
+        if(_air)
+        {
+            _duck = false;
+        }
+
         if(_pose > 0)
         {
             _frame = HF_DUCK;
@@ -355,23 +372,37 @@ namespace sb::horse
         return landed;
     }
 
-    void howto::add_prop(const bn::sprite_item& item, int frame, int x, int up, bool scaled)
+    void howto::add_prop(const bn::sprite_item& item, int frame, int x, int up, bool scaled, int z)
     {
         bn::sprite_ptr sprite = item.create_sprite(0, 0, frame);
         sprite.set_bg_priority(2);
-        sprite.set_z_order(scaled ? Z_PROP : Z_OVERLAY);
+        sprite.set_z_order(z >= 0 ? z : scaled ? Z_PROP : Z_OVERLAY);
 
         if(scaled)
         {
             sprite.set_affine_mat(*_mat);
         }
 
-        _props.push_back({ bn::move(sprite), x, up, scaled });
+        _props.push_back({ bn::move(sprite), x, up, scaled, false });
     }
 
     void howto::add_fence(int element, int x)
     {
         add_prop(bn::sprite_items::horse_fences, element * 3, x, FENCE_UP);
+    }
+
+    void howto::add_ring(bool high, int x)
+    {
+        int up = high ? RING_HIGH_UP : RING_LOW_UP;
+        add_prop(bn::sprite_items::horse_rings, 0, x, up);
+        add_prop(bn::sprite_items::horse_rings, 1, x, up, true, 0);    // the near half: in front of the rider
+    }
+
+    void howto::knock_ring(int index)
+    {
+        _props[index].sprite.set_tiles(bn::sprite_items::horse_rings.tiles_item(), 2);
+        _props[index].up = FENCE_UP;
+        _props[index + 1].hidden = true;
     }
 
     // What happened, on the ground strip under the hooves: the whole screen's width (up to ~68 px of text), so it
@@ -419,7 +450,7 @@ namespace sb::horse
         bn::fixed horse_ly = ground_ly - (15 + _h) * SCALE;
         _horse->set_tiles(bn::sprite_items::horse_horse.tiles_item(), _frame);
         _horse->set_position(bx(HORSE_LX), by(horse_ly));
-        _rider->set_position(bx(HORSE_LX + RIDER_DX * SCALE), by(horse_ly + (RIDER_DY + FRAME_BOB[_frame]) * SCALE));
+        _rider->place(bx(HORSE_LX + RIDER_DX * SCALE), by(horse_ly + (RIDER_DY + FRAME_BOB[_frame]) * SCALE), _duck);
 
         for(prop& p : _props)
         {
@@ -430,15 +461,14 @@ namespace sb::horse
 
             bn::fixed lx = HORSE_LX + (p.x - _d) * SCALE;
             p.sprite.set_position(bx(lx), by(ground_ly - p.up * SCALE));
-            p.sprite.set_visible(lx > -40 && lx < 112);
+            p.sprite.set_visible(lx > -40 && lx < 112 && ! p.hidden);
         }
 
     }
 
     // ------------------------------------------------------------------------------------------- the acts
-    // Jump: a tap over a small fence, then a long hold (A stays lit) over a tall one. The arena: a small red fence,
-    // then a tall blue one. Cross-country: a log (a tap), then a post and rails.
-    sb::controls_state howto::act_jump(int t, bool cross_country)
+    // Jump: a tap over a small red fence, then a long hold (A stays lit) over a tall blue one.
+    sb::controls_state howto::act_jump(int t)
     {
         constexpr int PERIOD = 190;
         constexpr int FIRST = 110, SECOND = 330;
@@ -447,18 +477,8 @@ namespace sb::horse
         if(_loop != t / PERIOD)
         {
             build(t / PERIOD);
-
-            if(cross_country)
-            {
-                add_prop(bn::sprite_items::horse_xc, 0, FIRST, XC_UP);
-                add_prop(bn::sprite_items::horse_obstacles, 1, SECOND, XC_UP);
-            }
-            else
-            {
-                add_fence(E_SMALL_RED, FIRST);
-                add_fence(E_TALL_BLUE, SECOND);
-            }
-
+            add_fence(E_SMALL_RED, FIRST);
+            add_fence(E_TALL_BLUE, SECOND);
             plan(FIRST, TAP);
             plan(SECOND, LONG);
         }
@@ -467,33 +487,104 @@ namespace sb::horse
         return state;
     }
 
-    // Knocked: every other loop, a tap at a tall fence (too low: the pole comes down, "Too low!"), then a long hold
-    // over a small fence (too high: fine, it just flies over, "Fine!"). Both captions sit at the top right, clear of
-    // the rider's head: on the ground strip they ran over the hooves and the falling pole.
+    // Rings: a tap through a low ring, then a long hold through a high one.
+    sb::controls_state howto::act_rings(int t)
+    {
+        constexpr int PERIOD = 190;
+        constexpr int FIRST = 110, SECOND = 330;
+        sb::controls_state state;
+
+        if(_loop != t / PERIOD)
+        {
+            build(t / PERIOD);
+            add_ring(false, FIRST);
+            add_ring(true, SECOND);
+            plan(FIRST, TAP);
+            plan(SECOND, LONG);
+        }
+
+        drive(state);
+        return state;
+    }
+
+    // Duck: B (lit) from just before the garland until the rider is past it.
+    sb::controls_state howto::act_duck(int t)
+    {
+        constexpr int PERIOD = 150;
+        constexpr int X = 120;
+        sb::controls_state state;
+
+        if(_loop != t / PERIOD)
+        {
+            build(t / PERIOD);
+            add_fence(E_GARLAND, X);
+        }
+
+        int d = _d.integer();
+        _duck = d >= X - 24 && d <= X + 18;
+
+        if(_duck)
+        {
+            state.pressed |= sb::KEY_B;
+        }
+
+        drive(state);
+        return state;
+    }
+
+    // Knocked, in turn: a tap at a tall fence (too low: the pole comes down, "Too low!"), a long hold over a small
+    // fence (too high: fine, it just flies over, "Fine!"), then a long hold at a low ring (too high: the ring comes
+    // down, "Too high!"). The captions sit at the top right, clear of the rider's head.
     sb::controls_state howto::act_knocked(int t)
     {
         constexpr int PERIOD = 150;
         constexpr int X = 130;
         int loop = t / PERIOD;
         int k = t % PERIOD;
-        bool too_big = loop % 2 == 1;
+        int which = loop % 3;
         sb::controls_state state;
 
         if(_loop != loop)
         {
             build(loop);
-            add_fence(too_big ? E_SMALL_BLUE : E_TALL_RED, X);
-            plan(X, too_big ? LONG : TAP);
+
+            if(which == 2)
+            {
+                add_ring(false, X);
+            }
+            else
+            {
+                add_fence(which == 1 ? E_SMALL_BLUE : E_TALL_RED, X);
+            }
+
+            plan(X, which == 0 ? TAP : LONG);
         }
 
         bool landed = drive(state);
 
-        if(too_big)
+        if(which == 1)
         {
             if(landed && ! _done[0])
             {
                 _done[0] = true;
                 note2("Fine!", sb::text_color::WHITE);
+            }
+
+            return state;
+        }
+
+        if(which == 2)
+        {
+            if(! _done[0] && _d.integer() >= X)
+            {
+                _done[0] = true;
+
+                if(_h.integer() > obstacle_info(K_RING_LOW).top)
+                {
+                    knock_ring(0);
+                    _pose = KNOCKED_POSE;
+                    note2("Too high!", sb::text_color::RED);
+                }
             }
 
             return state;
@@ -551,12 +642,12 @@ namespace sb::horse
         return state;
     }
 
-    // Cross-country: a late tap clips the log (knocked); the horseshoes at the top go dim, three and you're out.
-    // Then Start pauses.
+    // Cross-country: a late tap clips a small fence (knocked); the horseshoes at the top go dim, three and you're
+    // out. Then Start pauses.
     sb::controls_state howto::act_out(int t)
     {
         constexpr int PERIOD = 150;
-        constexpr int LOG = 110;
+        constexpr int FENCE = 110;
         int loop = t / PERIOD;
         int k = t % PERIOD;
         int knock = loop % 3;
@@ -565,8 +656,8 @@ namespace sb::horse
         if(_loop != loop)
         {
             build(loop);
-            add_prop(bn::sprite_items::horse_xc, 0, LOG, XC_UP);
-            plan(LOG + 22, TAP);        // too late
+            add_fence(E_SMALL_RED, FENCE);
+            plan(FENCE + 22, TAP);      // too late
 
             for(int i = 0; i < 3; ++i)
             {
@@ -585,13 +676,18 @@ namespace sb::horse
 
         drive(state);
 
-        if(! _done[0] && bn::abs(_d.integer() - LOG) < HORSE_HALF + 11 && _h < LOG_TOP - HIT_TOLERANCE)
+        if(! _done[0] && bn::abs(_d.integer() - FENCE) < HORSE_HALF + 6 && _h < SMALL_TOP - HIT_TOLERANCE)
         {
             _done[0] = true;
-            _props[0].sprite.set_tiles(bn::sprite_items::horse_xc.tiles_item(), 1);
+            _mark = k;
+            _props[0].sprite.set_tiles(bn::sprite_items::horse_fences.tiles_item(), E_SMALL_RED * 3 + 1);
             _shoes[knock].set_tiles(bn::sprite_items::horse_notes.tiles_item(), 1);
             _pose = KNOCKED_POSE;
             note(knock == 2 ? "Out!" : "Knocked!", sb::text_color::RED);
+        }
+        else if(_done[0] && k == _mark + 10)
+        {
+            _props[0].sprite.set_tiles(bn::sprite_items::horse_fences.tiles_item(), E_SMALL_RED * 3 + 2);
         }
 
         return state;

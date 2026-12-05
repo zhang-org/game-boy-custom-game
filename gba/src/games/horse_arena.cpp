@@ -1,4 +1,4 @@
-// Show Jumping's main mode: a round in the show jumping arena (see horse_arena.h and decision 0025).
+// Show Jumping's main mode: a round in the show jumping arena (see horse_arena.h and decisions 0025 and 0032).
 //
 // Adam's stage 4 note: "There are fences, you jump over them, and you have to jump higher over the higher ones."
 // So there are two kinds of fence, small and tall, both with striped poles in cups on white wing standards
@@ -7,6 +7,11 @@
 //   * tall fence    tall poles, blue or red, or the painted brick wall (the tallest). Hold A.
 // A jump that's too small (or too early, or too late) knocks a pole down: the pole falls and "Knocked" counts it.
 // A jump that's too big is always fine. No fence numbers, no doubles, no refusals, no time, no faults.
+// After Preview 4 Adam asked for "a few more simple things" (decision 0032), so a course also has:
+//   * garland       hangs over the track: hold B to duck under it.
+//   * low ring      a wreath on a ribbon: jump through it with a tap (a hold goes over the top).
+//   * high ring     the same, higher: hold A.
+// A miss knocks them down too, and "Knocked" counts them the same. The obstacles live in horse_jumps.cpp.
 //
 // The horse gallops on its own. Easy, Medium and Hard differ by speed and by how many tall fences there are. Easy is
 // the only course with helpers (the "Small fence: tap A" line and the takeoff pin), as Adam asked after his
@@ -28,7 +33,6 @@
 
 #include "bn_music_items.h"
 #include "bn_sound_items.h"
-#include "bn_sprite_items_horse_fences.h"
 #include "bn_sprite_items_horse_finish.h"
 #include "bn_sprite_items_horse_strip.h"
 
@@ -44,34 +48,6 @@ namespace sb::horse
 {
     namespace
     {
-        // ---- The fences
-        enum kind
-        {
-            F_SMALL_RED, F_SMALL_BLUE, F_TALL_BLUE, F_TALL_RED, F_WALL, F_COUNT
-        };
-
-        // horse_fences elements (tools/art/make_horse.py: FENCE_ELEMENTS, in the same order as `kind`), 3 frames
-        // each: standing, falling, down.
-        constexpr int FENCE_Y = GROUND_Y - 23;      // the 32x64 fence frames: the ground under the middle on row 55
-        constexpr int FALL_FRAMES = 10;             // a knocked pole shows its falling frame this long
-
-        struct fence_type
-        {
-            bool tall;                  // the hint line (Easy): "Tall fence: hold A" or "Small fence: tap A"
-            short half;                 // the top pole: half width ...
-            short height;               // ... and height (px above the ground)
-            int hold;                   // how long to hold A (frames): the takeoff pin and the bots use it
-        };
-
-        constexpr int TAP = 3;
-        constexpr int HOLD = HOLD_MAX;
-
-        constexpr fence_type TYPES[F_COUNT] = {
-            { false, 6, 15, TAP }, { false, 6, 15, TAP },       // small: red, blue
-            { true, 6, 25, HOLD }, { true, 6, 25, HOLD },       // tall: blue, red
-            { true, 9, 29, HOLD },                              // the wall (tallest and a little wider)
-        };
-
         // ---- The courses
         struct course_fence
         {
@@ -79,23 +55,25 @@ namespace sb::horse
             char kind;
         };
 
-        constexpr char S1 = F_SMALL_RED, S2 = F_SMALL_BLUE, T1 = F_TALL_BLUE, T2 = F_TALL_RED, W = F_WALL;
+        constexpr char S1 = K_SMALL_RED, S2 = K_SMALL_BLUE, T1 = K_TALL_BLUE, T2 = K_TALL_RED, W = K_WALL;
+        constexpr char G = K_GARLAND, RL = K_RING_LOW, RH = K_RING_HIGH;
 
-        // Easy: 8 fences, 2 tall, roomy.
+        // Easy: 10, mostly fences (2 tall), one low ring and one garland, roomy.
         constexpr course_fence EASY_COURSE[] = {
-            { 320, S1 }, { 300, S2 }, { 300, T1 }, { 300, S1 }, { 300, S2 }, { 300, T2 }, { 300, S1 }, { 300, S2 },
+            { 320, S1 }, { 300, S2 }, { 300, T1 }, { 300, S1 }, { 300, RL }, { 300, S2 }, { 300, G }, { 300, T2 },
+            { 300, S1 }, { 300, S2 },
         };
 
-        // Medium: 10 fences, 4 tall (two of them walls), a little closer and faster.
+        // Medium: 12, 4 tall (two walls), both rings and two garlands, a little closer and faster.
         constexpr course_fence MEDIUM_COURSE[] = {
-            { 320, S1 }, { 270, T1 }, { 270, S2 }, { 270, S1 }, { 280, W }, { 270, S2 }, { 270, T2 }, { 270, S1 },
-            { 280, W }, { 270, S2 },
+            { 320, S1 }, { 270, T1 }, { 270, RL }, { 270, S2 }, { 270, G }, { 280, W }, { 270, S1 }, { 270, RH },
+            { 270, T2 }, { 270, G }, { 270, S2 }, { 280, W },
         };
 
-        // Hard: 12 fences, 8 tall (four of them walls), closer and faster again.
+        // Hard: 14, mixed: 6 tall (four walls), five rings, two garlands, closer and faster again.
         constexpr course_fence HARD_COURSE[] = {
-            { 320, T1 }, { 250, S1 }, { 260, W }, { 250, T2 }, { 250, S2 }, { 260, W }, { 250, T1 }, { 260, W },
-            { 250, S1 }, { 250, T2 }, { 260, W }, { 250, S2 },
+            { 320, T1 }, { 250, RL }, { 260, W }, { 250, G }, { 250, RH }, { 250, S1 }, { 260, W }, { 250, RH },
+            { 250, G }, { 260, W }, { 250, RL }, { 250, T2 }, { 250, RH }, { 260, W },
         };
 
         struct course_def
@@ -106,7 +84,7 @@ namespace sb::horse
         };
 
         constexpr course_def COURSES[3] = {
-            { EASY_COURSE, 8, 2.3 }, { MEDIUM_COURSE, 10, 2.5 }, { HARD_COURSE, 12, 2.7 },
+            { EASY_COURSE, 10, 2.3 }, { MEDIUM_COURSE, 12, 2.5 }, { HARD_COURSE, 14, 2.7 },
         };
 
         constexpr const char* LEVEL_NAMES[] = { "Easy", "Medium", "Hard" };
@@ -130,10 +108,11 @@ namespace sb::horse
         }
 
         // A short name for the dev log (unused in the gift ROM): the fence's place in the course (1, 2 ...) and its kind.
-        [[maybe_unused]] bn::string<12> fence_name(int index, int k)
+        [[maybe_unused]] bn::string<16> fence_name(int index, int k)
         {
-            bn::string<12> text(sb::to_text(index + 1));
-            text.append(k == F_WALL ? "-wall" : TYPES[k].tall ? "-tall" : "-small");
+            bn::string<16> text(sb::to_text(index + 1));
+            text.append("-");
+            text.append(obstacle_info(k).log_name);
             return text;
         }
     }
@@ -168,6 +147,8 @@ namespace sb::horse
 #ifdef HORSE_AUTOPILOT
         _auto_for = -1;
         _auto_held = -1;
+        _auto_duck = 0;
+        _auto_unduck = 0;
 #endif
 
         // Lay out the whole course (at most MAX_FENCES fences).
@@ -179,9 +160,7 @@ namespace sb::horse
         for(int i = 0; i < c.count; ++i)
         {
             x += c.fences[i].gap;
-            _fences.push_back(fence());
-            _fences.back().x = x;
-            _fences.back().kind = c.fences[i].kind;
+            _fences.push_back(obstacle(x, c.fences[i].kind));
         }
 
         _finish_x = x + FINISH_AFTER_PX;
@@ -197,16 +176,6 @@ namespace sb::horse
         update_hud();
         draw();
         set_hud_visible(false);         // shown when the countdown starts (not over the intro and menus)
-    }
-
-    // The fence in its state: the knocked pole falling (for FALL_FRAMES), then down.
-    void arena::set_frame(fence& f)
-    {
-        if(f.sprite)
-        {
-            int state = f.knocked ? (f.falling > 0 ? 1 : 2) : 0;
-            f.sprite->set_tiles(bn::sprite_items::horse_fences.tiles_item(), f.kind * 3 + state);
-        }
     }
 
     void arena::set_hud_visible(bool visible)
@@ -312,15 +281,16 @@ namespace sb::horse
 
     bool arena::step()
     {
-        bool pressed = false, held = false;
+        bool pressed = false, held = false, duck = false;
 #ifdef HORSE_AUTOPILOT
-        autopilot(pressed, held);
+        autopilot(pressed, held, duck);
 #else
         pressed = bn::keypad::a_pressed();
         held = bn::keypad::a_held();
+        duck = bn::keypad::b_held();
 #endif
 
-        _ride.step(pressed, held);
+        _ride.step(pressed, held, duck);
 
         if(! _finished)
         {
@@ -336,17 +306,9 @@ namespace sb::horse
             --_coast;
         }
 
-        for(fence& f : _fences)
+        for(obstacle& f : _fences)
         {
-            if(f.falling > 0)
-            {
-                --f.falling;
-
-                if(f.falling == 0)
-                {
-                    set_frame(f);
-                }
-            }
+            f.update();
         }
 
         _banner.update();
@@ -356,8 +318,7 @@ namespace sb::horse
     }
 
     // ------------------------------------------------------------------------------------------- judging
-    // Hooves below the top pole while over it knock it down (once per fence). On the ground the horse runs straight
-    // into it: that knocks it too.
+    // Only the next obstacle is judged (horse_jumps.cpp: obstacle::judge()).
     void arena::judge()
     {
         if(_next >= _fences.size())
@@ -365,50 +326,40 @@ namespace sb::horse
             return;
         }
 
-        fence& f = _fences[_next];
-        const fence_type& type = TYPES[f.kind];
-        int pl = f.x - type.half;
-        int pr = f.x + type.half;
+        obstacle& f = _fences[_next];
 
-        if(! f.knocked && pl < _ride.front() && pr > _ride.back() && _ride.height() < type.height - HIT_TOLERANCE)
+        if(f.judge(_ride))
         {
             knock(f);
         }
 
-        if(_ride.back() > pr)
+        if(f.done())
         {
             pass(f);
         }
     }
 
-    void arena::knock(fence& f)
+    void arena::knock(obstacle& f)
     {
-        f.knocked = true;
-        f.falling = FALL_FRAMES;
-        set_frame(f);
         ++_knocked;
 
-        SB_EV("horse knock ", fence_name(&f - _fences.begin(), f.kind), " at ", _ride.frames());
-        _ride.add_puff(f.x);
+        SB_EV("horse knock ", fence_name(&f - _fences.begin(), f.kind()), f.why() == miss::TOO_HIGH ? " high" :
+              f.why() == miss::NO_DUCK ? " noduck" : " low", " at ", _ride.frames());
+        _ride.add_puff(f.x());
         _ride.knocked();
         sb::sfx(bn::sound_items::sfx_hurt);
-        _banner.show("Pole down!", sb::text_color::RED);
+        _banner.show(obstacle::knock_text(f.kind(), f.why()), sb::text_color::RED);
+        SB_SHOT("horse_knock");
     }
 
-    // The fence is behind you: the next one is up.
-    void arena::pass(fence& f)
+    // The obstacle is behind you: the next one is up.
+    void arena::pass(obstacle& f)
     {
-        if(f.done)
-        {
-            return;
-        }
-
-        f.done = true;
         _next = bn::max(_next, &f - _fences.begin() + 1);
-        SB_EV("horse pass ", fence_name(&f - _fences.begin(), f.kind), f.knocked ? " down" : " up", " at ",
+        SB_EV("horse pass ", fence_name(&f - _fences.begin(), f.kind()), f.knocked() ? " down" : " up", " at ",
               _ride.frames());
 
-        if(! f.knocked)
+        if(! f.knocked())
         {
             sb::sfx(bn::sound_items::sfx_point);
         }
@@ -436,18 +387,22 @@ namespace sb::horse
     }
 
     // ------------------------------------------------------------------------------------------- autopilot
-    // Where to take off for the fence's own hold (the pin on Easy): the top of the jump over its middle.
-    int arena::takeoff_for(const fence& f) const
+    // Where to take off for the obstacle's own hold (the pin on Easy): the top of the jump over its middle. -1 for a
+    // garland (nothing to jump).
+    int arena::takeoff_for(const obstacle& f) const
     {
-        return f.x - jump_path(TYPES[f.kind].hold, _ride.pace()).to_apex;
+        int lead = takeoff_lead(f.kind(), _ride.pace());
+        return lead < 0 ? -1 : f.x() - lead;
     }
 
-    void arena::autopilot(bool& pressed, bool& held)
+    void arena::autopilot(bool& pressed, bool& held, bool& duck)
     {
 #ifdef HORSE_AUTOPILOT
         // Test builds only. HORSE_AUTOPILOT = 1 (strong), 2 (average) or 3 (weak): how far off the takeoff
-        // (in frames) and the hold (in frames) can be, at random for each fence. The average one misreads 10 % of
-        // the fences (it holds A as long as for another kind), the weak one 30 %, and it tends to let go too soon.
+        // (in frames) and the hold (in frames) can be, at random for each obstacle. The average one misreads 10 % of
+        // them (it does what another kind wants: another hold, or a duck), the weak one 30 %, and it tends to let go
+        // too soon. A garland: it ducks from about 8 frames before it's under it to about 8 frames after, give or take
+        // its timing (decision 0032: people hold the duck early).
         if(_auto_held >= 0)
         {
             held = _auto_held < _auto_hold;
@@ -466,27 +421,38 @@ namespace sb::horse
             return;
         }
 
-        const fence& f = _fences[_next];
+        const obstacle& f = _fences[_next];
         int skill = HORSE_AUTOPILOT;
+        int timing = skill <= 1 ? 2 : skill == 2 ? 4 : 6;
 
         if(_auto_for != _next)
         {
             _auto_for = _next;
-            int timing = skill <= 1 ? 2 : skill == 2 ? 4 : 6;
             int hold = skill <= 1 ? 2 : skill == 2 ? 4 : 5;
             int bias = skill >= 3 ? -3 : 0;
-            int misread = skill <= 1 ? 0 : skill == 2 ? 10 : 30;     // % of fences read wrong: another one's hold
-            int base = sb::rand_range(0, 99) < misread ? TYPES[sb::rand_range(0, F_COUNT - 1)].hold :
-                                                          TYPES[f.kind].hold;
-            _auto_hold = bn::clamp(base + bias + sb::rand_range(-hold, hold), 2, HOLD_MAX + 4);
+            int misread = skill <= 1 ? 0 : skill == 2 ? 10 : 30;     // % read wrong: another kind's move
+            int plan = sb::rand_range(0, 99) < misread ? sb::rand_range(0, K_COUNT - 1) : f.kind();
+            int base = obstacle_info(plan).hold;
+            _auto_hold = base <= 0 ? 0 : bn::clamp(base + bias + sb::rand_range(-hold, hold), 2, HOLD_MAX + 4);
 #ifdef HORSE_AUTOPILOT_HOLD
-            _auto_hold = HORSE_AUTOPILOT_HOLD;      // one hold for every fence (e.g. 20: "always hold A")
+            _auto_hold = HORSE_AUTOPILOT_HOLD;      // one hold for every obstacle (e.g. 20: "always hold A")
 #endif
             _auto_dx = (_ride.pace() * sb::rand_range(-timing, timing)).integer();
+            _auto_duck = (_ride.pace() * (8 + sb::rand_range(-timing, timing))).integer();
+            _auto_unduck = (_ride.pace() * (8 + sb::rand_range(-timing, timing))).integer();
+        }
+
+        int c = _ride.centre();
+
+        if(_auto_hold <= 0)
+        {
+            // A duck: the rider must be down while within 8 px of the middle (horse_jumps.cpp).
+            duck = c >= f.x() - 6 - _auto_duck && c <= f.x() + 10 + _auto_unduck;
+            return;
         }
 
         // Its own takeoff spot for the hold it's going to use.
-        int takeoff = f.x - jump_path(_auto_hold, _ride.pace()).to_apex + _auto_dx;
+        int takeoff = f.x() - jump_path(_auto_hold, _ride.pace()).to_apex + _auto_dx;
         bn::fixed d = _ride.distance();
 
         if(d < takeoff && d + _ride.speed() >= takeoff)
@@ -498,6 +464,7 @@ namespace sb::horse
 #else
         (void) pressed;
         (void) held;
+        (void) duck;
 #endif
     }
 
@@ -519,12 +486,12 @@ namespace sb::horse
             return;
         }
 
-        int hint = _finished || _next >= _fences.size() ? -1 : TYPES[_fences[_next].kind].tall ? 1 : 0;
+        int hint = _finished || _next >= _fences.size() ? -1 : _fences[_next].kind();
 
         if(hint != _shown_hint)
         {
             _shown_hint = hint;
-            const char* text = hint < 0 ? "To the finish!" : hint ? "Tall fence: hold A" : "Small fence: tap A";
+            const char* text = hint < 0 ? "To the finish!" : obstacle_info(hint).hint;
             _hint_label.set(0, -58, text, sb::text_color::YELLOW, sb::align::CENTER);
             _hint_label.set_visible(_hud_visible);
         }
@@ -541,30 +508,11 @@ namespace sb::horse
 
         _ride.draw(marker);
 
-        for(fence& f : _fences)
+        for(obstacle& f : _fences)
         {
-            // A fence's sprite is only made while it's near the screen (the controls pages and the ornament card
-            // need room too), in the state it's in.
-            int sx = _ride.screen_x(f.x);
-            bool near = sx > -200 && sx < 200;
-
-            if(near && ! f.sprite)
-            {
-                f.sprite = bn::sprite_items::horse_fences.create_sprite(sx, FENCE_Y, f.kind * 3);
-                f.sprite->set_bg_priority(1);
-                f.sprite->set_z_order(Z_BACK);
-                set_frame(f);
-            }
-            else if(! near && f.sprite)
-            {
-                f.sprite.reset();
-            }
-
-            if(f.sprite)
-            {
-                f.sprite->set_x(sx);
-                f.sprite->set_visible(sx > -160 && sx < 160 && ! _scene_hidden);
-            }
+            // Its sprites are only made while it's near the screen (the controls pages and the ornament card need
+            // room too), in the state it's in.
+            f.draw(_ride, _scene_hidden);
         }
 
         if(_finish)
@@ -634,8 +582,8 @@ namespace sb::horse
                          sb::align::RIGHT);
         };
 
-        row(0, "Fences", _fences.size(), false);
-        row(1, "Poles knocked", value, value > 0);
+        row(0, "Obstacles", _fences.size(), false);
+        row(1, "Knocked", value, value > 0);
 
         // What this level's ornament needed, and how it went.
         bn::string<48> needed(sb::progress::tier_name(tier));
@@ -679,7 +627,7 @@ namespace sb::horse
                 int off = value - line;
                 how.append(": ");
                 how.append(sb::to_text(off));
-                how.append(off == 1 ? " pole too many" : " poles too many");
+                how.append(off == 1 ? " knock too many" : " knocks too many");
             }
 
             how_color = sb::text_color::RED;
