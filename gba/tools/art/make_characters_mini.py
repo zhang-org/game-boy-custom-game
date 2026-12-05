@@ -315,43 +315,43 @@ HAIR = {
                  "...hhhH.........",
                  "....HH.........."],
     },
-    "curtain": {  # Cherry: straight, just past the shoulders, parted near the middle, wispy curtain bangs
+    "curtain": {  # Cherry (decision 0044): past the shoulders, layered, middle part, wispy see-through curtain bangs
         "down": ["................",
                  ".....hhhhhh.....",
                  "....hhhLLhhh....",
-                 "...hhhLhHhhhh...",
-                 "..hhhhH..Hhhhh..",
-                 "..hhhH....Hhhh..",
+                 "...hhhH..Hhhh...",
+                 "...hhH....Hhh...",
+                 "...hH......Hh...",
+                 "...hh......hh...",
                  "..hhh......hhh..",
                  "..hhh......hhh..",
                  "..hhh......hhh..",
-                 "..hhh......hhh..",
-                 ".hhH........Hhh.",
-                 ".hH..........Hh."],
+                 "..hhH......Hhh..",
+                 "..H.H......H.H.."],
         "up": ["................",
                ".....hhhhhh.....",
                "....hhhhhhhh....",
                "...hhhhLLhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
                "..hhhhhhhhhhhh..",
                "..hhhhhhhhhhhh..",
-               "..hhhhhhhhhhhh..",
-               "..hhhhhhhhhhhh..",
-               "..hhhhhhhhhhhh..",
-               "..hhhhhhhhhhhh..",
-               "..hhhhhhhhhhhh..",
-               ".hHhHHhHHhHHhHh."],
+               "..HhH.hHHh.HhH.."],
         "side": ["................",
                  ".....hhhhhh.....",
                  "....hhhLLhhh....",
                  "...hhhhhhLhhhh..",
-                 "..hhhhhhhhhhhh..",
-                 "..hhhhhhhhH.H...",
-                 "..hhhhhhH.......",
+                 "...hhhhhhhhhhh..",
+                 "...hhhhhhhH.H...",
+                 "...hhhhhH.......",
                  "..hhhhhh........",
                  "..hhhhhh........",
                  "..hhhhhH........",
-                 "..hhhhH.........",
-                 ".hHhH..........."],
+                 "..hhhhhH........",
+                 "..hH.hH........."],
     },
     "longpart": {  # Lillian: very long and straight, a middle part, no fringe
         "down": ["................",
@@ -669,13 +669,31 @@ def draw_head(m, entry, view, dy=0, eyes="open"):
                 m.set(x, y + dy, "o")
             m.set(7, 8 + dy, "o")              # open mouth
             m.set(8, 8 + dy, "o")
+    if "grin" in extras and eyes == "open" and view == "down":   # Cherry's big smile (decision 0044)
+        m.set(7, 9 + dy, "w")
+        m.set(8, 9 + dy, "w")
+        m.set(6, 9 + dy, "o")
+        m.set(9, 9 + dy, "o")
     hats = [e for e in extras if e in HATS]
     m.paint(HAIR[style][view], dy=dy)
     if any(e.startswith("frames:") for e in extras):
         # Thin metal frames: a little round lens round each eye (rim above, below and either side), the lenses
         # meeting at the bridge; the arm runs back to the ear over skin only.
         g = frame_role(extras)
-        if view == "down":
+        if "wide_frames" in extras:
+            # Cherry's (decision 0044): squarer, the tops running straight in to the bridge, the arm at the top.
+            if view == "down":
+                for x, y in ((6, 5), (7, 5), (8, 5), (9, 5), (5, 6), (5, 7), (7, 6), (7, 7), (8, 6), (8, 7),
+                             (10, 6), (10, 7), (6, 8), (9, 8)):
+                    m.set(x, y + dy, g)
+            elif view == "side":
+                for x, y in ((10, 5), (11, 5), (9, 6), (9, 7), (11, 6), (11, 7), (10, 8)):
+                    m.set(x, y + dy, g)
+                for x in range(9, 4, -1):
+                    if m.get(x, 5 + dy) != "s":
+                        break
+                    m.set(x, 5 + dy, g)
+        elif view == "down":
             for x0 in (5, 8):
                 m.set(x0, 6 + dy, g)
                 m.set(x0, 7 + dy, g)

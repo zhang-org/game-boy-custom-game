@@ -39,6 +39,7 @@ HAIR = {  # (base, shade, light)
     "blonde": ("#f0c850", "#c89828", "#f8e8a0"),
     "grey": ("#a8a8b0", "#787880", "#e0e0e8"),
     "espresso": ("#4c3028", "#301c18", "#704838"),
+    "nearblack": ("#382828", "#201418", "#5c4440"),   # very dark brown, nearly black (Cherry)
 }
 
 # name, skin, hair colour, hair style, coat, pants, accent (scarf/hat), extras
@@ -47,6 +48,8 @@ HAIR = {  # (base, shade, light)
 # t-shirt in the accent colour, no scarf) and "sneakers" (grey sneakers instead of brown boots).
 # Added for the stage 4 redraw (decision 0028, looks from family photos):
 #   "frames:#rrggbb"  thin metal glasses in that colour (the eyes show through the lenses)
+#   "wide_frames"     with frames: bigger, squarer lenses, flat on top and joined at the bridge (Cherry, decision 0044)
+#   "grin"            a big open smile, facing the viewer (Cherry, decision 0044)
 #   "boots:#rrggbb"   shoes/boots in that colour        "tall_boots"  riding boots up to the knee
 #   "collar:#rrggbb"  a windbreaker's stand-up collar in that colour (default: the coat's shade)
 #   "puffer"          with "windbreaker": a quilted puffer jacket, the shoulders in the accent colour
@@ -77,9 +80,10 @@ CHARACTERS = [
     # Tall; neat short black hair swept to the side; a rust-red puffer with charcoal shoulders, black trousers.
     ("Bo",      "light",  "black",     "neat",     "#c05030", "#303038", "#505460", ["windbreaker", "puffer",
                                                                                      "boots:#808898"]),
-    # Straight dark brown hair just past the shoulders with wispy curtain bangs, thin gold glasses, a black wool
-    # coat, her handmade scarf (bold red with white knitted stripes, the ends hanging down), grey trousers.
-    ("Cherry",  "fair",   "espresso",  "curtain",  "#383848", "#787c88", "#e82838", ["frames:#a07838",
+    # Very dark brown, nearly black hair a little past the shoulders, layered and a bit messy, with wispy see-through
+    # curtain bangs parted in the middle (kept off the face); big, thin, squarish light grey glasses; a black wool coat, her
+    # handmade scarf (bold red with white knitted stripes, the ends hanging down), grey trousers.
+    ("Cherry",  "fair",   "nearblack", "curtain",  "#383848", "#787c88", "#e82838", ["frames:#c8c8d0", "wide_frames",
                                                                                      "boots:#484850",
                                                                                      "knit_scarf"]),
     # Very long straight black hair with a middle part, a cream fleece zipped up, taupe trousers.
@@ -475,57 +479,55 @@ HAIR_MASKS["buzz"] = {
                  "..HHH...........",
                  "...H............"]),
 }
-# Cherry: straight dark brown hair just past the shoulders, parted near the middle, wispy curtain bangs that
-# fall either side of the forehead and frame the face, the ends flicking out a little.
+# Cherry (decision 0044, from her close-up photo): very dark brown, nearly black hair a little past the shoulders,
+# layered and a bit messy (fuller round the jaw, uneven tips), parted in the middle, with wispy see-through curtain
+# bangs (strands with the forehead showing between them) that fall to the cheeks.
 HAIR_MASKS["curtain"] = {
     "down": (6, ["....hhhhhhhh....",
-                 "...hhhhLLhhhh...",
-                 "..hhhhLhHLhhhh..",
-                 "..hhhhhH.Hhhhh..",
-                 "..hhhhH...Hhhh..",
-                 ".hhhhH.....Hhhh.",
-                 ".hhhH......Hhhh.",
+                 "...hhhLhhLhhh...",
+                 "..hhhLhHHhLhhh..",
+                 "..hhhhH..Hhhhh..",
+                 "..hhhH....Hhhh..",
+                 "..hhH......Hhh..",
+                 "..hhH......Hhh..",
+                 "..hh........hh..",
+                 "..hh........hh..",
+                 ".hhh........hhh.",
+                 ".hhh........hhh.",
                  ".hhH........Hhh.",
                  ".hhh........hhh.",
-                 ".hhh........hhh.",
-                 ".hhh........hhh.",
-                 ".hhh........hhh.",
-                 ".hhh........hhh.",
-                 ".hhH........Hhh.",
-                 "hhH..........Hhh",
-                 "hH............Hh"]),
+                 ".hHh........hHh.",
+                 ".H.H........H.H."]),
     "up": (6, ["....hhhhhhhh....",
                "...hhhhhhhhhh...",
                "..hhhhhLLhhhhh..",
                "..hhhhhhhhhhhh..",
                "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
                ".hhhhhhhhhhhhhh.",
                ".hhhhhhhhhhhhhh.",
                ".hhhhhhhhhhhhhh.",
                ".hhhhhhhhhhhhhh.",
                ".hhhhhhhhhhhhhh.",
-               ".hhhhhhhhhhhhhh.",
-               ".hhhhhhhhhhhhhh.",
-               ".hhhhhhhhhhhhhh.",
-               ".hhhhhhhhhhhhhh.",
-               "hhhhhhhhhhhhhhhh",
-               "HhHHhHHhHHhHHhHH"]),
+               ".hHhH.hHHh.HhHh."]),
     "side": (6, ["....hhhhhhh.....",
                  "...hhhhLLhhhh...",
                  "..hhhhhhhLhhhh..",
                  "..hhhhhhhhhhhh..",
-                 ".hhhhhhhhhhhhh..",
-                 ".hhhhhhhhhH.Hh..",
-                 ".hhhhhhhH....H..",
-                 ".hhhhhhH........",
+                 "..hhhhhhhhhhhh..",
+                 "..hhhhhhhhH.Hh..",
+                 "..hhhhhhH....H..",
+                 "..hhhhhH........",
                  ".hhhhhhH........",
                  ".hhhhhhh........",
                  ".hhhhhhH........",
                  ".hhhhhhH........",
-                 ".hhhhhh.........",
+                 ".hhhhhhh........",
                  ".hhhhhH.........",
-                 "hhhhhH..........",
-                 "hHhHH..........."]),
+                 ".hH.hH.........."]),
 }
 # Lillian: very long, straight hair with a middle part and no fringe, falling past the chest.
 _LONG_SIDES = ["..hh........hh.."] * 9
@@ -1106,12 +1108,44 @@ def frames_side(c, col, dy=0, skin=None):
         c.set(x, 14 + dy, col)
 
 
+def wide_frames_front(c, col, dy=0):
+    """Cherry's glasses (decision 0044): big, thin light grey metal frames, a soft square round each eye, the outer
+    corners rounded and the tops running straight in to the bridge. The eye and skin show inside."""
+    for x0, top in ((3, 4), (8, 8)):
+        c.rect(top, 13 + dy, 4, 1, col)            # the top rim (out to the outer corner)
+        c.rect(x0, 14 + dy, 1, 2, col)             # the outer and inner edges, meeting at the bridge
+        c.rect(x0 + 4, 14 + dy, 1, 2, col)
+        c.rect(x0 + 1, 16 + dy, 3, 1, col)         # the bottom rim (the corners rounded off)
+
+
+def wide_frames_side(c, col, dy=0, skin=None):
+    """... from the side: the same lens round the eye, and the arm back to the ear (only over skin)."""
+    c.rect(9, 13 + dy, 4, 1, col)
+    c.rect(9, 14 + dy, 1, 2, col)
+    c.rect(12, 14 + dy, 1, 2, col)
+    c.rect(10, 16 + dy, 2, 1, col)
+    for x in range(8, 4, -1):
+        if c.get(x, 13 + dy) != skin:
+            break
+        c.set(x, 13 + dy, col)
+
+
+def grin_front(c, dy=0):
+    """Cherry's big smile (decision 0044): an open grin, white teeth with the corners turned up."""
+    c.set(6, 17 + dy, OUTLINE)
+    c.rect(7, 17 + dy, 2, 1, WHITE)
+    c.set(9, 17 + dy, OUTLINE)
+    c.rect(7, 18 + dy, 2, 1, OUTLINE)
+
+
 def draw_head(c, p, view, style, extras, dy=0, mouth=False):
     hair_leg, hat_leg = legends(p)
     hats = [e for e in extras if e in HATS]
     if view == "down":
         head_front(c, p, dy)
         face_front(c, p, dy, mouth)
+        if "grin" in extras:
+            grin_front(c, dy)
     elif view == "up":
         head_back(c, p, dy)
     else:
@@ -1121,10 +1155,11 @@ def draw_head(c, p, view, style, extras, dy=0, mouth=False):
         mask = HAIR_MASKS["short"][view]
     apply_mask(c, mask, hair_leg, dy=dy)
     if p.frames is not None:
+        wide = "wide_frames" in extras             # (Cherry)
         if view == "down":
-            frames_front(c, p.frames, dy)
+            (wide_frames_front if wide else frames_front)(c, p.frames, dy)
         elif view == "side":
-            frames_side(c, p.frames, dy, p.skin)
+            (wide_frames_side if wide else frames_side)(c, p.frames, dy, p.skin)
     elif "browline" in extras:
         if view == "down":
             browline_front(c, dy)
