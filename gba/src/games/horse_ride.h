@@ -37,6 +37,12 @@ namespace sb::horse
     constexpr bn::fixed HOLD_GRAVITY = 0.06;        // while A is held, rising, for up to HOLD_MAX frames
     constexpr int HOLD_MAX = 16;
     constexpr int RECOVER_FRAMES = 6;               // after landing, a short stride before the next takeoff
+    // Too big: a jump more than TOO_BIG px higher than a low fence (a vertical, planks, the liverpool, a log)
+    // lands heavy: the horse stumbles and can't take off again for HEAVY_FRAMES. No faults by itself, but in a
+    // double or a related line there's no time left for the next fence. So a full hold isn't always best: tap
+    // the low ones (stage 3 review; the bot table is in decision 0020).
+    constexpr int TOO_BIG = 12;
+    constexpr int HEAVY_FRAMES = 24;
     constexpr int BUFFER_FRAMES = 8;                // A pressed this soon before it can jump still jumps
 
     constexpr int HORSE_HALF = 6;                   // half width of the horse's legs (the hitbox)
@@ -120,6 +126,7 @@ namespace sb::horse
         void stumble(int slow_frames, int pose_frames); // slower for slow_frames, the stumble pose for pose_frames
         void put_on(int ground_height);                 // land right here at this height (scrambled up a bank)
         void stop();                                    // slow down to a stand and stay there (the ride is over)
+        void land_heavy();                              // just landed from a jump too big (TOO_BIG, HEAVY_FRAMES)
 
         // The ground: a raised bank from world x0 to x1 (height px above the track). Old ones behind the horse
         // are dropped when there's no room. The horse steps off the end of a bank on its own (a drop).
@@ -139,6 +146,7 @@ namespace sb::horse
         bool just_took_off() const { return _just_took_off; }
         int frames() const { return _t; }                       // frames ridden
         int hold_frames() const { return _hold_t; }             // A held this many frames in this jump
+        int jump_top() const { return _top.integer(); }         // the highest point of this (or the last) jump
 
         // Screen x of a world x.
         int screen_x(int world_x) const { return PLAYER_X + world_x - _distance.integer(); }
@@ -187,7 +195,7 @@ namespace sb::horse
         bn::vector<ground_span, 4> _ground;
         bn::vector<puff, 6> _puffs;
 
-        bn::fixed _distance, _speed, _pace, _height, _vy, _anim;
+        bn::fixed _distance, _speed, _pace, _height, _vy, _anim, _top;
         bool _airborne = false;
         bool _holding = false;
         bool _stopping = false;

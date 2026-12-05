@@ -2,15 +2,17 @@
 //
 // The fences are real show jumping fences (striped poles in cups on white wing standards, graphics/horse/
 // horse_fences, drawn by tools/art/make_horse.py):
-//   * vertical, tall vertical   poles one above the other, no spread. A tap clears the low one; hold for the tall.
-//   * planks                    flat painted boards: a vertical that's a little taller.
+//   * vertical, tall vertical   poles one above the other, no spread. Tap A for the low one; hold for the tall.
+//   * planks                    flat painted boards: a vertical that's a little taller (a short hold).
 //   * oxer, square oxer         two elements one behind the other (a spread): hold A long, it's wide.
 //   * triple bar                three poles rising away from you: long and high, hold A long.
 //   * wall                      a painted brick wall with coping blocks on top: the tallest, hold A long.
 //   * water                     a wide water jump: hold A long and land past the white lath (a foot in it: 4).
-//   * liverpool                 a vertical over a water tray: jump it like a vertical (the tray is only scary).
-// Combinations: a double (6a, 6b) or a treble (5a, 5b, 5c) is two or three fences one or two strides apart: jump
-// element a too big and you land too close to b.
+//   * liverpool                 a vertical over a water tray: jump it like the planks (the tray is only scary).
+// Too big: a jump far higher than a low fence (the vertical, the planks, the liverpool) lands heavy (TOO_BIG in
+// horse_ride.h): the horse stumbles and can't take off again for a moment. No faults for that, but every course
+// puts low fences in doubles, trebles and related lines (the next fence one stride on), where a heavy landing
+// leaves no time to jump the next one. So holding A as long as you can is never the safe way round.
 //
 // The horse gallops on its own (no speed control, no refusals): miss the takeoff and it crashes through the poles
 // (a knockdown, the pole falls) or splashes through the water. Easy is the only course with helpers (the "what's
@@ -19,7 +21,9 @@
 // Test builds: USERFLAGS=-DHORSE_AUTOPILOT=1 (strong), 2 (average) or 3 (weak) ride by themselves: the result line
 // ("Show jumping round: ...") is logged at the end of each round. Add -DHORSE_AUTOPILOT_LOOP and it rides round
 // after round, Easy, Medium, Hard, Easy ... with no results card (and no records or ornaments), for clear rates.
-// The dev ROM logs every judging event: "EV horse knock|water|pass <fence> ...".
+// Add -DHORSE_AUTOPILOT_HOLD=<frames> and it holds A that long at every fence (20: "always hold A"), with the same
+// takeoff timing as its skill.
+// The dev ROM logs every judging event: "EV horse knock|water|heavy|pass <fence> ...".
 #include "horse_arena.h"
 
 #include "bn_assert.h"
@@ -90,23 +94,24 @@ namespace sb::horse
             piece art[3];
             int hold;                   // how long to hold A (frames): the takeoff pin and the bots use it
             int apex_dx;                // where the top of the jump should be, from the middle
+            int too_big;                // a jump higher than this lands heavy (0: never; tall and wide fences)
         };
 
         constexpr int WATER_HALF = 30;
 
         constexpr fence_type TYPES[F_COUNT] = {
-            { "vertical", "tap A", 1, { { 0, 6, 15 } }, 1, { { E_VERTICAL, 0, 0 } }, 5, 0 },
-            { "tall vertical", "hold A", 1, { { 0, 6, 25 } }, 1, { { E_TALL, 0, 0 } }, 10, 0 },
-            { "planks", "hold A a bit", 1, { { 0, 7, 20 } }, 1, { { E_PLANKS, 0, 0 } }, 6, 0 },
+            { "vertical", "tap A", 1, { { 0, 6, 15 } }, 1, { { E_VERTICAL, 0, 0 } }, 4, 0, 15 + TOO_BIG },
+            { "tall vertical", "hold A", 1, { { 0, 6, 25 } }, 1, { { E_TALL, 0, 0 } }, 10, 0, 0 },
+            { "planks", "hold A a bit", 1, { { 0, 7, 20 } }, 1, { { E_PLANKS, 0, 0 } }, 6, 0, 20 + TOO_BIG },
             { "oxer", "hold A long", 2, { { -16, 6, 15 }, { 16, 6, 17 } },
-              2, { { E_OXER_FRONT, 0, -16 }, { E_OXER_BACK, 1, 16 } }, 15, 2 },
+              2, { { E_OXER_FRONT, 0, -16 }, { E_OXER_BACK, 1, 16 } }, 15, 2, 0 },
             { "square oxer", "hold A long", 2, { { -13, 6, 20 }, { 13, 6, 20 } },
-              2, { { E_SQUARE, 0, -13 }, { E_SQUARE, 1, 13 } }, 14, 0 },
+              2, { { E_SQUARE, 0, -13 }, { E_SQUARE, 1, 13 } }, 14, 0, 0 },
             { "triple bar", "hold A long", 3, { { -15, 3, 12 }, { 0, 3, 18 }, { 15, 3, 24 } },
-              3, { { E_TRIPLE_LOW, 0, -15 }, { E_TRIPLE_MID, 1, 0 }, { E_TRIPLE_HIGH, 2, 15 } }, 16, 4 },
-            { "wall", "hold A long", 1, { { 0, 9, 29 } }, 1, { { E_WALL, 0, 0 } }, 16, 0 },
-            { "water", "hold A long", 0, {}, 1, { { E_WATER, 0, 0 } }, 16, 4 },
-            { "liverpool", "hold A a bit", 1, { { 0, 6, 19 } }, 1, { { E_LIVERPOOL, 0, 0 } }, 6, 0 },
+              3, { { E_TRIPLE_LOW, 0, -15 }, { E_TRIPLE_MID, 1, 0 }, { E_TRIPLE_HIGH, 2, 15 } }, 16, 4, 0 },
+            { "wall", "hold A long", 1, { { 0, 9, 29 } }, 1, { { E_WALL, 0, 0 } }, 16, 0, 0 },
+            { "water", "hold A long", 0, {}, 1, { { E_WATER, 0, 0 } }, 16, 4, 0 },
+            { "liverpool", "hold A a bit", 1, { { 0, 6, 19 } }, 1, { { E_LIVERPOOL, 0, 0 } }, 6, 0, 19 + TOO_BIG },
         };
 
         int right_edge(int k, int x)
@@ -140,27 +145,32 @@ namespace sb::horse
             char element;       // 0: a new number; 1, 2: element b, c of the previous number's combination
         };
 
-        // Related distances inside combinations (middle to middle): one or two strides between landing and takeoff.
-        constexpr short ONE_STRIDE = 140;
-        constexpr short TWO_STRIDES = 190;
+        // Related distances (middle to middle): one stride between landing and takeoff, after a jump of the right
+        // size. After a heavy landing (a low fence jumped too big) there's no time to take off for the next one.
+        // A double or treble's elements share a number (6a, 6b); a related line is the next number, one stride on.
+        // Tuned with the bots (decision 0020): Easy's are a little longer, Hard's gallop is faster.
+        constexpr short EASY_STRIDE = 135;          // Easy's double
+        constexpr short ONE_STRIDE = 130;           // Medium's and Hard's doubles and treble
+        constexpr short MEDIUM_LINE = 135;
+        constexpr short LINE = 140;                 // Easy's and Hard's related lines
 
         constexpr course_fence EASY_COURSE[] = {
-            { 320, F_VERTICAL, 0 }, { 290, F_PLANKS, 0 }, { 290, F_VERTICAL, 0 }, { 300, F_OXER, 0 },
-            { 300, F_VERTICAL, 0 }, { 300, F_VERTICAL, 0 }, { TWO_STRIDES, F_VERTICAL, 1 }, { 300, F_TALL, 0 },
-            { 300, F_PLANKS, 0 },
+            { 320, F_VERTICAL, 0 }, { 290, F_PLANKS, 0 }, { 290, F_VERTICAL, 0 }, { EASY_STRIDE, F_VERTICAL, 1 },
+            { 300, F_OXER, 0 }, { 300, F_VERTICAL, 0 }, { LINE, F_TALL, 0 }, { 300, F_PLANKS, 0 },
+            { LINE, F_VERTICAL, 0 },
         };
 
         constexpr course_fence MEDIUM_COURSE[] = {
-            { 320, F_VERTICAL, 0 }, { 290, F_OXER, 0 }, { 290, F_TALL, 0 }, { 310, F_WATER, 0 },
-            { 300, F_PLANKS, 0 }, { 300, F_VERTICAL, 0 }, { ONE_STRIDE, F_OXER, 1 }, { 310, F_WALL, 0 },
-            { 290, F_TRIPLE, 0 }, { 300, F_OXER, 0 }, { TWO_STRIDES, F_TALL, 1 }, { 290, F_VERTICAL, 0 },
+            { 320, F_VERTICAL, 0 }, { MEDIUM_LINE, F_OXER, 0 }, { 290, F_PLANKS, 0 }, { MEDIUM_LINE, F_TALL, 0 },
+            { 310, F_WATER, 0 }, { 300, F_VERTICAL, 0 }, { ONE_STRIDE, F_VERTICAL, 1 }, { 300, F_WALL, 0 },
+            { 290, F_LIVERPOOL, 0 }, { ONE_STRIDE, F_OXER, 1 }, { 300, F_TRIPLE, 0 }, { 290, F_PLANKS, 0 },
         };
 
         constexpr course_fence HARD_COURSE[] = {
-            { 320, F_TALL, 0 }, { 280, F_SQUARE, 0 }, { 280, F_LIVERPOOL, 0 }, { 290, F_WALL, 0 },
-            { 290, F_VERTICAL, 0 }, { ONE_STRIDE, F_OXER, 1 }, { TWO_STRIDES, F_TALL, 2 }, { 300, F_WATER, 0 },
-            { 280, F_TRIPLE, 0 }, { 270, F_PLANKS, 0 }, { 280, F_SQUARE, 0 }, { ONE_STRIDE, F_TALL, 1 },
-            { 290, F_WALL, 0 }, { 280, F_TRIPLE, 0 }, { 270, F_TALL, 0 },
+            { 320, F_TALL, 0 }, { 280, F_SQUARE, 0 }, { 280, F_LIVERPOOL, 0 }, { LINE, F_WALL, 0 },
+            { 290, F_VERTICAL, 0 }, { ONE_STRIDE, F_PLANKS, 1 }, { LINE, F_OXER, 2 }, { 300, F_WATER, 0 },
+            { 280, F_TRIPLE, 0 }, { 270, F_PLANKS, 0 }, { LINE, F_SQUARE, 0 }, { 280, F_VERTICAL, 0 },
+            { LINE, F_TALL, 1 }, { 290, F_LIVERPOOL, 0 }, { LINE, F_WALL, 0 },
         };
 
         struct course_def
@@ -242,6 +252,8 @@ namespace sb::horse
         _next = 0;
         _knockdowns = 0;
         _splashes = 0;
+        _heavy = 0;
+        _jump_for = -1;
         _shown_score = -1;
         _shown_hint = -1;
         _shown_fence = -1;
@@ -384,13 +396,26 @@ namespace sb::horse
         return (_knockdowns + _splashes) * FAULTS;
     }
 
+    // Numbered fences jumped clear, as the HUD counts them: a double is one fence, clear if every element is.
     int arena::count_clean() const
     {
         int clean = 0;
 
-        for(const fence& f : _fences)
+        for(int number = 1; number <= _fence_count; ++number)
         {
-            if(! f.knocked && f.done)
+            bool clear = true;
+            bool done = false;
+
+            for(const fence& f : _fences)
+            {
+                if(f.number == number)
+                {
+                    clear = clear && ! f.knocked;
+                    done = f.done;
+                }
+            }
+
+            if(clear && done)
             {
                 ++clean;
             }
@@ -448,7 +473,8 @@ namespace sb::horse
         }
 
         BN_LOG("Show jumping round: ", LEVEL_NAMES[_level], " faults ", faults(), " knockdowns ", _knockdowns,
-               " water ", _splashes, " clean ", count_clean(), "/", _fences.size(), " frames ", _finish_frames);
+               " water ", _splashes, " clean ", count_clean(), "/", _fence_count, " heavy ", _heavy,
+               " frames ", _finish_frames);
 #ifdef HORSE_AUTOPILOT_LOOP
         BN_LOG("horse loop round ", round);
         reset((_level + 1) % 3);
@@ -498,6 +524,15 @@ namespace sb::horse
 #endif
 
         _ride.step(pressed, held);
+
+        if(_ride.just_took_off())
+        {
+            _jump_for = _next;
+        }
+        else if(_ride.just_landed())
+        {
+            check_landing();
+        }
 
         if(! _finished)
         {
@@ -592,6 +627,27 @@ namespace sb::horse
         else if(c > f.x + WATER_HALF + 2 && ! _ride.airborne())
         {
             pass(f);
+        }
+    }
+
+    // A jump far too big for a low fence lands heavy (TOO_BIG, horse_ride.h): no faults, but a stumble.
+    void arena::check_landing()
+    {
+        if(_jump_for < 0 || _jump_for >= _fences.size())
+        {
+            return;
+        }
+
+        const fence& f = _fences[_jump_for];
+        int too_big = TYPES[f.kind].too_big;
+        _jump_for = -1;
+
+        if(too_big > 0 && ! f.knocked && _ride.jump_top() > too_big)
+        {
+            ++_heavy;
+            _ride.land_heavy();
+            SB_EV("horse heavy ", fence_label(f.number, f.letter), " top ", _ride.jump_top(), " at ", _ride.frames());
+            _banner.show("Too big! Stumble", sb::text_color::DARK);
         }
     }
 
@@ -707,6 +763,9 @@ namespace sb::horse
             int misread = skill <= 1 ? 0 : skill == 2 ? 10 : 30;     // % of fences read wrong: another one's hold
             int base = sb::rand_range(0, 99) < misread ? TYPES[sb::rand_range(0, F_COUNT - 1)].hold : type.hold;
             _auto_hold = bn::clamp(base + bias + sb::rand_range(-hold, hold), 2, HOLD_MAX + 4);
+#ifdef HORSE_AUTOPILOT_HOLD
+            _auto_hold = HORSE_AUTOPILOT_HOLD;      // one hold for every fence (e.g. 20: "always hold A")
+#endif
             _auto_dx = (_ride.pace() * sb::rand_range(-timing, timing)).integer();
         }
 
@@ -943,10 +1002,10 @@ namespace sb::horse
         row(0, cause("Knockdowns", _knockdowns), _knockdowns * FAULTS);
         row(1, cause("Water", _splashes), _splashes * FAULTS);
 
-        bn::string<40> clean("Clear jumps: ");
+        bn::string<40> clean("Clear fences: ");
         clean.append(sb::to_text(count_clean()));
         clean.append(" of ");
-        clean.append(sb::to_text(_fences.size()));
+        clean.append(sb::to_text(_fence_count));
         left[2].set(LEFT_X, ROW0 + 2 * STEP, clean, sb::text_color::DARK);
 
         // What this level's ornament needed, and how it went.

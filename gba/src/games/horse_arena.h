@@ -13,8 +13,9 @@
 namespace sb::horse
 {
     // A round over a course of numbered fences (decision 0020). The horse gallops on its own; A jumps, held
-    // longer for the tall and wide fences. Faults: a knockdown 4, a foot in the water 4. No time allowed, no
-    // refusals (the auto-run horse always goes). Fewest faults is best; no faults is a clear round.
+    // longer for the tall and wide fences (a low fence jumped far too big lands heavy: a stumble, no faults, but
+    // no time for the next fence in a double or a line). Faults: a knockdown 4, a foot in the water 4. No time
+    // allowed, no refusals (the auto-run horse always goes). Fewest faults is best; no faults is a clear round.
     // Easy, Medium and Hard are three different courses (Bronze, Silver, Gold), each a little faster than the one
     // before. Only Easy has the helpers: the "what's next" line at the top and the takeoff pin on the ground.
     class arena : public scene
@@ -75,6 +76,8 @@ namespace sb::horse
         // The round's tally.
         int _knockdowns = 0;
         int _splashes = 0;
+        int _heavy = 0;                 // heavy landings (a low fence jumped too big: no faults)
+        int _jump_for = -1;             // index of the fence the horse took off for (-1: none)
 
         int _shown_score = -1;
         int _shown_hint = -1;
@@ -101,6 +104,7 @@ namespace sb::horse
         void judge();
         void judge_poles(fence& f);
         void judge_water(fence& f);
+        void check_landing();
         void knock(fence& f, int pole);
         void splash(fence& f);
         void pass(fence& f);

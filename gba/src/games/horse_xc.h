@@ -71,6 +71,7 @@ namespace sb::horse
         int _falls = 0;
         int _splashes = 0;
         int _ending = 0;                // > 0: out, counting down to the result box
+        int _jump_log_x = -1;           // world x of the log the horse took off for (-1: not a log)
         int _shown_score = -1;
         int _shown_streak = -1;
         int _shown_stage = 0;
@@ -95,6 +96,7 @@ namespace sb::horse
         void judge_fence(obstacle& o);
         void judge_gap(obstacle& o);
         void judge_bank(obstacle& o);
+        void check_landing();
         void pass(obstacle& o);
         void strike(obstacle& o, const char* text);
         void update_hud();

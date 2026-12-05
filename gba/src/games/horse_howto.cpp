@@ -53,14 +53,14 @@ namespace sb::horse
         };
 
         constexpr sb::controls_page COURSE_PAGES[] = {
-            { "Jump", JUMP_LABELS, "Tall or wide fences: hold A longer.", sb::KEY_A },
+            { "Jump", JUMP_LABELS, "Low fence: just tap. Too big? A stumble!", sb::KEY_A },
             { "Faults", FAULTS_LABELS, "No faults: a clear round!", 0 },
             { "Doubles", DOUBLE_LABELS, "One stride apart: don't jump too big!", sb::KEY_A },
             { "Pause", PAUSE_LABELS, "Easy: a pin shows where to jump.", sb::KEY_START },
         };
 
         constexpr sb::controls_page CROSS_COUNTRY_PAGES[] = {
-            { "Jump", JUMP_LABELS, "Tall or wide: hold A longer.", sb::KEY_A },
+            { "Jump", JUMP_LABELS, "Log: just tap. Too big? A stumble!", sb::KEY_A },
             { "Banks", BANKS_LABELS, "Ditch or water: land past it.", sb::KEY_A },
             { "Strikes", STRIKES_LABELS, "Clean jumps in a row score more.", sb::KEY_START },
         };
@@ -508,7 +508,7 @@ namespace sb::horse
 
     // ------------------------------------------------------------------------------------------- the acts
     // Jump: a tap over the low fence, then a long hold (A stays lit) over the wide one. The arena: a vertical, then
-    // an oxer. Cross-country: a log (a short hold), then an open ditch.
+    // an oxer. Cross-country: a log (a tap), then an open ditch.
     sb::controls_state howto::act_jump(int t, bool cross_country)
     {
         constexpr int PERIOD = 190;
@@ -523,7 +523,7 @@ namespace sb::horse
             {
                 add_prop(bn::sprite_items::horse_xc, 0, FIRST, XC_UP);
                 add_prop(bn::sprite_items::horse_xc_ditch, 0, SECOND, GAP_UP);
-                plan(FIRST, 5);
+                plan(FIRST, TAP);
                 plan(SECOND, 9);
             }
             else
@@ -600,25 +600,71 @@ namespace sb::horse
         return state;
     }
 
-    // A double: 5a, one stride, 5b. Two taps.
+    // A double: 5a, one stride, 5b (Easy's distance). Every other loop: two taps, clear. In between: a long hold
+    // over 5a, too big for it (TOO_BIG): a heavy landing, the stumble (A at 5b does nothing), and through 5b.
     sb::controls_state howto::act_double(int t)
     {
         constexpr int PERIOD = 175;
-        constexpr int A = 110, B = 260;
+        constexpr int A = 110, B = A + 135;
+        int loop = t / PERIOD;
+        int k = t % PERIOD;
+        bool big = loop % 2 == 1;
         sb::controls_state state;
 
-        if(_loop != t / PERIOD)
+        if(_loop != loop)
         {
-            build(t / PERIOD);
+            build(loop);
             add_fence(E_VERTICAL, A);
             add_fence(E_VERTICAL, B);
             add_plate("5a", A);
             add_plate("5b", B);
-            plan(A, TAP);
-            plan(B, TAP);
+            plan(A, big ? LONG : TAP);
+
+            if(! big)
+            {
+                plan(B, TAP);
+            }
         }
 
-        drive(state);
+        bool landed = drive(state);
+
+        if(! big)
+        {
+            return state;
+        }
+
+        int tap_at = B - jump_path(TAP, _speed).to_apex;
+
+        if(_pose > 0 && ! _air && _d.integer() >= tap_at && _d.integer() < tap_at + 3 * SPEED.integer())
+        {
+            state.pressed |= sb::KEY_A;     // too late: still stumbling
+        }
+
+        if(landed && ! _done[0])
+        {
+            _done[0] = true;
+            _pose = HEAVY_FRAMES;
+            note("Too big!", sb::text_color::WHITE);
+        }
+        else if(! _done[1] && bn::abs(_d.integer() - B) < HORSE_HALF + 6 && _h < 15 - HIT_TOLERANCE)
+        {
+            _done[1] = true;
+            _mark = k;
+            _props[1].sprite.set_tiles(bn::sprite_items::horse_fences.tiles_item(), E_VERTICAL * 3 + 1);
+            _pose = 10;
+            note("Knockdown", sb::text_color::WHITE);
+            note2("+4", sb::text_color::RED);
+        }
+        else if(_done[1] && k == _mark + 10)
+        {
+            _props[1].sprite.set_tiles(bn::sprite_items::horse_fences.tiles_item(), E_VERTICAL * 3 + 2);
+        }
+
+        if(_done[1])
+        {
+            slow_after_fault();
+        }
+
         return state;
     }
 

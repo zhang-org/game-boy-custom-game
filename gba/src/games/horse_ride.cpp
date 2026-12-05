@@ -195,6 +195,7 @@ namespace sb::horse
         _height = 0;
         _vy = 0;
         _anim = 0;
+        _top = 0;
         _airborne = false;
         _holding = false;
         _stopping = false;
@@ -287,6 +288,7 @@ namespace sb::horse
                 _hold_t = 0;
                 _buffer = 0;
                 _vy = JUMP_VY;
+                _top = _height;
                 sb::sfx(bn::sound_items::sfx_jump);
                 return;
             }
@@ -297,6 +299,7 @@ namespace sb::horse
                 _airborne = true;
                 _holding = false;
                 _vy = 0;
+                _top = _height;
             }
             else
             {
@@ -313,6 +316,7 @@ namespace sb::horse
         ++_hold_t;
         _height += _vy;
         _vy -= _holding && _hold_t <= HOLD_MAX && _vy > 0 ? HOLD_GRAVITY : GRAVITY;
+        _top = bn::max(_top, _height);
 
         if(_height <= ground && _vy < 0)
         {
@@ -332,6 +336,14 @@ namespace sb::horse
     {
         _slow = bn::max(_slow, slow_frames);
         _pose = bn::max(_pose, pose_frames);
+    }
+
+    void ride::land_heavy()
+    {
+        _recover = bn::max(_recover, HEAVY_FRAMES);
+        _pose = bn::max(_pose, HEAVY_FRAMES);
+        add_puff(centre() + 4);
+        sb::sfx(bn::sound_items::sfx_bump);
     }
 
     void ride::put_on(int ground_height)

@@ -1,7 +1,8 @@
 // Show Jumping's Endless mode: a cross-country ride that never ends (see horse_xc.h and decision 0020).
 //
 // The obstacles are natural ones, as on a real cross-country course:
-//   * log            a fallen trunk, low and a little wide: a short hold. Clip it and it rolls off its stakes.
+//   * log            a fallen trunk, low and a little wide: tap A. Clip it and it rolls off its stakes. Jump it far
+//                    too big and the horse lands heavy (a stumble, as in the arena: TOO_BIG in horse_ride.h).
 //   * open ditch     a trench across the track: hold A and land past it (in it is a fall).
 //   * water          wide: hold A long (landing in it, or galloping into it, is a splash).
 //   * bank           a step of earth: tap A to jump up onto it, ride along the top, and the horse drops off the
@@ -63,7 +64,7 @@ namespace sb::horse
 
         // log, open ditch, post and rails, water, bank, stone wall
         constexpr kind_info KINDS[K_COUNT] = {
-            { 11, 14, 5 }, { 20, 0, 9 }, { 6, 23, 10 }, { 30, 0, 16 }, { 0, BANK_H, 3 }, { 9, 26, 16 },
+            { 11, 14, 4 }, { 20, 0, 9 }, { 6, 23, 10 }, { 30, 0, 16 }, { 0, BANK_H, 3 }, { 9, 26, 16 },
         };
 
         bool is_fence(int k)
@@ -143,6 +144,7 @@ namespace sb::horse
         _falls = 0;
         _splashes = 0;
         _ending = 0;
+        _jump_log_x = -1;
         _banner.clear();
         _shown_score = -1;
         _shown_streak = -1;
@@ -285,10 +287,21 @@ namespace sb::horse
 
         _ride.step(pressed, held);
 
+        if(_ride.just_took_off())
+        {
+            const obstacle* o = next_obstacle();
+            _jump_log_x = o && o->kind == K_LOG ? o->x : -1;
+        }
+        else if(_ride.just_landed())
+        {
+            check_landing();
+        }
+
         if(_ride.centre() > SHIFT_AT)
         {
             _ride.shift_world(SHIFT_BY);
             _cursor -= SHIFT_BY;
+            _jump_log_x = -1;
 
             for(obstacle& o : _obstacles)
             {
@@ -526,6 +539,28 @@ namespace sb::horse
         if(_ride.back() > pr)
         {
             pass(o);
+        }
+    }
+
+    // A log jumped far too big (TOO_BIG, horse_ride.h): a heavy landing, as in the arena. Not a strike.
+    void endless::check_landing()
+    {
+        if(_jump_log_x < 0 || _ending > 0)
+        {
+            return;
+        }
+
+        int x = _jump_log_x;
+        _jump_log_x = -1;
+
+        for(const obstacle& o : _obstacles)
+        {
+            if(o.x == x && o.kind == K_LOG && ! o.knocked && _ride.jump_top() > KINDS[K_LOG].height + TOO_BIG)
+            {
+                _ride.land_heavy();
+                _banner.show("Too big! Stumble", sb::text_color::DARK);
+                return;
+            }
         }
     }
 
