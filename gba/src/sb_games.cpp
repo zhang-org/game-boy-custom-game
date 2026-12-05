@@ -12,7 +12,7 @@ namespace sb
             { "Ping Pong Pals", "Rec Hall", pingpong_run },
             { "Sled Dash", "Big Hill", sled_run, sled_best_text, sled_mode_record },
             { "Gift Tower", "Toy Workshop", catch_run, catch_best_text },
-            { "Ice Fishing", "Frozen Pond", fishing_run, fishing_best_text },
+            { "Ice Fishing", "Frozen Pond", fishing_run, fishing_best_text, fishing_mode_record },
             { "Show Jumping", "Stable", horse_run, horse_best_text, horse_mode_record },
             { "Snowball Fight", "Snow Fort", snowball_run, snowball_best_text, snowball_mode_record },
         };
