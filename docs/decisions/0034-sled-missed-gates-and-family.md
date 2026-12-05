@@ -80,7 +80,7 @@ Adam: "normal gates start at +10. Each golden gate you pass raises the value of 
 - Tricks stay **+50** (`JUMP_POINTS`), and you still get a point per metre.
 - You see the current value in every gate's "+20" popup and in the "Gates now ..." banner.
 - **Results:** the Endless box's gold line now says what gates were worth at the end, e.g. "2 gold gates: gates +30". The record is still Endless's best score in the same slot. Old scores came from +20 gates and +100 golds, and the totals come out about the same (strong bot, one Endless ride: 51 gates, 5 golds, 8 jumps = 2020 bonus; the old points would have given 1820).
-- **How to play, Endless page:** `Gate +10 / Gold gate gates +10 / Jump +50`, tip "Faster and faster! Each gold gate makes every gate worth 10 more. Misses cost no @." The demo shows "+10", "+10", "Gates +20!" at the golden gate, then "+20".
+- **How to play, Endless page:** `Gate +10 / Gold gates +10 / Jump +50` (round 3: was "Gold gate gates +10"), tip "Faster and faster! Each gold gate makes every gate worth 10 more. Misses cost no @." The demo shows "+10", "+10", "Gates +20!" at the golden gate, then "+20".
 - `gate_value()` in `sled.cpp`, and the dev log says `EV sled gates now <value>`. The first raise also logs `SHOT sled_gates_now`.
 
 ### Family on the sides
@@ -96,3 +96,18 @@ Adam: the sides of the course are blocked off, so add openings where other famil
 
 ### Note for Adam: who counts as siblings
 The code has no sibling table. Billy and Lillian count as siblings because they share the Chen house, and Cheng and Bo because they share the Peng house (decision 0011). If that's wrong, change `family_pushers()`: it decides both who pushes and who comes to the sides most.
+
+## Round 3 (Adam's second review)
+
+### The hearts at the finish
+Adam: "The hearts left didn't seem to be right for when you finished" (Easy, Medium, Hard).
+- **The bug:** the HUD hearts stop updating once you cross the finish line (`end_run()` draws them one last time). A heart lost just above the line (a missed gate or a crash, about the last 40 frames: the generator's last gate is only 160 px above the line) was still blinking then, and if the blink was on its "shown" half the HUD **froze showing one heart too many** for the whole celebration, until the crowd came. The results box ("made it, @@ left") was right, so the two disagreed. A crash just above the line had a second symptom: the sled and rider froze on the hidden half of the crash blink and **disappeared** for the celebration.
+- **The fix:** `end_run()` stops both blinks (`_heart_blink = 0`, `_crash = 0`) before that last HUD update. The count itself (`crash_count()`: crashes plus a level's missed-gate hearts) was always right and is unchanged; a miss while you're still blinking from a crash still costs nothing.
+- **Checked:** with `SLED_TEST_FINISH_LOSE` (below), on Easy, Medium and Hard: 0 lost; 1 lost (a miss, a crash, each right above the line); 2 lost (crash + miss, miss + crash, miss + miss, crash + crash, at several distances). The HUD at the line, the HUD during the coast and the results box all agree every time. Weak bot, 20 rides per level: every finish agrees too. The dev ROM now checks it: `CHECK FAIL sled finish_hearts` / `sled cheer_hearts` if the HUD ever disagrees with the hearts left, and `EV sled results hearts <n> lost <n>` in the results.
+
+### Test switch
+- `SLED_TEST_FINISH_LOSE=<digits>` (with `SLED_TEST_FINISH`): one thing per digit on the run-in to the finish, 80 px apart from 140 px below the start (the line is 480 px below it): `1` a boulder straight ahead (a crash), `2` a gate far to the side (a miss), anything else nothing. `99992` = a miss 20 px above the line, `99912` = a crash then a miss right above it. Logs `EV sled finish line hud hearts <shown> left <real>`.
+
+### Review nits
+- The `OPEN_GAP_MAX` comment now says 3 / about 4 / 5 openings a ride (Easy / Medium / Hard), as above.
+- The Endless how-to row is `Gold  gates +10` (it was `Gold gate  gates +10`, which nearly touched the panel's edge).

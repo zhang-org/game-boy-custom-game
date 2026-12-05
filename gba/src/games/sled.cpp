@@ -42,6 +42,8 @@
 //                              with no menus, logging "EV sled bot ..." per run, then "EV sled bot done"
 //   SLED_TEST_FINISH=0|1|2     starts that level a few seconds before its finish line (banner, celebration, the
 //                              results and the ornament), "SHOT sled_finish" as you cross it
+//   SLED_TEST_FINISH_LOSE=<digits>  with SLED_TEST_FINISH: a crash (1) or a missed gate (2) per digit on the
+//                              run-in, to check the hearts at the finish (test_finish_lose_setup())
 //   SLED_TEST_TRICK=0..3 | 9   starts Easy with a ramp straight ahead after every section: that trick (spin, flip,
 //                              hands, roll) on every jump, or 9 = each in turn; "SHOT sled_trick_<name>" mid-air
 //   SLED_TEST_NO_LAUNCH        the old jumps that landed on the log, to compare
@@ -151,7 +153,7 @@ namespace
     // gate raises nothing. A jump (about one section in six) is JUMP_POINTS. The levels score nothing.
     constexpr int PX_PER_METRE = 10;
     constexpr int GATE_POINTS_START = 10;       // TEXT IN SYNC: the "Endless" how-to page says "Gate +10" ...
-    constexpr int GATE_POINTS_RAISE = 10;       // ... "Gold gate: gates +10"
+    constexpr int GATE_POINTS_RAISE = 10;       // ... "Gold  gates +10" (how-to)
     constexpr int GOLDEN_EVERY = 10;            // every 10th gate is golden (the "Steer" page: "Every 10th gate
                                                 // is gold.")
     constexpr int JUMP_POINTS = 50;             // ... the "Endless" page says "+50"
@@ -218,7 +220,7 @@ namespace
     constexpr int OPEN_FIRST = 600;             // the first opening is at least this far down the hill
     constexpr int OPEN_LEN = 360;               // an opening is this long (no bank trees on that side)
     constexpr int OPEN_GAP_MIN = 650;           // from the end of one opening to the start of the next ...
-    constexpr int OPEN_GAP_MAX = 1000;          // ... (Easy: 4 or 5 a ride, Hard: 6 or 7)
+    constexpr int OPEN_GAP_MAX = 1000;          // ... (a ride: Easy 3, Medium about 4, Hard 5)
     constexpr int OPEN_END_BEFORE = 600;        // a level: no opening starts closer than this to the finish
     constexpr int SIDE_SPOT_X = 114;            // where a walker stands and a sledder rides (course x, either side;
                                                 // the sled reaches 84, the bank trees stand at 100-138)
@@ -1137,7 +1139,7 @@ namespace
             return _zoom;
         }
 
-#if defined(SLED_TEST_WIPEOUT) || defined(SLED_TEST_OBSTACLES) || defined(SLED_TEST_MISS)
+#if defined(SLED_TEST_WIPEOUT) || defined(SLED_TEST_OBSTACLES) || defined(SLED_TEST_MISS) || defined(SLED_TEST_FINISH_LOSE)
         // Test builds: things laid out right below the start (before the first section), sorted in.
         void test_item(int d, int x, int type, int look)
         {
@@ -1169,6 +1171,39 @@ namespace
             test_item(380, 60, IT_GATE, 20);
             spawn_items();
         }
+
+#ifdef SLED_TEST_FINISH_LOSE
+        // SLED_TEST_FINISH_LOSE=<digits> (with SLED_TEST_FINISH): on the run-in to the finish, one thing per digit,
+        // 80 px apart from 140 px below the start (the line is 480 below it): 1 = a rock straight ahead (a crash),
+        // 2 = a gate far to the side (a miss), anything else = nothing there (e.g. 99992: just a miss 20 px above
+        // the line, its heart still blinking as you cross it).
+        void test_finish_lose_setup(int start_d)
+        {
+            int digits[8];
+            int count = 0;
+
+            for(int code = SLED_TEST_FINISH_LOSE; code > 0 && count < 8; code /= 10)
+            {
+                digits[count++] = code % 10;
+            }
+
+            for(int i = 0; i < count; ++i)
+            {
+                int d = start_d + 140 + i * 80;
+
+                if(digits[count - 1 - i] == 1)
+                {
+                    test_item(d, 0, IT_ROCK, LOOK_BOULDER);
+                }
+                else if(digits[count - 1 - i] == 2)
+                {
+                    test_item(d, 60, IT_GATE, 20);
+                }
+            }
+
+            spawn_items();
+        }
+#endif
 
         // SLED_TEST_OBSTACLES: every look, in rows either side of the sled's way down.
         void test_obstacles_setup()
@@ -2231,6 +2266,11 @@ namespace
             _popup_timer = 0;
             _togo_label.clear();
             _pushers.clear();
+            // Nothing blinks any more (Adam's round 5 review): the HUD isn't updated after this, so a heart lost just
+            // above the finish line stayed drawn mid-blink, one heart too many, for the whole celebration (the
+            // results box then said one fewer), and a crash just above it left the sled hidden mid-blink.
+            _heart_blink = 0;
+            _crash = 0;
             update_hud();
         }
 
@@ -2485,6 +2525,9 @@ namespace
         void finish()
         {
             end_run(true, CHEER_FRAMES);
+            SB_EV("sled finish line hud hearts ", _shown_lives, " left ", HEARTS - _crash_count);
+            SB_CHECK(_shown_lives == HEARTS - _crash_count, "sled finish_hearts hud ", _shown_lives, " left ",
+                     HEARTS - _crash_count);
             _cheer = true;
             _crowd_waiting = true;      // the family comes as soon as there's room (update_crowd())
             sb::sfx(bn::sound_items::sfx_record);
@@ -2882,6 +2925,8 @@ namespace
             _tracks.clear();
             _puffs.clear();
             clear_side();               // (long gone by now: no opening near the finish)
+            SB_CHECK(_shown_lives == HEARTS - _crash_count, "sled cheer_hearts hud ", _shown_lives, " left ",
+                     HEARTS - _crash_count);
             _hearts_label.clear();
             _shown_lives = -1;
             _cheer_t = 0;
@@ -3749,7 +3794,7 @@ namespace
         { sb::KEY_DPAD, "", "Dodge" }, { 0, "Crash", "-1 @" }, { 0, "Miss gate", "-1 @" },
     };
     constexpr sb::controls_label ENDLESS_LABELS[] = {
-        { 0, "Gate", "+10" }, { 0, "Gold gate", "gates +10" }, { 0, "Jump", "+50" },
+        { 0, "Gate", "+10" }, { 0, "Gold", "gates +10" }, { 0, "Jump", "+50" },
     };
     constexpr sb::controls_label PAUSE_LABELS[] = {
         { sb::KEY_START, "Start", "Pause" }, { 0, "", "How to play" },
@@ -4535,6 +4580,7 @@ namespace
             }
 
             text.append(" left");
+            SB_EV("sled results hearts ", hearts, " lost ", game.crash_count());
         }
         else
         {
@@ -4713,6 +4759,9 @@ void sb::sled_run()
                     if(skip_menu)
                     {
                         game.reset_level(g_level_choice, LEVELS[g_level_choice].length - 480);
+    #ifdef SLED_TEST_FINISH_LOSE
+                        game.test_finish_lose_setup(LEVELS[g_level_choice].length - 480);
+    #endif
                     }
                     else
 #endif
