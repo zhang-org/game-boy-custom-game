@@ -175,7 +175,8 @@ void sb::horse_run()
                     again = arena->play();
                 }
 
-                if(! again)
+                // (Start > Change level ends the round like Quit and comes back to the mode menu: sb_ui.h)
+                if(! again && ! change_level_chosen())
                 {
                     break;
                 }

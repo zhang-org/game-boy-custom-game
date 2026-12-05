@@ -373,6 +373,7 @@ if(game_intro_pages(GAME_CATCH, CONTROLS_PAGES, controls))     // shows them the
 set_controls_pages({}, nullptr);        // when the game ends: the pause menu forgets the pages (and the card's mode)
 ```
 - Keep `game_pause()` as it is: its "How to play" shows the registered pages and the card.
+- A game with a level / mode menu also gets "Change level" in `game_pause()` ([decision 0036](docs/decisions/0036-pause-change-level.md)). `game_pause()` returns true for it, as for Quit: do the quit bookkeeping, then `if(change_level_chosen()) continue;` (back to the menu) instead of leaving. Add `{ 0, "", "Change level" }` above "How to play" on the Pause page.
 - Delete the old `howto[]` text array.
 - Nothing else changes for the scrolling games: `game_intro()` and its text box keep working for any game not converted yet.
 

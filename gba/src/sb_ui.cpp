@@ -322,6 +322,12 @@ namespace sb
 
     namespace
     {
+        // "Change level" in the pause menu (docs/decisions/0036-pause-change-level.md): shown once the game being
+        // played has started a round from its level_menu() / mode_menu(); picked, it ends the round like "Quit to
+        // map" and change_level_chosen() tells the game to open its chooser again.
+        bool g_pause_change_level = false;
+        bool g_change_level_chosen = false;
+
         // The instructions of the game being played (for "How to play" in the pause menu).
         bn::span<const bn::string_view> g_howto;
         int g_howto_game = -1;
@@ -492,6 +498,7 @@ namespace sb
         bn::span<const bn::string_view> howto = howto_with_goal(game_index, game_howto);
         g_howto = howto;
         g_howto_game = game_index;
+        reset_pause_change_level();     // a new run of a game: no "Change level" until its chooser starts a round
 
         const game_info& info = game(game_index);
         constexpr int x = 2, y = 1, w = 26, h = 18;
@@ -630,12 +637,29 @@ namespace sb
             label title;
             title.set(0, text_y(y) + 4, "Paused", text_color::BLUE, align::CENTER);
 
-            constexpr bn::string_view items[] = { "Continue", "How to play", "Quit to map" };
-            int choice = menu(8, 7, items, 0, true);
+            // With a level chooser: Continue / Change level / How to play / Quit to map. Without: no Change level
+            // (the choices after it move up one, so `choice` is counted as if it were there).
+            constexpr bn::string_view all_items[] = { "Continue", "Change level", "How to play", "Quit to map" };
+            constexpr bn::string_view short_items[] = { "Continue", "How to play", "Quit to map" };
+            bool with_change = g_pause_change_level;
+            int choice = with_change ? menu(8, 7, all_items, 0, true) : menu(8, 7, short_items, 0, true);
             title.clear();
             clear_rect(x, y, w, h);
 
+            if(! with_change && choice >= 1)
+            {
+                ++choice;
+            }
+
             if(choice == 1)
+            {
+                // Change level: the round ends as if quit; the game sees change_level_chosen() and opens its chooser.
+                g_change_level_chosen = true;
+                update();
+                return true;
+            }
+
+            if(choice == 2)
             {
                 if(show_howto())
                 {
@@ -647,8 +671,21 @@ namespace sb
             }
 
             update();
-            return choice == 2;
+            return choice == 3;
         }
+    }
+
+    bool change_level_chosen()
+    {
+        bool chosen = g_change_level_chosen;
+        g_change_level_chosen = false;
+        return chosen;
+    }
+
+    void reset_pause_change_level()
+    {
+        g_pause_change_level = false;
+        g_change_level_chosen = false;
     }
 
     bool game_over(int game_index, int score, bool record, const bn::string_view& detail)
@@ -950,6 +987,7 @@ namespace sb
         goal.hide();
         clear_rect(x, y, w, h);
         bn::blending::set_transparency_alpha(old_alpha);
+        g_pause_change_level = g_pause_change_level || result;     // the pause menu gets "Change level"
         return result;
     }
 
@@ -1244,6 +1282,7 @@ namespace sb
         goal.hide();
         clear_rect(x, y, w, h);
         bn::blending::set_transparency_alpha(old_alpha);
+        g_pause_change_level = g_pause_change_level || result;     // the pause menu gets "Change level"
         return result;
     }
 

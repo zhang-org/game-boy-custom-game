@@ -45,9 +45,20 @@ namespace sb
     // Returns true when the player presses A to start, false if they press B (back to the map).
     bool game_intro(int game, const bn::span<const bn::string_view>& howto);
 
-    // Call when the player presses Start during play. Shows "Paused" with Continue / Quit.
-    // Returns true if the player chose to quit to the map.
+    // Call when the player presses Start during play. Shows "Paused" with Continue / How to play / Quit to map, and
+    // "Change level" above How to play once this run of the game has started a round from level_menu() or
+    // mode_menu() (docs/decisions/0036-pause-change-level.md). Returns true if the player chose to leave the round:
+    // Quit to map, or Change level. Leave the round the same way for both (nothing is awarded for an unfinished
+    // round), then ask change_level_chosen(): true means open the game's chooser again instead of going to the map.
     bool game_pause();
+
+    // True once after game_pause() returned true for "Change level" (the call clears it). The game then goes back to
+    // its level_menu() / mode_menu() (the cursor starts on the level being played: the game's remembered choice).
+    bool change_level_chosen();
+
+    // Forgets that the game has a chooser (no "Change level" in the pause menu) and any unanswered Change level.
+    // Called by game_intro(), game_intro_pages() and set_controls_pages({}, nullptr), i.e. when a game starts or ends.
+    void reset_pause_change_level();
 
     // Shows the result box (score, best score + name, NEW RECORD! when `record`) and asks "Play again" /
     // "Back to map". `detail` is an optional extra line (e.g. "You won 7-4!"). Returns true to play again.
