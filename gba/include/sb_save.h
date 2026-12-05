@@ -18,9 +18,9 @@ namespace sb
     bool submit_score(int game, int score, int character);
 
     // Extra records, for games that keep more than one (e.g. one per difficulty or mode). Which game uses
-    // which slot is listed in docs/decisions/0009-record-slots.md: use the names in sb::record_slot below,
+    // which slot is listed in docs/decisions/0017-record-slots.md: use the names in sb::record_slot below,
     // never bare numbers. Higher = better, 0 = no record.
-    constexpr int extra_record_count = 32;
+    constexpr int extra_record_count = 52;
 
     namespace record_slot
     {
@@ -31,8 +31,8 @@ namespace sb
         //                                         10-11 retired (the old Ice Fishing kept one per level: until
         //                                               its rewrite lands it still writes them): never reuse
         constexpr int CATCH_FIRST = 12;         // 12-14 Gift Tower: best score per level
-        constexpr int SNOWBALL_FIRST = 15;      // 15-17 Snowball Fight: Battle Royale most wins per level (0013)
-        constexpr int HORSE_FIRST = 18;         // 18-20 Show Jumping: main mode, best round per level
+        constexpr int SNOWBALL_FIRST = 15;      // 15-17 Snowball Fight: Battle Royale record per level (see 0017)
+        constexpr int HORSE_FIRST = 18;         // 18-20 Show Jumping: main mode (Course), best round per level
         constexpr int PROGRESS_EARNED = 21;     // 21    ornament progress: earned tiers (bit field, sb_progress)
         constexpr int PROGRESS_STATE = 22;      // 22    ornament progress: awarded tiers and flags (bit field)
         constexpr int HOWTO_FLAGS = 23;         // 23    instructions-read flags, one bit per game (internal)
@@ -41,7 +41,11 @@ namespace sb
         constexpr int SNOWBALL_TEAM_WINS = 26;  // 26    Snowball Fight Team 3v3: number of wins (a counter)
         constexpr int HORSE_ENDLESS = 27;       // 27    Show Jumping Endless: best score
         constexpr int PLAY_COUNTS = 28;         // 28    play counters for "most played" (packed, see below)
-        constexpr int FIRST_FREE = 29;          // 29-31 free: claim one in a new decision file
+        constexpr int HORSE_ACCUM_FIRST = 29;   // 29-31 Show Jumping Accumulator: best points per level
+        constexpr int FISHING_BIGGEST = 32;     // 32    Ice Fishing: the biggest single fish (the game encodes it)
+        constexpr int SNOWBALL_WINS_FIRST = 33; // 33-40 Snowball Fight Battle Royale: everyone's wins (win tally)
+        constexpr int PINGPONG_WINS_FIRST = 41; // 41-48 Ping Pong Pals: everyone's wins per level (win tally)
+        constexpr int FIRST_FREE = 49;          // 49-51 free: claim one in a new decision file
     }
 
     static_assert(record_slot::FIRST_FREE < extra_record_count);
@@ -52,22 +56,39 @@ namespace sb
     // (sb_progress, docs/decisions/0005-ornament-progress.md) or counters, not for records.
     void set_extra_score(int slot, int score);
 
-    // Win tallies (docs/decisions/0013-win-tallies.md): how many times each person won each level of a game, for
-    // records like "Hard: Bo 7 wins" (the person with the most wins). Counts stop at 255. The game shows the
-    // leader through an extra record slot: add_win() returns the new count, and the game passes it to
-    // submit_extra(its slot for that level, count, character), so the slot holds the most wins and who has them
-    // (on a tie, whoever got there first keeps it).
+    // Win tallies, for the records "the person with the most wins on a level" ("Hard: Bo 7 wins"), decision 0017.
+    // Every person's wins on every level are counted in the tally's own slots (packed: 7 bits each, 4 to a slot,
+    // so a count stops at 127). The leader (the most wins, and who has them) is kept in the game's level slot
+    // (SNOWBALL_FIRST / PINGPONG_FIRST + level), so the map, the High scores screen and the ornament card show it
+    // through the game's best_text like any other record ("Hard 7 wins by Bo").
     namespace win_tally
     {
-        constexpr int SNOWBALL_ROYALE = 0;      // Snowball Fight Battle Royale (shown in SNOWBALL_FIRST + level)
-        constexpr int PINGPONG = 1;             // Ping Pong Pals (free for its change to "most wins")
+        constexpr int SNOWBALL_ROYALE = 0;      // counts in SNOWBALL_WINS_FIRST.., leader in SNOWBALL_FIRST + level
+        constexpr int PINGPONG = 1;             // counts in PINGPONG_WINS_FIRST.., leader in PINGPONG_FIRST + level
     }
 
     constexpr int win_tally_count = 2;
     constexpr int win_tally_levels = 3;
-    constexpr int win_tally_people = 10;
-    int add_win(int tally, int level, int character);     // saved; returns the new count (0 if out of range)
+    constexpr int win_tally_people = 10;        // every character (sb_characters.h), checked in sb_save.cpp
+    constexpr int win_tally_max = 127;          // a count stops here
+    constexpr int win_tally_slots = 8;          // record slots per tally: 30 counts, 4 to a slot
+
+    // `character` won `level`: adds one to their count and updates the level's leader (saved). Returns true when
+    // that person holds the record now (took the lead or added to it): show "NEW RECORD!". On a tie, whoever got
+    // there first keeps the lead. Out-of-range arguments do nothing and return false.
+    bool record_win(int tally, int level, int character);
+
+    // One person's wins on a level (0..win_tally_max).
     int win_count(int tally, int level, int character);
+
+    // Who has the most wins on a level, and how many (character -1 and 0 wins if nobody has won it yet).
+    struct win_lead
+    {
+        int character = -1;
+        int wins = 0;
+    };
+
+    win_lead win_leader(int tally, int level);
 
     // Play counters for "most played" (record_slot::PLAY_COUNTS): 4 bits per game, packed. The map counts one
     // play each time a game is started from its door (world_map.cpp). When a counter would pass 15, every

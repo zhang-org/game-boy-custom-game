@@ -212,7 +212,7 @@ In a dev-ROM handover scenario the ornament's flight can't be skipped with A/B (
 
 **Event log and checks** (`gba/include/sb_devlog.h` has the full grammar). The harness prints them as `LOG: ...`:
 - `EV scene <name>`, `EV award/unlock/handover/save/present/snowman/variant/scenario/dev ...`
-- `EV record best <game> <value> <name>` / `EV record extra <slot> <value> <name>`: a record was beaten (slots: [decision 0009](docs/decisions/0009-record-slots.md)).
+- `EV record best <game> <value> <name>` / `EV record extra <slot> <value> <name>`: a record was beaten (slots: [decision 0017](docs/decisions/0017-record-slots.md)). `EV win <tally> <level> <name> <count>`: a win counted in a win tally (decision 0017).
 - `CHECK FAIL <check> ...` = a bug (clean play never prints one): save integrity, progress consistency (after every change and once at power-on), locked level started, resource leak after a scene, CPU sustained/stutter, draw order of overlapping people (`sort_people`), tour stuck.
 - `CHECK WARN ...` = close to a limit, or worth a look:
   - `palettes full` is normal on the map while text shows.
