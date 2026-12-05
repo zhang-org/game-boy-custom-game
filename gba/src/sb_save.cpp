@@ -15,10 +15,11 @@ namespace sb
 {
     namespace
     {
-        // The last letter is the save version ('5': 32 extra records, docs/decisions/0009-record-slots.md).
+        // The last letter is the save version ('6': 32 extra records, docs/decisions/0009-record-slots.md, plus
+        // the win tallies, docs/decisions/0013-win-tallies.md).
         // An older save is not converted: it starts fresh, and its Sled Dash ghosts are erased with it (decided
         // 2026-12-04, before anyone had the gift). Bump the letter whenever save_data's layout changes.
-        constexpr char save_tag[8] = { 'S', 'N', 'O', 'W', 'B', 'R', 'Y', '5' };
+        constexpr char save_tag[8] = { 'S', 'N', 'O', 'W', 'B', 'R', 'Y', '6' };
         constexpr int slot_offsets[2] = { 0, 1024 };
         constexpr int main_save_area_size = 2048;   // both copies (docs/decisions/0007-dev-sram-area.md)
         constexpr int max_games = 8;
@@ -46,10 +47,12 @@ namespace sb
             int music_on;
             int last_character;
             high_score extra[extra_record_count];
+            unsigned char wins[win_tally_count][win_tally_levels][win_tally_people];   // see add_win()
             unsigned checksum;
         };
 
         static_assert(GAME_COUNT <= max_games);
+        static_assert(win_tally_people == character_count);
         static_assert(sizeof(save_data) < 1024, "save_data must stay under 1024 bytes (two copies in 0-2047)");
         static_assert(sizeof(save_data) <= slot_offsets[1], "the first copy would overlap the second");
 
@@ -457,6 +460,37 @@ namespace sb
         packed += 1 << (game * play_count_bits);
         set_extra_score(record_slot::PLAY_COUNTS, packed);
         SB_EV("play ", game, " ", packed_play_count(packed, game));
+    }
+
+    int add_win(int tally, int level, int character)
+    {
+        if(tally < 0 || tally >= win_tally_count || level < 0 || level >= win_tally_levels || character < 0 ||
+           character >= win_tally_people)
+        {
+            return 0;
+        }
+
+        unsigned char& count = g_data.wins[tally][level][character];
+
+        if(count < 255)
+        {
+            ++count;
+            save_write();
+        }
+
+        SB_EV("win ", tally, " ", level, " ", character_name(character), " ", int(count));
+        return count;
+    }
+
+    int win_count(int tally, int level, int character)
+    {
+        if(tally < 0 || tally >= win_tally_count || level < 0 || level >= win_tally_levels || character < 0 ||
+           character >= win_tally_people)
+        {
+            return 0;
+        }
+
+        return g_data.wins[tally][level][character];
     }
 
     int play_count(int game)
