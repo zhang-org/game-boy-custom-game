@@ -160,7 +160,7 @@ Learned the hard way while building the GBA game in `gba/`:
 - `SB_TEST_GAME=<id>` boots straight into one game.
 - `SB_TEST_ORNAMENTS=<7 digits>` / `SB_TEST_AWARDED=<7 digits>` set the earned / handed-over ornament tier (0-3) of each game at boot, one digit per game in `sb::game_id` order (e.g. `1200000`). `SB_TEST_PRESENTS=<0-5>` marks that many hidden presents found. The tiers are set exactly at every boot (lower ones too). `SB_PROGRESS_SELFTEST` logs PASS/FAIL lines for `sb_progress` (needs a new save).
 - `SB_TEST_ENDING_SEEN` marks the ending as seen (saved; use a new save to undo it), to see the star on the map tree (the golden one with `SB_TEST_PRESENTS=5`).
-- `SB_TEST_LONG_RECORDS` writes the widest realistic record for every game: Show Jumping "Clear 99.9s", Ping Pong 22-20, 5-digit scores, held by Alyssa or Cherry. It fills every level up to the given one.
+- `SB_TEST_LONG_RECORDS` writes the widest realistic record for every game: Show Jumping "Clear 99.9s", Ping Pong "255 wins", 5-digit scores, held by Alyssa or Cherry. It fills every level up to the given one.
   - The bare switch (= Medium) is the doormat box's worst case.
   - `=0` (Easy) is the High scores worst case.
   - `=2` fills every level, for the High scores details page (Start > High scores, A on a game).
