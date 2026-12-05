@@ -2,12 +2,14 @@
 // 0011-snowball-fight-stage2.md, team S).
 //
 //   * One screen with snow-brick walls, in one of 3 arenas picked at random each round (ARENAS: Fort, Lanes, Yard).
-//     Walls break after 4 hits; you hide by moving behind them.
+//     Walls break after 4 hits (any snowball that reaches one, tap or charged, near or far); you hide by moving
+//     behind them.
 //   * Everyone walks pixel by pixel in 4 directions. Snowballs fly the way you face.
 //   * A: tap for a short throw, hold to charge a long, fast one. While you hold A you walk slowly, and you still
 //     turn the way you walk: charge, step round a corner, turn, let go. A cooldown follows every throw. The
 //     wind-up (arm back, snowball in the hand) is the only warning: there's no "!". B does nothing.
-//   * After a hit you sit in the snow for a moment, then blink: you can't be hit while blinking.
+//   * After a hit you sit in the snow for a moment, then blink: you can't be hit while blinking, and you can't
+//     throw either (a press then, still held, starts the wind-up once the blink is over).
 //   * You're marked with a ring under your feet and an arrow over your head (team A's 16x16 minis).
 //   * CPUs play by the same rules as you: they press the same (virtual) buttons through the same code, so they
 //     never throw faster than you can, and they only know where someone is if they can see them (no wall in
@@ -27,8 +29,8 @@
 //     Score = your hits. It starts with 2 of them and more join (up to 5) as your score goes up, and they get
 //     better. Broken walls are rebuilt after a while.
 //
-// Records (decision 0009): Battle Royale's best placing per level in slots SNOWBALL_FIRST + level, saved as
-// 9 - place (a win = 8, a higher number is better); Team 3v3 wins in SNOWBALL_TEAM_WINS (a counter); Endless best
+// Records (decisions 0009 and 0013): Battle Royale counts each person's wins per level (sb::add_win, tally
+// SNOWBALL_ROYALE), and slot SNOWBALL_FIRST + level holds the most wins there and who has them; Team 3v3 wins in SNOWBALL_TEAM_WINS (a counter); Endless best
 // score in SNOWBALL_ENDLESS. Art: tools/art/make_snowball.py -> graphics/snowball/ (arena, walls, snowballs, HUD).
 //
 // Dev ROM: the variant "Snowball arena" (sb_variants.h) pins one arena instead of a random one.
@@ -142,9 +144,9 @@ namespace
 
     constexpr cpu_def LEVELS[3] = {
         //  name      react slop dodge side gap  lead cover charge flank  bias memory on_you patience
-        { "Easy",     32,   6,   25,   0,   140, 0,   15,   10,    false, 0,   150,   1,     600 },
-        { "Medium",   27,   5,   40,   35,  125, 60,  35,   30,    true,  10,  300,   2,     360 },
-        { "Hard",     16,   3,   65,   65,  85,  100, 55,   45,    true,  24,  420,   2,     240 },
+        { "Easy",     28,   5,   40,   25,  120, 40,  30,   20,    false, 30,  240,   2,     480 },
+        { "Medium",   24,   4,   55,   50,  110, 80,  45,   35,    true,  40,  360,   2,     300 },
+        { "Hard",     15,   3,   75,   75,  80,  100, 55,   50,    true,  60,  420,   2,     240 },
     };
     constexpr int LEVEL_COUNT = 3;
 
@@ -259,7 +261,7 @@ namespace
     constexpr int NAV_CELLS = NAV_W * NAV_H;
     constexpr int CORNERS = 10;                 // corners a CPU keeps of its path (it plans again after them)
     constexpr int PULL_AHEAD = 28;              // cells looked ahead for a straighter leg (the CPU budget)
-    constexpr int PATHS_PER_FRAME = 2;          // path searches per frame at most (the CPU budget)
+    constexpr int PATHS_PER_FRAME = 1;          // path searches per frame at most (the CPU budget)
     constexpr int LEG_SLACK = 4;                // px off a corner across the leg that's close enough (no tiny legs)
 
     // CPUs walk like you: in straight legs, not zigzags. A step they start goes on for at least MIN_STEP frames
@@ -268,6 +270,7 @@ namespace
     // 3 turns a second even when its plans change every frame (Adam: no flipping left / up / left / up). The
     // brain itself keeps to its plans (slides, legs) so these limits rarely bite. Dodges turn at once.
     constexpr int MIN_STEP = 6;
+    constexpr int PRECISE_STEP = 8;             // px: a step this short onto a spot or a line is exact (no MIN_STEP)
     constexpr int TURN_HOLD = 18;
     constexpr int REVERSE_HOLD = 24;
     constexpr int SLIDE_REST = 40;              // frames before a CPU steps back the other way across a line
@@ -385,6 +388,8 @@ namespace
         int slide_dir = 0;          // the way its last slide went (-1 / 1 along aim_axis) and when it started:
         int slide_frame = -999;     // it doesn't step straight back across the line (the target zigzags)
         int face_frame = -999;      // when it last turned (it doesn't turn again at once: no jitter)
+        bool precise = false;       // this frame's move is a last little step (onto a spot or a line): exact
+        bool step_precise = false;  // ... and the step it's taking started as one (it isn't stretched to MIN_STEP)
         bool arrived = false;       // got to its spot and still has no shot: pick another
         int dodge_wait = 0, dodge = 0, dodge_dx = 0, dodge_dy = 0;
         int seen_ball = -1;     // the last snowball it decided about (one dodge roll per snowball)
@@ -1085,7 +1090,7 @@ namespace
 
                 if(j != index && o.active && ! o.out)
                 {
-                    f.b.seen_frame[j] = _frame - 999;
+                    f.b.seen_frame[j] = bn::max(1, _frame - 999);     // (never 0: that means never seen)
                     f.b.seen_x[j] = o.x.round_integer();
                     f.b.seen_y[j] = o.y.round_integer();
                 }
@@ -1531,8 +1536,9 @@ namespace
             }
             else
             {
-                // Throwing: a press starts the wind-up once the cooldown is over (a press during the cooldown,
-                // still held, starts it then). Letting go throws, but never before WINDUP_MIN frames.
+                // Throwing: a press starts the wind-up once the cooldown is over and you've stopped blinking (a
+                // press before that, still held, starts it then: you can't throw while you can't be hit). Letting
+                // go throws, but never before WINDUP_MIN frames.
                 if(f.charge >= 0)
                 {
                     ++f.charge;
@@ -1542,7 +1548,7 @@ namespace
                         release(index);
                     }
                 }
-                else if(f.a_fresh && f.cooldown == 0)
+                else if(f.a_fresh && f.cooldown == 0 && f.invuln == 0)
                 {
                     f.a_fresh = false;
                     f.charge = 0;
@@ -2126,9 +2132,11 @@ namespace
                     }
                 }
 
-                // Keep walking the way it faces while that still gets it nearer; else the other way.
+                // Keep walking the way it faces while that still has a real way to go; else the other way (a few
+                // px left to put right go last, so it doesn't step aside, overshoot and step back).
                 bool facing_x = f.facing == F_LEFT || f.facing == F_RIGHT;
-                bool go_x = along_x && along_y ? facing_x : along_x;
+                bool go_x = along_x && along_y ? (facing_x ? bn::abs(dx) > PRECISE_STEP : bn::abs(dy) <= PRECISE_STEP) :
+                                                 along_x;
 
                 if(go_x)
                 {
@@ -2139,6 +2147,7 @@ namespace
                     p.dy = sign(dy);
                 }
 
+                b.precise = bn::abs(go_x ? dx : dy) <= PRECISE_STEP;
                 return true;
             }
 
@@ -2150,6 +2159,7 @@ namespace
                 bool facing_x = f.facing == F_LEFT || f.facing == F_RIGHT;
                 bool go_x = bn::abs(dx) > 2 && (bn::abs(dy) <= 2 || facing_x);
                 (go_x ? p.dx : p.dy) = go_x ? sign(dx) : sign(dy);
+                b.precise = bn::abs(go_x ? dx : dy) <= PRECISE_STEP;
                 return true;
             }
 
@@ -2452,7 +2462,8 @@ namespace
                 const fighter& t = _fighters[target >= 0 ? target : 0];
                 int near = target >= 0 ? (bn::abs(t.x - f.x) + bn::abs(t.y - f.y)).integer() : 999;
 
-                if(near > 56)
+                // (Hiding twice as long: it leaves even a near fight to come and look.)
+                if(near > 56 || _play_frames - _you_threw > skill.patience * 2)
                 {
                     if(b.state != plan::HUNT || b.target != 0 || b.goal_x != b.seen_x[0] || b.goal_y != b.seen_y[0])
                     {
@@ -2606,9 +2617,9 @@ namespace
             fighter& f = _fighters[index];
             brain& b = f.b;
 
-            if(b.target < 0 || ! live_enemy(index, b.target) || f.cooldown > 0 || b.gap > 0)
+            if(b.target < 0 || ! live_enemy(index, b.target) || f.cooldown > 0 || b.gap > 0 || f.invuln > 0)
             {
-                return false;
+                return false;       // (blinking: nobody can throw then, CPUs neither)
             }
 
             const fighter& t = _fighters[b.target];
@@ -2649,6 +2660,7 @@ namespace
             {
                 p.dx = DIR_X[a.want];       // one step their way turns to face them
                 p.dy = DIR_Y[a.want];
+                b.precise = true;
                 return true;
             }
 
@@ -2759,6 +2771,7 @@ namespace
             }
 
             (b.aim_axis == 1 ? p.dx : p.dy) = sign(off);
+            b.precise = bn::abs(off) <= PRECISE_STEP;
             return true;
         }
 
@@ -2813,6 +2826,7 @@ namespace
             {
                 p.dx = DIR_X[a.want];
                 p.dy = DIR_Y[a.want];
+                b.precise = true;
             }
 
             return p;
@@ -2859,7 +2873,7 @@ namespace
                 {
                     int fx = f.x.round_integer(), fy = f.y.round_integer();
 
-                    if(f.walk > 0 && f.steady + 1 < MIN_STEP &&
+                    if(f.walk > 0 && f.steady + 1 < MIN_STEP && ! b.step_precise &&
                        ! blocked(fx + DIR_X[f.facing] * 2, fy + DIR_Y[f.facing] * 2))
                     {
                         // A step just started: it finishes it rather than turning off at once.
@@ -2887,6 +2901,11 @@ namespace
                 if(dir != f.facing && f.stun == 0)
                 {
                     b.face_frame = _frame;
+                }
+
+                if(dir != f.facing || f.walk == 0)
+                {
+                    b.step_precise = b.precise;     // a new step: a last little one isn't stretched
                 }
             }
 
@@ -2920,6 +2939,7 @@ namespace
             brain& b = f.b;
             const cpu_def& skill = skill_of(f);
             pad p;
+            b.precise = false;
             SNOWBALL_SRC(0);
 
             if(f.out || f.stun > 0)
@@ -3109,12 +3129,19 @@ namespace
                     b.height = left >= BALL_DROP ? BALL_HEIGHT : bn::max(0, BALL_HEIGHT * left / BALL_DROP);
                     int bx = b.x.round_integer(), by = b.y.round_integer();
 
+                    // Every snowball that reaches a wall knocks it, a tap or a charged one, near or far (even one
+                    // that comes down on it), so the wall goes first.
+                    if(hit_wall(b, bx, by))
+                    {
+                        continue;
+                    }
+
                     if(left <= 0 || bx < FIELD_LEFT - 4 || bx > FIELD_RIGHT + 4 || by < FIELD_TOP - 4 ||
-                       by > FIELD_BOTTOM + 4)
+                            by > FIELD_BOTTOM + 4)
                     {
                         land(b, bx, by, false);
                     }
-                    else if(! hit_wall(b, bx, by))
+                    else
                     {
                         hit_fighter(b, bx, by);
                     }
@@ -3894,7 +3921,7 @@ namespace
     };
     constexpr const char* WALK_TIP = "Snowballs stop at walls. A wall breaks after 4 hits!";
     constexpr const char* THROW_TIP = "Snowballs fly the way you face. Charge, step round a corner, let go!";
-    constexpr const char* DODGE_TIP = "After a hit you blink: you can't be hit again just then.";
+    constexpr const char* DODGE_TIP = "After a hit you blink: you can't be hit, and you can't throw.";
 
     constexpr sb::controls_page ROYALE_PAGES[] = {
         { "Walk", WALK_LABELS, WALK_TIP, sb::KEY_DPAD },
@@ -4375,11 +4402,14 @@ namespace
     int g_mode_choice = 0;
     int g_level_choice = 0;
 
+    // Battle Royale's record per level: the most wins one person has there (decision 0013), e.g. "7 wins".
+    // Clamped, so an odd value (SB_TEST_LONG_RECORDS writes 99999) still fits.
     bn::string<16> record_value_text(int value)
     {
-        // Saved as 9 - place. Clamped, so an odd value (SB_TEST_LONG_RECORDS writes 99999) still reads sensibly.
-        int place = bn::clamp(9 - value, 1, 8);
-        return place == 1 ? bn::string<16>("Won") : bn::string<16>(place_text(place));
+        int wins = bn::clamp(value, 1, 999);
+        bn::string<16> text(sb::to_text(wins));
+        text.append(wins == 1 ? " win" : " wins");
+        return text;
     }
 
     bn::string<40> team_record_text()
@@ -4424,9 +4454,13 @@ namespace
 
         if(mode == MODE_ROYALE)
         {
-            // (Saved even for last place, so the level shows a result; but no fanfare for coming last.)
-            record = sb::submit_extra(SNOWBALL_RECORD_SLOT + game.level(), 9 - game.place(), sb::player_character()) &&
-                     game.place() < game.people();
+            // A win counts for the person playing; the level's record is whoever has the most wins there.
+            if(game.won())
+            {
+                int wins = sb::add_win(sb::win_tally::SNOWBALL_ROYALE, game.level(), sb::player_character());
+                record = sb::submit_extra(SNOWBALL_RECORD_SLOT + game.level(), wins, sb::player_character());
+            }
+
             banner = sb::award_ornament(sb::GAME_SNOWBALL, game.level(), game.won() ? 1 : 0) > 0;
         }
         else if(mode == MODE_TEAM)
@@ -4449,7 +4483,7 @@ namespace
 
         // Everything fits in the box (rows 0..13) so the menu below (rows 14..19) doesn't cover it.
         sb::panel(3, 0, 24, 14);
-        sb::label title, result, detail, heading, lines[LEVEL_COUNT], record_label;
+        sb::label title, result, detail, heading, lines[LEVEL_COUNT], you_label, record_label;
         bn::string<40> d("Hits ");
         d.append(sb::to_text(game.hits()));
         d.append("/");
@@ -4469,7 +4503,7 @@ namespace
             text.append(sb::to_text(game.people()));
             result.set(0, -59, text, sb::text_color::DARK, sb::align::CENTER);
             detail.set(0, -48, d, sb::text_color::DARK, sb::align::CENTER);
-            heading.set(0, -32, "{ Best results {", sb::text_color::RED, sb::align::CENTER);
+            heading.set(0, -32, "{ Most wins {", sb::text_color::RED, sb::align::CENTER);
 
             for(int l = 0; l < LEVEL_COUNT; ++l)
             {
@@ -4490,6 +4524,14 @@ namespace
 
                 lines[l].set(-72, -20 + l * 11, best, l == game.level() ? sb::text_color::BLUE : sb::text_color::DARK);
             }
+
+            int yours = sb::win_count(sb::win_tally::SNOWBALL_ROYALE, game.level(), sb::player_character());
+            bn::string<40> mine(sb::character_name(sb::player_character()));
+            mine.append(" on ");
+            mine.append(LEVELS[game.level()].name);
+            mine.append(": ");
+            mine.append(yours > 0 ? record_value_text(yours) : bn::string<16>("no wins yet"));
+            you_label.set(0, 12, mine, sb::text_color::DARK, sb::align::CENTER);
         }
         else if(mode == MODE_TEAM)
         {
@@ -4582,7 +4624,7 @@ namespace
 }
 
 // The best record shown on the map, the intro and the high score list (sb_games.h: game_info::best_text):
-// the hardest level with a Battle Royale result, e.g. "Hard Won by Adam" or "Medium 3rd by Bo".
+// the hardest level with a Battle Royale winner: the most wins there, e.g. "Hard 7 wins by Bo".
 bn::string<40> sb::snowball_best_text(bool compact)
 {
     static constexpr const char* names[] = { "Easy", "Medium", "Hard" };
