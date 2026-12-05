@@ -265,6 +265,12 @@ namespace sb::horse
             --_buffer;
         }
 
+        if(_ducking)
+        {
+            // A press while ducking is dropped, so letting go of Down doesn't set off a late jump.
+            _buffer = 0;
+        }
+
         if(! _airborne)
         {
             if(_recover > 0)

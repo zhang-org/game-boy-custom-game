@@ -17,9 +17,9 @@ Since 0025, holding A at every fence always worked (a jump that's too big is fin
 | **High ring**: the same wreath, 58 px up | **hold A** | hooves below 26 px or above 42 px |
 
 - A tap tops out at ~21 px and a full hold at ~35, so a low ring wants a tap (a full hold goes over the top unless it's badly timed) and a high ring wants a hold (a tap can't reach it).
-- No takeoff while ducking (so you can't just hold Down all the time). An A pressed up to 8 frames before you let go of Down still jumps.
+- No takeoff while ducking (so you can't just hold Down all the time). An A pressed while ducking is dropped, so letting go of Down never sets off a late jump (review of PR #107; it used to still jump up to 8 frames later).
 - The ring's near half draws in front of the rider and its far half behind, so horse and rider go through it. A knocked ring's ribbon snaps and the wreath drops to the ground. A knocked garland falls off its near post.
-- Every miss counts the same as a pole: "Knocked" in the arena, one of the 3 horseshoes in Cross-country. The banner says what happened: "Pole down!", "Too high! Missed the ring", "Too low! Missed the ring", "Duck! Hold Down", "Don't jump: duck!".
+- Every miss counts the same as a pole: "Knocked" in the arena, one of the 3 horseshoes in Cross-country. The banner says what happened: "Pole down!", "Brick down!" (the wall), "Too high! Missed the ring", "Too low! Missed the ring", "Duck! Hold Down", "Don't jump: duck!".
 - Easy keeps its helpers for the new ones: the hint line ("Low ring: tap A", "High ring: hold A", "Garland: hold Down") and the takeoff pin (rings get one, garlands don't).
 
 ## The levels (`horse_arena.cpp`)
@@ -64,10 +64,13 @@ Cross-country: Jump, Rings, Duck (the same pages), then Knocks (`3  knocked: out
 
 ## Art (`tools/art/make_horse.py`)
 - `horse_fences`: a 6th element, the garland (3 frames: up, falling, down), so it shares the fences' palette and code.
-- `horse_rings` (32x64: far half, near half, on the ground) and `horse_ribbon` (8x32 ribbon piece, stacked up to the top of the screen), both in `FENCE_PAL` (no new palette).
+- `horse_rings` (32x64: far half, near half, on the ground) and `horse_ribbon` (8x32 frames: a ribbon piece, and the ribbon's top end on a small gold hanger). The pieces stack up from the ring and the hanger sits at y -50, just below the HUD ("Knocked" and the Easy hint line), so the ribbon never crosses the HUD text (review of PR #107; it used to run to the top of the screen), both in `FENCE_PAL` (no new palette).
 
 ## Testing
 `HORSE_AUTOPILOT=1|2|3` now ducks too; `HORSE_XC_ONLY=<kind>` takes `horse_jumps.h`'s kinds (5 garland, 6 low ring, 7 high ring). The dev ROM logs `EV horse knock <n>-<kind> low|high|noduck ...`, `EV horse xc knock ...` and `SHOT horse_knock`.
+
+## Map line (for the map team)
+Alyssa's map line (`world_map.cpp` line 91, "Tap A, hold A for big fences!") still only talks about fences. This PR leaves `world_map.cpp` alone (the map team owns it). Suggested second line: `"Jump rings, duck garlands!"` (26 characters, shorter than the current one).
 
 ## Changing it
 Add a new decision file. A new obstacle: add it to `obstacle_kind` and `TYPES` in `horse_jumps.*` (and to `FENCE_ELEMENTS` in `make_horse.py` if it's a fence-sheet element, in the same order), then to the courses, the Cross-country `WEIGHTS`, a how-to page and the bots.

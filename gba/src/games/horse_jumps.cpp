@@ -37,6 +37,8 @@ namespace sb::horse
 
         constexpr int FENCE_Y = GROUND_Y - 23;      // the 32x64 fence frames: the ground under the middle on row 55
         constexpr int FALL_FRAMES = 10;             // a knocked pole shows its falling frame this long
+        constexpr int RIBBON_TOP = -50;             // the ribbon's hanger: below the HUD (Knocked at y -71, hint -58)
+        constexpr int RIBBON_HOOK_ROW = 8;          // the hanger's top row in the ribbon's end piece (make_horse.py)
         constexpr int Z_RING_FRONT = 0;             // the ring's near half: in front of the rider (Z_FRONT)
 
         bool is_ring(int kind)
@@ -66,7 +68,8 @@ namespace sb::horse
         case obstacle_group::RING_HIGH:
             return why == miss::TOO_HIGH ? "Too high! Missed the ring" : "Too low! Missed the ring";
         default:
-            return "Pole down!";
+            // The wall's knock drops its top bricks (the coping blocks), not a pole.
+            return kind == K_WALL ? "Brick down!" : "Pole down!";
         }
     }
 
@@ -222,14 +225,22 @@ namespace sb::horse
                 _front->set_bg_priority(1);
                 _front->set_z_order(Z_RING_FRONT);
 
-                // The ribbon, from the top of the ring sprite up past the top of the screen.
-                for(int y = ring_y - 32 - 16; y > -80 - 16 && ! _ribbon.full(); y -= 32)
+                // The ribbon, from the top of the ring sprite up to a gold hanger just below the HUD (it used to run
+                // to the top of the screen, through the HUD text). Plain pieces first, then the end piece (frame 1)
+                // with its hanger on RIBBON_TOP; it overlaps the piece below (or the ring's own ribbon end), which
+                // looks the same.
+                int end_top = RIBBON_TOP - RIBBON_HOOK_ROW;
+                for(int top = ring_y - 32 - 32; top > end_top && _ribbon.size() + 1 < _ribbon.max_size(); top -= 32)
                 {
-                    bn::sprite_ptr piece = bn::sprite_items::horse_ribbon.create_sprite(sx, y);
+                    bn::sprite_ptr piece = bn::sprite_items::horse_ribbon.create_sprite(sx, top + 16, 0);
                     piece.set_bg_priority(1);
                     piece.set_z_order(Z_BACK);
                     _ribbon.push_back(bn::move(piece));
                 }
+                bn::sprite_ptr end = bn::sprite_items::horse_ribbon.create_sprite(sx, end_top + 16, 1);
+                end.set_bg_priority(1);
+                end.set_z_order(Z_BACK);
+                _ribbon.push_back(bn::move(end));
             }
             else
             {

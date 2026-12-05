@@ -102,11 +102,11 @@ namespace sb::progress
             // 58 / 3-6 / 0 % (weak, which never waits for a fish), 100 / 93-96 / 20-26 % (average) and
             // 100 / 94-100 / 39-50 % (strong) of runs (PR #97). Gold gives the King bait on the map.
             { goal_kind::SCORE, { 200, 400, 600 }, { "Score 200", "Score 400", "Score 600" } },
-            // GAME_HORSE: poles knocked in a finished round (decision 0025; set by the stage 4 integrator from PR #94):
-            // HORSE_AUTOPILOT bots (138 rounds per level) reach Easy 2 or fewer in 98 % (weak) / 100 % (average) of
-            // rounds, Medium 1 or fewer in 37 % / 98 %, Hard none in 6 % / 75 %. The strong bot never knocks a pole.
-            // An average player gets Bronze and Silver; Gold needs a clean Hard round (4 walls with a narrow window).
-            // "Always hold A" also works (a jump too big is fine): with weak timing it rides Hard clean in 82 %.
+            // GAME_HORSE: knocks in a finished round (decision 0025): a pole down, and since decision 0032 also a
+            // missed ring or a garland not ducked under. HORSE_AUTOPILOT bots with the rings and garlands (~120
+            // rounds per level) reach Easy 2 or fewer in 85 % (weak) / 100 % (average) of rounds, Medium 1 or fewer
+            // in 18 % / 93 %, Hard none in 1 % / 55 %; the strong bot never knocks. "Always hold A" now misses every
+            // low ring and garland: it scrapes Easy (exactly 2) and nothing more.
             { goal_kind::AT_MOST, { 2, 1, 0 },
               { "Easy, up to 2 knocked", "Medium, up to 1 knocked", "Hard, nothing knocked" } },
             // GAME_SNOWBALL: 1 = won (the new game: won Battle Royale at that level; the old one: all 5 waves)

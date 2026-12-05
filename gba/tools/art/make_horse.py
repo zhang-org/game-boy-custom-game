@@ -11,7 +11,7 @@ Sprites (4bpp, 15 colours + transparent):
   horse_fences.bmp     32x64 frames: the show jumping fences and the garland (decisions 0020, 0025, 0032), 3 per
                        element (standing, a pole falling, down): see FENCE_ELEMENTS
   horse_rings.bmp      32x64 frames: the ring (decision 0032): 0 far half, 1 near half, 2 knocked (on the ground)
-  horse_ribbon.bmp     8x32: a piece of the ribbon a ring hangs from
+  horse_ribbon.bmp     8x32 frames: 0 a piece of the ribbon a ring hangs from, 1 its top end with a gold hanger
   horse_banner.bmp     16x16 frames: 0 left end, 1 middle, 2 right end of the white plate behind messages
   horse_drift.bmp      32x16 frames: 0 snow drift, 1 snow drift kicked flat
   horse_puff.bmp       16x16 frames: 0-2 snow puff (landing dust)
@@ -1071,10 +1071,20 @@ def ring_frames():
     return [back, front, fallen]
 
 
+RIBBON_HOOK_ROW = 8             # the end piece's gold hanger starts on this row (RIBBON_HOOK_ROW in horse_jumps.cpp)
+
+
 def ribbon_piece():
-    """horse_ribbon 8x32: a piece of the red ribbon a ring hangs from (the game stacks them up to the top)."""
-    c = Canvas(8, 32)
+    """horse_ribbon 8x32 frames: 0 a piece of the red ribbon a ring hangs from, 1 the ribbon's top end, hung from a
+    small gold hanger (the game stacks plain pieces up from the ring and puts the end piece just below the HUD)."""
+    c = Canvas(8, 64)
     for y in range(32):
+        c.set(3, y, F_RED)
+        c.set(4, y, F_RED_D)
+    h = 32 + RIBBON_HOOK_ROW
+    for x, y in ((3, 0), (4, 0), (2, 1), (5, 1), (2, 2), (5, 2), (3, 3), (4, 3)):
+        c.set(x, h + y, F_GOLD)
+    for y in range(h + 4, 64):
         c.set(3, y, F_RED)
         c.set(4, y, F_RED_D)
     return c
