@@ -625,6 +625,33 @@ namespace sb::progress
         save_init();
         check(play_count(GAME_HORSE) == 9 && most_played_game() == GAME_HORSE, "play counters survive reload");
 
+        // Win tallies (sb_save.h, decision 0017): packed counts, the leader in the level slot, ties keep the first
+        using namespace win_tally;
+        check(win_leader(PINGPONG, 2).character == -1 && win_count(PINGPONG, 2, 3) == 0, "tally: empty");
+        check(record_win(PINGPONG, 2, 3) && win_leader(PINGPONG, 2).character == 3 &&
+              extra_score(record_slot::PINGPONG_FIRST + 2) == 1, "tally: first win leads");
+        check(! record_win(PINGPONG, 2, 9) && win_leader(PINGPONG, 2).character == 3, "tally: a tie keeps the first");
+        check(record_win(PINGPONG, 2, 9) && win_leader(PINGPONG, 2).character == 9 &&
+              win_leader(PINGPONG, 2).wins == 2, "tally: more wins take the lead");
+        check(win_count(PINGPONG, 2, 3) == 1 && win_count(PINGPONG, 1, 9) == 0 && win_count(SNOWBALL_ROYALE, 2, 9) == 0,
+              "tally: counts are separate per level and game");
+
+        for(int i = 0; i < 130; ++i)
+        {
+            record_win(SNOWBALL_ROYALE, 0, 0);
+        }
+
+        check(win_count(SNOWBALL_ROYALE, 0, 0) == win_tally_max && win_count(SNOWBALL_ROYALE, 0, 1) == 0 &&
+              extra_score(record_slot::SNOWBALL_FIRST) == win_tally_max, "tally: stops at 127, neighbour untouched");
+        submit_extra(record_slot::SNOWBALL_FIRST + 1, 99999, 4);         // not a real leader (SB_TEST_LONG_RECORDS)
+        check(win_leader(SNOWBALL_ROYALE, 1).character == -1 && record_win(SNOWBALL_ROYALE, 1, 2) &&
+              extra_score(record_slot::SNOWBALL_FIRST + 1) == 1, "tally: a stray record is replaced");
+        check(! record_win(PINGPONG, 3, 0) && ! record_win(PINGPONG, 0, 10) && ! record_win(2, 0, 0),
+              "tally: out of range ignored");
+        save_init();
+        check(win_count(PINGPONG, 2, 9) == 2 && win_leader(PINGPONG, 2).character == 9 &&
+              win_count(SNOWBALL_ROYALE, 0, 0) == win_tally_max, "tally: survives reload");
+
         // Reset everything (Settings > Reset progress): main save and Sled ghosts
         submit_extra(record_slot::SLED_ENDLESS, 1234, 0);
         unsigned char ghost_byte = 0;
