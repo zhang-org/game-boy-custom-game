@@ -47,6 +47,7 @@ HAIR = {  # (base, shade, light)
 # t-shirt in the accent colour, no scarf) and "sneakers" (grey sneakers instead of brown boots).
 # Added for the stage 4 redraw (decision 0028, looks from family photos):
 #   "frames:#rrggbb"  thin metal glasses in that colour (the eyes show through the lenses)
+#   "wide_frames"     with frames: bigger, squarer lenses, flat on top and joined at the bridge (Cherry, decision 0044)
 #   "boots:#rrggbb"   shoes/boots in that colour        "tall_boots"  riding boots up to the knee
 #   "collar:#rrggbb"  a windbreaker's stand-up collar in that colour (default: the coat's shade)
 #   "puffer"          with "windbreaker": a quilted puffer jacket, the shoulders in the accent colour
@@ -77,9 +78,9 @@ CHARACTERS = [
     # Tall; neat short black hair swept to the side; a rust-red puffer with charcoal shoulders, black trousers.
     ("Bo",      "light",  "black",     "neat",     "#c05030", "#303038", "#505460", ["windbreaker", "puffer",
                                                                                      "boots:#808898"]),
-    # Straight dark brown hair just past the shoulders with wispy curtain bangs, thin gold glasses, a black wool
-    # coat, her handmade scarf (bold red with white knitted stripes, the ends hanging down), grey trousers.
-    ("Cherry",  "fair",   "espresso",  "curtain",  "#383848", "#787c88", "#e82838", ["frames:#a07838",
+    # Straight dark brown hair in a shoulder-length bob with a middle part and curtain bangs, big thin gold glasses
+    # (squarish, flat on top), a black wool coat, her handmade scarf (bold red with white knitted stripes, the ends hanging down), grey trousers.
+    ("Cherry",  "fair",   "espresso",  "curtain",  "#383848", "#787c88", "#e82838", ["frames:#b88c48", "wide_frames",
                                                                                      "boots:#484850",
                                                                                      "knit_scarf"]),
     # Very long straight black hair with a middle part, a cream fleece zipped up, taupe trousers.
@@ -475,57 +476,52 @@ HAIR_MASKS["buzz"] = {
                  "..HHH...........",
                  "...H............"]),
 }
-# Cherry: straight dark brown hair just past the shoulders, parted near the middle, wispy curtain bangs that
-# fall either side of the forehead and frame the face, the ends flicking out a little.
+# Cherry (decision 0044, from her photos): straight dark brown hair cut to the shoulders (a long bob, no longer),
+# parted in the middle, light curtain bangs swept to either side of the forehead, the sides falling close to the
+# face and covering the ears, the ends just touching the shoulders and flicking out a little.
 HAIR_MASKS["curtain"] = {
     "down": (6, ["....hhhhhhhh....",
-                 "...hhhhLLhhhh...",
-                 "..hhhhLhHLhhhh..",
-                 "..hhhhhH.Hhhhh..",
-                 "..hhhhH...Hhhh..",
-                 ".hhhhH.....Hhhh.",
-                 ".hhhH......Hhhh.",
-                 ".hhH........Hhh.",
+                 "...hhhLhhLhhh...",
+                 "..hhhLhHHhLhhh..",
+                 "..hhhhH..Hhhhh..",
+                 "..hhhH....Hhhh..",
+                 "..hhH......Hhh..",
+                 "..hhH......Hhh..",
+                 "..hh........hh..",
+                 "..hh........hh..",
+                 "..hh........hh..",
+                 "..hh........hh..",
+                 "..hh........hh..",
                  ".hhh........hhh.",
-                 ".hhh........hhh.",
-                 ".hhh........hhh.",
-                 ".hhh........hhh.",
-                 ".hhh........hhh.",
-                 ".hhH........Hhh.",
-                 "hhH..........Hhh",
-                 "hH............Hh"]),
+                 ".hHH........HHh."]),
     "up": (6, ["....hhhhhhhh....",
                "...hhhhhhhhhh...",
                "..hhhhhLLhhhhh..",
                "..hhhhhhhhhhhh..",
                "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
                ".hhhhhhhhhhhhhh.",
-               ".hhhhhhhhhhhhhh.",
-               ".hhhhhhhhhhhhhh.",
-               ".hhhhhhhhhhhhhh.",
-               ".hhhhhhhhhhhhhh.",
-               ".hhhhhhhhhhhhhh.",
-               ".hhhhhhhhhhhhhh.",
-               ".hhhhhhhhhhhhhh.",
-               ".hhhhhhhhhhhhhh.",
-               "hhhhhhhhhhhhhhhh",
-               "HhHHhHHhHHhHHhHH"]),
+               ".hHhHHhHHhHHhHh."]),
     "side": (6, ["....hhhhhhh.....",
                  "...hhhhLLhhhh...",
                  "..hhhhhhhLhhhh..",
                  "..hhhhhhhhhhhh..",
-                 ".hhhhhhhhhhhhh..",
-                 ".hhhhhhhhhH.Hh..",
-                 ".hhhhhhhH....H..",
+                 "..hhhhhhhhhhhh..",
+                 "..hhhhhhhhH.Hh..",
+                 "..hhhhhhH....H..",
+                 "..hhhhhH........",
+                 "..hhhhhH........",
+                 "..hhhhhh........",
+                 "..hhhhhH........",
+                 "..hhhhhH........",
                  ".hhhhhhH........",
-                 ".hhhhhhH........",
-                 ".hhhhhhh........",
-                 ".hhhhhhH........",
-                 ".hhhhhhH........",
-                 ".hhhhhh.........",
-                 ".hhhhhH.........",
-                 "hhhhhH..........",
-                 "hHhHH..........."]),
+                 ".hHhHH.........."]),
 }
 # Lillian: very long, straight hair with a middle part and no fringe, falling past the chest.
 _LONG_SIDES = ["..hh........hh.."] * 9
@@ -1106,6 +1102,28 @@ def frames_side(c, col, dy=0, skin=None):
         c.set(x, 14 + dy, col)
 
 
+def wide_frames_front(c, col, dy=0):
+    """Cherry's glasses (decision 0044): big, thin gold metal frames, a soft square round each eye, the outer corners
+    rounded and the tops running straight in to the bridge. The eye and skin show inside."""
+    for x0, top in ((3, 4), (8, 8)):
+        c.rect(top, 13 + dy, 4, 1, col)            # the top rim, into the bridge
+        c.rect(x0, 14 + dy, 1, 2, col)       # the outer and inner edges
+        c.rect(x0 + 4, 14 + dy, 1, 2, col)
+        c.rect(x0 + 1, 16 + dy, 3, 1, col)   # the bottom rim (the corners rounded off)
+
+
+def wide_frames_side(c, col, dy=0, skin=None):
+    """... from the side: the same lens round the eye, and the arm back to the ear (only over skin)."""
+    c.rect(9, 13 + dy, 4, 1, col)
+    c.rect(9, 14 + dy, 1, 2, col)
+    c.rect(12, 14 + dy, 1, 2, col)
+    c.rect(10, 16 + dy, 2, 1, col)
+    for x in range(8, 4, -1):
+        if c.get(x, 13 + dy) != skin:
+            break
+        c.set(x, 13 + dy, col)
+
+
 def draw_head(c, p, view, style, extras, dy=0, mouth=False):
     hair_leg, hat_leg = legends(p)
     hats = [e for e in extras if e in HATS]
@@ -1121,10 +1139,11 @@ def draw_head(c, p, view, style, extras, dy=0, mouth=False):
         mask = HAIR_MASKS["short"][view]
     apply_mask(c, mask, hair_leg, dy=dy)
     if p.frames is not None:
+        wide = "wide_frames" in extras             # (Cherry)
         if view == "down":
-            frames_front(c, p.frames, dy)
+            (wide_frames_front if wide else frames_front)(c, p.frames, dy)
         elif view == "side":
-            frames_side(c, p.frames, dy, p.skin)
+            (wide_frames_side if wide else frames_side)(c, p.frames, dy, p.skin)
     elif "browline" in extras:
         if view == "down":
             browline_front(c, dy)
