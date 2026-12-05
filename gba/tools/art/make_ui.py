@@ -161,6 +161,7 @@ TEXT_PALETTES = {
     "red": (rgb("#e83030"), rgb("#f8c0c0")),      # warnings, on white boxes
     "blue": (rgb("#2858c8"), rgb("#c0d0f0")),     # names, on white boxes
     "green": (rgb("#208838"), rgb("#b8e8b0")),    # good things, on white boxes
+    "grey": (rgb("#a8a8a8"), rgb("#e0e0d8")),     # greyed out (lost hearts), on white boxes
 }
 
 
