@@ -95,7 +95,8 @@ namespace
     constexpr int POINTS_TO_WIN = 5;            // first to this many points ...
     constexpr int WIN_BY = 2;                   // ... with a 2-point lead, like real table tennis
     constexpr int SERVE_SWITCH_EVERY = 2;       // the serve changes sides every this many points (every point at deuce)
-    // Records: the best result for each difficulty (any win beats any loss, then the bigger margin).
+    // Records: for each difficulty, the person with the most wins there (sb::record_win, win tally PINGPONG,
+    // docs/decisions/0017-record-slots.md), e.g. "Hard: Ella 12 wins".
 
     // ---- The flip scoreboard on its candy-cane table (must match draw_scoreboard() in tools/art/make_pingpong.py):
     // four cards, your tens and units then theirs. The numbers are pingpong_digits sprites (frames 0-9 red for
@@ -4029,7 +4030,7 @@ namespace
         }
     }
 
-    // The result box: who won, and the best result on every difficulty. Returns true to play again.
+    // The result box: who won, and who has the most wins on every difficulty. Returns true to play again.
     bool show_results(const match& g)
     {
         bool won = g.my_points > g.cpu_points;
@@ -4038,9 +4039,9 @@ namespace
         // The record first, then the ornament: award_ornament() saves the tier and then waits on its banner,
         // so a power-off during the banner must not lose the record. (The banner plays the jingle: the
         // result box then doesn't.)
-        // A loss is still stored when there's no better result (any win beats any loss, so the High scores
-        // can show "Easy 2-5" until you win), but it's never celebrated: no NEW RECORD!, jingle or sound.
-        bool record = sb::submit_extra(g_level_choice, value, sb::player_character()) && won;
+        // A win counts for the person playing (decision 0017). The difficulty's record is whoever has the most
+        // wins there: NEW RECORD! when you take the lead or add to it. A loss changes nothing.
+        bool record = won && sb::record_win(sb::win_tally::PINGPONG, g_level_choice, sb::player_character());
         bool banner = sb::award_ornament(sb::GAME_PINGPONG, g_level_choice, sb::pingpong_result_won(value) ? 1 : 0) > 0;
 
         if(! banner)
@@ -4049,7 +4050,7 @@ namespace
         }
 
         sb::panel(3, 0, 24, 14);
-        sb::label title, result, heading, lines[3], record_label;
+        sb::label title, result, heading, lines[3], you_label, record_label;
         title.set(0, -70, won ? "You win!" : "Good game!", sb::text_color::BLUE, sb::align::CENTER);
 
         bn::string<40> text(won ? "You beat " : "");
@@ -4068,26 +4069,36 @@ namespace
         text.append(LEVELS[g_level_choice].name);
         text.append(")");
         result.set(0, -54, text, sb::text_color::DARK, sb::align::CENTER);
-        heading.set(0, -36, "{ Best results {", sb::text_color::RED, sb::align::CENTER);
+        heading.set(0, -36, "{ Most wins {", sb::text_color::RED, sb::align::CENTER);
 
         for(int lvl = 0; lvl < 3; ++lvl)
         {
             bn::string<40> line(LEVELS[lvl].name);
             line.append(":  ");
+            sb::win_lead lead = sb::win_leader(sb::win_tally::PINGPONG, lvl);
 
-            if(sb::extra_score(lvl) > 0)
+            if(lead.character >= 0)
             {
-                line.append(sb::pingpong_result_text(sb::extra_score(lvl)));
-                line.append("  ");
-                line.append(sb::extra_name(lvl));
+                line.append(sb::character_name(lead.character));
+                line.append(" ");
+                line.append(sb::pingpong_result_text(lead.wins));
             }
             else
             {
                 line.append("---");
             }
 
-            lines[lvl].set(-72, -20 + lvl * 15, line, lvl == g_level_choice ? sb::text_color::BLUE : sb::text_color::DARK);
+            lines[lvl].set(-72, -22 + lvl * 12, line, lvl == g_level_choice ? sb::text_color::BLUE : sb::text_color::DARK);
         }
+
+        // Your own count on this difficulty.
+        int yours = sb::win_count(sb::win_tally::PINGPONG, g_level_choice, sb::player_character());
+        bn::string<40> mine(sb::character_name(sb::player_character()));
+        mine.append(" on ");
+        mine.append(LEVELS[g_level_choice].name);
+        mine.append(": ");
+        mine.append(yours > 0 ? bn::string_view(sb::pingpong_result_text(yours)) : bn::string_view("no wins yet"));
+        you_label.set(0, 13, mine, sb::text_color::DARK, sb::align::CENTER);
 
         for(int t = 0; t < 50; ++t)
         {
@@ -4133,26 +4144,13 @@ namespace sb
         return value >= 100000;
     }
 
+    // A saved Ping Pong record (slot PINGPONG_FIRST + level: the leader's win count, decision 0017) as text:
+    // "12 wins". Clamped, so an odd value (SB_TEST_LONG_RECORDS, or a save from before "most wins") still fits.
     bn::string<8> pingpong_result_text(int value)
     {
-        int my_points, cpu_points;
-
-        if(pingpong_result_won(value))
-        {
-            int v = value - 100000;
-            cpu_points = 99 - v / 100;
-            my_points = v % 100;
-        }
-        else
-        {
-            int v = value - 1;
-            my_points = v / 100;
-            cpu_points = 99 - v % 100;
-        }
-
-        bn::string<8> text(bn::to_string<4>(my_points));
-        text.append("-");
-        text.append(bn::to_string<4>(cpu_points));
+        int wins = bn::clamp(value, 1, 999);
+        bn::string<8> text(bn::to_string<4>(wins));
+        text.append(wins == 1 ? " win" : " wins");
         return text;
     }
 

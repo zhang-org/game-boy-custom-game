@@ -61,8 +61,9 @@ namespace sb
     bool horse_mode_record(int index, const char*& name, bn::string<40>& text);
     bool snowball_mode_record(int index, const char*& name, bn::string<40>& text);
 
-    // Ping Pong results (src/games/pingpong.cpp). A result is saved as one number that sorts correctly
-    // (any win beats any loss, then the bigger margin); these turn it back into text like "5-2".
+    // Ping Pong (src/games/pingpong.cpp). A match result as one number that sorts correctly (any win beats any loss,
+    // then the bigger margin: pingpong_result_won() tells a win). pingpong_result_text() turns a saved record (slot
+    // PINGPONG_FIRST + level holds the most wins one person has there, decision 0017) into text: "12 wins".
     int pingpong_result_value(int my_points, int cpu_points);
     bool pingpong_result_won(int value);
     bn::string<8> pingpong_result_text(int value);

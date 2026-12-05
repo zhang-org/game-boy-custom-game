@@ -24,7 +24,7 @@ namespace sb
 
     namespace record_slot
     {
-        constexpr int PINGPONG_FIRST = 0;       // 0-2   Ping Pong Pals: best match result per level
+        constexpr int PINGPONG_FIRST = 0;       // 0-2   Ping Pong Pals: the most wins per level (win tally leader)
         constexpr int SLED_FIRST = 3;           // 3-5   Sled Dash: best time per course (main mode)
         //                                         6-8   retired (Pony Gallop): never reuse
         constexpr int FISHING_BEST = 9;         // 9     Ice Fishing: best score (one record, no levels)
