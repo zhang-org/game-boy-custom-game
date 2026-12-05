@@ -34,7 +34,7 @@ namespace sb::horse
             { sb::KEY_A, "Tap A", "small fence" }, { sb::KEY_A, "Hold A", "tall fence" },
         };
         constexpr sb::controls_label KNOCK_LABELS[] = {
-            { 0, "Too small", "pole down" }, { 0, "Too big", "fine!" },
+            { 0, "Too low", "pole down" }, { 0, "Too high", "fine!" },
         };
         constexpr sb::controls_label PAUSE_LABELS[] = {
             { sb::KEY_START, "Start", "Pause" }, { 0, "", "How to play" },
@@ -85,7 +85,7 @@ namespace sb::horse
         constexpr int FENCE_UP = 23;                // a 32x64 show jumping fence's middle above the ground
         constexpr int XC_UP = 15;                   // a 32x32 cross-country log's, or the 16x32 post and rails'
         constexpr int NOTE_X = 70;                  // the short value (1): right-aligned here, at the top
-        constexpr int NOTE_Y = 8;                   // ... clear of the rider (keep it to ~4 characters)
+        constexpr int NOTE_Y = 8;                   // ... clear of the rider's head (at most ~8 characters)
         constexpr int CAUSE_Y = 50;                 // what happened (Knocked!): centred under the hooves
         constexpr int Z_PROP = Z_BACK;
         constexpr int Z_RIDER = Z_FRONT;
@@ -467,8 +467,9 @@ namespace sb::horse
         return state;
     }
 
-    // Knocked: every other loop, a tap at a tall fence (too small: the pole comes down, "Knocked: 1"), then a long
-    // hold over a small fence (too big: fine, it just flies over).
+    // Knocked: every other loop, a tap at a tall fence (too low: the pole comes down, "Too low!"), then a long hold
+    // over a small fence (too high: fine, it just flies over, "Fine!"). Both captions sit at the top right, clear of
+    // the rider's head: on the ground strip they ran over the hooves and the falling pole.
     sb::controls_state howto::act_knocked(int t)
     {
         constexpr int PERIOD = 150;
@@ -492,7 +493,7 @@ namespace sb::horse
             if(landed && ! _done[0])
             {
                 _done[0] = true;
-                note("Too big: fine!", sb::text_color::WHITE);
+                note2("Fine!", sb::text_color::WHITE);
             }
 
             return state;
@@ -504,8 +505,7 @@ namespace sb::horse
             _mark = k;
             _props[0].sprite.set_tiles(bn::sprite_items::horse_fences.tiles_item(), E_TALL_RED * 3 + 1);
             _pose = KNOCKED_POSE;
-            note("Too small!", sb::text_color::WHITE);
-            note2("1", sb::text_color::RED);
+            note2("Too low!", sb::text_color::RED);
         }
         else if(_done[0] && k == _mark + 10)
         {

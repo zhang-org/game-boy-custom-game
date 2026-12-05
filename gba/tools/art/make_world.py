@@ -215,8 +215,9 @@ FOREST_CLEARED = ((30, 15),)
 # the plaza's north entrance, and either side of the Toy Workshop's, the Rec Hall's and the Stable's doors.
 LAMPS = ((13, 9), (17, 9), (14, 6), (16, 6), (20, 15), (22, 15), (8, 16), (10, 16))
 BENCHES = ((11, 20), (19, 20))         # (by the plaza, either side of the south road, clear of the Chen and Zhang roofs)
-# Snowmen decorate a yard: the Roost's, the Wang house's, the Zhang house's, and the snow at the foot of the Big Hill.
-SNOWMEN = ((3, 6), (6, 16), (21, 25), (27, 8))
+# Snowmen decorate a yard: the Roost's, the Wang house's, the Zhang house's (beside the front door, clear of the
+# garage door), and the snow at the foot of the Big Hill.
+SNOWMEN = ((3, 6), (6, 16), (17, 25), (27, 8))
 ROCKS = ((25, 10), (22, 19), (4, 27))
 ICE_ROCKS = ((4, 23), (3, 24), (8, 25))
 PRESENT_PILES = ((11, 6), (19, 6))

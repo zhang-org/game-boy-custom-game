@@ -44,7 +44,7 @@ Finish a level with N or fewer poles knocked: Bronze on Easy, Silver on Medium, 
 | Page | Rows | Tip | Acted out |
 |---|---|---|---|
 | Jump | `Tap A  small fence` / `Hold A  tall fence` | "Jump higher over the tall fences!" | a tap over a small fence, a long hold over a tall one |
-| Knocked | `Too small  pole down` / `Too big  fine!` | "Knock as few poles as you can." | a tap at a tall fence knocks it ("Too small!", 1); a long hold over a small one is "Too big: fine!" |
+| Knocked | `Too low  pole down` / `Too high  fine!` | "Knock as few poles as you can." | a tap at a tall fence knocks it ("Too low!", top right); a long hold over a small one is "Fine!" |
 | Pause | `Start  Pause` / `How to play` | "Easy: a pin shows where to jump." | the pin, a jump, then Start |
 | Cross-country: Jump | `Tap A  log` / `Hold A  tall fence` | "Rails and walls are tall fences." | a log, then a post and rails |
 | Cross-country: Knocks | `3  knocked: out` / `Start  Pause` | "Jumps in a row score more." | a late tap rolls the log, the horseshoes go grey |
