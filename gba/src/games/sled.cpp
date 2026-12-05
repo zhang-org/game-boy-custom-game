@@ -10,8 +10,10 @@
 //   snow, slalom, jump, forest, chute; see "Endless mode" below) laid out just ahead of the sled, so every
 //   run is different. It speeds up every ENDLESS_PACES[].every pixels, and the 3rd crash ends the run.
 //   No brake (B does nothing). Gates are optional: each one scores GATE_POINTS times the streak (gates in a
-//   row, no limit). Score = metres (PX_PER_METRE pixels) + gate bonus. Quitting from the pause menu keeps the
-//   score. Dev ROM variant sled_endless_pace: Normal/Gentle/Steep.
+//   row), up to STREAK_CAP (x20 = 200 a gate, "x20 MAX"; stage 3, decision 0023: it used to have no limit).
+//   Score = metres (PX_PER_METRE pixels) + gate bonus. Quitting from the pause menu keeps the score. Dev ROM
+//   variant sled_endless_pace: Normal/Gentle/Steep. Dev test switch SLED_TEST_STREAK=<n> starts every Endless
+//   ride on a streak of n (18: two gates reach the cap); every gate logs "EV sled gate streak <n> x<m> +<points>".
 // Ramps: a ramp throws you forward at LAUNCH_SPEED or faster, so the log behind it is always cleared, at
 //   any speed (Adam's checkpoint playtest: on Easy every jump used to land on the log).
 // How to play: picture pages (CONTROLS_PAGES, sled_controls; sb_controls.h), then the shared next-ornament card.
@@ -212,7 +214,8 @@ namespace
     constexpr int SLED_ENDLESS_SLOT = sb::record_slot::SLED_ENDLESS;
     constexpr int ENDLESS_CRASHES = 3;          // the 3rd crash ends the run
     constexpr int PX_PER_METRE = 10;            // score: one point per metre ...
-    constexpr int GATE_POINTS = 10;             // ... plus this x the streak for every gate (no limit: x12 = 120)
+    constexpr int GATE_POINTS = 10;             // ... plus this x the streak for every gate (x12 = 120) ...
+    constexpr int STREAK_CAP = 20;              // ... up to x20 (200 a gate): the streak's box says "x20 MAX"
     constexpr int STREAK_BOX_X = 25, STREAK_BOX_Y = 2, STREAK_BOX_W = 5;   // the streak's box (tiles), under the hearts
     constexpr int ENDLESS_AHEAD = 520;          // lay out sections until this far below the sled
     constexpr int ENDLESS_TIER_EVERY = 2400;    // pixels (240 m) per difficulty tier: tighter gates, more trees
@@ -704,6 +707,9 @@ namespace
             _crashes = 0;
             _streak = 0;
             _best_streak = 0;
+#if defined(SB_DEV) && defined(SLED_TEST_STREAK)
+            _streak = SLED_TEST_STREAK;     // dev test: start on a streak, to see the cap without 20 gates
+#endif
             _gate_bonus = 0;
             _gen_d = START_CLEAR;
             _gen_x = 0;
@@ -2199,6 +2205,12 @@ namespace
             SB_EV("sled section ", SECTION_NAMES[type], " at ", (_base + d0) / PX_PER_METRE, " m tier ", t);
         }
 
+        // What a gate is worth at this streak: x1, x2, ... x20 at most (Adam, stage 3: 200 a gate is the top).
+        static int streak_multiplier(int streak)
+        {
+            return bn::min(streak, STREAK_CAP);
+        }
+
         void endless_gate(bool passed)
         {
             if(passed)
@@ -2206,8 +2218,9 @@ namespace
                 ++_gates_passed;
                 ++_streak;
                 _best_streak = bn::max(_best_streak, _streak);
-                int multiplier = _streak;       // no cap (Adam): the longer the streak, the more each gate is worth
+                int multiplier = streak_multiplier(_streak);    // x2, x3 ... up to x20
                 int points = GATE_POINTS * multiplier;
+                SB_EV("sled gate streak ", _streak, " x", multiplier, " +", points);
                 _gate_bonus += points;
                 sb::sfx(multiplier > 1 ? bn::sound_items::sfx_point : bn::sound_items::sfx_select);
                 bn::string<16> text("+");
@@ -2281,7 +2294,7 @@ namespace
                 }
             }
 
-            int streak = _streak;
+            int streak = streak_multiplier(_streak);     // (stays at the cap while the streak goes on)
 
             if(streak != _shown_streak)
             {
@@ -2297,10 +2310,18 @@ namespace
                         sb::panel(STREAK_BOX_X, STREAK_BOX_Y, STREAK_BOX_W, 3);
                     }
 
+                    // At the cap: "x20 MAX" in yellow (it stays there while the streak goes on).
+                    bool capped = streak >= STREAK_CAP;
                     bn::string<12> text("x");
-                    text.append(sb::to_text(streak));
+                    text.append(sb::to_text(streak_multiplier(streak)));
+
+                    if(capped)
+                    {
+                        text.append(" MAX");
+                    }
+
                     _streak_label.set(STREAK_BOX_X * 8 + STREAK_BOX_W * 4 - 120, STREAK_BOX_Y * 8 + 12 - 80, text,
-                                      sb::text_color::RED, sb::align::CENTER);
+                                      capped ? sb::text_color::YELLOW : sb::text_color::RED, sb::align::CENTER);
                 }
                 else
                 {
@@ -2481,31 +2502,30 @@ namespace
     // How to play: the controls pages (sb_controls.h), the first time and under "How to play" in the pause
     // menu, followed by the shared next-ornament card. The Miyoo's screen shows a piece of the hill with your
     // sled acting out each page. Keep these in step with the game (TEXT IN SYNC): the brake is Time Trial only,
-    // Endless has no brake and an endless streak, a ramp always clears its log.
+    // Endless has no brake and a streak up to x20 (STREAK_CAP), a ramp always clears its log.
     // =============================================================================================
+    // Wording: decision 0018 (Jingle Flap and Ping Pong are the model: few words, every control clear).
     constexpr sb::controls_label STEER_LABELS[] = {
-        { sb::KEY_DPAD, "", "Steer" }, { 0, "", "You slide a bit:" }, { 0, "", "steer early!" },
+        { sb::KEY_DPAD, "", "Steer" }, { 0, "", "steer early" },
     };
     constexpr sb::controls_label BRAKE_LABELS[] = {
-        { sb::KEY_B, "B", "Hold: brake" }, { 0, "", "and turn sharper" },
+        { sb::KEY_B, "Hold B", "Brake" }, { 0, "", "turn sharper" },
     };
     constexpr sb::controls_label JUMP_LABELS[] = {
-        { sb::KEY_DPAD, "", "Aim for a ramp" }, { 0, "", "to fly over" }, { 0, "", "the log" },
+        { sb::KEY_DPAD, "", "Ramp" }, { 0, "", "jump the log" },
     };
     constexpr sb::controls_label ENDLESS_LABELS[] = {
-        { sb::KEY_DPAD, "", "Steer" }, { sb::KEY_B, "B", "No brake!" },
+        { sb::KEY_DPAD, "", "Steer" },
     };
     constexpr sb::controls_label PAUSE_LABELS[] = {
         { sb::KEY_START, "Start", "Pause" }, { 0, "", "How to play" },
     };
     constexpr sb::controls_page CONTROLS_PAGES[] = {
-        { "Steer", STEER_LABELS, "Ride between the two flags of every gate. Time Trial: a miss adds 2 s.",
-          sb::KEY_DPAD },
-        { "Brake", BRAKE_LABELS, "Time Trial only. In Endless, B does nothing!", sb::KEY_B },
-        { "Jump", JUMP_LABELS, "Trees, rocks, snowmen and logs: crash! You slow right down.", sb::KEY_DPAD },
-        { "Endless", ENDLESS_LABELS, "A new hill every ride, faster and faster. 3 crashes: out! Gates in a row: "
-          "x2, x3, x4... no limit!", sb::KEY_DPAD },
-        { "Pause", PAUSE_LABELS, "Time Trial: beat your best time, then race your ghost!", sb::KEY_START },
+        { "Steer", STEER_LABELS, "Ride through every gate. A miss: +2 s.", sb::KEY_DPAD },
+        { "Brake", BRAKE_LABELS, "Time Trial only.", sb::KEY_B },
+        { "Jump", JUMP_LABELS, "Trees, rocks, snowmen: crash!", sb::KEY_DPAD },
+        { "Endless", ENDLESS_LABELS, "3 crashes: out. Gates in a row: up to x20!", sb::KEY_DPAD },
+        { "Pause", PAUSE_LABELS, "Time Trial: race your ghost!", sb::KEY_START },
     };
     enum controls_page_index { PAGE_STEER, PAGE_BRAKE, PAGE_JUMP, PAGE_ENDLESS, PAGE_PAUSE };
 
@@ -2973,7 +2993,7 @@ namespace
     enum sled_mode { MODE_TIME_TRIAL, MODE_ENDLESS };
     constexpr sb::game_mode MODES[] = {
         { "Time Trial", sb::mode_levels::LOCKED },
-        { "Endless", sb::mode_levels::NONE, "No brake, no ornaments" },
+        { "Endless", sb::mode_levels::NONE, "Streak up to x20" },
     };
 
     int g_mode_choice = MODE_TIME_TRIAL;
