@@ -2,12 +2,13 @@
 // 0014-snowball-fight-stage2.md, team S).
 //
 //   * One screen with snow-brick walls, in one of 3 arenas picked at random each round (ARENAS: Fort, Lanes, Yard).
-//     Walls break after 4 hits (any snowball that reaches one, tap or charged, near or far); you hide by moving
-//     behind them.
+//     Walls break after 4 hits (any snowball that touches one on screen, quick or charged, near or far: see
+//     hit_wall() and decision 0024); you hide by moving behind them.
 //   * Everyone walks pixel by pixel in 4 directions. Snowballs fly the way you face.
-//   * A: tap for a short throw, hold to charge a long, fast one. While you hold A you walk slowly, and you still
-//     turn the way you walk: charge, step round a corner, turn, let go. A cooldown follows every throw. The
-//     wind-up (arm back, snowball in the hand) is the only warning: there's no "!". B does nothing.
+//   * A: a quick, short throw (it goes after the short wind-up, held or not). B: hold to charge a long, fast one,
+//     let go to throw (decision 0024, stage 3; before that A did both and B nothing). While winding up you walk
+//     slowly, and you still turn the way you walk: charge, step round a corner, turn, let go. A cooldown follows
+//     every throw. The wind-up (arm back, snowball in the hand) is the only warning: there's no "!".
 //   * After a hit you sit in the snow for a moment, then blink: you can't be hit while blinking, and you can't
 //     throw either (a press then, still held, starts the wind-up once the blink is over).
 //   * You're marked with a ring under your feet and an arrow over your head (team A's 16x16 minis).
@@ -45,6 +46,10 @@
 // saw them flip left / up / left / up; they must walk like you), "CHECK WARN snowball long round ..." every 10 s
 // once a round passes 2 minutes (with what everyone left is doing), "CHECK FAIL snowball arena ..." for a
 // blocked start or a part of an arena nobody can reach.
+// Wall test (dev ROM): ./build.sh dev -u "-DSB_TEST_GAME=6 -DSNOWBALL_WALL_AUDIT", harness "waitlog snowball wall
+// audit done 20000": throws ~39 000 snowballs at a wall block before the game starts (wall_audit()) and logs a
+// "WALLAUDIT" line per throw type x direction x distance; "CHECK FAIL snowball wall_audit" if one touched the
+// block on screen and left it whole.
 #include "bn_bg_palettes.h"
 #include "bn_color.h"
 #include "bn_fixed.h"
@@ -88,12 +93,12 @@ namespace
     constexpr int LIVES = 3;
     constexpr int MAX_FIGHTERS = 6;             // Battle Royale: you + 5. Team: 3 + 3. Endless: you + up to 5.
     constexpr bn::fixed WALK_SPEED = 1.25;      // px per frame
-    constexpr bn::fixed CHARGE_WALK_SPEED = 0.6;    // while holding A (you still turn the way you walk)
+    constexpr bn::fixed CHARGE_WALK_SPEED = 0.6;    // while winding up (you still turn the way you walk)
 
     // Throwing. Every throw shows at least WINDUP_MIN frames of wind-up, even a tap: that's the tell.
-    constexpr int WINDUP_MIN = 10;              // frames from pressing A to the snowball leaving the hand
-    constexpr int TAP_MAX = 12;                 // A held up to this long = the short throw
-    constexpr int CHARGE_FULL = 42;             // A held this long = the longest, fastest throw
+    constexpr int WINDUP_MIN = 10;              // frames from pressing A or B to the snowball leaving the hand
+    constexpr int TAP_MAX = 12;                 // B held up to this long = the short throw (A's quick throw)
+    constexpr int CHARGE_FULL = 42;             // B held this long = the longest, fastest throw
     constexpr int COOLDOWN = 26;                // frames after a throw before the next wind-up can start
     constexpr bn::fixed SHORT_SPEED = 2.2;      // px per frame
     constexpr bn::fixed LONG_SPEED = 3.4;
@@ -123,7 +128,7 @@ namespace
 
     // How the CPUs play, per level. No cheating: they only see who isn't behind a wall (and remember where they
     // last saw someone for `memory` frames), and they throw with the same buttons as you (same wind-up, charge
-    // and cooldown).
+    // and cooldown: they use B, whose short hold is the same throw as A's quick one).
     struct cpu_def
     {
         const char* name;
@@ -186,6 +191,11 @@ namespace
     constexpr int FOOT_W = 5, FOOT_H = 3;       // half size of a person's footprint (what bumps into walls)
     constexpr int WALL_W = 8, WALL_H = 5;       // half size of a wall block's footprint (16x10)
     constexpr int BODY_W = 6, BODY_H = 5;       // a snowball this near someone's feet (on the ground plane) hits
+    // A snowball whose shadow is this near a wall block's middle row (above or below it) is level with the block:
+    // nobody can stand there in line with it (blocked() keeps feet FOOT_H + WALL_H away). Drawn touching the block
+    // there, it hits it; further out it flies past in front of it or behind it, where people stand.
+    constexpr int WALL_LEVEL = FOOT_H + WALL_H - 1;
+    constexpr int BALL_HALF_W = 3;              // a snowball drawn this far past a block's side still touches it
     constexpr int BALL_HEIGHT = 10;             // px a snowball flies above its shadow
     constexpr int BALL_DROP = 30;               // px before it lands where it sinks to the snow
 
@@ -353,7 +363,8 @@ namespace
     struct pad
     {
         int dx = 0, dy = 0;     // -1, 0, 1: only one of them is set (4-way movement)
-        bool a = false;         // A held
+        bool a = false;         // A held: the quick throw (it goes by itself after the wind-up)
+        bool b = false;         // B held: charging (let go to throw: the longer, the farther and faster)
     };
 
     enum class plan
@@ -418,9 +429,12 @@ namespace
         int facing = F_UP;
         int lives = LIVES;
         int invuln = 0, stun = 0, cooldown = 0, pose = 0, flash = 0;
-        int charge = -1;        // frames A has been held for this wind-up, -1 = not winding up
+        int charge = -1;        // frames into this wind-up (A or B), -1 = not winding up
         bool a_was = false;     // A was held last frame
         bool a_fresh = false;   // A was pressed and is still held, not used for a throw yet
+        bool b_was = false;     // the same for B
+        bool b_fresh = false;
+        bool quick = false;     // this wind-up is a quick throw (A): it goes by itself after WINDUP_MIN frames
         bool horizontal_last = false;   // (you) the last direction pressed was Left/Right
         bool out = false;
         bool out_now = false;   // went out this frame (places are given at the end of the frame)
@@ -501,6 +515,43 @@ namespace
 
         int power = bn::min(256, (needed - SHORT_RANGE) * 256 / (LONG_RANGE - SHORT_RANGE) + 1);
         return TAP_MAX + (CHARGE_FULL - TAP_MAX) * power / 256 + 1;
+    }
+
+    // Does a snowball drawn with its centre at screen (bx, by) share a pixel with a wall block whose base is at
+    // (wx, wy)? The real sprite shapes: the 8x8 snowball (snowball_ball frame 0, a round ball) and the 16x16 block
+    // (snowball_wall frame 0, drawn at (wx, wy - 2) with its corners cut), as make_snowball.py draws them.
+    bool ball_overlaps_wall(int bx, int by, int wx, int wy)
+    {
+        constexpr int BALL_SPAN[8] = { 3, 2, 1, 0, 0, 1, 2, 3 };    // row r: pixels BALL_SPAN[r] .. 7 - BALL_SPAN[r]
+        int ball_left = bx - 4, ball_top = by - 4;
+        int wall_left = wx - 8, wall_top = wy - 2 - 8;
+
+        if(ball_left > wall_left + 15 || ball_left + 7 < wall_left || ball_top > wall_top + 15 ||
+           ball_top + 7 < wall_top)
+        {
+            return false;
+        }
+
+        for(int r = 0; r < 8; ++r)
+        {
+            int row = ball_top + r - wall_top;
+
+            if(row < 0 || row > 15)
+            {
+                continue;
+            }
+
+            int cut = row == 0 || row == 15 ? 1 : 0;
+            int left = bn::max(ball_left + BALL_SPAN[r], wall_left + cut);
+            int right = bn::min(ball_left + 7 - BALL_SPAN[r], wall_left + 15 - cut);
+
+            if(left <= right)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // "1st", "2nd" ... "6th"
@@ -698,13 +749,15 @@ namespace
             _timer = bn::min(_timer, 1);
         }
 
-        // Back from the pause menu: the A that picked "Continue" is still held. It mustn't start a throw, and a
-        // wind-up from before the pause is dropped.
+        // Back from the pause menu: the A that picked "Continue" (or the B that closed it) is still held. It
+        // mustn't start a throw, and a wind-up from before the pause is dropped.
         void after_pause()
         {
             fighter& you = _fighters[0];
             you.a_was = true;
             you.a_fresh = false;
+            you.b_was = true;
+            you.b_fresh = false;
             you.charge = -1;
         }
 
@@ -819,6 +872,174 @@ namespace
         int people() const { return _mode == MODE_ENDLESS ? 0 : _fighters.size(); }
         const char* arena_name() const { return ARENAS[_arena_index].name; }
         int team_color(int team) const { return _team_color[team]; }
+
+#ifdef SNOWBALL_WALL_AUDIT
+        // Dev test (-DSNOWBALL_WALL_AUDIT, see the top of the file): throws a tap and a charged snowball at one wall
+        // block from every distance and from every row / column beside it, in all 4 directions, using the game's
+        // own release() and update_balls(), and checks that every snowball that visually touches the wall (its
+        // drawn sprite shares a pixel with the drawn block, on any frame or where it lands) damages it. Logs one
+        // "WALLAUDIT" line per throw type x direction x distance (in 8 px tiles from the thrower's feet to the
+        // block), a "WALLMISS" line for the first misses, a CHECK FAIL if any, then "EV snowball wall audit done".
+        // Call it right after reset(); call reset() again afterwards (it moves walls and people about).
+        void wall_audit()
+        {
+            static constexpr const char* DIR_NAMES[4] = { "down", "up", "left", "right" };
+            constexpr int TILES = 26;
+            int total_touched = 0, total_missed = 0, total_throws = 0, logged_misses = 0;
+
+            for(int i = 1; i < _fighters.size(); ++i)
+            {
+                _fighters[i].active = false;    // nobody else gets in the way
+            }
+
+            for(int i = 1; i < _walls.size(); ++i)
+            {
+                _walls[i].hp = 0;
+            }
+
+            fighter& f = _fighters[0];
+            f.cpu = true;           // no sound per throw
+            wall& w = _walls[0];
+
+            for(int type = 0; type < 2; ++type)
+            {
+                int charge = type == 0 ? WINDUP_MIN : CHARGE_FULL;
+                int range = throw_range(throw_power(charge));
+
+                for(int dir = 0; dir < 4; ++dir)
+                {
+                    bool vertical = dir == F_DOWN || dir == F_UP;
+                    // The block at the far side of the field from the thrower, so every distance fits.
+                    w.x = dir == F_RIGHT ? 96 : dir == F_LEFT ? -96 : 0;
+                    w.y = dir == F_DOWN ? 60 : dir == F_UP ? -40 : 10;
+                    w.sprite.set_position(w.x, w.y - 2);
+                    int touched[TILES] = {}, damaged[TILES] = {}, missed[TILES] = {}, early[TILES] = {};
+                    int throws[TILES] = {}, front[TILES] = {}, behind[TILES] = {};
+
+                    for(int d = 0; d <= range + 24; ++d)
+                    {
+                        int tile = bn::min(TILES - 1, (d + 7) / 8);
+
+                        for(int off = -20; off <= 20; ++off)
+                        {
+                            // Feet d px from the block's near edge, off px beside its middle.
+                            int fx = vertical ? w.x + off : w.x - DIR_X[dir] * (WALL_W + d);
+                            int fy = vertical ? w.y - DIR_Y[dir] * (WALL_H + d) : w.y + off;
+
+                            if(blocked(fx, fy))
+                            {
+                                continue;
+                            }
+
+                            f.x = fx;
+                            f.y = fy;
+                            f.facing = dir;
+                            f.charge = charge;
+                            f.quick = type == 0;
+                            w.hp = WALL_HP;
+                            release(0);
+                            ball* thrown = nullptr;
+
+                            for(ball& b : _balls)
+                            {
+                                if(b.active && b.owner == 0)
+                                {
+                                    thrown = &b;
+                                }
+                            }
+
+                            if(! thrown)
+                            {
+                                continue;
+                            }
+
+                            ball& b = *thrown;
+                            // touch: drawn on the block while level with it (shadow within WALL_LEVEL of its
+                            // middle row: nobody can stand there in line with it) or where it comes down.
+                            // pass: drawn over the block while its shadow is where a person could stand in front
+                            // of it (drawn in front of the block) or behind it (drawn behind): it flies past.
+                            bool touch = false;
+                            int pass = 0;
+                            int touch_dx = 0, touch_dy = 0, touch_h = 0;
+
+                            for(int frame = 0; frame < 200 && b.active; ++frame)
+                            {
+                                // Where render() draws it after this frame (on the frame it lands: where it
+                                // bursts, b.x / b.y stay there).
+                                update_balls();
+                                int x = b.x.round_integer(), y = b.y.round_integer();
+
+                                if(touch || ! ball_overlaps_wall(x, y - b.height - 1, w.x, w.y))
+                                {
+                                    continue;
+                                }
+
+                                if(! b.active || bn::abs(y - w.y) <= WALL_LEVEL)
+                                {
+                                    touch = true;
+                                    touch_dx = x - w.x;
+                                    touch_dy = y - w.y;
+                                    touch_h = b.height;
+                                }
+                                else if(pass == 0)
+                                {
+                                    pass = y > w.y ? 1 : -1;
+                                }
+                            }
+
+                            bool hit = w.hp < WALL_HP;
+                            ++throws[tile];
+                            ++total_throws;
+
+                            if(touch)
+                            {
+                                ++touched[tile];
+                                ++total_touched;
+                                hit ? ++damaged[tile] : ++missed[tile];
+                            }
+                            else if(hit)
+                            {
+                                ++early[tile];
+                            }
+                            else if(pass)
+                            {
+                                ++(pass > 0 ? front : behind)[tile];
+                            }
+
+                            if(touch && ! hit)
+                            {
+                                ++total_missed;
+
+                                if(logged_misses < 40)
+                                {
+                                    ++logged_misses;
+                                    BN_LOG("WALLMISS ", type == 0 ? "tap " : "charged ", DIR_NAMES[dir], " d ", d,
+                                           " off ", off, " touched at dx ", touch_dx, " dy ", touch_dy, " height ",
+                                           touch_h);
+                                }
+                            }
+                        }
+                    }
+
+                    for(int t = 0; t < TILES; ++t)
+                    {
+                        if(throws[t])
+                        {
+                            BN_LOG("WALLAUDIT ", type == 0 ? "tap " : "charged ", DIR_NAMES[dir], " tile ", t,
+                                   t == TILES - 1 ? "+" : "", " throws ", throws[t], " touched ", touched[t],
+                                   " damaged ", damaged[t], " missed ", missed[t], " passed_front ", front[t],
+                                   " passed_behind ", behind[t], " hit_untouched ", early[t]);
+                        }
+                    }
+                }
+            }
+
+            SB_CHECK(total_missed == 0, "snowball wall_audit ", total_missed, " of ", total_touched,
+                     " touching throws left the wall whole");
+            BN_LOG("WALLAUDIT total throws ", total_throws, " touched ", total_touched, " missed ", total_missed);
+            SB_EV("snowball wall audit done");
+        }
+#endif
 
         // Characters on show (for the how-to's close-up): the n-th CPU in the arena (in Team 3v3 the n-th on the
         // other team, whose scarf matches the ring the close-up gives them), or -1.
@@ -1252,9 +1473,9 @@ namespace
             }
         }
 
-        // Is the straight line between two points free of walls? (What a CPU can see, and whether a throw would
-        // get through.) The walls are boxes; a segment-box test per wall near the line.
-        bool line_clear(int x0, int y0, int x1, int y1) const
+        // Is the straight line between two points free of walls? (What a CPU can see.) The walls are boxes; a
+        // segment-box test per wall near the line. pad_x / pad_y widen every box.
+        bool line_clear(int x0, int y0, int x1, int y1, int pad_x = 0, int pad_y = 0) const
         {
             int min_x = bn::min(x0, x1), max_x = bn::max(x0, x1);
             int min_y = bn::min(y0, y1), max_y = bn::max(y0, y1);
@@ -1266,7 +1487,8 @@ namespace
                     continue;
                 }
 
-                int left = w.x - WALL_W, right = w.x + WALL_W, top = w.y - WALL_H, bottom = w.y + WALL_H;
+                int left = w.x - WALL_W - pad_x, right = w.x + WALL_W + pad_x, top = w.y - WALL_H - pad_y;
+                int bottom = w.y + WALL_H + pad_y;
 
                 if(max_x < left || min_x > right || max_y < top || min_y > bottom)
                 {
@@ -1280,6 +1502,13 @@ namespace
             }
 
             return true;
+        }
+
+        // Would a snowball get from one point to the other (shadows)? Wider than line_clear(): a snowball also
+        // hits a block it's drawn touching beside it or just in front of it (hit_wall()).
+        bool throw_clear(int x0, int y0, int x1, int y1) const
+        {
+            return line_clear(x0, y0, x1, y1, BALL_HALF_W, WALL_LEVEL - WALL_H);
         }
 
         static bool segment_hits_box(int x0, int y0, int x1, int y1, int left, int top, int right, int bottom)
@@ -1494,6 +1723,7 @@ namespace
             p.dx = h;
             p.dy = v;
             p.a = bn::keypad::a_held();
+            p.b = bn::keypad::b_held();
             return p;
         }
 
@@ -1530,6 +1760,17 @@ namespace
 
             f.a_was = p.a;
 
+            if(p.b && ! f.b_was)
+            {
+                f.b_fresh = true;
+            }
+            else if(! p.b)
+            {
+                f.b_fresh = false;
+            }
+
+            f.b_was = p.b;
+
             if(f.stun > 0)
             {
                 --f.stun;
@@ -1539,20 +1780,23 @@ namespace
             else
             {
                 // Throwing: a press starts the wind-up once the cooldown is over and you've stopped blinking (a
-                // press before that, still held, starts it then: you can't throw while you can't be hit). Letting
-                // go throws, but never before WINDUP_MIN frames.
+                // press before that, still held, starts it then: you can't throw while you can't be hit). A is the
+                // quick throw: it goes after WINDUP_MIN frames, held or not. B charges: letting go throws, but
+                // never before WINDUP_MIN frames (a tap of B is a quick throw too).
                 if(f.charge >= 0)
                 {
                     ++f.charge;
 
-                    if(! p.a && f.charge >= WINDUP_MIN)
+                    if(f.charge >= WINDUP_MIN && (f.quick || ! p.b))
                     {
                         release(index);
                     }
                 }
-                else if(f.a_fresh && f.cooldown == 0 && f.invuln == 0)
+                else if((f.a_fresh || f.b_fresh) && f.cooldown == 0 && f.invuln == 0)
                 {
+                    f.quick = f.a_fresh;
                     f.a_fresh = false;
+                    f.b_fresh = false;
                     f.charge = 0;
                 }
 
@@ -1636,8 +1880,15 @@ namespace
         void release(int index)
         {
             fighter& f = _fighters[index];
-            int power = throw_power(f.charge);
+            int power = f.quick ? 0 : throw_power(f.charge);
+
+            if(! f.cpu)
+            {
+                SB_EV("snowball throw ", f.quick ? "A" : "B", " windup ", f.charge, " power ", power);
+            }
+
             f.charge = -1;
+            f.quick = false;
             f.b.aim_axis = -1;
             f.b.slide = 0;
             f.cooldown = COOLDOWN;
@@ -1763,7 +2014,7 @@ namespace
                 }
 
                 if(distance > 0 && distance < best_distance && distance < b.range - b.travelled.integer() + 8 &&
-                   line_clear(bx, by, fx, fy))
+                   throw_clear(bx, by, fx, fy))
                 {
                     best = i;
                     best_distance = distance;
@@ -1792,7 +2043,7 @@ namespace
                 int along = DIR_X[o.facing] != 0 ? (fx - ox) * DIR_X[o.facing] : (fy - oy) * DIR_Y[o.facing];
                 int across = DIR_X[o.facing] != 0 ? fy - oy : fx - ox;
 
-                if(along > 0 && along < LONG_RANGE && bn::abs(across) <= 9 && line_clear(ox, oy, fx, fy))
+                if(along > 0 && along < LONG_RANGE && bn::abs(across) <= 9 && throw_clear(ox, oy, fx, fy))
                 {
                     return j;
                 }
@@ -2405,7 +2656,7 @@ namespace
                     const point& c = candidates[k];
 
                     if((k == 0 && dx == 0) || (k == 1 && dy == 0) || blocked(c.x, c.y) ||
-                       line_clear(tx, ty - 4, c.x, c.y - 4))
+                       throw_clear(tx, ty - 4, c.x, c.y - 4))
                     {
                         continue;
                     }
@@ -2657,7 +2908,7 @@ namespace
             int fx = f.x.round_integer(), fy = f.y.round_integer();
             int ex = a.vertical ? fx : t.x.round_integer(), ey = a.vertical ? t.y.round_integer() : fy;
 
-            if(! line_clear(fx + DIR_X[a.want] * 7, fy + DIR_Y[a.want] * 4, ex, ey))
+            if(! throw_clear(fx + DIR_X[a.want] * 7, fy + DIR_Y[a.want] * 4, ex, ey))
             {
                 return false;
             }
@@ -2688,7 +2939,7 @@ namespace
                 return true;                // (stands still, facing them)
             }
 
-            p.a = true;
+            p.b = true;             // CPUs throw with B (a short hold is a quick throw), so they can line up
             b.hold = hold_for(a.along);
 
             if(a.along > 36 && sb::rand_range(0, 99) < skill.charge_percent)
@@ -2724,7 +2975,7 @@ namespace
             int fx = f.x.round_integer(), fy = f.y.round_integer();
             int lx = a.vertical ? fx + a.across : fx, ly = a.vertical ? fy : fy + a.across;
 
-            if(blocked(lx, ly) || ! line_clear(lx, ly - 4, t.x.round_integer(), t.y.round_integer() - 4))
+            if(blocked(lx, ly) || ! throw_clear(lx, ly - 4, t.x.round_integer(), t.y.round_integer() - 4))
             {
                 return false;
             }
@@ -2801,11 +3052,11 @@ namespace
             fighter& f = _fighters[index];
             brain& b = f.b;
             pad p;
-            p.a = true;
+            p.b = true;
 
             if(b.target < 0 || ! live_enemy(index, b.target))
             {
-                p.a = f.charge < WINDUP_MIN;
+                p.b = f.charge < WINDUP_MIN;
                 return p;
             }
 
@@ -2815,7 +3066,7 @@ namespace
 
             if(f.charge >= b.hold && f.facing == a.want && (on_line || f.charge > b.hold + 40))
             {
-                p.a = false;        // let go (and stand still this frame: the throw goes the way they face)
+                p.b = false;        // let go (and stand still this frame: the throw goes the way they face)
                 return p;
             }
 
@@ -3123,6 +3374,7 @@ namespace
                     mash.dx = d == 2 ? -1 : d == 3 ? 1 : 0;
                     mash.dy = d == 0 ? 1 : d == 1 ? -1 : 0;
                     mash.a = sb::rand_range(0, 1);
+                    mash.b = sb::rand_range(0, 1);
                 }
 
                 return mash;
@@ -3148,15 +3400,17 @@ namespace
                     b.height = left >= BALL_DROP ? BALL_HEIGHT : bn::max(0, BALL_HEIGHT * left / BALL_DROP);
                     int bx = b.x.round_integer(), by = b.y.round_integer();
 
-                    // Every snowball that reaches a wall knocks it, a tap or a charged one, near or far (even one
-                    // that comes down on it), so the wall goes first.
-                    if(hit_wall(b, bx, by))
+                    bool landing = left <= 0 || bx < FIELD_LEFT - 4 || bx > FIELD_RIGHT + 4 ||
+                                   by < FIELD_TOP - 4 || by > FIELD_BOTTOM + 4;
+
+                    // Every snowball that touches a wall knocks it, a tap or a charged one, near or far (even one
+                    // that comes down on it), so the wall goes first (see hit_wall()).
+                    if(hit_wall(b, bx, by, landing))
                     {
                         continue;
                     }
 
-                    if(left <= 0 || bx < FIELD_LEFT - 4 || bx > FIELD_RIGHT + 4 || by < FIELD_TOP - 4 ||
-                            by > FIELD_BOTTOM + 4)
+                    if(landing)
                     {
                         land(b, bx, by, false);
                     }
@@ -3177,11 +3431,29 @@ namespace
             show_splat(x, in_air ? y - b.height : y - 1, in_air);
         }
 
-        bool hit_wall(ball& b, int bx, int by)
+        // A snowball with its shadow at (bx, by) hits a wall block when (Adam saw walls that didn't break: the
+        // dev test -DSNOWBALL_WALL_AUDIT throws at a block from every distance, row and direction):
+        //   * its shadow is on the block's footprint, or
+        //   * it's drawn touching the block (ball_overlaps_wall()) while level with it (shadow within WALL_LEVEL
+        //     of its middle row: past its sides, or just in front of it where nobody can stand), or
+        //   * it's drawn touching the block where it comes down (`landing`: also just in front or behind).
+        // One drawn over the block while its shadow is where people stand flies past in front of it (drawn in
+        // front) or behind it (drawn behind, out of sight), as people walk past it.
+        bool hit_wall(ball& b, int bx, int by, bool landing)
         {
+            int drawn_y = by - b.height - 1;    // where render() draws the snowball
+
             for(wall& w : _walls)
             {
-                if(w.hp > 0 && bn::abs(bx - w.x) <= WALL_W && bn::abs(by - w.y) <= WALL_H)
+                if(w.hp <= 0)
+                {
+                    continue;
+                }
+
+                bool on_footprint = bn::abs(bx - w.x) <= WALL_W && bn::abs(by - w.y) <= WALL_H;
+
+                if(on_footprint || ((landing || bn::abs(by - w.y) <= WALL_LEVEL) &&
+                                    ball_overlaps_wall(bx, drawn_y, w.x, w.y)))
                 {
                     land(b, bx, by, true);
                     --w.hp;
@@ -3819,8 +4091,9 @@ namespace
             const fighter& you = _fighters[0];
             bool show = ! you.out;
             _ring.set_visible(show);
-            _arrow.set_visible(show && you.charge < 0);
-            _charge_bar.set_visible(show && you.charge >= 0);
+            bool charging = you.charge >= 0 && ! you.quick;     // the bar is for B only: A just throws
+            _arrow.set_visible(show && ! charging);
+            _charge_bar.set_visible(show && charging);
 
             if(! show)
             {
@@ -3840,7 +4113,7 @@ namespace
             _arrow.set_position(x, y - 21);
             _arrow.set_tiles(sb::mini_arrow_sprite().tiles_item(), (_frame / 16) % 2 ? sb::MINI_ARROW_BOB : sb::MINI_ARROW);
 
-            if(you.charge >= 0)
+            if(charging)
             {
                 int level = throw_power(you.charge) * 4 / 256;
                 _charge_bar.set_position(x, y - 23);
@@ -3925,40 +4198,40 @@ namespace
     // The controls pages (sb_controls.h): the Miyoo's screen shows a close-up of the arena with the minis acting
     // each page out. The last page is about the mode being played (Battle Royale, Team 3v3, Endless). Keep these
     // in step with the game when it changes.
+    // Wording: decision 0018 (Jingle Flap and Ping Pong are the model: few words, every control clear).
     constexpr sb::controls_label WALK_LABELS[] = {
-        { sb::KEY_DPAD, "", "Walk" }, { 0, "", "Hide behind" }, { 0, "", "the snow walls" },
+        { sb::KEY_DPAD, "", "Walk" }, { 0, "", "hide behind walls" },
     };
     constexpr sb::controls_label THROW_LABELS[] = {
-        { sb::KEY_A, "Tap A", "short" }, { sb::KEY_A, "Hold A", "far, fast" }, { sb::KEY_DPAD, "", "Turn while" },
-        { 0, "", "you hold A" },
+        { sb::KEY_A, "A", "Throw" }, { sb::KEY_B, "Hold B", "Charge" }, { 0, "", "let go: throw" },
     };
     constexpr sb::controls_label DODGE_LABELS[] = {
-        { sb::KEY_DPAD, "", "Step aside!" }, { 0, "", "Arm back means" }, { 0, "", "a throw is coming" },
+        { sb::KEY_DPAD, "", "Dodge" }, { 0, "", "arm back: a throw!" },
     };
     constexpr sb::controls_label PAUSE_LABELS[] = {
         { sb::KEY_START, "Start", "Pause" }, { 0, "", "How to play" },
     };
-    constexpr const char* WALK_TIP = "Snowballs stop at walls. A wall breaks after 4 hits!";
-    constexpr const char* THROW_TIP = "Snowballs fly the way you face. Charge, step round a corner, let go!";
-    constexpr const char* DODGE_TIP = "After a hit you blink: you can't be hit, and you can't throw.";
+    constexpr const char* WALK_TIP = "4 hits break a wall.";
+    constexpr const char* THROW_TIP = "Snowballs fly the way you face.";
+    constexpr const char* DODGE_TIP = "Blinking: safe, but you can't throw.";
 
     constexpr sb::controls_page ROYALE_PAGES[] = {
         { "Walk", WALK_LABELS, WALK_TIP, sb::KEY_DPAD },
-        { "Throw", THROW_LABELS, THROW_TIP, sb::KEY_A | sb::KEY_DPAD },
+        { "Throw", THROW_LABELS, THROW_TIP, sb::KEY_A | sb::KEY_B },
         { "Dodge", DODGE_LABELS, DODGE_TIP, sb::KEY_DPAD },
-        { "Royale", PAUSE_LABELS, "You and 5 of the family, 3 lives each. Last one standing wins!", sb::KEY_START },
+        { "Royale", PAUSE_LABELS, "3 lives each. Last one standing wins!", sb::KEY_START },
     };
     constexpr sb::controls_page TEAM_PAGES[] = {
         { "Walk", WALK_LABELS, WALK_TIP, sb::KEY_DPAD },
-        { "Throw", THROW_LABELS, THROW_TIP, sb::KEY_A | sb::KEY_DPAD },
+        { "Throw", THROW_LABELS, THROW_TIP, sb::KEY_A | sb::KEY_B },
         { "Dodge", DODGE_LABELS, DODGE_TIP, sb::KEY_DPAD },
-        { "Team 3v3", PAUSE_LABELS, "Your team has your ring colour. Knock out the other team!", sb::KEY_START },
+        { "Team 3v3", PAUSE_LABELS, "Your ring colour is your team. 3 lives each.", sb::KEY_START },
     };
     constexpr sb::controls_page ENDLESS_PAGES[] = {
         { "Walk", WALK_LABELS, WALK_TIP, sb::KEY_DPAD },
-        { "Throw", THROW_LABELS, THROW_TIP, sb::KEY_A | sb::KEY_DPAD },
+        { "Throw", THROW_LABELS, THROW_TIP, sb::KEY_A | sb::KEY_B },
         { "Dodge", DODGE_LABELS, DODGE_TIP, sb::KEY_DPAD },
-        { "Endless", PAUSE_LABELS, "Everyone is after you! 1 hit each. More come as you score.", sb::KEY_START },
+        { "Endless", PAUSE_LABELS, "1 hit each. More come as you score.", sb::KEY_START },
     };
     enum controls_page_index { PAGE_WALK, PAGE_THROW, PAGE_DODGE, PAGE_MODE };
 
@@ -4244,11 +4517,57 @@ namespace
             return state;
         }
 
-        // ---- Throw: charge, walk up beside the wall, turn the corner, let go: a long, fast snowball hits.
+        // ---- Throw: A, a quick short throw at someone close by. Then hold B to charge, walk up beside the wall,
+        // turn the corner, let go: a long, fast snowball hits.
         sb::controls_state throw_page(int t)
         {
+            t %= 300;
+            constexpr int QUICK = 90;       // frames of the quick throw part
+
+            return t < QUICK ? quick_throw(t) : charged_throw(t - QUICK);
+        }
+
+        sb::controls_state quick_throw(int t)
+        {
             sb::controls_state state;
-            t %= 210;
+            constexpr int PRESS = 20, RELEASE = PRESS + WINDUP_MIN;
+            int lx = 16, ly = 30;
+            int frame = t >= PRESS && t < RELEASE ? sb::MINI_SIDE_WINDUP :
+                        t >= RELEASE && t < RELEASE + THROW_POSE ? sb::MINI_SIDE_THROW : sb::MINI_SIDE;
+
+            if(t >= PRESS && t < PRESS + 6)
+            {
+                state.pressed = sb::KEY_A;      // a tap: the throw goes by itself
+            }
+
+            // Someone close on the right: a short throw is enough.
+            int hit_t = RELEASE + 12;
+            int target_frame = t >= hit_t && t < hit_t + HIT_STUN ? sb::MINI_HIT : sb::MINI_SIDE;
+            bool blink = t >= hit_t + HIT_STUN && (t / 3) % 2;
+
+            if(! blink)
+            {
+                person(1, 52, ly, target_frame, true);
+            }
+
+            person(0, lx, ly, frame, false);
+
+            if(t >= RELEASE && t < hit_t)
+            {
+                flying_ball(23 + (t - RELEASE) * 24 / 12, ly);
+            }
+            else if(t >= hit_t && t < hit_t + 12)
+            {
+                _splat->set_tiles(bn::sprite_items::snowball_splat.tiles_item(), (t - hit_t) / 4);
+                show(_splat, 52, ly - 10);
+            }
+
+            return state;
+        }
+
+        sb::controls_state charged_throw(int t)
+        {
+            sb::controls_state state;
             constexpr int CHARGE_START = 16, TURN = 76, RELEASE = 92;
             int lx = 14, ly = 48;
             int frame = sb::MINI_UP;
@@ -4257,7 +4576,7 @@ namespace
 
             if(t >= CHARGE_START && t < RELEASE)
             {
-                state.pressed = sb::KEY_A;
+                state.pressed = sb::KEY_B;
                 frame = sb::MINI_UP_WINDUP;
 
                 if(t < TURN)
@@ -4679,6 +4998,12 @@ void sb::snowball_run()
         snowball_controls controls(game);
         play_music(bn::music_items::catch_song);
         fade_in();
+
+#ifdef SNOWBALL_WALL_AUDIT
+        game.reset(MODE_ROYALE, 0);
+        game.wall_audit();
+        game.reset(MODE_ROYALE, 0);
+#endif
 
         if(game_intro_pages(GAME_SNOWBALL, ROYALE_PAGES, controls))
         {
