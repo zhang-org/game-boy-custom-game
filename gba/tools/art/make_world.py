@@ -228,7 +228,13 @@ BENCHES = ((11, 20), (19, 20))         # (by the plaza, either side of the south
 # garage door), and the snow at the foot of the Big Hill.
 SNOWMEN = ((3, 6), (6, 16), (17, 25), (27, 8))
 ROCKS = ((25, 10), (22, 19), (4, 27))
-ICE_ROCKS = ((4, 23), (3, 24), (8, 25))
+# The pond puzzle (decision 0037, Adam: bring back the slide puzzle of PR #46): the present on the ice (PRESENT_SPOTS[1])
+# can only be reached by sliding round these boulders in the right order, at least ICE_MIN_SLIDES slides (check_ice()).
+# Today: in from the east shore (9, 24), slide left to the rock at (3, 24), down to the rock at (4, 26), left to the
+# west bank, and up over the present (4 slides). The present is in the pond's west bay, and the only shore cells next
+# to it, (2, 22) and (2, 26), can't be walked to: you only get there over the ice.
+ICE_ROCKS = ((4, 23), (3, 24), (8, 25), (4, 26))
+ICE_MIN_SLIDES, ICE_MAX_SLIDES = 3, 5
 PRESENT_PILES = ((11, 6), (19, 6))
 # Where the family stands: (cell x, cell y, favourite person or None). Everyone stands by their own home: the
 # Chen house (Lillian, in her front yard by the door), the Peng house (Bo by the door, Cheng by the garage), the Qiu house (Cherry), the Wang house (Aiden, Ella, Alyssa) and
@@ -246,8 +252,10 @@ TREE_FRONT = (15, 17)            # stand here and press A facing up to "talk to 
 # Hidden presents (stage 4: 10, one for each of the family, index = character id in sb_characters.h, each its own
 # wrapping and size, world_fx 16-25): walkable, off the paths, not on people's spots, spread over the whole town and
 # tucked into corners (behind a house, beside the Big Hill, in a clearing in the woods). One is on the ice and can
-# only be reached by sliding (main() checks this). The first 5 kept their stage 3 spots, so old saves still match.
-PRESENT_SPOTS = ((2, 4), (8, 24), (30, 21), (28, 27), (21, 2),
+# only be reached by sliding (check_ice(): at least ICE_MIN_SLIDES slides). The first 5 kept their stage 3 spots, so
+# old saves still match, except the one on the ice, which moved to the pond's west bay for the puzzle (decision 0037;
+# a save keeps it by index, found or not).
+PRESENT_SPOTS = ((2, 4), (2, 24), (30, 21), (28, 27), (21, 2),
                  (2, 9), (23, 22), (29, 3), (24, 12), (5, 27))
 # Under the tree (it starts bare): where the presents found go, one slot per hidden present (world_present_spots
 # order), as the centres of 16x16 sprites in map pixels (each box stands on its sprite's row 14). A little pile
@@ -1706,23 +1714,42 @@ def walkable(ch):
 DIRS = ((0, -1), (0, 1), (-1, 0), (1, 0))
 
 
-def slide(g, x, y, dx, dy):
-    """Where a step from (x, y) in direction (dx, dy) ends, with the game's ice rules (world_map.cpp):
-    on ice you keep going until the next cell is blocked (stop on the ice) or not ice (step off and stop).
-    People count as blocked. Returns None if the first step is blocked."""
+def slide_cells(g, x, y, dx, dy):
+    """The cells a step from (x, y) in direction (dx, dy) passes, the last one being where it ends, with the game's
+    ice rules (world_map.cpp): on ice you keep going until the next cell is blocked (stop on the ice) or not ice (step
+    off and stop). People count as blocked. A present is picked up on any cell you pass, not just where you stop.
+    Returns None if the first step is blocked."""
     def enterable(cx, cy):
         return 0 <= cx < N and 0 <= cy < N and (walkable(g[cy][cx]) and g[cy][cx] != "N" or g[cy][cx] == "~")
     if not enterable(x + dx, y + dy):
         return None
     x, y = x + dx, y + dy
+    cells = [(x, y)]
     while g[y][x] == "~" and enterable(x + dx, y + dy):
         x, y = x + dx, y + dy
-    return x, y
+        cells.append((x, y))
+    return cells
+
+
+def slide(g, x, y, dx, dy):
+    """Where a step from (x, y) in direction (dx, dy) ends (slide_cells()), or None if it's blocked."""
+    cells = slide_cells(g, x, y, dx, dy)
+    return cells[-1] if cells else None
+
+
+# The fewest moves that solve the pond puzzle, filled in by check_ice() for the layout header (the dev ROM's tour and
+# SCENARIO=ice): the shore cell it starts from and the directions, "L", "R", "U" or "D".
+ICE_SOLUTION = None
 
 
 def check_ice(g):
-    """Checks the pond puzzle: you can get off the ice from every ice cell, and the present on the ice can be
-    reached from the start. Returns the fewest slides needed to reach it."""
+    """Checks the pond puzzle (decision 0037):
+    - you can get off the ice from every ice cell;
+    - every present can be reached from the start;
+    - the present on the ice can't be reached by walking: every way to it takes at least ICE_MIN_SLIDES slides (a
+      slide = a move that starts on, ends on or passes over the ice) and the best way at most ICE_MAX_SLIDES.
+    Returns the fewest slides needed to reach it."""
+    import heapq
     from collections import deque
     ice = [(x, y) for y in range(N) for x in range(N) if g[y][x] == "~"]
     for (x, y) in ice:
@@ -1738,20 +1765,58 @@ def check_ice(g):
                     q.append(end)
         assert ok, f"stuck on the ice at {(x, y)}"
     start = next((x, y) for y in range(N) for x in range(N) if g[y][x] == "P")
-    dist, q = {start: 0}, deque([start])
+    on_ice = [p for p in PRESENT_SPOTS if g[p[1]][p[0]] == "~"]
+    assert len(on_ice) == 1, "exactly one present spot must be on the ice"
+    present = on_ice[0]
+    # Walking only (never onto the ice): the present must be out of reach, and no single slide from the shore you can
+    # walk to may pass over it.
+    walk, q = {start}, deque([start])
     while q:
         cx, cy = q.popleft()
         for dx, dy in DIRS:
-            end = slide(g, cx, cy, dx, dy)
-            if end and end not in dist:
-                dist[end] = dist[(cx, cy)] + (g[end[1]][end[0]] == "~")
-                q.append(end)
-    on_ice = [p for p in PRESENT_SPOTS if g[p[1]][p[0]] == "~"]
-    assert len(on_ice) == 1, "exactly one present spot must be on the ice"
+            nx, ny = cx + dx, cy + dy
+            if (nx, ny) not in walk and walkable(g[ny][nx]) and g[ny][nx] != "N":
+                walk.add((nx, ny))
+                q.append((nx, ny))
+    assert present not in walk, f"the present on the ice {present} can be walked to"
+    # Fewest slides (Dijkstra: walking is free, a move touching the ice costs 1), to every cell passed.
+    dist, came = {start: 0}, {start: None}
+    passed = {}                     # cell -> (slides, the move that passed it)
+    heap = [(0, start)]
+    while heap:
+        d, (cx, cy) = heapq.heappop(heap)
+        if d > dist[(cx, cy)]:
+            continue
+        for dx, dy in DIRS:
+            cells = slide_cells(g, cx, cy, dx, dy)
+            if not cells:
+                continue
+            nd = d + (g[cy][cx] == "~" or any(g[y][x] == "~" for x, y in cells))
+            for c in cells:
+                if c not in passed or nd < passed[c][0]:
+                    passed[c] = (nd, ((cx, cy), (dx, dy)))
+            end = cells[-1]
+            if end not in dist or nd < dist[end]:
+                dist[end] = nd
+                came[end] = ((cx, cy), (dx, dy))
+                heapq.heappush(heap, (nd, end))
     for p in PRESENT_SPOTS:
-        assert p in dist, f"present spot {p} can't be reached"
+        assert p in passed, f"present spot {p} can't be reached"
         assert g[p[1]][p[0]] in ".~", f"present spot {p} must be on snow or ice, not {g[p[1]][p[0]]!r}"
-    return dist[on_ice[0]]
+    slides = passed[present][0]
+    assert slides >= 2, f"the present on the ice {present} takes only {slides} slide from the shore: a walking shortcut"
+    assert ICE_MIN_SLIDES <= slides <= ICE_MAX_SLIDES, \
+        f"the present on the ice takes {slides} slides (want {ICE_MIN_SLIDES}-{ICE_MAX_SLIDES})"
+    # The solution, back from the move that passes the present to the last cell reached by walking alone.
+    names = {(-1, 0): "L", (1, 0): "R", (0, -1): "U", (0, 1): "D"}
+    at, move = passed[present][1]
+    moves = [names[move]]
+    while dist[at] > 0:
+        at, move = came[at]
+        moves.append(names[move])
+    global ICE_SOLUTION
+    ICE_SOLUTION = (at, "".join(reversed(moves)))
+    return slides
 
 
 def check_paths(g):
@@ -1862,6 +1927,10 @@ def write_layout_header(g, depth, presents_behind, spots):
         "    // Hidden presents (world_fx 16 + i, each its own colour and size): walkable cells off the paths (one is on the ice).",
         f"    constexpr int world_present_count = {len(PRESENT_SPOTS)};",
         f"    constexpr world_cell world_present_spots[world_present_count] = {{ {cells(PRESENT_SPOTS)} }};",
+        "    // The pond puzzle's quickest solution (make_world.py check_ice(), decision 0037), for the dev ROM's tour and",
+        "    // SCENARIO=ice: the shore cell to start from and the slides in order ('L', 'R', 'U', 'D').",
+        f"    constexpr world_cell world_ice_start = {{ {ICE_SOLUTION[0][0]}, {ICE_SOLUTION[0][1]} }};",
+        f"    constexpr const char* world_ice_moves = \"{ICE_SOLUTION[1]}\";",
         "    // Benches and snowmen (blocked 'B' cells; stand next to one and face it).",
         f"    constexpr int world_bench_count = {len(BENCHES)};",
         f"    constexpr world_cell world_benches[world_bench_count] = {{ {cells(BENCHES)} }};",
@@ -1901,7 +1970,8 @@ def main():
     g = build_layout()
     slides = check_ice(g)
     print(f"paths: all {check_paths(g)} are at least 2 cells wide, nothing pinches them")
-    print(f"pond: every ice cell can get back to the shore; the present on the ice takes {slides} slides")
+    print(f"pond: every ice cell can get back to the shore; the present on the ice can't be walked to and takes "
+          f"{slides} slides (at least {ICE_MIN_SLIDES}): from {ICE_SOLUTION[0]}, {' '.join(ICE_SOLUTION[1])}")
     for x, y in GUIDE_SPOTS + PRESENT_SPOTS:
         assert all((x, y) != (nx, ny) for nx, ny, _f in NPC_SPOTS), (x, y)
     for name, x, y in LOOK_SPOTS:
