@@ -6,14 +6,17 @@
                         0 head up, 1 eating, 2 chewing
   world_reindeer.bmp  the reindeer outside the Roost (32x32, 3 frames)
                         0 looking, 1 eating snow, 2 ear flick
-  world_fx.bmp        small effects (16x16, 16 frames: ... 12-14 chimney smoke, 15 the igloo fishing rod)
+  world_fx.bmp        small effects (16x16, 27 frames)
                         0 apple, 1 heart, 2 "!" speech bubble, 3 snowball in flight, 4 snowball splat,
-                        5 golden present, 6 golden present glinting, 7 snowman top hat, 8 snowman red scarf,
-                        9 snowman earmuffs, 10 reindeer red glowing nose, 11 "..." thinking bubble
+                        5-6 retired (the old golden present; nothing shows them), 7 snowman top hat,
+                        8 snowman red scarf, 9 snowman earmuffs, 10 reindeer red glowing nose, 11 "..." thinking
+                        bubble, 12-14 chimney smoke, 15 the igloo fishing rod,
+                        16-20 the 5 hidden presents (one per world_present_spots entry, each its own colour and
+                        size), 21-25 the same presents glinting, 26 Billy's King bait (a golden lure)
   world_ornaments.bmp Christmas tree ornaments and stars (16x16, 24 frames)
                         frame = game_id * 3 + (tier - 1), tier 1 bronze, 2 silver, 3 gold (game ids: sb_games.h)
                           0 Jingle Flap (reindeer head), 1 Ping Pong (paddle), 2 Sled Dash (sled),
-                          3 Gift Tower (stacked presents), 4 Ice Fishing (fish), 5 Show Jumping (horseshoe),
+                          3 Star Climb at the Toy Workshop (stacked presents), 4 Ice Fishing (fish), 5 Show Jumping (horseshoe),
                           6 Snowball Fight (pile of snowballs)
                         21 tree-top star, 22 golden star, 23 sparkle (flash it on gold ornaments / the golden star)
   world_markers.bmp   dev ROM map overlay markers (8x8, 6 frames; only snowberry_dev.gba shows them)
@@ -390,8 +393,82 @@ def fx():
         "................",
     ], {"k": BODY, "K": BODY_D, "o": BLACK, "R": RED, "g": GREY})
 
+    # The 5 hidden presents (decision 0022): each its own colour and size, so the pile under the tree is a real
+    # pile. Index = world_present_spots order = the slot under the tree (TREE_PRESENT_SLOTS: 0-1 the back row, so
+    # the big ones; 2 the middle; 3-4 the front row, the small ones). The box sits on row 14 (outline on row 15), so
+    # a present stands on the bottom of its cell like the old golden one.
+    #        w   h  lid  box     shade   ribbon  bow     dots/stripes
+    PRESENTS = ((12, 10, 3, RED,   PINK,   GREEN,  GREEN,  None),       # 0 tall red, green ribbon
+                (14, 6, 2, GREY,   SNOW_D, WHITE,  WHITE,  None),       # 1 long flat blue, white ribbon
+                (10, 7, 2, GREEN,  GREEN,  RED,    GOLD,   None),       # 2 green, red ribbon, gold bow
+                (8, 5, 2, PINK,    PINK,   WHITE,  RED,    None),       # 3 small pink, white ribbon
+                (9, 6, 2, WHITE,   SNOW_D, GREEN,  RED,    RED))        # 4 white with red stripes (candy cane)
+
+    def new_present(spec, glint):
+        w, h, lid, box, shade, ribbon, bow, stripes = spec
+        c = Canvas(16, 16)
+        x0 = 8 - (w + 1) // 2 + (0 if w % 2 == 0 else 1)
+        y_bot = 14
+        y0 = y_bot - h + 1                     # top of the box (the lid is the top `lid` rows, 1 px wider)
+        c.rect(x0, y0, w, h, box)
+        if stripes:                            # diagonal candy stripes
+            for y in range(y0, y_bot + 1):
+                for x in range(x0, x0 + w):
+                    if (x + y) % 4 < 2:
+                        c.set(x, y, stripes)
+        c.hline(x0, x0 + w - 1, y_bot, shade if shade != box else BODY_D if box == GREEN else shade)
+        c.rect(x0 - 1, y0, w + 2, lid, box)    # the lid overhangs by 1 px
+        if stripes:
+            for x in range(x0 - 1, x0 + w + 1):
+                if (x + y0) % 4 < 2:
+                    c.set(x, y0, stripes)
+        c.hline(x0 - 1, x0 + w, y0 + lid - 1, shade if shade != box else OUTL)
+        mid = x0 + w // 2 - 1
+        c.rect(mid, y0, 2, h, ribbon)          # the ribbon down the front ...
+        # ... and its bow on the lid: two loops and a knot (a smaller bow on the small boxes)
+        loops = ["BB..BB", "B.BB.B", ".BBBB."] if w >= 10 else ["B..B", "BBBB"]
+        bx = mid + 1 - len(loops[0]) // 2
+        c.ascii(bx, y0 - len(loops), loops, {"B": bow})
+        c.set(x0, y0 + lid, WHITE)             # a shine on the box
+        if glint:
+            c.set(x0 - 1, y0, WHITE); c.set(x0, y0, WHITE); c.set(x0, y0 + lid + 1, WHITE)
+        add_outline(c)
+        if glint:                              # a twinkle by the lid's right corner, outside the outline
+            tx, ty = min(13, x0 + w + 1), max(2, y0 - 3)
+            for (dx, dy) in ((0, -2), (0, -1), (0, 1), (0, 2), (-2, 0), (-1, 0), (1, 0), (2, 0)):
+                if 0 <= tx + dx < 16 and 0 <= ty + dy < 16 and c.get(tx + dx, ty + dy) is None:
+                    c.set(tx + dx, ty + dy, GOLD_D if abs(dx) + abs(dy) == 2 else GOLD)
+            c.set(tx, ty, WHITE)
+        return c
+
+    # Billy's King bait (world_map.cpp: it rises over your head when he hands it over): a fat golden lure with a red
+    # eye, a fin tail and a hook under its belly, on a line.
+    bait = Canvas(16, 16)
+    bait.ascii(0, 0, [
+        "................",
+        "................",
+        "....g...........",
+        "....g...........",
+        "....o...........",
+        "...YYYYy........",
+        "..YwRYYYYy...y..",
+        ".YYYYYYYYYYyyy..",
+        "..yYYYYYYYyyyy..",
+        "...yyyYyyy...y..",
+        "......o.........",
+        "......o..o......",
+        ".......oo.......",
+        "................",
+        "................",
+        "................",
+    ], {"Y": GOLD, "y": GOLD_D, "w": WHITE, "R": RED, "o": GREY, "g": SNOW_D})
+    add_outline(bait)
+
     frames = [apple, heart, bang, snowball, splat, present(False), present(True), hat, scarf, muffs, nose, think]
     frames += smoke + [rod]                    # 12, 13, 14: smoke; 15: the fishing rod
+    frames += [new_present(p, False) for p in PRESENTS]     # 16-20: the hidden presents
+    frames += [new_present(p, True) for p in PRESENTS]      # 21-25: ... glinting
+    frames += [bait]                                        # 26: the King bait
     save("world_fx", sheet(frames), 16)
 
 
@@ -433,7 +510,7 @@ ICONS = [
         "........",
         "........",
     ],
-    [  # 3 Gift Tower: two stacked presents with ribbons
+    [  # 3 Star Climb (the Toy Workshop; was Gift Tower): two stacked presents with ribbons
         "..#ww#..",
         "..#rr#..",
         "..#rr#..",

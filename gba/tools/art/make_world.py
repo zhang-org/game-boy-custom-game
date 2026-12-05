@@ -213,7 +213,7 @@ NPC_SPOTS = ((9, 24, "Lillian"), (29, 16, "Cheng"), (25, 15, "Bo"), (13, 6, "Che
 # walkway round the plaza.
 GUIDE_SPOTS = ((13, 16), (17, 16))
 TREE_FRONT = (15, 17)            # stand here and press A facing up to "talk to the tree"
-# Hidden golden presents: walkable, off the paths, not on people's spots. One is on the ice and can
+# Hidden presents (5 colours and sizes, world_fx 16-20): walkable, off the paths, not on people's spots. One is on the ice and can
 # only be reached by sliding (main() checks this).
 PRESENT_SPOTS = ((2, 4), (8, 24), (30, 21), (28, 27), (21, 2))
 # Under the tree (it starts bare): where the presents found go, one slot per hidden present (world_present_spots
@@ -1077,7 +1077,7 @@ def paint_wang_house(c, cx, cy):
 
 
 def paint_workshop(c):
-    """The Toy Workshop (Gift Tower) is the Qiu family's home (photo: a one-storey ranch of beige siding with a grey
+    """The Toy Workshop (Star Climb, was Gift Tower) is the Qiu family's home (photo: a one-storey ranch of beige siding with a grey
     shingle roof; on the left a front gable over the two-car garage, whose door has a row of little windows, then
     an arched entry of dark stacked stone, then the long low part of the house with a white trellis). The present
     in the garage's gable and the lights say it's the Toy Workshop; its door is the arch. 7 x 3 cells."""
@@ -1195,7 +1195,7 @@ def paint_rec_hall(c):
 
 
 def paint_stable(c):
-    """The Stable (Pony Gallop): a red barn with big X doors and a hay loft, at the front right of the Wang house."""
+    """The Stable (Show Jumping): a red barn with big X doors and a hay loft, at the front right of the Wang house."""
     def sign(c, px, py, pw, ph):
         dx, dy = px + pw // 2 - 10, py + ph - 20         # big barn doors with a white X
         c.rect(dx, dy, 20, 20, OUTL)
@@ -1468,7 +1468,7 @@ def paint_christmas_tree(c):
 
 
 # Where the ornaments hang (centres, in map pixels), in game order (sb_games.h): Jingle Flap, Ping Pong,
-# Sled Dash, Gift Tower, Ice Fishing, Pony Gallop, Snowball Fight. Ornament sprites are about 12x12.
+# Sled Dash, Star Climb (was Gift Tower), Ice Fishing, Show Jumping, Snowball Fight. Ornament sprites are about 12x12.
 TREE_HOOKS = ((238, 196), (258, 196), (230, 220), (248, 220), (266, 220), (236, 244), (260, 244))
 TREE_STAR = (248, 152)            # centre of the 16x16 star sprite on top
 
@@ -1736,7 +1736,7 @@ def write_layout_header(g, depth, presents_behind, spots):
         "    // The horse in the paddock (a sprite): its centre, a little higher than the bottom of its 'H' cells.",
         f"    constexpr world_point world_horse = {{ {HORSE[0]}, {HORSE[1]} }};",
         "",
-        "    // Hidden golden presents: walkable cells off the paths (one is on the ice, reached by sliding).",
+        "    // Hidden presents (world_fx 16 + i, each its own colour and size): walkable cells off the paths (one is on the ice).",
         f"    constexpr int world_present_count = {len(PRESENT_SPOTS)};",
         f"    constexpr world_cell world_present_spots[world_present_count] = {{ {cells(PRESENT_SPOTS)} }};",
         "    // Benches and snowmen (blocked 'B' cells; stand next to one and face it).",

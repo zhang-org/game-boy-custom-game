@@ -184,7 +184,7 @@ namespace sb
     // The horse in the paddock (a sprite): its centre, a little higher than the bottom of its 'H' cells.
     constexpr world_point world_horse = { 160, 170 };
 
-    // Hidden golden presents: walkable cells off the paths (one is on the ice, reached by sliding).
+    // Hidden presents (world_fx 16 + i, each its own colour and size): walkable cells off the paths (one is on the ice).
     constexpr int world_present_count = 5;
     constexpr world_cell world_present_spots[world_present_count] = { { 2, 4 }, { 8, 24 }, { 30, 21 }, { 28, 27 }, { 21, 2 } };
     // Benches and snowmen (blocked 'B' cells; stand next to one and face it).
