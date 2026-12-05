@@ -106,7 +106,7 @@ namespace sb
     // `mode` (an index into `modes`) and `level` are the game's remembered choices (the cursor starts there): keep
     // them in statics in the game's file and pass them every time. They're only written when A starts a mode
     // (`level` only for a mode with levels). Returns false on B. Each game declares its own modes in its own file:
-    //   constexpr sb::game_mode MODES[] = { { "Time Trial", sb::mode_levels::LOCKED },
+    //   constexpr sb::game_mode MODES[] = { { "Downhill", sb::mode_levels::LOCKED },
     //                                       { "Endless", sb::mode_levels::NONE, "High score only" } };
     //   if(! sb::mode_menu(sb::GAME_SLED, MODES, g_mode_choice, g_course_choice)) { /* back to the map */ }
     // The box's top-left is (tile_x, tile_y); it reaches down to just above the goal box (tiles y 14-18) at most,
