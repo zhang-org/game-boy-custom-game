@@ -41,7 +41,7 @@ Date: 2026-12-05 · Status: accepted (Adam, stage 4 plan, "3. Town map") · **Re
 
 ### Lamps, snowmen, the Snow Fort
 - **Lamps stand in pairs**: either side of the plaza's north entrance (13,9) and (17,9), and either side of the Toy Workshop's, the Rec Hall's and the Stable's doormats. None stands on a path or beside a 1-cell one (`check_paths()`). The lamp between the tree and the Rec Hall that blocked the way up the plaza's east side is gone, and so is the snowman next to it.
-- **Snowmen** decorate a yard: the Roost's (3,6), the Wang house's (6,16), the Zhang house's (21,25), and the snow at the foot of the Big Hill, by the end of the northern lane (27,8).
+- **Snowmen** decorate a yard: the Roost's (3,6), the Wang house's (6,16), the Zhang house's (17,25, beside the front door and clear of the garage door), and the snow at the foot of the Big Hill, by the end of the northern lane (27,8).
 - The **benches** moved to either side of the south road (11,20) and (19,20), clear of the Chen and Zhang roofs.
 - **Snow Fort**: the pine on its right side (29,22) is gone, so you can walk down that side and out.
 
