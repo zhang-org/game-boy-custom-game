@@ -134,6 +134,10 @@ namespace
     constexpr int PLATFORM_HALF = 12;       // a platform's surface is 24 px wide
     constexpr int SPRING_TOP = 7;           // a shut jack-in-the-box's lid, above its platform's surface
     constexpr int SPRING_HALF = 5;
+    // A chain shelf with a jack-in-the-box is at most this far above the last one, so the lid (SPRING_TOP higher than
+    // the shelf) is as easy to catch as the biggest plain gap is to land on.
+    constexpr int SPRING_MAX_GAP = 36;
+    static_assert(SPRING_MAX_GAP + SPRING_TOP <= JUMP_HEIGHT - 8, "a jack-in-the-box's lid must stay catchable");
     constexpr int SURFACE_ROW = 4;          // the platform frames' surface row (make_climb.py)
 
     int gap_min(int m)
@@ -1002,6 +1006,27 @@ namespace
             return wrap_x(a + FIELD_HALF);
         }
 
+        // The first shelves keep out from under "Get ready! / Press A" (show_ready(): screen y -46 and -32 while the
+        // camera is at its start, 56), so no shelf runs through the words.
+        bool under_ready_text(fixed y) const
+        {
+            return _origin == 0 && y >= 76 && y <= 116;
+        }
+
+        fixed clear_of_ready_text(fixed x, fixed y) const
+        {
+            constexpr int CLEAR = 46;       // the words' half width (about 34 px) plus half a shelf
+            constexpr int EDGE = FIELD_HALF - PLATFORM_HALF - 1;
+
+            if(! under_ready_text(y) || bn::abs(x) >= CLEAR)
+            {
+                return x;
+            }
+
+            int out = sb::rand_range(CLEAR, EDGE);
+            return x < 0 ? fixed(-out) : fixed(out);
+        }
+
         // Keeps the level built up to just above the top of the screen.
         void fill_level()
         {
@@ -1046,15 +1071,23 @@ namespace
         void add_chain_step()
         {
             int m = metres_at(_gen_y);
-            int gap = sb::rand_range(gap_min(m), gap_max(m));
-            fixed y = _gen_y + gap;
-            fixed prev_x = _gen_x;
 
             // What the next chain platform is: a shelf or a mover (both stay; a cloud puff is never part of the
             // chain, since it's gone once used and you could miss the next one and fall back below it).
             platform_kind kind = sb::rand_range(0, 99) < mover_pct(m) ? MOVER : SHELF;
 
-            fixed x = pick_x(prev_x, gap, m);
+            // A jack-in-the-box on a plain shelf now and then (never on the biggest gaps: its lid is higher).
+            bool spring = kind == SHELF && m >= 10 && sb::rand_range(0, 99) < (m < 300 ? 6 : 8);
+            int gap = sb::rand_range(gap_min(m), gap_max(m));
+
+            if(spring)
+            {
+                gap = bn::min(gap, SPRING_MAX_GAP);
+            }
+
+            fixed y = _gen_y + gap;
+            fixed prev_x = _gen_x;
+            fixed x = clear_of_ready_text(pick_x(prev_x, gap, m), y);
             platform& p = add_platform(kind, x, y, true);
 
             if(kind == MOVER)
@@ -1062,9 +1095,6 @@ namespace
                 fixed speed = mover_speed(m);
                 p.vx = sb::rand_range(0, 1) ? speed : -speed;
             }
-
-            // A jack-in-the-box on a plain shelf now and then.
-            bool spring = kind == SHELF && m >= 10 && sb::rand_range(0, 99) < (m < 300 ? 6 : 8);
 
             if(spring)
             {
@@ -1082,7 +1112,7 @@ namespace
             // puffs higher up.
             constexpr int AWAY = PLATFORM_HALF * 2 + 4;
             fixed mid = _gen_y + gap / 2;
-            bool room = gap >= 18 && _platforms.size() < _platforms.max_size() - 5;
+            bool room = gap >= 18 && _platforms.size() < _platforms.max_size() - 5 && ! under_ready_text(mid);
             int extra_roll = sb::rand_range(0, 99);
 
             if(room && extra_roll < ginger_pct(m))
@@ -1512,19 +1542,25 @@ namespace
                     continue;
                 }
 
-                fixed top = p.has_spring ? p.y + SPRING_TOP : p.y;
-                fixed px = p.has_spring ? p.x + p.spring_dx : p.x;
-
-                if(p.kind == MOVER)
+                // A jack-in-the-box's lid if it can reach it, else the shelf it stands on (below the lid's top the
+                // box doesn't stop you, so anywhere on the shelf will do).
+                for(int lid = p.has_spring ? 1 : 0; lid >= 0; --lid)
                 {
-                    px += p.vx * 12;
-                }
+                    fixed top = lid ? p.y + SPRING_TOP : p.y;
+                    fixed px = lid ? p.x + p.spring_dx : p.x;
 
-                if(top <= limit && top > best_y && top > _cam - 78)
-                {
-                    best_y = top;
-                    s_target_x = px;
-                    s_has_target = true;
+                    if(p.kind == MOVER)
+                    {
+                        px += p.vx * 12;
+                    }
+
+                    if(top <= limit && top > best_y && top > _cam - 78)
+                    {
+                        best_y = top;
+                        s_target_x = px;
+                        s_has_target = true;
+                        break;
+                    }
                 }
             }
 

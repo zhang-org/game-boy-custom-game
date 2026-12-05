@@ -24,6 +24,8 @@ Adam: you couldn't see far enough above you, the bounce was a bit fast, and the 
 
 ## Always reachable, harder with height (replaces 0021's numbers)
 - The chain promise is the same: shelves and movers that stay, each at most `MAX_GAP` = **40 px** above the one before (`JUMP_HEIGHT` - 12; the dev ROM still checks every gap). Gingerbread, cloud puffs and spare shelves are never part of it.
+- A chain shelf with a jack-in-the-box is at most `SPRING_MAX_GAP` = **36 px** above the one before, so its lid (7 px higher) is at most 43 px up, about 7 px under the top of a bounce (a `static_assert` keeps it within `JUMP_HEIGHT` - 8). Below the lid's top the box doesn't stop you, so the shelf beside it is always landable too.
+- At the start, the shelves under "Get ready! / Press A" keep to the sides, so no shelf runs through the words.
 - After a gap over 30 px the next chain platform is at most 72 px round the wrap from the last one, 44 px at the biggest gap. From 300 m that allowance widens by 1 px every 10 m, until from 580 m it can be anywhere (a full-speed steer covers about 80 px before the feet drop to the next surface at the biggest gap).
 - With height `m` in metres, the toys' job is now done by the platforms:
   - Gaps: 12-21 px at 0 m, 28-40 px from 400 m (were 16-28 to 36-54 px by 650 m, before the zoom).
@@ -35,20 +37,22 @@ Adam: you couldn't see far enough above you, the bounce was a bit fast, and the 
   - Springs on 6-8% of plain shelves and a reindeer at most every 250 m from 120 m, as before.
 
 ## Bot heights (for the goals)
-`CLIMB_AUTOPILOT` 1 / 2 / 3 (weak / average / strong; aim and reaction kept in screen pixels and frames, so the smaller platforms count against them as they would against a person). Before: Preview 3 (`main` at 3d441b2, 300 000 frames). After: this decision, 2 x 600 000 frames each. The bots see every platform, so they don't gain from the bigger view; people will.
+`CLIMB_AUTOPILOT` 1 / 2 / 3 (weak / average / strong; aim and reaction kept in screen pixels and frames, so the smaller platforms count against them as they would against a person). Before: Preview 3 (`main` at 3d441b2, 300 000 frames). After: this decision, 2 x 1 200 000 frames each (two start timings). The bot aims for a jack-in-the-box's lid when it can reach it and for the shelf under it otherwise; an earlier version only tried the lid, got stuck bouncing in place under a high one and dropped those climbs from its numbers. Every after run's climbs now add up to its whole length (the longest climb is about 11 000 frames). The bots see every platform, so they don't gain from the bigger view; people will.
 
 | Bot | | Climbs | Median | 120 m | 150 m | 400 m | 750 m | 900 m |
 |---|---|---|---|---|---|---|---|---|
 | 1 weak | before | 193 | 174 m | 69% | 60% | 13% | 1% | 0% |
-| | after | 369 | 140 m | 56% | 47% | 14% | 2% | 1% |
+| | after | 1332 | 141 m | 56% | 48% | 16% | 2% | 0% |
 | 2 average | before | 85 | 504 m | 95% | 92% | 60% | 22% | 14% |
-| | after | 30 | 559 m | 100% | 100% | 67% | 23% | 3% |
+| | after | 493 | 622 m | 94% | 92% | 82% | 27% | 7% |
 | 3 strong | before | 67 | 489 m | 93% | 91% | 66% | 34% | 28% |
-| | after | 34 | 731 m | 100% | 100% | 94% | 47% | 12% |
+| | after | 406 | 749 m | 99% | 99% | 95% | 50% | 16% |
 
-- Silver (400 m) and Gold (750 m) shares are about the same as before for the weak and average bots. The strong bot does better (no toys to knock it), but the top end now bites: only 12% pass 900 m.
-- Bronze at 150 m is a bit harder for the weak bot (47%, was 60%). The weak bot is very sensitive to its 9-frame reaction lag (with 5 frames its median is 367 m).
-- **Proposed goals (the integrator sets `GOALS`):** keep 400 / 750 m. For Bronze either keep 150 m or lower it to **120 m**, which gives the weak bot about its old Bronze share (56%).
+More of the after climbs (share reaching each height): weak 130 m 53%, 550 m 9%, 800 m 1%; average 500 m 75%, 550 m 67%, 600 m 55%, 800 m 19%; strong 550 m 86%, 600 m 80%, 800 m 37%.
+
+- Silver (400 m) is now easier for the average and strong bots (82% and 95%, were 60% and 66%); for the weak bot it is about the same (16%, was 13%). Gold (750 m) is a little easier (average 27%, was 22%; strong 50%, was 34%). Without toys, nothing knocks a good climber off, and the bots only miss through aim and reaction.
+- Bronze at 150 m is a bit harder for the weak bot (48%, was 60%). The weak bot is very sensitive to its 9-frame reaction lag.
+- **Proposed goals (the integrator sets `GOALS`):** Bronze **120 m** (the weak bot's share goes back to 56%, near its old 60%). For Silver and Gold, either keep **400 / 750 m** (easier than before, in the spirit of Adam's "a little too much"), or use **550 / 800 m** to keep the bots' old shares (average 67% / 19%, weak 9% / 1%, strong 86% / 37%). The bots see every platform, so people get more out of the bigger view than the bots do.
 
 ## How to play (decision 0018 wording)
 | Page | Labels | Tip |
