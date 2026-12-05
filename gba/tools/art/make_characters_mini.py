@@ -75,12 +75,16 @@ def colours(entry):
         "pants": p.pants, "boots": p.boots,
         "extra": p.accent, "scarf": p.accent, "scarf_s": p.accent_s,
     }
-    if "windbreaker" in extras:          # Adam: gold badge, a stand-up collar in the coat's shade
-        pal["extra"] = big.GOLD
-        pal["scarf"], pal["scarf_s"] = p.coat_s, big.shade("#5078c8", 0.55)
-    if "open_jacket" in extras:          # Charly: the t-shirt shows; the collar is the jacket's hood
+    opt = {e.split(":")[0]: e.split(":")[1] for e in extras if ":" in e}
+    if "windbreaker" in extras:          # a stand-up collar (Adam: in the coat's shade, and his gold badge)
+        pal["extra"] = big.GOLD if "patch" in extras else p.accent
+        if "collar" in opt:
+            pal["scarf"], pal["scarf_s"] = p.collar, big.shade(opt["collar"])
+        else:
+            pal["scarf"], pal["scarf_s"] = p.coat_s, big.shade(coat, 0.55)
+    if "open_jacket" in extras:          # the t-shirt shows; the collar is the jacket's hood (Charly, Billy)
         pal["extra"] = p.accent
-        pal["scarf"], pal["scarf_s"] = big.shade("#404050", 0.8), big.shade("#404050", 0.6)
+        pal["scarf"], pal["scarf_s"] = big.shade(coat, 0.8), big.shade(coat, 0.6)
     if "santa" in extras:                # Cheng's hat is red like his scarf
         pal["extra"] = p.accent
     return pal
@@ -168,36 +172,223 @@ HEAD_SIDE = ["................",
 
 # Hair: per style, per view, the rows from y=0 ('.' keeps the face, '_' clears it).
 HAIR = {
-    "parted": {   # Adam: a fluffy fringe parted in the middle
-        "down": ["................",
-                 ".....hhhhhh.....",
+    "parted": {   # Adam: thick, messy hair with volume, the fringe parted in the middle in wisps
+        "down": [".....hhhhhh.....",
                  "....hhLLhhhh....",
-                 "...hhLhhhLhhh...",
-                 "...hhhhhhhhhh...",
-                 "...hhhH..Hhhh...",
-                 "...hhH....Hhh...",
+                 "..hhhLhhhLhhhh..",
+                 "..hhhhhhhhhhhh..",
+                 "..hhhhhH.hhhhh..",
+                 "...hhhH...Hhh...",
+                 "...hhH.....hh...",
                  "...hH......Hh...",
                  "...H........H..."],
-        "up": ["................",
-               ".....hhhhhh.....",
+        "up": [".....hhhhhh.....",
                "....hhLLhhhh....",
-               "...hhLhhhhhhh...",
+               "..hhhLhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
                "...hhhhhhhhhh...",
                "...hhhhhhhhhh...",
                "...hhhhhhhhhh...",
                "...hhhhhhhhhh...",
                "...HhhhhhhhhH...",
                "....HHhHHhHH...."],
+        "side": [".....hhhhhh.....",
+                 "....hhLLhhhhh...",
+                 "..hhhLhhhhLhhh..",
+                 "..hhhhhhhhhhhh..",
+                 "..hhhhhhhhHhhH..",
+                 "...hhhhhH.H.H...",
+                 "...hhhhH........",
+                 "...hhhh.........",
+                 "...hhhH.........",
+                 "....HH.........."],
+    },
+    "shaggy": {   # Billy: shaggy, to the shoulders, a middle-parted fringe
+        "down": ["................",
+                 ".....hhhhhh.....",
+                 "....hhLLhhhh....",
+                 "..hhhLhhhhLhhh..",
+                 "..hhhhhhhhhhhh..",
+                 "..hhhhhH.hhhhh..",
+                 "..hhhH....Hhhh..",
+                 "..hhh......hhh..",
+                 "..hhh......hhh..",
+                 "..hhH......Hhh..",
+                 ".hH..........Hh."],
+        "up": ["................",
+               ".....hhhhhh.....",
+               "....hhLLhhhh....",
+               "..hhhLhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               ".hHhHHhHHhHHhHh."],
+        "side": ["................",
+                 ".....hhhhhh.....",
+                 "....hhLLhhhhh...",
+                 "..hhhLhhhhhhhh..",
+                 "..hhhhhhhhhhhhh.",
+                 "..hhhhhhhhHhhH..",
+                 "..hhhhhhH.H.....",
+                 "..hhhhhh........",
+                 "..hhhhhH........",
+                 "..hhhhH.........",
+                 ".hhHH..........."],
+    },
+    "neat": {     # Bo: short and neat, swept to one side, the ears show
+        "down": ["................",
+                 "......hhhhh.....",
+                 "....hhhhhLLh....",
+                 "...hhhhhhhLhh...",
+                 "...hhhhhhhhhh...",
+                 "...hhhhhhH.hh...",
+                 "...hHHH....Hh...",
+                 "...H........H..."],
+        "up": ["................",
+               "......hhhhh.....",
+               "....hhhhhLLh....",
+               "...hhhhhhhLhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "....HHHHHHHH...."],
+        "side": ["................",
+                 ".....hhhhh......",
+                 "....hhhhhLLh....",
+                 "...hhhhhhhhLh...",
+                 "...hhhhhhhhhhh..",
+                 "...hhhhhhhHH....",
+                 "...hhhhH........",
+                 "...hhH..........",
+                 "...HH..........."],
+    },
+    "buzz": {     # Aiden: buzzed short
+        "down": ["................",
+                 "................",
+                 ".....hhhhhh.....",
+                 "....hhLLhhhh....",
+                 "....hLhhhhhh....",
+                 "....HhhhhhhH....",
+                 "....H......H...."],
+        "up": ["................",
+               "................",
+               ".....hhhhhh.....",
+               "....hhLLhhhh....",
+               "....hhhhhhhh....",
+               "....hhhhhhhh....",
+               "....hhhhhhhh....",
+               "....HHHHHHHH....",
+               ".....HHHHHH....."],
+        "side": ["................",
+                 "................",
+                 ".....hhhhhh.....",
+                 "....hhLLhhhh....",
+                 "....hLhhhhhhh...",
+                 "....hhhhhHHH....",
+                 "....HHH.........",
+                 "....HH.........."],
+    },
+    "fringe": {   # Cheng: a full fringe down to the eyebrows
+        "down": ["................",
+                 ".....hhhhhh.....",
+                 "....hhLLhhhh....",
+                 "...hhLhhhhhhh...",
+                 "...hhhhhhhhhh...",
+                 "...hHhhHhhHhh...",
+                 "...h........h...",
+                 "...H........H..."],
         "side": ["................",
                  ".....hhhhhh.....",
                  "....hhLLhhhhh...",
                  "...hhLhhhhhhhh..",
                  "...hhhhhhhhhhh..",
-                 "...hhhhhhhHhHH..",
+                 "...hhhhhhhhHhH..",
                  "...hhhhhH.......",
                  "...hhhhH........",
                  "...hhhH.........",
                  "....HH.........."],
+    },
+    "bob": {      # Cherry: a shoulder-length bob with a side part
+        "down": ["................",
+                 ".....hhhhhh.....",
+                 "....hhhLLhhh....",
+                 "...hhhhLhhhhh...",
+                 "...hhhhhhhhhh...",
+                 "...hhhhhhH.hh...",
+                 "...hhH.....hh...",
+                 "..hhh......hhh..",
+                 "..hhh......hhh..",
+                 "..hhH......Hhh..",
+                 "..HH........HH.."],
+        "up": ["................",
+               ".....hhhhhh.....",
+               "....hhhLLhhh....",
+               "...hhhhLhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "..hhhhhhhhhhhh..",
+               "..hhhhhhhhhhhh..",
+               "..HhhhhhhhhhhH..",
+               "...HHhHHhHHhH..."],
+        "side": ["................",
+                 ".....hhhhhh.....",
+                 "....hhhLLhhh....",
+                 "...hhhhhLhhhhh..",
+                 "...hhhhhhhhhhh..",
+                 "...hhhhhhhHHH...",
+                 "..hhhhhhH.......",
+                 "..hhhhhh........",
+                 "..hhhhhh........",
+                 "..HhhhhH........",
+                 "...HHHH........."],
+    },
+    "longpart": {  # Lillian: very long and straight, a middle part, no fringe
+        "down": ["................",
+                 ".....hhhhhh.....",
+                 "....hhhLhhhh....",
+                 "...hhhhLhhhhh...",
+                 "...hhhh.hhhhh...",
+                 "...hhh....hhh...",
+                 "...hh......hh...",
+                 "..hhh......hhh..",
+                 "..hhh......hhh..",
+                 "..hhh......hhh..",
+                 "..hhh......hhh..",
+                 "..hhh......hhh..",
+                 "..hH........Hh..",
+                 "..H..........H.."],
+        "up": ["................",
+               ".....hhhhhh.....",
+               "....hhhhhhhh....",
+               "...hhhhLhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...HhHhHHhHhH..."],
+        "side": ["................",
+                 ".....hhhhhh.....",
+                 "....hhhLLhhh....",
+                 "...hhhhhLhhhh...",
+                 "...hhhhhhhhhhh..",
+                 "...hhhhhhhHH....",
+                 "..hhhhhhH.......",
+                 "..hhhhhh........",
+                 "..hhhhhh........",
+                 "..hhhhh.........",
+                 "..hhhhh.........",
+                 "..hhhhh.........",
+                 "..HhhH..........",
+                 "...HH..........."],
     },
     "undercut": {  # Charly: short sides, flat on top, narrower
         "down": ["................",
@@ -349,6 +540,18 @@ HAIR["ponytail"] = {   # Ella: a ponytail swinging out behind
     "side": _overlay(HAIR["short"]["side"], ["..x.............", ".hhh............", "hhhH............",
                                              "hhH.............", "hH..............", "H..............."], 3),
 }
+HAIR["fringe"]["up"] = HAIR["short"]["up"]
+HAIR["sleek"] = {   # Ella: pulled back with a middle part, and a ponytail
+    "down": _overlay(HAIR["longpart"]["down"][:7] + ["...h........h..."],
+                     ["............hh..", ".............hh.", ".............hH.",
+                      "............HH..", "............H..."], 5),
+    "up": _overlay(HAIR["longpart"]["up"][:8] + ["...HhhhhhhhhH...", "....HHHHHHHH...."],
+                   [".......xx.......", ".......hh.......", ".......hh.......",
+                    ".......hH.......", ".......HH.......", "........H......."], 8),
+    "side": _overlay(HAIR["longpart"]["side"][:6] + ["...hhhhH........", "...hhhH.........", "....HH.........."],
+                     ["..x.............", ".hhh............", "hhhH............",
+                      "hhH.............", "hH..............", "H..............."], 4),
+}
 HAIR["pigtails"] = {   # Alyssa: two bunches with ties
     "down": _overlay(HAIR["short"]["down"], ["..x..........x..", ".hhh........hhh.", ".hhhH......Hhhh.",
                                              "..hH........Hh..", "..H..........H.."], 5),
@@ -461,8 +664,9 @@ def draw_head(m, entry, view, dy=0, eyes="open"):
             m.set(8, 8 + dy, "o")
     hats = [e for e in extras if e in HATS]
     m.paint(HAIR[style][view], dy=dy)
-    if "glasses" in extras or "thin_glasses" in extras:
-        thin = "thin_glasses" in extras
+    frames = any(e.startswith("frames:") for e in extras)
+    if "glasses" in extras or "thin_glasses" in extras or frames:
+        thin = "thin_glasses" in extras or frames
         if view == "down":
             # The frame runs across at eye level (arms, eyes, bridge), with a white glint on each lens.
             m.paint(["................"] * 6 + ["....owoooowo...."], dy=dy)
@@ -546,13 +750,18 @@ def special_marks(m, entry, view, dy=0):
     """Adam's gold badge, Charly's t-shirt, collars instead of scarves."""
     name, skin, hair, style, coat, pants, accent, extras = entry
     if "windbreaker" in extras:
+        badge = "x" if "patch" in extras else "c"
         if view == "down":
-            m.paint(["....CaaaaaaC....", "....ccccCcxC....", "....ccccCccC...."], y0=10, dy=dy)
+            m.paint(["....CaaaaaaC....", "....ccccCc" + badge + "C....", "....ccccCccC...."], y0=10, dy=dy)
         elif view == "up":
             m.paint(["....CaaaaaaC....", "....CCcccccc....", "....CCcccccc...."], y0=10, dy=dy)
         else:
             m.paint([".....aaaa.......", "....cccccccc....", "....cccccccc...."], y0=10, dy=dy)
-            m.set(9, 11 + dy, "x")
+            m.set(9, 11 + dy, badge)
+        if "puffer" in extras:           # Bo: charcoal shoulders over the quilted coat
+            m.paint(["....xxxxxxxx...."], y0=11, dy=dy)
+            if view == "down":
+                m.set(8, 12 + dy, "C")
     elif "open_jacket" in extras:
         if view == "down":
             m.paint(["....AaaaaaaA....", "....cCxxxxCC....", "....cCxxxxCC...."], y0=10, dy=dy)
