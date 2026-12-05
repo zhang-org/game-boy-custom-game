@@ -68,6 +68,15 @@ namespace sb::progress
     int snowman_outfit(int index);
     void set_snowman_outfit(int index, int outfit);
 
+    // King of the Pond (Ice Fishing, decision 0018): saved in record slot FISHING_KING (33). Reset progress clears it.
+    // Billy (or his stand-in, sb::npc_role::IGLOO_FISHER) gives the bait on the map after the fishing Gold; the bait
+    // is kept for good (catching the King doesn't use it up), so the King can be caught again and again.
+    constexpr int KING_CAUGHT_MAX = 255;    // the count stops here
+    bool has_king_bait();
+    void give_king_bait();                  // saved (does nothing if the player already has it)
+    int king_caught_count();                // 0..KING_CAUGHT_MAX, everyone together
+    void add_king_caught();                 // saved, +1 (stops at KING_CAUGHT_MAX)
+
     // Test builds only (main.cpp, SB_TEST_ORNAMENTS / SB_TEST_AWARDED): set the tiers exactly (also lower
     // ones). Awarded is kept at or below earned.
     void debug_set_earned(int game, int tier);
@@ -83,11 +92,15 @@ namespace sb::progress
 namespace sb::progress
 {
     // ---- Dev ROM only (sb_dev.cpp: progress page, presets, scenarios). Each one saves. ----
-    // Clears every ornament tier, story flag, present and snowman outfit (slots 21 and 22 to 0).
+    // Clears every ornament tier, story flag, present and snowman outfit, and the King bait and count (slots 21,
+    // 22 and 33 to 0).
     void dev_clear();
     void dev_set_intro_seen(bool seen);
     void dev_set_ending_seen(bool seen);
     void dev_set_present_found(int index, bool found);
+    // King of the Pond (slot 33): bait on/off, and the times caught set exactly (0..KING_CAUGHT_MAX).
+    void dev_set_king_bait(bool has_bait);
+    void dev_set_king_caught(int count);
 }
 #endif
 

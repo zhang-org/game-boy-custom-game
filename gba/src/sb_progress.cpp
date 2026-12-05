@@ -37,6 +37,13 @@ namespace sb::progress
         constexpr int PRESENT_FIRST_BIT = 16;
         constexpr int SNOWMAN_FIRST_BIT = 21;
 
+        // King of the Pond (decision 0018): bit 0 = has the bait, bits 1-8 = times caught.
+        constexpr int KING_SLOT = record_slot::FISHING_KING;
+        constexpr int KING_BAIT_BIT = 0;
+        constexpr int KING_COUNT_SHIFT = 1;
+        constexpr int KING_COUNT_BITS = 8;
+        static_assert(KING_CAUGHT_MAX == (1 << KING_COUNT_BITS) - 1);
+
         static_assert(GAME_COUNT * 2 <= INTRO_BIT, "awarded tiers overlap the story flags");
         static_assert(SNOWMAN_FIRST_BIT + SNOWMAN_COUNT * 2 <= 31, "slot 22 must stay a positive int");
 
@@ -385,6 +392,39 @@ namespace sb::progress
         }
     }
 
+    bool has_king_bait()
+    {
+        return field(KING_SLOT, KING_BAIT_BIT, 1);
+    }
+
+    void give_king_bait()
+    {
+        if(! has_king_bait())
+        {
+            set_field(KING_SLOT, KING_BAIT_BIT, 1, 1);
+            SB_EV("king bait");
+            SB_DEV_ONLY(devlog::check_progress();)
+        }
+    }
+
+    int king_caught_count()
+    {
+        return field(KING_SLOT, KING_COUNT_SHIFT, KING_COUNT_BITS);
+    }
+
+    void add_king_caught()
+    {
+        int count = king_caught_count();
+
+        if(count < KING_CAUGHT_MAX)
+        {
+            set_field(KING_SLOT, KING_COUNT_SHIFT, KING_COUNT_BITS, count + 1);
+        }
+
+        SB_EV("king caught ", king_caught_count());
+        SB_DEV_ONLY(devlog::check_progress();)
+    }
+
     void debug_set_earned(int game, int tier)
     {
         if(valid_game(game) && tier >= TIER_NONE && tier <= TIER_GOLD)
@@ -660,6 +700,28 @@ namespace sb::progress
         check(win_count(PINGPONG, 2, 9) == 2 && win_leader(PINGPONG, 2).character == 9 &&
               win_count(SNOWBALL_ROYALE, 0, 0) == win_tally_max, "tally: survives reload");
 
+        // King of the Pond (decision 0018, slot 33): bait flag and count, independent of each other
+        check(! has_king_bait() && king_caught_count() == 0, "king: no bait, none caught on a fresh save");
+        int slot22_before_king = extra_score(STATE_SLOT);
+        give_king_bait();
+        give_king_bait();
+        check(has_king_bait() && king_caught_count() == 0 && extra_score(KING_SLOT) == 1, "king: bait given (twice)");
+        add_king_caught();
+        add_king_caught();
+        check(has_king_bait() && king_caught_count() == 2, "king: caught twice, bait kept");
+        check(extra_score(STATE_SLOT) == slot22_before_king && earned_tier(GAME_FISHING) == TIER_GOLD,
+              "king: progress bits untouched");
+        save_init();
+        check(has_king_bait() && king_caught_count() == 2, "king: survives reload");
+
+        for(int i = 0; i < KING_CAUGHT_MAX + 5; ++i)
+        {
+            add_king_caught();
+        }
+
+        check(king_caught_count() == KING_CAUGHT_MAX && has_king_bait() && extra_score(KING_SLOT) > 0,
+              "king: count stops at the max, bait kept");
+
         // Reset everything (Settings > Reset progress): main save and Sled ghosts
         submit_extra(record_slot::SLED_ENDLESS, 1234, 0);
         unsigned char ghost_byte = 0;
@@ -671,6 +733,7 @@ namespace sb::progress
               ! intro_seen() && ! ending_seen() && presents_found_count() == 0, "reset: progress and flags gone");
         check(extra_score(record_slot::SLED_ENDLESS) == 0 && most_played_game() == -1 && best_score(GAME_FLAPPY) == 0,
               "reset: records and play counters gone");
+        check(! has_king_bait() && king_caught_count() == 0 && extra_score(KING_SLOT) == 0, "reset: King bait gone");
         save_init();
         check(extra_score(EARNED_SLOT) == 0 && extra_score(record_slot::SLED_ENDLESS) == 0,
               "reset: still empty after reload");
@@ -689,6 +752,18 @@ namespace sb::progress
     {
         set_extra_score(EARNED_SLOT, 0);
         set_extra_score(STATE_SLOT, 0);
+        set_extra_score(KING_SLOT, 0);
+    }
+
+    void dev_set_king_bait(bool has_bait)
+    {
+        set_field(KING_SLOT, KING_BAIT_BIT, 1, has_bait);
+    }
+
+    void dev_set_king_caught(int count)
+    {
+        count = count < 0 ? 0 : count > KING_CAUGHT_MAX ? KING_CAUGHT_MAX : count;
+        set_field(KING_SLOT, KING_COUNT_SHIFT, KING_COUNT_BITS, count);
     }
 
     void dev_set_intro_seen(bool seen)

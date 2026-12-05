@@ -587,13 +587,16 @@ namespace sb::dev
 
         void progress_page()
         {
-            // Rows: 7 games x (earned, handed over), 5 presents, 4 snowmen, intro, ending, character.
+            // Rows: 7 games x (earned, handed over), 5 presents, 4 snowmen, intro, ending, King bait, King caught,
+            // character.
             constexpr int TIER_ROWS = GAME_COUNT * 2;
             constexpr int PRESENT_ROW = TIER_ROWS;
             constexpr int SNOWMAN_ROW = PRESENT_ROW + progress::PRESENT_COUNT;
             constexpr int INTRO_ROW = SNOWMAN_ROW + progress::SNOWMAN_COUNT;
             constexpr int ENDING_ROW = INTRO_ROW + 1;
-            constexpr int CHARACTER_ROW = ENDING_ROW + 1;
+            constexpr int KING_BAIT_ROW = ENDING_ROW + 1;       // King of the Pond (decision 0018, slot 33)
+            constexpr int KING_CAUGHT_ROW = KING_BAIT_ROW + 1;
+            constexpr int CHARACTER_ROW = KING_CAUGHT_ROW + 1;
             constexpr int COUNT = CHARACTER_ROW + 1;
 
             auto row = [](int i, name_text& name, value_text& value) {
@@ -633,6 +636,16 @@ namespace sb::dev
                 {
                     name = "Ending seen";
                     value = progress::ending_seen() ? "Yes" : "No";
+                }
+                else if(i == KING_BAIT_ROW)
+                {
+                    name = "King bait";
+                    value = progress::has_king_bait() ? "Yes" : "No";
+                }
+                else if(i == KING_CAUGHT_ROW)
+                {
+                    name = "King caught";
+                    value = to_text(progress::king_caught_count());
                 }
                 else
                 {
@@ -714,6 +727,17 @@ namespace sb::dev
 
                     progress::dev_set_ending_seen(! progress::ending_seen());
                     SB_EV("dev progress ending ", int(progress::ending_seen()));
+                }
+                else if(i == KING_BAIT_ROW)
+                {
+                    progress::dev_set_king_bait(! progress::has_king_bait());
+                    SB_EV("dev progress king_bait ", int(progress::has_king_bait()));
+                }
+                else if(i == KING_CAUGHT_ROW)
+                {
+                    // 0..3 is plenty to see "caught before" lines; Left from 0 wraps to 3.
+                    progress::dev_set_king_caught(step(progress::king_caught_count() < 3 ? progress::king_caught_count() : 3, 4, k));
+                    SB_EV("dev progress king_caught ", progress::king_caught_count());
                 }
                 else
                 {
@@ -1337,6 +1361,7 @@ namespace sb::dev
         variants_init();
         SB_EV("dev boot ", build_stamp());
         devlog::check_progress();       // a save that is inconsistent at power-on (the checks only run on a change)
+        npc_roles_selfcheck();          // the NPC stand-in table (sb_characters.h), for every player
 
 #if defined(SB_DEV_SCENARIO) && defined(SB_TEST_GAME)
         SB_WARN("scenario ", SB_DEV_SCENARIO, " ignored: SB_TEST_GAME build");
