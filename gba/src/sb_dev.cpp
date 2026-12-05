@@ -23,8 +23,8 @@
 
 #include "sb_audio.h"
 #include "sb_characters.h"
-#include "sb_controls.h"
 #include "sb_characters_mini.h"
+#include "sb_controls.h"
 #include "sb_core.h"
 #include "sb_devlog.h"
 #include "sb_games.h"

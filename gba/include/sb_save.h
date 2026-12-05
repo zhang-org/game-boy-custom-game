@@ -31,7 +31,7 @@ namespace sb
         //                                         10-11 retired (the old Ice Fishing kept one per level: until
         //                                               its rewrite lands it still writes them): never reuse
         constexpr int CATCH_FIRST = 12;         // 12-14 Gift Tower: best score per level
-        constexpr int SNOWBALL_FIRST = 15;      // 15-17 Snowball Fight: Battle Royale best result per level
+        constexpr int SNOWBALL_FIRST = 15;      // 15-17 Snowball Fight: Battle Royale most wins per level (0013)
         constexpr int HORSE_FIRST = 18;         // 18-20 Show Jumping: main mode, best round per level
         constexpr int PROGRESS_EARNED = 21;     // 21    ornament progress: earned tiers (bit field, sb_progress)
         constexpr int PROGRESS_STATE = 22;      // 22    ornament progress: awarded tiers and flags (bit field)
@@ -51,6 +51,23 @@ namespace sb
     // Sets a slot's score even if it is lower (and saves), keeping its name. For slots used as bit fields
     // (sb_progress, docs/decisions/0005-ornament-progress.md) or counters, not for records.
     void set_extra_score(int slot, int score);
+
+    // Win tallies (docs/decisions/0013-win-tallies.md): how many times each person won each level of a game, for
+    // records like "Hard: Bo 7 wins" (the person with the most wins). Counts stop at 255. The game shows the
+    // leader through an extra record slot: add_win() returns the new count, and the game passes it to
+    // submit_extra(its slot for that level, count, character), so the slot holds the most wins and who has them
+    // (on a tie, whoever got there first keeps it).
+    namespace win_tally
+    {
+        constexpr int SNOWBALL_ROYALE = 0;      // Snowball Fight Battle Royale (shown in SNOWBALL_FIRST + level)
+        constexpr int PINGPONG = 1;             // Ping Pong Pals (free for its change to "most wins")
+    }
+
+    constexpr int win_tally_count = 2;
+    constexpr int win_tally_levels = 3;
+    constexpr int win_tally_people = 10;
+    int add_win(int tally, int level, int character);     // saved; returns the new count (0 if out of range)
+    int win_count(int tally, int level, int character);
 
     // Play counters for "most played" (record_slot::PLAY_COUNTS): 4 bits per game, packed. The map counts one
     // play each time a game is started from its door (world_map.cpp). When a counter would pass 15, every
