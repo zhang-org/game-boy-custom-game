@@ -86,16 +86,16 @@ namespace sb::horse
             { 320, S1 }, { 300, S2 }, { 300, T1 }, { 300, S1 }, { 300, S2 }, { 300, T2 }, { 300, S1 }, { 300, S2 },
         };
 
-        // Medium: 10 fences, 4 tall (one is the wall), a little closer and faster.
+        // Medium: 10 fences, 4 tall (two of them walls), a little closer and faster.
         constexpr course_fence MEDIUM_COURSE[] = {
-            { 320, S1 }, { 270, T1 }, { 270, S2 }, { 270, S1 }, { 270, T2 }, { 270, S2 }, { 280, W }, { 270, S1 },
-            { 270, T1 }, { 270, S2 },
+            { 320, S1 }, { 270, T1 }, { 270, S2 }, { 270, S1 }, { 280, W }, { 270, S2 }, { 270, T2 }, { 270, S1 },
+            { 280, W }, { 270, S2 },
         };
 
-        // Hard: 12 fences, 8 tall (two walls), closer and faster again.
+        // Hard: 12 fences, 8 tall (four of them walls), closer and faster again.
         constexpr course_fence HARD_COURSE[] = {
-            { 320, T1 }, { 250, S1 }, { 250, T2 }, { 260, W }, { 250, S2 }, { 250, T1 }, { 250, T2 }, { 250, S1 },
-            { 260, W }, { 250, T1 }, { 250, S2 }, { 250, T2 },
+            { 320, T1 }, { 250, S1 }, { 260, W }, { 250, T2 }, { 250, S2 }, { 260, W }, { 250, T1 }, { 260, W },
+            { 250, S1 }, { 250, T2 }, { 260, W }, { 250, S2 },
         };
 
         struct course_def

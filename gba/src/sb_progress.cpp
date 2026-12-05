@@ -85,9 +85,11 @@ namespace sb::progress
             // (PR #84). Gold gives the King bait on the map.
             { goal_kind::SCORE, { 200, 400, 600 }, { "Score 200", "Score 400", "Score 600" } },
             // GAME_HORSE: poles knocked in a finished round (decision 0025). PROPOSED by the Show Jumping team (stage
-            // 4): the integrator sets the final numbers from the bot table in the PR.
-            { goal_kind::AT_MOST, { 3, 2, 1 },
-              { "Easy, knock 3 or fewer", "Medium, knock 2 or fewer", "Hard, knock 1 or none" } },
+            // 4, PR #94), for the integrator to confirm: HORSE_AUTOPILOT bots (138 rounds per level) reach Easy 2 or
+            // fewer in 98 % (weak) / 100 % (average) of rounds, Medium 1 or fewer in 37 % / 98 %, Hard none in
+            // 6 % / 75 %. The strong bot and "always hold A" never knock a pole (a jump too big is fine).
+            { goal_kind::AT_MOST, { 2, 1, 0 },
+              { "Easy, up to 2 knocked", "Medium, up to 1 knocked", "Hard, nothing knocked" } },
             // GAME_SNOWBALL: 1 = won (the new game: won Battle Royale at that level; the old one: all 5 waves)
             { goal_kind::AT_LEAST, { 1, 1, 1 }, { "Win on Easy", "Win on Medium", "Win on Hard" } },
         };
