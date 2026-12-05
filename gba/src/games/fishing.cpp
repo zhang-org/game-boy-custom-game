@@ -157,7 +157,7 @@ namespace
     constexpr int WATER_PY = 66;                // the water surface in the hole
     constexpr int HOOK_FLOOR = 684;             // the deepest the hook goes (the bait just above the sand)
     constexpr int POND_HEIGHT = 768;
-    constexpr int CAM_MAX = POND_HEIGHT - 160;
+    constexpr int CAM_MAX = POND_HEIGHT - 184;     // (the camera stops before it shows much sand)
     constexpr int HOLE_X = -55;                 // the hole in the ice (the rod tip is right above it)
     constexpr int FIELD_LEFT = -112;            // the hook and the fish stay between these x
     constexpr int FIELD_RIGHT = 112;
@@ -196,15 +196,19 @@ namespace
     };
 
     // A fixed set of fish per cast (decision 0029): when a cast starts, the lanes are filled once, block by block
-    // from the top (BLOCK_LANES lanes each), and nothing comes back. Each block gets the same balanced set,
-    // shuffled inside the block, so every cast of the same depth passes about the same fish: a run depends on the
-    // casts and the reeling, much less on luck. The blocks take turns between the two sets (the second has the
-    // Aurora Pike where the first has the Golden Carp). NO_FISH is an empty lane.
+    // from the top (BLOCK_LANES lanes each), and nothing comes back. Each block has its own set, shuffled inside
+    // the block, so every cast of the same depth passes the same fish (only their order and places change): a run
+    // depends on the casts and the reeling, much less on luck. Each block mixes small, medium and valuable fish;
+    // the deeper blocks hold a little more (the Aurora Pike is in the bottom one, which only a strong cast
+    // reaches). NO_FISH is an empty lane.
     constexpr int BLOCK_LANES = 7;
-    constexpr int CAST_MIX[2][BLOCK_LANES] = {
-        { MINNOW, MINNOW, PERCH, PERCH, TROUT, SALMON, CARP },
-        { MINNOW, PERCH, PERCH, TROUT, TROUT, SALMON, AURORA },
+    constexpr int BLOCKS = 3;
+    constexpr int CAST_MIX[BLOCKS][BLOCK_LANES] = {
+        { MINNOW, MINNOW, PERCH, PERCH, TROUT, NO_FISH, NO_FISH },        // lanes 0-6   (py 104-272): 75
+        { MINNOW, PERCH, CARP, NO_FISH, NO_FISH, NO_FISH, NO_FISH },      // lanes 7-13  (py 300-468): 85
+        { MINNOW, TROUT, AURORA, NO_FISH, NO_FISH, NO_FISH, NO_FISH },    // lanes 14-20 (py 496-664): 135
     };
+    static_assert(BLOCKS * BLOCK_LANES == LANE_COUNT);
 
     // The King's picture is 128x64 (two 64x64 sprites, fishing_king frames: left 0, right 0, left 1, right 1).
     // His mouth, from the centre of the picture when he faces right (make_fishing.py prints KING_MOUTH).
@@ -889,7 +893,7 @@ namespace
 
                 for(int i = 0; i < BLOCK_LANES; ++i)
                 {
-                    kinds[i] = CAST_MIX[block % 2][i];
+                    kinds[i] = CAST_MIX[block][i];
                 }
 
                 for(int i = BLOCK_LANES - 1; i > 0; --i)
@@ -1598,9 +1602,9 @@ namespace
 
         // ------------------------------------------------------------------ the King of the Pond (no input)
         // Where things go in the cutscene (pond pixels: the centre of his 128x64 picture).
-        static constexpr int KING_APEX_X = 16;          // the slow-motion reveal, up in the sky
+        static constexpr int KING_APEX_X = 48;          // the slow-motion reveal, up in the sky (right of the helper)
         static constexpr int KING_APEX_PY = 36;
-        static constexpr int KING_LAND_X = 52;          // on the ice, right of the helper, looking at the player
+        static constexpr int KING_LAND_X = 50;          // on the ice, right of the helper, looking at the player
         static constexpr int KING_LAND_PY = 40;
         static constexpr int TITLE_Y = 46;              // the title card (screen, no camera)
         static constexpr int ARRIVE_FRAMES = 270;
@@ -1977,7 +1981,7 @@ namespace
                 _king_x = KING_APEX_X;
                 _king_py = KING_APEX_PY + bn::degrees_lut_sin((t * 3) % 360) * 2;
                 _king_frame = (t / 24) % 2;
-                _rays_alpha = bn::min(bn::fixed(0.6), bn::fixed(t) / 60);
+                _rays_alpha = bn::min(bn::fixed(0.75), bn::fixed(t) / 50);
                 update_rays(t);
                 orbit_glints(t, true);
 
@@ -2008,7 +2012,7 @@ namespace
             {
                 // Back to reality: the rays and the card fade away, the sparkles go out, and he flops down onto
                 // the ice with a thud. Then the normal catch and celebration.
-                _rays_alpha = bn::max(bn::fixed(0), bn::fixed(0.6) - bn::fixed(t) / 40);
+                _rays_alpha = bn::max(bn::fixed(0), bn::fixed(0.75) - bn::fixed(t) / 40);
                 update_rays(t);
                 orbit_glints(t, t < 30 && t % 2 == 0);
 
@@ -2280,7 +2284,6 @@ namespace
             sb::progress::add_king_caught();
             _king_landed = true;
             ++_catches;
-            show_hud_corners(true);
         }
 
         // The celebration: a box with the King, big and sparkling, and his points.
@@ -2321,8 +2324,7 @@ namespace
         void end_celebration()
         {
             sb::panel_clear();
-            _total_label.set_visible(_hud_visible);
-            _cooler.set_visible(_hud_visible);
+            show_hud_corners(true);
             _title_label.clear();
             _points_label.clear();
             _detail_label.clear();
@@ -2705,8 +2707,8 @@ namespace
                 _shown_total_text = _shown_total;
                 _total_label.set(TOTAL_X, TOTAL_Y, sb::to_text(_shown_total), sb::text_color::WHITE,
                                  sb::align::RIGHT);
-                // (hidden under the King's celebration box)
-                _total_label.set_visible(_hud_visible && ! (_phase == phase::KING && _king_step == king_step::CHEER));
+                // (hidden from the King's burst out of the hole to the end of his celebration box)
+                _total_label.set_visible(_hud_visible && ! (_phase == phase::KING && _king_step >= king_step::BURST));
             }
 
             int bait_left = CASTS - _casts;
@@ -3188,6 +3190,11 @@ namespace
         for(bn::sprite_ptr& b : _bubbles)
         {
             b.set_visible(false);
+        }
+
+        for(bn::sprite_ptr& g : _glints)
+        {
+            g.set_visible(false);       // (update_glints() shows them again in the next frame())
         }
 
         // The pages' own sprites, on the pond (camera), at (priority, z) pairs the game already uses.
