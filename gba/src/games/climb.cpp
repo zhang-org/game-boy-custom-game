@@ -23,6 +23,11 @@
 // Prototype variant climb_feel (sb_variants.h, dev ROM): A Normal, B Snappy (heavier, faster), C Floaty. All three
 // bounce the same height, so the level is the same.
 //
+// Round 7 (decision 0041): the clouds and above are a bit fairer; the reindeer lets you go high on the screen over
+// a band of easy shelves; after the stars come the Aurora (a gentle side wind), the Moon (a floaty bounce, same
+// height) and the North Star (star platforms that bob); and the family watch from the side panels' windows and
+// wave and cheer (decoration only: behind the frame, outside the playfield, no effect on the game).
+//
 // Test switches: CLIMB_AUTOPILOT=1..3 (weak / average / strong bot, plays run after run, logs each height; use it
 // with SB_TEST_GAME=3), CLIMB_TEST_START=<metres> (start that high). Dev ROM: R during a climb calls a reindeer.
 // Art: tools/art/make_climb.py -> graphics/climb/. Music: catch_song.
@@ -46,7 +51,10 @@
 #include "bn_vector.h"
 
 #include "bn_music_items.h"
+#include "bn_regular_bg_items_climb_bg_aurora.h"
 #include "bn_regular_bg_items_climb_bg_clouds.h"
+#include "bn_regular_bg_items_climb_bg_moon.h"
+#include "bn_regular_bg_items_climb_bg_north.h"
 #include "bn_regular_bg_items_climb_bg_roofs.h"
 #include "bn_regular_bg_items_climb_bg_shop.h"
 #include "bn_regular_bg_items_climb_bg_stars.h"
@@ -55,10 +63,14 @@
 #include "bn_sprite_items_climb_platforms.h"
 #include "bn_sprite_items_climb_reindeer.h"
 #include "bn_sprite_items_climb_spring.h"
+#include "bn_sprite_items_climb_wind.h"
 #include "bn_sprite_items_world_ornaments.h"
+#include "bn_sprite_palette_ptr.h"
+#include "bn_sprite_palettes.h"
 
 #include "sb_audio.h"
 #include "sb_characters.h"
+#include "sb_characters_mini.h"
 #include "sb_controls.h"
 #include "sb_core.h"
 #include "sb_devlog.h"
@@ -125,6 +137,16 @@ namespace
                                             // on screen: at most 10 + 69 = 79 px below the middle; 24 before 0035)
     constexpr int BOOST_FRAMES = 120;       // the reindeer tows you up for 2 s ...
     constexpr fixed BOOST_SPEED = 5.25;     // ... at this speed (630 px, about 84 m)
+    // Round 7 (decision 0041): while the reindeer tows you, and while you coast up after it lets go, the camera
+    // rises a little slower than you until your feet are CAM_TOW px above the middle of the screen (CAM_FEET is
+    // below it), so at the top of the coast you see about 108 px below you (was 70) and have time to pick a
+    // shelf. From your next landing the camera catches up gently. The shelves round where you drop are easy
+    // (CATCH_BELOW .. CATCH_ABOVE round the top of the coast): plain shelves, small gaps and a spare in each gap.
+    constexpr int CAM_TOW = -28;
+    constexpr fixed CAM_TOW_RATE = 0.8;     // the camera's speed while it lets you ride up, as a share of yours
+    constexpr fixed CAM_CATCH_UP = 1.5;     // after the drop, how much faster than you it may rise to catch up
+    constexpr int CATCH_BELOW = 140, CATCH_ABOVE = 16;
+    constexpr int CATCH_GAP = 26;
 
     // ------------------------------------------------------------------------------------------ the level
     // The "chain": a line of platforms you can bounce on that stay (shelves and movers), each at most MAX_GAP above
@@ -144,23 +166,56 @@ namespace
     static_assert(SPRING_MAX_GAP + SPRING_TOP <= JUMP_HEIGHT - 8, "a jack-in-the-box's lid must stay catchable");
     constexpr int SURFACE_ROW = 4;          // the platform frames' surface row (make_climb.py)
 
+    // Round 7 (decision 0041): the gaps stop growing a little sooner (at most 26-36 px, was 28-40 from 400 m), so
+    // the clouds and above are a bit less sparse. MAX_GAP stays the promise.
+    constexpr int GAP_MIN_TOP = 26, GAP_MAX_TOP = 36;
+    static_assert(GAP_MAX_TOP <= MAX_GAP);
+
     int gap_min(int m)
     {
-        return bn::min(12 + m * 4 / 100, 28);
+        return bn::min(12 + m * 4 / 100, GAP_MIN_TOP);
     }
 
     int gap_max(int m)
     {
-        return bn::min(21 + m * 5 / 100, MAX_GAP);
+        return bn::min(21 + m * 5 / 100, GAP_MAX_TOP);
     }
 
-    // The scenery zones, by height in metres: the workshop, the rooftops, the clouds, the stars.
-    constexpr int ZONE_COUNT = 4;
-    constexpr int ZONE_START[ZONE_COUNT] = { 0, 120, 350, 700 };
-    constexpr const char* ZONE_NAMES[ZONE_COUNT] = { "Workshop", "Rooftops!", "Clouds!", "Stars!" };
-    constexpr bn::color ZONE_SKY[ZONE_COUNT] = {
-        bn::color(9, 5, 4), bn::color(3, 4, 9), bn::color(4, 7, 15), bn::color(2, 1, 6)
+    // The scenery zones, by height in metres: the workshop, the rooftops, the clouds, the stars, and since round 7
+    // (decision 0041) the Aurora, the Moon and the North Star, each with a small twist on the same bounce.
+    enum zone_id
+    {
+        ZONE_SHOP, ZONE_ROOFS, ZONE_CLOUDS, ZONE_STARS,
+        ZONE_AURORA,    // a gentle side wind that turns round now and then (WIND_SPEED)
+        ZONE_MOON,      // a floaty bounce: lower gravity and a slower bounce, the same height (MOON_GRAVITY)
+        ZONE_NORTH,     // the star platforms bob gently up and down (BOB_AMP)
+        ZONE_COUNT
     };
+    constexpr int ZONE_START[ZONE_COUNT] = { 0, 120, 350, 700, 900, 1100, 1300 };
+    constexpr const char* ZONE_NAMES[ZONE_COUNT] = {
+        "Workshop", "Rooftops!", "Clouds!", "Stars!", "Aurora: wind!", "The Moon: floaty!", "North Star!"
+    };
+    constexpr bn::color ZONE_SKY[ZONE_COUNT] = {
+        bn::color(9, 5, 4), bn::color(3, 4, 9), bn::color(4, 7, 15), bn::color(2, 1, 6), bn::color(1, 3, 5),
+        bn::color(1, 1, 4), bn::color(1, 1, 4)
+    };
+
+    // The Aurora's wind: it pushes you sideways by up to WIND_SPEED px/frame (a sixth of the top steering speed),
+    // easing from one side to the other and back every WIND_CYCLE frames. Every platform stays reachable: with the
+    // wind or against it, there's always a way round the wrapping playfield that it helps.
+    constexpr fixed WIND_SPEED = 0.35;
+    constexpr int WIND_CYCLE = 600;
+    constexpr int WIND_STREAKS = 4;         // the drifting snow that shows it
+
+    // The Moon: gravity x0.7 and the bounce x0.837 (the square root), so every bounce is as high as anywhere else
+    // (the level and both promises stay the same) but takes about 20% longer. The choice is made at each bounce,
+    // so a jump never changes height half way.
+    constexpr fixed MOON_GRAVITY = 0.7;
+    constexpr fixed MOON_SPEED = 0.8367;
+
+    // The North Star: its shelves (stars) bob BOB_AMP px up and down every 2 s. Chain gaps there are at most
+    // MAX_GAP - 2 x BOB_AMP between their middles, so they're never more than MAX_GAP apart.
+    constexpr int BOB_AMP = 3;
     constexpr int ZONE_FADE = 24;           // frames to fade the old backdrop out (and as many for the new one in)
 
     const bn::regular_bg_item& zone_bg(int zone)
@@ -173,8 +228,14 @@ namespace
             return bn::regular_bg_items::climb_bg_roofs;
         case 2:
             return bn::regular_bg_items::climb_bg_clouds;
-        default:
+        case 3:
             return bn::regular_bg_items::climb_bg_stars;
+        case 4:
+            return bn::regular_bg_items::climb_bg_aurora;
+        case 5:
+            return bn::regular_bg_items::climb_bg_moon;
+        default:
+            return bn::regular_bg_items::climb_bg_north;
         }
     }
 
@@ -194,7 +255,7 @@ namespace
     enum platform_frame
     {
         F_SHELF, F_SHELF_SNOW, F_GINGER, F_GINGER_CRACK, F_GINGER_BROKEN, F_PUFF, F_PUFF_POP, F_TRAIN, F_TRAIN_2,
-        F_SLED, F_SLED_2, F_FLOOR
+        F_SLED, F_SLED_2, F_FLOOR, F_ICE, F_MOON_ROCK, F_STAR, F_STAR_2, F_ROCKET, F_ROCKET_2
     };
 
     enum platform_kind : uint8_t
@@ -206,7 +267,7 @@ namespace
     };
 
     // Sort layers: all game sprites are at BG priority 2 (in front of the backdrop, behind the side panels at 1).
-    constexpr int Z_PLAYER = 0, Z_REINDEER = 1, Z_SPRING = 2, Z_PLATFORM = 3;
+    constexpr int Z_PLAYER = 0, Z_REINDEER = 1, Z_SPRING = 2, Z_PLATFORM = 3, Z_WIND = 4;
     constexpr int SPRITE_PRIORITY = 2;
 
     // Distance from a to b along x, the short way round the wrapping playfield (-72..71).
@@ -247,6 +308,8 @@ namespace
         bn::sprite_ptr sprite;
         bn::optional<bn::sprite_ptr> spring;
         fixed x, y;             // middle of the surface, and its height
+        fixed base_y;           // the North Star's bobbing stars: the middle of the bob (y moves round it)
+        int bob = -1;           // ... and where in the bob it starts (degrees), or -1 = it doesn't bob
         fixed vx = 0;           // movers
         int state = 0;          // gingerbread: frames since it broke; puff: frames since it popped (0 = whole)
         int spring_dx = 0;      // the jack-in-the-box's place on the shelf
@@ -268,6 +331,77 @@ namespace
 
     constexpr int ORNAMENT_POPUP_FRAMES = 110;
     constexpr const char* ORNAMENT_POPUPS[3] = { "{ BRONZE! {", "{ SILVER! {", "{ GOLD! {" };
+
+    // ------------------------------------------------------------------------------------------ the family
+    // Round 7 (decision 0041): the family watch from a window at the bottom of each side panel (make_climb.py
+    // draws the windows see-through, with a snowy sill). Each one is a 16x16 mini behind the frame, so the sill
+    // hides their legs and the window frames them; their colours are dimmed a little. Pure decoration: outside the
+    // playfield, no collision, nothing to do with the climb. One at a time looks out of a window and waves; every
+    // other one is the player's brother or sister; at an ornament height both windows fill and cheer.
+    constexpr int WINDOW_X[2] = { -99, 98 };    // the windows' middles (the panels' middles)
+    constexpr int WINDOW_SILL_Y = 70;           // the sill's top row (make_climb.py WINDOW_SILL, row 150)
+    constexpr int WATCH_UP_Y = WINDOW_SILL_Y - 6;   // a mini's middle when looking out (head and shoulders show)
+    constexpr int WATCH_DOWN = 16;              // ... and how far lower it starts (hidden behind the sill)
+    constexpr int WATCH_SLIDE = 12;             // frames to pop up (and down)
+    constexpr int WATCH_LEN_MIN = 170, WATCH_LEN_MAX = 260;     // a visit (frames)
+    constexpr int WATCH_WAIT_MIN = 200, WATCH_WAIT_MAX = 420;   // between visits at one window
+    constexpr bn::color WATCH_FADE_COLOR(6, 8, 14);
+    constexpr fixed WATCH_FADE = 0.2;           // a little dimmed, like seen through glass
+
+    // The player's brothers and sisters (the same as Sled Dash's pushers, decision 0034): Adam and Charly, Billy and
+    // Lillian (the Chen house), Cheng and Bo (the Peng house), the three Wangs. Cherry has no siblings: Charly.
+    int climb_siblings(int player, int (&out)[2])
+    {
+        using namespace sb::chr;
+        out[1] = -1;
+
+        switch(player)
+        {
+        case ADAM:
+            out[0] = CHARLY;
+            return 1;
+        case CHARLY:
+            out[0] = ADAM;
+            return 1;
+        case BILLY:
+            out[0] = LILLIAN;
+            return 1;
+        case LILLIAN:
+            out[0] = BILLY;
+            return 1;
+        case BO:
+            out[0] = CHENG;
+            return 1;
+        case CHENG:
+            out[0] = BO;
+            return 1;
+        case ELLA:
+            out[0] = AIDEN;
+            out[1] = ALYSSA;
+            return 2;
+        case AIDEN:
+            out[0] = ELLA;
+            out[1] = ALYSSA;
+            return 2;
+        case ALYSSA:
+            out[0] = ELLA;
+            out[1] = AIDEN;
+            return 2;
+        default:        // Cherry
+            out[0] = CHARLY;
+            return 1;
+        }
+    }
+
+    struct watcher
+    {
+        bn::optional<bn::sprite_ptr> sprite;
+        int who = -1;
+        int t = 0;              // frames into the visit
+        int len = 0;            // how long it lasts
+        int wait = 0;           // frames until the next one, while nobody is there
+        bool cheer = false;     // an ornament: jumping with both arms up
+    };
 
     // What the player (or the bot) presses this frame. (A only starts the climb from "Get ready".)
     struct input
@@ -301,6 +435,14 @@ namespace
             reset();
         }
 
+        ~climb_game()
+        {
+            for(watcher& w : _watch)
+            {
+                end_visit(w, 0);    // (puts their palettes' colours back)
+            }
+        }
+
         // A new climb: back on the workshop floor.
         void reset()
         {
@@ -308,6 +450,13 @@ namespace
             _reindeer.reset();
             _floor.clear();
             _feel = FEELS[sb::variant(sb::variant_id::CLIMB_FEEL)];
+            _grav = _feel.gravity;
+            _max_fall = _feel.max_fall;
+            _tow_cam = false;
+            _cam_catchup = false;
+            _catch_lo = -100000;
+            _catch_hi = -100000;
+            _wind.clear();
             _origin = 0;
             _x = 0;
             _y = 0;
@@ -365,6 +514,7 @@ namespace
 #endif
 
             fill_level();
+            reset_family();
             render();
             update_hud(true);
         }
@@ -438,6 +588,8 @@ namespace
 
             step_zone();
             step_popups();
+            step_wind_streaks();
+            step_family();
             render();
             update_hud(false);
             return true;
@@ -534,6 +686,21 @@ namespace
                 _reindeer->sprite.set_visible(visible);
             }
 
+            for(bn::sprite_ptr& s : _wind)
+            {
+                s.set_visible(visible);
+            }
+
+            for(watcher& w : _watch)
+            {
+                if(w.sprite)
+                {
+                    w.sprite->set_visible(visible);
+                }
+            }
+
+            _scene_visible = visible;
+
             if(visible)
             {
                 render();
@@ -582,6 +749,18 @@ namespace
         bn::vector<bn::sprite_ptr, 5> _floor;
         bn::optional<reindeer> _reindeer;
         feel _feel = FEELS[0];
+        fixed _grav, _max_fall;     // this jump's gravity and fastest fall (the Moon's are lower)
+        bool _tow_cam = false;      // the reindeer's camera (CAM_TOW), until the next landing ...
+        bool _cam_catchup = false;  // ... then the camera catches up gently
+        fixed _catch_lo, _catch_hi; // the easy shelves round where the reindeer drops you
+        bn::vector<bn::sprite_ptr, WIND_STREAKS> _wind;    // the Aurora's drifting snow
+        fixed _wind_x[WIND_STREAKS], _wind_y[WIND_STREAKS];
+        watcher _watch[2];          // the family at the windows (left, right)
+        uint32_t _deco = 0x2545f491;    // the family's own random numbers (the level's stay as they were)
+        int _visits = 0;
+        bool _family_shot = false;
+        int _family_shot_t = 0;
+        bool _scene_visible = true;
 
         int _origin = 0;            // the heights below are relative to this (REBASE_AT steps)
         fixed _x, _y, _vx, _vy;     // the player's feet
@@ -621,8 +800,34 @@ namespace
         void bounce(fixed speed)
         {
             _last_land = _y;
-            _vy = speed;
+            set_gravity();
+            _vy = zone_of(metres_at(_y)) == ZONE_MOON ? speed * MOON_SPEED : speed;
             _squash = 6;
+
+            if(_tow_cam)
+            {
+                _tow_cam = false;
+                _cam_catchup = true;
+            }
+        }
+
+        // This jump's gravity: lower on the Moon (chosen as you leave a surface, so the height never changes mid-jump).
+        void set_gravity()
+        {
+            bool moon = zone_of(metres_at(_y)) == ZONE_MOON;
+            _grav = moon ? _feel.gravity * MOON_GRAVITY : _feel.gravity;
+            _max_fall = moon ? _feel.max_fall * MOON_SPEED : _feel.max_fall;
+        }
+
+        // The Aurora's wind, px/frame (+ = to the right), at the feet's height.
+        fixed wind() const
+        {
+            if(zone_of(metres_at(_y)) != ZONE_AURORA)
+            {
+                return 0;
+            }
+
+            return WIND_SPEED * bn::degrees_lut_sin((_frames * 360 / WIND_CYCLE) % 360);
         }
 
         void start_boost([[maybe_unused]] bool from_dev)
@@ -641,6 +846,15 @@ namespace
             }
 
             _reindeer->towing = true;
+            _tow_cam = true;
+            _cam_catchup = false;
+            // Where the coast will top out: the tow, then the rise after it (v^2 / 2g at the gravity here).
+            fixed release = _y + BOOST_SPEED * BOOST_FRAMES;
+            fixed g = zone_of(metres_at(release)) == ZONE_MOON ? _feel.gravity * MOON_GRAVITY : _feel.gravity;
+            fixed coast = BOOST_SPEED * BOOST_SPEED / (g * 2);
+            fixed top = release + coast;
+            _catch_lo = top - CATCH_BELOW;
+            _catch_hi = top + CATCH_ABOVE;
             SB_EV("climb reindeer ", metres(), from_dev ? " dev" : "");
             SB_SHOT("climb_reindeer");
         }
@@ -666,7 +880,7 @@ namespace
                 _vx = bn::min(fixed(0), _vx + _feel.friction);
             }
 
-            _x = wrap_x(_x + _vx);
+            _x = wrap_x(_x + _vx + (_boost > 0 ? fixed(0) : wind()));
 
             // Up and down.
             if(_boost > 0)
@@ -674,16 +888,21 @@ namespace
                 --_boost;
                 _vy = BOOST_SPEED;
 
-                if(_boost == 0 && _reindeer)
+                if(_boost == 0)
                 {
-                    _reindeer->towing = false;
-                    _reindeer->leaving = true;
-                    _squash = 6;
+                    set_gravity();      // the coast after the tow
+
+                    if(_reindeer)
+                    {
+                        _reindeer->towing = false;
+                        _reindeer->leaving = true;
+                        _squash = 6;
+                    }
                 }
             }
             else
             {
-                _vy = bn::max(_vy - _feel.gravity, -_feel.max_fall);
+                _vy = bn::max(_vy - _grav, -_max_fall);
             }
 
             _y += _vy;
@@ -713,6 +932,11 @@ namespace
             {
                 platform& p = _platforms[i];
 
+                if(p.bob >= 0)
+                {
+                    p.y = p.base_y + bn::degrees_lut_sin((p.bob + _frames * 3) % 360) * BOB_AMP;
+                }
+
                 if(p.kind == MOVER)
                 {
                     p.x += p.vx;
@@ -739,7 +963,8 @@ namespace
                     --p.spring_pop;
                 }
 
-                bool gone = p.y < _cam - 82 || (p.kind == PUFF && p.state > 14) ||
+                // (A bobbing star goes by the middle of its bob, so the one you bounced from is never taken early.)
+                bool gone = (p.bob >= 0 ? p.base_y : p.y) < _cam - 82 || (p.kind == PUFF && p.state > 14) ||
                             (p.kind == GINGER && p.state > 70);
 
                 if(gone)
@@ -871,9 +1096,44 @@ namespace
 
         void follow_camera()
         {
-            if(_cam - _y < CAM_FEET)
+            if(_tow_cam)
             {
-                _cam = _y + CAM_FEET;
+                // The reindeer: the camera rises a little slower than you, until your feet are CAM_TOW above the
+                // middle of the screen; then it keeps them there. It never goes down.
+                if(_vy > 0)
+                {
+                    _cam += _vy * CAM_TOW_RATE;
+                }
+
+                if(_cam - _y < CAM_TOW)
+                {
+                    _cam = _y + CAM_TOW;
+                }
+            }
+            else if(_cam - _y < CAM_FEET)
+            {
+                fixed step = _y + CAM_FEET - _cam;
+
+                if(_cam_catchup)
+                {
+                    // After the reindeer's drop: catch up a little faster than you rise, not in one jump.
+                    fixed most = bn::max(_vy, fixed(0)) + CAM_CATCH_UP;
+
+                    if(step > most)
+                    {
+                        step = most;
+                    }
+                    else
+                    {
+                        _cam_catchup = false;
+                    }
+                }
+
+                _cam += step;
+            }
+            else if(_cam_catchup && _vy <= 0)
+            {
+                _cam_catchup = false;
             }
 
             if(_cam > REBASE_AT * 2)
@@ -891,6 +1151,7 @@ namespace
                 _popup_t = ORNAMENT_POPUP_FRAMES;
                 sb::sfx(bn::sound_items::sfx_record);
                 SB_EV("climb ornament ", tier, " at ", metres(), " m");
+                family_cheer();
             }
 
             int zone = zone_of(metres_at(_cam));
@@ -914,10 +1175,13 @@ namespace
             _cam -= by;
             _gen_y -= by;
             _last_land -= by;
+            _catch_lo -= by;
+            _catch_hi -= by;
 
             for(platform& p : _platforms)
             {
                 p.y -= by;
+                p.base_y -= by;
             }
 
             if(_reindeer)
@@ -936,11 +1200,12 @@ namespace
             switch(kind)
             {
             case SHELF:
-                look = zone == 0 ? F_SHELF : F_SHELF_SNOW;
+                look = zone == ZONE_SHOP ? F_SHELF : zone == ZONE_AURORA ? F_ICE : zone == ZONE_MOON ? F_MOON_ROCK :
+                       zone == ZONE_NORTH ? F_STAR : F_SHELF_SNOW;
                 break;
 
             case MOVER:
-                look = zone < 2 ? F_TRAIN : F_SLED;
+                look = zone < ZONE_CLOUDS ? F_TRAIN : zone < ZONE_MOON ? F_SLED : F_ROCKET;
                 break;
 
             case GINGER:
@@ -955,11 +1220,19 @@ namespace
             bn::sprite_ptr s = bn::sprite_items::climb_platforms.create_sprite(0, 0, look);
             s.set_bg_priority(SPRITE_PRIORITY);
             s.set_z_order(Z_PLATFORM);
-            _platforms.push_back(platform{ bn::move(s), bn::optional<bn::sprite_ptr>(), x, y });
+            _platforms.push_back(platform{ bn::move(s), bn::optional<bn::sprite_ptr>(), x, y, y });
             platform& p = _platforms.back();
             p.kind = kind;
             p.look = look;
             p.chain = chain;
+            p.base_y = y;
+
+            if(kind == SHELF && zone == ZONE_NORTH)
+            {
+                p.bob = (x.integer() * 37 + y.integer() * 11) & 255;    // each star in its own time
+                p.y = p.base_y + bn::degrees_lut_sin((p.bob + _frames * 3) % 360) * BOB_AMP;
+            }
+
             return p;
         }
 
@@ -1041,10 +1314,12 @@ namespace
         }
 
         // How the level gets harder with the height m (metres), now that there are no toys (decision 0027).
-        // Percentages of chain steps.
+        // Percentages of chain steps. Round 7 (decision 0041) made the clouds and above a bit fairer: fewer movers
+        // (at most 45%, was 55%), less gingerbread (35%, was 45%) and fewer twins (20%, was 30%), and the spare
+        // shelves never go below 20% (they were gone by 460 m). The gaps are smaller too (gap_max()).
         static int mover_pct(int m)
         {
-            return m < 40 ? 0 : bn::min(10 + (m - 40) / 13, 55);           // 10% at 40 m, 55% from 625 m
+            return m < 40 ? 0 : bn::min(10 + (m - 40) / 13, 45);           // 10% at 40 m, 45% from 495 m
         }
 
         static fixed mover_speed(int m)
@@ -1054,7 +1329,7 @@ namespace
 
         static int ginger_pct(int m)
         {
-            return m < 80 ? 0 : bn::min(15 + (m - 80) / 12, 45);           // 15% at 80 m, 45% from 440 m
+            return m < 80 ? 0 : bn::min(15 + (m - 80) / 12, 35);           // 15% at 80 m, 35% from 320 m
         }
 
         static int puff_pct(int m)
@@ -1064,12 +1339,12 @@ namespace
 
         static int spare_pct(int m)
         {
-            return m < 100 ? 60 : bn::max(0, 60 - (m - 100) / 6);         // the safety net is gone by 460 m
+            return m < 100 ? 60 : bn::max(20, 60 - (m - 100) / 6);        // the safety net thins to 20% by 340 m
         }
 
         static int twin_pct(int m)
         {
-            return m < 250 ? 0 : bn::min(10 + (m - 250) / 20, 30);         // 10% at 250 m, 30% from 650 m
+            return m < 250 ? 0 : bn::min(10 + (m - 250) / 20, 20);         // 10% at 250 m, 20% from 450 m
         }
 
         void add_chain_step()
@@ -1084,9 +1359,25 @@ namespace
             bool spring = kind == SHELF && m >= 10 && sb::rand_range(0, 99) < (m < 300 ? 6 : 8);
             int gap = sb::rand_range(gap_min(m), gap_max(m));
 
+            // Where the reindeer drops you: plain shelves, small gaps and a spare in every gap (decision 0041).
+            bool catching = _gen_y + gap >= _catch_lo && _gen_y <= _catch_hi;
+
+            if(catching)
+            {
+                kind = SHELF;
+                spring = false;
+                gap = bn::min(gap, CATCH_GAP);
+            }
+
             if(spring)
             {
                 gap = bn::min(gap, SPRING_MAX_GAP);
+            }
+
+            // The North Star's stars bob: keep their middles closer, so they're never more than MAX_GAP apart.
+            if(zone_of(metres_at(_gen_y + gap)) == ZONE_NORTH)
+            {
+                gap = bn::min(gap, (spring ? SPRING_MAX_GAP : MAX_GAP) - BOB_AMP * 2);
             }
 
             fixed y = _gen_y + gap;
@@ -1119,7 +1410,11 @@ namespace
             bool room = gap >= 18 && _platforms.size() < _platforms.max_size() - 5 && ! under_ready_text(mid);
             int extra_roll = sb::rand_range(0, 99);
 
-            if(room && extra_roll < ginger_pct(m))
+            if(catching && room)
+            {
+                add_platform(SHELF, pick_x_away(prev_x, x, AWAY), mid + sb::rand_range(-3, 3), false);
+            }
+            else if(room && extra_roll < ginger_pct(m))
             {
                 add_platform(GINGER, pick_x_away(prev_x, x, AWAY), mid + sb::rand_range(-3, 3), false);
             }
@@ -1133,7 +1428,8 @@ namespace
             }
 
             // Higher up, a gingerbread "twin" level with the next chain platform, elsewhere: look before you land.
-            if(! spring && _platforms.size() < _platforms.max_size() - 5 && sb::rand_range(0, 99) < twin_pct(m))
+            if(! spring && ! catching && _platforms.size() < _platforms.max_size() - 5 &&
+               sb::rand_range(0, 99) < twin_pct(m))
             {
                 add_platform(GINGER, pick_x_away(x, x, AWAY), y + sb::rand_range(-2, 2), false);
             }
@@ -1212,6 +1508,268 @@ namespace
             else if(_popup_t < 30)
             {
                 _popup.set_visible((_popup_t / 4) % 2 == 0);
+            }
+        }
+
+        // -------------------------------------------------------------------------- the Aurora's wind
+        // A few streaks of snow drift across the playfield with the wind (in screen coordinates), only in the Aurora.
+        void step_wind_streaks()
+        {
+            if(_zone != ZONE_AURORA || _phase != phase::PLAY)
+            {
+                _wind.clear();
+                return;
+            }
+
+            fixed w = WIND_SPEED * bn::degrees_lut_sin((_frames * 360 / WIND_CYCLE) % 360);
+
+            if(_wind.empty())
+            {
+                for(int i = 0; i < WIND_STREAKS; ++i)
+                {
+                    bn::sprite_ptr s = bn::sprite_items::climb_wind.create_sprite(0, 0);
+                    s.set_bg_priority(SPRITE_PRIORITY);
+                    s.set_z_order(Z_WIND);
+                    s.set_visible(_scene_visible);
+                    _wind_x[i] = -FIELD_HALF + 4 + i * 37;
+                    _wind_y[i] = -64 + i * 37;
+                    _wind.push_back(bn::move(s));
+                }
+            }
+
+            for(int i = 0; i < WIND_STREAKS; ++i)
+            {
+                _wind_x[i] = wrap_x(_wind_x[i] + w * (5 + i));
+                _wind_y[i] += fixed(0.25) + fixed(i) / 8;
+
+                if(_wind_y[i] > 84)
+                {
+                    _wind_y[i] -= 168;
+                }
+
+                _wind[i].set_tiles(bn::sprite_items::climb_wind.tiles_item(), (_frames / 10 + i) % 2);
+                _wind[i].set_horizontal_flip(w < 0);
+            }
+
+            // Hardly any wind as it turns round: hide the snow.
+            if(bn::abs(w) < fixed(0.06))
+            {
+                for(bn::sprite_ptr& s : _wind)
+                {
+                    s.set_visible(false);
+                }
+            }
+            else if(_scene_visible)
+            {
+                for(bn::sprite_ptr& s : _wind)
+                {
+                    s.set_visible(true);
+                }
+            }
+        }
+
+        // -------------------------------------------------------------------------- the family at the windows
+        int deco_rand(int lo, int hi)
+        {
+            _deco ^= _deco << 13;
+            _deco ^= _deco >> 17;
+            _deco ^= _deco << 5;
+            return lo + int(_deco % uint32_t(hi - lo + 1));
+        }
+
+        // Who looks out next: every other time one of the player's brothers or sisters, else anyone but the
+        // player, never the one already at the other window.
+        int pick_watcher(int other)
+        {
+            int player = sb::player_character();
+            int sib[2];
+            int sibs = climb_siblings(player, sib);
+            bool sibling = _visits % 2 == 0;
+            ++_visits;
+
+            if(sibling)
+            {
+                int first = deco_rand(0, sibs - 1);
+
+                for(int i = 0; i < sibs; ++i)
+                {
+                    int who = sib[(first + i) % sibs];
+
+                    if(who != other && who != player)
+                    {
+                        return who;
+                    }
+                }
+            }
+
+            for(int tries = 0; tries < 20; ++tries)
+            {
+                int who = deco_rand(0, sb::character_count - 1);
+
+                if(who != player && who != other && who != sib[0] && who != sib[1])
+                {
+                    return who;
+                }
+            }
+
+            for(int who = 0; who < sb::character_count; ++who)
+            {
+                if(who != player && who != other)
+                {
+                    return who;
+                }
+            }
+
+            return -1;
+        }
+
+        void end_visit(watcher& w, int wait)
+        {
+            if(w.sprite)
+            {
+                bn::sprite_palette_ptr palette = w.sprite->palette();
+                palette.set_fade_intensity(0);
+                w.sprite.reset();
+            }
+
+            w.who = -1;
+            w.cheer = false;
+            w.wait = wait;
+        }
+
+        void start_visit(int side, int who, int len, bool cheer)
+        {
+            watcher& w = _watch[side];
+
+            if(who < 0)
+            {
+                return;
+            }
+
+            if(w.who != who)
+            {
+                end_visit(w, 0);
+                bn::sprite_ptr s = sb::character_mini_sprite(who).create_sprite(WINDOW_X[side],
+                                                                                WATCH_UP_Y + WATCH_DOWN, sb::MINI_DOWN);
+                s.set_bg_priority(SPRITE_PRIORITY);     // behind the frame (priority 1): the sill hides the legs
+                s.set_z_order(Z_PLATFORM);
+                s.set_visible(_scene_visible);
+                bn::sprite_palette_ptr palette = s.palette();
+                palette.set_fade(WATCH_FADE_COLOR, WATCH_FADE);
+                w.sprite = bn::move(s);
+                w.who = who;
+                w.t = 0;
+            }
+            else
+            {
+                w.t = bn::min(w.t, WATCH_SLIDE);    // already there: stay up
+            }
+
+            w.len = len;
+            w.cheer = cheer;
+            SB_EV("climb family ", sb::character_name(who), cheer ? " cheers " : " waves ", side == 0 ? "left" : "right");
+        }
+
+        // A new climb: one of the player's brothers or sisters is at the left window to see you off.
+        void reset_family()
+        {
+            for(watcher& w : _watch)
+            {
+                end_visit(w, 0);
+            }
+
+            _visits = 0;
+            _family_shot = false;
+            start_visit(0, pick_watcher(-1), 300, false);
+            _watch[1].wait = deco_rand(WATCH_WAIT_MIN, WATCH_WAIT_MAX);
+        }
+
+        // An ornament height: both windows fill and cheer.
+        void family_cheer()
+        {
+            int len = ORNAMENT_POPUP_FRAMES + 40;
+            int left = _watch[0].who >= 0 ? _watch[0].who : pick_watcher(_watch[1].who);
+            start_visit(0, left, len, true);
+            int right = _watch[1].who >= 0 ? _watch[1].who : pick_watcher(_watch[0].who);
+            start_visit(1, right, len, true);
+            SB_EV("climb family cheer sprite_palettes ", (bn::sprite_palettes::used_colors_count() + 15) / 16, "/16");
+            SB_SHOT("climb_family_cheer");
+        }
+
+        void step_family()
+        {
+            if(_phase == phase::FALLEN)
+            {
+                return;
+            }
+
+            for(int side = 0; side < 2; ++side)
+            {
+                watcher& w = _watch[side];
+
+                if(w.who >= 0)
+                {
+                    if(++w.t >= w.len)
+                    {
+                        end_visit(w, deco_rand(WATCH_WAIT_MIN, WATCH_WAIT_MAX));
+                    }
+                }
+                else if(_phase == phase::PLAY && --w.wait <= 0)
+                {
+                    // One window at a time, apart from the cheers.
+                    if(_watch[1 - side].who >= 0)
+                    {
+                        w.wait = 60;
+                    }
+                    else
+                    {
+                        start_visit(side, pick_watcher(_watch[1 - side].who),
+                                    deco_rand(WATCH_LEN_MIN, WATCH_LEN_MAX), false);
+
+                        if(! _family_shot && _watch[side].t == 0)
+                        {
+                            _family_shot = true;
+                            _family_shot_t = 40;
+                        }
+                    }
+                }
+            }
+
+            if(_family_shot_t > 0 && --_family_shot_t == 0)
+            {
+                SB_SHOT("climb_family");
+            }
+        }
+
+        void render_family()
+        {
+            for(watcher& w : _watch)
+            {
+                if(! w.sprite)
+                {
+                    continue;
+                }
+
+                // Pop up from behind the sill, look out (waving, or jumping and cheering), and duck back down.
+                int up = bn::min(w.t, bn::max(0, w.len - w.t));
+                fixed y = WATCH_UP_Y + WATCH_DOWN - WATCH_DOWN * bn::min(up, WATCH_SLIDE) / WATCH_SLIDE;
+                int frame = sb::MINI_DOWN;
+
+                if(up >= WATCH_SLIDE)
+                {
+                    if(w.cheer)
+                    {
+                        frame = sb::MINI_CHEER;
+                        y -= (w.t / 6) % 2 ? 2 : 0;
+                    }
+                    else
+                    {
+                        frame = (w.t / 14) % 3 == 0 ? sb::MINI_DOWN : sb::MINI_CHEER;  // waving
+                    }
+                }
+
+                w.sprite->set_tiles(sb::character_mini_sprite(w.who).tiles_item(), frame);
+                w.sprite->set_position(WINDOW_X[&w - _watch], y);
             }
         }
 
@@ -1372,6 +1930,10 @@ namespace
                 {
                     frame = p.look + (_frames / 8) % 2;
                 }
+                else if(p.look == F_STAR)
+                {
+                    frame = F_STAR + ((_frames + p.bob) / 20) % 2;     // twinkling
+                }
 
                 p.sprite.set_tiles(bn::sprite_items::climb_platforms.tiles_item(), frame);
 
@@ -1402,7 +1964,20 @@ namespace
                 fixed bob = r.towing || r.leaving ? fixed(0) : bn::degrees_lut_sin((r.t * 4) % 360) * 3;
                 r.sprite.set_horizontal_flip(_facing < 0 && r.towing);
                 place(r.sprite, r.x, _cam - r.y + bob);
+
+                // Flying off, it goes behind the right-hand panel: not out through its window.
+                if(bn::abs(r.x) > FIELD_HALF + 12)
+                {
+                    r.sprite.set_visible(false);
+                }
             }
+
+            for(int i = 0; i < _wind.size(); ++i)
+            {
+                place(_wind[i], _wind_x[i], _wind_y[i]);
+            }
+
+            render_family();
 
             render_player();
         }
@@ -1529,7 +2104,7 @@ namespace
             // multiply and divide made v^2 / 2g a few px too high with the stage 4 gravity).
             fixed apex = _y;
 
-            for(fixed v = _vy - _feel.gravity; v > 0 && _boost == 0; v -= _feel.gravity)
+            for(fixed v = _vy - _grav; v > 0 && _boost == 0; v -= _grav)
             {
                 apex += v;
             }
