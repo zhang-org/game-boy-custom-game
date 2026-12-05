@@ -13,7 +13,8 @@
 //   * So a cast brings up at most one fish: the deep fish are worth far more, but the way down is harder. Each
 //     zone holds only a few fish (no new ones come). Old Frostjaw, the legendary fish (300), waits on the floor.
 //   * The run ends when the 6th cast is over. Medals go by score at any level, like Jingle Flap (sb_progress.cpp
-//     GOALS, kind SCORE, reported with level 0). Best score: record_slot::FISHING_BEST.
+//     GOALS, kind SCORE, reported with level 0). Records (docs/decisions/0017-record-slots.md): the best score
+//     (record_slot::FISHING_BEST) and the biggest single fish (record_slot::FISHING_BIGGEST, fishing_mode_record).
 //
 // World layout: the background (fishing_bg, a 256x1024 big map drawn by tools/art/make_fishing.py) is the whole
 // pond, the surface scene on top. Positions in this file are "pond pixels": x is the screen x (Butano, -120..119),
@@ -700,6 +701,7 @@ namespace
         }
 
         int score() const { return _score; }
+        int best_kind() const { return _best_kind; }        // the biggest fish this run (-1: none)
         int catches() const { return _catches; }
         bool legend_landed() const { return _legend_landed; }
         int deepest_zone() const { return _deepest_zone; }
@@ -720,7 +722,7 @@ namespace
             {
                 text.append("Caught ");
                 text.append(sb::to_text(_catches));
-                text.append("! Best: ");
+                text.append("! Top fish: ");
                 text.append(FISH_TYPES[_best_kind].name);
             }
 
@@ -3277,29 +3279,64 @@ namespace
         fishing_game& _game;
     };
 
+    // The biggest fish record (record_slot::FISHING_BIGGEST, docs/decisions/0017-record-slots.md): points * 16 +
+    // kind + 1, so a fish worth more points is bigger, and the name still reads right if the fish are reordered.
+    int biggest_fish_value(int kind)
+    {
+        return FISH_TYPES[kind].points * 16 + kind + 1;
+    }
+
+    // "Old Frostjaw" (the fish in a biggest-fish value), or empty for no record.
+    const char* biggest_fish_name(int value)
+    {
+        int kind = (value - 1) % 16;
+        return value > 0 && kind < KIND_COUNT ? FISH_TYPES[kind].name : "";
+    }
+
+    // "Old Frostjaw by Ella" (compact: "Old Frostjaw  Ella"), or empty if nobody has landed a fish yet.
+    bn::string<40> biggest_fish_text(bool compact)
+    {
+        bn::string<40> text;
+        int value = sb::extra_score(sb::record_slot::FISHING_BIGGEST);
+        const char* name = biggest_fish_name(value);
+
+        if(name[0])
+        {
+            text.append(name);
+            text.append(compact ? "  " : " by ");
+            text.append(sb::extra_name(sb::record_slot::FISHING_BIGGEST));
+        }
+
+        return text;
+    }
+
     // The result box. Returns true to fish again.
     [[maybe_unused]] bool show_results(const fishing_game& game)
     {
-        // The record first, then the ornament: award_ornament() saves the tier and then waits on its banner, so a
-        // power-off during the banner must not lose the record. (The banner plays the jingle: then we don't.)
+        // The records first, then the ornament: award_ornament() saves the tier and then waits on its banner, so a
+        // power-off during the banner must not lose them. (The banner plays the jingle: then we don't.) Two
+        // records: the best score, and the biggest single fish anyone has landed.
         bool record = sb::submit_extra(sb::record_slot::FISHING_BEST, game.score(), sb::player_character());
+        bool biggest = game.best_kind() >= 0 &&
+                       sb::submit_extra(sb::record_slot::FISHING_BIGGEST, biggest_fish_value(game.best_kind()),
+                                        sb::player_character());
         bool banner = sb::award_ornament(sb::GAME_FISHING, 0, game.score()) > 0;
 
         if(! banner)
         {
-            sb::play_jingle(record ? bn::music_items::jingle_record : bn::music_items::jingle_over);
+            sb::play_jingle(record || biggest ? bn::music_items::jingle_record : bn::music_items::jingle_over);
         }
 
         // Everything fits in the box (rows 0..13) so the menu below (rows 14..19) doesn't cover it.
         sb::panel(3, 0, 24, 14);
-        sb::label title, result, detail, casts, deepest, best, record_label;
+        sb::label title, result, detail, casts, deepest, best, biggest_label, record_label;
         title.set(0, -71, game.legend_landed() ? "Old Frostjaw landed!" : "Out of bait!", sb::text_color::BLUE,
                   sb::align::CENTER);
 
         bn::string<40> text("Score: ");
         text.append(sb::to_text(game.score()));
-        result.set(0, -56, text, sb::text_color::DARK, sb::align::CENTER);
-        detail.set(0, -42, game.detail(), sb::text_color::DARK, sb::align::CENTER);
+        result.set(0, -57, text, sb::text_color::DARK, sb::align::CENTER);
+        detail.set(0, -45, game.detail(), sb::text_color::DARK, sb::align::CENTER);
 
         // What the 6 casts brought up.
         bn::string<40> line("Fish ");
@@ -3310,28 +3347,35 @@ namespace
         line.append(sb::to_text(game.lost()));
         line.append("  Empty ");
         line.append(sb::to_text(game.empty()));
-        casts.set(0, -28, line, sb::text_color::DARK, sb::align::CENTER);
+        casts.set(0, -33, line, sb::text_color::DARK, sb::align::CENTER);
 
         bn::string<40> deep("Deepest: ");
         deep.append(ZONE_NAMES[game.deepest_zone()]);
-        deepest.set(0, -14, deep, sb::text_color::DARK, sb::align::CENTER);
+        deepest.set(0, -21, deep, sb::text_color::DARK, sb::align::CENTER);
 
-        bn::string<48> best_text("Best: ");
+        // The two records: the best score, and the biggest fish anyone has landed.
+        bn::string<48> best_text("Best score: ");
         bn::string<40> record_text = sb::fishing_best_text(false);
         best_text.append(record_text.empty() ? bn::string_view("---") : bn::string_view(record_text));
-        best.set(0, 2, best_text, sb::text_color::RED, sb::align::CENTER);
+        best.set(0, -5, best_text, sb::text_color::RED, sb::align::CENTER);
+
+        bn::string<48> biggest_text("Biggest: ");
+        bn::string<40> fish_text = biggest_fish_text(true);
+        biggest_text.append(fish_text.empty() ? bn::string_view("---") : bn::string_view(fish_text));
+        biggest_label.set(0, 7, biggest_text, sb::text_color::RED, sb::align::CENTER);
 
         for(int t = 0; t < 50; ++t)
         {
-            if(record && t % 20 == 0)
+            if((record || biggest) && t % 20 == 0)
             {
-                record_label.set(0, 22, "{ NEW RECORD! {", sb::text_color::YELLOW, sb::align::CENTER);
+                record_label.set(0, 22, record ? "{ NEW RECORD! {" : "{ NEW BIGGEST FISH! {", sb::text_color::YELLOW,
+                                 sb::align::CENTER);
             }
 
             sb::update();
         }
 
-        if(record)
+        if(record || biggest)
         {
             sb::sfx(bn::sound_items::sfx_record);
         }
@@ -3358,6 +3402,21 @@ bn::string<40> sb::fishing_best_text(bool compact)
     }
 
     return text;
+}
+
+// Ice Fishing's other record for the High scores screen (sb_games.h: game_info::mode_record): the biggest single
+// fish anyone has landed (record_slot::FISHING_BIGGEST), "Biggest fish  Old Frostjaw  Ella". It shows on the High
+// scores details page under the best score, and on the "Other modes" page.
+bool sb::fishing_mode_record(int index, const char*& name, bn::string<40>& text)
+{
+    if(index != 0)
+    {
+        return false;
+    }
+
+    name = "Biggest fish";
+    text = biggest_fish_text(true);
+    return true;
 }
 
 void sb::fishing_run()
