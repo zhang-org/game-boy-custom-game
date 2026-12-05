@@ -34,7 +34,7 @@ namespace sb
     {
         FLAPPY_GRAVITY,     // Jingle Flap: how heavy the reindeer feels (gravity, flap and fall speed)
         FLAPPY_SPEEDUP,     // Jingle Flap: how much faster it gets at every "Faster!"
-        HORSE_FORMAT,       // Show Jumping main mode: today's Course (A) or Accumulator + joker (B). Team H.
+        HORSE_FORMAT,       // retired (decision 0020: the Accumulator is gone): hidden, always A = Course
         SNOWBALL_ARENA,     // Snowball Fight: Random (each round, as the gift plays) or always arena 1 / 2 / 3. Team S.
         SPARE_FISHING,      // reserved for team F (Ice Fishing), hidden until used
         GIFT_SLEIGH,        // Gift Tower: after a delivery the sleigh stays its time (A) or takes off (B). Team G.
@@ -44,7 +44,9 @@ namespace sb
         COUNT
     };
 
-    // HORSE_FORMAT's options (horse.cpp and the goal table in sb_progress.cpp read them).
+    // HORSE_FORMAT's options. Retired by decision 0020: the entry is hidden (title nullptr), so variant() always
+    // gives HORSE_FORMAT_COURSE and the goal table (sb_progress.cpp) always uses GOALS. Show Jumping no longer reads
+    // it; delete it with HORSE_ACCUMULATOR_GOAL in sb_progress.cpp in the next goal-table change.
     constexpr int HORSE_FORMAT_COURSE = 0;
     constexpr int HORSE_FORMAT_ACCUMULATOR = 1;
 
@@ -61,7 +63,7 @@ namespace sb
     inline constexpr variant_info VARIANTS[] = {
         { "flappy_gravity", "Jingle Flap gravity", { "Normal", "Snappy", "Floaty", nullptr }, 0 },
         { "flappy_speedup", "Jingle Flap speed-ups", { "Normal", "Gentle", "Steep", nullptr }, 0 },
-        { "horse_format", "Jumping format", { "Course", "Accumulator", nullptr, nullptr }, 0 },
+        { "horse_format", nullptr, { "Course", "Accumulator", nullptr, nullptr }, 0 },
         { "snowball_arena", "Snowball arena", { "Random", "Fort", "Lanes", "Yard" }, 0 },
         { "spare_fishing", nullptr, { "A", "B", nullptr, nullptr }, 0 },
         { "gift_sleigh", "Gift Tower sleigh", { "Stays", "Leaves", nullptr, nullptr }, 0 },

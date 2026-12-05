@@ -1,13 +1,14 @@
-// Show Jumping's riding core: the scene (sky, hills, track), the horse and its rider, speed control, jumping,
-// the ground (with raised banks), refusals and stumbles, landing puffs and the speed bar.
+// Show Jumping's riding core: the scene (sky, hills, track), the horse and its rider, the auto-run gallop,
+// jumping (tap A for a small jump, hold A for a higher, longer one), the ground (with raised banks), stumbles and
+// landing puffs (decision 0020).
 //
-// A format's rules (Endless cross-country in horse_xc.cpp, and later the Accumulator) own a `ride`, lay out
-// their own obstacles in world x (the distance ridden, in px), and each frame call step() with the buttons,
-// then judge what happened (just_landed(), height(), front() ...) and call refuse() / stumble() / put_on().
+// A mode's rules own a `ride`, lay out their own obstacles in world x (the distance ridden, in px), set the
+// gallop speed with set_pace(), and each frame call step() with the A button, then judge what happened
+// (just_landed(), height(), front() ...) and call stumble() / put_on().
 //
-// Every mode rides with it: the show jumping arena (horse_arena.cpp: both formats of the main mode, the clear
-// round and the Accumulator) and Endless cross-country (horse_xc.cpp). The controls pages (horse.cpp) borrow the
-// scene's track through howto_open() / howto_track() / howto_close().
+// Every mode rides with it: the show jumping arena (horse_arena.cpp) and Endless cross-country (horse_xc.cpp).
+// The controls pages (horse_howto.cpp) borrow the scene's track through howto_open() / howto_track() /
+// howto_close(), and ride their little horse with the same jump (jump_path()).
 #ifndef SB_HORSE_RIDE_H
 #define SB_HORSE_RIDE_H
 
@@ -25,38 +26,41 @@
 namespace sb::horse
 {
     // ---- Tuning (pixels per frame at 60 frames per second; heights in px, up is positive) ----
-    constexpr bn::fixed MIN_SPEED = 1.4;
-    constexpr bn::fixed MAX_SPEED = 3.4;
-    constexpr bn::fixed START_SPEED = 2.2;
-    constexpr bn::fixed SPEED_UP = 0.025;           // per frame while > is held
-    constexpr bn::fixed SLOW_DOWN = 0.035;          // per frame while < is held
-
-    // A slow horse jumps high and short, a fast one long and low:
-    //   speed 1.4: 45 px high, 64 px long    speed 2.2: 33 px, 86 px    speed 3.4: 18 px, 100 px
-    constexpr bn::fixed JUMP_VY_FAST = 2.5;
-    constexpr bn::fixed JUMP_VY_PER_SPEED = 0.7;
+    // The horse gallops on its own at the mode's pace (set_pace()). A takes off; while A stays held (up to
+    // HOLD_MAX frames, while still rising) gravity is lighter, so a longer hold is a higher and longer jump:
+    //   tap (A held ~3 frames): ~21 px high, ~77 px long at 2.4 px a frame
+    //   held 9 frames:          ~28 px high, ~94 px long
+    //   held 16 frames or more: ~35 px high, ~108 px long
+    constexpr bn::fixed START_PACE = 2.4;
+    constexpr bn::fixed JUMP_VY = 2.3;
     constexpr bn::fixed GRAVITY = 0.17;
+    constexpr bn::fixed HOLD_GRAVITY = 0.06;        // while A is held, rising, for up to HOLD_MAX frames
+    constexpr int HOLD_MAX = 16;
+    constexpr int RECOVER_FRAMES = 6;               // after landing, a short stride before the next takeoff
+    constexpr int BUFFER_FRAMES = 8;                // A pressed this soon before it can jump still jumps
 
-    constexpr int HORSE_HALF = 8;                   // half width of the horse's legs (the hitbox)
-    constexpr int HIT_TOLERANCE = 3;                // hooves may brush this many px into a fence
-    constexpr int REFUSE_GAP = 2;                   // on the ground this close to an obstacle = refusal
-    constexpr int REFUSAL_FRAMES = 70;              // stop, turn away and come back
-    constexpr int REFUSAL_BACK_PX = 90;             // how far back you circle round to
+    constexpr int HORSE_HALF = 6;                   // half width of the horse's legs (the hitbox)
+    constexpr int HIT_TOLERANCE = 4;                // hooves may brush this many px into a fence
 
     // ---- Layout (Butano coordinates: (0, 0) is the screen centre) ----
     constexpr int PLAYER_X = -56;                   // horse sprite centre x
     constexpr int GROUND_Y = 60;                    // hoof line
-    constexpr int SPEED_BAR_X = -98;
-    constexpr int SPEED_BAR_Y = 72;
 
     // Depth: only a few z values (Butano has 16 sprite sort layers in total).
     constexpr int Z_FRONT = 1;
     constexpr int Z_HORSE = 2;
     constexpr int Z_BACK = 3;
 
-    // The takeoff speed up for a jump at this speed, and how far the jump goes.
-    bn::fixed jump_vy(bn::fixed speed);
-    bn::fixed jump_length(bn::fixed speed);
+    // The shape of a jump with A held for `hold` frames after takeoff, at this pace, with the ride's own physics:
+    // how far it goes (px from takeoff to landing), how far to the highest point, and how high it gets.
+    struct jump_shape
+    {
+        int length = 0;
+        int to_apex = 0;
+        int height = 0;
+    };
+
+    jump_shape jump_path(int hold, bn::fixed pace);
 
     // A message in the middle of the screen ("Knockdown! 4 faults") on a small white plate, so it reads over
     // anything behind it (the red barn too). Use the colours made for white boxes: RED, BLUE, GREEN, DARK.
@@ -101,15 +105,18 @@ namespace sb::horse
         // Back to the start: standing still at distance 0, no banks, no puffs.
         void reset();
 
-        // One frame. faster / slower: > and < held; jump: A pressed this frame. While refusing, in the air or
-        // stopped the buttons do nothing. Sets just_landed() / just_took_off() for this frame.
-        void step(bool faster, bool slower, bool jump);
+        // The gallop speed (px a frame). The horse eases to it (it starts from a standstill at "GO!").
+        void set_pace(bn::fixed pace) { _pace = pace; }
+        bn::fixed pace() const { return _pace; }
+
+        // One frame. jump_pressed: A pressed this frame; jump_held: A is down. In the air the press is kept for
+        // BUFFER_FRAMES (it jumps as soon as it can). Sets just_landed() / just_took_off() for this frame.
+        void step(bool jump_pressed, bool jump_held);
 
         // A frame standing still (the countdown): only the snow moves.
         void idle();
 
         // The rules' reactions.
-        void refuse(int back_px = REFUSAL_BACK_PX);   // stop, turn away and come back back_px behind
         void stumble(int slow_frames, int pose_frames); // slower for slow_frames, the stumble pose for pose_frames
         void put_on(int ground_height);                 // land right here at this height (scrambled up a bank)
         void stop();                                    // slow down to a stand and stay there (the ride is over)
@@ -117,7 +124,6 @@ namespace sb::horse
         // The ground: a raised bank from world x0 to x1 (height px above the track). Old ones behind the horse
         // are dropped when there's no room. The horse steps off the end of a bank on its own (a drop).
         void add_bank(int x0, int x1, int height);
-        void remove_bank(int x0);                       // the bank starting at x0 is gone (taken out of the way)
         int ground_at(int world_x) const;
 
         // State.
@@ -126,14 +132,13 @@ namespace sb::horse
         int front() const { return centre() + HORSE_HALF; }
         int back() const { return centre() - HORSE_HALF; }
         bn::fixed speed() const { return _speed; }
-        bn::fixed target_speed() const { return _target_speed; }
         int height() const { return _height.integer(); }
         bool airborne() const { return _airborne; }
-        bool refusing() const { return _refusal > 0; }
         bool stopped() const { return _stopping && _speed == 0; }
         bool just_landed() const { return _just_landed; }
         bool just_took_off() const { return _just_took_off; }
         int frames() const { return _t; }                       // frames ridden
+        int hold_frames() const { return _hold_t; }             // A held this many frames in this jump
 
         // Screen x of a world x.
         int screen_x(int world_x) const { return PLAYER_X + world_x - _distance.integer(); }
@@ -147,13 +152,13 @@ namespace sb::horse
         // Landing dust (or a splash of snow) at a world x, on the ground there.
         void add_puff(int world_x);
 
-        // The speed bar, its label and the takeoff marker (call with false before menus and text boxes).
+        // The takeoff marker (call with false before menus and text boxes).
         void set_hud_visible(bool visible);
 
         // Moves everything on screen. marker_takeoff: world x of the best takeoff spot to mark, or < 0 for none.
         void draw(int marker_takeoff = -1);
 
-        // ---- The controls pages (horse.cpp) show a close-up of the track in the Miyoo's screen.
+        // ---- The controls pages (horse_howto.cpp) show a close-up of the track in the Miyoo's screen.
         // howto_open(): hides the horse, rider, snow, puffs and HUD, and frees the sky background (the page needs
         // it: the GBA has 4 and the text uses one). howto_track(): places the track so game-screen pixel
         // (crop_x + scroll, crop_y) shows at the Miyoo screen's top-left. howto_close(): everything back.
@@ -177,29 +182,28 @@ namespace sb::horse
 
         bn::optional<bn::regular_bg_ptr> _far;
         bn::regular_bg_ptr _mid, _near;
-        bn::sprite_ptr _horse, _rider, _speed_bar, _marker;
+        bn::sprite_ptr _horse, _rider, _marker;
         sb::snowfall _snow;
-        sb::label _speed_label;
         bn::vector<ground_span, 4> _ground;
         bn::vector<puff, 6> _puffs;
 
-        bn::fixed _distance, _speed, _target_speed, _height, _vy, _anim, _refusal_from;
+        bn::fixed _distance, _speed, _pace, _height, _vy, _anim;
         bool _airborne = false;
+        bool _holding = false;
         bool _stopping = false;
         bool _just_landed = false;
         bool _just_took_off = false;
         bool _hud_visible = false;
         bool _howto = false;
-        int _refusal = 0;
-        int _refusal_back = REFUSAL_BACK_PX;
+        int _hold_t = 0;
+        int _buffer = 0;
+        int _recover = 0;
         int _slow = 0;
         int _pose = 0;
         int _t = 0;
         int _horse_frame = 0;
 
-        void control_speed(bool faster, bool slower);
-        void physics(bool jump);
-        void update_refusal();
+        void physics(bool jump_pressed, bool jump_held);
         void update_puffs();
         void animate();
     };

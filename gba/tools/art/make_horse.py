@@ -6,10 +6,11 @@ Sprites (4bpp, 15 colours + transparent):
   horse_horse.bmp      64x64 frames: 0-3 gallop, 4 jump (legs tucked), 5 stumble, 6 stand. The horse fills
                        the bottom 48 rows (hooves on row 47); the room above keeps the head from being cut off
   horse_rival_pal.bmp  palette swap for the rival's horse (grey horse, blue blanket); same colour order
-  horse_obstacles.bmp  16x32 frames: 0 low fence, 1 tall fence, 2 low fence knocked, 3 tall fence knocked,
-                       4 hay bale, 5 hay bale knocked, 6 distance flag, then the show jumping arena's painted
-                       fences (see ARENA_FRAMES): vertical, tall vertical, planks, the triple bar's three poles,
-                       the joker, the square oxer's element, each followed by its knocked-down frame
+  horse_obstacles.bmp  16x32 frames: 0 low fence, 1 tall fence (cross-country's post and rails), 2 low fence
+                       knocked, 3 tall fence knocked, 4 hay bale, 5 hay bale knocked, 6 distance flag
+  horse_fences.bmp     32x64 frames: the show jumping arena's fences (decision 0020), 3 per element (standing, a
+                       pole falling, down): see FENCE_ELEMENTS
+  horse_water.bmp      64x32 frames: 0 the water jump, 1 its splash
   horse_banner.bmp     16x16 frames: 0 left end, 1 middle, 2 right end of the white plate behind messages
   horse_drift.bmp      32x16 frames: 0 snow drift, 1 snow drift kicked flat
   horse_puff.bmp       16x16 frames: 0-2 snow puff (landing dust)
@@ -394,106 +395,6 @@ def flag():
     return c
 
 
-# ----------------------------------------------------------------------------- show jumping arena fences
-# Painted poles on white wing standards, as in a real show jumping arena (the paddock's rustic fences above
-# are the old race's). 16x32 frames like the rest of the sheet, foot on row 31. The poles are seen from the side
-# like the rustic rails: a striped bar across the frame between the two standards.
-STRIPES = {"red": (FLAG, POLE), "blue": (POLE_BLUE, POLE), "joker": (HAY, WOOD_O)}
-
-
-def standards(c, height):
-    """The two white wing standards (x 1-2 and 13-14) with a snowy cap, `height` px tall."""
-    top = 32 - height
-    p = Canvas(16, 32)
-    for px in (1, 13):
-        p.rect(px, top, 2, height, POLE)
-        p.vline(px + 1, top + 1, 31, SNOW_S)
-    p.rect(0, 30, 4, 2, POLE)                       # the feet
-    p.rect(12, 30, 4, 2, POLE)
-    outline_all(p, WOOD_O)
-    layer(c, p)
-    for x in (1, 2, 13, 14):
-        c.set(x, top - 1, SNOW)
-
-
-def painted_pole(c, y, stripes, thick=2):
-    """A striped pole across the frame, its top row at y."""
-    a, b = stripes
-    for x in range(0, 16):
-        col = a if (x // 3) % 2 == 0 else b
-        for k in range(thick):
-            c.set(x, y + k, col)
-    for x in range(0, 16):                          # a dark underside so it reads against the snow
-        if c.get(x, y + thick) in (None, SNOW, SNOW_S):
-            c.set(x, y + thick, WOOD_O)
-    c.set(0, y, WOOD_O)
-    c.set(15, y, WOOD_O)
-
-
-def arena_fence(height, poles, stripes):
-    """A vertical: `poles` striped poles, the top one at `height` px (snow on top)."""
-    c = Canvas(16, 32)
-    standards(c, height + 2)
-    top = 32 - height
-    step = (height - 6) // max(1, poles - 1) if poles > 1 else 0
-    for i in range(poles):
-        painted_pole(c, top + i * step, STRIPES[stripes])
-    for x in range(2, 14, 3):                       # a little snow on the top pole
-        c.set(x, top - 1, SNOW)
-    return c
-
-
-def arena_planks(height):
-    """Planks: flat painted boards hung on the standards, the top one at `height`."""
-    c = Canvas(16, 32)
-    standards(c, height + 2)
-    top = 32 - height
-    y = top
-    i = 0
-    while y < 27:
-        col, shade = (FLAG, FLAG_S) if i % 2 == 0 else (POLE, SNOW_S)
-        c.rect(0, y, 16, 4, col)
-        c.hline(0, 15, y + 3, shade)
-        c.hline(0, 15, y + 4, WOOD_O)
-        y += 6
-        i += 1
-    for x in range(1, 15, 2):
-        c.set(x, top - 1, SNOW)
-    return c
-
-
-def arena_knocked(height, stripes, planks=False):
-    """The same fence knocked down: the standards still stand, the poles lie on the ground."""
-    c = Canvas(16, 32)
-    standards(c, height + 2)
-    a, b = STRIPES[stripes] if not planks else (FLAG, POLE)
-    for x in range(0, 16):                          # one pole flat on the ground
-        c.set(x, 29, a if (x // 3) % 2 == 0 else b)
-        c.set(x, 30, WOOD_O)
-    for i in range(10):                             # another fallen from a cup, leaning on the ground
-        x = 3 + i
-        y = 28 - (9 - i) // 2
-        c.set(x, y, b if (i // 2) % 2 else a)
-        c.set(x, y + 1, WOOD_O)
-    return c
-
-
-def arena_frames():
-    """The arena's frames, in the order of ARENA_FRAMES (horse_arena.cpp reads them by these numbers)."""
-    return [
-        arena_fence(15, 2, "red"), arena_knocked(15, "red"),            # 7, 8   vertical
-        arena_fence(23, 3, "blue"), arena_knocked(23, "blue"),          # 9, 10  tall vertical
-        arena_planks(19), arena_knocked(19, "red", True),               # 11, 12 planks
-        arena_fence(11, 1, "red"), arena_fence(16, 1, "blue"),          # 13, 14 triple bar: low and middle pole
-        arena_fence(21, 1, "red"), arena_knocked(21, "red"),            # 15, 16 triple bar: high pole, knocked
-        arena_fence(27, 3, "joker"), arena_knocked(27, "joker"),        # 17, 18 joker
-        arena_fence(18, 2, "blue"), arena_knocked(18, "blue"),          # 19, 20 square oxer element
-    ]
-
-
-ARENA_FIRST_FRAME = 7
-
-
 def banner_plate():
     """The white plate behind the in-game messages (so red text reads over the red barn too): 16x16 pieces,
     0 the left end, 1 the middle (repeats), 2 the right end. A plain white sign with a soft grey edge."""
@@ -526,8 +427,6 @@ def banner_plate():
 
 def obstacle_sheet():
     frames = [fence(15, 2), fence(23, 3), fence_knocked(15), fence_knocked(23), hay_bale(), hay_bale(True), flag()]
-    assert len(frames) == ARENA_FIRST_FRAME
-    frames += arena_frames()
     s = Canvas(16, 32 * len(frames))
     for i, f in enumerate(frames):
         s.blit(f, 0, 32 * i)
@@ -757,27 +656,10 @@ def pin(col):
     return c
 
 
-def stamina_frames():
-    """The horse's stamina bar, 32x8: 9 frames from empty to full (green, then gold, then red when low)."""
-    frames = []
-    for level in range(9):
-        c = Canvas(32, 8)
-        c.rect(0, 1, 32, 6, INK)
-        c.rect(1, 2, 30, 4, STONE_S)
-        fill = round(30 * level / 8)
-        col = GREEN if level >= 5 else GOLD if level >= 3 else PIN_RED
-        for x in range(1, 1 + fill):
-            c.set(x, 2, rgb("#f8f8f8") if level >= 5 else col)
-            for y in range(3, 6):
-                c.set(x, y, col)
-        frames.append(c)
-    return frames
-
-
 def save_course_art(preview):
     """horse_course 32x32 (0 wall, 1 wall knocked), horse_ditch 64x32 (0 water, 1 splash), horse_finish 32x64,
     horse_strip 8x32, horse_notes 16x16 (0 shoe, 1 dim shoe, 2-5 ring idle/perfect/good/tired),
-    horse_bar 32x8 (0 bar, 1 bar end), horse_pins 8x8 (0 you, 1 rival), horse_stamina 32x8 (0 empty .. 8 full)."""
+    horse_bar 32x8 (0 bar, 1 bar end), horse_pins 8x8 (0 the takeoff pin, 1 rival)."""
     sheets = {
         "horse_course": (32, [stone_wall(), stone_wall(True)]),
         "horse_ditch": (32, [water_ditch(), water_ditch(True)]),
@@ -786,7 +668,6 @@ def save_course_art(preview):
         "horse_notes": (16, [horseshoe(), horseshoe(True)] + [target_ring(k) for k in range(4)]),
         "horse_bar": (8, bar_piece()),
         "horse_pins": (8, [pin(PIN_RED), pin(PIN_BLUE)]),
-        "horse_stamina": (8, stamina_frames()),
         "horse_banner": (16, banner_plate()),
     }
     out = []
@@ -974,6 +855,301 @@ def save_xc_art(preview):
             row.blit(frames_of(out[0], 32, p), 120 + 32 * i, 0)
         row.blit(frames_of(out[0], 32, 1), 260, 0)
         save_png(os.path.join(preview, "xc.png"), row, scale=4)
+
+
+# ----------------------------------------------------------------------------- show jumping fences (stage 3)
+# The arena's fences as real show jumping fences (decision 0020): striped poles (red/white, blue/white) resting in
+# cups on white wing standards, verticals, oxers, a triple bar, planks, a painted brick wall, a liverpool (a vertical
+# over a water tray) and the water jump. Drawn at a slight angle (the track runs left to right, the fence goes into
+# the screen): the near standard is a little lower and to the left, the far one higher and to the right, so you see
+# the length of the poles and both wings. The horse gallops along the middle of the track, so the fence's middle
+# (column 16, on the GROUND row) is where the game judges it.
+#
+# horse_fences.bmp: 32x64 frames, 3 per element: standing, a pole falling (one end has dropped out of its cup),
+# down (the pole lies on the ground). The game shows the falling frame for a moment, then the down frame.
+# horse_water.bmp: 64x32 frames: 0 the water jump, 1 a splash. Same palette (FENCE_PAL).
+F_INK = rgb("#282030")
+F_WHITE = rgb("#f8f8f8")
+F_GREY = rgb("#b0b8d0")
+F_RED = rgb("#e03030")
+F_RED_D = rgb("#982028")
+F_BLUE = rgb("#3060d8")
+F_BLUE_D = rgb("#203890")
+F_BRICK = rgb("#c05838")
+F_BRICK_D = rgb("#803828")
+F_WATER = rgb("#3878d0")
+F_WATER_L = rgb("#90c8f8")
+F_GREEN = rgb("#40a040")
+F_GREEN_D = rgb("#286028")
+F_GOLD = rgb("#f8c840")
+F_SNOW_S = rgb("#d0e0f8")
+FENCE_PAL = [F_INK, F_WHITE, F_GREY, F_RED, F_RED_D, F_BLUE, F_BLUE_D, F_BRICK, F_BRICK_D, F_WATER, F_WATER_L,
+             F_GREEN, F_GREEN_D, F_GOLD, F_SNOW_S]
+
+FENCE_GROUND = 55               # the ground under the fence's middle (sprite centre row 32 = GROUND_Y - 23)
+FENCE_CX = 16
+DEPTH_X, DEPTH_Y = 8, 4         # the near standard is (-8, +4) from the middle, the far one (+8, -4)
+POLE_COLOURS = {"red": (F_RED, F_WHITE, F_RED_D), "blue": (F_BLUE, F_WHITE, F_BLUE_D)}
+
+
+def _line_points(x0, y0, x1, y1):
+    n = max(abs(x1 - x0), abs(y1 - y0), 1)
+    return [(round(x0 + (x1 - x0) * i / n), round(y0 + (y1 - y0) * i / n)) for i in range(n + 1)]
+
+
+def striped_pole(c, x0, y0, x1, y1, colour):
+    """A striped pole from (x0, y0) to (x1, y1), 2 px thick with a dark underside."""
+    a, b, d = POLE_COLOURS[colour]
+    pts = _line_points(x0, y0, x1, y1)
+    for i, (x, y) in enumerate(pts):
+        col = a if (i // 4) % 2 == 0 else b
+        c.set(x, y, col)
+        c.set(x, y + 1, d if col == a else F_GREY)
+    for (x, y) in pts:
+        if c.get(x, y + 2) is None:
+            c.set(x, y + 2, F_INK)
+        if c.get(x, y - 1) is None:
+            c.set(x, y - 1, F_INK)
+    c.set(pts[0][0] - 1, pts[0][1], F_INK)
+    c.set(pts[-1][0] + 1, pts[-1][1], F_INK)
+
+
+def board(c, x0, y0, x1, y1, col, shade):
+    """A plank: a flat painted board 4 px tall from (x0, y0) to (x1, y1), its top edge on that line."""
+    pts = _line_points(x0, y0, x1, y1)
+    for (x, y) in pts:
+        c.set(x, y - 1, F_INK)
+        for k in range(4):
+            c.set(x, y + k, shade if k == 3 else col)
+        c.set(x, y + 4, F_INK)
+    for k in range(-1, 5):
+        c.set(pts[0][0] - 1, pts[0][1] + k, F_INK)
+        c.set(pts[-1][0] + 1, pts[-1][1] + k, F_INK)
+
+
+def wing_standard(c, x, foot, height, colour, side, wing=True):
+    """A white standard (2 px post) at column x standing on row foot, with a wing on its outer side (side -1:
+    the near one, its wing comes towards you, down and left; +1: the far one, up and right)."""
+    a, _, d = POLE_COLOURS[colour]
+    top = foot - height
+    if wing:
+        # The wing: a white panel framed in the pole colour, two stripes across, its top sloping down outwards.
+        w = 6
+        for k in range(1, w + 1):
+            wx = x + side * k + (1 if side > 0 else 0)
+            shear = -side * k * DEPTH_Y // DEPTH_X          # follows the fence angle
+            wf = foot + shear
+            wtop = top + 3 + shear + k // 2
+            for y in range(wtop, wf + 1):
+                band = (y - wtop) * 3 // max(1, wf - wtop + 1)
+                edge = k == w or y == wtop
+                c.set(wx, y, d if edge else (a if band == 1 else F_WHITE))
+            c.set(wx, wtop - 1, F_INK)
+            c.set(wx, wf + 1, F_INK)
+        ex = x + side * (w + 1) + (1 if side > 0 else 0)
+        ef = foot - side * (w + 1) * DEPTH_Y // DEPTH_X
+        c.vline(ex, top + 4 + ef - foot + (w + 1) // 2, ef, F_INK)
+    for y in range(top, foot + 1):
+        c.set(x, y, F_WHITE)
+        c.set(x + 1, y, F_GREY)
+        if c.get(x - 1, y) is None or side < 0:
+            c.set(x - 1, y, F_INK)
+        if c.get(x + 2, y) is None or side > 0:
+            c.set(x + 2, y, F_INK)
+    c.hline(x - 1, x + 2, top - 1, F_INK)
+    c.set(x, top, a)                                # a coloured cap
+    c.set(x + 1, top, d)
+    c.hline(x - 1, x + 2, foot + 1, F_INK)          # the foot
+
+
+def fence_cups(h):
+    """The pole's near and far cup at height h (px above the ground at the fence's middle)."""
+    g = FENCE_GROUND
+    return (FENCE_CX - DEPTH_X, g + DEPTH_Y - h), (FENCE_CX + DEPTH_X - 1, g - DEPTH_Y - h)
+
+
+def fence_element(heights, colour, state, wings=True, planks=False, tray=False):
+    """One element: poles (or planks) at the given heights, the top one first in the list. state 0 standing,
+    1 the top pole falling, 2 the top pole on the ground."""
+    c = Canvas(32, 64)
+    g = FENCE_GROUND
+    top_h = heights[0]
+    if tray:                                        # the liverpool's water tray, flat on the ground under the poles
+        for dy in range(-DEPTH_Y, DEPTH_Y + 1):
+            for x in range(FENCE_CX - 9 - dy, FENCE_CX + 9 - dy):
+                c.set(x, g - dy, F_WATER_L if (x + dy * 3) % 7 == 0 else F_WATER)
+        for x in range(FENCE_CX - 10 - DEPTH_Y, FENCE_CX + 10 + DEPTH_Y):
+            if c.get(x, g + DEPTH_Y + 1) is None:
+                c.set(x, g + DEPTH_Y + 1, F_BLUE_D)
+    # The far standard first (behind the poles), then the poles, then the near standard in front.
+    (nx, ny), (fx, fy) = fence_cups(0)
+    wing_standard(c, fx, fy, top_h + 3, colour, +1, wings)
+    for i, h in enumerate(heights):
+        if i == 0 and state > 0:
+            continue
+        (ax, ay), (bx, by) = fence_cups(h)
+        if planks:
+            board(c, ax, ay, bx, by, F_RED if i == 0 else F_WHITE, F_RED_D if i == 0 else F_GREY)
+        else:
+            striped_pole(c, ax, ay, bx, by, colour)
+    def fallen(x0, y0, x1, y1):
+        if planks:
+            board(c, x0, y0 - 2, x1, y1 - 2, F_RED, F_RED_D)
+        else:
+            striped_pole(c, x0, y0, x1, y1, colour)
+
+    if state == 1:                                  # the near end has dropped out of its cup
+        (ax, ay), (bx, by) = fence_cups(top_h)
+        fallen(ax - 2, g + DEPTH_Y - 2, bx, by + 3)
+    elif state == 2:                                # lying on the ground in front of the standards
+        fallen(FENCE_CX - DEPTH_X - 3, g + DEPTH_Y + 2, FENCE_CX + DEPTH_X - 2, g - DEPTH_Y + 4)
+    wing_standard(c, nx, ny, top_h + 3, colour, -1, wings)
+    return c
+
+
+def brick_wall(state):
+    """A show jumping wall: painted wooden bricks with white coping blocks on top, 29 px tall at the middle.
+    Seen at the fence angle: the near face, the top and the right side. state 1: the coping is falling, 2: the
+    coping blocks lie in front of the wall."""
+    c = Canvas(32, 64)
+    g = FENCE_GROUND
+    half = 8                                        # half its thickness along the track
+    h = 29
+    nx0, nx1 = FENCE_CX - half - DEPTH_X, FENCE_CX + half - DEPTH_X - 1
+    near_foot = g + DEPTH_Y
+    cop = 0 if state == 0 else 4                    # coping height (gone when knocked)
+    body_top = near_foot - h + 4
+    # The right side (a parallelogram going back and up), then the near face.
+    for k in range(0, 2 * DEPTH_X + 1):
+        x = nx1 + 1 + k
+        dy = k * DEPTH_Y // DEPTH_X
+        for y in range(body_top - dy, near_foot - dy + 1):
+            c.set(x, y, F_RED_D if (y - body_top + dy) % 3 == 0 else F_BRICK_D)
+    for x in range(nx0, nx1 + 1):
+        for y in range(body_top, near_foot + 1):
+            row = (y - body_top) // 3
+            mortar = (y - body_top) % 3 == 0 or (x - nx0 + (2 if row % 2 else 0)) % 6 == 0
+            c.set(x, y, F_WHITE if mortar else F_BRICK)
+    # The top (bricks seen from above), going back.
+    for k in range(0, 2 * DEPTH_X + 1):
+        dy = k * DEPTH_Y // DEPTH_X
+        for x in range(nx0 + k, nx1 + 1 + k):
+            c.set(x, body_top - dy - 1, F_BRICK_D)
+    if state == 0:                                  # white coping blocks along the top
+        for k in range(0, 2 * DEPTH_X + 1):
+            dy = k * DEPTH_Y // DEPTH_X
+            for x in range(nx0 - 1 + k, nx1 + 2 + k):
+                for y in range(body_top - dy - 5, body_top - dy - 1):
+                    c.set(x, y, F_GREY if (k == 2 * DEPTH_X or y == body_top - dy - 2) else F_WHITE)
+            if k % 3 == 0:
+                c.vline(nx0 - 1 + k + (nx1 - nx0) // 2, body_top - dy - 5, body_top - dy - 2, F_GREY)
+    outline_all(c, F_INK)
+    if state == 1:                                  # two blocks tumbling off the near side
+        c.rect(nx0 - 3, body_top - 2, 6, 4, F_WHITE)
+        c.rect(nx0 + 8, body_top + 3, 6, 4, F_WHITE)
+        c.hline(nx0 - 3, nx0 + 2, body_top + 1, F_GREY)
+        c.hline(nx0 + 8, nx0 + 13, body_top + 6, F_GREY)
+    elif state == 2:                                # on the ground in front
+        c.rect(nx0 - 4, near_foot + 1, 6, 3, F_WHITE)
+        c.rect(nx0 + 6, near_foot + 2, 6, 3, F_WHITE)
+        c.rect(nx0 + 14, near_foot + 1, 6, 3, F_WHITE)
+        for x in range(nx0 - 4, nx0 + 20):
+            if c.get(x, near_foot + 4) is None:
+                c.set(x, near_foot + 4, F_INK)
+    return c
+
+
+def water_jump(splash=False):
+    """The water jump: a wide shallow pool across the track (60 px along it, at the fence angle), a little
+    green brush fence at the takeoff edge and a white lath along the landing edge. 64x32, the ground under its
+    middle on row 23 (as the old water ditch: the game places it at GROUND_Y - 7)."""
+    c = Canvas(64, 32)
+    g = 23
+    for dy in range(-DEPTH_Y, DEPTH_Y + 1):
+        y = g - dy
+        for x in range(32 - 28 + dy * DEPTH_X // DEPTH_Y, 32 + 28 + dy * DEPTH_X // DEPTH_Y):
+            col = F_WATER_L if (x * 3 + y * 7) % 19 == 0 or (dy == DEPTH_Y) else F_WATER
+            c.set(x, y, col)
+    for x in range(0, 64):                          # the near rim
+        if c.get(x, g + DEPTH_Y) is not None:
+            c.set(x, g + DEPTH_Y + 1, F_BLUE_D)
+    # The landing lath: a white board along the far (right) edge.
+    for dy in range(-DEPTH_Y, DEPTH_Y + 1):
+        x = 32 + 28 + dy * DEPTH_X // DEPTH_Y
+        c.set(x, g - dy, F_WHITE)
+        c.set(x + 1, g - dy, F_GREY)
+    # The brush fence at the takeoff edge: a low green hedge in a white box.
+    for dy in range(-DEPTH_Y, DEPTH_Y + 1):
+        x = 32 - 30 + dy * DEPTH_X // DEPTH_Y
+        y = g - dy
+        for k in range(0, 3):
+            c.vline(x + k, y - 6, y, F_GREEN if (k + dy) % 3 else F_GREEN_D)
+            c.set(x + k, y - 7, F_GREEN_D if (k + dy) % 2 else None)
+            c.set(x + k, y, F_WHITE)
+    outline_all(c, F_INK)
+    if splash:
+        for k in range(16):
+            t = k / 15
+            x = 14 + t * 36
+            top = 18 - int(16 * (1 - (2 * t - 1) ** 2))
+            disc(c, x, top, 1.6, F_WHITE if k % 3 else F_WATER_L)
+            if k % 2 == 0:
+                disc(c, x, top + 4, 1.2, F_WATER_L)
+    return c
+
+
+# The elements, in the order of horse_arena.cpp's fence_art enum: (name, args). Each has 3 frames.
+FENCE_ELEMENTS = [
+    ("vertical", dict(heights=[15, 8], colour="red")),
+    ("tall vertical", dict(heights=[25, 17, 9], colour="blue")),
+    ("planks", dict(heights=[20, 14], colour="red", planks=True)),
+    ("oxer front", dict(heights=[15, 8], colour="red", wings=False)),
+    ("oxer back", dict(heights=[17, 9], colour="red")),
+    ("square oxer", dict(heights=[20, 11], colour="blue")),
+    ("triple low", dict(heights=[12], colour="red", wings=False)),
+    ("triple middle", dict(heights=[18], colour="blue", wings=False)),
+    ("triple high", dict(heights=[24, 12], colour="red")),
+    ("wall", None),
+    ("liverpool", dict(heights=[19, 10], colour="blue", tray=True)),
+]
+
+
+def fence_sheet():
+    frames = []
+    for name, args in FENCE_ELEMENTS:
+        for state in range(3):
+            frames.append(brick_wall(state) if args is None else fence_element(state=state, **args))
+    sh = Canvas(32, 64 * len(frames))
+    for i, f in enumerate(frames):
+        sh.blit(f, 0, 64 * i)
+    return sh, frames
+
+
+def save_fence_art(preview):
+    sh, frames = fence_sheet()
+    water = Canvas(64, 64)
+    water.blit(water_jump(), 0, 0)
+    water.blit(water_jump(True), 0, 32)
+    for name, canvas, h in (("horse_fences", sh, 64), ("horse_water", water, 32)):
+        extra = [col for col in canvas.colors() if col not in FENCE_PAL]
+        if extra:
+            sys.exit(f"{name}: colours not in FENCE_PAL: {extra}")
+        canvas.save_bmp(os.path.join(OUT, name + ".bmp"), bpp=4, palette=FENCE_PAL)
+        write_json(os.path.join(OUT, name + ".json"), SPRITE_JSON % h)
+    if preview:
+        os.makedirs(preview, exist_ok=True)
+        # Every element's 3 frames in a row, on a snowy track.
+        n = len(FENCE_ELEMENTS)
+        prev = Canvas(32 * n + 70, 64 * 3, rgb("#e8eef8"))
+        for y in range(64 * 3):
+            if y % 64 in range(FENCE_GROUND - 6, FENCE_GROUND + 7):
+                prev.hline(0, prev.w - 1, y, rgb("#c8d4e8"))
+        for i in range(n):
+            for st in range(3):
+                prev.blit(frames[i * 3 + st], 32 * i, 64 * st)
+        prev.blit(water_jump(), 32 * n + 4, FENCE_GROUND - 23)
+        prev.blit(water_jump(True), 32 * n + 4, 64 + FENCE_GROUND - 23)
+        save_png(os.path.join(preview, "fences.png"), prev, scale=4)
 
 
 # ----------------------------------------------------------------------------- backgrounds
@@ -1301,6 +1477,7 @@ def main():
     puff.save_bmp(os.path.join(OUT, "horse_puff.bmp"), bpp=4, palette=COURSE_PAL)
     save_course_art(preview)
     save_xc_art(preview)
+    save_fence_art(preview)
     write_json(os.path.join(OUT, "horse_puff.json"), SPRITE_JSON % 16)
 
     bgs = {"horse_far": make_far(), "horse_mid": make_mid(), "horse_near": make_near()}
@@ -1350,13 +1527,11 @@ def compose_scene(bgs, horse):
     f0.blit(horse, 0, -64 * 4)
     sc.blit(f0, 30, 140 - 48)
     sc.blit(rider, 30 + RIDER_DX, 140 - 32 + RIDER_DY)
-    obst = obstacle_sheet()
-    o = Canvas(16, 32)
-    o.blit(obst, 0, -32)
-    sc.blit(o, 150, 140 - 32)
-    o2 = Canvas(16, 32)
-    o2.blit(obst, 0, 0)
-    sc.blit(o2, 200, 140 - 32)
+    # The arena's fences on the track (hoof line on row 140): a vertical, an oxer, the wall, a liverpool.
+    _, frames = fence_sheet()
+    for (element, x) in ((0, 150), (3, 186), (4, 214)):
+        sc.blit(frames[element * 3], x - FENCE_CX, 140 - FENCE_GROUND)
+    sc.blit(water_jump(), 60 - 32, 140 - 23)
     return sc
 
 

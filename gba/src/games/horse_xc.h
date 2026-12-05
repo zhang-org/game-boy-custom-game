@@ -13,8 +13,9 @@ namespace sb::horse
 {
     // One cross-country ride after another, over natural obstacles that never end: logs, open ditches,
     // water, banks, then post and rails and stone walls. It gets harder as you go (closer obstacles,
-    // combinations). No hints and no takeoff marker, ever: you read each obstacle yourself (Adam's playtest).
-    // A knockdown, a refusal, a fall or a splash is a strike: three strikes and you're out. Score = obstacles
+    // combinations), and the horse gallops a little faster every stage (decision 0020: it runs by itself, A jumps,
+    // hold A longer for a bigger jump). No hints and no takeoff marker, ever: you read each obstacle yourself
+    // (Adam's playtest). A knockdown, a fall or a splash is a strike: three strikes and you're out. Score = obstacles
     // jumped clear, plus a bonus for clean streaks (every 5 in a row raises the points per jump, up to 5). The
     // best score is record_slot::HORSE_ENDLESS. No ornaments.
     class endless : public scene
@@ -47,11 +48,8 @@ namespace sb::horse
             bn::vector<bn::sprite_ptr, 5> sprites;
             bn::vector<short, 5> dx;                    // each sprite's x from x
             bn::vector<short, 5> dy;                    // ... and its y
-            int refusals = 0;
             bool faulted = false;                       // a strike here: no points for it
             bool knocked = false;                       // knocked down (a bank: hit its face), counted once
-            bool landed_on = false;                     // came down on it (a knockdown, not a refusal)
-            bool skipped = false;                       // refused twice: taken out of the way
             bool done = false;                          // behind you: the next one is up
         };
 
@@ -70,7 +68,6 @@ namespace sb::horse
         int _best_streak = 0;
         int _strikes = 0;
         int _knockdowns = 0;
-        int _refusals = 0;
         int _falls = 0;
         int _splashes = 0;
         int _ending = 0;                // > 0: out, counting down to the result box
@@ -82,7 +79,8 @@ namespace sb::horse
 #ifdef HORSE_AUTOPILOT
         int _auto_for = -1;             // the obstacle the autopilot planned for, and its plan
         int _auto_dx = 0;
-        bn::fixed _auto_speed;
+        int _auto_hold = 0;
+        int _auto_held = -1;            // frames A has been held for this jump (-1: not jumping)
 #endif
 
         int stage() const;
@@ -97,14 +95,12 @@ namespace sb::horse
         void judge_fence(obstacle& o);
         void judge_gap(obstacle& o);
         void judge_bank(obstacle& o);
-        void refusal_check(obstacle& o);
         void pass(obstacle& o);
         void strike(obstacle& o, const char* text);
         void update_hud();
         void draw();
-        int takeoff_for(const obstacle& o, bn::fixed speed) const;
         bool results();
-        void autopilot(bool& faster, bool& slower, bool& jump);
+        void autopilot(bool& pressed, bool& held);
     };
 }
 

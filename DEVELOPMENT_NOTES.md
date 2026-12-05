@@ -172,10 +172,9 @@ Learned the hard way while building the GBA game in `gba/`:
 - `make USERFLAGS=...` builds run one after another can quietly reuse old objects. Before each one: wait a second, delete `snowberry.gba`/`snowberry.elf` and touch the files that read the flags (`main.cpp`, `world_map.cpp`, `sb_progress.cpp`, and `sb_core.cpp` for `SB_RESOURCE_LOG`).
 - `SB_RESOURCE_LOG` logs the peak sprites, palettes, tiles and CPU, with one `SCENE` line per scene.
 - Show Jumping switches:
-  - `HORSE_TEST_FORMAT=0|1` (dev ROM only) sets the `horse_format` variant at boot: 0 = Course, 1 = Accumulator + joker, without the Variants page.
   - `HORSE_XC_ONLY=<kind>` makes every cross-country obstacle one kind (see `pick_kind()` in `horse_xc.cpp`; 4 = the bank).
-  - `HORSE_TEST_REFUSE_B` (with `HORSE_AUTOPILOT`) never jumps element b of a combination the first time, to test the retake from element a.
-  - The dev ROM logs `EV horse knock|refusal|runout|retake|pass <fence> ...` for every judging event in the arena.
+  - `HORSE_AUTOPILOT=1|2|3` (strong / average / weak; decision 0020) rides by itself: each fence gets a random takeoff error (up to 2 / 4 / 6 frames) and hold error (2 / 4 / 5 frames; the weak one also lets go 3 frames early). Add `HORSE_AUTOPILOT_LOOP` and it rides round after round with no results card and no records: the arena goes Easy, Medium, Hard, Easy ... (`Show jumping round: <level> faults ...`), cross-country ride after ride (`Show jumping endless: score ...`). Use it with `SB_TEST_GAME=5`.
+  - The dev ROM logs `EV horse knock|water|pass <fence> ...` for every judging event in the arena.
 - Autopilots: `SLED_AUTOPILOT` (Time Trial: steers for the gates, no dodging; Endless: dodges too, `=1` weak / `=2` average / `=3` strong, which chases gates; the dev log shows `EV sled jump`, `EV sled hit <thing>` and `EV sled trial over ...`, and `SLED_TEST_NO_LAUNCH` brings back the old jumps that landed on the log), `HORSE_AUTOPILOT=1..3`, `FISHING_AUTOPILOT`, `CATCH_AUTOPILOT=N`, `SNOWBALL_AUTOPILOT`, `FLAPPY_AUTOPILOT` (flies only while R is held, so a script decides when to crash).
   `FISHING_AUTOPILOT=1..3` (weak / average / strong) plays Ice Fishing run after run with no results screen and logs `fishing: run N end score ... frames ... snags ...` per run (a bare `-DFISHING_AUTOPILOT` is the weak one). Use it with `SB_TEST_GAME=4` and tap A through the first-time how-to pages. In the dev ROM, R skips the sinking hook down to the next zone's first fish lane (press A at once to stop there: the hook keeps sinking).
 
@@ -213,7 +212,7 @@ In a dev-ROM handover scenario the ornament's flight can't be skipped with A/B (
   - `flappy_gravity`: Normal / Snappy / Floaty.
   - `flappy_speedup`: Normal / Gentle / Steep.
   - `sled_endless_pace`: how Sled Dash Endless starts and speeds up: Normal (2.1 px/frame, +0.15 every 150 m, top 4.0) / Gentle / Steep (`ENDLESS_PACES` in `sled.cpp`).
-  - `horse_format`: Show Jumping's main mode, A = Course (today's clear round, the default in both ROMs), B = Accumulator + joker (team H builds it; its ornament goals are `HORSE_ACCUMULATOR_GOAL` in `sb_progress.cpp`).
+  - (`horse_format` was retired in stage 3, decision 0020: the Accumulator is gone. Its entry is hidden, so it's always A.)
   - Hidden `spare_<team>` entries (title `nullptr`): one reserved per big-run team ([decision 0008](docs/decisions/0008-game-redesigns.md)). They don't show on the page or in the log until a team renames and uses its own.
   - (`fishing_goals` was removed in the big run: Ice Fishing now goes by score at any level.)
  Workflow: add 2-3 options → Adam and Charly play them and say which wins → make it the only version and delete the entry. How to add one is at the top of `sb_variants.h`.
