@@ -1,27 +1,27 @@
-// Show Jumping's Endless mode: a cross-country ride that never ends (see horse_xc.h).
+// Show Jumping's Endless mode: a cross-country ride that never ends (see horse_xc.h and decision 0020).
 //
 // The obstacles are natural ones, as on a real cross-country course:
-//   * log            a fallen trunk, low: any speed. Clip it and it rolls off its stakes (a knockdown).
-//   * open ditch     a trench across the track: keep going, land past it (landing in it is a fall).
-//   * water          wide: go fast (landing in it is a splash).
-//   * bank           a step of earth: jump up onto it, ride along the top, and the horse drops off the end.
-//                    Running into the face is a refusal; jumping too low and hitting it is a fall.
-//   * post and rails, stone wall (from stage 2 / 4): tall, so slow down for a high jump.
-// Running up to anything on the ground without taking off is a refusal: the horse stops, turns away and comes
-// back. A second refusal at the same obstacle takes it out of your way.
+//   * log            a fallen trunk, low and a little wide: tap A. Clip it and it rolls off its stakes. Jump it far
+//                    too big and the horse lands heavy (a stumble, as in the arena: TOO_BIG in horse_ride.h).
+//   * open ditch     a trench across the track: hold A and land past it (in it is a fall).
+//   * water          wide: hold A long (landing in it, or galloping into it, is a splash).
+//   * bank           a step of earth: tap A to jump up onto it, ride along the top, and the horse drops off the
+//                    end. Galloping into the face is a fall (the horse scrambles up).
+//   * post and rails, stone wall: tall, hold A long.
+// The horse gallops on its own, as in the arena (no speed control, no refusals), a little faster every stage.
 //
-// Strikes: a knockdown, a refusal, a fall or a splash. Three and you're out.
+// Strikes: a knockdown, a fall or a splash. Three and you're out.
 // Score: 1 for each obstacle jumped clear, times the clean streak bonus (x2 from 5 clear in a row, x3 from 10,
-// up to x5 from 20). The record is record_slot::HORSE_ENDLESS (docs/decisions/0009-record-slots.md).
+// up to x5 from 20). The record is record_slot::HORSE_ENDLESS (docs/decisions/0017-record-slots.md).
 //
-// Harder over time: every 8 obstacles is a new stage. Obstacles come closer together, the tall fences and
-// water join in, and from stage 4 there are combinations (two obstacles one or two strides apart). There are no
-// hints and no takeoff marker at any stage: out in the country you read each obstacle yourself (Adam's playtest
-// of the checkpoint; the arena's Easy course is where the helpers are).
+// Harder over time: every 8 obstacles is a new stage. The horse gallops faster, obstacles come closer together,
+// the tall fences and water join in, and from stage 4 there are combinations (two obstacles one or two strides
+// apart). There are no hints and no takeoff marker at any stage: out in the country you read each obstacle
+// yourself (Adam's playtest of the checkpoint; the arena's Easy course is where the helpers are).
 //
-// Test builds: USERFLAGS=-DHORSE_AUTOPILOT (= 1, perfect), =2 (average: a little early or late, speed a bit
-// off) or =3 (weak) ride by themselves; the result line ("Show jumping endless: ...") is logged at the end.
-// USERFLAGS=-DHORSE_XC_ONLY=<kind> makes every obstacle one kind (see pick_kind()), to look at one closely.
+// Test builds: USERFLAGS=-DHORSE_AUTOPILOT (= 1, strong), =2 (average) or =3 (weak) ride by themselves; the result
+// line ("Show jumping endless: ...") is logged at the end. -DHORSE_AUTOPILOT_LOOP rides again and again with no
+// result box. USERFLAGS=-DHORSE_XC_ONLY=<kind> makes every obstacle one kind (see pick_kind()), to look at one.
 #include "horse_xc.h"
 
 #include "bn_keypad.h"
@@ -59,12 +59,12 @@ namespace sb::horse
         {
             int half;                               // half width (a bank: 0, it has a length)
             int height;                             // a fence's top (0 = judged on landing: ditch, water)
-            bn::fixed best_speed;                   // what the autopilot aims for
+            int hold;                               // how long the autopilot holds A (frames)
         };
 
         // log, open ditch, post and rails, water, bank, stone wall
         constexpr kind_info KINDS[K_COUNT] = {
-            { 11, 14, 2.6 }, { 20, 0, 2.4 }, { 6, 23, 1.8 }, { 30, 0, 2.9 }, { 0, BANK_H, 2.2 }, { 9, 26, 1.6 },
+            { 11, 14, 4 }, { 20, 0, 9 }, { 6, 23, 10 }, { 30, 0, 16 }, { 0, BANK_H, 3 }, { 9, 26, 16 },
         };
 
         bool is_fence(int k)
@@ -72,14 +72,10 @@ namespace sb::horse
             return k == K_LOG || k == K_RAILS || k == K_WALL;
         }
 
-        bool needs_slow(int k)
-        {
-            return k == K_RAILS || k == K_WALL;
-        }
-
         constexpr int STRIKES_OUT = 3;
         constexpr int STAGE_EVERY = 8;              // obstacles per stage
         constexpr int STAGE_COUNT = 7;              // the last one goes on for ever
+        constexpr bn::fixed PACE[STAGE_COUNT] = { 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9 };     // the gallop per stage
         constexpr int STREAK_STEP = 5;              // every 5 clean in a row: one more point per jump
         constexpr int MAX_MULTIPLIER = 5;
         constexpr int FIRST_GAP = 300;
@@ -111,11 +107,6 @@ namespace sb::horse
 
         constexpr int FENCE_Y = GROUND_Y - 15;      // 32 px tall fence sprites stand on the ground
         constexpr int GAP_Y = GROUND_Y - 7;         // the ditch and the water (64x32, cut into the track)
-
-        int left_edge(int k, int x)
-        {
-            return k == K_BANK ? x : x - KINDS[k].half;
-        }
 
         int multiplier(int streak)
         {
@@ -150,16 +141,18 @@ namespace sb::horse
         _best_streak = 0;
         _strikes = 0;
         _knockdowns = 0;
-        _refusals = 0;
         _falls = 0;
         _splashes = 0;
         _ending = 0;
+        _jump_log_x = -1;
         _banner.clear();
         _shown_score = -1;
         _shown_streak = -1;
         _shown_stage = 0;
+        _ride.set_pace(PACE[0]);
 #ifdef HORSE_AUTOPILOT
         _auto_for = -1;
+        _auto_held = -1;
 #endif
 
         for(bn::sprite_ptr& shoe : _shoes)
@@ -201,6 +194,11 @@ namespace sb::horse
     // ------------------------------------------------------------------------- playing
     bool endless::play()
     {
+#ifdef HORSE_AUTOPILOT_LOOP
+        // Test builds: ride after ride, no result box.
+        for(int run = 1; ; ++run)
+        {
+#endif
         reset();
         countdown();
         bool quit = false;
@@ -238,9 +236,14 @@ namespace sb::horse
         }
 
         BN_LOG("Show jumping endless: score ", _score, ", clear ", _clear, " of ", _passed, ", best streak ",
-               _best_streak, ", stage ", stage() + 1, ", knockdowns ", _knockdowns, " refusals ", _refusals,
-               " falls ", _falls, " splashes ", _splashes, ", frames ", _ride.frames());
+               _best_streak, ", stage ", stage() + 1, ", knockdowns ", _knockdowns, " falls ", _falls, " splashes ",
+               _splashes, ", frames ", _ride.frames());
+#ifdef HORSE_AUTOPILOT_LOOP
+        BN_LOG("horse loop run ", run);
+        }
+#else
         return results();
+#endif
     }
 
     // 3, 2, 1, GO!
@@ -274,21 +277,31 @@ namespace sb::horse
 
     bool endless::step()
     {
-        bool faster = false, slower = false, jump = false;
+        bool pressed = false, held = false;
 #ifdef HORSE_AUTOPILOT
-        autopilot(faster, slower, jump);
+        autopilot(pressed, held);
 #else
-        faster = bn::keypad::right_held();
-        slower = bn::keypad::left_held();
-        jump = bn::keypad::a_pressed();
+        pressed = bn::keypad::a_pressed();
+        held = bn::keypad::a_held();
 #endif
 
-        _ride.step(faster, slower, jump);
+        _ride.step(pressed, held);
+
+        if(_ride.just_took_off())
+        {
+            const obstacle* o = next_obstacle();
+            _jump_log_x = o && o->kind == K_LOG ? o->x : -1;
+        }
+        else if(_ride.just_landed())
+        {
+            check_landing();
+        }
 
         if(_ride.centre() > SHIFT_AT)
         {
             _ride.shift_world(SHIFT_BY);
             _cursor -= SHIFT_BY;
+            _jump_log_x = -1;
 
             for(obstacle& o : _obstacles)
             {
@@ -339,17 +352,9 @@ namespace sb::horse
         {
             w[k] = weights[k];
 
-            if(combination)
+            if(combination && k == K_BANK)
             {
-                // One stride apart there's no time to change speed much: no bank, and never a tall fence and
-                // the water together.
-                bool clash = _last_kind >= 0 && ((needs_slow(k) && _last_kind == K_WATER) ||
-                                                 (k == K_WATER && needs_slow(_last_kind)));
-
-                if(k == K_BANK || clash)
-                {
-                    w[k] = 0;
-                }
+                w[k] = 0;       // one stride apart: no bank
             }
 
             total += w[k];
@@ -483,7 +488,6 @@ namespace sb::horse
             return;
         }
 
-        // The landing first (a jump that just came down past a ditch has cleared it), then refusals.
         if(is_fence(o->kind))
         {
             judge_fence(*o);
@@ -496,76 +500,10 @@ namespace sb::horse
         {
             judge_gap(*o);
         }
-
-        if(! o->done && _ending == 0)
-        {
-            refusal_check(*o);
-        }
     }
 
-    // Running up to an obstacle on the ground without taking off: the horse refuses.
-    void endless::refusal_check(obstacle& o)
-    {
-        if(_ride.airborne() || _ride.refusing())
-        {
-            return;
-        }
-
-        int front_edge = o.kind == K_BANK ? o.x + 2 : left_edge(o.kind, o.x);
-
-        if(_ride.front() < front_edge - REFUSE_GAP)
-        {
-            return;
-        }
-
-        // Took off too early and came down on the fence (or right in front of it): that's a knockdown
-        // (judge_fence() counts it), not a refusal. Ditches, water and banks: coming down short is a refusal.
-        if(is_fence(o.kind) && (_ride.just_landed() || o.landed_on))
-        {
-            o.landed_on = true;
-            return;
-        }
-
-        if(o.kind == K_BANK && _ride.height() >= BANK_H)
-        {
-            return;     // already up on it
-        }
-
-        ++_refusals;
-        ++o.refusals;
-
-        // Circle back, but not as far as the obstacle before (a combination, or the end of a bank).
-        int back = REFUSAL_BACK_PX;
-        int i = next_index();
-
-        if(i > 0)
-        {
-            const obstacle& prev = _obstacles[i - 1];
-            int prev_right = prev.kind == K_BANK ? prev.x + prev.length : prev.x + KINDS[prev.kind].half;
-            back = bn::min(back, _ride.centre() - prev_right - 24);
-        }
-
-        _ride.refuse(back);
-
-        if(o.refusals >= 2)
-        {
-            o.skipped = true;       // taken out of your way (it isn't drawn any more)
-
-            if(o.kind == K_BANK)
-            {
-                _ride.remove_bank(o.x + 2 - HORSE_HALF);    // and its ground with it (spawn())
-            }
-
-            strike(o, "Refused again!");
-            pass(o);
-        }
-        else
-        {
-            strike(o, "Refusal!");
-        }
-    }
-
-    // Logs, rails, walls: hooves below the top while over it knock it down (once).
+    // Logs, rails, walls: hooves below the top while over it knock it down (once). Galloping into it on the
+    // ground does too.
     void endless::judge_fence(obstacle& o)
     {
         const kind_info& info = KINDS[o.kind];
@@ -604,18 +542,47 @@ namespace sb::horse
         }
     }
 
-    // Open ditches and water: judged where the horse lands.
-    void endless::judge_gap(obstacle& o)
+    // A log jumped far too big (TOO_BIG, horse_ride.h): a heavy landing, as in the arena. Not a strike.
+    void endless::check_landing()
     {
-        if(! _ride.just_landed())
+        if(_jump_log_x < 0 || _ending > 0)
         {
             return;
         }
 
+        int x = _jump_log_x;
+        _jump_log_x = -1;
+
+        for(const obstacle& o : _obstacles)
+        {
+            if(o.x == x && o.kind == K_LOG && ! o.knocked && _ride.jump_top() > KINDS[K_LOG].height + TOO_BIG)
+            {
+                _ride.land_heavy();
+                _banner.show("Too big! Stumble", sb::text_color::DARK);
+                return;
+            }
+        }
+    }
+
+    // Open ditches and water: judged where the horse lands, or where it gallops in on the ground.
+    void endless::judge_gap(obstacle& o)
+    {
         int c = _ride.centre();
         int half = KINDS[o.kind].half;
+        bool landed_in = _ride.just_landed() && bn::abs(c - o.x) < half + HORSE_HALF / 2;
+        bool ran_in = ! _ride.airborne() && c > o.x - half + 4 && c < o.x + half;
 
-        if(bn::abs(c - o.x) < half + HORSE_HALF / 2)
+        if(! _ride.just_landed() && ! ran_in)
+        {
+            if(c > o.x + half + 2 && ! _ride.airborne())
+            {
+                pass(o);
+            }
+
+            return;
+        }
+
+        if(landed_in || ran_in)
         {
             if(o.kind == K_WATER)
             {
@@ -642,13 +609,13 @@ namespace sb::horse
         }
     }
 
-    // Banks: jump up onto the top. Too low and the horse hits the face (a fall: it scrambles up).
+    // Banks: jump up onto the top. Too low (or no jump at all) and the horse hits the face (a fall: it
+    // scrambles up).
     void endless::judge_bank(obstacle& o)
     {
         int face = o.x + 2;
 
-        if(_ride.airborne() && ! o.knocked && _ride.front() > face && _ride.back() < face &&
-           _ride.height() < BANK_H - HIT_TOLERANCE)
+        if(! o.knocked && _ride.front() > face && _ride.back() < face && _ride.height() < BANK_H - HIT_TOLERANCE)
         {
             o.knocked = true;
             ++_falls;
@@ -696,6 +663,7 @@ namespace sb::horse
         if(stage() > _shown_stage)
         {
             _shown_stage = stage();
+            _ride.set_pace(PACE[_shown_stage]);
             bn::string<32> text("Stage ");
             text.append(sb::to_text(_shown_stage + 1));
             text.append("!");
@@ -724,20 +692,27 @@ namespace sb::horse
     }
 
     // ------------------------------------------------------------------------- autopilot
-    int endless::takeoff_for(const obstacle& o, bn::fixed speed) const
-    {
-        int apex = o.kind == K_BANK ? o.x + 2 : o.x;     // a bank: be high as the front hooves reach the face
-        return apex - (jump_length(speed) / 2).integer();
-    }
-
-    void endless::autopilot(bool& faster, bool& slower, bool& jump)
+    void endless::autopilot(bool& pressed, bool& held)
     {
 #ifdef HORSE_AUTOPILOT
-        // Test builds only: rides each obstacle at its best speed and takes off at the best spot.
-        // HORSE_AUTOPILOT = 1 (perfect), 2 (average) or 3 (weak): how far off the speed and the takeoff are.
+        // Test builds only. HORSE_AUTOPILOT = 1 (strong), 2 (average) or 3 (weak): how far off the takeoff and
+        // the hold can be (in frames), as in the arena (horse_arena.cpp).
+        if(_auto_held >= 0)
+        {
+            held = _auto_held < _auto_hold;
+            ++_auto_held;
+
+            if(! held)
+            {
+                _auto_held = -1;
+            }
+
+            return;
+        }
+
         int i = next_index();
 
-        if(i < 0 || _ride.refusing())
+        if(i < 0 || _ending > 0)
         {
             return;
         }
@@ -748,21 +723,29 @@ namespace sb::horse
         {
             _auto_for = i + _passed * 16;
             int skill = HORSE_AUTOPILOT;
-            int timing = skill <= 1 ? 0 : skill == 2 ? 7 : 14;
-            int speed = skill <= 1 ? 0 : skill == 2 ? 25 : 50;
-            _auto_dx = sb::rand_range(-timing, timing);
-            _auto_speed = KINDS[o.kind].best_speed + bn::fixed(sb::rand_range(-speed, speed)) / 100;
+            int timing = skill <= 1 ? 2 : skill == 2 ? 4 : 6;
+            int hold = skill <= 1 ? 2 : skill == 2 ? 4 : 5;
+            int bias = skill >= 3 ? -3 : 0;
+            int misread = skill <= 1 ? 0 : skill == 2 ? 10 : 30;     // % read wrong (as in the arena)
+            int base = sb::rand_range(0, 99) < misread ? KINDS[sb::rand_range(0, K_COUNT - 1)].hold : KINDS[o.kind].hold;
+            _auto_hold = bn::clamp(base + bias + sb::rand_range(-hold, hold), 2, HOLD_MAX + 4);
+            _auto_dx = (_ride.pace() * sb::rand_range(-timing, timing)).integer();
         }
 
-        faster = _ride.target_speed() < _auto_speed - bn::fixed(0.05);
-        slower = _ride.target_speed() > _auto_speed + bn::fixed(0.05);
-        int takeoff = takeoff_for(o, _ride.speed()) + _auto_dx;
+        // The top of the jump over the middle (a bank: be high as the front hooves reach the face).
+        int apex = o.kind == K_BANK ? o.x + 2 : o.x;
+        int takeoff = apex - jump_path(_auto_hold, _ride.pace()).to_apex + _auto_dx;
         bn::fixed d = _ride.distance();
-        jump = d >= takeoff && d < takeoff + _ride.speed() + 1;
+
+        if(d < takeoff && d + _ride.speed() >= takeoff)
+        {
+            pressed = true;
+            held = true;
+            _auto_held = 0;
+        }
 #else
-        (void) faster;
-        (void) slower;
-        (void) jump;
+        (void) pressed;
+        (void) held;
 #endif
     }
 
@@ -813,7 +796,7 @@ namespace sb::horse
             {
                 int x = sx + o.dx[i];
                 o.sprites[i].set_x(x);
-                o.sprites[i].set_visible(x > -160 && x < 160 && ! o.skipped && ! _scene_hidden);
+                o.sprites[i].set_visible(x > -160 && x < 160 && ! _scene_hidden);
             }
         }
     }
@@ -875,7 +858,6 @@ namespace sb::horse
         };
 
         add(_knockdowns, "knockdown", "knockdowns");
-        add(_refusals, "refusal", "refusals");
         add(_falls, "fall", "falls");
         add(_splashes, "splash", "splashes");
         line3.set(0, -37, mistakes, sb::text_color::DARK, sb::align::CENTER);

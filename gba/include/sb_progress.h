@@ -21,8 +21,8 @@ namespace sb::progress
     // value per game (docs/decisions/0008-game-redesigns.md):
     //   GAME_FLAPPY    score                         GAME_PINGPONG 1 if the player won the match
     //   GAME_SLED      finish time in hundredths     GAME_CATCH    score
-    //   GAME_FISHING   score (any level)             GAME_HORSE    format Course: total faults of a finished
-    //   GAME_SNOWBALL  1 if the player won                         round; format Accumulator: its points
+    //   GAME_FISHING   score (any level)             GAME_HORSE    total faults of a finished round (4 per
+    //   GAME_SNOWBALL  1 if the player won                         knockdown or foot in the water)
     // Saves the earned tier if it improved. Returns the newly earned tier (1..3), or 0 if nothing new.
     int report_result(int game, int level, int value);
 

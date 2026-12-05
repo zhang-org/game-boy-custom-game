@@ -1,31 +1,29 @@
-// Show Jumping's main mode: a round in the show jumping arena (see horse_arena.h).
+// Show Jumping's main mode: a round in the show jumping arena (see horse_arena.h and decision 0020).
 //
-// The fences are the real ones (painted poles on wing standards, graphics/horse/horse_obstacles frames 7+):
-//   * vertical, tall vertical   poles one above the other, no spread. Tall: slow down and jump high.
-//   * planks                    flat painted boards: a vertical that's a little taller.
-//   * oxer, square oxer         two elements side by side (a spread): keep your speed for a long jump.
-//   * triple bar                three poles rising away from you: a long, flat jump, keep going.
-//   * wall                      the stone wall: the tallest, slow right down.
-//   * water                     a wide water jump: go fast, land past it (a foot in the water is a fault).
-//   * liverpool                 a vertical over a water tray: ride it like a vertical.
-//   * joker (Accumulator only)  the last fence: tall and hard, +16 clear, -16 down, 0 if you ride around it.
-// Combinations: a double (6a, 6b) or a treble (5a, 5b, 5c) is two or three fences one or two strides apart
-// (the related distance): there's no time to change much speed in between, so set it up before element a.
-// A refusal or run-out inside a combination means retaking it from element a (as in the real rules); the faults
-// already made there stay.
+// The fences are real show jumping fences (striped poles in cups on white wing standards, graphics/horse/
+// horse_fences, drawn by tools/art/make_horse.py):
+//   * vertical, tall vertical   poles one above the other, no spread. Tap A for the low one; hold for the tall.
+//   * planks                    flat painted boards: a vertical that's a little taller (a short hold).
+//   * oxer, square oxer         two elements one behind the other (a spread): hold A long, it's wide.
+//   * triple bar                three poles rising away from you: long and high, hold A long.
+//   * wall                      a painted brick wall with coping blocks on top: the tallest, hold A long.
+//   * water                     a wide water jump: hold A long and land past the white lath (a foot in it: 4).
+//   * liverpool                 a vertical over a water tray: jump it like the planks (the tray is only scary).
+// Too big: a jump far higher than a low fence (the vertical, the planks, the liverpool) lands heavy (TOO_BIG in
+// horse_ride.h): the horse stumbles and can't take off again for a moment. No faults for that, but every course
+// puts low fences in doubles, trebles and related lines (the next fence one stride on), where a heavy landing
+// leaves no time to jump the next one. So holding A as long as you can is never the safe way round.
 //
-// The courses get harder from Easy to Hard: more and bigger fences, water, the wall and the triple bar, a double,
-// then a treble, and a tighter time allowed. Easy is the only course with helpers (the "what's next" line and the
-// takeoff marker), as Adam asked after his checkpoint playtest.
+// The horse gallops on its own (no speed control, no refusals): miss the takeoff and it crashes through the poles
+// (a knockdown, the pole falls) or splashes through the water. Easy is the only course with helpers (the "what's
+// next" line and the takeoff pin), as Adam asked after his checkpoint playtest.
 //
-// A refusal (or a run-out: the same at speed, the horse ducks past the wing) stops the horse, turns it away and
-// brings it back for another try. Twice at the same fence (or combination) and the fence is taken out of your way
-// (in the real sport that would be the end of your round: here you ride on so nobody gets stuck).
-//
-// Test builds: USERFLAGS=-DHORSE_AUTOPILOT=1 (perfect), 2 (average) or 3 (weak) ride by themselves (3 rides
-// around the joker); the result line ("Show jumping round: ...") is logged at the end of each round. Add
-// -DHORSE_TEST_REFUSE_B and the autopilot refuses each combination's element b once (the retake from element a).
-// The dev ROM logs every judging event: "EV horse knock|refusal|runout|retake|pass <fence> ...".
+// Test builds: USERFLAGS=-DHORSE_AUTOPILOT=1 (strong), 2 (average) or 3 (weak) ride by themselves: the result line
+// ("Show jumping round: ...") is logged at the end of each round. Add -DHORSE_AUTOPILOT_LOOP and it rides round
+// after round, Easy, Medium, Hard, Easy ... with no results card (and no records or ornaments), for clear rates.
+// Add -DHORSE_AUTOPILOT_HOLD=<frames> and it holds A that long at every fence (20: "always hold A"), with the same
+// takeoff timing as its skill.
+// The dev ROM logs every judging event: "EV horse knock|water|heavy|pass <fence> ...".
 #include "horse_arena.h"
 
 #include "bn_assert.h"
@@ -37,11 +35,10 @@
 
 #include "bn_music_items.h"
 #include "bn_sound_items.h"
-#include "bn_sprite_items_horse_course.h"
-#include "bn_sprite_items_horse_ditch.h"
+#include "bn_sprite_items_horse_fences.h"
 #include "bn_sprite_items_horse_finish.h"
-#include "bn_sprite_items_horse_obstacles.h"
 #include "bn_sprite_items_horse_strip.h"
+#include "bn_sprite_items_horse_water.h"
 #include "bn_sprite_palette_items_font_pal_white.h"
 
 #include "sb_audio.h"
@@ -59,23 +56,19 @@ namespace sb::horse
         // ---- The fences
         enum kind
         {
-            F_VERTICAL, F_TALL, F_PLANKS, F_OXER, F_SQUARE, F_TRIPLE, F_WALL, F_WATER, F_LIVERPOOL, F_JOKER, F_COUNT
+            F_VERTICAL, F_TALL, F_PLANKS, F_OXER, F_SQUARE, F_TRIPLE, F_WALL, F_WATER, F_LIVERPOOL, F_COUNT
         };
 
-        // horse_obstacles frames (tools/art/make_horse.py: arena_frames()).
-        enum obstacle_frame
+        // horse_fences elements (tools/art/make_horse.py: FENCE_ELEMENTS), 3 frames each: standing, falling, down.
+        enum element
         {
-            OF_VERTICAL = 7, OF_VERTICAL_DOWN, OF_TALL, OF_TALL_DOWN, OF_PLANKS, OF_PLANKS_DOWN, OF_TRIPLE_LOW,
-            OF_TRIPLE_MID, OF_TRIPLE_HIGH, OF_TRIPLE_DOWN, OF_JOKER, OF_JOKER_DOWN, OF_SQUARE, OF_SQUARE_DOWN
+            E_VERTICAL, E_TALL, E_PLANKS, E_OXER_FRONT, E_OXER_BACK, E_SQUARE, E_TRIPLE_LOW, E_TRIPLE_MID,
+            E_TRIPLE_HIGH, E_WALL, E_LIVERPOOL, E_WATER = -1
         };
 
-        enum art
-        {
-            ART_OBSTACLES, ART_WALL, ART_WATER
-        };
-
-        constexpr int FENCE_Y = GROUND_Y - 15;      // the 32 px tall fence sprites stand on the ground
-        constexpr int WATER_Y = GROUND_Y - 7;       // the water (64x32, cut into the track)
+        constexpr int FENCE_Y = GROUND_Y - 23;      // the 32x64 fence frames: the ground under the middle on row 55
+        constexpr int WATER_Y = GROUND_Y - 7;       // the water jump (64x32): the ground on row 23
+        constexpr int FALL_FRAMES = 10;             // a knocked pole shows its falling frame this long
 
         struct pole
         {
@@ -86,57 +79,40 @@ namespace sb::horse
 
         struct piece
         {
-            char art;
-            char frame;
-            char down;          // frame when knocked down (the water: the splash)
-            signed char pole;   // which pole knocks it down (-1: none, the liverpool's tray)
+            signed char element;
+            signed char pole;   // which pole knocks it down
             short dx;
         };
 
         struct fence_type
         {
-            const char* name;           // the hint line (Easy) and the results
+            const char* name;           // the hint line (Easy)
             const char* advice;         // the hint line (Easy)
             int poles;                  // 0 = the water jump
             pole p[3];
             int pieces;
             piece art[3];
-            bn::fixed best_speed;       // what the autopilot aims for
+            int hold;                   // how long to hold A (frames): the takeoff pin and the bots use it
+            int apex_dx;                // where the top of the jump should be, from the middle
+            int too_big;                // a jump higher than this lands heavy (0: never; tall and wide fences)
         };
 
         constexpr int WATER_HALF = 30;
 
         constexpr fence_type TYPES[F_COUNT] = {
-            { "vertical", "any speed", 1, { { 0, 6, 15 } },
-              1, { { ART_OBSTACLES, OF_VERTICAL, OF_VERTICAL_DOWN, 0, 0 } }, 2.6 },
-            { "tall vertical", "slow down!", 1, { { 0, 6, 23 } },
-              1, { { ART_OBSTACLES, OF_TALL, OF_TALL_DOWN, 0, 0 } }, 1.8 },
-            { "planks", "steady", 1, { { 0, 7, 19 } },
-              1, { { ART_OBSTACLES, OF_PLANKS, OF_PLANKS_DOWN, 0, 0 } }, 2.0 },
-            { "oxer", "keep your speed", 2, { { -16, 6, 15 }, { 16, 6, 15 } },
-              2, { { ART_OBSTACLES, OF_VERTICAL, OF_VERTICAL_DOWN, 0, -16 },
-                   { ART_OBSTACLES, OF_VERTICAL, OF_VERTICAL_DOWN, 1, 16 } }, 2.4 },
-            { "square oxer", "steady, keep going", 2, { { -12, 6, 18 }, { 12, 6, 18 } },
-              2, { { ART_OBSTACLES, OF_SQUARE, OF_SQUARE_DOWN, 0, -12 },
-                   { ART_OBSTACLES, OF_SQUARE, OF_SQUARE_DOWN, 1, 12 } }, 2.1 },
-            { "triple bar", "keep going", 3, { { -14, 3, 11 }, { 0, 3, 16 }, { 14, 3, 21 } },
-              3, { { ART_OBSTACLES, OF_TRIPLE_LOW, OF_TRIPLE_DOWN, 0, -14 },
-                   { ART_OBSTACLES, OF_TRIPLE_MID, OF_TRIPLE_DOWN, 1, 0 },
-                   { ART_OBSTACLES, OF_TRIPLE_HIGH, OF_TRIPLE_DOWN, 2, 14 } }, 2.2 },
-            { "wall", "slow, jump high", 1, { { 0, 9, 26 } },
-              1, { { ART_WALL, 0, 1, 0, 0 } }, 1.6 },
-            { "water", "go fast!", 0, {},
-              1, { { ART_WATER, 0, 1, 0, 0 } }, 2.9 },
-            { "liverpool", "steady", 1, { { 0, 6, 18 } },
-              2, { { ART_WATER, 0, 0, -1, 0 }, { ART_OBSTACLES, OF_SQUARE, OF_SQUARE_DOWN, 0, 0 } }, 1.9 },
-            { "joker", "slow, high (or ride around)", 1, { { 0, 7, 27 } },
-              1, { { ART_OBSTACLES, OF_JOKER, OF_JOKER_DOWN, 0, 0 } }, 1.6 },
+            { "vertical", "tap A", 1, { { 0, 6, 15 } }, 1, { { E_VERTICAL, 0, 0 } }, 4, 0, 15 + TOO_BIG },
+            { "tall vertical", "hold A", 1, { { 0, 6, 25 } }, 1, { { E_TALL, 0, 0 } }, 10, 0, 0 },
+            { "planks", "hold A a bit", 1, { { 0, 7, 20 } }, 1, { { E_PLANKS, 0, 0 } }, 6, 0, 20 + TOO_BIG },
+            { "oxer", "hold A long", 2, { { -16, 6, 15 }, { 16, 6, 17 } },
+              2, { { E_OXER_FRONT, 0, -16 }, { E_OXER_BACK, 1, 16 } }, 15, 2, 0 },
+            { "square oxer", "hold A long", 2, { { -13, 6, 20 }, { 13, 6, 20 } },
+              2, { { E_SQUARE, 0, -13 }, { E_SQUARE, 1, 13 } }, 14, 0, 0 },
+            { "triple bar", "hold A long", 3, { { -15, 3, 12 }, { 0, 3, 18 }, { 15, 3, 24 } },
+              3, { { E_TRIPLE_LOW, 0, -15 }, { E_TRIPLE_MID, 1, 0 }, { E_TRIPLE_HIGH, 2, 15 } }, 16, 4, 0 },
+            { "wall", "hold A long", 1, { { 0, 9, 29 } }, 1, { { E_WALL, 0, 0 } }, 16, 0, 0 },
+            { "water", "hold A long", 0, {}, 1, { { E_WATER, 0, 0 } }, 16, 4, 0 },
+            { "liverpool", "hold A a bit", 1, { { 0, 6, 19 } }, 1, { { E_LIVERPOOL, 0, 0 } }, 6, 0, 19 + TOO_BIG },
         };
-
-        int left_edge(int k, int x)
-        {
-            return k == F_WATER ? x - WATER_HALF : x + TYPES[k].p[0].dx - TYPES[k].p[0].half;
-        }
 
         int right_edge(int k, int x)
         {
@@ -158,7 +134,7 @@ namespace sb::horse
                 top = bn::max(top, int(TYPES[k].p[i].height));
             }
 
-            return top;
+            return top + 8;     // the standards' tops (above the far cup)
         }
 
         // ---- The courses
@@ -169,130 +145,77 @@ namespace sb::horse
             char element;       // 0: a new number; 1, 2: element b, c of the previous number's combination
         };
 
-        // Related distances inside combinations (middle to middle): one or two strides between landing and takeoff
-        // at about 2.3 px a frame (a jump of ~88 px).
-        constexpr short ONE_STRIDE = 130;
-        constexpr short TWO_STRIDES = 175;
+        // Related distances (middle to middle): one stride between landing and takeoff, after a jump of the right
+        // size. After a heavy landing (a low fence jumped too big) there's no time to take off for the next one.
+        // A double or treble's elements share a number (6a, 6b); a related line is the next number, one stride on.
+        // Tuned with the bots (decision 0020): Easy's are a little longer, Hard's gallop is faster.
+        constexpr short EASY_STRIDE = 135;          // Easy's double
+        constexpr short ONE_STRIDE = 130;           // Medium's and Hard's doubles and treble
+        constexpr short MEDIUM_LINE = 135;
+        constexpr short LINE = 140;                 // Easy's and Hard's related lines
 
         constexpr course_fence EASY_COURSE[] = {
-            { 320, F_VERTICAL, 0 }, { 290, F_PLANKS, 0 }, { 300, F_OXER, 0 }, { 280, F_VERTICAL, 0 },
-            { 300, F_TALL, 0 }, { 300, F_VERTICAL, 0 }, { TWO_STRIDES, F_OXER, 1 }, { 300, F_PLANKS, 0 },
-            { 290, F_OXER, 0 },
+            { 320, F_VERTICAL, 0 }, { 290, F_PLANKS, 0 }, { 290, F_VERTICAL, 0 }, { EASY_STRIDE, F_VERTICAL, 1 },
+            { 300, F_OXER, 0 }, { 300, F_VERTICAL, 0 }, { LINE, F_TALL, 0 }, { 300, F_PLANKS, 0 },
+            { LINE, F_VERTICAL, 0 },
         };
 
         constexpr course_fence MEDIUM_COURSE[] = {
-            { 320, F_VERTICAL, 0 }, { 280, F_OXER, 0 }, { 290, F_TALL, 0 }, { 320, F_WATER, 0 },
-            { 300, F_PLANKS, 0 }, { 300, F_VERTICAL, 0 }, { ONE_STRIDE, F_OXER, 1 }, { 310, F_WALL, 0 },
-            { 290, F_TRIPLE, 0 }, { 300, F_OXER, 0 }, { TWO_STRIDES, F_TALL, 1 }, { 280, F_VERTICAL, 0 },
+            { 320, F_VERTICAL, 0 }, { MEDIUM_LINE, F_OXER, 0 }, { 290, F_PLANKS, 0 }, { MEDIUM_LINE, F_TALL, 0 },
+            { 310, F_WATER, 0 }, { 300, F_VERTICAL, 0 }, { ONE_STRIDE, F_VERTICAL, 1 }, { 300, F_WALL, 0 },
+            { 290, F_LIVERPOOL, 0 }, { ONE_STRIDE, F_OXER, 1 }, { 300, F_TRIPLE, 0 }, { 290, F_PLANKS, 0 },
         };
 
         constexpr course_fence HARD_COURSE[] = {
-            { 320, F_TALL, 0 }, { 270, F_SQUARE, 0 }, { 280, F_LIVERPOOL, 0 }, { 280, F_WALL, 0 },
-            { 290, F_VERTICAL, 0 }, { ONE_STRIDE, F_OXER, 1 }, { TWO_STRIDES, F_TALL, 2 }, { 290, F_WATER, 0 },
-            { 260, F_TRIPLE, 0 }, { 250, F_PLANKS, 0 }, { 280, F_SQUARE, 0 }, { ONE_STRIDE, F_TALL, 1 },
-            { 270, F_WALL, 0 }, { 260, F_TRIPLE, 0 }, { 250, F_TALL, 0 },
-        };
-
-        // Accumulator: fences 1-8 (worth 1-8 points), then the joker.
-        constexpr course_fence EASY_ACCUMULATOR[] = {
-            { 320, F_VERTICAL, 0 }, { 280, F_VERTICAL, 0 }, { 290, F_PLANKS, 0 }, { 300, F_OXER, 0 },
-            { 280, F_VERTICAL, 0 }, { 300, F_TALL, 0 }, { 290, F_OXER, 0 }, { 290, F_PLANKS, 0 },
-            { 320, F_JOKER, 0 },
-        };
-
-        constexpr course_fence MEDIUM_ACCUMULATOR[] = {
-            { 320, F_VERTICAL, 0 }, { 280, F_OXER, 0 }, { 290, F_TALL, 0 }, { 320, F_WATER, 0 },
-            { 290, F_PLANKS, 0 }, { 300, F_WALL, 0 }, { 290, F_TRIPLE, 0 }, { 280, F_SQUARE, 0 },
-            { 240, F_JOKER, 0 },
-        };
-
-        constexpr course_fence HARD_ACCUMULATOR[] = {
-            { 320, F_TALL, 0 }, { 270, F_SQUARE, 0 }, { 280, F_WALL, 0 }, { 270, F_TRIPLE, 0 },
-            { 260, F_LIVERPOOL, 0 }, { 280, F_WATER, 0 }, { 250, F_TALL, 0 }, { 260, F_SQUARE, 0 },
-            { 180, F_JOKER, 0 },
+            { 320, F_TALL, 0 }, { 280, F_SQUARE, 0 }, { 280, F_LIVERPOOL, 0 }, { LINE, F_WALL, 0 },
+            { 290, F_VERTICAL, 0 }, { ONE_STRIDE, F_PLANKS, 1 }, { LINE, F_OXER, 2 }, { 300, F_WATER, 0 },
+            { 280, F_TRIPLE, 0 }, { 270, F_PLANKS, 0 }, { LINE, F_SQUARE, 0 }, { 280, F_VERTICAL, 0 },
+            { LINE, F_TALL, 1 }, { 290, F_LIVERPOOL, 0 }, { LINE, F_WALL, 0 },
         };
 
         struct course_def
         {
             const course_fence* fences;
             int count;
-            bn::fixed time_speed;       // the time allowed = the course ridden at this speed, plus slack ...
-            int slack_seconds;          // ... rounded up to whole seconds
+            bn::fixed pace;             // the gallop: each course a little faster
         };
 
-        // The bots (HORSE_AUTOPILOT) ride each fence at its best speed: the perfect one is clear with about 7 / 5 /
-        // 2 s to spare on the Course's Easy / Medium / Hard (with 1 s of slack on Hard, even it was 0.03 s over).
-        constexpr course_def COURSES[2][3] = {
-            { { EASY_COURSE, 9, 1.9, 3 }, { MEDIUM_COURSE, 12, 2.0, 2 }, { HARD_COURSE, 15, 2.1, 3 } },
-            { { EASY_ACCUMULATOR, 9, 1.9, 3 }, { MEDIUM_ACCUMULATOR, 9, 2.0, 2 }, { HARD_ACCUMULATOR, 9, 2.1, 2 } },
+        constexpr course_def COURSES[3] = {
+            { EASY_COURSE, 9, 2.3 }, { MEDIUM_COURSE, 12, 2.4 }, { HARD_COURSE, 15, 2.5 },
         };
 
         constexpr const char* LEVEL_NAMES[] = { "Easy", "Medium", "Hard" };
 
-        constexpr int FAULTS = 4;                   // a knockdown, a refusal or run-out, a foot in the water
-        constexpr int JOKER_POINTS = 16;            // twice the last fence
-        constexpr bn::fixed RUNOUT_SPEED = 2.7;     // a refusal at this speed or more is a run-out
+        constexpr int FAULTS = 4;                   // a knockdown, a foot in the water
         constexpr int FINISH_AFTER_PX = 280;        // from the last fence to the finish line
         constexpr int FINISH_POLE_DX = 13;          // the finish post is near the left edge of its sprite
         constexpr int FINISH_COAST_FRAMES = 90;
-        constexpr int RETAKE_RUNWAY = 110;          // retaking a combination: back this far before element a
-        constexpr int RECORD_BASE = 1000000;        // record value = BASE - (faults * 10000 + hundredths)
 
-        int frames_to_hundredths(int frames)
+        // The record (record_slot::HORSE_FIRST + level, decision 0020): fewest faults, as BASE - faults * 10000.
+        // The speed version (decision 0017) saved 1000000 - (faults * 10000 + hundredths), always lower, so the
+        // first auto-run round on a level replaces an old record.
+        constexpr int RECORD_BASE = 2000000;
+        constexpr int OLD_RECORD_BASE = 1000000;
+
+        int record_value(int faults)
         {
-            return frames * 100 / 60;
+            return RECORD_BASE - bn::min(faults, 99) * 10000;
         }
 
-        bn::string<12> time_text(int hundredths)
+        const bn::sprite_item& art_item(int element)
         {
-            bn::string<12> text(sb::to_text(hundredths / 100));
-            text.append(".");
-            text.append(sb::to_text((hundredths / 10) % 10));
-            return text;
+            return element == E_WATER ? bn::sprite_items::horse_water : bn::sprite_items::horse_fences;
         }
 
-        // The results card's time, to the hundredth as in the real sport: 33.03 s against 33 s allowed has to look
-        // over (33.0 would look inside it).
-        bn::string<12> time_text_exact(int hundredths)
+        // A piece's frame: the water 0 (1: the splash), a fence element 3 * element + 0 standing / 1 falling / 2 down.
+        int art_frame(int element, int state)
         {
-            bn::string<12> text(time_text(hundredths));
-            text.append(sb::to_text(hundredths % 10));
-            return text;
+            return element == E_WATER ? (state > 0 ? 1 : 0) : element * 3 + state;
         }
 
-        int record_value(int faults, int hundredths)
-        {
-            return RECORD_BASE - (bn::min(faults, 99) * 10000 + bn::min(hundredths, 9999));
-        }
-
-        // The Accumulator's record (record_slot::HORSE_ACCUM_FIRST + level, decision 0017): the most points, then the
-        // faster time, as 1 + points * 10000 + (9999 - hundredths). Always above 0, so a 0-point round is a record too.
-        int accumulator_record_value(int points, int hundredths)
-        {
-            return 1 + bn::min(points, 999) * 10000 + (9999 - bn::min(hundredths, 9999));
-        }
-
-        const bn::sprite_item& art_item(int a)
-        {
-            switch(a)
-            {
-            case ART_WALL:
-                return bn::sprite_items::horse_course;
-            case ART_WATER:
-                return bn::sprite_items::horse_ditch;
-            default:
-                return bn::sprite_items::horse_obstacles;
-            }
-        }
-
-        // "6a", "12", "J". letter: -1 for a fence on its own, 0 / 1 / 2 for element a / b / c of a combination.
+        // "6a", "12". letter: -1 for a fence on its own, 0 / 1 / 2 for element a / b / c of a combination.
         bn::string<4> fence_label(int number, int letter)
         {
-            if(number == 0)
-            {
-                return bn::string<4>("J");
-            }
-
             bn::string<4> text(sb::to_text(number));
 
             if(letter >= 0)
@@ -307,7 +230,7 @@ namespace sb::horse
     // ----------------------------------------------------------------------------------------- the round
     arena::arena()
     {
-        reset(0, FORMAT_COURSE);
+        reset(0);
     }
 
     bool arena::helpers() const
@@ -315,10 +238,9 @@ namespace sb::horse
         return _level == 0;     // Easy only (Adam's playtest)
     }
 
-    void arena::reset(int level, int format)
+    void arena::reset(int level)
     {
         _level = bn::clamp(level, 0, 2);
-        _format = format == FORMAT_ACCUMULATOR ? FORMAT_ACCUMULATOR : FORMAT_COURSE;
         _ride.reset();
         _fences.clear();
         _finish.reset();
@@ -329,28 +251,24 @@ namespace sb::horse
         _coast = 0;
         _next = 0;
         _knockdowns = 0;
-        _refusals = 0;
-        _runouts = 0;
         _splashes = 0;
-        _time_faults = 0;
-        _points = 0;
-        _fences_clear = 0;
-        _joker = 0;
-        _joker_state = 0;
-        _shown_tenths = -1;
+        _heavy = 0;
+        _jump_for = -1;
         _shown_score = -1;
         _shown_hint = -1;
+        _shown_fence = -1;
         _hint_label.clear();
 #ifdef HORSE_AUTOPILOT
         _auto_for = -1;
+        _auto_held = -1;
 #endif
 
         // Lay out the whole course (at most MAX_FENCES fences).
-        const course_def& c = COURSES[_format][_level];
+        const course_def& c = COURSES[_level];
         BN_ASSERT(c.count <= MAX_FENCES, "horse_arena: too many fences: ", c.count);
+        _ride.set_pace(c.pace);
         int x = 0;
         int number = 0;
-        int start = 0;
 
         for(int i = 0; i < c.count; ++i)
         {
@@ -360,18 +278,14 @@ namespace sb::horse
             if(cf.element == 0)
             {
                 ++number;
-                start = i;
             }
 
-            bool joker = cf.kind == F_JOKER;
             bool combination = cf.element > 0 || (i + 1 < c.count && c.fences[i + 1].element > 0);
-            add_fence(x, cf.kind, joker ? 0 : number, combination ? cf.element : -1, start);
+            add_fence(x, cf.kind, number, combination ? cf.element : -1);
         }
 
+        _fence_count = number;
         _finish_x = x + FINISH_AFTER_PX;
-        // The time allowed: whole seconds, so "45" on the clock means exactly 45.0 s.
-        int frames = (bn::fixed(_finish_x) / c.time_speed).integer();
-        _time_allowed = ((frames + 59) / 60 + c.slack_seconds) * 60;
 
         int sx = _ride.screen_x(_finish_x);
         _finish = bn::sprite_items::horse_finish.create_sprite(sx + FINISH_POLE_DX, GROUND_Y - 60, 0);
@@ -386,7 +300,7 @@ namespace sb::horse
         set_hud_visible(false);         // shown when the countdown starts (not over the intro and menus)
     }
 
-    void arena::add_fence(int x, int k, int number, int letter, int combination_start)
+    void arena::add_fence(int x, int k, int number, int letter)
     {
         _fences.push_back(fence());
         fence& f = _fences.back();
@@ -394,10 +308,9 @@ namespace sb::horse
         f.kind = k;
         f.number = number;
         f.letter = letter;
-        f.combination_start = combination_start;
     }
 
-    // A fence's sprites are only made while it's near the screen (a Hard course has 15 fences and up to 40
+    // A fence's sprites are only made while it's near the screen (a Hard course has 15 fences and up to 30
     // sprites, and the controls pages and the ornament card need room too), in the state it's in.
     void arena::make_sprites(fence& f)
     {
@@ -407,14 +320,15 @@ namespace sb::horse
         for(int i = 0; i < type.pieces; ++i)
         {
             const piece& p = type.art[i];
-            int y = p.art == ART_WATER ? WATER_Y : FENCE_Y;
-            bool down = f.knocked && (f.kind == F_WATER || p.pole == f.knocked_pole);
-            bn::sprite_ptr sprite = art_item(p.art).create_sprite(sx + p.dx, y, down ? p.down : p.frame);
+            int y = p.element == E_WATER ? WATER_Y : FENCE_Y;
+            bn::sprite_ptr sprite = art_item(p.element).create_sprite(sx + p.dx, y, art_frame(p.element, 0));
             sprite.set_bg_priority(1);
             sprite.set_z_order(Z_BACK);
             f.sprites.push_back(bn::move(sprite));
             f.dx.push_back(p.dx);
         }
+
+        set_piece_frames(f);
 
         // The number on a little board above it.
         bn::sprite_text_generator& generator = sb::text_generator();
@@ -422,7 +336,8 @@ namespace sb::horse
         generator.set_bg_priority(1);
         generator.set_center_alignment();
         bn::string<4> label = fence_label(f.number, f.letter);
-        generator.generate(sx, GROUND_Y - top_of(f.kind) - 12, label, f.plate);
+        int plate_y = f.kind == F_WATER ? GROUND_Y - 22 : GROUND_Y - top_of(f.kind) - 10;
+        generator.generate(sx, plate_y, label, f.plate);
         generator.set_left_alignment();
         generator.set_bg_priority(0);
 
@@ -430,6 +345,25 @@ namespace sb::horse
         {
             sprite.set_z_order(Z_BACK);
             f.plate_dx.push_back(sprite.x().integer() - sx);
+        }
+    }
+
+    // Each piece in its state: the knocked pole falling (for FALL_FRAMES), then down; the water splashing.
+    void arena::set_piece_frames(fence& f)
+    {
+        const fence_type& type = TYPES[f.kind];
+
+        for(int i = 0; i < type.pieces && i < f.sprites.size(); ++i)
+        {
+            const piece& p = type.art[i];
+            int state = 0;
+
+            if(f.knocked && (p.element == E_WATER || p.pole == f.knocked_pole))
+            {
+                state = f.falling > 0 ? 1 : 2;
+            }
+
+            f.sprites[i].set_tiles(art_item(p.element).tiles_item(), art_frame(p.element, state));
         }
     }
 
@@ -445,7 +379,7 @@ namespace sb::horse
     {
         _hud_visible = visible;
         _ride.set_hud_visible(visible);
-        _time_label.set_visible(visible);
+        _fence_label.set_visible(visible);
         _score_label.set_visible(visible);
         _hint_label.set_visible(visible);
         _banner.set_visible(visible);
@@ -459,26 +393,29 @@ namespace sb::horse
 
     int arena::faults() const
     {
-        return (_knockdowns + _refusals + _splashes) * FAULTS + _time_faults;
+        return (_knockdowns + _splashes) * FAULTS;
     }
 
-    int arena::score() const
-    {
-        return bn::max(0, _points + _joker - _time_faults);
-    }
-
-    int arena::result_value() const
-    {
-        return _format == FORMAT_ACCUMULATOR ? score() : faults();
-    }
-
+    // Numbered fences jumped clear, as the HUD counts them: a double is one fence, clear if every element is.
     int arena::count_clean() const
     {
         int clean = 0;
 
-        for(const fence& f : _fences)
+        for(int number = 1; number <= _fence_count; ++number)
         {
-            if(! f.faulted_ever && ! f.skipped && ! f.around && f.done)
+            bool clear = true;
+            bool done = false;
+
+            for(const fence& f : _fences)
+            {
+                if(f.number == number)
+                {
+                    clear = clear && ! f.knocked;
+                    done = f.done;
+                }
+            }
+
+            if(clear && done)
             {
                 ++clean;
             }
@@ -489,6 +426,11 @@ namespace sb::horse
 
     bool arena::play()
     {
+#ifdef HORSE_AUTOPILOT_LOOP
+        // Test builds: round after round (Easy, Medium, Hard, Easy ...), no results card.
+        for(int round = 1; ; ++round)
+        {
+#endif
         countdown();
         bool quit = false;
 
@@ -519,23 +461,27 @@ namespace sb::horse
         set_hud_visible(false);
         _banner.clear();
         _hint_label.clear();
-        _time_label.clear();
+        _fence_label.clear();
         _score_label.clear();
-        _shown_tenths = -1;
         _shown_score = -1;
         _shown_hint = -1;
+        _shown_fence = -1;
 
         if(quit)
         {
             return false;
         }
 
-        BN_LOG("Show jumping round: ", _format == FORMAT_ACCUMULATOR ? "accumulator " : "course ", LEVEL_NAMES[_level],
-               ", faults ", faults(), ", points ", score(), " (fences ", _points, " joker ", _joker, " time -",
-               _time_faults, "), time ", frames_to_hundredths(_finish_frames), " allowed ",
-               frames_to_hundredths(_time_allowed), ", knockdowns ", _knockdowns, " refusals ", _refusals,
-               " (run-outs ", _runouts, ") water ", _splashes, ", clean ", count_clean(), "/", _fences.size());
+        BN_LOG("Show jumping round: ", LEVEL_NAMES[_level], " faults ", faults(), " knockdowns ", _knockdowns,
+               " water ", _splashes, " clean ", count_clean(), "/", _fence_count, " heavy ", _heavy,
+               " frames ", _finish_frames);
+#ifdef HORSE_AUTOPILOT_LOOP
+        BN_LOG("horse loop round ", round);
+        reset((_level + 1) % 3);
+        }
+#else
         return results();
+#endif
     }
 
     // 3, 2, 1, GO!
@@ -569,25 +515,28 @@ namespace sb::horse
 
     bool arena::step()
     {
-        bool faster = false, slower = false, jump = false;
+        bool pressed = false, held = false;
 #ifdef HORSE_AUTOPILOT
-        autopilot(faster, slower, jump);
+        autopilot(pressed, held);
 #else
-        faster = bn::keypad::right_held();
-        slower = bn::keypad::left_held();
-        jump = bn::keypad::a_pressed();
+        pressed = bn::keypad::a_pressed();
+        held = bn::keypad::a_held();
 #endif
 
-        _ride.step(faster, slower, jump);
+        _ride.step(pressed, held);
+
+        if(_ride.just_took_off())
+        {
+            _jump_for = _next;
+        }
+        else if(_ride.just_landed())
+        {
+            check_landing();
+        }
 
         if(! _finished)
         {
             judge();
-
-            if(_ride.frames() == _time_allowed + 1)
-            {
-                _banner.show("Over the time allowed!", sb::text_color::RED);
-            }
 
             if(_ride.centre() >= _finish_x)
             {
@@ -599,6 +548,19 @@ namespace sb::horse
             --_coast;
         }
 
+        for(fence& f : _fences)
+        {
+            if(f.falling > 0)
+            {
+                --f.falling;
+
+                if(f.falling == 0)
+                {
+                    set_piece_frames(f);
+                }
+            }
+        }
+
         _banner.update();
         update_hud();
         draw();
@@ -608,9 +570,7 @@ namespace sb::horse
     // ------------------------------------------------------------------------------------------- judging
     void arena::judge()
     {
-        // Nothing is judged while the horse turns away and circles back after a refusal: it may still be
-        // standing past a combination's element a, which has to be jumped again, not ridden through.
-        if(_next >= _fences.size() || _ride.refusing())
+        if(_next >= _fences.size())
         {
             return;
         }
@@ -620,48 +580,28 @@ namespace sb::horse
         if(f.kind == F_WATER)
         {
             judge_water(f);
-
-            if(! f.done)
-            {
-                refusal_check(f);
-            }
-
-            return;
         }
-
-        // Poles: on the ground, a refusal comes first. At top speed the horse covers 3-4 px a frame, so its
-        // front can reach the first pole in the same frame it gets to the refusal line: that's one run-out,
-        // not a knockdown as well.
-        if(! _ride.airborne())
+        else
         {
-            refusal_check(f);
-
-            if(_ride.refusing() || f.done)
-            {
-                return;
-            }
+            judge_poles(f);
         }
-
-        judge_poles(f);
     }
 
-    // Poles: hooves below a pole's top while over it knock it down (one knockdown per fence per attempt).
+    // Poles: hooves below a pole's top while over it knock it down (one knockdown per fence). On the ground the
+    // horse runs straight into the first pole: that's a knockdown too.
     void arena::judge_poles(fence& f)
     {
         const fence_type& type = TYPES[f.kind];
 
-        if(! f.around)
+        for(int i = 0; i < type.poles && ! f.knocked; ++i)
         {
-            for(int i = 0; i < type.poles; ++i)
-            {
-                const pole& p = type.p[i];
-                int pl = f.x + p.dx - p.half;
-                int pr = f.x + p.dx + p.half;
+            const pole& p = type.p[i];
+            int pl = f.x + p.dx - p.half;
+            int pr = f.x + p.dx + p.half;
 
-                if(! f.knocked && pl < _ride.front() && pr > _ride.back() && _ride.height() < p.height - HIT_TOLERANCE)
-                {
-                    knock(f, i);
-                }
+            if(pl < _ride.front() && pr > _ride.back() && _ride.height() < p.height - HIT_TOLERANCE)
+            {
+                knock(f, i);
             }
         }
 
@@ -671,190 +611,72 @@ namespace sb::horse
         }
     }
 
-    // The water jump: judged where the horse lands.
+    // The water jump: a landing in it, or galloping into it on the ground, is a foot in the water.
     void arena::judge_water(fence& f)
     {
-        if(! _ride.just_landed())
+        int c = _ride.centre();
+
+        if(_ride.just_landed() && bn::abs(c - f.x) < WATER_HALF + 2)
+        {
+            splash(f);
+        }
+        else if(! _ride.airborne() && c > f.x - WATER_HALF + 4 && c < f.x + WATER_HALF)
+        {
+            splash(f);
+        }
+        else if(c > f.x + WATER_HALF + 2 && ! _ride.airborne())
+        {
+            pass(f);
+        }
+    }
+
+    // A jump far too big for a low fence lands heavy (TOO_BIG, horse_ride.h): no faults, but a stumble.
+    void arena::check_landing()
+    {
+        if(_jump_for < 0 || _jump_for >= _fences.size())
         {
             return;
         }
 
-        int c = _ride.centre();
+        const fence& f = _fences[_jump_for];
+        int too_big = TYPES[f.kind].too_big;
+        _jump_for = -1;
 
-        if(bn::abs(c - f.x) < WATER_HALF + HORSE_HALF / 2)
+        if(too_big > 0 && ! f.knocked && _ride.jump_top() > too_big)
         {
-            f.knocked = true;
-            f.faulted_ever = true;
-            ++_splashes;
-
-            if(! f.sprites.empty())
-            {
-                f.sprites[0].set_tiles(bn::sprite_items::horse_ditch.tiles_item(), 1);
-            }
-
-            _ride.stumble(45, 18);
-            sb::sfx(bn::sound_items::sfx_splash);
-            _banner.show(_format == FORMAT_ACCUMULATOR ? "In the water! No points" : "Foot in the water! 4 faults",
-                         sb::text_color::RED);
-            pass(f);
+            ++_heavy;
+            _ride.land_heavy();
+            SB_EV("horse heavy ", fence_label(f.number, f.letter), " top ", _ride.jump_top(), " at ", _ride.frames());
+            _banner.show("Too big! Stumble", sb::text_color::DARK);
         }
-        else if(c > f.x)
-        {
-            pass(f);
-        }
+    }
+
+    void arena::splash(fence& f)
+    {
+        f.knocked = true;
+        ++_splashes;
+        set_piece_frames(f);
+        SB_EV("horse water ", fence_label(f.number, f.letter), " at ", _ride.frames());
+        _ride.stumble(45, 18);
+        sb::sfx(bn::sound_items::sfx_splash);
+        _banner.show("Water! 4 faults", sb::text_color::RED);
+        pass(f);
     }
 
     void arena::knock(fence& f, int pole_index)
     {
         f.knocked = true;
         f.knocked_pole = pole_index;
-        f.faulted_ever = true;
+        f.falling = FALL_FRAMES;
+        set_piece_frames(f);
         const fence_type& type = TYPES[f.kind];
 
-        for(int i = 0; i < type.pieces && i < f.sprites.size(); ++i)
-        {
-            if(type.art[i].pole == pole_index)
-            {
-                f.sprites[i].set_tiles(art_item(type.art[i].art).tiles_item(), type.art[i].down);
-            }
-        }
-
-        SB_EV("horse knock ", fence_label(f.number, f.letter), " at ", _ride.frames());
+        SB_EV("horse knock ", fence_label(f.number, f.letter), " pole ", pole_index, " at ", _ride.frames());
         _ride.add_puff(f.x + type.p[pole_index].dx);
         _ride.stumble(30, 10);
         sb::sfx(bn::sound_items::sfx_hurt);
-
-        if(f.kind == F_JOKER)
-        {
-            _joker = -JOKER_POINTS;
-            _joker_state = 2;
-            _banner.show("Joker down! -16", sb::text_color::RED);
-        }
-        else
-        {
-            ++_knockdowns;
-            _banner.show(_format == FORMAT_ACCUMULATOR ? "Knockdown! No points" : "Knockdown! 4 faults",
-                         sb::text_color::RED);
-        }
-    }
-
-    // Running up to a fence on the ground without taking off: a refusal (or a run-out, at speed).
-    void arena::refusal_check(fence& f)
-    {
-        if(_ride.airborne() || _ride.refusing())
-        {
-            return;
-        }
-
-        if(_ride.front() < left_edge(f.kind, f.x) - REFUSE_GAP)
-        {
-            return;
-        }
-
-        // Took off too early and came down on the fence (or right in front of it): that's a knockdown
-        // (judge_poles() counts it), not a refusal. The water: coming down short is a refusal.
-        if(f.kind != F_WATER && (_ride.just_landed() || f.landed_on))
-        {
-            f.landed_on = true;
-            return;
-        }
-
-        if(f.kind == F_JOKER)
-        {
-            // The joker can be left out: the horse goes round it.
-            if(! f.around)
-            {
-                f.around = true;
-                _joker_state = 3;
-                _banner.show("Rode around the joker", sb::text_color::DARK);
-            }
-
-            return;
-        }
-
-        bool runout = _ride.speed() >= RUNOUT_SPEED;
-        ++_refusals;
-        f.faulted_ever = true;
-
-        if(runout)
-        {
-            ++_runouts;
-        }
-
-        fence& first = _fences[f.combination_start];
-        ++first.refusals;
-        SB_EV("horse ", runout ? "runout " : "refusal ", fence_label(f.number, f.letter), " at ", _ride.frames());
-
-        // Circle back for another try, but not past the fence before (or, inside a combination, back to well
-        // before element a: the whole combination is jumped again).
-        int index = &f - _fences.begin();
-        bool retake = f.letter > 0 && first.refusals < 2;
-        int back;
-
-        if(retake)
-        {
-            back = _ride.centre() - (left_edge(first.kind, first.x) - RETAKE_RUNWAY);
-        }
-        else
-        {
-            back = REFUSAL_BACK_PX;
-        }
-
-        int before = f.combination_start - 1;
-
-        if(before >= 0)
-        {
-            back = bn::min(back, _ride.centre() - right_edge(_fences[before].kind, _fences[before].x) - 24);
-        }
-
-        _ride.refuse(back);
-        bool accumulator = _format == FORMAT_ACCUMULATOR;
-
-        if(first.refusals >= 2)
-        {
-            f.skipped = true;       // taken out of your way (it isn't drawn any more)
-            _banner.show(accumulator ? "Refused again: no points" : "Refused again: skip it, 4 faults",
-                         sb::text_color::RED);
-            pass(f);
-        }
-        else if(retake)
-        {
-            bn::string<40> text(runout ? "Run-out! Back to " : "Refusal! Back to ");
-            text.append(fence_label(first.number, 0));
-            text.append(accumulator ? "" : ", 4 faults");
-            _banner.show(text, sb::text_color::RED);
-            retake_combination(index);
-        }
-        else
-        {
-            bn::string<40> text(runout ? "Run-out!" : "Refusal!");
-            text.append(accumulator ? " Try again" : " 4 faults");
-            _banner.show(text, sb::text_color::RED);
-        }
-    }
-
-    // A refusal inside a combination: it's jumped again from element a (rebuilt).
-    void arena::retake_combination(int index)
-    {
-        int start = _fences[index].combination_start;
-
-        for(int i = start; i <= index; ++i)
-        {
-            fence& f = _fences[i];
-            const fence_type& type = TYPES[f.kind];
-            f.knocked = false;
-            f.knocked_pole = -1;
-            f.landed_on = false;
-            f.done = false;
-
-            for(int p = 0; p < type.pieces && p < f.sprites.size(); ++p)
-            {
-                f.sprites[p].set_tiles(art_item(type.art[p].art).tiles_item(), type.art[p].frame);
-            }
-        }
-
-        _next = start;
-        SB_EV("horse retake ", fence_label(_fences[start].number, _fences[start].letter));
+        ++_knockdowns;
+        _banner.show("Knockdown! 4 faults", sb::text_color::RED);
     }
 
     // The fence is behind you: the next one is up.
@@ -867,34 +689,11 @@ namespace sb::horse
 
         f.done = true;
         _next = bn::max(_next, &f - _fences.begin() + 1);
-        SB_EV("horse pass ", fence_label(f.number, f.letter), f.knocked ? " down" : f.skipped ? " skipped" : " clear",
-              " at ", _ride.frames());
+        SB_EV("horse pass ", fence_label(f.number, f.letter), f.knocked ? " down" : " clear", " at ", _ride.frames());
 
-        if(f.kind == F_JOKER)
-        {
-            if(! f.knocked && ! f.around && ! f.skipped)
-            {
-                _joker = JOKER_POINTS;
-                _joker_state = 1;
-                _banner.show("Joker clear! +16", sb::text_color::BLUE);
-                sb::sfx(bn::sound_items::sfx_record);
-            }
-
-            return;
-        }
-
-        if(! f.knocked && ! f.skipped)
+        if(! f.knocked)
         {
             sb::sfx(bn::sound_items::sfx_point);
-
-            if(_format == FORMAT_ACCUMULATOR)
-            {
-                _points += f.number;
-                ++_fences_clear;
-                bn::string<8> text("+");
-                text.append(sb::to_text(f.number));
-                _banner.show(text, sb::text_color::BLUE, 40);
-            }
         }
     }
 
@@ -905,19 +704,7 @@ namespace sb::horse
         _coast = FINISH_COAST_FRAMES;
         _ride.stop();
 
-        if(_finish_frames > _time_allowed)
-        {
-            _time_faults = (_finish_frames - _time_allowed + 59) / 60;     // 1 for every second or part of one
-        }
-
-        if(_format == FORMAT_ACCUMULATOR)
-        {
-            bn::string<24> text(sb::to_text(score()));
-            text.append(score() == 1 ? " point" : " points");
-            _banner.show(text, sb::text_color::BLUE, FINISH_COAST_FRAMES);
-            sb::sfx(bn::sound_items::sfx_go);
-        }
-        else if(faults() == 0)
+        if(faults() == 0)
         {
             _banner.show("Clear round!", sb::text_color::BLUE, FINISH_COAST_FRAMES);
             sb::sfx(bn::sound_items::sfx_record);
@@ -925,100 +712,117 @@ namespace sb::horse
         else
         {
             bn::string<24> text(sb::to_text(faults()));
-            text.append(faults() == 1 ? " fault" : " faults");
+            text.append(" faults");
             _banner.show(text, sb::text_color::DARK, FINISH_COAST_FRAMES);
             sb::sfx(bn::sound_items::sfx_go);
         }
     }
 
     // ------------------------------------------------------------------------------------------- autopilot
-    int arena::takeoff_for(const fence& f, bn::fixed speed) const
+    // Where to take off for the fence's own hold (the pin on Easy): the top of the jump over its middle.
+    int arena::takeoff_for(const fence& f) const
     {
-        // The middle of the jump over the middle of the fence.
-        return f.x - (jump_length(speed) / 2).integer();
+        const fence_type& type = TYPES[f.kind];
+        return f.x + type.apex_dx - jump_path(type.hold, _ride.pace()).to_apex;
     }
 
-    void arena::autopilot(bool& faster, bool& slower, bool& jump)
+    void arena::autopilot(bool& pressed, bool& held)
     {
 #ifdef HORSE_AUTOPILOT
-        // Test builds only: rides each fence at its best speed and takes off at the best spot.
-        // HORSE_AUTOPILOT = 1 (perfect), 2 (average) or 3 (weak): how far off the speed and the takeoff are.
-        if(_next >= _fences.size() || _ride.refusing())
+        // Test builds only. HORSE_AUTOPILOT = 1 (strong), 2 (average) or 3 (weak): how far off the takeoff
+        // (in frames) and the hold (in frames) can be, at random for each fence. The average one misreads 10 % of
+        // the fences (it holds A as long as for another kind), the weak one 30 %, and it tends to let go too soon.
+        if(_auto_held >= 0)
         {
-            faster = ! _ride.refusing();
+            held = _auto_held < _auto_hold;
+            ++_auto_held;
+
+            if(! held)
+            {
+                _auto_held = -1;
+            }
+
+            return;
+        }
+
+        if(_next >= _fences.size() || _finished)
+        {
             return;
         }
 
         const fence& f = _fences[_next];
+        const fence_type& type = TYPES[f.kind];
         int skill = HORSE_AUTOPILOT;
-        int plan = _next * 4 + f.refusals;
 
-        if(_auto_for != plan)
+        if(_auto_for != _next)
         {
-            _auto_for = plan;
-            int timing = skill <= 1 ? 0 : skill == 2 ? 7 : 14;
-            int speed = skill <= 1 ? 0 : skill == 2 ? 25 : 50;
-            _auto_dx = sb::rand_range(-timing, timing);
-            _auto_speed = TYPES[f.kind].best_speed + bn::fixed(sb::rand_range(-speed, speed)) / 100;
-        }
-
-        faster = _ride.target_speed() < _auto_speed - bn::fixed(0.05);
-        slower = _ride.target_speed() > _auto_speed + bn::fixed(0.05);
-
-        if(f.kind == F_JOKER && skill >= 3)
-        {
-            return;     // the weak rider goes round the joker
-        }
-
-#ifdef HORSE_TEST_REFUSE_B
-        // Test the combination retake: the first try at each element b isn't jumped (a refusal or run-out),
-        // so the whole combination has to be jumped again from element a.
-        if(f.letter == 1 && _fences[f.combination_start].refusals == 0)
-        {
-            return;
-        }
+            _auto_for = _next;
+            int timing = skill <= 1 ? 2 : skill == 2 ? 4 : 6;
+            int hold = skill <= 1 ? 2 : skill == 2 ? 4 : 5;
+            int bias = skill >= 3 ? -3 : 0;
+            int misread = skill <= 1 ? 0 : skill == 2 ? 10 : 30;     // % of fences read wrong: another one's hold
+            int base = sb::rand_range(0, 99) < misread ? TYPES[sb::rand_range(0, F_COUNT - 1)].hold : type.hold;
+            _auto_hold = bn::clamp(base + bias + sb::rand_range(-hold, hold), 2, HOLD_MAX + 4);
+#ifdef HORSE_AUTOPILOT_HOLD
+            _auto_hold = HORSE_AUTOPILOT_HOLD;      // one hold for every fence (e.g. 20: "always hold A")
 #endif
+            _auto_dx = (_ride.pace() * sb::rand_range(-timing, timing)).integer();
+        }
 
-        int takeoff = takeoff_for(f, _ride.speed()) + _auto_dx;
+        // Its own takeoff spot for the hold it's going to use.
+        int takeoff = f.x + type.apex_dx - jump_path(_auto_hold, _ride.pace()).to_apex + _auto_dx;
         bn::fixed d = _ride.distance();
-        jump = d >= takeoff && d < takeoff + _ride.speed() + 1;
+
+        if(d < takeoff && d + _ride.speed() >= takeoff)
+        {
+            pressed = true;
+            held = true;
+            _auto_held = 0;
+        }
 #else
-        (void) faster;
-        (void) slower;
-        (void) jump;
+        (void) pressed;
+        (void) held;
 #endif
     }
 
     // ------------------------------------------------------------------------------------------------- HUD
     void arena::update_hud()
     {
-        int frames = _finished ? _finish_frames : _ride.frames();
-        int tenths = frames_to_hundredths(frames) / 10;
+        int number = _next < _fences.size() ? _fences[_next].number : _fence_count + 1;
 
-        if(tenths != _shown_tenths)
+        if(number != _shown_fence)
         {
-            _shown_tenths = tenths;
-            bn::string<24> text(time_text(tenths * 10));
-            text.append(" / ");
-            text.append(sb::to_text(_time_allowed / 60));
-            _time_label.set(-114, -71, text, frames > _time_allowed ? sb::text_color::RED : sb::text_color::WHITE);
-            _time_label.set_visible(_hud_visible);
+            _shown_fence = number;
+            bn::string<24> text;
+
+            if(number <= _fence_count)
+            {
+                text.append("Fence ");
+                text.append(sb::to_text(number));
+                text.append(" of ");
+                text.append(sb::to_text(_fence_count));
+            }
+            else
+            {
+                text.append("Finish!");
+            }
+
+            _fence_label.set(-114, -71, text, sb::text_color::WHITE);
+            _fence_label.set_visible(_hud_visible);
         }
 
-        int shown = _format == FORMAT_ACCUMULATOR ? _points + _joker : faults();
+        int shown = faults();
 
         if(shown != _shown_score)
         {
             _shown_score = shown;
-            bn::string<24> text(_format == FORMAT_ACCUMULATOR ? "Points " : "Faults ");
+            bn::string<24> text("Faults ");
             text.append(sb::to_text(shown));
-            sb::text_color color = _format == FORMAT_ACCUMULATOR ? sb::text_color::WHITE :
-                                   shown ? sb::text_color::RED : sb::text_color::WHITE;
-            _score_label.set(114, -71, text, color, sb::align::RIGHT);
+            _score_label.set(114, -71, text, shown ? sb::text_color::RED : sb::text_color::WHITE, sb::align::RIGHT);
             _score_label.set_visible(_hud_visible);
         }
 
-        // Easy only: which fence is next and how to ride it.
+        // Easy only: which fence is next and how to jump it.
         if(! helpers())
         {
             return;
@@ -1034,20 +838,10 @@ namespace sb::horse
             {
                 const fence& f = _fences[_next];
                 const fence_type& type = TYPES[f.kind];
-                bn::string<48> text;
-
-                if(f.kind == F_JOKER)
-                {
-                    text.append("Joker: ");
-                }
-                else
-                {
-                    text.append(fence_label(f.number, f.letter));
-                    text.append(": ");
-                    text.append(type.name);
-                    text.append(", ");
-                }
-
+                bn::string<48> text(fence_label(f.number, f.letter));
+                text.append(": ");
+                text.append(type.name);
+                text.append(", ");
                 text.append(type.advice);
                 _hint_label.set(0, -58, text, sb::text_color::YELLOW, sb::align::CENTER);
             }
@@ -1066,12 +860,7 @@ namespace sb::horse
 
         if(helpers() && ! _finished && _next < _fences.size())
         {
-            const fence& f = _fences[_next];
-
-            if(! (f.kind == F_JOKER && f.around))
-            {
-                marker = takeoff_for(f, _ride.target_speed());
-            }
+            marker = takeoff_for(_fences[_next]);
         }
 
         _ride.draw(marker);
@@ -1090,7 +879,7 @@ namespace sb::horse
                 free_sprites(f);
             }
 
-            bool on_screen = sx > -160 && sx < 160 && ! f.skipped && ! _scene_hidden;
+            bool on_screen = sx > -160 && sx < 160 && ! _scene_hidden;
 
             for(int i = 0; i < f.sprites.size(); ++i)
             {
@@ -1119,148 +908,111 @@ namespace sb::horse
     // -------------------------------------------------------------------------------------- the results card
     bn::string<16> arena::record_value_text(int value)
     {
-        int packed = RECORD_BASE - value;
-        int f = packed / 10000;
         bn::string<16> text;
 
-        if(f == 0)
+        if(value > OLD_RECORD_BASE)
         {
-            text.append("Clear ");
+            int f = (RECORD_BASE - value) / 10000;
+
+            if(f == 0)
+            {
+                text.append("Clear round");
+            }
+            else
+            {
+                text.append(sb::to_text(f));
+                text.append(" faults");
+            }
+
+            return text;
         }
-        else
+
+        // The speed version's record (decision 0017): faults and time.
+        int packed = OLD_RECORD_BASE - value;
+        int f = packed / 10000;
+        int hundredths = packed % 10000;
+        text.append(f == 0 ? "Clear " : "");
+
+        if(f > 0)
         {
             text.append(sb::to_text(f));
             text.append("f ");
         }
 
-        text.append(time_text(packed % 10000));
+        text.append(sb::to_text(hundredths / 100));
+        text.append(".");
+        text.append(sb::to_text((hundredths / 10) % 10));
         text.append("s");
         return text;
     }
 
-    bn::string<16> arena::accumulator_value_text(int value)
-    {
-        int points = (value - 1) / 10000;
-        bn::string<16> text(sb::to_text(points));
-        text.append(points == 1 ? " pt" : " pts");
-        return text;
-    }
-
-    // The card: the result, where it came from (faults by cause or points by part, the time against the time
-    // allowed), what this level's ornament needed and whether you got it, the best round. Returns true to ride
-    // again.
+    // The card: the result, where the faults came from, what this level's ornament needed and whether you got
+    // it, the best round. Returns true to ride again.
     bool arena::results()
     {
-        bool accumulator = _format == FORMAT_ACCUMULATOR;
-        int value = result_value();
-        int hundredths = frames_to_hundredths(_finish_frames);
+        int value = faults();
         int tier = _level + 1;
         int had = sb::progress::earned_tier(sb::GAME_HORSE);
 
         // The record first, then the ornament: award_ornament() saves the tier and then waits on its banner, so a
-        // power-off during the banner must not lose the record. Each format keeps its own records
-        // (docs/decisions/0017-record-slots.md): the Course its best round (fewest faults, then time) in 18-20, the
-        // Accumulator its best points (then time) in 29-31.
-        int slot = (accumulator ? sb::record_slot::HORSE_ACCUM_FIRST : sb::record_slot::HORSE_FIRST) + _level;
-        bool record = sb::submit_extra(slot, accumulator ? accumulator_record_value(value, hundredths) :
-                                                           record_value(faults(), hundredths),
-                                       sb::player_character());
-
+        // power-off during the banner must not lose the record (decision 0020: fewest faults, slots 18-20).
+        int slot = sb::record_slot::HORSE_FIRST + _level;
+        bool record = sb::submit_extra(slot, record_value(value), sb::player_character());
         int earned = sb::award_ornament(sb::GAME_HORSE, _level, value);
 
         if(earned == 0)
         {
-            bool good = record || (accumulator ? _joker_state == 1 : faults() == 0);
-            sb::play_jingle(good ? bn::music_items::jingle_record : bn::music_items::jingle_over);
+            sb::play_jingle(record || value == 0 ? bn::music_items::jingle_record : bn::music_items::jingle_over);
         }
 
         // Everything fits in the box (rows 0..13), so the menu below (rows 14..19) doesn't cover it.
         sb::panel(3, 0, 24, 14);
-        sb::label title, left[4], right[4], goal, status, best, record_label;
-        constexpr int LEFT_X = -88, RIGHT_X = 88, ROW0 = -58, STEP = 11;
+        sb::label title, left[3], right[3], goal, status, best, record_label;
+        constexpr int LEFT_X = -88, RIGHT_X = 88, ROW0 = -56, STEP = 12;
 
         bn::string<40> text(LEVEL_NAMES[_level]);
         text.append(": ");
 
-        if(accumulator)
-        {
-            text.append(sb::to_text(value));
-            text.append(value == 1 ? " point" : " points");
-        }
-        else if(value == 0)
+        if(value == 0)
         {
             text.append("Clear round!");
         }
         else
         {
             text.append(sb::to_text(value));
-            text.append(value == 1 ? " fault" : " faults");
+            text.append(" faults");
         }
 
-        title.set(0, -71, text, accumulator || value == 0 ? sb::text_color::BLUE : sb::text_color::RED,
-                  sb::align::CENTER);
+        title.set(0, -71, text, value == 0 ? sb::text_color::BLUE : sb::text_color::RED, sb::align::CENTER);
 
-        // The time against the time allowed (both formats).
-        bn::string<40> clock("Time ");
-        clock.append(time_text_exact(hundredths));
-        clock.append("s, allowed ");
-        clock.append(sb::to_text(_time_allowed / 60));
-        clock.append("s");
-
-        auto row = [&](int i, const bn::string_view& what, int amount, bool sign) {
+        auto row = [&](int i, const bn::string_view& what, int amount) {
             left[i].set(LEFT_X, ROW0 + i * STEP, what, sb::text_color::DARK);
-            bn::string<12> number;
-
-            if(sign && amount > 0)
-            {
-                number.append("+");
-            }
-
-            number.append(sb::to_text(amount));
-            right[i].set(RIGHT_X, ROW0 + i * STEP, number, amount == 0 ? sb::text_color::DARK :
-                         (sign ? amount > 0 : amount < 0) ? sb::text_color::BLUE : sb::text_color::RED,
+            bn::string<12> number(sb::to_text(amount));
+            right[i].set(RIGHT_X, ROW0 + i * STEP, number, amount == 0 ? sb::text_color::DARK : sb::text_color::RED,
                          sb::align::RIGHT);
         };
 
-        if(accumulator)
-        {
-            bn::string<40> line("Fences 1-8: ");
-            line.append(sb::to_text(_fences_clear));
-            line.append(" clear");
-            row(0, line, _points, true);
+        auto cause = [](const char* what, int count) {
+            bn::string<40> line(what);
+            line.append(" x");
+            line.append(sb::to_text(count));
+            return line;
+        };
 
-            constexpr const char* JOKER[] = { "Joker: not reached", "Joker: clear", "Joker: knocked down",
-                                              "Joker: ridden around" };
-            row(1, JOKER[_joker_state], _joker, true);
-            row(2, clock, -_time_faults, true);
+        row(0, cause("Knockdowns", _knockdowns), _knockdowns * FAULTS);
+        row(1, cause("Water", _splashes), _splashes * FAULTS);
 
-            bn::string<40> misses("Knockdowns ");
-            misses.append(sb::to_text(_knockdowns + (_joker_state == 2 ? 1 : 0)));
-            misses.append(", refusals ");
-            misses.append(sb::to_text(_refusals));
-            left[3].set(LEFT_X, ROW0 + 3 * STEP, misses, sb::text_color::DARK);
-        }
-        else
-        {
-            // Faults by cause: how many times, and the faults they cost.
-            auto cause = [](const char* what, int count) {
-                bn::string<40> line(what);
-                line.append(" x");
-                line.append(sb::to_text(count));
-                return line;
-            };
-
-            row(0, cause("Knockdowns", _knockdowns), _knockdowns * FAULTS, false);
-            row(1, cause(_runouts ? "Refusals/run-outs" : "Refusals", _refusals), _refusals * FAULTS, false);
-            row(2, cause("Foot in the water", _splashes), _splashes * FAULTS, false);
-            row(3, clock, _time_faults, false);
-        }
+        bn::string<40> clean("Clear fences: ");
+        clean.append(sb::to_text(count_clean()));
+        clean.append(" of ");
+        clean.append(sb::to_text(_fence_count));
+        left[2].set(LEFT_X, ROW0 + 2 * STEP, clean, sb::text_color::DARK);
 
         // What this level's ornament needed, and how it went.
         bn::string<48> needed(sb::progress::tier_name(tier));
         needed.append(": ");
         needed.append(sb::progress::goal_text(sb::GAME_HORSE, tier));
-        goal.set(0, ROW0 + 4 * STEP + 2, needed, sb::text_color::RED, sb::align::CENTER);
+        goal.set(0, ROW0 + 3 * STEP + 4, needed, sb::text_color::RED, sb::align::CENTER);
 
         bn::string<40> how;
         sb::text_color how_color = sb::text_color::DARK;
@@ -1283,24 +1035,11 @@ namespace sb::horse
             // How far off: the goal table isn't visible from here, so find the line by asking it.
             int line = -1;
 
-            if(accumulator)
+            for(int f = value - 1; f >= 0 && line < 0; --f)
             {
-                for(int p = value + 1; p <= 120 && line < 0; ++p)
+                if(sb::progress::tier_for_result(sb::GAME_HORSE, _level, f) >= tier)
                 {
-                    if(sb::progress::tier_for_result(sb::GAME_HORSE, _level, p) >= tier)
-                    {
-                        line = p;
-                    }
-                }
-            }
-            else
-            {
-                for(int f = value - 1; f >= 0 && line < 0; --f)
-                {
-                    if(sb::progress::tier_for_result(sb::GAME_HORSE, _level, f) >= tier)
-                    {
-                        line = f;
-                    }
+                    line = f;
                 }
             }
 
@@ -1308,17 +1047,16 @@ namespace sb::horse
 
             if(line >= 0)
             {
-                int off = bn::abs(value - line);
+                int off = (value - line + FAULTS - 1) / FAULTS;
                 how.append(": ");
                 how.append(sb::to_text(off));
-                how.append(accumulator ? (off == 1 ? " point short" : " points short") :
-                                         (off == 1 ? " fault too many" : " faults too many"));
+                how.append(off == 1 ? " knockdown too many" : " knockdowns too many");
             }
 
             how_color = sb::text_color::RED;
         }
 
-        status.set(0, ROW0 + 5 * STEP + 2, how, how_color, sb::align::CENTER);
+        status.set(0, ROW0 + 4 * STEP + 4, how, how_color, sb::align::CENTER);
 
         {
             bn::string<40> best_line("Best: ");
@@ -1326,7 +1064,7 @@ namespace sb::horse
 
             if(best_value > 0)
             {
-                best_line.append(accumulator ? accumulator_value_text(best_value) : record_value_text(best_value));
+                best_line.append(record_value_text(best_value));
                 best_line.append("  ");
                 best_line.append(sb::extra_name(slot));
             }
@@ -1335,7 +1073,7 @@ namespace sb::horse
                 best_line.append("---");
             }
 
-            best.set(0, ROW0 + 6 * STEP + 2, best_line, sb::text_color::DARK, sb::align::CENTER);
+            best.set(0, ROW0 + 5 * STEP + 4, best_line, sb::text_color::DARK, sb::align::CENTER);
         }
 
         for(int t = 0; t < 50; ++t)
