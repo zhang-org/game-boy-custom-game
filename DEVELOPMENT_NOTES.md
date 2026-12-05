@@ -171,6 +171,11 @@ Learned the hard way while building the GBA game in `gba/`:
 - To test the full ending flow: `SB_TEST_ORNAMENTS=3333333 SB_TEST_AWARDED=3333330` and a new save, then talk to Adam or Charly: the last Gold is handed over, then the ending plays and the map comes back with the star on the tree.
 - `make USERFLAGS=...` builds run one after another can quietly reuse old objects. Before each one: wait a second, delete `snowberry.gba`/`snowberry.elf` and touch the files that read the flags (`main.cpp`, `world_map.cpp`, `sb_progress.cpp`, and `sb_core.cpp` for `SB_RESOURCE_LOG`).
 - `SB_RESOURCE_LOG` logs the peak sprites, palettes, tiles and CPU, with one `SCENE` line per scene.
+- Show Jumping switches:
+  - `HORSE_TEST_FORMAT=0|1` (dev ROM only) sets the `horse_format` variant at boot: 0 = Course, 1 = Accumulator + joker, without the Variants page.
+  - `HORSE_XC_ONLY=<kind>` makes every cross-country obstacle one kind (see `pick_kind()` in `horse_xc.cpp`; 4 = the bank).
+  - `HORSE_TEST_REFUSE_B` (with `HORSE_AUTOPILOT`) never jumps element b of a combination the first time, to test the retake from element a.
+  - The dev ROM logs `EV horse knock|refusal|runout|retake|pass <fence> ...` for every judging event in the arena.
 - Autopilots: `SLED_AUTOPILOT` (Time Trial: steers for the gates, no dodging; Endless: dodges too, `=1` weak / `=2` average / `=3` strong, which chases gates; the dev log shows `EV sled jump`, `EV sled hit <thing>` and `EV sled trial over ...`, and `SLED_TEST_NO_LAUNCH` brings back the old jumps that landed on the log), `HORSE_AUTOPILOT=1..3`, `FISHING_AUTOPILOT`, `CATCH_AUTOPILOT=N`, `SNOWBALL_AUTOPILOT`, `FLAPPY_AUTOPILOT` (flies only while R is held, so a script decides when to crash).
   `FISHING_AUTOPILOT` in the played `fishing.cpp` casts at full power, waits for the "!" and presses A in the middle of the green zone (850 points on Easy in a test run; the placeholder goals are scores 150 / 300 / 500 at any level until team F's rewrite sets them); the "steer the hook" autopilot of the same name is only in `fishing_steer.cpp` (`SB_FISHING_STEER` builds).
 
