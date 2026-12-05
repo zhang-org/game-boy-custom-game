@@ -56,7 +56,7 @@ int main()
     sb::set_player_character(sb::last_character());
 
     // Test builds only: pre-fill the ornament progress (make USERFLAGS="-DSB_TEST_ORNAMENTS=3333333
-    // -DSB_TEST_AWARDED=1200000 -DSB_TEST_PRESENTS=5"). The tiers are set exactly at every boot.
+    // -DSB_TEST_AWARDED=1200000 -DSB_TEST_PRESENTS=10"). The tiers are set exactly at every boot.
     // SB_PROGRESS_SELFTEST runs the progress self-test first (needs a new save).
 #ifdef SB_PROGRESS_SELFTEST
     sb::progress::selftest();
@@ -80,7 +80,7 @@ int main()
 #endif
 #ifdef SB_TEST_ENDING_SEEN
     // make USERFLAGS=-DSB_TEST_ENDING_SEEN: marks the ending as seen (saved), to see the star on the map tree
-    // (the golden one with SB_TEST_PRESENTS=5). Nothing unmarks it: use a new save to undo it.
+    // (the golden one with SB_TEST_PRESENTS=10). Nothing unmarks it: use a new save to undo it.
     if(! sb::progress::ending_seen())
     {
         sb::progress::set_ending_seen();

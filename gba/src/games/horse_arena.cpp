@@ -1,36 +1,29 @@
-// Show Jumping's main mode: a round in the show jumping arena (see horse_arena.h and decision 0020).
+// Show Jumping's main mode: a round in the show jumping arena (see horse_arena.h and decision 0025).
 //
-// The fences are real show jumping fences (striped poles in cups on white wing standards, graphics/horse/
-// horse_fences, drawn by tools/art/make_horse.py):
-//   * vertical, tall vertical   poles one above the other, no spread. Tap A for the low one; hold for the tall.
-//   * planks                    flat painted boards: a vertical that's a little taller (a short hold).
-//   * oxer, square oxer         two elements one behind the other (a spread): hold A long, it's wide.
-//   * triple bar                three poles rising away from you: long and high, hold A long.
-//   * wall                      a painted brick wall with coping blocks on top: the tallest, hold A long.
-//   * water                     a wide water jump: hold A long and land past the white lath (a foot in it: 4).
-//   * liverpool                 a vertical over a water tray: jump it like the planks (the tray is only scary).
-// Too big: a jump far higher than a low fence (the vertical, the planks, the liverpool) lands heavy (TOO_BIG in
-// horse_ride.h): the horse stumbles and can't take off again for a moment. No faults for that, but every course
-// puts low fences in doubles, trebles and related lines (the next fence one stride on), where a heavy landing
-// leaves no time to jump the next one. So holding A as long as you can is never the safe way round.
+// Adam's stage 4 note: "There are fences, you jump over them, and you have to jump higher over the higher ones."
+// So there are two kinds of fence, small and tall, both with striped poles in cups on white wing standards
+// (graphics/horse/horse_fences, drawn by tools/art/make_horse.py):
+//   * small fence   low poles, red or blue. Tap A.
+//   * tall fence    tall poles, blue or red, or the painted brick wall (the tallest). Hold A.
+// A jump that's too small (or too early, or too late) knocks a pole down: the pole falls and "Knocked" counts it.
+// A jump that's too big is always fine. No fence numbers, no doubles, no refusals, no time, no faults.
 //
-// The horse gallops on its own (no speed control, no refusals): miss the takeoff and it crashes through the poles
-// (a knockdown, the pole falls) or splashes through the water. Easy is the only course with helpers (the "what's
-// next" line and the takeoff pin), as Adam asked after his checkpoint playtest.
+// The horse gallops on its own. Easy, Medium and Hard differ by speed and by how many tall fences there are. Easy is
+// the only course with helpers (the "Small fence: tap A" line and the takeoff pin), as Adam asked after his
+// checkpoint playtest.
 //
 // Test builds: USERFLAGS=-DHORSE_AUTOPILOT=1 (strong), 2 (average) or 3 (weak) ride by themselves: the result line
 // ("Show jumping round: ...") is logged at the end of each round. Add -DHORSE_AUTOPILOT_LOOP and it rides round
-// after round, Easy, Medium, Hard, Easy ... with no results card (and no records or ornaments), for clear rates.
+// after round, Easy, Medium, Hard, Easy ... with no results card (and no records or ornaments), for knock counts.
 // Add -DHORSE_AUTOPILOT_HOLD=<frames> and it holds A that long at every fence (20: "always hold A"), with the same
 // takeoff timing as its skill.
-// The dev ROM logs every judging event: "EV horse knock|water|heavy|pass <fence> ...".
+// The dev ROM logs every judging event: "EV horse knock|pass <fence> ...".
 #include "horse_arena.h"
 
 #include "bn_assert.h"
 #include "bn_keypad.h"
 #include "bn_log.h"
 #include "bn_math.h"
-#include "bn_sprite_text_generator.h"
 #include "bn_string_view.h"
 
 #include "bn_music_items.h"
@@ -38,8 +31,6 @@
 #include "bn_sprite_items_horse_fences.h"
 #include "bn_sprite_items_horse_finish.h"
 #include "bn_sprite_items_horse_strip.h"
-#include "bn_sprite_items_horse_water.h"
-#include "bn_sprite_palette_items_font_pal_white.h"
 
 #include "sb_audio.h"
 #include "sb_core.h"
@@ -56,121 +47,55 @@ namespace sb::horse
         // ---- The fences
         enum kind
         {
-            F_VERTICAL, F_TALL, F_PLANKS, F_OXER, F_SQUARE, F_TRIPLE, F_WALL, F_WATER, F_LIVERPOOL, F_COUNT
+            F_SMALL_RED, F_SMALL_BLUE, F_TALL_BLUE, F_TALL_RED, F_WALL, F_COUNT
         };
 
-        // horse_fences elements (tools/art/make_horse.py: FENCE_ELEMENTS), 3 frames each: standing, falling, down.
-        enum element
-        {
-            E_VERTICAL, E_TALL, E_PLANKS, E_OXER_FRONT, E_OXER_BACK, E_SQUARE, E_TRIPLE_LOW, E_TRIPLE_MID,
-            E_TRIPLE_HIGH, E_WALL, E_LIVERPOOL, E_WATER = -1
-        };
-
+        // horse_fences elements (tools/art/make_horse.py: FENCE_ELEMENTS, in the same order as `kind`), 3 frames
+        // each: standing, falling, down.
         constexpr int FENCE_Y = GROUND_Y - 23;      // the 32x64 fence frames: the ground under the middle on row 55
-        constexpr int WATER_Y = GROUND_Y - 7;       // the water jump (64x32): the ground on row 23
         constexpr int FALL_FRAMES = 10;             // a knocked pole shows its falling frame this long
-
-        struct pole
-        {
-            short dx;           // from the fence's middle
-            short half;         // half width
-            short height;
-        };
-
-        struct piece
-        {
-            signed char element;
-            signed char pole;   // which pole knocks it down
-            short dx;
-        };
 
         struct fence_type
         {
-            const char* name;           // the hint line (Easy)
-            const char* advice;         // the hint line (Easy)
-            int poles;                  // 0 = the water jump
-            pole p[3];
-            int pieces;
-            piece art[3];
+            bool tall;                  // the hint line (Easy): "Tall fence: hold A" or "Small fence: tap A"
+            short half;                 // the top pole: half width ...
+            short height;               // ... and height (px above the ground)
             int hold;                   // how long to hold A (frames): the takeoff pin and the bots use it
-            int apex_dx;                // where the top of the jump should be, from the middle
-            int too_big;                // a jump higher than this lands heavy (0: never; tall and wide fences)
         };
 
-        constexpr int WATER_HALF = 30;
+        constexpr int TAP = 3;
+        constexpr int HOLD = HOLD_MAX;
 
         constexpr fence_type TYPES[F_COUNT] = {
-            { "vertical", "tap A", 1, { { 0, 6, 15 } }, 1, { { E_VERTICAL, 0, 0 } }, 4, 0, 15 + TOO_BIG },
-            { "tall vertical", "hold A", 1, { { 0, 6, 25 } }, 1, { { E_TALL, 0, 0 } }, 10, 0, 0 },
-            { "planks", "hold A a bit", 1, { { 0, 7, 20 } }, 1, { { E_PLANKS, 0, 0 } }, 6, 0, 20 + TOO_BIG },
-            { "oxer", "hold A long", 2, { { -16, 6, 15 }, { 16, 6, 17 } },
-              2, { { E_OXER_FRONT, 0, -16 }, { E_OXER_BACK, 1, 16 } }, 15, 2, 0 },
-            { "square oxer", "hold A long", 2, { { -13, 6, 20 }, { 13, 6, 20 } },
-              2, { { E_SQUARE, 0, -13 }, { E_SQUARE, 1, 13 } }, 14, 0, 0 },
-            { "triple bar", "hold A long", 3, { { -15, 3, 12 }, { 0, 3, 18 }, { 15, 3, 24 } },
-              3, { { E_TRIPLE_LOW, 0, -15 }, { E_TRIPLE_MID, 1, 0 }, { E_TRIPLE_HIGH, 2, 15 } }, 16, 4, 0 },
-            { "wall", "hold A long", 1, { { 0, 9, 29 } }, 1, { { E_WALL, 0, 0 } }, 16, 0, 0 },
-            { "water", "hold A long", 0, {}, 1, { { E_WATER, 0, 0 } }, 16, 4, 0 },
-            { "liverpool", "hold A a bit", 1, { { 0, 6, 19 } }, 1, { { E_LIVERPOOL, 0, 0 } }, 6, 0, 19 + TOO_BIG },
+            { false, 6, 15, TAP }, { false, 6, 15, TAP },       // small: red, blue
+            { true, 6, 25, HOLD }, { true, 6, 25, HOLD },       // tall: blue, red
+            { true, 9, 29, HOLD },                              // the wall (tallest and a little wider)
         };
-
-        int right_edge(int k, int x)
-        {
-            if(k == F_WATER)
-            {
-                return x + WATER_HALF;
-            }
-
-            const pole& last = TYPES[k].p[TYPES[k].poles - 1];
-            return x + last.dx + last.half;
-        }
-
-        int top_of(int k)
-        {
-            int top = 10;
-
-            for(int i = 0; i < TYPES[k].poles; ++i)
-            {
-                top = bn::max(top, int(TYPES[k].p[i].height));
-            }
-
-            return top + 8;     // the standards' tops (above the far cup)
-        }
 
         // ---- The courses
         struct course_fence
         {
             short gap;          // px from the previous fence's middle (the first: from the start)
             char kind;
-            char element;       // 0: a new number; 1, 2: element b, c of the previous number's combination
         };
 
-        // Related distances (middle to middle): one stride between landing and takeoff, after a jump of the right
-        // size. After a heavy landing (a low fence jumped too big) there's no time to take off for the next one.
-        // A double or treble's elements share a number (6a, 6b); a related line is the next number, one stride on.
-        // Tuned with the bots (decision 0020): Easy's are a little longer, Hard's gallop is faster.
-        constexpr short EASY_STRIDE = 135;          // Easy's double
-        constexpr short ONE_STRIDE = 130;           // Medium's and Hard's doubles and treble
-        constexpr short MEDIUM_LINE = 135;
-        constexpr short LINE = 140;                 // Easy's and Hard's related lines
+        constexpr char S1 = F_SMALL_RED, S2 = F_SMALL_BLUE, T1 = F_TALL_BLUE, T2 = F_TALL_RED, W = F_WALL;
 
+        // Easy: 8 fences, 2 tall, roomy.
         constexpr course_fence EASY_COURSE[] = {
-            { 320, F_VERTICAL, 0 }, { 290, F_PLANKS, 0 }, { 290, F_VERTICAL, 0 }, { EASY_STRIDE, F_VERTICAL, 1 },
-            { 300, F_OXER, 0 }, { 300, F_VERTICAL, 0 }, { LINE, F_TALL, 0 }, { 300, F_PLANKS, 0 },
-            { LINE, F_VERTICAL, 0 },
+            { 320, S1 }, { 300, S2 }, { 300, T1 }, { 300, S1 }, { 300, S2 }, { 300, T2 }, { 300, S1 }, { 300, S2 },
         };
 
+        // Medium: 10 fences, 4 tall (two of them walls), a little closer and faster.
         constexpr course_fence MEDIUM_COURSE[] = {
-            { 320, F_VERTICAL, 0 }, { MEDIUM_LINE, F_OXER, 0 }, { 290, F_PLANKS, 0 }, { MEDIUM_LINE, F_TALL, 0 },
-            { 310, F_WATER, 0 }, { 300, F_VERTICAL, 0 }, { ONE_STRIDE, F_VERTICAL, 1 }, { 300, F_WALL, 0 },
-            { 290, F_LIVERPOOL, 0 }, { ONE_STRIDE, F_OXER, 1 }, { 300, F_TRIPLE, 0 }, { 290, F_PLANKS, 0 },
+            { 320, S1 }, { 270, T1 }, { 270, S2 }, { 270, S1 }, { 280, W }, { 270, S2 }, { 270, T2 }, { 270, S1 },
+            { 280, W }, { 270, S2 },
         };
 
+        // Hard: 12 fences, 8 tall (four of them walls), closer and faster again.
         constexpr course_fence HARD_COURSE[] = {
-            { 320, F_TALL, 0 }, { 280, F_SQUARE, 0 }, { 280, F_LIVERPOOL, 0 }, { LINE, F_WALL, 0 },
-            { 290, F_VERTICAL, 0 }, { ONE_STRIDE, F_PLANKS, 1 }, { LINE, F_OXER, 2 }, { 300, F_WATER, 0 },
-            { 280, F_TRIPLE, 0 }, { 270, F_PLANKS, 0 }, { LINE, F_SQUARE, 0 }, { 280, F_VERTICAL, 0 },
-            { LINE, F_TALL, 1 }, { 290, F_LIVERPOOL, 0 }, { LINE, F_WALL, 0 },
+            { 320, T1 }, { 250, S1 }, { 260, W }, { 250, T2 }, { 250, S2 }, { 260, W }, { 250, T1 }, { 260, W },
+            { 250, S1 }, { 250, T2 }, { 260, W }, { 250, S2 },
         };
 
         struct course_def
@@ -181,48 +106,34 @@ namespace sb::horse
         };
 
         constexpr course_def COURSES[3] = {
-            { EASY_COURSE, 9, 2.3 }, { MEDIUM_COURSE, 12, 2.4 }, { HARD_COURSE, 15, 2.5 },
+            { EASY_COURSE, 8, 2.3 }, { MEDIUM_COURSE, 10, 2.5 }, { HARD_COURSE, 12, 2.7 },
         };
 
         constexpr const char* LEVEL_NAMES[] = { "Easy", "Medium", "Hard" };
 
-        constexpr int FAULTS = 4;                   // a knockdown, a foot in the water
         constexpr int FINISH_AFTER_PX = 280;        // from the last fence to the finish line
         constexpr int FINISH_POLE_DX = 13;          // the finish post is near the left edge of its sprite
         constexpr int FINISH_COAST_FRAMES = 90;
 
-        // The record (record_slot::HORSE_FIRST + level, decision 0020): fewest faults, as BASE - faults * 10000.
-        // The speed version (decision 0017) saved 1000000 - (faults * 10000 + hundredths), always lower, so the
-        // first auto-run round on a level replaces an old record.
-        constexpr int RECORD_BASE = 2000000;
-        constexpr int OLD_RECORD_BASE = 1000000;
+        // The record (record_slot::HORSE_FIRST + level, decision 0025): fewest poles knocked, as
+        // BASE - knocked * 10000. Older versions saved faults: stage 3 as 2000000 - faults * 10000 (4 faults a pole
+        // or a foot in the water), the speed version as 1000000 - (faults * 10000 + hundredths). Both are always
+        // lower, so the first new round on a level replaces them; until then they show as poles knocked.
+        constexpr int RECORD_BASE = 3000000;
+        constexpr int STAGE3_BASE = 2000000;
+        constexpr int SPEED_BASE = 1000000;
+        constexpr int MAX_KNOCKED = 99;
 
-        int record_value(int faults)
+        int record_value(int knocked)
         {
-            return RECORD_BASE - bn::min(faults, 99) * 10000;
+            return RECORD_BASE - bn::min(knocked, MAX_KNOCKED) * 10000;
         }
 
-        const bn::sprite_item& art_item(int element)
+        // A short name for the dev log (unused in the gift ROM): the fence's place in the course (1, 2 ...) and its kind.
+        [[maybe_unused]] bn::string<12> fence_name(int index, int k)
         {
-            return element == E_WATER ? bn::sprite_items::horse_water : bn::sprite_items::horse_fences;
-        }
-
-        // A piece's frame: the water 0 (1: the splash), a fence element 3 * element + 0 standing / 1 falling / 2 down.
-        int art_frame(int element, int state)
-        {
-            return element == E_WATER ? (state > 0 ? 1 : 0) : element * 3 + state;
-        }
-
-        // "6a", "12". letter: -1 for a fence on its own, 0 / 1 / 2 for element a / b / c of a combination.
-        bn::string<4> fence_label(int number, int letter)
-        {
-            bn::string<4> text(sb::to_text(number));
-
-            if(letter >= 0)
-            {
-                text.push_back(char('a' + letter));
-            }
-
+            bn::string<12> text(sb::to_text(index + 1));
+            text.append(k == F_WALL ? "-wall" : TYPES[k].tall ? "-tall" : "-small");
             return text;
         }
     }
@@ -250,13 +161,9 @@ namespace sb::horse
         _finish_frames = 0;
         _coast = 0;
         _next = 0;
-        _knockdowns = 0;
-        _splashes = 0;
-        _heavy = 0;
-        _jump_for = -1;
-        _shown_score = -1;
+        _knocked = 0;
+        _shown_knocked = -1;
         _shown_hint = -1;
-        _shown_fence = -1;
         _hint_label.clear();
 #ifdef HORSE_AUTOPILOT
         _auto_for = -1;
@@ -268,23 +175,15 @@ namespace sb::horse
         BN_ASSERT(c.count <= MAX_FENCES, "horse_arena: too many fences: ", c.count);
         _ride.set_pace(c.pace);
         int x = 0;
-        int number = 0;
 
         for(int i = 0; i < c.count; ++i)
         {
-            const course_fence& cf = c.fences[i];
-            x += cf.gap;
-
-            if(cf.element == 0)
-            {
-                ++number;
-            }
-
-            bool combination = cf.element > 0 || (i + 1 < c.count && c.fences[i + 1].element > 0);
-            add_fence(x, cf.kind, number, combination ? cf.element : -1);
+            x += c.fences[i].gap;
+            _fences.push_back(fence());
+            _fences.back().x = x;
+            _fences.back().kind = c.fences[i].kind;
         }
 
-        _fence_count = number;
         _finish_x = x + FINISH_AFTER_PX;
 
         int sx = _ride.screen_x(_finish_x);
@@ -300,87 +199,21 @@ namespace sb::horse
         set_hud_visible(false);         // shown when the countdown starts (not over the intro and menus)
     }
 
-    void arena::add_fence(int x, int k, int number, int letter)
+    // The fence in its state: the knocked pole falling (for FALL_FRAMES), then down.
+    void arena::set_frame(fence& f)
     {
-        _fences.push_back(fence());
-        fence& f = _fences.back();
-        f.x = x;
-        f.kind = k;
-        f.number = number;
-        f.letter = letter;
-    }
-
-    // A fence's sprites are only made while it's near the screen (a Hard course has 15 fences and up to 30
-    // sprites, and the controls pages and the ornament card need room too), in the state it's in.
-    void arena::make_sprites(fence& f)
-    {
-        const fence_type& type = TYPES[f.kind];
-        int sx = _ride.screen_x(f.x);
-
-        for(int i = 0; i < type.pieces; ++i)
+        if(f.sprite)
         {
-            const piece& p = type.art[i];
-            int y = p.element == E_WATER ? WATER_Y : FENCE_Y;
-            bn::sprite_ptr sprite = art_item(p.element).create_sprite(sx + p.dx, y, art_frame(p.element, 0));
-            sprite.set_bg_priority(1);
-            sprite.set_z_order(Z_BACK);
-            f.sprites.push_back(bn::move(sprite));
-            f.dx.push_back(p.dx);
+            int state = f.knocked ? (f.falling > 0 ? 1 : 2) : 0;
+            f.sprite->set_tiles(bn::sprite_items::horse_fences.tiles_item(), f.kind * 3 + state);
         }
-
-        set_piece_frames(f);
-
-        // The number on a little board above it.
-        bn::sprite_text_generator& generator = sb::text_generator();
-        generator.set_palette_item(bn::sprite_palette_items::font_pal_white);
-        generator.set_bg_priority(1);
-        generator.set_center_alignment();
-        bn::string<4> label = fence_label(f.number, f.letter);
-        int plate_y = f.kind == F_WATER ? GROUND_Y - 22 : GROUND_Y - top_of(f.kind) - 10;
-        generator.generate(sx, plate_y, label, f.plate);
-        generator.set_left_alignment();
-        generator.set_bg_priority(0);
-
-        for(bn::sprite_ptr& sprite : f.plate)
-        {
-            sprite.set_z_order(Z_BACK);
-            f.plate_dx.push_back(sprite.x().integer() - sx);
-        }
-    }
-
-    // Each piece in its state: the knocked pole falling (for FALL_FRAMES), then down; the water splashing.
-    void arena::set_piece_frames(fence& f)
-    {
-        const fence_type& type = TYPES[f.kind];
-
-        for(int i = 0; i < type.pieces && i < f.sprites.size(); ++i)
-        {
-            const piece& p = type.art[i];
-            int state = 0;
-
-            if(f.knocked && (p.element == E_WATER || p.pole == f.knocked_pole))
-            {
-                state = f.falling > 0 ? 1 : 2;
-            }
-
-            f.sprites[i].set_tiles(art_item(p.element).tiles_item(), art_frame(p.element, state));
-        }
-    }
-
-    void arena::free_sprites(fence& f)
-    {
-        f.sprites.clear();
-        f.dx.clear();
-        f.plate.clear();
-        f.plate_dx.clear();
     }
 
     void arena::set_hud_visible(bool visible)
     {
         _hud_visible = visible;
         _ride.set_hud_visible(visible);
-        _fence_label.set_visible(visible);
-        _score_label.set_visible(visible);
+        _knocked_label.set_visible(visible);
         _hint_label.set_visible(visible);
         _banner.set_visible(visible);
     }
@@ -389,39 +222,6 @@ namespace sb::horse
     {
         _scene_hidden = ! visible;
         draw();
-    }
-
-    int arena::faults() const
-    {
-        return (_knockdowns + _splashes) * FAULTS;
-    }
-
-    // Numbered fences jumped clear, as the HUD counts them: a double is one fence, clear if every element is.
-    int arena::count_clean() const
-    {
-        int clean = 0;
-
-        for(int number = 1; number <= _fence_count; ++number)
-        {
-            bool clear = true;
-            bool done = false;
-
-            for(const fence& f : _fences)
-            {
-                if(f.number == number)
-                {
-                    clear = clear && ! f.knocked;
-                    done = f.done;
-                }
-            }
-
-            if(clear && done)
-            {
-                ++clean;
-            }
-        }
-
-        return clean;
     }
 
     bool arena::play()
@@ -461,19 +261,16 @@ namespace sb::horse
         set_hud_visible(false);
         _banner.clear();
         _hint_label.clear();
-        _fence_label.clear();
-        _score_label.clear();
-        _shown_score = -1;
+        _knocked_label.clear();
+        _shown_knocked = -1;
         _shown_hint = -1;
-        _shown_fence = -1;
 
         if(quit)
         {
             return false;
         }
 
-        BN_LOG("Show jumping round: ", LEVEL_NAMES[_level], " faults ", faults(), " knockdowns ", _knockdowns,
-               " water ", _splashes, " clean ", count_clean(), "/", _fence_count, " heavy ", _heavy,
+        BN_LOG("Show jumping round: ", LEVEL_NAMES[_level], " knocked ", _knocked, " of ", _fences.size(),
                " frames ", _finish_frames);
 #ifdef HORSE_AUTOPILOT_LOOP
         BN_LOG("horse loop round ", round);
@@ -525,15 +322,6 @@ namespace sb::horse
 
         _ride.step(pressed, held);
 
-        if(_ride.just_took_off())
-        {
-            _jump_for = _next;
-        }
-        else if(_ride.just_landed())
-        {
-            check_landing();
-        }
-
         if(! _finished)
         {
             judge();
@@ -556,7 +344,7 @@ namespace sb::horse
 
                 if(f.falling == 0)
                 {
-                    set_piece_frames(f);
+                    set_frame(f);
                 }
             }
         }
@@ -568,6 +356,8 @@ namespace sb::horse
     }
 
     // ------------------------------------------------------------------------------------------- judging
+    // Hooves below the top pole while over it knock it down (once per fence). On the ground the horse runs straight
+    // into it: that knocks it too.
     void arena::judge()
     {
         if(_next >= _fences.size())
@@ -576,107 +366,33 @@ namespace sb::horse
         }
 
         fence& f = _fences[_next];
-
-        if(f.kind == F_WATER)
-        {
-            judge_water(f);
-        }
-        else
-        {
-            judge_poles(f);
-        }
-    }
-
-    // Poles: hooves below a pole's top while over it knock it down (one knockdown per fence). On the ground the
-    // horse runs straight into the first pole: that's a knockdown too.
-    void arena::judge_poles(fence& f)
-    {
         const fence_type& type = TYPES[f.kind];
+        int pl = f.x - type.half;
+        int pr = f.x + type.half;
 
-        for(int i = 0; i < type.poles && ! f.knocked; ++i)
+        if(! f.knocked && pl < _ride.front() && pr > _ride.back() && _ride.height() < type.height - HIT_TOLERANCE)
         {
-            const pole& p = type.p[i];
-            int pl = f.x + p.dx - p.half;
-            int pr = f.x + p.dx + p.half;
-
-            if(pl < _ride.front() && pr > _ride.back() && _ride.height() < p.height - HIT_TOLERANCE)
-            {
-                knock(f, i);
-            }
+            knock(f);
         }
 
-        if(_ride.back() > right_edge(f.kind, f.x))
+        if(_ride.back() > pr)
         {
             pass(f);
         }
     }
 
-    // The water jump: a landing in it, or galloping into it on the ground, is a foot in the water.
-    void arena::judge_water(fence& f)
-    {
-        int c = _ride.centre();
-
-        if(_ride.just_landed() && bn::abs(c - f.x) < WATER_HALF + 2)
-        {
-            splash(f);
-        }
-        else if(! _ride.airborne() && c > f.x - WATER_HALF + 4 && c < f.x + WATER_HALF)
-        {
-            splash(f);
-        }
-        else if(c > f.x + WATER_HALF + 2 && ! _ride.airborne())
-        {
-            pass(f);
-        }
-    }
-
-    // A jump far too big for a low fence lands heavy (TOO_BIG, horse_ride.h): no faults, but a stumble.
-    void arena::check_landing()
-    {
-        if(_jump_for < 0 || _jump_for >= _fences.size())
-        {
-            return;
-        }
-
-        const fence& f = _fences[_jump_for];
-        int too_big = TYPES[f.kind].too_big;
-        _jump_for = -1;
-
-        if(too_big > 0 && ! f.knocked && _ride.jump_top() > too_big)
-        {
-            ++_heavy;
-            _ride.land_heavy();
-            SB_EV("horse heavy ", fence_label(f.number, f.letter), " top ", _ride.jump_top(), " at ", _ride.frames());
-            _banner.show("Too big! Stumble", sb::text_color::DARK);
-        }
-    }
-
-    void arena::splash(fence& f)
+    void arena::knock(fence& f)
     {
         f.knocked = true;
-        ++_splashes;
-        set_piece_frames(f);
-        SB_EV("horse water ", fence_label(f.number, f.letter), " at ", _ride.frames());
-        _ride.stumble(45, 18);
-        sb::sfx(bn::sound_items::sfx_splash);
-        _banner.show("Water! 4 faults", sb::text_color::RED);
-        pass(f);
-    }
-
-    void arena::knock(fence& f, int pole_index)
-    {
-        f.knocked = true;
-        f.knocked_pole = pole_index;
         f.falling = FALL_FRAMES;
-        set_piece_frames(f);
-        const fence_type& type = TYPES[f.kind];
+        set_frame(f);
+        ++_knocked;
 
-        SB_EV("horse knock ", fence_label(f.number, f.letter), " pole ", pole_index, " at ", _ride.frames());
-        _ride.add_puff(f.x + type.p[pole_index].dx);
-        _ride.stumble(30, 10);
+        SB_EV("horse knock ", fence_name(&f - _fences.begin(), f.kind), " at ", _ride.frames());
+        _ride.add_puff(f.x);
+        _ride.knocked();
         sb::sfx(bn::sound_items::sfx_hurt);
-        ++_knockdowns;
-        _banner.show("Knockdown! 4 faults", sb::text_color::RED);
+        _banner.show("Pole down!", sb::text_color::RED);
     }
 
     // The fence is behind you: the next one is up.
@@ -689,7 +405,8 @@ namespace sb::horse
 
         f.done = true;
         _next = bn::max(_next, &f - _fences.begin() + 1);
-        SB_EV("horse pass ", fence_label(f.number, f.letter), f.knocked ? " down" : " clear", " at ", _ride.frames());
+        SB_EV("horse pass ", fence_name(&f - _fences.begin(), f.kind), f.knocked ? " down" : " up", " at ",
+              _ride.frames());
 
         if(! f.knocked)
         {
@@ -704,15 +421,15 @@ namespace sb::horse
         _coast = FINISH_COAST_FRAMES;
         _ride.stop();
 
-        if(faults() == 0)
+        if(_knocked == 0)
         {
-            _banner.show("Clear round!", sb::text_color::BLUE, FINISH_COAST_FRAMES);
+            _banner.show("Perfect! Nothing knocked!", sb::text_color::BLUE, FINISH_COAST_FRAMES);
             sb::sfx(bn::sound_items::sfx_record);
         }
         else
         {
-            bn::string<24> text(sb::to_text(faults()));
-            text.append(" faults");
+            bn::string<24> text("Finished! Knocked: ");
+            text.append(sb::to_text(_knocked));
             _banner.show(text, sb::text_color::DARK, FINISH_COAST_FRAMES);
             sb::sfx(bn::sound_items::sfx_go);
         }
@@ -722,8 +439,7 @@ namespace sb::horse
     // Where to take off for the fence's own hold (the pin on Easy): the top of the jump over its middle.
     int arena::takeoff_for(const fence& f) const
     {
-        const fence_type& type = TYPES[f.kind];
-        return f.x + type.apex_dx - jump_path(type.hold, _ride.pace()).to_apex;
+        return f.x - jump_path(TYPES[f.kind].hold, _ride.pace()).to_apex;
     }
 
     void arena::autopilot(bool& pressed, bool& held)
@@ -751,7 +467,6 @@ namespace sb::horse
         }
 
         const fence& f = _fences[_next];
-        const fence_type& type = TYPES[f.kind];
         int skill = HORSE_AUTOPILOT;
 
         if(_auto_for != _next)
@@ -761,7 +476,8 @@ namespace sb::horse
             int hold = skill <= 1 ? 2 : skill == 2 ? 4 : 5;
             int bias = skill >= 3 ? -3 : 0;
             int misread = skill <= 1 ? 0 : skill == 2 ? 10 : 30;     // % of fences read wrong: another one's hold
-            int base = sb::rand_range(0, 99) < misread ? TYPES[sb::rand_range(0, F_COUNT - 1)].hold : type.hold;
+            int base = sb::rand_range(0, 99) < misread ? TYPES[sb::rand_range(0, F_COUNT - 1)].hold :
+                                                          TYPES[f.kind].hold;
             _auto_hold = bn::clamp(base + bias + sb::rand_range(-hold, hold), 2, HOLD_MAX + 4);
 #ifdef HORSE_AUTOPILOT_HOLD
             _auto_hold = HORSE_AUTOPILOT_HOLD;      // one hold for every fence (e.g. 20: "always hold A")
@@ -770,7 +486,7 @@ namespace sb::horse
         }
 
         // Its own takeoff spot for the hold it's going to use.
-        int takeoff = f.x + type.apex_dx - jump_path(_auto_hold, _ride.pace()).to_apex + _auto_dx;
+        int takeoff = f.x - jump_path(_auto_hold, _ride.pace()).to_apex + _auto_dx;
         bn::fixed d = _ride.distance();
 
         if(d < takeoff && d + _ride.speed() >= takeoff)
@@ -788,68 +504,28 @@ namespace sb::horse
     // ------------------------------------------------------------------------------------------------- HUD
     void arena::update_hud()
     {
-        int number = _next < _fences.size() ? _fences[_next].number : _fence_count + 1;
-
-        if(number != _shown_fence)
+        if(_knocked != _shown_knocked)
         {
-            _shown_fence = number;
-            bn::string<24> text;
-
-            if(number <= _fence_count)
-            {
-                text.append("Fence ");
-                text.append(sb::to_text(number));
-                text.append(" of ");
-                text.append(sb::to_text(_fence_count));
-            }
-            else
-            {
-                text.append("Finish!");
-            }
-
-            _fence_label.set(-114, -71, text, sb::text_color::WHITE);
-            _fence_label.set_visible(_hud_visible);
+            _shown_knocked = _knocked;
+            bn::string<24> text("Knocked: ");
+            text.append(sb::to_text(_knocked));
+            _knocked_label.set(-114, -71, text, _knocked ? sb::text_color::RED : sb::text_color::WHITE);
+            _knocked_label.set_visible(_hud_visible);
         }
 
-        int shown = faults();
-
-        if(shown != _shown_score)
-        {
-            _shown_score = shown;
-            bn::string<24> text("Faults ");
-            text.append(sb::to_text(shown));
-            _score_label.set(114, -71, text, shown ? sb::text_color::RED : sb::text_color::WHITE, sb::align::RIGHT);
-            _score_label.set_visible(_hud_visible);
-        }
-
-        // Easy only: which fence is next and how to jump it.
+        // Easy only: how to jump the next fence.
         if(! helpers())
         {
             return;
         }
 
-        int hint = _finished ? -2 : _next;
+        int hint = _finished || _next >= _fences.size() ? -1 : TYPES[_fences[_next].kind].tall ? 1 : 0;
 
         if(hint != _shown_hint)
         {
             _shown_hint = hint;
-
-            if(! _finished && _next < _fences.size())
-            {
-                const fence& f = _fences[_next];
-                const fence_type& type = TYPES[f.kind];
-                bn::string<48> text(fence_label(f.number, f.letter));
-                text.append(": ");
-                text.append(type.name);
-                text.append(", ");
-                text.append(type.advice);
-                _hint_label.set(0, -58, text, sb::text_color::YELLOW, sb::align::CENTER);
-            }
-            else
-            {
-                _hint_label.set(0, -58, "To the finish!", sb::text_color::YELLOW, sb::align::CENTER);
-            }
-
+            const char* text = hint < 0 ? "To the finish!" : hint ? "Tall fence: hold A" : "Small fence: tap A";
+            _hint_label.set(0, -58, text, sb::text_color::YELLOW, sb::align::CENTER);
             _hint_label.set_visible(_hud_visible);
         }
     }
@@ -867,30 +543,27 @@ namespace sb::horse
 
         for(fence& f : _fences)
         {
+            // A fence's sprite is only made while it's near the screen (the controls pages and the ornament card
+            // need room too), in the state it's in.
             int sx = _ride.screen_x(f.x);
             bool near = sx > -200 && sx < 200;
 
-            if(near && f.sprites.empty())
+            if(near && ! f.sprite)
             {
-                make_sprites(f);
+                f.sprite = bn::sprite_items::horse_fences.create_sprite(sx, FENCE_Y, f.kind * 3);
+                f.sprite->set_bg_priority(1);
+                f.sprite->set_z_order(Z_BACK);
+                set_frame(f);
             }
-            else if(! near && ! f.sprites.empty())
+            else if(! near && f.sprite)
             {
-                free_sprites(f);
-            }
-
-            bool on_screen = sx > -160 && sx < 160 && ! _scene_hidden;
-
-            for(int i = 0; i < f.sprites.size(); ++i)
-            {
-                f.sprites[i].set_x(sx + f.dx[i]);
-                f.sprites[i].set_visible(on_screen);
+                f.sprite.reset();
             }
 
-            for(int i = 0; i < f.plate.size(); ++i)
+            if(f.sprite)
             {
-                f.plate[i].set_x(sx + f.plate_dx[i]);
-                f.plate[i].set_visible(on_screen);
+                f.sprite->set_x(sx);
+                f.sprite->set_visible(sx > -160 && sx < 160 && ! _scene_hidden);
             }
         }
 
@@ -908,54 +581,34 @@ namespace sb::horse
     // -------------------------------------------------------------------------------------- the results card
     bn::string<16> arena::record_value_text(int value)
     {
-        bn::string<16> text;
+        int knocked;
 
-        if(value > OLD_RECORD_BASE)
+        if(value > STAGE3_BASE)
         {
-            int f = (RECORD_BASE - value) / 10000;
-
-            if(f == 0)
-            {
-                text.append("Clear round");
-            }
-            else
-            {
-                text.append(sb::to_text(f));
-                text.append(" faults");
-            }
-
-            return text;
+            knocked = (RECORD_BASE - value) / 10000;
+        }
+        else
+        {
+            // An older record in faults (4 a pole): the same number of poles, rounded up.
+            int faults = value > SPEED_BASE ? (STAGE3_BASE - value) / 10000 : (SPEED_BASE - value) / 10000;
+            knocked = (faults + 3) / 4;
         }
 
-        // The speed version's record (decision 0017): faults and time.
-        int packed = OLD_RECORD_BASE - value;
-        int f = packed / 10000;
-        int hundredths = packed % 10000;
-        text.append(f == 0 ? "Clear " : "");
-
-        if(f > 0)
-        {
-            text.append(sb::to_text(f));
-            text.append("f ");
-        }
-
-        text.append(sb::to_text(hundredths / 100));
-        text.append(".");
-        text.append(sb::to_text((hundredths / 10) % 10));
-        text.append("s");
+        bn::string<16> text(sb::to_text(bn::clamp(knocked, 0, MAX_KNOCKED)));
+        text.append(" knocked");
         return text;
     }
 
-    // The card: the result, where the faults came from, what this level's ornament needed and whether you got
-    // it, the best round. Returns true to ride again.
+    // The card: how many poles came down, what this level's ornament needed and whether you got it, the best
+    // round. Returns true to ride again.
     bool arena::results()
     {
-        int value = faults();
+        int value = _knocked;
         int tier = _level + 1;
         int had = sb::progress::earned_tier(sb::GAME_HORSE);
 
         // The record first, then the ornament: award_ornament() saves the tier and then waits on its banner, so a
-        // power-off during the banner must not lose the record (decision 0020: fewest faults, slots 18-20).
+        // power-off during the banner must not lose the record (decision 0025: fewest knocked, slots 18-20).
         int slot = sb::record_slot::HORSE_FIRST + _level;
         bool record = sb::submit_extra(slot, record_value(value), sb::player_character());
         int earned = sb::award_ornament(sb::GAME_HORSE, _level, value);
@@ -967,52 +620,28 @@ namespace sb::horse
 
         // Everything fits in the box (rows 0..13), so the menu below (rows 14..19) doesn't cover it.
         sb::panel(3, 0, 24, 14);
-        sb::label title, left[3], right[3], goal, status, best, record_label;
-        constexpr int LEFT_X = -88, RIGHT_X = 88, ROW0 = -56, STEP = 12;
+        sb::label title, left[2], right[2], goal, status, best, record_label;
+        constexpr int LEFT_X = -88, RIGHT_X = 88, ROW0 = -52, STEP = 12;
 
         bn::string<40> text(LEVEL_NAMES[_level]);
-        text.append(": ");
+        text.append(value == 0 ? ": nothing knocked!" : ": finished!");
+        title.set(0, -71, text, value == 0 ? sb::text_color::BLUE : sb::text_color::DARK, sb::align::CENTER);
 
-        if(value == 0)
-        {
-            text.append("Clear round!");
-        }
-        else
-        {
-            text.append(sb::to_text(value));
-            text.append(" faults");
-        }
-
-        title.set(0, -71, text, value == 0 ? sb::text_color::BLUE : sb::text_color::RED, sb::align::CENTER);
-
-        auto row = [&](int i, const bn::string_view& what, int amount) {
+        auto row = [&](int i, const char* what, int amount, bool red) {
             left[i].set(LEFT_X, ROW0 + i * STEP, what, sb::text_color::DARK);
             bn::string<12> number(sb::to_text(amount));
-            right[i].set(RIGHT_X, ROW0 + i * STEP, number, amount == 0 ? sb::text_color::DARK : sb::text_color::RED,
+            right[i].set(RIGHT_X, ROW0 + i * STEP, number, red ? sb::text_color::RED : sb::text_color::DARK,
                          sb::align::RIGHT);
         };
 
-        auto cause = [](const char* what, int count) {
-            bn::string<40> line(what);
-            line.append(" x");
-            line.append(sb::to_text(count));
-            return line;
-        };
-
-        row(0, cause("Knockdowns", _knockdowns), _knockdowns * FAULTS);
-        row(1, cause("Water", _splashes), _splashes * FAULTS);
-
-        bn::string<40> clean("Clear fences: ");
-        clean.append(sb::to_text(count_clean()));
-        clean.append(" of ");
-        clean.append(sb::to_text(_fence_count));
-        left[2].set(LEFT_X, ROW0 + 2 * STEP, clean, sb::text_color::DARK);
+        row(0, "Fences", _fences.size(), false);
+        row(1, "Poles knocked", value, value > 0);
 
         // What this level's ornament needed, and how it went.
         bn::string<48> needed(sb::progress::tier_name(tier));
         needed.append(": ");
         needed.append(sb::progress::goal_text(sb::GAME_HORSE, tier));
-        goal.set(0, ROW0 + 3 * STEP + 4, needed, sb::text_color::RED, sb::align::CENTER);
+        goal.set(0, ROW0 + 2 * STEP + 6, needed, sb::text_color::RED, sb::align::CENTER);
 
         bn::string<40> how;
         sb::text_color how_color = sb::text_color::DARK;
@@ -1035,11 +664,11 @@ namespace sb::horse
             // How far off: the goal table isn't visible from here, so find the line by asking it.
             int line = -1;
 
-            for(int f = value - 1; f >= 0 && line < 0; --f)
+            for(int k = value - 1; k >= 0 && line < 0; --k)
             {
-                if(sb::progress::tier_for_result(sb::GAME_HORSE, _level, f) >= tier)
+                if(sb::progress::tier_for_result(sb::GAME_HORSE, _level, k) >= tier)
                 {
-                    line = f;
+                    line = k;
                 }
             }
 
@@ -1047,16 +676,16 @@ namespace sb::horse
 
             if(line >= 0)
             {
-                int off = (value - line + FAULTS - 1) / FAULTS;
+                int off = value - line;
                 how.append(": ");
                 how.append(sb::to_text(off));
-                how.append(off == 1 ? " knockdown too many" : " knockdowns too many");
+                how.append(off == 1 ? " pole too many" : " poles too many");
             }
 
             how_color = sb::text_color::RED;
         }
 
-        status.set(0, ROW0 + 4 * STEP + 4, how, how_color, sb::align::CENTER);
+        status.set(0, ROW0 + 3 * STEP + 6, how, how_color, sb::align::CENTER);
 
         {
             bn::string<40> best_line("Best: ");
@@ -1073,7 +702,7 @@ namespace sb::horse
                 best_line.append("---");
             }
 
-            best.set(0, ROW0 + 5 * STEP + 4, best_line, sb::text_color::DARK, sb::align::CENTER);
+            best.set(0, ROW0 + 4 * STEP + 8, best_line, sb::text_color::DARK, sb::align::CENTER);
         }
 
         for(int t = 0; t < 50; ++t)

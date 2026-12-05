@@ -5,14 +5,22 @@
 //   bottom of the hill with HEARTS hearts. A crash costs a heart and most of your speed; losing the last one is a
 //   wipeout. Reaching the finish clears the level: Bronze = Easy, Silver = Medium, Gold = Hard. No timer, no ghost.
 //   Every ride is a new random hill, laid out from the level's row in LEVELS (length, speed, difficulty tiers),
-//   so it's never the same ride twice; the safe line (see "The hill") keeps it passable.
+//   so it's never the same ride twice; the safe line (see "The hill") keeps it passable. A level has no points
+//   and no score (stage 4, docs/decisions/0030-sled-level-scoring-removed.md): gates, the golden gate's sparkle
+//   and the tricks are there for fun, and the results box shows how far you got, not a score.
 // - Endless (high score only): the same random hill with no end. It speeds up (ENDLESS_PACES) and gets tighter
 //   (a tier every ENDLESS_TIER_EVERY pixels), HEARTS hearts. Quitting from the pause menu keeps the score.
-// Scoring, the same in both modes (no streak, no multiplier; docs/decisions/0023-sled-hearts-levels.md): a point
-//   per metre (PX_PER_METRE pixels), GATE_POINTS for every gate you ride through, GOLDEN_POINTS for every 10th
-//   gate (golden), JUMP_POINTS for every jump. In the air the rider does a trick (trick_pose()).
-// Records (decision 0023): each level's best score from runs that reached the finish (record_slot::SLED_FIRST +
-//   level), and Endless's best score (record_slot::SLED_ENDLESS).
+// Scoring, Endless only (no streak, no multiplier; decision 0023): a point per metre (PX_PER_METRE pixels),
+//   GATE_POINTS for every gate you ride through, GOLDEN_POINTS for every 10th gate (golden), JUMP_POINTS for every
+//   jump. In the air the rider does a trick in both modes (trick_pose()).
+// Records (decision 0030): only Endless's best score (record_slot::SLED_ENDLESS). Slots SLED_FIRST .. +2 (the old
+//   per-level scores) are unused.
+// Obstacles: each one is a tree, rock, two rocks or snowman for the game (its hitbox, obstacle_boxes) and has a
+//   look of its own (look_for(): bushes, stumps, snowy shrubs, boulders, flat and snowy rocks), so the hill isn't
+//   all trees. A look never changes the hitbox, the layout or the difficulty.
+// Wipeout (the last heart): a slow-motion scene (wipe_step()): the hill turns grey, the rider tumbles off and lands
+//   sprawled in the snow, a big red "WIPED OUT" stamps onto the screen with a sting, then the results box. A skips
+//   it after the first second.
 // No brake: B does nothing. With hearts and no timer, holding a brake would make every level a slow, safe crawl.
 // Ramps: a ramp throws you forward at LAUNCH_SPEED or faster, so the log behind it is always cleared, at any speed.
 // How to play: picture pages (CONTROLS_PAGES, sled_controls; sb_controls.h), then the shared next-ornament card.
@@ -30,10 +38,17 @@
 //   SLED_TEST_TRICK=0..3 | 9   starts Easy with a ramp straight ahead after every section: that trick (spin, flip,
 //                              hands, roll) on every jump, or 9 = each in turn; "SHOT sled_trick_<name>" mid-air
 //   SLED_TEST_NO_LAUNCH        the old jumps that landed on the log, to compare
+//   SLED_TEST_WIPEOUT=0..3     starts that level (3 = Endless) with one heart left and a rock straight ahead: the
+//                              wipeout scene ("SHOT sled_wipeout_slowmo" / _tumble / _landed / _stamp), then the
+//                              results box
+//   SLED_TEST_OBSTACLES        starts Easy with every obstacle look in rows across the hill ("SHOT sled_obstacles")
 //
 // Art: tools/art/make_sled.py -> graphics/sled/. Music: sled_song.
+#include "bn_bg_palette_ptr.h"
 #include "bn_bg_palettes.h"
 #include "bn_color.h"
+#include "bn_sprite_double_size_mode.h"
+#include "bn_sprite_palette_ptr.h"
 #include "bn_sprite_affine_mat_ptr.h"
 #include "bn_fixed.h"
 #include "bn_keypad.h"
@@ -57,6 +72,7 @@
 #include "bn_sprite_items_sled_ramp.h"
 #include "bn_sprite_items_sled_sled.h"
 #include "bn_sprite_items_sled_track.h"
+#include "bn_sprite_items_sled_wipeout.h"
 
 #include "sb_audio.h"
 #include "sb_characters.h"
@@ -64,6 +80,7 @@
 #include "sb_core.h"
 #include "sb_devlog.h"
 #include "sb_games.h"
+#include "sb_progress.h"
 #include "sb_save.h"
 #include "sb_snow.h"
 #include "sb_text.h"
@@ -107,14 +124,16 @@ namespace
 
     constexpr int HEARTS = 3;                   // crashes you can take: the last one is a wipeout
 
-    // Scoring (both modes; decision 0023). Riding scores a point per metre: about 12 a second at the start, 24 at
-    // Endless's top speed. A gate is worth about 20 m of riding (the gap to the next gate is 25-30 m in a
+    // Scoring (Endless only; decisions 0023 and 0030). Riding scores a point per metre: about 12 a second at the
+    // start, 24 at the top speed. A gate is worth about 20 m of riding (the gap to the next gate is 25-30 m in a
     // slalom), a golden gate five gates, a jump (rarer than gates: about one section in six) two and a half.
+    // The levels count the metres (how far you got) but score nothing.
     constexpr int PX_PER_METRE = 10;
-    constexpr int GATE_POINTS = 20;             // TEXT IN SYNC: the "Gates" how-to page says "+20"
+    constexpr int GATE_POINTS = 20;             // TEXT IN SYNC: the "Endless" how-to page says "+20"
     constexpr int GOLDEN_POINTS = 100;          // ... "+100"
-    constexpr int GOLDEN_EVERY = 10;            // every 10th gate is golden ("Every 10th gate is gold.")
-    constexpr int JUMP_POINTS = 50;             // ... the "Jump" page says "+50"
+    constexpr int GOLDEN_EVERY = 10;            // every 10th gate is golden (the "Steer" page: "Every 10th gate
+                                                // is gold.")
+    constexpr int JUMP_POINTS = 50;             // ... the "Endless" page says "+50"
 
     constexpr int AIR_FRAMES = 42;              // time in the air after a ramp
     constexpr int AIR_HEIGHT = 16;              // how high the sled flies
@@ -155,7 +174,14 @@ namespace
     constexpr int SPAWN_AHEAD = 200;            // things appear this far below the sled (just off screen)
     constexpr int DESPAWN_Y = -104;
     constexpr int FINISH_COAST_FRAMES = 120;    // gliding to a stop after the finish line (the celebration)
-    constexpr int WIPEOUT_FRAMES = 90;          // sliding to a stop after the last crash
+    // The wipeout scene after the last crash (wipe_step()), in frames from the crash.
+    constexpr int WIPE_GREY_FRAMES = 30;        // the hill fades to grey (the rider keeps its colours)
+    constexpr int WIPE_TUMBLE_FRAMES = 72;      // the rider tumbles through the air ...
+    constexpr int WIPE_STAMP = 100;             // ... lands, and here "WIPED OUT" stamps down (with the sting)
+    constexpr int WIPE_SKIP_FROM = 60;          // A skips from here on (to the stamp, or after it to the results)
+    constexpr int WIPE_END = 176;               // the results box
+    constexpr int WIPE_THROW = 56;              // the rider lands this far down the hill from the sled ...
+    constexpr int WIPE_SIDE = 28;               // ... and this far to the side
     constexpr int MENU_SLED_X = -16;            // the sled waits here while the mode menu covers the middle, and
                                                 // slides back to x 0 during the countdown (runs start at 0)
 
@@ -185,14 +211,9 @@ namespace
                                                 // sled (never more than ~100: the hill is made as you ride, see
                                                 // hill_generate()). The trees along the edges are not stored.
 
-    // Records (decision 0023): extra record slots SLED_RECORD_SLOT .. +2 (Easy, Medium, Hard) = the best score of
-    // a run that reached the finish. Until stage 3 they held 1000000 - the best time in hundredths (always
-    // 900001 or more); sled_forget_old_times() clears such a value once, so it can't block the new records.
-    constexpr int SLED_RECORD_SLOT = sb::record_slot::SLED_FIRST;
-    constexpr int OLD_TIME_FLOOR = 900000;
-
     // ------------------------------------------------------------------------ Endless
-    // Record: extra record slot SLED_ENDLESS_SLOT, the best score (higher = better, 0 = none).
+    // Record: extra record slot SLED_ENDLESS_SLOT, the best score (higher = better, 0 = none). It's Sled Dash's
+    // only record (decision 0030): the levels keep none, and slots SLED_FIRST .. +2 are unused.
     constexpr int SLED_ENDLESS_SLOT = sb::record_slot::SLED_ENDLESS;
     constexpr int HILL_AHEAD = 520;             // lay out sections until this far below the sled
     constexpr int ENDLESS_TIER_EVERY = 2400;    // pixels (240 m) per difficulty tier
@@ -231,9 +252,63 @@ namespace
 
     enum item_type
     {
-        IT_PINE, IT_SNOWY_PINE, IT_ROCK, IT_ROCKS, IT_SNOWMAN,      // = frames in sled_obstacles
+        IT_PINE, IT_SNOWY_PINE, IT_ROCK, IT_ROCKS, IT_SNOWMAN,      // obstacles: their hitbox (obstacle_boxes)
         IT_GATE, IT_RAMP, IT_LOG, IT_FINISH
     };
+
+    // The frames of sled_obstacles (make_sled.py). An obstacle's look (the frame) is stored in its variant
+    // (look_for()); the first five are the plain looks of the five obstacle types, the rest stand in for a tree
+    // (bush, snowy shrub, stump: drawn on the pine's footprint) or a rock (boulder, flat rock, snowy rock: on the
+    // rock's), with the same hitbox.
+    enum obstacle_look
+    {
+        LOOK_PINE, LOOK_SNOWY_PINE, LOOK_ROCK, LOOK_ROCKS, LOOK_SNOWMAN,
+        LOOK_BUSH, LOOK_SNOWY_SHRUB, LOOK_STUMP, LOOK_BOULDER, LOOK_FLAT_ROCK, LOOK_SNOWY_ROCK, LOOK_COUNT
+    };
+
+    [[maybe_unused]] constexpr const char* LOOK_NAMES[LOOK_COUNT] = {
+        "pine", "snowy_pine", "rock", "rocks", "snowman", "bush", "snowy_shrub", "stump", "boulder", "flat_rock",
+        "snowy_rock"
+    };
+
+    // An obstacle's variant: bit 0 = flipped, bits 1-4 = its look.
+    int obstacle_variant(int look, int flip)
+    {
+        return (look << 1) | (flip & 1);
+    }
+
+    int obstacle_look(char variant)
+    {
+        return (static_cast<unsigned char>(variant) >> 1) & 15;
+    }
+
+    // The look of an obstacle of `type` at (d, x) on the run with `seed`: a hash of where it is, not the hill's
+    // random numbers, so the looks never change where things go (same sections, places and hitboxes, so the same
+    // difficulty). `forest`: forest rows and chute walls stay mostly trees.
+    int look_for(int type, int d, int x, unsigned seed, bool forest)
+    {
+        unsigned h = unsigned(d) * 2654435761u ^ unsigned(x + 1024) * 40503u ^ seed;
+        h ^= h >> 13;
+        h *= 0x5bd1e995u;
+        h ^= h >> 15;
+        int roll = int(h % 100u);
+
+        switch(type)
+        {
+        case IT_PINE:
+        case IT_SNOWY_PINE:
+            if(forest)
+            {
+                return roll < 68 ? type : roll < 80 ? LOOK_BUSH : roll < 90 ? LOOK_STUMP : LOOK_SNOWY_SHRUB;
+            }
+
+            return roll < 34 ? type : roll < 56 ? LOOK_BUSH : roll < 78 ? LOOK_STUMP : LOOK_SNOWY_SHRUB;
+        case IT_ROCK:
+            return roll < 28 ? LOOK_ROCK : roll < 54 ? LOOK_BOULDER : roll < 77 ? LOOK_FLAT_ROCK : LOOK_SNOWY_ROCK;
+        default:
+            return type;    // two rocks, the snowman
+        }
+    }
 
     [[maybe_unused]] constexpr const char* ITEM_NAMES[] = { "pine", "snowy_pine", "rock", "rocks", "snowman", "gate",
                                                             "ramp", "log", "finish" };
@@ -276,7 +351,8 @@ namespace
         int d;
         short x;
         char type;
-        char variant;   // obstacles: flipped. Gates: colour (bit 0), golden (bit 1), half width (bits 2-7)
+        char variant;   // obstacles: flipped (bit 0), look (bits 1-4, obstacle_variant()). Gates: colour (bit 0),
+                        // golden (bit 1), half width (bits 2-7)
     };
 
     int gate_half(const course_item& it)
@@ -305,6 +381,7 @@ namespace
     struct edge_trees
     {
         static constexpr int FIRST = 60;
+        static constexpr unsigned EDGE_LOOKS = 0x51ed;  // look_for()'s seed for the banks
 
         course_random rnd;
         int next_d = FIRST;             // distance of the next pair
@@ -352,8 +429,12 @@ namespace
                 int right_x = rnd.range(100, 138);
                 int right_type = rnd.range(0, 1) ? IT_PINE : IT_SNOWY_PINE;
                 int right_flip = rnd.range(0, 1);
-                pending[0] = { next_d, short(left_x), char(left_type), char(left_flip) };
-                pending[1] = { right_d, short(right_x), char(right_type), char(right_flip) };
+                // (Out of reach, so their looks only dress the banks: mostly trees, now and then a bush or stump.)
+                int left_look = look_for(left_type, next_d, left_x, EDGE_LOOKS, true);
+                int right_look = look_for(right_type, right_d, right_x, EDGE_LOOKS, true);
+                pending[0] = { next_d, short(left_x), char(left_type), char(obstacle_variant(left_look, left_flip)) };
+                pending[1] = { right_d, short(right_x), char(right_type),
+                               char(obstacle_variant(right_look, right_flip)) };
                 pending_count = 2;
                 pending_index = 0;
                 next_d += rnd.range(36, 64);
@@ -605,6 +686,39 @@ namespace
             return _endless;
         }
 
+        // The wipeout scene is playing (or has played: until the next run). The pause menu waits.
+        bool wiping() const
+        {
+            return _wipe >= 0;
+        }
+
+        // Puts the colours back and drops the stamp (a new run, or leaving the game).
+        void end_wipe()
+        {
+            for(bn::sprite_palette_ptr& palette : _greys)
+            {
+                palette.set_grayscale_intensity(0);
+            }
+
+            _greys.clear();
+
+            if(_grey_bg)
+            {
+                _grey_bg->set_grayscale_intensity(0);
+                _grey_bg.reset();
+            }
+
+            _stamp.clear();
+            _stamp_mat.reset();
+
+            if(_wipe >= 0)
+            {
+                _rider.set_affine_mat(_zoom);
+            }
+
+            _wipe = -1;
+        }
+
         // Moves the waiting sled aside (MENU_SLED_X) for the mode menu. The countdown slides it back to the middle.
         void wait_aside()
         {
@@ -624,6 +738,7 @@ namespace
             return _bonus;
         }
 
+        // Endless's score. (A level scores nothing: score() is just its metres, for the dev log.)
         int score() const
         {
             return metres() + _bonus;
@@ -769,6 +884,44 @@ namespace
             return _zoom;
         }
 
+#if defined(SLED_TEST_WIPEOUT) || defined(SLED_TEST_OBSTACLES)
+        // Test builds: things laid out right below the start (before the first section), sorted in.
+        void test_item(int d, int x, int type, int look)
+        {
+            add_item(d, x, type, obstacle_variant(look, 0));
+
+            for(int i = _items.size() - 1; i > _next_item && _items[i - 1].d > _items[i].d; --i)
+            {
+                course_item swap = _items[i];
+                _items[i] = _items[i - 1];
+                _items[i - 1] = swap;
+            }
+        }
+
+        // SLED_TEST_WIPEOUT: one heart left and a boulder straight ahead (the sled rides straight down at x 0).
+        void test_wipeout_setup()
+        {
+            _crash_count = HEARTS - 1;
+            test_item(160, 0, IT_ROCK, LOOK_BOULDER);
+            spawn_items();
+            update_hud();
+        }
+
+        // SLED_TEST_OBSTACLES: every look, in rows either side of the sled's way down.
+        void test_obstacles_setup()
+        {
+            constexpr int xs[] = { -70, -36, 36, 70 };
+
+            for(int look = 0; look < LOOK_COUNT; ++look)
+            {
+                int type = look < LOOK_BUSH ? look : look <= LOOK_STUMP ? IT_PINE : IT_ROCK;
+                test_item(130 + (look / 4) * 44, xs[look % 4], type, look);
+            }
+
+            spawn_items();
+        }
+#endif
+
         // One frame. Returns true when the run is over (finished or wiped out, and stopped).
         bool step()
         {
@@ -785,6 +938,11 @@ namespace
                 update_countdown();
                 _snow.update();
                 return false;
+            }
+
+            if(_wipe >= 0)
+            {
+                return wipe_step();
             }
 
             if(_finished)
@@ -815,10 +973,22 @@ namespace
             spawn_items();
             spawn_tracks();
             check_course();
+
+            if(_wipe >= 0)
+            {
+                return false;       // the last crash: the wipeout scene takes over from the next frame
+            }
+
             update_fx();
             _snow.update(0, -_speed * bn::fixed(7) / 10 * ZOOM);
             place_sled();
             update_hud();
+#if defined(SB_DEV) && defined(SLED_TEST_OBSTACLES)
+            if(_time_frames == 40)
+            {
+                SB_SHOT("sled_obstacles");
+            }
+#endif
             return false;
         }
 
@@ -881,6 +1051,16 @@ namespace
         int _shown_score = -1;
         int _shown_lives = -1;
         int _shown_togo = -1;
+
+        // The wipeout scene (wipe_step())
+        int _wipe = -1;                         // frames since the last crash (-1: not wiping)
+        int _wipe_side = 1;                     // the rider is thrown to this side
+        bn::fixed _wipe_x;                      // where the rider came off
+        bn::fixed _wipe_cam;                    // how far the hill has scrolled since the crash
+        bn::vector<bn::sprite_palette_ptr, 8> _greys;      // the palettes the scene turns grey
+        bn::optional<bn::bg_palette_ptr> _grey_bg;
+        bn::vector<bn::sprite_ptr, 3> _stamp;   // "WIPED OUT"
+        bn::optional<bn::sprite_affine_mat_ptr> _stamp_mat;
 
         // The hill (see "The hill" below)
         unsigned _seed = 0;
@@ -989,6 +1169,7 @@ namespace
             _popup.clear();
             _count_label.clear();
             _bg.set_y(0);
+            end_wipe();
         }
 
         // The top speed now.
@@ -1351,13 +1532,16 @@ namespace
                 o.b = make_sprite(bn::sprite_items::sled_banner, 1);
                 break;
             default:
-                o.a = make_sprite(bn::sprite_items::sled_obstacles, it.type);
+            {
+                int look = obstacle_look(it.variant);
+                o.a = make_sprite(bn::sprite_items::sled_obstacles, look);
                 // (Affine sprites flip with their matrix, not set_horizontal_flip().)
-                if(it.type != IT_SNOWMAN && it.variant)
+                if(look != LOOK_SNOWMAN && (it.variant & 1))
                 {
                     o.a->set_affine_mat(_zoom_flipped);
                 }
                 break;
+            }
             }
         }
 
@@ -1375,6 +1559,27 @@ namespace
                     p.sprite.set_position(draw_x(p.x), draw_y(p.y));
                     p.sprite.set_tiles(bn::sprite_items::sled_puff.tiles_item(), 0);
                     p.sprite.set_z_order(Z_BEHIND);
+                    p.sprite.set_visible(true);
+                    return;
+                }
+            }
+        }
+
+        // A puff anywhere (the wipeout's landing).
+        void spawn_puff_at(bn::fixed x, bn::fixed y, bn::fixed dx)
+        {
+            for(puff& p : _puffs)
+            {
+                if(! p.active)
+                {
+                    p.active = true;
+                    p.x = x;
+                    p.y = y;
+                    p.dx = dx;
+                    p.age = 0;
+                    p.sprite.set_position(draw_x(p.x), draw_y(p.y));
+                    p.sprite.set_tiles(bn::sprite_items::sled_puff.tiles_item(), 0);
+                    p.sprite.set_z_order(Z_FX);
                     p.sprite.set_visible(true);
                     return;
                 }
@@ -1498,7 +1703,7 @@ namespace
                     {
                         _crashed_d = it.d;
                         _crashed_x = it.x;
-                        crash(ox, oy + box.top, it.type);
+                        crash(ox, oy + box.top, it.type, it.type == IT_LOG ? -1 : obstacle_look(it.variant));
                         return;
                     }
                     break;
@@ -1507,7 +1712,8 @@ namespace
             }
         }
 
-        // A gate reached the sled: through it (between the poles) or past it.
+        // A gate reached the sled: through it (between the poles) or past it. Endless scores it; a level has no
+        // points (decision 0030): a gate just chimes, the golden one sparkles, and a miss goes by quietly.
         void gate(bool passed, bool golden, [[maybe_unused]] int gx)
         {
             if(passed)
@@ -1517,27 +1723,39 @@ namespace
                 if(golden)
                 {
                     ++_golden_passed;
-                    _bonus += GOLDEN_POINTS;
                     sb::sfx(bn::sound_items::sfx_pp_perfect);
                     show_fx(_x.integer(), SLED_Y - 6, 0);   // a big sparkle
-                    popup_points("Gold gate! ", GOLDEN_POINTS);
                     SB_EV("sled golden gate ", _golden_passed, " at ", metres(), " m");
+
+                    if(_endless)
+                    {
+                        _bonus += GOLDEN_POINTS;
+                        popup_points("Gold gate! ", GOLDEN_POINTS);
+                    }
                 }
                 else
                 {
-                    _bonus += GATE_POINTS;
                     sb::sfx(bn::sound_items::sfx_select);
-                    popup_points("", GATE_POINTS);
+
+                    if(_endless)
+                    {
+                        _bonus += GATE_POINTS;
+                        popup_points("", GATE_POINTS);
+                    }
                 }
             }
             else
             {
                 ++_gates_missed;
-                sb::sfx(bn::sound_items::sfx_miss);
 
-                if(golden)
+                if(_endless)
                 {
-                    popup("Missed the gold!", sb::text_color::RED);
+                    sb::sfx(bn::sound_items::sfx_miss);
+
+                    if(golden)
+                    {
+                        popup("Missed the gold!", sb::text_color::RED);
+                    }
                 }
             }
         }
@@ -1571,11 +1789,15 @@ namespace
         {
             end_trick();
             _speed += RAMP_BONUS;
-            _bonus += JUMP_POINTS;
             sb::sfx(bn::sound_items::sfx_land);
             spawn_puff(_x - 10, -1);
             spawn_puff(_x + 10, 1);
-            popup_points("", JUMP_POINTS);
+
+            if(_endless)
+            {
+                _bonus += JUMP_POINTS;      // (a level: the trick is just for fun)
+                popup_points("", JUMP_POINTS);
+            }
         }
 
         // Back to the plain zoom (landed, or the run ended).
@@ -1589,10 +1811,11 @@ namespace
             }
         }
 
-        void crash(int ox, int oy, [[maybe_unused]] int type)
+        void crash(int ox, int oy, [[maybe_unused]] int type, [[maybe_unused]] int look)
         {
             ++_crash_count;
-            SB_EV("sled hit ", ITEM_NAMES[type], " speed ", _speed, " at ", _travel.integer(), " crash ", _crash_count);
+            SB_EV("sled hit ", ITEM_NAMES[type], " look ", look >= 0 ? LOOK_NAMES[look] : "log", " speed ", _speed,
+                  " at ", _travel.integer(), " crash ", _crash_count);
             sb::sfx(bn::sound_items::sfx_crash);
             _speed *= CRASH_SPEED_FACTOR;
             _vx = _x < ox ? -CRASH_BUMP : CRASH_BUMP;
@@ -1626,10 +1849,245 @@ namespace
             update_hud();
         }
 
+        // The last heart: the run ends and the wipeout scene starts (wipe_step()).
         void wipeout()
         {
-            end_run(false, WIPEOUT_FRAMES);
-            _count_label.set(0, 8, "Wipeout!", sb::text_color::RED, sb::align::CENTER);
+            end_run(false, 0);
+            hide_hud();
+            _wipe = 0;
+            _wipe_x = _x;
+            _wipe_side = _vx < 0 ? -1 : 1;      // (the crash pushed the sled away from what it hit)
+            _wipe_cam = 0;
+            SB_EV("sled wipeout at ", metres(), " m", _endless ? " endless" : "");
+
+#if defined(SLED_BOT_LOOP) && defined(SLED_AUTOPILOT)
+            _wipe = WIPE_END;                   // test builds: the bots don't watch it
+            return;
+#endif
+            sb::stop_music();
+
+            // Grey: the hill and everything on it, but not the rider (its own palette) or the stamp.
+            _grey_bg = _bg.palette();
+            add_grey(_sled.palette());
+            add_grey(_shadow.palette());        // gates, logs, ramps, the banner
+            add_grey(_fx.palette());
+            add_grey(_tracks[0].sprite.palette());
+            add_grey(_puffs[0].sprite.palette());
+
+            for(world_obj& o : _objects)
+            {
+                if(o.active && o.a && o.it.type < IT_GATE)
+                {
+                    add_grey(o.a->palette());   // the trees and rocks (if any are on screen)
+                    break;
+                }
+            }
+
+            _rider.set_affine_mat(_trick_mat);
+            _tricking = false;
+        }
+
+        void add_grey(const bn::sprite_palette_ptr& palette)
+        {
+            for(const bn::sprite_palette_ptr& p : _greys)
+            {
+                if(p == palette)
+                {
+                    return;
+                }
+            }
+
+            if(! _greys.full())
+            {
+                _greys.push_back(palette);
+            }
+        }
+
+        // One frame of the wipeout scene. Slow motion: the hill drifts to a stop and the snow falls at a third of
+        // its speed, the colours drain to grey, the rider tumbles off over WIPE_TUMBLE_FRAMES and lands sprawled
+        // in the snow (arms and legs out: FRAME_CHEER on its side), then "WIPED OUT" stamps down (WIPE_STAMP) with
+        // the sting. Returns true when it's over (the results box comes next).
+        bool wipe_step()
+        {
+            int t = _wipe;
+
+            if(t >= WIPE_END)
+            {
+                return true;
+            }
+
+            if(t >= WIPE_SKIP_FROM && bn::keypad::a_pressed())
+            {
+                t = t < WIPE_STAMP ? WIPE_STAMP : t >= WIPE_STAMP + 12 ? WIPE_END - 1 : t;
+            }
+
+            _speed = _speed * bn::fixed(92) / 100;
+            _wipe_cam += _speed;
+            _vx = _vx * bn::fixed(9) / 10;
+            _x = bn::clamp(_x + _vx, bn::fixed(-SLED_X_LIMIT), bn::fixed(SLED_X_LIMIT));
+            scroll_world();
+            spawn_items();
+            update_fx();
+
+            if(t % 3 == 0)
+            {
+                _snow.update(0, -_speed / 2 * ZOOM);
+            }
+
+            // The colours drain away.
+            bn::fixed grey = bn::min(bn::fixed(1), bn::fixed(t) / WIPE_GREY_FRAMES);
+
+            for(bn::sprite_palette_ptr& palette : _greys)
+            {
+                palette.set_grayscale_intensity(grey);
+            }
+
+            if(_grey_bg)
+            {
+                _grey_bg->set_grayscale_intensity(grey);
+            }
+
+            wipe_place_riders(t);
+
+            // (The crash sound and star at t 0 come from crash().)
+            if(t == WIPE_TUMBLE_FRAMES)
+            {
+                sb::sfx(bn::sound_items::sfx_land);
+                bn::fixed ry = SLED_Y + WIPE_THROW + 8 - _wipe_cam;
+
+                for(int i = 0; i < 3; ++i)
+                {
+                    spawn_puff_at(_wipe_x + _wipe_side * WIPE_SIDE - 10 + i * 10, ry, bn::fixed(i - 1) / 2);
+                }
+            }
+
+            wipe_stamp(t);
+
+#ifdef SB_DEV
+            if(t == 20)
+            {
+                SB_SHOT("sled_wipeout_slowmo");
+            }
+            else if(t == 46)
+            {
+                SB_SHOT("sled_wipeout_tumble");
+            }
+            else if(t == WIPE_STAMP - 6)
+            {
+                SB_SHOT("sled_wipeout_landed");
+            }
+            else if(t == WIPE_STAMP + 30)
+            {
+                SB_SHOT("sled_wipeout_stamp");
+            }
+#endif
+
+            _wipe = t + 1;
+            return false;
+        }
+
+        // The sled where it stopped, and the rider flying off it (or lying in the snow).
+        void wipe_place_riders(int t)
+        {
+            constexpr int T = WIPE_TUMBLE_FRAMES;
+            int k = bn::min(t, T);
+            bn::fixed p = bn::fixed(k) / T;
+            bn::fixed ease = 1 - (1 - p) * (1 - p);
+            bn::fixed lift = bn::fixed(34) * 4 * p * (1 - p);
+            bn::fixed forward = WIPE_THROW * ease;
+            bn::fixed side = WIPE_SIDE * ease * _wipe_side;
+            int angle = (ease * 450).integer();    // a turn and a quarter: it ends lying on its side
+
+            if(t > T)
+            {
+                int b = t - T;                      // a little bounce as it lands
+
+                if(b < 12)
+                {
+                    lift = bn::fixed(3 * b * (12 - b)) / 36;
+                }
+
+                angle = 450;
+            }
+
+            angle %= 360;
+
+            if(_wipe_side > 0)
+            {
+                angle = (360 - angle) % 360;        // (Butano turns counter-clockwise: tumble the way it flies)
+            }
+
+            int rider_frame = t >= T ? sb::FRAME_CHEER : sb::FRAME_SIT;
+
+            if(rider_frame != _rider_frame)
+            {
+                _rider_frame = rider_frame;
+                _rider.set_tiles(sb::character_sprite(sb::player_character()).tiles_item(), rider_frame);
+            }
+
+            _trick_mat.set_scale(ZOOM);
+            _trick_mat.set_horizontal_flip(false);
+            _trick_mat.set_vertical_flip(false);
+            _trick_mat.set_rotation_angle(angle);
+            bn::fixed ground = SLED_Y + forward - _wipe_cam;
+            _rider.set_position(draw_x(_wipe_x + side), draw_y(ground + RIDER_DY + 6 - lift));
+            _rider.set_z_order(Z_FX);
+            _rider.set_visible(true);
+            _shadow.set_visible(t < T + 4);
+            _shadow.set_position(draw_x(_wipe_x + side), draw_y(ground + 10));
+            _sled.set_tiles(bn::sprite_items::sled_sled.tiles_item(), _wipe_side > 0 ? 2 : 1);
+            _sled.set_position(draw_x(_x), draw_y(SLED_Y - _wipe_cam));
+            _sled.set_z_order(Z_SLED);
+            _sled.set_visible(true);
+        }
+
+        // "WIPED OUT": three 64x32 pieces under one affine matrix, slammed down from twice the size with a little
+        // overshoot, then a shudder.
+        void wipe_stamp(int t)
+        {
+            constexpr int STAMP_Y = -26;        // between the sled (top) and where the rider lands
+            int ts = t - WIPE_STAMP;
+
+            if(ts < 0)
+            {
+                return;
+            }
+
+            if(_stamp.empty())
+            {
+                _stamp_mat = bn::sprite_affine_mat_ptr::create();
+                sb::sfx(bn::sound_items::sfx_wipeout);
+                SB_EV("sled wiped out stamp");
+
+                for(int i = 0; i < 3; ++i)
+                {
+                    bn::sprite_ptr sprite = bn::sprite_items::sled_wipeout.create_sprite(0, STAMP_Y, i);
+                    sprite.set_bg_priority(1);  // over the hill (and the rider)
+                    sprite.set_z_order(0);
+                    sprite.set_affine_mat(*_stamp_mat);
+                    sprite.set_double_size_mode(bn::sprite_double_size_mode::ENABLED);
+                    _stamp.push_back(sprite);
+                }
+            }
+
+            bn::fixed scale = 1;
+
+            if(ts < 6)
+            {
+                scale = 2 - bn::fixed(11) * ts / 60;               // 2.0 down to 1.08 ...
+            }
+            else if(ts < 9)
+            {
+                scale = bn::fixed(9) / 10 + bn::fixed(ts - 6) / 30;    // ... a squash at 0.9, back to 1
+            }
+
+            int shake = ts >= 6 && ts < 18 ? ((ts % 2) ? 1 : -1) * (18 - ts) / 4 : 0;
+            _stamp_mat->set_scale(scale);
+
+            for(int i = 0; i < _stamp.size(); ++i)
+            {
+                _stamp[i].set_position(bn::fixed(i - 1) * 64 * scale + shake, STAMP_Y + shake / 2);
+            }
         }
 
         // Over the finish line: the level is cleared. The rider cheers and sparkles burst from the banner.
@@ -1831,6 +2289,12 @@ namespace
             add_item(d, x, IT_GATE, (half << 2) | (golden ? 2 : 0) | (_gates_made % 2));
         }
 
+        // A chute's tree (or the odd rock outside it), with its look (forest mix: mostly trees).
+        void tree_item(int d, int x, int type, int flip)
+        {
+            add_item(d, x, type, obstacle_variant(look_for(type, d, x, _seed, true), flip));
+        }
+
         int pick_obstacle(bool forest)
         {
             int roll = _gen.range(0, 99);
@@ -1866,7 +2330,8 @@ namespace
                     continue;
                 }
 
-                add_item(od, ox, type, _gen.range(0, 1));
+                int flip = _gen.range(0, 1);
+                add_item(od, ox, type, obstacle_variant(look_for(type, od, ox, _seed, forest), flip));
                 return true;
             }
 
@@ -2071,8 +2536,8 @@ namespace
                 for(int rd = wall_from; rd < end - 20; rd += 46, ++row)
                 {
                     int lx = line.at(rd);
-                    add_item(rd, lx - wall - 7, row % 3 == 0 ? IT_SNOWY_PINE : IT_PINE, 0);
-                    add_item(rd, lx + wall + 7, row % 3 == 1 ? IT_SNOWY_PINE : IT_PINE, 1);
+                    tree_item(rd, lx - wall - 7, row % 3 == 0 ? IT_SNOWY_PINE : IT_PINE, 0);
+                    tree_item(rd, lx + wall + 7, row % 3 == 1 ? IT_SNOWY_PINE : IT_PINE, 1);
 
                     // Now and then a tree outside, so the outside isn't a free run.
                     if(row % 2 == 1)
@@ -2082,7 +2547,8 @@ namespace
 
                         if(ox > -84 && ox < 84)
                         {
-                            add_item(rd + 23, ox, pick_obstacle(true), _gen.range(0, 1));
+                            int outside = pick_obstacle(true);
+                            tree_item(rd + 23, ox, outside, _gen.range(0, 1));
                         }
                     }
 
@@ -2295,17 +2761,21 @@ namespace
             _rider.set_visible(visible);
         }
 
-        // Score (top left), hearts (top right), and on a level how far the finish line is (under the hearts).
+        // Hearts (top right) and, top left, Endless's score or how far a level's finish line is (a level has no
+        // score: decision 0030).
         void update_hud()
         {
-            int value = score();
-
-            if(value != _shown_score)
+            if(_endless)
             {
-                _shown_score = value;
-                bn::string<24> text("Score ");
-                text.append(sb::to_text(value));
-                _score_label.set(-114, -71, text, sb::text_color::WHITE);
+                int value = score();
+
+                if(value != _shown_score)
+                {
+                    _shown_score = value;
+                    bn::string<24> text("Score ");
+                    text.append(sb::to_text(value));
+                    _score_label.set(-114, -71, text, sb::text_color::WHITE);
+                }
             }
 
             int lives = bn::max(0, HEARTS - _crash_count);
@@ -2348,7 +2818,7 @@ namespace
                     {
                         bn::string<24> text(sb::to_text(togo));
                         text.append(" m to go");
-                        _togo_label.set(114, -59, text, sb::text_color::WHITE, sb::align::RIGHT);
+                        _togo_label.set(-114, -71, text, sb::text_color::WHITE);
                     }
                 }
             }
@@ -2359,10 +2829,11 @@ namespace
     // How to play: the controls pages (sb_controls.h), the first time and under "How to play" in the pause
     // menu, followed by the shared next-ornament card. The Miyoo's screen shows a piece of the hill with your
     // sled acting out each page. Worded like Jingle Flap and Ping Pong (decision 0018). Keep these in step with
-    // the game (TEXT IN SYNC): GATE_POINTS, GOLDEN_POINTS, GOLDEN_EVERY, JUMP_POINTS, HEARTS, no brake.
+    // the game (TEXT IN SYNC): GOLDEN_EVERY, HEARTS, no brake, and the points (Endless only, decision 0030:
+    // GATE_POINTS, GOLDEN_POINTS, JUMP_POINTS) only on the "Endless" page.
     // =============================================================================================
-    constexpr sb::controls_label GATES_LABELS[] = {
-        { sb::KEY_DPAD, "", "Steer" }, { 0, "Gate", "+20" }, { 0, "Gold gate", "+100" },
+    constexpr sb::controls_label STEER_LABELS[] = {
+        { sb::KEY_DPAD, "", "Steer" }, { 0, "", "through gates" },
     };
     constexpr sb::controls_label JUMP_LABELS[] = {
         { sb::KEY_DPAD, "", "Ramp" }, { 0, "", "jump the log" },
@@ -2370,16 +2841,20 @@ namespace
     constexpr sb::controls_label HEARTS_LABELS[] = {
         { sb::KEY_DPAD, "", "Dodge" }, { 0, "Crash", "lose a @" },
     };
+    constexpr sb::controls_label ENDLESS_LABELS[] = {
+        { 0, "Gate", "+20" }, { 0, "Gold gate", "+100" }, { 0, "Jump", "+50" },
+    };
     constexpr sb::controls_label PAUSE_LABELS[] = {
         { sb::KEY_START, "Start", "Pause" }, { 0, "", "How to play" },
     };
     constexpr sb::controls_page CONTROLS_PAGES[] = {
-        { "Gates", GATES_LABELS, "Every 10th gate is gold.", sb::KEY_DPAD },
-        { "Jump", JUMP_LABELS, "Every jump is a trick: +50!", sb::KEY_DPAD },
+        { "Steer", STEER_LABELS, "Every 10th gate is gold.", sb::KEY_DPAD },
+        { "Jump", JUMP_LABELS, "Every jump is a trick!", sb::KEY_DPAD },
         { "Hearts", HEARTS_LABELS, "Reach the finish before your hearts run out!", sb::KEY_DPAD },
-        { "Pause", PAUSE_LABELS, "Endless: no finish line, faster and faster.", sb::KEY_START },
+        { "Endless", ENDLESS_LABELS, "No finish line: faster and faster!", sb::KEY_DPAD },
+        { "Pause", PAUSE_LABELS, "Quit Endless and your score still counts.", sb::KEY_START },
     };
-    enum controls_page_index { PAGE_GATES, PAGE_JUMP, PAGE_HEARTS, PAGE_PAUSE };
+    enum controls_page_index { PAGE_STEER, PAGE_JUMP, PAGE_HEARTS, PAGE_ENDLESS, PAGE_PAUSE };
 
     // The pages' animation. It hides the game's sprites (sled_game::hide_scene()) and rides a little demo of its
     // own through the Miyoo's screen: the hill background scrolled into it, and its own sled, gates, ramp, log,
@@ -2418,8 +2893,8 @@ namespace
             _ramp = make(bn::sprite_items::sled_ramp, 0, zoom);
             _log_l = make(bn::sprite_items::sled_course, CF_LOG_L, zoom);
             _log_r = make(bn::sprite_items::sled_course, CF_LOG_R, zoom);
-            _tree = make(bn::sprite_items::sled_obstacles, IT_SNOWY_PINE, zoom);
-            _rock = make(bn::sprite_items::sled_obstacles, IT_ROCK, zoom);
+            _tree = make(bn::sprite_items::sled_obstacles, LOOK_BUSH, zoom);        // (the hill's other looks)
+            _rock = make(bn::sprite_items::sled_obstacles, LOOK_BOULDER, zoom);
             _banner_l = make(bn::sprite_items::sled_banner, 0, zoom);
             _banner_r = make(bn::sprite_items::sled_banner, 1, zoom);
             _fx = make(bn::sprite_items::sled_fx, 0, zoom);
@@ -2455,8 +2930,11 @@ namespace
 
             switch(page)
             {
-            case PAGE_GATES:
-                state = gates_page(t);
+            case PAGE_STEER:
+                state = gates_page(t, false);
+                break;
+            case PAGE_ENDLESS:
+                state = gates_page(t, true);
                 break;
             case PAGE_JUMP:
                 state = jump_page(t);
@@ -2512,7 +2990,7 @@ namespace
                                      _fx;
         bn::vector<bn::sprite_ptr, GATES * 2> _flags;
         bn::vector<bn::sprite_ptr, 2> _puffs;
-        sb::label _note;            // "+20", "Spin!", "Paused"
+        sb::label _note;            // "+20" (the Endless page), "Spin!", "Paused"
         sb::label _hearts;          // the hearts page: "@@@"
         int _note_timer = 0;
         int _page = -1;
@@ -2728,8 +3206,9 @@ namespace
                         sb::text_color::RED, sb::align::RIGHT);
         }
 
-        // ---- Gates: red, blue, then a golden gate; "+20", "+20", "+100".
-        sb::controls_state gates_page(int t)
+        // ---- Steer: red, blue, then a golden gate that sparkles. Endless: the same with the points, "+20", "+20",
+        // "+100" (a level has none, decision 0030).
+        sb::controls_state gates_page(int t, bool points)
         {
             constexpr int COUNT = 3;
             constexpr int FIRST = 70;
@@ -2749,9 +3228,13 @@ namespace
             if(_step < COUNT && _travel >= gate_d(_step) - 6)
             {
                 bool golden = _step == GOLD;
-                bn::string<16> text("+");
-                text.append(sb::to_text(golden ? GOLDEN_POINTS : GATE_POINTS));
-                note(text, sb::text_color::YELLOW, golden ? 60 : 40);
+
+                if(points)
+                {
+                    bn::string<16> text("+");
+                    text.append(sb::to_text(golden ? GOLDEN_POINTS : GATE_POINTS));
+                    note(text, sb::text_color::YELLOW, golden ? 60 : 40);
+                }
 
                 if(golden)
                 {
@@ -2787,7 +3270,7 @@ namespace
         }
 
         // ---- Jump: a ramp with a log behind it; the sled flies over the log doing a trick (a different one each
-        // time round), "+50" when it lands.
+        // time round). No points (they're on the Endless page).
         sb::controls_state jump_page(int t)
         {
             constexpr int PERIOD = 130;
@@ -2805,9 +3288,6 @@ namespace
             {
                 _speed += RAMP_BONUS;
                 set_flying(false);
-                bn::string<8> text("+");
-                text.append(sb::to_text(JUMP_POINTS));
-                note(text, sb::text_color::YELLOW, 40);
             }
             else if(_air == 0)
             {
@@ -2835,8 +3315,8 @@ namespace
             return state;
         }
 
-        // ---- Hearts: the sled dodges a tree, then hits a rock (a heart lost, "Crash!"), then rides over the finish
-        // line and cheers.
+        // ---- Hearts: the sled dodges a bush, then hits a boulder (a heart lost, "Crash!"), then rides over the
+        // finish line and cheers.
         sb::controls_state hearts_page(int t)
         {
             constexpr int TREE_D = 80;
@@ -2962,20 +3442,6 @@ namespace
         return chosen;
     }
 
-    // Stage 3 changed what slots SLED_FIRST .. +2 hold (best time -> best score, decision 0023). A value from
-    // before (1000000 - hundredths: 900001 or more) would beat every score, so it is cleared.
-    void sled_forget_old_times()
-    {
-        for(int level = 0; level < LEVEL_COUNT; ++level)
-        {
-            if(sb::extra_score(SLED_RECORD_SLOT + level) >= OLD_TIME_FLOOR)
-            {
-                sb::set_extra_score(SLED_RECORD_SLOT + level, 0);
-                SB_EV("sled old best time cleared level ", level);
-            }
-        }
-    }
-
     // The Endless best as text, "1234 by Adam" ("1234  Adam" compact; empty if nobody has ridden it yet, "---"
     // when not compact).
     bn::string<40> endless_record_text(bool compact)
@@ -2997,11 +3463,17 @@ namespace
         return text;
     }
 
-    // "480 m  12 gates  2 tricks": where the score came from.
-    bn::string<40> breakdown_text(const sled_game& game)
+    // "12 gates  2 tricks" (and, for Endless, "480 m  " in front: where the score came from).
+    bn::string<40> breakdown_text(const sled_game& game, bool metres)
     {
-        bn::string<40> text(sb::to_text(game.metres()));
-        text.append(" m  ");
+        bn::string<40> text;
+
+        if(metres)
+        {
+            text.append(sb::to_text(game.metres()));
+            text.append(" m  ");
+        }
+
         text.append(sb::to_text(game.gates_passed()));
         text.append(game.gates_passed() == 1 ? " gate  " : " gates  ");
         text.append(sb::to_text(game.jumps()));
@@ -3086,7 +3558,7 @@ namespace
         bn::string<40> text("Score ");
         text.append(sb::to_text(score));
         result.set(0, -56, text, sb::text_color::DARK, sb::align::CENTER);
-        detail.set(0, -42, breakdown_text(game), sb::text_color::DARK, sb::align::CENTER);
+        detail.set(0, -42, breakdown_text(game, true), sb::text_color::DARK, sb::align::CENTER);
 
         if(game.golden_passed() > 0)
         {
@@ -3100,22 +3572,18 @@ namespace
         return results_menu(record, "Ride again");
     }
 
-    // A level: the result box. Reached the finish: the score (it counts as a record), the ornament, the best scores.
-    // Wiped out: how far you got. Returns true to ride again.
+    // A level: the result box. No score and no record (decision 0030): reached the finish (the ornament, the hearts
+    // left), or wiped out (how far you got); the gates and tricks; then each level's ornament. Returns true to
+    // ride again.
     bool show_level_results(sled_game& game, int level)
     {
         bool cleared = game.cleared();
-        int score = game.score();
         log_run("level over", game, level);
-        bool record = false;
         bool banner = false;
 
         if(cleared)
         {
-            // The record first, then the ornament: award_ornament() saves the tier and then waits on its banner,
-            // so a power-off during the banner must not lose the record. (The banner plays the jingle: the
-            // result box then doesn't.)
-            record = sb::submit_extra(SLED_RECORD_SLOT + level, score, sb::player_character());
+            // (The banner plays the jingle: the result box then doesn't.)
             banner = sb::award_ornament(sb::GAME_SLED, level, 1) > 0;
         }
 
@@ -3132,8 +3600,15 @@ namespace
 
         if(cleared)
         {
-            text.append(": score ");
-            text.append(sb::to_text(score));
+            int hearts = bn::max(1, HEARTS - game.crash_count());
+            text.append(": made it, ");
+
+            for(int i = 0; i < hearts; ++i)
+            {
+                text.append("@");
+            }
+
+            text.append(" left");
         }
         else
         {
@@ -3145,35 +3620,41 @@ namespace
         }
 
         result.set(0, -56, text, sb::text_color::DARK, sb::align::CENTER);
-        detail.set(0, -44, breakdown_text(game), sb::text_color::DARK, sb::align::CENTER);
-        heading.set(0, -30, "{ Best scores {", sb::text_color::RED, sb::align::CENTER);
+        detail.set(0, -44, breakdown_text(game, false), sb::text_color::DARK, sb::align::CENTER);
+        heading.set(0, -30, "{ Ornaments {", sb::text_color::RED, sb::align::CENTER);
+
+        // "Easy:  Bronze", "Medium:  reach the finish", "Hard:  locked".
+        int earned = sb::progress::earned_tier(sb::GAME_SLED);
 
         for(int l = 0; l < LEVEL_COUNT; ++l)
         {
             bn::string<40> line(LEVELS[l].name);
             line.append(":  ");
-            int value = sb::extra_score(SLED_RECORD_SLOT + l);
+            sb::text_color color = sb::text_color::DARK;
 
-            if(value > 0)
+            if(earned >= l + 1)
             {
-                line.append(sb::to_text(value));
-                line.append("  ");
-                line.append(sb::extra_name(SLED_RECORD_SLOT + l));
+                line.append(sb::progress::tier_name(l + 1));
+                color = sb::text_color::BLUE;
+            }
+            else if(sb::progress::level_unlocked(sb::GAME_SLED, l))
+            {
+                line.append("reach the finish");
             }
             else
             {
-                line.append("---");
+                line.append("locked");
             }
 
-            lines[l].set(-72, -16 + l * 14, line, l == level ? sb::text_color::BLUE : sb::text_color::DARK);
+            lines[l].set(-72, -16 + l * 14, line, color);
         }
 
         if(! cleared)
         {
-            hint.set(0, 26, "Reach the finish to score!", sb::text_color::DARK, sb::align::CENTER);
+            hint.set(0, 26, "Reach the finish to clear it!", sb::text_color::DARK, sb::align::CENTER);
         }
 
-        return results_menu(record, cleared ? "Ride again" : "Try again");
+        return results_menu(false, cleared ? "Ride again" : "Try again");
     }
 
 #if defined(SLED_BOT_LOOP) && defined(SLED_AUTOPILOT)
@@ -3213,24 +3694,26 @@ namespace
     }
 #endif
 
-    // The best score of a level, as text.
+    // The Endless best, as text.
     bn::string<16> record_value_text(int value)
     {
         return sb::to_text(value);
     }
 }
 
-// The best record shown on the map, the intro and the high score list (sb_games.h: game_info::best_text):
-// the hardest level with a score, e.g. "Hard 1234 by Adam".
+// The best record shown on the map, the intro and the high score list (sb_games.h: game_info::best_text): Sled
+// Dash's only record, Endless's best score, e.g. "Endless 1234 by Adam" (decision 0030: the levels keep none). It
+// goes through level_record_text() as a single "level" called Endless, so the High scores details page shows one
+// "Endless" row.
 bn::string<40> sb::sled_best_text(bool compact)
 {
-    static constexpr const char* names[] = { "Easy", "Medium", "Hard" };
-    static_assert(sizeof(names) / sizeof(names[0]) == LEVEL_COUNT);
-    sled_forget_old_times();
-    return level_record_text(SLED_RECORD_SLOT, LEVEL_COUNT, names, record_value_text, compact);
+    static constexpr const char* names[] = { "Endless" };
+    return level_record_text(SLED_ENDLESS_SLOT, 1, names, record_value_text, compact);
 }
 
-// Records of the other modes for the High scores screen (sb_games.h: game_info::mode_record): Endless.
+// The record of the Endless mode, by its name (sb_games.h: game_info::mode_record), for the next-ornament card in
+// Endless ("Best: 1234  Adam"). It is the same record as sled_best_text(), so the High scores screen doesn't list it
+// again under "Other modes" (a mode named like one of the game's level rows is shown once).
 bool sb::sled_mode_record(int index, const char*& name, bn::string<40>& text)
 {
     if(index != 0)
@@ -3246,7 +3729,6 @@ bool sb::sled_mode_record(int index, const char*& name, bn::string<40>& text)
 void sb::sled_run()
 {
     bn::bg_palettes::set_transparent_color(bn::color(29, 30, 31));
-    sled_forget_old_times();
 
     {
         sled_game game;
@@ -3262,14 +3744,17 @@ void sb::sled_run()
         bot_loop(game);
 #endif
 
-#if defined(SLED_TEST_FINISH) || defined(SLED_TEST_TRICK)
+#if defined(SLED_TEST_FINISH) || defined(SLED_TEST_TRICK) || defined(SLED_TEST_WIPEOUT) || defined(SLED_TEST_OBSTACLES)
         // Test builds: no pages or menu, straight onto the hill.
         set_controls_pages(CONTROLS_PAGES, &controls, GAME_SLED);
         bool skip_menu = true;
         bool play = true;
-    #ifdef SLED_TEST_FINISH
+    #if defined(SLED_TEST_FINISH)
         g_mode_choice = MODE_DOWNHILL;
         g_level_choice = bn::clamp(SLED_TEST_FINISH + 0, 0, LEVEL_COUNT - 1);
+    #elif defined(SLED_TEST_WIPEOUT)
+        g_mode_choice = SLED_TEST_WIPEOUT + 0 >= LEVEL_COUNT ? MODE_ENDLESS : MODE_DOWNHILL;
+        g_level_choice = bn::clamp(SLED_TEST_WIPEOUT + 0, 0, LEVEL_COUNT - 1);
     #else
         g_mode_choice = MODE_DOWNHILL;
         g_level_choice = 0;
@@ -3303,6 +3788,17 @@ void sb::sled_run()
                     }
                 }
 
+#if defined(SLED_TEST_WIPEOUT)
+                if(skip_menu)
+                {
+                    game.test_wipeout_setup();
+                }
+#elif defined(SLED_TEST_OBSTACLES)
+                if(skip_menu)
+                {
+                    game.test_obstacles_setup();
+                }
+#endif
                 skip_menu = false;
                 game.wait_aside();      // (where it waited during the menu: the countdown slides it back)
 
@@ -3317,7 +3813,7 @@ void sb::sled_run()
 
                     update();
 
-                    if(bn::keypad::start_pressed())
+                    if(bn::keypad::start_pressed() && ! game.wiping())
                     {
                         game.set_hud_visible(false);
                         bool leave = game_pause();
@@ -3360,6 +3856,7 @@ void sb::sled_run()
 
         fade_out();
         game.hide_hud();
+        game.end_wipe();                    // (the colours back before the map)
         set_controls_pages({}, nullptr);    // the pause menu forgets the pages (and the card's mode)
     }
 

@@ -2,7 +2,7 @@
 // 0014-snowball-fight-stage2.md, team S).
 //
 //   * One screen with snow-brick walls, in one of 3 arenas picked at random each round (ARENAS: Fort, Lanes, Yard).
-//     Walls break after 4 hits (any snowball that touches one on screen, quick or charged, near or far: see
+//     Walls break after 2 hits (any snowball that touches one on screen, quick or charged, near or far: see
 //     hit_wall() and decision 0024); you hide by moving behind them.
 //   * Everyone walks pixel by pixel in 4 directions. Snowballs fly the way you face.
 //   * A: a quick, short throw (it goes after the short wind-up, held or not). B: hold to charge a long, fast one,
@@ -113,7 +113,7 @@ namespace
     constexpr int KNOCKBACK = 6;                // px pushed the way the snowball flew
     constexpr int OUT_SHOW = 70;                // frames someone who's out lies in the snow (blinking) before leaving
 
-    constexpr int WALL_HP = 4;                  // hits a wall block takes before it crumbles
+    constexpr int WALL_HP = 2;                  // hits a wall block takes before it crumbles (Adam, 2026-12-05: 2)
     constexpr int SUDDEN_DEATH = 2 * 60 * 60;   // Battle Royale / Team: after 2 minutes every wall falls
 
     // Endless.
@@ -3457,7 +3457,7 @@ namespace
                 {
                     land(b, bx, by, true);
                     --w.hp;
-                    int look = w.hp >= 3 ? 0 : w.hp == 2 ? 1 : w.hp == 1 ? 2 : 3;
+                    int look = w.hp >= WALL_HP ? 0 : w.hp == 1 ? 2 : 3;     // whole, badly cracked, rubble
                     w.sprite.set_tiles(bn::sprite_items::snowball_wall.tiles_item(), look);
 
                     if(w.hp == 0)
@@ -4211,7 +4211,7 @@ namespace
     constexpr sb::controls_label PAUSE_LABELS[] = {
         { sb::KEY_START, "Start", "Pause" }, { 0, "", "How to play" },
     };
-    constexpr const char* WALK_TIP = "4 hits break a wall.";
+    constexpr const char* WALK_TIP = "2 hits break a wall.";
     constexpr const char* THROW_TIP = "Snowballs fly the way you face.";
     constexpr const char* DODGE_TIP = "Blinking: safe, but you can't throw.";
 
@@ -4500,7 +4500,7 @@ namespace
             int cpu_frame = t >= throw_t - 12 && t < throw_t ? sb::MINI_DOWN_WINDUP :
                             t >= throw_t && t < throw_t + 8 ? sb::MINI_DOWN_THROW : sb::MINI_DOWN;
             person(1, 36, 12, cpu_frame);
-            int look = t >= throw_t + 8 && t < 190 ? 1 : 0;
+            int look = t >= throw_t + 8 && t < 190 ? 2 : 0;     // one hit of WALL_HP 2: badly cracked
             wall_at(36, 28, look);
             person(0, lx, ly, frame, left);
 

@@ -1,10 +1,9 @@
 // Show Jumping's riding core: the scene (sky, hills, track), the horse and its rider, the auto-run gallop,
-// jumping (tap A for a small jump, hold A for a higher, longer one), the ground (with raised banks), stumbles and
-// landing puffs (decision 0020).
+// jumping (tap A for a small jump, hold A for a higher, longer one) and landing puffs (decisions 0020 and 0025).
 //
-// A mode's rules own a `ride`, lay out their own obstacles in world x (the distance ridden, in px), set the
+// A mode's rules own a `ride`, lay out their own fences in world x (the distance ridden, in px), set the
 // gallop speed with set_pace(), and each frame call step() with the A button, then judge what happened
-// (just_landed(), height(), front() ...) and call stumble() / put_on().
+// (height(), front(), back() ...) and call knocked() when a pole comes down.
 //
 // Every mode rides with it: the show jumping arena (horse_arena.cpp) and Endless cross-country (horse_xc.cpp).
 // The controls pages (horse_howto.cpp) borrow the scene's track through howto_open() / howto_track() /
@@ -37,12 +36,8 @@ namespace sb::horse
     constexpr bn::fixed HOLD_GRAVITY = 0.06;        // while A is held, rising, for up to HOLD_MAX frames
     constexpr int HOLD_MAX = 16;
     constexpr int RECOVER_FRAMES = 6;               // after landing, a short stride before the next takeoff
-    // Too big: a jump more than TOO_BIG px higher than a low fence (a vertical, planks, the liverpool, a log)
-    // lands heavy: the horse stumbles and can't take off again for HEAVY_FRAMES. No faults by itself, but in a
-    // double or a related line there's no time left for the next fence. So a full hold isn't always best: tap
-    // the low ones (stage 3 review; the bot table is in decision 0020).
-    constexpr int TOO_BIG = 12;
-    constexpr int HEAVY_FRAMES = 24;
+    // A jump that's too big is fine (decision 0025: no stumble, no heavy landing). Only a jump that's too small
+    // (or too early or late) knocks a pole down.
     constexpr int BUFFER_FRAMES = 8;                // A pressed this soon before it can jump still jumps
 
     constexpr int HORSE_HALF = 6;                   // half width of the horse's legs (the hitbox)
@@ -68,7 +63,7 @@ namespace sb::horse
 
     jump_shape jump_path(int hold, bn::fixed pace);
 
-    // A message in the middle of the screen ("Knockdown! 4 faults") on a small white plate, so it reads over
+    // A message in the middle of the screen ("Pole down!") on a small white plate, so it reads over
     // anything behind it (the red barn too). Use the colours made for white boxes: RED, BLUE, GREEN, DARK.
     // Messages never wipe each other out: a new one waits (up to 3 in line) until the one showing has been up
     // for at least MIN_FRAMES, then takes over. Call update() once per frame.
@@ -108,7 +103,7 @@ namespace sb::horse
     public:
         ride();
 
-        // Back to the start: standing still at distance 0, no banks, no puffs.
+        // Back to the start: standing still at distance 0, no puffs.
         void reset();
 
         // The gallop speed (px a frame). The horse eases to it (it starts from a standstill at "GO!").
@@ -123,15 +118,8 @@ namespace sb::horse
         void idle();
 
         // The rules' reactions.
-        void stumble(int slow_frames, int pose_frames); // slower for slow_frames, the stumble pose for pose_frames
-        void put_on(int ground_height);                 // land right here at this height (scrambled up a bank)
+        void knocked();                                 // hit a pole: the horse ducks its head for a moment
         void stop();                                    // slow down to a stand and stay there (the ride is over)
-        void land_heavy();                              // just landed from a jump too big (TOO_BIG, HEAVY_FRAMES)
-
-        // The ground: a raised bank from world x0 to x1 (height px above the track). Old ones behind the horse
-        // are dropped when there's no room. The horse steps off the end of a bank on its own (a drop).
-        void add_bank(int x0, int x1, int height);
-        int ground_at(int world_x) const;
 
         // State.
         bn::fixed distance() const { return _distance; }
@@ -145,8 +133,6 @@ namespace sb::horse
         bool just_landed() const { return _just_landed; }
         bool just_took_off() const { return _just_took_off; }
         int frames() const { return _t; }                       // frames ridden
-        int hold_frames() const { return _hold_t; }             // A held this many frames in this jump
-        int jump_top() const { return _top.integer(); }         // the highest point of this (or the last) jump
 
         // Screen x of a world x.
         int screen_x(int world_x) const { return PLAYER_X + world_x - _distance.integer(); }
@@ -157,7 +143,7 @@ namespace sb::horse
         static constexpr int WORLD_SHIFT_STEP = 6144;      // the backgrounds repeat every 2048, 1536 and 256 px
         void shift_world(int dx);
 
-        // Landing dust (or a splash of snow) at a world x, on the ground there.
+        // Landing dust (a puff of snow) at a world x, on the ground.
         void add_puff(int world_x);
 
         // The takeoff marker (call with false before menus and text boxes).
@@ -176,11 +162,6 @@ namespace sb::horse
         void howto_close();
 
     private:
-        struct ground_span
-        {
-            int x0, x1, height;
-        };
-
         struct puff
         {
             bn::sprite_ptr sprite;
@@ -192,10 +173,9 @@ namespace sb::horse
         bn::regular_bg_ptr _mid, _near;
         bn::sprite_ptr _horse, _rider, _marker;
         sb::snowfall _snow;
-        bn::vector<ground_span, 4> _ground;
         bn::vector<puff, 6> _puffs;
 
-        bn::fixed _distance, _speed, _pace, _height, _vy, _anim, _top;
+        bn::fixed _distance, _speed, _pace, _height, _vy, _anim;
         bool _airborne = false;
         bool _holding = false;
         bool _stopping = false;
@@ -206,7 +186,6 @@ namespace sb::horse
         int _hold_t = 0;
         int _buffer = 0;
         int _recover = 0;
-        int _slow = 0;
         int _pose = 0;
         int _t = 0;
         int _horse_frame = 0;
@@ -222,7 +201,7 @@ namespace sb::horse
     public:
         virtual ~scene() = default;
         virtual ride& riding() = 0;
-        // Hides (false) or shows again (true) the mode's own sprites and labels: obstacles, number plates, HUD.
+        // Hides (false) or shows again (true) the mode's own sprites and labels: fences, HUD.
         virtual void set_scene_visible(bool visible) = 0;
     };
 }

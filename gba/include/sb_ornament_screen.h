@@ -3,10 +3,10 @@
 //
 // The tree fills the left of the screen with 7 hooks (rows of 2 / 2 / 3, in sb::game_id order) and the star on
 // top. An earned ornament hangs on its hook in its tier's colours (bronze, silver, gold; gold ones sparkle);
-// an empty hook shows a dashed glass bauble. The star appears once all 7 are gold (the golden star when all 5
+// an empty hook shows a dashed glass bauble. The star appears once all 7 are gold (the golden star when all 10
 // presents are found too). The D-pad moves a cursor over the ornaments and the star; the panel on the right
 // shows the game, its place, the tier won, the best record, the exact next goal, and the totals (Gold n/7,
-// Presents n/5). B or Start closes it.
+// Presents n/10). B or Start closes it.
 //
 // CALLING IT (from the town map: Start menu, or A on the tree)
 //   The screen is a scene of its own, like a game: it needs ONE free regular background, about 700 BG tiles of

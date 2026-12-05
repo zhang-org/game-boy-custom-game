@@ -1,17 +1,19 @@
-// Star Climb (the Toy Workshop, decision 0021): an endless jumper. Your character bounces by themselves from toy
-// shelf to toy shelf, up out of Santa's workshop, past the town's rooftops, through the clouds and on into the
-// stars. Left/Right steers (off one side of the playfield, back on the other), A throws a snowball straight up.
+// Star Climb (the Toy Workshop, decisions 0021 and 0027): an endless jumper. Your character bounces by themselves
+// from toy shelf to toy shelf, up out of Santa's workshop, past the town's rooftops, through the clouds and on into
+// the stars. Left/Right steers (off one side of the playfield, back on the other); that's all the controls.
 // Fall off the bottom of the screen and the climb is over: the record is the best height in metres.
 //
 //   * Platforms: toy shelves (snowy once you're outside), toy trains and flying sleds that move, gingerbread that
 //     breaks when you land on it (no bounce!), cloud puffs that hold you once, jack-in-the-box springs (a big
 //     jump) and, now and then, a reindeer that tows you a long way up.
-//   * Toys: wind-up soldiers marching on a shelf, snow imps and grumpy snow clouds. Touching one from the side or
-//     from below knocks you down (you drop for a moment and can't land); landing on top stomps it and bounces you
-//     higher. A snowball knocks out a soldier or an imp, a cloud takes two.
+//   * No toys to dodge and nothing to throw (decision 0027): the climb gets harder through the platforms alone.
+//     Higher up the gaps grow, more platforms move (and faster), more of the in-between ones are gingerbread or
+//     cloud puffs, and the spare shelves that catch a missed jump thin out.
+//   * Zoomed out (decision 0027): the world is drawn at about 3/4 of the old size (smaller platforms, the
+//     character scaled to 3/4) and the camera keeps you low on the screen, so you see about two bounces ahead.
 //   * The playfield is the middle 144 px of the screen; the side panels show the height, the next ornament and
-//     the best. Platforms thin out and toys get busier the higher you go, but there is always a platform you can
-//     reach: two bounceable platforms are never more than MAX_GAP apart (one bounce is about JUMP_HEIGHT).
+//     the best. There is always a platform you can reach: two bounceable platforms that stay are never more than
+//     MAX_GAP apart (one bounce is about JUMP_HEIGHT).
 //
 // Ornaments: by height at any time (like Jingle Flap's score), report_result(GAME_CLIMB, 0, metres). The goal
 // numbers live in sb_progress.cpp (the integrator sets them). Record: the game's best score slot, in metres
@@ -49,13 +51,8 @@
 #include "bn_regular_bg_items_climb_bg_stars.h"
 #include "bn_regular_bg_items_climb_frame.h"
 #include "bn_sound_items.h"
-#include "bn_sprite_items_climb_cloud.h"
-#include "bn_sprite_items_climb_imp.h"
-#include "bn_sprite_items_climb_marks.h"
 #include "bn_sprite_items_climb_platforms.h"
 #include "bn_sprite_items_climb_reindeer.h"
-#include "bn_sprite_items_climb_snowball.h"
-#include "bn_sprite_items_climb_soldier.h"
 #include "bn_sprite_items_climb_spring.h"
 #include "bn_sprite_items_world_ornaments.h"
 
@@ -78,61 +75,80 @@ namespace
     // ------------------------------------------------------------------------------------------ the playfield
     // World coordinates: x as on screen (0 = the middle), y = height in pixels, UP is positive. The camera `cam`
     // is the height at the middle of the screen, so a thing at height y is drawn at screen y = cam - y.
+    //
+    // Zoomed out (decision 0027): everything is drawn at about 3/4 of the stage 3 size. The character sprite is
+    // scaled by ZOOM, the platforms are drawn 24 px wide (were 30), a bounce is 52 px (was 68) and a metre is
+    // 7.5 px (was 10), so the heights in metres, and the goals, mean about the same climb as before.
     constexpr int FIELD_HALF = 72;          // the playfield is x -72..71 (144 px); the side panels cover the rest
     constexpr int FIELD_W = FIELD_HALF * 2;
-    constexpr int PX_PER_METRE = 10;        // the height shown is in metres: 10 px each
     constexpr int REBASE_AT = 1024;         // every 1024 px of climb, all heights move down by it (bn::fixed stays small)
+    constexpr fixed ZOOM = 0.75;            // the character sprite's scale
+
+    // The height shown is in metres: 2 metres every 15 px (7.5 px each).
+    constexpr int metres_of_px(int px)
+    {
+        return px * 2 / 15;
+    }
+
+    constexpr int px_of_metres(int m)
+    {
+        return m * 15 / 2;
+    }
 
     // ------------------------------------------------------------------------------------------ feel
     // How the bounce feels (variant climb_feel). Every row bounces about JUMP_HEIGHT px (bounce^2 / 2 gravity):
-    // the level generator is built on that. Speeds in px/frame, accelerations in px/frame^2.
+    // the level generator is built on that. Speeds in px/frame, accelerations in px/frame^2. Stage 4 made every
+    // bounce gentler (decision 0027): Normal takes about 0.97 s up and down (was 0.83 s) for the same climb, and
+    // the steering is scaled down with the zoom (about 0.85x), so it feels the same against the smaller world.
     struct feel
     {
-        fixed gravity, bounce, spring, stomp, max_fall;
+        fixed gravity, bounce, spring, max_fall;
         fixed max_vx, accel, friction;
     };
 
     constexpr feel FEELS[] = {
-        { 0.22, 5.5, 9.0, 6.2, 6.0, 2.5, 0.45, 0.30 },      // A Normal: a bounce takes about 0.8 s
-        { 0.28, 6.2, 10.2, 7.0, 7.0, 2.8, 0.60, 0.45 },     // B Snappy: heavier and quicker (0.73 s)
-        { 0.17, 4.85, 7.9, 5.5, 5.0, 2.2, 0.35, 0.22 },     // C Floaty: lighter and slower (0.95 s)
+        { 0.124, 3.59, 5.79, 3.9, 2.1, 0.38, 0.26 },     // A Normal: a bounce takes about 0.97 s
+        { 0.16, 4.08, 6.57, 4.45, 2.4, 0.51, 0.38 },     // B Snappy: heavier and quicker (0.85 s)
+        { 0.0955, 3.15, 5.08, 3.45, 1.9, 0.30, 0.19 },    // C Floaty: lighter and slower (1.1 s)
     };
     static_assert(sizeof(FEELS) / sizeof(FEELS[0]) == sb::variant_option_count(sb::variant_id::CLIMB_FEEL));
 
-    constexpr int JUMP_HEIGHT = 68;         // a normal bounce lifts the feet this high (all feels)
-    constexpr int SPRING_HEIGHT = 180;      // a jack-in-the-box: about a screen
-    constexpr int FOOT_HALF = 5;            // landing reach either side of the feet's middle
-    constexpr int BODY_HALF = 5;            // the body's box for toys: x +-5 ...
-    constexpr int BODY_H = 24;              // ... from the feet up to here
-    constexpr int CAM_FEET = 4;             // rising, the camera keeps the feet at or below screen y +4
-    constexpr int THROW_COOLDOWN = 12;      // frames between snowballs
-    constexpr int SNOWBALLS = 3;            // in the air at once
-    constexpr fixed SNOWBALL_SPEED = 7.5;
-    constexpr int DAZE_FRAMES = 14;         // knocked by a toy: no steering and no landing for this long ...
-    constexpr int SAFE_FRAMES = 90;         // ... and no more knocks for this long (you blink)
+    constexpr int JUMP_HEIGHT = 52;         // a normal bounce lifts the feet this high (all feels)
+    constexpr int SPRING_HEIGHT = 135;      // a jack-in-the-box: about 18 m
+    constexpr int FOOT_HALF = 6;            // landing reach either side of the feet's middle (to the scaled body's edge and a pixel more)
+    constexpr int BODY_H = 18;              // the (scaled) character's height above the feet, for the reindeer
+    constexpr int CAM_FEET = 24;            // rising, the camera keeps the feet at or below screen y +24 (low on
+                                            // the screen, so you see far up; the platform you bounced from stays
+                                            // on screen: at most 24 + 52 = 76 px below the middle)
     constexpr int BOOST_FRAMES = 120;       // the reindeer tows you up for 2 s ...
-    constexpr fixed BOOST_SPEED = 7;        // ... at this speed (about 84 m)
+    constexpr fixed BOOST_SPEED = 5.25;     // ... at this speed (630 px, about 84 m)
 
     // ------------------------------------------------------------------------------------------ the level
     // The "chain": a line of platforms you can bounce on that stay (shelves and movers), each at most MAX_GAP above
     // the one before. Gingerbread, cloud puffs (gone once used) and the spare shelves between them are never part
-    // of it. A platform whose surface goes below the bottom of the screen is gone: nothing solid you can't see. The gaps grow with the
-    // height (metres m) from 16-28 px at the start to 36-54 px from about 650 m on.
-    constexpr int MAX_GAP = 54;
+    // of it. A platform whose surface goes below the bottom of the screen is gone: nothing solid you can't see.
+    // The gaps grow with the height (metres m) from 12-21 px at the start to 28-40 px from 400 m on.
+    constexpr int MAX_GAP = 40;
     static_assert(MAX_GAP <= JUMP_HEIGHT - 12, "the chain must stay reachable with room to spare");
-    constexpr int PLATFORM_HALF = 15;       // a platform's surface is 30 px wide
-    constexpr int SPRING_TOP = 9;           // a shut jack-in-the-box's lid, above its platform's surface
-    constexpr int SPRING_HALF = 6;
+    static_assert(CAM_FEET + JUMP_HEIGHT < 80, "the platform you bounced from must stay on screen");
+    constexpr int PLATFORM_HALF = 12;       // a platform's surface is 24 px wide
+    constexpr int SPRING_TOP = 9;           // a shut jack-in-the-box's lid, above its platform's surface (it
+                                            // matches the art: climb_spring's lid band, drawn 16 px up)
+    constexpr int SPRING_HALF = 5;
+    // A chain shelf with a jack-in-the-box is at most this far above the last one, so the lid (SPRING_TOP higher than
+    // the shelf) is as easy to catch as the biggest plain gap is to land on.
+    constexpr int SPRING_MAX_GAP = 35;
+    static_assert(SPRING_MAX_GAP + SPRING_TOP <= JUMP_HEIGHT - 8, "a jack-in-the-box's lid must stay catchable");
     constexpr int SURFACE_ROW = 4;          // the platform frames' surface row (make_climb.py)
 
     int gap_min(int m)
     {
-        return bn::min(16 + m * 3 / 100, 36);
+        return bn::min(12 + m * 4 / 100, 28);
     }
 
     int gap_max(int m)
     {
-        return bn::min(28 + m * 4 / 100, MAX_GAP);
+        return bn::min(21 + m * 5 / 100, MAX_GAP);
     }
 
     // The scenery zones, by height in metres: the workshop, the rooftops, the clouds, the stars.
@@ -186,15 +202,8 @@ namespace
         PUFF,       // one bounce, then it's gone
     };
 
-    enum foe_kind : uint8_t
-    {
-        SOLDIER,    // marches to and fro on a shelf
-        IMP,        // hovers, swaying
-        CLOUD,      // drifts side to side; two snowballs
-    };
-
     // Sort layers: all game sprites are at BG priority 2 (in front of the backdrop, behind the side panels at 1).
-    constexpr int Z_PLAYER = 0, Z_FOE = 1, Z_SPRING = 2, Z_PLATFORM = 3;
+    constexpr int Z_PLAYER = 0, Z_REINDEER = 1, Z_SPRING = 2, Z_PLATFORM = 3;
     constexpr int SPRITE_PRIORITY = 2;
 
     // Distance from a to b along x, the short way round the wrapping playfield (-72..71).
@@ -245,31 +254,6 @@ namespace
         int look = 0;           // the frame (by zone)
     };
 
-    struct foe
-    {
-        bn::sprite_ptr sprite;
-        fixed x, y;             // soldier: feet; imp and cloud: middle
-        fixed home_x, vx;
-        int t = 0;
-        int hp = 1;
-        int knocked = 0;        // frames since it was knocked out (0 = still going)
-        fixed fall_vy = 0;
-        foe_kind kind = SOLDIER;
-    };
-
-    struct snowball
-    {
-        bn::sprite_ptr sprite;
-        fixed x, y;
-    };
-
-    struct mark
-    {
-        bn::sprite_ptr sprite;
-        fixed x, y;
-        int t = 0;
-    };
-
     struct reindeer
     {
         bn::sprite_ptr sprite;
@@ -282,10 +266,10 @@ namespace
     constexpr int ORNAMENT_POPUP_FRAMES = 110;
     constexpr const char* ORNAMENT_POPUPS[3] = { "{ BRONZE! {", "{ SILVER! {", "{ GOLD! {" };
 
-    // What the player (or the bot) presses this frame.
+    // What the player (or the bot) presses this frame. (A only starts the climb from "Get ready".)
     struct input
     {
-        bool left = false, right = false, throw_ball = false, start = false;
+        bool left = false, right = false, go = false, start = false;
     };
 
     // ============================================================================================== the game
@@ -318,9 +302,6 @@ namespace
         void reset()
         {
             _platforms.clear();
-            _foes.clear();
-            _snowballs.clear();
-            _marks.clear();
             _reindeer.reset();
             _floor.clear();
             _feel = FEELS[sb::variant(sb::variant_id::CLIMB_FEEL)];
@@ -332,10 +313,6 @@ namespace
             _cam = 56;
             _facing = 1;
             _squash = 0;
-            _throw_t = 0;
-            _throw_cooldown = 0;
-            _daze = 0;
-            _safe = 0;
             _boost = 0;
             _flip = 0;
             _best_px = 0;
@@ -343,11 +320,8 @@ namespace
             _phase = phase::READY;
             _fall_t = 0;
             _frames = 0;
-            _stomps = 0;
-            _shots_hit = 0;
-            _hits = 0;
             _springs = 0;
-            _since_foe = 0;
+            _boosts = 0;
             _last_reindeer_m = 0;
             _gen_y = 0;
             _gen_x = 0;
@@ -378,7 +352,7 @@ namespace
 
 #ifdef CLIMB_TEST_START
             // Test builds: start high up (the floor is far below), with the zone of that height.
-            _origin = CLIMB_TEST_START * PX_PER_METRE;
+            _origin = px_of_metres(CLIMB_TEST_START);
             _floor_alive = false;
             _floor.clear();
             _zone = zone_of(CLIMB_TEST_START);
@@ -402,7 +376,7 @@ namespace
             {
             case phase::READY:
                 // (Not in the first frames: the A that closed the pages or the result box is still down.)
-                if(_frames > 10 && (in.throw_ball || in.left || in.right))
+                if(_frames > 10 && (in.go || in.left || in.right))
                 {
                     _phase = phase::PLAY;
                     bounce(_feel.bounce);
@@ -423,8 +397,8 @@ namespace
                     _phase = phase::FALLEN;
                     _fall_t = 0;
                     sb::sfx(bn::sound_items::sfx_miss);
-                    SB_EV("climb fell ", metres(), " m ", _frames / 60, "s stomps ", _stomps, " shots ", _shots_hit,
-                          " hits ", _hits, " springs ", _springs);
+                    SB_EV("climb fell ", metres(), " m ", _frames / 60, "s springs ", _springs, " reindeer ",
+                          _boosts);
 #ifdef SB_DEV
                     // For the fairness audit: the gap from the last surface you bounced on to the lowest chain
                     // platform above it (always <= MAX_GAP unless the generator broke its promise).
@@ -440,7 +414,7 @@ namespace
                         }
 
                         SB_EV("climb fell_detail last_land ", metres_at(_last_land), " m next_gap ",
-                              (next - _last_land).integer(), " daze ", _daze, " safe ", _safe);
+                              (next - _last_land).integer());
                     }
 #endif
                 }
@@ -473,7 +447,7 @@ namespace
 
         int metres() const
         {
-            return _best_px / PX_PER_METRE;
+            return metres_of_px(_best_px);
         }
 
         int frames() const
@@ -481,14 +455,9 @@ namespace
             return _frames;
         }
 
-        int stomps() const
+        int springs() const
         {
-            return _stomps + _shots_hit;
-        }
-
-        int hits() const
-        {
-            return _hits;
+            return _springs;
         }
 
         // "Get ready": text in the middle of the playfield. (The next ornament is in the left panel, so no goal box:
@@ -552,21 +521,6 @@ namespace
                 }
             }
 
-            for(foe& f : _foes)
-            {
-                f.sprite.set_visible(visible);
-            }
-
-            for(snowball& s : _snowballs)
-            {
-                s.sprite.set_visible(visible);
-            }
-
-            for(mark& m : _marks)
-            {
-                m.sprite.set_visible(visible);
-            }
-
             for(bn::sprite_ptr& s : _floor)
             {
                 s.set_visible(visible);
@@ -621,10 +575,7 @@ namespace
         bn::sprite_affine_mat_ptr _mat;
         bn::sprite_ptr _player;
         bn::sprite_ptr _player_wrap;        // the copy on the other side while you go through the edge
-        bn::vector<platform, 28> _platforms;
-        bn::vector<foe, 8> _foes;
-        bn::vector<snowball, SNOWBALLS> _snowballs;
-        bn::vector<mark, 6> _marks;
+        bn::vector<platform, 32> _platforms;
         bn::vector<bn::sprite_ptr, 5> _floor;
         bn::optional<reindeer> _reindeer;
         feel _feel = FEELS[0];
@@ -634,10 +585,6 @@ namespace
         fixed _cam;
         int _facing = 1;
         int _squash = 0;            // frames left of the landing squash
-        int _throw_t = 0;           // frames left of the throwing pose
-        int _throw_cooldown = 0;
-        int _daze = 0;
-        int _safe = 0;
         int _boost = 0;
         int _flip = 0;              // the spring somersault: frames left
         int _best_px = 0;           // the highest the feet have been, in px from the floor
@@ -645,8 +592,7 @@ namespace
         phase _phase = phase::READY;
         int _fall_t = 0;
         int _frames = 0;
-        int _stomps = 0, _shots_hit = 0, _hits = 0, _springs = 0;
-        int _since_foe = 0;         // chain platforms since the last toy
+        int _springs = 0, _boosts = 0;
         int _last_reindeer_m = 0;
         fixed _gen_y, _gen_x;       // the last chain platform
         fixed _last_land;           // where the feet last bounced (dev audit)
@@ -665,7 +611,7 @@ namespace
 
         int metres_at(fixed y) const
         {
-            return (_origin + y.integer()) / PX_PER_METRE;
+            return metres_of_px(_origin + y.integer());
         }
 
         // -------------------------------------------------------------------------- the player
@@ -679,16 +625,16 @@ namespace
         void start_boost([[maybe_unused]] bool from_dev)
         {
             _boost = BOOST_FRAMES;
-            _daze = 0;
             _flip = 0;
+            ++_boosts;
             sb::sfx(bn::sound_items::sfx_whoosh);
 
             if(! _reindeer)
             {
                 bn::sprite_ptr s = bn::sprite_items::climb_reindeer.create_sprite(0, 0);
                 s.set_bg_priority(SPRITE_PRIORITY);
-                s.set_z_order(Z_FOE);
-                _reindeer.emplace(reindeer{ bn::move(s), _x, _y + 40 });
+                s.set_z_order(Z_REINDEER);
+                _reindeer.emplace(reindeer{ bn::move(s), _x, _y + 30 });
             }
 
             _reindeer->towing = true;
@@ -701,12 +647,7 @@ namespace
             // Steering: quick to start and quicker still to turn round; it eases off when you let go.
             int dir = in.left == in.right ? 0 : (in.left ? -1 : 1);
 
-            if(_daze > 0)
-            {
-                // Knocked: you fly off sideways, away from the toy (no steering, no friction), so you don't land
-                // back on it.
-            }
-            else if(dir != 0)
+            if(dir != 0)
             {
                 bool turning = (_vx > 0 && dir < 0) || (_vx < 0 && dir > 0);
                 fixed accel = turning ? _feel.accel * 2 : _feel.accel;
@@ -744,28 +685,6 @@ namespace
 
             _y += _vy;
 
-            // A snowball, straight up from your hands.
-            if(_throw_cooldown > 0)
-            {
-                --_throw_cooldown;
-            }
-
-            if(in.throw_ball && _throw_cooldown == 0 && _daze == 0 && ! _snowballs.full())
-            {
-                bn::sprite_ptr s = bn::sprite_items::climb_snowball.create_sprite(0, 0);
-                s.set_bg_priority(SPRITE_PRIORITY);
-                s.set_z_order(Z_FOE);
-                _snowballs.push_back(snowball{ bn::move(s), _x, _y + BODY_H });
-                _throw_cooldown = THROW_COOLDOWN;
-                _throw_t = 10;
-                sb::sfx(bn::sound_items::sfx_flap);
-            }
-
-            if(_throw_t > 0)
-            {
-                --_throw_t;
-            }
-
             if(_squash > 0)
             {
                 --_squash;
@@ -774,16 +693,6 @@ namespace
             if(_flip > 0)
             {
                 --_flip;
-            }
-
-            if(_daze > 0)
-            {
-                --_daze;
-            }
-
-            if(_safe > 0)
-            {
-                --_safe;
             }
 
             int px = _origin + _y.integer();
@@ -839,86 +748,6 @@ namespace
                 ++i;
             }
 
-            for(int i = 0; i < _foes.size(); )
-            {
-                foe& f = _foes[i];
-                ++f.t;
-
-                if(f.knocked > 0)
-                {
-                    ++f.knocked;
-                    f.fall_vy -= fixed(0.25);
-                    f.y += f.fall_vy;
-                }
-                else
-                {
-                    switch(f.kind)
-                    {
-                    case SOLDIER:
-                        f.x += f.vx;
-
-                        if(bn::abs(f.x - f.home_x) > 10)
-                        {
-                            f.vx = -f.vx;
-                            f.x += f.vx;
-                        }
-
-                        break;
-
-                    case IMP:
-                        f.x = f.home_x + bn::degrees_lut_sin((f.t * 3) % 360) * 16;
-                        break;
-
-                    default:    // CLOUD
-                        f.x += f.vx;
-
-                        if(f.x > FIELD_HALF - 15 || f.x < -FIELD_HALF + 15)
-                        {
-                            f.vx = -f.vx;
-                            f.x += f.vx;
-                        }
-
-                        break;
-                    }
-                }
-
-                // (A soldier goes with his shelf, when its surface leaves the bottom of the screen.)
-                if(f.y < _cam - 80 - 40 || (f.kind == SOLDIER && ! f.knocked && f.y < _cam - 82))
-                {
-                    _foes.erase(_foes.begin() + i);
-                    continue;
-                }
-
-                ++i;
-            }
-
-            for(int i = 0; i < _snowballs.size(); )
-            {
-                snowball& s = _snowballs[i];
-                s.y += SNOWBALL_SPEED;
-
-                if(s.y > _cam + 90)
-                {
-                    _snowballs.erase(_snowballs.begin() + i);
-                    continue;
-                }
-
-                ++i;
-            }
-
-            for(int i = 0; i < _marks.size(); )
-            {
-                mark& m = _marks[i];
-
-                if(++m.t > 24)
-                {
-                    _marks.erase(_marks.begin() + i);
-                    continue;
-                }
-
-                ++i;
-            }
-
             if(_reindeer)
             {
                 reindeer& r = *_reindeer;
@@ -927,7 +756,7 @@ namespace
                 if(r.towing)
                 {
                     r.x = _x;
-                    r.y = _y + 36;      // the harness strap in your raised hands
+                    r.y = _y + 28;      // the harness strap in your raised hands
                 }
                 else if(r.leaving)
                 {
@@ -952,67 +781,12 @@ namespace
             }
         }
 
-        void add_mark(int frame, fixed x, fixed y)
-        {
-            if(_marks.full())
-            {
-                _marks.erase(_marks.begin());
-            }
-
-            bn::sprite_ptr s = bn::sprite_items::climb_marks.create_sprite(0, 0, frame);
-            s.set_bg_priority(SPRITE_PRIORITY);
-            s.set_z_order(Z_PLAYER);
-            _marks.push_back(mark{ bn::move(s), x, y });
-        }
-
-        void knock_out(foe& f, bool by_snowball)
-        {
-            f.knocked = 1;
-            f.fall_vy = by_snowball ? fixed(1.5) : fixed(0);
-            sb::sfx(bn::sound_items::sfx_bump);
-            add_mark(0, f.x, f.y + (f.kind == SOLDIER ? 10 : 0));
-
-            if(by_snowball)
-            {
-                ++_shots_hit;
-            }
-            else
-            {
-                ++_stomps;
-            }
-        }
-
-        // A foe's box: x half-width, bottom and top (heights).
-        static void foe_box(const foe& f, int& half, fixed& bottom, fixed& top)
-        {
-            switch(f.kind)
-            {
-            case SOLDIER:
-                half = 4;
-                bottom = f.y;
-                top = f.y + 19;
-                break;
-
-            case IMP:
-                half = 6;
-                bottom = f.y - 5;
-                top = f.y + 5;
-                break;
-
-            default:
-                half = 11;
-                bottom = f.y - 5;
-                top = f.y + 5;
-                break;
-            }
-        }
-
         void collide()
         {
             fixed prev_y = _y - _vy;
 
-            // Landing: only while falling, crossing a surface from above, and not dazed or towed.
-            if(_vy < 0 && _daze == 0 && _boost == 0)
+            // Landing: only while falling, crossing a surface from above, and not towed.
+            if(_vy < 0 && _boost == 0)
             {
                 bool on_floor = _floor_alive && prev_y >= 0 && _y <= 0;
 
@@ -1080,80 +854,6 @@ namespace
                 }
             }
 
-            // Snowballs and toys.
-            for(foe& f : _foes)
-            {
-                if(f.knocked)
-                {
-                    continue;
-                }
-
-                int half;
-                fixed bottom, top;
-                foe_box(f, half, bottom, top);
-
-                for(int i = 0; i < _snowballs.size(); ++i)
-                {
-                    snowball& s = _snowballs[i];
-
-                    if(bn::abs(wrap_dx(f.x, s.x)) <= half + 3 && s.y + 3 >= bottom && s.y - 3 <= top)
-                    {
-                        add_mark(1, s.x, s.y);
-                        _snowballs.erase(_snowballs.begin() + i);
-
-                        if(--f.hp <= 0)
-                        {
-                            knock_out(f, true);
-                        }
-                        else
-                        {
-                            sb::sfx(bn::sound_items::sfx_catch);
-                            f.t = -20;          // the cloud flinches (hit frame for a moment)
-                        }
-
-                        break;
-                    }
-                }
-
-                if(f.knocked || _phase != phase::PLAY)
-                {
-                    continue;
-                }
-
-                bool overlap = bn::abs(wrap_dx(f.x, _x)) <= half + BODY_HALF && _y <= top && _y + BODY_H >= bottom;
-
-                if(! overlap)
-                {
-                    continue;
-                }
-
-                if(_boost > 0)
-                {
-                    knock_out(f, false);
-                }
-                else if(_vy < 0 && _daze == 0 && (prev_y >= top - 6 || _y >= bottom + (top - bottom) / 2))
-                {
-                    // Stomped from above: it's out, and you bounce higher.
-                    knock_out(f, false);
-                    _y = top;
-                    bounce(_feel.stomp);
-                    SB_SHOT("climb_stomp");
-                }
-                else if(_safe == 0 && _daze == 0)
-                {
-                    // Knocked: you drop for a moment and can't land.
-                    _daze = DAZE_FRAMES;
-                    _safe = SAFE_FRAMES;
-                    _vy = bn::min(_vy, fixed(0));
-                    _vx = wrap_dx(f.x, _x) >= 0 ? _feel.max_vx : -_feel.max_vx;
-                    _flip = 0;
-                    ++_hits;
-                    sb::sfx(bn::sound_items::sfx_hurt);
-                    SB_EV("climb knocked ", int(f.kind), " at ", metres_at(_y), " m");
-                    SB_SHOT("climb_knocked");
-                }
-            }
-
             // The reindeer: touch it to be towed.
             if(_reindeer && ! _reindeer->towing && ! _reindeer->leaving && _phase == phase::PLAY)
             {
@@ -1217,21 +917,6 @@ namespace
                 p.y -= by;
             }
 
-            for(foe& f : _foes)
-            {
-                f.y -= by;
-            }
-
-            for(snowball& s : _snowballs)
-            {
-                s.y -= by;
-            }
-
-            for(mark& m : _marks)
-            {
-                m.y -= by;
-            }
-
             if(_reindeer)
             {
                 _reindeer->y -= by;
@@ -1276,17 +961,20 @@ namespace
         }
 
         // A random x for a platform: anywhere (inside the playfield), but after a big gap not too far round from
-        // the last chain platform, so you have time to steer there.
-        fixed pick_x(fixed from_x, int gap)
+        // the last chain platform, so you have time to steer there. From 300 m that allowance widens (more
+        // steering at full speed), up to anywhere from 580 m: even at the biggest gap a full-speed steer covers
+        // about 80 px before the feet drop to the next surface, and nothing is more than 72 px round the wrap.
+        fixed pick_x(fixed from_x, int gap, int m)
         {
             constexpr int EDGE = FIELD_HALF - PLATFORM_HALF - 1;
 
-            if(gap <= 40)
+            if(gap <= 30)
             {
                 return sb::rand_range(-EDGE, EDGE);
             }
 
-            int reach = 72 - (gap - 40) * 2;      // 72 px round at a 40 px gap, 44 at the biggest (54)
+            int reach = 72 - (gap - 30) * 28 / 10;      // 72 px round at a 30 px gap, 44 at the biggest (40) ...
+            reach = bn::min(72, reach + bn::max(0, m - 300) / 10);     // ... and wider from 300 m
 
             for(int tries = 0; tries < 8; ++tries)
             {
@@ -1301,7 +989,7 @@ namespace
             return bn::clamp(from_x, fixed(-EDGE), fixed(EDGE));
         }
 
-        // An x at least `away` px round from both a and b (for the extras and the toys), or a or b's far side.
+        // An x at least `away` px round from both a and b (for the extras), or a's far side.
         fixed pick_x_away(fixed a, fixed b, int away)
         {
             constexpr int EDGE = FIELD_HALF - PLATFORM_HALF - 1;
@@ -1319,6 +1007,27 @@ namespace
             return wrap_x(a + FIELD_HALF);
         }
 
+        // The first shelves keep out from under "Get ready! / Press A" (show_ready(): screen y -46 and -32 while the
+        // camera is at its start, 56), so no shelf runs through the words.
+        bool under_ready_text(fixed y) const
+        {
+            return _origin == 0 && y >= 76 && y <= 116;
+        }
+
+        fixed clear_of_ready_text(fixed x, fixed y) const
+        {
+            constexpr int CLEAR = 46;       // the words' half width (about 34 px) plus half a shelf
+            constexpr int EDGE = FIELD_HALF - PLATFORM_HALF - 1;
+
+            if(! under_ready_text(y) || bn::abs(x) >= CLEAR)
+            {
+                return x;
+            }
+
+            int out = sb::rand_range(CLEAR, EDGE);
+            return x < 0 ? fixed(-out) : fixed(out);
+        }
+
         // Keeps the level built up to just above the top of the screen.
         void fill_level()
         {
@@ -1328,34 +1037,70 @@ namespace
             }
         }
 
+        // How the level gets harder with the height m (metres), now that there are no toys (decision 0027).
+        // Percentages of chain steps.
+        static int mover_pct(int m)
+        {
+            return m < 40 ? 0 : bn::min(10 + (m - 40) / 13, 55);           // 10% at 40 m, 55% from 625 m
+        }
+
+        static fixed mover_speed(int m)
+        {
+            return fixed(0.5) + fixed(bn::min(m, 840)) / 700;               // 0.5 px/frame, 1.7 from 840 m
+        }
+
+        static int ginger_pct(int m)
+        {
+            return m < 80 ? 0 : bn::min(15 + (m - 80) / 12, 45);           // 15% at 80 m, 45% from 440 m
+        }
+
+        static int puff_pct(int m)
+        {
+            return m < 120 ? 0 : bn::min(15 + (m - 120) / 30, 30);         // 15% at 120 m, 30% from 570 m
+        }
+
+        static int spare_pct(int m)
+        {
+            return m < 100 ? 60 : bn::max(0, 60 - (m - 100) / 6);         // the safety net is gone by 460 m
+        }
+
+        static int twin_pct(int m)
+        {
+            return m < 250 ? 0 : bn::min(10 + (m - 250) / 20, 30);         // 10% at 250 m, 30% from 650 m
+        }
+
         void add_chain_step()
         {
             int m = metres_at(_gen_y);
-            int gap = sb::rand_range(gap_min(m), gap_max(m));
-            fixed y = _gen_y + gap;
-            fixed prev_x = _gen_x;
 
             // What the next chain platform is: a shelf or a mover (both stay; a cloud puff is never part of the
             // chain, since it's gone once used and you could miss the next one and fall back below it).
-            int mover_pct = m < 40 ? 0 : bn::min(10 + (m - 40) / 30, 35);
-            platform_kind kind = gap <= 48 && sb::rand_range(0, 99) < mover_pct ? MOVER : SHELF;
+            platform_kind kind = sb::rand_range(0, 99) < mover_pct(m) ? MOVER : SHELF;
 
-            fixed x = pick_x(prev_x, gap);
+            // A jack-in-the-box on a plain shelf now and then (never on the biggest gaps: its lid is higher).
+            bool spring = kind == SHELF && m >= 10 && sb::rand_range(0, 99) < (m < 300 ? 6 : 8);
+            int gap = sb::rand_range(gap_min(m), gap_max(m));
+
+            if(spring)
+            {
+                gap = bn::min(gap, SPRING_MAX_GAP);
+            }
+
+            fixed y = _gen_y + gap;
+            fixed prev_x = _gen_x;
+            fixed x = clear_of_ready_text(pick_x(prev_x, gap, m), y);
             platform& p = add_platform(kind, x, y, true);
 
             if(kind == MOVER)
             {
-                fixed speed = fixed(0.5) + fixed(bn::min(m, 900)) / 1000;     // 0.5 px/frame, up to 1.4 at 900 m
+                fixed speed = mover_speed(m);
                 p.vx = sb::rand_range(0, 1) ? speed : -speed;
             }
-
-            // A jack-in-the-box on a plain shelf now and then.
-            bool spring = kind == SHELF && m >= 10 && sb::rand_range(0, 99) < (m < 300 ? 6 : 8);
 
             if(spring)
             {
                 p.has_spring = true;
-                p.spring_dx = sb::rand_range(-8, 8);
+                p.spring_dx = sb::rand_range(-6, 6);
                 bn::sprite_ptr s = bn::sprite_items::climb_spring.create_sprite(0, 0);
                 s.set_bg_priority(SPRITE_PRIORITY);
                 s.set_z_order(Z_SPRING);
@@ -1366,115 +1111,43 @@ namespace
 
             // Extras between the last chain platform and this one: a spare shelf low down, gingerbread and cloud
             // puffs higher up.
+            constexpr int AWAY = PLATFORM_HALF * 2 + 4;
             fixed mid = _gen_y + gap / 2;
-            bool room = gap >= 26 && _platforms.size() < _platforms.max_size() - 4;
-            int spare_pct = m < 100 ? 45 : bn::max(10, 45 - (m - 100) / 10);
-            int ginger_pct = m < 60 ? 0 : bn::min(15 + (m - 60) / 15, 40);
-            int puff_pct = m < 120 ? 0 : bn::min(15 + (m - 120) / 40, 30);
+            bool room = gap >= 18 && _platforms.size() < _platforms.max_size() - 5 && ! under_ready_text(mid);
             int extra_roll = sb::rand_range(0, 99);
 
-            if(room && extra_roll < ginger_pct)
+            if(room && extra_roll < ginger_pct(m))
             {
-                add_platform(GINGER, pick_x_away(prev_x, x, 34), mid + sb::rand_range(-4, 4), false);
+                add_platform(GINGER, pick_x_away(prev_x, x, AWAY), mid + sb::rand_range(-3, 3), false);
             }
-            else if(room && extra_roll < ginger_pct + puff_pct)
+            else if(room && extra_roll < ginger_pct(m) + puff_pct(m))
             {
-                add_platform(PUFF, pick_x_away(prev_x, x, 34), mid + sb::rand_range(-4, 4), false);
+                add_platform(PUFF, pick_x_away(prev_x, x, AWAY), mid + sb::rand_range(-3, 3), false);
             }
-            else if(room && sb::rand_range(0, 99) < spare_pct)
+            else if(room && sb::rand_range(0, 99) < spare_pct(m))
             {
-                add_platform(SHELF, pick_x_away(prev_x, x, 34), mid + sb::rand_range(-4, 4), false);
+                add_platform(SHELF, pick_x_away(prev_x, x, AWAY), mid + sb::rand_range(-3, 3), false);
             }
 
-            // Toys: not in the first 100 m, then more and more, never two close together.
-            ++_since_foe;
-            int foe_pct = m < 100 ? 0 : bn::min(5 + (m - 100) / 50, 22);
-
-            if(_since_foe >= 4 && ! _foes.full() && sb::rand_range(0, 99) < foe_pct)
+            // Higher up, a gingerbread "twin" level with the next chain platform, elsewhere: look before you land.
+            if(! spring && _platforms.size() < _platforms.max_size() - 5 && sb::rand_range(0, 99) < twin_pct(m))
             {
-                add_foe(p, prev_x, mid, m);
+                add_platform(GINGER, pick_x_away(x, x, AWAY), y + sb::rand_range(-2, 2), false);
             }
+
             // A reindeer, rarely, over a plain shelf.
-            else if(! _reindeer && kind == SHELF && ! spring && m >= 120 && m - _last_reindeer_m >= 250 &&
-                    sb::rand_range(0, 99) < 4)
+            if(! _reindeer && kind == SHELF && ! spring && m >= 120 && m - _last_reindeer_m >= 250 &&
+               sb::rand_range(0, 99) < 4)
             {
                 bn::sprite_ptr s = bn::sprite_items::climb_reindeer.create_sprite(0, 0);
                 s.set_bg_priority(SPRITE_PRIORITY);
-                s.set_z_order(Z_FOE);
-                _reindeer.emplace(reindeer{ bn::move(s), x, y + 22 });
+                s.set_z_order(Z_REINDEER);
+                _reindeer.emplace(reindeer{ bn::move(s), x, y + 17 });
                 _last_reindeer_m = m;
             }
 
             _gen_y = y;
             _gen_x = x;
-        }
-
-        void add_foe(platform& p, fixed prev_x, fixed mid, int m)
-        {
-            // Which toys can come: soldiers from 100 m (on a plain shelf), imps from 180 m, clouds from 350 m.
-            foe_kind choices[3];
-            int count = 0;
-
-            if(p.kind == SHELF && ! p.has_spring)
-            {
-                choices[count++] = SOLDIER;
-            }
-
-            if(m >= 180)
-            {
-                choices[count++] = IMP;
-            }
-
-            if(m >= 350)
-            {
-                choices[count++] = CLOUD;
-            }
-
-            if(count == 0)
-            {
-                return;
-            }
-
-            foe_kind kind = choices[sb::rand_range(0, count - 1)];
-            fixed x, y;
-            const bn::sprite_item* item = &bn::sprite_items::climb_soldier;
-
-            switch(kind)
-            {
-            case SOLDIER:
-                x = p.x;
-                y = p.y;
-                break;
-
-            case IMP:
-                x = pick_x_away(prev_x, p.x, 40);
-                y = mid;
-                item = &bn::sprite_items::climb_imp;
-                break;
-
-            default:
-                x = pick_x_away(prev_x, p.x, 30);
-                y = mid;
-                item = &bn::sprite_items::climb_cloud;
-                break;
-            }
-
-            bn::sprite_ptr s = item->create_sprite(0, 0);
-            s.set_bg_priority(SPRITE_PRIORITY);
-            s.set_z_order(Z_FOE);
-            _foes.push_back(foe{ bn::move(s), x, y, x, 0 });
-            foe& f = _foes.back();
-            f.kind = kind;
-            f.vx = kind == SOLDIER ? fixed(0.35) : (kind == CLOUD ? fixed(0.45) : fixed(0));
-
-            if(sb::rand_range(0, 1))
-            {
-                f.vx = -f.vx;
-            }
-
-            f.hp = kind == CLOUD ? 2 : 1;
-            f.t = sb::rand_range(0, 119);
-            _since_foe = 0;
         }
 
         // -------------------------------------------------------------------------- zones, notices
@@ -1719,46 +1392,6 @@ namespace
                 place(_floor[i], -64 + i * 32, _cam + 8 - SURFACE_ROW);
             }
 
-            for(foe& f : _foes)
-            {
-                int frame = 0;
-                fixed sy = _cam - f.y;
-
-                switch(f.kind)
-                {
-                case SOLDIER:
-                    frame = f.knocked ? 2 : (f.t / 12) % 2;
-                    sy -= 16;
-                    f.sprite.set_horizontal_flip(f.vx < 0);
-                    break;
-
-                case IMP:
-                    frame = f.knocked ? 2 : (f.t / 8) % 2;
-                    sy += bn::degrees_lut_sin((f.t * 6) % 360) * 3;
-                    break;
-
-                default:
-                    frame = f.knocked || f.t < 0 ? 2 : (f.t / 20) % 2;
-                    break;
-                }
-
-                f.sprite.set_tiles(f.kind == SOLDIER ? bn::sprite_items::climb_soldier.tiles_item() :
-                                   f.kind == IMP ? bn::sprite_items::climb_imp.tiles_item() :
-                                   bn::sprite_items::climb_cloud.tiles_item(), frame);
-                place(f.sprite, f.x, sy);
-            }
-
-            for(snowball& s : _snowballs)
-            {
-                place(s.sprite, s.x, _cam - s.y);
-            }
-
-            for(mark& m : _marks)
-            {
-                place(m.sprite, m.x, _cam - m.y - m.t / 3);
-                m.sprite.set_visible(m.sprite.visible() && (m.t < 16 || m.t % 4 < 2));
-            }
-
             if(_reindeer)
             {
                 reindeer& r = *_reindeer;
@@ -1780,12 +1413,12 @@ namespace
             {
                 frame = sb::FRAME_DOWN;
             }
-            else if(_daze > 0 || _phase == phase::FALLEN)
+            else if(_phase == phase::FALLEN)
             {
                 frame = sb::FRAME_SIT;
                 angle = (_frames * 24) % 360;
             }
-            else if(_boost > 0 || _throw_t > 0)
+            else if(_boost > 0)
             {
                 frame = sb::FRAME_CHEER;
             }
@@ -1798,7 +1431,7 @@ namespace
                 frame = sb::FRAME_SIDE_WALK_B;
             }
 
-            if(_flip > 0 && _daze == 0)
+            if(_flip > 0)
             {
                 angle = (40 - _flip) * 9 * -_facing;
 
@@ -1821,6 +1454,9 @@ namespace
             }
 
             bool flip_x = _facing < 0 && frame != sb::FRAME_DOWN;
+            // Zoomed out: the whole character at ZOOM (decision 0027), squashed on top of that.
+            sx *= ZOOM;
+            sy *= ZOOM;
 
             if(sx != _mat_sx || sy != _mat_sy)
             {
@@ -1845,16 +1481,13 @@ namespace
             _player.set_tiles(item.tiles_item(), frame);
             _player_wrap.set_tiles(item.tiles_item(), frame);
 
-            // The feet stay on the ground while squashed: the sprite scales round its middle, 16 px above them.
-            fixed screen_y = _cam - _y - 16 + (fixed(1) - sy) * 16;
-            bool blink = _safe > 0 && _daze == 0 && (_safe / 3) % 2 == 0;
+            // The feet stay on the ground while scaled: the sprite scales round its middle, 16 * sy px above them.
+            fixed screen_y = _cam - _y - sy * 16;
             place(_player, _x, screen_y);
-            _player.set_visible(_player.visible() && ! blink);
 
-            if(_x > FIELD_HALF - 9 || _x < -FIELD_HALF + 9)
+            if(_x > FIELD_HALF - 7 || _x < -FIELD_HALF + 7)
             {
                 place(_player_wrap, _x > 0 ? _x - FIELD_W : _x + FIELD_W, screen_y);
-                _player_wrap.set_visible(_player_wrap.visible() && ! blink);
             }
             else
             {
@@ -1867,8 +1500,9 @@ namespace
 
 #ifdef CLIMB_AUTOPILOT
     // Test builds only (make USERFLAGS=-DCLIMB_AUTOPILOT=N): 1 weak, 2 average, 3 strong. It aims for the highest
-    // platform it can still land on, steers there, throws at toys above it (2 and 3) and shies away from toys.
-    // The weaker bots look again less often and aim less well, like a person.
+    // platform it can still land on (it knows gingerbread breaks) and steers there. The weaker bots look again
+    // less often and aim less well, like a person. (Stage 4 kept their aim and reaction times in screen pixels and
+    // frames, so the smaller platforms count against them as they would against a person.)
     input climb_game::autopilot()
     {
         static int s_lag = 0;
@@ -1881,19 +1515,20 @@ namespace
 
         if(_phase == phase::READY)
         {
-            in.throw_ball = _frames > 30;
+            in.go = _frames > 30;
             return in;
         }
 
         if(++s_lag >= LOOK_EVERY)
         {
             s_lag = 0;
-            // Where the feet will top out.
+            // Where the feet will top out, frame by frame as step_player() moves them (bn::fixed's half-precision
+            // multiply and divide made v^2 / 2g a few px too high with the stage 4 gravity).
             fixed apex = _y;
 
-            if(_vy > 0)
+            for(fixed v = _vy - _feel.gravity; v > 0 && _boost == 0; v -= _feel.gravity)
             {
-                apex = _y + _vy * _vy / (_feel.gravity * 2);
+                apex += v;
             }
 
             // The highest surface it can land on: below the apex, and below the feet if already falling.
@@ -1908,30 +1543,24 @@ namespace
                     continue;
                 }
 
-                fixed top = p.has_spring ? p.y + SPRING_TOP : p.y;
-                fixed px = p.has_spring ? p.x + p.spring_dx : p.x;
-
-                if(p.kind == MOVER)
+                // A jack-in-the-box's lid if it can reach it, else the shelf it stands on (below the lid's top the
+                // box doesn't stop you, so anywhere on the shelf will do).
+                for(int lid = p.has_spring ? 1 : 0; lid >= 0; --lid)
                 {
-                    px += p.vx * 12;
-                }
+                    fixed top = lid ? p.y + SPRING_TOP : p.y;
+                    fixed px = lid ? p.x + p.spring_dx : p.x;
 
-                if(top <= limit && top > best_y && top > _cam - 70)
-                {
-                    best_y = top;
-                    s_target_x = px;
-                    s_has_target = true;
-                }
-            }
-
-            // The better bots stomp a soldier marching on the shelf they're heading for.
-            if(CLIMB_AUTOPILOT >= 2 && s_has_target)
-            {
-                for(const foe& f : _foes)
-                {
-                    if(f.kind == SOLDIER && ! f.knocked && f.y == best_y)
+                    if(p.kind == MOVER)
                     {
-                        s_target_x = f.x + f.vx * 8;
+                        px += p.vx * 12;
+                    }
+
+                    if(top <= limit && top > best_y && top > _cam - 78)
+                    {
+                        best_y = top;
+                        s_target_x = px;
+                        s_has_target = true;
+                        break;
                     }
                 }
             }
@@ -1956,18 +1585,6 @@ namespace
             }
         }
 
-        if(CLIMB_AUTOPILOT >= 2)
-        {
-            for(const foe& f : _foes)
-            {
-                if(! f.knocked && f.y > _y && f.y < _y + 120 && bn::abs(wrap_dx(f.x, _x)) < (f.kind == CLOUD ? 14 : 9) &&
-                   (CLIMB_AUTOPILOT == 3 || _frames % 3 == 0))
-                {
-                    in.throw_ball = true;
-                }
-            }
-        }
-
         return in;
     }
 #endif
@@ -1977,9 +1594,6 @@ namespace
     constexpr sb::controls_label BOUNCE_LABELS[] = {
         { sb::KEY_DPAD, "", "Move" }, { 0, "", "edges wrap round" },
     };
-    constexpr sb::controls_label THROW_LABELS[] = {
-        { sb::KEY_A, "A", "Snowball" }, { 0, "", "straight up" },
-    };
     constexpr sb::controls_label PLATFORM_LABELS[] = {
         { 0, "Box", "big jump" }, { 0, "Cookie", "breaks" }, { 0, "Cloud", "once only" },
     };
@@ -1988,13 +1602,12 @@ namespace
     };
     constexpr sb::controls_page CONTROLS_PAGES[] = {
         { "Bounce", BOUNCE_LABELS, "You bounce by yourself. Don't fall!", sb::KEY_DPAD },
-        { "Throw", THROW_LABELS, "Hit toys, or land on top of them!", sb::KEY_A },
         { "Platforms", PLATFORM_LABELS, "A reindeer gives you a free ride up!", 0 },
         { "Pause", PAUSE_LABELS, "The higher you climb, the harder it gets.", sb::KEY_START },
     };
-    enum controls_page_index { PAGE_BOUNCE, PAGE_THROW, PAGE_PLATFORMS, PAGE_PAUSE };
+    enum controls_page_index { PAGE_BOUNCE, PAGE_PLATFORMS, PAGE_PAUSE };
 
-    // The Miyoo's screen shows a corner of the workshop: shelves, toys and your character acting each page out.
+    // The Miyoo's screen shows a corner of the workshop: shelves and your character acting each page out.
     class climb_controls : public sb::controls_animation
     {
     public:
@@ -2014,6 +1627,7 @@ namespace
             const bn::sprite_item& item = sb::character_sprite(sb::player_character());
             _player = make(item, sb::FRAME_SIDE, Z_PLAYER);
             _player_wrap = make(item, sb::FRAME_SIDE, Z_PLAYER);
+            _mat->set_scale(ZOOM);
             _player->set_affine_mat(*_mat);
             _player_wrap->set_affine_mat(*_mat);
 
@@ -2023,9 +1637,6 @@ namespace
             }
 
             _box = make(bn::sprite_items::climb_spring, 0, Z_SPRING);
-            _foe = make(bn::sprite_items::climb_imp, 0, Z_FOE);
-            _ball = make(bn::sprite_items::climb_snowball, 0, Z_FOE);
-            _star = make(bn::sprite_items::climb_marks, 0, Z_PLAYER);
         }
 
         sb::controls_state frame(int page, int t) override
@@ -2044,9 +1655,6 @@ namespace
             case PAGE_BOUNCE:
                 return act_bounce(t);
 
-            case PAGE_THROW:
-                return act_throw(t);
-
             case PAGE_PLATFORMS:
                 return act_platforms(t);
 
@@ -2063,9 +1671,6 @@ namespace
             _mat.reset();
             _shelves.clear();
             _box.reset();
-            _foe.reset();
-            _ball.reset();
-            _star.reset();
             // The backdrop back as the climb had it.
             _game.backdrop().set_item(zone_bg(_game._zone));
             _game.backdrop().set_blending_enabled(false);
@@ -2078,7 +1683,7 @@ namespace
     private:
         climb_game& _game;
         bn::optional<bn::sprite_affine_mat_ptr> _mat;
-        bn::optional<bn::sprite_ptr> _player, _player_wrap, _box, _foe, _ball, _star;
+        bn::optional<bn::sprite_ptr> _player, _player_wrap, _box;
         bn::vector<bn::sprite_ptr, 2> _shelves;
         sb::label _paused;
 
@@ -2104,7 +1709,7 @@ namespace
 
         void hide_all()
         {
-            for(bn::optional<bn::sprite_ptr>* s : { &_player, &_player_wrap, &_box, &_foe, &_ball, &_star })
+            for(bn::optional<bn::sprite_ptr>* s : { &_player, &_player_wrap, &_box })
             {
                 if(*s)
                 {
@@ -2141,15 +1746,15 @@ namespace
             _player_wrap->set_tiles(item.tiles_item(), frame);
             _mat->set_horizontal_flip(left);
             _mat->set_rotation_angle(angle);
-            show(_player, lx, ly - 16);
+            show(_player, lx, ly - 12);         // (scaled to ZOOM: 24 px tall, the middle 12 px above the feet)
 
-            if(lx > sb::CONTROLS_SCREEN_W - 8)
+            if(lx > sb::CONTROLS_SCREEN_W - 6)
             {
-                show(_player_wrap, lx - sb::CONTROLS_SCREEN_W, ly - 16);
+                show(_player_wrap, lx - sb::CONTROLS_SCREEN_W, ly - 12);
             }
-            else if(lx < 8)
+            else if(lx < 6)
             {
-                show(_player_wrap, lx + sb::CONTROLS_SCREEN_W, ly - 16);
+                show(_player_wrap, lx + sb::CONTROLS_SCREEN_W, ly - 12);
             }
         }
 
@@ -2169,90 +1774,12 @@ namespace
             constexpr int SURF = 50;
             shelf(0, F_SHELF, 18, SURF);
             shelf(1, F_SHELF, 54, SURF);
-            int k = t % 288;
-            fixed lx = fixed(k) / 4;            // 72 px in 288 frames: right round once
-            fixed h = hop(t, 36, 26);
-            int frame = h > 18 ? sb::FRAME_SIDE_WALK_A : sb::FRAME_SIDE;
+            int k = t % 294;
+            fixed lx = fixed(k) * 72 / 294;     // right round once in 294 frames (7 bounces)
+            fixed h = hop(t, 42, 22);
+            int frame = h > 15 ? sb::FRAME_SIDE_WALK_A : sb::FRAME_SIDE;
             player(frame, lx, SURF - h, false);
             state.dpad = 1;
-            return state;
-        }
-
-        // ---- Throw: a snowball knocks the imp out; then you land on a soldier's head.
-        sb::controls_state act_throw(int t)
-        {
-            sb::controls_state state;
-            constexpr int SURF = 52;
-            int k = t % 220;
-            shelf(0, F_SHELF, 36, SURF);
-
-            if(k < 110)
-            {
-                fixed h = hop(k, 36, 18);
-                bool throwing = k >= 30 && k < 42;
-                player(throwing ? sb::FRAME_CHEER : sb::FRAME_SIDE, 36, SURF - h, false);
-
-                if(k >= 30 && k < 34)
-                {
-                    state.pressed = sb::KEY_A;
-                }
-
-                // The imp hovers at the top until the snowball reaches it.
-                constexpr int IMP_Y = 8;
-                fixed ball_y = fixed(SURF - 26) - (k - 32) * 4;
-
-                if(k >= 32 && ball_y > IMP_Y)
-                {
-                    _ball->set_tiles(bn::sprite_items::climb_snowball.tiles_item(), 0);
-                    show(_ball, 36, ball_y);
-                }
-
-                if(ball_y > IMP_Y || k < 32)
-                {
-                    _foe->set_item(bn::sprite_items::climb_imp, (k / 8) % 2);
-                    show(_foe, 36 + bn::degrees_lut_sin((k * 3) % 360) * 3, IMP_Y);
-                }
-                else
-                {
-                    int f = (32 + (SURF - 26 - IMP_Y) / 4);
-                    int since = k - f;
-                    _foe->set_item(bn::sprite_items::climb_imp, 2);
-                    show(_foe, 36, IMP_Y + since * since / 12);
-
-                    if(since < 14)
-                    {
-                        show(_star, 36, IMP_Y);
-                    }
-                }
-            }
-            else
-            {
-                // The stomp: you drop in from the top onto a soldier marching on the shelf.
-                int s = k - 110;
-                fixed feet;
-                bool stomped = s >= 26;
-                fixed soldier_x = 30 + (s < 26 ? fixed(s) / 4 : fixed(26) / 4);
-
-                if(! stomped)
-                {
-                    feet = fixed(-8) + s * s * fixed(0.07);
-                }
-                else
-                {
-                    int u = s - 26;
-                    feet = (SURF - 20) - fixed(u) * 4 + u * u * fixed(0.12);
-                }
-
-                _foe->set_item(bn::sprite_items::climb_soldier, stomped ? 2 : (s / 12) % 2);
-                show(_foe, soldier_x, SURF - 16);
-                player(stomped && s < 40 ? sb::FRAME_CHEER : sb::FRAME_SIDE_WALK_B, soldier_x + 2, feet, false);
-
-                if(stomped && s < 40)
-                {
-                    show(_star, soldier_x, SURF - 20);
-                }
-            }
-
             return state;
         }
 
@@ -2311,7 +1838,7 @@ namespace
             constexpr int SURF = 50;
             int lt = t % 90;
             shelf(0, F_SHELF, 36, SURF);
-            fixed h = lt < 36 ? hop(lt, 36, 22) : fixed(14);
+            fixed h = lt < 36 ? hop(lt, 36, 20) : fixed(13);
             player(sb::FRAME_SIDE, 36, SURF - h, false);
 
             if(lt >= 30 && lt < 40)
@@ -2353,17 +1880,14 @@ namespace
 
         constexpr int x = 3, y = 1, w = 24, h = 12;
         sb::panel(x, y, w, h);
-        sb::label title, result, detail, best, record_label;
+        sb::label title, result, best, record_label;
         title.set(0, -64, "You fell!", sb::text_color::BLUE, sb::align::CENTER);
 
         bn::string<32> text("Height: ");
         text.append(sb::to_text(m));
         text.append(" m");
-        result.set(0, -48, text, sb::text_color::DARK, sb::align::CENTER);
+        result.set(0, -44, text, sb::text_color::DARK, sb::align::CENTER);
 
-        bn::string<40> toys("Toys knocked out: ");
-        toys.append(sb::to_text(game.stomps()));
-        detail.set(0, -34, toys, sb::text_color::DARK, sb::align::CENTER);
 
         bn::string<48> best_text("{ Best: ");
         best_text.append(sb::climb_best_text(false));
@@ -2375,13 +1899,13 @@ namespace
             best_text.append(" m");
         }
 
-        best.set(0, -18, best_text, sb::text_color::RED, sb::align::CENTER);
+        best.set(0, -24, best_text, sb::text_color::RED, sb::align::CENTER);
 
         for(int t = 0; t < 50; ++t)
         {
             if(record && t % 20 == 0)
             {
-                record_label.set(0, -2, "{ NEW RECORD! {", sb::text_color::YELLOW, sb::align::CENTER);
+                record_label.set(0, -6, "{ NEW RECORD! {", sb::text_color::YELLOW, sb::align::CENTER);
             }
 
             sb::update();
@@ -2444,7 +1968,7 @@ void sb::climb_run()
                 input in;
                 in.left = bn::keypad::left_held();
                 in.right = bn::keypad::right_held();
-                in.throw_ball = bn::keypad::a_pressed();
+                in.go = bn::keypad::a_pressed();
                 in.start = bn::keypad::start_pressed();
 #ifdef CLIMB_AUTOPILOT
                 in = game.autopilot();
@@ -2502,8 +2026,8 @@ void sb::climb_run()
 
 #ifdef CLIMB_AUTOPILOT
             ++run;
-            BN_LOG("climb: run ", run, " end height ", game.metres(), " frames ", game.frames(), " toys ",
-                   game.stomps(), " hits ", game.hits());
+            BN_LOG("climb: run ", run, " end height ", game.metres(), " frames ", game.frames(), " springs ",
+                   game.springs());
             submit_score(GAME_CLIMB, game.metres(), player_character());
             progress::report_result(GAME_CLIMB, 0, game.metres());
             game.reset();

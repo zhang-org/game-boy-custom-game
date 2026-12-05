@@ -25,7 +25,9 @@ namespace sb
     namespace record_slot
     {
         constexpr int PINGPONG_FIRST = 0;       // 0-2   Ping Pong Pals: the most wins per level (win tally leader)
-        constexpr int SLED_FIRST = 3;           // 3-5   Sled Dash: best score per level, finished runs (0023)
+        constexpr int SLED_FIRST = 3;           // 3-5   unused since stage 4 (Sled Dash levels keep no score: 0030).
+        //                                               Old saves may still hold level scores there: a new user
+        //                                               clears them first (see 0030)
         //                                         6-8   retired (Pony Gallop): never reuse
         constexpr int FISHING_BEST = 9;         // 9     Ice Fishing: best score (one record, no levels)
         //                                         10-11 retired (the old Ice Fishing kept one per level: until
@@ -43,13 +45,17 @@ namespace sb
         constexpr int HORSE_ENDLESS = 27;       // 27    Show Jumping Endless: best score
         constexpr int PLAY_COUNTS = 28;         // 28    play counters for "most played" (packed, see below)
         constexpr int HORSE_ACCUM_FIRST = 29;   // 29-31 retired (Show Jumping's Accumulator, gone in decision
-        //                                               0020): never reuse. The name stays for the dev ROM's
-        //                                               long-records test in world_map.cpp
-        constexpr int FISHING_BIGGEST = 32;     // 32    Ice Fishing: the biggest single fish (the game encodes it)
+        //                                               0020): never reuse. Nothing reads or writes it; the
+        //                                               name stays as a marker
+        constexpr int FISHING_BIGGEST = 32;     // 32    retired (Ice Fishing's biggest fish, dropped in decision 0029):
+        //                                               never reuse. Nothing reads or writes it; the name stays
+        //                                               as a marker
         constexpr int FISHING_KING = 33;        // 33    King of the Pond: bait flag (bit 0), times caught (bits 1-8).
         //                                               A bit field: use sb::progress (has_king_bait() ...), never
         //                                               submit_extra (decision 0018)
-        constexpr int FIRST_FREE = 34;          // 34-39 free: claim one in a new decision file
+        constexpr int PRESENTS_MORE = 34;       // 34    hidden presents 5-9 found (bits 0-4; 0-4 are in slot 22). A bit
+        //                                               field: use sb::progress (present_found() ...), decision 0026
+        constexpr int FIRST_FREE = 35;          // 35-39 free: claim one in a new decision file
     }
 
     static_assert(record_slot::FIRST_FREE < extra_record_count);

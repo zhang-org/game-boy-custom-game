@@ -11,7 +11,7 @@ namespace sb
     // background layer except the UI layer, and up to 15 sprite palettes). Marks the ending as seen
     // (sb::progress::set_ending_seen()) as soon as the photo is taken, so switching off during the credits
     // still counts. Returns with the screen faded to black and everything released.
-    // golden_star: the sparkling golden star (all 5 hidden presents found) instead of the normal one.
+    // golden_star: the sparkling golden star (all 10 hidden presents found) instead of the normal one.
     void play_ending(bool golden_star);
 }
 

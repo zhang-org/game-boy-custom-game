@@ -1,7 +1,7 @@
 // The walkable town map: the main menu of the game.
 // Walk onto a place's red doormat to see its game and high score, press A to play.
-// Extras: sit on a bench, pet the reindeer, dress the snowmen, find the 5 hidden presents (each one found goes under
-// the big tree), and press A facing nothing to throw a snowball (see "map extras" below).
+// Extras: sit on a bench, pet the reindeer, dress the snowmen, find the 10 hidden presents (one for each of the family;
+// each one found goes under the big tree), and press A facing nothing to throw a snowball (see "map extras" below).
 // Who stands where: the NPC stand-in table (sb_characters.h, decision 0018), see assign_people(). Billy fishes by his
 // igloo at the pond and hands out the King of the Pond bait (talk_to_igloo, decision 0022).
 #include "bn_affine_mat_attributes.h"
@@ -24,7 +24,9 @@
 #include "bn_regular_bg_items_world_map.h"
 #include "bn_regular_bg_items_world_top.h"
 #include "bn_sound_items.h"
+#include "bn_sprite_items_world_doors.h"
 #include "bn_sprite_items_world_fx.h"
+#include "bn_sprite_items_world_trophy.h"
 #include "bn_sprite_items_world_horse.h"
 #include "bn_sprite_items_world_ornaments.h"
 #include "bn_sprite_items_world_prints.h"
@@ -97,30 +99,29 @@ namespace sb
         constexpr const char* guide_names[2] = { "Adam", "Charly" };
         constexpr int guide_roles[2] = { npc_role::GUIDE_ADAM, npc_role::GUIDE_CHARLY };
 
-        // The intro, the first time a save comes to the map (and again from "Explain again" when talking to
-        // them). guide 0 = Adam, 1 = Charly. The first line gets the player's name in front ("Hi Ella!"),
-        // and "Explain again" leaves it out.
+        // The intro, the first time a save comes to the map (it plays once: there's no "Explain again" any more).
+        // guide 0 = Adam, 1 = Charly. The first line gets the player's name in front ("Hi Ella!"). Lines from the
+        // personalization doc (stage 4): the score lines and "Medium opens after Bronze" are gone.
         struct guide_line { int guide; const char* line1; const char* line2; };
         constexpr guide_line intro_lines[] = {
             { 0, "Welcome to", "Snowberry! Merry Christmas!" },   // "Hi Ella! Welcome to"
-            { 1, "See our big tree? It's so", "bare, it's shivering!" },
-            { 0, "Every game around town wins", "you an ornament. 7 in all!" },
+            { 1, "Our tree is a bit barren.", "Please help us decorate it!" },
+            { 0, "Every game around town wins", "you an ornament. 7 in total!" },
             { 1, "Beat Easy for Bronze, Medium", "for Silver and Hard for Gold." },
-            { 0, "Medium opens after Bronze,", "and Hard opens after Silver." },
-            { 1, "Jingle Flap goes by score:", "25, 50 and 100. Flap flap!" },
-            { 0, "Ice Fishing and Star Climb", "go by score too!" },       // (Star Climb: decision 0021's name)
-            { 1, "Get Gold in all 7 and", "something special happens!" },
-            { 0, "Check them with START, or A", "at the tree. We'll be here!" },
+            { 0, "Get Gold in all 7 to help", "us decorate the tree!" },
+            { 1, "Click A on the tree to check", "your progress!" },
         };
 
         constexpr int max_npcs = world_npc_spot_count + 2;
 
-        // The 5 hidden presents (decision 0022): each its own colour and size. world_fx frames (make_world_sprites.py):
-        // present i is PRESENT_FRAME + i, glinting PRESENT_GLINT_FRAME + i. Found, it sits under the big tree at
+        // The 10 hidden presents (stage 4, decision 0026): one for each of the family (present i is for character i,
+        // sb::chr), each its own wrapping and size. world_fx frames (make_world_sprites.py): present i is
+        // PRESENT_FRAME + i, glinting PRESENT_GLINT_FRAME + i. Found, it sits under the big tree at
         // world_tree_present_slots[i].
         constexpr int PRESENT_FRAME = 16;
-        constexpr int PRESENT_GLINT_FRAME = 21;
-        constexpr int KING_BAIT_FRAME = 26;     // Billy's King of the Pond bait, rising over your head
+        constexpr int PRESENT_GLINT_FRAME = PRESENT_FRAME + world_present_count;
+        constexpr int KING_BAIT_FRAME = PRESENT_GLINT_FRAME + world_present_count;     // Billy's King of the Pond bait
+        static_assert(world_present_count == progress::PRESENT_COUNT, "make_world.py and sb_progress.h disagree");
 
         // --- map extras: benches, snowmen, snowballs (world_map_scene(), "map extras")
 
@@ -135,37 +136,60 @@ namespace sb
         // What each person says when a snowball hits them (by first name; one of three at random).
         struct snowball_reaction { const char* name; const char* lines[3][2]; };
         constexpr snowball_reaction snowball_reactions[] = {
-            { "Adam", { { "Hey! I'm supposed to be", "the one in charge here!" },
-                        { "Ha! Nice aim! But I've got", "a whole tree to look after." },
-                        { "Brrr! Right down my collar!", "Oh, you're on!" } } },
-            { "Charly", { { "Whoa! Snowball ambush!", "My glasses are all frosty!" },
-                          { "Good throw! I'll get you", "back, just you wait!" },
-                          { "Ha ha! Okay, you win this", "round. The next one's mine!" } } },
-            { "Billy", { { "Hey! I was busy looking", "at the ice!" },
+            { "Adam", { { "Stop doing that.", "" },
+                        { "Chill bruh.", "" },
+                        { "...", "" } } },
+            { "Charly", { { "Hey! Not in the glasses!", "" },
+                          { "Ok, nice throw.", "" },
+                          { "Bruh, c'mon dawg.", "" } } },
+            { "Billy", { { "Hey, I'm fishing here.", "" },
                          { "Splat! Right on my hat!", "Good one!" },
-                         { "No fair, I wasn't ready!", "Again, again!" } } },
+                         { "...", "" } } },
             { "Bo", { { "Ha! That tickles!", "Do it again!" },
                       { "Whoa! Where did that", "come from?!" },
                       { "Snowball! Snowball!", "I love snowballs!" } } },
             { "Cherry", { { "Eek! That's cold!", "You're so getting it!" },
                           { "Hey! My new mittens!", "...Okay, that was funny." },
-                          { "Nice shot! Want to build", "a snowman after this?" } } },
-            { "Lillian", { { "Oh! Snow in my hair!", "Very funny!" },
-                           { "Hee hee! You got me!", "Snowball fight!" },
-                           { "Hey! I was just about to", "make a snow angel!" } } },
-            { "Cheng", { { "Oof! Direct hit!", "Ten points for you!" },
+                          { "...", "" } } },
+            { "Lillian", { { "Bruh, stop.", "" },
+                           { "Hey, stop that.", "" },
+                           { "...", "" } } },
+            { "Cheng", { { "Hey! Hit Bo next!", "" },
                          { "Ha! Pretty good arm! Try", "the Snow Fort sometime!" },
-                         { "Whoa! Cold cold cold!", "Okay, I'm awake now!" } } },
+                         { "...", "" } } },
             { "Ella", { { "Hey! I was busy thinking", "about ponies!" },
                         { "Eek! Snowball! Ha ha,", "do it again!" },
-                        { "Splat! You're lucky", "I like you!" } } },
+                        { "...", "" } } },
             { "Aiden", { { "Bonk! Right on target!", "Not bad!" },
                          { "Hey! A sneak attack?!", "I'll get you back!" },
-                         { "Ha! You missed... wait,", "no, you didn't." } } },
+                         { "...", "" } } },
             { "Alyssa", { { "Whoa! Even a pony would", "have dodged that! Ha!" },
                           { "Hey! Snow in my boots!", "Brrr!" },
-                          { "Ha ha! Good throw!", "Rematch later!" } } },
+                          { "...", "" } } },
         };
+
+        // Siblings: when the player is one of `throwers` and hits `target`, the target always says this instead,
+        // with the thrower's name: "Hey, stop that, Aiden!" (Ella and Alyssa, from the personalization doc).
+        struct sibling_snowball_line { int target; int throwers[2]; const char* after_name; const char* line2; };
+        constexpr sibling_snowball_line sibling_snowball_lines[] = {
+            { chr::ELLA, { chr::AIDEN, chr::ALYSSA }, "!", "" },
+            { chr::ALYSSA, { chr::ELLA, chr::AIDEN }, ".", "I'm telling mom!" },
+        };
+
+        // Who each hidden present is for: present i is for character i (sb::chr order: Adam, Charly, Billy, ...), so
+        // with progress::PRESENT_COUNT = 10 there's one for everyone. "A present for Bo!" when you find it.
+        int present_owner(int present)
+        {
+            return present % character_count;
+        }
+
+        // A present count in capitals, for "ALL TEN?!" (follows progress::PRESENT_COUNT).
+        const char* count_in_capitals(int count)
+        {
+            constexpr const char* words[] = { "ZERO", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT",
+                                              "NINE", "TEN", "ELEVEN", "TWELVE" };
+            return count >= 0 && count < int(sizeof(words) / sizeof(words[0])) ? words[count] : "OF THEM";
+        }
 
         // ... and when they throw one back and it hits you.
         constexpr const char* snowball_hit_back_lines[] = { "Hey!", "Hey! No fair!", "Hey! Okay, we're even!" };
@@ -838,7 +862,8 @@ namespace sb
         {
             SB_DEV_ONLY(++g_dev_high_scores_opened;)
             // The full screen width: the game name, then the record and its holder, 4 px apart. A record too wide
-            // for both drops the name: Show Jumping's "Easy Clear round" does for Alyssa (stage 3).
+            // for both drops the name. Since decision 0025 the widest realistic one, Show Jumping's "Easy 12 knocked
+            // Alyssa", fits (stage 3's "Easy Clear round" didn't).
             // SB_TEST_LONG_RECORDS=0 shows that one.
             constexpr int x = 0, y = 1, w = 30, h = 18;
             constexpr int left_x = -114, right_x = 114, gap = 4;
@@ -846,8 +871,8 @@ namespace sb
 #ifdef SB_TEST_LONG_RECORDS
             // The widest realistic records, held by the widest names (Alyssa and Cherry), on every level up to
             // SB_TEST_LONG_RECORDS (the hardest one with a record is the one shown). The bare switch (= 1, Medium)
-            // has the widest long form, for the doormat box ("Medium Clear round by Alyssa"); =0 (Easy) the
-            // widest compact form, for this list ("Easy Clear round  Alyssa"); =2 fills every level, for the
+            // has the widest long form, for the doormat box ("Medium 12 knocked by Alyssa"); =0 (Easy) the
+            // widest compact form, for this list ("Easy 12 knocked  Alyssa"); =2 fills every level, for the
             // details page (A on a game). Use a new save: records only go up.
             constexpr int top_level = SB_TEST_LONG_RECORDS;
             submit_score(GAME_FLAPPY, 99999, 9);                                  // Alyssa
@@ -856,14 +881,13 @@ namespace sb
             for(int level = 0; level <= top_level; ++level)
             {
                 submit_extra(record_slot::PINGPONG_FIRST + level, win_tally_max, 9);   // "255 wins"
-                submit_extra(record_slot::SLED_FIRST + level, 99999, 4);              // Sled Dash best score, Cherry
-                submit_extra(record_slot::HORSE_FIRST + level, 2000000, 9);           // Show Jumping "Clear round"
+                submit_extra(record_slot::HORSE_FIRST + level, 2880000, 9);           // Show Jumping "12 knocked"
                 submit_extra(record_slot::SNOWBALL_FIRST + level, 99999, 4);          // Snowball Fight, Cherry
             }
 
             submit_extra(record_slot::FISHING_BEST, 99999, 4);                         // Ice Fishing, Cherry
-            submit_extra(record_slot::FISHING_BIGGEST, 500 * 16 + 5 + 1, 4);           // King of the Pond (fishing.cpp)
-            // The other modes (shown on the second page once the games return them through mode_record)
+            // The other modes (shown on the second page once the games return them through mode_record). Sled Dash's
+            // Endless is its only record (decision 0030), so it shows on the first page.
             submit_extra(record_slot::SLED_ENDLESS, 99999, 9);
             submit_extra(record_slot::SNOWBALL_ENDLESS, 99999, 4);
             submit_extra(record_slot::SNOWBALL_TEAM_WINS, 999, 9);
@@ -884,7 +908,9 @@ namespace sb
             };
 
             // A game's own rows (its mode_record) come first, in its order. A planned mode whose name the game
-            // doesn't return (yet) gets a "---" row after them.
+            // doesn't return (yet) gets a "---" row after them. A mode named like one of the game's level rows is
+            // already on the first page and the details page (Sled Dash's Endless, its only record: decision 0030),
+            // so it isn't listed again.
             struct planned_mode
             {
                 int game_index;
@@ -893,12 +919,26 @@ namespace sb
 
             constexpr planned_mode planned_modes[] = {
                 { GAME_SLED, "Endless" },
-                { GAME_HORSE, "Endless" },
+                { GAME_HORSE, "Cross-country" },
                 { GAME_SNOWBALL, "Endless" },
                 { GAME_SNOWBALL, "Team 3v3" },
             };
 
             bn::vector<mode_line, max_mode_lines> mode_lines;
+
+            auto is_level_row = [](int g, const char* name) {
+                level_records levels = detail_levels(g);
+
+                for(int level = 0; level < levels.levels; ++level)
+                {
+                    if(bn::string_view(levels.names[level]) == bn::string_view(name))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            };
 
             for(int i = 0; i < GAME_COUNT; ++i)
             {
@@ -914,12 +954,15 @@ namespace sb
                         break;
                     }
 
-                    mode_lines.push_back({ i, name, text });
+                    if(! is_level_row(i, name))
+                    {
+                        mode_lines.push_back({ i, name, text });
+                    }
                 }
 
                 for(const planned_mode& planned : planned_modes)
                 {
-                    bool returned = false;
+                    bool returned = is_level_row(i, planned.name);
 
                     for(int l = first; l < mode_lines.size(); ++l)
                     {
@@ -1011,6 +1054,14 @@ namespace sb
 
                         name.append(line.name);
                         text = line.text;
+
+                        // A long game and mode name ("Show Jumping Cross-country") leaves no room for a record with
+                        // its holder: then the mode's name alone, so the holder's name still shows (decision 0025).
+                        if(! text.empty() && text_width(name) + gap + text_width(text) > right_x - left_x &&
+                           text_width(line.name) + gap + text_width(text) <= right_x - left_x)
+                        {
+                            name = line.name;
+                        }
                     }
 
                     labels.emplace_back();
@@ -1957,43 +2008,56 @@ namespace sb
                 return bn::fixed_point(cam_x - old_x, cam_y - old_y);
             };
 
-            // --- chimney smoke: three puffs per chimney (make_world.py CHIMNEYS), rising, drifting a little to the right,
-            // growing and thinning out (world_fx 12-14), then starting again at the chimney. Over the top layer (BG
-            // priority 1, z -1, the pair the "!" bubbles use: no new sprite sort layer).
-            constexpr int SMOKE_PER_CHIMNEY = 3;
+            // --- chimney smoke, like the Ice Fishing cabin's (fishing.cpp update_smoke(); stage 4: it was fast and choppy):
+            // four soft puffs per chimney (make_world.py CHIMNEYS), one every 30 frames, each rising slowly (0.3 px a frame)
+            // and drifting a little to the right (0.2 px), growing and thinning out (world_fx 12-14), gone after 110
+            // frames. Over the top layer (BG priority 1, z -1, the pair the "!" bubbles use: no new sprite sort layer).
+            constexpr int SMOKE_PER_CHIMNEY = 4;
             constexpr int SMOKE_LIFE = 120;         // frames from the chimney top until a puff starts again
+            constexpr int SMOKE_SHOWN = 110;        // ... it's gone (faded out) for the last few
+            constexpr int SMOKE_GROW = 36;          // frames per puff size
             constexpr int SMOKE_FRAME = 12;         // world_fx: the first (smallest) puff
             bn::vector<bn::sprite_ptr, world_chimney_count * SMOKE_PER_CHIMNEY> smoke;
             int smoke_frame[world_chimney_count * SMOKE_PER_CHIMNEY];
 
-            for(int i = 0; i < world_chimney_count * SMOKE_PER_CHIMNEY; ++i)
-            {
-                bn::sprite_ptr puff = bn::sprite_items::world_fx.create_sprite(0, 0, SMOKE_FRAME);
-                puff.set_camera(camera);
-                puff.set_bg_priority(1);
-                puff.set_z_order(-1);
-                smoke.push_back(puff);
-                smoke_frame[i] = SMOKE_FRAME;
-            }
+            // (High scores lets the smoke go while it's open: with the widest records its text needs every sprite the
+            // puffs would hold. make_smoke() brings them back.)
+            auto make_smoke = [&]() {
+                smoke.clear();
+
+                for(int i = 0; i < world_chimney_count * SMOKE_PER_CHIMNEY; ++i)
+                {
+                    bn::sprite_ptr puff = bn::sprite_items::world_fx.create_sprite(0, 0, SMOKE_FRAME);
+                    puff.set_camera(camera);
+                    puff.set_bg_priority(1);
+                    puff.set_z_order(-1);
+                    puff.set_visible(false);
+                    smoke.push_back(puff);
+                    smoke_frame[i] = SMOKE_FRAME;
+                }
+            };
+            make_smoke();
 
             auto animate_smoke = [&]() {
                 int t0 = frame_count();
 
-                // (half the puffs each frame: they move less than a pixel per frame, and it halves the CPU cost)
+                // (half the puffs each frame, the other half the next: the position comes from the time, so each puff
+                // still moves smoothly, and it halves the CPU cost)
                 for(int i = t0 % 2; i < smoke.size(); i += 2)
                 {
                     const world_point& chimney = world_chimneys[i / SMOKE_PER_CHIMNEY];
-                    // (each chimney's puffs are half a life apart, and the chimneys are out of step with each other)
+                    // (each chimney's puffs are 30 frames apart, and the chimneys are out of step with each other)
                     int t = (t0 + (i % SMOKE_PER_CHIMNEY) * SMOKE_LIFE / SMOKE_PER_CHIMNEY + (i / SMOKE_PER_CHIMNEY) * 37) %
                             SMOKE_LIFE;
-                    int rise = t * 2 / 5;                                   // 48 px over its life
-                    int drift = t / 16 + ((t / 20) % 2);                    // ... 8 px to the right, wobbling
-                    smoke[i].set_position(chimney.x - HALF_MAP + drift, chimney.y - HALF_MAP - 6 - rise);
-                    int frame = SMOKE_FRAME + bn::min(t * 3 / SMOKE_LIFE, 2);
+                    bn::sprite_ptr& puff = smoke[i];
+                    puff.set_visible(t < SMOKE_SHOWN);
+                    puff.set_position(bn::fixed(chimney.x - HALF_MAP) + bn::fixed(t) / 5,             // 0.2 px a frame
+                                      bn::fixed(chimney.y - HALF_MAP - 6) - bn::fixed(t * 3) / 10);    // 0.3 px a frame
+                    int frame = SMOKE_FRAME + bn::min(t / SMOKE_GROW, 2);
 
                     if(frame != smoke_frame[i])     // (new tiles only when the puff grows: cheaper)
                     {
-                        smoke[i].set_tiles(bn::sprite_items::world_fx.tiles_item(), frame);
+                        puff.set_tiles(bn::sprite_items::world_fx.tiles_item(), frame);
                         smoke_frame[i] = frame;
                     }
                 }
@@ -2017,6 +2081,46 @@ namespace sb
                 }
             }
 
+            // --- the King of the Pond trophy (world_trophy, 32x16) hangs over the igloo's doorway once anyone has caught
+            // the King (progress::king_caught_count(); stage 4, decision 0026). The igloo is on the ground layer and nothing
+            // on the top layer is near it; it's on the pair the rod and the "!" bubbles use, so whoever walks along the
+            // igloo's back (feet right above it) stays behind it.
+            bn::optional<bn::sprite_ptr> igloo_trophy;
+
+            if(progress::king_caught_count() > 0)
+            {
+                igloo_trophy = bn::sprite_items::world_trophy.create_sprite(world_igloo_trophy.x - HALF_MAP,
+                                                                            world_igloo_trophy.y - HALF_MAP);
+                igloo_trophy->set_camera(camera);
+                igloo_trophy->set_bg_priority(1);
+                igloo_trophy->set_z_order(-1);
+            }
+
+            // --- a badge over every game's door (world_doors, frame = game id; make_world.py world_door_markers),
+            // bobbing gently, so the entrances are easy to spot (stage 4, decision 0026: no signs). The pair the smoke and
+            // the "!" bubbles use (BG priority 1, z -1): no new sprite sort layer, and the world sprite palette.
+            bn::vector<bn::sprite_ptr, GAME_COUNT> door_badges;
+
+            for(int game = 0; game < GAME_COUNT; ++game)
+            {
+                bn::sprite_ptr badge = bn::sprite_items::world_doors.create_sprite(
+                    world_door_markers[game].x - HALF_MAP, world_door_markers[game].y - HALF_MAP, game);
+                badge.set_camera(camera);
+                badge.set_bg_priority(1);
+                badge.set_z_order(-1);
+                door_badges.push_back(badge);
+            }
+
+            auto animate_door_badges = [&]() {
+                // Down 0, 1, 2, 1 px, a step every 16 frames (each badge a little out of step with the next).
+                constexpr int bob[4] = { 0, 1, 2, 1 };
+
+                for(int game = 0; game < door_badges.size(); ++game)
+                {
+                    door_badges[game].set_y(world_door_markers[game].y - HALF_MAP + bob[(frame_count() / 16 + game) % 4]);
+                }
+            };
+
             // --- little animations: the pony grazes, the reindeer look around
             int horse_override = -1;     // >= 0: show this horse frame (while it is being fed)
 
@@ -2028,6 +2132,7 @@ namespace sb
 
             auto animate_animals = [&]() {
                 animate_smoke();
+                animate_door_badges();
                 constexpr int horse_pattern[16] = { 0, 0, 0, 0, 0, 1, 1, 2, 1, 1, 2, 1, 1, 0, 0, 0 };
                 constexpr int deer_pattern[12] = { 0, 0, 0, 1, 1, 1, 1, 0, 0, 2, 2, 0 };
                 int t = frame_count();
@@ -2542,17 +2647,12 @@ namespace sb
                 message(guide_label(g), line1, line2);
             };
 
-            // `again` ("Explain again"): without the greeting, you've been in town for a while.
-            auto tell_intro = [&](bool again) {
+            // The intro's lines, the first with the player's name in front ("Hi Ella! Welcome to").
+            auto tell_intro = [&]() {
                 for(const guide_line& line : intro_lines)
                 {
                     if(&line == intro_lines)
                     {
-                        if(again)
-                        {
-                            continue;
-                        }
-
                         bn::string<48> hello("Hi ");
                         hello.append(character_name(player_character()));
                         hello.append("! ");
@@ -2595,7 +2695,7 @@ namespace sb
                     g_dev_scenario = dev::scenario::NONE;
                 }
 #endif
-                tell_intro(false);
+                tell_intro();
                 guides_go_home();
                 face_player(DIR_DOWN);
                 progress::set_intro_seen();
@@ -2903,14 +3003,9 @@ namespace sb
                     say(told ? g : other, where, "We know you can do it!");
                 }
 
+                // (No "Thanks! / Explain again" menu after the hint any more: the talk just ends.)
                 tell_igloo_news(other);
-
-                constexpr bn::string_view items[] = { "Thanks!", "Explain again" };
-
-                if(menu(15, 1, items, 0, true) == 1)
-                {
-                    tell_intro(true);
-                }
+                SB_EV("hint done");
             };
 
             // --- after the ending: talking to a guide gives a greeting and a menu (see postgame_talk below).
@@ -2925,7 +3020,10 @@ namespace sb
 
                 if(found == progress::PRESENT_COUNT)
                 {
-                    say(g, "All 5 presents found! That's", "why our star is GOLDEN!");
+                    bn::string<48> all("All ");
+                    all.append(to_text(progress::PRESENT_COUNT));
+                    all.append(" presents found! That's");
+                    say(g, all, "why our star is GOLDEN!");
                 }
                 else
                 {
@@ -2936,6 +3034,21 @@ namespace sb
                     line1.append(" found.");
                     say(g, line1, found == 0 ? "They're hidden all over town!" :
                                   "The rest are well hidden. Hmm...");
+                }
+
+                // The King of the Pond, once anyone has caught him (progress::king_caught_count(), everyone together).
+                if(int caught = progress::king_caught_count(); caught > 0)
+                {
+                    bn::string<48> pond("the Pond!");
+
+                    if(caught > 1)
+                    {
+                        pond.append(" ");
+                        pond.append(to_text(caught));
+                        pond.append(" times!");
+                    }
+
+                    say(other, "You caught the King of", pond);
                 }
 
                 // The most played game (sb::count_play: one per visit through its door).
@@ -3015,8 +3128,8 @@ namespace sb
                 int other = 1 - g;
                 constexpr const char* greetings[3][2] = {
                     { "Hi again! The tree still looks", "amazing, all thanks to you!" },
-                    { "Merry Christmas! Want to see", "the big moment again?" },
-                    { "Back for more? The games are", "always open. Go for a record!" },
+                    { "Merry Christmas!", "" },
+                    { "Thanks for playing our game!", "We hope you liked it!" },
                 };
                 const char* const* greeting = greetings[g_postgame_turn % 3];
                 ++g_postgame_turn;
@@ -3276,12 +3389,15 @@ namespace sb
                 }
             };
 
-            // All 5 presents found: the guides are thrilled, and the star on the tree turns golden (now, if it's
+            // Every present found: the guides are thrilled, and the star on the tree turns golden (now, if it's
             // already up, or when the ending puts it up).
             auto all_presents_found = [&]() {
                 scripted = true;
                 animate_extras();
-                message(guide_label(0), "ALL FIVE?! You found every", "single present! What a pile!");
+                bn::string<48> all("ALL ");
+                all.append(count_in_capitals(progress::PRESENT_COUNT));
+                all.append("?! Thanks for finding");
+                message(guide_label(0), all, "our lost presents!");
 
                 if(progress::ending_seen())
                 {
@@ -3351,12 +3467,16 @@ namespace sb
 
                 sfx(bn::sound_items::sfx_record);
                 twinkle_at(prize.x(), prize.y(), 48);
-                bn::string<32> count("(");
-                count.append(to_text(progress::presents_found_count()));
-                count.append("/");
+                // Who it's for (present_owner: present i is for character i), and how many are found.
+                int owner = present_owner(i);
+                bn::string<32> whose("A present for ");
+                whose.append(owner == player_character() ? "you" : character_name(owner));
+                whose.append("!");
+                bn::string<32> count(to_text(progress::presents_found_count()));
+                count.append(" of ");
                 count.append(to_text(progress::PRESENT_COUNT));
-                count.append(") It goes under the tree!");
-                message("You found a present!", count);
+                count.append(" found.");
+                message(whose, count, "It goes under the tree!");
 
                 // ... and off it goes to the tree.
                 int from_x = prize.x().right_shift_integer();
@@ -3441,7 +3561,8 @@ namespace sb
             // --- the igloo's fisher (npc_role::IGLOO_FISHER, decision 0022): Billy, or his stand-in when you play as Billy.
             // Before the fishing Gold: hints about the King of the Pond (and the old ice tip). After it: the King bait
             // (progress::give_king_bait(), once) and the mystery. With the bait: how to find the King. After anyone
-            // caught him (progress::king_caught_count()): a happy reaction. The stand-in's lines talk to Billy (you).
+            // caught him (progress::king_caught_count()): a happy reaction. The stand-in's lines talk to Billy (you,
+            // the player, right here): never as if Billy were away.
             auto talk_to_igloo = [&](npc& n) {
                 bool stood_in = npc_role_stood_in(npc_role::IGLOO_FISHER, player_character());
                 bn::string<16> label = name_label(n.character);
@@ -3490,6 +3611,14 @@ namespace sb
                         times.append(caught == 1 ? " time!" : " times!");
                         line(times, caught == 1 ? "Can you catch him again?" : "He keeps coming back!");
                     }
+
+                    // The trophy over the igloo's door (map team, stage 4, decision 0026): the fisher shows it off. The
+                    // stand-in talks to Billy (you): it's your igloo and your King.
+                    if(turn == 0)
+                    {
+                        stood_in ? line(with_you("Look up, ", "! Your King"), "hangs right over your door!")
+                                 : line("See him over my door? Best", "trophy in the whole town!");
+                    }
                 }
                 else if(progress::has_king_bait())
                 {
@@ -3512,7 +3641,7 @@ namespace sb
                     // The Gold: the King bait, once.
                     if(stood_in)
                     {
-                        line(with_you("Gold at Ice Fishing, ", "!"), "You left this in the igloo:");
+                        line(with_you("Gold at Ice Fishing, ", "!"), "Here's your secret King bait!");
                     }
                     else
                     {
@@ -3565,7 +3694,7 @@ namespace sb
                     {
                         if(stood_in)
                         {
-                            line(with_you("Hi ", "! I'm minding your"), "igloo. Any sign of the King?");
+                            line(with_you("Hi ", "! Mind if I fish"), "here? Any sign of the King?");
                         }
                         else
                         {
@@ -3628,10 +3757,35 @@ namespace sb
                     if(same_text(reaction.name, character_name(n.character)))
                     {
                         line = reaction.lines[pick];
+
+                        // (Cheng doesn't tell Bo to hit Bo.)
+                        if(player_character() == chr::BO && same_text(line[0], "Hey! Hit Bo next!"))
+                        {
+                            line = reaction.lines[1];
+                        }
                     }
                 }
 
-                if(line)
+                const sibling_snowball_line* sibling = nullptr;
+
+                for(const sibling_snowball_line& s : sibling_snowball_lines)
+                {
+                    if(s.target == n.character &&
+                       (s.throwers[0] == player_character() || s.throwers[1] == player_character()))
+                    {
+                        sibling = &s;
+                    }
+                }
+
+                if(sibling)
+                {
+                    bn::string<48> stop("Hey, stop that, ");
+                    stop.append(character_name(player_character()));
+                    stop.append(sibling->after_name);
+                    message(name_label(n.character), stop, sibling->line2);
+                    SB_EV("snowball sibling ", character_name(n.character), " ", character_name(player_character()));
+                }
+                else if(line)
                 {
                     message(name_label(n.character), line[0], line[1]);
                 }
@@ -4477,7 +4631,7 @@ namespace sb
                     star_shot(scenario_shot_name(s));
                     g_dev_scenario = scenario::NONE;
                 }
-                else if(s == scenario::ICE || s == scenario::PRESENT_FIVE || s == scenario::MEDIUM_OPENED ||
+                else if(s == scenario::ICE || s == scenario::PRESENT_LAST || s == scenario::MEDIUM_OPENED ||
                         s == scenario::AS_ADAM || s == scenario::AS_CHARLY || s == scenario::TOUR)
                 {
                     dev_shot = scenario_shot_name(s);
@@ -4763,7 +4917,9 @@ namespace sb
                         }
                         else if(choice == START_MENU_HIGH_SCORES)
                         {
+                            smoke.clear();      // (sprites for the widest records; see make_smoke())
                             show_high_scores();
+                            make_smoke();
                         }
                         else if(choice == START_MENU_CHARACTER)
                         {
