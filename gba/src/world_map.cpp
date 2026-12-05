@@ -830,6 +830,7 @@ namespace sb
             }
 
             submit_extra(record_slot::FISHING_BEST, 99999, 4);                         // Ice Fishing, Cherry
+            submit_extra(record_slot::FISHING_BIGGEST, 300 * 16 + 5 + 1, 4);           // Old Frostjaw (fishing.cpp)
             // The other modes (shown on the second page once the games return them through mode_record)
             submit_extra(record_slot::SLED_ENDLESS, 99999, 9);
             submit_extra(record_slot::SNOWBALL_ENDLESS, 99999, 4);
