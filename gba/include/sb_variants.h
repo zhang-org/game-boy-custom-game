@@ -44,11 +44,9 @@ namespace sb
         COUNT
     };
 
-    // HORSE_FORMAT's options. Retired by decision 0020: the entry is hidden (title nullptr), so variant() always
-    // gives HORSE_FORMAT_COURSE and the goal table (sb_progress.cpp) always uses GOALS. Show Jumping no longer reads
-    // it; delete it with HORSE_ACCUMULATOR_GOAL in sb_progress.cpp in the next goal-table change.
-    constexpr int HORSE_FORMAT_COURSE = 0;
-    constexpr int HORSE_FORMAT_ACCUMULATOR = 1;
+    // HORSE_FORMAT was retired by decision 0020: the entry is hidden (title nullptr) and nothing reads it. Its row
+    // stays so the later variants keep their saved index. (Its option constants and Show Jumping's Accumulator goal
+    // were deleted in Preview 3.)
 
     struct variant_info
     {

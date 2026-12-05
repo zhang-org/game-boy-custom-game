@@ -17,7 +17,7 @@ are global):
   climb_snowball   8x8: 0 snowball, 1 splat
   climb_reindeer   32x32 the reindeer that tows you up (seen from below and the side): 0-1 flying
   climb_marks      16x16: 0 stomp star, 1 sparkle, 2 dizzy stars (over a knocked-down player)
-  climb_frame      256x256 background: the side panels (screen columns 0-39 and 200-239) around the 160 px playfield
+  climb_frame      256x256 background: the side panels (screen columns 0-39 and 200-239) around the 160 px middle (a 144 px playfield inside candy-cane stripes)
   climb_bg_shop    256x256 backdrops, each tiling top to bottom, scrolled slowly behind the playfield:
   climb_bg_roofs     the workshop's toy shelves, the town's rooftops at night, the clouds, the stars
   climb_bg_clouds

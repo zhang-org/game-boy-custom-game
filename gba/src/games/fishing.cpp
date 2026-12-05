@@ -1576,7 +1576,7 @@ namespace
 
                 if(t == 30)
                 {
-                    _helper_label.set(CHAR_X, -72, "Help!", sb::text_color::YELLOW, sb::align::CENTER);
+                    _helper_label.set(CHAR_X, -60, "Help!", sb::text_color::YELLOW, sb::align::CENTER);
                 }
 
                 if(t >= 80)

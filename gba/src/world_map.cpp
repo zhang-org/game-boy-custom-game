@@ -86,7 +86,7 @@ namespace sb
             { "The Big Hill is perfect for", "sledding. Watch out for trees!" },// (13, 6)     Cherry, at the Qiu house
             { "The reindeer at the Roost", "love to fly. Try Jingle Flap!" },   // (2, 14)     Aiden, at the Wang house
             { "I just love ponies! Go see", "the one at the Stable." },          // (6, 13)     Ella, at the Wang house
-            { "Show Jumping is easy: the", "pony runs, you press A!" },          // (7, 13)     Alyssa, at the Wang house
+            { "Show Jumping: the pony runs.", "Tap A, hold A for big fences!" },  // (7, 13)     Alyssa, at the Wang house
             { "The ice is slippery: you slide", "until something stops you!" },  // (5, 21)     Billy, fishing by his igloo
         };
 
@@ -838,7 +838,7 @@ namespace sb
         {
             SB_DEV_ONLY(++g_dev_high_scores_opened;)
             // The full screen width: the longest game name next to the widest realistic record ("Show Jumping",
-            // "Easy Clear 99.9s  Alyssa", 224 px) only just fits, 4 px apart (anything wider drops the name).
+            // "Easy Clear round  Alyssa") fits, 4 px apart (anything wider drops the name).
             // SB_TEST_LONG_RECORDS=0 shows that one.
             constexpr int x = 0, y = 1, w = 30, h = 18;
             constexpr int left_x = -114, right_x = 114, gap = 4;
@@ -846,34 +846,28 @@ namespace sb
 #ifdef SB_TEST_LONG_RECORDS
             // The widest realistic records, held by the widest names (Alyssa and Cherry), on every level up to
             // SB_TEST_LONG_RECORDS (the hardest one with a record is the one shown). The bare switch (= 1, Medium)
-            // has the widest long form, for the doormat box ("Medium Clear 99.9s by Alyssa"); =0 (Easy) the
-            // widest compact form, for this list ("Easy Clear 99.9s  Alyssa"); =2 fills every level, for the
+            // has the widest long form, for the doormat box ("Medium Clear round by Alyssa"); =0 (Easy) the
+            // widest compact form, for this list ("Easy Clear round  Alyssa"); =2 fills every level, for the
             // details page (A on a game). Use a new save: records only go up.
             constexpr int top_level = SB_TEST_LONG_RECORDS;
             submit_score(GAME_FLAPPY, 99999, 9);                                  // Alyssa
+            submit_score(GAME_CLIMB, 99999, 9);                                   // Star Climb "99999 m  Alyssa"
 
             for(int level = 0; level <= top_level; ++level)
             {
                 submit_extra(record_slot::PINGPONG_FIRST + level, win_tally_max, 9);   // "255 wins"
-                submit_extra(record_slot::SLED_FIRST + level, 1000000 - 99999, 4);    // Sled Dash 999.9s, Cherry
-                submit_extra(record_slot::CATCH_FIRST + level, 99999, 9);             // Gift Tower
-                submit_extra(record_slot::HORSE_FIRST + level, 1000000 - 9999, 9);    // Show Jumping Clear 99.9s
+                submit_extra(record_slot::SLED_FIRST + level, 99999, 4);              // Sled Dash best score, Cherry
+                submit_extra(record_slot::HORSE_FIRST + level, 2000000, 9);           // Show Jumping "Clear round"
                 submit_extra(record_slot::SNOWBALL_FIRST + level, 99999, 4);          // Snowball Fight, Cherry
             }
 
             submit_extra(record_slot::FISHING_BEST, 99999, 4);                         // Ice Fishing, Cherry
-            submit_extra(record_slot::FISHING_BIGGEST, 300 * 16 + 5 + 1, 4);           // Old Frostjaw (fishing.cpp)
+            submit_extra(record_slot::FISHING_BIGGEST, 500 * 16 + 5 + 1, 4);           // King of the Pond (fishing.cpp)
             // The other modes (shown on the second page once the games return them through mode_record)
             submit_extra(record_slot::SLED_ENDLESS, 99999, 9);
             submit_extra(record_slot::SNOWBALL_ENDLESS, 99999, 4);
             submit_extra(record_slot::SNOWBALL_TEAM_WINS, 999, 9);
             submit_extra(record_slot::HORSE_ENDLESS, 99999, 4);
-
-            for(int level = 0; level <= top_level; ++level)
-            {
-                // Show Jumping Accumulator "999 pts" (dev variant B; horse_arena.cpp's 1 + points * 10000 + ...)
-                submit_extra(record_slot::HORSE_ACCUM_FIRST + level, 1 + 999 * 10000, 9);
-            }
 #endif
 
             // Page 1: each game's main record, the hardest level with a record (as before the big run). Page 2,
@@ -2949,7 +2943,7 @@ namespace sb
                     "The reindeer love you!",           // Jingle Flap
                     "Ping, pong, ping, pong...",        // Ping Pong Pals
                     "Wheee! Down the hill again!",      // Sled Dash
-                    "Up, up, up to the stars!",         // Star Climb (was Gift Tower)
+                    "Right up to the stars!",           // Star Climb
                     "The fish know you by name!",       // Ice Fishing
                     "The pony says thank you!",         // Show Jumping
                     "Snowball champion of town!",       // Snowball Fight
@@ -4071,8 +4065,8 @@ namespace sb
                 switch(s.what)
                 {
                 case HIGH_SCORES:
-                    // Both pages: the main records, then (Down twice, A) Sled Dash's details page, Right to Gift
-                    // Tower's, B back to the list, Right to "Other modes", B closes.
+                    // Both pages: the main records, then (Down twice, A) Sled Dash's details page, Right to Star
+                    // Climb's, B back to the list, Right to "Other modes", B closes.
                     start_menu(START_MENU_HIGH_SCORES);
                     push(0, 40);
                     push(0, 1, s.shot);

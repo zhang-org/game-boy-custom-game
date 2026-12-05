@@ -20,13 +20,13 @@ namespace sb::progress
     // level: 0 Easy, 1 Medium, 2 Hard (games whose goals go by score, Jingle Flap, Ice Fishing and Star Climb, pass 0).
     // value per game (docs/decisions/0008-game-redesigns.md):
     //   GAME_FLAPPY    score                         GAME_PINGPONG 1 if the player won the match
-    //   GAME_SLED      finish time in hundredths     GAME_CLIMB    height in metres (any level)
+    //   GAME_SLED      1 if it reached the finish    GAME_CLIMB    height in metres (any level)
     //   GAME_FISHING   score (any level)             GAME_HORSE    total faults of a finished round (4 per
     //   GAME_SNOWBALL  1 if the player won                         knockdown or foot in the water)
     // Saves the earned tier if it improved. Returns the newly earned tier (1..3), or 0 if nothing new.
     int report_result(int game, int level, int value);
 
-    // True for a game whose goals are scores at any level (Jingle Flap, Ice Fishing): one run can earn several
+    // True for a game whose goals are scores at any level (Jingle Flap, Ice Fishing, Star Climb): one run can earn several
     // tiers, and its tiers don't open levels. False for a game whose levels give the tiers (Easy = Bronze ...).
     bool goal_by_score(int game);
 
@@ -59,7 +59,7 @@ namespace sb::progress
     bool ending_seen();
     void set_ending_seen();
 
-    // Hidden golden presents on the town map, index 0..4 (saved).
+    // The 5 hidden presents on the town map, index 0..4 (saved; each found one goes under the tree).
     int presents_found_count();
     bool present_found(int index);
     void set_present_found(int index);

@@ -60,7 +60,7 @@ namespace sb::horse
         };
 
         constexpr sb::controls_page CROSS_COUNTRY_PAGES[] = {
-            { "Jump", JUMP_LABELS, "Log: just tap. Too big? A stumble!", sb::KEY_A },
+            { "Jump", JUMP_LABELS, "Log: tap. Too big? A stumble!", sb::KEY_A },
             { "Banks", BANKS_LABELS, "Ditch or water: land past it.", sb::KEY_A },
             { "Strikes", STRIKES_LABELS, "Clean jumps in a row score more.", sb::KEY_START },
         };
