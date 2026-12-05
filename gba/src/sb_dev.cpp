@@ -1014,7 +1014,7 @@ namespace sb::dev
         // ---- checklist
         constexpr const char* CHECKLIST[CHECKLIST_COUNT] = {
             "Intro on a new save",
-            "Handover: Jingle Flap", "Handover: Ping Pong", "Handover: Sled Dash", "Handover: Gift Tower",
+            "Handover: Jingle Flap", "Handover: Ping Pong", "Handover: Sled Dash", "Handover: Star Climb",
             "Handover: Ice Fishing", "Handover: Show Jumping", "Handover: Snowball",
             "Med/Hard open: Flap", "Med/Hard open: Ping Pong", "Med/Hard open: Sled", "Med/Hard open: Gifts",
             "Med/Hard open: Fishing", "Med/Hard open: Horse", "Med/Hard open: Snowball",

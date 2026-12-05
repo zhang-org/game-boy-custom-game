@@ -12,7 +12,7 @@ namespace sb
             { "Jingle Flap", "Jingle Flap", "Reindeer Roost", flappy_run },
             { "Ping Pong Pals", "Ping Pong", "Rec Hall", pingpong_run },
             { "Sled Dash", "Sled Dash", "Big Hill", sled_run, sled_best_text, sled_mode_record },
-            { "Gift Tower", "Gift Tower", "Toy Workshop", catch_run, catch_best_text },
+            { "Star Climb", "Star Climb", "Toy Workshop", climb_run, climb_best_text },
             { "Ice Fishing", "Ice Fishing", "Frozen Pond", fishing_run, fishing_best_text, fishing_mode_record },
             { "Show Jumping", "Show Jumping", "Stable", horse_run, horse_best_text, horse_mode_record },
             { "Snowball Fight", "Snowball", "Snow Fort", snowball_run, snowball_best_text, snowball_mode_record },
