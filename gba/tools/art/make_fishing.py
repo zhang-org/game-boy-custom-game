@@ -1,36 +1,30 @@
-"""Generates the Ice Fishing art in gba/graphics/fishing/.
+"""Generates the Ice Fishing art in gba/graphics/fishing/ (stage 3 rebuild, docs/decisions/0019-ice-fishing-casts.md).
 
     python3 tools/art/make_fishing.py [preview_dir]
 
-Background (256x1024 big map; x 240..255 never shows):
-  fishing_bg       the whole pond in cross-section: winter sky, far shore with pines and a cabin, the ice
-                   with the fishing hole, then 5 zones of darker and darker water (Shallows, Reeds, Rocks,
-                   Dark Water, Abyss) and the abyss floor. The decorations on it never snag the hook.
+Background (256x512 regular bg; x 240..255 never shows):
+  fishing_bg       the pond in cross-section: a winter sky, the far shore with pines and a cabin, the ice with the
+                   fishing hole, then one calm, deep, clear pond (a smooth light-to-deep blue gradient, soft light
+                   rays from the hole, faint weeds at the sides) down to a sandy floor. Nothing on it snags.
 Sprites (all face RIGHT; flip them in code to face left):
   fishing_rod      32x32, 3 frames: 0 held out, 1 raised, 2 bent (fish on). Tips in ROD_TIPS below.
   fishing_line     16x16, 16 frames: a 1px line from (0, 0) to (k, 15) (stacked along the line).
   fishing_bobber   8x8, 2 frames: 0 floating, 1 dipped (bite).
   fishing_hook     8x8, hook with a worm; the line ties on at pixel (3, 0).
   fishing_bang     16x16 "!" speech bubble, 2 frames (wobble).
-  fishing_bar      32x16 reel bar pieces, 3 frames: 0 left end, 1 middle, 2 right end.
-  fishing_zone     8x16 green "hit" zone piece, 2 frames: 0 normal, 1 glowing (marker inside).
-  fishing_marker   8x16 sweeping marker.
-  fishing_splash   16x16 splash, 3 frames.
-  fishing_sparkle  8x8 twinkle, 2 frames.
-  fishing_bubble   8x8 small air bubble.
-  fishing_smoke    16x16 chimney smoke puff, 3 frames.
-  fishing_bucket   16x16 the catch piling up in the bucket, 6 frames.
-  Fish (only ever caught, never obstacles):
-  fishing_<fish>   32x16, 2 swim frames each: minnow, perch, trout, salmon, carp. The mouth is at the x
-                   listed in FISH_MOUTH (y = 8).
-  fishing_legend   64x32 Old Frostjaw, 2 frames.
-  Obstacles (snag the hook; never alive, so they can't be mistaken for fish):
-  fishing_ice      32x16 drifting ice, 2 variants. fishing_reed 32x64 reeds, 2 frames (sway).
-  fishing_rock     32x32 boulder, 2 variants. fishing_log 32x16 sunken branch.
-  fishing_net      32x16 old torn net with floats, 2 frames. fishing_tangle 16x16 lost line and lure, 2 frames.
-  Junk (hooked and brought up for 0 points): fishing_can 16x16, fishing_boot 32x16.
-  HUD: fishing_bait (8x8, worm / empty hook), fishing_gauge (8x32 x4), fishing_gauge_mark, fishing_dots.
+  fishing_splash   16x16 splash, 3 frames.      fishing_sparkle  8x8 twinkle, 2 frames.
+  fishing_bubble   8x8 small air bubble.        fishing_smoke    16x16 chimney smoke puff, 3 frames.
+  Fish (only ever caught): 32x16, 2 swim frames each. The more a fish is worth, the BIGGER, the brighter and the
+  more it sparkles: minnow (small, grey) < perch < trout < salmon < carp (gold) < aurora (long, glowing).
+  FISH_SIZE below gives each one's mouth and tail tip (px from the sprite centre), for the hook and the chain.
+  fishing_king     64x32 the King of the Pond: 2 swim frames + frame 2, his dark shadow (the hints).
+  Obstacles (they knock your newest fish off; never alive): fishing_rock 32x32 (2 variants), fishing_log 32x16
+                   sunken branch, fishing_net 32x16 (2 frames), fishing_tangle 16x16 (2 frames).
+  HUD: fishing_bait 8x8 (worm = a cast left / empty hook), fishing_cooler 32x32 (4 frames: empty .. full),
+       fishing_meter 32x16 x3 (the power meter: left, middle, right piece; the gold perfect zone near the top),
+       fishing_marker 8x16 (the meter's needle).
 """
+import math
 import os
 import struct
 import sys
@@ -283,7 +277,7 @@ def ice(c):
             c.set(x, y, WHITE)
 
 
-def stool_and_bucket(c):
+def stool(c):
     # Wooden stool the character sits on (seat top = ICE_TOP - 7).
     sx = STOOL_X + 3
     seat = ICE_TOP - 7
@@ -294,128 +288,83 @@ def stool_and_bucket(c):
     c.hline(sx - 1, sx + 10, seat - 1, OUTLINE)
     c.vline(sx - 1, seat, seat + 1, OUTLINE)
     c.vline(sx + 10, seat, seat + 1, OUTLINE)
-    # Red bucket for the catch.
-    bx, by = 8, ICE_TOP - 9
-    for i in range(9):
-        c.hline(bx + (i // 4), bx + 11 - (i // 4), by + i, BUCKET if i > 0 else BUCKET_D)
-    c.hline(bx, bx + 11, by + 1, BUCKET_D)
-    for i in range(9):
-        c.set(bx - 1 + (i // 4), by + i, OUTLINE)
-        c.set(bx + 12 - (i // 4), by + i, OUTLINE)
-    c.hline(bx - 1, bx + 12, by - 1, OUTLINE)
-    c.hline(bx + 2, bx + 9, by + 9, OUTLINE)
-    c.hline(bx + 1, bx + 10, by, rgb("#183c78"))
-    # handle
-    for x in range(bx + 1, bx + 11):
-        c.set(x, by - 3 - (1 if 3 <= x - bx <= 8 else 0) - (1 if 5 <= x - bx <= 6 else 0), OUTLINE)
 
 
-# ---- the deep pond below the ice (the hook sinks through 5 zones, each darker than the last).
-# World layout in background pixels (keep in sync with src/games/fishing.cpp): the background is 256x1024 (a Butano
-# big map); the camera scrolls down with the hook. The water starts under the ice at ICE_BOTTOM.
-BG_H = 1024
-ZONE_TOP = [72, 264, 456, 648, 840]      # first row of each zone: shallows, reeds, rocks, dark water, abyss
-POND_FLOOR = 1000                        # top of the abyss floor (the hook stops just above it)
-ZONE_NAMES = ["Shallows", "Reeds", "Rocks", "Dark Water", "Abyss"]
+# ---- the pond below the ice: one calm, clear, deep pond (Adam, stage 3: "chill and good-looking").
+# World layout in background pixels (keep in sync with src/games/fishing.cpp): the background is 256x512 and the
+# camera scrolls down with the hook. The water starts under the ice at ICE_BOTTOM; the sandy floor at POND_FLOOR.
+BG_H = 512
+POND_FLOOR = 492
 
-# Water colour stops (row, colour): a smooth gradient, dithered between neighbours.
-DEPTH_STOPS = [(72, rgb("#4898d8")), (150, rgb("#3c88c8")), (240, rgb("#3480b8")), (300, rgb("#2c78a0")),
-               (420, rgb("#286c90")), (480, rgb("#22607e")), (600, rgb("#1e5070")), (672, rgb("#183c64")),
-               (790, rgb("#143458")), (860, rgb("#0e2644")), (940, rgb("#0a1c36")), (1024, rgb("#08162a"))]
+# Water colour stops (row, colour): a smooth gradient from sunlit turquoise to a deep (but never murky) blue,
+# dithered between neighbours so it reads as one soft fade.
+DEPTH_STOPS = [(72, rgb("#68c0e8")), (130, rgb("#58b0e0")), (190, rgb("#48a0d8")), (250, rgb("#4090d0")),
+               (310, rgb("#3880c0")), (370, rgb("#3070b0")), (430, rgb("#2c64a0")), (512, rgb("#285890"))]
 BAYER4 = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
-
-WALL = [  # (colour, shade) of the pond's side walls per zone
-    (rgb("#58a048"), rgb("#387838")),     # shallows: weed on the bank
-    (rgb("#387838"), rgb("#285e50")),     # reeds: thick reeds
-    (rgb("#506078"), rgb("#384858")),     # rocks
-    (rgb("#2c3c50"), rgb("#1e2c3c")),     # dark water
-    (rgb("#1c2838"), rgb("#121c2a")),     # abyss
-]
-FLOOR_C, FLOOR_D, FLOOR_L = rgb("#283448"), rgb("#18202e"), rgb("#3c4c60")
-GLOW = rgb("#58b8b0")
-
-
-def zone_of(y):
-    z = 0
-    for i, top in enumerate(ZONE_TOP):
-        if y >= top:
-            z = i
-    return z
+RAY_C = rgb("#88d0f0")
+WEED_FAR, WEED_FAR_D = rgb("#3c8ca8"), rgb("#307890")       # soft, low-contrast weeds far behind
+SAND, SAND_D, SAND_L = rgb("#c8b888"), rgb("#a09068"), rgb("#e0d0a0")
+PEBBLE, PEBBLE_D = rgb("#8898a8"), rgb("#687888")
 
 
 def depth_color(x, y):
     for (y0, c0), (y1, c1) in zip(DEPTH_STOPS, DEPTH_STOPS[1:]):
         if y0 <= y < y1:
             t = (y - y0) / (y1 - y0)
-            # only dither in the last third of each step, so most rows are one flat colour (cheap tiles)
-            t = max(0.0, (t - 0.66) / 0.34)
+            # an ordered dither across the whole step: a smooth fade, and still cheap (it repeats every 4 px)
             return c1 if t * 16 > BAYER4[y % 4][x % 4] else c0
     return DEPTH_STOPS[-1][1]
 
 
+def frond(c, x0, base, h, sway, col, dark):
+    """A soft weed frond growing up from `base` (far behind: no outline)."""
+    for i in range(h):
+        x = int(round(x0 + sway * math.sin(i / 9.0)))
+        y = base - i
+        c.set(x, y, col)
+        c.set(x + 1, y, dark if i % 6 < 3 else col)
+        if i % 7 == 3 and i < h - 4:            # little leaves
+            c.set(x + 2, y - 1, col)
+            c.set(x - 1, y - 1, col)
+
+
 def deep_water(c):
-    import math
     for y in range(ICE_BOTTOM, BG_H):
         for x in range(240):
             c.set(x, y, depth_color(x, y))
     # just under the ice the water is a bit brighter
     for x in range(240):
-        c.set(x, ICE_BOTTOM, RAY[0])
+        c.set(x, ICE_BOTTOM, RAY_C)
         if x % 2 == 0:
-            c.set(x, ICE_BOTTOM + 1, RAY[0])
-    # light rays slanting down from the hole and gaps in the ice (shallows only)
-    for rx, width, length in ((HOLE_X0 + 2, 9, 110), (120, 6, 80), (172, 8, 100), (220, 5, 60)):
+            c.set(x, ICE_BOTTOM + 1, RAY_C)
+    # soft light rays slanting down from the hole and thin spots in the ice, fading out with depth
+    for rx, width, length in ((HOLE_X0 + 2, 10, 150), (128, 6, 90), (178, 8, 120), (222, 5, 70)):
         for y in range(ICE_BOTTOM, ICE_BOTTOM + length):
             off = (y - ICE_BOTTOM) // 3
             fade = (y - ICE_BOTTOM) / length
             for x in range(rx + off, rx + off + width):
-                if fade > 0.5 and (x + y) % 2:
+                if fade > 0.35 and (x + y) % 2:
+                    continue
+                if fade > 0.7 and (x + y) % 4:
                     continue
                 if 0 <= x < 240:
-                    c.set(x, y, RAY[0] if y < 110 else RAY[1])
-    # side walls: a rough edge that grows wider (and darker) with depth
-    for y in range(ICE_BOTTOM + 2, BG_H):
-        z = zone_of(y)
-        col, shade = WALL[z]
-        base = 2 + z * 2
-        for side in (0, 1):
-            w = base + int(3 * math.sin(y / (7.0 + side * 3) + side * 2) + 2 * math.sin(y / 3.1 + side))
-            w = max(1, w)
-            for i in range(w):
-                x = i if side == 0 else 239 - i
-                c.set(x, y, shade if i == w - 1 or (y // 4 + i) % 5 == 0 else col)
-    # zone decorations (background only: none of it snags the hook)
-    # reeds: tall dark stalks along the walls
-    for x0, top, h in ((10, 300, 120), (16, 340, 90), (222, 310, 110), (228, 280, 150), (6, 400, 50)):
-        for i in range(h):
-            yy = top + h - i
-            xx = x0 + int(2 * math.sin(i / 14.0))
-            c.set(xx, yy, WALL[1][1])
-            c.set(xx + 1, yy, WALL[1][1])
-    # rocks zone: ledges sticking out of the walls
-    for side, y0, w, h in ((0, 480, 22, 12), (1, 540, 26, 14), (0, 600, 18, 10), (1, 470, 14, 8)):
-        for yy in range(y0, y0 + h):
-            ww = int(w * (1 - abs((yy - y0) - h / 2) / (h / 2 + 1)) ** 0.5)
-            for i in range(ww):
-                x = i if side == 0 else 239 - i
-                c.set(x, yy, WALL[2][0] if yy < y0 + h // 2 else WALL[2][1])
-    # dark water: roots hanging from the walls
-    for x0, top, h in ((8, 660, 40), (14, 700, 30), (230, 680, 46), (224, 740, 26)):
-        for i in range(h):
-            c.set(x0 + int(2 * math.sin(i / 6.0)), top + i, WALL[3][1])
-    # abyss: faint glowing specks
-    for (x, y) in ((40, 870), (90, 900), (150, 880), (200, 920), (60, 950), (180, 960), (120, 935), (30, 990),
-                   (210, 985), (100, 860)):
-        c.set(x, y, GLOW)
-    # the floor of the abyss: dark stone and gravel
+                    c.set(x, y, RAY_C)
+    # faint weeds along the sides and on the floor, far behind (soft, so the fish stay easy to read)
+    for x0, h, sway in ((6, 120, 2), (13, 80, 1.5), (20, 46, 1), (226, 110, 2), (232, 70, 1.5), (218, 40, 1),
+                        (60, 34, 1), (96, 22, 1), (150, 30, 1), (176, 50, 1.5), (200, 26, 1)):
+        frond(c, x0, POND_FLOOR + 1, h, sway, WEED_FAR, WEED_FAR_D)
+    # the sandy floor with a few pebbles
     for x in range(240):
-        top = int(POND_FLOOR + 3 * math.sin(x / 13.0) + 2 * math.sin(x / 5.3 + 1))
+        top = int(POND_FLOOR + 2 * math.sin(x / 17.0) + math.sin(x / 6.3 + 1))
         for y in range(top, BG_H):
-            c.set(x, y, FLOOR_C if (x // 3 + y) % 7 else FLOOR_D)
-        c.set(x, top, FLOOR_L if x % 4 else FLOOR_C)
-    for x0, w, h in ((20, 18, 8), (70, 10, 5), (130, 22, 9), (190, 14, 6)):
-        c.ellipse(x0 + w / 2, POND_FLOOR + 2, w / 2, h / 2 + 1, FLOOR_L)
-        c.outline_color(FLOOR_L, FLOOR_D)
+            c.set(x, y, SAND_D if (x * 3 + y * 5) % 11 == 0 else SAND)
+        c.set(x, top, SAND_L)
+    for x0, w, h in ((28, 10, 5), (84, 6, 4), (120, 14, 6), (170, 8, 4), (204, 12, 5)):
+        c.ellipse(x0 + w / 2, POND_FLOOR + 3, w / 2, h / 2, PEBBLE)
+        for xx in range(x0, x0 + w):
+            for yy in range(POND_FLOOR, POND_FLOOR + 6):
+                if c.get(xx, yy) == PEBBLE and c.get(xx, yy + 1) not in (PEBBLE, None) and yy > POND_FLOOR + 2:
+                    c.set(xx, yy, PEBBLE_D)
 
 
 def make_background():
@@ -434,8 +383,8 @@ def make_background():
     snow_bank(c)
     ice(c)
     deep_water(c)
-    stool_and_bucket(c)
-    # Off-screen filler (x 240..255 never shows): one plain tile.
+    stool(c)
+    # Off-screen filler (x 240..255 never shows): one plain tile per row band.
     for y in range(BG_H):
         for x in range(240, 256):
             c.set(x, y, DEPTH_STOPS[-1][1])
@@ -562,55 +511,6 @@ def make_bang():
 BAR_IN, BAR_IN_D, BAR_FR = rgb("#e8e0d0"), rgb("#c8c0b0"), rgb("#7890c8")
 
 
-def make_bar():
-    frames = []
-    for kind in ("left", "mid", "right"):
-        c = Canvas(32, 16)
-        c.rect(0, 3, 32, 10, BAR_FR)
-        c.hline(0, 31, 2, OUTLINE)
-        c.hline(0, 31, 13, OUTLINE)
-        c.rect(0, 5, 32, 6, BAR_IN)
-        c.hline(0, 31, 10, BAR_IN_D)
-        c.hline(0, 31, 4, OUTLINE)
-        c.hline(0, 31, 11, OUTLINE)
-        if kind == "left":
-            c.rect(0, 0, 4, 16, None)
-            c.rect(4, 2, 1, 12, OUTLINE)
-            c.rect(5, 3, 2, 10, BAR_FR)
-            c.rect(7, 4, 1, 8, OUTLINE)
-            for x in range(0, 4):
-                for y in range(16):
-                    c.set(x, y, None)
-        frames.append(c)
-    right = Canvas(32, 16)
-    right.blit(frames[0], 0, 0, flip_x=True)
-    frames[2] = right
-    return stack(frames)
-
-
-def make_zone():
-    frames = []
-    for glow in (0, 1):
-        c = Canvas(8, 16)
-        g = rgb("#48c048") if not glow else rgb("#88e888")
-        gd = rgb("#30a040") if not glow else rgb("#48c048")
-        c.rect(0, 5, 8, 6, g)
-        c.hline(0, 7, 10, gd)
-        c.hline(0, 7, 5, WHITE if glow else rgb("#88e888"))
-        frames.append(c)
-    return stack(frames)
-
-
-def make_marker():
-    c = Canvas(8, 16)
-    red, red_d = rgb("#e83838"), rgb("#283450")
-    c.ascii(0, 0, ["..ooo...", ".orrro..", "..oro...", "..oro...", "..oro...", "..oro...", "..oro...",
-                   "..oro...", "..oro...", "..oro...", "..oro...", "..oro...", "..oDo...", ".orrro..",
-                   "..ooo...", "........"], {"o": OUTLINE, "r": red, "D": red_d})
-    c.set(3, 2, WHITE)
-    return c
-
-
 def make_splash():
     frames = []
     s, sd = WHITE, rgb("#a8d8f8")
@@ -659,10 +559,6 @@ def make_bubble():
     return c
 
 
-# =============================================================================== fish
-FISH_MOUTH = {}
-
-
 def fish_body(c, x0, x1, h, back, side, belly, cy=8):
     """Fills a fish body between x0 (tail end) and x1 (nose). Head is rounder than the tail."""
     length = x1 - x0
@@ -703,167 +599,6 @@ def eye(c, x, y):
     c.set(x - 1, y - 1, WHITE)
 
 
-def make_fish(kind, phase):
-    c = Canvas(32, 16)
-    if kind == "minnow":
-        back, side, belly = rgb("#5878a8"), rgb("#a8c8e0"), rgb("#f0f0e0")
-        x0, x1, h = 12, 25, 6
-        tail(c, x0 + 1, 8, 5, rgb("#88a8c8"), phase)
-        fish_body(c, x0, x1, h, back, side, belly)
-        c.hline(x0 + 2, x1 - 3, 8, rgb("#304878"))
-        c.set(x0 + 7, 5, rgb("#88a8c8"))
-        c.set(x0 + 8, 4, rgb("#88a8c8"))
-        outline_all(c)
-        eye(c, x1 - 2, 7)
-        FISH_MOUTH[kind] = x1 + 1
-    elif kind == "perch":
-        back, side, belly = rgb("#68a030"), rgb("#c8d040"), rgb("#f0f0b0")
-        fin = rgb("#f07830")
-        x0, x1, h = 7, 26, 10
-        tail(c, x0 + 1, 8, 6, fin, phase)
-        # spiky dorsal fin
-        for i, x in enumerate(range(x0 + 6, x0 + 14)):
-            c.vline(x, 2 + (i % 2), 4, fin if i < 5 else back)
-        fish_body(c, x0, x1, h, back, side, belly)
-        for x in (x0 + 5, x0 + 9, x0 + 13):
-            c.vline(x, 4, 9, rgb("#406820"))
-            c.vline(x + 1, 4, 7, rgb("#406820"))
-        c.set(x0 + 11, 13, fin)
-        c.set(x0 + 12, 13, fin)
-        c.set(x0 + 12, 14 - phase, fin)
-        outline_all(c)
-        eye(c, x1 - 3, 7)
-        c.set(x1 - 1, 9, OUTLINE)
-        FISH_MOUTH[kind] = x1 + 1
-    elif kind == "trout":
-        back, side, belly = rgb("#708848"), rgb("#e88890"), rgb("#f0f0e0")
-        fin = rgb("#a8a868")
-        x0, x1, h = 7, 28, 9
-        tail(c, x0 + 1, 8, 6, fin, phase)
-        c.hline(x0 + 9, x0 + 14, 3, fin)
-        c.hline(x0 + 10, x0 + 13, 2, fin)
-        fish_body(c, x0, x1, h, back, side, belly)
-        for x, y in ((x0 + 5, 5), (x0 + 9, 4), (x0 + 12, 6), (x0 + 16, 4), (x0 + 19, 5), (x0 + 8, 10),
-                     (x0 + 14, 9)):
-            c.set(x, y, rgb("#304828"))
-        c.set(x0 + 13, 12, fin)
-        c.set(x0 + 14, 13 - phase, fin)
-        outline_all(c)
-        eye(c, x1 - 3, 7)
-        c.set(x1 - 1, 9, OUTLINE)
-        FISH_MOUTH[kind] = x1 + 1
-    elif kind == "salmon":
-        back, side, belly = rgb("#5878a8"), rgb("#f07890"), rgb("#f8d8d8")
-        fin = rgb("#c05070")
-        x0, x1, h = 7, 29, 10
-        tail(c, x0 + 1, 8, 6, fin, phase)
-        c.hline(x0 + 10, x0 + 15, 3, fin)
-        c.hline(x0 + 11, x0 + 14, 2, fin)
-        fish_body(c, x0, x1, h, back, side, belly)
-        c.hline(x0 + 6, x1 - 6, 7, rgb("#f8a8b8"))
-        for x, y in ((x0 + 7, 5), (x0 + 11, 4), (x0 + 15, 5), (x0 + 19, 4)):
-            c.set(x, y, rgb("#304878"))
-        c.set(x0 + 15, 13, fin)
-        c.set(x0 + 16, 14 - phase, fin)
-        outline_all(c)
-        eye(c, x1 - 3, 7)
-        c.set(x1 - 1, 9, OUTLINE)
-        c.set(x1 - 2, 9, OUTLINE)
-        FISH_MOUTH[kind] = x1 + 1
-    elif kind == "carp":
-        back, side, belly = rgb("#e89820"), rgb("#f8c830"), rgb("#f0f0b0")
-        fin = rgb("#f07830")
-        x0, x1, h = 7, 28, 12
-        tail(c, x0 + 1, 8, 6, fin, phase)
-        for i, x in enumerate(range(x0 + 8, x0 + 18)):
-            c.vline(x, 1 + (1 if i in (0, 9) else 0), 3, fin)
-        fish_body(c, x0, x1, h, back, side, belly)
-        # scale pattern
-        for y in (5, 8, 11):
-            for x in range(x0 + 5 + (y % 2) * 2, x1 - 5, 4):
-                c.set(x, y, rgb("#f0f0b0") if y < 8 else rgb("#e89820"))
-                c.set(x + 1, y - 1, rgb("#f0f0b0") if y < 8 else rgb("#e89820"))
-        c.set(x0 + 14, 14, fin)
-        c.set(x0 + 15, 14 + 0 - phase, fin)
-        outline_all(c)
-        eye(c, x1 - 4, 7)
-        # whiskers
-        c.set(x1, 10, OUTLINE)
-        c.set(x1 + 1, 11, rgb("#986038"))
-        c.set(x1 + 2, 12 - phase, rgb("#986038"))
-        c.set(x1 - 1, 9, OUTLINE)
-        c.set(x0 + 9, 6, WHITE)
-        FISH_MOUTH[kind] = x1 + 1
-    elif kind == "boot":
-        leather, leather_d, sole = rgb("#986038"), rgb("#684028"), rgb("#403030")
-        weed = rgb("#68a030")
-        rows = [
-            "..........LLLLLLL...",
-            "..........LllllllL..",
-            "..........LlwlwllL..",
-            "..........LllllllL..",
-            "..........LlwlwllL..",
-            "..........LllllllL..",
-            "....LLLLLLlllllllL..",
-            "..LLllllllllllllL...",
-            ".LlllllllllllllllL..",
-            ".LddddddddddddddddL.",
-            ".LssssssssssssssssL.",
-            "..LLLLLLLLLLLLLLLL..",
-        ]
-        c.ascii(5, 2 + phase, rows, {"L": OUTLINE, "l": leather, "d": leather_d, "s": sole, "w": rgb("#f0f0b0")})
-        # a strand of pond weed draped over the boot
-        for i, (x, y) in enumerate(((17, 2), (18, 3), (19, 4), (20, 5), (21, 6), (22, 7), (22, 8))):
-            c.set(x, y + phase, weed)
-        c.set(13, 8 + phase, leather_d)
-        FISH_MOUTH[kind] = 26
-    return c
-
-
-def make_ice_chunk(variant):
-    """A slab of broken ice drifting just under the ice, 32x16."""
-    c = Canvas(32, 16)
-    w = 24 if variant == 0 else 18
-    x0 = (32 - w) // 2
-    for y in range(4, 12):
-        inset = 2 if y in (4, 11) else 1 if y in (5, 10) else 0
-        for x in range(x0 + inset + (y % 3 == 0), x0 + w - inset - (variant and y > 8)):
-            c.set(x, y, WHITE if y < 6 else rgb("#a8d8f8") if y < 10 else rgb("#68b0e8"))
-    c.set(x0 + 5, 7, WHITE)
-    c.set(x0 + 6, 8, WHITE)
-    outline_all(c)
-    return c
-
-
-def make_bucket_fill():
-    """The catch piling up in the bucket: 16x16 frames 0 (empty) .. 5 (heaped). The bucket rim is at
-    row 13; only the forked fish tails sticking out above it are drawn (the sprite sits on top of the
-    background bucket)."""
-    frames = []
-    # (x of the tail's left edge, top row, colour, colour of the fork), one more per frame
-    pieces = [(6, 7, rgb("#5878a8"), rgb("#88a8c8")), (10, 6, rgb("#c05070"), rgb("#f07890")),
-              (2, 8, rgb("#a8a868"), rgb("#708848")), (8, 4, rgb("#5878a8"), rgb("#a8c8e0")),
-              (12, 8, rgb("#c05070"), rgb("#e88890"))]
-    for n in range(6):
-        c = Canvas(16, 16)
-        for (x, top, body, fork) in pieces[:n]:
-            for y in range(top + 3, 14):           # the tail end of the body, 2 px wide
-                c.set(x, y, body)
-                c.set(x + 1, y, body)
-            for dx in (-1, 0, 1, 2):               # the forked tail fanning out at the top
-                c.set(x + dx, top + 2, fork)
-            for dx in (-2, -1, 2, 3):
-                c.set(x + dx, top + 1, fork)
-            c.set(x - 2, top, fork)
-            c.set(x + 3, top, fork)
-        outline_all(c)
-        for x in range(16):
-            for y in range(14, 16):
-                c.set(x, y, None)
-        frames.append(c)
-    return stack(frames)
-
-
 def make_smoke():
     """A puff of chimney smoke, 16x16: 3 frames, growing and thinning as it rises."""
     frames = []
@@ -879,12 +614,11 @@ def make_smoke():
     return stack(frames)
 
 
-# =============================================================================== the deep: hazards and critters
+# =============================================================================== obstacles (never alive)
 ROCK_C, ROCK_LT, ROCK_DK, MOSS = rgb("#687890"), rgb("#98a8b8"), rgb("#485068"), rgb("#58a048")
-REED_C, REED_DK, CATTAIL = rgb("#58a048"), rgb("#387838"), rgb("#805830")
 LOG_C, LOG_DK, LOG_LT = rgb("#7a5434"), rgb("#4e3420"), rgb("#a07850")
 CAN_RED, CAN_GREY = rgb("#d84040"), rgb("#b8c0c8")
-
+NET_C, NET_D, LURE_C = CAN_GREY, LOG_DK, rgb("#f8d040")
 
 def make_line_slopes():
     """Fishing line pieces, 16x16: frame k is a 1px line from (0, 0) to (k, 15). Flipped in code for lines that
@@ -926,34 +660,6 @@ def make_rock(variant):
     return c
 
 
-def make_reed():
-    """A clump of reeds and cattails, 32x64, 2 frames (swaying). The stalks fill x 8..24."""
-    import math
-    frames = []
-    for sway in (0, 1):
-        c = Canvas(32, 64)
-        for x0, h, lean in ((10, 58, 1), (14, 48, -1), (17, 62, 0), (21, 44, 1), (23, 54, -1)):
-            for i in range(h):
-                bend = (lean * i) / 14 + sway * (i / h) ** 2 * 2
-                x = int(round(x0 + bend))
-                y = 63 - i
-                c.set(x, y, REED_C if (i // 5) % 3 else REED_DK)
-            # cattail head on the taller ones
-            if h > 50:
-                tx = int(round(x0 + (lean * h) / 14 + sway * 2))
-                for y in range(63 - h - 1, 63 - h + 6):
-                    c.set(tx, y, CATTAIL)
-                    c.set(tx + 1, y, CATTAIL)
-                c.set(tx, 63 - h - 3, REED_DK)
-        # a few leaves at the base
-        for i in range(10):
-            c.set(8 + i, 63 - i // 3, REED_DK)
-            c.set(26 - i, 63 - i // 2, REED_C)
-        outline_all(c)
-        frames.append(c)
-    return stack(frames)
-
-
 def make_log():
     """A sunken branch, 32x16 (snags the hook). The wood is about 28x8 around the middle."""
     c = Canvas(32, 16)
@@ -974,25 +680,6 @@ def make_log():
     c.set(13, 7, MOSS)
     outline_all(c)
     return c
-
-
-def make_can():
-    """An old tin can (junk: hooking it costs no bait and scores nothing), 16x16."""
-    c = Canvas(16, 16)
-    for y in range(5, 12):
-        for x in range(3, 13):
-            col = CAN_RED if 4 < x < 11 else CAN_GREY
-            if y in (5, 11):
-                col = CAN_GREY
-            c.set(x, y, col)
-    c.vline(12, 5, 11, ROCK_LT)
-    c.vline(13, 6, 10, ROCK_C)
-    c.hline(5, 9, 8, WHITE)
-    outline_all(c)
-    return c
-
-
-NET_C, NET_D, LURE_C = CAN_GREY, LOG_DK, rgb("#f8d040")
 
 
 def make_net(phase):
@@ -1046,40 +733,286 @@ LEG_S, LEG_SD, LEG_I, LEG_ID, LEG_B, LEG_G, LEG_GD = (rgb("#b8c8d8"), rgb("#7888
                                                        rgb("#c89020"))
 
 
-def make_legend(phase):
-    """Old Frostjaw, the legendary fish at the bottom of the pond: a huge frosty sturgeon with a golden
-    crown of fins, 64x32, faces right (mouth at about x 60, y 18), 2 frames."""
-    c = Canvas(64, 32)
-    x0, x1, h = 12, 58, 14
-    tail(c, x0 + 1, 16, 10, LEG_SD, phase)
-    fish_body(c, x0, x1, h, LEG_SD, LEG_S, LEG_B, cy=16)
-    # bony plates along the back and the side
-    for x in range(x0 + 6, x1 - 8, 4):
-        c.set(x, 10, LEG_I)
-        c.set(x + 1, 10, LEG_I)
-        c.set(x, 15, LEG_I)
-    # golden crown-like dorsal fin
-    for i, x in enumerate(range(x0 + 16, x0 + 28)):
-        c.vline(x, 5 + (i % 3), 9, LEG_G if i % 3 else LEG_GD)
-    # a long frosty snout
-    for x in range(x1 - 6, x1 + 4):
-        c.set(x, 16, LEG_I)
-        c.set(x, 17, LEG_B)
-    c.set(x0 + 28, 22, LEG_G)
-    c.set(x0 + 29, 23 - phase, LEG_G)
-    outline_all(c)
-    eye(c, x1 - 9, 13)
-    # whiskers
-    for i in range(4):
-        c.set(x1 - 4 - i, 20 + i // 2 + phase * (i // 3), LEG_ID)
-        c.set(x1 - 1 - i, 20 + i, LEG_ID)
+# =============================================================================== fish
+# Value must be obvious at a glance (Adam, stage 3): each fish worth more is BIGGER, BRIGHTER and sparklier.
+#   minnow  small, plain silver-grey          perch   a bit bigger, olive and yellow with dark bars
+#   trout   bigger, a pink stripe and spots   salmon  big, rosy red with a silver back
+#   carp    bigger still and deep, shining gold (the game adds a sparkle)
+#   aurora  the longest, glowing cyan-violet-pink with ice-white fins (the game adds two sparkles)
+FISH_SIZE = {}      # kind -> (mouth x, tail tip x), px from the sprite centre (16, 8); printed for fishing.cpp
+
+# palette A: minnow, perch, trout
+MIN_B, MIN_S, BELLY = rgb("#7088a8"), rgb("#b8c8d8"), rgb("#f0f0e0")
+PER_B, PER_S, PER_L, PER_F, PER_D = rgb("#6a9030"), rgb("#c8c848"), rgb("#f0e8a8"), rgb("#e07030"), rgb("#3c5820")
+TRO_B, TRO_S, TRO_D, TRO_F = rgb("#6a7a48"), rgb("#e88898"), rgb("#303c28"), rgb("#a8a070")
+# palette B: salmon, carp, aurora
+SAL_B, SAL_S, SAL_L, SAL_F = rgb("#5070a0"), rgb("#f06878"), rgb("#f8c8c8"), rgb("#c04060")
+CARP_B, CARP_S, CARP_L, CARP_F, CARP_D = rgb("#e89020"), rgb("#f8c830"), rgb("#f8f0a0"), rgb("#f07020"), rgb("#a06020")
+AUR_C, AUR_V, AUR_M, AUR_W = rgb("#48d0e8"), rgb("#8878f0"), rgb("#e868d0"), rgb("#d8f8f8")
+
+
+def make_fish(kind, phase):
+    c = Canvas(32, 16)
+    if kind == "minnow":
+        x0, x1, h = 13, 25, 5
+        tail(c, x0 + 1, 8, 5, MIN_S, phase)
+        fish_body(c, x0, x1, h, MIN_B, MIN_S, BELLY)
+        c.hline(x0 + 2, x1 - 3, 8, MIN_B)
+        outline_all(c)
+        eye(c, x1 - 2, 7)
+    elif kind == "perch":
+        x0, x1, h = 10, 26, 8
+        tail(c, x0 + 1, 8, 5, PER_F, phase)
+        for i, x in enumerate(range(x0 + 5, x0 + 12)):          # spiky dorsal fin
+            c.vline(x, 3 + (i % 2), 5, PER_F)
+        fish_body(c, x0, x1, h, PER_B, PER_S, PER_L)
+        for x in (x0 + 4, x0 + 8, x0 + 12):
+            c.vline(x, 5, 9, PER_D)
+        c.set(x0 + 10, 12, PER_F)
+        c.set(x0 + 11, 13 - phase, PER_F)
+        outline_all(c)
+        eye(c, x1 - 3, 7)
+        c.set(x1 - 1, 9, OUTLINE)
+    elif kind == "trout":
+        x0, x1, h = 8, 27, 9
+        tail(c, x0 + 1, 8, 6, TRO_F, phase)
+        c.hline(x0 + 8, x0 + 13, 3, TRO_F)
+        c.hline(x0 + 9, x0 + 12, 2, TRO_F)
+        fish_body(c, x0, x1, h, TRO_B, TRO_S, BELLY)
+        for x, y in ((x0 + 5, 5), (x0 + 9, 4), (x0 + 12, 6), (x0 + 15, 4), (x0 + 18, 5), (x0 + 7, 10), (x0 + 13, 9)):
+            c.set(x, y, TRO_D)
+        c.set(x0 + 12, 12, TRO_F)
+        c.set(x0 + 13, 13 - phase, TRO_F)
+        outline_all(c)
+        eye(c, x1 - 3, 7)
+        c.set(x1 - 1, 9, OUTLINE)
+    elif kind == "salmon":
+        x0, x1, h = 7, 28, 10
+        tail(c, x0 + 1, 8, 7, SAL_F, phase)
+        c.hline(x0 + 9, x0 + 15, 3, SAL_F)
+        c.hline(x0 + 10, x0 + 14, 2, SAL_F)
+        fish_body(c, x0, x1, h, SAL_B, SAL_S, SAL_L)
+        c.hline(x0 + 6, x1 - 6, 7, SAL_L)
+        for x, y in ((x0 + 7, 5), (x0 + 11, 4), (x0 + 15, 5), (x0 + 19, 4)):
+            c.set(x, y, OUTLINE)
+        c.set(x0 + 14, 13, SAL_F)
+        c.set(x0 + 15, 14 - phase, SAL_F)
+        outline_all(c)
+        eye(c, x1 - 3, 7)
+        c.set(x1 - 1, 9, OUTLINE)
+        c.set(x1 - 2, 9, OUTLINE)
+    elif kind == "carp":
+        x0, x1, h = 7, 28, 13
+        tail(c, x0 + 1, 8, 7, CARP_F, phase)
+        for i, x in enumerate(range(x0 + 8, x0 + 19)):
+            c.vline(x, 1 + (1 if i in (0, 10) else 0), 3, CARP_F)
+        fish_body(c, x0, x1, h, CARP_B, CARP_S, CARP_L)
+        for y in (5, 8, 11):                                     # scales
+            for x in range(x0 + 6 + (y % 2) * 2, x1 - 5, 4):
+                col = CARP_L if y < 8 else CARP_B
+                c.set(x, y, col)
+                c.set(x + 1, y - 1, col)
+        c.set(x0 + 14, 14, CARP_F)
+        c.set(x0 + 15, 14 - phase, CARP_F)
+        outline_all(c)
+        eye(c, x1 - 4, 7)
+        c.set(x1, 10, OUTLINE)                                   # whiskers
+        c.set(x1 + 1, 11, CARP_D)
+        c.set(x1 + 2, 12 - phase, CARP_D)
+        c.set(x1 - 1, 9, OUTLINE)
+        for x, y in ((x0 + 9, 5), (x0 + 10, 5), (x0 + 9, 6)):    # shine
+            c.set(x, y, WHITE)
+    elif kind == "aurora":
+        x0, x1, h = 6, 29, 9
+        tail(c, x0 + 1, 8, 7, AUR_W, phase)
+        for i, x in enumerate(range(x0 + 10, x0 + 20)):          # tall glowing dorsal fin
+            c.vline(x, 1 + abs(i - 4) // 2, 4, AUR_W if (i + phase) % 3 else AUR_C)
+        fish_body(c, x0, x1, h, AUR_C, AUR_V, AUR_W)
+        # the glow: bands of colour along the body that shift between the frames
+        for x in range(x0 + 3, x1 - 2):
+            band = ((x + phase * 3) // 4) % 3
+            col = (AUR_C, AUR_V, AUR_M)[band]
+            for y in (7, 8):
+                if c.get(x, y) is not None:
+                    c.set(x, y, col)
+        c.set(x0 + 16, 12, AUR_W)
+        c.set(x0 + 17, 13 - phase, AUR_W)
+        c.set(x0 + 18, 13, AUR_W)
+        outline_all(c)
+        eye(c, x1 - 3, 7)
+        c.set(x1 - 1, 9, OUTLINE)
+        for x, y in ((x0 + 12, 5), (x0 + 20, 6), (x0 + 7, 6)):   # glints
+            c.set(x, y, WHITE)
+    left = next(x for x in range(32) if any(c.get(x, y) is not None for y in range(16)))
+    right = max(x for x in range(32) if any(c.get(x, y) is not None for y in range(16)))
+    FISH_SIZE[kind] = (right + 1 - 16, 16 - left)
     return c
 
 
-# ---- HUD bits: bait left, the depth gauge and fish left per zone
-HUD_ZONE = [rgb("#68b8f0"), rgb("#48a090"), rgb("#7888a8"), rgb("#305888"), rgb("#283858")]
-HUD_Y, HUD_YD, HUD_GREY, HUD_DARK = rgb("#f8e858"), rgb("#c8a020"), rgb("#8890a0"), rgb("#202838")
-GAUGE_H = 128   # the gauge's height in px (4 pieces of 8x32)
+# The King of the Pond (decision 0019): a huge old fish, deep teal with a golden crown of fins on his head and a
+# long white beard of whiskers. 64x32, faces right, mouth at about x 61, y 18. Frame 2 is his shadow: the same
+# shape in one dark colour, for the hints after a perfect cast (it flickers far below).
+KING_B, KING_S, KING_L = rgb("#1c5850"), rgb("#2c8070"), rgb("#d8e8c0")
+KING_G, KING_GD, KING_F, KING_W = rgb("#f8d040"), rgb("#c08818"), rgb("#c84858"), rgb("#e8f0f8")
+KING_SCALE, KING_SHADOW = rgb("#3c9c88"), rgb("#183058")
+
+
+def make_king(phase):
+    c = Canvas(64, 32)
+    x0, x1, h = 11, 60, 20
+    tail(c, x0 + 1, 17, 10, KING_F, phase)
+    for i, x in enumerate(range(x0 + 14, x0 + 34)):             # a long red dorsal fin
+        c.vline(x, 6 + abs(i - 9) // 4, 9, KING_F)
+    fish_body(c, x0, x1, h, KING_B, KING_S, KING_L, cy=17)
+    for y in range(11, 22, 3):                                  # big scales
+        for x in range(x0 + 8 + (y % 2) * 3, x1 - 12, 6):
+            c.set(x, y, KING_SCALE)
+            c.set(x + 1, y + 1, KING_SCALE)
+            c.set(x + 2, y, KING_SCALE)
+    c.set(x0 + 28, 26, KING_F)                                  # belly fins
+    c.set(x0 + 29, 27 - phase, KING_F)
+    c.set(x0 + 30, 27 - phase, KING_F)
+    outline_all(c)
+    # the golden crown on his head: three points
+    cx = x1 - 14
+    for i, (dx, hgt) in enumerate(((0, 4), (4, 6), (8, 4))):
+        for k in range(hgt):
+            c.hline(cx + dx - (1 if k < hgt - 2 else 0), cx + dx + 1, 8 - k, KING_G if k else KING_GD)
+        c.set(cx + dx, 8 - hgt, KING_W)
+    c.hline(cx - 1, cx + 9, 9, KING_GD)
+    c.hline(cx - 1, cx + 9, 8, KING_G)
+    c.set(cx + 4, 8, KING_F)                                    # a red jewel
+    # the eye, with a glint
+    ex, ey = x1 - 8, 14
+    c.rect(ex - 1, ey - 1, 3, 3, WHITE)
+    c.set(ex, ey, OUTLINE)
+    c.set(ex + 1, ey, OUTLINE)
+    c.set(ex - 1, ey - 1, KING_W)
+    c.hline(ex - 2, ex + 2, ey - 2, OUTLINE)                    # a wise old brow
+    # the mouth and the long white beard
+    c.hline(x1 - 4, x1, 18, OUTLINE)
+    for i in range(7):
+        c.set(x1 - 3 - i, 20 + i // 2 + (phase if i > 3 else 0), KING_W)
+        c.set(x1 - 1 - i, 21 + i, KING_W)
+        c.set(x1 - 5 - i, 20 + i, KING_W if i % 2 else KING_L)
+    return c
+
+
+def make_king_shadow():
+    shape = make_king(0)
+    c = Canvas(64, 32)
+    for y in range(32):
+        for x in range(64):
+            if shape.get(x, y) is not None:
+                c.set(x, y, KING_SHADOW)
+    return c
+
+
+# =============================================================================== HUD: the cooler and the meter
+COOL_R, COOL_RD, COOL_W, COOL_G = rgb("#e04848"), rgb("#a03040"), rgb("#f8f8f8"), rgb("#c8d0d8")
+MET_B, MET_G, MET_Y, MET_O = rgb("#58a8e8"), rgb("#58c058"), rgb("#f8e058"), rgb("#f89838")
+GOLD, GOLD_D = rgb("#f8c830"), rgb("#c88820")
+WORM, WORM_D, HUD_GREY, TAIL_C = rgb("#f088a0"), rgb("#c05070"), rgb("#8890a0"), rgb("#88b0d0")
+
+
+def make_cooler():
+    """The cooler in the top right corner, 32x32, 4 frames: empty, then more and more fish tails sticking out of
+    it after each cast (the run total is written next to it)."""
+    frames = []
+    tails = [(10, TAIL_C), (19, GOLD), (14, WORM), (23, MET_G), (7, MET_B)]
+    for n in (0, 1, 3, 5):
+        c = Canvas(32, 32)
+        # the lid, open and leaning back
+        for i in range(5):
+            c.hline(6 + i, 25 + i, 6 + i, COOL_W if i < 4 else COOL_G)
+        # fish tails over the rim
+        for (x, col) in tails[:n]:
+            for y in range(11, 16):
+                c.set(x, y, col)
+                c.set(x + 1, y, col)
+            for dx in (-1, 0, 1, 2):
+                c.set(x + dx, 10, col)
+            c.set(x - 1, 9, col)
+            c.set(x + 2, 9, col)
+        # the box: red with a white band and a handle
+        c.rect(3, 15, 26, 13, COOL_R)
+        c.rect(3, 15, 26, 3, COOL_W)
+        c.hline(3, 28, 18, COOL_G)
+        c.hline(4, 27, 27, COOL_RD)
+        c.rect(12, 21, 8, 2, COOL_RD)
+        c.vline(28, 18, 27, COOL_RD)
+        outline_all(c)
+        frames.append(c)
+    return stack(frames)
+
+
+METER_W = 96
+TRACK_X0, TRACK_W = 4, 88       # the inner track (keep in sync with fishing.cpp: METER_TRACK_X0 / _W)
+PERFECT_LO, PERFECT_HI = 86, 96     # the perfect zone, in % of the track (fishing.cpp: PERFECT_LO / _HI)
+
+
+def make_meter():
+    """The power meter, 96x16 cut into 3 pieces of 32x16 (left, middle, right). A rounded frame with a track that
+    fades from blue (weak) through green and yellow to orange (strong), and the gold PERFECT zone near the top."""
+    c = Canvas(METER_W, 16)
+    c.rect(1, 2, METER_W - 2, 12, OUTLINE)
+    c.rect(2, 3, METER_W - 4, 10, COOL_W)
+    stops = [MET_B, MET_G, MET_Y, MET_O]
+    for x in range(TRACK_W):
+        p = x * 100 / TRACK_W
+        band = min(3, int(p / 25))
+        col = stops[band]
+        if p % 25 > 20 and band < 3 and x % 2:      # a little dither between the bands
+            col = stops[band + 1]
+        for y in range(5, 11):
+            c.set(TRACK_X0 + x, y, col)
+    lo = TRACK_X0 + round(PERFECT_LO * TRACK_W / 100)
+    hi = TRACK_X0 + round(PERFECT_HI * TRACK_W / 100) - 1
+    for x in range(lo, hi + 1):
+        for y in range(4, 12):
+            c.set(x, y, GOLD if 5 <= y <= 10 else GOLD_D)
+    for x, y in ((lo + 2, 6), (lo + 3, 7), (lo + 5, 6), (lo + 6, 8)):    # glints
+        c.set(x, y, COOL_W)
+    c.vline(lo - 1, 4, 11, OUTLINE)
+    c.vline(hi + 1, 4, 11, OUTLINE)
+    # round the corners
+    for (x, y) in ((1, 2), (METER_W - 2, 2), (1, 13), (METER_W - 2, 13)):
+        c.set(x, y, None)
+    return stack([frame_of_w(c, 32, i) for i in range(3)])
+
+
+def frame_of_w(sheet, fw, i):
+    c = Canvas(fw, sheet.h)
+    for y in range(sheet.h):
+        for x in range(fw):
+            c.set(x, y, sheet.get(i * fw + x, y))
+    return c
+
+
+def make_marker():
+    """The meter's needle, 8x16: a red bar with a white tip."""
+    c = Canvas(8, 16)
+    c.ascii(0, 0, ["..ooo...", ".orrro..", "..oro...", "..oro...", "..oro...", "..oro...", "..oro...",
+                   "..oro...", "..oro...", "..oro...", "..oro...", "..oro...", "..ooo...", ".orrro..",
+                   "..ooo...", "........"], {"o": OUTLINE, "r": COOL_R})
+    c.set(3, 2, COOL_W)
+    return c
+
+
+FISH_KINDS = ["minnow", "perch", "trout", "salmon", "carp", "aurora"]
+
+# ---- shared sprite palettes (15 colours max each)
+PAL_TACKLE = [OUTLINE, WHITE, ROD, ROD_L, CORK, CORK_D, REEL, LINE, BOB_R, rgb("#f8d0d0"), rgb("#f088a0"),
+              rgb("#a8d8f8"), rgb("#68b0e8"), rgb("#f8e858")]
+PAL_FISH_A = [OUTLINE, WHITE, MIN_B, MIN_S, BELLY, PER_B, PER_S, PER_L, PER_F, PER_D, TRO_B, TRO_S, TRO_D, TRO_F]
+PAL_FISH_B = [OUTLINE, WHITE, SAL_B, SAL_S, SAL_L, SAL_F, CARP_B, CARP_S, CARP_L, CARP_F, CARP_D, AUR_C, AUR_V,
+              AUR_M, AUR_W]
+FISH_PALETTE = {"minnow": PAL_FISH_A, "perch": PAL_FISH_A, "trout": PAL_FISH_A,
+                "salmon": PAL_FISH_B, "carp": PAL_FISH_B, "aurora": PAL_FISH_B}
+PAL_KING = [OUTLINE, WHITE, KING_B, KING_S, KING_L, KING_G, KING_GD, KING_F, KING_W, KING_SCALE, KING_SHADOW]
+PAL_NATURE = [OUTLINE, WHITE, ROCK_C, ROCK_LT, ROCK_DK, MOSS, LOG_C, LOG_DK, LOG_LT, CAN_RED, CAN_GREY, LURE_C]
+PAL_HUD = [OUTLINE, WHITE, COOL_R, COOL_RD, COOL_G, MET_B, MET_G, MET_Y, MET_O, GOLD, GOLD_D, WORM, WORM_D,
+           HUD_GREY, TAIL_C]
 
 
 def make_bait():
@@ -1091,71 +1024,6 @@ def make_bait():
     b = Canvas(8, 8)
     b.ascii(0, 0, ["...g....", "...g....", "...g....", "...g....", "g..g....", "g..g....", ".gg....."], {"g": HUD_GREY})
     return stack([a, b])
-
-
-def gauge_zone(r):
-    """Zone of gauge row r (0 .. GAUGE_H - 1)."""
-    py = ZONE_TOP[0] + r * (POND_FLOOR - ZONE_TOP[0]) / GAUGE_H
-    return zone_of(py)
-
-
-def make_gauge():
-    """The depth gauge, 8x32 pieces (4 frames = top to bottom), drawn with each zone's colour."""
-    full = Canvas(8, GAUGE_H)
-    for r in range(GAUGE_H):
-        z = gauge_zone(r)
-        full.hline(2, 5, r, HUD_ZONE[z])
-        full.set(1, r, OUTLINE)
-        full.set(6, r, OUTLINE)
-        if r > 0 and gauge_zone(r - 1) != z:
-            full.hline(2, 5, r, HUD_DARK)
-    full.hline(1, 6, 0, OUTLINE)
-    full.hline(1, 6, GAUGE_H - 1, OUTLINE)
-    return stack([frame_of(full, 32, i) for i in range(4)])
-
-
-def make_gauge_mark():
-    """The hook's place on the depth gauge, 8x8: an arrow pointing right."""
-    c = Canvas(8, 8)
-    c.ascii(0, 0, ["........", ".yy.....", ".yyy....", ".yyyy...", ".yyyy...", ".yyy....", ".yy.....", "........"],
-            {"y": HUD_Y})
-    outline_all(c)
-    return c
-
-
-def make_dots():
-    """Fish left in a zone, 8x16: frame n shows n dots (0..3) stacked down the middle."""
-    frames = []
-    for n in range(4):
-        c = Canvas(8, 16)
-        for i in range(n):
-            c.rect(3, 2 + i * 5, 2, 2, HUD_Y)
-            c.set(4, 3 + i * 5, HUD_YD)
-        outline_all(c)
-        frames.append(c)
-    return stack(frames)
-
-
-FISH_KINDS = ["minnow", "perch", "trout", "salmon", "carp", "boot"]
-
-# ---- shared sprite palettes (15 colours max each)
-PAL_TACKLE = [OUTLINE, WHITE, ROD, ROD_L, CORK, CORK_D, REEL, LINE, BOB_R, rgb("#f8d0d0"), rgb("#f088a0"),
-              rgb("#a8d8f8"), rgb("#68b0e8"), rgb("#f8e858")]
-PAL_GAUGE = [OUTLINE, WHITE, rgb("#384868"), rgb("#283450"), rgb("#48c048"), rgb("#a8d838"), rgb("#f8d030"),
-             rgb("#f89030"), rgb("#e83838"), BAR_IN, BAR_IN_D, BAR_FR, rgb("#30a040"), rgb("#88e888")]
-PAL_FISH_A = [OUTLINE, WHITE, rgb("#5878a8"), rgb("#a8c8e0"), rgb("#304878"), rgb("#88a8c8"), rgb("#708848"),
-              rgb("#e88890"), rgb("#f0f0e0"), rgb("#a8a868"), rgb("#304828"), rgb("#f07890"), rgb("#f8d8d8"),
-              rgb("#c05070"), rgb("#f8a8b8")]
-PAL_FISH_B = [OUTLINE, WHITE, rgb("#68a030"), rgb("#c8d040"), rgb("#f0f0b0"), rgb("#f07830"), rgb("#406820"),
-              rgb("#e89820"), rgb("#f8c830"), rgb("#986038"), rgb("#684028"), rgb("#403030")]
-FISH_PALETTE = {"minnow": PAL_FISH_A, "trout": PAL_FISH_A, "salmon": PAL_FISH_A,
-                "perch": PAL_FISH_B, "carp": PAL_FISH_B, "boot": PAL_FISH_B}
-
-
-PAL_NATURE = [OUTLINE, WHITE, ROCK_C, ROCK_LT, ROCK_DK, MOSS, REED_C, REED_DK, CATTAIL, LOG_C, LOG_DK, LOG_LT,
-              CAN_RED, CAN_GREY, LURE_C]
-PAL_LEGEND = [OUTLINE, WHITE, LEG_S, LEG_SD, LEG_I, LEG_ID, LEG_B, LEG_G, LEG_GD]
-PAL_HUD = [OUTLINE, WHITE] + HUD_ZONE + [HUD_Y, HUD_YD, HUD_GREY, HUD_DARK, rgb("#f088a0"), rgb("#c05070")]
 
 
 # =============================================================================== preview helpers
@@ -1203,6 +1071,8 @@ def main():
           f"{len(bg.colors())} colours in total")
     if worst > 15:
         sys.exit("a background tile has more than 15 colours")
+    if tiles > 1024:
+        sys.exit("the background needs more than 1024 tiles")
     bg.save_bmp(os.path.join(OUT, "fishing_bg.bmp"), bpp=8)
     write_json(os.path.join(OUT, "fishing_bg.json"),
                '{\n    "type": "regular_bg",\n    "bpp_mode": "bpp_4_auto"\n}')
@@ -1216,73 +1086,75 @@ def main():
         "fishing_splash": (make_splash(), 16, PAL_TACKLE),
         "fishing_sparkle": (make_sparkle(), 8, PAL_TACKLE),
         "fishing_bubble": (make_bubble(), 8, PAL_TACKLE),
-        "fishing_bar": (make_bar(), 16, PAL_GAUGE),
-        "fishing_zone": (make_zone(), 16, PAL_GAUGE),
-        "fishing_marker": (make_marker(), 16, PAL_GAUGE),
+        "fishing_smoke": (make_smoke(), 16, PAL_TACKLE),
     }
     for kind in FISH_KINDS:
         sprites["fishing_" + kind] = (stack([make_fish(kind, 0), make_fish(kind, 1)]), 16, FISH_PALETTE[kind])
-    sprites["fishing_ice"] = (stack([make_ice_chunk(0), make_ice_chunk(1)]), 16, PAL_TACKLE)
-    sprites["fishing_bucket"] = (make_bucket_fill(), 16, PAL_FISH_A)
-    sprites["fishing_smoke"] = (make_smoke(), 16, PAL_TACKLE)
+    sprites["fishing_king"] = (stack([make_king(0), make_king(1), make_king_shadow()]), 32, PAL_KING)
     sprites["fishing_rock"] = (stack([make_rock(0), make_rock(1)]), 32, PAL_NATURE)
-    sprites["fishing_reed"] = (make_reed(), 64, PAL_NATURE)
     sprites["fishing_log"] = (make_log(), 16, PAL_NATURE)
-    sprites["fishing_can"] = (make_can(), 16, PAL_NATURE)
     sprites["fishing_net"] = (stack([make_net(0), make_net(1)]), 16, PAL_NATURE)
     sprites["fishing_tangle"] = (stack([make_tangle(0), make_tangle(1)]), 16, PAL_NATURE)
-    sprites["fishing_legend"] = (stack([make_legend(0), make_legend(1)]), 32, PAL_LEGEND)
     sprites["fishing_bait"] = (make_bait(), 8, PAL_HUD)
-    sprites["fishing_gauge"] = (make_gauge(), 32, PAL_HUD)
-    sprites["fishing_gauge_mark"] = (make_gauge_mark(), 8, PAL_HUD)
-    sprites["fishing_dots"] = (make_dots(), 16, PAL_HUD)
+    sprites["fishing_cooler"] = (make_cooler(), 32, PAL_HUD)
+    sprites["fishing_meter"] = (make_meter(), 16, PAL_HUD)
+    sprites["fishing_marker"] = (make_marker(), 16, PAL_HUD)
+
+    # Art from the old depth game that this one no longer uses.
+    for old in ("bar", "zone", "gauge", "gauge_mark", "dots", "bucket", "ice", "reed", "can", "boot", "legend",
+                "minnow_old"):
+        for ext in (".bmp", ".json"):
+            path = os.path.join(OUT, "fishing_" + old + ext)
+            if os.path.exists(path):
+                os.remove(path)
+
     for name, (canvas, fh, pal) in sprites.items():
         save_sprite(name, canvas, fh, pal)
     sprites = {k: (v[0], v[1]) for k, v in sprites.items()}
-    print("fish mouths (x):", FISH_MOUTH)
+    print("fish size (mouth x, tail x from the centre):", FISH_SIZE)
     print(f"Wrote {1 + len(sprites)} images to {os.path.normpath(OUT)}")
 
     if preview_dir:
         os.makedirs(preview_dir, exist_ok=True)
-        # The whole pond, shrunk: the surface and the 5 zones with a few hazards, at 1x.
         pond = Canvas(240, BG_H)
         pond.blit(bg, 0, 0)
         chr_sheet = load_bmp(os.path.join(ROOT, "graphics", "characters", "chr_charly.bmp"))
         pond.blit(frame_of(chr_sheet, 32, 10), STOOL_X, ICE_TOP - 36)
         pond.blit(frame_of(sprites["fishing_rod"][0], 32, 0), STOOL_X + 8, ICE_TOP - 38)
-        for name, fh, fr, x, y in (("fishing_ice", 16, 0, 140, 90), ("fishing_minnow", 16, 0, 90, 180),
-                                   ("fishing_can", 16, 0, 170, 230), ("fishing_reed", 64, 0, 60, 320),
-                                   ("fishing_reed", 64, 1, 150, 380), ("fishing_log", 16, 0, 100, 420),
-                                   ("fishing_perch", 16, 0, 40, 300), ("fishing_rock", 32, 0, 80, 500),
-                                   ("fishing_rock", 32, 1, 160, 580), ("fishing_tangle", 16, 0, 120, 540),
-                                   ("fishing_trout", 16, 0, 40, 620), ("fishing_log", 16, 0, 70, 700),
-                                   ("fishing_net", 16, 0, 150, 760), ("fishing_salmon", 16, 0, 60, 800),
-                                   ("fishing_boot", 16, 0, 180, 720), ("fishing_net", 16, 1, 150, 880),
-                                   ("fishing_carp", 16, 0, 60, 920), ("fishing_legend", 32, 0, 100, 962)):
-            pond.blit(frame_of(sprites[name][0], fh, fr), x, y)
-        for i in range(4):
-            pond.blit(frame_of(sprites["fishing_gauge"][0], 32, i), 228, 8 + i * 32)
-        save_png(os.path.join(preview_dir, "fishing_pond.png"), pond, scale=1)
-        for i, top in enumerate((0, 260, 450, 640, 864)):
+        y = 120
+        for kind in FISH_KINDS:
+            pond.blit(frame_of(sprites["fishing_" + kind][0], 16, 0), 40 + (y * 7) % 120, y)
+            y += 50
+        pond.blit(frame_of(sprites["fishing_king"][0], 32, 0), 120, 440)
+        pond.blit(frame_of(sprites["fishing_king"][0], 32, 2), 30, 400)
+        pond.blit(frame_of(sprites["fishing_log"][0], 16, 0), 150, 210)
+        pond.blit(frame_of(sprites["fishing_rock"][0], 32, 0), 196, 300)
+        pond.blit(frame_of(sprites["fishing_net"][0], 16, 0), 80, 340)
+        for i in range(3):
+            pond.blit(frame_of(sprites["fishing_meter"][0], 16, i), 72 + i * 32, 4)
+        pond.blit(frame_of(sprites["fishing_cooler"][0], 32, 2), 206, 0)
+        save_png(os.path.join(preview_dir, "fishing_pond.png"), pond, scale=2)
+        for i, top in enumerate((0, 176, 352)):
             view = Canvas(240, 160)
-            for y in range(160):
+            for yy in range(160):
                 for x in range(240):
-                    view.set(x, y, pond.get(x, top + y))
+                    view.set(x, yy, pond.get(x, top + yy))
             save_png(os.path.join(preview_dir, "fishing_view%d.png" % i), view, scale=3)
-        # Sprite sheet overview
-        sheet = Canvas(400, 140)
-        x = 2
-        for name, (canvas, fh) in sprites.items():
-            if x + canvas.w > 398:
-                break
-            sheet.blit(canvas, x, 2) if canvas.h <= 136 else sheet.blit(frame_of(canvas, fh, 0), x, 2)
-            x += canvas.w + 4
-        save_png(os.path.join(preview_dir, "fishing_sprites.png"), sheet, scale=3)
         fish = Canvas(32 * 2 + 6, 18 * len(FISH_KINDS))
         for i, kind in enumerate(FISH_KINDS):
             for p in (0, 1):
                 fish.blit(frame_of(sprites["fishing_" + kind][0], 16, p), p * 36, i * 18)
-        save_png(os.path.join(preview_dir, "fishing_fish.png"), fish, scale=6, background=WATER[1])
+        save_png(os.path.join(preview_dir, "fishing_fish.png"), fish, scale=6, background=DEPTH_STOPS[3][1])
+        king = Canvas(64 * 3 + 8, 32)
+        for p in range(3):
+            king.blit(frame_of(sprites["fishing_king"][0], 32, p), p * 68, 0)
+        save_png(os.path.join(preview_dir, "fishing_king.png"), king, scale=5, background=DEPTH_STOPS[5][1])
+        hud = Canvas(32 * 4 + 12, 50)
+        for p in range(4):
+            hud.blit(frame_of(sprites["fishing_cooler"][0], 32, p), p * 34, 0)
+        for i in range(3):
+            hud.blit(frame_of(sprites["fishing_meter"][0], 16, i), i * 32, 34)
+        save_png(os.path.join(preview_dir, "fishing_hud.png"), hud, scale=5, background=rgb("#c8e8f8"))
 
 
 if __name__ == "__main__":
