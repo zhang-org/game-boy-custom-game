@@ -37,7 +37,7 @@ namespace sb::horse
             { 0, "Too low", "pole down" }, { 0, "Too high", "fine!" },
         };
         constexpr sb::controls_label PAUSE_LABELS[] = {
-            { sb::KEY_START, "Start", "Pause" }, { 0, "", "How to play" },
+            { sb::KEY_START, "Start", "Pause" }, { 0, "", "Change level" }, { 0, "", "How to play" },
         };
         constexpr sb::controls_label XC_JUMP_LABELS[] = {
             { sb::KEY_A, "Tap A", "log" }, { sb::KEY_A, "Hold A", "tall fence" },

@@ -782,6 +782,7 @@ namespace sb
         SB_SCENE(devlog::game_scene_name(game_id));
         set_controls_pages(pages, &animation, game_id);
         reset_card_mode();      // a new run of the game starts in its main mode (mode_menu() comes after this)
+        reset_pause_change_level();     // and with no "Change level" in the pause menu until its chooser starts a round
 
         if(howto_seen(game_id))
         {
@@ -813,6 +814,7 @@ namespace sb
         if(! animation)
         {
             reset_card_mode();
+            reset_pause_change_level();     // the game is ending (sb_ui.h)
         }
     }
 

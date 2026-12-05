@@ -16,6 +16,7 @@
 #include "bn_regular_bg_items_title_frame.h"
 #include "bn_regular_bg_items_title_logo.h"
 #include "bn_regular_bg_items_title_scene.h"
+#include "bn_sprite_items_select_frame.h"
 #include "bn_sprite_items_title_camera.h"
 #include "bn_sprite_items_world_ornaments.h"
 #include "bn_sprite_palette_items_font_pal_yellow.h"
@@ -588,12 +589,18 @@ namespace sb
             int tx = (cell_x(i) + 120) / 8 - 3 + 1;
             int ty = (cell_y(i) + 80) / 8 - 3;
             panel(tx - 1, ty - 1, 6, 6);
-            bn::sprite_ptr sprite = character_sprite(i).create_sprite(cell_x(i), cell_y(i) - 2, FRAME_DOWN);
+            // Inside the box, a little below its middle (the arrow hangs from the top border above the head).
+            bn::sprite_ptr sprite = character_sprite(i).create_sprite(cell_x(i), cell_y(i) - 8, FRAME_DOWN);
             sprite.set_bg_priority(0);
             sprites.push_back(sprite);
         }
 
-        label title, name, hint, arrow;
+        // The chosen box: a red border with the arrow hanging from the middle of its top edge (one sprite, see
+        // save_select_frame() in tools/art/make_ui.py). It sits still; the box's centre is 10 px above cell_y.
+        bn::sprite_ptr highlight = bn::sprite_items::select_frame.create_sprite(0, 0);
+        highlight.set_bg_priority(0);
+
+        label title, name, hint;
         title.set(0, -68, "Who's playing?", text_color::WHITE, align::CENTER);
         hint.set(0, 70, from_map ? "A: Choose   B: Back" : "A: Choose", text_color::WHITE, align::CENTER);
 
@@ -611,8 +618,7 @@ namespace sb
                 name.set(0, 50, text, text_color::YELLOW, align::CENTER);
             }
 
-            // Inside the box, just under its top border, above the head.
-            arrow.set(cell_x(selected), cell_y(selected) - 23 + ((t / 10) % 2), "_", text_color::RED, align::CENTER);
+            highlight.set_position(cell_x(selected), cell_y(selected) - 10);
 
             for(int i = 0; i < character_count; ++i)
             {

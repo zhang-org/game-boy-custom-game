@@ -2845,7 +2845,7 @@ namespace
         { 0, "Gate", "+20" }, { 0, "Gold gate", "+100" }, { 0, "Jump", "+50" },
     };
     constexpr sb::controls_label PAUSE_LABELS[] = {
-        { sb::KEY_START, "Start", "Pause" }, { 0, "", "How to play" },
+        { sb::KEY_START, "Start", "Pause" }, { 0, "", "Change level" }, { 0, "", "How to play" },
     };
     constexpr sb::controls_page CONTROLS_PAGES[] = {
         { "Steer", STEER_LABELS, "Every 10th gate is gold.", sb::KEY_DPAD },
@@ -3836,6 +3836,14 @@ void sb::sled_run()
                     else
                     {
                         log_run("level quit", game, g_level_choice);    // nothing is kept
+                    }
+
+                    if(change_level_chosen())
+                    {
+                        // Start > Change level (sb_ui.h): back to the top of the hill and the mode menu.
+                        game.hide_hud();
+                        game.reset_level(g_level_choice);
+                        continue;
                     }
 
                     break;
