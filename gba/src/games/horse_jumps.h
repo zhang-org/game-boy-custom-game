@@ -4,7 +4,7 @@
 //   small fence (red, blue)    tap A. Too low knocks the pole; too high is fine.
 //   tall fence (blue, red)     hold A. The same.
 //   wall                       hold A (the tallest). The same.
-//   garland                    hangs over the track at a rider's head height: hold Down to duck under it. Sitting
+//   garland                    hangs over the track at a rider's head height: hold B to duck under it. Sitting
 //                              up (or jumping) under it pulls it down.
 //   low ring                   a wreath hung low on a ribbon: jump through it with a tap. Too low or too high
 //   high ring                  (hold A for a low ring) knocks it down. A high ring needs a hold.

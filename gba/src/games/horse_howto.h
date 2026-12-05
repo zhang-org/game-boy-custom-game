@@ -58,7 +58,8 @@ namespace sb::horse
         bool _open = false;
 
         bn::optional<bn::sprite_affine_mat_ptr> _mat;
-        bn::optional<bn::sprite_ptr> _horse, _rider, _extra;   // _extra: the takeoff pin
+        bn::optional<bn::sprite_ptr> _horse, _extra;   // _extra: the takeoff pin
+        bn::optional<rider> _rider;
         bn::vector<prop, 6> _props;
         bn::vector<bn::sprite_ptr, 3> _shoes;
         bn::vector<jump_plan, 3> _plans;
@@ -70,7 +71,7 @@ namespace sb::horse
         bn::fixed _d, _speed, _h, _vy, _anim;
         bool _air = false;
         bool _holding = false;
-        bool _duck = false;     // the rider is ducking (Down held)
+        bool _duck = false;     // the rider is ducking (B held)
         int _hold_t = 0;
         int _held = -1;         // frames A has been held for the planned jump (-1: not now)
         int _hold_for = 0;

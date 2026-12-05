@@ -30,7 +30,7 @@ namespace sb::horse
             { obstacle_group::TALL, 6, 25, 0, HOLD, "Tall fence: hold A", "tall" },
             { obstacle_group::TALL, 6, 25, 0, HOLD, "Tall fence: hold A", "tall" },
             { obstacle_group::TALL, 9, 29, 0, HOLD, "Tall fence: hold A", "wall" },      // the wall: a bit wider
-            { obstacle_group::DUCK, 8, 0, 0, 0, "Garland: hold Down", "garland" },
+            { obstacle_group::DUCK, 8, 0, 0, 0, "Garland: hold B", "garland" },
             { obstacle_group::RING_LOW, 7, RING_LOW_MIN, RING_LOW_MAX, TAP, "Low ring: tap A", "lowring" },
             { obstacle_group::RING_HIGH, 7, RING_HIGH_MIN, RING_HIGH_MAX, HOLD, "High ring: hold A", "highring" },
         };
@@ -63,7 +63,7 @@ namespace sb::horse
         switch(obstacle_info(kind).group)
         {
         case obstacle_group::DUCK:
-            return why == miss::TOO_HIGH ? "Don't jump: duck!" : "Duck! Hold Down";
+            return why == miss::TOO_HIGH ? "Don't jump: duck!" : "Duck! Hold B";
         case obstacle_group::RING_LOW:
         case obstacle_group::RING_HIGH:
             return why == miss::TOO_HIGH ? "Too high! Missed the ring" : "Too low! Missed the ring";

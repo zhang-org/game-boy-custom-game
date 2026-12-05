@@ -15,7 +15,7 @@ namespace sb::horse
 {
     // A round over a course of fences (decisions 0025 and 0032). The horse gallops on its own: tap A for a small
     // fence, hold A for a tall one. A jump that's too small knocks a pole down; a jump that's too big is fine. Rings
-    // must be jumped through at the right height (low: tap, high: hold), and garlands ducked under (hold Down). The
+    // must be jumped through at the right height (low: tap, high: hold), and garlands ducked under (hold B). The
     // HUD counts what's knocked ("Knocked: 2"); fewest is best. Easy, Medium and Hard (Bronze, Silver, Gold) are
     // three courses: each one faster, with more tall fences, rings and garlands. Only Easy has the helpers: the
     // "Small fence: tap A" line at the top and the takeoff pin on the ground.

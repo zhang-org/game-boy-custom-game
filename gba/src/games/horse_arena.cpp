@@ -8,7 +8,7 @@
 // A jump that's too small (or too early, or too late) knocks a pole down: the pole falls and "Knocked" counts it.
 // A jump that's too big is always fine. No fence numbers, no doubles, no refusals, no time, no faults.
 // After Preview 4 Adam asked for "a few more simple things" (decision 0032), so a course also has:
-//   * garland       hangs over the track: hold Down to duck under it.
+//   * garland       hangs over the track: hold B to duck under it.
 //   * low ring      a wreath on a ribbon: jump through it with a tap (a hold goes over the top).
 //   * high ring     the same, higher: hold A.
 // A miss knocks them down too, and "Knocked" counts them the same. The obstacles live in horse_jumps.cpp.
@@ -287,7 +287,7 @@ namespace sb::horse
 #else
         pressed = bn::keypad::a_pressed();
         held = bn::keypad::a_held();
-        duck = bn::keypad::down_held();
+        duck = bn::keypad::b_held();
 #endif
 
         _ride.step(pressed, held, duck);
@@ -402,7 +402,7 @@ namespace sb::horse
         // (in frames) and the hold (in frames) can be, at random for each obstacle. The average one misreads 10 % of
         // them (it does what another kind wants: another hold, or a duck), the weak one 30 %, and it tends to let go
         // too soon. A garland: it ducks from about 8 frames before it's under it to about 8 frames after, give or take
-        // its timing (decision 0032: people hold Down early).
+        // its timing (decision 0032: people hold the duck early).
         if(_auto_held >= 0)
         {
             held = _auto_held < _auto_hold;

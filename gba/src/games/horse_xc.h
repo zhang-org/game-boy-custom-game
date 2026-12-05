@@ -14,7 +14,7 @@ namespace sb::horse
 {
     // One cross-country ride that never ends, over the arena's own obstacles (decisions 0025 and 0032): small
     // fences need a tap of A, tall ones a hold (too small knocks it, too big is fine), rings a tap (low) or a hold
-    // (high) at the right height, garlands a duck (hold Down). It gets harder as you go (more tall fences, walls,
+    // (high) at the right height, garlands a duck (hold B). It gets harder as you go (more tall fences, walls,
     // high rings and garlands, closer together, sometimes two in a row), and the horse gallops a little faster
     // every stage. No hints and no takeoff marker, ever: you read each fence yourself (Adam's
     // playtest). Knock 3 and you're out. Score = obstacles cleared without a knock, plus a bonus for jumps in a row

@@ -12,15 +12,18 @@ Since 0025, holding A at every fence always worked (a jump that's too big is fin
 |---|---|---|
 | Small fence (red, blue) | tap A | too low (unchanged) |
 | Tall fence (blue, red), wall | hold A | too low (unchanged) |
-| **Garland**: a green garland with baubles strung between two tall white posts, at a sitting rider's head height (its lowest point 38-41 px up) | **hold Down** to duck (the rider lies forward on the horse's neck, 11 px lower) until you're past it | the rider is sitting up, or jumping, within 8 px of its middle |
+| **Garland**: a green garland with baubles strung between two tall white posts, at a sitting rider's head height (its lowest point 38-41 px up) | **hold B** to duck (the rider stays in the saddle and folds forward over the horse's neck) until you're past it | the rider is sitting up, or jumping, within 8 px of its middle |
 | **Low ring**: a big wreath hung on a long red ribbon, its middle 40 px up | **tap A** and jump through it | the hooves are below 8 px or above 27 px as the horse's middle passes the ring's middle |
 | **High ring**: the same wreath, 58 px up | **hold A** | hooves below 26 px or above 42 px |
 
 - A tap tops out at ~21 px and a full hold at ~35, so a low ring wants a tap (a full hold goes over the top unless it's badly timed) and a high ring wants a hold (a tap can't reach it).
-- No takeoff while ducking (so you can't just hold Down all the time). An A pressed while ducking is dropped, so letting go of Down never sets off a late jump (review of PR #107; it used to still jump up to 8 frames later).
+- Duck is the **B button** (Adam's playtest of PR #107: it was Down on the d-pad). B does nothing else while riding: A jumps, Start pauses, and B only means Back in menus and on the how-to pages.
+- No takeoff while ducking (so you can't just hold B all the time). An A pressed while ducking is dropped, so letting go of B never sets off a late jump (review of PR #107; it used to still jump up to 8 frames later).
+- The crouch (Adam's playtest: the old duck slid the whole rider 11 px down, so they looked like they were getting off the saddle). The rider now stays seated: the legs (the bottom 8 rows of the character's own sitting frame) stay on the saddle, and the head and body (the 24 rows above) turn forward 75 degrees about the waist, so the rider lies along the horse's neck, head down, and the whole rider sinks 3 px into the saddle (`rider` in `horse_ride.cpp`, `CROUCH_ANGLE` / `CROUCH_DROP` in `horse_ride.h`). It is made from the character's own frame at run time, so it works for every character and any later redraw (hats and long hair too) without new art, and the how-to page uses the same code at 3/4 size.
+- Clearance: the garland is unchanged (lowest point 41 px up at its middle). Sitting up, heads reach ~44-45 px (Cheng's hat ~50), so they hit it; crouched, the top of the head is ~33 px up and Cheng's hat tip ~38-39, so everyone passes under with a few px to spare (checked by eye with Adam, Cheng, Lillian, Alyssa, Ella, and Cheng, Billy, Ella and Bo from the sprites redraw branch).
 - The ring's near half draws in front of the rider and its far half behind, so horse and rider go through it. A knocked ring's ribbon snaps and the wreath drops to the ground. A knocked garland falls off its near post.
-- Every miss counts the same as a pole: "Knocked" in the arena, one of the 3 horseshoes in Cross-country. The banner says what happened: "Pole down!", "Brick down!" (the wall), "Too high! Missed the ring", "Too low! Missed the ring", "Duck! Hold Down", "Don't jump: duck!".
-- Easy keeps its helpers for the new ones: the hint line ("Low ring: tap A", "High ring: hold A", "Garland: hold Down") and the takeoff pin (rings get one, garlands don't).
+- Every miss counts the same as a pole: "Knocked" in the arena, one of the 3 horseshoes in Cross-country. The banner says what happened: "Pole down!", "Brick down!" (the wall), "Too high! Missed the ring", "Too low! Missed the ring", "Duck! Hold B", "Don't jump: duck!".
+- Easy keeps its helpers for the new ones: the hint line ("Low ring: tap A", "High ring: hold A", "Garland: hold B") and the takeoff pin (rings get one, garlands don't).
 
 ## The levels (`horse_arena.cpp`)
 | Level | Obstacles | Mix | Gallop | Gap (middle to middle) |
@@ -56,7 +59,7 @@ Cross-country, 300 000 frames: average bot median score 104 (was 154; mean 138, 
 |---|---|---|---|
 | Jump | `Tap A  small fence` / `Hold A  tall fence` | "Jump higher over the tall fences!" | as before |
 | Rings | `Tap A  low ring` / `Hold A  high ring` | "Jump through the middle!" | a tap through a low ring, a hold through a high one |
-| Duck | `Down  duck` / `under garlands` (d-pad lit) | "Hold Down until you're past it." | the rider ducks under a garland |
+| Duck | `Hold B  duck` / `under garlands` (B lit) | "Hold B until you're past it." | the rider crouches under a garland (B lights up while held) |
 | Knocked | `Too low  knocked` / `Too high  fine, but` / `rings: knocked` | "Knock as few as you can." | in turn: a tap at a tall fence ("Too low!"), a hold over a small one ("Fine!"), a hold at a low ring ("Too high!", the wreath drops) |
 | Pause | unchanged | unchanged | unchanged |
 
@@ -70,7 +73,7 @@ Cross-country: Jump, Rings, Duck (the same pages), then Knocks (`3  knocked: out
 `HORSE_AUTOPILOT=1|2|3` now ducks too; `HORSE_XC_ONLY=<kind>` takes `horse_jumps.h`'s kinds (5 garland, 6 low ring, 7 high ring). The dev ROM logs `EV horse knock <n>-<kind> low|high|noduck ...`, `EV horse xc knock ...` and `SHOT horse_knock`.
 
 ## Map line (for the map team)
-Alyssa's map line (`world_map.cpp` line 91, "Tap A, hold A for big fences!") still only talks about fences. This PR leaves `world_map.cpp` alone (the map team owns it). Suggested second line: `"Jump rings, duck garlands!"` (26 characters, shorter than the current one).
+Alyssa's map line (`world_map.cpp` line 91, "Tap A, hold A for big fences!") still only talks about fences. This PR leaves `world_map.cpp` alone (the map team owns it). Suggested second line: `"Jump rings, hold B to duck!"` (27 characters, shorter than the current one).
 
 ## Changing it
 Add a new decision file. A new obstacle: add it to `obstacle_kind` and `TYPES` in `horse_jumps.*` (and to `FENCE_ELEMENTS` in `make_horse.py` if it's a fence-sheet element, in the same order), then to the courses, the Cross-country `WEIGHTS`, a how-to page and the bots.

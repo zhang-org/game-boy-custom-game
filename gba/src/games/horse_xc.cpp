@@ -2,7 +2,7 @@
 //
 // The same obstacles as the arena (horse_jumps.cpp), so Cross-country asks nothing Easy, Medium and Hard didn't
 // teach (Adam after Preview 4: "the endless should have the same obstacles as the easy medium hard"):
-//   * small fence      tap A.               * garland      hold Down to duck under it.
+//   * small fence      tap A.               * garland      hold B to duck under it.
 //   * tall fence, wall hold A.               * low ring     jump through it: tap A.
 //                                            * high ring    jump through it: hold A.
 // A jump that's too small (or too early, or too late) knocks a fence; a jump that's too big is fine over a fence but
@@ -252,7 +252,7 @@ namespace sb::horse
 #else
         pressed = bn::keypad::a_pressed();
         held = bn::keypad::a_held();
-        duck = bn::keypad::down_held();
+        duck = bn::keypad::b_held();
 #endif
 
         _ride.step(pressed, held, duck);

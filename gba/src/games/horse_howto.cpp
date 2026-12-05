@@ -39,7 +39,7 @@ namespace sb::horse
             { sb::KEY_A, "Tap A", "low ring" }, { sb::KEY_A, "Hold A", "high ring" },
         };
         constexpr sb::controls_label DUCK_LABELS[] = {
-            { sb::KEY_DPAD, "Down", "duck" }, { 0, "", "under garlands" },
+            { sb::KEY_B, "Hold B", "duck" }, { 0, "", "under garlands" },
         };
         constexpr sb::controls_label KNOCK_LABELS[] = {
             { 0, "Too low", "knocked" }, { 0, "Too high", "fine, but" }, { 0, "", "rings: knocked" },
@@ -54,7 +54,7 @@ namespace sb::horse
         constexpr sb::controls_page COURSE_PAGES[] = {
             { "Jump", JUMP_LABELS, "Jump higher over the tall fences!", sb::KEY_A },
             { "Rings", RING_LABELS, "Jump through the middle!", sb::KEY_A },
-            { "Duck", DUCK_LABELS, "Hold Down until you're past it.", sb::KEY_DPAD },
+            { "Duck", DUCK_LABELS, "Hold B until you're past it.", sb::KEY_B },
             { "Knocked", KNOCK_LABELS, "Knock as few as you can.", sb::KEY_A },
             { "Pause", PAUSE_LABELS, "Easy: a pin shows where to jump.", sb::KEY_START },
         };
@@ -62,7 +62,7 @@ namespace sb::horse
         constexpr sb::controls_page CROSS_COUNTRY_PAGES[] = {
             { "Jump", JUMP_LABELS, "Jump higher over the tall fences!", sb::KEY_A },
             { "Rings", RING_LABELS, "Jump through the middle!", sb::KEY_A },
-            { "Duck", DUCK_LABELS, "Hold Down until you're past it.", sb::KEY_DPAD },
+            { "Duck", DUCK_LABELS, "Hold B until you're past it.", sb::KEY_B },
             { "Knocks", OUT_LABELS, "Jumps in a row score more.", sb::KEY_START },
         };
 
@@ -147,10 +147,7 @@ namespace sb::horse
         _horse->set_bg_priority(2);
         _horse->set_z_order(Z_HORSE);
         _horse->set_affine_mat(*_mat);
-        _rider = sb::character_sprite(sb::player_character()).create_sprite(0, 0, sb::FRAME_SIDE_SIT);
-        _rider->set_bg_priority(2);
-        _rider->set_z_order(Z_RIDER);
-        _rider->set_affine_mat(*_mat);
+        _rider.emplace(2, Z_RIDER, SCALE);
         _act = -1;
         _loop = -1;
     }
@@ -453,10 +450,7 @@ namespace sb::horse
         bn::fixed horse_ly = ground_ly - (15 + _h) * SCALE;
         _horse->set_tiles(bn::sprite_items::horse_horse.tiles_item(), _frame);
         _horse->set_position(bx(HORSE_LX), by(horse_ly));
-        int duck_dx = _duck ? DUCK_DX : 0;
-        int duck_dy = _duck ? DUCK_DY : 0;
-        _rider->set_position(bx(HORSE_LX + (RIDER_DX + duck_dx) * SCALE),
-                             by(horse_ly + (RIDER_DY + FRAME_BOB[_frame] + duck_dy) * SCALE));
+        _rider->place(bx(HORSE_LX + RIDER_DX * SCALE), by(horse_ly + (RIDER_DY + FRAME_BOB[_frame]) * SCALE), _duck);
 
         for(prop& p : _props)
         {
@@ -513,7 +507,7 @@ namespace sb::horse
         return state;
     }
 
-    // Duck: Down (the d-pad lights up) from just before the garland until the rider is past it.
+    // Duck: B (lit) from just before the garland until the rider is past it.
     sb::controls_state howto::act_duck(int t)
     {
         constexpr int PERIOD = 150;
@@ -531,7 +525,7 @@ namespace sb::horse
 
         if(_duck)
         {
-            state.pressed |= sb::KEY_DPAD;
+            state.pressed |= sb::KEY_B;
         }
 
         drive(state);
