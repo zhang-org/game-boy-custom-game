@@ -822,7 +822,7 @@ namespace sb
 
             for(int level = 0; level <= top_level; ++level)
             {
-                submit_extra(record_slot::PINGPONG_FIRST + level, 100000 + (99 - 20) * 100 + 22, 9);  // 22-20
+                submit_extra(record_slot::PINGPONG_FIRST + level, win_tally_max, 9);   // "255 wins"
                 submit_extra(record_slot::SLED_FIRST + level, 1000000 - 99999, 4);    // Sled Dash 999.9s, Cherry
                 submit_extra(record_slot::CATCH_FIRST + level, 99999, 9);             // Gift Tower
                 submit_extra(record_slot::HORSE_FIRST + level, 1000000 - 9999, 9);    // Show Jumping Clear 99.9s

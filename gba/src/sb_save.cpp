@@ -461,37 +461,16 @@ namespace sb
             return sb::game(game).best_text(compact);
         }
 
-        const char* by = compact ? "  " : " by ";
-
-        bn::string<40> text;
-
         if(game == GAME_PINGPONG)
         {
-            // The hardest difficulty with a record (a win beats any loss).
-            int best_slot = -1;
-
-            for(int slot = record_slot::PINGPONG_FIRST; slot < record_slot::PINGPONG_FIRST + 3; ++slot)
+            // The hardest difficulty with a record: the most wins there, and who (decision 0017), "Hard 12 wins by
+            // Ella".
+            for(int level = 0; level < 3; ++level)
             {
-                int value = extra_score(slot);
-
-                if(value > 0 && (best_slot < 0 || pingpong_result_won(value) ||
-                                 ! pingpong_result_won(extra_score(best_slot))))
-                {
-                    best_slot = slot;
-                }
+                g_pingpong_names[level] = pingpong_level_name(level);
             }
 
-            if(best_slot >= 0)
-            {
-                int level = best_slot - record_slot::PINGPONG_FIRST;
-                text.append(compact && level == 1 ? "Med" : pingpong_level_name(level));
-                text.append(" ");
-                text.append(pingpong_result_text(extra_score(best_slot)));
-                text.append(by);
-                text.append(extra_name(best_slot));
-            }
-
-            return text;
+            return level_record_text(record_slot::PINGPONG_FIRST, 3, g_pingpong_names, pingpong_value_text, compact);
         }
 
         return score_record_text(game, compact);

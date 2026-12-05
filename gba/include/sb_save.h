@@ -106,7 +106,7 @@ namespace sb
     void save_reset_all();
 
     // The best record of a game as text for the map, intro and high score screens, e.g. "1234 by Adam"
-    // (Ping Pong: "Hard 5-2 by Adam"). Empty if nobody has a record yet. `compact` drops the "by" and
+    // (Ping Pong: "Hard 12 wins by Adam"). Empty if nobody has a record yet. `compact` drops the "by" and
     // shortens words, for the high score list.
     bn::string<40> best_record_text(int game, bool compact = false);
 
@@ -128,7 +128,7 @@ namespace sb
         int first_slot = 0;
         int levels = 0;
         const char* const* names = nullptr;                 // "Easy", "Medium", "Hard"
-        bn::string<16> (*value_text)(int value) = nullptr;  // the game's own formatting ("41.3s", "5-2")
+        bn::string<16> (*value_text)(int value) = nullptr;  // the game's own formatting ("41.3s", "12 wins")
     };
 
     level_records game_level_records(int game);
