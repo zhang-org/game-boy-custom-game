@@ -1,5 +1,6 @@
 // Ice Fishing: a chill 3-cast game (stage 3 rebuild, docs/decisions/0019-ice-fishing-casts.md; stage 4 polish,
-// docs/decisions/0029-king-of-the-pond-polish.md).
+// docs/decisions/0029-king-of-the-pond-polish.md; round 5, the Ice Shark and deeper casts,
+// docs/decisions/0033-ice-fishing-shark.md).
 //
 // One run is 3 casts. One mode, no levels: the ornaments go by score (sb_progress.cpp GOALS, kind SCORE, reported
 // with level 0). One record: the best score (record_slot::FISHING_BEST). (The biggest-fish record is gone,
@@ -12,6 +13,10 @@
 //     (CAST_MIX), and nothing comes back. Waiting gains nothing; a deeper cast passes more fish. Bigger,
 //     brighter, sparklier fish are worth more.
 //   * Obstacles (sunken branches, rocks, old nets, lost line) are mild: a bump knocks off only your newest fish.
+//   * The Ice Shark (round 5): on some casts, once you have a fish on the line, it shows up at the side of the
+//     screen ("!", a growl), locks onto where the hook is at that moment (a red mark) and darts at that spot in a
+//     straight line. It doesn't follow the hook, so moving away dodges it. A bite eats your newest fish. At most
+//     one per cast, never during the King's cutscene.
 //   * Up to 3 fish dangle on a chain under the hook, then a "+N" badge. When the hook comes out of the water, the
 //     fish fly into the cooler (top right), which holds the run total.
 //   * King of the Pond: only with the King bait (progress::has_king_bait(), Billy gives it on the map after the
@@ -24,7 +29,7 @@
 //     card, then everything calms down: he flops onto the ice and the normal celebration follows. KING_POINTS,
 //     and the "King caught" count (progress::add_king_caught(), the map's trophy). Repeatable (the bait is kept).
 //
-// World layout: the background (fishing_bg, 256x768, a big map, tools/art/make_fishing.py) is the whole pond, the
+// World layout: the background (fishing_bg, 256x1024, a big map, tools/art/make_fishing.py) is the whole pond, the
 // surface scene on top. Positions in this file are "pond pixels": x is the screen x (Butano, -120..119), `py` is
 // the background row (0 = top of the sky, 767 = the bottom). A camera scrolls down with the hook; _cam_py is the
 // background row at the top of the screen. Sprites on the pond use the camera (world y = py - 80); the HUD doesn't.
@@ -42,6 +47,8 @@
 //   -DFISHING_TEST_KING_SCENE_NO_BAIT   the first cast goes straight to the cutscene, without giving the bait (the
 //                                plain bait shows; the save keeps whatever bait it had).
 //   -DFISHING_TEST_PLAYER=<id>   plays as that character (sb::chr ids: 2 = Billy, whose stand-in helps the King).
+//   -DFISHING_TEST_SHARK         every cast gets the Ice Shark, soon after the first fish is hooked.
+//   -DFISHING_NO_SHARK           no Ice Shark (for comparing bot scores with and without it).
 // Dev ROM keys while the meter swings: L+A a perfect cast, R+A the King's cutscene (with the bait as it is), L+B the
 // King bait on/off.
 #include "bn_bg_palettes.h"
@@ -89,10 +96,12 @@
 #include "bn_sprite_items_fishing_rock.h"
 #include "bn_sprite_items_fishing_rod.h"
 #include "bn_sprite_items_fishing_salmon.h"
+#include "bn_sprite_items_fishing_shark.h"
 #include "bn_sprite_items_fishing_smoke.h"
 #include "bn_sprite_items_fishing_sparkle.h"
 #include "bn_sprite_items_fishing_splash.h"
 #include "bn_sprite_items_fishing_tangle.h"
+#include "bn_sprite_items_fishing_target.h"
 #include "bn_sprite_items_fishing_title.h"
 #include "bn_sprite_items_fishing_trout.h"
 
@@ -132,8 +141,9 @@ namespace
 
     // Where the cast sinks to: SHALLOW_PY at no power .. DEEP_PY at the bottom of the gold zone (and above it);
     // a perfect cast reaches HOOK_FLOOR. Stage 4 (decision 0029): about 45-50 % more water than stage 3 (390, 476).
+    // Round 5 (decision 0033): about 12 % more again (stage 4: 540, and 684 for a perfect cast).
     constexpr int SHALLOW_PY = 170;
-    constexpr int DEEP_PY = 540;
+    constexpr int DEEP_PY = 600;
 
     constexpr int FLY_FRAMES = 36;              // the bait's flight from the rod tip to the hole
     constexpr bn::fixed SINK_SPEED = 5;         // ... the sink (slower near the end)
@@ -155,17 +165,20 @@ namespace
     // =========================================================================== the pond
     // Pond pixels (see the top of the file). Keep in sync with tools/art/make_fishing.py.
     constexpr int WATER_PY = 66;                // the water surface in the hole
-    constexpr int HOOK_FLOOR = 684;             // the deepest the hook goes (the bait just above the sand)
-    constexpr int POND_HEIGHT = 768;
-    constexpr int CAM_MAX = POND_HEIGHT - 184;     // (the camera stops before it shows much sand)
+    constexpr int HOOK_FLOOR = 758;             // the deepest the hook goes (the bait just above the sand)
+    constexpr int POND_FLOOR = 774;             // the sandy floor (make_fishing.py POND_FLOOR)
+    constexpr int POND_HEIGHT = 1024;           // (big maps are multiples of 256 px; rows under the floor never show)
+    constexpr int CAM_MAX = POND_FLOOR - 116;   // (the camera stops before it shows much sand)
     constexpr int HOLE_X = -55;                 // the hole in the ice (the rod tip is right above it)
     constexpr int FIELD_LEFT = -112;            // the hook and the fish stay between these x
     constexpr int FIELD_RIGHT = 112;
 
     // The fish swim in lanes, at most one fish per lane.
+    // Round 5: the same 21 lanes, spread over the deeper pond (stage 4: 28 px apart, the deepest at 664), so every
+    // cast still passes the same fish (CAST_MIX); a deeper cast just has more water.
     constexpr int LANE_TOP = 104;
-    constexpr int LANE_GAP = 28;
-    constexpr int LANE_COUNT = 21;              // the deepest lane is at 664
+    constexpr int LANE_GAP = 31;
+    constexpr int LANE_COUNT = 21;              // the deepest lane is at 724
 
     enum fish_kind { MINNOW, PERCH, TROUT, SALMON, CARP, KING, AURORA, KIND_COUNT };
     constexpr int NO_FISH = -1;
@@ -204,9 +217,9 @@ namespace
     constexpr int BLOCK_LANES = 7;
     constexpr int BLOCKS = 3;
     constexpr int CAST_MIX[BLOCKS][BLOCK_LANES] = {
-        { MINNOW, MINNOW, PERCH, PERCH, TROUT, NO_FISH, NO_FISH },        // lanes 0-6   (py 104-272): 75
-        { MINNOW, PERCH, CARP, NO_FISH, NO_FISH, NO_FISH, NO_FISH },      // lanes 7-13  (py 300-468): 85
-        { MINNOW, TROUT, AURORA, NO_FISH, NO_FISH, NO_FISH, NO_FISH },    // lanes 14-20 (py 496-664): 135
+        { MINNOW, MINNOW, PERCH, PERCH, TROUT, NO_FISH, NO_FISH },        // lanes 0-6   (py 104-290): 75
+        { MINNOW, PERCH, CARP, NO_FISH, NO_FISH, NO_FISH, NO_FISH },      // lanes 7-13  (py 321-507): 85
+        { MINNOW, TROUT, AURORA, NO_FISH, NO_FISH, NO_FISH, NO_FISH },    // lanes 14-20 (py 538-724): 135
     };
     static_assert(BLOCKS * BLOCK_LANES == LANE_COUNT);
 
@@ -234,6 +247,26 @@ namespace
     constexpr int OBSTACLE_COUNT = 6;
     constexpr int WRAP_LEFT = -140;             // drifting obstacles go round: out on one side, in on the other
     constexpr int WRAP_SPAN = 280;
+
+    // The Ice Shark (round 5, decision 0033): the one bad fish. Never caught; it never follows the hook.
+    //   When a cast starts, SHARK_CHANCE % of casts get one. It shows up after SHARK_WAIT_MIN..MAX frames of
+    //   reeling time with at least one fish on the line and the hook at least SHARK_MIN_DEPTH deep.
+    //   WARN (SHARK_WARN frames): it noses in at the side of the screen farther from the hook, with a "!" and a
+    //   growl, keeping level with the hook. Then it LOCKS onto where the bait is at that moment (a red mark) and
+    //   DASHES at that spot in a straight line at SHARK_SPEED px a frame, on past it and off the screen.
+    //   A bite (its head touches the bait) eats your newest fish (SHARK_EATS).
+    constexpr int SHARK_CHANCE = 60;
+    constexpr int SHARK_WAIT_MIN = 30;
+    constexpr int SHARK_WAIT_MAX = 360;
+    constexpr int SHARK_MIN_DEPTH = WATER_PY + 60;
+    constexpr int SHARK_WARN = 56;
+    constexpr bn::fixed SHARK_SPEED = 4;
+    constexpr int SHARK_EATS = 1;
+    constexpr int SHARK_MOUTH_X = 26;           // its mouth, from the centre of its 64x32 picture (make_fishing.py)
+    constexpr int SHARK_MOUTH_Y = 3;
+    constexpr int SHARK_HEAD = 16;              // its bite box: from the mouth back this far, and ...
+    constexpr int SHARK_BITE_Y = 9;             // ... this far above and below the mouth
+    constexpr int SHARK_REST_X = 124;           // WARN: its centre at the end of the nosing in (head on the screen)
 
     // Z orders: only a few values (Butano has 16 sprite sort layers in all).
     constexpr int Z_FRONT = -2;     // "!", sparkles, splash, the flying fish
@@ -298,6 +331,8 @@ namespace
     // in), PULL, BURST (out of the hole: flash, splash), REVEAL (slow motion: rays, sparkles, the title card),
     // CALM (back to reality: he flops onto the ice), CHEER (the celebration box).
     enum class king_step { ARRIVE, BITE, CALL, HELP, PULL, BURST, REVEAL, CALM, CHEER };
+    // The Ice Shark: NONE, WARN (noses in at the side), DASH (straight at the spot it locked onto, then away).
+    enum class shark_step { NONE, WARN, DASH };
 
     const char* phase_name(phase p)
     {
@@ -497,6 +532,9 @@ namespace
             _perfects_run = 0;
             _catches = 0;
             _knocked = 0;
+            _sharks = 0;
+            _shark_bites = 0;
+            _shark_eaten = 0;
             _king_landed = false;
             _run_frames = 0;
             _cast_points = 0;
@@ -678,7 +716,8 @@ namespace
         void log_run_end() const
         {
             BN_LOG("fishing: run ", _run, " end score ", _score, " fish ", _catches, " perfect ", _perfects_run,
-                   " knocked ", _knocked, " king ", _king_landed ? 1 : 0, " frames ", _run_frames);
+                   " knocked ", _knocked, " king ", _king_landed ? 1 : 0, " frames ", _run_frames, " sharks ", _sharks,
+                   " bites ", _shark_bites, " eaten ", _shark_eaten);
 #ifdef FISHING_AUTOPILOT
             BN_LOG("fishing: run ", _run, " cpu peak ", _cpu_peak);
 #endif
@@ -727,6 +766,9 @@ namespace
         bn::vector<bn::sprite_ptr, 2> _title;   // the reveal's title card (two halves, no camera)
         bn::optional<bn::sprite_affine_mat_ptr> _title_mat;     // its stamp (scales down onto the screen)
         bn::optional<bn::sprite_ptr> _helper;   // Billy (or his stand-in) in the cutscene
+        bn::optional<bn::sprite_ptr> _shark;    // the Ice Shark, and the red mark where it locked on
+        bn::optional<bn::sprite_ptr> _target;
+        int _shark_shown_frame = -1, _target_shown_frame = -1;
         sb::label _total_label, _hint_label, _perfect_label, _pop_label, _badge_label, _helper_label;
         sb::label _title_label, _points_label, _detail_label;
 
@@ -784,6 +826,19 @@ namespace
         bool _test_king_scene = false;
 #endif
         bool _dev_king = false;     // dev ROM: R+A asked for the cutscene on this cast
+
+        // The Ice Shark (one cast at most has one)
+        shark_step _shark_step = shark_step::NONE;
+        int _shark_wait = -1;           // reeling frames (with a fish on) until it shows up; -1: none this cast
+        int _shark_t = 0;
+        int _shark_side = 1;            // the side of the screen it comes from (1: right); it faces -_shark_side
+        int _shark_offset = 0;          // WARN: how far below (or above) the bait it keeps
+        bn::fixed _shark_x, _shark_py, _shark_vy;   // the centre of its picture; its climb per frame in DASH
+        int _lock_x = 0, _lock_py = 0;              // where it locked on
+        bool _shark_bit = false;        // this dash has bitten (it only bites once)
+        int _sharks = 0;                // this run: sharks that came, bites, fish they ate (for the log)
+        int _shark_bites = 0;
+        int _shark_eaten = 0;
         int _reel_t = 0;            // frames reeling in a row (the reel's clicks)
 
         // Camera and look
@@ -810,6 +865,7 @@ namespace
         // pages code still holds its page's text sprites (and may open the pages again for the ornament card).
         bool _restore_pending = false;
         bn::optional<bn::sprite_ptr> _p_hook, _p_fish_a, _p_fish_b, _p_fish_c, _p_obstacle, _p_sparkle, _p_marker;
+        bn::optional<bn::sprite_ptr> _p_shark, _p_target;
         bn::vector<bn::sprite_ptr, 4> _p_line;
         bn::vector<bn::sprite_ptr, 2> _p_meter;
         sb::label _p_text;
@@ -1069,6 +1125,7 @@ namespace
                 _dev_king = false;
                 _chain.clear();
                 fill_cast_water();
+                plan_shark();
 #ifdef FISHING_AUTOPILOT
                 bot_plan_cast();
 #endif
@@ -1394,6 +1451,7 @@ namespace
 
             check_fish();
             check_obstacles();
+            update_shark(true);
 
             if(_hook_py <= WATER_PY)
             {
@@ -1516,9 +1574,189 @@ namespace
             e.dir = _hook_x < 0 ? 1 : -1;
         }
 
+        // ------------------------------------------------------------------ the Ice Shark (decision 0033)
+        // Called when a cast starts: does this cast get a shark, and after how much reeling with a fish on?
+        void plan_shark()
+        {
+            _shark_step = shark_step::NONE;
+            _shark_bit = false;
+            int chance = SHARK_CHANCE;
+            int wait_max = SHARK_WAIT_MAX;
+#ifdef FISHING_TEST_SHARK
+            chance = 100;
+            wait_max = SHARK_WAIT_MIN;
+#endif
+#ifdef FISHING_NO_SHARK
+            chance = 0;
+#endif
+            _shark_wait = sb::rand_range(0, 99) < chance ? sb::rand_range(SHARK_WAIT_MIN, wait_max) : -1;
+        }
+
+        int shark_dir() const { return -_shark_side; }
+        bn::fixed shark_mouth_x() const { return _shark_x + SHARK_MOUTH_X * shark_dir(); }
+        bn::fixed shark_mouth_py() const { return _shark_py + SHARK_MOUTH_Y; }
+
+        // WARN: the row it keeps (its centre): level with the bait, a little above or below, never in the sand.
+        int shark_level() const
+        {
+            return bn::min(bait_py() + _shark_offset, POND_FLOOR - 10) - SHARK_MOUTH_Y;
+        }
+
+        void start_shark()
+        {
+            _shark_step = shark_step::WARN;
+            _shark_t = 0;
+            _shark_wait = -1;
+            _shark_bit = false;
+            _shark_side = _hook_x < 0 ? 1 : -1;     // from the side farther from the hook
+            _shark_offset = sb::rand_range(-14, 18);
+            _shark_x = (SHARK_REST_X + 40) * _shark_side;
+            _shark_py = shark_level();
+            ++_sharks;
+            sb::sfx(bn::sound_items::sfx_shark);
+            hint("Shark! Get out of its way!", 120);
+            BN_LOG("fishing: shark warn side ", _shark_side, " hook ", _hook_x.integer(), ",", bait_py());
+            SB_EV("fishing shark warn side ", _shark_side, " chain ", _chain.size(), " cast ", _casts);
+        }
+
+        // One frame of the shark. `can_bite`: the hook is still reeling (RISE).
+        void update_shark(bool can_bite)
+        {
+            if(_shark_step == shark_step::NONE)
+            {
+                // Waiting for its moment: reeling time with a fish on the line, the hook deep enough.
+                if(can_bite && _shark_wait >= 0 && ! _chain.empty() && hook_py() >= SHARK_MIN_DEPTH &&
+                   --_shark_wait < 0)
+                {
+                    start_shark();
+                }
+
+                return;
+            }
+
+            ++_shark_t;
+
+            if(_shark_step == shark_step::WARN)
+            {
+                // It noses in from the side and keeps level with the bait (it's sizing you up) ...
+                int t = bn::min(_shark_t, 28);
+                int in = 40 - 40 * t * (56 - t) / (28 * 28);       // eases from 40 px out to 0
+                int rev = _shark_t > SHARK_WARN - 14 ? ((_shark_t / 2) % 2) * 2 + 2 : 0;    // ... revs up ...
+                _shark_x = (SHARK_REST_X + in + rev) * _shark_side;
+                bn::fixed want = shark_level();
+                _shark_py += (want - _shark_py) / 8;
+
+                if(_shark_t == SHARK_WARN / 2)
+                {
+                    SB_SHOT("fishing_shark_warn");
+                }
+
+                if(_shark_t >= SHARK_WARN)
+                {
+                    // ... and locks onto where the bait is right now: straight at that spot, whatever you do next.
+                    _lock_x = _hook_x.integer();
+                    _lock_py = bait_py();
+                    int dx = bn::abs(_lock_x - shark_mouth_x().integer());
+                    int dy = _lock_py - shark_mouth_py().integer();
+                    _shark_vy = dx > 8 ? bn::fixed(dy * SHARK_SPEED.integer()) / dx : bn::fixed(0);
+                    _shark_vy = bn::max(bn::fixed(-2.5), bn::min(bn::fixed(2.5), _shark_vy));
+                    _shark_step = shark_step::DASH;
+                    _shark_t = 0;
+                    sb::sfx(bn::sound_items::sfx_whoosh);
+                    BN_LOG("fishing: shark dash at ", _lock_x, ",", _lock_py);
+                    SB_EV("fishing shark lock ", _lock_x, " ", _lock_py);
+                }
+
+                return;
+            }
+
+            // DASH: straight on, past the mark and off the other side.
+            _shark_x += SHARK_SPEED * shark_dir();
+            _shark_py += _shark_vy;
+
+            if(_shark_t == 8)
+            {
+                SB_SHOT("fishing_shark_dash");
+            }
+
+            if(can_bite && ! _shark_bit && _hook_wet)
+            {
+                int mx = shark_mouth_x().integer();
+                int my = shark_mouth_py().integer();
+                int ahead = (_hook_x.integer() - mx) * shark_dir();     // > 0: the bait is still in front of it
+
+                if(ahead <= 2 && ahead >= -SHARK_HEAD && bn::abs(bait_py() - my) <= SHARK_BITE_Y)
+                {
+                    shark_bite();
+                }
+            }
+
+            if((_shark_x - (SHARK_REST_X + 40) * shark_dir()) * shark_dir() >= 0)
+            {
+                if(! _shark_bit && can_bite)
+                {
+                    hint(_chain.empty() ? "Phew! It missed." : "Phew! Dodged it!", 70);
+                    SB_EV("fishing shark dodged chain ", _chain.size());
+                }
+
+                _shark_step = shark_step::NONE;
+            }
+            else if(_shark_t == 24 && ! _shark_bit)
+            {
+                SB_SHOT("fishing_shark_pass");
+            }
+        }
+
+        // The bite: it eats your newest fish (SHARK_EATS of them), and the hook blinks like after a bump.
+        void shark_bite()
+        {
+            _shark_bit = true;
+            ++_shark_bites;
+            _grace = BUMP_GRACE;
+            _shake = 16;
+            sb::sfx(bn::sound_items::sfx_chomp);
+            int eaten = 0;
+
+            for(int i = 0; i < SHARK_EATS && ! _chain.empty(); ++i)
+            {
+                int kind = _chain.back();
+                _chain.pop_back();
+                _cast_points -= FISH_TYPES[kind].points;
+                ++eaten;
+                BN_LOG("fishing: shark ate ", FISH_TYPES[kind].name);
+                SB_EV("fishing shark ate ", FISH_TYPES[kind].name, " chain ", _chain.size());
+            }
+
+            _shark_eaten += eaten;
+            hint(eaten ? "CHOMP! The shark ate a fish!" : "CHOMP! Nothing to eat.", 100);
+            SB_SHOT("fishing_shark_bite");
+        }
+
+        // Its sprites (made, moved or dropped): show_world().
+        void show_shark()
+        {
+            bool shark = _shark_step != shark_step::NONE && near_screen(_shark_py.integer(), 24);
+            int frame = _shark_step == shark_step::DASH ? (_shark_t / 3) % 2 : (_shark_t / 10) % 2;
+            // (Behind the fish on the line: it goes for the bait.)
+            show_sprite(_shark, _shark_shown_frame, bn::sprite_items::fishing_shark, frame, _shark_x, _shark_py,
+                        shark_dir() < 0, Z_BACK, shark);
+
+            // The red mark where it locked on, until its mouth has passed it.
+            bool mark = _shark_step == shark_step::DASH && ! _shark_bit &&
+                        (bn::fixed(_lock_x) - shark_mouth_x()) * shark_dir() > -4;
+            show_sprite(_target, _target_shown_frame, bn::sprite_items::fishing_target, (_t / 6) % 2, _lock_x + 1,
+                        _lock_py, false, Z_FRONT, mark && _hud_visible);
+        }
+
         // ------------------------------------------------------------------ landing the cast
         void start_land()
         {
+            if(_shark_step == shark_step::WARN)
+            {
+                _shark_step = shark_step::NONE;     // out of the water before it locked on: it turns away
+                SB_EV("fishing shark gone landed");
+            }
+
             _hook_wet = false;
             _splash_t = 0;
             sb::sfx(bn::sound_items::sfx_splash);
@@ -1538,6 +1776,7 @@ namespace
         // The hook comes up out of the hole, then the fish fly into the cooler one by one and add up.
         void update_land()
         {
+            update_shark(false);        // (a shark still dashing swims on off the screen; it can't bite now)
             int top = tip_py() + HOOK_HANG;
 
             if(_hook_py > top)
@@ -2482,6 +2721,8 @@ namespace
                 show_sprite(o.sprite, o.shown_frame, *OBSTACLE_TYPES[o.kind].item, frame, o.x, o.py, false, Z_BACK,
                             visible);
             }
+
+            show_shark();
         }
 
         // Frees the on-demand sprites (show_world() makes them again).
@@ -2504,6 +2745,11 @@ namespace
                 e.sprite.reset();
                 e.shown_frame = -1;
             }
+
+            _shark.reset();
+            _shark_shown_frame = -1;
+            _target.reset();
+            _target_shown_frame = -1;
         }
 
         void update_bubbles()
@@ -2899,13 +3145,20 @@ namespace
             _bobber.set_position(HOLE_X + 1, bob_py - 80);
             _bobber.set_tiles(bn::sprite_items::fishing_bobber.tiles_item(), bob_frame);
 
-            // "!" by the hook when the King bites.
+            // "!" by the hook when the King bites, and over the Ice Shark's head while it noses in.
             bool bite = _phase == phase::KING && _king_step == king_step::BITE;
-            _bang.set_visible(bite);
+            bool shark = _shark_step == shark_step::WARN && _hud_visible;
+            _bang.set_visible(bite || shark);
 
             if(bite)
             {
                 _bang.set_position(lx + 4, bottom - 18 - 80);
+                _bang.set_tiles(bn::sprite_items::fishing_bang.tiles_item(), (_t / 6) % 2);
+            }
+            else if(shark)
+            {
+                int bang_x = (_shark_x + 14 * shark_dir()).integer();
+                _bang.set_position(bn::max(-112, bn::min(112, bang_x)), _shark_py - 22 - 80);
                 _bang.set_tiles(bn::sprite_items::fishing_bang.tiles_item(), (_t / 6) % 2);
             }
 
@@ -3094,6 +3347,16 @@ namespace
                 }
             }
 
+            // The Ice Shark: once it has locked on, get the bait away from the red mark (reel up fast). The weak bot
+            // doesn't watch for it (it keeps reeling slowly, which often gets away by luck).
+            if(BOT.dodges && _shark_step == shark_step::DASH && ! _shark_bit &&
+               bn::abs(_lock_x - hx) <= SHARK_HEAD + 4 && bn::abs(_lock_py - by) <= SHARK_BITE_Y + 6)
+            {
+                _bot_wait = 0;
+                c.up = true;
+                return c;
+            }
+
             if(goal_x < hx - 1)
             {
                 c.left = true;
@@ -3140,6 +3403,9 @@ namespace
     constexpr sb::controls_label BUMP_LABELS[] = {
         { sb::KEY_DPAD, "", "Steer clear" },
     };
+    constexpr sb::controls_label SHARK_LABELS[] = {
+        { sb::KEY_DPAD, "", "Dodge the" }, { 0, "", "red mark" },
+    };
     constexpr sb::controls_label PAUSE_LABELS[] = {
         { sb::KEY_START, "Start", "Pause" }, { 0, "", "How to play" },
     };
@@ -3147,12 +3413,13 @@ namespace
         { "Cast", CAST_LABELS, "More power: deeper. 3 casts.", sb::KEY_A },
         { "Reel", REEL_LABELS, "Just touch a fish to hook it.", sb::KEY_A | sb::KEY_DPAD },
         { "Bumps", BUMP_LABELS, "A bump knocks off your newest fish.", sb::KEY_DPAD },
+        { "Shark", SHARK_LABELS, "Its bite eats your newest fish.", sb::KEY_DPAD },
         { "Pause", PAUSE_LABELS, "Bigger, shinier fish score more!", sb::KEY_START },
     };
-    enum controls_page_index { PAGE_CAST, PAGE_REEL, PAGE_BUMP, PAGE_PAUSE };
+    enum controls_page_index { PAGE_CAST, PAGE_REEL, PAGE_BUMP, PAGE_SHARK, PAGE_PAUSE };
 
     // The part of the pond each page shows through the Miyoo's screen (pond x and row of its top-left corner).
-    constexpr int PAGE_VIEW[4][2] = { { -104, 14 }, { -36, 220 }, { -60, 300 }, { -60, 380 } };
+    constexpr int PAGE_VIEW[5][2] = { { -104, 14 }, { -36, 220 }, { -60, 300 }, { -60, 460 }, { -60, 380 } };
 
     // Butano position (camera-free) of point (lx, ly) of the Miyoo's screen.
     constexpr int screen_bx(int lx) { return sb::CONTROLS_SCREEN_X + lx - 120; }
@@ -3219,6 +3486,8 @@ namespace
         _p_fish_c = make(bn::sprite_items::fishing_aurora, Z_FISH);
         _p_obstacle = make(bn::sprite_items::fishing_log, Z_BACK);
         _p_sparkle = make(bn::sprite_items::fishing_sparkle, Z_FRONT);
+        _p_shark = make(bn::sprite_items::fishing_shark, Z_BACK);
+        _p_target = make(bn::sprite_items::fishing_target, Z_FRONT);
 
         for(int i = 0; i < _p_line.max_size(); ++i)
         {
@@ -3252,6 +3521,8 @@ namespace
         _p_obstacle.reset();
         _p_sparkle.reset();
         _p_marker.reset();
+        _p_shark.reset();
+        _p_target.reset();
         _p_line.clear();
         _p_meter.clear();
         _p_text.clear();
@@ -3283,7 +3554,7 @@ namespace
         _camera.set_position(view_x + 107, view_py - 28);   // pond (view_x, view_py) at the Miyoo screen's corner
 
         for(bn::sprite_ptr* s : { &*_p_hook, &*_p_fish_a, &*_p_fish_b, &*_p_fish_c, &*_p_obstacle, &*_p_sparkle,
-                                  &*_p_marker })
+                                  &*_p_marker, &*_p_shark, &*_p_target })
         {
             s->set_visible(false);
         }
@@ -3483,6 +3754,58 @@ namespace
             {
                 swim(_p_fish_b, SALMON, hx + (k - 50) * 2, attach + 14, false, t);
                 text = "Bump!";
+                text_ly = 8;
+            }
+            break;
+        }
+
+        case PAGE_SHARK:
+        {
+            // A trout on the line. The Ice Shark noses in from the right ("Shark!"), locks onto the hook (the red
+            // mark) and darts at it; ^ reels the hook up out of the way and the shark shoots past below: "Phew!".
+            int k = t % 180;
+            constexpr int lock = 40;            // it locks on (the mark shows) ...
+            constexpr int dash = 66;            // ... and darts
+            int hx = -24;
+            int hook = view_py + 34;
+            int target = hook + 5;              // (the bait, where it locked on)
+
+            if(k >= lock)
+            {
+                hook -= bn::min(k - lock, 30) * 3 / 5;      // ^ held: up fast, 18 px
+            }
+
+            if(k >= lock && k < lock + 30)
+            {
+                state.pressed = sb::KEY_DPAD;
+            }
+
+            put(_p_hook, hx + 1, hook + 4);
+            line_to(hx, hook);
+            dangle(_p_fish_a, TROUT, hx, hook + 7, t);
+
+            // The shark: nosing in at the right edge, then straight left through the mark at 4 px a frame.
+            int sx = k < dash ? 56 - bn::min(k, 30) : 26 - (k - dash) * 4;     // (its mouth is 26 px ahead)
+            bool shark_shown = sx > -140;
+            _p_shark->set_item(bn::sprite_items::fishing_shark, k < dash ? (k / 10) % 2 : (k / 3) % 2);
+            _p_shark->set_horizontal_flip(true);
+            _p_shark->set_position(sx, target - SHARK_MOUTH_Y - 80);
+            _p_shark->set_visible(shark_shown);
+
+            if(k >= lock && sx - SHARK_MOUTH_X > hx - 4)
+            {
+                put(_p_target, hx + 1, target);
+                _p_target->set_tiles(bn::sprite_items::fishing_target.tiles_item(), (t / 6) % 2);
+            }
+
+            if(k < lock)
+            {
+                text = "Shark!";
+                text_ly = 8;
+            }
+            else if(k >= dash + 20)
+            {
+                text = "Phew!";
                 text_ly = 8;
             }
             break;
