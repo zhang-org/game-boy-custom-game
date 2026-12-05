@@ -297,10 +297,12 @@ namespace
 
     constexpr cell_table CELLS;
 
-    unsigned short g_bfs_mark[NAV_CELLS];       // IWRAM (fast): the path search reads them every frame
-    unsigned char g_bfs_from[NAV_CELLS];
-    unsigned short g_bfs_queue[NAV_CELLS];
-    unsigned char g_people_cells[NAV_CELLS];
+    // In EWRAM: IWRAM is shared with the stack of every game, and these 3.5 KB there left Jingle Flap without
+    // enough stack (it hung on its first screen in the dev tour).
+    BN_DATA_EWRAM_BSS unsigned short g_bfs_mark[NAV_CELLS];
+    BN_DATA_EWRAM_BSS unsigned char g_bfs_from[NAV_CELLS];
+    BN_DATA_EWRAM_BSS unsigned short g_bfs_queue[NAV_CELLS];
+    BN_DATA_EWRAM_BSS unsigned char g_people_cells[NAV_CELLS];
     unsigned short g_bfs_generation = 0;
 
     // The middle of a cell, kept inside the field at the edges (else the edge rows and columns, where people
@@ -1623,7 +1625,8 @@ namespace
     public:
         int turns() const { return _turns; }
         // CPU turns a minute, per CPU (x10), and seconds with JITTER_TURNS turns or more.
-        int turns_per_minute_x10() const { return _cpu_frames ? int(_turns * 36000LL / _cpu_frames) : 0; }
+        // (No 64-bit division: it would pull 3 KB of library code into IWRAM, which the stack needs.)
+        int turns_per_minute_x10() const { return _turns * 3600 / bn::max(1, _cpu_frames / 10); }
         int busy_seconds() const { return _busy_seconds; }
         int busy_by(int src) const { return _busy_by[src]; }
 
