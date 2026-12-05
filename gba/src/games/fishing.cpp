@@ -1,25 +1,32 @@
-// Ice Fishing: a chill 3-cast game (stage 3 rebuild, docs/decisions/0019-ice-fishing-casts.md).
+// Ice Fishing: a chill 3-cast game (stage 3 rebuild, docs/decisions/0019-ice-fishing-casts.md; stage 4 polish,
+// docs/decisions/0029-king-of-the-pond-polish.md).
 //
 // One run is 3 casts. One mode, no levels: the ornaments go by score (sb_progress.cpp GOALS, kind SCORE, reported
-// with level 0). Records (docs/decisions/0017-record-slots.md): the best score (record_slot::FISHING_BEST) and the
-// biggest single fish (record_slot::FISHING_BIGGEST, fishing_mode_record).
+// with level 0). One record: the best score (record_slot::FISHING_BEST). (The biggest-fish record is gone,
+// decision 0029: its slot 32 is retired.)
 //   * Cast: a power meter swings; A casts. The bait flies out over the hole, splashes in and sinks: the more power,
 //     the deeper. The gold PERFECT zone near the top (10 % of the bar) sends it all the way to the bottom.
-//   * Reel up: the line rises slowly by itself. Left/Right steer, Up rises faster, hold B to wait. Any fish the hook
-//     touches is hooked. The pond has the same mix of fish at every depth: a deeper cast is just more time to fish.
-//     Bigger, brighter, sparklier fish are worth more.
+//   * Reel up: once the bait has sunk, the hook stays still. Hold A to reel up slowly, hold Up to reel fast;
+//     Left/Right steer. Any fish the hook comes close to is hooked.
+//   * A fixed set of fish per cast: when a cast starts, the water is filled once with a fair, balanced mix
+//     (CAST_MIX), and nothing comes back. Waiting gains nothing; a deeper cast passes more fish. Bigger,
+//     brighter, sparklier fish are worth more.
 //   * Obstacles (sunken branches, rocks, old nets, lost line) are mild: a bump knocks off only your newest fish.
 //   * Up to 3 fish dangle on a chain under the hook, then a "+N" badge. When the hook comes out of the water, the
 //     fish fly into the cooler (top right), which holds the run total.
-//   * King of the Pond (decision 0019): only with the King bait (progress::has_king_bait(), Billy gives it on the
-//     map after the fishing Gold). Perfect cast 1 of a run: a big shadow flickers past and the pond rumbles.
-//     Perfect cast 2: a bigger, closer shadow, a stronger rumble. Perfect cast 3 in the same run: a cutscene (no
-//     input): the King bites, Billy (or his stand-in, npc_role::IGLOO_FISHER) runs in to help, and together they
-//     land him. A celebration, KING_POINTS, and he's the biggest fish. Repeatable (the bait is kept).
+//   * King of the Pond: only with the King bait (progress::has_king_bait(), Billy gives it on the map after the
+//     fishing Gold). With it the bait is golden (the hook, the worms in the HUD, sparkles on the cast). Perfect
+//     cast 1 of a run: a big shadow flickers past and the pond rumbles. Perfect cast 2: a bigger, closer shadow, a
+//     stronger rumble. Perfect cast 3 in the same run: the cutscene (no input; once he has been caught before,
+//     holding A plays it 4x as fast). The King bites, Billy (or his stand-in: npc_role_filler(IGLOO_FISHER), so
+//     Lillian when you play as Billy) runs in to help, and together they pull him up. He bursts out of the hole in
+//     a white flash and a huge splash, hangs in the air in slow motion with light rays, sparkles and a big title
+//     card, then everything calms down: he flops onto the ice and the normal celebration follows. KING_POINTS,
+//     and the "King caught" count (progress::add_king_caught(), the map's trophy). Repeatable (the bait is kept).
 //
-// World layout: the background (fishing_bg, 256x512, tools/art/make_fishing.py) is the whole pond, the surface
-// scene on top. Positions in this file are "pond pixels": x is the screen x (Butano, -120..119), `py` is the
-// background row (0 = top of the sky, 511 = the bottom). A camera scrolls down with the hook; _cam_py is the
+// World layout: the background (fishing_bg, 256x768, a big map, tools/art/make_fishing.py) is the whole pond, the
+// surface scene on top. Positions in this file are "pond pixels": x is the screen x (Butano, -120..119), `py` is
+// the background row (0 = top of the sky, 767 = the bottom). A camera scrolls down with the hook; _cam_py is the
 // background row at the top of the screen. Sprites on the pond use the camera (world y = py - 80); the HUD doesn't.
 //
 // How to play: picture pages (sb_controls.h) acted out in the pond itself (fishing_controls, at the bottom).
@@ -31,11 +38,14 @@
 //                                how many casts were perfect. j = 0: presses at a random moment of the swing;
 //                                j > 0: aims at the middle of the gold zone, off by up to j frames either way.
 //   -DFISHING_TEST_PERFECT       every cast is perfect (add -DSB_TEST_KING_BAIT for the King's hints and scene).
-//   -DFISHING_TEST_KING_SCENE    gives the King bait, and the first cast goes straight to the King's cutscene.
+//   -DFISHING_TEST_KING_SCENE    gives the King bait (golden), and the first cast goes straight to the cutscene.
+//   -DFISHING_TEST_KING_SCENE_NO_BAIT   the first cast goes straight to the cutscene, without giving the bait (the
+//                                plain bait shows; the save keeps whatever bait it had).
 //   -DFISHING_TEST_PLAYER=<id>   plays as that character (sb::chr ids: 2 = Billy, whose stand-in helps the King).
-// Dev ROM keys while the meter swings: L+A a perfect cast, R+A the King's cutscene (gives the bait), L+B the King
-// bait on/off.
+// Dev ROM keys while the meter swings: L+A a perfect cast, R+A the King's cutscene (with the bait as it is), L+B the
+// King bait on/off.
 #include "bn_bg_palettes.h"
+#include "bn_blending.h"
 #include "bn_camera_ptr.h"
 #include "bn_core.h"
 #include "bn_fixed.h"
@@ -44,7 +54,9 @@
 #include "bn_math.h"
 #include "bn_optional.h"
 #include "bn_regular_bg_ptr.h"
+#include "bn_sprite_affine_mat_ptr.h"
 #include "bn_sprite_item.h"
+#include "bn_sprite_palettes.h"
 #include "bn_sprite_ptr.h"
 #include "bn_sprites.h"
 #include "bn_string.h"
@@ -60,10 +72,12 @@
 #include "bn_sprite_items_fishing_bang.h"
 #include "bn_sprite_items_fishing_bobber.h"
 #include "bn_sprite_items_fishing_bubble.h"
+#include "bn_sprite_items_fishing_burst.h"
 #include "bn_sprite_items_fishing_carp.h"
 #include "bn_sprite_items_fishing_cooler.h"
 #include "bn_sprite_items_fishing_hook.h"
 #include "bn_sprite_items_fishing_king.h"
+#include "bn_sprite_items_fishing_king_shadow.h"
 #include "bn_sprite_items_fishing_line.h"
 #include "bn_sprite_items_fishing_log.h"
 #include "bn_sprite_items_fishing_marker.h"
@@ -71,6 +85,7 @@
 #include "bn_sprite_items_fishing_minnow.h"
 #include "bn_sprite_items_fishing_net.h"
 #include "bn_sprite_items_fishing_perch.h"
+#include "bn_sprite_items_fishing_rays.h"
 #include "bn_sprite_items_fishing_rock.h"
 #include "bn_sprite_items_fishing_rod.h"
 #include "bn_sprite_items_fishing_salmon.h"
@@ -78,6 +93,7 @@
 #include "bn_sprite_items_fishing_sparkle.h"
 #include "bn_sprite_items_fishing_splash.h"
 #include "bn_sprite_items_fishing_tangle.h"
+#include "bn_sprite_items_fishing_title.h"
 #include "bn_sprite_items_fishing_trout.h"
 
 #include "sb_audio.h"
@@ -115,83 +131,85 @@ namespace
     constexpr int PERFECT_MID = (PERFECT_LO + PERFECT_HI) / 2;
 
     // Where the cast sinks to: SHALLOW_PY at no power .. DEEP_PY at the bottom of the gold zone (and above it);
-    // a perfect cast reaches HOOK_FLOOR.
+    // a perfect cast reaches HOOK_FLOOR. Stage 4 (decision 0029): about 45-50 % more water than stage 3 (390, 476).
     constexpr int SHALLOW_PY = 170;
-    constexpr int DEEP_PY = 390;
+    constexpr int DEEP_PY = 540;
 
     constexpr int FLY_FRAMES = 36;              // the bait's flight from the rod tip to the hole
-    constexpr bn::fixed SINK_SPEED = 4;         // ... the sink (slower near the end)
-    constexpr int SETTLE_FRAMES = 24;           // a breath at the bottom before the line starts to rise
-    constexpr bn::fixed RISE_SPEED = 0.42;      // the line rises by itself ...
-    constexpr bn::fixed RISE_FAST = 1.6;        // ... with Up held (B held: it stops)
+    constexpr bn::fixed SINK_SPEED = 5;         // ... the sink (slower near the end)
+    constexpr int SETTLE_FRAMES = 24;           // a breath at the bottom before the player can reel
+    constexpr bn::fixed REEL_SLOW = 0.5;        // A held: the line comes up slowly ...
+    constexpr bn::fixed REEL_FAST = 1.8;        // ... Up held: fast. Nothing held: the hook stays where it is.
     constexpr bn::fixed STEER_SPEED = 1.3;
     constexpr int BUMP_GRACE = 60;              // after a bump the hook blinks and can't be bumped again
     constexpr int LAND_FLY_FRAMES = 22;         // a fish's flight from the hole to the cooler
-    constexpr int KING_POINTS = 500;
+    constexpr int KING_POINTS = 1000;           // clearly more than a strong run of normal fish (decision 0029)
+
+    // How close counts as a touch (Adam, stage 4: a hook just above a fish used to miss it). The fish's box grows
+    // by CATCH_SIDE px at its nose and tail, CATCH_ABOVE px above it and CATCH_BELOW below it (the hook comes up
+    // from below, so a fish it has just passed still counts).
+    constexpr int CATCH_SIDE = 5;
+    constexpr int CATCH_ABOVE = 4;
+    constexpr int CATCH_BELOW = 8;
 
     // =========================================================================== the pond
     // Pond pixels (see the top of the file). Keep in sync with tools/art/make_fishing.py.
     constexpr int WATER_PY = 66;                // the water surface in the hole
-    constexpr int HOOK_FLOOR = 476;             // the deepest the hook goes (the bait just above the sand)
-    constexpr int POND_HEIGHT = 512;
+    constexpr int HOOK_FLOOR = 684;             // the deepest the hook goes (the bait just above the sand)
+    constexpr int POND_HEIGHT = 768;
     constexpr int CAM_MAX = POND_HEIGHT - 160;
     constexpr int HOLE_X = -55;                 // the hole in the ice (the rod tip is right above it)
     constexpr int FIELD_LEFT = -112;            // the hook and the fish stay between these x
     constexpr int FIELD_RIGHT = 112;
 
-    // The fish swim in lanes, one fish per lane; a lane whose fish was caught gets a new one after a while, from
-    // the side. The kind is picked at random from the same mix at every depth (FISH_TYPES' weight).
+    // The fish swim in lanes, at most one fish per lane.
     constexpr int LANE_TOP = 104;
     constexpr int LANE_GAP = 28;
-    constexpr int LANE_COUNT = 14;              // the deepest lane is at 468
-    constexpr int RESPAWN_MIN = 180;
-    constexpr int RESPAWN_MAX = 420;
+    constexpr int LANE_COUNT = 21;              // the deepest lane is at 664
 
     enum fish_kind { MINNOW, PERCH, TROUT, SALMON, CARP, KING, AURORA, KIND_COUNT };
+    constexpr int NO_FISH = -1;
 
     struct fish_type
     {
         const char* name;
-        const char* short_name; // in the compact records (the High scores rows are narrow)
         int points;
         const bn::sprite_item* item;
         int mouth;              // px from the sprite centre to the mouth (fish face right)
         int tail;               // px from the sprite centre to the tail tip
         int half_h;             // half the body's height (the hook's touch box)
         bn::fixed speed;
-        int weight;             // how often it turns up (out of 100)
         int sparkles;           // twinkles around it: the cool ones
     };
 
     // Bigger, brighter and sparklier = worth more (Adam, stage 3). Sizes from make_fishing.py (FISH_SIZE).
-    // The order of the kinds is saved in the biggest fish record (biggest_fish_value), so only add at the end.
-    // KING (the old Old Frostjaw's index) is only ever caught in the cutscene.
+    // KING is only ever caught in the cutscene, which draws him itself (fishing_king, KING_MOUTH_X / _Y): his
+    // sprite and sizes in this row are never used.
     const fish_type FISH_TYPES[KIND_COUNT] = {
-        { "Snow Minnow",      "Minnow", 10,  &bn::sprite_items::fishing_minnow, 11, 7,  3, 0.55, 30, 0 },
-        { "Pine Perch",       "Perch",  15,  &bn::sprite_items::fishing_perch,  12, 10, 4, 0.5,  25, 0 },
-        { "Frost Trout",      "Trout",  25,  &bn::sprite_items::fishing_trout,  13, 13, 5, 0.6,  18, 0 },
-        { "Berry Salmon",     "Salmon", 40,  &bn::sprite_items::fishing_salmon, 14, 15, 5, 0.7,  13, 0 },
-        { "Golden Carp",      "Carp",   60,  &bn::sprite_items::fishing_carp,   15, 15, 6, 0.55, 9,  1 },
-        { "King of the Pond", "King",   KING_POINTS, &bn::sprite_items::fishing_king, 29, 22, 10, 0.4, 0, 2 },
-        { "Aurora Pike",      "Aurora", 100, &bn::sprite_items::fishing_aurora, 15, 16, 5, 0.9,  5,  2 },
+        { "Snow Minnow",      10,  &bn::sprite_items::fishing_minnow, 11, 7,  3, 0.55, 0 },
+        { "Pine Perch",       15,  &bn::sprite_items::fishing_perch,  12, 10, 4, 0.5,  0 },
+        { "Frost Trout",      25,  &bn::sprite_items::fishing_trout,  13, 13, 5, 0.6,  0 },
+        { "Berry Salmon",     40,  &bn::sprite_items::fishing_salmon, 14, 15, 5, 0.7,  0 },
+        { "Golden Carp",      60,  &bn::sprite_items::fishing_carp,   15, 15, 6, 0.55, 1 },
+        { "King of the Pond", KING_POINTS, &bn::sprite_items::fishing_minnow, 0, 0, 0, 0, 2 },
+        { "Aurora Pike",      100, &bn::sprite_items::fishing_aurora, 15, 16, 5, 0.9,  2 },
     };
 
-    int random_kind()
-    {
-        int r = sb::rand_range(0, 99);
+    // A fixed set of fish per cast (decision 0029): when a cast starts, the lanes are filled once, block by block
+    // from the top (BLOCK_LANES lanes each), and nothing comes back. Each block gets the same balanced set,
+    // shuffled inside the block, so every cast of the same depth passes about the same fish: a run depends on the
+    // casts and the reeling, much less on luck. The blocks take turns between the two sets (the second has the
+    // Aurora Pike where the first has the Golden Carp). NO_FISH is an empty lane.
+    constexpr int BLOCK_LANES = 7;
+    constexpr int CAST_MIX[2][BLOCK_LANES] = {
+        { MINNOW, MINNOW, PERCH, PERCH, TROUT, SALMON, CARP },
+        { MINNOW, PERCH, PERCH, TROUT, TROUT, SALMON, AURORA },
+    };
 
-        for(int k = 0; k < KIND_COUNT; ++k)
-        {
-            if(r < FISH_TYPES[k].weight)
-            {
-                return k;
-            }
-
-            r -= FISH_TYPES[k].weight;
-        }
-
-        return MINNOW;
-    }
+    // The King's picture is 128x64 (two 64x64 sprites, fishing_king frames: left 0, right 0, left 1, right 1).
+    // His mouth, from the centre of the picture when he faces right (make_fishing.py prints KING_MOUTH).
+    constexpr int KING_MOUTH_X = 55;
+    constexpr int KING_MOUTH_Y = 9;
 
     // Obstacles: mild (Adam: a bump knocks off only your newest fish, nothing else). Never alive.
     enum obstacle_kind { OB_LOG, OB_ROCK, OB_NET, OB_TANGLE, OB_COUNT };
@@ -248,7 +266,10 @@ namespace
 
     constexpr int LINE_PIECE = 16;      // fishing_line pieces are 16x16
     constexpr int MAX_LINE_PIECES = 12;
-    constexpr int BUBBLE_COUNT = 3;
+    constexpr int BUBBLE_COUNT = 5;     // (the King's arrival sends up a stream of them)
+    constexpr int GLINT_COUNT = 8;      // golden sparkles: the King bait's cast, and the King's reveal
+    constexpr int BURST_COUNT = 3;      // the big splashes when the King bursts out of the hole
+    constexpr int DROP_COUNT = 8;       // flying water drops then
     constexpr int CHAIN_SHOWN = 3;      // fish dangling under the hook; more show as a "+N" badge
     constexpr int MAX_CHAIN = 40;
     constexpr int MAX_ESCAPEES = 3;
@@ -268,8 +289,11 @@ namespace
 
     // =========================================================================== state
     enum class phase { READY, FLY, SINK, SETTLE, RISE, LAND, KING, OVER };
-    enum class fish_mode { SWIM, EMPTY };
-    enum class king_step { ARRIVE, BITE, CALL, HELP, PULL, SPLASH, CHEER };
+    enum class fish_mode { SWIM, GONE };
+    // The King's cutscene: ARRIVE (rumbles, his shadow, then himself), BITE, CALL ("Help!"), HELP (the helper runs
+    // in), PULL, BURST (out of the hole: flash, splash), REVEAL (slow motion: rays, sparkles, the title card),
+    // CALM (back to reality: he flops onto the ice), CHEER (the celebration box).
+    enum class king_step { ARRIVE, BITE, CALL, HELP, PULL, BURST, REVEAL, CALM, CHEER };
 
     const char* phase_name(phase p)
     {
@@ -294,7 +318,6 @@ namespace
         int py = 0;
         int dir = 1;
         fish_mode mode = fish_mode::SWIM;
-        int timer = 0;          // EMPTY: frames until a new fish comes
         int anim = 0;
         int shown_frame = -1;
         bn::optional<bn::sprite_ptr> sprite;
@@ -326,6 +349,13 @@ namespace
         bn::optional<bn::sprite_ptr> sprite;
     };
 
+    // A water drop flying out of the King's splash.
+    struct drop
+    {
+        bn::fixed x, py, vx, vy;
+        bool live = false;
+    };
+
     struct smoke_puff
     {
         bn::sprite_ptr sprite;
@@ -336,7 +366,7 @@ namespace
     // What the player (or the autopilot) does this frame.
     struct controls
     {
-        bool left = false, right = false, up = false, b_held = false;   // held
+        bool left = false, right = false, up = false, a_held = false;   // held
         bool a = false, b = false;                                      // pressed
         bool l_held = false, r_held = false;                            // (dev keys)
     };
@@ -346,17 +376,18 @@ namespace
     {
         int meter_jitter;       // frames off the gold zone's middle, either way (-1: a random moment)
         int look;               // px above the hook it looks for fish
-        bool use_up;            // rises fast when nothing is near
-        bool waits;             // holds B for a fish coming its way
+        bool use_up;            // reels fast (Up) when nothing is near
+        int wait_min;           // lets go of A to wait for a fish worth at least this coming its way (0: never)
         bool dodges;            // steers round obstacles
         int lapse;              // chance per 1000 frames of looking away for a moment
     };
 
     constexpr bot_skill BOT_SKILLS[3] = {
-        { -1, 50,  false, false, false, 25 },   // 1 weak: presses A at any moment, doesn't plan
-        { 5,  90,  true,  true,  true,  8 },    // 2 average: aims, a little late or early
-        { 2,  120, true,  true,  true,  0 },    // 3 strong
+        { -1, 50,  false, 0,  false, 25 },  // 1 weak: presses A at any moment, keeps reeling, doesn't plan
+        { 5,  90,  true,  25, true,  8 },   // 2 average: aims, a little late or early; waits for the good ones
+        { 2,  120, true,  10, true,  0 },   // 3 strong: waits for every fish it can reach
     };
+    constexpr int BOT_PATIENCE = 240;       // frames it waits for one fish before it reels on
 
     #ifdef FISHING_METER_SWEEP
         constexpr int SWEEP_JITTER = FISHING_METER_SWEEP == 0 ? -1 : FISHING_METER_SWEEP;
@@ -437,6 +468,14 @@ namespace
                 _bubble_py[i] = -1;
             }
 
+            for(int i = 0; i < GLINT_COUNT; ++i)
+            {
+                bn::sprite_ptr glint = bn::sprite_items::fishing_sparkle.create_sprite(0, 0);
+                glint.set_camera(_camera);
+                setup(glint, 2, Z_FRONT);
+                _glints.push_back(glint);
+            }
+
             create_line();
             create_meter();
             create_chain();
@@ -454,7 +493,6 @@ namespace
             _perfects_run = 0;
             _catches = 0;
             _knocked = 0;
-            _best_kind = -1;
             _king_landed = false;
             _run_frames = 0;
             _cast_points = 0;
@@ -482,14 +520,13 @@ namespace
             _rod.set_visible(true);
             _cooler.set_tiles(bn::sprite_items::fishing_cooler.tiles_item(), 0);
             _flyer.set_visible(false);
-            _king.reset();
+            clear_king_scene();
             _helper.reset();
             _helper_label.clear();
             sb::panel_clear();
             _title_label.clear();
             _points_label.clear();
             _detail_label.clear();
-            place_fish();
             place_obstacles();
 
             for(int i = 0; i < BUBBLE_COUNT; ++i)
@@ -502,6 +539,16 @@ namespace
             sb::progress::give_king_bait();
             _test_king_scene = true;
 #endif
+#ifdef FISHING_TEST_KING_SCENE_NO_BAIT
+            _test_king_scene = true;
+#endif
+            _golden = sb::progress::has_king_bait();
+            _shown_golden = -1;
+
+            if(_golden && _run == 1)
+            {
+                hint("Golden King bait on!", 150);
+            }
 
             enter(phase::READY);
             update_camera(true);
@@ -526,11 +573,21 @@ namespace
             _sprite_peak = bn::max(_sprite_peak, bn::sprites::used_items_count());
 #endif
             _in = read_controls();
-            update_phase();
-            move_fish();
-            move_escapees();
+
+            // The King's cutscene: once he has been caught before, holding A plays it 4x as fast.
+            int steps = _phase == phase::KING && _king_fast && _in.a_held ? 4 : 1;
+
+            for(int i = 0; i < steps; ++i)
+            {
+                update_phase();
+                move_fish();
+                move_escapees();
+                update_drops();
+            }
+
             show_world();
             update_bubbles();
+            update_glints();
             update_smoke();
             update_camera(false);
 
@@ -579,7 +636,6 @@ namespace
         }
 
         int score() const { return _score; }
-        int best_kind() const { return _best_kind; }        // the biggest fish this run (-1: none)
         int catches() const { return _catches; }
         bool king_landed() const { return _king_landed; }
         int perfects() const { return _perfects_run; }
@@ -589,15 +645,21 @@ namespace
         {
             bn::string<40> text;
 
-            if(_catches == 0)
+            int fish = _catches - (_king_landed ? 1 : 0);
+
+            if(_king_landed)
+            {
+                text.append(sb::to_text(fish));
+                text.append(" fish and the King!");
+            }
+            else if(fish == 0)
             {
                 text = "No fish this time!";
             }
             else
             {
-                text.append(sb::to_text(_catches));
-                text.append(" fish! Top: ");
-                text.append(FISH_TYPES[_best_kind].name);
+                text.append(sb::to_text(fish));
+                text.append(" fish caught!");
             }
 
             return text;
@@ -639,12 +701,21 @@ namespace
         bn::vector<bn::sprite_ptr, CHAIN_SHOWN> _dangle;
         bn::vector<bn::sprite_ptr, CASTS> _bait_icons;
         bn::vector<bn::sprite_ptr, BUBBLE_COUNT> _bubbles;
+        bn::vector<bn::sprite_ptr, GLINT_COUNT> _glints;
+        bn::vector<bn::sprite_ptr, BURST_COUNT> _bursts;    // (only during the King's burst)
+        bn::vector<bn::sprite_ptr, DROP_COUNT> _drop_sprites;
+        drop _drops[DROP_COUNT];
         int _bubble_x[BUBBLE_COUNT] = {};
         bn::fixed _bubble_py[BUBBLE_COUNT];
         bn::vector<fish, LANE_COUNT> _fish;
         bn::vector<escapee, MAX_ESCAPEES> _escapees;
         bn::vector<obstacle, OBSTACLE_COUNT> _obstacles;
-        bn::optional<bn::sprite_ptr> _king;     // the King: his shadow in the hints, then himself in the cutscene
+        bn::optional<bn::sprite_ptr> _shadow;   // the King's shadow (the hints, and his arrival)
+        bn::optional<bn::sprite_ptr> _king;     // the King himself: the left and right half of his 128x64 picture
+        bn::optional<bn::sprite_ptr> _king_r;
+        bn::vector<bn::sprite_ptr, 4> _rays;    // the reveal's light rays: four quarters of a sunburst (blended)
+        bn::vector<bn::sprite_ptr, 2> _title;   // the reveal's title card (two halves, no camera)
+        bn::optional<bn::sprite_affine_mat_ptr> _title_mat;     // its stamp (scales down onto the screen)
         bn::optional<bn::sprite_ptr> _helper;   // Billy (or his stand-in) in the cutscene
         sb::label _total_label, _hint_label, _perfect_label, _pop_label, _badge_label, _helper_label;
         sb::label _title_label, _points_label, _detail_label;
@@ -665,8 +736,9 @@ namespace
         int _perfects_run = 0;      // perfect casts this run (for the log)
         int _catches = 0;
         int _knocked = 0;
-        int _best_kind = -1;
         bool _king_landed = false;
+        bool _golden = false;       // the King bait is on: a golden hook, golden worms, sparkles
+        int _shown_golden = -1;
         int _cast_points = 0;
 
         // The cast
@@ -689,13 +761,20 @@ namespace
         bn::fixed _shadow_x;
         king_step _king_step = king_step::ARRIVE;
         int _king_t = 0;
-        bn::fixed _king_x, _king_py;
+        bn::fixed _king_x, _king_py;    // the centre of his 128x64 picture
+        bool _king_left = true;         // facing left (he swims in from the right)
+        int _king_frame = 0;
+        bool _king_fast = false;        // he has been caught before: holding A speeds the cutscene up
+        int _flash = 0;                 // a white flash fading out (frames left of FLASH_FRAMES)
+        int _flash_frames = 1;
+        bn::fixed _rays_alpha;
         int _helper_x = 0;
         int _helper_character = -1;
-#ifdef FISHING_TEST_KING_SCENE
+#if defined(FISHING_TEST_KING_SCENE) || defined(FISHING_TEST_KING_SCENE_NO_BAIT)
         bool _test_king_scene = false;
 #endif
         bool _dev_king = false;     // dev ROM: R+A asked for the cutscene on this cast
+        int _reel_t = 0;            // frames reeling in a row (the reel's clicks)
 
         // Camera and look
         int _cam_py = 0;
@@ -729,6 +808,7 @@ namespace
 #ifdef FISHING_AUTOPILOT
         int _bot_press_at = 0;          // READY: the frame it presses A
         int _bot_lapse = 0;
+        int _bot_wait = 0;              // frames it has been waiting for one fish
 #ifdef FISHING_METER_SWEEP
         int _sweep_casts = 0;
         int _sweep_perfect = 0;
@@ -796,27 +876,60 @@ namespace
         }
 
         // ------------------------------------------------------------------ setting up a run
-        static void new_fish(fish& f, bool from_side)
-        {
-            f.kind = random_kind();
-            f.mode = fish_mode::SWIM;
-            f.dir = sb::rand_range(0, 1) ? 1 : -1;
-            f.x = from_side ? bn::fixed(f.dir > 0 ? FIELD_LEFT - 24 : FIELD_RIGHT + 24) :
-                              bn::fixed(sb::rand_range(FIELD_LEFT + 16, FIELD_RIGHT - 16));
-            f.anim = sb::rand_range(0, 63);
-            f.py = f.lane_py;
-        }
-
-        void place_fish()
+        // The cast's water (decision 0029): every lane gets its fish once, from CAST_MIX, block by block, shuffled
+        // inside each block. Nothing comes back during the cast. A lane on the screen gets its fish from the side
+        // (so none pops up in view); the others start anywhere across the pond.
+        void fill_cast_water()
         {
             _fish.clear();
 
-            for(int lane = 0; lane < LANE_COUNT; ++lane)
+            for(int block = 0; block * BLOCK_LANES < LANE_COUNT; ++block)
             {
-                fish& f = _fish.emplace_back();
-                f.lane_py = LANE_TOP + lane * LANE_GAP;
-                new_fish(f, false);
+                int kinds[BLOCK_LANES];
+
+                for(int i = 0; i < BLOCK_LANES; ++i)
+                {
+                    kinds[i] = CAST_MIX[block % 2][i];
+                }
+
+                for(int i = BLOCK_LANES - 1; i > 0; --i)
+                {
+                    int j = sb::rand_range(0, i);
+                    int k = kinds[i];
+                    kinds[i] = kinds[j];
+                    kinds[j] = k;
+                }
+
+                for(int i = 0; i < BLOCK_LANES; ++i)
+                {
+                    int lane = block * BLOCK_LANES + i;
+
+                    if(lane >= LANE_COUNT)
+                    {
+                        break;
+                    }
+
+                    fish& f = _fish.emplace_back();
+                    f.lane_py = LANE_TOP + lane * LANE_GAP;
+                    f.py = f.lane_py;
+                    f.kind = kinds[i];
+                    f.mode = kinds[i] == NO_FISH ? fish_mode::GONE : fish_mode::SWIM;
+                    f.dir = sb::rand_range(0, 1) ? 1 : -1;
+                    bool from_side = near_screen(f.lane_py, 8);
+                    f.x = from_side ? bn::fixed(f.dir > 0 ? FIELD_LEFT - 24 - i * 12 : FIELD_RIGHT + 24 + i * 12) :
+                                      bn::fixed(sb::rand_range(FIELD_LEFT + 16, FIELD_RIGHT - 16));
+                    f.anim = sb::rand_range(0, 63);
+                }
             }
+
+            int value = 0;
+
+            for(const fish& f : _fish)
+            {
+                value += f.mode == fish_mode::SWIM ? FISH_TYPES[f.kind].points : 0;
+            }
+
+            BN_LOG("fishing: cast water ", _fish.size(), " lanes, worth ", value);
         }
 
         // A few obstacles between the lanes (never in the top ones, where every cast ends).
@@ -891,7 +1004,7 @@ namespace
             c.left = bn::keypad::left_held();
             c.right = bn::keypad::right_held();
             c.up = bn::keypad::up_held();
-            c.b_held = bn::keypad::b_held();
+            c.a_held = bn::keypad::a_held();
             c.a = bn::keypad::a_pressed();
             c.b = bn::keypad::b_pressed();
             c.l_held = bn::keypad::l_held();
@@ -945,6 +1058,7 @@ namespace
                 _cast_points = 0;
                 _dev_king = false;
                 _chain.clear();
+                fill_cast_water();
 #ifdef FISHING_AUTOPILOT
                 bot_plan_cast();
 #endif
@@ -1027,6 +1141,7 @@ namespace
             {
                 bool bait = ! sb::progress::has_king_bait();
                 sb::progress::dev_set_king_bait(bait);
+                _golden = bait;
                 SB_EV("fishing dev king bait ", bait ? 1 : 0);
                 hint(bait ? "Dev: King bait ON" : "Dev: King bait OFF", 90);
             }
@@ -1052,7 +1167,7 @@ namespace
                 _dev_king = _in.r_held;
             }
 #endif
-#ifdef FISHING_TEST_KING_SCENE
+#if defined(FISHING_TEST_KING_SCENE) || defined(FISHING_TEST_KING_SCENE_NO_BAIT)
             if(_test_king_scene)
             {
                 forced = true;
@@ -1078,13 +1193,9 @@ namespace
 
             if(_dev_king)
             {
-                if(! sb::progress::has_king_bait())
-                {
-                    sb::progress::give_king_bait();
-                }
-
+                // (the bait stays as it is: L+B, or FISHING_TEST_KING_SCENE, gives it)
                 _perfects = bn::max(_perfects, 3);
-                SB_EV("fishing dev king scene");
+                SB_EV("fishing dev king scene bait ", _golden ? 1 : 0);
             }
 
             sb::sfx(bn::sound_items::sfx_cast);
@@ -1165,7 +1276,7 @@ namespace
                 _hook_py = _target_py;
                 _hint_level = 0;
 
-                if(_perfect && sb::progress::has_king_bait())
+                if(_dev_king || (_perfect && sb::progress::has_king_bait()))
                 {
                     if(_perfects >= 3)
                     {
@@ -1187,16 +1298,7 @@ namespace
             sb::sfx(bn::sound_items::sfx_rumble);
             _shake = _hint_level == 2 ? 50 : 0;
             _shadow_x = _hint_level == 1 ? -170 : 180;
-            _king = bn::sprite_items::fishing_king.create_sprite(0, 0, 2);
-            _king->set_camera(_camera);
-            _king->set_bg_priority(3);
-            _king->set_z_order(Z_BACK);
-            _king->set_visible(false);
-
-            if(_hint_level == 2)
-            {
-                _king->set_scale(bn::fixed(1.5));
-            }
+            make_shadow(_hint_level == 2 ? bn::fixed(1.5) : bn::fixed(1));
 
             hint(_hint_level == 1 ? "Something big swam by..." : "Was that... the King?!", 150);
             SB_EV("fishing king hint ", _hint_level);
@@ -1209,15 +1311,15 @@ namespace
 
         void update_settle()
         {
-            if(_hint_level && _king)
+            if(_hint_level && _shadow)
             {
                 // Hint 1: small, quick and far away (left to right). Hint 2: big and slow, closer (right to left).
                 bool second = _hint_level == 2;
                 _shadow_x += second ? bn::fixed(-1.9) : bn::fixed(3);
                 int py = second ? HOOK_FLOOR - 26 : HOOK_FLOOR - 44;
-                _king->set_position(_shadow_x, py - 80);
-                _king->set_horizontal_flip(second);
-                _king->set_visible(second ? (_phase_t / 3) % 4 != 0 : (_phase_t / 2) % 3 != 0);
+                _shadow->set_position(_shadow_x, py - 80);
+                _shadow->set_horizontal_flip(second);
+                _shadow->set_visible(second ? (_phase_t / 3) % 4 != 0 : (_phase_t / 2) % 3 != 0);
 
                 if(second && _phase_t == 70)
                 {
@@ -1233,7 +1335,7 @@ namespace
 
             if(_phase_t >= settle_frames())
             {
-                _king.reset();
+                _shadow.reset();
                 _hint_level = 0;
                 enter(phase::RISE);
             }
@@ -1253,19 +1355,31 @@ namespace
             clamp_hook_x();
         }
 
+        // Reeling (decision 0029): the hook stays still unless A (slow) or Up (fast) is held.
         void update_rise()
         {
             steer();
+            bool reeling = _in.up || _in.a_held;
 
-            if(! _in.b_held)
+            if(reeling)
             {
-                _hook_py -= _in.up ? RISE_FAST : RISE_SPEED;
+                _hook_py -= _in.up ? REEL_FAST : REEL_SLOW;
+                ++_reel_t;
+
+                if(_reel_t % (_in.up ? 16 : 32) == 1)
+                {
+                    sb::sfx(bn::sound_items::sfx_reel);
+                }
+            }
+            else
+            {
+                _reel_t = 0;
             }
 
             // The first cast of a run says the controls once at the bottom of the screen.
             if(_casts == 1 && _run == 1 && _phase_t == 1)
             {
-                hint("^ faster   Hold B: wait", 240);
+                hint("Hold A: reel    ^: fast", 300);
             }
 
             check_fish();
@@ -1286,7 +1400,7 @@ namespace
 
             for(fish& f : _fish)
             {
-                if(f.mode != fish_mode::SWIM || bn::abs(f.py - by) > 12)
+                if(f.mode != fish_mode::SWIM || bn::abs(f.py - by) > 16)
                 {
                     continue;
                 }
@@ -1295,8 +1409,10 @@ namespace
                 int cx = f.x.integer();
                 int front = f.dir > 0 ? cx + type.mouth : cx + type.tail;
                 int back = f.dir > 0 ? cx - type.tail : cx - type.mouth;
+                int dy = f.py - by;     // > 0: the fish is below the bait
 
-                if(bx >= back - 2 && bx <= front + 2 && bn::abs(f.py - by) <= type.half_h + 2)
+                if(bx >= back - CATCH_SIDE && bx <= front + CATCH_SIDE && dy >= -(type.half_h + CATCH_ABOVE) &&
+                   dy <= type.half_h + CATCH_BELOW)
                 {
                     hook_fish(f);
                 }
@@ -1316,8 +1432,7 @@ namespace
             BN_LOG("fishing: hooked ", type.name, " py ", f.py, " chain ", _chain.size());
             SB_EV("fishing hook ", type.name, " chain ", _chain.size(), " cast ", _casts);
             sb::sfx(bn::sound_items::sfx_bite);
-            f.mode = fish_mode::EMPTY;
-            f.timer = sb::rand_range(RESPAWN_MIN, RESPAWN_MAX);
+            f.mode = fish_mode::GONE;      // (nothing comes back this cast)
             f.sprite.reset();
             f.shown_frame = -1;
 
@@ -1465,11 +1580,6 @@ namespace
             _score += type.points;
             ++_catches;
 
-            if(_best_kind < 0 || type.points > FISH_TYPES[_best_kind].points)
-            {
-                _best_kind = kind;
-            }
-
             sb::sfx(bn::sound_items::sfx_point);
             bn::string<16> text("+");
             text.append(sb::to_text(type.points));
@@ -1487,6 +1597,130 @@ namespace
         }
 
         // ------------------------------------------------------------------ the King of the Pond (no input)
+        // Where things go in the cutscene (pond pixels: the centre of his 128x64 picture).
+        static constexpr int KING_APEX_X = 16;          // the slow-motion reveal, up in the sky
+        static constexpr int KING_APEX_PY = 36;
+        static constexpr int KING_LAND_X = 52;          // on the ice, right of the helper, looking at the player
+        static constexpr int KING_LAND_PY = 40;
+        static constexpr int TITLE_Y = 46;              // the title card (screen, no camera)
+        static constexpr int ARRIVE_FRAMES = 270;
+        static constexpr int PULL_FRAMES = 270;
+        static constexpr int BURST_FRAMES = 40;
+        static constexpr int REVEAL_FRAMES = 240;
+        static constexpr int CALM_LAND = 60;            // CALM: the frame he lands on the ice
+
+        void make_shadow(bn::fixed scale)
+        {
+            _shadow = bn::sprite_items::fishing_king_shadow.create_sprite(0, 0);
+            _shadow->set_camera(_camera);
+            _shadow->set_bg_priority(3);
+            _shadow->set_z_order(Z_BACK);
+            _shadow->set_visible(false);
+
+            if(scale != 1)
+            {
+                _shadow->set_scale(scale);
+            }
+        }
+
+        // His two halves (left, right of the picture); flipped when he faces left.
+        void make_king()
+        {
+            for(bn::optional<bn::sprite_ptr>* half : { &_king, &_king_r })
+            {
+                *half = bn::sprite_items::fishing_king.create_sprite(0, 0);
+                (*half)->set_camera(_camera);
+                (*half)->set_bg_priority(2);
+                (*half)->set_z_order(Z_FISH);
+            }
+
+            _king_frame = 0;
+            place_king();
+        }
+
+        void place_king()
+        {
+            if(! _king)
+            {
+                return;
+            }
+
+            const bn::sprite_tiles_item& tiles = bn::sprite_items::fishing_king.tiles_item();
+            int first = _king_frame * 2;
+            _king->set_tiles(tiles, first + (_king_left ? 1 : 0));
+            _king_r->set_tiles(tiles, first + (_king_left ? 0 : 1));
+            _king->set_horizontal_flip(_king_left);
+            _king_r->set_horizontal_flip(_king_left);
+            _king->set_position(_king_x - 32, _king_py - 80);
+            _king_r->set_position(_king_x + 32, _king_py - 80);
+        }
+
+        // Everything the cutscene made, gone (and the screen's fade and blending as before).
+        void clear_king_scene()
+        {
+            _shadow.reset();
+            _king.reset();
+            _king_r.reset();
+            _rays.clear();
+            _title.clear();
+            _title_mat.reset();
+            _bursts.clear();
+            _drop_sprites.clear();
+
+            for(drop& d : _drops)
+            {
+                d.live = false;
+            }
+
+            for(bn::sprite_ptr& g : _glints)
+            {
+                g.set_visible(false);
+            }
+
+            if(_flash > 0)
+            {
+                _flash = 0;
+                bn::bg_palettes::set_fade_intensity(0);
+                bn::sprite_palettes::set_fade_intensity(0);
+            }
+
+            bn::blending::set_transparency_alpha(1);
+        }
+
+        // A white flash that fades out over `frames`.
+        void flash(int frames)
+        {
+            _flash = frames;
+            _flash_frames = frames;
+            update_flash();
+        }
+
+        void update_flash()
+        {
+            if(_flash <= 0)
+            {
+                return;
+            }
+
+            --_flash;
+            bn::fixed intensity = bn::fixed(_flash) / _flash_frames;
+            bn::bg_palettes::set_fade(bn::color(31, 31, 31), intensity);
+            bn::sprite_palettes::set_fade(bn::color(31, 31, 31), intensity);
+        }
+
+        // The cooler, its total and the worms (top corners), hidden while he hangs in the air above them.
+        void show_hud_corners(bool shown)
+        {
+            bool visible = shown && _hud_visible;
+            _cooler.set_visible(visible);
+            _total_label.set_visible(visible);
+
+            for(bn::sprite_ptr& s : _bait_icons)
+            {
+                s.set_visible(visible);
+            }
+        }
+
         void start_king()
         {
             _helper_character = sb::npc_role_filler(sb::npc_role::IGLOO_FISHER, sb::player_character());
@@ -1496,17 +1730,15 @@ namespace
                 _helper_character = sb::player_character() == sb::chr::BILLY ? sb::chr::LILLIAN : sb::chr::BILLY;
             }
 
-            BN_LOG("fishing: the King bites! helper ", sb::character_name(_helper_character));
+            _king_fast = sb::progress::king_caught_count() > 0;
+            BN_LOG("fishing: the King bites! helper ", sb::character_name(_helper_character), " skippable ",
+                   _king_fast ? 1 : 0);
             SB_EV("fishing king scene helper ", sb::character_name(_helper_character), " stood_in ",
-                  sb::npc_role_stood_in(sb::npc_role::IGLOO_FISHER, sb::player_character()) ? 1 : 0);
-            _king = bn::sprite_items::fishing_king.create_sprite(0, 0, 0);
-            _king->set_camera(_camera);
-            _king->set_bg_priority(2);
-            _king->set_z_order(Z_FISH);
-            _king->set_horizontal_flip(true);      // swims in from the right, facing left
-            _king_x = _hook_x + 200;
-            _king_py = bait_py() + 1;
-            _king->set_position(_king_x, _king_py - 80);
+                  sb::npc_role_stood_in(sb::npc_role::IGLOO_FISHER, sb::player_character()) ? 1 : 0, " bait ",
+                  _golden ? 1 : 0, " skippable ", _king_fast ? 1 : 0);
+            _king_left = true;          // swims in from the right, facing left
+            _king_x = king_x_on_hook() + 230;
+            _king_py = king_py_on_hook();
             _king_step = king_step::ARRIVE;
             _king_t = 0;
             _hint_text = "";
@@ -1520,44 +1752,85 @@ namespace
             _king_t = 0;
         }
 
-        // The King's mouth on the hook (he faces left, so his mouth is on his left).
+        // His mouth on the hook (he faces left, so his mouth is on his left).
         bn::fixed king_x_on_hook() const
         {
-            return _hook_x + 1 + FISH_TYPES[KING].mouth;
+            return _hook_x + 1 + KING_MOUTH_X;
+        }
+
+        bn::fixed king_py_on_hook() const
+        {
+            return bait_py() + 1 - KING_MOUTH_Y;
         }
 
         void update_king()
         {
             ++_king_t;
             int t = _king_t;
+            bool shaking = false;       // he's on the hook: he thrashes
 
             switch(_king_step)
             {
             case king_step::ARRIVE:
-                // The pond rumbles, then the King himself swims up to the bait.
-                if(t == 1 || t == 70)
+                // The music stops. The pond rumbles, bubbles stream up, a HUGE shadow glides past behind, a second
+                // rumble shakes the screen, then he himself swims slowly up to the bait.
+                if(t == 1)
                 {
+                    sb::stop_music();
                     sb::sfx(bn::sound_items::sfx_rumble);
                     _shake = 40;
+                    make_shadow(2);
+                    _shadow_x = -200;
                 }
 
-                if(t >= 30)
+                if(_shadow)
                 {
-                    _king_x = bn::max(king_x_on_hook(), _king_x - bn::fixed(1.9));
+                    _shadow_x += 3;
+                    _shadow->set_position(_shadow_x, king_py_on_hook() - 40 - 80);
+                    _shadow->set_visible((t / 3) % 5 != 0);
+
+                    if(_shadow_x > 200)
+                    {
+                        _shadow.reset();
+                    }
                 }
 
-                if(t >= 140)
+                if(t == 100)
+                {
+                    sb::sfx(bn::sound_items::sfx_rumble);
+                    _shake = 60;
+                }
+
+                if(t == 120)
+                {
+                    make_king();
+                }
+
+                if(t > 120)
+                {
+                    _king_x = bn::max(king_x_on_hook(), _king_x - bn::fixed(1.6));
+                    _king_frame = (t / 14) % 2;
+                }
+
+                if(t == 200)
+                {
+                    SB_SHOT("fishing_king_arrive");
+                }
+
+                if(t >= ARRIVE_FRAMES)
                 {
                     _king_x = king_x_on_hook();
                     sb::sfx(bn::sound_items::sfx_bite);
-                    hint("The King bites!", 80);
+                    flash(12);
+                    _shake = 20;
+                    hint("WHOA! It bites!", 90);
                     next_king_step(king_step::BITE);
                 }
                 break;
 
             case king_step::BITE:
                 _rod_frame = ROD_BENT;
-                _king_x = king_x_on_hook() + ((t / 4) % 2) * 2;
+                shaking = true;
 
                 if(t == 12)
                 {
@@ -1572,7 +1845,7 @@ namespace
 
             case king_step::CALL:
                 // Up at the surface the player hangs on and calls for help.
-                _king_x = king_x_on_hook() + ((t / 4) % 2) * 2;
+                shaking = true;
 
                 if(t == 30)
                 {
@@ -1594,8 +1867,10 @@ namespace
 
             case king_step::HELP:
             {
-                // Billy (or his stand-in) runs in from the right.
-                _king_x = king_x_on_hook() + ((t / 4) % 2) * 2;
+                // Billy (or his stand-in) runs in from the right, all excited, and grabs the rod with you. They
+                // don't explain anything: it just happens. They call the player by name (as Billy, Lillian says
+                // "Billy": he's the one fishing).
+                shaking = true;
                 _helper_x = bn::max(HELPER_STOP_X, _helper_x - 2);
                 bool arrived = _helper_x == HELPER_STOP_X;
                 _helper->set_x(_helper_x);
@@ -1603,14 +1878,17 @@ namespace
                                    arrived ? sb::FRAME_SIDE : (t / 6) % 2 ? sb::FRAME_SIDE_WALK_A :
                                                                              sb::FRAME_SIDE_WALK_B);
 
-                if(t == 30)
+                if(t == 20)
                 {
                     _helper_label.clear();
                 }
 
-                if(arrived && t > 30 && _helper_label.empty())
+                if(arrived && t > 20 && _helper_label.empty())
                 {
-                    _helper_label.set(HELPER_STOP_X, -72, "Pull!", sb::text_color::YELLOW, sb::align::CENTER);
+                    bn::string<40> shout("Whoa! Hold on, ");
+                    shout.append(sb::character_name(sb::player_character()));
+                    shout.append("!");
+                    _helper_label.set(-12, -72, shout, sb::text_color::YELLOW, sb::align::CENTER);
                 }
 
                 if(t == 110)
@@ -1618,7 +1896,12 @@ namespace
                     SB_SHOT("fishing_king_help");
                 }
 
-                if(t >= 130)
+                if(t == 140)
+                {
+                    _helper_label.set(HELPER_STOP_X, -72, "Pull!", sb::text_color::YELLOW, sb::align::CENTER);
+                }
+
+                if(t >= 170)
                 {
                     _helper_label.clear();
                     next_king_step(king_step::PULL);
@@ -1628,13 +1911,12 @@ namespace
 
             case king_step::PULL:
             {
-                // Together they pull him up, heave by heave.
-                constexpr int PULL_FRAMES = 240;
+                // Together they pull him up, heave by heave. The pond rumbles as he nears the top.
+                shaking = true;
                 bn::fixed f = bn::fixed(bn::min(t, PULL_FRAMES)) / PULL_FRAMES;
                 int heave = ((t / 20) % 2) ? 3 : 0;
                 _hook_py = bn::fixed(HOOK_FLOOR) - bn::fixed(HOOK_FLOOR - WATER_PY - 4) * f - heave;
                 _hook_x += (bn::fixed(HOLE_X) - _hook_x) / 40;
-                _king_x = king_x_on_hook() + ((t / 5) % 2);
                 int pose = (t / 20) % 2 ? sb::FRAME_SIDE_WALK_A : sb::FRAME_SIDE;
                 _helper->set_tiles(sb::character_sprite(_helper_character).tiles_item(), pose);
 
@@ -1643,48 +1925,136 @@ namespace
                     sb::sfx(bn::sound_items::sfx_reel);
                 }
 
+                if(t == PULL_FRAMES - 40)
+                {
+                    sb::sfx(bn::sound_items::sfx_rumble);
+                    _shake = 50;
+                }
+
                 if(t >= PULL_FRAMES)
                 {
-                    _hook_wet = false;
-                    _splash_t = 0;
-                    sb::sfx(bn::sound_items::sfx_splash);
-                    _hook_x = HOLE_X;
-                    next_king_step(king_step::SPLASH);
+                    start_burst();
+                    next_king_step(king_step::BURST);
                 }
                 break;
             }
 
-            case king_step::SPLASH:
+            case king_step::BURST:
             {
-                // He leaps out of the hole and lands on the ice; everyone cheers.
-                constexpr int LEAP = 60;
-                bn::fixed f = bn::fixed(bn::min(t, LEAP)) / LEAP;
-                bn::fixed x0 = HOLE_X + 30, x1 = 46;
-                bn::fixed py0 = WATER_PY + 8, py1 = 48;
-                _king_x = x0 + (x1 - x0) * f;
-                _king_py = py0 + (py1 - py0) * f - bn::fixed(46) * 4 * f * (1 - f);
-                _hook_x = _king_x - FISH_TYPES[KING].mouth - 1;
-                _hook_py = _king_py - 6;
+                // He bursts out of the hole: a white flash, three big splashes, water everywhere, and up he goes.
+                bn::fixed u = bn::fixed(bn::min(t, BURST_FRAMES)) / BURST_FRAMES;
+                bn::fixed ease = 1 - (1 - u) * (1 - u) * (1 - u);
+                bn::fixed x0 = HOLE_X + 1 + KING_MOUTH_X, py0 = WATER_PY + 30;
+                _king_x = x0 + (bn::fixed(KING_APEX_X) - x0) * ease;
+                _king_py = py0 + (bn::fixed(KING_APEX_PY) - py0) * ease;
+                _king_frame = (t / 4) % 2;
 
-                if(t == LEAP)
+                for(int i = 0; i < _bursts.size(); ++i)
                 {
-                    sb::sfx(bn::sound_items::sfx_land);
-                    _player.set_tiles(sb::character_sprite(sb::player_character()).tiles_item(), sb::FRAME_CHEER);
-                    _helper->set_tiles(sb::character_sprite(_helper_character).tiles_item(), sb::FRAME_CHEER);
-                    _rod_frame = ROD_OUT;
-                    sb::progress::add_king_caught();
-                    _king_landed = true;
-                    _best_kind = KING;
-                    ++_catches;
-                    sb::play_jingle(bn::music_items::jingle_record);
+                    int fr = bn::min(2, (t + i * 3) / 12);
+                    _bursts[i].set_tiles(bn::sprite_items::fishing_burst.tiles_item(), fr);
+                    _bursts[i].set_visible(t < 36 + i * 3);
                 }
 
-                if(t == LEAP + 14)
+                if(t == 6)
                 {
-                    SB_SHOT("fishing_king_splash");
+                    SB_SHOT("fishing_king_burst");
                 }
 
-                if(t >= LEAP + 60)
+                if(t >= BURST_FRAMES)
+                {
+                    _bursts.clear();
+                    start_reveal();
+                    next_king_step(king_step::REVEAL);
+                }
+                break;
+            }
+
+            case king_step::REVEAL:
+            {
+                // Slow motion: he hangs in the air, slowly wagging, light rays turning behind him, sparkles
+                // circling, and the title card stamps down: KING OF THE POND.
+                _king_x = KING_APEX_X;
+                _king_py = KING_APEX_PY + bn::degrees_lut_sin((t * 3) % 360) * 2;
+                _king_frame = (t / 24) % 2;
+                _rays_alpha = bn::min(bn::fixed(0.6), bn::fixed(t) / 60);
+                update_rays(t);
+                orbit_glints(t, true);
+
+                if(t == 50)
+                {
+                    stamp_title();
+                }
+
+                if(_title_mat && t >= 50)
+                {
+                    bn::fixed scale = bn::max(bn::fixed(1), bn::fixed(2) - bn::fixed(t - 50) / 10);
+                    place_title(scale);
+                }
+
+                if(t == 90)
+                {
+                    SB_SHOT("fishing_king_reveal");
+                }
+
+                if(t >= REVEAL_FRAMES)
+                {
+                    next_king_step(king_step::CALM);
+                }
+                break;
+            }
+
+            case king_step::CALM:
+            {
+                // Back to reality: the rays and the card fade away, the sparkles go out, and he flops down onto
+                // the ice with a thud. Then the normal catch and celebration.
+                _rays_alpha = bn::max(bn::fixed(0), bn::fixed(0.6) - bn::fixed(t) / 40);
+                update_rays(t);
+                orbit_glints(t, t < 30 && t % 2 == 0);
+
+                if(t == 30)
+                {
+                    _rays.clear();
+                    bn::blending::set_transparency_alpha(1);
+                }
+
+                if(_title_mat)
+                {
+                    bn::fixed scale = bn::fixed(1) - bn::fixed(bn::min(t, 18)) / 20;
+                    place_title(scale);
+
+                    if(t >= 18)
+                    {
+                        _title.clear();
+                        _title_mat.reset();
+                    }
+                }
+
+                if(t >= 10 && t <= CALM_LAND)
+                {
+                    bn::fixed f = bn::fixed(t - 10) / (CALM_LAND - 10);
+                    _king_x = bn::fixed(KING_APEX_X) + bn::fixed(KING_LAND_X - KING_APEX_X) * f;
+                    _king_py = bn::fixed(KING_APEX_PY) + bn::fixed(KING_LAND_PY - KING_APEX_PY) * f -
+                               bn::fixed(24) * 4 * f * (1 - f);
+                    _king_frame = (t / 8) % 2;
+                }
+
+                if(t == CALM_LAND)
+                {
+                    land_king();
+                }
+
+                if(t == CALM_LAND + 14)
+                {
+                    SB_SHOT("fishing_king_landed");
+                }
+
+                if(t > CALM_LAND)
+                {
+                    _king_frame = (t / 30) % 2;     // a last flap of the tail now and then
+                }
+
+                if(t >= CALM_LAND + 70)
                 {
                     start_celebration();
                     next_king_step(king_step::CHEER);
@@ -1709,25 +2079,208 @@ namespace
                 break;
             }
 
-            if(_king_step == king_step::ARRIVE || _king_step == king_step::BITE || _king_step == king_step::PULL)
+            if(shaking)
             {
-                _king_py = bait_py() + 1;
+                // On the hook: his mouth stays on it, and he thrashes.
+                _king_x = king_x_on_hook() + ((t / 4) % 2) * 2;
+                _king_py = king_py_on_hook();
+                _king_frame = (t / 5) % 2;
+            }
+            else if(_king_step == king_step::ARRIVE)
+            {
+                _king_py = king_py_on_hook();
             }
 
-            if(_king)
+            if(_king_step != king_step::CHEER)
             {
-                int frame = (_king_t / (_king_step == king_step::ARRIVE ? 14 : 5)) % 2;
-                _king->set_tiles(bn::sprite_items::fishing_king.tiles_item(), frame);
-
-                if(_king_step != king_step::CHEER)
-                {
-                    _king->set_position(_king_x, _king_py - 80);
-                }
+                place_king();
             }
 
-            // The player hangs on (shaking a little) from the bite until he's landed.
+            update_flash();
+
+            // The player hangs on (shaking a little) from the bite until he's out of the water.
             bool hanging_on = _king_step >= king_step::BITE && _king_step <= king_step::PULL;
             _player.set_x(CHAR_X + (hanging_on ? (_king_t / 3) % 2 : 0));
+        }
+
+        void start_burst()
+        {
+            _hook_wet = false;
+            _hook_x = HOLE_X;
+            _rod_frame = ROD_OUT;
+            _splash_t = 0;
+            sb::sfx(bn::sound_items::sfx_splash);
+            sb::sfx(bn::sound_items::sfx_whoosh);
+            flash(30);
+            _shake = 40;
+            show_hud_corners(false);
+            _hint_text = "";
+            _hint_timer = 0;
+            constexpr int burst_dx[BURST_COUNT] = { -22, 0, 22 };
+
+            for(int i = 0; i < BURST_COUNT; ++i)
+            {
+                bn::sprite_ptr b = bn::sprite_items::fishing_burst.create_sprite(HOLE_X + 1 + burst_dx[i],
+                                                                                 WATER_PY - 14 - (i == 1 ? 6 : 0) - 80);
+                b.set_camera(_camera);
+                b.set_bg_priority(2);
+                b.set_z_order(Z_FRONT);
+                b.set_horizontal_flip(i == 2);
+                _bursts.push_back(b);
+            }
+
+            for(int i = 0; i < DROP_COUNT; ++i)
+            {
+                drop& d = _drops[i];
+                d.live = true;
+                d.x = HOLE_X + sb::rand_range(-6, 6);
+                d.py = WATER_PY - 4;
+                d.vx = bn::fixed(sb::rand_range(-24, 24)) / 10;
+                d.vy = -bn::fixed(sb::rand_range(30, 55)) / 10;
+                bn::sprite_ptr s = bn::sprite_items::fishing_bubble.create_sprite(d.x, d.py - 80);
+                s.set_camera(_camera);
+                s.set_bg_priority(2);
+                s.set_z_order(Z_FRONT);
+                _drop_sprites.push_back(s);
+            }
+        }
+
+        void update_drops()
+        {
+            for(int i = 0; i < _drop_sprites.size(); ++i)
+            {
+                drop& d = _drops[i];
+
+                if(! d.live)
+                {
+                    _drop_sprites[i].set_visible(false);
+                    continue;
+                }
+
+                d.vy += bn::fixed(0.16);
+                d.x += d.vx;
+                d.py += d.vy;
+
+                if(d.py > WATER_PY + 2 && d.vy > 0)
+                {
+                    d.live = false;
+                }
+
+                _drop_sprites[i].set_position(d.x, d.py - 80);
+            }
+        }
+
+        void start_reveal()
+        {
+            sb::sfx(bn::sound_items::sfx_whoosh);
+
+            for(int i = 0; i < 4; ++i)
+            {
+                bn::sprite_ptr r = bn::sprite_items::fishing_rays.create_sprite(0, 0);
+                r.set_camera(_camera);
+                r.set_bg_priority(2);
+                r.set_z_order(Z_BACK);
+                r.set_horizontal_flip(i % 2 == 1);
+                r.set_vertical_flip(i >= 2);
+                r.set_blending_enabled(true);
+                _rays.push_back(r);
+            }
+
+            _rays_alpha = 0;
+            update_rays(0);
+        }
+
+        // The four quarters of the sunburst round the King's middle, shimmering between their two frames.
+        void update_rays(int t)
+        {
+            if(_rays.empty())
+            {
+                return;
+            }
+
+            bn::blending::set_transparency_alpha(bn::max(bn::fixed(0.01), _rays_alpha));
+            int frame = (t / 16) % 2;
+
+            for(int i = 0; i < _rays.size(); ++i)
+            {
+                int dx = i % 2 ? 32 : -32;
+                int dy = i >= 2 ? 32 : -32;
+                _rays[i].set_tiles(bn::sprite_items::fishing_rays.tiles_item(), frame);
+                _rays[i].set_position(_king_x + dx, _king_py + dy - 80);
+                _rays[i].set_visible(_rays_alpha > 0);
+            }
+        }
+
+        // The golden sparkles circling him in the reveal.
+        void orbit_glints(int t, bool shown)
+        {
+            for(int i = 0; i < _glints.size(); ++i)
+            {
+                bn::sprite_ptr& g = _glints[i];
+
+                if(! shown)
+                {
+                    g.set_visible(false);
+                    continue;
+                }
+
+                int angle = (t * 2 + i * 45) % 360;
+                int r = 52 + (i % 2) * 14;
+                g.set_position(_king_x + bn::degrees_lut_cos(angle) * r,
+                               _king_py + bn::degrees_lut_sin(angle) * (r / 2) - 80);
+                g.set_tiles(bn::sprite_items::fishing_sparkle.tiles_item(), (t / 6 + i) % 2);
+                g.set_visible(true);
+            }
+        }
+
+        void stamp_title()
+        {
+            _title_mat = bn::sprite_affine_mat_ptr::create();
+
+            for(int i = 0; i < 2; ++i)
+            {
+                bn::sprite_ptr s = bn::sprite_items::fishing_title.create_sprite(0, TITLE_Y, i);
+                s.set_bg_priority(1);
+                s.set_z_order(Z_FRONT);
+                s.set_affine_mat(*_title_mat);
+                _title.push_back(s);
+            }
+
+            place_title(2);
+            sb::sfx(bn::sound_items::sfx_perfect);
+            sb::play_jingle(bn::music_items::jingle_record);
+            flash(14);
+            _shake = 14;
+        }
+
+        void place_title(bn::fixed scale)
+        {
+            if(! _title_mat)
+            {
+                return;
+            }
+
+            bn::fixed s = bn::max(bn::fixed(0.05), scale);
+            _title_mat->set_scale(s);
+
+            for(int i = 0; i < _title.size(); ++i)
+            {
+                _title[i].set_position((i ? 32 : -32) * s, TITLE_Y);
+            }
+        }
+
+        // He lands on the ice: caught! (The count is saved now: the map's trophy, decision 0029.)
+        void land_king()
+        {
+            sb::sfx(bn::sound_items::sfx_land);
+            _shake = 12;
+            _player.set_tiles(sb::character_sprite(sb::player_character()).tiles_item(), sb::FRAME_CHEER);
+            _helper->set_tiles(sb::character_sprite(_helper_character).tiles_item(), sb::FRAME_CHEER);
+            _rod_frame = ROD_OUT;
+            sb::progress::add_king_caught();
+            _king_landed = true;
+            ++_catches;
+            show_hud_corners(true);
         }
 
         // The celebration: a box with the King, big and sparkling, and his points.
@@ -1736,23 +2289,30 @@ namespace
             _score += KING_POINTS;
             _cast_points += KING_POINTS;
             _cooler.set_tiles(bn::sprite_items::fishing_cooler.tiles_item(), 3);
-            sb::panel(5, 1, 20, 13);
+            sb::panel(4, 0, 22, 15);
             _total_label.set_visible(false);
             _cooler.set_visible(false);
-            _king->remove_camera();
-            _king->set_bg_priority(0);
-            _king->set_z_order(Z_FRONT);
-            _king->set_horizontal_flip(false);
-            _king->set_scale(2);
-            _king->set_position(0, -28);
-            _title_label.set(0, -58, "King of the Pond!", sb::text_color::BLUE, sb::align::CENTER);
+
+            for(bn::optional<bn::sprite_ptr>* half : { &_king, &_king_r })
+            {
+                (*half)->remove_camera();
+                (*half)->set_bg_priority(0);
+                (*half)->set_z_order(Z_FRONT);
+            }
+
+            _king_left = false;
+            _king_frame = 0;
+            _king_x = 0;
+            _king_py = -30 + 80;        // (place_king() takes pond rows: without the camera, screen y + 80)
+            place_king();
+            _title_label.set(0, -68, "King of the Pond!", sb::text_color::BLUE, sb::align::CENTER);
             bn::string<24> points("+");
             points.append(sb::to_text(KING_POINTS));
-            _points_label.set(0, 4, points, sb::text_color::GREEN, sb::align::CENTER);
+            _points_label.set(0, 12, points, sb::text_color::GREEN, sb::align::CENTER);
             bn::string<40> with("Landed with ");
             with.append(sb::character_name(_helper_character));
             with.append("!");
-            _detail_label.set(0, 20, with, sb::text_color::DARK, sb::align::CENTER);
+            _detail_label.set(0, 26, with, sb::text_color::DARK, sb::align::CENTER);
             sb::sfx(bn::sound_items::sfx_record);
             BN_LOG("fishing: King landed, caught ", sb::progress::king_caught_count(), " times, score ", _score);
             SB_EV("fishing king landed count ", sb::progress::king_caught_count(), " score ", _score);
@@ -1766,7 +2326,7 @@ namespace
             _title_label.clear();
             _points_label.clear();
             _detail_label.clear();
-            _king.reset();
+            clear_king_scene();
             _helper.reset();
             _helper_label.clear();
             _player.set_tiles(sb::character_sprite(sb::player_character()).tiles_item(), sb::FRAME_SIDE_SIT);
@@ -1823,13 +2383,8 @@ namespace
             {
                 ++f.anim;
 
-                if(f.mode == fish_mode::EMPTY)
+                if(f.mode != fish_mode::SWIM)
                 {
-                    if(--f.timer <= 0)
-                    {
-                        new_fish(f, true);
-                    }
-
                     continue;
                 }
 
@@ -1945,14 +2500,19 @@ namespace
 
         void update_bubbles()
         {
+            // While the King comes up, a stream of bubbles (all of them); otherwise one now and then (the first 3).
+            bool stream = _phase == phase::KING && _king_step <= king_step::PULL;
+            int period = stream ? 20 : 75;
+            int used = stream ? BUBBLE_COUNT : 3;
+
             for(int i = 0; i < BUBBLE_COUNT; ++i)
             {
                 if(_bubble_py[i] < 0)
                 {
                     // A new bubble now and then from a hook in the water.
-                    if(_hook_wet && (_t + i * 25) % 75 == 0)
+                    if(_hook_wet && i < used && (_t + i * period / used) % period == 0)
                     {
-                        _bubble_x[i] = _hook_x.integer() + sb::rand_range(-3, 3);
+                        _bubble_x[i] = _hook_x.integer() + sb::rand_range(stream ? -20 : -3, stream ? 40 : 3);
                         _bubble_py[i] = _hook_py + 2;
                     }
                     else
@@ -1974,6 +2534,58 @@ namespace
                 int wobble = ((_t + i * 20) / 20) % 2;
                 _bubbles[i].set_position(_bubble_x[i] + wobble, _bubble_py[i] - 80);
                 _bubbles[i].set_visible(true);
+            }
+        }
+
+        // The King bait's golden sparkles: a trail behind the bait as it flies, a ring of them when it splashes in,
+        // and now and then a twinkle at the hook. (The King's reveal moves them itself: orbit_glints().)
+        void update_glints()
+        {
+            if(_phase == phase::KING)
+            {
+                return;
+            }
+
+            for(int i = 0; i < _glints.size(); ++i)
+            {
+                bn::sprite_ptr& g = _glints[i];
+                bool shown = false;
+                bn::fixed x, py;
+
+                if(_golden && _phase == phase::FLY && i < 4)
+                {
+                    // a trail: where the bait was a few frames ago
+                    int back = _phase_t - (i + 1) * 3;
+                    shown = back > 0;
+                    bn::fixed f = bn::fixed(bn::min(back, FLY_FRAMES)) / FLY_FRAMES;
+                    int apex = 14 + _power * 30 / 100;
+                    x = _fly_x0 + (bn::fixed(HOLE_X) - _fly_x0) * f;
+                    py = _fly_py0 + (bn::fixed(WATER_PY) - _fly_py0) * f - bn::fixed(apex) * 4 * f * (1 - f);
+                }
+                else if(_golden && _phase == phase::SINK && _phase_t < 24 && i < 6)
+                {
+                    // a ring flying out of the hole as the golden bait splashes in
+                    int angle = 200 + i * 28;
+                    bn::fixed r = bn::fixed(_phase_t) * bn::fixed(1.4);
+                    x = bn::fixed(HOLE_X) + bn::degrees_lut_cos(angle % 360) * r;
+                    py = bn::fixed(WATER_PY - 4) + bn::degrees_lut_sin(angle % 360) * r;
+                    shown = true;
+                }
+                else if(_golden && _hook_wet && i == 0 && (_t % 50) < 14 &&
+                        (_phase == phase::SINK || _phase == phase::SETTLE || _phase == phase::RISE))
+                {
+                    x = _hook_x + 4;
+                    py = _hook_py + 2;
+                    shown = true;
+                }
+
+                g.set_visible(shown && _hud_visible);
+
+                if(shown)
+                {
+                    g.set_position(x, py - 80);
+                    g.set_tiles(bn::sprite_items::fishing_sparkle.tiles_item(), (_t / 4 + i) % 2);
+                }
             }
         }
 
@@ -2025,6 +2637,7 @@ namespace
                 break;
 
             case phase::KING:
+                // (CALL, HELP and from BURST on: up at the surface)
                 if(_king_step == king_step::ARRIVE || _king_step == king_step::BITE)
                 {
                     target = hook_py() - 96;
@@ -2098,13 +2711,22 @@ namespace
 
             int bait_left = CASTS - _casts;
 
+            if(int(_golden) != _shown_golden)
+            {
+                // The King bait: golden worms in the HUD and a golden hook (decision 0029).
+                _shown_golden = _golden;
+                _shown_bait = -1;
+                _hook.set_tiles(bn::sprite_items::fishing_hook.tiles_item(), _golden ? 1 : 0);
+            }
+
             if(bait_left != _shown_bait)
             {
                 _shown_bait = bait_left;
 
                 for(int i = 0; i < CASTS; ++i)
                 {
-                    _bait_icons[i].set_tiles(bn::sprite_items::fishing_bait.tiles_item(), i < bait_left ? 0 : 1);
+                    _bait_icons[i].set_tiles(bn::sprite_items::fishing_bait.tiles_item(),
+                                             i >= bait_left ? 1 : _golden ? 2 : 0);
                 }
             }
 
@@ -2196,7 +2818,7 @@ namespace
             int bottom = hook_py();
             int top_py = tip_py() + 1;
             bool flying = _phase == phase::FLY;
-            bool celebrating = _phase == phase::KING && _king_step >= king_step::SPLASH;   // he's out: no line
+            bool celebrating = _phase == phase::KING && _king_step >= king_step::BURST;    // he's out: no line
 
             _rod.set_tiles(bn::sprite_items::fishing_rod.tiles_item(), _rod_frame);
             _rod.set_visible(! (_phase == phase::KING && _king_landed));     // (the player cheers, arms up)
@@ -2419,8 +3041,8 @@ namespace
                     continue;
                 }
 
-                // Where the fish will be when the line gets to its lane (at the slow rise).
-                int frames = (bn::fixed(dy) / RISE_SPEED).integer();
+                // Where the fish will be when the line gets to its lane (reeling slowly).
+                int frames = (bn::fixed(dy) / REEL_SLOW).integer();
                 int fx = (f.x + FISH_TYPES[f.kind].speed * f.dir * frames).integer();
                 fx = bn::max(FIELD_LEFT + 8, bn::min(FIELD_RIGHT - 8, fx));
                 int reach_x = (STEER_SPEED * frames).integer() + 6;
@@ -2473,15 +3095,22 @@ namespace
                 c.right = true;
             }
 
+            c.a_held = true;        // reels slowly ...
+
             if(best >= 0)
             {
-                // Hold B for a fish in its lane right above that's still on its way over.
+                // ... but lets go (the hook stays) for a good fish in its lane right here that's still on its way.
                 int dy = by - _fish[best].py;
-                c.b_held = BOT.waits && dy <= 3 && bn::abs(best_x - hx) > 4;
+                bool want = BOT.wait_min && FISH_TYPES[_fish[best].kind].points >= BOT.wait_min && dy <= 3 &&
+                            bn::abs(best_x - hx) > 4;
+                _bot_wait = want ? _bot_wait + 1 : 0;
+                c.a_held = ! want || _bot_wait >= BOT_PATIENCE;     // (out of patience: reels on past it)
             }
             else
             {
+                _bot_wait = 0;
                 c.up = BOT.use_up;
+                c.a_held = ! BOT.use_up;
             }
 
             return c;
@@ -2496,9 +3125,9 @@ namespace
         { sb::KEY_A, "A", "Cast" }, { 0, "", "gold: Perfect!" },
     };
     constexpr sb::controls_label REEL_LABELS[] = {
+        { sb::KEY_A, "Hold A", "Reel" }, { 0, "", "let go: stop" },
+        { sb::KEY_DPAD, "^", "Fast" },
         { sb::KEY_DPAD, "", "Steer" },
-        { sb::KEY_DPAD, "^", "Faster" },
-        { sb::KEY_B, "Hold B", "Wait" },
     };
     constexpr sb::controls_label BUMP_LABELS[] = {
         { sb::KEY_DPAD, "", "Steer clear" },
@@ -2508,7 +3137,7 @@ namespace
     };
     constexpr sb::controls_page CONTROLS_PAGES[] = {
         { "Cast", CAST_LABELS, "More power: deeper. 3 casts.", sb::KEY_A },
-        { "Reel", REEL_LABELS, "Just touch a fish to hook it.", sb::KEY_DPAD | sb::KEY_B },
+        { "Reel", REEL_LABELS, "Just touch a fish to hook it.", sb::KEY_A | sb::KEY_DPAD },
         { "Bumps", BUMP_LABELS, "A bump knocks off your newest fish.", sb::KEY_DPAD },
         { "Pause", PAUSE_LABELS, "Bigger, shinier fish score more!", sb::KEY_START },
     };
@@ -2757,7 +3386,8 @@ namespace
 
         case PAGE_REEL:
         {
-            // The line rises; steer to a fish: hooked. Hold B: wait for the next one. Up: faster.
+            // Hold A: the line comes up slowly while + steers to a fish: hooked. Let go: the hook stays still and
+            // the next fish swims over into it. ^: up fast.
             int k = t % 200;
             int hx = 0;
             bn::fixed hpy = view_py + 44;
@@ -2766,17 +3396,12 @@ namespace
             {
                 hpy -= bn::fixed(k) * bn::fixed(0.3);
                 hx = -30 + k * 3 / 5;
-                state.pressed = sb::KEY_DPAD;
+                state.pressed = sb::KEY_A | sb::KEY_DPAD;
                 state.dpad = 1;
             }
             else if(k < 120)
             {
-                hpy -= 15;
-
-                if(k >= 70)
-                {
-                    state.pressed = sb::KEY_B;
-                }
+                hpy -= 15;      // nothing pressed: the hook stays
             }
             else
             {
@@ -2789,7 +3414,7 @@ namespace
             line_to(hx, hook);
             int attach = hook + 7;
 
-            // Fish 1 swims into the hook at k 50, fish 2 comes over while B waits (k 70..105).
+            // Fish 1 swims into the hook at k 50, fish 2 comes over while the hook waits (k 70..105).
             if(k < 50)
             {
                 swim(_p_fish_a, TROUT, 42 - k * 3 / 5, view_py + 34, true, t);
@@ -2810,12 +3435,17 @@ namespace
 
             if(k >= 120)
             {
-                text = "^ faster";
+                text = "^ fast";
                 text_ly = 8;
             }
-            else if(k >= 70)
+            else if(k >= 60)
             {
-                text = "Hold B: wait";
+                text = "Let go: stop";
+                text_ly = 8;
+            }
+            else
+            {
+                text = "Hold A: reel";
                 text_ly = 8;
             }
             break;
@@ -2923,63 +3553,23 @@ namespace
         fishing_game& _game;
     };
 
-    // The biggest fish record (record_slot::FISHING_BIGGEST, docs/decisions/0017-record-slots.md): points * 16 +
-    // kind + 1, so a fish worth more points is bigger, and the name still reads right if the points change.
-    int biggest_fish_value(int kind)
-    {
-        return FISH_TYPES[kind].points * 16 + kind + 1;
-    }
-
-    // "Golden Carp" (compact: "Carp"), the fish in a biggest-fish value, or empty for no record.
-    const char* biggest_fish_name(int value, bool compact)
-    {
-        int kind = (value - 1) % 16;
-
-        if(value <= 0 || kind >= KIND_COUNT)
-        {
-            return "";
-        }
-
-        return compact ? FISH_TYPES[kind].short_name : FISH_TYPES[kind].name;
-    }
-
-    // "Golden Carp by Ella" (compact: "Carp  Ella", which fits the High scores rows), or empty if nobody has
-    // landed a fish yet.
-    bn::string<40> biggest_fish_text(bool compact)
-    {
-        bn::string<40> text;
-        int value = sb::extra_score(sb::record_slot::FISHING_BIGGEST);
-        const char* name = biggest_fish_name(value, compact);
-
-        if(name[0])
-        {
-            text.append(name);
-            text.append(compact ? "  " : " by ");
-            text.append(sb::extra_name(sb::record_slot::FISHING_BIGGEST));
-        }
-
-        return text;
-    }
-
     // The result box. Returns true to fish again.
     [[maybe_unused]] bool show_results(const fishing_game& game)
     {
-        // The records first, then the ornament: award_ornament() saves the tier and then waits on its banner, so a
-        // power-off during the banner must not lose them. (The banner plays the jingle: then we don't.)
+        // The record first, then the ornament: award_ornament() saves the tier and then waits on its banner, so a
+        // power-off during the banner must not lose it. (The banner plays the jingle: then we don't.) One record:
+        // the best score (the biggest fish is no longer kept, decision 0029).
         bool record = sb::submit_extra(sb::record_slot::FISHING_BEST, game.score(), sb::player_character());
-        bool biggest = game.best_kind() >= 0 &&
-                       sb::submit_extra(sb::record_slot::FISHING_BIGGEST, biggest_fish_value(game.best_kind()),
-                                        sb::player_character());
         bool banner = sb::award_ornament(sb::GAME_FISHING, 0, game.score()) > 0;
 
         if(! banner)
         {
-            sb::play_jingle(record || biggest ? bn::music_items::jingle_record : bn::music_items::jingle_over);
+            sb::play_jingle(record ? bn::music_items::jingle_record : bn::music_items::jingle_over);
         }
 
         // Everything fits in the box (rows 0..13) so the menu below (rows 14..19) doesn't cover it.
         sb::panel(3, 0, 24, 14);
-        sb::label title, result, detail, best, biggest_label, record_label;
+        sb::label title, result, detail, best, record_label;
         title.set(0, -71, game.king_landed() ? "King of the Pond!" : "3 casts done!", sb::text_color::BLUE,
                   sb::align::CENTER);
 
@@ -2988,29 +3578,23 @@ namespace
         result.set(0, -55, text, sb::text_color::DARK, sb::align::CENTER);
         detail.set(0, -39, game.detail(), sb::text_color::DARK, sb::align::CENTER);
 
-        // The two records: the best score, and the biggest fish anyone has landed.
+        // The record: the best score.
         bn::string<48> best_text("Best score: ");
         bn::string<40> record_text = sb::fishing_best_text(false);
         best_text.append(record_text.empty() ? bn::string_view("---") : bn::string_view(record_text));
         best.set(0, -15, best_text, sb::text_color::RED, sb::align::CENTER);
 
-        bn::string<48> biggest_text("Biggest: ");
-        bn::string<40> fish_text = biggest_fish_text(true);
-        biggest_text.append(fish_text.empty() ? bn::string_view("---") : bn::string_view(fish_text));
-        biggest_label.set(0, -1, biggest_text, sb::text_color::RED, sb::align::CENTER);
-
         for(int t = 0; t < 50; ++t)
         {
-            if((record || biggest) && t % 20 == 0)
+            if(record && t % 20 == 0)
             {
-                record_label.set(0, 18, record ? "{ NEW RECORD! {" : "{ NEW BIGGEST FISH! {", sb::text_color::YELLOW,
-                                 sb::align::CENTER);
+                record_label.set(0, 10, "{ NEW RECORD! {", sb::text_color::YELLOW, sb::align::CENTER);
             }
 
             sb::update();
         }
 
-        if(record || biggest)
+        if(record)
         {
             sb::sfx(bn::sound_items::sfx_record);
         }
@@ -3038,22 +3622,6 @@ bn::string<40> sb::fishing_best_text(bool compact)
     }
 
     return text;
-}
-
-// Ice Fishing's other record for the High scores screen (sb_games.h: game_info::mode_record): the biggest single
-// fish anyone has landed (record_slot::FISHING_BIGGEST), "Biggest  Carp  Ella" (short: the "Other modes" row is
-// "Ice Fishing Biggest  King  Alyssa" at its widest). It shows on the High scores details page under the best
-// score, and on the "Other modes" page.
-bool sb::fishing_mode_record(int index, const char*& name, bn::string<40>& text)
-{
-    if(index != 0)
-    {
-        return false;
-    }
-
-    name = "Biggest";
-    text = biggest_fish_text(true);
-    return true;
 }
 
 void sb::fishing_run()

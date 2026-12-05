@@ -58,7 +58,6 @@ namespace sb
 
     // Each game's records in its other modes (game_info::mode_record), defined in the game's own file.
     bool sled_mode_record(int index, const char*& name, bn::string<40>& text);
-    bool fishing_mode_record(int index, const char*& name, bn::string<40>& text);
     bool horse_mode_record(int index, const char*& name, bn::string<40>& text);
     bool snowball_mode_record(int index, const char*& name, bn::string<40>& text);
 
