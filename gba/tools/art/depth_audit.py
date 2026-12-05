@@ -14,7 +14,7 @@ stand or walk through (every walkable cell, and every 2 px of every step between
   - A pixel is drawn WRONG when the person's sprite covers a top-layer pixel they are behind, or a top-layer
     pixel covers the person where they are in front of it. (Anything that can be in front of a person must be
     on the top layer: the ground is always drawn under them.)
-  - It also checks the other sprites sorted the same way: the hidden golden presents (a small 16x16 box,
+  - It also checks the other sprites sorted the same way: the hidden presents (small 16x16 boxes,
     not a 30 px person), the horse and the reindeer, and the snowman outfits.
 
 A wrong pixel where the other choice (in front / behind) would have been right is a bug in the boxes
@@ -181,11 +181,12 @@ def audit(m):
                 f"step {x},{y}->{x + (d == 0)},{y + (d == 1)} +{k}px"
             problems.append({"label": label, "cx": cx, "feet": feet, "behind": behind, "wrong": min(wf, wb),
                              "objects": sorted(m.name(o) for o in owners), "who": who, "what": "person"})
-    # The hidden golden presents (world_fx frame 5/6, 16x16, feet on the bottom of their cell).
+    # The hidden presents (present i: world_fx frame 16 + i, glinting 21 + i, 16x16, feet on the bottom of their
+    # cell). Each has its own size, so each is checked with its own shape.
     fx = os.path.join(ROOT, "graphics", "world", "world_fx.bmp")
-    present = sprite_masks(fx, 16, (5, 6))
     presents_behind = []
-    for (x, y) in mw.PRESENT_SPOTS:
+    for i, (x, y) in enumerate(mw.PRESENT_SPOTS):
+        present = sprite_masks(fx, 16, (16 + i, 21 + i))
         cx, feet = x * CELL + 8, (y + 1) * CELL
         wf, wb, owners = m.score(present, cx - 8, feet - 16, feet)
         presents_behind.append(wb < wf)

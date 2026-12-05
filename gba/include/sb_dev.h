@@ -41,6 +41,17 @@ namespace sb::dev
         TOUR,               // "tour": the auto tour smoke test (world_map.cpp drives it)
         DEPTH,              // "depth": the draw order sweep: the player visits every spot next to a tree, roof,
                             //   lamp or snowman with a screenshot each (world_map.cpp, tools/art/depth_audit.py)
+        IGLOO,              // "igloo": standing right above the igloo's fisher by the pond, facing them (A talks)
+        LOOKS,              // "looks": a camera tour of the town for screenshots: every house, the tree and the
+                            //   guides, the igloo, every path ("SHOT look_<name>", make_world.py LOOK_SPOTS)
+        PRESENTS_ALL,       // "presents": all 5 hidden presents found (mid-game, no star yet), a step in front
+                            //   of the tree: the pile under it ("SHOT scenario_presents")
+        KING_BAIT,          // "kingbait": Ice Fishing Gold (handed over), no King bait yet, right above the igloo's
+                            //   fisher: A, and Billy gives the bait (as Billy: plays as Ella, so Billy is there)
+        AS_BILLY,           // "asbilly": play as Billy (his stand-in runs the igloo), Ice Fishing Gold, no bait yet,
+                            //   right above the igloo: A, and the stand-in gives Billy his bait
+        KING_CAUGHT,        // "kingcaught": the King bait and the King caught once, right above the igloo: A, and
+                            //   the fisher reacts (any player; as Billy, the stand-in's lines)
         COUNT
     };
 

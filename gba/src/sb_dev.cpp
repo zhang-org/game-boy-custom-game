@@ -282,6 +282,12 @@ namespace sb::dev
             { "charly", "Play as Charly" },
             { "tour", "Smoke test" },
             { "depth", "Draw order" },
+            { "igloo", "Igloo fisher" },
+            { "looks", "Town photos" },
+            { "presents", "All 5 presents" },
+            { "kingbait", "Billy's bait" },
+            { "asbilly", "Billy: stand-in" },
+            { "kingcaught", "King caught" },
         };
 
         scenario g_pending = scenario::NONE;
@@ -290,6 +296,23 @@ namespace sb::dev
         bool same_text(const char* a, const char* b)
         {
             return bn::string_view(a) == bn::string_view(b);
+        }
+
+        // Who a scenario plays as, given the player it would keep: the igloo scenarios (decision 0022) need Billy
+        // (asbilly: his stand-in runs the igloo) or anyone but Billy (kingbait: Billy himself hands over the bait).
+        int scenario_player(scenario s, int player)
+        {
+            if(s == scenario::AS_BILLY)
+            {
+                return chr::BILLY;
+            }
+
+            if(s == scenario::KING_BAIT && player == chr::BILLY)
+            {
+                return chr::ELLA;
+            }
+
+            return player;
         }
 
         // ------------------------------------------------------------------------------ the screen
@@ -1296,6 +1319,36 @@ namespace sb::dev
                 set_state("0000000", "0000000", 0, true, false);
                 break;
 
+            case scenario::IGLOO:
+                // Fishing not started yet (Part B: Billy's lines depend on the fishing tier and the King bait).
+                set_state("0000000", "0000000", 0, true, false);
+                break;
+
+            case scenario::LOOKS:
+                // Mid-game, like the tour: ornaments on the tree, nothing to hand over (no one walks up to you).
+                set_state("3211000", "3211000", (1 << 0) | (1 << 3), true, false);
+                break;
+
+            case scenario::PRESENTS_ALL:
+                // Mid-game with every present found: the whole pile under the tree (the star comes with the ending).
+                set_state("3211000", "3211000", ALL_PRESENTS, true, false);
+                break;
+
+            case scenario::KING_BAIT:
+            case scenario::AS_BILLY:
+            case scenario::KING_CAUGHT:
+                // Ice Fishing Gold, handed over (nothing for the guides to do), and the King bait / catch as named.
+                set_state(digits(GAME_FISHING, '3').text, digits(GAME_FISHING, '3').text, 0, true, false);
+
+                if(s == scenario::KING_CAUGHT)
+                {
+                    progress::dev_set_king_bait(true);
+                    progress::dev_set_king_caught(1);
+                }
+
+                set_player_character(scenario_player(s, player_character()));
+                break;
+
             default:
                 break;
             }
@@ -1379,7 +1432,7 @@ namespace sb::dev
 
         if(s != scenario::AS_ADAM && s != scenario::AS_CHARLY)
         {
-            set_player_character(boot_player());
+            set_player_character(scenario_player(s, boot_player()));
             SB_EV("dev player ", character_name(player_character()));
         }
 
