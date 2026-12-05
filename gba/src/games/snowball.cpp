@@ -3,10 +3,10 @@
 //
 //   * One screen with snow-brick walls, in one of 3 arenas picked at random each round (ARENAS: Fort, Lanes, Yard).
 //     Walls break after 4 hits (any snowball that touches one on screen, quick or charged, near or far: see
-//     hit_wall() and decision 0023); you hide by moving behind them.
+//     hit_wall() and decision 0024); you hide by moving behind them.
 //   * Everyone walks pixel by pixel in 4 directions. Snowballs fly the way you face.
 //   * A: a quick, short throw (it goes after the short wind-up, held or not). B: hold to charge a long, fast one,
-//     let go to throw (decision 0023, stage 3; before that A did both and B nothing). While winding up you walk
+//     let go to throw (decision 0024, stage 3; before that A did both and B nothing). While winding up you walk
 //     slowly, and you still turn the way you walk: charge, step round a corner, turn, let go. A cooldown follows
 //     every throw. The wind-up (arm back, snowball in the hand) is the only warning: there's no "!".
 //   * After a hit you sit in the snow for a moment, then blink: you can't be hit while blinking, and you can't
@@ -1881,6 +1881,12 @@ namespace
         {
             fighter& f = _fighters[index];
             int power = f.quick ? 0 : throw_power(f.charge);
+
+            if(! f.cpu)
+            {
+                SB_EV("snowball throw ", f.quick ? "A" : "B", " windup ", f.charge, " power ", power);
+            }
+
             f.charge = -1;
             f.quick = false;
             f.b.aim_axis = -1;
