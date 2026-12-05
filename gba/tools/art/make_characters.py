@@ -79,7 +79,8 @@ CHARACTERS = [
     ("Bo",      "light",  "black",     "neat",     "#c05030", "#303038", "#505460", ["windbreaker", "puffer",
                                                                                      "boots:#808898"]),
     # Straight dark brown hair in a shoulder-length bob with a middle part and curtain bangs, big thin gold glasses
-    # (squarish, flat on top), a black wool coat, her handmade scarf (bold red with white knitted stripes, the ends hanging down), grey trousers.
+    # (squarish, flat on top), a black wool coat, her handmade scarf (bold red with white knitted stripes, the ends
+    # hanging down), grey trousers.
     ("Cherry",  "fair",   "espresso",  "curtain",  "#383848", "#787c88", "#e82838", ["frames:#b88c48", "wide_frames",
                                                                                      "boots:#484850",
                                                                                      "knit_scarf"]),
