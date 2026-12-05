@@ -11,11 +11,12 @@
 //   EV handover <game> <tier>           a tier was handed over (hung on the tree)
 //   EV save <ok|fail>                   the main save was written
 //   EV record best <game> <value> <name>    a game's best score was beaten (sb_save.cpp submit_score)
-//   EV record extra <slot> <value> <name>   an extra record was beaten (submit_extra; slots: decision 0009)
+//   EV record extra <slot> <value> <name>   an extra record was beaten (submit_extra; slots: decision 0017)
 //   EV reset older_save                 save_init() found an older save version: a new save (no conversion)
 //   EV reset all                        save_reset_all(): the main save and the Sled Dash ghosts were erased
 //   EV mode <game> <mode> <level>       sb::mode_menu() started a mode (its index; level -1 = a mode without levels)
 //   EV play <game> <counter>            the map started a game: its play counter (sb::count_play) is now <counter>
+//   EV win <tally> <level> <name> <n>   a win was counted in a win tally (sb::record_win, decision 0013): now <n>
 //   EV present <index> <found_count>    a hidden present was found
 //   EV snowman <index> <outfit>         a snowman outfit changed
 //   EV variant <key>=<option letter>    a prototype variant was chosen (and once per variant at boot)
