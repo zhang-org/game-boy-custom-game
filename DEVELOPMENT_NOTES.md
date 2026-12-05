@@ -235,6 +235,13 @@ In a dev-ROM handover scenario the ornament's flight can't be skipped with A/B (
 
 Adam's rule for every mini game (stage 2 feedback): the how-to is **picture pages you flip through** (`gba/include/sb_controls.h`, as in Jingle Flap and Ping Pong), never the scrolling text box. Every game's pages end with the shared **next-ornament card**.
 
+### Page layout (shared, automatic)
+
+- **Top left of the title bar:** the game's short name, the same on every page of the game and on the card ("Snowball", "Ping Pong"). It comes from `game_info::short_title` in `sb_games.cpp`, found from the game id the pages were registered with (`game_intro_pages()` / `set_controls_pages(..., game)`). The middle says "A: Next  B: Map", the right the page number.
+- **The panel's header:** each page's topic (`controls_page::title`, "Brake", "Endless") is centred on the band across the top of the panel on the right, in red, with a line under it. The card's header is "Ornaments", or the mode's name for a mode without ornaments. A topic must fit 126 px (about 15 characters); a wider one logs `CHECK FAIL howto header_wide` in the dev ROM.
+- **Room under the header:** the labels and the tip share the rest of the panel. When a page has many lines they close up by themselves (closer tip lines, then closer label lines, then follow-on lines and tip at 10 px). Up to about 5 label lines and 4 tip lines fit; more logs `CHECK FAIL howto page_overflow <game> <topic>` in the dev ROM when the page shows. Shorten the tip or split the page.
+- Nothing to do in a game's file for any of this (Jingle Flap and Ping Pong got it without edits).
+
 ### The next-ornament card (shared, automatic)
 
 - `controls_pages()` adds it after the game's own pages. The game writes no code for it.
@@ -243,10 +250,10 @@ Adam's rule for every mini game (stage 2 feedback): the how-to is **picture page
 - The left side shows the Miyoo with the ornament hanging from a pine branch in its screen. The art is `controls_card`, made by `tools/art/make_controls.py`. The ornament sprites come from `world_ornaments`.
 - What it says depends on the mode:
 
-| Mode | Title bar | Panel |
+| Mode | Panel header | Panel |
 |---|---|---|
-| Main mode, not all Gold | Next ornament | Bronze / Silver / Gold in a row (the next one blinks). **"Next: Silver"**, then the goal from `progress::goal_text()` (the one table, `GOALS` in `sb_progress.cpp`, owned by the integrator), the best record, then "Then collect it at the big tree!" |
-| Main mode, Gold earned | All done | **"All done: Gold!"**, "You have every ornament.", the best record |
+| Main mode, not all Gold | Ornaments | Bronze / Silver / Gold in a row (the next one blinks). **"Next: Silver"**, then the goal from `progress::goal_text()` (the one table, `GOALS` in `sb_progress.cpp`, owned by the integrator), the best record, then "Then collect it at the big tree!" |
+| Main mode, Gold earned | Ornaments | **"All done: Gold!"**, "You have every ornament.", the best record |
 | A mode without ornaments | the mode's name ("Endless") | **"Just for fun: high score only"**, then "Best: ..." from the game's `game_info::mode_record`, found **by the mode's name**, or "no record yet" |
 
 - **Which mode it describes:**
@@ -263,7 +270,7 @@ Adam's rule for every mini game (stage 2 feedback): the how-to is **picture page
 Worked example: **a sketch for Gift Tower** (`src/games/catch.cpp`). The page data is real-looking, but the animation code below calls helpers that **don't exist** (`catch_controls`, `set_hud_visible`, `place_bg_for_page`, `act_catch`...): they stand for whatever your game has. It works the same way for every game. Jingle Flap (`flappy_controls` in `flappy.cpp`) is the simplest finished example, and Ping Pong (`pingpong_controls`) is the biggest. Read one of them first.
 
 **1. Write the pages** (constexpr, near the top of your game file). Each page has:
-- a title (one or two words);
+- a title (one or two words): the topic, shown as the panel's header (the game's name goes at the top left by itself);
 - up to about 5 label lines: the button's icon, an optional red name, and the text. A follow-on line has key 0;
 - a tip: blue, wrapped at 126 px, at most about 4 short lines;
 - the buttons to light up on the Miyoo.

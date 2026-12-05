@@ -49,8 +49,23 @@ namespace sb
             F_ICON_DPAD, F_ICON_DPAD_GLOW, F_ICON_START, F_ICON_START_GLOW, F_DIVIDER
         };
 
-        constexpr int LABELS_TOP = 23;          // first label line (top of its 16 px row)
+        // The panel's header: the page's topic, centred on the band across the panel's top (make_controls.py:
+        // HEADER_Y1, HEADER_RULE_Y). The labels (or the card) start under its line.
+        constexpr int HEADER_TOP = 23;          // the topic's 16 px row
+        constexpr int BODY_TOP = 40;            // first label line (top of its 16 px row), under the header's line
         constexpr int LABEL_STEP = 14;
+        constexpr int LABEL_STEP_TIGHT = 12;    // closer lines for a page with many labels and a long tip (fit_page())
+        constexpr int TIP_STEP = 13;
+        constexpr int TIP_STEP_TIGHT = 11;
+        constexpr int STEP_MIN = 10;            // the closest lines can be (the font's letters are 10 px tall)
+
+        // The line steps of a page's labels and tip (fit_page() picks them).
+        struct page_steps
+        {
+            int label;          // a label line with an icon
+            int follow;         // a follow-on line (key 0)
+            int tip;
+        };
         constexpr int TIP_X = 168;              // the tip is centred here ...
         constexpr int TIP_WIDTH = 126;          // ... and wrapped to this width
         constexpr int PANEL_BOTTOM = 156;
@@ -79,7 +94,7 @@ namespace sb
         struct card_info
         {
             enum kind_type { NEXT, DONE, FUN } kind = NEXT;
-            const char* title = "";             // the title bar
+            const char* title = "";             // the panel's header (the topic)
             int tier = 0;                       // NEXT: the next tier; DONE: Gold
             bn::string<32> heading;             // red: "Next: Silver", "All done: Gold!", "Just for fun:"
             const char* text = "";              // dark, wrapped: the goal (progress::goal_text()), or "high score only"
@@ -159,7 +174,7 @@ namespace sb
             if(earned >= progress::TIER_GOLD)
             {
                 card.kind = card_info::DONE;
-                card.title = "All done";
+                card.title = "Ornaments";
                 card.tier = progress::TIER_GOLD;
                 card.heading = "All done: Gold!";
                 card.text = "You have every ornament.";
@@ -168,7 +183,7 @@ namespace sb
             }
 
             card.kind = card_info::NEXT;
-            card.title = "Next ornament";
+            card.title = "Ornaments";
             card.tier = earned + 1;
             card.heading = "Next: ";
             card.heading.append(progress::tier_name(card.tier));
@@ -239,7 +254,7 @@ namespace sb
             unsigned icon_keys[6] = {};
             bn::vector<bn::sprite_ptr, 4> divider;
             bn::vector<label, 20> labels;
-            label title, number, left_arrow, right_arrow, hint;
+            label game_name, header, number, left_arrow, right_arrow, hint;
 
             bn::sprite_ptr make(int frame, int screen_x, int screen_y)
             {
@@ -256,8 +271,9 @@ namespace sb
             int sparkle_wait = 0;
             int card_kind = -1;                             // card_info::kind_type while the card shows
 
-            // Clears the page and draws what every page has: the lit controls and the title bar.
-            void begin(const char* page_title, unsigned lit_keys, int index, int count, const char* hint_text)
+            // Clears the page and draws what every page has: the lit controls, the title bar (the game's short
+            // name at the left, the same on every page of the game) and the page's topic as the panel's header.
+            void begin(int game_id, const char* topic, unsigned lit_keys, int index, int count, const char* hint_text)
             {
                 device.clear();
                 icons.clear();
@@ -283,18 +299,27 @@ namespace sb
                     }
                 }
 
-                // title bar: "< Serve      A: Play  B: Map      1/4 >"
+                // title bar: "< Ping Pong     A: Next  B: Map     1/4 >"
+                const char* name = game_id >= 0 && game_id < GAME_COUNT ? short_title(game_id) : topic;
                 left_arrow.set(bx(4), text_mid(0), "<", text_color::RED);
-                title.set(bx(14), text_mid(0), page_title, text_color::BLUE);
+                game_name.set(bx(14), text_mid(0), name, text_color::BLUE);
                 bn::string<8> n = to_text(index + 1);
                 n.append("/");
                 n.append(to_text(count));
                 number.set(bx(229), text_mid(0), n, text_color::DARK, align::RIGHT);
-                // the hint goes in the middle of the space left between the title and the page number
-                int gap_left = 14 + text_width(page_title);
+                // the hint goes in the middle of the space left between the name and the page number
+                int gap_left = 14 + text_width(name);
                 int gap_right = 229 - text_width(n);
                 hint.set(bx((gap_left + gap_right) / 2), text_mid(0), hint_text, text_color::DARK, align::CENTER);
                 right_arrow.set(bx(236), text_mid(0), ">", text_color::RED, align::RIGHT);
+                if(14 + text_width(name) + 8 + text_width(hint_text) + 8 > 229 - text_width(n))
+                {
+                    SB_WARN("howto title_bar ", game_id, " ", name);     // a shorter game_info::short_title
+                }
+
+                // the topic, centred on the panel's header band
+                header.set(bx(TIP_X), text_mid(HEADER_TOP), topic, text_color::RED, align::CENTER);
+                SB_CHECK(text_width(topic) <= TIP_WIDTH, "howto header_wide ", game_id, " ", topic);
             }
 
             // Centred lines in the panel from screen y `y` (the top of the first one's row). Returns the y after.
@@ -315,8 +340,8 @@ namespace sb
                 return y;
             }
 
-            // A line, then the tip (wrapped, blue), from screen y `y`.
-            void divider_and_tip(int y, const char* tip)
+            // A line, then the tip (wrapped, blue, `step` px a line), from screen y `y`.
+            void divider_and_tip(int y, const char* tip, int step = TIP_STEP)
             {
                 y += 3;
 
@@ -327,7 +352,6 @@ namespace sb
 
                 y += 1;
                 auto lines = wrap(tip, TIP_WIDTH);
-                int step = y + (lines.size() - 1) * 13 + 13 <= PANEL_BOTTOM ? 13 : 11;
 
                 for(const auto& line : lines)
                 {
@@ -346,7 +370,7 @@ namespace sb
             void show_card(int game_id, int index, int count, const char* hint_text)
             {
                 card_info card = card_for(game_id);
-                begin(card.title, KEY_A, index, count, hint_text);
+                begin(game_id, card.title, KEY_A, index, count, hint_text);
                 card_kind = card.kind;
                 SB_EV("howto card ", game_id, " ", card.kind == card_info::NEXT ? "next " : card.kind == card_info::DONE ?
                       "done " : "fun ", card.kind == card_info::FUN ? g_card_mode.name : progress::tier_name(card.tier));
@@ -372,29 +396,38 @@ namespace sb
                 int text_lines = wrap(card.text, TIP_WIDTH).size();
                 int best_lines = card.best.empty() ? 0 : wrap(card.best.c_str(), TIP_WIDTH).size();
                 int tip_lines = wrap(card.tip, TIP_WIDTH).size();
+                int text_step = LABEL_STEP;
+                int tip_step = TIP_STEP;
                 auto height = [&]{
-                    return (has_row ? 22 : 0) + (heading_lines + text_lines) * LABEL_STEP +
-                           (best_lines ? 2 + best_lines * 12 : 0) + 4 + tip_lines * 13;
+                    return (has_row ? 22 : 0) + (heading_lines + text_lines) * text_step +
+                           (best_lines ? 2 + best_lines * 12 : 0) + 4 + tip_lines * tip_step;
                 };
+                constexpr int room = PANEL_BOTTOM - BODY_TOP;
 
-                // A long goal text (sb_progress.cpp's GOALS: keep them to ~26 characters) mustn't run off the
-                // panel: the best record goes first, then the tip, then the row.
-                if(height() > PANEL_BOTTOM - LABELS_TOP)
+                // A long goal text (sb_progress.cpp's GOALS: keep them to ~26 characters) or record mustn't run off
+                // the panel: the lines close up first, then the best record goes, then the tip, then the row.
+                if(height() > room)
+                {
+                    text_step = LABEL_STEP_TIGHT;
+                    tip_step = TIP_STEP_TIGHT;
+                }
+
+                if(height() > room)
                 {
                     best_lines = 0;
                 }
 
-                if(height() > PANEL_BOTTOM - LABELS_TOP)
+                if(height() > room)
                 {
                     tip_lines = 0;
                 }
 
-                if(height() > PANEL_BOTTOM - LABELS_TOP)
+                if(height() > room)
                 {
                     has_row = false;
                 }
 
-                int y = LABELS_TOP + bn::max(0, (PANEL_BOTTOM - LABELS_TOP - height()) / 2);
+                int y = BODY_TOP + bn::max(0, (room - height()) / 2);
 
                 if(has_row)
                 {
@@ -414,8 +447,8 @@ namespace sb
                     y += 22;
                 }
 
-                y = centred(card.heading.c_str(), text_color::RED, y, LABEL_STEP);
-                y = centred(card.text, text_color::DARK, y, LABEL_STEP);
+                y = centred(card.heading.c_str(), text_color::RED, y, text_step);
+                y = centred(card.text, text_color::DARK, y, text_step);
 
                 if(best_lines)
                 {
@@ -424,7 +457,7 @@ namespace sb
 
                 if(tip_lines)
                 {
-                    divider_and_tip(y, card.tip);
+                    divider_and_tip(y, card.tip, tip_step);
                 }
             }
 
@@ -469,12 +502,53 @@ namespace sb
                 }
             }
 
-            void show(const controls_page& page, int index, int count, const char* hint_text)
+            // How tall the labels and the tip of `page` are with these line steps (from the first label's row to
+            // the bottom of the tip's last line).
+            static int page_height(const controls_page& page, const page_steps& steps)
             {
-                begin(page.title, page.lit, index, count, hint_text);
+                int height = 0;
+
+                for(const controls_label& l : page.labels)
+                {
+                    height += (l.key ? steps.label : steps.follow) + (l.key == KEY_DPAD ? 2 : 0);
+                }
+
+                int tip_lines = wrap(page.tip, TIP_WIDTH).size();
+                return height + 4 + (tip_lines ? (tip_lines - 1) * steps.tip + 13 : 0);
+            }
+
+            // The line steps that fit the page under the header: the normal ones, or closer tip lines, then closer
+            // label lines, then the closest lines the font allows.
+            static page_steps fit_page(int game_id, const controls_page& page)
+            {
+                constexpr int room = PANEL_BOTTOM - BODY_TOP;
+                constexpr page_steps tries[] = {
+                    { LABEL_STEP, LABEL_STEP, TIP_STEP },
+                    { LABEL_STEP, LABEL_STEP, TIP_STEP_TIGHT },
+                    { LABEL_STEP_TIGHT, LABEL_STEP_TIGHT, TIP_STEP_TIGHT },
+                    { LABEL_STEP_TIGHT, STEP_MIN, STEP_MIN },
+                };
+
+                for(const page_steps& steps : tries)
+                {
+                    if(page_height(page, steps) <= room)
+                    {
+                        return steps;
+                    }
+                }
+
+                // Too many labels or too long a tip: keep a page to ~5 label lines and ~4 short tip lines.
+                SB_CHECK(false, "howto page_overflow ", game_id, " ", page.title);
+                return tries[3];
+            }
+
+            void show(int game_id, const controls_page& page, int index, int count, const char* hint_text)
+            {
+                begin(game_id, page.title, page.lit, index, count, hint_text);
+                page_steps steps = fit_page(game_id, page);
 
                 // the labels
-                int y = LABELS_TOP;
+                int y = BODY_TOP;
                 int indent = 118;
 
                 for(const controls_label& l : page.labels)
@@ -513,11 +587,11 @@ namespace sb
                         labels.back().set(bx(x), text_mid(y), l.text, text_color::DARK);
                     }
 
-                    y += LABEL_STEP;
+                    y += l.key ? steps.label : steps.follow;
                 }
 
                 // a line, then the tip
-                divider_and_tip(y, page.tip);
+                divider_and_tip(y, page.tip, steps.tip);
             }
 
             // Pressed buttons sink in, and their label icons glow.
@@ -635,7 +709,7 @@ namespace sb
                 }
                 else
                 {
-                    view.show(pages[page], page, count, hint.c_str());
+                    view.show(game_id, pages[page], page, count, hint.c_str());
                 }
             }
 
