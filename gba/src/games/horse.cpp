@@ -1,7 +1,9 @@
 // Show Jumping (was Pony Gallop): ride in the show jumping arena at the Stable, or cross-country for ever.
 //
 // The horse gallops on its own (a side-scrolling auto-run, decisions 0020 and 0025): tap A for a small fence, hold
-// A for a tall one. A jump that's too small knocks a pole down; a jump that's too big is fine.
+// A for a tall one. A jump that's too small knocks a pole down; a jump that's too big is fine. Rings are jumped
+// through (tap for a low one, hold for a high one) and garlands ducked under (hold B): decision 0032. Both modes
+// use the same obstacles (horse_jumps.cpp).
 //
 // Modes (sb::mode_menu):
 //   * "Show jumping" (the main mode, Bronze / Silver / Gold from Easy / Medium / Hard): a round over a course of

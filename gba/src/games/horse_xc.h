@@ -6,16 +6,18 @@
 #include "bn_string.h"
 #include "bn_vector.h"
 
+#include "horse_jumps.h"
 #include "horse_ride.h"
 #include "sb_text.h"
 
 namespace sb::horse
 {
-    // One cross-country ride that never ends, with the arena's mechanic (decision 0025): small fences (logs) need
-    // a tap of A, tall ones (post and rails, stone walls) a hold. A jump that's too small knocks it; too big is fine.
-    // It gets harder as you go (more tall fences, closer together, sometimes two in a row), and the horse gallops a
-    // little faster every stage. No hints and no takeoff marker, ever: you read each fence yourself (Adam's
-    // playtest). Knock 3 and you're out. Score = fences jumped without a knock, plus a bonus for jumps in a row
+    // One cross-country ride that never ends, over the arena's own obstacles (decisions 0025 and 0032): small
+    // fences need a tap of A, tall ones a hold (too small knocks it, too big is fine), rings a tap (low) or a hold
+    // (high) at the right height, garlands a duck (hold B). It gets harder as you go (more tall fences, walls,
+    // high rings and garlands, closer together, sometimes two in a row), and the horse gallops a little faster
+    // every stage. No hints and no takeoff marker, ever: you read each fence yourself (Adam's
+    // playtest). Knock 3 and you're out. Score = obstacles cleared without a knock, plus a bonus for jumps in a row
     // (every 5 in a row raises the points per jump, up to 5). The best score is record_slot::HORSE_ENDLESS, shown
     // as "Cross-country" everywhere. No ornaments.
     class endless : public scene
@@ -40,15 +42,6 @@ namespace sb::horse
         static bn::string<40> record_text();
 
     private:
-        struct obstacle
-        {
-            int x = 0;                                  // world x of its middle
-            int kind = 0;
-            bn::sprite_ptr sprite;
-            bool knocked = false;                       // knocked down: no points for it, counted once
-            bool done = false;                          // behind you: the next one is up
-        };
-
         ride _ride;
         bn::vector<obstacle, 8> _obstacles;
         bn::vector<bn::sprite_ptr, 3> _shoes;           // knocks left (top right)
@@ -75,6 +68,8 @@ namespace sb::horse
         int _auto_dx = 0;
         int _auto_hold = 0;
         int _auto_held = -1;            // frames A has been held for this jump (-1: not jumping)
+        int _auto_duck = 0;             // a garland: how early it ducks and how late it gets up (px)
+        int _auto_unduck = 0;
 #endif
 
         int stage() const;
@@ -91,7 +86,7 @@ namespace sb::horse
         void update_hud();
         void draw();
         bool results();
-        void autopilot(bool& pressed, bool& held);
+        void autopilot(bool& pressed, bool& held, bool& duck);
     };
 }
 

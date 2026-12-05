@@ -44,6 +44,7 @@ namespace sb::horse
             int x;              // world x (px along the track)
             int up;             // its middle, px above the ground (unscaled)
             bool scaled;
+            bool hidden;
         };
 
         struct jump_plan
@@ -57,8 +58,9 @@ namespace sb::horse
         bool _open = false;
 
         bn::optional<bn::sprite_affine_mat_ptr> _mat;
-        bn::optional<bn::sprite_ptr> _horse, _rider, _extra;   // _extra: the takeoff pin
-        bn::vector<prop, 4> _props;
+        bn::optional<bn::sprite_ptr> _horse, _extra;   // _extra: the takeoff pin
+        bn::optional<rider> _rider;
+        bn::vector<prop, 6> _props;
         bn::vector<bn::sprite_ptr, 3> _shoes;
         bn::vector<jump_plan, 3> _plans;
         sb::label _note, _note2;
@@ -69,27 +71,32 @@ namespace sb::horse
         bn::fixed _d, _speed, _h, _vy, _anim;
         bool _air = false;
         bool _holding = false;
+        bool _duck = false;     // the rider is ducking (B held)
         int _hold_t = 0;
         int _held = -1;         // frames A has been held for the planned jump (-1: not now)
         int _hold_for = 0;
         int _pose = 0;
         int _mark = 0;          // an act's own frame mark
         int _frame = 0;
-        bool _done[4] = {};     // per prop: knocked / landed
+        bool _done[6] = {};     // per prop: knocked / landed
 
         void build(int loop);
         void reset_ride(bn::fixed speed);
         void plan(int fence_x, int hold);           // a jump with the top over fence_x
         bool drive(sb::controls_state& state);      // the planned jumps: presses A; true the frame it lands
         bool ride_step(bool pressed, bool held);    // true the frame it lands
-        void add_prop(const bn::sprite_item& item, int frame, int x, int up, bool scaled = true);
+        void add_prop(const bn::sprite_item& item, int frame, int x, int up, bool scaled = true, int z = -1);
         void add_fence(int element, int x);
+        void add_ring(bool high, int x);           // two props: the far half, then the near half
+        void knock_ring(int prop);                 // the ring at _props[prop] drops: lies on the ground
         void draw_all();
         void note(const char* text, sb::text_color color = sb::text_color::WHITE);
         void note2(const char* text, sb::text_color color = sb::text_color::WHITE);
         bool pause_blip(int k, int period, sb::controls_state& state);
 
-        sb::controls_state act_jump(int t, bool cross_country);
+        sb::controls_state act_jump(int t);
+        sb::controls_state act_rings(int t);
+        sb::controls_state act_duck(int t);
         sb::controls_state act_knocked(int t);
         sb::controls_state act_pause(int t);
         sb::controls_state act_out(int t);
