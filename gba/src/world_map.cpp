@@ -75,14 +75,14 @@ namespace sb
         // What the townsfolk say. One line per spot in world_npc_spots (sb_world_layout.h), in the same
         // order: the order the spots are filled, so the most useful lines (SELECT, START) always have someone.
         constexpr const char* npc_lines[world_npc_spot_count][2] = {
-            { "Psst! Press SELECT to turn", "the music on or off." },           // (22, 23)
-            { "Press START to change who", "you're playing as." },              // (3, 9)
-            { "The Rec Hall has a ping pong", "table. Can you beat the CPU?" }, // (24, 19)
-            { "The Big Hill is perfect for", "sledding. Watch out for trees!" },// (24, 9)
-            { "The reindeer at the Roost", "love to fly. Try Jingle Flap!" },   // (7, 8)
-            { "I just love ponies! Go see", "the one at the Stable." },          // (5, 16)    Ella
-            { "I could ride all day. Try", "Pony Gallop at the Stable!" },       // (7, 16)    Alyssa
-            { "The ice is slippery: you slide", "until something stops you!" },  // (9, 21)    Billy
+            { "Psst! Press SELECT to turn", "the music on or off." },           // (14, 25)    Lillian, at the Chen house
+            { "Press START to change who", "you're playing as." },              // (26, 16)    Cheng, at the Peng house
+            { "The Rec Hall has a ping pong", "table. Can you beat the CPU?" }, // (25, 15)    Bo, at the Peng house
+            { "The Big Hill is perfect for", "sledding. Watch out for trees!" },// (13, 6)     Cherry, at the Qiu house
+            { "The reindeer at the Roost", "love to fly. Try Jingle Flap!" },   // (2, 12)     Aiden, at the Wang house
+            { "I just love ponies! Go see", "the one at the Stable." },          // (6, 13)     Ella, at the Wang house
+            { "I could ride all day. Try", "Pony Gallop at the Stable!" },       // (7, 14)     Alyssa, at the Wang house
+            { "The ice is slippery: you slide", "until something stops you!" },  // (9, 24)     Billy, on the Chen house deck
         };
 
         // Adam and Charly stand on either side of the Christmas tree (world_guide_spots): they explain the
@@ -187,13 +187,54 @@ namespace sb
         // The feet of the 16x32 sprites sit at the bottom of their cell, i.e. 16 px below the sprite's centre.
         constexpr int FEET_OFFSET = 16;
 
+        // The draw order the depth audit worked out pixel by pixel (tools/art/depth_audit.py, sb_world_layout.h
+        // world_depth) for a person whose sprite centre is (x, y): bit 0 = behind the top layer, bit 1 = nothing on
+        // the top layer overlaps them there (either is fine). -1 when it doesn't know: not on a cell or straight
+        // between two neighbouring ones by whole pixels (a scene's odd spot, sitting on a bench), or a place no one
+        // walks.
+        int depth_at(const bn::fixed& x, const bn::fixed& y)
+        {
+            constexpr int FRACTION = (1 << bn::fixed::precision()) - 1;
+
+            if((x.data() & FRACTION) || (y.data() & FRACTION))
+            {
+                return -1;
+            }
+
+            int ox = x.integer() + HALF_MAP - CELL / 2;     // world_x(): the sprite's centre is 8 px into its cell
+            int oy = y.integer() + HALF_MAP;                // world_y(): its feet are 16 px below the centre
+
+            if(ox < 0 || oy < 0 || ox >= world_columns * CELL || oy >= world_rows * CELL)
+            {
+                return -1;
+            }
+
+            int kx = ox % CELL;
+            int ky = oy % CELL;
+
+            if(kx && ky)
+            {
+                return -1;
+            }
+
+            unsigned bits = (world_depth[oy / CELL][ox / CELL][ky ? 1 : 0] >> (2 * (kx + ky))) & 3;
+            return bits == 3 ? -1 : int(bits);
+        }
+
         // True when a person standing at (centre x, sprite centre y) is behind something on the top layer.
         // The whole top layer is one picture, so a person can only be in front of all of it or behind all of it.
-        // When they're behind one thing (the roof of the blue house below them) but in front of another that
-        // overlaps their sprite (the Snow Fort above them), "behind" would hide them under the second thing, so
-        // in front wins: a few pixels of roof under their feet look much better than a missing head.
+        // Wherever people walk, the depth audit's table (depth_at()) has the answer, checked pixel by pixel for
+        // every character. Elsewhere (a scene's odd spot, sitting on a bench) the boxes decide: behind when the
+        // feet are inside an object's box; but when they're behind one thing and in front of another that
+        // overlaps their sprite, in front wins (a few pixels of roof under their feet look much better than a
+        // missing head).
         bool is_behind_something(const bn::fixed& x, const bn::fixed& y)
         {
+            if(int depth = depth_at(x, y); depth >= 0)
+            {
+                return depth & 1;
+            }
+
             int cx = x.right_shift_integer() + HALF_MAP;
             int x0 = cx - 5;
             int x1 = cx + 5;
@@ -225,8 +266,8 @@ namespace sb
         }
 
         // The horse in the paddock and the reindeer outside the Roost.
-        constexpr int HORSE_X = 9 * CELL - HALF_MAP;       // centre of the paddock (cells 8..9 x 13..14)
-        constexpr int HORSE_Y = 14 * CELL - 6 - HALF_MAP;  // a little higher, so you stand in front of it
+        constexpr int HORSE_X = world_horse.x - HALF_MAP;  // centre of the paddock (make_world.py HORSE) ...
+        constexpr int HORSE_Y = world_horse.y - HALF_MAP;  // ... a little higher, so you stand in front of it
         constexpr int REFLECTION_HEIGHT = 20;              // the reflection is squashed from 32 to this many pixels
         constexpr int REFLECTION_FADE = 8;                 // frames to fade it in or out
         constexpr int FOOTPRINT_POOL = 10;                 // how many snow footprints exist at once
@@ -618,8 +659,10 @@ namespace sb
         }
 
         // Gives every person standing around town a spot: Adam and Charly stand by the tree (see
-        // world_guide_spots, guide_at), people with a favourite place stand near it, everyone else fills the
-        // other spots in list order (the most useful lines first). -1 = nobody there (that is you).
+        // world_guide_spots, guide_at), people with a favourite place (their home) stand there, everyone else fills
+        // the other spots in list order. -1 = nobody there (that is you). The first two spots have the most useful
+        // lines (SELECT, START): if the player is the one who stands there, the nearest other person (their
+        // housemate) takes the spot, so those lines are always spoken.
         void assign_people(int player, int (&who_at_spot)[world_npc_spot_count])
         {
             bool used[character_count] = {};
@@ -669,6 +712,35 @@ namespace sb
                 {
                     who_at_spot[s] = next;
                     used[next] = true;
+                }
+            }
+
+            for(int s = 0; s < 2 && s < world_npc_spot_count; ++s)
+            {
+                if(who_at_spot[s] >= 0)
+                {
+                    continue;
+                }
+
+                int nearest = -1;
+                int nearest_distance = 0;
+
+                for(int t = 2; t < world_npc_spot_count; ++t)
+                {
+                    int distance = bn::abs(world_npc_spots[t].x - world_npc_spots[s].x) +
+                                   bn::abs(world_npc_spots[t].y - world_npc_spots[s].y);
+
+                    if(who_at_spot[t] >= 0 && (nearest < 0 || distance < nearest_distance))
+                    {
+                        nearest = t;
+                        nearest_distance = distance;
+                    }
+                }
+
+                if(nearest >= 0)
+                {
+                    who_at_spot[s] = who_at_spot[nearest];
+                    who_at_spot[nearest] = -1;
                 }
             }
         }
@@ -1532,7 +1604,7 @@ namespace sb
             player.set_camera(camera);
             sort_sprite(player, is_behind_something(player.x(), player.y()));
 
-            // The rest of the family stands around town (each near the place they like best).
+            // The rest of the family stands around town, each by their own home (make_world.py NPC_SPOTS).
             bn::vector<npc, max_npcs> npcs;
             int who_at_spot[world_npc_spot_count];
             assign_people(player_character(), who_at_spot);
@@ -1638,7 +1710,7 @@ namespace sb
             bn::sprite_ptr horse = bn::sprite_items::world_horse.create_sprite(HORSE_X, HORSE_Y);
             horse.set_camera(camera);
             sort_sprite(horse, false);
-            bn::sprite_ptr reindeer_a = bn::sprite_items::world_reindeer.create_sprite(164 - HALF_MAP, 68 - HALF_MAP);
+            bn::sprite_ptr reindeer_a = bn::sprite_items::world_reindeer.create_sprite(161 - HALF_MAP, 68 - HALF_MAP);
             bn::sprite_ptr reindeer_b = bn::sprite_items::world_reindeer.create_sprite(174 - HALF_MAP, 82 - HALF_MAP);
 
             reindeer_a.set_camera(camera);
@@ -1672,8 +1744,9 @@ namespace sb
             effect.set_z_order(-1);
             effect.set_visible(false);
 
-            // The hidden golden presents not found yet (glinting now and then). Sorted against the top layer like
-            // a person standing on that cell, so the ones hidden behind trees really are behind them.
+            // The hidden golden presents not found yet (glinting now and then). In front of or behind the top layer
+            // as tools/art/depth_audit.py worked out for each (a present is much shorter than a person), so the
+            // ones hidden behind trees really are behind them.
             bn::optional<bn::sprite_ptr> presents[world_present_count];
 
             for(int i = 0; i < world_present_count; ++i)
@@ -1684,7 +1757,7 @@ namespace sb
                     bn::fixed y = world_y(world_present_spots[i].y);
                     bn::sprite_ptr sprite = bn::sprite_items::world_fx.create_sprite(x, y + 8, 5);
                     sprite.set_camera(camera);
-                    sort_sprite(sprite, is_behind_something(x, y));
+                    sort_sprite(sprite, world_present_behind[i]);   // (worked out for the present's own shape)
                     presents[i] = sprite;
                 }
             }
@@ -1951,6 +2024,33 @@ namespace sb
                     n.sprite.set_z_order(z_for(n.sprite, 0));
                 }
 
+                // The z order can't sort two people on different BG priorities: when the lower one (in front) is
+                // behind the top layer (a lamp or roof in front of them) and the higher one isn't, the higher one
+                // would be drawn over them. If nothing on the top layer overlaps the higher one there (the depth
+                // table's "either" bit), put them behind the top layer too, so the z order decides.
+                auto close_gap = [&](bn::sprite_ptr& back, const bn::sprite_ptr& front) {
+                    if(&back != &front && back.visible() && front.visible() && overlaps(back, front) &&
+                       back.y() < front.y() && front.bg_priority() == PRIORITY_BEHIND &&
+                       back.bg_priority() != PRIORITY_BEHIND)
+                    {
+                        if(int depth = depth_at(back.x(), back.y()); depth >= 0 && (depth & 2))
+                        {
+                            back.set_bg_priority(PRIORITY_BEHIND);
+                        }
+                    }
+                };
+
+                for(npc& n : npcs)
+                {
+                    close_gap(n.sprite, player);
+                    close_gap(player, n.sprite);
+
+                    for(const npc& other : npcs)
+                    {
+                        close_gap(n.sprite, other.sprite);
+                    }
+                }
+
 #ifdef SB_DEV
                 // Dev ROM: the player against everyone, the animals too, and the guides (who walk in scenes)
                 // against the townsfolk. "CHECK FAIL draw_order ..." for a pair drawn the wrong way round.
@@ -1976,6 +2076,26 @@ namespace sb
                 devlog::check_draw_order(player_name, player, "horse", horse);
                 devlog::check_draw_order(player_name, player, "reindeer_a", reindeer_a);
                 devlog::check_draw_order(player_name, player, "reindeer_b", reindeer_b);
+
+                // ... and everyone against the depth audit's table: in front of or behind the top layer (trees,
+                // houses, lamps) the right way for where they stand ("CHECK FAIL draw_order_map ...").
+                auto check_depth = [](const char* name, const bn::sprite_ptr& sprite) {
+                    int depth = depth_at(sprite.x(), sprite.y());
+
+                    if(sprite.visible() && depth >= 0 && ! (depth & 2))
+                    {
+                        devlog::check_depth(name, sprite.x().integer() + HALF_MAP,
+                                            sprite.y().integer() + HALF_MAP + FEET_OFFSET,
+                                            sprite.bg_priority() == PRIORITY_BEHIND, depth & 1);
+                    }
+                };
+
+                check_depth(player_name, player);
+
+                for(const npc& n : npcs)
+                {
+                    check_depth(character_name(n.character), n.sprite);
+                }
 #endif
             };
 
@@ -3778,6 +3898,74 @@ namespace sb
             bn::string<32> dev_shot;
             int dev_shot_wait = -1;
 
+            // The depth sweep (SCENARIO=depth): the player jumps to every cell where a person overlaps something
+            // on the top layer (sb_world_layout.h world_depth_spots, from tools/art/depth_audit.py), one after
+            // the other, facing down, with a screenshot each ("SHOT depth_<x>_<y>"). Spots someone stands on are
+            // skipped, and the present spots (you'd pick the present up). The draw_order_map check runs at every one (sort_people()).
+            int depth_spot = -1;            // >= 0: the sweep is on, at this spot
+            int depth_wait = 0;             // frames until the shot
+            bool depth_shot_due = false;
+
+            auto depth_tick = [&]() {
+                if(depth_spot < 0)
+                {
+                    return;
+                }
+
+                if(depth_wait > 0)
+                {
+                    --depth_wait;
+                    return;
+                }
+
+                if(depth_shot_due)
+                {
+                    const world_cell& spot = world_depth_spots[depth_spot];
+                    BN_LOG("SHOT depth_", spot.x, "_", spot.y);
+                    SB_EV("dev depth ", spot.x, ",", spot.y, player.bg_priority() == PRIORITY_BEHIND ? " behind" : " in front");
+                    depth_shot_due = false;
+                    ++depth_spot;
+                    return;         // (the shot shows this frame: move on at the next one)
+                }
+
+                auto present_spot = [](const world_cell& spot) {
+                    for(const world_cell& present : world_present_spots)
+                    {
+                        if(present.x == spot.x && present.y == spot.y)
+                        {
+                            return true;
+                        }
+                    }
+
+                    return false;
+                };
+
+                while(depth_spot < world_depth_spot_count && (npc_at(world_depth_spots[depth_spot].x,
+                                                                    world_depth_spots[depth_spot].y) ||
+                                                             present_spot(world_depth_spots[depth_spot])))
+                {
+                    SB_EV("dev depth ", world_depth_spots[depth_spot].x, ",", world_depth_spots[depth_spot].y,
+                          " skipped: someone or a present is there");
+                    ++depth_spot;
+                }
+
+                if(depth_spot >= world_depth_spot_count)
+                {
+                    SB_EV("dev depth sweep done, ", world_depth_spot_count, " spots");
+                    depth_spot = -1;
+                    return;
+                }
+
+                cell_x = world_depth_spots[depth_spot].x;
+                cell_y = world_depth_spots[depth_spot].y;
+                pos_x = world_x(cell_x);
+                pos_y = world_y(cell_y);
+                dir = DIR_DOWN;
+                move_left = 0;
+                depth_wait = 2;
+                depth_shot_due = true;
+            };
+
             if(g_dev_scenario != dev::scenario::NONE)
             {
                 using dev::scenario;
@@ -3854,6 +4042,12 @@ namespace sb
                 {
                     dev_shot = scenario_shot_name(s);
                     dev_shot_wait = 12;     // (a few frames into the walk loop: the doormat's info box is up)
+                    g_dev_scenario = scenario::NONE;
+                }
+                else if(s == scenario::DEPTH)
+                {
+                    SB_EV("dev depth sweep start, ", world_depth_spot_count, " spots");
+                    depth_spot = 0;
                     g_dev_scenario = scenario::NONE;
                 }
                 else if(! handover && progress::intro_seen())
@@ -4288,6 +4482,7 @@ namespace sb
 #ifdef SB_DEV
                 refresh_overlay();
                 tour_tick();
+                depth_tick();
 
                 if(dev_shot_wait >= 0 && dev_shot_wait-- == 0)
                 {

@@ -251,7 +251,7 @@ namespace sb::dev
 
         constexpr int ALL_PRESENTS = (1 << progress::PRESENT_COUNT) - 1;
         constexpr int ICE_PRESENT = 1;          // world_present_spots[1] = (8, 24), on the pond
-        constexpr int FIFTH_PRESENT = 4;        // PRESENT_FIVE: (20, 3), by the north path, not on the ice
+        constexpr int FIFTH_PRESENT = 4;        // PRESENT_FIVE: (21, 2), beside the Big Hill, not on the ice
         constexpr int DEFAULT_MEDIUM_GAME = GAME_SLED;
 
         // ------------------------------------------------------------------------------- scenarios
@@ -281,6 +281,7 @@ namespace sb::dev
             { "adam", "Play as Adam" },
             { "charly", "Play as Charly" },
             { "tour", "Smoke test" },
+            { "depth", "Draw order" },
         };
 
         scenario g_pending = scenario::NONE;
@@ -1264,6 +1265,11 @@ namespace sb::dev
             case scenario::TOUR:
                 // Mid-game: some ornaments on the tree, one handover waiting, two presents found.
                 set_state("3211000", "3210000", (1 << 0) | (1 << 3), true, false);
+                break;
+
+            case scenario::DEPTH:
+                // Nothing to hand over (so no one walks up to you), every present still hidden (to see them too).
+                set_state("0000000", "0000000", 0, true, false);
                 break;
 
             default:

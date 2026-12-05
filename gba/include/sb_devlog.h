@@ -50,16 +50,22 @@
 //   draw_order two overlapping people drawn the wrong way round (check_draw_order(), called by the map).
 //              Same BG priority: "CHECK FAIL draw_order ..." (at most 4 per scene, then one
 //              "CHECK WARN draw_order <scene> more failures not shown"). With different BG priorities (one behind
-//              the top layer) it's "CHECK WARN draw_order_gap ...": the known, accepted gap from #52, not a bug.
+//              the top layer) it's "CHECK WARN draw_order_gap ...": the gap from #52, not a bug. The map closes it
+//              wherever it can (world_map.cpp sort_people(): the person higher up goes behind the top layer too
+//              when nothing there overlaps them), so a gap line now means a spot where it couldn't.
 //              Each gap pair is logged once per scene (up to 8 pairs, then one
 //              "CHECK WARN draw_order_gap <scene> more pairs not shown"); the gaps never use up the FAIL lines.
+//   draw_order_map  a person drawn in front of / behind the map's top layer the wrong way for where they stand
+//              (check_depth(), checked against the depth audit's table): "CHECK FAIL draw_order_map ..." (at most
+//              4 per scene, then "CHECK WARN draw_order_map <scene> more failures not shown").
 //   tour       "CHECK FAIL tour stuck <step> <why>" (world_map.cpp, SCENARIO=tour only).
 //
 // Extra dev flags (with -DSB_DEV): -DSB_DEVLOG_VERBOSE forces verbose mode on (STAT lines: per-scene peaks when
 // a scene changes, each dropped frame, leak checks that passed) without the dev menu; -DSB_DEVLOG_SELFTEST makes
 // checks fire once on purpose at the first frame (use a scratch save: it writes the save), to prove they work.
 // Each is announced with a "SELFTEST expect ..." line first. It fires: leak (scene and leak_guard), draw_order
-// (wrong z, tie), draw_order_gap (one line for a pair repeated 6 times; a FAIL after it still shows), locked,
+// (wrong z, tie), draw_order_gap (one line for a pair repeated 6 times; a FAIL after it still shows),
+// draw_order_map (once for a person checked 3 times in the same place), locked,
 // progress, save (FAIL, a spoiled copy), save (WARN, save_init() falling back to the other copy), cpu stutter,
 // cpu stutter + sustained (the busy step fires both). Not covered: palettes full, sprites, tour stuck,
 // scenario unknown.
@@ -179,6 +185,15 @@ namespace sb::devlog
     // Note the top-layer gap: someone behind a tree/house uses bg_priority 3, everyone else 2, so two
     // overlapping people on different sides of a top-layer edge can come out wrong: that's what it's for.
     bool check_draw_order(const char* a_name, const bn::sprite_ptr& a, const char* b_name, const bn::sprite_ptr& b);
+
+    // A person on the town map drawn in front of / behind the top layer (trees, houses, lamps...) the wrong
+    // way for where they stand. world_map.cpp asks the table the depth audit worked out pixel by pixel
+    // (tools/art/depth_audit.py, sb_world_layout.h world_depth) and calls this for the player and everyone
+    // else every frame. x, feet: the person's centre x and feet line in map pixels (0..511).
+    // Logs "CHECK FAIL draw_order_map <scene> <name> at x,feet (cell cx,cy) drawn behind the top layer, want in
+    // front" (or the other way round), once while they stay there, at most 4 per scene, then one
+    // "CHECK WARN draw_order_map <scene> more failures not shown".
+    bool check_depth(const char* name, int x, int feet, bool drawn_behind, bool want_behind);
 
     // ------------------------------------------------------------------------------- hooks in shared code
     // (Already called from sb_core / sb_save / sb_progress / sb_ui. Not for scenes.)
