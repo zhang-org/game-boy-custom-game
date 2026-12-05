@@ -413,7 +413,7 @@ def dither_band(c, y0, y1, top, bottom):
             c.set(x, y, bottom if bayer[y % 4][x % 4] < t else top)
 
 
-# Backdrops are kept dim and low in contrast, so the bright, outlined platforms and toys in front read clearly.
+# Backdrops are kept dim and low in contrast, so the bright, outlined platforms in front read clearly.
 def bg_shop(previews):
     """The toy workshop's back wall: dark wooden planks, two rows of big shelves full of toys, lanterns."""
     plank = rgb("#4a2c22")

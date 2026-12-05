@@ -98,7 +98,8 @@ namespace
     // ------------------------------------------------------------------------------------------ feel
     // How the bounce feels (variant climb_feel). Every row bounces about JUMP_HEIGHT px (bounce^2 / 2 gravity):
     // the level generator is built on that. Speeds in px/frame, accelerations in px/frame^2. Stage 4 made every
-    // bounce gentler (decision 0027): Normal takes about 0.97 s up and down (was 0.83 s) for the same climb.
+    // bounce gentler (decision 0027): Normal takes about 0.97 s up and down (was 0.83 s) for the same climb, and
+    // the steering is scaled down with the zoom (about 0.85x), so it feels the same against the smaller world.
     struct feel
     {
         fixed gravity, bounce, spring, max_fall;
@@ -106,15 +107,15 @@ namespace
     };
 
     constexpr feel FEELS[] = {
-        { 0.124, 3.59, 5.79, 3.9, 2.5, 0.45, 0.30 },      // A Normal: a bounce takes about 0.97 s
-        { 0.16, 4.08, 6.57, 4.45, 2.8, 0.60, 0.45 },      // B Snappy: heavier and quicker (0.85 s)
-        { 0.0955, 3.15, 5.08, 3.45, 2.2, 0.35, 0.22 },    // C Floaty: lighter and slower (1.1 s)
+        { 0.124, 3.59, 5.79, 3.9, 2.1, 0.38, 0.26 },     // A Normal: a bounce takes about 0.97 s
+        { 0.16, 4.08, 6.57, 4.45, 2.4, 0.51, 0.38 },     // B Snappy: heavier and quicker (0.85 s)
+        { 0.0955, 3.15, 5.08, 3.45, 1.9, 0.30, 0.19 },    // C Floaty: lighter and slower (1.1 s)
     };
     static_assert(sizeof(FEELS) / sizeof(FEELS[0]) == sb::variant_option_count(sb::variant_id::CLIMB_FEEL));
 
     constexpr int JUMP_HEIGHT = 52;         // a normal bounce lifts the feet this high (all feels)
     constexpr int SPRING_HEIGHT = 135;      // a jack-in-the-box: about 18 m
-    constexpr int FOOT_HALF = 4;            // landing reach either side of the feet's middle
+    constexpr int FOOT_HALF = 6;            // landing reach either side of the feet's middle (to the scaled body's edge and a pixel more)
     constexpr int BODY_H = 18;              // the (scaled) character's height above the feet, for the reindeer
     constexpr int CAM_FEET = 24;            // rising, the camera keeps the feet at or below screen y +24 (low on
                                             // the screen, so you see far up; the platform you bounced from stays
@@ -126,7 +127,7 @@ namespace
     // The "chain": a line of platforms you can bounce on that stay (shelves and movers), each at most MAX_GAP above
     // the one before. Gingerbread, cloud puffs (gone once used) and the spare shelves between them are never part
     // of it. A platform whose surface goes below the bottom of the screen is gone: nothing solid you can't see.
-    // The gaps grow with the height (metres m) from 12-21 px at the start to 28-40 px from about 500 m on.
+    // The gaps grow with the height (metres m) from 12-21 px at the start to 28-40 px from 400 m on.
     constexpr int MAX_GAP = 40;
     static_assert(MAX_GAP <= JUMP_HEIGHT - 12, "the chain must stay reachable with room to spare");
     static_assert(CAM_FEET + JUMP_HEIGHT < 80, "the platform you bounced from must stay on screen");
@@ -137,12 +138,12 @@ namespace
 
     int gap_min(int m)
     {
-        return bn::min(12 + m * 3 / 100, 28);
+        return bn::min(12 + m * 4 / 100, 28);
     }
 
     int gap_max(int m)
     {
-        return bn::min(21 + m * 4 / 100, MAX_GAP);
+        return bn::min(21 + m * 5 / 100, MAX_GAP);
     }
 
     // The scenery zones, by height in metres: the workshop, the rooftops, the clouds, the stars.
@@ -955,8 +956,10 @@ namespace
         }
 
         // A random x for a platform: anywhere (inside the playfield), but after a big gap not too far round from
-        // the last chain platform, so you have time to steer there.
-        fixed pick_x(fixed from_x, int gap)
+        // the last chain platform, so you have time to steer there. From 300 m that allowance widens (more
+        // steering at full speed), up to anywhere from 580 m: even at the biggest gap a full-speed steer covers
+        // about 80 px before the feet drop to the next surface, and nothing is more than 72 px round the wrap.
+        fixed pick_x(fixed from_x, int gap, int m)
         {
             constexpr int EDGE = FIELD_HALF - PLATFORM_HALF - 1;
 
@@ -965,7 +968,8 @@ namespace
                 return sb::rand_range(-EDGE, EDGE);
             }
 
-            int reach = 72 - (gap - 30) * 28 / 10;      // 72 px round at a 30 px gap, 44 at the biggest (40)
+            int reach = 72 - (gap - 30) * 28 / 10;      // 72 px round at a 30 px gap, 44 at the biggest (40) ...
+            reach = bn::min(72, reach + bn::max(0, m - 300) / 10);     // ... and wider from 300 m
 
             for(int tries = 0; tries < 8; ++tries)
             {
@@ -1011,17 +1015,17 @@ namespace
         // Percentages of chain steps.
         static int mover_pct(int m)
         {
-            return m < 40 ? 0 : bn::min(10 + (m - 40) / 25, 45);           // 10% at 40 m, 45% from about 915 m
+            return m < 40 ? 0 : bn::min(10 + (m - 40) / 13, 55);           // 10% at 40 m, 55% from 625 m
         }
 
         static fixed mover_speed(int m)
         {
-            return fixed(0.5) + fixed(bn::min(m, 900)) / 1000;              // 0.5 px/frame, 1.4 from 900 m
+            return fixed(0.5) + fixed(bn::min(m, 840)) / 700;               // 0.5 px/frame, 1.7 from 840 m
         }
 
         static int ginger_pct(int m)
         {
-            return m < 60 ? 0 : bn::min(15 + (m - 60) / 12, 45);           // 15% at 60 m, 45% from 420 m
+            return m < 80 ? 0 : bn::min(15 + (m - 80) / 12, 45);           // 15% at 80 m, 45% from 440 m
         }
 
         static int puff_pct(int m)
@@ -1031,7 +1035,7 @@ namespace
 
         static int spare_pct(int m)
         {
-            return m < 100 ? 45 : bn::max(8, 45 - (m - 100) / 7);         // the safety net thins out by 360 m
+            return m < 100 ? 60 : bn::max(0, 60 - (m - 100) / 6);         // the safety net is gone by 460 m
         }
 
         static int twin_pct(int m)
@@ -1048,9 +1052,9 @@ namespace
 
             // What the next chain platform is: a shelf or a mover (both stay; a cloud puff is never part of the
             // chain, since it's gone once used and you could miss the next one and fall back below it).
-            platform_kind kind = gap <= 36 && sb::rand_range(0, 99) < mover_pct(m) ? MOVER : SHELF;
+            platform_kind kind = sb::rand_range(0, 99) < mover_pct(m) ? MOVER : SHELF;
 
-            fixed x = pick_x(prev_x, gap);
+            fixed x = pick_x(prev_x, gap, m);
             platform& p = add_platform(kind, x, y, true);
 
             if(kind == MOVER)
@@ -1078,7 +1082,7 @@ namespace
             // puffs higher up.
             constexpr int AWAY = PLATFORM_HALF * 2 + 4;
             fixed mid = _gen_y + gap / 2;
-            bool room = gap >= 20 && _platforms.size() < _platforms.max_size() - 5;
+            bool room = gap >= 18 && _platforms.size() < _platforms.max_size() - 5;
             int extra_roll = sb::rand_range(0, 99);
 
             if(room && extra_roll < ginger_pct(m))
@@ -1487,12 +1491,13 @@ namespace
         if(++s_lag >= LOOK_EVERY)
         {
             s_lag = 0;
-            // Where the feet will top out.
+            // Where the feet will top out, frame by frame as step_player() moves them (bn::fixed's half-precision
+            // multiply and divide made v^2 / 2g a few px too high with the stage 4 gravity).
             fixed apex = _y;
 
-            if(_vy > 0)
+            for(fixed v = _vy - _feel.gravity; v > 0 && _boost == 0; v -= _feel.gravity)
             {
-                apex = _y + _vy * _vy / (_feel.gravity * 2);
+                apex += v;
             }
 
             // The highest surface it can land on: below the apex, and below the feet if already falling.
