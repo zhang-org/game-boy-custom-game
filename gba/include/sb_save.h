@@ -25,7 +25,9 @@ namespace sb
     namespace record_slot
     {
         constexpr int PINGPONG_FIRST = 0;       // 0-2   Ping Pong Pals: the most wins per level (win tally leader)
-        constexpr int SLED_FIRST = 3;           // 3-5   Sled Dash: best score per level, finished runs (0023)
+        constexpr int SLED_FIRST = 3;           // 3-5   unused since stage 4 (Sled Dash levels keep no score: 0030).
+        //                                               Old saves may still hold level scores there: a new user
+        //                                               clears them first (see 0030)
         //                                         6-8   retired (Pony Gallop): never reuse
         constexpr int FISHING_BEST = 9;         // 9     Ice Fishing: best score (one record, no levels)
         //                                         10-11 retired (the old Ice Fishing kept one per level: until

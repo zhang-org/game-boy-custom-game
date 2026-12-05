@@ -7,8 +7,9 @@ Files (all names start with sled_ because Butano asset names are global):
                       It repeats vertically, so the game scrolls it forever.
   sled_sled.bmp       32x32 sprite, 3 frames: straight, lean left, lean right.
                       The rider (the character's FRAME_SIT) is drawn on top of it.
-  sled_obstacles.bmp  32x32 sprite, 5 frames: pine, snowy pine, rock, two rocks, snowman.
-                      Every obstacle stands on the same spot (its "foot" is at row 27).
+  sled_obstacles.bmp  32x32 sprite, 11 frames: pine, snowy pine, rock, two rocks, snowman, then (stage 4, looks
+                      only) bush, snowy shrub, stump (tree-sized), round boulder, flat rock, snowy rock
+                      (rock-sized). Every obstacle stands on the same spot (its "foot" is at row 27).
   sled_present.bmp    16x16 sprite, 3 frames: red, green and blue presents.
   sled_fx.bmp         16x16 sprite, 3 frames: big sparkle, small sparkle, crash star.
   sled_puff.bmp       8x8 sprite, 3 frames: snow spray puffs (big to small).
@@ -17,6 +18,8 @@ Files (all names start with sled_ because Butano asset names are global):
                       the sled's shadow (while it flies off a ramp), golden gate (every 10th gate).
   sled_ramp.bmp       64x32 sprite: the wide snow ramp (same palette as sled_course).
   sled_banner.bmp     64x32 sprite, 2 frames: the finish banner's left and right halves.
+  sled_wipeout.bmp    64x32 sprite, 3 frames: the left, middle and right of the big red "WIPED OUT" stamp
+                      (own palette, so it stays red while the wipeout turns the hill grey).
 
 Pass a folder to also write PNG previews (scaled up) there.
 """
@@ -188,6 +191,236 @@ def frame_rocks():
     outline(c)
     shadow(c, 16, 28, 13, 2.5)
     return c
+
+
+# ------------------------------------------------------------------- more obstacles (stage 4, looks only)
+# Each one stands in for a tree or a rock and keeps its hitbox (sled.cpp: obstacle_boxes), so only the look changes.
+# Tree-sized (pine hitbox: 14 px wide, rows 21-29): bush, snowy shrub, stump. Rock-sized (rock hitbox: 18 px wide,
+# rows 17-28): round boulder, flat rock, snowy rock. They use the same 15 colours as the trees and rocks.
+def blob(c, cx, cy, rx, ry, fill, shade=None, light=None):
+    """A soft round shape lit from the top left: `light` on the upper left, `shade` on the lower right."""
+    for y in range(int(cy - ry) - 1, int(cy + ry) + 2):
+        for x in range(int(cx - rx) - 1, int(cx + rx) + 2):
+            dx, dy = (x + 0.5 - cx) / rx, (y + 0.5 - cy) / ry
+            if dx * dx + dy * dy > 1.0:
+                continue
+            col = fill
+            if shade is not None and dx + dy > 0.55:
+                col = shade
+            elif light is not None and dx + dy < -0.6:
+                col = light
+            c.set(x, y, col)
+
+
+def snow_cap(c, cx, top, half, rows, wobble=True):
+    """Snow lying on top of whatever is already drawn: the top `rows` opaque rows of each column near cx."""
+    for x in range(cx - half, cx + half + 1):
+        first = None
+        for y in range(c.h):
+            if c.get(x, y) is not None:
+                first = y
+                break
+        if first is None or first < top - 2:
+            continue
+        depth = rows + (1 if wobble and (x * 5) % 7 < 3 else 0)
+        for y in range(first, first + depth):
+            right = x > cx + half // 3
+            c.set(x, y, SNOW_S if right else WHITE)
+        c.set(x, first + depth - 1, SNOW_D if x > cx else SNOW_S)
+
+
+def frame_bush():
+    """A round holly bush with snow on top and a few red berries."""
+    c = Canvas(32, 32)
+    blob(c, 11, 21, 6, 5.5, G_M, G_D, G_L)
+    blob(c, 21, 21, 6, 5.5, G_M, G_D, G_L)
+    blob(c, 16, 17, 7, 6, G_M, G_D, G_L)
+    blob(c, 16, 24, 9, 4, G_M, G_D)
+    for x, y in ((9, 19), (13, 15), (19, 16), (22, 20), (12, 24), (18, 23)):     # leaf points
+        c.set(x, y, G_D)
+    snow_cap(c, 16, 11, 9, 2)
+    for x, y in ((10, 21), (11, 22), (19, 20), (14, 25), (22, 24)):              # berries
+        c.set(x, y, RED)
+    c.set(20, 21, RED_D)
+    outline(c)
+    shadow(c, 17, 28, 11, 2.5)
+    return c
+
+
+def frame_snowy_shrub():
+    """A shrub almost buried in a snow drift: a white mound with dark twigs sticking out."""
+    c = Canvas(32, 32)
+    for x0, y0, dx in ((12, 18, -1), (15, 16, 0), (18, 17, 1), (20, 19, 1), (10, 20, -1)):    # twigs
+        x, y = x0, y0
+        for i in range(7):
+            c.set(x, y, TRUNK_D)
+            y -= 1
+            if i % 2 == 1:
+                x += dx
+        c.set(x - dx, y + 2, TRUNK)
+    c.set(13, 12, G_D)
+    c.set(19, 13, G_D)
+    blob(c, 16, 23, 10, 5.5, WHITE, SNOW_S)
+    blob(c, 11, 22, 5, 3.5, WHITE, SNOW_S)
+    for x in range(8, 25):
+        if (x * 3) % 5 == 0:
+            c.set(x, 25, SNOW_D)
+    for x, y in ((12, 20), (17, 19), (20, 21)):                                   # a little green showing
+        c.set(x, y, G_M)
+    outline(c, SNOW_D)
+    shadow(c, 17, 28, 11, 2.5)
+    return c
+
+
+def frame_stump():
+    """A sawn-off tree stump with roots and a cap of snow."""
+    c = Canvas(32, 32)
+    for y in range(17, 28):
+        for x in range(10, 23):
+            col = TRUNK if x < 16 else TRUNK_D
+            if x in (12, 19) and y % 3 != 0:
+                col = TRUNK_D if x == 12 else OUTLINE     # bark lines
+            c.set(x, y, col)
+    for x, y in ((8, 27), (9, 27), (9, 26), (23, 27), (24, 27), (23, 26), (14, 28), (15, 28)):   # roots
+        c.set(x, y, TRUNK_D)
+    for y in range(20, 23):                                                       # a sawn-off branch
+        c.set(23, y, TRUNK)
+        c.set(24, y, TRUNK_D)
+    c.set(24, 19, WHITE)
+    c.set(23, 19, WHITE)
+    blob(c, 16, 17, 7.5, 2.5, WHITE, SNOW_S)                                      # the snow on the cut
+    c.hline(11, 21, 19, SNOW_S)
+    c.set(13, 19, TRUNK)
+    c.set(18, 19, TRUNK_D)
+    outline(c)
+    shadow(c, 17, 28, 11, 2.5)
+    return c
+
+
+def frame_boulder():
+    """A big round boulder with a dusting of snow."""
+    c = Canvas(32, 32)
+    blob(c, 16, 19, 10, 9, ROCK_M, ROCK_D, ROCK_L)
+    for x, y in ((19, 22), (20, 23), (20, 24), (12, 18), (13, 18)):              # cracks
+        c.set(x, y, ROCK_D)
+    c.set(10, 16, ROCK_L)
+    snow_cap(c, 14, 10, 6, 2)
+    outline(c)
+    shadow(c, 17, 28, 12, 2.5)
+    return c
+
+
+def frame_flat_rock():
+    """A wide flat slab of rock with a layer of snow on it."""
+    c = Canvas(32, 32)
+    for y in range(20, 28):
+        t = (y - 20) / 8
+        half = int(10 + 2 * t)
+        for x in range(16 - half, 16 + half):
+            col = ROCK_M
+            if y >= 26 or x >= 16 + half - 3:
+                col = ROCK_D
+            elif y == 24 and x % 5 == 0:
+                col = ROCK_D
+            c.set(x, y, col)
+    for x in range(5, 27):                                                        # the snow layer on top
+        h = 3 if 8 <= x <= 23 else 2
+        for y in range(20 - h + (1 if x % 6 == 0 else 0), 21):
+            c.set(x, y, WHITE if x < 20 else SNOW_S)
+        c.set(x, 21, SNOW_S if x < 20 else SNOW_D)
+    outline(c)
+    shadow(c, 17, 28, 13, 2.5)
+    return c
+
+
+def frame_snowy_rock():
+    """A rock under a thick pillow of snow: only its bottom edge shows."""
+    c = Canvas(32, 32)
+    blob(c, 16, 22, 10, 6, ROCK_M, ROCK_D, ROCK_L)
+    blob(c, 15, 17, 10, 5.5, WHITE, SNOW_S)
+    blob(c, 20, 19, 5, 3.5, WHITE, SNOW_S)
+    for x in range(7, 26):
+        if c.get(x, 23) in (WHITE, SNOW_S):
+            c.set(x, 23, SNOW_D if (x * 3) % 4 else SNOW_S)
+    c.set(10, 15, SNOW_S)
+    outline(c)
+    shadow(c, 17, 28, 12, 2.5)
+    return c
+
+
+# ------------------------------------------------------------------------------- the wipeout stamp
+# "WIPED OUT" in our own chunky pixel letters: a 5x7 grid (3x7 for the I) of 4x3 px
+# cells (20x21 px letters, 4 px upright strokes),
+# red with a dark red shade on the right of every stroke, a white shine on the top, and a dark outline.
+# Three 64x32 frames side by side make the 192 px word (sled.cpp stamps them onto the screen at the third crash).
+STAMP_PAL = [OUTLINE, WHITE, RED, RED_D, rgb("#f88878"), rgb("#601828")]
+STAMP_LETTERS = {
+    "W": ["X...X", "X...X", "X...X", "X.X.X", "X.X.X", "XX.XX", "X...X"],
+    "I": ["XXX", ".X.", ".X.", ".X.", ".X.", ".X.", "XXX"],
+    "P": ["XXXX.", "X...X", "X...X", "XXXX.", "X....", "X....", "X...."],
+    "E": ["XXXXX", "X....", "X....", "XXXX.", "X....", "X....", "XXXXX"],
+    "D": ["XXXX.", "X...X", "X...X", "X...X", "X...X", "X...X", "XXXX."],
+    "O": [".XXX.", "X...X", "X...X", "X...X", "X...X", "X...X", ".XXX."],
+    "U": ["X...X", "X...X", "X...X", "X...X", "X...X", "X...X", ".XXX."],
+    "T": ["XXXXX", "..X..", "..X..", "..X..", "..X..", "..X..", "..X.."],
+}
+
+
+def wipeout_word():
+    """The whole word on a 192x32 canvas (cut into three 64x32 frames)."""
+    cw, ch_ = 4, 3                                  # a grid cell: 4 px wide, 3 tall (bold upright strokes)
+    word = "WIPED OUT"
+    gap, space = 3, 13
+    width = sum(space if ch == " " else len(STAMP_LETTERS[ch][0]) * cw + gap for ch in word) - gap
+    c = Canvas(192, 32)
+    x = (192 - width) // 2
+    top = 4
+    shine = rgb("#f88878")
+    for ch in word:
+        if ch == " ":
+            x += space - gap
+            continue
+        rows = STAMP_LETTERS[ch]
+        for gy, row in enumerate(rows):
+            for gx, bit in enumerate(row):
+                if bit != "X":
+                    continue
+                right_edge = gx + 1 >= len(row) or row[gx + 1] != "X"
+                bottom_edge = gy + 1 >= len(rows) or rows[gy + 1][gx] != "X"
+                top_edge = gy == 0 or rows[gy - 1][gx] != "X"
+                for yy in range(ch_):
+                    for xx in range(cw):
+                        col = RED
+                        if (right_edge and xx == cw - 1) or (bottom_edge and yy == ch_ - 1):
+                            col = RED_D
+                        elif top_edge and yy == 0:
+                            col = shine
+                        c.set(x + gx * cw + xx, top + gy * ch_ + yy, col)
+        x += len(rows[0]) * cw + gap
+    # A heavy drop shadow (2 px down, 1 right), then the outline round everything.
+    shadow_px = []
+    for y in range(c.h):
+        for xx in range(c.w):
+            if c.get(xx, y) is None and c.get(xx - 1, y - 2) in (RED, RED_D, shine):
+                shadow_px.append((xx, y))
+    for xx, y in shadow_px:
+        c.set(xx, y, rgb("#601828"))
+    outline(c)
+    return c
+
+
+def frames_wipeout():
+    word = wipeout_word()
+    frames = []
+    for i in range(3):
+        f = Canvas(64, 32)
+        for y in range(32):
+            for x in range(64):
+                v = word.get(i * 64 + x, y)
+                if v is not None:
+                    f.set(x, y, v)
+        frames.append(f)
+    return frames
 
 
 # --------------------------------------------------------------------------------- snowman
@@ -662,8 +895,9 @@ def main():
     preview_dir = sys.argv[1] if len(sys.argv) > 1 else None
     os.makedirs(OUT, exist_ok=True)
     save_sprite("sled_sled", [frame_sled(0), frame_sled(-1), frame_sled(1)], preview_dir)
-    save_sprite("sled_obstacles", [frame_pine(), frame_snowy_pine(), frame_rock(), frame_rocks(),
-                                   frame_snowman()], preview_dir)
+    save_sprite("sled_obstacles", [frame_pine(), frame_snowy_pine(), frame_rock(), frame_rocks(), frame_snowman(),
+                                   frame_bush(), frame_snowy_shrub(), frame_stump(), frame_boulder(),
+                                   frame_flat_rock(), frame_snowy_rock()], preview_dir)
     save_sprite("sled_present", [frame_present(RED, RED_D, GOLD, GOLD_D),
                                  frame_present(GREEN, GREEN_D, RED, RED_D),
                                  frame_present(BLUE, BLUE_D, WHITE, SNOW_S)], preview_dir)
@@ -674,6 +908,7 @@ def main():
                                 frame_log(1), frame_shadow(), frame_gold_gate()], preview_dir, COURSE_PAL)
     save_sprite("sled_ramp", [frame_ramp()], preview_dir, COURSE_PAL)
     save_sprite("sled_banner", [frame_banner(0), frame_banner(1)], preview_dir, COURSE_PAL)
+    save_sprite("sled_wipeout", frames_wipeout(), preview_dir, STAMP_PAL)
 
     bg = hill()
     bg.save_bmp(os.path.join(OUT, "sled_hill.bmp"), bpp=8)
