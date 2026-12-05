@@ -251,7 +251,7 @@ namespace sb::dev
 
         constexpr int ALL_PRESENTS = (1 << progress::PRESENT_COUNT) - 1;
         constexpr int ICE_PRESENT = 1;          // world_present_spots[1] = (8, 24), on the pond (Charly's)
-        constexpr int LAST_PRESENT = progress::PRESENT_COUNT - 1;   // PRESENT_LAST: (2, 27), Alyssa's, not on the ice
+        constexpr int LAST_PRESENT = progress::PRESENT_COUNT - 1;   // PRESENT_LAST: (5, 27), Alyssa's, not on the ice
         constexpr int DEFAULT_MEDIUM_GAME = GAME_SLED;
 
         // ------------------------------------------------------------------------------- scenarios

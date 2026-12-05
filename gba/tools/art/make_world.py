@@ -238,14 +238,14 @@ TREE_FRONT = (15, 17)            # stand here and press A facing up to "talk to 
 # tucked into corners (behind a house, beside the Big Hill, in a clearing in the woods). One is on the ice and can
 # only be reached by sliding (main() checks this). The first 5 kept their stage 3 spots, so old saves still match.
 PRESENT_SPOTS = ((2, 4), (8, 24), (30, 21), (28, 27), (21, 2),
-                 (2, 9), (23, 22), (29, 3), (24, 12), (2, 27))
+                 (2, 9), (23, 22), (29, 3), (24, 12), (5, 27))
 # Under the tree (it starts bare): where the presents found go, one slot per hidden present (world_present_spots
 # order), as the centres of 16x16 sprites in map pixels (each box stands on its sprite's row 14). A little pile
 # between the guides, in front of the trunk: 4 big ones at the back, 3 in the middle, 3 small ones in front (a
 # present further down is drawn in front).
-TREE_PRESENT_SLOTS = ((229, 255), (243, 254), (256, 255), (268, 256),
-                      (235, 261), (249, 262), (262, 261),
-                      (231, 268), (245, 268), (258, 269))
+TREE_PRESENT_SLOTS = ((232, 255), (243, 254), (254, 255), (265, 256),
+                      (237, 261), (249, 262), (260, 261),
+                      (234, 268), (246, 268), (258, 269))
 # The dev ROM's camera tour (SCENARIO=looks): where the player stands for each screenshot ("SHOT look_<name>"), so
 # the camera shows every house, the tree and the guides, the igloo and every path. Walkable, nobody's spot.
 LOOK_SPOTS = (("roost", 7, 8), ("north_lane", 15, 8), ("wang", 5, 13), ("west_road", 6, 18), ("igloo", 6, 19),

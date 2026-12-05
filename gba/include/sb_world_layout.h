@@ -167,7 +167,7 @@ namespace sb
     constexpr world_point world_tree_star = { 248, 152 };
     // Under the tree (it starts bare): where each hidden present found goes (world_present_spots order), the
     // centre of its sprite. The back row first.
-    constexpr world_point world_tree_present_slots[10] = { { 229, 255 }, { 243, 254 }, { 256, 255 }, { 268, 256 }, { 235, 261 }, { 249, 262 }, { 262, 261 }, { 231, 268 }, { 245, 268 }, { 258, 269 } };
+    constexpr world_point world_tree_present_slots[10] = { { 232, 255 }, { 243, 254 }, { 254, 255 }, { 265, 256 }, { 237, 261 }, { 249, 262 }, { 260, 261 }, { 234, 268 }, { 246, 268 }, { 258, 269 } };
     // Game door markers (the world_doors sprites, frame = game id, sb_games.h): where each game's badge floats
     // over its door, its centre (Ice Fishing's over the fishing hole below its doormat).
     constexpr world_point world_door_markers[7] = { { 88, 70 }, { 344, 214 }, { 408, 86 }, { 248, 70 }, { 120, 361 }, { 152, 230 }, { 424, 390 } };
@@ -189,7 +189,7 @@ namespace sb
 
     // Hidden presents (world_fx 16 + i, each its own colour and size): walkable cells off the paths (one is on the ice).
     constexpr int world_present_count = 10;
-    constexpr world_cell world_present_spots[world_present_count] = { { 2, 4 }, { 8, 24 }, { 30, 21 }, { 28, 27 }, { 21, 2 }, { 2, 9 }, { 23, 22 }, { 29, 3 }, { 24, 12 }, { 2, 27 } };
+    constexpr world_cell world_present_spots[world_present_count] = { { 2, 4 }, { 8, 24 }, { 30, 21 }, { 28, 27 }, { 21, 2 }, { 2, 9 }, { 23, 22 }, { 29, 3 }, { 24, 12 }, { 5, 27 } };
     // Benches and snowmen (blocked 'B' cells; stand next to one and face it).
     constexpr int world_bench_count = 2;
     constexpr world_cell world_benches[world_bench_count] = { { 11, 20 }, { 19, 20 } };
@@ -243,7 +243,7 @@ namespace sb
     };
 
     // Whether each hidden present (world_present_spots) is drawn behind the top layer (depth_audit.py).
-    constexpr bool world_present_behind[world_present_count] = { false, false, true, false, false, true, false, false, false, true };
+    constexpr bool world_present_behind[world_present_count] = { false, false, true, false, false, true, false, false, false, false };
 
     // Dev ROM depth sweep (SCENARIO=depth): the cells where a person overlaps something on the top layer,
     // visited one by one with a screenshot each.

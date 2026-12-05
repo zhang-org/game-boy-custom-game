@@ -1,6 +1,6 @@
-# 0026: Town map stage 4: no signs, door badges, house sizes, the pond's one hole, lamps in pairs
+# 0026: Town map stage 4: no signs, door badges, house sizes, the pond's one hole, lamps in pairs, stone paths, a small plaza, 10 presents, the King trophy, soft smoke
 
-Date: 2026-12-05 · Status: accepted (Adam, stage 4 plan, "3. Town map") · **Replaces the sign part of [0011](0011-family-house-signs.md)** (the family signs, and with them the last-names exception for house signs) and the Ice Fishing sign, the hole layout and the house sizes of [0022](0022-town-map-stage3.md). The rest of 0011 and 0022 still applies: the houses follow the photos, there are no addresses or house numbers anywhere.
+Date: 2026-12-05 · Status: accepted (Adam, stage 4 plan, "3. Town map") · **Replaces the sign part of [0011](0011-family-house-signs.md)** (the family signs, and with them the last-names exception for house signs) and the Ice Fishing sign, the hole layout, the house sizes and the 5 presents of [0022](0022-town-map-stage3.md) (now 10), and the "5 hidden presents" of [0006](0006-story-and-town.md). The rest of 0011 and 0022 still applies: the houses follow the photos, there are no addresses or house numbers anywhere.
 
 ## Part A: layout
 
@@ -51,7 +51,42 @@ Date: 2026-12-05 · Status: accepted (Adam, stage 4 plan, "3. Town map") · **Re
 
 ## Part B: visuals
 
-(Builder B adds the paths, the tree plaza, the chimney smoke, the 10 presents, the fish bucket and the King of the Pond trophy here.)
+### Stone paths
+- The paths are **rounded stones** in two courses, offset like a wall (an 8 px course of a wide and a narrower stone, a 6 px course of a short and a long one), each stone its own shade of tan (`STONES`, `STONE_COLS` in `make_world.py`). They were bricks in perfect rows.
+- The **edges are slightly uneven**: along an edge, each 16 px stretch is either straight or the snow reaches 1-2 px further in (`EDGE_SHAPES`, `EDGE_PICK`), with a soft snowy rim, and the stones by the snow look rounder.
+- Here and there a stone has **snow on it** or is a darker, worn one (`STONE_VARIANTS`, only where a whole block is stones).
+- The **walkable cells are the same**. The roads into the plaza are a little longer (they used to end inside the big oval), so the 2-cell rule (`check_paths()`) covers them too.
+- Everything repeats every 16 px and reads the same backwards and upside down, so mirrored tiles are shared. Even so the paths need ~59 ground tiles (they took ~35); every extra edge shape would cost ~25 more.
+
+### The tree plaza
+- The plaza is **one small oval round the tree** (`PLAZA`: 120 x 112 px, centred on the tree's foot; it was 152 x 176). The roads reach it; its edge follows the stones like every path's. Cells off the stones are snow now (footprints show there), still walkable.
+
+### Presents: 10, one for each of the family
+- **10 hidden presents** (`PRESENT_COUNT` 10). Present i is for character i (`sb::chr`: Adam, Charly, Billy, Bo, Cherry, Lillian, Cheng, Ella, Aiden, Alyssa). When you find one it says who it's for: "A present for Bo!" ("A present for you!" if it's yours), "3 of 10 found.", "It goes under the tree!".
+- The first 5 keep their spots, so saves keep the ones found. The new ones (`PRESENT_SPOTS` 5-9): above the Wang house's roof (2,9), between the Zhang garage and the Snow Fort (23,22), behind the Big Hill (29,3), the top of the walkway between the Rec Hall and the Peng house (24,12), and the south-west corner below the pond, in a gap in the woods (5,27).
+- **New art**: classic gift boxes seen a little from above (a lit lid that overhangs, a ribbon down and round the box, a bow), in red, blue, green, gold, pink and white, some with dots or stripes or candy stripes, all different sizes (`world_fx` 16-25, glinting 26-35; the King bait moved to 36). The world sprite palette's BLACK (almost the same as the outline colour) became BLUE for them.
+- **Under the tree** they make a little pile between the guides: 4 big ones at the back, 3 in the middle, 3 small ones in front (`TREE_PRESENT_SLOTS`).
+- **All 10 still turn the star golden.** The counts in the text say 10 ("All 10 presents found!", "ALL TEN?!", "Psst! 3 presents are still hidden", the ornament screen's "Presents 2/10").
+- **Save**: presents 0-4 stay in slot 22 (bits 16-20); presents 5-9 are in **record slot 34**, `PRESENTS_MORE` (bits 0-4). This decision claims slot 34 (slots: [0017](0017-record-slots.md)). No conversion: an old save has 0 there.
+
+### Billy's fish cooler
+- Billy's bucket was a grey pail that looked like a flower pot. It's now a **red fish cooler like the one in the Ice Fishing game** (its HUD cooler, `make_cooler()`): a red box with a white band and a handle, the white lid open and leaning back, and blue, gold and pink fish tails sticking out. On the ground layer, same cell (5,21).
+
+### The King of the Pond trophy
+- Once the King has been caught (`progress::king_caught_count() > 0`), a **mounted King of the Pond trophy** hangs over the igloo's doorway from then on: the golden King with a crown for a back fin, leaping across a dark wooden plaque with a gold name plate (`world_trophy`, 32x16, shared world palette; `world_igloo_trophy` in `sb_world_layout.h`). It's on the smoke's pair (BG priority 1, z -1): no new palette or sort layer.
+- The igloo's fisher shows it off (the first of the three post-King turns, after the existing line): Billy says "See him over my door? Best trophy in the whole town!"; when you play as Billy, his stand-in says "Look up, Billy! Your King hangs right over your door!".
+- Dev: `SCENARIO=kingcaught` (add `PLAYER=billy` for the stand-in) shows it.
+
+### Chimney smoke
+- The smoke now looks and moves like the **Ice Fishing cabin's** (`fishing.cpp` `update_smoke()`, `make_fishing.py` `make_smoke()`): 4 soft round puffs per chimney, one every 30 frames, each rising 0.3 px and drifting 0.2 px a frame (sub-pixel, so it's smooth), growing in 3 sizes every 36 frames and thinning out, gone after 110 frames of its 120. White with a pale blue-grey rim (no dark outline), so it reads on the roofs and the snow. It was 3 grey-outlined puffs per chimney rising 48 px in 120 frames in whole-pixel steps with a wobble.
+
+### VRAM
+- Ground **~275** tiles (9 blocks of 32), top **~413** (13 blocks): **22 blocks**, the same as Preview 3 (8 + 14). The dev ROM's resource log shows `bg_tiles 1472/2048` at the peak, as before, and the tour, intro, handover and post-game boxes still fit. `make_world.py` now prints the blocks and stops above 22.
+- The pond moved 2 px to x = 88 (a tile edge), so its left and right halves share tiles: the ice cells are exactly the same, and it saved 12 ground tiles.
+- The top layer has only 3 tiles to spare (a 417th takes a 14th block).
+
+### Dev ROM
+- `present5` is now **`present10`**: 9 of 10 found, standing next to the 10th (Alyssa's, (5,27)). `presents` has all 10. The Progress page lists all 10 presents with who each is for; the checklist's present items cover two presents each (still 30 items).
 
 ## Changing it
 To move things, edit the lists in `gba/tools/art/make_world.py` and run `python3 tools/art/make_world.py`. It checks the paths, the pond puzzle and the draw order (`depth_audit.py`), and prints the tile counts. To change a rule above, add a new decision file.
