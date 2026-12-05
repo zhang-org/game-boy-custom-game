@@ -114,7 +114,6 @@ SFX = {
     "sfx_bounce": lambda: tone(700, 500, 0.05, wave="sine", vol=0.6, decay=5),
     # Present catch
     "sfx_catch": lambda: seq(tone(1175, 1175, 0.04, vol=0.4), tone(1568, 1568, 0.1, vol=0.4, decay=4)),
-    "sfx_coal": lambda: tone(120, 80, 0.3, vol=0.45, decay=2, duty=0.3),
     # Fishing
     "sfx_cast": lambda: mix(noise(0.3, vol=0.3, decay=2, smooth=0.9), tone(900, 300, 0.3, wave="sine", vol=0.25)),
     "sfx_splash": lambda: noise(0.35, vol=0.55, decay=5, smooth=0.6),
