@@ -1918,6 +1918,8 @@ def write_layout_header(g, depth, presents_behind, spots):
         "    // facing the hole in the ice right below it.",
         f"    constexpr world_cell world_igloo_fisher_spot = {{ {IGLOO_FISHER_SPOT[0]}, {IGLOO_FISHER_SPOT[1]} }};",
         f"    constexpr world_cell world_igloo_hole = {{ {IGLOO_HOLE[0]}, {IGLOO_HOLE[1]} }};",
+        "    // Billy's fish cooler beside the fisher (a blocked 'B' cell): the cats keep off the cell behind it.",
+        f"    constexpr world_cell world_igloo_cooler = {{ {IGLOO_BUCKET[0]}, {IGLOO_BUCKET[1]} }};",
         "    // The King of the Pond trophy over the igloo's doorway (the world_trophy sprite, 32x16): its centre.",
         f"    constexpr world_point world_igloo_trophy = {{ {TROPHY[0]}, {TROPHY[1]} }};",
         "    // The living town (decision 0039): the loop Cheng jogs (cells in order; he runs it either way round), and",

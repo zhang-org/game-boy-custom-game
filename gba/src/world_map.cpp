@@ -2219,6 +2219,23 @@ namespace sb
                 }
             };
 
+            // Who you talk to on (x, y): whoever's cell it is, or Cheng when he's mid-stride out of it (his sprite is
+            // still mostly there): he steps back onto it, so the chat happens where you see him.
+            auto npc_to_talk = [&](int x, int y) -> npc* {
+                if(npc* n = npc_at(x, y))
+                {
+                    return n;
+                }
+
+                if(jogger && jog.move_left > 0 && jog.from_x == x && jog.from_y == y)
+                {
+                    put_jogger((g_jog_index - g_jog_way + world_jog_route_count) % world_jog_route_count);
+                    return jogger;
+                }
+
+                return nullptr;
+            };
+
             // Cherry knits while she stands (not while she talks: talking sets her frames, the next tick puts the
             // knitting back). 8 frames a stitch for 3 seconds, then a second's rest.
             npc* knitter = nullptr;
@@ -2306,6 +2323,11 @@ namespace sb
                 if(solid_tile(c) || c == '~' || place_at(x, y) >= 0 || npc_at(x, y))
                 {
                     return false;
+                }
+
+                if(x == world_igloo_cooler.x && y == world_igloo_cooler.y - 1)
+                {
+                    return false;       // (right behind Billy's cooler a cat looked like it sat in it)
                 }
 
                 for(int i = 0; i < world_present_count; ++i)
@@ -4261,21 +4283,24 @@ namespace sb
                     igloo_rod->set_visible(false);
                 }
 
-                // Skip the steps off the screen (the camera stays on you).
-                auto on_screen = [&](int x, int y) {
-                    return bn::abs(world_x(x) - cam_x) <= 120 + CELL && bn::abs(world_y(y) - cam_y) <= 80 + CELL;
+                // Skip the steps off the screen (the camera stays on you): someone who starts out of sight is put on
+                // the first cell of the way that is well inside the screen, so the "!" and the call are seen, and walks
+                // on from there.
+                // (Someone already half in view isn't moved: they'd visibly jump.)
+                auto on_screen = [&](int x, int y, int margin) {
+                    return bn::abs(world_x(x) - cam_x) <= 120 - margin && bn::abs(world_y(y) - cam_y) <= 80 - margin;
                 };
                 int first = 0;
 
-                while(first < best.length - 1 && ! on_screen(best.x[first], best.y[first]) &&
-                      ! on_screen(n.x, n.y))
+                if(! on_screen(n.x, n.y, 0))
                 {
-                    ++first;
-                }
+                    while(first < best.length - 1 && ! on_screen(best.x[first], best.y[first], CELL))
+                    {
+                        ++first;
+                    }
 
-                if(first > 0)
-                {
-                    put_guide(n, best.x[first - 1], best.y[first - 1]);
+                    put_guide(n, best.x[first], best.y[first]);
+                    ++first;    // (walk on from the next cell)
                 }
 
                 fisher_calls_you(n, call);
@@ -5819,7 +5844,7 @@ namespace sb
                                 next = action::ORNAMENTS;
                                 next_arg = suggested_game(false);
                             }
-                            else if(npc* n = npc_at(fx, fy); n && n->spot >= world_npc_spot_count)
+                            else if(npc* n = npc_to_talk(fx, fy); n && n->spot >= world_npc_spot_count)
                             {
                                 clear_info();
                                 talk_to_guide(*n);

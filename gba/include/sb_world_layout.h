@@ -177,6 +177,8 @@ namespace sb
     // facing the hole in the ice right below it.
     constexpr world_cell world_igloo_fisher_spot = { 5, 21 };
     constexpr world_cell world_igloo_hole = { 5, 22 };
+    // Billy's fish cooler beside the fisher (a blocked 'B' cell): the cats keep off the cell behind it.
+    constexpr world_cell world_igloo_cooler = { 6, 21 };
     // The King of the Pond trophy over the igloo's doorway (the world_trophy sprite, 32x16): its centre.
     constexpr world_point world_igloo_trophy = { 65, 326 };
     // The living town (decision 0039): the loop Cheng jogs (cells in order; he runs it either way round), and
