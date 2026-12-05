@@ -56,6 +56,13 @@ HAIR = {  # (base, shade, light)
 #                     in the accent colour (the sleeves show the shirt too)
 #   "sweater:#rrggbb" a knitted Christmas jumper (the coat colour) with a zigzag band, snowflake dots and a
 #                     ribbed hem and cuffs in that colour
+# Added for the living town (decision 0039):
+#   "knit_scarf"      Cherry's handmade scarf: chunky, in the accent colour with white knitted stripes, both ends
+#                     hanging down the front (one down the back from behind), with fringe
+#   "runners:#rrggbb" bright running shoes in that colour with white soles (Cheng)
+# Extra frames after the 12 everyone has (only for these two; the map uses them, nothing else does):
+#   Cherry: 12-15 knitting (standing, needles and a ball of yarn; KNIT_KINDS)
+#   Cheng:  12-17 jogging (down, up and side, two strides each; RUN_KINDS)
 # Adam and Charly keep their looks (Adam only got new hair). Charly is NOT to be changed.
 CHARACTERS = [
     ("Adam",    "fair",   "black",     "parted",   "#5078c8", "#4c4038", "#e0b440", ["windbreaker", "patch",
@@ -71,15 +78,16 @@ CHARACTERS = [
     ("Bo",      "light",  "black",     "neat",     "#c05030", "#303038", "#505460", ["windbreaker", "puffer",
                                                                                      "boots:#808898"]),
     # Straight dark brown hair just past the shoulders with wispy curtain bangs, thin gold glasses, a black wool
-    # coat, red scarf, grey trousers.
-    ("Cherry",  "fair",   "espresso",  "curtain",  "#383848", "#787c88", "#d83838", ["frames:#a07838",
-                                                                                     "boots:#484850"]),
+    # coat, her handmade scarf (bold red with white knitted stripes, the ends hanging down), grey trousers.
+    ("Cherry",  "fair",   "espresso",  "curtain",  "#383848", "#787c88", "#e82838", ["frames:#a07838",
+                                                                                     "boots:#484850",
+                                                                                     "knit_scarf"]),
     # Very long straight black hair with a middle part, a cream fleece zipped up, taupe trousers.
     ("Lillian", "warm",   "black",     "longpart", "#f0e8d8", "#806860", "#c8b8a0", ["windbreaker"]),
     # Tall; short black hair with a full fringe under a red Santa hat, a black-and-white Christmas jumper (white
-    # zigzag band and snowflakes on black), light grey joggers, white sneakers.
+    # zigzag band and snowflakes on black), light grey joggers, bright orange running shoes with white soles.
     ("Cheng",   "fair",   "black",     "fringe",   "#303038", "#a8a8b0", "#d83838", ["santa", "sweater:#f8f8f8",
-                                                                                     "white_sneakers"]),
+                                                                                     "runners:#f87818"]),
     # Straight black hair worn down past the shoulders (middle part, no fringe), thin rose-gold glasses, a green
     # Christmas jumper with a white zigzag band and snowflakes, taupe riding breeches and tall black riding boots.
     ("Ella",    "warm",   "black",     "straight", "#309048", "#a89488", "#e03848", ["frames:#a86858", "tall_boots",
@@ -692,6 +700,10 @@ class Pal:
         self.kid = 1 if "kid" in extras else 0
         self.vest = "vest" in extras
         self.pattern = rgb(opt["sweater"]) if "sweater" in opt else None
+        self.knit = "knit_scarf" in extras
+        self.soles = None
+        if "runners" in opt:
+            self.boots, self.soles = rgb(opt["runners"]), WHITE
         self.arm, self.arm_s = self.coat, self.coat_s     # sleeves (a vest shows the shirt's sleeves)
         if self.vest:
             self.arm, self.arm_s = self.accent, self.accent_s
@@ -767,15 +779,57 @@ def torso_front(c, p, dy=0, arms=True, arm_swing=0):
     c.set(8, 22 + dy, p.coat_s)
     c.set(8, 24 + dy, p.coat_s)
     # scarf
-    c.rect(4, 19 + dy, 8, 2, p.accent)
-    c.rect(4, 20 + dy, 8, 1, p.accent_s)
-    c.rect(9, 21 + dy, 2, 2, p.accent)
-    c.set(10, 22 + dy, p.accent_s)
+    if p.knit:
+        knit_scarf_front(c, p, dy)
+    else:
+        c.rect(4, 19 + dy, 8, 2, p.accent)
+        c.rect(4, 20 + dy, 8, 1, p.accent_s)
+        c.rect(9, 21 + dy, 2, 2, p.accent)
+        c.set(10, 22 + dy, p.accent_s)
     if arms:
         for side, x in ((-1, 3), (1, 12)):
             off = arm_swing * side
             c.rect(x, 20 + dy + max(0, off), 1, 5, p.arm_s if x == 12 else p.arm)
             c.set(x, 25 + dy + max(0, off), p.skin)
+
+
+def knit_scarf_front(c, p, dy=0):
+    """Cherry's handmade scarf from the front: a chunky wrap round the neck, both ends hanging down the coat (the
+    left one longer), each with a white knitted stripe and fringe at the end."""
+    c.rect(4, 19 + dy, 8, 2, p.accent)
+    for x in range(4, 12, 2):
+        c.set(x, 20 + dy, p.accent_s)            # the knit's ribs
+    for x0, length in ((5, 5), (9, 4)):
+        c.rect(x0, 21 + dy, 2, length - 1, p.accent)
+        c.set(x0 + 1, 21 + dy, p.accent_s)
+        c.rect(x0, 22 + dy, 2, 1, WHITE)         # the stripe
+        c.set(x0, 20 + length + dy, p.accent_s)  # the fringe
+        c.set(x0 + 1, 20 + length + dy, p.accent)
+
+
+def knit_scarf_side(c, p, dy=0):
+    """... from the side: the wrap, one end hanging down the front and the other blowing out behind."""
+    c.rect(5, 19 + dy, 6, 2, p.accent)
+    for x in range(5, 11, 2):
+        c.set(x, 20 + dy, p.accent_s)
+    c.rect(10, 21 + dy, 2, 3, p.accent)          # the front end
+    c.rect(10, 22 + dy, 2, 1, WHITE)
+    c.set(10, 24 + dy, p.accent_s)
+    c.set(11, 24 + dy, p.accent)
+    c.rect(3, 20 + dy, 2, 2, p.accent)           # the end behind
+    c.set(3, 21 + dy, WHITE)
+    c.set(2, 21 + dy, p.accent_s)
+
+
+def knit_scarf_back(c, p, dy=0):
+    """... from behind: the wrap and one end down the back."""
+    c.rect(4, 19 + dy, 8, 2, p.accent)
+    for x in range(5, 12, 2):
+        c.set(x, 20 + dy, p.accent_s)
+    c.rect(6, 21 + dy, 2, 3, p.accent)
+    c.rect(6, 22 + dy, 2, 1, WHITE)
+    c.set(6, 24 + dy, p.accent)
+    c.set(7, 24 + dy, p.accent_s)
 
 
 def jacket_front(c, p, dy=0, arms=True, arm_swing=0):
@@ -849,6 +903,8 @@ def legs_front(c, p, dy=0, step=0):
         c.rect(x, 26 + dy, 3, 3 - lift, p.pants)
         c.set(x + 2 if i == 1 else x, 26 + dy, p.pants_s)
         c.rect(x, 29 + dy - lift, 3, 2, p.boots)
+        if p.soles is not None:
+            c.rect(x, 30 + dy - lift, 3, 1, p.soles)
 
 
 def torso_back(c, p, dy=0, arm_swing=0):
@@ -875,6 +931,8 @@ def torso_back(c, p, dy=0, arm_swing=0):
     elif p.open_jacket:                          # the hood hangs down the back
         c.rect(5, 19 + dy, 6, 3, p.coat_s)
         c.rect(6, 22 + dy, 4, 1, p.coat_s)
+    elif p.knit:
+        knit_scarf_back(c, p, dy)
     else:
         c.rect(4, 19 + dy, 8, 1, p.accent)
     for side, x in ((-1, 3), (1, 12)):
@@ -913,6 +971,8 @@ def torso_side(c, p, dy=0, arm=0):
     elif p.open_jacket:
         c.rect(10, 20 + dy, 1, 5, p.accent)      # the t-shirt shows at the open front
         c.rect(4, 19 + dy, 3, 3, p.coat_s)       # the hood behind the neck
+    elif p.knit:
+        knit_scarf_side(c, p, dy)
     else:
         c.rect(5, 19 + dy, 6, 2, p.accent)
         c.rect(5, 20 + dy, 6, 1, p.accent_s)
@@ -932,6 +992,15 @@ def torso_side(c, p, dy=0, arm=0):
 
 
 def legs_side(c, p, dy=0, step=0):
+    _legs_side(c, p, dy, step)
+    if p.soles is not None:                      # running shoes: the bottom row of each shoe is the white sole
+        for y in range(27, 32):
+            for x in range(16):
+                if c.get(x, y) == p.boots and c.get(x, y + 1) != p.boots:
+                    c.set(x, y, p.soles)
+
+
+def _legs_side(c, p, dy=0, step=0):
     if step == 0:
         c.rect(6, 26 + dy, 4, 3, p.pants)
         c.rect(6, 26 + dy, 1, 3, p.pants_s)
@@ -1124,6 +1193,32 @@ def _frame(p, style, extras, kind):
         c.rect(10, 27 + dy, 2, 1, p.pants)
         c.rect(10, 28 + dy, 3, 2, p.boots)
         draw_head(c, p, "side", style, extras, dy + k)
+    elif kind.startswith("knit"):
+        knitting(c, p, style, extras, int(kind[4:]))
+    elif kind.startswith("run_"):
+        # Jogging: like walking, but a longer stride, the arms pumping and the body bouncing up a pixel.
+        view, stride = kind[4:].rsplit("_", 1)
+        step = -1 if stride == "a" else 1
+        if view == "side":
+            legs_side(c, p, 0, step)
+            if step == 1:                        # (the stride reaches a pixel further each way)
+                c.rect(2, 28, 1, 2, p.boots)
+                c.set(2, 29, p.soles or p.boots)
+            torso_side(c, p, k - 1, arm=-step)
+            draw_head(c, p, "side", style, extras, k - 1)
+        else:
+            legs_front(c, p, 0, step)
+            for i, x in enumerate((5, 8)):       # the lifted foot comes up higher
+                if (step == -1 and i == 0) or (step == 1 and i == 1):
+                    for y in range(26, 31):
+                        for xx in range(x, x + 3):
+                            c.set(xx, y, None)
+                    c.rect(x, 26, 3, 1, p.pants)
+                    c.rect(x, 27, 3, 2, p.boots)
+                    if p.soles is not None:
+                        c.rect(x, 28, 3, 1, p.soles)
+            (torso_front if view == "down" else torso_back)(c, p, k - 1, arm_swing=step * 2)
+            draw_head(c, p, view, style, extras, k - 1)
     elif kind == "cheer":
         legs_front(c, p, 0, 0)
         torso_front(c, p, k, arms=False)
@@ -1135,21 +1230,61 @@ def _frame(p, style, extras, kind):
     return c
 
 
+def knitting(c, p, style, extras, f):
+    """Cherry knitting on the map (living town, decision 0039), facing the viewer: her hands together in front of her
+    with two white needles crossing over the work, a little piece of knitting hanging from them in her scarf's red with
+    a white stripe, and the yarn running down to a ball of it by her feet. Frames 0-3 click the needles (0 and 2
+    crossed, 1 and 3 apart, one hand up, then the other) and roll the ball a little."""
+    legs_front(c, p, 0, 0)
+    torso_front(c, p, 0, arms=False)
+    draw_head(c, p, "down", style, extras, 0)
+    lift = [(0, 0), (1, 0), (0, 0), (0, 1)][f]  # (which hand is up a pixel)
+    c.rect(3, 20, 1, 4, p.arm)                   # the arms bent in to the front
+    c.rect(12, 20, 1, 4, p.arm_s)
+    c.rect(4, 23 - lift[0], 2, 1, p.arm)
+    c.rect(10, 23 - lift[1], 2, 1, p.arm_s)
+    c.rect(6, 24, 4, 3, p.accent)                # the knitting
+    c.rect(6, 25, 4, 1, WHITE)                   # ... its stripe
+    c.rect(6, 26, 4, 1, p.accent_s)
+    c.set(6 + f, 26, p.accent)                   # (the stitches move along)
+    for (hx, hy), (tx, ty) in (((6, 23 - lift[0]), (9, 21 - lift[0] - f % 2)),
+                               ((9, 23 - lift[1]), (6, 21 - lift[1] - f % 2))):
+        n = max(abs(tx - hx), abs(ty - hy))
+        for i in range(n + 1):
+            c.set(round(hx + (tx - hx) * i / n), round(hy + (ty - hy) * i / n), WHITE)
+    c.set(6, 23 - lift[0], p.skin)               # the hands, over the needles' ends
+    c.set(9, 23 - lift[1], p.skin)
+    c.set(10, 27, p.accent_s)                    # the yarn, down to the ball by her feet
+    c.rect(11, 28, 3, 3, p.accent)               # the ball of yarn
+    c.set(12 + (f // 2), 28, WHITE)
+    c.set(11 + (f // 2), 29, p.accent_s)
+    c.rect(11, 30, 3, 1, p.accent_s)
+
+
 KINDS = ["down", "down_a", "down_b", "up", "up_a", "up_b", "side", "side_a", "side_b", "sit", "side_sit", "cheer"]
+KNIT_KINDS = ["knit0", "knit1", "knit2", "knit3"]                                    # Cherry: frames 12-15
+RUN_KINDS = ["run_down_a", "run_down_b", "run_up_a", "run_up_b", "run_side_a", "run_side_b"]  # Cheng: 12-17
+
+
+def kinds(extras):
+    return KINDS + (KNIT_KINDS if "knit_scarf" in extras else []) + \
+        (RUN_KINDS if any(e.startswith("runners:") for e in extras) else [])
 
 
 def sheet(entry):
     name, skin, hair, style, coat, pants, accent, extras = entry
     p = Pal(skin, hair, coat, pants, accent, extras)
-    s = Canvas(16, 32 * len(KINDS))
-    for i, k in enumerate(KINDS):
+    ks = kinds(extras)
+    s = Canvas(16, 32 * len(ks))
+    for i, k in enumerate(ks):
         s.blit(frame(p, style, extras, k), 0, 32 * i)
     return s
 
 
 def main():
     os.makedirs(OUT, exist_ok=True)
-    preview = Canvas(16 * len(KINDS) + len(KINDS), 33 * len(CHARACTERS))
+    most = max(len(kinds(e[7])) for e in CHARACTERS)
+    preview = Canvas(17 * most, 33 * len(CHARACTERS))
     for ci, entry in enumerate(CHARACTERS):
         s = sheet(entry)
         n = len(s.colors())
@@ -1158,7 +1293,7 @@ def main():
         fname = f"chr_{entry[0].lower()}"
         s.save_bmp(os.path.join(OUT, fname + ".bmp"), bpp=4)
         write_json(os.path.join(OUT, fname + ".json"), '{\n    "type": "sprite",\n    "height": 32\n}')
-        for i in range(len(KINDS)):
+        for i in range(len(kinds(entry[7]))):
             preview.blit(s.crop(0, 32 * i, 16, 32) if hasattr(s, "crop") else _crop(s, i), i * 17, ci * 33)
     if len(sys.argv) > 1:
         save_png(sys.argv[1], preview, scale=4)

@@ -6,14 +6,15 @@
                         0 head up, 1 eating, 2 chewing
   world_reindeer.bmp  the reindeer outside the Roost (32x32, 3 frames)
                         0 looking, 1 eating snow, 2 ear flick
-  world_fx.bmp        small effects (16x16, 37 frames)
+  world_fx.bmp        small effects (16x16, 47 frames)
                         0 apple, 1 heart, 2 "!" speech bubble, 3 snowball in flight, 4 snowball splat,
                         5-6 retired (the old golden present; nothing shows them), 7 snowman top hat,
                         8 snowman red scarf, 9 snowman earmuffs, 10 reindeer red glowing nose, 11 "..." thinking
                         bubble, 12-14 chimney smoke (soft puffs, like the Ice Fishing cabin's), 15 the igloo
                         fishing rod, 16-25 the 10 hidden presents (one for each of the family, index = character
                         id = world_present_spots entry, each its own wrapping and size), 26-35 the same presents
-                        glinting, 36 Billy's King bait (a golden lure)
+                        glinting, 36 Billy's King bait (a golden lure), 37-46 the same presents smaller, for the
+                        pile under the tree (living town, decision 0039)
   world_trophy.bmp    the King of the Pond trophy over the igloo's door (32x16, 1 frame)
   world_ornaments.bmp Christmas tree ornaments and stars (16x16, 24 frames)
                         frame = game_id * 3 + (tier - 1), tier 1 bronze, 2 silver, 3 gold (game ids: sb_games.h)
@@ -24,6 +25,7 @@
   world_door_glint.bmp  the glint on every game's doormat (8x8, 3 frames: tiny, small, biggest; world_map.cpp shows
                         0, 1, 2, 1, 0 now and then, a little more often when you're near; map polish 5, decision 0031:
                         it replaced the bobbing badges over the doors)
+  world_cats.bmp      Lillian's cats, Pepper and Begonia (16x16, 12 frames: 6 each; see cats())
   world_markers.bmp   dev ROM map overlay markers (8x8, 6 frames; only snowberry_dev.gba shows them)
                         0 solid cell (red x), 1 doormat (green box), 2 townsfolk spot (pink ring),
                         3 guide spot (gold diamond), 4 hidden present spot (gold plus),
@@ -254,6 +256,85 @@ def bubble(content):
     return c
 
 
+# The 10 hidden presents (stage 4, decision 0026: one for each of the family, index = character id, sb_characters.h:
+# Adam, Charly, Billy, Bo, Cherry, Lillian, Cheng, Ella, Aiden, Alyssa). Classic gift boxes seen a little from above:
+# the lid's top face (a lighter row), the lid's edge overhanging by 1 px with a shadow under it, the front with a
+# ribbon down it and round it, and a bow on top. Bright wrapping (red, green, blue, gold, pink, white), some with a
+# pattern (dots, stripes, candy stripes). Index = the slot under the tree too (TREE_PRESENT_SLOTS in make_world.py:
+# 0-3 the back row, so the big ones; 4-6 the middle; 7-9 the front row, the small ones). The box sits on row 14
+# (outline on row 15), so a present stands on the bottom of its cell.
+#           w   h  box     light   shade   ribbon  bow     pattern   pattern colour
+PRESENTS = ((13, 9, RED,    PINK,   OUTL,   GREEN,  GOLD,   None,     None),     # 0 Adam: red, green ribbon
+            (12, 10, BLUE,  SNOW_D, OUTL,   WHITE,  RED,    "dots",   WHITE),    # 1 Charly: blue, white dots
+            (14, 7, GREEN,  WHITE,  OUTL,   RED,    GOLD,   None,     None),     # 2 Billy: long green, red ribbon
+            (11, 9, GOLD,   ANTLER, GOLD_D, RED,    RED,    None,     None),     # 3 Bo: gold, red ribbon
+            (10, 8, WHITE,  WHITE,  SNOW_D, GREEN,  RED,    "candy",  RED),      # 4 Cherry: candy cane stripes
+            (11, 7, PINK,   WHITE,  RED,    WHITE,  RED,    None,     None),     # 5 Lillian: pink, white ribbon
+            (10, 9, RED,    PINK,   OUTL,   GOLD,   GOLD,   "dots",   WHITE),    # 6 Cheng: red, white dots
+            (9, 7, BLUE,    SNOW_D, OUTL,   GOLD,   GOLD,   "stripes", SNOW_D),  # 7 Ella: blue, pale stripes
+            (9, 6, GREEN,   WHITE,  OUTL,   WHITE,  RED,    "dots",   GOLD),     # 8 Aiden: green, gold dots
+            (8, 6, GOLD,    ANTLER, GOLD_D, BLUE,   BLUE,   None,     None))     # 9 Alyssa: small gold, blue
+
+
+def new_present(spec, glint, small=False):
+    w, h, box, light, shade, ribbon, bow, pattern, pat = spec
+    c = Canvas(16, 16)
+    x0 = 8 - (w + 1) // 2 + (0 if w % 2 == 0 else 1)
+    x1 = x0 + w - 1
+    y_bot = 14
+    y0 = y_bot - h + 1                     # top of the box; the lid is its top 3 rows, 1 px wider each side
+    lid = 2 if small else 3
+    mid = x0 + w // 2 - 1                  # the ribbon down the front (2 px wide)
+    band = y0 + lid + (h - lid) // 2 - 1   # ... and the ribbon round the box (1 px)
+    c.rect(x0, y0, w, h, box)
+    for y in range(y0 + lid, y_bot + 1):   # the pattern on the front
+        for x in range(x0, x1 + 1):
+            if pattern == "dots" and (x - x0) % 3 == 1 and (y - y0) % 3 == 1 + ((x - x0) // 3) % 2:
+                c.set(x, y, pat)
+            elif pattern == "candy" and (x + y) % 4 < 2:
+                c.set(x, y, pat)
+            elif pattern == "stripes" and (x - x0) % 3 == 2:
+                c.set(x, y, pat)
+    c.hline(x0, x1, y_bot, shade)          # the bottom edge in shade
+    c.vline(x1, y0 + lid, y_bot, shade)    # ... and the right side
+    c.rect(x0 - 1, y0, w + 2, lid, box)    # the lid
+    c.hline(x0 - 1, x1 + 1, y0, light)     # its top face catches the light
+    c.hline(x0 - 1, x1 + 1, y0 + lid - 1, shade)    # its edge's shadow on the box
+    c.rect(mid, y0, 2, h, ribbon)
+    c.hline(x0, x1, band, ribbon)
+    c.set(mid + 1, y_bot, shade if ribbon != shade else OUTL)
+    # The bow on the lid: two loops either side of a knot and two short tails (a smaller bow on small boxes).
+    loops = ["BB..BB", "BkBBkB", ".BBBB.", "B.BB.B"] if w >= 11 else ["B..B", "BBBB", ".BB."]
+    if small:
+        loops = ["B..B", ".BB."] if w % 2 == 0 else ["B.B", ".B."]
+    bx = mid + 1 - len(loops[0]) // 2
+    c.ascii(bx, y0 - len(loops) + 1, loops, {"B": bow, "k": OUTL if bow != OUTL else GREY})
+    c.set(x0, y0 + lid, WHITE if box != WHITE else SNOW_D)     # a shine on the box's corner
+    if glint:
+        c.set(x0 - 1, y0, WHITE); c.set(x0, y0, WHITE); c.set(x0, y0 + lid + 1, WHITE)
+    add_outline(c)
+    if glint:                              # a twinkle by the lid's right corner, outside the outline
+        tx, ty = min(13, x1 + 2), max(2, y0 - 3)
+        for (dx, dy) in ((0, -2), (0, -1), (0, 1), (0, 2), (-2, 0), (-1, 0), (1, 0), (2, 0)):
+            if 0 <= tx + dx < 16 and 0 <= ty + dy < 16 and c.get(tx + dx, ty + dy) is None:
+                c.set(tx + dx, ty + dy, GOLD_D if abs(dx) + abs(dy) == 2 else GOLD)
+        c.set(tx, ty, WHITE)
+    return c
+
+
+# The pile under the tree (living town, decision 0039): the same 10 presents, smaller (a 2-row lid and a little 2-row
+# bow), so the whole pile fits on the ground between the guides and BELOW the tree's lowest branches. Adam saw the
+# big boxes (14 px tall) poke up between the branch tips, which read as drawn over the tree. make_world.py places
+# them (TREE_PRESENT_SLOTS) and check_tree_pile() makes sure no pixel reaches the branches or the guides.
+#              w  h
+PILE_SIZES = ((9, 5), (8, 5), (9, 5), (8, 5), (8, 5), (8, 4), (7, 4), (8, 4), (7, 4), (7, 4))
+
+
+def pile_present(i):
+    w, h = PILE_SIZES[i]
+    return new_present((w, h) + PRESENTS[i][2:], False, small=True)
+
+
 def fx():
     apple = Canvas(16, 16)
     apple.ellipse(8, 9, 5, 5, RED)
@@ -404,68 +485,6 @@ def fx():
         "................",
     ], {"k": BODY, "K": BODY_D, "o": BLACK, "R": RED, "g": GREY})
 
-    # The 10 hidden presents (stage 4, decision 0026: one for each of the family, index = character id, sb_characters.h:
-    # Adam, Charly, Billy, Bo, Cherry, Lillian, Cheng, Ella, Aiden, Alyssa). Classic gift boxes seen a little from above:
-    # the lid's top face (a lighter row), the lid's edge overhanging by 1 px with a shadow under it, the front with a
-    # ribbon down it and round it, and a bow on top. Bright wrapping (red, green, blue, gold, pink, white), some with a
-    # pattern (dots, stripes, candy stripes). Index = the slot under the tree too (TREE_PRESENT_SLOTS in make_world.py:
-    # 0-3 the back row, so the big ones; 4-6 the middle; 7-9 the front row, the small ones). The box sits on row 14
-    # (outline on row 15), so a present stands on the bottom of its cell.
-    #           w   h  box     light   shade   ribbon  bow     pattern   pattern colour
-    PRESENTS = ((13, 9, RED,    PINK,   OUTL,   GREEN,  GOLD,   None,     None),     # 0 Adam: red, green ribbon
-                (12, 10, BLUE,  SNOW_D, OUTL,   WHITE,  RED,    "dots",   WHITE),    # 1 Charly: blue, white dots
-                (14, 7, GREEN,  WHITE,  OUTL,   RED,    GOLD,   None,     None),     # 2 Billy: long green, red ribbon
-                (11, 9, GOLD,   ANTLER, GOLD_D, RED,    RED,    None,     None),     # 3 Bo: gold, red ribbon
-                (10, 8, WHITE,  WHITE,  SNOW_D, GREEN,  RED,    "candy",  RED),      # 4 Cherry: candy cane stripes
-                (11, 7, PINK,   WHITE,  RED,    WHITE,  RED,    None,     None),     # 5 Lillian: pink, white ribbon
-                (10, 9, RED,    PINK,   OUTL,   GOLD,   GOLD,   "dots",   WHITE),    # 6 Cheng: red, white dots
-                (9, 7, BLUE,    SNOW_D, OUTL,   GOLD,   GOLD,   "stripes", SNOW_D),  # 7 Ella: blue, pale stripes
-                (9, 6, GREEN,   WHITE,  OUTL,   WHITE,  RED,    "dots",   GOLD),     # 8 Aiden: green, gold dots
-                (8, 6, GOLD,    ANTLER, GOLD_D, BLUE,   BLUE,   None,     None))     # 9 Alyssa: small gold, blue
-
-    def new_present(spec, glint):
-        w, h, box, light, shade, ribbon, bow, pattern, pat = spec
-        c = Canvas(16, 16)
-        x0 = 8 - (w + 1) // 2 + (0 if w % 2 == 0 else 1)
-        x1 = x0 + w - 1
-        y_bot = 14
-        y0 = y_bot - h + 1                     # top of the box; the lid is its top 3 rows, 1 px wider each side
-        lid = 3
-        mid = x0 + w // 2 - 1                  # the ribbon down the front (2 px wide)
-        band = y0 + lid + (h - lid) // 2 - 1   # ... and the ribbon round the box (1 px)
-        c.rect(x0, y0, w, h, box)
-        for y in range(y0 + lid, y_bot + 1):   # the pattern on the front
-            for x in range(x0, x1 + 1):
-                if pattern == "dots" and (x - x0) % 3 == 1 and (y - y0) % 3 == 1 + ((x - x0) // 3) % 2:
-                    c.set(x, y, pat)
-                elif pattern == "candy" and (x + y) % 4 < 2:
-                    c.set(x, y, pat)
-                elif pattern == "stripes" and (x - x0) % 3 == 2:
-                    c.set(x, y, pat)
-        c.hline(x0, x1, y_bot, shade)          # the bottom edge in shade
-        c.vline(x1, y0 + lid, y_bot, shade)    # ... and the right side
-        c.rect(x0 - 1, y0, w + 2, lid, box)    # the lid
-        c.hline(x0 - 1, x1 + 1, y0, light)     # its top face catches the light
-        c.hline(x0 - 1, x1 + 1, y0 + lid - 1, shade)    # its edge's shadow on the box
-        c.rect(mid, y0, 2, h, ribbon)
-        c.hline(x0, x1, band, ribbon)
-        c.set(mid + 1, y_bot, shade if ribbon != shade else OUTL)
-        # The bow on the lid: two loops either side of a knot and two short tails (a smaller bow on small boxes).
-        loops = ["BB..BB", "BkBBkB", ".BBBB.", "B.BB.B"] if w >= 11 else ["B..B", "BBBB", ".BB."]
-        bx = mid + 1 - len(loops[0]) // 2
-        c.ascii(bx, y0 - len(loops) + 1, loops, {"B": bow, "k": OUTL if bow != OUTL else GREY})
-        c.set(x0, y0 + lid, WHITE if box != WHITE else SNOW_D)     # a shine on the box's corner
-        if glint:
-            c.set(x0 - 1, y0, WHITE); c.set(x0, y0, WHITE); c.set(x0, y0 + lid + 1, WHITE)
-        add_outline(c)
-        if glint:                              # a twinkle by the lid's right corner, outside the outline
-            tx, ty = min(13, x1 + 2), max(2, y0 - 3)
-            for (dx, dy) in ((0, -2), (0, -1), (0, 1), (0, 2), (-2, 0), (-1, 0), (1, 0), (2, 0)):
-                if 0 <= tx + dx < 16 and 0 <= ty + dy < 16 and c.get(tx + dx, ty + dy) is None:
-                    c.set(tx + dx, ty + dy, GOLD_D if abs(dx) + abs(dy) == 2 else GOLD)
-            c.set(tx, ty, WHITE)
-        return c
-
     # Billy's King bait (world_map.cpp: it rises over your head when he hands it over): a fat golden lure with a red
     # eye, a fin tail and a hook under its belly, on a line.
     bait = Canvas(16, 16)
@@ -494,43 +513,57 @@ def fx():
     frames += [new_present(p, False) for p in PRESENTS]     # 16-25: the hidden presents
     frames += [new_present(p, True) for p in PRESENTS]      # 26-35: ... glinting
     frames += [bait]                                        # 36: the King bait
-    assert len(frames) == 37
+    frames += [pile_present(i) for i in range(len(PRESENTS))]   # 37-46: the pile under the tree (smaller)
+    assert len(frames) == 47
     save("world_fx", sheet(frames), 16)
 
 
 def trophy():
     """The King of the Pond trophy (world_map.cpp: over the igloo's door once the King has been caught; stage 4,
-    decision 0026), 32x16: the King, a fat golden fish with a crown for a back fin, leaping across a dark wooden
-    plaque with a little gold name plate. Our own drawing, in the shared palette."""
+    decision 0026), 32x16: the King mounted on a dark wooden plaque with a little gold name plate. He matches the
+    King you catch in Ice Fishing (king_picture() in make_fishing.py; round 6, decision 0039): facing right, a green
+    body with a pale belly and gold-rimmed scales, a red tail and back fin with golden stripes, a gold pectoral fin,
+    white whiskers and a small golden crown ON HIS HEAD with red and blue jewels, sunk in with a dark rim. Hand-drawn
+    at this size (a scaled-down king_picture() turns to mush), in the shared palette: GREEN stands in for his teal."""
     c = Canvas(32, 16)
     # the plaque: a dark frame, a bevel and the wood, with rounded corners
-    for y in range(5, 15):
-        for x in range(3, 29):
-            if (x in (3, 28)) and (y in (5, 14)):
+    for y in range(4, 15):
+        for x in range(4, 29):
+            if (x in (4, 28)) and (y in (4, 14)):
                 continue
-            edge = x in (3, 28) or y in (5, 14)
-            bevel = x in (4, 27) or y in (6, 13)
+            edge = x in (4, 28) or y in (4, 14)
+            bevel = x in (5, 27) or y in (5, 13)
             c.set(x, y, MANE if edge else BODY_D if bevel else BODY)
-    c.rect(13, 12, 6, 2, GOLD)                 # the name plate
-    c.hline(14, 17, 13, GOLD_D)
-    # the King, facing left: a round golden body ...
-    for y in range(16):
-        for x in range(32):
-            u, v = (x + 0.5 - 15) / 9.5, (y + 0.5 - 8.5) / 3.9
-            if u * u + v * v <= 1.0:
-                c.set(x, y, ANTLER if v > 0.45 and -0.7 < u < 0.6 else GOLD)
-    for y in range(4, 13):                     # ... a forked tail ...
-        k = abs(y - 8.5)
-        for x in range(23, 30):
-            if x - 23 <= 1 + k * 1.4 and not (k < 2.5 and x > 25 + k):
-                c.set(x, y, GOLD_D if x > 26 or k > 3 else GOLD)
-    for (x, y) in ((11, 7), (14, 6), (17, 7), (20, 6), (13, 9), (16, 9), (19, 9)):   # ... scales ...
-        c.set(x, y, GOLD_D)
-    c.rect(8, 6, 2, 2, WHITE); c.set(8, 7, OUTL)            # ... an eye, a mouth ...
-    c.set(6, 9, OUTL); c.set(5, 9, GOLD_D)
-    c.rect(14, 10, 3, 1, GOLD_D); c.set(15, 11, GOLD_D)     # ... a fin ...
-    c.ascii(11, 1, ["Y..Y..Y", "YrYYYrY", "YYYYYYY"], {"Y": GOLD, "r": RED})     # ... and a crown for a back fin
-    c.set(14, 2, WHITE)
+    c.rect(16, 13, 6, 1, GOLD)                 # the name plate, under his belly
+    # the King, on his own canvas (outlined all round, then mounted on the plaque). g green (his teal), p pale belly,
+    # r red and Y gold (tail, back fin, crown), D gold scale rims and the pectoral fin's shade, W shine, B blue jewel
+    k = Canvas(32, 16)
+    k.ascii(0, 0, [
+        "................................",
+        "...................Y.Y.Y........",     # the crown's three points ...
+        "............YrYr...WYYYY........",     # ... and its band, with a shine,
+        "...........rYrYrY..rYBYr........",     # ... red and blue jewels;
+        "..........YrYrYrYr.YYYYY........",     # the red back fin with golden stripes
+        "..........ggggggggggggggg.......",
+        ".......ggYggYggYggYgggggggg.....",     # gold-rimmed scales along his back
+        ".......gggggggggggggggggWWggg...",     # a big round eye
+        ".......ggDggDggDggDgggggWoggg...",
+        ".......ggggggggggggDYgggggooo...",     # a golden pectoral fin, a wide proud mouth
+        "........ppppppppppppDYpppppp....",
+        "..........pppppppppppppppp......",     # the pale belly
+        ".............rr.................",     # a red belly fin
+        ".............r..................",
+        "................................",
+        "................................",
+    ], {"g": GREEN, "p": ANTLER, "r": RED, "Y": GOLD, "D": GOLD_D, "W": WHITE, "B": BLUE, "o": OUTL})
+    k.ascii(0, 4, [".Yr", ".rYr", ".rrYr", "..rrYrr", "...YYYr", "..rrYrr", ".rrYr", ".rYr", ".Yr"],
+            {"r": RED, "Y": GOLD})             # the forked red tail fan with golden rays
+    add_outline(k)
+    k.hline(19, 23, 5, OUTL)                   # the crown sinks into his forehead, with a dark rim
+    k.set(21, 0, WHITE)                        # a glint on the middle point
+    for x, y in ((28, 11), (28, 12), (28, 13), (27, 14), (26, 12), (26, 13), (25, 14)):
+        k.set(x, y, WHITE)                     # his long white beard of whiskers
+    c.blit(k, 0, 0)
     add_outline(c)
     return c
 
@@ -754,6 +787,65 @@ def markers():
     save("world_markers", sheet([solid, door, npc, guide, present, corner]), 8)
 
 
+# Lillian's cats on the map (living town, decision 0039), our own pixel art: PEPPER, a fat white cat with grey and orange
+# calico patches, and BEGONIA, a slimmer brown tabby. 16x16, in the shared world palette, feet on row 14 (outline on 15)
+# like the presents, so a cat stands on the bottom of its cell. Per cat: 0 sitting (facing you), 1-2 walking (facing
+# right; flip for left), 3 grooming (a paw up to its face), 4 asleep (curled up), 5 sitting with its eyes shut (purring).
+# Letters: b fur, s fur shade, p q patches / stripes, w light (muzzle, chest), e eye, k shut eye, n nose.
+CAT_LEGENDS = {
+    "pepper": {"b": WHITE, "s": SNOW_D, "p": GREY, "q": GOLD_D, "w": WHITE, "e": OUTL, "k": OUTL, "n": PINK},
+    "begonia": {"b": BODY, "s": BODY_D, "p": MANE, "q": BODY_D, "w": BODY_L, "e": OUTL, "k": OUTL, "n": PINK},
+}
+CAT_ART = {
+    "pepper": {
+        "sit": ["....q.....p.....", "....qq...pp.....", "...qqqbbbppp....", "...bebbbbbeb....", "...bbbwnwbbb....",
+                "....bbbbbbb.....", "...ppbbbbbbpp...", "..pppbbbbbbppp..", "..ppbbbbbbbbpp..", "..sbbbbbbbbbbsp.",
+                "...bbb.bb.bbbpp."],
+        "walk_a": ["..........p..q..", "..........ppqq..", ".p........bbbeb.", ".p.......bbbwwn.", "..ppppppppbbbb..",
+                   "..ppppppbbbbbb..", "..sbbbbbbbbbbb..", "..sbbbbbbbbbbs..", ".bb..b....b..bb."],
+        "walk_b": ["..........p..q..", "..........ppqq..", "..p.......bbbeb.", ".p.......bbbwwn.", "..ppppppppbbbb..",
+                   "..ppppppbbbbbb..", "..sbbbbbbbbbbb..", "..sbbbbbbbbbbs..", "...bb.....bb...."],
+        "groom": ["..........p..q..", "..........ppqq..", "..........bbbkb.", "...pppp...bbbwn.", "..pppppp.bbbbww.",
+                  "..pppppbbbbbbww.", "..sbbbbbbbbbbb..", "..sbbbbbbbbbbb..", ".pp.bbb...bbb..."],
+        "sleep": ["..........p.q...", "....pppp..ppqq..", "...pppppppbbbbb.", "..ppppppbbbkbkb.", "..pbbbbbbbbbwnb.",
+                  "..sbbbbbbbbbbbb.", "...ppppppppppb.."],
+        "purr": ["....q.....p.....", "....qq...pp.....", "...qqqbbbppp....", "...bkkbbbkkb....", "...bbbwnwbbb....",
+                 "....bbbbbbb.....", "...ppbbbbbbpp...", "..pppbbbbbbppp..", "..ppbbbbbbbbpp..", "..sbbbbbbbbbbsp.",
+                 "...bbb.bb.bbbpp."],
+    },
+    "begonia": {
+        "sit": [".....q...q......", ".....qq.qq......", ".....bpbpb......", ".....bebeb......", ".....bwnwb......",
+                "......bwb.......", ".....bbpbb......", "....bpbwbpb.....", "....bbpwpbb.pp..", "....pbbbbbpbbp..",
+                ".....bb.bb......"],
+        "walk_a": ["..........q.q...", "..........qqqq..", ".p........bpbeb.", ".b.......bbbbwn.", "..bpbpbpbbbww...",
+                   "..bpbpbpbbbb....", "..sbbbbbbbbs....", "..b.b....b.b....", ".b...b..b...b..."],
+        "walk_b": ["..........q.q...", "..........qqqq..", "..p.......bpbeb.", ".b.......bbbbwn.", "..bpbpbpbbbww...",
+                   "..bpbpbpbbbb....", "..sbbbbbbbbs....", "...bb....bb.....", "...bb....bb....."],
+        "groom": ["..........q.q...", "..........qqqq..", "..........bpbkb.", "...bpbp...bbbbwn", "..bpbpbp.bbbbw..",
+                  "..bpbpbpbbbbw...", "..sbbbbbbbbs....", "..sbbbbbbbbb....", ".pp.bb...bb....."],
+        "sleep": ["..........q.q...", "....bpbp..qqqq..", "...bpbpbpbbpbbb.", "..bpbpbpbbbkbkb.", "..sbbbbbbbbbbwn.",
+                  "..sbbbbbbbbbbb..", "...pbpbpbpbpb..."],
+        "purr": [".....q...q......", ".....qq.qq......", ".....bpbpb......", ".....bkbkb......", ".....bwnwb......",
+                 "......bwb.......", ".....bbpbb......", "....bpbwbpb.....", "....bbpwpbb.pp..", "....pbbbbbpbbp..",
+                 ".....bb.bb......"],
+    },
+}
+CAT_POSES = ("sit", "walk_a", "walk_b", "groom", "sleep", "purr")
+
+
+def cat_frame(name, pose):
+    rows = CAT_ART[name][pose]
+    c = Canvas(16, 16)
+    c.ascii(0, 15 - len(rows), rows, CAT_LEGENDS[name])     # (the last row is row 14: the feet)
+    add_outline(c)
+    return c
+
+
+def cats():
+    frames = [cat_frame(name, pose) for name in ("pepper", "begonia") for pose in CAT_POSES]
+    save("world_cats", sheet(frames), 16)
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     prints()
@@ -763,6 +855,7 @@ def main():
     save("world_trophy", trophy(), 16)
     ornaments()
     door_glints()
+    cats()
     markers()
 
 
