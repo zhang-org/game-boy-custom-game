@@ -25,6 +25,11 @@ Date: 2026-12-05 · Status: accepted (Adam, round 6 playtest of the map) · **Re
 ### #108 minor: the fisher calls only when you can see them
 - The igloo fisher's "!" and "Hey, Ella! Wait up!" (and "Ella!! You did it!!") come **once the fisher is on the screen**, after the steps off the screen are skipped. If there's no way to you, there's no call at all. `fisher_walks_to_you(n, call)` now does the call.
 
+### The King of the Pond trophy matches the King you catch
+- Adam: the trophy over the igloo must look like the King in Ice Fishing. That King now wears a small golden crown **on his head** and has a red back fin with golden stripes (PR #106, `king_picture()` in `make_fishing.py`). The trophy still showed the old golden fish with a crown for a back fin.
+- `trophy()` in `make_world_sprites.py` is redrawn by hand to match (a scaled-down `king_picture()` was too blurry at 32x16). Same 32x16 frame, same place over the door, still mounted on the dark wooden plaque with a gold name plate. He faces right like the fishing King, with a green body, a pale belly, gold-rimmed scales, a forked red tail with golden rays, a red back fin with golden stripes, a gold pectoral fin, a red belly fin, white whiskers, and a 5 px crown with red and blue jewels. The crown sits on his head, sunk in with a dark rim.
+- It uses the shared world palette, so there's no new sprite palette (the map has none to spare). The palette has no teal, so `GREEN` stands in for his teal body. To get the exact teal, a shared colour would have to be swapped out, and `GREEN` is also the presents' and holly's green.
+
 ## Part 2: the living town
 
 A small system so more people and animals can move later (`world_map.cpp`, "the living town").

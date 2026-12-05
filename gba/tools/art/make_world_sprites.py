@@ -520,37 +520,50 @@ def fx():
 
 def trophy():
     """The King of the Pond trophy (world_map.cpp: over the igloo's door once the King has been caught; stage 4,
-    decision 0026), 32x16: the King, a fat golden fish with a crown for a back fin, leaping across a dark wooden
-    plaque with a little gold name plate. Our own drawing, in the shared palette."""
+    decision 0026), 32x16: the King mounted on a dark wooden plaque with a little gold name plate. He matches the
+    King you catch in Ice Fishing (king_picture() in make_fishing.py; round 6, decision 0039): facing right, a green
+    body with a pale belly and gold-rimmed scales, a red tail and back fin with golden stripes, a gold pectoral fin,
+    white whiskers and a small golden crown ON HIS HEAD with red and blue jewels, sunk in with a dark rim. Hand-drawn
+    at this size (a scaled-down king_picture() turns to mush), in the shared palette: GREEN stands in for his teal."""
     c = Canvas(32, 16)
     # the plaque: a dark frame, a bevel and the wood, with rounded corners
-    for y in range(5, 15):
-        for x in range(3, 29):
-            if (x in (3, 28)) and (y in (5, 14)):
+    for y in range(4, 15):
+        for x in range(4, 29):
+            if (x in (4, 28)) and (y in (4, 14)):
                 continue
-            edge = x in (3, 28) or y in (5, 14)
-            bevel = x in (4, 27) or y in (6, 13)
+            edge = x in (4, 28) or y in (4, 14)
+            bevel = x in (5, 27) or y in (5, 13)
             c.set(x, y, MANE if edge else BODY_D if bevel else BODY)
-    c.rect(13, 12, 6, 2, GOLD)                 # the name plate
-    c.hline(14, 17, 13, GOLD_D)
-    # the King, facing left: a round golden body ...
-    for y in range(16):
-        for x in range(32):
-            u, v = (x + 0.5 - 15) / 9.5, (y + 0.5 - 8.5) / 3.9
-            if u * u + v * v <= 1.0:
-                c.set(x, y, ANTLER if v > 0.45 and -0.7 < u < 0.6 else GOLD)
-    for y in range(4, 13):                     # ... a forked tail ...
-        k = abs(y - 8.5)
-        for x in range(23, 30):
-            if x - 23 <= 1 + k * 1.4 and not (k < 2.5 and x > 25 + k):
-                c.set(x, y, GOLD_D if x > 26 or k > 3 else GOLD)
-    for (x, y) in ((11, 7), (14, 6), (17, 7), (20, 6), (13, 9), (16, 9), (19, 9)):   # ... scales ...
-        c.set(x, y, GOLD_D)
-    c.rect(8, 6, 2, 2, WHITE); c.set(8, 7, OUTL)            # ... an eye, a mouth ...
-    c.set(6, 9, OUTL); c.set(5, 9, GOLD_D)
-    c.rect(14, 10, 3, 1, GOLD_D); c.set(15, 11, GOLD_D)     # ... a fin ...
-    c.ascii(11, 1, ["Y..Y..Y", "YrYYYrY", "YYYYYYY"], {"Y": GOLD, "r": RED})     # ... and a crown for a back fin
-    c.set(14, 2, WHITE)
+    c.rect(16, 13, 6, 1, GOLD)                 # the name plate, under his belly
+    # the King, on his own canvas (outlined all round, then mounted on the plaque). g green (his teal), p pale belly,
+    # r red and Y gold (tail, back fin, crown), D gold scale rims and the pectoral fin's shade, W shine, B blue jewel
+    k = Canvas(32, 16)
+    k.ascii(0, 0, [
+        "................................",
+        "...................Y.Y.Y........",     # the crown's three points ...
+        "............YrYr...WYYYY........",     # ... and its band, with a shine,
+        "...........rYrYrY..rYBYr........",     # ... red and blue jewels;
+        "..........YrYrYrYr.YYYYY........",     # the red back fin with golden stripes
+        "..........ggggggggggggggg.......",
+        ".......ggYggYggYggYgggggggg.....",     # gold-rimmed scales along his back
+        ".......gggggggggggggggggWWggg...",     # a big round eye
+        ".......ggDggDggDggDgggggWoggg...",
+        ".......ggggggggggggDYgggggooo...",     # a golden pectoral fin, a wide proud mouth
+        "........ppppppppppppDYpppppp....",
+        "..........pppppppppppppppp......",     # the pale belly
+        ".............rr.................",     # a red belly fin
+        ".............r..................",
+        "................................",
+        "................................",
+    ], {"g": GREEN, "p": ANTLER, "r": RED, "Y": GOLD, "D": GOLD_D, "W": WHITE, "B": BLUE, "o": OUTL})
+    k.ascii(0, 4, [".Yr", ".rYr", ".rrYr", "..rrYrr", "...YYYr", "..rrYrr", ".rrYr", ".rYr", ".Yr"],
+            {"r": RED, "Y": GOLD})             # the forked red tail fan with golden rays
+    add_outline(k)
+    k.hline(19, 23, 5, OUTL)                   # the crown sinks into his forehead, with a dark rim
+    k.set(21, 0, WHITE)                        # a glint on the middle point
+    for x, y in ((28, 11), (28, 12), (28, 13), (27, 14), (26, 12), (26, 13), (25, 14)):
+        k.set(x, y, WHITE)                     # his long white beard of whiskers
+    c.blit(k, 0, 0)
     add_outline(c)
     return c
 
