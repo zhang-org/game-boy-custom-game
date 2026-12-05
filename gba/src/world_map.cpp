@@ -838,7 +838,8 @@ namespace sb
         {
             SB_DEV_ONLY(++g_dev_high_scores_opened;)
             // The full screen width: the game name, then the record and its holder, 4 px apart. A record too wide
-            // for both drops the name: Show Jumping's "Easy Clear round" does for Alyssa (stage 3).
+            // for both drops the name. Since decision 0025 the widest realistic one, Show Jumping's "Easy 12 knocked
+            // Alyssa", fits (stage 3's "Easy Clear round" didn't).
             // SB_TEST_LONG_RECORDS=0 shows that one.
             constexpr int x = 0, y = 1, w = 30, h = 18;
             constexpr int left_x = -114, right_x = 114, gap = 4;
@@ -846,8 +847,8 @@ namespace sb
 #ifdef SB_TEST_LONG_RECORDS
             // The widest realistic records, held by the widest names (Alyssa and Cherry), on every level up to
             // SB_TEST_LONG_RECORDS (the hardest one with a record is the one shown). The bare switch (= 1, Medium)
-            // has the widest long form, for the doormat box ("Medium Clear round by Alyssa"); =0 (Easy) the
-            // widest compact form, for this list ("Easy Clear round  Alyssa"); =2 fills every level, for the
+            // has the widest long form, for the doormat box ("Medium 12 knocked by Alyssa"); =0 (Easy) the
+            // widest compact form, for this list ("Easy 12 knocked  Alyssa"); =2 fills every level, for the
             // details page (A on a game). Use a new save: records only go up.
             constexpr int top_level = SB_TEST_LONG_RECORDS;
             submit_score(GAME_FLAPPY, 99999, 9);                                  // Alyssa
@@ -857,7 +858,7 @@ namespace sb
             {
                 submit_extra(record_slot::PINGPONG_FIRST + level, win_tally_max, 9);   // "255 wins"
                 submit_extra(record_slot::SLED_FIRST + level, 99999, 4);              // Sled Dash best score, Cherry
-                submit_extra(record_slot::HORSE_FIRST + level, 2000000, 9);           // Show Jumping "Clear round"
+                submit_extra(record_slot::HORSE_FIRST + level, 2880000, 9);           // Show Jumping "12 knocked"
                 submit_extra(record_slot::SNOWBALL_FIRST + level, 99999, 4);          // Snowball Fight, Cherry
             }
 
@@ -893,7 +894,7 @@ namespace sb
 
             constexpr planned_mode planned_modes[] = {
                 { GAME_SLED, "Endless" },
-                { GAME_HORSE, "Endless" },
+                { GAME_HORSE, "Cross-country" },
                 { GAME_SNOWBALL, "Endless" },
                 { GAME_SNOWBALL, "Team 3v3" },
             };
@@ -1011,6 +1012,14 @@ namespace sb
 
                         name.append(line.name);
                         text = line.text;
+
+                        // A long game and mode name ("Show Jumping Cross-country") leaves no room for a record with
+                        // its holder: then the mode's name alone, so the holder's name still shows (decision 0025).
+                        if(! text.empty() && text_width(name) + gap + text_width(text) > right_x - left_x &&
+                           text_width(line.name) + gap + text_width(text) <= right_x - left_x)
+                        {
+                            name = line.name;
+                        }
                     }
 
                     labels.emplace_back();

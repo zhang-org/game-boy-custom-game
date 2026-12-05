@@ -11,13 +11,13 @@
 
 namespace sb::horse
 {
-    // One cross-country ride after another, over natural obstacles that never end: logs, open ditches,
-    // water, banks, then post and rails and stone walls. It gets harder as you go (closer obstacles,
-    // combinations), and the horse gallops a little faster every stage (decision 0020: it runs by itself, A jumps,
-    // hold A longer for a bigger jump). No hints and no takeoff marker, ever: you read each obstacle yourself
-    // (Adam's playtest). A knockdown, a fall or a splash is a strike: three strikes and you're out. Score = obstacles
-    // jumped clear, plus a bonus for clean streaks (every 5 in a row raises the points per jump, up to 5). The
-    // best score is record_slot::HORSE_ENDLESS. No ornaments.
+    // One cross-country ride that never ends, with the arena's mechanic (decision 0025): small fences (logs) need
+    // a tap of A, tall ones (post and rails, stone walls) a hold. A jump that's too small knocks it; too big is fine.
+    // It gets harder as you go (more tall fences, closer together, sometimes two in a row), and the horse gallops a
+    // little faster every stage. No hints and no takeoff marker, ever: you read each fence yourself (Adam's
+    // playtest). Knock 3 and you're out. Score = fences jumped without a knock, plus a bonus for jumps in a row
+    // (every 5 in a row raises the points per jump, up to 5). The best score is record_slot::HORSE_ENDLESS, shown
+    // as "Cross-country" everywhere. No ornaments.
     class endless : public scene
     {
     public:
@@ -42,36 +42,28 @@ namespace sb::horse
     private:
         struct obstacle
         {
-            int x = 0;                                  // world x of its middle (a bank: of its face)
+            int x = 0;                                  // world x of its middle
             int kind = 0;
-            int length = 0;                             // a bank's length
-            bn::vector<bn::sprite_ptr, 5> sprites;
-            bn::vector<short, 5> dx;                    // each sprite's x from x
-            bn::vector<short, 5> dy;                    // ... and its y
-            bool faulted = false;                       // a strike here: no points for it
-            bool knocked = false;                       // knocked down (a bank: hit its face), counted once
+            bn::sprite_ptr sprite;
+            bool knocked = false;                       // knocked down: no points for it, counted once
             bool done = false;                          // behind you: the next one is up
         };
 
         ride _ride;
         bn::vector<obstacle, 8> _obstacles;
-        bn::vector<bn::sprite_ptr, 3> _shoes;           // strikes left (top right)
+        bn::vector<bn::sprite_ptr, 3> _shoes;           // knocks left (top right)
         sb::label _score_label, _streak_label;
         banner _banner;
 
         int _cursor = 0;                // world x where the last obstacle laid out ends
         int _last_kind = -1;
-        int _passed = 0;                // obstacles behind you (clear or not): the stage
-        int _clear = 0;                 // obstacles jumped clear
+        int _passed = 0;                // fences behind you (knocked or not): the stage
+        int _clear = 0;                 // fences jumped without a knock
         int _score = 0;
-        int _streak = 0;
+        int _streak = 0;                // jumps in a row without a knock
         int _best_streak = 0;
-        int _strikes = 0;
-        int _knockdowns = 0;
-        int _falls = 0;
-        int _splashes = 0;
+        int _knocked = 0;
         int _ending = 0;                // > 0: out, counting down to the result box
-        int _jump_log_x = -1;           // world x of the log the horse took off for (-1: not a log)
         int _shown_score = -1;
         int _shown_streak = -1;
         int _shown_stage = 0;
@@ -89,16 +81,12 @@ namespace sb::horse
         bool step();                    // one frame; true when the ride is over
         void spawn_ahead();
         void spawn(int kind, int gap);
-        int pick_kind(bool combination) const;
+        int pick_kind(bool pair) const;
         obstacle* next_obstacle();
         int next_index() const;
         void judge();
-        void judge_fence(obstacle& o);
-        void judge_gap(obstacle& o);
-        void judge_bank(obstacle& o);
-        void check_landing();
+        void knock(obstacle& o);
         void pass(obstacle& o);
-        void strike(obstacle& o, const char* text);
         void update_hud();
         void draw();
         bool results();
