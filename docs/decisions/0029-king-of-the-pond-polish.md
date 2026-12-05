@@ -57,15 +57,17 @@ With the bait (`progress::has_king_bait()`): a **golden hook and worm** on the l
 
 ## Goals (unchanged: 200 / 400 / 600)
 
-`FISHING_AUTOPILOT` bots, 150 000 frames each (about 30 runs per bot), share of runs reaching Bronze / Silver / Gold:
+`FISHING_AUTOPILOT` bots, two runs of 150 000 frames each (about 30 runs of the game per bot per run), share of runs reaching Bronze / Silver / Gold:
 
 | Bot | Median score | 200 | 400 | 600 |
 |---|---|---|---|---|
-| weak (presses A at any moment, keeps reeling, never waits) | 235 | 58 % | 6 % | 0 % |
-| average (aims, waits for fish worth 25+) | 528 | 100 % | 93 % | 20 % |
-| strong (waits for every fish it can reach) | 565 | 100 % | 100 % | 39 % |
+| weak (presses A at any moment, keeps reeling, never waits) | 225-235 | 58 % | 3-6 % | 0 % |
+| average (aims, waits for fish worth 25+) | 528 | 100 % | 93-96 % | 20-26 % |
+| strong (waits for every fish it can reach) | 565-582 | 100 % | 94-100 % | 39-50 % |
 
-Stage 3 (#84) had 80 / 15 / 2 % (weak), 100 / 81 / 17 % (average) and 100 / 92 / 30 % (strong): Gold stays about as hard. A run takes 75-85 s.
+Stage 3 (#84) had 80 / 15 / 2 % (weak), 100 / 81 / 17 % (average) and 100 / 92 / 30 % (strong): Gold stays about as hard (a little easier for a very good player), Bronze a little harder for the weakest bot, which never stops to wait for a fish. Real players land between weak and average. A run takes 75-85 s. Every cast starts with the same 295 points of fish, so a run can never pass 885 without the King (the best bot run: 740).
+
+**Waiting doesn't farm:** with the bait at the bottom and no button pressed for 3600 frames (a minute), nothing more was caught; the fish only swim back and forth in their own lanes (harness test `farm`, in PR #97).
 
 ## Testing
 
