@@ -856,14 +856,14 @@ namespace sb
             for(int level = 0; level <= top_level; ++level)
             {
                 submit_extra(record_slot::PINGPONG_FIRST + level, win_tally_max, 9);   // "255 wins"
-                submit_extra(record_slot::SLED_FIRST + level, 99999, 4);              // Sled Dash best score, Cherry
                 submit_extra(record_slot::HORSE_FIRST + level, 2000000, 9);           // Show Jumping "Clear round"
                 submit_extra(record_slot::SNOWBALL_FIRST + level, 99999, 4);          // Snowball Fight, Cherry
             }
 
             submit_extra(record_slot::FISHING_BEST, 99999, 4);                         // Ice Fishing, Cherry
             submit_extra(record_slot::FISHING_BIGGEST, 500 * 16 + 5 + 1, 4);           // King of the Pond (fishing.cpp)
-            // The other modes (shown on the second page once the games return them through mode_record)
+            // The other modes (shown on the second page once the games return them through mode_record). Sled Dash's
+            // Endless is its only record (decision 0030), so it shows on the first page.
             submit_extra(record_slot::SLED_ENDLESS, 99999, 9);
             submit_extra(record_slot::SNOWBALL_ENDLESS, 99999, 4);
             submit_extra(record_slot::SNOWBALL_TEAM_WINS, 999, 9);
@@ -884,7 +884,9 @@ namespace sb
             };
 
             // A game's own rows (its mode_record) come first, in its order. A planned mode whose name the game
-            // doesn't return (yet) gets a "---" row after them.
+            // doesn't return (yet) gets a "---" row after them. A mode named like one of the game's level rows is
+            // already on the first page and the details page (Sled Dash's Endless, its only record: decision 0030),
+            // so it isn't listed again.
             struct planned_mode
             {
                 int game_index;
@@ -900,6 +902,20 @@ namespace sb
 
             bn::vector<mode_line, max_mode_lines> mode_lines;
 
+            auto is_level_row = [](int g, const char* name) {
+                level_records levels = detail_levels(g);
+
+                for(int level = 0; level < levels.levels; ++level)
+                {
+                    if(bn::string_view(levels.names[level]) == bn::string_view(name))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            };
+
             for(int i = 0; i < GAME_COUNT; ++i)
             {
                 int first = mode_lines.size();
@@ -914,12 +930,15 @@ namespace sb
                         break;
                     }
 
-                    mode_lines.push_back({ i, name, text });
+                    if(! is_level_row(i, name))
+                    {
+                        mode_lines.push_back({ i, name, text });
+                    }
                 }
 
                 for(const planned_mode& planned : planned_modes)
                 {
-                    bool returned = false;
+                    bool returned = is_level_row(i, planned.name);
 
                     for(int l = first; l < mode_lines.size(); ++l)
                     {

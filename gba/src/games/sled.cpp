@@ -973,6 +973,12 @@ namespace
             spawn_items();
             spawn_tracks();
             check_course();
+
+            if(_wipe >= 0)
+            {
+                return false;       // the last crash: the wipeout scene takes over from the next frame
+            }
+
             update_fx();
             _snow.update(0, -_speed * bn::fixed(7) / 10 * ZOOM);
             place_sled();
@@ -2042,7 +2048,7 @@ namespace
         // overshoot, then a shudder.
         void wipe_stamp(int t)
         {
-            constexpr int STAMP_Y = -14;
+            constexpr int STAMP_Y = -26;        // between the sled (top) and where the rider lands
             int ts = t - WIPE_STAMP;
 
             if(ts < 0)
