@@ -3,8 +3,9 @@
     python3 tools/art/make_controls.py [preview_dir]
 
   controls_frame    regular BG (256x256, the top-left 240x160 is the screen): the dotted backdrop, the title
-                    bar, a Miyoo Mini Plus with every button greyed out, its screen left TRANSPARENT (the game
-                    shows a close-up of itself through it), and the panel on the right for the labels.
+                    bar (the game's name goes at its left), a Miyoo Mini Plus with every button greyed out, its
+                    screen left TRANSPARENT (the game shows a close-up of itself through it), and the panel on the
+                    right for the labels, with a header band across its top for the page's topic.
   controls_buttons  32x32 sprites, drawn over the frame:
                       0 A lit, 1 A pressed, 2 B lit, 3 B pressed,
                       4 D-pad lit, 5 D-pad lit + left pressed, 6 D-pad lit + right pressed,
@@ -30,6 +31,7 @@ BG = rgb("#5078b8")
 BG_DOT = rgb("#6088c8")
 PANEL = rgb("#f8f0e0")
 PANEL_EDGE = rgb("#c8b8a0")
+HEADER = rgb("#f0e0c8")     # the band behind the page's topic, at the top of the panel
 BODY = rgb("#e8e8ec")
 BODY_SHADE = rgb("#c0c0c8")
 SCREEN = rgb("#202028")
@@ -48,6 +50,10 @@ CORNER_R = 18
 CTRL = {"DPAD": (27, 118), "X": (69, 106), "A": (80, 117), "B": (69, 128), "Y": (58, 117),
         "SELECT": (35, 144), "START": (48, 144)}
 PANEL_X0, PANEL_Y0, PANEL_X1, PANEL_Y1 = 100, 22, 235, 156
+# The panel's header: the page's topic ("Brake", "Endless", "Ornaments") is written on a band across its top, with
+# a line under it; the page's labels start below. Keep in sync with HEADER_* / BODY_TOP in src/sb_controls.cpp.
+HEADER_Y1 = 37          # the band is rows PANEL_Y0..HEADER_Y1
+HEADER_RULE_Y = 38      # the line under it (the labels start 2 px below, BODY_TOP = 40)
 # The card's picture: the branch the ornament hangs from (the sprite's loop touches it at CARD_HANG). Keep in sync
 # with CARD_HANG_* in src/sb_controls.cpp.
 CARD_HANG = (SCREEN_X + SCREEN_W // 2, SCREEN_Y + 13)
@@ -201,6 +207,9 @@ def draw_frame(card=False):
     c.hline(PANEL_X0, PANEL_X1, PANEL_Y1 + 1, O)
     c.vline(PANEL_X0 - 1, PANEL_Y0, PANEL_Y1, O)
     c.vline(PANEL_X1 + 1, PANEL_Y0, PANEL_Y1, O)
+    # the header band (the topic is written on it by the game) and the line under it
+    c.rect(PANEL_X0, PANEL_Y0, PANEL_X1 - PANEL_X0 + 1, HEADER_Y1 - PANEL_Y0 + 1, HEADER)
+    c.hline(PANEL_X0, PANEL_X1, HEADER_RULE_Y, PANEL_EDGE)
     return c
 
 
