@@ -29,9 +29,9 @@
 //     Score = your hits. It starts with 2 of them and more join (up to 5) as your score goes up, and they get
 //     better. Broken walls are rebuilt after a while.
 //
-// Records (decisions 0009 and 0013): Battle Royale counts each person's wins per level (sb::add_win, tally
-// SNOWBALL_ROYALE), and slot SNOWBALL_FIRST + level holds the most wins there and who has them; Team 3v3 wins in SNOWBALL_TEAM_WINS (a counter); Endless best
-// score in SNOWBALL_ENDLESS. Art: tools/art/make_snowball.py -> graphics/snowball/ (arena, walls, snowballs, HUD).
+// Records (docs/decisions/0017-record-slots.md): Battle Royale counts each person's wins per level (sb::record_win,
+// win tally SNOWBALL_ROYALE), and slot SNOWBALL_FIRST + level holds the most wins there and who has them; Team 3v3
+// wins in SNOWBALL_TEAM_WINS (a counter); Endless best score in SNOWBALL_ENDLESS. Art: tools/art/make_snowball.py -> graphics/snowball/ (arena, walls, snowballs, HUD).
 //
 // Dev ROM: the variant "Snowball arena" (sb_variants.h) pins one arena instead of a random one.
 // Test builds (dev ROM): ./build.sh dev -u "-DSB_TEST_GAME=6 -DSNOWBALL_AUTOPILOT=<1..3 a level, 4 all three>"
@@ -4421,7 +4421,7 @@ namespace
     int g_mode_choice = 0;
     int g_level_choice = 0;
 
-    // Battle Royale's record per level: the most wins one person has there (decision 0013), e.g. "7 wins".
+    // Battle Royale's record per level: the most wins one person has there (decision 0017), e.g. "7 wins".
     // Clamped, so an odd value (SB_TEST_LONG_RECORDS writes 99999) still fits.
     bn::string<16> record_value_text(int value)
     {
@@ -4476,8 +4476,7 @@ namespace
             // A win counts for the person playing; the level's record is whoever has the most wins there.
             if(game.won())
             {
-                int wins = sb::add_win(sb::win_tally::SNOWBALL_ROYALE, game.level(), sb::player_character());
-                record = sb::submit_extra(SNOWBALL_RECORD_SLOT + game.level(), wins, sb::player_character());
+                record = sb::record_win(sb::win_tally::SNOWBALL_ROYALE, game.level(), sb::player_character());
             }
 
             banner = sb::award_ornament(sb::GAME_SNOWBALL, game.level(), game.won() ? 1 : 0) > 0;

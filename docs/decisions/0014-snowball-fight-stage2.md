@@ -2,7 +2,7 @@
 
 Date: 2026-12-04 · Status: accepted
 
-Changes the Snowball Fight part of [0008](0008-game-redesigns.md) (section "Snowball Fight: Battle Royale arena"). Everything there that isn't named below still holds. The record slots stay those of [0009](0009-record-slots.md) (15-17, 25, 26), but Battle Royale's (15-17) now hold the most wins one person has on that level ([0013](0013-win-tallies.md)).
+Changes the Snowball Fight part of [0008](0008-game-redesigns.md) (section "Snowball Fight: Battle Royale arena"). Everything there that isn't named below still holds. The record slots are those of [0017](0017-record-slots.md) (15-17, 25, 26): Battle Royale's (15-17) hold the most wins one person has on that level, from the win tally `SNOWBALL_ROYALE` (slots 33-40).
 
 ## Why
 Adam played the checkpoint build (`b8034dc`) on 2026-12-04 and beat Hard on his first try. His notes:
@@ -20,7 +20,7 @@ His second play (build `3226948`, 18:45): movement was "a lot better", but the C
 - **B does nothing** (Adam's choice).
 - **No throwing while you blink** after a hit: you can't be hit then, so you can't throw either (a press then, still held, starts the wind-up when the blink ends). CPUs neither. The how-to's Dodge page says so.
 - **Walls:** every snowball that reaches a wall knocks it (4 knocks break it), a tap or a charged one, near or far, also one whose throw ends on the wall.
-- **Battle Royale records = the person with the most wins on each level**, like "Hard 7 wins by Bo" ([0013](0013-win-tallies.md)). Every win counts for the person playing. Team 3v3 still counts your team's wins, and Endless keeps the best hits.
+- **Battle Royale records = the person with the most wins on each level**, like "Hard 7 wins by Bo" ([0017](0017-record-slots.md), `sb::record_win`). Every win counts for the person playing. Team 3v3 still counts your team's wins, and Endless keeps the best hits.
 - **The people are the 16x16 minis** (from #64), with an arrow and a ring for you. In Team 3v3 the rings and scarves are the team colours.
 - **CPUs, harder but fair.** The no-cheating rules stay: CPUs never see through walls, and they press the same buttons as you through the same code, so they never throw faster than you can. Within those rules they:
   - **walk like you:** they plan a way round walls and round each other, in a few straight legs (the long way first, a last few px to put right at the end), and finish a step once they start it. They don't turn again within 18 frames of a turn (24 to turn right round), so at most about 3 turns a second (dodging aside); people who end up on top of each other drift apart;
