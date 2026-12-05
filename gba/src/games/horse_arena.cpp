@@ -265,6 +265,13 @@ namespace sb::horse
             return RECORD_BASE - (bn::min(faults, 99) * 10000 + bn::min(hundredths, 9999));
         }
 
+        // The Accumulator's record (record_slot::HORSE_ACCUM_FIRST + level, decision 0017): the most points, then the
+        // faster time, as 1 + points * 10000 + (9999 - hundredths). Always above 0, so a 0-point round is a record too.
+        int accumulator_record_value(int points, int hundredths)
+        {
+            return 1 + bn::min(points, 999) * 10000 + (9999 - bn::min(hundredths, 9999));
+        }
+
         const bn::sprite_item& art_item(int a)
         {
             switch(a)
@@ -1131,6 +1138,14 @@ namespace sb::horse
         return text;
     }
 
+    bn::string<16> arena::accumulator_value_text(int value)
+    {
+        int points = (value - 1) / 10000;
+        bn::string<16> text(sb::to_text(points));
+        text.append(points == 1 ? " pt" : " pts");
+        return text;
+    }
+
     // The card: the result, where it came from (faults by cause or points by part, the time against the time
     // allowed), what this level's ornament needed and whether you got it, the best round. Returns true to ride
     // again.
@@ -1143,15 +1158,13 @@ namespace sb::horse
         int had = sb::progress::earned_tier(sb::GAME_HORSE);
 
         // The record first, then the ornament: award_ornament() saves the tier and then waits on its banner, so a
-        // power-off during the banner must not lose the record. The Accumulator (a dev variant for now) keeps no
-        // records: slots 18-20 hold the course format's rounds (docs/decisions/0008-game-redesigns.md).
-        bool record = false;
-
-        if(! accumulator)
-        {
-            record = sb::submit_extra(sb::record_slot::HORSE_FIRST + _level, record_value(faults(), hundredths),
-                                      sb::player_character());
-        }
+        // power-off during the banner must not lose the record. Each format keeps its own records
+        // (docs/decisions/0017-record-slots.md): the Course its best round (fewest faults, then time) in 18-20, the
+        // Accumulator its best points (then time) in 29-31.
+        int slot = (accumulator ? sb::record_slot::HORSE_ACCUM_FIRST : sb::record_slot::HORSE_FIRST) + _level;
+        bool record = sb::submit_extra(slot, accumulator ? accumulator_record_value(value, hundredths) :
+                                                           record_value(faults(), hundredths),
+                                       sb::player_character());
 
         int earned = sb::award_ornament(sb::GAME_HORSE, _level, value);
 
@@ -1307,16 +1320,15 @@ namespace sb::horse
 
         status.set(0, ROW0 + 5 * STEP + 2, how, how_color, sb::align::CENTER);
 
-        if(! accumulator)
         {
             bn::string<40> best_line("Best: ");
-            int best_value = sb::extra_score(sb::record_slot::HORSE_FIRST + _level);
+            int best_value = sb::extra_score(slot);
 
             if(best_value > 0)
             {
-                best_line.append(record_value_text(best_value));
+                best_line.append(accumulator ? accumulator_value_text(best_value) : record_value_text(best_value));
                 best_line.append("  ");
-                best_line.append(sb::extra_name(sb::record_slot::HORSE_FIRST + _level));
+                best_line.append(sb::extra_name(slot));
             }
             else
             {

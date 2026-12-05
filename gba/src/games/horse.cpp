@@ -11,8 +11,10 @@
 //
 // How to play: the picture controls pages (horse_howto.cpp), one set per mode, then the shared next-ornament card.
 //
-// Records: the Course's best round per level (record_slot::HORSE_FIRST + level, docs/decisions/0009-record-slots.md),
-// and Endless's best score (record_slot::HORSE_ENDLESS). The old race's records in slots 6-8 are no longer used.
+// Records (docs/decisions/0017-record-slots.md): each format of the main mode keeps its own, per level: the Course its
+// best round (fewest faults, then time: record_slot::HORSE_FIRST + level), the Accumulator its best points (then time:
+// record_slot::HORSE_ACCUM_FIRST + level). Endless keeps its best score (record_slot::HORSE_ENDLESS). The old race's
+// records in slots 6-8 are no longer used.
 //
 // Art: tools/art/make_horse.py -> graphics/horse/. Music: horse_song.
 #include "bn_bg_palettes.h"
@@ -69,11 +71,19 @@ namespace
     }
 }
 
-// The best record shown on the map, the intro and the high score list (sb_games.h: game_info::best_text):
-// the hardest course with a round, e.g. "Hard Clear 41.3s by Ella".
+// The best record shown on the map, the intro, the card and the high score list (sb_games.h: game_info::best_text),
+// for the format being played: the hardest course with a round, e.g. "Hard Clear 41.3s by Ella" (Course) or
+// "Hard 40 pts by Ella" (Accumulator). The High scores details page lists every level of that format from it.
 bn::string<40> sb::horse_best_text(bool compact)
 {
     static constexpr const char* names[] = { "Easy", "Medium", "Hard" };
+
+    if(current_format() == horse::FORMAT_ACCUMULATOR)
+    {
+        return level_record_text(record_slot::HORSE_ACCUM_FIRST, 3, names, horse::arena::accumulator_value_text,
+                                 compact);
+    }
+
     return level_record_text(record_slot::HORSE_FIRST, 3, names, horse::arena::record_value_text, compact);
 }
 
