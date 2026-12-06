@@ -15,7 +15,8 @@
 // Family on the sides (decision 0034): now and then the bank trees open up on one side and someone in the family
 //   (every other time a brother or sister) walks in and waves, or sleds alongside for a bit. Just for show.
 // The family (decision 0034): at the top, the player's brother or sister pushes the sled off during the countdown
-//   and "GO!" (family_pushers(): Cherry gets Charly, a Wang gets the other two); at a level's finish line everyone
+//   and "GO!" (family_pushers(): a Wang gets the other two, Cherry gets Charly, Bo and Billy: decision 0063); at a
+//   level's finish line everyone
 //   else runs in from both sides and cheers at the bottom (finish_cheer(); A skips to the results).
 // Scoring, Endless only (decisions 0023 and 0034): a point per metre (PX_PER_METRE pixels), a gate you ride
 //   through is GATE_POINTS_START (+10), and every 10th gate (golden) you ride through makes it GATE_POINTS_RAISE
@@ -205,6 +206,8 @@ namespace
     constexpr int PUSH_BEHIND = 6;              // the pushers stand this far up the hill from the sled ...
     constexpr int PUSH_SPREAD = 17;             // ... and this far to its side (one: on the left; two, the Wangs:
                                                 // one each side), so you see all of them, hands on the sled
+    constexpr int PUSH_BEHIND_MIDDLE = 14;      // three (Cherry's, decision 0063): the third stands in the middle,
+                                                // this far up the hill, pushing on the sled's back over her head
     constexpr int PUSH_FRAMES = 30;             // after "GO!" they run with the sled this long, then let go and wave
     constexpr bn::fixed PUSH_ACCEL = bn::fixed(1) / 20;     // the push: 1.5 px/frame when they let go
     constexpr int BANKS_END_BEFORE = 110;       // a level's bank trees end this far above the finish line (off
@@ -646,12 +649,16 @@ namespace
     }
 
     // Who pushes `player` off at the top of the hill: their brother or sister (decision 0034). Adam and Charly push
-    // each other, so do Billy and Lillian (the Chen house) and Cheng and Bo (the Peng house). Cherry has no
-    // siblings, so Charly pushes her; the Wangs are three, so the other two push together. Returns how many (1-2).
-    int family_pushers(int player, int (&out)[2])
+    // each other, so do Billy and Lillian (the Chen house) and Cheng and Bo (the Peng house). The Wangs are three,
+    // so the other two push together. Cherry has no siblings, so Charly, Bo and Billy push her (decision 0063,
+    // Adam's v0.6.1 playtest; 0034 had Charly alone). Returns how many (1-3); the third is in the middle.
+    constexpr int MAX_PUSHERS = 3;
+
+    int family_pushers(int player, int (&out)[MAX_PUSHERS])
     {
         using namespace sb::chr;
         out[1] = -1;
+        out[2] = -1;
 
         switch(player)
         {
@@ -685,9 +692,11 @@ namespace
         case CHARLY:
             out[0] = ADAM;
             return 1;
-        default:        // Cherry
-            out[0] = CHARLY;
-            return 1;
+        default:        // Cherry: Bo on the left, Billy on the right, Charly in the middle behind her
+            out[0] = BO;
+            out[1] = BILLY;
+            out[2] = CHARLY;
+            return 3;
         }
     }
 
@@ -709,11 +718,11 @@ namespace
     };
 
     // Family on the sides (decision 0034): who comes through the `n`-th opening of a run (0, 1, ...). Every other
-    // one is the player's brother or sister (family_pushers(): Cherry, who has none, gets Charly), in turn; the
-    // ones between are anyone else, at random, never the one just before.
+    // one is the player's brother or sister (family_pushers(): Cherry, who has none, gets her three pushers), in
+    // turn; the ones between are anyone else, at random, never the one just before.
     int side_family_pick(int player, int n, int last)
     {
-        int near[2];
+        int near[MAX_PUSHERS];
         int near_count = family_pushers(player, near);
 
         if(n % 2 == 0)
@@ -725,7 +734,7 @@ namespace
         {
             int c = sb::rand_range(0, sb::character_count - 1);
 
-            if(c != player && c != last && c != near[0] && c != near[1])
+            if(c != player && c != last && c != near[0] && c != near[1] && c != near[2])
             {
                 return c;
             }
@@ -1369,7 +1378,7 @@ namespace
         int _shown_togo = -1;
 
         // The family (decision 0034): the pushers at the top, the crowd at a level's finish
-        bn::vector<family_member, 2> _pushers;
+        bn::vector<family_member, MAX_PUSHERS> _pushers;
         int _push_t = -1;                       // frames since "GO!" (-1: the countdown)
         bool _pushers_hidden = false;           // the how-to pages took them away (hide_scene())
         bn::vector<family_member, sb::character_count - 1> _crowd;
@@ -2592,14 +2601,15 @@ namespace
             _push_t = -1;
             int count = make_pushers();
             SB_EV("sled push ", sb::character_name(_pushers[0].character), count > 1 ? " and " : "",
-                  count > 1 ? sb::character_name(_pushers[1].character) : "");
+                  count > 1 ? sb::character_name(_pushers[1].character) : "", count > 2 ? " and " : "",
+                  count > 2 ? sb::character_name(_pushers[2].character) : "");
             (void) count;
         }
 
         // The pushers' sprites (also again after the how-to pages). Returns how many.
         int make_pushers()
         {
-            int who[2];
+            int who[MAX_PUSHERS];
             int count = family_pushers(sb::player_character(), who);
 
             for(int i = 0; i < count; ++i)
@@ -2651,9 +2661,10 @@ namespace
 
                 if(pushing)
                 {
-                    // (Beside the sled's back corners, so you see all of them: one on the left, two one each side.)
-                    m.x = _pushers.size() == 1 || i == 0 ? _x - PUSH_SPREAD : _x + PUSH_SPREAD;
-                    m.d = _travel - PUSH_BEHIND;
+                    // (Beside the sled's back corners, so you see all of them: one on the left, two one each side,
+                    // a third in the middle behind the rider, decision 0063.)
+                    m.x = i == 2 ? _x : _pushers.size() == 1 || i == 0 ? _x - PUSH_SPREAD : _x + PUSH_SPREAD;
+                    m.d = _travel - (i == 2 ? PUSH_BEHIND_MIDDLE : PUSH_BEHIND);
                     frame = _push_t < 0 ? sb::FRAME_DOWN :
                             (_push_t / 5) % 2 ? sb::FRAME_DOWN_WALK_A : sb::FRAME_DOWN_WALK_B;
                 }
