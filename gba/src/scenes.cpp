@@ -561,10 +561,11 @@ namespace sb
 
         for(int i = 0; i < character_count; ++i)
         {
-            // A little box for every character (tiles: 6 wide, 6 tall).
+            // A little box for every character (tiles: 6 wide, 6 tall), plain: no holly berry in the corner
+            // (decision 0058, Adam: it cluttered the boxes).
             int tx = (cell_x(i) + 120) / 8 - 3 + 1;
             int ty = (cell_y(i) + 80) / 8 - 3;
-            panel(tx - 1, ty - 1, 6, 6);
+            panel(tx - 1, ty - 1, 6, 6, false);
             // Inside the box, a little below its middle (the arrow hangs from the top border above the head).
             bn::sprite_ptr sprite = character_sprite(i).create_sprite(cell_x(i), cell_y(i) - 8, FRAME_DOWN);
             sprite.set_bg_priority(0);
