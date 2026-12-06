@@ -6,9 +6,9 @@
 #include "bn_color.h"
 #include "bn_math.h"
 #include "bn_sprite_builder.h"
-#include "bn_sprite_double_size_mode.h"
 #include "bn_sprite_shape_size.h"
 #include "bn_tile.h"
+#include "bn_vector.h"
 
 #include "bn_regular_bg_items_horse_far.h"
 #include "bn_regular_bg_items_horse_mid.h"
@@ -22,6 +22,7 @@
 #include "sb_audio.h"
 #include "sb_characters.h"
 #include "sb_controls.h"
+#include "sb_devlog.h"
 #include "sb_core.h"
 
 namespace sb::horse
@@ -39,6 +40,18 @@ namespace sb::horse
 
         constexpr int frame_bob[] = { -1, 0, 1, 0, -1, 2, 0 };
         constexpr int KNOCKED_POSE_FRAMES = 10;     // the head-down pose after hitting a pole
+
+        // The farmhouse's chimney smoke (decision 0060), timed like the town map's chimneys (world_map.cpp): 4 puffs,
+        // each rising for SMOKE_LIFE frames (0.3 px up and 0.2 px right a frame), growing every SMOKE_GROW frames and
+        // gone for the last few. The chimney's top in horse_mid (make_horse.py prints it), and the layer's size.
+        constexpr int CHIMNEY_X = 88;
+        constexpr int CHIMNEY_Y = 41;
+        constexpr int MID_W = 512;
+        constexpr int MID_H = 256;
+        constexpr int SMOKE_LIFE = 120;
+        constexpr int SMOKE_SHOWN = 110;
+        constexpr int SMOKE_GROW = 36;
+        constexpr int SMOKE_FRAME = 3;              // horse_puff: the smallest smoke puff (then 4 and 5)
     }
 
     // The same steps as ride::physics(), from takeoff to landing on flat ground.
@@ -165,41 +178,192 @@ namespace sb::horse
     // -------------------------------------------------------------------------------------------- rider
     namespace
     {
-        constexpr int FRAME_TILES = 8;              // a 16x32 frame: 2 tiles across, 4 down (row-major)
-        constexpr int LEGS_FIRST_TILE = 6;          // its bottom tile row: rows 24-31, the legs
+        // The crouch is drawn once, when the rider is made, into one 64x32 sprite (decision 0060; it used to be two
+        // sprites, the legs and a turned torso, which could leave a gap where they met). The sitting frame's middle,
+        // sunk CROUCH_DROP px into the saddle, is at CROUCH_FX, CROUCH_FY in it.
+        constexpr int FRAME_W = 16;
+        constexpr int FRAME_H = 32;
+        constexpr int LEGS_ROW = 24;                // the sitting frame's rows 24-31: the legs, which stay put
+        constexpr int CROUCH_W = 64;
+        constexpr int CROUCH_H = 32;
+        constexpr int CROUCH_FX = 24;
+        constexpr int CROUCH_FY = 14;
 
-        // A copy of the player's sitting frame with only tiles [first, last) kept (the others clear).
-        bn::sprite_tiles_ptr frame_part(int first, int last)
+        int frame_pixel(const bn::span<const bn::tile>& frame, int x, int y)
+        {
+            const bn::tile& tile = frame[(y / 8) * (FRAME_W / 8) + x / 8];
+            return int(tile.data[y % 8] >> (4 * (x % 8))) & 15;
+        }
+
+        // The crouched rider, from the player's own sitting frame (so it works for everyone, hats and hair too):
+        // the legs stay in the saddle, and the head and body (rows 0-23) turn CROUCH_ANGLE degrees forward about
+        // the waist (the top middle of the legs' rows), over the horse's neck. Then any see-through pixel shut in by
+        // the rider (where the turned body meets the legs, or inside the turned head) takes the colour beside it,
+        // so no rider ever shows a hole.
+        bn::sprite_tiles_ptr crouch_tiles()
         {
             bn::span<const bn::tile> frame = sb::character_sprite(sb::player_character()).tiles_item()
                                                  .graphics_tiles_ref(sb::FRAME_SIDE_SIT);
-            bn::sprite_tiles_ptr part = bn::sprite_tiles_ptr::allocate(FRAME_TILES, bn::bpp_mode::BPP_4);
-            bn::span<bn::tile> vram = *part.vram();
+            alignas(4) unsigned char px[CROUCH_H][CROUCH_W] = {};
 
-            for(int i = 0; i < FRAME_TILES; ++i)
+            // The head and body, turned about their middle (8 px above the waist), which goes 8 px out along the turn.
+            bn::fixed s = bn::degrees_lut_sin(CROUCH_ANGLE);
+            bn::fixed c = bn::degrees_lut_cos(CROUCH_ANGLE);
+            bn::fixed tcx = CROUCH_FX + 8 * s;
+            bn::fixed tcy = CROUCH_FY + 8 - 8 * c;
+
+            for(int y = 0; y < CROUCH_H; ++y)
             {
-                vram[i] = i >= first && i < last ? frame[i] : bn::tile();
+                for(int x = 0; x < CROUCH_W; ++x)
+                {
+                    bn::fixed dx = bn::fixed(x) + bn::fixed(0.5) - tcx;
+                    bn::fixed dy = bn::fixed(y) + bn::fixed(0.5) - tcy;
+                    // (back from the screen to the frame: the turn is clockwise on screen)
+                    int fx = (dx * c + dy * s).floor_integer() + FRAME_W / 2;
+                    int fy = (dy * c - dx * s).floor_integer() + FRAME_H / 2;
+
+                    if(fx >= 0 && fx < FRAME_W && fy >= 0 && fy < LEGS_ROW)
+                    {
+                        px[y][x] = (unsigned char) frame_pixel(frame, fx, fy);
+                    }
+                }
             }
 
-            return part;
-        }
+            // The legs, where they were (under the turned body where they meet: the lap is in front of the body).
+            for(int fy = LEGS_ROW; fy < FRAME_H; ++fy)
+            {
+                for(int fx = 0; fx < FRAME_W; ++fx)
+                {
+                    int v = frame_pixel(frame, fx, fy);
+                    int x = CROUCH_FX - FRAME_W / 2 + fx;
+                    int y = CROUCH_FY - FRAME_H / 2 + fy;
 
-        bn::sprite_ptr rider_sprite(const bn::sprite_tiles_ptr& tiles, int bg_priority, int z_order)
-        {
-            bn::sprite_builder builder(bn::sprite_shape_size(16, 32),
-                                       tiles, sb::character_sprite(sb::player_character()).palette_item()
-                                                  .create_palette());
-            builder.set_bg_priority(bg_priority);
-            builder.set_z_order(z_order);
-            return builder.release_build();
+                    if(v && y < CROUCH_H)
+                    {
+                        px[y][x] = (unsigned char) v;
+                    }
+                }
+            }
+
+            // Holes: the see-through pixels that can't reach the sprite's edge through other see-through pixels.
+            // out[][] marks the outside: the see-through edge pixels, then (sweeping down and up again until nothing
+            // changes) every see-through pixel next to one.
+            alignas(4) unsigned char out[CROUCH_H][CROUCH_W] = {};
+
+            for(int y = 0; y < CROUCH_H; ++y)
+            {
+                for(int x = 0; x < CROUCH_W; ++x)
+                {
+                    bool edge = x == 0 || y == 0 || x == CROUCH_W - 1 || y == CROUCH_H - 1;
+                    out[y][x] = edge && ! px[y][x];
+                }
+            }
+
+            for(bool changed = true; changed; )
+            {
+                changed = false;
+
+                for(int pass = 0; pass < 2; ++pass)
+                {
+                    for(int k = 0; k < CROUCH_W * CROUCH_H; ++k)
+                    {
+                        int i = pass == 0 ? k : CROUCH_W * CROUCH_H - 1 - k;
+                        int x = i % CROUCH_W, y = i / CROUCH_W;
+
+                        if(px[y][x] || out[y][x])
+                        {
+                            continue;
+                        }
+
+                        if((x > 0 && out[y][x - 1]) || (x < CROUCH_W - 1 && out[y][x + 1]) ||
+                           (y > 0 && out[y - 1][x]) || (y < CROUCH_H - 1 && out[y + 1][x]))
+                        {
+                            out[y][x] = 1;
+                            changed = true;
+                        }
+                    }
+                }
+            }
+
+            int filled = 0;
+
+            for(int pass = 0; pass < 8; ++pass)
+            {
+                bool left = false;
+
+                for(int y = 1; y < CROUCH_H - 1; ++y)
+                {
+                    for(int x = 1; x < CROUCH_W - 1; ++x)
+                    {
+                        if(px[y][x] || out[y][x])
+                        {
+                            continue;
+                        }
+
+                        // the colour to the left, else above, right or below (a pass at a time from the hole's edge)
+                        int v = px[y][x - 1] ? px[y][x - 1] : px[y - 1][x] ? px[y - 1][x] :
+                                px[y][x + 1] ? px[y][x + 1] : px[y + 1][x];
+
+                        if(v)
+                        {
+                            px[y][x] = (unsigned char) v;
+                            ++filled;
+                        }
+                        else
+                        {
+                            left = true;
+                        }
+                    }
+                }
+
+                if(! left)
+                {
+                    break;
+                }
+            }
+
+            SB_EV("horse crouch ", sb::character_name(sb::player_character()), " holes_filled ", filled);
+            (void) filled;
+
+            constexpr int TILES = (CROUCH_W / 8) * (CROUCH_H / 8);
+            bn::sprite_tiles_ptr tiles = bn::sprite_tiles_ptr::allocate(TILES, bn::bpp_mode::BPP_4);
+            bn::span<bn::tile> vram = *tiles.vram();
+
+            for(int t = 0; t < TILES; ++t)
+            {
+                bn::tile tile;
+                int tx = (t % (CROUCH_W / 8)) * 8, ty = (t / (CROUCH_W / 8)) * 8;
+
+                for(int row = 0; row < 8; ++row)
+                {
+                    uint32_t bits = 0;
+
+                    for(int col = 0; col < 8; ++col)
+                    {
+                        bits |= uint32_t(px[ty + row][tx + col]) << (4 * col);
+                    }
+
+                    tile.data[row] = bits;
+                }
+
+                vram[t] = tile;
+            }
+
+            return tiles;
         }
     }
 
     rider::rider(int bg_priority, int z_order, bn::fixed scale) :
-        _torso_tiles(frame_part(0, LEGS_FIRST_TILE)),
-        _legs_tiles(frame_part(LEGS_FIRST_TILE, FRAME_TILES)),
+        _crouch_tiles(crouch_tiles()),
         _body(sb::character_sprite(sb::player_character()).create_sprite(0, 0, sb::FRAME_SIDE_SIT)),
-        _torso(rider_sprite(_torso_tiles, bg_priority, z_order)),
+        _crouch([&] {
+            bn::sprite_builder builder(bn::sprite_shape_size(CROUCH_W, CROUCH_H), _crouch_tiles,
+                                       sb::character_sprite(sb::player_character()).palette_item().create_palette());
+            builder.set_bg_priority(bg_priority);
+            builder.set_z_order(z_order);
+            builder.set_visible(false);
+            return builder.release_build();
+        }()),
         _scale(scale)
     {
         _body.set_bg_priority(bg_priority);
@@ -208,13 +372,8 @@ namespace sb::horse
         if(scale != 1)
         {
             _body.set_scale(scale);
+            _crouch.set_scale(scale);
         }
-
-        // Forward is clockwise on screen (the rider faces right); Butano turns counterclockwise.
-        _torso.set_rotation_angle(360 - CROUCH_ANGLE);
-        _torso.set_scale(scale);
-        _torso.set_double_size_mode(bn::sprite_double_size_mode::ENABLED);   // room for the turned frame
-        _torso.set_visible(false);
     }
 
     void rider::place(bn::fixed x, bn::fixed y, bool crouched)
@@ -222,17 +381,8 @@ namespace sb::horse
         if(crouched != _crouched)
         {
             _crouched = crouched;
-
-            if(crouched)
-            {
-                _body.set_tiles(_legs_tiles);
-            }
-            else
-            {
-                _body.set_tiles(sb::character_sprite(sb::player_character()).tiles_item(), sb::FRAME_SIDE_SIT);
-            }
-
-            _torso.set_visible(crouched && _visible);
+            _body.set_visible(! crouched && _visible);
+            _crouch.set_visible(crouched && _visible);
         }
 
         if(! crouched)
@@ -241,22 +391,17 @@ namespace sb::horse
             return;
         }
 
-        // The waist (the top of the legs' row, 8 px below the frame's centre) stays where it was, a little
-        // lower; the head and body turn about it. The torso's centre is 8 px above the waist before the turn.
+        // The sitting frame's middle sinks CROUCH_DROP px; the crouch sprite's middle is (32, 16), that is
+        // (CROUCH_W / 2 - CROUCH_FX, CROUCH_H / 2 - CROUCH_FY) from it, scaled with the rest.
         bn::fixed drop = CROUCH_DROP * _scale;
-        bn::fixed waist_y = y + 8 * _scale + drop;
-        bn::fixed half = 8 * _scale;
-        bn::fixed s = bn::degrees_lut_sin(CROUCH_ANGLE);
-        bn::fixed c = bn::degrees_lut_cos(CROUCH_ANGLE);
-        _body.set_position(x, y + drop);
-        _torso.set_position(x + half * s, waist_y - half * c);
+        _crouch.set_position(x + (CROUCH_W / 2 - CROUCH_FX) * _scale, y + drop + (CROUCH_H / 2 - CROUCH_FY) * _scale);
     }
 
     void rider::set_visible(bool visible)
     {
         _visible = visible;
-        _body.set_visible(visible);
-        _torso.set_visible(visible && _crouched);
+        _body.set_visible(visible && ! _crouched);
+        _crouch.set_visible(visible && _crouched);
     }
 
     // --------------------------------------------------------------------------------------------- ride
@@ -352,6 +497,7 @@ namespace sb::horse
 
         animate();
         _snow.update(-_speed / 3, 0);
+        ++_smoke_t;
     }
 
     void ride::update_boost()
@@ -387,6 +533,7 @@ namespace sb::horse
     void ride::idle()
     {
         _snow.update();
+        ++_smoke_t;
     }
 
     void ride::physics(bool jump_pressed, bool jump_held, bool duck_held)
@@ -576,6 +723,44 @@ namespace sb::horse
         }
     }
 
+    void ride::draw_smoke(int mid_x)
+    {
+        // The chimney on screen: the layer's middle is at (mid_x, its y), and it repeats every MID_W px.
+        int sx = mid_x + CHIMNEY_X - MID_W / 2;
+        sx = ((sx + MID_W / 2) % MID_W + MID_W) % MID_W - MID_W / 2;
+        int sy = _mid.y().integer() + CHIMNEY_Y - MID_H / 2;
+
+        if(sx < -150 || sx > 140)
+        {
+            _smoke.clear();         // (off screen: no sprites)
+            return;
+        }
+
+        while(! _smoke.full())
+        {
+            bn::sprite_ptr sprite = bn::sprite_items::horse_puff.create_sprite(0, 0, SMOKE_FRAME);
+            sprite.set_bg_priority(3);        // on the hills, behind the track and everything on it
+            _smoke_frame[_smoke.size()] = SMOKE_FRAME;
+            _smoke.push_back(bn::move(sprite));
+        }
+
+        for(int i = 0; i < _smoke.size(); ++i)
+        {
+            int t = (_smoke_t + i * SMOKE_LIFE / _smoke.max_size()) % SMOKE_LIFE;
+            bn::sprite_ptr& sprite = _smoke[i];
+            // (its 16x16 frame's middle is 1 px above the puff's middle: the smallest puff starts on the chimney top)
+            sprite.set_position(bn::fixed(sx) + bn::fixed(t) / 5, bn::fixed(sy - 2) - bn::fixed(t * 3) / 10);
+            sprite.set_visible(t < SMOKE_SHOWN && ! _howto);
+            int frame = SMOKE_FRAME + bn::min(t / SMOKE_GROW, 2);
+
+            if(frame != _smoke_frame[i])
+            {
+                sprite.set_tiles(bn::sprite_items::horse_puff.tiles_item(), frame);
+                _smoke_frame[i] = frame;
+            }
+        }
+    }
+
     void ride::set_hud_visible(bool visible)
     {
         _hud_visible = visible;
@@ -597,6 +782,7 @@ namespace sb::horse
         _far->set_x(8 - (d / 8) % 256);
         _mid.set_x(136 - (d / 3) % 512);
         _near.set_x(8 - d % 256);
+        draw_smoke(_mid.x().integer());
 
         int bob = frame_bob[_horse_frame];
         int hy = GROUND_Y - 15 - _height.integer();
@@ -636,6 +822,7 @@ namespace sb::horse
         }
 
         _kicks.clear();
+        _smoke.clear();
     }
 
     void ride::howto_track(int scroll, int crop_x, int crop_y)

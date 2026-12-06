@@ -453,8 +453,31 @@ def drift_sheet():
     return s
 
 
+def smoke_puff(i):
+    """The farmhouse's chimney smoke (decision 0060): a puff that grows as it rises (i = 0, 1, 2), puffy on top,
+    then thins out. The game (horse_ride.cpp) sends 4 of them up from the chimney, like the town's chimneys."""
+    c = Canvas(16, 16)
+    r = (1.6, 2.4, 3.2)[i]
+    disc(c, 8, 9, r, SNOW)
+    if i > 0:
+        disc(c, 8 - r * 0.7, 9.5, r * 0.6, SNOW)
+        disc(c, 8 + r * 0.6, 8.5, r * 0.7, SNOW)
+    if i < 2:
+        outline_all(c, SNOW_S)
+    else:
+        # the last, biggest puff thins out: a dither of the shadow colour inside, no outline
+        for y in range(16):
+            for x in range(16):
+                if c.get(x, y) is not None and (x + y) % 2 == 0:
+                    c.set(x, y, SNOW_S)
+    return c
+
+
+SMOKE_FIRST_FRAME = 3           # horse_puff's frames 3-5 (horse_ride.cpp: SMOKE_FRAME)
+
+
 def puff_sheet():
-    s = Canvas(16, 48)
+    s = Canvas(16, 48 + 48)
     for i, (r, n) in enumerate(((2.5, 3), (3.5, 4), (3.0, 4))):
         c = Canvas(16, 16)
         for k in range(n):
@@ -465,6 +488,8 @@ def puff_sheet():
         if i < 2:
             outline_all(c, SNOW_S)
         s.blit(c, 0, 16 * i)
+    for i in range(3):
+        s.blit(smoke_puff(i), 0, 16 * (SMOKE_FIRST_FRAME + i))
     return s
 
 
@@ -937,15 +962,18 @@ def _garland_path(c, pts, baubles=True):
                 c.set(x, y + 4, F_INK)
 
 
-def garland(state):
+def garland(state, front=False):
     """The duck obstacle (decision 0032): a green garland with baubles strung across the track between two tall
     white posts, low enough that a rider sitting up hits it (GARLAND_LOW above the ground in the middle). state 0
-    up, 1 torn off the near post (hanging from the far one), 2 lying on the ground."""
+    up, 1 torn off the near post (hanging from the far one), 2 lying on the ground.
+    front: only the near post and, while it's up, the near half of the strand (up to the middle): the game draws
+    this a second time in front of the horse and rider, so the horse runs between the posts (decision 0060)."""
     c = Canvas(32, 64)
     g = FENCE_GROUND
     post_h = 47
     (nx, ny), (fx, fy) = fence_cups(0)
-    wing_standard(c, fx, fy, post_h, "red", +1, wing=False)
+    if not front:
+        wing_standard(c, fx, fy, post_h, "red", +1, wing=False)
     a = (nx + 1, ny - post_h + 1)                   # tied just under the near post's cap ...
     b = (fx, fy - post_h + 1)                       # ... and the far one's
     mid_y = g - GARLAND_LOW
@@ -971,7 +999,11 @@ def garland(state):
                 path.append(q)
         else:
             path.append(p)
-    _garland_path(c, path)
+    if front:
+        # the near half of the strand only while it's strung up; torn or lying, it's on the far side
+        path = [p for p in path if p[0] <= FENCE_CX] if state == 0 else []
+    if path:
+        _garland_path(c, path)
     wing_standard(c, nx, ny, post_h, "red", -1, wing=False)
     return c
 
@@ -999,6 +1031,10 @@ def fence_sheet():
                 frames.append(garland(state))
             else:
                 frames.append(fence_element(state=state, **args))
+    # The garland's near post (and near strand), drawn again in front of the horse (horse_jumps.h:
+    # GARLAND_FRONT_FRAME).
+    for state in range(3):
+        frames.append(garland(state, front=True))
     sh = Canvas(32, 64 * len(frames))
     for i, f in enumerate(frames):
         sh.blit(f, 0, 64 * i)
@@ -1209,7 +1245,6 @@ CREAM = rgb("#f0d8a0")
 CREAM_S = rgb("#c09868")
 WINDOW = rgb("#f8e070")
 ROOF = rgb("#704838")
-SMOKE = rgb("#d8e0f0")
 
 
 def pine(c, x, base, h):
@@ -1264,7 +1299,7 @@ def farmhouse(c, x, base):
     w, h = 36, 18
     f.rect(x, base - h, w, h, CREAM)
     f.rect(x + w - 6, base - h, 6, h, CREAM_S)
-    # Roof with snow, chimney with a puff of smoke.
+    # Roof with snow, and a chimney (its smoke is sprites: horse_puff frames 3-5, horse_ride.cpp, decision 0060).
     f.rect(x + 26, base - h - 16, 4, 10, BARN_S)
     for k in range(10):
         f.hline(x - 3 + k, x + w + 2 - k, base - h - 1 - k, ROOF if k < 2 else HILL)
@@ -1277,8 +1312,7 @@ def farmhouse(c, x, base):
     f.set(x + 18, base - 6, WINDOW)
     outline_all(f, DARK)
     c.blit(f, 0, 0)
-    for (dx, dy, r) in ((28, -40, 2.5), (31, -45, 3), (35, -50, 3.5)):
-        disc(c, x + dx, base + dy, r, SMOKE)
+    print(f"farmhouse chimney top: x {x + 26}..{x + 29}, y {base - h - 17} (horse_ride.cpp: CHIMNEY_X / CHIMNEY_Y)")
 
 
 def make_mid():

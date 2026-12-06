@@ -39,7 +39,8 @@ namespace sb::horse
         constexpr int FALL_FRAMES = 10;             // a knocked pole shows its falling frame this long
         constexpr int RIBBON_TOP = -50;             // the ribbon's hanger: below the HUD (Knocked at y -71, hint -58)
         constexpr int RIBBON_HOOK_ROW = 8;          // the hanger's top row in the ribbon's end piece (make_horse.py)
-        constexpr int Z_RING_FRONT = 0;             // the ring's near half: in front of the rider (Z_FRONT)
+        constexpr int Z_RING_FRONT = 0;             // the ring's near half and the garland's near post: in front of
+                                                    // the rider (Z_FRONT)
 
         bool is_ring(int kind)
         {
@@ -230,6 +231,11 @@ namespace sb::horse
         {
             int state = knocked() ? (_falling > 0 ? 1 : 2) : 0;
             _main->set_tiles(bn::sprite_items::horse_fences.tiles_item(), _kind * 3 + state);
+
+            if(_front)
+            {
+                _front->set_tiles(bn::sprite_items::horse_fences.tiles_item(), GARLAND_FRONT_FRAME + state);
+            }
         }
     }
 
@@ -279,6 +285,15 @@ namespace sb::horse
             else
             {
                 _main = bn::sprite_items::horse_fences.create_sprite(sx, FENCE_Y, _kind * 3);
+
+                if(_kind == K_GARLAND)
+                {
+                    // The near post (and the near half of the strand) in front of the horse and rider: the horse
+                    // runs between the two posts, under the strand (decision 0060).
+                    _front = bn::sprite_items::horse_fences.create_sprite(sx, FENCE_Y, GARLAND_FRONT_FRAME);
+                    _front->set_bg_priority(1);
+                    _front->set_z_order(Z_RING_FRONT);
+                }
             }
 
             _main->set_bg_priority(1);
@@ -301,6 +316,11 @@ namespace sb::horse
                 piece.set_x(sx);
                 piece.set_visible(visible);
             }
+        }
+        else if(_front)
+        {
+            _front->set_x(sx);
+            _front->set_visible(visible);
         }
     }
 }

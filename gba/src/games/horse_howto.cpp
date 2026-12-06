@@ -63,7 +63,7 @@ namespace sb::horse
             { "Jump", JUMP_LABELS, "Jump higher over the tall fences!", sb::KEY_A },
             { "Rings", RING_LABELS, "Jump through the middle!", sb::KEY_A },
             { "Duck", DUCK_LABELS, "Hold B until you're past it.", sb::KEY_B },
-            { "Knocks", OUT_LABELS, "Jumps in a row score more.", sb::KEY_START },
+            { "Knocks", OUT_LABELS, "Clear an obstacle: 1 point.", sb::KEY_START },
         };
 
         // What each page acts out.
@@ -518,6 +518,7 @@ namespace sb::horse
         {
             build(t / PERIOD);
             add_fence(E_GARLAND, X);
+            add_prop(bn::sprite_items::horse_fences, GARLAND_FRONT_FRAME, X, FENCE_UP, true, 0);   // the near post
         }
 
         int d = _d.integer();

@@ -37,6 +37,16 @@
 #include "horse_howto.h"
 #include "horse_xc.h"
 
+#ifdef HORSE_TEST_DUCK_SHEET
+    #include "bn_log.h"
+    #include "sb_characters.h"
+    #include "sb_devlog.h"
+    #include "horse_jumps.h"
+    #include "bn_bg_palettes.h"
+    #include "bn_rect_window.h"
+    #include "bn_window.h"
+#endif
+
 namespace
 {
     int g_course_choice = 0;
@@ -78,8 +88,107 @@ bool sb::horse_mode_record(int index, const char*& name, bn::string<40>& text)
     return true;
 }
 
+#ifdef HORSE_TEST_DUCK_SHEET
+namespace
+{
+    // Test builds only (USERFLAGS=-DHORSE_TEST_DUCK_SHEET, with SB_TEST_GAME=5; decision 0060): before the game,
+    // the duck audit. Every character rides past a garland three times: ducking on the normal scene
+    // (`SHOT horse_duck_<name>_<n>`), ducking with only the sprites on magenta (`horse_duckm_...`, so any hole in
+    // the rider or the horse is plain to see, with the garland hidden: tools/art/horse_duck_audit.py finds them), and
+    // sitting up on magenta (`horse_upm_...`). Shot 5 of each ride knocks, so the horse's head-down pose is checked too. Then each rider
+    // alone on magenta, crouched and sitting, full size and at the controls pages' 3/4 (`horse_rider_<name>`).
+    // Ends with `EV horse duck sheet done`.
+    void sprites_only(bool on)
+    {
+        if(on)
+        {
+            bn::bg_palettes::set_transparent_color(bn::color(31, 0, 31));
+            bn::rect_window::internal().set_boundaries(-80, -120, 80, 120);
+            bn::rect_window::internal().set_show_nothing();
+            bn::rect_window::internal().set_show_sprites(true);
+            bn::window::outside().set_show_nothing();
+            bn::window::outside().set_show_sprites(true);
+        }
+        else
+        {
+            bn::rect_window::internal().set_show_all();
+            bn::window::outside().set_show_all();
+        }
+    }
+
+    void duck_sheet()
+    {
+        int player = sb::player_character();
+        constexpr const char* PREFIX[] = { "horse_duck_", "horse_duckm_", "horse_upm_" };
+
+        for(int pass = 0; pass < 3; ++pass)
+        {
+            for(int c = 0; c < sb::character_count; ++c)
+            {
+                sb::set_player_character(c);
+                sb::horse::ride r;
+                r.set_pace(2.3);
+                sprites_only(pass > 0);
+                r.set_snow_visible(pass == 0);
+                constexpr int GARLAND_X = 260;
+                sb::horse::obstacle garland(GARLAND_X, sb::horse::K_GARLAND);
+                int shots = 0;
+
+                for(int f = 0; f < 400 && shots < 8; ++f)
+                {
+                    bool duck = pass < 2 && r.speed() > 1;
+                    r.step(false, false, duck);
+                    garland.draw(r, pass > 0);     // (on magenta, no garland: its posts would shut gaps in)
+                    r.draw();
+                    sb::update();
+                    int dx = r.centre() - GARLAND_X;
+
+                    if(dx > -40 && dx < 30 && f % 3 == 0)
+                    {
+                        bn::string<40> name(PREFIX[pass]);
+                        name.append(sb::character_name(c));
+                        name.push_back('_');
+                        name.push_back(char('0' + shots));
+                        SB_SHOT(name);
+                        ++shots;
+
+                        if(shots == 5)
+                        {
+                            r.knocked();
+                        }
+                    }
+                }
+            }
+        }
+
+        for(int c = 0; c < sb::character_count; ++c)
+        {
+            sb::set_player_character(c);
+            sb::horse::rider big(1, 1), small(1, 1, bn::fixed(0.75)), big_up(1, 1), small_up(1, 1, bn::fixed(0.75));
+            big.place(-40, 0, true);
+            small.place(0, 0, true);
+            big_up.place(40, 0, false);
+            small_up.place(80, 0, false);
+            sb::update();
+            bn::string<40> name("horse_rider_");
+            name.append(sb::character_name(c));
+            SB_SHOT(name);
+            sb::update();
+        }
+
+        sprites_only(false);
+        sb::set_player_character(player);
+        BN_LOG("EV horse duck sheet done");
+    }
+}
+#endif
+
 void sb::horse_run()
 {
+#ifdef HORSE_TEST_DUCK_SHEET
+    duck_sheet();
+#endif
+
     horse::howto howto;
 
     {

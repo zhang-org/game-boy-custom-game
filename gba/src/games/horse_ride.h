@@ -112,9 +112,10 @@ namespace sb::horse
     };
 
     // The player's rider on the horse: sitting up, or crouched low over the neck (ducking). Upright it is the
-    // character's own sitting frame (sb::FRAME_SIDE_SIT); crouched it is two pieces of that frame, so it works
-    // for everyone (hats and hair too) without a frame of its own: the legs stay in the saddle, and the head and
-    // body lean forward about the waist. scale (the controls pages: 0.75) shrinks both, about the same points.
+    // character's own sitting frame (sb::FRAME_SIDE_SIT); crouched it is a 64x32 sprite drawn from that frame when
+    // the rider is made, so it works for everyone (hats and hair too) without a frame of its own: the legs stay in
+    // the saddle, and the head and body lean forward about the waist, with any hole where they meet filled in
+    // (decision 0060). scale (the controls pages: 0.75) shrinks both, about the same points.
     class rider
     {
     public:
@@ -125,10 +126,9 @@ namespace sb::horse
         void set_visible(bool visible);
 
     private:
-        bn::sprite_tiles_ptr _torso_tiles;          // the frame's rows 0-23 (head and body), rows 24-31 clear
-        bn::sprite_tiles_ptr _legs_tiles;           // ... and its rows 24-31 (the legs), rows 0-23 clear
-        bn::sprite_ptr _body;                       // upright: the whole frame; crouched: the legs
-        bn::sprite_ptr _torso;                      // crouched: the head and body, turned forward
+        bn::sprite_tiles_ptr _crouch_tiles;         // the crouched rider, drawn once (horse_ride.cpp: crouch_tiles())
+        bn::sprite_ptr _body;                       // upright: the sitting frame
+        bn::sprite_ptr _crouch;                     // crouched
         bn::fixed _scale;
         bool _crouched = false;
         bool _visible = true;
@@ -195,6 +195,9 @@ namespace sb::horse
         // The takeoff marker (call with false before menus and text boxes).
         void set_hud_visible(bool visible);
 
+        // The falling snow (the duck audit hides it: horse.cpp, HORSE_TEST_DUCK_SHEET).
+        void set_snow_visible(bool visible) { _snow.set_visible(visible); }
+
         // Moves everything on screen. marker_takeoff: world x of the best takeoff spot to mark, or < 0 for none.
         void draw(int marker_takeoff = -1);
 
@@ -223,6 +226,9 @@ namespace sb::horse
         sb::snowfall _snow;
         bn::vector<puff, 6> _puffs;
         bn::vector<puff, 4> _kicks;                         // the duck dash's little snow kicks behind the hooves
+        bn::vector<bn::sprite_ptr, 4> _smoke;               // the farmhouse chimney's puffs (only while it's on screen)
+        int _smoke_frame[4] = {};
+        int _smoke_t = 0;                                   // frames, for the smoke (it goes on in the countdown too)
 
         bn::fixed _distance, _speed, _pace, _height, _vy, _anim;
         bn::fixed _gallop;                                  // the speed without the duck dash
@@ -249,6 +255,7 @@ namespace sb::horse
         void update_puffs();
         void update_boost();
         void animate();
+        void draw_smoke(int mid_x);
     };
 
     // What the controls pages need from whichever mode's scene is alive (the arena or cross-country).

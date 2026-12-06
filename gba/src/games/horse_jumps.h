@@ -29,6 +29,11 @@ namespace sb::horse
         K_SMALL_RED, K_SMALL_BLUE, K_TALL_BLUE, K_TALL_RED, K_WALL, K_GARLAND, K_RING_LOW, K_RING_HIGH, K_COUNT
     };
 
+    // After those 18 frames, horse_fences has the garland's near post (and, while it's up, the near half of its
+    // strand) once more for each of its 3 states: a second sprite in front of the horse and rider (Z_RING_FRONT), so
+    // the horse runs between the posts and the rider ducks under the strand (decision 0060).
+    constexpr int GARLAND_FRONT_FRAME = (K_GARLAND + 1) * 3;
+
     enum class obstacle_group : char
     {
         SMALL, TALL, DUCK, RING_LOW, RING_HIGH

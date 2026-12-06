@@ -17,8 +17,8 @@ namespace sb::horse
     // (high) at the right height, garlands a duck (hold B). It gets harder as you go (more tall fences, walls,
     // high rings and garlands, closer together, sometimes two in a row), and the horse gallops a little faster
     // every stage. No hints and no takeoff marker, ever: you read each fence yourself (Adam's
-    // playtest). Knock 3 and you're out. Score = obstacles cleared without a knock, plus a bonus for jumps in a row
-    // (every 5 in a row raises the points per jump, up to 5). The best score is record_slot::HORSE_ENDLESS, shown
+    // playtest). Knock 3 and you're out. Score = obstacles cleared without a knock, 1 point each (decision 0060: no
+    // bonus for jumps in a row any more). The best score is record_slot::HORSE_ENDLESS, shown
     // as "Cross-country" everywhere. No ornaments.
     class endless : public scene
     {
@@ -45,7 +45,7 @@ namespace sb::horse
         ride _ride;
         bn::vector<obstacle, 8> _obstacles;
         bn::vector<bn::sprite_ptr, 3> _shoes;           // knocks left (top right)
-        sb::label _score_label, _streak_label;
+        sb::label _score_label;
         banner _banner;
 
         int _cursor = 0;                // world x where the last obstacle laid out ends
@@ -53,13 +53,9 @@ namespace sb::horse
         int _passed = 0;                // fences behind you (knocked or not): the stage
         int _clear = 0;                 // fences jumped without a knock
         int _score = 0;
-        int _streak = 0;                // jumps in a row without a knock
-        int _best_streak = 0;
         int _knocked = 0;
         int _ending = 0;                // > 0: out, counting down to the result box
         int _shown_score = -1;
-        int _shown_streak = -1;
-        int _shown_run = -1;         // the "N in a row" label's N (a knock resets it without changing the score)
         int _shown_stage = 0;
         bool _hud_visible = false;
         bool _scene_hidden = false;     // the controls pages are open
