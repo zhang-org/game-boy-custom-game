@@ -205,6 +205,7 @@ namespace sb
 
         // Easton (decision 0073): Adam's old cat, now Ella, Aiden and Alyssa's. His frames in world_cats start at
         // EASTON_FRAME: 0-2, 4 and 5 like the other two, 3 stares at nothing instead of grooming, and these.
+        constexpr int CAT_HOLE_FRAME = LILLIANS_CATS * CAT_FRAMES + 13;     // Pepper, Begonia: staring at the fishing hole
         constexpr int EASTON_FRAME = LILLIANS_CATS * CAT_FRAMES;
         constexpr int EASTON_STARE = CAT_GROOM, EASTON_FLOP = 6, EASTON_NIBBLE = 8, EASTON_SNIFF = 10, EASTON_BUTT = 11,
                       EASTON_HISS = 12;
@@ -2760,6 +2761,13 @@ namespace sb
             // The frame a cat's pose shows now (Easton waves his paws when he's flopped over, and chews).
             auto cat_pose_frame = [&](int i) {
                 int pose = cats[i].pose;
+
+                if(cats_fish && i != easton && pose == CAT_SIT && cats[i].x == cat_fishing_spots[i].x &&
+                   cats[i].y == cat_fishing_spots[i].y)
+                {
+                    return CAT_HOLE_FRAME + i;      // staring at the fishing hole
+                }
+
                 int step = i != easton ? 0 : pose == EASTON_FLOP ? (frame_count() / 24) % 2 :
                            pose == EASTON_NIBBLE ? (frame_count() / 10) % 2 : 0;
                 return cat_base(i) + pose + step;
@@ -3383,7 +3391,8 @@ namespace sb
                         // Strolling (1 px a frame), or trotting to keep up / out of your way (2), or running (4).
                         bool runs = i == easton && easton_does == easton_job::GREET;
                         int far = follows ? bn::abs(cat.x - cell_x) + bn::abs(cat.y - cell_y) : 0;
-                        bool dash = far > 4 || runs || (cat.timer < 0 && bn::keypad::b_held());    // (you're running)
+                        bool dash = far > 4 || runs || (cat.timer < 0 && bn::keypad::b_held()) ||  // (you're running)
+                                    someone_on(cat.x, cat.y);       // (and it couldn't turn back: out from under them)
                         int speed = bn::min(dash ? 4 : follows || cat.timer < 0 ? 2 : 1, cat.move_left);
                         cat.move_left -= speed;
                         bn::fixed x = cat.sprite.x() + (cat.dir == DIR_LEFT ? -speed : cat.dir == DIR_RIGHT ? speed : 0);

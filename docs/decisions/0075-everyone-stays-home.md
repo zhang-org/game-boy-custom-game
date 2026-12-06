@@ -11,7 +11,7 @@ Adam, playing as Billy: the guides handed over the Ice Fishing ornament and Adam
 
 | You play as | What changes |
 |---|---|
-| Billy | Lillian fishes at the igloo and tells the King's story (map and Ice Fishing cutscene). Her house spot is empty and she doesn't pet or treat her cats. Pepper and Begonia sit right of the fishing hole, staring at it. You can pet them. |
+| Billy | Lillian fishes at the igloo and tells the King's story (map and Ice Fishing cutscene). Her house spot is empty and she doesn't pet or treat her cats. Pepper and Begonia sit up right of the fishing hole, side on, staring at it (`world_cats` frames 25-26). You can pet them. |
 | Bo | Cheng runs over with the Ma Long news, then runs on with his lap. Later he reminds you, then says his own line. |
 | Lillian | Pepper and Begonia follow you. A on Pepper asks "Give Pepper a treat?". |
 | Aiden | Easton follows you. A on the snowman dresses your snowman. |

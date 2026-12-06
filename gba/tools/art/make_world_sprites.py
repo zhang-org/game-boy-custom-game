@@ -29,7 +29,7 @@
                         gold for the things you can press A on, decision 0072; world_map.cpp shows
                         0, 1, 2, 1, 0 now and then, a little more often when you're near; map polish 5, decision 0031:
                         it replaced the bobbing badges over the doors)
-  world_cats.bmp      Lillian's cats, Pepper and Begonia, and Easton (16x16, 25 frames: 6, 6 and 13; see cats())
+  world_cats.bmp      Lillian's cats, Pepper and Begonia, and Easton (16x16, 27 frames: 6, 6, 13 and 2; see cats())
   world_markers.bmp   dev ROM map overlay markers (8x8, 6 frames; only snowberry_dev.gba shows them)
                         0 solid cell (red x), 1 doormat (green box), 2 townsfolk spot (pink ring),
                         3 guide spot (gold diamond), 4 hidden present spot (gold plus),
@@ -1199,6 +1199,14 @@ CAT_ART = {
     },
 }
 CAT_POSES = ("sit", "walk_a", "walk_b", "groom", "sleep", "purr")
+# Frames 25-26 (after Easton's, so nothing moved): Pepper and Begonia sitting up, side on, staring at the fishing hole
+# (decision 0075: there when you're Billy). Facing right, like the walk.
+CAT_ART["pepper"]["hole"] = [
+    "..........p..q..", "..........ppqq..", ".........pbbbeb.", ".........bbbwwn.", "........bbbbbb..", ".......ppbbbbb..",
+    "......pppbbbbb..", ".....ppppbbbbb..", "....pppbbbbbbb..", "....sbbbbbbbbb..", ".pp.sbbbbbbsbb..", "..ppsbbbbb.bbb.."]
+CAT_ART["begonia"]["hole"] = [
+    ".........b..b...", ".........bnbnb..", "........bpbplb..", "........bbbbebn.", "........pbbbbw..", ".......bpbbbw...",
+    "......bqqbpbb...", ".....pbqqbbbb...", "....bpbbpbbbb...", "....sbpbbpbbb...", ".p..bbbpbbbpb...", "..pbsbbpb.www..."]
 
 
 def cat_frame(name, pose):
@@ -1268,6 +1276,7 @@ def easton_frame(pose):
 def cats():
     frames = [cat_frame(name, pose) for name in ("pepper", "begonia") for pose in CAT_POSES]
     frames += [easton_frame(pose) for pose in EASTON_ART]
+    frames += [cat_frame(name, "hole") for name in ("pepper", "begonia")]
     save("world_cats", sheet(frames), 16)
 
 
