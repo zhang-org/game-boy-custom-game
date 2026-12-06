@@ -1510,9 +1510,9 @@ def cat_crouch(c, p, style, extras, what):
     torso_side(c, p, dy, arm=0)
     c.rect(7, 21 + dy, 2, 5, p.coat)
     draw_head(c, p, "side", style, extras, dy)
-    hy = {"pet0": 21, "pet1": 22, "treat": 24}[what]
+    hy = {"pet0": 22, "pet1": 24, "treat": 25}[what]
     c.rect(8, 23, 2, 3, p.arm_s)                  # the arm, out over the cat (or low, for the treat)
-    c.rect(9, hy + (what != "treat"), 4, 2, p.arm_s)
+    c.rect(9, hy + (what == "pet0"), 4, 2, p.arm_s)
     c.rect(13, hy, 3 if what != "treat" else 1, 2, p.skin)
     if what == "treat":
         c.rect(14, hy - 1, 2, 2, TREAT)

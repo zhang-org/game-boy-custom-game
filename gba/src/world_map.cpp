@@ -133,6 +133,11 @@ namespace sb
         constexpr int CHENG_RUN_FRAME = FRAME_COUNT;    // chr_cheng 12-17: jogging down, up, side, 2 strides each
         constexpr int AIDEN_BUILD_FRAME = FRAME_COUNT;  // chr_aiden 12-13: kneeling, patting his snowman (decision 0051)
         constexpr int ELLA_GROOM_FRAME = FRAME_COUNT;   // chr_ella 12-13: facing right, the brush arm out (decision 0051)
+        // Decision 0074 (make_characters.py PHOTO_KINDS, GAME_KINDS, CAT_KINDS):
+        constexpr int ADAM_PHOTO_FRAME = FRAME_COUNT;   // chr_adam 12-17: camera at his chest, aim, flash (facing you),
+                                                        // aim, flash (facing right), looking at the photo
+        constexpr int CHARLY_GAME_FRAME = FRAME_COUNT;  // chr_charly 12-15: playing on his handheld (2), a win, a wince
+        constexpr int LILLIAN_CAT_FRAME = FRAME_COUNT;  // chr_lillian 12-14: crouching, petting a cat (2), a treat
         constexpr int JOG_SPEED = 1;                    // pixels per frame: slower than you walk (2; running is 4),
                                                         // decision 0045 (it was 3, which Adam found far too fast)
         constexpr int JOG_STRIDE_FRAMES = 8;            // frames per jogging stride picture (2 strides a cell)
@@ -3746,6 +3751,388 @@ namespace sb
                       bouncer ? " bouncer Bo" : "");
             }
 
+            // --- the family's idles (decision 0074): at the big tree Adam takes photos and Charly plays on his handheld; at
+            // the Chen house Lillian pets her cats and gives Pepper treats. Only they themselves, on their own spot, in the
+            // walk loop. Anything else (a talk, a scene, a menu, a snowball, looking at you) puts it all away at once:
+            // family_stop(). It comes back after FAMILY_REST quiet frames.
+            constexpr int FAMILY_REST = 120;
+
+            struct family_idle
+            {
+                npc* who = nullptr;
+                int quiet = 0;          // frames on their spot with nothing going on
+                int t = 0;              // frames into what they're doing
+                int length = 0;         // ... and how long it takes
+                int turn = 0;           // how many times they've done it
+                int view = DIR_RIGHT;   // Adam: which way he takes the photo
+                int shown = -1;         // the idle frame they show (-1: none, they just stand)
+            };
+
+            family_idle photos, games;
+
+            for(npc* guide : guides)
+            {
+                if(guide)
+                {
+                    (guide->character == chr::ADAM ? photos : games).who = guide;
+                }
+            }
+
+            struct
+            {
+                npc* who = nullptr;     // Lillian at her own spot (not standing in for someone else, not you)
+                int quiet = 0;
+                int wait = 0;           // frames until she calls a cat
+                int turn = 0;           // 0, 2, ..: a treat for Pepper; 1: pets Begonia; 3: pets Pepper
+                int cat = -1;           // who she's called (-1: nobody)
+                int side = 1;           // the cat's side of her: -1 left, 1 right
+                int t = -1;             // frames since the cat got there (-1: it's on its way)
+                int patience = 0;       // frames she waits for it
+                int shown = -1;
+                bool heart = false;     // the `effect` sprite is her heart right now (only scenes use it otherwise)
+            }
+            cat_time;
+
+            if(cat_owner && cat_owner == npc_at_spot_of("Lillian"))
+            {
+                cat_time.who = cat_owner;
+            }
+
+            auto family_show = [&](npc& n, int& shown, int frame, bool flip) {
+                if(frame != shown || n.sprite.horizontal_flip() != flip)
+                {
+                    shown = frame;
+                    n.sprite.set_tiles(character_sprite(n.character).tiles_item(), frame);
+                    n.sprite.set_horizontal_flip(flip);
+                }
+            };
+
+            auto hide_heart = [&]() {
+                if(cat_time.heart)
+                {
+                    cat_time.heart = false;
+                    effect.set_visible(false);
+                }
+            };
+
+            // Lillian stands up and lets the cat go.
+            auto end_cat_time = [&]() {
+                hide_heart();
+
+                if(cat_time.shown >= 0)
+                {
+                    cat_time.shown = -1;
+                    cat_time.who->sprite.set_tiles(character_sprite(chr::LILLIAN).tiles_item(), FRAME_DOWN);
+                    cat_time.who->sprite.set_horizontal_flip(false);
+                    cat_time.who->sprite.set_position(world_x(cat_time.who->x), world_y(cat_time.who->y));
+                }
+
+                if(cat_time.cat >= 0)
+                {
+                    cat_state& cat = cats[cat_time.cat];
+                    cat.pose = CAT_SIT;
+                    cat.goal_x = -1;
+                    cat.timer = cat.timer < 0 ? cat.timer : 90;
+                    cat_time.cat = -1;
+                }
+
+                cat_time.wait = rand_range(300, 540);
+            };
+
+            // Puts the camera, the handheld and the treats away at once: everyone just stands there, facing down.
+            auto family_stop_one = [&](family_idle& f) {
+                f.quiet = 0;
+
+                if(f.shown >= 0)
+                {
+                    f.shown = -1;
+                    f.who->sprite.set_tiles(character_sprite(f.who->character).tiles_item(), FRAME_DOWN);
+                    f.who->sprite.set_horizontal_flip(false);
+                    SB_EV("family idle: ", character_name(f.who->character), " stops");
+                }
+            };
+
+            auto family_stop_cats = [&]() {
+                cat_time.quiet = 0;
+
+                if(cat_time.cat >= 0 || cat_time.shown >= 0)
+                {
+                    end_cat_time();
+                    SB_EV("family idle: Lillian stops");
+                }
+            };
+
+            auto family_stop = [&]() {
+                family_stop_one(photos);
+                family_stop_one(games);
+                family_stop_cats();
+            };
+
+            // Text boxes freeze the map: nobody may be frozen with a camera in their hands. (Every text box of this scene
+            // goes through here.)
+            auto message = [&](const bn::string_view& line1, const bn::string_view& line2 = "",
+                               const bn::string_view& line3 = "") {
+                family_stop();
+                sb::message(line1, line2, line3);
+            };
+
+            // May `n` (on their spot (x, y)) go on with their idle? Counts their quiet frames.
+            auto family_quiet = [&](const npc& n, int x, int y, int& quiet, bool may_start) {
+                if(! may_start || scripted || town_hold == &n || react.holds(&n) || n.x != x || n.y != y)
+                {
+                    return false;
+                }
+
+                quiet = bn::min(quiet + 1, FAMILY_REST);
+                return true;
+            };
+
+            auto photo_tick = [&](bool may_start) {
+                npc* n = photos.who;
+
+                if(! n)
+                {
+                    return;
+                }
+
+                if(! family_quiet(*n, world_guide_spots[0].x, world_guide_spots[0].y, photos.quiet, may_start))
+                {
+                    family_stop_one(photos);
+                    return;
+                }
+
+                if(photos.quiet < FAMILY_REST)
+                {
+                    return;
+                }
+
+                constexpr int AIM = 46, FLASH = 7, LOWER = 16, CHECK = 80, NOD = 9;
+
+                if(photos.shown < 0 || ++photos.t >= photos.length)
+                {
+                    if(photos.shown < 0)
+                    {
+                        SB_EV("family idle: Adam takes photos");
+                    }
+
+                    photos.t = 0;
+                    photos.length = rand_range(260, 400);   // (one photo, then the camera waits at his chest)
+                    ++photos.turn;
+
+                    // You walking by (close, and not behind him), or Cheng jogging past; else the tree.
+                    photos.view = world_guide_spots[0].x < world_tree_front.x ? DIR_RIGHT : DIR_LEFT;
+
+                    auto passing = [&](int x, int y) {
+                        int dx = x - n->x, dy = y - n->y;
+
+                        if(bn::abs(dx) > 6 || dy < 0 || dy > 4 || (dy == 0 && dx == 0))
+                        {
+                            return false;
+                        }
+
+                        photos.view = dy >= bn::abs(dx) ? DIR_DOWN : dx < 0 ? DIR_LEFT : DIR_RIGHT;
+                        return true;
+                    };
+
+                    if(photos.turn % 3 != 0 && ! passing(cell_x, cell_y) && jogger)
+                    {
+                        passing(jogger->x, jogger->y);
+                    }
+                }
+
+                int t = photos.t - 50;
+                int frame = 0;
+
+                if(t >= 0 && t < AIM + FLASH + LOWER)
+                {
+                    frame = (photos.view == DIR_DOWN ? 1 : 3) + (t >= AIM && t < AIM + FLASH ? 1 : 0);
+                }
+                else if(t >= 0 && (t -= AIM + FLASH + LOWER) < CHECK + NOD * 4)
+                {
+                    frame = t < CHECK || ((t - CHECK) / NOD) % 2 ? 5 : 0;       // a look at the photo, then two nods
+                }
+
+                family_show(*n, photos.shown, ADAM_PHOTO_FRAME + frame,
+                            photos.view == DIR_LEFT && (frame == 3 || frame == 4));
+            };
+
+            auto game_tick = [&](bool may_start) {
+                npc* n = games.who;
+
+                if(! n)
+                {
+                    return;
+                }
+
+                if(! family_quiet(*n, world_guide_spots[1].x, world_guide_spots[1].y, games.quiet, may_start))
+                {
+                    family_stop_one(games);
+                    return;
+                }
+
+                if(games.quiet < FAMILY_REST)
+                {
+                    return;
+                }
+
+                constexpr int OVER = 50;        // the end of a round: a fist in the air, or a wince
+
+                if(games.shown < 0 || ++games.t >= games.length)
+                {
+                    if(games.shown < 0)
+                    {
+                        SB_EV("family idle: Charly plays on his handheld");
+                    }
+
+                    games.t = 0;
+                    games.length = rand_range(260, 460) + OVER;
+                    games.turn = rand_range(0, 1);
+                }
+
+                // (the thumbs: quick presses with a pause now and then)
+                int beat = (games.t / 9) % 11;
+                int frame = games.t >= games.length - OVER ? 2 + games.turn : beat < 7 ? beat % 2 : beat == 9 ? 1 : 0;
+                family_show(*n, games.shown, CHARLY_GAME_FRAME + frame, false);
+            };
+
+            // Lillian calls a cat to the cell beside her: a treat for Pepper (she crouches and holds it out until Pepper's
+            // there, who eats it), or just petting (Begonia gets pats on the butt, her favourite).
+            auto cat_time_tick = [&](bool may_start) {
+                npc* n = cat_time.who;
+
+                if(! n)
+                {
+                    return;
+                }
+
+                if(! family_quiet(*n, world_npc_spots[n->spot].x, world_npc_spots[n->spot].y, cat_time.quiet, may_start))
+                {
+                    family_stop_cats();
+                    return;
+                }
+
+                if(cat_time.quiet < FAMILY_REST)
+                {
+                    return;
+                }
+
+                constexpr int EAT = 100, PET = 190, HEART = 45;
+
+                if(cat_time.cat < 0)
+                {
+                    if(--cat_time.wait > 0 || cats.size() < CAT_COUNT)
+                    {
+                        return;
+                    }
+
+                    int k = cat_time.turn % 4 == 1 ? 1 : 0;
+                    cat_state& cat = cats[k];
+                    int side = cat.sprite.x() < n->sprite.x() ? -1 : 1;     // (the side it's on already, if it's free)
+
+                    for(int tries = 0; tries < 2; ++tries, side = -side)
+                    {
+                        int x = n->x + side;
+
+                        if(cat.move_left == 0 && cat_can_walk(x, n->y, k) && ! player_on(x, n->y) && cat.goal_x < 0)
+                        {
+                            cat_time.cat = k;
+                            cat_time.side = side;
+                            cat_time.t = -1;
+                            cat_time.patience = 600;
+                            cat.pose = CAT_SIT;
+                            cat.timer = 1000;
+                            SB_EV("family idle: Lillian calls ", cat_names[k], cat_time.turn % 2 ? "" : " for a treat");
+                            break;
+                        }
+                    }
+
+                    if(cat_time.cat < 0)
+                    {
+                        cat_time.wait = 30;
+                        return;
+                    }
+                }
+
+                if(react.holds_animal(thing::CAT, cat_time.cat))
+                {
+                    family_stop_cats();     // (it's looking at you)
+                    return;
+                }
+
+                bool treat = cat_time.turn % 2 == 0;
+                cat_state& cat = cats[cat_time.cat];
+                int spot_x = n->x + cat_time.side;
+
+                if(cat.x != spot_x || cat.y != n->y)
+                {
+                    // On its way. You in between, or it had to hop out of your way: she gives up and tries again later.
+                    if(cat_time.t >= 0 || --cat_time.patience <= 0 || player_on(spot_x, n->y))
+                    {
+                        end_cat_time();
+                        return;
+                    }
+
+                    // (asked again twice a second if something was in its way: finding a path costs time)
+                    if(cat.move_left == 0 && cat.goal_x < 0 && cat_time.patience % 30 == 29)
+                    {
+                        cat.goal_x = spot_x;
+                        cat.goal_y = n->y;
+                    }
+                }
+                else if(cat.move_left == 0)
+                {
+                    if(++cat_time.t == 0)
+                    {
+                        SB_EV("family idle: ", cat_names[cat_time.cat], treat ? " gets a treat" : " gets petted");
+                    }
+
+                    cat.goal_x = -1;
+                    cat.timer = 1000;
+                }
+
+                int t = cat_time.t;
+                int eat = treat ? EAT : 0;
+
+                if(t >= eat + PET)
+                {
+                    ++cat_time.turn;
+                    end_cat_time();
+                    return;
+                }
+
+                if(t >= 0)
+                {
+                    // Eating: facing her, nibbling. Petted: eyes shut, purring (Pepper's head is on Lillian's side, and
+                    // so is Begonia's butt).
+                    cat.left = t < eat ? cat_time.side > 0 : cat_time.side < 0;
+                    cat.pose = t >= eat ? CAT_PURR : (t / 10) % 2 ? CAT_GROOM : CAT_WALK;
+
+                    if(t == eat + 30)
+                    {
+                        cat_time.heart = true;
+                        effect.set_tiles(bn::sprite_items::world_fx.tiles_item(), 1);
+                        effect.set_visible(true);
+                    }
+                    else if(t == eat + 30 + HEART)
+                    {
+                        hide_heart();
+                    }
+
+                    if(cat_time.heart)
+                    {
+                        effect.set_position(cat.sprite.x(), cat.sprite.y() - 14 - (t - eat - 30) / 4);
+                    }
+                }
+
+                if(t >= 0 || treat)
+                {
+                    int frame = t < eat ? 2 : ((t - eat) / 14) % 2;
+                    family_show(*n, cat_time.shown, LILLIAN_CAT_FRAME + frame, cat_time.side < 0);
+                    // (a lean towards the cat, so her hand is on it, and a pixel down, so she's drawn in front of it)
+                    n->sprite.set_position(world_x(n->x) + cat_time.side * (frame == 2 ? 2 : 4), world_y(n->y) + 1);
+                }
+            };
+
             // Everything in the living town, once a frame: in the walk loop (`may_start`), and in scenes (idle()), where
             // nobody starts a new step.
             auto living_tick = [&](bool may_start) {
@@ -3756,6 +4143,9 @@ namespace sb
                 builder_tick();
                 bounce_tick();
                 fishing_tick();
+                photo_tick(may_start);
+                game_tick(may_start);
+                cat_time_tick(may_start);
             };
 
             // --- the King of the Pond trophy (world_trophy, 32x16) hangs over the igloo's doorway once anyone has caught
@@ -6777,6 +7167,7 @@ namespace sb
 
             // A snowball hit someone: they turn round, say something, and sometimes throw one back.
             auto snowball_hit = [&](npc& n) {
+                family_stop();
                 face_guide(n, direction_towards(n.x, n.y, cell_x, cell_y));
                 const char* const* line = nullptr;
                 int pick = rand_range(0, 2);
@@ -8320,6 +8711,11 @@ namespace sb
                         queued_a = false;
                         a_target a = target_at(cell_x, cell_y, dir);     // (shared with the reactions)
 
+                        if(a.what != thing::NONE)
+                        {
+                            family_stop();      // (before anyone turns to you; a snowball in the air stops nobody)
+                        }
+
                         if(a.what == thing::DOORMAT)
                         {
                             sfx(bn::sound_items::sfx_door);
@@ -8503,6 +8899,7 @@ namespace sb
                     }
                     else if(bn::keypad::start_pressed())
                     {
+                        family_stop();      // (the menu freezes the map)
                         sfx(bn::sound_items::sfx_select);
                         info_place.clear();
                         info_game.clear();
