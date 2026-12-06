@@ -55,6 +55,7 @@
 #include "bn_optional.h"
 #include "bn_regular_bg_item.h"
 #include "bn_regular_bg_ptr.h"
+#include "bn_span.h"
 #include "bn_sprite_affine_mat_ptr.h"
 #include "bn_sprite_ptr.h"
 #include "bn_string.h"
@@ -2559,6 +2560,18 @@ namespace
         { "Platforms", PLATFORM_LABELS, "A reindeer gives you a free ride up!", 0 },
         { "Pause", PAUSE_LABELS, "A new place every 200 m!", sb::KEY_START },
     };
+    // Once the baby reindeer has joined (decision 0082; no spoiler before that).
+    constexpr sb::controls_page CONTROLS_PAGES_BABY[] = {
+        { "Bounce", BOUNCE_LABELS, "Fall once, and the baby catches you!", sb::KEY_DPAD },
+        CONTROLS_PAGES[1], CONTROLS_PAGES[2],
+    };
+
+    bn::span<const sb::controls_page> controls_pages()
+    {
+        return sb::progress::climb_baby_joined() ? bn::span<const sb::controls_page>(CONTROLS_PAGES_BABY) :
+                                                   bn::span<const sb::controls_page>(CONTROLS_PAGES);
+    }
+
     enum controls_page_index { PAGE_BOUNCE, PAGE_PLATFORMS, PAGE_PAUSE };
 
     // The Miyoo's screen shows a corner of the workshop: shelves and your character acting each page out.
@@ -2917,7 +2930,7 @@ void sb::climb_run()
 
         // How to play: the picture pages (and the next-ornament card) the first time, and in the pause menu.
         climb_controls controls(game);
-        bool quit = ! game_intro_pages(GAME_CLIMB, CONTROLS_PAGES, controls);
+        bool quit = ! game_intro_pages(GAME_CLIMB, controls_pages(), controls);
 #ifdef SBT_CLIMB_BOT
         int run = 0;
 #endif
@@ -2957,6 +2970,7 @@ void sb::climb_run()
                 if((in.start || bn::keypad::start_pressed()) && ! game.in_moment())
                 {
                     game.set_hud_visible(false);
+                    set_controls_pages(controls_pages(), &controls, GAME_CLIMB);     // (the baby may have just joined)
                     bool leave = game_pause();
                     game.set_hud_visible(true);
 
