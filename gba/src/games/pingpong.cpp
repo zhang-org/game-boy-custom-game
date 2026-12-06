@@ -190,7 +190,6 @@ namespace
     constexpr int POWER_FAST_FRAMES = 27;
     constexpr int PERFECT_FRAMES_BONUS = 4;     // a PERFECT shot is this many frames faster still
     constexpr int SMASH_DEPTH = -24;
-    constexpr int SMASH_AIM_X = 32;
     constexpr int SMASH_POWER = 50;             // CPU difficulty: base + up to CHARGE_POWER for a full meter
     constexpr int POWER_DRIVE_POWER = 36;
     constexpr int CHARGE_POWER = 20;
@@ -200,7 +199,6 @@ namespace
     // red box for a perfect serve (green = strong, gold = ok, the rest = weak). The target sits somewhere
     // new every serve. If the marker reaches the top, the serve is cancelled: press again.
     // Speed and zone sizes: see LEVELS.
-    constexpr bn::fixed TOSS_SPEED = 1.3;       // how fast the ball goes up when tossed (after you let go)
     constexpr int SERVE_TRACK = 58;             // the marker climbs this many pixels
     constexpr int SERVE_TOSS_HEIGHT = 30;       // the toss goes this high ...
     constexpr int SERVE_PADDLE_HEIGHT = 4;      // ... and falls back to paddle height exactly when the marker is in the red box
@@ -1096,7 +1094,7 @@ namespace
                                     // the screen-left, its own right hand), -1 left (a backhand). Its wind-up shows it.
         int cpu_reaction = 0;
         bool cpu_reading = false;
-        int cpu_tired = 0;          // off-balance steps this rally (see TIRED_MAX)   // drifting towards the side your smash wind-up shows
+        int cpu_tired = 0;          // off-balance steps this rally (see TIRED_MAX)
         bn::fixed cpu_boost = 1;    // diving for a PERFECT serve or a wide smash: it runs this much faster until it hits
 
         // ---- training with the ball robot (no opponent, no crowd, the basement)
@@ -1776,20 +1774,6 @@ namespace
         int aim_input() const
         {
             return keys::left_held() ? -1 : keys::right_held() ? 1 : 0;
-        }
-
-        // Which tap shot the buttons ask for: the most recently tapped of A and B.
-        int chosen_button() const
-        {
-            bool a = a_age <= SHOT_BUFFER_FRAMES;
-            bool b = b_age <= SHOT_BUFFER_FRAMES;
-
-            if(a && b)
-            {
-                return a_age <= b_age ? 1 : 2;
-            }
-
-            return a ? 1 : b ? 2 : 0;
         }
 
         void stop_charging()
