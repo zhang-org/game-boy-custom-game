@@ -1028,6 +1028,7 @@ namespace
         // ---- match
         int opponent = 0;           // a family member (sb::chr); unused while `malong`
         bool malong = false;        // playing Ma Long (decision 0040)
+        bool cpu_paddle_given = false;  // Ma Long has just handed you his golden paddle: his hand is empty
         bn::sprite_ptr sparkle = bn::sprite_items::pingpong_gsparkle.create_sprite(0, 0, 0);  // the golden paddle's twinkle
         shot_kind cpu_last_kind = SHOT_CPU_NORMAL;  // its last shot this rally (Ma Long: was it a lob?)
         int shot_in = 0;            // dev ROM: a screenshot this many frames from now (SB_SHOT shot_name)
@@ -1280,6 +1281,8 @@ namespace
             cpu->sprite.set_z_order(0);
             cpu->paddle.set_z_order(-2);
             cpu->paddle_side = -1;
+            cpu->set_golden(malong);            // Ma Long plays with his golden paddle (v0.6.1), shine and all
+            cpu_paddle_given = false;
             int spot = 0;
 
             // (Built for training too, so they're there if the menu shows the hall: set_room hides them.)
@@ -3578,7 +3581,7 @@ namespace
             draw_twinkle();
             cpu->draw(cpu_moving);
             cpu->sprite.set_visible(! in_basement);
-            cpu->paddle.set_visible(! in_basement);
+            cpu->paddle.set_visible(! in_basement && ! cpu_paddle_given);
 
             if(in_basement)
             {
@@ -3924,7 +3927,7 @@ namespace
             if(cpu)
             {
                 cpu->sprite.set_visible(show);
-                cpu->paddle.set_visible(show);
+                cpu->paddle.set_visible(show && ! cpu_paddle_given);
             }
 
             sparkle.set_visible(false);         // (draw_twinkle() brings it back)
@@ -3990,6 +3993,8 @@ namespace
             cpu->cheering = false;
             show_message("Ma Long: Take my GOLDEN PADDLE!", sb::text_color::WHITE, 1000);
             bn::fixed from_x = cpu->x, from_y = cpu->center_y() - 14;
+            cpu_paddle_given = true;            // (the prize below is his own paddle, leaving his hand)
+            cpu->paddle.set_visible(false);
             bn::sprite_ptr prize = bn::sprite_items::pingpong_gpaddle.create_sprite(from_x, from_y, 0);
             prize.set_double_size_mode(bn::sprite_double_size_mode::ENABLED);
             prize.set_bg_priority(1);

@@ -52,3 +52,11 @@ Date: 2026-12-06 · Status: accepted (Adam, v0.6 playtest, round 9) · **Replace
 ## Changing it
 
 Menu spacing: `MENU_*` constants above `choose_settings()`. Arena art: `make_pingpong_arena.py` (keep `FLASH_AREA`, `TALLY_POS` and the stands' `STEP_TOPS` in sync with `ARENA_*` in `pingpong.cpp`). A longer name: widen the plaque and bar together with `NAME_BOARD_WIDTH` (the dev check says by how much).
+
+## v0.6.1 fixes
+
+Adam, after playtesting round 9: "Ma Long's paddle should be golden too, and search up what he looks like to refine his character model."
+
+- **His paddle is golden.** In every match against him, his paddle is `pingpong_gpaddle` with the same shine sweep as yours (`cpu->set_golden(malong)` in `make_people()`). It uses the shared small-sprite palette like the normal paddle: no new sprite or palette. In the celebration he holds it up while cheering, and when he says "Take my GOLDEN PADDLE!" his own paddle disappears from his hand (`cpu_paddle_given`) as the prize leaves it, so there's only ever one golden paddle on screen. No gameplay or AI change.
+- **He looks more like the real Ma Long** (`make_pingpong_malong.py`, all 12 frames). Replaces 0040's look: a short black crop with the top brushed up into a small quiff (one row taller than the family's hair), the forehead showing, short sides with the ears visible; a round, full face with straight dark brows and narrow, calm eyes and a small nose; the red national-team-style shirt now has a **yellow collar and yellow sleeve trim** (our own design: no flag, emblem or sponsor). Black shorts and white shoes as before. Still the **one gold medal** in the centre of his chest. The yellow trim takes the blush's palette entry, so he's still 15 colours.
+- Web searches only gave his height (175 cm) and weight (72 kg), a solid, stocky build that the broad-shouldered sheet already has. The hair, face and kit details come from general knowledge of his look.

@@ -4,9 +4,11 @@
 
   pingpong_malong    16x384: MA LONG, the table tennis legend, as a 16x32 character sheet in the same frame order
                      as the family (sb_characters.h: down x3, up x3, side x3, sit, side sit, cheer). Our own pixel
-                     art, an affectionate homage: short black hair, an athletic build, a red table-tennis shirt
-                     with a white collar, black shorts, white shoes, and one gold medal on navy ribbons in the
-                     centre of his chest. No logos, flags or brand marks. Own 16-colour palette (he takes the opponent's slot).
+                     art, an affectionate homage: a short black crop brushed up into a small quiff, ears showing,
+                     a round face with straight brows and narrow eyes, a stocky athletic build, a red
+                     national-team-style shirt with yellow trim, black shorts, white shoes, and one gold medal
+                     on navy ribbons in the centre of his chest. No logos, flags or brand marks. In a match he
+                     holds the golden paddle (pingpong_gpaddle) until he gives it to you (v0.6.1). Own 16-colour palette (he takes the opponent's slot).
   pingpong_gpaddle   16x16, 15 frames: the GOLDEN PADDLE. Frames 0-4 are the normal paddle's poses (see
                      make_pingpong.py: rest, swing, follow-through, wind-up, rising) in gold with a bright rim;
                      frames 5-9 and 10-14 are the same poses with a white shine sweeping across the blade.
@@ -40,7 +42,7 @@ GOLD_S = rgb("#c08820")
 RIBBON = rgb("#3048a0")
 SHORTS = rgb("#303040")
 SHOE_S = rgb("#c8d0e0")
-BLUSH = rgb("#f09898")
+TRIM = rgb("#f8e050")       # the shirt's yellow trim (v0.6.1: replaces the blush, 15 colours max)
 
 
 def outline(c):
@@ -60,67 +62,76 @@ def outline(c):
 
 
 # ---------------------------------------------------------------- head
+# v0.6.1 (Adam: "search up what he looks like"): a short black crop, the top brushed UP and over to one side in a
+# little quiff with the forehead showing, the sides cut short over visible ears; a round, full face; straight
+# dark brows over calm, narrow eyes; a small, quiet smile.
+HAIR_FRONT = [".......hLh......",
+              ".....hhLLhh.....",
+              "...hhhhhLLhhh...",
+              "..hhhhhhhhLhhh..",
+              "..hhhhhhhhhhhh..",
+              "..hhh.....hhhh..",
+              "..h..........h.."]
+HAIR_BACK = [".......hLh......",
+             ".....hhLLhh.....",
+             "...hhhhhhhhhh...",
+             "..hhhhhhhhhhhh..",
+             "..hhhhhhhhhhhh..",
+             "..hhhhhhhhhhhh..",
+             "..hhhhhhhhhhhh..",
+             "..hhhhhhhhhhhh..",
+             "...hhhhhhhhhh..."]
+HAIR_SIDE = [".......hLh......",
+             ".....hhhLLh.....",
+             "...hhhhhhhLhh...",
+             "..hhhhhhhhhhhh..",
+             "..hhhhhhhhhhhh..",
+             "..hhhhhhh.......",
+             "..hhhhh.........",
+             "...hhh..........",
+             "....h..........."]
+HAIR_TOP = 6        # one row higher than the family: the quiff stands up
+
+
+def face_shape(c, dy, x0=3, w=10):
+    c.rect(x0 + 1, 8 + dy, w - 2, 1, SKIN)
+    c.rect(x0, 9 + dy, w, 9, SKIN)
+    c.rect(x0 + 1, 18 + dy, w - 2, 1, SKIN)     # a round, full jaw
+
+
 def head_front(c, dy=0, mouth=False):
-    c.rect(4, 8 + dy, 8, 1, SKIN)
-    c.rect(3, 9 + dy, 10, 9, SKIN)
-    c.rect(4, 18 + dy, 8, 1, SKIN)
-    c.rect(3, 16 + dy, 1, 2, SKIN_S)
+    face_shape(c, dy)
+    c.rect(2, 14 + dy, 1, 2, SKIN_S)            # ears, the sides cut short above them
+    c.rect(13, 14 + dy, 1, 2, SKIN_S)
+    c.set(3, 17 + dy, SKIN_S)                   # cheek shade
     c.rect(12, 16 + dy, 1, 2, SKIN_S)
-    # A short, neat crew cut: high hairline, a little lift at the front, short at the sides.
-    c.ascii(0, 7 + dy, ["....hLhhLhhh....",
-                        "...hhhhhhhhhh...",
-                        "..hhhhLhhhhhhh..",
-                        "..hhhhhhhhhhhh..",
-                        "..hhhhhhhhhhhh..",
-                        "..h..........h..",
-                        "..h..........h.."], {"h": HAIR, "L": HAIR_L})
-    # Focused eyebrows and eyes.
-    c.rect(5, 13 + dy, 2, 1, HAIR)
-    c.rect(9, 13 + dy, 2, 1, HAIR)
-    for x in (5, 10):
-        c.set(x, 14 + dy, OUTLINE)
-        c.set(x, 15 + dy, OUTLINE)
-    c.set(4, 16 + dy, BLUSH)
-    c.set(11, 16 + dy, BLUSH)
+    c.ascii(0, HAIR_TOP + dy, HAIR_FRONT, {"h": HAIR, "L": HAIR_L})
+    # Straight, dark brows and narrow eyes.
+    c.rect(4, 13 + dy, 3, 1, HAIR)
+    c.rect(9, 13 + dy, 3, 1, HAIR)
+    c.rect(5, 15 + dy, 2, 1, OUTLINE)
+    c.rect(9, 15 + dy, 2, 1, OUTLINE)
+    c.set(8, 16 + dy, SKIN_S)                   # nose
     if mouth:
         c.rect(6, 17 + dy, 4, 1, OUTLINE)       # a big grin
     else:
-        c.rect(7, 17 + dy, 2, 1, SKIN_S)        # a calm smile
+        c.rect(7, 17 + dy, 2, 1, SKIN_S)        # a small, quiet smile
 
 
 def head_back(c, dy=0):
-    c.rect(4, 8 + dy, 8, 1, SKIN)
-    c.rect(3, 9 + dy, 10, 9, SKIN)
-    c.rect(4, 18 + dy, 8, 1, SKIN)
-    c.ascii(0, 7 + dy, ["....hLhhLhhh....",
-                        "...hhhhhhhhhh...",
-                        "..hhhhLhhhhhhh..",
-                        "..hhhhhhhhhhhh..",
-                        "..hhhhhhhhhhhh..",
-                        "..hhhhhhhhhhhh..",
-                        "..hhhhhhhhhhhh..",
-                        "..hhhhhhhhhhhh..",
-                        "...hhhhhhhhhh..."], {"h": HAIR, "L": HAIR_L})
+    face_shape(c, dy)
+    c.rect(2, 14 + dy, 1, 2, SKIN_S)
+    c.rect(13, 14 + dy, 1, 2, SKIN_S)
+    c.ascii(0, HAIR_TOP + dy, HAIR_BACK, {"h": HAIR, "L": HAIR_L})
 
 
 def head_side(c, dy=0):
-    c.rect(5, 8 + dy, 7, 1, SKIN)
-    c.rect(4, 9 + dy, 9, 9, SKIN)
-    c.rect(5, 18 + dy, 7, 1, SKIN)
+    face_shape(c, dy, 4, 9)
     c.set(13, 15 + dy, SKIN)                    # nose
-    c.ascii(0, 7 + dy, ["...hLhhLhh......",
-                        "..hhhhhhhhhh....",
-                        "..hhhhLhhhhhhh..",
-                        "..hhhhhhhhhhhh..",
-                        "..hhhhhhhh......",
-                        "..hhhhhh........",
-                        "..hhhhhh........",
-                        "...hhhh.........",
-                        "....hh.........."], {"h": HAIR, "L": HAIR_L})
-    c.rect(9, 13 + dy, 3, 1, HAIR)              # eyebrow
-    c.set(10, 14 + dy, OUTLINE)
-    c.set(10, 15 + dy, OUTLINE)
-    c.set(11, 16 + dy, BLUSH)
+    c.ascii(0, HAIR_TOP + dy, HAIR_SIDE, {"h": HAIR, "L": HAIR_L})
+    c.rect(6, 13 + dy, 1, 3, SKIN_S)            # the ear, below the short-cut side
+    c.rect(9, 13 + dy, 3, 1, HAIR)              # brow
+    c.rect(10, 15 + dy, 2, 1, OUTLINE)          # a narrow eye
     c.set(11, 17 + dy, SKIN_S)
 
 
@@ -141,13 +152,15 @@ def medal_front(c, dy=0):
 
 
 def torso_front(c, dy=0, arms=True, arm_swing=0):
-    # Broad shoulders (short red sleeves) and a red shirt with a white collar.
+    # Broad shoulders (short red sleeves) and a red shirt with a yellow collar and sleeve trim.
     c.rect(4, 19 + dy, 8, 6, RED)
     c.rect(3, 19 + dy, 1, 3, RED)               # sleeves
     c.rect(12, 19 + dy, 1, 3, RED_S)
     c.rect(10, 20 + dy, 2, 5, RED_S)
-    c.rect(6, 19 + dy, 4, 1, WHITE)             # the collar ...
+    c.rect(5, 19 + dy, 6, 1, TRIM)              # a yellow collar ...
     c.rect(7, 19 + dy, 2, 1, SKIN)              # ... open at the neck
+    c.set(3, 21 + dy, TRIM)                     # yellow trim at the sleeve ends
+    c.set(12, 21 + dy, TRIM)
     c.rect(4, 24 + dy, 8, 1, RED_S)
     medal_front(c, dy)
     if arms:
@@ -162,7 +175,10 @@ def torso_back(c, dy=0, arm_swing=0):
     c.rect(3, 19 + dy, 1, 3, RED_S)
     c.rect(12, 19 + dy, 1, 3, RED)
     c.rect(4, 20 + dy, 2, 5, RED_S)
-    c.rect(6, 19 + dy, 4, 1, RIBBON)            # the ribbons round the back of his neck
+    c.rect(5, 19 + dy, 6, 1, TRIM)              # the yellow collar ...
+    c.rect(6, 19 + dy, 4, 1, RIBBON)            # ... under the ribbons round the back of his neck
+    c.set(3, 21 + dy, TRIM)
+    c.set(12, 21 + dy, TRIM)
     c.rect(4, 24 + dy, 8, 1, RED_S)
     for side, x in ((-1, 2), (1, 13)):
         off = max(0, arm_swing * side)
@@ -173,14 +189,15 @@ def torso_back(c, dy=0, arm_swing=0):
 def torso_side(c, dy=0, arm=0):
     c.rect(5, 19 + dy, 6, 6, RED)
     c.rect(5, 24 + dy, 6, 1, RED_S)
-    c.rect(9, 19 + dy, 2, 1, WHITE)             # collar
+    c.rect(8, 19 + dy, 3, 1, TRIM)              # collar
     c.set(10, 20 + dy, RIBBON)                  # ribbon and a medal at his chest
     c.rect(10, 21 + dy, 2, 2, GOLD)
     c.set(10, 21 + dy, GOLD_L)
     c.set(11, 22 + dy, GOLD_S)
     if arm == 0:
-        c.rect(7, 20 + dy, 2, 2, RED_S)         # sleeve
-        c.rect(7, 22 + dy, 2, 2, SKIN_S)
+        c.rect(7, 20 + dy, 2, 2, RED_S)         # sleeve, trimmed yellow
+        c.rect(7, 22 + dy, 2, 1, TRIM)
+        c.rect(7, 23 + dy, 2, 1, SKIN_S)
         c.rect(7, 24 + dy, 2, 1, SKIN)
     elif arm == 1:
         c.rect(7, 20 + dy, 2, 2, RED_S)
