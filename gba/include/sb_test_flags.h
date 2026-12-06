@@ -57,9 +57,13 @@
 //   SBT_SLED_WIPEOUT=0..3         one heart left and a boulder straight ahead: the wipeout scene
 //   SBT_SLED_OBSTACLES            every obstacle look in rows beside the way down
 //   SBT_SLED_NO_LAUNCH            the old jumps that landed on the log
-//   SBT_SLED_REBASE=<px>          Endless moves distances back this often (default 16384), to test the rebase
+//   SBT_SLED_REBASE=<px>          Endless moves distances back this often (default 16320), to test the rebase
 //   SBT_SLED_SKIS                 the skis are always unlocked (decision 0067)
-//   SBT_SLED_CALM                 ski Endless with no teacher, sections calm / open / calm ... (decision 0067)
+//   SBT_SLED_CALM                 ski Endless with no teacher, one friend's visit after another (decision 0069)
+//   SBT_SLED_TOGETHER=0..3        every Together! trick: match, high five, switch sides, mirror (decision 0069)
+//   SBT_SLED_SETUP=0..3           every visit's ramps: side by side, one big, follow, three small (decision 0069)
+//   SBT_SLED_SEED=<n>             every run is hill n
+//   SBT_SLED_WIPE_SEED=<runs>     that many ski wipeouts in a row, checks the helper's way (decision 0069)
 // CLIMB (Star Climb)
 //   SBT_CLIMB_BOT=1|2|3           a bot climbs (weak / average / strong), climb after climb, and logs each
 //   SBT_CLIMB_START=<metres>      start the climb that high

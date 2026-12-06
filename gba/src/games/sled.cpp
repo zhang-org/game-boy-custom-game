@@ -80,7 +80,7 @@
 //   ramps at x 0, for a skier who isn't steered). SBT_SLED_TOGETHER=0..3 (match, five, switch, mirror) and
 //   SBT_SLED_SETUP=0..3 (side, big, follow, triple) pick the trick and the ramps. A visit logs "EV sled visit earned",
 //   "... laid <setup> <trick>", "... <name> skis in", "... jumps <n>", "... pair <trick> <setup>", "EV sled together <n>",
-//   "... <name> gone ... together|missed", "SHOT sled_visit" (every 12 frames, every frame of the trick),
+//   "... <name> gone ... together|missed", "SHOT sled_visit" (SBT_SLED_CALM only: every 12 frames, every frame of the trick),
 //   "sled_visit_points" and "sled_gates_now".
 //   SBT_SLED_SEED=<n>: every run is hill <n>.
 //   SBT_SLED_WIPE_SEED=<runs> (decision 0069): that many ski wipeouts in a row, each somewhere else (the same ones every
@@ -421,7 +421,7 @@ namespace
 
     // Who skis with you: Cherry (decision 0065). When you are Cherry, her three Sled pushers (family_pushers(),
     // decision 0063) instead (decision 0067): all three lead her off at the start, and they take turns in this order
-    // at the calm stretches and at a wipeout.
+    // at a friend's visits and at a wipeout.
     constexpr int CHERRY_SKI_BUDDIES[] = { sb::chr::CHARLY, sb::chr::BILLY, sb::chr::BO };
     constexpr int CHERRY_SKI_BUDDY_COUNT = 3;
 
@@ -1254,10 +1254,7 @@ namespace
                 t.sprite.set_visible(false);
             }
 
-            for(puff& p : _puffs)
-            {
-                p.sprite.set_visible(false);
-            }
+            _puffs.clear();             // (their sprites: show_scene() makes the pool again)
 
             for(spark& s : _sparks)
             {
@@ -1306,10 +1303,7 @@ namespace
                 t.sprite.set_visible(t.active);
             }
 
-            for(puff& p : _puffs)
-            {
-                p.sprite.set_visible(p.active);
-            }
+            make_puffs();
 
             if(_pushers_hidden && _push_t < PUSH_FRAMES)
             {
@@ -1629,7 +1623,7 @@ namespace
         int _shown_visit = -1;
 
         // Skiing (Endless, decisions 0065 and 0067): the player rides their ski sheet (no sled); Cherry (Charly, Billy
-        // and Bo for Cherry) leads at the start, skis beside you in the calm stretches and helps you up at a wipeout.
+        // and Bo for Cherry) leads at the start, skis beside you at the visits and helps you up at a wipeout.
         enum buddy_phase
         {
             BUDDY_NONE, BUDDY_WAIT, BUDDY_LEAD, BUDDY_LEAVE,    // the start (the teachers)
@@ -2396,7 +2390,9 @@ namespace
 
         void popup(const bn::string_view& text, sb::text_color color)
         {
-            _popup.set(0, -24, text, color, sb::align::CENTER);    // just below the sled (it rides at SLED_DRAW_Y)
+            // Just below the sled (it rides at SLED_DRAW_Y); while you follow a friend down the hill, below them too
+            int y = visiting() && _visit.setup == SETUP_FOLLOW ? 28 : -24;
+            _popup.set(0, y, text, color, sb::align::CENTER);
             _popup_timer = 50;
         }
 
@@ -4293,7 +4289,7 @@ namespace
 
             ski_buddy& b = _buddies[0];
             ++_buddy_t;
-#ifdef SB_DEV
+#ifdef SBT_SLED_CALM
             if(_buddy_t % 12 == 0 || _pair)
             {
                 SB_SHOT("sled_visit");
@@ -7245,7 +7241,7 @@ void sb::sled_run()
         g_mode_choice = SBT_SLED_MISS + 0 >= LEVEL_COUNT ? MODE_ENDLESS : MODE_DOWNHILL;
         g_level_choice = bn::clamp(SBT_SLED_MISS + 0, 0, LEVEL_COUNT - 1);
     #elif defined(SBT_SLED_CALM)
-        g_mode_choice = MODE_ENDLESS;   // ski Endless, straight into a calm stretch (decision 0067)
+        g_mode_choice = MODE_ENDLESS;   // ski Endless, straight into a friend's visit (decision 0069)
         g_level_choice = 0;
     #else
         g_mode_choice = MODE_DOWNHILL;
