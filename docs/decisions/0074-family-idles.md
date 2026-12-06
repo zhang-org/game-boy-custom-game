@@ -18,7 +18,7 @@ Date: 2026-12-06 · Status: accepted (Adam asked for Charly's and Lillian's; a p
 ## How it works
 - `photo_tick()`, `game_tick()` and `cat_time_tick()` in `gba/src/world_map.cpp` run only in the walk loop (`living_tick(true)`). In scenes `living_tick(false)` stops them.
 - Text boxes freeze the map, so the map's `message()` is a local wrapper that calls `family_stop()` first. **A new scene that turns Adam, Charly or Lillian in the walk loop should call `family_stop()` before it turns them.**
-- The art is extra frames on their own sheets (`make_characters.py` `PHOTO_KINDS`, `GAME_KINDS`, `CAT_KINDS`; the Santa hat copies have them too), in colours each of them already had. The flash and the treat are part of the frames. The heart borrows the `effect` sprite that otherwise only scenes use. So: no new sprite, palette or sort layer.
+- The art is extra frames on their own sheets (`make_characters.py` `PHOTO_KINDS`, `GAME_KINDS`, `CAT_KINDS`; the Santa hat copies have them too), in colours each of them already had. The flash and the treat are part of the frames. The heart is Easton's ([0073](0073-easton.md): the spare `effect` sprite, lent), and is skipped while something else has it. So: no new sprite, palette or sort layer.
 - Lillian crouches 1 px lower than she stands, so she's drawn in front of the cat and her hand shows.
 
 ## Testing

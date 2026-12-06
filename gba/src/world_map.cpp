@@ -3789,7 +3789,7 @@ namespace sb
                 int t = -1;             // frames since the cat got there (-1: it's on its way)
                 int patience = 0;       // frames she waits for it
                 int shown = -1;
-                bool heart = false;     // the `effect` sprite is her heart right now (only scenes use it otherwise)
+                bool heart = false;     // the heart (start_heart()) is hers right now, not Easton's
             }
             cat_time;
 
@@ -3811,7 +3811,7 @@ namespace sb
                 if(cat_time.heart)
                 {
                     cat_time.heart = false;
-                    effect.set_visible(false);
+                    end_heart();
                 }
             };
 
@@ -4016,11 +4016,11 @@ namespace sb
                     return;
                 }
 
-                constexpr int EAT = 100, PET = 190, HEART = 45;
+                constexpr int EAT = 100, PET = 190;
 
                 if(cat_time.cat < 0)
                 {
-                    if(--cat_time.wait > 0 || cats.size() < CAT_COUNT)
+                    if(--cat_time.wait > 0 || cats.size() - (easton >= 0 ? 1 : 0) < LILLIANS_CATS)
                     {
                         return;
                     }
@@ -4107,20 +4107,14 @@ namespace sb
                     cat.left = t < eat ? cat_time.side > 0 : cat_time.side < 0;
                     cat.pose = t >= eat ? CAT_PURR : (t / 10) % 2 ? CAT_GROOM : CAT_WALK;
 
-                    if(t == eat + 30)
+                    if(t == eat + 30 && heart_age < 0)
                     {
-                        cat_time.heart = true;
-                        effect.set_tiles(bn::sprite_items::world_fx.tiles_item(), 1);
-                        effect.set_visible(true);
+                        start_heart(cat, 14);       // (none if something else has the sprite)
+                        cat_time.heart = heart_age >= 0;
                     }
-                    else if(t == eat + 30 + HEART)
+                    else if(heart_age < 0)
                     {
-                        hide_heart();
-                    }
-
-                    if(cat_time.heart)
-                    {
-                        effect.set_position(cat.sprite.x(), cat.sprite.y() - 14 - (t - eat - 30) / 4);
+                        cat_time.heart = false;     // (it floated away)
                     }
                 }
 
