@@ -269,45 +269,29 @@ namespace
         { "Hard",   1.3,  8,    28,    72,  24,   102, 16,  46,    34,    44,   45,   24,    6,    1,    1.05, 1,   5,  10,  85,  20,    60, 40,    90,  50,  10,  1.5, 0, 85, 4,  22 },
     };
 
-    // ---- MA LONG, the secret opponent (decision 0040). Your side (smash meter, PERFECT window, serve bar) is the
-    // same as on Hard; his side is faster in every way. How he picks his shots is in malong_plan() (it replaces
-    // the levels' attack / normal / floater choice):
-    //   * Comfortable (an easy ball of yours): he smashes it, MALONG_SMASH_PERCENT of the time (attack_frames,
-    //     fast but not perfect, to the side away from you), or plays a fast drive. MALONG_SPIN_PERCENT of them
-    //     carry sidespin: the ball curves and kicks sideways when it bounces.
-    //   * Under pressure (your shot's difficulty, as for the others: power + how far he runs): from
-    //     weak_from - weak_chance_range his chance of having to LOB grows to 100 % at weak_from; from miss_from he
-    //     misses. His lob is a slow, high floater: smash it!
-    //   * Your smash of his lob: he's stranded, MALONG_LOB_PUNISH % of the time it's a winner (a PERFECT one
-    //     MALONG_LOB_PUNISH_PERFECT %); otherwise he scrambles another lob back.
-    //   * Now and then an unforced error (MALONG_ERROR_PERCENT): fast, not perfect.
-    //   * Your plain return (you didn't charge): MALONG_KILL_PERCENT of them he kills (see below). Just walking to
-    //     the ball never beats him: you have to charge.
-    // Tuned with the PINGPONG_AUTOPILOT bots (decision 0040 has the numbers).
+    // ---- MA LONG, the secret opponent (decision 0040). Decision 0053: he hits the ball exactly the way the Hard CPU
+    // does (the same shots, flight times, placement, spin serves and choices, the same way of returning your smashes),
+    // but he LOBS LESS: he only has to float a slow, high ball back when your shot is much harder than Hard needs, and
+    // a PERFECT or strong serve of yours comes back as a floater less often. Your side is the same as on Hard. (His
+    // own smash-heavy shot choice, topspin dip, sidespin and "kill" (decisions 0040, 0050) were too fast and too hard
+    // for a person to react to, whatever the numbers.)
+    //   Differences from Hard's row: weak_from 88 (72) and range 16 (24): no floater below 72, always one from 88;
+    //   perfect / strong serve floater 50 % / 5 % (85 / 20); PERFECT serve returned as a lob 25 % (50).
+    //   Your PERFECT smash (decision 0054): he gets a wide one back 80 % of the time (Hard 60), one close to him always
+    //   (like Hard), and only MALONG_PERFECT_RETURN_FLOATER % of those as a floater (Hard: always); the rest come back
+    //   as his normal shot. The wide ones he can't get back, and smashing his floaters, are how you beat him.
     constexpr cpu_level MALONG_LEVEL =
         //  name      speed react attack weak range miss tell normal attack serve spin% | charge front back  bar   perf str ok | float strong | ret close | perfect serve: back lob attack | dash
-        { "Ma Long", 1.6,  6,   0,     170, 65,   185, 12,  30,    20,    38,   50,   24,    6,    1,    1.05, 1,   5,  10,  60,  20,    0,  0,     95,  40,  20,  1.6, 0, 80, 4,  22 };
-    constexpr int MALONG_SMASH_PERCENT = 70;    // a comfortable ball: a smash (else a fast drive) ...
-    constexpr int MALONG_AIM_MIN = 20;          // ... aimed this far ...
-    constexpr int MALONG_AIM_MAX = 38;          // ... to this far out, on the side away from you, ...
-    constexpr int MALONG_SMASH_DEPTH_MIN = 26;  // ... and deep: it lands this far ...
-    constexpr int MALONG_SMASH_DEPTH_MAX = 33;  // ... to this far from the net (the end of the table is at 36)
-    constexpr int MALONG_SPIN_PERCENT = 40;     // smashes and drives with sidespin ...
-    constexpr bn::fixed MALONG_SPIN = 0.028;    // ... this much sideways push per frame (a PERFECT spin serve: 0.03)
-    constexpr bn::fixed MALONG_SMASH_DIP = 0.2; // topspin: extra pull down while his smash flies (gone at its bounce),
-    constexpr bn::fixed MALONG_DRIVE_DIP = 0.1; // so it can be fast and still clear the net (a plain ball would arc)
-    constexpr int MALONG_ERROR_PERCENT = 2;     // an easy ball still goes in the net or long now and then
-    constexpr int MALONG_LOB_PUNISH = 60;       // your smash of his lob wins the point this often ...
-    constexpr int MALONG_LOB_PUNISH_PERFECT = 85;   // ... a PERFECT one this often
-    constexpr int MALONG_PERFECT_SERVE_LOB = 25;    // a PERFECT serve of yours: he has to lob it this often
-    // A plain return of yours (the automatic swing: you didn't charge) is an easy ball for him, and half the time he
-    // KILLS it: a short, sharp-angled smash to the far edge away from you, with sidespin that kicks it further out off
-    // the bounce. Without it, a player who only walks to the ball and never presses a button beat him (decision 0040).
-    constexpr int MALONG_KILL_PERCENT = 50;
-    constexpr int MALONG_KILL_FRAMES = 18;      // flight time (his normal smash: attack_frames, 20) ...
-    constexpr int MALONG_KILL_AIM = 40;         // ... this far out (the table's edge is at 44) ...
-    constexpr int MALONG_KILL_DEPTH = 16;       // ... landing this far from the net (short, so it angles away) ...
-    constexpr bn::fixed MALONG_KILL_SPIN = 0.04;// ... with this much sidespin, outwards
+        { "Ma Long", 1.3,  8,   28,    88,  16,   102, 16,  46,    34,    44,   45,   24,    6,    1,    1.05, 1,   5,  10,  50,  5,     80, 20,    90,  25,  10,  1.5, 0, 85, 4,  22 };
+    constexpr int MALONG_PERFECT_RETURN_FLOATER = 30;   // his return of your PERFECT smash: a floater this often
+    // Decision 0055: your weaker power shots (not much charge, not PERFECT: difficulty below MALONG_ATTACK_POWER_BELOW,
+    // where everything else uses attack_below 28) come back as his fast attacking shot, like your plain auto hits do,
+    // not as his slower normal shot. And his normal and
+    // attacking shots aimed near the middle of the table are a little faster (you get to them more easily):
+    // up to MALONG_CENTRE_FASTER frames less flight time in the very middle, fading to none MALONG_CENTRE_X out.
+    constexpr int MALONG_ATTACK_POWER_BELOW = 60;
+    constexpr int MALONG_CENTRE_X = 24;
+    constexpr int MALONG_CENTRE_FASTER = 6;
     constexpr const char* MALONG_NAME = "Ma Long";
 
     // ---- Training with the ball robot (same Easy / Medium / Hard choice as a match)
@@ -480,6 +464,7 @@ namespace
     };
 
     bot_buttons g_bot_now, g_bot_before;
+    int g_flight_n[5] = {}, g_flight_sum[5] = {}, g_flight_min[5] = {};  // CPU shots' time to reach you (bot_log_flight)
 #endif
 
     namespace keys
@@ -2015,6 +2000,18 @@ namespace
             return sb::rand_range(-max_off, max_off);
         }
 
+        // Ma Long's shots to the middle of the table fly a little faster (decision 0055); everyone else's: 0.
+        int centre_faster(bn::fixed tx) const
+        {
+            if(! malong)
+            {
+                return 0;
+            }
+
+            int off = bn::abs(tx).round_integer();
+            return off >= MALONG_CENTRE_X ? 0 : (MALONG_CENTRE_X - off) * MALONG_CENTRE_FASTER / MALONG_CENTRE_X;
+        }
+
         void cpu_hit()
         {
             int speedup = bn::min(rally_hits / RALLY_HITS_PER_SPEEDUP, RALLY_SPEEDUP_MAX);
@@ -2026,28 +2023,14 @@ namespace
             // Its shot goes the way it showed (see think_cpu).
             bn::fixed tx = cpu_shot_x;
 
-            if(malong && (plan == PLAN_ATTACK || plan == PLAN_NORMAL))
-            {
-                ball.spin = malong_spin;    // sidespin: it curves, and kicks sideways off the bounce (plan_shot allows for it)
-                // Heavy topspin: it dips, so it can be fast and still clear the net (like your PERFECT topspin serve).
-                ball.dip = plan == PLAN_ATTACK ? MALONG_SMASH_DIP : MALONG_DRIVE_DIP;
-            }
-
             switch(plan)
             {
             case PLAN_ATTACK:
                 kind = SHOT_CPU_ATTACK;
-                if(malong && malong_kill)
-                {
-                    plan_shot(ball, tx, MALONG_KILL_DEPTH, MALONG_KILL_FRAMES - speedup);
-                    break;
-                }
-
-                plan_shot(ball, tx, malong ? sb::rand_range(MALONG_SMASH_DEPTH_MIN, MALONG_SMASH_DEPTH_MAX) :
-                                             sb::rand_range(22, 32), level->attack_frames - speedup);
+                plan_shot(ball, tx, sb::rand_range(22, 32), level->attack_frames - speedup - centre_faster(tx));
                 break;
             case PLAN_NORMAL:
-                plan_shot(ball, tx, sb::rand_range(14, 30), level->normal_frames - speedup);
+                plan_shot(ball, tx, sb::rand_range(14, 30), level->normal_frames - speedup - centre_faster(tx));
                 break;
             case PLAN_WEAK:
                 // A slow, high floater: short, so it bounces up high. Smash it!
@@ -2307,11 +2290,13 @@ namespace
 
                 if(sb::rand_range(0, 99) < chance)
                 {
-                    plan = PLAN_WEAK;
+                    // (Ma Long: only some of them as a floater, decision 0054)
+                    plan = malong && sb::rand_range(0, 99) >= MALONG_PERFECT_RETURN_FLOATER ? PLAN_NORMAL : PLAN_WEAK;
                     cpu_boost = dash_now(bn::max(level->smash_dash, bn::fixed(1.5)));   // it dives to block it
                 }
             }
-            else if(! decided && (difficulty < level->attack_below || (kind == SHOT_LOB && at.h >= SMASH_MIN_HEIGHT)))
+            else if(! decided && (difficulty < level->attack_below || (kind == SHOT_LOB && at.h >= SMASH_MIN_HEIGHT) ||
+                                  (malong && smash && ! last_perfect && difficulty < MALONG_ATTACK_POWER_BELOW)))
             {
                 plan = PLAN_ATTACK;
             }
@@ -2378,23 +2363,11 @@ namespace
                 }
             }
 
-            // Ma Long decides his own way (decision 0040).
-            if(malong)
-            {
-                plan = malong_plan(kind, difficulty, smash, home_frame >= 0 || any_frame >= 0);
-            }
-
             // Where its shot will go (it turns that way before hitting, so you can read it).
             switch(plan)
             {
             case PLAN_ATTACK:
-                cpu_shot_x = malong_kill ? cpu_aim_x(true, MALONG_KILL_AIM, MALONG_KILL_AIM) :
-                             malong ? cpu_aim_x(true, MALONG_AIM_MIN, MALONG_AIM_MAX) : cpu_aim_x(true, 16, 34);
-
-                if(malong_kill)
-                {
-                    malong_spin = cpu_shot_x > 0 ? MALONG_KILL_SPIN : -MALONG_KILL_SPIN;    // kicks it further out
-                }
+                cpu_shot_x = cpu_aim_x(true, 16, 34);
                 break;
             case PLAN_NORMAL:
                 cpu_shot_x = cpu_aim_x(sb::rand_range(0, 1) == 0, 6, 30);
@@ -2433,85 +2406,6 @@ namespace
             BN_LOG("PPSHOT kind ", int(kind), " power ", power, " frame ", frame, " run ", run, " diff ", difficulty,
                    " plan ", int(plan), " perfect ", int(last_perfect));
 #endif
-        }
-
-        // Ma Long's choice for the ball you just hit (see MALONG_LEVEL): smash, fast drive, lob or miss. Also sets
-        // the spin of his next shot (malong_spin) and whether he dives (cpu_boost) or reacts at once.
-        bn::fixed malong_spin = 0;
-        bool malong_kill = false;   // this smash is a kill of your plain return (see MALONG_KILL_PERCENT)
-
-        cpu_plan malong_plan(shot_kind kind, int difficulty, bool smash, bool reachable)
-        {
-            malong_spin = 0;
-            malong_kill = false;
-            cpu_reaction = level->reaction;
-            cpu_boost = smash ? dash_now(level->smash_dash) : bn::fixed(1);
-
-            if(! reachable)
-            {
-                return PLAN_ERROR;
-            }
-
-            // Your smash of his lob: he's stranded at the back.
-            if(smash && cpu_last_kind == SHOT_CPU_WEAK)
-            {
-                int punish = last_perfect ? MALONG_LOB_PUNISH_PERFECT : MALONG_LOB_PUNISH;
-
-                if(sb::rand_range(0, 99) < punish)
-                {
-                    ++malong_lob_points;
-                    return PLAN_ERROR;
-                }
-
-                cpu_reaction = 0;
-                cpu_boost = dash_now(2);
-                return PLAN_WEAK;           // scrambles another lob back
-            }
-
-            if(difficulty >= level->miss_from)
-            {
-                return PLAN_ERROR;
-            }
-
-            // Under pressure: the harder your shot, the likelier he has to lob.
-            int lob_start = level->weak_from - level->weak_chance_range;
-            int lob_chance = difficulty <= lob_start ? 0 :
-                             bn::min(100, (difficulty - lob_start) * 100 / level->weak_chance_range);
-
-            if(kind == SHOT_SERVE_FAST || kind == SHOT_SERVE_SPIN)
-            {
-                if(serve_quality_of_last == SERVE_PERFECT)
-                {
-                    lob_chance = bn::max(lob_chance, MALONG_PERFECT_SERVE_LOB);
-                }
-
-                cpu_reaction = 0;           // he reads serves at once
-            }
-
-            if(sb::rand_range(0, 99) < lob_chance)
-            {
-                return PLAN_WEAK;
-            }
-
-            // Fast, not perfect.
-            if(sb::rand_range(0, 99) < MALONG_ERROR_PERCENT)
-            {
-                return PLAN_ERROR;
-            }
-
-            // Your plain return (no charge): an easy ball, and he punishes it.
-            if(kind == SHOT_PLAIN && sb::rand_range(0, 99) < MALONG_KILL_PERCENT)
-            {
-                malong_kill = true;
-                return PLAN_ATTACK;
-            }
-
-            if(sb::rand_range(0, 99) < MALONG_SPIN_PERCENT)
-            {
-                malong_spin = sb::rand_range(0, 1) ? MALONG_SPIN : -MALONG_SPIN;
-            }
-
-            return sb::rand_range(0, 99) < MALONG_SMASH_PERCENT ? PLAN_ATTACK : PLAN_NORMAL;
         }
 
         // ------------------------------------------------------------------------------- points
@@ -3132,22 +3026,29 @@ namespace
         // reach you, walks there (give or take `pos_err` px) and, `smash_pct` % of the time when there's time,
         // charges a smash (always against a lob, except the weak one), aiming away from the CPU and letting go up to
         // `timing_err` frames off. It serves with A (topspin), letting go up to `serve_err` px off the line.
+        // PINGPONG_AUTOPILOT=4 is a skilled HUMAN (decision 0050): it reacts like a person, 15-20 frames after the CPU's
+        // hit (a new delay every ball), and it moves first and only then starts charging (it won't hold A/B until it
+        // stands where it wants to be), so it only gets a full meter when there's time to walk and then charge.
         struct bot_skill
         {
-            int lag, pos_err, smash_pct, timing_err, serve_err;
-            bool aims, reads_tell;
+            int lag, lag_max, pos_err, smash_pct, timing_err, serve_err;
+            bool aims, reads_tell, move_first;
         };
 
-        static constexpr bot_skill BOT_SKILLS[3] = {
-            { 14, 8, 20, 5, 7, false, false },  // weak
-            { 9,  5, 55, 3, 4, true,  false },  // average
-            { 6,  3, 95, 2, 2, true,  true },   // strong
+        static constexpr bot_skill BOT_SKILLS[4] = {
+            { 14, 14, 8, 20, 5, 7, false, false, false },   // weak
+            { 9,  9,  5, 55, 3, 4, true,  false, false },   // average
+            { 6,  6,  3, 95, 2, 2, true,  true,  false },   // strong
+            { 15, 20, 4, 90, 3, 3, true,  false, true },    // human
         };
 
         const bot_skill& bot() const
         {
-            return BOT_SKILLS[bn::clamp(PINGPONG_AUTOPILOT, 1, 3) - 1];
+            return BOT_SKILLS[bn::clamp(PINGPONG_AUTOPILOT, 1, 4) - 1];
         }
+
+        int bot_lag = 0;            // this ball's reaction delay (lag .. lag_max)
+        bool bot_flight_logged = false;
 
         int bot_seen = 0;           // frames since the CPU's last hit (the bot reacts after `lag`)
         int bot_rally_hits = -1;    // rally_hits when it planned (a new ball: plan again)
@@ -3210,6 +3111,36 @@ namespace
             return false;
         }
 
+        // How long each CPU shot gives you: frames from its hit until the ball can first be hit (test builds,
+        // decision 0050). Buckets: serve, normal, attack (smash), kill (Ma Long), lob.
+        void bot_log_flight()
+        {
+            if(bot_flight_logged)
+            {
+                return;
+            }
+
+            bn::fixed x;
+            int frames;
+
+            if(! bot_predict(x, frames))
+            {
+                return;
+            }
+
+            bot_flight_logged = true;
+            int kind = last_shot == SHOT_CPU_SERVE ? 0 : last_shot == SHOT_CPU_NORMAL ? 1 :
+                       last_shot == SHOT_CPU_WEAK ? 4 : last_shot == SHOT_CPU_ATTACK ? 2 : -1;
+
+            if(kind >= 0)
+            {
+                int t = bot_seen + frames;
+                ++g_flight_n[kind];
+                g_flight_sum[kind] += t;
+                g_flight_min[kind] = g_flight_n[kind] == 1 ? t : bn::min(g_flight_min[kind], t);
+            }
+        }
+
         void bot_think()
         {
             g_bot_before = g_bot_now;
@@ -3253,11 +3184,14 @@ namespace
                     bot_rally_hits = rally_hits;
                     bot_seen = 0;
                     bot_planned = false;
+                    bot_lag = k.lag_max > k.lag ? sb::rand_range(k.lag, k.lag_max) : k.lag;   // (no random draw for the old bots)
+                    bot_flight_logged = false;
                 }
 
                 ++bot_seen;
+                bot_log_flight();
 
-                if(bot_seen < k.lag)
+                if(bot_seen < bot_lag)
                 {
                     want_x = me->x;     // hasn't read it yet
                 }
@@ -3280,6 +3214,13 @@ namespace
 #endif
                             // Away from the CPU: a forehand (A) goes to your left, a backhand (B) to your right.
                             bot_button = cpu->x > 0 ? 1 : 2;
+
+                            // A person reaches a ball wide of the rug with the swing that reaches further that way:
+                            // forehand (A) on the right, backhand (B) on the left.
+                            if(k.move_first && bn::abs(bot_hit_x) > PLAYER_X_LIMIT - 4)
+                            {
+                                bot_button = bot_hit_x > 0 ? 1 : 2;
+                            }
                             bot_aim = k.aims ? (bot_button == 1 ? -1 : 1) : 0;
                             bot_err_x = sb::rand_range(-k.pos_err, k.pos_err);
                             bot_err_t = sb::rand_range(-k.timing_err, k.timing_err);
@@ -3294,7 +3235,11 @@ namespace
                         int left = bot_hit_frame - (bot_frame - bot_plan_frame);
                         int need = CHARGE_START_FRAMES + level->charge_frames + 2;
 
-                        if(bot_charge && (charging || left <= need))
+                        // A person moves first, then starts charging (charging slows you down a lot).
+                        bool ready = ! k.move_first || charging ||
+                                     bn::abs(clamp(want_x, -PLAYER_X_LIMIT, PLAYER_X_LIMIT) - me->x) <= 2;
+
+                        if(bot_charge && ready && (charging || left <= need))
                         {
                             bool hold = true;
 
@@ -4822,7 +4767,7 @@ namespace
     void malong_intro()
     {
         SB_SHOT("pingpong_malong_intro");
-        sb::message("Ma Long, the table tennis legend!", "He smashes hard. Make him lob,", "then smash it!");
+        sb::message("Ma Long, the table tennis legend!", "He hardly ever lobs. Make him", "lob, then smash it!");
     }
 
     // The result box after a match against Ma Long: no ornament, no records, just the wins against him (decision
@@ -5061,6 +5006,17 @@ void sb::pingpong_run()
             BN_LOG("PPBOT done level ", PINGPONG_BOT_LEVEL, " bot ", PINGPONG_AUTOPILOT, " won ", won, " of ",
                    PINGPONG_BOT_MATCHES, " points ", points_for, "-", points_against, " lobs ", lobs, " lob_points ",
                    lob_points, " auto_hits ", auto_hits, " whiffs ", whiffs, " close_whiffs ", close_whiffs);
+
+            constexpr const char* flight_names[5] = { "serve", "normal", "attack", "kill", "lob" };
+
+            for(int k = 0; k < 5; ++k)
+            {
+                if(g_flight_n[k])
+                {
+                    BN_LOG("PPFLIGHT ", flight_names[k], " n ", g_flight_n[k], " avg ", g_flight_sum[k] / g_flight_n[k],
+                           " min ", g_flight_min[k]);
+                }
+            }
 
             while(true)
             {
