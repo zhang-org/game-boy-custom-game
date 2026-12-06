@@ -76,8 +76,10 @@ namespace sb
     namespace
     {
         constexpr int CELL = 16;
-        constexpr int WALK_SPEED = 1;     // pixels per frame while walking (16 px per cell): as fast as Cheng jogs (decision 0080)
-        constexpr int RUN_SPEED = 2;      // pixels per frame while holding B (the walking speed before decision 0080)
+        // How fast you walk, and run holding B, in tenths of a pixel per frame (a cell is 16 px). Decision 0085, Adam:
+        // 1.0 (decision 0080) was too slow, and running 40% faster than its 2.0.
+        constexpr int WALK_SPEED = 15;
+        constexpr int RUN_SPEED = 28;
         constexpr int SCENE_SPEED = 2;    // pixels per frame when a scene walks people (or you) somewhere
         constexpr bn::fixed GLINT_VOLUME = 0.45, DOORMAT_VOLUME = 0.6;      // the quiet walk-up sounds (decision 0084)
         constexpr int SLIDE_SPEED = 3;    // pixels per frame while sliding on the ice
@@ -2460,6 +2462,7 @@ namespace sb
 
             snowfall snow(14, 1);
             label info_place, info_game, info_best, info_hint;
+            int step_pace = 0, step_frames = 0, step_owed = 0;      // your step: speed, frames left, hundredths left over
             int shown_place = -2;
             int chimed_place = place_at(g_cell_x, g_cell_y);    // the doormat that has chimed (decision 0084): not again
                                                             // until you step off it, nor when you come out of a game
@@ -4935,37 +4938,48 @@ namespace sb
                 if(rider)
                 {
                     rider->sprite.set_z_order(-1);      // (on the pony: always in front of it; decision 0048)
+                }
 
-                    // You and the pony with its rider (decisions 0051, 0057): the pony is z 0 and its rider -1, so
-                    // overlapping them you're behind both (1) while your feet are higher than its hooves, and in
-                    // front of both (-2) once they're level or lower, at every point of its ride.
-                    sort_sprite(horse, is_behind_something(horse.x(), horse.y()));
-                    rider->sprite.set_bg_priority(horse.bg_priority());
+                // The pony, with or without a rider (decision 0085: as Alyssa nobody rides it, and it was drawn over you
+                // just above the Stable's roof). In front of the pony but behind the top layer (there the roof's snowy
+                // ridge is in front of you): the pony goes behind the top layer too, so the z order decides (nothing
+                // on the top layer reaches the riding lane). The same for anyone else standing there.
+                sort_sprite(horse, is_behind_something(horse.x(), horse.y()));
 
-                    if(player.visible() && touching(boxes[0], boxes[pony_box]))
+                for(int k = 0; k < pony_box; ++k)
+                {
+                    const bn::sprite_ptr& other = k == 0 ? player : k <= npcs.size() ? npcs[k - 1].sprite :
+                                                  cats[k - 1 - npcs.size()].sprite;
+
+                    if(boxes[k].visible && boxes[k].feet >= boxes[pony_box].feet &&
+                       other.bg_priority() == PRIORITY_BEHIND && touching(boxes[k], boxes[pony_box]))
                     {
-                        player.set_z_order(boxes[0].feet < boxes[pony_box].feet ? 1 : -2);
+                        horse.set_bg_priority(PRIORITY_BEHIND);
+                    }
+                }
 
-                        // In front of it but behind the top layer (just above the Stable's roof, whose snowy ridge is
-                        // in front of you there): the pony and rider go behind the top layer too, so the z order
-                        // decides (nothing on the top layer reaches the riding lane).
-                        if(boxes[0].feet >= boxes[pony_box].feet && player.bg_priority() == PRIORITY_BEHIND)
-                        {
-                            horse.set_bg_priority(PRIORITY_BEHIND);
-                            rider->sprite.set_bg_priority(PRIORITY_BEHIND);
-                        }
+                if(player.visible() && touching(boxes[0], boxes[pony_box]))
+                {
+                    // You and the pony (decisions 0051, 0057): the pony is z 0 and its rider -1, so overlapping them
+                    // you're behind both (1) while your feet are higher than its hooves, and in front of both (-2)
+                    // once they're level or lower, at every point of its ride.
+                    player.set_z_order(boxes[0].feet < boxes[pony_box].feet ? 1 : -2);
 
-                        // Behind it but in front of the top layer while it's behind it (never on the open lane,
-                        // but just in case): the BG priority would win over the z order, so match it.
-                        if(boxes[0].feet < boxes[pony_box].feet && horse.bg_priority() == PRIORITY_BEHIND &&
-                           player.bg_priority() != PRIORITY_BEHIND)
+                    // Behind it but in front of the top layer while it's behind it (never on the open lane,
+                    // but just in case): the BG priority would win over the z order, so match it.
+                    if(boxes[0].feet < boxes[pony_box].feet && horse.bg_priority() == PRIORITY_BEHIND &&
+                       player.bg_priority() != PRIORITY_BEHIND)
+                    {
+                        if(int depth = depth_at(player.x(), player.y()); depth >= 0 && (depth & 2))
                         {
-                            if(int depth = depth_at(player.x(), player.y()); depth >= 0 && (depth & 2))
-                            {
-                                player.set_bg_priority(PRIORITY_BEHIND);
-                            }
+                            player.set_bg_priority(PRIORITY_BEHIND);
                         }
                     }
+                }
+
+                if(rider)
+                {
+                    rider->sprite.set_bg_priority(horse.bg_priority());
                 }
 
                 // You, in front of the front reindeer with a cat in front of you (you're 0 then, like it): both reindeer go
@@ -9979,11 +9993,28 @@ namespace sb
 
                 if(move_left > 0)
                 {
-                    int speed = sliding ? SLIDE_SPEED : bn::keypad::b_held() ? RUN_SPEED : WALK_SPEED;
-                    speed = bn::min(speed, move_left);
+                    int pace = sliding ? SLIDE_SPEED * 10 : bn::keypad::b_held() ? RUN_SPEED : WALK_SPEED;
+
+                    if(pace != step_pace || step_frames == 0)
+                    {
+                        // A new cell, or B pressed or let go: how many frames the rest of it takes. The part of a frame
+                        // that's rounded off goes on to the next cell, so the average speed is right.
+                        step_pace = pace;
+                        step_owed += move_left * 1000 / pace;
+                        step_frames = bn::max(1, (step_owed + 50) / 100);
+                        step_owed -= step_frames * 100;
+                    }
+
+                    int speed = sliding ? bn::min(SLIDE_SPEED, move_left) : (move_left + step_frames / 2) / step_frames;
+                    step_frames = speed == move_left ? 0 : bn::max(1, step_frames - 1);
                     move_left -= speed;
                     pos_x += dir == DIR_LEFT ? -speed : dir == DIR_RIGHT ? speed : 0;
                     pos_y += dir == DIR_UP ? -speed : dir == DIR_DOWN ? speed : 0;
+                }
+
+                else
+                {
+                    step_owed = 0;      // (standing still)
                 }
 
                 // --- player sprite
