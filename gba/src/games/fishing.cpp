@@ -289,18 +289,19 @@ namespace
 
     // The Ice Shark (rounds 5-6, decision 0033): the one bad fish. Never caught; it never follows the hook.
     //   It counts reeling time (RISE) with at least one fish on the line and the hook at least SHARK_MIN_DEPTH deep:
-    //   it first comes after SHARK_FIRST_MIN..MAX frames (6-10 s) of it, then every SHARK_EVERY_MIN..MAX frames
-    //   (12-17 s, from one shadow to the next) as long as the cast lasts. A reel takes about 20 s.
+    //   it first comes after SHARK_FIRST_MIN..MAX frames (3-5 s) of it, then every SHARK_EVERY_MIN..MAX frames
+    //   (7-10 s, from one shadow to the next) as long as the cast lasts. A reel takes about 6-12 s since v0.6.1
+    //   (A reels at Up's old speed; it was about 20 s, with 6-10 s / 12-17 s here).
     //   SHADOW: first its dark silhouette crosses the BACKGROUND (behind the fish) at SHADOW_SPEED px a frame,
     //   SHADOW_ABOVE px above the bait, out on the side farther from the hook: the warning. SHARK_GAP frames later:
     //   WARN (SHARK_WARN frames): it noses in on that side, with a "!" and a growl, keeping level with the hook.
     //   Then it LOCKS on the row it's at and DASHES straight across the screen at SHARK_SPEED px a frame, side to
     //   side only (round 9, decision 0061: no red mark, and it never moves up or down in the dash).
     //   A bite (the bait inside its body box) eats your newest fish (SHARK_EATS): it swims off with it in its jaws.
-    constexpr int SHARK_FIRST_MIN = 360;
-    constexpr int SHARK_FIRST_MAX = 600;
-    constexpr int SHARK_EVERY_MIN = 720;
-    constexpr int SHARK_EVERY_MAX = 1020;
+    constexpr int SHARK_FIRST_MIN = 180;
+    constexpr int SHARK_FIRST_MAX = 300;
+    constexpr int SHARK_EVERY_MIN = 420;
+    constexpr int SHARK_EVERY_MAX = 600;
     constexpr bn::fixed SHADOW_SPEED = bn::fixed(2.5);
     constexpr int SHADOW_ABOVE = 34;
     constexpr int SHARK_GAP = 24;
@@ -510,6 +511,7 @@ namespace
         { 2,  120, 10, true,  0 },   // 3 strong: waits for every fish it can reach
     };
     constexpr int BOT_PATIENCE = 240;       // frames it waits for one fish before it reels on
+    constexpr int BOT_PAUSE_REACH = 80;     // px to the side it will stop reeling and steer for a good fish
 
     #ifdef FISHING_METER_SWEEP
         constexpr int SWEEP_JITTER = FISHING_METER_SWEEP == 0 ? -1 : FISHING_METER_SWEEP;
@@ -3766,10 +3768,13 @@ namespace
             int hx = _hook_x.integer();
             int by = bait_py();
 
-            // The fish worth going for: above the hook, within reach before the line passes its lane.
+            // The fish worth going for: above the hook, within reach before the line passes its lane. Since
+            // v0.6.1 A only reels at full speed, so a bot that waits (the average and strong ones) also goes for a
+            // good fish it can't steer to in time while reeling: it lets go of A and steers first (best_pause).
             int best = -1;
             int best_score = 0;
             int best_x = hx;
+            bool best_pause = false;
 
             for(int i = 0; i < _fish.size(); ++i)
             {
@@ -3792,8 +3797,10 @@ namespace
                 int fx = (f.x + FISH_TYPES[f.kind].speed * f.dir * frames).integer();
                 fx = bn::max(FIELD_LEFT + 8, bn::min(FIELD_RIGHT - 8, fx));
                 int reach_x = (STEER_SPEED * frames).integer() + 6;
+                bool pause = bn::abs(fx - hx) > reach_x;
 
-                if(bn::abs(fx - hx) > reach_x)
+                if(pause && (! BOT.wait_min || FISH_TYPES[f.kind].points < BOT.wait_min ||
+                             bn::abs(f.x.integer() - hx) > BOT_PAUSE_REACH))
                 {
                     continue;
                 }
@@ -3804,7 +3811,8 @@ namespace
                 {
                     best = i;
                     best_score = value;
-                    best_x = fx;
+                    best_x = pause ? f.x.integer() : fx;
+                    best_pause = pause;
                 }
             }
 
@@ -3858,8 +3866,8 @@ namespace
             {
                 // ... but lets go (the hook stays) for a good fish in its lane right here that's still on its way.
                 int dy = by - _fish[best].py;
-                bool want = BOT.wait_min && FISH_TYPES[_fish[best].kind].points >= BOT.wait_min && dy <= 3 &&
-                            bn::abs(best_x - hx) > 4;
+                bool want = best_pause || (BOT.wait_min && FISH_TYPES[_fish[best].kind].points >= BOT.wait_min &&
+                                           dy <= 3 && bn::abs(best_x - hx) > 4);
                 _bot_wait = want ? _bot_wait + 1 : 0;
                 c.a_held = ! want || _bot_wait >= BOT_PATIENCE;     // (out of patience: reels on past it)
             }

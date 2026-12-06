@@ -38,3 +38,25 @@ Adam, after v0.6: the shark comes a little too often; don't show the target mark
 ## Testing
 
 As in 0033: `FISHING_TEST_SHARK`, `FISHING_NO_SHARK`, `FISHING_AUTOPILOT=1..3` with `SB_TEST_GAME=4`. The average and strong bots now reel up once the dashing shark's body row is near the bait and it hasn't passed yet. `EV fishing shark lock <x> <py> row <row>` adds the row it dashes along.
+
+## v0.6.1 fixes: A is the only reel
+
+Adam, after playtesting the round 9 build: reeling with A should go at the speed Up does, and then Up should do nothing. Only A, Left and Right move the line. This **replaces** the two reel speeds of [0029](0029-king-of-the-pond-polish.md) (A slow, Up fast).
+
+- **Controls:** holding A reels at **1.8 px a frame** (`REEL_SPEED`, Up's old speed; A was 0.5). Let go and the hook stays where it is, as before. Left / Right steer (1.3 px a frame, unchanged). Up does nothing in the game any more (the `up` control is gone). Down never did anything in Ice Fishing, so nothing to remove. A still skips the King's cutscene 4x once he's been caught (that's not the reel). To fish slowly now, you tap A or let go and wait for a fish to swim into the hook.
+- **Shark dodge:** still "reel up out of its row", now with A. At 1.8 px a frame the bait clears the 14 px body band in about 8 frames, so it's as easy to dodge as it was with Up.
+- **The shark's timing:** it counts reeling time with a fish on the line, and a reel now takes about 6-12 s instead of about 20 s, so with the old 6-10 s first visit it nearly never came (0.3-0.7 visits a game). Now it first comes after **3-5 s** (`SHARK_FIRST_MIN` / `_MAX` = 180-300 frames), then every **7-10 s** (`SHARK_EVERY_MIN` / `_MAX` = 420-600). That's 2.5-2.7 visits a game for the average and strong bots, a little fewer than round 9's 3.0-3.7 (Adam had asked for less often).
+- **Bots:** they reel with A only and plan with the new speed. The average and strong bots (the ones that wait) also let go of A to steer first for a fish worth waiting for that they couldn't reach while reeling (up to 80 px to the side, `BOT_PAUSE_REACH`; the same 4 s patience). The weak bot still holds A all the time and doesn't plan. The dodging bots hold A to get out of the shark's row.
+- **Text:** the Reel how-to page is `Hold A Reel` / `let go: stop` / `<> Steer` (the `^ Fast` row is gone); its animation reels with A, steers with only the D-pad, stops, then reels with A again ("Hold A: reel", "> steer", "Let go: stop", "Hold A: reel"). The Shark page is `Hold A Reel up` / `out of its way`, and its animation lights A, not the D-pad. The first cast's hint is "Hold A: reel    <>: steer" (was "^: fast"). DEVELOPMENT_NOTES says the bots reel with A only.
+
+### Goals: 125 / 300 / 450 (was 200 / 400 / 600)
+
+With one fast reel, runs are about half as long (a median of 35-45 s, was 80-90 s) and a player who just holds A goes past most fish. `FISHING_AUTOPILOT` bots (`SB_TEST_GAME=4`), one 600 000-frame run each. Share of games reaching each score:
+
+| Bot | Games | Median | 200 / 400 / 600 (old goals) | **125 / 300 / 450 (new)** | Round 9 with the old controls (200 / 400 / 600) | Sharks / bites |
+|---|---|---|---|---|---|---|
+| weak (holds A, never plans) | 271 | 100 | 13 / 0 / 0 % | **39 / 2 / 0 %** | 41 / 2 / 0 % | 327 / 27 |
+| average (aims, waits for fish worth 25+, dodges) | 219 | 455 | 98 / 67 / 16 % | **100 / 89 / 54 %** | 100 / 92 / 49 % | 581 / 28 |
+| strong (waits for every fish, dodges) | 234 | 565 | 100 / 93 / 41 % | **100 / 99 / 84 %** | 100 / 98 / 68 % | 589 / 1 |
+
+Gold at 600 would have dropped from about half to a sixth of the average bot's games, and the weak bot's Bronze from 41 % to 13 %. The new goals give each bot about the share it had in round 9 (the strong bot finds Gold a little easier). Gold still gives the King bait. The goals are in `sb_progress.cpp` (its self-test checks 124 / 125 / 300 / 449 / 450) and the README; the level menu, how-to card and results read them from there. Records keep their scores; an ornament already earned stays.
