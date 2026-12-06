@@ -1094,7 +1094,7 @@ namespace
                                     // the screen-left, its own right hand), -1 left (a backhand). Its wind-up shows it.
         int cpu_reaction = 0;
         bool cpu_reading = false;
-        int cpu_tired = 0;          // off-balance steps this rally (see TIRED_MAX)   // drifting towards the side your smash wind-up shows
+        int cpu_tired = 0;          // off-balance steps this rally (see TIRED_MAX)
         bn::fixed cpu_boost = 1;    // diving for a PERFECT serve or a wide smash: it runs this much faster until it hits
 
         // ---- training with the ball robot (no opponent, no crowd, the basement)

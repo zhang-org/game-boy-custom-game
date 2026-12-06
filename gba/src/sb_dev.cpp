@@ -41,7 +41,7 @@
     #define SB_BUILD_DATE "?"
 #endif
 
-// Until the variants builder's sb_variants.cpp is linked in: a Variants page that says there's nothing yet.
+// Fallbacks if sb_variants.cpp is not linked in (a Variants page that says there's nothing yet).
 // Its real (strong) definitions replace these.
 namespace sb
 {
