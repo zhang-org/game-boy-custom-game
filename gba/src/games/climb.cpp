@@ -2566,7 +2566,7 @@ namespace
         CONTROLS_PAGES[1], CONTROLS_PAGES[2],
     };
 
-    bn::span<const sb::controls_page> controls_pages()
+    bn::span<const sb::controls_page> howto_pages()
     {
         return sb::progress::climb_baby_joined() ? bn::span<const sb::controls_page>(CONTROLS_PAGES_BABY) :
                                                    bn::span<const sb::controls_page>(CONTROLS_PAGES);
@@ -2930,7 +2930,7 @@ void sb::climb_run()
 
         // How to play: the picture pages (and the next-ornament card) the first time, and in the pause menu.
         climb_controls controls(game);
-        bool quit = ! game_intro_pages(GAME_CLIMB, controls_pages(), controls);
+        bool quit = ! game_intro_pages(GAME_CLIMB, howto_pages(), controls);
 #ifdef SBT_CLIMB_BOT
         int run = 0;
 #endif
@@ -2970,7 +2970,7 @@ void sb::climb_run()
                 if((in.start || bn::keypad::start_pressed()) && ! game.in_moment())
                 {
                     game.set_hud_visible(false);
-                    set_controls_pages(controls_pages(), &controls, GAME_CLIMB);     // (the baby may have just joined)
+                    set_controls_pages(howto_pages(), &controls, GAME_CLIMB);     // (the baby may have just joined)
                     bool leave = game_pause();
                     game.set_hud_visible(true);
 
