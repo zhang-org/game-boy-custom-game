@@ -36,10 +36,15 @@
 // v0.6.1 (decision 0062, Adam's playtest): no more cloud puffs at all, and the cookies (gingerbread, including the
 // "twins" level with a chain platform) no longer break under you with no bounce: you land and jump off once, then
 // it bursts into crumbs (crack, burst, halves falling, crumbs, and the sfx_crumble crunch). A cookie shows a bold
-// crack and gives a little shiver now and then, so you can tell before you land.
+// crack, so you can tell before you land (its little shiver went again in decision 0081).
+//
+// Decision 0081: the cookies stay in the workshop and on the rooftops. Each place above the clouds has its own
+// one-jump block (a comet, thin ice, moon cheese, a glass star) and its own mix of small, normal and wide shelves.
+// Everything about a place is one row of PLACES: move, add or take out a row to change the order of the climb.
 //
 // Test switches: SBT_CLIMB_BOT=1..3 (weak / average / strong bot, plays run after run, logs each height; use it
-// with SBT_CORE_GAME=3), SBT_CLIMB_START=<metres> (start that high). Dev ROM: Up / Down on "Get ready" picks the
+// with SBT_CORE_GAME=3), SBT_CLIMB_BOT=4 (the sweep: every bot from every place, 200 m each, logs who gets there),
+// SBT_CLIMB_START=<metres> (start that high). Dev ROM: Up / Down on "Get ready" picks the
 // place you start at (nothing is saved from such a climb), R during a climb calls a reindeer.
 // Art: tools/art/make_climb.py -> graphics/climb/. Music: catch_song.
 #include <initializer_list>
@@ -70,7 +75,9 @@
 #include "bn_regular_bg_items_climb_bg_shop.h"
 #include "bn_regular_bg_items_climb_bg_stars.h"
 #include "bn_regular_bg_items_climb_frame.h"
+#include "bn_sound_item.h"
 #include "bn_sound_items.h"
+#include "bn_sprite_items_climb_breaks.h"
 #include "bn_sprite_items_climb_platforms.h"
 #include "bn_sprite_items_climb_reindeer.h"
 #include "bn_sprite_items_climb_spring.h"
@@ -181,7 +188,18 @@ namespace
     constexpr int MAX_GAP = 40;
     static_assert(MAX_GAP <= JUMP_HEIGHT - 12, "the chain must stay reachable with room to spare");
     static_assert(CAM_FEET + JUMP_HEIGHT < 80, "the platform you bounced from must stay on screen");
-    constexpr int PLATFORM_HALF = 12;       // a platform's surface is 24 px wide
+    constexpr int PLATFORM_HALF = 12;       // a normal platform's surface is 24 px wide
+    // The shelves' sizes (decision 0081): 16, 24 and 48 px wide, as drawn (make_climb.py's SMALL, NORMAL and WIDE).
+    // Movers and one-jump blocks are always NORMAL; a jack-in-the-box or a reindeer never stands on a SMALL one.
+    enum shelf_size : uint8_t { SMALL, NORMAL, WIDE };
+    constexpr int SIZE_HALF[] = { 8, PLATFORM_HALF, 24 };
+
+    // The furthest a platform of that size goes from the middle of the playfield.
+    constexpr int edge_of(shelf_size size)
+    {
+        return FIELD_HALF - SIZE_HALF[size] - 1;
+    }
+
     constexpr int SPRING_TOP = 9;           // a shut jack-in-the-box's lid, above its platform's surface (it
                                             // matches the art: climb_spring's lid band, drawn 16 px up)
     constexpr int SPRING_HALF = 5;
@@ -206,129 +224,187 @@ namespace
         return bn::min(21 + m * 5 / 100, GAP_MAX_TOP);
     }
 
-    // The scenery zones (the places, or levels), by height in metres: the workshop, the rooftops, the clouds, the
-    // stars, and since round 7 (decision 0041) the Aurora, the Moon and the North Star. Since round 9 (decision
-    // 0062) every place is ZONE_HEIGHT m tall, and the ornaments (sb_progress.cpp) are at the tops of the first
-    // three: 200, 400 and 600 m. (The Aurora's wind is gone: it's just a place to see now.)
-    enum zone_id
-    {
-        ZONE_SHOP, ZONE_ROOFS, ZONE_CLOUDS, ZONE_STARS,
-        ZONE_AURORA,
-        ZONE_MOON,      // a floaty bounce: lower gravity and a slower bounce, the same height (MOON_GRAVITY)
-        ZONE_NORTH,     // the star platforms bob gently up and down (BOB_AMP)
-        ZONE_COUNT
-    };
-    constexpr int ZONE_HEIGHT = 200;
-    constexpr int ZONE_START[ZONE_COUNT] = { 0, 200, 400, 600, 800, 1000, 1200 };
-    static_assert(ZONE_START[ZONE_COUNT - 1] == ZONE_HEIGHT * (ZONE_COUNT - 1));
-    constexpr const char* ZONE_NAMES[ZONE_COUNT] = {
-        "Workshop", "Rooftops!", "Clouds!", "Stars!", "Aurora!", "The Moon: floaty!", "North Star!"
-    };
-    constexpr bn::color ZONE_SKY[ZONE_COUNT] = {
-        bn::color(9, 5, 4), bn::color(3, 4, 9), bn::color(4, 7, 15), bn::color(2, 1, 6), bn::color(1, 3, 5),
-        bn::color(1, 1, 4), bn::color(1, 1, 4)
-    };
-
-    // The Moon: gravity x0.7 and the bounce x0.837 (the square root), so every bounce is as high as anywhere else
-    // (the level and both promises stay the same) but takes about 20% longer. The choice is made at each bounce,
-    // so a jump never changes height half way.
-    constexpr fixed MOON_GRAVITY = 0.7;
-    constexpr fixed MOON_SPEED = 0.8367;
-
-    // The North Star: its shelves (stars) bob BOB_AMP px up and down every 2 s. Chain gaps there are at most
-    // MAX_GAP - 2 x BOB_AMP between their middles, so they're never more than MAX_GAP apart.
-    constexpr int BOB_AMP = 3;
-
-    // The clouds (decision 0077, Adam: too few platforms, and a cookie makes no sense up there): no cookies or cookie
-    // twins at all, a spare rainbow in over half the gaps (it was about 1 in 6), smaller gaps and fewer movers.
-    constexpr int CLOUDS_SPARE_PCT = 55;
-    constexpr int CLOUDS_MOVER_PCT = 30;
-    constexpr int CLOUDS_GAP_MIN = 24, CLOUDS_GAP_MAX = 32;
-    constexpr int ZONE_FADE = 24;           // frames to fade the old backdrop out (and as many for the new one in)
-
-    const bn::regular_bg_item& zone_bg(int zone)
-    {
-        switch(zone)
-        {
-        case 0:
-            return bn::regular_bg_items::climb_bg_shop;
-        case 1:
-            return bn::regular_bg_items::climb_bg_roofs;
-        case 2:
-            return bn::regular_bg_items::climb_bg_clouds;
-        case 3:
-            return bn::regular_bg_items::climb_bg_stars;
-        case 4:
-            return bn::regular_bg_items::climb_bg_aurora;
-        case 5:
-            return bn::regular_bg_items::climb_bg_moon;
-        default:
-            return bn::regular_bg_items::climb_bg_north;
-        }
-    }
-
-    int zone_of(int metres)
-    {
-        int zone = 0;
-
-        while(zone + 1 < ZONE_COUNT && metres >= ZONE_START[zone + 1])
-        {
-            ++zone;
-        }
-
-        return zone;
-    }
-
-    // Platform frames (climb_platforms).
+    // Platform frames (climb_platforms). A wide shelf is two frames side by side; the stars' second twinkle follows
+    // the first.
     enum platform_frame
     {
         F_SHELF, F_SHELF_SNOW, F_GINGER, F_GINGER_CRACK, F_GINGER_BROKEN, F_GINGER_BURST, F_CRUMBS, F_TRAIN, F_TRAIN_2,
         F_SLED, F_SLED_2, F_FLOOR, F_ICE, F_MOON_ROCK, F_STAR, F_STAR_2, F_ROCKET, F_ROCKET_2,
-        F_ROOF, F_RAINBOW, F_STARRY, F_PLANE, F_PLANE_2      // round 9 (decision 0062): each place's own platforms
+        F_ROOF, F_RAINBOW, F_STARRY, F_PLANE, F_PLANE_2,     // round 9 (decision 0062): each place's own platforms
+        F_STARRY_SMALL, F_ICE_SMALL, F_ICE_WIDE, F_ICE_WIDE_R, F_MOON_SMALL, F_MOON_WIDE, F_MOON_WIDE_R,    // 0081
+        F_STAR_SMALL, F_STAR_SMALL_2, F_STAR_WIDE, F_STAR_WIDE_R, F_STAR_WIDE_2, F_STAR_WIDE_2_R
     };
 
-    // Each place's platforms (round 9, decision 0062): what a shelf (stays put) and a mover look like there. The
-    // cookie (gingerbread) looks the same everywhere, so you always know it.
-    constexpr int ZONE_SHELF[ZONE_COUNT] = { F_SHELF, F_ROOF, F_RAINBOW, F_STARRY, F_ICE, F_MOON_ROCK, F_STAR };
-    constexpr int ZONE_MOVER[ZONE_COUNT] = { F_TRAIN, F_SLED, F_PLANE, F_SLED, F_SLED, F_ROCKET, F_ROCKET };
-
-    // A cookie breaking (v0.6.1, decision 0062), by frames since you jumped off it (platform::state): it cracks
-    // apart, bursts (crumbs spray out), falls in two halves and ends as a shower of crumbs.
-    constexpr int COOKIE_CRACK_END = 3, COOKIE_BURST_END = 9, COOKIE_HALVES_END = 27, COOKIE_CRUMBS_END = 44;
-
-    int cookie_frame(int state)
+    // The one-jump blocks: you jump off it once and it breaks (v0.6.1, decision 0062; a block per place since 0081).
+    // All are 24 px wide and drawn cracked right through. Five frames each, in the same order: whole, cracking,
+    // broken, bursting, the last bits.
+    struct break_block
     {
-        if(state == 0)
-        {
-            return F_GINGER;
-        }
+        const char* name;                   // (for the dev log)
+        const bn::sprite_item* item;
+        int first;                          // its first frame
+        fixed fall;                         // how fast the bits fall (px/frame^2)
+        const bn::sound_item* sound;
+        fixed pitch;                        // ... and its speed (1 = as recorded)
+    };
 
-        if(state <= COOKIE_CRACK_END)
-        {
-            return F_GINGER_CRACK;
-        }
+    constexpr break_block COOKIE = { "cookie", &bn::sprite_items::climb_platforms, F_GINGER, 0.125,
+                                     &bn::sound_items::sfx_crumble, 1 };
+    // Bursts into stardust that hangs in the air.
+    constexpr break_block COMET = { "comet", &bn::sprite_items::climb_breaks, 0, 0.02,
+                                    &bn::sound_items::sfx_hb_perfect, 0.8 };
+    // Shatters; the splinters drop fast.
+    constexpr break_block THIN_ICE = { "thin ice", &bn::sprite_items::climb_breaks, 5, 0.16,
+                                       &bn::sound_items::sfx_crumble, 1.6 };
+    // Crumbles into dust that drifts down slowly (the Moon's low gravity).
+    constexpr break_block MOON_CHEESE = { "moon cheese", &bn::sprite_items::climb_breaks, 10, 0.04,
+                                          &bn::sound_items::sfx_crumble, 0.7 };
+    // Pops into sparkles.
+    constexpr break_block GLASS_STAR = { "glass star", &bn::sprite_items::climb_breaks, 15, 0.01,
+                                         &bn::sound_items::sfx_hb_perfect, 1.3 };
 
-        if(state <= COOKIE_BURST_END)
-        {
-            return F_GINGER_BURST;
-        }
+    constexpr fixed BREAK_VOLUME = 0.7;     // as sb::sfx(), which can't change the pitch
 
-        return state <= COOKIE_HALVES_END ? F_GINGER_BROKEN : F_CRUMBS;
+    // A block breaking, by frames since you jumped off it (platform::state).
+    constexpr int BREAK_CRACK_END = 3, BREAK_BURST_END = 9, BREAK_HALVES_END = 27, BREAK_BITS_END = 44;
+
+    int break_frame(const break_block& block, int state)
+    {
+        int stage = state == 0 ? 0 : state <= BREAK_CRACK_END ? 1 : state <= BREAK_BURST_END ? 3 :
+                    state <= BREAK_HALVES_END ? 2 : 4;
+        return block.first + stage;
     }
 
-    // A whole cookie gives a little shiver (1 px side to side) for 8 frames in every 64, each in its own time: it
-    // looks fragile even when you can't make out its crack.
-    int cookie_shiver(int t)
+    // What a shelf looks like in each size (the first frame), or NO_SIZE: that place doesn't have it.
+    constexpr int NO_SIZE = -1;
+
+    struct shelf_look
     {
-        int k = t & 63;
-        return k < 8 ? ((k / 2) % 2 ? 1 : -1) : 0;
+        int frame[3];       // by shelf_size
+    };
+
+    // ------------------------------------------------------------------------------------------ the places
+    // The climb, from the bottom up: one row per place, each ZONE_HEIGHT m tall (round 9, decision 0062); the last
+    // one goes on for ever. Everything about a place is in its row, and nothing else in the code names a place or
+    // knows the order: to change the climb, move, add or take out rows (decision 0081). (The ornaments, in
+    // sb_progress.cpp, are by height: 200, 400 and 600 m, the tops of the first three.)
+    // BY_HEIGHT: the number comes from the height instead (gap_min() .. twin_pct() below).
+    constexpr int BY_HEIGHT = -1;
+
+    struct place
+    {
+        const char* name;                       // the banner
+        bn::color sky;
+        const bn::regular_bg_item* backdrop;
+        shelf_look shelf;                       // stays put
+        int mover;                              // slides side to side (two frames)
+        const break_block* block;               // one jump, then it breaks; nullptr = none here
+        int small_pct = 0, wide_pct = 0;        // the shelves' sizes (the rest are normal)
+        int gap_lo = BY_HEIGHT, gap_hi = BY_HEIGHT;             // px up to the next chain platform
+        int wide_gap_lo = BY_HEIGHT, wide_gap_hi = BY_HEIGHT;   // ... if that's a wide one (BY_HEIGHT: as any other)
+        int movers = BY_HEIGHT;                 // % of chain platforms that move
+        int spares = BY_HEIGHT;                 // % of gaps with a spare shelf
+        bool floaty = false;                    // a floaty bounce, the same height (FLOATY_GRAVITY)
+        bool bobs = false;                      // the shelves bob up and down (BOB_AMP) and twinkle
+    };
+
+    constexpr place PLACES[] = {
+        {
+            .name = "Workshop", .sky = bn::color(9, 5, 4), .backdrop = &bn::regular_bg_items::climb_bg_shop,
+            .shelf = { { NO_SIZE, F_SHELF, NO_SIZE } }, .mover = F_TRAIN, .block = &COOKIE
+        },
+        {
+            .name = "Rooftops!", .sky = bn::color(3, 4, 9), .backdrop = &bn::regular_bg_items::climb_bg_roofs,
+            .shelf = { { NO_SIZE, F_ROOF, NO_SIZE } }, .mover = F_SLED, .block = &COOKIE
+        },
+        // The clouds (decision 0077, Adam: too few platforms, and a cookie makes no sense up there): no blocks, a
+        // spare rainbow in nearly half the gaps (55% in 0077; 0081: "just a little bit less"), smaller gaps and
+        // fewer movers.
+        {
+            .name = "Clouds!", .sky = bn::color(4, 7, 15), .backdrop = &bn::regular_bg_items::climb_bg_clouds,
+            .shelf = { { NO_SIZE, F_RAINBOW, NO_SIZE } }, .mover = F_PLANE, .block = nullptr,
+            .gap_lo = 24, .gap_hi = 32, .movers = 30, .spares = 45
+        },
+        // Small and normal planks.
+        {
+            .name = "Stars!", .sky = bn::color(2, 1, 6), .backdrop = &bn::regular_bg_items::climb_bg_stars,
+            .shelf = { { F_STARRY_SMALL, F_STARRY, NO_SIZE } }, .mover = F_SLED, .block = &COMET,
+            .small_pct = 45
+        },
+        // Long sheets of ice and short shards, nothing in between.
+        {
+            .name = "Aurora!", .sky = bn::color(1, 3, 5), .backdrop = &bn::regular_bg_items::climb_bg_aurora,
+            .shelf = { { F_ICE_SMALL, F_ICE, F_ICE_WIDE } }, .mover = F_SLED, .block = &THIN_ICE,
+            .small_pct = 45, .wide_pct = 55
+        },
+        // Big rocks far apart, and tiny ones closer together.
+        {
+            .name = "The Moon: floaty!", .sky = bn::color(1, 1, 4), .backdrop = &bn::regular_bg_items::climb_bg_moon,
+            .shelf = { { F_MOON_SMALL, F_MOON_ROCK, F_MOON_WIDE } }, .mover = F_ROCKET, .block = &MOON_CHEESE,
+            .small_pct = 45, .wide_pct = 55, .gap_lo = 24, .gap_hi = 32, .wide_gap_lo = 34, .wide_gap_hi = 40,
+            .floaty = true
+        },
+        // Mostly small stars, and a few big ones.
+        {
+            .name = "North Star!", .sky = bn::color(1, 1, 4), .backdrop = &bn::regular_bg_items::climb_bg_north,
+            .shelf = { { F_STAR_SMALL, F_STAR, F_STAR_WIDE } }, .mover = F_ROCKET, .block = &GLASS_STAR,
+            .small_pct = 55, .wide_pct = 25, .bobs = true
+        },
+    };
+    constexpr int ZONE_COUNT = sizeof(PLACES) / sizeof(PLACES[0]);
+    constexpr int ZONE_HEIGHT = 200;
+
+    constexpr bool places_ok()
+    {
+        for(const place& p : PLACES)
+        {
+            // Every place needs a normal shelf (the start, the reindeer's drop), a look for each size it uses, and
+            // gaps within the promise.
+            if(p.shelf.frame[NORMAL] < 0 || (p.small_pct > 0 && p.shelf.frame[SMALL] < 0) ||
+               (p.wide_pct > 0 && p.shelf.frame[WIDE] < 0) || p.small_pct + p.wide_pct > 100 ||
+               p.gap_hi > MAX_GAP || p.wide_gap_hi > MAX_GAP)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
+
+    static_assert(places_ok());
+
+    constexpr int zone_start(int zone)
+    {
+        return zone * ZONE_HEIGHT;
+    }
+
+    constexpr int zone_of(int metres)
+    {
+        return bn::clamp(metres / ZONE_HEIGHT, 0, ZONE_COUNT - 1);
+    }
+
+    constexpr const place& place_at(int metres)
+    {
+        return PLACES[zone_of(metres)];
+    }
+
+    // A floaty place (the Moon): gravity x0.7 and the bounce x0.837 (the square root), so every bounce is as high as
+    // anywhere else (the level and both promises stay the same) but takes about 20% longer. The choice is made at
+    // each bounce, so a jump never changes height half way.
+    constexpr fixed FLOATY_GRAVITY = 0.7;
+    constexpr fixed FLOATY_SPEED = 0.8367;
+
+    // A bobbing place (the North Star): its shelves bob BOB_AMP px up and down every 2 s. Chain gaps there are at most
+    // MAX_GAP - 2 x BOB_AMP between their middles, so they're never more than MAX_GAP apart.
+    constexpr int BOB_AMP = 3;
+
+    constexpr int ZONE_FADE = 24;           // frames to fade the old backdrop out (and as many for the new one in)
 
     enum platform_kind : uint8_t
     {
         SHELF,      // stays put
         MOVER,      // a toy train or a sled, sliding side to side
-        GINGER,     // a cracked cookie: one bounce, then it breaks (v0.6.1; it used to break with no bounce)
+        BREAKS,     // the place's one-jump block (break_block): one bounce, then it breaks
     };
 
     // Sort layers: all game sprites are at BG priority 2 (in front of the backdrop, behind the side panels at 1).
@@ -372,17 +448,21 @@ namespace
     {
         bn::sprite_ptr sprite;
         bn::optional<bn::sprite_ptr> spring;
+        bn::optional<bn::sprite_ptr> right;     // a wide shelf's right half
         fixed x, y;             // middle of the surface, and its height
+        fixed prev_y;           // the surface last frame (a bobbing star moves)
         fixed base_y;           // the North Star's bobbing stars: the middle of the bob (y moves round it)
         int bob = -1;           // ... and where in the bob it starts (degrees), or -1 = it doesn't bob
         fixed vx = 0;           // movers
-        int state = 0;          // a cookie: frames since you jumped off it and it started to break (0 = whole)
+        int state = 0;          // a one-jump block: frames since you jumped off it and it started to break (0 = whole)
         int spring_dx = 0;      // the jack-in-the-box's place on the shelf
         int spring_pop = 0;     // frames it stays open
         platform_kind kind = SHELF;
+        shelf_size size = NORMAL;
+        const break_block* block = nullptr;     // BREAKS: which one
         bool has_spring = false;
         bool chain = false;     // part of the reachable line (for the bot and the checks)
-        int look = 0;           // the frame (by zone)
+        int look = 0;           // the frame (by place)
     };
 
     struct reindeer
@@ -412,7 +492,7 @@ namespace
     {
     public:
         climb_game() :
-            _backdrop(zone_bg(0).create_bg(8, 48)),
+            _backdrop(PLACES[0].backdrop->create_bg(8, 48)),
             _frame(bn::regular_bg_items::climb_frame.create_bg(8, 48)),
             _mat(bn::sprite_affine_mat_ptr::create()),
             _player(sb::character_sprite(sb::player_character()).create_sprite(0, 0, sb::FRAME_DOWN)),
@@ -463,11 +543,12 @@ namespace
             _frames = 0;
             _springs = 0;
             _boosts = 0;
-            _cookies_broken = 0;
+            _blocks_broken = 0;
             _last_reindeer_m = 0;
             _reindeer_space = sb::rand_range(0, REINDEER_SPACE_MAX - REINDEER_SPACE_MIN);
             _gen_y = 0;
             _gen_x = 0;
+            _gen_size = NORMAL;
             _zone = 0;
             _zone_fade = 0;
             _next_zone = 0;
@@ -480,9 +561,9 @@ namespace
             _mat_flip = 0;
             _notice.clear();
             _popup.clear();
-            _backdrop.set_item(zone_bg(0));
+            _backdrop.set_item(*PLACES[0].backdrop);
             _backdrop.set_blending_enabled(false);
-            bn::bg_palettes::set_transparent_color(ZONE_SKY[0]);
+            bn::bg_palettes::set_transparent_color(PLACES[0].sky);
             _floor_alive = true;
 
             for(int i = 0; i < 5; ++i)
@@ -502,8 +583,8 @@ namespace
                 _zone = zone_of(_start_m);
                 _last_reindeer_m = _start_m;
                 _popped_tier = sb::progress::TIER_GOLD;     // (a test climb: no ornament pop-ups)
-                _backdrop.set_item(zone_bg(_zone));
-                bn::bg_palettes::set_transparent_color(ZONE_SKY[_zone]);
+                _backdrop.set_item(*PLACES[_zone].backdrop);
+                bn::bg_palettes::set_transparent_color(PLACES[_zone].sky);
                 add_platform(SHELF, 0, 0, true);
             }
 
@@ -544,7 +625,7 @@ namespace
                     _fall_t = 0;
                     sb::sfx(bn::sound_items::sfx_miss);
                     SB_EV("climb fell ", metres(), " m ", _frames / 60, "s springs ", _springs, " reindeer ",
-                          _boosts, " cookies ", _cookies_broken);
+                          _boosts, " blocks ", _blocks_broken);
 #ifdef SB_DEV
                     // For the fairness audit: the gap from the last surface you bounced on to the lowest chain
                     // platform above it (always <= MAX_GAP unless the generator broke its promise).
@@ -606,9 +687,9 @@ namespace
             return _springs;
         }
 
-        int cookies_broken() const
+        int blocks_broken() const
         {
-            return _cookies_broken;
+            return _blocks_broken;
         }
 
         int boosts() const
@@ -624,7 +705,7 @@ namespace
             _ready2.set(0, -32, "Press A", sb::text_color::WHITE, sb::align::CENTER);
 #if defined(SB_DEV) && ! defined(SBT_CLIMB_BOT)
             bn::string<32> place("Up/Down: ");
-            place.append(sb::to_text(ZONE_START[zone_of(_start_m)]));
+            place.append(sb::to_text(zone_start(zone_of(_start_m))));
             place.append(" m");
             _ready3.set(0, -64, place, sb::text_color::WHITE, sb::align::CENTER);
 #endif
@@ -646,10 +727,10 @@ namespace
                 return;
             }
 
-            _start_m = ZONE_START[(zone_of(_start_m) + step + ZONE_COUNT) % ZONE_COUNT];
+            _start_m = zone_start((zone_of(_start_m) + step + ZONE_COUNT) % ZONE_COUNT);
             reset();
             show_ready();
-            SB_EV("climb dev start ", _start_m, " m ", ZONE_NAMES[zone_of(_start_m)]);
+            SB_EV("climb dev start ", _start_m, " m ", place_at(_start_m).name);
         }
 #endif
 
@@ -746,6 +827,25 @@ namespace
 
 #ifdef SBT_CLIMB_BOT
         input autopilot();
+
+        // SBT_CLIMB_BOT=4, the sweep: climb n of every bot (1 to 4) from every place in turn, each until it falls
+        // or is ZONE_HEIGHT above its start.
+        void sweep_start(int n)
+        {
+            _bot = 1 + n % 4;
+            _start_m = zone_start((n / 4) % ZONE_COUNT);
+        }
+
+        bool sweep_done() const
+        {
+            return SBT_CLIMB_BOT == 4 && metres() >= _start_m + ZONE_HEIGHT;
+        }
+
+        void sweep_log() const
+        {
+            BN_LOG("climb sweep bot ", _bot, " from ", _start_m, sweep_done() ? " passed " : " fell ", metres(),
+                   " frames ", _frames, " reindeer ", _boosts);
+        }
 #endif
 
     private:
@@ -783,10 +883,11 @@ namespace
         int _fall_t = 0;
         int _frames = 0;
         int _springs = 0, _boosts = 0;
-        int _cookies_broken = 0;    // cookies you've jumped off (and broken) this climb
+        int _blocks_broken = 0;    // one-jump blocks you've jumped off this climb
         int _last_reindeer_m = 0;
         int _reindeer_space = 0;    // metres from the last reindeer before the next can come (random each time)
-        fixed _gen_y, _gen_x;       // the last chain platform
+        fixed _gen_y, _gen_x;       // the last chain platform ...
+        shelf_size _gen_size = NORMAL;      // ... and its size
         fixed _last_land;           // where the feet last bounced (dev audit)
         bool _floor_alive = true;
         int _zone = 0, _next_zone = 0, _zone_fade = 0;
@@ -800,6 +901,9 @@ namespace
         bn::optional<bn::sprite_ptr> _hud_ornament;     // the next ornament, in the left panel
         sb::label _hud_best_title, _hud_best, _hud_best_name;
         sb::label _notice, _popup, _ready1, _ready2, _ready3;     // (_ready3: dev ROM, where the climb starts)
+#ifdef SBT_CLIMB_BOT
+        int _bot = bn::min(SBT_CLIMB_BOT, 3);
+#endif
 #ifdef SBT_CLIMB_START
         int _start_m = SBT_CLIMB_START;
 #else
@@ -816,7 +920,7 @@ namespace
         {
             _last_land = _y;
             set_gravity();
-            _vy = zone_of(metres_at(_y)) == ZONE_MOON ? speed * MOON_SPEED : speed;
+            _vy = place_at(metres_at(_y)).floaty ? speed * FLOATY_SPEED : speed;
             _squash = 6;
 
             if(_tow_cam)
@@ -829,9 +933,9 @@ namespace
         // This jump's gravity: lower on the Moon (chosen as you leave a surface, so the height never changes mid-jump).
         void set_gravity()
         {
-            bool moon = zone_of(metres_at(_y)) == ZONE_MOON;
-            _grav = moon ? _feel.gravity * MOON_GRAVITY : _feel.gravity;
-            _max_fall = moon ? _feel.max_fall * MOON_SPEED : _feel.max_fall;
+            bool floaty = place_at(metres_at(_y)).floaty;
+            _grav = floaty ? _feel.gravity * FLOATY_GRAVITY : _feel.gravity;
+            _max_fall = floaty ? _feel.max_fall * FLOATY_SPEED : _feel.max_fall;
         }
 
         void start_boost([[maybe_unused]] bool from_dev)
@@ -855,7 +959,7 @@ namespace
             _cam_catchup = false;
             // Where the coast will top out: the tow, then the rise after it (v^2 / 2g at the gravity here).
             fixed release = _y + BOOST_SPEED * BOOST_FRAMES;
-            fixed g = zone_of(metres_at(release)) == ZONE_MOON ? _feel.gravity * MOON_GRAVITY : _feel.gravity;
+            fixed g = place_at(metres_at(release)).floaty ? _feel.gravity * FLOATY_GRAVITY : _feel.gravity;
             fixed coast = BOOST_SPEED * BOOST_SPEED / (g * 2);
             fixed top = release + coast;
             _catch_lo = top - CATCH_BELOW;
@@ -936,6 +1040,7 @@ namespace
             for(int i = 0; i < _platforms.size(); )
             {
                 platform& p = _platforms[i];
+                p.prev_y = p.y;
 
                 if(p.bob >= 0)
                 {
@@ -946,7 +1051,7 @@ namespace
                 {
                     p.x += p.vx;
 
-                    if(p.x > FIELD_HALF - PLATFORM_HALF - 1 || p.x < -FIELD_HALF + PLATFORM_HALF + 1)
+                    if(bn::abs(p.x) > edge_of(NORMAL))
                     {
                         p.vx = -p.vx;
                         p.x += p.vx;
@@ -957,26 +1062,26 @@ namespace
                 {
                     ++p.state;
 
-                    if(p.kind == GINGER && p.state > COOKIE_BURST_END)
+                    if(p.kind == BREAKS && p.state > BREAK_BURST_END)
                     {
-                        // The bits fall away, slowly enough to see the crumbs.
-                        p.y -= bn::min(p.state - COOKIE_BURST_END, 40) * fixed(0.125);
+                        // The bits fall away, slowly enough to see them.
+                        p.y -= bn::min(p.state - BREAK_BURST_END, 40) * p.block->fall;
                     }
 
-                    // (Dev ROM: shots of the breaking cookie, one per stage, for checking it by eye.)
-                    if(p.kind == GINGER && _cookies_broken <= 8)
+                    // (Dev ROM: shots of the breaking block, one per stage, for checking it by eye.)
+                    if(p.kind == BREAKS && _blocks_broken <= 8)
                     {
-                        if(p.state == COOKIE_CRACK_END + 2)
+                        if(p.state == BREAK_CRACK_END + 2)
                         {
-                            SB_SHOT("climb_cookie_burst");
+                            SB_SHOT("climb_block_burst");
                         }
-                        else if(p.state == COOKIE_HALVES_END - 6)
+                        else if(p.state == BREAK_HALVES_END - 6)
                         {
-                            SB_SHOT("climb_cookie_halves");
+                            SB_SHOT("climb_block_halves");
                         }
-                        else if(p.state == COOKIE_CRUMBS_END - 8)
+                        else if(p.state == BREAK_BITS_END - 8)
                         {
-                            SB_SHOT("climb_cookie_crumbs");
+                            SB_SHOT("climb_block_bits");
                         }
                     }
                 }
@@ -988,7 +1093,7 @@ namespace
 
                 // (A bobbing star goes by the middle of its bob, so the one you bounced from is never taken early.)
                 bool gone = (p.bob >= 0 ? p.base_y : p.y) < _cam - 82 ||
-                            (p.kind == GINGER && p.state > COOKIE_CRUMBS_END);
+                            (p.kind == BREAKS && p.state > BREAK_BITS_END);
 
                 if(gone)
                 {
@@ -1047,7 +1152,9 @@ namespace
         {
             fixed prev_y = _y - _vy;
 
-            // Landing: only while falling, crossing a surface from above, and not towed.
+            // Landing: only while falling, crossing a surface from above, and not towed. The feet last frame are
+            // compared with where the surface was last frame: before decision 0081 a rising star now and then
+            // slipped past your feet between two frames, and you fell through it.
             if(_vy < 0 && _boost == 0)
             {
                 bool on_floor = _floor_alive && prev_y >= 0 && _y <= 0;
@@ -1079,7 +1186,7 @@ namespace
                         fixed top = p.y + SPRING_TOP;
                         fixed sdx = bn::abs(wrap_dx(p.x + p.spring_dx, _x));
 
-                        if(prev_y >= top && _y <= top && sdx <= SPRING_HALF + FOOT_HALF)
+                        if(prev_y >= p.prev_y + SPRING_TOP && _y <= top && sdx <= SPRING_HALF + FOOT_HALF)
                         {
                             _y = top;
                             bounce(_feel.spring);
@@ -1092,19 +1199,19 @@ namespace
                         }
                     }
 
-                    if(prev_y >= p.y && _y <= p.y && dx <= PLATFORM_HALF + FOOT_HALF)
+                    if(prev_y >= p.prev_y && _y <= p.y && dx <= SIZE_HALF[p.size] + FOOT_HALF)
                     {
                         _y = p.y;
                         bounce(_feel.bounce);
                         sb::sfx(bn::sound_items::sfx_bounce);
 
-                        if(p.kind == GINGER)
+                        if(p.kind == BREAKS)
                         {
-                            // A cookie: you jump off it once, and it bursts into crumbs (v0.6.1).
+                            // A one-jump block: you jump off it once, and it breaks (v0.6.1).
                             p.state = 1;
-                            sb::sfx(bn::sound_items::sfx_crumble);
-                            ++_cookies_broken;
-                            SB_EV("climb cookie broke at ", metres(), " m");
+                            p.block->sound->play(BREAK_VOLUME, p.block->pitch, 0);
+                            ++_blocks_broken;
+                            SB_EV("climb block broke ", p.block->name, " at ", metres(), " m");
                         }
 
                         break;
@@ -1190,7 +1297,7 @@ namespace
                 _next_zone = zone;
                 _zone_fade = ZONE_FADE * 2;
                 _backdrop.set_blending_enabled(true);
-                _notice.set(0, -60, ZONE_NAMES[zone], sb::text_color::YELLOW, sb::align::CENTER);
+                _notice.set(0, -60, PLACES[zone].name, sb::text_color::YELLOW, sb::align::CENTER);
                 _notice_t = 90;
                 SB_EV("climb zone ", zone, " at ", metres(), " m");
             }
@@ -1210,6 +1317,7 @@ namespace
             for(platform& p : _platforms)
             {
                 p.y -= by;
+                p.prev_y -= by;
                 p.base_y -= by;
             }
 
@@ -1221,57 +1329,97 @@ namespace
         }
 
         // -------------------------------------------------------------------------- the level generator
-        platform& add_platform(platform_kind kind, fixed x, fixed y, bool chain)
+        platform& add_platform(platform_kind kind, fixed x, fixed y, bool chain, shelf_size size = NORMAL)
         {
             BN_ASSERT(! _platforms.full(), "Star Climb: too many platforms");
-            int zone = zone_of(metres_at(y));
-            int look = F_SHELF;
+            const place& here = place_at(metres_at(y));
+            const bn::sprite_item* item = &bn::sprite_items::climb_platforms;
+            int look;
+
+            // (The last step of a place can end in the next one, which may not have that size: then a normal one.)
+            if(kind != SHELF || here.shelf.frame[size] < 0)
+            {
+                size = NORMAL;
+            }
+
+            x = bn::clamp(x, fixed(-edge_of(size)), fixed(edge_of(size)));
 
             switch(kind)
             {
             case SHELF:
-                look = ZONE_SHELF[zone];
+                look = here.shelf.frame[size];
                 break;
 
             case MOVER:
-                look = ZONE_MOVER[zone];
+                look = here.mover;
                 break;
 
-            default:    // GINGER
-                look = F_GINGER;
+            default:    // BREAKS
+                BN_ASSERT(here.block, "Star Climb: no one-jump block in this place");
+                item = here.block->item;
+                look = here.block->first;
                 break;
             }
 
-            bn::sprite_ptr s = bn::sprite_items::climb_platforms.create_sprite(0, 0, look);
+            bn::sprite_ptr s = item->create_sprite(0, 0, look);
             s.set_bg_priority(SPRITE_PRIORITY);
             s.set_z_order(Z_PLATFORM);
-            _platforms.push_back(platform{ bn::move(s), bn::optional<bn::sprite_ptr>(), x, y, y });
+            _platforms.push_back(platform{ bn::move(s), bn::optional<bn::sprite_ptr>(),
+                                           bn::optional<bn::sprite_ptr>(), x, y, y, y });
             platform& p = _platforms.back();
             p.kind = kind;
+            p.size = size;
             p.look = look;
             p.chain = chain;
-            p.base_y = y;
 
-            if(kind == SHELF && zone == ZONE_NORTH)
+            if(kind == BREAKS)
+            {
+                p.block = here.block;
+            }
+
+            if(size == WIDE)
+            {
+                bn::sprite_ptr right = item->create_sprite(0, 0, look + 1);
+                right.set_bg_priority(SPRITE_PRIORITY);
+                right.set_z_order(Z_PLATFORM);
+                p.right = bn::move(right);
+            }
+
+            if(kind == SHELF && here.bobs)
             {
                 p.bob = (x.integer() * 37 + y.integer() * 11) & 255;    // each star in its own time
                 p.y = p.base_y + bn::degrees_lut_sin((p.bob + _frames * 3) % 360) * BOB_AMP;
+                p.prev_y = p.y;
             }
 
             return p;
+        }
+
+        // A size for a shelf here, by the place's mix.
+        static shelf_size pick_size(const place& here)
+        {
+            int roll = sb::rand_range(0, 99);
+            return roll < here.small_pct ? SMALL : roll < here.small_pct + here.wide_pct ? WIDE : NORMAL;
+        }
+
+        // The size of a spare shelf: never wide (it would fill the gap). Where shelves are only long or short: short.
+        static shelf_size spare_size(const place& here)
+        {
+            shelf_size size = pick_size(here);
+            return size != WIDE ? size : here.small_pct + here.wide_pct == 100 ? SMALL : NORMAL;
         }
 
         // A random x for a platform: anywhere (inside the playfield), but after a big gap not too far round from
         // the last chain platform, so you have time to steer there. From 300 m that allowance widens (more
         // steering at full speed), up to anywhere from 580 m: even at the biggest gap a full-speed steer covers
         // about 80 px before the feet drop to the next surface, and nothing is more than 72 px round the wrap.
-        fixed pick_x(fixed from_x, int gap, int m)
+        fixed pick_x(fixed from_x, int gap, int m, shelf_size size)
         {
-            constexpr int EDGE = FIELD_HALF - PLATFORM_HALF - 1;
+            const int edge = edge_of(size);
 
             if(gap <= 30)
             {
-                return sb::rand_range(-EDGE, EDGE);
+                return sb::rand_range(-edge, edge);
             }
 
             int reach = 72 - (gap - 30) * 28 / 10;      // 72 px round at a 30 px gap, 44 at the biggest (40) ...
@@ -1279,7 +1427,7 @@ namespace
 
             for(int tries = 0; tries < 8; ++tries)
             {
-                int x = sb::rand_range(-EDGE, EDGE);
+                int x = sb::rand_range(-edge, edge);
 
                 if(bn::abs(wrap_dx(from_x, x)) <= reach)
                 {
@@ -1287,25 +1435,30 @@ namespace
                 }
             }
 
-            return bn::clamp(from_x, fixed(-EDGE), fixed(EDGE));
+            return bn::clamp(from_x, fixed(-edge), fixed(edge));
         }
 
-        // An x at least `away` px round from both a and b (for the extras), or a's far side.
-        fixed pick_x_away(fixed a, fixed b, int away)
+        // An x for an extra (a platform of `size`), clear of the platforms at a and b: 4 px or more to the side of
+        // both. If it finds no such place (two wide shelves can fill the playfield), the clearest one it tried.
+        fixed pick_x_away(fixed a, shelf_size size_a, fixed b, shelf_size size_b, shelf_size size)
         {
-            constexpr int EDGE = FIELD_HALF - PLATFORM_HALF - 1;
+            const int edge = edge_of(size);
+            fixed best_x = 0, best_room = -1000;
 
-            for(int tries = 0; tries < 10; ++tries)
+            for(int tries = 0; tries < 10 && best_room < 4; ++tries)
             {
-                int x = sb::rand_range(-EDGE, EDGE);
+                int x = sb::rand_range(-edge, edge);
+                fixed room = bn::min(bn::abs(wrap_dx(a, x)) - SIZE_HALF[size_a], bn::abs(wrap_dx(b, x)) - SIZE_HALF[size_b]) -
+                             SIZE_HALF[size];
 
-                if(bn::abs(wrap_dx(a, x)) >= away && bn::abs(wrap_dx(b, x)) >= away)
+                if(room > best_room)
                 {
-                    return x;
+                    best_room = room;
+                    best_x = x;
                 }
             }
 
-            return wrap_x(a + FIELD_HALF);
+            return best_x;
         }
 
         // The first shelves keep out from under "Get ready! / Press A" (show_ready(): screen y -46 and -32 while the
@@ -1318,7 +1471,7 @@ namespace
         fixed clear_of_ready_text(fixed x, fixed y) const
         {
             constexpr int CLEAR = 46;       // the words' half width (about 34 px) plus half a shelf
-            constexpr int EDGE = FIELD_HALF - PLATFORM_HALF - 1;
+            constexpr int EDGE = edge_of(NORMAL);
 
             if(! under_ready_text(y) || bn::abs(x) >= CLEAR)
             {
@@ -1344,9 +1497,9 @@ namespace
         // shelves never go below 20% (they were gone by 460 m). The gaps are smaller too (gap_max()).
         static int mover_pct(int m)
         {
-            if(zone_of(m) == ZONE_CLOUDS)
+            if(int pct = place_at(m).movers; pct != BY_HEIGHT)
             {
-                return CLOUDS_MOVER_PCT;
+                return pct;
             }
 
             return m < 40 ? 0 : bn::min(10 + (m - 40) / 13, 45);           // 10% at 40 m, 45% from 495 m
@@ -1359,52 +1512,58 @@ namespace
             return fixed(0.35) + fixed(bn::min(m, 840)) / 1400;             // 0.35 px/frame, 0.95 from 840 m
         }
 
-        // Round 9 (decision 0062, Adam: keep the cookies, but a bit less often, most of all in the clouds): 10% at
-        // 80 m up to 25% from 320 m (was 15% to 35%), and only 12% in the clouds. (v0.6.1: the cloud puffs that
-        // were rolled after these, 15% to 30% from 120 m, are gone; Adam wanted no cloud blocks at all.)
-        static int ginger_pct(int m)
+        // The one-jump blocks (round 9, decision 0062, Adam: keep the cookies, but a bit less often): 10% at 80 m up
+        // to 25% from 320 m (was 15% to 35%). Only where the place has one. (v0.6.1: the cloud puffs that were rolled
+        // after these, 15% to 30% from 120 m, are gone; Adam wanted no cloud blocks at all.)
+        static int break_pct(int m)
         {
-            if(zone_of(m) == ZONE_CLOUDS)
-            {
-                return 0;       // (decision 0077)
-            }
-
             return m < 80 ? 0 : bn::min(10 + (m - 80) / 16, 25);           // 10% at 80 m, 25% from 320 m
         }
 
         static int spare_pct(int m)
         {
-            if(zone_of(m) == ZONE_CLOUDS)
+            if(int pct = place_at(m).spares; pct != BY_HEIGHT)
             {
-                return CLOUDS_SPARE_PCT;
+                return pct;
             }
 
             return m < 100 ? 60 : bn::max(20, 60 - (m - 100) / 6);        // the safety net thins to 20% by 340 m
         }
 
-        // The cookie "twins" (round 9: fewer too; was 10% to 20%, and only 5% in the clouds).
+        // The one-jump "twins", level with a chain platform (round 9: fewer too; was 10% to 20%).
         static int twin_pct(int m)
         {
-            if(zone_of(m) == ZONE_CLOUDS)
-            {
-                return 0;       // (decision 0077)
-            }
-
             return m < 250 ? 0 : bn::min(6 + (m - 250) / 25, 14);          // 6% at 250 m, 14% from 450 m
         }
 
         void add_chain_step()
         {
             int m = metres_at(_gen_y);
+            const place& here = place_at(m);
 
-            // What the next chain platform is: a shelf or a mover (both stay; a cookie is never part of the chain,
-            // since it's gone once used and you could miss the next one and fall back below it).
+            // What the next chain platform is: a shelf or a mover (both stay; a one-jump block is never part of the
+            // chain, since it's gone once used and you could miss the next one and fall back below it).
             platform_kind kind = sb::rand_range(0, 99) < mover_pct(m) ? MOVER : SHELF;
 
             // A jack-in-the-box on a plain shelf now and then (never on the biggest gaps: its lid is higher).
             bool spring = kind == SHELF && m >= 10 && sb::rand_range(0, 99) < (m < 300 ? 6 : 8);
-            bool clouds = zone_of(m) == ZONE_CLOUDS;
-            int gap = clouds ? sb::rand_range(CLOUDS_GAP_MIN, CLOUDS_GAP_MAX) : sb::rand_range(gap_min(m), gap_max(m));
+
+            // Now and then a reindeer, standing on top of a plain shelf (never where the last one drops you).
+            bool deer = ! _reindeer && kind == SHELF && ! spring && m >= REINDEER_FIRST &&
+                        m - _last_reindeer_m >= _reindeer_space && sb::rand_range(0, 99) < REINDEER_PCT;
+
+            // Its size (decision 0081). A box or a reindeer needs room to stand on.
+            shelf_size size = kind == SHELF ? pick_size(here) : NORMAL;
+
+            if((spring || deer) && size == SMALL)
+            {
+                size = here.small_pct + here.wide_pct == 100 ? WIDE : NORMAL;
+            }
+
+            bool far = size == WIDE && here.wide_gap_lo != BY_HEIGHT;
+            int gap = far ? sb::rand_range(here.wide_gap_lo, here.wide_gap_hi) :
+                      here.gap_lo != BY_HEIGHT ? sb::rand_range(here.gap_lo, here.gap_hi) :
+                                                 sb::rand_range(gap_min(m), gap_max(m));
 
             // Where the reindeer drops you: plain shelves, small gaps and some spares (decisions 0041, 0077).
             bool catching = _gen_y + gap >= _catch_lo && _gen_y <= _catch_hi;
@@ -1412,7 +1571,9 @@ namespace
             if(catching)
             {
                 kind = SHELF;
+                size = NORMAL;
                 spring = false;
+                deer = false;
                 gap = bn::min(gap, CATCH_GAP);
             }
 
@@ -1422,15 +1583,22 @@ namespace
             }
 
             // The North Star's stars bob: keep their middles closer, so they're never more than MAX_GAP apart.
-            if(zone_of(metres_at(_gen_y + gap)) == ZONE_NORTH)
+            if(here.bobs || place_at(metres_at(_gen_y + gap)).bobs)
             {
                 gap = bn::min(gap, (spring ? SPRING_MAX_GAP : MAX_GAP) - BOB_AMP * 2);
             }
 
             fixed y = _gen_y + gap;
             fixed prev_x = _gen_x;
-            fixed x = clear_of_ready_text(pick_x(prev_x, gap, m), y);
-            platform& p = add_platform(kind, x, y, true);
+
+            if(size == WIDE && under_ready_text(y))
+            {
+                size = NORMAL;      // (dev ROM, starting high up: a wide one can't keep clear of the words)
+            }
+
+            platform& p = add_platform(kind, clear_of_ready_text(pick_x(prev_x, gap, m, size), y), y, true, size);
+            fixed x = p.x;
+            size = p.size;
 
             if(kind == MOVER)
             {
@@ -1450,42 +1618,9 @@ namespace
 
             SB_CHECK(gap <= MAX_GAP && gap > 0, "climb gap ", gap, " at ", m);
 
-            // Extras between the last chain platform and this one: a spare shelf, or higher up a cookie.
-            constexpr int AWAY = PLATFORM_HALF * 2 + 4;
-            fixed mid = _gen_y + gap / 2;
-            bool room = gap >= 18 && _platforms.size() < _platforms.max_size() - 5 && ! under_ready_text(mid);
-            int extra_roll = sb::rand_range(0, 99);
-
-            // (No cookie on the last step up into the clouds either.)
-            bool cookies = zone_of(metres_at(y + 2)) != ZONE_CLOUDS;
-
-            if(catching)
+            if(deer)
             {
-                if(room && extra_roll < CATCH_SPARE_PCT)
-                {
-                    add_platform(SHELF, pick_x_away(prev_x, x, AWAY), mid + sb::rand_range(-3, 3), false);
-                }
-            }
-            else if(room && cookies && extra_roll < ginger_pct(m))
-            {
-                add_platform(GINGER, pick_x_away(prev_x, x, AWAY), mid + sb::rand_range(-3, 3), false);
-            }
-            else if(room && sb::rand_range(0, 99) < spare_pct(m))
-            {
-                add_platform(SHELF, pick_x_away(prev_x, x, AWAY), mid + sb::rand_range(-3, 3), false);
-            }
-
-            // Higher up, a cookie "twin" level with the next chain platform, elsewhere (one jump, then it's gone).
-            if(cookies && ! spring && ! catching && _platforms.size() < _platforms.max_size() - 5 &&
-               sb::rand_range(0, 99) < twin_pct(m))
-            {
-                add_platform(GINGER, pick_x_away(x, x, AWAY), y + sb::rand_range(-2, 2), false);
-            }
-
-            // Now and then a reindeer, standing on top of a plain shelf (never where the last one drops you).
-            if(! _reindeer && kind == SHELF && ! spring && ! catching && m >= REINDEER_FIRST &&
-               m - _last_reindeer_m >= _reindeer_space && sb::rand_range(0, 99) < REINDEER_PCT)
-            {
+                SB_CHECK(size != SMALL, "climb reindeer on a small shelf at ", m);
                 bn::sprite_ptr s = bn::sprite_items::climb_reindeer.create_sprite(0, 0);
                 s.set_bg_priority(SPRITE_PRIORITY);
                 s.set_z_order(Z_REINDEER);
@@ -1495,9 +1630,45 @@ namespace
                 _reindeer->bob = p.bob;
                 _last_reindeer_m = m;
                 _reindeer_space = sb::rand_range(REINDEER_SPACE_MIN, REINDEER_SPACE_MAX);
-                SB_EV("climb reindeer spawn ", m, " m on ", ZONE_NAMES[zone_of(m)], " shelf");
+                SB_EV("climb reindeer spawn ", m, " m on ", here.name, " shelf");
             }
 
+            // Extras between the last chain platform and this one: a spare shelf, or higher up a one-jump block.
+            fixed mid = _gen_y + gap / 2;
+            bool room = gap >= 18 && _platforms.size() < _platforms.max_size() - 5 && ! under_ready_text(mid);
+            int extra_roll = sb::rand_range(0, 99);
+
+            // (Both ends of the step must be in a place with a block: no cookie on the last step up into the clouds.)
+            bool blocks = here.block && place_at(metres_at(y + 2)).block;
+
+            if(catching)
+            {
+                if(room && extra_roll < CATCH_SPARE_PCT)
+                {
+                    add_platform(SHELF, pick_x_away(prev_x, _gen_size, x, size, NORMAL), mid + sb::rand_range(-3, 3),
+                                 false);
+                }
+            }
+            else if(room && blocks && extra_roll < break_pct(m))
+            {
+                add_platform(BREAKS, pick_x_away(prev_x, _gen_size, x, size, NORMAL), mid + sb::rand_range(-3, 3),
+                             false);
+            }
+            else if(room && sb::rand_range(0, 99) < spare_pct(m))
+            {
+                shelf_size spare = spare_size(here);
+                add_platform(SHELF, pick_x_away(prev_x, _gen_size, x, size, spare), mid + sb::rand_range(-3, 3),
+                             false, spare);
+            }
+
+            // Higher up, a one-jump "twin" level with the next chain platform, elsewhere.
+            if(blocks && ! spring && ! catching && _platforms.size() < _platforms.max_size() - 5 &&
+               sb::rand_range(0, 99) < twin_pct(m))
+            {
+                add_platform(BREAKS, pick_x_away(x, size, x, size, NORMAL), y + sb::rand_range(-2, 2), false);
+            }
+
+            _gen_size = size;
             _gen_y = y;
             _gen_x = x;
         }
@@ -1512,8 +1683,8 @@ namespace
                 if(_zone_fade == ZONE_FADE)
                 {
                     _zone = _next_zone;
-                    _backdrop.set_item(zone_bg(_zone));
-                    bn::bg_palettes::set_transparent_color(ZONE_SKY[_zone]);
+                    _backdrop.set_item(*PLACES[_zone].backdrop);
+                    bn::bg_palettes::set_transparent_color(PLACES[_zone].sky);
                     SB_SHOT("climb_zone");
                 }
 
@@ -1688,7 +1859,7 @@ namespace
         }
 
         // -------------------------------------------------------------------------- drawing
-        static void place(bn::sprite_ptr& s, fixed x, fixed screen_y)
+        static void put(bn::sprite_ptr& s, fixed x, fixed screen_y)
         {
             bool on = screen_y > -110 && screen_y < 110;
             s.set_visible(on);
@@ -1708,47 +1879,51 @@ namespace
             {
                 fixed sy = _cam - p.y + 8 - SURFACE_ROW;
                 int frame = p.look;
+                const bn::sprite_item* item = &bn::sprite_items::climb_platforms;
 
-                fixed shiver = 0;
-
-                if(p.kind == GINGER)
+                if(p.kind == BREAKS)
                 {
-                    frame = cookie_frame(p.state);
-
-                    if(p.state == 0)
-                    {
-                        shiver = cookie_shiver(_frames + p.x.integer() * 7);
-                    }
+                    item = p.block->item;
+                    frame = break_frame(*p.block, p.state);
                 }
                 else if(p.kind == MOVER)
                 {
                     frame = p.look + (_frames / 8) % 2;
                 }
-                else if(p.look == F_STAR)
+                else if(p.bob >= 0 && ((_frames + p.bob) / 20) % 2)
                 {
-                    frame = F_STAR + ((_frames + p.bob) / 20) % 2;     // twinkling
+                    frame = p.look + (p.size == WIDE ? 2 : 1);      // twinkling
                 }
 
-                p.sprite.set_tiles(bn::sprite_items::climb_platforms.tiles_item(), frame);
+                p.sprite.set_tiles(item->tiles_item(), frame);
 
                 if(p.kind == MOVER)
                 {
                     p.sprite.set_horizontal_flip(p.vx < 0);
                 }
 
-                place(p.sprite, p.x + shiver, sy);
+                if(p.right)
+                {
+                    p.right->set_tiles(item->tiles_item(), frame + 1);
+                    put(p.sprite, p.x - 16, sy);
+                    put(*p.right, p.x + 16, sy);
+                }
+                else
+                {
+                    put(p.sprite, p.x, sy);
+                }
 
                 if(p.spring)
                 {
                     // The box stands on the shelf: its bottom row on the surface.
                     p.spring->set_tiles(bn::sprite_items::climb_spring.tiles_item(), p.spring_pop > 0 ? 1 : 0);
-                    place(*p.spring, p.x + p.spring_dx, _cam - p.y - 16);
+                    put(*p.spring, p.x + p.spring_dx, _cam - p.y - 16);
                 }
             }
 
             for(int i = 0; i < _floor.size(); ++i)
             {
-                place(_floor[i], -64 + i * 32, _cam + 8 - SURFACE_ROW);
+                put(_floor[i], -64 + i * 32, _cam + 8 - SURFACE_ROW);
             }
 
             if(_reindeer)
@@ -1759,7 +1934,7 @@ namespace
                 r.sprite.set_tiles(bn::sprite_items::climb_reindeer.tiles_item(), frame);
                 fixed bob = r.towing || r.leaving || r.standing ? fixed(0) : bn::degrees_lut_sin((r.t * 4) % 360) * 3;
                 r.sprite.set_horizontal_flip(_facing < 0 && r.towing);
-                place(r.sprite, r.x, _cam - r.y + bob);
+                put(r.sprite, r.x, _cam - r.y + bob);
 
                 // Flying off, it goes behind the right-hand panel.
                 if(bn::abs(r.x) > FIELD_HALF + 12)
@@ -1850,11 +2025,11 @@ namespace
 
             // The feet stay on the ground while scaled: the sprite scales round its middle, 16 * sy px above them.
             fixed screen_y = _cam - _y - sy * 16;
-            place(_player, _x, screen_y);
+            put(_player, _x, screen_y);
 
             if(_x > FIELD_HALF - 7 || _x < -FIELD_HALF + 7)
             {
-                place(_player_wrap, _x > 0 ? _x - FIELD_W : _x + FIELD_W, screen_y);
+                put(_player_wrap, _x > 0 ? _x - FIELD_W : _x + FIELD_W, screen_y);
             }
             else
             {
@@ -1876,8 +2051,12 @@ namespace
         static fixed s_target_x;
         static bool s_has_target = false;
         static int s_error = 0;
-        constexpr int LOOK_EVERY = SBT_CLIMB_BOT == 1 ? 9 : (SBT_CLIMB_BOT == 2 ? 4 : 1);
-        constexpr int AIM_ERROR = SBT_CLIMB_BOT == 1 ? 9 : (SBT_CLIMB_BOT == 2 ? 5 : 1);
+        // (4, only in the sweep: slow and clumsy, so it often misses the edge of a platform. It shows what a
+        // platform's size does: the others aim well enough to hit the smallest ones.)
+        constexpr int LOOKS[] = { 9, 4, 1, 9 };         // looks again every ... frames
+        constexpr int ERRORS[] = { 9, 5, 1, 20 };       // aims at most ... px off
+        const int LOOK_EVERY = LOOKS[_bot - 1];
+        const int AIM_ERROR = ERRORS[_bot - 1];
         input in;
 
         if(_phase == phase::READY)
@@ -1975,7 +2154,7 @@ namespace
         { sb::KEY_DPAD, "", "Move" }, { 0, "", "edges wrap round" },
     };
     constexpr sb::controls_label PLATFORM_LABELS[] = {
-        { 0, "Box", "big jump" }, { 0, "Cookie", "1 jump only" },
+        { 0, "Box", "big jump" }, { 0, "Cracked", "1 jump only" },
     };
     constexpr sb::controls_label PAUSE_LABELS[] = {
         { sb::KEY_START, "Start", "Pause" }, { 0, "", "How to play" },
@@ -2000,7 +2179,7 @@ namespace
         {
             _game.set_hud_visible(false);
             _game.set_scene_visible(false);
-            _game.backdrop().set_item(zone_bg(0));
+            _game.backdrop().set_item(*PLACES[0].backdrop);
             _game.backdrop().set_blending_enabled(false);
             bn::blending::set_transparency_alpha(1);
             _mat = bn::sprite_affine_mat_ptr::create();
@@ -2052,7 +2231,7 @@ namespace
             _shelves.clear();
             _box.reset();
             // The backdrop back as the climb had it.
-            _game.backdrop().set_item(zone_bg(_game._zone));
+            _game.backdrop().set_item(*PLACES[_game._zone].backdrop);
             _game.backdrop().set_blending_enabled(false);
             bn::blending::set_transparency_alpha(1);
             _game._zone_fade = 0;
@@ -2163,7 +2342,8 @@ namespace
             return state;
         }
 
-        // ---- Platforms: a jack-in-the-box throws you up; a cookie holds you for one jump, then breaks (v0.6.1).
+        // ---- Platforms: a jack-in-the-box throws you up; a cracked cookie holds you for one jump, then breaks (v0.6.1; it
+        // stands for every place's one-jump block).
         sb::controls_state act_platforms(int t)
         {
             sb::controls_state state;
@@ -2184,7 +2364,7 @@ namespace
             }
             else
             {
-                // Fall onto the cracked cookie (it shivers), bounce off it once ... and it bursts into crumbs, so
+                // Fall onto the cracked cookie, bounce off it once ... and it bursts into crumbs, so
                 // on the way back down you drop right through where it was.
                 // (It sits higher than the box's shelf, so its crumbs have room to fall in the small screen.)
                 constexpr int COOKIE_SURF = 38;
@@ -2206,13 +2386,12 @@ namespace
 
                 int broke = s < LAND ? 0 : s - LAND + 1;    // as platform::state in the game
 
-                if(broke <= COOKIE_CRUMBS_END)
+                if(broke <= BREAK_BITS_END)
                 {
-                    int n = bn::max(broke - COOKIE_BURST_END, 0);
+                    int n = bn::max(broke - BREAK_BURST_END, 0);
                     fixed drop = fixed(bn::min(n, 40) * (n + 1)) / 80;    // the bits fall (slower than in the game,
                                                                             // so the crumbs show in the small screen)
-                    fixed lx = 36 + (broke == 0 ? cookie_shiver(t) : 0);
-                    shelf(0, cookie_frame(broke), lx, COOKIE_SURF + drop);
+                    shelf(0, break_frame(COOKIE, broke), 36, COOKIE_SURF + drop);
                 }
 
                 player(rising ? sb::FRAME_SIDE_WALK_A : sb::FRAME_SIDE_WALK_B, 36, feet, false);
@@ -2334,7 +2513,7 @@ bn::string<40> sb::climb_best_text(bool compact)
 
 void sb::climb_run()
 {
-    bn::bg_palettes::set_transparent_color(ZONE_SKY[0]);
+    bn::bg_palettes::set_transparent_color(PLACES[0].sky);
 
     {
         climb_game game;
@@ -2346,6 +2525,12 @@ void sb::climb_run()
         bool quit = ! game_intro_pages(GAME_CLIMB, CONTROLS_PAGES, controls);
 #ifdef SBT_CLIMB_BOT
         int run = 0;
+
+        if(SBT_CLIMB_BOT == 4)
+        {
+            game.sweep_start(0);
+            game.reset();
+        }
 #endif
 
         while(! quit)
@@ -2393,6 +2578,13 @@ void sb::climb_run()
                 bool playing = game.update(in);
                 sb::update();
 
+#ifdef SBT_CLIMB_BOT
+                if(game.sweep_done())
+                {
+                    break;
+                }
+#endif
+
                 if(! playing)
                 {
                     break;
@@ -2422,8 +2614,17 @@ void sb::climb_run()
 
 #ifdef SBT_CLIMB_BOT
             ++run;
+
+            if(SBT_CLIMB_BOT == 4)
+            {
+                game.sweep_log();
+                game.sweep_start(run);
+                game.reset();
+                continue;
+            }
+
             BN_LOG("climb: run ", run, " end height ", game.metres(), " frames ", game.frames(), " springs ",
-                   game.springs(), " reindeer ", game.boosts(), " cookies ", game.cookies_broken());
+                   game.springs(), " reindeer ", game.boosts(), " blocks ", game.blocks_broken());
             submit_score(GAME_CLIMB, game.metres(), player_character());
             progress::report_result(GAME_CLIMB, 0, game.metres());
             game.reset();
