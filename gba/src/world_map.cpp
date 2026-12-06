@@ -2315,7 +2315,7 @@ namespace sb
             // --- the town reacts to you (decision 0072): who or what you face right now, if A does something with it. The
             // state is here because the town's movers look at it; the rest is at react_tick(), after the A targets.
             enum class thing { NONE, DOORMAT, PONY, TREE, PERSON, CAT, PLAQUE, BENCH, SNOWMAN, HAY, SADDLE, PONY_HAY,
-                               CARROTS, REINDEER, DOOR, PRESENT };
+                               CARROTS, GRASS, REINDEER, DOOR, PRESENT };
 
             struct a_target
             {
@@ -2650,6 +2650,11 @@ namespace sb
                     easton_owner = &n;
                 }
             }
+
+            // Easton's on his way to you, or headbutting someone: he doesn't stop to look at you (decision 0072's reactions).
+            auto easton_busy = [&](int i) {
+                return i == easton && (easton_does == easton_job::GREET || cats[i].butt_x || cats[i].butt_y);
+            };
 
             auto cat_base = [&](int i) { return i == easton ? EASTON_FRAME : i * CAT_FRAMES; };
             SB_DEV_ONLY(auto cat_name = [&](int i) { return cat_names[i == easton ? LILLIANS_CATS : i]; };)
@@ -3024,7 +3029,7 @@ namespace sb
                             cat.pose = CAT_SIT;
                         }
                     }
-                    else if(may_start && ! react.holds_animal(thing::CAT, i))
+                    else if(may_start && (! react.holds_animal(thing::CAT, i) || easton_busy(i)))
                     {
                         int tx = -1, ty = -1;
                         bool hurry = false;
@@ -6995,6 +7000,11 @@ namespace sb
                     return { thing::CARROTS };
                 }
 
+                if(fx == world_easton_grass.x && fy == world_easton_grass.y)
+                {
+                    return { thing::GRASS };
+                }
+
                 if(reindeer_yard_cell(fx, fy))
                 {
                     return { thing::REINDEER, fy > world_reindeer_yard.y0 ? 1 : 0 };
@@ -7152,7 +7162,7 @@ namespace sb
                 {
                     ++react.hops;
                     SB_EV("react hop ", a.who ? character_name(a.who->character) : a.what == thing::PONY ? "pony" :
-                                        a.what == thing::CAT ? cat_names[a.index] : "reindeer");
+                                        a.what == thing::CAT ? cat_name(a.index) : "reindeer");
                 }
 
                 if(react.age > LOOK_FRAMES && ((a.who && a.who == jogger) || a.what == thing::CAT ||
@@ -7185,8 +7195,18 @@ namespace sb
                 else if(a.what == thing::CAT)
                 {
                     cat_state& cat = cats[a.index];
+
+                    if(easton_busy(a.index))
+                    {
+                        react_lift(0);
+                        return;
+                    }
+
+                    // (Easton doesn't just look at Billy until he's had his fish: decision 0073)
+                    bool hisses = a.index == easton && player_character() == chr::BILLY && ! progress::easton_fish_given();
                     cat.shown = -1;
-                    cat.sprite.set_tiles(bn::sprite_items::world_cats.tiles_item(), a.index * CAT_FRAMES + CAT_SIT);
+                    cat.sprite.set_tiles(bn::sprite_items::world_cats.tiles_item(),
+                                         cat_base(a.index) + (hisses ? EASTON_HISS : CAT_SIT));
                     cat.sprite.set_horizontal_flip(pos_x == cat.sprite.x() ? cat.left : pos_x < cat.sprite.x());
                 }
                 else if(a.what == thing::PONY)
@@ -8178,10 +8198,11 @@ namespace sb
             {
                 react_lift(0);          // (a hop only shows: everything below sees them on the ground)
 
-                // A text box or menu would freeze a twinkle: end it.
+                // A text box or menu would freeze a twinkle (or Easton's heart): end it.
                 if(bn::keypad::a_pressed() || bn::keypad::start_pressed() || queued_a)
                 {
                     end_twinkle();
+                    end_heart();
                 }
 
                 // --- a hidden present under your feet (also while sliding over the ice)
@@ -8429,6 +8450,10 @@ namespace sb
                                 clear_info();
                                 SB_EV("riding things: the carrots");
                                 message("A bucket of carrots.", "The pony's favourite treat!");
+                            }
+                            else if(a.what == thing::GRASS)
+                            {
+                                look_at_grass();
                             }
                             else if(a.what == thing::REINDEER)
                             {
