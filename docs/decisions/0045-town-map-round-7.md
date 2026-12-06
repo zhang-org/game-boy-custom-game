@@ -1,4 +1,4 @@
-# 0041: Town map round 7: crossed paddles, the Peng house's middle, a real ice puzzle, a slower Cheng, grey Begonia, clearer knitting
+# 0045: Town map round 7: crossed paddles, the Peng house's middle, a real ice puzzle, a slower Cheng, grey Begonia, clearer knitting
 
 Date: 2026-12-05 · Status: accepted (Adam, Preview 5 playtest of the map) · **Replaces these parts of earlier decisions:** "b) The paddle sign is on the Rec Hall's front" in [0039](0039-living-town.md) (the sign itself; it stays on the front, over the door); in 0039 "e) Cheng jogs", the speed "3 px a frame"; in 0039 "f) Lillian's cats", "Begonia, a slimmer brown tabby"; in 0039 "d) Cherry knits", the look of the knitting frames; in [0037](0037-king-story-on-the-map-and-ice-puzzle.md) "B. The ice puzzle is back", the boulders, the present's spot, "the quickest way takes 4 slides", `ICE_MIN_SLIDES`-`ICE_MAX_SLIDES` (3-5) and the moves; the Peng house's tall white entry in [0031](0031-town-map-polish-5.md). Everything else in those files still applies.
 

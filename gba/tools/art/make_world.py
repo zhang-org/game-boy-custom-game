@@ -231,7 +231,7 @@ BENCHES = ((11, 20), (19, 20))         # (by the plaza, either side of the south
 # at (27, 8), where the lane goes now; saves keep its outfit by index).
 SNOWMEN = ((3, 6), (6, 16), (17, 25), (29, 8))
 ROCKS = ((25, 10), (22, 19), (4, 27))
-# The pond puzzle (decision 0037, Adam: bring back the slide puzzle of PR #46; made harder in decision 0041, Adam: "way
+# The pond puzzle (decision 0037, Adam: bring back the slide puzzle of PR #46; made harder in decision 0045, Adam: "way
 # too easy, you kind of just walk over there"): the present on the ice (PRESENT_SPOTS[1]) sits in the middle of the
 # pond between two boulders, (6, 24) above it and (6, 26) below, so only a slide along row 25 can pass it, and the
 # boulder at (8, 25) closes that row's east end. The only way in is from the west bank: you have to tour the pond.
@@ -271,7 +271,7 @@ CAT_HOME_RADIUS = 2
 # tucked into corners (behind a house, beside the Big Hill, in a clearing in the woods). One is on the ice and can
 # only be reached by sliding (check_ice(): at least ICE_MIN_SLIDES slides). The first 5 kept their stage 3 spots, so
 # old saves still match, except the one on the ice, which moved for the puzzle (decision 0037: the west bay; decision
-# 0041: the middle of the pond, between two boulders; a save keeps it by index, found or not).
+# 0045: the middle of the pond, between two boulders; a save keeps it by index, found or not).
 PRESENT_SPOTS = ((2, 4), (6, 25), (30, 21), (28, 27), (21, 2),
                  (2, 9), (23, 22), (29, 3), (24, 12), (5, 27))
 # Under the tree (it starts bare): where the presents found go, one slot per hidden present (world_present_spots
@@ -1114,7 +1114,7 @@ def paint_peng_house(c, cx, cy):
     the same size as the Zhang house (the Rec Hall got narrower to make room). The front door is over the line
     between cells cx + 1 and cx + 2, at the top of its 2-cell path (ROADS). Map polish 5 (decision 0031): the brick
     part is 4 cells wide (it was 58 px), so the brick either side of the entry is the same, a mirror image (a window
-    upstairs and downstairs 8 px from the middle); the garage is 2 cells. Decision 0041: the tall white entry strip is
+    upstairs and downstairs 8 px from the middle); the garage is 2 cells. Decision 0045: the tall white entry strip is
     gone (see the middle below); it doesn't have to match the photo exactly."""
     px, pw, base = cx * CELL, 6 * CELL, (cy + 3) * CELL
     OBJECTS.append((px, px + pw, base - 64, base))
@@ -1127,7 +1127,7 @@ def paint_peng_house(c, cx, cy):
         house_window(c, x, base - 20)                   # downstairs
         for i, w in enumerate((4, 8, 10)):              # brick arches over the downstairs windows
             c.hline(x + 4 - w // 2, x + 3 + w - w // 2, base - 23 + i, BRICK_D)
-    # The middle (decision 0041, Adam: the tall white strip up through the roof, with a window at its top, looked
+    # The middle (decision 0045, Adam: the tall white strip up through the roof, with a window at its top, looked
     # odd): a balanced brick front instead, three windows upstairs and a white porch round the front door. The middle
     # window upstairs is a little arched one (the photo's arched window), lined up with the other two, and the porch
     # is a flat white roof with snow on it, on two white columns, with a fanlight over the door. All of it stays inside the two tile
@@ -1271,7 +1271,7 @@ def paint_rec_hall(c):
 
 
 def paint_paddle_sign(c, mid, cy):
-    """The Rec Hall's sign (decision 0041, it replaces 0039's one paddle with a ball): two table tennis paddles crossed
+    """The Rec Hall's sign (decision 0045, it replaces 0039's one paddle with a ball): two table tennis paddles crossed
     in an X, the way a club hangs them, mounted on the front over the door. The left one has red rubber, the right
     one black, each with the wooden blade's edge showing round the rubber; the blades are at the top, leaning out,
     and the wooden handles cross below them, the red one's in front; a white ball sits in the gap between the blades.
@@ -1747,7 +1747,7 @@ ICE_SOLUTION = None
 
 
 def check_ice(g):
-    """Checks the pond puzzle (decisions 0037 and 0041):
+    """Checks the pond puzzle (decisions 0037 and 0045):
     - nobody can get stuck: from every ice cell, and from every cell you can reach at all (the little shore pockets
       you only get to over the ice too), there's a way back to the shore you can walk to from the start;
     - every present can be reached from the start;
@@ -1776,7 +1776,7 @@ def check_ice(g):
         assert g[present[1] + dy][present[0] + dx] in "~o", \
             f"the present on the ice {present} has shore next to it at {(present[0] + dx, present[1] + dy)}: too easy"
     # Nobody gets stuck: every cell any moves can reach from the start, and every ice cell, must have a way back to
-    # the shore you can walk to (decision 0041: the old check only asked for any shore, and a shore pocket reached
+    # the shore you can walk to (decision 0045: the old check only asked for any shore, and a shore pocket reached
     # over the ice could have been a dead end).
     def ends(c):
         return [e for e in (slide(g, c[0], c[1], dx, dy) for dx, dy in DIRS) if e]
@@ -2001,7 +2001,7 @@ def write_layout_header(g, depth, presents_behind, spots):
         "    // Hidden presents (world_fx 16 + i, each its own colour and size): walkable cells off the paths (one is on the ice).",
         f"    constexpr int world_present_count = {len(PRESENT_SPOTS)};",
         f"    constexpr world_cell world_present_spots[world_present_count] = {{ {cells(PRESENT_SPOTS)} }};",
-        "    // The pond puzzle's quickest solution (make_world.py check_ice(), decisions 0037 and 0041), for the dev ROM's",
+        "    // The pond puzzle's quickest solution (make_world.py check_ice(), decisions 0037 and 0045), for the dev ROM's",
         "    // tour and SCENARIO=ice: the shore cell to start from and the moves in order ('L', 'R', 'U', 'D').",
         f"    constexpr world_cell world_ice_start = {{ {ICE_SOLUTION[0][0]}, {ICE_SOLUTION[0][1]} }};",
         f"    constexpr const char* world_ice_moves = \"{ICE_SOLUTION[1]}\";",

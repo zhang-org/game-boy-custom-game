@@ -130,7 +130,7 @@ namespace sb
         constexpr int CHERRY_KNIT_FRAME = FRAME_COUNT;  // chr_cherry 12-15: knitting (make_characters.py KNIT_KINDS)
         constexpr int CHENG_RUN_FRAME = FRAME_COUNT;    // chr_cheng 12-17: jogging down, up, side, 2 strides each
         constexpr int JOG_SPEED = 1;                    // pixels per frame: slower than you walk (2; running is 4),
-                                                        // decision 0041 (it was 3, which Adam found far too fast)
+                                                        // decision 0045 (it was 3, which Adam found far too fast)
         constexpr int JOG_STRIDE_FRAMES = 8;            // frames per jogging stride picture (2 strides a cell)
         constexpr int JOG_PATIENCE = 40;                // frames Cheng waits for you to get out of his way, then turns
         constexpr int CAT_FRAMES = 6;                   // world_cats: per cat, these poses (make_world_sprites.py)
@@ -1384,7 +1384,7 @@ namespace sb
             else if(s == scenario::ICE && present >= 0)
             {
                 // On the shore where the pond puzzle starts (make_world.py check_ice(), decision 0037), facing the
-                // first slide: world_ice_moves in order (today "LURDLUR", decision 0041) pick up the present on the ice.
+                // first slide: world_ice_moves in order (today "LURDLUR", decision 0045) pick up the present on the ice.
                 x = world_ice_start.x;
                 y = world_ice_start.y;
                 char first = world_ice_moves[0];

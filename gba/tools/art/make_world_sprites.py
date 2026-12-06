@@ -788,7 +788,7 @@ def markers():
 
 
 # Lillian's cats on the map (living town, decision 0039), our own pixel art: PEPPER, a fat white cat with grey and orange
-# calico patches, and BEGONIA, a slimmer grey tabby (decision 0041: grey with dark stripes, a white muzzle, chest and
+# calico patches, and BEGONIA, a slimmer grey tabby (decision 0045: grey with dark stripes, a white muzzle, chest and
 # paws; she was brown before). 16x16, in the shared world palette, feet on row 14 (outline on 15)
 # like the presents, so a cat stands on the bottom of its cell. Per cat: 0 sitting (facing you), 1-2 walking (facing
 # right; flip for left), 3 grooming (a paw up to its face), 4 asleep (curled up), 5 sitting with its eyes shut (purring).

@@ -1265,12 +1265,12 @@ def _frame(p, style, extras, kind):
     return c
 
 
-YARN = rgb("#38b0f8")      # Cherry's new knitting (decision 0041): a bright sky blue, so it stands out from her red scarf,
+YARN = rgb("#38b0f8")      # Cherry's new knitting (decision 0045): a bright sky blue, so it stands out from her red scarf,
 #                            black coat and grey trousers (her 15th colour)
 
 
 def knitting(c, p, style, extras, f):
-    """Cherry knitting on the map (living town, decision 0039; made clearer in decision 0041, Adam: "hard to
+    """Cherry knitting on the map (living town, decision 0039; made clearer in decision 0045, Adam: "hard to
     understand"), facing the viewer. Her hands are up in front of her chest, a little apart, each holding a long white
     needle; the two cross in an X over the top of the work, the tips up past each other. Under them hangs the piece she's knitting,
     in bright blue yarn (not her scarf's red, so it doesn't vanish into the scarf), with rows of stitches. A strand of

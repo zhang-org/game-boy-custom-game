@@ -200,7 +200,7 @@ namespace sb
     // Hidden presents (world_fx 16 + i, each its own colour and size): walkable cells off the paths (one is on the ice).
     constexpr int world_present_count = 10;
     constexpr world_cell world_present_spots[world_present_count] = { { 2, 4 }, { 6, 25 }, { 30, 21 }, { 28, 27 }, { 21, 2 }, { 2, 9 }, { 23, 22 }, { 29, 3 }, { 24, 12 }, { 5, 27 } };
-    // The pond puzzle's quickest solution (make_world.py check_ice(), decisions 0037 and 0041), for the dev ROM's
+    // The pond puzzle's quickest solution (make_world.py check_ice(), decisions 0037 and 0045), for the dev ROM's
     // tour and SCENARIO=ice: the shore cell to start from and the moves in order ('L', 'R', 'U', 'D').
     constexpr world_cell world_ice_start = { 9, 23 };
     constexpr const char* world_ice_moves = "LURDLUR";
