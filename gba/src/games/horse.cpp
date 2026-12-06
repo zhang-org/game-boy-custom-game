@@ -37,7 +37,7 @@
 #include "horse_howto.h"
 #include "horse_xc.h"
 
-#ifdef HORSE_TEST_DUCK_SHEET
+#if defined(HORSE_TEST_DUCK_SHEET) || defined(HORSE_TEST_FENCE_SHEET)
     #include "bn_log.h"
     #include "sb_characters.h"
     #include "sb_devlog.h"
@@ -45,6 +45,9 @@
     #include "bn_bg_palettes.h"
     #include "bn_rect_window.h"
     #include "bn_window.h"
+#endif
+#ifdef HORSE_TEST_FENCE_SHEET
+    #include "horse_jumps.h"
 #endif
 
 namespace
@@ -183,10 +186,94 @@ namespace
 }
 #endif
 
+#ifdef HORSE_TEST_FENCE_SHEET
+namespace
+{
+    // Test builds only (USERFLAGS=-DHORSE_TEST_FENCE_SHEET, with SB_TEST_GAME=5): the draw order audit (v0.6.1).
+    // The horse rides past every obstacle kind three ways: cleared (the right jump), knocked by running straight
+    // through it (no jump, or not ducking under the garland), and knocked by a jump that's too small (a tap over a
+    // tall fence or a high ring; a jump under the garland). A shot every 2 frames while it's near
+    // (`SHOT horse_fence_<kind>_<clear|run|low>_<nn>`). Ends with `EV horse fence sheet done`.
+    void fence_sheet()
+    {
+        constexpr const char* WAYS[] = { "clear", "run", "low" };
+
+        for(int kind = 0; kind < sb::horse::K_COUNT; ++kind)
+        {
+            for(int way = 0; way < 3; ++way)
+            {
+                const sb::horse::obstacle_type& t = sb::horse::obstacle_info(kind);
+                sb::horse::ride r;
+                r.set_pace(2.3);
+                constexpr int OBSTACLE_X = 260;
+                sb::horse::obstacle o(OBSTACLE_X, kind);
+                int hold = way == 0 ? t.hold : t.hold > 3 ? 3 : t.hold > 0 ? 16 : 3;
+                bool duck_ok = way == 0 && t.group == sb::horse::obstacle_group::DUCK;
+                int lead = sb::horse::takeoff_lead(kind, 2.3);
+                if(lead < 0)
+                {
+                    lead = sb::horse::takeoff_lead(sb::horse::K_SMALL_RED, 2.3);
+                }
+                int held = -1, shots = 0;
+
+                for(int f = 0; f < 500 && shots < 60; ++f)
+                {
+                    bool press = false;
+
+                    if(held < 0 && way != 1 && ! duck_ok && r.speed() > 2 && r.centre() >= OBSTACLE_X - lead)
+                    {
+                        press = true;
+                        held = 0;
+                    }
+
+                    bool hold_a = held >= 0 && held < hold;
+                    if(held >= 0)
+                    {
+                        ++held;
+                    }
+
+                    r.step(press, hold_a || press, duck_ok && r.speed() > 1);
+
+                    if(o.judge(r))
+                    {
+                        r.knocked();
+                        BN_LOG("EV horse fence sheet knock ", t.log_name, ' ', WAYS[way]);
+                    }
+
+                    o.update();
+                    o.draw(r, false);
+                    r.draw();
+                    sb::update();
+                    int dx = r.centre() - OBSTACLE_X;
+
+                    if(dx > -64 && dx < 56 && f % 2 == 0)
+                    {
+                        bn::string<40> name("horse_fence_");
+                        name.push_back(char('0' + kind));
+                        name.push_back('_');
+                        name.append(WAYS[way]);
+                        name.push_back('_');
+                        name.push_back(char('0' + shots / 10));
+                        name.push_back(char('0' + shots % 10));
+                        SB_SHOT(name);
+                        ++shots;
+                    }
+                }
+            }
+        }
+
+        BN_LOG("EV horse fence sheet done");
+    }
+}
+#endif
+
 void sb::horse_run()
 {
 #ifdef HORSE_TEST_DUCK_SHEET
     duck_sheet();
+#endif
+#ifdef HORSE_TEST_FENCE_SHEET
+    fence_sheet();
 #endif
 
     horse::howto howto;

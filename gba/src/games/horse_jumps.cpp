@@ -39,8 +39,9 @@ namespace sb::horse
         constexpr int FALL_FRAMES = 10;             // a knocked pole shows its falling frame this long
         constexpr int RIBBON_TOP = -50;             // the ribbon's hanger: below the HUD (Knocked at y -71, hint -58)
         constexpr int RIBBON_HOOK_ROW = 8;          // the hanger's top row in the ribbon's end piece (make_horse.py)
-        constexpr int Z_RING_FRONT = 0;             // the ring's near half and the garland's near post: in front of
-                                                    // the rider (Z_FRONT)
+        constexpr int Z_RING_FRONT = 0;             // the near half of every obstacle (horse_jumps.h: FRONT_FRAME):
+                                                    // in front of the rider (Z_FRONT)
+        constexpr int RING_FALLEN_FRONT = 3;        // horse_rings: the near half of the wreath lying on the ground
 
         bool is_ring(int kind)
         {
@@ -226,16 +227,13 @@ namespace sb::horse
         if(is_ring(_kind))
         {
             _main->set_tiles(bn::sprite_items::horse_rings.tiles_item(), _fallen ? 2 : 0);
+            _front->set_tiles(bn::sprite_items::horse_rings.tiles_item(), _fallen ? RING_FALLEN_FRONT : 1);
         }
         else
         {
             int state = knocked() ? (_falling > 0 ? 1 : 2) : 0;
             _main->set_tiles(bn::sprite_items::horse_fences.tiles_item(), _kind * 3 + state);
-
-            if(_front)
-            {
-                _front->set_tiles(bn::sprite_items::horse_fences.tiles_item(), GARLAND_FRONT_FRAME + state);
-            }
+            _front->set_tiles(bn::sprite_items::horse_fences.tiles_item(), FRONT_FRAME + _kind * 3 + state);
         }
     }
 
@@ -286,14 +284,12 @@ namespace sb::horse
             {
                 _main = bn::sprite_items::horse_fences.create_sprite(sx, FENCE_Y, _kind * 3);
 
-                if(_kind == K_GARLAND)
-                {
-                    // The near post (and the near half of the strand) in front of the horse and rider: the horse
-                    // runs between the two posts, under the strand (decision 0060).
-                    _front = bn::sprite_items::horse_fences.create_sprite(sx, FENCE_Y, GARLAND_FRONT_FRAME);
-                    _front->set_bg_priority(1);
-                    _front->set_z_order(Z_RING_FRONT);
-                }
+                // The near half in front of the horse and rider: the horse runs between the near and far standards
+                // (over the poles, or through them when it knocks), the garland's two posts and under its strand,
+                // and behind the wall's near face (decision 0060 for the garland, v0.6.1 for all of them).
+                _front = bn::sprite_items::horse_fences.create_sprite(sx, FENCE_Y, FRONT_FRAME + _kind * 3);
+                _front->set_bg_priority(1);
+                _front->set_z_order(Z_RING_FRONT);
             }
 
             _main->set_bg_priority(1);
@@ -308,8 +304,9 @@ namespace sb::horse
         if(ring)
         {
             _main->set_y(_fallen ? FENCE_Y : ring_y + _drop);
-            _front->set_position(sx, ring_y + _drop);
-            _front->set_visible(visible && ! _fallen);
+            // On the ground its near half stays in front, so the hooves run over the wreath, not on top of it.
+            _front->set_position(sx, _fallen ? FENCE_Y : ring_y + _drop);
+            _front->set_visible(visible);
 
             for(bn::sprite_ptr& piece : _ribbon)
             {
@@ -317,7 +314,7 @@ namespace sb::horse
                 piece.set_visible(visible);
             }
         }
-        else if(_front)
+        else
         {
             _front->set_x(sx);
             _front->set_visible(visible);

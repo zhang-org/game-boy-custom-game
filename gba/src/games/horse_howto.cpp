@@ -389,6 +389,15 @@ namespace sb::horse
     void howto::add_fence(int element, int x)
     {
         add_prop(bn::sprite_items::horse_fences, element * 3, x, FENCE_UP);
+        // The near half in front of the rider, as in the game (horse_jumps.h: FRONT_FRAME).
+        add_prop(bn::sprite_items::horse_fences, FRONT_FRAME + element * 3, x, FENCE_UP, true, 0);
+    }
+
+    void howto::set_fence_state(int index, int element, int state)
+    {
+        _props[index].sprite.set_tiles(bn::sprite_items::horse_fences.tiles_item(), element * 3 + state);
+        _props[index + 1].sprite.set_tiles(bn::sprite_items::horse_fences.tiles_item(),
+                                           FRONT_FRAME + element * 3 + state);
     }
 
     void howto::add_ring(bool high, int x)
@@ -402,7 +411,9 @@ namespace sb::horse
     {
         _props[index].sprite.set_tiles(bn::sprite_items::horse_rings.tiles_item(), 2);
         _props[index].up = FENCE_UP;
-        _props[index + 1].hidden = true;
+        // Its near half stays in front on the ground, so the hooves run over it (horse_rings frame 3).
+        _props[index + 1].sprite.set_tiles(bn::sprite_items::horse_rings.tiles_item(), 3);
+        _props[index + 1].up = FENCE_UP;
     }
 
     // What happened, on the ground strip under the hooves: the whole screen's width (up to ~68 px of text), so it
@@ -517,8 +528,7 @@ namespace sb::horse
         if(_loop != t / PERIOD)
         {
             build(t / PERIOD);
-            add_fence(E_GARLAND, X);
-            add_prop(bn::sprite_items::horse_fences, GARLAND_FRONT_FRAME, X, FENCE_UP, true, 0);   // the near post
+            add_fence(E_GARLAND, X);        // (its near post in front of the rider: decision 0060)
         }
 
         int d = _d.integer();
@@ -600,13 +610,13 @@ namespace sb::horse
         {
             _done[0] = true;
             _mark = k;
-            _props[0].sprite.set_tiles(bn::sprite_items::horse_fences.tiles_item(), E_TALL_RED * 3 + 1);
+            set_fence_state(0, E_TALL_RED, 1);
             _pose = KNOCKED_POSE;
             note2("Too low!", sb::text_color::RED);
         }
         else if(_done[0] && k == _mark + 10)
         {
-            _props[0].sprite.set_tiles(bn::sprite_items::horse_fences.tiles_item(), E_TALL_RED * 3 + 2);
+            set_fence_state(0, E_TALL_RED, 2);
         }
 
         return state;
@@ -686,14 +696,14 @@ namespace sb::horse
         {
             _done[0] = true;
             _mark = k;
-            _props[0].sprite.set_tiles(bn::sprite_items::horse_fences.tiles_item(), E_SMALL_RED * 3 + 1);
+            set_fence_state(0, E_SMALL_RED, 1);
             _shoes[knock].set_tiles(bn::sprite_items::horse_notes.tiles_item(), 1);
             _pose = KNOCKED_POSE;
             note(knock == 2 ? "Out!" : "Knocked!", sb::text_color::RED);
         }
         else if(_done[0] && k == _mark + 10)
         {
-            _props[0].sprite.set_tiles(bn::sprite_items::horse_fences.tiles_item(), E_SMALL_RED * 3 + 2);
+            set_fence_state(0, E_SMALL_RED, 2);
         }
 
         return state;
