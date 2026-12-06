@@ -880,30 +880,33 @@ BAYER4 = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
 
 def frame_path():
     """64x64: a trodden snow path from the top right (off the screen's edge, through the bank's background pines) down
-    to the bottom left, where it opens onto the side of the hill. Its middle line runs from (56, 0) to (7, 63); the game
-    puts the sprite's middle 8 px below the middle of the path a rider follows (their sled runners / boots)."""
+    to the bottom left, where it fans out onto the side of the hill. Its middle line runs from (59, 0) to (5, 63); the
+    game puts the sprite's middle 8 px below the middle of the path a rider follows (their sled runners / boots)."""
     import math
     c = Canvas(64, 64)
-    x0, x1 = 56.0, 7.0
+    x0, x1 = 59.0, 5.0
     k = 1 / math.sqrt(1 + ((x0 - x1) / 63) ** 2)      # across the path, per pixel across the sprite
     for y in range(64):
         cx = x0 + (x1 - x0) * y / 63
-        fade = max(0, y - 48)                          # the last rows thin out into the open snow (dithered)
+        half = 8 + max(0, y - 40) / 6                  # it widens as it reaches the hill
+        fade = max(0, y - 49)                          # the last rows thin out into the open snow (dithered)
         for x in range(64):
             d = abs(x - cx) * k
             if fade and BAYER4[y % 4][x % 4] < fade:
                 continue
-            if d <= 7:
+            if d <= half - 2:
                 col = SNOW
-                if abs(d - 2.5) < 0.5 and (x + y) % 3 != 0:
+                if abs(d - 2.5) < 0.6 and (x + 2 * y) % 5 != 0:
                     col = SNOW_S                       # runner tracks down the middle
-                elif (x * 5 + y * 11) % 37 == 0:
+                elif (x * 5 + y * 11) % 31 == 0:
                     col = WHITE
                 c.set(x, y, col)
-            elif d <= 8.5:
+            elif d <= half - 1:
+                c.set(x, y, WHITE)                     # the snow banked up along the edge, catching the light ...
+            elif d <= half:
                 c.set(x, y, SNOW_S)
-            elif d <= 9.6 and (x + y) % 2 == 0:
-                c.set(x, y, SNOW_D)                    # a soft edge where the snow banks up
+            elif d <= half + 1:
+                c.set(x, y, SNOW_D)                    # ... and its shadow
     return c
 
 
