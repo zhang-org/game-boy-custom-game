@@ -364,7 +364,7 @@ LOOK_SPOTS = (("roost", 7, 8), ("star_tower", 10, 8), ("north_lane", 15, 8), ("w
               ("pond", 9, 23), ("tree_guides", 11, 14), ("chen", 14, 24), ("zhang", 23, 24), ("south_lane", 19, 26),
               ("fort", 27, 27), ("rec_hall", 21, 16), ("peng", 24, 15), ("east_road", 24, 18), ("big_hill", 26, 9))
 # The same camera tour round the tree, for checking the pile of presents under it against the guides and the player
-# (living town, decision 0039): build the dev ROM with USERFLAGS=-DSB_LOOKS_TREE (and SB_TEST_PRESENTS=<n>).
+# (living town, decision 0039): build the dev ROM with USERFLAGS=-DSBT_MAP_LOOKS_TREE (and SBT_MAP_PRESENTS=<n>).
 TREE_LOOK_SPOTS = (("tree_left_back", 12, 15), ("tree_left", 12, 16), ("tree_below_adam", 13, 17),
                    ("tree_front_left", 14, 17), ("tree_front", 15, 17), ("tree_front_right", 16, 17),
                    ("tree_below_charly", 17, 17), ("tree_right", 18, 16), ("tree_right_back", 18, 15),
@@ -2335,7 +2335,7 @@ def write_layout_header(g, depth, presents_behind, spots):
         f"    constexpr world_cell world_look_spots[world_look_spot_count] = {{ {cells([(x, y) for _n, x, y in LOOK_SPOTS])} }};",
         "    constexpr const char* world_look_names[world_look_spot_count] = { " +
         ", ".join(chr(34) + n + chr(34) for n, _x, _y in LOOK_SPOTS) + " };",
-        "    // ... and round the tree (dev ROM with -DSB_LOOKS_TREE: the pile of presents, the guides and you).",
+        "    // ... and round the tree (dev ROM with -DSBT_MAP_LOOKS_TREE: the pile of presents, the guides and you).",
         f"    constexpr int world_tree_look_spot_count = {len(TREE_LOOK_SPOTS)};",
         f"    constexpr world_cell world_tree_look_spots[world_tree_look_spot_count] = {{ {cells([(x, y) for _n, x, y in TREE_LOOK_SPOTS])} }};",
         "    constexpr const char* world_tree_look_names[world_tree_look_spot_count] = { " +

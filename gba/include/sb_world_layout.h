@@ -189,7 +189,7 @@ namespace sb
     constexpr int world_look_spot_count = 18;
     constexpr world_cell world_look_spots[world_look_spot_count] = { { 7, 8 }, { 10, 8 }, { 15, 8 }, { 5, 13 }, { 13, 10 }, { 7, 15 }, { 6, 18 }, { 6, 19 }, { 9, 23 }, { 11, 14 }, { 14, 24 }, { 23, 24 }, { 19, 26 }, { 27, 27 }, { 21, 16 }, { 24, 15 }, { 24, 18 }, { 26, 9 } };
     constexpr const char* world_look_names[world_look_spot_count] = { "roost", "star_tower", "north_lane", "wang", "pony", "aiden_snowman", "west_road", "igloo", "pond", "tree_guides", "chen", "zhang", "south_lane", "fort", "rec_hall", "peng", "east_road", "big_hill" };
-    // ... and round the tree (dev ROM with -DSB_LOOKS_TREE: the pile of presents, the guides and you).
+    // ... and round the tree (dev ROM with -DSBT_MAP_LOOKS_TREE: the pile of presents, the guides and you).
     constexpr int world_tree_look_spot_count = 12;
     constexpr world_cell world_tree_look_spots[world_tree_look_spot_count] = { { 12, 15 }, { 12, 16 }, { 13, 17 }, { 14, 17 }, { 15, 17 }, { 16, 17 }, { 17, 17 }, { 18, 16 }, { 18, 15 }, { 13, 14 }, { 17, 14 }, { 15, 11 } };
     constexpr const char* world_tree_look_names[world_tree_look_spot_count] = { "tree_left_back", "tree_left", "tree_below_adam", "tree_front_left", "tree_front", "tree_front_right", "tree_below_charly", "tree_right", "tree_right_back", "tree_side_left", "tree_side_right", "tree_behind" };

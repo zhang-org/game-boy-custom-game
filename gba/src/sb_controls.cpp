@@ -803,7 +803,7 @@ namespace sb
     bool game_intro_pages(int game_id, bn::span<const controls_page> pages, controls_animation& animation)
     {
         // Dev ROM: games without sb::level_menu (Jingle Flap, Ping Pong) name their scene here. From the map
-        // it's already "game:<id>" (scene() skips a name that's current); an SB_TEST_GAME build needs it.
+        // it's already "game:<id>" (scene() skips a name that's current); an SBT_CORE_GAME build needs it.
         SB_SCENE(devlog::game_scene_name(game_id));
         set_controls_pages(pages, &animation, game_id);
         reset_card_mode();      // a new run of the game starts in its main mode (mode_menu() comes after this)

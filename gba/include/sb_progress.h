@@ -127,7 +127,7 @@ namespace sb::progress
     int king_trophy_catcher();              // -1 while not hung
     void hang_king_trophy(int catcher);     // saved (once; needs king_caught_count() > 0)
 
-    // Test builds only (main.cpp, SB_TEST_ORNAMENTS / SB_TEST_AWARDED): set the tiers exactly (also lower
+    // Test builds only (main.cpp, SBT_CORE_EARNED / SBT_CORE_AWARDED): set the tiers exactly (also lower
     // ones). Awarded is kept at or below earned.
     void debug_set_earned(int game, int tier);
     void debug_set_awarded(int game, int tier);

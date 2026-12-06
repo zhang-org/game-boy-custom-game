@@ -14,6 +14,8 @@
 #include "bn_fixed.h"
 #include "bn_random.h"
 
+#include "sb_test_flags.h"     // every test switch, and the old names (decision 0068)
+
 namespace sb
 {
     // Call once per frame instead of bn::core::update(). Handles the global Select = music

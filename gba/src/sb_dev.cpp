@@ -18,6 +18,7 @@
 #include "bn_sram.h"
 #include "bn_string.h"
 #include "bn_string_view.h"
+#include "bn_vector.h"
 
 #include "bn_sound_items.h"
 
@@ -257,46 +258,59 @@ namespace sb::dev
         // ------------------------------------------------------------------------------- scenarios
         struct scenario_entry
         {
-            const char* name;       // for SB_DEV_SCENARIO and "EV scenario <name>"
-            const char* about;      // short, for the menu
+            const char* name;       // for -s / SB_DEV_SCENARIO and "EV scenario <name>"
+            const char* label;      // what the dev menu calls it (its name shows on the right)
         };
 
         constexpr scenario_entry SCENARIOS[int(scenario::COUNT)] = {
             { "none", "" },
-            { "intro", "New save" },
-            { "handover0", "Flap Bronze" },
-            { "handover1", "Pong Bronze" },
-            { "handover2", "Sled Bronze" },
-            { "handover3", "Climb Bronze" },
-            { "handover4", "Fish Bronze" },
-            { "handover5", "Horse Bronze" },
-            { "handover6", "Snow Bronze" },
-            { "multi", "Flap B+S+G" },
-            { "lastgold", "Then ending" },
+            { "intro", "New game (intro)" },
+            { "handover0", "Bronze: Flap" },
+            { "handover1", "Bronze: Ping Pong" },
+            { "handover2", "Bronze: Sled" },
+            { "handover3", "Bronze: Climb" },
+            { "handover4", "Bronze: Fishing" },
+            { "handover5", "Bronze: Jumping" },
+            { "handover6", "Bronze: Snowball" },
+            { "multi", "Three in one go" },
+            { "lastgold", "Last Gold, ending" },
             { "ice", "Ice present" },
-            { "present10", "9/10 found" },
-            { "medium", "Pick a game" },
-            { "postending", "Star on tree" },
+            { "present10", "9 of 10 found" },
+            { "medium", "Medium open" },
+            { "postending", "After ending" },
             { "postgold", "Golden star" },
             { "adam", "Play as Adam" },
             { "charly", "Play as Charly" },
-            { "tour", "Smoke test" },
-            { "depth", "Draw order" },
+            { "tour", "Tour (17 checks)" },
+            { "depth", "Depth sweep" },
             { "igloo", "Igloo fisher" },
-            { "looks", "Town photos" },
-            { "presents", "All 10 presents" },
-            { "malong", "Ma Long open" },
-            { "malongbeat", "Golden paddle" },
+            { "looks", "Town photo tour" },
+            { "presents", "All 10 found" },
+            { "malong", "Ma Long's news" },
+            { "malongbeat", "Ma Long beaten" },
             { "kingbait", "Billy's bait" },
-            { "asbilly", "Billy: stand-in" },
+            { "asbilly", "Bait, as Billy" },
             { "kingcaught", "King caught" },
             { "kingfresh", "King just caught" },
             { "kinghunt", "Hunting the King" },
             { "doors", "Family doors" },
             { "skis", "Cherry's skis" },
+            { "flappy", "Play now" },
+            { "pingpong", "Play now" },
+            { "sled", "Play now" },
+            { "climb", "Play now" },
+            { "fishing", "Play now" },
+            { "horse", "Play now" },
+            { "snowball", "Play now" },
         };
 
+        bool is_play(scenario s)
+        {
+            return s >= scenario::PLAY_FLAPPY && s <= scenario::PLAY_SNOWBALL;
+        }
+
         scenario g_pending = scenario::NONE;
+        int g_play_game = -1;               // a PLAY_<game> scenario's game, until world_map_scene() starts it
         int g_medium_game = DEFAULT_MEDIUM_GAME;
 
         bool same_text(const char* a, const char* b)
@@ -874,67 +888,6 @@ namespace sb::dev
             run_list("Presets", PRESET_COUNT, 0, row, act, []() { return progress_summary(); });
         }
 
-        // ---- scenarios
-        int pick_game(const char* title, int start)
-        {
-            auto row = [](int i, name_text& name, value_text& value) {
-                name = game(i).title;
-                value = tier_text(progress::earned_tier(i));
-            };
-
-            auto act = [](int, key k) {
-                return k == key::A ? reaction::CLOSE : reaction::NONE;
-            };
-
-            return run_list(title, GAME_COUNT, start, row, act, []() { return value_text("Pick a game"); });
-        }
-
-        // True if a scenario was started (the menu closes).
-        bool scenarios_page()
-        {
-            constexpr int COUNT = int(scenario::COUNT) - 1;      // without NONE
-            bool started = false;
-
-            auto row = [](int i, name_text& name, value_text& value) {
-                name = SCENARIOS[i + 1].name;
-                value = SCENARIOS[i + 1].about;
-            };
-
-            auto act = [&started](int i, key k) {
-                if(k != key::A)
-                {
-                    return reaction::NONE;
-                }
-
-                scenario s = scenario(i + 1);
-                int game_index = -1;
-
-                if(s == scenario::MEDIUM_OPENED)
-                {
-                    game_index = pick_game("Medium opened", g_medium_game);
-
-                    if(game_index < 0)
-                    {
-                        return reaction::NONE;
-                    }
-                }
-
-                // Like Presets: a scenario sets the whole ornament state, so ask first (adam / charly only skip
-                // the intro and change the player, so they don't ask).
-                if(s != scenario::AS_ADAM && s != scenario::AS_CHARLY && ! confirm("Replace the progress?"))
-                {
-                    return reaction::REDRAW;
-                }
-
-                start_scenario(s, game_index);
-                started = true;
-                return reaction::CLOSE;
-            };
-
-            run_list("Scenarios", COUNT, 0, row, act, []() { return value_text("A: Start"); });
-            return started;
-        }
-
         // ---- snapshots
         void store_snapshot(int slot)
         {
@@ -1216,6 +1169,212 @@ namespace sb::dev
 
             run_list("Debug", 4, 0, row, act, []() { return value_text(); });
         }
+
+        // ---- the scenario pages (decision 0068): every scenario sits on one page, grouped by area. Left: what it
+        // is; right: its name for -s. True if a scenario was started (the menu closes).
+        bool scenario_list_page(const char* title, const scenario* list, int count, int game_index)
+        {
+            bool started = false;
+
+            auto row = [list](int i, name_text& name, value_text& value) {
+                name = SCENARIOS[int(list[i])].label;
+                value = SCENARIOS[int(list[i])].name;
+            };
+
+            auto act = [list, game_index, &started](int i, key k) {
+                if(k != key::A)
+                {
+                    return reaction::NONE;
+                }
+
+                scenario s = list[i];
+
+                // Like Presets: a scenario sets the whole ornament state, so ask first (adam / charly only skip
+                // the intro and change the player, and Play now keeps the progress, so they don't ask).
+                if(s != scenario::AS_ADAM && s != scenario::AS_CHARLY && ! is_play(s) &&
+                   ! confirm("Replace the progress?"))
+                {
+                    return reaction::REDRAW;
+                }
+
+                start_scenario(s, game_index);
+                started = true;
+                return reaction::CLOSE;
+            };
+
+            run_list(title, count, 0, row, act, []() { return value_text("A: Start"); });
+            return started;
+        }
+
+        constexpr scenario STORY_LIST[] = {
+            scenario::INTRO, scenario::HANDOVER_FLAPPY, scenario::HANDOVER_PINGPONG, scenario::HANDOVER_SLED,
+            scenario::HANDOVER_CATCH, scenario::HANDOVER_FISHING, scenario::HANDOVER_HORSE,
+            scenario::HANDOVER_SNOWBALL, scenario::HANDOVER_MULTI, scenario::LAST_GOLD, scenario::POST_ENDING,
+            scenario::POST_ENDING_GOLD, scenario::AS_ADAM, scenario::AS_CHARLY,
+        };
+
+        constexpr scenario MAP_LIST[] = {
+            scenario::ICE, scenario::PRESENT_LAST, scenario::PRESENTS_ALL, scenario::IGLOO, scenario::DOORS,
+            scenario::LOOKS, scenario::DEPTH,
+        };
+
+        // A game's own page: play it now, its Medium opened, and the scenarios that belong to it.
+        bool game_page(int game_index)
+        {
+            bn::vector<scenario, 8> list;
+            list.push_back(scenario(int(scenario::PLAY_FLAPPY) + game_index));
+            list.push_back(scenario::MEDIUM_OPENED);
+
+            switch(game_index)
+            {
+            case GAME_PINGPONG:
+                list.push_back(scenario::MALONG);
+                list.push_back(scenario::MALONG_BEAT);
+                break;
+
+            case GAME_SLED:
+                list.push_back(scenario::SKIS);
+                break;
+
+            case GAME_FISHING:
+                list.push_back(scenario::KING_BAIT);
+                list.push_back(scenario::AS_BILLY);
+                list.push_back(scenario::KING_HUNT);
+                list.push_back(scenario::KING_FRESH);
+                list.push_back(scenario::KING_CAUGHT);
+                break;
+
+            default:
+                break;
+            }
+
+            return scenario_list_page(game(game_index).title, list.data(), list.size(), game_index);
+        }
+
+        bool games_page()
+        {
+            bool started = false;
+
+            auto row = [](int i, name_text& name, value_text& value) {
+                name = game(i).title;
+                value = tier_text(progress::earned_tier(i));
+            };
+
+            auto act = [&started](int i, key k) {
+                if(k != key::A)
+                {
+                    return reaction::NONE;
+                }
+
+                started = game_page(i);
+                return started ? reaction::CLOSE : reaction::REDRAW;
+            };
+
+            run_list("Games", GAME_COUNT, 0, row, act, []() { return value_text("A: Open"); });
+            return started;
+        }
+
+        // Saves & presets: the save itself. True if a snapshot was restored (the menu closes).
+        bool saves_page()
+        {
+            bool leave = false;
+
+            auto row = [](int i, name_text& name, value_text& value) {
+                constexpr const char* NAMES[] = { "Progress", "Presets", "Snapshots", "Checklist" };
+                name = NAMES[i];
+                value = i == 0 ? progress_summary() : i == 3 ? checklist_info() : value_text();
+            };
+
+            auto act = [&leave](int i, key k) {
+                if(k != key::A)
+                {
+                    return reaction::NONE;
+                }
+
+                switch(i)
+                {
+                case 0:
+                    progress_page();
+                    break;
+
+                case 1:
+                    presets_page();
+                    break;
+
+                case 2:
+                    leave = snapshots_page();
+                    break;
+
+                default:
+                    checklist_page();
+                    break;
+                }
+
+                return leave ? reaction::CLOSE : reaction::REDRAW;
+            };
+
+            run_list("Saves & presets", 4, 0, row, act, []() { return value_text(); });
+            return leave;
+        }
+
+        // Tools: the auto tour, debug toggles, art variants and the mini art. True if the tour was started.
+        bool tools_page()
+        {
+            bool started = false;
+
+            auto row = [](int i, name_text& name, value_text& value) {
+                constexpr const char* NAMES[] = { SCENARIOS[int(scenario::TOUR)].label, "Debug", "Variants",
+                                                  "Mini art" };
+                name = NAMES[i];
+                if(i == 0)
+                {
+                    value = SCENARIOS[int(scenario::TOUR)].name;
+                }
+                else if(i == 1 && g_settings.overlay)
+                {
+                    value = "Overlay on";
+                }
+            };
+
+            auto act = [&started](int i, key k) {
+                if(k != key::A)
+                {
+                    return reaction::NONE;
+                }
+
+                switch(i)
+                {
+                case 0:
+                    if(confirm("Replace the progress?"))
+                    {
+                        start_scenario(scenario::TOUR);
+                        started = true;
+                    }
+                    break;
+
+                case 1:
+                    debug_page();
+                    break;
+
+                case 2:
+                    hide_view();
+                    variants_menu();
+                    panel_clear();
+                    break;
+
+                default:
+                    hide_view();
+                    mini_art_gallery();
+                    panel_clear();
+                    break;
+                }
+
+                return started ? reaction::CLOSE : reaction::REDRAW;
+            };
+
+            run_list("Tools", 4, 0, row, act, []() { return value_text(); });
+            return started;
+        }
     }
 
     // ---------------------------------------------------------------------------------- public API
@@ -1274,6 +1433,15 @@ namespace sb::dev
         case scenario::SKIS:            // (back from Sled Dash with its Gold: on its doormat)
             return GAME_SLED;
 
+        case scenario::PLAY_FLAPPY:
+        case scenario::PLAY_PINGPONG:
+        case scenario::PLAY_SLED:
+        case scenario::PLAY_CLIMB:
+        case scenario::PLAY_FISHING:
+        case scenario::PLAY_HORSE:
+        case scenario::PLAY_SNOWBALL:   // (back from that game: on its doormat)
+            return int(s) - int(scenario::PLAY_FLAPPY);
+
         case scenario::KING_BAIT:       // (back from Ice Fishing: on its doormat)
         case scenario::AS_BILLY:
         case scenario::KING_FRESH:
@@ -1306,6 +1474,11 @@ namespace sb::dev
         if(s >= scenario::HANDOVER_FLAPPY && s <= scenario::HANDOVER_SNOWBALL)
         {
             set_state(digits(scenario_game(s), '1').text, digits().text, 0, true, false);
+        }
+        else if(is_play(s))
+        {
+            // Play now (decision 0068): the progress stays as it is; world_map_scene() starts the game.
+            g_play_game = scenario_game(s);
         }
         else
         {
@@ -1438,6 +1611,13 @@ namespace sb::dev
         SB_EV("scenario ", scenario_name(s));
     }
 
+    int take_play_game()
+    {
+        int game_index = g_play_game;
+        g_play_game = -1;
+        return game_index;
+    }
+
     bool scenario_pending()
     {
         return g_pending != scenario::NONE;
@@ -1450,7 +1630,7 @@ namespace sb::dev
         return s;
     }
 
-#if defined(SB_DEV_SCENARIO) && ! defined(SB_TEST_GAME)
+#if defined(SB_DEV_SCENARIO) && ! defined(SBT_CORE_GAME)
     namespace
     {
         // The player of a boot scenario: PLAYER=<name> (SB_DEV_PLAYER, any case), else Billy. Not Adam or Charly:
@@ -1495,8 +1675,8 @@ namespace sb::dev
         devlog::check_progress();       // a save that is inconsistent at power-on (the checks only run on a change)
         npc_roles_selfcheck();          // the NPC stand-in table (sb_characters.h), for every player
 
-#if defined(SB_DEV_SCENARIO) && defined(SB_TEST_GAME)
-        SB_WARN("scenario ", SB_DEV_SCENARIO, " ignored: SB_TEST_GAME build");
+#if defined(SB_DEV_SCENARIO) && defined(SBT_CORE_GAME)
+        SB_WARN("scenario ", SB_DEV_SCENARIO, " ignored: SBT_CORE_GAME build");
         return false;
 #elif defined(SB_DEV_SCENARIO)
         scenario s = scenario_from_name(SB_DEV_SCENARIO);
@@ -1537,29 +1717,18 @@ namespace sb::dev
         bool faded = is_faded();
         bool leave = false;
 
+        // One page per area (decision 0068). Every scenario is on Story, Games or Map spots (Tools has the tour).
         auto row = [](int i, name_text& name, value_text& value) {
-            constexpr const char* NAMES[] = {
-                "Progress", "Presets", "Scenarios", "Snapshots", "Checklist", "Variants", "Debug", "Mini art"
-            };
-
+            constexpr const char* NAMES[] = { "Story", "Games", "Map spots", "Saves", "Tools" };
             name = NAMES[i];
 
-            switch(i)
+            if(i == 3)
             {
-            case 0:
                 value = progress_summary();
-                break;
-
-            case 4:
-                value = checklist_info();
-                break;
-
-            case 6:
-                value = g_settings.overlay ? "Overlay on" : "";
-                break;
-
-            default:
-                break;
+            }
+            else if(i == 4 && g_settings.overlay)
+            {
+                value = "Overlay on";
             }
         };
 
@@ -1572,39 +1741,23 @@ namespace sb::dev
             switch(i)
             {
             case 0:
-                progress_page();
+                leave = scenario_list_page("Story", STORY_LIST, int(sizeof(STORY_LIST) / sizeof(STORY_LIST[0])), -1);
                 break;
 
             case 1:
-                presets_page();
+                leave = games_page();
                 break;
 
             case 2:
-                leave = scenarios_page();
+                leave = scenario_list_page("Map spots", MAP_LIST, int(sizeof(MAP_LIST) / sizeof(MAP_LIST[0])), -1);
                 break;
 
             case 3:
-                leave = snapshots_page();
-                break;
-
-            case 4:
-                checklist_page();
-                break;
-
-            case 5:
-                hide_view();
-                variants_menu();
-                panel_clear();
-                break;
-
-            case 7:
-                hide_view();
-                mini_art_gallery();
-                panel_clear();
+                leave = saves_page();
                 break;
 
             default:
-                debug_page();
+                leave = tools_page();
                 break;
             }
 
@@ -1625,7 +1778,7 @@ namespace sb::dev
             opening.clear();
         }
 
-        run_list("Dev menu", 8, 0, row, act, [on_map]() {
+        run_list("Dev menu", 5, 0, row, act, [on_map]() {
             return value_text(on_map ? "from the map" : "from the title");
         });
 

@@ -64,17 +64,24 @@ namespace sb::dev
         SKIS,               // "skis": back from Sled Dash with its Gold (Silver handed over), on its doormat: the
                             //   guides hand it over, then Cherry walks up and gives you the skis (decision 0065;
                             //   PLAYER=cherry: she gets her own out). Endless then shows in Sled Dash's menu
+        PLAY_FLAPPY,        // "flappy" .. "snowball" (decision 0068): play that game straight away, progress as it
+        PLAY_PINGPONG,      //   is (dev menu > Games, or -s <game>); afterwards the map opens on its doormat.
+        PLAY_SLED,          //   "sled" is Sled Dash (Big Hill). Names: flappy, pingpong, sled, climb, fishing,
+        PLAY_CLIMB,         //   horse, snowball.
+        PLAY_FISHING,
+        PLAY_HORSE,
+        PLAY_SNOWBALL,
         COUNT
     };
 
     const char* scenario_name(scenario s);
     scenario scenario_from_name(const char* name);      // NONE if unknown
 
-    // Boot: called by main() right after save_init() / ui_init() (also in SB_TEST_GAME builds). Loads the dev
+    // Boot: called by main() right after save_init() / ui_init() (also in SBT_CORE_GAME builds). Loads the dev
     // save area, variants and the checklist, and runs the progress check once. Returns true if a boot scenario
     // was compiled in (SB_DEV_SCENARIO), in which case its state is already set, it is pending, and main() skips
     // the title and character select and opens the map. A boot scenario plays as PLAYER=<name> (SB_DEV_PLAYER),
-    // else Billy (not a guide, so both guides talk), except adam / charly. In an SB_TEST_GAME build a boot
+    // else Billy (not a guide, so both guides talk), except adam / charly. In an SBT_CORE_GAME build a boot
     // scenario is ignored ("CHECK WARN scenario <name> ignored ...") and this returns false.
     bool boot();
 
@@ -84,14 +91,18 @@ namespace sb::dev
 
     // The map calls this once when it opens. Returns the pending scenario and clears it.
     scenario take_pending_scenario();
-    // Which game a handover/medium scenario is about (sb::game_id), or -1.
+    // Which game a handover/medium/play scenario is about (sb::game_id), or -1.
     int scenario_game(scenario s);
+
+    // The game a PLAY_<game> scenario still has to start (sb::game_id), or -1; clears it. world_map_scene() runs
+    // it before the map builds itself; the pending scenario stays, so the map then opens on that game's doormat.
+    int take_play_game();
 
     // The dev menu. `on_map` is true when opened from the map's Start menu. Returns true if the caller must
     // restart its scene (a preset, snapshot restore or scenario changed the state: the map reopens itself).
     bool open_menu(bool on_map);
 
-    // Debug toggles (dev menu > Debug), saved in the dev SRAM area.
+    // Debug toggles (dev menu > Tools > Debug), saved in the dev SRAM area.
     bool map_overlay_enabled();
     bool verbose_log_enabled();
 

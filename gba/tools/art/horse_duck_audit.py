@@ -2,7 +2,7 @@
 """Show Jumping's duck audit (decision 0060): finds holes in the rider and the horse in the duck sheet's shots.
 
 Build the dev ROM with the duck sheet and run it in the harness:
-    make DEV=1 USERFLAGS="-DSB_TEST_GAME=5 -DHORSE_TEST_DUCK_SHEET"
+    make DEV=1 USERFLAGS="-DSBT_CORE_GAME=5 -DSBT_HORSE_DUCK_SHEET"
     gbaharness snowberry_dev.gba duck.txt OUTDIR --shot-on-log      (duck.txt: waitlog horse duck sheet done 30000)
 then:
     python3 tools/art/horse_duck_audit.py OUTDIR
