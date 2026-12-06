@@ -67,6 +67,7 @@ HAIR = {  # (base, shade, light)
 #   Cherry: 12-15 knitting (standing, needles and a ball of yarn; KNIT_KINDS)
 #   Cheng:  12-17 jogging (down, up and side, two strides each; RUN_KINDS)
 #   Aiden:  12-13 kneeling by his snowman, patting it (BUILD_KINDS, decision 0051)
+#   Ella:   12-13 brushing the pony, arm out (GROOM_KINDS, decision 0051)
 # Adam and Charly keep their looks (Adam only got new hair). Charly is NOT to be changed.
 CHARACTERS = [
     ("Adam",    "fair",   "black",     "parted",   "#5078c8", "#4c4038", "#e0b440", ["windbreaker", "patch",
@@ -95,7 +96,7 @@ CHARACTERS = [
                                                                                      "runners:#f87818"]),
     # Straight black hair worn down past the shoulders (middle part, no fringe), thin rose-gold glasses, a green
     # Christmas jumper with a white zigzag band and snowflakes, taupe riding breeches and tall black riding boots.
-    ("Ella",    "warm",   "black",     "straight", "#309048", "#a89488", "#e03848", ["frames:#a86858", "tall_boots",
+    ("Ella",    "warm",   "black",     "straight", "#309048", "#a89488", "#e03848", ["groomer", "frames:#a86858", "tall_boots",
                                                                                      "boots:#303038",
                                                                                      "sweater:#f8f8f8"]),
     # A boy; black hair buzzed short, a dark navy jacket with a lighter navy collar, grey joggers.
@@ -1229,6 +1230,20 @@ def _frame(p, style, extras, kind):
         c.rect(10, 27 + dy, 2, 1, p.pants)
         c.rect(10, 28 + dy, 3, 2, p.boots)
         draw_head(c, p, "side", style, extras, dy + k)
+    elif kind.startswith("groom"):
+        # Ella brushing the pony (decision 0051): standing, facing right, her arm straight out at shoulder height (the
+        # brush, a sprite, sits in her hand). groom0: hand up, groom1: a pixel lower and further (the stroke).
+        f = int(kind[5:])
+        legs_side(c, p, 0, 0)
+        torso_side(c, p, k, arm=0)
+        for y in range(21 + k, 26 + k):           # (wipe the hanging arm)
+            for x in (7, 8):
+                if c.get(x, y) in (p.arm_s, p.skin):
+                    c.set(x, y, p.coat)
+        hy = 21 + k + f
+        c.rect(9, hy, 4 + f, 2, p.arm_s)          # the arm, out in front
+        c.rect(13 + f, hy, 2, 2, p.skin)          # the hand
+        draw_head(c, p, "side", style, extras, k)
     elif kind.startswith("build"):
         # Aiden building his snowman (decision 0051): kneeling in the snow, facing right, both arms reaching out to pat
         # it. build0: hands up on the snowman's body, build1: hands lower (a pat). The legs fold under him.
@@ -1330,12 +1345,14 @@ KINDS = ["down", "down_a", "down_b", "up", "up_a", "up_b", "side", "side_a", "si
 KNIT_KINDS = ["knit0", "knit1", "knit2", "knit3"]                                    # Cherry: frames 12-15
 RUN_KINDS = ["run_down_a", "run_down_b", "run_up_a", "run_up_b", "run_side_a", "run_side_b"]  # Cheng: 12-17
 BUILD_KINDS = ["build0", "build1"]                                                   # Aiden: 12-13 (decision 0051)
+GROOM_KINDS = ["groom0", "groom1"]                                                   # Ella: 12-13 (decision 0051)
 
 
 def kinds(extras):
     return KINDS + (KNIT_KINDS if "knit_scarf" in extras else []) + \
         (RUN_KINDS if any(e.startswith("runners:") for e in extras) else []) + \
-        (BUILD_KINDS if "snow_builder" in extras else [])
+        (BUILD_KINDS if "snow_builder" in extras else []) + \
+        (GROOM_KINDS if "groomer" in extras else [])
 
 
 def sheet(entry):

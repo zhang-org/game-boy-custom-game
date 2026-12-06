@@ -20,7 +20,7 @@ namespace sb
         "TT.::::::::::::::::::::::::::BTT",
         "TT...........B.:.B...........TTT",
         "TTBBBBBB.......:....BBB..o....TT",
-        "TTBBBBBB..N..N.:....BBB.......TT",
+        "TTBBBBBBN.N....:....BBB.......TT",
         "TTBBBBBB......BBB...BBB..BBBBBBT",
         "TT..:...BBB...BBB...BBB..BBBBBBT",
         "TT..:...BBB.::BBB::.BBB..BBBBBBT",
@@ -53,7 +53,7 @@ namespace sb
         { 10, 25, "Lillian" },
         { 28, 15, "Bo" },
         { 7, 16, "Aiden" },
-        { 13, 11, "Ella" },
+        { 8, 11, "Ella" },
         { 10, 11, "Alyssa" },
         { 5, 21, "Billy" },
     };

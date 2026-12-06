@@ -277,7 +277,7 @@ PRESENT_PILES = ((13, 6), (20, 6))
 # The SELECT tip moved from Lillian (who now sends you to her cats) to Cherry (music while she knits), so Cherry's spot
 # comes first now.
 NPC_SPOTS = ((15, 6, "Cherry"), (29, 16, "Cheng"), (10, 25, "Lillian"), (28, 15, "Bo"), (7, 16, "Aiden"),
-             (13, 11, "Ella"), (10, 11, "Alyssa"), IGLOO_FISHER_SPOT + ("Billy",))
+             (8, 11, "Ella"), (10, 11, "Alyssa"), IGLOO_FISHER_SPOT + ("Billy",))
 # Adam (left) and Charly (right) stand at the tree's bottom corners, facing south: in front of the tree, out of the
 # walkway round the plaza.
 GUIDE_SPOTS = ((13, 16), (17, 16))
