@@ -1048,9 +1048,37 @@ ICON_FRAMES = {"a": ["minnow", "perch", "trout", "smelt"], "b": ["salmon", "carp
                "c": ["char", "angler"]}
 
 
+def make_small_icon(kind):
+    """The two smallest fish are drawn by hand: shrunk, both came out as the same pale grey sliver. The minnow is
+    a little fish with a dark slate back, a silver side and a pale belly (3 rows); the smelt is slimmer and shorter
+    (2 rows), pale ice blue with a white stripe and a forked tail, so the two read apart at a glance."""
+    c = Canvas(16, 8)
+    if kind == "minnow":
+        c.hline(7, 12, 2, MIN_B)
+        c.hline(6, 13, 3, MIN_S)
+        c.hline(7, 12, 4, BELLY)
+        c.set(5, 3, MIN_B)
+        c.set(4, 2, MIN_B)
+        c.set(4, 4, MIN_B)
+        outline_all(c)
+        c.set(12, 3, OUTLINE)
+    else:
+        c.hline(8, 12, 3, SMELT)
+        c.hline(8, 13, 4, WHITE)
+        c.set(7, 3, SMELT)
+        c.set(7, 4, SMELT)
+        c.set(6, 2, SMELT)
+        c.set(6, 5, SMELT)
+        outline_all(c)
+        c.set(11, 3, OUTLINE)
+    return c
+
+
 def make_icon(kind):
     """The fish itself at half size: each 2x2 block of its first frame (without its outline) becomes the colour most
     of the block has, then the icon gets its own outline and an eye."""
+    if kind in ("minnow", "smelt"):
+        return make_small_icon(kind)
     big = make_fish(kind, 0)
     c = Canvas(16, 8)
     for y in range(8):
