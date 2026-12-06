@@ -484,6 +484,67 @@ namespace sb::progress
         }
     }
 
+    // ------------------------------------------------------------------------------- Ma Long (decision 0040)
+    namespace
+    {
+        // Slot 35: bit 0 = beaten (the golden paddle), bit 1 = announced on the map, bits 2-9 = wins against him.
+        constexpr int MALONG_SLOT = record_slot::PINGPONG_MALONG;
+        constexpr int MALONG_BEATEN_BIT = 0;
+        constexpr int MALONG_ANNOUNCED_BIT = 1;
+        constexpr int MALONG_WINS_SHIFT = 2;
+        constexpr int MALONG_WINS_BITS = 8;
+        static_assert(MALONG_WINS_MAX == (1 << MALONG_WINS_BITS) - 1);
+        static_assert(MALONG_WINS_SHIFT + MALONG_WINS_BITS <= 31, "slot 35 must stay a positive int");
+    }
+
+    bool malong_unlocked()
+    {
+        return earned_tier(GAME_PINGPONG) >= TIER_GOLD;
+    }
+
+    bool malong_beaten()
+    {
+        return field(MALONG_SLOT, MALONG_BEATEN_BIT, 1);
+    }
+
+    bool has_golden_paddle()
+    {
+        return malong_beaten();
+    }
+
+    int malong_wins()
+    {
+        return field(MALONG_SLOT, MALONG_WINS_SHIFT, MALONG_WINS_BITS);
+    }
+
+    bool set_malong_beaten()
+    {
+        bool first = ! malong_beaten();
+        int wins = malong_wins();
+        int value = extra_score(MALONG_SLOT) | (1 << MALONG_BEATEN_BIT);
+        value = (value & ~(MALONG_WINS_MAX << MALONG_WINS_SHIFT)) |
+                ((wins < MALONG_WINS_MAX ? wins + 1 : wins) << MALONG_WINS_SHIFT);
+        set_extra_score(MALONG_SLOT, value);       // (one write, so the flag and the count are saved together)
+        SB_EV("malong beaten wins ", malong_wins(), first ? " first: golden paddle" : "");
+        SB_DEV_ONLY(devlog::check_progress();)
+        return first;
+    }
+
+    bool malong_announced()
+    {
+        return field(MALONG_SLOT, MALONG_ANNOUNCED_BIT, 1);
+    }
+
+    void set_malong_announced()
+    {
+        if(! malong_announced())
+        {
+            set_field(MALONG_SLOT, MALONG_ANNOUNCED_BIT, 1, 1);
+            SB_EV("malong announced");
+            SB_DEV_ONLY(devlog::check_progress();)
+        }
+    }
+
 #ifdef SB_PROGRESS_SELFTEST
     namespace
     {
@@ -740,6 +801,32 @@ namespace sb::progress
         check(win_count(PINGPONG, 2, 9) == 2 && win_leader(PINGPONG, 2).character == 9 &&
               win_count(SNOWBALL_ROYALE, 0, 0) == win_tally_max, "tally: survives reload");
 
+        // Ma Long (decision 0040, slot 35): beaten (the golden paddle), wins and announced; nothing else changes
+        {
+            int slot21_before = extra_score(EARNED_SLOT);
+            int slot22_before = extra_score(STATE_SLOT);
+            check(! malong_beaten() && ! has_golden_paddle() && malong_wins() == 0 && ! malong_announced(),
+                  "malong: fresh save");
+            bool first = set_malong_beaten();
+            bool second = set_malong_beaten();
+            check(first && ! second && malong_wins() == 2 && has_golden_paddle(), "malong: first win gives the paddle once");
+            set_malong_announced();
+            set_malong_announced();
+            check(malong_announced() && malong_wins() == 2 && malong_beaten(), "malong: announced keeps the rest");
+            check(extra_score(EARNED_SLOT) == slot21_before && extra_score(STATE_SLOT) == slot22_before,
+                  "malong: ornament progress untouched");
+            save_init();
+            check(malong_beaten() && malong_wins() == 2 && malong_announced(), "malong: survives reload");
+
+            for(int i = 0; i < MALONG_WINS_MAX + 5; ++i)
+            {
+                set_malong_beaten();
+            }
+
+            check(malong_wins() == MALONG_WINS_MAX && malong_beaten() && malong_announced() &&
+                  extra_score(MALONG_SLOT) > 0, "malong: wins stop at the max");
+        }
+
         // King of the Pond (decision 0018, slot 33): bait flag and count, independent of each other
         check(! has_king_bait() && king_caught_count() == 0, "king: no bait, none caught on a fresh save");
         int slot22_before_king = extra_score(STATE_SLOT);
@@ -780,6 +867,7 @@ namespace sb::progress
         check(extra_score(record_slot::SLED_ENDLESS) == 0 && most_played_game() == -1 && best_score(GAME_FLAPPY) == 0,
               "reset: records and play counters gone");
         check(! has_king_bait() && king_caught_count() == 0 && extra_score(KING_SLOT) == 0, "reset: King bait gone");
+        check(! malong_beaten() && extra_score(MALONG_SLOT) == 0, "reset: Ma Long gone");
         save_init();
         check(extra_score(EARNED_SLOT) == 0 && extra_score(record_slot::SLED_ENDLESS) == 0,
               "reset: still empty after reload");
@@ -800,6 +888,7 @@ namespace sb::progress
         set_extra_score(STATE_SLOT, 0);
         set_extra_score(KING_SLOT, 0);
         set_extra_score(MORE_PRESENTS_SLOT, 0);
+        set_extra_score(MALONG_SLOT, 0);
     }
 
     void dev_set_king_bait(bool has_bait)
@@ -840,6 +929,32 @@ namespace sb::progress
         {
             set_field(present_slot(index), present_bit(index), 1, found);
         }
+    }
+
+    void dev_set_malong_beaten(bool beaten)
+    {
+        set_field(MALONG_SLOT, MALONG_BEATEN_BIT, 1, beaten);
+
+        if(! beaten)
+        {
+            set_field(MALONG_SLOT, MALONG_WINS_SHIFT, MALONG_WINS_BITS, 0);    // (no win without beating him)
+        }
+        else if(malong_wins() == 0)
+        {
+            set_field(MALONG_SLOT, MALONG_WINS_SHIFT, MALONG_WINS_BITS, 1);
+        }
+    }
+
+    void dev_set_malong_wins(int wins)
+    {
+        wins = wins < 0 ? 0 : wins > MALONG_WINS_MAX ? MALONG_WINS_MAX : wins;
+        set_field(MALONG_SLOT, MALONG_WINS_SHIFT, MALONG_WINS_BITS, wins);
+        set_field(MALONG_SLOT, MALONG_BEATEN_BIT, 1, wins > 0);
+    }
+
+    void dev_set_malong_announced(bool announced)
+    {
+        set_field(MALONG_SLOT, MALONG_ANNOUNCED_BIT, 1, announced);
     }
 }
 #endif

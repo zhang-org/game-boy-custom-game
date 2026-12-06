@@ -46,6 +46,9 @@ namespace sb::dev
                             //   guides, the igloo, every path ("SHOT look_<name>", make_world.py LOOK_SPOTS)
         PRESENTS_ALL,       // "presents": all 10 hidden presents found (mid-game, no star yet), a step in front
                             //   of the tree: the pile under it ("SHOT scenario_presents")
+        MALONG,             // "malong": Ping Pong Gold just earned (Silver handed over), on its doormat: the guides
+                            //   hand it over; Ma Long is then in Ping Pong's menu (decision 0040)
+        MALONG_BEAT,        // "malongbeat": the same, with Ma Long beaten once: the golden paddle in every match
         KING_BAIT,          // "kingbait": back from Ice Fishing with its Gold (not handed over yet), on its doormat:
                             //   the guides hand over the ornament, then Billy walks up and gives the King bait
                             //   (decision 0037; as Billy: plays as Ella, so Billy is there)

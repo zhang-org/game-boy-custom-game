@@ -285,6 +285,8 @@ namespace sb::dev
             { "igloo", "Igloo fisher" },
             { "looks", "Town photos" },
             { "presents", "All 10 presents" },
+            { "malong", "Ma Long open" },
+            { "malongbeat", "Golden paddle" },
             { "kingbait", "Billy's bait" },
             { "asbilly", "Billy: stand-in" },
             { "kingcaught", "King caught" },
@@ -613,7 +615,7 @@ namespace sb::dev
         void progress_page()
         {
             // Rows: 7 games x (earned, handed over), 10 presents, 4 snowmen, intro, ending, King bait, King caught,
-            // character.
+            // Ma Long's wins, character.
             constexpr int TIER_ROWS = GAME_COUNT * 2;
             constexpr int PRESENT_ROW = TIER_ROWS;
             constexpr int SNOWMAN_ROW = PRESENT_ROW + progress::PRESENT_COUNT;
@@ -621,7 +623,8 @@ namespace sb::dev
             constexpr int ENDING_ROW = INTRO_ROW + 1;
             constexpr int KING_BAIT_ROW = ENDING_ROW + 1;       // King of the Pond (decision 0018, slot 33)
             constexpr int KING_CAUGHT_ROW = KING_BAIT_ROW + 1;
-            constexpr int CHARACTER_ROW = KING_CAUGHT_ROW + 1;
+            constexpr int MALONG_ROW = KING_CAUGHT_ROW + 1;     // Ma Long (decision 0040, slot 35)
+            constexpr int CHARACTER_ROW = MALONG_ROW + 1;
             constexpr int COUNT = CHARACTER_ROW + 1;
 
             auto row = [](int i, name_text& name, value_text& value) {
@@ -673,6 +676,11 @@ namespace sb::dev
                 {
                     name = "King caught";
                     value = to_text(progress::king_caught_count());
+                }
+                else if(i == MALONG_ROW)
+                {
+                    name = "Ma Long beaten";
+                    value = to_text(progress::malong_wins());
                 }
                 else
                 {
@@ -765,6 +773,12 @@ namespace sb::dev
                     // 0..3 is plenty to see "caught before" lines; Left from 0 wraps to 3.
                     progress::dev_set_king_caught(step(progress::king_caught_count() < 3 ? progress::king_caught_count() : 3, 4, k));
                     SB_EV("dev progress king_caught ", progress::king_caught_count());
+                }
+                else if(i == MALONG_ROW)
+                {
+                    // Wins 0..3 (> 0 = beaten: the golden paddle); Left from 0 wraps to 3.
+                    progress::dev_set_malong_wins(step(progress::malong_wins() < 3 ? progress::malong_wins() : 3, 4, k));
+                    SB_EV("dev progress malong_wins ", progress::malong_wins());
                 }
                 else
                 {
@@ -1237,6 +1251,10 @@ namespace sb::dev
         case scenario::LAST_GOLD:
             return GAME_SNOWBALL;
 
+        case scenario::MALONG:          // (back from Ping Pong with its Gold: on its doormat)
+        case scenario::MALONG_BEAT:
+            return GAME_PINGPONG;
+
         case scenario::MEDIUM_OPENED:
             return g_medium_game;
 
@@ -1344,6 +1362,14 @@ namespace sb::dev
             case scenario::PRESENTS_ALL:
                 // Mid-game with every present found: the whole pile under the tree (the star comes with the ending).
                 set_state("3211000", "3211000", ALL_PRESENTS, true, false);
+                break;
+
+            case scenario::MALONG:
+            case scenario::MALONG_BEAT:
+                // Ping Pong Gold just earned (won on Hard), Silver handed over before: the guides hand it over at the
+                // doormat, and Ma Long is in Ping Pong's menu (malongbeat: already beaten, the golden paddle).
+                set_state(digits(GAME_PINGPONG, '3').text, digits(GAME_PINGPONG, '2').text, 0, true, false);
+                progress::dev_set_malong_beaten(s == scenario::MALONG_BEAT);
                 break;
 
             case scenario::KING_BAIT:
