@@ -9,8 +9,10 @@ Sprites (4bpp, 15 colours + transparent):
   horse_obstacles.bmp  16x32 frames: 0 low fence, 1 tall fence (cross-country's post and rails), 2 low fence
                        knocked, 3 tall fence knocked, 4 hay bale, 5 hay bale knocked, 6 distance flag
   horse_fences.bmp     32x64 frames: the show jumping fences and the garland (decisions 0020, 0025, 0032), 3 per
-                       element (standing, a pole falling, down): see FENCE_ELEMENTS
-  horse_rings.bmp      32x64 frames: the ring (decision 0032): 0 far half, 1 near half, 2 knocked (on the ground)
+                       element (standing, a pole falling, down): see FENCE_ELEMENTS; then the near half of each of
+                       those 18, drawn again in front of the horse (v0.6.1)
+  horse_rings.bmp      32x64 frames: the ring (decision 0032): 0 far half, 1 near half, 2 knocked (on the ground),
+                       3 the near half of 2
   horse_ribbon.bmp     8x32 frames: 0 a piece of the ribbon a ring hangs from, 1 its top end with a gold hanger
   horse_banner.bmp     16x16 frames: 0 left end, 1 middle, 2 right end of the white plate behind messages
   horse_drift.bmp      32x16 frames: 0 snow drift, 1 snow drift kicked flat
@@ -453,8 +455,31 @@ def drift_sheet():
     return s
 
 
+def smoke_puff(i):
+    """The farmhouse's chimney smoke (decision 0060): a puff that grows as it rises (i = 0, 1, 2), puffy on top,
+    then thins out. The game (horse_ride.cpp) sends 4 of them up from the chimney, like the town's chimneys."""
+    c = Canvas(16, 16)
+    r = (1.6, 2.4, 3.2)[i]
+    disc(c, 8, 9, r, SNOW)
+    if i > 0:
+        disc(c, 8 - r * 0.7, 9.5, r * 0.6, SNOW)
+        disc(c, 8 + r * 0.6, 8.5, r * 0.7, SNOW)
+    if i < 2:
+        outline_all(c, SNOW_S)
+    else:
+        # the last, biggest puff thins out: a dither of the shadow colour inside, no outline
+        for y in range(16):
+            for x in range(16):
+                if c.get(x, y) is not None and (x + y) % 2 == 0:
+                    c.set(x, y, SNOW_S)
+    return c
+
+
+SMOKE_FIRST_FRAME = 3           # horse_puff's frames 3-5 (horse_ride.cpp: SMOKE_FRAME)
+
+
 def puff_sheet():
-    s = Canvas(16, 48)
+    s = Canvas(16, 48 + 48)
     for i, (r, n) in enumerate(((2.5, 3), (3.5, 4), (3.0, 4))):
         c = Canvas(16, 16)
         for k in range(n):
@@ -465,6 +490,8 @@ def puff_sheet():
         if i < 2:
             outline_all(c, SNOW_S)
         s.blit(c, 0, 16 * i)
+    for i in range(3):
+        s.blit(smoke_puff(i), 0, 16 * (SMOKE_FIRST_FRAME + i))
     return s
 
 
@@ -864,7 +891,7 @@ def fence_element(heights, colour, state, wings=True):
     return c
 
 
-def brick_wall(state):
+def brick_wall(state, kmax=2 * DEPTH_X, outline=True):
     """A show jumping wall: painted wooden bricks with white coping blocks on top, 29 px tall at the middle.
     Seen at the fence angle: the near face, the top and the right side. state 1: the coping is falling, 2: the
     coping blocks lie in front of the wall."""
@@ -877,7 +904,7 @@ def brick_wall(state):
     cop = 0 if state == 0 else 4                    # coping height (gone when knocked)
     body_top = near_foot - h + 4
     # The right side (a parallelogram going back and up), then the near face.
-    for k in range(0, 2 * DEPTH_X + 1):
+    for k in range(0, kmax + 1):
         x = nx1 + 1 + k
         dy = k * DEPTH_Y // DEPTH_X
         for y in range(body_top - dy, near_foot - dy + 1):
@@ -888,19 +915,20 @@ def brick_wall(state):
             mortar = (y - body_top) % 3 == 0 or (x - nx0 + (2 if row % 2 else 0)) % 6 == 0
             c.set(x, y, F_WHITE if mortar else F_BRICK)
     # The top (bricks seen from above), going back.
-    for k in range(0, 2 * DEPTH_X + 1):
+    for k in range(0, kmax + 1):
         dy = k * DEPTH_Y // DEPTH_X
         for x in range(nx0 + k, nx1 + 1 + k):
             c.set(x, body_top - dy - 1, F_BRICK_D)
     if state == 0:                                  # white coping blocks along the top
-        for k in range(0, 2 * DEPTH_X + 1):
+        for k in range(0, kmax + 1):
             dy = k * DEPTH_Y // DEPTH_X
             for x in range(nx0 - 1 + k, nx1 + 2 + k):
                 for y in range(body_top - dy - 5, body_top - dy - 1):
                     c.set(x, y, F_GREY if (k == 2 * DEPTH_X or y == body_top - dy - 2) else F_WHITE)
             if k % 3 == 0:
                 c.vline(nx0 - 1 + k + (nx1 - nx0) // 2, body_top - dy - 5, body_top - dy - 2, F_GREY)
-    outline_all(c, F_INK)
+    if outline:
+        outline_all(c, F_INK)
     if state == 1:                                  # two blocks tumbling off the near side
         c.rect(nx0 - 3, body_top - 2, 6, 4, F_WHITE)
         c.rect(nx0 + 8, body_top + 3, 6, 4, F_WHITE)
@@ -940,7 +968,8 @@ def _garland_path(c, pts, baubles=True):
 def garland(state):
     """The duck obstacle (decision 0032): a green garland with baubles strung across the track between two tall
     white posts, low enough that a rider sitting up hits it (GARLAND_LOW above the ground in the middle). state 0
-    up, 1 torn off the near post (hanging from the far one), 2 lying on the ground."""
+    up, 1 torn off the near post (hanging from the far one), 2 lying on the ground. Its near half (near_half()) is
+    drawn again in front of the horse and rider, so the horse runs between the posts (decision 0060)."""
     c = Canvas(32, 64)
     g = FENCE_GROUND
     post_h = 47
@@ -971,7 +1000,8 @@ def garland(state):
                 path.append(q)
         else:
             path.append(p)
-    _garland_path(c, path)
+    if path:
+        _garland_path(c, path)
     wing_standard(c, nx, ny, post_h, "red", -1, wing=False)
     return c
 
@@ -989,6 +1019,28 @@ FENCE_ELEMENTS = [
 ]
 
 
+def near_half(full, near_mask=None):
+    """The part of an obstacle frame that's nearer than the middle of the track (where the horse runs): copied from
+    the full frame, so drawn over it nothing changes, and the horse is sandwiched between the two. Thin things
+    (standards, poles, the garland) cross the track at the fence angle, so that's everything left of the middle
+    column. The wall is thick: near_mask is the wall drawn only up to the middle of the track (its near face, and its
+    top and side up to the middle), plus the full frame's outline round it."""
+    c = Canvas(32, 64)
+    for y in range(64):
+        for x in range(32):
+            col = full.get(x, y)
+            if col is None:
+                continue
+            if near_mask is None:
+                keep = x < FENCE_CX
+            else:
+                keep = near_mask.get(x, y) is not None or (col == F_INK and any(
+                    near_mask.get(x + dx, y + dy) is not None for dx in (-1, 0, 1) for dy in (-1, 0, 1)))
+            if keep:
+                c.set(x, y, col)
+    return c
+
+
 def fence_sheet():
     frames = []
     for name, args in FENCE_ELEMENTS:
@@ -999,6 +1051,12 @@ def fence_sheet():
                 frames.append(garland(state))
             else:
                 frames.append(fence_element(state=state, **args))
+    # Then each of those 18 frames' near half once more, in the same order (horse_jumps.h: FRONT_FRAME): the game
+    # draws it a second time in front of the horse and rider, so they pass between the near and far parts
+    # (v0.6.1; the garland's near post since decision 0060).
+    for i, (name, args) in enumerate(FENCE_ELEMENTS):
+        for state in range(3):
+            frames.append(near_half(frames[i * 3 + state], brick_wall(state, DEPTH_X, False) if args is None else None))
     sh = Canvas(32, 64 * len(frames))
     for i, f in enumerate(frames):
         sh.blit(f, 0, 64 * i)
@@ -1043,7 +1101,8 @@ def _ring_full():
 
 def ring_frames():
     """horse_rings 32x64: 0 the far half (with the ribbon's end), 1 the near half and the bow, 2 the wreath lying on the
-    ground (knocked: the ribbon snapped; row FENCE_GROUND is the ground, as the fences)."""
+    ground (knocked: the ribbon snapped; row FENCE_GROUND is the ground, as the fences), 3 the near half of 2 (drawn
+    again in front of the horse, so it runs over the wreath, not on top of it: v0.6.1)."""
     full = _ring_full()
     back, front = Canvas(32, 64), Canvas(32, 64)
     top = 32 - RING_R - 3
@@ -1068,7 +1127,7 @@ def ring_frames():
     for dx in (-2, -1, 1, 2):
         fallen.set(4 + dx, g - 2 + abs(dx) // 2, F_RED)
     fallen.set(4, g - 1, F_RED_D)
-    return [back, front, fallen]
+    return [back, front, fallen, near_half(fallen)]
 
 
 RIBBON_HOOK_ROW = 8             # the end piece's gold hanger starts on this row (RIBBON_HOOK_ROW in horse_jumps.cpp)
@@ -1209,7 +1268,6 @@ CREAM = rgb("#f0d8a0")
 CREAM_S = rgb("#c09868")
 WINDOW = rgb("#f8e070")
 ROOF = rgb("#704838")
-SMOKE = rgb("#d8e0f0")
 
 
 def pine(c, x, base, h):
@@ -1264,7 +1322,7 @@ def farmhouse(c, x, base):
     w, h = 36, 18
     f.rect(x, base - h, w, h, CREAM)
     f.rect(x + w - 6, base - h, 6, h, CREAM_S)
-    # Roof with snow, chimney with a puff of smoke.
+    # Roof with snow, and a chimney (its smoke is sprites: horse_puff frames 3-5, horse_ride.cpp, decision 0060).
     f.rect(x + 26, base - h - 16, 4, 10, BARN_S)
     for k in range(10):
         f.hline(x - 3 + k, x + w + 2 - k, base - h - 1 - k, ROOF if k < 2 else HILL)
@@ -1277,8 +1335,7 @@ def farmhouse(c, x, base):
     f.set(x + 18, base - 6, WINDOW)
     outline_all(f, DARK)
     c.blit(f, 0, 0)
-    for (dx, dy, r) in ((28, -40, 2.5), (31, -45, 3), (35, -50, 3.5)):
-        disc(c, x + dx, base + dy, r, SMOKE)
+    print(f"farmhouse chimney top: x {x + 26}..{x + 29}, y {base - h - 17} (horse_ride.cpp: CHIMNEY_X / CHIMNEY_Y)")
 
 
 def make_mid():

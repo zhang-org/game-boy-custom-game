@@ -7,8 +7,9 @@
 //                                            * high ring    jump through it: hold A.
 // A jump that's too small (or too early, or too late) knocks a fence; a jump that's too big is fine over a fence but
 // misses a ring. The horse gallops on its own, a little faster every stage. Knock 3 and you're out.
-// Score: 1 for each fence jumped without a knock, times the bonus for jumps in a row (x2 from 5 in a row, x3 from
-// 10, up to x5 from 20). The record is record_slot::HORSE_ENDLESS (docs/decisions/0017-record-slots.md).
+// Score: 1 for each obstacle cleared without a knock, nothing else (decision 0060: the bonus for jumps in a row is
+// gone, so the score is easy to follow). The record is record_slot::HORSE_ENDLESS
+// (docs/decisions/0017-record-slots.md).
 //
 // Harder over time: every 8 obstacles is a new stage. The horse gallops faster, they come closer together, more of
 // them are tall fences, walls, high rings and garlands, and from stage 4 two sometimes come one stride apart. There are no hints and no takeoff marker at
@@ -48,8 +49,6 @@ namespace sb::horse
         constexpr int STAGE_EVERY = 8;              // obstacles per stage
         constexpr int STAGE_COUNT = 7;              // the last one goes on for ever
         constexpr bn::fixed PACE[STAGE_COUNT] = { 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9 };     // the gallop per stage
-        constexpr int STREAK_STEP = 5;              // every 5 in a row: one more point per jump
-        constexpr int MAX_MULTIPLIER = 5;
         constexpr int FIRST_GAP = 300;
         constexpr int PAIR_GAP_MIN = 120;           // two fences one stride apart (edge to edge)
         constexpr int PAIR_GAP_MAX = 140;
@@ -82,11 +81,6 @@ namespace sb::horse
             { 20, 18, 22, 12, 12, 16 },
             { 20, 18, 22, 12, 12, 16 },
         };
-
-        int multiplier(int streak)
-        {
-            return bn::min(1 + streak / STREAK_STEP, MAX_MULTIPLIER);
-        }
     }
 
     endless::endless()
@@ -112,14 +106,10 @@ namespace sb::horse
         _passed = 0;
         _clear = 0;
         _score = 0;
-        _streak = 0;
-        _best_streak = 0;
         _knocked = 0;
         _ending = 0;
         _banner.clear();
         _shown_score = -1;
-        _shown_streak = -1;
-        _shown_run = -1;
         _shown_stage = 0;
         _ride.set_pace(PACE[0]);
 #ifdef HORSE_AUTOPILOT
@@ -145,7 +135,6 @@ namespace sb::horse
         _hud_visible = visible;
         _ride.set_hud_visible(visible);
         _score_label.set_visible(visible);
-        _streak_label.set_visible(visible);
         _banner.set_visible(visible);
 
         for(bn::sprite_ptr& shoe : _shoes)
@@ -209,8 +198,8 @@ namespace sb::horse
             return false;
         }
 
-        BN_LOG("Show jumping endless: score ", _score, ", up ", _clear, " of ", _passed, ", best in a row ",
-               _best_streak, ", stage ", stage() + 1, ", knocked ", _knocked, ", frames ", _ride.frames(),
+        BN_LOG("Show jumping endless: score ", _score, ", up ", _clear, " of ", _passed, ", stage ", stage() + 1,
+               ", knocked ", _knocked, ", frames ", _ride.frames(),
                ", ground_min ", _ride.min_ground());
 #ifdef HORSE_AUTOPILOT_LOOP
         BN_LOG("horse loop run ", run);
@@ -445,7 +434,6 @@ namespace sb::horse
         _ride.add_puff(o.x());
         _ride.knocked();
         sb::sfx(bn::sound_items::sfx_hurt);
-        _streak = 0;
 
         if(_knocked < KNOCKS_OUT)
         {
@@ -476,18 +464,8 @@ namespace sb::horse
         if(! o.knocked())
         {
             ++_clear;
-            ++_streak;
-            _best_streak = bn::max(_best_streak, _streak);
-            _score += multiplier(_streak);
+            ++_score;           // 1 point an obstacle, nothing else (decision 0060)
             sb::sfx(bn::sound_items::sfx_point);
-
-            if(_streak % STREAK_STEP == 0 && multiplier(_streak) > multiplier(_streak - 1))
-            {
-                bn::string<32> text(sb::to_text(_streak));
-                text.append(" in a row! x");
-                text.append(sb::to_text(multiplier(_streak)));
-                _banner.show(text, sb::text_color::BLUE);
-            }
         }
 
         if(stage() > _shown_stage)
@@ -586,35 +564,13 @@ namespace sb::horse
     // ----------------------------------------------------------------------------- HUD
     void endless::update_hud()
     {
-        if(_score != _shown_score || multiplier(_streak) != _shown_streak || _streak != _shown_run)
+        if(_score != _shown_score)
         {
             _shown_score = _score;
-            _shown_run = _streak;
-            _shown_streak = multiplier(_streak);
             bn::string<24> text("Score ");
             text.append(sb::to_text(_score));
-
-            if(_shown_streak > 1)
-            {
-                text.append("  x");
-                text.append(sb::to_text(_shown_streak));
-            }
-
             _score_label.set(-114, -71, text, sb::text_color::WHITE);
             _score_label.set_visible(_hud_visible);
-
-            if(_streak > 0)
-            {
-                bn::string<24> streak(sb::to_text(_streak));
-                streak.append(" in a row");
-                _streak_label.set(114, 72, streak, sb::text_color::WHITE, sb::align::RIGHT);
-            }
-            else
-            {
-                _streak_label.clear();
-            }
-
-            _streak_label.set_visible(_hud_visible);
         }
     }
 
@@ -663,11 +619,9 @@ namespace sb::horse
         jumps.append(sb::to_text(_knocked));
         line1.set(0, -59, jumps, sb::text_color::DARK, sb::align::CENTER);
 
-        bn::string<40> streak("Most in a row ");
-        streak.append(sb::to_text(_best_streak));
-        streak.append(", stage ");
-        streak.append(sb::to_text(stage() + 1));
-        line2.set(0, -48, streak, sb::text_color::DARK, sb::align::CENTER);
+        bn::string<40> reached("Reached stage ");
+        reached.append(sb::to_text(stage() + 1));
+        line2.set(0, -48, reached, sb::text_color::DARK, sb::align::CENTER);
 
         heading.set(0, -23, "{ Best score {", sb::text_color::RED, sb::align::CENTER);
         bn::string<40> best_text = record_text();

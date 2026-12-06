@@ -29,6 +29,13 @@ namespace sb::horse
         K_SMALL_RED, K_SMALL_BLUE, K_TALL_BLUE, K_TALL_RED, K_WALL, K_GARLAND, K_RING_LOW, K_RING_HIGH, K_COUNT
     };
 
+    // After those 18 frames, horse_fences has each of them once more, in the same order, but only the half nearer
+    // than the middle of the track (the near standard and the near halves of the poles; the wall's near face; the
+    // garland's near post and strand): a second sprite in front of the horse and rider (Z_RING_FRONT), so the horse
+    // runs between the near and far parts, over a jump or straight through a knocked one (decision 0060 for the
+    // garland, v0.6.1 for every fence). Frame FRONT_FRAME + kind * 3 + state.
+    constexpr int FRONT_FRAME = (K_GARLAND + 1) * 3;
+
     enum class obstacle_group : char
     {
         SMALL, TALL, DUCK, RING_LOW, RING_HIGH

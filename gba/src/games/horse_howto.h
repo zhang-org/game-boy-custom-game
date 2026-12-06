@@ -86,7 +86,8 @@ namespace sb::horse
         bool drive(sb::controls_state& state);      // the planned jumps: presses A; true the frame it lands
         bool ride_step(bool pressed, bool held);    // true the frame it lands
         void add_prop(const bn::sprite_item& item, int frame, int x, int up, bool scaled = true, int z = -1);
-        void add_fence(int element, int x);
+        void add_fence(int element, int x);         // two props: the fence, then its near half (in front)
+        void set_fence_state(int prop, int element, int state);    // the fence at _props[prop] and its near half
         void add_ring(bool high, int x);           // two props: the far half, then the near half
         void knock_ring(int prop);                 // the ring at _props[prop] drops: lies on the ground
         void draw_all();

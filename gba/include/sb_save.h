@@ -42,7 +42,14 @@ namespace sb
         constexpr int SLED_ENDLESS = 24;        // 24    Sled Dash Endless: best score
         constexpr int SNOWBALL_ENDLESS = 25;    // 25    Snowball Fight Endless: best score (hits)
         constexpr int SNOWBALL_TEAM_WINS = 26;  // 26    Snowball Fight Team 3v3: number of wins (a counter)
-        constexpr int HORSE_ENDLESS = 27;       // 27    Show Jumping Endless: best score
+        //                                         27    retired (Show Jumping's old Cross-country best, scored with the
+        //                                               streak bonus up to x5, so inflated): never reuse. Nothing
+        //                                               reads or writes it any more
+        constexpr int HORSE_ENDLESS = 38;       // 38    Show Jumping Cross-country (Endless): best score, without the
+        //                                               streak bonus. Moved from 27 to a fresh slot so every old save
+        //                                               starts with no record (decision 0060). Listed here, next to
+        //                                               its old slot, so the FIRST_FREE line below is the only change
+        //                                               near the end of the list
         constexpr int PLAY_COUNTS = 28;         // 28    play counters for "most played" (packed, see below)
         constexpr int HORSE_ACCUM_FIRST = 29;   // 29-31 retired (Show Jumping's Accumulator, gone in decision
         //                                               0020): never reuse. Nothing reads or writes it; the
@@ -64,7 +71,7 @@ namespace sb
         constexpr int SANTA_HAT = 37;           // 37    the Santa hat Cherry knits for the player, per character:
         //                                               character c given (bit 2c), worn (bit 2c+1). A bit field: use
         //                                               sb::progress (santa_hat_given() ...), decision 0058
-        constexpr int FIRST_FREE = 38;          // 38-39 free: claim one in a new decision file
+        constexpr int FIRST_FREE = 39;          // 39    free (37 Santa hat, 38 HORSE_ENDLESS): claim it in a new decision file
     }
 
     static_assert(record_slot::FIRST_FREE < extra_record_count);
