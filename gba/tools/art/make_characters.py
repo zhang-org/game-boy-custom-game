@@ -1154,6 +1154,23 @@ def grin_front(c, dy=0):
     c.rect(7, 18 + dy, 2, 1, OUTLINE)
 
 
+def tuck_hair(c, before, hat, dy):
+    """Hair under a Santa hat (v0.6.1, decision 0058): Adam's playtest found hair poking out above the hat and out
+    past its sides. Hair may only show BELOW the brim (fringe, the sides at the ears, long hair down the back), and
+    no wider than the brim's bottom row. Anything the hair mask painted outside that goes back to what was there
+    before the hair (skin, which the hat then covers, or nothing). `before` is the canvas just before the hair."""
+    y0, rows = hat
+    brim_y = y0 + len(rows) - 1 + dy
+    bottom = rows[-1]
+    left, right = bottom.index("w"), bottom.rindex("w")
+    covered = {(x, y0 + i + dy) for i, row in enumerate(rows) for x, ch in enumerate(row) if ch != "."}
+    for (x, y), old in before.items():
+        if c.get(x, y) == old:
+            continue
+        if (y <= brim_y and (x, y) not in covered) or (y > brim_y and not left <= x <= right):
+            c.set(x, y, old)
+
+
 def draw_head(c, p, view, style, extras, dy=0, mouth=False):
     hair_leg, hat_leg = legends(p)
     hats = [e for e in extras if e in HATS]
@@ -1169,7 +1186,10 @@ def draw_head(c, p, view, style, extras, dy=0, mouth=False):
     mask = HAIR_MASKS[style][view]
     if hats and hats[0] in ("beanie", "santa", "cap") and style == "spiky":
         mask = HAIR_MASKS["short"][view]
+    before = {(x, y): c.get(x, y) for y in range(c.h) for x in range(c.w)} if "santa" in hats else None
     apply_mask(c, mask, hair_leg, dy=dy)
+    if before is not None:
+        tuck_hair(c, before, HATS["santa"][view], dy)
     if p.frames is not None:
         wide = "wide_frames" in extras             # (Cherry)
         if view == "down":

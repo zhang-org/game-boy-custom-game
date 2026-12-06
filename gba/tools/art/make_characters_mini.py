@@ -653,6 +653,21 @@ def frame_role(extras):
     return "L" if busy & set(extras) else "x"
 
 
+def tuck_hair(m, before, hat, dy):
+    """Hair under a Santa hat (v0.6.1, decision 0058), as make_characters.tuck_hair: hair only shows BELOW the brim
+    and no wider than the brim. Whatever the hair painted above the brim (outside the hat) or out past the brim's
+    sides goes back to what was there before the hair. `before` is m.px just before the hair."""
+    brim_y = len(hat) - 1 + dy
+    left, right = hat[-1].index("w"), hat[-1].rindex("w")
+    covered = {(x, y + dy) for y, row in enumerate(hat) for x, ch in enumerate(row) if ch != "."}
+    for y in range(m.h):
+        for x in range(m.w):
+            if m.px[y][x] == before[y][x]:
+                continue
+            if (y <= brim_y and (x, y) not in covered) or (y > brim_y and not left <= x <= right):
+                m.px[y][x] = before[y][x]
+
+
 def draw_head(m, entry, view, dy=0, eyes="open"):
     name, skin, hair, style, coat, pants, accent, extras = entry
     base = {"down": HEAD_DOWN, "up": HEAD_UP, "side": HEAD_SIDE}[view]
@@ -675,7 +690,11 @@ def draw_head(m, entry, view, dy=0, eyes="open"):
         m.set(6, 9 + dy, "o")
         m.set(9, 9 + dy, "o")
     hats = [e for e in extras if e in HATS]
+    santa = "santa" in hats or PLAYER_HAT_TAG in extras
+    before = [row[:] for row in m.px] if santa else None
     m.paint(HAIR[style][view], dy=dy)
+    if santa:
+        tuck_hair(m, before, HATS["santa"][view], dy)
     if any(e.startswith("frames:") for e in extras):
         # Thin metal frames: a little round lens round each eye (rim above, below and either side), the lenses
         # meeting at the bridge; the arm runs back to the ear over skin only.
