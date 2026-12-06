@@ -75,7 +75,9 @@ namespace sb
 
         int star_state()   // 0 empty mount, 1 star, 2 golden star
         {
-            if(! progress::all_gold())
+            // v0.6.1 (decision 0057): the star needs every Gold AND all 10 presents. A save that already saw the
+            // ending with fewer presents (v0.6 and older) keeps its plain star until the rest are found.
+            if(! progress::star_earned() && ! (progress::all_gold() && progress::ending_seen()))
             {
                 return 0;
             }
@@ -325,9 +327,20 @@ namespace sb
                         _want(LINE_TIER, "Not yet", text_color::DARK, Y_TIER);
                         _want(LINE_NEXT, "Next: the Star", text_color::GREEN, Y_NEXT);
                         int to_go = GAME_COUNT - progress::gold_count();
-                        goal1 = "Gold on all 7";
-                        goal2 = to_text(to_go);
-                        goal2.append(" more to go");
+                        int to_find = progress::presents_left();
+
+                        if(to_go > 0)
+                        {
+                            goal1 = "Gold on all 7 +";
+                            goal2 = "all 10 presents";
+                        }
+                        else
+                        {
+                            bn::string<40> find("Find ");
+                            find.append(to_text(to_find));
+                            find.append(to_find == 1 ? " more present" : " more presents");
+                            wrap(find.c_str(), goal1, goal2);
+                        }
                     }
                     else if(state == 1)
                     {

@@ -28,7 +28,7 @@ namespace sb::dev
         HANDOVER_HORSE,
         HANDOVER_SNOWBALL,
         HANDOVER_MULTI,     // "multi": several tiers earned at once in one game: only the best is handed over
-        LAST_GOLD,          // "lastgold": the last Gold handover, then the ending
+        LAST_GOLD,          // "lastgold": the last Gold handover (all 10 presents found), then the ending
         ICE,                // "ice": the ice present puzzle, starting at the shore
         PRESENT_LAST,       // "present10": 9/10 presents found, standing next to the 10th
         MEDIUM_OPENED,      // "medium": Bronze earned (and handed over) in one game, so its Medium is open

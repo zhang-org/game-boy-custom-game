@@ -64,6 +64,13 @@ namespace sb::progress
     int presents_found_count();
     bool present_found(int index);
     void set_present_found(int index);
+    // Presents still hidden (PRESENT_COUNT - found).
+    int presents_left();
+
+    // Everything the star (and the ending with its final dialogue) needs: Gold in every game AND all 10 hidden
+    // presents found (v0.6.1, decision 0057; before, Gold alone was enough and the presents only made the star
+    // golden). Saves that already saw the ending keep it (ending_seen() stays set).
+    bool star_earned();
 
     // Snowman outfits, snowman index 0..3, outfit 0..3 (saved).
     int snowman_outfit(int index);

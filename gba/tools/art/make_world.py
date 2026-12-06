@@ -237,13 +237,16 @@ SADDLE_RACK, PONY_HAY, CARROT_BUCKET = (8, 9), (9, 9), (10, 9)
 # Billy's igloo by the pond (x, y, width, height in cells; blocked, drawn on the ground), his fish cooler, and the
 # pond's one fishing hole (stage 4: there was a second one). Map polish 5 (decision 0031): he stood right beside the
 # Ice Fishing doormat (7,21), so trying to talk to him often put you in the game. Now he stands at IGLOO_FISHER_SPOT
-# by the igloo's doorway, two cells left of the doormat, with his cooler (IGLOO_BUCKET) between him and the doormat,
-# and fishes into the hole's left end (IGLOO_HOLE, right below him). You talk to him from the cell above him (5,20),
-# which isn't next to the doormat; the cooler blocks the way round. The hole is a long one, three cells wide
+# by the igloo's doorway, two cells left of the doormat, and fishes into the hole's left end (IGLOO_HOLE, right below
+# him). v0.6.1 (decision 0057): his cooler stood between him and the doormat, and the only cell you could talk to him
+# from was the one behind his back (5,20), so Adam found him hard to reach. The cooler moved up beside the igloo's
+# top corner (IGLOO_BUCKET, two cells above him), which leaves the cell beside him (6,21) open: walk down the path,
+# step left, then down, and you stand face to face with him (A facing left). The cell above him still works too.
+# The fish he catches now fly up over his head into the cooler. The hole is a long one, three cells wide
 # (IGLOO_HOLE_CELLS, all blocked): its right end is right below the doormat, so the walkway still ends at the doormat
 # and you can't step past it onto the ice.
 IGLOO = (2, 20, 3, 2)
-IGLOO_BUCKET = (6, 21)
+IGLOO_BUCKET = (5, 19)
 IGLOO_HOLE = (5, 22)
 IGLOO_HOLE_CELLS = ((5, 22), (6, 22), (7, 22))
 IGLOO_FISHER_SPOT = (5, 21)
