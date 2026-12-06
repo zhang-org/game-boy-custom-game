@@ -9,17 +9,24 @@ are global):
                    24 px wide (columns 4-27; stage 4 zoomed the game out, decision 0027):
                    0 toy shelf, 1 snowy shelf (above the workshop), 2 gingerbread, 3 gingerbread cracked,
                    4 gingerbread broken in two (falling), 5 cloud puff, 6 cloud puff popping, 7-8 toy train
-                   (wheels turn), 9-10 flying sled (sparkle), 11 the workshop floor (5 of them side by side)
+                   (wheels turn), 9-10 flying sled (sparkle), 11 the workshop floor (5 of them side by side),
+                   12 icy shelf (the aurora), 13 moon rock, 14-15 star (the North Star zone: it floats up and
+                   down; twinkles), 16-17 toy rocket (the moon's mover; the flame flickers)
   climb_spring     16x32 jack-in-the-box: 0 shut, 1 popped (the spring and the jester up). The box's bottom is the
                    frame's bottom row; its lid is rows 23-24.
   climb_reindeer   32x32 the reindeer that tows you up (seen from below and the side): 0-1 flying
+  climb_wind       32x8 the aurora's wind: 0-1 a long gust of snow (round 7; longer in the follow-up)
   (Stage 4 removed the toys, the snowball and the marks: climb_soldier, climb_imp, climb_cloud, climb_snowball and
   climb_marks are gone with them, decision 0027.)
-  climb_frame      256x256 background: the side panels (screen columns 0-39 and 200-239) around the 160 px middle (a 144 px playfield inside candy-cane stripes)
+  climb_frame      256x256 background: the side panels (screen columns 0-39 and 200-239) around the 160 px middle (a 144 px playfield inside candy-cane stripes),
+                   with a see-through window at the bottom of each panel for the family to look out of (round 7)
   climb_bg_shop    256x256 backdrops, each tiling top to bottom, scrolled slowly behind the playfield:
   climb_bg_roofs     the workshop's toy shelves, the town's rooftops at night, the clouds, the stars
   climb_bg_clouds
   climb_bg_stars
+  climb_bg_aurora    round 7's new zones above the stars: the northern lights, the moon, the North Star
+  climb_bg_moon
+  climb_bg_north
 
 The sprites share two palettes (PLAT and FX below), so the game uses few of the GBA's 16 sprite palettes.
 """
@@ -27,12 +34,14 @@ import math
 import os
 import random
 import sys
-from canvas import Canvas, rgb, write_json, save_png
+from canvas import Canvas, rgb, write_json, save_png, TRANSPARENT
 
 ROOT = os.path.join(os.path.dirname(__file__), "..", "..")
 OUT = os.path.join(ROOT, "graphics", "climb")
 
 SURFACE_ROW = 4
+WINDOW_TOP, WINDOW_SILL = 128, 150     # the panels' windows: see-through rows 128-149, the sill from row 150 (the
+                                       # game's WINDOW_SILL_Y is row 150 - 80 = 70)
 
 # ---------------------------------------------------------------------------------------------- palettes
 OUTLINE = rgb("#28182a")
@@ -141,43 +150,72 @@ def shelf(snowy):
 
 
 def gingerbread(stage):
-    """Gingerbread biscuit bar with white icing zigzag and pink buttons. stage 0 whole, 1 cracked, 2 broken."""
-    c = Canvas(32, 16)
-    base = Canvas(24, 5)
-    base.rect(0, 0, 24, 5, WOOD)
-    base.hline(0, 23, 4, WOOD_D)
-    for x in range(24):                # icing zigzag
-        y = 1 if (x // 2) % 2 else 0
-        base.set(x, y, WHITE)
-    for x in (4, 11, 18):
-        base.set(x, 2, PINK)
-        base.set(x + 1, 2, PINK)
+    """A gingerbread cookie that breaks: stage 0 whole, 1 cracking, 2 broken in two (falling).
+
+    Follow-up to round 7 (decision 0041): it used to be a thin bar in the shelves' browns and read as a shelf at a
+    glance. Now it's a thick, dark, round-cornered cookie with a scalloped (bitten) underside, a white icing
+    squiggle, red and green gumdrops, a crack already showing down the middle and crumbs falling under it. The
+    shelves are thin, light planks with brackets, so the two look different in every zone. The surface is still
+    row 4, columns 4-27 (the same hitbox)."""
+    W, H = 24, 8
+    base = Canvas(W, H)
+    for y in range(H - 1):
+        inset = 1 if y in (0, H - 2) else 0      # rounded corners
+        base.hline(inset, W - 1 - inset, y, WOOD)
+    for x in range(W):                         # the scalloped underside: three bumps per 8 px
+        if x % 4 in (1, 2):
+            base.set(x, H - 1, WOOD_D)
+    base.hline(1, W - 2, H - 2, WOOD_D)
+    base.hline(0, W - 1, H - 3, WOOD_D)
+    for x in range(1, W - 1):                  # the icing squiggle, two rows high
+        base.set(x, 2 if (x // 2) % 2 else 1, WHITE)
+    for x, col in ((4, RED), (11, GREEN), (18, RED)):    # gumdrops under the squiggle
+        base.set(x, 3, col)
+        base.set(x + 1, 3, col)
+    base.set(8, 4, GREEN)
+    base.set(15, 4, RED)
+    base.set(21, 4, GREEN)
+    crack = ((0, 12), (1, 11), (2, 12), (3, 12), (4, 11), (5, 12))       # the crack that's already there
     if stage == 0:
-        c.blit(base, LEFT, 4)
-    elif stage == 1:
-        c.blit(base, LEFT, 4)
-        for y, x in ((4, 15), (5, 16), (6, 15), (7, 16), (8, 16)):
-            c.set(x, y, WOOD_D)
+        for y, x in crack:
+            base.set(x, y, OUTLINE)
+    c = Canvas(32, 16)
+    if stage < 2:
+        if stage == 0:
+            c.blit(base, LEFT, 4)
+        else:
+            # Cracking: the two halves part along the crack, a pixel each way, and more crumbs fall.
+            cuts = dict(crack)
+            for y in range(H):
+                cut = cuts.get(y, 12)
+                for x in range(W):
+                    v = base.get(x, y)
+                    if v is not None and x != cut:
+                        c.set(LEFT + x + (1 if x > cut else -1), 4 + y, v)
     else:
-        left = Canvas(12, 5)
-        right = Canvas(12, 5)
-        for y in range(5):
+        left = Canvas(12, H)
+        right = Canvas(12, H)
+        for y in range(H):
             for x in range(12):
                 left.set(x, y, base.get(x, y))
                 right.set(x, y, base.get(12 + x, y))
         # The halves tip away from each other.
         for x in range(12):
-            for y in range(5):
+            for y in range(H):
                 v = left.get(x, y)
                 if v is not None:
-                    c.set(LEFT - 1 + x, 6 + y + (11 - x) // 4, v)
+                    c.set(LEFT - 1 + x, 5 + y + (11 - x) // 4, v)
                 v = right.get(x, y)
                 if v is not None:
-                    c.set(LEFT + 13 + x, 6 + y + x // 4, v)
-        c.set(15, 13, WOOD_L)
-        c.set(13, 14, WOOD)
-        c.set(18, 14, WOOD)
+                    c.set(LEFT + 13 + x, 5 + y + x // 4, v)
     outline(c)
+    # Crumbs falling under it (not outlined: tiny bits). Breaking, there are more of them.
+    crumbs = ((9, 13), (17, 14), (22, 13)) if stage == 0 else \
+             ((8, 13), (12, 15), (15, 13), (17, 15), (20, 14), (24, 13)) if stage == 1 else \
+             ((14, 13), (16, 15), (18, 12), (13, 15))
+    for x, y in crumbs:
+        if c.get(x, y) is None:
+            c.set(x, y, WOOD_L)
     return c
 
 
@@ -272,9 +310,87 @@ def floor_board():
     return c
 
 
+def ice_shelf():
+    """The aurora's shelf: a slab of blue ice (the surface is row 4) with icicles hanging under it."""
+    c = Canvas(32, 16)
+    c.rect(LEFT, 4, 24, 4, SNOW_S)
+    c.hline(LEFT, RIGHT, 4, WHITE)
+    c.hline(LEFT, RIGHT, 7, STEEL)
+    for x in (8, 14, 21):              # glints in the ice
+        c.set(x, 5, WHITE)
+        c.set(x + 1, 6, WHITE)
+    for x, n in ((6, 3), (10, 2), (15, 4), (19, 2), (24, 3)):
+        c.vline(x, 8, 8 + n - 1, SNOW_S)
+        c.set(x, 8 + n - 1, WHITE)
+    outline(c)
+    return c
+
+
+def moon_rock():
+    """The moon's platform: a flat grey-blue rock with craters (the top is row 4)."""
+    c = Canvas(32, 16)
+    for y in range(4, 11):
+        inset = max(0, y - 7)
+        c.hline(LEFT + inset, RIGHT - inset, y, SNOW_S)
+    c.hline(LEFT, RIGHT, 4, WHITE)
+    for x in range(LEFT + 1, RIGHT, 2):
+        c.set(x, 9, STEEL)
+    c.hline(LEFT + 3, RIGHT - 3, 10, STEEL)
+    for cx, cy in ((9, 6), (17, 7), (23, 6)):       # craters
+        c.set(cx, cy, STEEL)
+        c.set(cx + 1, cy, STEEL)
+        c.set(cx, cy + 1, WHITE)
+    outline(c)
+    return c
+
+
+def star_platform(twinkle):
+    """The North Star zone's platform: a fat gold star lying on its side, its flat top the surface (row 4)."""
+    c = Canvas(32, 16)
+    c.rect(LEFT + 2, 4, 20, 4, GOLD)
+    c.hline(LEFT + 2, RIGHT - 2, 4, WHITE if twinkle else GOLD)
+    for i, (x, y) in enumerate(((LEFT, 5), (LEFT + 1, 5), (RIGHT, 5), (RIGHT - 1, 5))):
+        c.set(x, y, GOLD)
+    for x in range(LEFT + 2, RIGHT - 1):          # the points below
+        d = abs(x - 15.5)
+        if d < 3:
+            c.vline(x, 8, 11 - int(d), GOLD)
+        elif 6 < d < 10:
+            c.vline(x, 8, 9, GOLD)
+    c.hline(LEFT + 2, RIGHT - 2, 7, WOOD_L)
+    c.set(14, 5, WOOD_L)
+    c.set(17, 5, WOOD_L)
+    outline(c)
+    sparkles = ((2, 2), (29, 1), (1, 9)) if twinkle else ((3, 0), (28, 4), (30, 10))
+    for x, y in sparkles:
+        c.set(x, y, WHITE)
+    return c
+
+
+def toy_rocket(phase):
+    """The moon's mover: a toy rocket flying sideways (nose right); its body top is the surface (row 4)."""
+    c = Canvas(32, 16)
+    c.rect(7, 4, 16, 6, WHITE)
+    c.hline(7, 22, 9, SNOW_S)
+    for y, (x0, x1) in zip(range(4, 10), ((23, 24), (23, 25), (23, 26), (23, 26), (23, 25), (23, 24))):
+        c.hline(x0, x1, y, RED)
+    c.rect(13, 5, 3, 3, STEEL)         # window
+    c.set(14, 6, WHITE)
+    c.rect(7, 2, 3, 2, RED)            # fins
+    c.rect(7, 10, 3, 2, RED)
+    c.vline(18, 4, 9, RED)
+    outline(c)
+    flame = ((5, 6), (4, 7), (5, 7), (3, 6), (5, 8)) if phase == 0 else ((5, 6), (4, 6), (5, 7), (4, 8), (2, 7))
+    for x, y in flame:
+        c.set(x, y, GOLD)
+    c.set(6 - phase, 7, RED)
+    return c
+
+
 def make_platforms(previews):
     frames = [shelf(False), shelf(True), gingerbread(0), gingerbread(1), gingerbread(2), cloud_puff(False),
-              cloud_puff(True), toy_train(0), toy_train(1), flying_sled(0), flying_sled(1), floor_board()]
+              cloud_puff(True), toy_train(0), toy_train(1), flying_sled(0), flying_sled(1), floor_board(),
+              ice_shelf(), moon_rock(), star_platform(False), star_platform(True), toy_rocket(0), toy_rocket(1)]
     save_sprite(sheet(frames, 32, 16), "climb_platforms", PLAT, previews)
 
 
@@ -372,8 +488,27 @@ def reindeer(frame):
     return c
 
 
+def wind_streak(frame):
+    """The aurora's wind: a long gust of snow, 32x8 (drawn blowing right; the game flips it). Follow-up to round 7
+    (decision 0041): it was a 5-flake dot that hardly showed; now two long dashed lines that brighten towards a
+    flake at the front, so the wind's direction reads at a glance. Frame 1 is the gust a little further on."""
+    c = Canvas(32, 8)
+    shift = frame * 2
+    for row, x0, x1 in ((5, 1, 27), (2, 9, 23)):
+        for x in range(x0 + shift, min(x1 + shift, 30) + 1):
+            if (x - shift) % 4 == 3 and x < x1 + shift - 6:
+                continue                       # dashes at the tail ...
+            y = row - (1 if x - shift > x1 - 5 else 0)      # ... lifting a little at the front
+            c.set(x, y, WHITE if x - shift > x1 - 9 else SNOW_S)
+    c.set(min(29 + shift, 31), 3, WHITE)       # the flake at the front
+    c.set(min(30 + shift, 31) - 1, 4, WHITE)
+    c.set(5 + shift, 0 if frame else 7, SNOW_S)    # a stray flake
+    return c
+
+
 def make_fx(previews):
     save_sprite(sheet([reindeer(0), reindeer(1)], 32, 32), "climb_reindeer", FX, previews)
+    save_sprite(sheet([wind_streak(0), wind_streak(1)], 32, 8), "climb_wind", FX, previews)
 
 
 # ---------------------------------------------------------------------------------------------- backgrounds
@@ -630,6 +765,123 @@ def bg_stars(previews):
     save_bg(c, "climb_bg_stars", previews)
 
 
+def bg_aurora(previews):
+    """Above the stars: the northern lights, green and violet curtains of light rippling down the sky."""
+    sky = rgb("#081c2c")
+    sky_l = rgb("#0c2638")
+    g_d = rgb("#145040")
+    g = rgb("#20785a")
+    g_l = rgb("#48b080")
+    v_d = rgb("#302050")
+    v = rgb("#503878")
+    star = rgb("#a8c8d8")
+    star_d = rgb("#507080")
+    c = Canvas(256, 256)
+    fill(c, sky)
+    for y in range(0, 256, 2):
+        for x in range((y // 2) % 2, 256, 4):
+            c.set(x, y, sky_l)
+    rnd = random.Random(29)
+    for i in range(40):
+        c.set(rnd.randrange(256), rnd.randrange(256), star if i % 3 else star_d)
+    # Curtains: wavy bands running top to bottom (each repeats every 256 rows), made of vertical rays.
+    for x0, col_d, col, col_l, w in ((40, g_d, g, g_l, 34), (150, v_d, v, None, 26), (214, g_d, g, g_l, 22)):
+        for y in range(256):
+            cx = x0 + 14 * math.sin(y * 2 * math.pi / 256) + 5 * math.sin(y * 2 * math.pi / 64)
+            for x in range(int(cx - w / 2), int(cx + w / 2)):
+                d = abs(x - cx) / (w / 2)
+                ray = (x // 3) % 2 == 0
+                if d < 0.35 and col_l is not None and ray:
+                    c.set(x % 256, y, col_l)
+                elif d < 0.7 and (ray or d < 0.5):
+                    c.set(x % 256, y, col)
+                elif (x + y) % 2 == 0:
+                    c.set(x % 256, y, col_d)
+    save_bg(c, "climb_bg_aurora", previews)
+
+
+def bg_moon(previews):
+    """Near the moon: its big cratered face drifting past, little moon rocks and stars."""
+    sky = rgb("#0c0c24")
+    star = rgb("#c8c8e8")
+    star_d = rgb("#585880")
+    moon = rgb("#a8a8b8")
+    moon_l = rgb("#c8c8d0")
+    moon_d = rgb("#787890")
+    crater = rgb("#606078")
+    rock = rgb("#484860")
+    c = Canvas(256, 256)
+    fill(c, sky)
+    rnd = random.Random(41)
+    for i in range(60):
+        c.set(rnd.randrange(256), rnd.randrange(256), star if i % 4 == 0 else star_d)
+    # The moon, big and low in contrast, at the left; it repeats every 256 rows like the rest.
+    mx, my, r = 70, 120, 52
+    for y in range(my - r - 1, my + r + 2):
+        for x in range(mx - r - 1, mx + r + 2):
+            d = math.hypot(x + 0.5 - mx, y + 0.5 - my)
+            if d <= r:
+                lit = (x - mx) + (y - my) < -r * 0.6
+                shade = (x - mx) + (y - my) > r * 0.7
+                c.set(x, y % 256, moon_l if lit else (moon_d if shade else moon))
+    for cx, cy, cr in ((52, 100, 9), (88, 132, 12), (60, 150, 6), (95, 96, 5), (40, 128, 4), (78, 160, 4)):
+        for y in range(cy - cr - 1, cy + cr + 2):
+            for x in range(cx - cr - 1, cx + cr + 2):
+                d = math.hypot(x + 0.5 - cx, y + 0.5 - cy)
+                if d <= cr:
+                    c.set(x, y, crater if d > cr - 1.5 or (x - cx) + (y - cy) < 0 else moon_d)
+    # Little moon rocks floating by.
+    for bx, by, br in ((190, 40, 5), (220, 150, 4), (170, 210, 6), (140, 20, 3), (236, 90, 3)):
+        for y in range(by - br - 1, by + br + 2):
+            for x in range(bx - br - 1, bx + br + 2):
+                if math.hypot(x + 0.5 - bx, y + 0.5 - by) <= br:
+                    c.set(x % 256, y % 256, rock if (x - bx) + (y - by) > 0 else moon_d)
+    save_bg(c, "climb_bg_moon", previews)
+
+
+def bg_north(previews):
+    """The North Star: the brightest star of all with long rays, and the little stars round it."""
+    sky = rgb("#0c0820")
+    sky_l = rgb("#141030")
+    ray = rgb("#383060")
+    ray_l = rgb("#6c5c90")
+    glow = rgb("#c8b068")
+    core = rgb("#f8f0c0")
+    s1 = rgb("#e8e0b0")
+    s2 = rgb("#8888b8")
+    c = Canvas(256, 256)
+    fill(c, sky)
+    # A soft glow round where the star is.
+    sx, sy = 168, 96
+    for y in range(256):
+        for x in range(256):
+            d = math.hypot(x - sx, y - sy)
+            if d < 70 and (x + y) % 2 == 0 and (d < 45 or (x // 2 + y // 2) % 2 == 0):
+                c.set(x, y, sky_l)
+    # Long rays: four big ones and four small ones.
+    for k in range(8):
+        a = k * math.pi / 4
+        length = 90 if k % 2 == 0 else 36
+        for i in range(length):
+            w = max(0, 3 - i * 3 // length)
+            for o in range(-w, w + 1):
+                x = int(sx + math.cos(a) * i - math.sin(a) * o)
+                y = int(sy + math.sin(a) * i + math.cos(a) * o)
+                c.set(x % 256, y % 256, ray_l if o == 0 and i < length * 2 // 3 else ray)
+    disc(c, sx, sy, 7, glow)
+    disc(c, sx, sy, 4, core)
+    rnd = random.Random(53)
+    for i in range(55):
+        x, y = rnd.randrange(256), rnd.randrange(256)
+        if math.hypot(x - sx, y - sy) < 12:
+            continue
+        c.set(x, y, s1 if i % 5 == 0 else s2)
+        if i % 11 == 0:
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                c.set((x + dx) % 256, (y + dy) % 256, s2)
+    save_bg(c, "climb_bg_north", previews)
+
+
 def bg_frame(previews):
     """The side panels round the 144 px playfield (screen columns 48..191): dark wood, a gold edge and a candy-cane
     strip next to the playfield. Gold-framed plaques hold the numbers (the game writes the headers over the wood
@@ -669,13 +921,38 @@ def bg_frame(previews):
             c.rect(x0 + 2, py0 + 1, 40, ph - 2, plaque)
             c.hline(x0 + 2, x0 + 41, py0 + 1, plaque_l)
         # Holly sprigs.
-        for hy in ((56, 116, 150) if side == 0 else (64, 150)):
+        for hy in ((56, 116) if side == 0 else (64,)):
             hx = x0 + 21
             for dx, dy in ((-6, 0), (-5, -1), (-4, -1), (-3, 0), (3, 0), (4, -1), (5, -1), (6, 0), (-5, 1),
                            (-4, 1), (4, 1), (5, 1), (-2, 0), (2, 0)):
                 c.set(hx + dx, hy + dy, holly)
             for dx, dy in ((-1, -1), (1, -1), (0, 0)):
                 c.set(hx + dx, hy + dy, berry)
+    # A window at the bottom of each panel (round 7): see-through, so the zone's scenery shows in it, with a snowy
+    # sill in front. Family members (16x16 minis, sprites behind this layer) look out of it and wave: the frame
+    # hides their legs, so they read as watching from outside the game, never part of it.
+    snow = rgb("#f0f0f0")
+    snow_s = rgb("#a8b8d8")
+    for side in (0, 1):
+        x0 = 0 if side == 0 else 197
+        wx0, wx1, wy0, wy1 = x0 + 4, x0 + 38, WINDOW_TOP, WINDOW_SILL
+        c.rect(wx0 - 2, wy0 - 2, wx1 - wx0 + 5, 2, gold)
+        c.hline(wx0 - 1, wx1 + 1, wy0 - 2, gold_l)
+        c.rect(wx0 - 2, wy0, 2, wy1 - wy0, gold)
+        c.rect(wx1 + 1, wy0, 2, wy1 - wy0, gold)
+        for y in range(wy0, wy1):
+            for x in range(wx0, wx1 + 1):
+                c.set(x, y, TRANSPARENT)
+        # Little red curtains tied back in the top corners.
+        for i in range(7):
+            c.hline(wx0, wx0 + 6 - i, wy0 + i, cane_r)
+            c.hline(wx1 - 6 + i, wx1, wy0 + i, cane_r)
+        # The snowy sill.
+        c.rect(wx0 - 3, wy1, wx1 - wx0 + 7, 6, snow_s)
+        c.hline(wx0 - 3, wx1 + 3, wy1, snow)
+        c.hline(wx0 - 3, wx1 + 3, wy1 + 1, snow)
+        for x in range(wx0 - 2, wx1 + 3, 5):
+            c.vline(x, wy1 + 2, wy1 + 3, snow)
     # The right panel's gold star (the top of the climb).
     sx, sy = 197 + 21, 106
     pts = []
@@ -711,6 +988,9 @@ def main():
     bg_roofs(previews)
     bg_clouds(previews)
     bg_stars(previews)
+    bg_aurora(previews)
+    bg_moon(previews)
+    bg_north(previews)
     if len(sys.argv) > 1:
         os.makedirs(sys.argv[1], exist_ok=True)
         sheets = [cv for name, cv in previews if hasattr(cv, "frame_h")]
