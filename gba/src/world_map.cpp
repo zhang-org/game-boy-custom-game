@@ -1106,7 +1106,10 @@ namespace sb
                         returned |= bn::string_view(mode_lines[l].name) == bn::string_view(planned.name);
                     }
 
-                    if(planned.game_index == i && ! returned && ! mode_lines.full())
+                    // Sled Dash's Endless is hidden until the skis are unlocked (decision 0065): no "---" row.
+                    bool hidden = planned.game_index == GAME_SLED && ! progress::skis_unlocked();
+
+                    if(planned.game_index == i && ! returned && ! hidden && ! mode_lines.full())
                     {
                         mode_lines.push_back({ i, planned.name, bn::string<40>() });
                     }

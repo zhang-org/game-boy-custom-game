@@ -616,7 +616,7 @@ namespace sb::dev
         void progress_page()
         {
             // Rows: 7 games x (earned, handed over), 10 presents, 4 snowmen, intro, ending, King bait, King caught,
-            // Ma Long's wins, character.
+            // Ma Long's wins, the skis, character.
             constexpr int TIER_ROWS = GAME_COUNT * 2;
             constexpr int PRESENT_ROW = TIER_ROWS;
             constexpr int SNOWMAN_ROW = PRESENT_ROW + progress::PRESENT_COUNT;
@@ -625,7 +625,8 @@ namespace sb::dev
             constexpr int KING_BAIT_ROW = ENDING_ROW + 1;       // King of the Pond (decision 0018, slot 33)
             constexpr int KING_CAUGHT_ROW = KING_BAIT_ROW + 1;
             constexpr int MALONG_ROW = KING_CAUGHT_ROW + 1;     // Ma Long (decision 0040, slot 35)
-            constexpr int CHARACTER_ROW = MALONG_ROW + 1;
+            constexpr int SKIS_ROW = MALONG_ROW + 1;            // the skis (decision 0065, slot 39)
+            constexpr int CHARACTER_ROW = SKIS_ROW + 1;
             constexpr int COUNT = CHARACTER_ROW + 1;
 
             auto row = [](int i, name_text& name, value_text& value) {
@@ -682,6 +683,11 @@ namespace sb::dev
                 {
                     name = "Ma Long beaten";
                     value = to_text(progress::malong_wins());
+                }
+                else if(i == SKIS_ROW)
+                {
+                    name = "Skis (Endless)";
+                    value = progress::skis_unlocked() ? "Yes" : "No";
                 }
                 else
                 {
@@ -780,6 +786,11 @@ namespace sb::dev
                     // Wins 0..3 (> 0 = beaten: the golden paddle); Left from 0 wraps to 3.
                     progress::dev_set_malong_wins(step(progress::malong_wins() < 3 ? progress::malong_wins() : 3, 4, k));
                     SB_EV("dev progress malong_wins ", progress::malong_wins());
+                }
+                else if(i == SKIS_ROW)
+                {
+                    progress::dev_set_skis(! progress::skis_unlocked());
+                    SB_EV("dev progress skis ", int(progress::skis_unlocked()));
                 }
                 else
                 {

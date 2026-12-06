@@ -625,7 +625,7 @@ namespace sb
         constexpr int story_slots[] = {
             record_slot::PROGRESS_EARNED, record_slot::PROGRESS_STATE, record_slot::HOWTO_FLAGS,
             record_slot::FISHING_KING, record_slot::PRESENTS_MORE, record_slot::PINGPONG_MALONG,
-            record_slot::AIDEN_SNOWMAN, story_extra_slot,
+            record_slot::AIDEN_SNOWMAN, record_slot::SANTA_HAT, record_slot::SKIS,
         };
 
         for(int slot : story_slots)
