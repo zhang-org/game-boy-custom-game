@@ -298,6 +298,55 @@ def fit_palette(s, label):
     return cols
 
 
+# The long skis under a skier on the snow (ski_skis.bmp, 16x16 frames). Seen from above, skis pointing down the hill
+# reach well below the boots, which the 32x32 skier frames have no room for (only the boots' last rows show), so the
+# game draws them as a second sprite behind the skier while they're on the snow (straight, turning, waving,
+# stopping; not in the air, the crash or the sprawl, whose frames have their own skis). Row 0 lines up with row 28 of
+# the skier's frame (the top of the boots' skis), column 8 with the skier's middle (column 16).
+SKIS_FRAMES = ["straight", "turn_left", "turn_right", "stop"]       # red (yours), then the same in green (Cherry's)
+
+
+def skis_frame(kind, col, tip):
+    c = Canvas(16, 16)
+    length = 8 if kind != "stop" else 7     # (foreshortened: longer read as stilts under the legs)
+    for side, base in ((0, 4), (1, 10)):
+        for r in range(length + 2):
+            if kind == "straight":
+                off = 0
+            elif kind == "turn_left":
+                off = -1 - r // 2
+            elif kind == "turn_right":
+                off = 1 + r // 2
+            else:                                   # snowplough: the tips come together
+                off = r // 3 if side == 0 else -(r // 3)
+            x = base + off
+            if r < length:
+                c.set(x - 1, r, OUTLINE)
+                c.set(x, r, col)
+                c.set(x + 1, r, WHITE if kind == "straight" else col)   # (a stripe only straight: on a slant
+                c.set(x + 2, r, OUTLINE)                                 # it breaks up into dots)
+            elif r == length:                       # the tip, a darker shade
+                c.set(x - 1, r, OUTLINE)
+                c.set(x, r, tip)
+                c.set(x + 1, r, tip)
+                c.set(x + 2, r, OUTLINE)
+            else:
+                c.set(x, r, OUTLINE)
+                c.set(x + 1, r, OUTLINE)
+    return c
+
+
+def skis_sheet():
+    sets = [(SKI_RED, mc.shade("#d83838")), (SKI_GREEN, mc.shade("#30b050"))]
+    s = Canvas(16, 16 * len(SKIS_FRAMES) * len(sets))
+    i = 0
+    for col, tip in sets:
+        for kind in SKIS_FRAMES:
+            s.blit(skis_frame(kind, col, tip), 0, 16 * i)
+            i += 1
+    return s
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     json = '{\n    "type": "sprite",\n    "height": 32\n}'
@@ -335,7 +384,11 @@ def main():
                                 prev.set(2 + 34 * i + x, 2 + 34 * r + y, v)
                 r += 1
         save_png(sys.argv[1], prev, scale=4, background=SNOW)
-    print(f"Wrote {sum(1 + (h is not None) for _, _, h in sheets)} ski sheets to {os.path.normpath(OUT)}")
+    skis = skis_sheet()
+    skis.save_bmp(os.path.join(OUT, "ski_skis.bmp"), bpp=4)
+    write_json(os.path.join(OUT, "ski_skis.json"), '{\n    "type": "sprite",\n    "height": 16\n}')
+    print(f"ski_skis: {len(skis.colors())} colours")
+    print(f"Wrote {sum(1 + (h is not None) for _, _, h in sheets)} ski sheets and ski_skis to {os.path.normpath(OUT)}")
 
 
 if __name__ == "__main__":

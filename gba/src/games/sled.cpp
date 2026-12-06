@@ -96,6 +96,26 @@
 #include "bn_sprite_items_sled_sled.h"
 #include "bn_sprite_items_sled_track.h"
 #include "bn_sprite_items_sled_wipeout.h"
+#include "bn_sprite_items_ski_adam.h"
+#include "bn_sprite_items_ski_skis.h"
+#include "bn_sprite_items_ski_charly.h"
+#include "bn_sprite_items_ski_billy.h"
+#include "bn_sprite_items_ski_bo.h"
+#include "bn_sprite_items_ski_cherry.h"
+#include "bn_sprite_items_ski_lillian.h"
+#include "bn_sprite_items_ski_cheng.h"
+#include "bn_sprite_items_ski_ella.h"
+#include "bn_sprite_items_ski_aiden.h"
+#include "bn_sprite_items_ski_alyssa.h"
+#include "bn_sprite_items_ski_adam_hat.h"
+#include "bn_sprite_items_ski_charly_hat.h"
+#include "bn_sprite_items_ski_billy_hat.h"
+#include "bn_sprite_items_ski_bo_hat.h"
+#include "bn_sprite_items_ski_lillian_hat.h"
+#include "bn_sprite_items_ski_cheng_hat.h"
+#include "bn_sprite_items_ski_ella_hat.h"
+#include "bn_sprite_items_ski_aiden_hat.h"
+#include "bn_sprite_items_ski_alyssa_hat.h"
 
 #include "sb_audio.h"
 #include "sb_characters.h"
@@ -305,6 +325,100 @@ namespace
     // The kinds of section the hill is made of (see sled_game::hill_section()).
     enum section_type { SEC_OPEN, SEC_SLALOM, SEC_JUMP, SEC_FOREST, SEC_CHUTE, SEC_COUNT };
     [[maybe_unused]] constexpr const char* SECTION_NAMES[SEC_COUNT] = { "open", "slalom", "jump", "forest", "chute" };
+
+    // ------------------------------------------------------------------------ skiing (decision 0065)
+    // Endless is skied, not sledded: the player rides their ski sheet (graphics/ski, tools/art/make_ski.py; the Santa
+    // hat copy while their hat is on, decision 0058), one 32x32 sprite instead of the sled and the sitting rider. The
+    // physics, hitbox, gates and scoring are Endless's, unchanged. Cherry, who gave you the skis, skis ahead of you
+    // at the start as your teacher (the family push is for the sled), then waves and peels off to the side; at a
+    // wipeout she skis in to meet you. Playing as Cherry nobody leads (she knows the way) and Charly skis in at the
+    // wipeout (he's the one in the middle of her push, decision 0063).
+    enum ski_frame
+    {
+        SKI_STRAIGHT, SKI_STRAIGHT_B, SKI_TURN_LEFT, SKI_TURN_RIGHT, SKI_JUMP, SKI_TRICK, SKI_CRASH, SKI_SPRAWL,
+        SKI_WAVE_A, SKI_WAVE_B, SKI_STOP
+    };
+
+    struct ski_sheets
+    {
+        const bn::sprite_item& plain;
+        const bn::sprite_item& hat;     // Cherry: her own sheet (she always wears her hat)
+    };
+
+    const ski_sheets SKI_SHEETS[sb::character_count] = {     // sb::chr order
+        { bn::sprite_items::ski_adam, bn::sprite_items::ski_adam_hat },
+        { bn::sprite_items::ski_charly, bn::sprite_items::ski_charly_hat },
+        { bn::sprite_items::ski_billy, bn::sprite_items::ski_billy_hat },
+        { bn::sprite_items::ski_bo, bn::sprite_items::ski_bo_hat },
+        { bn::sprite_items::ski_cherry, bn::sprite_items::ski_cherry },
+        { bn::sprite_items::ski_lillian, bn::sprite_items::ski_lillian_hat },
+        { bn::sprite_items::ski_cheng, bn::sprite_items::ski_cheng_hat },
+        { bn::sprite_items::ski_ella, bn::sprite_items::ski_ella_hat },
+        { bn::sprite_items::ski_aiden, bn::sprite_items::ski_aiden_hat },
+        { bn::sprite_items::ski_alyssa, bn::sprite_items::ski_alyssa_hat },
+    };
+
+    // The skier's sheet: the player's with their own Santa hat if it's on; anyone else plain (Cherry: hers).
+    const bn::sprite_item& ski_sheet(int character)
+    {
+        const ski_sheets& s = SKI_SHEETS[character];
+        return character == sb::player_character() && sb::progress::santa_hat_on(character) ? s.hat : s.plain;
+    }
+
+    // Who skis with you: Cherry, or Charly when you are Cherry (decision 0065).
+    int ski_buddy_character()
+    {
+        return sb::player_character() == sb::chr::CHERRY ? sb::chr::CHARLY : sb::chr::CHERRY;
+    }
+
+    // The long skis on the snow (ski_skis, 16x16: make_ski.py): a second sprite behind the skier, since the 32x32
+    // frames only have room for the boots' end of them. Straight, turning left / right, snowplough; red (yours,
+    // Charly's), then the same four in green (Cherry's). None in the air, the crash or the sprawl (those frames
+    // draw their own).
+    constexpr int SKIS_GREEN = 4;
+    constexpr int SKIS_DY = 20;                 // the skis sprite's middle below the skier's (its row 0 = the skier's
+                                                // row 28)
+
+    int skis_frame_for(int ski_frame, int character)
+    {
+        int frame;
+
+        switch(ski_frame)
+        {
+        case SKI_STRAIGHT:
+        case SKI_STRAIGHT_B:
+        case SKI_WAVE_A:
+        case SKI_WAVE_B:
+            frame = 0;
+            break;
+        case SKI_TURN_LEFT:
+            frame = 1;
+            break;
+        case SKI_TURN_RIGHT:
+            frame = 2;
+            break;
+        case SKI_STOP:
+            frame = 3;
+            break;
+        default:
+            return -1;
+        }
+
+        return character == sb::chr::CHERRY ? frame + SKIS_GREEN : frame;
+    }
+
+    constexpr int SKI_DY = -2;                  // the skier's middle, from the sled's (boots and skis on the sled's
+                                                // runners: rows 26-31 of the 32x32 frame)
+    constexpr int TEACH_AHEAD = 34;             // Cherry waits this far down the hill from you for the countdown ...
+    constexpr int TEACH_LEAD = 84;              // ... leads for this many frames after "GO!" (in the open snow
+                                                // before the first section, START_CLEAR), drifting a little ahead
+    constexpr int TEACH_WEAVE = 18;             // ... in easy swings this wide, either side of the middle ...
+    constexpr int TEACH_SIDE_X = 98;            // ... then peels off to here (inside the bank trees), slows to a stop
+    constexpr int TEACH_PEEL_FRAMES = 40;       // over this many frames, and waves as the hill carries her off
+    constexpr int WIPE_HELP_FROM = 80;          // the wipeout (frames from the crash): she skis in from above ...
+    constexpr int WIPE_HELP_ARRIVE = 128;       // ... and stops beside you here (before the results box at WIPE_END)
+    constexpr int WIPE_HELP_SIDE = 20;          // ... this far from you, on the middle's side ...
+    constexpr int WIPE_HELP_BELOW = 18;         // ... and a little further down the hill (clear of the stamp)
 
     // ------------------------------------------------------------------------ tricks
     // In the air after a ramp the rider does a trick, picked at random (never the same one twice in a row). They
@@ -884,6 +998,7 @@ namespace
             _level = level;
             const level_def& def = LEVELS[level];
             reset_run(def.pace, start_d);
+            set_ski(false);
             _finish_d = def.length;
             // (The bank trees stop BANKS_END_BEFORE above the finish line, so they're off screen when the family's
             // crowd needs their palette: finish_cheer().)
@@ -902,6 +1017,7 @@ namespace
             _level = 0;
             _pace = bn::clamp(sb::variant(sb::variant_id::SLED_ENDLESS_PACE), 0, 2);
             reset_run(ENDLESS_PACES[_pace], 0);
+            set_ski(true);      // Endless is skied (decision 0065)
             _finish_d = 0x3fffffff;
             _edges.reset(_seed * 2654435761u, edge_trees::FIRST, 0x3fffffff, 0x3fffffff);
             SB_EV("sled endless start seed ", _seed, " pace ", _pace);
@@ -1105,6 +1221,9 @@ namespace
             // The pushers go (their palettes: the pages need room) and come back in show_scene().
             _pushers_hidden = ! _pushers.empty();
             _pushers.clear();
+            _buddy.reset();             // (skiing: Cherry too; show_scene() brings her back)
+            _buddy_skis.reset();
+            _skis.reset();
             _side.person.reset();       // (and the one at the side: show_scene() brings them back)
             _side.sled.reset();
             _snow.set_visible(false);
@@ -1113,6 +1232,11 @@ namespace
         void show_scene()
         {
             _bg.set_position(0, _bg_y);
+            if(_ski)
+            {
+                make_skis();
+            }
+
             place_sled();       // the sled, rider and shadow (blinking, flying) as they were
             _fx.set_visible(_fx_timer > 0);
 
@@ -1142,6 +1266,12 @@ namespace
             }
 
             _pushers_hidden = false;
+
+            if(_buddy_phase != BUDDY_NONE && _buddy_phase != BUDDY_WIPE)
+            {
+                make_buddy();
+                place_buddy();
+            }
 
             if(_side.phase > side_cameo::WAITING)
             {
@@ -1388,6 +1518,19 @@ namespace
         int _shown_lives = -1;
         int _shown_togo = -1;
 
+        // Skiing (Endless, decision 0065): the player rides their ski sheet (no sled); Cherry (or Charly, for Cherry)
+        // leads at the start and comes to meet you at a wipeout.
+        enum buddy_phase { BUDDY_NONE, BUDDY_WAIT, BUDDY_LEAD, BUDDY_PEEL, BUDDY_WIPE };
+        bool _ski = false;
+        bn::optional<bn::sprite_ptr> _buddy, _buddy_skis;
+        bn::optional<bn::sprite_ptr> _skis;     // the player's long skis (ski_skis)
+        int _buddy_phase = BUDDY_NONE;
+        bn::fixed _buddy_x, _buddy_d;           // course x and distance down the hill
+        int _buddy_t = 0;
+        int _buddy_side = 1;                    // she peels off to this side
+        int _buddy_frame = SKI_STOP;
+        int _buddy_shown = -1;
+
         // The family (decision 0034): the pushers at the top, the crowd at a level's finish
         bn::vector<family_member, MAX_PUSHERS> _pushers;
         int _push_t = -1;                       // frames since "GO!" (-1: the countdown)
@@ -1523,6 +1666,7 @@ namespace
             _pushers.clear();
             _push_t = -1;
             _pushers_hidden = false;
+            clear_buddy();
             end_cheer();
             clear_side();
             _side_count = 0;
@@ -1569,7 +1713,14 @@ namespace
         {
             if(_countdown == 3 * COUNT_STEP && _pushers.empty())
             {
-                start_pushers();
+                if(_ski)
+                {
+                    start_teacher();
+                }
+                else
+                {
+                    start_pushers();
+                }
             }
 
             if(_countdown % COUNT_STEP == 0)
@@ -2306,6 +2457,7 @@ namespace
             _wipe_x = _x;
             _wipe_side = _vx < 0 ? -1 : 1;      // (the crash pushed the sled away from what it hit)
             _wipe_cam = 0;
+            clear_buddy();      // (skiing: the teacher, if she's still there; she comes back to meet you)
             SB_EV("sled wipeout at ", metres(), " m", _endless ? " endless" : "");
 
 #if defined(SLED_BOT_LOOP) && defined(SLED_AUTOPILOT)
@@ -2469,6 +2621,12 @@ namespace
             if(_wipe_side > 0)
             {
                 angle = (360 - angle) % 360;        // (Butano turns counter-clockwise: tumble the way it flies)
+            }
+
+            if(_ski)
+            {
+                wipe_place_skier(t, side, lift, forward, angle);
+                return;
             }
 
             int rider_frame = t >= T ? sb::FRAME_CHEER : sb::FRAME_SIT;
@@ -2636,6 +2794,19 @@ namespace
         // they let go and stay put, waving, as the hill carries them off the top of the screen (then they're gone).
         void update_pushers()
         {
+            if(_ski)
+            {
+                // Skiing: no push (you pole off: PUSH_ACCEL still gets you going); Cherry leads instead.
+                update_teacher();
+
+                if(_push_t >= 0 && _push_t < PUSH_FRAMES)
+                {
+                    ++_push_t;
+                }
+
+                return;
+            }
+
             if(_pushers.empty())
             {
                 return;
@@ -2687,6 +2858,342 @@ namespace
                 set_family_frame(m, frame, false);
                 place_family(m, Z_BEHIND);
             }
+        }
+
+        // ---- Skiing (Endless, decision 0065)
+        // The rider's look for the run: the ski sheet (Endless) or the sitting character on the sled (a level).
+        void set_ski(bool ski)
+        {
+            _ski = ski;
+            clear_buddy();
+            int player = sb::player_character();
+
+            if(ski)
+            {
+                _rider.set_item(ski_sheet(player), SKI_STRAIGHT);
+                _rider_frame = SKI_STRAIGHT;
+                make_skis();
+            }
+            else
+            {
+                _rider.set_item(sb::character_sprite(player), sb::FRAME_SIT);
+                _rider_frame = sb::FRAME_SIT;
+                _skis.reset();
+            }
+
+            _sled.set_visible(! ski);
+            SB_EV("sled rider ", ski ? "skis" : "sleds", " as ", sb::character_name(player),
+                  sb::progress::santa_hat_on(player) ? " hat" : "");
+        }
+
+        // The skier: straight (bobbing), carving left or right with the slide, poling off after "GO!", in the air
+        // (jump; arms up for "No hands!") with the trick's matrix, blinking after a crash. No sled.
+        void place_skier()
+        {
+            int frame;
+            int lift = 0;
+
+            if(_air > 0)
+            {
+                int t = AIR_FRAMES - _air;
+                lift = AIR_HEIGHT * 4 * t * _air / (AIR_FRAMES * AIR_FRAMES);
+                bn::fixed dx, dy;
+                bool cheer;
+                trick_pose(_trick_mat, _trick, t, dx, dy, cheer);
+                frame = cheer ? SKI_TRICK : SKI_JUMP;
+#if defined(SB_DEV) && defined(SLED_TEST_TRICK)
+                if(t == AIR_FRAMES / 2)
+                {
+                    BN_LOG("SHOT sled_trick_", TRICK_KEYS[_trick]);
+                }
+#endif
+            }
+            else if(_vx < -LEAN_THRESHOLD)
+            {
+                frame = SKI_TURN_LEFT;
+            }
+            else if(_vx > LEAN_THRESHOLD)
+            {
+                frame = SKI_TURN_RIGHT;
+            }
+            else if(_push_t >= 0 && _push_t < PUSH_FRAMES)
+            {
+                frame = (_push_t / 6) % 2 ? SKI_STRAIGHT_B : SKI_STRAIGHT;     // poling off
+            }
+            else if(_countdown > 0 || _speed == 0)
+            {
+                frame = SKI_STRAIGHT;
+            }
+            else
+            {
+                frame = (_frames / 10) % 2 ? SKI_STRAIGHT_B : SKI_STRAIGHT;
+            }
+
+            if(frame != _rider_frame)
+            {
+                _rider_frame = frame;
+                _rider.set_tiles(ski_sheet(sb::player_character()).tiles_item(), frame);
+            }
+
+            _shadow.set_visible(_air > 0);
+            _shadow.set_position(draw_x(_x), draw_y(SLED_Y + 8));
+            bool visible = _crash == 0 || (_crash / 4) % 2 == 0;
+            _rider.set_position(draw_x(_x), draw_y(SLED_Y + SKI_DY - lift));
+            _rider.set_z_order(Z_RIDER);
+            _sled.set_visible(false);
+            _rider.set_visible(visible);
+            place_skis(_skis, _air > 0 ? -1 : frame, sb::player_character(), _x, SLED_Y + SKI_DY, Z_SLED, visible);
+        }
+
+        // The long skis under a skier (ski_skis); `frame` is the skier's (no skis sprite for some: skis_frame_for()).
+        void place_skis(bn::optional<bn::sprite_ptr>& skis, int frame, int character, bn::fixed x, bn::fixed y, int z,
+                        bool visible)
+        {
+            if(! skis)
+            {
+                return;
+            }
+
+            int f = frame < 0 ? -1 : skis_frame_for(frame, character);
+
+            if(f < 0 || ! visible)
+            {
+                skis->set_visible(false);
+                return;
+            }
+
+            skis->set_tiles(bn::sprite_items::ski_skis.tiles_item(), f);
+            skis->set_position(draw_x(x), draw_y(y + SKIS_DY));
+            skis->set_z_order(z);
+            skis->set_visible(true);
+        }
+
+        static bn::sprite_ptr make_skis_sprite(const bn::sprite_affine_mat_ptr& zoom)
+        {
+            bn::sprite_ptr sprite = bn::sprite_items::ski_skis.create_sprite(0, 0, 0);
+            sprite.set_bg_priority(SPRITE_PRIORITY);
+            sprite.set_affine_mat(zoom);
+            sprite.set_visible(false);
+            return sprite;
+        }
+
+        void make_skis()
+        {
+            if(! _skis)
+            {
+                _skis = make_skis_sprite(_zoom);
+            }
+        }
+
+        // The wipeout on skis: tumbling (the crash frame, turning), then sprawled in the snow (head to the left, or
+        // to the right when thrown left; not turned), and Cherry skiing in to meet you.
+        void wipe_place_skier(int t, bn::fixed side, bn::fixed lift, bn::fixed forward, int angle)
+        {
+            bool landed = t >= WIPE_TUMBLE_FRAMES;
+            int frame = landed ? SKI_SPRAWL : SKI_CRASH;
+
+            if(frame != _rider_frame)
+            {
+                _rider_frame = frame;
+                _rider.set_tiles(ski_sheet(sb::player_character()).tiles_item(), frame);
+            }
+
+            _trick_mat.set_scale(ZOOM);
+            _trick_mat.set_vertical_flip(false);
+            _trick_mat.set_horizontal_flip(landed && _wipe_side < 0);
+            _trick_mat.set_rotation_angle(landed ? 0 : angle);
+            bn::fixed ground = SLED_Y + forward - _wipe_cam;
+            _rider.set_position(draw_x(_wipe_x + side), draw_y(ground + SKI_DY + 4 - lift));
+            _rider.set_z_order(Z_FX);
+            _rider.set_visible(true);
+            _shadow.set_visible(t < WIPE_TUMBLE_FRAMES + 4);
+            _shadow.set_position(draw_x(_wipe_x + side), draw_y(ground + 10));
+            _sled.set_visible(false);
+
+            if(_skis)
+            {
+                _skis->set_visible(false);     // (the crash and sprawl frames have their own skis)
+            }
+
+            wipe_place_helper(t);
+        }
+
+        // Cherry (Charly for Cherry) skis down from above the screen to beside where you lie, slowing, and stops in a
+        // snowplough. Just shown: the results box comes next as usual.
+        void wipe_place_helper(int t)
+        {
+            if(t < WIPE_HELP_FROM)
+            {
+                return;
+            }
+
+            if(! _buddy)
+            {
+                _buddy_frame = _wipe_side > 0 ? SKI_TURN_RIGHT : SKI_TURN_LEFT;
+                make_buddy();
+                _buddy_phase = BUDDY_WIPE;
+                SB_EV("sled ski ", sb::character_name(ski_buddy_character()), " skis in to meet you");
+            }
+
+            int k = bn::min(t, WIPE_HELP_ARRIVE) - WIPE_HELP_FROM;
+            bn::fixed p = bn::fixed(k) / (WIPE_HELP_ARRIVE - WIPE_HELP_FROM);
+            bn::fixed ease = 1 - (1 - p) * (1 - p);
+            bn::fixed rx = _wipe_x + WIPE_SIDE * _wipe_side;        // where you lie
+            bn::fixed ry = SLED_Y + WIPE_THROW - _wipe_cam;
+            bn::fixed tx = rx - _wipe_side * WIPE_HELP_SIDE;        // she stops on the middle's side of you
+            bn::fixed ty = ry + WIPE_HELP_BELOW;
+            bn::fixed sx = tx - _wipe_side * 36;                    // from up the hill, nearer the middle
+            bn::fixed sy = ty - 130;                                // (above the top of the screen)
+            _buddy_x = sx + (tx - sx) * ease;
+            bn::fixed y = sy + (ty - sy) * ease;
+            _buddy_frame = t >= WIPE_HELP_ARRIVE - 10 ? SKI_STOP : _wipe_side > 0 ? SKI_TURN_RIGHT : SKI_TURN_LEFT;
+
+            if(_buddy_frame != _buddy_shown)
+            {
+                _buddy_shown = _buddy_frame;
+                _buddy->set_tiles(ski_sheet(ski_buddy_character()).tiles_item(), _buddy_frame);
+            }
+
+            _buddy->set_position(draw_x(_buddy_x), draw_y(y + SKI_DY));
+            _buddy->set_z_order(Z_FX);
+            place_skis(_buddy_skis, _buddy_frame, ski_buddy_character(), _buddy_x, y + SKI_DY, Z_FRONT, true);
+#ifdef SB_DEV
+            if(t == WIPE_HELP_ARRIVE + 6)
+            {
+                SB_SHOT("sled_ski_helper");
+            }
+#endif
+        }
+
+        void make_buddy()
+        {
+            _buddy = ski_sheet(ski_buddy_character()).create_sprite(0, 0, _buddy_frame);
+            _buddy->set_bg_priority(SPRITE_PRIORITY);
+            _buddy->set_affine_mat(_zoom);
+            _buddy_shown = _buddy_frame;
+            _buddy_skis = make_skis_sprite(_zoom);
+        }
+
+        void place_buddy()
+        {
+            if(! _buddy)
+            {
+                return;
+            }
+
+            if(_buddy_frame != _buddy_shown)
+            {
+                _buddy_shown = _buddy_frame;
+                _buddy->set_tiles(ski_sheet(ski_buddy_character()).tiles_item(), _buddy_frame);
+            }
+
+            bn::fixed y = SLED_Y + SKI_DY + _buddy_d - _travel;
+            _buddy->set_position(draw_x(_buddy_x), draw_y(y));
+            _buddy->set_z_order(Z_FRONT);
+            place_skis(_buddy_skis, _buddy_frame, ski_buddy_character(), _buddy_x, y, Z_RIDER, true);
+        }
+
+        void clear_buddy()
+        {
+            _buddy.reset();
+            _buddy_skis.reset();
+            _buddy_phase = BUDDY_NONE;
+            _buddy_t = 0;
+            _buddy_frame = SKI_STOP;
+            _buddy_shown = -1;
+        }
+
+        // The countdown starts (skiing): Cherry waits just down the hill in a snowplough. Playing as Cherry nobody
+        // leads: she knows the way.
+        void start_teacher()
+        {
+            clear_buddy();
+            _push_t = -1;
+
+            if(sb::player_character() == sb::chr::CHERRY)
+            {
+                SB_EV("sled ski teacher none: Cherry knows the way");
+                return;
+            }
+
+            _buddy_phase = BUDDY_WAIT;
+            _buddy_x = 0;
+            _buddy_d = _travel + TEACH_AHEAD;
+            _buddy_frame = SKI_STOP;
+            make_buddy();
+            place_buddy();
+            SB_EV("sled ski teacher ", sb::character_name(ski_buddy_character()));
+        }
+
+        // After "GO!" she leads in easy swings for TEACH_LEAD frames, a little faster than you, then turns off to
+        // the side away from you, slows to a stop and waves as you go by (the hill carries her off the top).
+        void update_teacher()
+        {
+            switch(_buddy_phase)
+            {
+            case BUDDY_WAIT:
+                _buddy_d = _travel + TEACH_AHEAD;
+
+                if(_push_t >= 0)
+                {
+                    _buddy_phase = BUDDY_LEAD;
+                    _buddy_t = 0;
+                }
+                break;
+            case BUDDY_LEAD:
+            {
+                ++_buddy_t;
+                _buddy_d += _speed + bn::fixed(1) / 8;
+                int a = (_buddy_t * 4) % 360;
+                _buddy_x = TEACH_WEAVE * bn::degrees_lut_sin(a);
+                bn::fixed c = bn::degrees_lut_cos(a);
+                _buddy_frame = c > bn::fixed(1) / 2 ? SKI_TURN_RIGHT : c < -bn::fixed(1) / 2 ? SKI_TURN_LEFT :
+                               (_buddy_t / 10) % 2 ? SKI_STRAIGHT_B : SKI_STRAIGHT;
+#ifdef SB_DEV
+                if(_buddy_t == TEACH_LEAD / 2)
+                {
+                    SB_SHOT("sled_ski_teacher");
+                }
+#endif
+
+                if(_buddy_t >= TEACH_LEAD)
+                {
+                    _buddy_phase = BUDDY_PEEL;
+                    _buddy_t = 0;
+                    _buddy_side = _x > 0 ? -1 : 1;
+                    SB_EV("sled ski teacher peels off ", _buddy_side > 0 ? "right" : "left", " at ", _travel.integer());
+                }
+                break;
+            }
+            case BUDDY_PEEL:
+            {
+                ++_buddy_t;
+                int k = bn::min(_buddy_t, TEACH_PEEL_FRAMES);
+                _buddy_d += _speed * (TEACH_PEEL_FRAMES - k) / TEACH_PEEL_FRAMES;
+                bn::fixed target = _buddy_side * TEACH_SIDE_X;
+                _buddy_x = _buddy_x < target ? bn::min(target, _buddy_x + 2) : bn::max(target, _buddy_x - 2);
+                _buddy_frame = _buddy_t < 16 ? (_buddy_side > 0 ? SKI_TURN_RIGHT : SKI_TURN_LEFT) :
+                               (_buddy_t / 8) % 2 ? SKI_WAVE_B : SKI_WAVE_A;
+#ifdef SB_DEV
+                if(_buddy_t == 30)
+                {
+                    SB_SHOT("sled_ski_wave");
+                }
+#endif
+
+                if(SLED_Y + _buddy_d - _travel < DESPAWN_Y - 16)
+                {
+                    SB_EV("sled ski teacher gone at ", _travel.integer());
+                    clear_buddy();
+                    return;
+                }
+                break;
+            }
+            default:
+                return;
+            }
+
+            place_buddy();
         }
 
         // ---- Family on the sides (decision 0034): the bank trees leave an opening on one side now and then
@@ -2779,6 +3286,12 @@ namespace
                     c.d1 = d1;
                     c.side = side;
                     c.character = side_family_pick(sb::player_character(), _side_count, _side_last);
+
+                    if(_ski && c.character == ski_buddy_character())
+                    {
+                        // (Skiing: Cherry, or Charly for Cherry, is the one who skis with you: not at the side too.)
+                        c.character = side_family_pick(sb::player_character(), 1, c.character);
+                    }
                     c.sledding = ((_side_count + _side_count / 2 + _side_kind) & 1) != 0;    // (siblings take turns too)
                     _side_last = c.character;
                     ++_side_count;
@@ -3711,6 +4224,12 @@ namespace
         // ---------------------------------------------------------------- presentation
         void place_sled()
         {
+            if(_ski)
+            {
+                place_skier();
+                return;
+            }
+
             int frame = 0;
             bn::fixed rider_dx = 0;
             bn::fixed rider_dy = RIDER_DY;
