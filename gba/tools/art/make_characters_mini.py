@@ -722,6 +722,48 @@ def draw_head(m, entry, view, dy=0, eyes="open"):
                 m.set(11, 7 + dy, "o")
     for h in hats:
         m.paint(HATS[h][view], dy=dy)
+    if PLAYER_HAT_TAG in extras:
+        # The player's Santa hat (decision 0058): Cherry's hat, in the role hat_role() picks. In the hair light
+        # role, what's left of the hair's shine turns plain hair first (that role is red now).
+        role = hat_role(entry)
+        if role == "L":
+            for y in range(m.h):
+                for x in range(m.w):
+                    if m.get(x, y) == "L":
+                        m.set(x, y, "h")
+        m.paint([row.replace("x", role) for row in HATS["santa"][view]], dy=dy)
+
+
+# The player's Santa hat (decision 0058). A mini's hat copy, chr_<name>_hat_mini.bmp, is drawn from the person's line
+# plus this tag (not "santa": that would move their glasses and badge colours about, see colours()).
+PLAYER_HAT_TAG = "player_hat"
+
+
+def hat_role(entry):
+    """Which palette role paints the player's Santa hat on this person's mini: the extra colour when it's already
+    the hat's red (Billy's flannel, Cheng), otherwise the hair light, which the hat covers (the copy's palette then
+    has the red there: the mini layout keeps every other role, so Snowball's team scarves still work)."""
+    red = rgb(big.PLAYER_HAT)
+    extra = colours(entry)["extra"]
+    if max(abs(p - q) for p, q in zip(extra, red)) <= 16:
+        return "x"
+    if any(e.startswith("frames:") for e in entry[7]) and frame_role(entry[7]) == "L":
+        sys.exit(f"{entry[0]}: the hair light draws the glasses, so it can't be the Santa hat's red")
+    return "L"
+
+
+def hat_mini_entry(entry):
+    """The player's version of a CHARACTERS line for the minis (None for Cherry: she wears hers anyway)."""
+    if big.hat_entry(entry) is None:
+        return None
+    return entry[:7] + (list(entry[7]) + [PLAYER_HAT_TAG],)
+
+
+def hat_colours(entry):
+    pal = dict(colours(entry))
+    if hat_role(entry) == "L":
+        pal["hair_l"] = rgb(big.PLAYER_HAT)
+    return pal
 
 
 # ----------------------------------------------------------------------------- bodies
@@ -1106,6 +1148,17 @@ def main():
         save_indexed(os.path.join(OUT, fname + ".bmp"), frames, ROLES, pal)
         write_json(os.path.join(OUT, fname + ".json"), '{\n    "type": "sprite",\n    "height": 16\n}')
         sheets.append((entry, frames, pal))
+        he = hat_mini_entry(entry)
+        if he is not None:
+            hat_frames = []
+            for kind in FRAMES:
+                m = frame(he, kind)
+                check_frame(entry[0], kind, m)
+                hat_frames.append(to_roles(m))
+            save_indexed(os.path.join(OUT, fname + "_hat.bmp").replace("_mini_hat", "_hat_mini"), hat_frames, ROLES,
+                         hat_colours(entry))
+            write_json(os.path.join(OUT, f"chr_{entry[0].lower()}_hat_mini.json"),
+                       '{\n    "type": "sprite",\n    "height": 16\n}')
     arrows, rings = arrow_sheet(), ring_sheet()
     save_indexed(os.path.join(OUT, "chr_mini_arrow.bmp"), arrows, MARKER_ROLES, MARKER_COLOURS)
     write_json(os.path.join(OUT, "chr_mini_arrow.json"), '{\n    "type": "sprite",\n    "height": 16\n}')

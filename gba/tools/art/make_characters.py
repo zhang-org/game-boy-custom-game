@@ -13,6 +13,12 @@ To change how someone looks, edit their line in CHARACTERS below and re-run:
     python3 tools/art/make_characters.py
 Or redraw graphics/characters/<name>.bmp by hand (it then stops being generated:
 remove that person from CHARACTERS so your drawing isn't overwritten).
+
+The player's Santa hat (decision 0058): every sheet also gets a copy with the Santa hat Cherry knitted for the
+player, chr_<name>_hat.bmp (the same frames, the same palette layout). sb::character_sprite() gives the player that
+sheet while the hat is on. Cherry has none: she wears hers anyway. The hat copy has to use the plain sheet's palette
+(no new sprite palette anywhere): the hat's colours go into the plain sheet's free slots, or, when it has none,
+replace the colours the hat hides (hair shine) at the same palette index.
 """
 import os
 import sys
@@ -1376,6 +1382,44 @@ def sheet(entry):
     return s
 
 
+PLAYER_HAT = "#d83838"     # the Santa hat Cherry knits for the player: the same red as hers (decision 0058)
+
+
+def hat_entry(entry):
+    """The player's version of a CHARACTERS line, wearing Cherry's Santa hat; None for whoever wears one anyway."""
+    name, skin, hair, style, coat, pants, accent, extras = entry
+    if "santa" in extras:
+        return None
+    return (name, skin, hair, style, coat, pants, accent,
+            [e for e in extras if e not in HATS and not e.startswith("hat:")] + ["santa", "hat:" + PLAYER_HAT])
+
+
+def hat_palettes(plain, hat):
+    """Palettes for the plain sheet and its hat copy (lists of colours, index 1 up). A hat colour that is nearly one
+    the person already has becomes that one. Then: both together fit in 15 -> the SAME palette for both (Butano
+    shares it). Otherwise the hat copy takes the plain palette and puts its own new colours where the plain one has
+    colours the hat copy doesn't use (hidden under the hat), at the same index."""
+    base = plain.colors()
+    new = [c for c in hat.colors() if c not in base]
+    for c in new:
+        near = min(base, key=lambda b: max(abs(p - q) for p, q in zip(b, c)))
+        if max(abs(p - q) for p, q in zip(near, c)) <= 16:
+            hat.px = [near if v == c else v for v in hat.px]
+    new = [c for c in hat.colors() if c not in base]
+    if len(base) + len(new) <= 15:
+        return base + new, base + new
+    used = set(hat.colors())
+    room = 15 - len(base)                   # the plain palette's empty slots take the first new colours (in both)
+    base = base + new[:room]
+    hat_pal = list(base)
+    free = [i for i, c in enumerate(base) if c not in used]
+    if len(free) < len(new) - room:
+        sys.exit(f"hat copy: {len(new) - room} new colours but only {len(free)} hidden ones to replace")
+    for i, c in zip(free, new[room:]):
+        hat_pal[i] = c
+    return base, hat_pal
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     most = max(len(kinds(e[7])) for e in CHARACTERS)
@@ -1386,13 +1430,22 @@ def main():
         if n > 15:
             sys.exit(f"{entry[0]}: {n} colours, max 15")
         fname = f"chr_{entry[0].lower()}"
-        s.save_bmp(os.path.join(OUT, fname + ".bmp"), bpp=4)
-        write_json(os.path.join(OUT, fname + ".json"), '{\n    "type": "sprite",\n    "height": 32\n}')
+        json = '{\n    "type": "sprite",\n    "height": 32\n}'
+        he = hat_entry(entry)
+        if he is None:
+            s.save_bmp(os.path.join(OUT, fname + ".bmp"), bpp=4)
+        else:
+            h = sheet(he)
+            plain_pal, hat_pal = hat_palettes(s, h)
+            s.save_bmp(os.path.join(OUT, fname + ".bmp"), bpp=4, palette=plain_pal)
+            h.save_bmp(os.path.join(OUT, fname + "_hat.bmp"), bpp=4, palette=hat_pal)
+            write_json(os.path.join(OUT, fname + "_hat.json"), json)
+        write_json(os.path.join(OUT, fname + ".json"), json)
         for i in range(len(kinds(entry[7]))):
             preview.blit(s.crop(0, 32 * i, 16, 32) if hasattr(s, "crop") else _crop(s, i), i * 17, ci * 33)
     if len(sys.argv) > 1:
         save_png(sys.argv[1], preview, scale=4)
-    print(f"Wrote {len(CHARACTERS)} character sheets to {os.path.normpath(OUT)}")
+    print(f"Wrote {len(CHARACTERS)} character sheets (and the player's Santa hat copies) to {os.path.normpath(OUT)}")
 
 
 def _crop(s, i):
