@@ -4269,7 +4269,7 @@ namespace
 
             if(k >= lock)
             {
-                hook -= bn::min(k - lock, 30) * 3 / 5;      // ^ held: up fast, 18 px
+                hook -= bn::min(k - lock, 30) * 11 / 10;    // ^ held: up fast, 33 px (the trout clears its row too)
             }
 
             if(k >= lock && k < lock + 30)
