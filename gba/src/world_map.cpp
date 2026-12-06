@@ -2367,6 +2367,8 @@ namespace sb
                 int pose = CAT_SIT;
                 int timer = 0;          // frames until it does something else
                 int shown = -1;         // the frame it shows
+                int goal_x = -1;        // a stroll's end (it walks all the way there, then sits); -1: none
+                int goal_y = -1;
             };
 
             bn::vector<cat_state, CAT_COUNT> cats;
@@ -2552,13 +2554,21 @@ namespace sb
                                 ty = trail_y[k];
                             }
                         }
+                        else if(cat.goal_x >= 0)
+                        {
+                            // On a stroll: the next step towards its end (it was flipping poses more than walking).
+                            tx = cat.goal_x;
+                            ty = cat.goal_y;
+                            cat.goal_x = -1;    // (set again below while there's still a way on)
+                        }
                         else if(--cat.timer <= 0)
                         {
-                            // Round Lillian: off for a stroll now and then, else a groom, a nap or a sit.
+                            // Round Lillian: off for a stroll (a few cells, all the way) now and then, else a groom,
+                            // a nap or a sit, each held a good while (a pose a second looked uncanny).
                             int roll = rand_range(0, 99);
-                            cat.timer = rand_range(90, 240);
+                            cat.timer = rand_range(180, 360);
 
-                            if(roll < 45)
+                            if(roll < 50)
                             {
                                 tx = cat_owner->x + rand_range(-world_cat_home_radius, world_cat_home_radius);
                                 ty = cat_owner->y + rand_range(-1, 1);
@@ -2583,17 +2593,22 @@ namespace sb
                                 cat.y = path.y[0];
                                 cat.move_left = CELL;
                                 cat.timer = hurry ? -1 : cat.timer;
+
+                                if(! hurry && ! cats_follow && path.length > 1)
+                                {
+                                    cat.goal_x = tx;
+                                    cat.goal_y = ty;
+                                }
+
+                                frame = i * CAT_FRAMES + CAT_WALK;     // (no 1-frame sit between cells)
                             }
                         }
 
                         if(cat.move_left == 0)
                         {
+                            // (grooming holds its one pose: swapping to the upright sit and back every 20 frames
+                            // made the cats flicker between two shapes)
                             frame = i * CAT_FRAMES + cat.pose;
-
-                            if(cat.pose == CAT_GROOM && (frame_count() / 20) % 2)
-                            {
-                                frame = i * CAT_FRAMES + CAT_SIT;      // (licks its paw, looks up, licks again)
-                            }
                         }
                     }
 
@@ -5395,6 +5410,7 @@ namespace sb
                 cat.shown = k * CAT_FRAMES + CAT_PURR;
                 cat.pose = CAT_SIT;
                 cat.timer = 60;
+                cat.goal_x = -1;        // (it stays with you a moment instead of walking off)
                 sfx(bn::sound_items::sfx_select);
                 const char* const* line = cat_lines[k][g_cat_turn % 3];
 

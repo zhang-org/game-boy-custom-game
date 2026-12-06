@@ -29,6 +29,10 @@ Adam's playtest: the paddock's fence and Ella beside it cut off the way across t
 ## 5. Lillian stands in front of the Chen garage
 - Her spot is **(10, 25)** (it was (12, 25), in front of the door). Face the door from below and press A: "The Chen family's house.". Her cats wander round her new spot.
 
+## 6. Lillian's cats walk, not flicker
+- Adam: Pepper and Begonia kept switching poses instead of walking round, which looked uncanny. Two causes: grooming swapped to the upright sit pose and back every 20 frames, and a stroll was one cell, then a new pose.
+- Now grooming holds its one pose, a stroll walks all the way to its end (a few cells, no sit frame between cells), and each pose is held 3 to 6 seconds (`cat_tick` in `world_map.cpp`).
+
 ## Budgets
 - BG: ground ~301 tiles (it was ~316), top 374: still 22 of 22 blocks.
 - Sprites: one fewer (the rail). Palettes: none new.
