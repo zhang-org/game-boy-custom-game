@@ -1448,6 +1448,19 @@ namespace sb
                 y = world_igloo_fisher_spot.y - 1;
                 d = DIR_DOWN;
             }
+            else if(s == scenario::DOORS)
+            {
+                // Right below the Wang family's front door, facing it (decision 0047).
+                for(const world_family_door& door : world_family_doors)
+                {
+                    if(bn::string_view(door.family) == "Wang")
+                    {
+                        x = door.x;
+                        y = door.y + 1;
+                        d = DIR_UP;
+                    }
+                }
+            }
             else if(s == scenario::LOOKS)
             {
                 x = world_look_spots[0].x;
@@ -5699,7 +5712,7 @@ namespace sb
                 }
                 else if(s == scenario::IGLOO || s == scenario::KING_BAIT || s == scenario::AS_BILLY ||
                         s == scenario::KING_CAUGHT || s == scenario::KING_FRESH || s == scenario::KING_HUNT ||
-                        s == scenario::PRESENTS_ALL)
+                        s == scenario::PRESENTS_ALL || s == scenario::DOORS)
                 {
                     dev_shot = scenario_shot_name(s);
                     dev_shot_wait = 30;     // (the smoke is up)
@@ -5950,7 +5963,7 @@ namespace sb
                             {
                                 clear_info();
                                 SB_EV("hay shelter at ", fx, ",", fy);
-                                message("A cosy hay shelter.", "The reindeer's favourite snack!");
+                                message("A cosy hay shelter.", "The reindeer love a hay snack!");
                             }
                             else if(reindeer_yard_cell(fx, fy))
                             {

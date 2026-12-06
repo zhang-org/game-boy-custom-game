@@ -226,7 +226,7 @@ TROPHY = (IGLOO[0] * CELL + IGLOO[2] * CELL // 2 + 9, (IGLOO[1] + IGLOO[3]) * CE
 # Qiu family's house (it was the Toy Workshop, Star Climb's old entrance; it moved two cells right to make room).
 REINDEER_YARD = (3, 4, 7, 5)
 HAY_CELLS = ((3, 4), (3, 5))
-REINDEER = ((101, 70), (113, 83))
+REINDEER = ((95, 70), (107, 83))
 STAR_TOWER = (9, 3, 3, 3)
 QIU_HOUSE = (14, 3, 7, 3)
 # The woods come right up behind the Roost's yard, the Star Tower and the Qiu house, and fill the gaps either side of

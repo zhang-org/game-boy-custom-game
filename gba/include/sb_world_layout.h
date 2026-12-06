@@ -199,7 +199,7 @@ namespace sb
     struct world_rect { int x0, y0, x1, y1; };
     constexpr world_rect world_reindeer_yard = { 3, 4, 7, 5 };
     constexpr world_cell world_hay_cells[2] = { { 3, 4 }, { 3, 5 } };
-    constexpr world_point world_reindeer[2] = { { 101, 70 }, { 113, 83 } };
+    constexpr world_point world_reindeer[2] = { { 95, 70 }, { 107, 83 } };
     // The family houses' front doors (decision 0047): face one (or the house's wall right beside it) from below and
     // press A: "The <family> family's house.". The cell the door is drawn on, and the family name (decision 0011).
     struct world_family_door { int x, y; const char* family; };

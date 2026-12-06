@@ -292,6 +292,7 @@ namespace sb::dev
             { "kingcaught", "King caught" },
             { "kingfresh", "King just caught" },
             { "kinghunt", "Hunting the King" },
+            { "doors", "Family doors" },
         };
 
         scenario g_pending = scenario::NONE;
@@ -1352,6 +1353,11 @@ namespace sb::dev
             case scenario::IGLOO:
                 // Fishing not started yet (Part B: Billy's lines depend on the fishing tier and the King bait).
                 set_state("0000000", "0000000", 0, true, false);
+                break;
+
+            case scenario::DOORS:
+                // Mid-game, nothing to hand over (no one walks up to you).
+                set_state("3211000", "3211000", (1 << 0) | (1 << 3), true, false);
                 break;
 
             case scenario::LOOKS:
