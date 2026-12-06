@@ -5366,6 +5366,22 @@ namespace
         void open() override
         {
             _game.hide_scene();
+            make_demo();
+        }
+
+        // The next-ornament card hides the demo: its palettes go to the card (there are only 16).
+        void rest() override
+        {
+            clear_demo();
+        }
+
+        void wake() override
+        {
+            make_demo();
+        }
+
+        void make_demo()
+        {
             const bn::sprite_affine_mat_ptr& zoom = _game.zoom();
             _trick_mat = bn::sprite_affine_mat_ptr::create();
             _trick_mat->set_scale(ZOOM);
@@ -5460,6 +5476,12 @@ namespace
 
         void close() override
         {
+            clear_demo();
+            _game.show_scene();
+        }
+
+        void clear_demo()
+        {
             _sled.reset();
             _rider.reset();
             _skier.reset();
@@ -5481,7 +5503,6 @@ namespace
             _hearts.clear();
             _shown_hearts = -1;
             _note_timer = 0;
-            _game.show_scene();
         }
 
     private:

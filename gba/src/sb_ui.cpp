@@ -628,6 +628,7 @@ namespace sb
     bool game_pause()
     {
         SB_LEAK_GUARD("game_pause");
+        clear_notice();
         sfx(bn::sound_items::sfx_select);
 
         while(true)

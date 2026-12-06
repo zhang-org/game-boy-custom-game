@@ -20,6 +20,10 @@ namespace sb
     // toggle (with a small on-screen notice) and keeps the random generator moving.
     void update();
 
+    // Takes the music notice off the screen now: it can hold one of the 16 sprite palettes. The how-to pages and
+    // the pause menu call it.
+    void clear_notice();
+
     // Runs sb::update() n times.
     void wait_frames(int n);
 

@@ -110,8 +110,14 @@ namespace sb
         if(bn::keypad::select_pressed())
         {
             toggle_music();
-            g_toast.set(116, 72, music_enabled() ? "} On" : "} Off", text_color::WHITE, align::RIGHT);
-            g_toast_timer = 75;
+            clear_notice();
+
+            // No notice if its colour would take the last free sprite palette: the scene may need it.
+            if(text_color_loaded(text_color::WHITE) || bn::sprite_palettes::available_colors_count() >= 32)
+            {
+                g_toast.set(116, 72, music_enabled() ? "} On" : "} Off", text_color::WHITE, align::RIGHT);
+                g_toast_timer = 75;
+            }
         }
 
         if(g_toast_timer > 0)
@@ -132,6 +138,12 @@ namespace sb
 #ifdef SB_RESOURCE_LOG
         log_resources();
 #endif
+    }
+
+    void clear_notice()
+    {
+        g_toast.clear();
+        g_toast_timer = 0;
     }
 
     void wait_frames(int n)

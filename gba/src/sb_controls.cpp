@@ -271,9 +271,8 @@ namespace sb
             int sparkle_wait = 0;
             int card_kind = -1;                             // card_info::kind_type while the card shows
 
-            // Clears the page and draws what every page has: the lit controls, the title bar (the game's short
-            // name at the left, the same on every page of the game) and the page's topic as the panel's header.
-            void begin(int game_id, const char* topic, unsigned lit_keys, int index, int count, const char* hint_text)
+            // Frees everything the page (or card) shows, so the game's side has the palettes while it opens or closes.
+            void clear()
             {
                 device.clear();
                 icons.clear();
@@ -283,6 +282,19 @@ namespace sb
                 big.reset();
                 sparkle.reset();
                 card_kind = -1;
+                left_arrow.clear();
+                game_name.clear();
+                number.clear();
+                hint.clear();
+                right_arrow.clear();
+                header.clear();
+            }
+
+            // Clears the page and draws what every page has: the lit controls, the title bar (the game's short
+            // name at the left, the same on every page of the game) and the page's topic as the panel's header.
+            void begin(int game_id, const char* topic, unsigned lit_keys, int index, int count, const char* hint_text)
+            {
+                clear();
 
                 // the lit controls on the Miyoo
                 const struct { unsigned key; point at; int frame; } lit[] = {
@@ -648,6 +660,7 @@ namespace sb
         }
 
         panel_clear();
+        clear_notice();
         // The game's side opens first and closes last: it may free one of its backgrounds for the page (the
         // GBA has only 4, and the text uses one).
         animation.open();
@@ -684,6 +697,8 @@ namespace sb
                     // background at a time: the old one goes before the new one is made (BG memory).
                     on_card = card;
                     frame.reset();
+                    view.clear();       // (the old page's palettes go before the game's side makes its own)
+                    clear_notice();
 
                     if(card && animated)
                     {
@@ -696,6 +711,17 @@ namespace sb
                         animation.close();
                         animation.open();
                         animated = false;
+                    }
+
+                    // The game's demo and the card's ornaments don't have to fit in the 16 sprite palettes
+                    // together (Sled Dash's didn't on skis with the music notice up: a crash).
+                    if(card)
+                    {
+                        animation.rest();
+                    }
+                    else
+                    {
+                        animation.wake();
                     }
 
                     frame = (card ? bn::regular_bg_items::controls_card : bn::regular_bg_items::controls_frame)
@@ -767,9 +793,8 @@ namespace sb
             }
         }
 
-        view.row.clear();      // the card's sprites go before the game's side closes (it may need the palettes)
-        view.big.reset();
-        view.sparkle.reset();
+        view.clear();           // the page's sprites go before the game's side closes (it may need the palettes)
+        clear_notice();
         frame.reset();
         animation.close();
         return result;

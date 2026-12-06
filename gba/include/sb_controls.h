@@ -102,6 +102,18 @@ namespace sb
         // priority 0, on top of the card, so one that frame() alone clears would stay. open() / close() must
         // therefore work several times in a row.
         virtual void close() = 0;
+
+        // The next-ornament card is about to show (after that close() and open()): frame() isn't called until
+        // wake(), so a game short of sprite palettes can free its demo's sprites here. The game itself must stay
+        // hidden. close() may come without a wake().
+        virtual void rest()
+        {
+        }
+
+        // The card is going and a page comes next: make what rest() freed again.
+        virtual void wake()
+        {
+        }
     };
 
     // Shows the pages, then the next-ornament card of `game` (none if game < 0). Returns true to go on to the
