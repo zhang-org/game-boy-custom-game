@@ -277,9 +277,13 @@ namespace
     // for a person to react to, whatever the numbers.)
     //   Differences from Hard's row: weak_from 88 (72) and range 16 (24): no floater below 72, always one from 88;
     //   perfect / strong serve floater 50 % / 5 % (85 / 20); PERFECT serve returned as a lob 25 % (50).
+    //   Your PERFECT smash (decision 0054): he gets a wide one back 80 % of the time (Hard 60), one close to him always
+    //   (like Hard), and only MALONG_PERFECT_RETURN_FLOATER % of those as a floater (Hard: always); the rest come back
+    //   as his normal shot. The wide ones he can't get back, and smashing his floaters, are how you beat him.
     constexpr cpu_level MALONG_LEVEL =
         //  name      speed react attack weak range miss tell normal attack serve spin% | charge front back  bar   perf str ok | float strong | ret close | perfect serve: back lob attack | dash
-        { "Ma Long", 1.3,  8,   28,    88,  16,   102, 16,  46,    34,    44,   45,   24,    6,    1,    1.05, 1,   5,  10,  50,  5,     60, 40,    90,  25,  10,  1.5, 0, 85, 4,  22 };
+        { "Ma Long", 1.3,  8,   28,    88,  16,   102, 16,  46,    34,    44,   45,   24,    6,    1,    1.05, 1,   5,  10,  50,  5,     80, 20,    90,  25,  10,  1.5, 0, 85, 4,  22 };
+    constexpr int MALONG_PERFECT_RETURN_FLOATER = 30;   // his return of your PERFECT smash: a floater this often
     constexpr const char* MALONG_NAME = "Ma Long";
 
     // ---- Training with the ball robot (same Easy / Medium / Hard choice as a match)
@@ -2266,7 +2270,8 @@ namespace
 
                 if(sb::rand_range(0, 99) < chance)
                 {
-                    plan = PLAN_WEAK;
+                    // (Ma Long: only some of them as a floater, decision 0054)
+                    plan = malong && sb::rand_range(0, 99) >= MALONG_PERFECT_RETURN_FLOATER ? PLAN_NORMAL : PLAN_WEAK;
                     cpu_boost = dash_now(bn::max(level->smash_dash, bn::fixed(1.5)));   // it dives to block it
                 }
             }
