@@ -28,6 +28,8 @@ Frame order (keep it if you redraw a sheet by hand; the code uses these numbers)
                    screen-RIGHT hand up to be pulled up (flip for a helper on the left; decision 0067)
   12 reach         snowplough stop, the screen-RIGHT hand held out low to help someone up, the other pole planted
                    (flip to reach left; decision 0067)
+  13 five          in the air like jump, the screen-RIGHT arm stretched up and out for a high five, its pole hanging
+                   from the wrist (not drawn; flip for a friend on the left; decision 0069)
 
 The figure's feet (where the skis are under the boots) are at row 27; the sheet is drawn for the sled game's 80%
 ZOOM like the sled rider (the character's 16x32 art in the middle 16 columns, x 8-23). Skis are red (the same red
@@ -45,7 +47,7 @@ ROOT = os.path.join(os.path.dirname(__file__), "..", "..")
 OUT = os.path.join(ROOT, "graphics", "ski")
 
 FRAMES = ["straight", "straight_b", "turn_left", "turn_right", "jump", "trick", "crash", "sprawl",
-          "wave_a", "wave_b", "stop", "sit", "reach"]
+          "wave_a", "wave_b", "stop", "sit", "reach", "five"]
 
 SKI_RED = rgb("#d83838")       # = make_characters.PLAYER_HAT: the skis Cherry gives you match the hat she knitted
 SKI_GREEN = rgb("#30b050")     # Cherry's own skis: her scarf's green
@@ -267,6 +269,21 @@ def draw_frame(p, style, extras, kind, skc):
         line(c, 13, 23, 17, 25, p.arm_s)             # the right arm held out low, hand open
         c.rect(18, 25, 2, 2, p.skin)
         pole(c, 1, 25, -3, 30)                       # (the right pole hangs from the wrist: not drawn)
+    elif kind == "five":
+        ski(c, 4, 26, 4, 30, col, tip)
+        ski(c, 10, 26, 10, 30, col, tip)
+        body(c, p, style, extras, 0, mouth=True)
+        knees(c, p, (L, R), 24, 2)                  # knees tucked up, as in "jump"
+        boots(c, p, (L, R), 26)
+        arms_out(c, p, 0, left=(1, 23), right=(13, 24))
+        for y in range(20, 25):                      # (the right arm goes up and out instead)
+            for x in range(12, 15):
+                if big.get(x + 8, y) in (p.arm_s, p.skin):
+                    c.set(x, y, p.coat_s if x == 12 else None)
+        line(c, 13, 20, 17, 16, p.arm_s, 2)
+        line(c, 13, 21, 17, 17, p.arm_s, 2)
+        c.rect(18, 13, 3, 3, p.skin)                 # an open hand
+        line(c, 0, 23, -5, 21, OUTLINE)
     mc.outline(big)
     if kind == "sprawl":
         big = rotate_left(big)

@@ -40,7 +40,12 @@ namespace sb
         constexpr int PROGRESS_EARNED = 21;     // 21    ornament progress: earned tiers (bit field, sb_progress)
         constexpr int PROGRESS_STATE = 22;      // 22    ornament progress: awarded tiers and flags (bit field)
         constexpr int HOWTO_FLAGS = 23;         // 23    instructions-read flags, one bit per game (internal)
-        constexpr int SLED_ENDLESS = 24;        // 24    Sled Dash Endless: best score
+        //                                         24    retired (Sled Dash Endless's old best score, from before a friend's
+        //                                               visits replaced the golden gates: decision 0069): never reuse.
+        //                                               Nothing reads or writes it any more
+        constexpr int SLED_ENDLESS = 40;        // 40    Sled Dash Endless: best score. Moved from 24 to a fresh slot so
+        //                                               every old save starts with no record (decision 0069). Listed
+        //                                               here, next to its old slot
         constexpr int SNOWBALL_ENDLESS = 25;    // 25    Snowball Fight Endless: best score (hits)
         constexpr int SNOWBALL_TEAM_WINS = 26;  // 26    Snowball Fight Team 3v3: number of wins (a counter)
         //                                         27    retired (Show Jumping's old Cross-country best, scored with the
@@ -75,7 +80,6 @@ namespace sb
         constexpr int SKIS = 39;                // 39    the skis Cherry gives you after the Sled Dash Gold: unlocked (bit 0,
         //                                               Endless shows), Cherry's walk-up done (bit 1). A bit field: use
         //                                               sb::progress (skis_unlocked() ...), decision 0065
-        //                                         40    reserved for Sled Dash Endless (Big Hill round 3, decision 0069)
         constexpr int EASTON = 41;              // 41    Easton the cat: character c has met him (bit c), he's had Billy's
         //                                               fish (bit 10). A bit field: use sb::progress (easton_met()
         //                                               ...), decision 0073
