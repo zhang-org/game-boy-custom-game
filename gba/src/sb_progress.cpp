@@ -87,8 +87,8 @@ namespace sb::progress
         // Each team proposes its numbers in its PR, from autopilot runs, and the integrator writes them here
         // (decision 0008). The value each game reports is listed in sb_progress.h (report_result()).
         constexpr goal GOALS[GAME_COUNT] = {
-            // GAME_FLAPPY: score
-            { goal_kind::SCORE, { 25, 50, 100 }, { "Reach 25", "Reach 50", "Reach 100" } },
+            // GAME_FLAPPY: score (Gold was 100 until v0.6.1, decision 0076)
+            { goal_kind::SCORE, { 25, 50, 75 }, { "Reach 25", "Reach 50", "Reach 75" } },
             // GAME_PINGPONG: 1 = won the match
             { goal_kind::AT_LEAST, { 1, 1, 1 }, { "Win on Easy", "Win on Medium", "Win on Hard" } },
             // GAME_SLED (Downhill): 1 = reached the finish line of that level with a heart left (stage 3: no timer,
@@ -796,8 +796,9 @@ namespace sb::progress
 
         // tier_for_result: the goal table only, never saves
         check(tier_for_result(GAME_FLAPPY, 0, 24) == 0 && tier_for_result(GAME_FLAPPY, 0, 25) == TIER_BRONZE &&
-              tier_for_result(GAME_FLAPPY, 0, 50) == TIER_SILVER && tier_for_result(GAME_FLAPPY, 0, 100) == TIER_GOLD,
-              "tier_for_result: flappy 24/25/50/100");
+              tier_for_result(GAME_FLAPPY, 0, 50) == TIER_SILVER && tier_for_result(GAME_FLAPPY, 0, 74) == TIER_SILVER &&
+              tier_for_result(GAME_FLAPPY, 0, 75) == TIER_GOLD,
+              "tier_for_result: flappy 24/25/50/74/75");
         check(tier_for_result(GAME_CLIMB, 0, 199) == 0 && tier_for_result(GAME_CLIMB, 0, 200) == TIER_BRONZE &&
               tier_for_result(GAME_CLIMB, 0, 400) == TIER_SILVER && tier_for_result(GAME_CLIMB, 0, 599) == TIER_SILVER &&
               tier_for_result(GAME_CLIMB, 1, 600) == TIER_GOLD && earned_tier(GAME_CLIMB) == 0,
