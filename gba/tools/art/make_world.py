@@ -605,6 +605,19 @@ def paint_driveways(c):
                 c.set(x, y, col)
 
 
+PAVED = []      # paved_tiles(), for the layout header
+
+
+def paved_tiles(c):
+    """One 64-bit mask per row of 8 px tiles (bit x = tile x): the tiles with stone or concrete in them (more than a
+    sliver along one edge), read from the paths, front walks and driveways as painted, so footprints (world_map.cpp)
+    only show on snow."""
+    snow = (SNOW, SNOW_S, SPARK, SNOW_D)
+    return [sum(1 << x for x in range(N * 2)
+                if sum(c.get(x * 8 + i, y * 8 + j) not in snow for j in range(8) for i in range(8)) > 10)
+            for y in range(N * 2)]
+
+
 def paint_doorstep(c, x, y):
     px, py = x * CELL, y * CELL
     c.rect(px + 2, py + 3, 12, 10, RED_D)
@@ -1975,6 +1988,7 @@ def paint(g):
     c.rect(0, 0, N * CELL, N * CELL, SNOW)
     paint_pavement(c, g)
     paint_driveways(c)
+    PAVED[:] = paved_tiles(c)
     paint_pond(c)
     for y in range(N):
         for x in range(N):
@@ -2305,6 +2319,10 @@ def write_layout_header(g, depth, presents_behind, spots):
              "    constexpr const char* world_layout[world_rows] = {"]
     for row in g:
         lines.append(f'        "{"".join(row)}",')
+    lines += ["    };", ""]
+    lines += ["    // Where the ground is paved (paths, front walks, driveways): a row of 8x8 px tiles each, bit x = tile x.",
+              "    constexpr unsigned long long world_paved[world_rows * 2] = {"]
+    lines += ["        " + ", ".join(f"0x{v:016x}" for v in PAVED[i:i + 4]) + "," for i in range(0, len(PAVED), 4)]
     lines += ["    };", ""]
     lines += ["    // Where the family stands, in the order the spots are filled (make_world.py NPC_SPOTS: the most",
               "    // useful lines first). `favourite` is the person who likes this spot (nullptr = anyone).",

@@ -675,6 +675,31 @@ namespace sb
             return world_layout[y][x];
         }
 
+        // Fresh snow under a footprint (8x8) centred on (px, py)? Not the ice or a doormat, and not the paths, front
+        // walks and driveways as they're painted (world_paved: a driveway's cells are plain '.' in the layout).
+        bool print_on_snow(int px, int py)
+        {
+            char here = layout_at((px + HALF_MAP) / CELL, (py - 2 + HALF_MAP) / CELL);
+
+            if(here != '.' && here != 'N')
+            {
+                return false;
+            }
+
+            for(int y = py - 3; y <= py + 3; y += 6)
+            {
+                for(int x = px - 3; x <= px + 3; x += 6)
+                {
+                    if((world_paved[((y + HALF_MAP) / 8) & 63] >> (((x + HALF_MAP) / 8) & 63)) & 1)
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+
         bool solid_tile(char c)
         {
             return c == 'T' || c == '#' || c == 'o' || c == 'B' || c == 'H';      // ice ('~') is walkable, but slippery
@@ -2179,9 +2204,7 @@ namespace sb
             bn::vector<trail_print, TRAIL_POOL> trail_prints;
 
             auto leave_print = [&](int px, int py, int frame, bool mirrored = false) {
-                char here = layout_at((px + HALF_MAP) / CELL, (py - 2 + HALF_MAP) / CELL);
-
-                if(here != '.' && here != 'N')
+                if(! print_on_snow(px, py))
                 {
                     return;
                 }
@@ -8676,11 +8699,11 @@ namespace sb
                             // Leave a footprint behind if we are walking on fresh snow.
                             char here = layout_at(cell_x, cell_y);
 
-                            if(here == '.' || here == 'N')      // fresh snow only (not the cobbled path, not doormats)
-                            {
-                                int px = world_x(cell_x).right_shift_integer() + ((step_count & 1) ? 3 : -3) * (dx ? 0 : 1);
-                                int py = world_y(cell_y).right_shift_integer() + 10 + ((step_count & 1) ? 3 : -3) * (dx ? 1 : 0);
+                            int px = world_x(cell_x).right_shift_integer() + ((step_count & 1) ? 3 : -3) * (dx ? 0 : 1);
+                            int py = world_y(cell_y).right_shift_integer() + 10 + ((step_count & 1) ? 3 : -3) * (dx ? 1 : 0);
 
+                            if(print_on_snow(px, py))
+                            {
                                 if(footprints.full())
                                 {
                                     footprints.erase(footprints.begin());
