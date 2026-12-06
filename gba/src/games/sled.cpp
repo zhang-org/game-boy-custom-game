@@ -16,12 +16,15 @@
 //   (sb::progress::skis_unlocked(), decision 0065): not in the mode menu, no Endless how-to page
 //   (controls_pages_now()), no record on the map or the High scores screen (sled_best_text(), sled_mode_record()).
 //   Endless is skied (decision 0065, "skiing" below): the player rides their ski sheet instead of the sled, with
-//   Cherry (who gave them the skis on the map) leading them off at the start and skiing in at a wipeout.
+//   Cherry (who gave them the skis on the map) leading them off at the start, skiing beside them in the calm
+//   stretches and helping them up at a wipeout (decision 0067). Playing as Cherry: Charly, Billy and Bo.
 // Family on the sides (decision 0034): now and then the bank trees open up on one side and someone in the family
-//   (every other time a brother or sister) walks in and waves, or sleds alongside for a bit. Just for show.
+//   (every other time a brother or sister) comes down a snow path (decision 0067) and waves, or sleds alongside for a
+//   bit and goes out down another path. Just for show.
 // The family (decision 0034): at the top of a level the player's brother or sister pushes the sled off during the
 //   countdown and "GO!" (family_pushers(): a Wang gets the other two, Cherry gets Charly, Bo and Billy: decision
-//   0063; on skis Cherry leads instead); at a level's finish line everyone else runs in from both sides and cheers
+//   0063; on skis Cherry leads instead, or Charly, Billy and Bo for Cherry: decision 0067); at a level's finish line
+//   everyone else runs in from both sides and cheers
 //   at the bottom (finish_cheer(); A skips to the results).
 // Scoring, Endless only (decisions 0023 and 0034): a point per metre (PX_PER_METRE pixels), a gate you ride
 //   through is GATE_POINTS_START (+10), and every 10th gate (golden) you ride through makes it GATE_POINTS_RAISE
@@ -67,7 +70,13 @@
 //   results box "SHOT sled_results".
 //
 //   SB_TEST_SKIS with SLED_TEST_WIPEOUT=3 / SLED_TEST_MISS=3: straight onto skis. Every Endless run logs
-//   "EV sled ski teacher ...", "SHOT sled_ski_teacher" / "sled_ski_wave"; a ski wipeout "SHOT sled_ski_helper".
+//   "EV sled ski teacher ...", "SHOT sled_ski_teacher" / "sled_ski_wave"; a ski wipeout "EV sled ski <name> skis in to
+//   help you up" and "SHOT sled_ski_helper_coming" / "sled_ski_helper" / "sled_ski_helper_pull" / "sled_ski_helper_up".
+//   SLED_TEST_CALM (decision 0067): ski Endless with no teacher, its sections calm, open, calm ... (straight down the
+//   middle, ramps at x 0, for a skier who isn't steered). A calm stretch logs "EV sled calm <name> skis in ... frame
+//   <f> n <n>", "... jumps <trick>[ with you]", "EV sled together <n>", "... gone", and "SHOT sled_calm_opening" /
+//   "sled_calm_path_in" / "sled_calm_alongside" / "sled_calm_together" / "sled_calm_together_points". The side
+//   family's paths: "SHOT sled_side_path_in" / "sled_side_path_out" / "sled_side_walk_in".
 //
 // Art: tools/art/make_sled.py -> graphics/sled/; the skiers and skis: tools/art/make_ski.py -> graphics/ski/.
 // Music: sled_song.
@@ -343,13 +352,14 @@ namespace
     [[maybe_unused]] constexpr const char* SECTION_NAMES[SEC_COUNT] = { "open", "slalom", "jump", "forest", "chute",
                                                                         "calm" };
 
-    // ------------------------------------------------------------------------ skiing (decision 0065)
+    // ------------------------------------------------------------------------ skiing (decisions 0065 and 0067)
     // Endless is skied, not sledded: the player rides their ski sheet (graphics/ski, tools/art/make_ski.py; the Santa
     // hat copy while their hat is on, decision 0058), one 32x32 sprite instead of the sled and the sitting rider. The
     // physics, hitbox, gates and scoring are Endless's, unchanged. Cherry, who gave you the skis, skis ahead of you
-    // at the start as your teacher (the family push is for the sled), then waves and peels off to the side; at a
-    // wipeout she skis in to meet you. Playing as Cherry nobody leads (she knows the way) and Charly skis in at the
-    // wipeout (he's the one in the middle of her push, decision 0063).
+    // at the start as your teacher (the family push is for the sled), then waves and peels off to the side; now and
+    // then she skis beside you through a calm stretch (SEC_CALM); at a wipeout she skis in and helps you up. Playing
+    // as Cherry, her three Sled pushers do it (decision 0067): Charly, Billy and Bo lead her off in a V, then take
+    // turns at the calm stretches, and the last one (or Charly) helps her up.
     enum ski_frame
     {
         SKI_STRAIGHT, SKI_STRAIGHT_B, SKI_TURN_LEFT, SKI_TURN_RIGHT, SKI_JUMP, SKI_TRICK, SKI_CRASH, SKI_SPRAWL,
@@ -2582,7 +2592,9 @@ namespace
             _rider.set_affine_mat(_trick_mat);
             SB_EV("sled jump ", _jumps, " trick ", TRICK_KEYS[_trick], " speed ", _speed, " at ", _travel.integer());
             sb::sfx(bn::sound_items::sfx_whoosh);
-            popup(TRICK_NAMES[_trick], sb::text_color::YELLOW);
+            // (Up together with your buddy in a calm stretch: "Together!" instead of the trick's name, decision 0067.)
+            popup(_frames - _buddy_jump_frame <= TOGETHER_FRAMES ? "Together!" : TRICK_NAMES[_trick],
+                  sb::text_color::YELLOW);
         }
 
         void land()
@@ -3125,6 +3137,17 @@ namespace
                 _rider.set_item(sb::character_sprite(player), sb::FRAME_SIT);
                 _rider_frame = sb::FRAME_SIT;
                 _skis.reset();
+            }
+
+            // Skiing, the (hidden) sled takes the course's art, so it holds no palette of its own (sled_course's is in
+            // use anyway): one more free for Cherry's three teachers (decision 0067).
+            if(ski)
+            {
+                _sled.set_item(bn::sprite_items::sled_course, CF_SHADOW);
+            }
+            else
+            {
+                _sled.set_item(bn::sprite_items::sled_sled, 0);
             }
 
             _sled.set_visible(! ski);
@@ -3844,6 +3867,12 @@ namespace
             }
 
             _buddy_jump_frame = _frames;
+
+            if(_air > 0 && _frames - _takeoff_frame <= TOGETHER_FRAMES)
+            {
+                popup("Together!", sb::text_color::YELLOW);     // (you're both up: the points come as you land)
+            }
+
             SB_EV("sled calm ", sb::character_name(b.character), " jumps ", TRICK_KEYS[_buddy_trick], _air > 0 ?
                   " with you" : "", " at ", metres(), " m");
             (void) b;
@@ -4143,9 +4172,13 @@ namespace
                     }
                 }
 #ifdef SB_DEV
-                if(c.phase == side_cameo::COMING && c.t == 10)
+                if(c.phase == side_cameo::COMING && c.t == 16)
                 {
                     SB_SHOT("sled_side_path_in");
+                }
+                else if(c.phase == side_cameo::GOING && c.t == 14)
+                {
+                    SB_SHOT("sled_side_path_out");
                 }
 #endif
 
@@ -4165,6 +4198,12 @@ namespace
                     c.d = walker_d(c);
                     frame = walk;
                     flipped = c.side > 0;       // (FRAME_SIDE faces right)
+#ifdef SB_DEV
+                    if(c.t == 34)
+                    {
+                        SB_SHOT("sled_side_walk_in");
+                    }
+#endif
 
                     if(c.x == spot)
                     {
