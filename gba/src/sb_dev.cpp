@@ -293,6 +293,7 @@ namespace sb::dev
             { "kingfresh", "King just caught" },
             { "kinghunt", "Hunting the King" },
             { "doors", "Family doors" },
+            { "skis", "Cherry's skis" },
         };
 
         scenario g_pending = scenario::NONE;
@@ -1270,6 +1271,9 @@ namespace sb::dev
         case scenario::MEDIUM_OPENED:
             return g_medium_game;
 
+        case scenario::SKIS:            // (back from Sled Dash with its Gold: on its doormat)
+            return GAME_SLED;
+
         case scenario::KING_BAIT:       // (back from Ice Fishing: on its doormat)
         case scenario::AS_BILLY:
         case scenario::KING_FRESH:
@@ -1319,6 +1323,7 @@ namespace sb::dev
             case scenario::LAST_GOLD:
                 set_state("3333333", "3333332", 0, true, false);
                 progress::dev_set_king_bait(true);      // (Billy gave it with the fishing Gold: he doesn't walk up)
+                progress::dev_set_skis(true);           // (and Cherry the skis with the Sled Gold, decision 0065)
                 break;
 
             case scenario::ICE:
@@ -1337,11 +1342,13 @@ namespace sb::dev
             case scenario::POST_ENDING:
                 set_state("3333333", "3333333", 0, true, true);
                 progress::dev_set_king_bait(true);      // (as in lastgold)
+                progress::dev_set_skis(true);
                 break;
 
             case scenario::POST_ENDING_GOLD:
                 set_state("3333333", "3333333", ALL_PRESENTS, true, true);
                 progress::dev_set_king_bait(true);
+                progress::dev_set_skis(true);
                 break;
 
             case scenario::AS_ADAM:
@@ -1413,6 +1420,12 @@ namespace sb::dev
                 }
 
                 set_player_character(scenario_player(s, player_character()));
+                break;
+
+            case scenario::SKIS:
+                // Sled Dash Gold just earned (Hard cleared), Silver handed over before: the guides hand it over at
+                // the doormat, then Cherry walks up with the skis (decision 0065; dev_clear() cleared slot 39).
+                set_state(digits(GAME_SLED, '3').text, digits(GAME_SLED, '2').text, 0, true, false);
                 break;
 
             default:
