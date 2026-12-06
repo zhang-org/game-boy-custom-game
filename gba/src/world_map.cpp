@@ -145,8 +145,8 @@ namespace sb
         constexpr const char* cat_lines[CAT_COUNT][3][2] = {
             { { "Pepper purrs.", "Prrrrrr..." }, { "Pepper rolls over for a", "belly rub!" },
               { "Pepper: Mrrp?", "(She wants a snack.)" } },
-            { { "Begonia blinks slowly", "at you." }, { "Begonia rubs against", "your legs." },
-              { "Begonia: Mew!", "(So polite.)" } },
+            { { "You patted Begonia on the", "butt. She loved it!" }, { "Pat pat pat! Begonia sticks", "her butt up for more." },
+              { "Begonia: Mew!", "(More butt pats, please.)" } },
         };
         static_assert(world_present_count == progress::PRESENT_COUNT, "make_world.py and sb_progress.h disagree");
 
