@@ -3,8 +3,8 @@
 // Two modes (the mode picker, sb::mode_menu; docs/decisions/0016-mode-menu-one-list.md):
 // - Downhill (the main mode, ornaments): pick a level (Easy, Medium or Hard) and ride to the finish line at the
 //   bottom of the hill with HEARTS hearts. A crash costs a heart and most of your speed; losing the last one is a
-//   wipeout. There are no gates in a level (decision 0065: you only dodge; LEVEL_GATES), and to make up for it the
-//   obstacles stand a little closer to the safe line (LEVEL_SQUEEZE) and there are a few more (LEVEL_EXTRA_OBSTACLES).
+//   wipeout. A level has red and blue gates again (decision 0067, LEVEL_GATES; 0065 had taken them out): riding past
+//   one costs a heart too (MISSED_GATE_COSTS_HEART). Never a golden gate in a level (those are Endless's).
 //   Reaching the finish clears the level: Bronze = Easy, Silver = Medium, Gold = Hard. No timer, no ghost.
 //   Every ride is a new random hill, laid out from the level's row in LEVELS (length, speed, difficulty tiers),
 //   so it's never the same ride twice; the safe line (see "The hill") keeps it passable. A level has no points
@@ -59,8 +59,7 @@
 //   SLED_TEST_OBSTACLES        starts Easy with every obstacle look in rows across the hill ("SHOT sled_obstacles")
 //   SLED_TEST_MISS=0..3        starts that level (3 = Endless) with three gates far off the sled's straight way down:
 //                              a level loses a heart at each ("SHOT sled_missed"), the third is the wipeout; Endless
-//                              loses none. (A level has no gates of its own since decision 0065: these test gates
-//                              keep the old miss rule, MISSED_GATE_COSTS_HEART, checked.)
+//                              loses none.
 //   SB_TEST_SKIS               (sb_progress.cpp) the skis are always unlocked: Endless in the menu, pages, records
 //   SLED_TEST_PLAYER=<id>      rides as that character (sb::chr): who pushes at the top, who cheers at the finish
 // The family (decision 0034): every run, the dev ROM logs "EV sled push <names>" and "SHOT sled_push"; a level's
@@ -173,14 +172,12 @@ namespace
 
     constexpr int HEARTS = 3;                   // hearts you can lose (crashes, and in a level missed gates): the
                                                 // last one is a wipeout
-    constexpr bool LEVEL_GATES = false;         // a level has no gates since decision 0065 (only Endless does):
-                                                // you just dodge. TEXT IN SYNC: the "Steer" and "Hearts" pages
-    constexpr int LEVEL_SQUEEZE = 3;            // a level (decision 0065, to make up for the gates): this much less
-                                                // free snow beside the safe line than Endless at the same tier ...
-    constexpr int LEVEL_EXTRA_OBSTACLES = 1;    // ... and this many more obstacles in each open stretch
+    constexpr bool LEVEL_GATES = true;          // a level has red and blue gates (decision 0067 brought them back
+                                                // after 0065; never golden: gate_item()). The obstacles are back to
+                                                // before 0065 too (no extra squeeze or obstacles).
+                                                // TEXT IN SYNC: the "Steer" and "Hearts" pages
     constexpr bool MISSED_GATE_COSTS_HEART = true;  // a level (not Endless): riding past a gate costs a heart
-                                                // (decision 0034). Only matters with LEVEL_GATES (or the
-                                                // SLED_TEST_MISS test gates): a level has none otherwise
+                                                // (decision 0034). TEXT IN SYNC: the "Steer" and "Hearts" pages
     constexpr int HEART_BLINK_FRAMES = 40;      // the hearts blink the lost one this long
     constexpr int SLALOM_SWING_PCT = 45;        // a level's slalom: sideways px per 100 down to the next gate, at most
     constexpr int JUMP_GATE_SHIFT = 12;         // a level's gate after a jump: this far from the ramp's line, at most
@@ -3783,8 +3780,8 @@ namespace
             _items.push_back({ d, short(x), char(type), char(variant) });
         }
 
-        // A gate: every GOLDEN_EVERY-th one is golden. Only Endless has gates (decision 0065): in a level the
-        // sections are laid out exactly as before (the same random numbers, the same safe line), just without them.
+        // A gate: in Endless every GOLDEN_EVERY-th one is golden. A level's are all red and blue (decision 0067:
+        // golden gates are Endless's, where they raise the points; a level has no points).
         void gate_item(int d, int x, int half)
         {
             BN_ASSERT(half > 0 && half < 64, "Sled gate half width ", half);
@@ -3795,7 +3792,7 @@ namespace
             }
 
             ++_gates_made;
-            bool golden = _gates_made % GOLDEN_EVERY == 0;
+            bool golden = _endless && _gates_made % GOLDEN_EVERY == 0;
             add_item(d, x, IT_GATE, (half << 2) | (golden ? 2 : 0) | (_gates_made % 2));
         }
 
@@ -3852,9 +3849,7 @@ namespace
         void hill_section()
         {
             int t = tier_at(_gen_d);
-            // Snow kept free either side of the safe line (to the obstacle); a level's is tighter (decision 0065).
-            int clear = 30 - t - (_endless ? 0 : LEVEL_SQUEEZE);
-            int extra = _endless ? 0 : LEVEL_EXTRA_OBSTACLES;
+            int clear = 30 - t;                 // snow kept free either side of the safe line (to the obstacle)
             // Gate half width: Endless 30 .. 24. A level's gates are wider at the high tiers, 30 .. 27, since a miss
             // costs a heart there (decision 0034).
             int half = _endless ? 30 - t : 30 - t / 2;
@@ -3899,7 +3894,7 @@ namespace
                     gate_item(gd, line.at(gd), half + 4);
                 }
 
-                for(int i = 1 + t / 2 + extra; i > 0; --i)
+                for(int i = 1 + t / 2; i > 0; --i)
                 {
                     scatter(line, d0 + 50, end - 30, clear + 8, false);
                 }
@@ -3924,7 +3919,7 @@ namespace
                         int nd = d + _gen.range(250 - 10 * t, 300 - 10 * t);
                         side = -side;
                         int nx = side * _gen.range(22 + 2 * t, 44 + 3 * t);
-                        int count = t / 3 + _gen.range(1, 2) + extra;
+                        int count = t / 3 + _gen.range(1, 2);
 
                         // A level: the next gate is never further across than SLALOM_SWING_PCT of the way down to
                         // it, so you can always make it at the top speed (a miss costs a heart; decision 0034).
@@ -3987,7 +3982,7 @@ namespace
                 line.add(end, gx);
 
                 // Something off to the side on the way in.
-                if(t >= 1 || extra > 0)
+                if(t >= 1)
                 {
                     scatter(line, d0 + 30, rd - 40, clear + 8, false);
                 }
@@ -4100,7 +4095,7 @@ namespace
         void finish_section()
         {
             int t = tier_at(_gen_d);
-            int clear = 30 - t - LEVEL_SQUEEZE;
+            int clear = 30 - t;
             int half = 30 - t;
             int d = _gen_d;
             int x = _gen_x;
@@ -4118,7 +4113,7 @@ namespace
                 stretch.add(d, x);
                 stretch.add(nd, nx);
 
-                for(int i = t / 3 + _gen.range(0, 1) + LEVEL_EXTRA_OBSTACLES; i > 0; --i)
+                for(int i = t / 3 + _gen.range(0, 1); i > 0; --i)
                 {
                     scatter(stretch, d + 50, nd - 40, clear + 4, false);
                 }
@@ -4388,13 +4383,13 @@ namespace
     // GATE_POINTS_START, GATE_POINTS_RAISE, JUMP_POINTS) only on the "Endless" page.
     // =============================================================================================
     constexpr sb::controls_label STEER_LABELS[] = {
-        { sb::KEY_DPAD, "", "Steer" }, { 0, "", "dodge things" },
+        { sb::KEY_DPAD, "", "Steer" }, { 0, "", "through gates" },
     };
     constexpr sb::controls_label JUMP_LABELS[] = {
         { sb::KEY_DPAD, "", "Ramp" }, { 0, "", "jump the log" },
     };
     constexpr sb::controls_label HEARTS_LABELS[] = {
-        { sb::KEY_DPAD, "", "Dodge" }, { 0, "Crash", "-1 @" },
+        { sb::KEY_DPAD, "", "Dodge" }, { 0, "Crash", "-1 @" }, { 0, "Miss gate", "-1 @" },
     };
     constexpr sb::controls_label ENDLESS_LABELS[] = {
         { 0, "Gate", "+10" }, { 0, "Gold", "gates +10" }, { 0, "Jump", "+50" },
@@ -4405,7 +4400,7 @@ namespace
     // Two sets (decision 0065): before the skis (Endless is hidden: no Endless page, and the Pause tip doesn't
     // mention it) and after. sled_controls::kind() maps a page number to its demo for the set in use.
     constexpr sb::controls_page CONTROLS_PAGES[] = {
-        { "Steer", STEER_LABELS, "Steer round the trees, rocks and snowmen. There's no brake!",
+        { "Steer", STEER_LABELS, "Miss a gate and you lose a @. Dodge the trees and rocks. There's no brake!",
           sb::KEY_DPAD },
         { "Jump", JUMP_LABELS, "Every jump is a trick!", sb::KEY_DPAD },
         { "Hearts", HEARTS_LABELS, "Reach the finish before your hearts run out!", sb::KEY_DPAD },
@@ -4516,7 +4511,7 @@ namespace
             switch(kind(page))
             {
             case PAGE_STEER:
-                state = steer_page(t);
+                state = gates_page(t, false);
                 break;
             case PAGE_ENDLESS:
                 state = gates_page(t, true);
@@ -4826,45 +4821,8 @@ namespace
                         sb::text_color::RED, sb::align::RIGHT);
         }
 
-        // ---- Steer: no gates in a level (decision 0065): the sled swerves round a bush, then a boulder.
-        sb::controls_state steer_page(int t)
-        {
-            constexpr int BUSH_D = 80;
-            constexpr int BUSH_X = 8;
-            constexpr int ROCK_D = 180;
-            constexpr int ROCK_X = -8;
-
-            if(_travel > ROCK_D + 80)
-            {
-                restart();
-            }
-
-            (void) t;
-            _travel += _speed;
-
-            // Out to the other side of whatever's next, then back to the middle.
-            bn::fixed target = 0;
-
-            if(_travel > BUSH_D - 75 && _travel < BUSH_D + 12)
-            {
-                target = BUSH_X - 30;
-            }
-            else if(_travel > ROCK_D - 75 && _travel < ROCK_D + 12)
-            {
-                target = ROCK_X + 30;
-            }
-
-            sb::controls_state state;
-            state.dpad = steer_to(target);
-            place_hill();
-            put(*_tree, BUSH_X, BUSH_D, z_at(BUSH_D));
-            put(*_rock, ROCK_X, ROCK_D, z_at(ROCK_D));
-            place_sled();
-            return state;
-        }
-
-        // ---- Endless: red, blue, a golden gate that sparkles, then blue, with the points: "+10", "+10",
-        // "Gates +20!", "+20" (decision 0034). Only Endless has gates (decision 0065).
+        // ---- Steer (a level): red, blue, red, blue: no golden gate in a level (decision 0067). Endless: red, blue, a
+        // golden gate that sparkles, then blue, with the points: "+10", "+10", "Gates +20!", "+20" (decision 0034).
         sb::controls_state gates_page(int t, bool points)
         {
             constexpr int COUNT = 4;
@@ -4884,7 +4842,7 @@ namespace
 
             if(_step < COUNT && _travel >= gate_d(_step) - 6)
             {
-                bool golden = _step == GOLD;
+                bool golden = points && _step == GOLD;
 
                 if(points)
                 {
@@ -4919,12 +4877,13 @@ namespace
 
                 if(g < COUNT)
                 {
-                    put_gate(i, gate_x(g), gate_d(g), 26, g == GOLD ? CF_GATE_GOLD : g % 2 ? CF_GATE_BLUE : CF_GATE_RED);
+                    put_gate(i, gate_x(g), gate_d(g), 26, points && g == GOLD ? CF_GATE_GOLD :
+                                                          g % 2 ? CF_GATE_BLUE : CF_GATE_RED);
                 }
             }
 
             // A sparkle over the sled right after the golden gate.
-            if(_step > GOLD && _travel < gate_d(GOLD) + 40)
+            if(points && _step > GOLD && _travel < gate_d(GOLD) + 40)
             {
                 put(*_fx, _x, _travel - 14, Z_FX);
             }
@@ -4979,13 +4938,16 @@ namespace
             return state;
         }
 
-        // ---- Hearts: the sled dodges a bush, hits a boulder ("Crash!", a heart lost), then rides over the finish
-        // line with two left and cheers. (No gate: a level has none since decision 0065.)
+        // ---- Hearts: the sled dodges a bush, rides past a gate ("Missed!", a heart lost: decisions 0034 and 0067),
+        // hits a boulder ("Crash!", another), then rides over the finish line with one left and cheers.
         sb::controls_state hearts_page(int t)
         {
             constexpr int TREE_D = 70;
-            constexpr int ROCK_D = 200;
-            constexpr int FINISH_D = 330;
+            constexpr int GATE_D = 150;
+            constexpr int GATE_X = -26;         // (narrower than a real gate, to fit the little screen)
+            constexpr int GATE_HALF = 16;
+            constexpr int ROCK_D = 240;
+            constexpr int FINISH_D = 360;
 
             if(_travel > FINISH_D + 90)
             {
@@ -5003,7 +4965,7 @@ namespace
             _travel += _speed;
             sb::controls_state state;
 
-            // Dodge the tree (steer out and back), then ride straight at the rock.
+            // Dodge the tree (steer out and back), go straight past the gate, then ride straight at the rock.
             bn::fixed target = _travel > TREE_D - 70 && _travel < TREE_D + 20 ? bn::fixed(30) : bn::fixed(0);
             state.dpad = _crash > 0 ? 0 : steer_to(target);
 
@@ -5013,9 +4975,15 @@ namespace
                 _x += _vx;
             }
 
-            if(_step == 0 && _travel >= ROCK_D - 10)
+            if(_step == 0 && _travel >= GATE_D - 6)
             {
                 _step = 1;
+                note("Missed!", sb::text_color::RED, 40);
+            }
+
+            if(_step == 1 && _travel >= ROCK_D - 10)
+            {
+                _step = 2;
                 _crash = CRASH_FRAMES * 2 / 3;
                 _speed *= CRASH_SPEED_FACTOR;
                 _vx = -CRASH_BUMP;
@@ -5023,20 +4991,21 @@ namespace
                 _fx->set_tiles(bn::sprite_items::sled_fx.tiles_item(), 2);
             }
 
-            if(_step == 1 && _travel >= FINISH_D - 8)
+            if(_step == 2 && _travel >= FINISH_D - 8)
             {
-                _step = 2;
+                _step = 3;
                 _cheer = true;
                 note("Finish!", sb::text_color::YELLOW, 60);
             }
 
-            show_hearts(HEARTS - bn::min(_step, 1));
+            show_hearts(HEARTS - bn::min(_step, 2));
             place_hill();
             put(*_tree, 0, TREE_D, z_at(TREE_D));
+            put_gate(0, GATE_X, GATE_D, GATE_HALF, CF_GATE_RED);
             put(*_rock, 0, ROCK_D, z_at(ROCK_D));
             put_banner(FINISH_D);
 
-            if(_step == 1 && _travel < ROCK_D + 16)
+            if(_step == 2 && _travel < ROCK_D + 16)
             {
                 put(*_fx, 0, ROCK_D - 6, Z_FX);
             }
@@ -5138,8 +5107,8 @@ namespace
         return text;
     }
 
-    // Endless: "480 m  12 gates  2 tricks" (where the score came from). A level: just "2 tricks" (it has no gates
-    // since decision 0065, and the metres are on the line above).
+    // "12 gates  2 tricks" (and, for Endless, "480 m  " in front: where the score came from; a level's metres are on
+    // the line above).
     bn::string<40> breakdown_text(const sled_game& game, bool endless)
     {
         bn::string<40> text;
@@ -5148,9 +5117,10 @@ namespace
         {
             text.append(sb::to_text(game.metres()));
             text.append(" m  ");
-            text.append(sb::to_text(game.gates_passed()));
-            text.append(game.gates_passed() == 1 ? " gate  " : " gates  ");
         }
+
+        text.append(sb::to_text(game.gates_passed()));
+        text.append(game.gates_passed() == 1 ? " gate  " : " gates  ");
 
         text.append(sb::to_text(game.jumps()));
         text.append(game.jumps() == 1 ? " trick" : " tricks");
