@@ -32,6 +32,7 @@
 #include "bn_sprite_items_world_prints.h"
 #include "bn_sprite_items_world_reindeer.h"
 #include "bn_sprite_items_world_cats.h"
+#include "bn_sprite_items_chr_lillian.h"
 #include "bn_sprite_items_world_easton.h"
 #include "bn_sprite_items_chr_cheng.h"
 #include "bn_sprite_items_chr_cherry.h"
@@ -179,6 +180,14 @@ namespace sb
         constexpr int CAT_STRIDE = 6;                   // pixels walked per walking picture (0079: it was 4)
         constexpr int BUTT_UP = 20;                     // the pose: Begonia sticks her butt up for a pat (decision 0079);
                                                         // + 0, 1 wiggling, + 2 a hand on it
+        constexpr int PAT_NEAR = 1;                     // Begonia's butt is this much nearer for a pat (pixels)
+
+        // Standing, facing right, patting Begonia: everyone's last 2 frames, the hand up and down (decision 0087).
+        int pat_frame(const bn::sprite_item& item, bool down)
+        {
+            return item.tiles_item().graphics_count() - 2 + down;
+        }
+
         constexpr int BEGONIA = 1;
         constexpr int LILLIANS_CATS = 2;
         constexpr int CAT_COUNT = LILLIANS_CATS + 1;    // ... and Easton (decision 0073)
@@ -4635,9 +4644,12 @@ namespace sb
                 if(t >= 0 || treat)
                 {
                     int frame = t < eat ? 2 : ((t - eat) / 14) % 2;
-                    family_show(*n, cat_time.shown, LILLIAN_CAT_FRAME + frame, cat_time.side < 0);
-                    // (a lean towards the cat, so her hand is on it, and a pixel down, so she's drawn in front of it)
-                    n->sprite.set_position(world_x(n->x) + cat_time.side * (frame == 2 || ! treat ? 2 : 4), world_y(n->y) + 1);
+                    family_show(*n, cat_time.shown,
+                                treat ? LILLIAN_CAT_FRAME + frame : pat_frame(bn::sprite_items::chr_lillian, frame),
+                                cat_time.side < 0);
+                    // (a step nearer the cat, so her hand is on it, and a pixel down, so she's drawn in front of it)
+                    n->sprite.set_position(world_x(n->x) + cat_time.side * (! treat ? PAT_NEAR : frame == 2 ? 2 : 4),
+                                           world_y(n->y) + 1);
                 }
             };
 
@@ -8318,7 +8330,7 @@ namespace sb
             };
 
             // You pat Begonia on the butt: she turns it to you and sticks it up (decision 0079). If she's above or below you,
-            // she comes to your side first, so you see it. Lillian crouches for it as she does on her own, the others lean in.
+            // she comes to your side first, so you see it.
             auto pat_butt = [&](int k) {
                 cat_state& cat = cats[k];
 
@@ -8346,15 +8358,13 @@ namespace sb
                     bool hand = (i / 14) % 2;
                     cat.pose = butt_pose(i);
 
-                    if(beside && player_character() == chr::LILLIAN)
+                    if(beside)
                     {
-                        player.set_tiles(player_item.tiles_item(), LILLIAN_CAT_FRAME + hand);
+                        // You stand still and only your arm moves (decision 0087). She backs up to your hand, a pixel
+                        // up, so your hand is drawn in front of her.
+                        player.set_tiles(player_item.tiles_item(), pat_frame(player_item, hand));
                         player.set_horizontal_flip(side < 0);
-                        player.set_position(pos_x + side * 2, pos_y + 1);
-                    }
-                    else if(beside)
-                    {
-                        player.set_position(pos_x + side * (hand ? 3 : 1), pos_y);
+                        place_cat_sprite(cat, world_x(cat.x) - side * bn::min(i, PAT_NEAR), world_y(cat.y) + 7);
                     }
 
                     if(i % 28 == 14)
@@ -8377,7 +8387,7 @@ namespace sb
 
                 effect.set_visible(false);
                 SB_SHOT("butt_pats");
-                player.set_position(pos_x, pos_y);
+                place_cat_sprite(cat, world_x(cat.x), world_y(cat.y) + 8);
 
                 if(beside)
                 {

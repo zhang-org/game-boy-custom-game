@@ -1286,6 +1286,20 @@ def _frame(p, style, extras, kind):
         c.rect(9, hy, 4 + f, 2, p.arm_s)          # the arm, out in front
         c.rect(13 + f, hy, 2, 2, p.skin)          # the hand
         draw_head(c, p, "side", style, extras, k)
+    elif kind.startswith("pat"):
+        # Patting Begonia's butt (decision 0087): standing still, facing right, only the arm moves. pat0: the hand up,
+        # pat1: down on her.
+        f = int(kind[3:])
+        legs_side(c, p, 0, 0)
+        torso_side(c, p, k, arm=0)
+        for y in range(21 + k, 26 + k):           # (wipe the hanging arm)
+            for x in (7, 8):
+                if c.get(x, y) in (p.arm_s, p.skin):
+                    c.set(x, y, p.coat)
+        c.rect(8, 21 + k, 3, 2, p.arm_s)
+        c.rect(10, 21 + f, 4, 2, p.arm_s)
+        c.rect(14, 20 + 3 * f, 2, 2, p.skin)
+        draw_head(c, p, "side", style, extras, k)
     elif kind.startswith("build"):
         # Aiden building his snowman (decision 0051): kneeling in the snow, facing right, both arms reaching out to pat
         # it. build0: hands up on the snowman's body, build1: hands lower (a pat). The legs fold under him.
@@ -1526,6 +1540,8 @@ PHOTO_KINDS = ["photo_hold", "photo_aim", "photo_flash", "photo_side", "photo_si
 GAME_KINDS = ["game_a", "game_b", "game_win", "game_wince"]                          # Charly: 12-15 (decision 0074)
 CAT_KINDS = ["cat_pet0", "cat_pet1", "cat_treat"]                                    # Lillian: 12-14 (decision 0074)
 
+PAT_KINDS = ["pat0", "pat1"]                                                         # everyone: the last 2 (decision 0087)
+
 
 def kinds(extras):
     return KINDS + (KNIT_KINDS if "knit_scarf" in extras else []) + \
@@ -1534,7 +1550,7 @@ def kinds(extras):
         (GROOM_KINDS if "groomer" in extras else []) + \
         (PHOTO_KINDS if "photographer" in extras else []) + \
         (GAME_KINDS if "gamer" in extras else []) + \
-        (CAT_KINDS if "cat_lady" in extras else [])
+        (CAT_KINDS if "cat_lady" in extras else []) + PAT_KINDS
 
 
 def sheet(entry):

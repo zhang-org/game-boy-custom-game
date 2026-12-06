@@ -195,6 +195,12 @@ namespace sb::horse
 
         if(quit)
         {
+            // The score so far still counts, as in every endless game (decision 0087).
+            if(_score > 0)
+            {
+                sb::submit_extra(sb::record_slot::HORSE_ENDLESS, _score, sb::player_character());
+            }
+
             return false;
         }
 
