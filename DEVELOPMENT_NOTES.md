@@ -341,7 +341,7 @@ In a dev-ROM handover scenario the ornament's flight can't be skipped with A/B (
 - Harness extras: `waitlog TEXT N` (run until a log line contains TEXT), `--shot-on-log`, `--frames-log` (`LOG f<frame>: ...`), `mash N SEED -B-START` (random buttons but never these keys; B alone leaves most games within ~200 frames; without the mask the presses are the same as before). Rebuild the harness after pulling (`gba/tools/harness/build_harness.sh`).
 - grep the log for `CHECK FAIL` first.
 - Draw order sweep: `make DEV=1 SCENARIO=depth PLAYER=<name>`, then `waitlog dev depth sweep done 6000` with `--shot-on-log` (about 650 frames, ~150 shots). Offline, `python3 tools/art/depth_audit.py --shots DIR` lists and draws every spot with no right answer (none today).
-- Map overlay (Debug page, or `USERFLAGS=-DSB_DEV_OVERLAY`): markers for doormats, guide / townsfolk / present spots, solid cells near the player, and occlusion box base lines. Up to 32 sprites, world palette (no new palette).
+- Map overlay (Tools > Debug > Map overlay): markers for doormats, guide / townsfolk / present spots, solid cells near the player, and occlusion box base lines. Up to 32 sprites, world palette (no new palette).
 - Dev SRAM layout: [decision 0007](docs/decisions/0007-dev-sram-area.md).
 
 ## 12. Picture how-to pages and the ornament card
