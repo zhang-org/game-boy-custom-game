@@ -1286,6 +1286,8 @@ def _frame(p, style, extras, kind):
                         c.rect(x, 28, 3, 1, p.soles)
             (torso_front if view == "down" else torso_back)(c, p, k - 1, arm_swing=step * 2)
             draw_head(c, p, view, style, extras, k - 1)
+    elif kind.startswith("knit"):
+        knitting(c, p, style, extras, int(kind[4:]))
     elif kind == "cheer":
         legs_front(c, p, 0, 0)
         torso_front(c, p, k, arms=False)
