@@ -25,7 +25,8 @@
                           3 Star Climb at the Toy Workshop (stacked presents), 4 Ice Fishing (fish), 5 Show Jumping (horseshoe),
                           6 Snowball Fight (pile of snowballs)
                         21 tree-top star, 22 golden star, 23 sparkle (flash it on gold ornaments / the golden star)
-  world_door_glint.bmp  the glint on every game's doormat (8x8, 3 frames: tiny, small, biggest; world_map.cpp shows
+  world_door_glint.bmp  the glint on every game's doormat (8x8, 6 frames: tiny, small, biggest, then the same in
+                        gold for the things you can press A on, decision 0072; world_map.cpp shows
                         0, 1, 2, 1, 0 now and then, a little more often when you're near; map polish 5, decision 0031:
                         it replaced the bobbing badges over the doors)
   world_cats.bmp      Lillian's cats, Pepper and Begonia (16x16, 12 frames: 6 each; see cats())
@@ -1117,18 +1118,20 @@ def door_glints():
     """The glint that twinkles on every game's doormat now and then (world_map.cpp; map polish 5, decision 0031: it
     replaced the bobbing badges over the doors, which caught the eye too much). 8x8 frames, centred on pixel (3, 3):
     0 a tiny spark, 1 a small four-pointed one, 2 the biggest, with short diagonal rays. The game shows 0, 1, 2, 1, 0:
-    a sparkle that comes and fades, white with pale gold tips, so it reads on the red doormat."""
+    a sparkle that comes and fades, white with pale gold tips, so it reads on the red doormat.
+    3-5: the same in gold, for the things in town you can press A on (decision 0072): it reads on snow and snowmen
+    too, and you can't mistake it for a snowflake."""
     frames = []
-    for size in range(3):
+    for size, ray, tip in [(size, *cols) for cols in ((WHITE, ANTLER), (GOLD, GOLD_D)) for size in range(3)]:
         c = Canvas(8, 8)
         arm = size + 1 if size < 2 else 3
         for d in range(1, arm + 1):
-            col = ANTLER if d == arm else WHITE
+            col = tip if d == arm else ray
             for (dx, dy) in ((0, -d), (0, d), (-d, 0), (d, 0)):
                 c.set(3 + dx, 3 + dy, col)
         if size == 2:
             for (dx, dy) in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
-                c.set(3 + dx, 3 + dy, ANTLER)
+                c.set(3 + dx, 3 + dy, tip)
         c.set(3, 3, WHITE)
         frames.append(c)
     save("world_door_glint", sheet(frames), 8)
