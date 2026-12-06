@@ -6,7 +6,7 @@ Date: 2026-12-06 · Status: accepted (Adam picked "Both, tidied") · Changes the
 The dev ROM had grown messy. The dev menu had 8 top rows (Progress, Presets, Scenarios, Snapshots, ...) and a flat list of 31 scenarios with cryptic labels ("Flap B+S+G", "Then ending", "Draw order"), and no way to just start a game. About 65 compile-time test switches used five different naming styles (`SB_TEST_*`, `<GAME>_TEST_*`, `*_AUTOPILOT`, `*_BOT_*`, `*_AUDIT`), with no single list. Adam wants the dev ROM to be (a) mainly for agents to test with, and (b) a quick way for Adam and Charly to skip to one part of the game.
 
 ## For people: one dev menu, grouped by area
-L+R+Start on the title, or Start > Dev on the map, as before. Five pages; the build stamp stays at the bottom of every page:
+L+R+Start on the title, or Start > Dev on the map (Dev is the first item there). Five pages; the build stamp stays at the bottom of every page:
 
 | Page | What's on it |
 |---|---|

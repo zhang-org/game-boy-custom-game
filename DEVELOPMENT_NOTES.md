@@ -212,7 +212,7 @@ A second build of the same code with `-DSB_DEV`, for testing any part of the gam
 - The title (bottom left) and the dev menu footer show the build stamp: commit (`+` = uncommitted changes) and build date.
 - Changing `SCENARIO` / `USERFLAGS` rebuilds all dev objects by itself (the Makefile remembers the last flags in `build_dev/sb_dev_flags.txt`), so the stale-object trap from §10 doesn't apply to dev builds.
 
-**Dev menu:** L+R+Start on the title screen, or Start > Dev on the map. Five pages, one per area ([decision 0068](docs/decisions/0068-dev-rom-simplified.md)); the bottom line always shows the build stamp. Every scenario is on one page: its row shows what it is on the left and its `-s` name on the right. Starting one sets the state *and* puts you in place on the map; it asks "Replace the progress?" first, like Presets (not `adam` / `charly`, which only skip the intro and change the player, and not Play now, which keeps the progress). It keeps the current player.
+**Dev menu:** L+R+Start on the title screen, or Start > Dev (the first item) on the map. Five pages, one per area ([decision 0068](docs/decisions/0068-dev-rom-simplified.md)); the bottom line always shows the build stamp. Every scenario is on one page: its row shows what it is on the left and its `-s` name on the right. Starting one sets the state *and* puts you in place on the map; it asks "Replace the progress?" first, like Presets (not `adam` / `charly`, which only skip the intro and change the player, and not Play now, which keeps the progress). It keeps the current player.
 | Page | What |
 |---|---|
 | Story | `intro`, `handover0`..`handover6` (Bronze: Flap .. Snowball), `multi`, `lastgold`, `postending`, `postgold`, `adam`, `charly`. |

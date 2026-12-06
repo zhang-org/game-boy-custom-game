@@ -431,10 +431,13 @@ namespace sb
 #endif
         };
 
-        // The Start menu's items, in order (world_map_scene()); "Dev" only in the dev ROM, then "Close".
+        // The Start menu's items, in order (world_map_scene()); "Dev" first, only in the dev ROM; last "Close".
         enum start_menu_item
         {
-            START_MENU_ORNAMENTS, START_MENU_HIGH_SCORES, START_MENU_CHARACTER, START_MENU_SETTINGS, START_MENU_DEV
+#ifdef SB_DEV
+            START_MENU_DEV,
+#endif
+            START_MENU_ORNAMENTS, START_MENU_HIGH_SCORES, START_MENU_CHARACTER, START_MENU_SETTINGS
         };
 
         // Start > Settings' items, in order (settings_menu(), decision 0064), then "Back".
@@ -6401,8 +6404,8 @@ namespace sb
                     g.saw_scene = false;
                 };
 
-                // Screens from the Start menu (start_menu_item: Ornaments, High scores, Change character, Settings,
-                // Dev, Close).
+                // Screens from the Start menu (start_menu_item: Dev, Ornaments, High scores, Change character,
+                // Settings, Close).
                 auto start_menu = [&](int item) {
                     new_queue();
                     push(KEY_START, 1);
@@ -7276,8 +7279,8 @@ namespace sb
                         panel_clear();
                         // (The dev ROM's auto tour picks these by position: START_MENU_* below.)
 #ifdef SB_DEV
-                        constexpr bn::string_view items[] = { "Ornaments", "High scores", "Change character",
-                                                              "Settings", "Dev", "Close" };
+                        constexpr bn::string_view items[] = { "Dev", "Ornaments", "High scores", "Change character",
+                                                              "Settings", "Close" };
 #else
                         constexpr bn::string_view items[] = { "Ornaments", "High scores", "Change character",
                                                               "Settings", "Close" };
