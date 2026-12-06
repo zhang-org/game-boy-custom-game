@@ -7,15 +7,20 @@ are global):
 
   climb_platforms  32x16 sprites, the things you bounce on. The top surface is row SURFACE_ROW (4) of every frame,
                    24 px wide (columns 4-27; stage 4 zoomed the game out, decision 0027):
-                   0 toy shelf, 1 snowy shelf (above the workshop), 2 gingerbread, 3 gingerbread cracked,
-                   4 gingerbread broken in two (falling), 5 cloud puff, 6 cloud puff popping, 7-8 toy train
+                   0 toy shelf, 1 snowy shelf (above the workshop), 2 cookie (gingerbread) with its bold crack,
+                   3 cookie cracking, 4 cookie broken in two (falling), 5 cookie bursting (crumbs spray out),
+                   6 cookie crumbs (v0.6.1, decision 0062: 5-6 were the cloud puff, gone), 7-8 toy train
                    (wheels turn), 9-10 flying sled (sparkle), 11 the workshop floor (5 of them side by side),
                    12 icy shelf (the aurora), 13 moon rock, 14-15 star (the North Star zone: it floats up and
-                   down; twinkles), 16-17 toy rocket (the moon's mover; the flame flickers)
+                   down; twinkles), 16-17 toy rocket (the moon's mover; the flame flickers),
+                   round 9 (decision 0062), each place its own platforms: 18 snowy roof (the rooftops),
+                   19 rainbow between two cloudlets (the clouds), 20 starry plank (the stars), 21-22 paper plane
+                   (the clouds' mover; its trail flickers). Frame 1 (the plain snowy shelf) is no longer used.
   climb_spring     16x32 jack-in-the-box: 0 shut, 1 popped (the spring and the jester up). The box's bottom is the
                    frame's bottom row; its lid is rows 23-24.
-  climb_reindeer   32x32 the reindeer that tows you up (seen from below and the side): 0-1 flying
-  climb_wind       32x8 the aurora's wind: 0-1 a long gust of snow (round 7; longer in the follow-up)
+  climb_reindeer   32x32 the reindeer that tows you up (seen from below and the side): 0-1 flying, 2-3 standing
+                   on a shelf, hooves on row 24 (round 9; 3 nods)
+  (climb_wind, the aurora's gusts of snow, went with the wind in round 9: decision 0062.)
   (Stage 4 removed the toys, the snowball and the marks: climb_soldier, climb_imp, climb_cloud, climb_snowball and
   climb_marks are gone with them, decision 0027.)
   climb_frame      256x256 background: the side panels (screen columns 0-39 and 200-239) around the 160 px middle (a 144 px playfield inside candy-cane stripes)
@@ -34,7 +39,7 @@ import math
 import os
 import random
 import sys
-from canvas import Canvas, rgb, write_json, save_png
+from canvas import TRANSPARENT, Canvas, rgb, write_json, save_png
 
 ROOT = os.path.join(os.path.dirname(__file__), "..", "..")
 OUT = os.path.join(ROOT, "graphics", "climb")
@@ -147,14 +152,9 @@ def shelf(snowy):
     return c
 
 
-def gingerbread(stage):
-    """A gingerbread cookie that breaks: stage 0 whole, 1 cracking, 2 broken in two (falling).
-
-    Follow-up to round 7 (decision 0041): it used to be a thin bar in the shelves' browns and read as a shelf at a
-    glance. Now it's a thick, dark, round-cornered cookie with a scalloped (bitten) underside, a white icing
-    squiggle, red and green gumdrops, a crack already showing down the middle and crumbs falling under it. The
-    shelves are thin, light planks with brackets, so the two look different in every zone. The surface is still
-    row 4, columns 4-27 (the same hitbox)."""
+def _cookie_base():
+    """The whole cookie, 24x8: thick, dark and round-cornered with a scalloped (bitten) underside, a white icing
+    squiggle and red and green gumdrops (follow-up to round 7, decision 0041: it must never read as a shelf)."""
     W, H = 24, 8
     base = Canvas(W, H)
     for y in range(H - 1):
@@ -173,67 +173,101 @@ def gingerbread(stage):
     base.set(8, 4, GREEN)
     base.set(15, 4, RED)
     base.set(21, 4, GREEN)
-    crack = ((0, 12), (1, 11), (2, 12), (3, 12), (4, 11), (5, 12))       # the crack that's already there
-    if stage == 0:
-        for y, x in crack:
-            base.set(x, y, OUTLINE)
+    return base
+
+
+# The big crack (row, column) right down the middle of the cookie, and its two side branches. v0.6.1 (decision
+# 0062): every cookie is now jump-once-then-it-breaks, and the crack is drawn bold so you can tell before you land.
+COOKIE_CRACK = ((0, 12), (1, 11), (2, 11), (3, 12), (4, 13), (5, 12), (6, 11), (7, 12))
+COOKIE_BRANCHES = ((2, 10), (3, 9), (4, 8), (1, 13), (4, 14), (5, 15), (5, 16), (6, 13))
+
+
+def _halves(base, cut_of_row):
+    """The cookie split along the crack: (left, right) canvases as wide as the cookie, the other side empty."""
+    left, right = Canvas(base.w, base.h), Canvas(base.w, base.h)
+    for y in range(base.h):
+        cut = cut_of_row.get(y, 12)
+        for x in range(base.w):
+            v = base.get(x, y)
+            if v is not None and x != cut:
+                (left if x < cut else right).set(x, y, v)
+    return left, right
+
+
+def gingerbread(stage):
+    """A cookie you can jump off ONCE, then it breaks (v0.6.1, decision 0062; before, it broke under you with no
+    bounce). The surface is row 4, columns 4-27 (the same hitbox as a shelf).
+
+    stage 0  whole, with a bold dark crack zig-zagging down the middle (two side branches) and crumbs dropping:
+             it's plainly about to go
+    stage 1  cracking: the halves part along the crack, a pixel or two each way, more crumbs
+    stage 2  broken in two, the halves tipping away from each other (falling)
+    stage 3  the burst: the halves flung apart and up, crumbs spraying out all round
+    stage 4  just crumbs, scattered (the last of it, falling away)"""
+    base = _cookie_base()
+    cuts = dict(COOKIE_CRACK)
     c = Canvas(32, 16)
-    if stage < 2:
-        if stage == 0:
-            c.blit(base, LEFT, 4)
-        else:
-            # Cracking: the two halves part along the crack, a pixel each way, and more crumbs fall.
-            cuts = dict(crack)
-            for y in range(H):
-                cut = cuts.get(y, 12)
-                for x in range(W):
-                    v = base.get(x, y)
-                    if v is not None and x != cut:
-                        c.set(LEFT + x + (1 if x > cut else -1), 4 + y, v)
-    else:
-        left = Canvas(12, H)
-        right = Canvas(12, H)
-        for y in range(H):
-            for x in range(12):
-                left.set(x, y, base.get(x, y))
-                right.set(x, y, base.get(12 + x, y))
-        # The halves tip away from each other.
-        for x in range(12):
-            for y in range(H):
+    if stage == 0:
+        for y, x in COOKIE_CRACK:              # a light broken edge beside the crack makes it stand out
+            if base.get(x + 1, y) in (WOOD, WOOD_D):
+                base.set(x + 1, y, WOOD_L)
+        for y, x in COOKIE_CRACK + COOKIE_BRANCHES:
+            base.set(x, y, OUTLINE)
+        base.set(11, 3, OUTLINE)               # the crack is two pixels wide where it zig-zags
+        base.set(12, 5, OUTLINE)
+        for x, y in ((11, 0), (12, 0), (13, 0), (12, 1), (12, 7), (11, 7), (13, 7)):
+            base.set(x, y, TRANSPARENT)        # a V-shaped chip out of the top and the bottom of the crack
+        c.blit(base, LEFT, 4)
+    elif stage in (1, 3):
+        left, right = _halves(base, cuts)
+        spread, lift = (1, 0) if stage == 1 else (3, 0)
+        for y in range(base.h):
+            for x in range(base.w):
+                v = left.get(x, y)
+                if v is not None:
+                    # The burst: each half tips up at its outer end.
+                    dy = 0 if stage == 1 else -((12 - x) // 5)
+                    c.set(LEFT + x - spread, 4 + y + dy, v)
+                v = right.get(x, y)
+                if v is not None:
+                    dy = 0 if stage == 1 else -((x - 11) // 5)
+                    c.set(LEFT + x + spread, 4 + y + dy, v)
+    elif stage == 2:
+        left, right = _halves(base, cuts)
+        for y in range(base.h):
+            for x in range(base.w):
                 v = left.get(x, y)
                 if v is not None:
                     c.set(LEFT - 1 + x, 5 + y + (11 - x) // 4, v)
                 v = right.get(x, y)
                 if v is not None:
-                    c.set(LEFT + 13 + x, 5 + y + x // 4, v)
-    outline(c)
-    # Crumbs falling under it (not outlined: tiny bits). Breaking, there are more of them.
-    crumbs = ((9, 13), (17, 14), (22, 13)) if stage == 0 else \
-             ((8, 13), (12, 15), (15, 13), (17, 15), (20, 14), (24, 13)) if stage == 1 else \
-             ((14, 13), (16, 15), (18, 12), (13, 15))
+                    c.set(LEFT + 1 + x, 5 + y + (x - 12) // 4, v)
+    if stage != 4:
+        outline(c)
+    # Crumbs (not outlined: tiny bits). The more broken, the more of them.
+    if stage == 0:
+        crumbs = ((9, 13), (16, 14), (22, 13))
+    elif stage == 1:
+        crumbs = ((8, 13), (12, 15), (15, 13), (17, 15), (20, 14), (24, 13))
+    elif stage == 2:
+        crumbs = ((14, 13), (16, 15), (18, 12), (13, 15), (10, 15), (21, 14))
+    elif stage == 3:
+        # Spraying out all round, above the halves too.
+        crumbs = ((2, 2), (6, 0), (15, 1), (16, 0), (25, 0), (29, 2), (0, 7), (31, 8), (1, 12), (30, 13),
+                  (8, 14), (15, 13), (16, 15), (23, 14), (11, 2), (20, 2))
+    else:
+        crumbs = ()
+        # Bigger 2x2 chunks, a few with icing on, drifting apart.
+        for x, y, col in ((4, 5, WOOD), (10, 2, WOOD_D), (15, 7, WOOD), (21, 3, WOOD_D), (26, 6, WOOD),
+                          (7, 10, WOOD_D), (18, 11, WOOD), (24, 12, WOOD_D)):
+            c.rect(x, y, 2, 2, col)
+        for x, y in ((4, 5), (21, 3), (18, 11)):
+            c.set(x, y, WHITE)
+        for x, y in ((12, 6), (1, 9), (29, 10), (14, 13), (9, 0), (27, 1)):
+            c.set(x, y, WOOD_L)
     for x, y in crumbs:
         if c.get(x, y) is None:
             c.set(x, y, WOOD_L)
-    return c
-
-
-def cloud_puff(popping):
-    """A small fluffy cloud you can bounce on once."""
-    c = Canvas(32, 16)
-    if not popping:
-        for cx, cy, r in ((9.5, 9, 3.8), (16, 7.5, 4.6), (22.5, 9, 3.8), (13, 10, 3.4), (19, 10, 3.4)):
-            disc(c, cx, cy, r, WHITE)
-        for x in range(5, 28):         # flat-ish shaded bottom
-            for y in range(12, 15):
-                if c.get(x, y) == WHITE:
-                    c.set(x, y, SNOW_S)
-        c.set(14, 7, SNOW_S)
-        c.set(19, 6, SNOW_S)
-    else:
-        for cx, cy, r in ((7, 8, 2.2), (14, 5, 2.6), (20, 6, 2.2), (25, 10, 1.8), (11, 12, 1.8), (19, 12, 2.2)):
-            disc(c, cx, cy, r, WHITE)
-            c.set(int(cx), int(cy + r - 1), SNOW_S)
-    outline(c, STEEL)
     return c
 
 
@@ -385,10 +419,87 @@ def toy_rocket(phase):
     return c
 
 
+def roof_ledge():
+    """The rooftops' platform (round 9): a ledge of red roof tiles under a cap of snow, a gutter and icicles."""
+    c = Canvas(32, 16)
+    for y in range(4, 10):
+        c.hline(LEFT + (1 if y > 7 else 0), RIGHT - (1 if y > 7 else 0), y, RED)
+    for y in (6, 8):                   # the rows of tiles: dark scallops, staggered
+        for x in range(LEFT, RIGHT + 1):
+            if (x + (y // 2) * 2) % 4 == 0:
+                c.set(x, y, RED_D)
+        c.hline(LEFT + 1, RIGHT - 1, y + 1, RED_D) if y == 8 else None
+    c.hline(LEFT, RIGHT, 4, WHITE)     # the snow on top (the surface)
+    for x in range(LEFT, RIGHT + 1):
+        if x % 5 in (1, 2, 3):
+            c.set(x, 3, WHITE)         # lumps of snow
+        if x % 6 == 2:
+            c.set(x, 5, WHITE)         # snow trickling down the tiles
+    c.hline(LEFT, RIGHT, 10, IRON)     # the gutter
+    for x, n in ((7, 2), (12, 3), (18, 2), (23, 3)):
+        c.vline(x, 11, 10 + n, SNOW_S)
+        c.set(x, 10 + n, WHITE)
+    outline(c)
+    return c
+
+
+def rainbow():
+    """The clouds' platform (round 9): a short flat rainbow between two little clouds. It stays, so it's bright and
+    striped."""
+    c = Canvas(32, 16)
+    for y, col in zip(range(4, 9), (RED, GOLD, GREEN, STEEL, PINK)):
+        c.hline(LEFT, RIGHT, y, col)
+    for cx in (5.5, 26.5):             # the cloudlets hold up its ends, below the stripes
+        for dx, dy, r in ((0, 10, 2.6), (-2, 11.5, 2.0), (2, 11.5, 2.0)):
+            disc(c, cx + dx, dy, r, WHITE)
+        c.set(int(cx), 13, SNOW_S)
+        c.set(int(cx) - 1, 13, SNOW_S)
+    outline(c)
+    return c
+
+
+def starry_plank():
+    """The stars' platform (round 9): a night-blue plank with a frosty top and little gold stars in it."""
+    c = Canvas(32, 16)
+    c.rect(LEFT, 4, 24, 5, STEEL)
+    c.hline(LEFT, RIGHT, 4, SNOW_S)
+    c.hline(LEFT, RIGHT, 8, IRON)
+    for x in (8, 16, 23):
+        for dx, dy in ((0, -1), (-1, 0), (1, 0), (0, 1)):
+            c.set(x + dx, 6 + dy, GOLD)
+        c.set(x, 6, WHITE)
+    c.set(12, 5, WHITE)
+    c.set(20, 7, WHITE)
+    outline(c)
+    for x, y in ((9, 12), (19, 11), (25, 13), (14, 14)):    # twinkles under it
+        c.set(x, y, GOLD if x % 2 else WHITE)
+    return c
+
+
+def paper_plane(phase):
+    """The clouds' mover (round 9): a big paper plane gliding sideways (nose right); its wing top is the surface."""
+    c = Canvas(32, 16)
+    c.hline(LEFT, RIGHT, 4, WHITE)     # the wing, seen edge on
+    c.hline(LEFT + 1, RIGHT - 1, 5, WHITE)
+    for y in range(6, 11):             # the body folds down under it, to the nose
+        c.hline(LEFT + 3 + (y - 6) * 3, RIGHT - 2 - (y - 6), y, WHITE if y < 8 else SNOW_S)
+    for i in range(6):                 # the fold
+        c.set(LEFT + 4 + i * 3, 6 + i // 2 * 1, SNOW_S)
+    c.hline(LEFT, RIGHT - 2, 6, SNOW_S)
+    c.set(RIGHT - 1, 5, RED)           # a red stripe on the wing tip
+    c.set(RIGHT - 2, 5, RED)
+    outline(c, STEEL)
+    for i, (x, y) in enumerate(((1, 5), (0, 8), (2, 10), (1, 12))):    # the swish behind it
+        if (i + phase) % 2 == 0:
+            c.set(x, y, WHITE)
+    return c
+
+
 def make_platforms(previews):
-    frames = [shelf(False), shelf(True), gingerbread(0), gingerbread(1), gingerbread(2), cloud_puff(False),
-              cloud_puff(True), toy_train(0), toy_train(1), flying_sled(0), flying_sled(1), floor_board(),
-              ice_shelf(), moon_rock(), star_platform(False), star_platform(True), toy_rocket(0), toy_rocket(1)]
+    frames = [shelf(False), shelf(True), gingerbread(0), gingerbread(1), gingerbread(2), gingerbread(3),
+              gingerbread(4), toy_train(0), toy_train(1), flying_sled(0), flying_sled(1), floor_board(),
+              ice_shelf(), moon_rock(), star_platform(False), star_platform(True), toy_rocket(0), toy_rocket(1),
+              roof_ledge(), rainbow(), starry_plank(), paper_plane(0), paper_plane(1)]
     save_sprite(sheet(frames, 32, 16), "climb_platforms", PLAT, previews)
 
 
@@ -459,7 +570,12 @@ def reindeer(frame):
     c.set(5, 13, CREAM)
     c.set(4, 12, CREAM)
     # Legs.
-    if frame == 0:
+    if frame >= 2:
+        # Round 9: standing on a shelf, waiting for you: four straight legs, hooves on row 24.
+        for x in (9, 12, 19, 22):
+            c.vline(x, 19, 23, FUR_D)
+            c.set(x, 24, OUTLINE)
+    elif frame == 0:
         legs = ((9, 20, -1), (12, 20, -1), (19, 20, 1), (22, 19, 1))
         for x, y, d in legs:
             for i in range(5):
@@ -478,35 +594,25 @@ def reindeer(frame):
     c.set(16, 24, GOLD)
     c.set(13, 14, GOLD)
     c.set(18, 14, GOLD)
+    if frame == 3:
+        # A nod: the head and antlers dip a pixel.
+        head = [(x, y, c.get(x, y)) for y in range(0, 12) for x in range(20, 32) if c.get(x, y) is not None]
+        for x, y, _ in head:
+            c.set(x, y, None)
+        for x, y, v in head:
+            c.set(x, y + 1, v)
+        c.rect(21, 8, 4, 5, FUR)       # (the neck stays joined)
     outline(c)
-    # Sparkle trail behind.
+    # Sparkle trail behind (flying only).
     for i, (x, y) in enumerate(((1, 18), (3, 22), (0, 25), (2, 15))):
-        if (i + frame) % 2 == 0:
+        if frame < 2 and (i + frame) % 2 == 0:
             c.set(x, y, rgb("#fff080"))
     return c
 
 
-def wind_streak(frame):
-    """The aurora's wind: a long gust of snow, 32x8 (drawn blowing right; the game flips it). Follow-up to round 7
-    (decision 0041): it was a 5-flake dot that hardly showed; now two long dashed lines that brighten towards a
-    flake at the front, so the wind's direction reads at a glance. Frame 1 is the gust a little further on."""
-    c = Canvas(32, 8)
-    shift = frame * 2
-    for row, x0, x1 in ((5, 1, 27), (2, 9, 23)):
-        for x in range(x0 + shift, min(x1 + shift, 30) + 1):
-            if (x - shift) % 4 == 3 and x < x1 + shift - 6:
-                continue                       # dashes at the tail ...
-            y = row - (1 if x - shift > x1 - 5 else 0)      # ... lifting a little at the front
-            c.set(x, y, WHITE if x - shift > x1 - 9 else SNOW_S)
-    c.set(min(29 + shift, 31), 3, WHITE)       # the flake at the front
-    c.set(min(30 + shift, 31) - 1, 4, WHITE)
-    c.set(5 + shift, 0 if frame else 7, SNOW_S)    # a stray flake
-    return c
-
-
 def make_fx(previews):
-    save_sprite(sheet([reindeer(0), reindeer(1)], 32, 32), "climb_reindeer", FX, previews)
-    save_sprite(sheet([wind_streak(0), wind_streak(1)], 32, 8), "climb_wind", FX, previews)
+    save_sprite(sheet([reindeer(0), reindeer(1), reindeer(2), reindeer(3)], 32, 32), "climb_reindeer", FX,
+                previews)
 
 
 # ---------------------------------------------------------------------------------------------- backgrounds
