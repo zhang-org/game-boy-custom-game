@@ -117,11 +117,21 @@ namespace sb
     int play_count(int game);                   // 0..15, relative to the other games
     int most_played_game();                     // the game with the highest counter (lowest id on a tie), or -1
 
-    // Erases everything the cartridge keeps for the player: the main save (records, ornaments, story flags,
-    // presents, outfits, settings, play counters) and the Sled Dash ghosts, then starts a new save as on a
-    // fresh cartridge (save_init()). For Settings > Reset progress. The caller then goes back to the intro.
-    // The dev ROM's own areas (dev settings, variants, snapshots) are left alone.
-    void save_reset_all();
+    // Settings > Reset story (decision 0064): puts the STORY back to a new cartridge's, and keeps every record. In one
+    // save write it clears these extra record slots: PROGRESS_EARNED and PROGRESS_STATE (every ornament earned and
+    // handed over, the intro and ending flags, presents 1-5 and the snowman outfits), HOWTO_FLAGS (each game's
+    // first-time controls pages show again), FISHING_KING (King of the Pond bait, catches, trophy), PRESENTS_MORE
+    // (presents 6-10), PINGPONG_MALONG (Ma Long announced / beaten / wins, the golden paddle), AIDEN_SNOWMAN, and
+    // story_extra_slot (slot 37, the Santa hat: decision 0058's SANTA_HAT, the whole slot whatever its bits mean).
+    // It keeps the best scores, every record slot, the win tallies, the play counters, music on/off, the last
+    // character and the Sled Dash ghost area. Earned tiers are only ever set by report_result() (never worked out
+    // from the kept records), so after a reset every ornament has to be won again by playing.
+    // The caller forgets the map's own memory and goes back to the title (world_map.cpp run_exit_action()).
+    void save_reset_story();
+
+    // A story slot claimed after slot 36 (the Santa hat, record_slot::SANTA_HAT in decision 0058) that
+    // save_reset_story() clears too. Story slots claimed later must be added to save_reset_story().
+    constexpr int story_extra_slot = 37;
 
     // The best record of a game as text for the map, intro and high score screens, e.g. "1234 by Adam"
     // (Ping Pong: "Hard 12 wins by Adam"). Empty if nobody has a record yet. `compact` drops the "by" and
@@ -165,11 +175,13 @@ namespace sb
     int last_character();
     void set_last_character(int character); // saved
 
-    // Writes the current data to SRAM (the setters above already call it).
+    // Writes the current data to SRAM (the setters above already call it). The write is done when it returns: nothing
+    // is buffered in the ROM (bn::sram copies straight into cartridge SRAM). Settings > Save & exit calls it once more
+    // anyway; an emulator then writes SRAM to its .sav / .srm file itself (decision 0064).
     void save_write();
 
     // The old Sled Dash ghost area of the cartridge SRAM (docs/decisions/0007-dev-sram-area.md). Unused since
-    // stage 3 (no ghost, decision 0023); save_reset_all() still erases it, so it stays blank for a future user.
+    // stage 3 (no ghost, decision 0023); save_reset_story() leaves it alone (an older save version still erases it).
     constexpr int sram_sled_ghosts_offset = 4096;
     constexpr int sram_sled_ghosts_size = 18688 - 4096;
 }

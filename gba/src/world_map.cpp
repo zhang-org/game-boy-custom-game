@@ -390,7 +390,7 @@ namespace sb
         int g_jog_way = 1;                          // ... and which way round he runs it (+1 / -1)
         int g_cat_turn = 0;                         // rotates what Lillian's cats do when you talk to them
 
-        // Everything the map remembers between visits, back to how it is at power-on (Settings > Reset progress).
+        // Everything the map remembers between visits, back to how it is at power-on (Settings > Reset story).
         void forget_map_state()
         {
             g_cell_x = -1;
@@ -419,9 +419,11 @@ namespace sb
             ORNAMENTS,          // the ornament screen, cursor on game `next_arg`
             HIGH_SCORES,        // Start > High scores (its text needs more sprites than the living town leaves)
             ENDING,             // the big ending (see start_ending()), or watching it again after the ending
-            TITLE,              // Start > Title screen: the title, character select, then the map again
-            RESET,              // Settings > Reset progress (confirmed twice): erase the save, then the title
-                                // and character select, and the map plays the intro as on a new cartridge
+            CREDITS,            // Settings > Credits: the ending's credits roll, then the map again (no progress)
+            TITLE,              // Settings > Title screen: the title, character select, then the map again
+            SAVE_EXIT,          // Settings > Save & exit: save, "Saved! You can switch off now", then the title
+            RESET,              // Settings > Reset story (confirmed twice): clear the story (records stay), then the
+                                // title and character select, and the map plays the intro as on a new cartridge
 #ifdef SB_DEV
             DEV,                // dev ROM: the dev menu (Start > Dev)
 #endif
@@ -430,8 +432,13 @@ namespace sb
         // The Start menu's items, in order (world_map_scene()); "Dev" only in the dev ROM, then "Close".
         enum start_menu_item
         {
-            START_MENU_ORNAMENTS, START_MENU_HIGH_SCORES, START_MENU_CHARACTER, START_MENU_TITLE, START_MENU_SETTINGS,
-            START_MENU_DEV
+            START_MENU_ORNAMENTS, START_MENU_HIGH_SCORES, START_MENU_CHARACTER, START_MENU_SETTINGS, START_MENU_DEV
+        };
+
+        // Start > Settings' items, in order (settings_menu(), decision 0064), then "Back".
+        enum settings_item
+        {
+            SETTINGS_CREDITS, SETTINGS_TITLE, SETTINGS_SAVE_EXIT, SETTINGS_RESET
         };
 
         // The earned (or, with `awarded`, the handed-over) tiers of every game, 2 bits per game.
@@ -461,6 +468,7 @@ namespace sb
         }
 
         void show_high_scores();
+        void show_saved_screen();
 
         // Runs what the map closed itself for. The map scene is gone at this point (backgrounds, sprites and
         // labels freed), so the next scene has all the memory.
@@ -517,14 +525,31 @@ namespace sb
                 SB_SCENE_END();
                 break;
 
+            case action::CREDITS:
+                // Only the credits roll of the ending (sb_ending.h): nothing is marked seen. The map comes back with
+                // the player on the same cell.
+                SB_SCENE_BEGIN("credits");
+                play_credits();
+                SB_SCENE_END();
+                break;
+
+            case action::SAVE_EXIT:
             case action::RESET:
             case action::TITLE:
-                if(next == action::RESET)
+                if(next == action::SAVE_EXIT)
                 {
-                    // Everything the cartridge keeps (sb_save.h: records, ornaments, story flags, presents,
-                    // outfits, settings, play counters, the Sled Dash ghosts), and what the map remembers.
-                    save_reset_all();
-                    set_player_character(last_character());
+                    // Everything is in SRAM already (every setter saves at once); write once more, then say so.
+                    save_write();
+                    SB_SCENE_BEGIN("saved");
+                    show_saved_screen();
+                    SB_SCENE_END();
+                    update();
+                }
+                else if(next == action::RESET)
+                {
+                    // The story only (sb_save.h save_reset_story(): records, play counters and settings stay), and
+                    // what the map remembers.
+                    save_reset_story();
                     forget_map_state();
                 }
 
@@ -1348,34 +1373,84 @@ namespace sb
             return bn::max(choice, 0);
         }
 
-        // Start > Settings. For now only "Reset progress", asked twice. True when the player said yes both times:
-        // the map then closes itself and run_exit_action(RESET) erases everything and goes back to the title.
-        bool settings_menu()
+        // Start > Settings (decision 0064): Credits, Title screen, Save & exit, Reset story (asked twice), Back.
+        // Returns what the map closes itself for (run_exit_action()), or NONE (Back, B, or "No" to the reset).
+        action settings_menu()
         {
             SB_DEV_ONLY(++g_dev_settings_opened;)
-            constexpr bn::string_view items[] = { "Reset progress", "Back" };
+            constexpr bn::string_view items[] = { "Credits", "Title screen", "Save & exit", "Reset story", "Back" };
+            int choice = menu(15, 1, items, 0, true);
 
-            if(menu(15, 1, items, 0, true) != 0)
+            if(choice == SETTINGS_CREDITS)
             {
-                return false;
+                return action::CREDITS;
             }
 
-            constexpr bn::string_view first[] = { "No, keep it", "Yes, erase it" };
-
-            if(ask("Reset progress?", "This erases ALL ornaments, high", "scores, presents and outfits!", first) != 1)
+            if(choice == SETTINGS_TITLE)
             {
-                return false;
+                return action::TITLE;
+            }
+
+            if(choice == SETTINGS_SAVE_EXIT)
+            {
+                return action::SAVE_EXIT;
+            }
+
+            if(choice != SETTINGS_RESET)
+            {
+                return action::NONE;
+            }
+
+            constexpr bn::string_view first[] = { "No, keep it", "Yes, play again" };
+
+            if(ask("Reset story?", "Play the story again?", "Your high scores stay.", first) != 1)
+            {
+                return action::NONE;
             }
 
             constexpr bn::string_view second[] = { "No!", "Yes, start over" };
 
-            if(ask("Are you really sure?", "It can't be undone: the game", "starts over like brand new.", second) != 1)
+            if(ask("Are you really sure?", "Ornaments, presents and the", "whole story start over.", second) != 1)
             {
-                return false;
+                return action::NONE;
             }
 
             SB_EV("settings reset confirmed");
-            return true;
+            return action::RESET;
+        }
+
+        // Settings > Save & exit, after the map has closed (run_exit_action()): the save is written, so say it's
+        // safe to switch off. A GBA game can't close the emulator: on the Miyoo, MENU (Onion's GameSwitcher) or
+        // holding POWER closes it, and that's when the emulator writes the .sav / .srm file (decision 0064).
+        // A or B goes on to the title screen.
+        void show_saved_screen()
+        {
+            bn::bg_palettes::set_transparent_color(bn::color(28, 30, 31));
+            panel(2, 4, 26, 12);
+            label l1, l2, l3, l4, l5, l6;
+            l1.set(0, -34, "Saved!", text_color::RED, align::CENTER);
+            l2.set(0, -18, "Your progress is safe.", text_color::DARK, align::CENTER);
+            l3.set(0, -2, "You can switch off now, or", text_color::DARK, align::CENTER);
+            l4.set(0, 10, "press MENU to go back", text_color::DARK, align::CENTER);
+            l5.set(0, 22, "to the Miyoo.", text_color::DARK, align::CENTER);
+            l6.set(0, 38, "A: title screen", text_color::DARK, align::CENTER);
+            fade_in(8);
+            sfx(bn::sound_items::sfx_select);
+
+            while(! bn::keypad::a_pressed() && ! bn::keypad::b_pressed())
+            {
+                update();
+            }
+
+            sfx(bn::sound_items::sfx_select);
+            fade_out(8);
+            l1.clear();
+            l2.clear();
+            l3.clear();
+            l4.clear();
+            l5.clear();
+            l6.clear();
+            panel_clear();
         }
 
 #ifdef SB_DEV
@@ -1544,7 +1619,7 @@ namespace sb
         //      cancels menus and leaves every game's intro and screen back to the map.
         namespace tour
         {
-            enum kind { GAME, HIGH_SCORES, ORNAMENTS, CHARACTER, TITLE, SETTINGS, DEVMENU, TREE, ICE };
+            enum kind { GAME, HIGH_SCORES, ORNAMENTS, CHARACTER, CREDITS, TITLE, SAVE_EXIT, SETTINGS, DEVMENU, TREE, ICE };
 
             struct step_def
             {
@@ -1565,7 +1640,9 @@ namespace sb
                 { HIGH_SCORES, 0, "high_scores", "tour_high_scores" },
                 { ORNAMENTS, 0, "start_ornaments", "tour_ornaments" },
                 { CHARACTER, 0, "character", "tour_character" },
+                { CREDITS, 0, "credits", "tour_credits" },
                 { TITLE, 0, "title", "tour_title" },
+                { SAVE_EXIT, 0, "save_exit", "tour_save_exit" },
                 { SETTINGS, 0, "settings", "tour_settings" },
                 { DEVMENU, 0, "devmenu", "tour_devmenu" },
                 { TREE, 0, "tree", "tour_tree" },
@@ -6030,8 +6107,8 @@ namespace sb
                     g.saw_scene = false;
                 };
 
-                // Screens from the Start menu (start_menu_item: Ornaments, High scores, Change character, Title
-                // screen, Settings, Dev, Close).
+                // Screens from the Start menu (start_menu_item: Ornaments, High scores, Change character, Settings,
+                // Dev, Close).
                 auto start_menu = [&](int item) {
                     new_queue();
                     push(KEY_START, 1);
@@ -6044,6 +6121,35 @@ namespace sb
                     }
 
                     push(KEY_A, 1);
+                };
+
+                // Start > Settings, then its item `item` (settings_item: Credits, Title screen, Save & exit, Reset
+                // story, Back).
+                auto settings_item = [&](int item) {
+                    start_menu(START_MENU_SETTINGS);
+                    push(0, 30);
+
+                    for(int i = 0; i < item; ++i)
+                    {
+                        push(KEY_DOWN, 1);
+                        push(0, 8);
+                    }
+
+                    push(KEY_A, 1);
+                };
+
+                // The title (START skips its photo, START again), then character select (A keeps the same player)
+                // and back to the map.
+                auto through_title = [&]() {
+                    push(0, 90);
+                    push(KEY_START, 1);
+                    push(0, 40);
+                    push(0, 1, "tour_title");
+                    push(0, 10);
+                    push(KEY_START, 1);
+                    push(0, 70);
+                    push(KEY_A, 1);
+                    push(0, 30);
                 };
 
                 // An in-map script: done when the queue has run (QUEUED above checks `counter` went up).
@@ -6085,9 +6191,16 @@ namespace sb
                     return;
 
                 case SETTINGS:
-                    // Settings > Reset progress, then "No, keep it" at the first question: nothing is erased.
+                    // Settings > Reset story, then "No, keep it" at the first question: nothing is reset. A shot of
+                    // the Settings menu itself first.
                     start_menu(START_MENU_SETTINGS);
                     push(0, 30);
+                    push(0, 1, "tour_settings_menu");
+                    for(int i = 0; i < SETTINGS_RESET; ++i)
+                    {
+                        push(KEY_DOWN, 1);
+                        push(0, 8);
+                    }
                     push(KEY_A, 1);
                     push(0, 30);
                     push(0, 1, s.shot);
@@ -6097,20 +6210,34 @@ namespace sb
                     start_queued(g_dev_settings_opened);
                     return;
 
-                case TITLE:
-                    // Start > Title screen: the title (START skips its photo, START again), then character
-                    // select (A keeps the same player) and back to the map.
-                    start_menu(START_MENU_TITLE);
+                case CREDITS:
+                    // Settings > Credits: the credits roll (two shots), B leaves early, back on the same cell.
+                    settings_item(SETTINGS_CREDITS);
+                    push(0, 240);
+                    push(0, 1, s.shot);
+                    push(0, 300);
+                    push(0, 1, "tour_credits_later");
+                    push(KEY_B, 1);
                     push(0, 90);
-                    push(KEY_START, 1);
-                    push(0, 40);
+                    start_away("credits");
+                    return;
+
+                case TITLE:
+                    // Settings > Title screen, then through the title and character select.
+                    settings_item(SETTINGS_TITLE);
+                    through_title();
+                    start_away("title");
+                    return;
+
+                case SAVE_EXIT:
+                    // Settings > Save & exit: the "Saved!" screen, A goes on to the title and character select.
+                    settings_item(SETTINGS_SAVE_EXIT);
+                    push(0, 60);
                     push(0, 1, s.shot);
                     push(0, 10);
-                    push(KEY_START, 1);
-                    push(0, 70);
                     push(KEY_A, 1);
-                    push(0, 30);
-                    start_away("title");
+                    through_title();
+                    start_away("saved");
                     return;
 
                 case ORNAMENTS:
@@ -6823,10 +6950,10 @@ namespace sb
                         // (The dev ROM's auto tour picks these by position: START_MENU_* below.)
 #ifdef SB_DEV
                         constexpr bn::string_view items[] = { "Ornaments", "High scores", "Change character",
-                                                              "Title screen", "Settings", "Dev", "Close" };
+                                                              "Settings", "Dev", "Close" };
 #else
                         constexpr bn::string_view items[] = { "Ornaments", "High scores", "Change character",
-                                                              "Title screen", "Settings", "Close" };
+                                                              "Settings", "Close" };
 #endif
                         int choice = menu(15, 1, items, 0, true);
                         update();       // (frees the menu's text tiles: Butano lets them go at the next frame)
@@ -6844,16 +6971,9 @@ namespace sb
                         {
                             next = action::CHANGE_CHARACTER;
                         }
-                        else if(choice == START_MENU_TITLE)
-                        {
-                            next = action::TITLE;
-                        }
                         else if(choice == START_MENU_SETTINGS)
                         {
-                            if(settings_menu())
-                            {
-                                next = action::RESET;
-                            }
+                            next = settings_menu();     // NONE: Back (the map carries on)
                         }
 #ifdef SB_DEV
                         else if(choice == START_MENU_DEV)
