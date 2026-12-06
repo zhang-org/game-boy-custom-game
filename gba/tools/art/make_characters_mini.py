@@ -90,10 +90,13 @@ def colours(entry):
         pal["scarf"], pal["scarf_s"] = p.coat_s, big.shade(coat, 0.55)
     if p.pattern is not None:            # a Christmas jumper: the neckline is the collar (team colour)
         pal["scarf"], pal["scarf_s"] = p.coat_s, big.shade(coat, 0.55)
-    if "santa" in extras:                # Cheng's hat is red
-        pal["extra"] = p.accent
-    if p.frames is not None and frame_role(extras) == "x":   # metal glasses in their own colour (Cherry, Ella)
+    if "santa" in extras:                # Cherry's hat is red (decision 0058; her accent is her green scarf)
+        pal["extra"] = p.hat
+    if p.frames is not None and frame_role(extras) == "x":   # metal glasses in their own colour (Ella)
         pal["extra"] = p.frames
+    if p.frames is not None and "santa" in extras:   # Cherry: the hat takes the extra colour, so her glasses use
+        pal["hair_l"] = p.frames                     # the hair light, which only her hair's shine used (that is
+                                                     # all under the hat now)
     return pal
 
 
@@ -295,19 +298,28 @@ HAIR = {
                  "....HHH.........",
                  "....HH.........."],
     },
-    "fringe": {   # Cheng: a full fringe down to the eyebrows
+    "fringe": {   # Cheng (v0.6.1): Bo's crown, the fringe split softly near the middle, tips to the eyebrows
         "down": ["................",
-                 ".....hhhhhh.....",
-                 "....hhLLhhhh....",
-                 "...hhLhhhhhhh...",
+                 "......hhhhh.....",
+                 "....hhhhhLLh....",
+                 "...hhhhhhhLhh...",
                  "...hhhhhhhhhh...",
-                 "...hHhhHhhHhh...",
-                 "...h........h...",
+                 "...hhhhH.Hhhh...",
+                 "...hHH....HHh...",
                  "...H........H..."],
+        "up": ["................",
+               "......hhhhh.....",
+               "....hhhhhLLh....",
+               "...hhhhhhhLhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "...hhhhhhhhhh...",
+               "....HHhHHhHH...."],
         "side": ["................",
-                 ".....hhhhhh.....",
-                 "....hhLLhhhhh...",
-                 "...hhLhhhhhhhh..",
+                 ".....hhhhh......",
+                 "....hhhhhLLh....",
+                 "...hhhhhhhhLh...",
                  "...hhhhhhhhhhh..",
                  "...hhhhhhhhHhH..",
                  "...hhhhhH.......",
@@ -546,7 +558,6 @@ HAIR["ponytail"] = {   # Ella: a ponytail swinging out behind
     "side": _overlay(HAIR["short"]["side"], ["..x.............", ".hhh............", "hhhH............",
                                              "hhH.............", "hH..............", "H..............."], 3),
 }
-HAIR["fringe"]["up"] = HAIR["short"]["up"]
 HAIR["straight"] = {   # Ella: sleek and straight, a middle part, worn down past the shoulders (shorter than Lillian's)
     "down": HAIR["longpart"]["down"][:11] + ["..HHH......HHH.."],
     "up": HAIR["longpart"]["up"][:11] + ["...HHHHHHHHHH..."],
@@ -583,21 +594,18 @@ HATS = {
                  "...xxxxxxxxxxxxx",
                  "...hhhhhhh......"],
     },
-    "santa": {   # Cheng: a floppy Santa hat
-        "down": ["............ww..",
-                 "..........xxww..",
-                 "........xxxx....",
-                 ".....xxxxxx.....",
+    "santa": {   # Cherry (decision 0058; it was Cheng's): a floppy Santa hat, sitting high so the brim (row 4)
+                 # stays above her glasses and her hair shows below it
+        "down": ["......xxxxxww...",
+                 ".....xxxxxxww...",
                  "....xxxxxxxx....",
-                 "...wwwwwwwwww...",
-                 "...hHhhhhhhHh..."],
-        "side": ["ww..............",
-                 "wwxx............",
-                 "..xxxx..........",
-                 "...xxxxxx.......",
-                 "...xxxxxxxx.....",
-                 "...wwwwwwwwww...",
-                 "...hhhhhhhhH...."],
+                 "...xxxxxxxxxx...",
+                 "...wwwwwwwwww..."],
+        "side": ["ww....xxxx......",
+                 "wwxxxxxxxxx.....",
+                 "...xxxxxxxxx....",
+                 "...xxxxxxxxxx...",
+                 "...wwwwwwwwww..."],
     },
     "earmuffs": {   # Ella: a band over the head and two fluffy muffs
         "down": ["................",
@@ -653,6 +661,21 @@ def frame_role(extras):
     return "L" if busy & set(extras) else "x"
 
 
+def tuck_hair(m, before, hat, dy):
+    """Hair under a Santa hat (v0.6.1, decision 0058), as make_characters.tuck_hair: hair only shows BELOW the brim
+    and no wider than the brim. Whatever the hair painted above the brim (outside the hat) or out past the brim's
+    sides goes back to what was there before the hair. `before` is m.px just before the hair."""
+    brim_y = len(hat) - 1 + dy
+    left, right = hat[-1].index("w"), hat[-1].rindex("w")
+    covered = {(x, y + dy) for y, row in enumerate(hat) for x, ch in enumerate(row) if ch != "."}
+    for y in range(m.h):
+        for x in range(m.w):
+            if m.px[y][x] == before[y][x]:
+                continue
+            if (y <= brim_y and (x, y) not in covered) or (y > brim_y and not left <= x <= right):
+                m.px[y][x] = before[y][x]
+
+
 def draw_head(m, entry, view, dy=0, eyes="open"):
     name, skin, hair, style, coat, pants, accent, extras = entry
     base = {"down": HEAD_DOWN, "up": HEAD_UP, "side": HEAD_SIDE}[view]
@@ -675,7 +698,11 @@ def draw_head(m, entry, view, dy=0, eyes="open"):
         m.set(6, 9 + dy, "o")
         m.set(9, 9 + dy, "o")
     hats = [e for e in extras if e in HATS]
+    santa = "santa" in hats or PLAYER_HAT_TAG in extras
+    before = [row[:] for row in m.px] if santa else None
     m.paint(HAIR[style][view], dy=dy)
+    if santa:
+        tuck_hair(m, before, HATS["santa"][view], dy)
     if any(e.startswith("frames:") for e in extras):
         # Thin metal frames: a little round lens round each eye (rim above, below and either side), the lenses
         # meeting at the bridge; the arm runs back to the ear over skin only.
@@ -722,6 +749,48 @@ def draw_head(m, entry, view, dy=0, eyes="open"):
                 m.set(11, 7 + dy, "o")
     for h in hats:
         m.paint(HATS[h][view], dy=dy)
+    if PLAYER_HAT_TAG in extras:
+        # The player's Santa hat (decision 0058): Cherry's hat, in the role hat_role() picks. In the hair light
+        # role, what's left of the hair's shine turns plain hair first (that role is red now).
+        role = hat_role(entry)
+        if role == "L":
+            for y in range(m.h):
+                for x in range(m.w):
+                    if m.get(x, y) == "L":
+                        m.set(x, y, "h")
+        m.paint([row.replace("x", role) for row in HATS["santa"][view]], dy=dy)
+
+
+# The player's Santa hat (decision 0058). A mini's hat copy, chr_<name>_hat_mini.bmp, is drawn from the person's line
+# plus this tag (not "santa": that would move their glasses and badge colours about, see colours()).
+PLAYER_HAT_TAG = "player_hat"
+
+
+def hat_role(entry):
+    """Which palette role paints the player's Santa hat on this person's mini: the extra colour when it's already
+    the hat's red (Billy's flannel, Cheng), otherwise the hair light, which the hat covers (the copy's palette then
+    has the red there: the mini layout keeps every other role, so Snowball's team scarves still work)."""
+    red = rgb(big.PLAYER_HAT)
+    extra = colours(entry)["extra"]
+    if max(abs(p - q) for p, q in zip(extra, red)) <= 16:
+        return "x"
+    if any(e.startswith("frames:") for e in entry[7]) and frame_role(entry[7]) == "L":
+        sys.exit(f"{entry[0]}: the hair light draws the glasses, so it can't be the Santa hat's red")
+    return "L"
+
+
+def hat_mini_entry(entry):
+    """The player's version of a CHARACTERS line for the minis (None for Cherry: she wears hers anyway)."""
+    if big.hat_entry(entry) is None:
+        return None
+    return entry[:7] + (list(entry[7]) + [PLAYER_HAT_TAG],)
+
+
+def hat_colours(entry):
+    pal = dict(colours(entry))
+    if hat_role(entry) == "L":
+        pal["hair_l"] = rgb(big.PLAYER_HAT)
+    return pal
 
 
 # ----------------------------------------------------------------------------- bodies
@@ -1106,6 +1175,17 @@ def main():
         save_indexed(os.path.join(OUT, fname + ".bmp"), frames, ROLES, pal)
         write_json(os.path.join(OUT, fname + ".json"), '{\n    "type": "sprite",\n    "height": 16\n}')
         sheets.append((entry, frames, pal))
+        he = hat_mini_entry(entry)
+        if he is not None:
+            hat_frames = []
+            for kind in FRAMES:
+                m = frame(he, kind)
+                check_frame(entry[0], kind, m)
+                hat_frames.append(to_roles(m))
+            save_indexed(os.path.join(OUT, fname + "_hat.bmp").replace("_mini_hat", "_hat_mini"), hat_frames, ROLES,
+                         hat_colours(entry))
+            write_json(os.path.join(OUT, f"chr_{entry[0].lower()}_hat_mini.json"),
+                       '{\n    "type": "sprite",\n    "height": 16\n}')
     arrows, rings = arrow_sheet(), ring_sheet()
     save_indexed(os.path.join(OUT, "chr_mini_arrow.bmp"), arrows, MARKER_ROLES, MARKER_COLOURS)
     write_json(os.path.join(OUT, "chr_mini_arrow.json"), '{\n    "type": "sprite",\n    "height": 16\n}')

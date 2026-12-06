@@ -7053,6 +7053,38 @@ namespace sb
                                     line = progress::malong_beaten() ? malong_done : malong_waiting;
                                 }
 
+                                // Cherry knits the player a Santa hat (decision 0058, hat team), one per character
+                                // (v0.6.1): the first talk as someone gives them one, each talk after takes theirs
+                                // off or puts it back on. Her usual line follows.
+                                if(n->character == chr::CHERRY)
+                                {
+                                    int me = player_character();
+                                    bool given = progress::santa_hat_given(me);
+                                    bool first_ever = progress::santa_hat_count() == 0;
+
+                                    if(! given)
+                                    {
+                                        message(who_line, first_ever ? "I knitted you a Santa hat," :
+                                                                       "I knitted one for you too,",
+                                                "just like mine. Try it on!");
+                                        progress::give_santa_hat(me);
+                                    }
+                                    else
+                                    {
+                                        progress::set_santa_hat_on(me, ! progress::santa_hat_on(me));
+                                    }
+
+                                    refresh_player_sprite();    // (player_item is the object it refreshes)
+                                    bn::sprite_palette_ptr player_palette = player.palette();
+                                    player_palette.set_colors(player_item.palette_item());   // in place: no new palette
+                                    player.set_tiles(player_item.tiles_item(), stand_frame(dir));
+                                    bool on = progress::santa_hat_on(me);
+                                    message(who_line, ! given ? "It suits you! Talk to me if" :
+                                                      on ? "Here's your hat back. Ho ho" : "Taking it off? I'll hold on",
+                                            ! given ? "you want to take it off." :
+                                                      on ? "ho! Now you look festive!" : "to it for you. Just ask!");
+                                }
+
                                 message(who_line, line[0], line[1]);
                                 n->sprite.set_tiles(character_sprite(n->character).tiles_item(), FRAME_DOWN);
                                 n->sprite.set_horizontal_flip(false);

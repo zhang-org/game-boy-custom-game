@@ -174,7 +174,7 @@ namespace sb
         g_bg.reset();
     }
 
-    void panel(int x, int y, int w, int h)
+    void panel(int x, int y, int w, int h, bool holly)
     {
         ui_init();
 
@@ -190,7 +190,7 @@ namespace sb
 
                 if(top)
                 {
-                    tile = left ? T_HOLLY : right ? T_TR : T_TOP;
+                    tile = left ? (holly ? T_HOLLY : T_TL) : right ? T_TR : T_TOP;
                 }
                 else if(bottom)
                 {

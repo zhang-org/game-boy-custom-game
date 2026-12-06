@@ -19,7 +19,8 @@ namespace sb
     void ui_init();
 
     // Draws a box in tile units (8x8 px; the screen is 30x20 tiles, (0, 0) is the top-left tile).
-    void panel(int tile_x, int tile_y, int tiles_w, int tiles_h);
+    // holly: the red holly-berry decoration in the top-left corner (the character select boxes go without it).
+    void panel(int tile_x, int tile_y, int tiles_w, int tiles_h, bool holly = true);
 
     // Removes every box.
     void panel_clear();

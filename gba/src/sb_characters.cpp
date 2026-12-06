@@ -14,6 +14,18 @@
 #include "bn_sprite_items_chr_cherry.h"
 #include "bn_sprite_items_chr_ella.h"
 #include "bn_sprite_items_chr_lillian.h"
+#include "bn_sprite_items_chr_adam_hat.h"
+#include "bn_sprite_items_chr_aiden_hat.h"
+#include "bn_sprite_items_chr_alyssa_hat.h"
+#include "bn_sprite_items_chr_billy_hat.h"
+#include "bn_sprite_items_chr_bo_hat.h"
+#include "bn_sprite_items_chr_charly_hat.h"
+#include "bn_sprite_items_chr_cheng_hat.h"
+#include "bn_sprite_items_chr_ella_hat.h"
+#include "bn_sprite_items_chr_lillian_hat.h"
+
+#include "sb_core.h"
+#include "sb_progress.h"
 
 namespace sb
 {
@@ -22,28 +34,74 @@ namespace sb
         struct character_entry
         {
             const bn::sprite_item& sprite;
+            const bn::sprite_item& hat;     // the same frames with the Santa hat Cherry knits for the player (decision
+                                            // 0058; chr_<name>_hat.bmp, make_characters.py). Cherry: her own sheet
             const char* name;
         };
 
-        // To add someone: draw graphics/characters/chr_<name>.bmp (+ .json), add a line here and
+        // To add someone: draw graphics/characters/chr_<name>.bmp (+ .json) and its hat copy, add a line here and
         // bump character_count in sb_characters.h.
         constexpr character_entry characters[character_count] = {
-            { bn::sprite_items::chr_adam, "Adam" },
-            { bn::sprite_items::chr_charly, "Charly" },
-            { bn::sprite_items::chr_billy, "Billy" },
-            { bn::sprite_items::chr_bo, "Bo" },
-            { bn::sprite_items::chr_cherry, "Cherry" },
-            { bn::sprite_items::chr_lillian, "Lillian" },
-            { bn::sprite_items::chr_cheng, "Cheng" },
-            { bn::sprite_items::chr_ella, "Ella" },
-            { bn::sprite_items::chr_aiden, "Aiden" },
-            { bn::sprite_items::chr_alyssa, "Alyssa" },
+            { bn::sprite_items::chr_adam, bn::sprite_items::chr_adam_hat, "Adam" },
+            { bn::sprite_items::chr_charly, bn::sprite_items::chr_charly_hat, "Charly" },
+            { bn::sprite_items::chr_billy, bn::sprite_items::chr_billy_hat, "Billy" },
+            { bn::sprite_items::chr_bo, bn::sprite_items::chr_bo_hat, "Bo" },
+            { bn::sprite_items::chr_cherry, bn::sprite_items::chr_cherry, "Cherry" },
+            { bn::sprite_items::chr_lillian, bn::sprite_items::chr_lillian_hat, "Lillian" },
+            { bn::sprite_items::chr_cheng, bn::sprite_items::chr_cheng_hat, "Cheng" },
+            { bn::sprite_items::chr_ella, bn::sprite_items::chr_ella_hat, "Ella" },
+            { bn::sprite_items::chr_aiden, bn::sprite_items::chr_aiden_hat, "Aiden" },
+            { bn::sprite_items::chr_alyssa, bn::sprite_items::chr_alyssa_hat, "Alyssa" },
         };
+
+        // A hat copy must have the same frames as the plain sheet (the games pick frames by number).
+        constexpr bool same_frames()
+        {
+            for(const character_entry& c : characters)
+            {
+                if(c.hat.tiles_item().graphics_count() != c.sprite.tiles_item().graphics_count() ||
+                   c.hat.shape_size() != c.sprite.shape_size())
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        static_assert(same_frames(), "a chr_<name>_hat sheet has different frames from chr_<name>");
+
+        // What character_sprite() gives for the player: one object, so code that keeps the reference (the town map)
+        // sees the hat go on or off (refresh_player_sprite()).
+        bn::sprite_item g_player_sprite = bn::sprite_items::chr_adam;
     }
 
     const bn::sprite_item& character_sprite(int character)
     {
+        if(character == player_character())
+        {
+            refresh_player_sprite();
+            return g_player_sprite;
+        }
+
         return characters[character].sprite;
+    }
+
+    const bn::sprite_item& character_sprite_as_saved(int character)
+    {
+        if(character == player_character())
+        {
+            return character_sprite(character);
+        }
+
+        const character_entry& c = characters[character];
+        return progress::santa_hat_on(character) ? c.hat : c.sprite;
+    }
+
+    void refresh_player_sprite()
+    {
+        const character_entry& c = characters[player_character()];
+        g_player_sprite = progress::santa_hat_on(player_character()) ? c.hat : c.sprite;
     }
 
     const char* character_name(int character)

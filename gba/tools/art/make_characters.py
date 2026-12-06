@@ -13,6 +13,12 @@ To change how someone looks, edit their line in CHARACTERS below and re-run:
     python3 tools/art/make_characters.py
 Or redraw graphics/characters/<name>.bmp by hand (it then stops being generated:
 remove that person from CHARACTERS so your drawing isn't overwritten).
+
+The player's Santa hat (decision 0058): every sheet also gets a copy with the Santa hat Cherry knitted for the
+player, chr_<name>_hat.bmp (the same frames, the same palette layout). sb::character_sprite() gives the player that
+sheet while the hat is on. Cherry has none: she wears hers anyway. The hat copy has to use the plain sheet's palette
+(no new sprite palette anywhere): the hat's colours go into the plain sheet's free slots, or, when it has none,
+replace the colours the hat hides (hair shine) at the same palette index.
 """
 import os
 import sys
@@ -63,6 +69,8 @@ HAIR = {  # (base, shade, light)
 #   "knit_scarf"      Cherry's handmade scarf: chunky, in the accent colour with white knitted stripes, both ends
 #                     hanging down the front (one down the back from behind), with fringe
 #   "runners:#rrggbb" bright running shoes in that colour with white soles (Cheng)
+# Added for round 9 (decision 0058):
+#   "hat:#rrggbb"     the hat in that colour instead of the accent colour (Cherry: a red Santa hat, a green scarf)
 # Extra frames after the 12 everyone has (only for these two; the map uses them, nothing else does):
 #   Cherry: 12-15 knitting (standing, needles and a ball of yarn; KNIT_KINDS)
 #   Cheng:  12-17 jogging (down, up and side, two strides each; RUN_KINDS)
@@ -83,16 +91,20 @@ CHARACTERS = [
     ("Bo",      "light",  "black",     "neat",     "#c05030", "#303038", "#505460", ["windbreaker", "puffer",
                                                                                      "boots:#808898"]),
     # Very dark brown, nearly black hair a little past the shoulders, layered and a bit messy, with wispy see-through
-    # curtain bangs parted in the middle (kept off the face); big, thin, squarish light grey glasses; a black wool coat, her
-    # handmade scarf (bold red with white knitted stripes, the ends hanging down), grey trousers.
-    ("Cherry",  "fair",   "nearblack", "curtain",  "#383848", "#787c88", "#e82838", ["frames:#c8c8d0", "wide_frames",
+    # curtain bangs parted in the middle (kept off the face); big, thin, squarish light grey glasses; a red Santa hat
+    # (she knits them, decision 0058); a black wool coat, her handmade scarf (festive green with white knitted
+    # stripes, the ends hanging down; it was red until decision 0058), grey trousers.
+    ("Cherry",  "fair",   "nearblack", "curtain",  "#383848", "#787c88", "#30b050", ["frames:#c8c8d0", "wide_frames",
                                                                                      "boots:#484850",
-                                                                                     "knit_scarf"]),
+                                                                                     "knit_scarf", "santa",
+                                                                                     "hat:#d83838"]),
     # Very long straight black hair with a middle part, a cream fleece zipped up, taupe trousers.
     ("Lillian", "warm",   "black",     "longpart", "#f0e8d8", "#806860", "#c8b8a0", ["windbreaker"]),
-    # Tall; short black hair with a full fringe under a red Santa hat, a black-and-white Christmas jumper (white
-    # zigzag band and snowflakes on black), light grey joggers, bright orange running shoes with white soles.
-    ("Cheng",   "fair",   "black",     "fringe",   "#303038", "#a8a8b0", "#d83838", ["santa", "sweater:#f8f8f8",
+    # Tall; thick short black hair like his brother Bo's, the fringe softly split near the middle (v0.6.1; no hat:
+    # his Santa hat went to Cherry in decision 0058), a
+    # black-and-white Christmas jumper (white zigzag band and snowflakes on black), light grey joggers, bright orange
+    # running shoes with white soles.
+    ("Cheng",   "fair",   "black",     "fringe",   "#303038", "#a8a8b0", "#d83838", ["sweater:#f8f8f8",
                                                                                      "runners:#f87818"]),
     # Straight black hair worn down past the shoulders (middle part, no fringe), thin rose-gold glasses, a green
     # Christmas jumper with a white zigzag band and snowflakes, taupe riding breeches and tall black riding boots.
@@ -310,20 +322,23 @@ HAIR_MASKS["undercut"] = {
                  "..HHH...........",
                  "...HH..........."]),
 }
-# A full, fluffy fringe down to the eyebrows (the ears show).
+# Cheng (v0.6.1, Adam: "more like Bo, a sort of middle part, not like Adam's"): thick black hair shaped like his
+# brother Bo's (the same rounded crown and shine on the right), but the fringe falls forward over the forehead and
+# splits softly just right of the middle, only in its last two rows: a narrow gap, the tips hanging to the eyebrows
+# on both sides. (Adam's "parted" opens from the crown and sweeps the fringe right back, showing the forehead.)
 HAIR_MASKS["fringe"] = {
-    "down": (6, ["....hhhhhhhh....",
-                 "...hhhLLhhhhh...",
-                 "..hhhLhhhhhhhh..",
+    "down": (6, [".....hhhhhh.....",
+                 "...hhhhhhLLhh...",
+                 "..hhhLhhhhLhhh..",
                  "..hhhhhhhhhhhh..",
                  "..hhhhhhhhhhhh..",
-                 "..hhhhhhhhhhhh..",
-                 "..hhH.hhH.hhHh..",
-                 "..h..........h..",
+                 "..hhhhhhhHhhhh..",
+                 "..hhhhhhH.Hhhh..",
+                 "..hhHHH....HHh..",
                  "..H..........H.."]),
-    "up": (6, ["....hhhhhhhh....",
-               "...hhhLLhhhhh...",
-               "..hhhLhhhhhhhh..",
+    "up": (6, [".....hhhhhh.....",
+               "...hhhhhhLLhh...",
+               "..hhhhhhhhLhhh..",
                "..hhhhhhhhhhhh..",
                "..hhhhhhhhhhhh..",
                "..hhhhhhhhhhhh..",
@@ -331,13 +346,13 @@ HAIR_MASKS["fringe"] = {
                "..hhhhhhhhhhhh..",
                "..HhhhhhhhhhhH..",
                "...HHhHHhHHhH..."]),
-    "side": (6, ["....hhhhhhh.....",
-                 "...hhLLhhhhhh...",
-                 "..hhLhhhhhhhhh..",
+    "side": (6, ["....hhhhhh......",
+                 "...hhhhhLLhh....",
+                 "..hhhhhhhhLhh...",
                  "..hhhhhhhhhhhh..",
-                 "..hhhhhhhhhhh...",
-                 "..hhhhhhhhhhh...",
-                 "..hhhhhhhhHhH...",
+                 "..hhhhhhhhhhhh..",
+                 "..hhhhhhhhhhHh..",
+                 "..hhhhhhhhH.H...",
                  "..hhhhhH........",
                  "..hhhhH.........",
                  "..hhhH..........",
@@ -682,6 +697,7 @@ class Pal:
         self.pants, self.pants_s = rgb(pants), shade(pants, 0.7)
         self.boots = rgb("#583828")
         self.accent, self.accent_s = rgb(accent), shade(accent)
+        self.hat, self.hat_s = self.accent, self.accent_s     # a hat is in the accent colour unless "hat:" says
         if self.accent == WHITE:
             self.accent_s = rgb("#c8d0e0")
         self.open_jacket = False
@@ -698,6 +714,8 @@ class Pal:
         if "boots" in opt:
             self.boots = rgb(opt["boots"])
         self.frames = rgb(opt["frames"]) if "frames" in opt else None
+        if "hat" in opt:
+            self.hat, self.hat_s = rgb(opt["hat"]), shade(opt["hat"])
         self.collar = rgb(opt["collar"]) if "collar" in opt else self.coat_s
         self.puffer = "puffer" in extras
         self.tall_boots = "tall_boots" in extras
@@ -1038,7 +1056,7 @@ def outline(c):
 
 def legends(p):
     hair = {"h": p.hair, "H": p.hair_s, "L": p.hair_l, "a": p.accent, "A": p.accent_s, "w": WHITE, "o": OUTLINE}
-    hat = {"a": p.accent, "A": p.accent_s, "w": WHITE, "o": OUTLINE}
+    hat = {"a": p.hat, "A": p.hat_s, "w": WHITE, "o": OUTLINE}
     return hair, hat
 
 
@@ -1140,6 +1158,23 @@ def grin_front(c, dy=0):
     c.rect(7, 18 + dy, 2, 1, OUTLINE)
 
 
+def tuck_hair(c, before, hat, dy):
+    """Hair under a Santa hat (v0.6.1, decision 0058): Adam's playtest found hair poking out above the hat and out
+    past its sides. Hair may only show BELOW the brim (fringe, the sides at the ears, long hair down the back), and
+    no wider than the brim's bottom row. Anything the hair mask painted outside that goes back to what was there
+    before the hair (skin, which the hat then covers, or nothing). `before` is the canvas just before the hair."""
+    y0, rows = hat
+    brim_y = y0 + len(rows) - 1 + dy
+    bottom = rows[-1]
+    left, right = bottom.index("w"), bottom.rindex("w")
+    covered = {(x, y0 + i + dy) for i, row in enumerate(rows) for x, ch in enumerate(row) if ch != "."}
+    for (x, y), old in before.items():
+        if c.get(x, y) == old:
+            continue
+        if (y <= brim_y and (x, y) not in covered) or (y > brim_y and not left <= x <= right):
+            c.set(x, y, old)
+
+
 def draw_head(c, p, view, style, extras, dy=0, mouth=False):
     hair_leg, hat_leg = legends(p)
     hats = [e for e in extras if e in HATS]
@@ -1155,7 +1190,10 @@ def draw_head(c, p, view, style, extras, dy=0, mouth=False):
     mask = HAIR_MASKS[style][view]
     if hats and hats[0] in ("beanie", "santa", "cap") and style == "spiky":
         mask = HAIR_MASKS["short"][view]
+    before = {(x, y): c.get(x, y) for y in range(c.h) for x in range(c.w)} if "santa" in hats else None
     apply_mask(c, mask, hair_leg, dy=dy)
+    if before is not None:
+        tuck_hair(c, before, HATS["santa"][view], dy)
     if p.frames is not None:
         wide = "wide_frames" in extras             # (Cherry)
         if view == "down":
@@ -1286,6 +1324,8 @@ def _frame(p, style, extras, kind):
                         c.rect(x, 28, 3, 1, p.soles)
             (torso_front if view == "down" else torso_back)(c, p, k - 1, arm_swing=step * 2)
             draw_head(c, p, view, style, extras, k - 1)
+    elif kind.startswith("knit"):
+        knitting(c, p, style, extras, int(kind[4:]))
     elif kind == "cheer":
         legs_front(c, p, 0, 0)
         torso_front(c, p, k, arms=False)
@@ -1297,16 +1337,17 @@ def _frame(p, style, extras, kind):
     return c
 
 
-YARN = rgb("#38b0f8")      # Cherry's new knitting (decision 0045): a bright sky blue, so it stands out from her red scarf,
-#                            black coat and grey trousers (her 15th colour)
+YARN = rgb("#d83838")      # Cherry's knitting: her Santa hat's red (decision 0058: she knits the Santa hats). It was a
+#                            bright sky blue (decision 0045) so it stood out from her red scarf; the scarf is green now,
+#                            so red stands out from it, her black coat and grey trousers, and costs no extra colour.
 
 
 def knitting(c, p, style, extras, f):
     """Cherry knitting on the map (living town, decision 0039; made clearer in decision 0045, Adam: "hard to
     understand"), facing the viewer. Her hands are up in front of her chest, a little apart, each holding a long white
     needle; the two cross in an X over the top of the work, the tips up past each other. Under them hangs the piece she's knitting,
-    in bright blue yarn (not her scarf's red, so it doesn't vanish into the scarf), with rows of stitches. A strand of
-    the blue yarn runs from it down to a big ball of it on the snow by her right foot. Frames 0-3: one needle dips
+    in red yarn (a Santa hat, like the one she wears; decision 0058), with rows of stitches. A strand of
+    the red yarn runs from it down to a big ball of it on the snow by her right foot. Frames 0-3: one needle dips
     and the other rises (a stitch goes from one to the other), the stitches move along, the strand twitches and the
     ball turns."""
     legs_front(c, p, 0, 0)
@@ -1365,6 +1406,44 @@ def sheet(entry):
     return s
 
 
+PLAYER_HAT = "#d83838"     # the Santa hat Cherry knits for the player: the same red as hers (decision 0058)
+
+
+def hat_entry(entry):
+    """The player's version of a CHARACTERS line, wearing Cherry's Santa hat; None for whoever wears one anyway."""
+    name, skin, hair, style, coat, pants, accent, extras = entry
+    if "santa" in extras:
+        return None
+    return (name, skin, hair, style, coat, pants, accent,
+            [e for e in extras if e not in HATS and not e.startswith("hat:")] + ["santa", "hat:" + PLAYER_HAT])
+
+
+def hat_palettes(plain, hat):
+    """Palettes for the plain sheet and its hat copy (lists of colours, index 1 up). A hat colour that is nearly one
+    the person already has becomes that one. Then: both together fit in 15 -> the SAME palette for both (Butano
+    shares it). Otherwise the hat copy takes the plain palette and puts its own new colours where the plain one has
+    colours the hat copy doesn't use (hidden under the hat), at the same index."""
+    base = plain.colors()
+    new = [c for c in hat.colors() if c not in base]
+    for c in new:
+        near = min(base, key=lambda b: max(abs(p - q) for p, q in zip(b, c)))
+        if max(abs(p - q) for p, q in zip(near, c)) <= 16:
+            hat.px = [near if v == c else v for v in hat.px]
+    new = [c for c in hat.colors() if c not in base]
+    if len(base) + len(new) <= 15:
+        return base + new, base + new
+    used = set(hat.colors())
+    room = 15 - len(base)                   # the plain palette's empty slots take the first new colours (in both)
+    base = base + new[:room]
+    hat_pal = list(base)
+    free = [i for i, c in enumerate(base) if c not in used]
+    if len(free) < len(new) - room:
+        sys.exit(f"hat copy: {len(new) - room} new colours but only {len(free)} hidden ones to replace")
+    for i, c in zip(free, new[room:]):
+        hat_pal[i] = c
+    return base, hat_pal
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     most = max(len(kinds(e[7])) for e in CHARACTERS)
@@ -1375,13 +1454,22 @@ def main():
         if n > 15:
             sys.exit(f"{entry[0]}: {n} colours, max 15")
         fname = f"chr_{entry[0].lower()}"
-        s.save_bmp(os.path.join(OUT, fname + ".bmp"), bpp=4)
-        write_json(os.path.join(OUT, fname + ".json"), '{\n    "type": "sprite",\n    "height": 32\n}')
+        json = '{\n    "type": "sprite",\n    "height": 32\n}'
+        he = hat_entry(entry)
+        if he is None:
+            s.save_bmp(os.path.join(OUT, fname + ".bmp"), bpp=4)
+        else:
+            h = sheet(he)
+            plain_pal, hat_pal = hat_palettes(s, h)
+            s.save_bmp(os.path.join(OUT, fname + ".bmp"), bpp=4, palette=plain_pal)
+            h.save_bmp(os.path.join(OUT, fname + "_hat.bmp"), bpp=4, palette=hat_pal)
+            write_json(os.path.join(OUT, fname + "_hat.json"), json)
+        write_json(os.path.join(OUT, fname + ".json"), json)
         for i in range(len(kinds(entry[7]))):
             preview.blit(s.crop(0, 32 * i, 16, 32) if hasattr(s, "crop") else _crop(s, i), i * 17, ci * 33)
     if len(sys.argv) > 1:
         save_png(sys.argv[1], preview, scale=4)
-    print(f"Wrote {len(CHARACTERS)} character sheets to {os.path.normpath(OUT)}")
+    print(f"Wrote {len(CHARACTERS)} character sheets (and the player's Santa hat copies) to {os.path.normpath(OUT)}")
 
 
 def _crop(s, i):
