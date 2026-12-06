@@ -231,13 +231,18 @@ BENCHES = ((11, 20), (19, 20))         # (by the plaza, either side of the south
 # at (27, 8), where the lane goes now; saves keep its outfit by index).
 SNOWMEN = ((3, 6), (6, 16), (17, 25), (29, 8))
 ROCKS = ((25, 10), (22, 19), (4, 27))
-# The pond puzzle (decision 0037, Adam: bring back the slide puzzle of PR #46): the present on the ice (PRESENT_SPOTS[1])
-# can only be reached by sliding round these boulders in the right order, at least ICE_MIN_SLIDES slides (check_ice()).
-# Today: in from the east shore (9, 24), slide left to the rock at (3, 24), down to the rock at (4, 26), left to the
-# west bank, and up over the present (4 slides). The present is in the pond's west bay, and the only shore cells next
-# to it, (2, 22) and (2, 26), can't be walked to: you only get there over the ice.
-ICE_ROCKS = ((4, 23), (3, 24), (8, 25), (4, 26))
-ICE_MIN_SLIDES, ICE_MAX_SLIDES = 3, 5
+# The pond puzzle (decision 0037, Adam: bring back the slide puzzle of PR #46; made harder in decision 0045, Adam: "way
+# too easy, you kind of just walk over there"): the present on the ice (PRESENT_SPOTS[1]) sits in the middle of the
+# pond between two boulders, (6, 24) above it and (6, 26) below, so only a slide along row 25 can pass it, and the
+# boulder at (8, 25) closes that row's east end. The only way in is from the west bank: you have to tour the pond.
+# Today, at least 7 slides from any shore cell: in from the east shore (9, 23), slide left along the top row to the
+# west bank (2, 23), up onto the little shore by the igloo (2, 22), right to the fishing hole (4, 22), down to (4, 26),
+# stopped by the rock on the shore below it, left onto the south-west bank (2, 26), up to the boulder at (2, 24), then right along row 25
+# over the present. The obvious slides from the east shore (left along rows 23 or 24, up from the south) only end on
+# the far bank or back on the shore. check_ice() enforces ICE_MIN_SLIDES-ICE_MAX_SLIDES and that the present has no
+# shore cell next to it.
+ICE_ROCKS = ((6, 24), (2, 24), (6, 26), (8, 25))
+ICE_MIN_SLIDES, ICE_MAX_SLIDES = 5, 8
 PRESENT_PILES = ((11, 6), (19, 6))
 # Where the family stands: (cell x, cell y, favourite person or None). Everyone stands by their own home: the
 # Chen house (Lillian, in her front yard by the door), the Peng house (Bo by the door, Cheng by the garage), the Qiu house (Cherry), the Wang house (Aiden, Ella, Alyssa) and
@@ -265,9 +270,9 @@ CAT_HOME_RADIUS = 2
 # wrapping and size, world_fx 16-25): walkable, off the paths, not on people's spots, spread over the whole town and
 # tucked into corners (behind a house, beside the Big Hill, in a clearing in the woods). One is on the ice and can
 # only be reached by sliding (check_ice(): at least ICE_MIN_SLIDES slides). The first 5 kept their stage 3 spots, so
-# old saves still match, except the one on the ice, which moved to the pond's west bay for the puzzle (decision 0037;
-# a save keeps it by index, found or not).
-PRESENT_SPOTS = ((2, 4), (2, 24), (30, 21), (28, 27), (21, 2),
+# old saves still match, except the one on the ice, which moved for the puzzle (decision 0037: the west bay; decision
+# 0045: the middle of the pond, between two boulders; a save keeps it by index, found or not).
+PRESENT_SPOTS = ((2, 4), (6, 25), (30, 21), (28, 27), (21, 2),
                  (2, 9), (23, 22), (29, 3), (24, 12), (5, 27))
 # Under the tree (it starts bare): where the presents found go, one slot per hidden present (world_present_spots
 # order), as the centres of 16x16 sprites in map pixels. They show the smaller pile frames (world_fx 37-46,
@@ -1108,8 +1113,9 @@ def paint_peng_house(c, cx, cy):
     white door). At the end of the Ping Pong path; it takes a bite out of the eastern woods. 6 x 3 cells since stage 4,
     the same size as the Zhang house (the Rec Hall got narrower to make room). The front door is over the line
     between cells cx + 1 and cx + 2, at the top of its 2-cell path (ROADS). Map polish 5 (decision 0031): the brick
-    part is 4 cells wide (it was 58 px), so the brick either side of the white entry is the same, a mirror image (26 px,
-    a window upstairs and downstairs 8 px from the entry); the garage is 2 cells."""
+    part is 4 cells wide (it was 58 px), so the brick either side of the entry is the same, a mirror image (a window
+    upstairs and downstairs 8 px from the middle); the garage is 2 cells. Decision 0045: the tall white entry strip is
+    gone (see the middle below); it doesn't have to match the photo exactly."""
     px, pw, base = cx * CELL, 6 * CELL, (cy + 3) * CELL
     OBJECTS.append((px, px + pw, base - 64, base))
     mx = px + 63                                        # (the line between the brick part and the garage)
@@ -1121,17 +1127,27 @@ def paint_peng_house(c, cx, cy):
         house_window(c, x, base - 20)                   # downstairs
         for i, w in enumerate((4, 8, 10)):              # brick arches over the downstairs windows
             c.hline(x + 4 - w // 2, x + 3 + w - w // 2, base - 23 + i, BRICK_D)
-    # the tall white entry, with a little gable on top, the arched window and the front door (over the path)
-    ex = (cx + 2) * CELL - 4
-    c.ascii(ex - 1, base - 58, ["....oo....", "...oSSo...", "..oSSSSo..", ".oSSSSSSo.", "oSSSSSSSSo"],
-            {"o": OUTL, "S": SNOW})
-    c.rect(ex - 1, base - 53, 10, 53, OUTL)
-    c.rect(ex, base - 53, 8, 52, SNOW)
-    c.ascii(ex, base - 47, ["..oooo..", ".oWWWWo.", "oWWdWWWo", "oWWdWWWo", "oddddddo", "oWWdWWWo",
-                            "oWWdWWWo", "oWWdWWWo", "oooooooo"], {"o": OUTL, "W": WIN, "d": WIN_D})
-    c.rect(ex, base - 16, 8, 15, OUTL)
-    c.rect(ex + 1, base - 15, 6, 14, BROWN)
-    c.ascii(ex + 2, base - 14, [".gg.", "g..g", "grrg", ".gg."], {"g": GREEN, "r": RED})
+    # The middle (decision 0045, Adam: the tall white strip up through the roof, with a window at its top, looked
+    # odd): a balanced brick front instead, three windows upstairs and a white porch round the front door. The middle
+    # window upstairs is a little arched one (the photo's arched window), lined up with the other two, and the porch
+    # is a flat white roof with snow on it, on two white columns, with a fanlight over the door. All of it stays inside the two tile
+    # columns over the door (VRAM: the house is on the top layer).
+    ex = (cx + 2) * CELL - 4                            # the door's left edge (px + 28); the middle is px + 24..39
+    c.ascii(ex - 1, base - 38, ["...oooo...", "..oSSSSo..", ".oSWWWWSo.", ".oSWWdWSo.", ".oSWWdWSo.",
+                                ".oSddddSo.", ".oSWWdWSo.", ".oSWWdWSo.", ".oSSSSSSo.", "oooooooooo"],
+            {"o": OUTL, "S": SNOW, "W": WIN, "d": WIN_D})
+    c.ascii(px + 24, base - 25, ["..oooooooooooo..", ".oSSSSSSSSSSSSo.", "oooooooooooooooo",   # the porch roof, with
+                                 "oddddddddddddddo", "oooooooooooooooo"], {"o": OUTL, "S": SNOW, "d": SNOW_S})  # snow
+    for x in (px + 24, px + 37):                        # the two columns
+        c.rect(x, base - 20, 3, 20, OUTL)
+        c.vline(x + 1, base - 20, base - 2, SNOW)
+    c.rect(px + 27, base - 20, 10, 3, SNOW)             # the fanlight over the door, under the porch roof
+    c.ascii(ex - 1, base - 20, ["...oooo...", ".ooWWWWoo.", "oWWWdWWWWo"], {"o": OUTL, "W": WIN, "d": WIN_D})
+    c.rect(ex - 1, base - 17, 10, 17, OUTL)
+    c.rect(ex, base - 16, 8, 15, BROWN)
+    c.vline(ex + 4, base - 16, base - 2, BROWN_L)
+    c.set(ex + 6, base - 8, GOLD)
+    c.ascii(ex + 2, base - 15, [".gg.", "g..g", "grrg", ".gg."], {"g": GREEN, "r": RED})
     # the garage on the right
     eave = gable(c, mx + 1, px + pw - 1, base - 48, CREAM, CREAM_D, SLATE, SLATE_D)
     siding(c, mx + 1, px + pw - 2, eave, base - 1, CREAM, CREAM_D)
@@ -1255,27 +1271,51 @@ def paint_rec_hall(c):
 
 
 def paint_paddle_sign(c, mid, cy):
-    """The Rec Hall's sign: a table tennis paddle standing up on the front wall, the round red blade (centre (mid - 0.5,
-    cy), a dark edge, a shine) over the gable and the wooden handle down to just above the door, with a white ball
-    beside the blade. On the ground layer with the rest of the hall's front (nobody stands in front of it)."""
-    RUBBER, RUBBER_D, RUBBER_L = rgb("#e83838"), rgb("#b02838"), rgb("#ff8c8c")
-    WOOD, WOOD_D = rgb("#c89058"), rgb("#8a5a3a")
-    RX, RY = 7.5, 8.0
-    for y in range(int(cy - RY) - 1, int(cy + RY) + 2):
-        for x in range(mid - 10, mid + 10):
-            u, v = x + 0.5 - mid, y + 0.5 - cy
-            d = (u / RX) ** 2 + (v / RY) ** 2
-            if d <= 1.0:
-                col = OUTL if d > 0.78 else RUBBER_L if (u < -2 and v < -2 and d > 0.25) else \
-                    RUBBER_D if u + v > 4.5 else RUBBER
-                c.set(x, y, col)
-    top = int(cy + RY) - 1                                 # the handle, from under the blade down to the door
-    for y in range(top, top + 12):
-        half = 2 if y < top + 9 else 3                    # the grip flares out at its end
-        for x in range(mid - half - 1, mid + half + 1):
-            edge = x in (mid - half - 1, mid + half) or y == top + 11
-            c.set(x, y, OUTL if edge else (WOOD_D if x >= mid + half - 1 or y % 3 == 0 else WOOD))
-    c.ascii(mid + 6, int(cy - RY) - 1, [".kkk.", "kwwwk", "kwwSk", ".kkk."], {"k": OUTL, "w": SNOW, "S": SNOW_S})
+    """The Rec Hall's sign (decision 0045, it replaces 0039's one paddle with a ball): two table tennis paddles crossed
+    in an X, the way a club hangs them, mounted on the front over the door. The left one has red rubber, the right
+    one black, each with the wooden blade's edge showing round the rubber; the blades are at the top, leaning out,
+    and the wooden handles cross below them, the red one's in front; a white ball sits in the gap between the blades.
+    Centred on (mid - 0.5, cy). On the ground layer with the rest of the hall's front (nobody stands in front of it)."""
+    import math
+    RED_R, RED_D, RED_L = rgb("#e83838"), rgb("#b02838"), rgb("#ff8c8c")
+    BLK_R, BLK_D, BLK_L = rgb("#303038"), rgb("#202028"), rgb("#707080")
+    WOOD, WOOD_D, WOOD_L = rgb("#c89058"), rgb("#8a5a3a"), rgb("#e0b078")
+    cx = mid - 0.5
+
+    def paddle(side, rubber, rubber_d, rubber_l):
+        bx, by = cx + 7.5 * side, cy - 4.0                  # the blade's centre
+        hx, hy = cx - 5.5 * side, cy + 11.0                 # the end of the handle
+        ax, ay = hx - bx, hy - by
+        n = math.hypot(ax, ay)
+        ax, ay = ax / n, ay / n                             # along the paddle, blade -> handle
+        for y in range(int(cy) - 14, int(cy) + 14):
+            for x in range(int(cx) - 16, int(cx) + 17):
+                px_, py_ = x + 0.5 - bx, y + 0.5 - by
+                along, across = px_ * ax + py_ * ay, px_ * -ay + py_ * ax
+                # the handle: from inside the blade to its end, 4 px wide (with its outline), the grip a bit wider
+                if 4.0 <= along <= n + 0.5:
+                    half = 1.6 if along < n - 5 else 2.1
+                    if abs(across) <= half + 1.0:
+                        edge = abs(across) > half or along > n - 0.5
+                        c.set(x, y, OUTL if edge else WOOD_D if across * side > 0.6 else WOOD)
+                # the blade: an oval a little longer along the paddle
+                d = (along / 7.2) ** 2 + (across / 6.6) ** 2
+                if d <= 1.0:
+                    if d > 0.80:
+                        col = OUTL
+                    elif d > 0.62:
+                        col = WOOD_L if across * side < 0 and along < 0 else WOOD
+                    elif across * side < -1.0 and along < -1.0 and d > 0.18:
+                        col = rubber_l if d < 0.42 else rubber
+                    elif across * side > 1.5 and d > 0.25:
+                        col = rubber_d
+                    else:
+                        col = rubber
+                    c.set(x, y, col)
+
+    paddle(+1, BLK_R, BLK_D, BLK_L)                     # the black one first (its handle goes behind the red one's)
+    paddle(-1, RED_R, RED_D, RED_L)
+    c.ascii(int(cx) - 2, int(cy) - 13, [".kkk.", "kwwwk", "kwwSk", ".kkk."], {"k": OUTL, "w": SPARK, "S": SNOW_S})
 
 
 def paint_stable(c):
@@ -1707,33 +1747,22 @@ ICE_SOLUTION = None
 
 
 def check_ice(g):
-    """Checks the pond puzzle (decision 0037):
-    - you can get off the ice from every ice cell;
+    """Checks the pond puzzle (decisions 0037 and 0045):
+    - nobody can get stuck: from every ice cell, and from every cell you can reach at all (the little shore pockets
+      you only get to over the ice too), there's a way back to the shore you can walk to from the start;
     - every present can be reached from the start;
-    - the present on the ice can't be reached by walking: every way to it takes at least ICE_MIN_SLIDES slides (a
-      slide = a move that starts on, ends on or passes over the ice) and the best way at most ICE_MAX_SLIDES.
+    - the present on the ice can't be reached by walking, has no shore cell next to it, and every way to it takes at
+      least ICE_MIN_SLIDES slides (a slide = a move that starts on, ends on or passes over the ice), from any shore
+      cell, and the best way at most ICE_MAX_SLIDES.
     Returns the fewest slides needed to reach it."""
     import heapq
     from collections import deque
     ice = [(x, y) for y in range(N) for x in range(N) if g[y][x] == "~"]
-    for (x, y) in ice:
-        seen, q, ok = {(x, y)}, deque([(x, y)]), False
-        while q and not ok:
-            cx, cy = q.popleft()
-            for dx, dy in DIRS:
-                end = slide(g, cx, cy, dx, dy)
-                if end and end not in seen:
-                    if g[end[1]][end[0]] != "~":
-                        ok = True
-                    seen.add(end)
-                    q.append(end)
-        assert ok, f"stuck on the ice at {(x, y)}"
     start = next((x, y) for y in range(N) for x in range(N) if g[y][x] == "P")
     on_ice = [p for p in PRESENT_SPOTS if g[p[1]][p[0]] == "~"]
     assert len(on_ice) == 1, "exactly one present spot must be on the ice"
     present = on_ice[0]
-    # Walking only (never onto the ice): the present must be out of reach, and no single slide from the shore you can
-    # walk to may pass over it.
+    # Walking only (never onto the ice): the present must be out of reach.
     walk, q = {start}, deque([start])
     while q:
         cx, cy = q.popleft()
@@ -1743,6 +1772,35 @@ def check_ice(g):
                 walk.add((nx, ny))
                 q.append((nx, ny))
     assert present not in walk, f"the present on the ice {present} can be walked to"
+    for dx, dy in DIRS:
+        assert g[present[1] + dy][present[0] + dx] in "~o", \
+            f"the present on the ice {present} has shore next to it at {(present[0] + dx, present[1] + dy)}: too easy"
+    # Nobody gets stuck: every cell any moves can reach from the start, and every ice cell, must have a way back to
+    # the shore you can walk to (decision 0045: the old check only asked for any shore, and a shore pocket reached
+    # over the ice could have been a dead end).
+    def ends(c):
+        return [e for e in (slide(g, c[0], c[1], dx, dy) for dx, dy in DIRS) if e]
+    reach, q = set(walk), deque(walk)
+    for c in ice:
+        if c not in reach:
+            reach.add(c)
+            q.append(c)
+    while q:
+        c = q.popleft()
+        for e in ends(c):
+            if e not in reach:
+                reach.add(e)
+                q.append(e)
+    home = set(walk)
+    grew = True
+    while grew:
+        grew = False
+        for c in reach - home:
+            if any(e in home for e in ends(c)):
+                home.add(c)
+                grew = True
+    stuck = sorted(reach - home)
+    assert not stuck, f"stuck: no way back to the shore from {stuck}"
     # Fewest slides (Dijkstra: walking is free, a move touching the ice costs 1), to every cell passed.
     dist, came = {start: 0}, {start: None}
     passed = {}                     # cell -> (slides, the move that passed it)
@@ -1943,8 +2001,8 @@ def write_layout_header(g, depth, presents_behind, spots):
         "    // Hidden presents (world_fx 16 + i, each its own colour and size): walkable cells off the paths (one is on the ice).",
         f"    constexpr int world_present_count = {len(PRESENT_SPOTS)};",
         f"    constexpr world_cell world_present_spots[world_present_count] = {{ {cells(PRESENT_SPOTS)} }};",
-        "    // The pond puzzle's quickest solution (make_world.py check_ice(), decision 0037), for the dev ROM's tour and",
-        "    // SCENARIO=ice: the shore cell to start from and the slides in order ('L', 'R', 'U', 'D').",
+        "    // The pond puzzle's quickest solution (make_world.py check_ice(), decisions 0037 and 0045), for the dev ROM's",
+        "    // tour and SCENARIO=ice: the shore cell to start from and the moves in order ('L', 'R', 'U', 'D').",
         f"    constexpr world_cell world_ice_start = {{ {ICE_SOLUTION[0][0]}, {ICE_SOLUTION[0][1]} }};",
         f"    constexpr const char* world_ice_moves = \"{ICE_SOLUTION[1]}\";",
         "    // Benches and snowmen (blocked 'B' cells; stand next to one and face it).",

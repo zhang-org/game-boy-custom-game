@@ -129,7 +129,9 @@ namespace sb
         // --- the living town (decision 0039): people and animals who move about on their own.
         constexpr int CHERRY_KNIT_FRAME = FRAME_COUNT;  // chr_cherry 12-15: knitting (make_characters.py KNIT_KINDS)
         constexpr int CHENG_RUN_FRAME = FRAME_COUNT;    // chr_cheng 12-17: jogging down, up, side, 2 strides each
-        constexpr int JOG_SPEED = 3;                    // pixels per frame (walking is 2, running 4)
+        constexpr int JOG_SPEED = 1;                    // pixels per frame: slower than you walk (2; running is 4),
+                                                        // decision 0045 (it was 3, which Adam found far too fast)
+        constexpr int JOG_STRIDE_FRAMES = 8;            // frames per jogging stride picture (2 strides a cell)
         constexpr int JOG_PATIENCE = 40;                // frames Cheng waits for you to get out of his way, then turns
         constexpr int CAT_FRAMES = 6;                   // world_cats: per cat, these poses (make_world_sprites.py)
         constexpr int CAT_SIT = 0, CAT_WALK = 1, CAT_GROOM = 3, CAT_SLEEP = 4, CAT_PURR = 5;
@@ -1382,7 +1384,7 @@ namespace sb
             else if(s == scenario::ICE && present >= 0)
             {
                 // On the shore where the pond puzzle starts (make_world.py check_ice(), decision 0037), facing the
-                // first slide: world_ice_moves in order ("LDLU") pick up the present on the ice.
+                // first slide: world_ice_moves in order (today "LURDLUR", decision 0045) pick up the present on the ice.
                 x = world_ice_start.x;
                 y = world_ice_start.y;
                 char first = world_ice_moves[0];
@@ -2184,7 +2186,8 @@ namespace sb
                     bn::fixed y = n.sprite.y() + (jog.dir == DIR_UP ? -speed : jog.dir == DIR_DOWN ? speed : 0);
                     n.sprite.set_position(x, y);
                     sort_sprite(n.sprite, is_behind_something(x, y));
-                    n.sprite.set_tiles(item.tiles_item(), CHENG_RUN_FRAME + view * 2 + (jog.anim++ / 5) % 2);
+                    n.sprite.set_tiles(item.tiles_item(),
+                                       CHENG_RUN_FRAME + view * 2 + (jog.anim++ / JOG_STRIDE_FRAMES) % 2);
                     n.sprite.set_horizontal_flip(jog.dir == DIR_LEFT);
 
                     if(jog.move_left == 0)

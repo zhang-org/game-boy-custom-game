@@ -1265,35 +1265,48 @@ def _frame(p, style, extras, kind):
     return c
 
 
+YARN = rgb("#38b0f8")      # Cherry's new knitting (decision 0045): a bright sky blue, so it stands out from her red scarf,
+#                            black coat and grey trousers (her 15th colour)
+
+
 def knitting(c, p, style, extras, f):
-    """Cherry knitting on the map (living town, decision 0039), facing the viewer: her hands together in front of her
-    with two white needles crossing over the work, a little piece of knitting hanging from them in her scarf's red with
-    a white stripe, and the yarn running down to a ball of it by her feet. Frames 0-3 click the needles (0 and 2
-    crossed, 1 and 3 apart, one hand up, then the other) and roll the ball a little."""
+    """Cherry knitting on the map (living town, decision 0039; made clearer in decision 0045, Adam: "hard to
+    understand"), facing the viewer. Her hands are up in front of her chest, a little apart, each holding a long white
+    needle; the two cross in an X over the top of the work, the tips up past each other. Under them hangs the piece she's knitting,
+    in bright blue yarn (not her scarf's red, so it doesn't vanish into the scarf), with rows of stitches. A strand of
+    the blue yarn runs from it down to a big ball of it on the snow by her right foot. Frames 0-3: one needle dips
+    and the other rises (a stitch goes from one to the other), the stitches move along, the strand twitches and the
+    ball turns."""
     legs_front(c, p, 0, 0)
     torso_front(c, p, 0, arms=False)
     draw_head(c, p, "down", style, extras, 0)
-    lift = [(0, 0), (1, 0), (0, 0), (0, 1)][f]  # (which hand is up a pixel)
-    c.rect(3, 20, 1, 4, p.arm)                   # the arms bent in to the front
-    c.rect(12, 20, 1, 4, p.arm_s)
-    c.rect(4, 23 - lift[0], 2, 1, p.arm)
-    c.rect(10, 23 - lift[1], 2, 1, p.arm_s)
-    c.rect(6, 24, 4, 3, p.accent)                # the knitting
-    c.rect(6, 25, 4, 1, WHITE)                   # ... its stripe
-    c.rect(6, 26, 4, 1, p.accent_s)
-    c.set(6 + f, 26, p.accent)                   # (the stitches move along)
-    for (hx, hy), (tx, ty) in (((6, 23 - lift[0]), (9, 21 - lift[0] - f % 2)),
-                               ((9, 23 - lift[1]), (6, 21 - lift[1] - f % 2))):
-        n = max(abs(tx - hx), abs(ty - hy))
-        for i in range(n + 1):
-            c.set(round(hx + (tx - hx) * i / n), round(hy + (ty - hy) * i / n), WHITE)
-    c.set(6, 23 - lift[0], p.skin)               # the hands, over the needles' ends
-    c.set(9, 23 - lift[1], p.skin)
-    c.set(10, 27, p.accent_s)                    # the yarn, down to the ball by her feet
-    c.rect(11, 28, 3, 3, p.accent)               # the ball of yarn
-    c.set(12 + (f // 2), 28, WHITE)
-    c.set(11 + (f // 2), 29, p.accent_s)
-    c.rect(11, 30, 3, 1, p.accent_s)
+    lift = [(1, 0), (0, 0), (0, 1), (0, 0)][f]  # (which hand is up a pixel)
+    ly, ry = 23 - lift[0], 23 - lift[1]          # the hands' rows
+    c.rect(3, 19, 1, 5, p.arm)                   # the arms bent in to the front
+    c.rect(12, 19, 1, 5, p.arm_s)
+    c.rect(4, ly, 1, 2, p.arm)                   # (the forearms)
+    c.rect(11, ry, 1, 2, p.arm_s)
+    c.rect(5, 20, 6, 4, p.coat)                  # (her scarf's ends go behind her arms: the needles show on the coat)
+    # the knitting between the hands: 6 px wide, hanging 4 rows from the needles, with a row of stitches moving along
+    c.rect(5, 24, 6, 4, YARN)
+    for x in range(5, 11):
+        if (x + f) % 2:
+            c.set(x, 26, p.coat)
+    c.set(5 + (f * 2) % 6, 24, WHITE)            # the stitch being made, moving along
+    # the needles: from each hand up and in, crossing over the top of the knitting in an X, the tips past each other
+    for (hx, hy, tx, ty) in ((5, ly, 9, ly - 4), (10, ry, 6, ry - 4)):
+        for i in range(5):
+            c.set(round(hx + (tx - hx) * i / 4), round(hy + (ty - hy) * i / 4), WHITE)
+    c.set(5, ly, p.skin)                         # the hands, over the needles' ends
+    c.set(10, ry, p.skin)
+    # the strand of yarn, from the knitting down to the ball
+    for (x, y) in ((10, 27), (11, 28 - f % 2), (12, 28)):
+        c.set(x, y, YARN)
+    # the ball of yarn on the snow by her right foot (5 x 4), turning
+    c.ascii(11, 27, ["..YYY", ".YYYY", "YYYYY", ".YYY."], {"Y": YARN})
+    for (x, y) in ((12, 28), (13, 29), (14, 30))[f % 3:f % 3 + 1] + ((13 + f % 2, 28),):
+        c.set(x, y, p.coat)                      # (wound strands, moving as it turns)
+    c.set(12 + (f // 2), 28 + f % 2, WHITE)      # (a shine)
 
 
 KINDS = ["down", "down_a", "down_b", "up", "up_a", "up_b", "side", "side_a", "side_b", "sit", "side_sit", "cheer"]
