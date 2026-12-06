@@ -100,12 +100,13 @@ def build_layout():
         fill(x0, y0, x1, y1, ":")
 
     # Places (footprints are drawn by the painters below; their doormat is the cell under the door).
-    fill(3, 3, 7, 5, "B")          # Reindeer Roost barn (door in the middle cell, x=5)
-    fill(8, 4, 10, 4, "B")         # reindeer yard + sleigh (the reindeer are sprites, see world_map.cpp);
-    g[5][10] = "B"                 #   only the sleigh's runners reach row 5, so you can walk in front of it
-    g[6][5] = "1"
-    fill(12, 3, 18, 5, "B")        # Toy Workshop (door x=15)
-    g[6][15] = "4"
+    fill(*REINDEER_YARD, "B")      # Reindeer Roost (Jingle Flap): the hay shelter, the sleigh and the two reindeer (sprites,
+    g[6][5] = "1"                  #   see world_map.cpp); the doormat is right below the sleigh
+    tx, ty, tw, th = STAR_TOWER    # the Star Tower (Star Climb), door in its middle cell
+    fill(tx, ty, tx + tw - 1, ty + th - 1, "B")
+    g[ty + th][tx + tw // 2] = "4"
+    qx, qy, qw, qh = QIU_HOUSE     # the Qiu family's house (it was the Toy Workshop until round 8)
+    fill(qx, qy, qx + qw - 1, qy + qh - 1, "B")
     for y in range(2, 7):          # Big Hill: the cells the drawn hill covers (40% or more)
         for x in range(22, 29):
             if hill_cover(x, y) >= 0.4:
@@ -165,8 +166,8 @@ def build_layout():
 #     like the others, centred on the door, and the cells on both sides must be free (check_paths()).
 # Either way every path looks the same width (PATH_WIDTH) and you can always walk two abreast.
 ROADS = (
-    (3, 7, 28, 8),      # the northern lane: Roost (5,6), Workshop (15,6) and the Big Hill (25,7). Living town (decision
-                        # 0039): it ends flush with the Roost's left wall and the Big Hill's right foot, the way the
+    (3, 7, 28, 8),      # the northern lane: Roost (5,6), Star Tower (10,6) and the Big Hill (25,7). Living town (decision
+                        # 0039): it ends flush with the Roost's left side and the Big Hill's right foot, the way the
                         # southern lane ends under the Chen house's left wall and the Snow Fort's right tower
     (15, 9, 15, 11),    # north road into the plaza (lined up with the tree)
     (3, 17, 12, 18),    # west road: past the Stable's door (9,16) ...
@@ -179,14 +180,21 @@ ROADS = (
     (10, 26, 27, 27),   # the southern lane: Chen house, Zhang house, Snow Fort gate (26,26)
 )
 PATH_WIDTH = 36                 # how wide every path looks, in pixels (a little over 2 cells)
-# The family houses with no game inside (x, y, width, height in cells, painter). The Toy Workshop is the Qiu
-# family's home too; the Stable stands at the front right of the Wang family's house. The Chen
+# The family houses with no game inside (x, y, width, height in cells, painter). The Qiu family's house is
+# QIU_HOUSE (painted by paint_qiu_house(); until round 8 it was also the Toy Workshop); the Stable stands at the front right of the Wang family's house. The Chen
 # house is the reference size (stage 3: Adam asked for every house to be about the same scale, the Wang house a
 # little bigger). Stage 4: the Zhang house is 6 cells wide (its garage was too small next to the rest of the house) and
 # so is the Peng house (the Ping Pong hall got narrower to make room, with a 2-cell walkway between them). The Chen and
 # Zhang houses stand one row up from the southern lane, so each has a front yard (row 25) where Lillian stands by her
 # door, like the Peng and Wang houses' yards.
 FAMILY_HOUSES = ((10, 22, 4, 3, "chen"), (17, 22, 6, 3, "zhang"), (25, 12, 6, 3, "peng"), (2, 10, 6, 3, "wang"))
+# The family houses' front doors (town map round 8, decision 0047): face one from the cell below it and press A, and a
+# message says whose house it is ("The Peng family's house."). Each is (door cell x, y, family name): the cell of the
+# house's bottom row the door is drawn on (the Peng door is over the line between two cells: both). The family names
+# are the ones decision 0011 already gives these houses; never add a new one (the repo is public). The cells either
+# side of a door count too (check_family_doors()), so Lillian standing right in front of the Chen door doesn't hide it.
+FAMILY_DOORS = ((12, 24, "Chen"), (18, 24, "Zhang"), (26, 14, "Peng"), (27, 14, "Peng"), (4, 12, "Wang"),
+                (17, 5, "Qiu"))
 # The Rec Hall, the Ping Pong hall (x0, y0, x1, y1 of its cells; paint_rec_hall()). Map polish 5 (decision 0031): 3
 # cells wide (it was 4, 19-22) so the way up the plaza's east side (cells 18-19) is 2 cells wide past Charly, and 5
 # deep (rows 10-14; it was 3) instead: a long hall with its gable end and door facing the plaza, the door in the
@@ -211,25 +219,36 @@ IGLOO_FISHER_SPOT = (5, 21)
 # has been caught it hangs on the igloo, right over its doorway (paint_igloo(): the doorway's middle is 9 px right of
 # the igloo's, its top 17 px above the igloo's base). Its centre in map pixels.
 TROPHY = (IGLOO[0] * CELL + IGLOO[2] * CELL // 2 + 9, (IGLOO[1] + IGLOO[3]) * CELL - 26)
-# The woods come right up behind the Roost and the Workshop (and fill the nook behind the sleigh), so there
-# is no strip of snow back there that looks walkable but can't be reached.
-BACK_PINES = tuple((x, 2) for x in range(4, 19) if x != 11) + ((8, 3), (9, 3), (10, 3), (11, 3), (11, 4), (11, 5))
+# The north row, left to right (town map round 8, decision 0047): the Reindeer Roost (Jingle Flap) is no longer a
+# cabin, just its yard (x0, y0, x1, y1 of its blocked cells): a little hay shelter in the left cell (HAY_CELLS), then
+# Santa's sleigh over the doormat (5, 6), then the two reindeer (sprites; REINDEER are their centres in map pixels).
+# Then the Star Tower (Star Climb, x, y, w, h in cells; its door is the middle cell, its doormat right below), and the
+# Qiu family's house (it was the Toy Workshop, Star Climb's old entrance; it moved two cells right to make room).
+REINDEER_YARD = (3, 4, 7, 5)
+HAY_CELLS = ((3, 4), (3, 5))
+REINDEER = ((95, 70), (107, 83))
+STAR_TOWER = (9, 3, 3, 3)
+QIU_HOUSE = (14, 3, 7, 3)
+# The woods come right up behind the Roost's yard, the Star Tower and the Qiu house, and fill the gaps either side of
+# the tower, so there is no strip of snow back there that looks walkable but can't be reached.
+BACK_PINES = (tuple((x, 2) for x in range(4, 21)) + tuple((x, 3) for x in range(3, 8)) +
+              ((8, 3), (8, 4), (8, 5)) + tuple((x, y) for x in (12, 13) for y in (3, 4, 5)))
 # (Draw order, depth_audit.py: no walkable cell may have a pine right above it and another right below it. You'd
 # stand in front of the top one's trunk and behind the bottom one's crown, and one sprite can't be both.)
 # (Stage 4: the pine on the Snow Fort's right side, (29, 22), is gone, so you can walk down that side and out.)
-PINES = BACK_PINES + ((2, 2), (3, 2), (2, 3), (11, 2), (29, 9), (2, 28), (3, 28), (7, 28),
+PINES = BACK_PINES + ((2, 2), (3, 2), (2, 3), (29, 9), (2, 28), (3, 28), (7, 28),
          (8, 28), (9, 28), (29, 28))
 FOREST_GAPS = ((30, 20), (30, 21))      # a little clearing in the eastern forest (a hidden present spot)
 # Forest cells turned into blocked snow: the pine at (30, 15) hid the Peng garage's bottom right corner.
 FOREST_CLEARED = ((30, 15),)
 # Lamps stand in pairs (stage 4: they looked randomly placed), never on a path or beside a 1-cell one (check_paths()):
-# the plaza's north entrance, and either side of the Toy Workshop's, the Rec Hall's and the Stable's doors.
-LAMPS = ((13, 9), (17, 9), (14, 6), (16, 6), (20, 15), (22, 15), (8, 16), (10, 16))
+# the plaza's north entrance, and either side of the Qiu house's, the Rec Hall's and the Stable's doors.
+LAMPS = ((13, 9), (17, 9), (16, 6), (18, 6), (20, 15), (22, 15), (8, 16), (10, 16))
 BENCHES = ((11, 20), (19, 20))         # (by the plaza, either side of the south road, clear of the Chen and Zhang roofs)
 # Snowmen decorate a yard: the Roost's, the Wang house's, the Zhang house's (beside the front door, clear of the
 # garage door), and the snow at the foot of the Big Hill, just past the end of the northern lane (living town: it stood
 # at (27, 8), where the lane goes now; saves keep its outfit by index).
-SNOWMEN = ((3, 6), (6, 16), (17, 25), (29, 8))
+SNOWMEN = ((11, 6), (6, 16), (17, 25), (29, 8))
 ROCKS = ((25, 10), (22, 19), (4, 27))
 # The pond puzzle (decision 0037, Adam: bring back the slide puzzle of PR #46; made harder in decision 0045, Adam: "way
 # too easy, you kind of just walk over there"): the present on the ice (PRESENT_SPOTS[1]) sits in the middle of the
@@ -243,7 +262,7 @@ ROCKS = ((25, 10), (22, 19), (4, 27))
 # shore cell next to it.
 ICE_ROCKS = ((6, 24), (2, 24), (6, 26), (8, 25))
 ICE_MIN_SLIDES, ICE_MAX_SLIDES = 5, 8
-PRESENT_PILES = ((11, 6), (19, 6))
+PRESENT_PILES = ((13, 6), (20, 6))
 # Where the family stands: (cell x, cell y, favourite person or None). Everyone stands by their own home: the
 # Chen house (Lillian, in her front yard by the door), the Peng house (Bo by the door, Cheng by the garage), the Qiu house (Cherry), the Wang house (Aiden, Ella, Alyssa) and
 # Billy at his igloo by the pond, fishing. Adam and Charly have their own spots by the tree (GUIDE_SPOTS). The first
@@ -251,7 +270,7 @@ PRESENT_PILES = ((11, 6), (19, 6))
 # tip: when the player is the person who stands there, the nearest other person (their housemate) steps in, so
 # those lines are always spoken (world_map.cpp assign_people()). The lines are npc_lines in world_map.cpp, in the
 # same order.
-NPC_SPOTS = ((12, 25, "Lillian"), (29, 16, "Cheng"), (28, 15, "Bo"), (13, 6, "Cherry"), (2, 14, "Aiden"),
+NPC_SPOTS = ((12, 25, "Lillian"), (29, 16, "Cheng"), (28, 15, "Bo"), (15, 6, "Cherry"), (2, 14, "Aiden"),
              (6, 13, "Ella"), (7, 13, "Alyssa"), IGLOO_FISHER_SPOT + ("Billy",))
 # Adam (left) and Charly (right) stand at the tree's bottom corners, facing south: in front of the tree, out of the
 # walkway round the plaza.
@@ -287,7 +306,7 @@ TREE_PRESENT_SLOTS = ((228, 260), (239, 260), (250, 260), (260, 260), (268, 260)
                       (231, 264), (241, 264), (250, 264), (259, 264), (267, 264))
 # The dev ROM's camera tour (SCENARIO=looks): where the player stands for each screenshot ("SHOT look_<name>"), so
 # the camera shows every house, the tree and the guides, the igloo and every path. Walkable, nobody's spot.
-LOOK_SPOTS = (("roost", 7, 8), ("north_lane", 15, 8), ("wang", 5, 13), ("west_road", 6, 18), ("igloo", 6, 19),
+LOOK_SPOTS = (("roost", 7, 8), ("star_tower", 10, 8), ("north_lane", 15, 8), ("wang", 5, 13), ("west_road", 6, 18), ("igloo", 6, 19),
               ("pond", 9, 23), ("tree_guides", 11, 14), ("chen", 14, 24), ("zhang", 23, 24), ("south_lane", 19, 26),
               ("fort", 27, 27), ("rec_hall", 21, 16), ("peng", 24, 15), ("east_road", 24, 18), ("big_hill", 26, 9))
 # The same camera tour round the tree, for checking the pile of presents under it against the guides and the player
@@ -882,11 +901,51 @@ def paint_lights(c, px, py, w):
         c.set(px + i + 2, py + 2, cols[(i // 4) % 4])
 
 
-def paint_roost(top, base):
-    paint_house(top, 3, 3, WOOD, WOOD_D, wall=rgb("#c89060"), wall_d=WOOD_D, w=5, h=3)
-    # Santa's sleigh, facing right, full of presents. The two reindeer (sprites, see world_map.cpp:
-    # REINDEER_A/B) stand in front of it on its right, and the harness lines below join them up.
-    px, py = 8 * CELL + 1, 4 * CELL + 6
+HAY, HAY_D = rgb("#d8c080"), rgb("#b09870")     # the hay (the Stable's loft is the same yellow)
+
+
+def hay_bale(c, x, y, w, h):
+    """A bale of hay, w x h px from (x, y): straw-yellow with darker stalks and two twine bands."""
+    c.rect(x, y, w, h, OUTL)
+    for yy in range(y + 1, y + h - 1):
+        for xx in range(x + 1, x + w - 1):
+            c.set(xx, yy, HAY_D if (xx * 3 + yy * 5) % 7 == 0 or yy == y + h - 2 else HAY)
+    for xx in (x + w // 3, x + w - 1 - w // 3):
+        c.vline(xx, y + 1, y + h - 2, BROWN)
+
+
+def paint_roost(base):
+    """The Reindeer Roost (Jingle Flap). Town map round 8 (decision 0047): no cabin any more, just the reindeer's yard
+    (REINDEER_YARD): a little open hay shelter on the left (two posts, a snowy roof, plank back wall, two bales), then
+    Santa's sleigh over the doormat (5, 6), then the two reindeer (sprites, world_map.cpp) harnessed to it. All on the
+    ground layer: nobody can stand behind it (the woods are right behind) and it stays under everyone in front."""
+    x0, y0, x1, y1 = REINDEER_YARD
+    # the hay shelter, 18 px wide, in the yard's left cell
+    sx, sbase = x0 * CELL - 1, (y1 + 1) * CELL - 1
+    sy = sbase - 25
+    c = base
+    c.rect(sx + 1, sy + 7, 16, 18, OUTL)
+    c.rect(sx + 2, sy + 8, 14, 16, WOOD_D)                # the back wall's planks
+    for x in range(sx + 5, sx + 15, 4):
+        c.vline(x, sy + 8, sbase - 2, BROWN)
+    for x in (sx + 2, sx + 14):                           # the posts
+        c.rect(x, sy + 7, 2, sbase - sy - 7, WOOD)
+    c.rect(sx, sy + 3, 18, 5, OUTL)                       # the roof: a plank edge under a cap of snow
+    c.hline(sx + 1, sx + 16, sy + 4, WOOD_L)
+    c.hline(sx + 1, sx + 16, sy + 5, WOOD)
+    c.hline(sx + 1, sx + 16, sy + 6, WOOD_D)
+    c.rect(sx + 1, sy, 16, 4, SNOW)
+    c.hline(sx + 2, sx + 15, sy - 1, OUTL)
+    c.set(sx, sy + 1, OUTL); c.set(sx, sy + 2, OUTL); c.set(sx + 17, sy + 1, OUTL); c.set(sx + 17, sy + 2, OUTL)
+    c.hline(sx + 1, sx + 16, sy + 3, SNOW_S)
+    for x in range(sx + 3, sx + 16, 5):                   # (drips of snow off the edge)
+        c.set(x, sy + 8, SNOW)
+    hay_bale(c, sx + 3, sbase - 8, 12, 8)                 # two bales, the small one on top
+    hay_bale(c, sx + 5, sbase - 13, 8, 6)
+    c.hline(sx + 1, sx + 16, sbase, SNOW_S)
+    # Santa's sleigh, facing right, full of presents, over the doormat. The two reindeer (sprites, REINDEER) stand in
+    # front of it on its right, and the harness lines below join them up.
+    px, py = 4 * CELL + 3, 4 * CELL + 11
     base.ascii(px, py, [
         "......................",
         "..rG.bb...............",
@@ -903,15 +962,80 @@ def paint_roost(top, base):
         ".oooooooooooooooooooo.",
     ], {"o": OUTL, "R": RED, "D": RED_D, "Y": GOLD, "G": GREEN, "g": GREEN_D, "r": RED_L, "b": BLUE})
     # harness: gold lines from the front of the sleigh to the two reindeer
-    for (x0, y0, x1, y1) in ((px + 20, py + 6, 166, 68), (px + 20, py + 7, 179, 82)):
+    for (x0, y0), (rx, ry) in zip(((px + 20, py + 6), (px + 20, py + 7)), REINDEER):
+        x1, y1 = rx + 5, ry
         steps = max(abs(x1 - x0), abs(y1 - y0))
         for i in range(steps + 1):
             base.set(x0 + (x1 - x0) * i // steps, y0 + (y1 - y0) * i // steps, GOLD)
 
 
+def paint_star_tower(c):
+    """The Star Tower (Star Climb; town map round 8, decision 0047, between the Reindeer Roost and the Qiu house). A
+    tall, narrow tower like the climb itself: a stone foot, cream boards with blue bands, two round windows one above
+    the other, an arched door, Christmas lights under the eaves, a pointed night-blue roof with snow down its sunny
+    side and little gold stars, and a big gold star on the top. A ladder leans on its right side, and a spring (the
+    climb's bounce) waits by the door. The door is the middle of STAR_TOWER's middle cell, over the doormat."""
+    tx, ty, tw, th = STAR_TOWER
+    px, pw, base = tx * CELL, tw * CELL, (ty + th) * CELL
+    mid = px + pw // 2                                    # the middle: columns mid - 1 | mid
+    bx0, bx1 = mid - 16, mid + 15                         # the walls' outline columns (32 px wide)
+    eave = base - 56
+    tip = 13
+    OBJECTS.append((px, px + pw, 0, base))
+    # the walls: boards, a stone foot, blue bands
+    siding(c, bx0 + 1, bx1 - 1, eave, base - 1, CREAM, CREAM_D)
+    brick_wall(c, bx0 + 1, bx1, base - 9, base - 1, STONE_L, STONE, STONE_D)
+    for y in (eave + 8, base - 32):                       # (on the tile grid)
+        c.hline(bx0 + 1, bx1 - 1, y, BLUE)
+        c.hline(bx0 + 1, bx1 - 1, y + 1, BLUE_D)
+    walls_outline(c, bx0, bx1, eave, base)
+    paint_lights(c, bx0 + 2, eave, bx1 - bx0 - 2)
+    for wy in (eave + 10, eave + 26):                     # round windows, warm light (the same tiles twice)
+        c.ascii(mid - 4, wy, ["..oooo..", ".oSSSSo.", "oSYYwYSo", "oSYYYYSo", "oSdYYdSo", "oSYYYYSo", ".oSSSSo.",
+                              "..oooo.."], {"o": OUTL, "S": SNOW, "Y": WIN, "d": WIN_D, "w": SPARK})
+    # the arched door, with a little star over it
+    c.ascii(mid - 5, base - 17, ["...oooo...", ".ooBBBBoo.", "oBBBBBBBBo"] + ["oBBBBbBBBo"] * 13 + ["oooooooooo"],
+            {"o": OUTL, "B": BLUE_D, "b": OUTL})
+    c.set(mid + 2, base - 9, GOLD)
+    c.ascii(mid - 2, base - 15, [".Y.", "YYY", ".Y."], {"Y": GOLD})
+    # the roof: a tall cone, the left slope in the light, snow down its edge and along the eaves, gold stars on it
+    for y in range(tip, eave + 4):
+        hw = 1 + (y - tip) * 19 // (eave + 3 - tip)
+        for x in range(mid - hw, mid + hw):
+            c.set(x, y, BLUE if x < mid else BLUE_D)
+        c.set(mid - hw - 1, y, OUTL)
+        c.set(mid + hw, y, OUTL)
+        c.set(mid - hw, y, SNOW)
+        if hw > 3:
+            c.set(mid - hw + 1, y, SNOW_S)
+    for (sx, sy) in ((mid - 6, eave - 13), (mid + 4, eave - 21), (mid + 6, eave - 5)):
+        c.set(sx, sy, GOLD)
+    hw = 20
+    c.rect(mid - hw, eave + 1, 2 * hw, 3, SNOW)           # snow along the eaves, with drips
+    c.hline(mid - hw - 1, mid + hw, eave + 4, OUTL)
+    for x in range(mid - hw + 2, mid + hw - 1, 5):
+        c.set(x, eave + 5, SNOW)
+    # the big star on top
+    c.ascii(mid - 6, tip - 11, [".....o.....", "....oYo....", "....oYo....", ".oooYYYooo.", "oYYYYwYYYYo",
+                                ".oYYYYYYYo.", "..oYYYYYo..", "..oYYoYYo..", ".oYYo.oYYo.", ".ooo...ooo."],
+            {"o": OUTL, "Y": GOLD, "w": SPARK})
+    c.vline(mid - 1, tip - 1, tip, OUTL)
+    # the ladder up the right side, to the eaves
+    for x in (bx1 + 2, bx1 + 6):
+        c.vline(x - 1, eave + 2, base - 1, OUTL)
+        c.vline(x, eave + 2, base - 1, WOOD)
+    for y in range(eave + 6, base - 1, 4):               # (every 4 px, lined up with the map: the same tiles)
+        c.hline(bx1 + 2, bx1 + 5, y, WOOD_L)
+        c.hline(bx1 + 2, bx1 + 5, y + 1, WOOD_D)
+    # the spring by the door
+    c.ascii(bx0 - 8, base - 11, [".ooooooo", "oRRRRRRo", ".ooooooo", "oKKKKKKo", ".kkkkkk.", "oKKKKKKo",
+                                 ".kkkkkk.", "oKKKKKKo", ".kkkkkk.", "oooooooo", "........"],
+            {"o": OUTL, "R": RED, "K": ROCK, "k": ROCK_D})
+
+
 # ----------------------------------------------------------------------------- family houses
 # Five families have a house in town: the Chen family by the pond (Billy's igloo is on its shore), the Zhang family
-# next door, the Peng family past the Rec Hall (at the end of the Ping Pong path), the Qiu family at the Toy Workshop
+# next door, the Peng family past the Rec Hall (at the end of the Ping Pong path), the Qiu family on the northern lane (until round 8 their house was also the Toy Workshop)
 # and the Wang family next to the Stable (the Stable stands at the front right of their house). Each house is drawn
 # after a photo of the real one (colours, materials, roof, garage, porch, windows, and which side the garage is on); no
 # street addresses or house numbers anywhere in the repo or the game. There are no signs (stage 4, decision 0026).
@@ -1188,12 +1312,14 @@ def paint_wang_house(c, cx, cy):
         house_window(c, x, base - 20)
 
 
-def paint_workshop(c):
-    """The Toy Workshop (Star Climb, was Gift Tower) is the Qiu family's home (photo: a one-storey ranch of beige siding with a grey
-    shingle roof; on the left a front gable over the two-car garage, whose door has a row of little windows, then
-    an arched entry of dark stacked stone, then the long low part of the house with a white trellis). The present
-    in the garage's gable and the lights say it's the Toy Workshop; its door is the arch. 7 x 3 cells."""
-    px, pw, base = 12 * CELL, 7 * CELL, 6 * CELL
+def paint_qiu_house(c):
+    """The Qiu family's house (photo: a one-storey ranch of beige siding with a grey shingle roof; on the left a front
+    gable over the two-car garage, whose door has a row of little windows, then an arched entry of dark stacked stone,
+    then the long low part of the house with a white trellis). Until round 8 it was also the Toy Workshop, Star
+    Climb's entrance; now Star Climb has the Star Tower next door (decision 0047) and this is just the Qiu home, with
+    a wreath in the garage's gable where the workshop's present was. Its door is the arch. QIU_HOUSE, 7 x 3 cells."""
+    qx, qy, qw, qh = QIU_HOUSE
+    px, pw, base = qx * CELL, qw * CELL, (qy + qh) * CELL
     OBJECTS.append((px, px + pw, base - 58, base))
     # the long low part on the right
     roof_rows(c, px + 40, px + pw - 2, base - 41, 15, SLATE, SLATE_D)
@@ -1207,22 +1333,18 @@ def paint_workshop(c):
     c.rect(sx0 - 1, base - 37, sx1 - sx0 + 3, 37, OUTL)
     c.hline(sx0, sx1, base - 37, SNOW)
     brick_wall(c, sx0, sx1 + 1, base - 36, base - 1, STONE, STONE_L, STONE_D)      # stacked stone
-    ax = 15 * CELL + 2                                  # the arch, centred on the door
+    ax = (qx + 3) * CELL + 2                            # the arch, centred on the door
     c.ascii(ax - 2, base - 21, ["...oooooo...", ".ooKKKKKKoo.", "oKKKKKKKKKKo", "oKKSSSSSSKKo",
                                  "oKKSSSSSSKKo", "oKKSSSSSSKKo"] + ["oKKSSSkSSKKo"] * 14 + ["oooooooooooo"],
             {"o": OUTL, "K": BLUE_D, "S": SNOW, "k": SNOW_S})
     c.ascii(ax + 2, base - 17, [".gg.", "g..g", "grrg", ".gg."], {"g": GREEN, "r": RED})
-    # the garage's front gable on the left, with the present in it
+    # the garage's front gable on the left, with a wreath in it
     eave = gable(c, px, px + 47, base - 59, TAN, TAN_D, SLATE, SLATE_D)
     siding(c, px + 1, px + 46, eave, base - 1, TAN, TAN_D)
     walls_outline(c, px, px + 47, eave, base)
-    gx = px + 18
-    c.rect(gx, base - 49, 12, 10, OUTL)
-    c.rect(gx + 1, base - 48, 10, 8, GREEN)
-    c.vline(gx + 5, base - 48, base - 41, GOLD)
-    c.vline(gx + 6, base - 48, base - 41, GOLD)
-    c.hline(gx + 1, gx + 10, base - 45, GOLD)
-    c.ascii(gx + 3, base - 51, ["o..o", ".oo."], {"o": GOLD})
+    c.ascii(px + 18, base - 51, ["...oooooo...", "..oGgGGgGo..", ".oGgooooGGo.", ".oGo....oGo.", ".oGo....ogo.",
+                                 ".ogo....oGo.", ".oGGoooogGo.", "..oGGrrGGo..", "...ooRRoo...", "....oRRo....",
+                                 "....o..o...."], {"o": OUTL, "G": GREEN, "g": GREEN_D, "r": RED, "R": RED_D})
     garage_door(c, px + 5, base - 23, 38, 23, TAN_L, TAN_D)
     for x in range(px + 10, px + 42, 8):
         c.rect(x, base - 21, 4, 2, BLUE_D)
@@ -1645,9 +1767,13 @@ def paint(g):
         for x in range(N):
             if g[y][x] == "T":
                 paint_tree(top, x, y)
-    paint_roost(top, c)
-    paint_workshop(top)
+    paint_roost(c)
     top.ground, to_ground = c, top.to_ground
+    # The Star Tower's foot (round 8, decision 0047: its bottom 16 px; nobody stands beside it, and people in front
+    # of it are drawn over the ground anyway). It splits the tower's tiles between the layers so both fit their blocks.
+    to_ground[len(OBJECTS)] = (STAR_TOWER[1] + STAR_TOWER[3]) * CELL - 16
+    paint_star_tower(top)
+    paint_qiu_house(top)
     to_ground[len(OBJECTS)] = 13 * CELL         # the Stable's walls (rows 13-15) ...
     paint_stable(top)
     to_ground[len(OBJECTS)] = REC_HALL[1] * CELL    # ... and the Rec Hall below its back edge (no one stands where it
@@ -1881,6 +2007,18 @@ def check_jog_route(g):
     return len(route)
 
 
+def check_family_doors(g):
+    """Every family door (FAMILY_DOORS) is a cell of a house (blocked) with somewhere to stand right below it or below
+    the wall beside it, and is no game's door. Only the surnames decision 0011 gives the houses."""
+    for x, y, family in FAMILY_DOORS:
+        assert family in ("Chen", "Zhang", "Peng", "Qiu", "Wang"), family
+        assert g[y][x] == "B", f"family door {(x, y)} is {g[y][x]!r}"
+        assert g[y + 1][x] not in "1234567", f"family door {(x, y)} is over a game's doormat"
+        assert any(g[y][xx] == "B" and walkable(g[y + 1][xx]) and g[y + 1][xx] != "N" for xx in (x - 1, x, x + 1)), \
+            f"nowhere to stand in front of the {family} door {(x, y)}"
+    return len({f for _x, _y, f in FAMILY_DOORS})
+
+
 def check_paths(g):
     """Adam's rule (stage 3): every path is at least 2 cells wide. A 2-cell-thick path must be all walkable; a 1-cell
     one (to a door, or lined up with the tree) must have walkable cells on both sides too, so nothing (a lamp, a
@@ -1995,6 +2133,18 @@ def write_layout_header(g, depth, presents_behind, spots):
         f"    constexpr world_cell world_tree_look_spots[world_tree_look_spot_count] = {{ {cells([(x, y) for _n, x, y in TREE_LOOK_SPOTS])} }};",
         "    constexpr const char* world_tree_look_names[world_tree_look_spot_count] = { " +
         ", ".join(chr(34) + n + chr(34) for n, _x, _y in TREE_LOOK_SPOTS) + " };",
+        "    // The Reindeer Roost's yard (blocked cells x0, y0, x1, y1): press A facing it to pet a reindeer, or facing the",
+        "    // hay shelter's cells (world_hay_cells) for a word about the hay. The two reindeer sprites' centres (round 8).",
+        "    struct world_rect { int x0, y0, x1, y1; };",
+        f"    constexpr world_rect world_reindeer_yard = {{ {REINDEER_YARD[0]}, {REINDEER_YARD[1]}, {REINDEER_YARD[2]}, {REINDEER_YARD[3]} }};",
+        f"    constexpr world_cell world_hay_cells[{len(HAY_CELLS)}] = {{ {cells(HAY_CELLS)} }};",
+        f"    constexpr world_point world_reindeer[2] = {{ {cells(REINDEER)} }};",
+        "    // The family houses' front doors (decision 0047): face one (or the house's wall right beside it) from below and",
+        "    // press A: \"The <family> family's house.\". The cell the door is drawn on, and the family name (decision 0011).",
+        "    struct world_family_door { int x, y; const char* family; };",
+        f"    constexpr int world_family_door_count = {len(FAMILY_DOORS)};",
+        "    constexpr world_family_door world_family_doors[world_family_door_count] = { " +
+        ", ".join(f"{{ {x}, {y}, {chr(34) + f + chr(34)} }}" for x, y, f in FAMILY_DOORS) + " };",
         "    // The horse in the paddock (a sprite): its centre, a little higher than the bottom of its 'H' cells.",
         f"    constexpr world_point world_horse = {{ {HORSE[0]}, {HORSE[1]} }};",
         "",
@@ -2044,6 +2194,7 @@ def main():
     g = build_layout()
     slides = check_ice(g)
     print(f"paths: all {check_paths(g)} are at least 2 cells wide, nothing pinches them")
+    print(f"family doors: {check_family_doors(g)} houses, each with a door you can walk up to")
     print(f"jog route: {check_jog_route(g)} cells round the Rec Hall, walkable, and Cheng never cuts anyone off")
     print(f"pond: every ice cell can get back to the shore; the present on the ice can't be walked to and takes "
           f"{slides} slides (at least {ICE_MIN_SLIDES}): from {ICE_SOLUTION[0]}, {' '.join(ICE_SOLUTION[1])}")

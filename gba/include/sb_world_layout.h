@@ -11,11 +11,11 @@ namespace sb
     constexpr const char* world_layout[world_rows] = {
         "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
         "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
-        "TTTTTTTTTTTTTTTTTTT....BBBBB..TT",
-        "TTTBBBBBTTTTBBBBBBB....BBBBB..TT",
-        "TT.BBBBBBBBTBBBBBBB....BBBBB..TT",
-        "TT.BBBBB..BTBBBBBBB...BBBBBBB.TT",
-        "TT.B.1.....B.NB4B..B..BBBBBBB.TT",
+        "TTTTTTTTTTTTTTTTTTTTT..BBBBB..TT",
+        "TTTTTTTTTBBBTTBBBBBBB..BBBBB..TT",
+        "TT.BBBBBTBBBTTBBBBBBB..BBBBB..TT",
+        "TT.BBBBBTBBBTTBBBBBBB.BBBBBBB.TT",
+        "TT...1....4B.B.NB.B.B.BBBBBBB.TT",
         "TT.::::::::::::::::::::::3:::.TT",
         "TT.::::::::::::::::::::::::::BTT",
         "TT......####.B.:.B...........TTT",
@@ -51,7 +51,7 @@ namespace sb
         { 12, 25, "Lillian" },
         { 29, 16, "Cheng" },
         { 28, 15, "Bo" },
-        { 13, 6, "Cherry" },
+        { 15, 6, "Cherry" },
         { 2, 14, "Aiden" },
         { 6, 13, "Ella" },
         { 7, 13, "Alyssa" },
@@ -63,14 +63,12 @@ namespace sb
     struct world_object { short x0, x1, top, base; };
     constexpr int world_object_count = 89;
     constexpr world_object world_objects[world_object_count] = {
-        { 305, 319, 8, 32 },
-        { 321, 335, 8, 32 },
         { 337, 351, 8, 32 },
         { 353, 367, 8, 32 },
         { 449, 463, 8, 32 },
         { 465, 479, 8, 32 },
-        { 48, 128, 33, 96 },
-        { 192, 304, 36, 96 },
+        { 144, 192, 0, 96 },
+        { 224, 336, 36, 96 },
         { 128, 176, 193, 256 },
         { 320, 368, 149, 240 },
         { 160, 224, 330, 400 },
@@ -81,17 +79,19 @@ namespace sb
         { 216, 280, 148, 268 },
         { 213, 219, 132, 160 },
         { 277, 283, 132, 160 },
-        { 229, 235, 84, 112 },
         { 261, 267, 84, 112 },
+        { 293, 299, 84, 112 },
         { 325, 331, 228, 256 },
         { 357, 363, 228, 256 },
         { 133, 139, 244, 272 },
         { 165, 171, 244, 272 },
-        { 49, 63, 86, 112 },
+        { 177, 191, 86, 112 },
         { 97, 111, 246, 272 },
         { 273, 287, 390, 416 },
         { 465, 479, 118, 144 },
         { 33, 47, 40, 64 },
+        { 129, 143, 72, 96 },
+        { 193, 207, 72, 96 },
         { 465, 479, 136, 160 },
         { 481, 495, 296, 320 },
         { 481, 495, 344, 368 },
@@ -169,10 +169,10 @@ namespace sb
     // centre of its sprite. The back row first.
     constexpr world_point world_tree_present_slots[10] = { { 228, 260 }, { 239, 260 }, { 250, 260 }, { 260, 260 }, { 268, 260 }, { 231, 264 }, { 241, 264 }, { 250, 264 }, { 259, 264 }, { 267, 264 } };
     // Each game's doormat, in game order (sb_games.h): a glint twinkles on it now and then (world_door_glint).
-    constexpr world_cell world_doormats[7] = { { 5, 6 }, { 21, 15 }, { 25, 7 }, { 15, 6 }, { 7, 21 }, { 9, 16 }, { 26, 26 } };
+    constexpr world_cell world_doormats[7] = { { 5, 6 }, { 21, 15 }, { 25, 7 }, { 10, 6 }, { 7, 21 }, { 9, 16 }, { 26, 26 } };
     // Chimneys with smoke rising from them: the middle of each chimney's top.
-    constexpr int world_chimney_count = 3;
-    constexpr world_point world_chimneys[world_chimney_count] = { { 117, 34 }, { 214, 330 }, { 287, 328 } };
+    constexpr int world_chimney_count = 2;
+    constexpr world_point world_chimneys[world_chimney_count] = { { 214, 330 }, { 287, 328 } };
     // Billy's igloo by the pond: the spot where its fisher stands (also in world_npc_spots, favourite Billy),
     // facing the hole in the ice right below it.
     constexpr world_cell world_igloo_fisher_spot = { 5, 21 };
@@ -187,13 +187,24 @@ namespace sb
     constexpr world_cell world_jog_route[world_jog_route_count] = { { 19, 9 }, { 20, 9 }, { 21, 9 }, { 22, 9 }, { 23, 9 }, { 23, 10 }, { 23, 11 }, { 23, 12 }, { 23, 13 }, { 23, 14 }, { 23, 15 }, { 23, 16 }, { 23, 17 }, { 23, 18 }, { 22, 18 }, { 21, 18 }, { 20, 18 }, { 19, 18 }, { 19, 17 }, { 19, 16 }, { 19, 15 }, { 19, 14 }, { 19, 13 }, { 19, 12 }, { 19, 11 }, { 19, 10 } };
     constexpr int world_cat_home_radius = 2;
     // The dev ROM's camera tour (SCENARIO=looks): where the player stands for each screenshot, and its name.
-    constexpr int world_look_spot_count = 15;
-    constexpr world_cell world_look_spots[world_look_spot_count] = { { 7, 8 }, { 15, 8 }, { 5, 13 }, { 6, 18 }, { 6, 19 }, { 9, 23 }, { 11, 14 }, { 14, 24 }, { 23, 24 }, { 19, 26 }, { 27, 27 }, { 21, 16 }, { 24, 15 }, { 24, 18 }, { 26, 9 } };
-    constexpr const char* world_look_names[world_look_spot_count] = { "roost", "north_lane", "wang", "west_road", "igloo", "pond", "tree_guides", "chen", "zhang", "south_lane", "fort", "rec_hall", "peng", "east_road", "big_hill" };
+    constexpr int world_look_spot_count = 16;
+    constexpr world_cell world_look_spots[world_look_spot_count] = { { 7, 8 }, { 10, 8 }, { 15, 8 }, { 5, 13 }, { 6, 18 }, { 6, 19 }, { 9, 23 }, { 11, 14 }, { 14, 24 }, { 23, 24 }, { 19, 26 }, { 27, 27 }, { 21, 16 }, { 24, 15 }, { 24, 18 }, { 26, 9 } };
+    constexpr const char* world_look_names[world_look_spot_count] = { "roost", "star_tower", "north_lane", "wang", "west_road", "igloo", "pond", "tree_guides", "chen", "zhang", "south_lane", "fort", "rec_hall", "peng", "east_road", "big_hill" };
     // ... and round the tree (dev ROM with -DSB_LOOKS_TREE: the pile of presents, the guides and you).
     constexpr int world_tree_look_spot_count = 12;
     constexpr world_cell world_tree_look_spots[world_tree_look_spot_count] = { { 12, 15 }, { 12, 16 }, { 13, 17 }, { 14, 17 }, { 15, 17 }, { 16, 17 }, { 17, 17 }, { 18, 16 }, { 18, 15 }, { 13, 14 }, { 17, 14 }, { 15, 11 } };
     constexpr const char* world_tree_look_names[world_tree_look_spot_count] = { "tree_left_back", "tree_left", "tree_below_adam", "tree_front_left", "tree_front", "tree_front_right", "tree_below_charly", "tree_right", "tree_right_back", "tree_side_left", "tree_side_right", "tree_behind" };
+    // The Reindeer Roost's yard (blocked cells x0, y0, x1, y1): press A facing it to pet a reindeer, or facing the
+    // hay shelter's cells (world_hay_cells) for a word about the hay. The two reindeer sprites' centres (round 8).
+    struct world_rect { int x0, y0, x1, y1; };
+    constexpr world_rect world_reindeer_yard = { 3, 4, 7, 5 };
+    constexpr world_cell world_hay_cells[2] = { { 3, 4 }, { 3, 5 } };
+    constexpr world_point world_reindeer[2] = { { 95, 70 }, { 107, 83 } };
+    // The family houses' front doors (decision 0047): face one (or the house's wall right beside it) from below and
+    // press A: "The <family> family's house.". The cell the door is drawn on, and the family name (decision 0011).
+    struct world_family_door { int x, y; const char* family; };
+    constexpr int world_family_door_count = 6;
+    constexpr world_family_door world_family_doors[world_family_door_count] = { { 12, 24, "Chen" }, { 18, 24, "Zhang" }, { 26, 14, "Peng" }, { 27, 14, "Peng" }, { 4, 12, "Wang" }, { 17, 5, "Qiu" } };
     // The horse in the paddock (a sprite): its centre, a little higher than the bottom of its 'H' cells.
     constexpr world_point world_horse = { 160, 170 };
 
@@ -208,7 +219,7 @@ namespace sb
     constexpr int world_bench_count = 2;
     constexpr world_cell world_benches[world_bench_count] = { { 11, 20 }, { 19, 20 } };
     constexpr int world_snowman_count = 4;
-    constexpr world_cell world_snowmen[world_snowman_count] = { { 3, 6 }, { 6, 16 }, { 17, 25 }, { 29, 8 } };
+    constexpr world_cell world_snowmen[world_snowman_count] = { { 11, 6 }, { 6, 16 }, { 17, 25 }, { 29, 8 } };
 
     // The Frozen Pond's ice, an ellipse in map pixels (centre and radii), for the reflection.
     struct world_ellipse { int cx, cy, rx, ry; };
@@ -224,12 +235,12 @@ namespace sb
     constexpr unsigned world_depth[world_rows][world_columns][2] = {
         { { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff } },
         { { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff } },
-        { { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0x0, 0xaaa80000 }, { 0x0, 0xaaa80000 }, { 0x0, 0xaaa80000 }, { 0xfffffffc, 0xaaa80000 }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0x0, 0xaaa80000 }, { 0xfffffffc, 0xaaa80000 }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff } },
-        { { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff } },
-        { { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xfffffffc, 0xaaa80000 }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xfffffffe, 0xfffffffe }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xaaaaaaaa, 0xfffffffe }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff } },
-        { { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xaaaaaaaa, 0xfffffffe }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff } },
-        { { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0x0, 0x0 }, { 0x0, 0x0 }, { 0x0, 0x0 }, { 0x0, 0x0 }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0x0, 0x0 }, { 0xfffffffc, 0x0 }, { 0xffffffff, 0xffffffff }, { 0xfffffffc, 0x0 }, { 0xffffffff, 0xffffffff }, { 0x0, 0x0 }, { 0xfffffffc, 0x0 }, { 0xffffffff, 0xffffffff }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xfffffffe, 0x55556aaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff } },
-        { { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xa, 0xaaaaaaaa }, { 0x80000000, 0xaaa80000 }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaa, 0x555556aa }, { 0xaaa00000, 0xaaaaa000 }, { 0xaaaa, 0xaaaaaaaa }, { 0xaaa00000, 0xaaaaa000 }, { 0xaaaaaaaa, 0x555556aa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0x5555556a, 0xaaaaaaaa }, { 0xfffffffd, 0xfffffffd }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff } },
+        { { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0x0, 0xaaa80000 }, { 0xfffffffc, 0xaaa80000 }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0x0, 0xaaa80000 }, { 0xfffffffc, 0xaaa80000 }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff } },
+        { { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff } },
+        { { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xfffffffc, 0xaaa80000 }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xfffffffe, 0xfffffffe }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xaaaaaaaa, 0xfffffffe }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff } },
+        { { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff } },
+        { { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xa, 0xaaaaaaaa }, { 0x0, 0xaaa80000 }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xfffffffc, 0xaaa80000 }, { 0xffffffff, 0xffffffff }, { 0x0, 0x0 }, { 0xfffffffc, 0x0 }, { 0xffffffff, 0xffffffff }, { 0xfffffffc, 0x0 }, { 0xffffffff, 0xffffffff }, { 0xfffffffc, 0x0 }, { 0xffffffff, 0xffffffff }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xfffffffe, 0x55556aaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff } },
+        { { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xa, 0xaaaaaaaa }, { 0x80000000, 0xaaa80000 }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0x555556aa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaa, 0xaaaaaaaa }, { 0xaaa00000, 0xaaaaa000 }, { 0xaaaa, 0x555556aa }, { 0xaaa00000, 0xaaaaa000 }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0x5555556a, 0xaaaaaaaa }, { 0xfffffffd, 0xfffffffd }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff } },
         { { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xaaaaaaaa, 0x56aaaaaa }, { 0xaaaaaaaa, 0x55556aaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0x56aaaaaa }, { 0xaaaaaaaa, 0x55556aaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xfffffffe }, { 0xaaaaaaaa, 0xfffffffe }, { 0xaaaaaaaa, 0xfffffffe }, { 0xaaaaaaaa, 0xfffffffe }, { 0x55555aaa, 0xaaaaaaaa }, { 0xaa955555, 0xfffffffd }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0x5555aaaa }, { 0x55555aaa, 0xaaaaaaaa }, { 0xaa955555, 0xfffffffd }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0x55555aaa }, { 0xaaaaaaaa, 0x55555aaa }, { 0xaaaaaaaa, 0x55555aaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff } },
         { { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0x55555555, 0xfffffffd }, { 0xaaa95555, 0xfffffffd }, { 0x5aaaaaaa, 0xfffffffe }, { 0x55555555, 0xfffffffd }, { 0xaaa95555, 0xfffffffd }, { 0xfffffffe, 0xfffffffe }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0x5555aaaa, 0x6aaaaaaa }, { 0xaaa95555, 0x55555555 }, { 0xfffffffe, 0x6aaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0x55555556, 0xaaaaaaaa }, { 0x55555555, 0xfffffffd }, { 0x55555555, 0xfffffffd }, { 0x55555555, 0xfffffffd }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xfffffffe }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff } },
         { { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaa, 0xaaaaaaaa }, { 0xaaa00000, 0xaaaaa000 }, { 0x55555555, 0x55555555 }, { 0x55555555, 0x55555555 }, { 0xaaa9, 0x55555555 }, { 0xaaa00000, 0xaaaaa000 }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xaaaaaaaa, 0x5555555a }, { 0xaaaaaaaa, 0x5555555a }, { 0xa, 0x55555aaa }, { 0xfffffffc, 0xaaa80000 }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff } },
@@ -261,8 +272,8 @@ namespace sb
 
     // Dev ROM depth sweep (SCENARIO=depth): the cells where a person overlaps something on the top layer,
     // visited one by one with a screenshot each.
-    constexpr int world_depth_spot_count = 136;
-    constexpr world_cell world_depth_spots[world_depth_spot_count] = { { 19, 2 }, { 20, 2 }, { 21, 2 }, { 22, 2 }, { 28, 2 }, { 29, 2 }, { 2, 4 }, { 4, 6 }, { 5, 6 }, { 6, 6 }, { 7, 6 }, { 12, 6 }, { 13, 6 }, { 15, 6 }, { 17, 6 }, { 18, 6 }, { 3, 7 }, { 14, 7 }, { 16, 7 }, { 29, 7 }, { 13, 8 }, { 17, 8 }, { 2, 9 }, { 3, 9 }, { 5, 9 }, { 6, 9 }, { 15, 9 }, { 20, 9 }, { 21, 9 }, { 22, 9 }, { 13, 10 }, { 14, 10 }, { 15, 10 }, { 16, 10 }, { 17, 10 }, { 29, 10 }, { 14, 11 }, { 15, 11 }, { 16, 11 }, { 25, 11 }, { 26, 11 }, { 27, 11 }, { 28, 11 }, { 2, 13 }, { 3, 13 }, { 4, 13 }, { 5, 13 }, { 6, 13 }, { 7, 13 }, { 13, 14 }, { 17, 14 }, { 6, 15 }, { 25, 15 }, { 26, 15 }, { 27, 15 }, { 28, 15 }, { 29, 15 }, { 13, 16 }, { 17, 16 }, { 20, 16 }, { 22, 16 }, { 6, 17 }, { 8, 17 }, { 10, 17 }, { 13, 17 }, { 14, 17 }, { 15, 17 }, { 16, 17 }, { 17, 17 }, { 12, 20 }, { 13, 20 }, { 17, 20 }, { 18, 20 }, { 30, 20 }, { 10, 21 }, { 11, 21 }, { 12, 21 }, { 13, 21 }, { 17, 21 }, { 18, 21 }, { 19, 21 }, { 20, 21 }, { 24, 21 }, { 28, 21 }, { 30, 21 }, { 9, 22 }, { 14, 22 }, { 24, 22 }, { 25, 22 }, { 26, 22 }, { 27, 22 }, { 28, 22 }, { 14, 23 }, { 10, 25 }, { 11, 25 }, { 12, 25 }, { 13, 25 }, { 18, 25 }, { 19, 25 }, { 20, 25 }, { 21, 25 }, { 22, 25 }, { 17, 26 }, { 24, 26 }, { 25, 26 }, { 26, 26 }, { 27, 26 }, { 28, 26 }, { 2, 27 }, { 3, 27 }, { 7, 27 }, { 8, 27 }, { 9, 27 }, { 29, 27 }, { 4, 28 }, { 5, 28 }, { 6, 28 }, { 10, 28 }, { 11, 28 }, { 12, 28 }, { 13, 28 }, { 14, 28 }, { 15, 28 }, { 16, 28 }, { 17, 28 }, { 18, 28 }, { 19, 28 }, { 20, 28 }, { 21, 28 }, { 22, 28 }, { 23, 28 }, { 24, 28 }, { 25, 28 }, { 26, 28 }, { 27, 28 }, { 28, 28 } };
+    constexpr int world_depth_spot_count = 131;
+    constexpr world_cell world_depth_spots[world_depth_spot_count] = { { 21, 2 }, { 22, 2 }, { 28, 2 }, { 29, 2 }, { 2, 4 }, { 8, 6 }, { 12, 6 }, { 14, 6 }, { 15, 6 }, { 17, 6 }, { 19, 6 }, { 11, 7 }, { 16, 7 }, { 18, 7 }, { 29, 7 }, { 13, 8 }, { 17, 8 }, { 2, 9 }, { 3, 9 }, { 5, 9 }, { 6, 9 }, { 15, 9 }, { 20, 9 }, { 21, 9 }, { 22, 9 }, { 13, 10 }, { 14, 10 }, { 15, 10 }, { 16, 10 }, { 17, 10 }, { 29, 10 }, { 14, 11 }, { 15, 11 }, { 16, 11 }, { 25, 11 }, { 26, 11 }, { 27, 11 }, { 28, 11 }, { 2, 13 }, { 3, 13 }, { 4, 13 }, { 5, 13 }, { 6, 13 }, { 7, 13 }, { 13, 14 }, { 17, 14 }, { 6, 15 }, { 25, 15 }, { 26, 15 }, { 27, 15 }, { 28, 15 }, { 29, 15 }, { 13, 16 }, { 17, 16 }, { 20, 16 }, { 22, 16 }, { 6, 17 }, { 8, 17 }, { 10, 17 }, { 13, 17 }, { 14, 17 }, { 15, 17 }, { 16, 17 }, { 17, 17 }, { 12, 20 }, { 13, 20 }, { 17, 20 }, { 18, 20 }, { 30, 20 }, { 10, 21 }, { 11, 21 }, { 12, 21 }, { 13, 21 }, { 17, 21 }, { 18, 21 }, { 19, 21 }, { 20, 21 }, { 24, 21 }, { 28, 21 }, { 30, 21 }, { 9, 22 }, { 14, 22 }, { 24, 22 }, { 25, 22 }, { 26, 22 }, { 27, 22 }, { 28, 22 }, { 14, 23 }, { 10, 25 }, { 11, 25 }, { 12, 25 }, { 13, 25 }, { 18, 25 }, { 19, 25 }, { 20, 25 }, { 21, 25 }, { 22, 25 }, { 17, 26 }, { 24, 26 }, { 25, 26 }, { 26, 26 }, { 27, 26 }, { 28, 26 }, { 2, 27 }, { 3, 27 }, { 7, 27 }, { 8, 27 }, { 9, 27 }, { 29, 27 }, { 4, 28 }, { 5, 28 }, { 6, 28 }, { 10, 28 }, { 11, 28 }, { 12, 28 }, { 13, 28 }, { 14, 28 }, { 15, 28 }, { 16, 28 }, { 17, 28 }, { 18, 28 }, { 19, 28 }, { 20, 28 }, { 21, 28 }, { 22, 28 }, { 23, 28 }, { 24, 28 }, { 25, 28 }, { 26, 28 }, { 27, 28 }, { 28, 28 } };
 }
 
 #endif

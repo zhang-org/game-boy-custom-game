@@ -11,7 +11,7 @@ namespace sb
         GAME_FLAPPY = 0,  // Jingle Flap: fly the sleigh between the chimneys, drop presents (endless, score)
         GAME_PINGPONG,    // Ping Pong Pals: first to 5 (win by 2) vs. the CPU, Easy/Medium/Hard + training
         GAME_SLED,        // Sled Dash: ride to the finish line with 3 hearts, Easy/Medium/Hard (+ Endless, score)
-        GAME_CLIMB,       // Star Climb (the Toy Workshop): endless jumper, bounce up from shelf to shelf (height)
+        GAME_CLIMB,       // Star Climb (the Star Tower): endless jumper, bounce up from shelf to shelf (height)
         GAME_FISHING,     // Ice Fishing: 3 casts, the power meter sets the depth, hook fish on the way up (score)
         GAME_HORSE,       // Show Jumping: jump a course, fewest faults (+ Endless cross-country)
         GAME_SNOWBALL,    // Snowball Fight: Battle Royale arena (+ Team 3v3, Endless)

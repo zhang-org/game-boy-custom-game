@@ -88,7 +88,7 @@ namespace sb
             { "Psst! Press SELECT to turn", "the music on or off." },           // (9, 24)     Lillian, at the Chen house
             { "Press START to change who", "you're playing as." },              // (29, 16)    Cheng (he jogs round the Rec Hall)
             { "The Rec Hall has a ping pong", "table. Can you beat the CPU?" }, // (25, 15)    Bo, at the Peng house
-            { "The Big Hill is perfect for", "sledding. Watch out for trees!" },// (13, 6)     Cherry, at the Qiu house
+            { "The Big Hill is perfect for", "sledding. Watch out for trees!" },// (15, 6)     Cherry, at the Qiu house
             { "The reindeer at the Roost", "love to fly. Try Jingle Flap!" },   // (2, 14)     Aiden, at the Wang house
             { "I just love ponies! Go see", "the one at the Stable." },          // (6, 13)     Ella, at the Wang house
             { "Show Jumping: the pony runs.", "Tap A, hold A for big fences!" },  // (7, 13)     Alyssa, at the Wang house
@@ -231,10 +231,39 @@ namespace sb
         constexpr int outfit_dx[progress::SNOWMAN_OUTFITS] = { 0, 0, 0, 0 };
         constexpr int outfit_dy[progress::SNOWMAN_OUTFITS] = { 0, -16, 3, -10 };
 
-        // The reindeer yard by the Roost (blocked cells, the sleigh and the two reindeer).
+        // The Reindeer Roost's yard (blocked cells: the hay shelter, the sleigh and the two reindeer; round 8,
+        // decision 0047: no cabin any more). The hay shelter's cells are part of it.
         bool reindeer_yard_cell(int x, int y)
         {
-            return x >= 8 && x <= 10 && y >= 4 && y <= 5;
+            return x >= world_reindeer_yard.x0 && x <= world_reindeer_yard.x1 &&
+                   y >= world_reindeer_yard.y0 && y <= world_reindeer_yard.y1;
+        }
+
+        bool hay_cell(int x, int y)
+        {
+            for(const world_cell& c : world_hay_cells)
+            {
+                if(c.x == x && c.y == y)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // The family house whose front door (or the wall right beside it) is cell (x, y), or nullptr (decision 0047).
+        const char* family_door_at(int x, int y)
+        {
+            for(const world_family_door& d : world_family_doors)
+            {
+                if(d.y == y && x >= d.x - 1 && x <= d.x + 1 && world_layout[y][x] == 'B')
+                {
+                    return d.family;
+                }
+            }
+
+            return nullptr;
         }
 
         // Draw order. The town picture has two layers: the ground, and a "top" layer with the trees, houses,
@@ -1419,6 +1448,19 @@ namespace sb
                 y = world_igloo_fisher_spot.y - 1;
                 d = DIR_DOWN;
             }
+            else if(s == scenario::DOORS)
+            {
+                // Right below the Wang family's front door, facing it (decision 0047).
+                for(const world_family_door& door : world_family_doors)
+                {
+                    if(bn::string_view(door.family) == "Wang")
+                    {
+                        x = door.x;
+                        y = door.y + 1;
+                        d = DIR_UP;
+                    }
+                }
+            }
             else if(s == scenario::LOOKS)
             {
                 x = world_look_spots[0].x;
@@ -1923,8 +1965,10 @@ namespace sb
             bn::sprite_ptr horse = bn::sprite_items::world_horse.create_sprite(HORSE_X, HORSE_Y);
             horse.set_camera(camera);
             sort_sprite(horse, false);
-            bn::sprite_ptr reindeer_a = bn::sprite_items::world_reindeer.create_sprite(161 - HALF_MAP, 68 - HALF_MAP);
-            bn::sprite_ptr reindeer_b = bn::sprite_items::world_reindeer.create_sprite(174 - HALF_MAP, 82 - HALF_MAP);
+            bn::sprite_ptr reindeer_a = bn::sprite_items::world_reindeer.create_sprite(
+                    world_reindeer[0].x - HALF_MAP, world_reindeer[0].y - HALF_MAP);
+            bn::sprite_ptr reindeer_b = bn::sprite_items::world_reindeer.create_sprite(
+                    world_reindeer[1].x - HALF_MAP, world_reindeer[1].y - HALF_MAP);
 
             reindeer_a.set_camera(camera);
             sort_sprite(reindeer_a, false);
@@ -5668,7 +5712,7 @@ namespace sb
                 }
                 else if(s == scenario::IGLOO || s == scenario::KING_BAIT || s == scenario::AS_BILLY ||
                         s == scenario::KING_CAUGHT || s == scenario::KING_FRESH || s == scenario::KING_HUNT ||
-                        s == scenario::PRESENTS_ALL)
+                        s == scenario::PRESENTS_ALL || s == scenario::DOORS)
                 {
                     dev_shot = scenario_shot_name(s);
                     dev_shot_wait = 30;     // (the smoke is up)
@@ -5915,9 +5959,25 @@ namespace sb
                             {
                                 change_outfit(s);
                             }
+                            else if(hay_cell(fx, fy))
+                            {
+                                clear_info();
+                                SB_EV("hay shelter at ", fx, ",", fy);
+                                message("A cosy hay shelter.", "The reindeer love a hay snack!");
+                            }
                             else if(reindeer_yard_cell(fx, fy))
                             {
-                                pet_reindeer(fy >= 5 ? 1 : 0);
+                                pet_reindeer(fy > world_reindeer_yard.y0 ? 1 : 0);
+                            }
+                            else if(const char* family = dir == DIR_UP ? family_door_at(fx, fy) : nullptr)
+                            {
+                                clear_info();
+                                sfx(bn::sound_items::sfx_select);
+                                bn::string<40> line("The ");
+                                line.append(family);
+                                line.append(" family's house.");
+                                SB_EV("family door ", family, " at ", fx, ",", fy);
+                                message(line);
                             }
                             else if(int p = present_at(fx, fy); p >= 0)
                             {

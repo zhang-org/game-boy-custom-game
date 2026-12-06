@@ -59,6 +59,8 @@ namespace sb::dev
                             //   its doormat: the igloo's fisher walks up, thanks you and hangs the trophy (0037)
         KING_HUNT,          // "kinghunt": the King bait given, the King not caught yet, right above the igloo: A, and
                             //   the fisher's short lines about the King and the bait (they rotate)
+        DOORS,              // "doors": right below the Wang family's front door, facing it: A says whose house it is
+                            //   (decision 0047; every family house's door does the same)
         COUNT
     };
 
