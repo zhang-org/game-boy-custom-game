@@ -100,7 +100,8 @@ CHARACTERS = [
                                                                                      "hat:#d83838"]),
     # Very long straight black hair with a middle part, a cream fleece zipped up, taupe trousers.
     ("Lillian", "warm",   "black",     "longpart", "#f0e8d8", "#806860", "#c8b8a0", ["windbreaker"]),
-    # Tall; short black hair with a full fringe (no hat: his Santa hat went to Cherry in decision 0058), a
+    # Tall; thick short black hair like his brother Bo's, the fringe softly split near the middle (v0.6.1; no hat:
+    # his Santa hat went to Cherry in decision 0058), a
     # black-and-white Christmas jumper (white zigzag band and snowflakes on black), light grey joggers, bright orange
     # running shoes with white soles.
     ("Cheng",   "fair",   "black",     "fringe",   "#303038", "#a8a8b0", "#d83838", ["sweater:#f8f8f8",
@@ -321,20 +322,23 @@ HAIR_MASKS["undercut"] = {
                  "..HHH...........",
                  "...HH..........."]),
 }
-# A full, fluffy fringe down to the eyebrows (the ears show).
+# Cheng (v0.6.1, Adam: "more like Bo, a sort of middle part, not like Adam's"): thick black hair shaped like his
+# brother Bo's (the same rounded crown and shine on the right), but the fringe falls forward over the forehead and
+# splits softly just right of the middle, only in its last two rows: a narrow gap, the tips hanging to the eyebrows
+# on both sides. (Adam's "parted" opens from the crown and sweeps the fringe right back, showing the forehead.)
 HAIR_MASKS["fringe"] = {
-    "down": (6, ["....hhhhhhhh....",
-                 "...hhhLLhhhhh...",
-                 "..hhhLhhhhhhhh..",
+    "down": (6, [".....hhhhhh.....",
+                 "...hhhhhhLLhh...",
+                 "..hhhLhhhhLhhh..",
                  "..hhhhhhhhhhhh..",
                  "..hhhhhhhhhhhh..",
-                 "..hhhhhhhhhhhh..",
-                 "..hhH.hhH.hhHh..",
-                 "..h..........h..",
+                 "..hhhhhhhHhhhh..",
+                 "..hhhhhhH.Hhhh..",
+                 "..hhHHH....HHh..",
                  "..H..........H.."]),
-    "up": (6, ["....hhhhhhhh....",
-               "...hhhLLhhhhh...",
-               "..hhhLhhhhhhhh..",
+    "up": (6, [".....hhhhhh.....",
+               "...hhhhhhLLhh...",
+               "..hhhhhhhhLhhh..",
                "..hhhhhhhhhhhh..",
                "..hhhhhhhhhhhh..",
                "..hhhhhhhhhhhh..",
@@ -342,13 +346,13 @@ HAIR_MASKS["fringe"] = {
                "..hhhhhhhhhhhh..",
                "..HhhhhhhhhhhH..",
                "...HHhHHhHHhH..."]),
-    "side": (6, ["....hhhhhhh.....",
-                 "...hhLLhhhhhh...",
-                 "..hhLhhhhhhhhh..",
+    "side": (6, ["....hhhhhh......",
+                 "...hhhhhLLhh....",
+                 "..hhhhhhhhLhh...",
                  "..hhhhhhhhhhhh..",
-                 "..hhhhhhhhhhh...",
-                 "..hhhhhhhhhhh...",
-                 "..hhhhhhhhHhH...",
+                 "..hhhhhhhhhhhh..",
+                 "..hhhhhhhhhhHh..",
+                 "..hhhhhhhhH.H...",
                  "..hhhhhH........",
                  "..hhhhH.........",
                  "..hhhH..........",
