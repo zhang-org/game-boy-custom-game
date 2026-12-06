@@ -4,10 +4,10 @@
 // Fall off the bottom of the screen and the climb is over: the record is the best height in metres.
 //
 //   * Platforms: toy shelves (snowy once you're outside), toy trains and flying sleds that move, cracked cookies
-//     (gingerbread) you can jump off once before they break (v0.6.1), jack-in-the-box springs (a big jump) and,
+//     (or another one-jump block: they break after one jump, decision 0081), jack-in-the-box springs (a big jump) and,
 //     now and then, a reindeer that tows you a long way up.
 //   * No toys to dodge and nothing to throw (decision 0027): the climb gets harder through the platforms alone.
-//     Higher up the gaps grow, more platforms move (and faster), more of the in-between ones are cookies, and the
+//     Higher up the gaps grow, more platforms move (and faster), more of the in-between ones break, and the
 //     spare shelves that catch a missed jump thin out.
 //   * Zoomed out (decision 0027): the world is drawn at about 3/4 of the old size (smaller platforms, the
 //     character scaled to 3/4) and the camera keeps you low on the screen, so you see about 90 px above your
