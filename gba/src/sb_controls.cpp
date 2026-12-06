@@ -254,7 +254,7 @@ namespace sb
             unsigned icon_keys[6] = {};
             bn::vector<bn::sprite_ptr, 4> divider;
             bn::vector<label, 20> labels;
-            label game_name, header, number, left_arrow, right_arrow, hint;
+            label game_name, header, number, hint;
 
             bn::sprite_ptr make(int frame, int screen_x, int screen_y)
             {
@@ -271,9 +271,8 @@ namespace sb
             int sparkle_wait = 0;
             int card_kind = -1;                             // card_info::kind_type while the card shows
 
-            // Clears the page and draws what every page has: the lit controls, the title bar (the game's short
-            // name at the left, the same on every page of the game) and the page's topic as the panel's header.
-            void begin(int game_id, const char* topic, unsigned lit_keys, int index, int count, const char* hint_text)
+            // Frees everything the page (or card) shows, so the game's side has the palettes while it opens or closes.
+            void clear()
             {
                 device.clear();
                 icons.clear();
@@ -283,6 +282,17 @@ namespace sb
                 big.reset();
                 sparkle.reset();
                 card_kind = -1;
+                game_name.clear();
+                number.clear();
+                hint.clear();
+                header.clear();
+            }
+
+            // Clears the page and draws what every page has: the lit controls, the title bar (the game's short
+            // name at the left, the same on every page of the game) and the page's topic as the panel's header.
+            void begin(int game_id, const char* topic, unsigned lit_keys, int index, int count, const char* hint_text)
+            {
+                clear();
 
                 // the lit controls on the Miyoo
                 const struct { unsigned key; point at; int frame; } lit[] = {
@@ -299,20 +309,21 @@ namespace sb
                     }
                 }
 
-                // title bar: "< Ping Pong     A: Next  B: Map     1/4 >"
+                // title bar: "Ping Pong      A: Next  B: Map      1/4" (no "<" ">": only A and B turn the pages)
+                constexpr int BAR_LEFT = 6;
+                constexpr int BAR_RIGHT = 234;
                 const char* name = game_id >= 0 && game_id < GAME_COUNT ? short_title(game_id) : topic;
-                left_arrow.set(bx(4), text_mid(0), "<", text_color::RED);
-                game_name.set(bx(14), text_mid(0), name, text_color::BLUE);
+                game_name.set(bx(BAR_LEFT), text_mid(0), name, text_color::BLUE);
                 bn::string<8> n = to_text(index + 1);
                 n.append("/");
                 n.append(to_text(count));
-                number.set(bx(229), text_mid(0), n, text_color::DARK, align::RIGHT);
+                number.set(bx(BAR_RIGHT), text_mid(0), n, text_color::DARK, align::RIGHT);
                 // the hint goes in the middle of the space left between the name and the page number
-                int gap_left = 14 + text_width(name);
-                int gap_right = 229 - text_width(n);
+                int gap_left = BAR_LEFT + text_width(name);
+                int gap_right = BAR_RIGHT - text_width(n);
                 hint.set(bx((gap_left + gap_right) / 2), text_mid(0), hint_text, text_color::DARK, align::CENTER);
-                right_arrow.set(bx(236), text_mid(0), ">", text_color::RED, align::RIGHT);
-                if(14 + text_width(name) + 8 + text_width(hint_text) + 8 > 229 - text_width(n))
+
+                if(BAR_LEFT + text_width(name) + 8 + text_width(hint_text) + 8 > BAR_RIGHT - text_width(n))
                 {
                     SB_WARN("howto title_bar ", game_id, " ", name);     // a shorter game_info::short_title
                 }
@@ -648,6 +659,7 @@ namespace sb
         }
 
         panel_clear();
+        clear_notice();
         // The game's side opens first and closes last: it may free one of its backgrounds for the page (the
         // GBA has only 4, and the text uses one).
         animation.open();
@@ -684,6 +696,8 @@ namespace sb
                     // background at a time: the old one goes before the new one is made (BG memory).
                     on_card = card;
                     frame.reset();
+                    view.clear();       // (the old page's palettes go before the game's side makes its own)
+                    clear_notice();
 
                     if(card && animated)
                     {
@@ -696,6 +710,17 @@ namespace sb
                         animation.close();
                         animation.open();
                         animated = false;
+                    }
+
+                    // The game's demo and the card's ornaments don't have to fit in the 16 sprite palettes
+                    // together (Sled Dash's didn't on skis with the music notice up: a crash).
+                    if(card)
+                    {
+                        animation.rest();
+                    }
+                    else
+                    {
+                        animation.wake();
                     }
 
                     frame = (card ? bn::regular_bg_items::controls_card : bn::regular_bg_items::controls_frame)
@@ -732,15 +757,10 @@ namespace sb
 
             update();
 
-            if(bn::keypad::left_pressed() || bn::keypad::right_pressed())
+            // Only A and B (decision 0071): the D-pad and Start do nothing here.
+            if(bn::keypad::a_pressed())
             {
-                page = (page + (bn::keypad::left_pressed() ? count - 1 : 1)) % count;
-                sfx(bn::sound_items::sfx_select);
-                redraw = true;
-            }
-            else if(bn::keypad::a_pressed() || bn::keypad::start_pressed())
-            {
-                if(bn::keypad::a_pressed() && page < count - 1)
+                if(page < count - 1)
                 {
                     ++page;
                     sfx(bn::sound_items::sfx_select);
@@ -767,9 +787,8 @@ namespace sb
             }
         }
 
-        view.row.clear();      // the card's sprites go before the game's side closes (it may need the palettes)
-        view.big.reset();
-        view.sparkle.reset();
+        view.clear();           // the page's sprites go before the game's side closes (it may need the palettes)
+        clear_notice();
         frame.reset();
         animation.close();
         return result;
@@ -778,7 +797,7 @@ namespace sb
     bool game_intro_pages(int game_id, bn::span<const controls_page> pages, controls_animation& animation)
     {
         // Dev ROM: games without sb::level_menu (Jingle Flap, Ping Pong) name their scene here. From the map
-        // it's already "game:<id>" (scene() skips a name that's current); an SB_TEST_GAME build needs it.
+        // it's already "game:<id>" (scene() skips a name that's current); an SBT_CORE_GAME build needs it.
         SB_SCENE(devlog::game_scene_name(game_id));
         set_controls_pages(pages, &animation, game_id);
         reset_card_mode();      // a new run of the game starts in its main mode (mode_menu() comes after this)

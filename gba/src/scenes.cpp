@@ -554,6 +554,20 @@ namespace sb
         panel_clear();
 
         constexpr int columns = 5;
+        // Who's in which box, row by row (decision 0078). Only the order on this screen: the chr ids never change.
+        // `i` and `selected` below are boxes; boxes[i] is the character in it.
+        constexpr int boxes[character_count] = { chr::CHARLY, chr::ADAM, chr::CHERRY, chr::BILLY, chr::LILLIAN,
+                                                 chr::BO, chr::CHENG, chr::ELLA, chr::AIDEN, chr::ALYSSA };
+        static_assert([&]() {
+            unsigned seen = 0;
+
+            for(int who : boxes)
+            {
+                seen |= 1u << who;
+            }
+
+            return seen == (1u << character_count) - 1;
+        }(), "everyone has one box");
         bn::vector<bn::sprite_ptr, character_count> sprites;
 
         auto cell_x = [](int i) { return -96 + (i % columns) * 48; };
@@ -568,7 +582,7 @@ namespace sb
             panel(tx - 1, ty - 1, 6, 6, false);
             // Inside the box, a little below its middle (the arrow hangs from the top border above the head).
             // Each box shows that person's own saved Santa hat (decision 0058, v0.6.1: the hat is per character).
-            bn::sprite_ptr sprite = character_sprite_as_saved(i).create_sprite(cell_x(i), cell_y(i) - 8, FRAME_DOWN);
+            bn::sprite_ptr sprite = character_sprite_as_saved(boxes[i]).create_sprite(cell_x(i), cell_y(i) - 8, FRAME_DOWN);
             sprite.set_bg_priority(0);
             sprites.push_back(sprite);
         }
@@ -577,7 +591,13 @@ namespace sb
         // save_select_frame() in tools/art/make_ui.py). It sits still; the box's centre is 10 px above cell_y.
         // Created on the current player's box straight away: fade_in() below already shows frames, and a frame
         // made at (0, 0) flashed in the middle of the screen for one of them.
-        int selected = player_character();
+        int selected = 0;
+
+        while(boxes[selected] != player_character())
+        {
+            ++selected;
+        }
+
         bn::sprite_ptr highlight = bn::sprite_items::select_frame.create_sprite(cell_x(selected),
                                                                                cell_y(selected) - 10);
         highlight.set_bg_priority(0);
@@ -595,7 +615,7 @@ namespace sb
             if(shown != selected)
             {
                 shown = selected;
-                bn::string<24> text(character_name(selected));
+                bn::string<24> text(character_name(boxes[selected]));
                 name.set(0, 50, text, text_color::YELLOW, align::CENTER);
             }
 
@@ -611,7 +631,7 @@ namespace sb
                     frame = step == 1 ? FRAME_DOWN_WALK_A : step == 3 ? FRAME_DOWN_WALK_B : FRAME_DOWN;
                 }
 
-                sprites[i].set_tiles(character_sprite_as_saved(i).tiles_item(), frame);
+                sprites[i].set_tiles(character_sprite_as_saved(boxes[i]).tiles_item(), frame);
             }
 
             snow.update();
@@ -640,10 +660,10 @@ namespace sb
             if(bn::keypad::a_pressed() || bn::keypad::start_pressed())
             {
                 sfx(bn::sound_items::sfx_confirm);
-                set_player_character(selected);
+                set_player_character(boxes[selected]);
                 // The box already shows their own saved hat (character_sprite_as_saved()), which character_sprite()
                 // now gives too; set_item keeps the palette in step all the same (decision 0058).
-                sprites[selected].set_item(character_sprite(selected), FRAME_CHEER);
+                sprites[selected].set_item(character_sprite(boxes[selected]), FRAME_CHEER);
                 wait_frames(30);
                 break;
             }

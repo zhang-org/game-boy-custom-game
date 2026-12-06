@@ -1,6 +1,6 @@
 // Jingle Flap: ride a flying reindeer between snowy chimneys and icicle clouds over the rooftops, on a
-// world tour: St. Louis first, then Gainesville, Seattle, the Bay Area, Moorestown and Madison in a random order
-// (a new city every 10 gaps). The reindeer pulls a sleigh full of presents, and drops one down every chimney.
+// world tour: St. Louis first, then Gainesville, Seattle, the Bay Area, Moorestown and Madison in a random order,
+// and West Lafayette last (a new city every 10 gaps). The reindeer pulls a sleigh full of presents, and drops one down every chimney.
 //
 // Controls: A flaps. Start pauses. +1 point for every gap you fly through (+2 per candy cane,
 // switched off for now: CANDY_CHANCE).
@@ -26,7 +26,7 @@
 
 // Testing aid: uncomment to let the game fly itself while R is held (used with the headless harness,
 // e.g. "hold R 900", to test scoring, speed-ups and high scores). Never ship it enabled.
-// #define FLAPPY_AUTOPILOT
+// #define SBT_FLAP_BOT
 
 #include "bn_music_items.h"
 #include "bn_sound_items.h"
@@ -38,6 +38,7 @@
 #include "bn_regular_bg_items_flappy_city_sea.h"
 #include "bn_regular_bg_items_flappy_city_sf.h"
 #include "bn_regular_bg_items_flappy_city_stl.h"
+#include "bn_regular_bg_items_flappy_city_wlf.h"
 #include "bn_sprite_items_flappy_candy.h"
 #include "bn_sprite_items_flappy_chimney.h"
 #include "bn_sprite_items_flappy_chimney_top.h"
@@ -53,6 +54,7 @@
 #include "sb_characters.h"
 #include "sb_controls.h"
 #include "sb_core.h"
+#include "sb_devlog.h"
 #include "sb_games.h"
 #include "sb_progress.h"
 #include "sb_save.h"
@@ -133,10 +135,10 @@ namespace
     constexpr int CANDY_EDGE = 9;                  // how far from the edge of the gap it floats
     constexpr int CANDY_REACH = 11;                // how close the reindeer must get to grab it
 
-    // World tour: a new city every SPEEDUP_EVERY gaps. St. Louis always comes first, the others in a
-    // random order (shuffled again every lap).
+    // World tour: a new city every SPEEDUP_EVERY gaps. St. Louis always comes first and West Lafayette
+    // last, the five between in a random order (shuffled again every lap).
     constexpr int CITY_FADE_FRAMES = 24;           // the old skyline fades out, the new one fades in
-    constexpr int CITY_ENTER_X = -166;             // skyline position when a city starts: its landmark comes in from the right
+    constexpr int CITY_ENTER_X = -266;             // skyline position when a city starts: its landmark is on the right
     constexpr int CITY_START_X = -296;             // ... and at the very start of a round (the Arch is on screen)
 
     // Parallax (fraction of the obstacle scroll speed)
@@ -287,9 +289,9 @@ namespace
         return s.columns_built % TIGHT_EVERY == 0 ? bn::max(s.gap - TIGHT_SHRINK, TIGHTEST_GAP) : s.gap;
     }
 
-    constexpr int CITY_COUNT = 6;
+    constexpr int CITY_COUNT = 7;
     constexpr const char* CITY_NAMES[CITY_COUNT] = { "St. Louis", "Gainesville", "Seattle", "Bay Area", "Moorestown",
-                                                       "Madison" };
+                                                       "Madison", "West Lafayette" };
 
     const bn::regular_bg_item& city_item(int city)
     {
@@ -305,6 +307,8 @@ namespace
             return bn::regular_bg_items::flappy_city_mtn;
         case 5:
             return bn::regular_bg_items::flappy_city_msn;
+        case 6:
+            return bn::regular_bg_items::flappy_city_wlf;
         default:
             return bn::regular_bg_items::flappy_city_stl;
         }
@@ -313,13 +317,21 @@ namespace
     // The city that came right after St. Louis last time (so the next game starts differently).
     int g_last_second_city = -1;
 
-    // The order of the tour: St. Louis, then the others shuffled.
+#ifdef SBT_FLAP_CITY
+    constexpr int start_city()
+    {
+        static_assert(SBT_FLAP_CITY >= 0 && SBT_FLAP_CITY < CITY_COUNT);
+        return SBT_FLAP_CITY;
+    }
+#endif
+
+    // The order of the tour: St. Louis, the middle five shuffled, West Lafayette.
     struct tour_order
     {
         int cities[CITY_COUNT];
         int pos = 0;
 
-        void shuffle()
+        void shuffle([[maybe_unused]] bool from_start = false)
         {
             // Stir the random numbers with the frame count (your timing), then shuffle. Never start two
             // tours in a row with the same second city, so it feels random.
@@ -335,7 +347,7 @@ namespace
                     cities[i] = i;
                 }
 
-                for(int i = CITY_COUNT - 1; i > 1; --i)
+                for(int i = CITY_COUNT - 2; i > 1; --i)      // (the last one stays last)
                 {
                     int j = sb::rand_range(1, i);
                     int t = cities[i];
@@ -351,6 +363,17 @@ namespace
 
             g_last_second_city = cities[1];
             pos = 0;
+
+#ifdef SBT_FLAP_CITY
+            // Test switch: a round starts in that city, then the tour carries on from there.
+            if(from_start)
+            {
+                while(cities[pos] != start_city())
+                {
+                    ++pos;
+                }
+            }
+#endif
         }
 
         int current() const
@@ -1093,7 +1116,10 @@ void sb::flappy_run()
         tour.pos = 0;           // St. Louis now; the rest of the order is picked at the first flap
         tour.cities[0] = 0;
         city_fade = 0;
-        town.set_item(city_item(0));
+#ifdef SBT_FLAP_CITY
+        tour.cities[0] = start_city();
+#endif
+        town.set_item(city_item(tour.current()));
         town.set_blending_enabled(false);
         town_x = CITY_START_X;
         town.set_x(town_x);
@@ -1222,7 +1248,7 @@ void sb::flappy_run()
             if(bn::keypad::a_pressed())
             {
                 state.y += bob;
-                tour.shuffle();         // decided now, at the moment of your first flap
+                tour.shuffle(true);         // decided now, at the moment of your first flap
                 break;
             }
         }
@@ -1371,18 +1397,26 @@ void sb::flappy_run()
             {
                 --city_fade;
 
+                if(city_fade == CITY_FADE_FRAMES + 1)
+                {
+                    // Faded out: let go of the old city's tiles a frame early (the rooftops are loaded anyway),
+                    // so two cities are never in video memory together.
+                    town.set_item(bn::regular_bg_items::flappy_roofs);
+                }
+
                 if(city_fade == CITY_FADE_FRAMES)
                 {
                     tour.advance();
                     town.set_item(city_item(tour.current()));
                     town_x = CITY_ENTER_X;
+                    SB_EV("flap city ", CITY_NAMES[tour.current()]);
                     town.set_x(town_x);
                 }
 
                 bn::fixed alpha = city_fade > CITY_FADE_FRAMES ?
                                   bn::fixed(city_fade - CITY_FADE_FRAMES) / CITY_FADE_FRAMES :
                                   bn::fixed(CITY_FADE_FRAMES - city_fade) / CITY_FADE_FRAMES;
-                bn::blending::set_transparency_alpha(alpha);
+                bn::blending::set_transparency_alpha(city_fade == CITY_FADE_FRAMES + 1 ? bn::fixed(0) : alpha);
 
                 if(city_fade == 0)
                 {
@@ -1408,7 +1442,7 @@ void sb::flappy_run()
 
             flap = bn::keypad::a_pressed();
 
-#ifdef FLAPPY_AUTOPILOT
+#ifdef SBT_FLAP_BOT
             if(bn::keypad::r_held())
             {
                 int target = 0;

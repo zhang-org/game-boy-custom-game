@@ -24,6 +24,9 @@ namespace sb
         GREY     // light grey: greyed-out things on white text boxes (lost hearts)
     };
 
+    // True if something on screen already uses this colour (more text in it then costs no sprite palette).
+    [[nodiscard]] bool text_color_loaded(text_color color);
+
     enum class align
     {
         LEFT, CENTER, RIGHT

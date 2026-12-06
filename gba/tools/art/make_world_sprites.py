@@ -6,7 +6,7 @@
                         0 head up, 1 eating, 2 chewing, 3-4 walking (ridden; decision 0051)
   world_reindeer.bmp  the reindeer outside the Roost (32x32, 3 frames)
                         0 looking, 1 eating snow, 2 ear flick
-  world_fx.bmp        small effects (16x16, 63 frames)
+  world_fx.bmp        small effects (16x16, 65 frames)
                         0 apple, 1 heart, 2 "!" speech bubble, 3 snowball in flight, 4 snowball splat,
                         5-6 retired (the old golden present; nothing shows them), 7 snowman top hat,
                         8 snowman red scarf, 9 snowman earmuffs, 10 reindeer red glowing nose, 11 "..." thinking
@@ -17,7 +17,8 @@
                         pile under the tree (living town, decision 0039), 47-62 living town 2 (decision 0048: the
                         fisher's bobbing and biting rod, a fish, a splash, Bo's paddle and ball, the Santa hat, beanie,
                         green and blue scarves and coal and berry noses for Aiden's snowman, Ella's brush, the paddock's
-                        mini rail, a snow puff, a note; see living_town_2())
+                        mini rail, a snow puff, a note; see living_town_2()),
+                        65-66 Billy's fish for Easton: lying down, half eaten (decision 0079)
   world_trophy.bmp    the King of the Pond trophy over the igloo's door (32x16, 1 frame)
   world_ornaments.bmp Christmas tree ornaments and stars (16x16, 24 frames)
                         frame = game_id * 3 + (tier - 1), tier 1 bronze, 2 silver, 3 gold (game ids: sb_games.h)
@@ -25,10 +26,12 @@
                           3 Star Climb at the Toy Workshop (stacked presents), 4 Ice Fishing (fish), 5 Show Jumping (horseshoe),
                           6 Snowball Fight (pile of snowballs)
                         21 tree-top star, 22 golden star, 23 sparkle (flash it on gold ornaments / the golden star)
-  world_door_glint.bmp  the glint on every game's doormat (8x8, 3 frames: tiny, small, biggest; world_map.cpp shows
+  world_door_glint.bmp  the glint on every game's doormat (8x8, 6 frames: tiny, small, biggest, then the same in
+                        gold for the things you can press A on, decision 0072; world_map.cpp shows
                         0, 1, 2, 1, 0 now and then, a little more often when you're near; map polish 5, decision 0031:
                         it replaced the bobbing badges over the doors)
-  world_cats.bmp      Lillian's cats, Pepper and Begonia (16x16, 12 frames: 6 each; see cats())
+  world_cats.bmp      Lillian's cats, Pepper and Begonia (16x16, 17 frames: 6, 6, 2 and 3; see cats())
+  world_easton.bmp    Easton, a bit bigger (32x32, 14 frames, his feet on row 23; see EASTON_ART)
   world_markers.bmp   dev ROM map overlay markers (8x8, 6 frames; only snowberry_dev.gba shows them)
                         0 solid cell (red x), 1 doormat (green box), 2 townsfolk spot (pink ring),
                         3 guide spot (gold diamond), 4 hidden present spot (gold plus),
@@ -420,6 +423,32 @@ def carrot():
     return c
 
 
+def skis():
+    """world_fx 64 (decision 0065): the pair of red skis Cherry gives you after the Sled Dash Gold (they rise over your
+    head on the map), side by side and slanted, each with a white stripe and a turned-up tip."""
+    c = Canvas(16, 16)
+    c.ascii(0, 0, [
+        "................",
+        "................",
+        "..........RR....",
+        ".........RwR.RR.",
+        "........RwR.RwR.",
+        ".......RwR.RwR..",
+        "......RwR.RwR...",
+        ".....RwR.RwR....",
+        "....RwR.RwR.....",
+        "...RwR.RwR......",
+        "..RwR.RwR.......",
+        ".RwR.RwR........",
+        "....RwR.........",
+        "................",
+        "................",
+        "................",
+    ], {"R": RED, "w": WHITE})
+    add_outline(c)
+    return c
+
+
 def living_town_2():
     """world_fx 47-62 (living town 2, decision 0048):
     47 the rod with the bobber bobbing low, 48 the rod bent with a bite (line taut, the bobber pulled under),
@@ -676,6 +705,22 @@ def living_town_2():
             coal_nose, berry_nose, brush, rail, puff, note]
 
 
+def eastons_fish():
+    """world_fx 65-66 (decision 0079): the fish Billy gives Easton, lying down (its middle in the middle of the frame), and
+    half eaten (the tail end)."""
+    legend = {"B": BLUE, "G": SNOW_D, "w": WHITE, "k": OUTL}
+    frames = []
+
+    for rows in (["....BBBBB...", "B..BBBBBBwB.", "BBBBBBBBBkBB", "BBBGGGGGGGG.", "B..GGGGGG..."],
+                 ["............", "B..BBw......", "BBBBBBwww...", "BBBGGw......", "B..G........"]):
+        c = Canvas(16, 16)
+        c.ascii(2, 6, rows, legend)
+        add_outline(c)
+        frames.append(c)
+
+    return frames
+
+
 def fx():
     apple = Canvas(16, 16)
     apple.ellipse(8, 9, 5, 5, RED)
@@ -857,7 +902,9 @@ def fx():
     frames += [pile_present(i) for i in range(len(PRESENTS))]   # 37-46: the pile under the tree (smaller)
     frames += living_town_2()                                   # 47-62: living town 2 (decision 0048)
     frames.append(carrot())                                     # 63: a carrot for the pony (decision 0052)
-    assert len(frames) == 64
+    frames.append(skis())                                       # 64: the skis Cherry gives you (decision 0065)
+    frames += eastons_fish()                                    # 65-66: Billy's fish for Easton (decision 0079)
+    assert len(frames) == 67
     save("world_fx", sheet(frames), 16)
 
 
@@ -1090,18 +1137,20 @@ def door_glints():
     """The glint that twinkles on every game's doormat now and then (world_map.cpp; map polish 5, decision 0031: it
     replaced the bobbing badges over the doors, which caught the eye too much). 8x8 frames, centred on pixel (3, 3):
     0 a tiny spark, 1 a small four-pointed one, 2 the biggest, with short diagonal rays. The game shows 0, 1, 2, 1, 0:
-    a sparkle that comes and fades, white with pale gold tips, so it reads on the red doormat."""
+    a sparkle that comes and fades, white with pale gold tips, so it reads on the red doormat.
+    3-5: the same in gold, for the things in town you can press A on (decision 0072): it reads on snow and snowmen
+    too, and you can't mistake it for a snowflake."""
     frames = []
-    for size in range(3):
+    for size, ray, tip in [(size, *cols) for cols in ((WHITE, ANTLER), (GOLD, GOLD_D)) for size in range(3)]:
         c = Canvas(8, 8)
         arm = size + 1 if size < 2 else 3
         for d in range(1, arm + 1):
-            col = ANTLER if d == arm else WHITE
+            col = tip if d == arm else ray
             for (dx, dy) in ((0, -d), (0, d), (-d, 0), (d, 0)):
                 c.set(3 + dx, 3 + dy, col)
         if size == 2:
             for (dx, dy) in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
-                c.set(3 + dx, 3 + dy, ANTLER)
+                c.set(3 + dx, 3 + dy, tip)
         c.set(3, 3, WHITE)
         frames.append(c)
     save("world_door_glint", sheet(frames), 8)
@@ -1169,6 +1218,29 @@ CAT_ART = {
     },
 }
 CAT_POSES = ("sit", "walk_a", "walk_b", "groom", "sleep", "purr")
+# Frames 12-13: Pepper and Begonia sitting up, side on, staring at the fishing hole
+# (decision 0075: there when you're Billy). Facing right, like the walk.
+CAT_ART["pepper"]["hole"] = [
+    "..........p..q..", "..........ppqq..", ".........pbbbeb.", ".........bbbwwn.", "........bbbbbb..", ".......ppbbbbb..",
+    "......pppbbbbb..", ".....ppppbbbbb..", "....pppbbbbbbb..", "....sbbbbbbbbb..", ".pp.sbbbbbbsbb..", "..ppsbbbbb.bbb.."]
+CAT_ART["begonia"]["hole"] = [
+    ".........b..b...", ".........bnbnb..", "........bpbplb..", "........bbbbebn.", "........pbbbbw..", ".......bpbbbw...",
+    "......bqqbpbb...", ".....pbqqbbbb...", "....bpbbpbbbb...", "....sbpbbpbbb...", ".p..bbbpbbbpb...", "..pbsbbpb.www..."]
+
+# Frames 14-16: Begonia getting her butt patted (decision 0079): front down, butt and tail up, a wiggle (14-15), and 16 the
+# hand's on it (her butt gives a little).
+BUTT_POSES = ("butt_a", "butt_b", "butt_c")
+CAT_ART["begonia"]["butt_a"] = [
+    "....pb..........", ".....b..........", ".....pb.........", ".....bb.........", "..bbpbb.........", ".bpbbpbb........",
+    ".bbpqqbb........", ".sbbqqpbbb..b...", ".sbpbbbpbbbnbnb.", "..bbpbbbbpbpbpb.", "..pb.bbbbbblblb.", "..bb..bbqqbbbbbn",
+    "..pb..wwwwbbbw.."]
+CAT_ART["begonia"]["butt_b"] = [
+    "......bp........", "......b.........", ".....pb.........", ".....bb.........", "...bbpbb........", "..bpbbpbb.......",
+    "..bbpqqbb.......", "..sbbqqpbb..b...", "..sbpbbbpbbnbnb.", "..bbpbbbbpbpbpb.", "..pb.bbbbbblblb.", "..bb..bbqqbbbbbn",
+    "..pb..wwwwbbbw.."]
+CAT_ART["begonia"]["butt_c"] = [
+    "....pb..........", ".....b..........", ".....pb.........", "...bbbb.........", ".bpbbpbb........", ".bbpqqbbb.......",
+    ".sbbqqpbbb..b...", ".sbpbbbpbbbnbnb.", "..bbpbbbbpbpbpb.", "..pb.bbbbbblblb.", "..bb..bbqqbbbbbn", "..pb..wwwwbbbw.."]
 
 
 def cat_frame(name, pose):
@@ -1179,9 +1251,259 @@ def cat_frame(name, pose):
     return c
 
 
+# EASTON (decision 0073, redrawn bigger in 0079), the family's black cat, our own pixel art: a sturdy round black cat (the
+# outline colour, so he has no outline of his own) with a big round head, plain white eyes, a white spot on his chest and
+# a white patch on his belly, short thick legs and a soft thick tail. 32x32 so he can be a bit bigger than the other two;
+# his feet are on row 23, so his sprite is placed exactly like their 16x16 ones (feet 8 px under the middle).
+# Frames: 0 sitting, 1-2 walking, 3 sitting tall and staring at nothing, 4 asleep in a ball, 5 sitting with his eyes
+# shut, 6-7 flopped over (belly and paws up), 8-9 eating his grass (front paws on the pot's rim, mouth in the blades; then tugging one), 10 sniffing, 11 headbutt, 12 hiss,
+# 13 bite. All but 0 and 5 face right. Letters: k coat, m soft dark line, z shut eye, w white, t nose, tongue, toe beans.
+EASTON_LEGEND = {"k": OUTL, "g": GREEN, "m": MANE, "z": SNOW_D, "w": WHITE, "t": PINK}
+EASTON_ART = {
+    "sit": """
+......k.......k.......
+......kk.....kk.......
+......kkkkkkkkk.......
+......kkkkkkkkk.......
+......kkwkkkwkk.......
+......kkwkkkwkk.......
+......kkkktkkkk.......
+.......kkkkkkk........
+........kkkkk.........
+.......kkkkkkk........
+......kkkwwwkkk...k...
+......kkkkwkkkk...kk..
+.....kkkkkkkkkkk...kk.
+.....kkkkkkkkkkk..kkk.
+.....kkkkmkmkkkkkkkk..
+......kkkkkkkkkkkkk...
+""",
+    "walk_a": """
+.............k....k...
+.kk..........kk..kk...
+kkkk.........kkkkkkk..
+kkk.........kkkkkkkkk.
+kkk.........kkkkkwwkk.
+kkkk........kkkkkwkkkk
+.kkkkkkkkkkkkkkkkkkktk
+..kkkkkkkkkkkkkkkkkkk.
+..kkkkkkkkkkkkkkkkk...
+..kkkkkkkkkkkkkwwk....
+..kkkkkkkkkkkkkwkk....
+..kkkkkkkkkkkkkkk.....
+..kkkkkk...kkkkkk.....
+.kkk.kkk..kkk.kkk.....
+""",
+    "walk_b": """
+.............k....k...
+kkk..........kk..kk...
+kkkk.........kkkkkkk..
+.kkk........kkkkkkkkk.
+.kkk........kkkkkwwkk.
+.kkk........kkkkkwkkkk
+.kkkkkkkkkkkkkkkkkkktk
+..kkkkkkkkkkkkkkkkkkk.
+..kkkkkkkkkkkkkkkkk...
+..kkkkkkkkkkkkkwwk....
+..kkkkkkkkkkkkkwkk....
+..kkkkkkkkkkkkkkk.....
+...kkkkk....kkkk......
+...kkkkk....kkkk......
+""",
+    "stare": """
+...........k....k.....
+...........kk..kk.....
+...........kkkkkkk....
+..........kkkkkkkkk...
+..........kkkkkwwkk...
+..........kkkkkwkkkk..
+..........kkkkkkkktk..
+...........kkkkkkkk...
+...........kkkkkk.....
+.........kkkkkwwk.....
+........kkkkkkwwk.....
+.......kkkkkkkwkk.....
+.kk...kkkkkkkkkkk.....
+.kkk.kkkkkkkkkkkk.....
+..kkkkkkkkkkmkkkk.....
+...kkkkkkkkkmkkkk.....
+....kkkkkkkkkkkkkk....
+""",
+    "sleep": """
+............k....k....
+....kkkkkk..kk..kk....
+..kkkkkkkkkkkkkkkkk...
+.kkkkkkkkkkkkkkkkkkk..
+.kkkkkkkkkkkkkkkkkkk..
+kkkkkkkkkkkkzzkkkzzk..
+kkkkkkkkkkkkkkkkkkkk..
+kkkkkkkkkkkkkkktkkk...
+kkkkmmmmmmkkkkkkkkk...
+.kkkkkkkkkkkkkkkkk....
+..kkkkkkkkkkkkkkk.....
+""",
+    "purr": """
+......k.......k.......
+......kk.....kk.......
+......kkkkkkkkk.......
+......kkkkkkkkk.......
+......kkkkkkkkk.......
+......kzzkkkzzk.......
+......kkkktkkkk.......
+.......kkkkkkk........
+........kkkkk.........
+.......kkkkkkk........
+......kkkwwwkkk...k...
+......kkkkwkkkk...kk..
+.....kkkkkkkkkkk...kk.
+.....kkkkkkkkkkk..kkk.
+.....kkkkmkmkkkkkkkk..
+......kkkkkkkkkkkkk...
+""",
+    "flop_a": """
+................k.....k.
+......kk...kk...kk...kk.
+......kkk..kkk..kkkkkkk.
+.......kk...kk.kkkkkkkkk
+.....kkkkkkkkkkkkwkkkwkk
+...kkkkwwwwwwkkkkwkkkwkk
+..kkkkwwwwwwwwkkkkktkkkk
+kkkkkkwwwwwwwwkkkkkkkkk.
+kkkkkkkwwwwwwkkkkkkkkk..
+.kkkkkkkkkkkkkkkkkk.....
+""",
+    "flop_b": """
+................k.....k.
+.....kk......kk.kk...kk.
+.....kkk....kkk.kkkkkkk.
+......kkk...kk.kkkkkkkkk
+.....kkkkkkkkkkkkwkkkwkk
+...kkkkwwwwwwkkkkwkkkwkk
+kkkkkkwwwwwwwwkkkkktkkkk
+kkkkkkwwwwwwwwkkkkkkkkk.
+..kkkkkwwwwwwkkkkkkkkk..
+..kkkkkkkkkkkkkkkkk.....
+""",
+    "nibble_a": """
+...............k....k......
+...............kk..kk......
+...............kkkkkk......
+..............kkkkkkkkk....
+..............kkkkkkkkkk...
+..............kkkkkzzkkk...
+..............kkkkkkkkkkk..
+..............kkkkkkkkkktk.
+...........kkkkkkkkkkkkkk..
+.........kkkkkkkkkkkkkk....
+.......kkkkkkkkkkkwk.......
+.kk...kkkkkkkkkkkkkkkkkk...
+kkk..kkkkkkkkkkkkkkkkkkk...
+kk...kkkkkkkkkkkk..........
+kkk.kkkkkkkkkkkk...........
+.kkkkkkkkkkkkkk............
+..kkkkkkkkkkkkk............
+...kkkkkkkkkkk.............
+...kkkkk.kkkkkk............
+""",
+    "nibble_b": """
+..............k....k.......
+..............kk..kk.......
+..............kkkkkk.......
+.............kkkkkkkkk.....
+.............kkkkkkkkkk....
+.............kkkkkzzkkk....
+.............kkkkkkkkkkk...
+.............kkkkkkkkkktkg.
+............kkkkkkkkkkkkg..
+...........kkkkkkkkkkkk.g..
+.........kkkkkkkkkkk.......
+.......kkkkkkkkkkkwk.......
+......kkkkkkkkkkkkkkkkkk...
+kk...kkkkkkkkkkkkkkkkkkk...
+kkk..kkkkkkkkkkkk..........
+.kk.kkkkkkkkkkkk...........
+.kkkkkkkkkkkkkk............
+..kkkkkkkkkkkkk............
+...kkkkkkkkkkk.............
+...kkkkk.kkkkkk............
+""",
+    "sniff": """
+.kk...................
+kkkk..........k....k..
+kkk...........kk..kk..
+kkk...........kkkkkkk.
+kkkkkkkkkkkk.kkkkkkkk.
+.kkkkkkkkkkkkkkkkkwwkk
+..kkkkkkkkkkkkkkkkwkkk
+..kkkkkkkkkkkkkkkkkktk
+..kkkkkkkkkkkkkkkkkkk.
+..kkkkkkkkkkkkwwkk....
+..kkkkkkkkkkkkkwk.....
+..kkkkk....kkkkk......
+..kkkkkk...kkkkkk.....
+""",
+    "butt": """
+..kk..................
+.kkkk.................
+.kkk..................
+.kkk.........k....k...
+.kkkkkkkkkk..kk..kk...
+..kkkkkkkkkkkkkkkkkkk.
+...kkkkkkkkkkkkkkkkkkk
+...kkkkkkkkkkkkkkkkkkk
+...kkkkkkkkkkkkkkzzzkk
+...kkkkkkkkkkkkkkkkkkk
+...kkkkkkkkkkkkkkkkkk.
+...kkkkk...kkkkk......
+..kkkkkk..kkkkkk......
+""",
+    "hiss": """
+.kkk..................
+kkkkk...kkkkk.........
+kkkkk.kkkkkkkkk.......
+.kkkkkkkkkkkkkkk......
+..kkkkkkkkkkkkkkkkkkkk
+..kkkkkkkkkkkkkkkkkkkk
+..kkkkkkkkkkkwkkkkkwkk
+..kkkkkkkkkkkwwkkkwwkk
+..kkkkkkkkkkkkkkkkkkkk
+..kkkkkkkkkkkkwttttwkk
+..kkkkk..kkkkkkttttkk.
+..kkkk...kkkk.kkkkkk..
+..kkkk...kkkk.........
+.kkkkk...kkkkk........
+""",
+    "bite": """
+............k.....k...
+............kk...kk...
+...........kkkkkkkkk..
+...........kkkkkwwkkk.
+kk...kkkkkkkkkkkwkkkkk
+kkk.kkkkkkkkkkkkkkkktk
+kkkkkkkkkkkkkkkkkwttwk
+.kkkkkkkkkkkkkkkkttt..
+..kkkkkkkkwwkkkkkttww.
+..kkkkkkkkkwkkkkkkkkk.
+.kkkkkkkkkkkkkkk......
+.kkkk.....kkkkkkk.....
+kkkk..........kkk.....
+""",
+}
+
+
+def easton_frame(pose):
+    rows = EASTON_ART[pose].split()
+    c = Canvas(32, 32)
+    c.ascii(5, 24 - len(rows), rows, EASTON_LEGEND)
+    return c
+
+
 def cats():
     frames = [cat_frame(name, pose) for name in ("pepper", "begonia") for pose in CAT_POSES]
+    frames += [cat_frame(name, "hole") for name in ("pepper", "begonia")]
+    frames += [cat_frame("begonia", pose) for pose in BUTT_POSES]
     save("world_cats", sheet(frames), 16)
+    save("world_easton", sheet([easton_frame(pose) for pose in EASTON_ART]), 32)
 
 
 def main():

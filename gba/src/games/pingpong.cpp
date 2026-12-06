@@ -142,7 +142,7 @@ namespace
     constexpr bn::fixed PLAYER_REACH_BACK = 6;  // ... and this far behind you
     // When you're not charging, the automatic swing waits until the ball is this close in front of you (it used to go at
     // PLAYER_REACH_FRONT, 12): later, so there's more time to start a charged hit (Adam, decision 0040). Same on every
-    // level, Ma Long and training. The no-input bot check (PINGPONG_BOT_NOCHARGE) still returns every ball.
+    // level, Ma Long and training. The no-input bot check (SBT_PONG_BOT_NOCHARGE) still returns every ball.
     constexpr bn::fixed AUTO_HIT_FRONT = 4;
     constexpr bn::fixed WHIFF_MARGIN = 14;      // a ball this much beyond reach still makes you swing (and miss)
     constexpr int SHOT_BUFFER_FRAMES = 20;      // A/B tapped up to this many frames before contact still counts
@@ -466,10 +466,10 @@ namespace
     int g_drill_choice = DRILL_FOLLOW;
     bool g_malong = false;      // a match against Ma Long (the Level row's fourth choice, once unlocked)
 
-#if defined(PINGPONG_AUTOPILOT) && ! defined(PINGPONG_BOT_LEVEL)
-    #define PINGPONG_BOT_LEVEL 3    // the test bot's level (see pingpong_run())
+#if defined(SBT_PONG_BOT) && ! defined(SBT_PONG_BOT_LEVEL)
+    #define SBT_PONG_BOT_LEVEL 3    // the test bot's level (see pingpong_run())
 #endif
-#ifdef PINGPONG_BOT_NOCHARGE
+#ifdef SBT_PONG_BOT_NOCHARGE
     int g_nc_hits = 0, g_nc_whiffs = 0, g_nc_close = 0;   // the no-input check's totals (test builds only)
 #endif
 
@@ -479,8 +479,8 @@ namespace
         return g_malong && ! g_training ? 2 : g_level_choice;
     }
 
-    // ---- Buttons in a match. A bot can press them instead (PINGPONG_AUTOPILOT, test builds only).
-#ifdef PINGPONG_AUTOPILOT
+    // ---- Buttons in a match. A bot can press them instead (SBT_PONG_BOT, test builds only).
+#ifdef SBT_PONG_BOT
     struct bot_buttons
     {
         bool a = false, b = false, left = false, right = false, up = false, down = false;
@@ -492,7 +492,7 @@ namespace
 
     namespace keys
     {
-#ifdef PINGPONG_AUTOPILOT
+#ifdef SBT_PONG_BOT
         bool a_held() { return g_bot_now.a; }
         bool b_held() { return g_bot_now.b; }
         bool left_held() { return g_bot_now.left; }
@@ -1050,7 +1050,7 @@ namespace
         int bounces = 0;            // bounces on the receiver's side since the last hit
         bool point_decided = false;
         bool whiffed = false;
-#ifdef PINGPONG_AUTOPILOT
+#ifdef SBT_PONG_BOT
         int bot_auto_hits = 0;      // test builds: your automatic swings that hit ...
         int bot_whiffs = 0;         // ... and that missed (the ball went past within reach) ...
         int bot_close_whiffs = 0;   // ... of those, right in front of you (within PLAYER_REACH_X): should be ~0
@@ -1201,11 +1201,11 @@ namespace
                 ++opponent;
             }
 
-#if defined(PINGPONG_TEST_OPPONENT) && defined(SB_DEV)
+#if defined(SBT_PONG_OPPONENT) && defined(SB_DEV)
             // Test builds: always this opponent (an sb::chr id), e.g. for the names board's longest pairs.
-            if(PINGPONG_TEST_OPPONENT != sb::player_character())
+            if(SBT_PONG_OPPONENT != sb::player_character())
             {
-                opponent = PINGPONG_TEST_OPPONENT;
+                opponent = SBT_PONG_OPPONENT;
             }
 #endif
         }
@@ -2508,7 +2508,7 @@ namespace
                        " plan=", int(plan));
             }
 
-#if defined(PINGPONG_AUTOPILOT) && defined(PINGPONG_BOT_POINTS)
+#if defined(SBT_PONG_BOT) && defined(SBT_PONG_BOT_POINTS)
             BN_LOG("PPSHOT kind ", int(kind), " power ", power, " frame ", frame, " run ", run, " diff ", difficulty,
                    " plan ", int(plan), " perfect ", int(last_perfect));
 #endif
@@ -2545,7 +2545,7 @@ namespace
             else
             {
                 ++cpu_points;
-#ifdef PINGPONG_BOT_NOCHARGE
+#ifdef SBT_PONG_BOT_NOCHARGE
                 BN_LOG("PPNC lost ", why, " rally ", rally_hits);
 #endif
                 sb::sfx(bn::sound_items::sfx_miss);
@@ -2561,7 +2561,7 @@ namespace
                        " why=", why);
             }
 
-#if defined(PINGPONG_AUTOPILOT) && defined(PINGPONG_BOT_POINTS)
+#if defined(SBT_PONG_BOT) && defined(SBT_PONG_BOT_POINTS)
             BN_LOG("PPPOINT ", winner == PLAYER ? "bot" : "cpu", " ", why, " rally ", rally_hits, " last ", int(last_shot),
                    " cpu_last ", int(cpu_last_kind), " server ", server, " serveq ", serve_quality_of_last);
 #endif
@@ -2763,9 +2763,9 @@ namespace
                 if(ball.h >= HIT_MIN_H && dz >= -AUTO_HIT_FRONT && dz <= PLAYER_REACH_BACK &&
                    bn::abs(dx) <= PLAYER_REACH_X)
                 {
-#ifdef PINGPONG_AUTOPILOT
+#ifdef SBT_PONG_BOT
                     ++bot_auto_hits;
-    #ifdef PINGPONG_BOT_NOCHARGE
+    #ifdef SBT_PONG_BOT_NOCHARGE
                     // The no-input check: against Easy-Hard a rally of plain pushes never ends, so it stops after
                     // 3000 automatic swings of yours instead of after a number of matches.
                     if(++g_nc_hits % 500 == 0)
@@ -2775,7 +2775,7 @@ namespace
 
                     if(g_nc_hits >= 3000)
                     {
-                        BN_LOG("PPBOT done nocharge level ", PINGPONG_BOT_LEVEL, " bot ", PINGPONG_AUTOPILOT, " hits ",
+                        BN_LOG("PPBOT done nocharge level ", SBT_PONG_BOT_LEVEL, " bot ", SBT_PONG_BOT, " hits ",
                                g_nc_hits, " whiffs ", g_nc_whiffs, " close_whiffs ", g_nc_close);
                     }
     #endif
@@ -2784,10 +2784,10 @@ namespace
                 }
                 else if(! whiffed && dz > PLAYER_REACH_BACK && bn::abs(dx) <= PLAYER_REACH_X + WHIFF_MARGIN)
                 {
-#ifdef PINGPONG_AUTOPILOT
+#ifdef SBT_PONG_BOT
                     ++bot_whiffs;
                     bot_close_whiffs += bn::abs(dx) <= PLAYER_REACH_X;
-    #ifdef PINGPONG_BOT_NOCHARGE
+    #ifdef SBT_PONG_BOT_NOCHARGE
                     ++g_nc_whiffs;
                     g_nc_close += bn::abs(dx) <= PLAYER_REACH_X;
                     BN_LOG("PPNC whiff dx ", dx.right_shift_integer(), " dz ", dz.right_shift_integer(), " h ",
@@ -3125,14 +3125,14 @@ namespace
         }
 
 
-#ifdef PINGPONG_AUTOPILOT
+#ifdef SBT_PONG_BOT
         // ------------------------------------------------------------------------------- the test bot
-        // PINGPONG_AUTOPILOT=1|2|3 (weak / average / strong) plays your side with the same buttons you have (test
+        // SBT_PONG_BOT=1|2|3 (weak / average / strong) plays your side with the same buttons you have (test
         // builds only, decision 0040). It sees a ball only `lag` frames after it was hit, works out where it will
         // reach you, walks there (give or take `pos_err` px) and, `smash_pct` % of the time when there's time,
         // charges a smash (always against a lob, except the weak one), aiming away from the CPU and letting go up to
         // `timing_err` frames off. It serves with A (topspin), letting go up to `serve_err` px off the line.
-        // PINGPONG_AUTOPILOT=4 is a skilled HUMAN (decision 0050): it reacts like a person, 15-20 frames after the CPU's
+        // SBT_PONG_BOT=4 is a skilled HUMAN (decision 0050): it reacts like a person, 15-20 frames after the CPU's
         // hit (a new delay every ball), and it moves first and only then starts charging (it won't hold A/B until it
         // stands where it wants to be), so it only gets a full meter when there's time to walk and then charge.
         struct bot_skill
@@ -3150,7 +3150,7 @@ namespace
 
         const bot_skill& bot() const
         {
-            return BOT_SKILLS[bn::clamp(PINGPONG_AUTOPILOT, 1, 4) - 1];
+            return BOT_SKILLS[bn::clamp(SBT_PONG_BOT, 1, 4) - 1];
         }
 
         int bot_lag = 0;            // this ball's reaction delay (lag .. lag_max)
@@ -3313,9 +3313,9 @@ namespace
                             bot_plan_frame = bot_frame;
                             bot_hit_frame = frames;
                             bool lob = cpu_last_kind == SHOT_CPU_WEAK;
-                            int pct = lob && PINGPONG_AUTOPILOT > 1 ? 100 : k.smash_pct;
+                            int pct = lob && SBT_PONG_BOT > 1 ? 100 : k.smash_pct;
                             bot_charge = sb::rand_range(0, 99) < pct;
-#ifdef PINGPONG_BOT_NOCHARGE
+#ifdef SBT_PONG_BOT_NOCHARGE
                             bot_charge = false;     // the no-input check: never presses A/B in a rally
 #endif
                             // Away from the CPU: a forehand (A) goes to your left, a backhand (B) to your right.
@@ -3399,7 +3399,7 @@ namespace
         // One frame of play. Returns false when the match is over.
         bool tick()
         {
-#ifdef PINGPONG_AUTOPILOT
+#ifdef SBT_PONG_BOT
             bot_think();
 #endif
             ++a_age;
@@ -5121,7 +5121,7 @@ namespace sb
     }
 
     // A saved Ping Pong record (slot PINGPONG_FIRST + level: the leader's win count, decision 0017) as text:
-    // "12 wins". Clamped, so an odd value (SB_TEST_LONG_RECORDS, or a save from before "most wins") still fits.
+    // "12 wins". Clamped, so an odd value (SBT_CORE_LONG_RECORDS, or a save from before "most wins") still fits.
     bn::string<8> pingpong_result_text(int value)
     {
         int wins = bn::clamp(value, 1, 999);
@@ -5190,30 +5190,30 @@ void sb::pingpong_run()
         bool changing_level = false;
         bool malong_met = false;
 
-#if defined(PINGPONG_TEST_MALONG) && defined(SB_DEV)
-        // Test builds: PINGPONG_TEST_MALONG=1 opens Ma Long (Ping Pong Gold earned and handed over, Bo has told you),
+#if defined(SBT_PONG_MALONG) && defined(SB_DEV)
+        // Test builds: SBT_PONG_MALONG=1 opens Ma Long (Ping Pong Gold earned and handed over, Bo has told you),
         // =2 also beaten (the golden paddle), =3 Gold only: Bo hasn't told you yet, so he isn't in the menu (decision
-        // 0059). Add PINGPONG_TEST_MALONG_WIN and a match against him ends at once, won 5-3: the celebration and the
+        // 0059). Add SBT_PONG_MALONG_WIN and a match against him ends at once, won 5-3: the celebration and the
         // result box.
         sb::progress::debug_set_earned(GAME_PINGPONG, sb::progress::TIER_GOLD);
         sb::progress::debug_set_awarded(GAME_PINGPONG, sb::progress::TIER_GOLD);
-        sb::progress::dev_set_malong_wins(PINGPONG_TEST_MALONG == 2 ? 1 : 0);
-        sb::progress::dev_set_malong_announced(PINGPONG_TEST_MALONG != 3);
+        sb::progress::dev_set_malong_wins(SBT_PONG_MALONG == 2 ? 1 : 0);
+        sb::progress::dev_set_malong_announced(SBT_PONG_MALONG != 3);
 #endif
 
-#ifdef PINGPONG_AUTOPILOT
-        // Test builds: the bot plays PINGPONG_BOT_MATCHES matches (default 30) at PINGPONG_BOT_LEVEL (0 Easy ..
+#ifdef SBT_PONG_BOT
+        // Test builds: the bot plays SBT_PONG_BOT_MATCHES matches (default 30) at SBT_PONG_BOT_LEVEL (0 Easy ..
         // 2 Hard, 3 Ma Long; default 3) with no pages, menus, results, records or ornaments, and logs each one.
-    #ifndef PINGPONG_BOT_MATCHES
-        #define PINGPONG_BOT_MATCHES 30
+    #ifndef SBT_PONG_BOT_MATCHES
+        #define SBT_PONG_BOT_MATCHES 30
     #endif
         {
             g_training = false;
-            g_malong = PINGPONG_BOT_LEVEL == 3;
-            g_level_choice = g_malong ? 2 : PINGPONG_BOT_LEVEL;
+            g_malong = SBT_PONG_BOT_LEVEL == 3;
+            g_level_choice = g_malong ? 2 : SBT_PONG_BOT_LEVEL;
             int won = 0, points_for = 0, points_against = 0, lobs = 0, lob_points = 0, auto_hits = 0, whiffs = 0, close_whiffs = 0;
 
-            for(int n = 1; n <= PINGPONG_BOT_MATCHES; ++n)
+            for(int n = 1; n <= SBT_PONG_BOT_MATCHES; ++n)
             {
                 g.pick_opponent();
                 g.new_match();
@@ -5229,14 +5229,14 @@ void sb::pingpong_run()
                 whiffs += g.bot_whiffs;
                 close_whiffs += g.bot_close_whiffs;
                 g.bot_auto_hits = g.bot_whiffs = g.bot_close_whiffs = 0;
-                BN_LOG("PPBOT match ", n, " level ", PINGPONG_BOT_LEVEL, " bot ", PINGPONG_AUTOPILOT, w ? " won " : " lost ",
+                BN_LOG("PPBOT match ", n, " level ", SBT_PONG_BOT_LEVEL, " bot ", SBT_PONG_BOT, w ? " won " : " lost ",
                        g.my_points, "-", g.cpu_points, " lobs ", g.malong_lobs, " lob_points ", g.malong_lob_points,
                        " frames ", sb::frame_count() - start);
                 g.hide_hud();
             }
 
-            BN_LOG("PPBOT done level ", PINGPONG_BOT_LEVEL, " bot ", PINGPONG_AUTOPILOT, " won ", won, " of ",
-                   PINGPONG_BOT_MATCHES, " points ", points_for, "-", points_against, " lobs ", lobs, " lob_points ",
+            BN_LOG("PPBOT done level ", SBT_PONG_BOT_LEVEL, " bot ", SBT_PONG_BOT, " won ", won, " of ",
+                   SBT_PONG_BOT_MATCHES, " points ", points_for, "-", points_against, " lobs ", lobs, " lob_points ",
                    lob_points, " auto_hits ", auto_hits, " whiffs ", whiffs, " close_whiffs ", close_whiffs);
 
             constexpr const char* flight_names[5] = { "serve", "normal", "attack", "kill", "lob" };
@@ -5284,7 +5284,7 @@ void sb::pingpong_run()
                 malong_met = true;
             }
 
-#ifdef PINGPONG_TEST_MALONG_WIN
+#ifdef SBT_PONG_MALONG_WIN
             if(g.malong)
             {
                 g.my_points = 5;

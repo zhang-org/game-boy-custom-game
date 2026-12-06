@@ -2,25 +2,37 @@
 //
 // Two modes (the mode picker, sb::mode_menu; docs/decisions/0016-mode-menu-one-list.md):
 // - Downhill (the main mode, ornaments): pick a level (Easy, Medium or Hard) and ride to the finish line at the
-//   bottom of the hill with HEARTS hearts. A crash costs a heart and most of your speed, and so does riding past a
-//   gate instead of through it (just the heart: "Missed!", decision 0034); losing the last one is a wipeout.
+//   bottom of the hill with HEARTS hearts. A crash costs a heart and most of your speed; losing the last one is a
+//   wipeout. A level has red and blue gates again (decision 0067, LEVEL_GATES; 0065 had taken them out): riding past
+//   one costs a heart too (MISSED_GATE_COSTS_HEART). (The golden gates are gone everywhere: decision 0069.)
 //   Reaching the finish clears the level: Bronze = Easy, Silver = Medium, Gold = Hard. No timer, no ghost.
 //   Every ride is a new random hill, laid out from the level's row in LEVELS (length, speed, difficulty tiers),
 //   so it's never the same ride twice; the safe line (see "The hill") keeps it passable. A level has no points
-//   and no score (stage 4, docs/decisions/0030-sled-level-scoring-removed.md): gates, the golden gate's sparkle
-//   and the tricks are there for fun, and the results box shows how far you got, not a score.
-// - Endless (high score only): the same random hill with no end. It speeds up (ENDLESS_PACES) and gets tighter
-//   (a tier every ENDLESS_TIER_EVERY pixels), HEARTS hearts (only crashes cost one: a missed gate just scores
-//   nothing). Quitting from the pause menu keeps the score.
-// Family on the sides (decision 0034): now and then the bank trees open up on one side and someone in the family
-//   (every other time a brother or sister) walks in and waves, or sleds alongside for a bit. Just for show.
-// The family (decision 0034): at the top, the player's brother or sister pushes the sled off during the countdown
-//   and "GO!" (family_pushers(): a Wang gets the other two, Cherry gets Charly, Bo and Billy: decision 0063); at a
-//   level's finish line everyone
-//   else runs in from both sides and cheers at the bottom (finish_cheer(); A skips to the results).
-// Scoring, Endless only (decisions 0023 and 0034): a point per metre (PX_PER_METRE pixels), a gate you ride
-//   through is GATE_POINTS_START (+10), and every 10th gate (golden) you ride through makes it GATE_POINTS_RAISE
-//   more from then on (+20, +30 ...: gate_value()), JUMP_POINTS for every jump. In the air the rider does a trick in both modes (trick_pose()).
+//   and no score (stage 4, docs/decisions/0030-sled-level-scoring-removed.md): the tricks are there for fun, and
+//   the results box shows how far you got, not a score.
+// - Endless (high score only): the same random hill with no end. It speeds up (ENDLESS_PACES) and gets tighter (a tier
+//   every ENDLESS_TIER_EVERY pixels), HEARTS hearts (only crashes cost one: a missed gate just scores nothing). Quitting
+//   from the pause menu keeps the score. Hidden until the skis are unlocked
+//   (sb::progress::skis_unlocked(), decision 0065): not in the mode menu, no Endless how-to page
+//   (controls_pages_now()), no record on the map or the High scores screen (sled_best_text(), sled_mode_record()).
+//   Endless is skied (decision 0065, "skiing" below): the player rides their ski sheet instead of the sled. Cherry (who
+//   gave them the skis on the map) leads them off at the start and leaves by a path through the trees; every VISIT_GATES
+//   gates they ride through she comes by for a jump together (a visit, decision 0069: VISIT_SETUPS ramps, PAIR_TRICKS);
+//   at a wipeout she skis round everything to them and helps them up. Playing as Cherry: Charly, Billy and Bo.
+// The banks (decision 0069): the forest on both sides is background, put together at random while you ride from the
+//   pieces in sled_hill.bmp (sled_bank.h): forest, clearings, a path in, a path out, open snow below a level's finish.
+//   Everyone who comes by comes and goes on a path, a real gap in the trees, and is drawn until they're off the screen.
+// Family on the sides (decision 0034): now and then someone in the family (every other time a brother or sister) comes
+//   down a path and waves, or sleds alongside for a bit and goes out by another path. Just for show.
+// The family (decision 0034): at the top of a level the player's brother or sister pushes the sled off during the
+//   countdown and "GO!" (family_pushers(): a Wang gets the other two, Cherry gets Charly, Bo and Billy: decision
+//   0063; on skis Cherry leads instead, or Charly, Billy and Bo for Cherry: decision 0067); at a level's finish line
+//   everyone else runs in from both sides and cheers
+//   at the bottom (finish_cheer(); A skips to the results).
+// Scoring, Endless only (decisions 0023, 0030 and 0069): a point per metre (PX_PER_METRE pixels), a gate you ride
+//   through is GATE_POINTS_START (+10), a jump JUMP_POINTS, and a jump together with a friend TOGETHER_POINTS, once a
+//   visit; it makes every gate after it GATE_POINTS_RAISE more (+20, +30 ...: gate_value()). In the air the rider does a
+//   trick in both modes (trick_pose()).
 // Records (decision 0030): only Endless's best score (record_slot::SLED_ENDLESS). Slots SLED_FIRST .. +2 (the old
 //   per-level scores) are unused.
 // Obstacles: each one is a tree, rock, two rocks or snowman for the game (its hitbox, obstacle_boxes) and has a
@@ -37,30 +49,47 @@
 // Everything is drawn at ZOOM (80%) so you can see further down the hill. All the game logic works in
 // unzoomed "course" coordinates; only draw_x() / draw_y() scale things for the screen.
 //
-// Test switches (make USERFLAGS=..., with -DSB_TEST_GAME=2; DEVELOPMENT_NOTES section 10):
-//   SLED_AUTOPILOT=1|2|3       a bot steers (weak / average / strong)
-//   SLED_BOT_LOOP=0|1|2|3      with SLED_AUTOPILOT: rides level 0-2 (or 3 = Endless) SLED_BOT_RUNS times in a row
+// Test switches (make USERFLAGS=..., with -DSBT_CORE_GAME=2; DEVELOPMENT_NOTES section 10):
+//   SBT_SLED_BOT=1|2|3       a bot steers (weak / average / strong)
+//   SBT_SLED_BOT_LOOP=0|1|2|3      with SBT_SLED_BOT: rides level 0-2 (or 3 = Endless) SBT_SLED_BOT_RUNS times in a row
 //                              with no menus, logging "EV sled bot ..." per run, then "EV sled bot done"
-//   SLED_TEST_FINISH=0|1|2     starts that level a few seconds before its finish line (banner, celebration, the
+//   SBT_SLED_FINISH=0|1|2     starts that level a few seconds before its finish line (banner, celebration, the
 //                              results and the ornament), "SHOT sled_finish" as you cross it
-//   SLED_TEST_FINISH_LOSE=<digits>  with SLED_TEST_FINISH: a crash (1) or a missed gate (2) per digit on the
+//   SBT_SLED_FINISH_LOSE=<digits>  with SBT_SLED_FINISH: a crash (1) or a missed test gate (2) per digit on the
 //                              run-in, to check the hearts at the finish (test_finish_lose_setup())
-//   SLED_TEST_TRICK=0..3 | 9   starts Easy with a ramp straight ahead after every section: that trick (spin, flip,
+//   SBT_SLED_TRICK=0..3 | 9   starts Easy with a ramp straight ahead after every section: that trick (spin, flip,
 //                              hands, roll) on every jump, or 9 = each in turn; "SHOT sled_trick_<name>" mid-air
-//   SLED_TEST_NO_LAUNCH        the old jumps that landed on the log, to compare
-//   SLED_TEST_WIPEOUT=0..3     starts that level (3 = Endless) with one heart left and a rock straight ahead: the
+//   SBT_SLED_NO_LAUNCH        the old jumps that landed on the log, to compare
+//   SBT_SLED_WIPEOUT=0..3     starts that level (3 = Endless) with one heart left and a rock straight ahead: the
 //                              wipeout scene ("SHOT sled_wipeout_slowmo" / _tumble / _landed / _stamp), then the
 //                              results box
-//   SLED_TEST_OBSTACLES        starts Easy with every obstacle look in rows across the hill ("SHOT sled_obstacles")
-//   SLED_TEST_MISS=0..3        starts that level (3 = Endless) with three gates far off the sled's straight way down:
+//   SBT_SLED_OBSTACLES        starts Easy with every obstacle look in rows across the hill ("SHOT sled_obstacles")
+//   SBT_SLED_MISS=0..3        starts that level (3 = Endless) with three gates far off the sled's straight way down:
 //                              a level loses a heart at each ("SHOT sled_missed"), the third is the wipeout; Endless
-//                              loses none
-//   SLED_TEST_PLAYER=<id>      rides as that character (sb::chr): who pushes at the top, who cheers at the finish
+//                              loses none.
+//   SBT_SLED_SKIS               (sb_progress.cpp) the skis are always unlocked: Endless in the menu, pages, records
+//   SBT_SLED_PLAYER=<id>      rides as that character (sb::chr): who pushes at the top, who cheers at the finish
 // The family (decision 0034): every run, the dev ROM logs "EV sled push <names>" and "SHOT sled_push"; a level's
 //   finish "EV sled finish crowd 9", "SHOT sled_cheer_run" (twice, mid run-in) and "SHOT sled_cheer"; a level's
 //   results box "SHOT sled_results".
 //
-// Art: tools/art/make_sled.py -> graphics/sled/. Music: sled_song.
+//   SBT_SLED_SKIS with SBT_SLED_WIPEOUT=3 / SBT_SLED_MISS=3: straight onto skis. Every Endless run logs
+//   "EV sled ski teacher ...", "SHOT sled_ski_teacher" / "sled_ski_wave"; a ski wipeout "EV sled ski <name> skis in to
+//   help you up" and "SHOT sled_ski_helper_coming" / "sled_ski_helper" / "sled_ski_helper_pull" / "sled_ski_helper_up".
+//   SBT_SLED_CALM (decision 0069): ski Endless with no teacher and one friend's visit after another (open sections between,
+//   ramps at x 0, for a skier who isn't steered). SBT_SLED_TOGETHER=0..3 (match, five, switch, mirror) and
+//   SBT_SLED_SETUP=0..3 (side, big, follow, triple) pick the trick and the ramps. A visit logs "EV sled visit earned",
+//   "... laid <setup> <trick>", "... <name> skis in", "... jumps <n>", "... pair <trick> <setup>", "EV sled together <n>",
+//   "... <name> gone ... together|missed", "SHOT sled_visit" (SBT_SLED_CALM only: every 12 frames, every frame of the trick),
+//   "sled_visit_points" and "sled_gates_now".
+//   SBT_SLED_SEED=<n>: every run is hill <n>.
+//   SBT_SLED_WIPE_SEED=<runs> (decision 0069): that many ski wipeouts in a row, each somewhere else (the same ones every
+//   time; with SBT_SLED_CALM in the middle of a visit), logging "EV sled wipe seed ... helper ok|NO WAY over <n>" and
+//   "EV sled wipe done". In every dev ROM "CHECK FAIL sled buddy over something" means a skier was drawn over something.
+//   The side family's paths: "SHOT sled_side_path_in" / "sled_side_path_out" / "sled_side_walk_in".
+//
+// Art: tools/art/make_sled.py -> graphics/sled/; the skiers and skis: tools/art/make_ski.py -> graphics/ski/.
+// Music: sled_song.
 #include "bn_bg_palette_ptr.h"
 #include "bn_bg_palettes.h"
 #include "bn_color.h"
@@ -80,7 +109,6 @@
 #include "bn_vector.h"
 
 #include "bn_music_items.h"
-#include "bn_regular_bg_items_sled_hill.h"
 #include "bn_sound_items.h"
 #include "bn_sprite_items_sled_banner.h"
 #include "bn_sprite_items_sled_course.h"
@@ -91,6 +119,26 @@
 #include "bn_sprite_items_sled_sled.h"
 #include "bn_sprite_items_sled_track.h"
 #include "bn_sprite_items_sled_wipeout.h"
+#include "bn_sprite_items_ski_adam.h"
+#include "bn_sprite_items_ski_skis.h"
+#include "bn_sprite_items_ski_charly.h"
+#include "bn_sprite_items_ski_billy.h"
+#include "bn_sprite_items_ski_bo.h"
+#include "bn_sprite_items_ski_cherry.h"
+#include "bn_sprite_items_ski_lillian.h"
+#include "bn_sprite_items_ski_cheng.h"
+#include "bn_sprite_items_ski_ella.h"
+#include "bn_sprite_items_ski_aiden.h"
+#include "bn_sprite_items_ski_alyssa.h"
+#include "bn_sprite_items_ski_adam_hat.h"
+#include "bn_sprite_items_ski_charly_hat.h"
+#include "bn_sprite_items_ski_billy_hat.h"
+#include "bn_sprite_items_ski_bo_hat.h"
+#include "bn_sprite_items_ski_lillian_hat.h"
+#include "bn_sprite_items_ski_cheng_hat.h"
+#include "bn_sprite_items_ski_ella_hat.h"
+#include "bn_sprite_items_ski_aiden_hat.h"
+#include "bn_sprite_items_ski_alyssa_hat.h"
 
 #include "sb_audio.h"
 #include "sb_characters.h"
@@ -104,9 +152,12 @@
 #include "sb_text.h"
 #include "sb_ui.h"
 #include "sb_variants.h"
+#include "sled_bank.h"
 
 namespace
 {
+    using sled::course_random;
+
     // ---------------------------------------------------------------------------- tuning
     // Speeds are in pixels per frame (60 frames per second). Distances down the hill are in pixels.
 
@@ -122,7 +173,7 @@ namespace
     // The three levels (Downhill). Everything about how hard a level is lives in one row. The difficulty tier
     // (see sled_game::hill_section()) goes from tier_first at the start to tier_last near the finish: higher
     // tiers bring narrower gates, less room beside the safe line, forests (tier 1+), chutes and double logs (2+).
-    // Tuned with the bots (SLED_BOT_LOOP; numbers in decision 0023): Easy is cleared by nearly everyone, Hard
+    // Tuned with the bots (SBT_SLED_BOT_LOOP; numbers in decision 0023): Easy is cleared by nearly everyone, Hard
     // needs skill.
     struct level_def
     {
@@ -142,30 +193,34 @@ namespace
 
     constexpr int HEARTS = 3;                   // hearts you can lose (crashes, and in a level missed gates): the
                                                 // last one is a wipeout
+    constexpr bool LEVEL_GATES = true;          // a level has red and blue gates (decision 0067 brought them back
+                                                // after 0065; never golden: gate_item()). The obstacles are back to
+                                                // before 0065 too (no extra squeeze or obstacles).
+                                                // TEXT IN SYNC: the "Steer" and "Hearts" pages
     constexpr bool MISSED_GATE_COSTS_HEART = true;  // a level (not Endless): riding past a gate costs a heart
                                                 // (decision 0034). TEXT IN SYNC: the "Steer" and "Hearts" pages
     constexpr int HEART_BLINK_FRAMES = 40;      // the hearts blink the lost one this long
     constexpr int SLALOM_SWING_PCT = 45;        // a level's slalom: sideways px per 100 down to the next gate, at most
     constexpr int JUMP_GATE_SHIFT = 12;         // a level's gate after a jump: this far from the ramp's line, at most
 
-    // Scoring (Endless only; decisions 0023, 0030 and 0034). Riding scores a point per metre: about 12 a second
-    // at the start, 24 at the top speed. A gate starts at GATE_POINTS_START, and every golden gate you ride THROUGH
-    // makes all the gates after it worth GATE_POINTS_RAISE more (+10, then +20 after the first gold, +30 after the
-    // second ...); the golden gate itself already scores the new value ("Gates now +20!"). Riding past a golden
-    // gate raises nothing. A jump (about one section in six) is JUMP_POINTS. The levels score nothing.
+    // Scoring (Endless only; decisions 0023, 0030 and 0069). Riding scores a point per metre: about 12 a second at the
+    // start, 24 at the top speed. A gate starts at GATE_POINTS_START; every Together! jump you land with a friend makes
+    // all the gates after it worth GATE_POINTS_RAISE more (+10, then +20, +30 ...). Riding through VISIT_GATES gates
+    // brings the friend (a miss doesn't count, and doesn't start the count again). Any other jump is JUMP_POINTS. The
+    // levels score nothing.
     constexpr int PX_PER_METRE = 10;
-    constexpr int GATE_POINTS_START = 10;       // TEXT IN SYNC: the "Endless" how-to page says "Gate +10" ...
-    constexpr int GATE_POINTS_RAISE = 10;       // ... "Gold  gates +10" (how-to)
-    constexpr int GOLDEN_EVERY = 10;            // every 10th gate is golden (the "Steer" page: "Every 10th gate
-                                                // is gold.")
-    constexpr int JUMP_POINTS = 50;             // ... the "Endless" page says "+50"
+    constexpr int GATE_POINTS_START = 10;       // TEXT IN SYNC: the "Ski Endless" how-to page says "Gate +10" ...
+    constexpr int GATE_POINTS_RAISE = 10;       // ... and "gates then score 10 more"
+    constexpr int VISIT_GATES = 10;             // ... never told to the player (decision 0080)
+    constexpr int JUMP_POINTS = 50;             // ... "Jump +50"
+    constexpr int TOGETHER_POINTS = 100;        // ... "Together +100": once a visit, instead of JUMP_POINTS
 
     constexpr int AIR_FRAMES = 42;              // time in the air after a ramp
     constexpr int AIR_HEIGHT = 16;              // how high the sled flies
     constexpr bn::fixed RAMP_BONUS = 0.5;       // extra speed when you land
     constexpr bn::fixed SPEED_EASE_UP = bn::fixed(1) / 50;   // how quickly you pick up speed
     constexpr bn::fixed SPEED_EASE_DOWN = bn::fixed(1) / 16; // ... and lose it
-#ifdef SLED_TEST_NO_LAUNCH
+#ifdef SBT_SLED_NO_LAUNCH
     constexpr bn::fixed LAUNCH_SPEED = 0;       // test builds: the old jumps (no throw), to compare
 #else
     constexpr bn::fixed LAUNCH_SPEED = 2.5;     // a ramp throws you forward at least this fast, so every jump clears
@@ -177,6 +232,23 @@ namespace
     constexpr int LOG_AFTER_RAMP = 76;          // the log lies this far past its ramp
     constexpr int RAMP_HALF = 20;               // hit the ramp within this many pixels of its middle (the art
                                                 // in make_sled.py: lip 36 px wide, foot 44 px)
+    // The ramps (an IT_RAMP's variant). All but the plain one are a friend's visit's (decision 0069).
+    enum ramp_kind { RAMP_PLAIN, RAMP_BIG, RAMP_SMALL, RAMP_SMALL_LAST, RAMP_KIND_COUNT };
+
+    struct ramp_def
+    {
+        int half;               // hit it within this many pixels of its middle
+        int air;                // frames in the air
+        int height;             // how high
+        int art_half, art_top;  // what it covers on the snow (for laying things out clear of it)
+    };
+
+    constexpr ramp_def RAMPS[RAMP_KIND_COUNT] = {
+        { RAMP_HALF, AIR_FRAMES, AIR_HEIGHT, 23, -13 },
+        { 46, AIR_FRAMES, 22, 51, -17 },        // the big one you share
+        { RAMP_HALF, 24, 8, 22, 2 },            // three in a row: two quick hops ...
+        { RAMP_HALF, 36, 14, 22, 2 },           // ... and the last, a bit higher
+    };
     constexpr int GATE_MARGIN = 0;              // the sled's middle must be this far inside the poles
 
     // Steering (sideways) physics: a little momentum so it feels like sliding on snow.
@@ -196,6 +268,8 @@ namespace
     constexpr int SLED_Y = -36;
     constexpr int SLED_X_LIMIT = 84;
     constexpr int START_CLEAR = 220;            // pixels of open hill before the first section
+    constexpr int START_CLEAR_SKI = 340;        // ... on skis: room for the friends who lead you off to turn away and
+                                                // leave by their path (decision 0069)
     constexpr int SPAWN_AHEAD = 200;            // things appear this far below the sled (just off screen)
     constexpr int DESPAWN_Y = -104;
     constexpr int FINISH_STOP = 84;             // after the finish line the sled glides to a stop this far past it
@@ -210,35 +284,40 @@ namespace
                                                 // this far up the hill, pushing on the sled's back over her head
     constexpr int PUSH_FRAMES = 30;             // after "GO!" they run with the sled this long, then let go and wave
     constexpr bn::fixed PUSH_ACCEL = bn::fixed(1) / 20;     // the push: 1.5 px/frame when they let go
-    constexpr int BANKS_END_BEFORE = 110;       // a level's bank trees end this far above the finish line (off
-                                                // screen once you cross it: the crowd needs their palette)
     constexpr int CROWD_AFTER = 44;             // the crowd stands this far below where the sled stops ...
     constexpr int CROWD_SPACING = 20;           // ... in a shallow V, this far apart
     constexpr int CROWD_RUN_FROM = 160;         // they run in from this far out to the sides (off screen)
     constexpr bn::fixed CROWD_RUN_SPEED = bn::fixed(5) / 2;
-    // Family on the sides (decision 0034): now and then the bank trees on one side stop for a stretch (an opening)
-    // and someone in the family comes through it: walks in and waves as you go by, or sleds alongside you for a
-    // bit. Just for show: no collision, no effect on the run, always out at the bank (never among the obstacles).
-    // The player's brothers and sisters come every other time (side_family_pick()).
+    // Family on the sides (decision 0034): now and then there's a path through the trees on one side (decision 0069:
+    // a real gap, sled_bank.h) and someone in the family comes down it: walks in, waves as you go by and walks back up
+    // it, or sleds alongside you past a clearing and goes out by another path. Just for show: no collision, no effect
+    // on the run, always out at the bank (never among the obstacles). The player's brothers and sisters come every
+    // other time (side_family_pick()).
     constexpr bool SIDE_FAMILY = true;
-    constexpr int OPEN_FIRST = 600;             // the first opening is at least this far down the hill
-    constexpr int OPEN_LEN = 360;               // an opening is this long (no bank trees on that side)
-    constexpr int OPEN_GAP_MIN = 650;           // from the end of one opening to the start of the next ...
+    constexpr int OPEN_FIRST = 600;             // the first one is at least this far down the hill
+    constexpr int OPEN_SLED_LEN = 320;          // a sledder's way out starts this far below the top of the way in (or a
+                                                // piece further)
+    constexpr int OPEN_GAP_MIN = 650;           // from the end of one to the start of the next ...
     constexpr int OPEN_GAP_MAX = 1000;          // ... (a ride: Easy 3, Medium about 4, Hard 5)
-    constexpr int OPEN_END_BEFORE = 600;        // a level: no opening starts closer than this to the finish
-    constexpr int SIDE_SPOT_X = 114;            // where a walker stands and a sledder rides (course x, either side;
-                                                // the sled reaches 84, the bank trees stand at 100-138)
-    constexpr int SIDE_OUT_X = 172;             // off the screen at the side
+    constexpr int OPEN_END_BEFORE = 600;        // a level: none starts closer than this to the finish
+    constexpr int SIDE_SPOT_X = 104;            // where a walker stands and a sledder rides (course x, either side;
+                                                // the sled reaches 84, the bank's trees start at 109)
     constexpr bn::fixed SIDE_WALK_SPEED = bn::fixed(5) / 4;
-    constexpr bn::fixed SIDE_SLED_SPEED = bn::fixed(5) / 2;     // a sledder's sideways speed, in and out
+    // The paths (decision 0069): a way in or out runs PATH_LEN down the hill, between x PATH_OUT_X (off the screen) and
+    // PATH_IN_X (the side of the hill, where a walker stands and a sledder rides). make_sled.py draws them to match
+    // (path_mid()). Everyone who comes by uses them, and nobody goes before they're off the screen.
+    constexpr int PATH_LEN = 80;
+    constexpr int PATH_OUT_X = 172;
+    constexpr int PATH_IN_X = SIDE_SPOT_X;
     // The wipeout scene after the last crash (wipe_step()), in frames from the crash.
     constexpr int WIPE_GREY_FRAMES = 30;        // the hill fades to grey (the rider keeps its colours)
     constexpr int WIPE_TUMBLE_FRAMES = 72;      // the rider tumbles through the air ...
     constexpr int WIPE_STAMP = 100;             // ... lands, and here "WIPED OUT" stamps down (with the sting)
     constexpr int WIPE_SKIP_FROM = 60;          // A skips from here on (to the stamp, or after it to the results)
-    constexpr int WIPE_END = 176;               // the results box
+    constexpr int WIPE_END = 176;               // the results box (a level: on skis it's WIPE_SKI_END, decision 0067)
     constexpr int WIPE_THROW = 56;              // the rider lands this far down the hill from the sled ...
-    constexpr int WIPE_SIDE = 28;               // ... and this far to the side
+    constexpr int WIPE_SIDE = 28;               // ... and this far to the side, if there's nothing there (else the
+                                                // nearest clear spot: plan_wipeout(), decision 0069)
     constexpr int MENU_SLED_X = -16;            // the sled waits here while the mode menu covers the middle, and
                                                 // slides back to x 0 during the countdown (runs start at 0)
 
@@ -266,7 +345,7 @@ namespace
     constexpr int TRACK_STEP = 6;
     constexpr int MAX_ITEMS = 128;              // gates, obstacles, ramps, logs and the finish laid out ahead of the
                                                 // sled (never more than ~100: the hill is made as you ride, see
-                                                // hill_generate()). The trees along the edges are not stored.
+                                                // hill_generate()). The trees along the edges are background.
 
     // ------------------------------------------------------------------------ Endless
     // Record: extra record slot SLED_ENDLESS_SLOT, the best score (higher = better, 0 = none). It's Sled Dash's
@@ -275,10 +354,11 @@ namespace
     constexpr int HILL_AHEAD = 520;             // lay out sections until this far below the sled
     constexpr int ENDLESS_TIER_EVERY = 2400;    // pixels (240 m) per difficulty tier
     constexpr int TIER_MAX = 6;
-#ifdef SLED_TEST_REBASE
-    constexpr int ENDLESS_REBASE = SLED_TEST_REBASE;    // test builds: move distances back often, to test it
+#ifdef SBT_SLED_REBASE
+    constexpr int ENDLESS_REBASE = SBT_SLED_REBASE / 320 * 320;    // test builds: move distances back often, to test it
 #else
-    constexpr int ENDLESS_REBASE = 16384;       // distances are moved back by this once the sled passes 2x it
+    constexpr int ENDLESS_REBASE = 16320;       // distances are moved back by this once the sled passes 2x it (a
+                                                // multiple of 320: 256 background px, the banks' map stays put)
                                                 // (bn::fixed overflows above ~500 000: DEVELOPMENT_NOTES §10)
 #endif
 
@@ -292,8 +372,156 @@ namespace
                   sb::variant_option_count(sb::variant_id::SLED_ENDLESS_PACE));
 
     // The kinds of section the hill is made of (see sled_game::hill_section()).
+    // (A friend's visit in ski Endless is laid out by lay_visit(), decision 0069.)
     enum section_type { SEC_OPEN, SEC_SLALOM, SEC_JUMP, SEC_FOREST, SEC_CHUTE, SEC_COUNT };
     [[maybe_unused]] constexpr const char* SECTION_NAMES[SEC_COUNT] = { "open", "slalom", "jump", "forest", "chute" };
+
+    // ------------------------------------------------------------------------ skiing (decisions 0065, 0067, 0069)
+    // Endless is skied, not sledded: the player rides their ski sheet (graphics/ski, tools/art/make_ski.py; the Santa
+    // hat copy while their hat is on, decision 0058), one 32x32 sprite instead of the sled and the sitting rider. The
+    // physics, hitbox, gates and scoring are Endless's, unchanged. Cherry, who gave you the skis, skis ahead of you
+    // at the start as your teacher (the family push is for the sled), then leaves by a path through the trees; every
+    // VISIT_GATES gates she comes by and jumps with you (a visit); at a wipeout she skis in and helps you up. Playing as
+    // Cherry, her three Sled pushers do it (decision 0067): Charly, Billy and Bo lead her off in a V and leave in a
+    // line, then take turns at the visits, and the last one (or Charly) helps her up.
+    enum ski_frame
+    {
+        SKI_STRAIGHT, SKI_STRAIGHT_B, SKI_TURN_LEFT, SKI_TURN_RIGHT, SKI_JUMP, SKI_TRICK, SKI_CRASH, SKI_SPRAWL,
+        SKI_WAVE_A, SKI_WAVE_B, SKI_STOP,
+        SKI_SIT,        // sitting up after a wipeout, the screen-right hand up to be pulled up (decision 0067)
+        SKI_REACH,      // snowplough, the screen-right hand held out low to help someone up (decision 0067)
+        SKI_FIVE        // in the air, the screen-right arm up and out for a high five (decision 0069)
+    };
+
+    struct ski_sheets
+    {
+        const bn::sprite_item& plain;
+        const bn::sprite_item& hat;     // Cherry: her own sheet (she always wears her hat)
+    };
+
+    const ski_sheets SKI_SHEETS[sb::character_count] = {     // sb::chr order
+        { bn::sprite_items::ski_adam, bn::sprite_items::ski_adam_hat },
+        { bn::sprite_items::ski_charly, bn::sprite_items::ski_charly_hat },
+        { bn::sprite_items::ski_billy, bn::sprite_items::ski_billy_hat },
+        { bn::sprite_items::ski_bo, bn::sprite_items::ski_bo_hat },
+        { bn::sprite_items::ski_cherry, bn::sprite_items::ski_cherry },
+        { bn::sprite_items::ski_lillian, bn::sprite_items::ski_lillian_hat },
+        { bn::sprite_items::ski_cheng, bn::sprite_items::ski_cheng_hat },
+        { bn::sprite_items::ski_ella, bn::sprite_items::ski_ella_hat },
+        { bn::sprite_items::ski_aiden, bn::sprite_items::ski_aiden_hat },
+        { bn::sprite_items::ski_alyssa, bn::sprite_items::ski_alyssa_hat },
+    };
+
+    // The skier's sheet: the player's with their own Santa hat if it's on; anyone else plain (Cherry: hers).
+    const bn::sprite_item& ski_sheet(int character)
+    {
+        const ski_sheets& s = SKI_SHEETS[character];
+        return character == sb::player_character() && sb::progress::santa_hat_on(character) ? s.hat : s.plain;
+    }
+
+    // Who skis with you: Cherry (decision 0065). When you are Cherry, her three Sled pushers (family_pushers(),
+    // decision 0063) instead (decision 0067): all three lead her off at the start, and they take turns in this order
+    // at a friend's visits and at a wipeout.
+    constexpr int CHERRY_SKI_BUDDIES[] = { sb::chr::CHARLY, sb::chr::BILLY, sb::chr::BO };
+    constexpr int CHERRY_SKI_BUDDY_COUNT = 3;
+
+    // The long skis on the snow (ski_skis, 16x16: make_ski.py): a second sprite behind the skier, since the 32x32
+    // frames only have room for the boots' end of them. Straight, turning left / right, snowplough; red (yours,
+    // Charly's), then the same four in green (Cherry's). None in the air, the crash or the sprawl (those frames
+    // draw their own).
+    constexpr int SKIS_GREEN = 4;
+    constexpr int SKIS_DY = 20;                 // the skis sprite's middle below the skier's (its row 0 = the skier's
+                                                // row 28)
+
+    int skis_frame_for(int ski_frame, int character)
+    {
+        int frame;
+
+        switch(ski_frame)
+        {
+        case SKI_STRAIGHT:
+        case SKI_STRAIGHT_B:
+        case SKI_WAVE_A:
+        case SKI_WAVE_B:
+            frame = 0;
+            break;
+        case SKI_TURN_LEFT:
+            frame = 1;
+            break;
+        case SKI_TURN_RIGHT:
+            frame = 2;
+            break;
+        case SKI_STOP:
+        case SKI_REACH:
+            frame = 3;
+            break;
+        default:
+            return -1;
+        }
+
+        return character == sb::chr::CHERRY ? frame + SKIS_GREEN : frame;
+    }
+
+    constexpr int SKI_DY = -2;                  // the skier's middle, from the sled's (boots and skis on the sled's
+                                                // runners: rows 26-31 of the 32x32 frame)
+    constexpr int TEACH_AHEAD = 34;             // Cherry waits this far down the hill from you for the countdown ...
+    constexpr int TEACH_LEAD = 84;              // ... leads for this many frames after "GO!" (in the open snow
+                                                // before the first section, START_CLEAR_SKI), drifting ahead ...
+    constexpr int TEACH_WEAVE = 18;             // ... in easy swings this wide, either side of the middle ...
+    constexpr int TEACH_AHEAD_END = 60;         // ... to here, then turns off and leaves by the path (decision 0069)
+    constexpr int TEACH_LINE_AHEAD = 112;       // Cherry's three: the front one drifts ahead to here, the others line up
+    constexpr int TEACH_LINE_GAP = 36;          // behind this far apart, and all take the same path, one by one
+    constexpr int TEACH_WING_X = 24;            // Cherry's three teachers (decision 0067): Charly in front, Billy and
+    constexpr int TEACH_WING_BACK = 16;         // Bo this far to his sides and up the hill (a little V) ...
+    constexpr int TEACH_FRONT_EXTRA = 14;       // ... and Charly this much further down than Cherry would be
+    // The help-up at a ski wipeout (decision 0067; frames from the crash). "WIPED OUT" stamps down at WIPE_STAMP and
+    // slides up out of the way at WIPE_STAMP_LIFT; meanwhile your buddy skis down from above the screen in easy
+    // swings, stops beside you, holds out a hand, you sit up and take it, and stand; then the results box.
+    constexpr int WIPE_HELP_FROM = 96;          // she sets off from above the screen ...
+    constexpr int WIPE_HELP_ARRIVE = 170;       // ... and stops beside you here ...
+    constexpr int WIPE_HELP_REACH = 182;        // ... holds out her hand ...
+    constexpr int WIPE_HELP_SIT = 192;          // ... you sit up and take it ...
+    constexpr int WIPE_HELP_UP = 210;           // ... and stand up; she waves ...
+    constexpr int WIPE_SKI_END = 252;           // ... then the results box
+    constexpr int WIPE_STAMP_LIFT = 144;        // "WIPED OUT" slides up to the top over 16 frames from here
+    constexpr int WIPE_HELP_SIDE = 26;          // she stops this far from you, on the middle's side ...
+    constexpr int WIPE_HELP_BELOW = 4;          // ... and this much further down the hill
+    // A friend's visit in ski Endless (decision 0069, replacing 0067's random calm stretches): VISIT_GATES gates bring
+    // it, right away (lay_visit() lays it out from just below the screen in place of what was there). Your friend comes
+    // in along a path through the trees, skis beside you, jumps with you off one of the VISIT_SETUPS and, if you take
+    // the ramp too, you do one of the PAIR_TRICKS: "Together!" (TOGETHER_POINTS, and every gate is worth more). Then
+    // they leave by another path. Few obstacles, all on the other half of the hill, no gates, no logs; the speed and the
+    // tier stay what your distance says. The friend is just for show: no collision.
+    constexpr int VISIT_RAMP_X = 56;            // the friend's ramp (on their side of the hill) ...
+    constexpr int VISIT_YOUR_RAMP_MAX = 12;     // ... yours on the safe line, no further over to their side than this
+    constexpr int VISIT_LANE_MIN = 46;          // they ski on their own side, this far out from the middle ...
+    constexpr int VISIT_BESIDE = 40;            // ... this far beside you if they can ...
+    constexpr int VISIT_APART = 28;             // ... and if you crowd them, they go ahead a little instead
+    constexpr int VISIT_AWAY = 30;              // the obstacles stand at least this far over on the other side
+    constexpr int VISIT_FOLLOW = 48;            // follow the leader: at least this far ahead of you ...
+    constexpr int VISIT_FOLLOW_FRAMES = 15;     // ... or this many frames
+    constexpr bn::fixed VISIT_OUT_SLOPE = 0.6;  // how steeply they turn off to the way out (sideways px per px down)
+
+    // How the ramps are laid out (never the same twice in a row).
+    //   SIDE: two ramps side by side, then another two (a second chance, or a plain jump). BIG: one big ramp you share.
+    //   FOLLOW: one ramp; the friend jumps just ahead of you and hangs in the air until you land. TRIPLE: three quick
+    //   small ones side by side; the last one is the Together! jump.
+    enum visit_setup { SETUP_SIDE, SETUP_BIG, SETUP_FOLLOW, SETUP_TRIPLE, SETUP_COUNT };
+    [[maybe_unused]] constexpr const char* SETUP_KEYS[SETUP_COUNT] = { "side", "big", "follow", "triple" };
+
+    // What you do together in the air (never the same twice in a row). MATCH: the same spin, flip or roll at the same
+    // time. FIVE: you drift together, slap hands and drift apart. SWITCH: the friend flies over you and lands on your
+    // other side. MIRROR: you spin one way, they spin the other. FOLLOW only goes with MATCH and MIRROR (one behind the
+    // other, there's no hand to slap and no side to switch). Only drawn: your real place and hitbox never move.
+    enum pair_trick { PAIR_MATCH, PAIR_FIVE, PAIR_SWITCH, PAIR_MIRROR, PAIR_COUNT };
+    [[maybe_unused]] constexpr const char* PAIR_KEYS[PAIR_COUNT] = { "match", "five", "switch", "mirror" };
+    constexpr int SWITCH_OVER = 20;             // switching sides: the friend flies this high (just inside the screen)
+    constexpr int FIVE_HANDS = 11;              // a high five: the hand is this far from the body's middle
+
+    constexpr bool setup_fits(int setup, int trick)
+    {
+        return setup != SETUP_FOLLOW || trick == PAIR_MATCH || trick == PAIR_MIRROR;
+    }
 
     // ------------------------------------------------------------------------ tricks
     // In the air after a ramp the rider does a trick, picked at random (never the same one twice in a row). They
@@ -370,7 +598,7 @@ namespace
     [[maybe_unused]] constexpr const char* ITEM_NAMES[] = { "pine", "snowy_pine", "rock", "rocks", "snowman", "gate",
                                                             "ramp", "log", "finish" };
 
-    enum course_frame { CF_GATE_RED = 0, CF_GATE_BLUE, CF_LOG_L, CF_LOG_R, CF_SHADOW, CF_GATE_GOLD };
+    enum course_frame { CF_GATE_RED = 0, CF_GATE_BLUE, CF_LOG_L, CF_LOG_R, CF_SHADOW };
 
     struct hitbox
     {
@@ -386,20 +614,58 @@ namespace
     };
     constexpr hitbox log_box = { 29, -6, 12 };
     constexpr hitbox sled_box = { 8, 4, 13 };
+
+    // What things cover on the hill (their art, from their middle): for laying things out clear of each other
+    // (sled_game::crowded()) and for the way round them at a wipeout (decision 0069).
+    struct art_box
+    {
+        int left, right, top, bottom;
+    };
+
+    constexpr art_box look_art(int look)
+    {
+        switch(look)
+        {
+        case LOOK_PINE:
+        case LOOK_SNOWY_PINE:
+            return { -14, 14, -15, 14 };
+        case LOOK_ROCKS:
+            return { -15, 15, -5, 14 };
+        case LOOK_SNOWMAN:
+            return { -10, 10, -13, 14 };
+        default:
+            return { -12, 12, -7, 14 };
+        }
+    }
+
+    constexpr art_box SKIER_ART = { -10, 10, -17, 18 };     // a skier on the snow (their long skis too)
+    constexpr art_box LYING_ART = { -14, 14, -8, 12 };      // ... and lying in it
     constexpr int FOOT_OFFSET = 12;
     constexpr int SLED_FOOT_OFFSET = 12;
     constexpr int RIDER_DY = -4;
 
-    // Depth: only a few z values (Butano has 16 sprite sort layers in total).
+    // Depth: only a few z values (Butano has 16 sprite sort layers in total). Things on the hill are in front of the
+    // rider if their foot is lower on the screen (Z_FRONT), else behind (Z_BEHIND). A ski buddy further up or down the
+    // hill than you (the teachers, the help-up at a wipeout: decision 0067) splits that in three: the things between
+    // her and you get the middle layer, and she sorts against them like you do (sled_game::depth_z(), buddy_z()).
+    constexpr int Z_NEAR = -5;                  // things lower than a buddy who is lower than you
+    constexpr int Z_NEAR_BUDDY = -4;            // ... that buddy, and her skis
+    constexpr int Z_NEAR_SKIS = -3;
     constexpr int Z_FX = -3;
     constexpr int Z_FRONT = -2;
     constexpr int Z_RIDER = -1;
     constexpr int Z_SLED = 0;
     constexpr int Z_BEHIND = 1;
+    constexpr int Z_FAR_BUDDY = 2;              // a buddy higher up the hill than you, and her skis ...
+    constexpr int Z_FAR_SKIS = 3;
+    constexpr int Z_FAR = 4;                    // ... and the things higher than her
+    constexpr int DEPTH_NONE = -0x7fff;         // (no buddy on the hill)
+    constexpr int DEPTH_SAME = 6;               // a buddy this close to your line sorts like you (beside you)
 
-    int z_for(int foot_y)
+    // v moved towards `target` by at most `step`.
+    bn::fixed approach(bn::fixed v, bn::fixed target, bn::fixed step)
     {
-        return foot_y > SLED_Y + SLED_FOOT_OFFSET ? Z_FRONT : Z_BEHIND;
+        return v < target ? bn::min(target, v + step) : bn::max(target, v - step);
     }
 
     // One thing on the hill, at distance d from the start.
@@ -409,163 +675,13 @@ namespace
         short x;
         char type;
         char variant;   // obstacles: flipped (bit 0), look (bits 1-4, obstacle_variant()). Gates: colour (bit 0),
-                        // golden (bit 1), half width (bits 2-7)
+                        // half width (bits 2-7)
     };
 
     int gate_half(const course_item& it)
     {
         return static_cast<unsigned char>(it.variant) >> 2;
     }
-
-    bool gate_golden(const course_item& it)
-    {
-        return (it.variant & 2) != 0;
-    }
-
-    // A tiny random generator for laying out the hill (each run starts it from its own seed).
-    struct course_random
-    {
-        unsigned state;
-
-        int range(int lo, int hi)
-        {
-            state = state * 1103515245u + 12345u;
-            return lo + int((state >> 16) % unsigned(hi - lo + 1));
-        }
-    };
-
-    // The trees along both edges of the hill, made a pair at a time as the sled gets near them. Now and then one
-    // side has an opening (SIDE_FAMILY): no trees there for OPEN_LEN, for a family member to come through.
-    struct edge_trees
-    {
-        static constexpr int FIRST = 60;
-        static constexpr unsigned EDGE_LOOKS = 0x51ed;  // look_for()'s seed for the banks
-
-        course_random rnd;
-        int next_d = FIRST;             // distance of the next pair
-        int end_d = 0;
-        course_item pending[2];
-        int pending_count = 0;
-        int pending_index = 0;
-
-        // The openings: their own random numbers (the trees are the same with or without them).
-        course_random open_rnd;
-        int open_next = 0x3fffffff;     // the next opening starts at the first pair from here on ...
-        int open_last = 0;              // ... unless that's past here (a level: well above the finish)
-        int open_d0 = 0, open_d1 = -1;  // the last opening (no trees on open_side between these)
-        int open_side = 0;
-        bool open_new = false;          // made, not yet taken by the game (take_opening())
-
-        // From `first` down to `end` (a level's finish plus a bit; Endless: as good as forever). Openings start
-        // between OPEN_FIRST and `last_open`.
-        void reset(unsigned seed, int first, int end, int last_open)
-        {
-            rnd = { seed };
-            next_d = first;
-            end_d = end;
-            pending_count = 0;
-            pending_index = 0;
-            open_rnd = { seed ^ 0x9e3779b9u };
-            open_next = first - FIRST + OPEN_FIRST + open_rnd.range(0, 200);
-            open_last = SIDE_FAMILY ? last_open : -1;
-            open_d0 = 0;
-            open_d1 = -1;
-            open_side = 0;
-            open_new = false;
-        }
-
-        // Endless: moves every distance back by `by` (sled_game::endless_rebase()).
-        void shift(int by)
-        {
-            next_d -= by;
-            open_next -= by;
-            open_d0 -= by;
-            open_d1 -= by;
-
-            for(course_item& it : pending)
-            {
-                it.d -= by;
-            }
-        }
-
-        // A tree at distance d on `side` (-1 left, 1 right) would stand in the opening (a 32 px tree, both ends).
-        bool in_opening(int side, int d) const
-        {
-            return side == open_side && d >= open_d0 - 20 && d <= open_d1 + 12;
-        }
-
-        // A new opening within `ahead` of distance `travel` (once each): its start, end and side.
-        bool take_opening(int travel, int ahead, int& d0, int& d1, int& side)
-        {
-            if(! open_new || open_d0 - travel > ahead)
-            {
-                return false;
-            }
-
-            open_new = false;
-            d0 = open_d0;
-            d1 = open_d1;
-            side = open_side;
-            return true;
-        }
-
-        // The next tree, if it is within `ahead` of distance `travel`.
-        bool next(int travel, int ahead, course_item& out)
-        {
-            while(pending_index == pending_count)
-            {
-                if(next_d >= end_d)
-                {
-                    return false;
-                }
-
-                if(next_d >= open_next && next_d <= open_last)
-                {
-                    open_d0 = next_d;
-                    open_d1 = next_d + OPEN_LEN;
-                    open_side = open_rnd.range(0, 1) ? 1 : -1;
-                    open_new = true;
-                    open_next = open_d1 + open_rnd.range(OPEN_GAP_MIN, OPEN_GAP_MAX);
-                }
-
-                // Out of reach of the sled: SLED_X_LIMIT + half a sled < 100 - half a tree.
-                int left_x = -rnd.range(100, 138);
-                int left_type = rnd.range(0, 1) ? IT_PINE : IT_SNOWY_PINE;
-                int left_flip = rnd.range(0, 1);
-                int right_d = next_d + rnd.range(10, 30);
-                int right_x = rnd.range(100, 138);
-                int right_type = rnd.range(0, 1) ? IT_PINE : IT_SNOWY_PINE;
-                int right_flip = rnd.range(0, 1);
-                // (Out of reach, so their looks only dress the banks: mostly trees, now and then a bush or stump.)
-                int left_look = look_for(left_type, next_d, left_x, EDGE_LOOKS, true);
-                int right_look = look_for(right_type, right_d, right_x, EDGE_LOOKS, true);
-                pending_count = 0;
-                pending_index = 0;
-
-                if(! in_opening(-1, next_d))
-                {
-                    pending[pending_count++] = { next_d, short(left_x), char(left_type),
-                                                 char(obstacle_variant(left_look, left_flip)) };
-                }
-
-                if(! in_opening(1, right_d))
-                {
-                    pending[pending_count++] = { right_d, short(right_x), char(right_type),
-                                                 char(obstacle_variant(right_look, right_flip)) };
-                }
-
-                next_d += rnd.range(36, 64);
-            }
-
-            if(pending[pending_index].d - travel > ahead)
-            {
-                return false;
-            }
-
-            out = pending[pending_index++];
-            return true;
-        }
-    };
 
     struct world_obj
     {
@@ -722,7 +838,7 @@ namespace
     // turn; the ones between are anyone else, at random, never the one just before.
     int side_family_pick(int player, int n, int last)
     {
-        int near[MAX_PUSHERS];
+        int near[MAX_PUSHERS] = { -1, -1, -1 };
         int near_count = family_pushers(player, near);
 
         if(n % 2 == 0)
@@ -761,16 +877,56 @@ namespace
         int sled_frame = -1;
     };
 
+    // Someone skiing with you (decisions 0065, 0067 and 0069): Cherry, or for Cherry Charly, Billy and Bo.
+    struct ski_buddy
+    {
+        bn::optional<bn::sprite_ptr> body, skis;
+        int character = sb::chr::CHERRY;
+        bn::fixed x, d;             // course x, and distance down the hill (the wipeout: course y on the screen)
+        bn::fixed form_x, form_d;   // the start: her place in the teachers' V
+        int frame = SKI_STOP;
+        int shown = -1;             // (the frame on the sprite)
+        int mat = 0;                // (its matrix: 0 the zoom, 1 flipped, 2 the trick's)
+    };
+
+    // Where a path puts someone at distance d: the way in (from PATH_OUT_X at d0 to PATH_IN_X at d0 + PATH_LEN), or the
+    // way out (from PATH_IN_X at d1 - PATH_LEN to PATH_OUT_X at d1). Course x, either side.
+    bn::fixed path_in_x(int side, int d0, bn::fixed d)
+    {
+        bn::fixed k = bn::clamp(d - d0, bn::fixed(0), bn::fixed(PATH_LEN));
+        return side * (PATH_OUT_X + (PATH_IN_X - PATH_OUT_X) * k / PATH_LEN);
+    }
+
+    bn::fixed path_out_x(int side, int d1, bn::fixed d)
+    {
+        bn::fixed k = bn::clamp(d - (d1 - PATH_LEN), bn::fixed(0), bn::fixed(PATH_LEN));
+        return side * (PATH_IN_X + (PATH_OUT_X - PATH_IN_X) * k / PATH_LEN);
+    }
+
+    // A friend's visit laid out on the hill (decision 0069).
+    struct visit_plan
+    {
+        bool pending = false;       // laid out, the friend hasn't come yet
+        int setup = 0, trick = 0;
+        int side = 1;               // they come in on this side ...
+        int in_d = 0;               // ... down the path that starts here
+        int out_d[2] = {};          // the ways out start here (left, right: only the ones it needs; 0: none)
+        int ramp_d[3] = {};         // the friend's ramps ...
+        int ramp_x = 0;             // ... at this x
+        int ramps = 0;
+    };
+
     // The sled and rider in the air, `t` frames after take-off: sets `mat` (the zoom plus the trick's turn) and
     // gives the rider's offset from the sled (course pixels) and whether the rider waves both arms (FRAME_CHEER).
     // Used by the game and by the how-to pages, so they look the same.
     //   Spin: a full turn, flat. Flip: head over heels (squashed upside down and back). Barrel roll: a sideways
     //   roll (squashed mirror image and back). No hands: the rider stands up, arms in the air, the sled wobbles.
+    // `air`: the jump's frames; `mirrored`: a spin goes the other way round (a friend's, decision 0069).
     void trick_pose(bn::sprite_affine_mat_ptr& mat, int trick, int t, bn::fixed& rider_dx, bn::fixed& rider_dy,
-                    bool& cheer)
+                    bool& cheer, int air = AIR_FRAMES, bool mirrored = false)
     {
         constexpr int T0 = 4;                   // the trick starts 4 frames after take-off ...
-        constexpr int T1 = AIR_FRAMES - 6;      // ... and is done 6 frames before landing
+        int T1 = air - 6;                       // ... and is done 6 frames before landing
         constexpr bn::fixed THIN = bn::fixed(1) / 16;   // (an affine scale must stay above 0)
         int k = bn::clamp(t - T0, 0, T1 - T0);
         bn::fixed turn = bn::fixed(360) * k / (T1 - T0);
@@ -787,6 +943,12 @@ namespace
         case TRICK_SPIN:
         {
             bn::fixed angle = turn < 360 ? turn : bn::fixed(0);
+
+            if(mirrored && angle > 0)
+            {
+                angle = 360 - angle;
+            }
+
             mat.set_rotation_angle(angle);
             // The rider turns round the sled with it (counter-clockwise, as Butano turns sprites).
             rider_dx = RIDER_DY * bn::degrees_lut_sin(angle);
@@ -824,7 +986,7 @@ namespace
     {
     public:
         sled_game() :
-            _bg(bn::regular_bg_items::sled_hill.create_bg(0, 0)),
+            _bg(sled::hill_map::create()),
             _sled(bn::sprite_items::sled_sled.create_sprite(0, SLED_Y, 0)),
             _rider(sb::character_sprite(sb::player_character()).create_sprite(0, SLED_Y + RIDER_DY, sb::FRAME_SIT)),
             _shadow(bn::sprite_items::sled_course.create_sprite(0, SLED_Y, CF_SHADOW)),
@@ -838,6 +1000,8 @@ namespace
             _zoom_flipped.set_scale(ZOOM);
             _zoom_flipped.set_horizontal_flip(true);
             _trick_mat.set_scale(ZOOM);
+            _buddy_mat = bn::sprite_affine_mat_ptr::create();
+            _buddy_mat->set_scale(ZOOM);
             _bg.set_priority(BG_PRIORITY);
             _sled.set_bg_priority(SPRITE_PRIORITY);
             _sled.set_affine_mat(_zoom);
@@ -873,11 +1037,10 @@ namespace
             _level = level;
             const level_def& def = LEVELS[level];
             reset_run(def.pace, start_d);
+            set_ski(false);
             _finish_d = def.length;
-            // (The bank trees stop BANKS_END_BEFORE above the finish line, so they're off screen when the family's
-            // crowd needs their palette: finish_cheer().)
-            _edges.reset(_seed * 2654435761u, edge_trees::FIRST + start_d, def.length - BANKS_END_BEFORE,
-                         def.length - OPEN_END_BEFORE);
+            // (The banks end at the finish line: open snow below it, for the family's crowd.)
+            reset_banks(start_d, def.length, def.length - OPEN_END_BEFORE);
             SB_EV("sled level start ", level, " seed ", _seed, " length ", def.length);
             hill_generate();
             spawn_items();
@@ -891,8 +1054,14 @@ namespace
             _level = 0;
             _pace = bn::clamp(sb::variant(sb::variant_id::SLED_ENDLESS_PACE), 0, 2);
             reset_run(ENDLESS_PACES[_pace], 0);
+            set_ski(true);      // Endless is skied (decision 0065)
+            _gen_d = START_CLEAR_SKI;
             _finish_d = 0x3fffffff;
-            _edges.reset(_seed * 2654435761u, edge_trees::FIRST, 0x3fffffff, 0x3fffffff);
+            reset_banks(0, -1, 0x3fffffff);
+            plan_teachers_way_out();
+#ifdef SBT_SLED_CALM
+            _visit_due = true;
+#endif
             SB_EV("sled endless start seed ", _seed, " pace ", _pace);
             hill_generate();
             spawn_items();
@@ -992,9 +1161,10 @@ namespace
             return _gates_missed;
         }
 
-        int golden_passed() const
+        // Endless: Together! jumps landed with a friend (decision 0069).
+        int together() const
         {
-            return _golden_passed;
+            return _together;
         }
 
         int jumps() const
@@ -1002,11 +1172,11 @@ namespace
             return _jumps;
         }
 
-        // Endless: what a gate is worth now. +10 to start, +10 more for every golden gate ridden through
-        // (decision 0034). (A level scores nothing.)
+        // Endless: what a gate is worth now. +10 to start, +10 more for every Together! jump (decision 0069; golden
+        // gates did it before). (A level scores nothing.)
         int gate_value() const
         {
-            return GATE_POINTS_START + GATE_POINTS_RAISE * _golden_passed;
+            return GATE_POINTS_START + GATE_POINTS_RAISE * _together;
         }
 
         int crash_count() const
@@ -1081,10 +1251,7 @@ namespace
                 t.sprite.set_visible(false);
             }
 
-            for(puff& p : _puffs)
-            {
-                p.sprite.set_visible(false);
-            }
+            _puffs.clear();             // (their sprites: show_scene() makes the pool again)
 
             for(spark& s : _sparks)
             {
@@ -1094,6 +1261,15 @@ namespace
             // The pushers go (their palettes: the pages need room) and come back in show_scene().
             _pushers_hidden = ! _pushers.empty();
             _pushers.clear();
+            for(ski_buddy& b : _buddies)
+            {
+                b.body.reset();         // (skiing: the buddies too; show_scene() brings them back)
+                b.skis.reset();
+            }
+
+            _buddy_shadow.reset();
+            _skis.reset();
+
             _side.person.reset();       // (and the one at the side: show_scene() brings them back)
             _side.sled.reset();
             _snow.set_visible(false);
@@ -1102,6 +1278,11 @@ namespace
         void show_scene()
         {
             _bg.set_position(0, _bg_y);
+            if(_ski)
+            {
+                make_skis();
+            }
+
             place_sled();       // the sled, rider and shadow (blinking, flying) as they were
             _fx.set_visible(_fx_timer > 0);
 
@@ -1119,10 +1300,7 @@ namespace
                 t.sprite.set_visible(t.active);
             }
 
-            for(puff& p : _puffs)
-            {
-                p.sprite.set_visible(p.active);
-            }
+            make_puffs();
 
             if(_pushers_hidden && _push_t < PUSH_FRAMES)
             {
@@ -1131,6 +1309,16 @@ namespace
             }
 
             _pushers_hidden = false;
+
+            if(buddies_riding())
+            {
+                for(ski_buddy& b : _buddies)
+                {
+                    make_buddy_sprites(b);
+                }
+
+                place_buddies();
+            }
 
             if(_side.phase > side_cameo::WAITING)
             {
@@ -1151,7 +1339,54 @@ namespace
             return _zoom;
         }
 
-#if defined(SLED_TEST_WIPEOUT) || defined(SLED_TEST_OBSTACLES) || defined(SLED_TEST_MISS) || defined(SLED_TEST_FINISH_LOSE)
+#ifdef SBT_SLED_WIPE_SEED
+        // SBT_SLED_WIPE_SEED (decision 0069): a ski wipeout somewhere else for every seed. Riding straight down from a
+        // place and a tier picked from the seed into whatever comes first (one heart left); with SBT_SLED_CALM the wipeout
+        // comes at some point of a friend's visit instead. test_wipe_result() logs how the help-up went.
+        void test_wipe_setup(int n)
+        {
+            _crash_count = HEARTS - 1;
+            _countdown = 1;
+            _test_n = n;
+            _test_at = 200 + (n * 97) % 900;
+            _base = (n % 7) * ENDLESS_TIER_EVERY;       // (every tier; the hill from here on is laid out for it)
+        }
+
+        void test_wipe_step()
+        {
+            if(_wipe >= 0 || _travel < _test_at)
+            {
+                if(_crash_count >= HEARTS)
+                {
+                    return;
+                }
+
+                _crash_count = HEARTS - 1;
+                _crash = _travel < _test_at ? 2 : 0;       // (nothing to hit until the place)
+                return;
+            }
+
+    #ifdef SBT_SLED_CALM
+            _speed = _speed / 4;
+            _crash_count = HEARTS;
+            wipeout();
+    #else
+            if(! _test_there)
+            {
+                _test_there = true;
+                _x = (_test_n * 53) % 161 - 80;
+            }
+    #endif
+        }
+
+        void test_wipe_result()
+        {
+            SB_EV("sled wipe seed ", _seed, " n ", _test_n, " x ", _wipe_x.integer(), " lies ", _wipe_lie_x, " ",
+                  _wipe_throw, " helper ", _help_ok ? "ok" : "NO WAY", " over ", _test_over);
+        }
+#endif
+
+#if defined(SBT_SLED_WIPEOUT) || defined(SBT_SLED_OBSTACLES) || defined(SBT_SLED_MISS) || defined(SBT_SLED_FINISH_LOSE)
         // Test builds: things laid out right below the start (before the first section), sorted in.
         void test_item(int d, int x, int type, int look)
         {
@@ -1165,7 +1400,7 @@ namespace
             }
         }
 
-        // SLED_TEST_WIPEOUT: one heart left and a boulder straight ahead (the sled rides straight down at x 0).
+        // SBT_SLED_WIPEOUT: one heart left and a boulder straight ahead (the sled rides straight down at x 0).
         void test_wipeout_setup()
         {
             _crash_count = HEARTS - 1;
@@ -1174,7 +1409,7 @@ namespace
             update_hud();
         }
 
-        // SLED_TEST_MISS: three gates well off to the side of the sled's way down (it rides straight at x 0): a
+        // SBT_SLED_MISS: three gates well off to the side of the sled's way down (it rides straight at x 0): a
         // level loses a heart at each ("Missed!"), the third is a wipeout; Endless loses none.
         void test_miss_setup()
         {
@@ -1184,8 +1419,8 @@ namespace
             spawn_items();
         }
 
-#ifdef SLED_TEST_FINISH_LOSE
-        // SLED_TEST_FINISH_LOSE=<digits> (with SLED_TEST_FINISH): on the run-in to the finish, one thing per digit,
+#ifdef SBT_SLED_FINISH_LOSE
+        // SBT_SLED_FINISH_LOSE=<digits> (with SBT_SLED_FINISH): on the run-in to the finish, one thing per digit,
         // 80 px apart from 140 px below the start (the line is 480 below it): 1 = a rock straight ahead (a crash),
         // 2 = a gate far to the side (a miss), anything else = nothing there (e.g. 99992: just a miss 20 px above
         // the line, its heart still blinking as you cross it).
@@ -1194,7 +1429,7 @@ namespace
             int digits[8];
             int count = 0;
 
-            for(int code = SLED_TEST_FINISH_LOSE; code > 0 && count < 8; code /= 10)
+            for(int code = SBT_SLED_FINISH_LOSE; code > 0 && count < 8; code /= 10)
             {
                 digits[count++] = code % 10;
             }
@@ -1217,7 +1452,7 @@ namespace
         }
 #endif
 
-        // SLED_TEST_OBSTACLES: every look, in rows either side of the sled's way down.
+        // SBT_SLED_OBSTACLES: every look, in rows either side of the sled's way down.
         void test_obstacles_setup()
         {
             constexpr int xs[] = { -70, -36, 36, 70 };
@@ -1283,6 +1518,11 @@ namespace
             pace_update();
             hill_generate();
 
+            if(_visit_due && _buddy_phase == BUDDY_NONE && ! _visit.pending)
+            {
+                lay_visit();
+            }
+
             if(_endless && _travel.integer() > 2 * ENDLESS_REBASE)
             {
                 endless_rebase(ENDLESS_REBASE);
@@ -1303,10 +1543,11 @@ namespace
 
             update_fx();
             update_pushers();
+            update_visit();
             _snow.update(0, -_speed * bn::fixed(7) / 10 * ZOOM);
             place_sled();
             update_hud();
-#if defined(SB_DEV) && defined(SLED_TEST_OBSTACLES)
+#if defined(SB_DEV) && defined(SBT_SLED_OBSTACLES)
             if(_time_frames == 40)
             {
                 SB_SHOT("sled_obstacles");
@@ -1329,9 +1570,7 @@ namespace
         sb::snowfall _snow;
         bn::fixed _fx_x, _fx_y;
         bn::vector<course_item, MAX_ITEMS> _items;
-        edge_trees _edges;
-        course_item _edge_item = {};
-        bool _edge_waiting = false;
+        sled::bank _banks[2];                   // the forest, left and right (sled_bank.h, decision 0069)
         bn::vector<world_obj, OBJECT_POOL> _objects;
         bn::vector<track, TRACK_POOL> _tracks;
         bn::vector<puff, PUFF_POOL> _puffs;
@@ -1346,13 +1585,13 @@ namespace
         int _next_speedup = 0;                  // distance (from the very start) of the next speed-up
         int _finish_d = 0;                      // a level's finish line (Endless: out of reach)
         int _next_item = 0;
+        bn::fixed _pop_in_from;                 // (dev ROM: where the run started, check_pop_in())
         bn::fixed _x, _vx, _speed, _travel, _bg_y, _next_track;
         int _frames = 0;
         int _time_frames = 0;
         int _gates_passed = 0;
         int _gates_missed = 0;
-        int _golden_passed = 0;
-        int _bonus = 0;                         // gate, golden gate and jump points
+        int _bonus = 0;                         // gate and jump points
         int _crash = 0;                         // blinking after a crash (frames left)
         int _crash_count = 0;                   // hearts lost this run (crashes, and a level's missed gates)
         int _miss_hearts = 0;                   // ... of them, for missed gates
@@ -1360,7 +1599,9 @@ namespace
         int _crashed_d = 0, _crashed_x = 0;     // the last thing you hit (it can't hit you again)
         int _jumps = 0;
         int _air = 0;
-        int _trick = 0;
+        int _air_len = AIR_FRAMES;              // ... of this many (the ramp's: RAMPS)
+        int _air_height = AIR_HEIGHT;
+        int _trick = 0;                         // (-1: a small hop, no trick)
         int _last_trick = -1;
         bool _cheer = false;                    // the rider waves both arms (after the finish line)
         int _rider_frame = sb::FRAME_SIT;
@@ -1371,11 +1612,58 @@ namespace
         int _final_travel = -1;                 // the distance when the run ended (-1 while riding)
         int _coast = 0;
         int _fx_timer = 0;
+        bool _fx_rides = false;                 // (a high five's sparkle: it stays with you, not with the hill)
         int _fx_frame = 0;
         int _popup_timer = 0;
         int _shown_score = -1;
         int _shown_lives = -1;
         int _shown_togo = -1;
+
+        // Skiing (Endless, decisions 0065 and 0067): the player rides their ski sheet (no sled); Cherry (Charly, Billy
+        // and Bo for Cherry) leads at the start, skis beside you at the visits and helps you up at a wipeout.
+        enum buddy_phase
+        {
+            BUDDY_NONE, BUDDY_WAIT, BUDDY_LEAD, BUDDY_LEAVE,    // the start (the teachers)
+            BUDDY_VISIT_IN, BUDDY_VISIT_ALONG, BUDDY_VISIT_OUT, // a visit
+            BUDDY_WIPE                                          // the help-up
+        };
+        static constexpr int MAX_BUDDIES = CHERRY_SKI_BUDDY_COUNT;
+        bool _ski = false;
+        bn::optional<bn::sprite_ptr> _skis;     // the player's long skis (ski_skis)
+        bn::vector<ski_buddy, MAX_BUDDIES> _buddies;
+        int _buddy_phase = BUDDY_NONE;
+        int _buddy_t = 0;
+        bn::fixed _lead_x, _lead_d;             // the start: the teachers' V (its front)
+        int _way_out_side = 1;                  // ... they all leave on this side ...
+        int _way_out_d = 0;                     // ... by the path that starts here ...
+        bn::fixed _leave_x, _leave_d;           // ... turning off from here (the front one, when they start to leave)
+        bn::optional<bn::sprite_affine_mat_ptr> _buddy_mat;     // a visiting friend's trick in the air
+        bn::optional<bn::sprite_ptr> _buddy_shadow;
+        int _buddy_air = 0;                     // a visiting friend in the air (frames left) ...
+        int _buddy_air_len = AIR_FRAMES;        // ... of this many
+        int _buddy_height = AIR_HEIGHT;
+        int _takeoff_frame = -1000;             // when you last took off (_frames)
+        int _takeoff_d = -1000;                 // ... and off which ramp
+        int _together = 0;                      // jumps together this run
+        int _depth_line = SLED_Y + SLED_FOOT_OFFSET;    // depth_z(): your foot ...
+        int _buddy_line = DEPTH_NONE;           // ... and the first buddy's (DEPTH_NONE: none on the hill)
+        // The visits (decision 0069)
+        visit_plan _visit;
+        int _visit_gates = 0;                   // gates ridden through since the last visit was earned
+        bool _visit_due = false;                // VISIT_GATES: lay one out as soon as nobody else is skiing with you
+        bool _visit_scored = false;             // this visit's Together! is done
+        int _visit_count = 0;                   // visits this run (Cherry's buddies take turns)
+        int _visitor = sb::chr::CHARLY;         // who came last
+        int _visit_ramp = 0;                    // the friend's next ramp
+        int _visit_side = 1;                    // the side they're on now (they can switch)
+        bn::fixed _visit_lead;                  // how far ahead of you they are
+        bn::fixed _visit_from_x, _visit_from_d; // where they turned off for the way out
+        int _last_pair = -1, _last_setup = -1;
+        bool _pair = false;                     // the two of you are doing a trick together right now ...
+        int _pair_kind = 0;                     // ... MATCH: which trick
+        int _pair_dir = 1;                      // ... the friend is on your right (1) or left (-1)
+        bn::fixed _pair_from, _pair_to;         // ... SWITCH: their x from your x, at the start and the end
+        bool _raise_popup = false;              // "Gates now +20!" after "Together! +100"
 
         // The family (decision 0034): the pushers at the top, the crowd at a level's finish
         bn::vector<family_member, MAX_PUSHERS> _pushers;
@@ -1388,16 +1676,42 @@ namespace
         int _side_count = 0;                    // ... openings so far this run
         int _side_last = -1;                    // ... who came through the last one
         int _side_kind = 0;                     // ... the first one sleds (1) or walks (0), then it mixes
+        course_random _side_rnd = { 1 };        // ... where they come
+        int _open_next = 0;                     // ... the next path from here on ...
+        int _open_last = 0;                     // ... unless that's past here (a level: well above the finish)
 
         // The wipeout scene (wipe_step())
         int _wipe = -1;                         // frames since the last crash (-1: not wiping)
         int _wipe_side = 1;                     // the rider is thrown to this side
-        bn::fixed _wipe_x;                      // where the rider came off
+        bn::fixed _wipe_x;                      // where the rider came off ...
+        int _wipe_lie_x = 0;                    // ... where they land ...
+        int _wipe_throw = WIPE_THROW;           // ... this far down the hill
         bn::fixed _wipe_cam;                    // how far the hill has scrolled since the crash
         bn::vector<bn::sprite_palette_ptr, 8> _greys;      // the palettes the scene turns grey
         bn::optional<bn::bg_palette_ptr> _grey_bg;
         bn::vector<bn::sprite_ptr, 3> _stamp;   // "WIPED OUT"
         bn::optional<bn::sprite_affine_mat_ptr> _stamp_mat;
+
+        // The help-up's way round everything (decision 0069): the friend's x at every ROUTE_STEP px down the hill
+        static constexpr int ROUTE_STEP = 4;
+        static constexpr int ROUTE_COLUMNS = 43;        // x -84 .. 84
+        static constexpr int ROUTE_ROWS = 56;
+        bool _help_ok = false;                  // there's a way ...
+        bool _help_tight = false;               // ... a tight one
+        int _help_side = 1;                     // they stop on this side of you ...
+        int _help_col = 0, _help_row = 0;       // ... here
+        int _help_first = 0;                    // the way's first row (0: above the screen)
+        int _route_d = 0;                       // row 0's distance down the hill
+        signed char _route[ROUTE_ROWS] = {};    // the way: a column per row
+#ifdef SB_DEV
+        bool _visit_here = false;               // the helper was skiing with you
+        bool _over_warned = false;              // check_buddy_clear() has spoken for this one
+#endif
+#ifdef SBT_SLED_WIPE_SEED
+        int _test_n = 0, _test_at = 0, _test_over = 0;
+        unsigned _test_seed = 0;
+        bool _test_there = false;
+#endif
 
         // The hill (see "The hill" below)
         unsigned _seed = 0;
@@ -1405,17 +1719,19 @@ namespace
         int _base = 0;                          // Endless: how far every distance has been moved back
         int _gen_d = 0, _gen_x = 0;             // where the next section starts, and the safe line's x there
         bool _gen_done = false;                 // a level: the finish line is laid out
-        int _gates_made = 0;                    // gates laid out so far (every GOLDEN_EVERY-th is golden)
+        int _gates_made = 0;                    // gates laid out so far (red, blue, red ...)
         int _last_section = -1;
         int _sections = 0;
-        safe_line _line;                        // the last section's safe line
+        int _section_first = 0;                 // the first item of the section being laid out (crowded())
+        safe_line _line;                        // the last section's safe line ...
+        safe_line _lines_before[2];             // ... and the two before it (line_at())
 #ifdef SB_DEV
         bool _pool_warned = false;
 #endif
-#ifdef SLED_AUTOPILOT
-        static constexpr int BOT_SKILL = SLED_AUTOPILOT + 0 < 1 ? 2 : SLED_AUTOPILOT + 0 > 3 ? 3 : SLED_AUTOPILOT + 0;
-    #ifdef SLED_BOT_LAG
-        static constexpr int AUTOPILOT_LAG = SLED_BOT_LAG;
+#ifdef SBT_SLED_BOT
+        static constexpr int BOT_SKILL = SBT_SLED_BOT + 0 < 1 ? 2 : SBT_SLED_BOT + 0 > 3 ? 3 : SBT_SLED_BOT + 0;
+    #ifdef SBT_SLED_BOT_LAG
+        static constexpr int AUTOPILOT_LAG = SBT_SLED_BOT_LAG;
     #else
         static constexpr int AUTOPILOT_LAG = BOT_SKILL == 1 ? 14 : BOT_SKILL == 2 ? 9 : 5;     // frames
     #endif
@@ -1427,22 +1743,26 @@ namespace
         void reset_run(const pace_def& pace, int start_d)
         {
             _seed = sb::rng().get() | 1;
+#ifdef SBT_SLED_SEED
+            _seed = unsigned(SBT_SLED_SEED) | 1;    // test builds: the same hill every run
+#elif defined(SBT_SLED_WIPE_SEED)
+            _seed = (++_test_seed * 7919u) | 1;     // test builds: the same hills every time
+#endif
             _gen = { _seed };
             _pace_def = pace;
             _cruise = pace.start;
             _next_speedup = start_d + pace.every;
             _items.clear();
             _next_item = 0;
-            _edge_waiting = false;
             _x = 0;
             _vx = 0;
             _speed = 0;
             _travel = start_d;
+            _pop_in_from = start_d;
             _frames = 0;
             _time_frames = 0;
             _gates_passed = 0;
             _gates_missed = 0;
-            _golden_passed = 0;
             _bonus = 0;
             _crash = 0;
             _crash_count = 0;
@@ -1467,6 +1787,7 @@ namespace
             _shown_score = -1;
             _shown_lives = -1;
             _shown_togo = -1;
+            _raise_popup = false;
             _base = 0;
             _gen_d = start_d + START_CLEAR;
             _gen_x = 0;
@@ -1475,8 +1796,11 @@ namespace
             _last_section = -1;
             _sections = 0;
             _line = safe_line();
+            _lines_before[0] = safe_line();
+            _lines_before[1] = safe_line();
 #ifdef SB_DEV
             _pool_warned = false;
+            _over_warned = false;
 #endif
 
             for(world_obj& o : _objects)
@@ -1507,11 +1831,28 @@ namespace
             _shadow.set_visible(false);
             _popup.clear();
             _count_label.clear();
-            _bg.set_y(0);
             end_wipe();
             _pushers.clear();
             _push_t = -1;
             _pushers_hidden = false;
+            clear_buddy();
+            _visit = visit_plan();
+            _visit_gates = 0;
+            _visit_due = false;
+            _visit_scored = false;
+            _visit_count = 0;
+            _last_pair = -1;
+            _last_setup = -1;
+            _pair = false;
+            _together = 0;
+            _takeoff_frame = -1000;
+            _takeoff_d = -1000;
+            _help_ok = false;
+#ifdef SBT_SLED_WIPE_SEED
+            _test_over = 0;
+            _test_there = false;
+#endif
+            _depth_line = SLED_Y + SLED_FOOT_OFFSET;
             end_cheer();
             clear_side();
             _side_count = 0;
@@ -1558,7 +1899,14 @@ namespace
         {
             if(_countdown == 3 * COUNT_STEP && _pushers.empty())
             {
-                start_pushers();
+                if(_ski)
+                {
+                    start_teacher();
+                }
+                else
+                {
+                    start_pushers();
+                }
             }
 
             if(_countdown % COUNT_STEP == 0)
@@ -1635,8 +1983,8 @@ namespace
             bool left = bn::keypad::left_held();
             bool right = bn::keypad::right_held();
 
-#ifdef SLED_AUTOPILOT
-            // Test builds only (make USERFLAGS=-DSLED_AUTOPILOT=1..3): see autopilot_target(). Like a person, the
+#ifdef SBT_SLED_BOT
+            // Test builds only (make USERFLAGS=-DSBT_SLED_BOT=1..3): see autopilot_target(). Like a person, the
             // bot reacts late: it steers for the target it chose AUTOPILOT_LAG frames ago.
             {
                 _bot_targets[_frames % BOT_LAG_SLOTS] = autopilot_target();
@@ -1702,14 +2050,7 @@ namespace
         void scroll_world()
         {
             _travel += _speed;
-            _bg_y -= _speed * ZOOM;
-
-            if(_bg_y < -256)
-            {
-                _bg_y += 256;
-            }
-
-            _bg.set_y(_bg_y);
+            update_hill_map();
 
             for(world_obj& o : _objects)
             {
@@ -1776,9 +2117,57 @@ namespace
             _next_track -= _speed;
         }
 
+        // The background where the sled is, and the next pieces of the banks (sled_bank.h). Worked out from _travel, so
+        // the trees and paths keep exactly in step with the people and things on the hill.
+        void update_hill_map()
+        {
+            int travel = _travel.integer();
+            bool changed = _banks[0].update(travel);
+
+            if(_banks[1].update(travel))
+            {
+                changed = true;
+            }
+
+            if(changed)
+            {
+                show_hill_map();
+            }
+
+            bn::fixed down = bn::fixed::from_data(_travel.data() * 4 / 5);      // (ZOOM, with nothing lost)
+            _bg_y = 128 + SLED_DRAW_Y - (down - down.floor_integer() / 256 * 256);
+            _bg.set_y(_bg_y);
+        }
+
+        // A new run's banks, from the sled down to `end` (a level's finish line; -1: never), with family coming by until
+        // `last_open`.
+        void reset_banks(int start_d, int end, int last_open)
+        {
+            _banks[0].reset(-1, _seed * 2654435761u, start_d, end);
+            _banks[1].reset(1, _seed * 2654435761u ^ 0x5bd1e995u, start_d, end);
+            _side_rnd = { _seed ^ 0x9e3779b9u };
+            _open_next = start_d + OPEN_FIRST + _side_rnd.range(0, 200);
+            _open_last = SIDE_FAMILY ? last_open : -1;
+            _banks[0].update(start_d);          // (the pieces at the top, before the way out below them is asked for)
+            _banks[1].update(start_d);
+            update_hill_map();
+            show_hill_map();
+        }
+
+        void show_hill_map()
+        {
+            bn::regular_bg_map_ptr map = _bg.map();
+            map.reload_cells_ref();
+        }
+
+        sled::bank& bank_at(int side)
+        {
+            return _banks[side < 0 ? 0 : 1];
+        }
+
         void place_object(world_obj& o, const course_item& it)
         {
-            int z = z_for(o.y.integer() + FOOT_OFFSET);
+            int z = depth_z(o.y.integer() + FOOT_OFFSET);
 
             switch(it.type)
             {
@@ -1797,8 +2186,15 @@ namespace
                 z = Z_FRONT;
                 break;
             case IT_RAMP:
-                o.a->set_position(draw_x(it.x), draw_y(o.y));
-                z = Z_BEHIND;   // you ride on top of it
+                o.a->set_position(draw_x(o.b ? it.x - 32 : int(it.x)), draw_y(o.y));
+
+                if(o.b)
+                {
+                    o.b->set_position(draw_x(it.x + 32), draw_y(o.y));
+                }
+
+                // You ride on top of it (and so does a friend further up the hill).
+                z = _buddy_line != DEPTH_NONE && _buddy_line < _depth_line - DEPTH_SAME ? Z_FAR : Z_BEHIND;
                 break;
             default:
                 o.a->set_position(draw_x(it.x), draw_y(o.y));
@@ -1834,26 +2230,6 @@ namespace
 
                 ++_next_item;
             }
-
-            while(true)
-            {
-                if(! _edge_waiting)
-                {
-                    if(! _edges.next(travel, SPAWN_AHEAD, _edge_item))
-                    {
-                        break;
-                    }
-
-                    _edge_waiting = true;
-                }
-
-                if(! spawn(_edge_item))
-                {
-                    break;
-                }
-
-                _edge_waiting = false;
-            }
         }
 
         // Puts an item on screen. Returns false if all the object slots are in use.
@@ -1888,8 +2264,26 @@ namespace
             make_sprites(*slot);
             slot->y = screen_y(it.d);
             place_object(*slot, it);
+#ifdef SB_DEV
+            check_pop_in(it);
+#endif
             return true;
         }
+
+#ifdef SB_DEV
+        // Nothing may appear on the screen out of nowhere (decision 0086): when a thing gets its sprites, all of it must
+        // still be below the bottom of the screen. (Not at the top of the hill, where the screen starts out full.)
+        void check_pop_in(const course_item& it) const
+        {
+            int top = draw_y(screen_y(it.d)).integer() - 16;
+
+            if(_travel > _pop_in_from && top < 80)
+            {
+                SB_CHECK(false, "sled pop-in type ", int(it.type), " ", 80 - top, " px on screen, ahead ",
+                         it.d - _travel.integer(), " at ", _base + _travel.integer(), _endless ? " endless" : "");
+            }
+        }
+#endif
 
         // The sprites of an item (when it comes on screen, and again after the how-to pages).
         void make_sprites(world_obj& o)
@@ -1900,13 +2294,20 @@ namespace
             {
             case IT_GATE:
             {
-                int frame = gate_golden(it) ? CF_GATE_GOLD : (it.variant & 1) ? CF_GATE_BLUE : CF_GATE_RED;
+                int frame = (it.variant & 1) ? CF_GATE_BLUE : CF_GATE_RED;
                 o.a = make_sprite(bn::sprite_items::sled_course, frame);
                 o.b = make_sprite(bn::sprite_items::sled_course, frame);
                 break;
             }
             case IT_RAMP:
-                o.a = make_sprite(bn::sprite_items::sled_ramp, 0);
+                // (sled_ramp: the plain one, the big one's halves, the small one.)
+                o.a = make_sprite(bn::sprite_items::sled_ramp, it.variant == RAMP_PLAIN ? 0 :
+                                                               it.variant == RAMP_BIG ? 1 : 3);
+
+                if(it.variant == RAMP_BIG)
+                {
+                    o.b = make_sprite(bn::sprite_items::sled_ramp, 2);
+                }
                 break;
             case IT_LOG:
                 o.a = make_sprite(bn::sprite_items::sled_course, CF_LOG_L);
@@ -2003,7 +2404,9 @@ namespace
 
         void popup(const bn::string_view& text, sb::text_color color)
         {
-            _popup.set(0, -24, text, color, sb::align::CENTER);    // just below the sled (it rides at SLED_DRAW_Y)
+            // Just below the sled (it rides at SLED_DRAW_Y); while you follow a friend down the hill, below them too
+            int y = visiting() && _visit.setup == SETUP_FOLLOW ? 28 : -24;
+            _popup.set(0, y, text, color, sb::align::CENTER);
             _popup_timer = 50;
         }
 
@@ -2045,7 +2448,7 @@ namespace
                     if(! o.checked && oy <= SLED_Y + 6)
                     {
                         o.checked = true;
-                        gate(bn::abs(_x - it.x) < gate_half(it) - GATE_MARGIN, gate_golden(it), it.x);
+                        gate(bn::abs(_x - it.x) < gate_half(it) - GATE_MARGIN, it.x);
 
                         if(_wipe >= 0)
                         {
@@ -2059,9 +2462,9 @@ namespace
                     {
                         o.checked = true;
 
-                        if(_air == 0 && _crash == 0 && bn::abs(_x - it.x) < RAMP_HALF)
+                        if(_air == 0 && _crash == 0 && bn::abs(_x - it.x) < RAMPS[int(it.variant)].half)
                         {
-                            take_off();
+                            take_off(it.variant, it.d);
                         }
                     }
                     break;
@@ -2102,49 +2505,28 @@ namespace
             }
         }
 
-        // A gate reached the sled: through it (between the poles) or past it. Endless scores it; a level has no
-        // points (decision 0030): a gate just chimes and the golden one sparkles. In a level a MISSED gate costs a
-        // heart (decision 0034: "Missed!", the hearts blink), except while you're still blinking from a crash
-        // (you can't steer then). Endless never takes a heart for a gate: a miss there just scores nothing.
-        void gate(bool passed, bool golden, [[maybe_unused]] int gx)
+        // A gate reached the sled: through it (between the poles) or past it. Endless scores it, and VISIT_GATES of them
+        // bring a friend (decision 0069: a missed one doesn't count, and doesn't start the count again); a level has no
+        // points (decision 0030): a gate just chimes. In a level a MISSED gate costs a heart (decision 0034: "Missed!",
+        // the hearts blink), except while you're still blinking from a crash (you can't steer then). Endless never takes
+        // a heart for a gate: a miss there just scores nothing.
+        void gate(bool passed, [[maybe_unused]] int gx)
         {
             if(passed)
             {
                 ++_gates_passed;
+                sb::sfx(bn::sound_items::sfx_select);
 
-                if(golden)
+                if(_endless)
                 {
-                    ++_golden_passed;
-                    sb::sfx(bn::sound_items::sfx_pp_perfect);
-                    show_fx(_x.integer(), SLED_Y - 6, 0);   // a big sparkle
-                    SB_EV("sled golden gate ", _golden_passed, " at ", metres(), " m");
+                    _bonus += gate_value();
+                    popup_points("", gate_value());
 
-                    if(_endless)
+                    if(_ski && ++_visit_gates >= VISIT_GATES)
                     {
-                        // Every gate from here on is worth more, this one too (decision 0034).
-                        _bonus += gate_value();
-                        bn::string<24> text("Gates now +");
-                        text.append(sb::to_text(gate_value()));
-                        text.append("!");
-                        popup(text, sb::text_color::YELLOW);
-                        _popup_timer = 70;
-                        SB_EV("sled gates now ", gate_value());
-#ifdef SB_DEV
-                        if(_golden_passed == 1)
-                        {
-                            SB_SHOT("sled_gates_now");
-                        }
-#endif
-                    }
-                }
-                else
-                {
-                    sb::sfx(bn::sound_items::sfx_select);
-
-                    if(_endless)
-                    {
-                        _bonus += gate_value();
-                        popup_points("", gate_value());
+                        _visit_gates -= VISIT_GATES;
+                        _visit_due = true;
+                        SB_EV("sled visit earned at ", metres(), " m frame ", _time_frames);
                     }
                 }
 
@@ -2156,11 +2538,6 @@ namespace
 
             if(_endless)
             {
-                if(golden)
-                {
-                    popup("Missed the gold!", sb::text_color::RED);
-                }
-
                 return;
             }
 
@@ -2176,7 +2553,7 @@ namespace
             SB_EV("sled gate missed heart at ", metres(), " m x ", _x.integer(), " gate ", gx, " hearts lost ",
                   _crash_count);
             popup("Missed!", sb::text_color::RED);
-#if defined(SB_DEV) && defined(SLED_TEST_MISS)
+#if defined(SB_DEV) && defined(SBT_SLED_MISS)
             SB_SHOT("sled_missed");
 #endif
 
@@ -2190,44 +2567,95 @@ namespace
             }
         }
 
-        // Up the ramp: into the air, with a trick (never the same one twice in a row).
-        void take_off()
+        // Up a ramp (its kind: RAMPS; laid out at distance d): into the air, with a trick (never the same one twice in a
+        // row; a small hop has none).
+        void take_off(int kind, int d)
         {
-            _air = AIR_FRAMES;
+            const ramp_def& ramp = RAMPS[kind];
+            _air = ramp.air;
+            _air_len = ramp.air;
+            _air_height = ramp.height;
             _speed = bn::max(_speed, LAUNCH_SPEED);    // (it doesn't slow down in the air)
             ++_jumps;
-#if defined(SLED_TEST_TRICK)
-            _trick = SLED_TEST_TRICK >= 0 && SLED_TEST_TRICK < TRICK_COUNT ? SLED_TEST_TRICK : (_jumps - 1) % TRICK_COUNT;
-#else
-            _trick = sb::rand_range(0, TRICK_COUNT - 2);
 
-            if(_last_trick >= 0 && _trick >= _last_trick)
+            if(kind == RAMP_SMALL)
             {
-                ++_trick;
+                _trick = -1;
             }
+            else
+            {
+#if defined(SBT_SLED_TRICK)
+                _trick = SBT_SLED_TRICK >= 0 && SBT_SLED_TRICK < TRICK_COUNT ? SBT_SLED_TRICK : (_jumps - 1) % TRICK_COUNT;
+#else
+                _trick = sb::rand_range(0, TRICK_COUNT - 2);
+
+                if(_last_trick >= 0 && _trick >= _last_trick)
+                {
+                    ++_trick;
+                }
 #endif
-            _last_trick = _trick;
+                _last_trick = _trick;
+            }
+
+            _takeoff_frame = _frames;
+            _takeoff_d = d;
             _tricking = true;
             _sled.set_affine_mat(_trick_mat);
             _rider.set_affine_mat(_trick_mat);
-            SB_EV("sled jump ", _jumps, " trick ", TRICK_KEYS[_trick], " speed ", _speed, " at ", _travel.integer());
+            SB_EV("sled jump ", _jumps, " trick ", _trick >= 0 ? TRICK_KEYS[_trick] : "hop", " speed ", _speed, " at ",
+                  _travel.integer());
             sb::sfx(bn::sound_items::sfx_whoosh);
-            popup(TRICK_NAMES[_trick], sb::text_color::YELLOW);
+
+            if(_trick >= 0)
+            {
+                popup(TRICK_NAMES[_trick], sb::text_color::YELLOW);
+            }
+
+            // (With a friend it can be a Together! jump: update_visit(), right after this.)
         }
 
         void land()
         {
             end_trick();
-            _speed += RAMP_BONUS;
             sb::sfx(bn::sound_items::sfx_land);
             spawn_puff(_x - 10, -1);
             spawn_puff(_x + 10, 1);
 
-            if(_endless)
+            if(_trick >= 0)
             {
-                _bonus += JUMP_POINTS;      // (a level: the trick is just for fun)
-                popup_points("", JUMP_POINTS);
+                _speed += RAMP_BONUS;       // (not after a small hop: the next one is right there)
             }
+
+            if(! _endless)
+            {
+                return;     // (a level: the trick is just for fun)
+            }
+
+            if(! _pair)
+            {
+                _bonus += JUMP_POINTS;
+                popup_points("", JUMP_POINTS);
+                return;
+            }
+
+            // Landed a jump with your friend (decision 0069): the points once, and every gate from here on is worth more.
+            _pair = false;
+
+            if(! _buddies.empty())
+            {
+                buddy_lands(_buddies[0]);
+            }
+
+            ++_together;
+            _bonus += TOGETHER_POINTS;
+            popup_points("Together! ", TOGETHER_POINTS);
+            _raise_popup = true;
+            sb::sfx(bn::sound_items::sfx_pp_perfect);
+            show_fx(_x.integer(), SLED_Y - 6, 0);
+            SB_EV("sled together ", _together, " at ", metres(), " m gates now ", gate_value());
+#ifdef SB_DEV
+            SB_SHOT("sled_visit_points");
+#endif
         }
 
         // Back to the plain zoom (landed, or the run ended).
@@ -2276,6 +2704,8 @@ namespace
             end_trick();
             _popup.clear();
             _popup_timer = 0;
+            _raise_popup = false;
+            _pair = false;
             _togo_label.clear();
             _pushers.clear();
             // Nothing blinks any more (Adam's round 5 review): the HUD isn't updated after this, so a heart lost just
@@ -2295,10 +2725,13 @@ namespace
             _wipe_x = _x;
             _wipe_side = _vx < 0 ? -1 : 1;      // (the crash pushed the sled away from what it hit)
             _wipe_cam = 0;
+            _visit.pending = false;
+            _visit_due = false;
+            plan_wipeout();     // where you land, and how your friend gets to you
             SB_EV("sled wipeout at ", metres(), " m", _endless ? " endless" : "");
 
-#if defined(SLED_BOT_LOOP) && defined(SLED_AUTOPILOT)
-            _wipe = WIPE_END;                   // test builds: the bots don't watch it
+#if defined(SBT_SLED_BOT_LOOP) && defined(SBT_SLED_BOT)
+            _wipe = wipe_end();                 // test builds: the bots don't watch it
             return;
 #endif
             sb::stop_music();
@@ -2352,15 +2785,16 @@ namespace
         bool wipe_step()
         {
             int t = _wipe;
+            int end = wipe_end();
 
-            if(t >= WIPE_END)
+            if(t >= end)
             {
                 return true;
             }
 
             if(t >= WIPE_SKIP_FROM && bn::keypad::a_pressed())
             {
-                t = t < WIPE_STAMP ? WIPE_STAMP : t >= WIPE_STAMP + 12 ? WIPE_END - 1 : t;
+                t = t < WIPE_STAMP ? WIPE_STAMP : t >= WIPE_STAMP + 12 ? end - 1 : t;
             }
 
             _speed = _speed * bn::fixed(92) / 100;
@@ -2396,11 +2830,11 @@ namespace
             if(t == WIPE_TUMBLE_FRAMES)
             {
                 sb::sfx(bn::sound_items::sfx_land);
-                bn::fixed ry = SLED_Y + WIPE_THROW + 8 - _wipe_cam;
+                bn::fixed ry = SLED_Y + _wipe_throw + 8 - _wipe_cam;
 
                 for(int i = 0; i < 3; ++i)
                 {
-                    spawn_puff_at(_wipe_x + _wipe_side * WIPE_SIDE - 10 + i * 10, ry, bn::fixed(i - 1) / 2);
+                    spawn_puff_at(_wipe_lie_x - 10 + i * 10, ry, bn::fixed(i - 1) / 2);
                 }
             }
 
@@ -2429,6 +2863,12 @@ namespace
             return false;
         }
 
+        // When the wipeout scene ends (the results box): later on skis, for the help-up (decision 0067).
+        int wipe_end() const
+        {
+            return _ski ? WIPE_SKI_END : WIPE_END;
+        }
+
         // The sled where it stopped, and the rider flying off it (or lying in the snow).
         void wipe_place_riders(int t)
         {
@@ -2437,8 +2877,8 @@ namespace
             bn::fixed p = bn::fixed(k) / T;
             bn::fixed ease = 1 - (1 - p) * (1 - p);
             bn::fixed lift = bn::fixed(34) * 4 * p * (1 - p);
-            bn::fixed forward = WIPE_THROW * ease;
-            bn::fixed side = WIPE_SIDE * ease * _wipe_side;
+            bn::fixed forward = _wipe_throw * ease;
+            bn::fixed side = (_wipe_lie_x - _wipe_x) * ease;
             int angle = (ease * 450).integer();    // a turn and a quarter: it ends lying on its side
 
             if(t > T)
@@ -2458,6 +2898,12 @@ namespace
             if(_wipe_side > 0)
             {
                 angle = (360 - angle) % 360;        // (Butano turns counter-clockwise: tumble the way it flies)
+            }
+
+            if(_ski)
+            {
+                wipe_place_skier(t, side, lift, forward, angle);
+                return;
             }
 
             int rider_frame = t >= T ? sb::FRAME_CHEER : sb::FRAME_SIT;
@@ -2525,11 +2971,13 @@ namespace
             }
 
             int shake = ts >= 6 && ts < 18 ? ((ts % 2) ? 1 : -1) * (18 - ts) / 4 : 0;
+            // On skis it then slides up to the top, out of the way of the help-up (decision 0067).
+            int lift = _ski ? bn::clamp(t - WIPE_STAMP_LIFT, 0, 16) * 2 : 0;
             _stamp_mat->set_scale(scale);
 
             for(int i = 0; i < _stamp.size(); ++i)
             {
-                _stamp[i].set_position(bn::fixed(i - 1) * 64 * scale + shake, STAMP_Y + shake / 2);
+                _stamp[i].set_position(bn::fixed(i - 1) * 64 * scale + shake, STAMP_Y + shake / 2 - lift);
             }
         }
 
@@ -2559,7 +3007,7 @@ namespace
                 s.sprite->set_position(draw_x(s.x), draw_y(s.y));
             }
 
-#if defined(SB_DEV) && defined(SLED_TEST_FINISH)
+#if defined(SB_DEV) && defined(SBT_SLED_FINISH)
             SB_SHOT("sled_finish");
 #endif
         }
@@ -2625,6 +3073,19 @@ namespace
         // they let go and stay put, waving, as the hill carries them off the top of the screen (then they're gone).
         void update_pushers()
         {
+            if(_ski)
+            {
+                // Skiing: no push (you pole off: PUSH_ACCEL still gets you going); Cherry leads instead.
+                update_teacher();
+
+                if(_push_t >= 0 && _push_t < PUSH_FRAMES)
+                {
+                    ++_push_t;
+                }
+
+                return;
+            }
+
             if(_pushers.empty())
             {
                 return;
@@ -2678,10 +3139,1519 @@ namespace
             }
         }
 
-        // ---- Family on the sides (decision 0034): the bank trees leave an opening on one side now and then
-        // (edge_trees), and when it comes up the hill someone in the family comes through it: a walker walks in to
-        // the edge of the run, waves both arms as you go by and walks off; a sledder sleds in, rides along beside
-        // you and turns off before the trees start again. Just for show: no collision, nothing to do with the run.
+        // ---- Skiing (Endless, decision 0065)
+        // The rider's look for the run: the ski sheet (Endless) or the sitting character on the sled (a level).
+        void set_ski(bool ski)
+        {
+            _ski = ski;
+            clear_buddy();
+            int player = sb::player_character();
+
+            if(ski)
+            {
+                _rider.set_item(ski_sheet(player), SKI_STRAIGHT);
+                _rider_frame = SKI_STRAIGHT;
+                make_skis();
+            }
+            else
+            {
+                _rider.set_item(sb::character_sprite(player), sb::FRAME_SIT);
+                _rider_frame = sb::FRAME_SIT;
+                _skis.reset();
+            }
+
+            // Skiing, the (hidden) sled takes the course's art, so it holds no palette of its own (sled_course's is in
+            // use anyway): one more free for Cherry's three teachers (decision 0067).
+            if(ski)
+            {
+                _sled.set_item(bn::sprite_items::sled_course, CF_SHADOW);
+            }
+            else
+            {
+                _sled.set_item(bn::sprite_items::sled_sled, 0);
+            }
+
+            _sled.set_visible(! ski);
+            SB_EV("sled rider ", ski ? "skis" : "sleds", " as ", sb::character_name(player),
+                  sb::progress::santa_hat_on(player) ? " hat" : "");
+        }
+
+        // The skier: straight (bobbing), carving left or right with the slide, poling off after "GO!", in the air
+        // (jump; arms up for "No hands!") with the trick's matrix, blinking after a crash. No sled.
+        void place_skier()
+        {
+            int frame;
+            int lift = 0;
+            bn::fixed drawn_dx = 0;         // (a high five: only drawn, never your real x)
+
+            if(_air > 0)
+            {
+                int t = _air_len - _air;
+                lift = _air_height * 4 * t * _air / (_air_len * _air_len);
+
+                if(_pair)
+                {
+                    if(_visit.trick == PAIR_SWITCH)
+                    {
+                        lift /= 4;          // (a low hop, under your friend: there's little room at the top of the screen)
+                    }
+
+                    frame = pair_pose(true, t, _air_len, _trick_mat, drawn_dx);
+                }
+                else if(_trick < 0)
+                {
+                    plain_pose(_trick_mat, false);
+                    frame = SKI_JUMP;
+                }
+                else
+                {
+                    bn::fixed dx, dy;
+                    bool cheer;
+                    trick_pose(_trick_mat, _trick, t, dx, dy, cheer, _air_len);
+                    frame = cheer ? SKI_TRICK : SKI_JUMP;
+                }
+#if defined(SB_DEV) && defined(SBT_SLED_TRICK)
+                if(t == AIR_FRAMES / 2)
+                {
+                    BN_LOG("SHOT sled_trick_", TRICK_KEYS[_trick]);
+                }
+#endif
+            }
+            else if(_vx < -LEAN_THRESHOLD)
+            {
+                frame = SKI_TURN_LEFT;
+            }
+            else if(_vx > LEAN_THRESHOLD)
+            {
+                frame = SKI_TURN_RIGHT;
+            }
+            else if(_push_t >= 0 && _push_t < PUSH_FRAMES)
+            {
+                frame = (_push_t / 6) % 2 ? SKI_STRAIGHT_B : SKI_STRAIGHT;     // poling off
+            }
+            else if(_countdown > 0 || _speed == 0)
+            {
+                frame = SKI_STRAIGHT;
+            }
+            else
+            {
+                frame = (_frames / 10) % 2 ? SKI_STRAIGHT_B : SKI_STRAIGHT;
+            }
+
+            if(frame != _rider_frame)
+            {
+                _rider_frame = frame;
+                _rider.set_tiles(ski_sheet(sb::player_character()).tiles_item(), frame);
+            }
+
+            _shadow.set_visible(_air > 0);
+            _shadow.set_position(draw_x(_x), draw_y(SLED_Y + 8));
+            bool visible = _crash == 0 || (_crash / 4) % 2 == 0;
+            _rider.set_position(draw_x(_x + drawn_dx), draw_y(SLED_Y + SKI_DY - lift));
+            _rider.set_z_order(Z_RIDER);
+            _sled.set_visible(false);
+            _rider.set_visible(visible);
+            place_skis(_skis, _air > 0 ? -1 : frame, sb::player_character(), _x, SLED_Y + SKI_DY, Z_SLED, visible);
+        }
+
+        // The long skis under a skier (ski_skis); `frame` is the skier's (no skis sprite for some: skis_frame_for()).
+        void place_skis(bn::optional<bn::sprite_ptr>& skis, int frame, int character, bn::fixed x, bn::fixed y, int z,
+                        bool visible)
+        {
+            if(! skis)
+            {
+                return;
+            }
+
+            int f = frame < 0 ? -1 : skis_frame_for(frame, character);
+
+            if(f < 0 || ! visible)
+            {
+                skis->set_visible(false);
+                return;
+            }
+
+            skis->set_tiles(bn::sprite_items::ski_skis.tiles_item(), f);
+            skis->set_position(draw_x(x), draw_y(y + SKIS_DY));
+            skis->set_z_order(z);
+            skis->set_visible(true);
+        }
+
+        static bn::sprite_ptr make_skis_sprite(const bn::sprite_affine_mat_ptr& zoom)
+        {
+            bn::sprite_ptr sprite = bn::sprite_items::ski_skis.create_sprite(0, 0, 0);
+            sprite.set_bg_priority(SPRITE_PRIORITY);
+            sprite.set_affine_mat(zoom);
+            sprite.set_visible(false);
+            return sprite;
+        }
+
+        void make_skis()
+        {
+            if(! _skis)
+            {
+                _skis = make_skis_sprite(_zoom);
+            }
+        }
+
+        // ---- Depth (decision 0067)
+        // A thing on the hill with its foot at course y `foot`: in front of you or behind you, and with a buddy further
+        // up or down the hill than you, in front of her or behind her too.
+        int depth_z(int foot) const
+        {
+            int a = _depth_line;
+            int b = _buddy_line;
+
+            if(b == DEPTH_NONE || bn::abs(b - a) <= DEPTH_SAME)
+            {
+                return foot > a ? Z_FRONT : Z_BEHIND;
+            }
+
+            if(b < a)
+            {
+                return foot > a ? Z_FRONT : foot > b ? Z_BEHIND : Z_FAR;
+            }
+
+            return foot > b ? Z_NEAR : foot > a ? Z_FRONT : Z_BEHIND;
+        }
+
+        // A buddy with her foot at course y `foot`: her z and her skis' (beside you: like yours).
+        void buddy_z(int foot, int& body, int& skis) const
+        {
+            if(bn::abs(foot - _depth_line) <= DEPTH_SAME)
+            {
+                body = Z_RIDER;
+                skis = Z_SLED;
+            }
+            else if(foot < _depth_line)
+            {
+                body = Z_FAR_BUDDY;
+                skis = Z_FAR_SKIS;
+            }
+            else
+            {
+                body = Z_NEAR_BUDDY;
+                skis = Z_NEAR_SKIS;
+            }
+        }
+
+        // ---- The ski buddies (decisions 0065 and 0067)
+        // Who comes to the next visit: Cherry, or (for Cherry) Charly, Billy and Bo in turn (the next one, if that one is
+        // out at the side of the hill right now).
+        int visit_character() const
+        {
+            if(sb::player_character() != sb::chr::CHERRY)
+            {
+                return sb::chr::CHERRY;
+            }
+
+            int who = CHERRY_SKI_BUDDIES[_visit_count % CHERRY_SKI_BUDDY_COUNT];
+
+            if(_side.phase > side_cameo::WAITING && _side.character == who)
+            {
+                who = CHERRY_SKI_BUDDIES[(_visit_count + 1) % CHERRY_SKI_BUDDY_COUNT];
+            }
+
+            return who;
+        }
+
+        // Who helps you up at a wipeout: Cherry, or (for Cherry) the last one who skied beside her (Charly before any).
+        int helper_character() const
+        {
+            if(sb::player_character() != sb::chr::CHERRY)
+            {
+                return sb::chr::CHERRY;
+            }
+
+            return _visit_count > 0 ? _visitor : sb::chr::CHARLY;
+        }
+
+        // A ski friend (on skis: Cherry; when you're her, Charly, Billy and Bo, out with you now or not): never at the
+        // side, cheering or on a sled (decision 0086).
+        bool skiing_with_you(int character) const
+        {
+            if(! _ski)
+            {
+                return false;
+            }
+
+            if(sb::player_character() != sb::chr::CHERRY && character == sb::chr::CHERRY)
+            {
+                return true;
+            }
+
+            int friends[MAX_PUSHERS];
+
+            if(sb::player_character() == sb::chr::CHERRY)
+            {
+                for(int i = family_pushers(sb::chr::CHERRY, friends) - 1; i >= 0; --i)
+                {
+                    if(friends[i] == character)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            for(const ski_buddy& b : _buddies)
+            {
+                if(b.character == character)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        void make_buddy_sprites(ski_buddy& b)
+        {
+            b.body = ski_sheet(b.character).create_sprite(0, 0, b.frame);
+            b.body->set_bg_priority(SPRITE_PRIORITY);
+            b.body->set_affine_mat(_zoom);
+            b.shown = b.frame;
+            b.mat = 0;
+            b.skis = make_skis_sprite(_zoom);
+        }
+
+        ski_buddy& add_buddy(int character, int frame)
+        {
+            ski_buddy b;
+            b.character = character;
+            b.frame = frame;
+            _buddies.push_back(b);
+            make_buddy_sprites(_buddies.back());
+            return _buddies.back();
+        }
+
+        // A buddy at course x b.x with her middle at course y `y` (on the screen), `lift` up in the air (the trick's
+        // matrix, no skis sprite), mirrored or not. The first buddy's foot is the depth line (depth_z()).
+        void place_buddy_at(ski_buddy& b, bn::fixed y, bool flip, int lift = 0, bool air = false, bn::fixed drawn_dx = 0)
+        {
+            if(! b.body)
+            {
+                return;
+            }
+
+            if(b.frame != b.shown)
+            {
+                b.shown = b.frame;
+                b.body->set_tiles(ski_sheet(b.character).tiles_item(), b.frame);
+            }
+
+            int mat = air ? 2 : flip ? 1 : 0;
+
+            if(mat != b.mat)
+            {
+                b.mat = mat;
+                b.body->set_affine_mat(mat == 2 ? *_buddy_mat : mat == 1 ? _zoom_flipped : _zoom);
+            }
+
+            int foot = (y - SKI_DY).integer() + SLED_FOOT_OFFSET;
+            int body_z, skis_z;
+            buddy_z(foot, body_z, skis_z);
+
+            if(&b == &_buddies[0])
+            {
+                _buddy_line = foot;
+            }
+
+            b.body->set_position(draw_x(b.x + drawn_dx), draw_y(y - lift));
+            b.body->set_z_order(body_z);
+            b.body->set_visible(true);
+            place_skis(b.skis, air ? -1 : b.frame, b.character, b.x, y, skis_z, true);
+        }
+
+        // The buddies on the hill as they are (after the how-to pages).
+        void place_buddies()
+        {
+            for(ski_buddy& b : _buddies)
+            {
+                place_buddy_at(b, SLED_Y + SKI_DY + b.d - _travel, false, 0, false);
+            }
+        }
+
+        void clear_buddy()
+        {
+            _buddies.clear();
+            _buddy_shadow.reset();
+            _buddy_phase = BUDDY_NONE;
+            _buddy_t = 0;
+            _buddy_air = 0;
+            _buddy_line = DEPTH_NONE;
+        }
+
+        // The teachers (start) or a visiting friend (riding), not the help-up.
+        bool buddies_riding() const
+        {
+            return _buddy_phase != BUDDY_NONE && _buddy_phase != BUDDY_WIPE;
+        }
+
+        // ---- The help-up at a ski wipeout (decision 0067)
+        // The wipeout on skis: tumbling (the crash frame, turning), then sprawled in the snow (head to the left, or to
+        // the right when thrown left; not turned). Your buddy skis in, holds out a hand, you sit up (SKI_SIT, the hand
+        // up to hers) and stand (SKI_STOP, on your skis again).
+        void wipe_place_skier(int t, bn::fixed side, bn::fixed lift, bn::fixed forward, int angle)
+        {
+            bool landed = t >= WIPE_TUMBLE_FRAMES;
+            int frame = ! landed ? SKI_CRASH : t < WIPE_HELP_SIT ? SKI_SPRAWL : t < WIPE_HELP_UP ? SKI_SIT : SKI_STOP;
+
+            if(frame != _rider_frame)
+            {
+                _rider_frame = frame;
+                _rider.set_tiles(ski_sheet(sb::player_character()).tiles_item(), frame);
+            }
+
+            // The sprawl lies head to the left (flipped when thrown left); sitting up, the hand goes up towards her
+            // (the frame's hand is on the right: flipped when she's on your left).
+            bool flip = frame == SKI_SPRAWL ? _wipe_side < 0 : frame == SKI_SIT ? _help_side < 0 : false;
+            _trick_mat.set_scale(ZOOM);
+            _trick_mat.set_vertical_flip(false);
+            _trick_mat.set_horizontal_flip(landed && flip);
+            _trick_mat.set_rotation_angle(landed ? 0 : angle);
+            bn::fixed ground = SLED_Y + forward - _wipe_cam;
+            bn::fixed x = _wipe_x + side;
+            bn::fixed y = ground + SKI_DY + 4 - lift;
+            _depth_line = (ground + 4).integer() + SLED_FOOT_OFFSET;
+            _rider.set_position(draw_x(x), draw_y(y));
+            _rider.set_z_order(landed ? Z_RIDER : Z_FX);     // (flying: over everything; down: sorted like the hill)
+            _rider.set_visible(true);
+            _shadow.set_visible(t < WIPE_TUMBLE_FRAMES + 4);
+            _shadow.set_position(draw_x(x), draw_y(ground + 10));
+            _sled.set_visible(false);
+
+            // The crash, sprawl and sit frames draw their own skis; standing, the long skis are back under you.
+            place_skis(_skis, frame == SKI_STOP ? SKI_STOP : -1, sb::player_character(), x, y, Z_SLED, true);
+            wipe_place_helper(t);
+        }
+
+        // The last heart (decision 0069): where you land, and on skis the way your friend takes to you. You're thrown
+        // WIPE_THROW down the hill and WIPE_SIDE over, or to the nearest spot with nothing on it. Your friend comes down
+        // from above the screen (or from where they are, if they were skiing with you) round every tree, rock, log, ramp
+        // and gate pole, never over one: a map of the free places is worked out row by row from where they start, and the
+        // spot is one they can reach, on whichever side of you is free.
+        void plan_wipeout()
+        {
+            bn::fixed end = _travel;
+            bn::fixed v = _speed;
+
+            for(int i = 0; i < WIPE_HELP_FROM; ++i)     // (as wipe_step() slows down)
+            {
+                v = v * bn::fixed(92) / 100;
+                end += v;
+            }
+
+            _route_d = end.integer() - 62;              // (a skier there is just off the top of the screen)
+            _help_first = 0;
+            _help_ok = false;
+            _help_side = _x > 0 ? -1 : 1;
+
+            bool here = _ski && visiting() && _buddy_phase != BUDDY_VISIT_OUT;
+            int start_d = 0, start_x = 0;
+
+            if(here)
+            {
+                // They were skiing with you: they slow down with you and start from there (or from the foot of their path).
+                const ski_buddy& b = _buddies[0];
+                bool in = _buddy_phase == BUDDY_VISIT_IN;
+                start_d = in ? _visit.in_d + PATH_LEN + 12 : (end + b.d - _travel).integer();
+                start_x = in ? _visit.side * 80 : b.x.integer();
+                _help_first = bn::clamp((start_d - _route_d) / ROUTE_STEP, 0, ROUTE_ROWS - 1);
+            }
+
+            // Easy turns and plenty of room first; if that won't do, steeper turns, closer to the trees, and further from
+            // where you came off.
+            uint64_t reached[ROUTE_ROWS];
+            int steps = 1;
+
+            for(int attempt = 0; attempt < 3 && ! _help_ok; ++attempt)
+            {
+                steps = (here ? 2 : 1) + attempt;       // (sideways steps a row: 1 is a slope of 45 degrees)
+                uint64_t stops[ROUTE_ROWS];
+                map_routes(here, start_x, steps, attempt ? 2 : 0, reached, stops);
+                pick_landing(here, attempt, stops);
+                _help_tight = attempt > 0;
+            }
+
+            if(! _help_ok)
+            {
+                // (Nowhere at all: you get up on your own.)
+                _wipe_lie_x = bn::clamp(_wipe_x.integer() + _wipe_side * WIPE_SIDE, -76, 76);
+                _wipe_throw = WIPE_THROW;
+                SB_EV("sled help no way seed ", _seed);
+                return;
+            }
+
+            _wipe_side = _wipe_lie_x < _wipe_x ? -1 : 1;
+
+            if(! _ski)
+            {
+                return;
+            }
+
+            // The way, from the end back up: easy swings round the spot, wherever there's room for them.
+            int c = _help_col;
+            _route[_help_row] = static_cast<signed char>(c);
+
+            for(int r = _help_row - 1; r >= _help_first; --r)
+            {
+                int up = _help_row - r;
+                int swing = here ? 0 : (bn::degrees_lut_sin((up * 17) % 360) * bn::min(up, 12) / 4 *
+                                        (_help_col > ROUTE_COLUMNS / 2 ? -1 : 1)).integer();
+                int want = _help_col + swing;
+                int best = -1;
+
+                for(int n = bn::max(0, c - steps); n <= bn::min(ROUTE_COLUMNS - 1, c + steps); ++n)
+                {
+                    if(((reached[r] >> n) & 1) && (best < 0 || bn::abs(n - want) < bn::abs(best - want)))
+                    {
+                        best = n;
+                    }
+                }
+
+                c = best;
+                _route[r] = static_cast<signed char>(c);
+            }
+        }
+
+        // The help-up's map: in `reached`, a bit per column for every place a skier can get to without touching anything
+        // (`tight` px less room), row by row down the hill; in `stops`, where they can stop. Someone who was skiing with
+        // you may ride over a ramp (they can be on one), but never stops on it.
+        void map_routes(bool here, int start_x, int steps, int tight, uint64_t* reached, uint64_t* stops) const
+        {
+            constexpr uint64_t ALL = (uint64_t(1) << ROUTE_COLUMNS) - 1;
+            uint64_t blocked[ROUTE_ROWS] = {};
+            uint64_t ramps[ROUTE_ROWS] = {};
+
+            for(int r = 0; r < ROUTE_ROWS; ++r)
+            {
+                reached[r] = 0;
+                stops[r] = 0;
+            }
+
+            for(const world_obj& thing : _objects)
+            {
+                if(! _ski || ! thing.active)
+                {
+                    continue;
+                }
+
+                uint64_t* map = thing.it.type == IT_RAMP && here ? ramps : blocked;
+                int d = thing.it.d - _route_d;
+                each_art(thing.it, [&](int ox, const art_box& o) {
+                    int r0 = bn::max(0, (d + o.top - SKIER_ART.bottom + tight) / ROUTE_STEP);
+                    int r1 = bn::min(ROUTE_ROWS - 1, (d + o.bottom - SKIER_ART.top - tight) / ROUTE_STEP);
+                    int c0 = bn::max(0, (ox + o.left - SKIER_ART.right + tight + 84) / ROUTE_STEP);
+                    int c1 = bn::min(ROUTE_COLUMNS - 1, (ox + o.right - SKIER_ART.left - tight + 84) / ROUTE_STEP);
+
+                    if(ox + o.right - SKIER_ART.left - tight < -84 || d + o.bottom - SKIER_ART.top - tight < 0)
+                    {
+                        return;
+                    }
+
+                    for(int r = r0; r <= r1; ++r)
+                    {
+                        for(int c = c0; c <= c1; ++c)
+                        {
+                            map[r] |= uint64_t(1) << c;
+                        }
+                    }
+                });
+            }
+
+            uint64_t m = here ? uint64_t(1) << bn::clamp((start_x + 86) / ROUTE_STEP, 0, ROUTE_COLUMNS - 1) :
+                                ALL & ~blocked[0];
+
+            for(int r = _help_first; r < ROUTE_ROWS; ++r)
+            {
+                if(r > _help_first)
+                {
+                    for(int i = 0; i < steps; ++i)
+                    {
+                        m |= (m << 1) | (m >> 1);
+                    }
+
+                    m &= ALL & ~blocked[r];
+                }
+
+                reached[r] = m;
+                stops[r] = m & ~blocked[r] & ~ramps[r];
+            }
+        }
+
+        // Where you land, and where your friend stops beside you (_help_*, _wipe_lie_x, _wipe_throw). A level (no friend):
+        // just a clear spot.
+        void pick_landing(bool here, int attempt, const uint64_t* stops)
+        {
+            constexpr int throws[] = { WIPE_THROW, 64, 48, 72, 40, 84, 32, 98, 24, 110, 122 };
+            constexpr int sides[] = { WIPE_SIDE, 18, 38, 8, 50, 62, 78, 94, 112 };
+            int base = _travel.integer();
+            int side_count = attempt ? 9 : 6;
+
+            for(int i = 0; i < (attempt ? 11 : 9) * side_count * 2; ++i)
+            {
+                int down = throws[i / (side_count * 2)];
+                int side = i % 2 ? -_wipe_side : _wipe_side;
+                int x = _wipe_x.integer() + side * sides[i % (side_count * 2) / 2];
+
+                if(x < -76 || x > 76 || (attempt < 2 && ! lying_clear(x, base + down)))
+                {
+                    continue;
+                }
+
+                for(int k = 0; k < 2; ++k)
+                {
+                    int hs = here ? (_buddies[0].x < x ? -1 : 1) : x > 0 ? -1 : 1;
+                    hs = k ? -hs : hs;
+                    int hx = x + hs * WIPE_HELP_SIDE;
+                    int c = (hx + 86) / ROUTE_STEP;
+                    int r = (base + down + WIPE_HELP_BELOW - _route_d + 2) / ROUTE_STEP;
+
+                    if(! _ski || (hx >= -84 && hx <= 84 && r < ROUTE_ROWS && r >= _help_first && ((stops[r] >> c) & 1)))
+                    {
+                        _help_ok = true;
+                        _help_side = hs;
+                        _help_col = c;
+                        _help_row = r;
+                        _wipe_lie_x = x;
+                        _wipe_throw = down;
+                        return;
+                    }
+                }
+            }
+        }
+
+        // Calls f(x, d, box) for everything on the hill right now (gates: each pole).
+        template<typename F>
+        void each_thing(F&& f) const
+        {
+            for(const world_obj& o : _objects)
+            {
+                if(o.active)
+                {
+                    each_art(o.it, [&](int x, const art_box& box) { f(x, o.it.d, box); });
+                }
+            }
+        }
+
+        bool lying_clear(int x, int d) const
+        {
+            bool clear = true;
+            each_thing([&](int ox, int od, const art_box& o) {
+                if(x + LYING_ART.right > ox + o.left && x + LYING_ART.left < ox + o.right &&
+                   d + LYING_ART.bottom > od + o.top && d + LYING_ART.top < od + o.bottom)
+                {
+                    clear = false;
+                }
+            });
+            return clear;
+        }
+
+#ifdef SB_DEV
+        // Test: a ski buddy on the snow is never drawn over a tree, rock, log or gate pole (or, at a wipeout, a ramp).
+        void check_buddy_clear(const ski_buddy& b, bn::fixed d)
+        {
+            int x = b.x.integer();
+            int dd = d.integer();
+            constexpr int OK = 3;
+            each_thing([&](int ox, int od, const art_box& o) {
+                if(o.right - o.left > 40 && o.right != 31 && (_wipe < 0 || (_wipe < WIPE_HELP_ARRIVE && _visit_here)))
+                {
+                    return;     // (a ramp: they ride over it)
+                }
+
+                if(x + SKIER_ART.right - OK > ox + o.left && x + SKIER_ART.left + OK < ox + o.right &&
+                   dd + SKIER_ART.bottom - OK > od + o.top && dd + SKIER_ART.top + OK < od + o.bottom)
+                {
+    #ifdef SBT_SLED_WIPE_SEED
+                    ++_test_over;
+    #endif
+                    if(! _over_warned)
+                    {
+                        _over_warned = true;
+                        SB_CHECK(false, "sled buddy over something x ", x, " d ", dd, " thing ", ox, " ", od, " phase ",
+                                 _buddy_phase, " wipe ", _wipe, " seed ", _seed);
+                    }
+                }
+            });
+        }
+#endif
+
+        // The way's x at row position `pos` (smoothed: the rows either side count too, fewer where it's tight).
+        bn::fixed route_x(bn::fixed pos) const
+        {
+            bn::fixed sum = 0;
+            int reach_rows = _help_tight ? 0 : 2;
+
+            for(int i = -reach_rows; i <= reach_rows; ++i)
+            {
+                bn::fixed p = bn::clamp(pos + i, bn::fixed(_help_first), bn::fixed(_help_row));
+                int r = p.integer();
+                int next = bn::min(r + 1, _help_row);
+                sum += _route[r] + (p - r) * (_route[next] - _route[r]);
+            }
+
+            return sum * ROUTE_STEP / (2 * reach_rows + 1) - 84;
+        }
+
+        // Your friend (Cherry; for Cherry, whoever skied with her last, or Charly) skis down the way plan_wipeout() found,
+        // slowing down, stops in a snowplough beside you, holds out a hand, pulls you up and waves. The results box comes
+        // next as usual. Until they set off, someone who was skiing with you slows down with you, and someone on their
+        // way out goes on out.
+        void wipe_place_helper(int t)
+        {
+            if(! _buddies.empty() && _buddy_phase != BUDDY_WIPE)
+            {
+                if(_buddy_phase == BUDDY_VISIT_OUT || _buddy_phase <= BUDDY_LEAVE)
+                {
+                    if(_buddy_phase == BUDDY_VISIT_OUT)
+                    {
+                        visit_out(_buddies[0]);
+                    }
+                    else
+                    {
+                        update_teacher();
+                    }
+
+                    if(! _buddies.empty())
+                    {
+                        return;
+                    }
+                }
+                else if(t < WIPE_HELP_FROM || ! _help_ok)
+                {
+                    wipe_friend_stops(_buddies[0], t);
+                    return;
+                }
+                else
+                {
+                    _buddy_phase = BUDDY_WIPE;
+#ifdef SB_DEV
+                    _visit_here = true;
+#endif
+
+                    if(_buddy_shadow)
+                    {
+                        _buddy_shadow->set_visible(false);
+                    }
+
+                    SB_EV("sled ski ", sb::character_name(_buddies[0].character), " comes over to help you up");
+                }
+            }
+
+            if(t < WIPE_HELP_FROM || ! _help_ok)
+            {
+                return;
+            }
+
+            if(_buddies.empty())
+            {
+                clear_buddy();
+#ifdef SB_DEV
+                _visit_here = false;
+#endif
+                add_buddy(helper_character(), SKI_STRAIGHT);
+                _buddy_phase = BUDDY_WIPE;
+                _buddies[0].x = route_x(_help_first);
+                SB_EV("sled ski ", sb::character_name(_buddies[0].character), " skis in to help you up");
+            }
+
+            ski_buddy& b = _buddies[0];
+            constexpr int K = WIPE_HELP_ARRIVE - WIPE_HELP_FROM;
+            bn::fixed p = bn::fixed(bn::min(t, WIPE_HELP_ARRIVE) - WIPE_HELP_FROM) / K;
+            bn::fixed ease = 1 - (1 - p) * (1 - p);
+            bn::fixed pos = _help_first + (_help_row - _help_first) * ease;
+            bn::fixed before = b.x;
+            b.x = approach(b.x, route_x(pos), 4);
+            b.d = _route_d + pos * ROUTE_STEP;
+            bn::fixed vx = b.x - before;
+            bool flip = false;
+
+            if(t < WIPE_HELP_ARRIVE - 8)
+            {
+                b.frame = vx < -bn::fixed(1) / 2 ? SKI_TURN_LEFT : vx > bn::fixed(1) / 2 ? SKI_TURN_RIGHT :
+                          (t / 8) % 2 ? SKI_STRAIGHT_B : SKI_STRAIGHT;
+            }
+            else if(t < WIPE_HELP_REACH)
+            {
+                b.frame = SKI_STOP;
+            }
+            else if(t < WIPE_HELP_UP + 6)
+            {
+                b.frame = SKI_REACH;            // (the frame reaches right: flipped when you're on their left)
+                flip = _help_side > 0;
+            }
+            else
+            {
+                b.frame = ((t - WIPE_HELP_UP) / 9) % 2 ? SKI_WAVE_B : SKI_WAVE_A;
+            }
+
+            place_buddy_at(b, SLED_Y + SKI_DY + b.d - _travel, flip);
+#ifdef SB_DEV
+            check_buddy_clear(b, b.d);
+
+            if(t == WIPE_HELP_FROM + 34)
+            {
+                SB_SHOT("sled_ski_helper_coming");
+            }
+            else if(t == WIPE_HELP_ARRIVE + 4)
+            {
+                SB_SHOT("sled_ski_helper");
+            }
+            else if(t == WIPE_HELP_SIT + 8)
+            {
+                SB_SHOT("sled_ski_helper_pull");
+            }
+            else if(t == WIPE_HELP_UP + 14)
+            {
+                SB_SHOT("sled_ski_helper_up");
+            }
+#endif
+        }
+
+        // Your last heart went while a friend was skiing with you: they slow down with you (land first, or come off their
+        // path first) and wait to come over.
+        void wipe_friend_stops(ski_buddy& b, int t)
+        {
+            int lift = 0;
+            bool air = _buddy_air > 0;
+
+            if(air)
+            {
+                int up = _buddy_air_len - _buddy_air;
+                lift = _buddy_height * 4 * up * _buddy_air / (_buddy_air_len * _buddy_air_len);
+                plain_pose(*_buddy_mat, false);
+                b.frame = SKI_JUMP;
+                --_buddy_air;
+            }
+            else if(_buddy_phase == BUDDY_VISIT_IN && b.d < _visit.in_d + PATH_LEN + 12)
+            {
+                b.d = bn::min(b.d + 2, bn::fixed(_visit.in_d + PATH_LEN + 12));
+                b.x = b.d < _visit.in_d + PATH_LEN ? path_in_x(_visit.side, _visit.in_d, b.d) :
+                                                     approach(b.x, _visit.side * 80, 4);
+                b.frame = _visit.side > 0 ? SKI_TURN_LEFT : SKI_TURN_RIGHT;
+                _visit_lead = b.d - _travel;
+            }
+            else
+            {
+                b.frame = t < WIPE_HELP_FROM ? SKI_STOP : (t / 9) % 2 ? SKI_WAVE_B : SKI_WAVE_A;
+            }
+
+            if(_buddy_phase != BUDDY_VISIT_IN)
+            {
+                b.d = _travel + _visit_lead;
+            }
+
+            if(_buddy_shadow)
+            {
+                _buddy_shadow->set_visible(air);
+                _buddy_shadow->set_position(draw_x(b.x), draw_y(SLED_Y + 8 + b.d - _travel));
+            }
+
+            place_buddy_at(b, SLED_Y + SKI_DY + b.d - _travel, false, lift, air);
+        }
+
+        // ---- The teachers at the start (decision 0065; Cherry's three, decision 0067; leaving in a line, 0069)
+        // Laid out with the hill: the path they leave by, on either side.
+        void plan_teachers_way_out()
+        {
+            bool cherry = sb::player_character() == sb::chr::CHERRY;
+            _way_out_side = _side_rnd.range(0, 1) ? 1 : -1;
+            // (Room to turn off from where they'll be after TEACH_LEAD frames: about 190 px down, Cherry's front one 240.)
+            int d = bank_at(_way_out_side).earliest(cherry ? 270 : 230);
+            bank_at(_way_out_side).add_path(d, true);
+            _way_out_d = d + sled::PATH_OUT_START;
+        }
+
+        // The countdown starts (skiing): Cherry waits just down the hill in a snowplough. Playing as Cherry, Charly waits
+        // there with Billy and Bo either side of him, a little further up (a V).
+        void start_teacher()
+        {
+            clear_buddy();
+            _push_t = -1;
+#if defined(SBT_SLED_CALM) || defined(SBT_SLED_WIPE_SEED) || defined(SBT_SLED_WIPEOUT)
+            SB_EV("sled ski teacher none: test");
+            return;
+#endif
+            bool cherry = sb::player_character() == sb::chr::CHERRY;
+            int count = cherry ? CHERRY_SKI_BUDDY_COUNT : 1;
+            _buddy_phase = BUDDY_WAIT;
+            _lead_x = 0;
+            _lead_d = _travel + TEACH_AHEAD + (cherry ? TEACH_FRONT_EXTRA : 0);
+
+            for(int i = 0; i < count; ++i)
+            {
+                ski_buddy& b = add_buddy(cherry ? CHERRY_SKI_BUDDIES[i] : sb::chr::CHERRY, SKI_STOP);
+                b.form_x = i == 0 ? 0 : i == 1 ? -TEACH_WING_X : TEACH_WING_X;
+                b.form_d = i == 0 ? 0 : -TEACH_WING_BACK;
+                b.x = _lead_x + b.form_x;
+                b.d = _lead_d + b.form_d;
+            }
+
+            // (One behind the other they can just touch: the one further down the hill is in front.)
+            for(int i = count - 1; i >= 0; --i)
+            {
+                _buddies[i].body->put_above();
+            }
+
+            place_buddies();
+            SB_EV(cherry ? "sled ski teachers Charly Billy Bo" : "sled ski teacher Cherry");
+        }
+
+        // The way the teachers turn off (decision 0069): from where the front one was when they started to leave, in one
+        // long curve to the side of the hill, then out by the path, all along the same line.
+        bn::fixed leave_x(bn::fixed d) const
+        {
+            if(d >= _way_out_d)
+            {
+                return path_out_x(_way_out_side, _way_out_d + PATH_LEN, d);
+            }
+
+            bn::fixed len = _way_out_d - _leave_d;
+            bn::fixed p = bn::clamp((d - _leave_d) / len, bn::fixed(0), bn::fixed(1));
+            bn::fixed p2 = p * p;
+            bn::fixed p3 = p2 * p;
+            bn::fixed in = 3 * p2 - 2 * p3;
+            bn::fixed slope = bn::fixed(PATH_OUT_X - PATH_IN_X) / PATH_LEN;     // (it runs into the path's slope)
+            return _leave_x + (_way_out_side * PATH_IN_X - _leave_x) * in + (p3 - p2) * len * slope * _way_out_side;
+        }
+
+        // After "GO!" they lead in easy swings for TEACH_LEAD frames, drawing ahead (Cherry's three line up), then turn
+        // off and leave by the path, one behind the other, until they're off the screen.
+        void update_teacher()
+        {
+            int count = _buddies.size();
+
+            switch(_buddy_phase)
+            {
+            case BUDDY_WAIT:
+                _lead_d = _travel + TEACH_AHEAD + (count > 1 ? TEACH_FRONT_EXTRA : 0);
+
+                for(ski_buddy& b : _buddies)
+                {
+                    b.x = _lead_x + b.form_x;
+                    b.d = _lead_d + b.form_d;
+                }
+
+                if(_push_t >= 0)
+                {
+                    _buddy_phase = BUDDY_LEAD;
+                    _buddy_t = 0;
+                }
+                break;
+            case BUDDY_LEAD:
+            {
+                ++_buddy_t;
+                int from = TEACH_AHEAD + (count > 1 ? TEACH_FRONT_EXTRA : 0);
+                int to = count > 1 ? TEACH_LINE_AHEAD : TEACH_AHEAD_END;
+                bn::fixed p = bn::fixed(_buddy_t) / TEACH_LEAD;
+                int a = (_buddy_t * 4) % 360;
+                _lead_x = TEACH_WEAVE * bn::degrees_lut_sin(a);
+                _lead_d = _travel + from + (to - from) * p;
+                bn::fixed c = bn::degrees_lut_cos(a);
+                bn::fixed line = bn::max(bn::fixed(0), 2 * p - 1);      // (the V closes up in the second half)
+
+                for(int i = 0; i < count; ++i)
+                {
+                    ski_buddy& b = _buddies[i];
+                    b.x = _lead_x + b.form_x * (1 - line);
+                    b.d = _lead_d + b.form_d + (-i * TEACH_LINE_GAP - b.form_d) * p;
+                    b.frame = c > bn::fixed(1) / 2 ? SKI_TURN_RIGHT : c < -bn::fixed(1) / 2 ? SKI_TURN_LEFT :
+                              ((_buddy_t + i * 5) / 10) % 2 ? SKI_STRAIGHT_B : SKI_STRAIGHT;
+                }
+#ifdef SB_DEV
+                if(_buddy_t == TEACH_LEAD / 2)
+                {
+                    SB_SHOT("sled_ski_teacher");
+                }
+#endif
+
+                if(_buddy_t >= TEACH_LEAD)
+                {
+                    _buddy_phase = BUDDY_LEAVE;
+                    _buddy_t = 0;
+                    _leave_x = _lead_x;
+                    _leave_d = _lead_d;
+                    SB_EV("sled ski teacher leaves ", _way_out_side > 0 ? "right" : "left", " at ", _travel.integer());
+                }
+                break;
+            }
+            case BUDDY_LEAVE:
+            {
+                ++_buddy_t;
+                bool gone = true;
+
+                for(int i = 0; i < count; ++i)
+                {
+                    ski_buddy& b = _buddies[i];
+                    bn::fixed before = b.x;
+                    b.d += bn::max(_speed, bn::fixed(2)) + bn::fixed(1) / 2;
+                    b.x = leave_x(b.d);
+                    bn::fixed vx = b.x - before;
+                    b.frame = vx < -bn::fixed(1) / 2 ? SKI_TURN_LEFT : vx > bn::fixed(1) / 2 ? SKI_TURN_RIGHT :
+                              ((_buddy_t + i * 5) / 10) % 2 ? SKI_STRAIGHT_B : SKI_STRAIGHT;
+
+                    if(b.d < _way_out_d + PATH_LEN)
+                    {
+                        gone = false;       // (the path's end is off the screen)
+                    }
+#ifdef SB_DEV
+                    check_buddy_clear(b, b.d);
+#endif
+                }
+#ifdef SB_DEV
+                if(_buddy_t % 12 == 0)
+                {
+                    SB_SHOT("sled_ski_leave");
+                }
+#endif
+
+                if(gone)
+                {
+                    SB_EV("sled ski teacher gone at ", _travel.integer());
+                    clear_buddy();
+                    return;
+                }
+                break;
+            }
+            default:
+                return;
+            }
+
+            place_buddies();
+        }
+
+        // ---- A friend's visit (ski Endless, decision 0069)
+        // Here, or coming or going.
+        bool visiting() const
+        {
+            return _buddy_phase >= BUDDY_VISIT_IN && _buddy_phase <= BUDDY_VISIT_OUT;
+        }
+
+        // VISIT_GATES gates: lays out a visit from just below the screen, in place of the hill that was laid out there
+        // (nobody has seen it yet), so your friend comes within a few seconds.
+        void lay_visit()
+        {
+            int travel = _travel.integer();
+            int d0 = travel + SPAWN_AHEAD + 5;
+            int x0 = line_at(d0);
+            int t = tier_at(d0);
+            int clear = 30 - t;
+            int v100 = ((_cruise + bn::fixed(1) / 2) * 100).integer();
+            auto px = [v100](int frames) { return v100 * frames / 100; };      // how far you go in so many frames
+            _visit_due = false;
+            _visit_scored = false;
+            _visit = visit_plan();
+            _items.erase(_items.begin() + _next_item, _items.end());
+            _section_first = _items.size();
+
+            // The trick and the ramps: never the same as last time.
+            do
+            {
+                _visit.trick = sb::rand_range(0, PAIR_COUNT - 1);
+            }
+            while(_visit.trick == _last_pair);
+#ifdef SBT_SLED_TOGETHER
+            _visit.trick = SBT_SLED_TOGETHER;
+#endif
+            do
+            {
+                _visit.setup = sb::rand_range(0, SETUP_COUNT - 1);
+            }
+            while(_visit.setup == _last_setup || ! setup_fits(_visit.setup, _visit.trick));
+#ifdef SBT_SLED_SETUP
+            _visit.setup = SBT_SLED_SETUP;
+#endif
+            _last_pair = _visit.trick;
+            _last_setup = _visit.setup;
+
+            // The side: not where one of the family is right now. (Someone on their way who isn't here yet stays home.)
+            int side = _gen.range(0, 1) ? 1 : -1;
+
+            if(_side.phase > side_cameo::WAITING)
+            {
+                side = -_side.side;
+            }
+            else if(_side.phase == side_cameo::WAITING)
+            {
+                SB_EV("sled side ", sb::character_name(_side.character), " stays home");
+                clear_side();
+            }
+
+            _visit.side = side;
+            int in = bank_at(side).earliest(travel + sled::BANK_AHEAD);
+            bank_at(side).add_path(in, false);
+            _visit.in_d = in + sled::PATH_IN_START;
+
+            // The ramps. The friend needs a moment to get beside you (or ahead of you).
+            safe_line line;
+            line.add(d0, x0);
+            int join = _visit.in_d + PATH_LEN;
+            int r1 = join + 20 + px(_visit.setup == SETUP_FOLLOW ? 52 : 30);
+            int rx = reach(x0, side * 4, r1 - d0, 30);
+            rx = side > 0 ? bn::min(rx, VISIT_YOUR_RAMP_MAX) : bn::max(rx, -VISIT_YOUR_RAMP_MAX);
+#ifdef SBT_SLED_CALM
+            rx = 0;                             // test builds: straight ahead of a skier who isn't steered
+#endif
+            int air = AIR_FRAMES;
+            int turn_off = VISIT_RAMP_X;        // where the friend is when it's time to go
+            line.add(r1, rx);
+            _visit.ramp_d[0] = r1;
+            _visit.ramp_x = side * VISIT_RAMP_X;
+            _visit.ramps = 1;
+
+            switch(_visit.setup)
+            {
+            case SETUP_BIG:
+                // (A little over to the friend's side of your line: you on one half, they on the other.)
+                _visit.ramp_x = rx + side * 16;
+                add_item(r1, _visit.ramp_x, IT_RAMP, RAMP_BIG);
+                turn_off = 30;
+                break;
+            case SETUP_FOLLOW:
+                _visit.ramp_x = rx;
+                add_item(r1, rx, IT_RAMP, RAMP_PLAIN);
+                turn_off = 0;
+                break;
+            case SETUP_TRIPLE:
+            {
+                int gap = px(RAMPS[RAMP_SMALL].air) + 44;
+
+                for(int i = 0; i < 3; ++i)
+                {
+                    int kind = i < 2 ? RAMP_SMALL : RAMP_SMALL_LAST;
+                    _visit.ramp_d[i] = r1 + i * gap;
+                    add_item(_visit.ramp_d[i], rx, IT_RAMP, kind);
+                    add_item(_visit.ramp_d[i], _visit.ramp_x, IT_RAMP, kind);
+                }
+
+                _visit.ramps = 3;
+                air = RAMPS[RAMP_SMALL_LAST].air;
+                break;
+            }
+            default:    // SETUP_SIDE
+            {
+                int gap = px(AIR_FRAMES + 26) + 30;
+
+                for(int i = 0; i < 2; ++i)
+                {
+                    _visit.ramp_d[i] = r1 + i * gap;
+                    add_item(_visit.ramp_d[i], rx, IT_RAMP, RAMP_PLAIN);
+                    add_item(_visit.ramp_d[i], _visit.ramp_x, IT_RAMP, RAMP_PLAIN);
+                }
+
+                _visit.ramps = 2;
+                break;
+            }
+            }
+
+            if(_visit.trick == PAIR_SWITCH)
+            {
+                turn_off = bn::min(turn_off, VISIT_LANE_MIN);
+            }
+
+            // The way out, where the friend can get to in time after the last jump. (SWITCH: one on each side, for
+            // whichever side they end up on.)
+            int last = _visit.ramp_d[_visit.ramps - 1];
+            int out = last + px(air) + 16 + (bn::fixed(PATH_IN_X - turn_off) / VISIT_OUT_SLOPE).integer();
+            int end = 0;
+
+            for(int s = -1; s <= 1; s += 2)
+            {
+                if(s == side || _visit.trick == PAIR_SWITCH)
+                {
+                    int d = bank_at(s).earliest(out - sled::PATH_OUT_START);
+                    bank_at(s).add_path(d, true);
+                    _visit.out_d[s < 0 ? 0 : 1] = d + sled::PATH_OUT_START;
+                    end = bn::max(end, d + sled::PATH_OUT_START);
+                }
+            }
+
+            line.add(end, rx);
+
+            // A few obstacles, all on the other half of the hill (SWITCH: only before the jump).
+            int obstacles_end = _visit.trick == PAIR_SWITCH ? r1 - 50 : end - 60;
+
+            for(int i = 1 + t / 3; i > 0; --i)
+            {
+                scatter(line, d0 + 60, obstacles_end, clear + 8, false, side);
+            }
+
+            sort_items(_next_item);
+            _visit.pending = true;
+            _gen_d = end;
+            _gen_x = rx;
+            keep_line(line);
+            _last_section = -1;
+            ++_sections;
+            _open_next = bn::max(_open_next, end + sled::PATH_BLOCK_LEN + 300);
+            SB_EV("sled visit laid ", SETUP_KEYS[_visit.setup], " ", PAIR_KEYS[_visit.trick], " at ", (_base + d0) / PX_PER_METRE,
+                  " m length ", end - d0, " in ", _visit.in_d - travel, " ramp ", r1 - travel);
+        }
+
+        // The friend comes down their path (at your height on the hill, so they slide in from the edge as the path goes
+        // by), skis beside you on their side of the hill, takes the ramps with you, and leaves by the path out.
+        void update_visit()
+        {
+            if(_visit.pending && _travel >= _visit.in_d && _buddy_phase == BUDDY_NONE)
+            {
+                _visit.pending = false;
+                clear_buddy();
+                _visitor = visit_character();
+                ++_visit_count;
+                ski_buddy& b = add_buddy(_visitor, _visit.side > 0 ? SKI_TURN_LEFT : SKI_TURN_RIGHT);
+                b.x = _visit.side * PATH_OUT_X;
+                _buddy_phase = BUDDY_VISIT_IN;
+                _visit_ramp = 0;
+                _visit_side = _visit.side;
+                _visit_lead = 0;
+                SB_EV("sled visit ", sb::character_name(_visitor), " skis in ", _visit.side < 0 ? "left" : "right", " at ",
+                      metres(), " m frame ", _time_frames, " n ", _visit_count);
+            }
+
+            if(! visiting() || _buddies.empty())
+            {
+                return;
+            }
+
+            ski_buddy& b = _buddies[0];
+            ++_buddy_t;
+#ifdef SBT_SLED_CALM
+            if(_buddy_t % 12 == 0 || _pair)
+            {
+                SB_SHOT("sled_visit");
+            }
+#endif
+
+            if(_buddy_phase == BUDDY_VISIT_OUT)
+            {
+                visit_out(b);
+                return;
+            }
+
+            bn::fixed before = b.x;
+
+            if(_buddy_phase == BUDDY_VISIT_IN)
+            {
+                b.d = _travel;
+                b.x = path_in_x(_visit.side, _visit.in_d, b.d);
+
+                if(b.d >= _visit.in_d + PATH_LEN)
+                {
+                    _buddy_phase = BUDDY_VISIT_ALONG;
+                }
+            }
+            else
+            {
+                visit_along(b);
+            }
+
+            int lift = 0;
+            bool air = _buddy_air > 0;
+            bn::fixed drawn_dx = 0;
+
+            if(air)
+            {
+                if(_pair)
+                {
+                    _buddy_air = _air;          // (you land together)
+                }
+
+                int t = _buddy_air_len - _buddy_air;
+                lift = _buddy_height * 4 * t * _buddy_air / (_buddy_air_len * _buddy_air_len);
+
+                if(_pair)
+                {
+                    int pt = _air_len - _air;   // (exactly your moment of the trick)
+                    b.frame = pair_pose(false, pt, _air_len, *_buddy_mat, drawn_dx);
+
+                    if(_visit.trick == PAIR_SWITCH)
+                    {
+                        // Up and over you, in a higher arc, to your other side.
+                        bn::fixed p = bn::fixed(pt) / _air_len;
+                        b.x = bn::clamp(_x + _pair_from + (_pair_to - _pair_from) * (3 * p * p - 2 * p * p * p),
+                                        bn::fixed(-SLED_X_LIMIT), bn::fixed(SLED_X_LIMIT));
+                        bn::fixed over = bn::degrees_lut_sin(180 * p);
+                        lift = (SWITCH_OVER * over).integer();
+                        _buddy_mat->set_scale(ZOOM + (1 - ZOOM) * over);    // (nearer to you up there: bigger)
+                    }
+                }
+                else
+                {
+                    if(_visit_scored)
+                    {
+                        bn::fixed dx, dy;
+                        bool cheer;
+                        trick_pose(*_buddy_mat, TRICK_HANDS, t, dx, dy, cheer, _buddy_air_len);
+                        b.frame = cheer ? SKI_TRICK : SKI_JUMP;
+                    }
+                    else
+                    {
+                        plain_pose(*_buddy_mat, false);     // (you're not up there with them: no trick)
+                        b.frame = SKI_JUMP;
+                    }
+
+                    if(--_buddy_air == 0)
+                    {
+                        buddy_lands(b);
+                    }
+                }
+            }
+            else
+            {
+                bn::fixed vx = b.x - before;
+                b.frame = vx < -bn::fixed(3) / 4 ? SKI_TURN_LEFT : vx > bn::fixed(3) / 4 ? SKI_TURN_RIGHT :
+                          ((_frames + 5) / 10) % 2 ? SKI_STRAIGHT_B : SKI_STRAIGHT;
+#ifdef SB_DEV
+                check_buddy_clear(b, b.d);
+#endif
+            }
+
+            place_buddy_at(b, SLED_Y + SKI_DY + b.d - _travel, false, lift, air, drawn_dx);
+
+            if(air && _pair && _visit.trick == PAIR_SWITCH)
+            {
+                b.body->set_z_order(Z_NEAR_BUDDY);      // (over you)
+            }
+
+            if(air)
+            {
+                if(! _buddy_shadow)
+                {
+                    _buddy_shadow = make_sprite(bn::sprite_items::sled_course, CF_SHADOW);
+                    _buddy_shadow->set_z_order(Z_BEHIND);
+                }
+
+                _buddy_shadow->set_position(draw_x(b.x), draw_y(SLED_Y + 8 + b.d - _travel));
+                _buddy_shadow->set_visible(true);
+            }
+            else if(_buddy_shadow)
+            {
+                _buddy_shadow->set_visible(false);
+            }
+        }
+
+        // Beside you: the friend keeps VISIT_BESIDE px away on their own side of the hill (the obstacles are on the other
+        // one; if you crowd them they go ahead a little), lines up with their ramp as it comes, and jumps.
+        void visit_along(ski_buddy& b)
+        {
+            int s = _visit_side;
+            bn::fixed lead = 0;
+            bn::fixed target = _x + s * VISIT_BESIDE;
+            target = s > 0 ? bn::clamp(target, bn::fixed(VISIT_LANE_MIN), bn::fixed(SLED_X_LIMIT)) :
+                             bn::clamp(target, bn::fixed(-SLED_X_LIMIT), bn::fixed(-VISIT_LANE_MIN));
+            bool ramp_next = _visit_ramp < _visit.ramps && s == _visit.side;
+            int ramp_d = ramp_next ? _visit.ramp_d[_visit_ramp] : 0;
+            int kind = _visit.setup == SETUP_BIG ? RAMP_BIG : _visit.setup != SETUP_TRIPLE ? RAMP_PLAIN :
+                       _visit_ramp < 2 ? RAMP_SMALL : RAMP_SMALL_LAST;
+
+            if(bn::abs(target - _x) < VISIT_APART)
+            {
+                lead = 40;
+            }
+
+            if(_visit.setup == SETUP_FOLLOW)
+            {
+                lead = bn::max(bn::fixed(VISIT_FOLLOW), _cruise * VISIT_FOLLOW_FRAMES);
+
+                if(ramp_next && _visit_lead > VISIT_FOLLOW - 10)
+                {
+                    target = _visit.ramp_x;
+                }
+            }
+            else if(ramp_next && ramp_d - b.d < 170)
+            {
+                target = _visit.ramp_x;
+                lead = 0;
+
+                if(_visit.setup == SETUP_BIG)
+                {
+                    // Their half of it: the side they're on, unless you're well over there.
+                    bn::fixed you = (_x - _visit.ramp_x) * s;
+                    target = bn::clamp(_x + (you > 14 ? -s : s) * 34, bn::fixed(_visit.ramp_x - 40),
+                                       bn::fixed(_visit.ramp_x + 40));
+                }
+            }
+
+            _visit_lead = approach(_visit_lead, lead, bn::fixed(8) / 5);
+            b.d = _travel + _visit_lead;
+
+            if(_buddy_air == 0)
+            {
+                b.x = approach(b.x, target, 2);
+            }
+
+            if(ramp_next && (bn::fixed(SLED_Y) + (bn::fixed(ramp_d) - b.d)).integer() <= SLED_Y + 8)    // (as yours)
+            {
+                if(_buddy_air == 0 && bn::abs(b.x - _visit.ramp_x) < RAMPS[kind].half)
+                {
+                    _buddy_air = RAMPS[kind].air;
+                    _buddy_height = RAMPS[kind].height;
+
+                    if(_visit.setup == SETUP_FOLLOW)
+                    {
+                        // They hang in the air until you've followed them up and come down.
+                        _buddy_air += (_visit_lead / bn::max(_speed, bn::fixed(2))).integer();
+                        _buddy_height += 4;
+                    }
+
+                    _buddy_air_len = _buddy_air;
+                    SB_EV("sled visit ", sb::character_name(b.character), " jumps ", _visit_ramp, " at ", metres(), " m");
+                }
+
+                ++_visit_ramp;
+            }
+
+            // Both off the Together! ramp: the same moment, or (follow the leader) you right after them.
+            bool last_ramp = _visit_ramp == _visit.ramps;
+
+            if(_buddy_air > 0 && _air > 0 && _takeoff_frame == _frames && ! _visit_scored && _visit_ramp > 0 &&
+               _takeoff_d == _visit.ramp_d[_visit_ramp - 1] && (_visit.setup != SETUP_TRIPLE || last_ramp) &&
+               (_visit.setup == SETUP_FOLLOW || (_buddy_air == _buddy_air_len && bn::abs(b.x - _x) > 18)))
+            {
+                start_pair(b);
+            }
+
+            // Time to go: off to the side in a straight line, then down the path.
+            int out = _visit.out_d[s < 0 ? 0 : 1];
+
+            if(_buddy_air == 0 && ! ramp_next &&
+               b.d >= out - ((PATH_IN_X - bn::abs(b.x)) / VISIT_OUT_SLOPE))
+            {
+                _buddy_phase = BUDDY_VISIT_OUT;
+                _visit_from_x = b.x;
+                _visit_from_d = b.d;
+            }
+        }
+
+        // Out: at their own speed (you may have crashed), until they're off the screen.
+        void visit_out(ski_buddy& b)
+        {
+            int s = _visit_side;
+            int out = _visit.out_d[s < 0 ? 0 : 1];
+            b.d += bn::max(_speed, _cruise);
+
+            if(b.d >= out + PATH_LEN)
+            {
+                SB_EV("sled visit ", sb::character_name(b.character), " gone at ", metres(), " m", _visit_scored ?
+                      " together" : " missed");
+                clear_buddy();
+#ifdef SBT_SLED_CALM
+                _visit_due = _wipe < 0;
+#endif
+                return;
+            }
+
+            b.x = b.d >= out ? path_out_x(s, out + PATH_LEN, b.d) :
+                  _visit_from_x + (s * PATH_IN_X - _visit_from_x) * (b.d - _visit_from_d) /
+                                  bn::max(out - _visit_from_d, bn::fixed(1));
+            b.frame = s > 0 ? SKI_TURN_RIGHT : SKI_TURN_LEFT;
+#ifdef SB_DEV
+            check_buddy_clear(b, b.d);
+#endif
+            place_buddy_at(b, SLED_Y + SKI_DY + b.d - _travel, false);
+        }
+
+        void buddy_lands(const ski_buddy& b)
+        {
+            _buddy_air = 0;
+            spawn_puff(b.x - 10, -1);
+            spawn_puff(b.x + 10, 1);
+        }
+
+        // ---- The tricks you do together (pair_trick)
+        void start_pair(ski_buddy& b)
+        {
+            constexpr int matching[] = { TRICK_SPIN, TRICK_FLIP, TRICK_ROLL };
+            _pair = true;
+            _visit_scored = true;       // (once a visit; nothing can stop you landing it)
+            _pair_dir = b.x > _x ? 1 : -1;
+            _pair_kind = matching[sb::rand_range(0, 2)];
+
+            if(_visit.setup == SETUP_FOLLOW)
+            {
+                // Follow the leader: they come down when you do.
+                int t = _buddy_air_len - _buddy_air;
+                _buddy_air = _air;
+                _buddy_air_len = t + _air;
+            }
+
+            if(_visit.trick == PAIR_SWITCH)
+            {
+                // Room for them to land on your other side? (If you're drifting that way to the edge, there isn't.)
+                bn::fixed lands = _x + _vx * _air_len - _pair_dir * VISIT_BESIDE;
+
+                if(_visit.out_d[_pair_dir > 0 ? 0 : 1] != 0 && bn::abs(lands) <= SLED_X_LIMIT)
+                {
+                    _pair_from = b.x - _x;
+                    _pair_to = -_pair_dir * VISIT_BESIDE;
+                    _visit_side = -_pair_dir;
+                }
+                else
+                {
+                    _visit.trick = PAIR_MATCH;
+                }
+            }
+
+            popup("Together!", sb::text_color::YELLOW);
+            SB_EV("sled visit pair ", PAIR_KEYS[_visit.trick], " ", SETUP_KEYS[_visit.setup], " at ", metres(), " m");
+        }
+
+        // Upright in the air at the zoom, mirrored or not.
+        static void plain_pose(bn::sprite_affine_mat_ptr& mat, bool flip)
+        {
+            mat.set_rotation_angle(0);
+            mat.set_scale(ZOOM);
+            mat.set_vertical_flip(false);
+            mat.set_horizontal_flip(flip);
+        }
+
+        // You (or your friend) `t` frames into a trick together of `len` frames: sets the matrix, gives how far to the
+        // side they're drawn (`dx`: back to 0 by the landing) and returns the frame.
+        int pair_pose(bool you, int t, int len, bn::sprite_affine_mat_ptr& mat, bn::fixed& dx)
+        {
+            bn::fixed rider_dx, rider_dy;
+            bool cheer;
+            dx = 0;
+
+            switch(_visit.trick)
+            {
+            case PAIR_MATCH:
+                trick_pose(mat, _pair_kind, t, rider_dx, rider_dy, cheer, len);
+                return SKI_JUMP;
+            case PAIR_MIRROR:
+                trick_pose(mat, TRICK_SPIN, t, rider_dx, rider_dy, cheer, len, ! you);
+                return SKI_JUMP;
+            case PAIR_FIVE:
+            {
+                int dir = you ? _pair_dir : -_pair_dir;     // towards the other one
+                plain_pose(mat, dir < 0);
+                // Together until the hands meet (you a little, your friend the rest), a moment there, apart again.
+                bn::fixed gap = _buddies.empty() ? bn::fixed(0) : bn::abs(_buddies[0].x - _x) - 2 * FIVE_HANDS;
+                bn::fixed yours = bn::clamp(gap / 2, bn::fixed(0), bn::fixed(16));
+                bn::fixed close = bn::min(bn::fixed(1), bn::degrees_lut_sin(bn::fixed(180) * t / len) * bn::fixed(1.15));
+                dx = dir * (you ? yours : gap - yours) * close;
+
+                if(you && t == len / 2)
+                {
+                    show_fx((_x + dir * (yours + FIVE_HANDS)).integer(), SLED_Y - _air_height - 6, 0);
+                    _fx_rides = true;
+                    sb::sfx(bn::sound_items::sfx_paddle);
+                }
+
+                return t > len / 6 && t < len * 5 / 6 ? SKI_FIVE : SKI_JUMP;
+            }
+            default:    // PAIR_SWITCH: the friend flies over you, arms up
+                plain_pose(mat, false);
+                return ! you && t > 4 && t < len - 6 ? SKI_TRICK : SKI_JUMP;
+            }
+        }
+
+        // ---- Family on the sides (decision 0034; their paths: decisions 0067 and 0069): now and then there's a path
+        // through the trees and someone in the family comes down it. A walker walks down to the edge of the run, waves
+        // both arms as you go by and walks back up it; a sledder sleds down it onto the side of the hill, rides along
+        // beside you past a clearing and goes out by another path. Just for show: no collision, nothing to do with the
+        // run.
         void clear_side()
         {
             _side.person.reset();
@@ -2747,60 +4717,107 @@ namespace
             else
             {
                 c.person->set_position(draw_x(c.x), draw_y(y));
-                c.person->set_z_order(z_for(y.integer() + FOOT_OFFSET));
+                c.person->set_z_order(depth_z(y.integer() + FOOT_OFFSET));
             }
         }
 
-        // One riding frame: a new opening coming up picks who comes through it; then they come, stay and go.
+        // A walker on a path: how far down the hill they are at course x (the way in, walked down or back up).
+        bn::fixed walker_d(const side_cameo& c) const
+        {
+            return c.d0 + PATH_LEN * (PATH_OUT_X - bn::abs(c.x)) / (PATH_OUT_X - PATH_IN_X);
+        }
+
+        // The next family member at the side: picks who, and puts the paths in the bank (a walker: one; a sledder: a way
+        // in, a clearing to ride past, a way out).
+        void plan_side(int travel)
+        {
+            side_cameo& c = _side;
+            int side = _side_rnd.range(0, 1) ? 1 : -1;
+            sled::bank& bank = bank_at(side);
+            bool sledding = ((_side_count + _side_count / 2 + _side_kind) & 1) != 0;    // (siblings take turns too)
+            int in_d = bank.earliest(bn::max(_open_next, travel + sled::BANK_AHEAD));
+            int out_d = in_d + OPEN_SLED_LEN + (_side_rnd.range(0, 1) ? sled::BANK_PIECE_LEN : 0);
+
+            if(! _endless && out_d + sled::PATH_BLOCK_LEN > _finish_d)
+            {
+                _open_next = 0x3fffffff;        // (too near a level's finish)
+                return;
+            }
+
+            bank.add_path(in_d, false);
+
+            if(sledding)
+            {
+                bank.add_clearing(in_d + sled::PATH_BLOCK_LEN, out_d);
+                bank.add_path(out_d, true);
+            }
+
+            _open_next = (sledding ? out_d : in_d) + sled::PATH_BLOCK_LEN + _side_rnd.range(OPEN_GAP_MIN, OPEN_GAP_MAX);
+            c.phase = side_cameo::WAITING;
+            c.d0 = in_d + sled::PATH_IN_START;
+            c.d1 = out_d + sled::PATH_OUT_START + PATH_LEN;
+            c.side = side;
+            c.character = side_family_pick(sb::player_character(), _side_count, _side_last);
+
+            // Skiing: your ski friends are only ever on skis, never at the side (decision 0086): Cherry, or for Cherry
+            // her three. (The odd picks are never her three.)
+            while(skiing_with_you(c.character))
+            {
+                c.character = side_family_pick(sb::player_character(), 1, _side_last);
+            }
+
+            c.sledding = sledding;
+            _side_last = c.character;
+            ++_side_count;
+            SB_EV("sled side ", sb::character_name(c.character), c.sledding ? " sleds" : " walks", " at ",
+                  _base + c.d0, side < 0 ? " left" : " right");
+        }
+
+        // One riding frame: plans who comes by next; then they come, stay and go.
         void update_side()
         {
             side_cameo& c = _side;
             int travel = _travel.integer();
 
+            if(c.phase == side_cameo::NONE && _open_next - travel <= sled::BANK_AHEAD + 100 && _open_next <= _open_last &&
+               ! _visit_due && ! _visit.pending && ! visiting())
+            {
+                plan_side(travel);
+            }
+
             if(c.phase == side_cameo::NONE)
             {
-                int d0, d1, side;
-
-                if(_edges.take_opening(travel, SPAWN_AHEAD, d0, d1, side))
-                {
-                    c.phase = side_cameo::WAITING;
-                    c.d0 = d0;
-                    c.d1 = d1;
-                    c.side = side;
-                    c.character = side_family_pick(sb::player_character(), _side_count, _side_last);
-                    c.sledding = ((_side_count + _side_count / 2 + _side_kind) & 1) != 0;    // (siblings take turns too)
-                    _side_last = c.character;
-                    ++_side_count;
-                    SB_EV("sled side ", sb::character_name(c.character), c.sledding ? " sleds" : " walks", " at ",
-                          _base + d0, side < 0 ? " left" : " right");
-                }
-
                 return;
             }
 
-            bn::fixed out = c.side * SIDE_OUT_X;
-            bn::fixed spot = c.side * SIDE_SPOT_X;
+            bn::fixed out = c.side * PATH_OUT_X;
+            bn::fixed spot = c.side * PATH_IN_X;
             bn::fixed y = bn::fixed(SLED_Y) + c.d - _travel;
             ++c.t;
 
             if(c.phase == side_cameo::WAITING)
             {
-                // A walker sets off in time to be there (the middle of the opening) ~90 px before you reach it, at
-                // any speed (slow: you see them walk in); a sledder comes as the opening reaches the sled.
+                // A walker sets off down the path in time to be at its foot ~90 px before you reach it, at any speed
+                // (slow: you see them walk in); a sledder comes down the path as it reaches you. (Not while Cherry's
+                // three teachers are still on the hill: the sprite palettes.)
+                int join = c.d0 + PATH_LEN;
                 int walk_ahead = 90 + (cruise() * 50).integer();
+                bool due = c.sledding ? travel >= c.d0 - 20 : join - travel <= walk_ahead;
+                bool late = c.sledding ? travel > c.d0 + 10 : join - travel < 60;
 
-                if(c.sledding ? travel >= c.d0 - 30 : c.d0 + OPEN_LEN / 2 - travel <= walk_ahead)
+                if(due && ! late && _buddies.size() <= 1)
                 {
                     c.x = out;
-                    c.d = c.sledding ? travel + 20 : c.d0 + OPEN_LEN / 2;
+                    c.d = c.d0;
                     c.phase = side_cameo::COMING;
                     c.t = 0;
                     make_side_sprites();
                     place_side();
                 }
-                else if(travel > c.d1)
+                else if(late)
                 {
-                    clear_side();       // (gone by: can't happen at any speed the hill has, but just in case)
+                    SB_EV("sled side ", sb::character_name(c.character), " stays home");
+                    clear_side();
                 }
 
                 return;
@@ -2814,8 +4831,8 @@ namespace
 
             if(c.sledding)
             {
-                // Rides down a little faster than your top speed, so it slowly pulls ahead; turns off in time to be
-                // out before the trees start again.
+                // Rides down a little faster than your top speed, so it slowly pulls ahead: down the path in, along
+                // the side of the hill, down the path out (out of sight before the trees start again).
                 bn::fixed v = cruise() + bn::fixed(1) / 8;
                 c.d += v;
                 int lean_in = c.side > 0 ? 1 : 2;       // (sled frames: 1 leans left, 2 right)
@@ -2823,10 +4840,10 @@ namespace
 
                 if(c.phase == side_cameo::COMING)
                 {
-                    c.x = c.side > 0 ? bn::max(spot, c.x - SIDE_SLED_SPEED) : bn::min(spot, c.x + SIDE_SLED_SPEED);
+                    c.x = path_in_x(c.side, c.d0, c.d);
                     lean = lean_in;
 
-                    if(c.x == spot)
+                    if(c.d >= c.d0 + PATH_LEN)
                     {
                         c.phase = side_cameo::THERE;
                         c.t = 0;
@@ -2834,9 +4851,9 @@ namespace
                 }
                 else if(c.phase == side_cameo::THERE)
                 {
-                    int frames_out = ((SIDE_OUT_X - SIDE_SPOT_X) / SIDE_SLED_SPEED).integer() + 4;
+                    c.x = spot;
 
-                    if(c.d + v * frames_out + 16 >= c.d1)
+                    if(c.d >= c.d1 - PATH_LEN)
                     {
                         c.phase = side_cameo::GOING;
                         c.t = 0;
@@ -2850,15 +4867,25 @@ namespace
                 }
                 else
                 {
-                    c.x = c.side > 0 ? bn::min(out, c.x + SIDE_SLED_SPEED) : bn::max(out, c.x - SIDE_SLED_SPEED);
+                    c.x = path_out_x(c.side, c.d1, c.d);
                     lean = 3 - lean_in;
 
-                    if(c.x == out)
+                    if(c.d >= c.d1)
                     {
                         clear_side();
                         return;
                     }
                 }
+#ifdef SB_DEV
+                if(c.phase == side_cameo::COMING && c.t == 16)
+                {
+                    SB_SHOT("sled_side_path_in");
+                }
+                else if(c.phase == side_cameo::GOING && c.t == 14)
+                {
+                    SB_SHOT("sled_side_path_out");
+                }
+#endif
 
                 // Riding along: a wave now and then (both arms up for a moment).
                 bool wave = c.phase == side_cameo::THERE && (c.t / 14) % 3 == 1;
@@ -2872,9 +4899,16 @@ namespace
 
                 if(c.phase == side_cameo::COMING)
                 {
-                    c.x = c.side > 0 ? bn::max(spot, c.x - SIDE_WALK_SPEED) : bn::min(spot, c.x + SIDE_WALK_SPEED);
+                    c.x = approach(c.x, spot, SIDE_WALK_SPEED);
+                    c.d = walker_d(c);
                     frame = walk;
                     flipped = c.side > 0;       // (FRAME_SIDE faces right)
+#ifdef SB_DEV
+                    if(c.t == 34)
+                    {
+                        SB_SHOT("sled_side_walk_in");
+                    }
+#endif
 
                     if(c.x == spot)
                     {
@@ -2884,7 +4918,7 @@ namespace
                 }
                 else if(c.phase == side_cameo::THERE)
                 {
-                    // Waves both arms as you go by, then walks off once you're past.
+                    // Waves both arms as you go by, then walks back up the path once you're past.
                     frame = (c.t / 9) % 2 ? sb::FRAME_CHEER : sb::FRAME_DOWN;
 
                     if(y < SLED_Y - 30)
@@ -2901,7 +4935,8 @@ namespace
                 }
                 else
                 {
-                    c.x = c.side > 0 ? bn::min(out, c.x + SIDE_WALK_SPEED) : bn::max(out, c.x - SIDE_WALK_SPEED);
+                    c.x = approach(c.x, out, SIDE_WALK_SPEED);
+                    c.d = walker_d(c);
                     frame = walk;
                     flipped = c.side < 0;
 
@@ -2938,7 +4973,7 @@ namespace
 
             _tracks.clear();
             _puffs.clear();
-            clear_side();               // (long gone by now: no opening near the finish)
+            clear_side();               // (long gone by now: nobody comes by near the finish)
             SB_CHECK(_shown_lives == HEARTS - _crash_count, "sled cheer_hearts hud ", _shown_lives, " left ",
                      HEARTS - _crash_count);
             _hearts_label.clear();
@@ -3118,6 +5153,7 @@ namespace
             _fx.set_z_order(Z_FX);
             _fx.set_visible(true);
             _fx_timer = 24;
+            _fx_rides = false;
         }
 
         void update_fx()
@@ -3125,7 +5161,12 @@ namespace
             if(_fx_timer > 0)
             {
                 --_fx_timer;
-                _fx_y -= _speed;
+
+                if(! _fx_rides)
+                {
+                    _fx_y -= _speed;
+                }
+
                 _fx.set_position(draw_x(_fx_x), draw_y(_fx_y));
 
                 if(_fx_timer == 10 && _fx_frame == 0)
@@ -3142,6 +5183,19 @@ namespace
             if(_popup_timer > 0 && --_popup_timer == 0)
             {
                 _popup.clear();
+
+                if(_raise_popup)
+                {
+                    _raise_popup = false;
+                    bn::string<24> text("Gates now +");
+                    text.append(sb::to_text(gate_value()));
+                    text.append("!");
+                    popup(text, sb::text_color::YELLOW);
+                    _popup_timer = 70;
+#ifdef SB_DEV
+                    SB_SHOT("sled_gates_now");
+#endif
+                }
             }
         }
 
@@ -3170,14 +5224,46 @@ namespace
             _base += by;
             _gen_d -= by;
             _crashed_d -= by;
-            _edges.shift(by);
-            _edge_item.d -= by;
+            _takeoff_d -= by;
+            _open_next -= _open_next < 0x3fffffff ? by : 0;
+            _banks[0].shift(by);
+            _banks[1].shift(by);
 
             if(_side.phase != side_cameo::NONE)
             {
                 _side.d0 -= by;
                 _side.d1 -= by;
                 _side.d -= by;
+            }
+
+            _visit.in_d -= by;
+            _visit.out_d[0] -= by;
+            _visit.out_d[1] -= by;
+            _visit_from_d -= by;
+
+            for(int& rd : _visit.ramp_d)
+            {
+                rd -= by;
+            }
+
+            for(safe_line* line : { &_line, &_lines_before[0], &_lines_before[1] })
+            {
+                for(int& ld : line->d)
+                {
+                    ld -= by;
+                }
+            }
+
+            if(buddies_riding())
+            {
+                _lead_d -= by;
+                _leave_d -= by;
+                _way_out_d -= by;
+
+                for(ski_buddy& b : _buddies)
+                {
+                    b.d -= by;
+                }
             }
 
             for(course_item& it : _items)
@@ -3207,27 +5293,16 @@ namespace
 
                 if(! _endless && _gen_d >= _finish_d - 600)
                 {
+                    _section_first = _items.size();
                     finish_section();
-                    break;
+                    sort_items(_next_item);     // (it wasn't sorted: its gates held back the obstacles above them, which
+                    break;                      // then popped up on the screen; decision 0086)
                 }
 
                 int first = _items.size();
+                _section_first = first;
                 hill_section();
-
-                // Sort the new section by distance (the sections follow each other, so the list stays sorted).
-                for(int i = first + 1; i < _items.size(); ++i)
-                {
-                    course_item key = _items[i];
-                    int j = i - 1;
-
-                    while(j >= first && _items[j].d > key.d)
-                    {
-                        _items[j + 1] = _items[j];
-                        --j;
-                    }
-
-                    _items[j + 1] = key;
-                }
+                sort_items(first);
 
                 // A level: a section that runs into the last 300 px is cut short there (its last items dropped),
                 // and the run-in to the finish line follows.
@@ -3244,7 +5319,104 @@ namespace
                     _gen_x = bn::clamp(_line.at(cut), -60, 60);
                     _gen_d = cut;
                 }
+
+                sort_items(_next_item);     // (all that's still to come, in case a section reaches into the one before)
             }
+        }
+
+        // Sorts the items from `first` on by distance (the sections follow each other, so the list stays sorted).
+        void sort_items(int first)
+        {
+            for(int i = first + 1; i < _items.size(); ++i)
+            {
+                course_item key = _items[i];
+                int j = i - 1;
+
+                while(j >= first && _items[j].d > key.d)
+                {
+                    _items[j + 1] = _items[j];
+                    --j;
+                }
+
+                _items[j + 1] = key;
+            }
+        }
+
+        // The safe line at distance d (laid out already: in one of the last three sections).
+        int line_at(int d) const
+        {
+            if(d >= _line.d[0] || _lines_before[0].count == 0)
+            {
+                return _line.at(d);
+            }
+
+            return d >= _lines_before[0].d[0] || _lines_before[1].count == 0 ? _lines_before[0].at(d) :
+                                                                              _lines_before[1].at(d);
+        }
+
+        void keep_line(const safe_line& line)
+        {
+            _lines_before[1] = _lines_before[0];
+            _lines_before[0] = _line;
+            _line = line;
+        }
+
+        // What an item covers on the hill (art_box): calls f(x, box) for each part (a gate: its two poles). Not the finish.
+        template<typename F>
+        static void each_art(const course_item& it, F&& f)
+        {
+            switch(it.type)
+            {
+            case IT_GATE:
+                f(it.x - gate_half(it), art_box{ -3, 11, -14, 14 });
+                f(it.x + gate_half(it), art_box{ -3, 11, -14, 14 });
+                break;
+            case IT_RAMP:
+            {
+                const ramp_def& ramp = RAMPS[int(it.variant)];
+                f(it.x, art_box{ -ramp.art_half, ramp.art_half, ramp.art_top, 14 });
+                break;
+            }
+            case IT_LOG:
+                f(it.x, art_box{ -31, 31, 1, 14 });
+                break;
+            case IT_FINISH:
+                break;
+            default:
+                f(it.x, look_art(obstacle_look(it.variant)));
+                break;
+            }
+        }
+
+        // Would an obstacle with this look at (d, x) be drawn half over something already laid out in this section (or
+        // the end of the last)? (Decision 0069: a tree's tip may just reach the foot of what's above it.)
+        bool crowded(int look, int d, int x) const
+        {
+            constexpr int SIDE_OK = 2;
+            constexpr int TIP_OK = 5;
+            art_box a = look_art(look);
+            bool over = false;
+
+            for(int i = _items.size() - 1, last = bn::max(0, _section_first - 8); i >= last && ! over; --i)
+            {
+                const course_item& it = _items[i];
+                int dd = d - it.d;
+
+                if(dd > 32 || dd < -32)
+                {
+                    continue;
+                }
+
+                each_art(it, [&](int ox, const art_box& o) {
+                    if(x + a.right - SIDE_OK > ox + o.left && x + a.left + SIDE_OK < ox + o.right &&
+                       dd + a.bottom - TIP_OK > o.top && dd + a.top + TIP_OK < o.bottom)
+                    {
+                        over = true;
+                    }
+                });
+            }
+
+            return over;
         }
 
         void add_item(int d, int x, int type, int variant)
@@ -3253,13 +5425,18 @@ namespace
             _items.push_back({ d, short(x), char(type), char(variant) });
         }
 
-        // A gate: every GOLDEN_EVERY-th one is golden.
+        // A gate: red, blue, red ... (the golden ones are gone: decision 0069).
         void gate_item(int d, int x, int half)
         {
             BN_ASSERT(half > 0 && half < 64, "Sled gate half width ", half);
+
+            if(! _endless && ! LEVEL_GATES)
+            {
+                return;
+            }
+
             ++_gates_made;
-            bool golden = _gates_made % GOLDEN_EVERY == 0;
-            add_item(d, x, IT_GATE, (half << 2) | (golden ? 2 : 0) | (_gates_made % 2));
+            add_item(d, x, IT_GATE, (half << 2) | (_gates_made % 2));
         }
 
         // A chute's tree (or the odd rock outside it), with its look (forest mix: mostly trees).
@@ -3281,9 +5458,10 @@ namespace
                    IT_SNOWMAN;
         }
 
-        // One obstacle between d0 and d1, at least `clear` (plus its own half width) from the safe line. False if
-        // there was no room in 10 tries.
-        bool scatter(const safe_line& line, int d0, int d1, int clear, bool forest)
+        // One obstacle between d0 and d1, at least `clear` (plus its own half width) from the safe line, and not drawn half
+        // over something else (crowded()). With `away` (-1 or 1: a friend's side), on the other half of the hill. False if
+        // there was no room in 10 tries (a crowded spot only counts as half a try).
+        bool scatter(const safe_line& line, int d0, int d1, int clear, bool forest, int away = 0)
         {
             if(d1 <= d0)
             {
@@ -3293,18 +5471,26 @@ namespace
             int type = pick_obstacle(forest);
             int half = obstacle_boxes[type].half_w;
 
-            for(int attempt = 0; attempt < 10; ++attempt)
+            for(int attempt = 0; attempt < 20; ++attempt)
             {
                 int od = _gen.range(d0, d1);
                 int ox = _gen.range(-82, 82);
 
-                if(bn::abs(ox - line.at(od)) < clear + half)
+                if((away && ox * away > -VISIT_AWAY) || bn::abs(ox - line.at(od)) < clear + half)
+                {
+                    ++attempt;
+                    continue;
+                }
+
+                int look = look_for(type, od, ox, _seed, forest);
+
+                if(crowded(look, od, ox))
                 {
                     continue;
                 }
 
                 int flip = _gen.range(0, 1);
-                add_item(od, ox, type, obstacle_variant(look_for(type, od, ox, _seed, forest), flip));
+                add_item(od, ox, type, obstacle_variant(look, flip));
                 return true;
             }
 
@@ -3335,7 +5521,11 @@ namespace
                 while(type == _last_section || (type == SEC_FOREST && t < 1) || (type == SEC_CHUTE && t < 2));
             }
 
-#ifdef SLED_TEST_TRICK
+#ifdef SBT_SLED_CALM
+            type = SEC_OPEN;                    // test builds: one friend's visit after another
+#endif
+
+#ifdef SBT_SLED_TRICK
             type = SEC_JUMP;                    // test builds: a ramp straight ahead, again and again
 #endif
 
@@ -3351,6 +5541,9 @@ namespace
                 int len = _gen.range(320, 440);
                 end = d0 + len;
                 int x1 = reach(x0, _gen.range(-50, 50), len, 35);
+#ifdef SBT_SLED_CALM
+                x1 = 0;                         // test builds: straight down the middle, for a sled that isn't steered
+#endif
                 line.add(end, x1);
                 int gates = _gen.range(1, 2);
 
@@ -3419,7 +5612,7 @@ namespace
                 // A ramp on the line with a log right after it (two logs side by side from tier 2: go round
                 // the long way or jump), then a gate where you land.
                 int rx = bn::clamp(reach(x0, _gen.range(-45, 45), 140, 35), -50, 50);
-#ifdef SLED_TEST_TRICK
+#ifdef SBT_SLED_TRICK
                 rx = 0;                         // straight ahead of a sled that isn't steered
 #endif
                 int rd = d0 + bn::max(140, bn::abs(rx - x0) * 3);
@@ -3532,7 +5725,12 @@ namespace
                         if(ox > -84 && ox < 84)
                         {
                             int outside = pick_obstacle(true);
-                            tree_item(rd + 23, ox, outside, _gen.range(0, 1));
+                            int flip = _gen.range(0, 1);
+
+                            if(! crowded(look_for(outside, rd + 23, ox, _seed, true), rd + 23, ox))
+                            {
+                                tree_item(rd + 23, ox, outside, flip);
+                            }
                         }
                     }
 
@@ -3549,7 +5747,7 @@ namespace
 
             _gen_d = end;
             _gen_x = line.at(end);
-            _line = line;
+            keep_line(line);
             _last_section = type;
             ++_sections;
             SB_EV("sled section ", SECTION_NAMES[type], " at ", (_base + d0) / PX_PER_METRE, " m tier ", t);
@@ -3596,11 +5794,11 @@ namespace
             SB_EV("sled section finish at ", _finish_d / PX_PER_METRE, " m tier ", t);
         }
 
-#ifdef SLED_AUTOPILOT
+#ifdef SBT_SLED_BOT
         // Test builds only: where the autopilot wants to be. It tries x positions across the hill and picks the
         // one with the fewest obstacles in the next `look` pixels, near the next gate or ramp.
-        // SLED_AUTOPILOT=1 (weak: looks 80 px ahead, ignores gates, reacts 14 frames late), 2 (average, 9 frames),
-        // 3 (strong: looks further, chases gates, 5 frames). SLED_BOT_LAG=<frames> sets the lag for any skill.
+        // SBT_SLED_BOT=1 (weak: looks 80 px ahead, ignores gates, reacts 14 frames late), 2 (average, 9 frames),
+        // 3 (strong: looks further, chases gates, 5 frames). SBT_SLED_BOT_LAG=<frames> sets the lag for any skill.
         int autopilot_target() const
         {
             constexpr int skill = BOT_SKILL;
@@ -3691,6 +5889,12 @@ namespace
         // ---------------------------------------------------------------- presentation
         void place_sled()
         {
+            if(_ski)
+            {
+                place_skier();
+                return;
+            }
+
             int frame = 0;
             bn::fixed rider_dx = 0;
             bn::fixed rider_dy = RIDER_DY;
@@ -3712,11 +5916,11 @@ namespace
 
             if(_air > 0)
             {
-                int t = AIR_FRAMES - _air;
-                lift = AIR_HEIGHT * 4 * t * _air / (AIR_FRAMES * AIR_FRAMES);
+                int t = _air_len - _air;        // (a level only has plain ramps)
+                lift = _air_height * 4 * t * _air / (_air_len * _air_len);
                 frame = 0;
-                trick_pose(_trick_mat, _trick, t, rider_dx, rider_dy, cheer);
-#if defined(SB_DEV) && defined(SLED_TEST_TRICK)
+                trick_pose(_trick_mat, _trick, t, rider_dx, rider_dy, cheer, _air_len);
+#if defined(SB_DEV) && defined(SBT_SLED_TRICK)
                 if(t == AIR_FRAMES / 2)
                 {
                     BN_LOG("SHOT sled_trick_", TRICK_KEYS[_trick]);
@@ -3839,8 +6043,9 @@ namespace
     // How to play: the controls pages (sb_controls.h), the first time and under "How to play" in the pause
     // menu, followed by the shared next-ornament card. The Miyoo's screen shows a piece of the hill with your
     // sled acting out each page. Worded like Jingle Flap and Ping Pong (decision 0018). Keep these in step with
-    // the game (TEXT IN SYNC): GOLDEN_EVERY, HEARTS, no brake, and the points (Endless only, decision 0030:
-    // GATE_POINTS_START, GATE_POINTS_RAISE, JUMP_POINTS) only on the "Endless" page.
+    // the game (TEXT IN SYNC): HEARTS, no brake, and the points (Endless only, decision 0030: GATE_POINTS_START,
+    // GATE_POINTS_RAISE, JUMP_POINTS, TOGETHER_POINTS) only on the "Ski Endless" page. What brings a friend
+    // (VISIT_GATES) is for the player to find out: not on the page, not on the HUD (decision 0080).
     // =============================================================================================
     constexpr sb::controls_label STEER_LABELS[] = {
         { sb::KEY_DPAD, "", "Steer" }, { 0, "", "through gates" },
@@ -3852,19 +6057,40 @@ namespace
         { sb::KEY_DPAD, "", "Dodge" }, { 0, "Crash", "-1 @" }, { 0, "Miss gate", "-1 @" },
     };
     constexpr sb::controls_label ENDLESS_LABELS[] = {
-        { 0, "Gate", "+10" }, { 0, "Gold", "gates +10" }, { 0, "Jump", "+50" },
+        { 0, "Gate", "+10" }, { 0, "Jump", "+50" }, { 0, "Together", "+100" },
     };
     constexpr sb::controls_label PAUSE_LABELS[] = {
         { sb::KEY_START, "Start", "Pause" }, { 0, "", "Change level" }, { 0, "", "How to play" },
     };
+    // Two sets (decision 0065): before the skis (Endless is hidden: no Endless page, and the Pause tip doesn't
+    // mention it) and after. sled_controls::kind() maps a page number to its demo for the set in use.
     constexpr sb::controls_page CONTROLS_PAGES[] = {
-        { "Steer", STEER_LABELS, "Miss a gate and you lose a @. Every 10th gate is gold.", sb::KEY_DPAD },
+        { "Steer", STEER_LABELS, "Miss a gate and you lose a @. Dodge the trees and rocks. There's no brake!",
+          sb::KEY_DPAD },
         { "Jump", JUMP_LABELS, "Every jump is a trick!", sb::KEY_DPAD },
         { "Hearts", HEARTS_LABELS, "Reach the finish before your hearts run out!", sb::KEY_DPAD },
-        { "Endless", ENDLESS_LABELS, "Faster and faster! Each gold gate makes every gate worth 10 more. Misses cost no @.", sb::KEY_DPAD },
+        { "Pause", PAUSE_LABELS, "Change level or read these pages again.", sb::KEY_START },
+    };
+    constexpr sb::controls_page CONTROLS_PAGES_SKIS[] = {
+        CONTROLS_PAGES[0],
+        CONTROLS_PAGES[1],
+        CONTROLS_PAGES[2],
+        { "Ski Endless", ENDLESS_LABELS, "Do tricks with your friend and every gate is worth more! Misses cost "
+          "no @.", sb::KEY_DPAD },
         { "Pause", PAUSE_LABELS, "Quit Endless and your score still counts.", sb::KEY_START },
     };
-    enum controls_page_index { PAGE_STEER, PAGE_JUMP, PAGE_HEARTS, PAGE_ENDLESS, PAGE_PAUSE };
+    enum controls_page_kind { PAGE_STEER, PAGE_JUMP, PAGE_HEARTS, PAGE_ENDLESS, PAGE_PAUSE };
+
+    // The pages for this save: Endless's page only once the skis are unlocked (decision 0065).
+    bn::span<const sb::controls_page> controls_pages_now()
+    {
+        if(sb::progress::skis_unlocked())
+        {
+            return CONTROLS_PAGES_SKIS;
+        }
+
+        return CONTROLS_PAGES;
+    }
 
     // The pages' animation. It hides the game's sprites (sled_game::hide_scene()) and rides a little demo of its
     // own through the Miyoo's screen: the hill background scrolled into it, and its own sled, gates, ramp, log,
@@ -3882,6 +6108,22 @@ namespace
         void open() override
         {
             _game.hide_scene();
+            make_demo();
+        }
+
+        // The next-ornament card hides the demo: its palettes go to the card (there are only 16).
+        void rest() override
+        {
+            clear_demo();
+        }
+
+        void wake() override
+        {
+            make_demo();
+        }
+
+        void make_demo()
+        {
             const bn::sprite_affine_mat_ptr& zoom = _game.zoom();
             _trick_mat = bn::sprite_affine_mat_ptr::create();
             _trick_mat->set_scale(ZOOM);
@@ -3892,6 +6134,20 @@ namespace
             _rider->set_visible(false);
             _rider_frame = sb::FRAME_SIT;
             _shadow = make(bn::sprite_items::sled_course, CF_SHADOW, zoom);
+
+            if(sb::progress::skis_unlocked())
+            {
+                // The Endless page skis (decision 0065): the player's ski sheet and the long skis, like the game.
+                _skier = make(ski_sheet(sb::player_character()), SKI_STRAIGHT, zoom);
+                _skier_skis = make(bn::sprite_items::ski_skis, 0, zoom);
+                _skier_frame = SKI_STRAIGHT;
+                // ... and the friend who jumps with you (decision 0069).
+                _friend = make(ski_sheet(friend_character()), SKI_STRAIGHT, zoom);
+                _friend_skis = make(bn::sprite_items::ski_skis, 0, zoom);
+                _friend_frame = SKI_STRAIGHT;
+                _friend_ramp = make(bn::sprite_items::sled_ramp, 0, zoom);
+                _friend_shadow = make(bn::sprite_items::sled_course, CF_SHADOW, zoom);
+            }
 
             for(int i = 0; i < GATES; ++i)
             {
@@ -3937,14 +6193,15 @@ namespace
             }
 
             sb::controls_state state;
+            _skiing = kind(page) == PAGE_ENDLESS && _skier;
 
-            switch(page)
+            switch(kind(page))
             {
             case PAGE_STEER:
-                state = gates_page(t, false);
+                state = gates_page();
                 break;
             case PAGE_ENDLESS:
-                state = gates_page(t, true);
+                state = endless_page();
                 break;
             case PAGE_JUMP:
                 state = jump_page(t);
@@ -3967,8 +6224,21 @@ namespace
 
         void close() override
         {
+            clear_demo();
+            _game.show_scene();
+        }
+
+        void clear_demo()
+        {
             _sled.reset();
             _rider.reset();
+            _skier.reset();
+            _skier_skis.reset();
+            _friend.reset();
+            _friend_skis.reset();
+            _friend_ramp.reset();
+            _friend_shadow.reset();
+            _skiing = false;
             _shadow.reset();
             _flags.clear();
             _ramp.reset();
@@ -3985,7 +6255,6 @@ namespace
             _hearts.clear();
             _shown_hearts = -1;
             _note_timer = 0;
-            _game.show_scene();
         }
 
     private:
@@ -3997,10 +6266,13 @@ namespace
         sled_game& _game;
         bn::optional<bn::sprite_affine_mat_ptr> _trick_mat;
         bn::optional<bn::sprite_ptr> _sled, _rider, _shadow, _ramp, _log_l, _log_r, _tree, _rock, _banner_l, _banner_r,
-                                     _fx;
+                                     _fx, _skier, _skier_skis, _friend, _friend_skis, _friend_ramp, _friend_shadow;
+        int _skier_frame = SKI_STRAIGHT;
+        int _friend_frame = SKI_STRAIGHT;
+        bool _skiing = false;       // the Endless page: a skier instead of the sled (decision 0065)
         bn::vector<bn::sprite_ptr, GATES * 2> _flags;
         bn::vector<bn::sprite_ptr, 2> _puffs;
-        sb::label _note;            // "+20" (the Endless page), "Spin!", "Paused"
+        sb::label _note;            // "+20" (the Ski Endless page), "Spin!", "Paused"
         sb::label _hearts;          // the hearts page: "@@@"
         int _note_timer = 0;
         int _page = -1;
@@ -4016,6 +6288,22 @@ namespace
         int _step = 0;              // how far the page's little story has got
         bool _cheer = false;
 
+        static int friend_character()
+        {
+            return sb::player_character() == sb::chr::CHERRY ? CHERRY_SKI_BUDDIES[0] : sb::chr::CHERRY;
+        }
+
+        // Which demo a page number shows: the set without the skis has no Endless page (decision 0065).
+        static int kind(int page)
+        {
+            if(! sb::progress::skis_unlocked() && page >= PAGE_ENDLESS)
+            {
+                return page + 1;
+            }
+
+            return page;
+        }
+
         static bn::sprite_ptr make(const bn::sprite_item& item, int frame, const bn::sprite_affine_mat_ptr& zoom)
         {
             bn::sprite_ptr sprite = item.create_sprite(0, 0, frame);
@@ -4025,11 +6313,12 @@ namespace
             return sprite;
         }
 
-        bn::vector<bn::sprite_ptr*, 20> all()
+        bn::vector<bn::sprite_ptr*, 24> all()
         {
-            bn::vector<bn::sprite_ptr*, 20> list;
+            bn::vector<bn::sprite_ptr*, 24> list;
             bn::optional<bn::sprite_ptr>* singles[] = { &_sled, &_rider, &_shadow, &_ramp, &_log_l, &_log_r, &_tree,
-                                                        &_rock, &_banner_l, &_banner_r, &_fx };
+                                                        &_rock, &_banner_l, &_banner_r, &_fx, &_skier, &_skier_skis,
+                                                        &_friend, &_friend_skis, &_friend_ramp, &_friend_shadow };
 
             for(bn::optional<bn::sprite_ptr>* s : singles)
             {
@@ -4073,6 +6362,12 @@ namespace
                 const bn::sprite_affine_mat_ptr& mat = flying ? *_trick_mat : _game.zoom();
                 _sled->set_affine_mat(mat);
                 _rider->set_affine_mat(mat);
+
+                if(_skier)
+                {
+                    _skier->set_affine_mat(mat);
+                    _friend->set_affine_mat(mat);       // (the same matrix: the same trick at the same time)
+                }
             }
         }
 
@@ -4158,6 +6453,42 @@ namespace
         // crash, the shadow on the snow).
         void place_sled()
         {
+            if(_skiing)
+            {
+                // Skiing: carving with the slide, bobbing when straight, up in an arc with the trick when flying.
+                int lift = 0;
+
+                if(_air > 0)
+                {
+                    int t = AIR_FRAMES - _air;
+                    lift = AIR_HEIGHT * 4 * t * _air / (AIR_FRAMES * AIR_FRAMES);
+                    bn::fixed dx, dy;
+                    bool arms;
+                    trick_pose(*_trick_mat, _trick, t, dx, dy, arms);
+                    put(*_shadow, _x, _travel + 8, Z_BEHIND);
+                }
+
+                int ski = _air > 0 ? SKI_JUMP : _vx < -LEAN_THRESHOLD ? SKI_TURN_LEFT : _vx > LEAN_THRESHOLD ? SKI_TURN_RIGHT :
+                          (_travel.integer() / 20) % 2 ? SKI_STRAIGHT_B : SKI_STRAIGHT;
+
+                if(ski != _skier_frame)
+                {
+                    _skier_frame = ski;
+                    _skier->set_tiles(ski_sheet(sb::player_character()).tiles_item(), ski);
+                }
+
+                put(*_skier, _x, _travel + SKI_DY - lift, Z_RIDER);
+
+                if(_air == 0)
+                {
+                    _skier_skis->set_tiles(bn::sprite_items::ski_skis.tiles_item(),
+                                           skis_frame_for(ski, sb::player_character()));
+                    put(*_skier_skis, _x, _travel + SKI_DY + SKIS_DY, Z_SLED);
+                }
+
+                return;
+            }
+
             int frame = _vx < -LEAN_THRESHOLD ? 1 : _vx > LEAN_THRESHOLD ? 2 : 0;
             bn::fixed rider_dx = frame == 1 ? -1 : frame == 2 ? 1 : 0;
             bn::fixed rider_dy = RIDER_DY;
@@ -4216,14 +6547,12 @@ namespace
                         sb::text_color::RED, sb::align::RIGHT);
         }
 
-        // ---- Steer: red, blue, a golden gate that sparkles, then blue. Endless: the same with the points, "+10",
-        // "+10", "Gates +20!", "+20" (decision 0034; a level has none, decision 0030).
-        sb::controls_state gates_page(int t, bool points)
+        // ---- Steer (a level): red, blue, red, blue.
+        sb::controls_state gates_page()
         {
             constexpr int COUNT = 4;
             constexpr int FIRST = 70;
             constexpr int SPACING = 90;
-            constexpr int GOLD = 2;         // the third gate is golden
             auto gate_d = [&](int i) { return FIRST + i * SPACING; };
             auto gate_x = [&](int i) { return i % 2 ? -10 : 10; };
 
@@ -4232,38 +6561,15 @@ namespace
                 restart();
             }
 
-            (void) t;
             _travel += _speed;
 
             if(_step < COUNT && _travel >= gate_d(_step) - 6)
             {
-                bool golden = _step == GOLD;
-
-                if(points)
-                {
-                    int value = GATE_POINTS_START + (_step >= GOLD ? GATE_POINTS_RAISE : 0);
-                    bn::string<16> text(golden ? "Gates +" : "+");
-                    text.append(sb::to_text(value));
-
-                    if(golden)
-                    {
-                        text.append("!");
-                    }
-
-                    note(text, sb::text_color::YELLOW, golden ? 60 : 40);
-                }
-
-                if(golden)
-                {
-                    _fx->set_tiles(bn::sprite_items::sled_fx.tiles_item(), 0);
-                }
-
                 ++_step;
             }
 
             sb::controls_state state;
-            int next = bn::min(_step, COUNT - 1);
-            state.dpad = steer_to(gate_x(next));
+            state.dpad = steer_to(gate_x(bn::min(_step, COUNT - 1)));
             place_hill();
 
             for(int i = 0; i < GATES; ++i)
@@ -4272,14 +6578,93 @@ namespace
 
                 if(g < COUNT)
                 {
-                    put_gate(i, gate_x(g), gate_d(g), 26, g == GOLD ? CF_GATE_GOLD : g % 2 ? CF_GATE_BLUE : CF_GATE_RED);
+                    put_gate(i, gate_x(g), gate_d(g), 26, g % 2 ? CF_GATE_BLUE : CF_GATE_RED);
                 }
             }
 
-            // A sparkle over the sled right after the golden gate.
-            if(_step > GOLD && _travel < gate_d(GOLD) + 40)
+            place_sled();
+            return state;
+        }
+
+        // ---- Ski Endless (decision 0069): a gate ("+10"), a friend skis in, you both jump ("Together!", "+100"), and the
+        // next gate scores more ("+20").
+        sb::controls_state endless_page()
+        {
+            constexpr int GATE_D[] = { 60, 400 };
+            constexpr int GATE_X[] = { 6, -14 };
+            constexpr int RAMP_D = 240;
+            constexpr int YOURS = -24;
+            constexpr int FRIENDS = 25;
+            constexpr int FRIEND_FROM = 90;         // the friend skis in from here ...
+            constexpr int FRIEND_TO = 320;          // ... and off again from here
+
+            if(_travel > GATE_D[1] + 70)
             {
-                put(*_fx, _x, _travel - 14, Z_FX);
+                restart();
+                ++_loops;
+            }
+
+            if(_air > 0 && --_air == 0)
+            {
+                set_flying(false);
+                note("+100", sb::text_color::YELLOW, 40);
+            }
+
+            _travel += _speed;
+
+            if(_step < 2 && _travel >= GATE_D[_step] - 6)
+            {
+                bn::string<16> text("+");
+                text.append(sb::to_text(GATE_POINTS_START + _step * GATE_POINTS_RAISE));
+                note(text, sb::text_color::YELLOW, 40);
+                ++_step;
+            }
+
+            if(_air == 0 && _travel >= RAMP_D - 8 && _travel < RAMP_D - 8 + _speed)
+            {
+                constexpr int tricks[] = { TRICK_SPIN, TRICK_FLIP, TRICK_ROLL };
+                _trick = tricks[_loops % 3];
+                _air = AIR_FRAMES;
+                set_flying(true);
+                note("Together!", sb::text_color::YELLOW, AIR_FRAMES);
+            }
+
+            sb::controls_state state;
+            state.dpad = steer_to(_travel < GATE_D[0] ? GATE_X[0] : _travel < FRIEND_TO ? YOURS : GATE_X[1]);
+            place_hill();
+            put_gate(0, GATE_X[0], GATE_D[0], 22, CF_GATE_RED);
+            put_gate(1, GATE_X[1], GATE_D[1], 22, CF_GATE_BLUE);
+            put(*_ramp, YOURS, RAMP_D, Z_BEHIND);
+            put(*_friend_ramp, FRIENDS, RAMP_D, Z_BEHIND);
+
+            if(_travel > FRIEND_FROM && _travel < FRIEND_TO + 70)
+            {
+                // In from the right, beside you, and off to the right again.
+                bn::fixed in = bn::max(bn::fixed(0), 70 - (_travel - FRIEND_FROM));
+                bn::fixed out = bn::max(bn::fixed(0), _travel - FRIEND_TO);
+                bn::fixed x = FRIENDS + in + out;
+                int lift = _air > 0 ? AIR_HEIGHT * 4 * (AIR_FRAMES - _air) * _air / (AIR_FRAMES * AIR_FRAMES) : 0;
+                int frame = _air > 0 ? SKI_JUMP : in > 0 ? SKI_TURN_LEFT : out > 0 ? SKI_TURN_RIGHT :
+                            (_travel.integer() / 20) % 2 ? SKI_STRAIGHT : SKI_STRAIGHT_B;
+
+                if(frame != _friend_frame)
+                {
+                    _friend_frame = frame;
+                    _friend->set_tiles(ski_sheet(friend_character()).tiles_item(), frame);
+                }
+
+                put(*_friend, x, _travel + SKI_DY - lift, Z_RIDER);
+
+                if(_air > 0)
+                {
+                    put(*_friend_shadow, x, _travel + 8, Z_BEHIND);
+                }
+                else
+                {
+                    _friend_skis->set_tiles(bn::sprite_items::ski_skis.tiles_item(),
+                                            skis_frame_for(frame, friend_character()));
+                    put(*_friend_skis, x, _travel + SKI_DY + SKIS_DY, Z_SLED);
+                }
             }
 
             place_sled();
@@ -4332,8 +6717,8 @@ namespace
             return state;
         }
 
-        // ---- Hearts: the sled dodges a bush, rides past a gate ("Missed!", a heart lost: decision 0034), hits a
-        // boulder ("Crash!", another), then rides over the finish line with one left and cheers.
+        // ---- Hearts: the sled dodges a bush, rides past a gate ("Missed!", a heart lost: decisions 0034 and 0067),
+        // hits a boulder ("Crash!", another), then rides over the finish line with one left and cheers.
         sb::controls_state hearts_page(int t)
         {
             constexpr int TREE_D = 70;
@@ -4447,7 +6832,8 @@ namespace
         }
     };
 
-    // The modes (sb::mode_menu): Downhill's levels (ornaments) and Endless (high score only).
+    // The modes (sb::mode_menu): Downhill's levels (ornaments) and Endless (high score only, hidden until the skis
+    // are unlocked: decision 0065).
     enum sled_mode { MODE_DOWNHILL, MODE_ENDLESS };
     constexpr sb::game_mode MODES[] = {
         { "Downhill", sb::mode_levels::LOCKED },
@@ -4464,7 +6850,17 @@ namespace
         // The mode headers with Easy / Medium / Hard (ornament locks) and Endless's Play, and the next ornament
         // goal below (sb_ui.h). On the right, clear of your sled (it waits at the top middle), just above the
         // goal box.
-        bool chosen = sb::mode_menu(sb::GAME_SLED, MODES, g_mode_choice, g_level_choice, 17, 4);
+        // Endless is hidden until Cherry gives you the skis (decision 0065): only Downhill's levels before that.
+        bn::span<const sb::game_mode> modes(MODES);
+
+        if(! sb::progress::skis_unlocked())
+        {
+            modes = modes.first(1);
+            g_mode_choice = MODE_DOWNHILL;
+        }
+
+        SB_EV("sled modes ", modes.size(), sb::progress::skis_unlocked() ? " skis" : " no_skis");
+        bool chosen = sb::mode_menu(sb::GAME_SLED, modes, g_mode_choice, g_level_choice, 17, 4);
         sb::panel_clear();
         return chosen;
     }
@@ -4490,12 +6886,13 @@ namespace
         return text;
     }
 
-    // "12 gates  2 tricks" (and, for Endless, "480 m  " in front: where the score came from).
-    bn::string<40> breakdown_text(const sled_game& game, bool metres)
+    // "12 gates  2 tricks" (and, for Endless, "480 m  " in front: where the score came from; a level's metres are on
+    // the line above).
+    bn::string<40> breakdown_text(const sled_game& game, bool endless)
     {
         bn::string<40> text;
 
-        if(metres)
+        if(endless)
         {
             text.append(sb::to_text(game.metres()));
             text.append(" m  ");
@@ -4503,6 +6900,7 @@ namespace
 
         text.append(sb::to_text(game.gates_passed()));
         text.append(game.gates_passed() == 1 ? " gate  " : " gates  ");
+
         text.append(sb::to_text(game.jumps()));
         text.append(game.jumps() == 1 ? " trick" : " tricks");
         return text;
@@ -4512,7 +6910,7 @@ namespace
     {
         SB_EV("sled ", what, " level ", level, game.cleared() ? " cleared" : " wipeout", " score ", game.score(),
               " m ", game.metres(), " bonus ", game.bonus(), " gates ", game.gates_passed(), "/",
-              game.gates_passed() + game.gates_missed(), " gold ", game.golden_passed(), " jumps ", game.jumps(),
+              game.gates_passed() + game.gates_missed(), " together ", game.together(), " jumps ", game.jumps(),
               " crashes ", game.crash_count() - game.miss_hearts(), " miss_hearts ", game.miss_hearts(), " frames ",
               game.run_frames(), " seed ", game.seed());
         (void) what;
@@ -4587,7 +6985,7 @@ namespace
         sb::play_jingle(record ? bn::music_items::jingle_record : bn::music_items::jingle_over);
 
         sb::panel(3, 0, 24, 14);
-        sb::label title, result, detail, golden, heading, best;
+        sb::label title, result, detail, together, heading, best;
         title.set(0, -70, "Wipeout!", sb::text_color::BLUE, sb::align::CENTER);
 
         bn::string<40> text("Score ");
@@ -4595,12 +6993,13 @@ namespace
         result.set(0, -56, text, sb::text_color::DARK, sb::align::CENTER);
         detail.set(0, -42, breakdown_text(game, true), sb::text_color::DARK, sb::align::CENTER);
 
-        if(game.golden_passed() > 0)
+        if(game.together() > 0)
         {
-            bn::string<40> line(sb::to_text(game.golden_passed()));
-            line.append(game.golden_passed() == 1 ? " gold gate: gates +" : " gold gates: gates +");
+            // "2 jumps together: gates +30"
+            bn::string<40> line(sb::to_text(game.together()));
+            line.append(game.together() == 1 ? " jump together: gates +" : " jumps together: gates +");
             line.append(sb::to_text(game.gate_value()));
-            golden.set(0, -28, line, sb::text_color::DARK, sb::align::CENTER);
+            together.set(0, -28, line, sb::text_color::DARK, sb::align::CENTER);
         }
 
         heading.set(0, -10, "{ Best {", sb::text_color::RED, sb::align::CENTER);
@@ -4706,16 +7105,16 @@ namespace
         return results_menu(false, cleared ? "Ride again" : "Try again");
     }
 
-#if defined(SLED_BOT_LOOP) && defined(SLED_AUTOPILOT)
-    // Test builds only: the bot rides SLED_BOT_RUNS runs in a row (no menus, results or records) and logs each.
-    #ifndef SLED_BOT_RUNS
-        #define SLED_BOT_RUNS 30
+#if defined(SBT_SLED_BOT_LOOP) && defined(SBT_SLED_BOT)
+    // Test builds only: the bot rides SBT_SLED_BOT_RUNS runs in a row (no menus, results or records) and logs each.
+    #ifndef SBT_SLED_BOT_RUNS
+        #define SBT_SLED_BOT_RUNS 30
     #endif
     void bot_loop(sled_game& game)
     {
-        constexpr int mode = SLED_BOT_LOOP;
+        constexpr int mode = SBT_SLED_BOT_LOOP;
 
-        for(int run = 0; run < SLED_BOT_RUNS; ++run)
+        for(int run = 0; run < SBT_SLED_BOT_RUNS; ++run)
         {
             if(mode >= LEVEL_COUNT)
             {
@@ -4743,6 +7142,33 @@ namespace
     }
 #endif
 
+#ifdef SBT_SLED_WIPE_SEED
+    // Test builds only (decision 0069): ski wipeout after ski wipeout, each on another hill at another place.
+    void wipe_loop(sled_game& game)
+    {
+        for(int run = 0; run < SBT_SLED_WIPE_SEED; ++run)
+        {
+            game.reset_endless();
+            game.test_wipe_setup(run);
+
+            while(! game.step())
+            {
+                game.test_wipe_step();
+                sb::update();
+            }
+
+            game.test_wipe_result();
+        }
+
+        SB_EV("sled wipe done");
+
+        while(true)
+        {
+            sb::update();
+        }
+    }
+#endif
+
     // The Endless best, as text.
     bn::string<16> record_value_text(int value)
     {
@@ -4754,8 +7180,16 @@ namespace
 // Dash's only record, Endless's best score, e.g. "Endless 1234 by Adam" (decision 0030: the levels keep none). It
 // goes through level_record_text() as a single "level" called Endless, so the High scores details page shows one
 // "Endless" row.
+// Before the skis (decision 0065) Endless is hidden, so this is empty (no level rows: the details page shows a
+// plain "Best ---", and the map says there's no record yet); the record itself is kept and shows again once the
+// skis are unlocked.
 bn::string<40> sb::sled_best_text(bool compact)
 {
+    if(! progress::skis_unlocked())
+    {
+        return bn::string<40>();
+    }
+
     static constexpr const char* names[] = { "Endless" };
     return level_record_text(SLED_ENDLESS_SLOT, 1, names, record_value_text, compact);
 }
@@ -4765,7 +7199,7 @@ bn::string<40> sb::sled_best_text(bool compact)
 // again under "Other modes" (a mode named like one of the game's level rows is shown once).
 bool sb::sled_mode_record(int index, const char*& name, bn::string<40>& text)
 {
-    if(index != 0)
+    if(index != 0 || ! progress::skis_unlocked())      // (hidden until the skis: decision 0065)
     {
         return false;
     }
@@ -4778,8 +7212,8 @@ bool sb::sled_mode_record(int index, const char*& name, bn::string<40>& text)
 void sb::sled_run()
 {
     bn::bg_palettes::set_transparent_color(bn::color(29, 30, 31));
-#ifdef SLED_TEST_PLAYER
-    set_player_character(SLED_TEST_PLAYER);     // test builds: ride as character <id> (who pushes, who cheers)
+#ifdef SBT_SLED_PLAYER
+    set_player_character(SBT_SLED_PLAYER);     // test builds: ride as character <id> (who pushes, who cheers)
 #endif
 
     {
@@ -4791,33 +7225,41 @@ void sb::sled_run()
         // How to play: the picture pages (sb_controls.h), the first time and under "How to play" in the pause menu.
         sled_controls controls(game);
 
-#if defined(SLED_BOT_LOOP) && defined(SLED_AUTOPILOT)
-        set_controls_pages(CONTROLS_PAGES, &controls, GAME_SLED);
+#if defined(SBT_SLED_BOT_LOOP) && defined(SBT_SLED_BOT)
+        set_controls_pages(controls_pages_now(), &controls, GAME_SLED);
         bot_loop(game);
 #endif
 
-#if defined(SLED_TEST_FINISH) || defined(SLED_TEST_TRICK) || defined(SLED_TEST_WIPEOUT) || \
-    defined(SLED_TEST_OBSTACLES) || defined(SLED_TEST_MISS)
+#ifdef SBT_SLED_WIPE_SEED
+        set_controls_pages(controls_pages_now(), &controls, GAME_SLED);
+        wipe_loop(game);
+#endif
+
+#if defined(SBT_SLED_FINISH) || defined(SBT_SLED_TRICK) || defined(SBT_SLED_WIPEOUT) || \
+    defined(SBT_SLED_OBSTACLES) || defined(SBT_SLED_MISS) || defined(SBT_SLED_CALM)
         // Test builds: no pages or menu, straight onto the hill.
-        set_controls_pages(CONTROLS_PAGES, &controls, GAME_SLED);
+        set_controls_pages(controls_pages_now(), &controls, GAME_SLED);
         bool skip_menu = true;
         bool play = true;
-    #if defined(SLED_TEST_FINISH)
+    #if defined(SBT_SLED_FINISH)
         g_mode_choice = MODE_DOWNHILL;
-        g_level_choice = bn::clamp(SLED_TEST_FINISH + 0, 0, LEVEL_COUNT - 1);
-    #elif defined(SLED_TEST_WIPEOUT)
-        g_mode_choice = SLED_TEST_WIPEOUT + 0 >= LEVEL_COUNT ? MODE_ENDLESS : MODE_DOWNHILL;
-        g_level_choice = bn::clamp(SLED_TEST_WIPEOUT + 0, 0, LEVEL_COUNT - 1);
-    #elif defined(SLED_TEST_MISS)
-        g_mode_choice = SLED_TEST_MISS + 0 >= LEVEL_COUNT ? MODE_ENDLESS : MODE_DOWNHILL;
-        g_level_choice = bn::clamp(SLED_TEST_MISS + 0, 0, LEVEL_COUNT - 1);
+        g_level_choice = bn::clamp(SBT_SLED_FINISH + 0, 0, LEVEL_COUNT - 1);
+    #elif defined(SBT_SLED_WIPEOUT)
+        g_mode_choice = SBT_SLED_WIPEOUT + 0 >= LEVEL_COUNT ? MODE_ENDLESS : MODE_DOWNHILL;
+        g_level_choice = bn::clamp(SBT_SLED_WIPEOUT + 0, 0, LEVEL_COUNT - 1);
+    #elif defined(SBT_SLED_MISS)
+        g_mode_choice = SBT_SLED_MISS + 0 >= LEVEL_COUNT ? MODE_ENDLESS : MODE_DOWNHILL;
+        g_level_choice = bn::clamp(SBT_SLED_MISS + 0, 0, LEVEL_COUNT - 1);
+    #elif defined(SBT_SLED_CALM)
+        g_mode_choice = MODE_ENDLESS;   // ski Endless, straight into a friend's visit (decision 0069)
+        g_level_choice = 0;
     #else
         g_mode_choice = MODE_DOWNHILL;
         g_level_choice = 0;
     #endif
 #else
         bool skip_menu = false;
-        bool play = game_intro_pages(GAME_SLED, CONTROLS_PAGES, controls);
+        bool play = game_intro_pages(GAME_SLED, controls_pages_now(), controls);
 #endif
 
         if(play)
@@ -4832,11 +7274,11 @@ void sb::sled_run()
                 }
                 else
                 {
-#ifdef SLED_TEST_FINISH
+#ifdef SBT_SLED_FINISH
                     if(skip_menu)
                     {
                         game.reset_level(g_level_choice, LEVELS[g_level_choice].length - 480);
-    #ifdef SLED_TEST_FINISH_LOSE
+    #ifdef SBT_SLED_FINISH_LOSE
                         game.test_finish_lose_setup(LEVELS[g_level_choice].length - 480);
     #endif
                     }
@@ -4847,17 +7289,17 @@ void sb::sled_run()
                     }
                 }
 
-#if defined(SLED_TEST_WIPEOUT)
+#if defined(SBT_SLED_WIPEOUT)
                 if(skip_menu)
                 {
                     game.test_wipeout_setup();
                 }
-#elif defined(SLED_TEST_OBSTACLES)
+#elif defined(SBT_SLED_OBSTACLES)
                 if(skip_menu)
                 {
                     game.test_obstacles_setup();
                 }
-#elif defined(SLED_TEST_MISS)
+#elif defined(SBT_SLED_MISS)
                 if(skip_menu)
                 {
                     game.test_miss_setup();

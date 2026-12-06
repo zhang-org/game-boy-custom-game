@@ -2,11 +2,11 @@
 #   .\build.ps1                          build
 #   .\build.ps1 -Run                     build, then open the ROM in mGBA
 #   .\build.ps1 -Dev                     build the dev ROM (gba\snowberry_dev.gba, in build_dev\, with -DSB_DEV)
-#   .\build.ps1 -Dev -Scenario <name>    dev ROM that boots straight into a scenario (e.g. intro, handover0, tour)
+#   .\build.ps1 -Dev -Scenario <name>    dev ROM that boots straight into a scenario (e.g. intro, handover0, tour, or a game: sled)
 #   .\build.ps1 -Dev -Scenario <name> -Player <name>   ... played as that character (default Billy; adam/charly ignore it)
 #   .\build.ps1 -Dev -Run                build the dev ROM, then open it in mGBA (-Scenario, -Player and -Run can be combined)
 #   .\build.ps1 -UserFlags "<flags>"     extra compiler flags, for this build only (with -Dev too):
-#                                        .\build.ps1 -Dev -UserFlags "-DSB_TEST_PRESENTS=3"
+#                                        .\build.ps1 -Dev -UserFlags "-DSBT_MAP_PRESENTS=3"   (every switch: include\sb_test_flags.h)
 #   .\build.ps1 -All                     build both ROMs from the same code: the gift ROM, then the dev ROM (what CI
 #                                        runs; takes no other options, and refuses USERFLAGS so the gift ROM is the real one)
 #   .\build.ps1 -Clean                   delete build output (normal and dev)

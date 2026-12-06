@@ -10,7 +10,8 @@ SOURCES     	:=  src src/games
 INCLUDES    	:=  include
 DATA        	:=
 GRAPHICS    	:=  graphics/ui graphics/characters graphics/crowd graphics/world graphics/flappy graphics/pingpong \
-                    graphics/sled graphics/climb graphics/fishing graphics/horse graphics/snowball
+                    graphics/sled graphics/climb graphics/fishing graphics/horse graphics/snowball \
+                    graphics/ski
 AUDIO       	:=  audio
 AUDIOBACKEND	:=  maxmod
 AUDIOTOOL		:=

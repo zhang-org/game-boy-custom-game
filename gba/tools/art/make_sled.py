@@ -3,8 +3,9 @@
     python3 tools/art/make_sled.py [preview_dir]
 
 Files (all names start with sled_ because Butano asset names are global):
-  sled_hill.bmp       256x256 background: the snowy slope with forest banks on both sides.
-                      It repeats vertically, so the game scrolls it forever.
+  sled_hill.bmp       Background, 256x768 (three 256x256 maps). First the snowy slope (it repeats vertically, so the
+                      game scrolls it forever), then the pieces of the forest banks: forest, clearings, a path in, a
+                      path out, open snow. The game builds both banks from them as you ride (decision 0069).
   sled_sled.bmp       32x32 sprite, 3 frames: straight, lean left, lean right.
                       The rider (the character's FRAME_SIT) is drawn on top of it.
   sled_obstacles.bmp  32x32 sprite, 11 frames: pine, snowy pine, rock, two rocks, snowman, then (stage 4, looks
@@ -14,9 +15,11 @@ Files (all names start with sled_ because Butano asset names are global):
   sled_fx.bmp         16x16 sprite, 3 frames: big sparkle, small sparkle, crash star.
   sled_puff.bmp       8x8 sprite, 3 frames: snow spray puffs (big to small).
   sled_track.bmp      32x8 sprite, 3 frames: runner tracks straight, drifting left, drifting right.
-  sled_course.bmp     32x32 sprite, 6 frames: red gate, blue gate, log (left half), log (right half),
-                      the sled's shadow (while it flies off a ramp), golden gate (every 10th gate).
-  sled_ramp.bmp       64x32 sprite: the wide snow ramp (same palette as sled_course).
+  sled_course.bmp     32x32 sprite, 5 frames: red gate, blue gate, log (left half), log (right half),
+                      the sled's shadow (while it flies off a ramp). sled_fx, sled_puff and sled_track share its
+                      palette.
+  sled_ramp.bmp       64x32 sprite, 4 frames: the snow ramp, the big shared ramp's left and right halves, the small
+                      ramp (same palette as sled_course).
   sled_banner.bmp     64x32 sprite, 2 frames: the finish banner's left and right halves.
   sled_wipeout.bmp    64x32 sprite, 3 frames: the left, middle and right of the big red "WIPED OUT" stamp
                       (own palette, so it stays red while the wipeout turns the hill grey).
@@ -647,23 +650,14 @@ BANK_W = 30   # forest bank width in background pixels (each side, inside the vi
 
 
 def hill():
-    """256x256, repeats vertically. Visible columns are 8..247 (the bg is centred on screen)."""
+    """256x256, repeats vertically: the snow of the run. Visible columns are 8..247 (the bg is centred on screen). The
+    banks (columns 8..47 and 208..247) are covered by the bank pieces (bank_pieces())."""
     W, H = 256, 256
     c = Canvas(W, H, SNOW)
     rnd = random.Random(7)
 
     def wset(x, y, col):
         c.set(x % W, y % H, col)
-
-    # Gentle shading along the edges: the slope curves up into the banks.
-    for y in range(H):
-        for x in range(W):
-            d = min(x - 8, 247 - x)  # distance from the visible screen edge
-            if d < BANK_W + 6 and (d >= BANK_W or True):
-                if d < BANK_W + 2:
-                    c.set(x, y, SNOW_S)
-                elif d < BANK_W + 6 and (x + y) % 2 == 0:
-                    c.set(x, y, SNOW_S)
 
     # Snowfield details on an 8px grid so they repeat into the same tiles.
     def ripple(tx, ty, flip):
@@ -724,25 +718,188 @@ def hill():
                 dot(tx, ty)
             n += 1
 
-    # Forest banks: rows of small snowy pines, partly hidden by the screen edges.
-    tree = Canvas(20, 28)
-    pine(tree, 10, [(1, 9, 4), (5, 15, 7), (10, 22, 9)], 21, 25, trunk_w=2)
-    outline(tree)
-    for y0 in range(0, H, 32):
-        for x0, flip in ((-6, False), (8, False), (227, True), (241, True)):
-            yy = y0 + (0 if x0 in (-6, 241) else 16)
-            for ty in range(tree.h):
-                for tx in range(tree.w):
-                    v = tree.get(tx, ty)
-                    if v is not None:
-                        wset(x0 + (tree.w - 1 - tx if flip else tx), yy + ty, v)
+    return c
+
+
+# The forest banks (decision 0069). Each side of the hill is put together while you ride from these pieces, 40 px wide
+# (the 40 screen pixels next to the edge) and 64 px tall; a path is two pieces (128 px). sled.cpp copies their map cells
+# into the hill's map below the bottom of the screen (mirrored on the right). Two pieces join if the ends that touch are
+# the same kind of joint: the trees that cross a joint are the same wherever it is used, and every other tree stays
+# inside its own piece, so nothing is ever cut off and lower trees always overlap higher ones.
+#   A, B  forest (two different pairs of trees across the joint)
+#   T     a clearing (nothing crosses the joint)
+#   O     open snow, no bank (the bottom of a level, for the family's crowd)
+PIECE_W, PIECE_H = 40, 64
+TREE_EDGE = 33      # no tree reaches further in than this: gates and obstacles never stand on one (87 px from the middle)
+SPOT_EDGE = 27      # ... and beside a path or in a clearing this (someone sleds or stands at screen x 28-46)
+
+
+def bank_tree(kind):
+    """A bank plant on a transparent canvas, and its foot's (x, y) in it."""
+    if kind == "pine":
+        c = Canvas(22, 30)
+        pine(c, 10, [(1, 9, 4), (5, 16, 7), (11, 23, 9)], 22, 26, trunk_w=2)
+    elif kind == "tall":
+        c = Canvas(24, 36)
+        pine(c, 11, [(1, 10, 4), (6, 17, 7), (12, 23, 9), (18, 29, 10)], 28, 32, trunk_w=4)
+    elif kind == "snowy":
+        c = Canvas(22, 30)
+        pine(c, 10, [(2, 11, 5), (7, 17, 8), (12, 23, 9)], 22, 26, snow_amount=0.62, trunk_w=2)
+    elif kind == "small":
+        c = Canvas(16, 22)
+        pine(c, 7, [(1, 7, 3), (4, 12, 5), (8, 16, 6)], 15, 18, trunk_w=2)
+    elif kind == "bush":
+        c = Canvas(18, 14)
+        blob(c, 5, 7, 4, 3.6, G_M, G_D, G_L)
+        blob(c, 11, 7, 4, 3.6, G_M, G_D, G_L)
+        blob(c, 8, 5, 4.6, 3.8, G_M, G_D, G_L)
+        snow_cap(c, 8, 1, 6, 2)
+    else:   # "stump"
+        c = Canvas(14, 13)
+        for y in range(4, 10):
+            for x in range(3, 10):
+                c.set(x, y, TRUNK if x < 7 else TRUNK_D)
+        c.set(2, 9, TRUNK_D)
+        c.set(10, 9, TRUNK_D)
+        blob(c, 6.5, 4, 4, 1.8, WHITE, SNOW_S)
+    outline(c)
+    foot = max(y for y in range(c.h) if any(c.get(x, y) is not None for x in range(c.w)))
+    shadow(c, c.w // 2, foot, c.w // 2 - 2, 2.2, SNOW_D)
+    return c, (c.w // 2 - 1, foot)
+
+
+BANK_TREES = {k: bank_tree(k) for k in ("pine", "tall", "snowy", "small", "bush", "stump")}
+
+# The trees across each joint: (kind, foot x, foot y from the joint). They keep inside SPOT_EDGE.
+JOINTS = {
+    "A": [("pine", 15, 8), ("snowy", 1, 19)],
+    "B": [("tall", 5, 11), ("small", 19, 12)],
+    "T": [],
+    "O": [],
+}
+
+# The way someone takes along a path, as their sprite's middle (piece pixels): from off the screen to the side of the
+# hill, 64 px down the hill for 54.4 px across (PATH_LEN, PATH_OUT_X, PATH_IN_X in sled.cpp at 80%). The snow they ride
+# on is PATH_FOOT px lower. Nothing below the path reaches up into it, so nobody is ever drawn over a tree.
+PATH_X0, PATH_X1 = -17.6, 36.8
+PATH_IN_Y, PATH_OUT_Y = 24, 40
+PATH_FOOT = 9
+
+
+def path_mid(way, x):
+    t = (x - PATH_X0) / (PATH_X1 - PATH_X0)
+    return (PATH_IN_Y + 64 * t if way == "in" else PATH_OUT_Y + 64 * (1 - t)) + PATH_FOOT
+
+
+BANK_ERRORS = set()     # (a tree that breaks a rule stops the build of the art: hill_sheet())
+
+
+def bank_piece(top, bottom, trees, way=None, h=PIECE_H):
+    """One bank piece. trees = [(kind, foot x, foot y)] inside it; way = "in" / "out" for a path."""
+    c = Canvas(PIECE_W, h, SNOW)
+    for y in range(h):
+        for x in range(PIECE_W):
+            edge = BANK_W + 2                           # the bank: shaded snow, curving up from the run
+            if bottom == "O":                           # it tapers off to nothing (the bottom of a level)
+                edge = -8 if top == "O" else int(40 * max(0.0, 1 - (y / 52) ** 2)) - 8
+            if x < edge or (x < edge + 4 and (x + y) % 2 == 0):
+                c.set(x, y, SNOW_S)
+    if way:
+        for x in range(PIECE_W):
+            my = path_mid(way, x)
+            half = 9 + max(0, x - 20) * 0.5             # it widens onto the side of the hill
+            for y in range(int(my - half) - 3, int(my + half) + 4):
+                d = y + 0.5 - my
+                fade = x > 30 and (x + y) % 2 == 0 or x > 35
+                if abs(d) <= half - 2:
+                    col = SNOW
+                    if abs(abs(d) - 3) < 0.55 and (x + y) % 9 != 0:
+                        col = SNOW_S                    # tracks worn down the middle
+                    c.set(x, y, col)
+                elif d < 0 and abs(d) <= half and not fade:
+                    c.set(x, y, WHITE)                  # snow banked up along it, catching the light ...
+                elif d > 0 and abs(d) <= half and not fade:
+                    c.set(x, y, WHITE if abs(d) <= half - 1 else SNOW_D)
+                elif d < 0 and abs(d) <= half + 1 and not fade:
+                    c.set(x, y, SNOW_D)                 # ... and the edge cut into the bank
+    full = [(k, x, y) for k, x, y in JOINTS[top]] + list(trees) + [(k, x, y + h) for k, x, y in JOINTS[bottom]]
+    for kind, fx, fy in sorted(full, key=lambda t: t[2]):
+        img, (cx, cy) = BANK_TREES[kind]
+        inside = (kind, fx, fy) in trees
+        for y in range(img.h):
+            for x in range(img.w):
+                v = img.get(x, y)
+                if v is None:
+                    continue
+                px, py = fx + x - cx, fy + y - cy
+                if v == SNOW_D and y > cy - 3 and px < PIECE_W and c.get(px, py) not in (SNOW, SNOW_S, None):
+                    continue                            # (a shadow falls on snow only)
+                if inside and not 0 <= py < h:
+                    BANK_ERRORS.add(f"bank piece {top}{bottom}: {kind} at {fx},{fy} crosses the joint")
+                if px > TREE_EDGE and v != SNOW_D:
+                    BANK_ERRORS.add(f"bank piece {top}{bottom}: {kind} at {fx},{fy} reaches x {px}")
+                if way and 0 <= px and py + 0.5 > path_mid(way, px) and fy > path_mid(way, px) and \
+                        py < path_mid(way, px) + 6:
+                    BANK_ERRORS.add(f"path {way}: {kind} at {fx},{fy} stands up into the path")
+                c.set(px, py, v)
+    return c
+
+
+def bank_pieces():
+    """Every piece, in sled.cpp's order (bank_piece_id)."""
+    return [
+        # ---- forest
+        bank_piece("A", "A", [("pine", 23, 33), ("tall", 8, 43), ("small", 25, 50)]),
+        bank_piece("A", "A", [("snowy", 23, 39), ("pine", 3, 47), ("bush", 25, 55)]),
+        bank_piece("A", "B", [("pine", 23, 34), ("snowy", 7, 42), ("pine", 22, 58)]),
+        bank_piece("A", "B", [("tall", 21, 44), ("pine", 4, 46)]),
+        bank_piece("B", "A", [("pine", 23, 41), ("tall", 8, 44)]),
+        bank_piece("B", "A", [("snowy", 14, 37), ("pine", 1, 46), ("small", 26, 50)]),
+        bank_piece("B", "B", [("snowy", 23, 40), ("pine", 9, 47), ("stump", 25, 56)]),
+        bank_piece("B", "B", [("pine", 12, 36), ("pine", 23, 49), ("small", 2, 50)]),
+        # ---- clearings
+        bank_piece("A", "T", [("pine", 3, 47), ("bush", 17, 44)]),
+        bank_piece("T", "A", [("small", 5, 26), ("stump", 17, 36)]),
+        bank_piece("T", "T", [("snowy", 5, 38), ("small", 18, 54)]),
+        bank_piece("T", "T", [("stump", 16, 18), ("pine", 4, 56)]),
+        bank_piece("T", "T", [("pine", 15, 35), ("bush", 4, 51)]),
+        # ---- the end of the bank, and open snow
+        bank_piece("A", "O", [("small", 14, 37)]),
+        bank_piece("O", "O", []),
+    ] + [half for way, trees in (
+        ("in", [("pine", 23, 33), ("small", 7, 44), ("small", 26, 49), ("pine", 5, 105), ("bush", 18, 111)]),
+        ("out", [("small", 6, 41), ("pine", 1, 62), ("pine", 23, 113), ("pine", 8, 121)]),
+    ) for half in split_piece(bank_piece("A", "A", trees, way, 2 * PIECE_H))]
+
+
+def split_piece(c):
+    halves = []
+    for i in range(2):
+        half = Canvas(PIECE_W, PIECE_H)
+        for y in range(PIECE_H):
+            for x in range(PIECE_W):
+                half.set(x, y, c.get(x, y + i * PIECE_H))
+        halves.append(half)
+    return halves
+
+
+def hill_sheet():
+    """sled_hill.bmp: 256x768, three maps of 256x256. The first is hill(); the others hold the bank pieces, 6 to a row,
+    from x 0, 40, 80 ... (map cells, not a picture: sled.cpp copies them)."""
+    c = Canvas(256, 768, SNOW)
+    c.blit(hill(), 0, 0)
+    for i, p in enumerate(bank_pieces()):
+        c.blit(p, (i % 6) * PIECE_W, 256 + (i // 6) * PIECE_H)
+    if BANK_ERRORS:
+        sys.exit("\n".join(sorted(BANK_ERRORS)))
     return c
 
 
 # ---------------------------------------------------------------------------------- the race course
-# Gates, ramps, logs, the sled's shadow and the finish banner share ONE palette (one sprite palette slot).
+# Gates, ramps, logs, the sled's shadow, the finish banner, the sparkles and crash star, the puffs of snow and the
+# tracks share ONE palette (one sprite palette slot; decision 0069 added the last three: 3 slots saved).
 COURSE_PAL = [OUTLINE, WHITE, SNOW, SNOW_S, SNOW_D, RED, RED_D, BLUE, BLUE_D, WOOD, WOOD_D, WOOD_L,
-              rgb("#303038"), GOLD, GOLD_D]
+              rgb("#303038"), GOLD, ORANGE]
 CHECK_BLACK = rgb("#303038")
 
 
@@ -759,29 +916,6 @@ def frame_gate(flag, flag_d):
     c.set(15, 3, GOLD)
     c.set(16, 3, GOLD)
     for x in range(12, 20):                         # a little snow heap at the foot
-        c.set(x, 29, SNOW_S)
-    outline(c)
-    return c
-
-
-def frame_gold_gate():
-    """The golden gate (every 10th gate, worth more): a gold and white pole with a gold pennant carrying a white
-    star, a sparkle on top. Same footprint as frame_gate() (pole at x=15, foot at row 28)."""
-    c = Canvas(32, 32)
-    for y in range(4, 29):
-        c.set(15, y, WHITE if (y // 3) % 2 else GOLD)
-        c.set(16, y, SNOW_S if (y // 3) % 2 else GOLD_D)
-    for y in range(4, 15):                          # a bigger pennant than the red / blue flags
-        w = 11 - abs(y - 9)
-        for x in range(17, 17 + w):
-            c.set(x, y, GOLD if x < 17 + w - 2 else GOLD_D)
-    for x, y in ((21, 7), (20, 8), (21, 8), (22, 8), (19, 9), (20, 9), (21, 9), (22, 9), (23, 9),
-                 (20, 10), (21, 10), (22, 10), (20, 11), (22, 11)):
-        c.set(x, y, WHITE)                          # the star
-    for dx, dy in ((0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)):
-        c.set(15 + dx, 2 + dy, WHITE)               # a sparkle on top of the pole
-    c.set(15, 2, GOLD)
-    for x in range(11, 21):                         # a little snow heap at the foot
         c.set(x, 29, SNOW_S)
     outline(c)
     return c
@@ -813,6 +947,61 @@ def frame_ramp():
         for y in range(5, 8):
             for dx in range(1, 4 - (y - 5)):
                 c.set(x + (dx if x < 32 else -dx), y, GOLD)
+    outline(c)
+    return c
+
+
+def frame_big_ramp(half):
+    """The big kicker two people share (decision 0069): 128 px wide in two 64x32 halves (left, right). The lip is
+    92 px wide, the foot 100 (BIG_RAMP_HALF = 46 in sled.cpp). The lip at row 8: taller than the plain ramp."""
+    c = Canvas(64, 32)
+    ox = 0 if half == 0 else -64
+    for y in range(8, 29):
+        t = (y - 8) / 20
+        h = int(46 + 4 * t)
+        for x in range(64 - h, 64 + h):
+            col = WHITE if y < 12 else SNOW if x < 64 else SNOW_S
+            if x in (64 - h, 64 + h - 1):
+                col = SNOW_D
+            c.set(x + ox, y, col)
+    for x in range(18, 110):                        # wooden lip
+        c.set(x + ox, 8, WOOD)
+        c.set(x + ox, 9, WOOD_D)
+    for y in range(15, 28, 3):                      # ridges showing the slope
+        for x in range(27, 102):
+            if (x + y) % 3:
+                c.set(x + ox, y, SNOW_S if x < 64 else SNOW_D)
+    for x in (21, 106):                             # a flag at each end of the lip
+        for y in range(0, 8):
+            c.set(x + ox, y + 1, WOOD_D)
+        for y in range(1, 5):
+            for dx in range(1, 5 - (y - 1)):
+                c.set(x + (dx if x < 64 else -dx) + ox, y, RED)
+    outline(c)
+    for y in range(32):                             # (no outline down the seam between the halves)
+        if c.get(63 if half == 0 else 0, y) == OUTLINE and 8 <= y <= 28 and c.get(62 if half == 0 else 1, y) != OUTLINE:
+            c.set(63 if half == 0 else 0, y, c.get(62 if half == 0 else 1, y))
+    return c
+
+
+def frame_small_ramp():
+    """A little snow bump with a wooden lip (decision 0069: three in a row): 64x32, as wide as the plain ramp
+    (RAMP_HALF = 20) but low: the lip at row 19, foot at row 28."""
+    c = Canvas(64, 32)
+    for y in range(19, 29):
+        t = (y - 19) / 9
+        half = int(18 + 3 * t)
+        for x in range(32 - half, 32 + half):
+            col = WHITE if y < 22 else SNOW if x < 32 else SNOW_S
+            if x in (32 - half, 32 + half - 1):
+                col = SNOW_D
+            c.set(x, y, col)
+    for x in range(13, 51):
+        c.set(x, 19, WOOD)
+        c.set(x, 20, WOOD_D)
+    for x in range(20, 45):
+        if x % 3:
+            c.set(x, 25, SNOW_S)
     outline(c)
     return c
 
@@ -901,19 +1090,20 @@ def main():
     save_sprite("sled_present", [frame_present(RED, RED_D, GOLD, GOLD_D),
                                  frame_present(GREEN, GREEN_D, RED, RED_D),
                                  frame_present(BLUE, BLUE_D, WHITE, SNOW_S)], preview_dir)
-    save_sprite("sled_fx", [frame_sparkle(True), frame_sparkle(False), frame_crash()], preview_dir)
-    save_sprite("sled_puff", [frame_puff(2), frame_puff(1), frame_puff(0)], preview_dir)
-    save_sprite("sled_track", [frame_track(0), frame_track(-1), frame_track(1)], preview_dir)
+    save_sprite("sled_fx", [frame_sparkle(True), frame_sparkle(False), frame_crash()], preview_dir, COURSE_PAL)
+    save_sprite("sled_puff", [frame_puff(2), frame_puff(1), frame_puff(0)], preview_dir, COURSE_PAL)
+    save_sprite("sled_track", [frame_track(0), frame_track(-1), frame_track(1)], preview_dir, COURSE_PAL)
     save_sprite("sled_course", [frame_gate(RED, RED_D), frame_gate(BLUE, BLUE_D), frame_log(0),
-                                frame_log(1), frame_shadow(), frame_gold_gate()], preview_dir, COURSE_PAL)
-    save_sprite("sled_ramp", [frame_ramp()], preview_dir, COURSE_PAL)
+                                frame_log(1), frame_shadow()], preview_dir, COURSE_PAL)
+    save_sprite("sled_ramp", [frame_ramp(), frame_big_ramp(0), frame_big_ramp(1), frame_small_ramp()], preview_dir,
+                COURSE_PAL)
     save_sprite("sled_banner", [frame_banner(0), frame_banner(1)], preview_dir, COURSE_PAL)
     save_sprite("sled_wipeout", frames_wipeout(), preview_dir, STAMP_PAL)
 
-    bg = hill()
+    bg = hill_sheet()
     bg.save_bmp(os.path.join(OUT, "sled_hill.bmp"), bpp=8)
     write_json(os.path.join(OUT, "sled_hill.json"),
-               '{\n    "type": "regular_bg",\n    "bpp_mode": "bpp_4_auto"\n}')
+               '{\n    "type": "regular_bg",\n    "bpp_mode": "bpp_4_auto",\n    "height": 256\n}')
     if preview_dir:
         save_png(os.path.join(preview_dir, "sled_hill.png"), bg, scale=2)
     print("Sled Dash art written to", os.path.normpath(OUT))

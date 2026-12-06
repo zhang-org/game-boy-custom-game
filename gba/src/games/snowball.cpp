@@ -35,18 +35,18 @@
 // wins in SNOWBALL_TEAM_WINS (a counter); Endless best score in SNOWBALL_ENDLESS. Art: tools/art/make_snowball.py -> graphics/snowball/ (arena, walls, snowballs, HUD).
 //
 // Dev ROM: the variant "Snowball arena" (sb_variants.h) pins one arena instead of a random one.
-// Test builds (dev ROM): ./build.sh dev -u "-DSB_TEST_GAME=6 -DSNOWBALL_AUTOPILOT=<1..3 a level, 4 all three>"
+// Test builds (dev ROM): ./build.sh dev -u "-DSBT_CORE_GAME=6 -DSBT_SNOW_BOT=<1..3 a level, 4 all three>"
 // plays rounds with a bot as you, forever, and logs every round ("Snowball autopilot ...") with running totals and
-// how often the CPUs turned. -DSNOWBALL_AUTOPILOT_MODE=<0 Battle Royale, 1 Team 3v3, 2 Endless> and
-// -DSNOWBALL_BOT=<0 decent player, 1 camper (stands still, never throws), 2 button masher, 3 strong player> pick
-// the mode and the bot (on a new save, press A through the how-to pages first). -DSNOWBALL_HITLOG logs every
-// hit on you (who, how far, what you were doing). -DSNOWBALL_TRACK logs every CPU every frame ("TRK frame index
+// how often the CPUs turned. -DSBT_SNOW_BOT_MODE=<0 Battle Royale, 1 Team 3v3, 2 Endless> and
+// -DSBT_SNOW_BOT_STYLE=<0 decent player, 1 camper (stands still, never throws), 2 button masher, 3 strong player> pick
+// the mode and the bot (on a new save, press A through the how-to pages first). -DSBT_SNOW_HITLOG logs every
+// hit on you (who, how far, what you were doing). -DSBT_SNOW_TRACK logs every CPU every frame ("TRK frame index
 // x*4 y*4 facing walking charge stun source plan out"; source: see _src) for measuring jitter and overlaps.
 // Dev checks: "CHECK WARN snowball jitter ..." when a CPU turns 5 times within 1 second, stops included (Adam
 // saw them flip left / up / left / up; they must walk like you), "CHECK WARN snowball long round ..." every 10 s
 // once a round passes 2 minutes (with what everyone left is doing), "CHECK FAIL snowball arena ..." for a
 // blocked start or a part of an arena nobody can reach.
-// Wall test (dev ROM): ./build.sh dev -u "-DSB_TEST_GAME=6 -DSNOWBALL_WALL_AUDIT", harness "waitlog snowball wall
+// Wall test (dev ROM): ./build.sh dev -u "-DSBT_CORE_GAME=6 -DSBT_SNOW_WALL_AUDIT", harness "waitlog snowball wall
 // audit done 20000": throws ~39 000 snowballs at a wall block before the game starts (wall_audit()) and logs a
 // "WALLAUDIT" line per throw type x direction x distance; "CHECK FAIL snowball wall_audit" if one touched the
 // block on screen and left it whole.
@@ -155,12 +155,12 @@ namespace
     };
     constexpr int LEVEL_COUNT = 3;
 
-#ifdef SNOWBALL_AUTOPILOT
-    #ifndef SNOWBALL_BOT
-        #define SNOWBALL_BOT 0
+#ifdef SBT_SNOW_BOT
+    #ifndef SBT_SNOW_BOT_STYLE
+        #define SBT_SNOW_BOT_STYLE 0
     #endif
-    #ifndef SNOWBALL_AUTOPILOT_MODE
-        #define SNOWBALL_AUTOPILOT_MODE 0
+    #ifndef SBT_SNOW_BOT_MODE
+        #define SBT_SNOW_BOT_MODE 0
     #endif
     // The bot that plays you in autopilot test builds. 0: a decent player (quick, accurate, dodges about half);
     // 3: a strong one.
@@ -702,7 +702,7 @@ namespace
 
                     if(_phase == phase::PLAY)
                     {
-#ifdef SNOWBALL_AUTOPILOT
+#ifdef SBT_SNOW_BOT
                         p = f.cpu ? cpu_pad(i) : bot_pad(i);
 #else
                         p = f.cpu ? cpu_pad(i) : keypad_pad(f);
@@ -710,7 +710,7 @@ namespace
                     }
 
                     control(i, p);
-#ifdef SNOWBALL_TRACK
+#ifdef SBT_SNOW_TRACK
                     if(f.cpu && _phase == phase::PLAY)
                     {
                         BN_LOG("TRK ", _frame, " ", i, " ", (f.x * 4).round_integer(), " ", (f.y * 4).round_integer(), " ",
@@ -873,8 +873,8 @@ namespace
         const char* arena_name() const { return ARENAS[_arena_index].name; }
         int team_color(int team) const { return _team_color[team]; }
 
-#ifdef SNOWBALL_WALL_AUDIT
-        // Dev test (-DSNOWBALL_WALL_AUDIT, see the top of the file): throws a tap and a charged snowball at one wall
+#ifdef SBT_SNOW_WALL_AUDIT
+        // Dev test (-DSBT_SNOW_WALL_AUDIT, see the top of the file): throws a tap and a charged snowball at one wall
         // block from every distance and from every row / column beside it, in all 4 directions, using the game's
         // own release() and update_balls(), and checks that every snowball that visually touches the wall (its
         // drawn sprite shares a pixel with the drawn block, on any frame or where it lands) damages it. Logs one
@@ -1930,10 +1930,10 @@ namespace
         // ---------------------------------------------------------------- CPUs: what they know
         const cpu_def& skill_of(const fighter& f) const
         {
-#ifdef SNOWBALL_AUTOPILOT
+#ifdef SBT_SNOW_BOT
             if(! f.cpu)
             {
-                return SNOWBALL_BOT == 3 ? STRONG_SKILL : AUTOPILOT_SKILL;
+                return SBT_SNOW_BOT_STYLE == 3 ? STRONG_SKILL : AUTOPILOT_SKILL;
             }
 #else
             (void) f;
@@ -3353,16 +3353,16 @@ namespace
             return p;
         }
 
-#ifdef SNOWBALL_AUTOPILOT
-        // Autopilot test builds: the bot that plays you (SNOWBALL_BOT, see the top of the file).
+#ifdef SBT_SNOW_BOT
+        // Autopilot test builds: the bot that plays you (SBT_SNOW_BOT_STYLE, see the top of the file).
         pad bot_pad(int index)
         {
-            if(SNOWBALL_BOT == 1)
+            if(SBT_SNOW_BOT_STYLE == 1)
             {
                 return pad();       // the camper: stands still, never throws
             }
 
-            if(SNOWBALL_BOT == 2)
+            if(SBT_SNOW_BOT_STYLE == 2)
             {
                 // The masher: a random direction and A every few frames.
                 static pad mash;
@@ -3432,7 +3432,7 @@ namespace
         }
 
         // A snowball with its shadow at (bx, by) hits a wall block when (Adam saw walls that didn't break: the
-        // dev test -DSNOWBALL_WALL_AUDIT throws at a block from every distance, row and direction):
+        // dev test -DSBT_SNOW_WALL_AUDIT throws at a block from every distance, row and direction):
         //   * its shadow is on the block's footprint, or
         //   * it's drawn touching the block (ball_overlaps_wall()) while level with it (shadow within WALL_LEVEL
         //     of its middle row: past its sides, or just in front of it where nobody can stand), or
@@ -3489,7 +3489,7 @@ namespace
                 }
 
                 int owner = b.owner;
-#ifdef SNOWBALL_HITLOG
+#ifdef SBT_SNOW_HITLOG
                 if(i == 0)
                 {
                     const fighter& o = _fighters[owner];
@@ -4741,7 +4741,7 @@ namespace
     int g_level_choice = 0;
 
     // Battle Royale's record per level: the most wins one person has there (decisions 0013, 0017), e.g. "7 wins".
-    // Clamped, so an odd value (SB_TEST_LONG_RECORDS writes 99999) still fits.
+    // Clamped, so an odd value (SBT_CORE_LONG_RECORDS writes 99999) still fits.
     bn::string<16> record_value_text(int value)
     {
         int wins = bn::clamp(value, 1, 999);
@@ -4920,19 +4920,19 @@ namespace
         return choice == 0;
     }
 
-#ifdef SNOWBALL_AUTOPILOT
+#ifdef SBT_SNOW_BOT
     // Test builds: a bot plays you, round after round, and every round is logged with running totals (for tuning
     // the CPUs: decision 0014 aims at about 45% / 25% / 12% Battle Royale wins for a decent player).
     [[noreturn]] void autopilot_rounds(snowball_game& game)
     {
-        // SNOWBALL_AUTOPILOT=1..3: that level; 4: Easy, Medium, Hard in turn.
+        // SBT_SNOW_BOT=1..3: that level; 4: Easy, Medium, Hard in turn.
         int rounds[LEVEL_COUNT] = {}, wins[LEVEL_COUNT] = {}, place_sum[LEVEL_COUNT] = {}, time_sum[LEVEL_COUNT] = {};
         int hit_sum[LEVEL_COUNT] = {};
-        const int mode = SNOWBALL_AUTOPILOT_MODE;
+        const int mode = SBT_SNOW_BOT_MODE;
 
         for(int n = 0; ; ++n)
         {
-            int level = SNOWBALL_AUTOPILOT >= 4 ? n % LEVEL_COUNT : bn::clamp(SNOWBALL_AUTOPILOT - 1, 0, 2);
+            int level = SBT_SNOW_BOT >= 4 ? n % LEVEL_COUNT : bn::clamp(SBT_SNOW_BOT - 1, 0, 2);
             game.reset(mode, level);
             game.set_hud_visible(true);
 
@@ -4947,7 +4947,7 @@ namespace
             time_sum[level] += game.seconds();
             hit_sum[level] += game.hits();
             BN_LOG("Snowball autopilot ", mode == MODE_ROYALE ? "royale " : mode == MODE_TEAM ? "team " : "endless ",
-                   "bot", SNOWBALL_BOT, " ", LEVELS[level].name, " ", game.arena_name(), " round ", r, ": place ",
+                   "bot", SBT_SNOW_BOT_STYLE, " ", LEVELS[level].name, " ", game.arena_name(), " round ", r, ": place ",
                    game.place(), " hits ", game.hits(), "/", game.throws(), " time ", game.seconds(), "s | wins ",
                    wins[level], "/", r, " (", wins[level] * 100 / r, "%) avg place x10 ", place_sum[level] * 10 / r,
                    " avg hits x10 ", hit_sum[level] * 10 / r, " avg time ", time_sum[level] / r, "s | cpu turns ",
@@ -4999,7 +4999,7 @@ void sb::snowball_run()
         play_music(bn::music_items::catch_song);
         fade_in();
 
-#ifdef SNOWBALL_WALL_AUDIT
+#ifdef SBT_SNOW_WALL_AUDIT
         game.reset(MODE_ROYALE, 0);
         game.wall_audit();
         game.reset(MODE_ROYALE, 0);
@@ -5007,7 +5007,7 @@ void sb::snowball_run()
 
         if(game_intro_pages(GAME_SNOWBALL, ROYALE_PAGES, controls))
         {
-#ifdef SNOWBALL_AUTOPILOT
+#ifdef SBT_SNOW_BOT
             autopilot_rounds(game);
 #else
             while(true)

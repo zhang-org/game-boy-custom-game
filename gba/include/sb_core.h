@@ -14,11 +14,17 @@
 #include "bn_fixed.h"
 #include "bn_random.h"
 
+#include "sb_test_flags.h"     // every test switch, and the old names (decision 0068)
+
 namespace sb
 {
     // Call once per frame instead of bn::core::update(). Handles the global Select = music
     // toggle (with a small on-screen notice) and keeps the random generator moving.
     void update();
+
+    // Takes the music notice off the screen now: it can hold one of the 16 sprite palettes. The how-to pages and
+    // the pause menu call it.
+    void clear_notice();
 
     // Runs sb::update() n times.
     void wait_frames(int n);

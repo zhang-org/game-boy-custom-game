@@ -13,6 +13,7 @@
 
 #include "bn_fixed.h"
 #include "bn_optional.h"
+#include "sb_test_flags.h"
 #include "bn_regular_bg_ptr.h"
 #include "bn_sprite_ptr.h"
 #include "bn_sprite_tiles_ptr.h"
@@ -195,7 +196,7 @@ namespace sb::horse
         // The takeoff marker (call with false before menus and text boxes).
         void set_hud_visible(bool visible);
 
-        // The falling snow (the duck audit hides it: horse.cpp, HORSE_TEST_DUCK_SHEET).
+        // The falling snow (the duck audit hides it: horse.cpp, SBT_HORSE_DUCK_SHEET).
         void set_snow_visible(bool visible) { _snow.set_visible(visible); }
 
         // Moves everything on screen. marker_takeoff: world x of the best takeoff spot to mark, or < 0 for none.

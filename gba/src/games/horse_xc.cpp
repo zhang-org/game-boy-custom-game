@@ -18,10 +18,10 @@
 // But never closer than min_gap() (decision 0043): at least MIN_GROUND_FRAMES on the ground between a landing and
 // the next takeoff, at the speed it's going (duck dash included), so it gets faster but never impossible.
 //
-// Test builds: USERFLAGS=-DHORSE_AUTOPILOT (= 1, strong), =2 (average) or =3 (weak) ride by themselves; the result
-// line ("Show jumping endless: ...") is logged at the end. -DHORSE_AUTOPILOT_LOOP rides again and again with no
-// result box. USERFLAGS=-DHORSE_XC_ONLY=<kind> makes every fence one kind (see pick_kind()), to look at one.
-// -DHORSE_AUTOPILOT_DASH=<frames> dashes (holds B) between obstacles, as in the arena (horse_arena.cpp). The result
+// Test builds: USERFLAGS=-DSBT_HORSE_BOT (= 1, strong), =2 (average) or =3 (weak) ride by themselves; the result
+// line ("Show jumping endless: ...") is logged at the end. -DSBT_HORSE_BOT_LOOP rides again and again with no
+// result box. USERFLAGS=-DSBT_HORSE_XC_ONLY=<kind> makes every fence one kind (see pick_kind()), to look at one.
+// -DSBT_HORSE_BOT_DASH=<frames> dashes (holds B) between obstacles, as in the arena (horse_arena.cpp). The result
 // line ends "ground_min <frames>".
 #include "horse_xc.h"
 
@@ -112,7 +112,7 @@ namespace sb::horse
         _shown_score = -1;
         _shown_stage = 0;
         _ride.set_pace(PACE[0]);
-#ifdef HORSE_AUTOPILOT
+#ifdef SBT_HORSE_BOT
         _auto_for = -1;
         _auto_held = -1;
         _auto_duck = 0;
@@ -157,7 +157,7 @@ namespace sb::horse
     // ------------------------------------------------------------------------- playing
     bool endless::play()
     {
-#ifdef HORSE_AUTOPILOT_LOOP
+#ifdef SBT_HORSE_BOT_LOOP
         // Test builds: ride after ride, no result box.
         for(int run = 1; ; ++run)
         {
@@ -195,13 +195,19 @@ namespace sb::horse
 
         if(quit)
         {
+            // The score so far still counts, as in every endless game (decision 0087).
+            if(_score > 0)
+            {
+                sb::submit_extra(sb::record_slot::HORSE_ENDLESS, _score, sb::player_character());
+            }
+
             return false;
         }
 
         BN_LOG("Show jumping endless: score ", _score, ", up ", _clear, " of ", _passed, ", stage ", stage() + 1,
                ", knocked ", _knocked, ", frames ", _ride.frames(),
                ", ground_min ", _ride.min_ground());
-#ifdef HORSE_AUTOPILOT_LOOP
+#ifdef SBT_HORSE_BOT_LOOP
         BN_LOG("horse loop run ", run);
         }
 #else
@@ -241,7 +247,7 @@ namespace sb::horse
     bool endless::step()
     {
         bool pressed = false, held = false, duck = false;
-#ifdef HORSE_AUTOPILOT
+#ifdef SBT_HORSE_BOT
         autopilot(pressed, held, duck);
 #else
         pressed = bn::keypad::a_pressed();
@@ -296,11 +302,11 @@ namespace sb::horse
     // ------------------------------------------------------------------------- the course
     int endless::pick_kind(bool pair) const
     {
-#ifdef HORSE_XC_ONLY
-        // Test builds only (USERFLAGS=-DHORSE_XC_ONLY=5): every obstacle is this kind (horse_jumps.h: 0 small red,
+#ifdef SBT_HORSE_XC_ONLY
+        // Test builds only (USERFLAGS=-DSBT_HORSE_XC_ONLY=5): every obstacle is this kind (horse_jumps.h: 0 small red,
         // 1 small blue, 2 tall blue, 3 tall red, 4 wall, 5 garland, 6 low ring, 7 high ring).
         (void) pair;
-        return HORSE_XC_ONLY;
+        return SBT_HORSE_XC_ONLY;
 #endif
         (void) pair;
         const unsigned char* weights = WEIGHTS[stage()];
@@ -482,8 +488,8 @@ namespace sb::horse
     // ------------------------------------------------------------------------- autopilot
     void endless::autopilot(bool& pressed, bool& held, bool& duck)
     {
-#ifdef HORSE_AUTOPILOT
-        // Test builds only. HORSE_AUTOPILOT = 1 (strong), 2 (average) or 3 (weak): how far off the takeoff, the hold
+#ifdef SBT_HORSE_BOT
+        // Test builds only. SBT_HORSE_BOT = 1 (strong), 2 (average) or 3 (weak): how far off the takeoff, the hold
         // and the duck can be (in frames), and how often it misreads an obstacle, as in the arena (horse_arena.cpp).
         if(_auto_held >= 0)
         {
@@ -506,7 +512,7 @@ namespace sb::horse
         }
 
         const obstacle& o = _obstacles[i];
-        int skill = HORSE_AUTOPILOT;
+        int skill = SBT_HORSE_BOT;
         int timing = skill <= 1 ? 2 : skill == 2 ? 4 : 6;
 
         // Keyed on the obstacles passed so far: the next one's index moves when the ones behind are dropped, and
@@ -523,7 +529,7 @@ namespace sb::horse
             _auto_dx = (_ride.pace() * sb::rand_range(-timing, timing)).integer();
             _auto_duck = (_ride.pace() * (8 + sb::rand_range(-timing, timing))).integer();
             _auto_unduck = (_ride.pace() * (8 + sb::rand_range(-timing, timing))).integer();
-#ifdef HORSE_AUTOPILOT_DASH
+#ifdef SBT_HORSE_BOT_DASH
             _auto_dash = sb::rand_range(-timing, timing);
 #endif
         }
@@ -533,7 +539,7 @@ namespace sb::horse
         if(_auto_hold <= 0)
         {
             duck = c >= o.x() - 6 - _auto_duck && c <= o.x() + 10 + _auto_unduck;
-#ifdef HORSE_AUTOPILOT_DASH
+#ifdef SBT_HORSE_BOT_DASH
             duck = duck || c < o.x();                   // dashing: down already, all the way to it
 #endif
             return;
@@ -542,10 +548,10 @@ namespace sb::horse
         // The top of the jump over the middle.
         int takeoff = o.x() - jump_path(_auto_hold, _ride.pace()).to_apex + _auto_dx;
         bn::fixed d = _ride.distance();
-#ifdef HORSE_AUTOPILOT_DASH
-        // Dashing (decision 0043): holds B (the duck dash) until HORSE_AUTOPILOT_DASH frames before its takeoff,
+#ifdef SBT_HORSE_BOT_DASH
+        // Dashing (decision 0043): holds B (the duck dash) until SBT_HORSE_BOT_DASH frames before its takeoff,
         // give or take its timing, then lets go to slow down and jump.
-        duck = takeoff - d > _ride.speed() * bn::max(1, HORSE_AUTOPILOT_DASH + _auto_dash);
+        duck = takeoff - d > _ride.speed() * bn::max(1, SBT_HORSE_BOT_DASH + _auto_dash);
 #endif
 
         if(d < takeoff && d + _ride.speed() >= takeoff)

@@ -343,6 +343,27 @@ HORSE = {
     ],
 }
 
+# Star Climb's 1000 m moment (decision 0082): a small, wide-eyed music-box lullaby in D for the baby reindeer, all
+# celesta and bells over a soft organ. No drums but a sleigh bell now and then. Only heard once (and in the dev ROM).
+_GIFT_A = "D Gmaj7 Bm7 A G F#m Em7 A7"
+_GIFT_B = "Gmaj7 A F#m Bm G Gm D/A7 D"
+_GIFT_TUNE_A = ("A4 - D5 - F#5 - A5 - | F#5 - - - D5 - - - | A4 - D5 - F#5 - B5 - | A5 - - - E5 - - - |"
+                "G5 - F#5 - E5 - D5 - | C#5 - - - A4 - - - | B4 - E5 - G5 - F#5 - | E5 - - - . . . . |")
+_GIFT_TUNE_B = ("B4 - D5 - G5 - B5 - | A5 - - - E5 - - - | A5 - F#5 - C#5 - F#5 - | D5 - - - B4 - - - |"
+                "G5 - - F#5 E5 - D5 - | G5 - - F#5 D5 - Bb4 - | A4 - D5 - E5 - C#5 - | D5 - - - - - . .")
+GIFT = {
+    "gain": 1.1,
+    "bpm": 92,
+    "chords": cat(_GIFT_A, _GIFT_B),
+    "tracks": [
+        ("celesta", 50, cat(_GIFT_TUNE_A, _GIFT_TUNE_B)),
+        ("bell", 16, cat(arp(_GIFT_A, 4, ". . 2 . 3 . 4 ."), arp(_GIFT_B, 4, ". 1 2 3 . 3 2 1"))),
+        ("warm", 22, bass(cat(_GIFT_A, _GIFT_B), "R - - - 5 - - -", 3)),
+        ("drums", 22, cat(drums(8, "j . . . . . . .", "j . . . J . . .", first="t . . . . . . ."),
+                          drums(8, "j . . . o . . .", "j . . . J . . .", first="t . . . . . . ."))),
+    ],
+}
+
 SONGS = {
     "map_song": MAP,
     "jingle_over": JINGLE_OVER,
@@ -353,4 +374,5 @@ SONGS = {
     "catch_song": CATCH,
     "fishing_song": FISHING,
     "horse_song": HORSE,
+    "climb_gift_song": GIFT,
 }

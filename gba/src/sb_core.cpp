@@ -6,7 +6,7 @@
 #include "bn_keypad.h"
 #include "bn_sprite_palettes.h"
 
-#ifdef SB_RESOURCE_LOG
+#ifdef SBT_CORE_RESOURCE_LOG
     #include "bn_bg_tiles.h"
     #include "bn_log.h"
     #include "bn_sprite_affine_mats.h"
@@ -36,8 +36,8 @@ namespace sb
             bn::sprite_palettes::set_fade(bn::color(0, 0, 0), intensity);
         }
 
-#ifdef SB_RESOURCE_LOG
-        // Test builds only (make USERFLAGS=-DSB_RESOURCE_LOG): logs every new peak of the hardware limits
+#ifdef SBT_CORE_RESOURCE_LOG
+        // Test builds only (make USERFLAGS=-DSBT_CORE_RESOURCE_LOG): logs every new peak of the hardware limits
         // (sprites of 128, sprite palettes of 16, sprite tiles of 1024, affine matrices of 32, BG tiles of
         // 2048) and of the CPU used per frame (1 = a whole frame; more than 1 = slowdown). The CPU peak skips
         // the frames right after a scene is built (loading is allowed to be slow).
@@ -110,8 +110,14 @@ namespace sb
         if(bn::keypad::select_pressed())
         {
             toggle_music();
-            g_toast.set(116, 72, music_enabled() ? "} On" : "} Off", text_color::WHITE, align::RIGHT);
-            g_toast_timer = 75;
+            clear_notice();
+
+            // No notice if its colour would take the last free sprite palette: the scene may need it.
+            if(text_color_loaded(text_color::WHITE) || bn::sprite_palettes::available_colors_count() >= 32)
+            {
+                g_toast.set(116, 72, music_enabled() ? "} On" : "} Off", text_color::WHITE, align::RIGHT);
+                g_toast_timer = 75;
+            }
         }
 
         if(g_toast_timer > 0)
@@ -129,9 +135,15 @@ namespace sb
         bn::core::update();
         SB_DEV_ONLY(devlog::frame(g_toast_timer > 0);)    // dev ROM: per-frame limits, scene leak checks
 
-#ifdef SB_RESOURCE_LOG
+#ifdef SBT_CORE_RESOURCE_LOG
         log_resources();
 #endif
+    }
+
+    void clear_notice()
+    {
+        g_toast.clear();
+        g_toast_timer = 0;
     }
 
     void wait_frames(int n)
@@ -162,7 +174,7 @@ namespace sb
 
         g_faded = true;
 
-#ifdef SB_RESOURCE_LOG
+#ifdef SBT_CORE_RESOURCE_LOG
         log_scene_end();
 #endif
     }

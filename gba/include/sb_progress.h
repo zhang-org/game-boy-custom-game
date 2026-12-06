@@ -90,6 +90,15 @@ namespace sb::progress
     void give_santa_hat(int character);                 // saved: given and on
     void set_santa_hat_on(int character, bool on);      // saved (does nothing before it's given)
 
+    // The skis (decision 0065): after the Sled Dash Gold (Hard cleared) Cherry walks up to the player on the map once,
+    // says sledding is too easy for them and gives them a pair of skis (playing as Cherry: she gets her own out). The
+    // skis unlock Sled Dash's Endless, which is hidden until then (not in its mode menu, not on the High scores
+    // screen). Saved in record slot SKIS (39): bit 0 unlocked, bit 1 Cherry's walk-up done. Reset story clears it.
+    bool skis_unlocked();
+    void unlock_skis();                     // saved (once)
+    bool skis_visit_done();                 // Cherry has been to see the player about the skis
+    void set_skis_visit_done();             // saved (once)
+
     // Ma Long, Ping Pong's secret opponent (decision 0040), just for fun like the King of the Pond: no effect on
     // ornaments, goals, levels or the ending. Saved in record slot PINGPONG_MALONG (35); Reset story clears it.
     constexpr int MALONG_WINS_MAX = 255;    // the win count stops here
@@ -102,6 +111,19 @@ namespace sb::progress
     // The map tells the player about him once, after the Ping Pong Gold (Bo walks up): the map team's flag.
     bool malong_announced();
     void set_malong_announced();            // saved (once)
+
+    // Easton the cat (decision 0073): saved in record slot EASTON (41). Reset story clears it. He remembers who has met
+    // him (shy characters get a sniff the first time) and Billy's first fish (he doesn't like Billy until then).
+    bool easton_met(int character);         // sb::chr ids
+    void set_easton_met(int character);     // saved (once)
+    bool easton_fish_given();
+    void set_easton_fish_given(bool given = true);      // saved; false: Billy said No, so he's back to disliking him (0079)
+
+    // Star Climb's baby reindeer (decision 0082): joins the first time anyone reaches 1000 m, and from then on catches
+    // everyone once a climb. Shared, like Ma Long beaten and the King caught. Saved in record slot CLIMB_BABY (42);
+    // Reset story clears it.
+    bool climb_baby_joined();
+    void set_climb_baby_joined();           // saved (once)
 
     // King of the Pond (Ice Fishing, decision 0018): saved in record slot FISHING_KING (33). Reset story clears it.
     // Billy (or his stand-in, sb::npc_role::IGLOO_FISHER) gives the bait on the map after the fishing Gold; the bait
@@ -118,7 +140,7 @@ namespace sb::progress
     int king_trophy_catcher();              // -1 while not hung
     void hang_king_trophy(int catcher);     // saved (once; needs king_caught_count() > 0)
 
-    // Test builds only (main.cpp, SB_TEST_ORNAMENTS / SB_TEST_AWARDED): set the tiers exactly (also lower
+    // Test builds only (main.cpp, SBT_CORE_EARNED / SBT_CORE_AWARDED): set the tiers exactly (also lower
     // ones). Awarded is kept at or below earned.
     void debug_set_earned(int game, int tier);
     void debug_set_awarded(int game, int tier);
@@ -134,7 +156,7 @@ namespace sb::progress
 {
     // ---- Dev ROM only (sb_dev.cpp: progress page, presets, scenarios). Each one saves. ----
     // Clears every ornament tier, story flag, present and snowman outfit, the King bait and count, Ma Long,
-    // Aiden's snowman and the Santa hat (slots 21, 22, 33, 34, 35, 36 and 37 to 0).
+    // Aiden's snowman, the Santa hat, the skis, Easton and the baby reindeer (slots 21, 22, 33-37, 39, 41 and 42 to 0).
     void dev_clear();
     void dev_set_intro_seen(bool seen);
     void dev_set_ending_seen(bool seen);
@@ -144,6 +166,10 @@ namespace sb::progress
     void dev_set_malong_beaten(bool beaten);
     void dev_set_malong_wins(int wins);
     void dev_set_malong_announced(bool announced);
+    constexpr int DEV_EASTON_ALL = 0x7FF;   // Easton (slot 41) has met all ten, and had Billy's fish
+    void dev_set_climb_baby(bool joined);   // Star Climb's baby reindeer (slot 42)
+    // The skis (slot 39): unlocked and Cherry's walk-up done, both on or both off.
+    void dev_set_skis(bool unlocked);
     // King of the Pond (slot 33): bait on/off, and the times caught set exactly (0..KING_CAUGHT_MAX).
     void dev_set_king_bait(bool has_bait);
     void dev_set_king_caught(int count);    // (0 also takes the trophy down)

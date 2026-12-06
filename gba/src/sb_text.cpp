@@ -4,6 +4,7 @@
 #include "bn_string.h"
 
 #include "bn_sprite_items_font.h"
+#include "bn_sprite_palette_ptr.h"
 #include "bn_sprite_palette_items_font_pal_blue.h"
 #include "bn_sprite_palette_items_font_pal_dark.h"
 #include "bn_sprite_palette_items_font_pal_green.h"
@@ -46,6 +47,11 @@ namespace sb
     {
         static bn::sprite_text_generator generator(font);
         return generator;
+    }
+
+    bool text_color_loaded(text_color color)
+    {
+        return bn::sprite_palette_ptr::find(palette_for(color)).has_value();
     }
 
     int text_width(const bn::string_view& text)

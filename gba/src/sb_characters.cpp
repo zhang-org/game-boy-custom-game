@@ -109,29 +109,28 @@ namespace sb
         return characters[character].name;
     }
 
-    // ------------------------------------------------------------------------ NPC roles and stand-ins (0018)
+    // ------------------------------------------------------------------------ NPC roles and stand-ins (0075)
     namespace
     {
         struct npc_role_entry
         {
             const char* name;
             int person;
-            int stand_in;       // -1 = none (the guides)
+            int stand_in;       // -1 = none (everyone but the igloo's fisher)
         };
 
-        // Stand-ins: a housemate where the house has one to spare, otherwise someone from the Wang house (three
-        // people). Never a guide, and never Billy: the igloo (King bait) must never be left empty.
+        // Decision 0075: only the igloo has a stand-in (the King's story needs someone there when you're Billy).
         constexpr npc_role_entry npc_roles[npc_role_count] = {
             { "GUIDE_ADAM", chr::ADAM, -1 },
             { "GUIDE_CHARLY", chr::CHARLY, -1 },
             { "IGLOO_FISHER", chr::BILLY, chr::LILLIAN },
-            { "CHEN_HOUSE", chr::LILLIAN, chr::ALYSSA },
-            { "PENG_HOUSE_A", chr::CHENG, chr::BO },
-            { "PENG_HOUSE_B", chr::BO, chr::CHENG },
-            { "QIU_HOUSE", chr::CHERRY, chr::AIDEN },
-            { "WANG_HOUSE_A", chr::AIDEN, chr::ELLA },
-            { "WANG_HOUSE_B", chr::ELLA, chr::ALYSSA },
-            { "WANG_HOUSE_C", chr::ALYSSA, chr::ELLA },
+            { "CHEN_HOUSE", chr::LILLIAN, -1 },
+            { "PENG_HOUSE_A", chr::CHENG, -1 },
+            { "PENG_HOUSE_B", chr::BO, -1 },
+            { "QIU_HOUSE", chr::CHERRY, -1 },
+            { "WANG_HOUSE_A", chr::AIDEN, -1 },
+            { "WANG_HOUSE_B", chr::ELLA, -1 },
+            { "WANG_HOUSE_C", chr::ALYSSA, -1 },
         };
 
         bool valid_role(int role)
@@ -174,7 +173,7 @@ namespace sb
 
         if(entry.person == player)
         {
-            return entry.stand_in;      // -1 for a guide: the other brother guides alone
+            return entry.stand_in;      // -1: your own spot is empty
         }
 
         // Is this role's person standing in for the player's role? Then they're over there, and this spot is empty.
@@ -215,8 +214,7 @@ namespace sb
             }
         };
 
-        // The table itself: every person is the default of exactly one role, no stand-in is a guide, Billy or
-        // the role's own person, and only the guides have no stand-in.
+        // The table itself: every person is the default of exactly one role, and only the igloo has a stand-in.
         for(int c = 0; c < character_count; ++c)
         {
             int roles = 0;
@@ -232,13 +230,11 @@ namespace sb
         for(int role = 0; role < npc_role_count; ++role)
         {
             int in = npc_roles[role].stand_in;
-            bool guide = role == npc_role::GUIDE_ADAM || role == npc_role::GUIDE_CHARLY;
-            check(guide == (in < 0), -1, role, "stand-in missing, or a guide with one");
-            check(in != chr::ADAM && in != chr::CHARLY && in != chr::BILLY && in != npc_roles[role].person &&
-                  in < character_count, -1, role, "bad stand-in");
+            check(in == (role == npc_role::IGLOO_FISHER ? chr::LILLIAN : -1), -1, role, "wrong stand-in");
         }
 
-        // Every player: nobody twice, the player never, exactly one role empty, the guides' rule, the igloo filled.
+        // Every player: nobody twice, the player never, exactly one role empty, the igloo filled, and everyone else in
+        // their own role (Lillian at the igloo when you're Billy).
         for(int player = 0; player < character_count; ++player)
         {
             bool seen[character_count] = {};
@@ -258,6 +254,8 @@ namespace sb
                 check(who >= character_count || ! seen[who], player, role, "someone in two roles");
                 check(who == npc_roles[role].person || who == npc_roles[role].stand_in, player, role,
                       "neither the default nor the stand-in");
+                check(who == npc_roles[role].person || (player == chr::BILLY && who == chr::LILLIAN), player, role,
+                      "not at home");
                 check(npc_role_stood_in(role, player) == (who != npc_roles[role].person), player, role,
                       "stood_in disagrees");
 
@@ -271,7 +269,7 @@ namespace sb
             check(npc_role_filler(npc_role::IGLOO_FISHER, player) >= 0, player, npc_role::IGLOO_FISHER, "igloo empty");
         }
 
-        // The rules from the stage 3 plan, spelled out.
+        // The rules of decision 0075, spelled out.
         check(npc_role_filler(npc_role::GUIDE_ADAM, chr::ADAM) == -1 &&
               npc_role_filler(npc_role::GUIDE_CHARLY, chr::ADAM) == chr::CHARLY, chr::ADAM, npc_role::GUIDE_ADAM,
               "as Adam: Charly guides alone");
@@ -282,11 +280,14 @@ namespace sb
               npc_role_filler(npc_role::CHEN_HOUSE, chr::BILLY) == -1 &&
               npc_role_stood_in(npc_role::IGLOO_FISHER, chr::BILLY), chr::BILLY, npc_role::IGLOO_FISHER,
               "as Billy: Lillian runs the igloo, her spot is empty");
-        check(npc_role_filler(npc_role::IGLOO_FISHER, chr::ELLA) == chr::BILLY &&
-              ! npc_role_stood_in(npc_role::IGLOO_FISHER, chr::ELLA) &&
-              npc_role_filler(npc_role::WANG_HOUSE_B, chr::ELLA) == chr::ALYSSA &&
-              npc_role_filler(npc_role::WANG_HOUSE_C, chr::ELLA) == -1, chr::ELLA, npc_role::WANG_HOUSE_B,
-              "as Ella: Billy at the igloo, Alyssa in Ella's spot");
+
+        for(int player : { chr::LILLIAN, chr::CHENG, chr::BO, chr::CHERRY, chr::AIDEN, chr::ELLA, chr::ALYSSA })
+        {
+            int role = npc_role_of(player);
+            check(npc_role_filler(npc_role::IGLOO_FISHER, player) == chr::BILLY && npc_role_filler(role, player) == -1 &&
+                  ! npc_role_stood_in(role, player), player, role, "their own spot is empty, Billy at the igloo");
+        }
+
         check(npc_role_filler(npc_role::GUIDE_ADAM, chr::BILLY) == chr::ADAM &&
               npc_role_filler(npc_role::GUIDE_CHARLY, chr::BILLY) == chr::CHARLY, chr::BILLY, npc_role::GUIDE_ADAM,
               "as Billy: both guides");

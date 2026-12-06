@@ -3,11 +3,11 @@
 #   ./build.sh                    build
 #   ./build.sh -r                 build, then open the ROM in mGBA
 #   ./build.sh dev                build the dev ROM (gba/snowberry_dev.gba, in build_dev/, with -DSB_DEV)
-#   ./build.sh dev -s <scenario>  dev ROM that boots straight into a scenario (e.g. intro, handover0, tour)
+#   ./build.sh dev -s <scenario>  dev ROM that boots straight into a scenario (e.g. intro, handover0, tour, or a game: sled)
 #   ./build.sh dev -s <scenario> -p <name>   ... played as that character (default Billy; adam/charly ignore it)
 #   ./build.sh dev -r             build the dev ROM, then open it in mGBA (-s, -p and -r can be combined)
 #   ./build.sh -u "<flags>"       extra compiler flags, for this build only (also --userflags; with dev too):
-#                                 ./build.sh dev -u "-DSB_TEST_PRESENTS=3"
+#                                 ./build.sh dev -u "-DSBT_MAP_PRESENTS=3"   (every switch: include/sb_test_flags.h)
 #   ./build.sh all                build both ROMs from the same code: the gift ROM, then the dev ROM (what CI runs;
 #                                 takes no other options, and refuses USERFLAGS so the gift ROM is the real one)
 #   ./build.sh clean              delete build output (normal and dev)
