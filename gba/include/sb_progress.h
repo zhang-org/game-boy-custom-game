@@ -160,6 +160,7 @@ namespace sb::progress
     void dev_set_malong_beaten(bool beaten);
     void dev_set_malong_wins(int wins);
     void dev_set_malong_announced(bool announced);
+    constexpr int DEV_EASTON_ALL = 0x7FF;   // Easton (slot 41) has met all ten, and had Billy's fish
     // The skis (slot 39): unlocked and Cherry's walk-up done, both on or both off.
     void dev_set_skis(bool unlocked);
     // King of the Pond (slot 33): bait on/off, and the times caught set exactly (0..KING_CAUGHT_MAX).

@@ -295,6 +295,7 @@ namespace sb::dev
             { "kinghunt", "Hunting the King" },
             { "doors", "Family doors" },
             { "skis", "Cherry's skis" },
+            { "easton", "Easton the cat" },
             { "flappy", "Play now" },
             { "pingpong", "Play now" },
             { "sled", "Play now" },
@@ -631,7 +632,7 @@ namespace sb::dev
         void progress_page()
         {
             // Rows: 7 games x (earned, handed over), 10 presents, 4 snowmen, intro, ending, King bait, King caught,
-            // Ma Long's wins, the skis, character.
+            // Ma Long's wins, the skis, Easton, character.
             constexpr int TIER_ROWS = GAME_COUNT * 2;
             constexpr int PRESENT_ROW = TIER_ROWS;
             constexpr int SNOWMAN_ROW = PRESENT_ROW + progress::PRESENT_COUNT;
@@ -641,7 +642,8 @@ namespace sb::dev
             constexpr int KING_CAUGHT_ROW = KING_BAIT_ROW + 1;
             constexpr int MALONG_ROW = KING_CAUGHT_ROW + 1;     // Ma Long (decision 0040, slot 35)
             constexpr int SKIS_ROW = MALONG_ROW + 1;            // the skis (decision 0065, slot 39)
-            constexpr int CHARACTER_ROW = SKIS_ROW + 1;
+            constexpr int EASTON_ROW = SKIS_ROW + 1;            // Easton the cat (decision 0073, slot 41)
+            constexpr int CHARACTER_ROW = EASTON_ROW + 1;
             constexpr int COUNT = CHARACTER_ROW + 1;
 
             auto row = [](int i, name_text& name, value_text& value) {
@@ -703,6 +705,12 @@ namespace sb::dev
                 {
                     name = "Skis (Endless)";
                     value = progress::skis_unlocked() ? "Yes" : "No";
+                }
+                else if(i == EASTON_ROW)
+                {
+                    name = "Easton knows";
+                    int known = extra_score(record_slot::EASTON);
+                    value = known == 0 ? "Nobody" : known == progress::DEV_EASTON_ALL ? "Everyone" : "Some";
                 }
                 else
                 {
@@ -806,6 +814,13 @@ namespace sb::dev
                 {
                     progress::dev_set_skis(! progress::skis_unlocked());
                     SB_EV("dev progress skis ", int(progress::skis_unlocked()));
+                }
+                else if(i == EASTON_ROW)
+                {
+                    // Everyone (and Billy's fish given), or nobody.
+                    bool nobody = extra_score(record_slot::EASTON) == 0;
+                    set_extra_score(record_slot::EASTON, nobody ? progress::DEV_EASTON_ALL : 0);
+                    SB_EV("dev progress easton ", extra_score(record_slot::EASTON));
                 }
                 else
                 {
@@ -1215,7 +1230,7 @@ namespace sb::dev
 
         constexpr scenario MAP_LIST[] = {
             scenario::ICE, scenario::PRESENT_LAST, scenario::PRESENTS_ALL, scenario::IGLOO, scenario::DOORS,
-            scenario::LOOKS, scenario::DEPTH,
+            scenario::EASTON, scenario::LOOKS, scenario::DEPTH,
         };
 
         // A game's own page: play it now, its Medium opened, and the scenarios that belong to it.
@@ -1550,6 +1565,15 @@ namespace sb::dev
                 // Mid-game, nothing to hand over (no one walks up to you).
                 set_state("3211000", "3211000", (1 << 0) | (1 << 3), true, false);
                 break;
+
+            case scenario::EASTON:
+            {
+                // Mid-game, nothing to hand over. Easton remembers what he did (set_state() wipes it).
+                int easton = extra_score(record_slot::EASTON);
+                set_state("3211000", "3211000", (1 << 0) | (1 << 3), true, false);
+                set_extra_score(record_slot::EASTON, easton);
+                break;
+            }
 
             case scenario::LOOKS:
                 // Mid-game, like the tour: ornaments on the tree, nothing to hand over (no one walks up to you).
