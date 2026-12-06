@@ -632,7 +632,7 @@ namespace sb::dev
         void progress_page()
         {
             // Rows: 7 games x (earned, handed over), 10 presents, 4 snowmen, intro, ending, King bait, King caught,
-            // Ma Long's wins, the skis, Easton, character.
+            // Ma Long's wins, the skis, Easton, the baby reindeer, character.
             constexpr int TIER_ROWS = GAME_COUNT * 2;
             constexpr int PRESENT_ROW = TIER_ROWS;
             constexpr int SNOWMAN_ROW = PRESENT_ROW + progress::PRESENT_COUNT;
@@ -643,7 +643,8 @@ namespace sb::dev
             constexpr int MALONG_ROW = KING_CAUGHT_ROW + 1;     // Ma Long (decision 0040, slot 35)
             constexpr int SKIS_ROW = MALONG_ROW + 1;            // the skis (decision 0065, slot 39)
             constexpr int EASTON_ROW = SKIS_ROW + 1;            // Easton the cat (decision 0073, slot 41)
-            constexpr int CHARACTER_ROW = EASTON_ROW + 1;
+            constexpr int CLIMB_BABY_ROW = EASTON_ROW + 1;      // Star Climb's baby reindeer (decision 0082, slot 42)
+            constexpr int CHARACTER_ROW = CLIMB_BABY_ROW + 1;
             constexpr int COUNT = CHARACTER_ROW + 1;
 
             auto row = [](int i, name_text& name, value_text& value) {
@@ -711,6 +712,11 @@ namespace sb::dev
                     name = "Easton knows";
                     int known = extra_score(record_slot::EASTON);
                     value = known == 0 ? "Nobody" : known == progress::DEV_EASTON_ALL ? "Everyone" : "Some";
+                }
+                else if(i == CLIMB_BABY_ROW)
+                {
+                    name = "Baby reindeer";
+                    value = progress::climb_baby_joined() ? "Yes" : "No";
                 }
                 else
                 {
@@ -821,6 +827,11 @@ namespace sb::dev
                     bool nobody = extra_score(record_slot::EASTON) == 0;
                     set_extra_score(record_slot::EASTON, nobody ? progress::DEV_EASTON_ALL : 0);
                     SB_EV("dev progress easton ", extra_score(record_slot::EASTON));
+                }
+                else if(i == CLIMB_BABY_ROW)
+                {
+                    progress::dev_set_climb_baby(! progress::climb_baby_joined());
+                    SB_EV("dev progress climb_baby ", int(progress::climb_baby_joined()));
                 }
                 else
                 {
