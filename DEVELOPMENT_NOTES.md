@@ -253,6 +253,7 @@ In a dev-ROM handover scenario the ornament's flight can't be skipped with A/B (
 | `SBT_MAP_START_X=<cell>, SBT_MAP_START_Y=<cell> [, SBT_MAP_START_DIR=0..3]` | `SB_TEST_START_X`, `SB_TEST_START_Y`, `SB_TEST_START_DIR` | a boot scenario (-s) starts on this cell (0 down, 1 up, 2 left, 3 right) |
 | `SBT_MAP_LOOKS_TREE` | `SB_LOOKS_TREE` | -s looks: the camera tour goes round the tree instead (with SBT_MAP_PRESENTS) |
 | `SBT_FLAP_BOT` | `FLAPPY_AUTOPILOT` | hold R and the game flies itself (harness: hold R 900) |
+| `SBT_FLAP_CITY=<0-6>` |  | every round starts in this city: 0 St. Louis, 1 Gainesville, 2 Seattle, 3 Bay Area, 4 Moorestown, 5 Madison, 6 West Lafayette; then the tour goes on (decision 0070) |
 | `SBT_PONG_BOT=1\|2\|3` | `PINGPONG_AUTOPILOT` | a bot plays your side (weak / average / strong), match after match, and logs |
 | `SBT_PONG_BOT_LEVEL=<0-3>` | `PINGPONG_BOT_LEVEL` | ... at this level (0 Easy .. 2 Hard, 3 Ma Long; default 3) |
 | `SBT_PONG_BOT_MATCHES=<n>` | `PINGPONG_BOT_MATCHES` | ... this many matches (default 30) |

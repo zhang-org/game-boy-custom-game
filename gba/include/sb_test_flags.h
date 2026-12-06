@@ -35,6 +35,8 @@
 //   SBT_MAP_LOOKS_TREE            -s looks: the camera tour goes round the tree instead (with SBT_MAP_PRESENTS)
 // FLAP (Jingle Flap)
 //   SBT_FLAP_BOT                  hold R and the game flies itself (harness: hold R 900)
+//   SBT_FLAP_CITY=<0-6>           every round starts in this city: 0 St. Louis, 1 Gainesville, 2 Seattle,
+//                                 3 Bay Area, 4 Moorestown, 5 Madison, 6 West Lafayette (then the tour goes on)
 // PONG (Ping Pong)
 //   SBT_PONG_BOT=1|2|3            a bot plays your side (weak / average / strong), match after match, and logs
 //   SBT_PONG_BOT_LEVEL=<0-3>      ... at this level (0 Easy .. 2 Hard, 3 Ma Long; default 3)
