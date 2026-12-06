@@ -2565,9 +2565,10 @@ namespace sb
                     return false;
                 }
 
-                if(x == world_igloo_cooler.x && y == world_igloo_cooler.y - 1)
+                if(y == world_igloo_y + world_igloo_h && x >= world_igloo_x && x < world_igloo_x + world_igloo_w)
                 {
-                    return false;       // (right behind Billy's cooler a cat looked like it sat in it)
+                    return false;       // (v0.6.1 round 2: the bit of shore under the igloo is shut in by the igloo,
+                                        // a rock, the cooler and the ice: a cat put there could never get out)
                 }
 
                 for(int i = 0; i < world_present_count; ++i)
@@ -3221,7 +3222,8 @@ namespace sb
             constexpr int ROD_X = world_igloo_hole.x * CELL + CELL / 2 - HALF_MAP;
             constexpr int ROD_Y = world_igloo_hole.y * CELL - 5 - HALF_MAP;
             constexpr int BOBBER_X = ROD_X + 4, BOBBER_Y = ROD_Y + 6;
-            // (v0.6.1: the cooler is up by the igloo's top corner, so the fish fly up over the fisher's head into it)
+            // (v0.6.1 round 2: the cooler is right beside the fisher on his left, below the igloo's right end: the
+            // fish arc over from the hole into it)
             constexpr int COOLER_X = world_igloo_cooler.x * CELL + CELL / 2 - HALF_MAP;
             constexpr int COOLER_Y = world_igloo_cooler.y * CELL + 6 - HALF_MAP;
             int fish_wait = 240;                    // frames until the next bite
@@ -5622,22 +5624,24 @@ namespace sb
                 scripted = false;
             };
 
-            // Facing the trophy over the igloo's door once it's up: the igloo cells under it (from the right, at the
-            // fisher's side), or the igloo's bottom row, from the shore or the ice below it, facing up (round 9,
-            // decision 0057: the doorway faces down). The igloo is everything blocked left of the fisher's spot.
+            // Facing the trophy over the igloo's door once it's up: the igloo's top row under the trophy (from the
+            // right, at the fisher's side, or from the path above), or any cell of the igloo's bottom row: from the
+            // cell above the fisher (facing left), or from the shore below it (facing up; round 9, decision 0057: the
+            // doorway faces down). v0.6.1 round 2: the igloo moved up a row and the cooler sits below its right end,
+            // so the igloo is its own rectangle (world_igloo_*), not "everything blocked left of the fisher".
             auto trophy_cell = [&](int x, int y) {
-                if(! igloo_trophy || layout_at(x, y) != 'B')
+                if(! igloo_trophy || x < world_igloo_x || x >= world_igloo_x + world_igloo_w || y < world_igloo_y ||
+                   y >= world_igloo_y + world_igloo_h)
                 {
                     return false;
                 }
 
-                if(y == world_igloo_trophy.y / CELL)
+                if(y == world_igloo_y + world_igloo_h - 1)
                 {
-                    return bn::abs(x * CELL + CELL / 2 - world_igloo_trophy.x) <= CELL;
+                    return true;
                 }
 
-                return y == world_igloo_trophy.y / CELL + 1 && x < world_igloo_fisher_spot.x &&
-                       layout_at(x, y + 1) != 'B';
+                return y == world_igloo_trophy.y / CELL && bn::abs(x * CELL + CELL / 2 - world_igloo_trophy.x) <= CELL;
             };
 
             // Its plaque: who brought the King back first, and their helper (the igloo's fisher for them).

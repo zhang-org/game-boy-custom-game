@@ -239,14 +239,13 @@ SADDLE_RACK, PONY_HAY, CARROT_BUCKET = (8, 9), (9, 9), (10, 9)
 # Ice Fishing doormat (7,21), so trying to talk to him often put you in the game. Now he stands at IGLOO_FISHER_SPOT
 # by the igloo's doorway, two cells left of the doormat, and fishes into the hole's left end (IGLOO_HOLE, right below
 # him). v0.6.1 (decision 0057): his cooler stood between him and the doormat, and the only cell you could talk to him
-# from was the one behind his back (5,20), so Adam found him hard to reach. The cooler moved up beside the igloo's
-# top corner (IGLOO_BUCKET, two cells above him), which leaves the cell beside him (6,21) open: walk down the path,
-# step left, then down, and you stand face to face with him (A facing left). The cell above him still works too.
-# The fish he catches now fly up over his head into the cooler. The hole is a long one, three cells wide
-# (IGLOO_HOLE_CELLS, all blocked): its right end is right below the doormat, so the walkway still ends at the doormat
-# and you can't step past it onto the ice.
-IGLOO = (2, 20, 3, 2)
-IGLOO_BUCKET = (5, 19)
+# from was the one behind his back (5,20), so Adam found him hard to reach. v0.6.1 round 2 (Adam): the cooler goes on
+# his left, the cell right beside him (IGLOO_BUCKET, (4, 21)), and the igloo moved up a row (rows 19-20) to make room.
+# That leaves the cell on his right (6,21) open: walk down the path, step left, then down, and you stand face to face
+# with him (A facing left). The cell above him (5,20) still works too. The fish he catches fly left into the cooler.
+# The hole is a long one, three cells wide
+IGLOO = (2, 19, 3, 2)
+IGLOO_BUCKET = (4, 21)
 IGLOO_HOLE = (5, 22)
 IGLOO_HOLE_CELLS = ((5, 22), (6, 22), (7, 22))
 IGLOO_FISHER_SPOT = (5, 21)
@@ -283,18 +282,21 @@ LAMPS = ((13, 9), (17, 9), (20, 15), (22, 15), (8, 16), (10, 16))
 # Benches (v0.6.1, decision 0057, Adam: a bench should sit in front of something, not out in empty snow; the one below
 # the Wang house was the only good one). Each now faces a place: below the Wang house by the woods; in front of the Qiu
 # house, right of its front walk (cell 17) and left of the pile of presents (20, 6); just left of the Star Tower, in
-# front of the pines beside it (8, 6); and on the Frozen Pond's bank beside the Chen house, looking over the ice. The
-# three in open snow by the south road and the east field (11/19/27, 20) are gone.
-# (Tiles: the ground layer has room for 319 tiles (10 blocks; the converter adds one more). These benches make it
-# exactly 319. A bench beside a path's rim, a doormat or a wall makes new tiles: one right of the Star Tower's left
+# front of the pines beside it (8, 6). The three in open snow by the south road and the east field (11/19/27, 20) are
+# gone, and so is the one on the Frozen Pond's bank (9, 22) (v0.6.1 round 2, Adam: get rid of it).
+# (Tiles: the ground layer has room for 319 tiles (10 blocks; the converter adds one more); make_world.py stops past
+# that. A bench beside a path's rim, a doormat or a wall makes new tiles: one right of the Star Tower's left
 # cell (9, 6), beside the doormat, cost 4 more, and a fifth in the Chen house's front yard (13, 25) one more, which
 # made the map run out of BG VRAM on the way into a game.)
-BENCHES = ((2, 14), (19, 6), (8, 6), (9, 22))
+BENCHES = ((2, 14), (19, 6), (8, 6))
 # Snowmen decorate a yard: the Roost's, the Wang house's, the Zhang house's (beside the front door, clear of the
 # garage door), and the snow at the foot of the Big Hill, just past the end of the northern lane (living town: it stood
 # at (27, 8), where the lane goes now; saves keep its outfit by index).
 SNOWMEN = ((11, 6), (6, 16), (17, 25), (29, 8))
-ROCKS = ((25, 10), (22, 19), (4, 27))
+# Rocks on the snow. (2, 21), on the little shore below the igloo (v0.6.1 round 2): the igloo moved up a row, and with
+# that shore open you could walk round under it and slide straight down column 3, which cut the pond puzzle from 7
+# slides to 5 (decision 0045 wants it hard). The rock keeps the old route the only one.
+ROCKS = ((25, 10), (22, 19), (4, 27), (2, 21))
 # The pond puzzle (decision 0037, Adam: bring back the slide puzzle of PR #46; made harder in decision 0045, Adam: "way
 # too easy, you kind of just walk over there"): the present on the ice (PRESENT_SPOTS[1]) sits in the middle of the
 # pond between two boulders, (6, 24) above it and (6, 26) below, so only a slide along row 25 can pass it, and the
@@ -1771,9 +1773,9 @@ def paint_igloo(c):
                 continue
             if d > 0.9:
                 col = OUTL
-            elif d > 0.72 and u > 0.25:
+            elif d > 0.745 and u > 0.25:
                 col = SNOW_S                                # the shady side
-            elif d > 0.72 and u < -0.25 and v < -0.3:
+            elif d > 0.745 and u < -0.25 and v < -0.3:
                 col = SPARK                                 # the sunny side
             else:
                 joint = y % 4 == 3 or (x + (4 if (y // 4) % 2 else 0)) % 8 == 0
@@ -2317,7 +2319,9 @@ def write_layout_header(g, depth, presents_behind, spots):
         "    // facing the hole in the ice right below it.",
         f"    constexpr world_cell world_igloo_fisher_spot = {{ {IGLOO_FISHER_SPOT[0]}, {IGLOO_FISHER_SPOT[1]} }};",
         f"    constexpr world_cell world_igloo_hole = {{ {IGLOO_HOLE[0]}, {IGLOO_HOLE[1]} }};",
-        "    // Billy's fish cooler beside the fisher (a blocked 'B' cell): the cats keep off the cell behind it.",
+        "    // Billy's igloo (x, y, width, height in cells; blocked): the plaque reads from its cells (world_map.cpp).",
+        f"    constexpr int world_igloo_x = {IGLOO[0]}, world_igloo_y = {IGLOO[1]}, world_igloo_w = {IGLOO[2]}, world_igloo_h = {IGLOO[3]};",
+        "    // Billy's fish cooler beside the fisher (a blocked 'B' cell), below the igloo's right end.",
         f"    constexpr world_cell world_igloo_cooler = {{ {IGLOO_BUCKET[0]}, {IGLOO_BUCKET[1]} }};",
         "    // The King of the Pond trophy over the igloo's doorway (the world_trophy sprite, 32x16): its centre.",
         f"    constexpr world_point world_igloo_trophy = {{ {TROPHY[0]}, {TROPHY[1]} }};",
