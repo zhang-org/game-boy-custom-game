@@ -18,6 +18,10 @@ Files (all names start with sled_ because Butano asset names are global):
                       the sled's shadow (while it flies off a ramp), golden gate (every 10th gate).
   sled_ramp.bmp       64x32 sprite: the wide snow ramp (same palette as sled_course).
   sled_banner.bmp     64x32 sprite, 2 frames: the finish banner's left and right halves.
+  sled_path.bmp       64x64 sprite: a snow path down through the forest bank into the side of the hill (decision
+                      0067): where a family member (or Cherry, skiing) comes in or goes out at an opening in the bank
+                      trees. Drawn for the right bank, coming in: flip it for the left bank and (vertically) for the
+                      way out. Unzoomed (the background's scale). Same palette as sled_course.
   sled_wipeout.bmp    64x32 sprite, 3 frames: the left, middle and right of the big red "WIPED OUT" stamp
                       (own palette, so it stays red while the wipeout turns the hill grey).
 
@@ -871,6 +875,38 @@ def frame_banner(half):
     return c
 
 
+BAYER4 = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
+
+
+def frame_path():
+    """64x64: a trodden snow path from the top right (off the screen's edge, through the bank's background pines) down
+    to the bottom left, where it opens onto the side of the hill. Its middle line runs from (56, 0) to (7, 63); the game
+    puts the sprite's middle 8 px below the middle of the path a rider follows (their sled runners / boots)."""
+    import math
+    c = Canvas(64, 64)
+    x0, x1 = 56.0, 7.0
+    k = 1 / math.sqrt(1 + ((x0 - x1) / 63) ** 2)      # across the path, per pixel across the sprite
+    for y in range(64):
+        cx = x0 + (x1 - x0) * y / 63
+        fade = max(0, y - 48)                          # the last rows thin out into the open snow (dithered)
+        for x in range(64):
+            d = abs(x - cx) * k
+            if fade and BAYER4[y % 4][x % 4] < fade:
+                continue
+            if d <= 7:
+                col = SNOW
+                if abs(d - 2.5) < 0.5 and (x + y) % 3 != 0:
+                    col = SNOW_S                       # runner tracks down the middle
+                elif (x * 5 + y * 11) % 37 == 0:
+                    col = WHITE
+                c.set(x, y, col)
+            elif d <= 8.5:
+                c.set(x, y, SNOW_S)
+            elif d <= 9.6 and (x + y) % 2 == 0:
+                c.set(x, y, SNOW_D)                    # a soft edge where the snow banks up
+    return c
+
+
 def stack(frames):
     w, h = frames[0].w, frames[0].h
     s = Canvas(w, h * len(frames))
@@ -908,6 +944,7 @@ def main():
                                 frame_log(1), frame_shadow(), frame_gold_gate()], preview_dir, COURSE_PAL)
     save_sprite("sled_ramp", [frame_ramp()], preview_dir, COURSE_PAL)
     save_sprite("sled_banner", [frame_banner(0), frame_banner(1)], preview_dir, COURSE_PAL)
+    save_sprite("sled_path", [frame_path()], preview_dir, COURSE_PAL)
     save_sprite("sled_wipeout", frames_wipeout(), preview_dir, STAMP_PAL)
 
     bg = hill()

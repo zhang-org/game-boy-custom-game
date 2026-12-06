@@ -24,6 +24,10 @@ Frame order (keep it if you redraw a sheet by hand; the code uses these numbers)
    8 wave_a        skiing straight, waving (the screen-right arm up, its pole held up too)
    9 wave_b        the same, the hand further over (alternate 8 and 9)
   10 stop          snowplough stop: ski tips together, tails apart, upright, poles out (the teacher arriving)
+  11 sit           sitting up in the snow after a wipeout, legs and skis out in front, one hand on the snow, the
+                   screen-RIGHT hand up to be pulled up (flip for a helper on the left; decision 0067)
+  12 reach         snowplough stop, the screen-RIGHT hand held out low to help someone up, the other pole planted
+                   (flip to reach left; decision 0067)
 
 The figure's feet (where the skis are under the boots) are at row 27; the sheet is drawn for the sled game's 80%
 ZOOM like the sled rider (the character's 16x32 art in the middle 16 columns, x 8-23). Skis are red (the same red
@@ -41,7 +45,7 @@ ROOT = os.path.join(os.path.dirname(__file__), "..", "..")
 OUT = os.path.join(ROOT, "graphics", "ski")
 
 FRAMES = ["straight", "straight_b", "turn_left", "turn_right", "jump", "trick", "crash", "sprawl",
-          "wave_a", "wave_b", "stop"]
+          "wave_a", "wave_b", "stop", "sit", "reach"]
 
 SKI_RED = rgb("#d83838")       # = make_characters.PLAYER_HAT: the skis Cherry gives you match the hat she knitted
 SKI_GREEN = rgb("#30b050")     # Cherry's own skis: her scarf's green
@@ -235,6 +239,34 @@ def draw_frame(p, style, extras, kind, skc):
         arms_out(c, p, 0, left=(1, 24), right=(14, 24))
         pole(c, 1, 25, -3, 30)
         pole(c, 14, 25, 18, 30)
+    elif kind == "sit":
+        # sitting in the snow, facing you: the body lower, the legs foreshortened towards you, skis pointing down
+        ski(c, 3, 30, 3, 31, col, tip)
+        ski(c, 10, 30, 10, 31, col, tip)
+        body(c, p, style, extras, 3, mouth=True)
+        c.rect(4, 28, 3, 1, p.pants)                 # thighs towards you
+        c.rect(9, 28, 3, 1, p.pants)
+        c.set(6, 28, p.pants_s)
+        boots(c, p, (3, 10), 29)
+        c.rect(3, 23, 1, 3, p.arm)                   # the left hand down on the snow
+        line(c, 3, 26, 1, 28, p.arm)
+        c.set(0, 29, p.skin)
+        c.rect(12, 23, 1, 2, p.arm_s)                # the right hand up to take theirs
+        line(c, 13, 22, 15, 19, p.arm_s)
+        c.rect(16, 17, 2, 2, p.skin)
+        line(c, -6, 31, -1, 27, OUTLINE)             # a pole lying in the snow
+        for (x, y) in ((-2, 31), (-1, 30), (14, 31), (15, 30), (13, 31)):
+            c.set(x, y, WHITE)                       # snow kicked up
+    elif kind == "reach":
+        ski(c, 1, 26, 5, 31, col, tip)               # the snowplough of "stop"
+        ski(c, 13, 26, 8, 31, col, tip)
+        body(c, p, style, extras, 0, mouth=True)
+        knees(c, p, (L, R), 25, 2)
+        boots(c, p, (L - 1, R + 1), 27)
+        arms_out(c, p, 0, left=(1, 24), right=(13, 23))
+        line(c, 13, 23, 17, 25, p.arm_s)             # the right arm held out low, hand open
+        c.rect(18, 25, 2, 2, p.skin)
+        pole(c, 1, 25, -3, 30)                       # (the right pole hangs from the wrist: not drawn)
     mc.outline(big)
     if kind == "sprawl":
         big = rotate_left(big)

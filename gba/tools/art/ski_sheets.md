@@ -16,7 +16,7 @@ a re-run. Don't hand-edit these BMPs unless you also stop generating that sheet.
 
 Cherry the ski teacher uses `ski_cherry`. Butano items: `bn::sprite_items::ski_<name>` / `ski_<name>_hat`.
 
-Each sheet is 32x32 frames stacked vertically (32 x 352, 11 frames), 4bpp, with its **own 15-colour palette**
+Each sheet is 32x32 frames stacked vertically (32 x 416, 13 frames), 4bpp, with its **own 15-colour palette**
 (one sprite palette per skier on screen: the player + Cherry = 2). The plain and hat sheets do not share a
 palette. Load them like the sled rider: one sprite, `set_tiles(item.tiles_item(), frame)` to animate. A 32x32
 frame is 16 tiles; drawn at the sled game's ZOOM (80%) with the shared affine matrix.
@@ -36,6 +36,8 @@ frame is 16 tiles; drawn at the sled game's ZOOM (80%) with the shared affine ma
 | 8 | wave_a | skiing straight, waving (screen-right arm up) |
 | 9 | wave_b | the hand further out: alternate 8/9 (Cherry's goodbye wave) |
 | 10 | stop | snowplough stop, tips together (Cherry arriving at your wipeout) |
+| 11 | sit | sitting up in the snow after a wipeout, the screen-right hand up to be pulled up (decision 0067; flip it for a helper on the left) |
+| 12 | reach | snowplough stop, the screen-right hand held out low to help someone up (decision 0067; flip to reach left) |
 
 The body is the character's 16x32 art in columns 8-23; the boots/skis are under it at rows 26-31 (the sled
 rider's feet line). Skis and poles reach out to the sides, so the frame is 32 wide.
@@ -52,7 +54,7 @@ rider's feet line). Skis and poles reach out to the sides, so the frame is 32 wi
 ## The long skis (`ski_skis.bmp`)
 
 16x16 frames, 8 of them: straight, turning left, turning right, snowplough, in red (the player's, and Charly's when he
-skis in for Cherry), then the same four in green (Cherry's). At 80% the 32x32 frames above only show the boots' end of
+skis in for Cherry), then the same four in green (Cherry's). (Charly, Billy and Bo ski with Cherry on red skis: decision 0067.) At 80% the 32x32 frames above only show the boots' end of
 the skis, so the game draws this second sprite behind the skier while they're on the snow (straight, turning, waving,
 stopping; not in the air, the crash or the sprawl). Its row 0 lines up with row 28 of the skier's frame, its column 8
 with the skier's middle. Own palette (6 colours), one for everyone.
