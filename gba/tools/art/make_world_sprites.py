@@ -56,7 +56,7 @@ OUT = os.path.join(ROOT, "graphics", "world")
 OUTL = rgb("#283048")
 BODY, BODY_D, BODY_L = rgb("#b88060"), rgb("#8a5a3a"), rgb("#d8a880")   # horse browns, also reindeer + bronze
 MANE, WHITE, BLUE = rgb("#583820"), rgb("#f8f8f8"), rgb("#4070d8")
-GREY, ANTLER = rgb("#7080a0"), rgb("#f0e0a8")                            # silver shade; antlers + pale star
+GREY, ANTLER = rgb("#8a8276"), rgb("#f0e0a8")                            # warm grey (silver shade, Begonia's coat); antlers + pale star
 RED, GREEN, PINK = rgb("#e83838"), rgb("#50a850"), rgb("#f060a0")
 GOLD, GOLD_D = rgb("#f8d030"), rgb("#c88818")
 SNOW_D = rgb("#a0b4dc")
@@ -788,14 +788,16 @@ def markers():
 
 
 # Lillian's cats on the map (living town, decision 0039), our own pixel art: PEPPER, a fat white cat with grey and orange
-# calico patches, and BEGONIA, a slimmer grey tabby (decision 0045: grey with dark stripes, a white muzzle, chest and
-# paws; she was brown before). 16x16, in the shared world palette, feet on row 14 (outline on 15)
+# calico patches, and BEGONIA, a short-haired tortoiseshell tabby (decision 0049, from her photo: tan tabby with
+# dark brown broken stripes and blended caramel patches, sleepy half-lidded green eyes, pink ears, a white chin and
+# white front toes; she sits as a "loaf", paws tucked, head turned right and tipped down). 16x16, in the shared world palette, feet on row 14 (outline on 15)
 # like the presents, so a cat stands on the bottom of its cell. Per cat: 0 sitting (facing you), 1-2 walking (facing
 # right; flip for left), 3 grooming (a paw up to its face), 4 asleep (curled up), 5 sitting with its eyes shut (purring).
-# Letters: b fur, s fur shade, p q patches / stripes, w light (muzzle, chest), e eye, k shut eye, n nose.
+# Letters: b fur, s fur shade, p q patches / stripes, w light (muzzle, chest), e eye, l eyelid, k shut eye, n nose.
 CAT_LEGENDS = {
     "pepper": {"b": WHITE, "s": SNOW_D, "p": GREY, "q": GOLD_D, "w": WHITE, "e": OUTL, "k": OUTL, "n": PINK},
-    "begonia": {"b": GREY, "p": OUTL, "w": WHITE, "e": OUTL, "k": OUTL, "n": PINK},
+    "begonia": {"b": GREY, "s": BODY_D, "p": MANE, "q": BODY, "w": WHITE, "e": OUTL, "l": GREY, "k": OUTL,
+                "n": BODY},
 }
 CAT_ART = {
     "pepper": {
@@ -815,20 +817,12 @@ CAT_ART = {
                  "...bbb.bb.bbbpp."],
     },
     "begonia": {
-        "sit": [".....b...b......", ".....bb.bb......", ".....bpbpb......", ".....bebeb......", ".....wwnww......",
-                "......www.......", ".....bpwpb......", "....bpbwbpb.....", "....pbbwbbp.bp..", "....bpbbbpbpbb..",
-                ".....ww.ww......"],
-        "walk_a": ["..........b.b...", "..........bbbb..", ".p........bpbeb.", ".b.......bbbbwn.", ".p.......bbbww..",
-                   "..pbpbpbpbbw....", "..pbpbpbpbbw....", "..bbbbbbbbbb....", "..b.b....b.b....", ".w...w..w...w..."],
-        "walk_b": ["..........b.b...", "..........bbbb..", "..p.......bpbeb.", ".b........bbbwn.", "..p......bbbww..",
-                   "..pbpbpbpbbw....", "..pbpbpbpbbw....", "..bbbbbbbbbb....", "...bb....bb.....", "...ww....ww....."],
-        "groom": ["..........b.b...", "..........bbbb..", "..........bpbkb.", "...........bbwn.", "..pbpbp...bbww..",
-                  "..pbpbpbbbbww...", "..bpbpbpbbbbw...", "..bbbbbbbbbb....", ".pb.ww...ww....."],
-        "sleep": ["..........b.b...", "....pbpb..bbbb..", "...bpbpbpbbpbbb.", "..pbpbpbbbbkbkb.", "..bbbbbbbbbbbwn.",
-                  "..bbbbbbbbbbww..", "...pbpbpbpbpb..."],
-        "purr": [".....b...b......", ".....bb.bb......", ".....bpbpb......", ".....bkbkb......", ".....wwnww......",
-                 "......www.......", ".....bpwpb......", "....bpbwbpb.....", "....pbbwbbp.bp..", "....bpbbbpbpbb..",
-                 ".....ww.ww......"],
+        "sit": [".........b...b..", "........bnb.bnb.", "...sbbbbpbpbpbs.", "..bpbbpblbbblbb.", ".spbqqpbebbbeb..", ".bpbqqbpbbnbbp..", ".ppbbpbbpbwbp...", ".bbbpbbbbbbbb...", ".ppbpbswwbww...."],
+        "walk_a": [".........b..b...", ".........bnbnb..", ".p......bpbplb..", ".b......bbbbebn.", ".p......pbbbbw..", "..bpbbpbbqqbb...", "..pbqqbpbqbbb...", "..sbbbsbbbbbs...", "..p.s....p.p....", ".s...s..w...w..."],
+        "walk_b": [".........b..b...", ".........bnbnb..", "..p.....bpbplb..", ".b......bbbbebn.", "..p.....pbbbbw..", "..bpbbpbbqqbb...", "..pbqqbpbqbbb...", "..sbbbsbbbbbs...", "...ps....pp.....", "...ss....ww....."],
+        "groom": [".........b..b...", ".........bnbnb..", "........bpbpbb..", "........bbbblbn.", "..bpbb..pbbbbw..", "..pbqqbpbbbbw...", "..bpqbpbqbbbb...", "..sbbbsbbbbbs...", ".pb.ps...pw....."],
+        "sleep": ["..........b..b..", "....bpbb..bnbnb.", "...bpqqbpbbpbpb.", "..pbqqpbbbblblb.", "..bpbbbpbbbbnbb.", "..sbpbbpbbpbwb..", "...pbpbpbpbww..."],
+        "purr": [".........b...b..", "........bnb.bnb.", "...sbbbbpbpbpbs.", "..bpbbpbbbbbbbb.", ".spbqqpblbbblb..", ".bpbqqbpbbnbbp..", ".ppbbpbbpbwbp...", ".bbbpbbbbbbbb...", ".ppbpbswwbww...."],
     },
 }
 CAT_POSES = ("sit", "walk_a", "walk_b", "groom", "sleep", "purr")
