@@ -90,10 +90,13 @@ def colours(entry):
         pal["scarf"], pal["scarf_s"] = p.coat_s, big.shade(coat, 0.55)
     if p.pattern is not None:            # a Christmas jumper: the neckline is the collar (team colour)
         pal["scarf"], pal["scarf_s"] = p.coat_s, big.shade(coat, 0.55)
-    if "santa" in extras:                # Cheng's hat is red
-        pal["extra"] = p.accent
-    if p.frames is not None and frame_role(extras) == "x":   # metal glasses in their own colour (Cherry, Ella)
+    if "santa" in extras:                # Cherry's hat is red (decision 0058; her accent is her green scarf)
+        pal["extra"] = p.hat
+    if p.frames is not None and frame_role(extras) == "x":   # metal glasses in their own colour (Ella)
         pal["extra"] = p.frames
+    if p.frames is not None and "santa" in extras:   # Cherry: the hat takes the extra colour, so her glasses use
+        pal["hair_l"] = p.frames                     # the hair light, which only her hair's shine used (that is
+                                                     # all under the hat now)
     return pal
 
 
@@ -583,21 +586,18 @@ HATS = {
                  "...xxxxxxxxxxxxx",
                  "...hhhhhhh......"],
     },
-    "santa": {   # Cheng: a floppy Santa hat
-        "down": ["............ww..",
-                 "..........xxww..",
-                 "........xxxx....",
-                 ".....xxxxxx.....",
+    "santa": {   # Cherry (decision 0058; it was Cheng's): a floppy Santa hat, sitting high so the brim (row 4)
+                 # stays above her glasses and her hair shows below it
+        "down": ["......xxxxxww...",
+                 ".....xxxxxxww...",
                  "....xxxxxxxx....",
-                 "...wwwwwwwwww...",
-                 "...hHhhhhhhHh..."],
-        "side": ["ww..............",
-                 "wwxx............",
-                 "..xxxx..........",
-                 "...xxxxxx.......",
-                 "...xxxxxxxx.....",
-                 "...wwwwwwwwww...",
-                 "...hhhhhhhhH...."],
+                 "...xxxxxxxxxx...",
+                 "...wwwwwwwwww..."],
+        "side": ["ww....xxxx......",
+                 "wwxxxxxxxxx.....",
+                 "...xxxxxxxxx....",
+                 "...xxxxxxxxxx...",
+                 "...wwwwwwwwww..."],
     },
     "earmuffs": {   # Ella: a band over the head and two fluffy muffs
         "down": ["................",

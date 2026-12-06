@@ -63,6 +63,8 @@ HAIR = {  # (base, shade, light)
 #   "knit_scarf"      Cherry's handmade scarf: chunky, in the accent colour with white knitted stripes, both ends
 #                     hanging down the front (one down the back from behind), with fringe
 #   "runners:#rrggbb" bright running shoes in that colour with white soles (Cheng)
+# Added for round 9 (decision 0058):
+#   "hat:#rrggbb"     the hat in that colour instead of the accent colour (Cherry: a red Santa hat, a green scarf)
 # Extra frames after the 12 everyone has (only for these two; the map uses them, nothing else does):
 #   Cherry: 12-15 knitting (standing, needles and a ball of yarn; KNIT_KINDS)
 #   Cheng:  12-17 jogging (down, up and side, two strides each; RUN_KINDS)
@@ -83,16 +85,19 @@ CHARACTERS = [
     ("Bo",      "light",  "black",     "neat",     "#c05030", "#303038", "#505460", ["windbreaker", "puffer",
                                                                                      "boots:#808898"]),
     # Very dark brown, nearly black hair a little past the shoulders, layered and a bit messy, with wispy see-through
-    # curtain bangs parted in the middle (kept off the face); big, thin, squarish light grey glasses; a black wool coat, her
-    # handmade scarf (bold red with white knitted stripes, the ends hanging down), grey trousers.
-    ("Cherry",  "fair",   "nearblack", "curtain",  "#383848", "#787c88", "#e82838", ["frames:#c8c8d0", "wide_frames",
+    # curtain bangs parted in the middle (kept off the face); big, thin, squarish light grey glasses; a red Santa hat
+    # (she knits them, decision 0058); a black wool coat, her handmade scarf (festive green with white knitted
+    # stripes, the ends hanging down; it was red until decision 0058), grey trousers.
+    ("Cherry",  "fair",   "nearblack", "curtain",  "#383848", "#787c88", "#30b050", ["frames:#c8c8d0", "wide_frames",
                                                                                      "boots:#484850",
-                                                                                     "knit_scarf"]),
+                                                                                     "knit_scarf", "santa",
+                                                                                     "hat:#d83838"]),
     # Very long straight black hair with a middle part, a cream fleece zipped up, taupe trousers.
     ("Lillian", "warm",   "black",     "longpart", "#f0e8d8", "#806860", "#c8b8a0", ["windbreaker"]),
-    # Tall; short black hair with a full fringe under a red Santa hat, a black-and-white Christmas jumper (white
-    # zigzag band and snowflakes on black), light grey joggers, bright orange running shoes with white soles.
-    ("Cheng",   "fair",   "black",     "fringe",   "#303038", "#a8a8b0", "#d83838", ["santa", "sweater:#f8f8f8",
+    # Tall; short black hair with a full fringe (no hat: his Santa hat went to Cherry in decision 0058), a
+    # black-and-white Christmas jumper (white zigzag band and snowflakes on black), light grey joggers, bright orange
+    # running shoes with white soles.
+    ("Cheng",   "fair",   "black",     "fringe",   "#303038", "#a8a8b0", "#d83838", ["sweater:#f8f8f8",
                                                                                      "runners:#f87818"]),
     # Straight black hair worn down past the shoulders (middle part, no fringe), thin rose-gold glasses, a green
     # Christmas jumper with a white zigzag band and snowflakes, taupe riding breeches and tall black riding boots.
@@ -682,6 +687,7 @@ class Pal:
         self.pants, self.pants_s = rgb(pants), shade(pants, 0.7)
         self.boots = rgb("#583828")
         self.accent, self.accent_s = rgb(accent), shade(accent)
+        self.hat, self.hat_s = self.accent, self.accent_s     # a hat is in the accent colour unless "hat:" says
         if self.accent == WHITE:
             self.accent_s = rgb("#c8d0e0")
         self.open_jacket = False
@@ -698,6 +704,8 @@ class Pal:
         if "boots" in opt:
             self.boots = rgb(opt["boots"])
         self.frames = rgb(opt["frames"]) if "frames" in opt else None
+        if "hat" in opt:
+            self.hat, self.hat_s = rgb(opt["hat"]), shade(opt["hat"])
         self.collar = rgb(opt["collar"]) if "collar" in opt else self.coat_s
         self.puffer = "puffer" in extras
         self.tall_boots = "tall_boots" in extras
@@ -1038,7 +1046,7 @@ def outline(c):
 
 def legends(p):
     hair = {"h": p.hair, "H": p.hair_s, "L": p.hair_l, "a": p.accent, "A": p.accent_s, "w": WHITE, "o": OUTLINE}
-    hat = {"a": p.accent, "A": p.accent_s, "w": WHITE, "o": OUTLINE}
+    hat = {"a": p.hat, "A": p.hat_s, "w": WHITE, "o": OUTLINE}
     return hair, hat
 
 
@@ -1299,16 +1307,17 @@ def _frame(p, style, extras, kind):
     return c
 
 
-YARN = rgb("#38b0f8")      # Cherry's new knitting (decision 0045): a bright sky blue, so it stands out from her red scarf,
-#                            black coat and grey trousers (her 15th colour)
+YARN = rgb("#d83838")      # Cherry's knitting: her Santa hat's red (decision 0058: she knits the Santa hats). It was a
+#                            bright sky blue (decision 0045) so it stood out from her red scarf; the scarf is green now,
+#                            so red stands out from it, her black coat and grey trousers, and costs no extra colour.
 
 
 def knitting(c, p, style, extras, f):
     """Cherry knitting on the map (living town, decision 0039; made clearer in decision 0045, Adam: "hard to
     understand"), facing the viewer. Her hands are up in front of her chest, a little apart, each holding a long white
     needle; the two cross in an X over the top of the work, the tips up past each other. Under them hangs the piece she's knitting,
-    in bright blue yarn (not her scarf's red, so it doesn't vanish into the scarf), with rows of stitches. A strand of
-    the blue yarn runs from it down to a big ball of it on the snow by her right foot. Frames 0-3: one needle dips
+    in red yarn (a Santa hat, like the one she wears; decision 0058), with rows of stitches. A strand of
+    the red yarn runs from it down to a big ball of it on the snow by her right foot. Frames 0-3: one needle dips
     and the other rises (a stitch goes from one to the other), the stitches move along, the strand twitches and the
     ball turns."""
     legs_front(c, p, 0, 0)
