@@ -436,10 +436,21 @@ namespace sb
                 break;
 
             case action::CHANGE_CHARACTER:
+            {
+                int before = player_character();
                 SB_SCENE_BEGIN("charselect");
                 character_select_scene(true);
                 SB_SCENE_END();
+
+                // A new character starts at the map's starting spot, as a new player would (Adam's request).
+                if(player_character() != before)
+                {
+                    g_cell_x = -1;
+                    g_cell_y = -1;
+                    g_dir = DIR_DOWN;
+                }
                 break;
+            }
 
             case action::ORNAMENTS:
                 SB_SCENE_BEGIN("ornaments");
@@ -476,9 +487,20 @@ namespace sb
                     break;      // a scenario picked in the title's dev menu: the map takes it
                 }
 #endif
-                SB_SCENE_BEGIN("charselect");
-                character_select_scene(false);
-                SB_SCENE_END();
+                {
+                    int before = player_character();
+                    SB_SCENE_BEGIN("charselect");
+                    character_select_scene(false);
+                    SB_SCENE_END();
+
+                    // A new character starts at the map's starting spot (as after CHANGE_CHARACTER).
+                    if(player_character() != before)
+                    {
+                        g_cell_x = -1;
+                        g_cell_y = -1;
+                        g_dir = DIR_DOWN;
+                    }
+                }
                 break;
 
 #ifdef SB_DEV
