@@ -49,7 +49,7 @@ Adam, after playtesting the round 9 build: reeling with A should go at the speed
 - **Bots:** they reel with A only and plan with the new speed. The average and strong bots (the ones that wait) also let go of A to steer first for a fish worth waiting for that they couldn't reach while reeling (up to 80 px to the side, `BOT_PAUSE_REACH`; the same 4 s patience). The weak bot still holds A all the time and doesn't plan. The dodging bots hold A to get out of the shark's row.
 - **Text:** the Reel how-to page is `Hold A Reel` / `let go: stop` / `<> Steer` (the `^ Fast` row is gone); its animation reels with A, steers with only the D-pad, stops, then reels with A again ("Hold A: reel", "> steer", "Let go: stop", "Hold A: reel"). The Shark page is `Hold A Reel up` / `out of its way`, and its animation lights A, not the D-pad. The first cast's hint is "Hold A: reel    <>: steer" (was "^: fast"). DEVELOPMENT_NOTES says the bots reel with A only.
 
-### Goals: 125 / 300 / 450 (was 200 / 400 / 600)
+### Goals: kept at 200 / 400 / 600 (a 125 / 300 / 450 proposal was dropped)
 
 With one fast reel, runs are about half as long (a median of 35-45 s, was 80-90 s) and a player who just holds A goes past most fish. `FISHING_AUTOPILOT` bots (`SB_TEST_GAME=4`), one 600 000-frame run each. Share of games reaching each score:
 
@@ -60,6 +60,8 @@ With one fast reel, runs are about half as long (a median of 35-45 s, was 80-90 
 | strong (waits for every fish, dodges) | 234 | 565 | 100 / 93 / 41 % | **100 / 99 / 84 %** | 100 / 98 / 68 % | 589 / 1 |
 
 Gold at 600 would have dropped from about half to a sixth of the average bot's games, and the weak bot's Bronze from 41 % to 13 %. The new goals give each bot about the share it had in round 9 (the strong bot finds Gold a little easier). Gold still gives the King bait. The goals are in `sb_progress.cpp` (its self-test checks 124 / 125 / 300 / 449 / 450) and the README; the level menu, how-to card and results read them from there. Records keep their scores; an ornament already earned stays.
+
+**Adam's call (2026-12-06): keep 200 / 400 / 600.** The bots hold A and rush past fish, but a real player can tap A to creep up and pick fish off, so the faster reel doesn't make the goals harder for people. The goals, self-test (199 / 200 / 400 / 599 / 600) and README are back to 200 / 400 / 600. The shark timing and the bots' steering from this section stay.
 
 ## v0.6.1 fixes: the seabed and the scuba divers
 

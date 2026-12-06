@@ -8,8 +8,8 @@
 // decision 0029: its slot 32 is retired.)
 //   * Cast: a power meter swings; A casts. The bait flies out over the hole, splashes in and sinks: the more power,
 //     the deeper. The gold PERFECT zone near the top (10 % of the bar) sends it all the way to the bottom.
-//   * Reel up: once the bait has sunk, the hook stays still. Hold A to reel up slowly, hold Up to reel fast;
-//     Left/Right steer. Any fish the hook comes close to is hooked.
+//   * Reel up: once the bait has sunk, the hook stays still. Hold A to reel up (tap it to creep up a bit at a
+//     time); Left/Right steer. Up does nothing (v0.6.1, decision 0061). Any fish the hook comes close to is hooked.
 //   * A fixed set of fish per cast: when a cast starts, the water is filled once with a fair, balanced mix
 //     (CAST_MIX), and nothing comes back. Waiting gains nothing; a deeper cast passes more fish. Bigger,
 //     brighter, sparklier fish are worth more. Round 7 adds the Ice Smelt (5), the Candy Char (30) and, on one

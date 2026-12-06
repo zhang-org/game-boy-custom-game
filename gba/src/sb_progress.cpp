@@ -106,8 +106,9 @@ namespace sb::progress
             // cast, deeper casts, decision 0029): FISHING_AUTOPILOT bots (2 x 150 000 frames each) reach them in
             // 58 / 3-6 / 0 % (weak, which never waits for a fish), 100 / 93-96 / 20-26 % (average) and
             // 100 / 94-100 / 39-50 % (strong) of runs (PR #97). Gold gives the King bait on the map.
-            { goal_kind::SCORE, { 125, 300, 450 }, { "Score 125", "Score 300", "Score 450" } },
-            // (v0.6.1, decision 0061: A reels at Up's old speed and Up is gone, so runs are shorter; was 200/400/600.)
+            { goal_kind::SCORE, { 200, 400, 600 }, { "Score 200", "Score 400", "Score 600" } },
+            // (v0.6.1, decision 0061: A reels at Up's old speed and Up is gone. Adam kept 200/400/600: tapping A
+            // reels as slowly as you like, so the faster reel doesn't make the goals harder for a real player.)
             // GAME_HORSE: knocks in a finished round (decision 0025): a pole down, and since decision 0032 also a
             // missed ring or a garland not ducked under. HORSE_AUTOPILOT bots with the rings and garlands (~120
             // rounds per level) reach Easy 2 or fewer in 85 % (weak) / 100 % (average) of rounds, Medium 1 or fewer
@@ -734,10 +735,10 @@ namespace sb::progress
         // Fishing: score at any level, like Jingle Flap
         check(goal_by_score(GAME_FISHING) && goal_by_score(GAME_FLAPPY) && goal_by_score(GAME_CLIMB) &&
               ! goal_by_score(GAME_HORSE) && ! goal_by_score(GAME_COUNT), "goal_by_score: flappy, climb and fishing only");
-        check(tier_for_result(GAME_FISHING, 0, 124) == 0 && tier_for_result(GAME_FISHING, 0, 125) == TIER_BRONZE &&
-              tier_for_result(GAME_FISHING, 0, 300) == TIER_SILVER && tier_for_result(GAME_FISHING, 0, 449) == TIER_SILVER &&
-              tier_for_result(GAME_FISHING, 0, 450) == TIER_GOLD &&
-              tier_for_result(GAME_FISHING, 2, 125) == TIER_BRONZE, "tier_for_result: fishing 124/125/300/449/450, any level");
+        check(tier_for_result(GAME_FISHING, 0, 199) == 0 && tier_for_result(GAME_FISHING, 0, 200) == TIER_BRONZE &&
+              tier_for_result(GAME_FISHING, 0, 400) == TIER_SILVER && tier_for_result(GAME_FISHING, 0, 599) == TIER_SILVER &&
+              tier_for_result(GAME_FISHING, 0, 600) == TIER_GOLD &&
+              tier_for_result(GAME_FISHING, 2, 200) == TIER_BRONZE, "tier_for_result: fishing 199/200/400/599/600, any level");
 
         // Fishing / Star Climb / Snowball
         check(report_result(GAME_FISHING, 2, 1000) == TIER_GOLD, "fishing 1000 -> gold");
