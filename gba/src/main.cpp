@@ -57,7 +57,12 @@ int main()
 
     // Test builds only: pre-fill the ornament progress (make USERFLAGS="-DSB_TEST_ORNAMENTS=3333333
     // -DSB_TEST_AWARDED=1200000 -DSB_TEST_PRESENTS=10"). The tiers are set exactly at every boot.
-    // SB_PROGRESS_SELFTEST runs the progress self-test first (needs a new save).
+    // SB_PROGRESS_SELFTEST runs the progress self-test first (needs a new save). SB_SAVE_SELFTEST (dev ROM) runs the
+    // save converter self-test before it, and leaves a new save.
+#if defined(SB_DEV) && defined(SB_SAVE_SELFTEST)
+    sb::save_selftest();
+    sb::set_player_character(sb::last_character());
+#endif
 #ifdef SB_PROGRESS_SELFTEST
     sb::progress::selftest();
 #endif

@@ -19,8 +19,9 @@ namespace sb
 
     // Extra records, for games that keep more than one (e.g. one per difficulty or mode). Which game uses
     // which slot is listed in docs/decisions/0017-record-slots.md: use the names in sb::record_slot below,
-    // never bare numbers. Higher = better, 0 = no record.
-    constexpr int extra_record_count = 40;
+    // never bare numbers. Higher = better, 0 = no record. 50 since save version 8 (decision 0066: 40 before; 50 is
+    // the most that keeps save_data under 1024 bytes).
+    constexpr int extra_record_count = 50;
 
     namespace record_slot
     {
@@ -74,9 +75,10 @@ namespace sb
         constexpr int SKIS = 39;                // 39    the skis Cherry gives you after the Sled Dash Gold: unlocked (bit 0,
         //                                               Endless shows), Cherry's walk-up done (bit 1). A bit field: use
         //                                               sb::progress (skis_unlocked() ...), decision 0065
-        constexpr int FIRST_FREE = 40;          // 40    none left: every slot 0-39 is used or retired. A new one needs
-        //                                               a bigger extra_record_count, which is a new save version
-        //                                               (every old save starts fresh): decide that in a decision file
+        constexpr int FIRST_FREE = 40;          // 40-49 free (save version 8, decision 0066): claim the lowest in a
+        //                                               decision file. An old save reads them as empty (0). More slots
+        //                                               than 50 need a new save version AND a converter step in
+        //                                               sb_save.cpp (decision 0066), and save_data must stay under 1024 bytes
     }
 
     static_assert(record_slot::FIRST_FREE <= extra_record_count);
@@ -193,7 +195,8 @@ namespace sb
     void save_write();
 
     // The old Sled Dash ghost area of the cartridge SRAM (docs/decisions/0007-dev-sram-area.md). Unused since
-    // stage 3 (no ghost, decision 0023); save_reset_story() leaves it alone (an older save version still erases it).
+    // stage 3 (no ghost, decision 0023); save_reset_story() and a save conversion (decision 0066) leave it alone (a
+    // save version too old to convert, from before v0.1, still erases it).
     constexpr int sram_sled_ghosts_offset = 4096;
     constexpr int sram_sled_ghosts_size = 18688 - 4096;
 }
@@ -218,6 +221,13 @@ namespace sb
 
     // Erases the main save area and reloads it: a brand new save (defaults, written back to SRAM).
     void dev_new_save();
+
+#ifdef SB_SAVE_SELFTEST
+    // make DEV=1 USERFLAGS="-DSB_SAVE_SELFTEST" (main.cpp runs it at boot): builds older save images in SRAM and
+    // checks the converter (decision 0066), the fallback to the other copy, a fresh cartridge and a too-old save.
+    // Logs SAVE PASS / SAVE FAIL lines. Overwrites the save (ends with a new one): use a scratch .sav.
+    void save_selftest();
+#endif
 }
 #endif
 
