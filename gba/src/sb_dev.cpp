@@ -293,6 +293,7 @@ namespace sb::dev
             { "kingfresh", "King just caught" },
             { "kinghunt", "Hunting the King" },
             { "doors", "Family doors" },
+            { "skis", "Cherry's skis" },
         };
 
         scenario g_pending = scenario::NONE;
@@ -616,7 +617,7 @@ namespace sb::dev
         void progress_page()
         {
             // Rows: 7 games x (earned, handed over), 10 presents, 4 snowmen, intro, ending, King bait, King caught,
-            // Ma Long's wins, character.
+            // Ma Long's wins, the skis, character.
             constexpr int TIER_ROWS = GAME_COUNT * 2;
             constexpr int PRESENT_ROW = TIER_ROWS;
             constexpr int SNOWMAN_ROW = PRESENT_ROW + progress::PRESENT_COUNT;
@@ -625,7 +626,8 @@ namespace sb::dev
             constexpr int KING_BAIT_ROW = ENDING_ROW + 1;       // King of the Pond (decision 0018, slot 33)
             constexpr int KING_CAUGHT_ROW = KING_BAIT_ROW + 1;
             constexpr int MALONG_ROW = KING_CAUGHT_ROW + 1;     // Ma Long (decision 0040, slot 35)
-            constexpr int CHARACTER_ROW = MALONG_ROW + 1;
+            constexpr int SKIS_ROW = MALONG_ROW + 1;            // the skis (decision 0065, slot 39)
+            constexpr int CHARACTER_ROW = SKIS_ROW + 1;
             constexpr int COUNT = CHARACTER_ROW + 1;
 
             auto row = [](int i, name_text& name, value_text& value) {
@@ -682,6 +684,11 @@ namespace sb::dev
                 {
                     name = "Ma Long beaten";
                     value = to_text(progress::malong_wins());
+                }
+                else if(i == SKIS_ROW)
+                {
+                    name = "Skis (Endless)";
+                    value = progress::skis_unlocked() ? "Yes" : "No";
                 }
                 else
                 {
@@ -780,6 +787,11 @@ namespace sb::dev
                     // Wins 0..3 (> 0 = beaten: the golden paddle); Left from 0 wraps to 3.
                     progress::dev_set_malong_wins(step(progress::malong_wins() < 3 ? progress::malong_wins() : 3, 4, k));
                     SB_EV("dev progress malong_wins ", progress::malong_wins());
+                }
+                else if(i == SKIS_ROW)
+                {
+                    progress::dev_set_skis(! progress::skis_unlocked());
+                    SB_EV("dev progress skis ", int(progress::skis_unlocked()));
                 }
                 else
                 {
@@ -1259,6 +1271,9 @@ namespace sb::dev
         case scenario::MEDIUM_OPENED:
             return g_medium_game;
 
+        case scenario::SKIS:            // (back from Sled Dash with its Gold: on its doormat)
+            return GAME_SLED;
+
         case scenario::KING_BAIT:       // (back from Ice Fishing: on its doormat)
         case scenario::AS_BILLY:
         case scenario::KING_FRESH:
@@ -1308,6 +1323,7 @@ namespace sb::dev
             case scenario::LAST_GOLD:
                 set_state("3333333", "3333332", 0, true, false);
                 progress::dev_set_king_bait(true);      // (Billy gave it with the fishing Gold: he doesn't walk up)
+                progress::dev_set_skis(true);           // (and Cherry the skis with the Sled Gold, decision 0065)
                 break;
 
             case scenario::ICE:
@@ -1326,11 +1342,13 @@ namespace sb::dev
             case scenario::POST_ENDING:
                 set_state("3333333", "3333333", 0, true, true);
                 progress::dev_set_king_bait(true);      // (as in lastgold)
+                progress::dev_set_skis(true);
                 break;
 
             case scenario::POST_ENDING_GOLD:
                 set_state("3333333", "3333333", ALL_PRESENTS, true, true);
                 progress::dev_set_king_bait(true);
+                progress::dev_set_skis(true);
                 break;
 
             case scenario::AS_ADAM:
@@ -1402,6 +1420,12 @@ namespace sb::dev
                 }
 
                 set_player_character(scenario_player(s, player_character()));
+                break;
+
+            case scenario::SKIS:
+                // Sled Dash Gold just earned (Hard cleared), Silver handed over before: the guides hand it over at
+                // the doormat, then Cherry walks up with the skis (decision 0065; dev_clear() cleared slot 39).
+                set_state(digits(GAME_SLED, '3').text, digits(GAME_SLED, '2').text, 0, true, false);
                 break;
 
             default:

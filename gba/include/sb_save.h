@@ -19,8 +19,9 @@ namespace sb
 
     // Extra records, for games that keep more than one (e.g. one per difficulty or mode). Which game uses
     // which slot is listed in docs/decisions/0017-record-slots.md: use the names in sb::record_slot below,
-    // never bare numbers. Higher = better, 0 = no record.
-    constexpr int extra_record_count = 40;
+    // never bare numbers. Higher = better, 0 = no record. 50 since save version 8 (decision 0066: 40 before; 50 is
+    // the most that keeps save_data under 1024 bytes).
+    constexpr int extra_record_count = 50;
 
     namespace record_slot
     {
@@ -71,10 +72,16 @@ namespace sb
         constexpr int SANTA_HAT = 37;           // 37    the Santa hat Cherry knits for the player, per character:
         //                                               character c given (bit 2c), worn (bit 2c+1). A bit field: use
         //                                               sb::progress (santa_hat_given() ...), decision 0058
-        constexpr int FIRST_FREE = 39;          // 39    free (37 Santa hat, 38 HORSE_ENDLESS): claim it in a new decision file
+        constexpr int SKIS = 39;                // 39    the skis Cherry gives you after the Sled Dash Gold: unlocked (bit 0,
+        //                                               Endless shows), Cherry's walk-up done (bit 1). A bit field: use
+        //                                               sb::progress (skis_unlocked() ...), decision 0065
+        constexpr int FIRST_FREE = 40;          // 40-49 free (save version 8, decision 0066): claim the lowest in a
+        //                                               decision file. An old save reads them as empty (0). More slots
+        //                                               than 50 need a new save version AND a converter step in
+        //                                               sb_save.cpp (decision 0066), and save_data must stay under 1024 bytes
     }
 
-    static_assert(record_slot::FIRST_FREE < extra_record_count);
+    static_assert(record_slot::FIRST_FREE <= extra_record_count);
     int extra_score(int slot);
     const char* extra_name(int slot);
     bool submit_extra(int slot, int score, int character);
@@ -131,17 +138,14 @@ namespace sb
     // save write it clears these extra record slots: PROGRESS_EARNED and PROGRESS_STATE (every ornament earned and
     // handed over, the intro and ending flags, presents 1-5 and the snowman outfits), HOWTO_FLAGS (each game's
     // first-time controls pages show again), FISHING_KING (King of the Pond bait, catches, trophy), PRESENTS_MORE
-    // (presents 6-10), PINGPONG_MALONG (Ma Long announced / beaten / wins, the golden paddle), AIDEN_SNOWMAN, and
-    // story_extra_slot (slot 37, the Santa hat: decision 0058's SANTA_HAT, the whole slot whatever its bits mean).
+    // (presents 6-10), PINGPONG_MALONG (Ma Long announced / beaten / wins, the golden paddle), AIDEN_SNOWMAN,
+    // SANTA_HAT (every character's Santa hat: decision 0058) and SKIS (the skis and Cherry's walk-up: decision 0065).
     // It keeps the best scores, every record slot, the win tallies, the play counters, music on/off, the last
     // character and the Sled Dash ghost area. Earned tiers are only ever set by report_result() (never worked out
     // from the kept records), so after a reset every ornament has to be won again by playing.
     // The caller forgets the map's own memory and goes back to the title (world_map.cpp run_exit_action()).
+    // Story slots claimed later must be added to its list (sb_save.cpp) and to the self-test's "reset:" checks.
     void save_reset_story();
-
-    // A story slot claimed after slot 36 (the Santa hat, record_slot::SANTA_HAT in decision 0058) that
-    // save_reset_story() clears too. Story slots claimed later must be added to save_reset_story().
-    constexpr int story_extra_slot = 37;
 
     // The best record of a game as text for the map, intro and high score screens, e.g. "1234 by Adam"
     // (Ping Pong: "Hard 12 wins by Adam"). Empty if nobody has a record yet. `compact` drops the "by" and
@@ -191,7 +195,8 @@ namespace sb
     void save_write();
 
     // The old Sled Dash ghost area of the cartridge SRAM (docs/decisions/0007-dev-sram-area.md). Unused since
-    // stage 3 (no ghost, decision 0023); save_reset_story() leaves it alone (an older save version still erases it).
+    // stage 3 (no ghost, decision 0023); save_reset_story() and a save conversion (decision 0066) leave it alone (a
+    // save version too old to convert, from before v0.1, still erases it).
     constexpr int sram_sled_ghosts_offset = 4096;
     constexpr int sram_sled_ghosts_size = 18688 - 4096;
 }
@@ -216,6 +221,13 @@ namespace sb
 
     // Erases the main save area and reloads it: a brand new save (defaults, written back to SRAM).
     void dev_new_save();
+
+#ifdef SB_SAVE_SELFTEST
+    // make DEV=1 USERFLAGS="-DSB_SAVE_SELFTEST" (main.cpp runs it at boot): builds older save images in SRAM and
+    // checks the converter (decision 0066), the fallback to the other copy, a fresh cartridge and a too-old save.
+    // Logs SAVE PASS / SAVE FAIL lines. Overwrites the save (ends with a new one): use a scratch .sav.
+    void save_selftest();
+#endif
 }
 #endif
 

@@ -15,21 +15,26 @@ namespace sb
 {
     namespace
     {
-        // The last letter is the save version ('7': 40 extra records, docs/decisions/0017-record-slots.md, plus
-        // the win tallies, docs/decisions/0013-win-tallies.md).
-        // An older save is not converted: it starts fresh, and its Sled Dash ghosts are erased with it (decided
-        // 2026-12-04, before anyone had the gift). Bump the letter whenever save_data's layout changes.
-        constexpr char save_tag[8] = { 'S', 'N', 'O', 'W', 'B', 'R', 'Y', '7' };
+        // ---- Save versions (docs/decisions/0066-save-converter.md) ----
+        // The tag's last letter is the save version. '8': 50 extra records (docs/decisions/0017-record-slots.md and
+        // 0066), plus the win tallies (docs/decisions/0013-win-tallies.md). Bump it whenever save_data's layout
+        // changes, and ALWAYS add a converter step with it (see "Converter steps" below): the family's saves must
+        // never start fresh. Versions older than oldest_convertible_version were never released: they start fresh,
+        // and their Sled Dash ghosts are erased with them (decided 2026-12-04).
+        constexpr char save_version = '8';
+        constexpr char oldest_convertible_version = '7';
+        constexpr char save_tag[8] = { 'S', 'N', 'O', 'W', 'B', 'R', 'Y', save_version };
         constexpr int slot_offsets[2] = { 0, 1024 };
         constexpr int main_save_area_size = 2048;   // both copies (docs/decisions/0007-dev-sram-area.md)
         constexpr int max_games = 8;
 
 #ifdef SB_DEV
         // Dev ROM save check (save_write()): true until the first write after save_init() fell back to defaults
-        // (a new save, or an older version that started fresh). That write's other copy is empty (or an older
-        // version), so only the copy just written is checked. Set again by every save_init() that starts a new save
-        // (also Presets > New save).
+        // (a new save, or an older version that started fresh) or converted an older version. That write's other
+        // copy is empty (or an older version), so only the copy just written is checked. Set again by every
+        // save_init() that starts a new save (also Presets > New save) or converts one.
         bool g_dev_first_write = true;
+        int g_dev_conversions = 0;      // how many times save_init() converted an older save (the self-test checks it)
 #endif
 
         struct high_score
@@ -39,6 +44,8 @@ namespace sb
             char name[8];
         };
 
+        // The current layout (version 8). Only ever ADD to it in a new version, keeping the fields before in the
+        // same order, so a converter step stays a field-by-field copy.
         struct save_data
         {
             char tag[8];
@@ -51,15 +58,38 @@ namespace sb
             unsigned checksum;
         };
 
+        // Version 7 (v0.1 to v0.6.1, and the skiing PR): FROZEN. It is what old cartridges hold, so it must never
+        // change, even when save_data does. Only the v7 -> v8 converter step reads it.
+        constexpr int v7_extra_record_count = 40;
+
+        struct save_data_v7
+        {
+            char tag[8];
+            int sequence;
+            high_score best[max_games];
+            int music_on;
+            int last_character;
+            high_score extra[v7_extra_record_count];
+            unsigned char wins[2][3][10];
+            unsigned checksum;
+        };
+
         static_assert(GAME_COUNT <= max_games);
         static_assert(win_tally_people == character_count, "a win tally counts every character");
         static_assert(sizeof(save_data) < 1024, "save_data must stay under 1024 bytes (two copies in 0-2047)");
         static_assert(sizeof(save_data) <= slot_offsets[1], "the first copy would overlap the second");
+        static_assert(slot_offsets[1] + int(sizeof(save_data)) <= main_save_area_size,
+                      "the second copy would spill out of the main save area");
+        static_assert(main_save_area_size <= sram_sled_ghosts_offset, "the main save would overwrite the ghost area");
+        static_assert(sizeof(save_data_v7) == 852, "the v7 layout is frozen: it is what old cartridges hold");
+        static_assert(extra_record_count >= v7_extra_record_count, "v8 only adds record slots");
+        static_assert(sizeof(save_data_v7::wins) == sizeof(save_data::wins), "v8 keeps v7's win tallies as they are");
 
         // In EWRAM, like the copy save_init() reads: the save is about 1 KB, and IWRAM is the stack's
         // (DEVELOPMENT_NOTES section 10: a game hangs on its first screen when the stack runs out).
         BN_DATA_EWRAM_BSS save_data g_data;
         BN_DATA_EWRAM_BSS save_data g_scratch;     // save_init() and the dev ROM's read-back in save_write()
+        BN_DATA_EWRAM_BSS save_data_v7 g_old_v7;   // the v7 copy being converted (save_init())
 
         unsigned checksum_of(const void* data, int size)
         {
@@ -88,14 +118,16 @@ namespace sb
             return true;
         }
 
-        bool valid(const save_data& data)
+        // Tag (with the version letter), checksum and a few fields, for any layout version (save_data, save_data_v7).
+        template<typename Data>
+        bool valid_as(const Data& data, char version)
         {
-            if(! snowberry_tag(data.tag) || data.tag[7] != save_tag[7])
+            if(! snowberry_tag(data.tag) || data.tag[7] != version)
             {
                 return false;
             }
 
-            if(data.checksum != checksum_of(&data, int(sizeof(save_data) - sizeof(unsigned))))
+            if(data.checksum != checksum_of(&data, int(sizeof(Data) - sizeof(unsigned))))
             {
                 return false;
             }
@@ -109,6 +141,11 @@ namespace sb
             }
 
             return data.last_character >= 0 && data.last_character < character_count;
+        }
+
+        bool valid(const save_data& data)
+        {
+            return valid_as(data, save_version);
         }
 
         void clear_entry(high_score& entry)
@@ -146,6 +183,192 @@ namespace sb
             g_data.sequence = 0;
         }
 
+        // ---- Converter steps (docs/decisions/0066-save-converter.md) ----
+        // One function per version step, "convert vN -> vN+1", each a field-by-field copy into the next layout with
+        // the new fields set to what a fresh save holds. The sequence number is kept: save_init() then writes the
+        // result once, to the copy the normal write logic picks (sequence + 1, so the OTHER copy), and the old copy
+        // survives until the second write. A power cut in the middle leaves the old copy loadable, and the next boot
+        // converts it again.
+        //
+        // To add version 9 later: freeze today's save_data as save_data_v8 (like save_data_v7), add
+        // convert_v8_to_v9(), make load_older_save() also accept a v8 copy and chain the steps (v7 -> v8 -> v9),
+        // and add the step to the self-test (save_selftest()).
+
+        // v7 -> v8: extra_record_count 40 -> 50. Records 0-39 and everything else are copied as they are; the new
+        // slots 40-49 start empty, like a fresh save's.
+        void convert_v7_to_v8(const save_data_v7& old, save_data& out)
+        {
+            out = save_data();
+
+            for(int i = 0; i < 8; ++i)
+            {
+                out.tag[i] = save_tag[i];
+            }
+
+            out.sequence = old.sequence;
+
+            for(int game = 0; game < max_games; ++game)
+            {
+                out.best[game] = old.best[game];
+            }
+
+            out.music_on = old.music_on;
+            out.last_character = old.last_character;
+
+            for(int slot = 0; slot < extra_record_count; ++slot)
+            {
+                if(slot < v7_extra_record_count)
+                {
+                    out.extra[slot] = old.extra[slot];
+                }
+                else
+                {
+                    clear_entry(out.extra[slot]);
+                }
+            }
+
+            for(int tally = 0; tally < win_tally_count; ++tally)
+            {
+                for(int level = 0; level < win_tally_levels; ++level)
+                {
+                    for(int person = 0; person < win_tally_people; ++person)
+                    {
+                        out.wins[tally][level][person] = old.wins[tally][level][person];
+                    }
+                }
+            }
+
+            out.checksum = 0;       // save_write() works it out
+        }
+
+#ifdef SB_DEV
+        // Dev ROM: checks that a conversion kept everything.
+        bool same_entry(const high_score& a, const high_score& b)
+        {
+            const unsigned char* x = reinterpret_cast<const unsigned char*>(&a);
+            const unsigned char* y = reinterpret_cast<const unsigned char*>(&b);
+
+            for(int i = 0; i < int(sizeof(high_score)); ++i)
+            {
+                if(x[i] != y[i])
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        bool empty_entry(const high_score& entry)
+        {
+            high_score empty;
+            clear_entry(empty);
+            return same_entry(entry, empty);
+        }
+
+        // True if `now` holds every field of the v7 save `old` (records 0-39, best scores, settings, last character,
+        // win tallies) and empty slots 40-49. Logs the first difference (dev ROM). Used after a conversion and by the
+        // self-test.
+        bool same_as_v7(const save_data& now, const save_data_v7& old)
+        {
+            const char* what = nullptr;
+            int at = -1;
+
+            for(int game = 0; game < max_games && ! what; ++game)
+            {
+                if(! same_entry(now.best[game], old.best[game]))
+                {
+                    what = "best";
+                    at = game;
+                }
+            }
+
+            for(int slot = 0; slot < extra_record_count && ! what; ++slot)
+            {
+                bool ok = slot < v7_extra_record_count ? same_entry(now.extra[slot], old.extra[slot]) :
+                                                         empty_entry(now.extra[slot]);
+
+                if(! ok)
+                {
+                    what = "extra";
+                    at = slot;
+                }
+            }
+
+            const unsigned char* a = &now.wins[0][0][0];
+            const unsigned char* b = &old.wins[0][0][0];
+
+            for(int i = 0; i < int(sizeof(old.wins)) && ! what; ++i)
+            {
+                if(a[i] != b[i])
+                {
+                    what = "wins";
+                    at = i;
+                }
+            }
+
+            if(! what && now.music_on != old.music_on)
+            {
+                what = "music_on";
+            }
+
+            if(! what && now.last_character != old.last_character)
+            {
+                what = "last_character";
+            }
+
+            if(what)
+            {
+                BN_LOG("CHECK FAIL save convert ", what, " ", at, " differs from the v7 save");
+            }
+
+            return ! what;
+        }
+#endif
+
+        // An older save that a converter step can bring up to date? Loads the newest valid such copy into g_data
+        // (converted) and returns true. Doesn't write anything: save_init() does.
+        bool load_older_save()
+        {
+            int newest = -1;
+            int newest_sequence = 0;
+
+            for(int copy = 0; copy < 2; ++copy)
+            {
+                bn::sram::read_offset(g_old_v7, slot_offsets[copy]);
+
+                if(valid_as(g_old_v7, '7') && (newest < 0 || g_old_v7.sequence > newest_sequence))
+                {
+                    newest = copy;
+                    newest_sequence = g_old_v7.sequence;
+                }
+            }
+
+            if(newest < 0)
+            {
+                return false;
+            }
+
+            bn::sram::read_offset(g_old_v7, slot_offsets[newest]);
+            convert_v7_to_v8(g_old_v7, g_data);
+
+            // save_write() writes sequence + 1 to slot (sequence + 1) & 1. The game always wrote sequence S to slot
+            // S & 1, so that is the other slot; if a copy ever sits in the "wrong" slot, step the sequence once more so
+            // the converted copy still never overwrites the copy it came from.
+            if((g_data.sequence & 1) != newest)
+            {
+                ++g_data.sequence;
+            }
+
+#ifdef SB_DEV
+            ++g_dev_conversions;
+            bool same = same_as_v7(g_data, g_old_v7);
+            SB_EV("save converted 7 -> 8 from slot", newest, " sequence ", newest_sequence,
+                  same ? " every field kept" : " FIELDS DIFFER");
+#endif
+            return true;
+        }
+
         bool submit(high_score& entry, int score, int character)
         {
             if(score <= entry.score)
@@ -179,14 +402,15 @@ namespace sb
         // One copy at a time through g_scratch (no 2 KB of copies on the stack): the valid copy with the higher
         // sequence wins.
         bool valid_copy[2] = { false, false };
-        bool older_version = false;
+        bool unconvertible_version = false;
         int loaded = -1;
 
         for(int copy = 0; copy < 2; ++copy)
         {
             bn::sram::read_offset(g_scratch, slot_offsets[copy]);
             valid_copy[copy] = valid(g_scratch);
-            older_version = older_version || (snowberry_tag(g_scratch.tag) && g_scratch.tag[7] < save_tag[7]);
+            unconvertible_version = unconvertible_version ||
+                    (snowberry_tag(g_scratch.tag) && g_scratch.tag[7] < oldest_convertible_version);
 
             if(valid_copy[copy] && (loaded < 0 || g_scratch.sequence > g_data.sequence))
             {
@@ -202,19 +426,37 @@ namespace sb
 
             if(! valid_copy[other])
             {
-                BN_LOG("CHECK WARN save slot", other, " invalid, using slot", loaded);
+                // Right after a conversion the other copy is still the old version until the second write: fine.
+                bn::sram::read_offset(g_old_v7, slot_offsets[other]);
+
+                if(valid_as(g_old_v7, '7'))
+                {
+                    SB_EV("save slot", other, " still version 7 (converted copy in slot", loaded, ")");
+                }
+                else
+                {
+                    BN_LOG("CHECK WARN save slot", other, " invalid, using slot", loaded);
+                }
             }
 #endif
             return;
         }
 
 #ifdef SB_DEV
-        g_dev_first_write = true;       // a new save: the next write has no other copy to check
+        g_dev_first_write = true;       // a new or converted save: the next write has no other copy to check
 #endif
 
-        // An older version of the save (an earlier build of the game)? It isn't converted: it starts fresh, and so
-        // do its Sled Dash ghosts. (A fresh cartridge reads all 0xFF and keeps its ghost area as it is: empty.)
-        if(older_version)
+        // An older version that a converter step brings up to date (decision 0066): everything is kept, Sled Dash
+        // ghosts included. Written once, so the old copy stays until the next write (a power cut can't lose both).
+        if(load_older_save())
+        {
+            save_write();
+            return;
+        }
+
+        // A version too old to convert (never released)? It starts fresh, and so do its Sled Dash ghosts. (A fresh
+        // cartridge reads all 0xFF and keeps its ghost area as it is: empty.)
+        if(unconvertible_version)
         {
             bn::sram::set_bytes(0xFF, sram_sled_ghosts_size, sram_sled_ghosts_offset);
             SB_EV("reset older_save");
@@ -625,7 +867,7 @@ namespace sb
         constexpr int story_slots[] = {
             record_slot::PROGRESS_EARNED, record_slot::PROGRESS_STATE, record_slot::HOWTO_FLAGS,
             record_slot::FISHING_KING, record_slot::PRESENTS_MORE, record_slot::PINGPONG_MALONG,
-            record_slot::AIDEN_SNOWMAN, story_extra_slot,
+            record_slot::AIDEN_SNOWMAN, record_slot::SANTA_HAT, record_slot::SKIS,
         };
 
         for(int slot : story_slots)
@@ -735,5 +977,258 @@ namespace sb
         bn::sram::set_bytes(0xFF, dev_main_save_size, 0);
         save_init();
     }
+
+#ifdef SB_SAVE_SELFTEST
+    // ---- Save converter self-test (sb_save.h, decision 0066) ----
+    namespace
+    {
+        int g_save_failures = 0;
+        BN_DATA_EWRAM_BSS save_data_v7 g_test_v7;      // the v7 image written to SRAM
+
+        void save_check(bool ok, const char* what)
+        {
+            if(ok)
+            {
+                BN_LOG("SAVE PASS ", what);
+            }
+            else
+            {
+                ++g_save_failures;
+                BN_LOG("SAVE FAIL ", what);
+            }
+        }
+
+        void fill_entry(high_score& entry, int score, int character)
+        {
+            entry.score = score;
+            entry.character = character;
+
+            for(char& c : entry.name)
+            {
+                c = 0;
+            }
+
+            const char* name = character_name(character);
+
+            for(int i = 0; i < 7 && name[i]; ++i)
+            {
+                entry.name[i] = name[i];
+            }
+        }
+
+        // A v7 save with a known, different value in every field and slot. `variant` changes every value.
+        void make_v7(save_data_v7& data, int sequence, int variant, char version = '7')
+        {
+            data = save_data_v7();
+
+            for(int i = 0; i < 7; ++i)
+            {
+                data.tag[i] = save_tag[i];
+            }
+
+            data.tag[7] = version;
+            data.sequence = sequence;
+
+            for(int game = 0; game < max_games; ++game)
+            {
+                fill_entry(data.best[game], 1000 + game * 11 + variant, (game + variant) % character_count);
+            }
+
+            data.music_on = variant & 1;
+            data.last_character = (3 + variant) % character_count;
+
+            for(int slot = 0; slot < v7_extra_record_count; ++slot)
+            {
+                // Bit-field slots hold big patterns, like the real ones (ornament bits, play counts, hats, skis).
+                fill_entry(data.extra[slot], 0x01000000 * (slot % 3) + 5000 + slot * 37 + variant,
+                           (slot + variant) % character_count);
+            }
+
+            for(int tally = 0; tally < 2; ++tally)
+            {
+                for(int level = 0; level < 3; ++level)
+                {
+                    for(int person = 0; person < 10; ++person)
+                    {
+                        data.wins[tally][level][person] = (unsigned char)(tally * 30 + level * 10 + person + 1 + variant);
+                    }
+                }
+            }
+
+            data.checksum = checksum_of(&data, int(sizeof(save_data_v7) - sizeof(unsigned)));
+        }
+
+        char tag_version_at(int copy)
+        {
+            char tag[8];
+            bn::sram::read_offset(tag, slot_offsets[copy]);
+            return snowberry_tag(tag) ? tag[7] : '?';
+        }
+
+        bool copy_valid_v8(int copy)
+        {
+            bn::sram::read_offset(g_scratch, slot_offsets[copy]);
+            return valid(g_scratch);
+        }
+
+        bool copy_valid_v7(int copy)
+        {
+            bn::sram::read_offset(g_old_v7, slot_offsets[copy]);
+            return valid_as(g_old_v7, '7');
+        }
+
+        unsigned char ghost_byte()
+        {
+            unsigned char byte;
+            bn::sram::read_offset(byte, sram_sled_ghosts_offset + 1000);
+            return byte;
+        }
+
+        void set_ghost_byte(unsigned char byte)
+        {
+            bn::sram::write_offset(byte, sram_sled_ghosts_offset + 1000);     // a stand-in for a Sled ghost
+        }
+
+        // Every public getter agrees with the v7 image (records 0-39, best scores, settings, tallies) and 40-49 are
+        // empty: the same thing through the API the games use.
+        bool api_matches(const save_data_v7& old)
+        {
+            bool ok = music_enabled() == bool(old.music_on) && last_character() == old.last_character;
+
+            for(int game = 0; game < GAME_COUNT; ++game)
+            {
+                ok = ok && best_score(game) == old.best[game].score &&
+                     bn::string_view(best_name(game)) == bn::string_view(old.best[game].name);
+            }
+
+            for(int slot = 0; slot < extra_record_count; ++slot)
+            {
+                if(slot < v7_extra_record_count)
+                {
+                    ok = ok && extra_score(slot) == old.extra[slot].score &&
+                         bn::string_view(extra_name(slot)) == bn::string_view(old.extra[slot].name);
+                }
+                else
+                {
+                    ok = ok && extra_score(slot) == 0 && extra_name(slot)[0] == 0;
+                }
+            }
+
+            for(int tally = 0; tally < win_tally_count; ++tally)
+            {
+                for(int level = 0; level < win_tally_levels; ++level)
+                {
+                    for(int person = 0; person < win_tally_people; ++person)
+                    {
+                        ok = ok && win_count(tally, level, person) == old.wins[tally][level][person];
+                    }
+                }
+            }
+
+            return ok;
+        }
+    }
+
+    void save_selftest()
+    {
+        g_save_failures = 0;
+        BN_LOG("SAVE selftest start: sizeof v8 ", int(sizeof(save_data)), " v7 ", int(sizeof(save_data_v7)));
+
+        // 1. A v7 save (copy 0: sequence 40, copy 1: sequence 41, the newer one, with other values) converts.
+        make_v7(g_test_v7, 40, 2);
+        bn::sram::write_offset(g_test_v7, slot_offsets[0]);
+        make_v7(g_test_v7, 41, 5);
+        bn::sram::write_offset(g_test_v7, slot_offsets[1]);
+        set_ghost_byte(0x5A);
+        int conversions = g_dev_conversions;
+        save_init();
+        save_check(g_dev_conversions == conversions + 1, "convert: a v7 save is converted once");
+        save_check(same_as_v7(g_data, g_test_v7), "convert: every field of the newer v7 copy kept, slots 40-49 empty");
+        save_check(api_matches(g_test_v7), "convert: the getters read the same values (best, extra 0-49, tallies, settings)");
+        save_check(g_data.sequence == 42, "convert: written once, as sequence 42");
+        save_check(tag_version_at(0) == '8' && copy_valid_v8(0), "convert: the v8 copy went to slot 0 (sequence 42)");
+        save_check(tag_version_at(1) == '7' && copy_valid_v7(1), "convert: the newer v7 copy (slot 1) survives");
+        save_check(ghost_byte() == 0x5A, "convert: Sled ghost area kept");
+
+        // 2. Reload: loads the v8 copy, no second conversion.
+        conversions = g_dev_conversions;
+        save_init();
+        save_check(g_dev_conversions == conversions && same_as_v7(g_data, g_test_v7) && g_data.sequence == 42,
+                   "reload: loads as v8 without converting again");
+
+        // 3. The new slots work and are saved; the second write replaces the v7 copy.
+        set_extra_score(record_slot::FIRST_FREE, 777);
+        submit_extra(extra_record_count - 1, 99, 4);
+        save_init();
+        save_check(extra_score(record_slot::FIRST_FREE) == 777 && extra_score(extra_record_count - 1) == 99 &&
+                   tag_version_at(0) == '8' && tag_version_at(1) == '8' && copy_valid_v8(0) && copy_valid_v8(1),
+                   "new slots: 40 and 49 saved, both copies v8 after the second write");
+
+        // 4. A power cut while writing the converted copy: the v8 copy is spoiled, the v7 copy converts again.
+        make_v7(g_test_v7, 40, 2);
+        bn::sram::write_offset(g_test_v7, slot_offsets[0]);
+        make_v7(g_test_v7, 41, 5);
+        bn::sram::write_offset(g_test_v7, slot_offsets[1]);
+        save_init();                                                        // converts into slot 0
+        unsigned char spoiled = 0;
+        bn::sram::write_offset(spoiled, slot_offsets[0] + 100);             // half-written copy
+        save_check(! copy_valid_v8(0), "power cut: the converted copy is spoiled");
+        conversions = g_dev_conversions;
+        save_init();
+        save_check(g_dev_conversions == conversions + 1 && same_as_v7(g_data, g_test_v7),
+                   "power cut: the surviving v7 copy converts again, nothing lost");
+
+        // 5. Two v8 copies, the newer one corrupt: the older valid one loads.
+        set_extra_score(record_slot::FIRST_FREE, 11);                       // sequence 43, slot 1
+        set_extra_score(record_slot::FIRST_FREE, 22);                       // sequence 44, slot 0
+        bn::sram::write_offset(spoiled, slot_offsets[0] + 200);
+        save_init();
+        save_check(extra_score(record_slot::FIRST_FREE) == 11 && g_data.sequence == 43,
+                   "corrupt newer copy: falls back to the valid older one");
+
+        // 6. A corrupt v7 copy next to a valid v7 copy: the valid one converts.
+        make_v7(g_test_v7, 50, 1);
+        bn::sram::write_offset(g_test_v7, slot_offsets[1]);
+        make_v7(g_test_v7, 51, 3);
+        g_test_v7.checksum ^= 1;                                            // the newer v7 copy is spoiled
+        bn::sram::write_offset(g_test_v7, slot_offsets[0]);
+        make_v7(g_test_v7, 50, 1);
+        save_init();
+        save_check(same_as_v7(g_data, g_test_v7) && g_data.sequence == 52 && tag_version_at(1) == '7' &&
+                   copy_valid_v7(1) && copy_valid_v8(0),
+                   "corrupt newer v7 copy: the valid v7 copy converts, and is not overwritten (sequence 50 in slot 1)");
+
+        // 7. A fresh cartridge (all 0xFF): a new v8 save, ghost area left as it is.
+        bn::sram::set_bytes(0xFF, main_save_area_size, 0);
+        set_ghost_byte(0x5A);
+        conversions = g_dev_conversions;
+        save_init();
+        bool all_empty = true;
+
+        for(int slot = 0; slot < extra_record_count; ++slot)
+        {
+            all_empty = all_empty && empty_entry(g_data.extra[slot]);
+        }
+
+        save_check(g_dev_conversions == conversions && all_empty && music_enabled() && last_character() == 0 &&
+                   tag_version_at(0) == '8' && tag_version_at(1) == '8' && copy_valid_v8(0) && copy_valid_v8(1) &&
+                   ghost_byte() == 0x5A, "fresh cartridge: a new v8 save in both copies, nothing converted");
+
+        // 8. A v6 save (never released): starts fresh, its ghosts erased (today's behaviour).
+        make_v7(g_test_v7, 30, 4, '6');
+        bn::sram::write_offset(g_test_v7, slot_offsets[0]);
+        bn::sram::write_offset(g_test_v7, slot_offsets[1]);
+        set_ghost_byte(0x5A);
+        conversions = g_dev_conversions;
+        save_init();
+        save_check(g_dev_conversions == conversions && extra_score(record_slot::SLED_ENDLESS) == 0 &&
+                   best_score(0) == 0 && tag_version_at(0) == '8' && ghost_byte() == 0xFF,
+                   "v6 save: starts fresh, ghosts erased, not converted");
+
+        // Leave a new save (as Presets > New save).
+        dev_new_save();
+        BN_LOG("SAVE selftest done:", g_save_failures ? " FAILURES " : " ALL PASS ", g_save_failures);
+    }
+#endif
 }
 #endif

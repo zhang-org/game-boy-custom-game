@@ -6,7 +6,7 @@
                         0 head up, 1 eating, 2 chewing, 3-4 walking (ridden; decision 0051)
   world_reindeer.bmp  the reindeer outside the Roost (32x32, 3 frames)
                         0 looking, 1 eating snow, 2 ear flick
-  world_fx.bmp        small effects (16x16, 63 frames)
+  world_fx.bmp        small effects (16x16, 65 frames)
                         0 apple, 1 heart, 2 "!" speech bubble, 3 snowball in flight, 4 snowball splat,
                         5-6 retired (the old golden present; nothing shows them), 7 snowman top hat,
                         8 snowman red scarf, 9 snowman earmuffs, 10 reindeer red glowing nose, 11 "..." thinking
@@ -416,6 +416,32 @@ def carrot():
         "...YY...........",
         "................",
     ], {"g": GREEN, "y": GOLD, "Y": GOLD_D})
+    add_outline(c)
+    return c
+
+
+def skis():
+    """world_fx 64 (decision 0065): the pair of red skis Cherry gives you after the Sled Dash Gold (they rise over your
+    head on the map), side by side and slanted, each with a white stripe and a turned-up tip."""
+    c = Canvas(16, 16)
+    c.ascii(0, 0, [
+        "................",
+        "................",
+        "..........RR....",
+        ".........RwR.RR.",
+        "........RwR.RwR.",
+        ".......RwR.RwR..",
+        "......RwR.RwR...",
+        ".....RwR.RwR....",
+        "....RwR.RwR.....",
+        "...RwR.RwR......",
+        "..RwR.RwR.......",
+        ".RwR.RwR........",
+        "....RwR.........",
+        "................",
+        "................",
+        "................",
+    ], {"R": RED, "w": WHITE})
     add_outline(c)
     return c
 
@@ -857,7 +883,8 @@ def fx():
     frames += [pile_present(i) for i in range(len(PRESENTS))]   # 37-46: the pile under the tree (smaller)
     frames += living_town_2()                                   # 47-62: living town 2 (decision 0048)
     frames.append(carrot())                                     # 63: a carrot for the pony (decision 0052)
-    assert len(frames) == 64
+    frames.append(skis())                                       # 64: the skis Cherry gives you (decision 0065)
+    assert len(frames) == 65
     save("world_fx", sheet(frames), 16)
 
 

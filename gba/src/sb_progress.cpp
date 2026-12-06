@@ -618,6 +618,50 @@ namespace sb::progress
         }
     }
 
+    // ------------------------------------------------------------------------------- the skis (decision 0065)
+    namespace
+    {
+        // Slot 39: bit 0 = unlocked (Sled Dash's Endless shows), bit 1 = Cherry's walk-up on the map done.
+        constexpr int SKIS_SLOT = record_slot::SKIS;
+        constexpr int SKIS_UNLOCKED_BIT = 0;
+        constexpr int SKIS_VISIT_BIT = 1;
+    }
+
+    bool skis_unlocked()
+    {
+#ifdef SB_TEST_SKIS
+        // Test builds (make DEV=1 USERFLAGS=-DSB_TEST_SKIS): the skis are always unlocked, whatever the save says.
+        return true;
+#else
+        return field(SKIS_SLOT, SKIS_UNLOCKED_BIT, 1);
+#endif
+    }
+
+    void unlock_skis()
+    {
+        if(! field(SKIS_SLOT, SKIS_UNLOCKED_BIT, 1))
+        {
+            set_field(SKIS_SLOT, SKIS_UNLOCKED_BIT, 1, 1);
+            SB_EV("skis unlocked");
+            SB_DEV_ONLY(devlog::check_progress();)
+        }
+    }
+
+    bool skis_visit_done()
+    {
+        return field(SKIS_SLOT, SKIS_VISIT_BIT, 1);
+    }
+
+    void set_skis_visit_done()
+    {
+        if(! skis_visit_done())
+        {
+            set_field(SKIS_SLOT, SKIS_VISIT_BIT, 1, 1);
+            SB_EV("skis visit done");
+            SB_DEV_ONLY(devlog::check_progress();)
+        }
+    }
+
     // ------------------------------------------------------------------------------- Aiden's snowman (decision 0048)
     namespace
     {
@@ -976,6 +1020,22 @@ namespace sb::progress
             check(! santa_hat_given(-1) && ! santa_hat_given(10), "santa hat: out-of-range characters have none");
         }
 
+        // The skis (decision 0065, slot 39): unlocked and Cherry's walk-up, each on its own
+        {
+            int hat_before = extra_score(SANTA_HAT_SLOT);
+            int sled_before = earned_tier(GAME_SLED);
+            check(! skis_unlocked() && ! skis_visit_done() && extra_score(SKIS_SLOT) == 0, "skis: none on a fresh save");
+            set_skis_visit_done();
+            check(skis_visit_done() && ! skis_unlocked() && extra_score(SKIS_SLOT) == 2, "skis: the walk-up alone");
+            unlock_skis();
+            unlock_skis();
+            check(skis_unlocked() && skis_visit_done() && extra_score(SKIS_SLOT) == 3, "skis: unlocked (twice)");
+            check(extra_score(SANTA_HAT_SLOT) == hat_before && earned_tier(GAME_SLED) == sled_before,
+                  "skis: other slots untouched, no ornament from them");
+            save_init();
+            check(skis_unlocked() && skis_visit_done(), "skis: survive reload");
+        }
+
         // King of the Pond (decision 0018, slot 33): bait flag and count, independent of each other
         check(! has_king_bait() && king_caught_count() == 0, "king: no bait, none caught on a fresh save");
         int slot22_before_king = extra_score(STATE_SLOT);
@@ -1008,7 +1068,8 @@ namespace sb::progress
         submit_score(GAME_FLAPPY, 77, 1);
         record_win(win_tally::PINGPONG, 2, 3);
         set_howto_seen(GAME_HORSE);
-        set_extra_score(story_extra_slot, 3);                                   // a stand-in for the Santa hat
+        give_santa_hat(3);                                                      // (on top of the hats above)
+        unlock_skis();
         set_present_found(9);
         set_malong_announced();
         int plays_before = play_count(GAME_HORSE);
@@ -1035,7 +1096,9 @@ namespace sb::progress
                    ! king_trophy_hung() && extra_score(KING_SLOT) == 0 && ! malong_unlocked() && ! malong_beaten() &&
                    ! malong_announced() && malong_wins() == 0 && extra_score(MALONG_SLOT) == 0 &&
                    aiden_snowman().hat == 0 && extra_score(AIDEN_SNOWMAN_SLOT) == 0 &&
-                   extra_score(story_extra_slot) == 0 && ! howto_seen(GAME_HORSE) &&
+                   extra_score(SANTA_HAT_SLOT) == 0 && santa_hat_count() == 0 &&
+                   extra_score(SKIS_SLOT) == 0 && ! skis_unlocked() && ! skis_visit_done() &&
+                   ! howto_seen(GAME_HORSE) &&
                    extra_score(record_slot::HOWTO_FLAGS) == 0;
         };
 
@@ -1045,7 +1108,7 @@ namespace sb::progress
                    most_played_game() == most_before;
         };
 
-        check(story_gone(), "reset: ornaments, flags, presents, outfits, King, Ma Long, snowman, hat, how-tos gone");
+        check(story_gone(), "reset: ornaments, flags, presents, outfits, King, Ma Long, snowman, hats, skis, how-tos gone");
         check(records_kept(), "reset: best scores, records, win tallies and play counters kept");
         bn::sram::read_offset(ghost_byte, sram_sled_ghosts_offset + 1000);
         check(ghost_byte == ghost_before, "reset: Sled ghost area kept");
@@ -1074,6 +1137,12 @@ namespace sb::progress
         set_extra_score(MALONG_SLOT, 0);
         set_extra_score(AIDEN_SNOWMAN_SLOT, 0);
         set_extra_score(SANTA_HAT_SLOT, 0);
+        set_extra_score(SKIS_SLOT, 0);
+    }
+
+    void dev_set_skis(bool unlocked)
+    {
+        set_extra_score(SKIS_SLOT, unlocked ? (1 << SKIS_UNLOCKED_BIT) | (1 << SKIS_VISIT_BIT) : 0);
     }
 
     void dev_set_king_bait(bool has_bait)
