@@ -37,3 +37,5 @@ Never 4. They leave earlier instead: they keep 7 cells ahead of Cheng clear (it 
 
 ## Checking it
 `SBT_MAP_EASTON_POSE` and `SBT_MAP_EASTON_SWEEP` (DEVELOPMENT_NOTES section 11).
+
+**His grass (Adam: his mouth was not over it).** He stands up with his front paws on the pot's rim and his mouth in the blades, and pulls at them.
