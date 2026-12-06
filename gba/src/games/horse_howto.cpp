@@ -63,7 +63,7 @@ namespace sb::horse
             { "Jump", JUMP_LABELS, "Jump higher over the tall fences!", sb::KEY_A },
             { "Rings", RING_LABELS, "Jump through the middle!", sb::KEY_A },
             { "Duck", DUCK_LABELS, "Hold B until you're past it.", sb::KEY_B },
-            { "Knocks", OUT_LABELS, "Clear an obstacle: 1 point.", sb::KEY_START },
+            { "Knocks", OUT_LABELS, "1 point for every clear obstacle.", sb::KEY_START },
         };
 
         // What each page acts out.
