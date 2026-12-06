@@ -8,10 +8,10 @@
     #include "sb_devlog.h"
 #endif
 #include "sb_games.h"
-#ifdef SB_TEST_ENDING
+#ifdef SBT_CORE_ENDING
     #include "sb_ending.h"
 #endif
-#ifdef SB_TEST_ORNAMENT_SCREEN
+#ifdef SBT_CORE_ORNAMENT_SCREEN
     #include "bn_bg_tiles.h"
     #include "bn_sprite_affine_mats.h"
     #include "bn_sprite_palettes.h"
@@ -23,7 +23,7 @@
 #include "sb_save.h"
 #include "sb_ui.h"
 
-#if defined(SB_TEST_ORNAMENTS) || defined(SB_TEST_AWARDED)
+#if defined(SBT_CORE_EARNED) || defined(SBT_CORE_AWARDED)
 namespace
 {
     #define SB_TEST_STR2(x) #x
@@ -55,38 +55,38 @@ int main()
     sb::save_init();
     sb::set_player_character(sb::last_character());
 
-    // Test builds only: pre-fill the ornament progress (make USERFLAGS="-DSB_TEST_ORNAMENTS=3333333
-    // -DSB_TEST_AWARDED=1200000 -DSB_TEST_PRESENTS=10"). The tiers are set exactly at every boot.
+    // Test builds only: pre-fill the ornament progress (make USERFLAGS="-DSBT_CORE_EARNED=3333333
+    // -DSBT_CORE_AWARDED=1200000 -DSBT_MAP_PRESENTS=10"). The tiers are set exactly at every boot.
     // SB_PROGRESS_SELFTEST runs the progress self-test first (needs a new save).
 #ifdef SB_PROGRESS_SELFTEST
     sb::progress::selftest();
 #endif
-#ifdef SB_TEST_ORNAMENTS
-    set_test_tiers(SB_TEST_STR(SB_TEST_ORNAMENTS), false);
+#ifdef SBT_CORE_EARNED
+    set_test_tiers(SB_TEST_STR(SBT_CORE_EARNED), false);
 #endif
-#ifdef SB_TEST_AWARDED
-    set_test_tiers(SB_TEST_STR(SB_TEST_AWARDED), true);
+#ifdef SBT_CORE_AWARDED
+    set_test_tiers(SB_TEST_STR(SBT_CORE_AWARDED), true);
 #endif
-#ifdef SB_TEST_PRESENTS
-    for(int present = 0; present < SB_TEST_PRESENTS && present < sb::progress::PRESENT_COUNT; ++present)
+#ifdef SBT_MAP_PRESENTS
+    for(int present = 0; present < SBT_MAP_PRESENTS && present < sb::progress::PRESENT_COUNT; ++present)
     {
         sb::progress::set_present_found(present);
     }
 #endif
-#ifdef SB_TEST_KING_BAIT
-    // make USERFLAGS=-DSB_TEST_KING_BAIT: gives the King of the Pond bait at boot (saved, decision 0018), as Billy
+#ifdef SBT_FISH_KING_BAIT
+    // make USERFLAGS=-DSBT_FISH_KING_BAIT: gives the King of the Pond bait at boot (saved, decision 0018), as Billy
     // would after the fishing Gold. Nothing takes it away: use a new save (or Presets > New save in the dev ROM).
     sb::progress::give_king_bait();
 #endif
-#ifdef SB_TEST_ENDING_SEEN
-    // make USERFLAGS=-DSB_TEST_ENDING_SEEN: marks the ending as seen (saved), to see the star on the map tree
-    // (the golden one with SB_TEST_PRESENTS=10). Nothing unmarks it: use a new save to undo it.
+#ifdef SBT_CORE_ENDING_SEEN
+    // make USERFLAGS=-DSBT_CORE_ENDING_SEEN: marks the ending as seen (saved), to see the star on the map tree
+    // (the golden one with SBT_MAP_PRESENTS=10). Nothing unmarks it: use a new save to undo it.
     if(! sb::progress::ending_seen())
     {
         sb::progress::set_ending_seen();
     }
 #endif
-#if defined(SB_TEST_ORNAMENTS) || defined(SB_TEST_AWARDED) || defined(SB_TEST_PRESENTS)
+#if defined(SBT_CORE_EARNED) || defined(SBT_CORE_AWARDED) || defined(SBT_MAP_PRESENTS)
     for(int game = 0; game < sb::GAME_COUNT; ++game)
     {
         BN_LOG("SB_TEST progress: game ", game, " earned ", sb::progress::earned_tier(game), " awarded ",
@@ -99,9 +99,9 @@ int main()
     // The text box layer goes first, at the start of BG memory, so it never splits the space the scenes need.
     sb::ui_init();
 
-#ifdef SB_TEST_ORNAMENT_SCREEN
-    // Test builds only (make USERFLAGS=-DSB_TEST_ORNAMENT_SCREEN): open the ornament screen at boot, again each
-    // time it's closed (to check that it frees everything: watch the SB_RESOURCE_LOG lines).
+#ifdef SBT_CORE_ORNAMENT_SCREEN
+    // Test builds only (make USERFLAGS=-DSBT_CORE_ORNAMENT_SCREEN): open the ornament screen at boot, again each
+    // time it's closed (to check that it frees everything: watch the SBT_CORE_RESOURCE_LOG lines).
     for(int opened = 0; ; ++opened)
     {
         sb::update();       // Butano frees VRAM at the next frame
@@ -113,8 +113,8 @@ int main()
     }
 #endif
 
-#ifdef SB_TEST_MODE_MENU
-    // Test builds only (USERFLAGS=-DSB_TEST_MODE_MENU): the mode picker (sb::mode_menu, sb_ui.h) with Snowball
+#ifdef SBT_CORE_MODE_MENU
+    // Test builds only (USERFLAGS=-DSBT_CORE_MODE_MENU): the mode picker (sb::mode_menu, sb_ui.h) with Snowball
     // Fight's planned modes, over an empty screen, again and again. Logs each choice ("EV mode ..." in the dev ROM).
     {
         constexpr sb::game_mode modes[] = {
@@ -133,8 +133,8 @@ int main()
     }
 #endif
 
-#ifdef SB_TEST_ENDING
-    // Test builds only (make USERFLAGS=-DSB_TEST_ENDING=0, or =1 for the golden star): play the ending at boot,
+#ifdef SBT_CORE_ENDING
+    // Test builds only (make USERFLAGS=-DSBT_CORE_ENDING=0, or =1 for the golden star): play the ending at boot,
     // then carry on to the title screen as usual (which then shows that the ending was seen).
 #ifdef SB_DEV
     // Dev ROM: the ending marks itself seen, and "ending seen" needs every Gold handed over (or the progress check
@@ -145,11 +145,11 @@ int main()
         sb::progress::debug_set_awarded(game, sb::progress::TIER_GOLD);
     }
 #endif
-    sb::play_ending(SB_TEST_ENDING != 0);
+    sb::play_ending(SBT_CORE_ENDING != 0);
 #endif
 
-#ifdef SB_TEST_GAME
-    // Test builds only (make USERFLAGS=-DSB_TEST_GAME=2): skip the opening, character select and map and
+#ifdef SBT_CORE_GAME
+    // Test builds only (make USERFLAGS=-DSBT_CORE_GAME=2): skip the opening, character select and map and
     // go straight into one game (the numbers are sb::game_id). Used with the headless harness.
 #ifdef SB_DEV
     // Dev ROM: the dev boot still runs (dev settings, variant choices, the checks at boot); a boot scenario is
@@ -162,13 +162,13 @@ int main()
 #ifdef SB_DEV
         // The scene leak check, as when the map starts a game (world_map.cpp run_exit_action()): the update()
         // after SB_SCENE_END() is the frame it checks on.
-        SB_SCENE_BEGIN(sb::devlog::game_scene_name(SB_TEST_GAME));
-        sb::game(SB_TEST_GAME).run();
+        SB_SCENE_BEGIN(sb::devlog::game_scene_name(SBT_CORE_GAME));
+        sb::game(SBT_CORE_GAME).run();
         sb::panel_clear();
         SB_SCENE_END();
         sb::update();
 #else
-        sb::game(SB_TEST_GAME).run();
+        sb::game(SBT_CORE_GAME).run();
 #endif
     }
 #else

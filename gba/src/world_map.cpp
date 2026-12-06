@@ -1002,17 +1002,17 @@ namespace sb
             // The full screen width: the game name, then the record and its holder, 4 px apart. A record too wide
             // for both drops the name. Since decision 0025 the widest realistic one, Show Jumping's "Easy 12 knocked
             // Alyssa", fits (stage 3's "Easy Clear round" didn't).
-            // SB_TEST_LONG_RECORDS=0 shows that one.
+            // SBT_CORE_LONG_RECORDS=0 shows that one.
             constexpr int x = 0, y = 1, w = 30, h = 18;
             constexpr int left_x = -114, right_x = 114, gap = 4;
 
-#ifdef SB_TEST_LONG_RECORDS
+#ifdef SBT_CORE_LONG_RECORDS
             // The widest realistic records, held by the widest names (Alyssa and Cherry), on every level up to
-            // SB_TEST_LONG_RECORDS (the hardest one with a record is the one shown). The bare switch (= 1, Medium)
+            // SBT_CORE_LONG_RECORDS (the hardest one with a record is the one shown). The bare switch (= 1, Medium)
             // has the widest long form, for the doormat box ("Medium 12 knocked by Alyssa"); =0 (Easy) the
             // widest compact form, for this list ("Easy 12 knocked  Alyssa"); =2 fills every level, for the
             // details page (A on a game). Use a new save: records only go up.
-            constexpr int top_level = SB_TEST_LONG_RECORDS;
+            constexpr int top_level = SBT_CORE_LONG_RECORDS;
             submit_score(GAME_FLAPPY, 99999, 9);                                  // Alyssa
             submit_score(GAME_CLIMB, 99999, 9);                                   // Star Climb "99999 m  Alyssa"
 
@@ -1599,15 +1599,15 @@ namespace sb
                 find_start_cell(x, y);      // intro, adam, charly, tour: where a new save starts
             }
 
-#if defined(SB_TEST_START_X) && defined(SB_TEST_START_Y)
-            // Dev ROM, USERFLAGS="-DSB_TEST_START_X=<cell> -DSB_TEST_START_Y=<cell> [-DSB_TEST_START_DIR=0..3]": the
+#if defined(SBT_MAP_START_X) && defined(SBT_MAP_START_Y)
+            // Dev ROM, USERFLAGS="-DSBT_MAP_START_X=<cell> -DSBT_MAP_START_Y=<cell> [-DSBT_MAP_START_DIR=0..3]": the
             // scenario's state, but start on this cell instead (to drive one spot in the harness, e.g. the pony ride,
             // or the igloo's plaque from below with SCENARIO=kingcaught). DIR: 0 down, 1 up, 2 left, 3 right.
-            x = SB_TEST_START_X;
-            y = SB_TEST_START_Y;
-#ifdef SB_TEST_START_DIR
-            d = SB_TEST_START_DIR == 1 ? DIR_UP : SB_TEST_START_DIR == 2 ? DIR_LEFT :
-                SB_TEST_START_DIR == 3 ? DIR_RIGHT : DIR_DOWN;
+            x = SBT_MAP_START_X;
+            y = SBT_MAP_START_Y;
+#ifdef SBT_MAP_START_DIR
+            d = SBT_MAP_START_DIR == 1 ? DIR_UP : SBT_MAP_START_DIR == 2 ? DIR_LEFT :
+                SBT_MAP_START_DIR == 3 ? DIR_RIGHT : DIR_DOWN;
 #endif
 #endif
 
@@ -1894,11 +1894,11 @@ namespace sb
         if(dev_started != dev::scenario::NONE)
         {
             place_for_scenario(dev_started);
-#if defined(SB_LOOKS_TREE) && defined(SB_TEST_PRESENTS)
-            // The tree tour with exactly the first SB_TEST_PRESENTS presents found (the looks scenario has its own two).
+#if defined(SBT_MAP_LOOKS_TREE) && defined(SBT_MAP_PRESENTS)
+            // The tree tour with exactly the first SBT_MAP_PRESENTS presents found (the looks scenario has its own two).
             for(int present = 0; present < world_present_count; ++present)
             {
-                progress::dev_set_present_found(present, present < SB_TEST_PRESENTS);
+                progress::dev_set_present_found(present, present < SBT_MAP_PRESENTS);
             }
 #endif
 
@@ -6104,16 +6104,12 @@ namespace sb
             };
 
 #ifdef SB_DEV
-            // --- dev ROM: the map overlay (dev menu > Debug > overlay, or -DSB_DEV_OVERLAY). Pooled 8x8 marker
+            // --- dev ROM: the map overlay (dev menu > Tools > Debug > Map overlay). Pooled 8x8 marker
             // sprites (world_markers: the shared world palette, so no palette of its own) on the cells around
             // you, refreshed when you step onto a new cell: doormats, the townsfolk / guide / present spots, solid
             // cells close by, and the corners of the occlusion boxes (world_objects: the base line a person must
             // be below to be drawn in front). Same sort layer as the "!" bubbles (BG priority 1, z -1).
-#ifdef SB_DEV_OVERLAY
-            const bool overlay_on = true;
-#else
             const bool overlay_on = dev::map_overlay_enabled();
-#endif
             constexpr int OVERLAY_MAX = 32;
             constexpr int MARK_SOLID = 0, MARK_DOOR = 1, MARK_NPC = 2, MARK_GUIDE = 3, MARK_PRESENT = 4,
                           MARK_CORNER = 5;
@@ -6787,7 +6783,7 @@ namespace sb
             int look_spot = -1;             // >= 0: the tour is on, at this spot
             int look_wait = 0;
 
-#ifdef SB_LOOKS_TREE
+#ifdef SBT_MAP_LOOKS_TREE
             // (Round the tree instead: the pile of presents with the guides and you, living town, decision 0039.)
             constexpr int look_count = world_tree_look_spot_count;
             const world_cell* const look_spots = world_tree_look_spots;
@@ -7452,7 +7448,7 @@ namespace sb
                         bn::string<40> record = best_record_text(place);
                         // The box has 208 px for the line. The long form can be wider ("Medium Clear 23.5s by
                         // Charly"): then the compact one ("Med Clear 23.5s  Charly", at most ~150 px), and only if
-                        // even that is too wide, without the name. SB_TEST_LONG_RECORDS shows the widest one.
+                        // even that is too wide, without the name. SBT_CORE_LONG_RECORDS shows the widest one.
                         constexpr int best_room = 208;
 
                         if(text_width(best) + text_width(record) > best_room)
@@ -7517,6 +7513,21 @@ namespace sb
 
     void world_map_scene()
     {
+#ifdef SB_DEV
+        // Dev menu > Games > Play now (or -s flappy .. snowball, decision 0068): that game first, before the map
+        // builds itself; the scenario stays pending, so the map then opens on the game's doormat.
+        int dev_game = dev::take_play_game();
+
+        if(dev_game >= 0)
+        {
+            SB_SCENE_BEGIN(devlog::game_scene_name(dev_game));
+            game(dev_game).run();
+            panel_clear();
+            SB_SCENE_END();
+            update();
+        }
+#endif
+
         action next = action::NONE;
         int next_arg = 0;
         world_map_run(next, next_arg);

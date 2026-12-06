@@ -26,7 +26,7 @@
 
 // Testing aid: uncomment to let the game fly itself while R is held (used with the headless harness,
 // e.g. "hold R 900", to test scoring, speed-ups and high scores). Never ship it enabled.
-// #define FLAPPY_AUTOPILOT
+// #define SBT_FLAP_BOT
 
 #include "bn_music_items.h"
 #include "bn_sound_items.h"
@@ -1408,7 +1408,7 @@ void sb::flappy_run()
 
             flap = bn::keypad::a_pressed();
 
-#ifdef FLAPPY_AUTOPILOT
+#ifdef SBT_FLAP_BOT
             if(bn::keypad::r_held())
             {
                 int target = 0;

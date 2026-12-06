@@ -29,7 +29,7 @@
 //   CHECK FAIL <check> <details>        an automatic check failed (a bug: clean play never prints one)
 //   CHECK WARN <check> <details>        close to a limit, or worth a look; may show in clean play
 //   CHECK OK <check>                    optional, for checks that run once (keep these rare)
-//   STAT <what> ...                     verbose mode only (dev menu > Debug > verbose log): summaries
+//   STAT <what> ...                     verbose mode only (dev menu > Tools > Debug > verbose log): summaries
 //
 // Checks (the <check> word) and where they run:
 //   save       sb_save.cpp save_write(): both SRAM copies read back after every write (tag, checksum, sequence,
@@ -82,6 +82,8 @@
 // tune its threshold rather than ignore it.
 #ifndef SB_DEVLOG_H
 #define SB_DEVLOG_H
+
+#include "sb_test_flags.h"     // (sb_save.cpp gets the test switches through here)
 
 #ifdef SB_DEV
     #include "bn_log.h"
@@ -217,7 +219,7 @@ namespace sb::devlog
     // A level is being started: "CHECK FAIL locked <game> <level>" if it isn't open. Returns true if open.
     bool check_level_open(int game, int level);
 
-    // Verbose mode (dev menu > Debug): sb::dev::verbose_log_enabled(). Extra STAT lines when on.
+    // Verbose mode (dev menu > Tools > Debug): sb::dev::verbose_log_enabled(). Extra STAT lines when on.
     bool verbose();
 }
 

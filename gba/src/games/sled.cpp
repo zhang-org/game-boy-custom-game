@@ -45,34 +45,34 @@
 // Everything is drawn at ZOOM (80%) so you can see further down the hill. All the game logic works in
 // unzoomed "course" coordinates; only draw_x() / draw_y() scale things for the screen.
 //
-// Test switches (make USERFLAGS=..., with -DSB_TEST_GAME=2; DEVELOPMENT_NOTES section 10):
-//   SLED_AUTOPILOT=1|2|3       a bot steers (weak / average / strong)
-//   SLED_BOT_LOOP=0|1|2|3      with SLED_AUTOPILOT: rides level 0-2 (or 3 = Endless) SLED_BOT_RUNS times in a row
+// Test switches (make USERFLAGS=..., with -DSBT_CORE_GAME=2; DEVELOPMENT_NOTES section 10):
+//   SBT_SLED_BOT=1|2|3       a bot steers (weak / average / strong)
+//   SBT_SLED_BOT_LOOP=0|1|2|3      with SBT_SLED_BOT: rides level 0-2 (or 3 = Endless) SBT_SLED_BOT_RUNS times in a row
 //                              with no menus, logging "EV sled bot ..." per run, then "EV sled bot done"
-//   SLED_TEST_FINISH=0|1|2     starts that level a few seconds before its finish line (banner, celebration, the
+//   SBT_SLED_FINISH=0|1|2     starts that level a few seconds before its finish line (banner, celebration, the
 //                              results and the ornament), "SHOT sled_finish" as you cross it
-//   SLED_TEST_FINISH_LOSE=<digits>  with SLED_TEST_FINISH: a crash (1) or a missed test gate (2) per digit on the
+//   SBT_SLED_FINISH_LOSE=<digits>  with SBT_SLED_FINISH: a crash (1) or a missed test gate (2) per digit on the
 //                              run-in, to check the hearts at the finish (test_finish_lose_setup())
-//   SLED_TEST_TRICK=0..3 | 9   starts Easy with a ramp straight ahead after every section: that trick (spin, flip,
+//   SBT_SLED_TRICK=0..3 | 9   starts Easy with a ramp straight ahead after every section: that trick (spin, flip,
 //                              hands, roll) on every jump, or 9 = each in turn; "SHOT sled_trick_<name>" mid-air
-//   SLED_TEST_NO_LAUNCH        the old jumps that landed on the log, to compare
-//   SLED_TEST_WIPEOUT=0..3     starts that level (3 = Endless) with one heart left and a rock straight ahead: the
+//   SBT_SLED_NO_LAUNCH        the old jumps that landed on the log, to compare
+//   SBT_SLED_WIPEOUT=0..3     starts that level (3 = Endless) with one heart left and a rock straight ahead: the
 //                              wipeout scene ("SHOT sled_wipeout_slowmo" / _tumble / _landed / _stamp), then the
 //                              results box
-//   SLED_TEST_OBSTACLES        starts Easy with every obstacle look in rows across the hill ("SHOT sled_obstacles")
-//   SLED_TEST_MISS=0..3        starts that level (3 = Endless) with three gates far off the sled's straight way down:
+//   SBT_SLED_OBSTACLES        starts Easy with every obstacle look in rows across the hill ("SHOT sled_obstacles")
+//   SBT_SLED_MISS=0..3        starts that level (3 = Endless) with three gates far off the sled's straight way down:
 //                              a level loses a heart at each ("SHOT sled_missed"), the third is the wipeout; Endless
 //                              loses none.
-//   SB_TEST_SKIS               (sb_progress.cpp) the skis are always unlocked: Endless in the menu, pages, records
-//   SLED_TEST_PLAYER=<id>      rides as that character (sb::chr): who pushes at the top, who cheers at the finish
+//   SBT_SLED_SKIS               (sb_progress.cpp) the skis are always unlocked: Endless in the menu, pages, records
+//   SBT_SLED_PLAYER=<id>      rides as that character (sb::chr): who pushes at the top, who cheers at the finish
 // The family (decision 0034): every run, the dev ROM logs "EV sled push <names>" and "SHOT sled_push"; a level's
 //   finish "EV sled finish crowd 9", "SHOT sled_cheer_run" (twice, mid run-in) and "SHOT sled_cheer"; a level's
 //   results box "SHOT sled_results".
 //
-//   SB_TEST_SKIS with SLED_TEST_WIPEOUT=3 / SLED_TEST_MISS=3: straight onto skis. Every Endless run logs
+//   SBT_SLED_SKIS with SBT_SLED_WIPEOUT=3 / SBT_SLED_MISS=3: straight onto skis. Every Endless run logs
 //   "EV sled ski teacher ...", "SHOT sled_ski_teacher" / "sled_ski_wave"; a ski wipeout "EV sled ski <name> skis in to
 //   help you up" and "SHOT sled_ski_helper_coming" / "sled_ski_helper" / "sled_ski_helper_pull" / "sled_ski_helper_up".
-//   SLED_TEST_CALM (decision 0067): ski Endless with no teacher, its sections calm, open, calm ... (straight down the
+//   SBT_SLED_CALM (decision 0067): ski Endless with no teacher, its sections calm, open, calm ... (straight down the
 //   middle, ramps at x 0, for a skier who isn't steered). A calm stretch logs "EV sled calm <name> skis in ... frame
 //   <f> n <n>", "... jumps <trick>[ with you]", "EV sled together <n>", "... gone", and "SHOT sled_calm_opening" /
 //   "sled_calm_path_in" / "sled_calm_alongside" / "sled_calm_together" / "sled_calm_together_points". The side
@@ -162,7 +162,7 @@ namespace
     // The three levels (Downhill). Everything about how hard a level is lives in one row. The difficulty tier
     // (see sled_game::hill_section()) goes from tier_first at the start to tier_last near the finish: higher
     // tiers bring narrower gates, less room beside the safe line, forests (tier 1+), chutes and double logs (2+).
-    // Tuned with the bots (SLED_BOT_LOOP; numbers in decision 0023): Easy is cleared by nearly everyone, Hard
+    // Tuned with the bots (SBT_SLED_BOT_LOOP; numbers in decision 0023): Easy is cleared by nearly everyone, Hard
     // needs skill.
     struct level_def
     {
@@ -212,7 +212,7 @@ namespace
     constexpr bn::fixed RAMP_BONUS = 0.5;       // extra speed when you land
     constexpr bn::fixed SPEED_EASE_UP = bn::fixed(1) / 50;   // how quickly you pick up speed
     constexpr bn::fixed SPEED_EASE_DOWN = bn::fixed(1) / 16; // ... and lose it
-#ifdef SLED_TEST_NO_LAUNCH
+#ifdef SBT_SLED_NO_LAUNCH
     constexpr bn::fixed LAUNCH_SPEED = 0;       // test builds: the old jumps (no throw), to compare
 #else
     constexpr bn::fixed LAUNCH_SPEED = 2.5;     // a ramp throws you forward at least this fast, so every jump clears
@@ -330,8 +330,8 @@ namespace
     constexpr int HILL_AHEAD = 520;             // lay out sections until this far below the sled
     constexpr int ENDLESS_TIER_EVERY = 2400;    // pixels (240 m) per difficulty tier
     constexpr int TIER_MAX = 6;
-#ifdef SLED_TEST_REBASE
-    constexpr int ENDLESS_REBASE = SLED_TEST_REBASE;    // test builds: move distances back often, to test it
+#ifdef SBT_SLED_REBASE
+    constexpr int ENDLESS_REBASE = SBT_SLED_REBASE;    // test builds: move distances back often, to test it
 #else
     constexpr int ENDLESS_REBASE = 16384;       // distances are moved back by this once the sled passes 2x it
                                                 // (bn::fixed overflows above ~500 000: DEVELOPMENT_NOTES §10)
@@ -1478,7 +1478,7 @@ namespace
             return _zoom;
         }
 
-#if defined(SLED_TEST_WIPEOUT) || defined(SLED_TEST_OBSTACLES) || defined(SLED_TEST_MISS) || defined(SLED_TEST_FINISH_LOSE)
+#if defined(SBT_SLED_WIPEOUT) || defined(SBT_SLED_OBSTACLES) || defined(SBT_SLED_MISS) || defined(SBT_SLED_FINISH_LOSE)
         // Test builds: things laid out right below the start (before the first section), sorted in.
         void test_item(int d, int x, int type, int look)
         {
@@ -1492,7 +1492,7 @@ namespace
             }
         }
 
-        // SLED_TEST_WIPEOUT: one heart left and a boulder straight ahead (the sled rides straight down at x 0).
+        // SBT_SLED_WIPEOUT: one heart left and a boulder straight ahead (the sled rides straight down at x 0).
         void test_wipeout_setup()
         {
             _crash_count = HEARTS - 1;
@@ -1501,7 +1501,7 @@ namespace
             update_hud();
         }
 
-        // SLED_TEST_MISS: three gates well off to the side of the sled's way down (it rides straight at x 0): a
+        // SBT_SLED_MISS: three gates well off to the side of the sled's way down (it rides straight at x 0): a
         // level loses a heart at each ("Missed!"), the third is a wipeout; Endless loses none.
         void test_miss_setup()
         {
@@ -1511,8 +1511,8 @@ namespace
             spawn_items();
         }
 
-#ifdef SLED_TEST_FINISH_LOSE
-        // SLED_TEST_FINISH_LOSE=<digits> (with SLED_TEST_FINISH): on the run-in to the finish, one thing per digit,
+#ifdef SBT_SLED_FINISH_LOSE
+        // SBT_SLED_FINISH_LOSE=<digits> (with SBT_SLED_FINISH): on the run-in to the finish, one thing per digit,
         // 80 px apart from 140 px below the start (the line is 480 below it): 1 = a rock straight ahead (a crash),
         // 2 = a gate far to the side (a miss), anything else = nothing there (e.g. 99992: just a miss 20 px above
         // the line, its heart still blinking as you cross it).
@@ -1521,7 +1521,7 @@ namespace
             int digits[8];
             int count = 0;
 
-            for(int code = SLED_TEST_FINISH_LOSE; code > 0 && count < 8; code /= 10)
+            for(int code = SBT_SLED_FINISH_LOSE; code > 0 && count < 8; code /= 10)
             {
                 digits[count++] = code % 10;
             }
@@ -1544,7 +1544,7 @@ namespace
         }
 #endif
 
-        // SLED_TEST_OBSTACLES: every look, in rows either side of the sled's way down.
+        // SBT_SLED_OBSTACLES: every look, in rows either side of the sled's way down.
         void test_obstacles_setup()
         {
             constexpr int xs[] = { -70, -36, 36, 70 };
@@ -1636,7 +1636,7 @@ namespace
             _snow.update(0, -_speed * bn::fixed(7) / 10 * ZOOM);
             place_sled();
             update_hud();
-#if defined(SB_DEV) && defined(SLED_TEST_OBSTACLES)
+#if defined(SB_DEV) && defined(SBT_SLED_OBSTACLES)
             if(_time_frames == 40)
             {
                 SB_SHOT("sled_obstacles");
@@ -1774,10 +1774,10 @@ namespace
 #ifdef SB_DEV
         bool _pool_warned = false;
 #endif
-#ifdef SLED_AUTOPILOT
-        static constexpr int BOT_SKILL = SLED_AUTOPILOT + 0 < 1 ? 2 : SLED_AUTOPILOT + 0 > 3 ? 3 : SLED_AUTOPILOT + 0;
-    #ifdef SLED_BOT_LAG
-        static constexpr int AUTOPILOT_LAG = SLED_BOT_LAG;
+#ifdef SBT_SLED_BOT
+        static constexpr int BOT_SKILL = SBT_SLED_BOT + 0 < 1 ? 2 : SBT_SLED_BOT + 0 > 3 ? 3 : SBT_SLED_BOT + 0;
+    #ifdef SBT_SLED_BOT_LAG
+        static constexpr int AUTOPILOT_LAG = SBT_SLED_BOT_LAG;
     #else
         static constexpr int AUTOPILOT_LAG = BOT_SKILL == 1 ? 14 : BOT_SKILL == 2 ? 9 : 5;     // frames
     #endif
@@ -2014,8 +2014,8 @@ namespace
             bool left = bn::keypad::left_held();
             bool right = bn::keypad::right_held();
 
-#ifdef SLED_AUTOPILOT
-            // Test builds only (make USERFLAGS=-DSLED_AUTOPILOT=1..3): see autopilot_target(). Like a person, the
+#ifdef SBT_SLED_BOT
+            // Test builds only (make USERFLAGS=-DSBT_SLED_BOT=1..3): see autopilot_target(). Like a person, the
             // bot reacts late: it steers for the target it chose AUTOPILOT_LAG frames ago.
             {
                 _bot_targets[_frames % BOT_LAG_SLOTS] = autopilot_target();
@@ -2555,7 +2555,7 @@ namespace
             SB_EV("sled gate missed heart at ", metres(), " m x ", _x.integer(), " gate ", gx, " hearts lost ",
                   _crash_count);
             popup("Missed!", sb::text_color::RED);
-#if defined(SB_DEV) && defined(SLED_TEST_MISS)
+#if defined(SB_DEV) && defined(SBT_SLED_MISS)
             SB_SHOT("sled_missed");
 #endif
 
@@ -2575,8 +2575,8 @@ namespace
             _air = AIR_FRAMES;
             _speed = bn::max(_speed, LAUNCH_SPEED);    // (it doesn't slow down in the air)
             ++_jumps;
-#if defined(SLED_TEST_TRICK)
-            _trick = SLED_TEST_TRICK >= 0 && SLED_TEST_TRICK < TRICK_COUNT ? SLED_TEST_TRICK : (_jumps - 1) % TRICK_COUNT;
+#if defined(SBT_SLED_TRICK)
+            _trick = SBT_SLED_TRICK >= 0 && SBT_SLED_TRICK < TRICK_COUNT ? SBT_SLED_TRICK : (_jumps - 1) % TRICK_COUNT;
 #else
             _trick = sb::rand_range(0, TRICK_COUNT - 2);
 
@@ -2695,7 +2695,7 @@ namespace
             _calm.pending = false;
             SB_EV("sled wipeout at ", metres(), " m", _endless ? " endless" : "");
 
-#if defined(SLED_BOT_LOOP) && defined(SLED_AUTOPILOT)
+#if defined(SBT_SLED_BOT_LOOP) && defined(SBT_SLED_BOT)
             _wipe = wipe_end();                 // test builds: the bots don't watch it
             return;
 #endif
@@ -2986,7 +2986,7 @@ namespace
                 s.sprite->set_position(draw_x(s.x), draw_y(s.y));
             }
 
-#if defined(SB_DEV) && defined(SLED_TEST_FINISH)
+#if defined(SB_DEV) && defined(SBT_SLED_FINISH)
             SB_SHOT("sled_finish");
 #endif
         }
@@ -3170,7 +3170,7 @@ namespace
                 bool cheer;
                 trick_pose(_trick_mat, _trick, t, dx, dy, cheer);
                 frame = cheer ? SKI_TRICK : SKI_JUMP;
-#if defined(SB_DEV) && defined(SLED_TEST_TRICK)
+#if defined(SB_DEV) && defined(SBT_SLED_TRICK)
                 if(t == AIR_FRAMES / 2)
                 {
                     BN_LOG("SHOT sled_trick_", TRICK_KEYS[_trick]);
@@ -3548,7 +3548,7 @@ namespace
         {
             clear_buddy();
             _push_t = -1;
-#ifdef SLED_TEST_CALM
+#ifdef SBT_SLED_CALM
             SB_EV("sled ski teacher none: test calm");
             return;
 #endif
@@ -4737,14 +4737,14 @@ namespace
                 }
             }
 
-#ifdef SLED_TEST_CALM
+#ifdef SBT_SLED_CALM
             if(_endless && _ski)
             {
                 type = _sections % 2 == 0 ? SEC_CALM : SEC_OPEN;    // test builds: calm, open, calm ...
             }
 #endif
 
-#ifdef SLED_TEST_TRICK
+#ifdef SBT_SLED_TRICK
             type = SEC_JUMP;                    // test builds: a ramp straight ahead, again and again
 #endif
 
@@ -4760,7 +4760,7 @@ namespace
                 int len = _gen.range(320, 440);
                 end = d0 + len;
                 int x1 = reach(x0, _gen.range(-50, 50), len, 35);
-#ifdef SLED_TEST_CALM
+#ifdef SBT_SLED_CALM
                 x1 = 0;                         // test builds: straight down the middle, for a sled that isn't steered
 #endif
                 line.add(end, x1);
@@ -4831,7 +4831,7 @@ namespace
                 // A ramp on the line with a log right after it (two logs side by side from tier 2: go round
                 // the long way or jump), then a gate where you land.
                 int rx = bn::clamp(reach(x0, _gen.range(-45, 45), 140, 35), -50, 50);
-#ifdef SLED_TEST_TRICK
+#ifdef SBT_SLED_TRICK
                 rx = 0;                         // straight ahead of a sled that isn't steered
 #endif
                 int rd = d0 + bn::max(140, bn::abs(rx - x0) * 3);
@@ -4922,7 +4922,7 @@ namespace
                 };
                 int rx1 = yours(reach(x0, side * 4, r1 - d0, 35));
                 int rx2 = yours(bn::clamp(rx1 + _gen.range(-20, 20), -50, 50));
-#ifdef SLED_TEST_CALM
+#ifdef SBT_SLED_CALM
                 rx1 = 0;                        // test builds: straight ahead of a skier who isn't steered
                 rx2 = 0;
 #endif
@@ -5053,11 +5053,11 @@ namespace
             SB_EV("sled section finish at ", _finish_d / PX_PER_METRE, " m tier ", t);
         }
 
-#ifdef SLED_AUTOPILOT
+#ifdef SBT_SLED_BOT
         // Test builds only: where the autopilot wants to be. It tries x positions across the hill and picks the
         // one with the fewest obstacles in the next `look` pixels, near the next gate or ramp.
-        // SLED_AUTOPILOT=1 (weak: looks 80 px ahead, ignores gates, reacts 14 frames late), 2 (average, 9 frames),
-        // 3 (strong: looks further, chases gates, 5 frames). SLED_BOT_LAG=<frames> sets the lag for any skill.
+        // SBT_SLED_BOT=1 (weak: looks 80 px ahead, ignores gates, reacts 14 frames late), 2 (average, 9 frames),
+        // 3 (strong: looks further, chases gates, 5 frames). SBT_SLED_BOT_LAG=<frames> sets the lag for any skill.
         int autopilot_target() const
         {
             constexpr int skill = BOT_SKILL;
@@ -5179,7 +5179,7 @@ namespace
                 lift = AIR_HEIGHT * 4 * t * _air / (AIR_FRAMES * AIR_FRAMES);
                 frame = 0;
                 trick_pose(_trick_mat, _trick, t, rider_dx, rider_dy, cheer);
-#if defined(SB_DEV) && defined(SLED_TEST_TRICK)
+#if defined(SB_DEV) && defined(SBT_SLED_TRICK)
                 if(t == AIR_FRAMES / 2)
                 {
                     BN_LOG("SHOT sled_trick_", TRICK_KEYS[_trick]);
@@ -6248,16 +6248,16 @@ namespace
         return results_menu(false, cleared ? "Ride again" : "Try again");
     }
 
-#if defined(SLED_BOT_LOOP) && defined(SLED_AUTOPILOT)
-    // Test builds only: the bot rides SLED_BOT_RUNS runs in a row (no menus, results or records) and logs each.
-    #ifndef SLED_BOT_RUNS
-        #define SLED_BOT_RUNS 30
+#if defined(SBT_SLED_BOT_LOOP) && defined(SBT_SLED_BOT)
+    // Test builds only: the bot rides SBT_SLED_BOT_RUNS runs in a row (no menus, results or records) and logs each.
+    #ifndef SBT_SLED_BOT_RUNS
+        #define SBT_SLED_BOT_RUNS 30
     #endif
     void bot_loop(sled_game& game)
     {
-        constexpr int mode = SLED_BOT_LOOP;
+        constexpr int mode = SBT_SLED_BOT_LOOP;
 
-        for(int run = 0; run < SLED_BOT_RUNS; ++run)
+        for(int run = 0; run < SBT_SLED_BOT_RUNS; ++run)
         {
             if(mode >= LEVEL_COUNT)
             {
@@ -6328,8 +6328,8 @@ bool sb::sled_mode_record(int index, const char*& name, bn::string<40>& text)
 void sb::sled_run()
 {
     bn::bg_palettes::set_transparent_color(bn::color(29, 30, 31));
-#ifdef SLED_TEST_PLAYER
-    set_player_character(SLED_TEST_PLAYER);     // test builds: ride as character <id> (who pushes, who cheers)
+#ifdef SBT_SLED_PLAYER
+    set_player_character(SBT_SLED_PLAYER);     // test builds: ride as character <id> (who pushes, who cheers)
 #endif
 
     {
@@ -6341,27 +6341,27 @@ void sb::sled_run()
         // How to play: the picture pages (sb_controls.h), the first time and under "How to play" in the pause menu.
         sled_controls controls(game);
 
-#if defined(SLED_BOT_LOOP) && defined(SLED_AUTOPILOT)
+#if defined(SBT_SLED_BOT_LOOP) && defined(SBT_SLED_BOT)
         set_controls_pages(controls_pages_now(), &controls, GAME_SLED);
         bot_loop(game);
 #endif
 
-#if defined(SLED_TEST_FINISH) || defined(SLED_TEST_TRICK) || defined(SLED_TEST_WIPEOUT) || \
-    defined(SLED_TEST_OBSTACLES) || defined(SLED_TEST_MISS) || defined(SLED_TEST_CALM)
+#if defined(SBT_SLED_FINISH) || defined(SBT_SLED_TRICK) || defined(SBT_SLED_WIPEOUT) || \
+    defined(SBT_SLED_OBSTACLES) || defined(SBT_SLED_MISS) || defined(SBT_SLED_CALM)
         // Test builds: no pages or menu, straight onto the hill.
         set_controls_pages(controls_pages_now(), &controls, GAME_SLED);
         bool skip_menu = true;
         bool play = true;
-    #if defined(SLED_TEST_FINISH)
+    #if defined(SBT_SLED_FINISH)
         g_mode_choice = MODE_DOWNHILL;
-        g_level_choice = bn::clamp(SLED_TEST_FINISH + 0, 0, LEVEL_COUNT - 1);
-    #elif defined(SLED_TEST_WIPEOUT)
-        g_mode_choice = SLED_TEST_WIPEOUT + 0 >= LEVEL_COUNT ? MODE_ENDLESS : MODE_DOWNHILL;
-        g_level_choice = bn::clamp(SLED_TEST_WIPEOUT + 0, 0, LEVEL_COUNT - 1);
-    #elif defined(SLED_TEST_MISS)
-        g_mode_choice = SLED_TEST_MISS + 0 >= LEVEL_COUNT ? MODE_ENDLESS : MODE_DOWNHILL;
-        g_level_choice = bn::clamp(SLED_TEST_MISS + 0, 0, LEVEL_COUNT - 1);
-    #elif defined(SLED_TEST_CALM)
+        g_level_choice = bn::clamp(SBT_SLED_FINISH + 0, 0, LEVEL_COUNT - 1);
+    #elif defined(SBT_SLED_WIPEOUT)
+        g_mode_choice = SBT_SLED_WIPEOUT + 0 >= LEVEL_COUNT ? MODE_ENDLESS : MODE_DOWNHILL;
+        g_level_choice = bn::clamp(SBT_SLED_WIPEOUT + 0, 0, LEVEL_COUNT - 1);
+    #elif defined(SBT_SLED_MISS)
+        g_mode_choice = SBT_SLED_MISS + 0 >= LEVEL_COUNT ? MODE_ENDLESS : MODE_DOWNHILL;
+        g_level_choice = bn::clamp(SBT_SLED_MISS + 0, 0, LEVEL_COUNT - 1);
+    #elif defined(SBT_SLED_CALM)
         g_mode_choice = MODE_ENDLESS;   // ski Endless, straight into a calm stretch (decision 0067)
         g_level_choice = 0;
     #else
@@ -6385,11 +6385,11 @@ void sb::sled_run()
                 }
                 else
                 {
-#ifdef SLED_TEST_FINISH
+#ifdef SBT_SLED_FINISH
                     if(skip_menu)
                     {
                         game.reset_level(g_level_choice, LEVELS[g_level_choice].length - 480);
-    #ifdef SLED_TEST_FINISH_LOSE
+    #ifdef SBT_SLED_FINISH_LOSE
                         game.test_finish_lose_setup(LEVELS[g_level_choice].length - 480);
     #endif
                     }
@@ -6400,17 +6400,17 @@ void sb::sled_run()
                     }
                 }
 
-#if defined(SLED_TEST_WIPEOUT)
+#if defined(SBT_SLED_WIPEOUT)
                 if(skip_menu)
                 {
                     game.test_wipeout_setup();
                 }
-#elif defined(SLED_TEST_OBSTACLES)
+#elif defined(SBT_SLED_OBSTACLES)
                 if(skip_menu)
                 {
                     game.test_obstacles_setup();
                 }
-#elif defined(SLED_TEST_MISS)
+#elif defined(SBT_SLED_MISS)
                 if(skip_menu)
                 {
                     game.test_miss_setup();

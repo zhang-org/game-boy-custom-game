@@ -38,8 +38,8 @@
 // it bursts into crumbs (crack, burst, halves falling, crumbs, and the sfx_crumble crunch). A cookie shows a bold
 // crack and gives a little shiver now and then, so you can tell before you land.
 //
-// Test switches: CLIMB_AUTOPILOT=1..3 (weak / average / strong bot, plays run after run, logs each height; use it
-// with SB_TEST_GAME=3), CLIMB_TEST_START=<metres> (start that high). Dev ROM: R during a climb calls a reindeer.
+// Test switches: SBT_CLIMB_BOT=1..3 (weak / average / strong bot, plays run after run, logs each height; use it
+// with SBT_CORE_GAME=3), SBT_CLIMB_START=<metres> (start that high). Dev ROM: R during a climb calls a reindeer.
 // Art: tools/art/make_climb.py -> graphics/climb/. Music: catch_song.
 #include <initializer_list>
 
@@ -490,12 +490,12 @@ namespace
                 _floor.push_back(bn::move(s));
             }
 
-#ifdef CLIMB_TEST_START
+#ifdef SBT_CLIMB_START
             // Test builds: start high up (the floor is far below), with the zone of that height.
-            _origin = px_of_metres(CLIMB_TEST_START);
+            _origin = px_of_metres(SBT_CLIMB_START);
             _floor_alive = false;
             _floor.clear();
-            _zone = zone_of(CLIMB_TEST_START);
+            _zone = zone_of(SBT_CLIMB_START);
             _backdrop.set_item(zone_bg(_zone));
             bn::bg_palettes::set_transparent_color(ZONE_SKY[_zone]);
             add_platform(SHELF, 0, 0, true);
@@ -708,7 +708,7 @@ namespace
             }
         }
 
-#ifdef CLIMB_AUTOPILOT
+#ifdef SBT_CLIMB_BOT
         input autopilot();
 #endif
 
@@ -1807,8 +1807,8 @@ namespace
         friend class climb_controls;
     };
 
-#ifdef CLIMB_AUTOPILOT
-    // Test builds only (make USERFLAGS=-DCLIMB_AUTOPILOT=N): 1 weak, 2 average, 3 strong. It aims for the highest
+#ifdef SBT_CLIMB_BOT
+    // Test builds only (make USERFLAGS=-DSBT_CLIMB_BOT=N): 1 weak, 2 average, 3 strong. It aims for the highest
     // platform it can still land on (it knows gingerbread breaks) and steers there. The weaker bots look again
     // less often and aim less well, like a person. (Stage 4 kept their aim and reaction times in screen pixels and
     // frames, so the smaller platforms count against them as they would against a person.)
@@ -1818,8 +1818,8 @@ namespace
         static fixed s_target_x;
         static bool s_has_target = false;
         static int s_error = 0;
-        constexpr int LOOK_EVERY = CLIMB_AUTOPILOT == 1 ? 9 : (CLIMB_AUTOPILOT == 2 ? 4 : 1);
-        constexpr int AIM_ERROR = CLIMB_AUTOPILOT == 1 ? 9 : (CLIMB_AUTOPILOT == 2 ? 5 : 1);
+        constexpr int LOOK_EVERY = SBT_CLIMB_BOT == 1 ? 9 : (SBT_CLIMB_BOT == 2 ? 4 : 1);
+        constexpr int AIM_ERROR = SBT_CLIMB_BOT == 1 ? 9 : (SBT_CLIMB_BOT == 2 ? 5 : 1);
         input in;
 
         if(_phase == phase::READY)
@@ -2286,7 +2286,7 @@ void sb::climb_run()
         // How to play: the picture pages (and the next-ornament card) the first time, and in the pause menu.
         climb_controls controls(game);
         bool quit = ! game_intro_pages(GAME_CLIMB, CONTROLS_PAGES, controls);
-#ifdef CLIMB_AUTOPILOT
+#ifdef SBT_CLIMB_BOT
         int run = 0;
 #endif
 
@@ -2302,7 +2302,7 @@ void sb::climb_run()
                 in.right = bn::keypad::right_held();
                 in.go = bn::keypad::a_pressed();
                 in.start = bn::keypad::start_pressed();
-#ifdef CLIMB_AUTOPILOT
+#ifdef SBT_CLIMB_BOT
                 in = game.autopilot();
 #endif
 #ifdef SB_DEV
@@ -2356,7 +2356,7 @@ void sb::climb_run()
                 break;
             }
 
-#ifdef CLIMB_AUTOPILOT
+#ifdef SBT_CLIMB_BOT
             ++run;
             BN_LOG("climb: run ", run, " end height ", game.metres(), " frames ", game.frames(), " springs ",
                    game.springs(), " reindeer ", game.boosts(), " cookies ", game.cookies_broken());

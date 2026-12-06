@@ -4,6 +4,7 @@
 
 #include "bn_optional.h"
 #include "bn_sprite_ptr.h"
+#include "sb_test_flags.h"
 #include "bn_string.h"
 #include "bn_vector.h"
 
@@ -62,14 +63,14 @@ namespace sb::horse
         int _shown_hint = -1;
         bool _hud_visible = false;
         bool _scene_hidden = false;
-#ifdef HORSE_AUTOPILOT
+#ifdef SBT_HORSE_BOT
         int _auto_for = -1;
         int _auto_dx = 0;
         int _auto_hold = 0;
         int _auto_held = -1;            // frames A has been held for this jump (-1: not jumping)
         int _auto_duck = 0;             // where it starts and stops ducking (a garland), from its middle
         int _auto_unduck = 0;
-        int _auto_dash = 0;             // HORSE_AUTOPILOT_DASH: its timing error (frames)
+        int _auto_dash = 0;             // SBT_HORSE_BOT_DASH: its timing error (frames)
 #endif
 
         bool helpers() const;
