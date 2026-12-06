@@ -417,7 +417,7 @@ namespace sb
         constexpr int FOOTPRINT_POOL = 10;                 // how many snow footprints exist at once
         constexpr int FOOTPRINT_FRESH_STEPS = 5;           // after this many more steps they turn pale ...
         constexpr int FOOTPRINT_GONE_STEPS = 10;           // ... and after this many they disappear
-        constexpr int TRAIL_POOL = 11;                     // prints left by the pony and Cheng (decision 0052) ...
+        constexpr int TRAIL_POOL = 12;                     // prints left by the pony and Cheng (decision 0052) ...
         constexpr int TRAIL_FRESH_FRAMES = 240;            // ... fresh this long, then pale ...
         constexpr int TRAIL_GONE_FRAMES = 420;             // ... and gone after this long
         constexpr int PRINT_HOOF = 4;                      // world_prints 4-5: a hoofprint, fresh and pale
@@ -2057,12 +2057,8 @@ namespace sb
             constexpr int ORNAMENT_Z = 2;
             bn::vector<bn::sprite_ptr, GAME_COUNT + 1> ornaments;
             bn::vector<int, GAME_COUNT + 1> gold_ornaments;     // which of `ornaments` sparkle
-            bn::sprite_ptr sparkle = bn::sprite_items::world_ornaments.create_sprite(0, 0, 23);
-            sparkle.set_camera(camera);
-            sparkle.set_bg_priority(TOP_LAYER_PRIORITY);
-            sparkle.set_z_order(ORNAMENT_Z);
-            sparkle.set_visible(false);
-            int sparkle_timer = 60;
+            int sparkle_timer = 60;                 // (their sparkle is the `effect` sprite, lent)
+            bool sparkle_on = false;
 
             auto hang_ornaments = [&]() {
                 ornaments.clear();
@@ -2213,12 +2209,22 @@ namespace sb
             reflection.set_visible(false);
             int reflection_level = 0;       // 0 (hidden) .. REFLECTION_FADE (fully shown)
 
-            // Apple and heart for the pony (hidden until needed).
+            // The one spare effect sprite (hidden until needed): carrot and heart for the pony, hearts, Billy's fish for
+            // Easton, Cheng's sneeze, and between those the sparkle on the tree (decision 0073: it had its own sprite).
             bn::sprite_ptr effect = bn::sprite_items::world_fx.create_sprite(0, 0);
             effect.set_camera(camera);
             effect.set_bg_priority(1);
             effect.set_z_order(-1);
             effect.set_visible(false);
+
+            // Shows `frame` of world_fx on it, over everything (whatever it was showing is gone).
+            auto take_effect = [&](int frame) {
+                sparkle_on = false;
+                effect.set_tiles(bn::sprite_items::world_fx.tiles_item(), frame);
+                effect.set_bg_priority(1);
+                effect.set_z_order(-1);
+                effect.set_visible(true);
+            };
 
             // The hidden presents not found yet (glinting now and then). In front of or behind the top layer
             // as tools/art/depth_audit.py worked out for each (a present is much shorter than a person), so the
@@ -2829,13 +2835,12 @@ namespace sb
             };
 
             auto start_heart = [&](const cat_state& cat, int lift) {
-                if(! effect.visible())
+                if(sparkle_on || ! effect.visible())
                 {
                     heart_age = 0;
                     heart_at = bn::fixed_point(cat.sprite.x(), cat.sprite.y() - lift);
-                    effect.set_tiles(bn::sprite_items::world_fx.tiles_item(), 1);
+                    take_effect(1);
                     effect.set_position(heart_at);
-                    effect.set_visible(true);
                 }
             };
 
@@ -3962,6 +3967,14 @@ namespace sb
 
             update_news();
 
+            auto end_sparkle = [&]() {
+                if(sparkle_on)
+                {
+                    sparkle_on = false;
+                    effect.set_visible(false);
+                }
+            };
+
             auto animate_extras = [&]() {
                 constexpr int SPARKLE_FRAMES = 9;
 
@@ -3982,17 +3995,21 @@ namespace sb
 
                 if(gold_ornaments.empty())
                 {
-                    sparkle.set_visible(false);
+                    end_sparkle();
                 }
-                else if(--sparkle_timer == SPARKLE_FRAMES)
+                else if(--sparkle_timer == SPARKLE_FRAMES && ! effect.visible())
                 {
                     const bn::sprite_ptr& shiny = ornaments[gold_ornaments[rand_range(0, gold_ornaments.size() - 1)]];
-                    sparkle.set_position(shiny.x() + 4, shiny.y() - 4);
-                    sparkle.set_visible(true);
+                    sparkle_on = true;
+                    effect.set_tiles(bn::sprite_items::world_ornaments.tiles_item(), 23);
+                    effect.set_bg_priority(TOP_LAYER_PRIORITY);
+                    effect.set_z_order(ORNAMENT_Z);
+                    effect.set_position(shiny.x() + 4, shiny.y() - 4);
+                    effect.set_visible(true);
                 }
                 else if(sparkle_timer <= 0)
                 {
-                    sparkle.set_visible(false);
+                    end_sparkle();
                     sparkle_timer = rand_range(60, 100) + SPARKLE_FRAMES;
                 }
 
@@ -4403,8 +4420,7 @@ namespace sb
                 if(choice == 0)
                 {
                     // The carrot flies from you to the pony's mouth ...
-                    effect.set_tiles(bn::sprite_items::world_fx.tiles_item(), 63);
-                    effect.set_visible(true);
+                    take_effect(63);
 
                     for(int i = 0; i <= 20; ++i)
                     {
@@ -4426,8 +4442,7 @@ namespace sb
 
                     horse_override = 0;
                     // ... and a heart floats up.
-                    effect.set_tiles(bn::sprite_items::world_fx.tiles_item(), 1);
-                    effect.set_visible(true);
+                    take_effect(1);
                     sfx(bn::sound_items::sfx_confirm);
 
                     for(int i = 0; i < 45; ++i)
@@ -4442,8 +4457,7 @@ namespace sb
                 }
                 else
                 {
-                    effect.set_tiles(bn::sprite_items::world_fx.tiles_item(), 1);
-                    effect.set_visible(true);
+                    take_effect(1);
                     sfx(bn::sound_items::sfx_select);
                     horse_override = 0;
 
@@ -5345,8 +5359,7 @@ namespace sb
                 }
 
                 deer.set_y(base_y);
-                effect.set_tiles(bn::sprite_items::world_fx.tiles_item(), 1);
-                effect.set_visible(true);
+                take_effect(1);
                 sfx(bn::sound_items::sfx_confirm);
 
                 for(int i = 0; i < 45; ++i)
@@ -6427,7 +6440,6 @@ namespace sb
                 constexpr int push[20] = { 0, 1, 2, 4, 5, 5, 4, 3, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
                 int dx = bn::clamp(cell_x - cat.x, -1, 1), dy = bn::clamp(cell_y - cat.y, -1, 1);
                 int each = frames / bn::max(hearts, 1);
-                effect.set_tiles(bn::sprite_items::world_fx.tiles_item(), 1);
 
                 for(int i = 0; i < frames; ++i)
                 {
@@ -6445,10 +6457,15 @@ namespace sb
 
                     if(hearts)
                     {
-                        int h = i / each;
-                        effect.set_visible(h < hearts && i >= 4);
+                        int h = bn::min(i / each, hearts - 1);
+
+                        if(i == 0)
+                        {
+                            take_effect(1);
+                        }
+
                         effect.set_position(world_x(cat.x) + (h % 2 ? 6 : hearts > 1 ? -4 : 0),
-                                            world_y(cat.y) - 8 - (i % each) / 3);
+                                            world_y(cat.y) - 8 - (i - h * each) / 3);
                     }
 
                     idle(1);
@@ -6482,9 +6499,8 @@ namespace sb
                 }
 
                 sfx(bn::sound_items::sfx_whoosh);   // CHOO!
-                effect.set_tiles(bn::sprite_items::world_fx.tiles_item(), 61);
+                take_effect(61);
                 effect.set_position(pos_x - dx * 8, pos_y - dy * 4);
-                effect.set_visible(true);
 
                 if(room)
                 {
@@ -6547,8 +6563,7 @@ namespace sb
                 cat_state& cat = cats[easton];
                 int side = cat.left ? -1 : 1;
                 bn::fixed to_x = cat.sprite.x() + side * 11, to_y = cat.sprite.y() + 2;
-                effect.set_tiles(bn::sprite_items::world_fx.tiles_item(), FISH_FRAME);
-                effect.set_visible(true);
+                take_effect(FISH_FRAME);
                 sfx(bn::sound_items::sfx_whoosh);
 
                 for(int i = 0; i <= 20; ++i)
