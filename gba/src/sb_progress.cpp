@@ -101,7 +101,9 @@ namespace sb::progress
             // (weak), 94 / 82 / 27 % (average) and 99 / 95 / 50 % (strong) of climbs (PR #95). Bronze moved from
             // 150 m (weak 48 %) so the weakest climbers keep about their Preview 3 share; Silver and Gold stay put
             // and are a little easier than before, in the spirit of Adam's "a little too much".
-            { goal_kind::SCORE, { 120, 400, 750 }, { "Reach 120 m", "Reach 400 m", "Reach 750 m" } },
+            // Round 9 (decision 0062, Adam): every place is 200 m tall, so the ornaments are at the tops of the first
+            // three: 200 m (the workshop), 400 m (the rooftops) and 600 m (the clouds).
+            { goal_kind::SCORE, { 200, 400, 600 }, { "Reach 200 m", "Reach 400 m", "Reach 600 m" } },
             // GAME_FISHING: score of a 3-cast run, at any level (decision 0019). Stage 4 (a fixed set of fish per
             // cast, deeper casts, decision 0029): FISHING_AUTOPILOT bots (2 x 150 000 frames each) reach them in
             // 58 / 3-6 / 0 % (weak, which never waits for a fish), 100 / 93-96 / 20-26 % (average) and
@@ -750,10 +752,10 @@ namespace sb::progress
         check(tier_for_result(GAME_FLAPPY, 0, 24) == 0 && tier_for_result(GAME_FLAPPY, 0, 25) == TIER_BRONZE &&
               tier_for_result(GAME_FLAPPY, 0, 50) == TIER_SILVER && tier_for_result(GAME_FLAPPY, 0, 100) == TIER_GOLD,
               "tier_for_result: flappy 24/25/50/100");
-        check(tier_for_result(GAME_CLIMB, 0, 119) == 0 && tier_for_result(GAME_CLIMB, 0, 120) == TIER_BRONZE &&
-              tier_for_result(GAME_CLIMB, 0, 400) == TIER_SILVER && tier_for_result(GAME_CLIMB, 0, 749) == TIER_SILVER &&
-              tier_for_result(GAME_CLIMB, 1, 750) == TIER_GOLD && earned_tier(GAME_CLIMB) == 0,
-              "tier_for_result: climb 119/120/400/749/750 m, any level, nothing saved");
+        check(tier_for_result(GAME_CLIMB, 0, 199) == 0 && tier_for_result(GAME_CLIMB, 0, 200) == TIER_BRONZE &&
+              tier_for_result(GAME_CLIMB, 0, 400) == TIER_SILVER && tier_for_result(GAME_CLIMB, 0, 599) == TIER_SILVER &&
+              tier_for_result(GAME_CLIMB, 1, 600) == TIER_GOLD && earned_tier(GAME_CLIMB) == 0,
+              "tier_for_result: climb 199/200/400/599/600 m, any level, nothing saved");
         check(tier_for_result(GAME_SLED, 2, 1) == TIER_GOLD && tier_for_result(GAME_SLED, 2, 0) == 0,
               "tier_for_result: sled finish on Hard");
         check(tier_for_result(GAME_PINGPONG, 0, 0) == 0 && tier_for_result(GAME_PINGPONG, 3, 1) == 0 &&
@@ -764,7 +766,7 @@ namespace sb::progress
         check(same(goal_text(GAME_FLAPPY, TIER_SILVER), "Reach 50"), "goal text");
         check(same(next_goal_text(GAME_FLAPPY), "All gold!"), "next goal: all gold");
         check(same(next_goal_text(GAME_PINGPONG), "Gold: Win on Hard"), "next goal: pingpong");
-        check(same(next_goal_text(GAME_CLIMB), "Bronze: Reach 120 m"), "next goal: climb");
+        check(same(next_goal_text(GAME_CLIMB), "Bronze: Reach 200 m"), "next goal: climb");
         BN_LOG("PROGRESS next goals: ", next_goal_text(GAME_SLED), " | ", next_goal_text(GAME_HORSE));
 
         // Gold count

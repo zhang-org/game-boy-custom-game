@@ -24,9 +24,14 @@
 // bounce the same height, so the level is the same.
 //
 // Round 7 (decision 0041): the clouds and above are a bit fairer; the reindeer lets you go high on the screen over
-// a band of easy shelves; after the stars come the Aurora (a gentle side wind), the Moon (a floaty bounce, same
-// height) and the North Star (star platforms that bob). (Round 7's family at the side panels' windows was taken
-// out again in round 8, decision 0046: too distracting.)
+// a band of easy shelves; after the stars come the Aurora, the Moon (a floaty bounce, same height) and the North
+// Star (star platforms that bob). (Round 7's family at the side panels' windows was taken out again in round 8,
+// decision 0046: too distracting.)
+//
+// Round 9 (decision 0062): every place (level) is 200 m tall and the ornaments are at 200 / 400 / 600 m, the end of
+// the workshop, the rooftops and the clouds. The Aurora's wind is gone. Each place has its own platforms (toy
+// shelves, snowy roofs, rainbows, starry planks, ice, moon rock, gold stars), cookies are a bit rarer (most of all
+// in the clouds), and a reindeer always stands on top of a shelf.
 //
 // Test switches: CLIMB_AUTOPILOT=1..3 (weak / average / strong bot, plays run after run, logs each height; use it
 // with SB_TEST_GAME=3), CLIMB_TEST_START=<metres> (start that high). Dev ROM: R during a climb calls a reindeer.
@@ -63,7 +68,6 @@
 #include "bn_sprite_items_climb_platforms.h"
 #include "bn_sprite_items_climb_reindeer.h"
 #include "bn_sprite_items_climb_spring.h"
-#include "bn_sprite_items_climb_wind.h"
 #include "bn_sprite_items_world_ornaments.h"
 
 #include "sb_audio.h"
@@ -147,19 +151,20 @@ namespace
 
     // Where and how often a reindeer turns up (follow-up to decision 0041: more often, and not on a fixed rhythm).
     // After one, the next can't come for REINDEER_SPACE_MIN..MAX m (a new random spacing each time; it was always
-    // 250 m), then each plain chain shelf has a REINDEER_PCT % chance (was 4). It hovers over that shelf, up to
-    // REINDEER_DX px to either side (but clear of the side panels) and REINDEER_DY_MIN..MAX px above it (it was
-    // always right over the shelf, 17 px up): always inside one bounce from the shelf, so it's never out of reach.
-    // The tow itself (BOOST_FRAMES x BOOST_SPEED) is unchanged.
-    constexpr int REINDEER_FIRST = 120;     // none below the rooftops
+    // 250 m), then each plain chain shelf has a REINDEER_PCT % chance (was 4). The tow itself (BOOST_FRAMES x
+    // BOOST_SPEED) is unchanged.
+    // Round 9 (decision 0062, Adam: they should sit on the platforms so they're easy to get): it stands on top of
+    // that shelf, in the middle, its hooves on the surface (it used to hover up to 36 px to the side and 40 px up).
+    // Land anywhere on the shelf's middle and you touch it; you usually touch it on the way down already.
+    constexpr int REINDEER_FIRST = 120;     // none in the first part of the workshop
     constexpr int REINDEER_SPACE_MIN = 150, REINDEER_SPACE_MAX = 230;
     constexpr int REINDEER_PCT = 6;
-    constexpr int REINDEER_DX = 36;
-    constexpr int REINDEER_EDGE = FIELD_HALF - 16;  // its middle stays this far in (the sprite is 32 px wide)
-    constexpr int REINDEER_DY_MIN = 17, REINDEER_DY_MAX = 40;
-    // You touch it when your feet are within 28 px below its middle (the touch test in collide()); a bounce
-    // lifts your feet JUMP_HEIGHT, so the highest one is still well inside a bounce.
-    static_assert(REINDEER_DY_MAX - 28 <= JUMP_HEIGHT - 24, "a reindeer must stay reachable from its shelf");
+    constexpr int REINDEER_STAND = 8;       // its middle above the shelf's surface (the standing frames' hooves are
+                                            // on row 24 of the 32x32 sprite, 8 px below its middle)
+    constexpr int REINDEER_TOUCH_X = 15;    // you touch it within this many px of its middle (its body is 26 wide)
+    // The touch test in collide(): the feet within 8 px above its middle and BODY_H + 10 below it. Standing on a
+    // shelf, it's touched by feet anywhere from the surface up to 16 px above it.
+    static_assert(REINDEER_STAND <= 8 + BODY_H, "a reindeer on a shelf must be touched by feet on that shelf");
 
     // ------------------------------------------------------------------------------------------ the level
     // The "chain": a line of platforms you can bounce on that stay (shelves and movers), each at most MAX_GAP above
@@ -194,31 +199,28 @@ namespace
         return bn::min(21 + m * 5 / 100, GAP_MAX_TOP);
     }
 
-    // The scenery zones, by height in metres: the workshop, the rooftops, the clouds, the stars, and since round 7
-    // (decision 0041) the Aurora, the Moon and the North Star, each with a small twist on the same bounce.
+    // The scenery zones (the places, or levels), by height in metres: the workshop, the rooftops, the clouds, the
+    // stars, and since round 7 (decision 0041) the Aurora, the Moon and the North Star. Since round 9 (decision
+    // 0062) every place is ZONE_HEIGHT m tall, and the ornaments (sb_progress.cpp) are at the tops of the first
+    // three: 200, 400 and 600 m. (The Aurora's wind is gone: it's just a place to see now.)
     enum zone_id
     {
         ZONE_SHOP, ZONE_ROOFS, ZONE_CLOUDS, ZONE_STARS,
-        ZONE_AURORA,    // a gentle side wind that turns round now and then (WIND_SPEED)
+        ZONE_AURORA,
         ZONE_MOON,      // a floaty bounce: lower gravity and a slower bounce, the same height (MOON_GRAVITY)
         ZONE_NORTH,     // the star platforms bob gently up and down (BOB_AMP)
         ZONE_COUNT
     };
-    constexpr int ZONE_START[ZONE_COUNT] = { 0, 120, 350, 700, 900, 1100, 1300 };
+    constexpr int ZONE_HEIGHT = 200;
+    constexpr int ZONE_START[ZONE_COUNT] = { 0, 200, 400, 600, 800, 1000, 1200 };
+    static_assert(ZONE_START[ZONE_COUNT - 1] == ZONE_HEIGHT * (ZONE_COUNT - 1));
     constexpr const char* ZONE_NAMES[ZONE_COUNT] = {
-        "Workshop", "Rooftops!", "Clouds!", "Stars!", "Aurora: wind!", "The Moon: floaty!", "North Star!"
+        "Workshop", "Rooftops!", "Clouds!", "Stars!", "Aurora!", "The Moon: floaty!", "North Star!"
     };
     constexpr bn::color ZONE_SKY[ZONE_COUNT] = {
         bn::color(9, 5, 4), bn::color(3, 4, 9), bn::color(4, 7, 15), bn::color(2, 1, 6), bn::color(1, 3, 5),
         bn::color(1, 1, 4), bn::color(1, 1, 4)
     };
-
-    // The Aurora's wind: it pushes you sideways by up to WIND_SPEED px/frame (a sixth of the top steering speed),
-    // easing from one side to the other and back every WIND_CYCLE frames. Every platform stays reachable: with the
-    // wind or against it, there's always a way round the wrapping playfield that it helps.
-    constexpr fixed WIND_SPEED = 0.35;
-    constexpr int WIND_CYCLE = 600;
-    constexpr int WIND_STREAKS = 6;         // the gusts of snow that show it (32 px long since the follow-up)
 
     // The Moon: gravity x0.7 and the bounce x0.837 (the square root), so every bounce is as high as anywhere else
     // (the level and both promises stay the same) but takes about 20% longer. The choice is made at each bounce,
@@ -229,6 +231,10 @@ namespace
     // The North Star: its shelves (stars) bob BOB_AMP px up and down every 2 s. Chain gaps there are at most
     // MAX_GAP - 2 x BOB_AMP between their middles, so they're never more than MAX_GAP apart.
     constexpr int BOB_AMP = 3;
+
+    // Round 9 (decision 0062): cookies (and cookie twins) in the clouds, as a % of chain steps (ginger_pct()).
+    constexpr int GINGER_PCT_CLOUDS = 12;
+    constexpr int TWIN_PCT_CLOUDS = 5;
     constexpr int ZONE_FADE = 24;           // frames to fade the old backdrop out (and as many for the new one in)
 
     const bn::regular_bg_item& zone_bg(int zone)
@@ -268,8 +274,14 @@ namespace
     enum platform_frame
     {
         F_SHELF, F_SHELF_SNOW, F_GINGER, F_GINGER_CRACK, F_GINGER_BROKEN, F_PUFF, F_PUFF_POP, F_TRAIN, F_TRAIN_2,
-        F_SLED, F_SLED_2, F_FLOOR, F_ICE, F_MOON_ROCK, F_STAR, F_STAR_2, F_ROCKET, F_ROCKET_2
+        F_SLED, F_SLED_2, F_FLOOR, F_ICE, F_MOON_ROCK, F_STAR, F_STAR_2, F_ROCKET, F_ROCKET_2,
+        F_ROOF, F_RAINBOW, F_STARRY, F_PLANE, F_PLANE_2      // round 9 (decision 0062): each place's own platforms
     };
+
+    // Each place's platforms (round 9, decision 0062): what a shelf (stays put) and a mover look like there. The
+    // cookie (gingerbread) and the cloud puff look the same everywhere, so you always know them.
+    constexpr int ZONE_SHELF[ZONE_COUNT] = { F_SHELF, F_ROOF, F_RAINBOW, F_STARRY, F_ICE, F_MOON_ROCK, F_STAR };
+    constexpr int ZONE_MOVER[ZONE_COUNT] = { F_TRAIN, F_SLED, F_PLANE, F_SLED, F_SLED, F_ROCKET, F_ROCKET };
 
     enum platform_kind : uint8_t
     {
@@ -280,7 +292,7 @@ namespace
     };
 
     // Sort layers: all game sprites are at BG priority 2 (in front of the backdrop, behind the side panels at 1).
-    constexpr int Z_PLAYER = 0, Z_REINDEER = 1, Z_SPRING = 2, Z_PLATFORM = 3, Z_WIND = 4;
+    constexpr int Z_PLAYER = 0, Z_REINDEER = 1, Z_SPRING = 2, Z_PLATFORM = 3;
     constexpr int SPRITE_PRIORITY = 2;
 
     // Distance from a to b along x, the short way round the wrapping playfield (-72..71).
@@ -341,6 +353,9 @@ namespace
         bool towing = false;
         bool leaving = false;
         bool seen = false;      // it has come on screen (the dev log's shot)
+        fixed base_y = 0;       // standing on a bobbing North Star: the middle of its bob ...
+        int bob = -1;           // ... and the star's place in it (as platform::bob), or -1 = it doesn't bob
+        bool standing = false;  // on its shelf, waiting for you (round 9)
     };
 
     constexpr int ORNAMENT_POPUP_FRAMES = 110;
@@ -391,7 +406,6 @@ namespace
             _cam_catchup = false;
             _catch_lo = -100000;
             _catch_hi = -100000;
-            _wind.clear();
             _origin = 0;
             _x = 0;
             _y = 0;
@@ -523,7 +537,6 @@ namespace
 
             step_zone();
             step_popups();
-            step_wind_streaks();
             render();
             update_hud(false);
             return true;
@@ -625,13 +638,6 @@ namespace
                 _reindeer->sprite.set_visible(visible);
             }
 
-            for(bn::sprite_ptr& s : _wind)
-            {
-                s.set_visible(visible);
-            }
-
-            _scene_visible = visible;
-
             if(visible)
             {
                 render();
@@ -684,10 +690,6 @@ namespace
         bool _tow_cam = false;      // the reindeer's camera (CAM_TOW), until the next landing ...
         bool _cam_catchup = false;  // ... then the camera catches up gently
         fixed _catch_lo, _catch_hi; // the easy shelves round where the reindeer drops you
-        bn::vector<bn::sprite_ptr, WIND_STREAKS> _wind;    // the Aurora's drifting snow
-        fixed _wind_x[WIND_STREAKS], _wind_y[WIND_STREAKS];
-        bool _wind_shown = false;
-        bool _scene_visible = true;     // set_scene_visible() (the wind's snow is made later, hidden if off)
 
         int _origin = 0;            // the heights below are relative to this (REBASE_AT steps)
         fixed _x, _y, _vx, _vy;     // the player's feet
@@ -747,17 +749,6 @@ namespace
             _max_fall = moon ? _feel.max_fall * MOON_SPEED : _feel.max_fall;
         }
 
-        // The Aurora's wind, px/frame (+ = to the right), at the feet's height.
-        fixed wind() const
-        {
-            if(zone_of(metres_at(_y)) != ZONE_AURORA)
-            {
-                return 0;
-            }
-
-            return WIND_SPEED * bn::degrees_lut_sin((_frames * 360 / WIND_CYCLE) % 360);
-        }
-
         void start_boost([[maybe_unused]] bool from_dev)
         {
             _boost = BOOST_FRAMES;
@@ -774,6 +765,7 @@ namespace
             }
 
             _reindeer->towing = true;
+            _reindeer->standing = false;
             _tow_cam = true;
             _cam_catchup = false;
             // Where the coast will top out: the tow, then the rise after it (v^2 / 2g at the gravity here).
@@ -808,7 +800,7 @@ namespace
                 _vx = bn::min(fixed(0), _vx + _feel.friction);
             }
 
-            _x = wrap_x(_x + _vx + (_boost > 0 ? fixed(0) : wind()));
+            _x = wrap_x(_x + _vx);
 
             // Up and down.
             if(_boost > 0)
@@ -913,6 +905,11 @@ namespace
                 {
                     r.seen = true;
                     SB_SHOT("climb_reindeer_seen");
+                }
+
+                if(r.standing && r.bob >= 0)
+                {
+                    r.y = r.base_y + bn::degrees_lut_sin((r.bob + _frames * 3) % 360) * BOB_AMP;
                 }
 
                 if(r.towing)
@@ -1021,7 +1018,7 @@ namespace
             {
                 reindeer& r = *_reindeer;
 
-                if(bn::abs(wrap_dx(r.x, _x)) <= 14 && _y <= r.y + 8 && _y + BODY_H >= r.y - 10)
+                if(bn::abs(wrap_dx(r.x, _x)) <= REINDEER_TOUCH_X && _y <= r.y + 8 && _y + BODY_H >= r.y - 10)
                 {
                     start_boost(false);
                 }
@@ -1120,6 +1117,7 @@ namespace
             if(_reindeer)
             {
                 _reindeer->y -= by;
+                _reindeer->base_y -= by;
             }
         }
 
@@ -1133,12 +1131,11 @@ namespace
             switch(kind)
             {
             case SHELF:
-                look = zone == ZONE_SHOP ? F_SHELF : zone == ZONE_AURORA ? F_ICE : zone == ZONE_MOON ? F_MOON_ROCK :
-                       zone == ZONE_NORTH ? F_STAR : F_SHELF_SNOW;
+                look = ZONE_SHELF[zone];
                 break;
 
             case MOVER:
-                look = zone < ZONE_CLOUDS ? F_TRAIN : zone < ZONE_MOON ? F_SLED : F_ROCKET;
+                look = ZONE_MOVER[zone];
                 break;
 
             case GINGER:
@@ -1262,9 +1259,16 @@ namespace
             return fixed(0.35) + fixed(bn::min(m, 840)) / 1400;             // 0.35 px/frame, 0.95 from 840 m
         }
 
+        // Round 9 (decision 0062, Adam: keep the cookies, but a bit less often, most of all in the clouds): 10% at
+        // 80 m up to 25% from 320 m (was 15% to 35%), and only 12% in the clouds, where the puffs already vanish.
         static int ginger_pct(int m)
         {
-            return m < 80 ? 0 : bn::min(15 + (m - 80) / 12, 35);           // 15% at 80 m, 35% from 320 m
+            if(zone_of(m) == ZONE_CLOUDS)
+            {
+                return GINGER_PCT_CLOUDS;
+            }
+
+            return m < 80 ? 0 : bn::min(10 + (m - 80) / 16, 25);           // 10% at 80 m, 25% from 320 m
         }
 
         static int puff_pct(int m)
@@ -1277,9 +1281,15 @@ namespace
             return m < 100 ? 60 : bn::max(20, 60 - (m - 100) / 6);        // the safety net thins to 20% by 340 m
         }
 
+        // The cookie "twins" (round 9: fewer too; was 10% to 20%, and only 5% in the clouds).
         static int twin_pct(int m)
         {
-            return m < 250 ? 0 : bn::min(10 + (m - 250) / 20, 20);         // 10% at 250 m, 20% from 450 m
+            if(zone_of(m) == ZONE_CLOUDS)
+            {
+                return TWIN_PCT_CLOUDS;
+            }
+
+            return m < 250 ? 0 : bn::min(6 + (m - 250) / 25, 14);          // 6% at 250 m, 14% from 450 m
         }
 
         void add_chain_step()
@@ -1369,21 +1379,20 @@ namespace
                 add_platform(GINGER, pick_x_away(x, x, AWAY), y + sb::rand_range(-2, 2), false);
             }
 
-            // Now and then a reindeer, somewhere above a plain shelf (never where the last one drops you).
+            // Now and then a reindeer, standing on top of a plain shelf (never where the last one drops you).
             if(! _reindeer && kind == SHELF && ! spring && ! catching && m >= REINDEER_FIRST &&
                m - _last_reindeer_m >= _reindeer_space && sb::rand_range(0, 99) < REINDEER_PCT)
             {
                 bn::sprite_ptr s = bn::sprite_items::climb_reindeer.create_sprite(0, 0);
                 s.set_bg_priority(SPRITE_PRIORITY);
                 s.set_z_order(Z_REINDEER);
-                // (Kept clear of the side panels, so all of it shows.)
-                fixed rx = bn::clamp(x + sb::rand_range(-REINDEER_DX, REINDEER_DX), fixed(-REINDEER_EDGE),
-                                     fixed(REINDEER_EDGE));
-                int dy = sb::rand_range(REINDEER_DY_MIN, REINDEER_DY_MAX);
-                _reindeer.emplace(reindeer{ bn::move(s), rx, y + dy });
+                _reindeer.emplace(reindeer{ bn::move(s), p.x, p.y + REINDEER_STAND });
+                _reindeer->standing = true;
+                _reindeer->base_y = p.base_y + REINDEER_STAND;
+                _reindeer->bob = p.bob;
                 _last_reindeer_m = m;
                 _reindeer_space = sb::rand_range(REINDEER_SPACE_MIN, REINDEER_SPACE_MAX);
-                SB_EV("climb reindeer spawn ", m, " m dx ", (rx - x).integer(), " dy ", dy);
+                SB_EV("climb reindeer spawn ", m, " m on ", ZONE_NAMES[zone_of(m)], " shelf");
             }
 
             _gen_y = y;
@@ -1450,50 +1459,6 @@ namespace
             {
                 _popup.set_visible((_popup_t / 4) % 2 == 0);
             }
-        }
-
-        // -------------------------------------------------------------------------- the Aurora's wind
-        // A few streaks of snow drift across the playfield with the wind (in screen coordinates), only in the Aurora.
-        void step_wind_streaks()
-        {
-            if(_zone != ZONE_AURORA || _phase != phase::PLAY)
-            {
-                _wind.clear();
-                return;
-            }
-
-            fixed w = WIND_SPEED * bn::degrees_lut_sin((_frames * 360 / WIND_CYCLE) % 360);
-
-            if(_wind.empty())
-            {
-                for(int i = 0; i < WIND_STREAKS; ++i)
-                {
-                    bn::sprite_ptr s = bn::sprite_items::climb_wind.create_sprite(0, 0);
-                    s.set_bg_priority(SPRITE_PRIORITY);
-                    s.set_z_order(Z_WIND);
-                    s.set_visible(_scene_visible);
-                    _wind_x[i] = -FIELD_HALF + 4 + i * 53 % FIELD_W;
-                    _wind_y[i] = -76 + i * 28;
-                    _wind.push_back(bn::move(s));
-                }
-            }
-
-            for(int i = 0; i < WIND_STREAKS; ++i)
-            {
-                _wind_x[i] = wrap_x(_wind_x[i] + w * (5 + i));
-                _wind_y[i] += fixed(0.25) + fixed(i) / 8;
-
-                if(_wind_y[i] > 84)
-                {
-                    _wind_y[i] -= 168;
-                }
-
-                _wind[i].set_tiles(bn::sprite_items::climb_wind.tiles_item(), (_frames / 10 + i) % 2);
-                _wind[i].set_horizontal_flip(w < 0);
-            }
-
-            // Hardly any wind as it turns round: hide the snow (render() places them only while it shows).
-            _wind_shown = bn::abs(w) >= fixed(0.06);
         }
 
         // -------------------------------------------------------------------------- the HUD
@@ -1683,8 +1648,10 @@ namespace
             if(_reindeer)
             {
                 reindeer& r = *_reindeer;
-                r.sprite.set_tiles(bn::sprite_items::climb_reindeer.tiles_item(), (r.t / 6) % 2);
-                fixed bob = r.towing || r.leaving ? fixed(0) : bn::degrees_lut_sin((r.t * 4) % 360) * 3;
+                // Standing on its shelf it waits (frames 2-3: a nod now and then); flying, its legs gallop.
+                int frame = r.standing ? 2 + ((r.t / 20) % 4 == 3) : (r.t / 6) % 2;
+                r.sprite.set_tiles(bn::sprite_items::climb_reindeer.tiles_item(), frame);
+                fixed bob = r.towing || r.leaving || r.standing ? fixed(0) : bn::degrees_lut_sin((r.t * 4) % 360) * 3;
                 r.sprite.set_horizontal_flip(_facing < 0 && r.towing);
                 place(r.sprite, r.x, _cam - r.y + bob);
 
@@ -1692,16 +1659,6 @@ namespace
                 if(bn::abs(r.x) > FIELD_HALF + 12)
                 {
                     r.sprite.set_visible(false);
-                }
-            }
-
-            for(int i = 0; i < _wind.size(); ++i)
-            {
-                place(_wind[i], _wind_x[i], _wind_y[i]);
-
-                if(! _wind_shown)
-                {
-                    _wind[i].set_visible(false);
                 }
             }
 
@@ -1920,7 +1877,7 @@ namespace
     constexpr sb::controls_page CONTROLS_PAGES[] = {
         { "Bounce", BOUNCE_LABELS, "You bounce by yourself. Don't fall!", sb::KEY_DPAD },
         { "Platforms", PLATFORM_LABELS, "A reindeer gives you a free ride up!", 0 },
-        { "Pause", PAUSE_LABELS, "The higher you climb, the harder it gets.", sb::KEY_START },
+        { "Pause", PAUSE_LABELS, "A new place every 200 m!", sb::KEY_START },
     };
     enum controls_page_index { PAGE_BOUNCE, PAGE_PLATFORMS, PAGE_PAUSE };
 

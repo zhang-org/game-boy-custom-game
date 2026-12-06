@@ -11,11 +11,15 @@ are global):
                    4 gingerbread broken in two (falling), 5 cloud puff, 6 cloud puff popping, 7-8 toy train
                    (wheels turn), 9-10 flying sled (sparkle), 11 the workshop floor (5 of them side by side),
                    12 icy shelf (the aurora), 13 moon rock, 14-15 star (the North Star zone: it floats up and
-                   down; twinkles), 16-17 toy rocket (the moon's mover; the flame flickers)
+                   down; twinkles), 16-17 toy rocket (the moon's mover; the flame flickers),
+                   round 9 (decision 0062), each place its own platforms: 18 snowy roof (the rooftops),
+                   19 rainbow between two cloudlets (the clouds), 20 starry plank (the stars), 21-22 paper plane
+                   (the clouds' mover; its trail flickers). Frame 1 (the plain snowy shelf) is no longer used.
   climb_spring     16x32 jack-in-the-box: 0 shut, 1 popped (the spring and the jester up). The box's bottom is the
                    frame's bottom row; its lid is rows 23-24.
-  climb_reindeer   32x32 the reindeer that tows you up (seen from below and the side): 0-1 flying
-  climb_wind       32x8 the aurora's wind: 0-1 a long gust of snow (round 7; longer in the follow-up)
+  climb_reindeer   32x32 the reindeer that tows you up (seen from below and the side): 0-1 flying, 2-3 standing
+                   on a shelf, hooves on row 24 (round 9; 3 nods)
+  (climb_wind, the aurora's gusts of snow, went with the wind in round 9: decision 0062.)
   (Stage 4 removed the toys, the snowball and the marks: climb_soldier, climb_imp, climb_cloud, climb_snowball and
   climb_marks are gone with them, decision 0027.)
   climb_frame      256x256 background: the side panels (screen columns 0-39 and 200-239) around the 160 px middle (a 144 px playfield inside candy-cane stripes)
@@ -385,10 +389,87 @@ def toy_rocket(phase):
     return c
 
 
+def roof_ledge():
+    """The rooftops' platform (round 9): a ledge of red roof tiles under a cap of snow, a gutter and icicles."""
+    c = Canvas(32, 16)
+    for y in range(4, 10):
+        c.hline(LEFT + (1 if y > 7 else 0), RIGHT - (1 if y > 7 else 0), y, RED)
+    for y in (6, 8):                   # the rows of tiles: dark scallops, staggered
+        for x in range(LEFT, RIGHT + 1):
+            if (x + (y // 2) * 2) % 4 == 0:
+                c.set(x, y, RED_D)
+        c.hline(LEFT + 1, RIGHT - 1, y + 1, RED_D) if y == 8 else None
+    c.hline(LEFT, RIGHT, 4, WHITE)     # the snow on top (the surface)
+    for x in range(LEFT, RIGHT + 1):
+        if x % 5 in (1, 2, 3):
+            c.set(x, 3, WHITE)         # lumps of snow
+        if x % 6 == 2:
+            c.set(x, 5, WHITE)         # snow trickling down the tiles
+    c.hline(LEFT, RIGHT, 10, IRON)     # the gutter
+    for x, n in ((7, 2), (12, 3), (18, 2), (23, 3)):
+        c.vline(x, 11, 10 + n, SNOW_S)
+        c.set(x, 10 + n, WHITE)
+    outline(c)
+    return c
+
+
+def rainbow():
+    """The clouds' platform (round 9): a short flat rainbow between two little clouds. It stays (the plain white
+    puff is the one that vanishes), so it's bright and striped, nothing like a puff."""
+    c = Canvas(32, 16)
+    for y, col in zip(range(4, 9), (RED, GOLD, GREEN, STEEL, PINK)):
+        c.hline(LEFT, RIGHT, y, col)
+    for cx in (5.5, 26.5):             # the cloudlets hold up its ends, below the stripes
+        for dx, dy, r in ((0, 10, 2.6), (-2, 11.5, 2.0), (2, 11.5, 2.0)):
+            disc(c, cx + dx, dy, r, WHITE)
+        c.set(int(cx), 13, SNOW_S)
+        c.set(int(cx) - 1, 13, SNOW_S)
+    outline(c)
+    return c
+
+
+def starry_plank():
+    """The stars' platform (round 9): a night-blue plank with a frosty top and little gold stars in it."""
+    c = Canvas(32, 16)
+    c.rect(LEFT, 4, 24, 5, STEEL)
+    c.hline(LEFT, RIGHT, 4, SNOW_S)
+    c.hline(LEFT, RIGHT, 8, IRON)
+    for x in (8, 16, 23):
+        for dx, dy in ((0, -1), (-1, 0), (1, 0), (0, 1)):
+            c.set(x + dx, 6 + dy, GOLD)
+        c.set(x, 6, WHITE)
+    c.set(12, 5, WHITE)
+    c.set(20, 7, WHITE)
+    outline(c)
+    for x, y in ((9, 12), (19, 11), (25, 13), (14, 14)):    # twinkles under it
+        c.set(x, y, GOLD if x % 2 else WHITE)
+    return c
+
+
+def paper_plane(phase):
+    """The clouds' mover (round 9): a big paper plane gliding sideways (nose right); its wing top is the surface."""
+    c = Canvas(32, 16)
+    c.hline(LEFT, RIGHT, 4, WHITE)     # the wing, seen edge on
+    c.hline(LEFT + 1, RIGHT - 1, 5, WHITE)
+    for y in range(6, 11):             # the body folds down under it, to the nose
+        c.hline(LEFT + 3 + (y - 6) * 3, RIGHT - 2 - (y - 6), y, WHITE if y < 8 else SNOW_S)
+    for i in range(6):                 # the fold
+        c.set(LEFT + 4 + i * 3, 6 + i // 2 * 1, SNOW_S)
+    c.hline(LEFT, RIGHT - 2, 6, SNOW_S)
+    c.set(RIGHT - 1, 5, RED)           # a red stripe on the wing tip
+    c.set(RIGHT - 2, 5, RED)
+    outline(c, STEEL)
+    for i, (x, y) in enumerate(((1, 5), (0, 8), (2, 10), (1, 12))):    # the swish behind it
+        if (i + phase) % 2 == 0:
+            c.set(x, y, WHITE)
+    return c
+
+
 def make_platforms(previews):
     frames = [shelf(False), shelf(True), gingerbread(0), gingerbread(1), gingerbread(2), cloud_puff(False),
               cloud_puff(True), toy_train(0), toy_train(1), flying_sled(0), flying_sled(1), floor_board(),
-              ice_shelf(), moon_rock(), star_platform(False), star_platform(True), toy_rocket(0), toy_rocket(1)]
+              ice_shelf(), moon_rock(), star_platform(False), star_platform(True), toy_rocket(0), toy_rocket(1),
+              roof_ledge(), rainbow(), starry_plank(), paper_plane(0), paper_plane(1)]
     save_sprite(sheet(frames, 32, 16), "climb_platforms", PLAT, previews)
 
 
@@ -459,7 +540,12 @@ def reindeer(frame):
     c.set(5, 13, CREAM)
     c.set(4, 12, CREAM)
     # Legs.
-    if frame == 0:
+    if frame >= 2:
+        # Round 9: standing on a shelf, waiting for you: four straight legs, hooves on row 24.
+        for x in (9, 12, 19, 22):
+            c.vline(x, 19, 23, FUR_D)
+            c.set(x, 24, OUTLINE)
+    elif frame == 0:
         legs = ((9, 20, -1), (12, 20, -1), (19, 20, 1), (22, 19, 1))
         for x, y, d in legs:
             for i in range(5):
@@ -478,35 +564,25 @@ def reindeer(frame):
     c.set(16, 24, GOLD)
     c.set(13, 14, GOLD)
     c.set(18, 14, GOLD)
+    if frame == 3:
+        # A nod: the head and antlers dip a pixel.
+        head = [(x, y, c.get(x, y)) for y in range(0, 12) for x in range(20, 32) if c.get(x, y) is not None]
+        for x, y, _ in head:
+            c.set(x, y, None)
+        for x, y, v in head:
+            c.set(x, y + 1, v)
+        c.rect(21, 8, 4, 5, FUR)       # (the neck stays joined)
     outline(c)
-    # Sparkle trail behind.
+    # Sparkle trail behind (flying only).
     for i, (x, y) in enumerate(((1, 18), (3, 22), (0, 25), (2, 15))):
-        if (i + frame) % 2 == 0:
+        if frame < 2 and (i + frame) % 2 == 0:
             c.set(x, y, rgb("#fff080"))
     return c
 
 
-def wind_streak(frame):
-    """The aurora's wind: a long gust of snow, 32x8 (drawn blowing right; the game flips it). Follow-up to round 7
-    (decision 0041): it was a 5-flake dot that hardly showed; now two long dashed lines that brighten towards a
-    flake at the front, so the wind's direction reads at a glance. Frame 1 is the gust a little further on."""
-    c = Canvas(32, 8)
-    shift = frame * 2
-    for row, x0, x1 in ((5, 1, 27), (2, 9, 23)):
-        for x in range(x0 + shift, min(x1 + shift, 30) + 1):
-            if (x - shift) % 4 == 3 and x < x1 + shift - 6:
-                continue                       # dashes at the tail ...
-            y = row - (1 if x - shift > x1 - 5 else 0)      # ... lifting a little at the front
-            c.set(x, y, WHITE if x - shift > x1 - 9 else SNOW_S)
-    c.set(min(29 + shift, 31), 3, WHITE)       # the flake at the front
-    c.set(min(30 + shift, 31) - 1, 4, WHITE)
-    c.set(5 + shift, 0 if frame else 7, SNOW_S)    # a stray flake
-    return c
-
-
 def make_fx(previews):
-    save_sprite(sheet([reindeer(0), reindeer(1)], 32, 32), "climb_reindeer", FX, previews)
-    save_sprite(sheet([wind_streak(0), wind_streak(1)], 32, 8), "climb_wind", FX, previews)
+    save_sprite(sheet([reindeer(0), reindeer(1), reindeer(2), reindeer(3)], 32, 32), "climb_reindeer", FX,
+                previews)
 
 
 # ---------------------------------------------------------------------------------------------- backgrounds
