@@ -8,7 +8,7 @@ Adam: Begonia still didn't look like her. A new photo (kept private, never in th
 ## What she looks like now (`CAT_ART["begonia"]`, `CAT_LEGENDS["begonia"]` in `make_world_sprites.py`)
 - **Coat:** short-haired tortoiseshell tabby with a **grey-brown** base (`GREY`), dark brown broken stripes on the flanks, head and cheeks, bands on the legs and tail (`MANE`), soft tan patches blended in (`BODY`), and a `BODY_D` shade underneath. (A first try used the tan/caramel browns and came out far too light and orange; Adam: she's the grey of the photo.)
 - **White:** only a small chin patch and the front toes (before: chest, muzzle and all four feet).
-- **Face:** half-lidded green eyes (an `OUTL` lid over a `GREEN` eye), small ears with pink insides, pink nose.
+- **Face:** small dark eyes (`OUTL`), tan inner ears and nose (`BODY`). No pink or green: Adam asked for them to go after the first grey version.
 - **Resting pose:** frame 0 (and the purr frame) is a low "loaf", paws tucked under, head turned to the right and tipped down. It replaces the tall upright sit.
 - Walking, grooming and sleeping keep the same frame order and footprint, redrawn in her new coat.
 

@@ -796,8 +796,8 @@ def markers():
 # Letters: b fur, s fur shade, p q patches / stripes, w light (muzzle, chest), e eye, l eyelid, k shut eye, n nose.
 CAT_LEGENDS = {
     "pepper": {"b": WHITE, "s": SNOW_D, "p": GREY, "q": GOLD_D, "w": WHITE, "e": OUTL, "k": OUTL, "n": PINK},
-    "begonia": {"b": GREY, "s": BODY_D, "p": MANE, "q": BODY, "w": WHITE, "e": GREEN, "l": OUTL, "k": OUTL,
-                "n": PINK},
+    "begonia": {"b": GREY, "s": BODY_D, "p": MANE, "q": BODY, "w": WHITE, "e": OUTL, "l": GREY, "k": OUTL,
+                "n": BODY},
 }
 CAT_ART = {
     "pepper": {
