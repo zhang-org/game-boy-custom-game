@@ -151,8 +151,8 @@ namespace sb
         constexpr const char* cat_lines[LILLIANS_CATS][3][2] = {
             { { "Pepper purrs.", "Prrrrrr..." }, { "Pepper rolls over for a", "belly rub!" },
               { "Pepper: Mrrp?", "(She wants a snack.)" } },
-            { { "Begonia blinks slowly", "at you." }, { "Begonia rubs against", "your legs." },
-              { "Begonia: Mew!", "(So polite.)" } },
+            { { "You patted Begonia on the", "butt. She loved it!" }, { "Pat pat pat! Begonia sticks", "her butt up for more." },
+              { "Begonia: Mew!", "(More butt pats, please.)" } },
         };
 
         // Easton (decision 0073): Adam's old cat, now Ella, Aiden and Alyssa's. His frames in world_cats start at
