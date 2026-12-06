@@ -417,6 +417,7 @@ namespace sb
             PLAY,               // play game `next_arg`
             CHANGE_CHARACTER,
             ORNAMENTS,          // the ornament screen, cursor on game `next_arg`
+            HIGH_SCORES,        // Start > High scores (its text needs more sprites than the living town leaves)
             ENDING,             // the big ending (see start_ending()), or watching it again after the ending
             TITLE,              // Start > Title screen: the title, character select, then the map again
             RESET,              // Settings > Reset progress (confirmed twice): erase the save, then the title
@@ -459,6 +460,8 @@ namespace sb
             return action::ENDING;
         }
 
+        void show_high_scores();
+
         // Runs what the map closed itself for. The map scene is gone at this point (backgrounds, sprites and
         // labels freed), so the next scene has all the memory.
         void run_exit_action(action next, int arg)
@@ -493,6 +496,18 @@ namespace sb
             case action::ORNAMENTS:
                 SB_SCENE_BEGIN("ornaments");
                 show_ornament_screen(arg);
+                SB_SCENE_END();
+                break;
+
+            case action::HIGH_SCORES:
+                // Over a plain snowy backdrop: on top of the town, with records in most games, its ~50 text
+                // sprites ran out of Butano's 128 sprites / sprite tile sets (Charly's crash on v0.6).
+                SB_SCENE_BEGIN("highscores");
+                bn::bg_palettes::set_transparent_color(bn::color(28, 30, 31));
+                fade_in(1);
+                show_high_scores();
+                fade_out(8);
+                panel_clear();
                 SB_SCENE_END();
                 break;
 
@@ -898,7 +913,7 @@ namespace sb
         }
 
 #ifdef SB_DEV
-        int g_dev_high_scores_opened = 0;     // dev ROM: the auto tour checks that its HIGH_SCORES step got here
+        int g_dev_high_scores_opened = 0;     // dev ROM: times High scores opened (the tour checks its scene)
         int g_dev_high_scores_details = 0;    // ... and that A opened a game's details page
 #endif
 
@@ -2682,8 +2697,6 @@ namespace sb
             bn::vector<bn::sprite_ptr, world_chimney_count * SMOKE_PER_CHIMNEY> smoke;
             int smoke_frame[world_chimney_count * SMOKE_PER_CHIMNEY];
 
-            // (High scores lets the smoke go while it's open: with the widest records its text needs every sprite the
-            // puffs would hold. make_smoke() brings them back.)
             auto make_smoke = [&]() {
                 smoke.clear();
 
@@ -5939,6 +5952,10 @@ namespace sb
                         ++g.stuck;
                         next_step(false);
                     }
+                    else if(s.what == HIGH_SCORES && g_dev_high_scores_details == g.details_at_action)
+                    {
+                        fail("high scores details never opened");
+                    }
                     else
                     {
                         SB_EV("dev tour step ", g.step, " ", s.name, " back on the map");
@@ -5950,14 +5967,10 @@ namespace sb
 
                 if(g.now == QUEUED)
                 {
-                    // An in-map script (high scores, settings) has finished: did the screen really open?
+                    // An in-map script (settings) has finished: did the screen really open?
                     if(! g.queued_counter || *g.queued_counter == g.queued_at_action)
                     {
-                        fail(s.what == SETTINGS ? "settings never opened" : "high scores never opened");
-                    }
-                    else if(s.what == HIGH_SCORES && g_dev_high_scores_details == g.details_at_action)
-                    {
-                        fail("high scores details never opened");
+                        fail("settings never opened");
                     }
                     else
                     {
@@ -6045,9 +6058,10 @@ namespace sb
                 {
                 case HIGH_SCORES:
                     // Both pages: the main records, then (Down twice, A) Sled Dash's details page, Right to Star
-                    // Climb's, B back to the list, Right to "Other modes", B closes.
+                    // Climb's, B back to the list, Right to "Other modes", B closes. The map closes for it (as for
+                    // the ornament screen), so the step checks its scene and the details counter once back.
                     start_menu(START_MENU_HIGH_SCORES);
-                    push(0, 40);
+                    push(0, 50);
                     push(0, 1, s.shot);
                     push(KEY_DOWN, 1);
                     push(0, 8);
@@ -6067,7 +6081,7 @@ namespace sb
                     push(KEY_B, 1);
                     push(0, 20);
                     g.details_at_action = g_dev_high_scores_details;
-                    start_queued(g_dev_high_scores_opened);
+                    start_away("highscores");
                     return;
 
                 case SETTINGS:
@@ -6815,6 +6829,7 @@ namespace sb
                                                               "Title screen", "Settings", "Close" };
 #endif
                         int choice = menu(15, 1, items, 0, true);
+                        update();       // (frees the menu's text tiles: Butano lets them go at the next frame)
 
                         if(choice == START_MENU_ORNAMENTS)
                         {
@@ -6823,9 +6838,7 @@ namespace sb
                         }
                         else if(choice == START_MENU_HIGH_SCORES)
                         {
-                            smoke.clear();      // (sprites for the widest records; see make_smoke())
-                            show_high_scores();
-                            make_smoke();
+                            next = action::HIGH_SCORES;     // (the map closes first: its text needs the sprites)
                         }
                         else if(choice == START_MENU_CHARACTER)
                         {
