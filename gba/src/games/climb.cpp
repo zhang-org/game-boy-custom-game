@@ -3,12 +3,12 @@
 // the stars. Left/Right steers (off one side of the playfield, back on the other); that's all the controls.
 // Fall off the bottom of the screen and the climb is over: the record is the best height in metres.
 //
-//   * Platforms: toy shelves (snowy once you're outside), toy trains and flying sleds that move, gingerbread that
-//     breaks when you land on it (no bounce!), cloud puffs that hold you once, jack-in-the-box springs (a big
-//     jump) and, now and then, a reindeer that tows you a long way up.
+//   * Platforms: toy shelves (snowy once you're outside), toy trains and flying sleds that move, cracked cookies
+//     (gingerbread) you can jump off once before they break (v0.6.1), jack-in-the-box springs (a big jump) and,
+//     now and then, a reindeer that tows you a long way up.
 //   * No toys to dodge and nothing to throw (decision 0027): the climb gets harder through the platforms alone.
-//     Higher up the gaps grow, more platforms move (and faster), more of the in-between ones are gingerbread or
-//     cloud puffs, and the spare shelves that catch a missed jump thin out.
+//     Higher up the gaps grow, more platforms move (and faster), more of the in-between ones are cookies, and the
+//     spare shelves that catch a missed jump thin out.
 //   * Zoomed out (decision 0027): the world is drawn at about 3/4 of the old size (smaller platforms, the
 //     character scaled to 3/4) and the camera keeps you low on the screen, so you see about 90 px above your
 //     feet at the top of a bounce (over two of the biggest gaps). Since decision 0035 the bounce is 69 px (was 52).
@@ -32,6 +32,11 @@
 // the workshop, the rooftops and the clouds. The Aurora's wind is gone. Each place has its own platforms (toy
 // shelves, snowy roofs, rainbows, starry planks, ice, moon rock, gold stars), cookies are a bit rarer (most of all
 // in the clouds), and a reindeer always stands on top of a shelf.
+//
+// v0.6.1 (decision 0062, Adam's playtest): no more cloud puffs at all, and the cookies (gingerbread, including the
+// "twins" level with a chain platform) no longer break under you with no bounce: you land and jump off once, then
+// it bursts into crumbs (crack, burst, halves falling, crumbs, and the sfx_crumble crunch). A cookie shows a bold
+// crack and gives a little shiver now and then, so you can tell before you land.
 //
 // Test switches: CLIMB_AUTOPILOT=1..3 (weak / average / strong bot, plays run after run, logs each height; use it
 // with SB_TEST_GAME=3), CLIMB_TEST_START=<metres> (start that high). Dev ROM: R during a climb calls a reindeer.
@@ -168,8 +173,8 @@ namespace
 
     // ------------------------------------------------------------------------------------------ the level
     // The "chain": a line of platforms you can bounce on that stay (shelves and movers), each at most MAX_GAP above
-    // the one before. Gingerbread, cloud puffs (gone once used) and the spare shelves between them are never part
-    // of it. A platform whose surface goes below the bottom of the screen is gone: nothing solid you can't see.
+    // the one before. Cookies (gone once used) and the spare shelves between them are never part of it. A platform
+    // whose surface goes below the bottom of the screen is gone: nothing solid you can't see.
     // The gaps grow with the height (metres m) from 12-21 px at the start to 28-40 px from 400 m on.
     constexpr int MAX_GAP = 40;
     static_assert(MAX_GAP <= JUMP_HEIGHT - 12, "the chain must stay reachable with room to spare");
@@ -232,7 +237,8 @@ namespace
     // MAX_GAP - 2 x BOB_AMP between their middles, so they're never more than MAX_GAP apart.
     constexpr int BOB_AMP = 3;
 
-    // Round 9 (decision 0062): cookies (and cookie twins) in the clouds, as a % of chain steps (ginger_pct()).
+    // Round 9 (decision 0062): cookies (and cookie twins) in the clouds, as a % of chain steps (ginger_pct()). Since
+    // v0.6.1 a cookie holds you for one jump, then breaks.
     constexpr int GINGER_PCT_CLOUDS = 12;
     constexpr int TWIN_PCT_CLOUDS = 5;
     constexpr int ZONE_FADE = 24;           // frames to fade the old backdrop out (and as many for the new one in)
@@ -273,22 +279,53 @@ namespace
     // Platform frames (climb_platforms).
     enum platform_frame
     {
-        F_SHELF, F_SHELF_SNOW, F_GINGER, F_GINGER_CRACK, F_GINGER_BROKEN, F_PUFF, F_PUFF_POP, F_TRAIN, F_TRAIN_2,
+        F_SHELF, F_SHELF_SNOW, F_GINGER, F_GINGER_CRACK, F_GINGER_BROKEN, F_GINGER_BURST, F_CRUMBS, F_TRAIN, F_TRAIN_2,
         F_SLED, F_SLED_2, F_FLOOR, F_ICE, F_MOON_ROCK, F_STAR, F_STAR_2, F_ROCKET, F_ROCKET_2,
         F_ROOF, F_RAINBOW, F_STARRY, F_PLANE, F_PLANE_2      // round 9 (decision 0062): each place's own platforms
     };
 
     // Each place's platforms (round 9, decision 0062): what a shelf (stays put) and a mover look like there. The
-    // cookie (gingerbread) and the cloud puff look the same everywhere, so you always know them.
+    // cookie (gingerbread) looks the same everywhere, so you always know it.
     constexpr int ZONE_SHELF[ZONE_COUNT] = { F_SHELF, F_ROOF, F_RAINBOW, F_STARRY, F_ICE, F_MOON_ROCK, F_STAR };
     constexpr int ZONE_MOVER[ZONE_COUNT] = { F_TRAIN, F_SLED, F_PLANE, F_SLED, F_SLED, F_ROCKET, F_ROCKET };
+
+    // A cookie breaking (v0.6.1, decision 0062), by frames since you jumped off it (platform::state): it cracks
+    // apart, bursts (crumbs spray out), falls in two halves and ends as a shower of crumbs.
+    constexpr int COOKIE_CRACK_END = 3, COOKIE_BURST_END = 9, COOKIE_HALVES_END = 27, COOKIE_CRUMBS_END = 44;
+
+    int cookie_frame(int state)
+    {
+        if(state == 0)
+        {
+            return F_GINGER;
+        }
+
+        if(state <= COOKIE_CRACK_END)
+        {
+            return F_GINGER_CRACK;
+        }
+
+        if(state <= COOKIE_BURST_END)
+        {
+            return F_GINGER_BURST;
+        }
+
+        return state <= COOKIE_HALVES_END ? F_GINGER_BROKEN : F_CRUMBS;
+    }
+
+    // A whole cookie gives a little shiver (1 px side to side) for 8 frames in every 64, each in its own time: it
+    // looks fragile even when you can't make out its crack.
+    int cookie_shiver(int t)
+    {
+        int k = t & 63;
+        return k < 8 ? ((k / 2) % 2 ? 1 : -1) : 0;
+    }
 
     enum platform_kind : uint8_t
     {
         SHELF,      // stays put
         MOVER,      // a toy train or a sled, sliding side to side
-        GINGER,     // breaks when you land: no bounce
-        PUFF,       // one bounce, then it's gone
+        GINGER,     // a cracked cookie: one bounce, then it breaks (v0.6.1; it used to break with no bounce)
     };
 
     // Sort layers: all game sprites are at BG priority 2 (in front of the backdrop, behind the side panels at 1).
@@ -336,7 +373,7 @@ namespace
         fixed base_y;           // the North Star's bobbing stars: the middle of the bob (y moves round it)
         int bob = -1;           // ... and where in the bob it starts (degrees), or -1 = it doesn't bob
         fixed vx = 0;           // movers
-        int state = 0;          // gingerbread: frames since it broke; puff: frames since it popped (0 = whole)
+        int state = 0;          // a cookie: frames since you jumped off it and it started to break (0 = whole)
         int spring_dx = 0;      // the jack-in-the-box's place on the shelf
         int spring_pop = 0;     // frames it stays open
         platform_kind kind = SHELF;
@@ -423,6 +460,7 @@ namespace
             _frames = 0;
             _springs = 0;
             _boosts = 0;
+            _cookies_broken = 0;
             _last_reindeer_m = 0;
             _reindeer_space = sb::rand_range(0, REINDEER_SPACE_MAX - REINDEER_SPACE_MIN);
             _gen_y = 0;
@@ -500,7 +538,7 @@ namespace
                     _fall_t = 0;
                     sb::sfx(bn::sound_items::sfx_miss);
                     SB_EV("climb fell ", metres(), " m ", _frames / 60, "s springs ", _springs, " reindeer ",
-                          _boosts);
+                          _boosts, " cookies ", _cookies_broken);
 #ifdef SB_DEV
                     // For the fairness audit: the gap from the last surface you bounced on to the lowest chain
                     // platform above it (always <= MAX_GAP unless the generator broke its promise).
@@ -560,6 +598,11 @@ namespace
         int springs() const
         {
             return _springs;
+        }
+
+        int cookies_broken() const
+        {
+            return _cookies_broken;
         }
 
         int boosts() const
@@ -704,6 +747,7 @@ namespace
         int _fall_t = 0;
         int _frames = 0;
         int _springs = 0, _boosts = 0;
+        int _cookies_broken = 0;    // cookies you've jumped off (and broken) this climb
         int _last_reindeer_m = 0;
         int _reindeer_space = 0;    // metres from the last reindeer before the next can come (random each time)
         fixed _gen_y, _gen_x;       // the last chain platform
@@ -872,9 +916,27 @@ namespace
                 {
                     ++p.state;
 
-                    if(p.kind == GINGER && p.state > 6)
+                    if(p.kind == GINGER && p.state > COOKIE_BURST_END)
                     {
-                        p.y -= bn::min(p.state - 6, 40) * fixed(0.25);
+                        // The bits fall away, slowly enough to see the crumbs.
+                        p.y -= bn::min(p.state - COOKIE_BURST_END, 40) * fixed(0.125);
+                    }
+
+                    // (Dev ROM: shots of the breaking cookie, one per stage, for checking it by eye.)
+                    if(p.kind == GINGER && _cookies_broken <= 8)
+                    {
+                        if(p.state == COOKIE_CRACK_END + 2)
+                        {
+                            SB_SHOT("climb_cookie_burst");
+                        }
+                        else if(p.state == COOKIE_HALVES_END - 6)
+                        {
+                            SB_SHOT("climb_cookie_halves");
+                        }
+                        else if(p.state == COOKIE_CRUMBS_END - 8)
+                        {
+                            SB_SHOT("climb_cookie_crumbs");
+                        }
                     }
                 }
 
@@ -884,8 +946,8 @@ namespace
                 }
 
                 // (A bobbing star goes by the middle of its bob, so the one you bounced from is never taken early.)
-                bool gone = (p.bob >= 0 ? p.base_y : p.y) < _cam - 82 || (p.kind == PUFF && p.state > 14) ||
-                            (p.kind == GINGER && p.state > 70);
+                bool gone = (p.bob >= 0 ? p.base_y : p.y) < _cam - 82 ||
+                            (p.kind == GINGER && p.state > COOKIE_CRUMBS_END);
 
                 if(gone)
                 {
@@ -991,21 +1053,17 @@ namespace
 
                     if(prev_y >= p.y && _y <= p.y && dx <= PLATFORM_HALF + FOOT_HALF)
                     {
-                        if(p.kind == GINGER)
-                        {
-                            p.state = 1;        // it breaks under you: no bounce
-                            sb::sfx(bn::sound_items::sfx_land);
-                            continue;
-                        }
-
                         _y = p.y;
                         bounce(_feel.bounce);
                         sb::sfx(bn::sound_items::sfx_bounce);
 
-                        if(p.kind == PUFF)
+                        if(p.kind == GINGER)
                         {
+                            // A cookie: you jump off it once, and it bursts into crumbs (v0.6.1).
                             p.state = 1;
-                            sb::sfx(bn::sound_items::sfx_whoosh);
+                            sb::sfx(bn::sound_items::sfx_crumble);
+                            ++_cookies_broken;
+                            SB_EV("climb cookie broke at ", metres(), " m");
                         }
 
                         break;
@@ -1138,12 +1196,8 @@ namespace
                 look = ZONE_MOVER[zone];
                 break;
 
-            case GINGER:
+            default:    // GINGER
                 look = F_GINGER;
-                break;
-
-            default:    // PUFF
-                look = F_PUFF;
                 break;
             }
 
@@ -1260,7 +1314,8 @@ namespace
         }
 
         // Round 9 (decision 0062, Adam: keep the cookies, but a bit less often, most of all in the clouds): 10% at
-        // 80 m up to 25% from 320 m (was 15% to 35%), and only 12% in the clouds, where the puffs already vanish.
+        // 80 m up to 25% from 320 m (was 15% to 35%), and only 12% in the clouds. (v0.6.1: the cloud puffs that
+        // were rolled after these, 15% to 30% from 120 m, are gone; Adam wanted no cloud blocks at all.)
         static int ginger_pct(int m)
         {
             if(zone_of(m) == ZONE_CLOUDS)
@@ -1269,11 +1324,6 @@ namespace
             }
 
             return m < 80 ? 0 : bn::min(10 + (m - 80) / 16, 25);           // 10% at 80 m, 25% from 320 m
-        }
-
-        static int puff_pct(int m)
-        {
-            return m < 120 ? 0 : bn::min(15 + (m - 120) / 30, 30);         // 15% at 120 m, 30% from 570 m
         }
 
         static int spare_pct(int m)
@@ -1296,8 +1346,8 @@ namespace
         {
             int m = metres_at(_gen_y);
 
-            // What the next chain platform is: a shelf or a mover (both stay; a cloud puff is never part of the
-            // chain, since it's gone once used and you could miss the next one and fall back below it).
+            // What the next chain platform is: a shelf or a mover (both stay; a cookie is never part of the chain,
+            // since it's gone once used and you could miss the next one and fall back below it).
             platform_kind kind = sb::rand_range(0, 99) < mover_pct(m) ? MOVER : SHELF;
 
             // A jack-in-the-box on a plain shelf now and then (never on the biggest gaps: its lid is higher).
@@ -1348,8 +1398,7 @@ namespace
 
             SB_CHECK(gap <= MAX_GAP && gap > 0, "climb gap ", gap, " at ", m);
 
-            // Extras between the last chain platform and this one: a spare shelf low down, gingerbread and cloud
-            // puffs higher up.
+            // Extras between the last chain platform and this one: a spare shelf, or higher up a cookie.
             constexpr int AWAY = PLATFORM_HALF * 2 + 4;
             fixed mid = _gen_y + gap / 2;
             bool room = gap >= 18 && _platforms.size() < _platforms.max_size() - 5 && ! under_ready_text(mid);
@@ -1363,16 +1412,12 @@ namespace
             {
                 add_platform(GINGER, pick_x_away(prev_x, x, AWAY), mid + sb::rand_range(-3, 3), false);
             }
-            else if(room && extra_roll < ginger_pct(m) + puff_pct(m))
-            {
-                add_platform(PUFF, pick_x_away(prev_x, x, AWAY), mid + sb::rand_range(-3, 3), false);
-            }
             else if(room && sb::rand_range(0, 99) < spare_pct(m))
             {
                 add_platform(SHELF, pick_x_away(prev_x, x, AWAY), mid + sb::rand_range(-3, 3), false);
             }
 
-            // Higher up, a gingerbread "twin" level with the next chain platform, elsewhere: look before you land.
+            // Higher up, a cookie "twin" level with the next chain platform, elsewhere (one jump, then it's gone).
             if(! spring && ! catching && _platforms.size() < _platforms.max_size() - 5 &&
                sb::rand_range(0, 99) < twin_pct(m))
             {
@@ -1606,13 +1651,16 @@ namespace
                 fixed sy = _cam - p.y + 8 - SURFACE_ROW;
                 int frame = p.look;
 
-                if(p.kind == GINGER && p.state > 0)
+                fixed shiver = 0;
+
+                if(p.kind == GINGER)
                 {
-                    frame = p.state < 6 ? F_GINGER_CRACK : F_GINGER_BROKEN;
-                }
-                else if(p.kind == PUFF && p.state > 0)
-                {
-                    frame = F_PUFF_POP;
+                    frame = cookie_frame(p.state);
+
+                    if(p.state == 0)
+                    {
+                        shiver = cookie_shiver(_frames + p.x.integer() * 7);
+                    }
                 }
                 else if(p.kind == MOVER)
                 {
@@ -1630,7 +1678,7 @@ namespace
                     p.sprite.set_horizontal_flip(p.vx < 0);
                 }
 
-                place(p.sprite, p.x, sy);
+                place(p.sprite, p.x + shiver, sy);
 
                 if(p.spring)
                 {
@@ -1799,7 +1847,7 @@ namespace
 
             for(const platform& p : _platforms)
             {
-                if(p.kind == GINGER || p.state > 0)
+                if(p.state > 0)
                 {
                     continue;
                 }
@@ -1869,7 +1917,7 @@ namespace
         { sb::KEY_DPAD, "", "Move" }, { 0, "", "edges wrap round" },
     };
     constexpr sb::controls_label PLATFORM_LABELS[] = {
-        { 0, "Box", "big jump" }, { 0, "Cookie", "breaks" }, { 0, "Cloud", "once only" },
+        { 0, "Box", "big jump" }, { 0, "Cookie", "1 jump, breaks" },
     };
     constexpr sb::controls_label PAUSE_LABELS[] = {
         { sb::KEY_START, "Start", "Pause" }, { 0, "", "How to play" },
@@ -2057,18 +2105,17 @@ namespace
             return state;
         }
 
-        // ---- Platforms: a jack-in-the-box throws you up, gingerbread breaks, a cloud puff pops.
+        // ---- Platforms: a jack-in-the-box throws you up; a cookie holds you for one jump, then breaks (v0.6.1).
         sb::controls_state act_platforms(int t)
         {
             sb::controls_state state;
             constexpr int SURF = 50;
-            int k = t % 240;
-            int part = k / 80;
-            int s = k % 80;
+            int k = t % 200;
 
-            if(part == 0)
+            if(k < 80)
             {
                 // Fall onto the box, it pops, and up you go out of the top.
+                int s = k;
                 shelf(0, F_SHELF, 36, SURF);
                 bool popped = s >= 22;
                 _box->set_tiles(bn::sprite_items::climb_spring.tiles_item(), popped ? 1 : 0);
@@ -2077,29 +2124,40 @@ namespace
                 fixed angle = popped ? fixed(((s - 22) * 12) % 360) : fixed(0);
                 player(popped ? sb::FRAME_SIDE_WALK_A : sb::FRAME_SIDE_WALK_B, 38, feet, false, angle);
             }
-            else if(part == 1)
-            {
-                // Land on gingerbread: it cracks and falls, and so do you.
-                bool broke = s >= 22;
-                int frame = ! broke ? F_GINGER : (s < 28 ? F_GINGER_CRACK : F_GINGER_BROKEN);
-                fixed drop = broke && s > 28 ? fixed(s - 28) * (s - 28) / 16 : fixed(0);
-                shelf(0, frame, 36, SURF + drop);
-                fixed feet = fixed(-10) + s * s * fixed(0.1);
-                player(sb::FRAME_SIDE_WALK_B, 36, feet, false);
-            }
             else
             {
-                // A cloud puff: one bounce, and it's gone.
-                bool popped = s >= 22;
+                // Fall onto the cracked cookie (it shivers), bounce off it once ... and it bursts into crumbs, so
+                // on the way back down you drop right through where it was.
+                // (It sits higher than the box's shelf, so its crumbs have room to fall in the small screen.)
+                constexpr int COOKIE_SURF = 38;
+                constexpr int LAND = 22;        // -10 + 0.1 s^2 reaches the cookie (38) at s = 22
+                int s = k - 80;
+                fixed feet;
+                bool rising = false;
 
-                if(! popped || s < 36)
+                if(s < LAND)
                 {
-                    shelf(0, popped ? F_PUFF_POP : F_PUFF, 36, SURF);
+                    feet = fixed(-10) + s * s * fixed(0.1);
+                }
+                else
+                {
+                    int u = s - LAND;           // the same speed back up (4.4 px/frame), the same gravity
+                    feet = fixed(COOKIE_SURF) - u * fixed(4.4) + u * u * fixed(0.1);
+                    rising = u < 22;
                 }
 
-                fixed feet = ! popped ? fixed(-10) + s * s * fixed(0.1) : fixed(SURF) - (s - 22) * 3 +
-                             (s - 22) * (s - 22) * fixed(0.1);
-                player(popped ? sb::FRAME_SIDE_WALK_A : sb::FRAME_SIDE_WALK_B, 36, feet, false);
+                int broke = s < LAND ? 0 : s - LAND + 1;    // as platform::state in the game
+
+                if(broke <= COOKIE_CRUMBS_END)
+                {
+                    int n = bn::max(broke - COOKIE_BURST_END, 0);
+                    fixed drop = fixed(bn::min(n, 40) * (n + 1)) / 80;    // the bits fall (slower than in the game,
+                                                                            // so the crumbs show in the small screen)
+                    fixed lx = 36 + (broke == 0 ? cookie_shiver(t) : 0);
+                    shelf(0, cookie_frame(broke), lx, COOKIE_SURF + drop);
+                }
+
+                player(rising ? sb::FRAME_SIDE_WALK_A : sb::FRAME_SIDE_WALK_B, 36, feet, false);
             }
 
             return state;
@@ -2301,7 +2359,7 @@ void sb::climb_run()
 #ifdef CLIMB_AUTOPILOT
             ++run;
             BN_LOG("climb: run ", run, " end height ", game.metres(), " frames ", game.frames(), " springs ",
-                   game.springs(), " reindeer ", game.boosts());
+                   game.springs(), " reindeer ", game.boosts(), " cookies ", game.cookies_broken());
             submit_score(GAME_CLIMB, game.metres(), player_character());
             progress::report_result(GAME_CLIMB, 0, game.metres());
             game.reset();

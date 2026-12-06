@@ -7,8 +7,9 @@ are global):
 
   climb_platforms  32x16 sprites, the things you bounce on. The top surface is row SURFACE_ROW (4) of every frame,
                    24 px wide (columns 4-27; stage 4 zoomed the game out, decision 0027):
-                   0 toy shelf, 1 snowy shelf (above the workshop), 2 gingerbread, 3 gingerbread cracked,
-                   4 gingerbread broken in two (falling), 5 cloud puff, 6 cloud puff popping, 7-8 toy train
+                   0 toy shelf, 1 snowy shelf (above the workshop), 2 cookie (gingerbread) with its bold crack,
+                   3 cookie cracking, 4 cookie broken in two (falling), 5 cookie bursting (crumbs spray out),
+                   6 cookie crumbs (v0.6.1, decision 0062: 5-6 were the cloud puff, gone), 7-8 toy train
                    (wheels turn), 9-10 flying sled (sparkle), 11 the workshop floor (5 of them side by side),
                    12 icy shelf (the aurora), 13 moon rock, 14-15 star (the North Star zone: it floats up and
                    down; twinkles), 16-17 toy rocket (the moon's mover; the flame flickers),
@@ -38,7 +39,7 @@ import math
 import os
 import random
 import sys
-from canvas import Canvas, rgb, write_json, save_png
+from canvas import TRANSPARENT, Canvas, rgb, write_json, save_png
 
 ROOT = os.path.join(os.path.dirname(__file__), "..", "..")
 OUT = os.path.join(ROOT, "graphics", "climb")
@@ -151,14 +152,9 @@ def shelf(snowy):
     return c
 
 
-def gingerbread(stage):
-    """A gingerbread cookie that breaks: stage 0 whole, 1 cracking, 2 broken in two (falling).
-
-    Follow-up to round 7 (decision 0041): it used to be a thin bar in the shelves' browns and read as a shelf at a
-    glance. Now it's a thick, dark, round-cornered cookie with a scalloped (bitten) underside, a white icing
-    squiggle, red and green gumdrops, a crack already showing down the middle and crumbs falling under it. The
-    shelves are thin, light planks with brackets, so the two look different in every zone. The surface is still
-    row 4, columns 4-27 (the same hitbox)."""
+def _cookie_base():
+    """The whole cookie, 24x8: thick, dark and round-cornered with a scalloped (bitten) underside, a white icing
+    squiggle and red and green gumdrops (follow-up to round 7, decision 0041: it must never read as a shelf)."""
     W, H = 24, 8
     base = Canvas(W, H)
     for y in range(H - 1):
@@ -177,67 +173,101 @@ def gingerbread(stage):
     base.set(8, 4, GREEN)
     base.set(15, 4, RED)
     base.set(21, 4, GREEN)
-    crack = ((0, 12), (1, 11), (2, 12), (3, 12), (4, 11), (5, 12))       # the crack that's already there
-    if stage == 0:
-        for y, x in crack:
-            base.set(x, y, OUTLINE)
+    return base
+
+
+# The big crack (row, column) right down the middle of the cookie, and its two side branches. v0.6.1 (decision
+# 0062): every cookie is now jump-once-then-it-breaks, and the crack is drawn bold so you can tell before you land.
+COOKIE_CRACK = ((0, 12), (1, 11), (2, 11), (3, 12), (4, 13), (5, 12), (6, 11), (7, 12))
+COOKIE_BRANCHES = ((2, 10), (3, 9), (4, 8), (1, 13), (4, 14), (5, 15), (5, 16), (6, 13))
+
+
+def _halves(base, cut_of_row):
+    """The cookie split along the crack: (left, right) canvases as wide as the cookie, the other side empty."""
+    left, right = Canvas(base.w, base.h), Canvas(base.w, base.h)
+    for y in range(base.h):
+        cut = cut_of_row.get(y, 12)
+        for x in range(base.w):
+            v = base.get(x, y)
+            if v is not None and x != cut:
+                (left if x < cut else right).set(x, y, v)
+    return left, right
+
+
+def gingerbread(stage):
+    """A cookie you can jump off ONCE, then it breaks (v0.6.1, decision 0062; before, it broke under you with no
+    bounce). The surface is row 4, columns 4-27 (the same hitbox as a shelf).
+
+    stage 0  whole, with a bold dark crack zig-zagging down the middle (two side branches) and crumbs dropping:
+             it's plainly about to go
+    stage 1  cracking: the halves part along the crack, a pixel or two each way, more crumbs
+    stage 2  broken in two, the halves tipping away from each other (falling)
+    stage 3  the burst: the halves flung apart and up, crumbs spraying out all round
+    stage 4  just crumbs, scattered (the last of it, falling away)"""
+    base = _cookie_base()
+    cuts = dict(COOKIE_CRACK)
     c = Canvas(32, 16)
-    if stage < 2:
-        if stage == 0:
-            c.blit(base, LEFT, 4)
-        else:
-            # Cracking: the two halves part along the crack, a pixel each way, and more crumbs fall.
-            cuts = dict(crack)
-            for y in range(H):
-                cut = cuts.get(y, 12)
-                for x in range(W):
-                    v = base.get(x, y)
-                    if v is not None and x != cut:
-                        c.set(LEFT + x + (1 if x > cut else -1), 4 + y, v)
-    else:
-        left = Canvas(12, H)
-        right = Canvas(12, H)
-        for y in range(H):
-            for x in range(12):
-                left.set(x, y, base.get(x, y))
-                right.set(x, y, base.get(12 + x, y))
-        # The halves tip away from each other.
-        for x in range(12):
-            for y in range(H):
+    if stage == 0:
+        for y, x in COOKIE_CRACK:              # a light broken edge beside the crack makes it stand out
+            if base.get(x + 1, y) in (WOOD, WOOD_D):
+                base.set(x + 1, y, WOOD_L)
+        for y, x in COOKIE_CRACK + COOKIE_BRANCHES:
+            base.set(x, y, OUTLINE)
+        base.set(11, 3, OUTLINE)               # the crack is two pixels wide where it zig-zags
+        base.set(12, 5, OUTLINE)
+        for x, y in ((11, 0), (12, 0), (13, 0), (12, 1), (12, 7), (11, 7), (13, 7)):
+            base.set(x, y, TRANSPARENT)        # a V-shaped chip out of the top and the bottom of the crack
+        c.blit(base, LEFT, 4)
+    elif stage in (1, 3):
+        left, right = _halves(base, cuts)
+        spread, lift = (1, 0) if stage == 1 else (3, 0)
+        for y in range(base.h):
+            for x in range(base.w):
+                v = left.get(x, y)
+                if v is not None:
+                    # The burst: each half tips up at its outer end.
+                    dy = 0 if stage == 1 else -((12 - x) // 5)
+                    c.set(LEFT + x - spread, 4 + y + dy, v)
+                v = right.get(x, y)
+                if v is not None:
+                    dy = 0 if stage == 1 else -((x - 11) // 5)
+                    c.set(LEFT + x + spread, 4 + y + dy, v)
+    elif stage == 2:
+        left, right = _halves(base, cuts)
+        for y in range(base.h):
+            for x in range(base.w):
                 v = left.get(x, y)
                 if v is not None:
                     c.set(LEFT - 1 + x, 5 + y + (11 - x) // 4, v)
                 v = right.get(x, y)
                 if v is not None:
-                    c.set(LEFT + 13 + x, 5 + y + x // 4, v)
-    outline(c)
-    # Crumbs falling under it (not outlined: tiny bits). Breaking, there are more of them.
-    crumbs = ((9, 13), (17, 14), (22, 13)) if stage == 0 else \
-             ((8, 13), (12, 15), (15, 13), (17, 15), (20, 14), (24, 13)) if stage == 1 else \
-             ((14, 13), (16, 15), (18, 12), (13, 15))
+                    c.set(LEFT + 1 + x, 5 + y + (x - 12) // 4, v)
+    if stage != 4:
+        outline(c)
+    # Crumbs (not outlined: tiny bits). The more broken, the more of them.
+    if stage == 0:
+        crumbs = ((9, 13), (16, 14), (22, 13))
+    elif stage == 1:
+        crumbs = ((8, 13), (12, 15), (15, 13), (17, 15), (20, 14), (24, 13))
+    elif stage == 2:
+        crumbs = ((14, 13), (16, 15), (18, 12), (13, 15), (10, 15), (21, 14))
+    elif stage == 3:
+        # Spraying out all round, above the halves too.
+        crumbs = ((2, 2), (6, 0), (15, 1), (16, 0), (25, 0), (29, 2), (0, 7), (31, 8), (1, 12), (30, 13),
+                  (8, 14), (15, 13), (16, 15), (23, 14), (11, 2), (20, 2))
+    else:
+        crumbs = ()
+        # Bigger 2x2 chunks, a few with icing on, drifting apart.
+        for x, y, col in ((4, 5, WOOD), (10, 2, WOOD_D), (15, 7, WOOD), (21, 3, WOOD_D), (26, 6, WOOD),
+                          (7, 10, WOOD_D), (18, 11, WOOD), (24, 12, WOOD_D)):
+            c.rect(x, y, 2, 2, col)
+        for x, y in ((4, 5), (21, 3), (18, 11)):
+            c.set(x, y, WHITE)
+        for x, y in ((12, 6), (1, 9), (29, 10), (14, 13), (9, 0), (27, 1)):
+            c.set(x, y, WOOD_L)
     for x, y in crumbs:
         if c.get(x, y) is None:
             c.set(x, y, WOOD_L)
-    return c
-
-
-def cloud_puff(popping):
-    """A small fluffy cloud you can bounce on once."""
-    c = Canvas(32, 16)
-    if not popping:
-        for cx, cy, r in ((9.5, 9, 3.8), (16, 7.5, 4.6), (22.5, 9, 3.8), (13, 10, 3.4), (19, 10, 3.4)):
-            disc(c, cx, cy, r, WHITE)
-        for x in range(5, 28):         # flat-ish shaded bottom
-            for y in range(12, 15):
-                if c.get(x, y) == WHITE:
-                    c.set(x, y, SNOW_S)
-        c.set(14, 7, SNOW_S)
-        c.set(19, 6, SNOW_S)
-    else:
-        for cx, cy, r in ((7, 8, 2.2), (14, 5, 2.6), (20, 6, 2.2), (25, 10, 1.8), (11, 12, 1.8), (19, 12, 2.2)):
-            disc(c, cx, cy, r, WHITE)
-            c.set(int(cx), int(cy + r - 1), SNOW_S)
-    outline(c, STEEL)
     return c
 
 
@@ -414,8 +444,8 @@ def roof_ledge():
 
 
 def rainbow():
-    """The clouds' platform (round 9): a short flat rainbow between two little clouds. It stays (the plain white
-    puff is the one that vanishes), so it's bright and striped, nothing like a puff."""
+    """The clouds' platform (round 9): a short flat rainbow between two little clouds. It stays, so it's bright and
+    striped."""
     c = Canvas(32, 16)
     for y, col in zip(range(4, 9), (RED, GOLD, GREEN, STEEL, PINK)):
         c.hline(LEFT, RIGHT, y, col)
@@ -466,8 +496,8 @@ def paper_plane(phase):
 
 
 def make_platforms(previews):
-    frames = [shelf(False), shelf(True), gingerbread(0), gingerbread(1), gingerbread(2), cloud_puff(False),
-              cloud_puff(True), toy_train(0), toy_train(1), flying_sled(0), flying_sled(1), floor_board(),
+    frames = [shelf(False), shelf(True), gingerbread(0), gingerbread(1), gingerbread(2), gingerbread(3),
+              gingerbread(4), toy_train(0), toy_train(1), flying_sled(0), flying_sled(1), floor_board(),
               ice_shelf(), moon_rock(), star_platform(False), star_platform(True), toy_rocket(0), toy_rocket(1),
               roof_ledge(), rainbow(), starry_plank(), paper_plane(0), paper_plane(1)]
     save_sprite(sheet(frames, 32, 16), "climb_platforms", PLAT, previews)
