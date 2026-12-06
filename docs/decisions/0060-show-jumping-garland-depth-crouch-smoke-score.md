@@ -32,7 +32,7 @@ Adam played v0.6 and asked for four things in Show Jumping:
 - The result box says "Score N", "Obstacles N, knocked N" and "Reached stage N" (it used to say "Most in a row N, stage N").
 - The Knocks how-to page tip "Jumps in a row score more." is now "1 point for every clear obstacle."
 - The log line drops "best in a row": `Show jumping endless: score S, up U of P, stage N, knocked K, frames F, ground_min G` (score = up now).
-- **The record.** `record_slot::HORSE_ENDLESS` keeps its slot and its "123  Ella" text. **Old records were scored with the streak bonus (up to x5)**, so a v0.6 record is worth more than the same ride is now. For example, an average-bot ride scored 41 on main and the new rules give 23 for those 23 clears. Anyone with an old Cross-country record will find it hard to beat. Reset progress (Settings) clears it. No save change was made: the save code belongs to another team this round, and the record is still a valid number.
+- **The record.** Old records were scored with the streak bonus (up to x5), so they were worth more than the same ride is now (an average-bot ride scored 41 on main; the new rules give 23 for those 23 clears). Adam decided on 2026-12-06 to reset them: see "The Cross-country record is reset" in the v0.6.1 section below.
 
 ## v0.6.1 fixes: every obstacle's depth
 Adam played the combined round 9 build and saw the depth drawn wrong when the horse runs through (or over) the fences: the horse and rider were drawn in front of the whole fence, near standard and wing included. Only the garland and the standing rings had a near half in front.
@@ -44,3 +44,11 @@ Adam played the combined round 9 build and saw the depth drawn wrong when the ho
 - The controls pages do the same: every fence is two props (`add_fence()`), a knocked fence changes both (`set_fence_state()`), and a dropped ring's near half stays on the ground in front.
 - Cost: one more sprite per fence on screen (at most about 4 more), one more 32x64 tile set each. No new palette.
 - Check: `HORSE_TEST_FENCE_SHEET` (DEVELOPMENT_NOTES) shoots every kind cleared, run through and jumped too low, before and after: `~/.claude/plans/v061-shots/horse/`.
+
+## v0.6.1: the Cross-country record is reset (`gba/include/sb_save.h`)
+Adam answered "Reset the horse records yes" (2026-12-06): the old Cross-country best was scored with the streak bonus and is out of reach under the new scoring.
+- **`record_slot::HORSE_ENDLESS` moves from slot 27 to slot 38**, a slot no save has ever written. So every existing save simply has no Cross-country record (High scores > Other modes shows "---", and the first Cross-country ride shows its how-to pages again, as on a new cartridge), and the next ride saves there. No migration code, no save version bump, and nothing else in the save changes.
+- **Slot 27 is retired:** never reuse it. Nothing reads or writes it any more; old saves keep their old number there, unused.
+- Everything uses the name (the result box, High scores and its details page, the ornament card's mode record, the first-time pages check, `SB_TEST_LONG_RECORDS`), so nothing else changed. Settings > Reset story (decision 0064) keeps records, this one included.
+- **Slot claims:** 37 is the Santa hat's (`SANTA_HAT`, decision 0058, PR #131), 38 is `HORSE_ENDLESS`, `FIRST_FREE` = 39. This replaces the "27 `HORSE_ENDLESS`" row of [0017](0017-record-slots.md).
+- Check: an old save with a Cross-country record of 73 in slot 27 shows "73 Adam" on the old ROM and "---" on the new one; a ride of 67 on the new ROM is a NEW RECORD and logs `EV record extra 38 67 Adam`. Shots in `~/.claude/plans/v061-shots/horse/endless-reset/`.
