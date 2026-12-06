@@ -2125,6 +2125,8 @@ namespace sb
             };
 
             npc* jogger = nullptr;
+            bool town_live = false;     // scenes' idle(): may the town's movers start new steps? (yes while a snowball flies)
+            npc* town_hold = nullptr;   // ... except this one (the snowball's target: it waits to be hit)
             stroller jog;
 
             for(npc& n : npcs)
@@ -3207,10 +3209,10 @@ namespace sb
             // Everything in the living town, once a frame: in the walk loop (`may_start`), and in scenes (idle()), where
             // nobody starts a new step.
             auto living_tick = [&](bool may_start) {
-                jog_tick(may_start);
+                jog_tick(may_start && (town_hold == nullptr || town_hold != jogger));
                 knit_tick();
                 cat_tick(may_start);
-                pony_tick(may_start);
+                pony_tick(may_start && (town_hold == nullptr || town_hold != rider));
                 builder_tick();
                 bounce_tick();
                 fishing_tick();
@@ -3582,7 +3584,7 @@ namespace sb
             auto idle = [&](int frames) {
                 for(int i = 0; i < frames; ++i)
                 {
-                    living_tick(false);
+                    living_tick(town_live);
                     sort_people();
                     animate_animals();
                     animate_extras();
@@ -5679,6 +5681,10 @@ namespace sb
                     to_y = world_y(last_y) + 10;
                 }
 
+                // The town keeps going while the snowball flies (Cheng jogs on, the pony walks, the cats stroll): only
+                // whoever it's thrown at waits for it (Adam: Cheng stopping for every throw made no sense).
+                town_live = true;
+                town_hold = target;
                 player.set_tiles(player_item.tiles_item(), stand_frame(dir) + 1);
                 bn::sprite_ptr splat = fly_snowball(pos_x + dx * 6, pos_y + 2, to_x, to_y);
                 player.set_tiles(player_item.tiles_item(), stand_frame(dir));
@@ -5691,6 +5697,8 @@ namespace sb
                 }
 
                 idle(target ? 12 : 30);
+                town_live = false;
+                town_hold = nullptr;
                 splat.set_visible(false);
 
                 if(target)
