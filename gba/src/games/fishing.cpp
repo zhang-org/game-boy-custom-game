@@ -1,6 +1,7 @@
 // Ice Fishing: a chill 3-cast game (stage 3 rebuild, docs/decisions/0019-ice-fishing-casts.md; stage 4 polish,
 // docs/decisions/0029-king-of-the-pond-polish.md; round 5, the Ice Shark and deeper casts, and round 6, its shadow
-// warning and repeat visits, docs/decisions/0033-ice-fishing-shark.md).
+// warning and repeat visits, docs/decisions/0033-ice-fishing-shark.md; round 9, side to side only, no red mark,
+// docs/decisions/0061-ice-fishing-shark-side-to-side.md).
 //
 // One run is 3 casts. One mode, no levels: the ornaments go by score (sb_progress.cpp GOALS, kind SCORE, reported
 // with level 0). One record: the best score (record_slot::FISHING_BEST). (The biggest-fish record is gone,
@@ -14,10 +15,10 @@
 //     brighter, sparklier fish are worth more. Round 7 adds the Ice Smelt (5), the Candy Char (30) and, on one
 //     cast of each run, the rare Star Angler (150) in the Aurora Pike's place.
 //   * Obstacles (sunken branches, rocks, old nets, lost line) are mild: a bump knocks off only your newest fish.
-//   * The Ice Shark (rounds 5-6): every 10-15 s of reeling with a fish on the line, its dark shadow first crosses
-//     the background (the warning), then it noses in at the side of the screen ("!", a growl), locks onto where
-//     the hook is at that moment (a red mark) and darts at that spot in a straight line. It doesn't follow the
-//     hook, so moving away dodges it. A bite eats your newest fish ("CHOMP!", the fish goes off in its jaws, a red
+//   * The Ice Shark (rounds 5-6, 9): every 12-17 s of reeling with a fish on the line, its dark shadow first
+//     crosses the background (the warning), then it noses in at the side of the screen ("!", a growl), keeping
+//     level with the hook, and darts straight across the screen at that row (side to side only). It doesn't
+//     follow the hook, so reeling up out of its row dodges it. A bite eats your newest fish ("CHOMP!", the fish goes off in its jaws, a red
 //     "-points"). Never during the King's cutscene.
 //   * The catch strip (round 7, docs/decisions/0042-ice-fishing-catch-strip-new-fish.md): every fish on the line
 //     shows as a small icon along the top of the screen, newest on the right, with the cast's running "+N". A lost
@@ -116,7 +117,6 @@
 #include "bn_sprite_items_fishing_sparkle.h"
 #include "bn_sprite_items_fishing_splash.h"
 #include "bn_sprite_items_fishing_tangle.h"
-#include "bn_sprite_items_fishing_target.h"
 #include "bn_sprite_items_fishing_title.h"
 #include "bn_sprite_items_fishing_trout.h"
 
@@ -288,29 +288,36 @@ namespace
 
     // The Ice Shark (rounds 5-6, decision 0033): the one bad fish. Never caught; it never follows the hook.
     //   It counts reeling time (RISE) with at least one fish on the line and the hook at least SHARK_MIN_DEPTH deep:
-    //   it first comes after SHARK_FIRST_MIN..MAX frames (5-9 s) of it, then every SHARK_EVERY_MIN..MAX frames
-    //   (10-15 s, from one shadow to the next) as long as the cast lasts. A reel takes about 20 s: about 2 a cast.
+    //   it first comes after SHARK_FIRST_MIN..MAX frames (6-10 s) of it, then every SHARK_EVERY_MIN..MAX frames
+    //   (12-17 s, from one shadow to the next) as long as the cast lasts. A reel takes about 20 s.
     //   SHADOW: first its dark silhouette crosses the BACKGROUND (behind the fish) at SHADOW_SPEED px a frame,
     //   SHADOW_ABOVE px above the bait, out on the side farther from the hook: the warning. SHARK_GAP frames later:
     //   WARN (SHARK_WARN frames): it noses in on that side, with a "!" and a growl, keeping level with the hook.
-    //   Then it LOCKS onto where the bait is at that moment (a red mark) and DASHES at that spot in a straight
-    //   line at SHARK_SPEED px a frame, on past it and off the screen.
-    //   A bite (its head touches the bait) eats your newest fish (SHARK_EATS): it swims off with it in its jaws.
-    constexpr int SHARK_FIRST_MIN = 300;
-    constexpr int SHARK_FIRST_MAX = 540;
-    constexpr int SHARK_EVERY_MIN = 600;
-    constexpr int SHARK_EVERY_MAX = 900;
+    //   Then it LOCKS on the row it's at and DASHES straight across the screen at SHARK_SPEED px a frame, side to
+    //   side only (round 9, decision 0061: no red mark, and it never moves up or down in the dash).
+    //   A bite (the bait inside its body box) eats your newest fish (SHARK_EATS): it swims off with it in its jaws.
+    constexpr int SHARK_FIRST_MIN = 360;
+    constexpr int SHARK_FIRST_MAX = 600;
+    constexpr int SHARK_EVERY_MIN = 720;
+    constexpr int SHARK_EVERY_MAX = 1020;
     constexpr bn::fixed SHADOW_SPEED = bn::fixed(2.5);
     constexpr int SHADOW_ABOVE = 34;
     constexpr int SHARK_GAP = 24;
     constexpr int SHARK_MIN_DEPTH = WATER_PY + 60;
     constexpr int SHARK_WARN = 56;
-    constexpr bn::fixed SHARK_SPEED = 4;
+    constexpr bn::fixed SHARK_SPEED = 3.5;
     constexpr int SHARK_EATS = 1;
     constexpr int SHARK_MOUTH_X = 26;           // its mouth, from the centre of its 64x32 picture (make_fishing.py)
     constexpr int SHARK_MOUTH_Y = 3;
-    constexpr int SHARK_HEAD = 16;              // its bite box: from the mouth back this far, and ...
-    constexpr int SHARK_BITE_Y = 9;             // ... this far above and below the mouth
+    // Its bite box (round 9): its body, without the fins and the tail, in px from the centre of its picture
+    // (facing its way): nose 28 ahead, 12 behind the centre where the body narrows to the tail, rows -5..+8
+    // (make_fishing.py make_shark: x 20-60, y 11-24 of 64x32). The bait (a small worm) counts inside it with
+    // SHARK_BAIT_PAD px to spare. As it only moves side to side, it's one fixed band of rows.
+    constexpr int SHARK_BODY_FRONT = 28;
+    constexpr int SHARK_BODY_BACK = 12;
+    constexpr int SHARK_BODY_TOP = 5;
+    constexpr int SHARK_BODY_BOTTOM = 8;
+    constexpr int SHARK_BAIT_PAD = 1;
     constexpr int SHARK_REST_X = 124;           // WARN: its centre at the end of the nosing in (head on the screen)
 
     // Z orders: only a few values (Butano has 16 sprite sort layers in all).
@@ -847,11 +854,10 @@ namespace
         bn::vector<bn::sprite_ptr, 2> _title;   // the reveal's title card (two halves, no camera)
         bn::optional<bn::sprite_affine_mat_ptr> _title_mat;     // its stamp (scales down onto the screen)
         bn::optional<bn::sprite_ptr> _helper;   // Billy (or his stand-in) in the cutscene
-        bn::optional<bn::sprite_ptr> _shark;    // the Ice Shark, and the red mark where it locked on
-        bn::optional<bn::sprite_ptr> _target;
+        bn::optional<bn::sprite_ptr> _shark;    // the Ice Shark
         bn::optional<bn::sprite_ptr> _shark_shadow;     // its silhouette in the background (the warning)
         bn::optional<bn::sprite_ptr> _prey;     // the fish it ate, in its jaws
-        int _shark_shown_frame = -1, _target_shown_frame = -1, _shadow_shown_frame = -1, _prey_shown_frame = -1;
+        int _shark_shown_frame = -1, _shadow_shown_frame = -1, _prey_shown_frame = -1;
         sb::label _total_label, _hint_label, _perfect_label, _pop_label, _strip_label, _helper_label;
         sb::label _title_label, _points_label, _detail_label;
 
@@ -917,8 +923,8 @@ namespace
         int _shark_t = 0;
         int _shark_side = 1;            // the side of the screen it comes from (1: right); it faces -_shark_side
         int _shark_offset = 0;          // WARN: how far below (or above) the bait it keeps
-        bn::fixed _shark_x, _shark_py, _shark_vy;   // the centre of its picture; its climb per frame in DASH
-        int _lock_x = 0, _lock_py = 0;              // where it locked on
+        bn::fixed _shark_x, _shark_py;  // the centre of its picture (DASH: _shark_py stays put)
+        int _lock_x = 0, _lock_py = 0;  // where the bait was when it locked on (for the log)
         bool _shark_bit = false;        // this dash has bitten (it only bites once)
         bn::fixed _sshadow_x;           // SHADOW: its silhouette's centre (pond x)
         int _prey_kind = -1;            // the fish in its jaws (-1: none)
@@ -958,7 +964,7 @@ namespace
         // pages code still holds its page's text sprites (and may open the pages again for the ornament card).
         bool _restore_pending = false;
         bn::optional<bn::sprite_ptr> _p_hook, _p_fish_a, _p_fish_b, _p_fish_c, _p_obstacle, _p_sparkle, _p_marker;
-        bn::optional<bn::sprite_ptr> _p_shark, _p_target, _p_shadow;
+        bn::optional<bn::sprite_ptr> _p_shark, _p_shadow;
         bn::vector<bn::sprite_ptr, 4> _p_line;
         bn::vector<bn::sprite_ptr, 2> _p_meter;
         sb::label _p_text;
@@ -1724,6 +1730,15 @@ namespace
         }
 
         int shark_dir() const { return -_shark_side; }
+
+        // The bite box: is (x, py) inside its body (fins and tail left out), with the bait's own size to spare?
+        bool in_shark_body(int x, int py) const
+        {
+            int along = (x - _shark_x.integer()) * shark_dir();     // > 0: ahead of its centre
+            int down = py - _shark_py.integer();
+            return along <= SHARK_BODY_FRONT + SHARK_BAIT_PAD && along >= -SHARK_BODY_BACK - SHARK_BAIT_PAD &&
+                   down >= -SHARK_BODY_TOP - SHARK_BAIT_PAD && down <= SHARK_BODY_BOTTOM + SHARK_BAIT_PAD;
+        }
         bn::fixed shark_mouth_x() const { return _shark_x + SHARK_MOUTH_X * shark_dir(); }
         bn::fixed shark_mouth_py() const { return _shark_py + SHARK_MOUTH_Y; }
 
@@ -1821,10 +1836,17 @@ namespace
                 // It noses in from the side and keeps level with the bait (it's sizing you up) ...
                 int t = bn::min(_shark_t, 28);
                 int in = 40 - 40 * t * (56 - t) / (28 * 28);       // eases from 40 px out to 0
-                int rev = _shark_t > SHARK_WARN - 14 ? ((_shark_t / 2) % 2) * 2 + 2 : 0;    // ... revs up ...
+                bool revving = _shark_t > SHARK_WARN - 14;
+                int rev = revving ? ((_shark_t / 2) % 2) * 2 + 2 : 0;    // ... revs up ...
                 _shark_x = (SHARK_REST_X + in + rev) * _shark_side;
+
+                if(revving)
+                {
+                    _shark_offset -= _shark_offset / 3;     // (lines up with the bait as it revs up)
+                }
+
                 bn::fixed want = shark_level();
-                _shark_py += (want - _shark_py) / 8;
+                _shark_py += (want - _shark_py) / (revving ? 4 : 8);
 
                 if(_shark_t == SHARK_WARN / 2)
                 {
@@ -1833,26 +1855,22 @@ namespace
 
                 if(_shark_t >= SHARK_WARN)
                 {
-                    // ... and locks onto where the bait is right now: straight at that spot, whatever you do next.
+                    // ... and locks on its row: straight across, side to side only, whatever you do next.
                     _lock_x = _hook_x.integer();
                     _lock_py = bait_py();
-                    int dx = bn::abs(_lock_x - shark_mouth_x().integer());
-                    int dy = _lock_py - shark_mouth_py().integer();
-                    _shark_vy = dx > 8 ? bn::fixed(dy * SHARK_SPEED.integer()) / dx : bn::fixed(0);
-                    _shark_vy = bn::max(bn::fixed(-2.5), bn::min(bn::fixed(2.5), _shark_vy));
+                    _shark_py = _shark_py.round_integer();
                     _shark_step = shark_step::DASH;
                     _shark_t = 0;
                     sb::sfx(bn::sound_items::sfx_whoosh);
-                    BN_LOG("fishing: shark dash at ", _lock_x, ",", _lock_py);
-                    SB_EV("fishing shark lock ", _lock_x, " ", _lock_py);
+                    BN_LOG("fishing: shark dash row ", _shark_py.integer(), " bait ", _lock_x, ",", _lock_py);
+                    SB_EV("fishing shark lock ", _lock_x, " ", _lock_py, " row ", _shark_py.integer());
                 }
 
                 return;
             }
 
-            // DASH: straight on, past the mark and off the other side.
+            // DASH: straight across at its row and off the other side.
             _shark_x += SHARK_SPEED * shark_dir();
-            _shark_py += _shark_vy;
 
             if(_shark_t == 8)
             {
@@ -1861,11 +1879,7 @@ namespace
 
             if(can_bite && ! _shark_bit && _hook_wet)
             {
-                int mx = shark_mouth_x().integer();
-                int my = shark_mouth_py().integer();
-                int ahead = (_hook_x.integer() - mx) * shark_dir();     // > 0: the bait is still in front of it
-
-                if(ahead <= 2 && ahead >= -SHARK_HEAD && bn::abs(bait_py() - my) <= SHARK_BITE_Y)
+                if(in_shark_body(_hook_x.integer(), bait_py()))
                 {
                     shark_bite();
                 }
@@ -1969,11 +1983,6 @@ namespace
                         shark_mouth_x() - 4 * shark_dir(), shark_mouth_py() + ((_t / 4) % 2), shark_dir() < 0,
                         Z_FISH, prey);
 
-            // The red mark where it locked on, until its mouth has passed it.
-            bool mark = _shark_step == shark_step::DASH && ! _shark_bit &&
-                        (bn::fixed(_lock_x) - shark_mouth_x()) * shark_dir() > -4;
-            show_sprite(_target, _target_shown_frame, bn::sprite_items::fishing_target, (_t / 6) % 2, _lock_x + 1,
-                        _lock_py, false, Z_FRONT, mark && _hud_visible);
         }
 
         // ------------------------------------------------------------------ landing the cast
@@ -2978,8 +2987,6 @@ namespace
 
             _shark.reset();
             _shark_shown_frame = -1;
-            _target.reset();
-            _target_shown_frame = -1;
             _shark_shadow.reset();
             _shadow_shown_frame = -1;
             _prey.reset();
@@ -3827,10 +3834,11 @@ namespace
                 }
             }
 
-            // The Ice Shark: once it has locked on, get the bait away from the red mark (reel up fast). The weak bot
+            // The Ice Shark: once it has locked on, get the bait out of its row (reel up fast). The weak bot
             // doesn't watch for it (it keeps reeling slowly, which often gets away by luck).
             if(BOT.dodges && _shark_step == shark_step::DASH && ! _shark_bit &&
-               bn::abs(_lock_x - hx) <= SHARK_HEAD + 4 && bn::abs(_lock_py - by) <= SHARK_BITE_Y + 6)
+               (hx - _shark_x.integer()) * shark_dir() >= -SHARK_BODY_BACK - 4 &&
+               by - _shark_py.integer() >= -SHARK_BODY_TOP - 6 && by - _shark_py.integer() <= SHARK_BODY_BOTTOM + 6)
             {
                 _bot_wait = 0;
                 c.up = true;
@@ -3884,7 +3892,7 @@ namespace
         { sb::KEY_DPAD, "", "Steer clear" },
     };
     constexpr sb::controls_label SHARK_LABELS[] = {
-        { sb::KEY_DPAD, "", "Dodge the" }, { 0, "", "red mark" },
+        { sb::KEY_DPAD, "^", "Reel up" }, { 0, "", "out of its way" },
     };
     constexpr sb::controls_label PAUSE_LABELS[] = {
         { sb::KEY_START, "Start", "Pause" }, { 0, "", "How to play" },
@@ -3969,7 +3977,6 @@ namespace
         _p_obstacle = make(bn::sprite_items::fishing_log, Z_BACK);
         _p_sparkle = make(bn::sprite_items::fishing_sparkle, Z_FRONT);
         _p_shark = make(bn::sprite_items::fishing_shark, Z_BACK);
-        _p_target = make(bn::sprite_items::fishing_target, Z_FRONT);
         _p_shadow = make(bn::sprite_items::fishing_shark_shadow, Z_BACK);
         _p_shadow->set_bg_priority(3);      // (behind everything, like in the game)
 
@@ -4006,7 +4013,6 @@ namespace
         _p_sparkle.reset();
         _p_marker.reset();
         _p_shark.reset();
-        _p_target.reset();
         _p_shadow.reset();
         _p_line.clear();
         _p_meter.clear();
@@ -4039,7 +4045,7 @@ namespace
         _camera.set_position(view_x + 107, view_py - 28);   // pond (view_x, view_py) at the Miyoo screen's corner
 
         for(bn::sprite_ptr* s : { &*_p_hook, &*_p_fish_a, &*_p_fish_b, &*_p_fish_c, &*_p_obstacle, &*_p_sparkle,
-                                  &*_p_marker, &*_p_shark, &*_p_target, &*_p_shadow })
+                                  &*_p_marker, &*_p_shark, &*_p_shadow })
         {
             s->set_visible(false);
         }
@@ -4248,17 +4254,18 @@ namespace
         case PAGE_SHARK:
         {
             // A trout on the line. First the shark's shadow glides past in the background, left to right ("Its
-            // shadow..."). Then the Ice Shark noses in from the right ("Shark!"), locks onto the hook (the red mark)
-            // and darts at it; ^ reels the hook up out of the way and the shark shoots past below: "Phew!".
+            // shadow..."). Then the Ice Shark noses in from the right level with the bait ("Shark!") and darts
+            // straight left at that row (no red mark, round 9); ^ reels the hook up out of its way and the shark
+            // shoots past below: "Phew!".
             constexpr int shadow_frames = 80;   // the shadow's pass, then a short gap
             constexpr int intro = 92;
             int kk = t % (intro + 180);
             int k = kk < intro ? 0 : kk - intro;
-            constexpr int lock = 40;            // it locks on (the mark shows) ...
+            constexpr int lock = 40;            // it locks on (you reel up) ...
             constexpr int dash = 66;            // ... and darts
             int hx = -24;
             int hook = view_py + 34;
-            int target = hook + 5;              // (the bait, where it locked on)
+            int target = hook + 5;              // (the bait's row when it locked on: the shark's row)
 
             if(k >= lock)
             {
@@ -4281,19 +4288,13 @@ namespace
                 put(_p_shadow, -104 + kk * 2, hook + 10);
             }
 
-            // The shark: nosing in at the right edge, then straight left through the mark at 4 px a frame.
-            int sx = k < dash ? 56 - bn::min(k, 30) : 26 - (k - dash) * 4;     // (its mouth is 26 px ahead)
+            // The shark: nosing in at the right edge, then straight left along its row at the game's speed.
+            int sx = k < dash ? 56 - bn::min(k, 30) : 26 - ((SHARK_SPEED * (k - dash)).integer());
             bool shark_shown = sx > -140 && kk >= intro;
             _p_shark->set_item(bn::sprite_items::fishing_shark, k < dash ? (k / 10) % 2 : (k / 3) % 2);
             _p_shark->set_horizontal_flip(true);
             _p_shark->set_position(sx, target - SHARK_MOUTH_Y - 80);
             _p_shark->set_visible(shark_shown);
-
-            if(k >= lock && sx - SHARK_MOUTH_X > hx - 4)
-            {
-                put(_p_target, hx + 1, target);
-                _p_target->set_tiles(bn::sprite_items::fishing_target.tiles_item(), (t / 6) % 2);
-            }
 
             if(kk < shadow_frames)
             {

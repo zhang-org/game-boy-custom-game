@@ -19,7 +19,8 @@ Sprites (all face RIGHT; flip them in code to face left):
   FISH_SIZE below gives each one's mouth and tail tip (px from the sprite centre), for the hook and the chain.
   fishing_king     64x32 the King of the Pond: 2 swim frames + frame 2, his dark shadow (the hints).
   fishing_shark    64x32 the Ice Shark (2 frames), fishing_shark_shadow its 3/4-size silhouette (the warning
-                   pass in the background), fishing_target 16x16 the red mark where it locked on.
+                   pass in the background). (fishing_target, the red mark where it locked on, is gone: round 9,
+                   decision 0061.)
   Obstacles (they knock your newest fish off; never alive): fishing_rock 32x32 (2 variants), fishing_log 32x16
                    sunken branch, fishing_net 32x16 (2 frames), fishing_tangle 16x16 (2 frames).
   HUD: fishing_bait 8x8 (worm = a cast left / empty hook), fishing_cooler 32x32 (4 frames: empty .. full),
@@ -747,8 +748,8 @@ def make_tangle(phase):
 
 # =============================================================================== the Ice Shark (round 5)
 # The one bad fish (Adam, Preview 4 playtest): it never gets caught. Once in a while during a reel it shows up at
-# the side of the screen, locks onto where the hook is and darts at that spot in a straight line; a bite eats your
-# newest fish. It must read as BAD at a glance and never as a catchable fish: much bigger than any of them (about
+# the side of the screen level with the hook and darts straight across at that row (side to side only, round 9);
+# a bite eats your newest fish. fishing.cpp's bite box (SHARK_BODY_*) is its body here: x 20-60, y 11-24. It must read as BAD at a glance and never as a catchable fish: much bigger than any of them (about
 # 54x22 in a 64x32 sprite), dark slate blue with a pale belly, a tall dorsal fin, a scarred back, a red eye under
 # an angry brow and a wide open mouth full of white teeth. Our own design (on the obstacles' palette).
 SHARK_B, SHARK_M, SHARK_SC = rgb("#34405c"), rgb("#701830"), rgb("#8898b0")
@@ -831,27 +832,6 @@ def make_shark_shadow():
                 v = shape.get(int(sx), int(sy))
                 if v is not None and v != SHARK_M and sx < 59:     # (its jaws open)
                     c.set(x, y, OUTLINE)
-        frames.append(c)
-    return stack(frames)
-
-
-def make_target():
-    """16x16, 2 frames (pulsing): the red crosshair where the Ice Shark locked on, so the player sees where it's
-    going and steers clear."""
-    frames = []
-    for r in (6, 5):
-        c = Canvas(16, 16)
-        for i in range(48):
-            a = i * 2 * math.pi / 48
-            if (i + 6) % 12 > 3:            # a ring with four gaps
-                c.set(int(round(7.5 + r * math.cos(a))), int(round(7.5 + r * math.sin(a))), CAN_RED)
-        for d in (1, 2):                    # four ticks pointing in
-            c.set(7, 7 - r + d, CAN_RED)
-            c.set(8, 8 + r - d, CAN_RED)
-            c.set(7 - r + d, 8, CAN_RED)
-            c.set(8 + r - d, 7, CAN_RED)
-        c.rect(7, 7, 2, 2, WHITE)
-        outline_all(c)
         frames.append(c)
     return stack(frames)
 
@@ -1488,7 +1468,7 @@ ICON_PALETTE = {"a": PAL_FISH_A, "b": PAL_FISH_B, "c": PAL_FISH_C}
 PAL_KING = [OUTLINE, WHITE, KING_B, KING_S, KING_L, KING_G, KING_GD, KING_F, KING_W, KING_SCALE, KING_SHADOW,
             KING_GLOW, KING_GLOW2, KING_JEWEL]
 PAL_NATURE = [OUTLINE, WHITE, ROCK_C, ROCK_LT, ROCK_DK, MOSS, LOG_C, LOG_DK, LOG_LT, CAN_RED, CAN_GREY, LURE_C,
-              SHARK_B, SHARK_M, SHARK_SC]     # (the Ice Shark and its target too, round 5)
+              SHARK_B, SHARK_M, SHARK_SC]     # (the Ice Shark, round 5)
 PAL_HUD = [OUTLINE, WHITE, COOL_R, COOL_RD, COOL_G, MET_B, MET_G, MET_Y, MET_O, GOLD, GOLD_D, WORM, WORM_D,
            HUD_GREY, TAIL_C]
 
@@ -1589,7 +1569,6 @@ def main():
     sprites["fishing_tangle"] = (stack([make_tangle(0), make_tangle(1)]), 16, PAL_NATURE)
     sprites["fishing_shark"] = (stack([make_shark(0), make_shark(1)]), 32, PAL_NATURE)
     sprites["fishing_shark_shadow"] = (make_shark_shadow(), 32, PAL_NATURE)
-    sprites["fishing_target"] = (make_target(), 16, PAL_NATURE)
     sprites["fishing_bait"] = (make_bait(), 8, PAL_HUD)
     sprites["fishing_cooler"] = (make_cooler(), 32, PAL_HUD)
     sprites["fishing_meter"] = (make_meter(), 16, PAL_HUD)
@@ -1647,12 +1626,10 @@ def main():
             icons.blit(make_icon(kind), i * 18, 0)
             icons.blit(make_icon_lost(kind), i * 18, 10)
         save_png(os.path.join(preview_dir, "fishing_icons.png"), icons, scale=6, background=DEPTH_STOPS[1][1])
-        shark = Canvas(64 * 2 + 24 + 16, 64)
+        shark = Canvas(64 * 2 + 4, 64)
         for p in (0, 1):
             shark.blit(frame_of(sprites["fishing_shark"][0], 32, p), p * 68, 0)
             shark.blit(frame_of(sprites["fishing_shark_shadow"][0], 32, p), p * 68, 32)
-        shark.blit(frame_of(sprites["fishing_target"][0], 16, 0), 140, 0)
-        shark.blit(frame_of(sprites["fishing_target"][0], 16, 1), 140, 16)
         save_png(os.path.join(preview_dir, "fishing_shark.png"), shark, scale=6, background=DEPTH_STOPS[4][1])
         king = Canvas(128 * 2 + 8, 64 + 4 + 32 + 4 + 64)
         for p in range(2):
