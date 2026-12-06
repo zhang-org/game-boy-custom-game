@@ -23,6 +23,10 @@ Sprites (all face RIGHT; flip them in code to face left):
                    decision 0061.)
   Obstacles (they knock your newest fish off; never alive): fishing_rock 32x32 (2 variants), fishing_log 32x16
                    sunken branch, fishing_net 32x16 (2 frames), fishing_tangle 16x16 (2 frames).
+  fishing_diver_<name>  32x16, 2 frames: each family member scuba diving (v0.6.1), in the background near the bottom.
+                   Each has its own palette (built from their mini sprite and CHARACTERS in make_characters.py).
+  The seabed (v0.6.1) is part of fishing_bg: a wrecked little Titanic model, a wrecked tourist sub, an anchor, an old
+                   boot and a treasure chest on the sand.
   HUD: fishing_bait 8x8 (worm = a cast left / empty hook), fishing_cooler 32x32 (4 frames: empty .. full),
        fishing_meter 32x16 x3 (the power meter: left, middle, right piece; the gold perfect zone near the top),
        fishing_marker 8x16 (the meter's needle).
@@ -373,6 +377,235 @@ def deep_water(c):
                     c.set(xx, yy, PEBBLE_D)
 
 
+# ---- the seabed (v0.6.1, Adam: "a wrecked small Titanic replica, the sub wreck, and maybe some other fun things").
+# Drawn into the background on the sandy floor, so it costs no sprites and no sprite palettes, and it sits behind
+# everything (fish, hook, divers). It only shows when the camera is near the bottom. Everything is tinted a little
+# towards the deep water colour so it reads as far away and never competes with the fish.
+DEEP = DEPTH_STOPS[-1][1]
+
+
+def sunk(hexcol, f=0.3):
+    r, g, b = rgb(hexcol)
+    return tuple(int(round(v + (w - v) * f)) & 0xF8 for v, w in zip((r, g, b), DEEP))
+
+
+W_OUT = sunk("#181c28", 0.2)
+SHIP_HULL, SHIP_HULL_L = sunk("#303038"), sunk("#585868")
+SHIP_RED = sunk("#a84838")
+SHIP_WHITE, SHIP_WHITE_S = sunk("#e8e0d0"), sunk("#a8a090")
+SHIP_FUNNEL, SHIP_FUNNEL_D = sunk("#e8a848"), sunk("#a87030")
+RUST = sunk("#b06030")
+SUB_W, SUB_S = sunk("#e8ecf0"), sunk("#a0a8b8")
+SUB_DOME, SUB_DOME_D = sunk("#90d0e8"), sunk("#4890b0")
+SUB_ORANGE = sunk("#f08838")
+GOLD, GOLD_D = sunk("#f8d850", 0.15), sunk("#c09028", 0.15)
+WOOD, WOOD_D = sunk("#906038"), sunk("#604028")
+IRON, IRON_L = sunk("#505868"), sunk("#7880a0")
+BOOT, BOOT_D = sunk("#805030"), sunk("#583820")
+
+
+def floor_top(x):
+    """The first sand row at x (the same wavy line deep_water() draws)."""
+    return int(POND_FLOOR + 2 * math.sin(x / 17.0) + math.sin(x / 6.3 + 1))
+
+
+def outline_new(c, before):
+    """A dark outline around everything drawn since `before` (a copy of c.px) on the water and sand around it."""
+    drawn = {(i % c.w, i // c.w) for i, (a, b) in enumerate(zip(before, c.px)) if a != b}
+    marks = set()
+    for x, y in drawn:
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            p = (x + dx, y + dy)
+            if p not in drawn and 0 <= p[0] < 240:
+                marks.add(p)
+    for x, y in marks:
+        c.set(x, y, W_OUT)
+
+
+def ship_model():
+    """The little Titanic model, 84x30, bow to the right: black hull, red below the waterline, a white deck house,
+    four buff funnels with black tops and two masts. (Whole: the wreck below breaks it in two.)"""
+    s = Canvas(84, 30)
+    keel = 29
+    for x in range(84):
+        # the hull: a straight sheer, a raked bow (right) and a rounded stern (left)
+        top = 16 if x > 3 else 17
+        bot = keel - (max(0, x - 70) // 2) - (max(0, 6 - x) // 2)
+        if x > 78:
+            top += (x - 78) // 3
+        for y in range(top, bot + 1):
+            s.set(x, y, SHIP_RED if y >= 25 else SHIP_HULL)
+        s.set(x, top, SHIP_HULL_L)
+        if 8 < x < 76 and x % 3 == 0:
+            s.set(x, 19, SHIP_HULL_L)            # a row of portholes
+    # the deck house (white), with a row of windows
+    s.rect(14, 11, 54, 5, SHIP_WHITE)
+    s.hline(14, 67, 15, SHIP_WHITE_S)
+    for x in range(16, 66, 3):
+        s.set(x, 13, SHIP_HULL)
+    s.rect(60, 9, 8, 2, SHIP_WHITE)              # the bridge
+    # raked funnels (the wreck's third one has fallen off: titanic_wreck() lays it in the sand)
+    for fx in (22, 33, 55):
+        for y in range(2, 11):
+            lean = (10 - y) // 4
+            for x in range(fx - lean, fx - lean + 5):
+                s.set(x, y, SHIP_HULL if y < 4 else (SHIP_FUNNEL_D if x == fx - lean + 4 else SHIP_FUNNEL))
+    # masts
+    s.vline(8, 2, 15, SHIP_HULL)
+    s.vline(74, 1, 15, SHIP_HULL)
+    return s
+
+
+def blit_sheared(c, src, x0, base, cols, slope, lift=0):
+    """Blits columns `cols` of `src` with their bottoms on row `base` (+ slope px per column, so it tilts), skipping
+    pixels below the sand (the wreck has sunk into it)."""
+    for i, sx in enumerate(cols):
+        x = x0 + i
+        dy = int(round(slope * i)) - lift
+        for sy in range(src.h):
+            col = src.get(sx, sy)
+            y = base - (src.h - 1 - sy) + dy
+            if col is not None and 0 <= x < 240 and y < floor_top(x) + 1:
+                c.set(x, y, col)
+
+
+def titanic_wreck(c, x0):
+    model = ship_model()
+    before = list(c.px)
+    # the stern half (columns 0..37) sinks deep, tilted down to the left; the bow half (44..83) sits up, nose high
+    blit_sheared(c, model, x0, floor_top(x0 + 18) + 3, range(0, 38), 0.1)
+    blit_sheared(c, model, x0 + 46, floor_top(x0 + 66) + 3, range(44, 84), -0.1)
+    # the torn ends: jagged, rusty edges
+    for x, h in ((x0 + 37, 0), (x0 + 46, 0)):
+        for y in range(floor_top(x) - 18, floor_top(x)):
+            if c.get(x, y) in (SHIP_HULL, SHIP_RED, SHIP_WHITE, SHIP_FUNNEL):
+                c.set(x, y, RUST if (y * 7) % 3 else W_OUT)
+    # rust streaks running down the hull, and a hole
+    for x in (x0 + 6, x0 + 15, x0 + 27, x0 + 52, x0 + 63, x0 + 75):
+        for y in range(floor_top(x) - 14, floor_top(x)):
+            if c.get(x, y) == SHIP_HULL and (y + x) % 4:
+                c.set(x, y, RUST)
+    c.ellipse(x0 + 58, floor_top(x0 + 58) - 5, 2.5, 1.6, W_OUT)
+    # the third funnel has fallen off and lies in the sand between the halves; debris
+    for i in range(9):
+        for j in range(4):
+            c.set(x0 + 38 + i, floor_top(x0 + 40) - 1 - j + i // 5, SHIP_HULL if i < 2 else SHIP_FUNNEL)
+    for dx in (41, 43, 44):
+        c.set(x0 + dx, floor_top(x0 + dx) - 1, SHIP_WHITE_S)
+    outline_new(c, before)
+
+
+def sub_wreck(c, x0):
+    """A small tourist submarine, wrecked: a white tube lying in the sand, tilted, its front dome cracked off and
+    lying beside it, a thruster ring at the back (generic: no names)."""
+    before = list(c.px)
+    base = floor_top(x0 + 18) + 3
+    for i in range(34):
+        x = x0 + 6 + i
+        cy = base - 6 - i // 9                   # tilted: the back end pokes up out of the sand
+        half = 6 if 3 < i < 31 else 4
+        for y in range(cy - half, cy + half + 1):
+            if y < floor_top(x) + 1:
+                c.set(x, y, SUB_S if y > cy + 2 else SUB_W)
+        if i % 6 == 2:
+            c.vline(x, cy - half, min(cy + half, floor_top(x)), SUB_S)    # hull rings
+        if i in (14, 15, 16) or i in (24, 25):
+            c.set(x, cy - 2, SUB_DOME_D)                                   # little windows
+    # the open front (left), dark inside, and its dome lying broken in the sand in front
+    for y in range(base - 11, base):
+        if y < floor_top(x0 + 6) + 1:
+            c.set(x0 + 6, y, W_OUT)
+            c.set(x0 + 7, y, SUB_DOME_D)
+    c.ellipse(x0 + 2, floor_top(x0 + 2) - 2, 3.5, 3.0, SUB_DOME)
+    c.set(x0 + 1, floor_top(x0 + 2) - 4, SUB_W)
+    c.set(x0 + 2, floor_top(x0 + 2) - 2, SUB_DOME_D)
+    c.set(x0 + 3, floor_top(x0 + 2) - 1, SUB_DOME_D)
+    # the thruster ring at the back (right), bent, with an orange stripe
+    bx = x0 + 40
+    cy = base - 6 - 34 // 9
+    c.rect(bx, cy - 5, 2, 11, SUB_ORANGE)
+    c.rect(bx + 2, cy - 4, 3, 9, IRON)
+    c.vline(bx + 5, cy - 6, cy + 2, IRON_L)
+    c.set(bx + 6, cy - 7, IRON_L)
+    # a long rust stain and a crack
+    line(c, x0 + 20, base - 11, x0 + 23, base - 3, W_OUT)
+    for x in range(x0 + 10, x0 + 34, 5):
+        c.set(x, base - 1 - (x - x0) // 9, RUST)
+    outline_new(c, before)
+
+
+def treasure_chest(c, x0):
+    before = list(c.px)
+    base = floor_top(x0 + 7) + 1
+    c.rect(x0, base - 7, 14, 7, WOOD)
+    c.hline(x0, x0 + 13, base - 7, WOOD_D)
+    c.vline(x0 + 3, base - 7, base - 1, GOLD_D)
+    c.vline(x0 + 10, base - 7, base - 1, GOLD_D)
+    c.rect(x0 + 6, base - 6, 2, 2, GOLD)              # the lock
+    # the lid stands open behind it, and the gold heaps up out of it
+    c.rect(x0 + 1, base - 13, 12, 5, WOOD_D)
+    c.hline(x0 + 1, x0 + 12, base - 13, WOOD)
+    for x, h in ((1, 1), (2, 2), (3, 3), (4, 3), (5, 4), (6, 4), (7, 4), (8, 3), (9, 3), (10, 2), (11, 2), (12, 1)):
+        for y in range(h):
+            c.set(x0 + x, base - 8 - y, GOLD if (x + y) % 3 else GOLD_D)
+    c.set(x0 + 6, base - 12, rgb("#f8f8f8"))           # a glint
+    # a few coins spilled in the sand
+    for dx in (16, 18, -3):
+        c.set(x0 + dx, floor_top(x0 + dx), GOLD)
+    outline_new(c, before)
+
+
+def anchor(c, x0):
+    """An old anchor standing tilted in the sand (the classic shape: a ring, a cross bar, a shank and two curved
+    arms, the left one buried), with a bit of chain trailing off."""
+    before = list(c.px)
+    base = floor_top(x0 + 7) + 1
+    top = base - 20
+    for i in range(18):                                     # the shank, leaning a little to the right
+        x = x0 + 6 + i // 7
+        c.set(x, top + 3 + i, IRON)
+        c.set(x + 1, top + 3 + i, IRON_L if i % 4 == 1 else IRON)
+    c.rect(x0 + 2, top + 6, 10, 2, IRON)                    # the cross bar
+    c.set(x0 + 2, top + 6, IRON_L)
+    c.ellipse(x0 + 7, top + 2, 2.2, 2.2, IRON)              # the ring
+    c.set(x0 + 7, top + 2, None)
+    c.set(x0 + 7, top + 2, DEEP)
+    for i in range(7):                                      # the arms curving up from the crown
+        c.set(x0 + 8 + i, base - 3 - (i * i) // 7, IRON)
+        c.set(x0 + 8 + i, base - 2 - (i * i) // 7, IRON)
+        c.set(x0 + 7 - i, base - 2 - (i * i) // 7, IRON)
+    c.rect(x0 + 14, base - 11, 2, 3, IRON_L)                # the fluke sticking up out of the sand
+    for i in range(5):                                      # the chain from the ring
+        c.set(x0 + 10 + i * 2, top + 1 + i, IRON_L)
+        c.set(x0 + 11 + i * 2, top + 2 + i, IRON)
+    for x in range(x0 - 2, x0 + 20):                        # the sand has drifted over its foot
+        for y in range(floor_top(x) - 1, floor_top(x) + 1):
+            if c.get(x, y) in (IRON, IRON_L) and (x + y) % 2 == 0:
+                c.set(x, y, SAND)
+    outline_new(c, before)
+
+
+def old_boot(c, x0):
+    before = list(c.px)
+    base = floor_top(x0 + 4)
+    c.rect(x0, base - 9, 4, 8, BOOT)                        # the leg
+    c.rect(x0, base - 3, 9, 3, BOOT)                        # the foot
+    c.hline(x0, x0 + 9, base - 1, BOOT_D)                   # the sole (the toe a bit open)
+    c.set(x0 + 9, base - 2, BOOT_D)
+    c.hline(x0, x0 + 3, base - 9, BOOT_D)
+    for y in (base - 7, base - 5):
+        c.set(x0 + 3, y, BOOT_D)                            # laces
+    outline_new(c, before)
+
+
+def seabed(c):
+    sub_wreck(c, 22)
+    old_boot(c, 76)
+    anchor(c, 92)
+    titanic_wreck(c, 118)
+    treasure_chest(c, 214)
+
+
 def make_background():
     c = Canvas(256, BG_H)
     draw_sky(c)
@@ -389,6 +622,7 @@ def make_background():
     snow_bank(c)
     ice(c)
     deep_water(c)
+    seabed(c)
     stool(c)
     # Off-screen filler (x 240..255 never shows): one plain tile per row band.
     for y in range(BG_H):
@@ -1526,6 +1760,110 @@ def frame_of(sheet, fh, i):
     return c
 
 
+# =============================================================================== the scuba divers (v0.6.1)
+# Family members scuba diving in the background near the bottom (fishing.cpp picks two at random, never the
+# player). Every character has one: fishing_diver_<name>, 32x16, facing RIGHT, 2 frames (the legs kick). The head is
+# that person's own 16x16 "mini" side frame (graphics/characters/chr_<name>_mini.bmp, so it is them: their hair,
+# skin, hats), with a dive mask over the eyes and a regulator in the mouth, on a black wetsuit with stripes and fins
+# in their own colour (their coat, or their scarf/accent when the coat is too dark) and a grey air tank.
+# Long hair streams out behind them. Re-run this script after a character's look changes.
+from make_characters import CHARACTERS, HAIR, SKIN      # (read only: the hat team owns make_characters.py)
+
+DIVER_SUIT, DIVER_SUIT_L = rgb("#282830"), rgb("#686878")
+DIVER_GLASS = rgb("#a8e8f8")
+DIVER_TANK, DIVER_TANK_L, DIVER_TANK_D = rgb("#f0c838"), rgb("#f8f0a0"), rgb("#b88820")
+LONG_HAIR = ("longpart", "long", "straight", "curtain")
+
+
+def _lum(hexcol):
+    r, g, b = rgb(hexcol)
+    return (0.3 * r + 0.59 * g + 0.11 * b) / 255
+
+
+def diver_colours(entry):
+    name, skin, hair, style, coat, pants, accent, extras = entry
+    suit = coat if _lum(coat) > 0.3 else accent
+    r, g, b = rgb(suit)
+    return rgb(suit), (int(r * 0.7) & 0xF8, int(g * 0.7) & 0xF8, int(b * 0.7) & 0xF8)
+
+
+def make_diver(entry, phase):
+    name, skin, hair, style, coat, pants, accent, extras = entry
+    suit, suit_d = diver_colours(entry)
+    hair_c, hair_d, _ = (rgb(h) for h in HAIR[hair])
+    mini = frame_of(load_bmp(os.path.join(ROOT, "graphics", "characters", "chr_%s_mini.bmp" % name.lower())), 16, 6)
+    c = Canvas(32, 16)
+    # the air tank on the back (yellow, a highlight along the top, the valve at the neck end)
+    c.rect(8, 6, 10, 3, DIVER_TANK)
+    c.hline(9, 16, 6, DIVER_TANK_L)
+    c.hline(8, 17, 8, DIVER_TANK_D)
+    c.rect(18, 6, 1, 2, DIVER_SUIT_L)
+    # long hair streams out behind, over the tank
+    if style in LONG_HAIR:
+        for x in range(9, 20):
+            y = 3 + (1 if (x + phase * 2) % 6 < 3 else 0)
+            c.vline(x, y, y + (2 if x > 13 else 1), hair_c)
+            if (x + phase) % 4 == 0:
+                c.set(x, y + 1, hair_d)
+    # the legs: a scissor kick (frame 0 wide open, frame 1 crossing), and big fins in their colour
+    legs = ((9, 6), (12, 14)) if phase == 0 else ((10, 12), (11, 9))
+    for hip_y, foot_y in legs:
+        for x in range(5, 11):
+            y = int(round(foot_y + (hip_y - foot_y) * (x - 5) / 5))
+            c.set(x, y, suit_d)
+            c.set(x, y + 1, suit_d)
+        c.rect(1, foot_y, 4, 2, suit)
+        c.set(0, foot_y + (0 if foot_y < 10 else 1), suit)
+        c.hline(1, 4, foot_y + 1, suit_d)
+    # the body: a wetsuit in their colour, black down the side, an arm along it
+    c.rect(10, 9, 10, 5, suit)
+    c.hline(10, 19, 12, DIVER_SUIT)
+    c.hline(10, 19, 13, suit_d)
+    c.hline(12, 18, 11, suit_d)
+    c.set(19, 11, rgb(SKIN[skin][0]))                      # the hand
+    # the head: rows 0..9 of their mini side frame (top of the head to the chin)
+    for y in range(10):
+        for x in range(16):
+            col = mini.get(x, y)
+            if col is not None:
+                c.set(16 + x, 3 + y, col)
+    # the mask over the eyes (the frame and strap in their colour) and the regulator in the mouth
+    hx, hy = 16, 3
+    for x in range(hx + 2, hx + 10):
+        if c.get(x, hy + 6) is not None:
+            c.set(x, hy + 6, suit_d)
+    c.rect(hx + 10, hy + 5, 5, 4, suit_d)
+    c.rect(hx + 11, hy + 6, 3, 2, DIVER_GLASS)
+    c.set(hx + 13, hy + 6, WHITE)
+    c.rect(hx + 13, hy + 9, 2, 2, DIVER_SUIT)
+    outline_all(c, OUTLINE)
+    return c
+
+
+def reduce_colours(c, limit=15):
+    """Folds the least-used colours into their nearest neighbours until the image fits one sprite palette."""
+    while True:
+        counts = {}
+        for p in c.px:
+            if p is not None:
+                counts[p] = counts.get(p, 0) + 1
+        if len(counts) <= limit:
+            return
+        rare = min(counts, key=counts.get)
+        near = min((k for k in counts if k != rare), key=lambda k: sum((a - b) ** 2 for a, b in zip(k, rare)))
+        c.px = [near if p == rare else p for p in c.px]
+
+
+def make_divers():
+    """{name: 32x32 sheet (2 frames of 32x16)} for every character."""
+    sheets = {}
+    for entry in CHARACTERS:
+        sheet = stack([make_diver(entry, 0), make_diver(entry, 1)])
+        reduce_colours(sheet)
+        sheets[entry[0].lower()] = sheet
+    return sheets
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     preview_dir = sys.argv[1] if len(sys.argv) > 1 else None
@@ -1584,6 +1922,9 @@ def main():
 
     for name, (canvas, fh, pal) in sprites.items():
         save_sprite(name, canvas, fh, pal)
+    divers = make_divers()
+    for name, sheet in divers.items():
+        save_sprite("fishing_diver_" + name, sheet, 16, None)     # (each diver has its own palette)
     sprites = {k: (v[0], v[1]) for k, v in sprites.items()}
     print("fish size (mouth x, tail x from the centre):", FISH_SIZE)
     print("King of the Pond mouth (from the centre of his 128x64 picture):", KING_MOUTH)
@@ -1654,6 +1995,18 @@ def main():
         for i in range(3):
             hud.blit(frame_of(sprites["fishing_meter"][0], 16, i), i * 32, 34)
         save_png(os.path.join(preview_dir, "fishing_hud.png"), hud, scale=5, background=rgb("#c8e8f8"))
+        sheet = Canvas(40 * 5, 44 * 2)
+        for i, (name, d) in enumerate(divers.items()):
+            for p in (0, 1):
+                sheet.blit(frame_of(d, 16, p), (i % 5) * 40 + 4, (i // 5) * 44 + 2 + p * 20)
+        save_png(os.path.join(preview_dir, "fishing_divers.png"), sheet, scale=6, background=DEPTH_STOPS[-2][1])
+        deep = Canvas(240, 160)
+        for yy in range(160):
+            for x in range(240):
+                deep.set(x, yy, bg.get(x, POND_FLOOR - 116 + yy))
+        deep.blit(frame_of(divers["cherry"], 16, 0), 40, 50)
+        deep.blit(frame_of(divers["cheng"], 16, 1), 150, 80, flip_x=True)
+        save_png(os.path.join(preview_dir, "fishing_seabed.png"), deep, scale=3)
 
 
 if __name__ == "__main__":

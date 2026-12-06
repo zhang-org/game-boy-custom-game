@@ -40,6 +40,10 @@
 // the background row (0 = top of the sky, 767 = the bottom). A camera scrolls down with the hook; _cam_py is the
 // background row at the top of the screen. Sprites on the pond use the camera (world y = py - 80); the HUD doesn't.
 //
+// The bottom (v0.6.1): the seabed in fishing_bg has a wrecked little Titanic model, a wrecked tourist sub, an anchor,
+// an old boot and a treasure chest, and two family members scuba dive in the background (never the player; see
+// "The scuba divers" below). Scenery only: nothing down there touches the hook or the fish.
+//
 // How to play: picture pages (sb_controls.h) acted out in the pond itself (fishing_controls, at the bottom).
 //
 // Test builds (USERFLAGS):
@@ -54,6 +58,8 @@
 //                                plain bait shows; the save keeps whatever bait it had).
 //   -DFISHING_TEST_PLAYER=<id>   plays as that character (sb::chr ids: 2 = Billy, whose stand-in helps the King).
 //   -DFISHING_TEST_SHARK         the Ice Shark's shadow comes soon after the first fish is hooked, then every 4 s.
+//   -DFISHING_TEST_SEABED        the camera stays at the bottom while the meter swings, and both scuba divers start on
+//                                the screen (the seabed and the divers, v0.6.1).
 //   -DFISHING_NO_SHARK           no Ice Shark (for comparing bot scores with and without it).
 //   -DFISHING_TEST_STRIP=<n>     every cast starts reeling with n fish on the line, every kind in turn (the catch
 //                                strip, decision 0042).
@@ -68,6 +74,7 @@
 #include "bn_log.h"
 #include "bn_math.h"
 #include "bn_optional.h"
+#include "bn_random.h"
 #include "bn_regular_bg_ptr.h"
 #include "bn_sprite_affine_mat_ptr.h"
 #include "bn_sprite_item.h"
@@ -92,6 +99,16 @@
 #include "bn_sprite_items_fishing_carp.h"
 #include "bn_sprite_items_fishing_char.h"
 #include "bn_sprite_items_fishing_cooler.h"
+#include "bn_sprite_items_fishing_diver_adam.h"
+#include "bn_sprite_items_fishing_diver_aiden.h"
+#include "bn_sprite_items_fishing_diver_alyssa.h"
+#include "bn_sprite_items_fishing_diver_billy.h"
+#include "bn_sprite_items_fishing_diver_bo.h"
+#include "bn_sprite_items_fishing_diver_charly.h"
+#include "bn_sprite_items_fishing_diver_cheng.h"
+#include "bn_sprite_items_fishing_diver_cherry.h"
+#include "bn_sprite_items_fishing_diver_ella.h"
+#include "bn_sprite_items_fishing_diver_lillian.h"
 #include "bn_sprite_items_fishing_hook.h"
 #include "bn_sprite_items_fishing_icon_a.h"
 #include "bn_sprite_items_fishing_icon_b.h"
@@ -327,6 +344,7 @@ namespace
     constexpr int Z_TACKLE = 0;     // hook, line, bobber, HUD
     constexpr int Z_FISH = 1;       // fish, people
     constexpr int Z_BACK = 2;       // obstacles, smoke, the King's shadow
+    constexpr int Z_DIVER = 3;      // the scuba divers, behind everything else (v0.6.1)
 
     // =========================================================================== layout (screen and surface)
     constexpr int CHAR_X = -84;         // the player on the stool (pond pixels, at the surface)
@@ -373,6 +391,19 @@ namespace
     constexpr int LOST_FRAMES = 48;     // ... then drops off it and is gone
     constexpr int MAX_CHAIN = 40;
     constexpr int MAX_ESCAPEES = 3;
+
+    // The scuba divers (v0.6.1): family members diving near the bottom, in the background (bg priority 3 and
+    // Z_DIVER: behind the fish, the hook, the obstacles and the shadows; only the pond is behind them). Two at a
+    // time, never the player and never the same person twice at once. They swim slowly across the pond (whether
+    // the camera is down there or not), and each time one has left the screen a new random person takes their place
+    // after a pause. They never touch anything. (The seabed's wrecks are part of fishing_bg.)
+    constexpr int DIVER_COUNT = 2;
+    constexpr int DIVER_TOP = 684;      // their centres swim in these rows (the deepest view: 658..818; under the meter)
+    constexpr int DIVER_BOTTOM = 742;
+    constexpr int DIVER_GAP = 26;       // the two keep at least this far apart up and down
+    constexpr int DIVER_EDGE = 140;     // they come in and leave this far off the side of the screen
+    constexpr int DIVER_BUBBLE_EVERY = 150;     // a breath of bubbles from the regulator every 2.5 s ...
+    constexpr int DIVER_BUBBLE_LIFE = 70;       // ... rising for just over a second
     constexpr int CAM_LEAD = 72;        // while rising the camera keeps the hook this far below the top
 
     // 0..100 power -> the row the bait sinks to.
@@ -436,6 +467,33 @@ namespace
         int anim = 0;
         int shown_frame = -1;
         bn::optional<bn::sprite_ptr> sprite;
+    };
+
+    // A scuba diver in the background (v0.6.1).
+    struct diver
+    {
+        int character = -1;
+        bn::fixed x;
+        int py = 0;
+        int dir = 1;
+        bn::fixed speed;
+        int wait = 0;           // frames until they come in (0: swimming)
+        int anim = 0;
+        int shown_frame = -1;
+        bn::optional<bn::sprite_ptr> sprite;
+        int bubble_t = -1;      // frames since their last breath's bubble left (-1: none rising)
+        bn::fixed bubble_x;
+        bn::fixed bubble_py;
+        bn::optional<bn::sprite_ptr> bubble;
+    };
+
+    // Each character's diver, in sb::chr order (tools/art/make_fishing.py make_divers()).
+    const bn::sprite_item* const DIVER_ITEMS[sb::character_count] = {
+        &bn::sprite_items::fishing_diver_adam, &bn::sprite_items::fishing_diver_charly,
+        &bn::sprite_items::fishing_diver_billy, &bn::sprite_items::fishing_diver_bo,
+        &bn::sprite_items::fishing_diver_cherry, &bn::sprite_items::fishing_diver_lillian,
+        &bn::sprite_items::fishing_diver_cheng, &bn::sprite_items::fishing_diver_ella,
+        &bn::sprite_items::fishing_diver_aiden, &bn::sprite_items::fishing_diver_alyssa,
     };
 
     // A fish's icon on the catch strip (decision 0042).
@@ -603,6 +661,17 @@ namespace
             create_line();
             create_meter();
             create_chain();
+
+            for(int i = 0; i < DIVER_COUNT; ++i)
+            {
+                _divers.push_back(diver());
+#ifdef FISHING_TEST_SEABED
+                _divers[i].wait = 1;
+#else
+                _divers[i].wait = 1 + i * 240;      // (the second one comes in a bit later)
+#endif
+            }
+
             reset();
         }
 
@@ -629,6 +698,7 @@ namespace
 #endif
 #ifdef SB_DEV
             _sprite_peak = 0;
+            _palette_peak = 0;
 #endif
             _shown_total_text = -1;
             _shown_bait = -1;
@@ -702,6 +772,7 @@ namespace
             ++_run_frames;
 #ifdef SB_DEV
             _sprite_peak = bn::max(_sprite_peak, bn::sprites::used_items_count());
+            _palette_peak = bn::max(_palette_peak, (bn::sprite_palettes::used_colors_count() + 15) / 16);
 #endif
             _in = read_controls();
 
@@ -723,6 +794,7 @@ namespace
             }
 
             show_world();
+            update_divers();
             update_bubbles();
             update_glints();
             update_smoke();
@@ -812,7 +884,7 @@ namespace
             BN_LOG("fishing: run ", _run, " cpu peak ", _cpu_peak);
 #endif
 #ifdef SB_DEV
-            BN_LOG("fishing: run ", _run, " sprites peak ", _sprite_peak, "/128");
+            BN_LOG("fishing: run ", _run, " sprites peak ", _sprite_peak, "/128 palettes peak ", _palette_peak, "/16");
 #endif
         }
 
@@ -849,6 +921,8 @@ namespace
         bn::vector<fish, LANE_COUNT> _fish;
         bn::vector<escapee, MAX_ESCAPEES> _escapees;
         bn::vector<obstacle, OBSTACLE_COUNT> _obstacles;
+        bn::vector<diver, DIVER_COUNT> _divers;
+        bn::random _diver_rng;          // (its own: the divers never change the game's random rolls)
         bn::optional<bn::sprite_ptr> _shadow;   // the King's shadow (the hints, and his arrival)
         bn::optional<bn::sprite_ptr> _king;     // the King himself: the left and right half of his 128x64 picture
         bn::optional<bn::sprite_ptr> _king_r;
@@ -958,6 +1032,7 @@ namespace
         int _strip_red = 0;
 #ifdef SB_DEV
         int _sprite_peak = 0;           // the most sprites in a frame of this run (logged at the end)
+        int _palette_peak = 0;          // ... and sprite palettes
 #endif
 
         // The how-to pages' own sprites (pages_open() .. pages_close()).
@@ -2991,6 +3066,142 @@ namespace
             _shadow_shown_frame = -1;
             _prey.reset();
             _prey_shown_frame = -1;
+
+            for(diver& d : _divers)
+            {
+                d.sprite.reset();
+                d.shown_frame = -1;
+                d.bubble.reset();
+            }
+        }
+
+        // ------------------------------------------------------------------ the scuba divers (v0.6.1)
+        int diver_rand(int min, int max)
+        {
+            return min + _diver_rng.get_int(max - min + 1);
+        }
+
+        // A diver comes in: a random person (not the player, not the other diver), from a random side, at a depth
+        // away from the other diver.
+        void start_diver(int index)
+        {
+            diver& d = _divers[index];
+            const diver& other = _divers[1 - index];
+            int player = sb::player_character();
+            int choices[sb::character_count];
+            int count = 0;
+
+            for(int c = 0; c < sb::character_count; ++c)
+            {
+                if(c != player && c != other.character)
+                {
+                    choices[count++] = c;
+                }
+            }
+
+            d.character = choices[diver_rand(0, count - 1)];
+            d.dir = diver_rand(0, 1) ? 1 : -1;
+            d.x = -d.dir * DIVER_EDGE;
+            d.speed = bn::fixed(diver_rand(18, 32)) / 100;
+            d.anim = diver_rand(0, 60);
+            d.bubble_t = -1;
+
+            for(int tries = 0; tries < 8; ++tries)
+            {
+                d.py = diver_rand(DIVER_TOP, DIVER_BOTTOM);
+
+                if(other.wait > 0 || bn::abs(d.py - other.py) >= DIVER_GAP)
+                {
+                    break;
+                }
+            }
+
+#ifdef FISHING_TEST_SEABED
+            d.x = index == 0 ? -40 : 50;    // (test: both on the screen straight away)
+            d.py = index == 0 ? 690 : 726;
+#endif
+        }
+
+        void update_divers()
+        {
+            for(int i = 0; i < _divers.size(); ++i)
+            {
+                diver& d = _divers[i];
+
+                if(d.wait > 0)
+                {
+                    if(--d.wait == 0)
+                    {
+                        start_diver(i);
+                    }
+                }
+                else
+                {
+                    d.x += d.speed * d.dir;
+                    ++d.anim;
+
+                    if(d.x * d.dir > DIVER_EDGE)
+                    {
+                        d.wait = diver_rand(60, 420);      // gone: someone else comes in after a pause
+                        d.character = -1;
+                    }
+                }
+
+                // A slow up-and-down drift, and the legs kicking.
+                int bob = (d.anim / 30) % 4;
+                int py = d.py + (bob == 1 || bob == 2 ? 1 : 0);
+                bool visible = d.wait == 0 && near_screen(py, 16);
+                bool fresh = ! d.sprite;
+
+                if(visible)
+                {
+                    show_sprite(d.sprite, d.shown_frame, *DIVER_ITEMS[d.character], (d.anim / 16) % 2, d.x, py,
+                                d.dir < 0, Z_DIVER, true);
+
+                    if(fresh)
+                    {
+                        d.sprite->set_bg_priority(3);
+                    }
+                }
+                else
+                {
+                    d.sprite.reset();
+                    d.shown_frame = -1;
+                }
+
+                // Now and then a breath: a bubble rises from the regulator (in front of their face).
+                if(d.bubble_t < 0 && visible && d.anim % DIVER_BUBBLE_EVERY == DIVER_BUBBLE_EVERY - 1)
+                {
+                    d.bubble_t = 0;
+                    d.bubble_x = d.x + 14 * d.dir;
+                    d.bubble_py = py + 2;
+                }
+
+                if(d.bubble_t >= 0)
+                {
+                    ++d.bubble_t;
+                    d.bubble_py -= bn::fixed(0.45);
+
+                    if(d.bubble_t > DIVER_BUBBLE_LIFE || ! near_screen(d.bubble_py.integer(), 8))
+                    {
+                        d.bubble_t = -1;
+                        d.bubble.reset();
+                    }
+                    else
+                    {
+                        if(! d.bubble)
+                        {
+                            d.bubble = bn::sprite_items::fishing_bubble.create_sprite(0, 0);
+                            d.bubble->set_camera(_camera);
+                            d.bubble->set_bg_priority(3);
+                            d.bubble->set_z_order(Z_DIVER);
+                        }
+
+                        int wobble = (d.bubble_t / 12) % 2;
+                        d.bubble->set_position(d.bubble_x + wobble, d.bubble_py - 80);
+                    }
+                }
+            }
         }
 
         void update_bubbles()
@@ -3144,6 +3355,9 @@ namespace
                 break;
 
             default:
+#ifdef FISHING_TEST_SEABED
+                target = CAM_MAX;       // (test: the meter swings with the camera at the bottom)
+#endif
                 break;
             }
 
