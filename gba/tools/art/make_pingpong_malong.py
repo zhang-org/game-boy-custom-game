@@ -5,8 +5,8 @@
   pingpong_malong    16x384: MA LONG, the table tennis legend, as a 16x32 character sheet in the same frame order
                      as the family (sb_characters.h: down x3, up x3, side x3, sit, side sit, cheer). Our own pixel
                      art, an affectionate homage: short black hair, an athletic build, a red table-tennis shirt
-                     with a white collar, black shorts, white shoes, and his gold medals round his neck on navy
-                     ribbons. No logos, flags or brand marks. Own 16-colour palette (he takes the opponent's slot).
+                     with a white collar, black shorts, white shoes, and one gold medal on navy ribbons in the
+                     centre of his chest. No logos, flags or brand marks. Own 16-colour palette (he takes the opponent's slot).
   pingpong_gpaddle   16x16, 15 frames: the GOLDEN PADDLE. Frames 0-4 are the normal paddle's poses (see
                      make_pingpong.py: rest, swing, follow-through, wind-up, rising) in gold with a bright rim;
                      frames 5-9 and 10-14 are the same poses with a white shine sweeping across the blade.
@@ -125,16 +125,19 @@ def head_side(c, dy=0):
 
 
 # ---------------------------------------------------------------- body
-def medals_front(c, dy=0):
-    # Navy ribbons from the collar down to two gold medals on his chest.
+def medal_front(c, dy=0):
+    # Navy ribbons from both sides of the collar meet in a V at one gold medal in the centre of his chest
+    # (Adam, round 9: one medal, not two).
     c.set(6, 20 + dy, RIBBON)
     c.set(9, 20 + dy, RIBBON)
-    c.set(6, 21 + dy, RIBBON)
-    c.set(9, 21 + dy, RIBBON)
-    for x0 in (5, 9):
-        c.rect(x0, 22 + dy, 2, 2, GOLD)
-        c.set(x0, 22 + dy, GOLD_L)
-        c.set(x0 + 1, 23 + dy, GOLD_S)
+    c.set(7, 21 + dy, RIBBON)
+    c.set(8, 21 + dy, RIBBON)
+    c.rect(7, 22 + dy, 2, 3, GOLD)              # a round medal: 2 wide at the top and bottom, 4 in the middle
+    c.rect(6, 23 + dy, 4, 1, GOLD)
+    c.set(7, 22 + dy, GOLD_L)                   # shine top left ...
+    c.set(6, 23 + dy, GOLD_L)
+    c.set(9, 23 + dy, GOLD_S)                   # ... shade bottom right
+    c.set(8, 24 + dy, GOLD_S)
 
 
 def torso_front(c, dy=0, arms=True, arm_swing=0):
@@ -146,7 +149,7 @@ def torso_front(c, dy=0, arms=True, arm_swing=0):
     c.rect(6, 19 + dy, 4, 1, WHITE)             # the collar ...
     c.rect(7, 19 + dy, 2, 1, SKIN)              # ... open at the neck
     c.rect(4, 24 + dy, 8, 1, RED_S)
-    medals_front(c, dy)
+    medal_front(c, dy)
     if arms:
         for side, x in ((-1, 2), (1, 13)):
             off = max(0, arm_swing * side)
