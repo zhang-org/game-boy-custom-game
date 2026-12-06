@@ -18,8 +18,8 @@ are global):
   climb_wind       32x8 the aurora's wind: 0-1 a long gust of snow (round 7; longer in the follow-up)
   (Stage 4 removed the toys, the snowball and the marks: climb_soldier, climb_imp, climb_cloud, climb_snowball and
   climb_marks are gone with them, decision 0027.)
-  climb_frame      256x256 background: the side panels (screen columns 0-39 and 200-239) around the 160 px middle (a 144 px playfield inside candy-cane stripes),
-                   with a see-through window at the bottom of each panel for the family to look out of (round 7)
+  climb_frame      256x256 background: the side panels (screen columns 0-39 and 200-239) around the 160 px middle (a 144 px playfield inside candy-cane stripes)
+                   (round 7's see-through windows for the family are gone again: decision 0046)
   climb_bg_shop    256x256 backdrops, each tiling top to bottom, scrolled slowly behind the playfield:
   climb_bg_roofs     the workshop's toy shelves, the town's rooftops at night, the clouds, the stars
   climb_bg_clouds
@@ -34,14 +34,12 @@ import math
 import os
 import random
 import sys
-from canvas import Canvas, rgb, write_json, save_png, TRANSPARENT
+from canvas import Canvas, rgb, write_json, save_png
 
 ROOT = os.path.join(os.path.dirname(__file__), "..", "..")
 OUT = os.path.join(ROOT, "graphics", "climb")
 
 SURFACE_ROW = 4
-WINDOW_TOP, WINDOW_SILL = 128, 150     # the panels' windows: see-through rows 128-149, the sill from row 150 (the
-                                       # game's WINDOW_SILL_Y is row 150 - 80 = 70)
 
 # ---------------------------------------------------------------------------------------------- palettes
 OUTLINE = rgb("#28182a")
@@ -921,38 +919,13 @@ def bg_frame(previews):
             c.rect(x0 + 2, py0 + 1, 40, ph - 2, plaque)
             c.hline(x0 + 2, x0 + 41, py0 + 1, plaque_l)
         # Holly sprigs.
-        for hy in ((56, 116) if side == 0 else (64,)):
+        for hy in ((56, 116, 150) if side == 0 else (64, 150)):
             hx = x0 + 21
             for dx, dy in ((-6, 0), (-5, -1), (-4, -1), (-3, 0), (3, 0), (4, -1), (5, -1), (6, 0), (-5, 1),
                            (-4, 1), (4, 1), (5, 1), (-2, 0), (2, 0)):
                 c.set(hx + dx, hy + dy, holly)
             for dx, dy in ((-1, -1), (1, -1), (0, 0)):
                 c.set(hx + dx, hy + dy, berry)
-    # A window at the bottom of each panel (round 7): see-through, so the zone's scenery shows in it, with a snowy
-    # sill in front. Family members (16x16 minis, sprites behind this layer) look out of it and wave: the frame
-    # hides their legs, so they read as watching from outside the game, never part of it.
-    snow = rgb("#f0f0f0")
-    snow_s = rgb("#a8b8d8")
-    for side in (0, 1):
-        x0 = 0 if side == 0 else 197
-        wx0, wx1, wy0, wy1 = x0 + 4, x0 + 38, WINDOW_TOP, WINDOW_SILL
-        c.rect(wx0 - 2, wy0 - 2, wx1 - wx0 + 5, 2, gold)
-        c.hline(wx0 - 1, wx1 + 1, wy0 - 2, gold_l)
-        c.rect(wx0 - 2, wy0, 2, wy1 - wy0, gold)
-        c.rect(wx1 + 1, wy0, 2, wy1 - wy0, gold)
-        for y in range(wy0, wy1):
-            for x in range(wx0, wx1 + 1):
-                c.set(x, y, TRANSPARENT)
-        # Little red curtains tied back in the top corners.
-        for i in range(7):
-            c.hline(wx0, wx0 + 6 - i, wy0 + i, cane_r)
-            c.hline(wx1 - 6 + i, wx1, wy0 + i, cane_r)
-        # The snowy sill.
-        c.rect(wx0 - 3, wy1, wx1 - wx0 + 7, 6, snow_s)
-        c.hline(wx0 - 3, wx1 + 3, wy1, snow)
-        c.hline(wx0 - 3, wx1 + 3, wy1 + 1, snow)
-        for x in range(wx0 - 2, wx1 + 3, 5):
-            c.vline(x, wy1 + 2, wy1 + 3, snow)
     # The right panel's gold star (the top of the climb).
     sx, sy = 197 + 21, 106
     pts = []
