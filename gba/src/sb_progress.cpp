@@ -689,11 +689,11 @@ namespace sb::progress
         return field(EASTON_SLOT, EASTON_FISH_BIT, 1);
     }
 
-    void set_easton_fish_given()
+    void set_easton_fish_given(bool given)
     {
-        if(! easton_fish_given())
+        if(easton_fish_given() != given)
         {
-            set_field(EASTON_SLOT, EASTON_FISH_BIT, 1, 1);
+            set_field(EASTON_SLOT, EASTON_FISH_BIT, 1, given ? 1 : 0);
         }
     }
 
@@ -1084,6 +1084,10 @@ namespace sb::progress
             set_easton_met(-1);
             check(easton_fish_given() && extra_score(EASTON_SLOT) == ((1 << 4) | (1 << 9) | (1 << 10)),
                   "easton: the fish has its own bit, nobody out of range");
+            set_easton_fish_given(false);
+            check(! easton_fish_given() && easton_met(4) && easton_met(9) &&
+                  extra_score(EASTON_SLOT) == ((1 << 4) | (1 << 9)), "easton: no second fish, and he only forgets the fish");
+            set_easton_fish_given();
             check(extra_score(SKIS_SLOT) == 3 && extra_score(SANTA_HAT_SLOT) == hat_before,
                   "easton: other slots untouched");
             save_init();
