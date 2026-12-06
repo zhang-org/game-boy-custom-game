@@ -567,7 +567,8 @@ namespace sb
             int ty = (cell_y(i) + 80) / 8 - 3;
             panel(tx - 1, ty - 1, 6, 6, false);
             // Inside the box, a little below its middle (the arrow hangs from the top border above the head).
-            bn::sprite_ptr sprite = character_sprite(i).create_sprite(cell_x(i), cell_y(i) - 8, FRAME_DOWN);
+            // Each box shows that person's own saved Santa hat (decision 0058, v0.6.1: the hat is per character).
+            bn::sprite_ptr sprite = character_sprite_as_saved(i).create_sprite(cell_x(i), cell_y(i) - 8, FRAME_DOWN);
             sprite.set_bg_priority(0);
             sprites.push_back(sprite);
         }
@@ -610,7 +611,7 @@ namespace sb
                     frame = step == 1 ? FRAME_DOWN_WALK_A : step == 3 ? FRAME_DOWN_WALK_B : FRAME_DOWN;
                 }
 
-                sprites[i].set_tiles(character_sprite(i).tiles_item(), frame);
+                sprites[i].set_tiles(character_sprite_as_saved(i).tiles_item(), frame);
             }
 
             snow.update();
@@ -640,8 +641,8 @@ namespace sb
             {
                 sfx(bn::sound_items::sfx_confirm);
                 set_player_character(selected);
-                // set_item, not set_tiles: now they're the player, character_sprite() may give their Santa hat sheet
-                // (decision 0058), whose palette can differ from the plain one this sprite was made with.
+                // The box already shows their own saved hat (character_sprite_as_saved()), which character_sprite()
+                // now gives too; set_item keeps the palette in step all the same (decision 0058).
                 sprites[selected].set_item(character_sprite(selected), FRAME_CHEER);
                 wait_frames(30);
                 break;

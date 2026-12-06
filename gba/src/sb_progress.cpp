@@ -549,45 +549,66 @@ namespace sb::progress
     // ------------------------------------------------------------------------------- the Santa hat (decision 0058)
     namespace
     {
-        // Slot 37: given bit 0, worn bit 1.
+        // Slot 37, per character (v0.6.1): character c's given bit is 2c, worn bit 2c + 1 (10 people: bits 0-19).
+        // The round-9 single flag was bits 0-1, so an old save reads as Adam's hat (chr::ADAM = 0).
         constexpr int SANTA_HAT_SLOT = record_slot::SANTA_HAT;
-        constexpr int SANTA_HAT_GIVEN_BIT = 0;
-        constexpr int SANTA_HAT_ON_BIT = 1;
-    }
+        constexpr int SANTA_HAT_PEOPLE = 10;
+        static_assert(SANTA_HAT_PEOPLE * 2 <= 30);
 
-    bool santa_hat_given()
-    {
-        return field(SANTA_HAT_SLOT, SANTA_HAT_GIVEN_BIT, 1);
-    }
-
-    bool santa_hat_on()
-    {
-#ifdef SB_TEST_SANTA_HAT
-        // Test builds (make DEV=1 USERFLAGS=-DSB_TEST_SANTA_HAT): the player always wears it, whatever the save or a
-        // dev scenario says (to see it everywhere, e.g. with SCENARIO=tour). Cherry's talk can't take it off then.
-        return true;
-#else
-        return santa_hat_given() && field(SANTA_HAT_SLOT, SANTA_HAT_ON_BIT, 1);
-#endif
-    }
-
-    void give_santa_hat()
-    {
-        int value = (1 << SANTA_HAT_GIVEN_BIT) | (1 << SANTA_HAT_ON_BIT);
-
-        if(extra_score(SANTA_HAT_SLOT) != value)
+        bool santa_hat_person(int character)
         {
-            set_extra_score(SANTA_HAT_SLOT, value);     // (one write: given and on together)
-            SB_EV("santa hat given");
+            return character >= 0 && character < SANTA_HAT_PEOPLE;
         }
     }
 
-    void set_santa_hat_on(bool on)
+    bool santa_hat_given(int character)
     {
-        if(santa_hat_given() && santa_hat_on() != on)
+        return santa_hat_person(character) && field(SANTA_HAT_SLOT, character * 2, 1);
+    }
+
+    bool santa_hat_on(int character)
+    {
+#ifdef SB_TEST_SANTA_HAT
+        // Test builds (make DEV=1 USERFLAGS=-DSB_TEST_SANTA_HAT): everyone always wears it, whatever the save or a
+        // dev scenario says (to see it everywhere, e.g. with SCENARIO=tour). Cherry's talk can't take it off then.
+        return santa_hat_person(character);
+#else
+        return santa_hat_given(character) && field(SANTA_HAT_SLOT, character * 2 + 1, 1);
+#endif
+    }
+
+    int santa_hat_count()
+    {
+        int count = 0;
+
+        for(int c = 0; c < SANTA_HAT_PEOPLE; ++c)
         {
-            set_field(SANTA_HAT_SLOT, SANTA_HAT_ON_BIT, 1, on);
-            SB_EV("santa hat ", on ? "on" : "off");
+            count += santa_hat_given(c);
+        }
+
+        return count;
+    }
+
+    void give_santa_hat(int character)
+    {
+        if(santa_hat_person(character))
+        {
+            int value = extra_score(SANTA_HAT_SLOT) | (3 << (character * 2));
+
+            if(extra_score(SANTA_HAT_SLOT) != value)
+            {
+                set_extra_score(SANTA_HAT_SLOT, value);     // (one write: given and on together)
+                SB_EV("santa hat given to ", character);
+            }
+        }
+    }
+
+    void set_santa_hat_on(int character, bool on)
+    {
+        if(santa_hat_given(character) && santa_hat_on(character) != on)
+        {
+            set_field(SANTA_HAT_SLOT, character * 2 + 1, 1, on);
+            SB_EV("santa hat ", character, on ? " on" : " off");
         }
     }
 
@@ -925,18 +946,28 @@ namespace sb::progress
                   "aiden snowman: other slots untouched");
         }
 
-        // The Santa hat (decision 0058, slot 37): given, then on/off; nothing before it's given
+        // The Santa hat (decision 0058, slot 37): per character (v0.6.1): given, then on/off; nothing before it's given
         {
-            check(! santa_hat_given() && ! santa_hat_on(), "santa hat: not given on a fresh save");
-            set_santa_hat_on(true);
-            check(! santa_hat_on() && extra_score(SANTA_HAT_SLOT) == 0, "santa hat: can't be worn before it's given");
-            give_santa_hat();
-            check(santa_hat_given() && santa_hat_on(), "santa hat: given and on");
-            set_santa_hat_on(false);
+            check(! santa_hat_given(0) && ! santa_hat_on(0) && santa_hat_count() == 0,
+                  "santa hat: not given on a fresh save");
+            set_santa_hat_on(0, true);
+            check(! santa_hat_on(0) && extra_score(SANTA_HAT_SLOT) == 0, "santa hat: can't be worn before it's given");
+            give_santa_hat(0);
+            check(santa_hat_given(0) && santa_hat_on(0) && ! santa_hat_given(1) && ! santa_hat_on(1),
+                  "santa hat: given and on, for that character only");
+            set_santa_hat_on(0, false);
+            give_santa_hat(9);
+            check(santa_hat_on(9) && ! santa_hat_on(0) && santa_hat_given(0) && santa_hat_count() == 2,
+                  "santa hat: a second character's hat leaves the first one's off");
+            set_santa_hat_on(9, false);
+            set_santa_hat_on(9, true);
             save_init();
-            check(santa_hat_given() && ! santa_hat_on(), "santa hat: off survives reload");
-            set_santa_hat_on(true);
-            check(santa_hat_on() && aiden_snowman().hat == 3, "santa hat: back on, other slots untouched");
+            check(santa_hat_given(0) && ! santa_hat_on(0) && santa_hat_on(9) && ! santa_hat_given(5),
+                  "santa hat: each character's state survives reload");
+            set_santa_hat_on(0, true);
+            check(santa_hat_on(0) && santa_hat_on(9) && aiden_snowman().hat == 3,
+                  "santa hat: back on, other slots untouched");
+            check(! santa_hat_given(-1) && ! santa_hat_given(10), "santa hat: out-of-range characters have none");
         }
 
         // King of the Pond (decision 0018, slot 33): bait flag and count, independent of each other

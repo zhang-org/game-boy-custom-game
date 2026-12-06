@@ -78,14 +78,17 @@ namespace sb::progress
     snowman_design aiden_snowman();
     void set_aiden_snowman(const snowman_design& design);     // saved
 
-    // The Santa hat Cherry knits for the player (decision 0058). Talking to her on the map the first time gives it (and
-    // puts it on); after that, each talk takes it off or puts it back on. While it's on, sb::character_sprite() and
-    // sb::character_mini_sprite() give the player's sheets with the hat (except Cherry's: she wears hers anyway).
-    // Saved in record slot SANTA_HAT (37); Reset progress clears it.
-    bool santa_hat_given();
-    bool santa_hat_on();                    // given and worn
-    void give_santa_hat();                  // saved: given and on
-    void set_santa_hat_on(bool on);         // saved (does nothing before it's given)
+    // The Santa hat Cherry knits for the player (decision 0058), saved per character (v0.6.1): whoever you play as
+    // when you talk to Cherry on the map the first time gets one (and it goes on); after that, each talk takes that
+    // character's hat off or puts it back on. Switching characters loads the new one's own state (none until Cherry
+    // knits them one too). While the player's is on, sb::character_sprite() and sb::character_mini_sprite() give the
+    // player's sheets with the hat (except Cherry's: she wears hers anyway).
+    // Saved in record slot SANTA_HAT (37): 2 bits per character; Reset progress clears it.
+    bool santa_hat_given(int character);
+    bool santa_hat_on(int character);                   // given and worn
+    int santa_hat_count();                              // how many characters have one
+    void give_santa_hat(int character);                 // saved: given and on
+    void set_santa_hat_on(int character, bool on);      // saved (does nothing before it's given)
 
     // Ma Long, Ping Pong's secret opponent (decision 0040), just for fun like the King of the Pond: no effect on
     // ornaments, goals, levels or the ending. Saved in record slot PINGPONG_MALONG (35); Reset story clears it.

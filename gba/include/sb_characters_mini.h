@@ -65,7 +65,7 @@ namespace sb
     constexpr int mini_scarf_shade_color_index = 15;
 
     // 16x16 sprite sheet for a character (the same ids as character_sprite()). Like character_sprite(), the player
-    // gets the copy with the Santa hat while progress::santa_hat_on() (decision 0058); it only changes on the map.
+    // gets the copy with the Santa hat while progress::santa_hat_on(player) (decision 0058); it only changes on the map.
     const bn::sprite_item& character_mini_sprite(int character);
 
     // The player marker.

@@ -87,10 +87,21 @@ namespace sb
         return characters[character].sprite;
     }
 
+    const bn::sprite_item& character_sprite_as_saved(int character)
+    {
+        if(character == player_character())
+        {
+            return character_sprite(character);
+        }
+
+        const character_entry& c = characters[character];
+        return progress::santa_hat_on(character) ? c.hat : c.sprite;
+    }
+
     void refresh_player_sprite()
     {
         const character_entry& c = characters[player_character()];
-        g_player_sprite = progress::santa_hat_on() ? c.hat : c.sprite;
+        g_player_sprite = progress::santa_hat_on(player_character()) ? c.hat : c.sprite;
     }
 
     const char* character_name(int character)
