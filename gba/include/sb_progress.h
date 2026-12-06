@@ -112,6 +112,13 @@ namespace sb::progress
     bool malong_announced();
     void set_malong_announced();            // saved (once)
 
+    // Easton the cat (decision 0073): saved in record slot EASTON (41). Reset story clears it. He remembers who has met
+    // him (shy characters get a sniff the first time) and Billy's first fish (he doesn't like Billy until then).
+    bool easton_met(int character);         // sb::chr ids
+    void set_easton_met(int character);     // saved (once)
+    bool easton_fish_given();
+    void set_easton_fish_given();           // saved (once)
+
     // King of the Pond (Ice Fishing, decision 0018): saved in record slot FISHING_KING (33). Reset story clears it.
     // Billy (or his stand-in, sb::npc_role::IGLOO_FISHER) gives the bait on the map after the fishing Gold; the bait
     // is kept for good (catching the King doesn't use it up), so the King can be caught again and again.
@@ -143,7 +150,7 @@ namespace sb::progress
 {
     // ---- Dev ROM only (sb_dev.cpp: progress page, presets, scenarios). Each one saves. ----
     // Clears every ornament tier, story flag, present and snowman outfit, the King bait and count, Ma Long,
-    // Aiden's snowman, the Santa hat and the skis (slots 21, 22, 33, 34, 35, 36, 37 and 39 to 0).
+    // Aiden's snowman, the Santa hat, the skis and Easton (slots 21, 22, 33, 34, 35, 36, 37, 39 and 41 to 0).
     void dev_clear();
     void dev_set_intro_seen(bool seen);
     void dev_set_ending_seen(bool seen);

@@ -662,6 +662,41 @@ namespace sb::progress
         }
     }
 
+    // ------------------------------------------------------------------------------- Easton the cat (decision 0073)
+    namespace
+    {
+        // Slot 41: bit c = character c has met him (10 people: bits 0-9), bit 10 = he's had Billy's fish.
+        constexpr int EASTON_SLOT = record_slot::EASTON;
+        constexpr int EASTON_PEOPLE = 10;
+        constexpr int EASTON_FISH_BIT = EASTON_PEOPLE;
+    }
+
+    bool easton_met(int character)
+    {
+        return character >= 0 && character < EASTON_PEOPLE && field(EASTON_SLOT, character, 1);
+    }
+
+    void set_easton_met(int character)
+    {
+        if(character >= 0 && character < EASTON_PEOPLE && ! easton_met(character))
+        {
+            set_field(EASTON_SLOT, character, 1, 1);
+        }
+    }
+
+    bool easton_fish_given()
+    {
+        return field(EASTON_SLOT, EASTON_FISH_BIT, 1);
+    }
+
+    void set_easton_fish_given()
+    {
+        if(! easton_fish_given())
+        {
+            set_field(EASTON_SLOT, EASTON_FISH_BIT, 1, 1);
+        }
+    }
+
     // ------------------------------------------------------------------------------- Aiden's snowman (decision 0048)
     namespace
     {
@@ -1034,6 +1069,24 @@ namespace sb::progress
                   "skis: other slots untouched, no ornament from them");
             save_init();
             check(skis_unlocked() && skis_visit_done(), "skis: survive reload");
+
+            // Easton (decision 0073, slot 41): who he's met, one by one, and Billy's fish
+            check(extra_score(EASTON_SLOT) == 0 && ! easton_met(0) && ! easton_met(9) && ! easton_fish_given(),
+                  "easton: knows nobody on a fresh save");
+            set_easton_met(4);
+            set_easton_met(4);
+            check(easton_met(4) && ! easton_met(3) && ! easton_met(5) && ! easton_fish_given() &&
+                  extra_score(EASTON_SLOT) == 1 << 4, "easton: met one person (twice)");
+            set_easton_fish_given();
+            set_easton_met(9);
+            set_easton_met(10);
+            set_easton_met(-1);
+            check(easton_fish_given() && extra_score(EASTON_SLOT) == ((1 << 4) | (1 << 9) | (1 << 10)),
+                  "easton: the fish has its own bit, nobody out of range");
+            check(extra_score(SKIS_SLOT) == 3 && extra_score(SANTA_HAT_SLOT) == hat_before,
+                  "easton: other slots untouched");
+            save_init();
+            check(easton_met(4) && easton_met(9) && ! easton_met(0) && easton_fish_given(), "easton: survives reload");
         }
 
         // King of the Pond (decision 0018, slot 33): bait flag and count, independent of each other
@@ -1098,6 +1151,7 @@ namespace sb::progress
                    aiden_snowman().hat == 0 && extra_score(AIDEN_SNOWMAN_SLOT) == 0 &&
                    extra_score(SANTA_HAT_SLOT) == 0 && santa_hat_count() == 0 &&
                    extra_score(SKIS_SLOT) == 0 && ! skis_unlocked() && ! skis_visit_done() &&
+                   extra_score(EASTON_SLOT) == 0 && ! easton_met(4) && ! easton_fish_given() &&
                    ! howto_seen(GAME_HORSE) &&
                    extra_score(record_slot::HOWTO_FLAGS) == 0;
         };
@@ -1108,7 +1162,7 @@ namespace sb::progress
                    most_played_game() == most_before;
         };
 
-        check(story_gone(), "reset: ornaments, flags, presents, outfits, King, Ma Long, snowman, hats, skis, how-tos gone");
+        check(story_gone(), "reset: ornaments, flags, presents, outfits, King, Ma Long, snowman, hats, skis, Easton, how-tos gone");
         check(records_kept(), "reset: best scores, records, win tallies and play counters kept");
         bn::sram::read_offset(ghost_byte, sram_sled_ghosts_offset + 1000);
         check(ghost_byte == ghost_before, "reset: Sled ghost area kept");
@@ -1138,6 +1192,7 @@ namespace sb::progress
         set_extra_score(AIDEN_SNOWMAN_SLOT, 0);
         set_extra_score(SANTA_HAT_SLOT, 0);
         set_extra_score(SKIS_SLOT, 0);
+        set_extra_score(EASTON_SLOT, 0);
     }
 
     void dev_set_skis(bool unlocked)

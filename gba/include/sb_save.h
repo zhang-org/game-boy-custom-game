@@ -75,7 +75,11 @@ namespace sb
         constexpr int SKIS = 39;                // 39    the skis Cherry gives you after the Sled Dash Gold: unlocked (bit 0,
         //                                               Endless shows), Cherry's walk-up done (bit 1). A bit field: use
         //                                               sb::progress (skis_unlocked() ...), decision 0065
-        constexpr int FIRST_FREE = 40;          // 40-49 free (save version 8, decision 0066): claim the lowest in a
+        //                                         40    reserved for Sled Dash Endless (Big Hill round 3, decision 0069)
+        constexpr int EASTON = 41;              // 41    Easton the cat: character c has met him (bit c), he's had Billy's
+        //                                               fish (bit 10). A bit field: use sb::progress (easton_met()
+        //                                               ...), decision 0073
+        constexpr int FIRST_FREE = 42;          // 42-49 free (save version 8, decision 0066): claim the lowest in a
         //                                               decision file. An old save reads them as empty (0). More slots
         //                                               than 50 need a new save version AND a converter step in
         //                                               sb_save.cpp (decision 0066), and save_data must stay under 1024 bytes

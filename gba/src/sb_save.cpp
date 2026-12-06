@@ -868,6 +868,7 @@ namespace sb
             record_slot::PROGRESS_EARNED, record_slot::PROGRESS_STATE, record_slot::HOWTO_FLAGS,
             record_slot::FISHING_KING, record_slot::PRESENTS_MORE, record_slot::PINGPONG_MALONG,
             record_slot::AIDEN_SNOWMAN, record_slot::SANTA_HAT, record_slot::SKIS,
+            record_slot::EASTON,
         };
 
         for(int slot : story_slots)
@@ -1162,7 +1163,7 @@ namespace sb
         save_init();
         save_check(extra_score(record_slot::FIRST_FREE) == 777 && extra_score(extra_record_count - 1) == 99 &&
                    tag_version_at(0) == '8' && tag_version_at(1) == '8' && copy_valid_v8(0) && copy_valid_v8(1),
-                   "new slots: 40 and 49 saved, both copies v8 after the second write");
+                   "new slots: the first free one and 49 saved, both copies v8 after the second write");
 
         // 4. A power cut while writing the converted copy: the v8 copy is spoiled, the v7 copy converts again.
         make_v7(g_test_v7, 40, 2);
