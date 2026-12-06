@@ -163,8 +163,9 @@ namespace
     constexpr int FLY_FRAMES = 36;              // the bait's flight from the rod tip to the hole
     constexpr bn::fixed SINK_SPEED = 5;         // ... the sink (slower near the end)
     constexpr int SETTLE_FRAMES = 24;           // a breath at the bottom before the player can reel
-    constexpr bn::fixed REEL_SLOW = 0.5;        // A held: the line comes up slowly ...
-    constexpr bn::fixed REEL_FAST = 1.8;        // ... Up held: fast. Nothing held: the hook stays where it is.
+    // v0.6.1 (decision 0061): A is the only reel, at the speed Up used to give; Up (and Down) do nothing.
+    // Nothing held: the hook stays where it is.
+    constexpr bn::fixed REEL_SPEED = 1.8;
     constexpr bn::fixed STEER_SPEED = 1.3;
     constexpr int BUMP_GRACE = 60;              // after a bump the hook blinks and can't be bumped again
     constexpr int LAND_FLY_FRAMES = 22;         // a fish's flight from the hole to the cooler
@@ -488,7 +489,7 @@ namespace
     // What the player (or the autopilot) does this frame.
     struct controls
     {
-        bool left = false, right = false, up = false, a_held = false;   // held
+        bool left = false, right = false, a_held = false;              // held (A reels, Left/Right steer)
         bool a = false, b = false;                                      // pressed
         bool l_held = false, r_held = false;                            // (dev keys)
     };
@@ -498,16 +499,15 @@ namespace
     {
         int meter_jitter;       // frames off the gold zone's middle, either way (-1: a random moment)
         int look;               // px above the hook it looks for fish
-        bool use_up;            // reels fast (Up) when nothing is near
         int wait_min;           // lets go of A to wait for a fish worth at least this coming its way (0: never)
         bool dodges;            // steers round obstacles
         int lapse;              // chance per 1000 frames of looking away for a moment
     };
 
     constexpr bot_skill BOT_SKILLS[3] = {
-        { -1, 50,  false, 0,  false, 25 },  // 1 weak: presses A at any moment, keeps reeling, doesn't plan
-        { 5,  90,  true,  25, true,  8 },   // 2 average: aims, a little late or early; waits for the good ones
-        { 2,  120, true,  10, true,  0 },   // 3 strong: waits for every fish it can reach
+        { -1, 50,  0,  false, 25 },  // 1 weak: presses A at any moment, keeps reeling, doesn't plan
+        { 5,  90,  25, true,  8 },   // 2 average: aims, a little late or early; waits for the good ones
+        { 2,  120, 10, true,  0 },   // 3 strong: waits for every fish it can reach
     };
     constexpr int BOT_PATIENCE = 240;       // frames it waits for one fish before it reels on
 
@@ -1173,7 +1173,6 @@ namespace
             controls c;
             c.left = bn::keypad::left_held();
             c.right = bn::keypad::right_held();
-            c.up = bn::keypad::up_held();
             c.a_held = bn::keypad::a_held();
             c.a = bn::keypad::a_pressed();
             c.b = bn::keypad::b_pressed();
@@ -1542,18 +1541,17 @@ namespace
             clamp_hook_x();
         }
 
-        // Reeling (decision 0029): the hook stays still unless A (slow) or Up (fast) is held.
+        // Reeling (decisions 0029, 0061 v0.6.1): the hook stays still unless A is held; Left / Right steer.
         void update_rise()
         {
             steer();
-            bool reeling = _in.up || _in.a_held;
 
-            if(reeling)
+            if(_in.a_held)
             {
-                _hook_py -= _in.up ? REEL_FAST : REEL_SLOW;
+                _hook_py -= REEL_SPEED;
                 ++_reel_t;
 
-                if(_reel_t % (_in.up ? 16 : 32) == 1)
+                if(_reel_t % 16 == 1)
                 {
                     sb::sfx(bn::sound_items::sfx_reel);
                 }
@@ -1566,7 +1564,7 @@ namespace
             // The first cast of a run says the controls once at the bottom of the screen.
             if(_casts == 1 && _run == 1 && _phase_t == 1)
             {
-                hint("Hold A: reel    ^: fast", 300);
+                hint("Hold A: reel    <>: steer", 300);
             }
 
             check_fish();
@@ -3789,8 +3787,8 @@ namespace
                     continue;
                 }
 
-                // Where the fish will be when the line gets to its lane (reeling slowly).
-                int frames = (bn::fixed(dy) / REEL_SLOW).integer();
+                // Where the fish will be when the line gets to its lane (reeling with A).
+                int frames = (bn::fixed(dy) / REEL_SPEED).integer();
                 int fx = (f.x + FISH_TYPES[f.kind].speed * f.dir * frames).integer();
                 fx = bn::max(FIELD_LEFT + 8, bn::min(FIELD_RIGHT - 8, fx));
                 int reach_x = (STEER_SPEED * frames).integer() + 6;
@@ -3834,14 +3832,14 @@ namespace
                 }
             }
 
-            // The Ice Shark: once it has locked on, get the bait out of its row (reel up fast). The weak bot
-            // doesn't watch for it (it keeps reeling slowly, which often gets away by luck).
+            // The Ice Shark: once it has locked on, get the bait out of its row (reel up with A, no steering).
+            // The weak bot doesn't watch for it (it keeps reeling, which often gets away by luck).
             if(BOT.dodges && _shark_step == shark_step::DASH && ! _shark_bit &&
                (hx - _shark_x.integer()) * shark_dir() >= -SHARK_BODY_BACK - 4 &&
                by - _shark_py.integer() >= -SHARK_BODY_TOP - 6 && by - _shark_py.integer() <= SHARK_BODY_BOTTOM + 6)
             {
                 _bot_wait = 0;
-                c.up = true;
+                c.a_held = true;
                 return c;
             }
 
@@ -3854,7 +3852,7 @@ namespace
                 c.right = true;
             }
 
-            c.a_held = true;        // reels slowly ...
+            c.a_held = true;        // reels ...
 
             if(best >= 0)
             {
@@ -3868,8 +3866,6 @@ namespace
             else
             {
                 _bot_wait = 0;
-                c.up = BOT.use_up;
-                c.a_held = ! BOT.use_up;
             }
 
             return c;
@@ -3885,14 +3881,13 @@ namespace
     };
     constexpr sb::controls_label REEL_LABELS[] = {
         { sb::KEY_A, "Hold A", "Reel" }, { 0, "", "let go: stop" },
-        { sb::KEY_DPAD, "^", "Fast" },
-        { sb::KEY_DPAD, "", "Steer" },
+        { sb::KEY_DPAD, "<>", "Steer" },
     };
     constexpr sb::controls_label BUMP_LABELS[] = {
         { sb::KEY_DPAD, "", "Steer clear" },
     };
     constexpr sb::controls_label SHARK_LABELS[] = {
-        { sb::KEY_DPAD, "^", "Reel up" }, { 0, "", "out of its way" },
+        { sb::KEY_A, "Hold A", "Reel up" }, { 0, "", "out of its way" },
     };
     constexpr sb::controls_label PAUSE_LABELS[] = {
         { sb::KEY_START, "Start", "Pause" }, { 0, "", "How to play" },
@@ -3901,7 +3896,7 @@ namespace
         { "Cast", CAST_LABELS, "More power: deeper. 3 casts.", sb::KEY_A },
         { "Reel", REEL_LABELS, "Just touch a fish to hook it.", sb::KEY_A | sb::KEY_DPAD },
         { "Bumps", BUMP_LABELS, "A bump knocks off your newest fish.", sb::KEY_DPAD },
-        { "Shark", SHARK_LABELS, "Shadow first. Its bite eats a fish.", sb::KEY_DPAD },
+        { "Shark", SHARK_LABELS, "Shadow first. Its bite eats a fish.", sb::KEY_A },
         { "Pause", PAUSE_LABELS, "Bigger, shinier fish score more!", sb::KEY_START },
     };
     enum controls_page_index { PAGE_CAST, PAGE_REEL, PAGE_BUMP, PAGE_SHARK, PAGE_PAUSE };
@@ -4161,17 +4156,17 @@ namespace
 
         case PAGE_REEL:
         {
-            // Hold A: the line comes up slowly while + steers to a fish: hooked. Let go: the hook stays still and
-            // the next fish swims over into it. ^: up fast.
+            // Hold A: the line comes up (v0.6.1: A is the only reel) while > steers to a fish: hooked. Let go:
+            // the hook stays still and the next fish swims over into it. Hold A again: up and away.
             int k = t % 200;
             int hx = 0;
             bn::fixed hpy = view_py + 44;
 
             if(k < 50)
             {
-                hpy -= bn::fixed(k) * bn::fixed(0.3);
+                hpy -= bn::fixed(bn::min(k, 25)) * bn::fixed(0.6);     // A for 25 frames, then only > steers
                 hx = -30 + k * 3 / 5;
-                state.pressed = sb::KEY_A | sb::KEY_DPAD;
+                state.pressed = k < 25 ? sb::KEY_A | sb::KEY_DPAD : sb::KEY_DPAD;
                 state.dpad = 1;
             }
             else if(k < 120)
@@ -4181,7 +4176,7 @@ namespace
             else
             {
                 hpy -= 15 + bn::fixed(k - 120) * bn::fixed(0.6);
-                state.pressed = sb::KEY_DPAD;
+                state.pressed = sb::KEY_A;
             }
 
             int hook = hpy.integer();
@@ -4210,12 +4205,17 @@ namespace
 
             if(k >= 120)
             {
-                text = "^ fast";
+                text = "Hold A: reel";
                 text_ly = 8;
             }
             else if(k >= 60)
             {
                 text = "Let go: stop";
+                text_ly = 8;
+            }
+            else if(k >= 25)
+            {
+                text = "> steer";
                 text_ly = 8;
             }
             else
@@ -4255,7 +4255,7 @@ namespace
         {
             // A trout on the line. First the shark's shadow glides past in the background, left to right ("Its
             // shadow..."). Then the Ice Shark noses in from the right level with the bait ("Shark!") and darts
-            // straight left at that row (no red mark, round 9); ^ reels the hook up out of its way and the shark
+            // straight left at that row (no red mark, round 9); A reels the hook up out of its way and the shark
             // shoots past below: "Phew!".
             constexpr int shadow_frames = 80;   // the shadow's pass, then a short gap
             constexpr int intro = 92;
@@ -4269,12 +4269,12 @@ namespace
 
             if(k >= lock)
             {
-                hook -= bn::min(k - lock, 30) * 11 / 10;    // ^ held: up fast, 33 px (the trout clears its row too)
+                hook -= bn::min(k - lock, 30) * 11 / 10;    // A held: up, 33 px (the trout clears its row too)
             }
 
             if(k >= lock && k < lock + 30)
             {
-                state.pressed = sb::KEY_DPAD;
+                state.pressed = sb::KEY_A;
             }
 
             put(_p_hook, hx + 1, hook + 4);
