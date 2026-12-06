@@ -142,7 +142,7 @@ def build_layout():
         g[y][x] = "B"
     fill(24, 23, 28, 25, "B")      # the Snow Fort (gate in the middle cell, x=26)
     g[26][26] = "7"
-    for x, y in LAMPS + BENCHES + SNOWMEN + (SADDLE_RACK, PONY_HAY, CARROT_BUCKET):
+    for x, y in LAMPS + BENCHES + SNOWMEN + (SADDLE_RACK, PONY_HAY, CARROT_BUCKET, EASTON_GRASS):
         g[y][x] = "B"
     for x, y in ROCKS:
         g[y][x] = "o"
@@ -234,6 +234,11 @@ RIDE_LANE = (9, 12, 11)
 # by the Wang house's corner, two bales of hay, the carrot bucket. Blocked cells; press A facing one. (Not right above
 # Ella: her head covered it. Not below the lane: the Stable's roof covers the bottom half of the cells there.)
 SADDLE_RACK, PONY_HAY, CARROT_BUCKET = (8, 9), (9, 9), (10, 9)
+# Easton the cat's home (decision 0073): the 3x3 patch of snow above Aiden and his snowman, between the Wang house, its
+# front path and the Stable (x0, y0, x1, y1), with his pot of cat grass in its top right corner (a blocked cell, so it's
+# in nobody's way; press A facing it). He eats standing on its left, EASTON_GRASS[0] - 1.
+EASTON_PATCH = (5, 13, 7, 15)
+EASTON_GRASS = (7, 13)
 # Billy's igloo by the pond (x, y, width, height in cells; blocked, drawn on the ground), his fish cooler, and the
 # pond's one fishing hole (stage 4: there was a second one). Map polish 5 (decision 0031): he stood right beside the
 # Ice Fishing doormat (7,21), so trying to talk to him often put you in the game. Now he stands at IGLOO_FISHER_SPOT
@@ -1045,6 +1050,31 @@ def paint_riding_props(c):
         "...oWWWWWWWo....",
         "....ooooooo.....",
     ], {"o": OUTL, "W": WOOD, "D": WOOD_D, "c": CARROT, "C": rgb("#c86018"), "g": GREEN})
+
+
+def paint_easton_grass(c):
+    """Easton's cat grass (decision 0073): fresh green blades in a clay pot. On the top layer (the ground has no tile to
+    spare) and a mirror image about its middle, so the whole pot costs 2 tiles."""
+    half = [
+        "..g.....",
+        "..g..g..",
+        ".lgg.l.g",
+        "..lg.lgg",
+        "g.lgglgl",
+        "gglglglg",
+        ".gglglgl",
+        "..gglglg",
+        "...ggggd",
+        "..oooooo",
+        "..oRRRRR",
+        "..oooooo",
+        "...oRrrr",
+        "...oRrrr",
+        "...orrrr",
+        "....oooo",
+    ]
+    c.ascii(EASTON_GRASS[0] * CELL, EASTON_GRASS[1] * CELL, [row + row[::-1] for row in half],
+            {"o": OUTL, "g": GREEN, "l": rgb("#88d848"), "d": GREEN_D, "R": rgb("#d0a068"), "r": rgb("#b84830")})
 
 
 def paint_roost(base):
@@ -1993,6 +2023,7 @@ def paint(g):
         paint_lamp(top, x, y)
     for x, y in SNOWMEN:
         paint_snowman(top, x, y)
+    paint_easton_grass(top)
     for y in range(3, N):
         for x in range(N):
             if g[y][x] == "T":
@@ -2349,6 +2380,9 @@ def write_layout_header(g, depth, presents_behind, spots):
         f"    constexpr world_cell world_saddle_rack = {{ {SADDLE_RACK[0]}, {SADDLE_RACK[1]} }};",
         f"    constexpr world_cell world_pony_hay = {{ {PONY_HAY[0]}, {PONY_HAY[1]} }};",
         f"    constexpr world_cell world_carrot_bucket = {{ {CARROT_BUCKET[0]}, {CARROT_BUCKET[1]} }};",
+        "    // Easton the cat's patch of snow (decision 0073) and his pot of cat grass on it (a blocked cell).",
+        f"    constexpr world_rect world_easton_patch = {{ {EASTON_PATCH[0]}, {EASTON_PATCH[1]}, {EASTON_PATCH[2]}, {EASTON_PATCH[3]} }};",
+        f"    constexpr world_cell world_easton_grass = {{ {EASTON_GRASS[0]}, {EASTON_GRASS[1]} }};",
         f"    constexpr world_point world_reindeer[2] = {{ {cells(REINDEER)} }};",
         "    // The family houses' front doors (decision 0047): face one (or the house's wall right beside it) from below and",
         "    // press A: \"The <family> family's house.\". The cell the door is drawn on, and the family name (decision 0011).",

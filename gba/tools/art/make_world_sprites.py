@@ -29,7 +29,7 @@
                         gold for the things you can press A on, decision 0072; world_map.cpp shows
                         0, 1, 2, 1, 0 now and then, a little more often when you're near; map polish 5, decision 0031:
                         it replaced the bobbing badges over the doors)
-  world_cats.bmp      Lillian's cats, Pepper and Begonia (16x16, 12 frames: 6 each; see cats())
+  world_cats.bmp      Lillian's cats, Pepper and Begonia, and Easton (16x16, 25 frames: 6, 6 and 13; see cats())
   world_markers.bmp   dev ROM map overlay markers (8x8, 6 frames; only snowberry_dev.gba shows them)
                         0 solid cell (red x), 1 doormat (green box), 2 townsfolk spot (pink ring),
                         3 guide spot (gold diamond), 4 hidden present spot (gold plus),
@@ -1209,8 +1209,65 @@ def cat_frame(name, pose):
     return c
 
 
+# EASTON (decision 0073), the family's black cat, our own pixel art: sleek and solid black (the outline colour, so he has
+# no outline of his own), pale green eyes, a white spot on his chest and a white patch on his belly, a long tail. A few
+# warm grey pixels are the sheen on his coat. As big as the other two, his feet on row 15 (their outlines' row).
+# Frames 12-24: 0 sitting, 1-2 walking, 3 sitting tall and staring at nothing, 4 asleep in a ball, 5 sitting with his
+# eyes shut, 6-7 flopped on his back (paws up, belly out), 8-9 nibbling (head down), 10 sniffing, 11 headbutt, 12 hiss.
+# All but 0 and 5 face right. Letters: k coat, g sheen, i inner ear, e E eye, z shut eye, w white, t tongue.
+EASTON_LEGEND = {"k": OUTL, "g": GREY, "i": MANE, "e": ANTLER, "E": GREEN, "z": SNOW_D, "w": WHITE, "t": PINK}
+EASTON_ART = {
+    "sit": ["....k.....k.....", "...kkk...kkk....", "...kikkkkkik....", "...kkkkkkkkk....", "...keEkkkEek....",
+            "...kkkkkkkkk....", "....kkkkkkk.....", "....kkwwwkk.....", "...kkkkwkkkk....", "...kgkkkkkkk..k.",
+            "..kgkkkkkkkkk..k", "..kgkkkkkkkkk..k", "..kkkkgkkgkkkkkk", "...kkk.k.kkkkkk."],
+    "walk_a": ["k.........k...k.", "k.........kk.kk.", "kk........kkkkkk", ".k........kkkEek", ".k.......kkkkkkk",
+               ".kkkkkkkkkkkkkk.", "..kkggkgkkkkkk..", "..kkkkkkkkkkww..", "..kkkkkkkkkkk...", "..kkkk....kkkk..",
+               ".kk..kk..kk..kk."],
+    "walk_b": [".k........k...k.", ".k........kk.kk.", "kk........kkkkkk", "k.........kkkEek", "kk.......kkkkkkk",
+               ".kkkkkkkkkkkkkk.", "..kkggkgkkkkkk..", "..kkkkkkkkkkww..", "..kkkkkkkkkkk...", "...kkk....kkk...",
+               "...kkk....kkk..."],
+    "stare": [".........k..k...", ".........kk.kk..", "........kkkkkk..", "........kkkkEek.", "........kkkkkkkk",
+              "........kgkkkk..", ".......kgkkkww..", "......kkgkkkww..", ".....kkgkkkkw...", "....kkkgkkkkk...",
+              "kk..kkgkkkkkk...", "k...kkkkkkkkk...", "kk..kkkkkgkkk...", ".kkkkkkkkgkkkk.."],
+    "sleep": ["....kkkkk.......", "..kkkkkkkkk.k..k", "..kkkggkkkkkkkkk", ".kkgkkkkkkkkkkkk", ".kkkkkkkkkkzzkzz",
+              ".kkkkkkkkkkkkkkk", ".kkkkggkggkkkkk.", "..kkkkkkkkkkkk..", "...kkkkkkkkkk..."],
+    "purr": ["....k.....k.....", "...kkk...kkk....", "...kikkkkkik....", "...kkkkkkkkk....", "...kzzkkkzzk....",
+             "...kkkkkkkkk....", "....kkkkkkk.....", "....kkwwwkk.....", "...kkkkwkkkk....", "...kgkkkkkkk..k.",
+             "..kgkkkkkkkkk..k", "..kgkkkkkkkkk..k", "..kkkkgkkgkkkkkk", "...kkk.k.kkkkkk."],
+    "flop_a": [".kk..kk.........", ".kk..kk.........", "..kk.kk.kkkkkkk.", "..kk.kk.kkkekkkk", "..kkkkkkkkkEkkk.",
+               ".kkkkkkkkkkkkk..", ".kwwwwkkkkkkkk..", ".kkwwkkkwkkkkk..", ".kkkkkkkkkkEkkk.", "k.kkkkkkkkkekkkk",
+               "kkk.......kkkkk."],
+    "flop_b": ["................", "kk...kk.........", ".kk..kk...kkkkk.", "..kk..kkkkkekkkk", "..kkkkkkkkkEkkk.",
+               ".kkkkkkkkkkkkk..", ".kwwwwkkkkkkkk..", ".kkwwkkkwkkkkk..", ".kkkkkkkkkkEkkk.", "kkkkkkkkkkkekkkk",
+               ".kk.......kkkkk."],
+    "nibble_a": ["kk..............", "k...............", "kk..............", ".kk.kkkkk.......", "..kkkkkkkkk.....",
+                 "..kkkggkgkkk...k", "..kkkkkkkkkkk.kk", "..kkkkkkkkkkkkkk", "..kkk...kkkkzzkk", "..kk.k..kk.kkkkk",
+                 ".kkk.kk.kkk.kkkk"],
+    "nibble_b": [".kk.............", ".k..............", "kk..............", ".kk.kkkkk......k", "..kkkkkkkkkk..kk",
+                 "..kkkggkgkkkkkkk", "..kkkkkkkkkkkkkk", "..kkkkkkkkkkzzkk", "..kkk...kkkkkkkk", "..kk.k..kk.kkkk.",
+                 ".kkk.kk.kkk....."],
+    "sniff": ["kk..............", "k..........k..k.", "kk.........kk.kk", ".k.........kkkkk", ".kkkkkkkkkkkkkEe",
+              "..kkkggkgkkkkkkk", "..kkkkkkkkkkkkkk", "..kkkkkkkkkwwk..", "..kkk...kkkk....", ".kk.kk..kk.kk...",
+              ".kk..kk.kkk.kk.."],
+    "butt": [".kk.............", "..kk............", "...k............", "..kk.kkkk..k..k.", "..kkkkkkkkkkkkk.",
+             "...kkkggkgkkkkkk", "...kkkkkkkkkkkkk", "...kkkkkkkkkkzzk", "..kkkk..kkkkkkkk", "..kk.kk.kkk.kkk.",
+             ".kkk.kkk.kkk...."],
+    "hiss": [".kkk............", "kkkkk.kk.kk.....", ".kkk.kkkkkkk....", ".kk.kkggkkkkk...", "..kkkgkkkkkkkkkk",
+             "..kkkkkkkkkkkkkk", "..kkkkkkkkkkkeEk", "..kkkk..kkkkkkkk", "..kkk....kkkwtwk", "..kk.....kkkktkk",
+             ".kk.k...kkk.kk..", ".kk.kk..kk..kkk."],
+}
+
+
+def easton_frame(pose):
+    rows = EASTON_ART[pose]
+    c = Canvas(16, 16)
+    c.ascii(0, 16 - len(rows), rows, EASTON_LEGEND)
+    return c
+
+
 def cats():
     frames = [cat_frame(name, pose) for name in ("pepper", "begonia") for pose in CAT_POSES]
+    frames += [easton_frame(pose) for pose in EASTON_ART]
     save("world_cats", sheet(frames), 16)
 
 
