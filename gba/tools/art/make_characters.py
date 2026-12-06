@@ -76,11 +76,15 @@ HAIR = {  # (base, shade, light)
 #   Cheng:  12-17 jogging (down, up and side, two strides each; RUN_KINDS)
 #   Aiden:  12-13 kneeling by his snowman, patting it (BUILD_KINDS, decision 0051)
 #   Ella:   12-13 brushing the pony, arm out (GROOM_KINDS, decision 0051)
-# Adam and Charly keep their looks (Adam only got new hair). Charly is NOT to be changed.
+#   Adam:   12-17 taking photos at the big tree (PHOTO_KINDS, decision 0074)
+#   Charly: 12-15 playing on his handheld at the big tree (GAME_KINDS, decision 0074)
+#   Lillian: 12-14 crouching, petting a cat and holding out a treat (CAT_KINDS, decision 0074)
+# Adam and Charly keep their looks (Adam only got new hair). Charly is NOT to be changed (decision 0074's frames are
+# drawn in the colours he already has).
 CHARACTERS = [
-    ("Adam",    "fair",   "black",     "parted",   "#5078c8", "#4c4038", "#e0b440", ["windbreaker", "patch",
+    ("Adam",    "fair",   "black",     "parted",   "#5078c8", "#4c4038", "#e0b440", ["photographer", "windbreaker", "patch",
                                                                                      "white_sneakers"]),
-    ("Charly",  "fair",   "jet",       "undercut", "#404050", "#302c38", "#e8e4d4", ["thin_glasses", "open_jacket",
+    ("Charly",  "fair",   "jet",       "undercut", "#404050", "#302c38", "#e8e4d4", ["gamer", "thin_glasses", "open_jacket",
                                                                                      "sneakers"]),
     # A fisherman: thick shaggy black hair to the chin (no hat), thin silver glasses, a khaki fishing vest with
     # pocket flaps over a red check flannel shirt, olive waders and tall green rubber boots.
@@ -99,7 +103,7 @@ CHARACTERS = [
                                                                                      "knit_scarf", "santa",
                                                                                      "hat:#d83838"]),
     # Very long straight black hair with a middle part, a cream fleece zipped up, taupe trousers.
-    ("Lillian", "warm",   "black",     "longpart", "#f0e8d8", "#806860", "#c8b8a0", ["windbreaker"]),
+    ("Lillian", "warm",   "black",     "longpart", "#f0e8d8", "#806860", "#c8b8a0", ["cat_lady", "windbreaker"]),
     # Tall; thick short black hair like his brother Bo's, the fringe softly split near the middle (v0.6.1; no hat:
     # his Santa hat went to Cherry in decision 0058), a
     # black-and-white Christmas jumper (white zigzag band and snowflakes on black), light grey joggers, bright orange
@@ -1326,6 +1330,12 @@ def _frame(p, style, extras, kind):
             draw_head(c, p, view, style, extras, k - 1)
     elif kind.startswith("knit"):
         knitting(c, p, style, extras, int(kind[4:]))
+    elif kind.startswith("photo_"):
+        photographer(c, p, style, extras, kind[6:])
+    elif kind.startswith("game_"):
+        gamer(c, p, style, extras, kind[5:])
+    elif kind.startswith("cat_"):
+        cat_crouch(c, p, style, extras, kind[4:])
     elif kind == "cheer":
         legs_front(c, p, 0, 0)
         torso_front(c, p, k, arms=False)
@@ -1382,18 +1392,151 @@ def knitting(c, p, style, extras, f):
     c.set(12 + (f // 2), 28 + f % 2, WHITE)      # (a shine)
 
 
+# ----- Adam, Charly and Lillian's idles on the map (decision 0074). Only colours each of them already has.
+FLASH = ["...w...", "...w...", "..www..", "wwwwwww", "..www..", "...w...", "...w..."]
+
+
+def camera_front(c, p, x, y, flash=False):
+    """Adam's camera from the front, 8x6 with its top left at (x, y): black with a silver top and a big lens. `flash`:
+    the flash goes off, a white star over the camera's corner."""
+    leg = {"K": OUTLINE, "S": p.boots, "g": p.hair_l, "G": p.hair_s, "W": WHITE if flash else p.boots}
+    c.ascii(x, y, ["..KKKK..", "SSSSSSSS", "KKKggKKK", "KKgGWgKK", "KKgGGgKK", "KKKggKKK"], leg)
+
+
+def photographer(c, p, style, extras, what):
+    """Adam taking photos (decision 0074): a black camera with a silver top and a big lens, in both hands. hold: at his
+    chest. aim / flash: up at his eye, facing you. side / side_flash: the same, facing right. check: looking down at the
+    photo on its little screen."""
+    if what.startswith("side"):
+        legs_side(c, p, 0, 0)
+        torso_side(c, p, 0, arm=0)
+        c.rect(7, 21, 2, 5, p.coat)
+        c.rect(7, 25, 2, 1, p.coat_s)
+        draw_head(c, p, "side", style, extras, 0)
+        c.rect(8, 20, 3, 2, p.arm_s)              # the arm, up to the camera
+        c.rect(10, 18, 2, 3, p.arm_s)
+        c.rect(11, 17, 2, 1, p.skin)
+        c.rect(10, 13, 4, 4, OUTLINE)             # the camera at his eye ...
+        c.rect(10, 13, 4, 1, p.boots)             # ... its silver top ...
+        c.rect(14, 14, 2, 3, p.hair_l)            # ... and the lens, pointing right
+        c.set(15, 15, p.boots)
+        c.set(12, 12, OUTLINE)
+        if what == "side_flash":
+            c.ascii(9, 5, FLASH, {"w": WHITE})
+        return
+    legs_front(c, p, 0, 0)
+    torso_front(c, p, 0, arms=False)
+    if what in ("aim", "flash"):
+        draw_head(c, p, "down", style, extras, 0)
+        for x, col in ((2, p.arm), (12, p.arm_s)):
+            c.rect(x, 17, 2, 5, col)              # the arms, up to the camera
+        camera_front(c, p, 4, 12, what == "flash")
+        for x in (3, 12):
+            c.rect(x, 15, 1, 2, p.skin)
+        if what == "flash":
+            c.ascii(9, 5, FLASH, {"w": WHITE})
+        return
+    down = 1 if what == "check" else 0
+    draw_head(c, p, "down", style, extras, down)
+    if down:                                      # looking down: the eyes nearly shut, a pixel lower
+        for x in (5, 10):
+            c.set(x, 15, p.skin)
+            c.hline(x - 1, x, 16, OUTLINE) if x == 10 else c.hline(x, x + 1, 16, OUTLINE)
+    c.rect(3, 20, 1, 4, p.arm)
+    c.rect(12, 20, 1, 4, p.arm_s)
+    camera_front(c, p, 4, 20)
+    if down:                                      # (tipped back: its little screen, lit up)
+        c.ascii(4, 20, ["SSSSSSSS", "KKKKKKKK", "KbbbbbKg", "KbgbbgKK", "KgggggKg", "KKKKKKKK"],
+                {"S": p.boots, "K": OUTLINE, "b": WHITE, "g": GOLD})
+    for x in (3, 12):
+        c.rect(x, 23, 1, 2, p.skin)
+
+
+def gamer(c, p, style, extras, what):
+    """Charly playing on a small handheld (decision 0074; our own plain one: a light body, the screen on top, buttons
+    below), held up in both hands. a / b: his thumbs take turns and the picture moves. win: a fist in the air. wince:
+    head down, eyes shut."""
+    win, wince = what == "win", what == "wince"
+    legs_front(c, p, 0, 0)
+    torso_front(c, p, 0, arms=False)
+    dy = 0 if win else 1
+    draw_head(c, p, "down", style, extras, dy, mouth=win or wince)
+    if wince:                                     # eyes squeezed shut
+        for x in (5, 10):
+            c.set(x, 14 + dy, p.skin)
+    c.rect(3, 20, 1, 4, p.arm)
+    if win:
+        c.rect(13, 13, 1, 7, p.arm_s)             # the fist pump
+        c.rect(12, 18, 1, 3, p.arm_s)
+        c.rect(13, 10, 2, 3, p.skin)
+    else:
+        c.rect(12, 20, 1, 4, p.arm_s)
+    y = 20 + dy
+    c.ascii(4, y, [".KKKKKK.",
+                   "KGGGGGGK",                    # the body, light grey, with the lit screen on top ...
+                   "KG    GK",
+                   "KG    GK",
+                   "KG    GK",
+                   "KGGGGGGK",
+                   "KGKGGpGK",                    # ... and a dark pad and pink buttons under it
+                   "KGGGpGGK",
+                   ".KKKKKK."], {"K": OUTLINE, "G": p.boots, "p": BLUSH})
+    # (the picture: somebody jumping along the ground; a party when he wins; dark when he loses)
+    c.ascii(6, y + 2, {"a": ["wwww", "wpww", "KKww"], "b": ["wwpw", "wwww", "wwKK"], "win": ["pwpw", "wpwp", "pwpw"],
+                       "wince": ["KKKK", "KppK", "KKKK"]}[what], {"w": WHITE, "p": BLUSH, "K": p.coat})
+    # his hands round it, a thumb on the pad (a) or on the buttons (b)
+    c.rect(3, y + 5, 1, 2, p.skin)
+    c.set(4, y + 5, p.skin)
+    c.set(4, y + 6, p.skin)
+    if what == "a":
+        c.set(5, y + 6, p.skin)
+    if not win:
+        c.rect(11, y + 5, 2, 2, p.skin)
+        if what == "b":
+            c.set(10, y + 6, p.skin)
+
+
+TREAT = rgb("#d83838")     # (the Santa hat's red, which Lillian's palette has anyway)
+
+
+def cat_crouch(c, p, style, extras, what):
+    """Lillian crouching, facing right, with a cat in front of her (decision 0074). pet0 / pet1: her hand on its head,
+    then a stroke back. treat: her hand held out flat with a treat on it."""
+    dy = 4
+    c.rect(4, 27, 7, 2, p.pants)                  # folded legs
+    c.rect(4, 28, 6, 1, p.pants_s)
+    c.rect(4, 29, 3, 2, p.boots)
+    c.rect(8, 29, 4, 2, p.boots)
+    torso_side(c, p, dy, arm=0)
+    c.rect(7, 21 + dy, 2, 5, p.coat)
+    draw_head(c, p, "side", style, extras, dy)
+    hy = {"pet0": 21, "pet1": 22, "treat": 24}[what]
+    c.rect(8, 23, 2, 3, p.arm_s)                  # the arm, out over the cat (or low, for the treat)
+    c.rect(9, hy + (what != "treat"), 4, 2, p.arm_s)
+    c.rect(13, hy, 3 if what != "treat" else 1, 2, p.skin)
+    if what == "treat":
+        c.rect(14, hy - 1, 2, 2, TREAT)
+
+
 KINDS = ["down", "down_a", "down_b", "up", "up_a", "up_b", "side", "side_a", "side_b", "sit", "side_sit", "cheer"]
 KNIT_KINDS = ["knit0", "knit1", "knit2", "knit3"]                                    # Cherry: frames 12-15
 RUN_KINDS = ["run_down_a", "run_down_b", "run_up_a", "run_up_b", "run_side_a", "run_side_b"]  # Cheng: 12-17
 BUILD_KINDS = ["build0", "build1"]                                                   # Aiden: 12-13 (decision 0051)
 GROOM_KINDS = ["groom0", "groom1"]                                                   # Ella: 12-13 (decision 0051)
 
+PHOTO_KINDS = ["photo_hold", "photo_aim", "photo_flash", "photo_side", "photo_side_flash", "photo_check"]  # Adam: 12-17
+GAME_KINDS = ["game_a", "game_b", "game_win", "game_wince"]                          # Charly: 12-15 (decision 0074)
+CAT_KINDS = ["cat_pet0", "cat_pet1", "cat_treat"]                                    # Lillian: 12-14 (decision 0074)
+
 
 def kinds(extras):
     return KINDS + (KNIT_KINDS if "knit_scarf" in extras else []) + \
         (RUN_KINDS if any(e.startswith("runners:") for e in extras) else []) + \
         (BUILD_KINDS if "snow_builder" in extras else []) + \
-        (GROOM_KINDS if "groomer" in extras else [])
+        (GROOM_KINDS if "groomer" in extras else []) + \
+        (PHOTO_KINDS if "photographer" in extras else []) + \
+        (GAME_KINDS if "gamer" in extras else []) + \
+        (CAT_KINDS if "cat_lady" in extras else [])
 
 
 def sheet(entry):
