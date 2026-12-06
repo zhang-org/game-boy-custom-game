@@ -113,8 +113,6 @@ namespace sb
             { 0, "Every game around town wins", "you an ornament. 7 in total!" },
             { 1, "Beat Easy for Bronze, Medium", "for Silver and Hard for Gold." },
             { 0, "Get Gold in all 7 to help", "us decorate the tree!" },
-            { 1, "And find the 10 presents", "hidden around town!" },     // (v0.6.1: the star needs them too)
-            { 0, "Then the star goes on top!", "" },
             { 1, "Click A on the tree to check", "your progress!" },
         };
 
@@ -457,16 +455,15 @@ namespace sb
             return key;
         }
 
-        // Called when every ornament is gold, all 10 presents are found (progress::star_earned(), v0.6.1) and the
-        // ending hasn't been seen yet: on map start, right after a handover or the last present, or when talking
-        // to the guides. The guides are next to the player (or at their spots);
+        // Called when every ornament is gold and the ending hasn't been seen yet: on map start, right after a
+        // handover, or when talking to the guides. The guides are next to the player (or at their spots);
         // `first` / `second` are their names for the speech boxes ("Adam:", "Charly:"; the same name twice when
         // the player is one of them). The map then closes itself exactly like it does for the ornament screen,
         // plays the ending (run_exit_action()) and builds itself again afterwards, now with the star on the
         // tree (play_ending() marks the ending as seen).
         action start_ending(const bn::string_view& first, const bn::string_view& second)
         {
-            message(first, "All gold and all presents!", "The tree looks amazing!");
+            message(first, "All gold! You did it! The", "tree looks amazing!");
             message(second, "It just needs one more thing:", "the star! Come on, let's go!");
             return action::ENDING;
         }
@@ -4503,19 +4500,6 @@ namespace sb
                 }
             };
 
-            // Every ornament is gold, but the star (and the ending) also needs all 10 hidden presents (v0.6.1,
-            // decision 0057): how many are still hidden, and that the star goes up once they're found.
-            auto tell_presents_for_star = [&](int g) {
-                int other = 1 - g;
-                int hidden = progress::presents_left();
-                bn::string<48> line1(to_text(hidden));
-                line1.append(hidden == 1 ? " present is still hidden" : " presents are still hidden");
-                say(g, "Our tree is all gold! Just", "the star is missing...");
-                say(other, line1, "around town. Find them all!");
-                say(g, "Then the star goes on top!", "Looked behind trees?");
-                SB_EV("presents for the star: ", hidden, " hidden");
-            };
-
             // Talking to a guide when there's nothing to hand over: a hint for what to do next.
             auto give_hint = [&](int g) {
                 int other = 1 - g;
@@ -4533,9 +4517,16 @@ namespace sb
                 }
                 else if(progress::all_gold())
                 {
-                    // Every ornament is gold but presents are still hidden (with all of them the ending would
-                    // have started instead, ending_due()): the star waits for them (v0.6.1, decision 0057).
-                    tell_presents_for_star(g);
+                    say(g, "Thank you! Our tree is the", "prettiest in the world!");
+                    int hidden = progress::PRESENT_COUNT - progress::presents_found_count();
+
+                    if(hidden > 0)
+                    {
+                        bn::string<48> psst("Psst! ");
+                        psst.append(to_text(hidden));
+                        psst.append(hidden == 1 ? " present is still" : " presents are still");
+                        say(other, psst, "hidden. Looked behind trees?");
+                    }
                 }
                 else
                 {
@@ -4720,17 +4711,10 @@ namespace sb
                 }
             };
 
-            // When everything is gold and all 10 presents are found (and the ending hasn't been seen): see
-            // start_ending(). (v0.6.1, decision 0057: the presents are part of it now.)
+            // When everything is gold (and the ending hasn't been seen): see start_ending().
             auto ending_due = [&]() {
                 // (all_gold() counts earned ornaments: the last one is handed over first, then the ending starts)
-                return progress::star_earned() && ! progress::ending_seen() && progress::pending_handover_game() < 0;
-            };
-
-            // Every ornament is gold and handed over, but presents are still hidden: the ending waits for them.
-            auto star_waits_for_presents = [&]() {
-                return progress::all_gold() && ! progress::ending_seen() && progress::pending_handover_game() < 0 &&
-                       progress::presents_left() > 0;
+                return progress::all_gold() && ! progress::ending_seen() && progress::pending_handover_game() < 0;
             };
 
             // Press A facing Adam or Charly.
@@ -4743,11 +4727,6 @@ namespace sb
                 if(progress::pending_handover_game() >= 0)
                 {
                     hand_over();
-
-                    if(star_waits_for_presents())
-                    {
-                        tell_presents_for_star(g);      // (the last Gold handed over, presents still hidden)
-                    }
                 }
                 else if(progress::ending_seen())
                 {
@@ -5069,15 +5048,9 @@ namespace sb
                         pan_camera(home_x, home_y);
                     }
                 }
-                else if(ending_due())
+                else
                 {
-                    // Every Gold was already handed over: this was the last thing the star needed (v0.6.1,
-                    // decision 0057). The map closes for the ending.
-                    next = start_ending(guide_label(0), guide_label(1));
-                }
-                else if(! progress::all_gold())
-                {
-                    message(guide_label(1), "Now get Gold in all 7, and", "the star goes on top!");
+                    message(guide_label(1), "When our tree is finished,", "it gets a GOLDEN star!");
                 }
 
                 scripted = false;
@@ -6887,11 +6860,6 @@ namespace sb
                 }
                 else
                 {
-                    if(star_waits_for_presents())
-                    {
-                        tell_presents_for_star(0);  // (the last Gold handed over, presents still hidden)
-                    }
-
                     guides_go_home();       // (before the ending the map just closes: they stay with you)
                 }
 

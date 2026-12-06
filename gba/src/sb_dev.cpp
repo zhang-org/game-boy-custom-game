@@ -1306,14 +1306,7 @@ namespace sb::dev
                 break;
 
             case scenario::LAST_GOLD:
-                // (v0.6.1, decision 0057: the ending also needs all 10 presents, so they're all found. Dev ROM,
-                // USERFLAGS="-DSB_TEST_LASTGOLD_PRESENTS=<bits>": only those, to see the guides send you to look
-                // for the rest instead, e.g. 0x7f = 7 found, 3 still hidden.)
-#ifdef SB_TEST_LASTGOLD_PRESENTS
-                set_state("3333333", "3333332", SB_TEST_LASTGOLD_PRESENTS, true, false);
-#else
-                set_state("3333333", "3333332", ALL_PRESENTS, true, false);
-#endif
+                set_state("3333333", "3333332", 0, true, false);
                 progress::dev_set_king_bait(true);      // (Billy gave it with the fishing Gold: he doesn't walk up)
                 break;
 

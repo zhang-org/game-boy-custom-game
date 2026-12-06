@@ -367,7 +367,7 @@ namespace sb
             };
 
             fade_in(30);
-            say(golden ? "All gold, all 10 presents!" : "All seven ornaments are gold!");    // (v0.6.1: both needed)
+            say("All seven ornaments are gold!");
 
             // Walk in while the ornaments glint one by one.
             for(int t = 0; t < 150; ++t)

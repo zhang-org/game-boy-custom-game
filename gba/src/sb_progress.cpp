@@ -358,16 +358,6 @@ namespace sb::progress
         return count;
     }
 
-    int presents_left()
-    {
-        return PRESENT_COUNT - presents_found_count();
-    }
-
-    bool star_earned()
-    {
-        return all_gold() && presents_left() == 0;
-    }
-
     bool present_found(int index)
     {
         return index >= 0 && index < PRESENT_COUNT && field(present_slot(index), present_bit(index), 1);
@@ -789,12 +779,6 @@ namespace sb::progress
         }
 
         check(all_gold() && gold_count() == GAME_COUNT, "all gold");
-        check(! star_earned() && presents_left() == PRESENT_COUNT - 3, "all gold, 3 presents: no star yet");
-        for(int present = 0; present < PRESENT_COUNT; ++present)
-        {
-            set_present_found(present);
-        }
-        check(star_earned() && presents_left() == 0, "all gold and every present: the star");
         check(pending_handover_game() != -1, "all gold leaves handovers pending");
         debug_set_awarded(GAME_CLIMB, TIER_GOLD);
         check(awarded_tier(GAME_CLIMB) == TIER_GOLD, "debug awarded");
