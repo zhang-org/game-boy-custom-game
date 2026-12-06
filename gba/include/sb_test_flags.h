@@ -71,6 +71,7 @@
 //   SBT_SLED_WIPE_SEED=<runs>     that many ski wipeouts in a row, checks the helper's way (decision 0069)
 // CLIMB (Star Climb)
 //   SBT_CLIMB_BOT=1|2|3           a bot climbs (weak / average / strong), climb after climb, and logs each
+//                                 (4: the sweep, every bot and a clumsy one from every place, 200 m each)
 //   SBT_CLIMB_START=<metres>      start the climb that high
 //   SBT_CLIMB_BABY=0|1            every climb without / with the baby reindeer, whatever the save says (decision 0082)
 //   SBT_CLIMB_FALLS=<n>           with the bot: n forced falls over every place, checks each catch (decision 0082)

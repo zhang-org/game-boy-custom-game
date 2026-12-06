@@ -214,6 +214,7 @@ namespace sb::climb
     {
         _state = state::CATCH;
         _t = 0;
+        _sweat.reset();
 
         if(_sprite)
         {

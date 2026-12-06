@@ -14,9 +14,21 @@ Adam: take out the place between the clouds and the aurora, so the Moon ends at 
 | 800 m | Moon |
 | 1000 m | North Star, for ever |
 
-The ornaments stay at 200 / 400 / 600 m. The Stars' backdrop, planks and comet block are gone from the code and the art.
+The ornaments stay at 200 / 400 / 600 m. The Stars' backdrop and planks are gone from the code and the art. Their violet comet is now the North Star's one-jump block: it's easier to read than the pink glass star, and it fits the shooting stars.
 
-@@DIFF@@
+**How hard** (the `PLACES` rows in `climb.cpp`):
+- **Aurora**, now right after the gentle clouds: 60 % long sheets and 40 % shards (55 / 45), 38 % movers (45), a spare shelf in 40 % of the gaps (20). A step up, not a wall.
+- **North Star**, now endless from 1000 m: 25 % small stars (55), 35 % big ones (25), gaps of 24-31 px (26-34), 32 % movers (45), spares in 40 % (20). It never gets harder than that.
+- The Moon and everything below the Aurora are unchanged.
+
+`SBT_CLIMB_BOT=4`, share of climbs that get 200 m up from the start of each place (no baby). Before is 0081's table, now is 120 climbs a number for the Aurora and 240 for the others:
+
+| Bot | Clouds | Aurora | Moon | North Star |
+|---|---|---|---|---|
+| Weak | 77 → 75 % | 51 → 54 % | 70 → 74 % | 45 → 62 % |
+| Average | 95 → 91 % | 90 → 90 % | 97 → 95 % | 67 → 82 % |
+| Strong | 100 → 100 % | 95 → 97 % | 98 → 100 % | 80 → 88 % |
+| Clumsy | 43 → 51 % | 29 → 35 % | 55 → 53 % | 17 → 48 % |
 
 ## The moment (the first time anyone reaches 1000 m)
 `gift_scene` in `gba/src/games/climb_gift.cpp`. About 15 seconds plus reading time. You can't fall, and Start does nothing until it's over.
@@ -40,6 +52,7 @@ The ornaments stay at 200 / 400 / 600 m. The Stars' backdrop, planks and comet b
 - The first time you fall off the bottom, it dives under you, carries you up ("Gotcha!") and sets you down. You stand still for about 0.7 s, then bounce on.
 - **Where:** a still, whole shelf in the lower half of the screen, with another still one close above it, and no big reindeer on it. If there's none, the golden ledge (48 px wide, it never moves) appears 26 px under a platform that's easy to reach. In the North Star it's always the ledge, because the stars bob.
 - Then it pants, waves and flies home. The next fall ends the climb. It's back for the next climb.
+- If you miss the very first jump off that platform while the baby is still there getting its breath back, it has you again, one time, so a catch is never followed by a fall straight away.
 - Being carried never adds to your height.
 - The how-to pages say nothing until you have it. Afterwards the first page's line is "Fall once, and the baby catches you!".
 
