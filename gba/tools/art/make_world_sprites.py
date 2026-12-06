@@ -2,8 +2,8 @@
 
   world_prints.bmp    snow footprints (8x8, 4 frames)
                         0 tall fresh, 1 wide fresh, 2 tall faded, 3 wide faded
-  world_horse.bmp     the horse in the paddock (32x32, 3 frames)
-                        0 head up, 1 eating, 2 chewing
+  world_horse.bmp     the pony by the Wang house (32x32, 5 frames)
+                        0 head up, 1 eating, 2 chewing, 3-4 walking (ridden; decision 0051)
   world_reindeer.bmp  the reindeer outside the Roost (32x32, 3 frames)
                         0 looking, 1 eating snow, 2 ear flick
   world_fx.bmp        small effects (16x16, 63 frames)
@@ -152,52 +152,111 @@ def prints():
                             f.set(x, y, None)
         frames += [tall, wide]
     # order: tall fresh, wide fresh, tall faded, wide faded
+    # 4-5 (decision 0052): a hoofprint (the pony's), fresh and faded: a little horseshoe seen from above, its toe to
+    # the right and open at the back (the pony walks right; world_map.cpp mirrors it when it walks left)
+    for fresh in (True, False):
+        hoof = Canvas(8, 8)
+        hoof.ascii(2, 2, [
+            "ddd.",
+            "...d",
+            "...d",
+            "ddd.",
+        ], {"d": SNOW_D})
+        if not fresh:
+            for y in range(8):
+                for x in range(8):
+                    if (x + y) % 2:
+                        hoof.set(x, y, None)
+        frames.append(hoof)
     save("world_prints", sheet(frames), 8)
 
 
 # ----------------------------------------------------------------------------- the horse
+# The pony's head and neck (living town 3, decision 0051: redrawn, the old blocky head looked bad from the side):
+# a proper side view, an arched neck with the mane down its back edge, an ear, a forelock, a long face tapering to a
+# pale muzzle with a nostril. Each piece is drawn from (17, y0); "." is transparent, add_outline() outlines it all.
+PONY_HEADS = {
+    "up": (0, [
+        "......d.......",
+        ".....dd.......",
+        "....mmBB......",
+        "...mmBBBB.....",
+        "...mBBBeBB....",
+        "..mmBBBBBBB...",
+        "..mBBBBBBBBl..",
+        ".mmBBBBBBBlll.",
+        ".mBBBBB.BBllld",
+        "mmBBBBB...lll.",
+        "mBBBBB........",
+        "mBBBBB........",
+        "BBBBBB........",
+        "BBBBB.........",
+    ]),
+    "down": (10, [
+        "mm............",
+        "mBBB..........",
+        "mBBBBB........",
+        ".mBBBBB.......",
+        "..mBBBBBB.....",
+        "...mBBBBBB....",
+        "....mBBBBBd...",
+        ".....dBeBBBB..",
+        "......BBBBBBl.",
+        ".......BBBlll.",
+        "........llld..",
+        "................",
+    ]),
+    "half": (5, [
+        "....dd........",
+        "...mmBB.......",
+        "..mmBBBBB.....",
+        "..mBBBBeBB....",
+        ".mmBBBBBBBB...",
+        ".mBBBBBBBBBl..",
+        "mmBBBBB.BBlll.",
+        "mBBBBBB...lld.",
+        "mBBBBB........",
+        "BBBBBB........",
+        "BBBBB.........",
+    ]),
+}
+
+
 def horse(frame):
+    """0 head up, 1 eating (head down, grass), 2 chewing (head half down), 3-4 walking with the head up (the legs
+    swing; the ridden pony, decision 0051)."""
     c = Canvas(32, 32)
     # tail
-    line(c, 4, 12, 2, 20, 2, MANE)
-    line(c, 3, 14, 3, 22, 2, MANE)
-    # back legs and front legs (behind the body slightly darker)
-    for x, col in ((7, BODY_D), (10, BODY), (18, BODY_D), (21, BODY)):
-        c.rect(x, 20, 3, 9, col)
-        c.rect(x, 28, 3, 2, BLACK)
+    line(c, 5, 12, 3, 20, 2, MANE)
+    line(c, 4, 14, 3, 23, 2, MANE)
+    # legs (the far ones darker); walking frames swing them
+    legs = {3: ((6, 4), (10, -3), (18, -4), (21, 3)), 4: ((7, -3), (9, 4), (19, 3), (20, -4))}.get(
+        frame, ((7, 0), (10, 0), (18, 0), (21, 0)))
+    for i, (x, lean) in enumerate(legs):
+        col = BODY_D if i % 2 == 0 else BODY
+        for y in range(20, 28):
+            dx = (lean * (y - 20)) // 8
+            c.rect(x + dx, y, 3, 1, col)
+        dx = lean
+        c.rect(x + dx, 28, 3, 2, BLACK)
     # body
     c.ellipse(14, 17, 10, 6.5, BODY)
-    c.ellipse(14, 19, 8, 3.5, BODY_L)
+    c.ellipse(14, 20, 7, 2.2, BODY_L)
     c.hline(8, 20, 22, BODY_D)
-    # saddle blanket
-    c.rect(11, 12, 6, 4, RED)
-    c.hline(11, 16, 15, RED_D)
-    # neck + head
-    if frame == 0:            # head up
-        line(c, 21, 14, 25, 8, 5, BODY)
-        line(c, 20, 12, 24, 6, 2, MANE)
-        c.rect(24, 4, 6, 5, BODY)
-        c.rect(28, 7, 3, 4, BODY_L)
-        c.rect(24, 2, 2, 3, BODY_D)
-        c.set(27, 5, BLACK)
-        c.rect(26, 4, 2, 1, WHITE)
-    elif frame == 1:          # head down, eating
-        line(c, 21, 14, 25, 20, 5, BODY)
-        line(c, 20, 13, 23, 19, 2, MANE)
-        c.rect(23, 20, 6, 5, BODY)
-        c.rect(27, 23, 3, 4, BODY_L)
-        c.rect(23, 19, 2, 2, BODY_D)
-        c.set(26, 22, BLACK)
-        for gx in (26, 28, 30):
+    # saddle blanket with a gold edge
+    c.rect(10, 11, 7, 5, RED)
+    c.hline(10, 16, 15, GOLD)
+    c.rect(11, 10, 4, 1, MANE)
+    # neck and head
+    key = {0: "up", 1: "down", 2: "half"}.get(frame, "up")
+    y0, rows = PONY_HEADS[key]
+    legend = {"B": BODY, "d": BODY_D, "l": BODY_L, "m": MANE, "e": BLACK}
+    c.ascii(17, y0, [r[:15] for r in rows], legend)
+    if frame == 1:
+        for gx in (27, 29, 31):
             c.rect(gx, 27, 1, 3, GRASS)
-    else:                     # head half down, chewing
-        line(c, 21, 14, 25, 15, 5, BODY)
-        line(c, 20, 12, 24, 13, 2, MANE)
-        c.rect(24, 13, 6, 5, BODY)
-        c.rect(28, 16, 3, 4, BODY_L)
-        c.rect(24, 11, 2, 3, BODY_D)
-        c.set(27, 15, BLACK)
-        c.rect(28, 20, 1, 3, GRASS)
+    elif frame == 2:
+        c.rect(28, 17, 1, 3, GRASS)
     add_outline(c)
     return c
 
@@ -336,6 +395,29 @@ PILE_SIZES = ((9, 5), (8, 5), (9, 5), (8, 5), (8, 5), (8, 4), (7, 4), (8, 4), (7
 def pile_present(i):
     w, h = PILE_SIZES[i]
     return new_present((w, h) + PRESENTS[i][2:], False, small=True)
+
+
+def carrot():
+    """world_fx 63 (decision 0052): a carrot for the pony, lying slanted, with its green top."""
+    c = Canvas(16, 16)
+    c.ascii(0, 0, [
+        "................",
+        "................",
+        "..........g.g...",
+        "...........gg...",
+        ".........gggg...",
+        "........yYg.....",
+        ".......yYYY.....",
+        "......yYYY......",
+        ".....yYYY.......",
+        "....yYYY........",
+        "...YYYY.........",
+        "...YYY..........",
+        "...YY...........",
+        "................",
+    ], {"g": GREEN, "y": GOLD, "Y": GOLD_D})
+    add_outline(c)
+    return c
 
 
 def living_town_2():
@@ -774,7 +856,8 @@ def fx():
     frames += [bait]                                        # 36: the King bait
     frames += [pile_present(i) for i in range(len(PRESENTS))]   # 37-46: the pile under the tree (smaller)
     frames += living_town_2()                                   # 47-62: living town 2 (decision 0048)
-    assert len(frames) == 63
+    frames.append(carrot())                                     # 63: a carrot for the pony (decision 0052)
+    assert len(frames) == 64
     save("world_fx", sheet(frames), 16)
 
 
@@ -1104,7 +1187,7 @@ def cats():
 def main():
     os.makedirs(OUT, exist_ok=True)
     prints()
-    save("world_horse", sheet([horse(i) for i in range(3)]), 32)
+    save("world_horse", sheet([horse(i) for i in range(5)]), 32)
     save("world_reindeer", sheet([reindeer(i) for i in range(3)]), 32)
     fx()
     save("world_trophy", trophy(), 16)

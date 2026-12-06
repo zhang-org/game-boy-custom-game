@@ -114,11 +114,8 @@ def build_layout():
     g[7][25] = "3"
     fill(8, 13, 10, 15, "B")       # Stable (door x=9), at the front right of the Wang family's house
     g[16][9] = "6"
-    px0, py0, px1, py1 = PADDOCK   # paddock fence, right of the Wang house and behind the Stable, open on the
-    fill(px0, py0, px1, py1, "#")  #   right (you walk up to the horse, a sprite, see world_map.cpp)
-    fill(px0 + 1, py0 + 1, px1 - 1, py1 - 1, "H")
-    for y in range(py0 + 1, py1):
-        g[y][px1] = "."
+    # (no paddock any more, decision 0051: the pony is ridden on open snow along RIDE_LANE; world_map.cpp blocks the
+    # cells it stands on as it goes)
     fill(*REC_HALL, "B")           # Rec Hall, the Ping Pong hall (3 cells wide, 5 deep: door x=21, in its middle)
     g[REC_HALL[3] + 1][21] = "2"
     for y in range(N):             # Frozen Pond
@@ -143,7 +140,7 @@ def build_layout():
         fill(x, y, x + w - 1, y + h - 1, "B")
     fill(24, 23, 28, 25, "B")      # the Snow Fort (gate in the middle cell, x=26)
     g[26][26] = "7"
-    for x, y in LAMPS + BENCHES + SNOWMEN:
+    for x, y in LAMPS + BENCHES + SNOWMEN + (SADDLE_RACK, PONY_HAY, CARROT_BUCKET):
         g[y][x] = "B"
     for x, y in ROCKS:
         g[y][x] = "o"
@@ -152,8 +149,7 @@ def build_layout():
 
     # People and start.
     for x, y, _fav in NPC_SPOTS:
-        if g[y][x] != "H":         # (Alyssa's spot on the pony stays a paddock cell: nobody may walk in there)
-            g[y][x] = "N"
+        g[y][x] = "N"
     for x, y in GUIDE_SPOTS:
         g[y][x] = "N"
     g[18][15] = "P"
@@ -201,10 +197,15 @@ FAMILY_DOORS = ((12, 24, "Chen"), (18, 24, "Zhang"), (26, 14, "Peng"), (27, 14, 
 # deep (rows 10-14; it was 3) instead: a long hall with its gable end and door facing the plaza, the door in the
 # middle (21, 15) between two windows. The 2-cell walkway (23-24) to the Peng house stays.
 REC_HALL = (20, 10, 22, 14)
-# The pony's paddock (x0, y0, x1, y1 of its fence), open on the right side. Living town 2 (decision 0048): 2 cells
-# wider (it was 8-11), so whoever stands at Alyssa's spot can ride the pony up and down it and hop the mini rail; the
-# lamp that stood at (13, 9) made room.
-PADDOCK = (8, 9, 13, 12)
+# The pony's riding lane (x0, x1 cells, row y): whoever stands at Alyssa's spot rides it back and forth between the two
+# ends, on open snow behind the Stable. Living town 3 (decision 0051): the paddock's fence is gone (it, and Ella beside
+# it, cut off the way across), and so is the mini rail. world_map.cpp blocks only the cells the pony stands on, and the
+# pony waits for you like Cheng does.
+RIDE_LANE = (9, 12, 11)
+# Alyssa's riding things (decision 0052), in a row on the snow between the north road and the lane: the saddle rack
+# by the Wang house's corner, two bales of hay, the carrot bucket. Blocked cells; press A facing one. (Not right above
+# Ella: her head covered it. Not below the lane: the Stable's roof covers the bottom half of the cells there.)
+SADDLE_RACK, PONY_HAY, CARROT_BUCKET = (8, 9), (9, 9), (10, 9)
 # Billy's igloo by the pond (x, y, width, height in cells; blocked, drawn on the ground), his fish cooler, and the
 # pond's one fishing hole (stage 4: there was a second one). Map polish 5 (decision 0031): he stood right beside the
 # Ice Fishing doormat (7,21), so trying to talk to him often put you in the game. Now he stands at IGLOO_FISHER_SPOT
@@ -246,7 +247,7 @@ FOREST_GAPS = ((30, 20), (30, 21))      # a little clearing in the eastern fores
 FOREST_CLEARED = ((30, 15),)
 # Lamps stand in pairs (stage 4: they looked randomly placed), never on a path or beside a 1-cell one (check_paths()):
 # the plaza's north entrance, and either side of the Qiu house's, the Rec Hall's and the Stable's doors.
-LAMPS = ((17, 9), (16, 6), (18, 6), (20, 15), (22, 15), (8, 16), (10, 16))
+LAMPS = ((13, 9), (17, 9), (16, 6), (18, 6), (20, 15), (22, 15), (8, 16), (10, 16))
 BENCHES = ((11, 20), (19, 20))         # (by the plaza, either side of the south road, clear of the Chen and Zhang roofs)
 # Snowmen decorate a yard: the Roost's, the Wang house's, the Zhang house's (beside the front door, clear of the
 # garage door), and the snow at the foot of the Big Hill, just past the end of the northern lane (living town: it stood
@@ -273,13 +274,14 @@ PRESENT_PILES = ((13, 6), (20, 6))
 # tip: when the player is the person who stands there, the nearest other person (their housemate) steps in, so
 # those lines are always spoken (world_map.cpp assign_people()). The lines are npc_lines in world_map.cpp, in the
 # same order.
-# Living town 2 (decision 0048): Aiden stands beside his snowman (the Wang house's, SNOWMEN[1]) and builds it with
-# you; Ella stands at the paddock's open side and brushes the pony; Alyssa's spot is inside the paddock (it stays an
-# 'H' cell, not 'N'): she rides the pony. Whoever stands at a spot does its thing (a stand-in too).
+# Living town 2 (decision 0048): Aiden kneels beside his snowman (the Wang house's, SNOWMEN[1]) and builds it with you;
+# Ella stands at the riding lane's east end and brushes the pony when it stops there; Alyssa's spot is on the lane: she
+# rides the pony. Whoever stands at a spot does its thing (a stand-in too). Living town 3 (decision 0051): Lillian stands
+# in front of the Chen garage, out of the doorway (you can read the door now).
 # The SELECT tip moved from Lillian (who now sends you to her cats) to Cherry (music while she knits), so Cherry's spot
 # comes first now.
-NPC_SPOTS = ((15, 6, "Cherry"), (29, 16, "Cheng"), (12, 25, "Lillian"), (28, 15, "Bo"), (7, 16, "Aiden"),
-             (13, 11, "Ella"), (11, 10, "Alyssa"), IGLOO_FISHER_SPOT + ("Billy",))
+NPC_SPOTS = ((15, 6, "Cherry"), (29, 16, "Cheng"), (10, 25, "Lillian"), (28, 15, "Bo"), (7, 16, "Aiden"),
+             (8, 11, "Ella"), (10, 11, "Alyssa"), IGLOO_FISHER_SPOT + ("Billy",))
 # Adam (left) and Charly (right) stand at the tree's bottom corners, facing south: in front of the tree, out of the
 # walkway round the plaza.
 GUIDE_SPOTS = ((13, 16), (17, 16))
@@ -314,7 +316,7 @@ TREE_PRESENT_SLOTS = ((228, 260), (239, 260), (250, 260), (260, 260), (268, 260)
                       (231, 264), (241, 264), (250, 264), (259, 264), (267, 264))
 # The dev ROM's camera tour (SCENARIO=looks): where the player stands for each screenshot ("SHOT look_<name>"), so
 # the camera shows every house, the tree and the guides, the igloo and every path. Walkable, nobody's spot.
-LOOK_SPOTS = (("roost", 7, 8), ("star_tower", 10, 8), ("north_lane", 15, 8), ("wang", 5, 13), ("paddock", 13, 10), ("aiden_snowman", 7, 15),
+LOOK_SPOTS = (("roost", 7, 8), ("star_tower", 10, 8), ("north_lane", 15, 8), ("wang", 5, 13), ("pony", 13, 10), ("aiden_snowman", 7, 15),
               ("west_road", 6, 18), ("igloo", 6, 19),
               ("pond", 9, 23), ("tree_guides", 11, 14), ("chen", 14, 24), ("zhang", 23, 24), ("south_lane", 19, 26),
               ("fort", 27, 27), ("rec_hall", 21, 16), ("peng", 24, 15), ("east_road", 24, 18), ("big_hill", 26, 9))
@@ -337,7 +339,7 @@ def doormats(g):
 CHIMNEYS = []
 # The horse (a sprite, world_map.cpp): the centre of the paddock's 'H' cells, in map pixels, a little higher than
 # their bottom so you stand in front of it.
-HORSE = ((PADDOCK[0] + 2) * CELL, (PADDOCK[1] + 2) * CELL - 6)
+HORSE = ((RIDE_LANE[0] + 1) * CELL, (RIDE_LANE[2] + 1) * CELL - 16)     # (its west end; hooves on the lane's row)
 
 # Everything that can stand in front of or behind a person goes on the "top" layer (see paint()).
 # These are its bounding boxes in map pixels: (x0, x1, top, base). "base" is the line on the ground:
@@ -923,6 +925,50 @@ def hay_bale(c, x, y, w, h):
         c.vline(xx, y + 1, y + h - 2, BROWN)
 
 
+def paint_riding_props(c):
+    """Alyssa's riding things by the pony's lane (decision 0052): a saddle rack with a spare saddle and a bridle, two
+    bales of hay, and a wooden bucket of carrots, each standing on its cell's bottom edge."""
+    # The saddle rack: a wooden beam on two legs, a red saddle (gold edge, like the pony's) over it, a bridle hanging
+    # from the beam's end.
+    px, py = SADDLE_RACK[0] * CELL, SADDLE_RACK[1] * CELL + 3
+    c.ascii(px, py, [
+        "................",
+        "....oooooooo....",
+        "...oRRRRRRRRo...",
+        "..oRRRRRRRRRRo..",
+        "ooooRRRRRRRRoooo",
+        "oWWoRRRRRRRRoWbo",
+        "oDDoGGGGGGGGoDbo",
+        "o.ooRRRRRRRRo.bo",
+        "...oRGGGGGGRob.o",
+        "...ooooooooob.o.",
+        "..oWo.....oWobo.",
+        "..oWo.....oWoo..",
+        "..ooo.....ooo...",
+    ], {"o": OUTL, "R": RED, "G": GOLD, "W": WOOD, "D": WOOD_D, "b": BROWN})
+    # The hay: a big bale with a small one on top.
+    px, py = PONY_HAY[0] * CELL, PONY_HAY[1] * CELL
+    hay_bale(c, px + 1, py + 7, 14, 8)
+    hay_bale(c, px + 3, py + 2, 10, 6)
+    c.set(px + 14, py + 15, HAY_D)                    # a few loose stalks in the snow
+    c.set(px + 0, py + 15, HAY)
+    # The carrot bucket: a wooden tub with two hoops, carrots and their green tops sticking out.
+    px, py = CARROT_BUCKET[0] * CELL + 1, CARROT_BUCKET[1] * CELL + 5
+    c.ascii(px, py, [
+        "....g..g.g......",
+        "...gg.gg.gg.....",
+        "....c.cg.c......",
+        "...ocCcCcCco....",
+        "..oWWWWWWWWWo...",
+        "..oDDDDDDDDDo...",
+        "..oWWWWWWWWWo...",
+        "...oWWWWWWWo....",
+        "...oDDDDDDDo....",
+        "...oWWWWWWWo....",
+        "....ooooooo.....",
+    ], {"o": OUTL, "W": WOOD, "D": WOOD_D, "c": CARROT, "C": rgb("#c86018"), "g": GREEN})
+
+
 def paint_roost(base):
     """The Reindeer Roost (Jingle Flap). Town map round 8 (decision 0047): no cabin any more, just the reindeer's yard
     (REINDEER_YARD): a little open hay shelter on the left (two posts, a snowy roof, plank back wall, two bales), then
@@ -1464,17 +1510,6 @@ def paint_stable(c):
     paint_house(c, 8, 13, RED_D, OUTL, wall=RED, wall_d=RED_D, w=3, h=3, door=False, extra=extra, windows=False, chimney=False)
 
 
-def paint_paddock_ground(c):
-    """Trampled hay under the horse (the horse itself is a sprite). The pattern repeats every 8 px, so the paddock
-    is the same 8x8 tile over and over (VRAM)."""
-    hay = ("h......s", "...h....", ".s....h.", "....h...", "h.......", "..s..h..", "......s.", ".h......")
-    for y in range((PADDOCK[1] + 1) * CELL, PADDOCK[3] * CELL):
-        for x in range((PADDOCK[0] + 1) * CELL, PADDOCK[2] * CELL):
-            ch = hay[y % 8][x % 8]
-            if ch != ".":
-                c.set(x, y, rgb("#d8c080") if ch == "h" else SNOW_D)
-
-
 HILL = (22 * CELL, 2 * CELL - 4, 29 * CELL - 1, 7 * CELL - 1)    # the Big Hill's box in map pixels
 
 
@@ -1756,7 +1791,6 @@ def paint(g):
                 paint_doorstep(c, x, y)
     # 2. low things on the ground layer
     paint_hill(c)
-    paint_paddock_ground(c)
     for y in range(N):
         for x in range(N):
             ch = g[y][x]
@@ -1769,6 +1803,7 @@ def paint(g):
     paint_igloo(c)
     for x, y in BENCHES:
         paint_bench(c, x, y)
+    paint_riding_props(c)
     for x, y in PRESENT_PILES:
         paint_presents(c, x, y)
     # 3. tall things on the top layer: the woods along the top first (the houses stand in front of them)
@@ -2147,6 +2182,10 @@ def write_layout_header(g, depth, presents_behind, spots):
         "    struct world_rect { int x0, y0, x1, y1; };",
         f"    constexpr world_rect world_reindeer_yard = {{ {REINDEER_YARD[0]}, {REINDEER_YARD[1]}, {REINDEER_YARD[2]}, {REINDEER_YARD[3]} }};",
         f"    constexpr world_cell world_hay_cells[{len(HAY_CELLS)}] = {{ {cells(HAY_CELLS)} }};",
+        "    // Alyssa's riding things by the pony's lane (decision 0052; blocked cells): press A facing one.",
+        f"    constexpr world_cell world_saddle_rack = {{ {SADDLE_RACK[0]}, {SADDLE_RACK[1]} }};",
+        f"    constexpr world_cell world_pony_hay = {{ {PONY_HAY[0]}, {PONY_HAY[1]} }};",
+        f"    constexpr world_cell world_carrot_bucket = {{ {CARROT_BUCKET[0]}, {CARROT_BUCKET[1]} }};",
         f"    constexpr world_point world_reindeer[2] = {{ {cells(REINDEER)} }};",
         "    // The family houses' front doors (decision 0047): face one (or the house's wall right beside it) from below and",
         "    // press A: \"The <family> family's house.\". The cell the door is drawn on, and the family name (decision 0011).",
@@ -2154,13 +2193,11 @@ def write_layout_header(g, depth, presents_behind, spots):
         f"    constexpr int world_family_door_count = {len(FAMILY_DOORS)};",
         "    constexpr world_family_door world_family_doors[world_family_door_count] = { " +
         ", ".join(f"{{ {x}, {y}, {chr(34) + f + chr(34)} }}" for x, y, f in FAMILY_DOORS) + " };",
-        "    // The horse in the paddock (a sprite): its centre, a little higher than the bottom of its 'H' cells.",
+        "    // The pony (a sprite, 32 px wide: it stands on 2 or 3 cells of the lane's row): its centre at the lane's west",
+        "    // end and east end (decision 0051: ridden back and forth on open snow, no paddock).",
         f"    constexpr world_point world_horse = {{ {HORSE[0]}, {HORSE[1]} }};",
-        "    // The paddock's fence (x0, y0, x1, y1 cells, open on the right; decision 0048: the pony is ridden up and down",
-        "    // inside it, between world_horse and world_horse_far, over the mini rail at world_paddock_rail).",
-        f"    constexpr world_rect world_paddock = {{ {PADDOCK[0]}, {PADDOCK[1]}, {PADDOCK[2]}, {PADDOCK[3]} }};",
-        f"    constexpr world_point world_horse_far = {{ {(PADDOCK[2] - 1) * CELL}, {HORSE[1]} }};",
-        f"    constexpr world_point world_paddock_rail = {{ {(HORSE[0] + (PADDOCK[2] - 1) * CELL) // 2}, {HORSE[1] + 8} }};",
+        f"    constexpr world_point world_horse_far = {{ {RIDE_LANE[1] * CELL}, {HORSE[1]} }};",
+        f"    constexpr int world_ride_lane_y = {RIDE_LANE[2]};",
         "",
         "    // Hidden presents (world_fx 16 + i, each its own colour and size): walkable cells off the paths (one is on the ice).",
         f"    constexpr int world_present_count = {len(PRESENT_SPOTS)};",
