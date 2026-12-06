@@ -25,8 +25,8 @@
 //
 // Round 7 (decision 0041): the clouds and above are a bit fairer; the reindeer lets you go high on the screen over
 // a band of easy shelves; after the stars come the Aurora (a gentle side wind), the Moon (a floaty bounce, same
-// height) and the North Star (star platforms that bob); and the family watch from the side panels' windows and
-// wave and cheer (decoration only: behind the frame, outside the playfield, no effect on the game).
+// height) and the North Star (star platforms that bob). (Round 7's family at the side panels' windows was taken
+// out again in round 8, decision 0046: too distracting.)
 //
 // Test switches: CLIMB_AUTOPILOT=1..3 (weak / average / strong bot, plays run after run, logs each height; use it
 // with SB_TEST_GAME=3), CLIMB_TEST_START=<metres> (start that high). Dev ROM: R during a climb calls a reindeer.
@@ -65,12 +65,9 @@
 #include "bn_sprite_items_climb_spring.h"
 #include "bn_sprite_items_climb_wind.h"
 #include "bn_sprite_items_world_ornaments.h"
-#include "bn_sprite_palette_ptr.h"
-#include "bn_sprite_palettes.h"
 
 #include "sb_audio.h"
 #include "sb_characters.h"
-#include "sb_characters_mini.h"
 #include "sb_controls.h"
 #include "sb_core.h"
 #include "sb_devlog.h"
@@ -349,77 +346,6 @@ namespace
     constexpr int ORNAMENT_POPUP_FRAMES = 110;
     constexpr const char* ORNAMENT_POPUPS[3] = { "{ BRONZE! {", "{ SILVER! {", "{ GOLD! {" };
 
-    // ------------------------------------------------------------------------------------------ the family
-    // Round 7 (decision 0041): the family watch from a window at the bottom of each side panel (make_climb.py
-    // draws the windows see-through, with a snowy sill). Each one is a 16x16 mini behind the frame, so the sill
-    // hides their legs and the window frames them; their colours are dimmed a little. Pure decoration: outside the
-    // playfield, no collision, nothing to do with the climb. One at a time looks out of a window and waves; every
-    // other one is the player's brother or sister; at an ornament height both windows fill and cheer.
-    constexpr int WINDOW_X[2] = { -99, 98 };    // the windows' middles (the panels' middles)
-    constexpr int WINDOW_SILL_Y = 70;           // the sill's top row (make_climb.py WINDOW_SILL, row 150)
-    constexpr int WATCH_UP_Y = WINDOW_SILL_Y - 6;   // a mini's middle when looking out (head and shoulders show)
-    constexpr int WATCH_DOWN = 16;              // ... and how far lower it starts (hidden behind the sill)
-    constexpr int WATCH_SLIDE = 12;             // frames to pop up (and down)
-    constexpr int WATCH_LEN_MIN = 170, WATCH_LEN_MAX = 260;     // a visit (frames)
-    constexpr int WATCH_WAIT_MIN = 200, WATCH_WAIT_MAX = 420;   // between visits at one window
-    constexpr bn::color WATCH_FADE_COLOR(6, 8, 14);
-    constexpr fixed WATCH_FADE = 0.2;           // a little dimmed, like seen through glass
-
-    // The player's brothers and sisters (the same as Sled Dash's pushers, decision 0034): Adam and Charly, Billy and
-    // Lillian (the Chen house), Cheng and Bo (the Peng house), the three Wangs. Cherry has no siblings: Charly.
-    int climb_siblings(int player, int (&out)[2])
-    {
-        using namespace sb::chr;
-        out[1] = -1;
-
-        switch(player)
-        {
-        case ADAM:
-            out[0] = CHARLY;
-            return 1;
-        case CHARLY:
-            out[0] = ADAM;
-            return 1;
-        case BILLY:
-            out[0] = LILLIAN;
-            return 1;
-        case LILLIAN:
-            out[0] = BILLY;
-            return 1;
-        case BO:
-            out[0] = CHENG;
-            return 1;
-        case CHENG:
-            out[0] = BO;
-            return 1;
-        case ELLA:
-            out[0] = AIDEN;
-            out[1] = ALYSSA;
-            return 2;
-        case AIDEN:
-            out[0] = ELLA;
-            out[1] = ALYSSA;
-            return 2;
-        case ALYSSA:
-            out[0] = ELLA;
-            out[1] = AIDEN;
-            return 2;
-        default:        // Cherry
-            out[0] = CHARLY;
-            return 1;
-        }
-    }
-
-    struct watcher
-    {
-        bn::optional<bn::sprite_ptr> sprite;
-        int who = -1;
-        int t = 0;              // frames into the visit
-        int len = 0;            // how long it lasts
-        int wait = 0;           // frames until the next one, while nobody is there
-        bool cheer = false;     // an ornament: jumping with both arms up
-    };
-
     // What the player (or the bot) presses this frame. (A only starts the climb from "Get ready".)
     struct input
     {
@@ -450,14 +376,6 @@ namespace
             _player_wrap.set_visible(false);
             _feel = FEELS[sb::variant(sb::variant_id::CLIMB_FEEL)];
             reset();
-        }
-
-        ~climb_game()
-        {
-            for(watcher& w : _watch)
-            {
-                end_visit(w, 0);    // (puts their palettes' colours back)
-            }
         }
 
         // A new climb: back on the workshop floor.
@@ -532,7 +450,6 @@ namespace
 #endif
 
             fill_level();
-            reset_family();
             render();
             update_hud(true);
         }
@@ -607,7 +524,6 @@ namespace
             step_zone();
             step_popups();
             step_wind_streaks();
-            step_family();
             render();
             update_hud(false);
             return true;
@@ -714,14 +630,6 @@ namespace
                 s.set_visible(visible);
             }
 
-            for(watcher& w : _watch)
-            {
-                if(w.sprite)
-                {
-                    w.sprite->set_visible(visible);
-                }
-            }
-
             _scene_visible = visible;
 
             if(visible)
@@ -779,12 +687,7 @@ namespace
         bn::vector<bn::sprite_ptr, WIND_STREAKS> _wind;    // the Aurora's drifting snow
         fixed _wind_x[WIND_STREAKS], _wind_y[WIND_STREAKS];
         bool _wind_shown = false;
-        watcher _watch[2];          // the family at the windows (left, right)
-        uint32_t _deco = 0x2545f491;    // the family's own random numbers (the level's stay as they were)
-        int _visits = 0;
-        bool _family_shot = false;
-        int _family_shot_t = 0;
-        bool _scene_visible = true;
+        bool _scene_visible = true;     // set_scene_visible() (the wind's snow is made later, hidden if off)
 
         int _origin = 0;            // the heights below are relative to this (REBASE_AT steps)
         fixed _x, _y, _vx, _vy;     // the player's feet
@@ -1182,7 +1085,6 @@ namespace
                 _popup_t = ORNAMENT_POPUP_FRAMES;
                 sb::sfx(bn::sound_items::sfx_record);
                 SB_EV("climb ornament ", tier, " at ", metres(), " m");
-                family_cheer();
             }
 
             int zone = zone_of(metres_at(_cam));
@@ -1592,211 +1494,6 @@ namespace
             _wind_shown = bn::abs(w) >= fixed(0.06);
         }
 
-        // -------------------------------------------------------------------------- the family at the windows
-        int deco_rand(int lo, int hi)
-        {
-            _deco ^= _deco << 13;
-            _deco ^= _deco >> 17;
-            _deco ^= _deco << 5;
-            return lo + int(_deco % uint32_t(hi - lo + 1));
-        }
-
-        // Who looks out next: every other time one of the player's brothers or sisters, else anyone but the
-        // player, never the one already at the other window.
-        int pick_watcher(int other)
-        {
-            int player = sb::player_character();
-            int sib[2];
-            int sibs = climb_siblings(player, sib);
-            bool sibling = _visits % 2 == 0;
-            ++_visits;
-
-            if(sibling)
-            {
-                int first = deco_rand(0, sibs - 1);
-
-                for(int i = 0; i < sibs; ++i)
-                {
-                    int who = sib[(first + i) % sibs];
-
-                    if(who != other && who != player)
-                    {
-                        return who;
-                    }
-                }
-            }
-
-            for(int tries = 0; tries < 20; ++tries)
-            {
-                int who = deco_rand(0, sb::character_count - 1);
-
-                if(who != player && who != other && who != sib[0] && who != sib[1])
-                {
-                    return who;
-                }
-            }
-
-            for(int who = 0; who < sb::character_count; ++who)
-            {
-                if(who != player && who != other)
-                {
-                    return who;
-                }
-            }
-
-            return -1;
-        }
-
-        void end_visit(watcher& w, int wait)
-        {
-            if(w.sprite)
-            {
-                bn::sprite_palette_ptr palette = w.sprite->palette();
-                palette.set_fade_intensity(0);
-                w.sprite.reset();
-            }
-
-            w.who = -1;
-            w.cheer = false;
-            w.wait = wait;
-        }
-
-        void start_visit(int side, int who, int len, bool cheer)
-        {
-            watcher& w = _watch[side];
-
-            if(who < 0)
-            {
-                return;
-            }
-
-            if(w.who != who)
-            {
-                end_visit(w, 0);
-                bn::sprite_ptr s = sb::character_mini_sprite(who).create_sprite(WINDOW_X[side],
-                                                                                WATCH_UP_Y + WATCH_DOWN, sb::MINI_DOWN);
-                s.set_bg_priority(SPRITE_PRIORITY);     // behind the frame (priority 1): the sill hides the legs
-                s.set_z_order(Z_PLATFORM);
-                s.set_visible(_scene_visible);
-                bn::sprite_palette_ptr palette = s.palette();
-                palette.set_fade(WATCH_FADE_COLOR, WATCH_FADE);
-                w.sprite = bn::move(s);
-                w.who = who;
-                w.t = 0;
-            }
-            else
-            {
-                w.t = bn::min(w.t, WATCH_SLIDE);    // already there: stay up
-            }
-
-            w.len = len;
-            w.cheer = cheer;
-            SB_EV("climb family ", sb::character_name(who), cheer ? " cheers " : " waves ", side == 0 ? "left" : "right");
-        }
-
-        // A new climb: one of the player's brothers or sisters is at the left window to see you off.
-        void reset_family()
-        {
-            for(watcher& w : _watch)
-            {
-                end_visit(w, 0);
-            }
-
-            _visits = 0;
-            _family_shot = false;
-            start_visit(0, pick_watcher(-1), 300, false);
-            _watch[1].wait = deco_rand(WATCH_WAIT_MIN, WATCH_WAIT_MAX);
-        }
-
-        // An ornament height: both windows fill and cheer.
-        void family_cheer()
-        {
-            int len = ORNAMENT_POPUP_FRAMES + 40;
-            int left = _watch[0].who >= 0 ? _watch[0].who : pick_watcher(_watch[1].who);
-            start_visit(0, left, len, true);
-            int right = _watch[1].who >= 0 ? _watch[1].who : pick_watcher(_watch[0].who);
-            start_visit(1, right, len, true);
-            SB_EV("climb family cheer sprite_palettes ", (bn::sprite_palettes::used_colors_count() + 15) / 16, "/16");
-            SB_SHOT("climb_family_cheer");
-        }
-
-        void step_family()
-        {
-            if(_phase == phase::FALLEN)
-            {
-                return;
-            }
-
-            for(int side = 0; side < 2; ++side)
-            {
-                watcher& w = _watch[side];
-
-                if(w.who >= 0)
-                {
-                    if(++w.t >= w.len)
-                    {
-                        end_visit(w, deco_rand(WATCH_WAIT_MIN, WATCH_WAIT_MAX));
-                    }
-                }
-                else if(_phase == phase::PLAY && --w.wait <= 0)
-                {
-                    // One window at a time, apart from the cheers.
-                    if(_watch[1 - side].who >= 0)
-                    {
-                        w.wait = 60;
-                    }
-                    else
-                    {
-                        start_visit(side, pick_watcher(_watch[1 - side].who),
-                                    deco_rand(WATCH_LEN_MIN, WATCH_LEN_MAX), false);
-
-                        if(! _family_shot && _watch[side].t == 0)
-                        {
-                            _family_shot = true;
-                            _family_shot_t = 40;
-                        }
-                    }
-                }
-            }
-
-            if(_family_shot_t > 0 && --_family_shot_t == 0)
-            {
-                SB_SHOT("climb_family");
-            }
-        }
-
-        void render_family()
-        {
-            for(watcher& w : _watch)
-            {
-                if(! w.sprite)
-                {
-                    continue;
-                }
-
-                // Pop up from behind the sill, look out (waving, or jumping and cheering), and duck back down.
-                int up = bn::min(w.t, bn::max(0, w.len - w.t));
-                fixed y = WATCH_UP_Y + WATCH_DOWN - WATCH_DOWN * bn::min(up, WATCH_SLIDE) / WATCH_SLIDE;
-                int frame = sb::MINI_DOWN;
-
-                if(up >= WATCH_SLIDE)
-                {
-                    if(w.cheer)
-                    {
-                        frame = sb::MINI_CHEER;
-                        y -= (w.t / 6) % 2 ? 2 : 0;
-                    }
-                    else
-                    {
-                        frame = (w.t / 14) % 3 == 0 ? sb::MINI_DOWN : sb::MINI_CHEER;  // waving
-                    }
-                }
-
-                w.sprite->set_tiles(sb::character_mini_sprite(w.who).tiles_item(), frame);
-                w.sprite->set_position(WINDOW_X[&w - _watch], y);
-            }
-        }
-
         // -------------------------------------------------------------------------- the HUD
         // The smallest height (metres) that earns `tier`, from the goal table, or -1 if none does.
         static int target_for(int tier)
@@ -1989,7 +1686,7 @@ namespace
                 r.sprite.set_horizontal_flip(_facing < 0 && r.towing);
                 place(r.sprite, r.x, _cam - r.y + bob);
 
-                // Flying off, it goes behind the right-hand panel: not out through its window.
+                // Flying off, it goes behind the right-hand panel.
                 if(bn::abs(r.x) > FIELD_HALF + 12)
                 {
                     r.sprite.set_visible(false);
@@ -2005,8 +1702,6 @@ namespace
                     _wind[i].set_visible(false);
                 }
             }
-
-            render_family();
 
             render_player();
         }
