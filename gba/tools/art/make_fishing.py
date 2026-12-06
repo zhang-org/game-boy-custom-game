@@ -877,6 +877,13 @@ TRO_B, TRO_S, TRO_D, TRO_F = rgb("#6a7a48"), rgb("#e88898"), rgb("#303c28"), rgb
 SAL_B, SAL_S, SAL_L, SAL_F = rgb("#5070a0"), rgb("#f06878"), rgb("#f8c8c8"), rgb("#c04060")
 CARP_B, CARP_S, CARP_L, CARP_F, CARP_D = rgb("#e89020"), rgb("#f8c830"), rgb("#f8f0a0"), rgb("#f07020"), rgb("#a06020")
 AUR_C, AUR_V, AUR_M, AUR_W = rgb("#48d0e8"), rgb("#8878f0"), rgb("#e868d0"), rgb("#d8f8f8")
+# palette A also: the Ice Smelt (decision 0042), tiny and see-through pale ice blue
+SMELT = rgb("#a8e0f0")
+# palette C (decision 0042): the Candy Char and the Star Angler
+CHAR_W, CHAR_R, CHAR_RD, CHAR_G = rgb("#f8e8e8"), rgb("#e03040"), rgb("#a01830"), rgb("#40a050")
+ANG_N, ANG_NL = rgb("#283068"), rgb("#4858a8")
+RAINBOW = [rgb("#f04848"), rgb("#f89838"), rgb("#f8e048"), rgb("#58d068"), rgb("#48a8f8"), rgb("#a868e8")]
+STAR_Y = rgb("#f8d030")
 
 
 def make_fish(kind, phase):
@@ -971,9 +978,102 @@ def make_fish(kind, phase):
         c.set(x1 - 1, 9, OUTLINE)
         for x, y in ((x0 + 12, 5), (x0 + 20, 6), (x0 + 7, 6)):   # glints
             c.set(x, y, WHITE)
+    elif kind == "smelt":
+        # The smallest: a slim, see-through sliver of ice with a silver stripe (decision 0042).
+        x0, x1, h = 16, 25, 4
+        tail(c, x0 + 1, 8, 4, SMELT, phase)
+        fish_body(c, x0, x1, h, MIN_S, SMELT, BELLY)
+        c.hline(x0 + 2, x1 - 2, 8, WHITE)
+        outline_all(c)
+        c.set(x1 - 2, 7, OUTLINE)
+    elif kind == "char":
+        # Mid-size like a trout, but candy-cane striped: white with slanting red bands and holly-green fins.
+        x0, x1, h = 8, 27, 9
+        tail(c, x0 + 1, 8, 6, CHAR_G, phase)
+        c.hline(x0 + 8, x0 + 13, 3, CHAR_G)
+        c.hline(x0 + 9, x0 + 12, 2, CHAR_G)
+        fish_body(c, x0, x1, h, CHAR_W, WHITE, CHAR_W)
+        for x in range(x0, x1 + 1):
+            for y in range(16):
+                if c.get(x, y) in (CHAR_W, WHITE) and (x + y + phase) % 5 in (0, 1):
+                    c.set(x, y, CHAR_R if y < 9 else CHAR_RD)
+        c.set(x0 + 12, 12, CHAR_G)
+        c.set(x0 + 13, 13 - phase, CHAR_G)
+        outline_all(c)
+        eye(c, x1 - 3, 7)
+        c.set(x1 - 1, 9, OUTLINE)
+    elif kind == "angler":
+        # The rare one: a deep, round dark-blue fish whose belly glows in rainbow bands that shift between the
+        # frames, with rainbow fins and a lure on a stalk that ends in a shining golden star (decision 0042).
+        x0, x1, h, cy = 9, 24, 12, 9
+        tail(c, x0 + 1, cy, 6, RAINBOW[(4 + phase) % 6], phase)
+        for i, x in enumerate(range(x0 + 4, x0 + 11)):           # rainbow dorsal fin
+            c.vline(x, 2 + abs(i - 3) // 2, 4, RAINBOW[(i + phase) % 6])
+        fish_body(c, x0, x1, h, ANG_N, ANG_NL, ANG_NL, cy=cy)
+        for x in range(x0 + 2, x1 - 1):                           # the glow: rainbow bands on the belly
+            col = RAINBOW[((x + phase * 2) // 2) % 6]
+            for y in (cy + 1, cy + 2, cy + 3):
+                if c.get(x, y) is not None and c.get(x, y + 1) is not None:
+                    c.set(x, y, col)
+        line(c, x1 - 4, cy - 6, x1 - 1, 1, ANG_NL)                # the stalk, arching forward over the head
+        c.set(x1, 1, ANG_NL)
+        sx, sy = x1 + 3, 2                                        # the star
+        c.vline(sx, sy - 2, sy + 2, STAR_Y)
+        c.hline(sx - 2, sx + 2, sy, STAR_Y)
+        c.set(sx, sy, WHITE if phase == 0 else STAR_Y)
+        c.set(sx - 1, sy + 1, STAR_Y)
+        c.set(sx + 1, sy + 1, STAR_Y)
+        c.set(x0 + 9, 15, RAINBOW[(2 + phase) % 6])              # belly fin
+        outline_all(c)
+        if phase == 0:                                            # the star twinkles
+            c.set(sx, sy - 3, WHITE)
+            c.set(sx + 3, sy, WHITE)
+        eye(c, x1 - 3, cy - 2)
+        c.set(x1 - 1, cy + 1, OUTLINE)
+        c.set(x1 - 2, cy + 1, OUTLINE)
+        for x in range(x1 - 4, x1 - 1, 2):                        # teeth
+            c.set(x, cy + 2, WHITE)
     left = next(x for x in range(32) if any(c.get(x, y) is not None for y in range(16)))
     right = max(x for x in range(32) if any(c.get(x, y) is not None for y in range(16)))
     FISH_SIZE[kind] = (right + 1 - 16, 16 - left)
+    return c
+
+
+# =============================================================================== the catch strip's icons
+# Decision 0042: every fish caught this cast shows as a small icon along the top of the screen. 16x8 each, facing
+# right, the same colours as the fish (so on the same palettes), and the more a fish is worth, the bigger the icon.
+# fishing_icon_a / _b / _c: one frame per fish on that palette (ICON_FRAMES), fishing_icon_lost: the same icons in
+# red (the HUD's palette), one frame per fish in FISH_KINDS order, for the flash when a fish is lost.
+ICON_FRAMES = {"a": ["minnow", "perch", "trout", "smelt"], "b": ["salmon", "carp", "aurora"],
+               "c": ["char", "angler"]}
+
+
+def make_icon(kind):
+    """The fish itself at half size: each 2x2 block of its first frame (without its outline) becomes the colour most
+    of the block has, then the icon gets its own outline and an eye."""
+    big = make_fish(kind, 0)
+    c = Canvas(16, 8)
+    for y in range(8):
+        for x in range(16):
+            cols = [big.get(2 * x + dx, 2 * y + dy) for dy in (0, 1) for dx in (0, 1)]
+            cols = [v for v in cols if v is not None and v != OUTLINE]
+            if len(cols) >= 2:
+                # (ties go to the brighter colour, so the glow and the stripes survive)
+                c.set(x, y, max(cols, key=lambda v: (cols.count(v), sum(v))))
+    outline_all(c)
+    right = max(x for x in range(16) if any(c.get(x, y) not in (None, OUTLINE) for y in (3, 4)))
+    c.set(right - 1, 3, OUTLINE)
+    return c
+
+
+def make_icon_lost(kind):
+    """The icon in red: what flashes when the fish is lost."""
+    c = make_icon(kind)
+    for y in range(c.h):
+        for x in range(c.w):
+            v = c.get(x, y)
+            if v is not None and v != OUTLINE:
+                c.set(x, y, COOL_W if v == WHITE else COOL_R)
     return c
 
 
@@ -1343,16 +1443,20 @@ def make_marker():
     return c
 
 
-FISH_KINDS = ["minnow", "perch", "trout", "salmon", "carp", "aurora"]
+FISH_KINDS = ["minnow", "perch", "trout", "salmon", "carp", "aurora", "smelt", "char", "angler"]
 
 # ---- shared sprite palettes (15 colours max each)
 PAL_TACKLE = [OUTLINE, WHITE, ROD, ROD_L, CORK, CORK_D, REEL, LINE, BOB_R, rgb("#f8d0d0"), rgb("#f088a0"),
               rgb("#a8d8f8"), rgb("#68b0e8"), HOOK_GOLD, HOOK_GOLD_D]
-PAL_FISH_A = [OUTLINE, WHITE, MIN_B, MIN_S, BELLY, PER_B, PER_S, PER_L, PER_F, PER_D, TRO_B, TRO_S, TRO_D, TRO_F]
+PAL_FISH_A = [OUTLINE, WHITE, MIN_B, MIN_S, BELLY, PER_B, PER_S, PER_L, PER_F, PER_D, TRO_B, TRO_S, TRO_D, TRO_F,
+              SMELT]
 PAL_FISH_B = [OUTLINE, WHITE, SAL_B, SAL_S, SAL_L, SAL_F, CARP_B, CARP_S, CARP_L, CARP_F, CARP_D, AUR_C, AUR_V,
               AUR_M, AUR_W]
-FISH_PALETTE = {"minnow": PAL_FISH_A, "perch": PAL_FISH_A, "trout": PAL_FISH_A,
-                "salmon": PAL_FISH_B, "carp": PAL_FISH_B, "aurora": PAL_FISH_B}
+PAL_FISH_C = [OUTLINE, WHITE, CHAR_W, CHAR_R, CHAR_RD, CHAR_G, ANG_N, ANG_NL] + RAINBOW + [STAR_Y]
+FISH_PALETTE = {"minnow": PAL_FISH_A, "perch": PAL_FISH_A, "trout": PAL_FISH_A, "smelt": PAL_FISH_A,
+                "salmon": PAL_FISH_B, "carp": PAL_FISH_B, "aurora": PAL_FISH_B,
+                "char": PAL_FISH_C, "angler": PAL_FISH_C}
+ICON_PALETTE = {"a": PAL_FISH_A, "b": PAL_FISH_B, "c": PAL_FISH_C}
 PAL_KING = [OUTLINE, WHITE, KING_B, KING_S, KING_L, KING_G, KING_GD, KING_F, KING_W, KING_SCALE, KING_SHADOW,
             KING_GLOW, KING_GLOW2, KING_JEWEL]
 PAL_NATURE = [OUTLINE, WHITE, ROCK_C, ROCK_LT, ROCK_DK, MOSS, LOG_C, LOG_DK, LOG_LT, CAN_RED, CAN_GREY, LURE_C,
@@ -1443,6 +1547,9 @@ def main():
     }
     for kind in FISH_KINDS:
         sprites["fishing_" + kind] = (stack([make_fish(kind, 0), make_fish(kind, 1)]), 16, FISH_PALETTE[kind])
+    for group, kinds in ICON_FRAMES.items():
+        sprites["fishing_icon_" + group] = (stack([make_icon(k) for k in kinds]), 8, ICON_PALETTE[group])
+    sprites["fishing_icon_lost"] = (stack([make_icon_lost(k) for k in FISH_KINDS]), 8, PAL_HUD)
     sprites["fishing_king"] = (make_king(), 64, PAL_KING)
     sprites["fishing_king_shadow"] = (make_king_shadow(), 32, PAL_KING)
     sprites["fishing_rays"] = (stack([make_rays(0), make_rays(1)]), 64, PAL_KING)
@@ -1507,6 +1614,11 @@ def main():
             for p in (0, 1):
                 fish.blit(frame_of(sprites["fishing_" + kind][0], 16, p), p * 36, i * 18)
         save_png(os.path.join(preview_dir, "fishing_fish.png"), fish, scale=6, background=DEPTH_STOPS[3][1])
+        icons = Canvas(18 * len(FISH_KINDS), 20)
+        for i, kind in enumerate(FISH_KINDS):
+            icons.blit(make_icon(kind), i * 18, 0)
+            icons.blit(make_icon_lost(kind), i * 18, 10)
+        save_png(os.path.join(preview_dir, "fishing_icons.png"), icons, scale=6, background=DEPTH_STOPS[1][1])
         shark = Canvas(64 * 2 + 24 + 16, 64)
         for p in (0, 1):
             shark.blit(frame_of(sprites["fishing_shark"][0], 32, p), p * 68, 0)
