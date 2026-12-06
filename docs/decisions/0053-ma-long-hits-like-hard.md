@@ -1,6 +1,6 @@
 # 0053: Ma Long hits the ball like the Hard CPU, he just lobs less
 
-Date: 2026-12-05 · Status: accepted (Adam, playtest of PR #124) · **Replaces:** Ma Long's shots in [0040](0040-ma-long-secret-opponent.md) and the tuning in [0050](0050-ma-long-easier.md) (his smash-heavy shot choice, topspin dip, sidespin, wide aim and the "kill"). His unlock, walk-up, look, golden paddle and your side of the game (Hard's) still apply.
+Date: 2026-12-05 · Status: accepted (Adam, playtest of PR #124) · **Replaces:** Ma Long's shots in [0040](0040-ping-pong-ma-long.md) and the tuning in [0050](0050-ma-long-easier.md) (his smash-heavy shot choice, topspin dip, sidespin, wide aim and the "kill"). His unlock, walk-up, look, golden paddle and your side of the game (Hard's) still apply.
 
 Adam: even with 0050's slower numbers, the way Ma Long hits (mostly smashes, dipping topspin, sidespin, the kill) made it too hard for any person to react. He should hit the ball the same way the Hard CPU does, and just lob it up less. Adam playtests it himself (no bot runs for this one).
 
