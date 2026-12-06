@@ -8,6 +8,7 @@
 #ifndef SB_AUDIO_H
 #define SB_AUDIO_H
 
+#include "bn_fixed.h"
 #include "bn_music_item.h"
 #include "bn_sound_item.h"
 
@@ -21,7 +22,8 @@ namespace sb
     void play_jingle(const bn::music_item& jingle);
 
     // Plays a sound effect at the standard volume. Sound effects play even when music is off.
-    void sfx(const bn::sound_item& sound);
+    // `volume` (0..1): a share of the normal volume, for quiet little sounds.
+    void sfx(const bn::sound_item& sound, bn::fixed volume = 1);
 
     // Select button toggles music (sb::update() calls this).
     void toggle_music();

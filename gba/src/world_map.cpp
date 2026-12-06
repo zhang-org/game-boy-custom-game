@@ -79,6 +79,7 @@ namespace sb
         constexpr int WALK_SPEED = 1;     // pixels per frame while walking (16 px per cell): as fast as Cheng jogs (decision 0080)
         constexpr int RUN_SPEED = 2;      // pixels per frame while holding B (the walking speed before decision 0080)
         constexpr int SCENE_SPEED = 2;    // pixels per frame when a scene walks people (or you) somewhere
+        constexpr bn::fixed GLINT_VOLUME = 0.45, DOORMAT_VOLUME = 0.6;      // the quiet walk-up sounds (decision 0084)
         constexpr int SLIDE_SPEED = 3;    // pixels per frame while sliding on the ice
         constexpr int HALF_MAP = 256;     // the map image is 512x512, centred on (0, 0)
 
@@ -2460,6 +2461,8 @@ namespace sb
             snowfall snow(14, 1);
             label info_place, info_game, info_best, info_hint;
             int shown_place = -2;
+            int chimed_place = place_at(g_cell_x, g_cell_y);    // the doormat that has chimed (decision 0084): not again
+                                                            // until you step off it, nor when you come out of a game
 
             int cell_x = g_cell_x;
             int cell_y = g_cell_y;
@@ -8520,6 +8523,7 @@ namespace sb
                     {
                         world_point spot = twinkle_spot(a);
                         start_twinkle(spot.x, spot.y);
+                        sfx(bn::sound_items::sfx_glint, GLINT_VOLUME);      // (decision 0084)
                         ++react.twinkles;
                         SB_EV("react twinkle ", int(a.what), " at ", spot.x, ",", spot.y);
                     }
@@ -10085,6 +10089,17 @@ namespace sb
 
                 // --- place info box
                 int place = move_left == 0 ? place_at(cell_x, cell_y) : -1;
+
+                if(move_left == 0 && place != chimed_place && next == action::NONE)
+                {
+                    chimed_place = place;
+
+                    if(place >= 0)
+                    {
+                        sfx(bn::sound_items::sfx_doormat, DOORMAT_VOLUME);
+                        SB_EV("doormat chime ", game(place).title);
+                    }
+                }
 
                 if(place != shown_place && next == action::NONE)
                 {
