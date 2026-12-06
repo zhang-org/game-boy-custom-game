@@ -138,6 +138,8 @@ def build_layout():
     # snowmen. (No signs since stage 4, decision 0026: a game door's name shows when you step on its doormat.)
     for (x, y, w, h, _family) in FAMILY_HOUSES:
         fill(x, y, x + w - 1, y + h - 1, "B")
+    for x, y in PENG_SIDE_CELLS:
+        g[y][x] = "B"
     fill(24, 23, 28, 25, "B")      # the Snow Fort (gate in the middle cell, x=26)
     g[26][26] = "7"
     for x, y in LAMPS + BENCHES + SNOWMEN + (SADDLE_RACK, PONY_HAY, CARROT_BUCKET):
@@ -170,13 +172,31 @@ ROADS = (
     (3, 17, 12, 18),    # west road: past the Stable's door (9,16) ...
     (4, 13, 4, 16),     #   ... up to the Wang family's front door (4,12)
     (7, 19, 7, 20),     #   down to the Frozen Pond: it ends at the Ice Fishing doormat (7,21), by Billy's igloo
-    (18, 17, 27, 18),   # east road, the Ping Pong path: past the Rec Hall ...
+    (18, 17, 29, 18),   # east road, the Ping Pong path: past the Rec Hall ... (round 9: on to the Peng driveway)
     (21, 16, 21, 16),   #   up to the Rec Hall door (21,15)
-    (26, 15, 27, 16),   #   ... on to the Peng family's front door (between cells 26 and 27, row 14)
+    (26, 15, 26, 16),   #   ... on to the Peng family's front door (26,14) (round 9, decision 0057: the house moved 8 px
+                        #   left so its door is over cell 26, and the path with it; it was cells 26-27)
     (15, 19, 15, 25),   # south road (lined up with the tree)
     (10, 26, 27, 27),   # the southern lane: Chen house, Zhang house, Snow Fort gate (26,26)
 )
 PATH_WIDTH = 36                 # how wide every path looks, in pixels (a little over 2 cells)
+# Front walks (round 9, decision 0057, Adam: a path from the driveway or road to every house's doorway): short stone
+# walks from a family house's front door down to the lane in front of it, painted like the paths but narrower
+# (WALK_WIDTH px, centred on the door, not on a cell). They aren't through paths, so Adam's 2-cell rule doesn't apply:
+# each one is a dead end at a door (check_walks() only asks that every cell under one is walkable). The Wang and Peng
+# doors already have a path of their own (ROADS). (door's middle x, top y, bottom y) in map pixels: the top is under
+# the house's bottom edge, the bottom inside the lane.
+WALK_WIDTH = 20
+WALKS = ((202, 398, 418),       # the Chen house (door at px + 38)
+         (296, 398, 418),       # the Zhang house (the arched door)
+         (278, 94, 114))        # the Qiu house (the stone arch)
+# Driveways (round 9, decision 0057): a concrete slab from each garage door down to the road, (x0, x1, y0, y1) in map
+# pixels, end exclusive, x0 and x1 on the 8 px tile grid so every driveway is the same few tiles. The Wang house has no
+# garage. paint_driveways() draws them over the snow (and the paths' snowy rims), never over the stones.
+DRIVEWAYS = ((160, 192, 400, 418),      # the Chen garage (cells 10-11)
+             (328, 368, 400, 418),      # the Zhang garage
+             (224, 272, 96, 114),       # the Qiu garage (cells 14-16)
+             (456, 488, 240, 274))      # the Peng garage, down to the east road
 # The family houses with no game inside (x, y, width, height in cells, painter). The Qiu family's house is
 # QIU_HOUSE (painted by paint_qiu_house(); until round 8 it was also the Toy Workshop); the Stable stands at the front right of the Wang family's house. The Chen
 # house is the reference size (stage 3: Adam asked for every house to be about the same scale, the Wang house a
@@ -185,18 +205,26 @@ PATH_WIDTH = 36                 # how wide every path looks, in pixels (a little
 # Zhang houses stand one row up from the southern lane, so each has a front yard (row 25) where Lillian stands by her
 # door, like the Peng and Wang houses' yards.
 FAMILY_HOUSES = ((10, 22, 4, 3, "chen"), (17, 22, 6, 3, "zhang"), (25, 12, 6, 3, "peng"), (2, 10, 6, 3, "wang"))
+# Round 9 (decision 0057, Adam: at every other house you stand centred in the doorway, but not at the Peng house): the
+# Peng house is drawn PENG_SHIFT px left of its cells, so its door is over the middle of cell 26 (it was over the line
+# between cells 26 and 27). Its left wall now reaches 8 px into column 24, so those cells are blocked too
+# (PENG_SIDE_CELLS): nobody stands half inside the wall. The walkway beside the Rec Hall is column 23 (Cheng's lane).
+PENG_SHIFT = 8
+PENG_SIDE_CELLS = ((24, 12), (24, 13), (24, 14))
 # The family houses' front doors (town map round 8, decision 0047): face one from the cell below it and press A, and a
 # message says whose house it is ("The Peng family's house."). Each is (door cell x, y, family name): the cell of the
-# house's bottom row the door is drawn on (the Peng door is over the line between two cells: both). The family names
+# house's bottom row the door is drawn on (round 9: the Peng door is over one cell now, like the rest). The family names
 # are the ones decision 0011 already gives these houses; never add a new one (the repo is public). The cells either
 # side of a door count too (check_family_doors()), so Lillian standing right in front of the Chen door doesn't hide it.
-FAMILY_DOORS = ((12, 24, "Chen"), (18, 24, "Zhang"), (26, 14, "Peng"), (27, 14, "Peng"), (4, 12, "Wang"),
+FAMILY_DOORS = ((12, 24, "Chen"), (18, 24, "Zhang"), (26, 14, "Peng"), (4, 12, "Wang"),
                 (17, 5, "Qiu"))
 # The Rec Hall, the Ping Pong hall (x0, y0, x1, y1 of its cells; paint_rec_hall()). Map polish 5 (decision 0031): 3
 # cells wide (it was 4, 19-22) so the way up the plaza's east side (cells 18-19) is 2 cells wide past Charly, and 5
 # deep (rows 10-14; it was 3) instead: a long hall with its gable end and door facing the plaza, the door in the
-# middle (21, 15) between two windows. The 2-cell walkway (23-24) to the Peng house stays.
-REC_HALL = (20, 10, 22, 14)
+# middle (21, 15) between two windows. Round 9 (decision 0057, Adam: it looked like a church): 3 deep again (rows
+# 12-14), its gable 10 px lower; the door and doormat (21, 15) didn't move. Since the Peng house moved 8 px left, the
+# walkway beside it is column 23 (Cheng's lane), which is open snow on both sides from row 9 to row 11.
+REC_HALL = (20, 12, 22, 14)
 # The pony's riding lane (x0, x1 cells, row y): whoever stands at Alyssa's spot rides it back and forth between the two
 # ends, on open snow behind the Stable. Living town 3 (decision 0051): the paddock's fence is gone (it, and Ella beside
 # it, cut off the way across), and so is the mini rail. world_map.cpp blocks only the cells the pony stands on, and the
@@ -244,10 +272,11 @@ PINES = BACK_PINES + ((2, 2), (3, 2), (2, 3), (29, 9), (2, 28), (3, 28), (7, 28)
          (8, 28), (9, 28), (29, 28))
 FOREST_GAPS = ((30, 20), (30, 21))      # a little clearing in the eastern forest (a hidden present spot)
 # Forest cells turned into blocked snow: the pine at (30, 15) hid the Peng garage's bottom right corner.
-FOREST_CLEARED = ((30, 15),)
+FOREST_CLEARED = ((30, 15), (30, 16))
 # Lamps stand in pairs (stage 4: they looked randomly placed), never on a path or beside a 1-cell one (check_paths()):
-# the plaza's north entrance, and either side of the Qiu house's, the Rec Hall's and the Stable's doors.
-LAMPS = ((13, 9), (17, 9), (16, 6), (18, 6), (20, 15), (22, 15), (8, 16), (10, 16))
+# the plaza's north entrance, and either side of the Rec Hall's and the Stable's doors (round 9, decision 0057: the
+# two by the Qiu house's door are gone, Adam asked).
+LAMPS = ((13, 9), (17, 9), (20, 15), (22, 15), (8, 16), (10, 16))
 BENCHES = ((11, 20), (19, 20))         # (by the plaza, either side of the south road, clear of the Chen and Zhang roofs)
 # Snowmen decorate a yard: the Roost's, the Wang house's, the Zhang house's (beside the front door, clear of the
 # garage door), and the snow at the foot of the Big Hill, just past the end of the northern lane (living town: it stood
@@ -302,7 +331,7 @@ CAT_HOME_RADIUS = 2
 # old saves still match, except the one on the ice, which moved for the puzzle (decision 0037: the west bay; decision
 # 0045: the middle of the pond, between two boulders; a save keeps it by index, found or not).
 PRESENT_SPOTS = ((2, 4), (6, 25), (30, 21), (28, 27), (21, 2),
-                 (2, 9), (23, 22), (29, 3), (24, 12), (5, 27))
+                 (2, 9), (23, 22), (29, 3), (24, 11), (5, 27))
 # Under the tree (it starts bare): where the presents found go, one slot per hidden present (world_present_spots
 # order), as the centres of 16x16 sprites in map pixels. They show the smaller pile frames (world_fx 37-46,
 # make_world_sprites.py pile_present(): each box stands on its sprite's row 14, its outline on row 15). Living town
@@ -476,8 +505,9 @@ def paint_pavement(c, g):
             if on_plaza(x + 0.5, y + 0.5):
                 mask[y * W + x] = 1
     # Every path is PATH_WIDTH px wide (road_box()); a doormat gets a patch as wide as a path, centred on it.
-    for (x0, y0, x1, y1) in [road_box(r) for r in ROADS] + [door_box(x, y) for y in range(N) for x in range(N)
-                                                             if g[y][x] in "1234567"]:
+    walks = [(mx - WALK_WIDTH // 2, y0, mx + WALK_WIDTH - WALK_WIDTH // 2, y1) for mx, y0, y1 in WALKS]
+    for (x0, y0, x1, y1) in [road_box(r) for r in ROADS] + walks + [door_box(x, y) for y in range(N) for x in range(N)
+                                                                     if g[y][x] in "1234567"]:
         for yy in range(y0, y1):
             for xx in range(x0, x1):
                 mask[yy * W + xx] = 1
@@ -534,6 +564,26 @@ def paint_pavement(c, g):
                         if col:
                             c.set(x0 + xx, y0 + yy, col)
                 break
+
+
+CONC, CONC_D = rgb("#c8c4c8"), rgb("#a8a4b0")      # the driveways' concrete and its joints
+
+
+def paint_driveways(c):
+    """The concrete driveways (DRIVEWAYS): grey slabs with a joint every 16 px and a soft snowy edge, over the snow and
+    the paths' snowy rims (where one meets a road it runs up to the stones)."""
+    for x0, x1, y0, y1 in DRIVEWAYS:
+        for y in range(y0, y1):
+            for x in range(x0, x1):
+                if c.get(x, y) not in (SNOW, SNOW_S, SPARK, SNOW_D):
+                    continue
+                if x in (x0, x1 - 1):
+                    col = SNOW_S
+                elif y % 16 == 7:
+                    col = CONC_D
+                else:
+                    col = CONC
+                c.set(x, y, col)
 
 
 def paint_doorstep(c, x, y):
@@ -1200,6 +1250,63 @@ def brick_wall(c, x0, x1, y0, y1, col=BRICK, col_d=BRICK_D, mortar=MORTAR):
             c.set(x, y, mortar if joint else (col_d if y % 4 == 2 else col))     # (a shaded lower edge)
 
 
+# ----------------------------------------------------------------------------- Christmas decorations (round 9)
+# Decision 0057 (Adam: every house gets Christmas decorations, not copy-paste): each family house has its own. Every
+# pattern repeats every 8 or 16 px, counted from the map's left edge (not the house's), so a long string of lights is
+# the same few 8x8 tiles over and over, and two houses with the same decoration at the same height share them (VRAM).
+BULBS = (RED, GOLD, GREEN, BLUE)
+
+
+def bulb_lights(c, x0, x1, y):
+    """A string of coloured bulbs from x0 to x1: a dark wire sagging between hooks every 8 px (rows y, y + 1) and a
+    bulb hanging from it every 4 px (rows y + 2, y + 3), red, gold, green, blue."""
+    for x in range(x0, x1 + 1):
+        c.set(x, y + (0 if x % 8 in (0, 7) else 1), OUTL)
+        if x % 4 == 2:
+            col = BULBS[(x // 4) % 4]
+            c.set(x, y + 2, col)
+            c.set(x, y + 3, col)
+
+
+def icicle_lights(c, x0, x1, y):
+    """White icicle lights hanging from an eave at row y: a white wire, and drops of 1 to 4 px below it."""
+    drops = (3, 1, 2, 0, 4, 1, 2, 0)
+    for x in range(x0, x1 + 1):
+        c.set(x, y, SPARK)
+        n = drops[x % 8]
+        for i in range(n):
+            c.set(x, y + 1 + i, SPARK if i < n - 1 else ICE_L)
+
+
+def garland(c, x0, x1, y, bows=True):
+    """An evergreen garland from x0 to x1 hanging in swags from row y (3 px thick, 2 px sag between bows every 16 px),
+    with a red bow at every hook and a gold bauble at the bottom of every swag."""
+    sag = (0, 0, 1, 1, 2, 2, 2, 2, 2, 2, 2, 1, 1, 0, 0, 0)
+    for x in range(x0, x1 + 1):
+        top = y + sag[x % 16]
+        c.set(x, top - 1, OUTL)
+        c.set(x, top, TREE_L if x % 3 == 0 else TREE_M)
+        c.set(x, top + 1, TREE_M if x % 4 else TREE_L)
+        c.set(x, top + 2, TREE_D)
+        c.set(x, top + 3, OUTL)
+        if x % 16 == 8:
+            c.ascii(x - 1, top + 3, ["oGo", ".o."], {"o": OUTL, "G": GOLD})
+    if bows:
+        for x in range(x0 + (-x0) % 16, x1 + 1, 16):
+            if x0 + 2 <= x <= x1 - 2:
+                c.ascii(x - 2, y - 1, ["RR.RR", "RrRrR", ".RrR.", ".r.r."], {"R": RED, "r": RED_D})
+
+
+def window_wreath(c, x, y):
+    """A little wreath with a red bow hung on a house_window() at (x, y)."""
+    c.ascii(x + 1, y + 2, [".gg.", "gLLg", "g..g", "gRRg", ".rr."], {"g": TREE_D, "L": TREE_L, "R": RED, "r": RED_D})
+
+
+def window_candle(c, x, y):
+    """An electric candle standing in a house_window() at (x, y): a white stick on the sill with a little flame."""
+    c.ascii(x + 3, y + 2, [".G", "GC", "ww", "ww", "ww", "ss"], {"G": GOLD, "C": CARROT, "w": SPARK, "s": SNOW_S})
+
+
 def walls_outline(c, x0, x1, y0, base):
     """The dark outline down both sides of a wall and along the ground."""
     c.vline(x0, y0, base - 1, OUTL)
@@ -1238,6 +1345,10 @@ def paint_chen_house(c, cx, cy):
     house_window(c, px + 48, base - 20)                 # the bay window
     house_window(c, px + 56, base - 20)
     walls_outline(c, px, px + pw - 1, base - 18, base)
+    # Christmas (round 9): coloured lights along the trim over the garage, wreaths on the garage gable's windows
+    bulb_lights(c, px + 2, px + 34, base - 18)
+    for x in (px + 8, px + 24):
+        window_wreath(c, x, base - 36)
 
 
 def chimney(c, x, top, bottom, col):
@@ -1284,6 +1395,9 @@ def paint_zhang_house(c, cx, cy):
     for x in (px + 35, px + 40, px + 45):
         c.rect(x, base - 16, 3, 10, WIN)
         c.hline(x, x + 2, base - 11, WIN_D)
+    # Christmas (round 9): white icicle lights hanging from both eaves
+    icicle_lights(c, px + 1, mx - 1, base - 44)
+    icicle_lights(c, mx + 1, px + pw - 2, base - 27)
 
 
 def paint_peng_house(c, cx, cy):
@@ -1295,7 +1409,7 @@ def paint_peng_house(c, cx, cy):
     part is 4 cells wide (it was 58 px), so the brick either side of the entry is the same, a mirror image (a window
     upstairs and downstairs 8 px from the middle); the garage is 2 cells. Decision 0045: the tall white entry strip is
     gone (see the middle below); it doesn't have to match the photo exactly."""
-    px, pw, base = cx * CELL, 6 * CELL, (cy + 3) * CELL
+    px, pw, base = cx * CELL - PENG_SHIFT, 6 * CELL, (cy + 3) * CELL
     OBJECTS.append((px, px + pw, base - 64, base))
     mx = px + 63                                        # (the line between the brick part and the garage)
     roof_rows(c, px + 1, mx - 1, base - 62, 16, SLATE, SLATE_D)
@@ -1311,7 +1425,7 @@ def paint_peng_house(c, cx, cy):
     # window upstairs is a little arched one (the photo's arched window), lined up with the other two, and the porch
     # is a flat white roof with snow on it, on two white columns, with a fanlight over the door. All of it stays inside the two tile
     # columns over the door (VRAM: the house is on the top layer).
-    ex = (cx + 2) * CELL - 4                            # the door's left edge (px + 28); the middle is px + 24..39
+    ex = px + 28                                        # the door's left edge; the middle is px + 24..39
     c.ascii(ex - 1, base - 38, ["...oooo...", "..oSSSSo..", ".oSWWWWSo.", ".oSWWdWSo.", ".oSWWdWSo.",
                                 ".oSddddSo.", ".oSWWdWSo.", ".oSWWdWSo.", ".oSSSSSSo.", "oooooooooo"],
             {"o": OUTL, "S": SNOW, "W": WIN, "d": WIN_D})
@@ -1327,6 +1441,15 @@ def paint_peng_house(c, cx, cy):
     c.vline(ex + 4, base - 16, base - 2, BROWN_L)
     c.set(ex + 6, base - 8, GOLD)
     c.ascii(ex + 2, base - 15, [".gg.", "g..g", "grrg", ".gg."], {"g": GREEN, "r": RED})
+    # Christmas (round 9): coloured lights under the eave, and a garland with a red bow along the porch roof, wound
+    # round both columns
+    bulb_lights(c, px + 2, mx - 1, base - 45)
+    garland(c, px + 24, px + 39, base - 20, bows=False)
+    c.ascii(px + 30, base - 22, ["RR.RR", "RrRrR", ".RrR.", ".r.r."], {"R": RED, "r": RED_D})
+    for x in (px + 24, px + 37):
+        for y in range(base - 17, base - 1):
+            if y % 4 in (0, 1):
+                c.set(x + 1, y, TREE_M if y % 4 == 0 else TREE_D)
     # the garage on the right
     eave = gable(c, mx + 1, px + pw - 1, base - 48, CREAM, CREAM_D, SLATE, SLATE_D)
     siding(c, mx + 1, px + pw - 2, eave, base - 1, CREAM, CREAM_D)
@@ -1365,6 +1488,11 @@ def paint_wang_house(c, cx, cy):
     house_window(c, px + 56, base - 20)
     for x in (px + 72, px + 80):                        # the wide window on the right
         house_window(c, x, base - 20)
+    # Christmas (round 9): a wreath on each dormer, a candle in every downstairs window
+    for x0 in (px + 12, px + 60):
+        window_wreath(c, x0 + 4, base - 44)
+    for x in (px + 8, px + 24, px + 48, px + 56, px + 72, px + 80):
+        window_candle(c, x, base - 20)
 
 
 def paint_qiu_house(c):
@@ -1403,6 +1531,8 @@ def paint_qiu_house(c):
     garage_door(c, px + 5, base - 23, 38, 23, TAN_L, TAN_D)
     for x in range(px + 10, px + 42, 8):
         c.rect(x, base - 21, 4, 2, BLUE_D)
+    # Christmas (round 9): a garland with red bows over the garage door (the long part already has its lights)
+    garland(c, px + 4, px + 43, base - 29)
 
 
 def paint_rec_hall(c):
@@ -1415,7 +1545,8 @@ def paint_rec_hall(c):
     px, pw, base = x0 * CELL, (x1 - x0 + 1) * CELL, (y1 + 1) * CELL
     back = y0 * CELL - 10                               # the roof's back edge (it reaches a little over the row above)
     mid = px + pw // 2                                  # the ridge: columns mid - 1 | mid
-    peak = base - 56                                    # the gable's peak; its eaves are pw / 2 rows lower
+    peak = base - 46                                    # the gable's peak; its eaves are pw / 2 rows lower (round 9,
+    #                                                     decision 0057: 10 px lower, it was base - 56)
     OBJECTS.append((px, px + pw, back - 1, base))
     shade = rgb("#3868b0")
     # The roof seen from above, from the back edge down to the gable (the gable is drawn over its lower end).
@@ -1440,11 +1571,11 @@ def paint_rec_hall(c):
     walls_outline(c, px, px + pw - 1, eave, base)
     paint_lights(c, px + 4, eave + 1, pw - 8)            # Christmas lights along the eaves
     for wx in (mid - 16, mid + 8):                       # a window either side of the door
-        house_window(c, wx, base - 28)
+        house_window(c, wx, base - 20)
     front_door(c, mid - 4, base - 15)
     # The paddle sign on the front (living town, decision 0039: the paddle lying on the roof was out of sight from the
     # doormat): a big upright paddle mounted over the door, between the windows, its blade over the gable.
-    paint_paddle_sign(c, mid, base - 37)
+    paint_paddle_sign(c, mid, base - 33)
 
 
 def paint_paddle_sign(c, mid, cy):
@@ -1460,18 +1591,19 @@ def paint_paddle_sign(c, mid, cy):
     cx = mid - 0.5
 
     def paddle(side, rubber, rubber_d, rubber_l):
-        bx, by = cx + 7.5 * side, cy - 4.0                  # the blade's centre
-        hx, hy = cx - 5.5 * side, cy + 11.0                 # the end of the handle
+        bx, by = cx + 8.0 * side, cy - 3.0                  # the blade's centre
+        hx, hy = cx - 1.0 * side, cy + 8.0                  # the end of the handle (round 9: a real paddle's short
+        #                                                     handle, about half the blade's length past it)
         ax, ay = hx - bx, hy - by
         n = math.hypot(ax, ay)
         ax, ay = ax / n, ay / n                             # along the paddle, blade -> handle
-        for y in range(int(cy) - 14, int(cy) + 14):
+        for y in range(int(cy) - 12, int(cy) + 10):
             for x in range(int(cx) - 16, int(cx) + 17):
                 px_, py_ = x + 0.5 - bx, y + 0.5 - by
                 along, across = px_ * ax + py_ * ay, px_ * -ay + py_ * ax
                 # the handle: from inside the blade to its end, 4 px wide (with its outline), the grip a bit wider
                 if 4.0 <= along <= n + 0.5:
-                    half = 1.6 if along < n - 5 else 2.1
+                    half = 1.7 if along < n - 4 else 2.2
                     if abs(across) <= half + 1.0:
                         edge = abs(across) > half or along > n - 0.5
                         c.set(x, y, OUTL if edge else WOOD_D if across * side > 0.6 else WOOD)
@@ -1784,6 +1916,7 @@ def paint(g):
     # 1. ground
     c.rect(0, 0, N * CELL, N * CELL, SNOW)
     paint_pavement(c, g)
+    paint_driveways(c)
     paint_pond(c)
     for y in range(N):
         for x in range(N):
