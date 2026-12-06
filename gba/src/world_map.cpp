@@ -151,12 +151,13 @@ namespace sb
 
         // --- map extras: benches, snowmen, snowballs (world_map_scene(), "map extras")
 
-        // Someone close by says one of these when you sit down on a bench.
+        // One of these shows in a plain box (no speaker) when you sit down on a bench (round 9, decision 0057: it
+        // used to be the nearest person talking).
         constexpr const char* bench_lines[][2] = {
-            { "Comfy bench, right? Just sit", "and watch the snow fall." },
-            { "Taking a break? Good idea.", "Christmas is busy!" },
+            { "A comfy bench. You sit and", "watch the snow fall." },
+            { "Time for a little break.", "Christmas is busy!" },
             { "Shh... you can almost hear", "the snowflakes landing." },
-            { "Save me a seat! I'm getting", "some hot cocoa first." },
+            { "The bench is cold, but the", "view is lovely." },
         };
 
         // What each person says when a snowball hits them (by first name; one of three at random).
@@ -1594,6 +1595,18 @@ namespace sb
                 find_start_cell(x, y);      // intro, adam, charly, tour: where a new save starts
             }
 
+#if defined(SB_TEST_START_X) && defined(SB_TEST_START_Y)
+            // Dev ROM, USERFLAGS="-DSB_TEST_START_X=<cell> -DSB_TEST_START_Y=<cell> [-DSB_TEST_START_DIR=0..3]": the
+            // scenario's state, but start on this cell instead (to drive one spot in the harness, e.g. the pony ride,
+            // or the igloo's plaque from below with SCENARIO=kingcaught). DIR: 0 down, 1 up, 2 left, 3 right.
+            x = SB_TEST_START_X;
+            y = SB_TEST_START_Y;
+#ifdef SB_TEST_START_DIR
+            d = SB_TEST_START_DIR == 1 ? DIR_UP : SB_TEST_START_DIR == 2 ? DIR_LEFT :
+                SB_TEST_START_DIR == 3 ? DIR_RIGHT : DIR_DOWN;
+#endif
+#endif
+
             g_cell_x = x;
             g_cell_y = y;
             g_dir = d;
@@ -2552,9 +2565,10 @@ namespace sb
                     return false;
                 }
 
-                if(x == world_igloo_cooler.x && y == world_igloo_cooler.y - 1)
+                if(y == world_igloo_y + world_igloo_h && x >= world_igloo_x && x < world_igloo_x + world_igloo_w)
                 {
-                    return false;       // (right behind Billy's cooler a cat looked like it sat in it)
+                    return false;       // (v0.6.1 round 2: the bit of shore under the igloo is shut in by the igloo,
+                                        // a rock, the cooler and the ice: a cat put there could never get out)
                 }
 
                 for(int i = 0; i < world_present_count; ++i)
@@ -3208,8 +3222,10 @@ namespace sb
             constexpr int ROD_X = world_igloo_hole.x * CELL + CELL / 2 - HALF_MAP;
             constexpr int ROD_Y = world_igloo_hole.y * CELL - 5 - HALF_MAP;
             constexpr int BOBBER_X = ROD_X + 4, BOBBER_Y = ROD_Y + 6;
-            constexpr int COOLER_X = world_igloo_fisher_spot.x * CELL + CELL + CELL / 2 - HALF_MAP;
-            constexpr int COOLER_Y = world_igloo_fisher_spot.y * CELL + 6 - HALF_MAP;
+            // (v0.6.1 round 2: the cooler is right beside the fisher on his left, below the igloo's right end: the
+            // fish arc over from the hole into it)
+            constexpr int COOLER_X = world_igloo_cooler.x * CELL + CELL / 2 - HALF_MAP;
+            constexpr int COOLER_Y = world_igloo_cooler.y * CELL + 6 - HALF_MAP;
             int fish_wait = 240;                    // frames until the next bite
             int fish_bite = 0;                      // > 0: the bite (and the catch) in progress
             int fish_bites = 0;
@@ -3514,30 +3530,43 @@ namespace sb
             auto sort_people = [&]() {
                 // Everyone who can overlap, by where their feet are (the cats are 16 px tall, everyone else 32, with
                 // the feet on the bottom of the cell), worked out once a frame.
-                struct box { int x, feet, height; bool visible; };
+                // (half_width: 8 for the 16 px wide people and cats, 16 for the 32 px wide pony and reindeer.)
+                struct box { int x, feet, height, half_width; bool visible; };
                 box boxes[max_npcs + CAT_COUNT + 4];
                 int count = 0;
 
-                auto add = [&](const bn::sprite_ptr& sprite, int height) {
-                    boxes[count++] = { sprite.x().integer(), sprite.y().integer() + height / 2, height,
-                                       sprite.visible() };
+                auto add = [&](const bn::sprite_ptr& sprite, int height, int half_width, bool visible) {
+                    boxes[count++] = { sprite.x().integer(), sprite.y().integer() + height / 2, height, half_width,
+                                       visible };
                 };
 
-                add(player, 32);
+                add(player, 32, 8, player.visible());
 
                 for(const npc& n : npcs)
                 {
-                    add(n.sprite, 32);
+                    // (Alyssa on the pony is part of the pony's box, below: she sorts with it, never on her own.)
+                    add(n.sprite, 32, 8, n.sprite.visible() && &n != rider);
                 }
 
                 for(const cat_state& cat : cats)
                 {
-                    add(cat.sprite, 16);
+                    add(cat.sprite, 16, 8, cat.sprite.visible());
                 }
 
-                add(horse, 32);
-                add(reindeer_a, 32);
-                add(reindeer_b, 32);
+                // The pony and its rider sort as one: their feet are the pony's hooves, and the box reaches up to
+                // the rider's head (13 px above the pony's top; place_pony()), so someone just behind the pony whose
+                // feet are level with the rider's chest still counts as behind (round 9, decision 0057).
+                constexpr int RIDER_RISE = 13;
+                int pony_box = count;
+                boxes[count++] = { horse.x().integer(), horse.y().integer() + 16, rider ? 32 + RIDER_RISE : 32, 16,
+                                   horse.visible() };
+                add(reindeer_a, 32, 16, reindeer_a.visible());
+                add(reindeer_b, 32, 16, reindeer_b.visible());
+
+                auto touching = [&](const box& a, const box& b) {
+                    return bn::abs(a.x - b.x) < a.half_width + b.half_width &&
+                           a.feet - a.height < b.feet && b.feet - b.height < a.feet;
+                };
 
                 auto z_for = [&](int me, int alone_z) {
                     bool higher_one = false;    // overlaps someone standing higher (I go in front)
@@ -3548,8 +3577,7 @@ namespace sb
                     {
                         const box& o = boxes[i];
 
-                        if(i != me && o.visible && bn::abs(o.x - m.x) < 16 && o.feet != m.feet &&
-                           o.feet - o.height < m.feet && m.feet - m.height < o.feet)
+                        if(i != me && o.visible && o.feet != m.feet && touching(o, m))
                         {
                             (o.feet < m.feet ? higher_one : lower_one) = true;
                         }
@@ -3563,7 +3591,7 @@ namespace sb
                     return higher_one ? -1 : lower_one ? 1 : alone_z;
                 };
 
-                // (The order of `boxes`: the player, the npcs, the cats.)
+                // (The order of `boxes`: the player, the npcs, the cats, the pony, the reindeer.)
                 player.set_z_order(z_for(0, -1));
 
                 for(int i = 0; i < npcs.size(); ++i)
@@ -3571,21 +3599,83 @@ namespace sb
                     npcs[i].sprite.set_z_order(z_for(1 + i, 0));
                 }
 
-                for(int i = 0; i < cats.size(); ++i)
-                {
-                    cats[i].sprite.set_z_order(z_for(1 + npcs.size() + i, 0));
-                }
-
                 if(rider)
                 {
                     rider->sprite.set_z_order(-1);      // (on the pony: always in front of it; decision 0048)
 
-                    // You in front of the pony (lower on the screen, overlapping): in front of the rider too (0051).
-                    if(bn::abs(player.x() - horse.x()) < 24 && player.y() + 16 > horse.y() + 14 &&
-                       player.y() - 16 < horse.y() + 14)
+                    // You and the pony with its rider (decisions 0051, 0057): the pony is z 0 and its rider -1, so
+                    // overlapping them you're behind both (1) while your feet are higher than its hooves, and in
+                    // front of both (-2) once they're level or lower, at every point of its ride.
+                    sort_sprite(horse, is_behind_something(horse.x(), horse.y()));
+                    rider->sprite.set_bg_priority(horse.bg_priority());
+
+                    if(player.visible() && touching(boxes[0], boxes[pony_box]))
                     {
-                        player.set_z_order(-2);
+                        player.set_z_order(boxes[0].feet < boxes[pony_box].feet ? 1 : -2);
+
+                        // In front of it but behind the top layer (just above the Stable's roof, whose snowy ridge is
+                        // in front of you there): the pony and rider go behind the top layer too, so the z order
+                        // decides (nothing on the top layer reaches the riding lane).
+                        if(boxes[0].feet >= boxes[pony_box].feet && player.bg_priority() == PRIORITY_BEHIND)
+                        {
+                            horse.set_bg_priority(PRIORITY_BEHIND);
+                            rider->sprite.set_bg_priority(PRIORITY_BEHIND);
+                        }
+
+                        // Behind it but in front of the top layer while it's behind it (never on the open lane,
+                        // but just in case): the BG priority would win over the z order, so match it.
+                        if(boxes[0].feet < boxes[pony_box].feet && horse.bg_priority() == PRIORITY_BEHIND &&
+                           player.bg_priority() != PRIORITY_BEHIND)
+                        {
+                            if(int depth = depth_at(player.x(), player.y()); depth >= 0 && (depth & 2))
+                            {
+                                player.set_bg_priority(PRIORITY_BEHIND);
+                            }
+                        }
                     }
+                }
+
+                // The cats fit in between the people round them, now that those have their z (round 9, decision 0057:
+                // Adam saw a cat on Lillian's head): behind everyone lower that it overlaps, in front of everyone higher.
+                // When both can't be (three in a stack), behind wins: a cat is never drawn over someone lower.
+                for(int i = 0; i < cats.size(); ++i)
+                {
+                    const box& m = boxes[1 + npcs.size() + i];
+                    int above_lowest = -2;      // the smallest z that is behind everyone lower (-2: no one lower)
+                    int below_highest = 2;      // the largest z in front of everyone higher (2: no one higher)
+
+                    for(int k = 0; k < count; ++k)
+                    {
+                        const box& o = boxes[k];
+                        bool other_cat = k > npcs.size() && k <= npcs.size() + cats.size();
+
+                        if(other_cat || ! o.visible || o.feet == m.feet || ! touching(o, m))
+                        {
+                            continue;
+                        }
+
+                        int z = k == 0 ? player.z_order() : k <= npcs.size() ? npcs[k - 1].sprite.z_order() :
+                                k == pony_box ? horse.z_order() : k == pony_box + 1 ? reindeer_a.z_order() :
+                                reindeer_b.z_order();
+
+                        if(o.feet > m.feet)
+                        {
+                            above_lowest = bn::max(above_lowest, z + 1);
+                        }
+                        else
+                        {
+                            below_highest = bn::min(below_highest, z - 1);
+                        }
+                    }
+
+                    int z = above_lowest > -2 ? above_lowest : below_highest < 2 ? below_highest : 0;
+                    cats[i].sprite.set_z_order(bn::max(-1, bn::min(z, 1)));    // (no new sort layers)
+                }
+
+                // Ella's brush (by the pony's head) goes with the pony: in front of the top layer or behind it.
+                if(brush)
+                {
+                    brush->set_bg_priority(horse.bg_priority());
                 }
 
                 auto overlaps = [](const bn::sprite_ptr& a, const bn::sprite_ptr& b) {
@@ -3619,6 +3709,67 @@ namespace sb
                     }
                 }
 
+                // The cats against people on a different BG priority (round 9, decision 0057): a cat standing higher
+                // than someone it overlaps who is behind the top layer (a roof, a tree's branches) goes behind it too,
+                // so the z order (the cat at 1) puts it behind them, not on their head. Worked out afresh each frame
+                // from where the cat stands (place_cat_sprite() only does it while it walks).
+                for(cat_state& cat : cats)
+                {
+                    sort_sprite(cat.sprite, is_behind_something(cat.sprite.x(), cat.sprite.y() - 8));
+
+                    if(! cat.sprite.visible())
+                    {
+                        continue;
+                    }
+
+                    if(cat.sprite.bg_priority() == PRIORITY_BEHIND)
+                    {
+                        // ... and the other way round: a cat lower than someone in front of the top layer, where
+                        // nothing on the top layer overlaps the cat (the depth table's "either" bit), comes in front of
+                        // it too, so that person isn't drawn over it.
+                        auto under = [&](const bn::sprite_ptr& person) {
+                            int cat_feet = cat.sprite.y().integer() + 8;
+                            int feet = person.y().integer() + 16;
+                            return person.visible() && person.bg_priority() != PRIORITY_BEHIND && feet < cat_feet &&
+                                   cat_feet - 16 < feet && bn::abs(person.x() - cat.sprite.x()) < 16;
+                        };
+
+                        bool front = under(player);
+
+                        for(const npc& n : npcs)
+                        {
+                            front = front || (&n != rider && under(n.sprite));
+                        }
+
+                        if(int depth = depth_at(cat.sprite.x(), cat.sprite.y() - 8);
+                           front && depth >= 0 && (depth & 2))
+                        {
+                            cat.sprite.set_bg_priority(PRIORITY_IN_FRONT);
+                        }
+
+                        continue;
+                    }
+
+                    auto on_top_of = [&](const bn::sprite_ptr& person) {
+                        int cat_feet = cat.sprite.y().integer() + 8;
+                        int feet = person.y().integer() + 16;
+                        return person.visible() && person.bg_priority() == PRIORITY_BEHIND && cat_feet < feet &&
+                               feet - 32 < cat_feet && bn::abs(person.x() - cat.sprite.x()) < 16;
+                    };
+
+                    bool behind = on_top_of(player);
+
+                    for(const npc& n : npcs)
+                    {
+                        behind = behind || (&n != rider && on_top_of(n.sprite));
+                    }
+
+                    if(behind)
+                    {
+                        cat.sprite.set_bg_priority(PRIORITY_BEHIND);
+                    }
+                }
+
 #ifdef SB_DEV
                 // Dev ROM: the player against everyone, the animals too, and the guides (who walk in scenes)
                 // against the townsfolk. "CHECK FAIL draw_order ..." for a pair drawn the wrong way round.
@@ -3626,7 +3777,10 @@ namespace sb
 
                 for(const npc& n : npcs)
                 {
-                    devlog::check_draw_order(player_name, player, character_name(n.character), n.sprite);
+                    if(&n != rider)     // (the rider is checked with the pony, below)
+                    {
+                        devlog::check_draw_order(player_name, player, character_name(n.character), n.sprite);
+                    }
 
                     if(n.spot >= world_npc_spot_count)
                     {
@@ -3641,7 +3795,45 @@ namespace sb
                     }
                 }
 
-                devlog::check_draw_order(player_name, player, "horse", horse);
+                // (The pony is 32 px wide: checked wherever its box touches yours, not just within 16 px.)
+                if(player.visible() && touching(boxes[0], boxes[pony_box]))
+                {
+                    devlog::check_draw_order(player_name, boxes[0].feet, player.bg_priority(), player.z_order(),
+                                             "horse", boxes[pony_box].feet, horse.bg_priority(), horse.z_order());
+                }
+
+                // The rider sorts as part of the pony: by the pony's hooves, over the pony's box up to her head.
+                if(rider && player.visible() && touching(boxes[0], boxes[pony_box]))
+                {
+                    devlog::check_draw_order(player_name, player.y().round_integer(), player.bg_priority(),
+                                             player.z_order(), character_name(rider->character),
+                                             horse.y().round_integer(), rider->sprite.bg_priority(),
+                                             rider->sprite.z_order());
+                }
+
+                // The cats against everyone they overlap ("CHECK FAIL draw_order Pepper ..."), by their feet (a cat's
+                // centre is 8 px below a person's on the same cell).
+                for(int i = 0; i < cats.size(); ++i)
+                {
+                    const cat_state& cat = cats[i];
+                    const box& c = boxes[1 + npcs.size() + i];
+
+                    auto check_cat = [&](const char* name, const bn::sprite_ptr& person, const box& p) {
+                        if(c.visible && p.visible && touching(c, p))
+                        {
+                            devlog::check_draw_order(cat_names[i], c.feet, cat.sprite.bg_priority(),
+                                                     cat.sprite.z_order(), name, p.feet, person.bg_priority(),
+                                                     person.z_order());
+                        }
+                    };
+
+                    check_cat(player_name, player, boxes[0]);
+
+                    for(int k = 0; k < npcs.size(); ++k)
+                    {
+                        check_cat(character_name(npcs[k].character), npcs[k].sprite, boxes[1 + k]);
+                    }
+                }
                 devlog::check_draw_order(player_name, player, "reindeer_a", reindeer_a);
                 devlog::check_draw_order(player_name, player, "reindeer_b", reindeer_b);
 
@@ -4576,7 +4768,7 @@ namespace sb
             };
 
             // Press A facing a bench: sit down on it (facing you), the music gets softer and the snow heavier,
-            // and someone close by may say something. Any button stands you up again, back where you were.
+            // and a box says something. Any button stands you up again, back where you were.
             auto sit_on_bench = [&](int bench_x, int bench_y) {
                 constexpr int SIT_DY = -3;      // the sit frame's seat on the bench's planks
                 int old_dir = dir;
@@ -4601,29 +4793,11 @@ namespace sb
                 heavy_snow.emplace(6, 1);
                 idle(40);
 
-                // The nearest person within 5 cells of the bench says something.
-                npc* near = nullptr;
-                int near_distance = 6;
-
-                for(npc& n : npcs)
-                {
-                    int distance = bn::max(bn::abs(n.x - bench_x), bn::abs(n.y - bench_y));
-
-                    if(distance < near_distance)
-                    {
-                        near = &n;
-                        near_distance = distance;
-                    }
-                }
-
-                if(near)
-                {
-                    face_guide(*near, direction_towards(near->x, near->y, bench_x, bench_y));
-                    const char* const* line = bench_lines[rand_range(0, int(sizeof(bench_lines) / sizeof(bench_lines[0])) - 1)];
-                    message(name_label(near->character), line[0], line[1]);
-                    face_guide(*near, DIR_DOWN);
-                    idle(1);        // (the A that closed the box doesn't stand you up)
-                }
+                // A plain box (no one speaks; decision 0057).
+                const char* const* line = bench_lines[rand_range(0, int(sizeof(bench_lines) / sizeof(bench_lines[0])) - 1)];
+                SB_EV("bench sit at ", bench_x, ",", bench_y);
+                message(line[0], line[1]);
+                idle(1);        // (the A that closed the box doesn't stand you up)
 
                 while(! bn::keypad::a_pressed() && ! bn::keypad::b_pressed() && ! bn::keypad::start_pressed() &&
                       ! bn::keypad::up_pressed() && ! bn::keypad::down_pressed() && ! bn::keypad::left_pressed() &&
@@ -5450,10 +5624,24 @@ namespace sb
                 scripted = false;
             };
 
-            // Facing the trophy over the igloo's door (the igloo cells under it) once it's up.
+            // Facing the trophy over the igloo's door once it's up: the igloo's top row under the trophy (from the
+            // right, at the fisher's side, or from the path above), or any cell of the igloo's bottom row: from the
+            // cell above the fisher (facing left), or from the shore below it (facing up; round 9, decision 0057: the
+            // doorway faces down). v0.6.1 round 2: the igloo moved up a row and the cooler sits below its right end,
+            // so the igloo is its own rectangle (world_igloo_*), not "everything blocked left of the fisher".
             auto trophy_cell = [&](int x, int y) {
-                return igloo_trophy && layout_at(x, y) == 'B' && y == world_igloo_trophy.y / CELL &&
-                       bn::abs(x * CELL + CELL / 2 - world_igloo_trophy.x) <= CELL;
+                if(! igloo_trophy || x < world_igloo_x || x >= world_igloo_x + world_igloo_w || y < world_igloo_y ||
+                   y >= world_igloo_y + world_igloo_h)
+                {
+                    return false;
+                }
+
+                if(y == world_igloo_y + world_igloo_h - 1)
+                {
+                    return true;
+                }
+
+                return y == world_igloo_trophy.y / CELL && bn::abs(x * CELL + CELL / 2 - world_igloo_trophy.x) <= CELL;
             };
 
             // Its plaque: who brought the King back first, and their helper (the igloo's fisher for them).
