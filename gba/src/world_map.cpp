@@ -32,6 +32,7 @@
 #include "bn_sprite_items_world_prints.h"
 #include "bn_sprite_items_world_reindeer.h"
 #include "bn_sprite_items_world_cats.h"
+#include "bn_sprite_items_world_easton.h"
 #include "bn_sprite_items_chr_cheng.h"
 #include "bn_sprite_items_chr_cherry.h"
 
@@ -76,8 +77,8 @@ namespace sb
     namespace
     {
         constexpr int CELL = 16;
-        constexpr int WALK_SPEED = 2;     // pixels per frame while walking (16 px per cell)
-        constexpr int RUN_SPEED = 4;      // pixels per frame while holding B
+        constexpr int WALK_SPEED = 1;     // pixels per frame while walking (16 px per cell)
+        constexpr int RUN_SPEED = 2;      // pixels per frame while holding B
         constexpr int SLIDE_SPEED = 3;    // pixels per frame while sliding on the ice
         constexpr int HALF_MAP = 256;     // the map image is 512x512, centred on (0, 0)
 
@@ -166,10 +167,14 @@ namespace sb
                                                         // decision 0045 (it was 3, which Adam found far too fast)
         constexpr int JOG_STRIDE_FRAMES = 8;            // frames per jogging stride picture (2 strides a cell)
         constexpr int JOG_PATIENCE = 40;                // frames Cheng waits for you to get out of his way, then turns
-        constexpr int JOG_LOOK = 4;                     // cells ahead of him the cats keep clear (64 frames)
+        constexpr int JOG_LOOK = 7;                     // cells ahead of him the cats keep clear (112 frames)
         constexpr int CAT_PATIENCE = 240;               // frames he (or the pony) waits for a boxed-in cat, then turns
         constexpr int CAT_FRAMES = 6;                   // world_cats: per cat, these poses (make_world_sprites.py)
         constexpr int CAT_SIT = 0, CAT_WALK = 1, CAT_GROOM = 3, CAT_SLEEP = 4, CAT_PURR = 5;
+        constexpr int CAT_STRIDE = 6;                   // pixels walked per walking picture (0079: it was 4)
+        constexpr int BUTT_UP = 20;                     // the pose: Begonia sticks her butt up for a pat (decision 0079);
+                                                        // + 0, 1 wiggling, + 2 a hand on it
+        constexpr int BEGONIA = 1;
         constexpr int LILLIANS_CATS = 2;
         constexpr int CAT_COUNT = LILLIANS_CATS + 1;    // ... and Easton (decision 0073)
         constexpr const char* cat_names[CAT_COUNT] = { "Pepper", "Begonia", "Easton" };
@@ -203,15 +208,18 @@ namespace sb
             { "Swish, swish! The pony", "closes her eyes. So happy!" },
         };
 
-        // Easton (decision 0073): Adam's old cat, now Ella, Aiden and Alyssa's. His frames in world_cats start at
-        // EASTON_FRAME: 0-2, 4 and 5 like the other two, 3 stares at nothing instead of grooming, and these.
-        constexpr int CAT_HOLE_FRAME = LILLIANS_CATS * CAT_FRAMES + 13;     // Pepper, Begonia: staring at the fishing hole
-        constexpr int EASTON_FRAME = LILLIANS_CATS * CAT_FRAMES;
+        constexpr int CAT_HOLE_FRAME = LILLIANS_CATS * CAT_FRAMES;          // Pepper, Begonia: staring at the fishing hole
+        constexpr int BUTT_UP_FRAME = CAT_HOLE_FRAME + LILLIANS_CATS;       // Begonia: BUTT_UP + 0, 1, 2
+
+        // Easton (decision 0073): Adam's old cat, now Ella, Aiden and Alyssa's. He's a bit bigger than the other two, so he
+        // has his own 32x32 sheet, world_easton (decision 0079), placed like their 16x16 ones. Its frames: 0-2, 4 and 5
+        // like the other two, 3 stares at nothing instead of grooming, and these.
         constexpr int EASTON_STARE = CAT_GROOM, EASTON_FLOP = 6, EASTON_NIBBLE = 8, EASTON_SNIFF = 10, EASTON_BUTT = 11,
-                      EASTON_HISS = 12;
+                      EASTON_HISS = 12, EASTON_BITE = 13;
+        constexpr int EASTON_HALF_WIDTH = 11;           // of what's drawn (the other two: 8)
         constexpr int EASTON_GREET_CELLS = 6;           // he runs to Adam or Charly from this close (cells) ...
         constexpr int EASTON_GREET_WALK = 10;           // ... if it's at most this many steps
-        constexpr int FISH_FRAME = 49;                  // world_fx: a little blue fish
+        constexpr int FISH_FRAME = 65;                  // world_fx: Billy's fish for him, and (+ 1) half eaten
 
         // What he does when you talk to him (they rotate).
         constexpr const char* easton_family_lines[3][2] = {
@@ -229,21 +237,60 @@ namespace sb
             { "Easton sits on your boots.", "He missed you so much!" },
             { "BONK! BONK! BONK!", "Best friends since forever." },
         };
-        constexpr const char* easton_billy_lines[3][2] = {
-            { "What did I ever do to you?", "" },
-            { "Is it the hat? It's the hat,", "isn't it?" },
-            { "I'm a nice guy! Ask anyone!", "Ask the fish! ...Wait, no." },
+        // Billy (decision 0079). Easton doesn't like him until he gets a fish, and not any more once Billy says No.
+        constexpr const char* easton_billy_lines[3][2] = {              // never had a fish
+            { "What did I ever do to you?", "I haven't even said hi yet!" },
+            { "Ow, my feelings! Everybody", "likes me! Ask the fish!" },
+            { "I said hi. He said HSSS.", "I don't think that's a hi." },
         };
-        constexpr const char* easton_more_fish_lines[3][2] = {
+        constexpr const char* easton_billy_no_lines[3][2] = {
+            { "Easton glares at you from a", "safe distance." },
+            { "Easton turns up his nose.", "No fish, no friends." },
+            { "Easton: Hss.", "(Come back with a fish.)" },
+        };
+        constexpr const char* easton_ex_lines[3][2] = {                 // he had one, then Billy said No
+            { "One fish ago, we were", "friends! Best friends!" },
+            { "You bonked me! With love!", "Did that mean nothing?" },
+            { "I said no ONE time! Who", "remembers that? ...Cats do." },
+        };
+        constexpr const char* easton_ex_no_lines[3][2] = {
+            { "Easton adds it to his list.", "It's a long list." },
+            { "Easton has nothing more to", "say to you. Except hsss." },
+            { "Two noes. Easton can count,", "you know." },
+        };
+        constexpr const char* easton_won_back_lines[3][2] = {
+            { "Bonk! You're forgiven.", "Friends again! For now." },
+            { "Sniff... chomp... BONK!", "What fight? There's no fight." },
+            { "Easton takes you back.", "The fish did the talking." },
+        };
+        constexpr const char* easton_more_fish_lines[3][2] = {          // friends
             { "Bonk! Easton smells fish.", "Got another one?" },
             { "Easton bonks your pocket.", "The fish pocket." },
             { "Bonk! Easton sits down and", "waits. For fish." },
         };
         constexpr const char* easton_ate_lines[3][2] = {
             { "CHOMP! Easton loves you,", "Billy. (And your fish.)" },
-            { "Gone in two bites. Bonk!", "That was a thank-you." },
+            { "Gone in two bites. Bonk!", "Still best friends." },
             { "Easton licks his whiskers.", "Best fisherman in town!" },
         };
+        constexpr const char* easton_offended_lines[3][2] = {           // friends, until he heard No
+            { "No?! Easton can't believe it.", "The friendship is over." },
+            { "Easton takes back his bonk.", "He takes back ALL the bonks." },
+            { "Easton's tail goes FWOOF.", "You're not friends anymore." },
+        };
+        constexpr const char* easton_offended_billy_lines[3][2] = {
+            { "Wait! I meant later!", "Easton? Buddy?" },
+            { "But... we had something", "special! We had fish!" },
+            { "I have to keep SOME fish!", "I'm a fisherman!" },
+        };
+        // Press A on him while he's on his back (decision 0079): he bites, whoever you are.
+        constexpr const char* easton_bite_lines[3][2] = {
+            { "CHOMP! Never touch the", "belly. It was a trap!" },
+            { "CHOMP! It looked so soft.", "That's how he gets you." },
+            { "CHOMP! Everybody falls for", "the belly. Every time." },
+        };
+        constexpr const char* easton_bite_billy_lines[2] = { "Billy: I trusted that belly!", "Easton looks very pleased." };
+        constexpr const char* easton_bite_cheng_lines[2] = { "Cheng: Ow! Ow! Ah... ACHOO!", "Bitten AND allergic." };
         // What Aiden says about him once his snowman is dressed (they rotate with his sledding line).
         constexpr const char* aiden_snowman_lines[3][2] = {
             { "My cat Easton watched us! He", "says it needs whiskers." },
@@ -497,6 +544,7 @@ namespace sb
         int g_brush_turn = 0;                       // ... Ella brushing the pony
         int g_sneeze_turn = 0;                      // ... Cheng's allergy lines
         int g_easton_turn = 0;                      // ... Easton's lines (decision 0073)
+        int g_easton_bites = 0;                     // ... and what he says with his teeth (decision 0079)
         int g_aiden_turn = 0;                       // ... what Aiden says once his snowman is dressed
         int g_easton_greeted = 0;                   // who Easton has run to since power-on (a bit each: Adam, Charly)
 
@@ -518,6 +566,7 @@ namespace sb
             g_cat_turn = 0;
             g_sneeze_turn = 0;
             g_easton_turn = 0;
+            g_easton_bites = 0;
             g_aiden_turn = 0;
             g_easton_greeted = 0;
         }
@@ -2755,8 +2804,19 @@ namespace sb
                 return i == easton && (easton_does == easton_job::GREET || cats[i].butt_x || cats[i].butt_y);
             };
 
-            auto cat_base = [&](int i) { return i == easton ? EASTON_FRAME : i * CAT_FRAMES; };
+            auto cat_base = [&](int i) { return i == easton ? 0 : i * CAT_FRAMES; };
+
+            // Shows a frame of the cat's own sheet.
+            auto set_cat_frame = [&](int i, int frame) {
+                cats[i].sprite.set_tiles(i == easton ? bn::sprite_items::world_easton.tiles_item() :
+                                                       bn::sprite_items::world_cats.tiles_item(), frame);
+            };
+
             SB_DEV_ONLY(auto cat_name = [&](int i) { return cat_names[i == easton ? LILLIANS_CATS : i]; };)
+
+            // Begonia `t` frames into her butt pats: up comes the butt, a pat every 28 frames (Lillian's hand is down while
+            // (t / 14) % 2), and a wiggle the other way in between.
+            auto butt_pose = [&](int t) { return BUTT_UP + ((t / 14) % 2 ? 2 : (t / 28) % 2); };
 
             // The frame a cat's pose shows now (Easton waves his paws when he's flopped over, and chews).
             auto cat_pose_frame = [&](int i) {
@@ -2766,6 +2826,11 @@ namespace sb
                    cats[i].y == cat_fishing_spots[i].y)
                 {
                     return CAT_HOLE_FRAME + i;      // staring at the fishing hole
+                }
+
+                if(i != easton && pose >= BUTT_UP)
+                {
+                    return BUTT_UP_FRAME + pose - BUTT_UP;
                 }
 
                 int step = i != easton ? 0 : pose == EASTON_FLOP ? (frame_count() / 24) % 2 :
@@ -2779,9 +2844,11 @@ namespace sb
                 return x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1;
             };
 
-            // ... where he stays: not right above the snowman or Aiden, who would hide him.
+            // ... where he stays: not right above the snowman or Aiden, who would hide him, and not right by the Stable's wall
+            // (he's a bit wider than a cell).
             auto easton_rests = [&](int x, int y) {
-                return easton_patch(x, y) && ! solid_tile(layout_at(x, y + 1)) && ! npc_at(x, y + 1);
+                return easton_patch(x, y) && ! solid_tile(layout_at(x, y + 1)) && ! npc_at(x, y + 1) &&
+                       (! solid_tile(layout_at(x + 1, y)) || x + 1 == world_easton_grass.x);
             };
 
             auto easton_home = [&](int x, int y) {
@@ -2825,6 +2892,11 @@ namespace sb
                 if(solid_tile(c) || c == '~' || place_at(x, y) >= 0 || npc_at(x, y) || pony_near(x, y))
                 {
                     return false;
+                }
+
+                if(x == world_igloo_x && y == world_igloo_y + world_igloo_h + 1)
+                {
+                    return false;       // (the one cell of shore below that, shut in by a rock, the trees and the ice: the same)
                 }
 
                 if(y == world_igloo_y + world_igloo_h && x >= world_igloo_x && x < world_igloo_x + world_igloo_w)
@@ -2927,8 +2999,7 @@ namespace sb
                     if(cat_fits(x, y, -1) && ! player_on(x, y) && (easton_follows || easton_patch(x, y)))
                     {
                         easton = cats.size();
-                        bn::sprite_ptr sprite = bn::sprite_items::world_cats.create_sprite(world_x(x), world_y(y) + 8,
-                                                                                        EASTON_FRAME);
+                        bn::sprite_ptr sprite = bn::sprite_items::world_easton.create_sprite(world_x(x), world_y(y) + 8);
                         sprite.set_camera(camera);
                         cats.push_back({ sprite, x, y });
                         cats.back().timer = rand_range(60, 120);
@@ -3029,6 +3100,12 @@ namespace sb
             auto easton_next = [&](cat_state& cat, int& tx, int& ty) {
                 int roll = rand_range(0, 99);
 
+#ifdef SBT_MAP_EASTON_POSE
+                cat.pose = SBT_MAP_EASTON_POSE;     // (test switch: he just does this, all the time)
+                cat.timer = 600;
+                return;
+#endif
+
                 if(easton_follows)
                 {
                     // With you, and you're standing about: bumps you now and then, flops, stares at nothing, naps.
@@ -3078,9 +3155,9 @@ namespace sb
                 }
                 else
                 {
-                    cat.pose = roll < 68 ? EASTON_FLOP : roll < 82 ? EASTON_STARE : roll < 94 ? CAT_SLEEP : CAT_PURR;
+                    cat.pose = roll < 74 ? EASTON_FLOP : roll < 85 ? EASTON_STARE : roll < 95 ? CAT_SLEEP : CAT_PURR;
                     cat.left = rand_range(0, 1);
-                    cat.timer += cat.pose == CAT_SLEEP ? 300 : 0;
+                    cat.timer += cat.pose == CAT_SLEEP || cat.pose == EASTON_FLOP ? 300 : 0;
                     SB_EV("easton: pose ", cat.pose);
                 }
             };
@@ -3388,17 +3465,22 @@ namespace sb
 
                     if(cat.move_left > 0)
                     {
-                        // Strolling (1 px a frame), or trotting to keep up / out of your way (2), or running (4).
+                        // Decision 0079: a lazy stroll (a pixel every other frame), walking along with you or out of
+                        // someone's way (1 a frame, so they set off early: JOG_LOOK), and 2 only to keep up or in a hurry.
                         bool runs = i == easton && easton_does == easton_job::GREET;
                         int far = follows ? bn::abs(cat.x - cell_x) + bn::abs(cat.y - cell_y) : 0;
-                        bool dash = far > 4 || runs || (cat.timer < 0 && bn::keypad::b_held()) ||  // (you're running)
+                        bool dash = far > 4 || runs || ((follows || cat.timer < 0) && bn::keypad::b_held()) ||  // (you're running)
+                                    (! may_start && cat_way[i].length) ||       // (a scene is waiting for it)
+                                    (cat.timer < 0 && jogger &&                 // (Cheng is right there)
+                                     bn::abs(cat.sprite.x() - jogger->sprite.x()) < CELL * 2 &&
+                                     bn::abs(cat.sprite.y() - 8 - jogger->sprite.y()) < CELL * 2) ||
                                     someone_on(cat.x, cat.y);       // (and it couldn't turn back: out from under them)
-                        int speed = bn::min(dash ? 4 : follows || cat.timer < 0 ? 2 : 1, cat.move_left);
+                        int speed = bn::min(dash ? 2 : follows || cat.timer < 0 ? 1 : frame_count() % 2, cat.move_left);
                         cat.move_left -= speed;
                         bn::fixed x = cat.sprite.x() + (cat.dir == DIR_LEFT ? -speed : cat.dir == DIR_RIGHT ? speed : 0);
                         bn::fixed y = cat.sprite.y() + (cat.dir == DIR_UP ? -speed : cat.dir == DIR_DOWN ? speed : 0);
                         place_cat_sprite(cat, x, y);
-                        frame = cat_base(i) + CAT_WALK + (bn::abs(x.integer() + y.integer()) / 4) % 2;
+                        frame = cat_base(i) + CAT_WALK + (bn::abs(x.integer() + y.integer()) / CAT_STRIDE) % 2;
 
                         if(cat.move_left == 0)
                         {
@@ -3592,6 +3674,7 @@ namespace sb
                             };
 
                             if(walkable(tx, ty) && find_path(cat.x, cat.y, tx, ty, walkable, path) && path.length &&
+                               (dodges || ! player_on(path.x[0], path.y[0])) &&     // (never onto your cell)
                                (i != easton || easton_does != easton_job::GREET || path.length <= EASTON_GREET_WALK))
                             {
                                 cat_steps(cat, path.x[0], path.y[0], hurry);
@@ -3629,7 +3712,7 @@ namespace sb
                             else if((cat.timer / 8) % 2)
                             {
                                 // Bonk: his head pushes at them, and again.
-                                place_cat_sprite(cat, world_x(cat.x) + cat.butt_x * 4, world_y(cat.y) + 8 + cat.butt_y * 4);
+                                place_cat_sprite(cat, world_x(cat.x) + cat.butt_x * 3, world_y(cat.y) + 8 + cat.butt_y * 3);
                             }
                         }
                     }
@@ -3637,7 +3720,7 @@ namespace sb
                     if(frame != cat.shown)
                     {
                         cat.shown = frame;
-                        cat.sprite.set_tiles(bn::sprite_items::world_cats.tiles_item(), frame);
+                        set_cat_frame(i, frame);
                     }
 
                     cat.sprite.set_horizontal_flip(cat.left);
@@ -4522,10 +4605,10 @@ namespace sb
 
                 if(t >= 0)
                 {
-                    // Eating: facing her, nibbling. Petted: eyes shut, purring (Pepper's head is on Lillian's side, and
-                    // so is Begonia's butt).
+                    // Eating: facing her, nibbling. Petted: Pepper shuts her eyes and purrs, her head on Lillian's side.
+                    // Begonia gets butt pats: front down, butt up on Lillian's side (decision 0079).
                     cat.left = t < eat ? cat_time.side > 0 : cat_time.side < 0;
-                    cat.pose = t >= eat ? CAT_PURR : (t / 10) % 2 ? CAT_GROOM : CAT_WALK;
+                    cat.pose = ! treat ? butt_pose(t) : t >= eat ? CAT_PURR : (t / 10) % 2 ? CAT_GROOM : CAT_WALK;
 
                     if(t == eat + 30 && heart_age < 0)
                     {
@@ -4543,7 +4626,7 @@ namespace sb
                     int frame = t < eat ? 2 : ((t - eat) / 14) % 2;
                     family_show(*n, cat_time.shown, LILLIAN_CAT_FRAME + frame, cat_time.side < 0);
                     // (a lean towards the cat, so her hand is on it, and a pixel down, so she's drawn in front of it)
-                    n->sprite.set_position(world_x(n->x) + cat_time.side * (frame == 2 ? 2 : 4), world_y(n->y) + 1);
+                    n->sprite.set_position(world_x(n->x) + cat_time.side * (frame == 2 || ! treat ? 2 : 4), world_y(n->y) + 1);
                 }
             };
 
@@ -4878,7 +4961,7 @@ namespace sb
 
                 for(const cat_state& cat : cats)
                 {
-                    add(cat.sprite, 16, 8, cat.sprite.visible());
+                    add(cat.sprite, 16, cat.sprite.dimensions().width() > 16 ? EASTON_HALF_WIDTH : 8, cat.sprite.visible());
                 }
 
                 // The pony and its rider sort as one: their feet are the pony's hooves, and the box reaches up to
@@ -5053,6 +5136,7 @@ namespace sb
                 // from where the cat stands (place_cat_sprite() only does it while it walks).
                 for(cat_state& cat : cats)
                 {
+                    int reach = 8 + (cat.sprite.dimensions().width() > 16 ? EASTON_HALF_WIDTH : 8);
                     sort_sprite(cat.sprite, is_behind_something(cat.sprite.x(), cat.sprite.y() - 8));
 
                     if(! cat.sprite.visible())
@@ -5069,7 +5153,7 @@ namespace sb
                             int cat_feet = cat.sprite.y().integer() + 8;
                             int feet = person.y().integer() + 16;
                             return person.visible() && person.bg_priority() != PRIORITY_BEHIND && feet < cat_feet &&
-                                   cat_feet - 16 < feet && bn::abs(person.x() - cat.sprite.x()) < 16;
+                                   cat_feet - 16 < feet && bn::abs(person.x() - cat.sprite.x()) < reach;
                         };
 
                         bool front = under(player);
@@ -5092,7 +5176,7 @@ namespace sb
                         int cat_feet = cat.sprite.y().integer() + 8;
                         int feet = person.y().integer() + 16;
                         return person.visible() && person.bg_priority() == PRIORITY_BEHIND && cat_feet < feet &&
-                               feet - 32 < cat_feet && bn::abs(person.x() - cat.sprite.x()) < 16;
+                               feet - 32 < cat_feet && bn::abs(person.x() - cat.sprite.x()) < reach;
                     };
 
                     bool behind = on_top_of(player);
@@ -7675,7 +7759,7 @@ namespace sb
                 cat.butt_x = 0;
                 cat.butt_y = 0;
                 cat.shown = cat_pose_frame(k);
-                cat.sprite.set_tiles(bn::sprite_items::world_cats.tiles_item(), cat.shown);
+                set_cat_frame(k, cat.shown);
 
                 if(k == easton)
                 {
@@ -7695,7 +7779,7 @@ namespace sb
                 for(int i = 1; i <= frames; ++i)
                 {
                     bn::fixed p = bn::fixed(i) / frames;
-                    cat.pose = lift ? pose : CAT_WALK + (i / 4) % 2;
+                    cat.pose = lift ? pose : CAT_WALK + (i / CAT_STRIDE) % 2;
                     place_cat_sprite(cat, from_x + (world_x(x) - from_x) * p,
                                      from_y + (world_y(y) + 8 - from_y) * p - lift * 4 * p * (1 - p));
                     idle(1);
@@ -7708,7 +7792,7 @@ namespace sb
             // it's Easton pushing his head at you, a nudge every 20 frames.
             auto cat_loves_you = [&](int k, int frames, int butts, int hearts) {
                 cat_state& cat = cats[k];
-                constexpr int push[20] = { 0, 1, 2, 4, 5, 5, 4, 3, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+                constexpr int push[20] = { 0, 1, 1, 2, 3, 3, 3, 2, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
                 int dx = bn::clamp(cell_x - cat.x, -1, 1), dy = bn::clamp(cell_y - cat.y, -1, 1);
                 int each = frames / bn::max(hearts, 1);
 
@@ -7720,7 +7804,7 @@ namespace sb
                     {
                         place_cat_sprite(cat, world_x(cat.x) + dx * p, world_y(cat.y) + 8 + dy * p);
 
-                        if(p == 5 && push[i % 20 - 1] == 4)
+                        if(i % 20 == 4 && i < butts * 20)
                         {
                             sfx(bn::sound_items::sfx_bump);
                         }
@@ -7752,26 +7836,10 @@ namespace sb
                 return cat_fits(x, y, k) ? world_cell{ x, y } : world_cell{ cat.x, cat.y };
             };
 
-            // Cheng is allergic to cats (decision 0073), and they love him for it: he sneezes himself back a step, and the
-            // cat comes after him.
-            auto cheng_sneezes = [&](int k) {
-                cat_state& cat = cats[k];
-                cat_settles(k, CAT_SIT);
-                const char* name = cat_names[k == easton ? LILLIANS_CATS : k];
-                int old_x = cell_x, old_y = cell_y;
-                int dx = bn::clamp(cell_x - cat.x, -1, 1), dy = bn::clamp(cell_y - cat.y, -1, 1);
+            // You jump back a cell from a cat, if there's room (else on the spot). The effect sprite goes after `effect_frames`.
+            auto jump_back = [&](int dx, int dy, int effect_frames) {
                 int bx = cell_x + dx, by = cell_y + dy;
                 bool room = ! blocked(bx, by) && cat_fits(bx, by, -1);      // (no ice, doormat, present or cat)
-
-                for(int i = 0; i < 32; ++i)         // ah... ah...
-                {
-                    player.set_y(pos_y - (i % 16 < 8 ? 0 : 1 + i / 16));
-                    idle(1);
-                }
-
-                sfx(bn::sound_items::sfx_whoosh);   // CHOO!
-                take_effect(61);
-                effect.set_position(pos_x - dx * 8, pos_y - dy * 4);
 
                 if(room)
                 {
@@ -7791,9 +7859,38 @@ namespace sb
                     sort_sprite(player, is_behind_something(pos_x, pos_y));
                     bn::fixed_point moved = place_camera();
                     camera_moved += moved;
-                    effect.set_visible(i < 10);
+
+                    if(effect_frames)
+                    {
+                        effect.set_visible(i < effect_frames);
+                    }
+
                     idle(1);
                 }
+
+                return room;
+            };
+
+            // Cheng is allergic to cats (decision 0073), and they love him for it: he sneezes himself back a step, and the
+            // cat comes after him.
+            auto cheng_sneezes = [&](int k) {
+                cat_state& cat = cats[k];
+                cat_settles(k, CAT_SIT);
+                const char* name = cat_names[k == easton ? LILLIANS_CATS : k];
+                int old_x = cell_x, old_y = cell_y;
+                int dx = bn::clamp(cell_x - cat.x, -1, 1), dy = bn::clamp(cell_y - cat.y, -1, 1);
+
+                for(int i = 0; i < 32; ++i)         // ah... ah...
+                {
+                    player.set_y(pos_y - (i % 16 < 8 ? 0 : 1 + i / 16));
+                    idle(1);
+                }
+
+                sfx(bn::sound_items::sfx_whoosh);   // CHOO!
+                take_effect(61);
+                effect.set_position(pos_x - dx * 8, pos_y - dy * 4);
+
+                bool room = jump_back(dx, dy, 10);
 
                 if(room && cat_fits(old_x, old_y, k))
                 {
@@ -7829,18 +7926,106 @@ namespace sb
                 cat.timer = 60;
             };
 
-            // Billy gives Easton a fish: it lands in front of him, he sniffs it (the first time) and eats it.
-            auto easton_gets_fish = [&](bool sniffs) {
+            // Could you see all of Easton on (x, y)? Nobody and nothing right below him, and not under a roof or a tree.
+            auto easton_shows = [&](int x, int y) {
+                return ! solid_tile(layout_at(x, y + 1)) && ! npc_at(x, y + 1) && ! player_on(x, y + 1) &&
+                       ! pony_near(x, y + 1) && ! is_behind_something(world_x(x), world_y(y));
+            };
+
+            // Easton walks to the nearest cell where you can see all of him: right by you if he can, or with `to_you` only
+            // there. He stays if he's on one.
+            auto easton_comes_out = [&](bool to_you) {
                 cat_state& cat = cats[easton];
+                int now = bn::abs(cat.x - cell_x) + bn::abs(cat.y - cell_y);
+
+                if(easton_shows(cat.x, cat.y) && (! to_you || now == 1))
+                {
+                    return;
+                }
+
+                auto walkable = [&](int x, int y) { return cat_fits(x, y, easton) && ! player_on(x, y); };
+                cell_path best, path;
+                int best_score = 100;
+
+                for(int y = cell_y - 2; y <= cell_y + 2; ++y)
+                {
+                    for(int x = cell_x - 2; x <= cell_x + 2; ++x)
+                    {
+                        int away = bn::abs(x - cell_x) + bn::abs(y - cell_y);
+
+                        if(away <= (to_you ? 1 : 2) && walkable(x, y) && easton_shows(x, y) && ! mover_coming(x, y) &&
+                           find_path(cat.x, cat.y, x, y, walkable, path) && path.length <= 6)
+                        {
+                            int score = path.length + (away == 1 ? 0 : 2);
+
+                            if(score < best_score)
+                            {
+                                best_score = score;
+                                best = path;
+                            }
+                        }
+                    }
+                }
+
+                if(best_score < 100)
+                {
+                    for(int k = 0; k < best.length; ++k)
+                    {
+                        cat.left = best.x[k] < cat.x || (best.x[k] == cat.x && cat.left);
+                        cat_goes(easton, best.x[k], best.y[k], 0);
+                    }
+
+                    cat.left = pos_x < cat.sprite.x() || (pos_x == cat.sprite.x() && cat.left);
+                    cat.pose = CAT_SIT;
+                }
+            };
+
+            // Billy gives Easton a fish: from his hand to the ground in front of Easton's nose (he backs up a step for it if
+            // Billy is right there), he sniffs it and eats it, and comes to Billy. Nobody and nothing is ever over the fish
+            // or under it (decision 0079). With no room anywhere it goes right to his mouth.
+            auto easton_gets_fish = [&](bool sniffs) {
+                easton_comes_out(false);
+                cat_state& cat = cats[easton];
+
+                if(cat.y == cell_y && bn::abs(cat.x - cell_x) == 1)
+                {
+                    world_cell back = cat_behind(easton);
+
+                    if(easton_shows(back.x, back.y) && ! (back.x == cat.x && back.y == cat.y))
+                    {
+                        cat.pose = CAT_SIT;
+                        cat_goes(easton, back.x, back.y, 0);
+                    }
+                }
+
+                // (room for the fish on that side of him? Off to Billy's side he tries the other one too)
+                auto free_side = [&](int side) {
+                    int x = cat.x + side;
+                    return cat_fits(x, cat.y, -1) && ! player_on(x, cat.y) && easton_shows(x, cat.y);
+                };
+
+                if(cat.x == cell_x && ! free_side(cat.left ? -1 : 1) && free_side(cat.left ? 1 : -1))
+                {
+                    cat.left = ! cat.left;
+                }
+
                 int side = cat.left ? -1 : 1;
-                bn::fixed to_x = cat.sprite.x() + side * 11, to_y = cat.sprite.y() + 2;
+                int dx = bn::clamp(cat.x - cell_x, -1, 1), dy = cat.x == cell_x ? bn::clamp(cat.y - cell_y, -1, 1) : 0;
+                bool room = free_side(side);
+                bool seen = easton_shows(cat.x, cat.y);     // (nowhere to go: he catches it over your head)
+                bn::fixed from_x = pos_x + dx * 10, from_y = pos_y + (dy < 0 ? -20 : dy > 0 ? 18 : 4);
+                bn::fixed to_x = cat.sprite.x() + side * (room ? 16 : seen ? 5 : 0);
+                bn::fixed to_y = cat.sprite.y() + (seen ? 4 : -18);     // (its belly on the ground by his feet)
+                face_player(dx < 0 ? DIR_LEFT : dx > 0 ? DIR_RIGHT : dy < 0 ? DIR_UP : DIR_DOWN);
+                cat.pose = CAT_SIT;
                 take_effect(FISH_FRAME);
+                effect.set_horizontal_flip(side > 0);       // (head first)
                 sfx(bn::sound_items::sfx_whoosh);
 
                 for(int i = 0; i <= 20; ++i)
                 {
                     bn::fixed p = bn::fixed(i) / 20;
-                    effect.set_position(pos_x + (to_x - pos_x) * p, pos_y + (to_y - pos_y) * p - 64 * p * (1 - p));
+                    effect.set_position(from_x + (to_x - from_x) * p, from_y + (to_y - from_y) * p - 40 * p * (1 - p));
                     idle(1);
                 }
 
@@ -7851,16 +8036,57 @@ namespace sb
                 }
 
                 cat.pose = EASTON_NIBBLE;
+                SB_SHOT("easton_fish");
+                idle(12);
 
-                for(int bite = 0; bite < 3; ++bite)
+                for(int bite = 0; bite < 2; ++bite)
                 {
                     sfx(bn::sound_items::sfx_chomp);
-                    effect.set_visible(bite < 2);
-                    idle(18);
+                    effect.set_tiles(bn::sprite_items::world_fx.tiles_item(), FISH_FRAME + 1);
+                    effect.set_visible(bite < 1);
+                    idle(24);
                 }
 
                 effect.set_visible(false);
+                effect.set_horizontal_flip(false);
                 SB_EV("easton: ate Billy's fish");
+                cat.pose = CAT_SIT;
+                easton_comes_out(true);
+            };
+
+            // You pressed A on his belly: CHOMP! You jump back a step, and he rolls back up (and still likes you, if he did).
+            auto easton_bites = [&]() {
+                cat_state& cat = cats[easton];
+                int me = player_character();
+                int dx = bn::clamp(cell_x - cat.x, -1, 1), dy = bn::clamp(cell_y - cat.y, -1, 1);
+                cat_settles(easton, EASTON_BITE);
+
+                for(int i = 1; i <= 4; ++i)     // (a little pounce)
+                {
+                    place_cat_sprite(cat, world_x(cat.x) + dx * i, world_y(cat.y) + 8 + dy * i - (i == 2 || i == 3 ? 3 : 1));
+                    idle(1);
+                }
+
+                sfx(bn::sound_items::sfx_chomp);
+                jump_back(dx, dy, 0);
+                SB_SHOT("easton_bite");
+                place_cat_sprite(cat, world_x(cat.x), world_y(cat.y) + 8);
+                idle(14);
+                SB_EV("easton: bites ", character_name(me));
+
+                if(me == chr::BILLY || me == chr::CHENG)
+                {
+                    const char* const* line = me == chr::BILLY ? easton_bite_billy_lines : easton_bite_cheng_lines;
+                    message("CHOMP! Easton bites you!", line[0], line[1]);
+                }
+                else
+                {
+                    const char* const* line = easton_bite_lines[g_easton_bites++ % 3];
+                    message(line[0], line[1]);
+                }
+
+                cat.pose = me == chr::BILLY && ! progress::easton_fish_given() ? CAT_SIT : CAT_PURR;
+                cat.timer = 120;
             };
 
             // Easton (decision 0073). Who you are decides what he does: his family (Aiden, Ella, Alyssa) get a headbutt,
@@ -7875,36 +8101,53 @@ namespace sb
                 SB_EV("easton: ", character_name(me), " talks to him, turn ", turn, " met ", int(progress::easton_met(me)),
                       " fish ", int(progress::easton_fish_given()));
 
-                if(me == chr::BILLY && ! progress::easton_fish_given())
-                {
-                    world_cell from = { cat.x, cat.y };
+                auto hisses = [&]() {
                     world_cell back = cat_behind(easton);
                     cat.pose = EASTON_HISS;
                     sfx(bn::sound_items::sfx_hurt);
                     cat_goes(easton, back.x, back.y, 6);
-                    message("Easton: Hssssss!");
-                    message("Billy:", easton_billy_lines[turn][0], easton_billy_lines[turn][1]);
+                };
 
-                    if(ask("Give him a fish?", "You always have one on you.", "", fish_choices, 1) != 0)
+                if(me == chr::BILLY && ! progress::easton_fish_given())
+                {
+                    // He doesn't like Billy: never had a fish from him, or Billy said No since (`ex`: they were friends).
+                    bool ex = progress::easton_met(me);
+                    const char* const* hurt = ex ? easton_ex_lines[turn] : easton_billy_lines[turn];
+                    world_cell from = { cat.x, cat.y };
+                    hisses();
+                    message(ex ? "Easton: Hsss! (He remembers.)" : "Easton: Hssssss!");
+                    message("Billy:", hurt[0], hurt[1]);
+
+                    if(ask(ex ? "Say sorry with a fish?" : "Give him a fish?",
+                           ex ? "It worked last time." : "You always have one on you.", "", fish_choices, 1) != 0)
                     {
-                        message("Easton glares at you.", "He still doesn't like you.");
+                        const char* const* no = ex ? easton_ex_no_lines[turn] : easton_billy_no_lines[turn];
+                        message(no[0], no[1]);
                         cat.timer = 90;
                         return;
                     }
 
-                    cat.pose = CAT_SIT;
                     easton_gets_fish(true);
                     progress::set_easton_fish_given();
                     progress::set_easton_met(me);
 
-                    if(cat.x != from.x || cat.y != from.y)
+                    if(bn::abs(cat.x - cell_x) + bn::abs(cat.y - cell_y) > 1 && cat_fits(from.x, from.y, easton) &&
+                       bn::abs(cat.x - from.x) + bn::abs(cat.y - from.y) == 1)
                     {
-                        cat_goes(easton, from.x, from.y, 0);
+                        cat_goes(easton, from.x, from.y, 0);    // (no room beside you: back where he was)
                     }
 
                     cat.pose = EASTON_BUTT;
                     cat_loves_you(easton, 60, 2, 1);
-                    message("Bonk! Easton headbutts you!", "One fish, and you're friends.");
+
+                    if(ex)
+                    {
+                        message(easton_won_back_lines[turn][0], easton_won_back_lines[turn][1]);
+                    }
+                    else
+                    {
+                        message("Bonk! Easton headbutts you!", "One fish, and you're friends.");
+                    }
                 }
                 else if(me == chr::BILLY)
                 {
@@ -7914,17 +8157,22 @@ namespace sb
                     idle(1);
                     message(easton_more_fish_lines[turn][0], easton_more_fish_lines[turn][1]);
 
-                    if(ask("Give him a fish?", "There's always one more.", "", fish_choices, 1) != 0)
+                    if(ask("Give him another fish?", "There's always one more.", "", fish_choices, 1) != 0)
                     {
-                        message("Easton keeps sitting there.", "He can wait all day.");
+                        // No?! Back to hissing (saved), until the next fish.
+                        progress::set_easton_fish_given(false);
+                        SB_EV("easton: offended");
+                        hisses();
+                        message(easton_offended_lines[turn][0], easton_offended_lines[turn][1]);
+                        message("Billy:", easton_offended_billy_lines[turn][0], easton_offended_billy_lines[turn][1]);
+                        cat.timer = 90;
+                        return;
                     }
-                    else
-                    {
-                        easton_gets_fish(false);
-                        cat.pose = CAT_PURR;
-                        cat_loves_you(easton, 45, 0, 1);
-                        message(easton_ate_lines[turn][0], easton_ate_lines[turn][1]);
-                    }
+
+                    easton_gets_fish(false);
+                    cat.pose = CAT_PURR;
+                    cat_loves_you(easton, 45, 0, 1);
+                    message(easton_ate_lines[turn][0], easton_ate_lines[turn][1]);
                 }
                 else if(me == chr::ADAM || me == chr::CHARLY)
                 {
@@ -8046,10 +8294,87 @@ namespace sb
                 message(line[0], line[1]);
             };
 
+            // You pat Begonia on the butt: she turns it to you and sticks it up (decision 0079). If she's above or below you,
+            // she comes to your side first, so you see it. Lillian crouches for it as she does on her own, the others lean in.
+            auto pat_butt = [&](int k) {
+                cat_state& cat = cats[k];
+
+                for(int side = -1; side <= 1 && cat.y != cell_y; side += 2)
+                {
+                    if(cat_fits(cell_x + side, cell_y, k) && cat_fits(cell_x + side, cat.y, k) && ! mover_coming(cell_x + side, cell_y))
+                    {
+                        cat.left = side < 0;
+                        cat_goes(k, cell_x + side, cat.y, 0);
+                        cat_goes(k, cell_x + side, cell_y, 0);
+                    }
+                }
+
+                bool beside = cat.y == cell_y;
+                int side = cat.x < cell_x ? -1 : 1;
+
+                if(beside)
+                {
+                    face_player(side < 0 ? DIR_LEFT : DIR_RIGHT);
+                    cat.left = side < 0;        // (her butt on your side)
+                }
+
+                for(int i = 0; i < 14 * 6; ++i)
+                {
+                    bool hand = (i / 14) % 2;
+                    cat.pose = butt_pose(i);
+
+                    if(beside && player_character() == chr::LILLIAN)
+                    {
+                        player.set_tiles(player_item.tiles_item(), LILLIAN_CAT_FRAME + hand);
+                        player.set_horizontal_flip(side < 0);
+                        player.set_position(pos_x + side * 2, pos_y + 1);
+                    }
+                    else if(beside)
+                    {
+                        player.set_position(pos_x + side * (hand ? 3 : 1), pos_y);
+                    }
+
+                    if(i % 28 == 14)
+                    {
+                        sfx(bn::sound_items::sfx_bump);
+                    }
+
+                    if(i == 28)
+                    {
+                        take_effect(1);
+                    }
+
+                    if(i >= 28)
+                    {
+                        effect.set_position(world_x(cat.x), world_y(cat.y) - 8 - (i - 28) / 4);
+                    }
+
+                    idle(1);
+                }
+
+                effect.set_visible(false);
+                SB_SHOT("butt_pats");
+                player.set_position(pos_x, pos_y);
+
+                if(beside)
+                {
+                    face_player(side < 0 ? DIR_LEFT : DIR_RIGHT);
+                }
+
+                cat.pose = BUTT_UP;         // (more, please)
+                idle(1);
+            };
+
             // Talking to a cat: Cheng sneezes; Easton has his own ways; Pepper and Begonia shut their eyes (purring), and you
             // hear what they do (they rotate). When you're Lillian, they're yours.
             auto talk_to_cat = [&](int k) {
                 clear_info();
+
+                if(k == easton && cats[k].pose == EASTON_FLOP)
+                {
+                    easton_bites();
+                    return;
+                }
 
                 if(player_character() == chr::CHENG)
                 {
@@ -8078,6 +8403,14 @@ namespace sb
                     }
                 }
 
+                // (by the fishing hole she only gets them when the line says so)
+                bool pats = k == BEGONIA && (! cats_fish || g_cat_turn % 3 == 0);
+
+                if(pats)
+                {
+                    pat_butt(k);
+                }
+
                 const char* const* line = cats_fish ? cat_fishing_lines[k][g_cat_turn % 3] : cat_lines[k][g_cat_turn % 3];
 
                 if(cats_follow && g_cat_turn % 3 == 0)
@@ -8089,6 +8422,7 @@ namespace sb
                     message(line[0], line[1]);
                 }
 
+                cats[k].pose = CAT_SIT;
                 SB_EV("living town: talked to ", cat_names[k], ", turn ", g_cat_turn % 3);
                 ++g_cat_turn;
             };
@@ -8571,11 +8905,16 @@ namespace sb
                         return;
                     }
 
+                    // (On his back he stays there, belly up: it's a trap, decision 0079.)
+                    if(a.index == easton && cat.pose == EASTON_FLOP)
+                    {
+                        return;
+                    }
+
                     // (Easton doesn't just look at Billy until he's had his fish: decision 0073)
                     bool hisses = a.index == easton && player_character() == chr::BILLY && ! progress::easton_fish_given();
                     cat.shown = -1;
-                    cat.sprite.set_tiles(bn::sprite_items::world_cats.tiles_item(),
-                                         cat_base(a.index) + (hisses ? EASTON_HISS : CAT_SIT));
+                    set_cat_frame(a.index, cat_base(a.index) + (hisses ? EASTON_HISS : CAT_SIT));
                     cat.sprite.set_horizontal_flip(pos_x == cat.sprite.x() ? cat.left : pos_x < cat.sprite.x());
                 }
                 else if(a.what == thing::PONY)
@@ -9510,6 +9849,45 @@ namespace sb
 
             AUDIT_SCENE("town")
             int snowball_cooldown = 0;
+
+#ifdef SBT_MAP_EASTON_SWEEP
+            // Test switch (decision 0079): Easton on every cell of his home, you on every free side of him: his fish, then his
+            // bite, each with a picture ("SHOT fish_<x>_<y>_<side>"). The script taps B to close the text boxes.
+            for(int at = 0; at < world_columns * world_rows * 4; ++at)
+            {
+                int x = at / 4 % world_columns, y = at / 4 / world_columns, side = at % 4;
+                constexpr int sides[4][3] = { { 0, 1, DIR_UP }, { 0, -1, DIR_DOWN }, { 1, 0, DIR_LEFT }, { -1, 0, DIR_RIGHT } };
+                int px = x + sides[side][0], py = y + sides[side][1];
+                cell_x = px;
+                cell_y = py;
+
+                if(easton_home(x, y) && cat_fits(x, y, easton) && ! blocked(px, py) && ! npc_at(px, py) && place_at(px, py) < 0)
+                {
+                    for(int part = 0; part < 2; ++part)
+                    {
+                        cell_x = px;
+                        cell_y = py;
+                        dir = sides[side][2];
+                        pos_x = world_x(px);
+                        pos_y = world_y(py);
+                        player.set_position(pos_x, pos_y);
+                        sort_sprite(player, is_behind_something(pos_x, pos_y));
+                        face_player(dir);
+                        place_camera();
+                        cat_state& cat = cats[easton];
+                        cat.x = x;
+                        cat.y = y;
+                        cat.move_left = 0;
+                        cat_settles(easton, part ? EASTON_FLOP : CAT_SIT);
+                        idle(2);
+                        BN_LOG("EV easton sweep ", x, ",", y, " side ", side, part ? " bite" : " fish");
+                        part ? easton_bites() : easton_gets_fish(false);
+                    }
+                }
+            }
+
+            BN_LOG("EV easton sweep done");
+#endif
 #if defined(SBT_MAP_SCENE_AUDIT) && SBT_MAP_SCENE_AUDIT == 2
             int audit_wait = 60;
 #endif

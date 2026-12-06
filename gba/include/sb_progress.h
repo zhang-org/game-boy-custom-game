@@ -117,7 +117,7 @@ namespace sb::progress
     bool easton_met(int character);         // sb::chr ids
     void set_easton_met(int character);     // saved (once)
     bool easton_fish_given();
-    void set_easton_fish_given();           // saved (once)
+    void set_easton_fish_given(bool given = true);      // saved; false: Billy said No, so he's back to disliking him (0079)
 
     // King of the Pond (Ice Fishing, decision 0018): saved in record slot FISHING_KING (33). Reset story clears it.
     // Billy (or his stand-in, sb::npc_role::IGLOO_FISHER) gives the bait on the map after the fishing Gold; the bait
