@@ -23,3 +23,4 @@ Date: 2026-12-06 · Status: accepted (Adam asked for Charly's and Lillian's; a p
 
 ## Testing
 - Log lines: `EV family idle: Adam takes photos`, `Charly plays on his handheld`, `Lillian calls Pepper for a treat`, `Pepper gets a treat`, `Begonia gets petted`, `<name> stops`.
+- Checked: tour 17/17, `SBT_MAP_REACT_SWEEP` 0 wrong, `SB_PROGRESS_SELFTEST` 0 fails, 25 000 frames of random buttons on the map with 4 seeds as Bo and as Cherry. Peaks are the same as without this change: 110 sprites, 16 palettes, 389 sprite tiles.
