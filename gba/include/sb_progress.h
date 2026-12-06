@@ -69,6 +69,15 @@ namespace sb::progress
     int snowman_outfit(int index);
     void set_snowman_outfit(int index, int outfit);
 
+    // Aiden's snowman (the Wang house's, world_snowmen[1]; living town 2, decision 0048): you pick its hat, scarf and
+    // nose with Aiden. 0 = none (the nose: 0 = the carrot it's drawn with). Saved in record slot AIDEN_SNOWMAN (36).
+    constexpr int AIDEN_SNOWMAN_HATS = 4;       // none, top hat, Santa hat, green beanie
+    constexpr int AIDEN_SNOWMAN_SCARVES = 4;    // none, red, green, blue
+    constexpr int AIDEN_SNOWMAN_NOSES = 3;      // carrot, coal button, red berry
+    struct snowman_design { int hat = 0; int scarf = 0; int nose = 0; };
+    snowman_design aiden_snowman();
+    void set_aiden_snowman(const snowman_design& design);     // saved
+
     // Ma Long, Ping Pong's secret opponent (decision 0040), just for fun like the King of the Pond: no effect on
     // ornaments, goals, levels or the ending. Saved in record slot PINGPONG_MALONG (35); Reset progress clears it.
     constexpr int MALONG_WINS_MAX = 255;    // the win count stops here
@@ -112,8 +121,8 @@ namespace sb::progress
 namespace sb::progress
 {
     // ---- Dev ROM only (sb_dev.cpp: progress page, presets, scenarios). Each one saves. ----
-    // Clears every ornament tier, story flag, present and snowman outfit, the King bait and count and Ma Long
-    // (slots 21, 22, 33, 34 and 35 to 0).
+    // Clears every ornament tier, story flag, present and snowman outfit, the King bait and count, Ma Long and
+    // Aiden's snowman (slots 21, 22, 33, 34, 35 and 36 to 0).
     void dev_clear();
     void dev_set_intro_seen(bool seen);
     void dev_set_ending_seen(bool seen);

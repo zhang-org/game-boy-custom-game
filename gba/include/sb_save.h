@@ -58,7 +58,10 @@ namespace sb
         constexpr int PINGPONG_MALONG = 35;     // 35    Ma Long, Ping Pong's secret opponent: beaten (bit 0, = the golden
         //                                               paddle), announced on the map (bit 1), wins (bits 2-9). A bit
         //                                               field: use sb::progress (malong_beaten() ...), decision 0040
-        constexpr int FIRST_FREE = 36;          // 36-39 free: claim one in a new decision file
+        constexpr int AIDEN_SNOWMAN = 36;       // 36    Aiden's snowman on the map: hat (bits 0-1), scarf (bits 2-3), nose
+        //                                               (bits 4-5). A bit field: use sb::progress (aiden_snowman()
+        //                                               ...), decision 0048
+        constexpr int FIRST_FREE = 37;          // 37-39 free: claim one in a new decision file
     }
 
     static_assert(record_slot::FIRST_FREE < extra_record_count);

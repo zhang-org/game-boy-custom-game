@@ -1376,6 +1376,7 @@ namespace sb::dev
                 // doormat, and Ma Long is in Ping Pong's menu (malongbeat: already beaten, the golden paddle).
                 set_state(digits(GAME_PINGPONG, '3').text, digits(GAME_PINGPONG, '2').text, 0, true, false);
                 progress::dev_set_malong_beaten(s == scenario::MALONG_BEAT);
+                progress::dev_set_malong_announced(false);  // (malong: Bo walks up with the news, decision 0048)
                 break;
 
             case scenario::KING_BAIT:
