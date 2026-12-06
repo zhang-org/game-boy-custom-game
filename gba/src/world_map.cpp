@@ -4658,6 +4658,16 @@ namespace sb
                     }
                 }
 
+                // You, in front of the front reindeer with a cat in front of you (you're 0 then, like it): both reindeer go
+                // one further back.
+                {
+                    const box& deer = boxes[pony_box + 2];
+                    bool behind = player.visible() && player.z_order() == 0 && deer.feet < boxes[0].feet &&
+                                  touching(boxes[0], deer);
+                    reindeer_a.set_z_order(behind ? 2 : 1);
+                    reindeer_b.set_z_order(behind ? 1 : 0);
+                }
+
                 // The cats fit in between the people round them, now that those have their z (round 9, decision 0057:
                 // Adam saw a cat on Lillian's head): behind everyone lower that it overlaps, in front of everyone higher.
                 // When both can't be (three in a stack), behind wins: a cat is never drawn over someone lower.
