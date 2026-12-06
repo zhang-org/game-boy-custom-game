@@ -277,7 +277,9 @@ FOREST_CLEARED = ((30, 15), (30, 16))
 # the plaza's north entrance, and either side of the Rec Hall's and the Stable's doors (round 9, decision 0057: the
 # two by the Qiu house's door are gone, Adam asked).
 LAMPS = ((13, 9), (17, 9), (20, 15), (22, 15), (8, 16), (10, 16))
-BENCHES = ((11, 20), (19, 20))         # (by the plaza, either side of the south road, clear of the Chen and Zhang roofs)
+# Benches: by the plaza, either side of the south road, clear of the Chen and Zhang roofs; round 9 (decision 0057) two
+# more, in open snow off every path: the east field, looking at the Snow Fort, and by the woods below the Wang house.
+BENCHES = ((11, 20), (19, 20), (27, 20), (2, 14))
 # Snowmen decorate a yard: the Roost's, the Wang house's, the Zhang house's (beside the front door, clear of the
 # garage door), and the snow at the foot of the Big Hill, just past the end of the northern lane (living town: it stood
 # at (27, 8), where the lane goes now; saves keep its outfit by index).
@@ -774,18 +776,32 @@ def paint_lamp(c, x, y):
 
 
 def paint_bench(c, x, y):
+    """A park bench (round 9, decision 0057: it was a flat plank Adam didn't like): a backrest board with snow on
+    top, on iron uprights, then the seat (snow on it, the front edge in shade), iron legs and a shadow under the seat.
+    All inside its own cell, on the ground layer: someone in the cell above stands behind it, and you sit on it
+    (world_map.cpp sit_on_bench(): the sit frame's seat on the planks). Mirror-symmetric, the same on every bench."""
     px, py = x * CELL, y * CELL
-    c.ascii(px, py + 3, [
+    rows = [
+        "................",
+        ".oooooooooooooo.",
+        ".oSSSSSSSSSSSSo.",
+        ".oLLLLLLLLLLLLo.",
+        ".oWWWWWWWWWWWWo.",
+        ".oDDDDDDDDDDDDo.",
+        ".kooooooooooook.",
+        ".k............k.",
         "oooooooooooooooo",
         "oSSSSSSSSSSSSSSo",
+        "oLLLLLLLLLLLLLLo",
         "oWWWWWWWWWWWWWWo",
         "oDDDDDDDDDDDDDDo",
-        "oWWWWWWWWWWWWWWo",
-        "oDDDDDDDDDDDDDDo",
-        ".ok..........ko.",
-        ".ok..........ko.",
-        ".oo..........oo.",
-    ], {"o": OUTL, "S": SNOW, "W": WOOD, "D": WOOD_D, "k": BLACK})
+        "okooooooooooooko",
+        ".kkddddddddddkk.",
+        ".oo.ssssssss.oo.",
+    ]
+    assert len(rows) == 16 and all(len(r) == 16 for r in rows)
+    c.ascii(px, py, rows, {"o": OUTL, "S": SPARK, "L": WOOD_L, "W": WOOD, "D": WOOD_D, "k": BLACK,
+                           "d": SNOW_D, "s": SNOW_S})
 
 
 def paint_snowman(c, x, y):
