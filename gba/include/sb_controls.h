@@ -4,9 +4,10 @@
 // "pressed"), a close-up of the game on the Miyoo's screen acting out what the buttons do, and a panel with the
 // page's topic as its header (controls_page::title, "Brake"), a short list of labels and a tip. The title bar's
 // left shows the game's short name (game_info::short_title in sb_games.cpp, "Snowball"), the same on every page of
-// the game and on the card, from the game id the pages were registered with. Left / Right flips the pages.
+// the game and on the card, from the game id the pages were registered with.
 //
-//   * A goes to the next page; on the last page it goes on to the game. Start goes straight to the game.
+//   * Only A and B turn the pages (decision 0071); the D-pad and Start do nothing.
+//     A goes to the next page; on the last page it goes on to the game.
 //     B goes back a page; on the first page it leaves (to the map, or back to the pause menu).
 //   * After the game's own pages comes one more, drawn by this module: the NEXT-ORNAMENT CARD (see "The
 //     next-ornament card" below). Every game with controls pages gets it without any code of its own.
@@ -117,7 +118,7 @@ namespace sb
     };
 
     // Shows the pages, then the next-ornament card of `game` (none if game < 0). Returns true to go on to the
-    // game (A on the last page, or Start), false for B on the first page (back to the map with `intro`, back to
+    // game (A on the last page), false for B on the first page (back to the map with `intro`, back to
     // the pause menu without). Games don't call it: game_intro_pages() and the pause menu do.
     bool controls_pages(int game, bn::span<const controls_page> pages, controls_animation& animation, bool intro);
 

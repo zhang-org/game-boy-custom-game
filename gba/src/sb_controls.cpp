@@ -254,7 +254,7 @@ namespace sb
             unsigned icon_keys[6] = {};
             bn::vector<bn::sprite_ptr, 4> divider;
             bn::vector<label, 20> labels;
-            label game_name, header, number, left_arrow, right_arrow, hint;
+            label game_name, header, number, hint;
 
             bn::sprite_ptr make(int frame, int screen_x, int screen_y)
             {
@@ -282,11 +282,9 @@ namespace sb
                 big.reset();
                 sparkle.reset();
                 card_kind = -1;
-                left_arrow.clear();
                 game_name.clear();
                 number.clear();
                 hint.clear();
-                right_arrow.clear();
                 header.clear();
             }
 
@@ -311,20 +309,21 @@ namespace sb
                     }
                 }
 
-                // title bar: "< Ping Pong     A: Next  B: Map     1/4 >"
+                // title bar: "Ping Pong      A: Next  B: Map      1/4" (no "<" ">": only A and B turn the pages)
+                constexpr int BAR_LEFT = 6;
+                constexpr int BAR_RIGHT = 234;
                 const char* name = game_id >= 0 && game_id < GAME_COUNT ? short_title(game_id) : topic;
-                left_arrow.set(bx(4), text_mid(0), "<", text_color::RED);
-                game_name.set(bx(14), text_mid(0), name, text_color::BLUE);
+                game_name.set(bx(BAR_LEFT), text_mid(0), name, text_color::BLUE);
                 bn::string<8> n = to_text(index + 1);
                 n.append("/");
                 n.append(to_text(count));
-                number.set(bx(229), text_mid(0), n, text_color::DARK, align::RIGHT);
+                number.set(bx(BAR_RIGHT), text_mid(0), n, text_color::DARK, align::RIGHT);
                 // the hint goes in the middle of the space left between the name and the page number
-                int gap_left = 14 + text_width(name);
-                int gap_right = 229 - text_width(n);
+                int gap_left = BAR_LEFT + text_width(name);
+                int gap_right = BAR_RIGHT - text_width(n);
                 hint.set(bx((gap_left + gap_right) / 2), text_mid(0), hint_text, text_color::DARK, align::CENTER);
-                right_arrow.set(bx(236), text_mid(0), ">", text_color::RED, align::RIGHT);
-                if(14 + text_width(name) + 8 + text_width(hint_text) + 8 > 229 - text_width(n))
+
+                if(BAR_LEFT + text_width(name) + 8 + text_width(hint_text) + 8 > BAR_RIGHT - text_width(n))
                 {
                     SB_WARN("howto title_bar ", game_id, " ", name);     // a shorter game_info::short_title
                 }
@@ -758,15 +757,10 @@ namespace sb
 
             update();
 
-            if(bn::keypad::left_pressed() || bn::keypad::right_pressed())
+            // Only A and B (decision 0071): the D-pad and Start do nothing here.
+            if(bn::keypad::a_pressed())
             {
-                page = (page + (bn::keypad::left_pressed() ? count - 1 : 1)) % count;
-                sfx(bn::sound_items::sfx_select);
-                redraw = true;
-            }
-            else if(bn::keypad::a_pressed() || bn::keypad::start_pressed())
-            {
-                if(bn::keypad::a_pressed() && page < count - 1)
+                if(page < count - 1)
                 {
                     ++page;
                     sfx(bn::sound_items::sfx_select);

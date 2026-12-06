@@ -393,7 +393,7 @@ Worked example: **a sketch for Gift Tower** (the old `src/games/catch.cpp`, sinc
 - a tip: blue, wrapped at 126 px, at most about 4 short lines;
 - the buttons to light up on the Miyoo.
 
-A text line is about 16 characters wide after the icon. Pages are flipped with Left/Right, so keep 2-5 pages.
+A text line is about 16 characters wide after the icon. Only A (next, then play) and B (back, then out) turn the pages ([decision 0071](docs/decisions/0071-bo-news-and-howto-a-b.md)), so keep 2-5 pages.
 
 ```cpp
 constexpr sb::controls_label WALK_LABELS[] = {
@@ -474,9 +474,9 @@ set_controls_pages({}, nullptr);        // when the game ends: the pause menu fo
 - Propose new goal numbers in your PR. The integrator writes them into `sb_progress.cpp`.
 
 **6. Test it** (dev ROM, harness):
-- **The first-time pages:** `./build.sh dev -u "-DSBT_CORE_GAME=<id> -DSBT_CORE_EARNED=<7 digits>"` with a new save. The pages show at once; `tap LEFT` goes to the card (pages wrap), then `shot`.
-- **Leftover labels:** reach the card both ways, with A through all the pages (`tap A`, `wait 80`, ... then `shot`) and with Left from page 1 after its animation has run a while. Nothing of the animation may show on the card, especially text such as "Paused" or "+1".
-- **The pause path:** `tap START`, `tap A` into the round, `tap START`, `tap DOWN`, `tap A` (How to play), `tap LEFT`.
+- **The first-time pages:** `./build.sh dev -u "-DSBT_CORE_GAME=<id> -DSBT_CORE_EARNED=<7 digits>"` with a new save. The pages show at once; `tap A` once per page goes to the card (the D-pad and Start do nothing), then `shot`.
+- **Leftover labels:** reach the card with A through all the pages, both slowly (`tap A`, `wait 80`, ... then `shot`) and fast, then B back from the card and A to it again. Nothing of the animation may show on the card, especially text such as "Paused" or "+1".
+- **The pause path:** `tap START`, `tap A` into the round, `tap START`, `tap DOWN`, `tap A` (How to play), then `tap A` once per page to the card.
 - **Every tier:** Debug > Ornament card.
 - **The tour:** it must still pass (`SCENARIO=tour`, `waitlog dev tour done`).
 
