@@ -54,7 +54,7 @@ The ornaments stay at 200 / 400 / 600 m. The Stars' backdrop and planks are gone
 - Then it pants, waves and flies home. The next fall ends the climb. It's back for the next climb.
 - If you miss the very first jump off that platform while the baby is still there getting its breath back, it has you again, one time, so a catch is never followed by a fall straight away.
 - Being carried never adds to your height.
-- The how-to pages say nothing until you have it. Afterwards the first page's line is "Fall once, and the baby catches you!".
+- The how-to pages say nothing until you have it. Afterwards the first page's line is "The baby reindeer catches you once!".
 
 ## Dev ROM
 On "Get ready": Up / Down has one more stop, **1000 m gift** (starts at 985 m and always plays the moment, saves nothing), and **L** switches the baby on or off from any height. A climb with the baby switched away from what the save says is a test climb too. Saves > Progress has a "Baby reindeer" row. Test switches: `SBT_CLIMB_BABY`, `SBT_CLIMB_FALLS` (DEVELOPMENT_NOTES §10 and §11).

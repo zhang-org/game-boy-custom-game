@@ -2754,7 +2754,7 @@ namespace
     };
     // Once the baby reindeer has joined (decision 0082; no spoiler before that).
     constexpr sb::controls_page CONTROLS_PAGES_BABY[] = {
-        { "Bounce", BOUNCE_LABELS, "Fall once, and the baby catches you!", sb::KEY_DPAD },
+        { "Bounce", BOUNCE_LABELS, "The baby reindeer catches you once!", sb::KEY_DPAD },
         CONTROLS_PAGES[1], CONTROLS_PAGES[2],
     };
 
