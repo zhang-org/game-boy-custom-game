@@ -342,9 +342,10 @@ namespace
     // Z orders: only a few values (Butano has 16 sprite sort layers in all).
     constexpr int Z_FRONT = -2;     // "!", sparkles, splash, the flying fish
     constexpr int Z_TACKLE = 0;     // hook, line, bobber, HUD
-    constexpr int Z_FISH = 1;       // fish, people
-    constexpr int Z_BACK = 2;       // obstacles, smoke, the King's shadow
-    constexpr int Z_DIVER = 3;      // the scuba divers, behind everything else (v0.6.1)
+    constexpr int Z_KING = 1;       // the King and his helper: in front of every fish, also ones that swim in later
+    constexpr int Z_FISH = 2;       // fish, people
+    constexpr int Z_BACK = 3;       // obstacles, smoke, the King's shadow
+    constexpr int Z_DIVER = 4;      // the scuba divers, behind everything else (v0.6.1)
 
     // =========================================================================== layout (screen and surface)
     constexpr int CHAR_X = -84;         // the player on the stool (pond pixels, at the surface)
@@ -2194,7 +2195,7 @@ namespace
                 *half = bn::sprite_items::fishing_king.create_sprite(0, 0);
                 (*half)->set_camera(_camera);
                 (*half)->set_bg_priority(2);
-                (*half)->set_z_order(Z_FISH);
+                (*half)->set_z_order(Z_KING);
             }
 
             _king_frame = 0;
@@ -2422,7 +2423,7 @@ namespace
                                                                                      sb::FRAME_SIDE_WALK_A);
                     _helper->set_camera(_camera);
                     _helper->set_bg_priority(2);
-                    _helper->set_z_order(Z_FISH);
+                    _helper->set_z_order(Z_KING);     // (made after the King: in front of him)
                     _helper->set_horizontal_flip(true);
                     next_king_step(king_step::HELP);
                 }
