@@ -11,15 +11,19 @@
 //     Left/Right steer. Any fish the hook comes close to is hooked.
 //   * A fixed set of fish per cast: when a cast starts, the water is filled once with a fair, balanced mix
 //     (CAST_MIX), and nothing comes back. Waiting gains nothing; a deeper cast passes more fish. Bigger,
-//     brighter, sparklier fish are worth more.
+//     brighter, sparklier fish are worth more. Round 7 adds the Ice Smelt (5), the Candy Char (30) and, on one
+//     cast of each run, the rare Star Angler (150) in the Aurora Pike's place.
 //   * Obstacles (sunken branches, rocks, old nets, lost line) are mild: a bump knocks off only your newest fish.
 //   * The Ice Shark (rounds 5-6): every 10-15 s of reeling with a fish on the line, its dark shadow first crosses
 //     the background (the warning), then it noses in at the side of the screen ("!", a growl), locks onto where
 //     the hook is at that moment (a red mark) and darts at that spot in a straight line. It doesn't follow the
 //     hook, so moving away dodges it. A bite eats your newest fish ("CHOMP!", the fish goes off in its jaws, a red
 //     "-points"). Never during the King's cutscene.
-//   * Up to 3 fish dangle on a chain under the hook, then a "+N" badge. When the hook comes out of the water, the
-//     fish fly into the cooler (top right), which holds the run total.
+//   * The catch strip (round 7, docs/decisions/0042-ice-fishing-catch-strip-new-fish.md): every fish on the line
+//     shows as a small icon along the top of the screen, newest on the right, with the cast's running "+N". A lost
+//     fish's icon flashes red and drops off, and a red pop-up by the hook names it ("-40 Pike", "Chomp! -40 Pike").
+//     The newest 3 fish also dangle on a chain under the hook. When the hook comes out of the water, the fish fly
+//     into the cooler (top right), which holds the run total.
 //   * King of the Pond: only with the King bait (progress::has_king_bait(), Billy gives it on the map after the
 //     fishing Gold). With it the bait is golden (the hook, the worms in the HUD, sparkles on the cast). Perfect
 //     cast 1 of a run: a big shadow flickers past and the pond rumbles. Perfect cast 2: a bigger, closer shadow, a
@@ -50,6 +54,8 @@
 //   -DFISHING_TEST_PLAYER=<id>   plays as that character (sb::chr ids: 2 = Billy, whose stand-in helps the King).
 //   -DFISHING_TEST_SHARK         the Ice Shark's shadow comes soon after the first fish is hooked, then every 4 s.
 //   -DFISHING_NO_SHARK           no Ice Shark (for comparing bot scores with and without it).
+//   -DFISHING_TEST_STRIP=<n>     every cast starts reeling with n fish on the line, every kind in turn (the catch
+//                                strip, decision 0042).
 // Dev ROM keys while the meter swings: L+A a perfect cast, R+A the King's cutscene (with the bait as it is), L+B the
 // King bait on/off.
 #include "bn_bg_palettes.h"
@@ -75,6 +81,7 @@
 #include "bn_music_items.h"
 #include "bn_regular_bg_items_fishing_bg.h"
 #include "bn_sound_items.h"
+#include "bn_sprite_items_fishing_angler.h"
 #include "bn_sprite_items_fishing_aurora.h"
 #include "bn_sprite_items_fishing_bait.h"
 #include "bn_sprite_items_fishing_bang.h"
@@ -82,8 +89,13 @@
 #include "bn_sprite_items_fishing_bubble.h"
 #include "bn_sprite_items_fishing_burst.h"
 #include "bn_sprite_items_fishing_carp.h"
+#include "bn_sprite_items_fishing_char.h"
 #include "bn_sprite_items_fishing_cooler.h"
 #include "bn_sprite_items_fishing_hook.h"
+#include "bn_sprite_items_fishing_icon_a.h"
+#include "bn_sprite_items_fishing_icon_b.h"
+#include "bn_sprite_items_fishing_icon_c.h"
+#include "bn_sprite_items_fishing_icon_lost.h"
 #include "bn_sprite_items_fishing_king.h"
 #include "bn_sprite_items_fishing_king_shadow.h"
 #include "bn_sprite_items_fishing_line.h"
@@ -99,6 +111,7 @@
 #include "bn_sprite_items_fishing_salmon.h"
 #include "bn_sprite_items_fishing_shark.h"
 #include "bn_sprite_items_fishing_shark_shadow.h"
+#include "bn_sprite_items_fishing_smelt.h"
 #include "bn_sprite_items_fishing_smoke.h"
 #include "bn_sprite_items_fishing_sparkle.h"
 #include "bn_sprite_items_fishing_splash.h"
@@ -182,12 +195,14 @@ namespace
     constexpr int LANE_GAP = 31;
     constexpr int LANE_COUNT = 21;              // the deepest lane is at 724
 
-    enum fish_kind { MINNOW, PERCH, TROUT, SALMON, CARP, KING, AURORA, KIND_COUNT };
+    // (New fish go at the end: the order was once saved in a record, decision 0019.)
+    enum fish_kind { MINNOW, PERCH, TROUT, SALMON, CARP, KING, AURORA, SMELT, CHAR, ANGLER, KIND_COUNT };
     constexpr int NO_FISH = -1;
 
     struct fish_type
     {
         const char* name;
+        const char* short_name;     // the loss pop-up ("-40 Pike", decision 0042)
         int points;
         const bn::sprite_item* item;
         int mouth;              // px from the sprite centre to the mouth (fish face right)
@@ -195,19 +210,36 @@ namespace
         int half_h;             // half the body's height (the hook's touch box)
         bn::fixed speed;
         int sparkles;           // twinkles around it: the cool ones
+        const bn::sprite_item* icon;    // the catch strip's 16x8 icon (decision 0042): its item and frame ...
+        int icon_frame;
+        int lost_frame;         // ... and its red frame in fishing_icon_lost (make_fishing.py FISH_KINDS order)
     };
 
     // Bigger, brighter and sparklier = worth more (Adam, stage 3). Sizes from make_fishing.py (FISH_SIZE).
     // KING is only ever caught in the cutscene, which draws him itself (fishing_king, KING_MOUTH_X / _Y): his
     // sprite and sizes in this row are never used.
+    // Round 7 (decision 0042) adds the Ice Smelt (the smallest), the Candy Char (mid) and the rare Star Angler.
     const fish_type FISH_TYPES[KIND_COUNT] = {
-        { "Snow Minnow",      10,  &bn::sprite_items::fishing_minnow, 11, 7,  3, 0.55, 0 },
-        { "Pine Perch",       15,  &bn::sprite_items::fishing_perch,  12, 10, 4, 0.5,  0 },
-        { "Frost Trout",      25,  &bn::sprite_items::fishing_trout,  13, 13, 5, 0.6,  0 },
-        { "Berry Salmon",     40,  &bn::sprite_items::fishing_salmon, 14, 15, 5, 0.7,  0 },
-        { "Golden Carp",      60,  &bn::sprite_items::fishing_carp,   15, 15, 6, 0.55, 1 },
-        { "King of the Pond", KING_POINTS, &bn::sprite_items::fishing_minnow, 0, 0, 0, 0, 2 },
-        { "Aurora Pike",      100, &bn::sprite_items::fishing_aurora, 15, 16, 5, 0.9,  2 },
+        { "Snow Minnow",  "Minnow", 10,  &bn::sprite_items::fishing_minnow, 11, 7,  3, 0.55, 0,
+          &bn::sprite_items::fishing_icon_a, 0, 0 },
+        { "Pine Perch",   "Perch",  15,  &bn::sprite_items::fishing_perch,  12, 10, 4, 0.5,  0,
+          &bn::sprite_items::fishing_icon_a, 1, 1 },
+        { "Frost Trout",  "Trout",  25,  &bn::sprite_items::fishing_trout,  13, 13, 5, 0.6,  0,
+          &bn::sprite_items::fishing_icon_a, 2, 2 },
+        { "Berry Salmon", "Salmon", 40,  &bn::sprite_items::fishing_salmon, 14, 15, 5, 0.7,  0,
+          &bn::sprite_items::fishing_icon_b, 0, 3 },
+        { "Golden Carp",  "Carp",   60,  &bn::sprite_items::fishing_carp,   15, 15, 6, 0.55, 1,
+          &bn::sprite_items::fishing_icon_b, 1, 4 },
+        { "King of the Pond", "King", KING_POINTS, &bn::sprite_items::fishing_minnow, 0, 0, 0, 0, 2,
+          &bn::sprite_items::fishing_icon_a, 0, 0 },
+        { "Aurora Pike",  "Pike",   100, &bn::sprite_items::fishing_aurora, 15, 16, 5, 0.9,  2,
+          &bn::sprite_items::fishing_icon_b, 2, 5 },
+        { "Ice Smelt",    "Smelt",  5,   &bn::sprite_items::fishing_smelt,  11, 3,  2, 0.65, 0,
+          &bn::sprite_items::fishing_icon_a, 3, 6 },
+        { "Candy Char",   "Char",   30,  &bn::sprite_items::fishing_char,   13, 13, 5, 0.6,  0,
+          &bn::sprite_items::fishing_icon_c, 0, 7 },
+        { "Star Angler",  "Angler", 150, &bn::sprite_items::fishing_angler, 15, 12, 6, 0.7,  2,
+          &bn::sprite_items::fishing_icon_c, 1, 8 },
     };
 
     // A fixed set of fish per cast (decision 0029): when a cast starts, the lanes are filled once, block by block
@@ -215,15 +247,19 @@ namespace
     // the block, so every cast of the same depth passes the same fish (only their order and places change): a run
     // depends on the casts and the reeling, much less on luck. Each block mixes small, medium and valuable fish;
     // the deeper blocks hold a little more (the Aurora Pike is in the bottom one, which only a strong cast
-    // reaches). NO_FISH is an empty lane.
+    // reaches). NO_FISH is an empty lane. Round 7 (decision 0042): the Ice Smelt is in every block, the Candy Char
+    // in the middle one, and on one cast of each run (RARE: a random one) the Star Angler takes the Aurora Pike's
+    // place. Bot numbers for this mix are in decision 0042.
     constexpr int BLOCK_LANES = 7;
     constexpr int BLOCKS = 3;
     constexpr int CAST_MIX[BLOCKS][BLOCK_LANES] = {
-        { MINNOW, MINNOW, PERCH, PERCH, TROUT, NO_FISH, NO_FISH },        // lanes 0-6   (py 104-290): 75
-        { MINNOW, PERCH, CARP, NO_FISH, NO_FISH, NO_FISH, NO_FISH },      // lanes 7-13  (py 321-507): 85
-        { MINNOW, TROUT, AURORA, NO_FISH, NO_FISH, NO_FISH, NO_FISH },    // lanes 14-20 (py 538-724): 135
+        { SMELT, SMELT, MINNOW, PERCH, TROUT, NO_FISH, NO_FISH },         // lanes 0-6   (py 104-290): 60
+        { SMELT, MINNOW, CHAR, CARP, NO_FISH, NO_FISH, NO_FISH },         // lanes 7-13  (py 321-507): 105
+        { SMELT, MINNOW, AURORA, NO_FISH, NO_FISH, NO_FISH, NO_FISH },    // lanes 14-20 (py 538-724): 115
     };
     static_assert(BLOCKS * BLOCK_LANES == LANE_COUNT);
+    constexpr int RARE_REPLACES = AURORA;       // on the run's rare cast, this fish ...
+    constexpr int RARE_KIND = ANGLER;           // ... is this one instead
 
     // The King's picture is 128x64 (two 64x64 sprites, fishing_king frames: left 0, right 0, left 1, right 1).
     // His mouth, from the centre of the picture when he faces right (make_fishing.py prints KING_MOUTH).
@@ -316,7 +352,16 @@ namespace
     constexpr int GLINT_COUNT = 8;      // golden sparkles: the King bait's cast, and the King's reveal
     constexpr int BURST_COUNT = 3;      // the big splashes when the King bursts out of the hole
     constexpr int DROP_COUNT = 8;       // flying water drops then
-    constexpr int CHAIN_SHOWN = 3;      // fish dangling under the hook; more show as a "+N" badge
+    constexpr int CHAIN_SHOWN = 3;      // fish dangling under the hook: the newest three (the strip shows them all)
+    constexpr int STRIP_X0 = -80;       // the catch strip (decision 0042, screen): the oldest icon's centre, ...
+    constexpr int STRIP_X1 = 38;        // ... the newest one's at most (with many fish they squeeze up), ...
+    constexpr int STRIP_Y = -72;        // ... their row (the worms' row) ...
+    constexpr int STRIP_STEP = 12;      // ... and the gap between them when there's room
+    constexpr int STRIP_MAX = 16;       // icons on the strip at most (more than a cast ever has: 12)
+    constexpr int STRIP_POINTS_X = 82;  // the cast's running "+N", right-aligned above the run total
+    constexpr int LOST_MAX = 2;         // lost fish leaving the strip at the same time
+    constexpr int LOST_FLASH = 20;      // a lost fish's icon flashes red this long on the strip, ...
+    constexpr int LOST_FRAMES = 48;     // ... then drops off it and is gone
     constexpr int MAX_CHAIN = 40;
     constexpr int MAX_ESCAPEES = 3;
     constexpr int CAM_LEAD = 72;        // while rising the camera keeps the hook this far below the top
@@ -381,6 +426,27 @@ namespace
         int dir = 1;
         int anim = 0;
         int shown_frame = -1;
+        bn::optional<bn::sprite_ptr> sprite;
+    };
+
+    // A fish's icon on the catch strip (decision 0042).
+    struct strip_icon
+    {
+        int kind = MINNOW;
+        bn::fixed x;
+        int age = 0;
+        bool shown_red = false;     // (show_icon())
+        bn::optional<bn::sprite_ptr> sprite;
+    };
+
+    // A lost fish's icon: it flashes red, then drops off the strip.
+    struct lost_icon
+    {
+        int kind = MINNOW;
+        bn::fixed x, y, vy;
+        int t = 0;
+        bool shown_red = false;     // (show_icon())
+        bool shark = false;     // eaten by the shark (else knocked off by an obstacle; only for the dev shots)
         bn::optional<bn::sprite_ptr> sprite;
     };
 
@@ -538,6 +604,7 @@ namespace
             _score = 0;
             _shown_total = 0;
             _casts = 0;
+            _rare_cast = sb::rand_range(0, CASTS - 1);
             _perfects = 0;
             _perfects_run = 0;
             _catches = 0;
@@ -566,6 +633,9 @@ namespace
             _cam_fixed = 0;
             _shake = 0;
             _chain.clear();
+            _strip.clear();
+            _lost.clear();
+            _strip_red = 0;
             _escapees.clear();
             _player.set_tiles(sb::character_sprite(sb::player_character()).tiles_item(), sb::FRAME_SIDE_SIT);
             _player.set_position(CHAR_X, CHAR_PY - 80);
@@ -678,7 +748,7 @@ namespace
             _hint_label.set_visible(visible);
             _perfect_label.set_visible(visible);
             _pop_label.set_visible(visible);
-            _badge_label.set_visible(visible);
+            _strip_label.set_visible(visible);
             _cooler.set_visible(visible);
 
             for(bn::sprite_ptr& s : _bait_icons)
@@ -690,6 +760,7 @@ namespace
             {
                 set_meter_visible(false);
                 _flyer.set_visible(false);
+                drop_strip_sprites();   // (draw_strip() makes them again once the HUD is back)
             }
         }
 
@@ -781,7 +852,7 @@ namespace
         bn::optional<bn::sprite_ptr> _shark_shadow;     // its silhouette in the background (the warning)
         bn::optional<bn::sprite_ptr> _prey;     // the fish it ate, in its jaws
         int _shark_shown_frame = -1, _target_shown_frame = -1, _shadow_shown_frame = -1, _prey_shown_frame = -1;
-        sb::label _total_label, _hint_label, _perfect_label, _pop_label, _badge_label, _helper_label;
+        sb::label _total_label, _hint_label, _perfect_label, _pop_label, _strip_label, _helper_label;
         sb::label _title_label, _points_label, _detail_label;
 
         controls _in;
@@ -796,6 +867,7 @@ namespace
         int _score = 0;
         int _shown_total = 0;       // the cooler's number counts up to _score as the fish land
         int _casts = 0;
+        int _rare_cast = 0;         // the cast (0..2) whose water has the rare fish (decision 0042)
         int _perfects = 0;          // perfect casts towards the King this run (1st, 2nd: a hint; 3rd: the King)
         int _perfects_run = 0;      // perfect casts this run (for the log)
         int _catches = 0;
@@ -871,7 +943,11 @@ namespace
         int _shown_bait = -1;
         int _perfect_timer = 0;
         int _pop_timer = 0;
-        int _shown_badge = -1, _shown_badge_x = 0, _shown_badge_y = 0;
+        bn::vector<strip_icon, STRIP_MAX> _strip;   // the catch strip: the newest fish on the line, oldest first
+        bn::vector<lost_icon, LOST_MAX> _lost;
+        int _shown_strip_points = -1;   // the "+N" shown (-1: none), and red for a moment after a loss
+        bool _shown_strip_red = false;
+        int _strip_red = 0;
 #ifdef SB_DEV
         int _sprite_peak = 0;           // the most sprites in a frame of this run (logged at the end)
 #endif
@@ -951,7 +1027,7 @@ namespace
             create_meter();
             create_chain();
             _shown_total_text = -1;
-            _shown_badge = -1;
+            _shown_strip_points = -1;
             _shown_hint = "-";      // (no hint is ever "-": the hint label is made again)
             update_hud();
             show_world();
@@ -973,6 +1049,11 @@ namespace
                 for(int i = 0; i < BLOCK_LANES; ++i)
                 {
                     kinds[i] = CAST_MIX[block][i];
+
+                    if(kinds[i] == RARE_REPLACES && _casts == _rare_cast)
+                    {
+                        kinds[i] = RARE_KIND;
+                    }
                 }
 
                 for(int i = BLOCK_LANES - 1; i > 0; --i)
@@ -1012,7 +1093,7 @@ namespace
                 value += f.mode == fish_mode::SWIM ? FISH_TYPES[f.kind].points : 0;
             }
 
-            BN_LOG("fishing: cast water ", _fish.size(), " lanes, worth ", value);
+            BN_LOG("fishing: cast water ", _fish.size(), " lanes, worth ", value, " rare ", _casts == _rare_cast ? 1 : 0);
         }
 
         // A few obstacles between the lanes (never in the top ones, where every cast ends).
@@ -1128,6 +1209,22 @@ namespace
             _phase = p;
             _phase_t = 0;
             BN_LOG("fishing: phase ", phase_name(p), " py ", hook_py(), " f=", sb::frame_count());
+
+#ifdef FISHING_TEST_STRIP
+            // The catch strip test (decision 0042): every cast starts reeling with this many fish already on.
+            if(p == phase::RISE)
+            {
+                constexpr int kinds[] = { SMELT, MINNOW, PERCH, TROUT, CHAR, SALMON, CARP, AURORA, ANGLER };
+
+                for(int i = 0; i < FISHING_TEST_STRIP && ! _chain.full(); ++i)
+                {
+                    int kind = kinds[i % 9];
+                    _chain.push_back(kind);
+                    _cast_points += FISH_TYPES[kind].points;
+                    strip_add(kind);
+                }
+            }
+#endif
 
             if(p == phase::READY)
             {
@@ -1512,6 +1609,7 @@ namespace
             {
                 _chain.push_back(f.kind);
                 _cast_points += type.points;
+                strip_add(f.kind);
             }
 
             BN_LOG("fishing: hooked ", type.name, " py ", f.py, " chain ", _chain.size());
@@ -1521,9 +1619,9 @@ namespace
             f.sprite.reset();
             f.shown_frame = -1;
 
-            if(_chain.size() == CHAIN_SHOWN + 1)
+            if(_chain.size() == 1 || _chain.size() == 5 || _chain.size() == 10)
             {
-                SB_SHOT("fishing_chain_badge");
+                strip_shot();
             }
         }
 
@@ -1574,10 +1672,13 @@ namespace
             _chain.pop_back();
             _cast_points -= FISH_TYPES[kind].points;
             ++_knocked;
+            strip_lose(false);
+            loss_popup("", kind, _hook_x < 0 ? 1 : -1);
             hint("Bump! It got away", 90);
             BN_LOG("fishing: bumped ", type.name, ", lost ", FISH_TYPES[kind].name);
             SB_EV("fishing knock ", FISH_TYPES[kind].name, " on ", type.name, " chain ", _chain.size());
             sb::sfx(bn::sound_items::sfx_miss);
+            SB_SHOT("fishing_strip_bump");
 
             if(_escapees.full())
             {
@@ -1587,7 +1688,7 @@ namespace
             escapee& e = _escapees.emplace_back();
             e.kind = kind;
             e.x = _hook_x;
-            e.py = _hook_py + 12;
+            e.py = _hook_py + 12 + 22 * bn::min(_chain.size(), CHAIN_SHOWN - 1);   // (the newest dangles lowest)
             e.dir = _hook_x < 0 ? 1 : -1;
         }
 
@@ -1814,6 +1915,7 @@ namespace
                 _cast_points -= FISH_TYPES[kind].points;
                 lost += FISH_TYPES[kind].points;
                 _prey_kind = kind;
+                strip_lose(true);
                 ++eaten;
                 BN_LOG("fishing: shark ate ", FISH_TYPES[kind].name);
                 SB_EV("fishing shark ate ", FISH_TYPES[kind].name, " chain ", _chain.size());
@@ -1827,14 +1929,9 @@ namespace
                 _chomp_text.append(FISH_TYPES[_prey_kind].name);
                 hint(_chomp_text.c_str(), 130);
 
-                // "-25" in red where it bit (screen; the camera follows the hook, so it stays by it).
-                bn::string<16> text("-");
-                text.append(sb::to_text(lost));
-                int x = bn::max(-100, bn::min(100, _hook_x.integer() + 22 * shark_dir()));
-                int y = bn::max(-60, bait_py() - 80 - _cam_py - 14);
-                _pop_label.set(x, y, text, sb::text_color::RED, sb::align::CENTER);
-                _pop_label.set_visible(_hud_visible);
-                _pop_timer = 75;
+                // "Chomp! -25 Trout" in red where it bit (decision 0042; with SHARK_EATS = 1, `lost` is that fish).
+                (void) lost;
+                loss_popup("Chomp! ", _prey_kind, shark_dir());
             }
             else
             {
@@ -3149,13 +3246,15 @@ namespace
             }
         }
 
-        // The fish on the line: the first CHAIN_SHOWN dangle mouth up, one under the other; the rest are a badge.
-        // In LAND they leave from the top, one by one, into the cooler.
+        // The fish on the line: the newest CHAIN_SHOWN dangle mouth up, one under the other (the newest at the
+        // bottom); the catch strip at the top shows all of them. In LAND they leave from the top, one by one, into
+        // the cooler.
         void draw_chain(bool shown)
         {
             int attach = hook_py() + 7;
             int x = _hook_x.integer() + 1;
-            int first = _phase == phase::LAND && _land_t >= 0 ? _land_index + 1 : 0;
+            int first = _phase == phase::LAND ? (_land_t >= 0 ? _land_index + 1 : 0) :
+                                                bn::max(0, _chain.size() - CHAIN_SHOWN);
 
             for(int i = 0; i < CHAIN_SHOWN; ++i)
             {
@@ -3177,28 +3276,271 @@ namespace
                 s.set_visible(_grace == 0 || (_grace / 4) % 2 == 0);
                 attach = center + type.tail + 1;
             }
+        }
 
-            // "+N" for the fish past the first three.
-            int extra = shown ? _chain.size() - first - CHAIN_SHOWN : 0;
-            int bx = x + 12;
-            int by = bn::min(attach - _cam_py - 80 - 6, 70);
-
-            if(extra != _shown_badge || (extra > 0 && (bx != _shown_badge_x || by != _shown_badge_y)))
+        // ------------------------------------------------------------------ the catch strip (decision 0042)
+        // Every fish on the line this cast, as a small icon along the top of the screen, oldest on the left and
+        // newest on the right, with the cast's running "+N" at the right end (above the run total). A lost fish's
+        // icon flashes red and drops off; in LAND the icons leave from the left as their fish fly into the cooler.
+        void strip_add(int kind)
+        {
+            if(_strip.full())
             {
-                _shown_badge = extra;
-                _shown_badge_x = bx;
-                _shown_badge_y = by;
+                _strip.erase(_strip.begin());   // (never in a real cast: it has at most 12 fish)
+            }
 
-                if(extra > 0)
+            strip_icon& icon = _strip.emplace_back();
+            icon.kind = kind;
+            icon.x = strip_x(_strip.size() - 1, _strip.size());
+            icon.age = 0;
+        }
+
+        // The newest fish's icon leaves the strip: it flashes red, then drops off.
+        void strip_lose(bool shark)
+        {
+            if(_strip.empty())
+            {
+                return;
+            }
+
+            if(_lost.full())
+            {
+                _lost.erase(_lost.begin());
+            }
+
+            strip_icon& icon = _strip.back();
+            lost_icon& lost = _lost.emplace_back();
+            lost.kind = icon.kind;
+            lost.x = icon.x;
+            lost.y = STRIP_Y;
+            lost.vy = 0;
+            lost.t = 0;
+            lost.shark = shark;
+            lost.shown_red = icon.shown_red;
+            lost.sprite = bn::move(icon.sprite);
+            _strip.pop_back();
+            _strip_red = 60;
+        }
+
+        // A lost fish named by the hook, in red: "-40 Pike", "Chomp! -40 Pike" (screen; the camera follows the
+        // hook, so it stays by it). `dir`: the side of the hook it goes on.
+        void loss_popup(const char* prefix, int kind, int dir)
+        {
+            const fish_type& type = FISH_TYPES[kind];
+            bn::string<24> text(prefix);
+            text.append("-");
+            text.append(sb::to_text(type.points));
+            text.append(" ");
+            text.append(type.short_name);
+            int half = text.size() * 3 + 4;
+            int x = bn::max(-116 + half, bn::min(116 - half, _hook_x.integer() + (half + 6) * dir));
+            int y = bn::max(-60, bait_py() - 80 - _cam_py - 14);
+            _pop_label.set(x, y, text, sb::text_color::RED, sb::align::CENTER);
+            _pop_label.set_visible(_hud_visible);
+            _pop_timer = 75;
+        }
+
+        // Where icon i of n sits: STRIP_STEP apart, squeezed up when n of them don't fit.
+        static bn::fixed strip_x(int i, int n)
+        {
+            bn::fixed step = STRIP_STEP;
+
+            if(n > 1 && (n - 1) * STRIP_STEP > STRIP_X1 - STRIP_X0)
+            {
+                step = bn::fixed(STRIP_X1 - STRIP_X0) / (n - 1);
+            }
+
+            return STRIP_X0 + step * i;
+        }
+
+        void strip_shot() const
+        {
+#ifdef SB_DEV
+            switch(_chain.size())
+            {
+            case 1:
+                SB_SHOT("fishing_strip_1");
+                break;
+
+            case 5:
+                SB_SHOT("fishing_strip_5");
+                break;
+
+            default:
+                SB_SHOT("fishing_strip_10");
+                break;
+            }
+#endif
+        }
+
+        void drop_strip_sprites()
+        {
+            for(strip_icon& icon : _strip)
+            {
+                icon.sprite.reset();
+            }
+
+            for(lost_icon& lost : _lost)
+            {
+                lost.sprite.reset();
+            }
+        }
+
+        // `red`: the lost fish's red frame. The tiles only change when the icon does (set_item() every frame for a
+        // strip of 12 cost ~0.4 CPU).
+        static void show_icon(bn::optional<bn::sprite_ptr>& sprite, bool& shown_red, int kind, bool red,
+                              bn::fixed x, bn::fixed y)
+        {
+            const fish_type& type = FISH_TYPES[kind];
+            const bn::sprite_item& item = red ? bn::sprite_items::fishing_icon_lost : *type.icon;
+            int frame = red ? type.lost_frame : type.icon_frame;
+
+            if(! sprite)
+            {
+                sprite = item.create_sprite(x, y, frame);
+                sprite->set_bg_priority(1);         // (the HUD's pair, like the meter)
+                sprite->set_z_order(Z_TACKLE);
+                shown_red = red;
+                return;
+            }
+
+            if(red != shown_red)
+            {
+                sprite->set_item(item, frame);
+                shown_red = red;
+            }
+
+            sprite->set_position(x, y);
+        }
+
+        void draw_strip(bool shown)
+        {
+            // The fish still on the line (in LAND: not yet flying into the cooler), the newest STRIP_MAX of them.
+            int first = _phase == phase::LAND ? (_land_t >= 0 ? _land_index + 1 : _land_index) : 0;
+            int left = shown ? bn::max(0, _chain.size() - first) : 0;
+            int want = bn::min(left, STRIP_MAX);
+
+            while(_strip.size() > want && _phase == phase::LAND)
+            {
+                _strip.erase(_strip.begin());   // (its fish is flying into the cooler: the rest slide left)
+            }
+
+            bool same = _strip.size() == want;
+
+            for(int i = 0; same && i < want; ++i)
+            {
+                same = _strip[i].kind == _chain[_chain.size() - want + i];
+            }
+
+            if(! same)
+            {
+                // (a new cast, or anything else the events above didn't cover: build it again, no animation)
+                _strip.clear();
+
+                for(int i = 0; i < want; ++i)
                 {
-                    bn::string<8> text("+");
-                    text.append(sb::to_text(extra));
-                    _badge_label.set(bx, by, text, sb::text_color::YELLOW);
-                    _badge_label.set_visible(_hud_visible);
+                    strip_add(_chain[_chain.size() - want + i]);
+                    _strip.back().age = 99;
+                }
+            }
+
+            bool visible = shown && _hud_visible;
+            int n = _strip.size();
+
+            for(int i = 0; i < n; ++i)
+            {
+                strip_icon& icon = _strip[i];
+                bn::fixed target = strip_x(i, n);
+                bn::fixed diff = target - icon.x;
+                icon.x = bn::abs(diff) < bn::fixed(0.5) ? target : icon.x + diff / 3;
+                icon.age = bn::min(icon.age + 1, 99);
+
+                if(! visible)
+                {
+                    icon.sprite.reset();
+                    continue;
+                }
+
+                // A new one hops in: up 3 px and back down.
+                int hop = icon.age < 8 ? 3 - bn::abs(icon.age - 4) : 0;
+                show_icon(icon.sprite, icon.shown_red, icon.kind, false, icon.x, STRIP_Y - bn::max(0, hop));
+            }
+
+            for(int i = 0; i < _lost.size(); )
+            {
+                lost_icon& lost = _lost[i];
+                ++lost.t;
+#ifdef SB_DEV
+                if(lost.t == 12)    // (the icon flashing red, the pop-up up: the strip's loss shots)
+                {
+                    if(lost.shark)
+                    {
+                        SB_SHOT("fishing_strip_lost_shark");
+                    }
+                    else
+                    {
+                        SB_SHOT("fishing_strip_lost_bump");
+                    }
+                }
+#endif
+
+                if(lost.t >= LOST_FRAMES)
+                {
+                    _lost.erase(_lost.begin() + i);
+                    continue;
+                }
+
+                if(lost.t >= LOST_FLASH)
+                {
+                    lost.vy += bn::fixed(0.25);
+                    lost.y += lost.vy;
+                }
+
+                if(! _hud_visible)
+                {
+                    lost.sprite.reset();
                 }
                 else
                 {
-                    _badge_label.clear();
+                    bool red = lost.t >= LOST_FLASH || (lost.t / 4) % 2 == 0;
+                    show_icon(lost.sprite, lost.shown_red, lost.kind, red, lost.x, lost.y);
+                }
+
+                ++i;
+            }
+
+            // The cast's running "+N" (red for a moment after a loss).
+            int points = 0;
+
+            for(int i = first; i < _chain.size() && left > 0; ++i)
+            {
+                points += FISH_TYPES[_chain[i]].points;
+            }
+
+            if(_strip_red > 0)
+            {
+                --_strip_red;
+            }
+
+            bool red = _strip_red > 0;
+            int shown_points = left > 0 || (red && shown) ? points : -1;
+
+            if(shown_points != _shown_strip_points || red != _shown_strip_red)
+            {
+                _shown_strip_points = shown_points;
+                _shown_strip_red = red;
+
+                if(shown_points >= 0)
+                {
+                    bn::string<8> text("+");
+                    text.append(sb::to_text(points));
+                    _strip_label.set(STRIP_POINTS_X, STRIP_Y, text,
+                                     red ? sb::text_color::RED : sb::text_color::YELLOW, sb::align::RIGHT);
+                    _strip_label.set_visible(_hud_visible);
+                }
+                else
+                {
+                    _strip_label.clear();
                 }
             }
         }
@@ -3334,6 +3676,7 @@ namespace
             }
 
             draw_chain(_phase == phase::RISE || _phase == phase::LAND);
+            draw_strip(_phase == phase::RISE || _phase == phase::LAND);
             draw_flyer();
         }
 
@@ -3579,7 +3922,9 @@ namespace
         _dangle.clear();
         _total_label.clear();
         _hint_label.clear();
-        _badge_label.clear();
+        _strip_label.clear();
+        _shown_strip_points = -1;
+        drop_strip_sprites();
         _helper_label.clear();
 
         for(bn::sprite_ptr* s : { &_player, &_rod, &_bobber, &_hook, &_bang, &_splash, &_flyer, &_marker })
@@ -3877,7 +4222,7 @@ namespace
 
         case PAGE_BUMP:
         {
-            // Two fish on the line; the hook bumps a branch: the newest one swims away.
+            // Two fish on the line; the hook bumps a branch: the newest one swims away ("-40 Salmon").
             int k = t % 160;
             int hx = -24;
             int hook = view_py + 44 - bn::min(k, 50) * 2 / 5;
@@ -3893,7 +4238,8 @@ namespace
             else
             {
                 swim(_p_fish_b, SALMON, hx + (k - 50) * 2, attach + 14, false, t);
-                text = "Bump!";
+                text = "-40 Salmon";            // (the game's loss pop-up, decision 0042)
+                text_color = sb::text_color::RED;
                 text_ly = 8;
             }
             break;
