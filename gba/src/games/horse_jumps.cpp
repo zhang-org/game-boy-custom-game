@@ -58,6 +58,40 @@ namespace sb::horse
         return t.hold > 0 ? jump_path(t.hold, pace).to_apex : -1;
     }
 
+    int min_gap(int from, int to, bn::fixed pace)
+    {
+        const obstacle_type& a = obstacle_info(from);
+        const obstacle_type& b = obstacle_info(to);
+        bool a_fence = a.group == obstacle_group::SMALL || a.group == obstacle_group::TALL;
+        bool b_fence = b.group == obstacle_group::SMALL || b.group == obstacle_group::TALL;
+        int land, lead;
+
+        if(a.group == obstacle_group::DUCK)
+        {
+            land = GARLAND_REACH - RIDER_X;         // sat up again: the rider is past its reach
+        }
+        else
+        {
+            jump_shape jump = jump_path(a_fence ? HOLD_MAX : a.hold, pace);
+            land = jump.length - jump.to_apex;      // the landing, past its middle
+            // B let go just before takeoff: the dash is still easing out over the first DUCK_BOOST_OUT frames in
+            // the air, so the jump goes a few px further (about half the boost, for that long).
+            land += (pace * DUCK_BOOST * DUCK_BOOST_OUT / 2).ceil_integer();
+        }
+
+        if(b.group == obstacle_group::DUCK)
+        {
+            lead = GARLAND_REACH + RIDER_X + 2;     // already down when the rider gets within reach
+        }
+        else
+        {
+            lead = jump_path(b_fence ? HOLD_MAX : b.hold, pace).to_apex;
+        }
+
+        int ground = (ride::top_speed(pace) * MIN_GROUND_FRAMES).ceil_integer();
+        return land + ground + lead - a.half - b.half;
+    }
+
     const char* obstacle::knock_text(int kind, miss why)
     {
         switch(obstacle_info(kind).group)
