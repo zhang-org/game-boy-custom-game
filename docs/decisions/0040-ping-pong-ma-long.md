@@ -42,9 +42,24 @@ Final tuning, 60 matches per bot (30 for the weak one):
 | average | **1 of 60 (2 %)** | 79-303 | 45 | 37 |
 | weak | 0 of 30 | 12-150 | 6 | 0 |
 
-For comparison, the same bots on Hard (unchanged by this PR), 30 matches each: strong 30 of 30 (150-0), average 30 of 30 (150-4), weak 0 of 30 (6-150). A match against him takes about 4 500 frames (75 s).
+For comparison, the same bots on Hard (unchanged by this PR apart from the later automatic swing below), 30 matches each: strong 30 of 30 (150-0), average 30 of 30 (150-4), weak 0 of 30 (6-150). A match against him takes about 4 500 frames (75 s).
 
 How it got there: his first version never won a point (a "20-frame" smash was really a 32-frame arc, because a plain ball must arc over the net); the topspin dip fixed that. Then, with the strong / average bots: smash 20 frames and 75 % smashes: 30 % / 0 %; 21 frames, 75 %: 45 % / 2 %; 21 frames, 70 %: 50 % / 3 %; **20 frames, 70 %: 40 % / 2 %** (kept). For a little easier, make `attack_frames` 21; for harder, `MALONG_SMASH_PERCENT` 75.
+
+### The automatic swing waits longer (all levels)
+
+After review Adam asked for the automatic swing (your paddle hitting by itself when you aren't charging) to go **later**, when the ball is closer, so there's more time to start a charged hit. `AUTO_HIT_FRONT` in `pingpong.cpp`: it now swings when the ball is **4 px** in front of you (was 12, the full `PLAYER_REACH_FRONT`), so about 4 frames later on a normal Hard ball (about 2 px per frame), 2 on Ma Long's smash. That's inside the PERFECT window (6 px in front to 1 behind), where a good charged hit meets the ball too. It's the same everywhere: Easy, Medium, Hard, Ma Long and training (one shared check, `check_hits()`). Its reach behind you (6 px) and to the sides (22 px), and a charged swing's reach, don't change. A charged swing still starts after holding A/B for `CHARGE_START_FRAMES` (8); until then, a ball that gets close is still hit automatically.
+
+The no-input check, `-DPINGPONG_BOT_NOCHARGE`: the bot moves to every ball but never presses A or B in a rally. A rally of plain pushes against Easy-Hard never ends, so this stops after 3 000 automatic swings (`PPBOT done nocharge ... hits 3000 whiffs W close_whiffs C`; `PPNC whiff` / `PPNC lost` lines for each miss). At 4 px: **0 whiffs and 0 points lost in 3 000 swings** each on Easy, Medium and Hard (strong bot's positioning) and on Hard with the weak bot's sloppier positioning. Against Ma Long it's 30 of 30 matches, 0 whiffs. At 12, 6 and 2 px it was the same: 0 whiffs everywhere (the weak bot loses to Ma Long either way, by standing in the wrong place: every whiff was more than 22 px to the side).
+
+The same bots as above, 60 matches each, before (12 px) and after (4 px). Your side is still exactly Hard's against Ma Long; only his side differs.
+
+| Bot | vs Ma Long, 12 px | vs Ma Long, 4 px | vs Hard, 12 px | vs Hard, 4 px |
+|---|---|---|---|---|
+| strong | 24 of 60 (212-250) | **26 of 60 (241-263)** | 60 of 60 (300-1) | 60 of 60 (300-3) |
+| average | 1 of 60 (79-303) | **0 of 60 (57-300)** | 60 of 60 (300-8) | 60 of 60 (300-8) |
+
+The bots charge on their own schedule (they don't start later because they could), so these numbers show the change doesn't break anything; the gain is for a person who starts a charge late. Worth knowing: a bot that only stands in the right place and never presses a button (the no-input check with the strong bot's footwork) beats Ma Long 30 of 30, 150-0, before and after this change: his smashes are all reachable and every plain push comes back, so his 2 % unforced errors decide every point. A person can't keep up that footwork, but if playtests show "just stand there" works, make his smash wider (`MALONG_AIM_MAX`) or give plain pushes a real chance of a smash he can win with.
 
 The strong bot plays near-perfect timing on every ball, far beyond what a child manages; real players land between the average and the strong bot. Beating him should take a lot of practice: smash, make him lob, smash the lob.
 

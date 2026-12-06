@@ -130,8 +130,13 @@ namespace
     constexpr bn::fixed PLAYER_SPEED = 1.6;     // left/right speed (pixels per frame)
     constexpr bn::fixed PLAYER_SPEED_Z = 0.8;   // up/down speed
     constexpr bn::fixed PLAYER_REACH_X = 22;    // auto-swing reaches balls this far to either side
-    constexpr bn::fixed PLAYER_REACH_FRONT = 12;// ... this far in front of you (toward the net)
+    constexpr bn::fixed PLAYER_REACH_FRONT = 12;// ... this far in front of you (toward the net; a charged swing reaches
+                                                //     CHARGE_REACH_FRONT more; the automatic swing waits: AUTO_HIT_FRONT)
     constexpr bn::fixed PLAYER_REACH_BACK = 6;  // ... and this far behind you
+    // When you're not charging, the automatic swing waits until the ball is this close in front of you (it used to go at
+    // PLAYER_REACH_FRONT, 12): later, so there's more time to start a charged hit (Adam, decision 0040). Same on every
+    // level, Ma Long and training. The no-input bot check (PINGPONG_BOT_NOCHARGE) still returns every ball.
+    constexpr bn::fixed AUTO_HIT_FRONT = 4;
     constexpr bn::fixed WHIFF_MARGIN = 14;      // a ball this much beyond reach still makes you swing (and miss)
     constexpr int SHOT_BUFFER_FRAMES = 20;      // A/B tapped up to this many frames before contact still counts
 
@@ -443,6 +448,13 @@ namespace
     bool g_training = false;
     int g_drill_choice = DRILL_FOLLOW;
     bool g_malong = false;      // a match against Ma Long (the Play row's third choice, once unlocked)
+
+#if defined(PINGPONG_AUTOPILOT) && ! defined(PINGPONG_BOT_LEVEL)
+    #define PINGPONG_BOT_LEVEL 3    // the test bot's level (see pingpong_run())
+#endif
+#ifdef PINGPONG_BOT_NOCHARGE
+    int g_nc_hits = 0, g_nc_whiffs = 0, g_nc_close = 0;   // the no-input check's totals (test builds only)
+#endif
 
     // Index into the per-level tables of your side (serve timing, serve bar zones): Ma Long uses Hard's.
     int player_level_index()
@@ -1018,6 +1030,11 @@ namespace
         int bounces = 0;            // bounces on the receiver's side since the last hit
         bool point_decided = false;
         bool whiffed = false;
+#ifdef PINGPONG_AUTOPILOT
+        int bot_auto_hits = 0;      // test builds: your automatic swings that hit ...
+        int bot_whiffs = 0;         // ... and that missed (the ball went past within reach) ...
+        int bot_close_whiffs = 0;   // ... of those, right in front of you (within PLAYER_REACH_X): should be ~0
+#endif
         int rally_hits = 0;
         shot_kind last_shot = SHOT_PLAIN;
         int toss_kind = SHOT_SERVE_FAST;
@@ -2497,6 +2514,9 @@ namespace
             else
             {
                 ++cpu_points;
+#ifdef PINGPONG_BOT_NOCHARGE
+                BN_LOG("PPNC lost ", why, " rally ", rally_hits);
+#endif
                 sb::sfx(bn::sound_items::sfx_miss);
                 show_message(why, sb::text_color::RED, POINT_PAUSE_FRAMES);
             }
@@ -2709,13 +2729,40 @@ namespace
                 bn::fixed dx = ball.x - me->x;
                 bn::fixed dz = ball.z - me->z;
 
-                if(ball.h >= HIT_MIN_H && dz >= -PLAYER_REACH_FRONT && dz <= PLAYER_REACH_BACK &&
+                if(ball.h >= HIT_MIN_H && dz >= -AUTO_HIT_FRONT && dz <= PLAYER_REACH_BACK &&
                    bn::abs(dx) <= PLAYER_REACH_X)
                 {
+#ifdef PINGPONG_AUTOPILOT
+                    ++bot_auto_hits;
+    #ifdef PINGPONG_BOT_NOCHARGE
+                    // The no-input check: against Easy-Hard a rally of plain pushes never ends, so it stops after
+                    // 3000 automatic swings of yours instead of after a number of matches.
+                    if(++g_nc_hits % 500 == 0)
+                    {
+                        BN_LOG("PPNC hits ", g_nc_hits, " whiffs ", g_nc_whiffs, " close_whiffs ", g_nc_close);
+                    }
+
+                    if(g_nc_hits >= 3000)
+                    {
+                        BN_LOG("PPBOT done nocharge level ", PINGPONG_BOT_LEVEL, " bot ", PINGPONG_AUTOPILOT, " hits ",
+                               g_nc_hits, " whiffs ", g_nc_whiffs, " close_whiffs ", g_nc_close);
+                    }
+    #endif
+#endif
                     player_hit();
                 }
                 else if(! whiffed && dz > PLAYER_REACH_BACK && bn::abs(dx) <= PLAYER_REACH_X + WHIFF_MARGIN)
                 {
+#ifdef PINGPONG_AUTOPILOT
+                    ++bot_whiffs;
+                    bot_close_whiffs += bn::abs(dx) <= PLAYER_REACH_X;
+    #ifdef PINGPONG_BOT_NOCHARGE
+                    ++g_nc_whiffs;
+                    g_nc_close += bn::abs(dx) <= PLAYER_REACH_X;
+                    BN_LOG("PPNC whiff dx ", dx.right_shift_integer(), " dz ", dz.right_shift_integer(), " h ",
+                           ball.h.right_shift_integer());
+    #endif
+#endif
                     whiffed = true;
                     me->start_swing(ball.x, ball_screen_y());
                     sb::sfx(bn::sound_items::sfx_whoosh);
@@ -3197,6 +3244,9 @@ namespace
                             bool lob = cpu_last_kind == SHOT_CPU_WEAK;
                             int pct = lob && PINGPONG_AUTOPILOT > 1 ? 100 : k.smash_pct;
                             bot_charge = sb::rand_range(0, 99) < pct;
+#ifdef PINGPONG_BOT_NOCHARGE
+                            bot_charge = false;     // the no-input check: never presses A/B in a rally
+#endif
                             // Away from the CPU: a forehand (A) goes to your left, a backhand (B) to your right.
                             bot_button = cpu->x > 0 ? 1 : 2;
                             bot_aim = k.aims ? (bot_button == 1 ? -1 : 1) : 0;
@@ -4946,9 +4996,6 @@ void sb::pingpong_run()
 #ifdef PINGPONG_AUTOPILOT
         // Test builds: the bot plays PINGPONG_BOT_MATCHES matches (default 30) at PINGPONG_BOT_LEVEL (0 Easy ..
         // 2 Hard, 3 Ma Long; default 3) with no pages, menus, results, records or ornaments, and logs each one.
-    #ifndef PINGPONG_BOT_LEVEL
-        #define PINGPONG_BOT_LEVEL 3
-    #endif
     #ifndef PINGPONG_BOT_MATCHES
         #define PINGPONG_BOT_MATCHES 30
     #endif
@@ -4956,7 +5003,7 @@ void sb::pingpong_run()
             g_training = false;
             g_malong = PINGPONG_BOT_LEVEL == 3;
             g_level_choice = g_malong ? 2 : PINGPONG_BOT_LEVEL;
-            int won = 0, points_for = 0, points_against = 0, lobs = 0, lob_points = 0;
+            int won = 0, points_for = 0, points_against = 0, lobs = 0, lob_points = 0, auto_hits = 0, whiffs = 0, close_whiffs = 0;
 
             for(int n = 1; n <= PINGPONG_BOT_MATCHES; ++n)
             {
@@ -4970,6 +5017,10 @@ void sb::pingpong_run()
                 points_against += g.cpu_points;
                 lobs += g.malong_lobs;
                 lob_points += g.malong_lob_points;
+                auto_hits += g.bot_auto_hits;
+                whiffs += g.bot_whiffs;
+                close_whiffs += g.bot_close_whiffs;
+                g.bot_auto_hits = g.bot_whiffs = g.bot_close_whiffs = 0;
                 BN_LOG("PPBOT match ", n, " level ", PINGPONG_BOT_LEVEL, " bot ", PINGPONG_AUTOPILOT, w ? " won " : " lost ",
                        g.my_points, "-", g.cpu_points, " lobs ", g.malong_lobs, " lob_points ", g.malong_lob_points,
                        " frames ", sb::frame_count() - start);
@@ -4978,7 +5029,7 @@ void sb::pingpong_run()
 
             BN_LOG("PPBOT done level ", PINGPONG_BOT_LEVEL, " bot ", PINGPONG_AUTOPILOT, " won ", won, " of ",
                    PINGPONG_BOT_MATCHES, " points ", points_for, "-", points_against, " lobs ", lobs, " lob_points ",
-                   lob_points);
+                   lob_points, " auto_hits ", auto_hits, " whiffs ", whiffs, " close_whiffs ", close_whiffs);
 
             while(true)
             {
