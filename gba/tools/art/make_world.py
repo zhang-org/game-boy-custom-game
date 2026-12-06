@@ -324,7 +324,7 @@ PRESENT_PILES = ((13, 6), (20, 6))
 # same order.
 # Living town 2 (decision 0048): Aiden kneels beside his snowman (the Wang house's, SNOWMEN[1]) and builds it with you;
 # Ella stands at the riding lane's east end and brushes the pony when it stops there; Alyssa's spot is on the lane: she
-# rides the pony. Whoever stands at a spot does its thing (a stand-in too). Living town 3 (decision 0051): Lillian stands
+# rides the pony. Everyone does their own thing at their own spot (decision 0075). Living town 3 (decision 0051): Lillian stands
 # in front of the Chen garage, out of the doorway (you can read the door now).
 # The SELECT tip moved from Lillian (who now sends you to her cats) to Cherry (music while she knits), so Cherry's spot
 # comes first now.

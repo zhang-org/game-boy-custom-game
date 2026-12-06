@@ -2,7 +2,7 @@
 // Walk onto a place's red doormat to see its game and high score, press A to play.
 // Extras: sit on a bench, pet the reindeer, dress the snowmen, find the 10 hidden presents (one for each of the family;
 // each one found goes under the big tree), and press A facing nothing to throw a snowball (see "map extras" below).
-// Who stands where: the NPC stand-in table (sb_characters.h, decision 0018), see assign_people(). Billy fishes by his
+// Who stands where: the NPC role table (sb_characters.h, decision 0075), see assign_people(). Billy fishes by his
 // igloo at the pond and hands out the King of the Pond bait (talk_to_igloo, decision 0022).
 #include "bn_affine_mat_attributes.h"
 #include "bn_bg_palettes.h"
@@ -64,6 +64,13 @@
     }
 #endif
 
+// SBT_MAP_SCENE_AUDIT: which scene the overlap check is in (nothing in any other build).
+#ifdef SBT_MAP_SCENE_AUDIT
+    #define AUDIT_SCENE(name) audit_scene = name;
+#else
+    #define AUDIT_SCENE(name)
+#endif
+
 namespace sb
 {
     namespace
@@ -79,27 +86,44 @@ namespace sb
             DIR_DOWN, DIR_UP, DIR_LEFT, DIR_RIGHT
         };
 
-        // What the townsfolk say. One line per spot in world_npc_spots (sb_world_layout.h), in the same order (living
-        // town 2, decision 0048: each line fits what they're doing there). The
-        // first TIP_SPOTS lines are the most useful (SELECT, START): when nobody stands at one of those spots (see
-        // assign_people()), the nearest person says it instead of their own line. The igloo's fisher (the last
-        // spot) has their own talk about the King of the Pond (talk_to_igloo): their line here is only a fallback.
-        constexpr int TIP_SPOTS = 2;
-        constexpr const char* npc_lines[world_npc_spot_count][2] = {
-            { "Knitting goes faster with", "music! SELECT turns it on/off." }, // (15, 6)   Cherry, knitting at the Qiu house
-            { "Lap 41... 42! Want a turn?", "START: play as someone else." },  // (29, 16)  Cheng, jogging round the Rec Hall
-            { "Go say hi to my cats, Pepper", "and Begonia. They love you!" },    // (12, 25)  Lillian, at the Chen house
-            { "Boing, boing! There's ping pong", "in the Rec Hall. Beat the CPU!" }, // (28, 15)  Bo, at the Peng house
-            { "Help me dress up my snowman!", "Pick a hat, a scarf and a nose." }, // (7, 16)  Aiden, by the Wang snowman
-            { "She loves being brushed! And", "the reindeer fly: Jingle Flap!" },  // (8, 11)  Ella, brushing the pony
-            { "Show Jumping: the pony runs.", "Tap A, hold A for big fences!" },  // (11, 10)  Alyssa, riding the pony
-            { "The ice is slippery: you slide", "until something stops you!" },  // (5, 21)     Billy, fishing by his igloo
+        // What the townsfolk say (decision 0075: a line belongs to the person, never to the spot). The guides and the
+        // igloo's fisher have their own talks (talk_to_guide(), talk_to_igloo()).
+        struct person_line { int who; const char* line[2]; };
+        constexpr person_line own_lines[] = {
+            { chr::CHERRY, { "Knitting goes faster with", "music! SELECT turns it on/off." } },
+            { chr::CHENG, { "Lap 41... 42! Want a turn?", "START: play as someone else." } },
+            { chr::LILLIAN, { "Go say hi to my cats, Pepper", "and Begonia. They love you!" } },
+            { chr::BO, { "Boing, boing! There's ping pong", "in the Rec Hall. Beat the CPU!" } },
+            { chr::AIDEN, { "Help me dress up my snowman!", "Pick a hat, a scarf and a nose." } },
+            { chr::ELLA, { "She loves being brushed! And", "the reindeer fly: Jingle Flap!" } },
+            { chr::ALYSSA, { "Show Jumping: the pony runs.", "Tap A, hold A for big fences!" } },
         };
+
+        // Cherry's SELECT tip and Cheng's START tip are always said: when you play as one of them, a neighbour says it
+        // after their own line, in their own words.
+        struct neighbour_tip { int you; int who; const char* line[2]; };
+        constexpr neighbour_tip neighbour_tips[] = {
+            { chr::CHERRY, chr::ELLA, { "The pony likes music too!", "SELECT turns it on and off." } },
+            { chr::CHENG, chr::BO, { "Tired of running? Press START", "to play as someone else!" } },
+        };
+
+        const char* const* own_line(int character)
+        {
+            for(const person_line& l : own_lines)
+            {
+                if(l.who == character)
+                {
+                    return l.line;
+                }
+            }
+
+            return own_lines[0].line;
+        }
 
         // Adam and Charly stand on either side of the Christmas tree (world_guide_spots): they explain the
         // ornaments (the intro), hand them over and give hints. If the player is one of them, the other one
         // does everything alone (the lines say "we", so they work for one guide or two). Their roles have no
-        // stand-in (npc_role::GUIDE_ADAM / GUIDE_CHARLY, decision 0018).
+        // stand-in (npc_role::GUIDE_ADAM / GUIDE_CHARLY, decision 0075).
         constexpr const char* guide_names[2] = { "Adam", "Charly" };
         constexpr int guide_roles[2] = { npc_role::GUIDE_ADAM, npc_role::GUIDE_CHARLY };
 
@@ -153,6 +177,28 @@ namespace sb
               { "Pepper: Mrrp?", "(She wants a snack.)" } },
             { { "You patted Begonia on the", "butt. She loved it!" }, { "Pat pat pat! Begonia sticks", "her butt up for more." },
               { "Begonia: Mew!", "(More butt pats, please.)" } },
+        };
+
+        // ... and at the fishing hole, when you're Billy (decision 0075).
+        constexpr const char* cat_fishing_lines[LILLIANS_CATS][3][2] = {
+            { { "Pepper is watching the hole.", "She's sure there's a fish." }, { "Pepper purrs, then turns", "right back to the hole." },
+              { "Pepper: Mrrp?", "(Is it fish time yet?)" } },
+            { { "You patted Begonia on the", "butt. Now she wants a fish." }, { "Begonia dips a paw in. Brrr!", "No fish. She'll keep waiting." },
+              { "Begonia: Mew!", "(Fish first. Then butt pats.)" } },
+        };
+        constexpr world_cell cat_fishing_spots[LILLIANS_CATS] = { { 8, 22 }, { 9, 22 } };   // right of the hole, below the
+                                                                                        // doormat's scenes
+        // When you're Lillian: Pepper's treats.
+        constexpr const char* pepper_treat_lines[3][2] = {
+            { "Crunch crunch! Pepper ate it", "all. She wants another one." },
+            { "Pepper takes the treat and", "purrs while she chews." },
+            { "Pepper licks your hand clean.", "Not one crumb left!" },
+        };
+        // When you're Ella: brushing the pony.
+        constexpr const char* brush_lines[3][2] = {
+            { "Brush, brush, brush...", "Look how shiny she is!" },
+            { "The pony leans into the", "brush. Right there!" },
+            { "Swish, swish! The pony", "closes her eyes. So happy!" },
         };
 
         // Easton (decision 0073): Adam's old cat, now Ella, Aiden and Alyssa's. His frames in world_cats start at
@@ -444,6 +490,8 @@ namespace sb
         int g_jog_index = -1;                       // where Cheng is on his jogging loop (world_jog_route), -1 = not yet
         int g_jog_way = 1;                          // ... and which way round he runs it (+1 / -1)
         int g_cat_turn = 0;                         // rotates what Lillian's cats do when you talk to them
+        int g_treat_turn = 0;                       // ... Pepper's treats
+        int g_brush_turn = 0;                       // ... Ella brushing the pony
         int g_sneeze_turn = 0;                      // ... Cheng's allergy lines
         int g_easton_turn = 0;                      // ... Easton's lines (decision 0073)
         int g_aiden_turn = 0;                       // ... what Aiden says once his snowman is dressed
@@ -935,10 +983,9 @@ namespace sb
             return c >= 0 ? npc_role_of(c) : -1;
         }
 
-        // Who stands at every townsfolk spot (-1 = nobody), by the NPC stand-in table (sb_characters.h, decision
-        // 0018): the spot's role's filler for this player. If you play as the default person, their stand-in is
-        // there; the stand-in's own spot is then empty (one person can't be in two places). The guides are placed
-        // by guide_roles. A spot with no role (none today) gets whoever is left, in character order.
+        // Who stands at every townsfolk spot (-1 = nobody), by the NPC role table (sb_characters.h, decision 0075):
+        // everyone is at their own spot and yours is empty. Playing as Billy, Lillian fishes at the igloo and her spot is
+        // the empty one. The guides are placed by guide_roles. A spot with no role (none today) gets whoever is left.
         void assign_people(int player, int (&who_at_spot)[world_npc_spot_count])
         {
             bool used[character_count] = {};
@@ -984,48 +1031,6 @@ namespace sb
                     used[next] = true;
                 }
             }
-        }
-
-        // Which spot's line (npc_lines) the person at `spot` says: their own, unless a tip spot (SELECT, START) is
-        // empty and they're the nearest person to it (not the igloo's fisher, who has their own talk): then they
-        // say the tip, so it's always spoken. (Playing as Billy, Lillian is at the igloo and the Chen house is
-        // empty; playing as Bo, Cheng stands in at Bo's spot and his own is empty.)
-        int line_spot(int spot, const int (&who_at_spot)[world_npc_spot_count])
-        {
-            for(int tip = 0; tip < TIP_SPOTS && tip < world_npc_spot_count; ++tip)
-            {
-                if(who_at_spot[tip] >= 0)
-                {
-                    continue;
-                }
-
-                int nearest = -1;
-                int nearest_distance = 0;
-
-                for(int t = 0; t < world_npc_spot_count; ++t)
-                {
-                    if(who_at_spot[t] < 0 || t < TIP_SPOTS || spot_role(t) == npc_role::IGLOO_FISHER)
-                    {
-                        continue;
-                    }
-
-                    int distance = bn::abs(world_npc_spots[t].x - world_npc_spots[tip].x) +
-                                   bn::abs(world_npc_spots[t].y - world_npc_spots[tip].y);
-
-                    if(nearest < 0 || distance < nearest_distance)
-                    {
-                        nearest = t;
-                        nearest_distance = distance;
-                    }
-                }
-
-                if(nearest == spot)
-                {
-                    return tip;
-                }
-            }
-
-            return spot;
         }
 
 #ifdef SB_DEV
@@ -1721,6 +1726,37 @@ namespace sb
             SB_EV("dev scenario ", dev::scenario_name(s), " at ", x, ",", y);
         }
 
+#ifdef SBT_MAP_SCENE_AUDIT
+        const char* audit_scene = "town";
+
+#if SBT_MAP_SCENE_AUDIT == 2
+        // The sweep: every scene people walk in, as every character, one after the other. The script only has to tap B (text
+        // boxes). Each ends a second after the walk loop starts again, with "SHOT audit_<scene>_<name>_after".
+        constexpr dev::scenario audit_scenes[] = {
+            dev::scenario::INTRO, dev::scenario::HANDOVER_FLAPPY, dev::scenario::HANDOVER_PINGPONG, dev::scenario::HANDOVER_SLED,
+            dev::scenario::HANDOVER_CATCH, dev::scenario::HANDOVER_FISHING, dev::scenario::HANDOVER_HORSE,
+            dev::scenario::HANDOVER_SNOWBALL, dev::scenario::KING_BAIT, dev::scenario::KING_FRESH, dev::scenario::MALONG,
+            dev::scenario::SKIS };
+        constexpr int audit_scene_count = int(sizeof(audit_scenes) / sizeof(audit_scenes[0]));
+        int audit_run = -1;         // player * audit_scene_count + scene
+
+        bool audit_next()
+        {
+            if(++audit_run >= audit_scene_count * character_count)
+            {
+                SB_EV("scene audit done");
+                return false;
+            }
+
+            dev::start_scenario(audit_scenes[audit_run % audit_scene_count]);
+            set_player_character(audit_run / audit_scene_count);
+            SB_EV("scene audit ", dev::scenario_name(audit_scenes[audit_run % audit_scene_count]), " as ",
+                  character_name(player_character()));
+            return true;
+        }
+#endif
+#endif
+
         // ---- the auto tour (SCENARIO=tour): walks to every door, enters each game and leaves it, opens every
         // Start menu screen and the ornament screen at the tree, slides on the ice. It presses the buttons itself:
         // a Butano update callback (runs inside every bn::core::update(), before the keypad is read) writes one
@@ -2062,7 +2098,7 @@ namespace sb
 #endif
             }
 
-            // Adam and Charly by the tree (unless one of them is you: their roles have no stand-in).
+            // Adam and Charly by the tree (unless one of them is you).
             npc* guides[2] = { nullptr, nullptr };
 
             for(int g = 0; g < 2; ++g)
@@ -2392,7 +2428,8 @@ namespace sb
             // After Change character the player can be on a spot someone now stands on (a guide or townsfolk
             // spot that was free while the old character stood there, e.g. Adam's spot after switching from
             // Adam). Step aside onto a free neighbouring cell: plain ground, not the ice, a doormat or a spot.
-            if(npc_at(g_cell_x, g_cell_y))
+            // Or the pony does: it starts resting at the west end of its lane, wherever it was when the map closed.
+            if(npc_at(g_cell_x, g_cell_y) || pony_covers(g_cell_x, g_cell_y))
             {
                 constexpr int steps[4][2] = { { 0, 1 }, { -1, 0 }, { 1, 0 }, { 0, -1 } };
 
@@ -2642,7 +2679,7 @@ namespace sb
 
             // Lillian's cats, Pepper and Begonia (world_cats): they wander round her (within world_cat_home_radius
             // cells), sit, groom and nap, and follow you when you're Lillian. They're in nobody's way: they never block
-            // a cell, and if you walk onto one it hops aside. Their sprites are 16x16 with the feet on the bottom of the
+            // a cell, and if anyone walks onto one it hops aside (in a scene too: make_way()). Their sprites are 16x16 with the feet on the bottom of the
             // cell, so a cat's centre is 8 px below a person's on the same cell.
             struct cat_state
             {
@@ -2670,6 +2707,12 @@ namespace sb
             bn::fixed_point heart_at;
             npc* cat_owner = nullptr;   // Lillian (nullptr when you're her: then they follow you)
             bool cats_follow = player_character() == chr::LILLIAN;
+            // You're Billy: they sit by the fishing hole with Lillian and stare at it (decision 0075).
+            const bool cats_fish = npc_role_stood_in(npc_role::IGLOO_FISHER, player_character());
+
+            // Where a cat goes to get out of a scene's way (make_way()), step by step.
+            constexpr int WAY_MAX = 14;
+            struct { signed char x[WAY_MAX], y[WAY_MAX]; int length = 0, step = 0; } cat_way[CAT_COUNT];
             int trail_x[6], trail_y[6]; // your last cells, newest first (the cats follow in your footsteps)
 
             for(npc& n : npcs)
@@ -2723,6 +2766,17 @@ namespace sb
                 trail_y[i] = cell_y;
             }
 
+            // The pony's cells, and the one it's about to step onto.
+            auto pony_near = [&](int x, int y) {
+                int px = pony_x.integer() + HALF_MAP;
+                return y == world_ride_lane_y && x >= (px - 23) / CELL && x <= (px + 23) / CELL;
+            };
+
+            // Is someone on (x, y), or stepping onto it? Then no cat stays there.
+            auto someone_on = [&](int x, int y) {
+                return (x == cell_x && y == cell_y) || npc_at(x, y) || pony_near(x, y);
+            };
+
             auto cat_at = [&](int x, int y) {
                 for(int i = 0; i < cats.size(); ++i)
                 {
@@ -2736,10 +2790,10 @@ namespace sb
             };
 
             // Where a cat fits: snow or path (no ice, doormat, present or anyone's cell), not another cat's cell.
-            auto cat_fits = [&](int x, int y, int me) {
+            auto cat_fits = [&](int x, int y, int me, bool past_cats = false) {
                 char c = layout_at(x, y);
 
-                if(solid_tile(c) || c == '~' || place_at(x, y) >= 0 || npc_at(x, y))
+                if(solid_tile(c) || c == '~' || place_at(x, y) >= 0 || npc_at(x, y) || pony_near(x, y))
                 {
                     return false;
                 }
@@ -2760,7 +2814,7 @@ namespace sb
 
                 int other = cat_at(x, y);
 
-                return other < 0 || other == me;
+                return other < 0 || other == me || past_cats;
             };
 
             // Where a cat may go: where it fits, and (when it isn't following you) close to home: round Lillian, or for
@@ -2775,6 +2829,13 @@ namespace sb
                 {
                     return easton_follows || easton_does == easton_job::GREET || easton_home(x, y) ||
                            ! easton_home(cats[me].x, cats[me].y);
+                }
+
+                if(cats_fish)
+                {
+                    const world_cell& home = cat_fishing_spots[0];
+                    int now = me < 0 ? 0 : bn::abs(cats[me].x - home.x) + bn::abs(cats[me].y - home.y);
+                    return bn::abs(x - home.x) + bn::abs(y - home.y) <= bn::max(2, now);
                 }
 
                 if(! cats_follow && cat_owner)
@@ -2803,7 +2864,8 @@ namespace sb
                 {
                     for(const auto& o : offsets)
                     {
-                        int x = hx + o[0], y = hy + o[1];
+                        int x = (cats_fish ? cat_fishing_spots[i].x + 1 : hx) + o[0];
+                        int y = (cats_fish ? cat_fishing_spots[i].y : hy) + o[1];
 
                         if(cat_can_walk(x, y, -1) && ! player_on(x, y))
                         {
@@ -2811,7 +2873,7 @@ namespace sb
                                                                                             i * CAT_FRAMES);
                             sprite.set_camera(camera);
                             cats.push_back({ sprite, x, y });
-                            cats.back().left = o[0] > 0;
+                            cats.back().left = cats_fish || o[0] > 0;
                             cats.back().timer = rand_range(30, 150);
                             place_cat_sprite(cats.back(), sprite.x(), sprite.y());
                             break;
@@ -2819,7 +2881,7 @@ namespace sb
                     }
                 }
 
-                SB_EV("living town: ", cats.size(), " cats ", cats_follow ? "follow you" : "by Lillian");
+                SB_EV("living town: ", cats.size(), " cats ", cats_follow ? "follow you" : cats_fish ? "by the fishing hole" : "by Lillian");
             }
 
             // Easton: beside you when you're Aiden, else on his patch (the middle first).
@@ -3013,6 +3075,18 @@ namespace sb
                 easton_does = easton_job::NONE;
             };
 
+            // A cat steps onto the cell (x, y) beside it.
+            auto cat_steps = [&](cat_state& cat, int x, int y, bool hurry) {
+                cat.dir = direction_towards(cat.x, cat.y, x, y);
+                cat.left = cat.dir == DIR_LEFT ? true : cat.dir == DIR_RIGHT ? false : cat.left;
+                cat.x = x;
+                cat.y = y;
+                cat.move_left = CELL;
+                cat.timer = hurry ? -1 : cat.timer;
+                cat.butt_x = 0;
+                cat.butt_y = 0;
+            };
+
             auto cat_tick = [&](bool may_start) {
                 // Your footsteps (for the cats to follow).
                 if(cell_x != trail_x[0] || cell_y != trail_y[0])
@@ -3040,12 +3114,28 @@ namespace sb
                     int frame = cat_pose_frame(i);
                     bool follows = i == easton ? easton_follows : cats_follow;
 
+                    if(cat.move_left > 0 && someone_on(cat.x, cat.y))
+                    {
+                        // Someone steps onto the cell it's walking to: back it goes (unless someone's there too).
+                        int x = cat.x + (cat.dir == DIR_LEFT ? 1 : cat.dir == DIR_RIGHT ? -1 : 0);
+                        int y = cat.y + (cat.dir == DIR_UP ? 1 : cat.dir == DIR_DOWN ? -1 : 0);
+
+                        if(! someone_on(x, y) && cat_at(x, y) < 0)
+                        {
+                            int left = CELL - cat.move_left;
+                            cat_steps(cat, x, y, true);
+                            cat.move_left = left;
+                            cat.goal_x = -1;
+                        }
+                    }
+
                     if(cat.move_left > 0)
                     {
                         // Strolling (1 px a frame), or trotting to keep up / out of your way (2), or running (4).
                         bool runs = i == easton && easton_does == easton_job::GREET;
                         int far = follows ? bn::abs(cat.x - cell_x) + bn::abs(cat.y - cell_y) : 0;
-                        int speed = bn::min(far > 4 || runs ? 4 : follows || cat.timer < 0 ? 2 : 1, cat.move_left);
+                        bool dash = far > 4 || runs || (cat.timer < 0 && bn::keypad::b_held());    // (you're running)
+                        int speed = bn::min(dash ? 4 : follows || cat.timer < 0 ? 2 : 1, cat.move_left);
                         cat.move_left -= speed;
                         bn::fixed x = cat.sprite.x() + (cat.dir == DIR_LEFT ? -speed : cat.dir == DIR_RIGHT ? speed : 0);
                         bn::fixed y = cat.sprite.y() + (cat.dir == DIR_UP ? -speed : cat.dir == DIR_DOWN ? speed : 0);
@@ -3062,7 +3152,19 @@ namespace sb
                             cat.pose = CAT_SIT;
                         }
                     }
-                    else if(may_start && (! react.holds_animal(thing::CAT, i) || easton_busy(i)))
+                    else if(cat_way[i].step < cat_way[i].length)
+                    {
+                        // Out of a scene's way (make_way()).
+                        int x = cat_way[i].x[cat_way[i].step], y = cat_way[i].y[cat_way[i].step];
+
+                        if(! someone_on(x, y) && (cat_at(x, y) < 0 || cat_way[i].step < cat_way[i].length - 1))
+                        {
+                            ++cat_way[i].step;
+                            cat_steps(cat, x, y, true);
+                            frame = cat_base(i) + CAT_WALK;
+                        }
+                    }
+                    else if(may_start && (! react.holds_animal(thing::CAT, i) || easton_busy(i) || someone_on(cat.x, cat.y)))
                     {
                         int tx = -1, ty = -1;
                         bool hurry = false;
@@ -3072,18 +3174,21 @@ namespace sb
                             place_cat_sprite(cat, world_x(cat.x), world_y(cat.y) + 8);      // (off his last nudge)
                         }
 
-                        if(player_on(cat.x, cat.y))
+                        if(player_on(cat.x, cat.y) || someone_on(cat.x, cat.y) || cat_at(cat.x, cat.y) < i)
                         {
-                            // You walked onto it: it hops aside, to the free cell beside it furthest from you.
+                            // You (or someone else, the pony, or a cat with nowhere else to go) walked onto it: it hops
+                            // aside, to the free cell beside it furthest from you (near its home if it can, and in a
+                            // dead end right past you).
                             constexpr int steps[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
                             int best = -1;
 
-                            for(const auto& st : steps)
+                            for(int k = 0; k < 12 && (k % 4 || best < 0); ++k)
                             {
-                                int x = cat.x + st[0], y = cat.y + st[1];
+                                int x = cat.x + steps[k % 4][0], y = cat.y + steps[k % 4][1];
                                 int d = bn::abs(x - cell_x) + bn::abs(y - cell_y);
 
-                                if(cat_can_walk(x, y, i) && ! player_on(x, y) && d > best)
+                                if((k < 4 ? cat_can_walk(x, y, i) : cat_fits(x, y, i, k >= 8)) &&
+                                   (k < 8 ? ! player_on(x, y) : ! someone_on(x, y)) && d > best)
                                 {
                                     best = d;
                                     tx = x;
@@ -3156,6 +3261,22 @@ namespace sb
                                 easton_next(cat, tx, ty);
                             }
                         }
+                        else if(cats_fish)
+                        {
+                            // By the fishing hole: back to its place if it had to move, else it sits and stares.
+                            if(--cat.timer <= 0)
+                            {
+                                tx = cat_fishing_spots[i].x;
+                                ty = cat_fishing_spots[i].y;
+                                cat.timer = 60;
+                            }
+
+                            if(cat.x == cat_fishing_spots[i].x && cat.y == cat_fishing_spots[i].y)
+                            {
+                                cat.left = true;
+                                cat.pose = CAT_SIT;
+                            }
+                        }
                         else if(--cat.timer <= 0)
                         {
                             // Round Lillian: off for a stroll (a few cells, all the way) now and then, else a groom,
@@ -3163,7 +3284,8 @@ namespace sb
                             int roll = rand_range(0, 99);
                             cat.timer = rand_range(180, 360);
 
-                            if(roll < 50)
+                            if(roll < 50 || bn::abs(cat.x - cat_owner->x) + bn::abs(cat.y - cat_owner->y) >
+                                            world_cat_home_radius)      // (a scene sent it off: back home)
                             {
                                 tx = cat_owner->x + rand_range(-world_cat_home_radius, world_cat_home_radius);
                                 ty = cat_owner->y + rand_range(-1, 1);
@@ -3178,20 +3300,12 @@ namespace sb
                         if(tx >= 0 && ! (tx == cat.x && ty == cat.y))
                         {
                             cell_path path;
-                            auto walkable = [&](int x, int y) { return cat_can_walk(x, y, i); };
+                            auto walkable = [&](int x, int y) { return hurry ? cat_fits(x, y, i, true) : cat_can_walk(x, y, i); };
 
-                            if(cat_can_walk(tx, ty, i) && find_path(cat.x, cat.y, tx, ty, walkable, path) && path.length &&
+                            if(walkable(tx, ty) && find_path(cat.x, cat.y, tx, ty, walkable, path) && path.length &&
                                (i != easton || easton_does != easton_job::GREET || path.length <= EASTON_GREET_WALK))
                             {
-                                cat.dir = direction_towards(cat.x, cat.y, path.x[0], path.y[0]);
-                                cat.left = cat.dir == DIR_LEFT ? true : cat.dir == DIR_RIGHT ? false : cat.left;
-                                cat.x = path.x[0];
-                                cat.y = path.y[0];
-                                cat.move_left = CELL;
-                                cat.timer = hurry ? -1 : cat.timer;
-
-                                cat.butt_x = 0;
-                                cat.butt_y = 0;
+                                cat_steps(cat, path.x[0], path.y[0], hurry);
 
                                 if(! hurry && ! follows && path.length > 1)
                                 {
@@ -3290,7 +3404,7 @@ namespace sb
                 }
             };
 
-            // --- the igloo's fisher (Billy, or whoever stands in for him) holds a short rod over the hole in the ice in
+            // --- the igloo's fisher (Billy, or Lillian when you're him) holds a short rod over the hole in the ice in
             // front of them (world_fx 15). Only when someone stands there. Nothing on the top layer is near it.
             bn::optional<bn::sprite_ptr> igloo_rod;
 
@@ -3308,40 +3422,31 @@ namespace sb
                 }
             }
 
-            // --- living town 2 (decision 0048): whoever stands at a spot does its thing there.
+            // --- living town 2 (decision 0048): everyone does their own thing at their own spot.
             //   - Alyssa's spot is on the pony: she rides it back and forth along its lane (decision 0051).
             //   - Ella's spot is just west of the lane: when the pony rests at that end, she brushes it.
             //   - Aiden's spot is beside his snowman (world_snowmen[AIDEN_SNOWMAN]): he pats snow onto it, and talking
             //     to him (or to the snowman) lets you pick its hat, scarf and nose.
-            //   - Bo bounces a ping pong ball on his paddle (Bo himself, wherever he stands).
+            //   - Bo bounces a ping pong ball on his paddle.
             //   - The igloo's fisher really fishes: the bobber bobs, now and then it's pulled under, and every other
             //     bite a little fish flips out of the hole into the fish cooler.
             // All of it is just for show: nothing here blocks a cell or changes the save.
-            auto npc_at_spot_of = [&](const char* favourite) -> npc* {
+            auto find_person = [&](int character) -> npc* {
                 for(npc& n : npcs)
                 {
-                    if(n.spot < world_npc_spot_count && world_npc_spots[n.spot].favourite &&
-                       same_text(world_npc_spots[n.spot].favourite, favourite))
+                    if(n.character == character)
                     {
                         return &n;
                     }
                 }
 
-                return nullptr;
+                return nullptr;     // (you're them)
             };
 
-            npc* rider = npc_at_spot_of("Alyssa");
-            npc* groomer = npc_at_spot_of("Ella");
-            npc* builder = npc_at_spot_of("Aiden");
-            npc* bouncer = nullptr;
-
-            for(npc& n : npcs)
-            {
-                if(n.character == chr::BO && n.spot < world_npc_spot_count)
-                {
-                    bouncer = &n;
-                }
-            }
+            npc* rider = find_person(chr::ALYSSA);
+            npc* groomer = find_person(chr::ELLA);
+            npc* builder = find_person(chr::AIDEN);
+            npc* bouncer = find_person(chr::BO);
 
             // A small pseudo-random number from a counter (the same every run: the dev tour stays repeatable).
             auto jumble = [](int n) {
@@ -3361,7 +3466,7 @@ namespace sb
             constexpr int PONY_PATIENCE = 60;       // frames it waits for you to get out of its way, then turns
             int pony_way = 0;                       // -1 riding west (towards the house), 1 east; 0 resting
             int pony_runs = 0;
-            int pony_rest = rider ? REST_FRAMES / 2 : 0;
+            int pony_rest = ! rider ? 0 : groomer ? REST_FRAMES / 2 : REST_FRAMES * 2;
             int pony_wait = 0;
             bool pony_stopped = false;              // (a chat with the rider stops it where it is)
             bool pony_waiting = false;              // (someone's in its way)
@@ -3376,7 +3481,7 @@ namespace sb
                 rider->sprite.set_tiles(character_sprite(rider->character).tiles_item(), FRAME_SIDE_SIT);
             }
 
-            if(groomer)
+            // (Ella's, or yours when you're her)
             {
                 brush = bn::sprite_items::world_fx.create_sprite(0, 0, 59);
                 brush->set_camera(camera);
@@ -3463,7 +3568,7 @@ namespace sb
                                 if(pony_runs >= RIDE_RUNS && pony_x == HORSE_X)
                                 {
                                     pony_way = 0;
-                                    pony_rest = groomer ? REST_FRAMES : REST_FRAMES / 3;
+                                    pony_rest = groomer ? REST_FRAMES : REST_FRAMES * 2;    // (you're Ella: time to brush it)
                                 }
                                 else
                                 {
@@ -3488,26 +3593,25 @@ namespace sb
                 constexpr int BRUSH_DX = 14;        // the brush sprite's centre from Ella's (tuned on screenshots)
                 constexpr int BRUSH_DY = 6;
 
-                if(brush)
+                if(groomer)
                 {
                     if(brushing)
                     {
                         // Ella faces the pony (east) with her arm out (chr_ella 12-13: the arm reaches 1 px further
                         // in 13) and the brush in her hand, on the pony's chest: a stroke (down and back up) every
-                        // 32 frames, and every 8th stroke a pause with her arm in. A stand-in just stands facing it.
+                        // 32 frames, and every 8th stroke a pause with her arm in.
                         int k = t % 32;
                         bool reach = k >= 8 && k < 24;
                         bool pause = (t / 32) % 8 == 7;
-                        bool ella = groomer->character == chr::ELLA;
                         groomer->sprite.set_tiles(character_sprite(groomer->character).tiles_item(),
-                                                  ! ella ? FRAME_SIDE : ELLA_GROOM_FRAME + (reach && ! pause ? 1 : 0));
+                                                  ELLA_GROOM_FRAME + (reach && ! pause ? 1 : 0));
                         groomer->sprite.set_horizontal_flip(false);
                         groomer->sprite.set_x(world_x(world_npc_spots[groomer->spot].x) + GROOM_NUDGE);
                         // (the brush's handle in her hand: frame 12's hand is at sprite x 13-14, 13's one lower and
                         // 1 px further, so the brush follows her hand)
                         brush->set_position(groomer->sprite.x() + BRUSH_DX + (reach ? 1 : 0),
                                             groomer->sprite.y() + BRUSH_DY + (reach ? 1 : 0));
-                        brush->set_visible(ella && ! pause);
+                        brush->set_visible(! pause);
                     }
                     else
                     {
@@ -3608,13 +3712,11 @@ namespace sb
                 }
 
                 // Aiden kneels in the snow with his hands on it and pats it now and then (chr_aiden 12-13, decision
-                // 0051: he looked like he was walking into it); a stand-in sits beside it. 3 px closer, so the hands
-                // touch it.
+                // 0051: he looked like he was walking into it). 3 px closer, so the hands touch it.
                 int t = frame_count() % 200;
                 bool left = world_snowmen[AIDEN_SNOWMAN].x < builder->x;
                 bool pat = t >= 150 && (t / 8) % 2 == 0;
-                int frame = builder->character == chr::AIDEN ? (pat ? AIDEN_BUILD_FRAME + 1 : AIDEN_BUILD_FRAME) :
-                                                               FRAME_SIDE_SIT;
+                int frame = pat ? AIDEN_BUILD_FRAME + 1 : AIDEN_BUILD_FRAME;
                 builder->sprite.set_tiles(character_sprite(builder->character).tiles_item(), frame);
                 builder->sprite.set_horizontal_flip(left);
                 builder->sprite.set_x(world_x(spot.x) + (left ? -3 : 3));
@@ -3803,7 +3905,7 @@ namespace sb
 
             struct
             {
-                npc* who = nullptr;     // Lillian at her own spot (not standing in for someone else, not you)
+                npc* who = nullptr;     // Lillian at her own spot (not at the igloo, not you)
                 int quiet = 0;
                 int wait = 0;           // frames until she calls a cat
                 int turn = 0;           // even: a treat (and pets) for Pepper; odd: pets for Begonia
@@ -3816,7 +3918,7 @@ namespace sb
             }
             cat_time;
 
-            if(cat_owner && cat_owner == npc_at_spot_of("Lillian"))
+            if(cat_owner && ! cats_fish)
             {
                 cat_time.who = cat_owner;
             }
@@ -4590,7 +4692,7 @@ namespace sb
                     }
 
                     int z = above_lowest > -2 ? above_lowest : below_highest < 2 ? below_highest : 0;
-                    cats[i].sprite.set_z_order(bn::max(-1, bn::min(z, 1)));    // (no new sort layers)
+                    cats[i].sprite.set_z_order(bn::max(-1, bn::min(z, 2)));    // (2: the ornaments' and footprints' layer)
                 }
 
                 // Ella's brush (by the pony's head) goes with the pony: in front of the top layer or behind it.
@@ -4780,6 +4882,85 @@ namespace sb
 #endif
             };
 
+#ifdef SBT_MAP_SCENE_AUDIT
+            // The overlap check (decision 0075), every frame of the map, scenes included: two of you, the people, the cats and
+            // the pony on one cell, or a cat under someone's feet for a while ("CHECK FAIL overlap <a> <b> <cell> <scene>").
+            // In a scene where people walk, also a cat half hidden right behind you or someone who walked up.
+            constexpr int AUDIT_ALL = 1 + max_npcs + CAT_COUNT + 1;     // you, the people, the cats, the pony
+            unsigned char audit_count[AUDIT_ALL][CAT_COUNT + 1 + max_npcs + 1] = {};     // frames each pair has overlapped
+
+            auto scene_audit = [&]() {
+                struct thing_at { const char* name; int x, y; const bn::sprite_ptr* sprite; bool walks; };
+                bn::vector<thing_at, AUDIT_ALL> all;
+                all.push_back({ character_name(player_character()), cell_x, cell_y, &player, true });
+
+                for(const npc& n : npcs)
+                {
+                    if(&n != rider)
+                    {
+                        bool guide = n.spot >= world_npc_spot_count;
+                        bool home = guide ? n.x == world_guide_spots[n.spot - world_npc_spot_count].x :
+                                            &n == jogger || n.x == world_npc_spots[n.spot].x;
+                        all.push_back({ character_name(n.character), n.x, n.y, &n.sprite, ! home });
+                    }
+                }
+
+                int people = all.size();
+
+                for(int i = 0; i < cats.size(); ++i)
+                {
+                    all.push_back({ cat_name(i), cats[i].x, cats[i].y, &cats[i].sprite, cats[i].move_left > 0 });
+                }
+
+                for(int a = 0; a < all.size(); ++a)
+                {
+                    for(int b = a + 1; b <= all.size(); ++b)
+                    {
+                        const char* why = nullptr;
+                        bool pony = b == all.size();
+                        bool cat_b = b >= people && ! pony;
+
+                        if(pony)
+                        {
+                            why = pony_covers(all[a].x, all[a].y) ? "" : nullptr;
+                        }
+                        else if(all[a].x == all[b].x && all[a].y == all[b].y)
+                        {
+                            // (off the screen nobody sees it: the guides on their way home stop there)
+                            auto off = [&](const bn::sprite_ptr& s) {
+                                return bn::abs(s.x() - cam_x) > 126 || bn::abs(s.y() - cam_y) > 94;
+                            };
+                            why = off(*all[a].sprite) || off(*all[b].sprite) ? nullptr : "";
+                        }
+                        else if(a < people && cat_b && bn::abs(all[a].sprite->x() - all[b].sprite->x()) < 11 &&
+                                bn::abs(all[a].sprite->y() + 8 - all[b].sprite->y()) < 8)
+                        {
+                            why = " (under the feet)";
+                        }
+                        else if(a < people && cat_b && ! all[b].walks && all[a].walks && same_text(audit_scene, "town") == false &&
+                                all[a].x == all[b].x && all[a].y == all[b].y + 1)
+                        {
+                            why = " (half hidden)";
+                        }
+
+                        unsigned char& count = audit_count[a][b - a - 1];
+                        int limit = why && *why ? 20 : 2;       // (a cell is shared for a frame as a cat turns back)
+
+                        if(! why)
+                        {
+                            count = 0;
+                        }
+                        else if(count < 255 && ++count == limit)
+                        {
+                            SB_CHECK(false, "overlap ", all[a].name, " ", pony ? "pony" : all[b].name, " ", all[a].x, ",",
+                                     all[a].y, " ", audit_scene, why);
+                            SB_SHOT("overlap");
+                        }
+                    }
+                }
+            };
+#endif
+
             // How far a scene moved the camera since the last frame (pan_camera()): the snowflakes are on the
             // screen, so they move the other way to stay put in the town.
             bn::fixed_point camera_moved;
@@ -4789,6 +4970,9 @@ namespace sb
                 {
                     living_tick(town_live);
                     sort_people();
+#ifdef SBT_MAP_SCENE_AUDIT
+                    scene_audit();
+#endif
                     animate_animals();
                     animate_extras();
                     bn::fixed sx = -camera_moved.x(), sy = -camera_moved.y();
@@ -4815,6 +4999,161 @@ namespace sb
                 cam_y = bn::clamp(bn::fixed(y), bn::fixed(-HALF_MAP + 80), bn::fixed(HALF_MAP - 80));
                 camera.set_position(cam_x, cam_y);
                 camera_moved += bn::fixed_point(cam_x - old_x, cam_y - old_y);
+            };
+
+            // --- animals get out of a scene's way (decision 0075). Nobody in a scene stands on or walks through an animal, or
+            // hides one behind them, and a scene never waits long for one: the cats (Easton too) trot off as the walk
+            // starts, and wander back afterwards. (The pony is too big to move: people walk round it, guide_can_walk().)
+            struct cell_set
+            {
+                unsigned rows[world_rows] = {};
+
+                void add(int x, int y) { if(y >= 0 && y < world_rows) rows[y] |= 1u << x; }
+                bool has(int x, int y) const { return y >= 0 && y < world_rows && (rows[y] >> x & 1); }
+            };
+
+            // Every cat on one of the `needed` cells, or right above one (half hidden behind whoever stands there), goes to
+            // the nearest free cell that isn't. `now`: it's simply there already (as the map opens, or off the screen).
+            auto make_way = [&](const cell_set& needed, bool now) {
+                for(int i = 0; i < cats.size(); ++i)
+                {
+                    cat_state& cat = cats[i];
+                    cat_way[i].length = 0;
+                    cat_way[i].step = 0;
+
+                    if(! needed.has(cat.x, cat.y) && ! needed.has(cat.x, cat.y + 1))
+                    {
+                        continue;
+                    }
+
+                    auto walkable = [&](int x, int y) {     // (past another cat if it has to)
+                        return cat_fits(x, y, i, true) && ! (x == cell_x && y == cell_y);
+                    };
+
+                    cell_path path;
+                    bool found = false;
+                    int tries = 0;
+
+                    // (level 1: hidden behind someone is fine if there's nowhere else)
+                    for(int level = 0; level < 2 && ! found; ++level)
+                    {
+                        for(int away = 1; away <= 7 && ! found && tries < 12; ++away)
+                        {
+                            for(int k = 0; k < away * 4 && ! found; ++k)
+                            {
+                                // Round the diamond `away` cells from it.
+                                int side = k / away, at = k % away;
+                                int x = cat.x + (side == 0 ? away - at : side == 1 ? -at : side == 2 ? at - away : at);
+                                int y = cat.y + (side == 0 ? at : side == 1 ? away - at : side == 2 ? -at : at - away);
+
+                                if(x < 0 || x >= world_columns || y < 0 || y >= world_rows || needed.has(x, y) ||
+                                   (level == 0 && (needed.has(x, y + 1) || npc_at(x, y + 1))) || ! walkable(x, y) || cat_at(x, y) >= 0)
+                                {
+                                    continue;
+                                }
+
+                                bool taken = false;     // another cat is on its way there
+
+                                for(int other = 0; other < i; ++other)
+                                {
+                                    const auto& way = cat_way[other];
+                                    taken = taken || (way.length && way.x[way.length - 1] == x && way.y[way.length - 1] == y);
+                                }
+
+                                if(! taken && ++tries <= 24)
+                                {
+                                    found = find_path(cat.x, cat.y, x, y, walkable, path) && path.length <= WAY_MAX;
+                                }
+                            }
+                        }
+
+                        tries = 12;
+                    }
+
+                    if(! found)
+                    {
+                        SB_EV("make way: no way out for ", cat_name(i), " at ", cat.x, ",", cat.y);
+                        continue;
+                    }
+
+                    cat.goal_x = -1;
+                    cat.pose = CAT_SIT;
+                    SB_EV("make way: ", cat_name(i), " ", cat.x, ",", cat.y, " to ", path.x[path.length - 1], ",",
+                          path.y[path.length - 1], now ? " now" : "");
+
+                    if(i == easton)
+                    {
+                        easton_does = easton_job::NONE;
+                    }
+
+                    if(now)
+                    {
+                        cat.x = path.x[path.length - 1];
+                        cat.y = path.y[path.length - 1];
+                        cat.move_left = 0;
+                        cat.butt_x = 0;
+                        cat.butt_y = 0;
+                        cat.timer = 60;
+                        place_cat_sprite(cat, world_x(cat.x), world_y(cat.y) + 8);
+                        continue;
+                    }
+
+                    cat_way[i].length = path.length;
+
+                    for(int k = 0; k < path.length; ++k)
+                    {
+                        cat_way[i].x[k] = path.x[k];
+                        cat_way[i].y[k] = path.y[k];
+                    }
+                }
+            };
+
+            // Is a cat on the cell (x, y), or still leaving it?
+            auto cat_in_way = [&](int x, int y) {
+                for(const cat_state& cat : cats)
+                {
+                    if((cat.x == x && cat.y == y) ||
+                       (cat.move_left > CELL / 4 && bn::abs(cat.sprite.x() - world_x(x)) < CELL / 2 + 4 &&
+                        bn::abs(cat.sprite.y() - 8 - world_y(y)) < CELL / 2 + 4))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            };
+
+            auto cats_making_way = [&]() {
+                for(int i = 0; i < cats.size(); ++i)
+                {
+                    if(cat_way[i].step < cat_way[i].length || (cat_way[i].length && cats[i].move_left > 0))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            };
+
+            // Before a text box or menu freezes the map: a cat that's just hopping out from under your feet gets to finish.
+            auto cats_clear_of_you = [&]() {
+                for(int wait = 0; wait < CELL; ++wait)
+                {
+                    bool under = false;
+
+                    for(const cat_state& cat : cats)
+                    {
+                        under = under || (cat.move_left > 0 && bn::abs(cat.sprite.x() - pos_x) < 14 &&
+                                          bn::abs(cat.sprite.y() - 8 - pos_y) < 14);
+                    }
+
+                    if(! under)
+                    {
+                        return;
+                    }
+
+                    idle(1);
+                }
             };
 
             // Walk up to the pony and press A.
@@ -4880,8 +5219,125 @@ namespace sb
                 }
             };
 
+            auto face_player = [&](int d) {
+                dir = d;
+                player.set_tiles(player_item.tiles_item(), stand_frame(d));
+                player.set_horizontal_flip(d == DIR_LEFT);
+            };
+
+            // You're Ella and the pony rests: you go round to its head (or its tail, if there's no way) and brush it.
+            auto brush_pony = [&]() {
+                int row = world_ride_lane_y;
+                int west = (pony_x.integer() + HALF_MAP - 15) / CELL - 1, east = (pony_x.integer() + HALF_MAP + 15) / CELL + 1;
+                auto can_walk = [&](int x, int y) { return ! blocked(x, y) && layout_at(x, y) != '~'; };
+                cell_path path;
+
+                if(cell_y != row)
+                {
+                    bool head_west = horse.horizontal_flip();
+
+                    for(int tries = 0; tries < 2; ++tries, head_west = ! head_west)
+                    {
+                        int x = head_west ? west : east;
+
+                        if(can_walk(x, row) && find_path(cell_x, cell_y, x, row, can_walk, path) && path.length <= 6)
+                        {
+                            break;
+                        }
+
+                        path.length = 0;
+                    }
+                }
+
+                for(int k = 0; k < path.length; ++k)
+                {
+                    face_player(direction_towards(cell_x, cell_y, path.x[k], path.y[k]));
+                    cell_x = path.x[k];
+                    cell_y = path.y[k];
+                    int base = stand_frame(dir);
+
+                    for(int left = CELL - WALK_SPEED; left >= 0; left -= WALK_SPEED)
+                    {
+                        pos_x = world_x(cell_x) - (dir == DIR_LEFT ? -left : dir == DIR_RIGHT ? left : 0);
+                        pos_y = world_y(cell_y) - (dir == DIR_UP ? -left : dir == DIR_DOWN ? left : 0);
+                        player.set_position(pos_x, pos_y);
+                        player.set_tiles(player_item.tiles_item(), left > 0 && left <= CELL / 2 + 4 ? base + 1 + (k & 1) : base);
+                        sort_sprite(player, is_behind_something(pos_x, pos_y));
+                        camera_moved += place_camera();
+                        idle(1);
+                    }
+                }
+
+                if(cell_y != row)
+                {
+                    message("The pony is too far away", "to brush from here.");
+                    return;
+                }
+
+                // As when Ella does it on her own (pony_tick()): a stroke every 32 frames.
+                bool right = cell_x * CELL + CELL / 2 - HALF_MAP < pony_x;
+                int side = right ? 1 : -1;
+                face_player(right ? DIR_RIGHT : DIR_LEFT);
+                horse_override = 0;
+                player.set_x(pos_x + side * 2);
+                brush->set_horizontal_flip(! right);
+
+                for(int i = 0; i < 160; ++i)
+                {
+                    bool reach = i % 32 >= 8 && i % 32 < 24;
+                    player.set_tiles(player_item.tiles_item(), ELLA_GROOM_FRAME + (reach ? 1 : 0));
+                    brush->set_visible(true);
+                    brush->set_position(player.x() + side * (14 + (reach ? 1 : 0)), player.y() + 6 + (reach ? 1 : 0));
+
+                    if(i == 96)
+                    {
+                        take_effect(1);
+                        sfx(bn::sound_items::sfx_confirm);
+                    }
+
+                    if(i >= 96)
+                    {
+                        effect.set_position(horse.x() + (horse.horizontal_flip() ? -6 : 6), horse.y() - 22 - (i - 96) / 4);
+                    }
+
+                    idle(1);
+                }
+
+                effect.set_visible(false);
+                brush->set_visible(false);
+                brush->set_horizontal_flip(false);
+                horse_override = -1;
+                player.set_x(pos_x);
+                face_player(dir);
+                SB_EV("living town: Ella brushes the pony");
+                const char* const* line = brush_lines[g_brush_turn++ % 3];
+                message(line[0], line[1]);
+            };
+
             auto talk_to_horse = [&]() {
                 clear_info();
+
+                if(player_character() == chr::ELLA && pony_way == 0)
+                {
+                    sfx(bn::sound_items::sfx_select);
+                    constexpr bn::string_view brush_items[] = { "Brush the pony", "Feed a carrot", "Pat the pony",
+                                                                "Talk to Alyssa" };
+                    int pick = menu(13, 1, brush_items, 0, true);
+
+                    if(pick == 0)
+                    {
+                        brush_pony();
+                    }
+                    else if(pick == 1 || pick == 2)
+                    {
+                        feed_or_pat(pick - 1);
+                    }
+
+                    if(pick != 3)
+                    {
+                        return;
+                    }
+                }
 
                 // Resting (decision 0052): you can feed it a carrot even with Alyssa on it, or talk to her.
                 bool resting = pony_way == 0;
@@ -4892,7 +5348,7 @@ namespace sb
                     talk_item.append(character_name(rider->character));
                 }
 
-                if(rider && resting)
+                if(rider && resting && player_character() != chr::ELLA)
                 {
                     sfx(bn::sound_items::sfx_select);
                     const bn::string_view rest_items[] = { "Feed a carrot", "Pat the pony", talk_item };
@@ -4919,7 +5375,7 @@ namespace sb
                     rider->sprite.set_horizontal_flip(pony_x > player.x());
                     bn::string<24> who_line(character_name(rider->character));
                     who_line.append(":");
-                    const char* const* line = npc_lines[line_spot(rider->spot, who_at_spot)];
+                    const char* const* line = own_line(rider->character);
                     SB_EV("living town: talked to the rider ", character_name(rider->character));
                     message(who_line, line[0], line[1]);
                     rider->sprite.set_horizontal_flip(pony_way < 0);
@@ -4943,15 +5399,12 @@ namespace sb
                 n.sprite.set_horizontal_flip(d == DIR_LEFT);
             };
 
-            auto face_player = [&](int d) {
-                dir = d;
-                player.set_tiles(player_item.tiles_item(), stand_frame(d));
-                player.set_horizontal_flip(d == DIR_LEFT);
-            };
-
             auto put_guide = [&](npc& n, int x, int y) {
                 n.x = x;
                 n.y = y;
+                cell_set needed;
+                needed.add(x, y);
+                make_way(needed, true);
                 n.sprite.set_position(world_x(x), world_y(y));
                 sort_sprite(n.sprite, is_behind_something(n.sprite.x(), n.sprite.y()));
                 sort_people();
@@ -4961,12 +5414,12 @@ namespace sb
                 return guides[g]->x == world_guide_spots[g].x && guides[g]->y == world_guide_spots[g].y;
             };
 
-            // Where a guide may walk: not solid, not the ice, not you, not one of the townsfolk (the other guide
-            // is fine: they walk at the same time).
+            // Where a guide may walk: not solid, not the ice, not you, not the pony, not one of the townsfolk (the other
+            // guide is fine: they walk at the same time). A cat is no reason not to: it makes way.
             auto guide_can_walk = [&](int x, int y) {
                 char c = layout_at(x, y);
 
-                if(solid_tile(c) || c == '~' || (x == cell_x && y == cell_y))
+                if(solid_tile(c) || c == '~' || (x == cell_x && y == cell_y) || pony_covers(x, y))
                 {
                     return false;
                 }
@@ -4980,11 +5433,41 @@ namespace sb
             // cell is taken), and they're sorted against the top layer every frame. They end up facing the way
             // they walked.
             // With `stop_off_screen`, a guide stops as soon as they've walked off the screen.
-            // walk_npcs() walks any two people that way (nullptr: nobody); the igloo's fisher uses it too.
+            // walk_npcs() walks any two people that way (nullptr: nobody); the igloo's fisher uses it too. Cheng runs.
+            // The cats get out of the way (make_way()).
             auto walk_npcs = [&](npc* const (&who)[2], const cell_path (&paths)[2], bool stop_off_screen) {
                 int step[2] = { 0, 0 };
                 int left[2] = { 0, 0 };
                 int walk_dir[2] = { DIR_DOWN, DIR_DOWN };
+                int walk_wait[2] = { 0, 0 };
+                int cat_wait = 0;
+
+                auto seen = [&](int x, int y) {
+                    return ! stop_off_screen || (bn::abs(world_x(x) - cam_x) < 144 && bn::abs(world_y(y) - cam_y) < 112);
+                };
+
+                {
+                    cell_set needed;
+                    needed.add(cell_x, cell_y);
+
+                    for(int g = 0; g < 2; ++g)
+                    {
+                        if(who[g])
+                        {
+                            needed.add(who[g]->x, who[g]->y);
+                        }
+
+                        for(int k = 0; who[g] && k < paths[g].length; ++k)
+                        {
+                            if(seen(paths[g].x[k], paths[g].y[k]))
+                            {
+                                needed.add(paths[g].x[k], paths[g].y[k]);
+                            }
+                        }
+                    }
+
+                    make_way(needed, false);
+                }
 
                 while(true)
                 {
@@ -4999,12 +5482,44 @@ namespace sb
                             continue;
                         }
 
-                        bool off_screen = bn::abs(n->sprite.x() - cam_x) > 128 || bn::abs(n->sprite.y() - cam_y) > 96;
+                        auto is_off_screen = [&](const npc& m) {
+                            return bn::abs(m.sprite.x() - cam_x) > 128 || bn::abs(m.sprite.y() - cam_y) > 96;
+                        };
+
+                        bool off_screen = is_off_screen(*n);
 
                         if(left[g] == 0 && step[g] < paths[g].length && ! (stop_off_screen && off_screen))
                         {
                             int nx = paths[g].x[step[g]];
                             int ny = paths[g].y[step[g]];
+
+                            // The other one's there (both ways home go the same way): one behind the other, not both on
+                            // one cell. (Not for ever: they could be walking towards each other.)
+                            npc* other = who[1 - g];
+
+                            if(other && other->x == nx && other->y == ny && step[1 - g] < paths[1 - g].length &&
+                               ! (stop_off_screen && is_off_screen(*other)) && ++walk_wait[g] < 2 * CELL)
+                            {
+                                moving = true;
+                                continue;
+                            }
+
+                            walk_wait[g] = 0;
+
+                            if(cat_in_way(nx, ny))
+                            {
+                                moving = true;
+
+                                if(++cat_wait < 90)
+                                {
+                                    continue;       // (after you, kitty)
+                                }
+
+                                cell_set needed;    // (it can't get out: it's simply somewhere else)
+                                needed.add(nx, ny);
+                                needed.add(n->x, n->y);
+                                make_way(needed, true);
+                            }
                             walk_dir[g] = direction_towards(n->x, n->y, nx, ny);
                             n->x = nx;
                             n->y = ny;
@@ -5015,7 +5530,7 @@ namespace sb
                         if(left[g] > 0)
                         {
                             moving = true;
-                            left[g] -= WALK_SPEED;
+                            left[g] -= n == jogger ? RUN_SPEED : WALK_SPEED;
                             int d = walk_dir[g];
                             int dx = d == DIR_LEFT ? -1 : d == DIR_RIGHT ? 1 : 0;
                             int dy = d == DIR_UP ? -1 : d == DIR_DOWN ? 1 : 0;
@@ -5027,15 +5542,20 @@ namespace sb
                                 frame += 1 + (step[g] & 1);
                             }
 
+                            if(n == jogger)
+                            {
+                                frame = CHENG_RUN_FRAME + (d == DIR_DOWN ? 0 : d == DIR_UP ? 2 : 4) + (frame_count() / 5) % 2;
+                            }
+
                             n->sprite.set_tiles(character_sprite(n->character).tiles_item(), frame);
                             n->sprite.set_horizontal_flip(d == DIR_LEFT);
                             sort_sprite(n->sprite, is_behind_something(n->sprite.x(), n->sprite.y()));
                         }
                     }
 
-                    if(! moving)
+                    if(! moving && (! cats_making_way() || ++cat_wait > 180))
                     {
-                        return;
+                        return;     // (the cats too: a text box would freeze them halfway)
                     }
 
                     idle(1);
@@ -5148,6 +5668,7 @@ namespace sb
 
             // The first visit of a save: the guides walk up to you, explain the ornaments and walk back.
             auto intro = [&]() {
+                AUDIT_SCENE("intro")
                 idle(30);           // (a moment with the "!" over them)
                 scripted = true;
                 sfx(bn::sound_items::sfx_select);
@@ -5803,15 +6324,14 @@ namespace sb
                 constexpr const char* hat_names[progress::AIDEN_SNOWMAN_HATS] = { "None", "Top hat", "Santa", "Beanie" };
                 constexpr const char* scarf_names[progress::AIDEN_SNOWMAN_SCARVES] = { "None", "Red", "Green", "Blue" };
                 constexpr const char* nose_names[progress::AIDEN_SNOWMAN_NOSES] = { "Carrot", "Coal", "Berry" };
-                bool aidens = speaker && speaker->character == chr::AIDEN;
                 bool yours = player_character() == chr::AIDEN;
                 clear_info();
                 sfx(bn::sound_items::sfx_select);
 
                 if(speaker)
                 {
-                    message(name_label(speaker->character), aidens ? "Help me dress up my snowman!" :
-                            "Let's dress Aiden's snowman!", "Pick a hat, a scarf and a nose.");
+                    const char* const* line = own_line(chr::AIDEN);
+                    message(name_label(chr::AIDEN), line[0], line[1]);
                 }
 
                 progress::snowman_design d = progress::aiden_snowman();
@@ -5856,10 +6376,12 @@ namespace sb
                 sfx(bn::sound_items::sfx_confirm);
                 SB_EV("living town: Aiden's snowman hat ", d.hat, " scarf ", d.scarf, " nose ", d.nose);
 
-                if(aidens)
+                if(speaker)
                 {
-                    const char* const* line = aiden_snowman_lines[g_aiden_turn++ % 3];      // (Easton too: 0073)
-                    message("Aiden:", line[0], line[1]);
+                    int turn = g_aiden_turn++ % 3;
+                    const char* const* line = aiden_snowman_lines[turn];      // (Easton too: 0073)
+                    bool sister = player_character() == chr::ELLA || player_character() == chr::ALYSSA;
+                    message("Aiden:", turn == 0 && sister ? "Our cat Easton watched! He" : line[0], line[1]);
                 }
                 else
                 {
@@ -6103,8 +6625,8 @@ namespace sb
                 }
             };
 
-            // --- the igloo's fisher (npc_role::IGLOO_FISHER, decisions 0022 and 0037): Billy, or his stand-in when you
-            // play as Billy. The stand-in's lines talk to Billy (you, the player, right here): never as if Billy were
+            // --- the igloo's fisher (npc_role::IGLOO_FISHER, decisions 0022 and 0037): Billy, or Lillian when you
+            // play as Billy. Her lines talk to Billy (you, the player, right here): never as if Billy were
             // away. Adam's rule (decision 0037): nobody on the map ever explains HOW to catch the King. Ice Fishing's
             // swim-by hints teach that; the fisher only tells the legend, gives the golden bait and cheers you on.
             //   - Before the fishing Gold: the King of the Pond is a mystery (and the old ice tip).
@@ -6137,7 +6659,7 @@ namespace sb
                 return text;
             };
 
-            // The fisher (or anyone else who walks up to you: Bo, Cherry) and you turn to each other. The igloo's rod
+            // The fisher (or anyone else who walks up to you: Bo, Cheng, Cherry) and you turn to each other. The igloo's rod
             // goes away when it's the fisher (it only fits facing the hole).
             auto fisher_faces_you = [&](npc& n) {
                 face_guide(n, direction_towards(n.x, n.y, cell_x, cell_y));
@@ -6337,6 +6859,7 @@ namespace sb
             // it's clear. Returns false if they couldn't reach you (then talking to them gives the bait).
             auto fisher_walks_up_with_bait = [&](npc& n) {
                 scripted = true;
+                AUDIT_SCENE("king_bait")
                 SB_EV("igloo fisher walks up with the bait: ", character_name(n.character));
                 bool reached = fisher_walks_to_you(n, with_you(npc_role_stood_in(npc_role::IGLOO_FISHER,
                                                                                  player_character()) ? "" : "Hey, ",
@@ -6430,6 +6953,7 @@ namespace sb
             auto fisher_thanks_for_king = [&](npc& n) {
                 scripted = true;
                 bool stood_in = npc_role_stood_in(npc_role::IGLOO_FISHER, player_character());
+                AUDIT_SCENE("king_caught")
                 SB_EV("igloo fisher thanks you for the King: ", character_name(n.character));
                 if(fisher_walks_to_you(n, with_you("", "!! You did it!!")))
                 {
@@ -6476,9 +7000,9 @@ namespace sb
                 }
             };
 
-            // Ma Long's news (decision 0048): once Ping Pong's Gold is earned (right after its handover), Bo (or whoever
-            // stands at his spot) walks up to you, once: you're so good, who Ma Long is, he wants to play you, and how
-            // (decision 0071; the lines must read right from anyone). Then he goes back to his ball.
+            // Ma Long's news (decision 0048): once Ping Pong's Gold is earned (right after its handover), Bo walks up to you,
+            // once: you're so good, who Ma Long is, he wants to play you, and how (decision 0071). Then he goes back to his
+            // ball. When you're Bo, Cheng runs over with it instead, then runs on (decision 0075).
             auto malong_news_on_arrival = [&]() {
                 if(! progress::intro_seen() || ! progress::malong_unlocked() || progress::malong_announced())
                 {
@@ -6491,10 +7015,19 @@ namespace sb
                     return;
                 }
 
-                npc* n = npc_at_spot_of("Bo");
+                bool me = player_character() == chr::BO;
+                npc* n = me ? jogger : bouncer;
                 scripted = true;
+                AUDIT_SCENE("malong")
                 SB_EV("malong walk-up: ", n ? character_name(n->character) : "nobody");
-                bool reached = n && fisher_walks_to_you(*n, with_you("Hey, ", "!"));
+                
+                if(n)
+                {
+                    settle(*n);
+                }
+
+                world_cell home = n ? world_cell{ n->x, n->y } : world_cell{ 0, 0 };
+                bool reached = n && fisher_walks_to_you(*n, with_you(me ? "Bo! " : "Hey, ", "!"));
 
                 if(reached)
                 {
@@ -6510,18 +7043,33 @@ namespace sb
                 }
 
                 sfx(bn::sound_items::sfx_confirm);
-                message(label, "WOW! You're SO good at ping", "pong! You even won on Hard!");
-                message(label, "Have you heard of Ma Long?", "He's a legend from China!");
-                message(label, "He's won SIX Olympic golds!", "Many call him the best ever.");
-                message(label, "And guess what? He saw how", "good you are...");
-                message(label, "...and now he wants to play", "YOU! Can you believe it?!");
-                // TEXT IN SYNC: the Level row of Ping Pong's menu (choose_settings() in pingpong.cpp)
-                message(label, "Go back to the Rec Hall and", "set the Level to Ma Long!");
+                // TEXT IN SYNC: the last line, with the Level row of Ping Pong's menu (choose_settings() in pingpong.cpp)
+                constexpr const char* from_bo[6][2] = {
+                    { "WOW! You're SO good at ping", "pong! You even won on Hard!" },
+                    { "Have you heard of Ma Long?", "He's a legend from China!" },
+                    { "He's won SIX Olympic golds!", "Many call him the best ever." },
+                    { "And guess what? He saw how", "good you are..." },
+                    { "...and now he wants to play", "YOU! Can you believe it?!" },
+                    { "Go back to the Rec Hall and", "set the Level to Ma Long!" },
+                };
+                constexpr const char* from_cheng[6][2] = {
+                    { "Huff... puff... I ran all the", "way! You won on Hard, Bo!" },
+                    { "And somebody saw you play.", "Ready? MA LONG!" },
+                    { "Yes, THAT Ma Long! The legend", "with SIX Olympic golds!" },
+                    { "He says you're really, really", "good..." },
+                    { "...and he wants to play YOU!", "I had to run and tell you!" },
+                    { "Go back to the Rec Hall and", "set the Level to Ma Long!" },
+                };
+
+                for(const auto& line : me ? from_cheng : from_bo)
+                {
+                    message(label, line[0], line[1]);
+                }
+
                 progress::set_malong_announced();
 
                 if(n)
                 {
-                    const world_npc_spot& home = world_npc_spots[n->spot];
                     npc* who[2] = { n, nullptr };
                     cell_path paths[2];
 
@@ -6534,6 +7082,11 @@ namespace sb
                     put_guide(*n, home.x, home.y);
                     n->sprite.set_tiles(character_sprite(n->character).tiles_item(), FRAME_DOWN);
                     n->sprite.set_horizontal_flip(false);
+
+                    if(n == jogger)
+                    {
+                        put_jogger(g_jog_index);        // (and on with his lap)
+                    }
                 }
 
                 update_news();
@@ -6568,6 +7121,7 @@ namespace sb
                     }
                 }
 
+                AUDIT_SCENE("skis")
                 SB_EV("skis walk-up: ", me ? "Cherry gets her own out" : n ? "Cherry" : "nobody");
                 bn::string<16> label = name_label(chr::CHERRY);
                 knit_hold = true;
@@ -6787,7 +7341,8 @@ namespace sb
                     }
                     else
                     {
-                        line(npc_lines[n.spot][0], npc_lines[n.spot][1]);
+                        stood_in ? line("Careful on the ice, Billy!", "You slide till you hit a rock.")
+                                 : line("The ice is slippery: you slide", "until something stops you!");
                     }
                 }
 
@@ -7112,6 +7667,72 @@ namespace sb
                 cat.timer = 60;
             };
 
+            // You're Lillian and give Pepper a treat: you crouch beside her and hold it out, she eats it, and you pet her (as
+            // Lillian does on her own: cat_time_tick()). Your crouch faces sideways, so Pepper comes to your side first.
+            auto give_treat = [&](int k) {
+                cat_state& cat = cats[k];
+                int old_dir = dir;
+
+                for(int side = -1; side <= 1 && cat.y != cell_y; side += 2)
+                {
+                    if(cat_fits(cell_x + side, cell_y, k))
+                    {
+                        cat_goes(k, cell_x + side, cell_y, 0);
+                    }
+                }
+
+                bool beside = cat.y == cell_y;
+                int side = cat.x < cell_x ? -1 : 1;
+                constexpr int EAT = 80, PET = 84;
+
+                if(beside)
+                {
+                    player.set_horizontal_flip(side < 0);
+                }
+
+                for(int i = 0; i < EAT + PET; ++i)
+                {
+                    bool eats = i < EAT;
+
+                    if(beside)
+                    {
+                        player.set_tiles(player_item.tiles_item(), LILLIAN_CAT_FRAME + (eats ? 2 : ((i - EAT) / 14) % 2));
+                        player.set_position(pos_x + side * (eats ? 2 : 4), pos_y + 1);
+                        cat.left = eats ? side > 0 : side < 0;      // (her mouth at the treat, then her head under your hand)
+                    }
+
+                    cat.pose = ! eats ? CAT_PURR : (i / 10) % 2 ? CAT_GROOM : CAT_WALK;
+
+                    if(i == 20 || i == 50)
+                    {
+                        sfx(bn::sound_items::sfx_chomp);
+                    }
+
+                    if(i == EAT)
+                    {
+                        take_effect(1);
+                        sfx(bn::sound_items::sfx_confirm);
+                    }
+
+                    if(! eats)
+                    {
+                        effect.set_position(world_x(cat.x), world_y(cat.y) - 8 - (i - EAT) / 4);
+                    }
+
+                    idle(1);
+                }
+
+                effect.set_visible(false);
+                player.set_position(pos_x, pos_y);
+                face_player(beside ? (side < 0 ? DIR_LEFT : DIR_RIGHT) : old_dir);
+                cat.pose = CAT_PURR;
+                cat.timer = 60;
+                idle(1);
+                SB_EV("living town: Lillian gives Pepper a treat");
+                const char* const* line = pepper_treat_lines[g_treat_turn++ % 3];
+                message(line[0], line[1]);
+            };
+
             // Talking to a cat: Cheng sneezes; Easton has his own ways; Pepper and Begonia shut their eyes (purring), and you
             // hear what they do (they rotate). When you're Lillian, they're yours.
             auto talk_to_cat = [&](int k) {
@@ -7132,7 +7753,19 @@ namespace sb
                 cat_settles(k, CAT_PURR);
                 cats[k].pose = CAT_SIT;
                 sfx(bn::sound_items::sfx_select);
-                const char* const* line = cat_lines[k][g_cat_turn % 3];
+
+                if(cats_follow && k == 0)
+                {
+                    constexpr bn::string_view treat_choices[] = { "Yes", "No" };
+
+                    if(ask("Give Pepper a treat?", "You always have some on you.", "", treat_choices, 1) == 0)
+                    {
+                        give_treat(k);
+                        return;
+                    }
+                }
+
+                const char* const* line = cats_fish ? cat_fishing_lines[k][g_cat_turn % 3] : cat_lines[k][g_cat_turn % 3];
 
                 if(cats_follow && g_cat_turn % 3 == 0)
                 {
@@ -7217,6 +7850,10 @@ namespace sb
                     stop.append(sibling->after_name);
                     message(name_label(n.character), stop, sibling->line2);
                     SB_EV("snowball sibling ", character_name(n.character), " ", character_name(player_character()));
+                }
+                else if(line && n.character == chr::CHENG && player_character() == chr::BO && bn::string_view(line[0]) == "Hey! Hit Bo next!")
+                {
+                    message(name_label(n.character), "Hey, Bo! Save that arm", "for ping pong!");
                 }
                 else if(line)
                 {
@@ -8224,6 +8861,28 @@ namespace sb
                 }
             }
 
+            // Every cat is already out of the way when the map opens on them.
+            if(handover)
+            {
+                cell_set needed;
+                needed.add(cell_x, cell_y);
+
+                for(int g = 0; g < 2; ++g)
+                {
+                    if(guides[g] && ! at_spot(g))
+                    {
+                        needed.add(guides[g]->x, guides[g]->y);
+
+                        if(arrive[g].length)
+                        {
+                            needed.add(arrive[g].x[0], arrive[g].y[0]);
+                        }
+                    }
+                }
+
+                make_way(needed, true);
+            }
+
             // After power-on: the guides last talked about what they had handed over (an ornament still to hand
             // over has its own "!"; the handover then tells what opened, see hand_over()).
             if(g_hint_key < 0 && progress::intro_seen())
@@ -8464,6 +9123,10 @@ namespace sb
                     look_spot = 0;
                     g_dev_scenario = scenario::NONE;
                 }
+                else if(s >= scenario::PLAY_FLAPPY && s <= scenario::PLAY_SNOWBALL)
+                {
+                    g_dev_scenario = scenario::NONE;    // (back from Play now: a normal visit, with or without a handover)
+                }
                 else if(! handover && progress::intro_seen())
                 {
                     // A handover scenario with nothing to hand over (it can't happen: sb_dev.cpp set one up).
@@ -8479,7 +9142,9 @@ namespace sb
             }
             else if(handover)
             {
+                AUDIT_SCENE("handover")
                 walk_guides(arrive, false);
+                SB_SHOT("handover_beside");
                 idle(6);
                 hand_over();
 #ifdef SB_DEV
@@ -8530,7 +9195,11 @@ namespace sb
                 skis_news_on_arrival();
             }
 
+            AUDIT_SCENE("town")
             int snowball_cooldown = 0;
+#if defined(SBT_MAP_SCENE_AUDIT) && SBT_MAP_SCENE_AUDIT == 2
+            int audit_wait = 60;
+#endif
 
 #ifdef SBT_MAP_REACT_SWEEP
             // The reactions' check: on every free cell, facing every way, did something react exactly when A does
@@ -8722,6 +9391,7 @@ namespace sb
                     else if(bn::keypad::a_pressed() || queued_a)
                     {
                         queued_a = false;
+                        cats_clear_of_you();
                         a_target a = target_at(cell_x, cell_y, dir);     // (shared with the reactions)
 
                         if(a.what != thing::NONE)
@@ -8783,16 +9453,23 @@ namespace sb
                                 panel_clear();
                                 bn::string<24> who_line(character_name(n->character));
                                 who_line.append(":");
-                                const char* const* line = npc_lines[line_spot(n->spot, who_at_spot)];
+                                const char* const* line = own_line(n->character);
+                                int you = player_character();
 
-                                // Bo's spot after Ma Long's walk-up (decision 0048): until he's beaten, a reminder;
-                                // then the golden paddle.
+                                // Bo after Ma Long's walk-up (decision 0048): until he's beaten, a reminder; then the
+                                // golden paddle. When you're Bo, Cheng says it (decision 0075), then his own line.
                                 constexpr const char* malong_waiting[2] = { "Ma Long is waiting for you", "in the Rec Hall! Go get him!" };
                                 constexpr const char* malong_done[2] = { "You beat Ma Long?! That", "golden paddle is so cool!" };
 
-                                if(n == npc_at_spot_of("Bo") && progress::malong_announced())
+                                if(n->character == chr::BO && progress::malong_announced())
                                 {
                                     line = progress::malong_beaten() ? malong_done : malong_waiting;
+                                }
+                                else if(n->character == chr::CHENG && you == chr::BO && progress::malong_announced())
+                                {
+                                    progress::malong_beaten() ?
+                                        message(who_line, "You beat MA LONG, Bo?! I'm", "running a victory lap!") :
+                                        message(who_line, "Ma Long's still waiting for", "you in the Rec Hall, Bo!");
                                 }
 
                                 // Cherry knits the player a Santa hat (decision 0058, hat team), one per character
@@ -8828,6 +9505,15 @@ namespace sb
                                 }
 
                                 message(who_line, line[0], line[1]);
+
+                                for(const neighbour_tip& tip : neighbour_tips)
+                                {
+                                    if(tip.you == you && tip.who == n->character)
+                                    {
+                                        message(who_line, tip.line[0], tip.line[1]);
+                                    }
+                                }
+
                                 n->sprite.set_tiles(character_sprite(n->character).tiles_item(), FRAME_DOWN);
                                 n->sprite.set_horizontal_flip(false);
                             }
@@ -8861,7 +9547,8 @@ namespace sb
                             {
                                 clear_info();
                                 SB_EV("riding things: the saddle rack");
-                                message("Alyssa's spare saddle and", "bridle, polished and ready.");
+                                message(player_character() == chr::ALYSSA ? "Your spare saddle and" : "Alyssa's spare saddle and",
+                                        "bridle, polished and ready.");
                             }
                             else if(a.what == thing::PONY_HAY)
                             {
@@ -8912,6 +9599,7 @@ namespace sb
                     }
                     else if(bn::keypad::start_pressed())
                     {
+                        cats_clear_of_you();
                         family_stop();      // (the menu freezes the map)
                         sfx(bn::sound_items::sfx_select);
                         info_place.clear();
@@ -8993,6 +9681,9 @@ namespace sb
                 sort_sprite(player, is_behind_something(pos_x, pos_y));
                 living_tick(true);
                 sort_people();
+#ifdef SBT_MAP_SCENE_AUDIT
+                scene_audit();
+#endif
                 react_tick(standing);
                 bn::fixed_point cam_delta = place_camera();
 
@@ -9140,6 +9831,27 @@ namespace sb
                 sweep_tick();
 #endif
 
+#if defined(SBT_MAP_SCENE_AUDIT) && SBT_MAP_SCENE_AUDIT == 2
+                if(audit_wait > 0 && --audit_wait == 0)
+                {
+                    if(audit_run >= 0)
+                    {
+                        bn::string<48> shot("audit_");
+                        shot.append(dev::scenario_name(audit_scenes[audit_run % audit_scene_count]));
+                        shot.append("_");
+                        shot.append(character_name(player_character()));
+                        shot.append("_after");
+                        SB_SHOT(shot);
+                        update();
+                    }
+
+                    if(audit_next())
+                    {
+                        next = action::HIGH_SCORES;     // (any scene that closes the map; run_exit_action() skips it)
+                    }
+                }
+#endif
+
                 if(dev_shot_wait >= 0 && dev_shot_wait-- == 0)
                 {
                     SB_SHOT(dev_shot);
@@ -9183,6 +9895,13 @@ namespace sb
         action next = action::NONE;
         int next_arg = 0;
         world_map_run(next, next_arg);
+
+#if defined(SBT_MAP_SCENE_AUDIT) && SBT_MAP_SCENE_AUDIT == 2
+        if(dev::scenario_pending())
+        {
+            return;         // (the sweep's next scene: the map opens again)
+        }
+#endif
 
         // The map's sprites, background and stack are gone now, so the next scene has all the memory.
         run_exit_action(next, next_arg);

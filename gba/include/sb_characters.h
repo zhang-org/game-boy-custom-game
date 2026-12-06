@@ -54,15 +54,12 @@ namespace sb
                       AIDEN = 8, ALYSSA = 9;
     }
 
-    // ------------------------------------------------------------------------ NPC roles and stand-ins (0018)
-    // Every person the town map puts somewhere has a role. Each role has a default person and a stand-in, who
-    // takes over when the player IS the default (so a role is never empty because you play as that person).
-    //   - The guides are the exception: they have no stand-in. Playing as Adam, Charly is the only guide the
-    //     whole time (GUIDE_ADAM is empty), and the other way round.
-    //   - A stand-in leaves their own role empty while they stand in (one person can't be in two places).
-    //     There are 10 people and 10 roles, and the player is one of them, so exactly one role is empty:
-    //     the player's own guide role, or the stand-in's own role.
-    //   - No stand-in is a guide, and the igloo's fisher is nobody's stand-in, so the igloo is never empty.
+    // ------------------------------------------------------------------------ NPC roles and stand-ins (0075)
+    // Every person the town map puts somewhere has a role. Everyone stays home doing their own thing, and the spot of
+    // whoever you play as is empty (Adam and Charly too: the other one guides alone).
+    //   - One exception, for the King of the Pond's story: playing as Billy, Lillian fishes at the igloo, and her own
+    //     spot is the empty one. So the igloo is never empty.
+    //   - There are 10 people and 10 roles, and the player is one of them, so exactly one role is empty.
     // The house roles go by house (decision 0011's family houses), so the map team can match them to its spots
     // (world_npc_spots' favourite = npc_role_default's name). Any game can ask too: Ice Fishing's King of the
     // Pond helper is npc_role_filler(npc_role::IGLOO_FISHER, player_character()).
@@ -70,9 +67,9 @@ namespace sb
     {
         enum id : int
         {
-            GUIDE_ADAM,         // by the big tree: Adam (no stand-in)
-            GUIDE_CHARLY,       // by the big tree: Charly (no stand-in)
-            IGLOO_FISHER,       // the pond igloo: Billy (gives the King bait after the fishing Gold)
+            GUIDE_ADAM,         // by the big tree: Adam
+            GUIDE_CHARLY,       // by the big tree: Charly
+            IGLOO_FISHER,       // the pond igloo: Billy, or Lillian when you're him (the King bait)
             CHEN_HOUSE,         // Lillian
             PENG_HOUSE_A,       // Cheng
             PENG_HOUSE_B,       // Bo
@@ -86,12 +83,12 @@ namespace sb
 
     constexpr int npc_role_count = npc_role::COUNT;
 
-    // The role's default person, and its stand-in (-1 for the guides). -1 / -1 for a bad role.
+    // The role's default person, and its stand-in (-1: none; only the igloo has one). -1 / -1 for a bad role.
     int npc_role_default(int role);
     int npc_role_stand_in(int role);
 
     // Who fills the role when `player` is the player's character: the default, the stand-in (the player is the
-    // default), or -1 = nobody stands there this time (a guide the player is, or a stand-in's own role).
+    // default), or -1 = nobody stands there this time (your own role, or the stand-in's).
     int npc_role_filler(int role, int player);
 
     // True when npc_role_filler() gives the stand-in (lines that fit someone helping out, e.g. at the igloo).

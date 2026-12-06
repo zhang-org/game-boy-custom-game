@@ -1917,7 +1917,7 @@ namespace
         { sb::KEY_DPAD, "", "Move" }, { 0, "", "edges wrap round" },
     };
     constexpr sb::controls_label PLATFORM_LABELS[] = {
-        { 0, "Box", "big jump" }, { 0, "Cookie", "1 jump, breaks" },
+        { 0, "Box", "big jump" }, { 0, "Cookie", "1 jump only" },
     };
     constexpr sb::controls_label PAUSE_LABELS[] = {
         { sb::KEY_START, "Start", "Pause" }, { 0, "", "How to play" },
