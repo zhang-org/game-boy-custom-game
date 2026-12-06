@@ -96,7 +96,9 @@ namespace sb::progress
             { goal_kind::AT_LEAST, { 1, 1, 1 },
               { "Reach the finish on Easy", "Reach the finish on Medium", "Reach the finish on Hard" } },
             // GAME_CLIMB (Star Climb, Gift Tower's slot): best height in metres, at any level (decision 0021).
-            // 120 m is where the rooftops start, 400 m in the clouds, 750 m among the stars. Stage 4 (no toys, gentler
+            // Round 9 (decision 0062): every place is 200 m, so 200 m = the rooftops, 400 m = the clouds, 600 m = the
+            // stars (8-climb bots: weak 5/3/2, average 8/7/6, strong 8/8/8 of 8). Older history below:
+            // 120 m was where the rooftops started, 400 m in the clouds, 750 m among the stars. Stage 4 (no toys, gentler
             // jumps, decision 0027): CLIMB_AUTOPILOT bots (2 x 1 200 000 frames each) reach them in 56 / 16 / 2 %
             // (weak), 94 / 82 / 27 % (average) and 99 / 95 / 50 % (strong) of climbs (PR #95). Bronze moved from
             // 150 m (weak 48 %) so the weakest climbers keep about their Preview 3 share; Silver and Gold stay put
