@@ -838,7 +838,7 @@ namespace
     // turn; the ones between are anyone else, at random, never the one just before.
     int side_family_pick(int player, int n, int last)
     {
-        int near[MAX_PUSHERS];
+        int near[MAX_PUSHERS] = { -1, -1, -1 };
         int near_count = family_pushers(player, near);
 
         if(n % 2 == 0)
@@ -1585,6 +1585,7 @@ namespace
         int _next_speedup = 0;                  // distance (from the very start) of the next speed-up
         int _finish_d = 0;                      // a level's finish line (Endless: out of reach)
         int _next_item = 0;
+        bn::fixed _pop_in_from;                 // (dev ROM: where the run started, check_pop_in())
         bn::fixed _x, _vx, _speed, _travel, _bg_y, _next_track;
         int _frames = 0;
         int _time_frames = 0;
@@ -1757,6 +1758,7 @@ namespace
             _vx = 0;
             _speed = 0;
             _travel = start_d;
+            _pop_in_from = start_d;
             _frames = 0;
             _time_frames = 0;
             _gates_passed = 0;
@@ -2262,8 +2264,26 @@ namespace
             make_sprites(*slot);
             slot->y = screen_y(it.d);
             place_object(*slot, it);
+#ifdef SB_DEV
+            check_pop_in(it);
+#endif
             return true;
         }
+
+#ifdef SB_DEV
+        // Nothing may appear on the screen out of nowhere (decision 0086): when a thing gets its sprites, all of it must
+        // still be below the bottom of the screen. (Not at the top of the hill, where the screen starts out full.)
+        void check_pop_in(const course_item& it) const
+        {
+            int top = draw_y(screen_y(it.d)).integer() - 16;
+
+            if(_travel > _pop_in_from && top < 80)
+            {
+                SB_CHECK(false, "sled pop-in type ", int(it.type), " ", 80 - top, " px on screen, ahead ",
+                         it.d - _travel.integer(), " at ", _base + _travel.integer(), _endless ? " endless" : "");
+            }
+        }
+#endif
 
         // The sprites of an item (when it comes on screen, and again after the how-to pages).
         void make_sprites(world_obj& o)
@@ -3346,7 +3366,8 @@ namespace
             return _visit_count > 0 ? _visitor : sb::chr::CHARLY;
         }
 
-        // Skiing with you (Cherry always, unless you're her; else whoever is out with you now): not at the side too.
+        // A ski friend (on skis: Cherry; when you're her, Charly, Billy and Bo, out with you now or not): never at the
+        // side, cheering or on a sled (decision 0086).
         bool skiing_with_you(int character) const
         {
             if(! _ski)
@@ -3357,6 +3378,19 @@ namespace
             if(sb::player_character() != sb::chr::CHERRY && character == sb::chr::CHERRY)
             {
                 return true;
+            }
+
+            int friends[MAX_PUSHERS];
+
+            if(sb::player_character() == sb::chr::CHERRY)
+            {
+                for(int i = family_pushers(sb::chr::CHERRY, friends) - 1; i >= 0; --i)
+                {
+                    if(friends[i] == character)
+                    {
+                        return true;
+                    }
+                }
             }
 
             for(const ski_buddy& b : _buddies)
@@ -4243,7 +4277,7 @@ namespace
                 scatter(line, d0 + 60, obstacles_end, clear + 8, false, side);
             }
 
-            sort_items(_section_first);
+            sort_items(_next_item);
             _visit.pending = true;
             _gen_d = end;
             _gen_x = rx;
@@ -4725,10 +4759,11 @@ namespace
             c.side = side;
             c.character = side_family_pick(sb::player_character(), _side_count, _side_last);
 
-            if(skiing_with_you(c.character))
+            // Skiing: your ski friends are only ever on skis, never at the side (decision 0086): Cherry, or for Cherry
+            // her three. (The odd picks are never her three.)
+            while(skiing_with_you(c.character))
             {
-                // (Skiing: whoever skis with you isn't at the side too.)
-                c.character = side_family_pick(sb::player_character(), 1, c.character);
+                c.character = side_family_pick(sb::player_character(), 1, _side_last);
             }
 
             c.sledding = sledding;
@@ -5260,13 +5295,13 @@ namespace
                 {
                     _section_first = _items.size();
                     finish_section();
-                    break;
+                    sort_items(_next_item);     // (it wasn't sorted: its gates held back the obstacles above them, which
+                    break;                      // then popped up on the screen; decision 0086)
                 }
 
                 int first = _items.size();
                 _section_first = first;
                 hill_section();
-
                 sort_items(first);
 
                 // A level: a section that runs into the last 300 px is cut short there (its last items dropped),
@@ -5284,6 +5319,8 @@ namespace
                     _gen_x = bn::clamp(_line.at(cut), -60, 60);
                     _gen_d = cut;
                 }
+
+                sort_items(_next_item);     // (all that's still to come, in case a section reaches into the one before)
             }
         }
 
