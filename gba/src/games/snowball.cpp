@@ -1086,19 +1086,6 @@ namespace
             return bn::nullopt;
         }
 
-        int cpu_team(int n) const
-        {
-            for(const fighter& f : _fighters)
-            {
-                if(f.active && f.cpu && f.body && n-- == 0)
-                {
-                    return f.team;
-                }
-            }
-
-            return 1;
-        }
-
     private:
         enum class phase { READY, PLAY, OVER };
         static constexpr int NO_WALL = 9999;    // an unused wall block (arenas have different counts)
