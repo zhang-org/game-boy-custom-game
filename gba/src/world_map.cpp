@@ -76,8 +76,9 @@ namespace sb
     namespace
     {
         constexpr int CELL = 16;
-        constexpr int WALK_SPEED = 2;     // pixels per frame while walking (16 px per cell)
-        constexpr int RUN_SPEED = 4;      // pixels per frame while holding B
+        constexpr int WALK_SPEED = 1;     // pixels per frame while walking (16 px per cell): as fast as Cheng jogs (decision 0080)
+        constexpr int RUN_SPEED = 2;      // pixels per frame while holding B (the walking speed before decision 0080)
+        constexpr int SCENE_SPEED = 2;    // pixels per frame when a scene walks people (or you) somewhere
         constexpr int SLIDE_SPEED = 3;    // pixels per frame while sliding on the ice
         constexpr int HALF_MAP = 256;     // the map image is 512x512, centred on (0, 0)
 
@@ -91,7 +92,7 @@ namespace sb
         struct person_line { int who; const char* line[2]; };
         constexpr person_line own_lines[] = {
             { chr::CHERRY, { "Knitting goes faster with", "music! SELECT turns it on/off." } },
-            { chr::CHENG, { "Lap 41... 42! Want a turn?", "START: play as someone else." } },
+            { chr::CHENG, { "Lap 42! Hold B to run with me.", "START: play as someone else." } },
             { chr::LILLIAN, { "Go say hi to my cats, Pepper", "and Begonia. They love you!" } },
             { chr::BO, { "Boing, boing! There's ping pong", "in the Rec Hall. Beat the CPU!" } },
             { chr::AIDEN, { "Help me dress up my snowman!", "Pick a hat, a scarf and a nose." } },
@@ -138,6 +139,7 @@ namespace sb
             { 1, "Beat Easy for Bronze, Medium", "for Silver and Hard for Gold." },
             { 0, "Get Gold in all 7 to help", "us decorate the tree!" },
             { 1, "Click A on the tree to check", "your progress!" },
+            { 0, "It's a big town, so hold B", "to run. Have fun!" },
         };
 
         constexpr int max_npcs = world_npc_spot_count + 2;
@@ -162,7 +164,7 @@ namespace sb
                                                         // aim, flash (facing right), looking at the photo
         constexpr int CHARLY_GAME_FRAME = FRAME_COUNT;  // chr_charly 12-15: playing on his handheld (2), a win, a wince
         constexpr int LILLIAN_CAT_FRAME = FRAME_COUNT;  // chr_lillian 12-14: crouching, petting a cat (2), a treat
-        constexpr int JOG_SPEED = 1;                    // pixels per frame: slower than you walk (2; running is 4),
+        constexpr int JOG_SPEED = 1;                    // pixels per frame: as fast as you walk (running is 2),
                                                         // decision 0045 (it was 3, which Adam found far too fast)
         constexpr int JOG_STRIDE_FRAMES = 8;            // frames per jogging stride picture (2 strides a cell)
         constexpr int JOG_PATIENCE = 40;                // frames Cheng waits for you to get out of his way, then turns
@@ -1802,7 +1804,7 @@ namespace sb
             };
 
             constexpr int STEP_COUNT = int(sizeof(steps) / sizeof(steps[0]));
-            constexpr int LEG_FRAMES = 1200;        // a walk (or an in-map step) longer than this is stuck
+            constexpr int LEG_FRAMES = 2400;        // a walk (or an in-map step) longer than this is stuck
             constexpr int AWAY_FRAMES = 3600;       // off the map (a game, a screen) longer than this is stuck
             constexpr int KEY_FRAMES = 2048;        // frames of keypad commands per bn::keypad_manager::init()
 
@@ -5569,7 +5571,7 @@ namespace sb
                     cell_y = path.y[k];
                     int base = stand_frame(dir);
 
-                    for(int left = CELL - WALK_SPEED; left >= 0; left -= WALK_SPEED)
+                    for(int left = CELL - SCENE_SPEED; left >= 0; left -= SCENE_SPEED)
                     {
                         pos_x = world_x(cell_x) - (dir == DIR_LEFT ? -left : dir == DIR_RIGHT ? left : 0);
                         pos_y = world_y(cell_y) - (dir == DIR_UP ? -left : dir == DIR_DOWN ? left : 0);
@@ -5741,12 +5743,13 @@ namespace sb
                 return ! other || other->spot >= world_npc_spot_count;
             };
 
-            // Walks the guides along their paths side by side at walking speed,
+            // Walks the guides along their paths side by side (SCENE_SPEED),
             // with walk frames. Like the player, a guide's x/y move to the next cell as the step starts (so the
             // cell is taken), and they're sorted against the top layer every frame. They end up facing the way
             // they walked.
             // With `stop_off_screen`, a guide stops as soon as they've walked off the screen.
-            // walk_npcs() walks any two people that way (nullptr: nobody); the igloo's fisher uses it too. Cheng runs.
+            // walk_npcs() walks any two people that way (nullptr: nobody); the igloo's fisher uses it too. Cheng has
+            // his running legs on.
             // The cats get out of the way (make_way()).
             auto walk_npcs = [&](npc* const (&who)[2], const cell_path (&paths)[2], bool stop_off_screen) {
                 int step[2] = { 0, 0 };
@@ -5843,7 +5846,7 @@ namespace sb
                         if(left[g] > 0)
                         {
                             moving = true;
-                            left[g] -= n == jogger ? RUN_SPEED : WALK_SPEED;
+                            left[g] -= SCENE_SPEED;
                             int d = walk_dir[g];
                             int dx = d == DIR_LEFT ? -1 : d == DIR_RIGHT ? 1 : 0;
                             int dy = d == DIR_UP ? -1 : d == DIR_DOWN ? 1 : 0;
@@ -9983,7 +9986,9 @@ namespace sb
                 int base = dir == DIR_DOWN ? FRAME_DOWN : dir == DIR_UP ? FRAME_UP : FRAME_SIDE;
                 int frame = base;
 
-                if(move_left > 0 && move_left <= CELL / 2 + 4 && ! sliding)
+                // One step a cell, left and right in turn, so the feet keep up with the ground at both speeds. Walking:
+                // a foot out for the middle 8 px (8 frames out, 8 in); running: as soon as that and to the cell's end.
+                if(move_left > (bn::keypad::b_held() ? 0 : 4) && move_left <= CELL / 2 + 4 && ! sliding)
                 {
                     frame = base + 1 + (step_count & 1);
                 }

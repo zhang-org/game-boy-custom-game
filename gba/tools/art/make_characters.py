@@ -1453,8 +1453,9 @@ def photographer(c, p, style, extras, what):
 
 
 def gamer(c, p, style, extras, what):
-    """Charly playing on a small handheld (decision 0074; our own plain one: a light body, the screen on top, buttons
-    below), held up in both hands. a / b: his thumbs take turns and the picture moves. win: a fist in the air. wince:
+    """Charly playing on a small handheld (decision 0074; our own plain one, a light body), held in front of his
+    chest and tilted to HIM (decision 0080): from our side the controls are on top, by his body and under his thumbs, and
+    the screen is below them, upside down. a / b: his thumbs take turns and the picture moves. win: a fist in the air. wince:
     head down, eyes shut."""
     win, wince = what == "win", what == "wince"
     legs_front(c, p, 0, 0)
@@ -1471,29 +1472,26 @@ def gamer(c, p, style, extras, what):
         c.rect(13, 10, 2, 3, p.skin)
     else:
         c.rect(12, 20, 1, 4, p.arm_s)
-    y = 20 + dy
-    c.ascii(4, y, [".KKKKKK.",
-                   "KGGGGGGK",                    # the body, light grey, with the lit screen on top ...
-                   "KG    GK",
+    y = 21
+    c.ascii(4, y, [".GpGGKG.",                    # the end at his chest: pink buttons and a dark pad by his thumbs ...
+                   ".GGpKKK.",
+                   "KGGGGKGK",
+                   "KG    GK",                    # ... and the lit screen at our end, a bit wider: it's nearer to us
                    "KG    GK",
                    "KG    GK",
                    "KGGGGGGK",
-                   "KGKGGpGK",                    # ... and a dark pad and pink buttons under it
-                   "KGGGpGGK",
                    ".KKKKKK."], {"K": OUTLINE, "G": p.boots, "p": BLUSH})
-    # (the picture: somebody jumping along the ground; a party when he wins; dark when he loses)
-    c.ascii(6, y + 2, {"a": ["wwww", "wpww", "KKww"], "b": ["wwpw", "wwww", "wwKK"], "win": ["pwpw", "wpwp", "pwpw"],
+    # (the picture, upside down from here: somebody jumping along the ground; a party when he wins; dark when he loses)
+    c.ascii(6, y + 3, {"a": ["wwKK", "wwpw", "wwww"], "b": ["KKww", "wwww", "wpww"], "win": ["pwpw", "wpwp", "pwpw"],
                        "wince": ["KKKK", "KppK", "KKKK"]}[what], {"w": WHITE, "p": BLUSH, "K": p.coat})
-    # his hands round it, a thumb on the pad (a) or on the buttons (b)
-    c.rect(3, y + 5, 1, 2, p.skin)
-    c.set(4, y + 5, p.skin)
-    c.set(4, y + 6, p.skin)
-    if what == "a":
-        c.set(5, y + 6, p.skin)
+    # his hands round the end with the controls, a thumb on the pad (a: his left, our right) or on the buttons (b)
+    c.rect(3, y, 2, 3, p.skin)
+    if what == "b":
+        c.rect(5, y + 1, 2, 1, p.skin)
     if not win:
-        c.rect(11, y + 5, 2, 2, p.skin)
-        if what == "b":
-            c.set(10, y + 6, p.skin)
+        c.rect(11, y, 2, 3, p.skin)
+        if what == "a":
+            c.rect(10, y + 1, 1, 1, p.skin)
 
 
 TREAT = rgb("#d83838")     # (the Santa hat's red, which Lillian's palette has anyway)

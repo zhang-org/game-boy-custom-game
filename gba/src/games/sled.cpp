@@ -211,7 +211,7 @@ namespace
     constexpr int PX_PER_METRE = 10;
     constexpr int GATE_POINTS_START = 10;       // TEXT IN SYNC: the "Ski Endless" how-to page says "Gate +10" ...
     constexpr int GATE_POINTS_RAISE = 10;       // ... and "gates then score 10 more"
-    constexpr int VISIT_GATES = 10;             // ... "10 gates bring a friend" (decision 0069)
+    constexpr int VISIT_GATES = 10;             // ... never told to the player (decision 0080)
     constexpr int JUMP_POINTS = 50;             // ... "Jump +50"
     constexpr int TOGETHER_POINTS = 100;        // ... "Together +100": once a visit, instead of JUMP_POINTS
 
@@ -1213,11 +1213,9 @@ namespace
             _togo_label.clear();
             _popup.clear();
             _count_label.clear();
-            _visit_label.clear();
             _shown_score = -1;
             _shown_lives = -1;
             _shown_togo = -1;
-            _shown_visit = -1;
         }
 
         // Hides the HUD for the pause menu and the how-to pages, and shows it again after.
@@ -1229,7 +1227,6 @@ namespace
             _togo_label.set_visible(visible);
             _popup.set_visible(visible);
             _count_label.set_visible(visible);
-            _visit_label.set_visible(visible);
         }
 
         // ---- For the how-to pages (sled_controls below): they hide the game's own sprites and act each page out
@@ -1578,7 +1575,7 @@ namespace
         bn::vector<track, TRACK_POOL> _tracks;
         bn::vector<puff, PUFF_POOL> _puffs;
         bn::vector<spark, SPARK_POOL> _sparks;
-        sb::label _score_label, _hearts_label, _lost_label, _togo_label, _popup, _count_label, _visit_label;
+        sb::label _score_label, _hearts_label, _lost_label, _togo_label, _popup, _count_label;
 
         bool _endless = false;
         int _level = 0;
@@ -1620,7 +1617,6 @@ namespace
         int _shown_score = -1;
         int _shown_lives = -1;
         int _shown_togo = -1;
-        int _shown_visit = -1;
 
         // Skiing (Endless, decisions 0065 and 0067): the player rides their ski sheet (no sled); Cherry (Charly, Billy
         // and Bo for Cherry) leads at the start, skis beside you at the visits and helps you up at a wipeout.
@@ -1789,8 +1785,6 @@ namespace
             _shown_score = -1;
             _shown_lives = -1;
             _shown_togo = -1;
-            _shown_visit = -1;
-            _visit_label.clear();
             _raise_popup = false;
             _base = 0;
             _gen_d = start_d + START_CLEAR;
@@ -2693,7 +2687,6 @@ namespace
             _raise_popup = false;
             _pair = false;
             _togo_label.clear();
-            _visit_label.clear();
             _pushers.clear();
             // Nothing blinks any more (Adam's round 5 review): the HUD isn't updated after this, so a heart lost just
             // above the finish line stayed drawn mid-blink, one heart too many, for the whole celebration (the
@@ -5936,27 +5929,6 @@ namespace
                     text.append(sb::to_text(value));
                     _score_label.set(-114, -71, text, sb::text_color::WHITE);
                 }
-
-                // How many gates until a friend comes by (decision 0069; nothing while one is on the way or here).
-                int gates = _visit_due || _visit.pending || visiting() || _finished ? -2 : _visit_gates;
-
-                if(gates != _shown_visit)
-                {
-                    _shown_visit = gates;
-
-                    if(gates < 0)
-                    {
-                        _visit_label.clear();
-                    }
-                    else
-                    {
-                        bn::string<24> count("Friend ");
-                        count.append(sb::to_text(gates));
-                        count.append("/");
-                        count.append(sb::to_text(VISIT_GATES));
-                        _visit_label.set(-114, -59, count, sb::text_color::WHITE);
-                    }
-                }
             }
 
             int lives = bn::max(0, HEARTS - _crash_count);
@@ -6035,7 +6007,8 @@ namespace
     // menu, followed by the shared next-ornament card. The Miyoo's screen shows a piece of the hill with your
     // sled acting out each page. Worded like Jingle Flap and Ping Pong (decision 0018). Keep these in step with
     // the game (TEXT IN SYNC): HEARTS, no brake, and the points (Endless only, decision 0030: GATE_POINTS_START,
-    // GATE_POINTS_RAISE, JUMP_POINTS, TOGETHER_POINTS, VISIT_GATES) only on the "Ski Endless" page.
+    // GATE_POINTS_RAISE, JUMP_POINTS, TOGETHER_POINTS) only on the "Ski Endless" page. What brings a friend
+    // (VISIT_GATES) is for the player to find out: not on the page, not on the HUD (decision 0080).
     // =============================================================================================
     constexpr sb::controls_label STEER_LABELS[] = {
         { sb::KEY_DPAD, "", "Steer" }, { 0, "", "through gates" },
@@ -6047,7 +6020,7 @@ namespace
         { sb::KEY_DPAD, "", "Dodge" }, { 0, "Crash", "-1 @" }, { 0, "Miss gate", "-1 @" },
     };
     constexpr sb::controls_label ENDLESS_LABELS[] = {
-        { 0, "Gate", "+10" }, { 0, "10 gates", "friend" }, { 0, "Jump", "+50" }, { 0, "Together", "+100" },
+        { 0, "Gate", "+10" }, { 0, "Jump", "+50" }, { 0, "Together", "+100" },
     };
     constexpr sb::controls_label PAUSE_LABELS[] = {
         { sb::KEY_START, "Start", "Pause" }, { 0, "", "Change level" }, { 0, "", "How to play" },
@@ -6065,8 +6038,8 @@ namespace
         CONTROLS_PAGES[0],
         CONTROLS_PAGES[1],
         CONTROLS_PAGES[2],
-        { "Ski Endless", ENDLESS_LABELS, "10 gates bring a friend. Take the ramp together and every gate scores "
-          "10 more! Misses cost no @.", sb::KEY_DPAD },
+        { "Ski Endless", ENDLESS_LABELS, "Do tricks with your friend and every gate is worth more! Misses cost "
+          "no @.", sb::KEY_DPAD },
         { "Pause", PAUSE_LABELS, "Quit Endless and your score still counts.", sb::KEY_START },
     };
     enum controls_page_kind { PAGE_STEER, PAGE_JUMP, PAGE_HEARTS, PAGE_ENDLESS, PAGE_PAUSE };
