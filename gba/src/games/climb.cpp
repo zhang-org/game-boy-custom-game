@@ -1255,9 +1255,11 @@ namespace
             return m < 40 ? 0 : bn::min(10 + (m - 40) / 13, 45);           // 10% at 40 m, 45% from 495 m
         }
 
+        // Decision 0056 (Adam: the movers were too fast, the game too hard): 0.35 px/frame at first, 0.95 from 840 m
+        // (it was 0.5 to 1.7, close to your top steering speed of 2.1 px/frame).
         static fixed mover_speed(int m)
         {
-            return fixed(0.5) + fixed(bn::min(m, 840)) / 700;               // 0.5 px/frame, 1.7 from 840 m
+            return fixed(0.35) + fixed(bn::min(m, 840)) / 1400;             // 0.35 px/frame, 0.95 from 840 m
         }
 
         static int ginger_pct(int m)
