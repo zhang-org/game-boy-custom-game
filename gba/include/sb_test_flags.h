@@ -33,6 +33,7 @@
 //   SBT_MAP_START_X=<cell>, SBT_MAP_START_Y=<cell> [, SBT_MAP_START_DIR=0..3]
 //                                 a boot scenario (-s) starts on this cell (0 down, 1 up, 2 left, 3 right)
 //   SBT_MAP_LOOKS_TREE            -s looks: the camera tour goes round the tree instead (with SBT_MAP_PRESENTS)
+//   SBT_MAP_REACT_SWEEP           the reactions' check (decision 0072): every free cell and facing, A really pressed
 // FLAP (Jingle Flap)
 //   SBT_FLAP_BOT                  hold R and the game flies itself (harness: hold R 900)
 // PONG (Ping Pong)

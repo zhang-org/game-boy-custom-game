@@ -2249,6 +2249,35 @@ namespace sb
                 }
             }
 
+            // --- the town reacts to you (decision 0072): who or what you face right now, if A does something with it. The
+            // state is here because the town's movers look at it; the rest is at react_tick(), after the A targets.
+            enum class thing { NONE, DOORMAT, PONY, TREE, PERSON, CAT, PLAQUE, BENCH, SNOWMAN, HAY, SADDLE, PONY_HAY,
+                               CARROTS, REINDEER, DOOR, PRESENT };
+
+            struct a_target
+            {
+                thing what = thing::NONE;
+                int index = -1;             // the game, cat, snowman, reindeer, family door or present
+                npc* who = nullptr;
+
+                bool operator==(const a_target& other) const = default;
+            };
+
+            struct
+            {
+                a_target to;                // what reacted last (NONE once you turn or step away)
+                int age = -1;               // frames since it reacted (-1: not yet, they're finishing a step)
+                int lift = 0;               // how high the hop has them right now (pixels)
+                bool looking = false;       // they're looking at you (they don't start a step or go on with their work)
+                int glint = -1;             // the doormat glint sprite lent to a twinkle (-1: none)
+                int glint_age = 0;
+                int twinkles = 0, hops = 0; // (counted for the dev ROM's check)
+
+                bool holds(const npc* n) const { return looking && n && to.who == n; }
+                bool holds_animal(thing what, int index) const { return looking && to.what == what && to.index == index; }
+            }
+            react;
+
             // The pony's centre x (living town 3, decision 0051: it's ridden on open snow, see pony_tick()) and the cells
             // it stands on: 2 or 3 of the riding lane's row (it's 32 px wide). Nobody walks through those.
             bn::fixed pony_x = world_horse.x - HALF_MAP;    // (it starts resting at the west end, by Ella)
@@ -2678,7 +2707,7 @@ namespace sb
                             cat.pose = CAT_SIT;
                         }
                     }
-                    else if(may_start)
+                    else if(may_start && ! react.holds_animal(thing::CAT, i))
                     {
                         int tx = -1, ty = -1;
                         bool hurry = false;
@@ -3027,7 +3056,7 @@ namespace sb
                 int t = frame_count();
 
                 // Ella brushes it while it rests at her end (or all the time without a rider).
-                bool brushing = groomer && ! scripted && groomer->x == world_npc_spots[groomer->spot].x &&
+                bool brushing = groomer && ! scripted && ! react.holds(groomer) && groomer->x == world_npc_spots[groomer->spot].x &&
                                 groomer->y == world_npc_spots[groomer->spot].y && (! rider || pony_resting_west());
                 pony_brushed = brushing;
 
@@ -3191,7 +3220,8 @@ namespace sb
                 }
 
                 const world_npc_spot& spot = world_npc_spots[bouncer->spot];
-                bool home = bouncer->x == spot.x && bouncer->y == spot.y && ! scripted;
+                bool home = bouncer->x == spot.x && bouncer->y == spot.y && ! scripted &&
+                            ! react.holds(bouncer);     // (looking at you: the paddle's away)
 
                 if(! home)
                 {
@@ -3323,7 +3353,7 @@ namespace sb
             // Everything in the living town, once a frame: in the walk loop (`may_start`), and in scenes (idle()), where
             // nobody starts a new step.
             auto living_tick = [&](bool may_start) {
-                jog_tick(may_start && (town_hold == nullptr || town_hold != jogger));
+                jog_tick(may_start && (town_hold == nullptr || town_hold != jogger) && ! react.holds(jogger));
                 knit_tick();
                 cat_tick(may_start);
                 pony_tick(may_start && (town_hold == nullptr || town_hold != rider));
@@ -3381,6 +3411,11 @@ namespace sb
 
                 for(int game = 0; game < door_glints.size(); ++game)
                 {
+                    if(game == react.glint)
+                    {
+                        continue;       // (lent to a thing you face: react_twinkle())
+                    }
+
                     const world_cell& mat = world_doormats[game];
                     bool near = bn::abs(mat.x - cell_x) + bn::abs(mat.y - cell_y) <= 3;
                     int period = near ? 70 : 170;       // one pair of glints every this many frames
@@ -3410,6 +3445,66 @@ namespace sb
                 }
             };
 
+            // The twinkle on a thing you face (decision 0072): the glint sprite of the doormat furthest from you (far off
+            // the screen), lent for one glint, so it costs no sprite. Over everything, on the pair the "!" bubbles use.
+            auto end_twinkle = [&]() {
+                if(react.glint >= 0)
+                {
+                    bn::sprite_ptr& glint = door_glints[react.glint];
+                    glint.set_visible(false);
+                    glint.set_bg_priority(GROUND_PRIORITY);
+                    glint.set_z_order(2);
+                    react.glint = -1;
+                }
+            };
+
+            auto start_twinkle = [&](int x, int y) {        // (its centre, in map pixels)
+                end_twinkle();
+                int furthest = -1;
+
+                for(int game = 0; game < door_glints.size(); ++game)
+                {
+                    int d = bn::abs(world_doormats[game].x - cell_x) + bn::abs(world_doormats[game].y - cell_y);
+
+                    if(d > furthest)
+                    {
+                        furthest = d;
+                        react.glint = game;
+                    }
+                }
+
+                react.glint_age = 0;
+                bn::sprite_ptr& glint = door_glints[react.glint];
+                glint.set_position(x - HALF_MAP + 1, y - HALF_MAP + 1);
+                glint.set_bg_priority(1);
+                glint.set_z_order(-1);
+            };
+
+            auto animate_twinkle = [&]() {
+                constexpr int frames[5] = { 0, 1, 2, 1, 0 };
+                constexpr int STEP = 5;
+
+                if(react.glint < 0)
+                {
+                    return;
+                }
+
+                int f = react.glint_age++ / STEP;
+                int first = react.to.what == thing::PLAQUE ? 0 : 3;     // (gold, which reads on snow too; on the golden
+                                                                        // trophy the doormats' white one)
+
+                if(f >= 5)
+                {
+                    end_twinkle();
+                    return;
+                }
+
+                bn::sprite_ptr& glint = door_glints[react.glint];
+                glint.set_visible(true);
+                glint.set_tiles(bn::sprite_items::world_door_glint.tiles_item(), first + frames[f]);
+                glint_frame[react.glint] = -1;
+            };
+
             // --- little animations: the pony grazes, the reindeer look around
             int horse_override = -1;     // >= 0: show this horse frame (while it is being fed)
 
@@ -3422,6 +3517,7 @@ namespace sb
             auto animate_animals = [&]() {
                 animate_smoke();
                 animate_door_glints();
+                animate_twinkle();
                 constexpr int horse_pattern[16] = { 0, 0, 0, 0, 0, 1, 1, 2, 1, 1, 2, 1, 1, 0, 0, 0 };
                 constexpr int deer_pattern[12] = { 0, 0, 0, 1, 1, 1, 1, 0, 0, 2, 2, 0 };
                 int t = frame_count();
@@ -3432,9 +3528,11 @@ namespace sb
                          horse_pattern[(t / 20) % 16];
                 horse.set_tiles(bn::sprite_items::world_horse.tiles_item(), hf);
                 reindeer_a.set_tiles(bn::sprite_items::world_reindeer.tiles_item(),
-                                     deer_petted == 0 ? 0 : deer_pattern[(t / 24) % 12]);
+                                     deer_petted == 0 || react.holds_animal(thing::REINDEER, 0) ? 0 :
+                                     deer_pattern[(t / 24) % 12]);
                 reindeer_b.set_tiles(bn::sprite_items::world_reindeer.tiles_item(),
-                                     deer_petted == 1 ? 0 : deer_pattern[(t / 24 + 5) % 12]);
+                                     deer_petted == 1 || react.holds_animal(thing::REINDEER, 1) ? 0 :
+                                     deer_pattern[(t / 24 + 5) % 12]);
 
                 if(deer_nose)
                 {
@@ -6106,6 +6204,288 @@ namespace sb
                 }
             };
 
+            // --- the town reacts to you (decision 0072). Adam: when you walk up to something you can press A on, the world
+            // itself should show it, not an icon: people and animals look at you and do a small hop, things give one
+            // glint like the doormats'.
+
+            // What A does, standing on (x, y) facing `d`: the one list of everything you can press A on. The A button and
+            // the reactions both go by it, so they can't disagree. NONE: A throws a snowball.
+            auto target_at = [&](int x, int y, int d) -> a_target {
+                if(int place = place_at(x, y); place >= 0)
+                {
+                    return { thing::DOORMAT, place };
+                }
+
+                int fx = x + (d == DIR_LEFT ? -1 : d == DIR_RIGHT ? 1 : 0);
+                int fy = y + (d == DIR_UP ? -1 : d == DIR_DOWN ? 1 : 0);
+
+                if(pony_covers(fx, fy))
+                {
+                    return { thing::PONY };
+                }
+
+                if(tree_cell(fx, fy))
+                {
+                    return { thing::TREE };
+                }
+
+                // (Cheng mid-stride still counts on the cell he's leaving: npc_to_talk())
+                npc* n = npc_at(fx, fy);
+                n = ! n && jog.move_left > 0 && jog.from_x == fx && jog.from_y == fy ? jogger : n;
+
+                if(n)
+                {
+                    return { thing::PERSON, -1, n };
+                }
+
+                if(int k = cat_at(fx, fy); k >= 0 && cats[k].move_left == 0)
+                {
+                    return { thing::CAT, k };
+                }
+
+                if(trophy_cell(fx, fy))
+                {
+                    return { thing::PLAQUE };
+                }
+
+                if(bench_at(fx, fy))
+                {
+                    return { thing::BENCH };
+                }
+
+                if(int s = snowman_at(fx, fy); s >= 0)
+                {
+                    return { thing::SNOWMAN, s };
+                }
+
+                if(hay_cell(fx, fy))
+                {
+                    return { thing::HAY };
+                }
+
+                if(fx == world_saddle_rack.x && fy == world_saddle_rack.y)
+                {
+                    return { thing::SADDLE };
+                }
+
+                if(fx == world_pony_hay.x && fy == world_pony_hay.y)
+                {
+                    return { thing::PONY_HAY };
+                }
+
+                if(fx == world_carrot_bucket.x && fy == world_carrot_bucket.y)
+                {
+                    return { thing::CARROTS };
+                }
+
+                if(reindeer_yard_cell(fx, fy))
+                {
+                    return { thing::REINDEER, fy > world_reindeer_yard.y0 ? 1 : 0 };
+                }
+
+                if(const char* family = d == DIR_UP ? family_door_at(fx, fy) : nullptr)
+                {
+                    int door = 0;
+
+                    while(world_family_doors[door].family != family)
+                    {
+                        ++door;
+                    }
+
+                    return { thing::DOOR, door };
+                }
+
+                if(int p = present_at(fx, fy); p >= 0)
+                {
+                    return { thing::PRESENT, p };
+                }
+
+                return {};
+            };
+
+            // Where a thing glints (map pixels). Facing up, your head covers the cell in front: just over its corner.
+            auto twinkle_spot = [&](const a_target& a) -> world_point {
+                int x = (cell_x + (dir == DIR_LEFT ? -1 : dir == DIR_RIGHT ? 1 : 0)) * CELL + CELL / 2;
+                int y = (cell_y + (dir == DIR_UP ? -1 : dir == DIR_DOWN ? 1 : 0)) * CELL + CELL / 2;
+                bool up = dir == DIR_UP;
+
+                switch(a.what)
+                {
+                case thing::TREE:
+                    // (well inside the branches: beside them it looked like it was on a guide's head)
+                    return { x + (up ? 4 : x < world_tree_front.x * CELL ? 13 :
+                                  x > (world_tree_front.x + 1) * CELL ? -13 : 4), y - (up ? 20 : 7) };
+
+                case thing::PLAQUE:
+                    return { world_igloo_trophy.x + 6, world_igloo_trophy.y + 1 };
+
+                case thing::DOOR:
+                    return { world_family_doors[a.index].x * CELL + CELL / 2, y - 10 };
+
+                case thing::SNOWMAN:
+                    return { x + 3, y - 14 };
+
+                case thing::PONY_HAY:
+                case thing::PRESENT:        // (its corner, against the snow: gold doesn't show on a yellow box)
+                    return { x + (dir == DIR_LEFT ? -6 : 6), y - 7 };
+
+                default:
+                    return { x + (up ? 6 : 0), y - (up ? 8 : 0) };
+                }
+            };
+
+            // Lifts whoever reacted `lift` pixels off the ground. The walk loop puts them down (0) at the top of every frame,
+            // before anything looks at where they stand.
+            auto react_lift = [&](int lift) {
+                int up = lift - react.lift;
+                react.lift = lift;
+
+                if(up == 0)
+                {
+                    return;
+                }
+
+                if(react.to.who)
+                {
+                    react.to.who->sprite.set_y(react.to.who->sprite.y() - up);
+                }
+                else if(react.to.what == thing::CAT)
+                {
+                    cats[react.to.index].sprite.set_y(cats[react.to.index].sprite.y() - up);
+                }
+                else if(react.to.what == thing::REINDEER)
+                {
+                    bn::sprite_ptr& deer = react.to.index == 1 ? reindeer_b : reindeer_a;
+                    deer.set_y(deer.y() - up);
+                }
+                else if(react.to.what == thing::PONY)
+                {
+                    horse.set_y(horse.y() - up);
+
+                    if(rider)
+                    {
+                        rider->sprite.set_y(rider->sprite.y() - up);
+                    }
+                }
+            };
+
+            // They go back to what they were doing: Cheng, Ella and Aiden on their next tick, everyone else faces down again
+            // like after a talk (and Cherry's and Bo's ticks put the knitting and the paddle back).
+            auto react_done = [&]() {
+                react_lift(0);
+
+                if(react.looking)
+                {
+                    react.looking = false;
+
+                    if(npc* n = react.to.who)
+                    {
+                        if(n != jogger && n != groomer && n != builder)
+                        {
+                            face_guide(*n, DIR_DOWN);
+                        }
+
+                        knit_shown = -1;
+
+                        if(n->spot < world_npc_spot_count && spot_role(n->spot) == npc_role::IGLOO_FISHER)
+                        {
+                            fisher_fishes(*n);
+                            fish_bite = 0;      // (a bite under way got away)
+                            fish_wait = 120;
+                        }
+                    }
+                    else if(react.to.what == thing::PONY)
+                    {
+                        pony_stopped = false;
+                        horse_override = -1;
+                    }
+                }
+            };
+
+            // Once a frame in the walk loop, after the town has moved and been sorted (so the hop never changes anyone's
+            // cell or draw order). `standing`: your step is finished and you aren't starting another one.
+            auto react_tick = [&](bool standing) {
+                constexpr int hop[11] = { 0, 0, 1, 2, 3, 3, 3, 2, 1, 0, 0 };
+                constexpr int LOOK_FRAMES = 90;     // Cheng, the pony and the cats look this long, then go on their way
+                a_target a = standing ? target_at(cell_x, cell_y, dir) : a_target();
+
+                if(! (a == react.to))
+                {
+                    react_done();
+                    react.to = a;
+                    react.age = -1;
+                    bool alive = a.who || a.what == thing::PONY || a.what == thing::CAT || a.what == thing::REINDEER;
+                    react.looking = alive;
+
+                    if(! alive && a.what != thing::NONE && a.what != thing::DOORMAT)    // (doormats have their own glint)
+                    {
+                        world_point spot = twinkle_spot(a);
+                        start_twinkle(spot.x, spot.y);
+                        ++react.twinkles;
+                        SB_EV("react twinkle ", int(a.what), " at ", spot.x, ",", spot.y);
+                    }
+                }
+
+                if(! react.looking || (a.who == jogger && a.who && jog.move_left > 0))
+                {
+                    return;     // (Cheng finishes his stride first)
+                }
+
+                if(++react.age == 0)
+                {
+                    ++react.hops;
+                    SB_EV("react hop ", a.who ? character_name(a.who->character) : a.what == thing::PONY ? "pony" :
+                                        a.what == thing::CAT ? cat_names[a.index] : "reindeer");
+                }
+
+                if(react.age > LOOK_FRAMES && ((a.who && a.who == jogger) || a.what == thing::CAT ||
+                                               (a.what == thing::PONY && rider)))
+                {
+                    react_done();
+                    return;
+                }
+
+                if(npc* n = a.who)
+                {
+                    face_guide(*n, direction_towards(n->x, n->y, cell_x, cell_y));
+
+                    if(igloo_rod && n->spot < world_npc_spot_count && spot_role(n->spot) == npc_role::IGLOO_FISHER)
+                    {
+                        igloo_rod->set_visible(false);      // (it only fits facing the hole)
+                    }
+
+                    // The paddle and the brush go away with the turn, not a frame later (their ticks keep them away).
+                    if(n == bouncer)
+                    {
+                        bo_paddle.reset();
+                        bo_ball.reset();
+                    }
+                    else if(n == groomer && brush)
+                    {
+                        brush->set_visible(false);
+                    }
+                }
+                else if(a.what == thing::CAT)
+                {
+                    cat_state& cat = cats[a.index];
+                    cat.shown = -1;
+                    cat.sprite.set_tiles(bn::sprite_items::world_cats.tiles_item(), a.index * CAT_FRAMES + CAT_SIT);
+                    cat.sprite.set_horizontal_flip(pos_x == cat.sprite.x() ? cat.left : pos_x < cat.sprite.x());
+                }
+                else if(a.what == thing::PONY)
+                {
+                    pony_stopped = true;
+                    horse_override = 0;     // (head up)
+
+                    if(rider)
+                    {
+                        rider->sprite.set_horizontal_flip(pony_x > player.x());     // (as when she talks)
+                    }
+                }
+
+                react_lift(hop[bn::min(react.age, 10)]);
+            };
+
 #ifdef SB_DEV
             // --- dev ROM: the map overlay (dev menu > Tools > Debug > Map overlay). Pooled 8x8 marker
             // sprites (world_markers: the shared world palette, so no palette of its own) on the cells around
@@ -6996,8 +7376,97 @@ namespace sb
 
             int snowball_cooldown = 0;
 
+#ifdef SBT_MAP_REACT_SWEEP
+            // The reactions' check: on every free cell, facing every way, did something react exactly when A does
+            // something other than throw a snowball? A is really pressed (the harness script taps B all the time to close
+            // the text boxes). A mismatch is tried once more first: Cheng, the pony or a cat may have walked in between.
+            int sweep_spot = 0;             // y * columns * 4 + x * 4 + dir; -1: done
+            int sweep_wait = -1;            // frames since you were put there
+            bool sweep_threw = false;
+            bool sweep_retried = false;
+            int sweep_reacted = 0, sweep_tested = 0, sweep_failed = 0, sweep_signals = 0;
+
+            auto sweep_tick = [&]() {
+                int x = (sweep_spot / 4) % world_columns, y = sweep_spot / 4 / world_columns, d = sweep_spot % 4;
+
+                if(sweep_spot < 0 || sweep_wait++ == 12)
+                {
+                    queued_a = sweep_spot >= 0;
+
+                    if(queued_a && react.twinkles + react.hops > sweep_signals)
+                    {
+                        BN_LOG("SHOT react_", y, "_", x, "_", d);      // (a twinkle at its biggest; a person looking at you)
+                    }
+
+                    return;
+                }
+
+                if(sweep_wait == 14)        // A was just handled
+                {
+                    bool signalled = react.twinkles + react.hops > sweep_signals;
+                    bool mat = next == action::PLAY;
+                    bool ok = mat ? ! signalled : signalled == ! sweep_threw;
+                    next = action::NONE;
+                    sweep_wait = -1;
+
+                    if(! ok && ! sweep_retried)
+                    {
+                        sweep_retried = true;
+                    }
+                    else
+                    {
+                        SB_CHECK(ok, "react sweep ", x, ",", y, " dir ", d, signalled ? " reacts, A throws" :
+                                                                                        " nothing reacts, A works");
+                        ++sweep_tested;
+                        sweep_reacted += signalled;
+                        sweep_failed += ! ok;
+                        sweep_retried = false;
+                        ++sweep_spot;
+                    }
+                }
+
+                if(sweep_wait >= 1)
+                {
+                    return;
+                }
+
+                while(sweep_spot < world_rows * world_columns * 4 &&
+                      blocked((sweep_spot / 4) % world_columns, sweep_spot / 4 / world_columns))
+                {
+                    ++sweep_spot;
+                }
+
+                if(sweep_spot >= world_rows * world_columns * 4)
+                {
+                    SB_EV("react sweep done: ", sweep_tested, " tested, ", sweep_reacted, " react, ", sweep_failed, " wrong");
+                    sweep_spot = -1;
+                    return;
+                }
+
+                cell_x = (sweep_spot / 4) % world_columns;
+                cell_y = sweep_spot / 4 / world_columns;
+                pos_x = world_x(cell_x);
+                pos_y = world_y(cell_y);
+                dir = sweep_spot % 4;
+                sliding = false;
+                sweep_threw = false;
+                react_done();
+                react.to = a_target();
+                sweep_signals = react.twinkles + react.hops;
+                sweep_wait = 0;
+            };
+#endif
+
             while(next == action::NONE)
             {
+                react_lift(0);          // (a hop only shows: everything below sees them on the ground)
+
+                // A text box or menu would freeze a twinkle: end it.
+                if(bn::keypad::a_pressed() || bn::keypad::start_pressed() || queued_a)
+                {
+                    end_twinkle();
+                }
+
                 // --- a hidden present under your feet (also while sliding over the ice)
                 if(move_left == 0)
                 {
@@ -7096,30 +7565,31 @@ namespace sb
                     else if(bn::keypad::a_pressed() || queued_a)
                     {
                         queued_a = false;
-                        int place = place_at(cell_x, cell_y);
+                        a_target a = target_at(cell_x, cell_y, dir);     // (shared with the reactions)
 
-                        if(place >= 0)
+                        if(a.what == thing::DOORMAT)
                         {
                             sfx(bn::sound_items::sfx_door);
                             next = action::PLAY;
-                            next_arg = place;
+                            next_arg = a.index;
                         }
                         else
                         {
                             int fx = cell_x + (dir == DIR_LEFT ? -1 : dir == DIR_RIGHT ? 1 : 0);
                             int fy = cell_y + (dir == DIR_UP ? -1 : dir == DIR_DOWN ? 1 : 0);
 
-                            if(pony_covers(fx, fy))
+                            if(a.what == thing::PONY)
                             {
                                 talk_to_horse();
                             }
-                            else if(tree_cell(fx, fy))
+                            else if(a.what == thing::TREE)
                             {
                                 sfx(bn::sound_items::sfx_select);
                                 next = action::ORNAMENTS;
                                 next_arg = suggested_game(false);
                             }
-                            else if(npc* n = npc_to_talk(fx, fy); n && n->spot >= world_npc_spot_count)
+                            else if(npc* n = a.what == thing::PERSON ? npc_to_talk(fx, fy) : nullptr;
+                                    n && n->spot >= world_npc_spot_count)
                             {
                                 clear_info();
                                 talk_to_guide(*n);
@@ -7199,68 +7669,74 @@ namespace sb
                                 n->sprite.set_tiles(character_sprite(n->character).tiles_item(), FRAME_DOWN);
                                 n->sprite.set_horizontal_flip(false);
                             }
-                            else if(int k = cat_at(fx, fy); k >= 0 && cats[k].move_left == 0)
+                            else if(a.what == thing::CAT)
                             {
-                                talk_to_cat(k);
+                                talk_to_cat(a.index);
                             }
-                            else if(trophy_cell(fx, fy))
+                            else if(a.what == thing::PLAQUE)
                             {
                                 read_plaque();
                             }
-                            else if(bench_at(fx, fy))
+                            else if(a.what == thing::BENCH)
                             {
                                 sit_on_bench(fx, fy);
                             }
-                            else if(int s = snowman_at(fx, fy); s == AIDEN_SNOWMAN)
+                            else if(a.what == thing::SNOWMAN && a.index == AIDEN_SNOWMAN)
                             {
                                 design_snowman(nullptr);
                             }
-                            else if(s >= 0)
+                            else if(a.what == thing::SNOWMAN)
                             {
-                                change_outfit(s);
+                                change_outfit(a.index);
                             }
-                            else if(hay_cell(fx, fy))
+                            else if(a.what == thing::HAY)
                             {
                                 clear_info();
                                 SB_EV("hay shelter at ", fx, ",", fy);
                                 message("A cosy hay shelter.", "The reindeer love a hay snack!");
                             }
-                            else if(fx == world_saddle_rack.x && fy == world_saddle_rack.y)
+                            else if(a.what == thing::SADDLE)
                             {
                                 clear_info();
                                 SB_EV("riding things: the saddle rack");
                                 message("Alyssa's spare saddle and", "bridle, polished and ready.");
                             }
-                            else if(fx == world_pony_hay.x && fy == world_pony_hay.y)
+                            else if(a.what == thing::PONY_HAY)
                             {
                                 clear_info();
                                 SB_EV("riding things: the hay");
                                 message("Two bales of hay: the", "pony's winter snacks.");
                             }
-                            else if(fx == world_carrot_bucket.x && fy == world_carrot_bucket.y)
+                            else if(a.what == thing::CARROTS)
                             {
                                 clear_info();
                                 SB_EV("riding things: the carrots");
                                 message("A bucket of carrots.", "The pony's favourite treat!");
                             }
-                            else if(reindeer_yard_cell(fx, fy))
+                            else if(a.what == thing::REINDEER)
                             {
-                                pet_reindeer(fy > world_reindeer_yard.y0 ? 1 : 0);
+                                pet_reindeer(a.index);
                             }
-                            else if(const char* family = dir == DIR_UP ? family_door_at(fx, fy) : nullptr)
+                            else if(a.what == thing::DOOR)
                             {
                                 clear_info();
                                 sfx(bn::sound_items::sfx_select);
                                 bn::string<40> line("The ");
-                                line.append(family);
+                                line.append(world_family_doors[a.index].family);
                                 line.append(" family's house.");
-                                SB_EV("family door ", family, " at ", fx, ",", fy);
+                                SB_EV("family door ", world_family_doors[a.index].family, " at ", fx, ",", fy);
                                 message(line);
                             }
-                            else if(int p = present_at(fx, fy); p >= 0)
+                            else if(a.what == thing::PRESENT)
                             {
-                                collect_present(p);
+                                collect_present(a.index);
                             }
+#ifdef SBT_MAP_REACT_SWEEP
+                            else if(sweep_spot >= 0)
+                            {
+                                sweep_threw = true;     // (the sweep only notes it: no snowball, it would take minutes)
+                            }
+#endif
                             else if(snowball_cooldown == 0)
                             {
                                 throw_snowball();
@@ -7324,6 +7800,8 @@ namespace sb
                     --snowball_cooldown;
                 }
 
+                bool standing = move_left == 0 && ! sliding && next == action::NONE;
+
                 if(move_left > 0)
                 {
                     int speed = sliding ? SLIDE_SPEED : bn::keypad::b_held() ? RUN_SPEED : WALK_SPEED;
@@ -7348,6 +7826,7 @@ namespace sb
                 sort_sprite(player, is_behind_something(pos_x, pos_y));
                 living_tick(true);
                 sort_people();
+                react_tick(standing);
                 bn::fixed_point cam_delta = place_camera();
 
                 // Footprints get paler, then vanish, as you walk on.
@@ -7490,6 +7969,9 @@ namespace sb
                 tour_tick();
                 depth_tick();
                 look_tick();
+#ifdef SBT_MAP_REACT_SWEEP
+                sweep_tick();
+#endif
 
                 if(dev_shot_wait >= 0 && dev_shot_wait-- == 0)
                 {
