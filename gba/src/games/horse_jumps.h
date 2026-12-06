@@ -57,6 +57,17 @@ namespace sb::horse
     // for the garland (no jump).
     int takeoff_lead(int kind, bn::fixed pace);
 
+    // Room to react (decision 0043): after landing from (or sitting up past) one obstacle, at least this many frames
+    // on the ground before the next one needs its takeoff (or its duck), even at the duck dash's top speed (0.43 s;
+    // 0.52 s at the plain gallop). The 6 frame stride after landing (RECOVER_FRAMES) is part of it.
+    constexpr int MIN_GROUND_FRAMES = 26;
+
+    // The smallest edge-to-edge gap (px) between obstacle kind `from` and the next one, `to`, at this pace that keeps
+    // MIN_GROUND_FRAMES: the jump over `from` measured long (a full hold over any fence: too big is allowed; plus the
+    // dash easing out in the air), the takeoff for `to` measured early (a full hold for any fence), and the ground
+    // between at the top speed.
+    int min_gap(int from, int to, bn::fixed pace);
+
     // One obstacle on a course. Its sprites are made only while it's near the screen (draw()).
     class obstacle
     {

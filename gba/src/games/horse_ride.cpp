@@ -288,8 +288,12 @@ namespace sb::horse
     void ride::reset()
     {
         _puffs.clear();
+        _kicks.clear();
         _distance = 0;
         _speed = 0;
+        _gallop = 0;
+        _boost_t = 0;
+        _boost = 0;
         _height = 0;
         _vy = 0;
         _anim = 0;
@@ -304,6 +308,8 @@ namespace sb::horse
         _recover = 0;
         _pose = 0;
         _t = 0;
+        _ground_t = -1;
+        _min_ground = -1;
         _horse_frame = HF_STAND;
         set_hud_visible(false);
         draw();
@@ -316,23 +322,25 @@ namespace sb::horse
 
         if(_stopping)
         {
-            _speed = bn::max(bn::fixed(0), _speed - bn::fixed(0.04));
+            _gallop = bn::max(bn::fixed(0), _gallop - bn::fixed(0.04));
         }
         else
         {
             ++_t;
 
             // The horse eases to its pace (from a standstill at "GO!").
-            if(_speed < _pace)
+            if(_gallop < _pace)
             {
-                _speed = bn::min(_pace, _speed + bn::fixed(0.06));
+                _gallop = bn::min(_pace, _gallop + bn::fixed(0.06));
             }
             else
             {
-                _speed = bn::max(_pace, _speed - bn::fixed(0.08));
+                _gallop = bn::max(_pace, _gallop - bn::fixed(0.08));
             }
         }
 
+        update_boost();
+        _speed = _gallop + _gallop * DUCK_BOOST * _boost;
         _distance += _speed;
         physics(jump_pressed, jump_held, duck_held);
         update_puffs();
@@ -344,6 +352,36 @@ namespace sb::horse
 
         animate();
         _snow.update(-_speed / 3, 0);
+    }
+
+    void ride::update_boost()
+    {
+        // The duck dash (decision 0043): ramps up while ducking (last frame's duck), down otherwise, eased.
+        if(_ducking && ! _stopping)
+        {
+            _boost_t = bn::min(bn::fixed(1), _boost_t + bn::fixed(1) / DUCK_BOOST_IN);
+        }
+        else
+        {
+            _boost_t = bn::max(bn::fixed(0), _boost_t - bn::fixed(1) / DUCK_BOOST_OUT);
+        }
+
+        _boost = _boost_t * _boost_t * (3 - 2 * _boost_t);
+
+        // Little snow kicks behind the hooves while dashing (the world scrolls them away behind the horse).
+        if(_boost >= bn::fixed(0.5) && ! _airborne && ! _howto && _t % 4 == 0)
+        {
+            if(_kicks.full())
+            {
+                _kicks.erase(_kicks.begin());
+            }
+
+            int x = centre() - 16 + (_t % 8 == 0 ? 0 : 5);
+            bn::sprite_ptr sprite = bn::sprite_items::horse_puff.create_sprite(screen_x(x), GROUND_Y - 6, 0);
+            sprite.set_bg_priority(1);
+            sprite.set_z_order(Z_FRONT);
+            _kicks.push_back({ sprite, x, 0 });
+        }
     }
 
     void ride::idle()
@@ -377,9 +415,19 @@ namespace sb::horse
                 --_recover;
             }
 
+            if(_ground_t >= 0)
+            {
+                ++_ground_t;
+            }
+
             if(! _stopping && ! _ducking && _t > 1 && _buffer > 0 && _recover == 0)
             {
                 // A buffered press that was already let go is a small jump.
+                if(_ground_t >= 0)
+                {
+                    _min_ground = _min_ground < 0 ? _ground_t : bn::min(_min_ground, _ground_t);
+                }
+
                 _airborne = true;
                 _just_took_off = true;
                 _holding = jump_held;
@@ -412,6 +460,7 @@ namespace sb::horse
             _ducking = duck_held && ! _stopping;
             _just_landed = true;
             _recover = RECOVER_FRAMES;
+            _ground_t = 0;
             sb::sfx(bn::sound_items::sfx_land);
             add_puff(centre() - 8);
             add_puff(centre() + 12);
@@ -434,6 +483,11 @@ namespace sb::horse
         _distance -= dx;
 
         for(puff& p : _puffs)
+        {
+            p.x -= dx;
+        }
+
+        for(puff& p : _kicks)
         {
             p.x -= dx;
         }
@@ -467,6 +521,23 @@ namespace sb::horse
             }
 
             p.sprite.set_tiles(bn::sprite_items::horse_puff.tiles_item(), p.timer / 5);
+            p.sprite.set_x(screen_x(p.x));
+            ++i;
+        }
+
+        // The dash's kicks: the small puff for a moment, then the bluish fading one (it shows on the white track).
+        for(int i = 0; i < _kicks.size(); )
+        {
+            puff& p = _kicks[i];
+            ++p.timer;
+
+            if(p.timer >= 14)
+            {
+                _kicks.erase(_kicks.begin() + i);
+                continue;
+            }
+
+            p.sprite.set_tiles(bn::sprite_items::horse_puff.tiles_item(), p.timer < 3 ? 0 : 2);
             p.sprite.set_x(screen_x(p.x));
             ++i;
         }
@@ -563,6 +634,8 @@ namespace sb::horse
         {
             p.sprite.set_visible(false);
         }
+
+        _kicks.clear();
     }
 
     void ride::howto_track(int scroll, int crop_x, int crop_y)

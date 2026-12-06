@@ -69,6 +69,7 @@ namespace sb::horse
         int _auto_held = -1;            // frames A has been held for this jump (-1: not jumping)
         int _auto_duck = 0;             // where it starts and stops ducking (a garland), from its middle
         int _auto_unduck = 0;
+        int _auto_dash = 0;             // HORSE_AUTOPILOT_DASH: its timing error (frames)
 #endif
 
         bool helpers() const;

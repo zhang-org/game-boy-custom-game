@@ -22,6 +22,10 @@
 // after round, Easy, Medium, Hard, Easy ... with no results card (and no records or ornaments), for knock counts.
 // Add -DHORSE_AUTOPILOT_HOLD=<frames> and it holds A that long at every fence (20: "always hold A"), with the same
 // takeoff timing as its skill.
+// Add -DHORSE_AUTOPILOT_DASH=<frames> and it holds B (the duck dash, decision 0043) everywhere except from that many
+// frames (give or take its timing) before each takeoff. The round line ends "ground_min <frames>": the shortest time
+// on the ground between a landing and the next takeoff. The dev ROM checks every course against min_gap()
+// ("CHECK FAIL horse course ...").
 // The dev ROM logs every judging event: "EV horse knock|pass <fence> ...".
 #include "horse_arena.h"
 
@@ -160,6 +164,16 @@ namespace sb::horse
         for(int i = 0; i < c.count; ++i)
         {
             x += c.fences[i].gap;
+#ifdef SB_DEV
+            // Room to react (decision 0043): every course keeps MIN_GROUND_FRAMES between obstacles, duck dash and all.
+            if(i > 0)
+            {
+                int from = c.fences[i - 1].kind, to = c.fences[i].kind;
+                int edge = c.fences[i].gap - obstacle_info(from).half - obstacle_info(to).half;
+                SB_CHECK(edge >= min_gap(from, to, c.pace), "horse course ", LEVEL_NAMES[_level], " ", i + 1,
+                         " gap ", edge, " < ", min_gap(from, to, c.pace));
+            }
+#endif
             _fences.push_back(obstacle(x, c.fences[i].kind));
         }
 
@@ -240,7 +254,7 @@ namespace sb::horse
         }
 
         BN_LOG("Show jumping round: ", LEVEL_NAMES[_level], " knocked ", _knocked, " of ", _fences.size(),
-               " frames ", _finish_frames);
+               " frames ", _finish_frames, " ground_min ", _ride.min_ground());
 #ifdef HORSE_AUTOPILOT_LOOP
         BN_LOG("horse loop round ", round);
         reset((_level + 1) % 3);
@@ -440,6 +454,9 @@ namespace sb::horse
             _auto_dx = (_ride.pace() * sb::rand_range(-timing, timing)).integer();
             _auto_duck = (_ride.pace() * (8 + sb::rand_range(-timing, timing))).integer();
             _auto_unduck = (_ride.pace() * (8 + sb::rand_range(-timing, timing))).integer();
+#ifdef HORSE_AUTOPILOT_DASH
+            _auto_dash = sb::rand_range(-timing, timing);
+#endif
         }
 
         int c = _ride.centre();
@@ -448,12 +465,20 @@ namespace sb::horse
         {
             // A duck: the rider must be down while within 8 px of the middle (horse_jumps.cpp).
             duck = c >= f.x() - 6 - _auto_duck && c <= f.x() + 10 + _auto_unduck;
+#ifdef HORSE_AUTOPILOT_DASH
+            duck = duck || c < f.x();                   // dashing: down already, all the way to it
+#endif
             return;
         }
 
         // Its own takeoff spot for the hold it's going to use.
         int takeoff = f.x() - jump_path(_auto_hold, _ride.pace()).to_apex + _auto_dx;
         bn::fixed d = _ride.distance();
+#ifdef HORSE_AUTOPILOT_DASH
+        // Dashing (decision 0043): holds B (the duck dash) until HORSE_AUTOPILOT_DASH frames before its takeoff,
+        // give or take its timing, then lets go to slow down and jump.
+        duck = takeoff - d > _ride.speed() * bn::max(1, HORSE_AUTOPILOT_DASH + _auto_dash);
+#endif
 
         if(d < takeoff && d + _ride.speed() >= takeoff)
         {

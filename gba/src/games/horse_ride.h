@@ -48,6 +48,13 @@ namespace sb::horse
     // forward by CROUCH_ANGLE degrees about the waist, and the whole rider sinks CROUCH_DROP px into the saddle.
     constexpr int CROUCH_ANGLE = 75;
     constexpr int CROUCH_DROP = 3;
+    // The duck dash (decision 0043): while ducking, the horse gallops DUCK_BOOST faster (20 %: 2.3 -> 2.76 px a
+    // frame on Easy, 2.9 -> 3.48 in Cross-country's last stage). It eases in over DUCK_BOOST_IN frames and back out
+    // over DUCK_BOOST_OUT once B is let go (or the horse is in the air), on a smooth S curve, so it never jerks.
+    // No takeoff while ducking, so it's a risk: let go of B to slow down and jump.
+    constexpr bn::fixed DUCK_BOOST = 0.2;
+    constexpr int DUCK_BOOST_IN = 12;
+    constexpr int DUCK_BOOST_OUT = 8;
 
     // ---- Layout (Butano coordinates: (0, 0) is the screen centre) ----
     constexpr int PLAYER_X = -56;                   // horse sprite centre x
@@ -159,6 +166,9 @@ namespace sb::horse
         int front() const { return centre() + HORSE_HALF; }
         int back() const { return centre() - HORSE_HALF; }
         bn::fixed speed() const { return _speed; }
+        bn::fixed boost() const { return _boost; }              // the duck dash: 0 (none) to 1 (full)
+        // The fastest it can go at this pace: with the full duck dash (Cross-country spaces obstacles for it).
+        static bn::fixed top_speed(bn::fixed pace) { return pace + pace * DUCK_BOOST; }
         int height() const { return _height.integer(); }
         bool airborne() const { return _airborne; }
         bool ducking() const { return _ducking; }
@@ -166,6 +176,9 @@ namespace sb::horse
         bool just_landed() const { return _just_landed; }
         bool just_took_off() const { return _just_took_off; }
         int frames() const { return _t; }                       // frames ridden
+        // The shortest time on the ground between a landing and the next takeoff this ride (frames; -1: none yet).
+        // The test logs report it (decision 0043: MIN_GROUND_FRAMES).
+        int min_ground() const { return _min_ground; }
 
         // Screen x of a world x.
         int screen_x(int world_x) const { return PLAYER_X + world_x - _distance.integer(); }
@@ -209,8 +222,12 @@ namespace sb::horse
         bn::sprite_ptr _marker;
         sb::snowfall _snow;
         bn::vector<puff, 6> _puffs;
+        bn::vector<puff, 4> _kicks;                         // the duck dash's little snow kicks behind the hooves
 
         bn::fixed _distance, _speed, _pace, _height, _vy, _anim;
+        bn::fixed _gallop;                                  // the speed without the duck dash
+        bn::fixed _boost_t;                                 // the duck dash's ramp, 0 to 1 (linear) ...
+        bn::fixed _boost;                                   // ... and eased (an S curve)
         bool _airborne = false;
         bool _holding = false;
         bool _ducking = false;
@@ -225,9 +242,12 @@ namespace sb::horse
         int _pose = 0;
         int _t = 0;
         int _horse_frame = 0;
+        int _ground_t = -1;                                 // frames since the last landing (-1: none yet)
+        int _min_ground = -1;
 
         void physics(bool jump_pressed, bool jump_held, bool duck_held);
         void update_puffs();
+        void update_boost();
         void animate();
     };
 

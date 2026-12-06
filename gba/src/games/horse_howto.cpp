@@ -39,7 +39,7 @@ namespace sb::horse
             { sb::KEY_A, "Tap A", "low ring" }, { sb::KEY_A, "Hold A", "high ring" },
         };
         constexpr sb::controls_label DUCK_LABELS[] = {
-            { sb::KEY_B, "Hold B", "duck" }, { 0, "", "under garlands" },
+            { sb::KEY_B, "Hold B", "duck" }, { 0, "", "under garlands" }, { 0, "", "and go faster" },
         };
         constexpr sb::controls_label KNOCK_LABELS[] = {
             { 0, "Too low", "knocked" }, { 0, "Too high", "fine, but" }, { 0, "", "rings: knocked" },
@@ -527,6 +527,11 @@ namespace sb::horse
         {
             state.pressed |= sb::KEY_B;
         }
+
+        // The duck dash (decision 0043): a little faster while down, eased in and out as in the game.
+        bn::fixed top = ride::top_speed(SPEED);
+        bn::fixed step = (top - SPEED) / DUCK_BOOST_IN;
+        _speed = _duck ? bn::min(top, _speed + step) : bn::max(SPEED, _speed - step);
 
         drive(state);
         return state;

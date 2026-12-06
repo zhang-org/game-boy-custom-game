@@ -14,10 +14,14 @@
 // them are tall fences, walls, high rings and garlands, and from stage 4 two sometimes come one stride apart. There are no hints and no takeoff marker at
 // any stage: out in the country you read each fence yourself (Adam's playtest of the checkpoint; the arena's Easy
 // course is where the helpers are).
+// But never closer than min_gap() (decision 0043): at least MIN_GROUND_FRAMES on the ground between a landing and
+// the next takeoff, at the speed it's going (duck dash included), so it gets faster but never impossible.
 //
 // Test builds: USERFLAGS=-DHORSE_AUTOPILOT (= 1, strong), =2 (average) or =3 (weak) ride by themselves; the result
 // line ("Show jumping endless: ...") is logged at the end. -DHORSE_AUTOPILOT_LOOP rides again and again with no
 // result box. USERFLAGS=-DHORSE_XC_ONLY=<kind> makes every fence one kind (see pick_kind()), to look at one.
+// -DHORSE_AUTOPILOT_DASH=<frames> dashes (holds B) between obstacles, as in the arena (horse_arena.cpp). The result
+// line ends "ground_min <frames>".
 #include "horse_xc.h"
 
 #include "bn_keypad.h"
@@ -206,7 +210,8 @@ namespace sb::horse
         }
 
         BN_LOG("Show jumping endless: score ", _score, ", up ", _clear, " of ", _passed, ", best in a row ",
-               _best_streak, ", stage ", stage() + 1, ", knocked ", _knocked, ", frames ", _ride.frames());
+               _best_streak, ", stage ", stage() + 1, ", knocked ", _knocked, ", frames ", _ride.frames(),
+               ", ground_min ", _ride.min_ground());
 #ifdef HORSE_AUTOPILOT_LOOP
         BN_LOG("horse loop run ", run);
         }
@@ -364,9 +369,24 @@ namespace sb::horse
         {
             int s = stage();
             bool pair = _last_kind >= 0 && sb::rand_range(0, 99) < PAIR_CHANCE[s];
+            int k = pick_kind(pair);
             int gap = _last_kind < 0 ? FIRST_GAP :
                       pair ? sb::rand_range(PAIR_GAP_MIN, PAIR_GAP_MAX) : sb::rand_range(GAP_MIN[s], GAP_MAX[s]);
-            spawn(pick_kind(pair), gap);
+
+            if(_last_kind >= 0)
+            {
+                // Never too close for the speed (decision 0043): always MIN_GROUND_FRAMES on the ground between,
+                // even with the duck dash, at the next stage's pace too (it may have sped up by the time it's here).
+                // A gap that would be tighter becomes the tightest fair one, give or take a little (a pair: less).
+                int floor = min_gap(_last_kind, k, PACE[bn::min(s + 1, STAGE_COUNT - 1)]);
+
+                if(gap < floor)
+                {
+                    gap = floor + sb::rand_range(0, pair ? 8 : 24);
+                }
+            }
+
+            spawn(k, gap);
         }
     }
 
@@ -511,9 +531,11 @@ namespace sb::horse
         int skill = HORSE_AUTOPILOT;
         int timing = skill <= 1 ? 2 : skill == 2 ? 4 : 6;
 
-        if(_auto_for != i + _passed * 16)
+        // Keyed on the obstacles passed so far: the next one's index moves when the ones behind are dropped, and
+        // planning again then could put its takeoff behind it (it never jumped: decision 0043).
+        if(_auto_for != _passed)
         {
-            _auto_for = i + _passed * 16;
+            _auto_for = _passed;
             int hold = skill <= 1 ? 2 : skill == 2 ? 4 : 5;
             int bias = skill >= 3 ? -3 : 0;
             int misread = skill <= 1 ? 0 : skill == 2 ? 10 : 30;     // % read wrong (as in the arena)
@@ -523,6 +545,9 @@ namespace sb::horse
             _auto_dx = (_ride.pace() * sb::rand_range(-timing, timing)).integer();
             _auto_duck = (_ride.pace() * (8 + sb::rand_range(-timing, timing))).integer();
             _auto_unduck = (_ride.pace() * (8 + sb::rand_range(-timing, timing))).integer();
+#ifdef HORSE_AUTOPILOT_DASH
+            _auto_dash = sb::rand_range(-timing, timing);
+#endif
         }
 
         int c = _ride.centre();
@@ -530,12 +555,20 @@ namespace sb::horse
         if(_auto_hold <= 0)
         {
             duck = c >= o.x() - 6 - _auto_duck && c <= o.x() + 10 + _auto_unduck;
+#ifdef HORSE_AUTOPILOT_DASH
+            duck = duck || c < o.x();                   // dashing: down already, all the way to it
+#endif
             return;
         }
 
         // The top of the jump over the middle.
         int takeoff = o.x() - jump_path(_auto_hold, _ride.pace()).to_apex + _auto_dx;
         bn::fixed d = _ride.distance();
+#ifdef HORSE_AUTOPILOT_DASH
+        // Dashing (decision 0043): holds B (the duck dash) until HORSE_AUTOPILOT_DASH frames before its takeoff,
+        // give or take its timing, then lets go to slow down and jump.
+        duck = takeoff - d > _ride.speed() * bn::max(1, HORSE_AUTOPILOT_DASH + _auto_dash);
+#endif
 
         if(d < takeoff && d + _ride.speed() >= takeoff)
         {
