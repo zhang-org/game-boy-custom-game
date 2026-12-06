@@ -126,6 +126,7 @@ namespace sb
         constexpr int PRESENT_GLINT_FRAME = PRESENT_FRAME + world_present_count;
         constexpr int KING_BAIT_FRAME = PRESENT_GLINT_FRAME + world_present_count;     // Billy's King of the Pond bait
         constexpr int PILE_FRAME = KING_BAIT_FRAME + 1;
+        constexpr int SKIS_FRAME = 64;                  // the skis Cherry gives you (decision 0065)
 
         // --- the living town (decision 0039): people and animals who move about on their own.
         constexpr int CHERRY_KNIT_FRAME = FRAME_COUNT;  // chr_cherry 12-15: knitting (make_characters.py KNIT_KINDS)
@@ -1001,17 +1002,17 @@ namespace sb
             // The full screen width: the game name, then the record and its holder, 4 px apart. A record too wide
             // for both drops the name. Since decision 0025 the widest realistic one, Show Jumping's "Easy 12 knocked
             // Alyssa", fits (stage 3's "Easy Clear round" didn't).
-            // SB_TEST_LONG_RECORDS=0 shows that one.
+            // SBT_CORE_LONG_RECORDS=0 shows that one.
             constexpr int x = 0, y = 1, w = 30, h = 18;
             constexpr int left_x = -114, right_x = 114, gap = 4;
 
-#ifdef SB_TEST_LONG_RECORDS
+#ifdef SBT_CORE_LONG_RECORDS
             // The widest realistic records, held by the widest names (Alyssa and Cherry), on every level up to
-            // SB_TEST_LONG_RECORDS (the hardest one with a record is the one shown). The bare switch (= 1, Medium)
+            // SBT_CORE_LONG_RECORDS (the hardest one with a record is the one shown). The bare switch (= 1, Medium)
             // has the widest long form, for the doormat box ("Medium 12 knocked by Alyssa"); =0 (Easy) the
             // widest compact form, for this list ("Easy 12 knocked  Alyssa"); =2 fills every level, for the
             // details page (A on a game). Use a new save: records only go up.
-            constexpr int top_level = SB_TEST_LONG_RECORDS;
+            constexpr int top_level = SBT_CORE_LONG_RECORDS;
             submit_score(GAME_FLAPPY, 99999, 9);                                  // Alyssa
             submit_score(GAME_CLIMB, 99999, 9);                                   // Star Climb "99999 m  Alyssa"
 
@@ -1106,7 +1107,10 @@ namespace sb
                         returned |= bn::string_view(mode_lines[l].name) == bn::string_view(planned.name);
                     }
 
-                    if(planned.game_index == i && ! returned && ! mode_lines.full())
+                    // Sled Dash's Endless is hidden until the skis are unlocked (decision 0065): no "---" row.
+                    bool hidden = planned.game_index == GAME_SLED && ! progress::skis_unlocked();
+
+                    if(planned.game_index == i && ! returned && ! hidden && ! mode_lines.full())
                     {
                         mode_lines.push_back({ i, planned.name, bn::string<40>() });
                     }
@@ -1595,15 +1599,15 @@ namespace sb
                 find_start_cell(x, y);      // intro, adam, charly, tour: where a new save starts
             }
 
-#if defined(SB_TEST_START_X) && defined(SB_TEST_START_Y)
-            // Dev ROM, USERFLAGS="-DSB_TEST_START_X=<cell> -DSB_TEST_START_Y=<cell> [-DSB_TEST_START_DIR=0..3]": the
+#if defined(SBT_MAP_START_X) && defined(SBT_MAP_START_Y)
+            // Dev ROM, USERFLAGS="-DSBT_MAP_START_X=<cell> -DSBT_MAP_START_Y=<cell> [-DSBT_MAP_START_DIR=0..3]": the
             // scenario's state, but start on this cell instead (to drive one spot in the harness, e.g. the pony ride,
             // or the igloo's plaque from below with SCENARIO=kingcaught). DIR: 0 down, 1 up, 2 left, 3 right.
-            x = SB_TEST_START_X;
-            y = SB_TEST_START_Y;
-#ifdef SB_TEST_START_DIR
-            d = SB_TEST_START_DIR == 1 ? DIR_UP : SB_TEST_START_DIR == 2 ? DIR_LEFT :
-                SB_TEST_START_DIR == 3 ? DIR_RIGHT : DIR_DOWN;
+            x = SBT_MAP_START_X;
+            y = SBT_MAP_START_Y;
+#ifdef SBT_MAP_START_DIR
+            d = SBT_MAP_START_DIR == 1 ? DIR_UP : SBT_MAP_START_DIR == 2 ? DIR_LEFT :
+                SBT_MAP_START_DIR == 3 ? DIR_RIGHT : DIR_DOWN;
 #endif
 #endif
 
@@ -1890,11 +1894,11 @@ namespace sb
         if(dev_started != dev::scenario::NONE)
         {
             place_for_scenario(dev_started);
-#if defined(SB_LOOKS_TREE) && defined(SB_TEST_PRESENTS)
-            // The tree tour with exactly the first SB_TEST_PRESENTS presents found (the looks scenario has its own two).
+#if defined(SBT_MAP_LOOKS_TREE) && defined(SBT_MAP_PRESENTS)
+            // The tree tour with exactly the first SBT_MAP_PRESENTS presents found (the looks scenario has its own two).
             for(int present = 0; present < world_present_count; ++present)
             {
-                progress::dev_set_present_found(present, present < SB_TEST_PRESENTS);
+                progress::dev_set_present_found(present, present < SBT_MAP_PRESENTS);
             }
 #endif
 
@@ -2488,9 +2492,10 @@ namespace sb
             }
 
             int knit_shown = -1;
+            bool knit_hold = false;     // she's walking up to you with the skis (decision 0065): no knitting
 
             auto knit_tick = [&]() {
-                if(! knitter)
+                if(! knitter || knit_hold)
                 {
                     return;
                 }
@@ -5624,6 +5629,111 @@ namespace sb
                 scripted = false;
             };
 
+            // The skis (decision 0065): once Sled Dash's Gold has been handed over (right after the handover; a save
+            // that already had it gets the visit the next time it's on the map), Cherry walks up to you, once: sledding
+            // is too easy for you, she'll teach you to ski, and she gives you a pair of skis, which open Sled Dash's
+            // Endless. Playing as Cherry nobody walks up: she gets her own skis out. Then she goes back to her knitting.
+            auto skis_news_on_arrival = [&]() {
+                if(! progress::intro_seen() || progress::awarded_tier(GAME_SLED) < progress::TIER_GOLD ||
+                   progress::skis_visit_done())
+                {
+                    return;
+                }
+
+                scripted = true;
+                bool me = player_character() == chr::CHERRY;
+                npc* n = nullptr;
+
+                if(! me)
+                {
+                    n = knitter;
+
+                    for(npc& other : npcs)
+                    {
+                        if(! n && other.character == chr::CHERRY)
+                        {
+                            n = &other;
+                        }
+                    }
+                }
+
+                SB_EV("skis walk-up: ", me ? "Cherry gets her own out" : n ? "Cherry" : "nobody");
+                bn::string<16> label = name_label(chr::CHERRY);
+                knit_hold = true;
+                bool reached = n && fisher_walks_to_you(*n, with_you("", "! Wait up!"));
+
+                if(reached)
+                {
+                    idle(6);
+                    face_guide(*n, direction_towards(n->x, n->y, cell_x, cell_y));
+                    face_player(direction_towards(cell_x, cell_y, n->x, n->y));
+                    SB_SHOT("skis_walkup");
+                }
+
+                if(me)
+                {
+                    message(label, "A Gold on my sled! Now it's", "time to get my skis out!");
+                }
+                else
+                {
+                    message(label, "Gold at Sled Dash? Wow!", "Sledding's too easy for you.");
+                    message(label, "Time you learned to ski! I'll", "teach you. These are for you!");
+                }
+
+                progress::unlock_skis();
+                progress::set_skis_visit_done();
+                clear_info();
+                bn::sprite_ptr prize = bn::sprite_items::world_fx.create_sprite(pos_x, pos_y - 8, SKIS_FRAME);
+                prize.set_camera(camera);
+                prize.set_bg_priority(1);
+                prize.set_z_order(-1);
+                player.set_tiles(player_item.tiles_item(), FRAME_CHEER);
+                player.set_horizontal_flip(false);
+                play_jingle(bn::music_items::jingle_record);
+
+                for(int rise = 0; rise <= 24; ++rise)
+                {
+                    prize.set_position(pos_x, pos_y - 8 - rise);
+                    idle(1);
+                }
+
+                sfx(bn::sound_items::sfx_record);
+                SB_SHOT("skis_given");
+                twinkle_at(prize.x(), prize.y(), 48);
+                message(me ? "Your skis are out!" : "You got a pair of skis!", "Sled Dash Endless is open:",
+                        "ski as far as you can!");
+                prize.set_visible(false);
+                play_music(bn::music_items::map_song);
+
+                if(n)
+                {
+                    face_player(direction_towards(cell_x, cell_y, n->x, n->y));
+                    message(label, "I'll ski with you at the", "start. See you on the hill!");
+                    const world_npc_spot& home = world_npc_spots[n->spot];
+                    npc* who[2] = { n, nullptr };
+                    cell_path paths[2];
+
+                    if(! (n->x == home.x && n->y == home.y) &&
+                       find_path(n->x, n->y, home.x, home.y, fisher_can_walk, paths[0]))
+                    {
+                        walk_npcs(who, paths, true);
+                    }
+
+                    put_guide(*n, home.x, home.y);
+                    n->sprite.set_tiles(character_sprite(n->character).tiles_item(), FRAME_DOWN);
+                    n->sprite.set_horizontal_flip(false);
+                }
+                else
+                {
+                    face_player(DIR_DOWN);
+                }
+
+                knit_hold = false;
+                knit_shown = -1;
+                update_news();
+                scripted = false;
+            };
+
             // Facing the trophy over the igloo's door once it's up: the igloo's top row under the trophy (from the
             // right, at the fisher's side, or from the path above), or any cell of the igloo's bottom row: from the
             // cell above the fisher (facing left), or from the shore below it (facing up; round 9, decision 0057: the
@@ -5994,16 +6104,12 @@ namespace sb
             };
 
 #ifdef SB_DEV
-            // --- dev ROM: the map overlay (dev menu > Debug > overlay, or -DSB_DEV_OVERLAY). Pooled 8x8 marker
+            // --- dev ROM: the map overlay (dev menu > Tools > Debug > Map overlay). Pooled 8x8 marker
             // sprites (world_markers: the shared world palette, so no palette of its own) on the cells around
             // you, refreshed when you step onto a new cell: doormats, the townsfolk / guide / present spots, solid
             // cells close by, and the corners of the occlusion boxes (world_objects: the base line a person must
             // be below to be drawn in front). Same sort layer as the "!" bubbles (BG priority 1, z -1).
-#ifdef SB_DEV_OVERLAY
-            const bool overlay_on = true;
-#else
             const bool overlay_on = dev::map_overlay_enabled();
-#endif
             constexpr int OVERLAY_MAX = 32;
             constexpr int MARK_SOLID = 0, MARK_DOOR = 1, MARK_NPC = 2, MARK_GUIDE = 3, MARK_PRESENT = 4,
                           MARK_CORNER = 5;
@@ -6677,7 +6783,7 @@ namespace sb
             int look_spot = -1;             // >= 0: the tour is on, at this spot
             int look_wait = 0;
 
-#ifdef SB_LOOKS_TREE
+#ifdef SBT_MAP_LOOKS_TREE
             // (Round the tree instead: the pile of presents with the guides and you, living town, decision 0039.)
             constexpr int look_count = world_tree_look_spot_count;
             const world_cell* const look_spots = world_tree_look_spots;
@@ -6882,6 +6988,7 @@ namespace sb
             {
                 igloo_news_on_arrival();
                 malong_news_on_arrival();
+                skis_news_on_arrival();
             }
 
             int snowball_cooldown = 0;
@@ -7341,7 +7448,7 @@ namespace sb
                         bn::string<40> record = best_record_text(place);
                         // The box has 208 px for the line. The long form can be wider ("Medium Clear 23.5s by
                         // Charly"): then the compact one ("Med Clear 23.5s  Charly", at most ~150 px), and only if
-                        // even that is too wide, without the name. SB_TEST_LONG_RECORDS shows the widest one.
+                        // even that is too wide, without the name. SBT_CORE_LONG_RECORDS shows the widest one.
                         constexpr int best_room = 208;
 
                         if(text_width(best) + text_width(record) > best_room)
@@ -7406,6 +7513,21 @@ namespace sb
 
     void world_map_scene()
     {
+#ifdef SB_DEV
+        // Dev menu > Games > Play now (or -s flappy .. snowball, decision 0068): that game first, before the map
+        // builds itself; the scenario stays pending, so the map then opens on the game's doormat.
+        int dev_game = dev::take_play_game();
+
+        if(dev_game >= 0)
+        {
+            SB_SCENE_BEGIN(devlog::game_scene_name(dev_game));
+            game(dev_game).run();
+            panel_clear();
+            SB_SCENE_END();
+            update();
+        }
+#endif
+
         action next = action::NONE;
         int next_arg = 0;
         world_map_run(next, next_arg);

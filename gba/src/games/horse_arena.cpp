@@ -17,12 +17,12 @@
 // the only course with helpers (the "Small fence: tap A" line and the takeoff pin), as Adam asked after his
 // checkpoint playtest.
 //
-// Test builds: USERFLAGS=-DHORSE_AUTOPILOT=1 (strong), 2 (average) or 3 (weak) ride by themselves: the result line
-// ("Show jumping round: ...") is logged at the end of each round. Add -DHORSE_AUTOPILOT_LOOP and it rides round
+// Test builds: USERFLAGS=-DSBT_HORSE_BOT=1 (strong), 2 (average) or 3 (weak) ride by themselves: the result line
+// ("Show jumping round: ...") is logged at the end of each round. Add -DSBT_HORSE_BOT_LOOP and it rides round
 // after round, Easy, Medium, Hard, Easy ... with no results card (and no records or ornaments), for knock counts.
-// Add -DHORSE_AUTOPILOT_HOLD=<frames> and it holds A that long at every fence (20: "always hold A"), with the same
+// Add -DSBT_HORSE_BOT_HOLD=<frames> and it holds A that long at every fence (20: "always hold A"), with the same
 // takeoff timing as its skill.
-// Add -DHORSE_AUTOPILOT_DASH=<frames> and it holds B (the duck dash, decision 0043) everywhere except from that many
+// Add -DSBT_HORSE_BOT_DASH=<frames> and it holds B (the duck dash, decision 0043) everywhere except from that many
 // frames (give or take its timing) before each takeoff. The round line ends "ground_min <frames>": the shortest time
 // on the ground between a landing and the next takeoff. The dev ROM checks every course against min_gap()
 // ("CHECK FAIL horse course ...").
@@ -148,7 +148,7 @@ namespace sb::horse
         _shown_knocked = -1;
         _shown_hint = -1;
         _hint_label.clear();
-#ifdef HORSE_AUTOPILOT
+#ifdef SBT_HORSE_BOT
         _auto_for = -1;
         _auto_held = -1;
         _auto_duck = 0;
@@ -209,7 +209,7 @@ namespace sb::horse
 
     bool arena::play()
     {
-#ifdef HORSE_AUTOPILOT_LOOP
+#ifdef SBT_HORSE_BOT_LOOP
         // Test builds: round after round (Easy, Medium, Hard, Easy ...), no results card.
         for(int round = 1; ; ++round)
         {
@@ -255,7 +255,7 @@ namespace sb::horse
 
         BN_LOG("Show jumping round: ", LEVEL_NAMES[_level], " knocked ", _knocked, " of ", _fences.size(),
                " frames ", _finish_frames, " ground_min ", _ride.min_ground());
-#ifdef HORSE_AUTOPILOT_LOOP
+#ifdef SBT_HORSE_BOT_LOOP
         BN_LOG("horse loop round ", round);
         reset((_level + 1) % 3);
         }
@@ -296,7 +296,7 @@ namespace sb::horse
     bool arena::step()
     {
         bool pressed = false, held = false, duck = false;
-#ifdef HORSE_AUTOPILOT
+#ifdef SBT_HORSE_BOT
         autopilot(pressed, held, duck);
 #else
         pressed = bn::keypad::a_pressed();
@@ -411,8 +411,8 @@ namespace sb::horse
 
     void arena::autopilot(bool& pressed, bool& held, bool& duck)
     {
-#ifdef HORSE_AUTOPILOT
-        // Test builds only. HORSE_AUTOPILOT = 1 (strong), 2 (average) or 3 (weak): how far off the takeoff
+#ifdef SBT_HORSE_BOT
+        // Test builds only. SBT_HORSE_BOT = 1 (strong), 2 (average) or 3 (weak): how far off the takeoff
         // (in frames) and the hold (in frames) can be, at random for each obstacle. The average one misreads 10 % of
         // them (it does what another kind wants: another hold, or a duck), the weak one 30 %, and it tends to let go
         // too soon. A garland: it ducks from about 8 frames before it's under it to about 8 frames after, give or take
@@ -436,7 +436,7 @@ namespace sb::horse
         }
 
         const obstacle& f = _fences[_next];
-        int skill = HORSE_AUTOPILOT;
+        int skill = SBT_HORSE_BOT;
         int timing = skill <= 1 ? 2 : skill == 2 ? 4 : 6;
 
         if(_auto_for != _next)
@@ -448,13 +448,13 @@ namespace sb::horse
             int plan = sb::rand_range(0, 99) < misread ? sb::rand_range(0, K_COUNT - 1) : f.kind();
             int base = obstacle_info(plan).hold;
             _auto_hold = base <= 0 ? 0 : bn::clamp(base + bias + sb::rand_range(-hold, hold), 2, HOLD_MAX + 4);
-#ifdef HORSE_AUTOPILOT_HOLD
-            _auto_hold = HORSE_AUTOPILOT_HOLD;      // one hold for every obstacle (e.g. 20: "always hold A")
+#ifdef SBT_HORSE_BOT_HOLD
+            _auto_hold = SBT_HORSE_BOT_HOLD;      // one hold for every obstacle (e.g. 20: "always hold A")
 #endif
             _auto_dx = (_ride.pace() * sb::rand_range(-timing, timing)).integer();
             _auto_duck = (_ride.pace() * (8 + sb::rand_range(-timing, timing))).integer();
             _auto_unduck = (_ride.pace() * (8 + sb::rand_range(-timing, timing))).integer();
-#ifdef HORSE_AUTOPILOT_DASH
+#ifdef SBT_HORSE_BOT_DASH
             _auto_dash = sb::rand_range(-timing, timing);
 #endif
         }
@@ -465,7 +465,7 @@ namespace sb::horse
         {
             // A duck: the rider must be down while within 8 px of the middle (horse_jumps.cpp).
             duck = c >= f.x() - 6 - _auto_duck && c <= f.x() + 10 + _auto_unduck;
-#ifdef HORSE_AUTOPILOT_DASH
+#ifdef SBT_HORSE_BOT_DASH
             duck = duck || c < f.x();                   // dashing: down already, all the way to it
 #endif
             return;
@@ -474,10 +474,10 @@ namespace sb::horse
         // Its own takeoff spot for the hold it's going to use.
         int takeoff = f.x() - jump_path(_auto_hold, _ride.pace()).to_apex + _auto_dx;
         bn::fixed d = _ride.distance();
-#ifdef HORSE_AUTOPILOT_DASH
-        // Dashing (decision 0043): holds B (the duck dash) until HORSE_AUTOPILOT_DASH frames before its takeoff,
+#ifdef SBT_HORSE_BOT_DASH
+        // Dashing (decision 0043): holds B (the duck dash) until SBT_HORSE_BOT_DASH frames before its takeoff,
         // give or take its timing, then lets go to slow down and jump.
-        duck = takeoff - d > _ride.speed() * bn::max(1, HORSE_AUTOPILOT_DASH + _auto_dash);
+        duck = takeoff - d > _ride.speed() * bn::max(1, SBT_HORSE_BOT_DASH + _auto_dash);
 #endif
 
         if(d < takeoff && d + _ride.speed() >= takeoff)

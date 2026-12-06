@@ -37,7 +37,7 @@
 #include "horse_howto.h"
 #include "horse_xc.h"
 
-#if defined(HORSE_TEST_DUCK_SHEET) || defined(HORSE_TEST_FENCE_SHEET)
+#if defined(SBT_HORSE_DUCK_SHEET) || defined(SBT_HORSE_FENCE_SHEET)
     #include "bn_log.h"
     #include "sb_characters.h"
     #include "sb_devlog.h"
@@ -46,7 +46,7 @@
     #include "bn_rect_window.h"
     #include "bn_window.h"
 #endif
-#ifdef HORSE_TEST_FENCE_SHEET
+#ifdef SBT_HORSE_FENCE_SHEET
     #include "horse_jumps.h"
 #endif
 
@@ -91,10 +91,10 @@ bool sb::horse_mode_record(int index, const char*& name, bn::string<40>& text)
     return true;
 }
 
-#ifdef HORSE_TEST_DUCK_SHEET
+#ifdef SBT_HORSE_DUCK_SHEET
 namespace
 {
-    // Test builds only (USERFLAGS=-DHORSE_TEST_DUCK_SHEET, with SB_TEST_GAME=5; decision 0060): before the game,
+    // Test builds only (USERFLAGS=-DSBT_HORSE_DUCK_SHEET, with SBT_CORE_GAME=5; decision 0060): before the game,
     // the duck audit. Every character rides past a garland three times: ducking on the normal scene
     // (`SHOT horse_duck_<name>_<n>`), ducking with only the sprites on magenta (`horse_duckm_...`, so any hole in
     // the rider or the horse is plain to see, with the garland hidden: tools/art/horse_duck_audit.py finds them), and
@@ -186,10 +186,10 @@ namespace
 }
 #endif
 
-#ifdef HORSE_TEST_FENCE_SHEET
+#ifdef SBT_HORSE_FENCE_SHEET
 namespace
 {
-    // Test builds only (USERFLAGS=-DHORSE_TEST_FENCE_SHEET, with SB_TEST_GAME=5): the draw order audit (v0.6.1).
+    // Test builds only (USERFLAGS=-DSBT_HORSE_FENCE_SHEET, with SBT_CORE_GAME=5): the draw order audit (v0.6.1).
     // The horse rides past every obstacle kind three ways: cleared (the right jump), knocked by running straight
     // through it (no jump, or not ducking under the garland), and knocked by a jump that's too small (a tap over a
     // tall fence or a high ring; a jump under the garland). A shot every 2 frames while it's near
@@ -269,10 +269,10 @@ namespace
 
 void sb::horse_run()
 {
-#ifdef HORSE_TEST_DUCK_SHEET
+#ifdef SBT_HORSE_DUCK_SHEET
     duck_sheet();
 #endif
-#ifdef HORSE_TEST_FENCE_SHEET
+#ifdef SBT_HORSE_FENCE_SHEET
     fence_sheet();
 #endif
 

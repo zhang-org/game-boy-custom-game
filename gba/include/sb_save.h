@@ -71,10 +71,15 @@ namespace sb
         constexpr int SANTA_HAT = 37;           // 37    the Santa hat Cherry knits for the player, per character:
         //                                               character c given (bit 2c), worn (bit 2c+1). A bit field: use
         //                                               sb::progress (santa_hat_given() ...), decision 0058
-        constexpr int FIRST_FREE = 39;          // 39    free (37 Santa hat, 38 HORSE_ENDLESS): claim it in a new decision file
+        constexpr int SKIS = 39;                // 39    the skis Cherry gives you after the Sled Dash Gold: unlocked (bit 0,
+        //                                               Endless shows), Cherry's walk-up done (bit 1). A bit field: use
+        //                                               sb::progress (skis_unlocked() ...), decision 0065
+        constexpr int FIRST_FREE = 40;          // 40    none left: every slot 0-39 is used or retired. A new one needs
+        //                                               a bigger extra_record_count, which is a new save version
+        //                                               (every old save starts fresh): decide that in a decision file
     }
 
-    static_assert(record_slot::FIRST_FREE < extra_record_count);
+    static_assert(record_slot::FIRST_FREE <= extra_record_count);
     int extra_score(int slot);
     const char* extra_name(int slot);
     bool submit_extra(int slot, int score, int character);
@@ -131,17 +136,14 @@ namespace sb
     // save write it clears these extra record slots: PROGRESS_EARNED and PROGRESS_STATE (every ornament earned and
     // handed over, the intro and ending flags, presents 1-5 and the snowman outfits), HOWTO_FLAGS (each game's
     // first-time controls pages show again), FISHING_KING (King of the Pond bait, catches, trophy), PRESENTS_MORE
-    // (presents 6-10), PINGPONG_MALONG (Ma Long announced / beaten / wins, the golden paddle), AIDEN_SNOWMAN, and
-    // story_extra_slot (slot 37, the Santa hat: decision 0058's SANTA_HAT, the whole slot whatever its bits mean).
+    // (presents 6-10), PINGPONG_MALONG (Ma Long announced / beaten / wins, the golden paddle), AIDEN_SNOWMAN,
+    // SANTA_HAT (every character's Santa hat: decision 0058) and SKIS (the skis and Cherry's walk-up: decision 0065).
     // It keeps the best scores, every record slot, the win tallies, the play counters, music on/off, the last
     // character and the Sled Dash ghost area. Earned tiers are only ever set by report_result() (never worked out
     // from the kept records), so after a reset every ornament has to be won again by playing.
     // The caller forgets the map's own memory and goes back to the title (world_map.cpp run_exit_action()).
+    // Story slots claimed later must be added to its list (sb_save.cpp) and to the self-test's "reset:" checks.
     void save_reset_story();
-
-    // A story slot claimed after slot 36 (the Santa hat, record_slot::SANTA_HAT in decision 0058) that
-    // save_reset_story() clears too. Story slots claimed later must be added to save_reset_story().
-    constexpr int story_extra_slot = 37;
 
     // The best record of a game as text for the map, intro and high score screens, e.g. "1234 by Adam"
     // (Ping Pong: "Hard 12 wins by Adam"). Empty if nobody has a record yet. `compact` drops the "by" and

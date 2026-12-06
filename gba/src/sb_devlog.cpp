@@ -317,6 +317,7 @@ namespace sb::devlog
         int g_bad_state = -1;
         int g_bad_king = -1;
         int g_bad_malong = -1;
+        int g_bad_skis = -1;
 
         bool same_text(const char* a, const char* b)
         {
@@ -756,18 +757,29 @@ namespace sb::devlog
             text.append(bn::to_string<12>(malong_bits));
         }
 
+        // The skis (decision 0065, slot 39): bit 0 unlocked, bit 1 Cherry's walk-up; nothing above.
+        int skis_bits = extra_score(record_slot::SKIS);
+
+        if(skis_bits < 0 || (skis_bits >> 2) != 0)
+        {
+            text.append(" skis_record ");
+            text.append(bn::to_string<12>(skis_bits));
+        }
+
         if(text.empty())
         {
             g_bad_earned = -1;
             g_bad_state = -1;
             g_bad_king = -1;
             g_bad_malong = -1;
+            g_bad_skis = -1;
             return true;
         }
 
         if(earned_bits != g_bad_earned || state_bits != g_bad_state || king_bits != g_bad_king ||
-           malong_bits != g_bad_malong)
+           malong_bits != g_bad_malong || skis_bits != g_bad_skis)
         {
+            g_bad_skis = skis_bits;
             g_bad_malong = malong_bits;
             g_bad_king = king_bits;
             g_bad_earned = earned_bits;

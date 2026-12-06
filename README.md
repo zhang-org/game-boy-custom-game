@@ -43,7 +43,7 @@ The first build compiles Butano and takes a minute or two; after that it takes a
 
 ## How the game works
 - **The big tree needs decorating.** On a new save, Adam and Charly walk over and explain. After that they stand on either side of the tree. A "!" over them means they have something new to say.
-- **One ornament per game, upgraded Bronze → Silver → Gold.** In games with levels, beating Easy gives Bronze, Medium gives Silver and Hard gives Gold. Medium opens after Bronze, Hard after Silver. Jingle Flap, Ice Fishing and Star Climb go by score (Jingle Flap: 25 / 50 / 100; Ice Fishing: 200 / 400 / 600 points in 3 casts; Star Climb: 120 / 400 / 750 m). Show Jumping counts the knocks (a fence pole down, a missed ring or a garland not ducked under): Easy 2 or fewer, Medium 1 or fewer, none on Hard. Sled Dash: reach the finish line with a heart left (its levels have no score; only Endless keeps one). Endless and Team modes are for high scores only. Each game's level menu and how-to page show the next goal.
+- **One ornament per game, upgraded Bronze → Silver → Gold.** In games with levels, beating Easy gives Bronze, Medium gives Silver and Hard gives Gold. Medium opens after Bronze, Hard after Silver. Jingle Flap, Ice Fishing and Star Climb go by score (Jingle Flap: 25 / 50 / 100; Ice Fishing: 200 / 400 / 600 points in 3 casts; Star Climb: 120 / 400 / 750 m). Show Jumping counts the knocks (a fence pole down, a missed ring or a garland not ducked under): Easy 2 or fewer, Medium 1 or fewer, none on Hard. Sled Dash: reach the finish line with a heart left, through the red and blue gates (a missed gate costs a heart) and round the trees, rocks and snowmen (its levels have no score). Sled Dash's Endless (with golden gates and points) is hidden until Cherry walks up on the map after your Sled Dash Gold and gives you a pair of skis; from then on Endless is skied, with Cherry leading you off at the start, skiing beside you now and then (jump together for a bonus) and helping you up at a wipeout ([decisions 0065](docs/decisions/0065-skiing-gateless-levels-hidden-endless.md) and [0067](docs/decisions/0067-skiing-round-2.md)). Endless and Team modes are for high scores only. Each game's level menu and how-to page show the next goal.
 - **Adam and Charly hand over each new ornament** when you come back from a game, and it appears on the map tree. **Start > Ornaments** (or A at the tree) shows every game's ornament and its exact next goal.
 - **Gold on all 7** → the star goes on the tree, a group photo and the end credits. You can keep playing afterwards.
 - **Extras:** the frozen pond is slippery (you slide until something stops you), and 10 presents (one for each of the family, each its own wrapping and size) are hidden around town. Each one you find says who it's for and goes under the big tree; find them all and the star turns gold.
@@ -70,14 +70,14 @@ The first build compiles Butano and takes a minute or two; after that it takes a
 `gba/tools/harness/` has a headless mGBA test runner that presses buttons from a script and saves screenshots. See the comments in `harness.c` and `build_harness.sh`. `route.py` prints the button presses to walk to any doormat or cell on the town map. Test switches (jump straight into a game, pre-fill ornaments, play the ending, autopilots, resource logging) are listed in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md) §10.
 
 ## Testing with the dev ROM
-`./build.sh dev -r` (Windows: `.\build.ps1 -Dev -Run`) builds and opens `gba/snowberry_dev.gba`. It's the same game plus a **dev menu** (L+R+Start on the title, or Start > Dev on the map):
-- set any progress, or apply a preset;
-- jump to a scenario (a handover at any door, the last Gold, the ice puzzle, after the ending...);
-- save snapshots;
-- a test checklist;
-- prototype **variants** to compare (for example Jingle Flap gravity A/B/C: play both and tell Claude which one to keep).
+`./build.sh dev -r` (Windows: `.\build.ps1 -Dev -Run`) builds and opens `gba/snowberry_dev.gba`. It's the same game plus a **dev menu** (L+R+Start on the title, or Start > Dev on the map), one page per area:
+- **Story**: a new game, a handover at any door, the last Gold and the ending, after the ending, play as Adam or Charly;
+- **Games**: play any game straight away, or start one of its scenarios (Ma Long, Cherry's skis, the King of the Pond...);
+- **Map spots**: the ice puzzle, the last present, the igloo, the family doors...;
+- **Saves**: set any progress, apply a preset, save snapshots, the test checklist;
+- **Tools**: the auto tour, debug switches, prototype **variants** to compare (for example Jingle Flap gravity A/B/C: play both and tell Claude which one to keep).
 
-It has its own save file, so your real save is safe. `./build.sh dev -s <scenario>` (Windows: `.\build.ps1 -Dev -Scenario <name>`) boots straight into a scenario, played as Billy unless you add `-p <name>` (`-Player <name>`). Extra test flags for one build: `./build.sh dev -u "-DSB_TEST_PRESENTS=3"` (`-UserFlags "..."`). Details: [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md) §11. The gift ROM (`snowberry.gba`) contains none of the dev code.
+It has its own save file, so your real save is safe. `./build.sh dev -s <scenario>` (Windows: `.\build.ps1 -Dev -Scenario <name>`) boots straight into a scenario (each menu row shows its name, e.g. `sled` plays Sled Dash at once), played as Billy unless you add `-p <name>` (`-Player <name>`). Extra test flags for one build: `./build.sh dev -u "-DSBT_MAP_PRESENTS=3"` (`-UserFlags "..."`); every switch is listed in `gba/include/sb_test_flags.h`. Details: [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md) §11. The gift ROM (`snowberry.gba`) contains none of the dev code.
 
 **Keeping both ROMs in step:** both come from the same code, but each build only remakes its own ROM. `./build.sh all` (Windows: `.\build.ps1 -All`) builds the gift ROM and the dev ROM together; use it before asking for a playtest or merging. GitHub also builds both on every PR that touches `gba/` (the **GBA build** check) and attaches the two ROMs to the run, so a PR can be played without building it.
 

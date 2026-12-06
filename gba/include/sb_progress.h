@@ -90,6 +90,15 @@ namespace sb::progress
     void give_santa_hat(int character);                 // saved: given and on
     void set_santa_hat_on(int character, bool on);      // saved (does nothing before it's given)
 
+    // The skis (decision 0065): after the Sled Dash Gold (Hard cleared) Cherry walks up to the player on the map once,
+    // says sledding is too easy for them and gives them a pair of skis (playing as Cherry: she gets her own out). The
+    // skis unlock Sled Dash's Endless, which is hidden until then (not in its mode menu, not on the High scores
+    // screen). Saved in record slot SKIS (39): bit 0 unlocked, bit 1 Cherry's walk-up done. Reset story clears it.
+    bool skis_unlocked();
+    void unlock_skis();                     // saved (once)
+    bool skis_visit_done();                 // Cherry has been to see the player about the skis
+    void set_skis_visit_done();             // saved (once)
+
     // Ma Long, Ping Pong's secret opponent (decision 0040), just for fun like the King of the Pond: no effect on
     // ornaments, goals, levels or the ending. Saved in record slot PINGPONG_MALONG (35); Reset story clears it.
     constexpr int MALONG_WINS_MAX = 255;    // the win count stops here
@@ -118,7 +127,7 @@ namespace sb::progress
     int king_trophy_catcher();              // -1 while not hung
     void hang_king_trophy(int catcher);     // saved (once; needs king_caught_count() > 0)
 
-    // Test builds only (main.cpp, SB_TEST_ORNAMENTS / SB_TEST_AWARDED): set the tiers exactly (also lower
+    // Test builds only (main.cpp, SBT_CORE_EARNED / SBT_CORE_AWARDED): set the tiers exactly (also lower
     // ones). Awarded is kept at or below earned.
     void debug_set_earned(int game, int tier);
     void debug_set_awarded(int game, int tier);
@@ -134,7 +143,7 @@ namespace sb::progress
 {
     // ---- Dev ROM only (sb_dev.cpp: progress page, presets, scenarios). Each one saves. ----
     // Clears every ornament tier, story flag, present and snowman outfit, the King bait and count, Ma Long,
-    // Aiden's snowman and the Santa hat (slots 21, 22, 33, 34, 35, 36 and 37 to 0).
+    // Aiden's snowman, the Santa hat and the skis (slots 21, 22, 33, 34, 35, 36, 37 and 39 to 0).
     void dev_clear();
     void dev_set_intro_seen(bool seen);
     void dev_set_ending_seen(bool seen);
@@ -144,6 +153,8 @@ namespace sb::progress
     void dev_set_malong_beaten(bool beaten);
     void dev_set_malong_wins(int wins);
     void dev_set_malong_announced(bool announced);
+    // The skis (slot 39): unlocked and Cherry's walk-up done, both on or both off.
+    void dev_set_skis(bool unlocked);
     // King of the Pond (slot 33): bait on/off, and the times caught set exactly (0..KING_CAUGHT_MAX).
     void dev_set_king_bait(bool has_bait);
     void dev_set_king_caught(int count);    // (0 also takes the trophy down)

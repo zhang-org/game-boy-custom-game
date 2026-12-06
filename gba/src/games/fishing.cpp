@@ -47,21 +47,21 @@
 // How to play: picture pages (sb_controls.h) acted out in the pond itself (fishing_controls, at the bottom).
 //
 // Test builds (USERFLAGS):
-//   -DFISHING_AUTOPILOT=<1..3>   plays by itself (1 weak, 2 average, 3 strong), run after run without the results
+//   -DSBT_FISH_BOT=<1..3>   plays by itself (1 weak, 2 average, 3 strong), run after run without the results
 //                                screen, and logs "fishing: run N end ..." per run.
-//   -DFISHING_METER_SWEEP=<j>    the meter test: the bot casts again and again (each cast ends at once) and logs
+//   -DSBT_FISH_METER_SWEEP=<j>    the meter test: the bot casts again and again (each cast ends at once) and logs
 //                                how many casts were perfect. j = 0: presses at a random moment of the swing;
 //                                j > 0: aims at the middle of the gold zone, off by up to j frames either way.
-//   -DFISHING_TEST_PERFECT       every cast is perfect (add -DSB_TEST_KING_BAIT for the King's hints and scene).
-//   -DFISHING_TEST_KING_SCENE    gives the King bait (golden), and the first cast goes straight to the cutscene.
-//   -DFISHING_TEST_KING_SCENE_NO_BAIT   the first cast goes straight to the cutscene, without giving the bait (the
+//   -DSBT_FISH_PERFECT       every cast is perfect (add -DSBT_FISH_KING_BAIT for the King's hints and scene).
+//   -DSBT_FISH_KING_SCENE    gives the King bait (golden), and the first cast goes straight to the cutscene.
+//   -DSBT_FISH_KING_SCENE_NO_BAIT   the first cast goes straight to the cutscene, without giving the bait (the
 //                                plain bait shows; the save keeps whatever bait it had).
-//   -DFISHING_TEST_PLAYER=<id>   plays as that character (sb::chr ids: 2 = Billy, whose stand-in helps the King).
-//   -DFISHING_TEST_SHARK         the Ice Shark's shadow comes soon after the first fish is hooked, then every 4 s.
-//   -DFISHING_TEST_SEABED        the camera stays at the bottom while the meter swings, and both scuba divers start on
+//   -DSBT_FISH_PLAYER=<id>   plays as that character (sb::chr ids: 2 = Billy, whose stand-in helps the King).
+//   -DSBT_FISH_SHARK         the Ice Shark's shadow comes soon after the first fish is hooked, then every 4 s.
+//   -DSBT_FISH_SEABED        the camera stays at the bottom while the meter swings, and both scuba divers start on
 //                                the screen (the seabed and the divers, v0.6.1).
-//   -DFISHING_NO_SHARK           no Ice Shark (for comparing bot scores with and without it).
-//   -DFISHING_TEST_STRIP=<n>     every cast starts reeling with n fish on the line, every kind in turn (the catch
+//   -DSBT_FISH_NO_SHARK           no Ice Shark (for comparing bot scores with and without it).
+//   -DSBT_FISH_STRIP=<n>     every cast starts reeling with n fish on the line, every kind in turn (the catch
 //                                strip, decision 0042).
 // Dev ROM keys while the meter swings: L+A a perfect cast, R+A the King's cutscene (with the bait as it is), L+B the
 // King bait on/off.
@@ -148,12 +148,12 @@
 #include "sb_text.h"
 #include "sb_ui.h"
 
-#if defined(FISHING_AUTOPILOT) && (FISHING_AUTOPILOT < 1 || FISHING_AUTOPILOT > 3)
-    #error "FISHING_AUTOPILOT must be 1 (weak), 2 (average) or 3 (strong)"
+#if defined(SBT_FISH_BOT) && (SBT_FISH_BOT < 1 || SBT_FISH_BOT > 3)
+    #error "SBT_FISH_BOT must be 1 (weak), 2 (average) or 3 (strong)"
 #endif
 
-#if defined(FISHING_METER_SWEEP) && ! defined(FISHING_AUTOPILOT)
-    #define FISHING_AUTOPILOT 2     // the sweep is a bot too (it only ever casts)
+#if defined(SBT_FISH_METER_SWEEP) && ! defined(SBT_FISH_BOT)
+    #define SBT_FISH_BOT 2     // the sweep is a bot too (it only ever casts)
 #endif
 
 namespace
@@ -553,7 +553,7 @@ namespace
         bool l_held = false, r_held = false;                            // (dev keys)
     };
 
-#ifdef FISHING_AUTOPILOT
+#ifdef SBT_FISH_BOT
     struct bot_skill
     {
         int meter_jitter;       // frames off the gold zone's middle, either way (-1: a random moment)
@@ -571,11 +571,11 @@ namespace
     constexpr int BOT_PATIENCE = 240;       // frames it waits for one fish before it reels on
     constexpr int BOT_PAUSE_REACH = 80;     // px to the side it will stop reeling and steer for a good fish
 
-    #ifdef FISHING_METER_SWEEP
-        constexpr int SWEEP_JITTER = FISHING_METER_SWEEP == 0 ? -1 : FISHING_METER_SWEEP;
+    #ifdef SBT_FISH_METER_SWEEP
+        constexpr int SWEEP_JITTER = SBT_FISH_METER_SWEEP == 0 ? -1 : SBT_FISH_METER_SWEEP;
     #endif
 
-    constexpr const bot_skill& BOT = BOT_SKILLS[FISHING_AUTOPILOT - 1];
+    constexpr const bot_skill& BOT = BOT_SKILLS[SBT_FISH_BOT - 1];
 #endif
 
     // =========================================================================== the game
@@ -665,7 +665,7 @@ namespace
             for(int i = 0; i < DIVER_COUNT; ++i)
             {
                 _divers.push_back(diver());
-#ifdef FISHING_TEST_SEABED
+#ifdef SBT_FISH_SEABED
                 _divers[i].wait = 1;
 #else
                 _divers[i].wait = 1 + i * 240;      // (the second one comes in a bit later)
@@ -693,7 +693,7 @@ namespace
             _king_landed = false;
             _run_frames = 0;
             _cast_points = 0;
-#ifdef FISHING_AUTOPILOT
+#ifdef SBT_FISH_BOT
             _cpu_peak = 0;
 #endif
 #ifdef SB_DEV
@@ -736,11 +736,11 @@ namespace
                 _bubbles[i].set_visible(false);
             }
 
-#ifdef FISHING_TEST_KING_SCENE
+#ifdef SBT_FISH_KING_SCENE
             sb::progress::give_king_bait();
             _test_king_scene = true;
 #endif
-#ifdef FISHING_TEST_KING_SCENE_NO_BAIT
+#ifdef SBT_FISH_KING_SCENE_NO_BAIT
             _test_king_scene = true;
 #endif
             _golden = sb::progress::has_king_bait();
@@ -762,7 +762,7 @@ namespace
         bool frame()
         {
             restore_after_pages();
-#ifdef FISHING_AUTOPILOT
+#ifdef SBT_FISH_BOT
             if(_run_frames > 2)
             {
                 _cpu_peak = bn::max(_cpu_peak, bn::core::last_cpu_usage());
@@ -880,7 +880,7 @@ namespace
             BN_LOG("fishing: run ", _run, " end score ", _score, " fish ", _catches, " perfect ", _perfects_run,
                    " knocked ", _knocked, " king ", _king_landed ? 1 : 0, " frames ", _run_frames, " sharks ", _sharks,
                    " bites ", _shark_bites, " eaten ", _shark_eaten);
-#ifdef FISHING_AUTOPILOT
+#ifdef SBT_FISH_BOT
             BN_LOG("fishing: run ", _run, " cpu peak ", _cpu_peak);
 #endif
 #ifdef SB_DEV
@@ -988,7 +988,7 @@ namespace
         bn::fixed _rays_alpha;
         int _helper_x = 0;
         int _helper_character = -1;
-#if defined(FISHING_TEST_KING_SCENE) || defined(FISHING_TEST_KING_SCENE_NO_BAIT)
+#if defined(SBT_FISH_KING_SCENE) || defined(SBT_FISH_KING_SCENE_NO_BAIT)
         bool _test_king_scene = false;
 #endif
         bool _dev_king = false;     // dev ROM: R+A asked for the cutscene on this cast
@@ -1047,11 +1047,11 @@ namespace
         sb::label _p_text;
         const char* _p_text_shown = nullptr;
 
-#ifdef FISHING_AUTOPILOT
+#ifdef SBT_FISH_BOT
         int _bot_press_at = 0;          // READY: the frame it presses A
         int _bot_lapse = 0;
         int _bot_wait = 0;              // frames it has been waiting for one fish
-#ifdef FISHING_METER_SWEEP
+#ifdef SBT_FISH_METER_SWEEP
         int _sweep_casts = 0;
         int _sweep_perfect = 0;
 #endif
@@ -1244,7 +1244,7 @@ namespace
         // ------------------------------------------------------------------ input
         controls read_controls()
         {
-#ifdef FISHING_AUTOPILOT
+#ifdef SBT_FISH_BOT
             return bot_controls();
 #else
             controls c;
@@ -1292,13 +1292,13 @@ namespace
             _phase_t = 0;
             BN_LOG("fishing: phase ", phase_name(p), " py ", hook_py(), " f=", sb::frame_count());
 
-#ifdef FISHING_TEST_STRIP
+#ifdef SBT_FISH_STRIP
             // The catch strip test (decision 0042): every cast starts reeling with this many fish already on.
             if(p == phase::RISE)
             {
                 constexpr int kinds[] = { SMELT, MINNOW, PERCH, TROUT, CHAR, SALMON, CARP, AURORA, ANGLER };
 
-                for(int i = 0; i < FISHING_TEST_STRIP && ! _chain.full(); ++i)
+                for(int i = 0; i < SBT_FISH_STRIP && ! _chain.full(); ++i)
                 {
                     int kind = kinds[i % 9];
                     _chain.push_back(kind);
@@ -1322,7 +1322,7 @@ namespace
                 _chain.clear();
                 fill_cast_water();
                 plan_shark();
-#ifdef FISHING_AUTOPILOT
+#ifdef SBT_FISH_BOT
                 bot_plan_cast();
 #endif
             }
@@ -1420,7 +1420,7 @@ namespace
         {
             _power = _meter_pos.round_integer();
             bool forced = false;
-#ifdef FISHING_TEST_PERFECT
+#ifdef SBT_FISH_PERFECT
             forced = true;
 #endif
 #ifdef SB_DEV
@@ -1430,7 +1430,7 @@ namespace
                 _dev_king = _in.r_held;
             }
 #endif
-#if defined(FISHING_TEST_KING_SCENE) || defined(FISHING_TEST_KING_SCENE_NO_BAIT)
+#if defined(SBT_FISH_KING_SCENE) || defined(SBT_FISH_KING_SCENE_NO_BAIT)
             if(_test_king_scene)
             {
                 forced = true;
@@ -1456,7 +1456,7 @@ namespace
 
             if(_dev_king)
             {
-                // (the bait stays as it is: L+B, or FISHING_TEST_KING_SCENE, gives it)
+                // (the bait stays as it is: L+B, or SBT_FISH_KING_SCENE, gives it)
                 _perfects = bn::max(_perfects, 3);
                 SB_EV("fishing dev king scene bait ", _golden ? 1 : 0);
             }
@@ -1482,13 +1482,13 @@ namespace
                 SB_SHOT("fishing_cast_perfect");
             }
 
-#ifdef FISHING_METER_SWEEP
+#ifdef SBT_FISH_METER_SWEEP
             ++_sweep_casts;
             _sweep_perfect += _perfect;
 
             if(_sweep_casts % 100 == 0)
             {
-                BN_LOG("fishing: sweep jitter ", FISHING_METER_SWEEP, " casts ", _sweep_casts, " perfect ",
+                BN_LOG("fishing: sweep jitter ", SBT_FISH_METER_SWEEP, " casts ", _sweep_casts, " perfect ",
                        _sweep_perfect);
             }
 
@@ -1778,11 +1778,11 @@ namespace
         // 10-15 s from one shadow to the next (`spent`: the frames its last visit took, shadow to gone).
         int next_shark_wait(bool first, int spent) const
         {
-#if defined(FISHING_NO_SHARK)
+#if defined(SBT_FISH_NO_SHARK)
             (void) first;
             (void) spent;
             return -1;
-#elif defined(FISHING_TEST_SHARK)
+#elif defined(SBT_FISH_SHARK)
             (void) spent;
             return first ? 30 : 240;
 #else
@@ -3116,7 +3116,7 @@ namespace
                 }
             }
 
-#ifdef FISHING_TEST_SEABED
+#ifdef SBT_FISH_SEABED
             d.x = index == 0 ? -40 : 50;    // (test: both on the screen straight away)
             d.py = index == 0 ? 690 : 726;
 #endif
@@ -3355,7 +3355,7 @@ namespace
                 break;
 
             default:
-#ifdef FISHING_TEST_SEABED
+#ifdef SBT_FISH_SEABED
                 target = CAM_MAX;       // (test: the meter swings with the camera at the bottom)
 #endif
                 break;
@@ -3930,13 +3930,13 @@ namespace
             s.set_visible(true);
         }
 
-#ifdef FISHING_AUTOPILOT
+#ifdef SBT_FISH_BOT
         // ------------------------------------------------------------------ the autopilot
         void bot_plan_cast()
         {
             // The marker starts at 0 going up: it reaches value v after v / METER_SPEED frames.
             int sweep = (bn::fixed(100) / METER_SPEED).integer();
-#ifdef FISHING_METER_SWEEP
+#ifdef SBT_FISH_METER_SWEEP
             int jitter = SWEEP_JITTER;
 #else
             int jitter = BOT.meter_jitter;
@@ -4687,8 +4687,8 @@ bn::string<40> sb::fishing_best_text(bool compact)
 
 void sb::fishing_run()
 {
-#ifdef FISHING_TEST_PLAYER
-    set_player_character(FISHING_TEST_PLAYER);      // test builds: play as this character id (2 = Billy)
+#ifdef SBT_FISH_PLAYER
+    set_player_character(SBT_FISH_PLAYER);      // test builds: play as this character id (2 = Billy)
 #endif
 
     {
@@ -4758,7 +4758,7 @@ void sb::fishing_run()
                       " king ", game.king_landed() ? 1 : 0, " frames ", game.run_frames());
                 game.set_hud_visible(false);
 
-#ifdef FISHING_AUTOPILOT
+#ifdef SBT_FISH_BOT
                 continue;       // the autopilot plays run after run
 #else
                 if(! show_results(game))
