@@ -3578,7 +3578,7 @@ namespace sb
                         if(tx >= 0 && ! (tx == cat.x && ty == cat.y) && (dodges || cat_rest[i] == 0))
                         {
                             cell_path path;
-                            auto walkable = [&](int x, int y) { 
+                            auto walkable = [&](int x, int y) {
                                 return hurry ? cat_fits(x, y, i, true) && (dodges || ! mover_coming(x, y)) : cat_can_walk(x, y, i);
                             };
 
