@@ -281,6 +281,8 @@ namespace
     //   * Your smash of his lob: he's stranded, MALONG_LOB_PUNISH % of the time it's a winner (a PERFECT one
     //     MALONG_LOB_PUNISH_PERFECT %); otherwise he scrambles another lob back.
     //   * Now and then an unforced error (MALONG_ERROR_PERCENT): fast, not perfect.
+    //   * Your plain return (you didn't charge): MALONG_KILL_PERCENT of them he kills (see below). Just walking to
+    //     the ball never beats him: you have to charge.
     // Tuned with the PINGPONG_AUTOPILOT bots (decision 0040 has the numbers).
     constexpr cpu_level MALONG_LEVEL =
         //  name      speed react attack weak range miss tell normal attack serve spin% | charge front back  bar   perf str ok | float strong | ret close | perfect serve: back lob attack | dash
@@ -298,6 +300,14 @@ namespace
     constexpr int MALONG_LOB_PUNISH = 60;       // your smash of his lob wins the point this often ...
     constexpr int MALONG_LOB_PUNISH_PERFECT = 85;   // ... a PERFECT one this often
     constexpr int MALONG_PERFECT_SERVE_LOB = 25;    // a PERFECT serve of yours: he has to lob it this often
+    // A plain return of yours (the automatic swing: you didn't charge) is an easy ball for him, and half the time he
+    // KILLS it: a short, sharp-angled smash to the far edge away from you, with sidespin that kicks it further out off
+    // the bounce. Without it, a player who only walks to the ball and never presses a button beat him (decision 0040).
+    constexpr int MALONG_KILL_PERCENT = 50;
+    constexpr int MALONG_KILL_FRAMES = 18;      // flight time (his normal smash: attack_frames, 20) ...
+    constexpr int MALONG_KILL_AIM = 40;         // ... this far out (the table's edge is at 44) ...
+    constexpr int MALONG_KILL_DEPTH = 16;       // ... landing this far from the net (short, so it angles away) ...
+    constexpr bn::fixed MALONG_KILL_SPIN = 0.04;// ... with this much sidespin, outwards
     constexpr const char* MALONG_NAME = "Ma Long";
 
     // ---- Training with the ball robot (same Easy / Medium / Hard choice as a match)
@@ -2027,6 +2037,12 @@ namespace
             {
             case PLAN_ATTACK:
                 kind = SHOT_CPU_ATTACK;
+                if(malong && malong_kill)
+                {
+                    plan_shot(ball, tx, MALONG_KILL_DEPTH, MALONG_KILL_FRAMES - speedup);
+                    break;
+                }
+
                 plan_shot(ball, tx, malong ? sb::rand_range(MALONG_SMASH_DEPTH_MIN, MALONG_SMASH_DEPTH_MAX) :
                                              sb::rand_range(22, 32), level->attack_frames - speedup);
                 break;
@@ -2372,7 +2388,13 @@ namespace
             switch(plan)
             {
             case PLAN_ATTACK:
-                cpu_shot_x = malong ? cpu_aim_x(true, MALONG_AIM_MIN, MALONG_AIM_MAX) : cpu_aim_x(true, 16, 34);
+                cpu_shot_x = malong_kill ? cpu_aim_x(true, MALONG_KILL_AIM, MALONG_KILL_AIM) :
+                             malong ? cpu_aim_x(true, MALONG_AIM_MIN, MALONG_AIM_MAX) : cpu_aim_x(true, 16, 34);
+
+                if(malong_kill)
+                {
+                    malong_spin = cpu_shot_x > 0 ? MALONG_KILL_SPIN : -MALONG_KILL_SPIN;    // kicks it further out
+                }
                 break;
             case PLAN_NORMAL:
                 cpu_shot_x = cpu_aim_x(sb::rand_range(0, 1) == 0, 6, 30);
@@ -2416,10 +2438,12 @@ namespace
         // Ma Long's choice for the ball you just hit (see MALONG_LEVEL): smash, fast drive, lob or miss. Also sets
         // the spin of his next shot (malong_spin) and whether he dives (cpu_boost) or reacts at once.
         bn::fixed malong_spin = 0;
+        bool malong_kill = false;   // this smash is a kill of your plain return (see MALONG_KILL_PERCENT)
 
         cpu_plan malong_plan(shot_kind kind, int difficulty, bool smash, bool reachable)
         {
             malong_spin = 0;
+            malong_kill = false;
             cpu_reaction = level->reaction;
             cpu_boost = smash ? dash_now(level->smash_dash) : bn::fixed(1);
 
@@ -2473,6 +2497,13 @@ namespace
             if(sb::rand_range(0, 99) < MALONG_ERROR_PERCENT)
             {
                 return PLAN_ERROR;
+            }
+
+            // Your plain return (no charge): an easy ball, and he punishes it.
+            if(kind == SHOT_PLAIN && sb::rand_range(0, 99) < MALONG_KILL_PERCENT)
+            {
+                malong_kill = true;
+                return PLAN_ATTACK;
             }
 
             if(sb::rand_range(0, 99) < MALONG_SPIN_PERCENT)
