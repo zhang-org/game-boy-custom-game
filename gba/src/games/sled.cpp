@@ -2,16 +2,19 @@
 //
 // Two modes (the mode picker, sb::mode_menu; docs/decisions/0016-mode-menu-one-list.md):
 // - Downhill (the main mode, ornaments): pick a level (Easy, Medium or Hard) and ride to the finish line at the
-//   bottom of the hill with HEARTS hearts. A crash costs a heart and most of your speed, and so does riding past a
-//   gate instead of through it (just the heart: "Missed!", decision 0034); losing the last one is a wipeout.
+//   bottom of the hill with HEARTS hearts. A crash costs a heart and most of your speed; losing the last one is a
+//   wipeout. There are no gates in a level (decision 0065: you only dodge; LEVEL_GATES), and to make up for it the
+//   obstacles stand a little closer to the safe line (LEVEL_SQUEEZE) and there are a few more (LEVEL_EXTRA_OBSTACLES).
 //   Reaching the finish clears the level: Bronze = Easy, Silver = Medium, Gold = Hard. No timer, no ghost.
 //   Every ride is a new random hill, laid out from the level's row in LEVELS (length, speed, difficulty tiers),
 //   so it's never the same ride twice; the safe line (see "The hill") keeps it passable. A level has no points
-//   and no score (stage 4, docs/decisions/0030-sled-level-scoring-removed.md): gates, the golden gate's sparkle
-//   and the tricks are there for fun, and the results box shows how far you got, not a score.
-// - Endless (high score only): the same random hill with no end. It speeds up (ENDLESS_PACES) and gets tighter
-//   (a tier every ENDLESS_TIER_EVERY pixels), HEARTS hearts (only crashes cost one: a missed gate just scores
-//   nothing). Quitting from the pause menu keeps the score.
+//   and no score (stage 4, docs/decisions/0030-sled-level-scoring-removed.md): the tricks are there for fun, and
+//   the results box shows how far you got, not a score.
+// - Endless (high score only): the same random hill with no end, WITH gates. It speeds up (ENDLESS_PACES) and gets
+//   tighter (a tier every ENDLESS_TIER_EVERY pixels), HEARTS hearts (only crashes cost one: a missed gate just
+//   scores nothing). Quitting from the pause menu keeps the score. Hidden until the skis are unlocked
+//   (sb::progress::skis_unlocked(), decision 0065): not in the mode menu, no Endless how-to page
+//   (controls_pages_now()), no record on the map or the High scores screen (sled_best_text(), sled_mode_record()).
 // Family on the sides (decision 0034): now and then the bank trees open up on one side and someone in the family
 //   (every other time a brother or sister) walks in and waves, or sleds alongside for a bit. Just for show.
 // The family (decision 0034): at the top, the player's brother or sister pushes the sled off during the countdown
@@ -43,7 +46,7 @@
 //                              with no menus, logging "EV sled bot ..." per run, then "EV sled bot done"
 //   SLED_TEST_FINISH=0|1|2     starts that level a few seconds before its finish line (banner, celebration, the
 //                              results and the ornament), "SHOT sled_finish" as you cross it
-//   SLED_TEST_FINISH_LOSE=<digits>  with SLED_TEST_FINISH: a crash (1) or a missed gate (2) per digit on the
+//   SLED_TEST_FINISH_LOSE=<digits>  with SLED_TEST_FINISH: a crash (1) or a missed test gate (2) per digit on the
 //                              run-in, to check the hearts at the finish (test_finish_lose_setup())
 //   SLED_TEST_TRICK=0..3 | 9   starts Easy with a ramp straight ahead after every section: that trick (spin, flip,
 //                              hands, roll) on every jump, or 9 = each in turn; "SHOT sled_trick_<name>" mid-air
@@ -54,7 +57,9 @@
 //   SLED_TEST_OBSTACLES        starts Easy with every obstacle look in rows across the hill ("SHOT sled_obstacles")
 //   SLED_TEST_MISS=0..3        starts that level (3 = Endless) with three gates far off the sled's straight way down:
 //                              a level loses a heart at each ("SHOT sled_missed"), the third is the wipeout; Endless
-//                              loses none
+//                              loses none. (A level has no gates of its own since decision 0065: these test gates
+//                              keep the old miss rule, MISSED_GATE_COSTS_HEART, checked.)
+//   SB_TEST_SKIS               (sb_progress.cpp) the skis are always unlocked: Endless in the menu, pages, records
 //   SLED_TEST_PLAYER=<id>      rides as that character (sb::chr): who pushes at the top, who cheers at the finish
 // The family (decision 0034): every run, the dev ROM logs "EV sled push <names>" and "SHOT sled_push"; a level's
 //   finish "EV sled finish crowd 9", "SHOT sled_cheer_run" (twice, mid run-in) and "SHOT sled_cheer"; a level's
@@ -3875,7 +3880,7 @@ namespace
     // Two sets (decision 0065): before the skis (Endless is hidden: no Endless page, and the Pause tip doesn't
     // mention it) and after. sled_controls::kind() maps a page number to its demo for the set in use.
     constexpr sb::controls_page CONTROLS_PAGES[] = {
-        { "Steer", STEER_LABELS, "No gates: just steer round the trees, rocks and snowmen. There's no brake!",
+        { "Steer", STEER_LABELS, "Steer round the trees, rocks and snowmen. There's no brake!",
           sb::KEY_DPAD },
         { "Jump", JUMP_LABELS, "Every jump is a trick!", sb::KEY_DPAD },
         { "Hearts", HEARTS_LABELS, "Reach the finish before your hearts run out!", sb::KEY_DPAD },
