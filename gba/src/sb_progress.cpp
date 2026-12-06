@@ -546,6 +546,51 @@ namespace sb::progress
         }
     }
 
+    // ------------------------------------------------------------------------------- the Santa hat (decision 0058)
+    namespace
+    {
+        // Slot 37: given bit 0, worn bit 1.
+        constexpr int SANTA_HAT_SLOT = record_slot::SANTA_HAT;
+        constexpr int SANTA_HAT_GIVEN_BIT = 0;
+        constexpr int SANTA_HAT_ON_BIT = 1;
+    }
+
+    bool santa_hat_given()
+    {
+        return field(SANTA_HAT_SLOT, SANTA_HAT_GIVEN_BIT, 1);
+    }
+
+    bool santa_hat_on()
+    {
+#ifdef SB_TEST_SANTA_HAT
+        // Test builds (make DEV=1 USERFLAGS=-DSB_TEST_SANTA_HAT): the player always wears it, whatever the save or a
+        // dev scenario says (to see it everywhere, e.g. with SCENARIO=tour). Cherry's talk can't take it off then.
+        return true;
+#else
+        return santa_hat_given() && field(SANTA_HAT_SLOT, SANTA_HAT_ON_BIT, 1);
+#endif
+    }
+
+    void give_santa_hat()
+    {
+        int value = (1 << SANTA_HAT_GIVEN_BIT) | (1 << SANTA_HAT_ON_BIT);
+
+        if(extra_score(SANTA_HAT_SLOT) != value)
+        {
+            set_extra_score(SANTA_HAT_SLOT, value);     // (one write: given and on together)
+            SB_EV("santa hat given");
+        }
+    }
+
+    void set_santa_hat_on(bool on)
+    {
+        if(santa_hat_given() && santa_hat_on() != on)
+        {
+            set_field(SANTA_HAT_SLOT, SANTA_HAT_ON_BIT, 1, on);
+            SB_EV("santa hat ", on ? "on" : "off");
+        }
+    }
+
     // ------------------------------------------------------------------------------- Aiden's snowman (decision 0048)
     namespace
     {
@@ -880,6 +925,20 @@ namespace sb::progress
                   "aiden snowman: other slots untouched");
         }
 
+        // The Santa hat (decision 0058, slot 37): given, then on/off; nothing before it's given
+        {
+            check(! santa_hat_given() && ! santa_hat_on(), "santa hat: not given on a fresh save");
+            set_santa_hat_on(true);
+            check(! santa_hat_on() && extra_score(SANTA_HAT_SLOT) == 0, "santa hat: can't be worn before it's given");
+            give_santa_hat();
+            check(santa_hat_given() && santa_hat_on(), "santa hat: given and on");
+            set_santa_hat_on(false);
+            save_init();
+            check(santa_hat_given() && ! santa_hat_on(), "santa hat: off survives reload");
+            set_santa_hat_on(true);
+            check(santa_hat_on() && aiden_snowman().hat == 3, "santa hat: back on, other slots untouched");
+        }
+
         // King of the Pond (decision 0018, slot 33): bait flag and count, independent of each other
         check(! has_king_bait() && king_caught_count() == 0, "king: no bait, none caught on a fresh save");
         int slot22_before_king = extra_score(STATE_SLOT);
@@ -977,6 +1036,7 @@ namespace sb::progress
         set_extra_score(MORE_PRESENTS_SLOT, 0);
         set_extra_score(MALONG_SLOT, 0);
         set_extra_score(AIDEN_SNOWMAN_SLOT, 0);
+        set_extra_score(SANTA_HAT_SLOT, 0);
     }
 
     void dev_set_king_bait(bool has_bait)

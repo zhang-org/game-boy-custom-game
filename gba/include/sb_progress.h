@@ -78,6 +78,15 @@ namespace sb::progress
     snowman_design aiden_snowman();
     void set_aiden_snowman(const snowman_design& design);     // saved
 
+    // The Santa hat Cherry knits for the player (decision 0058). Talking to her on the map the first time gives it (and
+    // puts it on); after that, each talk takes it off or puts it back on. While it's on, sb::character_sprite() and
+    // sb::character_mini_sprite() give the player's sheets with the hat (except Cherry's: she wears hers anyway).
+    // Saved in record slot SANTA_HAT (37); Reset progress clears it.
+    bool santa_hat_given();
+    bool santa_hat_on();                    // given and worn
+    void give_santa_hat();                  // saved: given and on
+    void set_santa_hat_on(bool on);         // saved (does nothing before it's given)
+
     // Ma Long, Ping Pong's secret opponent (decision 0040), just for fun like the King of the Pond: no effect on
     // ornaments, goals, levels or the ending. Saved in record slot PINGPONG_MALONG (35); Reset story clears it.
     constexpr int MALONG_WINS_MAX = 255;    // the win count stops here
@@ -121,8 +130,8 @@ namespace sb::progress
 namespace sb::progress
 {
     // ---- Dev ROM only (sb_dev.cpp: progress page, presets, scenarios). Each one saves. ----
-    // Clears every ornament tier, story flag, present and snowman outfit, the King bait and count, Ma Long and
-    // Aiden's snowman (slots 21, 22, 33, 34, 35 and 36 to 0).
+    // Clears every ornament tier, story flag, present and snowman outfit, the King bait and count, Ma Long,
+    // Aiden's snowman and the Santa hat (slots 21, 22, 33, 34, 35, 36 and 37 to 0).
     void dev_clear();
     void dev_set_intro_seen(bool seen);
     void dev_set_ending_seen(bool seen);

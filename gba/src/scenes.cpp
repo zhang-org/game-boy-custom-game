@@ -640,7 +640,9 @@ namespace sb
             {
                 sfx(bn::sound_items::sfx_confirm);
                 set_player_character(selected);
-                sprites[selected].set_tiles(character_sprite(selected).tiles_item(), FRAME_CHEER);
+                // set_item, not set_tiles: now they're the player, character_sprite() may give their Santa hat sheet
+                // (decision 0058), whose palette can differ from the plain one this sprite was made with.
+                sprites[selected].set_item(character_sprite(selected), FRAME_CHEER);
                 wait_frames(30);
                 break;
             }

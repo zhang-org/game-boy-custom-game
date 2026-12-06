@@ -12,10 +12,21 @@
 #include "bn_sprite_items_chr_cherry_mini.h"
 #include "bn_sprite_items_chr_ella_mini.h"
 #include "bn_sprite_items_chr_lillian_mini.h"
+#include "bn_sprite_items_chr_adam_hat_mini.h"
+#include "bn_sprite_items_chr_aiden_hat_mini.h"
+#include "bn_sprite_items_chr_alyssa_hat_mini.h"
+#include "bn_sprite_items_chr_billy_hat_mini.h"
+#include "bn_sprite_items_chr_bo_hat_mini.h"
+#include "bn_sprite_items_chr_charly_hat_mini.h"
+#include "bn_sprite_items_chr_cheng_hat_mini.h"
+#include "bn_sprite_items_chr_ella_hat_mini.h"
+#include "bn_sprite_items_chr_lillian_hat_mini.h"
 #include "bn_sprite_items_chr_mini_arrow.h"
 #include "bn_sprite_items_chr_mini_ring.h"
 
 #include "sb_characters.h"
+#include "sb_core.h"
+#include "sb_progress.h"
 
 #ifdef SB_DEV
     #include "bn_bg_palettes.h"
@@ -49,9 +60,26 @@ namespace sb
             &bn::sprite_items::chr_alyssa_mini,
         };
 
+        // The player's Santa hat copies (decision 0058; Cherry wears hers anyway). Same palette layout as the plain
+        // minis (only the hair light is the hat's red for some), so team scarves still work.
+        constexpr const bn::sprite_item* hat_minis[character_count] = {
+            &bn::sprite_items::chr_adam_hat_mini,
+            &bn::sprite_items::chr_charly_hat_mini,
+            &bn::sprite_items::chr_billy_hat_mini,
+            &bn::sprite_items::chr_bo_hat_mini,
+            &bn::sprite_items::chr_cherry_mini,
+            &bn::sprite_items::chr_lillian_hat_mini,
+            &bn::sprite_items::chr_cheng_hat_mini,
+            &bn::sprite_items::chr_ella_hat_mini,
+            &bn::sprite_items::chr_aiden_hat_mini,
+            &bn::sprite_items::chr_alyssa_hat_mini,
+        };
+
         // A redrawn sheet must keep the frame order (make_characters_mini.py).
         static_assert(bn::sprite_items::chr_adam_mini.tiles_item().graphics_count() == MINI_FRAME_COUNT);
         static_assert(bn::sprite_items::chr_alyssa_mini.tiles_item().graphics_count() == MINI_FRAME_COUNT);
+        static_assert(bn::sprite_items::chr_adam_hat_mini.tiles_item().graphics_count() == MINI_FRAME_COUNT);
+        static_assert(bn::sprite_items::chr_alyssa_hat_mini.tiles_item().graphics_count() == MINI_FRAME_COUNT);
         static_assert(bn::sprite_items::chr_mini_arrow.tiles_item().graphics_count() == MINI_ARROW_FRAME_COUNT);
         static_assert(bn::sprite_items::chr_mini_ring.tiles_item().graphics_count() == MINI_RING_FRAME_COUNT);
 
@@ -65,6 +93,11 @@ namespace sb
 
     const bn::sprite_item& character_mini_sprite(int character)
     {
+        if(character == player_character() && progress::santa_hat_on())
+        {
+            return *hat_minis[character];
+        }
+
         return *minis[character];
     }
 
