@@ -28,7 +28,7 @@ namespace sb
         // Dev ROM save check (save_write()): true until the first write after save_init() fell back to defaults
         // (a new save, or an older version that started fresh). That write's other copy is empty (or an older
         // version), so only the copy just written is checked. Set again by every save_init() that starts a new save
-        // (also Presets > New save and save_reset_all()).
+        // (also Presets > New save).
         bool g_dev_first_write = true;
 #endif
 
@@ -620,12 +620,23 @@ namespace sb
         return best;
     }
 
-    void save_reset_all()
+    void save_reset_story()
     {
-        SB_EV("reset all");
-        bn::sram::set_bytes(0xFF, main_save_area_size, 0);
-        bn::sram::set_bytes(0xFF, sram_sled_ghosts_size, sram_sled_ghosts_offset);
-        save_init();
+        constexpr int story_slots[] = {
+            record_slot::PROGRESS_EARNED, record_slot::PROGRESS_STATE, record_slot::HOWTO_FLAGS,
+            record_slot::FISHING_KING, record_slot::PRESENTS_MORE, record_slot::PINGPONG_MALONG,
+            record_slot::AIDEN_SNOWMAN, story_extra_slot,
+        };
+
+        for(int slot : story_slots)
+        {
+            clear_entry(g_data.extra[slot]);
+        }
+
+        SB_EV("reset story");
+        // Twice, so both copies hold the story-less save (a power-off right after can't bring the old one back).
+        save_write();
+        save_write();
     }
 
     bool music_enabled()

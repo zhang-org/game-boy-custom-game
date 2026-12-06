@@ -79,7 +79,7 @@ namespace sb::progress
     void set_aiden_snowman(const snowman_design& design);     // saved
 
     // Ma Long, Ping Pong's secret opponent (decision 0040), just for fun like the King of the Pond: no effect on
-    // ornaments, goals, levels or the ending. Saved in record slot PINGPONG_MALONG (35); Reset progress clears it.
+    // ornaments, goals, levels or the ending. Saved in record slot PINGPONG_MALONG (35); Reset story clears it.
     constexpr int MALONG_WINS_MAX = 255;    // the win count stops here
     bool malong_unlocked();                 // Ping Pong's Gold is earned (won on Hard): he's in Ping Pong's menu
     bool malong_beaten();                   // beaten at least once ...
@@ -91,7 +91,7 @@ namespace sb::progress
     bool malong_announced();
     void set_malong_announced();            // saved (once)
 
-    // King of the Pond (Ice Fishing, decision 0018): saved in record slot FISHING_KING (33). Reset progress clears it.
+    // King of the Pond (Ice Fishing, decision 0018): saved in record slot FISHING_KING (33). Reset story clears it.
     // Billy (or his stand-in, sb::npc_role::IGLOO_FISHER) gives the bait on the map after the fishing Gold; the bait
     // is kept for good (catching the King doesn't use it up), so the King can be caught again and again.
     constexpr int KING_CAUGHT_MAX = 255;    // the count stops here

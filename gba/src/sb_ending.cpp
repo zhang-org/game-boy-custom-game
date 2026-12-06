@@ -545,7 +545,8 @@ namespace sb
             bn::optional<bn::sprite_ptr> portrait;
         };
 
-        void credits_roll()
+        // can_skip: B or START leaves early (Settings > Credits; the real ending plays them to the end).
+        void credits_roll(bool can_skip)
         {
             bn::vector<credit_row, 64> rows;
             int y = 0;
@@ -722,6 +723,11 @@ namespace sb
                     scroll = bn::min(scroll_end, scroll + (bn::keypad::a_held() ? SCROLL_FAST : SCROLL_SPEED));
                 }
 
+                if(can_skip && (bn::keypad::b_pressed() || bn::keypad::start_pressed()))
+                {
+                    break;
+                }
+
                 snow.update();
                 update();
             }
@@ -734,7 +740,13 @@ namespace sb
     void play_ending(bool golden_star)
     {
         tree_and_photo(golden_star);
-        credits_roll();     // ends faded to black, with everything released
-        update();           // Butano frees the last VRAM at the next frame
+        credits_roll(false);    // ends faded to black, with everything released
+        update();               // Butano frees the last VRAM at the next frame
+    }
+
+    void play_credits()
+    {
+        credits_roll(true);     // only the credits: no progress is read or changed
+        update();
     }
 }

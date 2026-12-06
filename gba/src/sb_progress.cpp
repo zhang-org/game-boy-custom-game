@@ -907,24 +907,57 @@ namespace sb::progress
         check(king_caught_count() == KING_CAUGHT_MAX && has_king_bait() && extra_score(KING_SLOT) > 0 &&
               king_trophy_catcher() == 7, "king: count stops at the max, bait and trophy kept");
 
-        // Reset everything (Settings > Reset progress): main save and Sled ghosts
+        // Settings > Reset story (decision 0064): the story goes, the records stay
         submit_extra(record_slot::SLED_ENDLESS, 1234, 0);
-        unsigned char ghost_byte = 0;
+        submit_score(GAME_FLAPPY, 77, 1);
+        record_win(win_tally::PINGPONG, 2, 3);
+        set_howto_seen(GAME_HORSE);
+        set_extra_score(story_extra_slot, 3);                                   // a stand-in for the Santa hat
+        set_present_found(9);
+        set_malong_announced();
+        int plays_before = play_count(GAME_HORSE);
+        int most_before = most_played_game();
+        int ghost_before = 0x5A;
+        unsigned char ghost_byte = ghost_before;
         bn::sram::write_offset(ghost_byte, sram_sled_ghosts_offset + 1000);     // a stand-in for a Sled ghost
-        save_reset_all();
+        check(earned_tier(GAME_FLAPPY) == TIER_GOLD && best_score(GAME_FLAPPY) >= 77 && howto_seen(GAME_HORSE),
+              "reset: something to reset");
+        save_reset_story();
+
+        auto story_gone = [&]() {
+            bool tiers_gone = true;
+
+            for(int game = 0; game < GAME_COUNT; ++game)
+            {
+                tiers_gone = tiers_gone && earned_tier(game) == 0 && awarded_tier(game) == 0;
+            }
+
+            return tiers_gone && extra_score(EARNED_SLOT) == 0 && extra_score(STATE_SLOT) == 0 &&
+                   ! intro_seen() && ! ending_seen() && presents_found_count() == 0 &&
+                   extra_score(MORE_PRESENTS_SLOT) == 0 && snowman_outfit(2) == 0 && pending_handover_game() == -1 &&
+                   ! level_unlocked(GAME_SLED, 1) && ! has_king_bait() && king_caught_count() == 0 &&
+                   ! king_trophy_hung() && extra_score(KING_SLOT) == 0 && ! malong_unlocked() && ! malong_beaten() &&
+                   ! malong_announced() && malong_wins() == 0 && extra_score(MALONG_SLOT) == 0 &&
+                   aiden_snowman().hat == 0 && extra_score(AIDEN_SNOWMAN_SLOT) == 0 &&
+                   extra_score(story_extra_slot) == 0 && ! howto_seen(GAME_HORSE) &&
+                   extra_score(record_slot::HOWTO_FLAGS) == 0;
+        };
+
+        auto records_kept = [&]() {
+            return extra_score(record_slot::SLED_ENDLESS) == 1234 && best_score(GAME_FLAPPY) >= 77 &&
+                   win_count(win_tally::PINGPONG, 2, 3) >= 1 && play_count(GAME_HORSE) == plays_before &&
+                   most_played_game() == most_before;
+        };
+
+        check(story_gone(), "reset: ornaments, flags, presents, outfits, King, Ma Long, snowman, hat, how-tos gone");
+        check(records_kept(), "reset: best scores, records, win tallies and play counters kept");
         bn::sram::read_offset(ghost_byte, sram_sled_ghosts_offset + 1000);
-        check(ghost_byte == 0xFF, "reset: Sled ghost area erased");
-        check(extra_score(EARNED_SLOT) == 0 && extra_score(STATE_SLOT) == 0 && earned_tier(GAME_FLAPPY) == 0 &&
-              ! intro_seen() && ! ending_seen() && presents_found_count() == 0 && extra_score(MORE_PRESENTS_SLOT) == 0,
-              "reset: progress and flags gone");
-        check(extra_score(record_slot::SLED_ENDLESS) == 0 && most_played_game() == -1 && best_score(GAME_FLAPPY) == 0,
-              "reset: records and play counters gone");
-        check(! has_king_bait() && king_caught_count() == 0 && extra_score(KING_SLOT) == 0, "reset: King bait gone");
-        check(! malong_beaten() && extra_score(MALONG_SLOT) == 0, "reset: Ma Long gone");
-        check(aiden_snowman().hat == 0 && extra_score(AIDEN_SNOWMAN_SLOT) == 0, "reset: Aiden's snowman bare");
+        check(ghost_byte == ghost_before, "reset: Sled ghost area kept");
         save_init();
-        check(extra_score(EARNED_SLOT) == 0 && extra_score(record_slot::SLED_ENDLESS) == 0,
-              "reset: still empty after reload");
+        check(story_gone() && records_kept(), "reset: the same after reload");
+        // The kept records give nothing back by themselves: only a new result earns an ornament again.
+        check(earned_tier(GAME_FLAPPY) == 0 && report_result(GAME_FLAPPY, 0, 30) == TIER_BRONZE,
+              "reset: ornaments are earned again by playing");
 
         BN_LOG("PROGRESS selftest done: slot21=", extra_score(EARNED_SLOT), " slot22=", extra_score(STATE_SLOT),
                g_failures ? " FAILURES " : " ALL PASS ", g_failures);
