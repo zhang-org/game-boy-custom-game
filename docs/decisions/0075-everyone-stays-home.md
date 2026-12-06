@@ -24,6 +24,7 @@ Adam, playing as Billy: the guides handed over the Ice Fishing ornament and Adam
 - **In a scene** nobody stands on an animal, walks through one or hides one right behind them. As people start walking, the cats (Easton too) trot to the nearest free cell nobody needs (`make_way()`). When the map opens on a scene they already sit clear. They wander back afterwards.
 - **A scene never fails because of an animal.** Walkers wait a moment for a cat. After 90 frames it's simply moved.
 - **The pony** is too big to move: people walk round it.
+- **Cheng and the ridden pony never pass over a cat** (Pepper, Begonia, Easton, at home or following you). The cat trots off in good time and goes back to what it was doing once they've passed. They don't stop or turn round for it, and cats don't step in front of them. The cats keep off the cells in `mover_rows` (`keep_clear()`: 4 cells ahead of Cheng, the pony's whole lane, and the cells their heads pass over). If a cat is boxed in, they wait, and turn round after 4 seconds.
 - **In the town**, a cat hops aside for anyone (you, Cheng, the pony), turns back if someone steps onto the cell it's going to, and slips past you out of a dead end.
 - The two guides no longer walk home on the same cell.
 - **New scenes:** move people with `walk_npcs()` / `put_guide()` and this works by itself.

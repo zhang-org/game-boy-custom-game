@@ -323,6 +323,7 @@ In a dev-ROM handover scenario the ornament's flight can't be skipped with A/B (
 
 **Event log and checks** (`gba/include/sb_devlog.h` has the full grammar). The harness prints them as `LOG: ...`:
 - `EV scene <name>`, `EV award/unlock/handover/save/present/snowman/variant/scenario/dev ...`
+- `EV out of the way: <cat> <cell>`: a cat leaves that cell because Cheng or the pony is coming (normal play, `cat_flees()`, [decision 0075](docs/decisions/0075-everyone-stays-home.md)).
 - `EV make way: <cat> <from> to <cell> [now]`: a cat got out of a scene's way (`no way out for <cat>` = it couldn't, worth a look). Scenes move people with `walk_npcs()` / `put_guide()`, which do this by themselves ([decision 0075](docs/decisions/0075-everyone-stays-home.md)).
 - `EV igloo fisher <name> [(stand-in)]` each time the map builds (who runs Billy's igloo), `EV present under the tree <i>` after a found present lands under the tree (`SHOT present_tree_<i>` when the camera flew there).
 - `EV king bait` / `EV king caught <n>`: the King of the Pond bait was given / the King was caught ([decision 0018](docs/decisions/0018-howto-wording-king-bait-stand-ins.md)). `EV npc_roles ok <n>` at every dev boot: the NPC role table passed its checks for every player (else `CHECK FAIL npc_roles <player> <role> <why>`).

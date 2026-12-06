@@ -166,6 +166,8 @@ namespace sb
                                                         // decision 0045 (it was 3, which Adam found far too fast)
         constexpr int JOG_STRIDE_FRAMES = 8;            // frames per jogging stride picture (2 strides a cell)
         constexpr int JOG_PATIENCE = 40;                // frames Cheng waits for you to get out of his way, then turns
+        constexpr int JOG_LOOK = 4;                     // cells ahead of him the cats keep clear (64 frames)
+        constexpr int CAT_PATIENCE = 240;               // frames he (or the pony) waits for a boxed-in cat, then turns
         constexpr int CAT_FRAMES = 6;                   // world_cats: per cat, these poses (make_world_sprites.py)
         constexpr int CAT_SIT = 0, CAT_WALK = 1, CAT_GROOM = 3, CAT_SLEEP = 4, CAT_PURR = 5;
         constexpr int LILLIANS_CATS = 2;
@@ -2366,6 +2368,8 @@ namespace sb
                 int move_left = 0;                  // pixels left in the step
                 int dir = DIR_DOWN;
                 int wait = 0;                       // frames waited for a cell to come free
+                int cat_wait = 0;                   // ... for a cat with nowhere to go
+                bool cat_ahead = false;             // there's one on his next cell (living_tick())
                 int anim = 0;
             };
 
@@ -2581,19 +2585,23 @@ namespace sb
                 int ahead = (g_jog_index + g_jog_way + world_jog_route_count) % world_jog_route_count;
                 int nx = world_jog_route[ahead].x, ny = world_jog_route[ahead].y;
 
-                if(player_on(nx, ny) || npc_at(nx, ny))
+                bool someone = player_on(nx, ny) || npc_at(nx, ny);
+
+                if(someone || jog.cat_ahead)
                 {
-                    // Jogging on the spot, facing whoever's in the way.
+                    // Jogging on the spot, facing whoever's in the way. (A cat only when it's boxed in: they get out of
+                    // his way in good time, cat_flees(). He doesn't turn round for one, unless it's stuck there.)
                     jog.dir = direction_towards(n.x, n.y, nx, ny);
                     view = jog.dir == DIR_DOWN ? 0 : jog.dir == DIR_UP ? 1 : 2;
-                    n.sprite.set_tiles(item.tiles_item(), (jog.wait / 8) % 2 ? CHENG_RUN_FRAME + view * 2 :
+                    n.sprite.set_tiles(item.tiles_item(), ((jog.wait + jog.cat_wait) / 8) % 2 ? CHENG_RUN_FRAME + view * 2 :
                                                           stand_frame(jog.dir));
                     n.sprite.set_horizontal_flip(jog.dir == DIR_LEFT);
 
-                    if(++jog.wait > JOG_PATIENCE)
+                    if(someone ? ++jog.wait > JOG_PATIENCE : ++jog.cat_wait > CAT_PATIENCE)
                     {
                         g_jog_way = -g_jog_way;
                         jog.wait = 0;
+                        jog.cat_wait = 0;
                         SB_EV("living town: Cheng turns round at ", n.x, ",", n.y);
                     }
 
@@ -2601,6 +2609,7 @@ namespace sb
                 }
 
                 jog.wait = 0;
+                jog.cat_wait = 0;
 
                 {
                     // A footprint where he's leaving (one a cell, left and right in turn, like yours).
@@ -2713,6 +2722,18 @@ namespace sb
             // Where a cat goes to get out of a scene's way (make_way()), step by step.
             constexpr int WAY_MAX = 14;
             struct { signed char x[WAY_MAX], y[WAY_MAX]; int length = 0, step = 0; } cat_way[CAT_COUNT];
+
+            // Cells a cat keeps off in normal play (decision 0075): where Cheng and the ridden pony are and will soon be, and
+            // the cells right above (their heads pass over those). A bit per cell; keep_clear() fills it every frame.
+            unsigned mover_rows[world_rows] = {};
+
+            auto mover_coming = [&](int x, int y) {
+                return y >= 0 && y < world_rows && x >= 0 && x < world_columns && (mover_rows[y] >> x & 1);
+            };
+
+            // Where a cat was when it got out of their way, and what it was doing: it goes back to that.
+            struct { int x = -1, y = -1, pose = 0, timer = 0, you_x = 0, you_y = 0, wait = 0; } cat_back[CAT_COUNT];
+            int cat_rest[CAT_COUNT] = {};   // frames before a cat that found no way looks again (finding one costs time)
             int trail_x[6], trail_y[6]; // your last cells, newest first (the cats follow in your footsteps)
 
             for(npc& n : npcs)
@@ -2820,7 +2841,7 @@ namespace sb
             // Where a cat may go: where it fits, and (when it isn't following you) close to home: round Lillian, or for
             // Easton his patch. One that's further out (it followed Cheng a step, or ran to greet you) may walk back.
             auto cat_can_walk = [&](int x, int y, int me) {
-                if(! cat_fits(x, y, me))
+                if(! cat_fits(x, y, me) || mover_coming(x, y))
                 {
                     return false;
                 }
@@ -2985,7 +3006,7 @@ namespace sb
                     int x = cell_x + st[0], y = cell_y + st[1];
                     int d = bn::abs(x - cat.x) + bn::abs(y - cat.y);
 
-                    if(d < best && cat_fits(x, y, easton) && ! player_on(x, y))
+                    if(d < best && cat_fits(x, y, easton) && ! mover_coming(x, y) && ! player_on(x, y))
                     {
                         best = d;
                         tx = x;
@@ -3087,6 +3108,174 @@ namespace sb
                 cat.butt_y = 0;
             };
 
+            // The cells Cheng and the pony need now and soon (mover_rows). Cheng: where he is and JOG_LOOK cells ahead; with
+            // you or someone in his way he'll turn round, so then the cells behind him too. The pony: its whole short lane
+            // while it's ridden, else just where it stands.
+            auto keep_clear = [&]() {
+                for(unsigned& row : mover_rows)
+                {
+                    row = 0;
+                }
+
+                auto mark = [&](int x, int y, int heads) {
+                    for(int k = 0; k <= heads; ++k)
+                    {
+                        mover_rows[y - k] |= 1u << x;
+                    }
+                };
+
+                bool ridden = player_character() != chr::ALYSSA;
+                int lane_end = (ridden ? world_horse_far.x : world_horse.x) + 15;
+
+                for(int x = (world_horse.x - 16) / CELL; x <= lane_end / CELL; ++x)
+                {
+                    mark(x, world_ride_lane_y, ridden ? 2 : 1);     // (the rider's hat is a row higher)
+                }
+
+                if(jogger)
+                {
+                    mark(jogger->x, jogger->y, 1);
+
+                    if(jog.move_left > 0 && jog.from_x >= 0)
+                    {
+                        mark(jog.from_x, jog.from_y, 1);
+                    }
+
+                    int way = g_jog_way;
+
+                    for(int k = 1, at = g_jog_index; k <= JOG_LOOK; ++k)
+                    {
+                        at = (at + way + world_jog_route_count) % world_jog_route_count;
+                        const world_cell& c = world_jog_route[at];
+
+                        if(player_on(c.x, c.y) || npc_at(c.x, c.y))
+                        {
+                            if(way != g_jog_way)
+                            {
+                                break;
+                            }
+
+                            way = -way;
+                            at = g_jog_index;
+                            k = 0;
+                            continue;
+                        }
+
+                        mark(c.x, c.y, 1);
+                    }
+                }
+            };
+
+            // Is a cat on the cell (x, y), or still leaving it?
+            auto cat_in_way = [&](int x, int y) {
+                for(const cat_state& cat : cats)
+                {
+                    if((cat.x == x && cat.y == y) ||
+                       (cat.move_left > CELL / 4 && bn::abs(cat.sprite.x() - world_x(x)) < CELL / 2 + 4 &&
+                        bn::abs(cat.sprite.y() - 8 - world_y(y)) < CELL / 2 + 4))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            };
+
+            // Cheng or the pony is coming: the cat trots to the nearest cell they don't need (cat_way, step by step), past
+            // another cat if it has to, never past you or them. False: it's boxed in (then they wait for it).
+            auto cat_flees = [&](int i) {
+                constexpr int REACH = 6, SIDE = REACH * 2 + 1;
+                constexpr int steps[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+                cat_state& cat = cats[i];
+                signed char from[SIDE * SIDE];      // the step (0-3) that reached each cell round it; -1: not reached
+                unsigned char queue[SIDE * SIDE];
+                int head = 0, tail = 0, goal = -1, spare = -1;
+
+                for(signed char& f : from)
+                {
+                    f = -1;
+                }
+
+                constexpr int START = REACH * SIDE + REACH;
+                from[START] = 4;
+                queue[tail++] = START;
+
+                while(head < tail && goal < 0)
+                {
+                    int at = queue[head++];
+
+                    for(int k = 0; k < 4 && goal < 0; ++k)
+                    {
+                        int cx = at % SIDE + steps[k][0], cy = at / SIDE + steps[k][1];
+                        int to = cy * SIDE + cx;
+
+                        if(cx < 0 || cx >= SIDE || cy < 0 || cy >= SIDE || from[to] >= 0)
+                        {
+                            continue;
+                        }
+
+                        int x = cat.x + cx - REACH, y = cat.y + cy - REACH;
+
+                        if(x < 0 || x >= world_columns || y < 0 || y >= world_rows || ! cat_fits(x, y, i, true) ||
+                           player_on(x, y) || (jog.move_left > 0 && x == jog.from_x && y == jog.from_y))
+                        {
+                            continue;
+                        }
+
+                        from[to] = k;
+                        queue[tail++] = to;
+                        bool taken = mover_coming(x, y) || cat_at(x, y) >= 0;
+
+                        for(int other = 0; other < cats.size(); ++other)
+                        {
+                            const auto& way = cat_way[other];
+                            taken = taken || (other != i && way.step < way.length && way.x[way.length - 1] == x &&
+                                              way.y[way.length - 1] == y);
+                        }
+
+                        if(! taken)
+                        {
+                            // (right behind someone's back only if there's nowhere else)
+                            bool hidden = npc_at(x, y + 1) || player_on(x, y + 1);
+                            (hidden ? spare : goal) = to;
+                        }
+                    }
+                }
+
+                goal = goal >= 0 ? goal : spare;
+                auto& way = cat_way[i];
+                way.length = 0;
+                way.step = 0;
+
+                if(goal < 0)
+                {
+                    return false;
+                }
+
+                int length = 0;
+
+                for(int at = goal; at != START; at -= steps[from[at]][1] * SIDE + steps[from[at]][0])
+                {
+                    ++length;
+                }
+
+                if(length > WAY_MAX)
+                {
+                    return false;
+                }
+
+                way.length = length;
+
+                for(int at = goal, k = length - 1; k >= 0; --k)
+                {
+                    way.x[k] = cat.x + at % SIDE - REACH;
+                    way.y[k] = cat.y + at / SIDE - REACH;
+                    at -= steps[from[at]][1] * SIDE + steps[from[at]][0];
+                }
+
+                return true;
+            };
+
             auto cat_tick = [&](bool may_start) {
                 // Your footsteps (for the cats to follow).
                 if(cell_x != trail_x[0] || cell_y != trail_y[0])
@@ -3116,16 +3305,76 @@ namespace sb
 
                     if(cat.move_left > 0 && someone_on(cat.x, cat.y))
                     {
-                        // Someone steps onto the cell it's walking to: back it goes (unless someone's there too).
-                        int x = cat.x + (cat.dir == DIR_LEFT ? 1 : cat.dir == DIR_RIGHT ? -1 : 0);
-                        int y = cat.y + (cat.dir == DIR_UP ? 1 : cat.dir == DIR_DOWN ? -1 : 0);
+                        // Someone steps onto the cell it's walking to: back it goes (unless someone's there too), and so
+                        // does a cat right behind it.
+                        auto turns_back = [&](cat_state& c, bool go) {
+                            int x = c.x + (c.dir == DIR_LEFT ? 1 : c.dir == DIR_RIGHT ? -1 : 0);
+                            int y = c.y + (c.dir == DIR_UP ? 1 : c.dir == DIR_DOWN ? -1 : 0);
 
-                        if(! someone_on(x, y) && cat_at(x, y) < 0)
+                            if(c.move_left <= 0 || someone_on(x, y) || (! go && cat_at(x, y) >= 0))
+                            {
+                                return false;
+                            }
+
+                            if(go)
+                            {
+                                int left = CELL - c.move_left;
+                                cat_steps(c, x, y, true);
+                                c.move_left = left;
+                                c.goal_x = -1;
+                            }
+
+                            return true;
+                        };
+
+                        int behind = cat_at(cat.x + (cat.dir == DIR_LEFT ? 1 : cat.dir == DIR_RIGHT ? -1 : 0),
+                                            cat.y + (cat.dir == DIR_UP ? 1 : cat.dir == DIR_DOWN ? -1 : 0));
+
+                        if(behind < 0 || turns_back(cats[behind], false))
                         {
-                            int left = CELL - cat.move_left;
-                            cat_steps(cat, x, y, true);
-                            cat.move_left = left;
+                            if(turns_back(cat, true) && behind >= 0)
+                            {
+                                turns_back(cats[behind], true);
+                            }
+                        }
+                    }
+
+                    bool coming = may_start && mover_coming(cat.x, cat.y);
+                    cat_rest[i] -= cat_rest[i] > 0;
+
+                    if(coming && cat.move_left > 0)
+                    {
+                        cat.timer = -1;     // (no strolling there: hurry)
+                        cat.goal_x = -1;
+                    }
+                    else if(coming && cat_rest[i] == 0 && (cat_way[i].step >= cat_way[i].length ||
+                                                           mover_coming(cat_way[i].x[cat_way[i].length - 1],
+                                                                        cat_way[i].y[cat_way[i].length - 1])))
+                    {
+                        auto& back = cat_back[i];
+
+                        if(back.x < 0 && cat_way[i].step >= cat_way[i].length)
+                        {
+                            back = { cat.x, cat.y, cat.pose == EASTON_BUTT ? CAT_SIT : cat.pose, bn::max(cat.timer, 60),
+                                     cell_x, cell_y, 0 };
+                        }
+
+                        place_cat_sprite(cat, world_x(cat.x), world_y(cat.y) + 8);
+
+                        if(cat_flees(i))
+                        {
+                            SB_EV("out of the way: ", cat_name(i), " ", cat.x, ",", cat.y);
                             cat.goal_x = -1;
+                            cat.pose = CAT_SIT;
+
+                            if(i == easton)
+                            {
+                                easton_does = easton_job::NONE;
+                            }
+                        }
+                        else
+                        {
+                            cat_rest[i] = 8;
                         }
                     }
 
@@ -3163,11 +3412,16 @@ namespace sb
                             cat_steps(cat, x, y, true);
                             frame = cat_base(i) + CAT_WALK;
                         }
+                        else if(may_start)
+                        {
+                            cat_way[i].length = 0;      // (someone's there now: think again)
+                        }
                     }
                     else if(may_start && (! react.holds_animal(thing::CAT, i) || easton_busy(i) || someone_on(cat.x, cat.y)))
                     {
                         int tx = -1, ty = -1;
                         bool hurry = false;
+                        bool dodges = false;        // (hopping out from under someone)
 
                         if(cat.butt_x || cat.butt_y)
                         {
@@ -3184,11 +3438,12 @@ namespace sb
 
                             for(int k = 0; k < 12 && (k % 4 || best < 0); ++k)
                             {
+                                // (k < 8: not in front of Cheng or the pony either)
                                 int x = cat.x + steps[k % 4][0], y = cat.y + steps[k % 4][1];
                                 int d = bn::abs(x - cell_x) + bn::abs(y - cell_y);
 
                                 if((k < 4 ? cat_can_walk(x, y, i) : cat_fits(x, y, i, k >= 8)) &&
-                                   (k < 8 ? ! player_on(x, y) : ! someone_on(x, y)) && d > best)
+                                   (k < 8 ? ! player_on(x, y) && ! mover_coming(x, y) : ! someone_on(x, y)) && d > best)
                                 {
                                     best = d;
                                     tx = x;
@@ -3197,6 +3452,8 @@ namespace sb
                             }
 
                             hurry = true;
+                            dodges = true;
+                            cat_back[i].x = -1;
                         }
                         else if(i == easton && easton_greets(cat))
                         {
@@ -3221,8 +3478,29 @@ namespace sb
                                 easton_wait = 60;
                             }
                         }
+                        else if(cat_back[i].x >= 0 && ! (follows && (cell_x != cat_back[i].you_x || cell_y != cat_back[i].you_y)) &&
+                                ++cat_back[i].wait < 900)
+                        {
+                            // It got out of Cheng's or the pony's way: they've passed, so back to where it was and what it
+                            // was doing (unless you walked on and it follows you).
+                            auto& back = cat_back[i];
+
+                            if(cat.x == back.x && cat.y == back.y)
+                            {
+                                cat.pose = back.pose;
+                                cat.timer = back.timer;
+                                back.x = -1;
+                            }
+                            else if(back.wait % 8 == 0)
+                            {
+                                tx = back.x;
+                                ty = back.y;
+                            }
+                        }
                         else if(follows)
                         {
+                            cat_back[i].x = -1;
+
                             // A few steps behind you (the second cat further back), along your footsteps.
                             int behind = i == easton ? 0 : i;
                             int k = behind == 0 ? 1 : 3;
@@ -3297,10 +3575,12 @@ namespace sb
                             }
                         }
 
-                        if(tx >= 0 && ! (tx == cat.x && ty == cat.y))
+                        if(tx >= 0 && ! (tx == cat.x && ty == cat.y) && (dodges || cat_rest[i] == 0))
                         {
                             cell_path path;
-                            auto walkable = [&](int x, int y) { return hurry ? cat_fits(x, y, i, true) : cat_can_walk(x, y, i); };
+                            auto walkable = [&](int x, int y) { 
+                                return hurry ? cat_fits(x, y, i, true) && (dodges || ! mover_coming(x, y)) : cat_can_walk(x, y, i);
+                            };
 
                             if(walkable(tx, ty) && find_path(cat.x, cat.y, tx, ty, walkable, path) && path.length &&
                                (i != easton || easton_does != easton_job::GREET || path.length <= EASTON_GREET_WALK))
@@ -3315,7 +3595,11 @@ namespace sb
 
                                 frame = cat_base(i) + CAT_WALK;     // (no 1-frame sit between cells)
                             }
-                            else if(i == easton && easton_does == easton_job::GREET)
+                            else if(! (i == easton && easton_does == easton_job::GREET))
+                            {
+                                cat_rest[i] = 8;
+                            }
+                            else
                             {
                                 easton_does = easton_job::NONE;     // (no way to you, or a long one: later perhaps)
                                 easton_wait = 60;
@@ -3534,11 +3818,13 @@ namespace sb
                         bool in_way = ! pony_covers(edge, world_ride_lane_y) &&
                                       (player_on(edge, world_ride_lane_y) || (there && there != rider) ||
                                        solid_tile(layout_at(edge, world_ride_lane_y)));
-                        pony_waiting = in_way;
+                        // (a cat too, if it's boxed in there: they get out of its way, cat_flees())
+                        bool cat = ! in_way && (cat_in_way(edge, world_ride_lane_y) || cat_in_way(edge, world_ride_lane_y - 1));
+                        pony_waiting = in_way || cat;
 
-                        if(in_way)
+                        if(in_way || cat)
                         {
-                            if(++pony_wait > PONY_PATIENCE)
+                            if(++pony_wait > (cat ? CAT_PATIENCE : PONY_PATIENCE))
                             {
                                 pony_wait = 0;
                                 pony_way = -pony_way;
@@ -4255,6 +4541,16 @@ namespace sb
             // Everything in the living town, once a frame: in the walk loop (`may_start`), and in scenes (idle()), where
             // nobody starts a new step.
             auto living_tick = [&](bool may_start) {
+                keep_clear();
+
+                if(jogger && jog.move_left == 0)
+                {
+                    // (right above his next cell his head would pass over it; after a while he does go on then)
+                    const world_cell& c = world_jog_route[(g_jog_index + g_jog_way + world_jog_route_count) %
+                                                          world_jog_route_count];
+                    jog.cat_ahead = cat_in_way(c.x, c.y) || (jog.cat_wait < CAT_PATIENCE / 2 && cat_in_way(c.x, c.y - 1));
+                }
+
                 jog_tick(may_start && (town_hold == nullptr || town_hold != jogger) && ! react.holds(jogger));
                 knit_tick();
                 cat_tick(may_start);
@@ -4953,8 +5249,21 @@ namespace sb
                             why = " (half hidden)";
                         }
 
+                        // Cheng or the ridden pony passing over a cat, its head or body too.
+                        if(! why && cat_b && a < people && jogger && all[a].sprite == &jogger->sprite && jog.move_left > 0 &&
+                           bn::abs(all[a].sprite->x() - all[b].sprite->x()) < 11 &&
+                           bn::abs(all[b].sprite->y() - all[a].sprite->y() - 2) < 14)
+                        {
+                            why = " (passed over)";
+                        }
+                        else if(! why && pony && a >= people && rider && pony_way && ! pony_waiting &&
+                                bn::abs(all[a].sprite->x() - pony_x) < 20 && bn::abs(all[a].sprite->y() - HORSE_Y) < 16)
+                        {
+                            why = " (passed over)";
+                        }
+
                         unsigned char& count = audit_count[a][b - a - 1];
-                        int limit = why && *why ? 20 : 2;       // (a cell is shared for a frame as a cat turns back)
+                        int limit = ! why || ! *why ? 2 : same_text(why, " (passed over)") ? 6 : 20;       // (a cell is shared for a frame as a cat turns back)
 
                         if(! why)
                         {
@@ -5116,21 +5425,6 @@ namespace sb
                         cat_way[i].y[k] = path.y[k];
                     }
                 }
-            };
-
-            // Is a cat on the cell (x, y), or still leaving it?
-            auto cat_in_way = [&](int x, int y) {
-                for(const cat_state& cat : cats)
-                {
-                    if((cat.x == x && cat.y == y) ||
-                       (cat.move_left > CELL / 4 && bn::abs(cat.sprite.x() - world_x(x)) < CELL / 2 + 4 &&
-                        bn::abs(cat.sprite.y() - 8 - world_y(y)) < CELL / 2 + 4))
-                    {
-                        return true;
-                    }
-                }
-
-                return false;
             };
 
             auto cats_making_way = [&]() {
