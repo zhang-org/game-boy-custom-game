@@ -1736,6 +1736,10 @@ namespace
                     int x = bn::clamp(_safe_x.integer(), -40, 40);
                     _gotcha.set(x, (_cam - _safe_y).integer() - 44, "Gotcha!", sb::text_color::YELLOW, sb::align::CENTER);
                     _gotcha_t = 70;
+                    _popup.clear();         // (an ornament or place banner still showing would run into it)
+                    _popup_t = 0;
+                    _notice.clear();
+                    _notice_t = 0;
                     SB_SHOT("climb_gotcha");
                 }
 
