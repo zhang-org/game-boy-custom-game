@@ -13,6 +13,7 @@
 // Tiers still only go up: report_result() never lowers one.
 #include "sb_progress.h"
 
+#include "bn_algorithm.h"
 #include "bn_string.h"
 
 #include "sb_devlog.h"
@@ -545,6 +546,39 @@ namespace sb::progress
         }
     }
 
+    // ------------------------------------------------------------------------------- Aiden's snowman (decision 0048)
+    namespace
+    {
+        // Slot 36: hat bits 0-1, scarf bits 2-3, nose bits 4-5.
+        constexpr int AIDEN_SNOWMAN_SLOT = record_slot::AIDEN_SNOWMAN;
+        static_assert(AIDEN_SNOWMAN_HATS <= 4 && AIDEN_SNOWMAN_SCARVES <= 4 && AIDEN_SNOWMAN_NOSES <= 4);
+    }
+
+    snowman_design aiden_snowman()
+    {
+        snowman_design d;
+        d.hat = field(AIDEN_SNOWMAN_SLOT, 0, 2);
+        d.scarf = field(AIDEN_SNOWMAN_SLOT, 2, 2);
+        d.nose = field(AIDEN_SNOWMAN_SLOT, 4, 2);
+        d.hat = d.hat < AIDEN_SNOWMAN_HATS ? d.hat : 0;
+        d.scarf = d.scarf < AIDEN_SNOWMAN_SCARVES ? d.scarf : 0;
+        d.nose = d.nose < AIDEN_SNOWMAN_NOSES ? d.nose : 0;
+        return d;
+    }
+
+    void set_aiden_snowman(const snowman_design& design)
+    {
+        int value = (bn::clamp(design.hat, 0, AIDEN_SNOWMAN_HATS - 1)) |
+                    (bn::clamp(design.scarf, 0, AIDEN_SNOWMAN_SCARVES - 1) << 2) |
+                    (bn::clamp(design.nose, 0, AIDEN_SNOWMAN_NOSES - 1) << 4);
+
+        if(value != extra_score(AIDEN_SNOWMAN_SLOT))
+        {
+            set_extra_score(AIDEN_SNOWMAN_SLOT, value);
+            SB_EV("aiden snowman hat ", design.hat, " scarf ", design.scarf, " nose ", design.nose);
+        }
+    }
+
 #ifdef SB_PROGRESS_SELFTEST
     namespace
     {
@@ -827,6 +861,25 @@ namespace sb::progress
                   extra_score(MALONG_SLOT) > 0, "malong: wins stop at the max");
         }
 
+        // Aiden's snowman (decision 0048, slot 36): hat, scarf and nose, each on its own
+        {
+            snowman_design d = aiden_snowman();
+            check(d.hat == 0 && d.scarf == 0 && d.nose == 0, "aiden snowman: bare on a fresh save");
+            d.hat = 3;
+            d.scarf = 2;
+            d.nose = 1;
+            set_aiden_snowman(d);
+            save_init();
+            d = aiden_snowman();
+            check(d.hat == 3 && d.scarf == 2 && d.nose == 1, "aiden snowman: survives reload");
+            d.scarf = 0;
+            set_aiden_snowman(d);
+            d = aiden_snowman();
+            check(d.hat == 3 && d.scarf == 0 && d.nose == 1, "aiden snowman: scarf off keeps the rest");
+            check(malong_wins() == MALONG_WINS_MAX && malong_beaten(),
+                  "aiden snowman: other slots untouched");
+        }
+
         // King of the Pond (decision 0018, slot 33): bait flag and count, independent of each other
         check(! has_king_bait() && king_caught_count() == 0, "king: no bait, none caught on a fresh save");
         int slot22_before_king = extra_score(STATE_SLOT);
@@ -868,6 +921,7 @@ namespace sb::progress
               "reset: records and play counters gone");
         check(! has_king_bait() && king_caught_count() == 0 && extra_score(KING_SLOT) == 0, "reset: King bait gone");
         check(! malong_beaten() && extra_score(MALONG_SLOT) == 0, "reset: Ma Long gone");
+        check(aiden_snowman().hat == 0 && extra_score(AIDEN_SNOWMAN_SLOT) == 0, "reset: Aiden's snowman bare");
         save_init();
         check(extra_score(EARNED_SLOT) == 0 && extra_score(record_slot::SLED_ENDLESS) == 0,
               "reset: still empty after reload");
@@ -889,6 +943,7 @@ namespace sb::progress
         set_extra_score(KING_SLOT, 0);
         set_extra_score(MORE_PRESENTS_SLOT, 0);
         set_extra_score(MALONG_SLOT, 0);
+        set_extra_score(AIDEN_SNOWMAN_SLOT, 0);
     }
 
     void dev_set_king_bait(bool has_bait)

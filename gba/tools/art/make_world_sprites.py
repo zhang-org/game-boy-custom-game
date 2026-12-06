@@ -6,7 +6,7 @@
                         0 head up, 1 eating, 2 chewing
   world_reindeer.bmp  the reindeer outside the Roost (32x32, 3 frames)
                         0 looking, 1 eating snow, 2 ear flick
-  world_fx.bmp        small effects (16x16, 47 frames)
+  world_fx.bmp        small effects (16x16, 63 frames)
                         0 apple, 1 heart, 2 "!" speech bubble, 3 snowball in flight, 4 snowball splat,
                         5-6 retired (the old golden present; nothing shows them), 7 snowman top hat,
                         8 snowman red scarf, 9 snowman earmuffs, 10 reindeer red glowing nose, 11 "..." thinking
@@ -14,7 +14,10 @@
                         fishing rod, 16-25 the 10 hidden presents (one for each of the family, index = character
                         id = world_present_spots entry, each its own wrapping and size), 26-35 the same presents
                         glinting, 36 Billy's King bait (a golden lure), 37-46 the same presents smaller, for the
-                        pile under the tree (living town, decision 0039)
+                        pile under the tree (living town, decision 0039), 47-62 living town 2 (decision 0048: the
+                        fisher's bobbing and biting rod, a fish, a splash, Bo's paddle and ball, the Santa hat, beanie,
+                        green and blue scarves and coal and berry noses for Aiden's snowman, Ella's brush, the paddock's
+                        mini rail, a snow puff, a note; see living_town_2())
   world_trophy.bmp    the King of the Pond trophy over the igloo's door (32x16, 1 frame)
   world_ornaments.bmp Christmas tree ornaments and stars (16x16, 24 frames)
                         frame = game_id * 3 + (tier - 1), tier 1 bronze, 2 silver, 3 gold (game ids: sb_games.h)
@@ -335,6 +338,262 @@ def pile_present(i):
     return new_present((w, h) + PRESENTS[i][2:], False, small=True)
 
 
+def living_town_2():
+    """world_fx 47-62 (living town 2, decision 0048):
+    47 the rod with the bobber bobbing low, 48 the rod bent with a bite (line taut, the bobber pulled under),
+    49 a little fish flipping out of the hole, 50 a splash at the hole,
+    51 Bo's paddle, 52 a ping pong ball,
+    53 Santa hat, 54 green bobble beanie (Aiden's snowman's hats, with 7 the top hat), 55 green striped scarf, 56 blue
+    striped scarf (with 8 the red scarf), 57 coal-button nose, 58 red berry nose (each paints over the drawn carrot;
+    the carrot is the third nose), 59 Ella's pony brush, 60 the mini jump rail in the paddock, 61 a little snow puff
+    (Aiden pats his snowman), 62 a musical note (the pony is happy)."""
+    legend = {"k": BODY, "K": BODY_D, "o": BLACK, "R": RED, "g": GREY, "w": WHITE}
+    bob = Canvas(16, 16)                       # like 15, the bobber one pixel lower (alternate the two: it bobs)
+    bob.ascii(0, 0, [
+        ".....kk.........",
+        ".....kkK........",
+        "......KKo.......",
+        "........oo......",
+        "..........o.....",
+        "...........o....",
+        "............o...",
+        "............g...",
+        "............g...",
+        "............g...",
+        "............g...",
+        "............g...",
+        "............g...",
+        "............g...",
+        "...........RRR..",
+        "............R...",
+    ], legend)
+
+    bite = Canvas(16, 16)                      # the rod bends down, the line is taut, the bobber is under: ripples
+    bite.ascii(0, 0, [
+        "................",
+        ".....kk.........",
+        ".....kkK........",
+        "......KKoo......",
+        "..........oo....",
+        "............o...",
+        "............o...",
+        "............g...",
+        "............g...",
+        "............g...",
+        "............g...",
+        "............g...",
+        "............g...",
+        "............g...",
+        "..........w.w.w.",
+        "...........www..",
+    ], legend)
+
+    fish = Canvas(16, 16)                      # a little blue fish, bent mid-flip
+    fish.ascii(0, 0, [
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        ".........BB.....",
+        "...B...BBBBB....",
+        "...BB.BBBBwkB...",
+        "....BBBBBBBBB...",
+        "...BBGGGGGGG....",
+        "...B...GGGG.....",
+        "................",
+    ], {"B": BLUE, "G": SNOW_D, "w": WHITE, "k": OUTL})
+    add_outline(fish)
+
+    splash = Canvas(16, 16)
+    splash.ascii(0, 0, [
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "......w...w.....",
+        "...w.........w..",
+        ".....w.....w....",
+        "..w..s.....s..w.",
+        "....sswwwwwss...",
+        "......sssss.....",
+    ], {"w": WHITE, "s": SNOW_D})
+
+    paddle = Canvas(16, 16)                    # a red blade on a wooden handle
+    paddle.ascii(0, 0, [
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "........RRR.....",
+        ".......RRRRR....",
+        ".......RwRRR....",
+        ".......RRRRR....",
+        "........RRR.....",
+        ".........k......",
+        ".........k......",
+        "................",
+    ], {"R": RED, "w": PINK, "k": BODY})
+    add_outline(paddle)
+
+    ball = Canvas(16, 16)
+    ball.ascii(0, 0, [
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        ".......oo.......",
+        "......owwo......",
+        "......owso......",
+        ".......oo.......",
+    ], {"o": OUTL, "w": WHITE, "s": SNOW_D})
+
+    santa = Canvas(16, 16)                     # the bottom rows sit on the head, like the top hat (7)
+    santa.ascii(0, 0, [
+        "................",
+        "................",
+        "................",
+        "...........ww...",
+        "..........wwww..",
+        "........RRRwww..",
+        ".......RRRRR....",
+        "......RRRRRR....",
+        ".....RRRRRRR....",
+        ".....RRRRRRRR...",
+        "....RRRRRRRRR...",
+        "....RRRRRRRRRR..",
+        "..wwwwwwwwwwwww.",
+        ".wwwwwwwwwwwwwww",
+        ".wGwwwwwwwwwwGww",
+        "................",
+    ], {"R": RED, "w": WHITE, "G": SNOW_D})
+    add_outline(santa)
+
+    beanie = Canvas(16, 16)
+    beanie.ascii(0, 0, [
+        "................",
+        "................",
+        "................",
+        "................",
+        ".......ww.......",
+        "......wwww......",
+        "......wwww......",
+        ".......ww.......",
+        ".....GGGGGG.....",
+        "....GGwGGwGG....",
+        "...GGwGGwGGwG...",
+        "...GGGGGGGGGG...",
+        "..GwGwGwGwGwGw..",
+        "..wGwGwGwGwGwG..",
+        "..GwGwGwGwGwGw..",
+        "................",
+    ], {"G": GREEN, "w": WHITE})
+    add_outline(beanie)
+
+    def scarf_in(col, stripe):
+        s = Canvas(16, 16)
+        s.rect(2, 1, 12, 3, col)
+        s.set(1, 1, col); s.set(14, 1, col); s.hline(4, 11, 4, col)
+        for x in (4, 8, 12):
+            s.vline(x, 1, 3, stripe)
+        s.set(8, 4, stripe)
+        s.rect(9, 4, 3, 8, col)                # hanging tail
+        s.hline(9, 11, 7, stripe)
+        s.hline(9, 11, 10, stripe)
+        s.set(9, 12, col); s.set(11, 12, col)  # fringe
+        s.rect(9, 2, 3, 3, col)                # the knot
+        add_outline(s)
+        return s
+
+    # The carrot is 3 px on row 4 of the snowman's head (make_world.py paint_snowman()): these frames put their
+    # (8, 8) on the carrot's middle pixel. White paints over the carrot, then the new nose goes on.
+    coal_nose = Canvas(16, 16)
+    coal_nose.hline(7, 9, 8, WHITE)
+    coal_nose.set(8, 8, OUTL)
+    berry_nose = Canvas(16, 16)
+    berry_nose.hline(7, 9, 8, WHITE)
+    berry_nose.rect(7, 7, 2, 2, RED)
+    berry_nose.set(7, 7, PINK)
+
+    brush = Canvas(16, 16)                     # a red brush with white bristles (it shows on the brown pony)
+    brush.ascii(0, 0, [
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "....rrrrrr......",
+        "...rRRRRRRr.....",
+        "...rrrrrrrr.....",
+        "....wwwwww......",
+        "................",
+    ], {"r": RED, "R": PINK, "w": WHITE})
+    add_outline(brush)
+
+    rail = Canvas(16, 16)                      # two little posts and a red-and-white pole, for a pony hop
+    rail.ascii(0, 0, [
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "..k..........k..",
+        ".kkk........kkk.",
+        ".kRRRwwwRRRwwwk.",
+        ".kRRRwwwRRRwwwk.",
+        "..k..........k..",
+        "..k..........k..",
+        "..k..........k..",
+        ".kkk........kkk.",
+        "................",
+    ], {"k": BODY, "R": RED, "w": WHITE})
+    add_outline(rail)
+
+    puff = Canvas(16, 16)
+    puff.ascii(0, 0, [
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "......w...w.....",
+        "....w..ww...w...",
+        "......wwww......",
+        "...w..wsww..w...",
+        "......ssss......",
+    ], {"w": WHITE, "s": SNOW_D})
+
+    note = Canvas(16, 16)                      # a pair of quavers
+    note.ascii(0, 0, [
+        "................",
+        "................",
+        "................",
+        "......kkkkkk....",
+        "......kkkkkk....",
+        "......k....k....",
+        "......k....k....",
+        "......k....k....",
+        "....kkk..kkk....",
+        "...kkkk.kkkk....",
+        "...kkk..kkk.....",
+        "................",
+    ], {"k": OUTL})
+
+    return [bob, bite, fish, splash, paddle, ball, santa, beanie, scarf_in(GREEN, WHITE), scarf_in(BLUE, WHITE),
+            coal_nose, berry_nose, brush, rail, puff, note]
+
+
 def fx():
     apple = Canvas(16, 16)
     apple.ellipse(8, 9, 5, 5, RED)
@@ -514,7 +773,8 @@ def fx():
     frames += [new_present(p, True) for p in PRESENTS]      # 26-35: ... glinting
     frames += [bait]                                        # 36: the King bait
     frames += [pile_present(i) for i in range(len(PRESENTS))]   # 37-46: the pile under the tree (smaller)
-    assert len(frames) == 47
+    frames += living_town_2()                                   # 47-62: living town 2 (decision 0048)
+    assert len(frames) == 63
     save("world_fx", sheet(frames), 16)
 
 

@@ -79,19 +79,20 @@ namespace sb
             DIR_DOWN, DIR_UP, DIR_LEFT, DIR_RIGHT
         };
 
-        // What the townsfolk say. One line per spot in world_npc_spots (sb_world_layout.h), in the same order. The
+        // What the townsfolk say. One line per spot in world_npc_spots (sb_world_layout.h), in the same order (living
+        // town 2, decision 0048: each line fits what they're doing there). The
         // first TIP_SPOTS lines are the most useful (SELECT, START): when nobody stands at one of those spots (see
         // assign_people()), the nearest person says it instead of their own line. The igloo's fisher (the last
         // spot) has their own talk about the King of the Pond (talk_to_igloo): their line here is only a fallback.
         constexpr int TIP_SPOTS = 2;
         constexpr const char* npc_lines[world_npc_spot_count][2] = {
-            { "Psst! Press SELECT to turn", "the music on or off." },           // (9, 24)     Lillian, at the Chen house
-            { "Press START to change who", "you're playing as." },              // (29, 16)    Cheng (he jogs round the Rec Hall)
-            { "The Rec Hall has a ping pong", "table. Can you beat the CPU?" }, // (25, 15)    Bo, at the Peng house
-            { "The Big Hill is perfect for", "sledding. Watch out for trees!" },// (15, 6)     Cherry, at the Qiu house
-            { "The reindeer at the Roost", "love to fly. Try Jingle Flap!" },   // (2, 14)     Aiden, at the Wang house
-            { "I just love ponies! Go see", "the one at the Stable." },          // (6, 13)     Ella, at the Wang house
-            { "Show Jumping: the pony runs.", "Tap A, hold A for big fences!" },  // (7, 13)     Alyssa, at the Wang house
+            { "Knitting goes faster with", "music! SELECT turns it on/off." }, // (15, 6)   Cherry, knitting at the Qiu house
+            { "Lap 41... 42! Want a turn?", "START: play as someone else." },  // (29, 16)  Cheng, jogging round the Rec Hall
+            { "Go say hi to my cats, Pepper", "and Begonia. They love you!" },    // (12, 25)  Lillian, at the Chen house
+            { "Boing, boing! There's ping pong", "in the Rec Hall. Beat the CPU!" }, // (28, 15)  Bo, at the Peng house
+            { "Help me dress up my snowman!", "Pick a hat, a scarf and a nose." }, // (7, 16)  Aiden, by the Wang snowman
+            { "She loves being brushed! And", "the reindeer fly: Jingle Flap!" },  // (13, 11)  Ella, brushing the pony
+            { "Show Jumping: the pony runs.", "Tap A, hold A for big fences!" },  // (11, 10)  Alyssa, riding the pony
             { "The ice is slippery: you slide", "until something stops you!" },  // (5, 21)     Billy, fishing by his igloo
         };
 
@@ -1753,10 +1754,13 @@ namespace sb
 #endif
     }
 
-    void world_map_scene()
+    namespace
     {
-        action next = action::NONE;
-        int next_arg = 0;
+    // The map itself (everything but the scene it opens next). Its own function, never inlined, so its big stack frame
+    // (all the map's locals) is gone before run_exit_action() starts a game: a game used to run on top of it, and with
+    // living town 2's extra locals Sled Dash's deep stack ran out (decision 0048).
+    [[gnu::noinline]] void world_map_run(action& next, int& next_arg)
+    {
 
 #ifdef SB_DEV
         // A scenario picked in the dev menu (or compiled in with SCENARIO=<name>): its state is set, put the
@@ -1962,7 +1966,8 @@ namespace sb
             bool scripted = false;      // the guides are busy (intro, handover): no "!"
 
             // The pony grazing in the paddock, and the reindeer outside the Roost.
-            bn::sprite_ptr horse = bn::sprite_items::world_horse.create_sprite(HORSE_X, HORSE_Y);
+            // (it rests at the paddock's far end, its open side, where you walk up to it; decision 0048)
+            bn::sprite_ptr horse = bn::sprite_items::world_horse.create_sprite(world_horse_far.x - HALF_MAP, HORSE_Y);
             horse.set_camera(camera);
             sort_sprite(horse, false);
             bn::sprite_ptr reindeer_a = bn::sprite_items::world_reindeer.create_sprite(
@@ -2591,14 +2596,6 @@ namespace sb
                 }
             };
 
-            // Everything in the living town, once a frame: in the walk loop (`may_start`), and in scenes (idle()), where
-            // nobody starts a new step.
-            auto living_tick = [&](bool may_start) {
-                jog_tick(may_start);
-                knit_tick();
-                cat_tick(may_start);
-            };
-
             // --- chimney smoke, like the Ice Fishing cabin's (fishing.cpp update_smoke(); stage 4: it was fast and choppy):
             // four soft puffs per chimney (make_world.py CHIMNEYS), one every 30 frames, each rising slowly (0.3 px a frame)
             // and drifting a little to the right (0.2 px), growing and thinning out (world_fx 12-14), gone after 110
@@ -2671,6 +2668,444 @@ namespace sb
                     igloo_rod->set_z_order(-1);
                 }
             }
+
+            // --- living town 2 (decision 0048): whoever stands at a spot does its thing there.
+            //   - Alyssa's spot is on the pony (inside the paddock): she rides it up and down and hops the mini rail.
+            //   - Ella's spot is at the paddock's open side: when the pony stops at that end, she brushes it.
+            //   - Aiden's spot is beside his snowman (world_snowmen[AIDEN_SNOWMAN]): he pats snow onto it, and talking
+            //     to him (or to the snowman) lets you pick its hat, scarf and nose.
+            //   - Bo bounces a ping pong ball on his paddle (Bo himself, wherever he stands).
+            //   - The igloo's fisher really fishes: the bobber bobs, now and then it's pulled under, and every other
+            //     bite a little fish flips out of the hole into the fish cooler.
+            // All of it is just for show: nothing here blocks a cell or changes the save.
+            auto npc_at_spot_of = [&](const char* favourite) -> npc* {
+                for(npc& n : npcs)
+                {
+                    if(n.spot < world_npc_spot_count && world_npc_spots[n.spot].favourite &&
+                       same_text(world_npc_spots[n.spot].favourite, favourite))
+                    {
+                        return &n;
+                    }
+                }
+
+                return nullptr;
+            };
+
+            npc* rider = npc_at_spot_of("Alyssa");
+            npc* groomer = npc_at_spot_of("Ella");
+            npc* builder = npc_at_spot_of("Aiden");
+            npc* bouncer = nullptr;
+
+            for(npc& n : npcs)
+            {
+                if(n.character == chr::BO && n.spot < world_npc_spot_count)
+                {
+                    bouncer = &n;
+                }
+            }
+
+            // A small pseudo-random number from a counter (the same every run: the dev tour stays repeatable).
+            auto jumble = [](int n) {
+                unsigned v = unsigned(n) * 2654435761u;
+                return int((v >> 16) & 0x7fff);
+            };
+
+            // The pony: ridden from one end of the paddock to the other (HORSE_X .. HORSE_FAR_X), over the mini rail in
+            // the middle. After a few runs it rests at the far end (the open side), where Ella brushes it. Without a
+            // rider it rests at the far end all the time (you feed and pat it from the open side).
+            constexpr int HORSE_FAR_X = world_horse_far.x - HALF_MAP;
+            constexpr int RAIL_X = world_paddock_rail.x - HALF_MAP;
+            constexpr int RIDE_RUNS = 4;            // runs (end to end) before a rest
+            constexpr int REST_FRAMES = 300;        // the rest at the far end (Ella brushes)
+            constexpr int HOP_HALF = 12;            // the hop starts and ends this far from the rail
+            constexpr int HOP_HEIGHT = 9;
+            bn::fixed pony_x = HORSE_FAR_X;
+            int pony_way = 0;                       // -1 riding left (towards the house), 1 right; 0 resting
+            int pony_runs = 0;
+            int pony_rest = rider ? REST_FRAMES / 2 : 0;
+            bool pony_stopped = false;              // (a chat with the rider stops it where it is)
+            bn::optional<bn::sprite_ptr> rail;
+            bn::optional<bn::sprite_ptr> brush;
+            bn::optional<bn::sprite_ptr> pony_note;
+
+            if(rider)
+            {
+                rail = bn::sprite_items::world_fx.create_sprite(RAIL_X, world_paddock_rail.y - HALF_MAP, 60);
+                rail->set_camera(camera);
+                rail->set_bg_priority(PRIORITY_BEHIND);     // (on the ground: behind the pony and the rider)
+                rail->set_z_order(2);
+                rider->sprite.set_tiles(character_sprite(rider->character).tiles_item(), FRAME_SIDE_SIT);
+            }
+
+            if(groomer)
+            {
+                brush = bn::sprite_items::world_fx.create_sprite(0, 0, 59);
+                brush->set_camera(camera);
+                brush->set_bg_priority(PRIORITY_IN_FRONT);
+                brush->set_z_order(-1);
+                brush->set_visible(false);
+            }
+
+            auto pony_resting_far = [&]() {
+                return pony_way == 0 && pony_x == HORSE_FAR_X;
+            };
+
+            // Puts the pony (and its rider) where pony_x says, `lift` px up (a hop).
+            auto place_pony = [&](int lift, bool facing_left) {
+                horse.set_position(pony_x, HORSE_Y - lift);
+                horse.set_horizontal_flip(facing_left);
+
+                if(rider)
+                {
+                    // (FRAME_SIDE_SIT: the rider's seat on the saddle, a little behind the pony's middle)
+                    rider->sprite.set_position(pony_x + (facing_left ? 2 : -2), HORSE_Y - lift - 13);
+                    rider->sprite.set_horizontal_flip(facing_left);
+                    sort_sprite(rider->sprite, false);
+                }
+            };
+
+            if(rider || groomer)
+            {
+                place_pony(0, false);
+            }
+
+            auto pony_tick = [&]() {
+                if(! rider && ! groomer)
+                {
+                    return;
+                }
+
+                int lift = 0;
+
+                if(! rider || pony_stopped)
+                {
+                    // (no rider: the pony rests at the far end; a chat: it waits)
+                }
+                else if(pony_way == 0)
+                {
+                    if(--pony_rest <= 0)
+                    {
+                        pony_way = -1;
+                        pony_runs = 0;
+                    }
+                }
+                else
+                {
+                    pony_x += bn::fixed(pony_way) / 2;
+
+                    if(pony_x <= HORSE_X || pony_x >= HORSE_FAR_X)
+                    {
+                        pony_x = pony_x <= HORSE_X ? bn::fixed(HORSE_X) : bn::fixed(HORSE_FAR_X);
+                        ++pony_runs;
+
+                        if(pony_runs >= RIDE_RUNS && pony_x == HORSE_FAR_X)
+                        {
+                            pony_way = 0;
+                            pony_rest = groomer ? REST_FRAMES : REST_FRAMES / 3;
+                        }
+                        else
+                        {
+                            pony_way = -pony_way;
+                        }
+                    }
+
+                    int d = bn::abs((pony_x - RAIL_X).integer());
+
+                    if(d < HOP_HALF)
+                    {
+                        // A hop over the rail: a little arc.
+                        int t = HOP_HALF - d;
+                        lift = HOP_HEIGHT * t * (2 * HOP_HALF - t) / (HOP_HALF * HOP_HALF);
+                    }
+                }
+
+                bool facing_left = pony_way < 0;
+                place_pony(lift, facing_left);
+                int t = frame_count();
+
+                if(pony_way != 0 && ! pony_stopped && rider)
+                {
+                    horse.set_tiles(bn::sprite_items::world_horse.tiles_item(), 0);
+                }
+
+                // Ella brushes it while it rests at her end (or all the time without a rider).
+                bool brushing = groomer && ! scripted && groomer->x == world_npc_spots[groomer->spot].x &&
+                                groomer->y == world_npc_spots[groomer->spot].y && (! rider || pony_resting_far());
+
+                if(brush)
+                {
+                    if(brushing)
+                    {
+                        // (the brush strokes along the pony's neck and back, a stroke every 24 frames, a pause now and then)
+                        int k = t % 24;
+                        int stroke = k < 12 ? k : 24 - k;
+                        bool pause = (t / 24) % 8 == 7;
+                        // (on the pony's neck, at Ella's end: it faces her while it rests)
+                        brush->set_position(HORSE_FAR_X + 3 + (pause ? 4 : stroke / 3), HORSE_Y - 7 + (stroke > 8 ? 1 : 0));
+                        brush->set_visible(true);
+                        groomer->sprite.set_tiles(character_sprite(groomer->character).tiles_item(),
+                                                  pause ? FRAME_SIDE : FRAME_SIDE_WALK_A);
+                        groomer->sprite.set_horizontal_flip(true);
+                    }
+                    else
+                    {
+                        brush->set_visible(false);
+                    }
+                }
+
+                // A happy note from the pony now and then while it's brushed.
+                if(brushing && t % 150 == 40 && ! pony_note)
+                {
+                    pony_note = bn::sprite_items::world_fx.create_sprite(HORSE_FAR_X + 10, HORSE_Y - 22, 62);
+                    pony_note->set_camera(camera);
+                    pony_note->set_bg_priority(1);
+                    pony_note->set_z_order(-1);
+                }
+
+                if(pony_note)
+                {
+                    int age = (t - 40) % 150;
+
+                    if(age >= 40 || ! brushing)
+                    {
+                        pony_note.reset();
+                    }
+                    else
+                    {
+                        pony_note->set_position(HORSE_FAR_X + 10 + (age / 10) % 2, HORSE_Y - 22 - age / 4);
+                    }
+                }
+            };
+
+            // Aiden's snowman (world_snowmen[AIDEN_SNOWMAN]): a hat, a scarf and a nose, each its own sprite
+            // (world_fx; progress::aiden_snowman()). The other snowmen keep their one outfit each.
+            constexpr int AIDEN_SNOWMAN = 1;
+            constexpr int aiden_hat_frames[progress::AIDEN_SNOWMAN_HATS] = { -1, 7, 53, 54 };
+            constexpr int aiden_scarf_frames[progress::AIDEN_SNOWMAN_SCARVES] = { -1, 8, 55, 56 };
+            constexpr int aiden_nose_frames[progress::AIDEN_SNOWMAN_NOSES] = { -1, 57, 58 };
+            bn::optional<bn::sprite_ptr> aiden_parts[3];
+
+            auto dress_aiden_snowman = [&](const progress::snowman_design& d) {
+                const world_cell& s = world_snowmen[AIDEN_SNOWMAN];
+                int frames[3] = { aiden_hat_frames[d.hat], aiden_scarf_frames[d.scarf], aiden_nose_frames[d.nose] };
+                // (the hat and scarf sit like the outfits' 1 and 2; the nose frame's (8, 8) on the drawn carrot)
+                int dys[3] = { outfit_dy[1] - (d.hat >= 2 ? 1 : 0), outfit_dy[2], -6 };   // (the Santa hat and
+                                                                                         // beanie sit a pixel higher)
+
+                for(int i = 0; i < 3; ++i)
+                {
+                    if(frames[i] < 0)
+                    {
+                        aiden_parts[i].reset();
+                        continue;
+                    }
+
+                    bn::fixed x = world_x(s.x);
+                    bn::fixed y = s.y * CELL - HALF_MAP + dys[i];
+
+                    if(! aiden_parts[i])
+                    {
+                        aiden_parts[i] = bn::sprite_items::world_fx.create_sprite(x, y, frames[i]);
+                        aiden_parts[i]->set_camera(camera);
+                        aiden_parts[i]->set_bg_priority(TOP_LAYER_PRIORITY);
+                        aiden_parts[i]->set_z_order(ORNAMENT_Z);
+                    }
+
+                    aiden_parts[i]->set_tiles(bn::sprite_items::world_fx.tiles_item(), frames[i]);
+                    aiden_parts[i]->set_position(x, y);
+                }
+            };
+
+            outfits[AIDEN_SNOWMAN].reset();     // (its old one-outfit save isn't shown any more)
+            dress_aiden_snowman(progress::aiden_snowman());
+
+            // Aiden faces his snowman and pats snow onto it now and then (a little puff of snow).
+            bn::optional<bn::sprite_ptr> snow_puff;
+
+            auto builder_tick = [&]() {
+                if(! builder || scripted)
+                {
+                    return;
+                }
+
+                const world_npc_spot& spot = world_npc_spots[builder->spot];
+
+                if(builder->x != spot.x || builder->y != spot.y)
+                {
+                    snow_puff.reset();
+                    return;
+                }
+
+                int t = frame_count() % 200;
+                bool left = world_snowmen[AIDEN_SNOWMAN].x < builder->x;
+                bool pat = t >= 150 && (t / 8) % 2 == 0;
+                builder->sprite.set_tiles(character_sprite(builder->character).tiles_item(),
+                                          pat ? FRAME_SIDE_WALK_B : FRAME_SIDE);
+                builder->sprite.set_horizontal_flip(left);
+
+                if(t == 156)
+                {
+                    snow_puff = bn::sprite_items::world_fx.create_sprite(
+                        world_x(world_snowmen[AIDEN_SNOWMAN].x) + (left ? 5 : -5), world_y(spot.y) + 4, 61);
+                    snow_puff->set_camera(camera);
+                    snow_puff->set_bg_priority(1);
+                    snow_puff->set_z_order(-1);
+                }
+                else if(t == 186)
+                {
+                    snow_puff.reset();
+                }
+            };
+
+            // Bo's paddle and ball (in his right hand, on your left when he faces you): the ball goes up and down.
+            bn::optional<bn::sprite_ptr> bo_paddle;
+            bn::optional<bn::sprite_ptr> bo_ball;
+
+            auto bounce_tick = [&]() {
+                if(! bouncer)
+                {
+                    return;
+                }
+
+                const world_npc_spot& spot = world_npc_spots[bouncer->spot];
+                bool home = bouncer->x == spot.x && bouncer->y == spot.y && ! scripted;
+
+                if(! home)
+                {
+                    bo_paddle.reset();
+                    bo_ball.reset();
+                    return;
+                }
+
+                bn::fixed bx = world_x(spot.x);
+                bn::fixed by = world_y(spot.y);
+                int priority = bouncer->sprite.bg_priority();
+
+                if(! bo_paddle)
+                {
+                    bo_paddle = bn::sprite_items::world_fx.create_sprite(bx - 7, by, 51);
+                    bo_ball = bn::sprite_items::world_fx.create_sprite(bx - 6, by - 6, 52);
+
+                    bo_paddle->set_camera(camera);
+                    bo_paddle->set_z_order(-1);
+                    bo_ball->set_camera(camera);
+                    bo_ball->set_z_order(-1);
+                }
+
+                bo_paddle->set_bg_priority(priority);
+                bo_ball->set_bg_priority(priority);
+                constexpr int PERIOD = 26;
+                int k = frame_count() % PERIOD;
+                int h = 16 * 4 * k * (PERIOD - k) / (PERIOD * PERIOD);
+                // (the handle in his hand, about 6 px below his middle; the ball comes back down onto the blade)
+                bo_paddle->set_position(bx - 8, by + 5 + (k < 2 ? 1 : 0));
+                bo_ball->set_position(bx - 7, by + 1 - h);
+            };
+
+            // The igloo's fisher: the bobber bobs (world_fx 15 and 47), a bite pulls it under (48, a splash), and
+            // every other bite a fish flips out of the hole and into the fish cooler beside them.
+            constexpr int ROD_X = world_igloo_hole.x * CELL + CELL / 2 - HALF_MAP;
+            constexpr int ROD_Y = world_igloo_hole.y * CELL - 5 - HALF_MAP;
+            constexpr int BOBBER_X = ROD_X + 4, BOBBER_Y = ROD_Y + 6;
+            constexpr int COOLER_X = world_igloo_fisher_spot.x * CELL + CELL + CELL / 2 - HALF_MAP;
+            constexpr int COOLER_Y = world_igloo_fisher_spot.y * CELL + 6 - HALF_MAP;
+            int fish_wait = 240;                    // frames until the next bite
+            int fish_bite = 0;                      // > 0: the bite (and the catch) in progress
+            int fish_bites = 0;
+            bn::optional<bn::sprite_ptr> fish_fx;   // the splash, then the fish in the air
+
+            auto fishing_tick = [&]() {
+                if(! igloo_rod || ! igloo_rod->visible() || scripted)
+                {
+                    fish_fx.reset();
+                    return;
+                }
+
+                constexpr int BITE = 36;            // frames the bobber is under
+                constexpr int FLIGHT = 34;          // frames the fish flies to the cooler
+                int t = frame_count();
+
+                if(fish_bite == 0)
+                {
+                    igloo_rod->set_tiles(bn::sprite_items::world_fx.tiles_item(), (t / 22) % 2 ? 47 : 15);
+
+                    if(--fish_wait <= 0)
+                    {
+                        fish_bite = 1;
+                        ++fish_bites;
+                    }
+
+                    return;
+                }
+
+                bool catches = fish_bites % 2 == 0;
+                int b = fish_bite++;
+
+                if(b == 1)
+                {
+                    igloo_rod->set_tiles(bn::sprite_items::world_fx.tiles_item(), 48);
+                    fish_fx = bn::sprite_items::world_fx.create_sprite(BOBBER_X, BOBBER_Y - 4, 50);
+                    fish_fx->set_camera(camera);
+                    fish_fx->set_bg_priority(1);
+                    fish_fx->set_z_order(-1);
+                }
+                else if(b == 1 + BITE / 2)
+                {
+                    igloo_rod->set_tiles(bn::sprite_items::world_fx.tiles_item(), (b / 4) % 2 ? 48 : 47);
+                }
+                else if(b == BITE)
+                {
+                    igloo_rod->set_tiles(bn::sprite_items::world_fx.tiles_item(), 15);
+
+                    if(catches && fish_fx)
+                    {
+                        fish_fx->set_tiles(bn::sprite_items::world_fx.tiles_item(), 49);
+                    }
+                    else
+                    {
+                        fish_fx.reset();
+                        fish_bite = 0;
+                        fish_wait = 200 + jumble(fish_bites) % 260;
+                    }
+                }
+                else if(b > BITE && fish_fx)
+                {
+                    int k = b - BITE;
+                    bn::fixed p = bn::fixed(k) / FLIGHT;
+                    bn::fixed x = BOBBER_X + (COOLER_X - BOBBER_X) * p;
+                    bn::fixed y = BOBBER_Y + (COOLER_Y - BOBBER_Y) * p - bn::fixed(22) * p * (1 - p) * 4;
+                    fish_fx->set_position(x, y);
+                    fish_fx->set_horizontal_flip((k / 6) % 2);
+
+                    if(k >= FLIGHT)
+                    {
+                        fish_fx.reset();
+                        fish_bite = 0;
+                        fish_wait = 200 + jumble(fish_bites) % 260;
+                        SB_EV("living town: the fisher caught a fish, bite ", fish_bites);
+                    }
+                }
+            };
+
+            if(rider || groomer || builder || bouncer)
+            {
+                SB_EV("living town 2:", rider ? " rider " : "", rider ? character_name(rider->character) : "",
+                      groomer ? " groomer " : "", groomer ? character_name(groomer->character) : "",
+                      builder ? " builder " : "", builder ? character_name(builder->character) : "",
+                      bouncer ? " bouncer Bo" : "");
+            }
+
+            // Everything in the living town, once a frame: in the walk loop (`may_start`), and in scenes (idle()), where
+            // nobody starts a new step.
+            auto living_tick = [&](bool may_start) {
+                jog_tick(may_start);
+                knit_tick();
+                cat_tick(may_start);
+                pony_tick();
+                builder_tick();
+                bounce_tick();
+                fishing_tick();
+            };
 
             // --- the King of the Pond trophy (world_trophy, 32x16) hangs over the igloo's doorway once anyone has caught
             // the King (progress::king_caught_count(); stage 4, decision 0026). The igloo is on the ground layer and nothing
@@ -2765,7 +3200,9 @@ namespace sb
                 constexpr int horse_pattern[16] = { 0, 0, 0, 0, 0, 1, 1, 2, 1, 1, 2, 1, 1, 0, 0, 0 };
                 constexpr int deer_pattern[12] = { 0, 0, 0, 1, 1, 1, 1, 0, 0, 2, 2, 0 };
                 int t = frame_count();
-                int hf = horse_override >= 0 ? horse_override : horse_pattern[(t / 20) % 16];
+                int hf = horse_override >= 0 ? horse_override :
+                         rider && pony_way != 0 && ! pony_stopped ? 0 :     // (head up while it's ridden)
+                         horse_pattern[(t / 20) % 16];
                 horse.set_tiles(bn::sprite_items::world_horse.tiles_item(), hf);
                 reindeer_a.set_tiles(bn::sprite_items::world_reindeer.tiles_item(),
                                      deer_petted == 0 ? 0 : deer_pattern[(t / 24) % 12]);
@@ -2936,6 +3373,11 @@ namespace sb
                     cats[i].sprite.set_z_order(z_for(1 + npcs.size() + i, 0));
                 }
 
+                if(rider)
+                {
+                    rider->sprite.set_z_order(-1);      // (on the pony: always in front of it; decision 0048)
+                }
+
                 auto overlaps = [](const bn::sprite_ptr& a, const bn::sprite_ptr& b) {
                     return bn::abs(a.x() - b.x()) < 16 && bn::abs(a.y() - b.y()) < 32;
                 };
@@ -3055,6 +3497,24 @@ namespace sb
             // Walk up to the pony and press A.
             auto talk_to_horse = [&]() {
                 clear_info();
+
+                if(rider)
+                {
+                    // Alyssa (or whoever rides) is on it: the pony stops (landing a hop) and she talks.
+                    pony_stopped = true;
+                    pony_tick();
+                    rider->sprite.set_tiles(character_sprite(rider->character).tiles_item(), FRAME_SIDE_SIT);
+                    rider->sprite.set_horizontal_flip(pony_x > player.x());
+                    bn::string<24> who_line(character_name(rider->character));
+                    who_line.append(":");
+                    const char* const* line = npc_lines[line_spot(rider->spot, who_at_spot)];
+                    SB_EV("living town: talked to the rider ", character_name(rider->character));
+                    message(who_line, line[0], line[1]);
+                    rider->sprite.set_horizontal_flip(pony_way < 0);
+                    pony_stopped = false;
+                    return;
+                }
+
                 sfx(bn::sound_items::sfx_select);
                 constexpr bn::string_view items[] = { "Feed an apple", "Pat the pony", "Never mind" };
                 int choice = menu(15, 1, items, 0, true);
@@ -3068,7 +3528,7 @@ namespace sb
                     for(int i = 0; i <= 20; ++i)
                     {
                         bn::fixed k = bn::fixed(i) / 20;
-                        effect.set_position(pos_x + (HORSE_X + 8 - pos_x) * k, pos_y - 8 + (HORSE_Y - 6 - pos_y + 8) * k - bn::fixed(18) * k * (1 - k) * 4);
+                        effect.set_position(pos_x + (horse.x() + 8 - pos_x) * k, pos_y - 8 + (horse.y() - 6 - pos_y + 8) * k - bn::fixed(18) * k * (1 - k) * 4);
                         idle(1);
                     }
 
@@ -3090,7 +3550,7 @@ namespace sb
 
                     for(int i = 0; i < 45; ++i)
                     {
-                        effect.set_position(HORSE_X + 6, HORSE_Y - 22 - i / 3);
+                        effect.set_position(horse.x() + 6, horse.y() - 22 - i / 3);
                         idle(1);
                     }
 
@@ -3107,7 +3567,7 @@ namespace sb
 
                     for(int i = 0; i < 40; ++i)
                     {
-                        effect.set_position(HORSE_X + 6, HORSE_Y - 22 - i / 3);
+                        effect.set_position(horse.x() + 6, horse.y() - 22 - i / 3);
                         idle(1);
                     }
 
@@ -3995,6 +4455,76 @@ namespace sb
                 }
             };
 
+            // Dressing up Aiden's snowman (decision 0048): a menu with its hat, scarf and nose. A on a row puts on the next
+            // one (you see it on the snowman at once), "Done" (or B) keeps it: saved. `speaker` is whoever stands by
+            // it and talks you through it (nullptr: you pressed A on the snowman itself).
+            auto design_snowman = [&](npc* speaker) {
+                constexpr const char* hat_names[progress::AIDEN_SNOWMAN_HATS] = { "None", "Top hat", "Santa", "Beanie" };
+                constexpr const char* scarf_names[progress::AIDEN_SNOWMAN_SCARVES] = { "None", "Red", "Green", "Blue" };
+                constexpr const char* nose_names[progress::AIDEN_SNOWMAN_NOSES] = { "Carrot", "Coal", "Berry" };
+                bool aidens = speaker && speaker->character == chr::AIDEN;
+                bool yours = player_character() == chr::AIDEN;
+                clear_info();
+                sfx(bn::sound_items::sfx_select);
+
+                if(speaker)
+                {
+                    message(name_label(speaker->character), aidens ? "Help me dress up my snowman!" :
+                            "Let's dress Aiden's snowman!", "Pick a hat, a scarf and a nose.");
+                }
+
+                progress::snowman_design d = progress::aiden_snowman();
+                int cursor = 0;
+
+                while(true)
+                {
+                    bn::string<20> rows[3];
+                    rows[0].append("Hat: ");
+                    rows[0].append(hat_names[d.hat]);
+                    rows[1].append("Scarf: ");
+                    rows[1].append(scarf_names[d.scarf]);
+                    rows[2].append("Nose: ");
+                    rows[2].append(nose_names[d.nose]);
+                    bn::string_view items[4] = { rows[0], rows[1], rows[2], "Done" };
+                    int choice = menu(15, 1, items, cursor, true);
+
+                    if(choice < 0 || choice == 3)
+                    {
+                        break;
+                    }
+
+                    if(choice == 0)
+                    {
+                        d.hat = (d.hat + 1) % progress::AIDEN_SNOWMAN_HATS;
+                    }
+                    else if(choice == 1)
+                    {
+                        d.scarf = (d.scarf + 1) % progress::AIDEN_SNOWMAN_SCARVES;
+                    }
+                    else
+                    {
+                        d.nose = (d.nose + 1) % progress::AIDEN_SNOWMAN_NOSES;
+                    }
+
+                    dress_aiden_snowman(d);
+                    sfx(bn::sound_items::sfx_select);
+                    cursor = choice;
+                }
+
+                progress::set_aiden_snowman(d);
+                sfx(bn::sound_items::sfx_confirm);
+                SB_EV("living town: Aiden's snowman hat ", d.hat, " scarf ", d.scarf, " nose ", d.nose);
+
+                if(aidens)
+                {
+                    message("Aiden:", "Looking sharp! Now let's go", "sledding on the Big Hill!");
+                }
+                else
+                {
+                    message(yours ? "Your snowman looks great!" : "Aiden's snowman looks great!");
+                }
+            };
+
             auto snowman_at = [](int x, int y) {
                 for(int i = 0; i < world_snowman_count; ++i)
                 {
@@ -4605,6 +5135,69 @@ namespace sb
                     fisher_walks_up_with_bait(*n);
                     update_news();
                 }
+            };
+
+            // Ma Long's news (decision 0048): once Ping Pong's Gold is earned (right after its handover), Bo (or whoever
+            // stands at his spot) walks up to you, once: Ma Long wants to play you. Then he goes back to his ball.
+            auto malong_news_on_arrival = [&]() {
+                if(! progress::intro_seen() || ! progress::malong_unlocked() || progress::malong_announced())
+                {
+                    return;
+                }
+
+                if(progress::malong_beaten())
+                {
+                    progress::set_malong_announced();   // (beaten before the walk-up existed: no news to bring)
+                    return;
+                }
+
+                npc* n = npc_at_spot_of("Bo");
+                scripted = true;
+                SB_EV("malong walk-up: ", n ? character_name(n->character) : "nobody");
+                bool reached = n && fisher_walks_to_you(*n, with_you("Hey, ", "!"));
+
+                if(reached)
+                {
+                    idle(6);
+                    SB_SHOT("malong_walkup");
+                }
+
+                bn::string<16> label;
+
+                if(n)
+                {
+                    label = name_label(n->character);
+                }
+
+                sfx(bn::sound_items::sfx_confirm);
+                message(label, "Ma Long has seen how good", "you are and wants to play you!");
+                message(label, "Go back in! The Rec Hall's", "waiting for you.");
+                progress::set_malong_announced();
+
+                if(n)
+                {
+                    const world_npc_spot& home = world_npc_spots[n->spot];
+                    npc* who[2] = { n, nullptr };
+                    cell_path paths[2];
+
+                    if(! (n->x == home.x && n->y == home.y) &&
+                       find_path(n->x, n->y, home.x, home.y, fisher_can_walk, paths[0]))
+                    {
+                        walk_npcs(who, paths, true);
+                    }
+
+                    put_guide(*n, home.x, home.y);
+                    n->sprite.set_tiles(character_sprite(n->character).tiles_item(), FRAME_DOWN);
+                    n->sprite.set_horizontal_flip(false);
+                }
+
+                if(npc* f = igloo_fisher())
+                {
+                    fisher_fishes(*f);      // (the walk-up put the igloo's rod away)
+                }
+
+                update_news();
+                scripted = false;
             };
 
             // Facing the trophy over the igloo's door (the igloo cells under it) once it's up.
@@ -5786,6 +6379,7 @@ namespace sb
             if(next == action::NONE)
             {
                 igloo_news_on_arrival();
+                malong_news_on_arrival();
             }
 
             int snowball_cooldown = 0;
@@ -5923,6 +6517,13 @@ namespace sb
                                 clear_info();
                                 talk_to_igloo(*n);
                             }
+                            else if(n && n == builder)
+                            {
+                                int face = dir == DIR_DOWN ? FRAME_UP : dir == DIR_UP ? FRAME_DOWN : FRAME_SIDE;
+                                n->sprite.set_tiles(character_sprite(n->character).tiles_item(), face);
+                                n->sprite.set_horizontal_flip(dir == DIR_RIGHT);
+                                design_snowman(n);
+                            }
                             else if(n)
                             {
                                 settle(*n);     // (Cheng stops jogging for a chat)
@@ -5939,6 +6540,17 @@ namespace sb
                                 bn::string<24> who_line(character_name(n->character));
                                 who_line.append(":");
                                 const char* const* line = npc_lines[line_spot(n->spot, who_at_spot)];
+
+                                // Bo's spot after Ma Long's walk-up (decision 0048): until he's beaten, a reminder;
+                                // then the golden paddle.
+                                constexpr const char* malong_waiting[2] = { "Ma Long is waiting for you", "in the Rec Hall! Go get him!" };
+                                constexpr const char* malong_done[2] = { "You beat Ma Long?! That", "golden paddle is so cool!" };
+
+                                if(n == npc_at_spot_of("Bo") && progress::malong_announced())
+                                {
+                                    line = progress::malong_beaten() ? malong_done : malong_waiting;
+                                }
+
                                 message(who_line, line[0], line[1]);
                                 n->sprite.set_tiles(character_sprite(n->character).tiles_item(), FRAME_DOWN);
                                 n->sprite.set_horizontal_flip(false);
@@ -5955,7 +6567,11 @@ namespace sb
                             {
                                 sit_on_bench(fx, fy);
                             }
-                            else if(int s = snowman_at(fx, fy); s >= 0)
+                            else if(int s = snowman_at(fx, fy); s == AIDEN_SNOWMAN)
+                            {
+                                design_snowman(nullptr);
+                            }
+                            else if(s >= 0)
                             {
                                 change_outfit(s);
                             }
@@ -6219,7 +6835,16 @@ namespace sb
             panel_clear();
         }
 
-        // The map's sprites and background are gone now, so the next scene has all the memory.
+    }
+    }
+
+    void world_map_scene()
+    {
+        action next = action::NONE;
+        int next_arg = 0;
+        world_map_run(next, next_arg);
+
+        // The map's sprites, background and stack are gone now, so the next scene has all the memory.
         run_exit_action(next, next_arg);
     }
 }
