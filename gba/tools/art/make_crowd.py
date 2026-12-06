@@ -2,8 +2,8 @@
 
 The GBA only has 16 sprite palettes, and every character normally has its own. Eight spectators would use
 them all up, so this script copies three frames of every character (stand, side, cheer) and repaints them
-with TWO shared 15-colour palettes (characters 1-5 share one, 6-10 the other). Colours that don't fit are
-replaced by the closest one, which is hard to notice on small background characters.
+with TWO shared 15-colour palettes (GROUPS below). Colours that don't fit are replaced by the closest one, which
+is hard to notice on small background characters.
 
 Reads graphics/characters/chr_<name>.bmp, writes graphics/crowd/crowd_<name>.bmp (16x96: 3 frames of 16x32).
 Run after changing the characters:  python3 tools/art/make_crowd.py
@@ -18,6 +18,8 @@ SRC = os.path.join(ROOT, "graphics", "characters")
 OUT = os.path.join(ROOT, "graphics", "crowd")
 NAMES = ["adam", "charly", "billy", "bo", "cherry", "lillian", "cheng", "ella", "aiden", "alyssa"]  # sb_characters order
 FRAMES = [0, 6, 11]     # stand (facing you), side (facing right), cheer
+GROUPS = (NAMES[:5], NAMES[5:])   # who shares a palette: characters 1-5 and 6-10
+WEIGHT = {"charly": 4}            # his colours count 4x when choosing the palette (his look is not to change)
 
 
 def read_bmp(path):
@@ -48,25 +50,23 @@ def distance(a, b):
     return sum((p - q) ** 2 for p, q in zip(a, b))
 
 
-def shared_palette(canvases, size=15):
+def shared_palette(canvases, size=15, weights=None):
     counts = {}
-    for c in canvases:
+    for c, w in zip(canvases, weights or [1] * len(canvases)):
         for p in c.px:
             if p is not None:
-                counts[p] = counts.get(p, 0) + 1
+                counts[p] = counts.get(p, 0) + w
     colours = sorted(counts, key=lambda col: -counts[col])
-    # merge the closest pair (dropping the rarer colour) until it fits
+
+    # Drop, one at a time, the colour whose loss costs least: the cost is every pixel's distance to the colour it
+    # ends up as (its closest one left). Decision 0058: it used to merge the two closest colours, which could
+    # repaint a whole coat to save a few pixels of hair shine.
     while len(colours) > size:
-        best = None
-        for i in range(len(colours)):
-            for j in range(i + 1, len(colours)):
-                d = distance(colours[i], colours[j])
-                if best is None or d < best[0]:
-                    best = (d, i, j)
-        _, i, j = best
-        keep, drop = (colours[i], colours[j]) if counts[colours[i]] >= counts[colours[j]] else (colours[j], colours[i])
-        counts[keep] += counts[drop]
-        colours.remove(drop)
+        extra = {q: 0 for q in colours}          # what dropping q adds: its pixels move to their next closest
+        for col, n in counts.items():
+            d = sorted((distance(col, q), k) for k, q in enumerate(colours))
+            extra[colours[d[0][1]]] += n * (d[1][0] - d[0][0])
+        colours.remove(min(colours, key=lambda q: extra[q]))
     return colours
 
 
@@ -81,8 +81,9 @@ def main():
                 for x in range(16):
                     sheet.set(x, k * 32 + y, src.get(x, f * 32 + y))
         sheets.append(sheet)
-    for group in (range(0, 5), range(5, 10)):
-        pal = shared_palette([sheets[i] for i in group])
+    assert sorted(sum(GROUPS, [])) == sorted(NAMES)
+    for group in ([NAMES.index(n) for n in g] for g in GROUPS):
+        pal = shared_palette([sheets[i] for i in group], weights=[WEIGHT.get(NAMES[i], 1) for i in group])
         for i in group:
             sheet = sheets[i]
             sheet.px = [None if p is None else min(pal, key=lambda q: distance(p, q)) for p in sheet.px]
