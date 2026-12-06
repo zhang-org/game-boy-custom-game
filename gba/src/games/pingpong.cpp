@@ -284,6 +284,14 @@ namespace
         //  name      speed react attack weak range miss tell normal attack serve spin% | charge front back  bar   perf str ok | float strong | ret close | perfect serve: back lob attack | dash
         { "Ma Long", 1.3,  8,   28,    88,  16,   102, 16,  46,    34,    44,   45,   24,    6,    1,    1.05, 1,   5,  10,  50,  5,     80, 20,    90,  25,  10,  1.5, 0, 85, 4,  22 };
     constexpr int MALONG_PERFECT_RETURN_FLOATER = 30;   // his return of your PERFECT smash: a floater this often
+    // Decision 0055: your weaker power shots (not much charge, not PERFECT: difficulty below MALONG_ATTACK_POWER_BELOW,
+    // where everything else uses attack_below 28) come back as his fast attacking shot, like your plain auto hits do,
+    // not as his slower normal shot. And his normal and
+    // attacking shots aimed near the middle of the table are a little faster (you get to them more easily):
+    // up to MALONG_CENTRE_FASTER frames less flight time in the very middle, fading to none MALONG_CENTRE_X out.
+    constexpr int MALONG_ATTACK_POWER_BELOW = 60;
+    constexpr int MALONG_CENTRE_X = 24;
+    constexpr int MALONG_CENTRE_FASTER = 6;
     constexpr const char* MALONG_NAME = "Ma Long";
 
     // ---- Training with the ball robot (same Easy / Medium / Hard choice as a match)
@@ -1992,6 +2000,18 @@ namespace
             return sb::rand_range(-max_off, max_off);
         }
 
+        // Ma Long's shots to the middle of the table fly a little faster (decision 0055); everyone else's: 0.
+        int centre_faster(bn::fixed tx) const
+        {
+            if(! malong)
+            {
+                return 0;
+            }
+
+            int off = bn::abs(tx).round_integer();
+            return off >= MALONG_CENTRE_X ? 0 : (MALONG_CENTRE_X - off) * MALONG_CENTRE_FASTER / MALONG_CENTRE_X;
+        }
+
         void cpu_hit()
         {
             int speedup = bn::min(rally_hits / RALLY_HITS_PER_SPEEDUP, RALLY_SPEEDUP_MAX);
@@ -2007,10 +2027,10 @@ namespace
             {
             case PLAN_ATTACK:
                 kind = SHOT_CPU_ATTACK;
-                plan_shot(ball, tx, sb::rand_range(22, 32), level->attack_frames - speedup);
+                plan_shot(ball, tx, sb::rand_range(22, 32), level->attack_frames - speedup - centre_faster(tx));
                 break;
             case PLAN_NORMAL:
-                plan_shot(ball, tx, sb::rand_range(14, 30), level->normal_frames - speedup);
+                plan_shot(ball, tx, sb::rand_range(14, 30), level->normal_frames - speedup - centre_faster(tx));
                 break;
             case PLAN_WEAK:
                 // A slow, high floater: short, so it bounces up high. Smash it!
@@ -2275,7 +2295,8 @@ namespace
                     cpu_boost = dash_now(bn::max(level->smash_dash, bn::fixed(1.5)));   // it dives to block it
                 }
             }
-            else if(! decided && (difficulty < level->attack_below || (kind == SHOT_LOB && at.h >= SMASH_MIN_HEIGHT)))
+            else if(! decided && (difficulty < level->attack_below || (kind == SHOT_LOB && at.h >= SMASH_MIN_HEIGHT) ||
+                                  (malong && smash && ! last_perfect && difficulty < MALONG_ATTACK_POWER_BELOW)))
             {
                 plan = PLAN_ATTACK;
             }
