@@ -79,4 +79,39 @@ Why there and not in the playfield:
 The pages are unchanged and still true: the controls are still just Left/Right, and the new platforms behave like shelves and movers. The new twists are explained by their zone banners ("Aurora: wind!", "The Moon: floaty!"). The goals are unchanged, so the ornament card is unchanged. Adam reviews the how-to pages later.
 
 ## Changing it
-Add a new decision file. The numbers are at the top of `climb.cpp` (`GAP_*_TOP`, `*_pct()`, `CAM_TOW`, `CATCH_*`, `ZONE_START`, `WIND_*`, `MOON_*`, `BOB_AMP`, `WATCH_*`). 0027's two promises still hold for any change.
+Add a new decision file. The numbers are at the top of `climb.cpp` (`GAP_*_TOP`, `*_pct()`, `CAM_TOW`, `CATCH_*`, `REINDEER_*`, `ZONE_START`, `WIND_*`, `MOON_*`, `BOB_AMP`, `WATCH_*`). 0027's two promises still hold for any change.
+
+## Follow-up: cookies, more reindeer, bigger wind (Adam's playtest of this PR)
+Cloud difficulty is unchanged. Adam decides about it after his next playtest.
+
+**1. Cookies look like cookies now.** The breaking gingerbread used to be a thin bar in the same browns as the wooden shelves, so at a glance it looked like a shelf. Now it's a **thick, dark, round-cornered cookie**. It has a scalloped underside, a white icing squiggle, red and green gumdrops, a crack already showing down the middle, and crumbs falling under it. When it breaks, the crack opens, more crumbs fall, and the two halves tip away (`gingerbread()` in `make_climb.py`). The shelves are still thin, light planks on brackets. The hitbox is the same: surface row 4, 24 px wide. The cookie looks the same in every zone, and none of the zones' own shelves look like it: light wood (workshop), snowy wood (rooftops, clouds, stars), ice (Aurora), grey moon rock (Moon), gold stars (North Star). The palette is unchanged.
+
+**2. More reindeer, in more places.** The tow itself is exactly the same (`BOOST_FRAMES` x `BOOST_SPEED`).
+
+| | Before | Now |
+|---|---|---|
+| The first one | from 250 m | from 120 m (`REINDEER_FIRST`) |
+| Gap after one | always at least 250 m | a new random 150-230 m each time (`REINDEER_SPACE_MIN/MAX`) |
+| Chance on each plain chain shelf after that | 4% | 6% (`REINDEER_PCT`) |
+| Where | right over the shelf, 17 px up | up to 36 px to either side of the shelf (`REINDEER_DX`), kept clear of the side panels, and 17-40 px up (`REINDEER_DY_MIN/MAX`) |
+
+- **Always reachable:** you touch it when your feet come within 28 px below its middle. So even the highest one (40 px up) needs only 12 px of a 69 px bounce from its shelf (`static_assert`). Sideways it's at most 36 px off, and there's a whole bounce to steer. It never comes inside the easy shelves where the last reindeer drops you, and never over a spring or a mover.
+- **The bots now go for a reindeer** they can reach on the current bounce, as a person would (`autopilot()`). The log line ends `reindeer <n>`. The dev log adds `EV climb reindeer spawn <m> m dx <px> dy <px>` and the shot `climb_reindeer_seen`, taken when one first comes on screen.
+
+**3. The Aurora's wind shows.** The streaks were 8x8 dots of five flakes. Now there are six 32x8 gusts, each made of two long dashed lines that brighten towards a flake at the front, so you can see which way the wind blows. They're still hidden while the wind turns round. That hiding used to be undone by `render()` every frame, which is fixed. The wind itself is unchanged.
+
+**Bot heights** (same method as above: 2 x 1 200 000 frames per bot). "Seeking" is the bot that now goes for reindeer. "Old bot" is the bot from the table above, which only catches a reindeer by luck. Its "before" row is the "after" row of that table.
+
+| Bot | | Reindeer per climb | 400 m | 550 m | **750 m** | 900 m |
+|---|---|---|---|---|---|---|
+| 1 weak, seeking | before / now | 0.27 / 0.74 | 29% / 34% | 15% / 19% | **4% / 6%** | 1% / 2% |
+| 2 average, seeking | before / now | 0.93 / 1.89 | 78% / 80% | 68% / 67% | **40% / 42%** | 17% / 24% |
+| 3 strong, seeking | before / now | 1.40 / 2.48 | 97% / 96% | 90% / 90% | **69% / 71%** | 41% / 42% |
+| 1 weak, old bot | before / now | (not logged) / 0.45 | 26% / 32% | 11% / 15% | **3% / 5%** | 0% / 1% |
+| 2 average, old bot | before / now | (not logged) / 1.06 | 78% / 78% | 62% / 65% | **35% / 38%** | 17% / 20% |
+| 3 strong, old bot | before / now | (not logged) / 1.31 | 96% / 96% | 87% / 88% | **64% / 64%** | 35% / 31% |
+
+- A climber who goes for them now meets about **twice as many reindeer**. Gold stays a real challenge: the average bot reaches 750 m in **42% of climbs (was 40%)**, and the old bot in 38% (was 35%). That's well under the 45% where we'd tone it down. The weak bot gains most lower down (400 m: 34%, was 29%), because the first reindeer now comes from 120 m. The goals stay 120 / 400 / 750 m.
+- (About 600 climbs per row for the average bot, so a difference of 2 or 3 points is about the size of the noise.)
+
+**How to play:** the Platforms page shows the cookie with the game's own sprite, so it shows the new cookie automatically. The words ("Cookie breaks", "A reindeer gives you a free ride up!") are still true.

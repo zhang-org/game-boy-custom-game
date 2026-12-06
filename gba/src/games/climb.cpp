@@ -148,6 +148,22 @@ namespace
     constexpr int CATCH_BELOW = 140, CATCH_ABOVE = 16;
     constexpr int CATCH_GAP = 26;
 
+    // Where and how often a reindeer turns up (follow-up to decision 0041: more often, and not on a fixed rhythm).
+    // After one, the next can't come for REINDEER_SPACE_MIN..MAX m (a new random spacing each time; it was always
+    // 250 m), then each plain chain shelf has a REINDEER_PCT % chance (was 4). It hovers over that shelf, up to
+    // REINDEER_DX px to either side (but clear of the side panels) and REINDEER_DY_MIN..MAX px above it (it was
+    // always right over the shelf, 17 px up): always inside one bounce from the shelf, so it's never out of reach.
+    // The tow itself (BOOST_FRAMES x BOOST_SPEED) is unchanged.
+    constexpr int REINDEER_FIRST = 120;     // none below the rooftops
+    constexpr int REINDEER_SPACE_MIN = 150, REINDEER_SPACE_MAX = 230;
+    constexpr int REINDEER_PCT = 6;
+    constexpr int REINDEER_DX = 36;
+    constexpr int REINDEER_EDGE = FIELD_HALF - 16;  // its middle stays this far in (the sprite is 32 px wide)
+    constexpr int REINDEER_DY_MIN = 17, REINDEER_DY_MAX = 40;
+    // You touch it when your feet are within 28 px below its middle (the touch test in collide()); a bounce
+    // lifts your feet JUMP_HEIGHT, so the highest one is still well inside a bounce.
+    static_assert(REINDEER_DY_MAX - 28 <= JUMP_HEIGHT - 24, "a reindeer must stay reachable from its shelf");
+
     // ------------------------------------------------------------------------------------------ the level
     // The "chain": a line of platforms you can bounce on that stay (shelves and movers), each at most MAX_GAP above
     // the one before. Gingerbread, cloud puffs (gone once used) and the spare shelves between them are never part
@@ -205,7 +221,7 @@ namespace
     // wind or against it, there's always a way round the wrapping playfield that it helps.
     constexpr fixed WIND_SPEED = 0.35;
     constexpr int WIND_CYCLE = 600;
-    constexpr int WIND_STREAKS = 4;         // the drifting snow that shows it
+    constexpr int WIND_STREAKS = 6;         // the gusts of snow that show it (32 px long since the follow-up)
 
     // The Moon: gravity x0.7 and the bounce x0.837 (the square root), so every bounce is as high as anywhere else
     // (the level and both promises stay the same) but takes about 20% longer. The choice is made at each bounce,
@@ -327,6 +343,7 @@ namespace
         int t = 0;
         bool towing = false;
         bool leaving = false;
+        bool seen = false;      // it has come on screen (the dev log's shot)
     };
 
     constexpr int ORNAMENT_POPUP_FRAMES = 110;
@@ -475,6 +492,7 @@ namespace
             _springs = 0;
             _boosts = 0;
             _last_reindeer_m = 0;
+            _reindeer_space = sb::rand_range(0, REINDEER_SPACE_MAX - REINDEER_SPACE_MIN);
             _gen_y = 0;
             _gen_x = 0;
             _zone = 0;
@@ -613,6 +631,11 @@ namespace
         int springs() const
         {
             return _springs;
+        }
+
+        int boosts() const
+        {
+            return _boosts;
         }
 
         // "Get ready": text in the middle of the playfield. (The next ornament is in the left panel, so no goal box:
@@ -755,6 +778,7 @@ namespace
         fixed _catch_lo, _catch_hi; // the easy shelves round where the reindeer drops you
         bn::vector<bn::sprite_ptr, WIND_STREAKS> _wind;    // the Aurora's drifting snow
         fixed _wind_x[WIND_STREAKS], _wind_y[WIND_STREAKS];
+        bool _wind_shown = false;
         watcher _watch[2];          // the family at the windows (left, right)
         uint32_t _deco = 0x2545f491;    // the family's own random numbers (the level's stay as they were)
         int _visits = 0;
@@ -776,6 +800,7 @@ namespace
         int _frames = 0;
         int _springs = 0, _boosts = 0;
         int _last_reindeer_m = 0;
+        int _reindeer_space = 0;    // metres from the last reindeer before the next can come (random each time)
         fixed _gen_y, _gen_x;       // the last chain platform
         fixed _last_land;           // where the feet last bounced (dev audit)
         bool _floor_alive = true;
@@ -980,6 +1005,12 @@ namespace
             {
                 reindeer& r = *_reindeer;
                 ++r.t;
+
+                if(! r.seen && ! r.towing && _cam - r.y > -40)
+                {
+                    r.seen = true;
+                    SB_SHOT("climb_reindeer_seen");
+                }
 
                 if(r.towing)
                 {
@@ -1434,15 +1465,21 @@ namespace
                 add_platform(GINGER, pick_x_away(x, x, AWAY), y + sb::rand_range(-2, 2), false);
             }
 
-            // A reindeer, rarely, over a plain shelf.
-            if(! _reindeer && kind == SHELF && ! spring && m >= 120 && m - _last_reindeer_m >= 250 &&
-               sb::rand_range(0, 99) < 4)
+            // Now and then a reindeer, somewhere above a plain shelf (never where the last one drops you).
+            if(! _reindeer && kind == SHELF && ! spring && ! catching && m >= REINDEER_FIRST &&
+               m - _last_reindeer_m >= _reindeer_space && sb::rand_range(0, 99) < REINDEER_PCT)
             {
                 bn::sprite_ptr s = bn::sprite_items::climb_reindeer.create_sprite(0, 0);
                 s.set_bg_priority(SPRITE_PRIORITY);
                 s.set_z_order(Z_REINDEER);
-                _reindeer.emplace(reindeer{ bn::move(s), x, y + 17 });
+                // (Kept clear of the side panels, so all of it shows.)
+                fixed rx = bn::clamp(x + sb::rand_range(-REINDEER_DX, REINDEER_DX), fixed(-REINDEER_EDGE),
+                                     fixed(REINDEER_EDGE));
+                int dy = sb::rand_range(REINDEER_DY_MIN, REINDEER_DY_MAX);
+                _reindeer.emplace(reindeer{ bn::move(s), rx, y + dy });
                 _last_reindeer_m = m;
+                _reindeer_space = sb::rand_range(REINDEER_SPACE_MIN, REINDEER_SPACE_MAX);
+                SB_EV("climb reindeer spawn ", m, " m dx ", (rx - x).integer(), " dy ", dy);
             }
 
             _gen_y = y;
@@ -1531,8 +1568,8 @@ namespace
                     s.set_bg_priority(SPRITE_PRIORITY);
                     s.set_z_order(Z_WIND);
                     s.set_visible(_scene_visible);
-                    _wind_x[i] = -FIELD_HALF + 4 + i * 37;
-                    _wind_y[i] = -64 + i * 37;
+                    _wind_x[i] = -FIELD_HALF + 4 + i * 53 % FIELD_W;
+                    _wind_y[i] = -76 + i * 28;
                     _wind.push_back(bn::move(s));
                 }
             }
@@ -1551,21 +1588,8 @@ namespace
                 _wind[i].set_horizontal_flip(w < 0);
             }
 
-            // Hardly any wind as it turns round: hide the snow.
-            if(bn::abs(w) < fixed(0.06))
-            {
-                for(bn::sprite_ptr& s : _wind)
-                {
-                    s.set_visible(false);
-                }
-            }
-            else if(_scene_visible)
-            {
-                for(bn::sprite_ptr& s : _wind)
-                {
-                    s.set_visible(true);
-                }
-            }
+            // Hardly any wind as it turns round: hide the snow (render() places them only while it shows).
+            _wind_shown = bn::abs(w) >= fixed(0.06);
         }
 
         // -------------------------------------------------------------------------- the family at the windows
@@ -1975,6 +1999,11 @@ namespace
             for(int i = 0; i < _wind.size(); ++i)
             {
                 place(_wind[i], _wind_x[i], _wind_y[i]);
+
+                if(! _wind_shown)
+                {
+                    _wind[i].set_visible(false);
+                }
             }
 
             render_family();
@@ -2140,6 +2169,19 @@ namespace
                         s_has_target = true;
                         break;
                     }
+                }
+            }
+
+            // A reindeer it can reach on this bounce beats any platform (a person goes for it too): its feet must
+            // get up to the reindeer's touch box (see the touch test in collide()) and not be past it.
+            if(_reindeer && ! _reindeer->towing && ! _reindeer->leaving && _boost == 0)
+            {
+                const reindeer& r = *_reindeer;
+
+                if(_vy > 0 && apex >= r.y - BODY_H - 8 && _y <= r.y + 8)
+                {
+                    s_target_x = r.x;
+                    s_has_target = true;
                 }
             }
 
@@ -2605,7 +2647,7 @@ void sb::climb_run()
 #ifdef CLIMB_AUTOPILOT
             ++run;
             BN_LOG("climb: run ", run, " end height ", game.metres(), " frames ", game.frames(), " springs ",
-                   game.springs());
+                   game.springs(), " reindeer ", game.boosts());
             submit_score(GAME_CLIMB, game.metres(), player_character());
             progress::report_result(GAME_CLIMB, 0, game.metres());
             game.reset();
