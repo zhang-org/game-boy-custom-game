@@ -15,12 +15,14 @@
 //   scores nothing). Quitting from the pause menu keeps the score. Hidden until the skis are unlocked
 //   (sb::progress::skis_unlocked(), decision 0065): not in the mode menu, no Endless how-to page
 //   (controls_pages_now()), no record on the map or the High scores screen (sled_best_text(), sled_mode_record()).
+//   Endless is skied (decision 0065, "skiing" below): the player rides their ski sheet instead of the sled, with
+//   Cherry (who gave them the skis on the map) leading them off at the start and skiing in at a wipeout.
 // Family on the sides (decision 0034): now and then the bank trees open up on one side and someone in the family
 //   (every other time a brother or sister) walks in and waves, or sleds alongside for a bit. Just for show.
-// The family (decision 0034): at the top, the player's brother or sister pushes the sled off during the countdown
-//   and "GO!" (family_pushers(): a Wang gets the other two, Cherry gets Charly, Bo and Billy: decision 0063); at a
-//   level's finish line everyone
-//   else runs in from both sides and cheers at the bottom (finish_cheer(); A skips to the results).
+// The family (decision 0034): at the top of a level the player's brother or sister pushes the sled off during the
+//   countdown and "GO!" (family_pushers(): a Wang gets the other two, Cherry gets Charly, Bo and Billy: decision
+//   0063; on skis Cherry leads instead); at a level's finish line everyone else runs in from both sides and cheers
+//   at the bottom (finish_cheer(); A skips to the results).
 // Scoring, Endless only (decisions 0023 and 0034): a point per metre (PX_PER_METRE pixels), a gate you ride
 //   through is GATE_POINTS_START (+10), and every 10th gate (golden) you ride through makes it GATE_POINTS_RAISE
 //   more from then on (+20, +30 ...: gate_value()), JUMP_POINTS for every jump. In the air the rider does a trick in both modes (trick_pose()).
@@ -65,7 +67,11 @@
 //   finish "EV sled finish crowd 9", "SHOT sled_cheer_run" (twice, mid run-in) and "SHOT sled_cheer"; a level's
 //   results box "SHOT sled_results".
 //
-// Art: tools/art/make_sled.py -> graphics/sled/. Music: sled_song.
+//   SB_TEST_SKIS with SLED_TEST_WIPEOUT=3 / SLED_TEST_MISS=3: straight onto skis. Every Endless run logs
+//   "EV sled ski teacher ...", "SHOT sled_ski_teacher" / "sled_ski_wave"; a ski wipeout "SHOT sled_ski_helper".
+//
+// Art: tools/art/make_sled.py -> graphics/sled/; the skiers and skis: tools/art/make_ski.py -> graphics/ski/.
+// Music: sled_song.
 #include "bn_bg_palette_ptr.h"
 #include "bn_bg_palettes.h"
 #include "bn_color.h"
@@ -417,7 +423,7 @@ namespace
     constexpr int TEACH_PEEL_FRAMES = 40;       // over this many frames, and waves as the hill carries her off
     constexpr int WIPE_HELP_FROM = 80;          // the wipeout (frames from the crash): she skis in from above ...
     constexpr int WIPE_HELP_ARRIVE = 128;       // ... and stops beside you here (before the results box at WIPE_END)
-    constexpr int WIPE_HELP_SIDE = 20;          // ... this far from you, on the middle's side ...
+    constexpr int WIPE_HELP_SIDE = 30;          // ... this far from you, on the middle's side ...
     constexpr int WIPE_HELP_BELOW = 18;         // ... and a little further down the hill (clear of the stamp)
 
     // ------------------------------------------------------------------------ tricks
@@ -4409,7 +4415,7 @@ namespace
         CONTROLS_PAGES[0],
         CONTROLS_PAGES[1],
         CONTROLS_PAGES[2],
-        { "Endless", ENDLESS_LABELS, "Ride through the gates! Every 10th is gold: each gate is then worth 10 more. "
+        { "Ski Endless", ENDLESS_LABELS, "Ski through the gates! Every 10th is gold: each gate is then worth 10 more. "
           "Misses cost no @.", sb::KEY_DPAD },
         { "Pause", PAUSE_LABELS, "Quit Endless and your score still counts.", sb::KEY_START },
     };
@@ -4452,6 +4458,14 @@ namespace
             _rider->set_visible(false);
             _rider_frame = sb::FRAME_SIT;
             _shadow = make(bn::sprite_items::sled_course, CF_SHADOW, zoom);
+
+            if(sb::progress::skis_unlocked())
+            {
+                // The Endless page skis (decision 0065): the player's ski sheet and the long skis, like the game.
+                _skier = make(ski_sheet(sb::player_character()), SKI_STRAIGHT, zoom);
+                _skier_skis = make(bn::sprite_items::ski_skis, 0, zoom);
+                _skier_frame = SKI_STRAIGHT;
+            }
 
             for(int i = 0; i < GATES; ++i)
             {
@@ -4497,6 +4511,7 @@ namespace
             }
 
             sb::controls_state state;
+            _skiing = kind(page) == PAGE_ENDLESS && _skier;
 
             switch(kind(page))
             {
@@ -4529,6 +4544,9 @@ namespace
         {
             _sled.reset();
             _rider.reset();
+            _skier.reset();
+            _skier_skis.reset();
+            _skiing = false;
             _shadow.reset();
             _flags.clear();
             _ramp.reset();
@@ -4557,7 +4575,9 @@ namespace
         sled_game& _game;
         bn::optional<bn::sprite_affine_mat_ptr> _trick_mat;
         bn::optional<bn::sprite_ptr> _sled, _rider, _shadow, _ramp, _log_l, _log_r, _tree, _rock, _banner_l, _banner_r,
-                                     _fx;
+                                     _fx, _skier, _skier_skis;
+        int _skier_frame = SKI_STRAIGHT;
+        bool _skiing = false;       // the Endless page: a skier instead of the sled (decision 0065)
         bn::vector<bn::sprite_ptr, GATES * 2> _flags;
         bn::vector<bn::sprite_ptr, 2> _puffs;
         sb::label _note;            // "+20" (the Endless page), "Spin!", "Paused"
@@ -4596,11 +4616,11 @@ namespace
             return sprite;
         }
 
-        bn::vector<bn::sprite_ptr*, 20> all()
+        bn::vector<bn::sprite_ptr*, 24> all()
         {
-            bn::vector<bn::sprite_ptr*, 20> list;
+            bn::vector<bn::sprite_ptr*, 24> list;
             bn::optional<bn::sprite_ptr>* singles[] = { &_sled, &_rider, &_shadow, &_ramp, &_log_l, &_log_r, &_tree,
-                                                        &_rock, &_banner_l, &_banner_r, &_fx };
+                                                        &_rock, &_banner_l, &_banner_r, &_fx, &_skier, &_skier_skis };
 
             for(bn::optional<bn::sprite_ptr>* s : singles)
             {
@@ -4729,6 +4749,25 @@ namespace
         // crash, the shadow on the snow).
         void place_sled()
         {
+            if(_skiing)
+            {
+                // Skiing: carving with the slide, bobbing when straight (the Endless page has no jumps or crashes).
+                int ski = _vx < -LEAN_THRESHOLD ? SKI_TURN_LEFT : _vx > LEAN_THRESHOLD ? SKI_TURN_RIGHT :
+                          (_travel.integer() / 20) % 2 ? SKI_STRAIGHT_B : SKI_STRAIGHT;
+
+                if(ski != _skier_frame)
+                {
+                    _skier_frame = ski;
+                    _skier->set_tiles(ski_sheet(sb::player_character()).tiles_item(), ski);
+                }
+
+                _skier_skis->set_tiles(bn::sprite_items::ski_skis.tiles_item(),
+                                       skis_frame_for(ski, sb::player_character()));
+                put(*_skier, _x, _travel + SKI_DY, Z_RIDER);
+                put(*_skier_skis, _x, _travel + SKI_DY + SKIS_DY, Z_SLED);
+                return;
+            }
+
             int frame = _vx < -LEAN_THRESHOLD ? 1 : _vx > LEAN_THRESHOLD ? 2 : 0;
             bn::fixed rider_dx = frame == 1 ? -1 : frame == 2 ? 1 : 0;
             bn::fixed rider_dy = RIDER_DY;
