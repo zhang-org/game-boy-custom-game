@@ -140,7 +140,7 @@ def build_layout():
         fill(x, y, x + w - 1, y + h - 1, "B")
     fill(24, 23, 28, 25, "B")      # the Snow Fort (gate in the middle cell, x=26)
     g[26][26] = "7"
-    for x, y in LAMPS + BENCHES + SNOWMEN:
+    for x, y in LAMPS + BENCHES + SNOWMEN + (SADDLE_RACK, PONY_HAY, CARROT_BUCKET):
         g[y][x] = "B"
     for x, y in ROCKS:
         g[y][x] = "o"
@@ -202,6 +202,10 @@ REC_HALL = (20, 10, 22, 14)
 # it, cut off the way across), and so is the mini rail. world_map.cpp blocks only the cells the pony stands on, and the
 # pony waits for you like Cheng does.
 RIDE_LANE = (9, 12, 11)
+# Alyssa's riding things (decision 0052), in a row on the snow between the north road and the lane: the saddle rack
+# by the Wang house's corner, two bales of hay, the carrot bucket. Blocked cells; press A facing one. (Not right above
+# Ella: her head covered it. Not below the lane: the Stable's roof covers the bottom half of the cells there.)
+SADDLE_RACK, PONY_HAY, CARROT_BUCKET = (8, 9), (9, 9), (10, 9)
 # Billy's igloo by the pond (x, y, width, height in cells; blocked, drawn on the ground), his fish cooler, and the
 # pond's one fishing hole (stage 4: there was a second one). Map polish 5 (decision 0031): he stood right beside the
 # Ice Fishing doormat (7,21), so trying to talk to him often put you in the game. Now he stands at IGLOO_FISHER_SPOT
@@ -919,6 +923,50 @@ def hay_bale(c, x, y, w, h):
             c.set(xx, yy, HAY_D if (xx * 3 + yy * 5) % 7 == 0 or yy == y + h - 2 else HAY)
     for xx in (x + w // 3, x + w - 1 - w // 3):
         c.vline(xx, y + 1, y + h - 2, BROWN)
+
+
+def paint_riding_props(c):
+    """Alyssa's riding things by the pony's lane (decision 0052): a saddle rack with a spare saddle and a bridle, two
+    bales of hay, and a wooden bucket of carrots, each standing on its cell's bottom edge."""
+    # The saddle rack: a wooden beam on two legs, a red saddle (gold edge, like the pony's) over it, a bridle hanging
+    # from the beam's end.
+    px, py = SADDLE_RACK[0] * CELL, SADDLE_RACK[1] * CELL + 3
+    c.ascii(px, py, [
+        "................",
+        "....oooooooo....",
+        "...oRRRRRRRRo...",
+        "..oRRRRRRRRRRo..",
+        "ooooRRRRRRRRoooo",
+        "oWWoRRRRRRRRoWbo",
+        "oDDoGGGGGGGGoDbo",
+        "o.ooRRRRRRRRo.bo",
+        "...oRGGGGGGRob.o",
+        "...ooooooooob.o.",
+        "..oWo.....oWobo.",
+        "..oWo.....oWoo..",
+        "..ooo.....ooo...",
+    ], {"o": OUTL, "R": RED, "G": GOLD, "W": WOOD, "D": WOOD_D, "b": BROWN})
+    # The hay: a big bale with a small one on top.
+    px, py = PONY_HAY[0] * CELL, PONY_HAY[1] * CELL
+    hay_bale(c, px + 1, py + 7, 14, 8)
+    hay_bale(c, px + 3, py + 2, 10, 6)
+    c.set(px + 14, py + 15, HAY_D)                    # a few loose stalks in the snow
+    c.set(px + 0, py + 15, HAY)
+    # The carrot bucket: a wooden tub with two hoops, carrots and their green tops sticking out.
+    px, py = CARROT_BUCKET[0] * CELL + 1, CARROT_BUCKET[1] * CELL + 5
+    c.ascii(px, py, [
+        "....g..g.g......",
+        "...gg.gg.gg.....",
+        "....c.cg.c......",
+        "...ocCcCcCco....",
+        "..oWWWWWWWWWo...",
+        "..oDDDDDDDDDo...",
+        "..oWWWWWWWWWo...",
+        "...oWWWWWWWo....",
+        "...oDDDDDDDo....",
+        "...oWWWWWWWo....",
+        "....ooooooo.....",
+    ], {"o": OUTL, "W": WOOD, "D": WOOD_D, "c": CARROT, "C": rgb("#c86018"), "g": GREEN})
 
 
 def paint_roost(base):
@@ -1755,6 +1803,7 @@ def paint(g):
     paint_igloo(c)
     for x, y in BENCHES:
         paint_bench(c, x, y)
+    paint_riding_props(c)
     for x, y in PRESENT_PILES:
         paint_presents(c, x, y)
     # 3. tall things on the top layer: the woods along the top first (the houses stand in front of them)
@@ -2133,6 +2182,10 @@ def write_layout_header(g, depth, presents_behind, spots):
         "    struct world_rect { int x0, y0, x1, y1; };",
         f"    constexpr world_rect world_reindeer_yard = {{ {REINDEER_YARD[0]}, {REINDEER_YARD[1]}, {REINDEER_YARD[2]}, {REINDEER_YARD[3]} }};",
         f"    constexpr world_cell world_hay_cells[{len(HAY_CELLS)}] = {{ {cells(HAY_CELLS)} }};",
+        "    // Alyssa's riding things by the pony's lane (decision 0052; blocked cells): press A facing one.",
+        f"    constexpr world_cell world_saddle_rack = {{ {SADDLE_RACK[0]}, {SADDLE_RACK[1]} }};",
+        f"    constexpr world_cell world_pony_hay = {{ {PONY_HAY[0]}, {PONY_HAY[1]} }};",
+        f"    constexpr world_cell world_carrot_bucket = {{ {CARROT_BUCKET[0]}, {CARROT_BUCKET[1]} }};",
         f"    constexpr world_point world_reindeer[2] = {{ {cells(REINDEER)} }};",
         "    // The family houses' front doors (decision 0047): face one (or the house's wall right beside it) from below and",
         "    // press A: \"The <family> family's house.\". The cell the door is drawn on, and the family name (decision 0011).",

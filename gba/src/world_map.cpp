@@ -367,6 +367,10 @@ namespace sb
         constexpr int FOOTPRINT_POOL = 10;                 // how many snow footprints exist at once
         constexpr int FOOTPRINT_FRESH_STEPS = 5;           // after this many more steps they turn pale ...
         constexpr int FOOTPRINT_GONE_STEPS = 10;           // ... and after this many they disappear
+        constexpr int TRAIL_POOL = 12;                     // prints left by the pony and Cheng (decision 0052) ...
+        constexpr int TRAIL_FRESH_FRAMES = 240;            // ... fresh this long, then pale ...
+        constexpr int TRAIL_GONE_FRAMES = 420;             // ... and gone after this long
+        constexpr int PRINT_HOOF = 4;                      // world_prints 4-5: a hoofprint, fresh and pale
 
         // Remembered between visits so you come back where you left off.
         int g_cell_x = -1;
@@ -634,6 +638,15 @@ namespace sb
             bn::sprite_ptr sprite;
             int born;           // the step count when it was made
             bool wide;
+        };
+
+        // A print the pony or Cheng leaves in the snow: it ages by time, not by your steps.
+        struct trail_print
+        {
+            bn::sprite_ptr sprite;
+            int born;           // frame_count() when it was made
+            int frame;          // world_prints: 0 tall, 1 wide, PRINT_HOOF (the pale one is 2 further, or 1 for a hoof)
+            bool pale = false;
         };
 
         // A walk for a guide, cell by cell (the start cell isn't in it).
@@ -1985,6 +1998,29 @@ namespace sb
 
             // Footprints in the snow, and your reflection in the pond.
             bn::vector<footprint, FOOTPRINT_POOL> footprints;
+
+            // The pony's hoofprints and Cheng's footprints (decision 0052), on fresh snow only, like yours.
+            bn::vector<trail_print, TRAIL_POOL> trail_prints;
+
+            auto leave_print = [&](int px, int py, int frame) {
+                char here = layout_at((px + HALF_MAP) / CELL, (py - 2 + HALF_MAP) / CELL);
+
+                if(here != '.' && here != 'N')
+                {
+                    return;
+                }
+
+                if(trail_prints.full())
+                {
+                    trail_prints.erase(trail_prints.begin());
+                }
+
+                bn::sprite_ptr print = bn::sprite_items::world_prints.create_sprite(px, py, frame);
+                print.set_camera(camera);
+                print.set_bg_priority(PRIORITY_BEHIND);
+                print.set_z_order(2);
+                trail_prints.push_back({ print, frame_count(), frame });
+            };
             bn::blending::set_transparency_alpha(bn::fixed(0.55));
             // The reflection is you upside down, squashed a little (so it fits on more of the pond) and
             // see-through. It fades in and out with the blend alpha (it is the only blended sprite here).
@@ -2287,6 +2323,15 @@ namespace sb
                 }
 
                 jog.wait = 0;
+
+                {
+                    // A footprint where he's leaving (one a cell, left and right in turn, like yours).
+                    bool across = nx != n.x;
+                    int side = (g_jog_index & 1) ? 3 : -3;
+                    leave_print(world_x(n.x).right_shift_integer() + (across ? 0 : side),
+                                world_y(n.y).right_shift_integer() + 10 + (across ? side : 0), across ? 1 : 0);
+                }
+
                 jog.from_x = n.x;
                 jog.from_y = n.y;
                 jog.dir = direction_towards(n.x, n.y, nx, ny);
@@ -2753,6 +2798,8 @@ namespace sb
             bool pony_stopped = false;              // (a chat with the rider stops it where it is)
             bool pony_waiting = false;              // (someone's in its way)
             bool pony_brushed = false;              // (Ella's brushing it: it keeps its head up, no grazing)
+            bn::fixed pony_print_x = pony_x;        // where it last left a hoofprint (one every 6 px, decision 0052)
+            int pony_prints = 0;
             bn::optional<bn::sprite_ptr> brush;
             bn::optional<bn::sprite_ptr> pony_note;
 
@@ -2829,6 +2876,15 @@ namespace sb
                         {
                             pony_wait = 0;
                             pony_x = next_x;
+
+                            if(bn::abs(pony_x - pony_print_x) >= 6)
+                            {
+                                // front and back hooves in turn (the near and far ones a little apart)
+                                pony_print_x = pony_x;
+                                bool front = (pony_prints++ & 1) == 0;
+                                int hx = pony_x.integer() + (front == (pony_way > 0) ? 9 : -9);
+                                leave_print(hx, HORSE_Y + 13 + (front ? 1 : -1), PRINT_HOOF);
+                            }
 
                             if(pony_x <= HORSE_X || pony_x >= HORSE_FAR_X)
                             {
@@ -3555,8 +3611,100 @@ namespace sb
             };
 
             // Walk up to the pony and press A.
+            // Feed the pony a carrot (0: from the carrot bucket, decision 0052; it was an apple) or pat it (1). Its head
+            // is on the side it faces (it faces left while it rests by Ella).
+            auto feed_or_pat = [&](int choice) {
+                int head_dx = horse.horizontal_flip() ? -8 : 8;
+                int heart_dx = horse.horizontal_flip() ? -6 : 6;
+
+                if(choice == 0)
+                {
+                    // The carrot flies from you to the pony's mouth ...
+                    effect.set_tiles(bn::sprite_items::world_fx.tiles_item(), 63);
+                    effect.set_visible(true);
+
+                    for(int i = 0; i <= 20; ++i)
+                    {
+                        bn::fixed k = bn::fixed(i) / 20;
+                        effect.set_position(pos_x + (horse.x() + head_dx - pos_x) * k, pos_y - 8 + (horse.y() - 6 - pos_y + 8) * k - bn::fixed(18) * k * (1 - k) * 4);
+                        idle(1);
+                    }
+
+                    // ... it crunches it (head up, then half down: chewing) ...
+                    effect.set_visible(false);
+                    sfx(bn::sound_items::sfx_catch);
+                    SB_EV("living town: fed the pony a carrot");
+
+                    for(int i = 0; i < 70; ++i)
+                    {
+                        horse_override = (i / 8) % 2 ? 2 : 0;
+                        idle(1);
+                    }
+
+                    horse_override = 0;
+                    // ... and a heart floats up.
+                    effect.set_tiles(bn::sprite_items::world_fx.tiles_item(), 1);
+                    effect.set_visible(true);
+                    sfx(bn::sound_items::sfx_confirm);
+
+                    for(int i = 0; i < 45; ++i)
+                    {
+                        effect.set_position(horse.x() + heart_dx, horse.y() - 22 - i / 3);
+                        idle(1);
+                    }
+
+                    effect.set_visible(false);
+                    horse_override = -1;
+                    message("Pony:", "Crunch crunch! Yum!", "It loves you! @");
+                }
+                else
+                {
+                    effect.set_tiles(bn::sprite_items::world_fx.tiles_item(), 1);
+                    effect.set_visible(true);
+                    sfx(bn::sound_items::sfx_select);
+                    horse_override = 0;
+
+                    for(int i = 0; i < 40; ++i)
+                    {
+                        effect.set_position(horse.x() + heart_dx, horse.y() - 22 - i / 3);
+                        idle(1);
+                    }
+
+                    effect.set_visible(false);
+                    horse_override = -1;
+                    message("Pony:", "Neigh! It nuzzles your hand.");
+                }
+            };
+
             auto talk_to_horse = [&]() {
                 clear_info();
+
+                // Resting (decision 0052): you can feed it a carrot even with Alyssa on it, or talk to her.
+                bool resting = pony_way == 0;
+                bn::string<24> talk_item("Talk to ");
+
+                if(rider)
+                {
+                    talk_item.append(character_name(rider->character));
+                }
+
+                if(rider && resting)
+                {
+                    sfx(bn::sound_items::sfx_select);
+                    const bn::string_view rest_items[] = { "Feed a carrot", "Pat the pony", talk_item };
+                    int pick = menu(13, 1, rest_items, 0, true);
+
+                    if(pick < 0)
+                    {
+                        return;
+                    }
+
+                    if(pick < 2)
+                    {
+                        feed_or_pat(pick);
+                        return;
+                    }
+                }
 
                 if(rider)
                 {
@@ -3576,64 +3724,12 @@ namespace sb
                 }
 
                 sfx(bn::sound_items::sfx_select);
-                constexpr bn::string_view items[] = { "Feed an apple", "Pat the pony", "Never mind" };
+                constexpr bn::string_view items[] = { "Feed a carrot", "Pat the pony", "Never mind" };
                 int choice = menu(15, 1, items, 0, true);
 
-                if(choice == 0)
+                if(choice == 0 || choice == 1)
                 {
-                    // The apple flies from you to the pony ...
-                    effect.set_tiles(bn::sprite_items::world_fx.tiles_item(), 0);
-                    effect.set_visible(true);
-
-                    for(int i = 0; i <= 20; ++i)
-                    {
-                        bn::fixed k = bn::fixed(i) / 20;
-                        effect.set_position(pos_x + (horse.x() + 8 - pos_x) * k, pos_y - 8 + (horse.y() - 6 - pos_y + 8) * k - bn::fixed(18) * k * (1 - k) * 4);
-                        idle(1);
-                    }
-
-                    // ... the pony munches ...
-                    effect.set_visible(false);
-                    sfx(bn::sound_items::sfx_catch);
-
-                    for(int i = 0; i < 70; ++i)
-                    {
-                        horse_override = (i / 8) % 2 ? 2 : 1;
-                        idle(1);
-                    }
-
-                    horse_override = 0;
-                    // ... and a heart floats up.
-                    effect.set_tiles(bn::sprite_items::world_fx.tiles_item(), 1);
-                    effect.set_visible(true);
-                    sfx(bn::sound_items::sfx_confirm);
-
-                    for(int i = 0; i < 45; ++i)
-                    {
-                        effect.set_position(horse.x() + 6, horse.y() - 22 - i / 3);
-                        idle(1);
-                    }
-
-                    effect.set_visible(false);
-                    horse_override = -1;
-                    message("Pony:", "Munch munch! Yum!", "It loves you! @");
-                }
-                else if(choice == 1)
-                {
-                    effect.set_tiles(bn::sprite_items::world_fx.tiles_item(), 1);
-                    effect.set_visible(true);
-                    sfx(bn::sound_items::sfx_select);
-                    horse_override = 0;
-
-                    for(int i = 0; i < 40; ++i)
-                    {
-                        effect.set_position(horse.x() + 6, horse.y() - 22 - i / 3);
-                        idle(1);
-                    }
-
-                    effect.set_visible(false);
-                    horse_override = -1;
-                    message("Pony:", "Neigh! It nuzzles your hand.");
+                    feed_or_pat(choice);
                 }
             };
 
@@ -6648,6 +6744,24 @@ namespace sb
                                 SB_EV("hay shelter at ", fx, ",", fy);
                                 message("A cosy hay shelter.", "The reindeer love a hay snack!");
                             }
+                            else if(fx == world_saddle_rack.x && fy == world_saddle_rack.y)
+                            {
+                                clear_info();
+                                SB_EV("riding things: the saddle rack");
+                                message("Alyssa's spare saddle and", "bridle, polished and ready.");
+                            }
+                            else if(fx == world_pony_hay.x && fy == world_pony_hay.y)
+                            {
+                                clear_info();
+                                SB_EV("riding things: the hay");
+                                message("Two bales of hay: the", "pony's winter snacks.");
+                            }
+                            else if(fx == world_carrot_bucket.x && fy == world_carrot_bucket.y)
+                            {
+                                clear_info();
+                                SB_EV("riding things: the carrots");
+                                message("A bucket of carrots.", "The pony's favourite treat!");
+                            }
                             else if(reindeer_yard_cell(fx, fy))
                             {
                                 pet_reindeer(fy > world_reindeer_yard.y0 ? 1 : 0);
@@ -6777,6 +6891,28 @@ namespace sb
                     int base_frame = footprints[i].wide ? 1 : 0;
                     footprints[i].sprite.set_tiles(bn::sprite_items::world_prints.tiles_item(),
                                                    age >= FOOTPRINT_FRESH_STEPS ? base_frame + 2 : base_frame);
+                    ++i;
+                }
+
+                // The pony's and Cheng's prints get paler, then vanish, as time goes by.
+                for(int i = 0; i < trail_prints.size(); )
+                {
+                    trail_print& tp = trail_prints[i];
+                    int age = frame_count() - tp.born;
+
+                    if(age >= TRAIL_GONE_FRAMES)
+                    {
+                        trail_prints.erase(trail_prints.begin() + i);
+                        continue;
+                    }
+
+                    if(age >= TRAIL_FRESH_FRAMES && ! tp.pale)
+                    {
+                        tp.pale = true;
+                        tp.sprite.set_tiles(bn::sprite_items::world_prints.tiles_item(),
+                                            tp.frame + (tp.frame == PRINT_HOOF ? 1 : 2));
+                    }
+
                     ++i;
                 }
 

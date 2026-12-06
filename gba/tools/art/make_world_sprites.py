@@ -152,6 +152,23 @@ def prints():
                             f.set(x, y, None)
         frames += [tall, wide]
     # order: tall fresh, wide fresh, tall faded, wide faded
+    # 4-5 (decision 0052): a hoofprint (the pony's), fresh and faded: a little horseshoe, open at the back
+    for fresh in (True, False):
+        hoof = Canvas(8, 8)
+        hoof.ascii(1, 1, [
+            ".dddd.",
+            "dd..dd",
+            "d....d",
+            "d....d",
+            "dd..dd",
+            ".d..d.",
+        ], {"d": SNOW_D})
+        if not fresh:
+            for y in range(8):
+                for x in range(8):
+                    if (x + y) % 2:
+                        hoof.set(x, y, None)
+        frames.append(hoof)
     save("world_prints", sheet(frames), 8)
 
 
@@ -379,6 +396,29 @@ PILE_SIZES = ((9, 5), (8, 5), (9, 5), (8, 5), (8, 5), (8, 4), (7, 4), (8, 4), (7
 def pile_present(i):
     w, h = PILE_SIZES[i]
     return new_present((w, h) + PRESENTS[i][2:], False, small=True)
+
+
+def carrot():
+    """world_fx 63 (decision 0052): a carrot for the pony, lying slanted, with its green top."""
+    c = Canvas(16, 16)
+    c.ascii(0, 0, [
+        "................",
+        "................",
+        "..........g.g...",
+        "...........gg...",
+        ".........gggg...",
+        "........yYg.....",
+        ".......yYYY.....",
+        "......yYYY......",
+        ".....yYYY.......",
+        "....yYYY........",
+        "...YYYY.........",
+        "...YYY..........",
+        "...YY...........",
+        "................",
+    ], {"g": GREEN, "y": GOLD, "Y": GOLD_D})
+    add_outline(c)
+    return c
 
 
 def living_town_2():
@@ -817,7 +857,8 @@ def fx():
     frames += [bait]                                        # 36: the King bait
     frames += [pile_present(i) for i in range(len(PRESENTS))]   # 37-46: the pile under the tree (smaller)
     frames += living_town_2()                                   # 47-62: living town 2 (decision 0048)
-    assert len(frames) == 63
+    frames.append(carrot())                                     # 63: a carrot for the pony (decision 0052)
+    assert len(frames) == 64
     save("world_fx", sheet(frames), 16)
 
 
