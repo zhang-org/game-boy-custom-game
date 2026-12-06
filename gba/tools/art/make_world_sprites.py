@@ -56,7 +56,7 @@ OUT = os.path.join(ROOT, "graphics", "world")
 OUTL = rgb("#283048")
 BODY, BODY_D, BODY_L = rgb("#b88060"), rgb("#8a5a3a"), rgb("#d8a880")   # horse browns, also reindeer + bronze
 MANE, WHITE, BLUE = rgb("#583820"), rgb("#f8f8f8"), rgb("#4070d8")
-GREY, ANTLER = rgb("#7080a0"), rgb("#f0e0a8")                            # silver shade; antlers + pale star
+GREY, ANTLER = rgb("#8a8276"), rgb("#f0e0a8")                            # warm grey (silver shade, Begonia's coat); antlers + pale star
 RED, GREEN, PINK = rgb("#e83838"), rgb("#50a850"), rgb("#f060a0")
 GOLD, GOLD_D = rgb("#f8d030"), rgb("#c88818")
 SNOW_D = rgb("#a0b4dc")
@@ -796,7 +796,7 @@ def markers():
 # Letters: b fur, s fur shade, p q patches / stripes, w light (muzzle, chest), e eye, l eyelid, k shut eye, n nose.
 CAT_LEGENDS = {
     "pepper": {"b": WHITE, "s": SNOW_D, "p": GREY, "q": GOLD_D, "w": WHITE, "e": OUTL, "k": OUTL, "n": PINK},
-    "begonia": {"b": BODY_L, "s": BODY, "p": MANE, "q": GOLD_D, "w": WHITE, "e": GREEN, "l": OUTL, "k": OUTL,
+    "begonia": {"b": GREY, "s": BODY_D, "p": MANE, "q": BODY, "w": WHITE, "e": GREEN, "l": OUTL, "k": OUTL,
                 "n": PINK},
 }
 CAT_ART = {
