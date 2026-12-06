@@ -1,6 +1,6 @@
 # 0075: Everyone stays home, and animals get out of the way
 
-Date: 2026-12-06 · Status: accepted (Adam decided) · Replaces the stand-in table of [0018](0018-howto-wording-king-bait-stand-ins.md); changes [0048](0048-living-town-2.md), [0051](0051-living-town-3.md), [0071](0071-bo-news-and-howto-hands.md) and [0074](0074-family-idles.md)
+Date: 2026-12-06 · Status: accepted (Adam decided) · Replaces the stand-in table of [0018](0018-howto-wording-king-bait-stand-ins.md); changes [0048](0048-living-town-2.md), [0051](0051-living-town-3.md), [0071](0071-bo-news-and-howto-a-b.md) and [0074](0074-family-idles.md)
 
 Adam, playing as Billy: the guides handed over the Ice Fishing ornament and Adam stood on top of Lillian's cats, which didn't move.
 
