@@ -224,7 +224,10 @@ FAMILY_DOORS = ((12, 24, "Chen"), (18, 24, "Zhang"), (26, 14, "Peng"), (4, 12, "
 # middle (21, 15) between two windows. Round 9 (decision 0057, Adam: it looked like a church): 3 deep again (rows
 # 12-14), its gable 10 px lower; the door and doormat (21, 15) didn't move. Since the Peng house moved 8 px left, the
 # walkway beside it is column 23 (Cheng's lane), which is open snow on both sides from row 9 to row 11.
+# Decision 0083 (Adam): as tall as the Star Tower, the same cells: it grew upward over rows 9-11, which stay walkable snow
+# behind it (REC_HALL_H px from the roof's top to the ground).
 REC_HALL = (20, 12, 22, 14)
+REC_HALL_H = 94
 # The pony's riding lane (x0, x1 cells, row y): whoever stands at Alyssa's spot rides it back and forth between the two
 # ends, on open snow behind the Stable. Living town 3 (decision 0051): the paddock's fence is gone (it, and Ella beside
 # it, cut off the way across), and so is the mini rail. world_map.cpp blocks only the cells the pony stands on, and the
@@ -335,12 +338,12 @@ NPC_SPOTS = ((15, 6, "Cherry"), (29, 16, "Cheng"), (10, 25, "Lillian"), (28, 15,
 GUIDE_SPOTS = ((13, 16), (17, 16))
 TREE_FRONT = (15, 17)            # stand here and press A facing up to "talk to the tree"
 # The living town (decision 0039): Cheng jogs round the Rec Hall, a loop of cells (corners, in order: he runs from
-# one to the next in a straight line and back to the first). The north side is the snow between the hall and the
-# northern lane, the east side the walkway between the hall and the Peng house, the south side the east road, and the
+# one to the next in a straight line and back to the first). The north side is the northern lane's lower row (decision
+# 0083: it was the snow right above the hall, row 9, where the taller hall would hide all of him but his head), the east side the walkway between the hall and the Peng house, the south side the east road, and the
 # west side the snow beside the plaza's east walkway. check_jog_route() makes sure every cell is walkable, off the
 # doormats, door paths, presents and people's spots, and that Cheng standing on any one of them never cuts anybody off
 # from anywhere (so he can never trap you or block a door).
-JOG_CORNERS = ((19, 9), (23, 9), (23, 18), (19, 18))
+JOG_CORNERS = ((19, 8), (23, 8), (23, 18), (19, 18))
 # Lillian's cats (Pepper and Begonia) stay within this many cells of her (world_map.cpp), on snow or paths.
 CAT_HOME_RADIUS = 2
 # Hidden presents (stage 4: 10, one for each of the family, index = character id in sb_characters.h, each its own
@@ -1607,46 +1610,81 @@ def paint_qiu_house(c):
 
 
 def paint_rec_hall(c):
-    """The Rec Hall (Ping Pong). Map polish 5 (decision 0031): 3 cells wide and 5 deep (REC_HALL), a long hall seen from
-    its gable end: the blue roof runs back from the front gable (its left slope in the light, its right one in shade,
-    snow along the ridge and the back); the front is left-right symmetric round the door in the middle of cell 21, a
-    window either side, and the paddle sign over the door (living town, decision 0039; the paddle used to lie on the
-    roof, out of sight from the doormat, and the sign now covers the old round gable window)."""
+    """The Rec Hall (Ping Pong). Decision 0083 (Adam: taller, like Star Climb's tower, and a rec center, not a house): the
+    same 3 x 3 cells (REC_HALL) and the same door, but REC_HALL_H px tall, seen from the front like the Star Tower. From the
+    top: a gently curved gym roof (a low barrel vault) under thick snow with a blue edge, a ribbon of tall gym windows
+    with warm light, the crossed paddles and ball on a white board in a blue sign band, "REC HALL" on the canopy, and
+    wide glass double doors. Tan brick, so it doesn't look like the red brick Peng house beside it.
+    VRAM: everything but the paddles, the lettering and the bricks is left-right symmetric round x = mid, which is on
+    the 8 px tile grid, and the windows' middle rows repeat every 8 px, so most of it is a few tiles used many times.
+    The part from row 12 down is on the ground layer, the part above it (rows 9-11: people can walk behind the hall there) on
+    the top layer."""
     x0, y0, x1, y1 = REC_HALL
     px, pw, base = x0 * CELL, (x1 - x0 + 1) * CELL, (y1 + 1) * CELL
-    back = y0 * CELL - 10                               # the roof's back edge (it reaches a little over the row above)
-    mid = px + pw // 2                                  # the ridge: columns mid - 1 | mid
-    peak = base - 46                                    # the gable's peak; its eaves are pw / 2 rows lower (round 9,
-    #                                                     decision 0057: 10 px lower, it was base - 56)
-    OBJECTS.append((px, px + pw, back - 1, base))
-    shade = rgb("#3868b0")
-    # The roof seen from above, from the back edge down to the gable (the gable is drawn over its lower end).
-    for y in range(back, peak + pw // 2):
-        for x in range(px, px + pw):
-            col = BLUE if x < mid else shade
-            c.set(x, y, BLUE_D if y % 4 == 3 else col)
-    for y in range(back, peak):                          # snow along the ridge
-        c.hline(mid - 2, mid + 1, y, SNOW if y % 4 != 3 else SNOW_S)
-    c.rect(px, back, pw, 4, SNOW)                        # ... and along the back edge
-    c.hline(px, px + pw - 1, back + 4, SNOW_S)
-    for i in range(0, pw - 4, 6):                        # (icicle-ish drips of snow under it)
-        c.set(px + 2 + i, back + 5, SNOW)
-    c.hline(px, px + pw - 1, back - 1, OUTL)
-    c.vline(px, back, base - 1, OUTL)
-    c.vline(px + pw - 1, back, base - 1, OUTL)
-    # The front: the gable (roof slopes with snow and white trim, lilac siding in the triangle) over the wall.
-    wall, wall_d = rgb("#e8e0f0"), WALL_D
-    eave = gable(c, px, px + pw - 1, peak, wall, wall_d, BLUE, BLUE_D)
-    c.rect(px + 1, eave, pw - 2, base - eave, wall)
-    c.rect(px + 1, base - 3, pw - 2, 3, wall_d)
-    walls_outline(c, px, px + pw - 1, eave, base)
-    paint_lights(c, px + 4, eave + 1, pw - 8)            # Christmas lights along the eaves
-    for wx in (mid - 16, mid + 8):                       # a window either side of the door
-        house_window(c, wx, base - 20)
-    front_door(c, mid - 4, base - 15)
-    # The paddle sign on the front (living town, decision 0039: the paddle lying on the roof was out of sight from the
-    # doormat): a big upright paddle mounted over the door, between the windows, its blade over the gable.
-    paint_paddle_sign(c, mid, base - 33)
+    mid, end = px + pw // 2, px + pw - 1                # the middle: columns mid - 1 | mid; the right outline column
+    top = base - REC_HALL_H
+    OBJECTS.append((px, px + pw, top, base))
+    band = base - 48                                    # the sign band's top: on the tile grid, where the ground layer starts
+    # The wall: brick with a plain corner post either side.
+    brick_wall(c, px + 1, end, top + 12, base, YBRICK, YBRICK_D, TAN_L)
+    for x in (px + 1, px + 2, end - 2, end - 1):
+        c.vline(x, top + 12, base - 1, TAN_L if x in (px + 1, end - 1) else YBRICK_D)
+    walls_outline(c, px, end, top + 5, base)
+    # The roof: snow, its shaded lower edge, then the blue edge of the roof with a light line, all along the curve.
+    for x in range(px, px + pw):
+        d = abs(x - mid + 0.5)
+        y = top + int(4 * (d / (pw / 2)) ** 2 + 0.5)
+        if x in (px, end):
+            c.vline(x, y + 1, y + 13, OUTL)
+            continue
+        c.set(x, y, OUTL)
+        c.vline(x, y + 1, y + 6, SNOW)
+        c.set(x, y + 7, SNOW_D if int(d) % 8 < 5 else SNOW)           # (a soft, uneven lower edge)
+        c.set(x, y + 8, BLUE if int(d) % 8 < 5 else SNOW_D)
+        c.vline(x, y + 9, y + 10, BLUE)
+        c.set(x, y + 11, BLUE_D)
+        c.set(x, y + 12, OUTL)
+    for x in range(px + 5, mid, 6):                      # Christmas lights under it (mirrored with the bricks below)
+        y = top + 13 + int(4 * ((mid - x) / (pw / 2)) ** 2 + 0.5)
+        c.set(x, y, OUTL)
+        c.vline(x, y + 1, y + 2, (RED, GOLD, GREEN, BLUE)[(x - px) // 6])
+    # The gym windows: one tall ribbon of glass, warm light, white frame, four bays.
+    wt, wb = band - 27, band - 5
+    c.rect(mid - 19, wt, 38, wb - wt + 1, OUTL)
+    c.rect(mid - 18, wt + 1, 36, wb - wt - 1, SNOW)
+    for bay in (-17, -8, 1, 10):
+        c.rect(mid + bay, wt + 2, 7, wb - wt - 3, WIN)
+        for y in range(wt + 2, wb - 1):
+            if y % 8 == 4:
+                c.hline(mid + bay, mid + bay + 6, y, WIN_D)
+    c.hline(mid - 20, mid + 19, wb + 1, SNOW)            # snow on the sill
+    for y in range(top + 5, band):                       # (the bricks' joints: the right half mirrors the left)
+        for i in range(pw // 2):
+            c.set(end - i, y, c.get(px + i, y))
+    # The blue sign band with the paddles and the ball (they start below `band`, so they're all on the ground layer).
+    c.rect(px + 1, band - 2, pw - 2, 26, BLUE)
+    c.hline(px + 1, end - 1, band - 3, OUTL)
+    paint_paddle_sign(c, mid, band + 13)
+    # The canopy over the doors: REC HALL in white.
+    cy = band + 24
+    c.rect(px + 1, cy, pw - 2, 8, BLUE_D)
+    c.hline(px + 1, end - 1, cy, OUTL)
+    c.hline(px + 1, end - 1, cy + 7, OUTL)
+    c.ascii(mid - 16, cy + 1, ["WW. WWW .WW ... W.W .W. W.. W..".replace(" ", "."),
+                               "W.W W.. W.. ... W.W W.W W.. W..".replace(" ", "."),
+                               "WW. WW. W.. ... WWW WWW W.. W..".replace(" ", "."),
+                               "W.W W.. W.. ... W.W W.W W.. W..".replace(" ", "."),
+                               "W.W WWW .WW ... W.W W.W WWW WWW".replace(" ", ".")], {"W": SPARK})
+    # The doors: two wide glass ones with a light over them, long handles, warm light inside.
+    dt = cy + 8
+    c.rect(mid - 12, dt, 24, base - dt, OUTL)
+    for x in (mid - 11, mid + 1):
+        c.rect(x, dt, 10, base - dt - 1, SNOW)
+        c.rect(x + 1, dt + 1, 8, base - dt - 4, WIN)
+        c.hline(x + 1, x + 8, base - 5, WIN_D)
+        c.hline(x + 1, x + 8, base - 4, WIN_D)
+    for x in (mid - 3, mid + 2):
+        c.vline(x, dt + 5, dt + 10, OUTL)
 
 
 def paint_paddle_sign(c, mid, cy):
@@ -1695,7 +1733,7 @@ def paint_paddle_sign(c, mid, cy):
 
     paddle(+1, BLK_R, BLK_D, BLK_L)                     # the black one first (its handle goes behind the red one's)
     paddle(-1, RED_R, RED_D, RED_L)
-    c.ascii(int(cx) - 2, int(cy) - 13, [".kkk.", "kwwwk", "kwwSk", ".kkk."], {"k": OUTL, "w": SPARK, "S": SNOW_S})
+    c.ascii(int(cx) - 2, int(cy) - 13, [".kkk.", "kwwwk", "kwwwk", "kwwSk", ".kkk."], {"k": OUTL, "w": SPARK, "S": SNOW_S})
 
 
 def paint_stable(c):
@@ -1977,6 +2015,26 @@ TREE_HOOKS = ((238, 196), (258, 196), (230, 220), (248, 220), (266, 220), (236, 
 TREE_STAR = (248, 152)            # centre of the 16x16 star sprite on top
 
 
+# Top layer tiles that were one pixel away from another tile (decision 0083: room for the taller Rec Hall): (tile, the tile
+# it copies), in 8x8 tiles from the map's top left corner. Ends of the lintels over the Peng house's windows, a brick
+# joint here and there. share_tiles() stops the script if a pair stops being (nearly) the same: then delete or redo it.
+TWIN_TILES = (((49, 27), (49, 26)), ((51, 27), (51, 26)), ((54, 27), (54, 25)), ((56, 27), (56, 26)),
+              ((53, 45), (51, 45)), ((34, 47), (34, 45)), ((41, 49), (41, 48)), ((12, 23), (12, 24)))
+
+
+def share_tiles(top):
+    for (ax, ay), (bx, by) in TWIN_TILES:
+        cells = [(x, y) for y in range(8) for x in range(8)]
+        a = [top.get(ax * 8 + x, ay * 8 + y) for x, y in cells]
+        best = min(([top.get(bx * 8 + (7 - x if fx else x), by * 8 + (7 - y if fy else y)) for x, y in cells]
+                    for fx in (0, 1) for fy in (0, 1)), key=lambda b: sum(p != q for p, q in zip(a, b)))
+        assert sum(p != q for p, q in zip(a, best)) <= 1 and [p is None for p in a] == [p is None for p in best], \
+            f"TWIN_TILES: {(ax, ay)} and {(bx, by)} aren't twins any more"
+        for (x, y), p in zip(cells, best):
+            if p is not None:
+                top.px[(ay * 8 + y) * top.w + ax * 8 + x] = p
+
+
 def paint(g):
     """Returns (base, top). `base` is the ground; `top` holds everything people can walk in front of or
     behind (trees, houses, lamps, snowmen), drawn over the people who stand behind it (see world_map.cpp)."""
@@ -2065,6 +2123,7 @@ def paint(g):
         for x in range(N):
             if all(top.px[(y * CELL + j) * top.w + x * CELL + i] is None for j in range(CELL) for i in range(CELL)):
                 paint_snow(c, x, y)
+    share_tiles(top)
     tops = [None] * len(OBJECTS)
     for i, k in enumerate(top.owner):
         if k >= 0 and tops[k] is None:
