@@ -61,6 +61,9 @@ namespace sb::dev
                             //   the fisher's short lines about the King and the bait (they rotate)
         DOORS,              // "doors": right below the Wang family's front door, facing it: A says whose house it is
                             //   (decision 0047; every family house's door does the same)
+        SKIS,               // "skis": back from Sled Dash with its Gold (Silver handed over), on its doormat: the
+                            //   guides hand it over, then Cherry walks up and gives you the skis (decision 0065;
+                            //   PLAYER=cherry: she gets her own out). Endless then shows in Sled Dash's menu
         COUNT
     };
 

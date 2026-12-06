@@ -126,6 +126,7 @@ namespace sb
         constexpr int PRESENT_GLINT_FRAME = PRESENT_FRAME + world_present_count;
         constexpr int KING_BAIT_FRAME = PRESENT_GLINT_FRAME + world_present_count;     // Billy's King of the Pond bait
         constexpr int PILE_FRAME = KING_BAIT_FRAME + 1;
+        constexpr int SKIS_FRAME = 64;                  // the skis Cherry gives you (decision 0065)
 
         // --- the living town (decision 0039): people and animals who move about on their own.
         constexpr int CHERRY_KNIT_FRAME = FRAME_COUNT;  // chr_cherry 12-15: knitting (make_characters.py KNIT_KINDS)
@@ -1106,7 +1107,10 @@ namespace sb
                         returned |= bn::string_view(mode_lines[l].name) == bn::string_view(planned.name);
                     }
 
-                    if(planned.game_index == i && ! returned && ! mode_lines.full())
+                    // Sled Dash's Endless is hidden until the skis are unlocked (decision 0065): no "---" row.
+                    bool hidden = planned.game_index == GAME_SLED && ! progress::skis_unlocked();
+
+                    if(planned.game_index == i && ! returned && ! hidden && ! mode_lines.full())
                     {
                         mode_lines.push_back({ i, planned.name, bn::string<40>() });
                     }
@@ -2488,9 +2492,10 @@ namespace sb
             }
 
             int knit_shown = -1;
+            bool knit_hold = false;     // she's walking up to you with the skis (decision 0065): no knitting
 
             auto knit_tick = [&]() {
-                if(! knitter)
+                if(! knitter || knit_hold)
                 {
                     return;
                 }
@@ -5624,6 +5629,111 @@ namespace sb
                 scripted = false;
             };
 
+            // The skis (decision 0065): once Sled Dash's Gold has been handed over (right after the handover; a save
+            // that already had it gets the visit the next time it's on the map), Cherry walks up to you, once: sledding
+            // is too easy for you, she'll teach you to ski, and she gives you a pair of skis, which open Sled Dash's
+            // Endless. Playing as Cherry nobody walks up: she gets her own skis out. Then she goes back to her knitting.
+            auto skis_news_on_arrival = [&]() {
+                if(! progress::intro_seen() || progress::awarded_tier(GAME_SLED) < progress::TIER_GOLD ||
+                   progress::skis_visit_done())
+                {
+                    return;
+                }
+
+                scripted = true;
+                bool me = player_character() == chr::CHERRY;
+                npc* n = nullptr;
+
+                if(! me)
+                {
+                    n = knitter;
+
+                    for(npc& other : npcs)
+                    {
+                        if(! n && other.character == chr::CHERRY)
+                        {
+                            n = &other;
+                        }
+                    }
+                }
+
+                SB_EV("skis walk-up: ", me ? "Cherry gets her own out" : n ? "Cherry" : "nobody");
+                bn::string<16> label = name_label(chr::CHERRY);
+                knit_hold = true;
+                bool reached = n && fisher_walks_to_you(*n, with_you("", "! Wait up!"));
+
+                if(reached)
+                {
+                    idle(6);
+                    face_guide(*n, direction_towards(n->x, n->y, cell_x, cell_y));
+                    face_player(direction_towards(cell_x, cell_y, n->x, n->y));
+                    SB_SHOT("skis_walkup");
+                }
+
+                if(me)
+                {
+                    message(label, "A Gold on my sled! Now it's", "time to get my skis out!");
+                }
+                else
+                {
+                    message(label, "Gold at Sled Dash? Wow!", "Sledding's too easy for you.");
+                    message(label, "Time you learned to ski! I'll", "teach you. These are for you!");
+                }
+
+                progress::unlock_skis();
+                progress::set_skis_visit_done();
+                clear_info();
+                bn::sprite_ptr prize = bn::sprite_items::world_fx.create_sprite(pos_x, pos_y - 8, SKIS_FRAME);
+                prize.set_camera(camera);
+                prize.set_bg_priority(1);
+                prize.set_z_order(-1);
+                player.set_tiles(player_item.tiles_item(), FRAME_CHEER);
+                player.set_horizontal_flip(false);
+                play_jingle(bn::music_items::jingle_record);
+
+                for(int rise = 0; rise <= 24; ++rise)
+                {
+                    prize.set_position(pos_x, pos_y - 8 - rise);
+                    idle(1);
+                }
+
+                sfx(bn::sound_items::sfx_record);
+                SB_SHOT("skis_given");
+                twinkle_at(prize.x(), prize.y(), 48);
+                message(me ? "Your skis are out!" : "You got a pair of skis!", "Sled Dash Endless is open:",
+                        "ski as far as you can!");
+                prize.set_visible(false);
+                play_music(bn::music_items::map_song);
+
+                if(n)
+                {
+                    face_player(direction_towards(cell_x, cell_y, n->x, n->y));
+                    message(label, "I'll ski with you at the", "start. See you on the hill!");
+                    const world_npc_spot& home = world_npc_spots[n->spot];
+                    npc* who[2] = { n, nullptr };
+                    cell_path paths[2];
+
+                    if(! (n->x == home.x && n->y == home.y) &&
+                       find_path(n->x, n->y, home.x, home.y, fisher_can_walk, paths[0]))
+                    {
+                        walk_npcs(who, paths, true);
+                    }
+
+                    put_guide(*n, home.x, home.y);
+                    n->sprite.set_tiles(character_sprite(n->character).tiles_item(), FRAME_DOWN);
+                    n->sprite.set_horizontal_flip(false);
+                }
+                else
+                {
+                    face_player(DIR_DOWN);
+                }
+
+                knit_hold = false;
+                knit_shown = -1;
+                update_news();
+                scripted = false;
+            };
+
             // Facing the trophy over the igloo's door once it's up: the igloo's top row under the trophy (from the
             // right, at the fisher's side, or from the path above), or any cell of the igloo's bottom row: from the
             // cell above the fisher (facing left), or from the shore below it (facing up; round 9, decision 0057: the
@@ -6882,6 +6992,7 @@ namespace sb
             {
                 igloo_news_on_arrival();
                 malong_news_on_arrival();
+                skis_news_on_arrival();
             }
 
             int snowball_cooldown = 0;
