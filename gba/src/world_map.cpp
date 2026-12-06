@@ -3783,7 +3783,7 @@ namespace sb
                 npc* who = nullptr;     // Lillian at her own spot (not standing in for someone else, not you)
                 int quiet = 0;
                 int wait = 0;           // frames until she calls a cat
-                int turn = 0;           // 0, 2, ..: a treat for Pepper; 1: pets Begonia; 3: pets Pepper
+                int turn = 0;           // even: a treat (and pets) for Pepper; odd: pets for Begonia
                 int cat = -1;           // who she's called (-1: nobody)
                 int side = 1;           // the cat's side of her: -1 left, 1 right
                 int t = -1;             // frames since the cat got there (-1: it's on its way)
@@ -4025,7 +4025,7 @@ namespace sb
                         return;
                     }
 
-                    int k = cat_time.turn % 4 == 1 ? 1 : 0;
+                    int k = cat_time.turn % 2;
                     cat_state& cat = cats[k];
                     int side = cat.sprite.x() < n->sprite.x() ? -1 : 1;     // (the side it's on already, if it's free)
 
