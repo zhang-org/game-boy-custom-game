@@ -17,7 +17,7 @@ Adam wanted a little more round Ella and Alyssa to match their riding, but kept 
 - **While it rests with Alyssa on it** (at Ella's end), talking to it gives a menu: "Feed a carrot", "Pat the pony", "Talk to Alyssa" (whoever rides). While it's moving, the rider just talks, as before.
 
 ## 3. Prints in the snow
-- The pony leaves **hoofprints** (world_prints 4-5, a little horseshoe): one every 6 px it walks, front and back hooves in turn.
+- The pony leaves **hoofprints** (world_prints 4-5, a little horseshoe seen from above, its toe pointing the way it walks: mirrored when it walks left): one every 12 px, near and far side in turn (Adam: every 6 px was too many, and the old print didn't show the direction).
 - **Cheng** leaves footprints (your footprint frames) on each snow cell of his jog, left and right in turn. On the paved path he leaves none, just like you.
 - Like yours, they're on fresh snow only, under everyone (BG priority 3, z 2: no new sort layer). They turn pale after 4 s (`TRAIL_FRESH_FRAMES`) and vanish after 7 s (`TRAIL_GONE_FRAMES`). There are at most 12 at once (`TRAIL_POOL`; the oldest goes first).
 

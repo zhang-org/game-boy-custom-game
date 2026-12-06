@@ -2002,7 +2002,7 @@ namespace sb
             // The pony's hoofprints and Cheng's footprints (decision 0052), on fresh snow only, like yours.
             bn::vector<trail_print, TRAIL_POOL> trail_prints;
 
-            auto leave_print = [&](int px, int py, int frame) {
+            auto leave_print = [&](int px, int py, int frame, bool mirrored = false) {
                 char here = layout_at((px + HALF_MAP) / CELL, (py - 2 + HALF_MAP) / CELL);
 
                 if(here != '.' && here != 'N')
@@ -2016,6 +2016,7 @@ namespace sb
                 }
 
                 bn::sprite_ptr print = bn::sprite_items::world_prints.create_sprite(px, py, frame);
+                print.set_horizontal_flip(mirrored);
                 print.set_camera(camera);
                 print.set_bg_priority(PRIORITY_BEHIND);
                 print.set_z_order(2);
@@ -2798,7 +2799,7 @@ namespace sb
             bool pony_stopped = false;              // (a chat with the rider stops it where it is)
             bool pony_waiting = false;              // (someone's in its way)
             bool pony_brushed = false;              // (Ella's brushing it: it keeps its head up, no grazing)
-            bn::fixed pony_print_x = pony_x;        // where it last left a hoofprint (one every 6 px, decision 0052)
+            bn::fixed pony_print_x = pony_x;        // where it last left a hoofprint (one every 12 px, decision 0052)
             int pony_prints = 0;
             bn::optional<bn::sprite_ptr> brush;
             bn::optional<bn::sprite_ptr> pony_note;
@@ -2877,13 +2878,14 @@ namespace sb
                             pony_wait = 0;
                             pony_x = next_x;
 
-                            if(bn::abs(pony_x - pony_print_x) >= 6)
+                            if(bn::abs(pony_x - pony_print_x) >= 12)
                             {
-                                // front and back hooves in turn (the near and far ones a little apart)
+                                // under its back hooves, the near and far side in turn, the toe pointing the way it
+                                // walks (the print's toe is to the right: mirrored when it walks left)
                                 pony_print_x = pony_x;
-                                bool front = (pony_prints++ & 1) == 0;
-                                int hx = pony_x.integer() + (front == (pony_way > 0) ? 9 : -9);
-                                leave_print(hx, HORSE_Y + 13 + (front ? 1 : -1), PRINT_HOOF);
+                                bool near_side = (pony_prints++ & 1) == 0;
+                                int hx = pony_x.integer() + (pony_way > 0 ? -8 : 8);
+                                leave_print(hx, HORSE_Y + 13 + (near_side ? 2 : -1), PRINT_HOOF, pony_way < 0);
                             }
 
                             if(pony_x <= HORSE_X || pony_x >= HORSE_FAR_X)

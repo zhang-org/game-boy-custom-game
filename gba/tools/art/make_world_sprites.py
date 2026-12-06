@@ -152,16 +152,15 @@ def prints():
                             f.set(x, y, None)
         frames += [tall, wide]
     # order: tall fresh, wide fresh, tall faded, wide faded
-    # 4-5 (decision 0052): a hoofprint (the pony's), fresh and faded: a little horseshoe, open at the back
+    # 4-5 (decision 0052): a hoofprint (the pony's), fresh and faded: a little horseshoe seen from above, its toe to
+    # the right and open at the back (the pony walks right; world_map.cpp mirrors it when it walks left)
     for fresh in (True, False):
         hoof = Canvas(8, 8)
-        hoof.ascii(1, 1, [
-            ".dddd.",
-            "dd..dd",
-            "d....d",
-            "d....d",
-            "dd..dd",
-            ".d..d.",
+        hoof.ascii(2, 2, [
+            "ddd.",
+            "...d",
+            "...d",
+            "ddd.",
         ], {"d": SNOW_D})
         if not fresh:
             for y in range(8):
