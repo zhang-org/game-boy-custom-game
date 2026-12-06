@@ -30,8 +30,8 @@
 //
 // Round 9 (decision 0062): every place (level) is 200 m tall and the ornaments are at 200 / 400 / 600 m, the end of
 // the workshop, the rooftops and the clouds. The Aurora's wind is gone. Each place has its own platforms (toy
-// shelves, snowy roofs, rainbows, starry planks, ice, moon rock, gold stars), cookies are a bit rarer (most of all
-// in the clouds), and a reindeer always stands on top of a shelf.
+// shelves, snowy roofs, rainbows, starry planks, ice, moon rock, gold stars), cookies are a bit rarer (none
+// in the clouds since decision 0077), and a reindeer always stands on top of a shelf.
 //
 // v0.6.1 (decision 0062, Adam's playtest): no more cloud puffs at all, and the cookies (gingerbread, including the
 // "twins" level with a chain platform) no longer break under you with no bounce: you land and jump off once, then
@@ -39,7 +39,8 @@
 // crack and gives a little shiver now and then, so you can tell before you land.
 //
 // Test switches: SBT_CLIMB_BOT=1..3 (weak / average / strong bot, plays run after run, logs each height; use it
-// with SBT_CORE_GAME=3), SBT_CLIMB_START=<metres> (start that high). Dev ROM: R during a climb calls a reindeer.
+// with SBT_CORE_GAME=3), SBT_CLIMB_START=<metres> (start that high). Dev ROM: Up / Down on "Get ready" picks the
+// place you start at (nothing is saved from such a climb), R during a climb calls a reindeer.
 // Art: tools/art/make_climb.py -> graphics/climb/. Music: catch_song.
 #include <initializer_list>
 
@@ -147,12 +148,13 @@ namespace
     // rises a little slower than you until your feet are CAM_TOW px above the middle of the screen (CAM_FEET is
     // below it), so at the top of the coast you see about 108 px below you (was 70) and have time to pick a
     // shelf. From your next landing the camera catches up gently. The shelves round where you drop are easy
-    // (CATCH_BELOW .. CATCH_ABOVE round the top of the coast): plain shelves, small gaps and a spare in each gap.
+    // (CATCH_BELOW .. CATCH_ABOVE round the top of the coast): plain shelves, small gaps and a spare in half of them.
     constexpr int CAM_TOW = -28;
     constexpr fixed CAM_TOW_RATE = 0.8;     // the camera's speed while it lets you ride up, as a share of yours
     constexpr fixed CAM_CATCH_UP = 1.5;     // after the drop, how much faster than you it may rise to catch up
     constexpr int CATCH_BELOW = 140, CATCH_ABOVE = 16;
-    constexpr int CATCH_GAP = 26;
+    constexpr int CATCH_GAP = 28;         // (26 before decision 0077)
+    constexpr int CATCH_SPARE_PCT = 50;     // a spare in half of those gaps (every gap before decision 0077)
 
     // Where and how often a reindeer turns up (follow-up to decision 0041: more often, and not on a fixed rhythm).
     // After one, the next can't come for REINDEER_SPACE_MIN..MAX m (a new random spacing each time; it was always
@@ -237,10 +239,11 @@ namespace
     // MAX_GAP - 2 x BOB_AMP between their middles, so they're never more than MAX_GAP apart.
     constexpr int BOB_AMP = 3;
 
-    // Round 9 (decision 0062): cookies (and cookie twins) in the clouds, as a % of chain steps (ginger_pct()). Since
-    // v0.6.1 a cookie holds you for one jump, then breaks.
-    constexpr int GINGER_PCT_CLOUDS = 12;
-    constexpr int TWIN_PCT_CLOUDS = 5;
+    // The clouds (decision 0077, Adam: too few platforms, and a cookie makes no sense up there): no cookies or cookie
+    // twins at all, a spare rainbow in over half the gaps (it was about 1 in 6), smaller gaps and fewer movers.
+    constexpr int CLOUDS_SPARE_PCT = 55;
+    constexpr int CLOUDS_MOVER_PCT = 30;
+    constexpr int CLOUDS_GAP_MIN = 24, CLOUDS_GAP_MAX = 32;
     constexpr int ZONE_FADE = 24;           // frames to fade the old backdrop out (and as many for the new one in)
 
     const bn::regular_bg_item& zone_bg(int zone)
@@ -490,16 +493,19 @@ namespace
                 _floor.push_back(bn::move(s));
             }
 
-#ifdef SBT_CLIMB_START
-            // Test builds: start high up (the floor is far below), with the zone of that height.
-            _origin = px_of_metres(SBT_CLIMB_START);
-            _floor_alive = false;
-            _floor.clear();
-            _zone = zone_of(SBT_CLIMB_START);
-            _backdrop.set_item(zone_bg(_zone));
-            bn::bg_palettes::set_transparent_color(ZONE_SKY[_zone]);
-            add_platform(SHELF, 0, 0, true);
-#endif
+            // Dev ROM and test builds: start high up (the floor is far below), with the zone of that height.
+            if(_start_m > 0)
+            {
+                _origin = px_of_metres(_start_m);
+                _floor_alive = false;
+                _floor.clear();
+                _zone = zone_of(_start_m);
+                _last_reindeer_m = _start_m;
+                _popped_tier = sb::progress::TIER_GOLD;     // (a test climb: no ornament pop-ups)
+                _backdrop.set_item(zone_bg(_zone));
+                bn::bg_palettes::set_transparent_color(ZONE_SKY[_zone]);
+                add_platform(SHELF, 0, 0, true);
+            }
 
             fill_level();
             render();
@@ -616,12 +622,42 @@ namespace
         {
             _ready1.set(0, -46, "Get ready!", sb::text_color::YELLOW, sb::align::CENTER);
             _ready2.set(0, -32, "Press A", sb::text_color::WHITE, sb::align::CENTER);
+#if defined(SB_DEV) && ! defined(SBT_CLIMB_BOT)
+            bn::string<32> place("Up/Down: ");
+            place.append(sb::to_text(ZONE_START[zone_of(_start_m)]));
+            place.append(" m");
+            _ready3.set(0, -64, place, sb::text_color::WHITE, sb::align::CENTER);
+#endif
         }
+
+        // A climb that didn't start on the workshop floor (dev ROM, test builds): no record and no ornament.
+        bool test_climb() const
+        {
+            return _start_m > 0;
+        }
+
+#ifdef SB_DEV
+        // Dev ROM, on "Get ready" (decision 0077): Up / Down starts the climb at the next / previous place. Play
+        // again keeps the place.
+        void pick_place(int step)
+        {
+            if(_phase != phase::READY)
+            {
+                return;
+            }
+
+            _start_m = ZONE_START[(zone_of(_start_m) + step + ZONE_COUNT) % ZONE_COUNT];
+            reset();
+            show_ready();
+            SB_EV("climb dev start ", _start_m, " m ", ZONE_NAMES[zone_of(_start_m)]);
+        }
+#endif
 
         void hide_ready()
         {
             _ready1.clear();
             _ready2.clear();
+            _ready3.clear();
         }
 
         // The HUD text and the ready box: hidden under the pause box, the pages and the results.
@@ -629,7 +665,7 @@ namespace
         {
             for(sb::label* l : { &_hud_height_title, &_hud_height, &_hud_next_title, &_hud_next_at,
                                  &_hud_best_title, &_hud_best, &_hud_best_name, &_notice, &_popup, &_ready1,
-                                 &_ready2 })
+                                 &_ready2, &_ready3 })
             {
                 l->set_visible(visible);
             }
@@ -644,7 +680,7 @@ namespace
         {
             for(sb::label* l : { &_hud_height_title, &_hud_height, &_hud_next_title, &_hud_next_at,
                                  &_hud_best_title, &_hud_best, &_hud_best_name, &_notice, &_popup, &_ready1,
-                                 &_ready2 })
+                                 &_ready2, &_ready3 })
             {
                 l->clear();
             }
@@ -763,7 +799,12 @@ namespace
         sb::label _hud_height_title, _hud_height, _hud_next_title, _hud_next_at;
         bn::optional<bn::sprite_ptr> _hud_ornament;     // the next ornament, in the left panel
         sb::label _hud_best_title, _hud_best, _hud_best_name;
-        sb::label _notice, _popup, _ready1, _ready2;
+        sb::label _notice, _popup, _ready1, _ready2, _ready3;     // (_ready3: dev ROM, where the climb starts)
+#ifdef SBT_CLIMB_START
+        int _start_m = SBT_CLIMB_START;
+#else
+        int _start_m = 0;       // where the climb starts: always 0 in the gift ROM
+#endif
 
         int metres_at(fixed y) const
         {
@@ -1271,7 +1312,7 @@ namespace
         // camera is at its start, 56), so no shelf runs through the words.
         bool under_ready_text(fixed y) const
         {
-            return _origin == 0 && y >= 76 && y <= 116;
+            return _phase == phase::READY && y >= 76 && y <= 116;      // (only the first shelves)
         }
 
         fixed clear_of_ready_text(fixed x, fixed y) const
@@ -1303,6 +1344,11 @@ namespace
         // shelves never go below 20% (they were gone by 460 m). The gaps are smaller too (gap_max()).
         static int mover_pct(int m)
         {
+            if(zone_of(m) == ZONE_CLOUDS)
+            {
+                return CLOUDS_MOVER_PCT;
+            }
+
             return m < 40 ? 0 : bn::min(10 + (m - 40) / 13, 45);           // 10% at 40 m, 45% from 495 m
         }
 
@@ -1320,7 +1366,7 @@ namespace
         {
             if(zone_of(m) == ZONE_CLOUDS)
             {
-                return GINGER_PCT_CLOUDS;
+                return 0;       // (decision 0077)
             }
 
             return m < 80 ? 0 : bn::min(10 + (m - 80) / 16, 25);           // 10% at 80 m, 25% from 320 m
@@ -1328,6 +1374,11 @@ namespace
 
         static int spare_pct(int m)
         {
+            if(zone_of(m) == ZONE_CLOUDS)
+            {
+                return CLOUDS_SPARE_PCT;
+            }
+
             return m < 100 ? 60 : bn::max(20, 60 - (m - 100) / 6);        // the safety net thins to 20% by 340 m
         }
 
@@ -1336,7 +1387,7 @@ namespace
         {
             if(zone_of(m) == ZONE_CLOUDS)
             {
-                return TWIN_PCT_CLOUDS;
+                return 0;       // (decision 0077)
             }
 
             return m < 250 ? 0 : bn::min(6 + (m - 250) / 25, 14);          // 6% at 250 m, 14% from 450 m
@@ -1352,9 +1403,10 @@ namespace
 
             // A jack-in-the-box on a plain shelf now and then (never on the biggest gaps: its lid is higher).
             bool spring = kind == SHELF && m >= 10 && sb::rand_range(0, 99) < (m < 300 ? 6 : 8);
-            int gap = sb::rand_range(gap_min(m), gap_max(m));
+            bool clouds = zone_of(m) == ZONE_CLOUDS;
+            int gap = clouds ? sb::rand_range(CLOUDS_GAP_MIN, CLOUDS_GAP_MAX) : sb::rand_range(gap_min(m), gap_max(m));
 
-            // Where the reindeer drops you: plain shelves, small gaps and a spare in every gap (decision 0041).
+            // Where the reindeer drops you: plain shelves, small gaps and some spares (decisions 0041, 0077).
             bool catching = _gen_y + gap >= _catch_lo && _gen_y <= _catch_hi;
 
             if(catching)
@@ -1404,11 +1456,17 @@ namespace
             bool room = gap >= 18 && _platforms.size() < _platforms.max_size() - 5 && ! under_ready_text(mid);
             int extra_roll = sb::rand_range(0, 99);
 
-            if(catching && room)
+            // (No cookie on the last step up into the clouds either.)
+            bool cookies = zone_of(metres_at(y + 2)) != ZONE_CLOUDS;
+
+            if(catching)
             {
-                add_platform(SHELF, pick_x_away(prev_x, x, AWAY), mid + sb::rand_range(-3, 3), false);
+                if(room && extra_roll < CATCH_SPARE_PCT)
+                {
+                    add_platform(SHELF, pick_x_away(prev_x, x, AWAY), mid + sb::rand_range(-3, 3), false);
+                }
             }
-            else if(room && extra_roll < ginger_pct(m))
+            else if(room && cookies && extra_roll < ginger_pct(m))
             {
                 add_platform(GINGER, pick_x_away(prev_x, x, AWAY), mid + sb::rand_range(-3, 3), false);
             }
@@ -1418,7 +1476,7 @@ namespace
             }
 
             // Higher up, a cookie "twin" level with the next chain platform, elsewhere (one jump, then it's gone).
-            if(! spring && ! catching && _platforms.size() < _platforms.max_size() - 5 &&
+            if(cookies && ! spring && ! catching && _platforms.size() < _platforms.max_size() - 5 &&
                sb::rand_range(0, 99) < twin_pct(m))
             {
                 add_platform(GINGER, pick_x_away(x, x, AWAY), y + sb::rand_range(-2, 2), false);
@@ -2202,8 +2260,8 @@ namespace
         int m = game.metres();
         // The record first, then the ornament: award_ornament() saves the tier and then waits on its banner, so a
         // power-off during the banner must not lose the record. (The banner plays its jingle: the box then doesn't.)
-        bool record = m > 0 && sb::submit_score(sb::GAME_CLIMB, m, sb::player_character());
-        bool banner = sb::award_ornament(sb::GAME_CLIMB, 0, m) > 0;
+        bool record = m > 0 && ! game.test_climb() && sb::submit_score(sb::GAME_CLIMB, m, sb::player_character());
+        bool banner = ! game.test_climb() && sb::award_ornament(sb::GAME_CLIMB, 0, m) > 0;
 
         if(! banner)
         {
@@ -2310,6 +2368,11 @@ void sb::climb_run()
                 {
                     game.call_reindeer();
                 }
+
+                if(bn::keypad::up_pressed() || bn::keypad::down_pressed())
+                {
+                    game.pick_place(bn::keypad::up_pressed() ? 1 : -1);
+                }
 #endif
 
                 if(in.start || bn::keypad::start_pressed())
@@ -2342,12 +2405,13 @@ void sb::climb_run()
                 // (its pop-up showed) is kept, with the banner, so it's saved and the map hands it over.
                 int m = game.metres();
 
-                if(m > 0)
+                if(m > 0 && ! game.test_climb())
                 {
                     submit_score(GAME_CLIMB, m, player_character());
                 }
 
-                if(progress::tier_for_result(GAME_CLIMB, 0, m) > progress::earned_tier(GAME_CLIMB))
+                if(! game.test_climb() &&
+                   progress::tier_for_result(GAME_CLIMB, 0, m) > progress::earned_tier(GAME_CLIMB))
                 {
                     game.clear_hud();
                     award_ornament(GAME_CLIMB, 0, m);
