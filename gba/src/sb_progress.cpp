@@ -107,6 +107,8 @@ namespace sb::progress
             // 58 / 3-6 / 0 % (weak, which never waits for a fish), 100 / 93-96 / 20-26 % (average) and
             // 100 / 94-100 / 39-50 % (strong) of runs (PR #97). Gold gives the King bait on the map.
             { goal_kind::SCORE, { 200, 400, 600 }, { "Score 200", "Score 400", "Score 600" } },
+            // (v0.6.1, decision 0061: A reels at Up's old speed and Up is gone. Adam kept 200/400/600: tapping A
+            // reels as slowly as you like, so the faster reel doesn't make the goals harder for a real player.)
             // GAME_HORSE: knocks in a finished round (decision 0025): a pole down, and since decision 0032 also a
             // missed ring or a garland not ducked under. HORSE_AUTOPILOT bots with the rings and garlands (~120
             // rounds per level) reach Easy 2 or fewer in 85 % (weak) / 100 % (average) of rounds, Medium 1 or fewer
