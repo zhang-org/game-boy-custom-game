@@ -5227,12 +5227,13 @@ namespace sb
                 return text;
             };
 
-            // The fisher and you turn to each other (the rod goes away: it only fits facing the hole).
+            // The fisher (or anyone else who walks up to you: Bo, Cherry) and you turn to each other. The igloo's rod
+            // goes away when it's the fisher (it only fits facing the hole).
             auto fisher_faces_you = [&](npc& n) {
                 face_guide(n, direction_towards(n.x, n.y, cell_x, cell_y));
                 face_player(direction_towards(cell_x, cell_y, n.x, n.y));
 
-                if(igloo_rod)
+                if(igloo_rod && &n == igloo_fisher())
                 {
                     igloo_rod->set_visible(false);
                 }
@@ -5253,9 +5254,9 @@ namespace sb
                 return guide_can_walk(x, y) && ! npc_at(x, y);
             };
 
-            // "Hey, Ella! Wait up!": the fisher calls you, with a "!" over their head, and turns your way.
+            // "Hey, Ella! Wait up!": the fisher calls you, with a "!" over their head, and you turn to each other.
             auto fisher_calls_you = [&](npc& n, const bn::string_view& call) {
-                face_guide(n, direction_towards(n.x, n.y, cell_x, cell_y));
+                fisher_faces_you(n);
                 bn::sprite_ptr bubble = bn::sprite_items::world_fx.create_sprite(n.sprite.x() + 3, n.sprite.y() - 25, 2);
                 bubble.set_camera(camera);
                 bubble.set_bg_priority(1);
@@ -5270,7 +5271,8 @@ namespace sb
             // would be off the screen are skipped, so from far away they just walk into view. They call you first
             // (`call`, with the "!"), but only once they're on the screen (living town, decision 0039: the "!" over
             // someone you can't see meant nothing), and not at all when there's no way to you: then this returns
-            // false and nobody moves or calls.
+            // false and nobody moves or calls. Once beside you, you face each other, whichever side it is (decision
+            // 0071: the last step of the way can be sideways, under you).
             auto fisher_walks_to_you = [&](npc& n, const bn::string_view& call) {
                 if(bn::abs(n.x - cell_x) + bn::abs(n.y - cell_y) == 1)
                 {
@@ -5309,11 +5311,6 @@ namespace sb
                     return false;
                 }
 
-                if(igloo_rod)
-                {
-                    igloo_rod->set_visible(false);
-                }
-
                 // Skip the steps off the screen (the camera stays on you): someone who starts out of sight is put on
                 // the first cell of the way that is well inside the screen, so the "!" and the call are seen, and walks
                 // on from there.
@@ -5346,6 +5343,7 @@ namespace sb
                 }
 
                 walk_npcs(who, paths, false);
+                fisher_faces_you(n);
                 SB_EV("igloo fisher walked up to you at ", cell_x, ",", cell_y);
                 return true;
             };
@@ -5526,7 +5524,6 @@ namespace sb
                 if(fisher_walks_to_you(n, with_you("", "!! You did it!!")))
                 {
                     idle(6);
-                    fisher_faces_you(n);
                     SB_SHOT("igloo_walkup_king");
 
                     if(stood_in)
@@ -5570,7 +5567,8 @@ namespace sb
             };
 
             // Ma Long's news (decision 0048): once Ping Pong's Gold is earned (right after its handover), Bo (or whoever
-            // stands at his spot) walks up to you, once: Ma Long wants to play you. Then he goes back to his ball.
+            // stands at his spot) walks up to you, once: you're so good, who Ma Long is, he wants to play you, and how
+            // (decision 0071; the lines must read right from anyone). Then he goes back to his ball.
             auto malong_news_on_arrival = [&]() {
                 if(! progress::intro_seen() || ! progress::malong_unlocked() || progress::malong_announced())
                 {
@@ -5602,8 +5600,13 @@ namespace sb
                 }
 
                 sfx(bn::sound_items::sfx_confirm);
-                message(label, "Ma Long has seen how good", "you are and wants to play you!");
-                message(label, "Go back in! The Rec Hall's", "waiting for you.");
+                message(label, "WOW! You're SO good at ping", "pong! You even won on Hard!");
+                message(label, "Have you heard of Ma Long?", "He's a legend from China!");
+                message(label, "He's won SIX Olympic golds!", "Many call him the best ever.");
+                message(label, "And guess what? He saw how", "good you are...");
+                message(label, "...and now he wants to play", "YOU! Can you believe it?!");
+                // TEXT IN SYNC: the Level row of Ping Pong's menu (choose_settings() in pingpong.cpp)
+                message(label, "Go back to the Rec Hall and", "set the Level to Ma Long!");
                 progress::set_malong_announced();
 
                 if(n)
@@ -5621,11 +5624,6 @@ namespace sb
                     put_guide(*n, home.x, home.y);
                     n->sprite.set_tiles(character_sprite(n->character).tiles_item(), FRAME_DOWN);
                     n->sprite.set_horizontal_flip(false);
-                }
-
-                if(npc* f = igloo_fisher())
-                {
-                    fisher_fishes(*f);      // (the walk-up put the igloo's rod away)
                 }
 
                 update_news();
@@ -5668,8 +5666,6 @@ namespace sb
                 if(reached)
                 {
                     idle(6);
-                    face_guide(*n, direction_towards(n->x, n->y, cell_x, cell_y));
-                    face_player(direction_towards(cell_x, cell_y, n->x, n->y));
                     SB_SHOT("skis_walkup");
                 }
 
