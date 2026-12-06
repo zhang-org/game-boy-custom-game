@@ -159,8 +159,17 @@ def draw_rug(c):
         c.hline(sx0, sx1, y, RUG_SHADOW)
 
 
+# The window, the names plaque and the wreath along the top wall. The plaque is wide enough for every
+# "<player> vs <opponent>" (NAME_BOARD_WIDTH in pingpong.cpp, 110 px: the widest pair is 108), so the window sits
+# 5 px further left and the wreath 7 px further right than before round 9 (decision 0059). The snowflakes behind
+# the glass (pingpong.cpp, flakes) follow WINDOW_X0.
+WINDOW_X0 = 9
+PLAQUE_X0, PLAQUE_X1 = 62, 177
+WREATH_X = 189
+
+
 def draw_window(c):
-    x0, y0, x1, y1 = 14, 4, 57, 32
+    x0, y0, x1, y1 = WINDOW_X0, 4, WINDOW_X0 + 43, 32
     # curtains behind the frame edges
     for cx, flip in ((x0 - 7, False), (x1 + 2, True)):
         c.rect(cx, 1, 6, 34, CURTAIN)
@@ -180,16 +189,17 @@ def draw_window(c):
         col = GLASS_TOP if y < y0 + 9 else GLASS if y < y0 + 19 else GLASS_LOW
         c.hline(x0, x1, y, col)
     for sx, sy in ((19, 8), (30, 6), (46, 10), (52, 7), (24, 15), (40, 13)):
-        c.set(sx, sy, STAR)
+        c.set(sx - 14 + x0, sy, STAR)
     # snowy hills and a little pine
     for x in range(x0, x1 + 1):
-        h = int(26 + 2.5 * math.sin((x - x0) / 6.0)) + (1 if x > 36 else 0)
+        h = int(26 + 2.5 * math.sin((x - x0) / 6.0)) + (1 if x - x0 > 22 else 0)
         c.vline(x, h, y1, SNOW)
-        c.set(x, h, SNOW_SHADE) if (x % 5 == 0) else None
+        c.set(x, h, SNOW_SHADE) if ((x - x0) % 5 == 0) else None
+    px = x0 + 30                            # the little pine
     for i in range(7):
-        c.hline(44 - i // 2, 44 + i // 2, 18 + i, PINE)
-    c.vline(44, 25, 26, PINE)
-    for (sx, sy) in ((43, 20), (45, 22), (42, 24)):
+        c.hline(px - i // 2, px + i // 2, 18 + i, PINE)
+    c.vline(px, 25, 26, PINE)
+    for (sx, sy) in ((px - 1, 20), (px + 1, 22), (px - 2, 24)):
         c.set(sx, sy, SNOW)
     # frame
     for y in range(y0 - 2, y1 + 3):
@@ -241,7 +251,7 @@ def draw_garland(c, x0, x1):
 
 
 def draw_plaque(c):
-    x0, y0, x1, y1 = 68, 0, 171, 17
+    x0, y0, x1, y1 = PLAQUE_X0, 0, PLAQUE_X1, 17
     c.rect(x0, y0, x1 - x0 + 1, y1 - y0 + 1, PLAQUE)
     c.hline(x0, x1, y1, OUTLINE)
     c.vline(x0, y0, y1, OUTLINE)
@@ -250,7 +260,7 @@ def draw_plaque(c):
     c.vline(x0 + 1, y0, y1 - 1, PLAQUE_LIGHT)
     c.vline(x1 - 1, y0, y1 - 1, PLAQUE_DARK)
     # little holly sprigs at the corners
-    for hx in (x0 + 5, x1 - 5):
+    for hx in (x0 + 4, x1 - 4):
         c.set(hx - 1, 14, GREEN)
         c.set(hx + 1, 14, GREEN)
         c.set(hx, 13, GREEN_LIGHT)
@@ -258,7 +268,7 @@ def draw_plaque(c):
 
 
 def draw_wreath(c):
-    cx, cy = 182, 17
+    cx, cy = WREATH_X, 17
     for y in range(cy - 8, cy + 9):
         for x in range(cx - 8, cx + 9):
             d = math.hypot(x + 0.5 - cx - 0.5, y + 0.5 - cy - 0.5)
@@ -435,7 +445,7 @@ def draw_hall():
     draw_wall(c)
     draw_rug(c)
     draw_window(c)
-    draw_garland(c, 0, 66)
+    draw_garland(c, 0, PLAQUE_X0 - 2)
     draw_plaque(c)
     draw_wreath(c)
     draw_tree(c)
