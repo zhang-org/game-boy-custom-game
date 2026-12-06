@@ -2668,6 +2668,11 @@ namespace sb
                 return x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1;
             };
 
+            // ... where he stays: not right above the snowman or Aiden, who would hide him.
+            auto easton_rests = [&](int x, int y) {
+                return easton_patch(x, y) && ! solid_tile(layout_at(x, y + 1)) && ! npc_at(x, y + 1);
+            };
+
             auto easton_home = [&](int x, int y) {
                 const world_rect& r = world_easton_patch;
                 return x >= r.x0 && x <= r.x1 + 1 && y >= r.y0 && y <= r.y1 + 2;
@@ -2818,11 +2823,11 @@ namespace sb
                 }
             };
 
-            auto start_heart = [&](const cat_state& cat) {
+            auto start_heart = [&](const cat_state& cat, int lift) {
                 if(! effect.visible())
                 {
                     heart_age = 0;
-                    heart_at = bn::fixed_point(cat.sprite.x(), cat.sprite.y() - 16);
+                    heart_at = bn::fixed_point(cat.sprite.x(), cat.sprite.y() - lift);
                     effect.set_tiles(bn::sprite_items::world_fx.tiles_item(), 1);
                     effect.set_position(heart_at);
                     effect.set_visible(true);
@@ -2853,7 +2858,7 @@ namespace sb
                 cat.butt_x = x - cat.x;
                 cat.butt_y = y - cat.y;
                 cat.left = cat.butt_x < 0 || (cat.butt_x == 0 && cat.left);
-                start_heart(cat);
+                start_heart(cat, cat.butt_y < 0 ? 44 : 16);     // (over the head of someone above him)
             };
 
             // Does Easton run to you now? Adam and Charly, the first time they come near since power-on.
@@ -2916,9 +2921,9 @@ namespace sb
                 const world_rect& r = world_easton_patch;
                 cat.timer = rand_range(180, 360);
 
-                if(! easton_patch(cat.x, cat.y) || roll < 12)       // home again, or a little stroll on his patch
+                if(! easton_rests(cat.x, cat.y) || roll < 12)       // home again, or a little stroll on his patch
                 {
-                    for(int k = 0; k < 8 && (tx < 0 || ! cat_fits(tx, ty, easton)); ++k)
+                    for(int k = 0; k < 12 && (tx < 0 || ! easton_rests(tx, ty) || ! cat_fits(tx, ty, easton)); ++k)
                     {
                         tx = rand_range(r.x0, r.x1);
                         ty = rand_range(r.y0, r.y1);
@@ -6615,9 +6620,10 @@ namespace sb
                     cat.pose = EASTON_BUTT;
                     cat_loves_you(easton, 40, 2, 0);
                     cat.pose = CAT_SIT;
+                    idle(1);
                     message(easton_more_fish_lines[turn][0], easton_more_fish_lines[turn][1]);
 
-                    if(ask("Give him a fish?", "", "", fish_choices, 1) != 0)
+                    if(ask("Give him a fish?", "There's always one more.", "", fish_choices, 1) != 0)
                     {
                         message("Easton keeps sitting there.", "He can wait all day.");
                     }
@@ -6635,6 +6641,7 @@ namespace sb
                     cat.pose = EASTON_BUTT;
                     cat_loves_you(easton, 66, 3, 2);
                     cat.pose = CAT_PURR;
+                    idle(1);
                     message(easton_old_friend_lines[turn][0], easton_old_friend_lines[turn][1]);
                 }
                 else if(me == chr::AIDEN || me == chr::ELLA || me == chr::ALYSSA)
@@ -6642,6 +6649,7 @@ namespace sb
                     cat.pose = EASTON_BUTT;
                     cat_loves_you(easton, 45, 2, 1);
                     cat.pose = CAT_PURR;
+                    idle(1);
                     message(easton_family_lines[turn][0], easton_family_lines[turn][1]);
                 }
                 else if(! progress::easton_met(me))
@@ -6669,6 +6677,7 @@ namespace sb
                     cat.pose = EASTON_BUTT;
                     cat_loves_you(easton, 45, 2, 1);
                     cat.pose = CAT_PURR;
+                    idle(1);
                     message(easton_friend_lines[turn][0], easton_friend_lines[turn][1]);
                 }
 
