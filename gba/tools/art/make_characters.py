@@ -66,6 +66,7 @@ HAIR = {  # (base, shade, light)
 # Extra frames after the 12 everyone has (only for these two; the map uses them, nothing else does):
 #   Cherry: 12-15 knitting (standing, needles and a ball of yarn; KNIT_KINDS)
 #   Cheng:  12-17 jogging (down, up and side, two strides each; RUN_KINDS)
+#   Aiden:  12-13 kneeling by his snowman, patting it (BUILD_KINDS, decision 0051)
 # Adam and Charly keep their looks (Adam only got new hair). Charly is NOT to be changed.
 CHARACTERS = [
     ("Adam",    "fair",   "black",     "parted",   "#5078c8", "#4c4038", "#e0b440", ["windbreaker", "patch",
@@ -98,7 +99,7 @@ CHARACTERS = [
                                                                                      "boots:#303038",
                                                                                      "sweater:#f8f8f8"]),
     # A boy; black hair buzzed short, a dark navy jacket with a lighter navy collar, grey joggers.
-    ("Aiden",   "warm",   "black",     "buzz",     "#28407c", "#9898a0", "#4868b0", ["windbreaker", "collar:#4868b0",
+    ("Aiden",   "warm",   "black",     "buzz",     "#28407c", "#9898a0", "#4868b0", ["snow_builder", "windbreaker", "collar:#4868b0",
                                                                                      "kid", "sneakers"]),
     # A girl; long black hair, a black jacket with a pink scarf, cream trousers, pink sneakers.
     ("Alyssa",  "fair",   "black",     "long",     "#383440", "#e0d4c0", "#f088b0", ["kid", "boots:#e8a0b0"]),
@@ -1228,8 +1229,24 @@ def _frame(p, style, extras, kind):
         c.rect(10, 27 + dy, 2, 1, p.pants)
         c.rect(10, 28 + dy, 3, 2, p.boots)
         draw_head(c, p, "side", style, extras, dy + k)
-    elif kind.startswith("knit"):
-        knitting(c, p, style, extras, int(kind[4:]))
+    elif kind.startswith("build"):
+        # Aiden building his snowman (decision 0051): kneeling in the snow, facing right, both arms reaching out to pat
+        # it. build0: hands up on the snowman's body, build1: hands lower (a pat). The legs fold under him.
+        f = int(kind[5:])
+        dy = 5
+        c.rect(3, 27, 7, 2, p.pants)              # the shins on the ground, behind him
+        c.rect(3, 28, 7, 1, p.pants_s)
+        c.rect(2, 27, 2, 2, p.boots)              # (the boot soles, toes down)
+        c.rect(7, 25 + 0, 4, 2, p.pants)          # the knee in front
+        torso_side(c, p, dy - 2 + k, arm=0)
+        for y in range(21 + dy - 2 + k, 25 + dy - 2 + k):   # (wipe the hanging arm: both arms reach forward)
+            for x in (7, 8):
+                if c.get(x, y) in (p.arm_s, p.skin):
+                    c.set(x, y, p.coat)
+        hy = 21 + dy - 2 + k + (0 if f == 0 else 2)
+        c.rect(9, hy, 4, 2, p.arm_s)              # the arm, straight out
+        c.rect(13, hy, 2, 2, p.skin)              # the mitten-less hands on the snow
+        draw_head(c, p, "side", style, extras, dy - 2 + k)
     elif kind.startswith("run_"):
         # Jogging: like walking, but a longer stride, the arms pumping and the body bouncing up a pixel.
         view, stride = kind[4:].rsplit("_", 1)
@@ -1312,11 +1329,13 @@ def knitting(c, p, style, extras, f):
 KINDS = ["down", "down_a", "down_b", "up", "up_a", "up_b", "side", "side_a", "side_b", "sit", "side_sit", "cheer"]
 KNIT_KINDS = ["knit0", "knit1", "knit2", "knit3"]                                    # Cherry: frames 12-15
 RUN_KINDS = ["run_down_a", "run_down_b", "run_up_a", "run_up_b", "run_side_a", "run_side_b"]  # Cheng: 12-17
+BUILD_KINDS = ["build0", "build1"]                                                   # Aiden: 12-13 (decision 0051)
 
 
 def kinds(extras):
     return KINDS + (KNIT_KINDS if "knit_scarf" in extras else []) + \
-        (RUN_KINDS if any(e.startswith("runners:") for e in extras) else [])
+        (RUN_KINDS if any(e.startswith("runners:") for e in extras) else []) + \
+        (BUILD_KINDS if "snow_builder" in extras else [])
 
 
 def sheet(entry):
