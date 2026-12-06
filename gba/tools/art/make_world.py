@@ -280,9 +280,16 @@ FOREST_CLEARED = ((30, 15), (30, 16))
 # the plaza's north entrance, and either side of the Rec Hall's and the Stable's doors (round 9, decision 0057: the
 # two by the Qiu house's door are gone, Adam asked).
 LAMPS = ((13, 9), (17, 9), (20, 15), (22, 15), (8, 16), (10, 16))
-# Benches: by the plaza, either side of the south road, clear of the Chen and Zhang roofs; round 9 (decision 0057) two
-# more, in open snow off every path: the east field, looking at the Snow Fort, and by the woods below the Wang house.
-BENCHES = ((11, 20), (19, 20), (27, 20), (2, 14))
+# Benches (v0.6.1, decision 0057, Adam: a bench should sit in front of something, not out in empty snow; the one below
+# the Wang house was the only good one). Each now faces a place: below the Wang house by the woods; in front of the Qiu
+# house, right of its front walk (cell 17) and left of the pile of presents (20, 6); just left of the Star Tower, in
+# front of the pines beside it (8, 6); and on the Frozen Pond's bank beside the Chen house, looking over the ice. The
+# three in open snow by the south road and the east field (11/19/27, 20) are gone.
+# (Tiles: the ground layer has room for 319 tiles (10 blocks; the converter adds one more). These benches make it
+# exactly 319. A bench beside a path's rim, a doormat or a wall makes new tiles: one right of the Star Tower's left
+# cell (9, 6), beside the doormat, cost 4 more, and a fifth in the Chen house's front yard (13, 25) one more, which
+# made the map run out of BG VRAM on the way into a game.)
+BENCHES = ((2, 14), (19, 6), (8, 6), (9, 22))
 # Snowmen decorate a yard: the Roost's, the Wang house's, the Zhang house's (beside the front door, clear of the
 # garage door), and the snow at the foot of the Big Hill, just past the end of the northern lane (living town: it stood
 # at (27, 8), where the lane goes now; saves keep its outfit by index).
@@ -2416,6 +2423,9 @@ def main():
     print(f"world: {len(palette)} colours; ground ~{ground_tiles} tiles ({(ground_tiles + 31) // 32} blocks), top layer "
           f"~{top_tiles} tiles ({(top_tiles + 31) // 32} blocks): {blocks} of the 22 blocks the map may use")
     assert blocks <= 22, "make_world.py: the map's BG tiles don't fit in VRAM any more (DEVELOPMENT_NOTES.md section 10)"
+    # (v0.6.1: the converter adds a tile of its own, so 320 counted here is 321 in the ROM, 11 blocks: the town map then
+    # ran out of BG VRAM on the way into a game. The ground may count at most 319.)
+    assert ground_tiles <= 10 * 32 - 1, "make_world.py: the ground layer has more than 319 tiles (it needs 11 blocks)"
     base.save_bmp(os.path.join(OUT, "world_map.bmp"), bpp=8, palette=palette)
     top.save_bmp(os.path.join(OUT, "world_top.bmp"), bpp=8, palette=palette)
     for name in ("world_map", "world_top"):
