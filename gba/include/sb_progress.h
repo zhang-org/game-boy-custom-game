@@ -119,6 +119,12 @@ namespace sb::progress
     bool easton_fish_given();
     void set_easton_fish_given();           // saved (once)
 
+    // Star Climb's baby reindeer (decision 0082): joins the first time anyone reaches 1000 m, and from then on catches
+    // everyone once a climb. Shared, like Ma Long beaten and the King caught. Saved in record slot CLIMB_BABY (42);
+    // Reset story clears it.
+    bool climb_baby_joined();
+    void set_climb_baby_joined();           // saved (once)
+
     // King of the Pond (Ice Fishing, decision 0018): saved in record slot FISHING_KING (33). Reset story clears it.
     // Billy (or his stand-in, sb::npc_role::IGLOO_FISHER) gives the bait on the map after the fishing Gold; the bait
     // is kept for good (catching the King doesn't use it up), so the King can be caught again and again.
@@ -150,7 +156,7 @@ namespace sb::progress
 {
     // ---- Dev ROM only (sb_dev.cpp: progress page, presets, scenarios). Each one saves. ----
     // Clears every ornament tier, story flag, present and snowman outfit, the King bait and count, Ma Long,
-    // Aiden's snowman, the Santa hat, the skis and Easton (slots 21, 22, 33, 34, 35, 36, 37, 39 and 41 to 0).
+    // Aiden's snowman, the Santa hat, the skis, Easton and the baby reindeer (slots 21, 22, 33-37, 39, 41 and 42 to 0).
     void dev_clear();
     void dev_set_intro_seen(bool seen);
     void dev_set_ending_seen(bool seen);
@@ -161,6 +167,7 @@ namespace sb::progress
     void dev_set_malong_wins(int wins);
     void dev_set_malong_announced(bool announced);
     constexpr int DEV_EASTON_ALL = 0x7FF;   // Easton (slot 41) has met all ten, and had Billy's fish
+    void dev_set_climb_baby(bool joined);   // Star Climb's baby reindeer (slot 42)
     // The skis (slot 39): unlocked and Cherry's walk-up done, both on or both off.
     void dev_set_skis(bool unlocked);
     // King of the Pond (slot 33): bait on/off, and the times caught set exactly (0..KING_CAUGHT_MAX).

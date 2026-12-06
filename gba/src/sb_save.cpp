@@ -868,7 +868,7 @@ namespace sb
             record_slot::PROGRESS_EARNED, record_slot::PROGRESS_STATE, record_slot::HOWTO_FLAGS,
             record_slot::FISHING_KING, record_slot::PRESENTS_MORE, record_slot::PINGPONG_MALONG,
             record_slot::AIDEN_SNOWMAN, record_slot::SANTA_HAT, record_slot::SKIS,
-            record_slot::EASTON,
+            record_slot::EASTON, record_slot::CLIMB_BABY,
         };
 
         for(int slot : story_slots)

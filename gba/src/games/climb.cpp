@@ -68,14 +68,15 @@
 #include "bn_regular_bg_items_climb_bg_north.h"
 #include "bn_regular_bg_items_climb_bg_roofs.h"
 #include "bn_regular_bg_items_climb_bg_shop.h"
-#include "bn_regular_bg_items_climb_bg_stars.h"
 #include "bn_regular_bg_items_climb_frame.h"
 #include "bn_sound_items.h"
+#include "bn_sprite_items_climb_perch.h"
 #include "bn_sprite_items_climb_platforms.h"
 #include "bn_sprite_items_climb_reindeer.h"
 #include "bn_sprite_items_climb_spring.h"
 #include "bn_sprite_items_world_ornaments.h"
 
+#include "climb_gift.h"
 #include "sb_audio.h"
 #include "sb_characters.h"
 #include "sb_controls.h"
@@ -212,20 +213,20 @@ namespace
     // three: 200, 400 and 600 m. (The Aurora's wind is gone: it's just a place to see now.)
     enum zone_id
     {
-        ZONE_SHOP, ZONE_ROOFS, ZONE_CLOUDS, ZONE_STARS,
+        ZONE_SHOP, ZONE_ROOFS, ZONE_CLOUDS,
         ZONE_AURORA,
         ZONE_MOON,      // a floaty bounce: lower gravity and a slower bounce, the same height (MOON_GRAVITY)
         ZONE_NORTH,     // the star platforms bob gently up and down (BOB_AMP)
         ZONE_COUNT
     };
     constexpr int ZONE_HEIGHT = 200;
-    constexpr int ZONE_START[ZONE_COUNT] = { 0, 200, 400, 600, 800, 1000, 1200 };
+    constexpr int ZONE_START[ZONE_COUNT] = { 0, 200, 400, 600, 800, 1000 };
     static_assert(ZONE_START[ZONE_COUNT - 1] == ZONE_HEIGHT * (ZONE_COUNT - 1));
     constexpr const char* ZONE_NAMES[ZONE_COUNT] = {
-        "Workshop", "Rooftops!", "Clouds!", "Stars!", "Aurora!", "The Moon: floaty!", "North Star!"
+        "Workshop", "Rooftops!", "Clouds!", "Aurora!", "The Moon: floaty!", "North Star!"
     };
     constexpr bn::color ZONE_SKY[ZONE_COUNT] = {
-        bn::color(9, 5, 4), bn::color(3, 4, 9), bn::color(4, 7, 15), bn::color(2, 1, 6), bn::color(1, 3, 5),
+        bn::color(9, 5, 4), bn::color(3, 4, 9), bn::color(4, 7, 15), bn::color(1, 3, 5),
         bn::color(1, 1, 4), bn::color(1, 1, 4)
     };
 
@@ -257,10 +258,8 @@ namespace
         case 2:
             return bn::regular_bg_items::climb_bg_clouds;
         case 3:
-            return bn::regular_bg_items::climb_bg_stars;
-        case 4:
             return bn::regular_bg_items::climb_bg_aurora;
-        case 5:
+        case 4:
             return bn::regular_bg_items::climb_bg_moon;
         default:
             return bn::regular_bg_items::climb_bg_north;
@@ -289,8 +288,8 @@ namespace
 
     // Each place's platforms (round 9, decision 0062): what a shelf (stays put) and a mover look like there. The
     // cookie (gingerbread) looks the same everywhere, so you always know it.
-    constexpr int ZONE_SHELF[ZONE_COUNT] = { F_SHELF, F_ROOF, F_RAINBOW, F_STARRY, F_ICE, F_MOON_ROCK, F_STAR };
-    constexpr int ZONE_MOVER[ZONE_COUNT] = { F_TRAIN, F_SLED, F_PLANE, F_SLED, F_SLED, F_ROCKET, F_ROCKET };
+    constexpr int ZONE_SHELF[ZONE_COUNT] = { F_SHELF, F_ROOF, F_RAINBOW, F_ICE, F_MOON_ROCK, F_STAR };
+    constexpr int ZONE_MOVER[ZONE_COUNT] = { F_TRAIN, F_SLED, F_PLANE, F_SLED, F_ROCKET, F_ROCKET };
 
     // A cookie breaking (v0.6.1, decision 0062), by frames since you jumped off it (platform::state): it cracks
     // apart, bursts (crumbs spray out), falls in two halves and ends as a shower of crumbs.
@@ -383,6 +382,7 @@ namespace
         bool has_spring = false;
         bool chain = false;     // part of the reachable line (for the bot and the checks)
         int look = 0;           // the frame (by zone)
+        bool perch = false;     // the golden ledge the baby reindeer sets you down on (climb_perch, PERCH_HALF wide)
     };
 
     struct reindeer
@@ -406,6 +406,21 @@ namespace
     {
         bool left = false, right = false, go = false, start = false;
     };
+
+    // ------------------------------------------------------------------------------------------ the baby reindeer
+    // Decision 0082 (climb_gift.h): the first time anyone reaches GIFT_M, the big moment plays and the baby reindeer
+    // joins (saved at once, shared by everyone). It's there in every climb from then on, and the first time you fall
+    // off the bottom it catches you: CATCH_DIVE frames to get under you, CATCH_CARRY to carry you up, then CATCH_CALM
+    // standing on a safe platform before you bounce on. Once per climb.
+    constexpr int GIFT_M = 1000;
+    [[maybe_unused]] constexpr int GIFT_STOP_M = GIFT_M - 15;       // the dev ROM's "1000 m gift" starts here
+    static_assert(GIFT_M == ZONE_START[ZONE_NORTH], "the moment opens the North Star");
+    constexpr int CATCH_AT = 92;            // the feet this far below the middle of the screen: you've fallen (12 px out)
+    constexpr int CATCH_DIVE = 16, CATCH_CARRY = 66, CATCH_CALM = 44;
+    constexpr int PERCH_HALF = 24;
+    constexpr int PERCH_GAP = 26;           // a perch is made this far below a platform that's easy to reach from it
+    // A platform to be set down on is this far below the middle of the screen (the next ones are well in view).
+    constexpr int SAFE_LOW = 48, SAFE_HIGH = 6;
 
     // ============================================================================================== the game
     class climb_game
@@ -438,6 +453,11 @@ namespace
         {
             _platforms.clear();
             _reindeer.reset();
+            _moment.reset();
+            _moment_played = false;
+            _baby.clear();
+            _gotcha.clear();
+            _gotcha_t = 0;
             _floor.clear();
             _feel = FEELS[sb::variant(sb::variant_id::CLIMB_FEEL)];
             _grav = _feel.gravity;
@@ -508,6 +528,12 @@ namespace
             }
 
             fill_level();
+
+            if(has_baby())
+            {
+                _baby.join(_x, _cam - _y, _facing);
+            }
+
             render();
             update_hud(true);
         }
@@ -517,6 +543,8 @@ namespace
         bool update(const input& in)
         {
             ++_frames;
+            fixed cam_before = _cam;
+            int origin_before = _origin;
 
             switch(_phase)
             {
@@ -538,7 +566,15 @@ namespace
                 follow_camera();
                 fill_level();
 
-                if(_y < _cam - 80 - 40)
+                if(moment_due())
+                {
+                    start_moment();
+                }
+                else if(_y < _cam - CATCH_AT && _vy < 0 && _baby.ready())
+                {
+                    start_catch();
+                }
+                else if(_y < _cam - 80 - 40)
                 {
                     _phase = phase::FALLEN;
                     _fall_t = 0;
@@ -567,6 +603,15 @@ namespace
 
                 break;
 
+            case phase::MOMENT:
+                step_moment(in);
+                break;
+
+            case phase::CATCH:
+                step_world();
+                step_catch();
+                break;
+
             default:    // phase::FALLEN
                 step_world();
                 ++_fall_t;
@@ -579,11 +624,30 @@ namespace
                 break;
             }
 
+#ifdef SBT_CLIMB_FALLS
+            if(! fall_test())
+            {
+                return false;
+            }
+#endif
+
             step_zone();
             step_popups();
+
+            if(_phase != phase::MOMENT && _phase != phase::CATCH)
+            {
+                _baby.update(_x, _cam - _y, _facing, _cam - cam_before + (_origin - origin_before));
+            }
+
             render();
             update_hud(false);
             return true;
+        }
+
+        // The 1000 m moment is playing: no pause then (you can't fall, and A goes on).
+        bool in_moment() const
+        {
+            return _phase == phase::MOMENT;
         }
 
         bool ready() const
@@ -624,21 +688,39 @@ namespace
             _ready2.set(0, -32, "Press A", sb::text_color::WHITE, sb::align::CENTER);
 #if defined(SB_DEV) && ! defined(SBT_CLIMB_BOT)
             bn::string<32> place("Up/Down: ");
-            place.append(sb::to_text(ZONE_START[zone_of(_start_m)]));
-            place.append(" m");
-            _ready3.set(0, -64, place, sb::text_color::WHITE, sb::align::CENTER);
+
+            if(_gift_stop)
+            {
+                place.append("1000 m gift");
+            }
+            else
+            {
+                place.append(sb::to_text(ZONE_START[zone_of(_start_m)]));
+                place.append(" m");
+            }
+
+            _ready3.set(0, -71, place, sb::text_color::WHITE, sb::align::CENTER);
+            _ready4.set(0, -58, has_baby() || _gift_stop ? "L: Baby on" : "L: Baby off", sb::text_color::WHITE,
+                        sb::align::CENTER);
 #endif
         }
 
-        // A climb that didn't start on the workshop floor (dev ROM, test builds): no record and no ornament.
+        // A climb that didn't start on the workshop floor, or with the baby reindeer switched on or off by hand (dev ROM,
+        // test builds): no record, no ornament, and the moment isn't saved.
         bool test_climb() const
         {
-            return _start_m > 0;
+            return _start_m > 0 || (_baby_switch >= 0 && bool(_baby_switch) != sb::progress::climb_baby_joined());
+        }
+
+        // The baby reindeer flies along in this climb.
+        bool has_baby() const
+        {
+            return ! _gift_stop && (_baby_switch >= 0 ? _baby_switch == 1 : sb::progress::climb_baby_joined());
         }
 
 #ifdef SB_DEV
-        // Dev ROM, on "Get ready" (decision 0077): Up / Down starts the climb at the next / previous place. Play
-        // again keeps the place.
+        // Dev ROM, on "Get ready" (decisions 0077, 0082): Up / Down starts the climb at the next / previous place; the
+        // last stop is "1000 m gift". Play again keeps it.
         void pick_place(int step)
         {
             if(_phase != phase::READY)
@@ -646,10 +728,24 @@ namespace
                 return;
             }
 
-            _start_m = ZONE_START[(zone_of(_start_m) + step + ZONE_COUNT) % ZONE_COUNT];
+            int stop = ((_gift_stop ? int(ZONE_COUNT) : zone_of(_start_m)) + step + ZONE_COUNT + 1) % (ZONE_COUNT + 1);
+            _gift_stop = stop == ZONE_COUNT;
+            _start_m = _gift_stop ? GIFT_STOP_M : ZONE_START[stop];
             reset();
             show_ready();
-            SB_EV("climb dev start ", _start_m, " m ", ZONE_NAMES[zone_of(_start_m)]);
+            SB_EV("climb dev start ", _start_m, " m ", _gift_stop ? "gift" : ZONE_NAMES[stop]);
+        }
+
+        // L: the baby reindeer on / off for this climb and the next ones (not at the gift stop: there it's met).
+        void switch_baby()
+        {
+            if(_phase == phase::READY && ! _gift_stop)
+            {
+                _baby_switch = ! has_baby();
+                reset();
+                show_ready();
+                SB_EV("climb dev baby ", _baby_switch);
+            }
         }
 #endif
 
@@ -658,6 +754,7 @@ namespace
             _ready1.clear();
             _ready2.clear();
             _ready3.clear();
+            _ready4.clear();
         }
 
         // The HUD text and the ready box: hidden under the pause box, the pages and the results.
@@ -665,7 +762,7 @@ namespace
         {
             for(sb::label* l : { &_hud_height_title, &_hud_height, &_hud_next_title, &_hud_next_at,
                                  &_hud_best_title, &_hud_best, &_hud_best_name, &_notice, &_popup, &_ready1,
-                                 &_ready2, &_ready3 })
+                                 &_ready2, &_ready3, &_ready4, &_gotcha })
             {
                 l->set_visible(visible);
             }
@@ -680,7 +777,7 @@ namespace
         {
             for(sb::label* l : { &_hud_height_title, &_hud_height, &_hud_next_title, &_hud_next_at,
                                  &_hud_best_title, &_hud_best, &_hud_best_name, &_notice, &_popup, &_ready1,
-                                 &_ready2, &_ready3 })
+                                 &_ready2, &_ready3, &_ready4, &_gotcha })
             {
                 l->clear();
             }
@@ -716,6 +813,8 @@ namespace
             {
                 _reindeer->sprite.set_visible(visible);
             }
+
+            _baby.set_visible(visible);
 
             if(visible)
             {
@@ -753,6 +852,8 @@ namespace
         {
             READY,      // standing on the floor until A (or Left/Right)
             PLAY,
+            MOMENT,     // the 1000 m moment (decision 0082)
+            CATCH,      // the baby reindeer is catching you
             FALLEN,     // off the bottom: a moment before the results
         };
 
@@ -799,7 +900,111 @@ namespace
         sb::label _hud_height_title, _hud_height, _hud_next_title, _hud_next_at;
         bn::optional<bn::sprite_ptr> _hud_ornament;     // the next ornament, in the left panel
         sb::label _hud_best_title, _hud_best, _hud_best_name;
-        sb::label _notice, _popup, _ready1, _ready2, _ready3;     // (_ready3: dev ROM, where the climb starts)
+        sb::label _notice, _popup, _ready1, _ready2;
+        sb::label _ready3, _ready4;     // dev ROM: where the climb starts, and the baby reindeer on / off
+        sb::label _gotcha;
+        int _gotcha_t = 0;
+
+        // The baby reindeer (decision 0082).
+        sb::climb::baby_reindeer _baby;
+        bn::optional<sb::climb::gift_scene> _moment;
+        int _catch_t = 0;
+        fixed _catch_bx, _catch_by;     // where the baby was (screen) ...
+        fixed _catch_x, _catch_y;       // ... where you fell ...
+        fixed _safe_x, _safe_y;         // ... and the safe platform you're carried to
+        bool _moment_played = false;    // in this climb
+        bool _gift_stop = false;        // dev ROM: "1000 m gift", a little below 1000 m, and the moment always plays
+#ifdef SBT_CLIMB_BABY
+        int _baby_switch = SBT_CLIMB_BABY;
+#else
+        int _baby_switch = -1;          // dev ROM: L on "Get ready" (-1: as saved)
+#endif
+#ifdef SBT_CLIMB_FALLS
+        // Test builds: SBT_CLIMB_FALLS catches with the bot, spread over every place (half of them start just below it),
+        // a quarter right after a tow. A fall within FALL_WATCH frames of being set down is logged as BAD.
+        static constexpr int FALL_WATCH = 300;
+        int _fall_wait = 60, _fall_watch = -1, _falls_here = 0;
+        bool _fall_forced = false, _fall_tow = false;
+
+        bool fall_test()        // false: on to the next place
+        {
+            static int s_done = 0, s_bad = 0, s_place = 0;
+
+            if(_phase == phase::CATCH)
+            {
+                _fall_forced = false;
+
+                if(_catch_t == CATCH_DIVE + CATCH_CARRY + CATCH_CALM - 1)
+                {
+                    bool solid = false;
+
+                    for(const platform& p : _platforms)
+                    {
+                        solid = solid || (p.kind == SHELF && p.state == 0 && p.bob < 0 && p.y == _y &&
+                                          bn::abs(p.x - _x) < 3);
+                    }
+
+                    int screen = (_cam - _y).integer();
+                    BN_LOG("FALLTEST ", s_done + 1, " set down at ", metres_at(_y), " m screen y ", screen,
+                           solid && screen > -20 && screen < 62 ? " solid" : " BAD PLACE");
+                    s_bad += ! (solid && screen > -20 && screen < 62);
+                    _fall_watch = 0;
+                }
+            }
+            else if(_phase == phase::PLAY && _fall_watch >= 0)
+            {
+                if(++_fall_watch > FALL_WATCH)
+                {
+                    _fall_watch = -1;
+                    ++s_done;
+                    ++_falls_here;
+                    _baby.join(_x, _cam - _y, _facing);
+                    _fall_tow = sb::rand_range(0, 3) == 0;
+                    _fall_wait = sb::rand_range(1, 240);
+                }
+            }
+            else if(_phase == phase::PLAY && ! _fall_forced && --_fall_wait <= 0)
+            {
+                if(_fall_tow)
+                {
+                    call_reindeer();
+                    _fall_tow = false;
+                    _fall_wait = BOOST_FRAMES + 2;
+                }
+                else if(_boost == 0)
+                {
+                    _fall_forced = true;
+                }
+            }
+            else if(_phase == phase::FALLEN && _fall_watch >= 0)
+            {
+                BN_LOG("FALLTEST BAD second fall ", _fall_watch, " frames after the catch at ", metres(), " m");
+                ++s_bad;
+                ++s_done;
+                _fall_watch = -1;
+                _falls_here = 8;
+            }
+
+            if(_falls_here >= 8)
+            {
+                _falls_here = 0;
+                _fall_forced = false;
+                _fall_wait = sb::rand_range(1, 120);
+                s_place = (s_place + 1) % (ZONE_COUNT * 2);
+                _start_m = bn::max(0, ZONE_START[s_place / 2] - (s_place % 2 ? 9 : 0));
+
+                if(s_done >= SBT_CLIMB_FALLS)
+                {
+                    BN_LOG("FALLTEST DONE ", s_done, " catches, bad ", s_bad);
+                    s_done = -1000000;
+                }
+
+                return false;
+            }
+
+            return true;
+        }
+#endif
 #ifdef SBT_CLIMB_START
         int _start_m = SBT_CLIMB_START;
 #else
@@ -1045,6 +1250,13 @@ namespace
 
         void collide()
         {
+#ifdef SBT_CLIMB_FALLS
+            if(_fall_forced)
+            {
+                return;
+            }
+#endif
+
             fixed prev_y = _y - _vy;
 
             // Landing: only while falling, crossing a surface from above, and not towed.
@@ -1092,7 +1304,7 @@ namespace
                         }
                     }
 
-                    if(prev_y >= p.y && _y <= p.y && dx <= PLATFORM_HALF + FOOT_HALF)
+                    if(prev_y >= p.y && _y <= p.y && dx <= (p.perch ? PERCH_HALF : PLATFORM_HALF) + FOOT_HALF)
                     {
                         _y = p.y;
                         bounce(_feel.bounce);
@@ -1121,6 +1333,320 @@ namespace
                 {
                     start_boost(false);
                 }
+            }
+        }
+
+        // -------------------------------------------------------------------------- the baby reindeer (decision 0082)
+        // The first climb ever to reach 1000 m. (A test climb plays it too if it passes 1000 m without the baby on a save
+        // that hasn't met it, but saves nothing. Up there already, or switched off by hand: no.)
+        bool moment_due() const
+        {
+            if(_best_px < px_of_metres(GIFT_M) || _baby.here() || _moment_played)
+            {
+                return false;
+            }
+
+            return _gift_stop || (_start_m < GIFT_M && _baby_switch < 0 && ! sb::progress::climb_baby_joined());
+        }
+
+        void start_moment()
+        {
+            if(! test_climb())
+            {
+                sb::progress::set_climb_baby_joined();      // saved now: switching off during the moment keeps it
+            }
+
+            _moment_played = true;
+            _phase = phase::MOMENT;
+            _moment.emplace(_x, _cam - _y);
+            _boost = 0;
+            _flip = 0;
+            _squash = 0;
+            _tow_cam = false;
+            _cam_catchup = false;
+            _notice.clear();
+            _notice_t = 0;
+            _popup.clear();
+            _popup_t = 0;
+
+            if(_reindeer)
+            {
+                _reindeer->towing = false;      // the big one flies on home
+                _reindeer->standing = false;
+                _reindeer->leaving = true;
+            }
+
+            SB_SHOT("climb_1000_start");
+        }
+
+        void step_moment(const input& in)
+        {
+            if(_zone_fade == 0 && _zone != ZONE_NORTH)
+            {
+                start_zone_fade(ZONE_NORTH);
+            }
+
+            if(_reindeer && _moment->old_level_gone())
+            {
+                _reindeer.reset();
+            }
+            else
+            {
+                step_world();
+            }
+
+            if(_moment->old_level_gone() && ! _moment->new_level())
+            {
+                _platforms.clear();
+            }
+
+            // You rise a little more, until the perch you'll stand on is above 1000 m.
+            fixed perch_px = _cam - sb::climb::gift_scene::PERCH_Y;
+
+            if(_origin + perch_px.integer() < px_of_metres(GIFT_M) + 4)
+            {
+                _cam += fixed(0.25);
+            }
+
+            bool going = _moment->update(in.go, _zone == ZONE_NORTH && _zone_fade == 0);
+
+            if(_moment->new_level() && _platforms.empty())
+            {
+                // The North Star begins: the perch, and easy shelves over it.
+                perch_px = _cam - sb::climb::gift_scene::PERCH_Y;
+                add_perch(0, perch_px);
+                _gen_y = perch_px;
+                _gen_x = 0;
+                _catch_lo = perch_px;
+                _catch_hi = perch_px + 150;
+                _last_reindeer_m = metres_at(perch_px);
+                fill_level();
+            }
+
+            if(! going)
+            {
+                _x = 0;
+                _vx = 0;
+                _y = _cam - sb::climb::gift_scene::PERCH_Y;
+                _facing = -1;
+                _moment.reset();
+                _phase = phase::PLAY;
+                _notice.set(0, -60, ZONE_NAMES[ZONE_NORTH], sb::text_color::YELLOW, sb::align::CENTER);
+                _notice_t = 90;
+                bounce(_feel.bounce);
+                sb::sfx(bn::sound_items::sfx_bounce);
+                _baby.join(_x, _cam - _y, _facing);
+                SB_SHOT("climb_1000_go");
+            }
+        }
+
+        // The golden ledge: wide, still and solid, wherever it is.
+        platform& add_perch(fixed x, fixed y)
+        {
+            platform& p = add_platform(SHELF, x, y, true);
+            p.sprite = bn::sprite_items::climb_perch.create_sprite(0, 0);
+            p.sprite.set_bg_priority(SPRITE_PRIORITY);
+            p.sprite.set_z_order(Z_PLATFORM);
+            p.perch = true;
+            p.bob = -1;
+            p.y = y;
+            return p;
+        }
+
+        // A platform that stays put and holds, with the one to jump to next close by.
+        bool safe_platform(const platform& p) const
+        {
+            if(p.kind != SHELF || p.state > 0 || p.has_spring || p.bob >= 0 || p.y < _cam - SAFE_LOW ||
+               p.y > _cam - SAFE_HIGH)
+            {
+                return false;
+            }
+
+            if(_reindeer && bn::abs(_reindeer->y - p.y) < 30 && bn::abs(wrap_dx(_reindeer->x, p.x)) < 30)
+            {
+                return false;       // (you'd be towed off again at once)
+            }
+
+            return next_from(p.x, p.y);
+        }
+
+        // A still platform 10 to 34 px above, no more than 46 px round to the side.
+        bool next_from(fixed x, fixed y) const
+        {
+            for(const platform& n : _platforms)
+            {
+                if(n.kind == SHELF && n.state == 0 && n.y >= y + 10 && n.y <= y + 34 && bn::abs(wrap_dx(x, n.x)) <= 46)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        void pick_safe_platform()
+        {
+            const platform* best = nullptr;
+
+            for(const platform& p : _platforms)
+            {
+                if(safe_platform(p) && (! best || bn::abs(p.y - (_cam - 30)) < bn::abs(best->y - (_cam - 30))))
+                {
+                    best = &p;
+                }
+            }
+
+            if(best)
+            {
+                _safe_x = best->x;
+                _safe_y = best->y;
+                SB_EV("climb catch to a shelf ", metres_at(_safe_y), " m ", ZONE_NAMES[zone_of(metres_at(_safe_y))]);
+                return;
+            }
+
+            // None: a perch, PERCH_GAP under the chain platform (a still one if there is one) nearest the middle.
+            const platform* above = nullptr;
+
+            for(int still = 1; still >= 0 && ! above; --still)
+            {
+                for(const platform& n : _platforms)
+                {
+                    if(n.chain && (n.kind == SHELF || ! still) && n.base_y - PERCH_GAP >= _cam - SAFE_LOW - 8 &&
+                       n.base_y - PERCH_GAP <= _cam && (! above || n.base_y < above->base_y))
+                    {
+                        above = &n;
+                    }
+                }
+            }
+
+            constexpr int EDGE = FIELD_HALF - PERCH_HALF - 1;
+            _safe_x = 0;
+            _safe_y = _cam - 34;
+
+            if(above)
+            {
+                _safe_y = above->base_y - PERCH_GAP;
+                _safe_x = bn::clamp(above->x + (above->x > 0 ? -34 : 34), fixed(-EDGE), fixed(EDGE));
+            }
+
+            // Make room for it.
+            for(int i = 0; i < _platforms.size(); )
+            {
+                const platform& p = _platforms[i];
+
+                if(bn::abs(p.base_y - _safe_y) < 16 &&
+                   (p.kind == MOVER || bn::abs(wrap_dx(p.x, _safe_x)) < PERCH_HALF + PLATFORM_HALF + 2))
+                {
+                    if(_reindeer && _reindeer->standing && bn::abs(_reindeer->base_y - p.base_y) < 12)
+                    {
+                        _reindeer.reset();
+                    }
+
+                    _platforms.erase(_platforms.begin() + i);
+                }
+                else
+                {
+                    ++i;
+                }
+            }
+
+            if(_platforms.full())
+            {
+                _platforms.erase(_platforms.begin());
+            }
+
+            add_perch(_safe_x, _safe_y);
+            SB_EV("climb catch to a perch ", metres_at(_safe_y), " m ", ZONE_NAMES[zone_of(metres_at(_safe_y))]);
+        }
+
+        void start_catch()
+        {
+            _phase = phase::CATCH;
+            _catch_t = 0;
+            _catch_bx = _baby.x();
+            _catch_by = _baby.y();
+            _catch_x = bn::clamp(_x, fixed(-FIELD_HALF + 12), fixed(FIELD_HALF - 12));
+            _catch_y = _y;
+            _vx = 0;
+            _vy = 0;
+            _flip = 0;
+            _squash = 0;
+            _baby.start_catch();
+            sb::sfx(bn::sound_items::sfx_whoosh);
+            pick_safe_platform();
+        }
+
+        void step_catch()
+        {
+            ++_catch_t;
+            constexpr int RIDE = sb::climb::baby_reindeer::RIDE;
+            fixed low = _cam - _catch_y;        // where you fell, on the screen
+
+            if(_catch_t <= CATCH_DIVE)
+            {
+                // Down it dives, under you.
+                fixed u = fixed(_catch_t) / CATCH_DIVE;
+                _x = wrap_x(_x + wrap_dx(_x, _catch_x) * u);
+                _baby.carry(_catch_bx + (_catch_x - _catch_bx) * u, _catch_by + (low + RIDE - _catch_by) * u * u,
+                            _catch_x > _catch_bx, false);
+                return;
+            }
+
+            int t = _catch_t - CATCH_DIVE;
+
+            if(t <= CATCH_CARRY)
+            {
+                if(t == 1)
+                {
+                    sb::sfx(bn::sound_items::sfx_catch);
+                }
+
+                // Up with you on its back, wobbling, over the platform and down onto it.
+                fixed u = fixed(t) / CATCH_CARRY;
+                u = u * u * (3 - u * 2);
+                fixed hump = bn::degrees_lut_sin((u * 180).integer());
+                fixed wobble = bn::degrees_lut_sin((t * 20) % 360) * 2 * (1 - u);
+                _x = _catch_x + (_safe_x - _catch_x) * u + wobble;
+                _y = _catch_y + (_safe_y - _catch_y) * u + hump * 16;
+                _facing = _safe_x >= _catch_x ? 1 : -1;
+                _baby.carry(_x, _cam - _y + RIDE, _facing > 0, true);
+
+                if(t == CATCH_CARRY / 2)
+                {
+                    int x = bn::clamp(_safe_x.integer(), -40, 40);
+                    _gotcha.set(x, (_cam - _safe_y).integer() - 44, "Gotcha!", sb::text_color::YELLOW, sb::align::CENTER);
+                    _gotcha_t = 70;
+                    SB_SHOT("climb_gotcha");
+                }
+
+                if(t == CATCH_CARRY)
+                {
+                    _x = _safe_x;
+                    _y = _safe_y;
+                    _squash = 6;
+                    sb::sfx(bn::sound_items::sfx_land);
+                    _baby.rest(_x - _facing * 21 * (bn::abs(_x - _facing * 21) < FIELD_HALF - 8 ? 1 : -1), _cam - _y - 8);
+                }
+
+                return;
+            }
+
+            // A moment of calm: you stand there, it gets its breath back.
+            _baby.update(_x, _cam - _y, _facing, 0);
+
+            if(_squash > 0)
+            {
+                --_squash;
+            }
+
+            if(t >= CATCH_CARRY + CATCH_CALM)
+            {
+                _phase = phase::PLAY;
+                _tow_cam = false;
+                _cam_catchup = true;
+                bounce(_feel.bounce);
+                sb::sfx(bn::sound_items::sfx_bounce);
+                SB_EV("climb catch done ", metres_at(_y), " m");
             }
         }
 
@@ -1187,9 +1713,7 @@ namespace
 
             if(zone > _zone && _zone_fade == 0)
             {
-                _next_zone = zone;
-                _zone_fade = ZONE_FADE * 2;
-                _backdrop.set_blending_enabled(true);
+                start_zone_fade(zone);
                 _notice.set(0, -60, ZONE_NAMES[zone], sb::text_color::YELLOW, sb::align::CENTER);
                 _notice_t = 90;
                 SB_EV("climb zone ", zone, " at ", metres(), " m");
@@ -1503,6 +2027,13 @@ namespace
         }
 
         // -------------------------------------------------------------------------- zones, notices
+        void start_zone_fade(int zone)
+        {
+            _next_zone = zone;
+            _zone_fade = ZONE_FADE * 2;
+            _backdrop.set_blending_enabled(true);
+        }
+
         void step_zone()
         {
             if(_zone_fade > 0)
@@ -1534,6 +2065,11 @@ namespace
             if(_notice_t > 0 && --_notice_t == 0)
             {
                 _notice.clear();
+            }
+
+            if(_gotcha_t > 0 && --_gotcha_t == 0)
+            {
+                _gotcha.clear();
             }
 
             if(_popup_t <= 0)
@@ -1729,7 +2265,10 @@ namespace
                     frame = F_STAR + ((_frames + p.bob) / 20) % 2;     // twinkling
                 }
 
-                p.sprite.set_tiles(bn::sprite_items::climb_platforms.tiles_item(), frame);
+                if(! p.perch)
+                {
+                    p.sprite.set_tiles(bn::sprite_items::climb_platforms.tiles_item(), frame);
+                }
 
                 if(p.kind == MOVER)
                 {
@@ -1768,6 +2307,25 @@ namespace
                 }
             }
 
+            if(_moment)
+            {
+                // The old platforms twinkle out, the new ones appear from the bottom up.
+                int from = _moment->new_level() ? _moment->new_level_from() : (_moment->old_level_shown() ? -200 : 200);
+
+                for(platform& p : _platforms)
+                {
+                    if(_cam - p.y < from)
+                    {
+                        p.sprite.set_visible(false);
+
+                        if(p.spring)
+                        {
+                            p.spring->set_visible(false);
+                        }
+                    }
+                }
+            }
+
             render_player();
         }
 
@@ -1784,6 +2342,15 @@ namespace
             {
                 frame = sb::FRAME_SIT;
                 angle = (_frames * 24) % 360;
+            }
+            else if(_moment)
+            {
+                frame = _moment->player_frame();
+            }
+            else if(_phase == phase::CATCH)
+            {
+                bool riding = _catch_t <= CATCH_DIVE + CATCH_CARRY;
+                frame = _catch_t <= CATCH_DIVE ? sb::FRAME_CHEER : riding ? sb::FRAME_SIT : sb::FRAME_DOWN;
             }
             else if(_boost > 0)
             {
@@ -1820,10 +2387,11 @@ namespace
                 sx = fixed(0.94);
             }
 
-            bool flip_x = _facing < 0 && frame != sb::FRAME_DOWN;
+            bool flip_x = (_moment ? ! _moment->facing_right() : _facing < 0) && frame != sb::FRAME_DOWN;
             // Zoomed out: the whole character at ZOOM (decision 0027), squashed on top of that.
-            sx *= ZOOM;
-            sy *= ZOOM;
+            fixed zoom = _moment ? _moment->zoom() : ZOOM;
+            sx *= zoom;
+            sy *= zoom;
 
             if(sx != _mat_sx || sy != _mat_sy)
             {
@@ -1849,8 +2417,14 @@ namespace
             _player_wrap.set_tiles(item.tiles_item(), frame);
 
             // The feet stay on the ground while scaled: the sprite scales round its middle, 16 * sy px above them.
-            fixed screen_y = _cam - _y - sy * 16;
-            place(_player, _x, screen_y);
+            fixed screen_y = (_moment ? _moment->feet_y() : _cam - _y) - sy * 16;
+            place(_player, _moment ? _moment->player_x() : _x, screen_y);
+
+            if(_moment)
+            {
+                _player_wrap.set_visible(false);
+                return;
+            }
 
             if(_x > FIELD_HALF - 7 || _x < -FIELD_HALF + 7)
             {
@@ -1880,9 +2454,9 @@ namespace
         constexpr int AIM_ERROR = SBT_CLIMB_BOT == 1 ? 9 : (SBT_CLIMB_BOT == 2 ? 5 : 1);
         input in;
 
-        if(_phase == phase::READY)
+        if(_phase == phase::READY || _phase == phase::MOMENT)
         {
-            in.go = _frames > 30;
+            in.go = _phase == phase::MOMENT ? _frames % 64 == 0 : _frames > 30;
             return in;
         }
 
@@ -2358,7 +2932,7 @@ void sb::climb_run()
                 input in;
                 in.left = bn::keypad::left_held();
                 in.right = bn::keypad::right_held();
-                in.go = bn::keypad::a_pressed();
+                in.go = bn::keypad::a_pressed() || (game.in_moment() && bn::keypad::b_pressed());
                 in.start = bn::keypad::start_pressed();
 #ifdef SBT_CLIMB_BOT
                 in = game.autopilot();
@@ -2373,9 +2947,14 @@ void sb::climb_run()
                 {
                     game.pick_place(bn::keypad::up_pressed() ? 1 : -1);
                 }
+
+                if(bn::keypad::l_pressed())
+                {
+                    game.switch_baby();
+                }
 #endif
 
-                if(in.start || bn::keypad::start_pressed())
+                if((in.start || bn::keypad::start_pressed()) && ! game.in_moment())
                 {
                     game.set_hud_visible(false);
                     bool leave = game_pause();

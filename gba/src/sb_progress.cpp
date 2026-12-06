@@ -697,6 +697,26 @@ namespace sb::progress
         }
     }
 
+    // ------------------------------------------------------------------------------- the baby reindeer (decision 0082)
+    namespace
+    {
+        constexpr int CLIMB_BABY_SLOT = record_slot::CLIMB_BABY;     // bit 0 = it has joined
+    }
+
+    bool climb_baby_joined()
+    {
+        return field(CLIMB_BABY_SLOT, 0, 1);
+    }
+
+    void set_climb_baby_joined()
+    {
+        if(! climb_baby_joined())
+        {
+            set_field(CLIMB_BABY_SLOT, 0, 1, 1);
+            SB_EV("climb baby joined");
+        }
+    }
+
     // ------------------------------------------------------------------------------- Aiden's snowman (decision 0048)
     namespace
     {
@@ -1088,6 +1108,16 @@ namespace sb::progress
                   "easton: other slots untouched");
             save_init();
             check(easton_met(4) && easton_met(9) && ! easton_met(0) && easton_fish_given(), "easton: survives reload");
+
+            // Star Climb's baby reindeer (decision 0082, slot 42)
+            int easton_before = extra_score(EASTON_SLOT);
+            check(extra_score(CLIMB_BABY_SLOT) == 0 && ! climb_baby_joined(), "climb baby: not there on a fresh save");
+            set_climb_baby_joined();
+            set_climb_baby_joined();
+            check(climb_baby_joined() && extra_score(CLIMB_BABY_SLOT) == 1 && extra_score(EASTON_SLOT) == easton_before,
+                  "climb baby: joined (twice), other slots untouched");
+            save_init();
+            check(climb_baby_joined(), "climb baby: survives reload");
         }
 
         // King of the Pond (decision 0018, slot 33): bait flag and count, independent of each other
@@ -1153,6 +1183,7 @@ namespace sb::progress
                    extra_score(SANTA_HAT_SLOT) == 0 && santa_hat_count() == 0 &&
                    extra_score(SKIS_SLOT) == 0 && ! skis_unlocked() && ! skis_visit_done() &&
                    extra_score(EASTON_SLOT) == 0 && ! easton_met(4) && ! easton_fish_given() &&
+                   extra_score(CLIMB_BABY_SLOT) == 0 && ! climb_baby_joined() &&
                    ! howto_seen(GAME_HORSE) &&
                    extra_score(record_slot::HOWTO_FLAGS) == 0;
         };
@@ -1163,7 +1194,7 @@ namespace sb::progress
                    most_played_game() == most_before;
         };
 
-        check(story_gone(), "reset: ornaments, flags, presents, outfits, King, Ma Long, snowman, hats, skis, Easton, how-tos gone");
+        check(story_gone(), "reset: ornaments, flags, presents, outfits, King, Ma Long, snowman, hats, skis, Easton, baby reindeer, how-tos gone");
         check(records_kept(), "reset: best scores, records, win tallies and play counters kept");
         bn::sram::read_offset(ghost_byte, sram_sled_ghosts_offset + 1000);
         check(ghost_byte == ghost_before, "reset: Sled ghost area kept");
@@ -1194,6 +1225,12 @@ namespace sb::progress
         set_extra_score(SANTA_HAT_SLOT, 0);
         set_extra_score(SKIS_SLOT, 0);
         set_extra_score(EASTON_SLOT, 0);
+        set_extra_score(CLIMB_BABY_SLOT, 0);
+    }
+
+    void dev_set_climb_baby(bool joined)
+    {
+        set_extra_score(CLIMB_BABY_SLOT, joined);
     }
 
     void dev_set_skis(bool unlocked)
