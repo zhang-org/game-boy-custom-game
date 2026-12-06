@@ -8014,7 +8014,7 @@ namespace sb
                 bool room = free_side(side);
                 bool seen = easton_shows(cat.x, cat.y);     // (nowhere to go: he catches it over your head)
                 bn::fixed from_x = pos_x + dx * 10, from_y = pos_y + (dy < 0 ? -20 : dy > 0 ? 18 : 4);
-                bn::fixed to_x = cat.sprite.x() + side * (room ? 16 : seen ? 5 : 0);
+                bn::fixed to_x = cat.sprite.x() + side * (room ? 16 : seen ? 2 : 0);
                 bn::fixed to_y = cat.sprite.y() + (seen ? 4 : -18);     // (its belly on the ground by his feet)
                 face_player(dx < 0 ? DIR_LEFT : dx > 0 ? DIR_RIGHT : dy < 0 ? DIR_UP : DIR_DOWN);
                 cat.pose = CAT_SIT;
