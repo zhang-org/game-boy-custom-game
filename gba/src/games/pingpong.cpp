@@ -28,13 +28,14 @@
 // so you only practise the timing of your swing. Random: it shoots all over the table, and turns its
 // head just before, so you can see where the ball will go. It never ends: Start to change or quit.
 //
-// Ma Long (decision 0040): once Ping Pong's Gold is earned (a win on Hard), the table tennis legend MA LONG is a third
-// choice on the menu's Play row. Just for fun, like the King of the Pond: no ornaments, goals or records. He smashes
+// Ma Long (decisions 0040, 0059): once Ping Pong's Gold is earned (a win on Hard) and Bo has told you about him on the
+// map, the table tennis legend MA LONG is the fourth choice on the menu's Level row. You play him in his own arena, a
+// TV-broadcast hall with the family in the stands (make_pingpong_arena.py). Just for fun, like the King of the Pond: no ornaments, goals or records. He smashes
 // most balls, fast and with spin now and then; a hard shot of yours makes him lob, and a smash of his lob usually
 // wins the point. Beat him once and he gives you his GOLDEN PADDLE: your paddle in every match from then on.
 //
 // Art: tools/art/make_pingpong.py and make_pingpong_basement.py -> graphics/pingpong/ (Ma Long and the golden
-// paddle: make_pingpong_malong.py).
+// paddle: make_pingpong_malong.py; his arena: make_pingpong_arena.py).
 // Sounds: tools/music/sfx_pingpong.py.
 #include "bn_bg_palettes.h"
 #include "bn_blending.h"
@@ -52,6 +53,7 @@
 #include "bn_vector.h"
 
 #include "bn_music_items.h"
+#include "bn_regular_bg_items_pingpong_arena.h"
 #include "bn_regular_bg_items_pingpong_basement.h"
 #include "bn_regular_bg_items_pingpong_btable.h"
 #include "bn_regular_bg_items_pingpong_hall.h"
@@ -70,6 +72,7 @@
 #include "bn_sprite_items_pingpong_oball.h"
 #include "bn_sprite_items_pingpong_paddle.h"
 #include "bn_sprite_items_pingpong_robot.h"
+#include "bn_sprite_items_pingpong_tally.h"
 #include "bn_sprite_items_pingpong_shadow.h"
 #include "bn_sprite_items_pingpong_vbar.h"
 #include "bn_sprite_items_pingpong_vmark.h"
@@ -114,7 +117,11 @@ namespace
     // you, 10-19 green for them), 8x16 with the number in the top-left corner, one pixel in from the card's edge.
     constexpr int SCORE_CARD_X[4] = { 4, 14, 27, 37 };     // left edge of each card (screen pixels)
     constexpr int SCORE_DIGIT_Y = 106 + 8 - 80;            // sprite centre y, Butano coordinates
-    constexpr int NAME_BOARD_WIDTH = 96;        // the names board at the top is this wide (pixels)
+    // The names board at the top ("Charly vs Ma Long"): the hall's plaque and the arena's broadcast bar both leave this
+    // much room for the text (pixels; make_pingpong.py draw_plaque(), make_pingpong_arena.py). Wide enough for every
+    // player x opponent pair with " vs " (the widest today: "Cherry vs Ma Long" and "Alyssa vs Ma Long", 108 px):
+    // the dev ROM checks all of them when Ping Pong starts (`EV pingpong names widest ...`, CHECK FAIL names_board).
+    constexpr int NAME_BOARD_WIDTH = 110;
 
     // ---- Ball physics (pixels and frames)
     constexpr bn::fixed GRAVITY = 0.08;         // pulls the ball down every frame (lower = floatier, slower)
@@ -408,11 +415,27 @@ namespace
 
     enum crowd_frame { CROWD_FRONT = 0, CROWD_SIDE = 1, CROWD_CHEER = 2 };
 
+    // The three rooms: the rec hall (family matches), the basement (training) and Ma Long's arena (decision 0059).
+    enum room_kind { ROOM_HALL = 0, ROOM_BASEMENT = 1, ROOM_ARENA = 2 };
+
     // Where they stand (sprite centre, Butano coordinates) and which way they face (+1 right, -1 left).
     constexpr int SPECTATOR_SPOTS[8][3] = {
         { -104, -24, 1 }, { -86, -16, 1 }, { -104, 4, 1 }, { -86, 8, 1 },     // left wall (above the scoreboard)
         { 86, 2, -1 }, { 104, 10, -1 }, { 86, 30, -1 }, { 104, 38, -1 },      // right side (below the tree)
     };
+    // In Ma Long's arena they stand on the two side stands, two each on an upper and a lower step, the outer one a step
+    // higher (feet on a step: STEP_TOPS in tools/art/make_pingpong_arena.py; a 16x32 sprite's feet are 15 px below
+    // its centre).
+    constexpr int ARENA_SPOTS[8][3] = {
+        { -106, -35, 1 }, { -88, -28, 1 }, { -106, -7, 1 }, { -88, 0, 1 },    // left stand
+        { 106, -35, -1 }, { 88, -28, -1 }, { 106, -7, -1 }, { 88, 0, -1 },    // right stand
+    };
+    // The arena's moving bits (sprites, screen pixels): camera flashes in the far stands (the golden paddle's
+    // twinkle frames, the shared palette) and two red lights: the TV camera's tally light and the LIVE dot.
+    // Keep FLASH_AREA and TALLY_POS in tools/art/make_pingpong_arena.py in sync.
+    constexpr int ARENA_FLASHES = 4;
+    constexpr int ARENA_FLASH_AREA[4] = { 52, 20, 188, 34 };    // x0, y0, x1, y1 where flashes go off
+    constexpr int ARENA_TALLY_POS[2][2] = { { 214, 117 }, { 9, 7 } };   // camera tally light, LIVE dot (centres)
     constexpr int CHEER_FRAMES = 50;            // how long they jump after a point
 
     enum shot_kind
@@ -441,7 +464,7 @@ namespace
     int g_level_choice = 1;
     bool g_training = false;
     int g_drill_choice = DRILL_FOLLOW;
-    bool g_malong = false;      // a match against Ma Long (the Play row's third choice, once unlocked)
+    bool g_malong = false;      // a match against Ma Long (the Level row's fourth choice, once unlocked)
 
 #if defined(PINGPONG_AUTOPILOT) && ! defined(PINGPONG_BOT_LEVEL)
     #define PINGPONG_BOT_LEVEL 3    // the test bot's level (see pingpong_run())
@@ -996,6 +1019,7 @@ namespace
         bn::vector<bn::sprite_ptr, TRAIL_LENGTH> trail;
         bn::vector<bn::sprite_ptr, 6> flakes;
         bn::vector<bn::sprite_ptr, 8> lights;
+        bn::vector<bn::sprite_ptr, ARENA_FLASHES + 2> arena_fx;    // the arena's flashes, then its 2 red lights
         bn::optional<actor> me;
         bn::optional<actor> cpu;
         sb::label score_label, message_label, hint_label;
@@ -1076,7 +1100,8 @@ namespace
 
         // ---- training with the ball robot (no opponent, no crowd, the basement)
         bool training = false;
-        bool in_basement = false;   // which room is on screen
+        bool in_basement = false;   // the basement is on screen (room == ROOM_BASEMENT)
+        int room = ROOM_HALL;       // which room is on screen (room_kind)
         int drill = DRILL_FOLLOW;
         cpu_level train_settings = LEVELS[1];  // LEVELS[level] with the training smash timing
         bn::fixed robot_aim = 0;    // where the head points: -2 (far left) .. 2 (far right)
@@ -1142,7 +1167,7 @@ namespace
             // Snow falling behind the window glass.
             for(int i = 0; i < flakes.max_size(); ++i)
             {
-                bn::sprite_ptr f = bn::sprite_items::pingpong_flake.create_sprite(-100 + i * 7, -74 + (i * 11) % 22,
+                bn::sprite_ptr f = bn::sprite_items::pingpong_flake.create_sprite(-105 + i * 7, -74 + (i * 11) % 22,
                                                                                     i % 2);
                 f.set_bg_priority(3);
                 flakes.push_back(f);
@@ -1174,6 +1199,14 @@ namespace
             {
                 ++opponent;
             }
+
+#if defined(PINGPONG_TEST_OPPONENT) && defined(SB_DEV)
+            // Test builds: always this opponent (an sb::chr id), e.g. for the names board's longest pairs.
+            if(PINGPONG_TEST_OPPONENT != sb::player_character())
+            {
+                opponent = PINGPONG_TEST_OPPONENT;
+            }
+#endif
         }
 
         void new_match()
@@ -1219,7 +1252,7 @@ namespace
             hint_label.clear();
             score_label.clear();
             message_timer = 0;
-            set_room(training);
+            set_room_for(training);
             start_serve();
             // play() shows the serve messages; keep the screen clean for the intro / result boxes.
             message_label.clear();
@@ -1258,7 +1291,7 @@ namespace
                     continue;
                 }
 
-                const int* at = SPECTATOR_SPOTS[spot];
+                const int* at = spot_of(spot);
                 bn::sprite_ptr sprite = crowd_sprite(c).create_sprite(at[0], at[1], CROWD_SIDE);
                 sprite.set_horizontal_flip(at[2] < 0);
                 sprite.set_bg_priority(2);
@@ -1266,6 +1299,12 @@ namespace
                 crowd.push_back({ sprite, spot });
                 ++spot;
             }
+        }
+
+        // Where spectator spot i is: the hall's walls, or the arena's stands for Ma Long.
+        const int* spot_of(int i) const
+        {
+            return room == ROOM_ARENA ? ARENA_SPOTS[i] : SPECTATOR_SPOTS[i];
         }
 
         // Does character c stand with the spectators? (Everyone but you and your opponent.)
@@ -1279,33 +1318,56 @@ namespace
             return malong ? MALONG_NAME : sb::character_name(opponent);
         }
 
-        // The menu: Ma Long (or the family opponent again) steps up to the table when his choice is highlighted.
+        // The menu: Ma Long (or the family opponent again) steps up to the table when his choice is highlighted, and
+        // the room changes with him (his arena or the hall).
         void show_opponent(bool legend)
         {
             if(legend != malong)
             {
                 make_people(legend);
-                set_room(in_basement);
+                set_room_for(in_basement);
                 draw();
             }
         }
 
-        // The rec hall (matches) or the basement with the ball robot (training). The menu calls this too,
-        // to show the room of whatever is highlighted.
-        void set_room(bool basement)
+        // The menu's goal box covers the scoreboard: its number sprites hide while the menu is open (set_room()
+        // shows them again).
+        void hide_score_digits()
         {
-            if(basement != in_basement)
+            for(bn::sprite_ptr& d : score_cards)
             {
-                in_basement = basement;
-                hall.set_item(basement ? bn::regular_bg_items::pingpong_basement : bn::regular_bg_items::pingpong_hall);
-                table.set_item(basement ? bn::regular_bg_items::pingpong_btable : bn::regular_bg_items::pingpong_table);
+                d.set_visible(false);
+            }
+        }
+
+        // The room for training (the basement) or a match: the hall, or the arena against Ma Long.
+        void set_room_for(bool training_room)
+        {
+            set_room(training_room ? ROOM_BASEMENT : malong ? ROOM_ARENA : ROOM_HALL);
+        }
+
+        // The rec hall (matches), the basement with the ball robot (training) or Ma Long's arena. The menu calls this
+        // too, to show the room of whatever is highlighted.
+        void set_room(int new_room)
+        {
+            if(new_room != room)
+            {
+                room = new_room;
+                in_basement = room == ROOM_BASEMENT;
+                hall.set_item(room == ROOM_BASEMENT ? bn::regular_bg_items::pingpong_basement :
+                              room == ROOM_ARENA ? bn::regular_bg_items::pingpong_arena :
+                                                   bn::regular_bg_items::pingpong_hall);
+                table.set_item(room == ROOM_BASEMENT ? bn::regular_bg_items::pingpong_btable :
+                                                       bn::regular_bg_items::pingpong_table);
             }
 
+            bool basement = in_basement;
+            bool arena = room == ROOM_ARENA;
             robot.set_visible(basement);
 
             for(bn::sprite_ptr& d : score_cards)
             {
-                d.set_visible(! basement);      // (the scoreboard is in the hall)
+                d.set_visible(! basement);      // (the scoreboard is in the hall; the arena's broadcast score bug)
             }
 
             // The robot's balls are orange, like the ones in its hopper.
@@ -1319,16 +1381,43 @@ namespace
 
             for(bn::sprite_ptr& f : flakes)
             {
-                f.set_visible(! basement);
+                f.set_visible(room == ROOM_HALL);   // (behind the hall's window)
             }
 
             for(bn::sprite_ptr& l : lights)
             {
-                l.set_visible(! basement);
+                l.set_visible(room == ROOM_HALL);   // (on the hall's tree)
+            }
+
+            // The arena's flashes and red lights exist only while it's on screen (no sprites or tiles otherwise).
+            if(arena && arena_fx.empty())
+            {
+                for(int i = 0; i < ARENA_FLASHES; ++i)
+                {
+                    bn::sprite_ptr f = bn::sprite_items::pingpong_gsparkle.create_sprite(0, 0, 2);
+                    f.set_bg_priority(3);       // (the flakes' (priority, z) pair: no new sort layer)
+                    f.set_visible(false);
+                    arena_fx.push_back(f);
+                }
+
+                for(const auto& p : ARENA_TALLY_POS)
+                {
+                    bn::sprite_ptr t = bn::sprite_items::pingpong_tally.create_sprite(p[0] - 120, p[1] - 80, 0);
+                    t.set_bg_priority(3);
+                    arena_fx.push_back(t);
+                }
+            }
+            else if(! arena)
+            {
+                arena_fx.clear();
             }
 
             for(spectator& sp : crowd)
             {
+                const int* at = spot_of(sp.spot);     // (the hall's walls or the arena's stands)
+                sp.sprite.set_position(at[0], at[1]);
+                sp.sprite.set_horizontal_flip(at[2] < 0);
+                sp.sprite.set_z_order(at[1] > (room == ROOM_ARENA ? -20 : 0) ? -1 : 0);  // front row in front
                 sp.sprite.set_visible(! basement);
             }
 
@@ -1595,39 +1684,53 @@ namespace
         // Names on the board at the top, the points on the flip scoreboard at the bottom left.
         void update_score_label()
         {
-            const char* mine = sb::character_name(sb::player_character());
-            const char* theirs = opponent_name();
+            score_label.set(0, -71, names_board_text(sb::character_name(sb::player_character()), opponent_name()),
+                            sb::text_color::WHITE, sb::align::CENTER);
+            update_score_cards();
+        }
+
+        // "<you> vs <them>" for the names board, always within NAME_BOARD_WIDTH (decision 0059). The board is made wide
+        // enough for every pair (the dev ROM checks them all: check_names_board()), so the last two steps are only a
+        // safety net for a longer name added later: " v " instead of " vs ", then the longer name shortened a
+        // letter at a time with a "." until it fits. (Before round 9 the board was 96 px and both names were cut
+        // to 5 letters: "Charl v Ma Lo".)
+        static bn::string<32> names_board_text(const char* mine, const char* theirs)
+        {
             bn::string<32> text(mine);
             text.append(" vs ");
             text.append(theirs);
 
-            if(sb::text_width(text) > NAME_BOARD_WIDTH)
+            if(sb::text_width(text) <= NAME_BOARD_WIDTH)
             {
-                text = mine;
-                text.append(" v ");
-                text.append(theirs);
+                return text;
             }
 
-            if(sb::text_width(text) > NAME_BOARD_WIDTH)
+            bn::string<16> a(mine), b(theirs);
+
+            for(int step = 0; step < 24; ++step)
             {
-                // Still too long: shorten both names.
-                text.clear();
-
-                for(int i = 0; i < 5 && mine[i]; ++i)
-                {
-                    text.push_back(mine[i]);
-                }
-
+                text = a;
                 text.append(" v ");
+                text.append(b);
 
-                for(int i = 0; i < 5 && theirs[i]; ++i)
+                if(sb::text_width(text) <= NAME_BOARD_WIDTH)
                 {
-                    text.push_back(theirs[i]);
+                    break;
                 }
+
+                bn::string<16>& longer = sb::text_width(a) >= sb::text_width(b) ? a : b;
+                bool dotted = ! longer.empty() && longer.back() == '.';
+
+                if(longer.size() <= 2)
+                {
+                    break;
+                }
+
+                longer.resize(longer.size() - (dotted ? 2 : 1));
+                longer.push_back('.');
             }
 
-            score_label.set(0, -71, text, sb::text_color::WHITE, sb::align::CENTER);
-            update_score_cards();
+            return text;
         }
 
         static int score_card_x(int card)
@@ -3608,7 +3711,7 @@ namespace
             for(int i = 0; i < crowd.size(); ++i)
             {
                 spectator& sp = crowd[i];
-                const int* at = SPECTATOR_SPOTS[sp.spot];
+                const int* at = spot_of(sp.spot);
                 bool cheering_now = cheer_timer > 0;
                 int hop = cheering_now && ((cheer_timer / 6 + i) % 2 == 0) ? 3 : 0;
                 sp.sprite.set_tiles(crowd_sprite_tiles(i), cheering_now ? CROWD_CHEER : CROWD_SIDE);
@@ -3710,12 +3813,12 @@ namespace
                     if(y > -54)
                     {
                         y = -76;
-                        x = -103 + ((t * 7 + i * 13) % 40);
+                        x = -108 + ((t * 7 + i * 13) % 40);
                     }
 
-                    if(x > -63)
+                    if(x > -68)
                     {
-                        x = -103;
+                        x = -108;
                     }
 
                     f.set_position(x, y);
@@ -3727,6 +3830,45 @@ namespace
                 bool on = ((t / 24) + i * 3) % 5 != 0;
                 lights[i].set_tiles(bn::sprite_items::pingpong_light.tiles_item(), on ? 0 : 1);
             }
+
+            animate_arena(t);
+        }
+
+        // Ma Long's arena: camera flashes go off in the far stands now and then (a big star, a small one, a dot), the
+        // TV camera's tally light stays on and the LIVE dot blinks.
+        void animate_arena(int t)
+        {
+            if(arena_fx.empty())
+            {
+                return;
+            }
+
+            for(int i = 0; i < ARENA_FLASHES; ++i)
+            {
+                bn::sprite_ptr& f = arena_fx[i];
+                int period = 41 + i * 13;
+                int phase = (t + i * 29) % period;
+                int round = (t + i * 29) / period;
+
+                if(phase == 0)
+                {
+                    // A new spot every time (a fixed pseudo-random walk: no random numbers drawn, so matches replay).
+                    int k = round * 7 + i * 31;
+                    int x = ARENA_FLASH_AREA[0] + (k * 37) % (ARENA_FLASH_AREA[2] - ARENA_FLASH_AREA[0]);
+                    int y = ARENA_FLASH_AREA[1] + (k * 23) % (ARENA_FLASH_AREA[3] - ARENA_FLASH_AREA[1]);
+                    f.set_position(x - 120, y - 80);
+                }
+
+                f.set_visible(phase < 9);
+
+                if(phase < 9)
+                {
+                    f.set_tiles(bn::sprite_items::pingpong_gsparkle.tiles_item(), phase / 3);
+                }
+            }
+
+            arena_fx[ARENA_FLASHES].set_tiles(bn::sprite_items::pingpong_tally.tiles_item(), 0);
+            arena_fx[ARENA_FLASHES + 1].set_tiles(bn::sprite_items::pingpong_tally.tiles_item(), t % 60 < 40 ? 0 : 1);
         }
 
         // Everything of the match out of sight while the controls pages are open (they show their own you, ball
@@ -3750,12 +3892,17 @@ namespace
 
             for(bn::sprite_ptr& f : flakes)
             {
-                f.set_visible(show);
+                f.set_visible(show && room == ROOM_HALL);
             }
 
             for(bn::sprite_ptr& l : lights)
             {
-                l.set_visible(show);
+                l.set_visible(show && room == ROOM_HALL);
+            }
+
+            for(bn::sprite_ptr& f : arena_fx)
+            {
+                f.set_visible(show);    // (animate_arena() hides the flashes between flashes again)
             }
 
             for(spectator& sp : crowd)
@@ -4063,8 +4210,8 @@ namespace
 
         void open() override
         {
-            _was_basement = _game.in_basement;
-            _game.set_room(false);              // the pages show the hall
+            _was_room = _game.room;
+            _game.set_room(ROOM_HALL);          // the pages show the hall
             _game.set_scene_hidden(true);
             _body = sb::character_sprite(sb::player_character()).create_sprite(0, 0, sb::FRAME_UP);
             _paddle = bn::sprite_items::pingpong_paddle.create_sprite(0, 0, 0);
@@ -4144,7 +4291,7 @@ namespace
             _game.hall.set_position(8, 48);
             _game.table.set_position(8, 48);
             _game.set_scene_hidden(false);
-            _game.set_room(_was_basement);
+            _game.set_room(_was_room);
             _game.draw();
         }
 
@@ -4153,7 +4300,7 @@ namespace
         static constexpr int PCY = 127;
 
         match& _game;
-        bool _was_basement = false;
+        int _was_room = ROOM_HALL;
         int _dx = 0, _dy = 0;
         bn::optional<bn::sprite_ptr> _body, _paddle, _ball, _shadow, _ghost[2], _bar[2], _zone, _mark, _meter, _burst;
         sb::label _paused;
@@ -4527,16 +4674,37 @@ namespace
         return level;
     }
 
+    // Ma Long is in the menu once Ping Pong's Gold is earned AND Bo has brought his news on the map (decision 0059:
+    // win Gold, go out, Bo walks up, go back in). A save that beat him before the walk-up existed keeps him.
+    bool malong_in_menu()
+    {
+        return sb::progress::malong_unlocked() &&
+               (sb::progress::malong_announced() || sb::progress::malong_beaten());
+    }
+
+    // The menu's layout (decision 0059): one box, always 28 tiles wide, with a section per row: its name (blue,
+    // centred) and its choices under it (centred, MENU_GAP px apart). The chosen one is red; on the row you're
+    // changing, red arrows hug it (Left/Right). Nothing moves when you change a choice. The box below (the shared
+    // goal box, like every other game's menu) shows the next ornament, the drill, or Ma Long.
+    constexpr int MENU_BOX_X = 1, MENU_BOX_W = 28, MENU_BOX_Y = 2;
+    constexpr int MENU_TOP = 12;        // the first section's name: its middle, px below the box's top
+    constexpr int MENU_SECTION = 26;    // px from one section to the next
+    constexpr int MENU_CHOICES_DY = 13; // the choices' middle, px below their section's name
+    constexpr int MENU_BOTTOM = 9;      // px from the last choices' middle to the box's bottom
+    constexpr int MENU_GAP = 16;        // px between two choices (room for an arrow on each side)
+    constexpr int MENU_ARROW_GAP = 3;   // px between a chosen choice and its arrows
+
     // The one-screen menu before playing: Match or Training, the drill (training only) and the level.
     // Up/Down picks a row, Left/Right changes it, A starts, B goes back to the map. The room behind the
-    // box follows the Play row (the hall for a match, the basement for training). Remembers the last choice.
-    // Match levels the ornaments haven't opened yet are greyed out and can't be started (training is
-    // practice: every level is open there). The hint line shows the next ornament goal.
-    // Once Ping Pong's Gold is earned, the Play row has a third choice, Ma Long (decision 0040): no Level row then,
-    // he stands at the table, and the box is a little wider so the three choices fit.
+    // box follows the choices (the hall for a match, the basement for training, Ma Long's arena for him).
+    // Remembers the last choice. Match levels the ornaments haven't opened yet are greyed out and can't be
+    // started (training is practice: every level is open there).
+    // Once Ma Long is in the menu (malong_in_menu()), he's the Level row's fourth choice for a match: Easy, Medium,
+    // Hard, Ma Long (decision 0059; he was the Play row's third choice in 0040). Highlighted, he steps up to the
+    // table in his arena.
     bool choose_settings(match& g, bool start_on_level)
     {
-        const bool legend_open = sb::progress::malong_unlocked();
+        const bool legend_open = malong_in_menu();
 
         if(! legend_open)
         {
@@ -4554,37 +4722,41 @@ namespace
 
         seen_tier = tier;
 
-        constexpr bn::string_view plays[] = { "Match", "Training", MALONG_NAME };
+        constexpr int LEGEND = 3;       // the Level row's index of Ma Long
+        constexpr bn::string_view plays[] = { "Match", "Training" };
         constexpr bn::string_view drills[] = { "Serve", "Follow", "Random" };
-        constexpr bn::string_view levels[] = { "Easy", "Medium", "Hard" };
+        constexpr bn::string_view levels[] = { "Easy", "Medium", "Hard", MALONG_NAME };
         constexpr bn::string_view names[] = { "Play", "Drill", "Level" };
         constexpr const char* drill_hints[] = { "Practise your serve.", "The robot aims at you.", "Watch where it aims!" };
-        const int box_x = legend_open ? 1 : 2, box_w = legend_open ? 28 : 26;
-        const int option_x = (box_x + 7) * 8 - 120;  // where the choices start (Butano x)
+        constexpr const char* drill_titles[] = { "Training: Serve", "Training: Follow", "Training: Random" };
 
-        int values[3] = { g_malong ? 2 : g_training ? 1 : 0, g_drill_choice, g_level_choice };
-        const int counts[3] = { legend_open ? 3 : 2, 3, 3 };
-        int row = start_on_level && ! g_malong ? (g_training ? 2 : 1) : 0;    // index into the visible rows
+        int values[3] = { g_training ? 1 : 0, g_drill_choice, g_malong && ! g_training ? LEGEND : g_level_choice };
+        int row = 0;                    // index into the visible rows
         bool redraw = true;
-        sb::label row_names[3], options[3][3], cursor, hint;
-        sb::faded_label locked_options[3];      // locked match levels (on the Level row)
+        sb::label row_names[3], options[3][4], arrows[2];
+        sb::faded_label locked_options[4];      // locked match levels (on the Level row)
+        sb::goal_box goal;
         bn::fixed old_alpha = bn::blending::transparency_alpha();
         auto level_locked = [&](int level) {
-            return values[0] == 0 && ! sb::progress::level_unlocked(sb::GAME_PINGPONG, level);
+            return values[0] == 0 && level < LEGEND && ! sb::progress::level_unlocked(sb::GAME_PINGPONG, level);
         };
+        auto level_count = [&]() {
+            return values[0] == 0 && legend_open ? 4 : 3;
+        };
+
+        if(start_on_level)
+        {
+            row = g_training ? 2 : 1;   // "Change level": straight to the Level row
+        }
 
         while(true)
         {
             bool training = values[0] == 1;
-            bool legend = values[0] == 2;
-            int kinds[3] = { 0, 1, 2 };     // Play, Drill, Level (no Drill row for a match, only Play for Ma Long)
+            bool legend = ! training && values[2] == LEGEND;
+            int kinds[3] = { 0, 1, 2 };     // Play, Drill, Level (no Drill row for a match)
             int rows = 3;
 
-            if(legend)
-            {
-                rows = 1;
-            }
-            else if(! training)
+            if(! training)
             {
                 kinds[1] = 2;
                 rows = 2;
@@ -4594,7 +4766,8 @@ namespace
             {
                 redraw = false;
                 g.show_opponent(legend);
-                g.set_room(training);
+                g.set_room_for(training);
+                g.hide_score_digits();
 
                 for(sb::label& l : row_names)
                 {
@@ -4614,54 +4787,62 @@ namespace
                     l.clear();
                 }
 
+                for(sb::label& l : arrows)
+                {
+                    l.clear();
+                }
+
                 // The top stays put (so the Play row doesn't jump): the box grows down for the Drill row.
-                int box_h = rows * 2 + 4;
-                int box_y = (20 - (3 * 2 + 4)) / 2;
+                int box_h = (MENU_TOP + (rows - 1) * MENU_SECTION + MENU_CHOICES_DY + MENU_BOTTOM + 7) / 8;
+                int top = MENU_BOX_Y * 8 - 80;
                 sb::panel_clear();
-                sb::panel(box_x, box_y, box_w, box_h);
+                sb::panel(MENU_BOX_X, MENU_BOX_Y, MENU_BOX_W, box_h);
 
                 for(int r = 0; r < rows; ++r)
                 {
                     int kind = kinds[r];
-                    int y = (box_y + 1 + r * 2) * 8 - 80 + 8;
+                    int name_y = top + MENU_TOP + r * MENU_SECTION;
+                    int y = name_y + MENU_CHOICES_DY;
                     const bn::string_view* list = kind == 0 ? plays : kind == 1 ? drills : levels;
-                    row_names[r].set((box_x + 2) * 8 - 120, y, names[kind], sb::text_color::DARK);
-                    int x = option_x;
+                    int count = kind == 0 ? 2 : kind == 1 ? 3 : level_count();
+                    row_names[r].set(0, name_y, names[kind], sb::text_color::BLUE, sb::align::CENTER);
 
-                    for(int i = 0; i < counts[kind]; ++i)
+                    // The choices, centred as a group (their widths are fixed, so nothing moves).
+                    int total = (count - 1) * MENU_GAP;
+
+                    for(int i = 0; i < count; ++i)
+                    {
+                        total += sb::text_width(list[i]);
+                    }
+
+                    int x = -total / 2;
+
+                    for(int i = 0; i < count; ++i)
                     {
                         bool chosen = values[kind] == i;
-                        bn::string<16> text;
+                        int w = sb::text_width(list[i]);
+
+                        if(kind == 2 && level_locked(i))
+                        {
+                            locked_options[i].set(x, y, list[i]);
+                        }
+                        else
+                        {
+                            options[r][i].set(x, y, list[i], chosen ? sb::text_color::RED : sb::text_color::DARK);
+                        }
 
                         if(chosen && r == row)
                         {
-                            text.append("<");
-                            text.append(list[i]);
-                            text.append(">");
-                        }
-                        else
-                        {
-                            text.append(list[i]);
+                            arrows[0].set(x - MENU_ARROW_GAP, y, "<", sb::text_color::RED, sb::align::RIGHT);
+                            arrows[1].set(x + w + MENU_ARROW_GAP, y, ">", sb::text_color::RED);
                         }
 
-                        sb::text_color color = ! chosen ? sb::text_color::DARK :
-                                               r == row ? sb::text_color::RED : sb::text_color::BLUE;
-
-                        if(kind == 2 && level_locked(i) && ! (chosen && r == row))
-                        {
-                            locked_options[i].set(x, y, text);
-                        }
-                        else
-                        {
-                            options[r][i].set(x, y, text, color);
-                        }
-
-                        x += sb::text_width(text) + 8;
+                        x += w + MENU_GAP;
                     }
                 }
 
-                cursor.set(box_x * 8 - 120 + 8, (box_y + 1 + row * 2) * 8 - 80 + 8, ">", sb::text_color::RED);
-                int hint_y = (box_y + 1 + rows * 2) * 8 - 80 + 8;
+                SB_EV("pingpong menu ", plays[values[0]], " ", training ? drills[values[1]] : "-", " ",
+                      levels[values[2]], " row ", row, legend_open ? " malong open" : "");
 
                 if(legend)
                 {
@@ -4675,28 +4856,29 @@ namespace
                     }
                     else
                     {
-                        text.append("The legend! Beat him for a prize!");
+                        text.append("Beat him for a prize!");
                     }
 
-                    hint.set(0, hint_y, text, sb::text_color::DARK, sb::align::CENTER);
+                    goal.show_text("{ Ma Long, the legend {", text);
                     SB_SHOT("pingpong_menu_malong");
                 }
                 else if(training)
                 {
-                    hint.set(0, hint_y, drill_hints[values[1]], sb::text_color::DARK, sb::align::CENTER);
+                    goal.show_text(drill_titles[values[1]], drill_hints[values[1]]);
                 }
                 else if(level_locked(values[2]))
                 {
-                    bn::string<40> text("Locked: get ");
+                    bn::string<40> text("Get ");
                     text.append(sb::progress::tier_name(values[2]));
                     text.append(" first");
-                    hint.set(0, hint_y, text, sb::text_color::RED, sb::align::CENTER);
+                    goal.show_text("Locked", text);
                 }
                 else
                 {
-                    hint.set(0, hint_y, sb::next_ornament_text(sb::GAME_PINGPONG), sb::text_color::DARK,
-                             sb::align::CENTER);
+                    goal.show(sb::GAME_PINGPONG);
                 }
+
+                SB_SHOT("pingpong_menu");
             }
 
             sb::update();
@@ -4717,13 +4899,13 @@ namespace
             }
             else if(bn::keypad::left_pressed() || bn::keypad::right_pressed())
             {
-                int n = counts[kind];
+                int n = kind == 0 ? 2 : kind == 1 ? 3 : level_count();
                 values[kind] = (values[kind] + (bn::keypad::left_pressed() ? n - 1 : 1)) % n;
 
-                if(kind == 0 && level_locked(values[2]))
+                if(kind == 0 && (values[2] >= level_count() || level_locked(values[2])))
                 {
-                    values[2] = highest_open_level();   // back to a match: off a level only training had open
-                }
+                    values[2] = highest_open_level();   // to training off Ma Long, or back to a match off a level
+                }                                       // only training had open
 
                 sb::sfx(bn::sound_items::sfx_select);
                 redraw = true;
@@ -4732,7 +4914,7 @@ namespace
             {
                 // A locked match level: say how to open it (Bronze opens Medium, Silver opens Hard).
                 sb::sfx(bn::sound_items::sfx_bump);
-                hint.clear();
+                goal.hide();
                 bn::string<40> line1("Get the ");
                 line1.append(sb::progress::tier_name(values[2]));
                 line1.append(" ornament");
@@ -4749,7 +4931,9 @@ namespace
                 g_training = training;
                 g_malong = legend;
                 g_drill_choice = values[1];
-                g_level_choice = values[2];
+                g_level_choice = legend ? 2 : values[2];    // (your side plays Hard's against Ma Long)
+                goal.hide();
+                g.set_room_for(training);   // (the scoreboard's numbers again)
                 sb::panel_clear();
                 return true;
             }
@@ -4757,6 +4941,7 @@ namespace
             {
                 sb::sfx(bn::sound_items::sfx_back);
                 bn::blending::set_transparency_alpha(old_alpha);
+                goal.hide();
                 sb::panel_clear();
                 return false;
             }
@@ -4950,6 +5135,46 @@ void sb::pingpong_run()
 {
     bn::bg_palettes::set_transparent_color(bn::color(26, 18, 11));
 
+#ifdef SB_DEV
+    // Dev ROM: every player x opponent pair (Ma Long too) must fit the names board with " vs " (decision 0059).
+    {
+        int widest = 0, widest_a = 0, widest_b = 0;
+
+        for(int a = 0; a < sb::character_count; ++a)
+        {
+            for(int b = 0; b <= sb::character_count; ++b)
+            {
+                if(a == b)
+                {
+                    continue;
+                }
+
+                bn::string<32> text(sb::character_name(a));
+                text.append(" vs ");
+                text.append(b < sb::character_count ? sb::character_name(b) : MALONG_NAME);
+                int w = sb::text_width(text);
+
+                if(w > widest)
+                {
+                    widest = w;
+                    widest_a = a;
+                    widest_b = b;
+                }
+            }
+        }
+
+        const char* b_name = widest_b < sb::character_count ? sb::character_name(widest_b) : MALONG_NAME;
+        SB_EV("pingpong names widest ", sb::character_name(widest_a), " vs ", b_name, " ", widest, " of ",
+              NAME_BOARD_WIDTH);
+
+        if(widest > NAME_BOARD_WIDTH)
+        {
+            BN_LOG("CHECK FAIL names_board ", sb::character_name(widest_a), " vs ", b_name, " ", widest, " > ",
+                   NAME_BOARD_WIDTH);
+        }
+    }
+#endif
+
     {
         match g;
         pingpong_controls controls(g);
@@ -4961,12 +5186,14 @@ void sb::pingpong_run()
         bool malong_met = false;
 
 #if defined(PINGPONG_TEST_MALONG) && defined(SB_DEV)
-        // Test builds: PINGPONG_TEST_MALONG=1 opens Ma Long (Ping Pong Gold earned and handed over), =2 also beaten
-        // (the golden paddle). Add PINGPONG_TEST_MALONG_WIN and a match against him ends at once, won 5-3: the
-        // celebration and the result box.
+        // Test builds: PINGPONG_TEST_MALONG=1 opens Ma Long (Ping Pong Gold earned and handed over, Bo has told you),
+        // =2 also beaten (the golden paddle), =3 Gold only: Bo hasn't told you yet, so he isn't in the menu (decision
+        // 0059). Add PINGPONG_TEST_MALONG_WIN and a match against him ends at once, won 5-3: the celebration and the
+        // result box.
         sb::progress::debug_set_earned(GAME_PINGPONG, sb::progress::TIER_GOLD);
         sb::progress::debug_set_awarded(GAME_PINGPONG, sb::progress::TIER_GOLD);
-        sb::progress::dev_set_malong_wins(PINGPONG_TEST_MALONG >= 2 ? 1 : 0);
+        sb::progress::dev_set_malong_wins(PINGPONG_TEST_MALONG == 2 ? 1 : 0);
+        sb::progress::dev_set_malong_announced(PINGPONG_TEST_MALONG != 3);
 #endif
 
 #ifdef PINGPONG_AUTOPILOT
