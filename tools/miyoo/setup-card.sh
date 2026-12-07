@@ -1,12 +1,14 @@
 #!/bin/bash
 # Prepares an Onion OS SD card for Christmas Park: turns on RetroArch's
 # SRAM autosave (autosave_interval = "10") so a dead battery doesn't lose
-# progress. See docs/miyoo-setup.md and docs/decisions/0113-*.md.
+# progress, installs the save guard (christmas_park_guard.sh) and sets Onion's
+# low-battery options. See docs/miyoo-setup.md and docs/decisions/0113-*.md.
 #
-# Usage: tools/miyoo/setup-card.sh <card-folder> [--rom <christmas_park.gba>] [--clear-state]
+# Usage: tools/miyoo/setup-card.sh <card-folder> [--rom <christmas_park.gba>] [--clear-state] [--remove-guard]
 #   <card-folder>  where the SD card is mounted, e.g. /Volumes/ONION
 #   --rom FILE     also copy the ROM to Roms/GBA/christmas_park.gba
 #   --clear-state  delete the game's automatic save state (use after a ROM update)
+#   --remove-guard take the save guard off the card again (its backups stay)
 #
 # Safe to run twice. Never touches save files (.srm/.sav). Works with the
 # Mac's bash 3.2 and BSD tools. Run it AFTER installing Onion and booting it
@@ -16,17 +18,20 @@
 KEY="autosave_interval"
 WANT="10"
 ROMNAME="christmas_park"
+GUARDNAME="christmas_park_guard.sh"
+GUARDSRC="$(dirname "$0")/$GUARDNAME"
 
 say()  { printf '%s\n' "$*"; }
 warn() { printf 'WARNING: %s\n' "$*"; }
 die()  { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
-CARD=""; ROM=""; CLEAR=0
+CARD=""; ROM=""; CLEAR=0; REMOVE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --rom)         [ $# -ge 2 ] || die "--rom needs a file name"; ROM="$2"; shift 2 ;;
     --clear-state) CLEAR=1; shift ;;
-    -h|--help)     sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --remove-guard) REMOVE=1; shift ;;
+    -h|--help)     sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*)            die "unknown option: $1 (try --help)" ;;
     *)             [ -z "$CARD" ] || die "only one card folder, please (got two: '$CARD' and '$1')"; CARD="$1"; shift ;;
   esac
@@ -123,7 +128,36 @@ if [ "$BAD" = 1 ]; then
 fi
 say ""
 
-# --- 3. the ROM ------------------------------------------------------------
+# --- 3. the save guard, and Onion's low-battery options ----------------------
+STARTUP="$CARD/.tmp_update/startup"
+GUARD="$STARTUP/$GUARDNAME"
+if [ "$REMOVE" = 1 ]; then
+  rm -f "$GUARD" "$STARTUP/._$GUARDNAME" || die "could not delete $GUARD"
+  say "Save guard: removed. Its backups stay in Saves/CurrentProfile/christmas_park_backup."
+else
+  [ -f "$GUARDSRC" ] || die "'$GUARDSRC' is missing (it belongs next to this script)."
+  mkdir -p "$STARTUP" || die "could not create $STARTUP"
+  # Always LF line ends: the Miyoo's shell can't read CRLF.
+  tr -d '\r' < "$GUARDSRC" > "$GUARD.new" && mv -f "$GUARD.new" "$GUARD" || die "could not write $GUARD"
+  rm -f "$STARTUP/._$GUARDNAME" "$STARTUP/._$GUARDNAME.new"   # (Mac extras: Onion would run every *.sh here)
+  tr -d '\r' < "$GUARDSRC" | cmp -s - "$GUARD" || die "$GUARD was not written correctly. Run this again."
+  say "Save guard: installed in $GUARD"
+  grep -q 'sysdir/startup' "$CARD/.tmp_update/runtime.sh" 2>/dev/null || { BAD=1; warn "This Onion doesn't run startup scripts (it is older than 4.3.0), so the save guard will NOT work. Update Onion, then run this again."; }
+  [ -f "$CARD/.tmp_update/bin/sendUDP" ] || warn "This Onion has no sendUDP (it is older than 4.3.1): low battery will buzz instead of showing a message."
+fi
+BATDIR="$CARD/.tmp_update/config/battery"
+mkdir -p "$BATDIR" || die "could not create $BATDIR"
+setbat() { # name, value, what it is
+  OLD="$(cat "$BATDIR/$1" 2>/dev/null | tr -d '\r\n')"
+  printf '%s' "$2" > "$BATDIR/$1" || die "could not write $BATDIR/$1"
+  say "$3: ${OLD:-default} -> $2"
+}
+setbat warnAt 20 "Onion's red battery icon, below %"
+setbat exitAt 5 "Onion's save and exit, at %"
+[ -f "$CARD/.tmp_update/config/.noBatteryWarning" ] && warn "Onion's battery icon is switched off (.tmp_update/config/.noBatteryWarning). Delete that file to see it."
+say ""
+
+# --- 4. the ROM ------------------------------------------------------------
 STATEDIR="$CARD/Saves/CurrentProfile/states"
 statefiles() { for C in gpSP mGBA; do for E in state.auto state.auto.png; do [ -f "$STATEDIR/$C/$ROMNAME.$E" ] && printf '%s\n' "$STATEDIR/$C/$ROMNAME.$E"; done; done; }
 ROMCHANGED=0

@@ -35,7 +35,7 @@ cd gba
 ```
 The first build compiles Butano and takes a minute or two; after that it takes a few seconds.
 
-**On the Miyoo Mini Plus (Onion OS):** copy `gba/christmas_park.gba` to `Roms/GBA/` on the SD card. High scores and ornament progress are saved in the game's save file (SRAM), so they survive turning it off. **Before gifting a Miyoo, set up its SD card with [docs/miyoo-setup.md](docs/miyoo-setup.md)** (turns on RetroArch's autosave so a dead battery doesn't lose progress; script for Mac and Windows in `tools/miyoo/`). If anything looks or sounds off with the default gpSP core, switch the game to the mGBA core (in Onion's game options).
+**On the Miyoo Mini Plus (Onion OS):** copy `gba/christmas_park.gba` to `Roms/GBA/` on the SD card. High scores and ornament progress are saved in the game's save file (SRAM), so they survive turning it off. **Before gifting a Miyoo, set up its SD card with [docs/miyoo-setup.md](docs/miyoo-setup.md)** (turns on RetroArch's autosave and a save guard so a dead battery doesn't lose progress, and warns when it's low; script for Mac and Windows in `tools/miyoo/`). If anything looks or sounds off with the default gpSP core, switch the game to the mGBA core (in Onion's game options).
 
 **Keep playing an old save:** up to v0.6.5 the game was called Snowberry. Emulators find a save by the ROM's file name, so rename the old save file to match the new ROM: `snowberry.sav` becomes `christmas_park.sav` (or, for a release, for example `snowberry-v0.6.5.sav` becomes `christmas_park-v0.7.sav`). On the Miyoo the save ends in `.srm` and is in `Saves/CurrentProfile/saves/<core>/`: rename it the same way (save states can't be carried over: they hold the old game). Keep a copy of the old file. The save itself hasn't changed.
 
