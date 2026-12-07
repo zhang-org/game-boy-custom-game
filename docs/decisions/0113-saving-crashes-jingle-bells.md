@@ -10,7 +10,7 @@ A Miyoo's battery died while playing v0.7.2 and the save was gone.
 ## Saving
 - **SD cards:** Adam and Charly prepare every family Miyoo's SD card before gifting. A script for Mac and one for Windows set `autosave_interval = "10"` in the card's `retroarch.cfg` (backup first, safe to run twice), and `docs/miyoo-setup.md` has the checklist, including a power-cut test.
 - **An old save state never overwrites a newer save:** the game notices that SRAM is newer than its memory, writes nothing, and starts again from SRAM.
-- **Save icon:** small and blinking in the top right for about 2 seconds whenever story progress or a high score is saved. It means "saved in the game"; with the setting above it's on the SD card within about 10 seconds.
+- **Save icon:** small and blinking in the top right for about 2 seconds whenever story progress or a high score is saved. It means "saved in the game"; with the setting above RetroArch writes it out within 10 seconds, and it is safely on the SD card up to about 45 seconds after the change (Linux keeps a written file in its cache for about 30 to 35 more seconds; checked 2026-12-07, see `docs/miyoo-setup.md`).
 
 ## Crashes
 - In the gift ROM an error must never be a dead end: the game starts again by itself with the progress kept. The dev ROM still shows the error screen.
