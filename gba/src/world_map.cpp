@@ -12,6 +12,7 @@
 #include "bn_keypad.h"
 #include "bn_music.h"
 #include "bn_optional.h"
+#include "bn_sprites.h"
 #include "bn_regular_bg_ptr.h"
 #include "bn_sprite_affine_mat_ptr.h"
 #include "bn_span.h"
@@ -673,6 +674,7 @@ namespace sb
         constexpr int FOOTPRINT_POOL = 10;                 // how many snow footprints exist at once
         constexpr int FOOTPRINT_FRESH_STEPS = 5;           // after this many more steps they turn pale ...
         constexpr int FOOTPRINT_GONE_STEPS = 10;           // ... and after this many they disappear
+        constexpr int PRINT_SPARE_SPRITES = 12;            // no new prints with fewer of the 128 sprites left (decision 0113)
         constexpr int TRAIL_POOL = 12;                     // prints left by the pony and Cheng (decision 0052) ...
         constexpr int TRAIL_FRESH_FRAMES = 240;            // ... fresh this long, then pale ...
         constexpr int TRAIL_GONE_FRAMES = 420;             // ... and gone after this long
@@ -1212,6 +1214,11 @@ namespace sb
             signed char y[MAX_PATH];
         };
 
+        // find_path()'s working memory. Not on the stack (decision 0113): 3 KB on top of the map's scene, a talk and the
+        // living town's ticks ran past the end of it.
+        BN_DATA_EWRAM_BSS signed char g_path_from[world_columns * world_rows];
+        BN_DATA_EWRAM_BSS short g_path_queue[world_columns * world_rows];
+
         // The shortest walk from (sx, sy) to (tx, ty) over cells where can_walk(x, y) is true (the target too).
         // Returns false if there is none (or it's longer than MAX_PATH).
         template<typename CanWalk>
@@ -1220,8 +1227,8 @@ namespace sb
             constexpr int cells = world_columns * world_rows;
             constexpr int dx[4] = { 0, 0, -1, 1 };
             constexpr int dy[4] = { 1, -1, 0, 0 };
-            signed char came_from[cells];       // -1 unvisited, 4 start, else the step (0..3) that got here
-            short queue[cells];
+            signed char (&came_from)[cells] = g_path_from;      // -1 unvisited, 4 start, else the step (0..3) that got here
+            short (&queue)[cells] = g_path_queue;
             int head = 0, tail = 0;
 
             for(signed char& c : came_from)
@@ -2238,7 +2245,7 @@ namespace sb
             bn::vector<trail_print, TRAIL_POOL> trail_prints;
 
             auto leave_print = [&](int px, int py, int frame, bool mirrored = false) {
-                if(! print_on_snow(px, py))
+                if(! print_on_snow(px, py) || bn::sprites::available_items_count() < PRINT_SPARE_SPRITES)
                 {
                     return;
                 }
@@ -11037,7 +11044,7 @@ namespace sb
                             int px = world_x(cell_x).right_shift_integer() + ((step_count & 1) ? 3 : -3) * (dx ? 0 : 1);
                             int py = world_y(cell_y).right_shift_integer() + 10 + ((step_count & 1) ? 3 : -3) * (dx ? 1 : 0);
 
-                            if(print_on_snow(px, py))
+                            if(print_on_snow(px, py) && bn::sprites::available_items_count() >= PRINT_SPARE_SPRITES)
                             {
                                 if(footprints.full())
                                 {
