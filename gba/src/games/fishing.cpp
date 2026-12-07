@@ -4126,10 +4126,10 @@ namespace
         { sb::KEY_START, "Start", "Pause" }, { 0, "", "How to play" },
     };
     constexpr sb::controls_page CONTROLS_PAGES[] = {
-        { "Cast", CAST_LABELS, "More power: deeper. 3 casts.", sb::KEY_A },
+        { "Cast", CAST_LABELS, "More power, deeper cast. You get 3!", sb::KEY_A },
         { "Reel", REEL_LABELS, "Just touch a fish to hook it.", sb::KEY_A | sb::KEY_DPAD },
         { "Bumps", BUMP_LABELS, "A bump knocks off your newest fish.", sb::KEY_DPAD },
-        { "Shark", SHARK_LABELS, "Shadow first. Its bite eats a fish.", sb::KEY_A },
+        { "Shark", SHARK_LABELS, "See its shadow? It's coming to eat a fish!", sb::KEY_A },
         { "Pause", PAUSE_LABELS, "Bigger, shinier fish score more!", sb::KEY_START },
     };
     enum controls_page_index { PAGE_CAST, PAGE_REEL, PAGE_BUMP, PAGE_SHARK, PAGE_PAUSE };

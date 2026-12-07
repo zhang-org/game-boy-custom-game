@@ -42,7 +42,7 @@ namespace sb::horse
             { sb::KEY_B, "Hold B", "duck" }, { 0, "", "under garlands" }, { 0, "", "and go faster" },
         };
         constexpr sb::controls_label KNOCK_LABELS[] = {
-            { 0, "Too low", "knocked" }, { 0, "Too high", "fine, but" }, { 0, "", "rings: knocked" },
+            { 0, "Too low", "knocked" }, { 0, "Too high", "fine," }, { 0, "", "except for rings" },
         };
         constexpr sb::controls_label PAUSE_LABELS[] = {
             { sb::KEY_START, "Start", "Pause" }, { 0, "", "Change level" }, { 0, "", "How to play" },
@@ -55,7 +55,7 @@ namespace sb::horse
             { "Jump", JUMP_LABELS, "Jump higher over the tall fences!", sb::KEY_A },
             { "Rings", RING_LABELS, "Jump through the middle!", sb::KEY_A },
             { "Duck", DUCK_LABELS, "Hold B until you're past it.", sb::KEY_B },
-            { "Knocked", KNOCK_LABELS, "Knock as few as you can.", sb::KEY_A },
+            { "Knocked", KNOCK_LABELS, "Knock down as few as you can.", sb::KEY_A },
             { "Pause", PAUSE_LABELS, "Easy: a pin shows where to jump.", sb::KEY_START },
         };
 
@@ -63,7 +63,7 @@ namespace sb::horse
             { "Jump", JUMP_LABELS, "Jump higher over the tall fences!", sb::KEY_A },
             { "Rings", RING_LABELS, "Jump through the middle!", sb::KEY_A },
             { "Duck", DUCK_LABELS, "Hold B until you're past it.", sb::KEY_B },
-            { "Knocks", OUT_LABELS, "1 point for every clear obstacle.", sb::KEY_START },
+            { "Knocks", OUT_LABELS, "1 point for every obstacle you clear.", sb::KEY_START },
         };
 
         // What each page acts out.
