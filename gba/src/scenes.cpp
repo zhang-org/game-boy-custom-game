@@ -643,7 +643,7 @@ namespace sb
                     presents.append(to_text(progress::PRESENT_COUNT));
                     lines[file][0].set(-58, y + 1, ornaments);
                     lines[file][1].set(-58, y + 12, presents);
-                    looks[file] = character_sprite_as_saved(last_character());
+                    looks[file] = character_sprite(last_character());
                     people[file] = looks[file]->create_sprite(-80, y - 2, FRAME_DOWN);
                     people[file]->set_bg_priority(0);
                 }
