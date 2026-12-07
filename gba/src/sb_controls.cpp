@@ -177,7 +177,7 @@ namespace sb
                 card.title = "Ornaments";
                 card.tier = progress::TIER_GOLD;
                 card.heading = "All done: Gold!";
-                card.text = "You have every ornament.";
+                card.text = "You got the Gold here!";
                 card.tip = "Play for fun and beat your best!";
                 return card;
             }

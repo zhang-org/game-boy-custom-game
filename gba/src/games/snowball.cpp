@@ -2242,6 +2242,12 @@ namespace
                     b.y = f.y + DIR_Y[f.facing] * 4;
                     b.speed = ! quick ? SHORT_SPEED + (LONG_SPEED - SHORT_SPEED) * power / 256 :
                               f.cpu ? CPU_QUICK_SPEED : QUICK_SPEED;
+
+                    if(! f.cpu)
+                    {
+                        b.speed = bn::max(b.speed, QUICK_SPEED);    // (a short charge is never slower than your tap)
+                    }
+
                     b.range = throw_range(power);
                     b.travelled = 0;
                     b.height = BALL_HEIGHT;
