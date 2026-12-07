@@ -827,7 +827,7 @@ namespace sb::climb
     {
         constexpr int RESULT_X = -75, RESULT_Y = 4;         // Crumb's middle, in the result box
         constexpr int RESULT_TEXT_X = -50;
-        [[maybe_unused]] constexpr int RESULT_TEXT_W = 138;
+        [[maybe_unused]] constexpr int RESULT_TEXT_W = 139;      // (its last pixel is the gap after a letter)
         constexpr int RESULT_LINES = 3;
 
         // By mood. Two lines each, at most RESULT_TEXT_W px wide.
