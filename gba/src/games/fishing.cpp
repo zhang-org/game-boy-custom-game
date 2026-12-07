@@ -15,7 +15,7 @@
 //     brighter, sparklier fish are worth more. Round 7 adds the Ice Smelt (5), the Candy Char (30) and, on one
 //     cast of each run, the rare Star Angler (150) in the Aurora Pike's place.
 //   * Obstacles (sunken branches, rocks, old nets, lost line) are mild: a bump knocks off only your newest fish.
-//   * The Ice Shark (rounds 5-6, 9): every 12-17 s of reeling with a fish on the line, its dark shadow first
+//   * The Ice Shark (rounds 5-6, 9): 3-5 s, then every 7-10 s, of reeling with a fish on the line, its dark shadow first
 //     crosses the background (the warning), then it noses in at the side of the screen ("!", a growl), keeping
 //     level with the hook, and darts straight across the screen at that row (side to side only). It doesn't
 //     follow the hook, so reeling up out of its row dodges it. A bite eats your newest fish ("CHOMP!", the fish goes off in its jaws, a red
@@ -309,7 +309,7 @@ namespace
     //   It counts reeling time (RISE) with at least one fish on the line and the hook at least SHARK_MIN_DEPTH deep:
     //   it first comes after SHARK_FIRST_MIN..MAX frames (3-5 s) of it, then every SHARK_EVERY_MIN..MAX frames
     //   (7-10 s, from one shadow to the next) as long as the cast lasts. A reel takes about 6-12 s since v0.6.1
-    //   (A reels at Up's old speed; it was about 20 s, with 6-10 s / 12-17 s here).
+    //   (A reels at Up's old speed; it was about 20 s).
     //   SHADOW: first its dark silhouette crosses the BACKGROUND (behind the fish) at SHADOW_SPEED px a frame,
     //   SHADOW_ABOVE px above the bait, out on the side farther from the hook: the warning. SHARK_GAP frames later:
     //   WARN (SHARK_WARN frames): it noses in on that side, with a "!" and a growl, keeping level with the hook.

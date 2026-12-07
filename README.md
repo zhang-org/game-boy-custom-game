@@ -74,7 +74,7 @@ The first build compiles Butano and takes a minute or two; after that it takes a
 `gba/tools/harness/` has a headless mGBA test runner that presses buttons from a script and saves screenshots. See the comments in `harness.c` and `build_harness.sh`. `route.py` prints the button presses to walk to any doormat or cell on the park map. Test switches (jump straight into a game, pre-fill ornaments, play the ending, autopilots, resource logging) are listed in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md) §10.
 
 ## Testing with the dev ROM
-`./build.sh dev -r` (Windows: `.\build.ps1 -Dev -Run`) builds and opens `gba/christmas_park_dev.gba`. It's the same game plus a **dev menu** (L+R+Start on the title, or Start > Dev on the map), one page per area:
+Run these commands in `gba/` (the repo root's `build.sh` / `build.ps1` are the old GBC scripts). `./build.sh dev -r` (Windows: `.\build.ps1 -Dev -Run`) builds and opens `gba/christmas_park_dev.gba`. It's the same game plus a **dev menu** (L+R+Start on the title, or Start > Dev on the map), one page per area:
 - **Story**: a new game, a handover at any door, the last Gold or the last present and the ending, after the ending, play as Adam or Charly;
 - **Games**: play any game straight away, or start one of its scenarios (Ma Long, Cherry's skis, the King of the Pond...);
 - **Map spots**: the ice puzzle, the last present, the igloo, the family doors...;

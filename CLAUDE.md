@@ -9,7 +9,7 @@ Two brothers, Adam and Charly, work on this repo, each with their own Claude Cod
 
 You are one of those agents. The other agent can't see your conversation. It only sees what reaches GitHub: commits, PRs, PR comments and issues. Everything in this file exists so the two of you never overwrite each other's work and always know what the other one is doing.
 
-What we're making: a collection of Game Boy Color mini games starring real family members, given as Christmas 2026 gifts. Read [README.md](README.md) for how to build and run, and [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md) for the toolchain gotchas and lessons from the first prototypes. Don't redo something those notes say already failed.
+What we're making: a Game Boy Advance Christmas game, Christmas Park (`gba/`, called Snowberry until v0.6.5), full of mini games starring real family members, given as a Christmas 2026 gift. `src/` holds the older Game Boy Color prototypes. Read [README.md](README.md) for how to build and run, and [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md) for the toolchain gotchas and lessons from the first prototypes. Don't redo something those notes say already failed.
 
 ## 1. Before you start any new task
 
@@ -59,7 +59,7 @@ Write these for an agent who knows nothing about your conversation.
 
 - Either brother can merge any PR, including their own. **Merge only when your human tells you to.**
 - **To review a PR:** run `gh pr view <n>`, `gh pr diff <n>` and `gh pr view <n> --comments`. To build it without disturbing your own work, use a separate worktree: `git worktree add ../gb-review-<n> origin/<branch>`. Remove it afterwards with `git worktree remove ../gb-review-<n>`.
-- Before a PR is merged, it must be rebased on the latest `main`, build with no errors (warnings 158 and 110 are harmless), and have a filled-in PR description.
+- Before a PR is merged, it must be rebased on the latest `main`, build with no errors (`cd gba && ./build.sh all` for the GBA game; for the GBC prototypes, GBDK warnings 158 and 110 are harmless), and have a filled-in PR description.
 - Merge with `gh pr merge <n> --squash --delete-branch`. Afterwards, check whether any of your human's open branches need a rebase.
 - If a rebase hits conflicts in someone else's files, stop and ask your human. Don't guess.
 
@@ -69,7 +69,8 @@ Versions are tracked as GitHub releases: `v0.1`, `v0.2`, ... until the gift, whi
 
 ## 5. Building
 
-- Mac: `./build.sh` or `./build.sh -r <game>`. Windows: `.\build.ps1` or `.\build.ps1 -Run <game>`. Both scripts build every folder in `src/` except `common` into `build/<name>.gbc`.
+- GBA (Christmas Park, the gift): `cd gba && ./build.sh all` (Windows: `.\build.ps1 -All` in `gba\`) builds the gift ROM `gba/christmas_park.gba` and the dev ROM `gba/christmas_park_dev.gba`. CI runs the same. See [README.md](README.md) for the other options.
+- GBC prototypes (root scripts): Mac: `./build.sh` or `./build.sh -r <game>`. Windows: `.\build.ps1` or `.\build.ps1 -Run <game>`. Both scripts build every folder in `src/` except `common` into `build/<name>.gbc`.
 - You can't see the emulator. After a change, build it, then ask your human to playtest. Describe exactly what to try.
 - The project must build on both machines. Don't add tools that only work on one OS without a matching version for the other.
 
