@@ -5,7 +5,7 @@
 //
 //   * Platforms: candy-cane bars (each place has its own), candy trains and flying sleds that move, cracked cookies
 //     (or another one-jump block: they break after one jump, decision 0081), jack-in-the-box springs (a big jump) and,
-//     now and then, a reindeer that tows you a long way up.
+//     now and then, a gingerbread rocket that tows you a long way up (a reindeer before decision 0101).
 //   * No toys to dodge and nothing to throw (decision 0027): the climb gets harder through the platforms alone.
 //     Higher up the gaps grow, more platforms move (and faster), more of the in-between ones break, and the
 //     spare shelves that catch a missed jump thin out.
@@ -23,7 +23,7 @@
 // Prototype variant climb_feel (sb_variants.h, dev ROM): A Normal, B Snappy (heavier, faster), C Floaty. All three
 // bounce the same height, so the level is the same.
 //
-// Round 7 (decision 0041): the clouds and above are a bit fairer; the reindeer lets you go high on the screen over
+// Round 7 (decision 0041): the clouds and above are a bit fairer; the rocket lets you go high on the screen over
 // a band of easy shelves; after the clouds come the Aurora, the Moon (a floaty bounce, same height) and the North
 // Star (star platforms that bob). (Round 7's family at the side panels' windows was taken out again in round 8,
 // decision 0046: too distracting.)
@@ -31,7 +31,7 @@
 // Round 9 (decision 0062): every place (level) is 200 m tall and the ornaments are at 200 / 400 / 600 m, the end of
 // the workshop, the rooftops and the clouds. The Aurora's wind is gone. Each place has its own platforms (toy
 // shelves, snowy roofs, rainbows, ice, moon rock, gold stars), cookies are a bit rarer (none
-// in the clouds since decision 0077), and a reindeer always stands on top of a shelf.
+// in the clouds since decision 0077), and a rocket always stands on top of a shelf.
 //
 // v0.6.1 (decision 0062, Adam's playtest): no more cloud puffs at all, and the cookies (gingerbread, including the
 // "twins" level with a chain platform) no longer break under you with no bounce: you land and jump off once, then
@@ -49,7 +49,7 @@
 // with SBT_CORE_GAME=3), SBT_CLIMB_BOT=4 (the sweep: every bot from every place, 200 m each, logs who gets there),
 // SBT_CLIMB_START=<metres> (start that high). SBT_CLIMB_BABY=0|1, SBT_CLIMB_FALLS=<n> (the gingerbread
 // man off / on, and n forced falls). Dev ROM: Up / Down on "Get ready" picks the place you start at, or the 1000 m
-// gift, and L the gingerbread man on / off (nothing is saved from such a climb), R during a climb calls a reindeer.
+// gift, and L the gingerbread man on / off (nothing is saved from such a climb), R during a climb calls a rocket.
 // Art: tools/art/make_climb.py -> graphics/climb/. Music: catch_song.
 #include <initializer_list>
 
@@ -84,8 +84,9 @@
 #include "bn_sprite_items_climb_breaks.h"
 #include "bn_sprite_items_climb_perch.h"
 #include "bn_sprite_items_climb_platforms.h"
-#include "bn_sprite_items_climb_reindeer.h"
 #include "bn_sprite_items_climb_spring.h"
+#include "bn_sprite_items_climb_sprinkles.h"
+#include "bn_sprite_items_climb_tow_rocket.h"
 #include "bn_sprite_items_world_ornaments.h"
 
 #include "climb_gift.h"
@@ -152,13 +153,13 @@ namespace
     constexpr int JUMP_HEIGHT = 69;         // a normal bounce lifts the feet this high (all feels; 52 before 0035)
     constexpr int SPRING_HEIGHT = 135;      // a jack-in-the-box: about 18 m
     constexpr int FOOT_HALF = 6;            // landing reach either side of the feet's middle (to the scaled body's edge and a pixel more)
-    constexpr int BODY_H = 18;              // the (scaled) character's height above the feet, for the reindeer
+    constexpr int BODY_H = 18;              // the (scaled) character's height above the feet, for the rocket
     constexpr int CAM_FEET = 10;            // rising, the camera keeps the feet at or below screen y +10 (low on
                                             // the screen, so you see far up; the platform you bounced from stays
                                             // on screen: at most 10 + 69 = 79 px below the middle; 24 before 0035)
-    constexpr int BOOST_FRAMES = 120;       // the reindeer tows you up for 2 s ...
+    constexpr int BOOST_FRAMES = 120;       // the rocket tows you up for 2 s ...
     constexpr fixed BOOST_SPEED = 5.25;     // ... at this speed (630 px, about 84 m)
-    // Round 7 (decision 0041): while the reindeer tows you, and while you coast up after it lets go, the camera
+    // Round 7 (decision 0041): while the rocket tows you, and while you coast up after it lets go, the camera
     // rises a little slower than you until your feet are CAM_TOW px above the middle of the screen (CAM_FEET is
     // below it), so at the top of the coast you see about 108 px below you (was 70) and have time to pick a
     // shelf. From your next landing the camera catches up gently. The shelves round where you drop are easy
@@ -170,22 +171,24 @@ namespace
     constexpr int CATCH_GAP = 28;         // (26 before decision 0077)
     constexpr int CATCH_SPARE_PCT = 50;     // a spare in half of those gaps (every gap before decision 0077)
 
-    // Where and how often a reindeer turns up (follow-up to decision 0041: more often, and not on a fixed rhythm).
-    // After one, the next can't come for REINDEER_SPACE_MIN..MAX m (a new random spacing each time; it was always
-    // 250 m), then each plain chain shelf has a REINDEER_PCT % chance (was 4). The tow itself (BOOST_FRAMES x
+    // The gingerbread rocket (decision 0101; a reindeer before that, so older decisions call it one. Not the white
+    // rockets that slide on the Moon: those are platforms, F_ROCKET).
+    // Where and how often a rocket turns up (follow-up to decision 0041: more often, and not on a fixed rhythm).
+    // After one, the next can't come for ROCKET_SPACE_MIN..MAX m (a new random spacing each time; it was always
+    // 250 m), then each plain chain shelf has a ROCKET_PCT % chance (was 4). The tow itself (BOOST_FRAMES x
     // BOOST_SPEED) is unchanged.
     // Round 9 (decision 0062, Adam: they should sit on the platforms so they're easy to get): it stands on top of
-    // that shelf, in the middle, its hooves on the surface (it used to hover up to 36 px to the side and 40 px up).
+    // that shelf, in the middle, its fins on the surface (it used to hover up to 36 px to the side and 40 px up).
     // Land anywhere on the shelf's middle and you touch it; you usually touch it on the way down already.
-    constexpr int REINDEER_FIRST = 120;     // none in the first part of the workshop
-    constexpr int REINDEER_SPACE_MIN = 150, REINDEER_SPACE_MAX = 230;
-    constexpr int REINDEER_PCT = 6;
-    constexpr int REINDEER_STAND = 8;       // its middle above the shelf's surface (the standing frames' hooves are
+    constexpr int ROCKET_FIRST = 120;       // none in the first part of the workshop
+    constexpr int ROCKET_SPACE_MIN = 150, ROCKET_SPACE_MAX = 230;
+    constexpr int ROCKET_PCT = 6;
+    constexpr int ROCKET_STAND = 8;         // its middle above the shelf's surface (the standing frames' fins are
                                             // on row 24 of the 32x32 sprite, 8 px below its middle)
-    constexpr int REINDEER_TOUCH_X = 15;    // you touch it within this many px of its middle (its body is 26 wide)
+    constexpr int ROCKET_TOUCH_X = 15;      // you touch it within this many px of its middle (its body is 26 wide)
     // The touch test in collide(): the feet within 8 px above its middle and BODY_H + 10 below it. Standing on a
     // shelf, it's touched by feet anywhere from the surface up to 16 px above it.
-    static_assert(REINDEER_STAND <= 8 + BODY_H, "a reindeer on a shelf must be touched by feet on that shelf");
+    static_assert(ROCKET_STAND <= 8 + BODY_H, "a rocket on a shelf must be touched by feet on that shelf");
 
     // ------------------------------------------------------------------------------------------ the level
     // The "chain": a line of platforms you can bounce on that stay (shelves and movers), each at most MAX_GAP above
@@ -202,7 +205,7 @@ namespace
     constexpr int PLATFORM_HALF = 12;       // a normal platform's surface is 24 px wide
     // The shelves' sizes (decision 0081): 16, 24 and 48 px wide, as drawn (make_climb.py's SMALL, NORMAL and WIDE).
     // WIDE is only the golden perch now (decision 0088, Adam: the wide shelves made the game too easy).
-    // Movers and one-jump blocks are always NORMAL; a jack-in-the-box or a reindeer never stands on a SMALL one.
+    // Movers and one-jump blocks are always NORMAL; a jack-in-the-box or a rocket never stands on a SMALL one.
     enum shelf_size : uint8_t { SMALL, NORMAL, WIDE };
     constexpr int SIZE_HALF[] = { 8, PLATFORM_HALF, 24 };
 
@@ -362,7 +365,7 @@ namespace
     {
         for(const place& p : PLACES)
         {
-            // Every place needs a normal shelf (the start, the reindeer's drop), a look for each size it uses, and
+            // Every place needs a normal shelf (the start, the rocket's drop), a look for each size it uses, and
             // gaps within the promise.
             if(p.shelf.frame[NORMAL] < 0 || (p.small_pct > 0 && p.shelf.frame[SMALL] < 0) ||
                p.small_pct > 100 || p.gap_hi > MAX_GAP)
@@ -439,7 +442,7 @@ namespace
     };
 
     // Sort layers: all game sprites are at BG priority 2 (in front of the backdrop, behind the side panels at 1).
-    constexpr int Z_PLAYER = 0, Z_REINDEER = 1, Z_SPRING = 2, Z_PLATFORM = 3;
+    constexpr int Z_PLAYER = 0, Z_ROCKET = 1, Z_SPRING = 2, Z_PLATFORM = 3, Z_TRAIL = 4;
     constexpr int SPRITE_PRIORITY = 2;
 
     // Distance from a to b along x, the short way round the wrapping playfield (-72..71).
@@ -497,7 +500,7 @@ namespace
         bool perch = false;     // the golden ledge the gingerbread man sets you down on (climb_perch, PERCH_HALF wide)
     };
 
-    struct reindeer
+    struct tow_rocket
     {
         bn::sprite_ptr sprite;
         fixed x, y;             // middle
@@ -508,7 +511,18 @@ namespace
         fixed base_y = 0;       // standing on a bobbing North Star: the middle of its bob ...
         int bob = -1;           // ... and the star's place in it (as platform::bob), or -1 = it doesn't bob
         bool standing = false;  // on its shelf, waiting for you (round 9)
+        fixed grab_x = 0, grab_y = 0;   // towing: how far it still is from your hands
     };
+
+    // What the rocket leaves behind it while it tows you.
+    struct sprinkle
+    {
+        bn::sprite_ptr sprite;
+        fixed x, y;
+        int t = 0;
+    };
+
+    constexpr int SPRINKLE_FRAMES = 30;
 
     constexpr int ORNAMENT_POPUP_FRAMES = 110;
     constexpr const char* ORNAMENT_POPUPS[3] = { "{ BRONZE! {", "{ SILVER! {", "{ GOLD! {" };
@@ -565,7 +579,8 @@ namespace
         void reset()
         {
             _platforms.clear();
-            _reindeer.reset();
+            _rocket.reset();
+            _sprinkles.clear();
             _moment.reset();
             _moment_played = false;
             _fumble_left = false;
@@ -598,8 +613,8 @@ namespace
             _springs = 0;
             _boosts = 0;
             _blocks_broken = 0;
-            _last_reindeer_m = 0;
-            _reindeer_space = sb::rand_range(0, REINDEER_SPACE_MAX - REINDEER_SPACE_MIN);
+            _last_rocket_m = 0;
+            _rocket_space = sb::rand_range(0, ROCKET_SPACE_MAX - ROCKET_SPACE_MIN);
             _gen_y = 0;
             _gen_x = 0;
             _gen_size = NORMAL;
@@ -637,7 +652,7 @@ namespace
                 _floor_alive = false;
                 _floor.clear();
                 _zone = zone_of(_start_m);
-                _last_reindeer_m = _start_m;
+                _last_rocket_m = _start_m;
                 _popped_tier = sb::progress::TIER_GOLD;     // (a test climb: no ornament pop-ups)
                 _backdrop.set_item(*PLACES[_zone].backdrop);
                 bn::bg_palettes::set_transparent_color(PLACES[_zone].sky);
@@ -697,7 +712,7 @@ namespace
                     _phase = phase::FALLEN;
                     _fall_t = 0;
                     sb::sfx(bn::sound_items::sfx_miss);
-                    SB_EV("climb fell ", metres(), " m ", _frames / 60, "s springs ", _springs, " reindeer ",
+                    SB_EV("climb fell ", metres(), " m ", _frames / 60, "s springs ", _springs, " rocket ",
                           _boosts, " blocks ", _blocks_broken);
 #ifdef SB_DEV
                     // For the fairness audit: the gap from the last surface you bounced on to the lowest chain
@@ -836,6 +851,11 @@ namespace
             return _start_m > 0 || (_baby_switch >= 0 && bool(_baby_switch) != sb::progress::climb_baby_joined());
         }
 
+        void clear_crumb()
+        {
+            _baby.clear();
+        }
+
         // The gingerbread man flies along in this climb.
         bool has_baby() const
         {
@@ -946,9 +966,14 @@ namespace
                 s.set_visible(visible);
             }
 
-            if(_reindeer)
+            if(_rocket)
             {
-                _reindeer->sprite.set_visible(visible);
+                _rocket->sprite.set_visible(visible);
+            }
+
+            for(sprinkle& k : _sprinkles)
+            {
+                k.sprite.set_visible(visible);
             }
 
             _baby.set_visible(visible);
@@ -971,10 +996,10 @@ namespace
             _backdrop.set_position(8, 48 + (total / 6) % 256);
         }
 
-        // Called while a dev run or the bot plays: the reindeer ride (dev ROM: R).
-        void call_reindeer()
+        // Called while a dev run or the bot plays: the rocket ride (dev ROM: R).
+        void call_rocket()
         {
-            if(_phase == phase::PLAY && _boost == 0 && ! _reindeer)
+            if(_phase == phase::PLAY && _boost == 0 && ! _rocket)
             {
                 start_boost(true);
             }
@@ -999,7 +1024,7 @@ namespace
         void sweep_log() const
         {
             BN_LOG("climb sweep bot ", _bot, " from ", _start_m, sweep_done() ? " passed " : " fell ", metres(),
-                   " frames ", _frames, " reindeer ", _boosts);
+                   " frames ", _frames, " rocket ", _boosts);
         }
 #endif
 
@@ -1020,12 +1045,13 @@ namespace
         bn::sprite_ptr _player_wrap;        // the copy on the other side while you go through the edge
         bn::vector<platform, 32> _platforms;
         bn::vector<bn::sprite_ptr, 5> _floor;
-        bn::optional<reindeer> _reindeer;
+        bn::optional<tow_rocket> _rocket;
+        bn::vector<sprinkle, 12> _sprinkles;
         feel _feel = FEELS[0];
         fixed _grav, _max_fall;     // this jump's gravity and fastest fall (the Moon's are lower)
-        bool _tow_cam = false;      // the reindeer's camera (CAM_TOW), until the next landing ...
+        bool _tow_cam = false;      // the rocket's camera (CAM_TOW), until the next landing ...
         bool _cam_catchup = false;  // ... then the camera catches up gently
-        fixed _catch_lo, _catch_hi; // the easy shelves round where the reindeer drops you
+        fixed _catch_lo, _catch_hi; // the easy shelves round where the rocket drops you
 
         int _origin = 0;            // the heights below are relative to this (REBASE_AT steps)
         fixed _x, _y, _vx, _vy;     // the player's feet
@@ -1041,8 +1067,8 @@ namespace
         int _frames = 0;
         int _springs = 0, _boosts = 0;
         int _blocks_broken = 0;    // one-jump blocks you've jumped off this climb
-        int _last_reindeer_m = 0;
-        int _reindeer_space = 0;    // metres from the last reindeer before the next can come (random each time)
+        int _last_rocket_m = 0;
+        int _rocket_space = 0;    // metres from the last rocket before the next can come (random each time)
         fixed _gen_y, _gen_x;       // the last chain platform ...
         shelf_size _gen_size = NORMAL;      // ... and its size
         stretch _stretch = stretch::MIXED;  // the North Star's stretches (decision 0088) ...
@@ -1129,7 +1155,7 @@ namespace
             {
                 if(_fall_tow)
                 {
-                    call_reindeer();
+                    call_rocket();
                     _fall_tow = false;
                     _fall_wait = BOOST_FRAMES + 2;
                 }
@@ -1211,16 +1237,19 @@ namespace
             ++_boosts;
             sb::sfx(bn::sound_items::sfx_whoosh);
 
-            if(! _reindeer)
+            if(! _rocket)
             {
-                bn::sprite_ptr s = bn::sprite_items::climb_reindeer.create_sprite(0, 0);
+                bn::sprite_ptr s = bn::sprite_items::climb_tow_rocket.create_sprite(0, 0);
                 s.set_bg_priority(SPRITE_PRIORITY);
-                s.set_z_order(Z_REINDEER);
-                _reindeer.emplace(reindeer{ bn::move(s), _x, _y + 30 });
+                s.set_z_order(Z_ROCKET);
+                _rocket.emplace(tow_rocket{ bn::move(s), _x, _y + 30 });
             }
 
-            _reindeer->towing = true;
-            _reindeer->standing = false;
+            _rocket->grab_x = wrap_dx(_x, _rocket->x);
+            _rocket->grab_y = _rocket->y - (_y + 28);
+            _rocket->towing = true;
+            _rocket->sprite.set_z_order(Z_PLAYER - 1);      // (in front of you: a Santa hat goes behind its handle)
+            _rocket->standing = false;
             _tow_cam = true;
             _cam_catchup = false;
             // Where the coast will top out: the tow, then the rise after it (v^2 / 2g at the gravity here).
@@ -1230,8 +1259,8 @@ namespace
             fixed top = release + coast;
             _catch_lo = top - CATCH_BELOW;
             _catch_hi = top + CATCH_ABOVE;
-            SB_EV("climb reindeer ", metres(), from_dev ? " dev" : "");
-            SB_SHOT("climb_reindeer");
+            SB_EV("climb rocket ", metres(), from_dev ? " dev" : "");
+            SB_SHOT("climb_rocket");
         }
 
         void step_player(const input& in)
@@ -1267,10 +1296,10 @@ namespace
                 {
                     set_gravity();      // the coast after the tow
 
-                    if(_reindeer)
+                    if(_rocket)
                     {
-                        _reindeer->towing = false;
-                        _reindeer->leaving = true;
+                        _rocket->towing = false;
+                        _rocket->leaving = true;
                         _squash = 6;
                     }
                 }
@@ -1370,15 +1399,15 @@ namespace
                 ++i;
             }
 
-            if(_reindeer)
+            if(_rocket)
             {
-                reindeer& r = *_reindeer;
+                tow_rocket& r = *_rocket;
                 ++r.t;
 
                 if(! r.seen && ! r.towing && _cam - r.y > -40)
                 {
                     r.seen = true;
-                    SB_SHOT("climb_reindeer_seen");
+                    SB_SHOT("climb_rocket_seen");
                 }
 
                 if(r.standing && r.bob >= 0)
@@ -1388,22 +1417,36 @@ namespace
 
                 if(r.towing)
                 {
-                    r.x = _x;
-                    r.y = _y + 28;      // the harness strap in your raised hands
+                    // (It slides there from where it stood instead of jumping.)
+                    r.grab_x -= r.grab_x / 4;
+                    r.grab_y -= r.grab_y / 4;
+                    r.x = wrap_x(_x + r.grab_x);
+                    r.y = _y + 28 + r.grab_y;       // the candy cane handle in your raised hands
+
+                    if(r.t % 3 == 0 && ! _sprinkles.full())
+                    {
+                        // From one fin, then the other (no random numbers here: the level uses the same ones).
+                        int n = _boost / 3;
+                        bn::sprite_ptr s = bn::sprite_items::climb_sprinkles.create_sprite(0, 0, n % 4);
+                        s.set_bg_priority(SPRITE_PRIORITY);
+                        s.set_z_order(Z_TRAIL);
+                        s.set_visible(false);
+                        _sprinkles.push_back(sprinkle{ bn::move(s), wrap_x(r.x + (n % 2 ? 10 : -10) + n * 5 % 7 - 3),
+                                                       r.y - 18 });
+                    }
                 }
                 else if(r.leaving)
                 {
-                    r.y += 9;           // off up and away, faster than you're still rising
-                    r.x += 2;
+                    r.y += 9;           // straight up and away, faster than you're still rising
 
                     if(r.y > _cam + 110)
                     {
-                        _reindeer.reset();
+                        _rocket.reset();
                     }
                 }
                 else if(r.y < _cam - 80 - 30)
                 {
-                    _reindeer.reset();
+                    _rocket.reset();
                 }
             }
 
@@ -1492,12 +1535,12 @@ namespace
                 }
             }
 
-            // The reindeer: touch it to be towed.
-            if(_reindeer && ! _reindeer->towing && ! _reindeer->leaving && _phase == phase::PLAY)
+            // The rocket: touch it to be towed.
+            if(_rocket && ! _rocket->towing && ! _rocket->leaving && _phase == phase::PLAY)
             {
-                reindeer& r = *_reindeer;
+                tow_rocket& r = *_rocket;
 
-                if(bn::abs(wrap_dx(r.x, _x)) <= REINDEER_TOUCH_X && _y <= r.y + 8 && _y + BODY_H >= r.y - 10)
+                if(bn::abs(wrap_dx(r.x, _x)) <= ROCKET_TOUCH_X && _y <= r.y + 8 && _y + BODY_H >= r.y - 10)
                 {
                     start_boost(false);
                 }
@@ -1537,11 +1580,11 @@ namespace
             _popup.clear();
             _popup_t = 0;
 
-            if(_reindeer)
+            if(_rocket)
             {
-                _reindeer->towing = false;      // the big one flies on home
-                _reindeer->standing = false;
-                _reindeer->leaving = true;
+                _rocket->towing = false;      // it flies on by itself
+                _rocket->standing = false;
+                _rocket->leaving = true;
             }
 
             SB_SHOT("climb_1000_start");
@@ -1554,9 +1597,9 @@ namespace
                 start_zone_fade(ZONE_NORTH);
             }
 
-            if(_reindeer && _moment->old_level_gone())
+            if(_rocket && _moment->old_level_gone())
             {
-                _reindeer.reset();
+                _rocket.reset();
             }
             else
             {
@@ -1587,7 +1630,7 @@ namespace
                 _gen_x = 0;
                 _catch_lo = perch_px;
                 _catch_hi = perch_px + 150;
-                _last_reindeer_m = metres_at(perch_px);
+                _last_rocket_m = metres_at(perch_px);
                 fill_level();
             }
 
@@ -1632,7 +1675,7 @@ namespace
                 return false;
             }
 
-            if(_reindeer && bn::abs(_reindeer->y - p.y) < 30 && bn::abs(wrap_dx(_reindeer->x, p.x)) < 30)
+            if(_rocket && bn::abs(_rocket->y - p.y) < 30 && bn::abs(wrap_dx(_rocket->x, p.x)) < 30)
             {
                 return false;       // (you'd be towed off again at once)
             }
@@ -1707,9 +1750,9 @@ namespace
                 if(bn::abs(p.base_y - _safe_y) < 16 &&
                    (p.kind == MOVER || bn::abs(wrap_dx(p.x, _safe_x)) < PERCH_HALF + SIZE_HALF[p.size] + 2))
                 {
-                    if(_reindeer && _reindeer->standing && bn::abs(_reindeer->base_y - p.base_y) < 12)
+                    if(_rocket && _rocket->standing && bn::abs(_rocket->base_y - p.base_y) < 12)
                     {
-                        _reindeer.reset();
+                        _rocket.reset();
                     }
 
                     _platforms.erase(_platforms.begin() + i);
@@ -1835,7 +1878,7 @@ namespace
         {
             if(_tow_cam)
             {
-                // The reindeer: the camera rises a little slower than you, until your feet are CAM_TOW above the
+                // The rocket: the camera rises a little slower than you, until your feet are CAM_TOW above the
                 // middle of the screen; then it keeps them there. It never goes down.
                 if(_vy > 0)
                 {
@@ -1853,7 +1896,7 @@ namespace
 
                 if(_cam_catchup)
                 {
-                    // After the reindeer's drop: catch up a little faster than you rise, not in one jump.
+                    // After the rocket's drop: catch up a little faster than you rise, not in one jump.
                     fixed most = bn::max(_vy, fixed(0)) + CAM_CATCH_UP;
 
                     if(step > most)
@@ -1920,10 +1963,15 @@ namespace
                 p.base_y -= by;
             }
 
-            if(_reindeer)
+            if(_rocket)
             {
-                _reindeer->y -= by;
-                _reindeer->base_y -= by;
+                _rocket->y -= by;
+                _rocket->base_y -= by;
+            }
+
+            for(sprinkle& k : _sprinkles)
+            {
+                k.y -= by;
             }
         }
 
@@ -2163,7 +2211,7 @@ namespace
             next_stretch(m);
             stretch part = _stretch;
 
-            // Where the reindeer drops you: plain shelves (see below), so no stretch there.
+            // Where the rocket drops you: plain shelves (see below), so no stretch there.
             if(_gen_y + NORTH_MAX_GAP >= _catch_lo && _gen_y <= _catch_hi)
             {
                 part = stretch::MIXED;
@@ -2177,12 +2225,12 @@ namespace
             // A jack-in-the-box on a plain shelf now and then (never on the biggest gaps: its lid is higher).
             bool spring = kind == SHELF && part == stretch::MIXED && m >= 10 && sb::rand_range(0, 99) < (m < 300 ? 6 : 8);
 
-            // Now and then a reindeer, standing on top of a plain shelf (never where the last one drops you).
-            bool deer = ! _reindeer && kind == SHELF && part == stretch::MIXED && ! spring && m >= REINDEER_FIRST &&
-                        m - _last_reindeer_m >= _reindeer_space && sb::rand_range(0, 99) < REINDEER_PCT;
+            // Now and then a rocket, standing on top of a plain shelf (never where the last one drops you).
+            bool rocket = ! _rocket && kind == SHELF && part == stretch::MIXED && ! spring && m >= ROCKET_FIRST &&
+                        m - _last_rocket_m >= _rocket_space && sb::rand_range(0, 99) < ROCKET_PCT;
 
-            // Its size (decision 0081). A box or a reindeer needs room to stand on.
-            shelf_size size = kind != SHELF || spring || deer ? NORMAL : part == stretch::SMALLS ? SMALL : pick_size(m);
+            // Its size (decision 0081). A box or a rocket needs room to stand on.
+            shelf_size size = kind != SHELF || spring || rocket ? NORMAL : part == stretch::SMALLS ? SMALL : pick_size(m);
             int gap = sb::rand_range(gap_min(m), gap_max(m));
 
             if(part == stretch::COMETS)
@@ -2196,7 +2244,7 @@ namespace
                                      north_mix(step, here.gap_hi, NORTH_GAP_HI_TOP));
             }
 
-            // Where the reindeer drops you: plain shelves, small gaps and some spares (decisions 0041, 0077).
+            // Where the rocket drops you: plain shelves, small gaps and some spares (decisions 0041, 0077).
             bool catching = _gen_y + gap >= _catch_lo && _gen_y <= _catch_hi;
 
             if(catching)
@@ -2204,7 +2252,7 @@ namespace
                 kind = SHELF;
                 size = NORMAL;
                 spring = false;
-                deer = false;
+                rocket = false;
                 gap = bn::min(gap, CATCH_GAP);
             }
 
@@ -2252,19 +2300,19 @@ namespace
 
             SB_CHECK(gap <= (north_step(m) > 0 ? NORTH_MAX_GAP : MAX_GAP) && gap > 0, "climb gap ", gap, " at ", m);
 
-            if(deer)
+            if(rocket)
             {
-                SB_CHECK(size != SMALL, "climb reindeer on a small shelf at ", m);
-                bn::sprite_ptr s = bn::sprite_items::climb_reindeer.create_sprite(0, 0);
+                SB_CHECK(size != SMALL, "climb rocket on a small shelf at ", m);
+                bn::sprite_ptr s = bn::sprite_items::climb_tow_rocket.create_sprite(0, 0);
                 s.set_bg_priority(SPRITE_PRIORITY);
-                s.set_z_order(Z_REINDEER);
-                _reindeer.emplace(reindeer{ bn::move(s), p.x, p.y + REINDEER_STAND });
-                _reindeer->standing = true;
-                _reindeer->base_y = p.base_y + REINDEER_STAND;
-                _reindeer->bob = p.bob;
-                _last_reindeer_m = m;
-                _reindeer_space = sb::rand_range(REINDEER_SPACE_MIN, REINDEER_SPACE_MAX);
-                SB_EV("climb reindeer spawn ", m, " m on ", here.name, " shelf");
+                s.set_z_order(Z_ROCKET);
+                _rocket.emplace(tow_rocket{ bn::move(s), p.x, p.y + ROCKET_STAND });
+                _rocket->standing = true;
+                _rocket->base_y = p.base_y + ROCKET_STAND;
+                _rocket->bob = p.bob;
+                _last_rocket_m = m;
+                _rocket_space = sb::rand_range(ROCKET_SPACE_MIN, ROCKET_SPACE_MAX);
+                SB_EV("climb rocket spawn ", m, " m on ", here.name, " shelf");
             }
 
             // Extras between the last chain platform and this one: a spare shelf, or higher up a one-jump block.
@@ -2599,21 +2647,31 @@ namespace
                 put(_floor[i], -64 + i * 32, _cam + 8 - SURFACE_ROW);
             }
 
-            if(_reindeer)
+            if(_rocket)
             {
-                reindeer& r = *_reindeer;
-                // Standing on its shelf it waits (frames 2-3: a nod now and then); flying, its legs gallop.
-                int frame = r.standing ? 2 + ((r.t / 20) % 4 == 3) : (r.t / 6) % 2;
-                r.sprite.set_tiles(bn::sprite_items::climb_reindeer.tiles_item(), frame);
+                tow_rocket& r = *_rocket;
+                // Standing on its shelf it waits (frames 2-3: it glints and puffs now and then); flying, its flames flicker.
+                int frame = r.standing ? 2 + ((r.t / 20) % 4 == 3) : (r.t / 4) % 2;
+                r.sprite.set_tiles(bn::sprite_items::climb_tow_rocket.tiles_item(), frame);
                 fixed bob = r.towing || r.leaving || r.standing ? fixed(0) : bn::degrees_lut_sin((r.t * 4) % 360) * 3;
-                r.sprite.set_horizontal_flip(_facing < 0 && r.towing);
                 put(r.sprite, r.x, _cam - r.y + bob);
 
-                // Flying off, it goes behind the right-hand panel.
-                if(bn::abs(r.x) > FIELD_HALF + 12)
+            }
+
+            // Its trail: sprinkles and icing sugar that stay behind.
+            for(int i = 0; i < _sprinkles.size(); )
+            {
+                sprinkle& k = _sprinkles[i];
+
+                if(++k.t > SPRINKLE_FRAMES || _cam - k.y > 90)
                 {
-                    r.sprite.set_visible(false);
+                    _sprinkles.erase(_sprinkles.begin() + i);
+                    continue;
                 }
+
+                k.y -= fixed(k.t) / 16;
+                put(k.sprite, k.x, _cam - k.y);
+                ++i;
             }
 
             if(_moment)
@@ -2819,11 +2877,11 @@ namespace
                 }
             }
 
-            // A reindeer it can reach on this bounce beats any platform (a person goes for it too): its feet must
-            // get up to the reindeer's touch box (see the touch test in collide()) and not be past it.
-            if(_reindeer && ! _reindeer->towing && ! _reindeer->leaving && _boost == 0)
+            // A rocket it can reach on this bounce beats any platform (a person goes for it too): its feet must
+            // get up to the rocket's touch box (see the touch test in collide()) and not be past it.
+            if(_rocket && ! _rocket->towing && ! _rocket->leaving && _boost == 0)
             {
-                const reindeer& r = *_reindeer;
+                const tow_rocket& r = *_rocket;
 
                 if(_vy > 0 && apex >= r.y - BODY_H - 8 && _y <= r.y + 8)
                 {
@@ -2869,7 +2927,7 @@ namespace
     };
     constexpr sb::controls_page CONTROLS_PAGES[] = {
         { "Bounce", BOUNCE_LABELS, "You bounce by yourself. Don't fall!", sb::KEY_DPAD },
-        { "Platforms", PLATFORM_LABELS, "A reindeer gives you a free ride up!", 0 },
+        { "Platforms", PLATFORM_LABELS, "Grab a cookie rocket for a free ride up!", 0 },
         { "Pause", PAUSE_LABELS, "A new place every 200 m!", sb::KEY_START },
     };
     // Once the gingerbread man has joined (decision 0082; no spoiler before that).
@@ -2916,6 +2974,7 @@ namespace
             }
 
             _box = make(bn::sprite_items::climb_spring, 0, Z_SPRING);
+            _rocket = make(bn::sprite_items::climb_tow_rocket, 2, Z_ROCKET);
         }
 
         sb::controls_state frame(int page, int t) override
@@ -2950,6 +3009,7 @@ namespace
             _mat.reset();
             _shelves.clear();
             _box.reset();
+            _rocket.reset();
             // The backdrop back as the climb had it.
             _game.backdrop().set_item(*PLACES[_game._zone].backdrop);
             _game.backdrop().set_blending_enabled(false);
@@ -2962,7 +3022,7 @@ namespace
     private:
         climb_game& _game;
         bn::optional<bn::sprite_affine_mat_ptr> _mat;
-        bn::optional<bn::sprite_ptr> _player, _player_wrap, _box;
+        bn::optional<bn::sprite_ptr> _player, _player_wrap, _box, _rocket;
         bn::vector<bn::sprite_ptr, 2> _shelves;
         sb::label _paused;
 
@@ -2988,7 +3048,7 @@ namespace
 
         void hide_all()
         {
-            for(bn::optional<bn::sprite_ptr>* s : { &_player, &_player_wrap, &_box })
+            for(bn::optional<bn::sprite_ptr>* s : { &_player, &_player_wrap, &_box, &_rocket })
             {
                 if(*s)
                 {
@@ -3063,12 +3123,12 @@ namespace
         }
 
         // ---- Platforms: a jack-in-the-box throws you up; a cracked cookie holds you for one jump, then breaks (v0.6.1; it
-        // stands for every place's one-jump block).
+        // stands for every place's one-jump block); the gingerbread rocket takes you up (decision 0101).
         sb::controls_state act_platforms(int t)
         {
             sb::controls_state state;
             constexpr int SURF = 50;
-            int k = t % 200;
+            int k = t % 300;
 
             if(k < 80)
             {
@@ -3081,6 +3141,25 @@ namespace
                 fixed feet = popped ? fixed(SURF - SPRING_TOP) - (s - 22) * 3 : fixed(-10) + s * s * fixed(0.1);
                 fixed angle = popped ? fixed(((s - 22) * 12) % 360) : fixed(0);
                 player(popped ? sb::FRAME_SIDE_WALK_A : sb::FRAME_SIDE_WALK_B, 38, feet, false, angle);
+            }
+            else if(k >= 200)
+            {
+                // Fall onto the rocket's shelf, catch hold, and up you both go out of the top.
+                constexpr int GRAB = 22;
+                int s = k - 200;
+                shelf(0, F_SHELF, 36, SURF);
+                int up = s < GRAB ? 0 : (s - GRAB) * (s - GRAB) / 12;
+                bool gone = up > 80;
+                _rocket->set_tiles(bn::sprite_items::climb_tow_rocket.tiles_item(), s < GRAB ? 2 : (s / 4) % 2);
+
+                if(! gone)
+                {
+                    show(_rocket, 36, SURF - ROCKET_STAND - up);
+                    // (As in the game: your feet are 28 px under its middle, so it lifts off before you do.)
+                    fixed feet = s < GRAB ? fixed(-10) + s * s * fixed(0.1) :
+                                            bn::min(fixed(SURF), fixed(SURF - ROCKET_STAND - up + 28));
+                    player(s < GRAB ? sb::FRAME_SIDE_WALK_B : sb::FRAME_CHEER, 36, feet, false);
+                }
             }
             else
             {
@@ -3153,7 +3232,10 @@ namespace
     };
 
     // ============================================================================================== results
+    constexpr int CRUMB_SHORT_M = 200;      // under this, Crumb offers you a crumb
+
     // The result box: the height, the best and NEW RECORD!, then Play again / Back to map. Returns true to play again.
+    // Once he has joined, Crumb stands in it and says something (decision 0101).
     bool show_results(const climb_game& game)
     {
         int m = game.metres();
@@ -3171,13 +3253,15 @@ namespace
         constexpr int x = 3, y = 1, w = 24, h = 12;
         sb::panel(x, y, w, h);
         sb::label title, result, best, record_label;
-        title.set(0, -64, "You fell!", sb::text_color::BLUE, sb::align::CENTER);
+        // With Crumb the lines stand closer together, to make room for him.
+        bool with_crumb = game.has_baby();
+        bn::optional<sb::climb::results_crumb> crumb;
+        title.set(0, with_crumb ? -63 : -64, "You fell!", sb::text_color::BLUE, sb::align::CENTER);
 
         bn::string<32> text("Height: ");
         text.append(sb::to_text(m));
         text.append(" m");
-        result.set(0, -44, text, sb::text_color::DARK, sb::align::CENTER);
-
+        result.set(0, with_crumb ? -48 : -44, text, sb::text_color::DARK, sb::align::CENTER);
 
         bn::string<48> best_text("{ Best: ");
         best_text.append(sb::climb_best_text(false));
@@ -3189,13 +3273,26 @@ namespace
             best_text.append(" m");
         }
 
-        best.set(0, -24, best_text, sb::text_color::RED, sb::align::CENTER);
+        best.set(0, with_crumb ? -34 : -24, best_text, sb::text_color::RED, sb::align::CENTER);
 
         for(int t = 0; t < 50; ++t)
         {
             if(record && t % 20 == 0)
             {
-                record_label.set(0, -6, "{ NEW RECORD! {", sb::text_color::YELLOW, sb::align::CENTER);
+                record_label.set(0, with_crumb ? -20 : -6, "{ NEW RECORD! {", sb::text_color::YELLOW, sb::align::CENTER);
+            }
+
+            // (A few frames in: by then the tiles of the pages before this one are free.)
+            if(with_crumb && t == 8)
+            {
+                crumb.emplace(record ? sb::climb::results_crumb::mood::CHEER :
+                              m < CRUMB_SHORT_M ? sb::climb::results_crumb::mood::OFFER :
+                                                  sb::climb::results_crumb::mood::FRIENDLY, game.frames());
+            }
+
+            if(crumb)
+            {
+                crumb->update();
             }
 
             sb::update();
@@ -3209,7 +3306,7 @@ namespace
         }
 
         constexpr bn::string_view items[] = { "Play again", "Back to map" };
-        int choice = sb::menu(8, 13, items, 0, true);
+        int choice = sb::menu(8, 13, items, 0, true, crumb ? &*crumb : nullptr);
         sb::panel_clear();
         return choice == 0;
     }
@@ -3272,7 +3369,7 @@ void sb::climb_run()
 #ifdef SB_DEV
                 if(bn::keypad::r_pressed())
                 {
-                    game.call_reindeer();
+                    game.call_rocket();
                 }
 
                 if(bn::keypad::up_pressed() || bn::keypad::down_pressed())
@@ -3354,7 +3451,7 @@ void sb::climb_run()
             }
 
             BN_LOG("climb: run ", run, " end height ", game.metres(), " frames ", game.frames(), " springs ",
-                   game.springs(), " reindeer ", game.boosts(), " blocks ", game.blocks_broken());
+                   game.springs(), " rocket ", game.boosts(), " blocks ", game.blocks_broken());
             submit_score(GAME_CLIMB, game.metres(), player_character());
             progress::report_result(GAME_CLIMB, 0, game.metres());
             game.reset();
@@ -3362,6 +3459,7 @@ void sb::climb_run()
 #endif
 
             game.clear_hud();
+            game.clear_crumb();     // (he may still be flying home; now he's on the results)
             bool again = show_results(game);
 
             if(! again)

@@ -27,8 +27,9 @@ are global):
                    and that place is gone)
   climb_spring     16x32 jack-in-the-box: 0 shut, 1 popped (the spring and the jester up). The box's bottom is the
                    frame's bottom row; its lid is rows 23-24.
-  climb_reindeer   32x32 the reindeer that tows you up (seen from below and the side): 0-1 flying, 2-3 standing
-                   on a shelf, hooves on row 24 (round 9; 3 nods)
+  climb_tow_rocket 32x32 the gingerbread rocket that tows you up (decision 0101; it was a reindeer): 0-1 flying,
+                   2-3 waiting on a shelf, its fins' feet on row 24 (3: it glints and puffs)
+  climb_sprinkles  8x8 its trail: 0-2 sprinkles, 3 a puff of icing sugar
   (climb_wind, the aurora's gusts of snow, went with the wind in round 9: decision 0062.)
   (Stage 4 removed the toys, the snowball and the marks: climb_soldier, climb_imp, climb_cloud, climb_snowball and
   climb_marks are gone with them, decision 0027.)
@@ -73,13 +74,14 @@ PINK = rgb("#f088a8")
 SKIN = rgb("#f8c8a0")
 PLAT = [OUTLINE, WOOD_D, WOOD, WOOD_L, WHITE, SNOW_S, STEEL, RED, RED_D, GREEN, GREEN_D, GOLD, IRON, PINK, SKIN]
 
-FUR_D = rgb("#5a3418")
-FUR = rgb("#8c5a30")
-FUR_L = rgb("#c89060")
-CREAM = rgb("#f0d8b0")
-ANTLER = rgb("#d8b880")
-NOSE = rgb("#f02828")
-FX = [OUTLINE, FUR_D, FUR, FUR_L, CREAM, ANTLER, NOSE, GOLD, WHITE, SNOW_S, STEEL, GREEN, RED, rgb("#fff080")]
+# The gingerbread rocket (its cookie is Crumb's colour) and its sprinkles.
+COOKIE_D = rgb("#8a5428")
+COOKIE = rgb("#c88a50")
+COOKIE_L = rgb("#e8b880")
+SUGAR_PINK = rgb("#f898b8")
+FLAME = rgb("#fff080")
+GLASS = rgb("#68b8f0")
+FX = [OUTLINE, COOKIE_D, COOKIE, COOKIE_L, WHITE, SNOW_S, RED, GREEN, GOLD, SUGAR_PINK, FLAME, GLASS]
 
 # The one-jump blocks above the clouds (decision 0081): colours no solid platform has, so they stand out.
 VIOLET_D = rgb("#583088")
@@ -811,78 +813,99 @@ def make_spring(previews):
 
 
 # ---------------------------------------------------------------------------------------------- fx
-def reindeer(frame):
-    """A flying reindeer seen from the side, legs tucked or stretched, a gold harness to hang on to."""
+def rocket(frame):
+    """The gingerbread rocket that tows you up (decision 0101; it was a reindeer): a gumdrop nose, a cookie body with
+    icing, a sugar glass window, icing fins and, underneath, a candy cane handle to hang on to. The two flames come out
+    of the fins, so they pass either side of you. 0-1 flying, 2-3 waiting on a shelf (3: a shine on the gumdrop and a
+    puff from the fins). It's drawn as two mirror halves, then shaded on the right."""
     c = Canvas(32, 32)
-    # Body.
-    for x in range(6, 24):
-        for y in range(12, 20):
-            dx = (x - 15) / 9.5
-            dy = (y - 16) / 4.2
-            if dx * dx + dy * dy <= 1:
-                c.set(x, y, FUR)
-    c.hline(9, 22, 19, FUR_D)
-    c.hline(10, 21, 18, FUR_L)         # belly
-    # Neck and head (facing right).
-    c.rect(21, 8, 4, 6, FUR)
-    disc(c, 25, 8, 3.5, FUR)
-    c.rect(26, 8, 4, 3, FUR_L)         # muzzle
-    c.set(30, 8, NOSE)
-    c.set(30, 9, NOSE)
-    c.set(29, 8, NOSE)
-    c.set(25, 7, OUTLINE)              # eye
-    c.set(23, 5, FUR_D)                # ear
-    c.set(22, 5, FUR_D)
-    # Antlers.
-    for x, y in ((24, 4), (24, 3), (23, 2), (25, 2), (22, 1), (26, 1), (27, 3), (28, 2), (21, 3)):
-        c.set(x, y, ANTLER)
-    # Tail.
-    c.set(5, 13, CREAM)
-    c.set(4, 12, CREAM)
-    # Legs.
-    if frame >= 2:
-        # Round 9: standing on a shelf, waiting for you: four straight legs, hooves on row 24.
-        for x in (9, 12, 19, 22):
-            c.vline(x, 19, 23, FUR_D)
-            c.set(x, 24, OUTLINE)
-    elif frame == 0:
-        legs = ((9, 20, -1), (12, 20, -1), (19, 20, 1), (22, 19, 1))
-        for x, y, d in legs:
-            for i in range(5):
-                c.set(x + d * (i // 2), y + i, FUR_D)
-    else:
-        legs = ((8, 19), (11, 20), (19, 20), (22, 19))
-        for x, y in legs:
-            for i in range(4):
-                c.set(x - i, y + i // 2 + 1, FUR_D)
-    # Harness and bells.
-    c.vline(15, 12, 20, GOLD)
-    c.vline(16, 12, 20, RED)
-    c.set(15, 21, GOLD)
-    c.set(16, 22, GOLD)                # the strap you hang on to
-    c.set(15, 23, GOLD)
-    c.set(16, 24, GOLD)
-    c.set(13, 14, GOLD)
-    c.set(18, 14, GOLD)
+
+    def row(y, x0, x1, col):            # columns x0 .. x1 right of the middle, and their mirror image
+        for x in range(x0, x1 + 1):
+            c.set(16 + x, y, col)
+            c.set(15 - x, y, col)
+
+    # The fins: cookie, with thick icing along the top edge and an icing foot.
+    for y in range(12, 22):
+        edge = min(11, 6 + (y - 12) * 3 // 4)
+        row(y, 5, edge, COOKIE)
+        row(y, max(5, edge - 1), edge, WHITE)
+    row(21, 7, 11, COOKIE_D)
+    row(22, 7, 11, WHITE)
+    row(23, 8, 10, SUGAR_PINK)
+    # The body.
+    for y, half in enumerate((3, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 4, 4), 6):
+        row(y, 0, half, COOKIE)
+        for x in range(half - 1, half + 1):
+            c.set(16 + x, y, COOKIE_D)
+        c.set(15 - half, y, COOKIE_L)
+    # Icing: dripping from the nose, and a wavy line above the bottom.
+    row(6, 0, 3, WHITE)
+    row(7, 0, 0, WHITE)
+    row(7, 3, 4, WHITE)
+    for x in range(10, 22):
+        c.set(x, 16 + (x // 2) % 2, WHITE)
+    # The window.
+    row(9, 0, 1, WHITE)
+    row(10, 0, 2, WHITE)
+    row(11, 0, 2, WHITE)
+    row(12, 0, 2, WHITE)
+    row(13, 0, 1, WHITE)
+    c.rect(14, 10, 4, 3, GLASS)
+    c.set(14, 10, WHITE)
+    c.set(13, 18, GREEN)
+    c.set(14, 18, GREEN)
+    c.set(17, 18, GOLD)
+    c.set(18, 18, GOLD)
+    # The gumdrop nose.
+    for y, half in ((1, 0), (2, 1), (3, 2), (4, 2), (5, 3)):
+        row(y, 0, half, RED)
+    c.set(14, 3, SUGAR_PINK)
+    c.set(14, 4, SUGAR_PINK)
     if frame == 3:
-        # A nod: the head and antlers dip a pixel.
-        head = [(x, y, c.get(x, y)) for y in range(0, 12) for x in range(20, 32) if c.get(x, y) is not None]
-        for x, y, _ in head:
-            c.set(x, y, None)
-        for x, y, v in head:
-            c.set(x, y + 1, v)
-        c.rect(21, 8, 4, 5, FUR)       # (the neck stays joined)
+        c.rect(13, 3, 3, 1, WHITE)
+        c.set(14, 2, WHITE)
+        c.set(14, 4, WHITE)
+    # The candy cane handle.
+    row(20, 2, 2, WHITE)
+    row(21, 2, 2, RED)
+    for x in range(13, 19):
+        c.set(x, 22, RED if (x // 2) % 2 else WHITE)
     outline(c)
-    # Sparkle trail behind (flying only).
-    for i, (x, y) in enumerate(((1, 18), (3, 22), (0, 25), (2, 15))):
-        if frame < 2 and (i + frame) % 2 == 0:
-            c.set(x, y, rgb("#fff080"))
+    # Out of the fins: a sugary flame (flying), or a little puff of icing sugar.
+    if frame < 2:
+        for i, half in enumerate((2, 2, 2, 1, 1, 1, 0, 0) if frame else (2, 2, 1, 1, 0)):
+            row(24 + i, 9 - half, 9 + half, SUGAR_PINK)
+            if half:
+                row(24 + i, 10 - half, 8 + half, FLAME)
+            if i < 2:
+                row(24 + i, 9, 9, WHITE)
+        row(30, 11 + frame, 11 + frame, GREEN)      # a sprinkle or two
+        row(28 - frame, 12 - frame * 6, 12 - frame * 6, GOLD)
+    elif frame == 3:
+        row(22, 13, 13, WHITE)
+        row(20, 14, 14, SNOW_S)
+    return c
+
+
+def sprinkle(frame):
+    """8x8: what the rocket leaves behind it: a pink, green or gold sprinkle, or a puff of icing sugar."""
+    c = Canvas(8, 8)
+    if frame < 3:
+        col = (SUGAR_PINK, GREEN, GOLD)[frame]
+        pts = (((2, 3), (3, 3), (4, 3), (5, 3)), ((3, 2), (3, 3), (4, 4), (4, 5)), ((2, 5), (3, 4), (4, 3), (5, 2)))
+        for x, y in pts[frame]:
+            c.set(x, y, col)
+            c.set(x, y + 1, col)
+    else:
+        disc(c, 3.5, 3.5, 2.2, SNOW_S)
+        disc(c, 3, 3, 1.4, WHITE)
     return c
 
 
 def make_fx(previews):
-    save_sprite(sheet([reindeer(0), reindeer(1), reindeer(2), reindeer(3)], 32, 32), "climb_reindeer", FX,
-                previews)
+    save_sprite(sheet([rocket(f) for f in range(4)], 32, 32), "climb_tow_rocket", FX, previews)
+    save_sprite(sheet([sprinkle(f) for f in range(4)], 8, 8), "climb_sprinkles", FX, previews)
 
 
 # ---------------------------------------------------------------------------------------------- backgrounds
