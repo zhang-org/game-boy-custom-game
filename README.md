@@ -1,6 +1,6 @@
-# Snowberry (GBA Christmas game)
+# Christmas Park (GBA Christmas game)
 
-A Game Boy Advance Christmas game: seven winter mini games around a snowy town, starring friends and family, played on a Miyoo Mini Plus (or any GBA emulator). Everything lives in [gba/](gba/). It's built with [Butano](https://github.com/GValiente/butano) (C++, zlib license), which is included as a git submodule in `gba/butano`.
+A Game Boy Advance Christmas game: seven winter mini games around a snowy park, starring friends and family, played on a Miyoo Mini Plus (or any GBA emulator). Everything lives in [gba/](gba/). It's built with [Butano](https://github.com/GValiente/butano) (C++, zlib license), which is included as a git submodule in `gba/butano`.
 
 ## GBA game setup
 
@@ -30,16 +30,18 @@ A Game Boy Advance Christmas game: seven winter mini games around a snowy town, 
 ## Building and playing
 ```
 cd gba
-./build.sh -r          # Mac: build gba/snowberry.gba and open it in mGBA
+./build.sh -r          # Mac: build gba/christmas_park.gba and open it in mGBA
 .\build.ps1 -Run       # Windows
 ```
 The first build compiles Butano and takes a minute or two; after that it takes a few seconds.
 
-**On the Miyoo Mini Plus (Onion OS):** copy `gba/snowberry.gba` to `Roms/GBA/` on the SD card. High scores and ornament progress are saved in the game's save file (SRAM), so they survive turning it off. If anything looks or sounds off with the default gpSP core, switch the game to the mGBA core (in Onion's game options).
+**On the Miyoo Mini Plus (Onion OS):** copy `gba/christmas_park.gba` to `Roms/GBA/` on the SD card. High scores and ornament progress are saved in the game's save file (SRAM), so they survive turning it off. If anything looks or sounds off with the default gpSP core, switch the game to the mGBA core (in Onion's game options).
+
+**Keep playing an old save:** up to v0.6.5 the game was called Snowberry. Emulators find a save by the ROM's file name, so rename the old save file to match the new ROM: `snowberry.sav` becomes `christmas_park.sav` (or, for a release, for example `snowberry-v0.6.5.sav` becomes `christmas_park-v0.7.sav`). On the Miyoo the save ends in `.srm` and is in `Saves/CurrentProfile/saves/<core>/`: rename it the same way (save states can't be carried over: they hold the old game). Keep a copy of the old file. The save itself hasn't changed.
 
 **Controls:** D-pad walk/move, A action, B back (hold B to run on the map; you walk as fast as Cheng jogs), Start menu/pause, Select music on/off. mGBA keys: X = A, Z = B, Enter = Start, Backspace = Select.
 
-**On the map, A does whatever is in front of you:** enter a game (on its doormat), talk to someone, open the ornament screen (at the big tree), sit on a bench, pet the reindeer, dress a snowman, pick up a hidden present, or, with nothing in front of you, throw a snowball. You can tell when A will do something: people and animals look at you and do a little hop, and things give one gold glint ([decision 0072](docs/decisions/0072-town-reacts.md)). Three cats live in town: Pepper and Begonia (Lillian's) and Easton, who eats his grass by the Wang house, or follows you when you play as Aiden. He treats everyone differently ([decision 0073](docs/decisions/0073-easton.md)), only likes Billy for his fish, and bites whoever touches his belly ([decision 0079](docs/decisions/0079-cats-round-2.md)). When nothing's going on, Adam takes photos and Charly plays on his handheld at the big tree, and Lillian pets her cats and gives Pepper treats ([decision 0074](docs/decisions/0074-family-idles.md)).
+**On the map, A does whatever is in front of you:** enter a game (on its doormat), talk to someone, open the ornament screen (at the big tree), sit on a bench, pet the reindeer, dress a snowman, pick up a hidden present, or, with nothing in front of you, throw a snowball. You can tell when A will do something: people and animals look at you and do a little hop, and things give one gold glint ([decision 0072](docs/decisions/0072-town-reacts.md)). Three cats live in the park: Pepper and Begonia (Lillian's) and Easton, who eats his grass by the Wang house, or follows you when you play as Aiden. He treats everyone differently ([decision 0073](docs/decisions/0073-easton.md)), only likes Billy for his fish, and bites whoever touches his belly ([decision 0079](docs/decisions/0079-cats-round-2.md)). When nothing's going on, Adam takes photos and Charly plays on his handheld at the big tree, and Lillian pets her cats and gives Pepper treats ([decision 0074](docs/decisions/0074-family-idles.md)).
 
 ## How the game works
 - **The big tree needs decorating.** On a new save, Adam and Charly walk over and explain. After that they stand on either side of the tree. A "!" over them means they have something new to say.
@@ -56,10 +58,10 @@ The first build compiles Butano and takes a minute or two; after that it takes a
 
 ## Changing the art and music
 - All art is in `gba/graphics/` as indexed BMP files (16 colours for sprites, first palette colour = transparent). Redraw any of them in Aseprite or Usenti, keeping the same size.
-- The starting art was drawn by the Python scripts in `gba/tools/art/` (characters, town map, font and text boxes, one script per mini game). Re-running a script overwrites its BMPs, so once you hand-draw a file, stop regenerating it.
+- The starting art was drawn by the Python scripts in `gba/tools/art/` (characters, park map, font and text boxes, one script per mini game). Re-running a script overwrites its BMPs, so once you hand-draw a file, stop regenerating it.
 - Characters: `gba/graphics/characters/chr_<name>.bmp`, 12 frames of 16x32 (frame order in `gba/include/sb_characters.h`). To change someone's hair, clothes or hat, edit their line in `gba/tools/art/make_characters.py` and run it.
 - Music: songs are written as note text in `gba/tools/music/songs.py`; sound effects are recipes in `gba/tools/music/make_audio.py`. Run `python3 gba/tools/music/make_audio.py` to regenerate `gba/audio/`.
-- The town layout (where things are, what you can walk on) is in `gba/tools/art/make_world.py`. It draws two pictures (the ground and a "top" layer with trees, houses and lamps, so people can walk behind them) and writes `gba/include/sb_world_layout.h`. It also runs the depth audit (`gba/tools/art/depth_audit.py`): it works out, pixel by pixel for every character, whether a person is drawn in front of or behind the top layer everywhere they can walk, and refuses a layout where neither is right (a pine right above and right below the same walkable cell, a snowman just below a house's doorstep...). `python3 gba/tools/art/depth_audit.py --shots DIR` draws close-ups of the problem spots.
+- The park layout (where things are, what you can walk on) is in `gba/tools/art/make_world.py`. It draws two pictures (the ground and a "top" layer with trees, houses and lamps, so people can walk behind them) and writes `gba/include/sb_world_layout.h`. It also runs the depth audit (`gba/tools/art/depth_audit.py`): it works out, pixel by pixel for every character, whether a person is drawn in front of or behind the top layer everywhere they can walk, and refuses a layout where neither is right (a pine right above and right below the same walkable cell, a snowman just below a house's doorstep...). `python3 gba/tools/art/depth_audit.py --shots DIR` draws close-ups of the problem spots.
 - The family houses are `FAMILY_HOUSES` in `make_world.py`. There are no signs on the map ([decision 0026](docs/decisions/0026-town-map-stage4.md)): a glint twinkles on each game's doormat now and then (`world_door_glint`, [decision 0031](docs/decisions/0031-town-map-polish-5.md)), and the game's name shows when you step on it.
 - The horse, reindeer, snow footprints, ornaments, stars, speech bubbles, hidden presents, the King bait and snowman outfits on the map are sprites: `gba/tools/art/make_world_sprites.py`. All of them share **one** 15-colour palette (the map has no free sprite palettes), and the script refuses a new colour. The opening scene (family photo by the tree) is `gba/tools/art/make_title.py` and `gba/src/scenes.cpp`.
 - **The game's name** (title screen): edit the one line in `gba/tools/art/game_title.txt`, then run `python3 gba/tools/art/make_ui.py` and rebuild. The name inside the ROM file is `ROMTITLE` in `gba/Makefile` (12 capital letters at most).
@@ -69,17 +71,17 @@ The first build compiles Butano and takes a minute or two; after that it takes a
 - **The end credits** are one table, `credits[]`, at the top of `gba/src/sb_ending.cpp`. The ending art is drawn by `gba/tools/art/make_ending.py`, and the ornament screen's tree by `gba/tools/art/make_ornament_screen.py`.
 
 ## Testing without watching the screen (optional, Mac)
-`gba/tools/harness/` has a headless mGBA test runner that presses buttons from a script and saves screenshots. See the comments in `harness.c` and `build_harness.sh`. `route.py` prints the button presses to walk to any doormat or cell on the town map. Test switches (jump straight into a game, pre-fill ornaments, play the ending, autopilots, resource logging) are listed in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md) §10.
+`gba/tools/harness/` has a headless mGBA test runner that presses buttons from a script and saves screenshots. See the comments in `harness.c` and `build_harness.sh`. `route.py` prints the button presses to walk to any doormat or cell on the park map. Test switches (jump straight into a game, pre-fill ornaments, play the ending, autopilots, resource logging) are listed in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md) §10.
 
 ## Testing with the dev ROM
-`./build.sh dev -r` (Windows: `.\build.ps1 -Dev -Run`) builds and opens `gba/snowberry_dev.gba`. It's the same game plus a **dev menu** (L+R+Start on the title, or Start > Dev on the map), one page per area:
+`./build.sh dev -r` (Windows: `.\build.ps1 -Dev -Run`) builds and opens `gba/christmas_park_dev.gba`. It's the same game plus a **dev menu** (L+R+Start on the title, or Start > Dev on the map), one page per area:
 - **Story**: a new game, a handover at any door, the last Gold and the ending, after the ending, play as Adam or Charly;
 - **Games**: play any game straight away, or start one of its scenarios (Ma Long, Cherry's skis, the King of the Pond...);
 - **Map spots**: the ice puzzle, the last present, the igloo, the family doors...;
 - **Saves**: set any progress, apply a preset, save snapshots, the test checklist;
 - **Tools**: the auto tour, debug switches, prototype **variants** to compare (for example Jingle Flap gravity A/B/C: play both and tell Claude which one to keep).
 
-It has its own save file, so your real save is safe. `./build.sh dev -s <scenario>` (Windows: `.\build.ps1 -Dev -Scenario <name>`) boots straight into a scenario (each menu row shows its name, e.g. `sled` plays Snow Dash at once), played as Billy unless you add `-p <name>` (`-Player <name>`). Extra test flags for one build: `./build.sh dev -u "-DSBT_MAP_PRESENTS=3"` (`-UserFlags "..."`); every switch is listed in `gba/include/sb_test_flags.h`. Details: [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md) §11. The gift ROM (`snowberry.gba`) contains none of the dev code.
+It has its own save file, so your real save is safe. `./build.sh dev -s <scenario>` (Windows: `.\build.ps1 -Dev -Scenario <name>`) boots straight into a scenario (each menu row shows its name, e.g. `sled` plays Snow Dash at once), played as Billy unless you add `-p <name>` (`-Player <name>`). Extra test flags for one build: `./build.sh dev -u "-DSBT_MAP_PRESENTS=3"` (`-UserFlags "..."`); every switch is listed in `gba/include/sb_test_flags.h`. Details: [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md) §11. The gift ROM (`christmas_park.gba`) contains none of the dev code.
 
 **Keeping both ROMs in step:** both come from the same code, but each build only remakes its own ROM. `./build.sh all` (Windows: `.\build.ps1 -All`) builds the gift ROM and the dev ROM together; use it before asking for a playtest or merging. GitHub also builds both on every PR that touches `gba/` (the **GBA build** check) and attaches the two ROMs to the run, so a PR can be played without building it.
 

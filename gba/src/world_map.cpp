@@ -286,7 +286,7 @@ namespace sb
         constexpr const char* easton_ate_lines[3][2] = {
             { "CHOMP! Easton loves you,", "Billy. (And your fish.)" },
             { "Gone in two bites. Bonk!", "Still best friends." },
-            { "Easton licks his whiskers.", "Best fisherman in town!" },
+            { "Easton licks his whiskers.", "Best fisherman in the park!" },
         };
         constexpr const char* easton_offended_lines[3][2] = {           // friends, until he heard No
             { "No?! Easton can't believe it.", "The friendship is over." },
@@ -1249,7 +1249,7 @@ namespace sb
 
 #ifdef SB_DEV
         // ============================================================================================ dev ROM
-        // Everything below (to the matching #endif) exists only in snowberry_dev.gba.
+        // Everything below (to the matching #endif) exists only in christmas_park_dev.gba.
 
         // ---- scenarios (sb_dev.h): sb_dev.cpp has set the state; the map puts the player in place and plays it.
         dev::scenario g_dev_scenario = dev::scenario::NONE;     // the one being played (until its key moment)
@@ -7120,7 +7120,7 @@ namespace sb
                 if(stood_in)
                 {
                     fisher_line(n, "There! Your King, Billy,", "right over your door!");
-                    fisher_line(n, "The whole town will know", "who caught him!");
+                    fisher_line(n, "The whole park will know", "who caught him!");
                 }
                 else
                 {
@@ -7510,7 +7510,7 @@ namespace sb
                     if(turn == 0 && igloo_trophy)
                     {
                         stood_in ? line(with_you("Look up, ", "! Your King"), "hangs right over your door!")
-                                 : line("See him over my door? Best", "trophy in the whole town!");
+                                 : line("See him over my door? Best", "trophy in the whole park!");
                     }
                 }
                 else if(progress::has_king_bait())

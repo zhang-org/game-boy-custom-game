@@ -32,7 +32,7 @@
                         it replaced the bobbing badges over the doors)
   world_cats.bmp      Lillian's cats, Pepper and Begonia (16x16, 17 frames: 6, 6, 2 and 3; see cats())
   world_easton.bmp    Easton, a bit bigger (32x32, 14 frames, his feet on row 23; see EASTON_ART)
-  world_markers.bmp   dev ROM map overlay markers (8x8, 6 frames; only snowberry_dev.gba shows them)
+  world_markers.bmp   dev ROM map overlay markers (8x8, 6 frames; only christmas_park_dev.gba shows them)
                         0 solid cell (red x), 1 doormat (green box), 2 townsfolk spot (pink ring),
                         3 guide spot (gold diamond), 4 hidden present spot (gold plus),
                         5 occlusion box corner (dark and gold L on the base line; flip it for the right corner)

@@ -1,4 +1,4 @@
-// Snowberry: a collection of winter mini games starring the family.
+// Christmas Park: a collection of winter mini games starring the family.
 #include "bn_core.h"
 #include "bn_log.h"
 

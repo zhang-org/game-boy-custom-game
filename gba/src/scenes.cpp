@@ -398,7 +398,7 @@ namespace sb
         bool done = false;
 
         auto show_subtitle = [&]() {
-            subtitle.set(0, -22, "Christmas Mini Games", text_color::YELLOW, align::CENTER);
+            subtitle.set(0, -22, "Winter Mini Games", text_color::YELLOW, align::CENTER);
 
             if(completed && completed_note.empty())
             {

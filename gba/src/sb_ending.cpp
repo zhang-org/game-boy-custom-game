@@ -61,7 +61,7 @@ namespace sb
         };
 
         constexpr credit_line credits[] = {
-            { credit::TITLE, "~ Snowberry ~" },
+            { credit::TITLE, "~ Christmas Park ~" },
             { credit::TEXT, "A Christmas gift, 2026" },
             { credit::GAP },
             { credit::GAP },

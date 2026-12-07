@@ -43,8 +43,8 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: snowberry-roms-${{ github.sha }}
+          name: christmas_park-roms-${{ github.sha }}
           path: |
-            gba/snowberry.gba
-            gba/snowberry_dev.gba
+            gba/christmas_park.gba
+            gba/christmas_park_dev.gba
           retention-days: 14

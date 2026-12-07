@@ -1,4 +1,4 @@
-// Dev ROM event log and automatic checks (snowberry_dev.gba only).
+// Dev ROM event log and automatic checks (christmas_park_dev.gba only).
 //
 // In the normal build (no SB_DEV) every macro here compiles to nothing and its arguments are NOT evaluated,
 // so the gift ROM carries no logging code. In the dev build they print through BN_LOG, which the headless

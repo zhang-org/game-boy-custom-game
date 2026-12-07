@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Builds the GBA game (gba/snowberry.gba). Mac/Linux version of build.ps1 - keep them doing the same thing.
+# Builds the GBA game (gba/christmas_park.gba). Mac/Linux version of build.ps1 - keep them doing the same thing.
 #   ./build.sh                    build
 #   ./build.sh -r                 build, then open the ROM in mGBA
-#   ./build.sh dev                build the dev ROM (gba/snowberry_dev.gba, in build_dev/, with -DSB_DEV)
+#   ./build.sh dev                build the dev ROM (gba/christmas_park_dev.gba, in build_dev/, with -DSB_DEV)
 #   ./build.sh dev -s <scenario>  dev ROM that boots straight into a scenario (e.g. intro, handover0, tour, or a game: sled)
 #   ./build.sh dev -s <scenario> -p <name>   ... played as that character (default Billy; adam/charly ignore it)
 #   ./build.sh dev -r             build the dev ROM, then open it in mGBA (-s, -p and -r can be combined)
@@ -49,14 +49,14 @@ done
 [ -z "$PLAYER" ] || [ "$DEV" = 1 ] || { echo "-p only works with dev: ./build.sh dev -s <scenario> -p $PLAYER"; exit 1; }
 if [ "$DEV" = 0 ] && [ -n "$FLAGS" ]; then
   echo "WARNING: normal build with extra flags from $FLAGS_FROM: $FLAGS"
-  echo "WARNING: this snowberry.gba is a test build, not the gift ROM (unset USERFLAGS for the gift)."
+  echo "WARNING: this christmas_park.gba is a test build, not the gift ROM (unset USERFLAGS for the gift)."
 fi
 
 JOBS=$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)
 ARGS=()
 [ -z "$FLAGS" ] || ARGS+=("USERFLAGS=$FLAGS")
 if [ "$DEV" = 1 ]; then
-  ROM=snowberry_dev.gba
+  ROM=christmas_park_dev.gba
   # Build stamp shown by the dev ROM: short commit (+ if there are uncommitted changes) and the date.
   # The Makefile works these out itself when they're not set; build.ps1 sets them the same way.
   SB_STAMP_COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
@@ -68,7 +68,7 @@ if [ "$DEV" = 1 ]; then
   [ -z "$SCENARIO" ] || ARGS+=("SCENARIO=$SCENARIO")
   [ -z "$PLAYER" ] || ARGS+=("PLAYER=$PLAYER")
 else
-  ROM=snowberry.gba
+  ROM=christmas_park.gba
 fi
 make -j"$JOBS" ${ARGS[@]+"${ARGS[@]}"}
 echo "Built $(pwd)/$ROM${SCENARIO:+ (boots into scenario: $SCENARIO)}"
