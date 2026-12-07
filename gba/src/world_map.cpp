@@ -1201,6 +1201,11 @@ namespace sb
             signed char y[MAX_PATH];
         };
 
+        // find_path()'s working memory. Not on the stack (decision 0113): 3 KB on top of the map's scene, a talk and the
+        // living town's ticks ran past the end of it.
+        BN_DATA_EWRAM_BSS signed char g_path_from[world_columns * world_rows];
+        BN_DATA_EWRAM_BSS short g_path_queue[world_columns * world_rows];
+
         // The shortest walk from (sx, sy) to (tx, ty) over cells where can_walk(x, y) is true (the target too).
         // Returns false if there is none (or it's longer than MAX_PATH).
         template<typename CanWalk>
@@ -1209,8 +1214,8 @@ namespace sb
             constexpr int cells = world_columns * world_rows;
             constexpr int dx[4] = { 0, 0, -1, 1 };
             constexpr int dy[4] = { 1, -1, 0, 0 };
-            signed char came_from[cells];       // -1 unvisited, 4 start, else the step (0..3) that got here
-            short queue[cells];
+            signed char (&came_from)[cells] = g_path_from;      // -1 unvisited, 4 start, else the step (0..3) that got here
+            short (&queue)[cells] = g_path_queue;
             int head = 0, tail = 0;
 
             for(signed char& c : came_from)
