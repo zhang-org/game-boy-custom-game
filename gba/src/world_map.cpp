@@ -562,7 +562,8 @@ namespace sb
         int g_aiden_turn = 0;                       // ... what Aiden says once his snowman is dressed
         int g_easton_greeted = 0;                   // who Easton has run to since power-on (a bit each: Adam, Charly)
 
-        // Everything the map remembers between visits, back to how it is at power-on (Settings > Reset story).
+        // Everything the map remembers between visits, back to how it is at power-on (Settings > Reset story,
+        // or another save file).
         void forget_map_state()
         {
             g_cell_x = -1;
@@ -578,6 +579,8 @@ namespace sb
             g_jog_index = -1;
             g_jog_way = 1;
             g_cat_turn = 0;
+            g_treat_turn = 0;
+            g_brush_turn = 0;
             g_sneeze_turn = 0;
             g_easton_turn = 0;
             g_easton_bites = 0;
@@ -597,8 +600,8 @@ namespace sb
             HIGH_SCORES,        // Start > High scores (its text needs more sprites than the living town leaves)
             ENDING,             // the big ending (see start_ending()), or watching it again after the ending
             CREDITS,            // Settings > Credits: the ending's credits roll, then the map again (no progress)
-            TITLE,              // Settings > Title screen: the title, character select, then the map again
-            SAVE_EXIT,          // Settings > Save & exit: save, "Saved! You can switch off now", then the title
+            TITLE,              // Settings > Title screen: the title, the save files, character select, then the map again
+            SAVE_EXIT,          // Settings > Save & exit: save, then the save files ("Saved! You can switch off now.")
             RESET,              // Settings > Reset story (confirmed twice): clear the story (records stay), then the
                                 // title and character select, and the map plays the intro as on a new cartridge
 #ifdef SB_DEV
@@ -648,7 +651,6 @@ namespace sb
         }
 
         void show_high_scores();
-        void show_saved_screen();
 
         // Runs what the map closed itself for. The map scene is gone at this point (backgrounds, sprites and
         // labels freed), so the next scene has all the memory.
@@ -718,12 +720,10 @@ namespace sb
             case action::TITLE:
                 if(next == action::SAVE_EXIT)
                 {
-                    // Everything is in SRAM already (every setter saves at once); write once more, then say so.
+                    // Everything is in SRAM already (every setter saves at once); write once more, then say so on the
+                    // save files' screen. A GBA game can't close the emulator: on the Miyoo, MENU (Onion's GameSwitcher)
+                    // or holding POWER closes it, and that's when the emulator writes the .sav / .srm file (0064).
                     save_write();
-                    SB_SCENE_BEGIN("saved");
-                    show_saved_screen();
-                    SB_SCENE_END();
-                    update();
                 }
                 else if(next == action::RESET)
                 {
@@ -733,23 +733,22 @@ namespace sb
                     forget_map_state();
                 }
 
-                // As at power-on (main.cpp): the title, then character select. The map is built again by main()'s
-                // loop; after a reset it plays the intro (intro_seen() is false again).
-                SB_SCENE_BEGIN("title");
-                title_scene();
-                SB_SCENE_END();
-                update();
-#ifdef SB_DEV
-                if(dev::scenario_pending())
-                {
-                    break;      // a scenario picked in the title's dev menu: the map takes it
-                }
-#endif
+                // As at power-on (main.cpp): the title (not after Save & exit), the save files, character select. The map
+                // is built again by main()'s loop; after a reset, or in a new file, it plays the intro.
                 {
                     int before = player_character();
-                    SB_SCENE_BEGIN("charselect");
-                    character_select_scene(false);
-                    SB_SCENE_END();
+
+                    if(opening_scenes(next == action::SAVE_EXIT))
+                    {
+                        forget_map_state();     // another save file (decision 0089)
+                    }
+
+#ifdef SB_DEV
+                    if(dev::scenario_pending())
+                    {
+                        break;      // a scenario picked in the title's dev menu: the map takes it
+                    }
+#endif
 
                     // A new character starts at the map's starting spot (as after CHANGE_CHARACTER).
                     if(player_character() != before)
@@ -1582,40 +1581,6 @@ namespace sb
 
             SB_EV("settings reset confirmed");
             return action::RESET;
-        }
-
-        // Settings > Save & exit, after the map has closed (run_exit_action()): the save is written, so say it's
-        // safe to switch off. A GBA game can't close the emulator: on the Miyoo, MENU (Onion's GameSwitcher) or
-        // holding POWER closes it, and that's when the emulator writes the .sav / .srm file (decision 0064).
-        // A or B goes on to the title screen.
-        void show_saved_screen()
-        {
-            bn::bg_palettes::set_transparent_color(bn::color(28, 30, 31));
-            panel(2, 4, 26, 12);
-            label l1, l2, l3, l4, l5, l6;
-            l1.set(0, -34, "Saved!", text_color::RED, align::CENTER);
-            l2.set(0, -18, "Your progress is safe.", text_color::DARK, align::CENTER);
-            l3.set(0, -2, "You can switch off now, or", text_color::DARK, align::CENTER);
-            l4.set(0, 10, "press MENU to go back", text_color::DARK, align::CENTER);
-            l5.set(0, 22, "to the Miyoo.", text_color::DARK, align::CENTER);
-            l6.set(0, 38, "A: title screen", text_color::DARK, align::CENTER);
-            fade_in(8);
-            sfx(bn::sound_items::sfx_select);
-
-            while(! bn::keypad::a_pressed() && ! bn::keypad::b_pressed())
-            {
-                update();
-            }
-
-            sfx(bn::sound_items::sfx_select);
-            fade_out(8);
-            l1.clear();
-            l2.clear();
-            l3.clear();
-            l4.clear();
-            l5.clear();
-            l6.clear();
-            panel_clear();
         }
 
 #ifdef SB_DEV
@@ -9317,8 +9282,16 @@ namespace sb
                     push(KEY_A, 1);
                 };
 
-                // The title (START skips its photo, START again), then character select (A keeps the same player)
-                // and back to the map.
+                // The save files (A: the file being played), then character select (A keeps the same player) and back to
+                // the map.
+                auto through_files = [&]() {
+                    push(KEY_A, 1);
+                    push(0, 70);
+                    push(KEY_A, 1);
+                    push(0, 30);
+                };
+
+                // The title (START skips its photo, START again), then the same.
                 auto through_title = [&]() {
                     push(0, 90);
                     push(KEY_START, 1);
@@ -9327,8 +9300,7 @@ namespace sb
                     push(0, 10);
                     push(KEY_START, 1);
                     push(0, 70);
-                    push(KEY_A, 1);
-                    push(0, 30);
+                    through_files();
                 };
 
                 // An in-map script: done when the queue has run (QUEUED above checks `counter` went up).
@@ -9402,21 +9374,20 @@ namespace sb
                     return;
 
                 case TITLE:
-                    // Settings > Title screen, then through the title and character select.
+                    // Settings > Title screen, then through the title, the save files and character select.
                     settings_item(SETTINGS_TITLE);
                     through_title();
                     start_away("title");
                     return;
 
                 case SAVE_EXIT:
-                    // Settings > Save & exit: the "Saved!" screen, A goes on to the title and character select.
+                    // Settings > Save & exit: the save files with "Saved!", then character select.
                     settings_item(SETTINGS_SAVE_EXIT);
                     push(0, 60);
                     push(0, 1, s.shot);
                     push(0, 10);
-                    push(KEY_A, 1);
-                    through_title();
-                    start_away("saved");
+                    through_files();
+                    start_away("files");
                     return;
 
                 case ORNAMENTS:

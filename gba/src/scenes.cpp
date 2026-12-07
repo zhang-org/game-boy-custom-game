@@ -1,4 +1,4 @@
-// Title screen and character select, and the group photo they share with the ending.
+// Title screen, the save files and character select, and the group photo they share with the ending.
 #include "bn_bg_palette_ptr.h"
 #include "bn_bg_palettes.h"
 #include "bn_color.h"
@@ -31,6 +31,7 @@
 #include "sb_devlog.h"
 #include "sb_games.h"
 #include "sb_progress.h"
+#include "sb_save.h"
 #include "sb_scenes.h"
 #include "sb_snow.h"
 #include "sb_text.h"
@@ -544,6 +545,273 @@ namespace sb
         press.clear();
         subtitle.clear();
         completed_note.clear();
+    }
+
+    // ------------------------------------------------------------------------ the save files (decision 0089)
+    namespace
+    {
+        // "Has anything happened in it?" (of the file behind the getters)
+        bool file_started()
+        {
+            bool started = progress::intro_seen();
+
+            for(int g = 0; g < GAME_COUNT; ++g)
+            {
+                started = started || ! best_record_text(g).empty();
+            }
+
+            return started;
+        }
+
+        // A question in the middle of the (empty) screen, "No" first and for B.
+        bool ask_erase(const bn::string_view& line1, const bn::string_view& line2, const bn::string_view& no,
+                       const bn::string_view& yes)
+        {
+            panel(2, 3, 26, 6);
+            label l1, l2;
+            l1.set(0, -46, line1, text_color::RED, align::CENTER);
+            l2.set(0, -30, line2, text_color::DARK, align::CENTER);
+            const bn::string_view choices[] = { no, yes };
+            int choice = menu(9, 10, choices, 0, true);
+            panel_clear();
+            l1.clear();
+            l2.clear();
+            update();
+            return choice == 1;
+        }
+    }
+
+    bool save_file_scene(bool saved, bool& changed)
+    {
+        SB_SCENE("files");
+        constexpr int CARD_X = 2, CARD_Y = 2, CARD_W = 26, CARD_H = 5;      // tiles
+        bn::bg_palettes::set_transparent_color(bn::color(14, 20, 29));
+        snowfall snow(16, 3);
+        int selected = save_file();
+        int t = 0;
+        bool faded_in = false;
+        bool started[save_file_count] = {};
+        bn::optional<bn::sprite_item> looks[save_file_count];     // (copies: the player's item changes with the file)
+        bn::optional<bn::sprite_ptr> people[save_file_count];
+        label title, hint, cursor, names[save_file_count], lines[save_file_count][2];
+
+        auto middle_y = [](int file) { return (CARD_Y + file * CARD_H) * 8 + CARD_H * 4 - 80; };
+
+        auto show_hint = [&]() {
+            hint.set(0, 70, started[selected] ? "A: Play   L: Erase   B: Title" : "A: Start   B: Title",
+                     text_color::WHITE, align::CENTER);
+        };
+
+        auto show_cards = [&]() {
+            panel_clear();
+            title.set(0, -71, saved ? "Saved! You can switch off now." : "Choose your save",
+                      saved ? text_color::YELLOW : text_color::WHITE, align::CENTER);
+
+            for(int file = 0; file < save_file_count; ++file)
+            {
+                panel(CARD_X, CARD_Y + file * CARD_H, CARD_W, CARD_H, false);
+                int y = middle_y(file);
+                bn::string<16> name("File ");
+                name.append(to_text(file + 1));
+
+                // (Nothing between begin and end may save or call update(): Select there would save the music setting.)
+                started[file] = save_peek_begin(file) && file_started();
+                names[file].set(-58, started[file] ? y - 11 : y, name, text_color::BLUE);
+
+                if(started[file])
+                {
+                    int hung = 0;
+
+                    for(int g = 0; g < GAME_COUNT; ++g)
+                    {
+                        hung += progress::awarded_tier(g);
+                    }
+
+                    bn::string<32> ornaments("Ornaments ");
+                    ornaments.append(to_text(hung));
+                    ornaments.append("/");
+                    ornaments.append(to_text(GAME_COUNT * progress::TIER_GOLD));
+
+                    if(progress::ending_seen())
+                    {
+                        ornaments.append(" {");         // the star is on the tree
+                    }
+
+                    bn::string<32> presents("Presents ");
+                    presents.append(to_text(progress::presents_found_count()));
+                    presents.append("/");
+                    presents.append(to_text(progress::PRESENT_COUNT));
+                    lines[file][0].set(-58, y + 1, ornaments);
+                    lines[file][1].set(-58, y + 12, presents);
+                    looks[file] = character_sprite_as_saved(last_character());
+                    people[file] = looks[file]->create_sprite(-80, y - 2, FRAME_DOWN);
+                    people[file]->set_bg_priority(0);
+                }
+                else
+                {
+                    lines[file][0].set(0, y, "New game");
+                }
+
+                save_peek_end();
+            }
+
+            show_hint();
+        };
+
+        auto hide_cards = [&]() {
+            title.clear();
+            hint.clear();
+            cursor.clear();
+
+            for(int file = 0; file < save_file_count; ++file)
+            {
+                names[file].clear();
+                lines[file][0].clear();
+                lines[file][1].clear();
+                people[file].reset();
+            }
+
+            panel_clear();
+            update();       // (Butano frees the texts' tiles at the next frame)
+        };
+
+        show_cards();
+        bool picked = false;
+
+        while(true)
+        {
+            cursor.set(-102, middle_y(selected), ">", text_color::RED);
+
+            for(int file = 0; file < save_file_count; ++file)
+            {
+                if(people[file])
+                {
+                    int step = file == selected ? (t / 8) % 4 : 0;
+                    people[file]->set_tiles(looks[file]->tiles_item(), step == 1 ? FRAME_DOWN_WALK_A :
+                                                                       step == 3 ? FRAME_DOWN_WALK_B : FRAME_DOWN);
+                }
+            }
+
+            if(! faded_in)
+            {
+                fade_in();
+                faded_in = true;
+            }
+
+            ++t;
+            snow.update();
+            update();
+
+            if(bn::keypad::up_pressed() || bn::keypad::down_pressed())
+            {
+                selected = (selected + (bn::keypad::up_pressed() ? save_file_count - 1 : 1)) % save_file_count;
+                sfx(bn::sound_items::sfx_select);
+                show_hint();
+            }
+            else if(bn::keypad::a_pressed() || bn::keypad::start_pressed())
+            {
+                sfx(bn::sound_items::sfx_confirm);
+                bool music_before = music_enabled();
+
+                if(selected != save_file())
+                {
+                    changed = true;
+                }
+
+                select_save_file(selected);
+                set_player_character(last_character());
+                refresh_player_sprite();
+
+                if(music_enabled() != music_before)
+                {
+                    stop_music();       // (each file has its own music on / off)
+                    play_music(bn::music_items::map_song);
+                }
+
+                picked = true;
+                break;
+            }
+            else if(bn::keypad::b_pressed())
+            {
+                sfx(bn::sound_items::sfx_back);
+                break;
+            }
+            else if(bn::keypad::l_pressed() && started[selected])
+            {
+                sfx(bn::sound_items::sfx_select);
+                hide_cards();
+                bn::string<24> question("Erase File ");
+                question.append(to_text(selected + 1));
+                question.append("?");
+
+                if(ask_erase(question, "Story and high scores, all of it.", "No, keep it", "Yes, erase it") &&
+                   ask_erase("Are you really sure?", "You can't get it back!", "No!", "Yes, erase it"))
+                {
+                    bool music = music_enabled();
+                    erase_save_file(selected);
+
+                    if(selected == save_file())
+                    {
+                        changed = true;
+                        set_player_character(last_character());
+                        refresh_player_sprite();
+
+                        if(! music)
+                        {
+                            stop_music();
+                            play_music(bn::music_items::map_song);      // (a fresh save has the music on)
+                        }
+                    }
+
+                    saved = false;
+                }
+
+                show_cards();
+            }
+        }
+
+        fade_out();
+        panel_clear();
+        return picked;
+    }
+
+    bool opening_scenes(bool saved)
+    {
+        bool changed = false;
+
+        while(true)
+        {
+            if(! saved)
+            {
+                SB_SCENE_BEGIN("title");
+                title_scene();
+                SB_SCENE_END();
+                update();
+#ifdef SB_DEV
+                if(dev::scenario_pending())
+                {
+                    return changed;     // a scenario picked in the title's dev menu: the map takes it
+                }
+#endif
+            }
+
+            SB_SCENE_BEGIN("files");
+            bool picked = save_file_scene(saved, changed);
+            SB_SCENE_END();
+            update();
+            saved = false;
+
+            if(picked)
+            {
+                break;
+            }
+        }
+
+        SB_SCENE_BEGIN("charselect");
+        character_select_scene(false);
+        SB_SCENE_END();
+        update();
+        return changed;
     }
 
     void character_select_scene(bool from_map)
