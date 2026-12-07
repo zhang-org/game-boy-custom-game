@@ -6,7 +6,7 @@ They're drawn from the same table as the 16x32 sprites (CHARACTERS in make_chara
 hair colour and style, coat, pants, scarf, hats, glasses), so a change to someone's look there
 carries over to their mini when you re-run this script.
 
-Each mini sheet is 16 px wide and 18 frames of 16x16 stacked vertically (16x288), 16 colours.
+Each mini sheet is 16 px wide and 26 frames of 16x16 stacked vertically (16x416), 16 colours.
 Frame order (keep it if you redraw a sheet by hand; the C++ names are in include/sb_characters_mini.h):
    0 down stand    1 down walk A    2 down walk B
    3 up stand      4 up walk A      5 up walk B
@@ -16,6 +16,9 @@ Frame order (keep it if you redraw a sheet by hand; the C++ names are in include
   15 hit (a snowball splat on the face, eyes squeezed shut)
   16 down (lying on the snow, knocked out; feet at the right)
   17 cheer (arms up: the winner)
+  18-21 a roll to the right: curled up, a quarter turn further each frame (flip for left)
+  22 curled up, from the front   23 from behind   24 from behind, upside down   25 the seat and boots, going over
+     (a roll down the screen is 22 24 25 22, up it 23 25 24 23)
 
 Every mini uses the SAME palette layout, so a game can recolour parts at run time:
    0 transparent  1 outline   2 white      3 blush
@@ -61,7 +64,8 @@ INDEX = {role: i + 1 for i, role in enumerate(ROLES)}
 
 FRAMES = ["down", "down_a", "down_b", "up", "up_a", "up_b", "side", "side_a", "side_b",
           "down_windup", "up_windup", "side_windup", "down_throw", "up_throw", "side_throw",
-          "hit", "knocked", "cheer"]
+          "hit", "knocked", "cheer",
+          "roll_0", "roll_1", "roll_2", "roll_3", "tuck_down", "tuck_up", "tuck_over", "tuck_seat"]
 
 
 def colours(entry):
@@ -938,6 +942,8 @@ SNOWBALL = "w"
 def frame(entry, kind):
     m = Mini()
     extras = entry[7]
+    if kind.startswith(("roll_", "tuck_")):
+        return roll_frame(entry, kind)
     if kind in ("down", "down_a", "down_b"):
         step = {"down": 0, "down_a": -1, "down_b": 1}[kind]
         bob = 0 if step == 0 else -1
@@ -1026,6 +1032,45 @@ def frame_raw(entry, kind, eyes="open"):
         # Eyes shut: one dark pixel each, lower down (reads as a closed line once lying).
         for x in (6, 9):
             m.set(x, 6, "s" if m.get(x, 6) == "o" else m.get(x, 6))
+    return m
+
+
+def centred(m):
+    """The same picture with its bounding box in the middle of the frame, so turning it round doesn't make it hop."""
+    xs = [x for x in range(16) for y in range(16) if m.get(x, y) != "."]
+    ys = [y for y in range(16) for x in range(16) if m.get(x, y) != "."]
+    dx = (15 - min(xs) - max(xs)) // 2
+    dy = (15 - min(ys) - max(ys)) // 2
+    out = Mini()
+    for y in range(16):
+        for x in range(16):
+            if m.get(x, y) != ".":
+                out.set(x + dx, y + dy, m.get(x, y))
+    return out
+
+
+def roll_frame(entry, kind):
+    """Snow Fort's roll (decision 0110): curled up into a ball, hugging the knees."""
+    m = Mini()
+    if kind == "tuck_seat":          # going over: boots on top, then the seat and the back
+        m.paint([".....bb..bb.....", "....bbb..bbb....", "....pppppppp....", "...pppppppppp...", "...cccccccccc...",
+                 "...CccccccccC...", "...CccccccccC...", "....CccccccC....", ".....aaaaaa....."], y0=3)
+    elif kind == "tuck_down":
+        m.paint(["...cc......cc...", "...CcppppppcC...", "....spppppps....", "....bbb..bbb...."], y0=10)
+        draw_head(m, entry, "down", 1)
+    elif kind in ("tuck_up", "tuck_over"):
+        draw_head(m, entry, "up", 1)         # the curled back goes over long hair, or the ball is all hair
+        m.paint(["....aaaaaaaa....", "...CccccccccC...", "...CccccccccC...", "....CCccccCC...."], y0=10)
+    else:
+        m.paint(["..Ccaaaaa.......", "..CccccccCCpp...", "..CCcccccCspp...", "...CCccppppbb...", ".....CCpppbbb..."], y0=9)
+        draw_head(m, entry, "side", 1, eyes="closed")
+    m.outline()
+    m = centred(m)
+    if kind == "tuck_over":
+        m.px.reverse()
+    elif kind.startswith("roll_"):
+        for _ in range(int(kind[-1])):       # a quarter turn clockwise
+            m.px = [list(row) for row in zip(*m.px[::-1])]
     return m
 
 

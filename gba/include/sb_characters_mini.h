@@ -31,6 +31,11 @@ namespace sb
         MINI_HIT,           // a snowball splat on the face, eyes squeezed shut, arms flung out
         MINI_KNOCKED_DOWN,  // lying on the snow (head left, feet right), dizzy stars
         MINI_CHEER,         // arms up, happy: the winner
+        MINI_ROLL,          // a roll to the right: 4 frames, curled up, a quarter turn further each (flip for left)
+        MINI_TUCK_DOWN = MINI_ROLL + 4,     // curled up, from the front
+        MINI_TUCK_UP,       // ... from behind
+        MINI_TUCK_OVER,     // ... from behind, upside down
+        MINI_TUCK_SEAT,     // ... the seat and boots, going over
         MINI_FRAME_COUNT
     };
 

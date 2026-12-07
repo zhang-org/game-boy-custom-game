@@ -5,21 +5,24 @@
 //     Walls break after 2 hits (any snowball that touches one on screen, quick or charged, near or far: see
 //     hit_wall() and decision 0024); you hide by moving behind them.
 //   * Everyone walks pixel by pixel in 4 directions. Snowballs fly the way you face.
-//   * A: a quick, short throw (it goes after the short wind-up, held or not). B: hold to charge a long, fast one,
-//     let go to throw (decision 0024, stage 3; before that A did both and B nothing). While winding up you walk
-//     slowly, and you still turn the way you walk: charge, step round a corner, turn, let go. A cooldown follows
+//   * A is both throws (decision 0110; 0024 had them on A and B). Tap: a quick, short throw that never slows you
+//     down. Hold: charge a long, fast one, let go to throw. Once the press is longer than a tap you walk slowly, and
+//     you still turn the way you walk: charge, step round a corner, turn, let go. A cooldown follows
 //     every throw. The wind-up (arm back, snowball in the hand) is the only warning: there's no "!".
+//   * B: a roll the way you walk (standing still: the way you face). A quick burst, then a cooldown. Walls and people
+//     stop it, a snowball still hits you, and it drops a charge (start_roll(), roll_on()). Only you roll.
 //   * After a hit you sit in the snow for a moment, then blink: you can't be hit while blinking, and you can't
 //     throw either (a press then, still held, starts the wind-up once the blink is over).
 //   * You're marked with a ring under your feet and an arrow over your head (team A's 16x16 minis).
-//   * CPUs play by the same rules as you: they press the same (virtual) buttons through the same code, so they
-//     never throw faster than you can, and they only know where someone is if they can see them (no wall in
-//     between) or saw them a moment ago. They walk round walls and round each other (a path on an 8 px grid,
-//     pulled into a few straight legs: they walk like you, never zigzag), line up, lead a steady walker's shots
-//     (and aim at where a zigzagger hangs about), sidestep throws they see coming, hide behind walls and come at
-//     you from the side. Only a few go after you at once (max_on_you). In Battle Royale, if you stop throwing
-//     for a while they go and look where they last saw you, so hiding all round doesn't win. LEVELS has the
-//     numbers per level.
+//   * CPUs play by the same rules as you: they press the same (virtual) buttons through the same code, but they
+//     never roll and their quick throw is slower than yours (a longer wind-up, slowed down by it, and a slower
+//     snowball: CPU_WINDUP, CPU_QUICK_SPEED), so you can see it coming and dodge. They only know where someone is if
+//     they can see them (no wall in between) or saw them a moment ago. They walk round walls and round each other (a
+//     path on an 8 px grid, pulled into a few straight legs: they walk like you, never zigzag), line up, lead a
+//     steady walker's shots (and aim at where a zigzagger hangs about), sidestep throws they see coming, hide behind
+//     walls and come at you from the side. Only a few go after you at once (max_on_you). In Battle Royale, if you
+//     stop throwing for a while they go and look where they last saw you, so hiding all round doesn't win. LEVELS
+//     has the numbers per level.
 //
 // Modes (sb::mode_menu):
 //   * Battle Royale (ornaments): you + 5 of the family, 3 lives each, last one standing wins. A win on Easy /
@@ -39,15 +42,18 @@
 // how often the CPUs turned. -DSBT_SNOW_BOT_MODE=<0 Battle Royale, 1 Endless> and
 // -DSBT_SNOW_BOT_STYLE=<0 decent player, 1 camper (stands still, never throws), 2 button masher, 3 strong player> pick
 // the mode and the bot (on a new save, press A through the how-to pages first). -DSBT_SNOW_HITLOG logs every
-// hit on you (who, how far, what you were doing). -DSBT_SNOW_TRACK logs every CPU every frame ("TRK frame index
-// x*4 y*4 facing walking charge stun source plan out"; source: see _src) for measuring jitter and overlaps.
+// hit on you (who, how far, what you were doing). -DSBT_SNOW_TRACK logs every CPU (and you: "YOU") every frame
+// ("TRK frame index x*4 y*4 facing walking charge stun source plan out"; source: see _src) for measuring jitter and overlaps.
 // Dev checks: "CHECK WARN snowball jitter ..." when a CPU turns 5 times within 1 second, stops included (Adam
 // saw them flip left / up / left / up; they must walk like you), "CHECK WARN snowball long round ..." every 10 s
 // once a round passes 2 minutes (with what everyone left is doing), "CHECK FAIL snowball arena ..." for a
 // blocked start or a part of an arena nobody can reach.
+// Roll test (dev ROM): ./build.sh dev -u "-DSBT_CORE_GAME=6 -DSBT_SNOW_ROLL_AUDIT", harness --shot-on-log "waitlog
+// snowball roll audit done 90000": rolls from all over every arena (roll_audit(): CHECK FAIL if one ever goes into or
+// through a wall or a person), then acts out your moves one by one with a "MOVE" line a frame and SHOT snow_<move>_<nn>.
 // Wall test (dev ROM): ./build.sh dev -u "-DSBT_CORE_GAME=6 -DSBT_SNOW_WALL_AUDIT", harness "waitlog snowball wall
-// audit done 20000": throws ~39 000 snowballs at a wall block before the game starts (wall_audit()) and logs a
-// "WALLAUDIT" line per throw type x direction x distance; "CHECK FAIL snowball wall_audit" if one touched the
+// audit done 40000": throws ~58 000 snowballs (your quick throw, the CPUs' and a fully charged one) at a wall block
+// before the game starts (wall_audit()) and logs a "WALLAUDIT" line per throw type x direction x distance; "CHECK FAIL snowball wall_audit" if one touched the
 // block on screen and left it whole.
 #include "bn_bg_palettes.h"
 #include "bn_color.h"
@@ -94,18 +100,32 @@ namespace
     constexpr int LIVES = 3;
     constexpr int MAX_FIGHTERS = 6;             // Battle Royale: you + 5. Team: 3 + 3. Endless: you + up to 5.
     constexpr bn::fixed WALK_SPEED = 1.25;      // px per frame
-    constexpr bn::fixed CHARGE_WALK_SPEED = 0.6;    // while winding up (you still turn the way you walk)
+    constexpr bn::fixed CHARGE_WALK_SPEED = 0.6;    // while charging (you still turn the way you walk)
 
-    // Throwing. Every throw shows at least WINDUP_MIN frames of wind-up, even a tap: that's the tell.
-    constexpr int WINDUP_MIN = 10;              // frames from pressing A or B to the snowball leaving the hand
-    constexpr int TAP_MAX = 12;                 // B held up to this long = the short throw (A's quick throw)
-    constexpr int CHARGE_FULL = 42;             // B held this long = the longest, fastest throw
+    // Throwing: tap A for the quick throw, hold it to charge (decision 0110). A CPU's quick throw is slower than
+    // yours, so you can see it and dodge; charged throws are the same for everyone.
+    constexpr int QUICK_WINDUP = 4;             // your tap: at least this many frames from pressing A to the throw
+    constexpr int TAP_MAX = 12;                 // A held up to this long = the quick throw (and you don't slow down)
+    constexpr bn::fixed QUICK_SPEED = 2.7;      // px per frame
+    constexpr int CPU_WINDUP = 16;              // a CPU's quick throw: the tell (it walks slowly all through it)
+    constexpr int CPU_TAP_MAX = 19;             // a CPU's wind-up up to this long = its quick throw
+    constexpr bn::fixed CPU_QUICK_SPEED = 1.9;
+    constexpr int CHARGE_FULL = 42;             // A held this long = the longest, fastest throw
     constexpr int COOLDOWN = 26;                // frames after a throw before the next wind-up can start
-    constexpr bn::fixed SHORT_SPEED = 2.2;      // px per frame
+    constexpr bn::fixed SHORT_SPEED = 2.2;      // a charged throw: from this (hardly charged) to LONG_SPEED
     constexpr bn::fixed LONG_SPEED = 3.4;
     constexpr int SHORT_RANGE = 64;             // px a snowball flies before it lands
     constexpr int LONG_RANGE = 180;
     constexpr int THROW_POSE = 8;               // frames of the follow-through pose
+
+    // Your roll (B, decision 0110): px per frame, fast first. It goes 1 px at a time, so it can't skip over anything.
+    constexpr int ROLL_STEPS[] = { 4, 4, 4, 4, 4, 3, 3, 3, 3, 3, 3, 2, 2, 2 };     // 44 px in 14 frames
+    constexpr int ROLL_FRAMES = int(sizeof(ROLL_STEPS) / sizeof(int));
+    constexpr int ROLL_PX = [] { int px = 0; for(int s : ROLL_STEPS) { px += s; } return px; }();
+    static_assert(ROLL_PX == 44);
+    constexpr int ROLL_COOLDOWN = 45;           // frames after a roll before the next one
+    constexpr int ROLL_BUFFER = 8;              // B pressed this many frames too early still rolls
+    constexpr int APART_X = 10, APART_Y = 8;    // two people whose feet are nearer than this (both ways) overlap
 
     // Getting hit.
     constexpr int HIT_INVULN = 120;             // frames of blinking (can't be hit again)
@@ -128,8 +148,8 @@ namespace
     constexpr int OVER_FRAMES = 100;            // the last moment plays out before the result box (Start skips it)
 
     // How the CPUs play, per level. No cheating: they only see who isn't behind a wall (and remember where they
-    // last saw someone for `memory` frames), and they throw with the same buttons as you (same wind-up, charge
-    // and cooldown: they use B, whose short hold is the same throw as A's quick one).
+    // last saw someone for `memory` frames), and they throw with the same button as you (same charge and cooldown;
+    // their quick throw is slower than yours: CPU_WINDUP, CPU_QUICK_SPEED).
     struct cpu_def
     {
         const char* name;
@@ -359,8 +379,8 @@ namespace
     struct pad
     {
         int dx = 0, dy = 0;     // -1, 0, 1: only one of them is set (4-way movement)
-        bool a = false;         // A held: the quick throw (it goes by itself after the wind-up)
-        bool b = false;         // B held: charging (let go to throw: the longer, the farther and faster)
+        bool a = false;         // A held: winding up (let go to throw: the longer, the farther and faster)
+        bool b = false;         // B held: pressing it rolls (only you: a CPU's brain never sets it)
     };
 
     enum class plan
@@ -424,12 +444,13 @@ namespace
         int facing = F_UP;
         int lives = LIVES;
         int invuln = 0, stun = 0, cooldown = 0, pose = 0, flash = 0;
-        int charge = -1;        // frames into this wind-up (A or B), -1 = not winding up
+        int charge = -1;        // frames into this wind-up, -1 = not winding up
         bool a_was = false;     // A was held last frame
         bool a_fresh = false;   // A was pressed and is still held, not used for a throw yet
-        bool b_was = false;     // the same for B
-        bool b_fresh = false;
-        bool quick = false;     // this wind-up is a quick throw (A): it goes by itself after WINDUP_MIN frames
+        bool b_was = false;     // B was held last frame
+        int roll = 0;           // (you) frames left of this roll; it goes the way you face
+        int roll_wait = 0;      // frames before you can roll again
+        int roll_press = 0;     // frames a press of B still counts for
         bool horizontal_last = false;   // (you) the last direction pressed was Left/Right
         bool out = false;
         bool out_now = false;   // went out this frame (places are given at the end of the frame)
@@ -498,18 +519,20 @@ namespace
         return SHORT_RANGE + (LONG_RANGE - SHORT_RANGE) * power / 256;
     }
 
-    // The wind-up a CPU needs to reach `distance` px (plus a little).
-    int hold_for(int distance)
+    // The wind-up a CPU needs to reach `distance` px (plus a little). (cpu false: the autopilot's bot, which taps A
+    // like a person does.)
+    int hold_for(int distance, bool cpu)
     {
         int needed = distance + 14;
 
         if(needed <= SHORT_RANGE)
         {
-            return WINDUP_MIN;
+            return cpu ? CPU_WINDUP : QUICK_WINDUP + 2;
         }
 
         int power = bn::min(256, (needed - SHORT_RANGE) * 256 / (LONG_RANGE - SHORT_RANGE) + 1);
-        return TAP_MAX + (CHARGE_FULL - TAP_MAX) * power / 256 + 1;
+        int hold = TAP_MAX + (CHARGE_FULL - TAP_MAX) * power / 256 + 1;
+        return cpu ? bn::max(hold, CPU_TAP_MAX + 1) : hold;
     }
 
     // Does a snowball drawn with its centre at screen (bx, by) share a pixel with a wall block whose base is at
@@ -564,6 +587,14 @@ namespace
     }
 
     constexpr int MINI_STAND[3] = { sb::MINI_DOWN, sb::MINI_UP, sb::MINI_SIDE };
+
+    // Frame `stage` (0..3) of a roll that way: one whole turn.
+    int roll_look(int facing, int stage)
+    {
+        constexpr int DOWN[4] = { sb::MINI_TUCK_DOWN, sb::MINI_TUCK_OVER, sb::MINI_TUCK_SEAT, sb::MINI_TUCK_DOWN };
+        constexpr int UP[4] = { sb::MINI_TUCK_UP, sb::MINI_TUCK_SEAT, sb::MINI_TUCK_OVER, sb::MINI_TUCK_UP };
+        return facing == F_DOWN ? DOWN[stage] : facing == F_UP ? UP[stage] : sb::MINI_ROLL + stage;
+    }
 
     class snowball_game
     {
@@ -711,6 +742,11 @@ namespace
                                f.facing, " ", p.dx != 0 || p.dy != 0, " ", f.charge, " ", f.stun, " ", _src, " ",
                                int(f.b.state), " ", f.out);
                     }
+                    else if(i == 0 && _phase == phase::PLAY)
+                    {
+                        BN_LOG("YOU ", _frame, " ", (f.x * 4).round_integer(), " ", (f.y * 4).round_integer(), " ",
+                               f.facing, " charge ", f.charge, " roll ", f.roll, " wait ", f.roll_wait, " stun ", f.stun);
+                    }
 #endif
                 }
 
@@ -751,7 +787,7 @@ namespace
             you.a_was = true;
             you.a_fresh = false;
             you.b_was = true;
-            you.b_fresh = false;
+            you.roll_press = 0;     // (a roll goes on where it was)
             you.charge = -1;
         }
 
@@ -867,7 +903,7 @@ namespace
         const char* arena_name() const { return ARENAS[_arena_index].name; }
 
 #ifdef SBT_SNOW_WALL_AUDIT
-        // Dev test (-DSBT_SNOW_WALL_AUDIT, see the top of the file): throws a tap and a charged snowball at one wall
+        // Dev test (-DSBT_SNOW_WALL_AUDIT, see the top of the file): throws every kind of snowball at one wall
         // block from every distance and from every row / column beside it, in all 4 directions, using the game's
         // own release() and update_balls(), and checks that every snowball that visually touches the wall (its
         // drawn sprite shares a pixel with the drawn block, on any frame or where it lands) damages it. Logs one
@@ -877,6 +913,7 @@ namespace
         void wall_audit()
         {
             static constexpr const char* DIR_NAMES[4] = { "down", "up", "left", "right" };
+            static constexpr const char* TYPE_NAMES[3] = { "tap ", "cpu_tap ", "charged " };
             constexpr int TILES = 26;
             int total_touched = 0, total_missed = 0, total_throws = 0, logged_misses = 0;
 
@@ -894,9 +931,9 @@ namespace
             f.cpu = true;           // no sound per throw
             wall& w = _walls[0];
 
-            for(int type = 0; type < 2; ++type)
+            for(int type = 0; type < 3; ++type)
             {
-                int charge = type == 0 ? WINDUP_MIN : CHARGE_FULL;
+                int charge = type == 2 ? CHARGE_FULL : CPU_WINDUP;
                 int range = throw_range(throw_power(charge));
 
                 for(int dir = 0; dir < 4; ++dir)
@@ -928,7 +965,6 @@ namespace
                             f.y = fy;
                             f.facing = dir;
                             f.charge = charge;
-                            f.quick = type == 0;
                             w.hp = WALL_HP;
                             release(0);
                             ball* thrown = nullptr;
@@ -947,6 +983,7 @@ namespace
                             }
 
                             ball& b = *thrown;
+                            b.speed = type == 0 ? QUICK_SPEED : b.speed;    // (f counts as a CPU here)
                             // touch: drawn on the block while level with it (shadow within WALL_LEVEL of its
                             // middle row: nobody can stand there in line with it) or where it comes down.
                             // pass: drawn over the block while its shadow is where a person could stand in front
@@ -1006,7 +1043,7 @@ namespace
                                 if(logged_misses < 40)
                                 {
                                     ++logged_misses;
-                                    BN_LOG("WALLMISS ", type == 0 ? "tap " : "charged ", DIR_NAMES[dir], " d ", d,
+                                    BN_LOG("WALLMISS ", TYPE_NAMES[type], DIR_NAMES[dir], " d ", d,
                                            " off ", off, " touched at dx ", touch_dx, " dy ", touch_dy, " height ",
                                            touch_h);
                                 }
@@ -1018,7 +1055,7 @@ namespace
                     {
                         if(throws[t])
                         {
-                            BN_LOG("WALLAUDIT ", type == 0 ? "tap " : "charged ", DIR_NAMES[dir], " tile ", t,
+                            BN_LOG("WALLAUDIT ", TYPE_NAMES[type], DIR_NAMES[dir], " tile ", t,
                                    t == TILES - 1 ? "+" : "", " throws ", throws[t], " touched ", touched[t],
                                    " damaged ", damaged[t], " missed ", missed[t], " passed_front ", front[t],
                                    " passed_behind ", behind[t], " hit_untouched ", early[t]);
@@ -1035,6 +1072,233 @@ namespace
 #endif
 
         // Characters on show (for the how-to's close-up): the n-th CPU in the arena, or -1.
+#ifdef SBT_SNOW_ROLL_AUDIT
+        // Dev test (-DSBT_SNOW_ROLL_AUDIT, see the top of the file). Call reset() afterwards.
+        void roll_audit()
+        {
+            int rolls = 0, whole = 0, by_person = 0, bad = 0;
+            unsigned seen = 0;
+
+            // Every arena, from all over it, in all 4 directions, half the time with someone put in your way.
+            for(int tries = 0; tries < 300 && seen != (1u << ARENA_COUNT) - 1; ++tries)
+            {
+                reset(MODE_ROYALE, 0);
+                sb::update();
+
+                if(seen & (1u << _arena_index))
+                {
+                    continue;
+                }
+
+                seen |= 1u << _arena_index;
+                fighter& f = _fighters[0];
+                fighter& o = _fighters[1];
+                bn::fixed home_x = o.x, home_y = o.y;
+
+                for(int n = 0; n < 32 * 48 * 4; ++n)
+                {
+                    int dir = n % 4;
+                    int sx = FIELD_LEFT + FOOT_W + (n / 4 % 48) * 9 / 2, sy = FIELD_TOP + FOOT_H + (n / 192) * 4;
+
+                    if(blocked(sx, sy))
+                    {
+                        continue;
+                    }
+
+                    f.x = sx + bn::fixed(sb::rand_range(0, 3)) / 8;
+                    f.y = sy + bn::fixed(sb::rand_range(0, 3)) / 8;
+                    f.facing = dir;
+                    int along = sb::rand_range(8, 60), across = sb::rand_range(-9, 9);
+                    int ox = sx + (DIR_X[dir] != 0 ? DIR_X[dir] * along : across);
+                    int oy = sy + (DIR_Y[dir] != 0 ? DIR_Y[dir] * along : across);
+
+                    o.x = home_x;
+                    o.y = home_y;
+
+                    if(sb::rand_range(0, 1) && ! blocked(ox, oy))
+                    {
+                        o.x = ox;
+                        o.y = oy;
+                    }
+
+                    bool start_ok = ! blocked(f.x.round_integer(), f.y.round_integer());
+
+                    for(const fighter& c : _fighters)
+                    {
+                        start_ok = start_ok && (&c == &f || ! overlap(f, c));
+                    }
+
+                    if(! start_ok || ! roll_free(f, dir))
+                    {
+                        continue;
+                    }
+
+                    bn::fixed x = f.x, y = f.y;
+                    bn::fixed ahead_px = (o.x - x) * DIR_X[dir] + (o.y - y) * DIR_Y[dir];
+                    bool ahead = ahead_px > 0 && (DIR_X[dir] != 0 ? bn::abs(o.y - y) < APART_Y : bn::abs(o.x - x) < APART_X);
+                    f.roll = ROLL_FRAMES;
+                    bool ok = true;
+
+                    while(f.roll > 0)
+                    {
+                        roll_on(f);
+                        ok = ok && ! blocked(f.x.round_integer(), f.y.round_integer());
+
+                        for(const fighter& c : _fighters)
+                        {
+                            ok = ok && (&c == &f || ! overlap(f, c));
+                        }
+                    }
+
+                    int px = (bn::abs(f.x - x) + bn::abs(f.y - y)).round_integer();
+                    bool passed = ahead && px > ahead_px;
+                    bool full = px == ROLL_PX;
+                    ++rolls;
+                    whole += full;
+                    by_person += ! full && ahead && ahead_px - px < APART_X + 2;
+
+                    if(! ok || passed || px > ROLL_PX || (! full && roll_free(f, dir)))
+                    {
+                        ++bad;
+
+                        if(bad <= 10)
+                        {
+                            BN_LOG("ROLLBAD ", arena_name(), " ", sx, " ", sy, " dir ", dir, " px ", px, " passed ", passed);
+                        }
+                    }
+                }
+            }
+
+            SB_CHECK(seen == (1u << ARENA_COUNT) - 1, "snowball roll_audit arenas ", seen);
+            SB_CHECK(bad == 0, "snowball roll_audit ", bad, " of ", rolls, " rolls went wrong");
+            BN_LOG("ROLLAUDIT rolls ", rolls, " whole ", whole, " stopped by a person ", by_person, " bad ", bad);
+            act_out_moves();
+            SB_EV("snowball roll audit done");
+        }
+
+        static bool overlap(const fighter& a, const fighter& c)
+        {
+            return bn::abs(a.x - c.x) < APART_X && bn::abs(a.y - c.y) < APART_Y;
+        }
+
+        // Your moves one by one on an empty field with a wall block and someone standing there, through control().
+        void act_out_moves()
+        {
+            struct act
+            {
+                const char* name;
+                int x, y, dir;          // where you start, and the way you face
+                bool walk;              // the D-pad is held that way
+                int a_from, a_to;       // A held in these frames
+                int b_from, b_to;       // B held in these frames
+                int frames;
+                int px_x4;              // how far you must get (px x 4), -1 = not checked
+                int throws;             // snowballs you must throw
+                bool ball;              // someone's snowball meets you halfway
+            };
+
+            // The wall block is at (40, 10), the person at (-40, 10).
+            static constexpr act ACTS[] = {
+                { "tap_walk", -20, 50, F_RIGHT, true, 4, 10, -1, -1, 30, 150, 1, false },
+                { "tap_short", -20, 50, F_RIGHT, true, 4, 5, -1, -1, 30, 150, 1, false },
+                { "tap_longest", -20, 50, F_RIGHT, true, 4, 16, -1, -1, 30, 150, 1, false },
+                { "charge_walk", -20, 50, F_RIGHT, true, 4, 60, -1, -1, 70, -1, 1, false },
+                { "roll_right", -20, 50, F_RIGHT, false, -1, -1, 3, 30, 80, ROLL_PX * 4, 0, false },
+                { "roll_left", 20, 50, F_LEFT, false, -1, -1, 3, 6, 24, ROLL_PX * 4, 0, false },
+                { "roll_down", 0, -10, F_DOWN, false, -1, -1, 3, 6, 24, ROLL_PX * 4, 0, false },
+                { "roll_up", 0, 50, F_UP, false, -1, -1, 3, 6, 24, ROLL_PX * 4, 0, false },
+                { "roll_wall", 0, 10, F_RIGHT, false, -1, -1, 3, 6, 24, 27 * 4, 0, false },
+                { "roll_at_wall", 27, 10, F_RIGHT, false, -1, -1, 3, 6, 24, 0, 0, false },
+                { "roll_person", 0, 10, F_LEFT, false, -1, -1, 3, 6, 24, 30 * 4, 0, false },
+                { "roll_edge", 90, 50, F_RIGHT, false, -1, -1, 3, 6, 24, 17 * 4, 0, false },
+                { "roll_drops_charge", -20, 50, F_RIGHT, false, 3, 40, 34, 37, 70, ROLL_PX * 4, 0, false },
+                { "roll_then_a", -20, 50, F_RIGHT, false, 10, 30, 3, 6, 50, ROLL_PX * 4, 1, false },
+                { "roll_hit", -20, 50, F_RIGHT, false, -1, -1, 3, 6, 40, -1, 0, true },
+                { "a_through_hit", -20, 50, F_RIGHT, false, 3, 200, -1, -1, 210, -1, 0, true },
+                { "a_after_hit", -20, 50, F_RIGHT, false, 60, 200, -1, -1, 210, -1, 1, true },
+            };
+
+            reset(MODE_ROYALE, 0);
+
+            for(int i = 1; i < _walls.size(); ++i)
+            {
+                _walls[i].hp = 0;
+                _walls[i].sprite.set_visible(false);
+            }
+
+            wall& w = _walls[0];
+            w.x = 40;
+            w.y = 10;
+            w.hp = WALL_HP;
+            w.sprite.set_position(w.x, w.y - 2);
+            w.sprite.set_visible(true);
+
+            for(int i = 2; i < _fighters.size(); ++i)
+            {
+                _fighters[i].active = false;
+                _fighters[i].body->set_visible(false);
+            }
+
+            for(const act& a : ACTS)
+            {
+                fighter& f = _fighters[0];
+                fighter& o = _fighters[1];
+                enter(0, f.who, { a.x, a.y }, 0);
+                f.facing = a.dir;
+                o.x = -40;
+                o.y = 10;
+
+                for(int t = 0; t < a.frames; ++t)
+                {
+                    ++_frame;
+                    pad p;
+                    p.dx = a.walk ? DIR_X[a.dir] : 0;
+                    p.dy = a.walk ? DIR_Y[a.dir] : 0;
+                    p.a = t >= a.a_from && t < a.a_to;
+                    p.b = t >= a.b_from && t < a.b_to;
+
+                    if(a.ball && t == 0)
+                    {
+                        // Their quick throw, from the right.
+                        o.x = 42;
+                        o.y = 50;
+                        o.facing = F_LEFT;
+                        o.charge = CPU_WINDUP;
+                        release(1);
+                        o.x = -40;
+                        o.y = 10;
+                    }
+
+                    control(0, p);
+                    update_balls();
+                    update_splats();
+                    render();
+                    sb::update();
+                    BN_LOG("MOVE ", a.name, " ", t, " x4 ", (f.x * 4).round_integer(), " ", (f.y * 4).round_integer(),
+                           " charge ", f.charge, " roll ", f.roll, " wait ", f.roll_wait, " stun ", f.stun, " blink ",
+                           f.invuln, " lives ", f.lives, " throws ", f.throws);
+
+                    if(t < 80 && t % 3 == 0)
+                    {
+                        BN_LOG("SHOT snow_", a.name, "_", t / 10, t % 10);
+                        sb::update();
+                    }
+                }
+
+                int px_x4 = ((bn::abs(f.x - a.x) + bn::abs(f.y - a.y)) * 4).round_integer();
+                SB_CHECK(a.px_x4 < 0 || px_x4 == a.px_x4, "snowball move ", a.name, " went x4 ", px_x4);
+                SB_CHECK(f.throws == a.throws, "snowball move ", a.name, " throws ", f.throws);
+                SB_CHECK(f.lives == LIVES - (a.ball ? 1 : 0), "snowball move ", a.name, " lives ", f.lives);
+
+                for(int t = 0; t < 70; ++t)
+                {
+                    update_balls();     // (the last snowball comes down)
+                    update_splats();
+                }
+            }
+        }
+#endif
+
         int cpu_character(int n) const
         {
             for(const fighter& f : _fighters)
@@ -1472,7 +1736,6 @@ namespace
         // for you; two CPUs both give a little). Never into a wall.
         void separate_people()
         {
-            constexpr int APART_X = 10, APART_Y = 8;
             constexpr bn::fixed PUSH = 0.5;
 
             for(int i = 0; i < _fighters.size(); ++i)
@@ -1609,6 +1872,89 @@ namespace
             }
         }
 
+        // ---------------------------------------------------------------- your roll
+        // Can `f` roll 1 px on that way? Not into the edge, a wall, or someone ahead of them.
+        bool roll_free(const fighter& f, int dir) const
+        {
+            bn::fixed nx = f.x + DIR_X[dir], ny = f.y + DIR_Y[dir];
+
+            if(blocked(nx.round_integer(), ny.round_integer()))
+            {
+                return false;
+            }
+
+            for(const fighter& o : _fighters)
+            {
+                if(&o != &f && o.active && ! o.out && bn::abs(o.x - nx) < APART_X && bn::abs(o.y - ny) < APART_Y &&
+                   (o.x - f.x) * DIR_X[dir] + (o.y - f.y) * DIR_Y[dir] > 0)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        // B was just pressed: starts a roll the way you walk (else the way you face) and drops a charge. Up against
+        // something that way, nothing happens (no cooldown lost, the charge goes on).
+        bool start_roll(int index, const pad& p)
+        {
+            fighter& f = _fighters[index];
+
+            if(f.cpu || f.roll_press == 0 || f.roll_wait > 0)
+            {
+                return false;
+            }
+
+            int dir = p.dx < 0 ? F_LEFT : p.dx > 0 ? F_RIGHT : p.dy < 0 ? F_UP : p.dy > 0 ? F_DOWN : f.facing;
+
+            if(! roll_free(f, dir))
+            {
+                return false;
+            }
+
+            SB_EV("snowball roll ", dir, " from ", f.x.round_integer(), " ", f.y.round_integer(), " charge ", f.charge);
+            f.facing = dir;
+            f.roll = ROLL_FRAMES;
+            f.roll_press = 0;
+            f.charge = -1;
+            f.pose = 0;
+            sb::sfx(bn::sound_items::sfx_snow_roll, 0.6);
+            return true;
+        }
+
+        // One frame of a roll, 1 px at a time; the first thing in the way ends it.
+        void roll_on(fighter& f)
+        {
+            int t = ROLL_FRAMES - f.roll;
+            bool stopped = false;
+
+            if(t == 0 || t == ROLL_FRAMES / 2)
+            {
+                show_splat(f.x.round_integer(), f.y.round_integer() - 2, false);      // a puff of snow behind
+            }
+
+            for(int k = 0; k < ROLL_STEPS[t] && ! stopped; ++k)
+            {
+                if(roll_free(f, f.facing))
+                {
+                    f.x += DIR_X[f.facing];
+                    f.y += DIR_Y[f.facing];
+                }
+                else
+                {
+                    stopped = true;
+                }
+            }
+
+            f.roll = stopped ? 0 : f.roll - 1;
+
+            if(f.roll == 0)
+            {
+                f.roll_wait = ROLL_COOLDOWN;
+            }
+        }
+
         // ---------------------------------------------------------------- you
         static pad keypad_pad(fighter& f)
         {
@@ -1659,6 +2005,8 @@ namespace
             if(f.invuln > 0) { --f.invuln; }
             if(f.cooldown > 0) { --f.cooldown; }
             if(f.pose > 0) { --f.pose; }
+            if(f.roll_wait > 0) { --f.roll_wait; }
+            if(f.roll_press > 0) { --f.roll_press; }
 
             if(p.a && ! f.a_was)
             {
@@ -1673,11 +2021,7 @@ namespace
 
             if(p.b && ! f.b_was)
             {
-                f.b_fresh = true;
-            }
-            else if(! p.b)
-            {
-                f.b_fresh = false;
+                f.roll_press = ROLL_BUFFER;
             }
 
             f.b_was = p.b;
@@ -1688,30 +2032,40 @@ namespace
                 f.walk = 0;
                 f.steady = 0;
             }
+            else if(f.roll > 0 || start_roll(index, p))
+            {
+                // Rolling: no throwing, walking or turning (A pressed now and still held winds up after it).
+                roll_on(f);
+                f.walk = 0;
+                f.steady = 0;
+
+                if(f.roll == 0)
+                {
+                    SB_EV("snowball roll end ", f.x.round_integer(), " ", f.y.round_integer());
+                }
+            }
             else
             {
                 // Throwing: a press starts the wind-up once the cooldown is over and you've stopped blinking (a
-                // press before that, still held, starts it then: you can't throw while you can't be hit). A is the
-                // quick throw: it goes after WINDUP_MIN frames, held or not. B charges: letting go throws, but
-                // never before WINDUP_MIN frames (a tap of B is a quick throw too).
+                // press before that, still held, starts it then: you can't throw while you can't be hit). Letting
+                // go throws, but never before QUICK_WINDUP (a CPU: CPU_WINDUP) frames.
                 if(f.charge >= 0)
                 {
                     ++f.charge;
 
-                    if(f.charge >= WINDUP_MIN && (f.quick || ! p.b))
+                    if(f.charge >= (f.cpu ? CPU_WINDUP : QUICK_WINDUP) && ! p.a)
                     {
                         release(index);
                     }
                 }
-                else if((f.a_fresh || f.b_fresh) && f.cooldown == 0 && f.invuln == 0)
+                else if(f.a_fresh && f.cooldown == 0 && f.invuln == 0)
                 {
-                    f.quick = f.a_fresh;
                     f.a_fresh = false;
-                    f.b_fresh = false;
                     f.charge = 0;
                 }
 
-                // Walking: slower while winding up. You always face the way you walk, also while winding up, so
+                // Walking: slower while charging (not during your tap; a CPU also in its quick throw). You
+                // always face the way you walk, also while winding up, so
                 // you can charge, step round a corner, turn and let go.
                 if(p.dx != 0 || p.dy != 0)
                 {
@@ -1720,7 +2074,7 @@ namespace
 #ifdef SB_DEV
                     track_turns(index, f.facing);
 #endif
-                    bn::fixed speed = f.charge >= 0 ? CHARGE_WALK_SPEED : WALK_SPEED;
+                    bn::fixed speed = f.charge > (f.cpu ? -1 : TAP_MAX) ? CHARGE_WALK_SPEED : WALK_SPEED;
                     move(f, speed * p.dx, speed * p.dy);
                     ++f.walk;
                     f.steady = was_facing == f.facing ? f.steady + 1 : 0;
@@ -1791,15 +2145,15 @@ namespace
         void release(int index)
         {
             fighter& f = _fighters[index];
-            int power = f.quick ? 0 : throw_power(f.charge);
+            bool quick = f.charge <= (f.cpu ? CPU_TAP_MAX : TAP_MAX);
+            int power = quick ? 0 : throw_power(f.charge);
 
             if(! f.cpu)
             {
-                SB_EV("snowball throw ", f.quick ? "A" : "B", " windup ", f.charge, " power ", power);
+                SB_EV("snowball throw ", quick ? "quick" : "charged", " windup ", f.charge, " power ", power);
             }
 
             f.charge = -1;
-            f.quick = false;
             f.b.aim_axis = -1;
             f.b.slide = 0;
             f.cooldown = COOLDOWN;
@@ -1816,7 +2170,8 @@ namespace
                     b.dir = f.facing;
                     b.x = f.x + DIR_X[f.facing] * 7;
                     b.y = f.y + DIR_Y[f.facing] * 4;
-                    b.speed = SHORT_SPEED + (LONG_SPEED - SHORT_SPEED) * power / 256;
+                    b.speed = ! quick ? SHORT_SPEED + (LONG_SPEED - SHORT_SPEED) * power / 256 :
+                              f.cpu ? CPU_QUICK_SPEED : QUICK_SPEED;
                     b.range = throw_range(power);
                     b.travelled = 0;
                     b.height = BALL_HEIGHT;
@@ -2779,8 +3134,11 @@ namespace
             }
             else if(skill.lead_percent > 0 && t.stun == 0 && t.steady >= 12)
             {
-                // About 2.5 px per frame, plus the rest of the wind-up.
-                int frames = a.along * 2 / 5 + (f.charge >= 0 ? bn::max(0, WINDUP_MIN - f.charge) : WINDUP_MIN);
+                // The flight (a CPU's quick throw: CPU_QUICK_SPEED, others about 2.5 px per frame), plus the rest
+                // of the wind-up.
+                bool cpu_quick = f.cpu && a.along + 14 <= SHORT_RANGE;
+                int frames = (cpu_quick ? a.along * 10 / 19 : a.along * 2 / 5) +
+                             bn::max(0, (f.cpu ? CPU_WINDUP : QUICK_WINDUP) - bn::max(0, f.charge));
                 tx += bn::clamp((t.vx * frames).round_integer() * skill.lead_percent / 100, -28, 28);
                 ty += bn::clamp((t.vy * frames).round_integer() * skill.lead_percent / 100, -28, 28);
                 dx = tx - fx;
@@ -2832,7 +3190,7 @@ namespace
 
             b.aim_axis = a.vertical ? 1 : 0;
 
-            if(t.invuln > a.along / 2 + WINDUP_MIN + 6)
+            if(t.invuln > a.along / 2 + (f.cpu ? CPU_WINDUP : QUICK_WINDUP) + 6)
             {
                 return false;       // still blinking when the snowball would get there
             }
@@ -2850,8 +3208,8 @@ namespace
                 return true;                // (stands still, facing them)
             }
 
-            p.b = true;             // CPUs throw with B (a short hold is a quick throw), so they can line up
-            b.hold = hold_for(a.along);
+            p.a = true;
+            b.hold = hold_for(a.along, f.cpu);
 
             if(a.along > 36 && sb::rand_range(0, 99) < skill.charge_percent)
             {
@@ -2963,11 +3321,11 @@ namespace
             fighter& f = _fighters[index];
             brain& b = f.b;
             pad p;
-            p.b = true;
+            p.a = true;
 
             if(b.target < 0 || ! live_enemy(index, b.target))
             {
-                p.b = f.charge < WINDUP_MIN;
+                p.a = f.charge < (f.cpu ? CPU_WINDUP : QUICK_WINDUP);
                 return p;
             }
 
@@ -2977,7 +3335,7 @@ namespace
 
             if(f.charge >= b.hold && f.facing == a.want && (on_line || f.charge > b.hold + 40))
             {
-                p.b = false;        // let go (and stand still this frame: the throw goes the way they face)
+                p.a = false;        // let go (and stand still this frame: the throw goes the way they face)
                 return p;
             }
 
@@ -3275,7 +3633,7 @@ namespace
 
             if(SBT_SNOW_BOT_STYLE == 2)
             {
-                // The masher: a random direction and A every few frames.
+                // The masher: a random direction, A and B every few frames.
                 static pad mash;
 
                 if(_frame % 8 == 0)
@@ -3291,7 +3649,56 @@ namespace
                 return mash;
             }
 
-            return cpu_pad(index);
+            fighter& f = _fighters[index];
+            brain& b = f.b;
+
+            if(f.roll > 0)
+            {
+                return pad();
+            }
+
+            // It rolls out of the way where the CPUs sidestep, and out of a charge too.
+            if(f.charge >= 0 && f.stun == 0 && f.roll_wait == 0)
+            {
+                int threat = incoming_ball(index);
+
+                if(b.dodge_wait > 0)
+                {
+                    if(--b.dodge_wait == 0)
+                    {
+                        return roll_pad(f);
+                    }
+                }
+                else if(threat >= 0 && threat != b.seen_ball)
+                {
+                    b.seen_ball = threat;
+
+                    if(sb::rand_range(0, 99) < skill_of(f).dodge_percent)
+                    {
+                        plan_sidestep(f, DIR_X[_balls[threat].dir] != 0, 1 + skill_of(f).reaction / 4);
+                    }
+                }
+            }
+
+            pad p = cpu_pad(index);
+
+            if(b.dodge > 0 && f.charge < 0 && f.stun == 0 && f.roll_wait == 0)
+            {
+                return roll_pad(f);
+            }
+
+            return p;
+        }
+
+        // The bot's dodge, as a roll.
+        static pad roll_pad(fighter& f)
+        {
+            pad p;
+            p.dx = f.b.dodge_dx;
+            p.dy = f.b.dodge_dy;
+            p.b = true;
+            f.b.dodge = 0;
+            return p;
         }
 #endif
 
@@ -3406,7 +3813,7 @@ namespace
                     const fighter& o = _fighters[owner];
                     BN_LOG("HIT you by ", owner, " t ", _play_frames, " dist ", b.travelled.integer(), " speed x10 ",
                            (b.speed * 10).integer(), " you charge ", f.charge, " walk ", f.walk, " steady ", f.steady,
-                           " plan ", int(f.b.state), " their plan ", int(o.b.state), " on you ", after_you(-1));
+                           " roll ", f.roll, " plan ", int(f.b.state), " their plan ", int(o.b.state), " on you ", after_you(-1));
                 }
 #endif
                 land(b, bx, by, true);
@@ -3438,6 +3845,13 @@ namespace
             f.charge = -1;
             f.pose = 0;
             f.cooldown = bn::max(f.cooldown, 10);
+
+            if(f.roll > 0)
+            {
+                f.roll = 0;         // hit in mid-roll: it ends there
+                f.roll_wait = ROLL_COOLDOWN;
+            }
+
             f.b.dodge = 0;
             f.b.dodge_wait = 0;
             f.b.detour = 0;
@@ -3826,6 +4240,10 @@ namespace
                 frame = sb::MINI_HIT;
                 turns = false;
             }
+            else if(f.roll > 0)
+            {
+                frame = roll_look(f.facing, (ROLL_FRAMES - f.roll) * 4 / ROLL_FRAMES);
+            }
             else if(f.charge >= 0)
             {
                 frame = sb::MINI_DOWN_WINDUP + axis;    // arm back, snowball in the hand
@@ -3853,8 +4271,8 @@ namespace
             bool visible = f.out ? (f.out_timer / 4) % 2 == 0 : f.invuln == 0 || (f.invuln / 3) % 2 == 0 || f.stun > 0;
             body.set_visible(visible);
 
-            // A long throw coming: the snowball goes up over the head as it charges.
-            if(f.charge > TAP_MAX && ! f.out)
+            // A long throw coming: the snowball goes up over the head as it charges (not in a CPU's quick throw).
+            if(f.charge > (f.cpu && f.b.hold <= CPU_TAP_MAX ? CPU_TAP_MAX : TAP_MAX) && ! f.out)
             {
                 int lift = bn::min(3, (f.charge - TAP_MAX) / 8);
                 if(! f.held)
@@ -3951,7 +4369,7 @@ namespace
             const fighter& you = _fighters[0];
             bool show = ! you.out;
             _ring.set_visible(show);
-            bool charging = you.charge >= 0 && ! you.quick;     // the bar is for B only: A just throws
+            bool charging = you.charge > TAP_MAX;       // no bar for a tap: it just throws
             _arrow.set_visible(show && ! charging);
             _charge_bar.set_visible(show && charging);
 
@@ -4060,7 +4478,10 @@ namespace
         { sb::KEY_DPAD, "", "Walk" }, { 0, "", "hide behind walls" },
     };
     constexpr sb::controls_label THROW_LABELS[] = {
-        { sb::KEY_A, "A", "Throw" }, { sb::KEY_B, "Hold B", "Charge" }, { 0, "", "let go: throw" },
+        { sb::KEY_A, "Tap A", "Quick throw" }, { sb::KEY_A, "Hold A", "Charge" }, { 0, "", "let go: throw" },
+    };
+    constexpr sb::controls_label ROLL_LABELS[] = {
+        { sb::KEY_B, "B", "Roll" }, { 0, "", "the way you walk" },
     };
     constexpr sb::controls_label DODGE_LABELS[] = {
         { sb::KEY_DPAD, "", "Dodge" }, { 0, "", "arm back? Move!" },
@@ -4070,21 +4491,24 @@ namespace
     };
     constexpr const char* WALK_TIP = "2 hits break a wall.";
     constexpr const char* THROW_TIP = "Snowballs fly the way you face.";
+    constexpr const char* ROLL_TIP = "Walls and people stop you. Snowballs still hit you!";
     constexpr const char* DODGE_TIP = "Blinking: safe, but you can't throw.";
 
     constexpr sb::controls_page ROYALE_PAGES[] = {
         { "Walk", WALK_LABELS, WALK_TIP, sb::KEY_DPAD },
-        { "Throw", THROW_LABELS, THROW_TIP, sb::KEY_A | sb::KEY_B },
+        { "Throw", THROW_LABELS, THROW_TIP, sb::KEY_A },
+        { "Roll", ROLL_LABELS, ROLL_TIP, sb::KEY_B },
         { "Dodge", DODGE_LABELS, DODGE_TIP, sb::KEY_DPAD },
         { "Royale", PAUSE_LABELS, "3 lives each. Last one standing wins!", sb::KEY_START },
     };
     constexpr sb::controls_page ENDLESS_PAGES[] = {
         { "Walk", WALK_LABELS, WALK_TIP, sb::KEY_DPAD },
-        { "Throw", THROW_LABELS, THROW_TIP, sb::KEY_A | sb::KEY_B },
+        { "Throw", THROW_LABELS, THROW_TIP, sb::KEY_A },
+        { "Roll", ROLL_LABELS, ROLL_TIP, sb::KEY_B },
         { "Dodge", DODGE_LABELS, DODGE_TIP, sb::KEY_DPAD },
         { "Endless", PAUSE_LABELS, "You have 3 lives, they have 1. More keep coming!", sb::KEY_START },
     };
-    enum controls_page_index { PAGE_WALK, PAGE_THROW, PAGE_DODGE, PAGE_MODE };
+    enum controls_page_index { PAGE_WALK, PAGE_THROW, PAGE_ROLL, PAGE_DODGE, PAGE_MODE };
 
     bn::span<const sb::controls_page> pages_for(int mode)
     {
@@ -4185,6 +4609,8 @@ namespace
                 return walk(t);
             case PAGE_THROW:
                 return throw_page(t);
+            case PAGE_ROLL:
+                return roll_page(t);
             case PAGE_DODGE:
                 return dodge(t);
             default:
@@ -4345,7 +4771,7 @@ namespace
             return state;
         }
 
-        // ---- Throw: A, a quick short throw at someone close by. Then hold B to charge, walk up beside the wall,
+        // ---- Throw: tap A, a quick short throw at someone close by. Then hold A to charge, walk up beside the wall,
         // turn the corner, let go: a long, fast snowball hits.
         sb::controls_state throw_page(int t)
         {
@@ -4358,14 +4784,14 @@ namespace
         sb::controls_state quick_throw(int t)
         {
             sb::controls_state state;
-            constexpr int PRESS = 20, RELEASE = PRESS + WINDUP_MIN;
+            constexpr int PRESS = 20, RELEASE = PRESS + 8;     // a tap: the snowball goes when A comes up
             int lx = 16, ly = 30;
             int frame = t >= PRESS && t < RELEASE ? sb::MINI_SIDE_WINDUP :
                         t >= RELEASE && t < RELEASE + THROW_POSE ? sb::MINI_SIDE_THROW : sb::MINI_SIDE;
 
-            if(t >= PRESS && t < PRESS + 6)
+            if(t >= PRESS && t < RELEASE)
             {
-                state.pressed = sb::KEY_A;      // a tap: the throw goes by itself
+                state.pressed = sb::KEY_A;
             }
 
             // Someone close on the right: a short throw is enough.
@@ -4404,7 +4830,7 @@ namespace
 
             if(t >= CHARGE_START && t < RELEASE)
             {
-                state.pressed = sb::KEY_B;
+                state.pressed = sb::KEY_A;
                 frame = sb::MINI_UP_WINDUP;
 
                 if(t < TURN)
@@ -4444,17 +4870,13 @@ namespace
 
             person(0, lx, ly, frame, left);
 
-            if(charge >= 0 && t < RELEASE)
+            if(charge > TAP_MAX && t < RELEASE)
             {
                 _arrow->set_visible(false);
                 int power = throw_power(charge);
                 _bar->set_tiles(bn::sprite_items::snowball_charge.tiles_item(), power * 4 / 256);
                 show(_bar, lx, ly - 23);
-
-                if(charge > TAP_MAX)
-                {
-                    show(_held, lx, ly - 19 - bn::min(3, (charge - TAP_MAX) / 8));
-                }
+                show(_held, lx, ly - 19 - bn::min(3, (charge - TAP_MAX) / 8));
             }
 
             if(t >= RELEASE && t < hit_t)
@@ -4465,6 +4887,60 @@ namespace
             {
                 _splat->set_tiles(bn::sprite_items::snowball_splat.tiles_item(), (t - hit_t) / 4);
                 show(_splat, 62, 2);
+            }
+
+            return state;
+        }
+
+        // ---- Roll: you walk along, someone throws down at where you're going; B, and you've rolled past.
+        sb::controls_state roll_page(int t)
+        {
+            sb::controls_state state;
+            t %= 150;
+            constexpr int WALK = 20, ROLL = 44, RELEASE = 40, STOP = ROLL + ROLL_FRAMES;
+            int lx = 6, ly = 48;
+            int frame = sb::MINI_SIDE;
+
+            if(t >= WALK && t < STOP)
+            {
+                state.pressed = sb::KEY_DPAD;
+                state.dpad = 1;
+                lx = 6 + (bn::min(t, ROLL) - WALK) / 2;
+                frame = walk_frame(sb::MINI_SIDE, t);
+            }
+
+            if(t >= ROLL)
+            {
+                lx = 6 + (ROLL - WALK) / 2;
+
+                for(int k = 0; k < ROLL_FRAMES && k <= t - ROLL; ++k)
+                {
+                    lx += ROLL_STEPS[k];
+                }
+
+                frame = t < STOP ? roll_look(F_RIGHT, (t - ROLL) * 4 / ROLL_FRAMES) : sb::MINI_SIDE;
+            }
+
+            if(t >= ROLL && t < ROLL + 8)
+            {
+                state.pressed |= sb::KEY_B;
+            }
+
+            int cpu_frame = t >= RELEASE - CPU_WINDUP && t < RELEASE ? sb::MINI_DOWN_WINDUP :
+                            t >= RELEASE && t < RELEASE + THROW_POSE ? sb::MINI_DOWN_THROW : sb::MINI_DOWN;
+            person(1, 30, 18, cpu_frame);
+
+            if(t >= ROLL && t < ROLL + 18)
+            {
+                _splat->set_tiles(bn::sprite_items::snowball_splat.tiles_item(), (t - ROLL) / 6);
+                show(_splat, 6 + (ROLL - WALK) / 2, ly - 2);      // the puff of snow behind you
+            }
+
+            person(0, lx, ly, frame);
+
+            if(t >= RELEASE && t < RELEASE + 22)
+            {
+                flying_ball(30, 22 + (t - RELEASE) * 19 / 10);
             }
 
             return state;
@@ -4516,12 +4992,12 @@ namespace
         {
             sb::controls_state state;
             t %= 150;
-            constexpr int THROW = 20, HIT = 32, PAUSE = 100;
-            int you_frame = t >= THROW - WINDUP_MIN && t < THROW ? sb::MINI_SIDE_WINDUP :
+            constexpr int THROW = 20, HIT = 32, PAUSE = 100, TAP = 8;
+            int you_frame = t >= THROW - TAP && t < THROW ? sb::MINI_SIDE_WINDUP :
                             t >= THROW && t < THROW + THROW_POSE ? sb::MINI_SIDE_THROW : sb::MINI_SIDE;
             person(0, 14, 34, you_frame);
 
-            if(t >= THROW - WINDUP_MIN && t < THROW)
+            if(t >= THROW - TAP && t < THROW)
             {
                 state.pressed = sb::KEY_A;
                 _arrow->set_visible(true);
@@ -4788,6 +5264,10 @@ void sb::snowball_run()
 #ifdef SBT_SNOW_WALL_AUDIT
         game.reset(MODE_ROYALE, 0);
         game.wall_audit();
+        game.reset(MODE_ROYALE, 0);
+#endif
+#ifdef SBT_SNOW_ROLL_AUDIT
+        game.roll_audit();
         game.reset(MODE_ROYALE, 0);
 #endif
 
