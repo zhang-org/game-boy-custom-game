@@ -1,0 +1,18 @@
+# 0110: Snow Fort: A throws and charges, B rolls, new maps, an Endless heart; High Scores show every mode
+
+Date: 2026-12-07 · Status: accepted (Adam, for v0.7.1) · Replaces the controls of [0024](0024-snowball-ab-throws-wall-hits.md) (its wall-hit rules stay) and changes [0090](0090-high-scores-top-5.md) and [0104](0104-simpler-high-scores.md)
+
+## Snow Fort
+- **A is both throws.** Tap: the quick throw. It leaves your hand sooner than before and never slows you down. Hold and let go: the charged throw, which works as it did on B (same strength curve, slow walk while charging, bar over your head). The slow walk starts only once the press is longer than a tap.
+- **B rolls** the way you're walking (standing still: the way you face). A short, quick burst to get out of the way, then a cooldown. Walls and people stop it. **A snowball still hits you while you roll.** Rolling drops a charge. No throwing during a roll, and no rolling while you sit in the snow.
+- **Bots never roll, and their quick throw is slower than yours** (a longer wind-up you can see, and a slower snowball), so you can dodge it.
+- **Every level stays about as tough as in v0.7:** the bots' aim, dodging and timing are retuned to make up for your new moves.
+- **More maps:** 3 new arenas, at least 2 of them asymmetrical. Picked at random with the old ones, in both modes.
+- **Endless heart:** hits you land while you're missing a heart count; at 15 a heart appears far from you. Losing another heart doesn't restart the count. You have 10 seconds to get it, with an obvious countdown. It gives back one heart, never above 3. Taken or gone, the count starts again at 0; hits while it's on the map don't count toward the next one. Bots can't take it. Battle Royale has no hearts to pick up.
+
+## High Scores
+- **Snow Fort's red record in the list is its Endless one** once there is an Endless score (before that, the hardest level with a win). Its page opens on Endless too.
+- **A game with several levels or modes shows them all in a row** on its page, with the one you're looking at highlighted: `Easy Medium Hard Endless` for Snow Fort, `Easy Medium Hard Ma Long` for Ping Pong. Left / Right move along the row in that order. Hidden modes stay hidden until they're unlocked.
+
+## King of the Pond lines
+Billy and Lillian's lines and "How am I doing?" name whoever really caught the King, whoever you play as.
