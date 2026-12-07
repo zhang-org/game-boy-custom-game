@@ -6935,7 +6935,7 @@ namespace
             return;     // quit during the countdown
         }
 
-        bool record = sb::submit_extra(SLED_ENDLESS_SLOT, score, sb::player_character());
+        [[maybe_unused]] bool record = sb::submit_extra(SLED_ENDLESS_SLOT, score, sb::player_character());
         SB_EV("sled endless quit score ", score, " m ", game.metres(), " bonus ", game.bonus(), record ? " record" : "");
 
         game.hide_hud();
