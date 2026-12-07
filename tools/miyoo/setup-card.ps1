@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
 Prepares an Onion OS SD card for Christmas Park: turns on RetroArch's SRAM
-autosave (autosave_interval = "10") so a dead battery doesn't lose progress,
+autosave (autosave_interval = "5") so a dead battery doesn't lose progress,
 installs the save guard (christmas_park_guard.sh) and sets Onion's low-battery
 options.
 
@@ -17,10 +17,13 @@ PowerShell 5.1.
 The card's drive or folder, e.g. E:\
 
 .PARAMETER Rom
-Optional: also copy this ROM to Roms\GBA\christmas_park.gba.
+Optional: also copy this ROM to Roms\GBA\christmas_park.gba. If it replaces
+another version, the game's save states are set aside as <name>.old, because
+they would freeze the new game.
 
 .PARAMETER ClearState
-Delete the game's automatic save state (use after a ROM update).
+Set the save states aside even if the ROM wasn't replaced now (use it if you
+copied a new ROM by hand).
 
 .PARAMETER RemoveGuard
 Take the save guard off the card again (its backups stay).
@@ -37,7 +40,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $Key = 'autosave_interval'
-$Want = '10'
+$Want = '5'
 $RomName = 'christmas_park'
 $GuardName = 'christmas_park_guard.sh'
 $GuardSrc = Join-Path $PSScriptRoot $GuardName
@@ -122,15 +125,16 @@ Say ""
 # --- 2. overrides that could undo it ---
 Say "Looking for RetroArch overrides that set $Key ..."
 $found = $false; $bad = $false
-foreach ($rel in 'Saves\CurrentProfile\config', 'Saves\GuestProfile\config', 'Roms\GBA\.game_config', 'RetroArch\.retroarch\config') {
-  $d = P $rel
-  if (-not (Test-Path -LiteralPath $d -PathType Container)) { continue }
-  foreach ($f in Get-ChildItem -LiteralPath $d -Recurse -File -Filter '*.cfg') {
-    $v = Get-Vals (Read-Raw $f.FullName) $Key
+# Only the files RetroArch reads for a GBA game: the core's, the game folder's and the game's.
+foreach ($rel in 'Saves\CurrentProfile', 'Saves\GuestProfile', 'Saves\MainProfile', 'RetroArch\.retroarch') {
+  foreach ($name in 'mGBA\mGBA', 'gpSP\gpSP', 'mGBA\GBA', 'gpSP\GBA', "mGBA\$RomName", "gpSP\$RomName") {
+    $f = P "$rel\config\$name.cfg"
+    if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { continue }
+    $v = Get-Vals (Read-Raw $f) $Key
     if ($v.Count -eq 0) { continue }
     $found = $true
-    if ($v[-1] -eq $Want) { Say "  ok   $($f.FullName)  ($Key = `"$($v[-1])`")" }
-    else { $bad = $true; Say "  DIFFERENT  $($f.FullName)  ($Key = `"$($v[-1])`")  <- this file wins over retroarch.cfg for that core or game" }
+    if ($v[-1] -eq $Want) { Say "  ok   $f  ($Key = `"$($v[-1])`")" }
+    else { $bad = $true; Say "  DIFFERENT  $f  ($Key = `"$($v[-1])`")  <- this file wins over retroarch.cfg for that core or game" }
   }
 }
 if (-not $found) { Say "  none found (good: retroarch.cfg is the only place)." }
@@ -176,7 +180,6 @@ if (Test-Path -LiteralPath (P '.tmp_update\config\.noBatteryWarning')) { Warn "O
 Say ""
 
 # --- 4. the ROM ---
-$StateDir = P 'Saves\CurrentProfile\states'
 $romChanged = $false
 if ($Rom -ne '') {
   if (-not (Test-Path -LiteralPath $Rom -PathType Leaf)) { Die "ROM file '$Rom' not found." }
@@ -197,18 +200,21 @@ if ($Rom -ne '') {
 }
 if ($ClearState -or $romChanged) {
   $sf = @()
-  foreach ($c in 'gpSP', 'mGBA') { foreach ($e in 'state.auto', 'state.auto.png') {
-    $p = Join-Path $StateDir "$c\$RomName.$e"; if (Test-Path -LiteralPath $p) { $sf += $p } } }
-  if ($sf.Count -eq 0) { Say "No automatic save state for $RomName on the card (nothing to delete)." }
-  elseif ($ClearState) { foreach ($p in $sf) { Remove-Item -LiteralPath $p -Force; Say "Deleted state: $p" } }
-  else {
-    Warn "The ROM was replaced. An automatic save state from the OLD ROM can crash the new one. Delete these (the save is NOT among them), or run again with -ClearState:"
-    foreach ($p in $sf) { Say "  $p" }
+  foreach ($rel in 'Saves\CurrentProfile\states', 'Saves\GuestProfile\states') {
+    $d = P $rel
+    if (Test-Path -LiteralPath $d -PathType Container) {
+      $sf += @(Get-ChildItem -LiteralPath $d -Recurse -File | Where-Object { $_.Name -like "$RomName.state*" -and $_.Name -notlike '*.old' } | ForEach-Object { $_.FullName })
+    }
   }
-  $other = @()
-  foreach ($c in 'gpSP', 'mGBA') { $dd = Join-Path $StateDir $c
-    if (Test-Path -LiteralPath $dd) { $other += Get-ChildItem -LiteralPath $dd -File | Where-Object { $_.Name -match ('^' + $RomName + '\.state[0-9]') } | ForEach-Object { $_.FullName } } }
-  if ($other.Count -gt 0) { Warn ("There are also numbered states (made by hand in the RetroArch menu); the same warning applies to them:`n" + ($other -join "`n")) }
+  if ($sf.Count -eq 0) { Say "No save states for $RomName on the card (nothing to set aside)." }
+  else {
+    Say "Save states of the old version freeze the new game, so they are set aside (the save itself stays):"
+    foreach ($p in $sf) {
+      try { Move-Item -LiteralPath $p -Destination "$p.old" -Force -ErrorAction Stop }
+      catch { Die "could not rename $p. Delete it by hand: it would freeze the game." }
+      Say "  $p -> .old"
+    }
+  }
   Say ""
 }
 

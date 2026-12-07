@@ -57,6 +57,10 @@ namespace sb::horse
     constexpr int DUCK_BOOST_IN = 12;
     constexpr int DUCK_BOOST_OUT = 8;
 
+    // The horse_horse frame to draw for a pose: with the harness and its jingle bells on once Ella has given them to you
+    // (decision 0113; the second half of the sheet).
+    int dressed_frame(int frame);
+
     // ---- Layout (Butano coordinates: (0, 0) is the screen centre) ----
     constexpr int PLAYER_X = -56;                   // horse sprite centre x
     constexpr int GROUND_Y = 60;                    // hoof line

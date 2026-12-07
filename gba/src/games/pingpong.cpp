@@ -2661,6 +2661,13 @@ namespace
                 ++my_points;
                 sb::sfx(bn::sound_items::sfx_point);
                 show_message(why, sb::text_color::YELLOW, POINT_PAUSE_FRAMES);
+
+#ifndef SBT_PONG_BOT
+                if(match_over() && ! malong)
+                {
+                    sb::bank_ornament(sb::GAME_PINGPONG, g_level_choice, 1);     // saved now; its banner comes with the results
+                }
+#endif
             }
             else
             {
@@ -4790,7 +4797,8 @@ namespace
                 // Update first, so the button that closed the intro / result box isn't seen as a serve.
                 sb::update();
 
-                if(bn::keypad::start_pressed() && st != state::DONE)
+                // (No pausing once the match is decided: quitting then would lose the win.)
+                if(bn::keypad::start_pressed() && st != state::DONE && ! (st == state::POINT && ! training && match_over()))
                 {
                     clear_effects();
                     set_paused_visibility(false);

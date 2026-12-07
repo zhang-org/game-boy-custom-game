@@ -30,6 +30,17 @@ namespace sb
     // that scene ends, before any other background is created (see ui_init()).
     void ui_release();
 
+    // ---- The save icon (decision 0113): a small disk blinking in the top right corner for 2 seconds. sb_save.cpp calls
+    // save_icon_show() when story progress or a high score has been saved; another save meanwhile starts the
+    // 2 seconds again. It's drawn on the UI layer (the boxes' tiles and palette), so it costs no sprite, palette or z
+    // order in any scene. It keeps off the HUD, text and box borders: it takes the first free place from the corner
+    // down or to the left, and waits while the screen is dark or a box slides in. No free place: no icon.
+    void save_icon_show();
+    void save_icon_frame();     // every frame (sb::update())
+    // For a game with a HUD picture in the corner that isn't at BG priority 0 (Ice Fishing's cooler), which the icon would
+    // cover: it goes under the top 32 pixels. The game turns it off again when it ends.
+    void save_icon_keep_low(bool low);
+
     // Something that moves beside a menu: menu() calls update() every frame while it waits.
     class menu_animation
     {
@@ -82,6 +93,11 @@ namespace sb
     // The banner plays a jingle, so when this returns > 0 the result box shouldn't play its own (game_over()
     // already skips it). Returns the new tier (1..3) or 0.
     int award_ornament(int game, int level, int value);
+
+    // Saves an ornament the moment it's won, while the round still goes on (a long climb, the cheering after the
+    // finish line): a power cut can't take it back. The award_ornament() at the end of the round then shows its banner
+    // (and returns its tier) as if it had been earned there.
+    void bank_ornament(int game, int level, int value);
 
     // The celebration for a newly earned ornament: a box slides down with "SILVER ORNAMENT!", the game,
     // the goal and "Collect it at the big tree!", with a jingle and sparkles, and waits for A.

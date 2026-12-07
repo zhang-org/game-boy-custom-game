@@ -34,13 +34,16 @@ namespace sb
     {
         // award_ornament() just showed the banner (and its jingle): the next game_over() skips its jingle.
         bool g_banner_jingle_played = false;
+        // bank_ornament(): the tier whose banner the next award_ornament() of that game shows.
+        int g_banked_game = -1, g_banked_tier = 0;
 
         constexpr int columns = 32;
         constexpr int rows = 32;
 
         enum box_tile
         {
-            T_EMPTY = 0, T_TL, T_TOP, T_TR, T_LEFT, T_FILL, T_RIGHT, T_BL, T_BOTTOM, T_BR, T_CREAM, T_HOLLY
+            T_EMPTY = 0, T_TL, T_TOP, T_TR, T_LEFT, T_FILL, T_RIGHT, T_BL, T_BOTTOM, T_BR, T_CREAM, T_HOLLY,
+            T_SAVE, T_SAVE_ON_FILL = T_SAVE + 4
         };
 
         struct panel_map
@@ -100,13 +103,21 @@ namespace sb
         bn::optional<bn::regular_bg_ptr> g_bg;
         bn::optional<bn::regular_bg_map_ptr> g_bg_map;
 
-        void set_cell(int x, int y, int tile)
-        {
-            if(x < 0 || y < 0 || x >= columns || y >= rows)
-            {
-                return;
-            }
+        // ---- The save icon (sb_ui.h): 2x2 cells of the layer, over empty cells or a box's fill.
+        constexpr int layer_home_y = 48;        // where ui_init() puts the layer (map tile 0 at the top)
+        constexpr int icon_frames = 120, icon_on_frames = 16, icon_blink_frames = 24;
+        constexpr int icon_check_frames = 8;    // how often the place is checked again
+        constexpr int icon_give_up_frames = 600;
+        constexpr int icon_places[][2] = {      // the cell of its top-left corner
+            { 28, 0 }, { 28, 2 }, { 26, 0 }, { 28, 4 }, { 26, 2 }, { 24, 0 }, { 27, 1 }, { 26, 1 }, { 25, 1 }, { 28, 7 },
+        };
+        int g_icon_timer = 0, g_icon_waited = 0;
+        bool g_icon_low = false;                // save_icon_keep_low()
+        int g_icon_x = -1, g_icon_y = 0;        // where it's drawn now (-1: it isn't)
+        int g_icon_under = T_EMPTY;             // the tile it covers (the same in all 4 cells)
 
+        void put_tile(int x, int y, int tile)
+        {
             bn::regular_bg_map_cell& cell = g_map.cells[g_map.map_item.cell_index(x, y)];
             bn::regular_bg_map_cell_info info(cell);
             info.set_tile_index(tile);
@@ -114,6 +125,120 @@ namespace sb
             info.set_horizontal_flip(false);
             info.set_vertical_flip(false);
             cell = info.cell();
+        }
+
+        int tile_at(int x, int y)
+        {
+            return bn::regular_bg_map_cell_info(g_map.cells[g_map.map_item.cell_index(x, y)]).tile_index();
+        }
+
+        void remove_icon()
+        {
+            for(int i = 0; i < 4 && g_icon_x >= 0; ++i)
+            {
+                put_tile(g_icon_x + i % 2, g_icon_y + i / 2, g_icon_under);
+            }
+
+            g_icon_x = -1;
+        }
+
+        // The sprites the last frame showed in front of or at the UI layer's priority (every text label and most HUDs), read from OAM, as a bit per place they touch.
+        unsigned covered_places()
+        {
+            constexpr unsigned char widths[3][4] = { { 8, 16, 32, 64 }, { 16, 32, 32, 64 }, { 8, 8, 16, 32 } };
+            constexpr unsigned char heights[3][4] = { { 8, 16, 32, 64 }, { 8, 8, 16, 32 }, { 16, 32, 32, 64 } };
+            const volatile unsigned short* oam = reinterpret_cast<const volatile unsigned short*>(0x07000000);
+            unsigned covered = 0;
+
+            for(int i = 0; i < 128; ++i, oam += 4)
+            {
+                unsigned attr0 = oam[0];
+
+                if((attr0 & 0x300) == 0x200 || (oam[2] & 0xC00))
+                {
+                    continue;       // hidden, or behind the layer
+                }
+
+                int top = attr0 & 0xFF;
+
+                if(top >= 160)
+                {
+                    top -= 256;
+                }
+
+                if(top >= 72)
+                {
+                    continue;
+                }
+
+                unsigned attr1 = oam[1];
+                int left = attr1 & 0x1FF;
+                left = left >= 240 ? left - 512 : left;
+                int shape = bn::min(int(attr0 >> 14), 2), size = attr1 >> 14;
+                int scale = (attr0 & 0x300) == 0x300 ? 2 : 1;
+                int right = left + widths[shape][size] * scale, bottom = top + heights[shape][size] * scale;
+                int place = 0;
+
+                for(const auto& cell : icon_places)
+                {
+                    int x = cell[0] * 8, y = cell[1] * 8;
+
+                    if(left < x + 16 && right > x && top < y + 16 && bottom > y)
+                    {
+                        covered |= 1u << place;
+                    }
+
+                    ++place;
+                }
+            }
+
+            return covered;
+        }
+
+        void place_icon()
+        {
+            remove_icon();
+            unsigned covered = covered_places();
+
+            for(const auto& cell : icon_places)
+            {
+                int x = cell[0], y = cell[1];
+                int under = tile_at(x, y);
+
+                bool free = under == T_FILL || (under == T_EMPTY && (y >= 4 || ! g_icon_low));
+
+                if(! (covered & 1) && free && tile_at(x + 1, y) == under &&
+                   tile_at(x, y + 1) == under && tile_at(x + 1, y + 1) == under)
+                {
+                    g_icon_under = under;
+                    g_icon_x = x;
+                    g_icon_y = y;
+
+                    for(int i = 0; i < 4; ++i)
+                    {
+                        put_tile(x + i % 2, y + i / 2, (under == T_FILL ? T_SAVE_ON_FILL : T_SAVE) + i);
+                    }
+
+                    return;
+                }
+
+                covered >>= 1;
+            }
+        }
+
+        void set_cell(int x, int y, int tile)
+        {
+            if(x < 0 || y < 0 || x >= columns || y >= rows)
+            {
+                return;
+            }
+
+            if(g_icon_x >= 0 && x >= g_icon_x && x < g_icon_x + 2 && y >= g_icon_y && y < g_icon_y + 2)
+            {
+                remove_icon();      // a box opens or closes there: the icon finds its place again
+            }
+
+            put_tile(x, y, tile);
         }
 
         void commit()
@@ -162,14 +287,73 @@ namespace sb
         bn::regular_bg_item item(bn::regular_bg_tiles_items::box_tiles, bn::bg_palette_items::box_palette,
                                  g_map.map_item);
         // A 256x256 background at (8, 48) puts map tile (0, 0) at the top-left corner of the screen.
-        g_bg = item.create_bg(8, 48);
+        g_bg = item.create_bg(8, layer_home_y);
         g_bg->set_priority(0);
         g_bg_map = g_bg->map();
         bn::bg_tiles::set_allow_offset(true);
     }
 
+    void save_icon_show()
+    {
+        // (The blinking goes on where it is: a whole number of blinks more.)
+        g_icon_timer = g_icon_timer % icon_blink_frames + icon_frames;
+        g_icon_waited = 0;
+    }
+
+    void save_icon_keep_low(bool low)
+    {
+        g_icon_low = low;
+    }
+
+    void save_icon_frame()
+    {
+#ifdef SBT_CORE_SAVE_ICON
+        // Test builds only: always on, its place checked every 8 frames.
+        g_icon_timer = icon_frames - frame_count() % icon_check_frames;
+        g_icon_waited = 0;
+#endif
+
+        if(g_icon_timer <= 0)
+        {
+            return;
+        }
+
+        int old_x = g_icon_x, old_y = g_icon_y;
+
+        if(! g_bg || is_faded() || g_bg->y() != layer_home_y)
+        {
+            // Dark, or a box slides in: it waits.
+            remove_icon();
+
+            if(++g_icon_waited > icon_give_up_frames)
+            {
+                g_icon_timer = 0;
+            }
+        }
+        else
+        {
+            --g_icon_timer;
+            int t = icon_blink_frames - 1 - g_icon_timer % icon_blink_frames;     // 0.. in each blink
+
+            if(t >= icon_on_frames || g_icon_timer == 0)
+            {
+                remove_icon();
+            }
+            else if(t % icon_check_frames == 0)
+            {
+                place_icon();
+            }
+        }
+
+        if(g_bg && (g_icon_x != old_x || g_icon_y != old_y))
+        {
+            commit();
+        }
+    }
+
     void ui_release()
     {
+        remove_icon();
         g_bg_map.reset();
         g_bg.reset();
     }
@@ -694,6 +878,7 @@ namespace sb
     {
         g_pause_change_level = false;
         g_change_level_chosen = false;
+        g_banked_game = -1;         // (a game starts or ends)
     }
 
     bool game_over(int game_index, int score, bool record, const bn::string_view& detail)
@@ -1304,7 +1489,7 @@ namespace sb
 
         ui_init();
         constexpr int x = 3, y = 3, w = 24, h = 13;
-        constexpr int home_y = 48;              // where ui_init() puts the layer (map tile 0 at the top)
+        constexpr int home_y = layer_home_y;
         // The layer wraps every 256 px: -120 keeps the box above the screen (all but its last 8 px) without
         // its top wrapping round into the bottom of the screen.
         constexpr int start_offset = -120;
@@ -1450,10 +1635,26 @@ namespace sb
         update();
     }
 
+    void bank_ornament(int game_index, int level, int value)
+    {
+        if(int tier = progress::report_result(game_index, level, value); tier > 0)
+        {
+            g_banked_game = game_index;
+            g_banked_tier = tier;
+        }
+    }
+
     int award_ornament(int game_index, int level, int value)
     {
         int tier = progress::report_result(game_index, level, value);
         g_banner_jingle_played = false;     // (only flappy calls game_over() right after this)
+
+        if(g_banked_game == game_index)
+        {
+            tier = bn::max(tier, g_banked_tier);
+            g_banked_game = -1;
+        }
+
         BN_LOG("ORNAMENT game ", game_index, " level ", level, " value ", value, " -> new tier ", tier,
                " (earned ", progress::earned_tier(game_index), ")");
 

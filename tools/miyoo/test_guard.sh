@@ -1,10 +1,12 @@
 #!/bin/sh
 # Tests christmas_park_guard.sh on a made-up card, in a new temporary folder. Needs no Miyoo.
 #   SH=dash dash tools/miyoo/test_guard.sh      or, in a busybox container:  sh tools/miyoo/test_guard.sh
-# SH is the shell the guard runs with. REAL_SAVE=file.sav also reads a real save.
+# SH is the shell the guard runs with. CORE=gpSP tests that core (128 KB saves) instead of mGBA (32 KB). REAL_SAVE=file.sav also reads a real save.
 HERE=$(cd "$(dirname "$0")" && pwd)
 GUARD="${GUARD:-$HERE/christmas_park_guard.sh}"
 SH="${SH:-sh}"
+CORE="${CORE:-mGBA}"
+if [ "$CORE" = mGBA ]; then SIZE=32768; OTHER=gpSP; else SIZE=131072; OTHER=mGBA; fi
 W=$(mktemp -d) || exit 1
 [ -d "$W" ] || exit 1
 REALPATH="$PATH"
@@ -48,28 +50,28 @@ mk() {
 card() {            # a fresh made-up card
     stop_loop
     rm -rf "${W:?}/sd" "${W:?}/tmp" "${W:?}/bin" "${W:?}/axp" "${W:?}/gpio"
-    mkdir -p "$W/sd/Saves/CurrentProfile/saves/gpSP" "$W/tmp" "$W/bin" "$W/axp" "$W/gpio/gpio48"
+    mkdir -p "$W/sd/Saves/CurrentProfile/saves/$CORE" "$W/tmp" "$W/bin" "$W/axp" "$W/gpio/gpio48"
     printf '#!/bin/sh\n[ -f "%s/playing" ]\n' "$W/tmp" > "$W/bin/pgrep"
     printf '#!/bin/sh\necho "$1" >> "%s/udp"\n[ ! -f "%s/noudp" ]\n' "$W/tmp" "$W/tmp" > "$W/bin/sendUDP"
     printf '#!/bin/sh\necho "{\\"battery\\":9, \\"voltage\\":1, \\"charging\\":$(cat "%s/charge" 2>/dev/null || echo 0)}"\n' "$W/tmp" > "$W/axp/axp_test"
     chmod +x "$W/bin/"* "$W/axp/axp_test"
 }
-G="$W/sd/Saves/CurrentProfile/saves/gpSP/christmas_park.srm"
-B="$W/sd/Saves/CurrentProfile/christmas_park_backup/gpSP"
+G="$W/sd/Saves/CurrentProfile/saves/$CORE/christmas_park.srm"
+B="$W/sd/Saves/CurrentProfile/christmas_park_backup/$CORE"
 run() { GUARD_SD="$W/sd" GUARD_TMP="$W/tmp" GUARD_AXP="$W/axp" GUARD_GPIO="$W/gpio" GUARD_TICK=0.1 PATH="$W/bin:$REALPATH" "$SH" "$@"; }
 look() { run "$GUARD" look "$1"; }
 # one function of the guard, without its last part (the part that runs)
 call() { sed '/^\[ -d "\$SAVES" \]/,$d' "$GUARD" > "$W/lib"; echo "tools_ok; $1" >> "$W/lib"; run "$W/lib"; }
 boot() { call 'for core in gpSP mGBA; do repair $core; done'; }
-bk() { call 'backup gpSP'; }
+bk() { call "backup $CORE"; }
 start_loop() { run "$GUARD" loop > "$W/tmp/out" 2>&1 & sleep 0.5; loop_pid=$(cat "$W/tmp/christmas_park_guard.lock/pid"); }
 stop_loop() { if [ -n "$loop_pid" ]; then kill "$loop_pid" 2> /dev/null; sleep 0.3; fi; loop_pid=""; }
 eq() { cmp -s "$1" "$2"; }
 
 echo "--- reading a save"
 card
-mk "$W/a" 131072 "900 - -";      ok "gpSP size, file 1"       '[ "$(look $W/a)" = "900 - -" ]'
-mk "$W/b" 32768 "900 7 31";      ok "mGBA size, three files"  '[ "$(look $W/b)" = "900 7 31" ]'
+mk "$W/a" $SIZE "900 - -";      ok "file 1, $SIZE bytes"          '[ "$(look $W/a)" = "900 - -" ]'
+mk "$W/b" 32768 "900 7 31";      ok "three files"             '[ "$(look $W/b)" = "900 7 31" ]'
 mk "$W/v7" 32768 "7:41 x x";     ok "v0.6.1 save with ghosts" '[ "$(look $W/v7)" = "41 ? ?" ]'
 mk "$W/v9" 32768 "9:50 - -";     ok "a longer version 9"      '[ "$(look $W/v9)" = "50 - -" ]'
 mk "$W/junk" 32768 "x x x";      ok "junk"                    '[ "$(look $W/junk)" = "? ? ?" ]'
@@ -86,7 +88,7 @@ if [ -n "$REAL_SAVE" ]; then echo "real save: $(look "$REAL_SAVE")"; fi
 echo "--- repair at boot"
 for bad in empty short junk two missing ff; do
     card; mkdir -p "$B"; cp "$W/a" "$B/new.srm"
-    case $bad in missing) : ;; ff) dd if=/dev/zero bs=1024 count=128 2> /dev/null | LC_ALL=C tr '\0' '\377' > "$G" ;; *) cp "$W/$bad" "$G" ;; esac
+    case $bad in missing) : ;; ff) dd if=/dev/zero bs=1024 count=32 2> /dev/null | LC_ALL=C tr '\0' '\377' > "$G" ;; *) cp "$W/$bad" "$G" ;; esac
     boot; ok "$bad: backup put back" 'eq "$G" "$W/a"'
     ok "$bad: nothing left over" '[ ! -f "${G%srm}tmp" ]'
 done
@@ -103,23 +105,25 @@ ok "only file 1 damaged: file 1 from backup, newer file 2 kept" '[ "$(look $G)" 
 mk "$W/want" 32768 "900 75 -"; ok "... with the right top 5s" 'eq "$G" "$W/want"'
 ok "... and the damaged one kept" '[ -f "$B/bad.srm" ]'
 card; mkdir -p "$B"; mk "$B/new.srm" 32768 "900 70 -"; mk "$G" 32768 "- 75 -"; cp "$G" "$W/c"; boot; ok "file 1 erased in the game: respected" 'eq "$G" "$W/c"'
-card; mkdir -p "${B%gpSP}mGBA"; cp "$W/b" "${B%gpSP}mGBA/new.srm"; cp "$W/a" "$G"; boot
-ok "mGBA's save repaired by itself" 'eq "$W/sd/Saves/CurrentProfile/saves/mGBA/christmas_park.srm" "$W/b"'; ok "... gpSP's left alone" 'eq "$G" "$W/a"'
+card; mkdir -p "${B%$CORE}$OTHER"; cp "$W/b" "${B%$CORE}$OTHER/new.srm"; cp "$W/a" "$G"; boot
+ok "the other core's save repaired by itself" 'eq "$W/sd/Saves/CurrentProfile/saves/$OTHER/christmas_park.srm" "$W/b"'; ok "... this core's left alone" 'eq "$G" "$W/a"'
 card; mkdir -p "$B"; cp "$W/a" "$B/new.srm"; cp "$W/empty" "$G"
 ( chmod a-w "$(dirname "$G")"; boot; chmod u+w "$(dirname "$G")" ) 2> /dev/null; ok "folder not writable: no crash" '[ -f "$G" ]'
 
 echo "--- backups"
 card; cp "$W/a" "$G"; bk; ok "first backup" 'eq "$B/new.srm" "$W/a"'
-mk "$G" 131072 "901 - -"; bk; ok "second: the first is old.srm" 'eq "$B/old.srm" "$W/a" && [ "$(look $B/new.srm)" = "901 - -" ]'
+mk "$G" $SIZE "901 - -"; bk; ok "second: the first is old.srm" 'eq "$B/old.srm" "$W/a" && [ "$(look $B/new.srm)" = "901 - -" ]'
 for bad in empty short junk two; do cp "$W/$bad" "$G"; bk; ok "$bad: not backed up" '[ "$(look $B/new.srm)" = "901 - -" ] && eq "$B/old.srm" "$W/a"'; done
 ok "nothing left over" '[ ! -f "$B/tmp.srm" ] && [ ! -f "$B/tmp2.srm" ]'
-for s in 2 3 4 5 9; do mk "$G" 131072 "$s - -"; bk; done
+for s in 2 3 4 5 9; do mk "$G" $SIZE "$s - -"; bk; done
 ok "fresh save after a wipe, 5 saves on: the real one is in keep.srm" '[ "$(look $B/keep.srm)" = "901 - -" ]'
-mk "$G" 131072 "2 - -"; bk; mk "$G" 131072 "3 - -"; bk
+mk "$G" $SIZE "2 - -"; bk; mk "$G" $SIZE "3 - -"; bk
 ok "a second wipe: keep.srm stays, the small one in keep2.srm" '[ "$(look $B/keep.srm) $(look $B/keep2.srm)" = "901 - - 9 - -" ]'
 card; mk "$G" 32768 "900 70 -"; bk; mk "$G" 32768 "901 x -"; bk; ok "a file got damaged: not backed up" '[ "$(look $B/new.srm)" = "900 70 -" ]'
 mk "$G" 32768 "901 - -"; bk; ok "a file erased in the game: backed up, the old one kept" '[ "$(look $B/new.srm)|$(look $B/keep.srm)" = "901 - -|900 70 -" ]'
 card; cp "$W/v7" "$G"; bk; ok "v0.6.1 save with ghosts: backed up" 'eq "$B/new.srm" "$W/v7"'
+
+card; mk "$G" 131072 "900 - -"; bk; mk "$G" 32768 "900 - -"; bk; ok "128 KB, then 32 KB: backed up" 'eq "$B/new.srm" "$G" && [ ! -f "$B/keep.srm" ]'
 
 echo "--- power cut at every command that writes"
 # cp, mv, sync and mkdir stop the script at the n-th use; a cut cp leaves half a file.

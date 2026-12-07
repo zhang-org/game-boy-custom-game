@@ -20,6 +20,7 @@
     #include "sb_ornament_screen.h"
 #endif
 #include "sb_progress.h"
+#include "sb_restart.h"
 #include "sb_save.h"
 #include "sb_ui.h"
 
@@ -52,6 +53,7 @@ namespace
 int main()
 {
     bn::core::init();
+    sb::restart_on_errors();        // gift ROM: an error starts the game again (decision 0113)
     sb::save_init();
     sb::set_player_character(sb::last_character());
 
@@ -103,6 +105,7 @@ int main()
 
     // The text box layer goes first, at the start of BG memory, so it never splits the space the scenes need.
     sb::ui_init();
+    sb::restart_watchdog_start();
 
 #ifdef SBT_CORE_ORNAMENT_SCREEN
     // Test builds only (make USERFLAGS=-DSBT_CORE_ORNAMENT_SCREEN): open the ornament screen at boot, again each

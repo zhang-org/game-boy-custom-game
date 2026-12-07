@@ -1,5 +1,6 @@
 // Save data in SRAM: the best score for every game (plus who set it) and settings.
-// Two copies are kept so a power-off in the middle of saving can't wipe the scores.
+// Two copies are kept so a power-off in the middle of saving can't wipe the scores. Every change is written at once;
+// story progress and high scores also show the save icon (save_icon_show() in sb_ui.h).
 #ifndef SB_SAVE_H
 #define SB_SAVE_H
 
@@ -123,7 +124,11 @@ namespace sb
         //                                               (climb_baby_joined() ...), decision 0082
         constexpr int MALONG_WINS_FIRST = 43;   // 43-45 each person's wins against Ma Long, 7 bits each, 4 people a slot. Use
         //                                               sb::progress (malong_wins_of()), decision 0104. Reset story keeps them
-        constexpr int FIRST_FREE = 46;          // 46-49 free (save version 8, decision 0066): claim the lowest in a
+        constexpr int JINGLE_BELLS = 46;        // 46    the pony's jingle bells Ella gives you after the Winter Derby Gold:
+        //                                               unlocked (bit 0, Cross-country shows), her walk-up done (bit
+        //                                               1). A bit field: use sb::progress (bells_unlocked() ...),
+        //                                               decision 0113
+        constexpr int FIRST_FREE = 47;          // 47-49 free (save version 8, decision 0066): claim the lowest in a
         //                                               decision file. An old save reads them as empty (0). More slots
         //                                               than 50 need a new save version AND a converter step in
         //                                               sb_save.cpp (decision 0066), and save_data must stay under 1024 bytes
@@ -188,7 +193,8 @@ namespace sb
     // first-time controls pages show again), FISHING_KING (King of the Pond bait, catches, trophy), PRESENTS_MORE
     // (presents 6-10), PINGPONG_MALONG (Ma Long announced / beaten / wins, the golden paddle), AIDEN_SNOWMAN,
     // SANTA_HAT (every character's Santa hat: decision 0058), SKIS (the skis and Cherry's walk-up: decision 0065),
-    // EASTON (decision 0073) and CLIMB_BABY (Gingerbread Jump's gingerbread man: decision 0082).
+    // EASTON (decision 0073), CLIMB_BABY (Gingerbread Jump's gingerbread man: decision 0082) and JINGLE_BELLS (the
+    // pony's bells and Ella's walk-up: decision 0113).
     // It keeps the best scores, every record slot, the win tallies, the play counters, music on/off, the last
     // character and the Snow Dash ghost area. Earned tiers are only ever set by report_result() (never worked out
     // from the kept records), so after a reset every ornament has to be won again by playing.
@@ -242,6 +248,14 @@ namespace sb
     // is buffered in the ROM (bn::sram copies straight into cartridge SRAM). Settings > Save & Exit calls it once more
     // anyway (then the save files' screen, decision 0089); an emulator then writes SRAM to its .sav / .srm file itself (decision 0064).
     void save_write();
+
+    // ---- Old save states (decision 0113). An emulator's save state brings back the game's memory but not SRAM, so after
+    // loading one (Onion does that by itself at every start) SRAM can hold a newer save, an erased file or another
+    // one's progress. The game remembers what it last read or wrote in every block of the save (the three files, the
+    // top 5s, the last file played). If SRAM holds anything else, nothing is written: the game starts again from SRAM
+    // (sb_restart.h). Checked before every write, and here a few times a second (sb::update()). Off while SRAM doesn't
+    // work at all, or if it made the game restart 3 times in 5 minutes: the game must stay playable.
+    void save_guard_frame();
 
     // SRAM (docs/decisions/0007-dev-sram-area.md, 0089): 0-2047 file 0, 4096-8191 files 1 and 2, 8192-11263 the top 5 of
     // each file, 11264-11519 which file was played last. The files from 4096 on took over part of the old Snow Dash

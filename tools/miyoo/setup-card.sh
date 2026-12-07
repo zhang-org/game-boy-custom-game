@@ -1,13 +1,16 @@
 #!/bin/bash
 # Prepares an Onion OS SD card for Christmas Park: turns on RetroArch's
-# SRAM autosave (autosave_interval = "10") so a dead battery doesn't lose
+# SRAM autosave (autosave_interval = "5") so a dead battery doesn't lose
 # progress, installs the save guard (christmas_park_guard.sh) and sets Onion's
 # low-battery options. See docs/miyoo-setup.md and docs/decisions/0113-*.md.
 #
 # Usage: tools/miyoo/setup-card.sh <card-folder> [--rom <christmas_park.gba>] [--clear-state] [--remove-guard]
 #   <card-folder>  where the SD card is mounted, e.g. /Volumes/ONION
 #   --rom FILE     also copy the ROM to Roms/GBA/christmas_park.gba
-#   --clear-state  delete the game's automatic save state (use after a ROM update)
+#                  (replacing another version: the game's save states are set
+#                  aside as <name>.old, because they would freeze the new game)
+#   --clear-state  set the save states aside even if the ROM wasn't replaced now
+#                  (use it if you copied a new ROM by hand)
 #   --remove-guard take the save guard off the card again (its backups stay)
 #
 # Safe to run twice. Never touches save files (.srm/.sav). Works with the
@@ -16,7 +19,7 @@
 # configuration" writes the stock retroarch.cfg (autosave_interval = "0").
 
 KEY="autosave_interval"
-WANT="10"
+WANT="5"
 ROMNAME="christmas_park"
 GUARDNAME="christmas_park_guard.sh"
 GUARDSRC="$(dirname "$0")/$GUARDNAME"
@@ -31,7 +34,7 @@ while [ $# -gt 0 ]; do
     --rom)         [ $# -ge 2 ] || die "--rom needs a file name"; ROM="$2"; shift 2 ;;
     --clear-state) CLEAR=1; shift ;;
     --remove-guard) REMOVE=1; shift ;;
-    -h|--help)     sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)     sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*)            die "unknown option: $1 (try --help)" ;;
     *)             [ -z "$CARD" ] || die "only one card folder, please (got two: '$CARD' and '$1')"; CARD="$1"; shift ;;
   esac
@@ -105,10 +108,11 @@ say ""
 # --- 2. overrides that could undo it ----------------------------------------
 say "Looking for RetroArch overrides that set $KEY ..."
 FOUND=0; BAD=0
-for D in "$CARD/Saves/CurrentProfile/config" "$CARD/Saves/GuestProfile/config" "$CARD/Roms/GBA/.game_config" "$CARD/RetroArch/.retroarch/config" "$CARD/RetroArch/.retroarch/config/remaps"; do
-  [ -d "$D" ] || continue
-  while IFS= read -r F; do
-    [ "$F" = "$CFG" ] && continue
+# Only the files RetroArch reads for a GBA game: the core's, the game folder's and the game's.
+for P in Saves/CurrentProfile Saves/GuestProfile Saves/MainProfile RetroArch/.retroarch; do
+  for F in mGBA/mGBA gpSP/gpSP mGBA/GBA gpSP/GBA mGBA/$ROMNAME gpSP/$ROMNAME; do
+    F="$CARD/$P/config/$F.cfg"
+    [ -f "$F" ] || continue
     V="$(vals "$F" | tail -n 1)"
     [ -n "$V" ] || continue
     FOUND=1
@@ -118,9 +122,7 @@ for D in "$CARD/Saves/CurrentProfile/config" "$CARD/Saves/GuestProfile/config" "
       BAD=1
       say "  DIFFERENT  $F  ($KEY = \"$V\")  <- this file wins over retroarch.cfg for that core or game"
     fi
-  done <<LIST
-$(find "$D" -type f -name '*.cfg' 2>/dev/null)
-LIST
+  done
 done
 [ "$FOUND" = 0 ] && say "  none found (good: retroarch.cfg is the only place)."
 if [ "$BAD" = 1 ]; then
@@ -158,8 +160,7 @@ setbat exitAt 5 "Onion's save and exit, at %"
 say ""
 
 # --- 4. the ROM ------------------------------------------------------------
-STATEDIR="$CARD/Saves/CurrentProfile/states"
-statefiles() { for C in gpSP mGBA; do for E in state.auto state.auto.png; do [ -f "$STATEDIR/$C/$ROMNAME.$E" ] && printf '%s\n' "$STATEDIR/$C/$ROMNAME.$E"; done; done; }
+statefiles() { find "$CARD/Saves/CurrentProfile/states" "$CARD/Saves/GuestProfile/states" -type f -name "$ROMNAME.state*" ! -name '*.old' ! -name '._*' 2>/dev/null; }
 ROMCHANGED=0
 if [ -n "$ROM" ]; then
   [ -f "$ROM" ] || die "ROM file '$ROM' not found."
@@ -178,18 +179,21 @@ fi
 if [ "$CLEAR" = 1 ] || [ "$ROMCHANGED" = 1 ]; then
   SF="$(statefiles)"
   if [ -z "$SF" ]; then
-    say "No automatic save state for $ROMNAME on the card (nothing to delete)."
-  elif [ "$CLEAR" = 1 ]; then
-    printf '%s\n' "$SF" | while IFS= read -r F; do rm -f "$F" && say "Deleted state: $F"; done
+    say "No save states for $ROMNAME on the card (nothing to set aside)."
   else
-    warn "The ROM was replaced. An automatic save state from the OLD ROM can crash the new one. Delete these (the save is NOT among them), or run again with --clear-state:"
-    printf '%s\n' "$SF" | while IFS= read -r F; do say "  $F"; done
+    say "Save states of the old version freeze the new game, so they are set aside (the save itself stays):"
+    while IFS= read -r F; do
+      mv -f "$F" "$F.old" || die "could not rename $F. Delete it by hand: it would freeze the game."
+      say "  $F -> .old"
+    done <<LIST
+$SF
+LIST
   fi
-  OTHER="$(ls "$STATEDIR"/gpSP/$ROMNAME.state[0-9]* "$STATEDIR"/mGBA/$ROMNAME.state[0-9]* 2>/dev/null)"
-  [ -n "$OTHER" ] && warn "There are also numbered states (made by hand in the RetroArch menu); the same warning applies to them:
-$OTHER"
   say ""
 fi
+
+# macOS adds a hidden ._ file to what it writes on a card; Onion would show the ROM's as a second game.
+rm -f "$CFGDIR/._retroarch.cfg" "$CARD/Roms/GBA/._$ROMNAME.gba" "$BATDIR/._warnAt" "$BATDIR/._exitAt"
 
 say "Done. Save files were not touched."
 [ "$BAD" = 1 ] && exit 2
