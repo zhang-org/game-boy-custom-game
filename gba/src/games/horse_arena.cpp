@@ -206,7 +206,8 @@ namespace sb::horse
 
         while(true)
         {
-            if(bn::keypad::start_pressed())
+            // (Not once you're over the line: quitting there would lose the ornament you just won.)
+            if(! _finished && bn::keypad::start_pressed())
             {
                 set_hud_visible(false);
                 bool leave = game_pause();

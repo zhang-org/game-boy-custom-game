@@ -4768,6 +4768,13 @@ void sb::fishing_run()
                     {
                         game.set_hud_visible(false);
                         submit_extra(record_slot::FISHING_BEST, game.score(), player_character());
+
+                        // ... and so does an ornament it already reached (as in Jingle Flap and Gingerbread Jump).
+                        if(progress::tier_for_result(GAME_FISHING, 0, game.score()) > progress::earned_tier(GAME_FISHING))
+                        {
+                            award_ornament(GAME_FISHING, 0, game.score());
+                        }
+
                         show_top5_place();
                     }
 

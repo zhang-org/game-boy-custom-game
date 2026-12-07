@@ -4790,7 +4790,8 @@ namespace
                 // Update first, so the button that closed the intro / result box isn't seen as a serve.
                 sb::update();
 
-                if(bn::keypad::start_pressed() && st != state::DONE)
+                // (Not once the match is decided: quitting there would lose the win.)
+                if(bn::keypad::start_pressed() && st != state::DONE && (training || st != state::POINT || ! match_over()))
                 {
                     clear_effects();
                     set_paused_visibility(false);
