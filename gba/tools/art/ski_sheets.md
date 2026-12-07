@@ -1,4 +1,4 @@
-# Ski sprites (Sled Dash ski Endless, decision 0065)
+# Ski sprites (Snow Dash ski Endless, decision 0065)
 
 The sheets are in `gba/graphics/ski/`. (This file lives here, not there: Butano's graphics tool stops the build on any
 file in a graphics folder that isn't a sprite BMP/JSON pair.)

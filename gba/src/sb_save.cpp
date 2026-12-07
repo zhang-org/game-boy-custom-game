@@ -20,7 +20,7 @@ namespace sb
         // 0066), plus the win tallies (docs/decisions/0013-win-tallies.md). Bump it whenever save_data's layout
         // changes, and ALWAYS add a converter step with it (see "Converter steps" below): the family's saves must
         // never start fresh. Versions older than oldest_convertible_version were never released: they start fresh,
-        // and their Sled Dash ghosts are erased with them (decided 2026-12-04).
+        // and their Snow Dash ghosts are erased with them (decided 2026-12-04).
         constexpr char save_version = '8';
         constexpr char oldest_convertible_version = '7';
         constexpr char save_tag[8] = { 'S', 'N', 'O', 'W', 'B', 'R', 'Y', save_version };
@@ -675,7 +675,7 @@ namespace sb
         g_dev_first_write = true;       // a new or converted save: the next write has no other copy to check
 #endif
 
-        // An older version that a converter step brings up to date (decision 0066): everything is kept, Sled Dash
+        // An older version that a converter step brings up to date (decision 0066): everything is kept, Snow Dash
         // ghosts included. Written once, so the old copy stays until the next write (a power cut can't lose both).
         if(load_older_save())
         {
@@ -684,7 +684,7 @@ namespace sb
             return;
         }
 
-        // A version too old to convert (never released)? It starts fresh, and so do its Sled Dash ghosts. (A fresh
+        // A version too old to convert (never released)? It starts fresh, and so do its Snow Dash ghosts. (A fresh
         // cartridge reads all 0xFF and keeps its ghost area as it is: empty.)
         if(unconvertible_version)
         {

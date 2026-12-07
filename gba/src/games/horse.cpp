@@ -1,4 +1,4 @@
-// Show Jumping (was Pony Gallop): ride in the show jumping arena at the Stable, or cross-country for ever.
+// Winter Derby (was Pony Gallop): ride in the show jumping arena at the Stable, or cross-country for ever.
 //
 // The horse gallops on its own (a side-scrolling auto-run, decisions 0020 and 0025): tap A for a small fence, hold
 // A for a tall one. A jump that's too small knocks a pole down; a jump that's too big is fine. Rings are jumped

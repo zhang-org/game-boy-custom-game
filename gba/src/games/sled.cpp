@@ -1,4 +1,4 @@
-// Sled Dash: ride down the Big Hill to the finish line, plus an Endless ride.
+// Snow Dash: ride down Cascade Mountain to the finish line, plus an Endless ride.
 //
 // Two modes (the mode picker, sb::mode_menu; docs/decisions/0016-mode-menu-one-list.md):
 // - Downhill (the main mode, ornaments): pick a level (Easy, Medium or Hard) and ride to the finish line at the
@@ -349,7 +349,7 @@ namespace
                                                 // hill_generate()). The trees along the edges are background.
 
     // ------------------------------------------------------------------------ Endless
-    // Record: extra record slot SLED_ENDLESS_SLOT, the best score (higher = better, 0 = none). It's Sled Dash's
+    // Record: extra record slot SLED_ENDLESS_SLOT, the best score (higher = better, 0 = none). It's Snow Dash's
     // only record (decision 0030): the levels keep none, and slots SLED_FIRST .. +2 are unused.
     constexpr int SLED_ENDLESS_SLOT = sb::record_slot::SLED_ENDLESS;
     constexpr int HILL_AHEAD = 520;             // lay out sections until this far below the sled

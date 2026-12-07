@@ -1,4 +1,4 @@
-// Show Jumping's how to play: the picture controls pages (sb_controls.h), one set per mode, acted out by a
+// Winter Derby's how to play: the picture controls pages (sb_controls.h), one set per mode, acted out by a
 // little horse on the scene's own track in the Miyoo's screen (horse_howto.cpp). The shared next-ornament card
 // comes after them on its own.
 #ifndef SB_HORSE_HOWTO_H

@@ -267,10 +267,10 @@ namespace sb::dev
             { "intro", "New game (intro)" },
             { "handover0", "Bronze: Flap" },
             { "handover1", "Bronze: Ping Pong" },
-            { "handover2", "Bronze: Sled" },
-            { "handover3", "Bronze: Climb" },
+            { "handover2", "Bronze: Snow Dash" },
+            { "handover3", "Bronze: Ginger" },
             { "handover4", "Bronze: Fishing" },
-            { "handover5", "Bronze: Jumping" },
+            { "handover5", "Bronze: Derby" },
             { "handover6", "Bronze: Snowball" },
             { "multi", "Three in one go" },
             { "lastgold", "Last Gold, ending" },
@@ -643,7 +643,7 @@ namespace sb::dev
             constexpr int MALONG_ROW = KING_CAUGHT_ROW + 1;     // Ma Long (decision 0040, slot 35)
             constexpr int SKIS_ROW = MALONG_ROW + 1;            // the skis (decision 0065, slot 39)
             constexpr int EASTON_ROW = SKIS_ROW + 1;            // Easton the cat (decision 0073, slot 41)
-            constexpr int CLIMB_BABY_ROW = EASTON_ROW + 1;      // Star Climb's baby reindeer (decision 0082, slot 42)
+            constexpr int CLIMB_BABY_ROW = EASTON_ROW + 1;      // Gingerbread Jump's baby reindeer (decision 0082, slot 42)
             constexpr int CHARACTER_ROW = CLIMB_BABY_ROW + 1;
             constexpr int COUNT = CHARACTER_ROW + 1;
 
@@ -1047,8 +1047,8 @@ namespace sb::dev
         // ---- checklist
         constexpr const char* CHECKLIST[CHECKLIST_COUNT] = {
             "Intro on a new save",
-            "Handover: Jingle Flap", "Handover: Ping Pong", "Handover: Sled Dash", "Handover: Star Climb",
-            "Handover: Ice Fishing", "Handover: Show Jumping", "Handover: Snowball",
+            "Handover: Jingle Flap", "Handover: Ping Pong", "Handover: Snow Dash", "Handover: Gingerbread Jump",
+            "Handover: Ice Fishing", "Handover: Winter Derby", "Handover: Snowball",
             "Med/Hard open: Flap", "Med/Hard open: Ping Pong", "Med/Hard open: Sled", "Med/Hard open: Climb",
             "Med/Hard open: Fishing", "Med/Hard open: Horse", "Med/Hard open: Snowball",
             "The ending", "Star on the tree", "Golden star (10 presents)",
@@ -1456,7 +1456,7 @@ namespace sb::dev
         case scenario::MEDIUM_OPENED:
             return g_medium_game;
 
-        case scenario::SKIS:            // (back from Sled Dash with its Gold: on its doormat)
+        case scenario::SKIS:            // (back from Snow Dash with its Gold: on its doormat)
             return GAME_SLED;
 
         case scenario::PLAY_FLAPPY:
@@ -1631,7 +1631,7 @@ namespace sb::dev
                 break;
 
             case scenario::SKIS:
-                // Sled Dash Gold just earned (Hard cleared), Silver handed over before: the guides hand it over at
+                // Snow Dash Gold just earned (Hard cleared), Silver handed over before: the guides hand it over at
                 // the doormat, then Cherry walks up with the skis (decision 0065; dev_clear() cleared slot 39).
                 set_state(digits(GAME_SLED, '3').text, digits(GAME_SLED, '2').text, 0, true, false);
                 break;

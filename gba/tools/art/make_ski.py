@@ -1,4 +1,4 @@
-"""Generates the skiing sprite sheets in gba/graphics/ski/ (Sled Dash's ski Endless, decision 0065).
+"""Generates the skiing sprite sheets in gba/graphics/ski/ (Snow Dash's ski Endless, decision 0065).
 
     python3 tools/art/make_ski.py [preview.png]
 

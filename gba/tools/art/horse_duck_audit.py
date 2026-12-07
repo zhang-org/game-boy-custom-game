@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Show Jumping's duck audit (decision 0060): finds holes in the rider and the horse in the duck sheet's shots.
+"""Winter Derby's duck audit (decision 0060): finds holes in the rider and the horse in the duck sheet's shots.
 
 Build the dev ROM with the duck sheet and run it in the harness:
     make DEV=1 USERFLAGS="-DSBT_CORE_GAME=5 -DSBT_HORSE_DUCK_SHEET"

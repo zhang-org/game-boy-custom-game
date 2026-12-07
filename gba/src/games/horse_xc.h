@@ -1,4 +1,4 @@
-// Show Jumping's Endless mode: a cross-country ride (horse_xc.cpp). Used by horse_run() in horse.cpp.
+// Winter Derby's Endless mode: a cross-country ride (horse_xc.cpp). Used by horse_run() in horse.cpp.
 #ifndef SB_HORSE_XC_H
 #define SB_HORSE_XC_H
 

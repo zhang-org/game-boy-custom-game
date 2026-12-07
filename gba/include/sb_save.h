@@ -58,39 +58,39 @@ namespace sb
 
     namespace record_slot
     {
-        constexpr int PINGPONG_FIRST = 0;       // 0-2   Ping Pong Pals: the most wins per level (win tally leader)
-        constexpr int SLED_FIRST = 3;           // 3-5   unused since stage 4 (Sled Dash levels keep no score: 0030).
+        constexpr int PINGPONG_FIRST = 0;       // 0-2   Ping Pong: the most wins per level (win tally leader)
+        constexpr int SLED_FIRST = 3;           // 3-5   unused since stage 4 (Snow Dash levels keep no score: 0030).
         //                                               Old saves may still hold level scores there: a new user
         //                                               clears them first (see 0030)
         //                                         6-8   retired (Pony Gallop): never reuse
         constexpr int FISHING_BEST = 9;         // 9     Ice Fishing: best score (one record, no levels)
         //                                         10-11 retired (the old Ice Fishing kept one per level: until
         //                                               its rewrite lands it still writes them): never reuse
-        constexpr int CATCH_FIRST = 12;         // 12-14 retired (Gift Tower, replaced by Star Climb, whose best height is
+        constexpr int CATCH_FIRST = 12;         // 12-14 retired (Gift Tower, replaced by Gingerbread Jump, whose best height is
         //                                               the game's best score: decision 0021): never reuse
         constexpr int SNOWBALL_FIRST = 15;      // 15-17 Snowball Fight: Battle Royale most wins per level (tally leader)
-        constexpr int HORSE_FIRST = 18;         // 18-20 Show Jumping: main mode, fewest faults per level (0020)
+        constexpr int HORSE_FIRST = 18;         // 18-20 Winter Derby: main mode, fewest faults per level (0020)
         constexpr int PROGRESS_EARNED = 21;     // 21    ornament progress: earned tiers (bit field, sb_progress)
         constexpr int PROGRESS_STATE = 22;      // 22    ornament progress: awarded tiers and flags (bit field)
         constexpr int HOWTO_FLAGS = 23;         // 23    instructions-read flags, one bit per game (internal)
-        //                                         24    retired (Sled Dash Endless's old best score, from before a friend's
+        //                                         24    retired (Snow Dash Endless's old best score, from before a friend's
         //                                               visits replaced the golden gates: decision 0069): never reuse.
         //                                               Nothing reads or writes it any more
-        constexpr int SLED_ENDLESS = 40;        // 40    Sled Dash Endless: best score. Moved from 24 to a fresh slot so
+        constexpr int SLED_ENDLESS = 40;        // 40    Snow Dash Endless: best score. Moved from 24 to a fresh slot so
         //                                               every old save starts with no record (decision 0069). Listed
         //                                               here, next to its old slot
         constexpr int SNOWBALL_ENDLESS = 25;    // 25    Snowball Fight Endless: best score (hits)
         constexpr int SNOWBALL_TEAM_WINS = 26;  // 26    Snowball Fight Team 3v3: number of wins (a counter)
-        //                                         27    retired (Show Jumping's old Cross-country best, scored with the
+        //                                         27    retired (Winter Derby's old Cross-country best, scored with the
         //                                               streak bonus up to x5, so inflated): never reuse. Nothing
         //                                               reads or writes it any more
-        constexpr int HORSE_ENDLESS = 38;       // 38    Show Jumping Cross-country (Endless): best score, without the
+        constexpr int HORSE_ENDLESS = 38;       // 38    Winter Derby Cross-country (Endless): best score, without the
         //                                               streak bonus. Moved from 27 to a fresh slot so every old save
         //                                               starts with no record (decision 0060). Listed here, next to
         //                                               its old slot, so the FIRST_FREE line below is the only change
         //                                               near the end of the list
         constexpr int PLAY_COUNTS = 28;         // 28    play counters for "most played" (packed, see below)
-        constexpr int HORSE_ACCUM_FIRST = 29;   // 29-31 retired (Show Jumping's Accumulator, gone in decision
+        constexpr int HORSE_ACCUM_FIRST = 29;   // 29-31 retired (Winter Derby's Accumulator, gone in decision
         //                                               0020): never reuse. Nothing reads or writes it; the
         //                                               name stays as a marker
         constexpr int FISHING_BIGGEST = 32;     // 32    retired (Ice Fishing's biggest fish, dropped in decision 0029):
@@ -110,13 +110,13 @@ namespace sb
         constexpr int SANTA_HAT = 37;           // 37    the Santa hat Cherry knits for the player, per character:
         //                                               character c given (bit 2c), worn (bit 2c+1). A bit field: use
         //                                               sb::progress (santa_hat_given() ...), decision 0058
-        constexpr int SKIS = 39;                // 39    the skis Cherry gives you after the Sled Dash Gold: unlocked (bit 0,
+        constexpr int SKIS = 39;                // 39    the skis Cherry gives you after the Snow Dash Gold: unlocked (bit 0,
         //                                               Endless shows), Cherry's walk-up done (bit 1). A bit field: use
         //                                               sb::progress (skis_unlocked() ...), decision 0065
         constexpr int EASTON = 41;              // 41    Easton the cat: character c has met him (bit c), he's had Billy's
         //                                               fish (bit 10). A bit field: use sb::progress (easton_met()
         //                                               ...), decision 0073
-        constexpr int CLIMB_BABY = 42;          // 42    Star Climb's baby reindeer, who joins you the first time anyone reaches
+        constexpr int CLIMB_BABY = 42;          // 42    Gingerbread Jump's baby reindeer, who joins you the first time anyone reaches
         //                                               1000 m (bit 0). A bit field: use sb::progress
         //                                               (climb_baby_joined() ...), decision 0082
         constexpr int FIRST_FREE = 43;          // 43-49 free (save version 8, decision 0066): claim the lowest in a
@@ -141,7 +141,7 @@ namespace sb
     namespace win_tally
     {
         constexpr int SNOWBALL_ROYALE = 0;      // Snowball Fight Battle Royale (leader in SNOWBALL_FIRST + level)
-        constexpr int PINGPONG = 1;             // Ping Pong Pals (leader in PINGPONG_FIRST + level)
+        constexpr int PINGPONG = 1;             // Ping Pong (leader in PINGPONG_FIRST + level)
     }
 
     constexpr int win_tally_count = 2;
@@ -184,9 +184,9 @@ namespace sb
     // first-time controls pages show again), FISHING_KING (King of the Pond bait, catches, trophy), PRESENTS_MORE
     // (presents 6-10), PINGPONG_MALONG (Ma Long announced / beaten / wins, the golden paddle), AIDEN_SNOWMAN,
     // SANTA_HAT (every character's Santa hat: decision 0058), SKIS (the skis and Cherry's walk-up: decision 0065),
-    // EASTON (decision 0073) and CLIMB_BABY (Star Climb's baby reindeer: decision 0082).
+    // EASTON (decision 0073) and CLIMB_BABY (Gingerbread Jump's baby reindeer: decision 0082).
     // It keeps the best scores, every record slot, the win tallies, the play counters, music on/off, the last
-    // character and the Sled Dash ghost area. Earned tiers are only ever set by report_result() (never worked out
+    // character and the Snow Dash ghost area. Earned tiers are only ever set by report_result() (never worked out
     // from the kept records), so after a reset every ornament has to be won again by playing.
     // The caller forgets the map's own memory and goes back to the title (world_map.cpp run_exit_action()).
     // Story slots claimed later must be added to its list (sb_save.cpp) and to the self-test's "reset:" checks.
@@ -240,7 +240,7 @@ namespace sb
     void save_write();
 
     // SRAM (docs/decisions/0007-dev-sram-area.md, 0089): 0-2047 file 0, 4096-8191 files 1 and 2, 8192-11263 the top 5 of
-    // each file, 11264-11519 which file was played last. The files from 4096 on took over part of the old Sled Dash
+    // each file, 11264-11519 which file was played last. The files from 4096 on took over part of the old Snow Dash
     // ghost area (4096-18687, unused since decision 0023); the rest of it is still free:
     constexpr int sram_sled_ghosts_offset = 11520;
     constexpr int sram_sled_ghosts_size = 18688 - 11520;

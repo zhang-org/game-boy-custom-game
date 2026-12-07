@@ -1,4 +1,4 @@
-// Show Jumping's riding core (see horse_ride.h).
+// Winter Derby's riding core (see horse_ride.h).
 #include "horse_ride.h"
 
 #include "bn_assert.h"

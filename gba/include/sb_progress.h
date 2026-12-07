@@ -17,7 +17,7 @@ namespace sb::progress
     int awarded_tier(int game);
 
     // Called by a game's results code, for its main mode only (Endless and Team modes give no ornaments).
-    // level: 0 Easy, 1 Medium, 2 Hard (games whose goals go by score, Jingle Flap, Ice Fishing and Star Climb, pass 0).
+    // level: 0 Easy, 1 Medium, 2 Hard (games whose goals go by score, Jingle Flap, Ice Fishing and Gingerbread Jump, pass 0).
     // value per game (docs/decisions/0008-game-redesigns.md):
     //   GAME_FLAPPY    score                         GAME_PINGPONG 1 if the player won the match
     //   GAME_SLED      1 if it reached the finish    GAME_CLIMB    height in metres (any level)
@@ -26,7 +26,7 @@ namespace sb::progress
     // Saves the earned tier if it improved. Returns the newly earned tier (1..3), or 0 if nothing new.
     int report_result(int game, int level, int value);
 
-    // True for a game whose goals are scores at any level (Jingle Flap, Ice Fishing, Star Climb): one run can earn several
+    // True for a game whose goals are scores at any level (Jingle Flap, Ice Fishing, Gingerbread Jump): one run can earn several
     // tiers, and its tiers don't open levels. False for a game whose levels give the tiers (Easy = Bronze ...).
     bool goal_by_score(int game);
 
@@ -91,9 +91,9 @@ namespace sb::progress
     void give_santa_hat(int character);                 // saved: given and on
     void set_santa_hat_on(int character, bool on);      // saved (does nothing before it's given)
 
-    // The skis (decision 0065): after the Sled Dash Gold (Hard cleared) Cherry walks up to the player on the map once,
+    // The skis (decision 0065): after the Snow Dash Gold (Hard cleared) Cherry walks up to the player on the map once,
     // says sledding is too easy for them and gives them a pair of skis (playing as Cherry: she gets her own out). The
-    // skis unlock Sled Dash's Endless, which is hidden until then (not in its mode menu, not on the High scores
+    // skis unlock Snow Dash's Endless, which is hidden until then (not in its mode menu, not on the High scores
     // screen). Saved in record slot SKIS (39): bit 0 unlocked, bit 1 Cherry's walk-up done. Reset story clears it.
     bool skis_unlocked();
     void unlock_skis();                     // saved (once)
@@ -120,7 +120,7 @@ namespace sb::progress
     bool easton_fish_given();
     void set_easton_fish_given(bool given = true);      // saved; false: Billy said No, so he's back to disliking him (0079)
 
-    // Star Climb's baby reindeer (decision 0082): joins the first time anyone reaches 1000 m, and from then on catches
+    // Gingerbread Jump's baby reindeer (decision 0082): joins the first time anyone reaches 1000 m, and from then on catches
     // everyone once a climb. Shared, like Ma Long beaten and the King caught. Saved in record slot CLIMB_BABY (42);
     // Reset story clears it.
     bool climb_baby_joined();
@@ -168,7 +168,7 @@ namespace sb::progress
     void dev_set_malong_wins(int wins);
     void dev_set_malong_announced(bool announced);
     constexpr int DEV_EASTON_ALL = 0x7FF;   // Easton (slot 41) has met all ten, and had Billy's fish
-    void dev_set_climb_baby(bool joined);   // Star Climb's baby reindeer (slot 42)
+    void dev_set_climb_baby(bool joined);   // Gingerbread Jump's baby reindeer (slot 42)
     // The skis (slot 39): unlocked and Cherry's walk-up done, both on or both off.
     void dev_set_skis(bool unlocked);
     // King of the Pond (slot 33): bait on/off, and the times caught set exactly (0..KING_CAUGHT_MAX).

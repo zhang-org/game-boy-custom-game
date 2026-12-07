@@ -33,7 +33,7 @@ namespace sb::dev
         PRESENT_LAST,       // "present10": 9/10 presents found, standing next to the 10th
         MEDIUM_OPENED,      // "medium": Bronze earned (and handed over) in one game, so its Medium is open
                             //   (progress::level_unlocked() uses the earned tier). Any game from the dev menu;
-                            //   Sled Dash with SCENARIO=medium.
+                            //   Snow Dash with SCENARIO=medium.
         POST_ENDING,        // "postending": the town after the ending (star on the tree)
         POST_ENDING_GOLD,   // "postgold": after the ending with all 10 presents (golden star)
         AS_ADAM,            // "adam": play as Adam
@@ -61,15 +61,15 @@ namespace sb::dev
                             //   the fisher's short lines about the King and the bait (they rotate)
         DOORS,              // "doors": right below the Wang family's front door, facing it: A says whose house it is
                             //   (decision 0047; every family house's door does the same)
-        SKIS,               // "skis": back from Sled Dash with its Gold (Silver handed over), on its doormat: the
+        SKIS,               // "skis": back from Snow Dash with its Gold (Silver handed over), on its doormat: the
                             //   guides hand it over, then Cherry walks up and gives you the skis (decision 0065;
-                            //   PLAYER=cherry: she gets her own out). Endless then shows in Sled Dash's menu
+                            //   PLAYER=cherry: she gets her own out). Endless then shows in Snow Dash's menu
         EASTON,             // "easton": mid-game, on the left of Easton's patch of snow by the Wang house, facing him
                             //   (decision 0073; PLAYER=<name>: everyone gets on with him differently). Keeps who
                             //   he's met and Billy's fish (dev menu > Saves > Progress > Easton changes that)
         PLAY_FLAPPY,        // "flappy" .. "snowball" (decision 0068): play that game straight away, progress as it
         PLAY_PINGPONG,      //   is (dev menu > Games, or -s <game>); afterwards the map opens on its doormat.
-        PLAY_SLED,          //   "sled" is Sled Dash (Big Hill). Names: flappy, pingpong, sled, climb, fishing,
+        PLAY_SLED,          //   "sled" is Snow Dash (Cascade Mountain). Names: flappy, pingpong, sled, climb, fishing,
         PLAY_CLIMB,         //   horse, snowball.
         PLAY_FISHING,
         PLAY_HORSE,
@@ -135,7 +135,7 @@ namespace sb::dev
         CHECKLIST_COUNT = 30
     };
 
-    // Like start_scenario(s), with the game for MEDIUM_OPENED (ignored by the others; the default is Sled Dash).
+    // Like start_scenario(s), with the game for MEDIUM_OPENED (ignored by the others; the default is Snow Dash).
     void start_scenario(scenario s, int game);
 
     // True while a scenario is pending (started but not yet taken by the map). main() uses it to skip the

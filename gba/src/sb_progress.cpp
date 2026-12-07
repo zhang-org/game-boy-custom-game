@@ -68,7 +68,7 @@ namespace sb::progress
 
         // ------------------------------------------------------------------------------- goal table
         // Set by the integrators from the teams' autopilot runs and Adam's playtest scores (stage 2: 2026-12-04;
-        // stage 3: Star Climb, Ice Fishing and Show Jumping, 2026-12-05; stage 4: Star Climb Bronze and Show
+        // stage 3: Gingerbread Jump, Ice Fishing and Winter Derby, 2026-12-05; stage 4: Gingerbread Jump Bronze and Show
         // Jumping's knocked poles, 2026-12-05).
         enum class goal_kind
         {
@@ -95,7 +95,7 @@ namespace sb::progress
             // 3 hearts; decision 0023).
             { goal_kind::AT_LEAST, { 1, 1, 1 },
               { "Reach the finish on Easy", "Reach the finish on Medium", "Reach the finish on Hard" } },
-            // GAME_CLIMB (Star Climb, Gift Tower's slot): best height in metres, at any level (decision 0021).
+            // GAME_CLIMB (Gingerbread Jump, Gift Tower's slot): best height in metres, at any level (decision 0021).
             // Round 9 (decision 0062): every place is 200 m, so 200 m = the rooftops, 400 m = the clouds, 600 m = the
             // stars (8-climb bots: weak 5/3/2, average 8/7/6, strong 8/8/8 of 8). Older history below:
             // 120 m was where the rooftops started, 400 m in the clouds, 750 m among the stars. Stage 4 (no toys, gentler
@@ -621,7 +621,7 @@ namespace sb::progress
     // ------------------------------------------------------------------------------- the skis (decision 0065)
     namespace
     {
-        // Slot 39: bit 0 = unlocked (Sled Dash's Endless shows), bit 1 = Cherry's walk-up on the map done.
+        // Slot 39: bit 0 = unlocked (Snow Dash's Endless shows), bit 1 = Cherry's walk-up on the map done.
         constexpr int SKIS_SLOT = record_slot::SKIS;
         constexpr int SKIS_UNLOCKED_BIT = 0;
         constexpr int SKIS_VISIT_BIT = 1;
@@ -821,7 +821,7 @@ namespace sb::progress
               "pingpong win Easy after silver -> nothing, stays silver");
         check(level_unlocked(GAME_PINGPONG, 2) && level_unlocked(GAME_PINGPONG, 1), "silver opens Hard");
 
-        // Show Jumping: poles knocked (decision 0025; the checks follow the GOALS row)
+        // Winter Derby: poles knocked (decision 0025; the checks follow the GOALS row)
         constexpr const goal& horse = GOALS[GAME_HORSE];
         check(report_result(GAME_HORSE, 0, horse.target[0] + 1) == 0, "horse Easy one knock too many -> nothing");
         check(report_result(GAME_HORSE, 0, horse.target[0]) == TIER_BRONZE, "horse Easy at the limit -> bronze");
@@ -843,7 +843,7 @@ namespace sb::progress
               tier_for_result(GAME_FISHING, 0, 600) == TIER_GOLD &&
               tier_for_result(GAME_FISHING, 2, 200) == TIER_BRONZE, "tier_for_result: fishing 199/200/400/599/600, any level");
 
-        // Fishing / Star Climb / Snowball
+        // Fishing / Gingerbread Jump / Snowball
         check(report_result(GAME_FISHING, 2, 1000) == TIER_GOLD, "fishing 1000 -> gold");
         check(report_result(GAME_CLIMB, 0, 10) == 0, "climb 10 m -> nothing");
         check(report_result(GAME_SNOWBALL, 5, 1) == 0, "bad level -> nothing");
@@ -1113,7 +1113,7 @@ namespace sb::progress
             save_init();
             check(easton_met(4) && easton_met(9) && ! easton_met(0) && easton_fish_given(), "easton: survives reload");
 
-            // Star Climb's baby reindeer (decision 0082, slot 42)
+            // Gingerbread Jump's baby reindeer (decision 0082, slot 42)
             int easton_before = extra_score(EASTON_SLOT);
             check(extra_score(CLIMB_BABY_SLOT) == 0 && ! climb_baby_joined(), "climb baby: not there on a fresh save");
             set_climb_baby_joined();

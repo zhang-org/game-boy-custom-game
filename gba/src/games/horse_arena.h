@@ -1,4 +1,4 @@
-// Show Jumping's main mode: a round in the show jumping arena (horse_arena.cpp). Used by horse_run() in horse.cpp.
+// Winter Derby's main mode: a round in the show jumping arena (horse_arena.cpp). Used by horse_run() in horse.cpp.
 #ifndef SB_HORSE_ARENA_H
 #define SB_HORSE_ARENA_H
 

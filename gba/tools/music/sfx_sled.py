@@ -1,4 +1,4 @@
-"""Extra Sled Dash sound effects (make_audio.py picks up every tools/music/sfx_<game>.py).
+"""Extra Snow Dash sound effects (make_audio.py picks up every tools/music/sfx_<game>.py).
 
 Run this file on its own to (re)write just these sounds:
     python3 gba/tools/music/sfx_sled.py

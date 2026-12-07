@@ -226,7 +226,7 @@ PINGPONG = {
     ],
 }
 
-# Sled Dash (lively): a quick sleigh ride in A. Fast chip arpeggio runs, a bouncing octave bass and sleigh bells on
+# Snow Dash (lively): a quick sleigh ride in A. Fast chip arpeggio runs, a bouncing octave bass and sleigh bells on
 # every off-beat; the B section glides on long celesta notes over chip arpeggios.
 _SLED_A = "A E F#m D A E D/E A"
 _SLED_A2 = "A E F#m D Bm7 E7 D/Dm A/E"
@@ -254,7 +254,7 @@ SLED = {
     ],
 }
 
-# Star Climb and Snowball Fight (they share this song): uplifting and playful, in D. A cheeky chip tune built on
+# Gingerbread Jump and Snowball Fight (they share this song): uplifting and playful, in D. A cheeky chip tune built on
 # repeated notes, off-beat mallet chords, and a soaring celesta B section that climbs like the stars.
 _CATCH_A = "D G Bm A G A F#m/Bm Em7/A7"
 _CATCH_A2 = "D G Bm A G Gm D/A7 D"
@@ -313,7 +313,7 @@ FISHING = {
     ],
 }
 
-# Show Jumping (bouncy): a gallop in G with a strong shuffle (long-short eighths). Staccato chip hops, a wood block
+# Winter Derby (bouncy): a gallop in G with a strong shuffle (long-short eighths). Staccato chip hops, a wood block
 # clip-clopping on the off-beats like hooves, and a playful marimba B section with sleigh bells.
 _HORSE_A = "G C G D G C Am/D G"
 _HORSE_A2 = "G C E7 Am C Cm G/D G"
@@ -343,7 +343,7 @@ HORSE = {
     ],
 }
 
-# Star Climb's 1000 m moment (decision 0082): a small, wide-eyed music-box lullaby in D for the baby reindeer, all
+# Gingerbread Jump's 1000 m moment (decision 0082): a small, wide-eyed music-box lullaby in D for the baby reindeer, all
 # celesta and bells over a soft organ. No drums but a sleigh bell now and then. Only heard once (and in the dev ROM).
 _GIFT_A = "D Gmaj7 Bm7 A G F#m Em7 A7"
 _GIFT_B = "Gmaj7 A F#m Bm G Gm D/A7 D"

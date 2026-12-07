@@ -1,4 +1,4 @@
-// Ping Pong Pals: table tennis against a CPU opponent (one of the other characters).
+// Ping Pong: table tennis against a CPU opponent (one of the other characters).
 //
 // Seen from a 3/4 top-down angle: you stand at the bottom (seen from behind), the CPU at the top.
 // The ball lives in 3D world coordinates:

@@ -713,7 +713,7 @@ namespace sb
                     }
 
                     // The game's demo and the card's ornaments don't have to fit in the 16 sprite palettes
-                    // together (Sled Dash's didn't on skis with the music notice up: a crash).
+                    // together (Snow Dash's didn't on skis with the music notice up: a crash).
                     if(card)
                     {
                         animation.rest();
