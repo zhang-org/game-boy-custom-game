@@ -1907,8 +1907,7 @@ namespace
             count_return(true);
             after_hit(PLAYER, SHOT_LOB, 0);
             sb::sfx(bn::sound_items::sfx_paddle);
-            show_message(mistimed == MALONG_SUPER_AFTER - 1 ? "Too late! Ma Long grins..." : "Too late! Weak return",
-                         sb::text_color::WHITE, 40);
+            show_message("Too late! Weak return", sb::text_color::WHITE, 40);
         }
 
         // You let go of A/B after charging.
@@ -5301,7 +5300,7 @@ namespace
     {
         SB_SHOT("pingpong_malong_intro");
         sb::message("Ma Long, the table tennis legend!", "He hardly ever lobs. Make him", "lob, then smash it!");
-        sb::message("Some of his lobs curve!", "And watch your timing: 3 bad", "returns in a row and... uh-oh.");
+        // (Nothing about the Dragon Smash, here or on the how-to pages: it's a surprise. Decision 0096.)
     }
 
     // The result box after a match against Ma Long: no ornament, no records, just the wins against him (decision
