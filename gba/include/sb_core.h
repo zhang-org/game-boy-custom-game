@@ -34,6 +34,8 @@ namespace sb
 
     // Random integer in [min, max] (inclusive).
     int rand_range(int min, int max);
+    // One of `count` lines at random, never the same one twice in a row. `last`: the one before (start it at -1).
+    int pick_line(int count, int& last);
 
     // Fades the whole screen to black (out) or from black (in) over `frames` frames.
     void fade_out(int frames = 16);

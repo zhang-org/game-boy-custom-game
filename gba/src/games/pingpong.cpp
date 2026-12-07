@@ -4120,7 +4120,9 @@ namespace
 
             if(! first)
             {
-                show_message("Ma Long: What a match!", sb::text_color::WHITE, 1000);
+                constexpr const char* says[] = { "Ma Long: What a match!", "Ma Long: ...Best of three?", "Ma Long: I let you win." };
+                static int last = -1;
+                show_message(says[sb::pick_line(3, last)], sb::text_color::WHITE, 1000);
 
                 for(int t = 0; t < 70; ++t)
                 {
@@ -4685,7 +4687,10 @@ namespace
                         }
                     }
 
-                    message_label.set(0, -14, "Ma Long: Oops. Too much?", sb::text_color::WHITE, sb::align::CENTER);
+                    constexpr const char* says[] = { "Ma Long: Oops. Too much?", "Ma Long: That was my warm-up.",
+                                                     "Ma Long: You blinked." };
+                    static int last = -1;
+                    message_label.set(0, -14, says[sb::pick_line(3, last)], sb::text_color::WHITE, sb::align::CENTER);
                     twinkles[0].set_position(star_x - away * 8, star_y - 7);   // (not on the LIVE sign)
                     twinkles[0].set_double_size_mode(bn::sprite_double_size_mode::ENABLED);
                     twinkles[0].set_scale(2);
@@ -5627,6 +5632,14 @@ namespace
     // The result box after a match against Ma Long: no ornament, no records, just the wins against him (decision
     // 0040). `first`: this win gave you the golden paddle (the celebration already played its jingle). Returns
     // true to play again.
+    // The title after a lost match.
+    const char* lost_title()
+    {
+        constexpr const char* titles[] = { "Good game!", "Blame the paddle!", "So close! (Not really.)" };
+        static int last = -1;
+        return titles[sb::pick_line(3, last)];
+    }
+
     bool show_malong_results(const match& g, bool won, bool first)
     {
         if(! won)
@@ -5636,7 +5649,7 @@ namespace
 
         sb::panel(3, 0, 24, 14);
         sb::label title, result, heading, wins_label, paddle_label;
-        title.set(0, -70, won ? "You win!" : "Good game!", sb::text_color::BLUE, sb::align::CENTER);
+        title.set(0, -70, won ? "You win!" : lost_title(), sb::text_color::BLUE, sb::align::CENTER);
         bn::string<40> text(won ? "You beat Ma Long " : "Ma Long won ");
         text.append(sb::to_text(bn::max(g.my_points, g.cpu_points)));
         text.append("-");
@@ -5693,7 +5706,7 @@ namespace
 
         sb::panel(3, 0, 24, 14);
         sb::label title, result, heading, lines[3], you_label, record_label;
-        title.set(0, -70, won ? "You win!" : "Good game!", sb::text_color::BLUE, sb::align::CENTER);
+        title.set(0, -70, won ? "You win!" : lost_title(), sb::text_color::BLUE, sb::align::CENTER);
 
         bn::string<40> text(won ? "You beat " : "");
         text.append(sb::character_name(g.opponent));

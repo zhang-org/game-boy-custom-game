@@ -6644,7 +6644,15 @@ namespace sb
 
                 if(total == 0)
                 {
-                    say(g, "No ornaments yet? Easy fix:", "go and play some games!");
+                    constexpr const char* none_yet[][2] = {
+                        { "No ornaments yet? Easy fix:", "go and play some games!" },
+                        { "No ornaments yet? Pick any", "game. They're all fun!" },
+                        { "Your first ornament is the", "best one. Go and get it!" },
+                        { "The tree's all ready for", "your first ornament!" },
+                    };
+                    static int last_none = -1;
+                    const char* const* line = none_yet[pick_line(4, last_none)];
+                    say(g, line[0], line[1]);
                     say(other, "Try Jingle Flap at the Roost,", "or Snow Dash on the mountain!");
                 }
                 else if(progress::all_gold())
@@ -6683,7 +6691,10 @@ namespace sb
                     bn::string<48> where(pick == GAME_SLED ? "It's on " : "It's at the ");      // ("on Cascade Mountain")
                     where.append(game(pick).place);
                     where.append("!");
-                    say(told ? g : other, where, "We know you can do it!");
+                    constexpr const char* cheers[] = { "We know you can do it!", "You've got this!", "Have fun out there!",
+                                                       "Come tell us how it goes!" };
+                    static int last_cheer = -1;
+                    say(told ? g : other, where, cheers[pick_line(4, last_cheer)]);
 
                     // (A box of its own: next to "It's at the ..." it sounded as if the presents were there.)
                     if(progress::presents_left() > 0)
@@ -6715,7 +6726,9 @@ namespace sb
                     bn::string<48> all("All ");
                     all.append(to_text(progress::PRESENT_COUNT));
                     all.append(" presents found!");
-                    say(g, all, "You're a present detective!");
+                    constexpr const char* praise[] = { "You're a present detective!", "You saved Christmas!", "One for everybody!" };
+                    static int last_praise = -1;
+                    say(g, all, praise[pick_line(3, last_praise)]);
                 }
                 else
                 {
@@ -6767,12 +6780,12 @@ namespace sb
                 // The most played game (sb::count_play: one per visit through its door).
                 constexpr const char* favourite_lines[GAME_COUNT] = {
                     "The reindeer love you!",           // Jingle Flap
-                    "Ping, pong, ping, pong...",        // Ping Pong
-                    "Wheee! Down the mountain!",      // Snow Dash
+                    "Bo is so proud.",                  // Ping Pong
+                    "How's your butt?",                 // Snow Dash
                     "Sweet! Right up to the stars!",           // Gingerbread Jump
-                    "The fish know you by name!",       // Ice Fishing
+                    "You smell like it.",               // Ice Fishing
                     "The pony says thank you!",         // Winter Derby
-                    "Snowball champion of the park!",       // Snowball Fight
+                    "You need help.",                   // Snow Fort
                 };
 
                 if(int most = most_played_game(); most >= 0)
@@ -6820,17 +6833,24 @@ namespace sb
                 bool mine = record.size() > me.size() + 1 &&
                             bn::string_view(record).substr(record.size() - me.size()) == me &&
                             record[record.size() - me.size() - 1] == ' ';
-                constexpr const char* mine_lines[3][2] = {
+                constexpr const char* mine_lines[6][2] = {
                     { "That's YOU! Show-off!", "Ha ha, just kidding. Wow!" },
                     { "Nice! But can you beat", "your own record?" },
                     { "Look at that! Nobody in the", "park can catch you now!" },
+                    { "That's you! Go tell", "everyone in the park!" },
+                    { "Wow, that's yours!", "Can you teach us?" },
+                    { "We tried to beat it.", "We really did." },
                 };
-                constexpr const char* other_lines[3][2] = {
+                constexpr const char* other_lines[6][2] = {
                     { "Ooh, beat that and the", "record is yours!" },
                     { "Think you can do better?", "We think you can!" },
                     { "That one's tough! Bet you", "can still beat it." },
+                    { "Your name would look", "great up there!" },
+                    { "Go for it! We won't", "tell them you're coming." },
+                    { "We're rooting for you!", "Don't tell them, though." },
                 };
-                const char* const* reply = mine ? mine_lines[g_stats_turn % 3] : other_lines[g_stats_turn % 3];
+                static int last_mine = -1, last_other = -1;
+                const char* const* reply = mine ? mine_lines[pick_line(6, last_mine)] : other_lines[pick_line(6, last_other)];
                 say(other, reply[0], reply[1]);
             };
 
@@ -6839,12 +6859,15 @@ namespace sb
             // included) or "Thanks!".
             auto postgame_talk = [&](int g) {
                 int other = 1 - g;
-                constexpr const char* greetings[3][2] = {
+                constexpr const char* greetings[6][2] = {
                     { "Hi again! The tree still looks", "amazing, all thanks to you!" },
                     { "Merry Christmas!", "" },
                     { "Thanks for playing our game!", "We hope you liked it!" },
+                    { "Best tree we've ever had,", "and it's because of you!" },
+                    { "Good to see you again!", "What are you playing today?" },
+                    { "Look at that star!", "You did that!" },
                 };
-                const char* const* greeting = greetings[g_postgame_turn % 3];
+                const char* const* greeting = greetings[g_postgame_turn % 6];
                 ++g_postgame_turn;
                 say(g, greeting[0], greeting[1]);
                 tell_igloo_news(other);
@@ -6859,7 +6882,15 @@ namespace sb
                 }
                 else if(choice == 1)
                 {
-                    say(other, "Again? Okay! Everyone, back", "to the tree for the photo!");
+                    constexpr const char* again[][2] = {
+                        { "Again? Okay! Everyone, back", "to the tree for the photo!" },
+                        { "That's our favorite part!", "Everyone, to the tree!" },
+                        { "Photo time again!", "Everybody say cheese!" },
+                        { "Okay! Quick, everyone,", "fix your hair!" },
+                    };
+                    static int last_again = -1;
+                    const char* const* line = again[pick_line(4, last_again)];
+                    say(other, line[0], line[1]);
                     next = action::ENDING;
                 }
             };

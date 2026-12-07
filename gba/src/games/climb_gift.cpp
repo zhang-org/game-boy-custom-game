@@ -827,28 +827,25 @@ namespace sb::climb
     {
         constexpr int RESULT_X = -75, RESULT_Y = 4;         // Crumb's middle, in the result box
         constexpr int RESULT_TEXT_X = -50;
-        [[maybe_unused]] constexpr int RESULT_TEXT_W = 138;
-        constexpr int RESULT_LINES = 4;
+        [[maybe_unused]] constexpr int RESULT_TEXT_W = 139;      // (its last pixel is the gap after a letter)
+        constexpr int RESULT_LINES = 3;
 
         // By mood. Two lines each, at most RESULT_TEXT_W px wide.
         constexpr const char* RESULT_SAYS[3][RESULT_LINES][2] = {
             {
-                { "New best! I'd clap, but", "my hands are cookies!" },
-                { "You're the icing on", "the whole tower!" },
-                { "So high! My buttons", "nearly popped off!" },
-                { "New best! I only", "screamed twice." },
+                { "So high! I think I", "peed a little frosting." },
+                { "New best! Tell my oven", "I love her." },
+                { "New best! Now please", "put me down." },
             },
             {
-                { "Oh no! Have a crumb.", "It was my elbow." },
-                { "A crumb? It's warm.", "I've got plenty of me." },
-                { "Oops! Here, a crumb.", "Cinnamon helps." },
-                { "I crumble too. Here,", "have a bit of me!" },
+                { "I've seen worse.", "No, I haven't." },
+                { "Was that it? I didn't", "even get dizzy." },
+                { "Have you tried", "the stairs?" },
             },
             {
-                { "Nice climb! I only lost", "three sprinkles." },
-                { "That was fun! Again,", "before I go stale?" },
-                { "Great jumps! You must", "be part gumdrop." },
-                { "You're a good friend.", "You never nibble me." },
+                { "Nice climb! Why are you", "looking at me like that?" },
+                { "Good one! Have you", "seen my leg?" },
+                { "Again! Just keep me", "away from milk." },
             },
         };
     }

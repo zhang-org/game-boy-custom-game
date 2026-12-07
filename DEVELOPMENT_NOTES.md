@@ -399,7 +399,7 @@ Adam's rule for every mini game (stage 2 feedback): the how-to is **picture page
 | Mode | Panel header | Panel |
 |---|---|---|
 | Main mode, not all Gold | Ornaments | Bronze / Silver / Gold in a row (the next one blinks). **"Next: Silver"**, then the goal from `progress::goal_text()` (the one table, `GOALS` in `sb_progress.cpp`, owned by the integrator), the best record, then "Then collect it at the big tree!" |
-| Main mode, Gold earned | Ornaments | **"All done: Gold!"**, "You have every ornament.", the best record |
+| Main mode, Gold earned | Ornaments | **"All done: Gold!"**, "You got the Gold here!", the best record |
 | A mode without ornaments | the mode's name ("Endless") | **"Just for fun: high score only"**, then "Best: ..." from the game's `game_info::mode_record`, found **by the mode's name**, or "no record yet" |
 
 - **Which mode it describes:**

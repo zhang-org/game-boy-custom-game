@@ -164,6 +164,13 @@ namespace sb
         return min + g_rng.get_int(max - min + 1);
     }
 
+    int pick_line(int count, int& last)
+    {
+        int pick = last < 0 || last >= count ? rand_range(0, count - 1) : rand_range(0, count - 2);
+        last = last >= 0 && last < count && pick >= last ? pick + 1 : pick;
+        return last;
+    }
+
     void fade_out(int frames)
     {
         for(int i = 1; i <= frames; ++i)

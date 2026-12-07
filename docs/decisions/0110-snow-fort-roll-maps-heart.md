@@ -40,3 +40,7 @@ Billy and Lillian's lines and "How am I doing?" name whoever really caught the K
 
 ## Alyssa
 **Both of her arms are the same width now**, in every sheet made from her art (map, Santa hat, minis, skiing, Ping Pong crowd). The shade of her black jacket was exactly the outline colour, so one arm got no outline. Her jacket has its own shade (`coat_s:`), and `make_characters.py` stops if a coat colour ever equals the outline again.
+
+## Small things
+- **Your short charge is never slower than your tap:** a charged throw flies at 2.7 px a frame or more. A full charge is the same as before.
+- **A game's card after its Gold says "You got the Gold here!"** ("You have every ornament." sounded like all 7).

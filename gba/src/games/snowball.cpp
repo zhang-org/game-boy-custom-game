@@ -2246,6 +2246,12 @@ namespace
                     b.y = f.y + DIR_Y[f.facing] * 4;
                     b.speed = ! quick ? SHORT_SPEED + (LONG_SPEED - SHORT_SPEED) * power / 256 :
                               f.cpu ? CPU_QUICK_SPEED : QUICK_SPEED;
+
+                    if(! f.cpu)
+                    {
+                        b.speed = bn::max(b.speed, QUICK_SPEED);    // (a short charge is never slower than your tap)
+                    }
+
                     b.range = throw_range(power);
                     b.travelled = 0;
                     b.height = BALL_HEIGHT;
@@ -5401,7 +5407,9 @@ namespace
 
         if(mode == MODE_ROYALE)
         {
-            title.set(0, -71, game.won() ? "You win the fight!" : "Snowed under!",
+            constexpr const char* lost[] = { "Snowed under!", "You got cooked!", "Snow in your ears!" };
+            static int last = -1;
+            title.set(0, -71, game.won() ? "You win the fight!" : lost[sb::pick_line(3, last)],
                       game.won() ? sb::text_color::BLUE : sb::text_color::RED, sb::align::CENTER);
             bn::string<40> text(LEVELS[game.level()].name);
             text.append(": ");
