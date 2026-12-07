@@ -17,6 +17,7 @@
 #include "bn_vector.h"
 
 #include "sb_text.h"
+#include "sb_ui.h"
 
 namespace sb::climb
 {
@@ -142,6 +143,26 @@ namespace sb::climb
         void baby_frame(int frame, bool right);
         void show_line();
         void step_flash();
+    };
+
+    // ---- Crumb in the result box (decision 0101), once he has joined: bottom left, with two lines beside him
+    class results_crumb : public menu_animation
+    {
+    public:
+        // A new best, a short climb (he offers you a crumb), anything in between.
+        enum class mood { CHEER, OFFER, FRIENDLY };
+
+        // `pick` chooses between the mood's lines (never the same one twice in a row).
+        results_crumb(mood look, int pick);
+
+        void update() override;
+
+    private:
+        mood _mood;
+        int _t = 0;
+        bn::sprite_ptr _man;
+        bn::optional<bn::sprite_ptr> _bit;      // the crumb he holds out
+        label _text[2];
     };
 }
 

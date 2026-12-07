@@ -11,7 +11,7 @@ sprite palettes (and the light rays, Ice Fishing's fishing_rays, one more).
   climb_baby_big   32x32 the same man at 4/3 of the size, for the moment (the camera has moved in): 0-1 flying,
                    2 blinking, 3-4 talking, 5-6 overjoyed (eyes shut, arms up), 7 dizzy
   climb_wish       32x32 a shooting star falling to the lower left: 0 big, 1 small
-  climb_bits       8x8 0-1 heart (big, small), 2-3 sparkle, 4 crumbs
+  climb_bits       8x8 0-1 heart (big, small), 2-3 sparkle, 4 crumbs, 5 the crumb he offers you on the results (decision 0101)
   climb_1000       64x32 "1000 m!" in big gold letters: 0 the left half, 1 the right half
   climb_perch      64x32 the safe platform the moment ends on (48 px wide, its surface is row 12, so it's placed like
                    the 16 px high platforms): a golden, snowy ledge held up by two little stars
@@ -199,13 +199,14 @@ def wish(small):
 
 
 def bits():
-    legend = {"R": NOSE, "P": PINK, "W": WHITE, "Y": PALE, "G": GOLD, "I": ICE, "F": FUR, "L": FUR_L}
+    legend = {"R": NOSE, "P": PINK, "W": WHITE, "Y": PALE, "G": GOLD, "I": ICE, "F": FUR, "L": FUR_L, "D": FUR_D, "O": OUTLINE}
     arts = [
         [".RR.RR..", "RPWRRRR.", "RWRRRRR.", "RRRRRRR.", ".RRRRR..", "..RRR...", "...R....", "........"],
         ["........", ".R.R....", "RWRRR...", "RRRRR...", ".RRR....", "..R.....", "........", "........"],
         ["...Y....", "...Y....", "..YWY...", "YYWWWYY.", "..YWY...", "...Y....", "...Y....", "........"],
         ["........", "........", "...G....", "..GWG...", "...G....", "........", "........", "........"],
         ["........", ".F...L..", "....F...", "..L.....", ".....F..", "..F.....", "....L...", "........"],
+        ["..OOO...", ".OLLFO..", "OLFFRFO.", "OFFFFFDO", "OFGFFDDO", ".OFFDDO.", "..OOOO..", "........"],
     ]
     frames = []
     for art in arts:

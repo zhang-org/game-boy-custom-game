@@ -41,7 +41,7 @@ namespace sb::climb
         // climb_baby's and climb_baby_big's frames, and climb_bits'.
         enum { BABY_FLY = 0, BABY_CARRY = 2, BABY_TIRED = 4, BABY_WAVE = 6 };
         enum { BIG_FLY = 0, BIG_BLINK = 2, BIG_TALK = 3, BIG_JOY = 5, BIG_DIZZY = 7 };
-        enum { BIT_HEART = 0, BIT_HEART_SMALL = 1, BIT_SPARKLE = 2, BIT_CRUMBS = 4 };
+        enum { BIT_HEART = 0, BIT_HEART_SMALL = 1, BIT_SPARKLE = 2, BIT_CRUMBS = 4, BIT_OFFER = 5 };
 
         constexpr int REST_PANT = 34, REST_WAVE = 92, REST_GONE = 260;     // after a catch, in frames
 
@@ -820,5 +820,103 @@ namespace sb::climb
         }
 
         return true;
+    }
+
+    // ============================================================================================== the results
+    namespace
+    {
+        constexpr int RESULT_X = -75, RESULT_Y = 4;         // Crumb's middle, in the result box
+        constexpr int RESULT_TEXT_X = -50;
+        [[maybe_unused]] constexpr int RESULT_TEXT_W = 138;
+        constexpr int RESULT_LINES = 4;
+
+        // By mood. Two lines each, at most RESULT_TEXT_W px wide.
+        constexpr const char* RESULT_SAYS[3][RESULT_LINES][2] = {
+            {
+                { "New best! I'd clap, but", "my hands are cookies!" },
+                { "You're the icing on", "the whole tower!" },
+                { "So high! My buttons", "nearly popped off!" },
+                { "New best! I only", "screamed twice." },
+            },
+            {
+                { "Oh no! Have a crumb.", "It was my elbow." },
+                { "A crumb? It's warm.", "I've got plenty of me." },
+                { "Oops! Here, a crumb.", "Cinnamon helps." },
+                { "I crumble too. Here,", "have a bit of me!" },
+            },
+            {
+                { "Nice climb! I only lost", "three sprinkles." },
+                { "That was fun! Again,", "before I go stale?" },
+                { "Great jumps! You must", "be part gumdrop." },
+                { "You're a good friend.", "You never nibble me." },
+            },
+        };
+    }
+
+    results_crumb::results_crumb(mood look, int pick) :
+        _mood(look),
+        _man(make(bn::sprite_items::climb_baby_big, BIG_FLY, 0))
+    {
+#ifdef SB_DEV
+        // Every line fits (checked each time, whichever one shows).
+        for(const auto& says : RESULT_SAYS)
+        {
+            for(const auto& lines : says)
+            {
+                for(const char* line : lines)
+                {
+                    SB_CHECK(text_width(line) <= RESULT_TEXT_W, "climb crumb line too wide ", text_width(line), " ", line);
+                }
+            }
+        }
+#endif
+
+        static int s_last[3] = { -1, -1, -1 };
+        int& last = s_last[int(look)];
+        pick %= RESULT_LINES;
+        pick = pick == last ? (pick + 1) % RESULT_LINES : pick;
+        last = pick;
+        _man.set_bg_priority(0);
+
+        if(look == mood::OFFER)
+        {
+            _bit = make(bn::sprite_items::climb_bits, BIT_OFFER, -1);
+            _bit->set_bg_priority(0);
+        }
+
+        for(int i = 0; i < 2; ++i)
+        {
+            _text[i].set(RESULT_TEXT_X, -2 + i * 14, RESULT_SAYS[int(look)][pick][i]);
+        }
+
+        SB_EV("climb results crumb ", int(look), " line ", pick);
+        update();
+    }
+
+    void results_crumb::update()
+    {
+        int frame = _t % 130 > 123 ? int(BIG_BLINK) : _t < 70 ? BIG_TALK + (_t / 6) % 2 : int(BIG_FLY);
+        int hop = 0;
+
+        if(_mood == mood::CHEER)
+        {
+            // Arms up, hopping: for a while, then now and then.
+            if(_t < 144 || _t % 144 < 48)
+            {
+                int beat = _t % 24;
+                frame = BIG_JOY + (_t / 8) % 2;
+                hop = beat * (24 - beat) / 24;
+            }
+        }
+
+        _man.set_tiles(bn::sprite_items::climb_baby_big.tiles_item(), frame);
+        _man.set_position(RESULT_X, RESULT_Y - hop);
+
+        if(_bit)
+        {
+            _bit->set_position(RESULT_X + 14, RESULT_Y - 4 - ((_t / 16) % 4 == 1));
+        }
+
+        ++_t;
     }
 }

@@ -220,7 +220,8 @@ namespace sb
         }
     }
 
-    int menu(int x, int y, const bn::span<const bn::string_view>& items, int start, bool allow_cancel)
+    int menu(int x, int y, const bn::span<const bn::string_view>& items, int start, bool allow_cancel,
+             menu_animation* animation)
     {
         int count = items.size();
         int widest = 0;
@@ -254,6 +255,12 @@ namespace sb
         while(! done)
         {
             cursor.set(text_x(x) + 8, text_y(y + 1 + selected * 2), ">", text_color::RED);
+
+            if(animation)
+            {
+                animation->update();
+            }
+
             update();
 
             if(bn::keypad::up_pressed())

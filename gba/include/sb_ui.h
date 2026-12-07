@@ -30,10 +30,18 @@ namespace sb
     // that scene ends, before any other background is created (see ui_init()).
     void ui_release();
 
+    // Something that moves beside a menu: menu() calls update() every frame while it waits.
+    class menu_animation
+    {
+    public:
+        virtual ~menu_animation() = default;
+        virtual void update() = 0;
+    };
+
     // Shows a vertical menu inside a box and waits for a choice. Returns the chosen index,
     // or -1 if `allow_cancel` is true and the player presses B.
     int menu(int tile_x, int tile_y, const bn::span<const bn::string_view>& items, int start = 0,
-             bool allow_cancel = true);
+             bool allow_cancel = true, menu_animation* animation = nullptr);
 
     // Shows a message box at the bottom of the screen with up to 3 lines and waits for A (or B).
     void message(const bn::string_view& line1, const bn::string_view& line2 = "",
