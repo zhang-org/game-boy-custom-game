@@ -28,6 +28,21 @@ namespace sb
         constexpr int main_save_area_size = 2048;   // both copies (docs/decisions/0007-dev-sram-area.md)
         constexpr int max_games = 8;
 
+        // Save files (decision 0089): where file f's two copies start, its top 5 (two copies too) and the note of which
+        // file was played last.
+        constexpr int file_bases[save_file_count] = { 0, 4096, 6144 };
+        constexpr int top_offset = 8192, top_copy_size = 512;
+        constexpr int last_file_offset = 11264;
+        static_assert(last_file_offset >= top_offset + save_file_count * top_copy_size * 2);
+        static_assert(last_file_offset + 256 <= sram_sled_ghosts_offset);
+        int g_file = 0;
+        bool g_file_known = false;      // (read from SRAM by the first save_init())
+
+        int copy_offset(int copy)
+        {
+            return file_bases[g_file] + slot_offsets[copy];
+        }
+
 #ifdef SB_DEV
         // Dev ROM save check (save_write()): true until the first write after save_init() fell back to defaults
         // (a new save, or an older version that started fresh) or converted an older version. That write's other
@@ -335,7 +350,7 @@ namespace sb
 
             for(int copy = 0; copy < 2; ++copy)
             {
-                bn::sram::read_offset(g_old_v7, slot_offsets[copy]);
+                bn::sram::read_offset(g_old_v7, copy_offset(copy));
 
                 if(valid_as(g_old_v7, '7') && (newest < 0 || g_old_v7.sequence > newest_sequence))
                 {
@@ -349,7 +364,7 @@ namespace sb
                 return false;
             }
 
-            bn::sram::read_offset(g_old_v7, slot_offsets[newest]);
+            bn::sram::read_offset(g_old_v7, copy_offset(newest));
             convert_v7_to_v8(g_old_v7, g_data);
 
             // save_write() writes sequence + 1 to slot (sequence + 1) & 1. The game always wrote sequence S to slot
@@ -368,6 +383,226 @@ namespace sb
 #endif
             return true;
         }
+
+        // ---- Top 5 (decision 0089)
+        struct top_data
+        {
+            char tag[8];
+            int sequence;
+            top_entry boards[12][top_places];       // score_board; room for a few more
+            unsigned checksum;
+        };
+
+        constexpr char top_tag[8] = { 'S', 'B', 'T', 'O', 'P', '5', '0', '1' };
+        constexpr int board_count = int(score_board::COUNT);
+        static_assert(sizeof(top_data) <= top_copy_size);
+        static_assert(board_count <= 12);
+        BN_DATA_EWRAM_BSS top_data g_top;
+        BN_DATA_EWRAM_BSS top_data g_top_scratch;
+        int g_last_place = -1;
+        score_board g_last_board = score_board::NONE;
+
+        struct board_source
+        {
+            int game;       // the game's best score ...
+            int slot;       // ... or this extra record slot
+        };
+
+        constexpr board_source board_sources[board_count] = {
+            { GAME_FLAPPY, -1 }, { GAME_CLIMB, -1 }, { -1, record_slot::FISHING_BEST }, { -1, record_slot::SLED_ENDLESS },
+            { -1, record_slot::HORSE_ENDLESS }, { -1, record_slot::SNOWBALL_ENDLESS }, { -1, record_slot::HORSE_FIRST },
+            { -1, record_slot::HORSE_FIRST + 1 }, { -1, record_slot::HORSE_FIRST + 2 },
+        };
+
+        int top_copy_offset(int copy)
+        {
+            return top_offset + (g_file * 2 + copy) * top_copy_size;
+        }
+
+        void top_clear()
+        {
+            g_top = top_data();
+
+            for(auto& board : g_top.boards)
+            {
+                for(top_entry& entry : board)
+                {
+                    entry = top_entry();
+                }
+            }
+
+            for(int i = 0; i < 8; ++i)
+            {
+                g_top.tag[i] = top_tag[i];
+            }
+        }
+
+        void top_write()
+        {
+            ++g_top.sequence;
+            g_top.checksum = checksum_of(&g_top, int(sizeof(top_data) - sizeof(unsigned)));
+            bn::sram::write_offset(g_top, top_copy_offset(g_top.sequence & 1));
+        }
+
+        bool top_valid(const top_data& data)
+        {
+            for(int i = 0; i < 8; ++i)
+            {
+                if(data.tag[i] != top_tag[i])
+                {
+                    return false;
+                }
+            }
+
+            return data.checksum == checksum_of(&data, int(sizeof(top_data) - sizeof(unsigned)));
+        }
+
+        // Puts a run on a board: its place (after an equal score that was there first), or -1. Not saved.
+        int top_insert(int board, int score, int character)
+        {
+            top_entry (&places)[top_places] = g_top.boards[board];
+            int place = 0;
+
+            while(place < top_places && places[place].score >= score)
+            {
+                ++place;
+            }
+
+            if(score <= 0 || place == top_places)
+            {
+                return -1;
+            }
+
+            for(int p = top_places - 1; p > place; --p)
+            {
+                places[p] = places[p - 1];
+            }
+
+            places[place].score = score;
+            places[place].character = character;
+            return place;
+        }
+
+        // The file's top 5 (`fresh`: start it again), then any record that isn't on its board yet: the ones set before
+        // the top 5 existed.
+        void top_load(bool fresh, bool write)
+        {
+            top_clear();
+            g_last_place = -1;
+
+            for(int copy = 0; copy < 2 && ! fresh; ++copy)
+            {
+                bn::sram::read_offset(g_top_scratch, top_copy_offset(copy));
+
+                if(top_valid(g_top_scratch) && g_top_scratch.sequence > g_top.sequence)
+                {
+                    g_top = g_top_scratch;
+                }
+            }
+
+            bool changed = fresh;
+
+            for(int board = 0; board < board_count; ++board)
+            {
+                const board_source& from = board_sources[board];
+                const high_score& best = from.game >= 0 ? g_data.best[from.game] : g_data.extra[from.slot];
+
+                if(best.score > g_top.boards[board][0].score && best.character >= 0 && best.character < character_count)
+                {
+                    top_insert(board, best.score, best.character);
+                    changed = true;
+                }
+            }
+
+            if(changed && write)
+            {
+                top_write();
+                top_write();        // (both copies)
+            }
+        }
+
+        void top_submit(int game, int slot, int score, int character)
+        {
+            g_last_place = -1;
+            g_last_board = score_board::NONE;
+
+            for(int board = 0; board < board_count; ++board)
+            {
+                if(game >= 0 ? board_sources[board].game == game : board_sources[board].slot == slot)
+                {
+                    g_last_board = score_board(board);
+                    g_last_place = top_insert(board, score, character);
+
+                    if(g_last_place >= 0)
+                    {
+                        SB_EV("top5 board ", board, " place ", g_last_place + 1, " score ", score, " ", character_name(character));
+                        top_write();
+                    }
+                }
+            }
+        }
+
+        // Which file was played last.
+        struct last_file_note
+        {
+            char tag[8];
+            int file;
+            int check;      // ~file
+        };
+
+        constexpr char last_file_tag[8] = { 'S', 'B', 'F', 'I', 'L', 'E', '0', '1' };
+
+        int read_last_file()
+        {
+            last_file_note note;
+            bn::sram::read_offset(note, last_file_offset);
+            bool ok = note.check == ~note.file && note.file >= 0 && note.file < save_file_count;
+
+            for(int i = 0; i < 8; ++i)
+            {
+                ok = ok && note.tag[i] == last_file_tag[i];
+            }
+
+            return ok ? note.file : 0;
+        }
+
+        void write_last_file()
+        {
+            last_file_note note;
+
+            for(int i = 0; i < 8; ++i)
+            {
+                note.tag[i] = last_file_tag[i];
+            }
+
+            note.file = g_file;
+            note.check = ~g_file;
+            bn::sram::write_offset(note, last_file_offset);
+        }
+
+        // The newest valid copy of the played file into g_data. Returns which copy, or -1.
+        int load_newest(bool (&valid_copy)[2], bool& unconvertible_version)
+        {
+            int loaded = -1;
+
+            for(int copy = 0; copy < 2; ++copy)
+            {
+                bn::sram::read_offset(g_scratch, copy_offset(copy));
+                valid_copy[copy] = valid(g_scratch);
+                unconvertible_version = unconvertible_version ||
+                        (snowberry_tag(g_scratch.tag) && g_scratch.tag[7] < oldest_convertible_version);
+
+                if(valid_copy[copy] && (loaded < 0 || g_scratch.sequence > g_data.sequence))
+                {
+                    g_data = g_scratch;
+                    loaded = copy;
+                }
+            }
+
+            return loaded;
+        }
+
+        int g_peek_from = -1;       // save_peek_begin(): the file really being played
 
         bool submit(high_score& entry, int score, int character)
         {
@@ -403,21 +638,14 @@ namespace sb
         // sequence wins.
         bool valid_copy[2] = { false, false };
         bool unconvertible_version = false;
-        int loaded = -1;
 
-        for(int copy = 0; copy < 2; ++copy)
+        if(! g_file_known)
         {
-            bn::sram::read_offset(g_scratch, slot_offsets[copy]);
-            valid_copy[copy] = valid(g_scratch);
-            unconvertible_version = unconvertible_version ||
-                    (snowberry_tag(g_scratch.tag) && g_scratch.tag[7] < oldest_convertible_version);
-
-            if(valid_copy[copy] && (loaded < 0 || g_scratch.sequence > g_data.sequence))
-            {
-                g_data = g_scratch;
-                loaded = copy;
-            }
+            g_file = read_last_file();
+            g_file_known = true;
         }
+
+        int loaded = load_newest(valid_copy, unconvertible_version);
 
         if(loaded >= 0)
         {
@@ -427,7 +655,7 @@ namespace sb
             if(! valid_copy[other])
             {
                 // Right after a conversion the other copy is still the old version until the second write: fine.
-                bn::sram::read_offset(g_old_v7, slot_offsets[other]);
+                bn::sram::read_offset(g_old_v7, copy_offset(other));
 
                 if(valid_as(g_old_v7, '7'))
                 {
@@ -439,6 +667,7 @@ namespace sb
                 }
             }
 #endif
+            top_load(false, true);
             return;
         }
 
@@ -451,6 +680,7 @@ namespace sb
         if(load_older_save())
         {
             save_write();
+            top_load(false, true);
             return;
         }
 
@@ -465,13 +695,80 @@ namespace sb
         set_defaults();
         save_write();
         save_write();
+        top_load(true, true);
+    }
+
+    // ---- Save files (decision 0089)
+    int save_file()
+    {
+        return g_file;
+    }
+
+    void select_save_file(int file)
+    {
+        g_file = bn::clamp(file, 0, save_file_count - 1);
+        g_file_known = true;
+        save_init();
+        write_last_file();
+        SB_EV("save file ", g_file + 1);
+    }
+
+    void erase_save_file(int file)
+    {
+        bn::sram::set_bytes(0xFF, main_save_area_size, file_bases[file]);
+        bn::sram::set_bytes(0xFF, top_copy_size * 2, top_offset + file * top_copy_size * 2);
+        SB_EV("save file ", file + 1, " erased");
+
+        if(file == g_file)
+        {
+            save_init();        // (something valid behind the getters: a fresh save)
+        }
+    }
+
+    bool save_peek_begin(int file)
+    {
+        g_peek_from = g_file;
+        g_file = file;
+        bool valid_copy[2] = { false, false };
+        bool old_version = false;
+
+        if(load_newest(valid_copy, old_version) < 0)
+        {
+            set_defaults();
+            return false;
+        }
+
+        return true;
+    }
+
+    void save_peek_end()
+    {
+        bool valid_copy[2] = { false, false };
+        bool old_version = false;
+        g_file = g_peek_from;
+        load_newest(valid_copy, old_version);       // (every change is saved at once, so SRAM has it all)
+    }
+
+    top_entry top_score(score_board board, int place)
+    {
+        return g_top.boards[int(board)][place];
+    }
+
+    int last_top_place()
+    {
+        return g_last_place;
+    }
+
+    score_board last_top_board()
+    {
+        return g_last_board;
     }
 
     void save_write()
     {
         ++g_data.sequence;
         g_data.checksum = checksum_of(&g_data, int(sizeof(save_data) - sizeof(unsigned)));
-        bn::sram::write_offset(g_data, slot_offsets[g_data.sequence & 1]);
+        bn::sram::write_offset(g_data, copy_offset(g_data.sequence & 1));
 
 #ifdef SB_DEV
         // Dev ROM: read both copies back. The one just written must be valid and equal to memory; the other one
@@ -482,7 +779,7 @@ namespace sb
         for(int copy = 0; copy < 2; ++copy)
         {
             bool written = copy == (g_data.sequence & 1);
-            bn::sram::read_offset(back, slot_offsets[copy]);
+            bn::sram::read_offset(back, copy_offset(copy));
             const char* why = nullptr;
 
             if(! valid(back))
@@ -533,6 +830,7 @@ namespace sb
     bool submit_score(int game, int score, int character)
     {
         bool beaten = submit(g_data.best[game], score, character);
+        top_submit(game, -1, score, character);
         SB_DEV_ONLY(if(beaten) { SB_EV("record best ", game, " ", score, " ", character_name(character)); })
         return beaten;
     }
@@ -550,6 +848,7 @@ namespace sb
     bool submit_extra(int slot, int score, int character)
     {
         bool beaten = submit(g_data.extra[slot], score, character);
+        top_submit(-1, slot, score, character);
         SB_DEV_ONLY(if(beaten) { SB_EV("record extra ", slot, " ", score, " ", character_name(character)); })
         return beaten;
     }
@@ -939,7 +1238,7 @@ namespace sb
         for(int at = 0; at < dev_main_save_size; at += int(sizeof(dev_chunk)))
         {
             dev_chunk chunk;
-            bn::sram::read_offset(chunk, at);
+            bn::sram::read_offset(chunk, file_bases[g_file] + at);
             bn::sram::write_offset(chunk, sram_offset + at);
             sum = dev_hash(sum, chunk);
         }
@@ -967,16 +1266,16 @@ namespace sb
         {
             dev_chunk chunk;
             bn::sram::read_offset(chunk, sram_offset + at);
-            bn::sram::write_offset(chunk, at);
+            bn::sram::write_offset(chunk, file_bases[g_file] + at);
         }
 
+        bn::sram::set_bytes(0xFF, top_copy_size * 2, top_copy_offset(0));
         save_init();
     }
 
     void dev_new_save()
     {
-        bn::sram::set_bytes(0xFF, dev_main_save_size, 0);
-        save_init();
+        erase_save_file(g_file);
     }
 
 #ifdef SB_SAVE_SELFTEST
@@ -1133,6 +1432,7 @@ namespace sb
     void save_selftest()
     {
         g_save_failures = 0;
+        g_file = 0;
         BN_LOG("SAVE selftest start: sizeof v8 ", int(sizeof(save_data)), " v7 ", int(sizeof(save_data_v7)));
 
         // 1. A v7 save (copy 0: sequence 40, copy 1: sequence 41, the newer one, with other values) converts.
@@ -1225,6 +1525,51 @@ namespace sb
         save_check(g_dev_conversions == conversions && extra_score(record_slot::SLED_ENDLESS) == 0 &&
                    best_score(0) == 0 && tag_version_at(0) == '8' && ghost_byte() == 0xFF,
                    "v6 save: starts fresh, ghosts erased, not converted");
+
+        // 9. Save files and the top 5 (decision 0089): each file on its own, a record from before the top 5 gets its
+        // place, equal scores keep their order, a peek changes nothing.
+        for(int file = save_file_count - 1; file >= 0; --file)
+        {
+            erase_save_file(file);
+        }
+
+        select_save_file(0);
+        submit_score(GAME_CLIMB, 300, 1);
+        submit_score(GAME_CLIMB, 500, 2);
+        submit_score(GAME_CLIMB, 300, 3);
+        save_check(last_top_place() == 2 && top_score(score_board::CLIMB, 0).character == 2 &&
+                   top_score(score_board::CLIMB, 1).character == 1 && top_score(score_board::CLIMB, 2).character == 3,
+                   "top 5: sorted, an equal score goes after the one before");
+        select_save_file(1);
+        save_check(best_score(GAME_CLIMB) == 0 && top_score(score_board::CLIMB, 0).score == 0, "file 2 starts empty");
+        submit_extra(record_slot::FISHING_BEST, 77, 4);
+
+        for(int run = 1; run <= 6; ++run)
+        {
+            submit_extra(record_slot::FISHING_BEST, run * 10, 5);
+        }
+
+        save_check(top_score(score_board::FISHING, 0).score == 77 && top_score(score_board::FISHING, 4).score == 30 &&
+                   extra_score(record_slot::FISHING_BEST) == 77, "top 5: the sixth best falls off");
+        submit_extra(record_slot::FISHING_BEST, 5, 5);
+        save_check(last_top_place() == -1, "top 5: a low run has no place");
+        save_check(save_peek_begin(0) && best_score(GAME_CLIMB) == 500, "peek: reads file 1");
+        save_peek_end();
+        save_check(extra_score(record_slot::FISHING_BEST) == 77 && save_file() == 1, "peek: back to file 2");
+        save_check(! save_peek_begin(2), "peek: file 3 is empty");
+        save_peek_end();
+        g_file_known = false;
+        save_init();
+        save_check(save_file() == 1 && extra_score(record_slot::FISHING_BEST) == 77 &&
+                   top_score(score_board::FISHING, 0).score == 77, "power on: the file played last");
+        select_save_file(0);
+        bn::sram::set_bytes(0xFF, top_copy_size * 2, top_copy_offset(0));
+        save_init();
+        save_check(top_score(score_board::CLIMB, 0).score == 500 && top_score(score_board::CLIMB, 1).score == 0,
+                   "a record from before the top 5 gets its place");
+        erase_save_file(1);
+        save_check(best_score(GAME_CLIMB) == 500 && ! save_peek_begin(1), "erase file 2: file 1 stays");
+        save_peek_end();
 
         // Leave a new save (as Presets > New save).
         dev_new_save();

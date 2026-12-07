@@ -10,11 +10,43 @@ namespace sb
     // Reads SRAM. Call once at boot (main.cpp does this).
     void save_init();
 
+    // ---- Save files (decision 0089): three, each with its own story, high scores and settings. Everything below reads
+    // and writes the file being played. The one played last is loaded at boot; file 0 is where the only save used to be,
+    // so an older save simply is file 1.
+    constexpr int save_file_count = 3;
+    int save_file();                        // the file being played (0..2)
+    void select_save_file(int file);        // loads it (a new one starts fresh) and remembers it for the next boot
+    void erase_save_file(int file);         // back to a new cartridge (both copies)
+    // For the file screen: file `file`'s data behind every getter (sb_progress too) until save_peek_end(). Writes
+    // nothing. Returns false if the file is empty (then the getters read a fresh save). Call nothing that saves between.
+    bool save_peek_begin(int file);
+    void save_peek_end();
+
+    // ---- Top 5 (decision 0089): the five best runs of every mode with a score (the same person can be in it more
+    // than once). submit_score() and submit_extra() keep them, so a game only submits each finished run once. (Ping Pong's
+    // and Battle Royale's wins are ranked from the win tallies instead.)
+    enum class score_board : signed char
+    {
+        NONE = -1, FLAPPY, CLIMB, FISHING, SLED, CROSS_COUNTRY, SNOWBALL, HORSE_EASY, HORSE_MEDIUM, HORSE_HARD, COUNT
+    };
+    constexpr int top_places = 5;
+
+    struct top_entry
+    {
+        int score = 0;          // as saved: higher = better, 0 = nobody
+        int character = -1;
+    };
+
+    top_entry top_score(score_board board, int place);      // place 0..4
+    // The place (0..4) the last submitted run took on its board, or -1 for none; and that board.
+    int last_top_place();
+    score_board last_top_board();
+
     // Best score for a game (0 if nobody has played yet) and the name of who set it ("" if none).
     int best_score(int game);
     const char* best_name(int game);
 
-    // Records a finished game's score. Returns true (and saves) if it beat the old record.
+    // Records a finished game's score (and its place in the top 5, see above). Returns true (and saves) if it beat the old record.
     bool submit_score(int game, int score, int character);
 
     // Extra records, for games that keep more than one (e.g. one per difficulty or mode). Which game uses
@@ -206,18 +238,18 @@ namespace sb
     // anyway; an emulator then writes SRAM to its .sav / .srm file itself (decision 0064).
     void save_write();
 
-    // The old Sled Dash ghost area of the cartridge SRAM (docs/decisions/0007-dev-sram-area.md). Unused since
-    // stage 3 (no ghost, decision 0023); save_reset_story() and a save conversion (decision 0066) leave it alone (a
-    // save version too old to convert, from before v0.1, still erases it).
-    constexpr int sram_sled_ghosts_offset = 4096;
-    constexpr int sram_sled_ghosts_size = 18688 - 4096;
+    // SRAM (docs/decisions/0007-dev-sram-area.md, 0089): 0-2047 file 0, 4096-8191 files 1 and 2, 8192-11263 the top 5 of
+    // each file, 11264-11519 which file was played last. The files from 4096 on took over part of the old Sled Dash
+    // ghost area (4096-18687, unused since decision 0023); the rest of it is still free:
+    constexpr int sram_sled_ghosts_offset = 11520;
+    constexpr int sram_sled_ghosts_size = 18688 - 11520;
 }
 
 #ifdef SB_DEV
 namespace sb
 {
     // ---- Dev ROM only (sb_dev.cpp, docs/decisions/0007-dev-sram-area.md) ----
-    // Save snapshots copy the main save area (both copies of save_data) as raw bytes, so a snapshot restores
+    // Save snapshots copy the played file's main save area (both copies of save_data) as raw bytes, so a snapshot restores
     // exactly what the cartridge held, whatever the save version.
     constexpr int dev_main_save_size = 2048;
 
@@ -227,7 +259,8 @@ namespace sb
     // The checksum of dev_main_save_size bytes at `sram_offset` (to check a snapshot before restoring it).
     unsigned dev_sram_checksum(int sram_offset);
 
-    // Copies dev_main_save_size bytes from `sram_offset` over the main save area and reloads it into RAM
+    // Copies dev_main_save_size bytes from `sram_offset` over the played file's save area (its top 5 starts again from
+    // the records in it) and reloads it into RAM
     // (save_init()). The caller sets the player character again (set_player_character(last_character())).
     void dev_restore_main_save_from(int sram_offset);
 
