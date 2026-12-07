@@ -412,11 +412,11 @@ namespace
         { bn::sprite_items::ski_alyssa, bn::sprite_items::ski_alyssa_hat },
     };
 
-    // The skier's sheet: the player's with their own Santa hat if it's on; anyone else plain (Cherry: hers).
+    // The skier's sheet, with their own Santa hat if it's on (decision 0091; Cherry: hers).
     const bn::sprite_item& ski_sheet(int character)
     {
         const ski_sheets& s = SKI_SHEETS[character];
-        return character == sb::player_character() && sb::progress::santa_hat_on(character) ? s.hat : s.plain;
+        return sb::progress::santa_hat_on(character) ? s.hat : s.plain;
     }
 
     // Who skis with you: Cherry (decision 0065). When you are Cherry, her three Sled pushers (family_pushers(),

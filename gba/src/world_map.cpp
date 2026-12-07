@@ -2620,7 +2620,7 @@ namespace sb
                 }
 
                 npc& n = *jogger;
-                const bn::sprite_item& item = bn::sprite_items::chr_cheng;
+                const bn::sprite_item& item = character_sprite(n.character);      // (with his hat: 0091)
                 int view = jog.dir == DIR_DOWN ? 0 : jog.dir == DIR_UP ? 1 : 2;
 
                 if(jog.move_left > 0)
@@ -5745,6 +5745,64 @@ namespace sb
                 message(line[0], line[1]);
             };
 
+            // Playing as Cherry (decision 0091), the last thing in a talk is their hat: she gives them a Santa hat, or takes
+            // off the one they wear. Saved, and they wear it everywhere (character_sprite()). `frame`: how they stand now.
+            // Not when the talk leads off the map (the ending).
+            auto cherry_hat = [&](npc& n, int frame) {
+                if(player_character() != chr::CHERRY || next != action::NONE)
+                {
+                    return;
+                }
+
+                constexpr const char* thanks[][2] = {       // (sb::chr order)
+                    { "A Santa hat? Quick, someone", "take a photo of ME for once!" },
+                    { "New gear! Plus ten warmth,", "plus a hundred style!" },
+                    { "Warm ears! Now I can fish", "all day long!" },
+                    { "I feel faster already! Is", "this a ping pong hat?" },
+                    { "", "" },                             // (Cherry: never asked)
+                    { "So soft! Pepper and Begonia", "will want to nap in it!" },
+                    { "Will it stay on when I run?", "Let's find out!" },
+                    { "I love it! Do you have one", "for the pony too?" },
+                    { "Cool! Now I look like Santa!", "My snowman will be jealous!" },
+                    { "It's perfect for riding!", "Giddy up! Ho ho ho!" },
+                };
+                static_assert(sizeof(thanks) / sizeof(thanks[0]) == character_count);
+                constexpr bn::string_view give_items[] = { "Yes!", "Not now" };
+                constexpr bn::string_view take_items[] = { "Leave it on", "Take it off" };  // (a quick A leaves it on)
+                const char* name = character_name(n.character);
+                bool worn = progress::santa_hat_on(n.character);
+                bn::string<32> question(worn ? "Take off " : "Give ");
+                question.append(name);
+                question.append(worn ? "'s Santa hat?" : " a Santa hat?");
+                bool yes = worn ? ask(question, "It looks so festive!", "", take_items, 0) == 1 :
+                                  ask(question, "You knitted one for them,", "just like yours!", give_items, 1) == 0;
+                SB_EV("Cherry's hats: ", name, worn ? " take off " : " give ", yes ? "yes" : "no");
+
+                if(! yes)
+                {
+                    return;
+                }
+
+                if(worn)
+                {
+                    progress::set_santa_hat_on(n.character, false);
+                }
+                else
+                {
+                    progress::give_santa_hat(n.character);
+                }
+
+                const bn::sprite_item& item = character_sprite(n.character);
+                bn::sprite_palette_ptr palette = n.sprite.palette();
+                palette.set_colors(item.palette_item());        // in place: no new palette
+                n.sprite.set_tiles(item.tiles_item(), frame);
+                sfx(bn::sound_items::sfx_confirm);
+                bn::string<24> who_line(name);
+                who_line.append(":");
+                message(who_line, worn ? "Okay! Keep it safe for me." : thanks[n.character][0],
+                        worn ? "My hair needs some air!" : thanks[n.character][1]);
+            };
+
             auto talk_to_horse = [&]() {
                 clear_info();
 
@@ -5809,6 +5867,7 @@ namespace sb
                     const char* const* line = own_line(rider->character);
                     SB_EV("living town: talked to the rider ", character_name(rider->character));
                     message(who_line, line[0], line[1]);
+                    cherry_hat(*rider, FRAME_SIDE_SIT);
                     rider->sprite.set_horizontal_flip(pony_way < 0);
                     pony_stopped = false;
                     return;
@@ -10181,12 +10240,24 @@ namespace sb
                                     n && n->spot >= world_npc_spot_count)
                             {
                                 clear_info();
+                                bool handing_over = progress::pending_handover_game() >= 0;
                                 talk_to_guide(*n);
+
+                                if(! handing_over)
+                                {
+                                    cherry_hat(*n, FRAME_DOWN);
+                                }
                             }
                             else if(n && spot_role(n->spot) == npc_role::IGLOO_FISHER)
                             {
                                 clear_info();
+                                bool had_bait = progress::has_king_bait();
                                 talk_to_igloo(*n);
+
+                                if(progress::has_king_bait() == had_bait)       // (not right after the golden bait)
+                                {
+                                    cherry_hat(*n, FRAME_DOWN);
+                                }
                             }
                             else if(n && n == builder)
                             {
@@ -10194,6 +10265,7 @@ namespace sb
                                 n->sprite.set_tiles(character_sprite(n->character).tiles_item(), face);
                                 n->sprite.set_horizontal_flip(dir == DIR_RIGHT);
                                 design_snowman(n);
+                                cherry_hat(*n, face);
                             }
                             else if(n)
                             {
@@ -10271,6 +10343,7 @@ namespace sb
                                     }
                                 }
 
+                                cherry_hat(*n, face);
                                 n->sprite.set_tiles(character_sprite(n->character).tiles_item(), FRAME_DOWN);
                                 n->sprite.set_horizontal_flip(false);
                             }
