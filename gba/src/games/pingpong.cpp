@@ -311,10 +311,10 @@ namespace
     // From its bounce until it reaches you it drifts this far sideways (decision 0097): always enough to notice.
     constexpr int MALONG_SPIN_DRIFT_MIN = 17, MALONG_SPIN_DRIFT_MAX = 32;
     constexpr int MALONG_SPIN_MIN = 36, MALONG_SPIN_MAX = 72;   // its spin, in 1/4096 (0.009-0.018)
-    // ... and mistime MALONG_SUPER_AFTER returns in a row (held too long: "Weak return"; or swung too early, so the ball
-    // only got pushed back) and he plays his DRAGON SMASH (malong_super()): nobody gets that one back. All three
-    // in one rally: every serve starts the count again (decision 0096), and so does any return that isn't mistimed.
-    constexpr int MALONG_SUPER_AFTER = 3;
+    // ... and return MALONG_SUPER_AFTER balls in a row without a timed swing of your own (an automatic return, too early,
+    // or held too long: "Weak return") and he plays his DRAGON SMASH (malong_super()): nobody gets that one back. All in
+    // one rally: every serve starts the count again, and so does any ball you swing at in time (decisions 0096, 0103).
+    constexpr int MALONG_SUPER_AFTER = 4;
     constexpr const char* MALONG_NAME = "Ma Long";
 
     // ---- Training with the ball robot (same Easy / Medium / Hard choice as a match)
@@ -1050,8 +1050,7 @@ namespace
         int shot_in = 0;            // dev ROM: a screenshot this many frames from now (SB_SHOT shot_name)
         const char* shot_name = "";
         bool malong_smash_shot = false;
-        int mistimed = 0;           // Ma Long (decision 0088): your mistimed returns in a row ...
-        bool swung_early = false;   // ... you swung too early at this ball ...
+        int mistimed = 0;           // Ma Long (decision 0088): your returns in a row without a timed swing ...
         bool super_next = false;    // ... his next hit is the Dragon Smash ...
         bool super_now = false;     // ... and now he plays it (play() runs malong_super())
         int malong_lobs = 0;        // this match: his lobs ...
@@ -1499,7 +1498,6 @@ namespace
             cpu_tired = 0;
             cpu_boost = 1;
             contact_by_cpu = false;
-            swung_early = false;
             mistimed = 0;           // (each rally counts its own: decision 0096)
             super_next = false;
             super_now = false;
@@ -1873,7 +1871,7 @@ namespace
             ball.spin = 0;
             plan_shot(ball, tx, tz, frames);
             last_perfect = false;
-            count_return(swung_early);
+            count_return(true);
             after_hit(PLAYER, kind, power);
             sb::sfx(bn::sound_items::sfx_paddle);
         }
@@ -1889,13 +1887,14 @@ namespace
                    dx <= right && dx >= -left;
         }
 
-        // A return of yours against Ma Long: mistimed or not (MALONG_SUPER_AFTER in a row: the Dragon Smash).
-        void count_return([[maybe_unused]] bool late_or_early)
+        // A return of yours against Ma Long: without a timed swing, or with one (MALONG_SUPER_AFTER without one in a
+        // row: the Dragon Smash).
+        void count_return([[maybe_unused]] bool no_swing)
         {
 #ifdef SBT_PONG_SUPER
-            late_or_early = true;       // test builds: every return counts as mistimed
+            no_swing = true;            // test builds: every return counts
 #endif
-            mistimed = malong && ! training && late_or_early ? mistimed + 1 : 0;
+            mistimed = malong && ! training && no_swing ? mistimed + 1 : 0;
 
             if(mistimed > 0)
             {
@@ -1930,7 +1929,6 @@ namespace
                 if(st == state::RALLY && ! point_decided && hitter == CPU && bounces <= 1 && ball.z < me->z)
                 {
                     show_timing_hint("Too early");
-                    swung_early = true;
                 }
 
                 me->start_swing(me->x + me->charge_side * 12, me->center_y() - 4);
@@ -2317,7 +2315,6 @@ namespace
             last_shot = kind;
             ++rally_hits;
             a_age = b_age = 1000;
-            swung_early = false;
             st = state::RALLY;
             hint_label.clear();
 
@@ -2574,7 +2571,7 @@ namespace
                 }
             }
 
-            // Three mistimed returns in a row: Ma Long gets to this one, whatever it takes (decision 0088).
+            // MALONG_SUPER_AFTER returns in a row without a timed swing: Ma Long gets to this one, whatever it takes (decision 0088).
             super_next = mistimed >= MALONG_SUPER_AFTER && (home_frame >= 0 || any_frame >= 0);
 
             if(super_next)
@@ -4239,7 +4236,7 @@ namespace
             held.set_position(body.x() + (c * lx + s * ly) * scale, body.y() + (c * ly - s * lx) * scale);
         }
 
-        // Three mistimed returns in a row (decisions 0088, 0097): the lights go down, he hops over the table, growing
+        // MALONG_SUPER_AFTER returns in a row without a timed swing (decisions 0088, 0097): the lights go down, he hops over the table, growing
         // and spinning, hangs there for a moment, winds up and smashes a huge ball that squashes flat on you and sends
         // you spinning off into the sky (a twinkle), until you drop back in. His point. About 5 s; nothing to press.
         void malong_super()
