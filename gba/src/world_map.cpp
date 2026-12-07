@@ -305,7 +305,7 @@ namespace sb
             { "CHOMP! It looked so soft.", "That's how he gets you." },
             { "CHOMP! Everybody falls for", "the belly. Every time." },
         };
-        constexpr const char* easton_bite_billy_lines[2] = { "Billy: I trusted that belly!", "Easton looks very pleased." };
+        constexpr const char* easton_bite_billy_lines[2] = { "Billy: I trusted that belly!", "" };
         constexpr const char* easton_bite_cheng_lines[2] = { "Cheng: Ow! Ow! Ah... ACHOO!", "Bitten AND allergic." };
         // What Aiden says about him once his snowman is dressed (they rotate with his sledding line).
         constexpr const char* aiden_snowman_lines[3][2] = {
