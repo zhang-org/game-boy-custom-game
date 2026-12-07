@@ -556,6 +556,70 @@ HANDLE = rgb("#c88850")
 HANDLE_DARK = rgb("#885030")
 
 
+DRAGON_HEAD = [     # its left half (mirrored), facing you: antlers, red mane, big eyes, whiskers
+    "..oo............", "..oyo...........", "..oyyo..oo......", "...oyyo.oyo.....",
+    "...oyyyooyo....o", "....odyyyyo...or", ".rr..oodyyo..orr", ".rrrr.oodyyoorrr",
+    "..rrrrroogggoorr", "...rrrroggggggor", ".rr.rrogggyyyggg", ".rrrrogggyyyyygg",
+    "..rrrogoooooyygg", "...rogowwwwwoygg", ".rr.ogowwwwwwoyg", ".rrrogowwwbbwoyg",
+    "..rrogowwwbbwoyg", "...rogoowwwwoygg", "....oggooooogggy", "...oyoggggggggyy",
+    "..oyooggpggggyyy", ".oy.ogpppggyyyyy", "oy..ogggggyyoyyy", "oy..oggggyyyoyyy",
+]
+DRAGON_OPEN = ["oy...ogowoowoooo", ".oy..odoRwRRwRRR", "..oy..ooRRRRRppp", "...o..odoRRRpprr",
+               ".......odoRRpprr", "........oddoopps", ".........ooddogg", "...........ooooo"]
+DRAGON_SHUT = ["oy...oogggyyyyyy", ".oy..odoggggggoo", "..oy..odooooooww", "...o...odggggggg",
+               "........ooddgggg", "..........oooodd", "..............oo", "................"]
+DRAGON_INK = {"o": OUTLINE, "g": rgb("#f8b830"), "y": rgb("#f8f080"), "d": rgb("#c08820"), "r": PAD, "R": PAD_DARK,
+              "p": PAD_LIGHT, "s": PAD_LIGHT, "w": BALL, "b": SHADOW}
+
+
+def make_dragon_head():
+    """The Dragon Smash's golden dragon: 32x32, 3 frames: mouth open (tongue out), shut, shut and startled."""
+    c = Canvas(32, 96)
+    startled = [row.replace("wwwbbw", "wwbwww") if i == 15 else row.replace("bb", "ww")
+                for i, row in enumerate(DRAGON_HEAD)]
+    for f, rows in enumerate((DRAGON_HEAD + DRAGON_OPEN, DRAGON_HEAD + DRAGON_SHUT, startled + DRAGON_SHUT)):
+        c.ascii(0, f * 32, [row + row[::-1] for row in rows], DRAGON_INK)
+    return c
+
+
+def make_dragon_body():
+    """16x16, 3 frames: a piece of its body (gold scales, a red fin on both sides), a thinner one, the tail's tuft."""
+    c = Canvas(16, 48)
+    big = ["................", ".....oooooo.....", "...oogggggyoo...", "..oggdggdggyyo..", ".roggggggggyyor.",
+           "rrodggdggdgggorr", "rroggggggggyyorr", ".roggdggdggyyor.", "rrogggggggggyorr", "rrodggdggdgggorr",
+           ".roggggggggggor.", "..oggdggdgggdo..", "...ooggggggoo...", ".....oooooo.....", "................",
+           "................"]
+    small = ["................", "................", "................", "......oooo......", "....oogggyoo....",
+             "...oggdggdyyo...", "..rogggggggyor..", ".rrodggdgggyorr.", "..roggggggggor..", "...oggdggdgdo...",
+             "....ooggggoo....", "......oooo......", "................", "................", "................",
+             "................"]
+    tail = ["......r..r......", "..r...rr.r..r...", "..rr.orrrro.rr..", "...rrorrrrorr...", "...orrrpprrro...",
+            "....orrpprro....", "....orrpprro....", ".....oryyro.....", ".....oggyyo.....", ".....oggggo.....",
+            "......oggo......", "......oooo......", "................", "................", "................",
+            "................"]
+    for f, rows in enumerate((big, small, tail)):
+        c.ascii(0, f * 16, rows, DRAGON_INK)
+    return c
+
+
+def make_hole():
+    """The hole you leave in Ma Long's stands: 16x16, a person with arms and legs out, with the snowy daylight behind
+    it (a dark hole didn't show in the dark stands) and a dark edge."""
+    rows = ["......####......", ".....######.....", ".....######.....", ".....######.....", "......####......",
+            "##.....##.....##", "####.######.####", ".##############.", "...##########...", ".....######.....",
+            ".....######.....", "....########....", "....###..###....", "...###....###...", "..####....####..",
+            "..###......###.."]
+    c = Canvas(16, 16)
+    for y in range(16):
+        for x in range(16):
+            near = [(x, y), (x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]
+            if rows[y][x] == "#":
+                c.set(x, y, BALL if y > 11 else BALL_SHADE)
+            elif any(0 <= i < 16 and 0 <= j < 16 and rows[j][i] == "#" for i, j in near):
+                c.set(x, y, OUTLINE)
+    return c
+
+
 def make_paddle():
     c = Canvas(16, 80)
     legend = {"o": OUTLINE, "r": PAD, "d": PAD_DARK, "l": PAD_LIGHT, "h": HANDLE, "H": HANDLE_DARK}
@@ -818,6 +882,9 @@ def main():
     for name, (canvas, h) in sprites.items():
         save_sprite(name, canvas, h, shared)
     save_sprite("pingpong_bigball", make_bigball(), 32, shared)     # (the ball's colours: no new palette)
+    for name, canvas, h in (("head", make_dragon_head(), 32), ("body", make_dragon_body(), 16), ("hole", make_hole(), 16)):
+        assert all(col in shared for col in canvas.colors()), f"dragon {name}: colours outside the shared palette"
+        save_sprite("pingpong_hole" if name == "hole" else "pingpong_dragon_" + name, canvas, h, shared)
     # The meter and the burst share one palette, so together they use one of the 16 sprite palettes.
     save_sprite("pingpong_meter", make_meter(), 8, METER_PALETTE)
     save_sprite("pingpong_vmeter", make_vmeter(), 32, METER_PALETTE)
