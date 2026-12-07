@@ -4755,6 +4755,74 @@ namespace sb
                     }
                 }
 
+                // Everyone round the pony and its rider (decision 0109: a guide walking past tied with the rider, or with the
+                // pony). With someone else than you in front of them, the pony and rider go one further back (1 and 0). Of
+                // the people in front (and whoever stands in front of those) the highest is -1 and the others -2; of the
+                // people behind (and whoever stands behind those) the lowest is next to the pony and the others are 2.
+                {
+                    const box& pony = boxes[pony_box];
+                    int people = 1 + npcs.size();
+                    int front_feet = 0, behind_feet = 0;
+                    bool passing = false, behind = false, in_front = false;
+
+                    // 1: in front of the pony, -1: behind it, 0: not touching it (or level with it: Ella, brushing it).
+                    auto side = [&](int k) {
+                        const box& b = boxes[k];
+                        return ! b.visible || ! pony.visible || ! touching(b, pony) ? 0 :
+                               b.feet < pony.feet ? -1 : b.feet > pony.feet || k == 0 ? 1 : 0;
+                    };
+
+                    for(int k = 0; k < people; ++k)
+                    {
+                        int feet = boxes[k].feet;
+
+                        if(int s = side(k); s > 0)
+                        {
+                            front_feet = in_front ? bn::min(front_feet, feet) : feet;
+                            in_front = true;
+                            passing |= k > 0;
+                        }
+                        else if(s < 0)
+                        {
+                            behind_feet = behind ? bn::max(behind_feet, feet) : feet;
+                            behind = true;
+                        }
+                    }
+
+                    horse.set_z_order(passing ? 1 : 0);
+
+                    if(rider && passing)
+                    {
+                        rider->sprite.set_z_order(0);
+                    }
+
+                    for(int k = 0; (passing || behind) && k < people; ++k)
+                    {
+                        const box& b = boxes[k];
+                        int s = side(k);
+
+                        for(int j = 0; ! s && b.visible && b.feet != pony.feet && j < people; ++j)
+                        {
+                            if(int other = side(j); other && touching(b, boxes[j]) &&
+                               (other > 0 ? b.feet > boxes[j].feet : b.feet < boxes[j].feet))
+                            {
+                                s = other;
+                            }
+                        }
+
+                        bn::sprite_ptr& person = k == 0 ? player : npcs[k - 1].sprite;
+
+                        if(s > 0 && passing)
+                        {
+                            person.set_z_order(b.feet == front_feet ? -1 : -2);
+                        }
+                        else if(s < 0)
+                        {
+                            person.set_z_order(b.feet == behind_feet && ! passing ? 1 : 2);
+                        }
+                    }
+                }
+
                 if(rider)
                 {
                     rider->sprite.set_bg_priority(horse.bg_priority());
@@ -5018,11 +5086,32 @@ namespace sb
                     {
                         for(const npc& other : npcs)
                         {
-                            if(&other != &n)
+                            if(&other != &n && &other != rider && &n != rider)
                             {
                                 devlog::check_draw_order(character_name(n.character), n.sprite,
                                                          character_name(other.character), other.sprite);
                             }
+                        }
+                    }
+                }
+
+                // Everyone else against the pony and its rider, who sort as one.
+                for(int k = 1; k <= npcs.size(); ++k)
+                {
+                    const npc& n = npcs[k - 1];
+
+                    if(boxes[k].visible && horse.visible() && touching(boxes[k], boxes[pony_box]))
+                    {
+                        devlog::check_draw_order(character_name(n.character), boxes[k].feet, n.sprite.bg_priority(),
+                                                 n.sprite.z_order(), "horse", boxes[pony_box].feet, horse.bg_priority(),
+                                                 horse.z_order());
+
+                        if(rider)
+                        {
+                            devlog::check_draw_order(character_name(n.character), boxes[k].feet, n.sprite.bg_priority(),
+                                                     n.sprite.z_order(), character_name(rider->character),
+                                                     boxes[pony_box].feet, rider->sprite.bg_priority(),
+                                                     rider->sprite.z_order());
                         }
                     }
                 }

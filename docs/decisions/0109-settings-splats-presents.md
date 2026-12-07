@@ -11,6 +11,7 @@ Adam's playtest notes, 2026-12-06. Replaces the order in [0064](0064-settings-cr
   - On the ground it's under everyone, like footprints.
   - Check: `-s depth -u -DSBT_MAP_SPLAT_SWEEP`.
 - **Hidden presents sort with you:** whoever is lower on the screen is in front, and trees in front cover both. (Standing below one with a tree at your feet, the present was drawn over your face.) The audit and the depth sweep check every cell and step round each one. The present in the eastern clearing moved one cell up, to (30, 20): at (30, 21), between two trees, there was no right answer.
+- **People walking past the pony** (the guides do, now that the rack is gone) sort right against it and its rider, in front or behind: they could tie with either. The dev ROM checks everyone against the pony now, not only you. Check: `SBT_MAP_SCENE_AUDIT=2`.
 - **A present you pick up** appears over your head, never over your face.
 - **The saddle rack is gone**, so you can walk down to Ella and throw snowballs at her from above. The hay and the carrots stay.
 - **Alyssa's fringe** is one smooth row of hair. Dark strands right over her eyes looked like the tops of her eyes drawn on her hair.
