@@ -542,7 +542,7 @@ def _overlay(base, rows, at):
     return out
 
 
-HAIR["long"] = {   # Cherry, Lillian: down past the shoulders
+HAIR["long"] = {   # Alyssa: down past the shoulders
     "down": _overlay(HAIR["short"]["down"], ["..hh........hh..", "..hh........hh..", "..hh........hh..",
                                              "..hH........Hh..", "..HH........HH..", "...H........H..."], 6),
     "up": _overlay(HAIR["short"]["up"], ["...hhhhhhhhhh...", "....hhhhhhhh....", ".....hhhhhh.....",
@@ -550,6 +550,9 @@ HAIR["long"] = {   # Cherry, Lillian: down past the shoulders
     "side": _overlay(HAIR["short"]["side"], ["...hhhhH........", "..hhhhH.........", "..hhhhH.........",
                                              "..hhhH..........", "..HhH...........", "...H............"], 7),
 }
+# Alyssa's smooth fringe (as in make_characters.py): no dark strands over her eyes.
+HAIR["long"]["down"][5] = "...hhhhhhhhhh..."
+HAIR["long"]["side"][5] = "...hhhhhhhhhh..."
 HAIR["ponytail"] = {   # Ella: a ponytail swinging out behind
     "down": _overlay(HAIR["short"]["down"], ["............hh..", ".............hh.", ".............hH.",
                                              "............HH..", "............H..."], 5),

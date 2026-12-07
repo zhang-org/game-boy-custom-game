@@ -35,6 +35,8 @@
 //                                 a boot scenario (-s) starts on this cell (0 down, 1 up, 2 left, 3 right)
 //   SBT_MAP_LOOKS_TREE            -s looks: the camera tour goes round the tree instead (with SBT_MAP_PRESENTS)
 //   SBT_MAP_REACT_SWEEP           the reactions' check (decision 0072): every free cell and facing, A really pressed
+//   SBT_MAP_SPLAT_SWEEP           with -s depth: a snowball from every free cell each way, logged, a shot of every place
+//                                 a splat can be (decision 0109)
 //   SBT_MAP_EASTON_POSE=<frame>   Easton does only this when he's at home or with you (6: on his back, for his bite)
 //   SBT_MAP_EASTON_SWEEP          Easton on every cell of his home, you on each side: Billy's fish and the bite, with shots
 //   SBT_MAP_SCENE_AUDIT=1|2       logs two of the people, cats and pony on one cell, or a cat under someone's feet

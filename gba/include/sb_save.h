@@ -239,7 +239,7 @@ namespace sb
     void set_last_character(int character); // saved
 
     // Writes the current data to SRAM (the setters above already call it). The write is done when it returns: nothing
-    // is buffered in the ROM (bn::sram copies straight into cartridge SRAM). Settings > Save & exit calls it once more
+    // is buffered in the ROM (bn::sram copies straight into cartridge SRAM). Settings > Save & Exit calls it once more
     // anyway (then the save files' screen, decision 0089); an emulator then writes SRAM to its .sav / .srm file itself (decision 0064).
     void save_write();
 
