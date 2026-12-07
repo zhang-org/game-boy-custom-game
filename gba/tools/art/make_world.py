@@ -1148,12 +1148,18 @@ def paint_roost(base):
             base.set(x0 + (x1 - x0) * i // steps, y0 + (y1 - y0) * i // steps, GOLD)
 
 
+# The gingerbread tower's own colours (decision 0094); the icing is SNOW, the sweets are the map's reds, greens and golds.
+GINGER, GINGER_D, GINGER_L = rgb("#c07838"), rgb("#985828"), rgb("#d89850")
+CHOCO, CHOCO_D = rgb("#804828"), rgb("#603420")
+
+
 def paint_star_tower(c):
-    """The Star Tower (Star Climb; town map round 8, decision 0047, between the Reindeer Roost and the Qiu house). A
-    tall, narrow tower like the climb itself: a stone foot, cream boards with blue bands, two round windows one above
-    the other, an arched door, Christmas lights under the eaves, a pointed night-blue roof with snow down its sunny
-    side and little gold stars, and a big gold star on the top. A ladder leans on its right side, and a spring (the
-    climb's bounce) waits by the door. The door is the middle of STAR_TOWER's middle cell, over the doormat."""
+    """The Gingerbread Tower (Gingerbread Jump, once Star Climb's Star Tower; decisions 0047 and 0094, between the
+    Reindeer Roost and the Qiu house). Tall and narrow like the climb itself: gingerbread walls with icing piped down
+    the corners and round them in wavy bands, gumdrop buttons, two round windows one above the other, a chocolate door
+    in a candy cane arch, and a pointed chocolate roof with rows of icing and gumdrops and a gold star cookie on top. A
+    big candy cane stands on its right and a gumdrop by the door. It's a mirror image about its middle (a tile edge), so
+    its two halves share tiles (VRAM). The door is the middle of STAR_TOWER's middle cell, over the doormat."""
     tx, ty, tw, th = STAR_TOWER
     px, pw, base = tx * CELL, tw * CELL, (ty + th) * CELL
     mid = px + pw // 2                                    # the middle: columns mid - 1 | mid
@@ -1161,55 +1167,88 @@ def paint_star_tower(c):
     eave = base - 56
     tip = 13
     OBJECTS.append((px, px + pw, 0, base))
-    # the walls: boards, a stone foot, blue bands
-    siding(c, bx0 + 1, bx1 - 1, eave, base - 1, CREAM, CREAM_D)
-    brick_wall(c, bx0 + 1, bx1, base - 9, base - 1, STONE_L, STONE, STONE_D)
-    for y in (eave + 8, base - 32):                       # (on the tile grid)
-        c.hline(bx0 + 1, bx1 - 1, y, BLUE)
-        c.hline(bx0 + 1, bx1 - 1, y + 1, BLUE_D)
+
+    def both(x, y, col):                                  # x px right of the middle, and its mirror image
+        c.set(mid + x, y, col)
+        c.set(mid - 1 - x, y, col)
+
+    def gumdrop(x, y, col, light):                        # 3 x 3, both sides
+        for dx, dy, what in ((1, 0, light), (0, 1, col), (1, 1, col), (2, 1, col), (0, 2, col), (1, 2, col), (2, 2, col)):
+            both(x + dx, y + dy, what)
+
+    # the walls: gingerbread, a few crumbs, darker at the outside
+    c.rect(bx0 + 1, eave, 30, base - eave, GINGER)
+    for y in range(eave, base):
+        both(14, y, SNOW)                                 # icing down the corners, in little waves
+        both(13, y, SNOW if y % 4 < 2 else GINGER_D)
+        both(12, y, GINGER_D if y % 4 < 2 else GINGER)
+    for y in range(eave, base, 8):
+        both(7, y + 5, GINGER_D)
+        both(10, y + 2, GINGER_L)
+    for y in (eave + 8, eave + 24):                       # two bands of icing (on the tile grid)
+        for x in range(13):
+            both(x, y, SNOW)
+            both(x, y + 1, SNOW if x % 4 < 2 else GINGER_D)
     walls_outline(c, bx0, bx1, eave, base)
-    paint_lights(c, bx0 + 2, eave, bx1 - bx0 - 2)
-    for wy in (eave + 10, eave + 26):                     # round windows, warm light (the same tiles twice)
-        c.ascii(mid - 4, wy, ["..oooo..", ".oSSSSo.", "oSYYwYSo", "oSYYYYSo", "oSdYYdSo", "oSYYYYSo", ".oSSSSo.",
-                              "..oooo.."], {"o": OUTL, "S": SNOW, "Y": WIN, "d": WIN_D, "w": SPARK})
-    # the arched door, with a little star over it
-    c.ascii(mid - 5, base - 17, ["...oooo...", ".ooBBBBoo.", "oBBBBBBBBo"] + ["oBBBBbBBBo"] * 13 + ["oooooooooo"],
-            {"o": OUTL, "B": BLUE_D, "b": OUTL})
-    c.set(mid + 2, base - 9, GOLD)
-    c.ascii(mid - 2, base - 15, [".Y.", "YYY", ".Y."], {"Y": GOLD})
-    # the roof: a tall cone, the left slope in the light, snow down its edge and along the eaves, gold stars on it
+    for wy in (eave + 11, eave + 27):                     # round windows, warm light, icing round them
+        c.ascii(mid - 4, wy, [".SSSSSS.", "SSooooSS", "SoYwwYoS", "SoYYYYoS", "SoYYYYoS", "SoddddoS", "SSooooSS",
+                              ".SSSSSS."], {"o": OUTL, "S": SNOW, "Y": WIN, "d": WIN_D, "w": SPARK})
+    gumdrop(7, eave + 13, RED, RED_L)
+    gumdrop(7, eave + 29, GREEN, TREE_L)
+    # the door: chocolate, in a candy cane arch
+    for y in range(base - 17, base):
+        i = y - (base - 17)
+        hw = (4, 6)[i] if i < 2 else 7
+        for x in range(hw):
+            both(x, y, OUTL if i == 0 or x == hw - 1 else (RED if (x + y) % 4 < 2 else SNOW) if i < 3 or x >= 5 else CHOCO_D)
+    for y in range(base - 14, base):
+        both(4, y, OUTL)
+        both(5, y, RED if y % 4 < 2 else SNOW)
+    for x in range(4):
+        both(x, base - 14, OUTL)
+    c.ascii(mid - 3, base - 11, ["SS..SS", "SSSSSS", ".SSSS.", "..SS.."], {"S": SNOW})    # an icing heart
+    c.set(mid + 2, base - 5, GOLD)
+    # the roof: a tall chocolate cone, icing down both edges and across it in waves, gumdrops between
     for y in range(tip, eave + 4):
         hw = 1 + (y - tip) * 19 // (eave + 3 - tip)
-        for x in range(mid - hw, mid + hw):
-            c.set(x, y, BLUE if x < mid else BLUE_D)
-        c.set(mid - hw - 1, y, OUTL)
-        c.set(mid + hw, y, OUTL)
-        c.set(mid - hw, y, SNOW)
-        if hw > 3:
-            c.set(mid - hw + 1, y, SNOW_S)
-    for (sx, sy) in ((mid - 6, eave - 13), (mid + 4, eave - 21), (mid + 6, eave - 5)):
-        c.set(sx, sy, GOLD)
-    hw = 20
-    c.rect(mid - hw, eave + 1, 2 * hw, 3, SNOW)           # snow along the eaves, with drips
-    c.hline(mid - hw - 1, mid + hw, eave + 4, OUTL)
-    for x in range(mid - hw + 2, mid + hw - 1, 5):
-        c.set(x, eave + 5, SNOW)
-    # the big star on top
+        for x in range(hw):
+            both(x, y, CHOCO if x < hw - 3 else CHOCO_D)
+        both(hw, y, OUTL)
+        both(hw - 1, y, SNOW)
+        if y < tip + 6:                                   # the tip is all icing
+            for x in range(hw):
+                both(x, y, SNOW if y < tip + 5 or x % 2 else CHOCO)
+    for y in (tip + 11, tip + 19):
+        hw = 1 + (y - tip) * 19 // (eave + 3 - tip)
+        for x in range(hw - 1):
+            both(x, y, SNOW)
+            both(x, y + 1, SNOW if x % 4 < 2 else CHOCO_D)
+    gumdrop(2, tip + 14, RED, RED_L)
+    gumdrop(1, tip + 22, GREEN, TREE_L)
+    gumdrop(8, tip + 22, GOLD, SPARK)
+    for x in range(20):                                   # thick icing along the eaves, dripping
+        for y in range(eave + 1, eave + 4 + (2 if x % 8 in (2, 3) else 1 if x % 8 in (1, 4, 6) else 0)):
+            both(x, y, SNOW)
+        if x >= 16:
+            both(x, eave + 4, OUTL)
+    both(20, eave + 4, OUTL)
+    # the star cookie on top
     c.ascii(mid - 6, tip - 11, [".....o.....", "....oYo....", "....oYo....", ".oooYYYooo.", "oYYYYwYYYYo",
                                 ".oYYYYYYYo.", "..oYYYYYo..", "..oYYoYYo..", ".oYYo.oYYo.", ".ooo...ooo."],
             {"o": OUTL, "Y": GOLD, "w": SPARK})
     c.vline(mid - 1, tip - 1, tip, OUTL)
-    # the ladder up the right side, to the eaves
-    for x in (bx1 + 2, bx1 + 6):
-        c.vline(x - 1, eave + 2, base - 1, OUTL)
-        c.vline(x, eave + 2, base - 1, WOOD)
-    for y in range(eave + 6, base - 1, 4):               # (every 4 px, lined up with the map: the same tiles)
-        c.hline(bx1 + 2, bx1 + 5, y, WOOD_L)
-        c.hline(bx1 + 2, bx1 + 5, y + 1, WOOD_D)
-    # the spring by the door
-    c.ascii(bx0 - 8, base - 11, [".ooooooo", "oRRRRRRo", ".ooooooo", "oKKKKKKo", ".kkkkkk.", "oKKKKKKo",
-                                 ".kkkkkk.", "oKKKKKKo", ".kkkkkk.", "oooooooo", "........"],
-            {"o": OUTL, "R": RED, "K": ROCK, "k": ROCK_D})
+    # the big candy cane on the right (its stripes every 4 px, lined up with the map: the same tiles)
+    cx = bx1 + 2
+    for y in range(base - 30, base):
+        c.hline(cx - 1, cx + 3, y, OUTL)
+        for x in range(3):
+            c.set(cx + x, y, RED if (x + y) % 4 < 2 else SNOW)
+    c.ascii(cx - 1, base - 35, ["..ooooo.", ".oRRSSo.", "oRSSRRRo", "oSSRooSo", "oSRo.oRo"],
+            {"o": OUTL, "R": RED, "S": SNOW})
+    c.set(cx + 5, base - 30, OUTL)
+    # the big gumdrop by the door
+    c.ascii(bx0 - 8, base - 9, ["...oo...", "..oLRo..", ".oLRSRo.", ".oRRRRo.", "oRSRRSRo", "oRRRRRDo", "oRRSRDDo",
+                                "oooooooo"], {"o": OUTL, "R": RED, "L": RED_L, "D": RED_D, "S": SNOW})
 
 
 # ----------------------------------------------------------------------------- family houses
