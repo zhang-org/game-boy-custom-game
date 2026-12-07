@@ -103,7 +103,7 @@ namespace sb
             { chr::BO, { "Boing, boing! There's ping pong", "in the Rec Hall. Beat the CPU!" } },
             { chr::AIDEN, { "Help me dress up my snowman!", "Pick a hat, a scarf and a nose." } },
             { chr::ELLA, { "She loves being brushed! And", "the reindeer fly: Jingle Flap!" } },
-            { chr::ALYSSA, { "Winter Derby: the pony runs.", "Tap A, hold A for big fences!" } },
+            { chr::ALYSSA, { "Ride in the Winter Derby! Tap", "A, or hold A for tall fences!" } },
         };
 
         // Cherry's SELECT tip and Cheng's START tip are always said: when you play as one of them, a neighbour says it
@@ -310,7 +310,7 @@ namespace sb
         constexpr const char* aiden_snowman_lines[3][2] = {
             { "My cat Easton watched us! He", "says it needs whiskers." },
             { "Looking sharp! Now let's go", "sledding on Cascade Mountain!" },
-            { "Easton's up there eating his", "grass. He thinks he's a cow!" },
+            { "Easton's home, eating his", "grass. He thinks he's a cow!" },
         };
         static_assert(world_present_count == progress::PRESENT_COUNT, "make_world.py and sb_progress.h disagree");
 
@@ -3425,6 +3425,45 @@ namespace sb
                 }
             };
 
+            // --- Crumb, once he has joined you in Gingerbread Jump, leans out of the Gingerbread Tower's upper window and
+            // waves now and then (world_fx 67-69, decision 0102). Over the top layer, like the smoke; nobody can stand
+            // in front of it.
+            constexpr int CRUMB_FRAME = 67;
+            constexpr int CRUMB_X = 168, CRUMB_Y = 55;      // map pixels (make_world.py paint_star_tower(): its window)
+            constexpr int CRUMB_CYCLE = 300, CRUMB_WAVES = 128;
+            bn::optional<bn::sprite_ptr> crumb;
+            int crumb_frame = CRUMB_FRAME;
+
+#ifdef SBT_CLIMB_BABY
+            bool crumb_here = SBT_CLIMB_BABY;
+#else
+            bool crumb_here = progress::climb_baby_joined();
+#endif
+
+            if(crumb_here)
+            {
+                crumb = bn::sprite_items::world_fx.create_sprite(CRUMB_X - HALF_MAP, CRUMB_Y - HALF_MAP, CRUMB_FRAME);
+                crumb->set_camera(camera);
+                crumb->set_bg_priority(1);
+                crumb->set_z_order(-1);
+            }
+
+            auto animate_crumb = [&]() {
+                if(! crumb)
+                {
+                    return;
+                }
+
+                int t = frame_count() % CRUMB_CYCLE;
+                int frame = CRUMB_FRAME + (t < CRUMB_WAVES ? 1 + (t / 16) % 2 : 0);
+
+                if(frame != crumb_frame)
+                {
+                    crumb_frame = frame;
+                    crumb->set_tiles(bn::sprite_items::world_fx.tiles_item(), frame);
+                }
+            };
+
             // --- the igloo's fisher (Billy, or Lillian when you're him) holds a short rod over the hole in the ice in
             // front of them (world_fx 15). Only when someone stands there. Nothing on the top layer is near it.
             bn::optional<bn::sprite_ptr> igloo_rod;
@@ -4457,6 +4496,7 @@ namespace sb
 
             auto animate_animals = [&]() {
                 animate_smoke();
+                animate_crumb();
                 animate_door_glints();
                 animate_twinkle();
                 constexpr int horse_pattern[16] = { 0, 0, 0, 0, 0, 1, 1, 2, 1, 1, 2, 1, 1, 0, 0, 0 };
@@ -5400,6 +5440,8 @@ namespace sb
                 question.append(name);
                 question.append(worn ? "'s Santa hat?" : " a Santa hat?");
                 bool yes = worn ? ask(question, "It looks so festive!", "", take_items, 0) == 1 :
+                                  progress::santa_hat_given(n.character) ?
+                                  ask(question, "You kept it safe for them.", "Back on it goes?", give_items, 1) == 0 :
                                   ask(question, "You knitted one for them,", "just like yours!", give_items, 1) == 0;
                 SB_EV("Cherry's hats: ", name, worn ? " take off " : " give ", yes ? "yes" : "no");
 
@@ -6069,7 +6111,7 @@ namespace sb
 
                 if(total == 0)
                 {
-                    say(g, "No ornaments yet? Easy fix:", "every game starts on Easy!");
+                    say(g, "No ornaments yet? Easy fix:", "go and play some games!");
                     say(other, "Try Jingle Flap at the Roost,", "or Snow Dash on the mountain!");
                 }
                 else if(progress::all_gold())
@@ -6110,9 +6152,9 @@ namespace sb
                     // ... and the game with the fewest ornaments, its next goal and where it is.
                     int pick = suggested_game(true);
                     g_hint_game = pick;
-                    bn::string<48> line1("How about ");
+                    bn::string<48> line1("Try ");
                     line1.append(game(pick).title);
-                    line1.append(" next?");
+                    line1.append(" next!");
                     say(told ? other : g, line1, progress::next_goal_text(pick));
                     bn::string<48> where(pick == GAME_SLED ? "It's on " : "It's at the ");      // ("on Cascade Mountain")
                     where.append(game(pick).place);
@@ -7139,27 +7181,15 @@ namespace sb
                 }
             };
 
-            // Ma Long's news (decision 0048): once Ping Pong's Gold is earned (right after its handover), Bo walks up to you,
-            // once: you're so good, who Ma Long is, he wants to play you, and how (decision 0071). Then he goes back to his
-            // ball. When you're Bo, Cheng runs over with it instead, then runs on (decision 0075).
-            auto malong_news_on_arrival = [&]() {
-                if(! progress::intro_seen() || ! progress::malong_unlocked() || progress::malong_announced())
-                {
-                    return;
-                }
-
-                if(progress::malong_beaten())
-                {
-                    progress::set_malong_announced();   // (beaten before the walk-up existed: no news to bring)
-                    return;
-                }
-
+            // Bo walks up to you, says his lines and goes back to his ball. When you're Bo, Cheng runs over instead, then
+            // runs on (decision 0075).
+            auto pong_walkup = [&]([[maybe_unused]] const char* shot, const char* const (*lines)[2], int count) {
                 bool me = player_character() == chr::BO;
                 npc* n = me ? jogger : bouncer;
                 scripted = true;
                 AUDIT_SCENE("malong")
                 SB_EV("malong walk-up: ", n ? character_name(n->character) : "nobody");
-                
+
                 if(n)
                 {
                     settle(*n);
@@ -7171,7 +7201,7 @@ namespace sb
                 if(reached)
                 {
                     idle(6);
-                    SB_SHOT("malong_walkup");
+                    SB_SHOT(shot);
                 }
 
                 bn::string<16> label;
@@ -7182,30 +7212,11 @@ namespace sb
                 }
 
                 sfx(bn::sound_items::sfx_confirm);
-                // TEXT IN SYNC: the last line, with the Level row of Ping Pong's menu (choose_settings() in pingpong.cpp)
-                constexpr const char* from_bo[6][2] = {
-                    { "WOW! You're SO good at ping", "pong! You even won on Hard!" },
-                    { "Have you heard of Ma Long?", "He's a legend from China!" },
-                    { "He's won SIX Olympic golds!", "Many call him the best ever." },
-                    { "And guess what? He saw how", "good you are..." },
-                    { "...and now he wants to play", "YOU! Can you believe it?!" },
-                    { "Go back to the Rec Hall and", "set the Level to Ma Long!" },
-                };
-                constexpr const char* from_cheng[6][2] = {
-                    { "Huff... puff... I ran all the", "way! You won on Hard, Bo!" },
-                    { "And somebody saw you play.", "Ready? MA LONG!" },
-                    { "Yes, THAT Ma Long! The legend", "with SIX Olympic golds!" },
-                    { "He says you're really, really", "good..." },
-                    { "...and he wants to play YOU!", "I had to run and tell you!" },
-                    { "Go back to the Rec Hall and", "set the Level to Ma Long!" },
-                };
 
-                for(const auto& line : me ? from_cheng : from_bo)
+                for(int i = 0; i < count; ++i)
                 {
-                    message(label, line[0], line[1]);
+                    message(label, lines[i][0], lines[i][1]);
                 }
-
-                progress::set_malong_announced();
 
                 if(n)
                 {
@@ -7230,6 +7241,63 @@ namespace sb
 
                 update_news();
                 scripted = false;
+            };
+
+            // Ma Long's news (decision 0048): once Ping Pong's Gold is earned (right after its handover), Bo walks up to you,
+            // once: you're so good, who Ma Long is, he wants to play you, and how (decision 0071).
+            auto malong_news_on_arrival = [&]() {
+                if(! progress::intro_seen() || ! progress::malong_unlocked() || progress::malong_announced())
+                {
+                    return;
+                }
+
+                if(progress::malong_beaten())
+                {
+                    progress::set_malong_announced();   // (beaten before the walk-up existed: no news to bring)
+                    return;
+                }
+
+                // TEXT IN SYNC: the last line, with the Level row of Ping Pong's menu (choose_settings() in pingpong.cpp)
+                constexpr const char* from_bo[6][2] = {
+                    { "WOW! You're SO good at ping", "pong! You even won on Hard!" },
+                    { "Have you heard of Ma Long?", "He's a legend from China!" },
+                    { "He's won SIX Olympic golds!", "Many call him the best ever." },
+                    { "And guess what? He saw how", "good you are..." },
+                    { "...and now he wants to play", "YOU! Can you believe it?!" },
+                    { "Go back to the Rec Hall and", "set the Level to Ma Long!" },
+                };
+                constexpr const char* from_cheng[6][2] = {
+                    { "Huff... puff... I ran all the", "way! You won on Hard, Bo!" },
+                    { "And somebody saw you play.", "Ready? MA LONG!" },
+                    { "Yes, THAT Ma Long! The legend", "with SIX Olympic golds!" },
+                    { "He says you're really, really", "good..." },
+                    { "...and he wants to play YOU!", "I had to run and tell you!" },
+                    { "Go back to the Rec Hall and", "set the Level to Ma Long!" },
+                };
+                pong_walkup("malong_walkup", player_character() == chr::BO ? from_cheng : from_bo, 6);
+                progress::set_malong_announced();
+            };
+
+            // The first time you come out after beating Ma Long, Bo walks up to cheer, once (decision 0098; a save that had
+            // beaten him before gets it the next time it's on the map).
+            auto malong_cheer_on_arrival = [&]() {
+                if(! progress::intro_seen() || ! progress::malong_beaten() || progress::malong_cheered())
+                {
+                    return;
+                }
+
+                constexpr const char* from_bo[3][2] = {
+                    { "You beat MA LONG?! WOW!", "I watched the whole match!" },
+                    { "He has SIX Olympic golds, and", "YOU won! You're a legend too!" },
+                    { "And that golden paddle is SO", "cool! Can I hold it? Please?" },
+                };
+                constexpr const char* from_cheng[3][2] = {
+                    { "Huff... puff... Is it true?!", "You beat MA LONG?!" },
+                    { "He has SIX Olympic golds, and", "YOU won! You're a legend too!" },
+                    { "And that golden paddle! This", "calls for a victory lap!" },
+                };
+                pong_walkup("malong_cheer", player_character() == chr::BO ? from_cheng : from_bo, 3);
+                progress::set_malong_cheered();
             };
 
             // The skis (decision 0065): once Snow Dash's Gold has been handed over (right after the handover; a save
@@ -9591,6 +9659,7 @@ namespace sb
             {
                 igloo_news_on_arrival();
                 malong_news_on_arrival();
+                malong_cheer_on_arrival();
                 skis_news_on_arrival();
             }
 
@@ -10271,12 +10340,11 @@ namespace sb
                         int ty = bottom ? 13 : 0;
                         panel(1, ty, 28, 7);
                         int y0 = ty * 8 - 80;
-                        info_place.set(-104, y0 + 12, game(place).place, text_color::BLUE);
+                        // The game and the place each have their own line, so long names always fit (decision 0095).
                         // (Only a few text colours can be on screen at once: the GBA has just 16 sprite palettes.)
-                        // "Gingerbread Tower" and "Gingerbread Jump" don't both fit: then the short name.
-                        bool both_fit = text_width(game(place).place) + 8 + text_width(game(place).title) <= 208;
-                        info_game.set(104, y0 + 12, both_fit ? game(place).title : short_title(place), text_color::BLUE,
-                                      align::RIGHT);
+                        info_game.set(-104, y0 + 12, game(place).title, text_color::BLUE);
+                        info_hint.set(104, y0 + 12, "A: Play!", text_color::DARK, align::RIGHT);
+                        info_place.set(-104, y0 + 28, game(place).place, text_color::DARK);
                         bn::string<48> best("{ Best: ");
 
                         bn::string<40> record = best_record_text(place);
@@ -10304,8 +10372,7 @@ namespace sb
                             best = "{ No record yet. Be the first!";
                         }
 
-                        info_best.set(-104, y0 + 28, best, text_color::RED);
-                        info_hint.set(0, y0 + 44, "A: Play!", text_color::DARK, align::CENTER);
+                        info_best.set(-104, y0 + 44, best, text_color::RED);
                     }
                     else
                     {

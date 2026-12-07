@@ -5963,7 +5963,7 @@ namespace
             if(_endless)
             {
                 int value = score();
-                _new_best.update(value, 0, 56);     // (below you: the hill ahead stays clear)
+                _new_best.update(value, 8, -72);    // (in the top row, between the score and the hearts)
 
                 if(value != _shown_score)
                 {

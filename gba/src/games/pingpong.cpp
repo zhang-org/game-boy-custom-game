@@ -47,6 +47,8 @@
 #include "bn_optional.h"
 #include "bn_regular_bg_ptr.h"
 #include "bn_sprite_palettes.h"
+#include "bn_sprite_palette_items_font_pal_yellow.h"
+#include "bn_sprite_text_generator.h"
 #include "bn_sprite_ptr.h"
 #include "bn_string.h"
 #include "bn_string_view.h"
@@ -60,8 +62,13 @@
 #include "bn_regular_bg_items_pingpong_table.h"
 #include "bn_sound_items.h"
 #include "bn_sprite_items_pingpong_ball.h"
+#include "bn_sprite_items_pingpong_bigball.h"
+#include "bn_sprite_items_pingpong_dragon_body.h"
+#include "bn_sprite_items_pingpong_dragon_head.h"
+#include "bn_sprite_items_pingpong_hole.h"
 #include "bn_sprite_items_pingpong_burst.h"
 #include "bn_sprite_items_pingpong_digits.h"
+#include "bn_sprite_affine_mat_ptr.h"
 #include "bn_sprite_double_size_mode.h"
 #include "bn_sprite_items_pingpong_flake.h"
 #include "bn_sprite_items_pingpong_gpaddle.h"
@@ -299,14 +306,18 @@ namespace
     constexpr int MALONG_ATTACK_POWER_BELOW = 60;
     constexpr int MALONG_CENTRE_X = 24;
     constexpr int MALONG_CENTRE_FASTER = 6;
-    // Decision 0088: some of his lobs are SPIN LOBS: they curve through the air and jump sideways off the table, with
-    // a ghost trail. As slow as his other lobs, and always well inside the rug (MALONG_SPIN_LOB_X), so there's time.
-    constexpr int MALONG_SPIN_LOB_PCT = 45;
+    // Half of his lobs are SPIN LOBS (decisions 0088, 0096): they curve a little through the air and jump sideways off
+    // the table. Nothing tells you which one it is (same message, no trail). As slow as his other lobs, and always well
+    // inside the rug (MALONG_SPIN_LOB_X), so there's time.
+    constexpr int MALONG_SPIN_LOB_PCT = 50;
     constexpr int MALONG_SPIN_LOB_X = 44;       // where it reaches you: at most this far from the middle
-    // ... and mistime MALONG_SUPER_AFTER returns in a row (held too long: "Weak return"; or swung too early, so the ball
-    // only got pushed back) and he plays his DRAGON SMASH (malong_super()): nobody gets that one back. The count goes
-    // on from point to point (serves don't count); any return that isn't mistimed starts it again.
-    constexpr int MALONG_SUPER_AFTER = 3;
+    // From its bounce until it reaches you it drifts this far sideways (decision 0097): always enough to notice.
+    constexpr int MALONG_SPIN_DRIFT_MIN = 17, MALONG_SPIN_DRIFT_MAX = 32;
+    constexpr int MALONG_SPIN_MIN = 36, MALONG_SPIN_MAX = 72;   // its spin, in 1/4096 (0.009-0.018)
+    // ... and return MALONG_SUPER_AFTER balls in a row without a timed swing of your own (an automatic return, too early,
+    // or held too long: "Weak return") and he plays his DRAGON SMASH (malong_super()): nobody gets that one back. All in
+    // one rally: every serve starts the count again, and so does any ball you swing at in time (decisions 0096, 0103).
+    constexpr int MALONG_SUPER_AFTER = 4;
     constexpr const char* MALONG_NAME = "Ma Long";
 
     // ---- Training with the ball robot (same Easy / Medium / Hard choice as a match)
@@ -444,6 +455,9 @@ namespace
     constexpr int ARENA_FLASHES = 4;
     constexpr int ARENA_FLASH_AREA[4] = { 52, 20, 188, 34 };    // x0, y0, x1, y1 where flashes go off
     constexpr int ARENA_TALLY_POS[2][2] = { { 214, 117 }, { 9, 7 } };   // camera tally light, LIVE dot (centres)
+    // The hole you leave in the stands after a Dragon Smash (decision 0100), this far left or right of the middle:
+    // between the LIVE sign, the names board and the family.
+    constexpr int HOLE_X = 76, HOLE_Y = -58;
     constexpr int CHEER_FRAMES = 50;            // how long they jump after a point
 
     enum shot_kind
@@ -1028,6 +1042,7 @@ namespace
         bn::vector<bn::sprite_ptr, 6> flakes;
         bn::vector<bn::sprite_ptr, 8> lights;
         bn::vector<bn::sprite_ptr, ARENA_FLASHES + 2> arena_fx;    // the arena's flashes, then its 2 red lights
+        bn::vector<bn::sprite_ptr, 2> holes;    // the holes you left in Ma Long's stands this match (one a side)
         bn::optional<actor> me;
         bn::optional<actor> cpu;
         sb::label score_label, message_label, hint_label;
@@ -1042,11 +1057,9 @@ namespace
         int shot_in = 0;            // dev ROM: a screenshot this many frames from now (SB_SHOT shot_name)
         const char* shot_name = "";
         bool malong_smash_shot = false;
-        int mistimed = 0;           // Ma Long (decision 0088): your mistimed returns in a row ...
-        bool swung_early = false;   // ... you swung too early at this ball ...
+        int mistimed = 0;           // Ma Long (decision 0088): your returns in a row without a timed swing ...
         bool super_next = false;    // ... his next hit is the Dragon Smash ...
         bool super_now = false;     // ... and now he plays it (play() runs malong_super())
-        bool contact_spin = false;  // his spin lob: a ghost trail from the contact on
         int malong_lobs = 0;        // this match: his lobs ...
         int malong_lob_points = 0;  // ... and your smashes of one that he couldn't get back (test builds log them)
         int points_to_win = 5;
@@ -1257,6 +1270,7 @@ namespace
             malong_lob_points = 0;
             malong_smash_shot = false;
             mistimed = 0;
+            holes.clear();
             shot_in = 0;
             cheer_timer = 0;
             my_points = 0;
@@ -1429,6 +1443,12 @@ namespace
                 arena_fx.clear();
             }
 
+            // (Only hidden: "How to play" shows the hall and then comes back. new_match() takes them away.)
+            for(bn::sprite_ptr& h : holes)
+            {
+                h.set_visible(arena);
+            }
+
             for(spectator& sp : crowd)
             {
                 const int* at = spot_of(sp.spot);     // (the hall's walls or the arena's stands)
@@ -1492,8 +1512,7 @@ namespace
             cpu_tired = 0;
             cpu_boost = 1;
             contact_by_cpu = false;
-            contact_spin = false;
-            swung_early = false;
+            mistimed = 0;           // (each rally counts its own: decision 0096)
             super_next = false;
             super_now = false;
             cpu_last_kind = SHOT_CPU_NORMAL;
@@ -1866,7 +1885,7 @@ namespace
             ball.spin = 0;
             plan_shot(ball, tx, tz, frames);
             last_perfect = false;
-            count_return(swung_early);
+            count_return(true);
             after_hit(PLAYER, kind, power);
             sb::sfx(bn::sound_items::sfx_paddle);
         }
@@ -1882,13 +1901,14 @@ namespace
                    dx <= right && dx >= -left;
         }
 
-        // A return of yours against Ma Long: mistimed or not (MALONG_SUPER_AFTER in a row: the Dragon Smash).
-        void count_return([[maybe_unused]] bool late_or_early)
+        // A return of yours against Ma Long: without a timed swing, or with one (MALONG_SUPER_AFTER without one in a
+        // row: the Dragon Smash).
+        void count_return([[maybe_unused]] bool no_swing)
         {
 #ifdef SBT_PONG_SUPER
-            late_or_early = true;       // test builds: every return counts as mistimed
+            no_swing = true;            // test builds: every return counts
 #endif
-            mistimed = malong && ! training && late_or_early ? mistimed + 1 : 0;
+            mistimed = malong && ! training && no_swing ? mistimed + 1 : 0;
 
             if(mistimed > 0)
             {
@@ -1907,8 +1927,7 @@ namespace
             count_return(true);
             after_hit(PLAYER, SHOT_LOB, 0);
             sb::sfx(bn::sound_items::sfx_paddle);
-            show_message(mistimed == MALONG_SUPER_AFTER - 1 ? "Too late! Ma Long grins..." : "Too late! Weak return",
-                         sb::text_color::WHITE, 40);
+            show_message("Too late! Weak return", sb::text_color::WHITE, 40);
         }
 
         // You let go of A/B after charging.
@@ -1924,7 +1943,6 @@ namespace
                 if(st == state::RALLY && ! point_decided && hitter == CPU && bounces <= 1 && ball.z < me->z)
                 {
                     show_timing_hint("Too early");
-                    swung_early = true;
                 }
 
                 me->start_swing(me->x + me->charge_side * 12, me->center_y() - 4);
@@ -1993,10 +2011,6 @@ namespace
                 if(contact_attack && malong)
                 {
                     start_trail(ball.x, ball_screen_y(), 24);     // his smashes are fast: a ghost trail
-                }
-                else if(contact_spin)
-                {
-                    start_trail(ball.x, ball_screen_y(), CPU_WEAK_FRAMES);      // ... and so you see the curve
                 }
 
                 sb::sfx(contact_attack ? bn::sound_items::sfx_smash : bn::sound_items::sfx_paddle);
@@ -2170,36 +2184,51 @@ namespace
             return b.x;
         }
 
-        // Ma Long's spin lob (decision 0088): it starts out to one side and curves back across to the other, and its
-        // bounce kicks on that way.
+        // Ma Long's spin lob (decisions 0088, 0097): it curves through the air and drifts sideways off the bounce,
+        // MALONG_SPIN_DRIFT_MIN..MAX px, not the way a plain lob from there would go on.
         void spin_lob()
         {
-            int dir = sb::rand_range(0, 1) ? 1 : -1;
-            int tz = sb::rand_range(8, 18);
-            bn::fixed tx = -dir * sb::rand_range(4, 14);
-            bn::fixed spin = bn::fixed(sb::rand_range(14, 20)) / 1000;
+            constexpr int TEST_SPIN = 64, TEST_X = 16;
+            const int tz = sb::rand_range(8, 18);
             const ball_state start = ball;
 
-            for(int attempt = 0; attempt < 6; ++attempt)
+            // The drift (in 1/16 px) with this aim and spin. It's linear in both, so three tries give the rest.
+            auto drift = [&](int tx, int spin)
             {
                 ball = start;
-                ball.spin = spin * dir;
+                ball.spin = bn::fixed::from_data(spin);
                 plan_shot(ball, tx, tz, CPU_WEAK_FRAMES);
+                return ((arrival_x(ball) - tx) * 16).round_integer();
+            };
 
-                if(bn::abs(arrival_x(ball)) <= MALONG_SPIN_LOB_X)
+            const int plain = drift(0, 0);
+            const int per_x = drift(TEST_X, 0) - plain;
+            const int per_spin = bn::max(drift(0, TEST_SPIN) - plain, 1);
+            int tx = 0;
+            int spin = 0;
+
+            for(int attempt = 0; attempt < 40; ++attempt)
+            {
+                tx = sb::rand_range(-14, 14);
+                int want = sb::rand_range(MALONG_SPIN_DRIFT_MIN, MALONG_SPIN_DRIFT_MAX) * (sb::rand_range(0, 1) ? 1 : -1);
+                // (Whole numbers: a bn::fixed product rounds numbers as small as a spin to 0.)
+                spin = (want * 16 - plain - per_x * tx / TEST_X) * TEST_SPIN / per_spin;
+
+                if(bn::abs(spin) >= MALONG_SPIN_MIN && bn::abs(spin) <= MALONG_SPIN_MAX &&
+                   bn::abs(tx + want) < MALONG_SPIN_LOB_X)
                 {
                     break;
                 }
 
-                spin = spin * bn::fixed(0.8);
+                spin = bn::clamp(spin, -MALONG_SPIN_MAX, MALONG_SPIN_MAX);
             }
 
-            SB_EV("pingpong spin lob ", ball.spin, " lands ", tx, " reaches you at ", arrival_x(ball));
+            [[maybe_unused]] int got = drift(tx, spin);     // (this also sets the ball off)
+            SB_EV("pingpong spin lob ", ball.spin, " lands ", tx, " drifts ", got / 16, " from ", start.x);
         }
 
         void cpu_hit()
         {
-            contact_spin = false;
             int speedup = bn::min(rally_hits / RALLY_HITS_PER_SPEEDUP, RALLY_SPEEDUP_MAX);
             // (Its paddle is on the other side from where the shot goes, then swings across.)
             cpu->start_topspin(ball.x, ball_screen_y(), cpu->windup != 0 ? -cpu->windup : ball.x >= cpu->x ? 1 : -1);
@@ -2224,7 +2253,6 @@ namespace
                 if(malong && sb::rand_range(0, 99) < MALONG_SPIN_LOB_PCT)
                 {
                     spin_lob();
-                    contact_spin = true;
                 }
                 else
                 {
@@ -2263,8 +2291,7 @@ namespace
             if(kind == SHOT_CPU_WEAK && malong)
             {
                 ++malong_lobs;
-                show_message(contact_spin ? "Spin lob! Watch it curve!" : "Ma Long lobs! Smash it!",
-                             contact_spin ? sb::text_color::YELLOW : sb::text_color::WHITE, 30);
+                show_message("Ma Long lobs! Smash it!", sb::text_color::WHITE, 30);
 
                 if(malong_lobs == 1)
                 {
@@ -2302,7 +2329,6 @@ namespace
             last_shot = kind;
             ++rally_hits;
             a_age = b_age = 1000;
-            swung_early = false;
             st = state::RALLY;
             hint_label.clear();
 
@@ -2559,7 +2585,7 @@ namespace
                 }
             }
 
-            // Three mistimed returns in a row: Ma Long gets to this one, whatever it takes (decision 0088).
+            // MALONG_SUPER_AFTER returns in a row without a timed swing: Ma Long gets to this one, whatever it takes (decision 0088).
             super_next = mistimed >= MALONG_SUPER_AFTER && (home_frame >= 0 || any_frame >= 0);
 
             if(super_next)
@@ -3778,7 +3804,12 @@ namespace
             bool behind_table = ball.z < TABLE_FAR_Z && ball.h < 0 && ! caught;   // (caught: in front of the net)
             bool behind_cpu = ball.z < cpu->z;
 
-            if(behind_table || behind_cpu)
+            if(ball_sprite.y() < -57)
+            {
+                ball_sprite.set_bg_priority(0);     // a high lob: in front of the names board's letters
+                ball_sprite.set_z_order(-1);
+            }
+            else if(behind_table || behind_cpu)
             {
                 ball_sprite.set_bg_priority(3);
                 ball_sprite.set_z_order(1);
@@ -3869,6 +3900,11 @@ namespace
             hall.set_position(8 + dx, 48 + dy);
             table.set_position(8 + dx, 48 + dy);
             robot.set_position(ROBOT_HEAD_X + dx, ROBOT_HEAD_Y + dy);
+
+            for(bn::sprite_ptr& h : holes)
+            {
+                h.set_position((h.x() > 0 ? HOLE_X : -HOLE_X) + dx, HOLE_Y + dy);     // (it's part of the hall)
+            }
 
             for(int i = 0; i < score_cards.size(); ++i)
             {
@@ -4013,6 +4049,11 @@ namespace
             for(bn::sprite_ptr& f : arena_fx)
             {
                 f.set_visible(show);    // (animate_arena() hides the flashes between flashes again)
+            }
+
+            for(bn::sprite_ptr& h : holes)
+            {
+                h.set_visible(show && room == ROOM_ARENA);
             }
 
             for(spectator& sp : crowd)
@@ -4209,9 +4250,90 @@ namespace
             animate_scenery();
         }
 
-        // Three mistimed returns in a row (decision 0088): the lights go down, he floats up, growing and spinning, hangs
-        // there for a moment, and smashes a huge ball that sends you spinning off into the sky (a twinkle), until you
-        // drop back in. His point. About 5 s; nothing to press.
+        // Puts `held` (a paddle) at (lx, ly) from the middle of `body`, turned and scaled with it.
+        static void hold(bn::sprite_ptr& held, const bn::sprite_ptr& body, bn::fixed lx, bn::fixed ly, int angle,
+                         bn::fixed scale)
+        {
+            bn::fixed c = bn::degrees_lut_cos(angle), s = bn::degrees_lut_sin(angle);
+            held.set_rotation_angle(angle);
+            held.set_scale(scale);
+            held.set_position(body.x() + (c * lx + s * ly) * scale, body.y() + (c * ly - s * lx) * scale);
+        }
+
+        // Is there a hole in the stands on this side (-1 left, 1 right) already?
+        bool hole_at(int dir) const
+        {
+            for(const bn::sprite_ptr& h : holes)
+            {
+                if((h.x() > 0) == (dir > 0))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // The golden dragon that chases the ball out of his paddle (decision 0100): a head, a wavy body, a tail. All in
+        // the small ping pong sprites' palette. If there were no room for it, the scene would simply go without.
+        struct dragon
+        {
+            static constexpr int PARTS = 10;        // the head, 8 pieces of body, the tail
+            bn::vector<bn::sprite_ptr, PARTS> parts;
+
+            dragon()
+            {
+                for(int i = 0; i < PARTS; ++i)
+                {
+                    bn::optional<bn::sprite_ptr> sp = i == 0 ?
+                            bn::sprite_items::pingpong_dragon_head.create_sprite_optional(0, 0, 0) :
+                            bn::sprite_items::pingpong_dragon_body.create_sprite_optional(0, 0, i == PARTS - 1 ? 2 : i > 5);
+
+                    if(! sp)
+                    {
+                        break;
+                    }
+
+                    sp->set_bg_priority(1);
+                    sp->set_z_order(i == 0 ? -1 : 1);       // (the ball's pair and the ghost balls')
+                    sp->set_visible(false);
+                    parts.push_back(*sp);
+                }
+            }
+
+            // Its head is `f` of the way (0 to 1) from (x0, y0) to (x1, y1); the part still before the start is hidden.
+            void place(bn::fixed f, bn::fixed x0, bn::fixed y0, bn::fixed x1, bn::fixed y1, int wave, int head_frame)
+            {
+                for(int i = 0; i < parts.size(); ++i)
+                {
+                    bn::fixed g = f - (i == 0 ? bn::fixed(0) : bn::fixed(0.06) + bn::fixed(0.055) * i);
+                    parts[i].set_visible(g > 0);
+
+                    if(g > 0)
+                    {
+                        parts[i].set_position(path_x(g, x0, x1, wave), y0 + (y1 - y0) * g);
+                    }
+                }
+
+                if(! parts.empty())
+                {
+                    parts[0].set_tiles(bn::sprite_items::pingpong_dragon_head.tiles_item(), head_frame);
+                }
+            }
+
+            // The way the ball goes too: an S from side to side.
+            static bn::fixed path_x(bn::fixed f, bn::fixed x0, bn::fixed x1, int wave)
+            {
+                int angle = (f * 360).integer();
+                return x0 + (x1 - x0) * f + bn::degrees_lut_sin(bn::clamp(angle, 0, 360)) * wave;
+            }
+        };
+
+        // MALONG_SUPER_AFTER returns in a row without a timed swing (decisions 0088, 0097, 0100): the lights go down, he
+        // hops over the table, growing
+        // and spinning, hangs there for a moment, winds up and smashes a huge ball with a golden dragon after it. The
+        // ball squashes flat on you and sends you spinning off through the stands (a hole in your shape, a twinkle),
+        // until you drop back in. His point. Under 6 s; nothing to press.
         void malong_super()
         {
             super_now = false;
@@ -4230,26 +4352,48 @@ namespace
                 g.set_visible(false);
             }
 
+            // His paddle stays on the side he wound up on, and the ball floats up on that side too.
+            const int side = cpu->windup != 0 ? -cpu->windup : cpu->paddle_side;
+            const int my_side = me->paddle_side;
             me->smash = me->swing = 0;
             me->draw(false);
             cpu->smash = cpu->swing = 0;
             cpu->windup = 0;
+            cpu->paddle_side = side;
             cpu->cheering = true;                   // arms up
             cpu->draw(false);
             cpu->cheering = false;
 
             bn::sprite_ptr& him = cpu->sprite;
+            bn::sprite_ptr& his_paddle = cpu->paddle;
             bn::sprite_ptr& you = me->sprite;
+            bn::sprite_ptr& your_paddle = me->paddle;
             const bn::fixed him_x = him.x(), him_y = him.y(), ball_x = ball_sprite.x(), ball_y = ball_sprite.y();
             const bn::fixed you_x = you.x(), you_y = you.y();
-            constexpr int TOP_Y = -34;              // how high he floats (screen y)
-            constexpr int RISE = 84, HANG = 34, FLY = 9, AWAY = 46, GONE = 34, DROP = 18, SORRY = 60;
+            constexpr int TOP_Y = -34;              // where he hangs (screen y)
+            constexpr int HOP = 14, HOP_Y = 14;     // first (and last) a hop, so his feet clear the table's far edge
+            constexpr bn::fixed BIG = 1.9;
+            constexpr int RISE = 84, HANG = 26, WIND = 12, SWING = 3, FLY = 50, SQUASH = 12, AWAY = 46, GONE = 42,
+                          DROP = 18, SORRY = 50, LAND = 40;
+            const int hit_x = side * 31, hit_y = TOP_Y - 10;        // where he hits the ball
 
-            him.set_double_size_mode(bn::sprite_double_size_mode::ENABLED);
-            cpu->paddle.set_double_size_mode(bn::sprite_double_size_mode::ENABLED);
-            ball_sprite.set_double_size_mode(bn::sprite_double_size_mode::ENABLED);
+            for(bn::sprite_ptr* sp : { &him, &his_paddle, &you, &your_paddle })
+            {
+                sp->set_double_size_mode(bn::sprite_double_size_mode::ENABLED);
+            }
+
+            // The ball, drawn at every size (pingpong_bigball: 10, 12 .. 28 px, then squashed).
+            constexpr int BALL_HANG = 3, BALL_HUGE = 9, BALL_FLAT = 10;
+            ball_sprite.set_visible(false);
             ball_sprite.set_bg_priority(1);
             ball_sprite.set_z_order(-1);
+            bn::sprite_ptr big_ball = bn::sprite_items::pingpong_bigball.create_sprite(ball_x, ball_y, 0);
+            big_ball.set_bg_priority(1);
+            big_ball.set_z_order(-1);
+            auto ball_size = [&](int frame)
+            {
+                big_ball.set_tiles(bn::sprite_items::pingpong_bigball.tiles_item(), frame);
+            };
             bn::vector<bn::sprite_ptr, 3> twinkles;
 
             for(int i = 0; i < 3; ++i)
@@ -4260,37 +4404,39 @@ namespace
                 twinkles.push_back(tw);
             }
 
-            // Up he goes. (In front of the table once he's in the air.)
-            him.set_bg_priority(1);
-            cpu->paddle.set_bg_priority(1);
             show_message("Ma Long: My turn!", sb::text_color::YELLOW, 1000);
             message_label.set(0, 30, "Ma Long: My turn!", sb::text_color::YELLOW, sb::align::CENTER);
             sb::sfx(bn::sound_items::sfx_rumble);
 
+            // Up he goes: a hop, then spinning and growing to the front.
             for(int t = 1; t <= RISE + HANG; ++t)
             {
-                bn::fixed f = bn::fixed(bn::min(t, RISE)) / RISE;
+                bn::fixed f = bn::fixed(bn::clamp(t - HOP, 0, RISE - HOP)) / (RISE - HOP);
                 bn::fixed u = f * f * (3 - f * 2);
-                bn::fixed scale = 1 + u * bn::fixed(0.9);
-                bn::fixed x = him_x * (1 - u);
-                bn::fixed y = him_y + (TOP_Y - him_y) * u;
+                bn::fixed hop = bn::fixed(bn::min(t, HOP)) / HOP;
+                bn::fixed scale = 1 + u * (BIG - 1);
+                bn::fixed from_y = him_y - HOP_Y * hop * (2 - hop);
                 int angle = t < RISE ? (u * 1080).integer() % 360 : 0;
-                bg_palettes_dark(u * bn::fixed(0.6));
-                him.set_position(x, y);
+                bg_palettes_dark(bn::fixed(bn::min(t, RISE)) / RISE * bn::fixed(0.6));
+
+                if(t == HOP)
+                {
+                    him.set_bg_priority(1);         // in front of the table from here on
+                    his_paddle.set_bg_priority(1);
+                }
+
+                him.set_position(him_x * (1 - u), from_y + (TOP_Y - from_y) * u);
                 him.set_scale(scale);
                 him.set_rotation_angle(angle);
-                cpu->paddle.set_scale(scale);
-                cpu->paddle.set_rotation_angle(angle);
-                // His paddle stays over his head, whichever way that is.
-                cpu->paddle.set_position(x - (bn::degrees_lut_cos(angle) * 9 + bn::degrees_lut_sin(angle) * 10) * scale,
-                                         y - (bn::degrees_lut_cos(angle) * 10 - bn::degrees_lut_sin(angle) * 9) * scale);
-                ball_sprite.set_position(ball_x + (34 - ball_x) * u, ball_y + (TOP_Y - 14 - ball_y) * u);
-                ball_sprite.set_scale(1 + u);
+                hold(his_paddle, him, side * 9, -10, angle, scale);
+                big_ball.set_position(ball_x + (hit_x - ball_x) * u, ball_y + (hit_y - ball_y) * u);
+                ball_size((u * BALL_HANG).round_integer());
 
                 for(int i = 0; i < 3; ++i)
                 {
                     int a = (t * 9 + i * 120) % 360;
-                    twinkles[i].set_position(x + bn::degrees_lut_cos(a) * 24 * scale, y + bn::degrees_lut_sin(a) * 12 * scale);
+                    twinkles[i].set_position(him.x() + bn::degrees_lut_cos(a) * 24 * scale,
+                                             him.y() + bn::degrees_lut_sin(a) * 12 * scale);
                     twinkles[i].set_tiles(bn::sprite_items::pingpong_gsparkle.tiles_item(), (t / 4 + i) % 3);
                 }
 
@@ -4314,56 +4460,213 @@ namespace
                 super_frame();
             }
 
-            // SMASH: the ball comes at you, huge.
-            bg_palettes_dark(0);
+            for(bn::sprite_ptr& tw : twinkles)
+            {
+                tw.set_visible(false);
+            }
+
+            // Winding up: he turns to the ball and leans back, the paddle goes up and behind. You tremble.
+            him.set_tiles(cpu->body_item->tiles_item(), sb::FRAME_SIDE);
+            him.set_horizontal_flip(side < 0);
+            auto turned = [](int angle) { return (angle + 360) % 360; };
+
+            // His paddle, `x` px out on the ball's side of him and `y` px down, its blade tilted out by `tilt` degrees.
+            auto put_paddle = [&](bn::fixed x, bn::fixed y, int tilt)
+            {
+                his_paddle.set_position(him.x() + x * side, him.y() + y);
+                his_paddle.set_rotation_angle(turned(-side * tilt));
+            };
+
+            for(int t = 1; t <= WIND; ++t)
+            {
+                bn::fixed f = bn::fixed(t) / WIND;
+                f = f * (2 - f);
+                him.set_position(-side * 5 * f, TOP_Y - 4 * f);
+                him.set_rotation_angle(turned((side * 14 * f).round_integer()));
+                put_paddle(17 + 3 * f, -19 - 4 * f, (50 * f).round_integer());
+                you.set_x(you_x + ((t & 2) ? 1 : -1));
+                your_paddle.set_x(you.x() + my_side * 9);
+                super_frame();
+            }
+
+            you.set_x(you_x);
+            your_paddle.set_x(you_x + my_side * 9);
+            sb::sfx(bn::sound_items::sfx_whoosh);
+
+            for(int t = 1; t <= SWING; ++t)
+            {
+                bn::fixed f = bn::fixed(t) / SWING;
+                him.set_position(-side * 5 * (1 - f), TOP_Y - 4 + 6 * f);
+                him.set_rotation_angle(turned((side * 14 * (1 - f)).round_integer()));
+                put_paddle(20 + 7 * f, -23 + 9 * f, 50 + (40 * f).round_integer());
+                super_frame();
+            }
+
+            // SMASH: from dark straight to white, and the ball comes at you, bigger and bigger, with the dragon after it
+            // through the dark: it comes out of his paddle, which he holds out at it.
+            constexpr bn::fixed DRAGON_BEHIND = 0.22, DRAGON_DARK = 0.5;
+            constexpr int FOLLOW_TILT = 125;
+            const int wave = side * 24;
+            dragon gold;
             flash = PERFECT_FLASH;
+            set_white_flash(flash);
             shake = PERFECT_SHAKE_FRAMES * 2;
             sb::sfx(bn::sound_items::sfx_pp_perfect);
             sb::sfx(bn::sound_items::sfx_smash);
-            message_label.set(0, 30, "DRAGON SMASH!!!", sb::text_color::YELLOW, sb::align::CENTER);
+            message_label.clear();
             him.set_tiles(cpu->body_item->tiles_item(), sb::FRAME_DOWN);
+            him.set_horizontal_flip(false);
+
+            bn::fixed dark = 0;
 
             for(int t = 1; t <= FLY; ++t)
             {
                 bn::fixed f = bn::fixed(t) / FLY;
-                ball_sprite.set_position(34 + (you_x - 34) * f, TOP_Y - 14 + (you_y - TOP_Y + 14) * f);
-                ball_sprite.set_scale(2 + f);
-                cpu->paddle.set_position(17 * (1 - f * 2), TOP_Y + 14 * f);
+                bn::fixed g = bn::fixed(bn::min(t, 5)) / 5;
+                him.set_position(side * 3 * g, TOP_Y + 2 + 3 * g);
+                him.set_rotation_angle(turned((-side * 10 * g).round_integer()));
+                put_paddle(27 - 2 * g, -14 + 12 * g, 90 + (FOLLOW_TILT - 90) * bn::min(t, 5) / 5);
+                big_ball.set_position(dragon::path_x(f, hit_x, you_x, wave), hit_y + (you_y - hit_y) * f);
+                ball_size(BALL_HANG + (f * (BALL_HUGE - BALL_HANG)).round_integer());
+                gold.place(f - DRAGON_BEHIND, his_paddle.x(), his_paddle.y(), you_x, you_y, wave, (t / 6) % 2);    // snap, snap
+
+                if(flash == 0)
+                {
+                    dark = bn::min(dark + bn::fixed(0.06), DRAGON_DARK);
+                    bg_palettes_dark(dark);
+                }
+
+                if(t == 12)
+                {
+                    sb::sfx(bn::sound_items::sfx_rumble);
+                }
+
+                if(t == FLY * 3 / 4)
+                {
+                    SB_SHOT("pingpong_dragon");
+                }
+
                 super_frame();
             }
 
-            // Off you go, spinning, smaller and smaller, up into the rafters. He comes back down meanwhile.
-            ball_sprite.set_visible(false);
-            start_burst(you_x, you_y);
-            sb::sfx(bn::sound_items::sfx_crash);
-            me->paddle.set_visible(false);
+            // Splat: for a moment everything holds still, the ball flat and you wide and short on it.
+            // The big words stay at the bottom, out of your way.
+            bn::vector<bn::sprite_ptr, 16> words;
+            bn::sprite_text_generator& generator = sb::text_generator();
+            generator.set_palette_item(bn::sprite_palette_items::font_pal_yellow);
+            generator.set_bg_priority(0);
+            generator.set_center_alignment();
+            generator.generate(0, 0, "DRAGON SMASH!!!", words);
+            generator.set_left_alignment();
+            bn::sprite_affine_mat_ptr words_mat = bn::sprite_affine_mat_ptr::create();
+            bn::vector<bn::fixed, 16> words_x;
+
+            for(bn::sprite_ptr& w : words)
+            {
+                words_x.push_back(w.x());
+                w.set_affine_mat(words_mat);
+                w.set_double_size_mode(bn::sprite_double_size_mode::ENABLED);
+            }
+
+            auto words_size = [&](bn::fixed size)
+            {
+                words_mat.set_scale(size);
+
+                for(int i = 0; i < words.size(); ++i)
+                {
+                    words[i].set_position(words_x[i] * size, 70);
+                }
+            };
+
+            flash = PERFECT_FLASH / 2;              // the lights are back
+            set_white_flash(flash);
+            shake = PERFECT_SHAKE_FRAMES;
+            ball_size(BALL_FLAT);
+            big_ball.set_position(you_x, you_y + 1);
+            big_ball.set_z_order(1);                // behind you now, so your face shows (the ghost balls' pair)
             you.set_tiles(me->body_item->tiles_item(), sb::FRAME_CHEER);
+            you.set_horizontal_flip(false);
+            your_paddle.set_y(you_y - 11);
+            you.set_horizontal_scale(1.4);
+            you.set_vertical_scale(0.75);
+            you.set_y(you_y + 1);
+            sb::sfx(bn::sound_items::sfx_crash);
+
+            for(int t = 1; t <= SQUASH; ++t)
+            {
+                gold.place(1 - DRAGON_BEHIND, his_paddle.x(), his_paddle.y(), you_x, you_y, wave, 2);        // "oh!"
+                words_size(bn::fixed(1.2) + bn::fixed(0.8) * bn::min(t, 5) / 5);
+                super_frame();
+            }
+
+            // Off you go, spinning, smaller and smaller, up into the rafters. The ball bounces off the other way, and he
+            // comes back down meanwhile.
+            start_burst(you_x, you_y);
             you.set_z_order(-2);                    // (in front of everything on the way; your paddle's pair)
-            you.set_double_size_mode(bn::sprite_double_size_mode::ENABLED);
-            const bn::fixed star_x = you_x > 0 ? -76 : 76, star_y = -62;
+            // Off to the other side, or where there's no hole yet. With a hole on both sides: back through that one.
+            int away = you_x > 0 ? -1 : 1;
+
+            if(hole_at(away) && ! hole_at(-away))
+            {
+                away = -away;
+            }
+
+            const bn::fixed star_x = away * HOLE_X, star_y = HOLE_Y;
+            constexpr int REEL = 24, TING = 8;
+            const bn::fixed from_x = him.x(), from_y = him.y();
+            const bn::fixed paddle_x = his_paddle.x() - from_x, paddle_y = his_paddle.y() - from_y;
 
             for(int t = 1; t <= AWAY + GONE; ++t)
             {
                 bn::fixed f = bn::fixed(bn::min(t, AWAY)) / AWAY;
+                bn::fixed small = 1 - f / 2;        // (the hole's size, and upright when you get there)
+                int angle = bn::min(t, AWAY) * 1080 / AWAY % 360;
                 you.set_position(you_x + (star_x - you_x) * f, you_y + (star_y - you_y) * f);
-                you.set_rotation_angle((t * 23) % 360);
-                you.set_scale(bn::max(bn::fixed(0.15), 1 - f * bn::fixed(0.9)));
+                you.set_rotation_angle(angle);
+                you.set_scale(small);
                 you.set_visible(t < AWAY);
+                hold(your_paddle, you, my_side * 9, -10, angle, small);
+                your_paddle.set_visible(t < AWAY);
 
-                bn::fixed d = bn::fixed(bn::min(t, 40)) / 40;
-                him.set_position(him_x * d, TOP_Y + (him_y - TOP_Y) * d);
-                him.set_scale(bn::fixed(1.9) - d * bn::fixed(0.9));
-                cpu->paddle.set_scale(bn::fixed(1.9) - d * bn::fixed(0.9));
-                cpu->paddle.set_position(him_x * d - 9 * (bn::fixed(1.9) - d * bn::fixed(0.9)), him.y() + 3);
-
-                for(int i = 0; i < 3; ++i)
+                if(t <= 30)
                 {
-                    // A twinkle where you went: "ting!"
-                    twinkles[i].set_visible(i == 0 && t >= AWAY && t < AWAY + 18);
+                    big_ball.set_position(you_x - away * t * 2, you_y - t * 3 + bn::fixed(t * t) / 6);
+                    ball_size(bn::max(BALL_HUGE - t / 3, 0));
+                }
+                else
+                {
+                    big_ball.set_visible(false);
                 }
 
-                twinkles[0].set_position(star_x, star_y);
-                twinkles[0].set_tiles(bn::sprite_items::pingpong_gsparkle.tiles_item(), bn::clamp((t - AWAY) / 6, 0, 2));
+                // He hops back over the table's edge the way he came.
+                bn::fixed d = bn::fixed(bn::min(t, LAND - HOP)) / (LAND - HOP);
+                bn::fixed down = bn::fixed(bn::clamp(t - (LAND - HOP), 0, HOP)) / HOP;
+                bn::fixed scale = BIG - d * (BIG - 1);
+
+                if(t == LAND - HOP + 1)
+                {
+                    him.set_bg_priority(3);
+                    his_paddle.set_bg_priority(3);
+                }
+
+                him.set_position(from_x + (him_x - from_x) * d,
+                                 from_y + (him_y - HOP_Y - from_y) * d + HOP_Y * down * down);
+                him.set_scale(scale);
+                him.set_rotation_angle(turned((-side * 10 * (1 - d)).round_integer()));
+                his_paddle.set_scale(scale);
+                his_paddle.set_position(him.x() + paddle_x * (1 - d) + side * 9 * d, him.y() + paddle_y * (1 - d) + 3 * d);
+                his_paddle.set_rotation_angle(turned((-side * FOLLOW_TILT * (1 - d)).round_integer()));
+
+                // The dragon is reeled back into his paddle, backwards.
+                if(t <= REEL)
+                {
+                    bn::fixed back = bn::fixed(t) / REEL;
+                    gold.place((1 - DRAGON_BEHIND) * (1 - back * back), his_paddle.x(), his_paddle.y(), you_x, you_y, wave, 2);
+                }
+                else
+                {
+                    gold.parts.clear();
+                }
 
                 if(t == AWAY / 2)
                 {
@@ -4372,35 +4675,69 @@ namespace
 
                 if(t == AWAY)
                 {
-                    sb::sfx(bn::sound_items::sfx_glint);
-                    message_label.set(0, 30, "Ma Long: Oops. Too much?", sb::text_color::WHITE, sb::align::CENTER);
+                    // Through the stands: a hole in your shape ...
+                    words.clear();
+                    start_burst(star_x, star_y);
+                    shake = 8;
+                    sb::sfx(bn::sound_items::sfx_crash);
+
+                    if(! hole_at(away))
+                    {
+                        if(bn::optional<bn::sprite_ptr> hole =
+                                   bn::sprite_items::pingpong_hole.create_sprite_optional(star_x, star_y))
+                        {
+                            hole->set_bg_priority(3);       // (the camera flashes' pair)
+                            holes.push_back(*hole);
+                        }
+                    }
+
+                    message_label.set(0, -14, "Ma Long: Oops. Too much?", sb::text_color::WHITE, sb::align::CENTER);
+                    twinkles[0].set_position(star_x - away * 8, star_y - 7);   // (not on the LIVE sign)
+                    twinkles[0].set_double_size_mode(bn::sprite_double_size_mode::ENABLED);
+                    twinkles[0].set_scale(2);
+                }
+
+                if(t == AWAY + TING)
+                {
+                    sb::sfx(bn::sound_items::sfx_glint);    // ... and a big twinkle by its head: "ting!"
+                }
+
+                if(t >= AWAY + TING)
+                {
+                    constexpr int twinkle_frames[] = { 2, 1, 0, 0, 1, 2 };
+                    int k = (t - AWAY - TING) / 5;
+                    twinkles[0].set_visible(k < 6);
+                    twinkles[0].set_tiles(bn::sprite_items::pingpong_gsparkle.tiles_item(), twinkle_frames[bn::min(k, 5)]);
+
+                    for(int i = 0; i < ARENA_FLASHES && i < arena_fx.size(); ++i)
+                    {
+                        arena_fx[i].set_visible(false);     // (no camera flashes next to it)
+                    }
                 }
 
                 super_frame();
             }
 
-            // He's back behind the table, and you drop in again from above: thud.
+            // He's back behind the table, and you drop in again from above, paddle and all: thud.
             twinkles.clear();
-            him.set_scale(1);
-            him.set_rotation_angle(0);
-            him.set_double_size_mode(bn::sprite_double_size_mode::AUTO);
-            him.set_bg_priority(3);
-            cpu->paddle.set_scale(1);
-            cpu->paddle.set_rotation_angle(0);
-            cpu->paddle.set_double_size_mode(bn::sprite_double_size_mode::AUTO);
-            cpu->paddle.set_bg_priority(3);
+
+            for(bn::sprite_ptr* sp : { &him, &his_paddle, &you, &your_paddle })
+            {
+                sp->set_scale(1);
+                sp->set_rotation_angle(0);
+                sp->set_double_size_mode(bn::sprite_double_size_mode::AUTO);
+                sp->set_visible(true);
+            }
+
             cpu->draw(false);
-            you.set_scale(1);
-            you.set_rotation_angle(0);
-            you.set_double_size_mode(bn::sprite_double_size_mode::AUTO);
             you.set_tiles(me->body_item->tiles_item(), sb::FRAME_UP);
-            you.set_visible(true);
 
             for(int t = 1; t <= DROP + SORRY; ++t)
             {
                 bn::fixed f = bn::fixed(bn::min(t, DROP)) / DROP;
                 int hop = t > DROP && t <= DROP + 10 ? (t - DROP) * (DROP + 10 - t) / 5 : 0;
                 you.set_position(you_x, -100 + (you_y + 100) * f * f - hop);
+                your_paddle.set_position(you_x + my_side * 9, you.y() + 3);
 
                 if(t == DROP)
                 {
@@ -4413,9 +4750,6 @@ namespace
 
             // Everything back as it was, and the point is his.
             you.set_z_order(0);
-            me->paddle.set_visible(true);
-            ball_sprite.set_scale(1);
-            ball_sprite.set_double_size_mode(bn::sprite_double_size_mode::AUTO);
             ball = {};
             ball.z = 120;                           // (gone)
             a_age = b_age = 1000;
@@ -5301,7 +5635,7 @@ namespace
     {
         SB_SHOT("pingpong_malong_intro");
         sb::message("Ma Long, the table tennis legend!", "He hardly ever lobs. Make him", "lob, then smash it!");
-        sb::message("Some of his lobs curve!", "And watch your timing: 3 bad", "returns in a row and... uh-oh.");
+        // (Nothing about the Dragon Smash, here or on the how-to pages: it's a surprise. Decision 0096.)
     }
 
     // The result box after a match against Ma Long: no ornament, no records, just the wins against him (decision

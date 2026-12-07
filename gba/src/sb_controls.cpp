@@ -323,7 +323,7 @@ namespace sb
                 int gap_right = BAR_RIGHT - text_width(n);
                 hint.set(bx((gap_left + gap_right) / 2), text_mid(0), hint_text, text_color::DARK, align::CENTER);
 
-                if(BAR_LEFT + text_width(name) + 8 + text_width(hint_text) + 8 > BAR_RIGHT - text_width(n))
+                if(BAR_LEFT + text_width(name) + 5 + text_width(hint_text) + 5 > BAR_RIGHT - text_width(n))
                 {
                     SB_WARN("howto title_bar ", game_id, " ", name);     // a shorter game_info::short_title
                 }
@@ -727,6 +727,11 @@ namespace sb
                                 .create_bg(8, 48);
                     frame->set_priority(1);
                 }
+
+                // The old page's tiles are only free from the next frame on. Over a full game (a Winter Derby ride) the
+                // old and the new page didn't both fit: a crash.
+                view.clear();
+                update();
 
                 if(card)
                 {

@@ -112,6 +112,8 @@ namespace sb::progress
     // The map tells the player about him once, after the Ping Pong Gold (Bo walks up): the map team's flag.
     bool malong_announced();
     void set_malong_announced();            // saved (once)
+    bool malong_cheered();                  // Bo has come to cheer about the first win against him (decision 0098)
+    void set_malong_cheered();              // saved (once)
 
     // Easton the cat (decision 0073): saved in record slot EASTON (41). Reset story clears it. He remembers who has met
     // him (shy characters get a sniff the first time) and Billy's first fish (he doesn't like Billy until then).

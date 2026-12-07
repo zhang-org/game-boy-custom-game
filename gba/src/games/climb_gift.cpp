@@ -41,7 +41,7 @@ namespace sb::climb
         // climb_baby's and climb_baby_big's frames, and climb_bits'.
         enum { BABY_FLY = 0, BABY_CARRY = 2, BABY_TIRED = 4, BABY_WAVE = 6 };
         enum { BIG_FLY = 0, BIG_BLINK = 2, BIG_TALK = 3, BIG_JOY = 5, BIG_DIZZY = 7 };
-        enum { BIT_HEART = 0, BIT_HEART_SMALL = 1, BIT_SPARKLE = 2, BIT_CRUMBS = 4 };
+        enum { BIT_HEART = 0, BIT_HEART_SMALL = 1, BIT_SPARKLE = 2, BIT_CRUMBS = 4, BIT_OFFER = 5 };
 
         constexpr int REST_PANT = 34, REST_WAVE = 92, REST_GONE = 260;     // after a catch, in frames
 
@@ -65,6 +65,7 @@ namespace sb::climb
         constexpr int TITLE_FRAMES = 190, TITLE_AT = 30, TITLE_OUT = 160;
         constexpr int ARRIVE_FRAMES = 170;
         constexpr int MEET_FRAMES = 64;
+        constexpr int REST_SLIDE = 14;
         constexpr int JOY_FRAMES = 210;
         constexpr int DOWN_FRAMES = 70;
         constexpr int OLD_LEVEL_FRAMES = 36;
@@ -105,9 +106,12 @@ namespace sb::climb
         _x = x - facing * 20;
         _x = _x >= FIELD_HALF ? _x - FIELD_HALF * 2 : _x < -FIELD_HALF ? _x + FIELD_HALF * 2 : _x;
         _y = feet_y - 12;
+        _floor = feet_y - 9;
+        _waiting = true;
         _right = facing > 0;
         _sprite = make(bn::sprite_items::climb_baby, BABY_FLY, Z_BESIDE);
         _wrap = make(bn::sprite_items::climb_baby, BABY_FLY, Z_BESIDE);
+        _sprite->set_z_order(Z_FRONT);
         draw(BABY_FLY, _y);
     }
 
@@ -161,7 +165,15 @@ namespace sb::climb
             fixed vx = off > 0 ? bn::min(off / 24, FOLLOW_SPEED) : fixed(0);
             _x += dx > 0 ? vx : -vx;
             _x = _x >= FIELD_HALF ? _x - FIELD_HALF * 2 : _x < -FIELD_HALF ? _x + FIELD_HALF * 2 : _x;
-            fixed goal = bn::clamp(feet_y + FOLLOW_BELOW, fixed(-40), fixed(FOLLOW_LOWEST));
+            _floor = bn::min(_floor + cam_rise, fixed(200));
+
+            if(_waiting && feet_y < _floor)
+            {
+                _waiting = false;
+                _sprite->set_z_order(Z_BESIDE);
+            }
+
+            fixed goal = bn::min(bn::clamp(feet_y + FOLLOW_BELOW, fixed(-40), fixed(FOLLOW_LOWEST)), _floor);
             _y += bn::clamp((goal - _y) / 40, -FOLLOW_SPEED, FOLLOW_SPEED);
 
             if(off > 4)
@@ -174,6 +186,14 @@ namespace sb::climb
         else if(_state == state::REST)
         {
             _y += cam_rise;
+            _rest_y += cam_rise;
+
+            if(_t <= REST_SLIDE)
+            {
+                // Out from under you, to your side.
+                _x += (_rest_x - _x) / (REST_SLIDE + 1 - _t);
+                _y += (_rest_y - _y) / (REST_SLIDE + 1 - _t);
+            }
 
             if(_t < REST_WAVE)
             {
@@ -182,7 +202,7 @@ namespace sb::climb
 
             if(_t < REST_PANT)
             {
-                draw(BABY_TIRED + (_t / 10) % 2, _y);
+                draw(BABY_TIRED + (_t / 10) % 2, _y + bn::degrees_lut_sin((_t * 6) % 360) * 2);     // (it hovers)
 
                 if(! _crumbs)
                 {
@@ -194,7 +214,7 @@ namespace sb::climb
             else if(_t < REST_WAVE)
             {
                 _crumbs.reset();
-                draw(BABY_WAVE + (_t / 8) % 2, _y);
+                draw(BABY_WAVE + (_t / 8) % 2, _y + bn::degrees_lut_sin((_t * 6) % 360) * 2);
             }
             else
             {
@@ -244,8 +264,8 @@ namespace sb::climb
     {
         _state = state::REST;
         _t = 0;
-        _x = x;
-        _y = y;
+        _rest_x = x;
+        _rest_y = y;
     }
 
     void gingerbread_man::set_visible(bool visible)
@@ -777,8 +797,8 @@ namespace sb::climb
             _zoom = 1 - (1 - CLIMB_ZOOM) * u;
             _frame = sb::FRAME_DOWN;
             _bx = fixed(28) - 8 * u;
-            _by = _feet - 13;
-            _baby_mat->set_scale(_zoom);
+            _by = _feet - 18 + 6 * u;
+            _baby_mat->set_scale(1 - fixed(0.45) * u);      // (down to the size it has in the climb)
             baby_frame(BIG_FLY + (_t / 6) % 2, false);
 
             if(_t >= DOWN_FRAMES)
@@ -800,5 +820,103 @@ namespace sb::climb
         }
 
         return true;
+    }
+
+    // ============================================================================================== the results
+    namespace
+    {
+        constexpr int RESULT_X = -75, RESULT_Y = 4;         // Crumb's middle, in the result box
+        constexpr int RESULT_TEXT_X = -50;
+        [[maybe_unused]] constexpr int RESULT_TEXT_W = 138;
+        constexpr int RESULT_LINES = 4;
+
+        // By mood. Two lines each, at most RESULT_TEXT_W px wide.
+        constexpr const char* RESULT_SAYS[3][RESULT_LINES][2] = {
+            {
+                { "New best! I'd clap, but", "my hands are cookies!" },
+                { "You're the icing on", "the whole tower!" },
+                { "So high! My buttons", "nearly popped off!" },
+                { "New best! I only", "screamed twice." },
+            },
+            {
+                { "Oh no! Have a crumb.", "It was my elbow." },
+                { "A crumb? It's warm.", "I've got plenty of me." },
+                { "Oops! Here, a crumb.", "Cinnamon helps." },
+                { "I crumble too. Here,", "have a bit of me!" },
+            },
+            {
+                { "Nice climb! I only lost", "three sprinkles." },
+                { "That was fun! Again,", "before I go stale?" },
+                { "Great jumps! You must", "be part gumdrop." },
+                { "You're a good friend.", "You never nibble me." },
+            },
+        };
+    }
+
+    results_crumb::results_crumb(mood look, int pick) :
+        _mood(look),
+        _man(make(bn::sprite_items::climb_baby_big, BIG_FLY, 0))
+    {
+#ifdef SB_DEV
+        // Every line fits (checked each time, whichever one shows).
+        for(const auto& says : RESULT_SAYS)
+        {
+            for(const auto& lines : says)
+            {
+                for(const char* line : lines)
+                {
+                    SB_CHECK(text_width(line) <= RESULT_TEXT_W, "climb crumb line too wide ", text_width(line), " ", line);
+                }
+            }
+        }
+#endif
+
+        static int s_last[3] = { -1, -1, -1 };
+        int& last = s_last[int(look)];
+        pick %= RESULT_LINES;
+        pick = pick == last ? (pick + 1) % RESULT_LINES : pick;
+        last = pick;
+        _man.set_bg_priority(0);
+
+        if(look == mood::OFFER)
+        {
+            _bit = make(bn::sprite_items::climb_bits, BIT_OFFER, -1);
+            _bit->set_bg_priority(0);
+        }
+
+        for(int i = 0; i < 2; ++i)
+        {
+            _text[i].set(RESULT_TEXT_X, -2 + i * 14, RESULT_SAYS[int(look)][pick][i]);
+        }
+
+        SB_EV("climb results crumb ", int(look), " line ", pick);
+        update();
+    }
+
+    void results_crumb::update()
+    {
+        int frame = _t % 130 > 123 ? int(BIG_BLINK) : _t < 70 ? BIG_TALK + (_t / 6) % 2 : int(BIG_FLY);
+        int hop = 0;
+
+        if(_mood == mood::CHEER)
+        {
+            // Arms up, hopping: for a while, then now and then.
+            if(_t < 144 || _t % 144 < 48)
+            {
+                int beat = _t % 24;
+                frame = BIG_JOY + (_t / 8) % 2;
+                hop = beat * (24 - beat) / 24;
+            }
+        }
+
+        _man.set_tiles(bn::sprite_items::climb_baby_big.tiles_item(), frame);
+        _man.set_position(RESULT_X, RESULT_Y - hop);
+
+        if(_bit)
+        {
+            _bit->set_position(RESULT_X + 14, RESULT_Y - 4 - ((_t / 16) % 4 == 1));
+        }
+
+        ++_t;
     }
 }

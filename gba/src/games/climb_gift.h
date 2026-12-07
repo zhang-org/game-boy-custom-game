@@ -17,6 +17,7 @@
 #include "bn_vector.h"
 
 #include "sb_text.h"
+#include "sb_ui.h"
 
 namespace sb::climb
 {
@@ -26,7 +27,7 @@ namespace sb::climb
     class gingerbread_man
     {
     public:
-        static constexpr int RIDE = 6;  // your feet, above its middle, while it carries you
+        static constexpr int RIDE = 10;     // your feet, above its middle, while it carries you (on its hands)
 
         void clear();
         // Beside the player (feet at screen x, y), ready to catch them.
@@ -55,6 +56,9 @@ namespace sb::climb
         bn::optional<bn::sprite_ptr> _sprite, _wrap, _crumbs;
         state _state = state::NONE;
         bn::fixed _x, _y, _dy;
+        bn::fixed _floor;           // it doesn't sink below where you stood when it joined (screen y, moves with the camera)
+        bool _waiting = false;      // you haven't left that spot yet: it's in front of the platforms
+        bn::fixed _rest_x, _rest_y;     // where it goes to rest after a catch
         bool _right = true;
         int _t = 0;
 
@@ -139,6 +143,26 @@ namespace sb::climb
         void baby_frame(int frame, bool right);
         void show_line();
         void step_flash();
+    };
+
+    // ---- Crumb in the result box (decision 0101), once he has joined: bottom left, with two lines beside him
+    class results_crumb : public menu_animation
+    {
+    public:
+        // A new best, a short climb (he offers you a crumb), anything in between.
+        enum class mood { CHEER, OFFER, FRIENDLY };
+
+        // `pick` chooses between the mood's lines (never the same one twice in a row).
+        results_crumb(mood look, int pick);
+
+        void update() override;
+
+    private:
+        mood _mood;
+        int _t = 0;
+        bn::sprite_ptr _man;
+        bn::optional<bn::sprite_ptr> _bit;      // the crumb he holds out
+        label _text[2];
     };
 }
 

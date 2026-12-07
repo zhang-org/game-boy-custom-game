@@ -23,7 +23,7 @@
   world_ornaments.bmp Christmas tree ornaments and stars (16x16, 24 frames)
                         frame = game_id * 3 + (tier - 1), tier 1 bronze, 2 silver, 3 gold (game ids: sb_games.h)
                           0 Jingle Flap (reindeer head), 1 Ping Pong (paddle), 2 Snow Dash (sled),
-                          3 Gingerbread Jump at the Toy Workshop (stacked presents), 4 Ice Fishing (fish), 5 Winter Derby (horseshoe),
+                          3 Gingerbread Jump (gingerbread man), 4 Ice Fishing (fish), 5 Winter Derby (horseshoe),
                           6 Snowball Fight (pile of snowballs)
                         21 tree-top star, 22 golden star, 23 sparkle (flash it on gold ornaments / the golden star)
   world_door_glint.bmp  the glint on every game's doormat (8x8, 6 frames: tiny, small, biggest, then the same in
@@ -447,6 +447,37 @@ def skis():
     ], {"R": RED, "w": WHITE})
     add_outline(c)
     return c
+
+
+def crumb_at_window():
+    """world_fx 67-69 (decision 0102): Crumb leaning out of the Gingerbread Tower's upper window (the window is columns
+    4-11, rows 4-11): looking, waving with the arm up, waving with the arm out."""
+    crumb = [
+        "..BBBB..",
+        ".BBBBBB.",
+        ".BoBBoB.",
+        ".BBBBBB.",
+        ".BwBBwB.",
+        "..BwwB..",
+        ".GGGGGG.",
+        ".BBBBBB.",
+        ".BBrrBB.",
+    ]
+    result = []
+    for arm in ((), ((11, 10), (12, 9), (12, 8), (13, 7), (13, 6), (13, 5)), ((11, 10), (12, 10), (13, 9), (14, 8), (15, 7))):
+        c = Canvas(16, 16)
+        c.ellipse(8, 8, 7, 7, WHITE)            # the window: icing, frame, warm light
+        c.ellipse(8, 8, 5.7, 5.7, OUTL)
+        c.ellipse(8, 8, 4.8, 4.8, GOLD)
+        c.ascii(4, 4, crumb, {"B": BODY, "o": OUTL, "w": WHITE, "G": GREEN, "r": RED})
+        for x, y in arm:                        # the arm, outlined, with an icing cuff
+            for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                if 0 <= x + dx < 16 and (x + dx, y + dy) not in arm and x + dx > 10:
+                    c.set(x + dx, y + dy, OUTL)
+        for n, (x, y) in enumerate(arm):
+            c.set(x, y, WHITE if n == len(arm) - 2 else BODY_L)
+        result.append(c)
+    return result
 
 
 def living_town_2():
@@ -904,7 +935,8 @@ def fx():
     frames.append(carrot())                                     # 63: a carrot for the pony (decision 0052)
     frames.append(skis())                                       # 64: the skis Cherry gives you (decision 0065)
     frames += eastons_fish()                                    # 65-66: Billy's fish for Easton (decision 0079)
-    assert len(frames) == 67
+    frames += crumb_at_window()                                 # 67-69: Crumb at the tower's window (decision 0102)
+    assert len(frames) == 70
     save("world_fx", sheet(frames), 16)
 
 
@@ -996,15 +1028,15 @@ ICONS = [
         "........",
         "........",
     ],
-    [  # 3 Gingerbread Jump (the Toy Workshop; was Gift Tower): two stacked presents with ribbons
-        "..#ww#..",
+    [  # 3 Gingerbread Jump: a gingerbread man (decision 0102; was two stacked presents)
+        "..####..",
+        "..w##w..",
+        "..####..",
+        "########",
+        "w##rr##w",
+        "..####..",
         "..#rr#..",
-        "..#rr#..",
-        ".######.",
-        ".##rr##.",
-        ".rrrrrr.",
-        ".##rr##.",
-        ".######.",
+        ".ww..ww.",
     ],
     [  # 4 Ice Fishing: a fish
         "........",

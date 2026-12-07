@@ -94,7 +94,7 @@ namespace sb::progress
             // GAME_SLED (Downhill): 1 = reached the finish line of that level with a heart left (stage 3: no timer,
             // 3 hearts; decision 0023).
             { goal_kind::AT_LEAST, { 1, 1, 1 },
-              { "Reach the finish on Easy", "Reach the finish on Medium", "Reach the finish on Hard" } },
+              { "Finish on Easy", "Finish on Medium", "Finish on Hard" } },
             // GAME_CLIMB (Gingerbread Jump, Gift Tower's slot): best height in metres, at any level (decision 0021).
             // Round 9 (decision 0062): every place is 200 m, so 200 m = the rooftops, 400 m = the clouds, 600 m = the
             // stars (8-climb bots: weak 5/3/2, average 8/7/6, strong 8/8/8 of 8). Older history below:
@@ -501,7 +501,8 @@ namespace sb::progress
         constexpr int MALONG_WINS_SHIFT = 2;
         constexpr int MALONG_WINS_BITS = 8;
         static_assert(MALONG_WINS_MAX == (1 << MALONG_WINS_BITS) - 1);
-        static_assert(MALONG_WINS_SHIFT + MALONG_WINS_BITS <= 31, "slot 35 must stay a positive int");
+        constexpr int MALONG_CHEERED_BIT = MALONG_WINS_SHIFT + MALONG_WINS_BITS;     // (10)
+        static_assert(MALONG_CHEERED_BIT < 31, "slot 35 must stay a positive int");
     }
 
     bool malong_unlocked()
@@ -540,6 +541,20 @@ namespace sb::progress
     bool malong_announced()
     {
         return field(MALONG_SLOT, MALONG_ANNOUNCED_BIT, 1);
+    }
+
+    bool malong_cheered()
+    {
+        return field(MALONG_SLOT, MALONG_CHEERED_BIT, 1);
+    }
+
+    void set_malong_cheered()
+    {
+        if(! malong_cheered())
+        {
+            set_field(MALONG_SLOT, MALONG_CHEERED_BIT, 1, 1);
+            SB_EV("malong cheered");
+        }
     }
 
     void set_malong_announced()
@@ -1285,6 +1300,7 @@ namespace sb::progress
     void dev_set_malong_beaten(bool beaten)
     {
         set_field(MALONG_SLOT, MALONG_BEATEN_BIT, 1, beaten);
+        set_field(MALONG_SLOT, MALONG_CHEERED_BIT, 1, 0);      // (so Bo comes to cheer)
 
         if(! beaten)
         {
