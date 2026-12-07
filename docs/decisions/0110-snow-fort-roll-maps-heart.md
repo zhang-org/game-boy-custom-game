@@ -16,3 +16,6 @@ Date: 2026-12-07 · Status: accepted (Adam, for v0.7.1) · Replaces the controls
 
 ## King of the Pond lines
 Billy and Lillian's lines and "How am I doing?" name whoever really caught the King, whoever you play as.
+
+## Start menu
+**B goes back one step everywhere in the Start menu**, until you're at the Start menu itself, on the item you came from: Ornaments, High scores, Change character (and Dev) go back to it, as Settings already did. B in the credits goes back to Settings. Start on a screen still goes straight to the map, where it did before, and so does choosing a character. The ornament screen opened at the tree still closes to the map.

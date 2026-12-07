@@ -374,8 +374,9 @@ namespace sb
         }
     }
 
-    void high_scores_screen()
+    bool high_scores_screen()
     {
+        bool back = true;
         SB_DEV_ONLY(++g_dev_high_scores_opened;)
         constexpr int LEFT_X = -108, RIGHT_X = 108, TOP_Y = -44, ROW = 15;
         label title, footer, names[GAME_COUNT], records[GAME_COUNT];
@@ -443,8 +444,14 @@ namespace sb
         draw_list();
         update();
 
-        while(! bn::keypad::b_pressed() && ! bn::keypad::start_pressed())
+        while(! bn::keypad::b_pressed())
         {
+            if(bn::keypad::start_pressed())
+            {
+                back = false;
+                break;
+            }
+
             if(bn::keypad::a_pressed() && first_page(cursor) < 0)
             {
                 sfx(bn::sound_items::sfx_bump);      // (nothing to see yet)
@@ -457,6 +464,7 @@ namespace sb
 
                 if(shown < 0)
                 {
+                    back = false;
                     break;
                 }
 
@@ -479,6 +487,7 @@ namespace sb
         sfx(bn::sound_items::sfx_back);
         clear_list();
         panel_clear();
+        return back;
     }
 
     void show_top5_place()

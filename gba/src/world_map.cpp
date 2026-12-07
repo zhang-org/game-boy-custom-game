@@ -652,12 +652,22 @@ namespace sb
             return action::ENDING;
         }
 
-        void show_high_scores();
+        // B on a screen that the Start menu opened goes back to the Start menu (decision 0110). The map has to be built again
+        // first, so this is where the menu opens then: its item, or -1.
+        int g_menu_return = -1;
+        bool g_menu_opened = false;     // the Start menu closed the map (not the tree, a doormat or a story scene)
+
+        bool show_high_scores();
 
         // Runs what the map closed itself for. The map scene is gone at this point (backgrounds, sprites and
         // labels freed), so the next scene has all the memory.
         void run_exit_action(action next, int arg)
         {
+            bool from_menu = g_menu_opened;
+            int back_to = -1;       // B was pressed: the Start menu's item to go back to
+            g_menu_opened = false;
+            g_menu_return = -1;
+
             switch(next)
             {
             case action::PLAY:
@@ -672,7 +682,7 @@ namespace sb
             {
                 int before = player_character();
                 SB_SCENE_BEGIN("charselect");
-                character_select_scene(true);
+                back_to = character_select_scene(true) ? int(START_MENU_CHARACTER) : -1;
                 SB_SCENE_END();
 
                 // A new character starts at the map's starting spot, as a new player would (Adam's request).
@@ -687,7 +697,7 @@ namespace sb
 
             case action::ORNAMENTS:
                 SB_SCENE_BEGIN("ornaments");
-                show_ornament_screen(arg);
+                back_to = show_ornament_screen(arg) ? int(START_MENU_ORNAMENTS) : -1;
                 SB_SCENE_END();
                 break;
 
@@ -697,7 +707,7 @@ namespace sb
                 SB_SCENE_BEGIN("highscores");
                 bn::bg_palettes::set_transparent_color(bn::color(28, 30, 31));
                 fade_in(1);
-                show_high_scores();
+                back_to = show_high_scores() ? int(START_MENU_HIGH_SCORES) : -1;
                 fade_out(8);
                 panel_clear();
                 SB_SCENE_END();
@@ -713,7 +723,7 @@ namespace sb
                 // Only the credits roll of the ending (sb_ending.h): nothing is marked seen. The map comes back with
                 // the player on the same cell.
                 SB_SCENE_BEGIN("credits");
-                play_credits();
+                back_to = play_credits() ? int(START_MENU_SETTINGS) : -1;
                 SB_SCENE_END();
                 break;
 
@@ -767,6 +777,7 @@ namespace sb
                 // (open_menu() logs "EV scene devmenu" itself; the scene_begin() is for the leak check.)
                 SB_SCENE_BEGIN("devmenu");
                 dev::open_menu(true);
+                back_to = dev::scenario_pending() ? -1 : int(START_MENU_DEV);
                 SB_SCENE_END();
                 break;
 #endif
@@ -774,6 +785,8 @@ namespace sb
             default:
                 return;
             }
+
+            g_menu_return = from_menu ? back_to : -1;
 
             // Butano frees a scene's backgrounds at the next frame, so wait one before the map asks for the space
             // (its top layer needs 10 blocks in one piece).
@@ -1145,7 +1158,7 @@ namespace sb
             return best_record_text(g, compact);
         }
 
-        void show_high_scores()
+        bool show_high_scores()     // true: B closed it
         {
 #ifdef SBT_CORE_LONG_RECORDS
             // The widest realistic records, held by the widest names (Alyssa and Cherry), on every level up to
@@ -1176,7 +1189,7 @@ namespace sb
             submit_extra(record_slot::SNOWBALL_ENDLESS, 99999, 4);
             submit_extra(record_slot::HORSE_ENDLESS, 99999, 4);
 #endif
-            high_scores_screen();       // (sb_scores.h, decision 0090)
+            return high_scores_screen();        // (sb_scores.h, decision 0090)
         }
 
 #ifdef SB_DEV
@@ -1204,12 +1217,11 @@ namespace sb
 
         // Start > Settings (decisions 0064 and 0109): Save & Exit, Title Screen, Credits, Reset story (asked twice), Back.
         // Returns what the map closes itself for (run_exit_action()), or NONE: Back or B, to the Start menu. "No" (or B)
-        // to the reset comes back here.
-        action settings_menu()
+        // to the reset comes back here. `choice`: the item it opens on.
+        action settings_menu(int choice)
         {
             SB_DEV_ONLY(++g_dev_settings_opened;)
             constexpr bn::string_view items[] = { "Save & Exit", "Title Screen", "Credits", "Reset story", "Back" };
-            int choice = SETTINGS_SAVE_EXIT;
 
             while(true)
             {
@@ -9519,6 +9531,14 @@ namespace sb
                     push(KEY_A, 1);
                 };
 
+                // After B on one of those screens: the map comes back with the Start menu open. B closes it.
+                auto close_start_menu = [&]() {
+                    push(0, 240);
+                    push(0, 1, "tour_menu_again");
+                    push(KEY_B, 1);
+                    push(0, 20);
+                };
+
                 // Start > Settings, then its item `item` (settings_item: Save & Exit, Title Screen, Credits, Reset
                 // story, Back).
                 auto settings_item = [&](int item) {
@@ -9588,7 +9608,7 @@ namespace sb
                     push(KEY_B, 1);
                     push(0, 20);
                     push(KEY_B, 1);
-                    push(0, 20);
+                    close_start_menu();
                     g.details_at_action = g_dev_high_scores_details;
                     start_away("highscores");
                     return;
@@ -9630,7 +9650,9 @@ namespace sb
                     push(0, 300);
                     push(0, 1, "tour_credits_later");
                     push(KEY_B, 1);
-                    push(0, 90);
+                    close_start_menu();
+                    push(KEY_B, 1);     // (the first B went from Settings to the Start menu)
+                    push(0, 20);
                     start_away("credits");
                     return;
 
@@ -9660,7 +9682,7 @@ namespace sb
                     push(0, 1, s.shot);
                     push(0, 10);
                     push(KEY_B, 1);
-                    push(0, 30);
+                    close_start_menu();
                     start_away(s.what == ORNAMENTS ? "ornaments" : s.what == CHARACTER ? "charselect" : "devmenu");
                     return;
 
@@ -10348,6 +10370,71 @@ namespace sb
             };
 #endif
 
+            // The Start menu, on `item`.
+            auto open_start_menu = [&](int item, bool from_credits = false) {
+                cats_clear_of_you();
+                family_stop();      // (the menu freezes the map)
+                info_place.clear();
+                info_game.clear();
+                info_best.clear();
+                info_hint.clear();
+                shown_place = -2;
+                panel_clear();
+                // (The dev ROM's auto tour picks these by position: START_MENU_* below.)
+#ifdef SB_DEV
+                constexpr bn::string_view items[] = { "Dev", "Ornaments", "High scores", "Change character",
+                                                      "Settings", "Close" };
+#else
+                constexpr bn::string_view items[] = { "Ornaments", "High scores", "Change character",
+                                                      "Settings", "Close" };
+#endif
+                // (Back from the credits: straight into Settings, on Credits.)
+                int choice = from_credits ? int(START_MENU_SETTINGS) : menu(15, 1, items, item, true);
+
+                // Settings opens in the same frame (no flicker). Back or B there: this menu again, on Settings.
+                while(choice == START_MENU_SETTINGS &&
+                      (next = settings_menu(from_credits ? SETTINGS_CREDITS : SETTINGS_SAVE_EXIT)) == action::NONE)
+                {
+                    from_credits = false;
+                    choice = menu(15, 1, items, START_MENU_SETTINGS, true);
+                }
+
+                update();       // (frees the menu's text tiles: Butano lets them go at the next frame)
+
+                if(choice == START_MENU_ORNAMENTS)
+                {
+                    next = action::ORNAMENTS;
+                    next_arg = suggested_game(false);
+                }
+                else if(choice == START_MENU_HIGH_SCORES)
+                {
+                    next = action::HIGH_SCORES;     // (the map closes first: its text needs the sprites)
+                }
+                else if(choice == START_MENU_CHARACTER)
+                {
+                    next = action::CHANGE_CHARACTER;
+                }
+#ifdef SB_DEV
+                else if(choice == START_MENU_DEV)
+                {
+                    next = action::DEV;     // (the map closes first: the dev menu needs the palettes)
+                }
+#endif
+
+                g_menu_opened = next != action::NONE;
+            };
+
+            // B on a screen the Start menu opened: the menu again, on that item (decision 0110).
+            if(int item = g_menu_return; item >= 0)
+            {
+                g_menu_return = -1;
+
+                if(next == action::NONE)
+                {
+                    open_start_menu(item, item == START_MENU_SETTINGS);
+                }
+            }
+
             while(next == action::NONE)
             {
                 bool resting = a_rest > 0 && --a_rest_max > 0 && move_left == 0;
@@ -10686,52 +10773,8 @@ namespace sb
                     }
                     else if(bn::keypad::start_pressed())
                     {
-                        cats_clear_of_you();
-                        family_stop();      // (the menu freezes the map)
                         sfx(bn::sound_items::sfx_select);
-                        info_place.clear();
-                        info_game.clear();
-                        info_best.clear();
-                        info_hint.clear();
-                        shown_place = -2;
-                        panel_clear();
-                        // (The dev ROM's auto tour picks these by position: START_MENU_* below.)
-#ifdef SB_DEV
-                        constexpr bn::string_view items[] = { "Dev", "Ornaments", "High scores", "Change character",
-                                                              "Settings", "Close" };
-#else
-                        constexpr bn::string_view items[] = { "Ornaments", "High scores", "Change character",
-                                                              "Settings", "Close" };
-#endif
-                        int choice = menu(15, 1, items, 0, true);
-
-                        // Settings opens in the same frame (no flicker). Back or B there: this menu again, on Settings.
-                        while(choice == START_MENU_SETTINGS && (next = settings_menu()) == action::NONE)
-                        {
-                            choice = menu(15, 1, items, START_MENU_SETTINGS, true);
-                        }
-
-                        update();       // (frees the menu's text tiles: Butano lets them go at the next frame)
-
-                        if(choice == START_MENU_ORNAMENTS)
-                        {
-                            next = action::ORNAMENTS;
-                            next_arg = suggested_game(false);
-                        }
-                        else if(choice == START_MENU_HIGH_SCORES)
-                        {
-                            next = action::HIGH_SCORES;     // (the map closes first: its text needs the sprites)
-                        }
-                        else if(choice == START_MENU_CHARACTER)
-                        {
-                            next = action::CHANGE_CHARACTER;
-                        }
-#ifdef SB_DEV
-                        else if(choice == START_MENU_DEV)
-                        {
-                            next = action::DEV;     // (the map closes first: the dev menu needs the palettes)
-                        }
-#endif
+                        open_start_menu(0);
                     }
                 }
 

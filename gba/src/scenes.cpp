@@ -814,8 +814,9 @@ namespace sb
         return changed;
     }
 
-    void character_select_scene(bool from_map)
+    bool character_select_scene(bool from_map)
     {
+        bool back = false;
         SB_SCENE("charselect");
         bn::bg_palettes::set_transparent_color(bn::color(14, 20, 29));
         snowfall snow(16, 3);
@@ -937,11 +938,13 @@ namespace sb
             if(from_map && bn::keypad::b_pressed())
             {
                 sfx(bn::sound_items::sfx_back);
+                back = true;
                 break;
             }
         }
 
         fade_out();
         panel_clear();
+        return back;
     }
 }

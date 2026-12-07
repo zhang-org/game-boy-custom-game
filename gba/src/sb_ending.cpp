@@ -553,8 +553,10 @@ namespace sb
         };
 
         // can_skip: B or START leaves early (Settings > Credits; the real ending plays them to the end).
-        void credits_roll(bool can_skip)
+        // Returns true if B left them early.
+        bool credits_roll(bool can_skip)
         {
+            bool back = false;
             bn::vector<credit_row, 64> rows;
             int y = 0;
 
@@ -733,6 +735,7 @@ namespace sb
 
                 if(can_skip && (bn::keypad::b_pressed() || bn::keypad::start_pressed()))
                 {
+                    back = bn::keypad::b_pressed();
                     break;
                 }
 
@@ -742,6 +745,7 @@ namespace sb
 
             fade_out(60);
             stop_music();
+            return back;
         }
     }
 
@@ -752,9 +756,10 @@ namespace sb
         update();               // Butano frees the last VRAM at the next frame
     }
 
-    void play_credits()
+    bool play_credits()
     {
-        credits_roll(true);     // only the credits: no progress is read or changed
+        bool back = credits_roll(true);     // only the credits: no progress is read or changed
         update();
+        return back;
     }
 }
