@@ -821,17 +821,19 @@ namespace sb
             return l ? l->tip : 0;
         }
 
-        // Their next tip, or with `which` their 1st, 2nd ...
+        // Their next tip, or with `which` their 1st, 2nd ... (the next one if they just said that one)
         void say_tip(int who, int which)
         {
             const spoken_line* tip = nullptr;
 
             for(const spoken_line& l : tip_lines)
             {
-                if(l.who == who && --which == 0)
+                int number = int(&l - tip_lines) + 1;
+
+                if(l.who == who && --which == 0 && g_last.tip[who] != number)
                 {
                     tip = &l;
-                    g_last.tip[who] = (unsigned char)(tip - tip_lines + 1);
+                    g_last.tip[who] = (unsigned char)number;
                 }
             }
 
