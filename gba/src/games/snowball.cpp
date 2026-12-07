@@ -175,7 +175,7 @@ namespace
     {
         const char* name;
         int reaction;           // frames before acting on something new (a new target, being lined up)
-        int slop;               // px off the line they accept before throwing (smaller = more accurate)
+        int slop;               // px off the line they accept before throwing (bigger = sooner; above BODY_H they miss)
         int dodge_percent;      // chance to sidestep a snowball flying at them
         int sidestep_percent;   // chance to step out of the line of someone winding up at them
         int throw_gap;          // extra frames between their throws, on top of the cooldown
@@ -189,11 +189,13 @@ namespace
         int patience;           // Battle Royale: frames you can go without throwing before they come looking for you
     };
 
+    // Tuned against the autopilot so each level is as tough as in v0.7, before you could roll (the numbers are in
+    // decision 0110). Throwing from up to 5 px off the line still hits (BODY_H), and sooner than lining up exactly.
     constexpr cpu_def LEVELS[3] = {
         //  name      react slop dodge side gap  lead cover charge flank  bias memory on_you patience
-        { "Easy",     28,   5,   40,   25,  120, 40,  30,   20,    false, 30,  240,   2,     480 },
-        { "Medium",   24,   4,   55,   50,  110, 80,  45,   35,    true,  40,  360,   2,     300 },
-        { "Hard",     15,   3,   75,   75,  85,  100, 55,   50,    true,  50,  420,   2,     240 },
+        { "Easy",     22,   5,   55,   40,  95,  60,  40,   15,    false, 30,  240,   2,     480 },
+        { "Medium",   15,   5,   65,   55,  75,  90,  55,   20,    true,  40,  360,   2,     300 },
+        { "Hard",     7,    5,   75,   65,  40,  100, 80,   10,    true,  50,  420,   2,     240 },
     };
     constexpr int LEVEL_COUNT = 3;
 
@@ -226,6 +228,7 @@ namespace
 
     constexpr int DODGE_SEE = 72;               // px: how near a snowball must be before a CPU reacts to it
     constexpr int DODGE_FRAMES = 14;            // frames of sidestep (1.25 px each: out of a snowball's way)
+    constexpr int DODGE_SETTLE = 9;             // frames it stands after one (not turning straight back: no jitter)
 
     // ============================================================================ arenas
     // Butano coordinates: (0, 0) is the middle of the screen. People and walls are placed by their feet / base.
@@ -470,6 +473,7 @@ namespace
         bool precise = false;       // this frame's move is a last little step (onto a spot or a line): exact
         bool step_precise = false;  // ... and the step it's taking started as one (it isn't stretched to MIN_STEP)
         bool arrived = false;       // got to its spot and still has no shot: pick another
+        int settle = 0;         // frames left standing after a sidestep (DODGE_SETTLE)
         int dodge_wait = 0, dodge = 0, dodge_dx = 0, dodge_dy = 0;
         int seen_ball = -1;     // the last snowball it decided about (one dodge roll per snowball)
         int seen_windup = -1;   // the last wind-up it decided about (one sidestep roll per throw)
@@ -3459,12 +3463,23 @@ namespace
             return p;
         }
 
-        // Starts a sidestep across the line of a throw (horizontal = the throw flies left/right).
-        void plan_sidestep(fighter& f, bool horizontal, int delay)
+        // Starts a sidestep across the line of a throw (horizontal = the throw flies left/right), which comes from
+        // (from_x, from_y).
+        void plan_sidestep(fighter& f, bool horizontal, int delay, int from_x, int from_y)
         {
             brain& b = f.b;
             int fx = f.x.round_integer(), fy = f.y.round_integer();
             int s = sb::rand_range(0, 1) ? 1 : -1;
+
+            if(f.cpu)
+            {
+                // Away from the line the snowball flies along. Right in the middle of it: on the way it's walking,
+                // if that's across (fewer turns).
+                int off = horizontal ? fy - from_y : fx - from_x;
+                int on = horizontal ? DIR_Y[f.facing] : DIR_X[f.facing];
+                s = bn::abs(off) > 1 ? sign(off) : on != 0 ? on : s;
+            }
+
             int ax = horizontal ? 0 : s, ay = horizontal ? s : 0;
 
             if(blocked(fx + ax * 14, fy + ay * 14))
@@ -3596,7 +3611,8 @@ namespace
 
                     if(sb::rand_range(0, 99) < skill.dodge_percent)
                     {
-                        plan_sidestep(f, DIR_X[_balls[threat].dir] != 0, 1 + skill.reaction / 4);
+                        plan_sidestep(f, DIR_X[_balls[threat].dir] != 0, 1 + skill.reaction / 4, _balls[threat].x.round_integer(),
+                                      _balls[threat].y.round_integer());
                     }
                 }
                 else if(skill.sidestep_percent > 0)
@@ -3613,7 +3629,9 @@ namespace
 
                             if(sb::rand_range(0, 99) < skill.sidestep_percent)
                             {
-                                plan_sidestep(f, DIR_X[_fighters[thrower].facing] != 0, skill.reaction / 3);
+                                plan_sidestep(f, DIR_X[_fighters[thrower].facing] != 0, skill.reaction / 3,
+                                              _fighters[thrower].x.round_integer(),
+                                              _fighters[thrower].y.round_integer());
                             }
                         }
                     }
@@ -3628,9 +3646,16 @@ namespace
             if(b.dodge > 0)
             {
                 --b.dodge;
+                b.settle = f.cpu ? DODGE_SETTLE : 0;
                 SNOWBALL_SRC(1);
                 p.dx = b.dodge_dx;
                 p.dy = b.dodge_dy;
+                return p;
+            }
+
+            if(b.settle > 0)
+            {
+                --b.settle;
                 return p;
             }
 
@@ -3763,7 +3788,8 @@ namespace
 
                     if(sb::rand_range(0, 99) < skill_of(f).dodge_percent)
                     {
-                        plan_sidestep(f, DIR_X[_balls[threat].dir] != 0, 1 + skill_of(f).reaction / 4);
+                        plan_sidestep(f, DIR_X[_balls[threat].dir] != 0, 1 + skill_of(f).reaction / 4, _balls[threat].x.round_integer(),
+                                      _balls[threat].y.round_integer());
                     }
                 }
             }
@@ -5480,8 +5506,10 @@ namespace
                    "bot", SBT_SNOW_BOT_STYLE, " ", LEVELS[level].name, " ", game.arena_name(), " round ", r, ": place ",
                    game.place(), " hits ", game.hits(), "/", game.throws(), " time ", game.seconds(), "s | wins ",
                    wins[level], "/", r, " (", wins[level] * 100 / r, "%) avg place x10 ", place_sum[level] * 10 / r,
-                   " avg hits x10 ", hit_sum[level] * 10 / r, " avg time ", time_sum[level] / r, "s | cpu turns ",
-                   game.turns(), " per min x10 ", game.turns_per_minute_x10(), " jittery seconds ", game.busy_seconds(),
+                   " avg hits x10 ", hit_sum[level] * 10 / r, " avg time ", time_sum[level] / r, "s");
+            // (Two lines: a log line has room for 255 letters, and more stops the game.)
+            BN_LOG("Snowball turns: cpu turns ", game.turns(), " per min x10 ", game.turns_per_minute_x10(),
+                   " jittery seconds ", game.busy_seconds(),
                    " by dodge ", game.busy_by(1), " detour ", game.busy_by(2), " turn ", game.busy_by(3), " slide ",
                    game.busy_by(4), " path ", game.busy_by(5), " charge ", game.busy_by(6), " cover ", game.busy_by(7));
             game.clear_hud();
