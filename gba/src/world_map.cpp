@@ -102,8 +102,11 @@ namespace sb
             int who;
             unsigned to;
             const char* line[2];
-            int tip = 0;        // own_lines: the tip that goes with it (this person's 1st, 2nd ...), 0: the next one
+            int tip = 0;        // own_lines: the tip that goes with it (this person's 1st, 2nd ...), 0: the next one,
+                                // NO_TIP: none (it's all in this box)
         };
+
+        constexpr int NO_TIP = -1, NO_TIP_HARD = -2;       // (NO_TIP_HARD: only said once Ping Pong's Hard is open)
 
         constexpr unsigned only(int character) { return 1u << character; }
         constexpr unsigned OTHERS = 0;
@@ -144,14 +147,14 @@ namespace sb
             { chr::CHENG, OTHERS, { "Phew! Need... water...", "" } },
             { chr::CHENG, OTHERS, { "Can't stop! Okay, quick stop.", "" } },
             { chr::CHENG, OTHERS, { "My legs are on fire!", "" } },
-            // (Bo's tips are the ends of his own lines. Once Ma Long is beaten he has bo_after_malong instead.)
+            // (Bo's lines are one box each, Adam's choice; Cheng gets a line of his own, then a tip. Once Ma Long is beaten he has bo_after_malong instead.)
             { chr::BO, only(chr::CHENG), { "Cheng, you stink. Shower!", "" }, 3 },
             { chr::BO, only(chr::CHENG), { "Still running? From what?", "" }, 1 },
             { chr::BO, only(chr::CHENG), { "I'd still beat you, Cheng.", "" }, 2 },
-            { chr::BO, OTHERS, { "Up for some ping pong?", "" }, 1 },
-            { chr::BO, OTHERS, { "Think you're good at ping pong?", "" }, 2 },
-            { chr::BO, OTHERS, { "I'm just warming up.", "" }, 3 },
-            { chr::BO, OTHERS, { "Want a real challenge?", "" }, 4 },      // (only once Hard is open: can_say())
+            { chr::BO, OTHERS, { "Up for some ping pong?", "The table's in the Rec Hall." }, NO_TIP },
+            { chr::BO, OTHERS, { "Think you're good at ping pong?", "Prove it in the Rec Hall." }, NO_TIP },
+            { chr::BO, OTHERS, { "I'm just warming up. Go play", "a match in the Rec Hall!" }, NO_TIP },
+            { chr::BO, OTHERS, { "Want a real challenge? Try", "Hard in the Rec Hall." }, NO_TIP_HARD },
             { chr::AIDEN, KIDS, { "Don't break it, [n]!", "" } },
             { chr::AIDEN, KIDS, { "What, [n]? I'm busy!", "" } },
             { chr::AIDEN, KIDS, { "No ponies on my snowman!", "" } },
@@ -199,7 +202,6 @@ namespace sb
             { chr::BO, OTHERS, { "The table's in the Rec Hall.", "" } },
             { chr::BO, OTHERS, { "Prove it in the Rec Hall.", "" } },
             { chr::BO, OTHERS, { "Go play a match in", "the Rec Hall!" } },
-            { chr::BO, OTHERS, { "Try Hard in the Rec Hall.", "" } },
         };
 
         // Bo once Ma Long is beaten, all in one box: the paddle, then one of these. Until you've given him the paddle
@@ -725,7 +727,7 @@ namespace sb
         // Bo only says "Try Hard" once Hard is open.
         bool can_say(const spoken_line& l)
         {
-            return l.who != chr::BO || l.tip != 4 || progress::level_unlocked(GAME_PINGPONG, 2);
+            return l.tip != NO_TIP_HARD || progress::level_unlocked(GAME_PINGPONG, 2);
         }
 
         // The next of `who`'s lines for the player (see spoken_line): they take turns, from a random one on, so none comes
@@ -10970,7 +10972,7 @@ namespace sb
 
                                 int which_tip = says_own ? say_own_line(n->character) : 0;
 
-                                if(says_tip)
+                                if(says_tip && which_tip >= 0)
                                 {
                                     say_tip(n->character, which_tip);
                                 }
