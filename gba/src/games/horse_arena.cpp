@@ -98,20 +98,6 @@ namespace sb::horse
         constexpr int FINISH_POLE_DX = 13;          // the finish post is near the left edge of its sprite
         constexpr int FINISH_COAST_FRAMES = 90;
 
-        // The record (record_slot::HORSE_FIRST + level, decision 0025): fewest poles knocked, as
-        // BASE - knocked * 10000. Older versions saved faults: stage 3 as 2000000 - faults * 10000 (4 faults a pole
-        // or a foot in the water), the speed version as 1000000 - (faults * 10000 + hundredths). Both are always
-        // lower, so the first new round on a level replaces them; until then they show as poles knocked.
-        constexpr int RECORD_BASE = 3000000;
-        constexpr int STAGE3_BASE = 2000000;
-        constexpr int SPEED_BASE = 1000000;
-        constexpr int MAX_KNOCKED = 99;
-
-        int record_value(int knocked)
-        {
-            return RECORD_BASE - bn::min(knocked, MAX_KNOCKED) * 10000;
-        }
-
         // A short name for the dev log (unused in the gift ROM): the fence's place in the course (1, 2 ...) and its kind.
         [[maybe_unused]] bn::string<16> fence_name(int index, int k)
         {
@@ -553,49 +539,24 @@ namespace sb::horse
     }
 
     // -------------------------------------------------------------------------------------- the results card
-    bn::string<16> arena::record_value_text(int value)
-    {
-        int knocked;
-
-        if(value > STAGE3_BASE)
-        {
-            knocked = (RECORD_BASE - value) / 10000;
-        }
-        else
-        {
-            // An older record in faults (4 a pole): the same number of poles, rounded up.
-            int faults = value > SPEED_BASE ? (STAGE3_BASE - value) / 10000 : (SPEED_BASE - value) / 10000;
-            knocked = (faults + 3) / 4;
-        }
-
-        bn::string<16> text(sb::to_text(bn::clamp(knocked, 0, MAX_KNOCKED)));
-        text.append(" knocked");
-        return text;
-    }
-
-    // The card: how many poles came down, what this level's ornament needed and whether you got it, the best
-    // round. Returns true to ride again.
+    // The card: how many poles came down, what this level's ornament needed and whether you got it. (The
+    // levels keep no record: decision 0104.) Returns true to ride again.
     bool arena::results()
     {
         int value = _knocked;
         int tier = _level + 1;
         int had = sb::progress::earned_tier(sb::GAME_HORSE);
 
-        // The record first, then the ornament: award_ornament() saves the tier and then waits on its banner, so a
-        // power-off during the banner must not lose the record (decision 0025: fewest knocked, slots 18-20).
-        int slot = sb::record_slot::HORSE_FIRST + _level;
-        bool record = sb::submit_extra(slot, record_value(value), sb::player_character());
         int earned = sb::award_ornament(sb::GAME_HORSE, _level, value);
-        sb::show_top5_place();
 
         if(earned == 0)
         {
-            sb::play_jingle(record || value == 0 ? bn::music_items::jingle_record : bn::music_items::jingle_over);
+            sb::play_jingle(value == 0 ? bn::music_items::jingle_record : bn::music_items::jingle_over);
         }
 
         // Everything fits in the box (rows 0..13), so the menu below (rows 14..19) doesn't cover it.
         sb::panel(3, 0, 24, 14);
-        sb::label title, left[2], right[2], goal, status, best, record_label;
+        sb::label title, left[2], right[2], goal, status;
         constexpr int LEFT_X = -88, RIGHT_X = 88, ROW0 = -52, STEP = 12;
 
         bn::string<40> text(LEVEL_NAMES[_level]);
@@ -662,37 +623,9 @@ namespace sb::horse
 
         status.set(0, ROW0 + 3 * STEP + 6, how, how_color, sb::align::CENTER);
 
-        {
-            bn::string<40> best_line("Best: ");
-            int best_value = sb::extra_score(slot);
-
-            if(best_value > 0)
-            {
-                best_line.append(record_value_text(best_value));
-                best_line.append("  ");
-                best_line.append(sb::extra_name(slot));
-            }
-            else
-            {
-                best_line.append("---");
-            }
-
-            best.set(0, ROW0 + 4 * STEP + 8, best_line, sb::text_color::DARK, sb::align::CENTER);
-        }
-
         for(int t = 0; t < 50; ++t)
         {
-            if(record && t % 20 == 0)
-            {
-                record_label.set(0, 21, "{ NEW RECORD! {", sb::text_color::YELLOW, sb::align::CENTER);
-            }
-
             sb::update();
-        }
-
-        if(record)
-        {
-            sb::sfx(bn::sound_items::sfx_record);
         }
 
         constexpr bn::string_view items[] = { "Ride again", "Back to map" };

@@ -1159,8 +1159,13 @@ namespace sb
             for(int level = 0; level <= top_level; ++level)
             {
                 submit_extra(record_slot::PINGPONG_FIRST + level, win_tally_max, 9);   // "255 wins"
-                submit_extra(record_slot::HORSE_FIRST + level, 2880000, 9);           // Winter Derby "12 knocked"
                 submit_extra(record_slot::SNOWBALL_FIRST + level, 99999, 4);          // Snowball Fight, Cherry
+            }
+
+
+            while(progress::malong_wins_of(player_character()) < 99)                   // (Ma Long "99 wins", you)
+            {
+                progress::set_malong_beaten();
             }
 
             submit_extra(record_slot::FISHING_BEST, 99999, 4);                         // Ice Fishing, Cherry
@@ -1168,7 +1173,6 @@ namespace sb
             // Endless is its only record (decision 0030), so it shows on the first page.
             submit_extra(record_slot::SLED_ENDLESS, 99999, 9);
             submit_extra(record_slot::SNOWBALL_ENDLESS, 99999, 4);
-            submit_extra(record_slot::SNOWBALL_TEAM_WINS, 999, 9);
             submit_extra(record_slot::HORSE_ENDLESS, 99999, 4);
 #endif
             high_scores_screen();       // (sb_scores.h, decision 0090)
@@ -6009,6 +6013,13 @@ namespace sb
                         bn::string<48> done(title);
                         done.append("! Amazing!");
                         say(first, "That's Gold! You mastered", done);
+
+                        if(const char* mode = progress::gold_opens(game_id))
+                        {
+                            bn::string<48> opened(mode);
+                            opened.append(" is open now!");
+                            say(first, opened, "Go and set a high score!");
+                        }
                     }
                     else
                     {
@@ -9101,7 +9112,7 @@ namespace sb
                 switch(s.what)
                 {
                 case HIGH_SCORES:
-                    // The list, then (Down twice, A) Snow Dash's top 5, Up to Ping Pong's, Right to
+                    // The list, then (Down, A) Ping Pong's wins, Down past Snow Dash (hidden until the skis) and Up again, Right to
                     // its next level, B back to the list, B closes. The map closes for it (as for the ornament screen), so
                     // the step checks its scene and the details counter once back.
                     start_menu(START_MENU_HIGH_SCORES);
@@ -9109,11 +9120,11 @@ namespace sb
                     push(0, 1, s.shot);
                     push(KEY_DOWN, 1);
                     push(0, 8);
-                    push(KEY_DOWN, 1);
-                    push(0, 8);
                     push(KEY_A, 1);
                     push(0, 30);
                     push(0, 1, "tour_high_scores_details");
+                    push(KEY_DOWN, 1);
+                    push(0, 20);
                     push(KEY_UP, 1);
                     push(0, 20);
                     push(KEY_RIGHT, 1);

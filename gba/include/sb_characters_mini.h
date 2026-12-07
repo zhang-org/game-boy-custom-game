@@ -47,7 +47,7 @@ namespace sb
     {
         MINI_RING = 0,          // yellow ring on the snow (the player)
         MINI_RING_FLASH,        // white ring (blink it while the player can't be hit)
-        MINI_RING_RED,          // team rings (Team 3v3), the same colours as mini_team_color()
+        MINI_RING_RED,          // team rings (no game uses them now), the same colours as mini_team_color()
         MINI_RING_BLUE,
         MINI_RING_GREEN,
         MINI_RING_FRAME_COUNT

@@ -1351,7 +1351,15 @@ namespace sb
 
         if(tier >= progress::TIER_GOLD)
         {
-            next_line = "Top tier! It sparkles!";
+            if(const char* mode = progress::gold_opens(game_index))
+            {
+                next_line = mode;
+                next_line.append(" is now open!");
+            }
+            else
+            {
+                next_line = "Top tier! It sparkles!";
+            }
         }
         else if(progress::goal_by_score(game_index))
         {

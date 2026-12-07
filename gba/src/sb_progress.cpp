@@ -18,6 +18,8 @@
 
 #include "sb_devlog.h"
 #include "sb_games.h"
+#include "sb_characters.h"
+#include "sb_core.h"
 #include "sb_save.h"
 
 #ifdef SB_PROGRESS_SELFTEST
@@ -234,6 +236,16 @@ namespace sb::progress
     bool level_unlocked(int game, int level)
     {
         return level <= 0 || earned_tier(game) >= level;
+    }
+
+    const char* gold_opens(int game)
+    {
+        return game == GAME_HORSE ? "Cross-country" : game == GAME_SNOWBALL ? "Endless" : nullptr;
+    }
+
+    bool endless_unlocked(int game)
+    {
+        return game == GAME_SLED ? skis_unlocked() : ! gold_opens(game) || earned_tier(game) >= TIER_GOLD;
     }
 
     const char* goal_text(int game, int tier)
@@ -510,6 +522,23 @@ namespace sb::progress
         return earned_tier(GAME_PINGPONG) >= TIER_GOLD;
     }
 
+    bool malong_in_menu()
+    {
+        return malong_unlocked() && (malong_announced() || malong_beaten());
+    }
+
+    namespace
+    {
+        constexpr int MALONG_PERSON_BITS = 7, MALONG_PERSON_MAX = 99;
+        static_assert(record_slot::MALONG_WINS_FIRST + (character_count + 3) / 4 <= record_slot::FIRST_FREE);
+    }
+
+    int malong_wins_of(int character)
+    {
+        return character < 0 || character >= character_count ? 0 :
+               field(record_slot::MALONG_WINS_FIRST + character / 4, character % 4 * MALONG_PERSON_BITS, MALONG_PERSON_BITS);
+    }
+
     bool malong_beaten()
     {
         return field(MALONG_SLOT, MALONG_BEATEN_BIT, 1);
@@ -533,6 +562,14 @@ namespace sb::progress
         value = (value & ~(MALONG_WINS_MAX << MALONG_WINS_SHIFT)) |
                 ((wins < MALONG_WINS_MAX ? wins + 1 : wins) << MALONG_WINS_SHIFT);
         set_extra_score(MALONG_SLOT, value);       // (one write, so the flag and the count are saved together)
+        int who = player_character();
+
+        if(who >= 0 && who < character_count && malong_wins_of(who) < MALONG_PERSON_MAX)
+        {
+            set_field(record_slot::MALONG_WINS_FIRST + who / 4, who % 4 * MALONG_PERSON_BITS, MALONG_PERSON_BITS,
+                      malong_wins_of(who) + 1);
+        }
+
         SB_EV("malong beaten wins ", malong_wins(), first ? " first: golden paddle" : "");
         SB_DEV_ONLY(devlog::check_progress();)
         return first;
@@ -1031,6 +1068,8 @@ namespace sb::progress
             bool first = set_malong_beaten();
             bool second = set_malong_beaten();
             check(first && ! second && malong_wins() == 2 && has_golden_paddle(), "malong: first win gives the paddle once");
+            check(malong_wins_of(player_character()) == 2 && malong_wins_of((player_character() + 1) % character_count) == 0,
+                  "malong: the wins are the player's");
             set_malong_announced();
             set_malong_announced();
             check(malong_announced() && malong_wins() == 2 && malong_beaten(), "malong: announced keeps the rest");

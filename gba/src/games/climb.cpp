@@ -646,6 +646,11 @@ namespace
             }
 
             // Dev ROM and test builds: start high up (the floor is far below), with the zone of that height.
+            if(test_climb())
+            {
+                _popped_tier = sb::progress::TIER_GOLD;     // (it saves nothing: no ornament pop-ups)
+            }
+
             if(_start_m > 0)
             {
                 _origin = px_of_metres(_start_m);
@@ -653,7 +658,6 @@ namespace
                 _floor.clear();
                 _zone = zone_of(_start_m);
                 _last_rocket_m = _start_m;
-                _popped_tier = sb::progress::TIER_GOLD;     // (a test climb: no ornament pop-ups)
                 _backdrop.set_item(*PLACES[_zone].backdrop);
                 bn::bg_palettes::set_transparent_color(PLACES[_zone].sky);
                 add_platform(SHELF, 0, 0, true);
@@ -839,6 +843,8 @@ namespace
             }
 
             _ready3.set(0, -71, place, sb::text_color::WHITE, sb::align::CENTER);
+            // (It says so, on the results too: Adam lost a 2900 m climb to L without knowing. Decision 0104.)
+            _ready5.set(0, -18, test_climb() ? "Practice: won't save!" : "", sb::text_color::WHITE, sb::align::CENTER);
             _ready4.set(0, -58, has_baby() || _gift_stop ? "L: Crumb on" : "L: Crumb off", sb::text_color::WHITE,
                         sb::align::CENTER);
 #endif
@@ -909,6 +915,7 @@ namespace
             _ready2.clear();
             _ready3.clear();
             _ready4.clear();
+            _ready5.clear();
         }
 
         // The HUD text and the ready box: hidden under the pause box, the pages and the results.
@@ -916,7 +923,7 @@ namespace
         {
             for(sb::label* l : { &_hud_height_title, &_hud_height, &_hud_next_title, &_hud_next_at,
                                  &_hud_best_title, &_hud_best, &_hud_best_name, &_notice, &_popup, &_ready1,
-                                 &_ready2, &_ready3, &_ready4, &_gotcha })
+                                 &_ready2, &_ready3, &_ready4, &_ready5, &_gotcha })
             {
                 l->set_visible(visible);
             }
@@ -933,7 +940,7 @@ namespace
         {
             for(sb::label* l : { &_hud_height_title, &_hud_height, &_hud_next_title, &_hud_next_at,
                                  &_hud_best_title, &_hud_best, &_hud_best_name, &_notice, &_popup, &_ready1,
-                                 &_ready2, &_ready3, &_ready4, &_gotcha })
+                                 &_ready2, &_ready3, &_ready4, &_ready5, &_gotcha })
             {
                 l->clear();
             }
@@ -1059,6 +1066,7 @@ namespace
         int _facing = 1;
         int _squash = 0;            // frames left of the landing squash
         int _boost = 0;
+        bn::optional<bn::sound_handle> _rocket_sound;       // the tow's engine (as long as the tow)
         int _flip = 0;              // the spring somersault: frames left
         int _best_px = 0;           // the highest the feet have been, in px from the floor
         int _shown_metres = -1;
@@ -1088,7 +1096,7 @@ namespace
         sb::new_best_banner _new_best;      // "New high score!" (decision 0090)
         bool _best_is_mine = false;         // the Best box follows this climb now
         sb::label _notice, _popup, _ready1, _ready2;
-        sb::label _ready3, _ready4;     // dev ROM: where the climb starts, and the gingerbread man on / off
+        sb::label _ready3, _ready4, _ready5;    // dev ROM: where the climb starts, the gingerbread man on / off, practice
         sb::label _gotcha;
         int _gotcha_t = 0;
 
@@ -1230,12 +1238,22 @@ namespace
             _max_fall = floaty ? _feel.max_fall * FLOATY_SPEED : _feel.max_fall;
         }
 
+        void stop_rocket_sound()
+        {
+            if(_rocket_sound && _rocket_sound->active())
+            {
+                _rocket_sound->stop();
+            }
+
+            _rocket_sound.reset();
+        }
+
         void start_boost([[maybe_unused]] bool from_dev)
         {
             _boost = BOOST_FRAMES;
             _flip = 0;
             ++_boosts;
-            sb::sfx(bn::sound_items::sfx_whoosh);
+            _rocket_sound = sb::sfx(bn::sound_items::sfx_climb_rocket);
 
             if(! _rocket)
             {
@@ -1570,6 +1588,7 @@ namespace
             _moment_played = true;
             _phase = phase::MOMENT;
             _moment.emplace(_x, _cam - _y);
+            stop_rocket_sound();
             _boost = 0;
             _flip = 0;
             _squash = 0;
@@ -3256,7 +3275,7 @@ namespace
         // With Crumb the lines stand closer together, to make room for him.
         bool with_crumb = game.has_baby();
         bn::optional<sb::climb::results_crumb> crumb;
-        title.set(0, with_crumb ? -63 : -64, "You fell!", sb::text_color::BLUE, sb::align::CENTER);
+        title.set(0, with_crumb ? -63 : -64, game.test_climb() ? "Practice: not saved!" : "You fell!", sb::text_color::BLUE, sb::align::CENTER);
 
         bn::string<32> text("Height: ");
         text.append(sb::to_text(m));

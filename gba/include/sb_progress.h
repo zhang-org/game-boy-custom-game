@@ -37,6 +37,12 @@ namespace sb::progress
     // Level 0 is always open; level 1 needs Bronze, level 2 needs Silver.
     bool level_unlocked(int game, int level);
 
+    // The game's extra mode (Snow Dash's and Snowball Fight's Endless, Winter Derby's Cross-country) is hidden, with its
+    // scores, until this: Snow Dash needs the skis (decision 0065), the other two their Gold (decision 0104).
+    bool endless_unlocked(int game);
+    // The mode that the game's Gold opens ("Cross-country"), or nullptr.
+    const char* gold_opens(int game);
+
     // The goal for a tier, short (fits ~26 characters): "Win on Medium", "Reach 50".
     const char* goal_text(int game, int tier);
     // The next goal with its tier name, "Silver: Reach 50", or "All gold!" when the game is done.
@@ -107,6 +113,8 @@ namespace sb::progress
     bool malong_beaten();                   // beaten at least once ...
     bool has_golden_paddle();               // ... which gave the player his golden paddle (the same thing)
     int malong_wins();                      // 0..MALONG_WINS_MAX: matches won against him, everyone together
+    int malong_wins_of(int character);      // one person's wins against him, counted since decision 0104 (up to 99)
+    bool malong_in_menu();                  // unlocked, and Bo has brought the news (or he was beaten before that existed)
     // A match against him was won: saved (beaten, +1 win). Returns true the first time (the paddle scene plays).
     bool set_malong_beaten();
     // The map tells the player about him once, after the Ping Pong Gold (Bo walks up): the map team's flag.

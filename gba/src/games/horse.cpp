@@ -8,13 +8,13 @@
 // Modes (sb::mode_menu):
 //   * "Show jumping" (the main mode, Bronze / Silver / Gold from Easy / Medium / Hard): a round over a course of
 //     fences in the arena, horse_arena.cpp. Fewest poles knocked.
-//   * "Cross-country": Endless, knock 3 and you're out, high score only, horse_xc.cpp.
+//   * "Cross-country": Endless, knock 3 and you're out, high score only, horse_xc.cpp. Hidden until the Gold (decision 0104).
 // Both ride with the shared core in horse_ride.cpp.
 //
 // How to play: the picture controls pages (horse_howto.cpp), one set per mode, then the shared next-ornament card.
 //
-// Records (docs/decisions/0025-show-jumping-simple.md): the main mode's fewest poles knocked per level
-// (record_slot::HORSE_FIRST + level), Cross-country's best score (record_slot::HORSE_ENDLESS). The Accumulator
+// Records (docs/decisions/0025-show-jumping-simple.md): only Cross-country's best score
+// (record_slot::HORSE_ENDLESS; the levels keep none since decision 0104). The Accumulator
 // format and its records (slots 29-31) are gone; those slots are retired. The old race's records in slots 6-8 are
 // retired too.
 //
@@ -30,6 +30,7 @@
 #include "sb_controls.h"
 #include "sb_core.h"
 #include "sb_games.h"
+#include "sb_progress.h"
 #include "sb_save.h"
 #include "sb_ui.h"
 
@@ -69,11 +70,16 @@ namespace
 }
 
 // The best record shown on the map, the intro, the card and the high score list (sb_games.h: game_info::best_text):
-// the hardest course with a round, e.g. "Hard 0 knocked by Ella". The High scores details page lists every level.
+// the game's only record, "Cross-country 123 by Ella" (the levels keep none: decision 0104).
 bn::string<40> sb::horse_best_text(bool compact)
 {
-    static constexpr const char* names[] = { "Easy", "Medium", "Hard" };
-    return level_record_text(record_slot::HORSE_FIRST, 3, names, horse::arena::record_value_text, compact);
+    if(! progress::endless_unlocked(GAME_HORSE))
+    {
+        return bn::string<40>();    // (hidden until the Gold: decision 0104)
+    }
+
+    static constexpr const char* names[] = { "Cross-country" };
+    return level_record_text(record_slot::HORSE_ENDLESS, 1, names, [](int value) { return to_text(value); }, compact);
 }
 
 // Records of the other modes for the High scores screen (sb_games.h: game_info::mode_record): Cross-country's best
@@ -81,7 +87,7 @@ bn::string<40> sb::horse_best_text(bool compact)
 // ornament card finds it by name.
 bool sb::horse_mode_record(int index, const char*& name, bn::string<40>& text)
 {
-    if(index != 0)
+    if(index != 0 || ! progress::endless_unlocked(GAME_HORSE))
     {
         return false;
     }
@@ -296,6 +302,11 @@ void sb::horse_run()
             howto.set_scene(&*endless);
         };
 
+        if(! progress::endless_unlocked(GAME_HORSE))
+        {
+            g_mode_choice = MODE_ARENA;     // (another save file, or Reset story)
+        }
+
         if(g_mode_choice == MODE_ENDLESS)
         {
             use_endless();
@@ -319,7 +330,9 @@ void sb::horse_run()
         {
             while(true)
             {
-                bool chosen = mode_menu(GAME_HORSE, MODES, g_mode_choice, g_course_choice);
+                bn::span<const game_mode> modes(MODES);
+                modes = progress::endless_unlocked(GAME_HORSE) ? modes : modes.first(1);
+                bool chosen = mode_menu(GAME_HORSE, modes, g_mode_choice, g_course_choice);
                 panel_clear();
 
                 if(! chosen)

@@ -30,45 +30,54 @@ namespace sb
 
     namespace
     {
-        // One page of a game's scores: a top 5, people ranked by wins, or a plain counter.
+        // One page of a game's scores: a top 5, or people ranked by wins.
         struct score_page
         {
             int game;
             const char* name;           // "" = the game's only page
             score_board board = score_board::NONE;
-            int tally = -1;             // win_tally, with `level`
+            int tally = -1;             // win_tally (or MALONG), with `level`
             int level = 0;
-            int counter = -1;           // an extra record slot
         };
+
+        constexpr int MALONG = 100;     // the wins against Ma Long (progress::malong_wins_of())
 
         // In the order Left / Right go through them.
         constexpr score_page PAGES[] = {
             { GAME_FLAPPY, "", score_board::FLAPPY },
+            { GAME_PINGPONG, "Ma Long", score_board::NONE, MALONG },
             { GAME_PINGPONG, "Hard", score_board::NONE, win_tally::PINGPONG, 2 },
             { GAME_PINGPONG, "Medium", score_board::NONE, win_tally::PINGPONG, 1 },
             { GAME_PINGPONG, "Easy", score_board::NONE, win_tally::PINGPONG, 0 },
             { GAME_SLED, "Endless", score_board::SLED },
             { GAME_CLIMB, "", score_board::CLIMB },
             { GAME_FISHING, "", score_board::FISHING },
-            { GAME_HORSE, "Hard", score_board::HORSE_HARD, -1, 2 },
-            { GAME_HORSE, "Medium", score_board::HORSE_MEDIUM, -1, 1 },
-            { GAME_HORSE, "Easy", score_board::HORSE_EASY, -1, 0 },
             { GAME_HORSE, "Cross-country", score_board::CROSS_COUNTRY },
-            { GAME_SNOWBALL, "Battle Royale Hard", score_board::NONE, win_tally::SNOWBALL_ROYALE, 2 },
-            { GAME_SNOWBALL, "Battle Royale Medium", score_board::NONE, win_tally::SNOWBALL_ROYALE, 1 },
-            { GAME_SNOWBALL, "Battle Royale Easy", score_board::NONE, win_tally::SNOWBALL_ROYALE, 0 },
+            { GAME_SNOWBALL, "Hard", score_board::NONE, win_tally::SNOWBALL_ROYALE, 2 },
+            { GAME_SNOWBALL, "Medium", score_board::NONE, win_tally::SNOWBALL_ROYALE, 1 },
+            { GAME_SNOWBALL, "Easy", score_board::NONE, win_tally::SNOWBALL_ROYALE, 0 },
             { GAME_SNOWBALL, "Endless", score_board::SNOWBALL },
-            { GAME_SNOWBALL, "Team 3v3", score_board::NONE, -1, 0, record_slot::SNOWBALL_TEAM_WINS },
         };
         constexpr int PAGE_COUNT = sizeof(PAGES) / sizeof(PAGES[0]);
+
+        // Hidden until it's unlocked in the game: the Endless modes, Cross-country and Ma Long (decision 0104).
+        bool page_open(const score_page& page)
+        {
+            return page.tally == MALONG ? progress::malong_in_menu() :
+                   page.tally >= 0 || progress::endless_unlocked(page.game);
+        }
 
         // Who is at `place` (0..4) of a page, and their score or wins (0: nobody).
         top_entry entry_at(const score_page& page, int place)
         {
+            if(! page_open(page))
+            {
+                return top_entry();
+            }
+
             if(page.board != score_board::NONE)
             {
-                // Snow Dash's Endless stays hidden until the skis are unlocked (decision 0065).
-                return page.game == GAME_SLED && ! progress::skis_unlocked() ? top_entry() : top_score(page.board, place);
+                return top_score(page.board, place);
             }
 
             if(page.tally < 0)
@@ -77,7 +86,7 @@ namespace sb
             }
 
             // The most wins first; on a tie the level's leader (who got there first), then box order.
-            int leader = win_leader(page.tally, page.level).character;
+            int leader = page.tally == MALONG ? -1 : win_leader(page.tally, page.level).character;
             unsigned used = 0;
             top_entry found;
 
@@ -87,7 +96,7 @@ namespace sb
 
                 for(int c = 0; c < character_count; ++c)
                 {
-                    int wins = win_count(page.tally, page.level, c);
+                    int wins = page.tally == MALONG ? progress::malong_wins_of(c) : win_count(page.tally, page.level, c);
 
                     if(! (used & (1u << c)) && (wins > found.score || (wins > 0 && wins == found.score && c == leader)))
                     {
@@ -111,19 +120,9 @@ namespace sb
         {
             bn::string<24> text;
 
-            if(page.game == GAME_HORSE && page.board != score_board::CROSS_COUNTRY)
-            {
-                level_records levels = game_level_records(GAME_HORSE);
-
-                if(levels.value_text)
-                {
-                    text.append(levels.value_text(value));
-                    return text;
-                }
-            }
-
             text.append(to_text(value));
-            text.append(page.tally >= 0 ? (value == 1 ? " win" : " wins") : page.game == GAME_CLIMB ? " m" : "");
+            text.append(page.tally >= 0 ? (value == 1 ? " win" : " wins") : page.game == GAME_CLIMB ? " m" :
+                        page.board == score_board::SNOWBALL ? (value == 1 ? " hit" : " hits") : "");
             return text;
         }
 
@@ -183,14 +182,6 @@ namespace sb
 
                 _sub.set(0, -54, sub, text_color::DARK, align::CENTER);
                 _footer.set(0, 66, footer, text_color::DARK, align::CENTER);
-
-                if(page.counter >= 0)
-                {
-                    bn::string<32> text("Wins together: ");
-                    text.append(to_text(extra_score(page.counter)));
-                    _names[0].set(0, 0, text, text_color::RED, align::CENTER);
-                    return;
-                }
 
                 for(int place = 0; place < top_places; ++place)
                 {
@@ -278,21 +269,22 @@ namespace sb
 
                 for(const score_page& other : PAGES)
                 {
-                    pages += other.game == page.game;
+                    pages += other.game == page.game && page_open(other);
                 }
 
                 return pages > 1;
             }
         };
 
-        // The page a game opens on: the first one with a score (the hardest level, as in the list), else its first.
+        // The page a game opens on: the first one with a score (the hardest level, as in the list), else its first. -1 if
+        // they're all still hidden (Snow Dash before the skis, Winter Derby before its Gold).
         int first_page(int game_id)
         {
             int first = -1;
 
             for(int i = 0; i < PAGE_COUNT; ++i)
             {
-                if(PAGES[i].game == game_id)
+                if(PAGES[i].game == game_id && page_open(PAGES[i]))
                 {
                     if(entry_at(PAGES[i], 0).score > 0)
                     {
@@ -315,7 +307,7 @@ namespace sb
             {
                 page = (page + step + PAGE_COUNT) % PAGE_COUNT;
             }
-            while(PAGES[page].game != game_id);
+            while(PAGES[page].game != game_id || ! page_open(PAGES[page]));
 
             return page;
         }
@@ -357,7 +349,16 @@ namespace sb
                 }
                 else if(bn::keypad::up_pressed() || bn::keypad::down_pressed())
                 {
-                    page = first_page((PAGES[page].game + (bn::keypad::up_pressed() ? GAME_COUNT - 1 : 1)) % GAME_COUNT);
+                    int step = bn::keypad::up_pressed() ? GAME_COUNT - 1 : 1;
+                    int next = PAGES[page].game;
+
+                    do
+                    {
+                        next = (next + step) % GAME_COUNT;
+                    }
+                    while(first_page(next) < 0);
+
+                    page = first_page(next);
                 }
 
                 if(page != shown)
@@ -397,10 +398,11 @@ namespace sb
                 if(text.empty())
                 {
                     // Only a score in another mode (Endless, Cross-country): that one.
-                    const score_page& page = PAGES[first_page(row)];
+                    int first = first_page(row);
 
-                    if(top_entry entry = entry_at(page, 0); entry.score > 0)
+                    if(top_entry entry = first < 0 ? top_entry() : entry_at(PAGES[first], 0); entry.score > 0)
                     {
+                        const score_page& page = PAGES[first];
                         text = page.name;
                         text.append(" ");
                         text.append(value_text(page, entry.score));
@@ -443,7 +445,11 @@ namespace sb
 
         while(! bn::keypad::b_pressed() && ! bn::keypad::start_pressed())
         {
-            if(bn::keypad::a_pressed())
+            if(bn::keypad::a_pressed() && first_page(cursor) < 0)
+            {
+                sfx(bn::sound_items::sfx_bump);      // (nothing to see yet)
+            }
+            else if(bn::keypad::a_pressed())
             {
                 sfx(bn::sound_items::sfx_confirm);
                 clear_list();
