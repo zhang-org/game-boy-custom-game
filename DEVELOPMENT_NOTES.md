@@ -2,6 +2,8 @@
 
 Notes from our first two prototypes, Flappy Friend (Flappy-style) and Ping Pong Pals (table tennis seen from behind the player, Mario Tennis style). They cover the toolchain, the workflow, and the lessons we learned the hard way, so a new game can start from scratch without repeating the mistakes.
 
+> Sections 1-9 are about the old Game Boy Color prototypes (`src/`, GBDK). The GBA game Christmas Park (`gba/`, Butano), which is the gift, is sections 10-12; its build steps are in [README.md](README.md).
+
 ---
 
 ## 1. Target hardware
@@ -126,7 +128,9 @@ Raw sound-chip register writes are enough. Our channel split:
 - Ask for changes in terms of *feel*. Specific numbers are optional, since all the tuning knobs are named `#define`s.
 - Claude can't see the emulator window, so the human playtest is the real test.
 
-## 9. Ideas for next time
+## 9. Ideas for next time (GBC)
+
+Written for the GBC prototypes. The GBA game already has a menu (the world map) and battery saves.
 
 - **A menu ROM** that holds several mini games in one file (Pico Park style collection). It needs an MBC (e.g. MBC5) once it passes 32 KB.
 - **Battery save** for high scores (MBC + SRAM).
@@ -324,6 +328,8 @@ In a dev-ROM handover scenario the ornament's flight can't be skipped with A/B (
 **Prototype variants** (`gba/include/sb_variants.h`): alternative versions of a setting to play side by side. Game code reads `sb::variant(sb::variant_id::X)` once per round; the gift ROM gets the default at compile time. Choices are stored by key in dev SRAM and logged (`EV variant flappy_gravity=B`). Today:
   - `flappy_gravity`: Normal / Snappy / Floaty.
   - `flappy_speedup`: Normal / Gentle / Steep.
+  - `snowball_arena`: Random (a new arena each round, as the gift plays) / Fort / Lanes / Yard (always that arena).
+  - `climb_feel`: how the Gingerbread Jump bounce feels: Normal / Snappy / Floaty ([decision 0021](docs/decisions/0021-star-climb.md)).
   - `sled_endless_pace`: how Snow Dash Endless starts and speeds up: Normal (2.1 px/frame, +0.15 every 150 m, top 4.0) / Gentle / Steep (`ENDLESS_PACES` in `sled.cpp`).
   - (`horse_format` was retired in stage 3, decision 0020: the Accumulator is gone. Its entry is hidden, so it's always A.)
   - Hidden `spare_<team>` entries (title `nullptr`): one reserved per big-run team ([decision 0008](docs/decisions/0008-game-redesigns.md)). They don't show on the page or in the log until a team renames and uses its own.
