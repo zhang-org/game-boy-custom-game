@@ -22,6 +22,7 @@
 //   SBT_CORE_EARNED=<7 digits>    earned ornament tier (0-3) of each game at boot, in sb::game_id order (any)
 //   SBT_CORE_AWARDED=<7 digits>   handed-over tier of each game at boot (any)
 //   SBT_CORE_LONG_RECORDS[=0|1|2] the widest realistic records (text-fit checks); 0 Easy, bare = Medium, 2 all (any)
+//   SBT_CORE_BEST=<score>         "New high score!" comes when a run passes this, whatever the record is (decision 0090)
 //   SBT_CORE_ENDING=0|1           play the ending at boot (1: golden star), then the title (any)
 //   SBT_CORE_ENDING_SEEN          mark the ending as seen at boot (saved; a new save undoes it) (any)
 //   SBT_CORE_ORNAMENT_SCREEN      open the ornament screen at boot, again each time it closes (leak check) (any)

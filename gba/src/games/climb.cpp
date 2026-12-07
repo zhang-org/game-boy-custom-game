@@ -97,6 +97,7 @@
 #include "sb_games.h"
 #include "sb_progress.h"
 #include "sb_save.h"
+#include "sb_scores.h"
 #include "sb_text.h"
 #include "sb_ui.h"
 #include "sb_variants.h"
@@ -750,6 +751,7 @@ namespace
 
             step_zone();
             step_popups();
+            _new_best.update(metres(), 0, -24);
 
             if(_phase != phase::MOMENT && _phase != phase::CATCH)
             {
@@ -894,6 +896,8 @@ namespace
                 l->set_visible(visible);
             }
 
+            _new_best.set_visible(visible);
+
             if(_hud_ornament)
             {
                 _hud_ornament->set_visible(visible);
@@ -909,6 +913,7 @@ namespace
                 l->clear();
             }
 
+            _new_best.clear();
             _hud_ornament.reset();
             _shown_metres = -1;
             _next_tier_shown = -1;
@@ -1049,6 +1054,8 @@ namespace
         sb::label _hud_height_title, _hud_height, _hud_next_title, _hud_next_at;
         bn::optional<bn::sprite_ptr> _hud_ornament;     // the next ornament, in the left panel
         sb::label _hud_best_title, _hud_best, _hud_best_name;
+        sb::new_best_banner _new_best;      // "New high score!" (decision 0090)
+        bool _best_is_mine = false;         // the Best box follows this climb now
         sb::label _notice, _popup, _ready1, _ready2;
         sb::label _ready3, _ready4;     // dev ROM: where the climb starts, and the baby reindeer on / off
         sb::label _gotcha;
@@ -2403,9 +2410,31 @@ namespace
             return lo;
         }
 
+        static constexpr int RIGHT_X = 98;
+
+        // The Best box: the height and who climbed it. While you lead, only the height changes.
+        void show_best(int best, const char* name)
+        {
+            bn::string<16> text(sb::to_text(best));
+            text.append("m");
+            _hud_best.set(RIGHT_X, -50, text, sb::text_color::YELLOW, sb::align::CENTER);
+
+            if(! _best_is_mine || _hud_best_name.empty())
+            {
+                if(sb::text_width(name) <= 40)
+                {
+                    _hud_best_name.set(RIGHT_X, -36, name, sb::text_color::WHITE, sb::align::CENTER);
+                }
+                else
+                {
+                    _hud_best_name.clear();
+                }
+            }
+        }
+
         void update_hud(bool force)
         {
-            constexpr int LEFT_X = -99, RIGHT_X = 98;
+            constexpr int LEFT_X = -99;
 
             if(force)
             {
@@ -2413,22 +2442,13 @@ namespace
                 _hud_next_title.set(LEFT_X, -22, "Next", sb::text_color::WHITE, sb::align::CENTER);
                 _hud_best_title.set(RIGHT_X, -71, "Best", sb::text_color::WHITE, sb::align::CENTER);
                 int best = sb::best_score(sb::GAME_CLIMB);
+                _best_is_mine = false;
+                // (Dev ROM, started above the record: nothing to beat, and the box keeps the real one.)
+                _new_best.start(_start_m > best ? 1000000 : best);
 
                 if(best > 0)
                 {
-                    bn::string<16> text(sb::to_text(best));
-                    text.append("m");
-                    _hud_best.set(RIGHT_X, -50, text, sb::text_color::YELLOW, sb::align::CENTER);
-                    const char* name = sb::best_name(sb::GAME_CLIMB);
-
-                    if(sb::text_width(name) <= 40)
-                    {
-                        _hud_best_name.set(RIGHT_X, -36, name, sb::text_color::WHITE, sb::align::CENTER);
-                    }
-                    else
-                    {
-                        _hud_best_name.clear();
-                    }
+                    show_best(best, sb::best_name(sb::GAME_CLIMB));
                 }
                 else
                 {
@@ -2444,6 +2464,13 @@ namespace
             if(m != _shown_metres)
             {
                 _shown_metres = m;
+
+                if(m > 0 && _new_best.leading(m))
+                {
+                    show_best(m, sb::character_name(sb::player_character()));      // live (decision 0090)
+                    _best_is_mine = true;
+                }
+
                 bn::string<16> text(sb::to_text(m));
 
                 if(m < 10000)
@@ -3129,6 +3156,7 @@ namespace
         // power-off during the banner must not lose the record. (The banner plays its jingle: the box then doesn't.)
         bool record = m > 0 && ! game.test_climb() && sb::submit_score(sb::GAME_CLIMB, m, sb::player_character());
         bool banner = ! game.test_climb() && sb::award_ornament(sb::GAME_CLIMB, 0, m) > 0;
+        sb::show_top5_place();
 
         if(! banner)
         {
@@ -3302,6 +3330,9 @@ void sb::climb_run()
                     game.clear_hud();
                     award_ornament(GAME_CLIMB, 0, m);
                 }
+
+                game.clear_hud();
+                show_top5_place();
 
                 break;
             }

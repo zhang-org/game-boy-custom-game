@@ -106,6 +106,7 @@ namespace sb::horse
         _passed = 0;
         _clear = 0;
         _score = 0;
+        _new_best.start(sb::extra_score(sb::record_slot::HORSE_ENDLESS));
         _knocked = 0;
         _ending = 0;
         _banner.clear();
@@ -136,6 +137,7 @@ namespace sb::horse
         _ride.set_hud_visible(visible);
         _score_label.set_visible(visible);
         _banner.set_visible(visible);
+        _new_best.set_visible(visible);
 
         for(bn::sprite_ptr& shoe : _shoes)
         {
@@ -192,6 +194,7 @@ namespace sb::horse
 
         set_hud_visible(false);
         _banner.clear();
+        _new_best.clear();
 
         if(quit)
         {
@@ -199,6 +202,7 @@ namespace sb::horse
             if(_score > 0)
             {
                 sb::submit_extra(sb::record_slot::HORSE_ENDLESS, _score, sb::player_character());
+                sb::show_top5_place();
             }
 
             return false;
@@ -570,6 +574,11 @@ namespace sb::horse
     // ----------------------------------------------------------------------------- HUD
     void endless::update_hud()
     {
+        if(_hud_visible)
+        {
+            _new_best.update(_score, 0, -48);
+        }
+
         if(_score != _shown_score)
         {
             _shown_score = _score;
@@ -610,6 +619,7 @@ namespace sb::horse
     {
         // No ornaments in Endless (decision 0008): only the best score.
         bool record = _score > 0 && sb::submit_extra(sb::record_slot::HORSE_ENDLESS, _score, sb::player_character());
+        sb::show_top5_place();
         sb::play_jingle(record ? bn::music_items::jingle_record : bn::music_items::jingle_over);
 
         sb::panel(3, 0, 24, 14);

@@ -41,6 +41,7 @@ namespace sb
     // The place (0..4) the last submitted run took on its board, or -1 for none; and that board.
     int last_top_place();
     score_board last_top_board();
+    void clear_last_top_place();            // (shown: show_top5_place() in sb_scores.h)
 
     // Best score for a game (0 if nobody has played yet) and the name of who set it ("" if none).
     int best_score(int game);

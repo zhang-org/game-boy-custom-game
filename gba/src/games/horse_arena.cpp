@@ -46,6 +46,7 @@
 #include "sb_games.h"
 #include "sb_progress.h"
 #include "sb_save.h"
+#include "sb_scores.h"
 #include "sb_ui.h"
 
 namespace sb::horse
@@ -585,6 +586,7 @@ namespace sb::horse
         int slot = sb::record_slot::HORSE_FIRST + _level;
         bool record = sb::submit_extra(slot, record_value(value), sb::player_character());
         int earned = sb::award_ornament(sb::GAME_HORSE, _level, value);
+        sb::show_top5_place();
 
         if(earned == 0)
         {

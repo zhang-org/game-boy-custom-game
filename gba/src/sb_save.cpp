@@ -764,6 +764,11 @@ namespace sb
         return g_last_board;
     }
 
+    void clear_last_top_place()
+    {
+        g_last_place = -1;
+    }
+
     void save_write()
     {
         ++g_data.sequence;

@@ -45,6 +45,7 @@
 #include "sb_ornament_screen.h"
 #include "sb_progress.h"
 #include "sb_save.h"
+#include "sb_scores.h"
 #include "sb_snow.h"
 #include "sb_text.h"
 #include "sb_ui.h"
@@ -1099,11 +1100,6 @@ namespace sb
             }
         }
 
-#ifdef SB_DEV
-        int g_dev_high_scores_opened = 0;     // dev ROM: times High scores opened (the tour checks its scene)
-        int g_dev_high_scores_details = 0;    // ... and that A opened a game's details page
-#endif
-
         // Drops the holder's name from a compact record ("Med Clear 23.5s  Charly" -> "Med Clear 23.5s"), for
         // where even the compact record is too wide.
         void drop_holder_name(bn::string<40>& compact_record)
@@ -1149,23 +1145,8 @@ namespace sb
             return best_record_text(g, compact);
         }
 
-        // The rows of a game's details page: one per level (Easy, Medium, Hard), or one "Best" row for a game
-        // without levels.
-        level_records detail_levels(int g)
-        {
-            return fishing_names_levels(g) ? level_records() : game_level_records(g);
-        }
-
         void show_high_scores()
         {
-            SB_DEV_ONLY(++g_dev_high_scores_opened;)
-            // The full screen width: the game name, then the record and its holder, 4 px apart. A record too wide
-            // for both drops the name. Since decision 0025 the widest realistic one, Show Jumping's "Easy 12 knocked
-            // Alyssa", fits (stage 3's "Easy Clear round" didn't).
-            // SBT_CORE_LONG_RECORDS=0 shows that one.
-            constexpr int x = 0, y = 1, w = 30, h = 18;
-            constexpr int left_x = -114, right_x = 114, gap = 4;
-
 #ifdef SBT_CORE_LONG_RECORDS
             // The widest realistic records, held by the widest names (Alyssa and Cherry), on every level up to
             // SBT_CORE_LONG_RECORDS (the hardest one with a record is the one shown). The bare switch (= 1, Medium)
@@ -1191,328 +1172,7 @@ namespace sb
             submit_extra(record_slot::SNOWBALL_TEAM_WINS, 999, 9);
             submit_extra(record_slot::HORSE_ENDLESS, 99999, 4);
 #endif
-
-            // Page 1: each game's main record, the hardest level with a record (as before the big run). Page 2,
-            // "Other modes": one line per mode (game_info::mode_record: Endless, Team...), always there. The modes
-            // the big run is adding (planned_modes) have a row from the start, with "---" until the game returns
-            // that mode's record. Left/Right switch pages, Up/Down pick a game (its name turns blue), A shows that
-            // game's details page (every level's record, then its other modes), B or Start closes.
-            constexpr int max_mode_lines = GAME_COUNT;     // as many rows as page 1
-            struct mode_line
-            {
-                int game_index;
-                const char* name;
-                bn::string<40> text;
-            };
-
-            // A game's own rows (its mode_record) come first, in its order. A planned mode whose name the game
-            // doesn't return (yet) gets a "---" row after them. A mode named like one of the game's level rows is
-            // already on the first page and the details page (Sled Dash's Endless, its only record: decision 0030),
-            // so it isn't listed again.
-            struct planned_mode
-            {
-                int game_index;
-                const char* name;
-            };
-
-            constexpr planned_mode planned_modes[] = {
-                { GAME_SLED, "Endless" },
-                { GAME_HORSE, "Cross-country" },
-                { GAME_SNOWBALL, "Endless" },
-                { GAME_SNOWBALL, "Team 3v3" },
-            };
-
-            bn::vector<mode_line, max_mode_lines> mode_lines;
-
-            auto is_level_row = [](int g, const char* name) {
-                level_records levels = detail_levels(g);
-
-                for(int level = 0; level < levels.levels; ++level)
-                {
-                    if(bn::string_view(levels.names[level]) == bn::string_view(name))
-                    {
-                        return true;
-                    }
-                }
-
-                return false;
-            };
-
-            for(int i = 0; i < GAME_COUNT; ++i)
-            {
-                int first = mode_lines.size();
-
-                for(int m = 0; game(i).mode_record && ! mode_lines.full(); ++m)
-                {
-                    const char* name = "";
-                    bn::string<40> text;
-
-                    if(! game(i).mode_record(m, name, text))
-                    {
-                        break;
-                    }
-
-                    if(! is_level_row(i, name))
-                    {
-                        mode_lines.push_back({ i, name, text });
-                    }
-                }
-
-                for(const planned_mode& planned : planned_modes)
-                {
-                    bool returned = is_level_row(i, planned.name);
-
-                    for(int l = first; l < mode_lines.size(); ++l)
-                    {
-                        returned |= bn::string_view(mode_lines[l].name) == bn::string_view(planned.name);
-                    }
-
-                    // Sled Dash's Endless is hidden until the skis are unlocked (decision 0065): no "---" row.
-                    bool hidden = planned.game_index == GAME_SLED && ! progress::skis_unlocked();
-
-                    if(planned.game_index == i && ! returned && ! hidden && ! mode_lines.full())
-                    {
-                        mode_lines.push_back({ i, planned.name, bn::string<40>() });
-                    }
-                }
-            }
-
-            panel(x, y, w, h);
-            bn::vector<label, 3 + max_mode_lines * 2> labels;
-            int page = 0;
-            int pages = mode_lines.empty() ? 1 : 2;
-            int cursor[2] = { 0, 0 };       // the picked row on each page
-            bn::string<48> row_names[max_mode_lines];   // the names on the page shown (to recolour them)
-
-            // A record (or "---") right-aligned on a row, next to the row's name.
-            auto add_record = [&](int name_x, int record_x, int ty, const bn::string_view& name, bn::string<40> text) {
-                labels.emplace_back();
-                int room = record_x - name_x - text_width(name) - gap;
-
-                if(text_width(text) > room)
-                {
-                    // Too wide next to the name: drop the holder's name. The record alone always fits.
-                    drop_holder_name(text);
-                }
-
-                if(! text.empty())
-                {
-                    labels.back().set(record_x, ty, text, text_color::RED, align::RIGHT);
-                }
-                else
-                {
-                    labels.back().set(record_x, ty, "---", text_color::DARK, align::RIGHT);
-                }
-            };
-
-            // Butano frees a sprite's tiles at the next update(): a full redraw first clears the box for one frame,
-            // or the old and new texts together run out of sprite tiles items with long records on every row.
-            auto clear_labels = [&]() {
-                if(! labels.empty())
-                {
-                    labels.clear();
-                    update();
-                }
-            };
-
-            auto row_name_color = [&](int row) {
-                return row == cursor[page] ? text_color::BLUE : text_color::DARK;
-            };
-
-            auto draw_page = [&]() {
-                clear_labels();
-                labels.emplace_back();
-                labels.back().set(0, -64, page == 0 ? "{ High Scores {" : "{ Other modes {", text_color::BLUE,
-                                  align::CENTER);
-
-                int rows = page == 0 ? GAME_COUNT : mode_lines.size();
-
-                for(int i = 0; i < rows; ++i)
-                {
-                    int ty = -46 + i * 14;
-                    bn::string<48> name;
-                    bn::string<40> text;
-
-                    if(page == 0)
-                    {
-                        name = game(i).title;
-                        text = record_summary(i, true);
-                    }
-                    else
-                    {
-                        // "Sled Dash Endless", or just "Endless" under the line before it of the same game
-                        const mode_line& line = mode_lines[i];
-
-                        if(i == 0 || mode_lines[i - 1].game_index != line.game_index)
-                        {
-                            name = game(line.game_index).title;
-                            name.append(" ");
-                        }
-                        else
-                        {
-                            name = "  ";
-                        }
-
-                        name.append(line.name);
-                        text = line.text;
-
-                        // A long game and mode name ("Show Jumping Cross-country") leaves no room for a record with
-                        // its holder: then the mode's name alone, so the holder's name still shows (decision 0025).
-                        if(! text.empty() && text_width(name) + gap + text_width(text) > right_x - left_x &&
-                           text_width(line.name) + gap + text_width(text) <= right_x - left_x)
-                        {
-                            name = line.name;
-                        }
-                    }
-
-                    labels.emplace_back();
-                    labels.back().set(left_x, ty, name, row_name_color(i));
-                    add_record(left_x, right_x, ty, name, text);
-                    row_names[i] = name;
-                }
-
-                labels.emplace_back();
-                labels.back().set(0, 62, pages == 1 ? "A: All records   B: Close" :
-                                  page == 0 ? "A: All records   >: Other modes" : "A: All records   <: Back",
-                                  text_color::DARK, align::CENTER);
-            };
-
-            // The details page of game `g`: every level's record (Easy, Medium, Hard, each with its holder), or
-            // "Best" for a game without levels, then the game's other modes (the same rows as page 2). Left/Right
-            // show the other games. Returns the game shown last, or -1 if Start closed the whole screen.
-            auto show_details = [&](int g) {
-                constexpr int detail_left = -100, detail_right = 100;
-                SB_DEV_ONLY(++g_dev_high_scores_details;)
-
-                auto draw_details = [&]() {
-                    SB_EV("high scores details ", g);
-                    clear_labels();
-                    bn::string<48> title("{ ");
-                    title.append(game(g).title);
-                    title.append(" {");
-                    labels.emplace_back();
-                    labels.back().set(0, -64, title, text_color::BLUE, align::CENTER);
-
-                    int ty = -40;
-                    level_records levels = detail_levels(g);
-
-                    if(levels.levels == 0)
-                    {
-                        labels.emplace_back();
-                        labels.back().set(detail_left, ty, "Best");
-                        add_record(detail_left, detail_right, ty, "Best", record_summary(g, true));
-                        ty += 14;
-                    }
-
-                    for(int level = 0; level < levels.levels; ++level)
-                    {
-                        labels.emplace_back();
-                        labels.back().set(detail_left, ty, levels.names[level]);
-                        add_record(detail_left, detail_right, ty, levels.names[level],
-                                   level_record_value_text(levels, level, true));
-                        ty += 14;
-                    }
-
-                    ty += 6;       // (a little gap between the levels and the other modes)
-
-                    for(const mode_line& line : mode_lines)
-                    {
-                        if(line.game_index == g && labels.size() + 3 <= labels.max_size())
-                        {
-                            labels.emplace_back();
-                            labels.back().set(detail_left, ty, line.name);
-                            add_record(detail_left, detail_right, ty, line.name, line.text);
-                            ty += 14;
-                        }
-                    }
-
-                    labels.emplace_back();
-                    labels.back().set(0, 62, "< >: Other games   B: Back", text_color::DARK, align::CENTER);
-                };
-
-                draw_details();
-                update();
-
-                while(true)
-                {
-                    if(bn::keypad::start_pressed())
-                    {
-                        return -1;
-                    }
-
-                    if(bn::keypad::a_pressed() || bn::keypad::b_pressed())
-                    {
-                        return g;
-                    }
-
-                    if(bn::keypad::left_pressed() || bn::keypad::right_pressed())
-                    {
-                        g = (g + (bn::keypad::left_pressed() ? GAME_COUNT - 1 : 1)) % GAME_COUNT;
-                        sfx(bn::sound_items::sfx_select);
-                        draw_details();
-                    }
-
-                    update();
-                }
-            };
-
-            draw_page();
-            update();
-
-            while(! bn::keypad::b_pressed() && ! bn::keypad::start_pressed())
-            {
-                int rows = page == 0 ? GAME_COUNT : mode_lines.size();
-
-                if(bn::keypad::a_pressed())
-                {
-                    sfx(bn::sound_items::sfx_confirm);
-                    int shown = show_details(page == 0 ? cursor[0] : mode_lines[cursor[1]].game_index);
-
-                    if(shown < 0)
-                    {
-                        break;
-                    }
-
-                    // Back on the list at the game shown last (page 2: its first mode row, if it has one).
-                    sfx(bn::sound_items::sfx_back);
-                    cursor[0] = shown;
-
-                    for(int i = mode_lines.size() - 1; i >= 0; --i)
-                    {
-                        if(mode_lines[i].game_index == shown)
-                        {
-                            cursor[1] = i;
-                        }
-                    }
-
-                    draw_page();
-                }
-                else if(bn::keypad::up_pressed() || bn::keypad::down_pressed())
-                {
-                    // Only the two names change colour (labels: the title, then a name and a record per row).
-                    int old_row = cursor[page];
-                    cursor[page] = (cursor[page] + (bn::keypad::up_pressed() ? rows - 1 : 1)) % rows;
-                    sfx(bn::sound_items::sfx_select);
-
-                    for(int row : { old_row, cursor[page] })
-                    {
-                        int ty = -46 + row * 14;
-                        labels[1 + row * 2].set(left_x, ty, row_names[row], row_name_color(row));
-                    }
-                }
-                else if(pages > 1 && ((page == 0 && bn::keypad::right_pressed()) ||
-                                      (page == 1 && bn::keypad::left_pressed())))
-                {
-                    page = 1 - page;
-                    sfx(bn::sound_items::sfx_select);
-                    draw_page();
-                }
-
-                update();
-            }
-
-            sfx(bn::sound_items::sfx_back);
-            panel_clear();
+            high_scores_screen();       // (sb_scores.h, decision 0090)
         }
 
 #ifdef SB_DEV
@@ -9342,9 +9002,9 @@ namespace sb
                 switch(s.what)
                 {
                 case HIGH_SCORES:
-                    // Both pages: the main records, then (Down twice, A) Sled Dash's details page, Right to Star
-                    // Climb's, B back to the list, Right to "Other modes", B closes. The map closes for it (as for
-                    // the ornament screen), so the step checks its scene and the details counter once back.
+                    // The list, then (Down twice, A) Sled Dash's top 5, Up to Ping Pong's, Right to
+                    // its next level, B back to the list, B closes. The map closes for it (as for the ornament screen), so
+                    // the step checks its scene and the details counter once back.
                     start_menu(START_MENU_HIGH_SCORES);
                     push(0, 50);
                     push(0, 1, s.shot);
@@ -9355,14 +9015,14 @@ namespace sb
                     push(KEY_A, 1);
                     push(0, 30);
                     push(0, 1, "tour_high_scores_details");
-                    push(KEY_RIGHT, 1);
-                    push(0, 20);
-                    push(KEY_B, 1);
+                    push(KEY_UP, 1);
                     push(0, 20);
                     push(KEY_RIGHT, 1);
                     push(0, 20);
                     push(0, 1, "tour_high_scores_modes");
                     push(0, 10);
+                    push(KEY_B, 1);
+                    push(0, 20);
                     push(KEY_B, 1);
                     push(0, 20);
                     g.details_at_action = g_dev_high_scores_details;

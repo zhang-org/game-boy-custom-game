@@ -9,6 +9,7 @@
 
 #include "horse_jumps.h"
 #include "horse_ride.h"
+#include "sb_scores.h"
 #include "sb_text.h"
 
 namespace sb::horse
@@ -46,6 +47,7 @@ namespace sb::horse
         ride _ride;
         bn::vector<obstacle, 8> _obstacles;
         bn::vector<bn::sprite_ptr, 3> _shoes;           // knocks left (top right)
+        sb::new_best_banner _new_best;      // "New high score!" (decision 0090)
         sb::label _score_label;
         banner _banner;
 

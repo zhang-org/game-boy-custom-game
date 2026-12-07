@@ -148,6 +148,7 @@
 #include "sb_games.h"
 #include "sb_progress.h"
 #include "sb_save.h"
+#include "sb_scores.h"
 #include "sb_snow.h"
 #include "sb_text.h"
 #include "sb_ui.h"
@@ -1212,6 +1213,7 @@ namespace
             _lost_label.clear();
             _togo_label.clear();
             _popup.clear();
+            _new_best.clear();
             _count_label.clear();
             _shown_score = -1;
             _shown_lives = -1;
@@ -1226,6 +1228,7 @@ namespace
             _lost_label.set_visible(visible);
             _togo_label.set_visible(visible);
             _popup.set_visible(visible);
+            _new_best.set_visible(visible);
             _count_label.set_visible(visible);
         }
 
@@ -1575,6 +1578,7 @@ namespace
         bn::vector<track, TRACK_POOL> _tracks;
         bn::vector<puff, PUFF_POOL> _puffs;
         bn::vector<spark, SPARK_POOL> _sparks;
+        sb::new_best_banner _new_best;          // Endless: "New high score!" (decision 0090)
         sb::label _score_label, _hearts_label, _lost_label, _togo_label, _popup, _count_label;
 
         bool _endless = false;
@@ -1784,6 +1788,7 @@ namespace
             _popup_timer = 0;
             _bg_y = 0;
             _next_track = TRACK_STEP;
+            _new_best.start(sb::extra_score(SLED_ENDLESS_SLOT));
             _shown_score = -1;
             _shown_lives = -1;
             _shown_togo = -1;
@@ -5958,6 +5963,7 @@ namespace
             if(_endless)
             {
                 int value = score();
+                _new_best.update(value, 0, 56);     // (below you: the hill ahead stays clear)
 
                 if(value != _shown_score)
                 {
@@ -6919,7 +6925,7 @@ namespace
     }
 
     // Endless, quit from the pause menu: the score so far is saved as if the run had ended (Adam's checkpoint
-    // review: quitting used to throw it away). A new record gets a short message; otherwise it goes quietly.
+    // review: quitting used to throw it away). A run in the top 5 shows it; otherwise it goes quietly.
     void save_endless_on_quit(sled_game& game)
     {
         int score = game.score();
@@ -6932,14 +6938,8 @@ namespace
         bool record = sb::submit_extra(SLED_ENDLESS_SLOT, score, sb::player_character());
         SB_EV("sled endless quit score ", score, " m ", game.metres(), " bonus ", game.bonus(), record ? " record" : "");
 
-        if(record)
-        {
-            game.hide_hud();
-            sb::sfx(bn::sound_items::sfx_record);
-            bn::string<32> line("Score ");
-            line.append(sb::to_text(score));
-            sb::message("New Endless record!", line, "(saved when you quit)");
-        }
+        game.hide_hud();
+        sb::show_top5_place();
     }
 
     // Blinks "NEW RECORD!" for a moment, then asks what next. Returns true to ride again.
@@ -6982,6 +6982,7 @@ namespace
         // High score only: no ornament.
         bool record = sb::submit_extra(SLED_ENDLESS_SLOT, score, sb::player_character());
         log_run("endless over", game, -1);
+        sb::show_top5_place();
         sb::play_jingle(record ? bn::music_items::jingle_record : bn::music_items::jingle_over);
 
         sb::panel(3, 0, 24, 14);

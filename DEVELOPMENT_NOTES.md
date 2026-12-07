@@ -165,7 +165,7 @@ Learned the hard way while building the GBA game in `gba/`:
 - `SBT_CORE_LONG_RECORDS` writes the widest realistic record for every game: Show Jumping "12 knocked" (decision 0025), Ping Pong "255 wins", Star Climb "99999 m", 5-digit scores, held by Alyssa or Cherry. It fills every level up to the given one.
   - The bare switch (= Medium) is the doormat box's worst case.
   - `=0` (Easy) is the High scores worst case.
-  - `=2` fills every level, for the High scores details page (Start > High scores, A on a game).
+  - `=2` fills every level, for a game's top 5 (Start > High scores, A on a game).
   - Records only go up, so use a new save.
 - `SBT_CORE_ENDING=0` plays the ending at boot (`=1`: with the golden star), then carries on to the title screen.
 - `SBT_CORE_MODE_MENU` shows the mode picker (`sb::mode_menu`, Snowball Fight's planned modes) at boot, again after every choice, and logs it. The picker is one list with a header per mode ([decision 0016](docs/decisions/0016-mode-menu-one-list.md)); in the dev ROM each move logs `EV menu <game> <mode> <level, -1 for Play> [locked]`.
@@ -244,6 +244,7 @@ In a dev-ROM handover scenario the ornament's flight can't be skipped with A/B (
 | `SBT_CORE_GAME=<id>` | `SB_TEST_GAME` | boot straight into one game, again after it exits (sb::game_id: 0 Flap, 1 Pong, 2 Sled, 3 Climb, 4 Fish, 5 Horse, 6 Snow). For bots and audits; people use the dev menu's Games page (or -s flappy .. -s snowball) instead. |
 | `SBT_CORE_EARNED=<7 digits>` | `SB_TEST_ORNAMENTS` | earned ornament tier (0-3) of each game at boot, in sb::game_id order (any) |
 | `SBT_CORE_AWARDED=<7 digits>` | `SB_TEST_AWARDED` | handed-over tier of each game at boot (any) |
+| `SBT_CORE_BEST=<score>` | new | "New high score!" comes when a run passes this, whatever the record is (decision 0090) |
 | `SBT_CORE_LONG_RECORDS[=0\|1\|2] the widest realistic records (text-fit checks); 0 Easy, bare = Medium, 2 all (any)` | `SB_TEST_LONG_RECORDS` |  |
 | `SBT_CORE_ENDING=0\|1` | `SB_TEST_ENDING` | play the ending at boot (1: golden star), then the title (any) |
 | `SBT_CORE_ENDING_SEEN` | `SB_TEST_ENDING_SEEN` | mark the ending as seen at boot (saved; a new save undoes it) (any) |
