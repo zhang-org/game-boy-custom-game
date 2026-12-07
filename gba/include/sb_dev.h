@@ -83,7 +83,7 @@ namespace sb::dev
     // Boot: called by main() right after save_init() / ui_init() (also in SBT_CORE_GAME builds). Loads the dev
     // save area, variants and the checklist, and runs the progress check once. Returns true if a boot scenario
     // was compiled in (SB_DEV_SCENARIO), in which case its state is already set, it is pending, and main() skips
-    // the title and character select and opens the map. A boot scenario plays as PLAYER=<name> (SB_DEV_PLAYER),
+    // the title, the save files and character select and opens the map. A boot scenario plays as PLAYER=<name> (SB_DEV_PLAYER),
     // else Billy (not a guide, so both guides talk), except adam / charly. In an SBT_CORE_GAME build a boot
     // scenario is ignored ("CHECK WARN scenario <name> ignored ...") and this returns false.
     bool boot();

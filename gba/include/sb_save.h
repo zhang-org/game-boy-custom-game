@@ -236,7 +236,7 @@ namespace sb
 
     // Writes the current data to SRAM (the setters above already call it). The write is done when it returns: nothing
     // is buffered in the ROM (bn::sram copies straight into cartridge SRAM). Settings > Save & exit calls it once more
-    // anyway; an emulator then writes SRAM to its .sav / .srm file itself (decision 0064).
+    // anyway (then the save files' screen, decision 0089); an emulator then writes SRAM to its .sav / .srm file itself (decision 0064).
     void save_write();
 
     // SRAM (docs/decisions/0007-dev-sram-area.md, 0089): 0-2047 file 0, 4096-8191 files 1 and 2, 8192-11263 the top 5 of
