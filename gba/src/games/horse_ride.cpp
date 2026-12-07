@@ -24,6 +24,7 @@
 #include "sb_controls.h"
 #include "sb_devlog.h"
 #include "sb_core.h"
+#include "sb_progress.h"
 
 namespace sb::horse
 {
@@ -39,6 +40,8 @@ namespace sb::horse
         };
 
         constexpr int frame_bob[] = { -1, 0, 1, 0, -1, 2, 0 };
+        constexpr int HARNESS_FRAMES = 7;           // horse_horse: the same 7 frames again, with the harness on
+        constexpr bn::fixed BELLS_VOLUME = 0.45;    // (sfx_jump plays at 0.7)
         constexpr int KNOCKED_POSE_FRAMES = 10;     // the head-down pose after hitting a pole
 
         // The farmhouse's chimney smoke (decision 0060), timed like the town map's chimneys (world_map.cpp): 4 puffs,
@@ -52,6 +55,25 @@ namespace sb::horse
         constexpr int SMOKE_SHOWN = 110;
         constexpr int SMOKE_GROW = 36;
         constexpr int SMOKE_FRAME = 3;              // horse_puff: the smallest smoke puff (then 4 and 5)
+
+        // The harness's bells, softly on each takeoff (decision 0113), a little higher or lower each time so a long ride
+        // doesn't sound the same over and over. Below every other sound: with no channel free they stay quiet, and
+        // any other sound may take theirs.
+        void jingle()
+        {
+            if(progress::bells_unlocked())
+            {
+                constexpr bn::fixed SPEEDS[4] = { 1, 1.06, 0.95, 1.03 };
+                static int turn = 0;
+                turn = (turn + 1) % 4;
+                bn::sound_items::sfx_bells.play_with_priority_optional(-1, BELLS_VOLUME, SPEEDS[turn], 0);
+            }
+        }
+    }
+
+    int dressed_frame(int frame)
+    {
+        return frame + (progress::bells_unlocked() ? HARNESS_FRAMES : 0);
     }
 
     // The same steps as ride::physics(), from takeoff to landing on flat ground.
@@ -582,6 +604,7 @@ namespace sb::horse
                 _buffer = 0;
                 _vy = JUMP_VY;
                 sb::sfx(bn::sound_items::sfx_jump);
+                jingle();
                 return;
             }
 
@@ -786,7 +809,7 @@ namespace sb::horse
 
         int bob = frame_bob[_horse_frame];
         int hy = GROUND_Y - 15 - _height.integer();
-        _horse.set_tiles(bn::sprite_items::horse_horse.tiles_item(), _horse_frame);
+        _horse.set_tiles(bn::sprite_items::horse_horse.tiles_item(), dressed_frame(_horse_frame));
         _horse.set_position(PLAYER_X, hy);
         _rider.place(PLAYER_X + RIDER_DX, hy + RIDER_DY + bob, _ducking);
 

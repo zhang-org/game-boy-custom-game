@@ -298,6 +298,7 @@ namespace sb::dev
             { "kinghunt", "Hunting the King" },
             { "doors", "Family doors" },
             { "skis", "Cherry's skis" },
+            { "bells", "Ella's bells" },
             { "easton", "Easton the cat" },
             { "flappy", "Play now" },
             { "pingpong", "Play now" },
@@ -635,7 +636,7 @@ namespace sb::dev
         void progress_page()
         {
             // Rows: 7 games x (earned, handed over), 10 presents, 4 snowmen, intro, ending, King bait, King caught,
-            // Ma Long's wins, the skis, Easton, the gingerbread man, character.
+            // Ma Long's wins, the skis, the bells, Easton, the gingerbread man, character.
             constexpr int TIER_ROWS = GAME_COUNT * 2;
             constexpr int PRESENT_ROW = TIER_ROWS;
             constexpr int SNOWMAN_ROW = PRESENT_ROW + progress::PRESENT_COUNT;
@@ -645,7 +646,8 @@ namespace sb::dev
             constexpr int KING_CAUGHT_ROW = KING_BAIT_ROW + 1;
             constexpr int MALONG_ROW = KING_CAUGHT_ROW + 1;     // Ma Long (decision 0040, slot 35)
             constexpr int SKIS_ROW = MALONG_ROW + 1;            // the skis (decision 0065, slot 39)
-            constexpr int EASTON_ROW = SKIS_ROW + 1;            // Easton the cat (decision 0073, slot 41)
+            constexpr int BELLS_ROW = SKIS_ROW + 1;             // the jingle bells (decision 0113, slot 46)
+            constexpr int EASTON_ROW = BELLS_ROW + 1;           // Easton the cat (decision 0073, slot 41)
             constexpr int CLIMB_BABY_ROW = EASTON_ROW + 1;      // Gingerbread Jump's gingerbread man (decision 0082, slot 42)
             constexpr int CHARACTER_ROW = CLIMB_BABY_ROW + 1;
             constexpr int COUNT = CHARACTER_ROW + 1;
@@ -709,6 +711,11 @@ namespace sb::dev
                 {
                     name = "Skis (Endless)";
                     value = progress::skis_unlocked() ? "Yes" : "No";
+                }
+                else if(i == BELLS_ROW)
+                {
+                    name = "Bells (Cross-c.)";
+                    value = progress::bells_unlocked() ? "Yes" : "No";
                 }
                 else if(i == EASTON_ROW)
                 {
@@ -823,6 +830,11 @@ namespace sb::dev
                 {
                     progress::dev_set_skis(! progress::skis_unlocked());
                     SB_EV("dev progress skis ", int(progress::skis_unlocked()));
+                }
+                else if(i == BELLS_ROW)
+                {
+                    progress::dev_set_bells(! progress::bells_unlocked());
+                    SB_EV("dev progress bells ", int(progress::bells_unlocked()));
                 }
                 else if(i == EASTON_ROW)
                 {
@@ -1265,6 +1277,10 @@ namespace sb::dev
                 list.push_back(scenario::SKIS);
                 break;
 
+            case GAME_HORSE:
+                list.push_back(scenario::BELLS);
+                break;
+
             case GAME_FISHING:
                 list.push_back(scenario::KING_BAIT);
                 list.push_back(scenario::AS_BILLY);
@@ -1463,6 +1479,9 @@ namespace sb::dev
         case scenario::SKIS:            // (back from Snow Dash with its Gold: on its doormat)
             return GAME_SLED;
 
+        case scenario::BELLS:           // (back from Winter Derby with its Gold: on its doormat)
+            return GAME_HORSE;
+
         case scenario::PLAY_FLAPPY:
         case scenario::PLAY_PINGPONG:
         case scenario::PLAY_SLED:
@@ -1528,6 +1547,7 @@ namespace sb::dev
                 set_state("3333333", "3333332", s == scenario::LAST_GOLD ? ALL_PRESENTS : SEVEN_PRESENTS, true, false);
                 progress::dev_set_king_bait(true);      // (Billy gave it with the fishing Gold: he doesn't walk up)
                 progress::dev_set_skis(true);           // (and Cherry the skis with the Sled Gold, decision 0065)
+                progress::dev_set_bells(true);          // (and Ella the bells with the Winter Derby Gold, decision 0113)
                 progress::dev_set_malong_announced(true);       // (and Bo told you about Ma Long)
                 break;
 
@@ -1552,6 +1572,7 @@ namespace sb::dev
                                                 ALL_PRESENTS & ~(1 << LAST_PRESENT), true, s != scenario::PRESENT_ENDING);
                 progress::dev_set_king_bait(true);      // (as in lastgold)
                 progress::dev_set_skis(true);
+                progress::dev_set_bells(true);
                 progress::dev_set_malong_announced(true);
                 break;
 
@@ -1640,6 +1661,12 @@ namespace sb::dev
                 // Snow Dash Gold just earned (Hard cleared), Silver handed over before: the guides hand it over at
                 // the doormat, then Cherry walks up with the skis (decision 0065; dev_clear() cleared slot 39).
                 set_state(digits(GAME_SLED, '3').text, digits(GAME_SLED, '2').text, 0, true, false);
+                break;
+
+            case scenario::BELLS:
+                // Winter Derby Gold just earned (Hard cleared), Silver handed over before: the guides hand it over at the
+                // doormat, then Ella (or Alyssa) walks up with the bells (decision 0113; dev_clear() cleared slot 46).
+                set_state(digits(GAME_HORSE, '3').text, digits(GAME_HORSE, '2').text, 0, true, false);
                 break;
 
             default:

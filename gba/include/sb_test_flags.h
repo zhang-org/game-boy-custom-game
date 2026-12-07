@@ -103,6 +103,7 @@
 //   SBT_HORSE_BOT_HOLD=<frames>   ... holds A this long at every fence
 //   SBT_HORSE_BOT_LOOP            ... rides round after round with no menus
 //   SBT_HORSE_XC_ONLY=<kind>      every cross-country obstacle is this kind (horse_jumps.h obstacle_kind)
+//   SBT_HORSE_BELLS               the pony's jingle bells are always unlocked (decision 0113)
 //   SBT_HORSE_DUCK_SHEET          the duck audit before the game (SHOT horse_duck_*, decision 0060)
 //   SBT_HORSE_FENCE_SHEET         the draw order audit past every obstacle before the game
 // SNOW (Snowball Fight; with SBT_CORE_GAME=6)

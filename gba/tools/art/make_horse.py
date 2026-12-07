@@ -3,7 +3,8 @@
     python3 tools/art/make_horse.py [PREVIEW_DIR]   # PREVIEW_DIR: optional, writes scaled PNG previews
 
 Sprites (4bpp, 15 colours + transparent):
-  horse_horse.bmp      64x64 frames: 0-3 gallop, 4 jump (legs tucked), 5 stumble, 6 stand. The horse fills
+  horse_horse.bmp      64x64 frames: 0-3 gallop, 4 jump (legs tucked), 5 stumble, 6 stand; 7-13 the same with
+                       the harness and its jingle bells on (decision 0113). The horse fills
                        the bottom 48 rows (hooves on row 47); the room above keeps the head from being cut off
   horse_rival_pal.bmp  palette swap for the rival's horse (grey horse, blue blanket); same colour order
   horse_obstacles.bmp  16x32 frames: 0 low fence, 1 tall fence (cross-country's post and rails), 2 low fence
@@ -160,7 +161,42 @@ def leg(c, hip, angles, col, bob):
     disc(c, fx + math.sin(a2) * 0.8, fy + math.cos(a2) * 0.8, 1.4, HOOF)
 
 
-def horse_frame(name):
+def bell(c, x, y):
+    """A round gold jingle bell, 3x3 and a dark outline, (x, y) its middle."""
+    for dy in range(-2, 3):
+        for dx in range(-2, 3):
+            if abs(dx) + abs(dy) <= 3:
+                c.set(x + dx, y + dy, OUTLINE)
+    for dy in range(-1, 2):
+        for dx in range(-1, 2):
+            c.set(x + dx, y + dy, TRIM)
+    c.set(x - 1, y - 1, WHITE)
+    c.set(x, y + 1, OUTLINE)
+
+
+def harness(c, bob, head):
+    """The red harness with gold jingle bells from Ella (decision 0113): a collar round the base of the neck and a strap
+    round the rump to the blanket, each edged dark so the red stands out on the brown coat, with five big bells."""
+    body = list(c.px)
+
+    def strap(points, rows):
+        for x, y in points:
+            for dy, col in rows:
+                at = body[(int(y) + dy + HORSE_TOP) * 64 + int(x)]
+                if at is not None and at != OUTLINE:
+                    c.set(int(x), int(y) + dy, col)
+
+    collar = [(39 + i, 6 + i * 0.9 + bob + head * i / 14) for i in range(10)]
+    strap(collar, ((-2, OUTLINE), (2, OUTLINE), (-1, BLANKET), (0, BLANKET), (1, BLANKET_S)))
+    strap([(x, 10 + bob) for x in range(12, 22)], ((-1, OUTLINE), (2, OUTLINE), (0, BLANKET), (1, BLANKET)))
+    for x, y in ((14, 14), (19, 14)):
+        bell(c, x, y + bob)
+    for i, dy in ((1, 3), (5, 3), (8, 4)):
+        x, y = collar[i]
+        bell(c, int(x) - (1 if i < 8 else 2), int(y) + dy)
+
+
+def horse_frame(name, bells=False):
     pose = POSES[name]
     bob = pose["bob"]
     head = pose.get("head", 0)
@@ -259,13 +295,16 @@ def horse_frame(name):
     c.set(51, 2 + hb, MANE)
     c.set(52, 2 + hb, MANE)
     c.set(52, 1 + hb, MANE_S)
+    if bells:
+        harness(c, bob, head)
     return c
 
 
 def horse_sheet(palette):
-    s = Canvas(64, 64 * len(FRAMES))
+    s = Canvas(64, 64 * 2 * len(FRAMES))
     for i, f in enumerate(FRAMES):
         s.blit(horse_frame(f), 0, 64 * i)
+        s.blit(horse_frame(f, bells=True), 0, 64 * (len(FRAMES) + i))
     if palette is not HORSE_PALETTE:
         recolor(s, dict(zip(HORSE_PALETTE, palette)))
     return s
@@ -1525,7 +1564,7 @@ def main():
     if preview:
         os.makedirs(preview, exist_ok=True)
         rival = horse_sheet(RIVAL_PALETTE)
-        sheet = Canvas(64 * 2 + 4 + 16 * 2 + 4 + 32 + 4 + 16, 64 * len(FRAMES))
+        sheet = Canvas(64 * 2 + 4 + 16 * 2 + 4 + 32 + 4 + 16, 64 * 2 * len(FRAMES))
         sheet.blit(horse, 0, 0)
         sheet.blit(rival, 68, 0)
         sheet.blit(obst, 136, 0)

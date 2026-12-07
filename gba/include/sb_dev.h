@@ -68,6 +68,9 @@ namespace sb::dev
         SKIS,               // "skis": back from Snow Dash with its Gold (Silver handed over), on its doormat: the
                             //   guides hand it over, then Cherry walks up and gives you the skis (decision 0065;
                             //   PLAYER=cherry: she gets her own out). Endless then shows in Snow Dash's menu
+        BELLS,              // "bells": back from Winter Derby with its Gold (Silver handed over), on its doormat: the
+                            //   guides hand it over, then Ella walks up with the pony's jingle bells (decision 0113;
+                            //   PLAYER=ella: Alyssa does). Cross-country then shows in Winter Derby's menu
         EASTON,             // "easton": mid-game, on the left of Easton's patch of snow by the Wang house, facing him
                             //   (decision 0073; PLAYER=<name>: everyone gets on with him differently). Keeps who
                             //   he's met and Billy's fish (dev menu > Saves > Progress > Easton changes that)

@@ -2,7 +2,7 @@
 
   world_prints.bmp    snow footprints (8x8, 4 frames)
                         0 tall fresh, 1 wide fresh, 2 tall faded, 3 wide faded
-  world_horse.bmp     the pony by the Wang house (32x32, 5 frames)
+  world_horse.bmp     the pony by the Wang house (32x32, 5 frames, then the same 5 with her jingle bells on)
                         0 head up, 1 eating, 2 chewing, 3-4 walking (ridden; decision 0051)
   world_reindeer.bmp  the reindeer outside the Roost (32x32, 3 frames)
                         0 looking, 1 eating snow, 2 ear flick
@@ -225,7 +225,7 @@ PONY_HEADS = {
 }
 
 
-def horse(frame):
+def horse(frame, bells=False):
     """0 head up, 1 eating (head down, grass), 2 chewing (head half down), 3-4 walking with the head up (the legs
     swing; the ridden pony, decision 0051)."""
     c = Canvas(32, 32)
@@ -260,6 +260,44 @@ def horse(frame):
             c.rect(gx, 27, 1, 3, GRASS)
     elif frame == 2:
         c.rect(28, 17, 1, 3, GRASS)
+    if bells:
+        # The harness from Ella (decision 0113): a red collar round the neck and a strap round the rump, with gold bells.
+        # O dark edge, R strap, Y / W a bell, o its shade
+        x0, y0, rows = {
+            "up": (16, 8, [
+                "RR.....",
+                "RRRRRRR",
+                ".ORRRRR",
+                ".WYOOWY",
+                ".YoWYYo",
+                "...Yo..",
+            ]),
+            "down": (16, 11, [
+                "...RR..",
+                "...RRR.",
+                "..RRR..",
+                "..RR.WY",
+                ".RRWYYo",
+                ".RRYo..",
+                ".WY....",
+                ".Yo....",
+            ]),
+            "half": (17, 10, [
+                "RR....",
+                "RRRRR.",
+                "ORRRRR",
+                "WYOOWY",
+                "YoWYYo",
+                "..Yo..",
+            ]),
+        }[key]
+        legend = {"O": BODY_D, "R": RED, "Y": GOLD, "W": WHITE, "o": GOLD_D}
+        c.ascii(x0, y0, rows, legend)
+        c.ascii(5, 14, [
+            "RRRRR",
+            "WY.WY",
+            "Yo.Yo",
+        ], legend)
     add_outline(c)
     return c
 
@@ -420,6 +458,26 @@ def carrot():
         "................",
     ], {"g": GREEN, "y": GOLD, "Y": GOLD_D})
     add_outline(c)
+    return c
+
+
+def jingle_bells():
+    """world_fx 71 (decision 0113): the pony's harness from Ella (it rises over your head on the map): a red strap in a
+    loop with gold jingle bells. A white rim round the dark outline: it mostly shows in front of the red Stable."""
+    c = Canvas(16, 16)
+    c.ascii(2, 3, [
+        "..RRRRRRRR..",
+        ".RRRRRRRRRR.",
+        ".RR......RR.",
+        ".RR......RR.",
+        "WYYR....RWYY",
+        "YYYRR..RRYYY",
+        "YoYRRWYYRYoY",
+        "....RYYYR...",
+        ".....YoY....",
+    ], {"R": RED, "Y": GOLD, "W": WHITE, "o": OUTL})
+    add_outline(c)
+    add_outline(c, WHITE)
     return c
 
 
@@ -942,7 +1000,8 @@ def fx():
     frames += eastons_fish()                                    # 65-66: Billy's fish for Easton (decision 0079)
     frames += crumb_at_window()                                 # 67-69: Crumb at the tower's window (decision 0102)
     frames.append(bo_paddle(GOLD, WHITE))                       # 70: Bo's golden paddle (decision 0108)
-    assert len(frames) == 71
+    frames.append(jingle_bells())                               # 71: the pony's jingle bells from Ella (decision 0113)
+    assert len(frames) == 72
     save("world_fx", sheet(frames), 16)
 
 
@@ -1547,7 +1606,7 @@ def cats():
 def main():
     os.makedirs(OUT, exist_ok=True)
     prints()
-    save("world_horse", sheet([horse(i) for i in range(5)]), 32)
+    save("world_horse", sheet([horse(i) for i in range(5)] + [horse(i, bells=True) for i in range(5)]), 32)
     save("world_reindeer", sheet([reindeer(i) for i in range(3)]), 32)
     fx()
     save("world_trophy", trophy(), 16)

@@ -8,7 +8,8 @@
 // Modes (sb::mode_menu):
 //   * "Show jumping" (the main mode, Bronze / Silver / Gold from Easy / Medium / Hard): a round over a course of
 //     fences in the arena, horse_arena.cpp. Fewest poles knocked.
-//   * "Cross-country": Endless, knock 3 and you're out, high score only, horse_xc.cpp. Hidden until the Gold (decision 0104).
+//   * "Cross-country": Endless, knock 3 and you're out, high score only, horse_xc.cpp. Hidden until Ella's
+//     jingle bells (decision 0113).
 // Both ride with the shared core in horse_ride.cpp.
 //
 // How to play: the picture controls pages (horse_howto.cpp), one set per mode, then the shared next-ornament card.
@@ -75,7 +76,7 @@ bn::string<40> sb::horse_best_text(bool compact)
 {
     if(! progress::endless_unlocked(GAME_HORSE))
     {
-        return bn::string<40>();    // (hidden until the Gold: decision 0104)
+        return bn::string<40>();    // (hidden until Ella's jingle bells: decision 0113)
     }
 
     static constexpr const char* names[] = { "Cross-country" };
