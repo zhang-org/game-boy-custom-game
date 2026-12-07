@@ -13,7 +13,7 @@
 //
 // How to add a variant:
 //   1. Add an id to variant_id (anywhere before COUNT) and a row at the same position in VARIANTS below:
-//      a short unique key for the log, a menu title, 2-4 short option names, and the default (what the gift
+//      a short unique key for the log, a menu title, 2-7 short option names, and the default (what the gift
 //      ROM plays: normally 0 = the current behaviour).
 //   2. In the game, read sb::variant(id) once when a round starts (not every frame) and pick the values from a
 //      small constexpr table indexed by the option, so the normal build folds it to the default's values.
@@ -35,7 +35,7 @@ namespace sb
         FLAPPY_GRAVITY,     // Jingle Flap: how heavy the reindeer feels (gravity, flap and fall speed)
         FLAPPY_SPEEDUP,     // Jingle Flap: how much faster it gets at every "Faster!"
         HORSE_FORMAT,       // retired (decision 0020: the Accumulator is gone): hidden, always A = Course
-        SNOWBALL_ARENA,     // Snowball Fight: Random (each round, as the gift plays) or always arena 1 / 2 / 3. Team S.
+        SNOWBALL_ARENA,     // Snowball Fight: Random (each round, as the gift plays) or always one arena (new ones go last). Team S.
         SPARE_FISHING,      // reserved for team F (Ice Fishing), hidden until used
         CLIMB_FEEL,         // Gingerbread Jump: how the bounce feels, Normal (A) / Snappy (B) / Floaty (C). Decision 0021.
         SPARE_HORSE,        // reserved for team H (Winter Derby), hidden until used
@@ -53,7 +53,7 @@ namespace sb
         const char* key;            // short, for the log: "flappy_gravity"
         const char* title;          // for the menu: "Jingle Flap gravity" (nullptr = a reserved spare: hidden from
                                     // the menu and the log, always its default)
-        const char* options[4];     // option names, nullptr after the last: "Soft", "Snappy", "Floaty"
+        const char* options[8];     // option names, nullptr after the last: "Soft", "Snappy", "Floaty"
         int default_option;         // what the normal build plays
     };
 
@@ -62,7 +62,7 @@ namespace sb
         { "flappy_gravity", "Jingle Flap gravity", { "Normal", "Snappy", "Floaty", nullptr }, 0 },
         { "flappy_speedup", "Jingle Flap speed-ups", { "Normal", "Gentle", "Steep", nullptr }, 0 },
         { "horse_format", nullptr, { "Course", "Accumulator", nullptr, nullptr }, 0 },
-        { "snowball_arena", "Snowball arena", { "Random", "Fort", "Lanes", "Yard" }, 0 },
+        { "snowball_arena", "Snowball arena", { "Random", "Fort", "Lanes", "Yard", "Keep", "Slope", "Rooms", nullptr }, 0 },
         { "spare_fishing", nullptr, { "A", "B", nullptr, nullptr }, 0 },
         { "climb_feel", "Gingerbread Jump bounce", { "Normal", "Snappy", "Floaty", nullptr }, 0 },
         { "spare_horse", nullptr, { "A", "B", nullptr, nullptr }, 0 },
@@ -75,12 +75,12 @@ namespace sb
 
     const variant_info& variant_entry(variant_id id);
 
-    // How many options an entry has (2..4).
+    // How many options an entry has (2..7).
     constexpr int variant_option_count(variant_id id)
     {
         int count = 0;
 
-        while(count < 4 && VARIANTS[int(id)].options[count])
+        while(count < 8 && VARIANTS[int(id)].options[count])
         {
             ++count;
         }
