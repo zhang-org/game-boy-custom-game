@@ -19,3 +19,6 @@ Billy and Lillian's lines and "How am I doing?" name whoever really caught the K
 
 ## Start menu
 **B goes back one step everywhere in the Start menu**, until you're at the Start menu itself, on the item you came from: Ornaments, High scores, Change character (and Dev) go back to it, as Settings already did. B in the credits goes back to Settings. Start on a screen still goes straight to the map, where it did before, and so does choosing a character. The ornament screen opened at the tree still closes to the map.
+
+## Alyssa
+**Both of her arms are the same width now**, in every sheet made from her art (map, Santa hat, minis, skiing, Ping Pong crowd). The shade of her black jacket was exactly the outline colour, so one arm got no outline. Her jacket has its own shade (`coat_s:`), and `make_characters.py` stops if a coat colour ever equals the outline again.
