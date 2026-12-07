@@ -10,6 +10,24 @@ Date: 2026-12-07 · Status: accepted (Adam, for v0.7.1) · Replaces the controls
 - **More maps:** 3 new arenas, at least 2 of them asymmetrical. Picked at random with the old ones, in both modes.
 - **Endless heart:** hits you land while you're missing a heart count; at 15 a heart appears far from you. Losing another heart doesn't restart the count. You have 10 seconds to get it, with an obvious countdown. It gives back one heart, never above 3. Taken or gone, the count starts again at 0; hits while it's on the map don't count toward the next one. Bots can't take it. Battle Royale has no hearts to pick up.
 
+### Numbers
+- **You:** a tap is A held up to 12 frames, throws 4 frames after the press at the earliest and flies 2.7 px a frame (was 2.2). A roll is 44 px in 14 frames, then a 45-frame cooldown.
+- **Bots' quick throw:** at least 16 frames of wind-up, 1.9 px a frame.
+- **Arenas:** Fort, Lanes, Yard, and the new Keep, Slope and Rooms.
+- **Bots (`LEVELS` in `snowball.cpp`):** they react and throw sooner, and sidestep a little more on Easy and Medium. All levels now step away from the snowball's line (it was a random side), then stand still for 9 frames, which keeps the jitter near v0.7's. Who they go after didn't change.
+
+Measured with the autopilot, which taps and rolls in the new version. 320 to 710 rounds per number, all arenas together. "Before the retune" has the new moves and maps with v0.7's bots.
+
+| | v0.7 | Before the retune | Now |
+|---|---|---|---|
+| Decent player wins, Easy / Medium / Hard | 49 / 30 / 9% | 68 / 58 / 45% | 50 / 28 / 11% |
+| Strong player wins, Easy / Medium / Hard | 58 / 40 / 14% | 79 / 68 / 59% | 63 / 43 / 18% |
+| Endless hits, decent player, no heart | 5.2 | 7.1 | 5.3 |
+| Endless hits, strong player, no heart | 6.0 | not measured | 6.2 |
+| Endless hits with the heart, decent / strong | | | 5.3 / 6.3 |
+
+Wins per arena, the levels together (decent / strong): Fort 29 / 45%, Lanes 22 / 31%, Yard 27 / 30%, Keep 38 / 50%, Slope 33 / 48%, Rooms 31 / 45%. The new ones are a little easier than the old ones. The bots rarely last long enough in Endless to see a heart, so what it's worth to a good player isn't measured.
+
 ## High Scores
 - **Snow Fort's red record in the list is its Endless one** once there is an Endless score (before that, the hardest level with a win). Its page opens on Endless too.
 - **A game with several levels or modes shows them all in a row** on its page, with the one you're looking at highlighted: `Easy Medium Hard Endless` for Snow Fort, `Easy Medium Hard Ma Long` for Ping Pong. Left / Right move along the row in that order. Hidden modes stay hidden until they're unlocked.

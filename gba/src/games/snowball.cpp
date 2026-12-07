@@ -175,7 +175,7 @@ namespace
     {
         const char* name;
         int reaction;           // frames before acting on something new (a new target, being lined up)
-        int slop;               // px off the line they accept before throwing (bigger = sooner; above BODY_H they miss)
+        int slop;               // px off the line they accept before throwing (bigger = sooner; over BODY_H misses)
         int dodge_percent;      // chance to sidestep a snowball flying at them
         int sidestep_percent;   // chance to step out of the line of someone winding up at them
         int throw_gap;          // extra frames between their throws, on top of the cooldown
@@ -3611,8 +3611,8 @@ namespace
 
                     if(sb::rand_range(0, 99) < skill.dodge_percent)
                     {
-                        plan_sidestep(f, DIR_X[_balls[threat].dir] != 0, 1 + skill.reaction / 4, _balls[threat].x.round_integer(),
-                                      _balls[threat].y.round_integer());
+                        plan_sidestep(f, DIR_X[_balls[threat].dir] != 0, 1 + skill.reaction / 4,
+                                      _balls[threat].x.round_integer(), _balls[threat].y.round_integer());
                     }
                 }
                 else if(skill.sidestep_percent > 0)
@@ -3788,8 +3788,8 @@ namespace
 
                     if(sb::rand_range(0, 99) < skill_of(f).dodge_percent)
                     {
-                        plan_sidestep(f, DIR_X[_balls[threat].dir] != 0, 1 + skill_of(f).reaction / 4, _balls[threat].x.round_integer(),
-                                      _balls[threat].y.round_integer());
+                        plan_sidestep(f, DIR_X[_balls[threat].dir] != 0, 1 + skill_of(f).reaction / 4,
+                                      _balls[threat].x.round_integer(), _balls[threat].y.round_integer());
                     }
                 }
             }
