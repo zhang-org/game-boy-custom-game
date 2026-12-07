@@ -501,7 +501,8 @@ namespace sb::progress
         constexpr int MALONG_WINS_SHIFT = 2;
         constexpr int MALONG_WINS_BITS = 8;
         static_assert(MALONG_WINS_MAX == (1 << MALONG_WINS_BITS) - 1);
-        static_assert(MALONG_WINS_SHIFT + MALONG_WINS_BITS <= 31, "slot 35 must stay a positive int");
+        constexpr int MALONG_CHEERED_BIT = MALONG_WINS_SHIFT + MALONG_WINS_BITS;     // (10)
+        static_assert(MALONG_CHEERED_BIT < 31, "slot 35 must stay a positive int");
     }
 
     bool malong_unlocked()
@@ -540,6 +541,20 @@ namespace sb::progress
     bool malong_announced()
     {
         return field(MALONG_SLOT, MALONG_ANNOUNCED_BIT, 1);
+    }
+
+    bool malong_cheered()
+    {
+        return field(MALONG_SLOT, MALONG_CHEERED_BIT, 1);
+    }
+
+    void set_malong_cheered()
+    {
+        if(! malong_cheered())
+        {
+            set_field(MALONG_SLOT, MALONG_CHEERED_BIT, 1, 1);
+            SB_EV("malong cheered");
+        }
     }
 
     void set_malong_announced()
@@ -1285,6 +1300,7 @@ namespace sb::progress
     void dev_set_malong_beaten(bool beaten)
     {
         set_field(MALONG_SLOT, MALONG_BEATEN_BIT, 1, beaten);
+        set_field(MALONG_SLOT, MALONG_CHEERED_BIT, 1, 0);      // (so Bo comes to cheer)
 
         if(! beaten)
         {

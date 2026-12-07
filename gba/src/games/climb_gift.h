@@ -26,7 +26,7 @@ namespace sb::climb
     class gingerbread_man
     {
     public:
-        static constexpr int RIDE = 6;  // your feet, above its middle, while it carries you
+        static constexpr int RIDE = 10;     // your feet, above its middle, while it carries you (on its hands)
 
         void clear();
         // Beside the player (feet at screen x, y), ready to catch them.
@@ -55,6 +55,9 @@ namespace sb::climb
         bn::optional<bn::sprite_ptr> _sprite, _wrap, _crumbs;
         state _state = state::NONE;
         bn::fixed _x, _y, _dy;
+        bn::fixed _floor;           // it doesn't sink below where you stood when it joined (screen y, moves with the camera)
+        bool _waiting = false;      // you haven't left that spot yet: it's in front of the platforms
+        bn::fixed _rest_x, _rest_y;     // where it goes to rest after a catch
         bool _right = true;
         int _t = 0;
 

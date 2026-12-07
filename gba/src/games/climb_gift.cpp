@@ -65,6 +65,7 @@ namespace sb::climb
         constexpr int TITLE_FRAMES = 190, TITLE_AT = 30, TITLE_OUT = 160;
         constexpr int ARRIVE_FRAMES = 170;
         constexpr int MEET_FRAMES = 64;
+        constexpr int REST_SLIDE = 14;
         constexpr int JOY_FRAMES = 210;
         constexpr int DOWN_FRAMES = 70;
         constexpr int OLD_LEVEL_FRAMES = 36;
@@ -105,9 +106,12 @@ namespace sb::climb
         _x = x - facing * 20;
         _x = _x >= FIELD_HALF ? _x - FIELD_HALF * 2 : _x < -FIELD_HALF ? _x + FIELD_HALF * 2 : _x;
         _y = feet_y - 12;
+        _floor = feet_y - 9;
+        _waiting = true;
         _right = facing > 0;
         _sprite = make(bn::sprite_items::climb_baby, BABY_FLY, Z_BESIDE);
         _wrap = make(bn::sprite_items::climb_baby, BABY_FLY, Z_BESIDE);
+        _sprite->set_z_order(Z_FRONT);
         draw(BABY_FLY, _y);
     }
 
@@ -161,7 +165,15 @@ namespace sb::climb
             fixed vx = off > 0 ? bn::min(off / 24, FOLLOW_SPEED) : fixed(0);
             _x += dx > 0 ? vx : -vx;
             _x = _x >= FIELD_HALF ? _x - FIELD_HALF * 2 : _x < -FIELD_HALF ? _x + FIELD_HALF * 2 : _x;
-            fixed goal = bn::clamp(feet_y + FOLLOW_BELOW, fixed(-40), fixed(FOLLOW_LOWEST));
+            _floor = bn::min(_floor + cam_rise, fixed(200));
+
+            if(_waiting && feet_y < _floor)
+            {
+                _waiting = false;
+                _sprite->set_z_order(Z_BESIDE);
+            }
+
+            fixed goal = bn::min(bn::clamp(feet_y + FOLLOW_BELOW, fixed(-40), fixed(FOLLOW_LOWEST)), _floor);
             _y += bn::clamp((goal - _y) / 40, -FOLLOW_SPEED, FOLLOW_SPEED);
 
             if(off > 4)
@@ -174,6 +186,14 @@ namespace sb::climb
         else if(_state == state::REST)
         {
             _y += cam_rise;
+            _rest_y += cam_rise;
+
+            if(_t <= REST_SLIDE)
+            {
+                // Out from under you, to your side.
+                _x += (_rest_x - _x) / (REST_SLIDE + 1 - _t);
+                _y += (_rest_y - _y) / (REST_SLIDE + 1 - _t);
+            }
 
             if(_t < REST_WAVE)
             {
@@ -182,7 +202,7 @@ namespace sb::climb
 
             if(_t < REST_PANT)
             {
-                draw(BABY_TIRED + (_t / 10) % 2, _y);
+                draw(BABY_TIRED + (_t / 10) % 2, _y + bn::degrees_lut_sin((_t * 6) % 360) * 2);     // (it hovers)
 
                 if(! _crumbs)
                 {
@@ -194,7 +214,7 @@ namespace sb::climb
             else if(_t < REST_WAVE)
             {
                 _crumbs.reset();
-                draw(BABY_WAVE + (_t / 8) % 2, _y);
+                draw(BABY_WAVE + (_t / 8) % 2, _y + bn::degrees_lut_sin((_t * 6) % 360) * 2);
             }
             else
             {
@@ -244,8 +264,8 @@ namespace sb::climb
     {
         _state = state::REST;
         _t = 0;
-        _x = x;
-        _y = y;
+        _rest_x = x;
+        _rest_y = y;
     }
 
     void gingerbread_man::set_visible(bool visible)
@@ -777,8 +797,8 @@ namespace sb::climb
             _zoom = 1 - (1 - CLIMB_ZOOM) * u;
             _frame = sb::FRAME_DOWN;
             _bx = fixed(28) - 8 * u;
-            _by = _feet - 13;
-            _baby_mat->set_scale(_zoom);
+            _by = _feet - 18 + 6 * u;
+            _baby_mat->set_scale(1 - fixed(0.45) * u);      // (down to the size it has in the climb)
             baby_frame(BIG_FLY + (_t / 6) % 2, false);
 
             if(_t >= DOWN_FRAMES)

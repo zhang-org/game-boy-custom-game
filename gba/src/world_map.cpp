@@ -7141,27 +7141,15 @@ namespace sb
                 }
             };
 
-            // Ma Long's news (decision 0048): once Ping Pong's Gold is earned (right after its handover), Bo walks up to you,
-            // once: you're so good, who Ma Long is, he wants to play you, and how (decision 0071). Then he goes back to his
-            // ball. When you're Bo, Cheng runs over with it instead, then runs on (decision 0075).
-            auto malong_news_on_arrival = [&]() {
-                if(! progress::intro_seen() || ! progress::malong_unlocked() || progress::malong_announced())
-                {
-                    return;
-                }
-
-                if(progress::malong_beaten())
-                {
-                    progress::set_malong_announced();   // (beaten before the walk-up existed: no news to bring)
-                    return;
-                }
-
+            // Bo walks up to you, says his lines and goes back to his ball. When you're Bo, Cheng runs over instead, then
+            // runs on (decision 0075).
+            auto pong_walkup = [&]([[maybe_unused]] const char* shot, const char* const (*lines)[2], int count) {
                 bool me = player_character() == chr::BO;
                 npc* n = me ? jogger : bouncer;
                 scripted = true;
                 AUDIT_SCENE("malong")
                 SB_EV("malong walk-up: ", n ? character_name(n->character) : "nobody");
-                
+
                 if(n)
                 {
                     settle(*n);
@@ -7173,7 +7161,7 @@ namespace sb
                 if(reached)
                 {
                     idle(6);
-                    SB_SHOT("malong_walkup");
+                    SB_SHOT(shot);
                 }
 
                 bn::string<16> label;
@@ -7184,30 +7172,11 @@ namespace sb
                 }
 
                 sfx(bn::sound_items::sfx_confirm);
-                // TEXT IN SYNC: the last line, with the Level row of Ping Pong's menu (choose_settings() in pingpong.cpp)
-                constexpr const char* from_bo[6][2] = {
-                    { "WOW! You're SO good at ping", "pong! You even won on Hard!" },
-                    { "Have you heard of Ma Long?", "He's a legend from China!" },
-                    { "He's won SIX Olympic golds!", "Many call him the best ever." },
-                    { "And guess what? He saw how", "good you are..." },
-                    { "...and now he wants to play", "YOU! Can you believe it?!" },
-                    { "Go back to the Rec Hall and", "set the Level to Ma Long!" },
-                };
-                constexpr const char* from_cheng[6][2] = {
-                    { "Huff... puff... I ran all the", "way! You won on Hard, Bo!" },
-                    { "And somebody saw you play.", "Ready? MA LONG!" },
-                    { "Yes, THAT Ma Long! The legend", "with SIX Olympic golds!" },
-                    { "He says you're really, really", "good..." },
-                    { "...and he wants to play YOU!", "I had to run and tell you!" },
-                    { "Go back to the Rec Hall and", "set the Level to Ma Long!" },
-                };
 
-                for(const auto& line : me ? from_cheng : from_bo)
+                for(int i = 0; i < count; ++i)
                 {
-                    message(label, line[0], line[1]);
+                    message(label, lines[i][0], lines[i][1]);
                 }
-
-                progress::set_malong_announced();
 
                 if(n)
                 {
@@ -7232,6 +7201,63 @@ namespace sb
 
                 update_news();
                 scripted = false;
+            };
+
+            // Ma Long's news (decision 0048): once Ping Pong's Gold is earned (right after its handover), Bo walks up to you,
+            // once: you're so good, who Ma Long is, he wants to play you, and how (decision 0071).
+            auto malong_news_on_arrival = [&]() {
+                if(! progress::intro_seen() || ! progress::malong_unlocked() || progress::malong_announced())
+                {
+                    return;
+                }
+
+                if(progress::malong_beaten())
+                {
+                    progress::set_malong_announced();   // (beaten before the walk-up existed: no news to bring)
+                    return;
+                }
+
+                // TEXT IN SYNC: the last line, with the Level row of Ping Pong's menu (choose_settings() in pingpong.cpp)
+                constexpr const char* from_bo[6][2] = {
+                    { "WOW! You're SO good at ping", "pong! You even won on Hard!" },
+                    { "Have you heard of Ma Long?", "He's a legend from China!" },
+                    { "He's won SIX Olympic golds!", "Many call him the best ever." },
+                    { "And guess what? He saw how", "good you are..." },
+                    { "...and now he wants to play", "YOU! Can you believe it?!" },
+                    { "Go back to the Rec Hall and", "set the Level to Ma Long!" },
+                };
+                constexpr const char* from_cheng[6][2] = {
+                    { "Huff... puff... I ran all the", "way! You won on Hard, Bo!" },
+                    { "And somebody saw you play.", "Ready? MA LONG!" },
+                    { "Yes, THAT Ma Long! The legend", "with SIX Olympic golds!" },
+                    { "He says you're really, really", "good..." },
+                    { "...and he wants to play YOU!", "I had to run and tell you!" },
+                    { "Go back to the Rec Hall and", "set the Level to Ma Long!" },
+                };
+                pong_walkup("malong_walkup", player_character() == chr::BO ? from_cheng : from_bo, 6);
+                progress::set_malong_announced();
+            };
+
+            // The first time you come out after beating Ma Long, Bo walks up to cheer, once (decision 0098; a save that had
+            // beaten him before gets it the next time it's on the map).
+            auto malong_cheer_on_arrival = [&]() {
+                if(! progress::intro_seen() || ! progress::malong_beaten() || progress::malong_cheered())
+                {
+                    return;
+                }
+
+                constexpr const char* from_bo[3][2] = {
+                    { "You beat MA LONG?! WOW!", "I watched the whole match!" },
+                    { "He has SIX Olympic golds, and", "YOU won! You're a legend too!" },
+                    { "And that golden paddle is SO", "cool! Can I hold it? Please?" },
+                };
+                constexpr const char* from_cheng[3][2] = {
+                    { "Huff... puff... Is it true?!", "You beat MA LONG?!" },
+                    { "He has SIX Olympic golds, and", "YOU won! You're a legend too!" },
+                    { "And that golden paddle! This", "calls for a victory lap!" },
+                };
+                pong_walkup("malong_cheer", player_character() == chr::BO ? from_cheng : from_bo, 3);
+                progress::set_malong_cheered();
             };
 
             // The skis (decision 0065): once Snow Dash's Gold has been handed over (right after the handover; a save
@@ -9593,6 +9619,7 @@ namespace sb
             {
                 igloo_news_on_arrival();
                 malong_news_on_arrival();
+                malong_cheer_on_arrival();
                 skis_news_on_arrival();
             }
 

@@ -924,19 +924,19 @@ def dither_band(c, y0, y1, top, bottom):
 
 # Backdrops are kept dim and low in contrast, so the bright, outlined platforms in front read clearly.
 def bg_shop(previews):
-    """Inside the gingerbread house (decision 0093): a dark cookie wall with crumb holes, two icing ledges with sweets on
+    """Inside the gingerbread house (decision 0093): a warm cookie wall with crumb holes, two icing ledges with sweets on
     them, round sugar windows and hanging peppermints."""
-    wall = rgb("#4e2e20")
-    wall_l = rgb("#5a3826")
-    hole = rgb("#3c2018")
-    edge = rgb("#321a14")
-    ice = rgb("#8c8088")
-    ice_d = rgb("#665a60")
+    wall = rgb("#623a1e")
+    wall_l = rgb("#724626")
+    hole = rgb("#4e2c18")
+    edge = rgb("#402212")
+    ice = rgb("#bcac98")
+    ice_d = rgb("#92785c")
     red = rgb("#742c34")
     green = rgb("#30583a")
     gold = rgb("#806434")
     pink = rgb("#7c4858")
-    cookie = rgb("#74482c")
+    cookie = rgb("#945c30")
     win = rgb("#283058")
     win_l = rgb("#8898c0")
     c = Canvas(256, 256)
