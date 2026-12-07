@@ -6,10 +6,9 @@
 # Usage: tools/miyoo/setup-card.sh <card-folder> [--rom <christmas_park.gba>] [--clear-state]
 #   <card-folder>  where the SD card is mounted, e.g. /Volumes/ONION
 #   --rom FILE     also copy the ROM to Roms/GBA/christmas_park.gba
-#                  (replacing another version: the game's save states are set
-#                  aside as <name>.old, because they would freeze the new game)
-#   --clear-state  set the save states aside even if the ROM wasn't replaced now
-#                  (use it if you copied a new ROM by hand)
+#                  and set the game's save states aside as <name>.old, always:
+#                  another version's state would freeze the new game
+#   --clear-state  only set the save states aside (if you copied a new ROM by hand)
 #
 # Safe to run twice. Never touches save files (.srm/.sav). Works with the
 # Mac's bash 3.2 and BSD tools. Run it AFTER installing Onion and booting it
@@ -103,9 +102,10 @@ say ""
 # --- 2. overrides that could undo it ----------------------------------------
 say "Looking for RetroArch overrides that set $KEY ..."
 FOUND=0; BAD=0
-for D in "$CARD/Saves/CurrentProfile/config" "$CARD/Saves/GuestProfile/config" "$CARD/Roms/GBA/.game_config" "$CARD/RetroArch/.retroarch/config" "$CARD/RetroArch/.retroarch/config/remaps"; do
+for D in "$CARD/Saves/CurrentProfile/config" "$CARD/Saves/GuestProfile/config" "$CARD/Roms/GBA/.game_config" "$CARD/RetroArch/.retroarch/config"; do
   [ -d "$D" ] || continue
   while IFS= read -r F; do
+    [ -n "$F" ] || continue         # (no .cfg files in there)
     [ "$F" = "$CFG" ] && continue
     V="$(vals "$F" | tail -n 1)"
     [ -n "$V" ] || continue
@@ -128,7 +128,6 @@ say ""
 
 # --- 3. the ROM ------------------------------------------------------------
 statefiles() { find "$CARD/Saves/CurrentProfile/states" "$CARD/Saves/GuestProfile/states" -type f -name "$ROMNAME.state*" ! -name '*.old' ! -name '._*' 2>/dev/null; }
-ROMCHANGED=0
 if [ -n "$ROM" ]; then
   [ -f "$ROM" ] || die "ROM file '$ROM' not found."
   case "$ROM" in *.gba) ;; *) warn "'$ROM' does not end in .gba; copying it anyway." ;; esac
@@ -137,18 +136,18 @@ if [ -n "$ROM" ]; then
   if [ -f "$DEST" ] && cmp -s "$ROM" "$DEST"; then
     say "ROM: $DEST is already this exact ROM."
   else
-    [ -f "$DEST" ] && ROMCHANGED=1
     cp "$ROM" "$DEST" || die "could not copy the ROM to $DEST"
     say "ROM: copied to $DEST  (same file name, so the existing save is kept)"
   fi
   say ""
 fi
-if [ "$CLEAR" = 1 ] || [ "$ROMCHANGED" = 1 ]; then
+# Even if the ROM was there already: it may have been copied by hand over an older version.
+if [ "$CLEAR" = 1 ] || [ -n "$ROM" ]; then
   SF="$(statefiles)"
   if [ -z "$SF" ]; then
     say "No save states for $ROMNAME on the card (nothing to set aside)."
   else
-    say "Save states of the old version freeze the new game, so they are set aside (the save itself stays):"
+    say "Save states of another version freeze the game, so they are set aside (the save itself stays):"
     while IFS= read -r F; do
       mv -f "$F" "$F.old" || die "could not rename $F. Delete it by hand: it would freeze the game."
       say "  $F -> .old"

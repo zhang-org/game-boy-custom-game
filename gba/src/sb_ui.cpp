@@ -111,12 +111,14 @@ namespace sb
         constexpr int icon_places[][2] = {      // the cell of its top-left corner
             { 28, 0 }, { 28, 2 }, { 26, 0 }, { 28, 4 }, { 26, 2 }, { 24, 0 }, { 27, 1 }, { 26, 1 }, { 25, 1 }, { 28, 7 },
         };
+        constexpr int icon_min_x = 24 * 8;      // where the leftmost place starts
         int g_icon_timer = 0, g_icon_waited = 0;
         bool g_icon_low = false;                // save_icon_keep_low()
         int g_icon_x = -1, g_icon_y = 0;        // where it's drawn now (-1: it isn't)
         int g_icon_under = T_EMPTY;             // the tile it covers (the same in all 4 cells)
 
-        void put_tile(int x, int y, int tile)
+        // put_tile() and set_cell() are always inline: a box is hundreds of cells, all drawn in one frame.
+        [[gnu::always_inline]] inline void put_tile(int x, int y, int tile)
         {
             bn::regular_bg_map_cell& cell = g_map.cells[g_map.map_item.cell_index(x, y)];
             bn::regular_bg_map_cell_info info(cell);
@@ -142,7 +144,9 @@ namespace sb
             g_icon_x = -1;
         }
 
-        // The sprites the last frame showed in front of or at the UI layer's priority (every text label and most HUDs), read from OAM, as a bit per place they touch.
+        // The sprites the last frame showed in front of or at the UI layer's priority (every text label and most HUDs),
+        // read from OAM, as a bit per place they touch. (A real GBA may misread OAM while it draws the screen, which
+        // could only put the icon over a label. Emulators, the Miyoo's too, always read it right.)
         unsigned covered_places()
         {
             constexpr unsigned char widths[3][4] = { { 8, 16, 32, 64 }, { 16, 32, 32, 64 }, { 8, 8, 16, 32 } };
@@ -177,6 +181,12 @@ namespace sb
                 int shape = bn::min(int(attr0 >> 14), 2), size = attr1 >> 14;
                 int scale = (attr0 & 0x300) == 0x300 ? 2 : 1;
                 int right = left + widths[shape][size] * scale, bottom = top + heights[shape][size] * scale;
+
+                if(right <= icon_min_x || bottom <= 0)
+                {
+                    continue;       // touches no place: most sprites end here
+                }
+
                 int place = 0;
 
                 for(const auto& cell : icon_places)
@@ -226,16 +236,21 @@ namespace sb
             }
         }
 
-        void set_cell(int x, int y, int tile)
+        // Before a box opens or closes over the icon: it finds its place again.
+        void remove_icon_from(int x, int y, int w, int h)
+        {
+            if(g_icon_x >= 0 && g_icon_x + 2 > x && g_icon_x < x + w && g_icon_y + 2 > y && g_icon_y < y + h)
+            {
+                remove_icon();
+            }
+        }
+
+        // (After remove_icon_from().)
+        [[gnu::always_inline]] inline void set_cell(int x, int y, int tile)
         {
             if(x < 0 || y < 0 || x >= columns || y >= rows)
             {
                 return;
-            }
-
-            if(g_icon_x >= 0 && x >= g_icon_x && x < g_icon_x + 2 && y >= g_icon_y && y < g_icon_y + 2)
-            {
-                remove_icon();      // a box opens or closes there: the icon finds its place again
             }
 
             put_tile(x, y, tile);
@@ -248,6 +263,8 @@ namespace sb
 
         void clear_rect(int x, int y, int w, int h)
         {
+            remove_icon_from(x, y, w, h);
+
             for(int yy = y; yy < y + h; ++yy)
             {
                 for(int xx = x; xx < x + w; ++xx)
@@ -361,6 +378,7 @@ namespace sb
     void panel(int x, int y, int w, int h, bool holly)
     {
         ui_init();
+        remove_icon_from(x, y, w, h);
 
         for(int yy = y; yy < y + h; ++yy)
         {

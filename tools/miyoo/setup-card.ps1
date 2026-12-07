@@ -15,13 +15,12 @@ PowerShell 5.1.
 The card's drive or folder, e.g. E:\
 
 .PARAMETER Rom
-Optional: also copy this ROM to Roms\GBA\christmas_park.gba. If it replaces
-another version, the game's save states are set aside as <name>.old, because
-they would freeze the new game.
+Optional: also copy this ROM to Roms\GBA\christmas_park.gba and set the game's
+save states aside as <name>.old, always: another version's state would freeze
+the new game.
 
 .PARAMETER ClearState
-Set the save states aside even if the ROM wasn't replaced now (use it if you
-copied a new ROM by hand).
+Only set the save states aside (if you copied a new ROM by hand).
 
 .EXAMPLE
 .\tools\miyoo\setup-card.ps1 E:\ -Rom .\gba\christmas_park.gba
@@ -133,7 +132,6 @@ if ($bad) { Warn "The files marked DIFFERENT override the setting. They were NOT
 Say ""
 
 # --- 3. the ROM ---
-$romChanged = $false
 if ($Rom -ne '') {
   if (-not (Test-Path -LiteralPath $Rom -PathType Leaf)) { Die "ROM file '$Rom' not found." }
   if ([System.IO.Path]::GetExtension($Rom).ToLower() -ne '.gba') { Warn "'$Rom' does not end in .gba; copying it anyway." }
@@ -145,13 +143,13 @@ if ($Rom -ne '') {
   }
   if ($same) { Say "ROM: $dest is already this exact ROM." }
   else {
-    if (Test-Path -LiteralPath $dest) { $romChanged = $true }
     Copy-Item -LiteralPath $Rom -Destination $dest -Force
     Say "ROM: copied to $dest  (same file name, so the existing save is kept)"
   }
   Say ""
 }
-if ($ClearState -or $romChanged) {
+# Even if the ROM was there already: it may have been copied by hand over an older version.
+if ($ClearState -or $Rom -ne '') {
   $sf = @()
   foreach ($rel in 'Saves\CurrentProfile\states', 'Saves\GuestProfile\states') {
     $d = P $rel
@@ -161,7 +159,7 @@ if ($ClearState -or $romChanged) {
   }
   if ($sf.Count -eq 0) { Say "No save states for $RomName on the card (nothing to set aside)." }
   else {
-    Say "Save states of the old version freeze the new game, so they are set aside (the save itself stays):"
+    Say "Save states of another version freeze the game, so they are set aside (the save itself stays):"
     foreach ($p in $sf) {
       try { Move-Item -LiteralPath $p -Destination "$p.old" -Force -ErrorAction Stop }
       catch { Die "could not rename $p. Delete it by hand: it would freeze the game." }
