@@ -57,8 +57,10 @@ TREE = [rgb(h) for h in ("#0c3020", "#14482c", "#1c6038", "#287848", "#40985a")]
 TINSEL, TINSEL_D = rgb("#f0c040"), rgb("#b08020")
 HOOK = rgb("#c8d0e0")
 TRUNK, TRUNK_D, TRUNK_L = rgb("#6a3c24"), rgb("#482818"), rgb("#8c5434")
-PRESENTS = [(rgb("#d83838"), rgb("#f8e070")), (rgb("#3870d8"), rgb("#f0f4fc")), (rgb("#38a058"), rgb("#f84848")),
+PRESENTS = [(rgb("#d83838"), rgb("#f8e070")), (rgb("#3870d8"), rgb("#f0f4fc")), (rgb("#38a058"), rgb("#f03838")),
             (rgb("#e0b030"), rgb("#d83838")), (rgb("#a050c8"), rgb("#f8e070"))]
+# (The green present's ribbon had the red light's colour, so it flashed with the lights: v0.7, decision 0109.)
+assert not any(col in LIGHTS for present in PRESENTS for col in present), "a present would flash with the tree lights"
 
 # The tree's layers: (top y, bottom y, half width at the top, half width at the bottom)
 TIERS = [(22, 54, 2, 27), (42, 84, 9, 43), (70, 113, 15, 54), (98, 142, 21, 62)]
