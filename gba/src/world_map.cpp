@@ -103,7 +103,7 @@ namespace sb
             { chr::BO, { "Boing, boing! There's ping pong", "in the Rec Hall. Beat the CPU!" } },
             { chr::AIDEN, { "Help me dress up my snowman!", "Pick a hat, a scarf and a nose." } },
             { chr::ELLA, { "She loves being brushed! And", "the reindeer fly: Jingle Flap!" } },
-            { chr::ALYSSA, { "Winter Derby: the pony runs.", "Tap A, hold A for big fences!" } },
+            { chr::ALYSSA, { "Ride in the Winter Derby! Tap", "A, or hold A for tall fences!" } },
         };
 
         // Cherry's SELECT tip and Cheng's START tip are always said: when you play as one of them, a neighbour says it
@@ -310,7 +310,7 @@ namespace sb
         constexpr const char* aiden_snowman_lines[3][2] = {
             { "My cat Easton watched us! He", "says it needs whiskers." },
             { "Looking sharp! Now let's go", "sledding on Cascade Mountain!" },
-            { "Easton's up there eating his", "grass. He thinks he's a cow!" },
+            { "Easton's home, eating his", "grass. He thinks he's a cow!" },
         };
         static_assert(world_present_count == progress::PRESENT_COUNT, "make_world.py and sb_progress.h disagree");
 
@@ -5400,6 +5400,8 @@ namespace sb
                 question.append(name);
                 question.append(worn ? "'s Santa hat?" : " a Santa hat?");
                 bool yes = worn ? ask(question, "It looks so festive!", "", take_items, 0) == 1 :
+                                  progress::santa_hat_given(n.character) ?
+                                  ask(question, "You kept it safe for them.", "Back on it goes?", give_items, 1) == 0 :
                                   ask(question, "You knitted one for them,", "just like yours!", give_items, 1) == 0;
                 SB_EV("Cherry's hats: ", name, worn ? " take off " : " give ", yes ? "yes" : "no");
 
@@ -6069,7 +6071,7 @@ namespace sb
 
                 if(total == 0)
                 {
-                    say(g, "No ornaments yet? Easy fix:", "every game starts on Easy!");
+                    say(g, "No ornaments yet? Easy fix:", "go and play some games!");
                     say(other, "Try Jingle Flap at the Roost,", "or Snow Dash on the mountain!");
                 }
                 else if(progress::all_gold())
@@ -6110,9 +6112,9 @@ namespace sb
                     // ... and the game with the fewest ornaments, its next goal and where it is.
                     int pick = suggested_game(true);
                     g_hint_game = pick;
-                    bn::string<48> line1("How about ");
+                    bn::string<48> line1("Try ");
                     line1.append(game(pick).title);
-                    line1.append(" next?");
+                    line1.append(" next!");
                     say(told ? other : g, line1, progress::next_goal_text(pick));
                     bn::string<48> where(pick == GAME_SLED ? "It's on " : "It's at the ");      // ("on Cascade Mountain")
                     where.append(game(pick).place);
