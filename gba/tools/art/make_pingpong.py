@@ -1,4 +1,4 @@
-"""Generates the Ping Pong Pals art in gba/graphics/pingpong/.
+"""Generates the Ping Pong art in gba/graphics/pingpong/.
 
     python3 tools/art/make_pingpong.py [preview_dir]
 
@@ -820,7 +820,7 @@ def main():
             sheet.blit(canvas, x, 0)
             x += canvas.w + 2
         save_png(os.path.join(d, "pp_sprites.png"), sheet, scale=6)
-    print("Wrote Ping Pong Pals art to", os.path.normpath(OUT))
+    print("Wrote Ping Pong art to", os.path.normpath(OUT))
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-// Show Jumping's riding core: the scene (sky, hills, track), the horse and its rider, the auto-run gallop,
+// Winter Derby's riding core: the scene (sky, hills, track), the horse and its rider, the auto-run gallop,
 // jumping (tap A for a small jump, hold A for a higher, longer one) and landing puffs (decisions 0020 and 0025).
 //
 // A mode's rules own a `ride`, lay out their own fences in world x (the distance ridden, in px), set the

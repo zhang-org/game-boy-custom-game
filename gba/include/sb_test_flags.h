@@ -3,7 +3,7 @@
 // DEVELOPMENT_NOTES.md §11 "Test switches".
 //
 // Pattern: SBT_<AREA>_<WHAT>. AREA: CORE (boot / progress / any scene), MAP, FLAP (Jingle Flap), PONG (Ping
-// Pong), SLED (Sled Dash, Big Hill), CLIMB (Star Climb), FISH (Ice Fishing), HORSE (Show Jumping), SNOW (Snowball
+// Pong), SLED (Snow Dash, Cascade Mountain), CLIMB (Gingerbread Jump), FISH (Ice Fishing), HORSE (Winter Derby), SNOW (Snowball
 // Fight). WHAT ends in _BOT for a bot that plays by itself; _BOT_<X> switches tune that bot.
 //
 // Pass them for one build: ./build.sh dev -u "-DSBT_CORE_GAME=6 -DSBT_SNOW_BOT=1" (Windows: .\build.ps1 -Dev
@@ -53,7 +53,7 @@
 //   SBT_PONG_MALONG_WIN           with SBT_PONG_MALONG: a match against Ma Long ends at once, won 5-3
 //   SBT_PONG_SUPER                against Ma Long every return counts as mistimed: his Dragon Smash (decision 0088)
 //   SBT_PONG_OPPONENT=<id>        the CPU opponent is this character (sb::chr)
-// SLED (Sled Dash, Big Hill; most with SBT_CORE_GAME=2)
+// SLED (Snow Dash, Cascade Mountain; most with SBT_CORE_GAME=2)
 //   SBT_SLED_BOT=1|2|3            a bot steers (weak / average / strong)
 //   SBT_SLED_BOT_LAG=<frames>     the bot's reaction lag, for any skill
 //   SBT_SLED_BOT_LOOP=0|1|2|3     the bot rides Easy / Medium / Hard / Endless again and again, logs each run
@@ -73,11 +73,11 @@
 //   SBT_SLED_SETUP=0..3           every visit's ramps: side by side, one big, follow, three small (decision 0069)
 //   SBT_SLED_SEED=<n>             every run is hill n
 //   SBT_SLED_WIPE_SEED=<runs>     that many ski wipeouts in a row, checks the helper's way (decision 0069)
-// CLIMB (Star Climb)
+// CLIMB (Gingerbread Jump)
 //   SBT_CLIMB_BOT=1|2|3           a bot climbs (weak / average / strong), climb after climb, and logs each
 //                                 (4: the sweep, every bot and a clumsy one from every place, 200 m each)
 //   SBT_CLIMB_START=<metres>      start the climb that high
-//   SBT_CLIMB_BABY=0|1            every climb without / with the baby reindeer, whatever the save says (decision 0082)
+//   SBT_CLIMB_BABY=0|1            every climb without / with the gingerbread man, whatever the save says (decision 0082)
 //   SBT_CLIMB_FALLS=<n>           with the bot: n forced falls over every place, checks each catch (decision 0082)
 // FISH (Ice Fishing; most with SBT_CORE_GAME=4)
 //   SBT_FISH_BOT[=1|2|3]          a bot fishes (weak / average / strong), run after run, and logs each
@@ -91,7 +91,7 @@
 //   SBT_FISH_KING_SCENE           give the King bait; the first cast goes straight to the King's cutscene
 //   SBT_FISH_KING_SCENE_NO_BAIT   the same without giving the bait
 //   SBT_FISH_KING_BAIT            give the King of the Pond bait at boot (saved) (any)
-// HORSE (Show Jumping; most with SBT_CORE_GAME=5)
+// HORSE (Winter Derby; most with SBT_CORE_GAME=5)
 //   SBT_HORSE_BOT=1|2|3           a bot rides (strong / average / weak) and logs each round
 //   SBT_HORSE_BOT_DASH=<frames>   ... holds B (the duck dash) except this many frames before each takeoff
 //   SBT_HORSE_BOT_HOLD=<frames>   ... holds A this long at every fence

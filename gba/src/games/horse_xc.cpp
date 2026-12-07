@@ -1,4 +1,4 @@
-// Show Jumping's Endless mode: a cross-country ride that never ends (see horse_xc.h and decisions 0025 and 0032).
+// Winter Derby's Endless mode: a cross-country ride that never ends (see horse_xc.h and decisions 0025 and 0032).
 //
 // The same obstacles as the arena (horse_jumps.cpp), so Cross-country asks nothing Easy, Medium and Hard didn't
 // teach (Adam after Preview 4: "the endless should have the same obstacles as the easy medium hard"):

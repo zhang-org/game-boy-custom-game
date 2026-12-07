@@ -1,4 +1,4 @@
-// Show Jumping's main mode: a round in the show jumping arena (see horse_arena.h and decisions 0025 and 0032).
+// Winter Derby's main mode: a round in the show jumping arena (see horse_arena.h and decisions 0025 and 0032).
 //
 // Adam's stage 4 note: "There are fences, you jump over them, and you have to jump higher over the higher ones."
 // So there are two kinds of fence, small and tall, both with striped poles in cups on white wing standards

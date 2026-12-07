@@ -1,4 +1,4 @@
-// Star Climb's baby reindeer and the 1000 m moment (decision 0082): see climb_gift.h.
+// Gingerbread Jump's gingerbread man and the 1000 m moment (decision 0082): see climb_gift.h.
 #include "climb_gift.h"
 
 #include "bn_bg_palettes.h"
@@ -31,7 +31,7 @@ namespace sb::climb
         constexpr int PRIORITY = 2;
         constexpr int Z_FRONT = 1;          // carrying you: in front of the platforms, behind you
         constexpr int Z_BESIDE = 5;         // flying beside you: behind every platform
-        // Rudolph beside you (decision 0088):
+        // Crumb beside you (decision 0088):
         constexpr int FOLLOW_BESIDE = 18;   // close enough: this far to the side of you
         constexpr int FOLLOW_BELOW = 22;    // this far under your feet (on average: he doesn't bounce) ...
         constexpr int FOLLOW_LOWEST = 66;   // ... but always on the screen
@@ -41,7 +41,7 @@ namespace sb::climb
         // climb_baby's and climb_baby_big's frames, and climb_bits'.
         enum { BABY_FLY = 0, BABY_CARRY = 2, BABY_TIRED = 4, BABY_WAVE = 6 };
         enum { BIG_FLY = 0, BIG_BLINK = 2, BIG_TALK = 3, BIG_JOY = 5, BIG_DIZZY = 7 };
-        enum { BIT_HEART = 0, BIT_HEART_SMALL = 1, BIT_SPARKLE = 2, BIT_SWEAT = 4 };
+        enum { BIT_HEART = 0, BIT_HEART_SMALL = 1, BIT_SPARKLE = 2, BIT_CRUMBS = 4 };
 
         constexpr int REST_PANT = 34, REST_WAVE = 92, REST_GONE = 260;     // after a catch, in frames
 
@@ -53,11 +53,11 @@ namespace sb::climb
         };
 
         constexpr speech LINES[] = {
-            { { "Ow. Hi! I'm Rudolph! That was", "my best landing ever!", "" }, BIG_TALK },
-            { { "I watched you climb! And fall.", "And climb. And fall. And climb!", "You're my favorite." }, BIG_TALK },
-            { { "I'm still learning to fly.", "Up is easy. Left is okay.", "Stopping is next week." }, BIG_TALK },
-            { { "Can I come with you?", "Please please please?", "" }, BIG_JOY },
-            { { "If you fall, I'll catch you!", "Once each climb. After that", "my legs go all noodly." }, BIG_TALK },
+            { { "Ow. Hi! I'm Crumb! My best", "landing ever: nothing broke off!", "" }, BIG_TALK },
+            { { "I watched you climb! And fall.", "And climb. And fall. And climb!", "You're one tough cookie." }, BIG_TALK },
+            { { "I'm fresh out of the oven, so", "I'm new at flying. Up is easy.", "Stopping is next week." }, BIG_TALK },
+            { { "Can I come with you? Please?", "I'm tiny, and I smell amazing!", "" }, BIG_JOY },
+            { { "If you fall, I'll catch you!", "Once each climb. After that", "my arms go all crumbly." }, BIG_TALK },
         };
         constexpr int LINE_COUNT = sizeof(LINES) / sizeof(LINES[0]);
 
@@ -89,15 +89,15 @@ namespace sb::climb
     }
 
     // ============================================================================================== the baby beside you
-    void baby_reindeer::clear()
+    void gingerbread_man::clear()
     {
         _sprite.reset();
         _wrap.reset();
-        _sweat.reset();
+        _crumbs.reset();
         _state = state::NONE;
     }
 
-    void baby_reindeer::join(fixed x, fixed feet_y, int facing)
+    void gingerbread_man::join(fixed x, fixed feet_y, int facing)
     {
         clear();
         _state = state::FOLLOW;
@@ -111,7 +111,7 @@ namespace sb::climb
         draw(BABY_FLY, _y);
     }
 
-    void baby_reindeer::draw(int frame, fixed y)
+    void gingerbread_man::draw(int frame, fixed y)
     {
         if(! _sprite)
         {
@@ -136,7 +136,7 @@ namespace sb::climb
         }
     }
 
-    void baby_reindeer::update(fixed player_x, fixed feet_y, fixed cam_rise)
+    void gingerbread_man::update(fixed player_x, fixed feet_y, fixed cam_rise)
     {
         ++_t;
 
@@ -184,16 +184,16 @@ namespace sb::climb
             {
                 draw(BABY_TIRED + (_t / 10) % 2, _y);
 
-                if(! _sweat)
+                if(! _crumbs)
                 {
-                    _sweat = make(bn::sprite_items::climb_bits, BIT_SWEAT, Z_FRONT);
+                    _crumbs = make(bn::sprite_items::climb_bits, BIT_CRUMBS, Z_FRONT);
                 }
 
-                _sweat->set_position(_x + (_right ? -6 : 6), _y - 8 - (_t / 5) % 4);
+                _crumbs->set_position(_x + (_right ? -6 : 6), _y + 2 + (_t / 5) % 4);     // crumbs fall off him
             }
             else if(_t < REST_WAVE)
             {
-                _sweat.reset();
+                _crumbs.reset();
                 draw(BABY_WAVE + (_t / 8) % 2, _y);
             }
             else
@@ -219,11 +219,11 @@ namespace sb::climb
         }
     }
 
-    void baby_reindeer::start_catch()
+    void gingerbread_man::start_catch()
     {
         _state = state::CATCH;
         _t = 0;
-        _sweat.reset();
+        _crumbs.reset();
 
         if(_sprite)
         {
@@ -231,7 +231,7 @@ namespace sb::climb
         }
     }
 
-    void baby_reindeer::carry(fixed x, fixed y, bool right, bool loaded)
+    void gingerbread_man::carry(fixed x, fixed y, bool right, bool loaded)
     {
         ++_t;
         _x = x;
@@ -240,7 +240,7 @@ namespace sb::climb
         draw((loaded ? BABY_CARRY : BABY_FLY) + (_t / 4) % 2, y);
     }
 
-    void baby_reindeer::rest(fixed x, fixed y)
+    void gingerbread_man::rest(fixed x, fixed y)
     {
         _state = state::REST;
         _t = 0;
@@ -248,7 +248,7 @@ namespace sb::climb
         _y = y;
     }
 
-    void baby_reindeer::set_visible(bool visible)
+    void gingerbread_man::set_visible(bool visible)
     {
         if(_sprite)
         {
@@ -256,9 +256,9 @@ namespace sb::climb
             _wrap->set_visible(false);
         }
 
-        if(_sweat)
+        if(_crumbs)
         {
-            _sweat->set_visible(visible);
+            _crumbs->set_visible(visible);
         }
     }
 
@@ -721,7 +721,7 @@ namespace sb::climb
                     sb::panel_clear();
                     next(step::JOY);
                     sb::play_jingle(bn::music_items::jingle_record);
-                    _joined1.set(0, -66, "Rudolph", sb::text_color::YELLOW, sb::align::CENTER);
+                    _joined1.set(0, -66, "Crumb", sb::text_color::YELLOW, sb::align::CENTER);
                     _joined2.set(0, -51, "joined you!", sb::text_color::YELLOW, sb::align::CENTER);
                 }
             }

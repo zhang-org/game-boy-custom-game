@@ -22,8 +22,8 @@
   world_trophy.bmp    the King of the Pond trophy over the igloo's door (32x16, 1 frame)
   world_ornaments.bmp Christmas tree ornaments and stars (16x16, 24 frames)
                         frame = game_id * 3 + (tier - 1), tier 1 bronze, 2 silver, 3 gold (game ids: sb_games.h)
-                          0 Jingle Flap (reindeer head), 1 Ping Pong (paddle), 2 Sled Dash (sled),
-                          3 Star Climb at the Toy Workshop (stacked presents), 4 Ice Fishing (fish), 5 Show Jumping (horseshoe),
+                          0 Jingle Flap (reindeer head), 1 Ping Pong (paddle), 2 Snow Dash (sled),
+                          3 Gingerbread Jump at the Toy Workshop (stacked presents), 4 Ice Fishing (fish), 5 Winter Derby (horseshoe),
                           6 Snowball Fight (pile of snowballs)
                         21 tree-top star, 22 golden star, 23 sparkle (flash it on gold ornaments / the golden star)
   world_door_glint.bmp  the glint on every game's doormat (8x8, 6 frames: tiny, small, biggest, then the same in
@@ -424,7 +424,7 @@ def carrot():
 
 
 def skis():
-    """world_fx 64 (decision 0065): the pair of red skis Cherry gives you after the Sled Dash Gold (they rise over your
+    """world_fx 64 (decision 0065): the pair of red skis Cherry gives you after the Snow Dash Gold (they rise over your
     head on the map), side by side and slanted, each with a white stripe and a turned-up tip."""
     c = Canvas(16, 16)
     c.ascii(0, 0, [
@@ -986,7 +986,7 @@ ICONS = [
         "...#....",
         "...#....",
     ],
-    [  # 2 Sled Dash: a sled with an upturned runner
+    [  # 2 Snow Dash: a sled with an upturned runner
         "........",
         "......#.",
         ".rrrrr.#",
@@ -996,7 +996,7 @@ ICONS = [
         "........",
         "........",
     ],
-    [  # 3 Star Climb (the Toy Workshop; was Gift Tower): two stacked presents with ribbons
+    [  # 3 Gingerbread Jump (the Toy Workshop; was Gift Tower): two stacked presents with ribbons
         "..#ww#..",
         "..#rr#..",
         "..#rr#..",
@@ -1016,7 +1016,7 @@ ICONS = [
         "........",
         "........",
     ],
-    [  # 5 Show Jumping: a lucky horseshoe
+    [  # 5 Winter Derby: a lucky horseshoe
         ".##..##.",
         "##....##",
         "#w....w#",

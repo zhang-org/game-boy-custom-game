@@ -1,9 +1,9 @@
-// Star Climb's baby reindeer, Rudolph (decisions 0082 and 0088), used by climb.cpp:
+// Gingerbread Jump's gingerbread man, Crumb (decisions 0082 and 0088), used by climb.cpp:
 //
 //   * gift_scene: the 1000 m moment. The first time anyone gets there (saved, shared by everyone) the climb stops:
-//     you float safely, the sky fills with shooting stars, "1000 m!" stamps down, and a baby reindeer tumbles down
+//     you float safely, the sky fills with shooting stars, "1000 m!" stamps down, and a little gingerbread man tumbles down
 //     from the stars, talks to you and joins you. It's all in screen coordinates; climb.cpp moves the world under it.
-//   * baby_reindeer: from then on he flies along just below you in every climb. The first time you fall off the bottom it
+//   * gingerbread_man: from then on he flies along just below you in every climb. The first time you fall off the bottom it
 //     catches you (climb.cpp picks the safe platform and moves you); then it's worn out, waves and flies home.
 //
 // Art: tools/art/make_climb_gift.py. Music: climb_gift_song.
@@ -23,7 +23,7 @@ namespace sb::climb
     constexpr int FIELD_HALF = 72;      // the playfield is x -72..71 and wraps round
 
     // ---- the baby beside you
-    class baby_reindeer
+    class gingerbread_man
     {
     public:
         static constexpr int RIDE = 6;  // your feet, above its middle, while it carries you
@@ -52,7 +52,7 @@ namespace sb::climb
     private:
         enum class state { NONE, FOLLOW, CATCH, REST };
 
-        bn::optional<bn::sprite_ptr> _sprite, _wrap, _sweat;
+        bn::optional<bn::sprite_ptr> _sprite, _wrap, _crumbs;
         state _state = state::NONE;
         bn::fixed _x, _y, _dy;
         bool _right = true;
@@ -90,7 +90,7 @@ namespace sb::climb
         bool old_level_shown() const;
         bool new_level() const { return _step == step::DOWN; }
         int new_level_from() const;
-        // The baby's place at the end, for baby_reindeer::join().
+        // The baby's place at the end, for gingerbread_man::join().
         bool finished() const { return _done; }
 
     private:

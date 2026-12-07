@@ -9,20 +9,20 @@ namespace sb
     enum game_id
     {
         GAME_FLAPPY = 0,  // Jingle Flap: fly the sleigh between the chimneys, drop presents (endless, score)
-        GAME_PINGPONG,    // Ping Pong Pals: first to 5 (win by 2) vs. the CPU, Easy/Medium/Hard + training
-        GAME_SLED,        // Sled Dash: ride to the finish line with 3 hearts, Easy/Medium/Hard (+ Endless, score)
-        GAME_CLIMB,       // Star Climb (the Star Tower): endless jumper, bounce up from shelf to shelf (height)
+        GAME_PINGPONG,    // Ping Pong: first to 5 (win by 2) vs. the CPU, Easy/Medium/Hard + training
+        GAME_SLED,        // Snow Dash: ride to the finish line with 3 hearts, Easy/Medium/Hard (+ Endless, score)
+        GAME_CLIMB,       // Gingerbread Jump (the Gingerbread Tower): endless jumper, bounce up from shelf to shelf (height)
         GAME_FISHING,     // Ice Fishing: 3 casts, the power meter sets the depth, hook fish on the way up (score)
-        GAME_HORSE,       // Show Jumping: jump a course, fewest faults (+ Endless cross-country)
+        GAME_HORSE,       // Winter Derby: jump a course, fewest faults (+ Endless cross-country)
         GAME_SNOWBALL,    // Snowball Fight: Battle Royale arena (+ Team 3v3, Endless)
         GAME_COUNT
     };
 
     struct game_info
     {
-        const char* title;   // name of the game, e.g. "Sled Dash"
+        const char* title;   // name of the game, e.g. "Snow Dash"
         const char* short_title;    // the name where room is short, e.g. "Snowball": the top left of the how-to pages
-        const char* place;   // place on the map, e.g. "Big Hill"
+        const char* place;   // place on the map, e.g. "Cascade Mountain"
         void (*run)();       // plays the game (intro, play, game over, retry) and returns to the map
         // The game's best record as text for the map, intro and high score list (see best_record_text()
         // in sb_save.h), or nullptr for the plain best score. Lets a game with its own kind of record

@@ -1,4 +1,4 @@
-"""Generates the Star Climb art (the Toy Workshop's endless jumper) in gba/graphics/climb/.
+"""Generates Gingerbread Jump's art (it was Gingerbread Jump until decision 0093) in gba/graphics/climb/.
 
     python3 tools/art/make_climb.py [PREVIEW_DIR]   (PREVIEW_DIR: also write scaled PNG previews there)
 
@@ -7,15 +7,15 @@ are global):
 
   climb_platforms  32x16 sprites, the things you bounce on. The top surface is row SURFACE_ROW (4) of every frame,
                    24 px wide (columns 4-27; stage 4 zoomed the game out, decision 0027):
-                   0 toy shelf, 1 snowy shelf (above the workshop), 2 cookie (gingerbread) with its bold crack,
+                   0 candy-cane bar (the gingerbread house), 1 the same (free), 2 cookie (gingerbread) with its bold crack,
                    3 cookie cracking, 4 cookie broken in two (falling), 5 cookie bursting (crumbs spray out),
-                   6 cookie crumbs (v0.6.1, decision 0062: 5-6 were the cloud puff, gone), 7-8 toy train
-                   (wheels turn), 9-10 flying sled (sparkle), 11 the workshop floor (5 of them side by side),
+                   6 cookie crumbs (v0.6.1, decision 0062: 5-6 were the cloud puff, gone), 7-8 candy train
+                   (wheels turn), 9-10 flying sled (sparkle), 11 the gingerbread floor (5 of them side by side),
                    12 icy shelf (the aurora), 13 moon rock, 14-15 star (the North Star zone: it floats up and
                    down; twinkles), 16-17 toy rocket (the moon's mover; the flame flickers),
                    round 9 (decision 0062), each place its own platforms: 18 snowy roof (the rooftops),
                    19 rainbow between two cloudlets (the clouds), 20-21 paper plane
-                   (the clouds' mover; its trail flickers). Frame 1 (the plain snowy shelf) is no longer used.
+                   (the clouds' mover; its trail flickers).
                    Decision 0081, other sizes for the places above the clouds (small: 16 px, columns 8-23; wide: 48 px,
                    a left and a right frame side by side, columns 8-55 of the 64): 22 ice shard,
                    23-24 long ice sheet, 25 little moon rock, 26-27 big moon rock, 28-29 small star (twinkles),
@@ -35,7 +35,7 @@ are global):
   climb_frame      256x256 background: the side panels (screen columns 0-39 and 200-239) around the 160 px middle (a 144 px playfield inside candy-cane stripes)
                    (round 7's see-through windows for the family are gone again: decision 0046)
   climb_bg_shop    256x256 backdrops, each tiling top to bottom, scrolled slowly behind the playfield:
-  climb_bg_roofs     the workshop's toy shelves, the town's rooftops at night, the clouds
+  climb_bg_roofs     inside the gingerbread house, the town's rooftops at night, the clouds
   climb_bg_clouds
   climb_bg_aurora    round 7's new zones above the clouds: the northern lights, the moon, the North Star
   climb_bg_moon
@@ -139,7 +139,7 @@ def save_sprite(canvas, name, palette, previews):
 
 # ---------------------------------------------------------------------------------------------- platforms
 # Stage 4 zoomed the game out (decision 0027): every platform's surface is 24 px wide (columns 4-27 of the 32x16
-# frame; the game's PLATFORM_HALF is 12), and the jack-in-the-box is smaller. The workshop floor stays 32 px.
+# frame; the game's PLATFORM_HALF is 12), and the jack-in-the-box is smaller. The floor stays 32 px.
 LEFT, RIGHT = 4, 27                    # the surface's first and last column
 
 # The other sizes (decision 0081): the canvas's width and the surface's first and last column. A wide one is drawn
@@ -161,31 +161,25 @@ def halves(c):
     return out
 
 
-def shelf(snowy):
-    """A toy shelf: a light wooden plank (the surface is row 4) on two dark brackets."""
+def shelf():
+    """The gingerbread house's safe platform (decision 0093): a candy-cane bar with thick icing on top (the surface is
+    row 4), on two green gumdrops. Red and white, so it never looks like the brown cookies that break."""
     c = Canvas(32, 16)
-    c.rect(LEFT, 4, 24, 4, WOOD_L)
-    c.hline(LEFT, RIGHT, 6, WOOD)
-    c.hline(LEFT, RIGHT, 7, WOOD)
-    for x in (8, 15, 22):              # wood grain
-        c.set(x, 5, WOOD)
-    # Brackets under the plank.
-    for bx in (7, 23):
-        c.rect(bx, 8, 2, 3, WOOD_D)
-        c.set(bx + 1, 11, WOOD_D)
-    if snowy:
-        c.hline(LEFT, RIGHT, 3, WHITE)
-        c.hline(LEFT + 1, RIGHT - 1, 2, WHITE)
-        for x in (7, 12, 17, 24):
-            c.set(x, 1, WHITE)
-        for x in (6, 13, 19, 25):      # icicles under the plank
+    for y in range(4, 9):
+        for x in range(LEFT, RIGHT + 1):
+            c.set(x, y, RED if (x + y) % 6 < 3 else WHITE)
+    c.hline(LEFT, RIGHT, 4, WHITE)
+    for x in range(LEFT, RIGHT + 1):
+        if x % 6 in (1, 2, 3):             # the icing drips
+            c.set(x, 5, WHITE)
+        if c.get(x, 8) == RED:
+            c.set(x, 8, RED_D)
+        elif c.get(x, 8) == WHITE:
             c.set(x, 8, SNOW_S)
-            c.set(x, 9, SNOW_S)
-    else:
-        # Little toys on the shelf's front edge would stick up into the feet: a red trim instead.
-        c.hline(LEFT, RIGHT, 7, RED)
-        for x in range(6, RIGHT, 5):
-            c.set(x, 7, GOLD)
+    for gx in (7, 21):
+        c.rect(gx, 9, 4, 2, GREEN)
+        c.hline(gx, gx + 3, 11, GREEN_D)
+        c.set(gx + 1, 9, WHITE)
     outline(c)
     return c
 
@@ -310,12 +304,15 @@ def gingerbread(stage):
 
 
 def toy_train(phase):
-    """A toy train: engine (front, right) and one carriage. The roofs are the surface (row 4)."""
+    """A candy train: engine (front, right) and one carriage, icing on the roofs (the surface, row 4) and peppermint
+    wheels (decision 0093)."""
     c = Canvas(32, 16)
     # Carriage (left): green with gold windows.
     c.rect(4, 5, 9, 6, GREEN)
     c.hline(4, 12, 10, GREEN_D)
-    c.rect(4, 4, 9, 1, RED)
+    c.rect(4, 4, 9, 1, WHITE)
+    for x in (5, 8, 11):
+        c.set(x, 5, WHITE)
     for wx in (5, 9):
         c.rect(wx, 6, 2, 2, GOLD)
     # Engine (right): red cab with a gold window, a red boiler with a black front.
@@ -325,13 +322,15 @@ def toy_train(phase):
     c.hline(19, 26, 6, RED_D)
     c.rect(26, 7, 2, 4, IRON)
     c.rect(22, 3, 2, 3, IRON)          # chimney
-    c.rect(14, 4, 5, 1, IRON)          # cab roof
+    c.rect(14, 4, 5, 1, WHITE)         # cab roof
+    c.set(15, 5, WHITE)
+    c.set(18, 5, WHITE)
     c.set(13, 8, IRON)                 # coupling
     # Wheels.
     for wx in (5, 9, 15, 22):
-        c.rect(wx, 11, 3, 3, IRON)
-        spoke = (wx + phase) % 2
-        c.set(wx + 1, 12, GOLD if spoke else STEEL)
+        c.rect(wx, 11, 3, 3, WHITE)
+        for dx, dy in ((0, 0), (2, 2), (1, 1)) if (wx + phase) % 2 else ((2, 0), (0, 2), (1, 1)):
+            c.set(wx + dx, 11 + dy, RED)
     outline(c)
     # Puff of steam over the chimney (not outlined).
     if phase == 0:
@@ -365,17 +364,21 @@ def flying_sled(phase):
 
 
 def floor_board():
-    """The workshop floor: dark boards with a red rug edge, 32 px wide, repeats side by side."""
+    """The gingerbread house's floor: a thick cookie slab under icing that drips, with gumdrops; 32 px wide, repeats."""
     c = Canvas(32, 16)
     c.rect(0, 4, 32, 12, WOOD)
-    c.hline(0, 31, 4, WOOD_L)
-    c.hline(0, 31, 5, RED)
-    c.hline(0, 31, 6, GOLD)
-    c.hline(0, 31, 7, RED)
-    for y in (10, 14):
-        c.hline(0, 31, y, WOOD_D)
-    for x, y in ((7, 8), (23, 8), (15, 11), (31, 11), (4, 12), (20, 12)):
-        c.vline(x, y, y + 1, WOOD_D)
+    c.hline(0, 31, 15, WOOD_D)
+    c.rect(0, 4, 32, 2, WHITE)
+    for x in range(32):
+        drip = (1, 2, 3, 2, 1, 0, 0, 0)[x % 8]
+        for y in range(6, 6 + drip):
+            c.set(x, y, WHITE)
+        if drip:
+            c.set(x, 6 + drip, WOOD_D)
+    for x, col, dark in ((4, RED, RED_D), (12, GREEN, GREEN_D), (20, GOLD, WOOD_L), (28, RED, RED_D)):
+        c.rect(x + 1, 11, 3, 2, col)
+        c.hline(x, x + 3, 13, dark)
+        c.set(x + 1, 11, WHITE)
     c.hline(0, 31, 3, OUTLINE)
     return c
 
@@ -758,7 +761,7 @@ def moon_cheese(stage):
 
 
 def make_platforms(previews):
-    frames = [shelf(False), shelf(True), gingerbread(0), gingerbread(1), gingerbread(2), gingerbread(3),
+    frames = [shelf(), shelf(), gingerbread(0), gingerbread(1), gingerbread(2), gingerbread(3),
               gingerbread(4), toy_train(0), toy_train(1), flying_sled(0), flying_sled(1), floor_board(),
               ice_shelf(), moon_rock(), star_platform(False), star_platform(True), toy_rocket(0), toy_rocket(1),
               roof_ledge(), rainbow(), paper_plane(0), paper_plane(1),
@@ -921,85 +924,110 @@ def dither_band(c, y0, y1, top, bottom):
 
 # Backdrops are kept dim and low in contrast, so the bright, outlined platforms in front read clearly.
 def bg_shop(previews):
-    """The toy workshop's back wall: dark wooden planks, two rows of big shelves full of toys, lanterns."""
-    plank = rgb("#4a2c22")
-    plank_l = rgb("#58362a")
-    seam = rgb("#341c18")
-    shelf = rgb("#553222")
-    shelf_d = rgb("#40241c")
-    t_red = rgb("#683030")
-    t_green = rgb("#30503a")
-    t_blue = rgb("#303c64")
-    t_gold = rgb("#786034")
-    t_cream = rgb("#7c6a58")
-    glow = rgb("#a88050")
+    """Inside the gingerbread house (decision 0093): a dark cookie wall with crumb holes, two icing ledges with sweets on
+    them, round sugar windows and hanging peppermints."""
+    wall = rgb("#4e2e20")
+    wall_l = rgb("#5a3826")
+    hole = rgb("#3c2018")
+    edge = rgb("#321a14")
+    ice = rgb("#8c8088")
+    ice_d = rgb("#665a60")
+    red = rgb("#742c34")
+    green = rgb("#30583a")
+    gold = rgb("#806434")
+    pink = rgb("#7c4858")
+    cookie = rgb("#74482c")
     win = rgb("#283058")
     win_l = rgb("#8898c0")
     c = Canvas(256, 256)
-    fill(c, plank)
-    for x in range(0, 256, 16):
-        c.vline(x, 0, 255, seam)
-        c.vline(x + 8, 0, 255, plank_l)
-    # Two big shelves per 256 rows (every 128), each with toys standing on it.
-    rnd = random.Random(21)
-    for base in (60, 188):
-        c.rect(0, base, 256, 3, shelf)
-        c.hline(0, 255, base + 3, shelf_d)
-        for bx in range(12, 256, 48):
-            c.rect(bx, base + 7, 3, 8, shelf_d)
+    fill(c, wall)
+    # The wall: baked slabs, 64 x 64, piped together with thin icing, and crumb holes (the same on every slab).
+    for y in range(256):
+        for x in range(256):
+            if (x % 64, y % 64) in ((9, 12), (10, 12), (27, 22), (45, 9), (46, 10), (52, 37), (15, 41), (16, 41), (36, 50),
+                                    (24, 34), (57, 20)):
+                c.set(x, y, hole)
+            elif (x % 64, y % 64) in ((18, 8), (40, 30), (8, 28), (54, 52), (30, 43), (48, 24)):
+                c.set(x, y, wall_l)
+    for x in range(0, 256, 64):
+        for y in range(256):
+            c.set((x + 31 + (y // 4 % 2)) % 256, y, ice_d)
+            c.set((x + 33 - (y // 4 % 2) * 2) % 256, y, edge)
+
+    def lolly(x, base, col):
+        c.vline(x + 5, base - 10, base - 1, ice)
+        disc(c, x + 5.5, base - 15, 6, col)
+        for i in range(14):
+            a, r = i * 0.8, 0.5 + i * 0.36
+            c.set(int(x + 5.5 + math.cos(a) * r), int(base - 15 + math.sin(a) * r), ice)
+        return 12
+
+    def cane(x, base):
+        path = [(x + 8, base - 1 - i) for i in range(14)] + [(x + 7, base - 16), (x + 5, base - 17), (x + 3, base - 16),
+                                                              (x + 2, base - 14)]
+        for i, (px, py) in enumerate(path):
+            c.rect(px, py, 2, 2, red if i // 3 % 2 else ice)
+        return 11
+
+    def gumdrops(x, base):
+        for i, col in enumerate((red, green, gold)):
+            disc(c, x + 4 + i * 8, base - 4, 4, col)
+            c.rect(x + i * 8, base - 4, 8, 4, col)
+            c.set(x + 2 + i * 8, base - 6, ice)
+        return 24
+
+    def house(x, base):
+        c.rect(x + 3, base - 11, 18, 11, cookie)
+        for i in range(11):
+            c.hline(x + 11 - i, x + 12 + i, base - 21 + i, cookie)
+            c.set(x + 11 - i, base - 21 + i, ice)
+            c.set(x + 12 + i, base - 21 + i, ice)
+        c.rect(x + 10, base - 7, 4, 7, edge)
+        c.rect(x + 5, base - 8, 3, 3, gold)
+        c.rect(x + 16, base - 8, 3, 3, gold)
+        return 24
+
+    def jar(x, base):
+        c.rect(x, base - 14, 14, 14, win)
+        c.rect(x + 1, base - 17, 12, 3, red)
+        for i, (dx, dy) in enumerate(((1, 4), (5, 4), (9, 4), (3, 8), (7, 8))):
+            c.rect(x + dx, base - dy, 4, 3, (gold, pink, green)[i % 3])
+        c.vline(x + 1, base - 12, base - 3, win_l)
+        return 14
+
+    rows = {60: (gumdrops, cane, house, lambda x, b: lolly(x, b, pink), jar, cane, gumdrops, house,
+                 lambda x, b: lolly(x, b, green), jar),
+            188: (jar, house, lambda x, b: lolly(x, b, gold), gumdrops, cane, lambda x, b: lolly(x, b, pink), house, jar,
+                  cane, gumdrops)}
+    for base, things in rows.items():
+        c.rect(0, base, 256, 4, cookie)
+        c.hline(0, 255, base + 4, edge)
+        for x in range(256):                # icing along the ledge, dripping
+            drip = (2, 3, 5, 6, 5, 3, 2, 1, 1, 2, 3, 3, 2, 1, 1, 1)[x % 16]
+            for y in range(base, base + drip):
+                c.set(x, y, ice)
+            c.set(x, base + drip, ice_d)
         x = 4
-        while x < 240:
-            kind = rnd.randrange(5)
-            if kind == 0:      # blocks
-                for i in range(3):
-                    col = (t_red, t_blue, t_green)[(i + x) % 3]
-                    c.rect(x + i * 8, base - 8, 8, 8, col)
-                    c.rect(x + i * 8 + 2, base - 6, 4, 4, t_cream)
-                c.rect(x + 4, base - 16, 8, 8, t_gold)
-                x += 30
-            elif kind == 1:    # teddy bear
-                disc(c, x + 8, base - 5, 5, t_gold)
-                disc(c, x + 8, base - 13, 4, t_gold)
-                disc(c, x + 4, base - 17, 1.6, t_gold)
-                disc(c, x + 12, base - 17, 1.6, t_gold)
-                c.set(x + 7, base - 14, seam)
-                c.set(x + 9, base - 14, seam)
-                x += 22
-            elif kind == 2:    # drum
-                c.rect(x, base - 10, 14, 10, t_red)
-                for i in range(0, 14, 4):
-                    c.set(x + i, base - 7, t_cream)
-                    c.set(x + i + 1, base - 5, t_cream)
-                c.hline(x, x + 13, base - 11, t_cream)
-                c.hline(x, x + 13, base - 1, t_gold)
-                x += 20
-            elif kind == 3:    # rocking horse
-                c.rect(x + 3, base - 12, 12, 5, t_cream)
-                c.rect(x + 13, base - 18, 4, 7, t_cream)
-                c.rect(x + 15, base - 19, 4, 3, t_cream)
-                c.vline(x + 4, base - 7, base - 3, t_cream)
-                c.vline(x + 13, base - 7, base - 3, t_cream)
-                for i in range(18):
-                    c.set(x + i, base - 2 + (1 if i < 3 or i > 14 else 0) - 1, t_red)
-                x += 24
-            else:              # ball
-                disc(c, x + 6, base - 6, 6, t_blue)
-                c.hline(x, x + 12, base - 6, t_gold)
-                x += 16
-            x += rnd.randrange(4, 12)
-    # A round window with snow outside, and a hanging lantern, between the shelves.
-    for wx, wy in ((52, 112), (180, 240)):
-        disc(c, wx, wy % 256, 16, shelf_d)
-        disc(c, wx, wy % 256, 13, win)
+        for thing in things:
+            x += thing(x, base) + 7
+    # Round sugar windows with snow outside and an icing rim, and peppermints on strings, between the ledges.
+    rnd = random.Random(21)
+    for wx, wy in ((64, 112), (192, 236)):
+        disc(c, wx, wy, 16, ice_d)
+        disc(c, wx, wy, 15, ice)
+        disc(c, wx, wy, 13, win)
         for i in range(10):
-            c.set(wx - 9 + rnd.randrange(18), wy % 256 - 9 + rnd.randrange(18), win_l)
-        c.hline(wx - 13, wx + 13, wy % 256, shelf_d)
-        c.vline(wx, wy % 256 - 13, wy % 256 + 13, shelf_d)
-    for lx, ly in ((150, 96), (24, 224)):
-        c.vline(lx, ly - 24, ly - 6, seam)
-        c.rect(lx - 3, ly - 6, 7, 9, glow)
-        c.hline(lx - 4, lx + 4, ly - 7, seam)
-        c.hline(lx - 4, lx + 4, ly + 3, seam)
+            c.set(wx - 9 + rnd.randrange(18), wy - 9 + rnd.randrange(18), win_l)
+        c.hline(wx - 13, wx + 12, wy, ice_d)
+        c.vline(wx, wy - 13, wy + 12, ice_d)
+    for lx, ly in ((144, 98), (24, 226)):
+        c.vline(lx, ly - 28, ly - 7, edge)
+        disc(c, lx + 0.5, ly, 7, ice)
+        for y in range(ly - 7, ly + 8):
+            for x in range(lx - 7, lx + 8):
+                d = math.hypot(x + 0.5 - lx - 0.5, y + 0.5 - ly)
+                if 1.5 < d < 7 and int((math.atan2(y + 0.5 - ly, x - lx) / math.pi * 4 + d * 0.22) % 8) % 2:
+                    c.set(x, y, red)
     save_bg(c, "climb_bg_shop", previews)
 
 
@@ -1315,7 +1343,7 @@ def main():
         for name, cv in previews:
             if not hasattr(cv, "frame_h"):
                 save_png(os.path.join(sys.argv[1], name + ".png"), cv, scale=2)
-    print(f"Wrote Star Climb art to {os.path.normpath(OUT)}")
+    print(f"Wrote Gingerbread Jump art to {os.path.normpath(OUT)}")
 
 
 if __name__ == "__main__":

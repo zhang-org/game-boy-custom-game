@@ -1,4 +1,4 @@
-// Sled Dash's forest banks (decision 0069): both sides of the hill, put together while you ride from the pieces in
+// Snow Dash's forest banks (decision 0069): both sides of the hill, put together while you ride from the pieces in
 // sled_hill.bmp (tools/art/make_sled.py, bank_pieces()). The trees are part of the background, not sprites: a piece is
 // copied into the hill's map just below the bottom of the screen (hill_map), so a path through the trees is a real gap.
 //

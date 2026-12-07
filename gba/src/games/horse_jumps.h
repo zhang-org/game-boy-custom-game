@@ -1,4 +1,4 @@
-// Show Jumping's obstacles (decisions 0025 and 0032), shared by both modes: the arena (horse_arena.cpp) and Endless
+// Winter Derby's obstacles (decisions 0025 and 0032), shared by both modes: the arena (horse_arena.cpp) and Endless
 // cross-country (horse_xc.cpp) lay out the same set, so what you learn on Easy is what comes up in Cross-country.
 //
 //   small fence (red, blue)    tap A. Too low knocks the pole; too high is fine.

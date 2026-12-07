@@ -1,6 +1,6 @@
 """Prints harness commands that walk from the start square to a place's doorstep on the town map.
 
-    python3 tools/harness/route.py 4           # doorstep '4' (Star Climb); 1..7 as in sb_games.h
+    python3 tools/harness/route.py 4           # doorstep '4' (Gingerbread Jump); 1..7 as in sb_games.h
     python3 tools/harness/route.py 12,16       # to the cell x=12, y=16
     python3 tools/harness/route.py 4 15,17     # from the cell x=15, y=17 instead of the start cell 'P'
 Assumes a fresh walk from the start cell 'P' (the first map visit) unless a start cell is given. One cell =

@@ -1,4 +1,4 @@
-// Show Jumping's obstacles (see horse_jumps.h and decision 0032).
+// Winter Derby's obstacles (see horse_jumps.h and decision 0032).
 #include "horse_jumps.h"
 
 #include "bn_math.h"

@@ -103,7 +103,7 @@ namespace sb
             { chr::BO, { "Boing, boing! There's ping pong", "in the Rec Hall. Beat the CPU!" } },
             { chr::AIDEN, { "Help me dress up my snowman!", "Pick a hat, a scarf and a nose." } },
             { chr::ELLA, { "She loves being brushed! And", "the reindeer fly: Jingle Flap!" } },
-            { chr::ALYSSA, { "Show Jumping: the pony runs.", "Tap A, hold A for big fences!" } },
+            { chr::ALYSSA, { "Winter Derby: the pony runs.", "Tap A, hold A for big fences!" } },
         };
 
         // Cherry's SELECT tip and Cheng's START tip are always said: when you play as one of them, a neighbour says it
@@ -309,7 +309,7 @@ namespace sb
         // What Aiden says about him once his snowman is dressed (they rotate with his sledding line).
         constexpr const char* aiden_snowman_lines[3][2] = {
             { "My cat Easton watched us! He", "says it needs whiskers." },
-            { "Looking sharp! Now let's go", "sledding on the Big Hill!" },
+            { "Looking sharp! Now let's go", "sledding on Cascade Mountain!" },
             { "Easton's up there eating his", "grass. He thinks he's a cow!" },
         };
         static_assert(world_present_count == progress::PRESENT_COUNT, "make_world.py and sb_progress.h disagree");
@@ -1154,17 +1154,17 @@ namespace sb
             // details page (A on a game). Use a new save: records only go up.
             constexpr int top_level = SBT_CORE_LONG_RECORDS;
             submit_score(GAME_FLAPPY, 99999, 9);                                  // Alyssa
-            submit_score(GAME_CLIMB, 99999, 9);                                   // Star Climb "99999 m  Alyssa"
+            submit_score(GAME_CLIMB, 99999, 9);                                   // Gingerbread Jump "99999 m  Alyssa"
 
             for(int level = 0; level <= top_level; ++level)
             {
                 submit_extra(record_slot::PINGPONG_FIRST + level, win_tally_max, 9);   // "255 wins"
-                submit_extra(record_slot::HORSE_FIRST + level, 2880000, 9);           // Show Jumping "12 knocked"
+                submit_extra(record_slot::HORSE_FIRST + level, 2880000, 9);           // Winter Derby "12 knocked"
                 submit_extra(record_slot::SNOWBALL_FIRST + level, 99999, 4);          // Snowball Fight, Cherry
             }
 
             submit_extra(record_slot::FISHING_BEST, 99999, 4);                         // Ice Fishing, Cherry
-            // The other modes (shown on the second page once the games return them through mode_record). Sled Dash's
+            // The other modes (shown on the second page once the games return them through mode_record). Snow Dash's
             // Endless is its only record (decision 0030), so it shows on the first page.
             submit_extra(record_slot::SLED_ENDLESS, 99999, 9);
             submit_extra(record_slot::SNOWBALL_ENDLESS, 99999, 4);
@@ -1705,7 +1705,7 @@ namespace sb
     {
     // The map itself (everything but the scene it opens next). Its own function, never inlined, so its big stack frame
     // (all the map's locals) is gone before run_exit_action() starts a game: a game used to run on top of it, and with
-    // living town 2's extra locals Sled Dash's deep stack ran out (decision 0048).
+    // living town 2's extra locals Snow Dash's deep stack ran out (decision 0048).
     [[gnu::noinline]] void world_map_run(action& next, int& next_arg)
     {
 
@@ -5821,7 +5821,7 @@ namespace sb
                 scripted = false;
             };
 
-            // "Wow, you earned the Silver ornament for Sled Dash!": the ornament rises over your head with a
+            // "Wow, you earned the Silver ornament for Snow Dash!": the ornament rises over your head with a
             // jingle, then flies to its hook on the tree. Repeats for every game with a new ornament (only the
             // best new tier: earned keeps the best one), each time with what just opened and the next goal.
             auto hand_over = [&]() {
@@ -6070,7 +6070,7 @@ namespace sb
                 if(total == 0)
                 {
                     say(g, "No ornaments yet? Easy fix:", "every game starts on Easy!");
-                    say(other, "Try Jingle Flap at the Roost,", "or Sled Dash on the Big Hill!");
+                    say(other, "Try Jingle Flap at the Roost,", "or Snow Dash on the mountain!");
                 }
                 else if(progress::all_gold())
                 {
@@ -6114,7 +6114,7 @@ namespace sb
                     line1.append(game(pick).title);
                     line1.append(" next?");
                     say(told ? other : g, line1, progress::next_goal_text(pick));
-                    bn::string<48> where("It's at the ");
+                    bn::string<48> where(pick == GAME_SLED ? "It's on " : "It's at the ");      // ("on Cascade Mountain")
                     where.append(game(pick).place);
                     where.append("!");
                     say(told ? g : other, where, "We know you can do it!");
@@ -6171,11 +6171,11 @@ namespace sb
                 // The most played game (sb::count_play: one per visit through its door).
                 constexpr const char* favourite_lines[GAME_COUNT] = {
                     "The reindeer love you!",           // Jingle Flap
-                    "Ping, pong, ping, pong...",        // Ping Pong Pals
-                    "Wheee! Down the hill again!",      // Sled Dash
-                    "Right up to the stars!",           // Star Climb
+                    "Ping, pong, ping, pong...",        // Ping Pong
+                    "Wheee! Down the mountain!",      // Snow Dash
+                    "Sweet! Right up to the stars!",           // Gingerbread Jump
                     "The fish know you by name!",       // Ice Fishing
-                    "The pony says thank you!",         // Show Jumping
+                    "The pony says thank you!",         // Winter Derby
                     "Snowball champion of town!",       // Snowball Fight
                 };
 
@@ -7232,9 +7232,9 @@ namespace sb
                 scripted = false;
             };
 
-            // The skis (decision 0065): once Sled Dash's Gold has been handed over (right after the handover; a save
+            // The skis (decision 0065): once Snow Dash's Gold has been handed over (right after the handover; a save
             // that already had it gets the visit the next time it's on the map), Cherry walks up to you, once: sledding
-            // is too easy for you, she'll teach you to ski, and she gives you a pair of skis, which open Sled Dash's
+            // is too easy for you, she'll teach you to ski, and she gives you a pair of skis, which open Snow Dash's
             // Endless. Playing as Cherry nobody walks up: she gets her own skis out. Then she goes back to her knitting.
             auto skis_news_on_arrival = [&]() {
                 if(! progress::intro_seen() || progress::awarded_tier(GAME_SLED) < progress::TIER_GOLD ||
@@ -7278,7 +7278,7 @@ namespace sb
                 }
                 else
                 {
-                    message(label, "Gold at Sled Dash? Wow!", "Sledding's too easy for you.");
+                    message(label, "Gold at Snow Dash? Wow!", "Sledding's too easy for you.");
                     message(label, "Time you learned to ski! I'll", "teach you. These are for you!");
                 }
 
@@ -7302,7 +7302,7 @@ namespace sb
                 sfx(bn::sound_items::sfx_record);
                 SB_SHOT("skis_given");
                 twinkle_at(prize.x(), prize.y(), 48);
-                message(me ? "Your skis are out!" : "You got a pair of skis!", "Sled Dash Endless is open:",
+                message(me ? "Your skis are out!" : "You got a pair of skis!", "Snow Dash Endless is open:",
                         "ski as far as you can!");
                 prize.set_visible(false);
                 play_music(bn::music_items::map_song);
@@ -7310,7 +7310,7 @@ namespace sb
                 if(n)
                 {
                     face_player(direction_towards(cell_x, cell_y, n->x, n->y));
-                    message(label, "I'll ski with you at the", "start. See you on the hill!");
+                    message(label, "I'll ski with you at the", "start. See you up there!");
                     const world_npc_spot& home = world_npc_spots[n->spot];
                     npc* who[2] = { n, nullptr };
                     cell_path paths[2];
@@ -9033,7 +9033,7 @@ namespace sb
                 switch(s.what)
                 {
                 case HIGH_SCORES:
-                    // The list, then (Down twice, A) Sled Dash's top 5, Up to Ping Pong's, Right to
+                    // The list, then (Down twice, A) Snow Dash's top 5, Up to Ping Pong's, Right to
                     // its next level, B back to the list, B closes. The map closes for it (as for the ornament screen), so
                     // the step checks its scene and the details counter once back.
                     start_menu(START_MENU_HIGH_SCORES);
@@ -10273,7 +10273,10 @@ namespace sb
                         int y0 = ty * 8 - 80;
                         info_place.set(-104, y0 + 12, game(place).place, text_color::BLUE);
                         // (Only a few text colours can be on screen at once: the GBA has just 16 sprite palettes.)
-                        info_game.set(104, y0 + 12, game(place).title, text_color::BLUE, align::RIGHT);
+                        // "Gingerbread Tower" and "Gingerbread Jump" don't both fit: then the short name.
+                        bool both_fit = text_width(game(place).place) + 8 + text_width(game(place).title) <= 208;
+                        info_game.set(104, y0 + 12, both_fit ? game(place).title : short_title(place), text_color::BLUE,
+                                      align::RIGHT);
                         bn::string<48> best("{ Best: ");
 
                         bn::string<40> record = best_record_text(place);

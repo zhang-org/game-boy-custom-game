@@ -1,9 +1,9 @@
-// Star Climb (the Toy Workshop, decisions 0021, 0027 and 0035): an endless jumper. Your character bounces by themselves
-// from toy shelf to toy shelf, up out of Santa's workshop, past the town's rooftops, through the clouds and on into
+// Gingerbread Jump (Gingerbread Jump until decisions 0092 and 0093; 0021, 0027, 0035): an endless jumper. Your character bounces
+// by themselves from platform to platform, up out of the gingerbread house (it was Santa's workshop), past the town's rooftops, through the clouds and on into
 // the stars. Left/Right steers (off one side of the playfield, back on the other); that's all the controls.
 // Fall off the bottom of the screen and the climb is over: the record is the best height in metres.
 //
-//   * Platforms: toy shelves (snowy once you're outside), toy trains and flying sleds that move, cracked cookies
+//   * Platforms: candy-cane bars (each place has its own), candy trains and flying sleds that move, cracked cookies
 //     (or another one-jump block: they break after one jump, decision 0081), jack-in-the-box springs (a big jump) and,
 //     now and then, a reindeer that tows you a long way up.
 //   * No toys to dodge and nothing to throw (decision 0027): the climb gets harder through the platforms alone.
@@ -43,13 +43,13 @@
 // Everything about a place is one row of PLACES: move, add or take out a row to change the order of the climb.
 //
 // Decision 0082: the Stars are gone, so the North Star starts at 1000 m. The first time anyone gets there a big moment
-// plays and a baby reindeer joins (climb_gift.h); in every climb from then on it catches you once.
+// plays and a little gingerbread man joins (climb_gift.h); in every climb from then on it catches you once.
 //
 // Test switches: SBT_CLIMB_BOT=1..3 (weak / average / strong bot, plays run after run, logs each height; use it
 // with SBT_CORE_GAME=3), SBT_CLIMB_BOT=4 (the sweep: every bot from every place, 200 m each, logs who gets there),
-// SBT_CLIMB_START=<metres> (start that high). SBT_CLIMB_BABY=0|1, SBT_CLIMB_FALLS=<n> (the baby
-// reindeer off / on, and n forced falls). Dev ROM: Up / Down on "Get ready" picks the place you start at, or the 1000 m
-// gift, and L the baby reindeer on / off (nothing is saved from such a climb), R during a climb calls a reindeer.
+// SBT_CLIMB_START=<metres> (start that high). SBT_CLIMB_BABY=0|1, SBT_CLIMB_FALLS=<n> (the gingerbread
+// man off / on, and n forced falls). Dev ROM: Up / Down on "Get ready" picks the place you start at, or the 1000 m
+// gift, and L the gingerbread man on / off (nothing is saved from such a climb), R during a climb calls a reindeer.
 // Art: tools/art/make_climb.py -> graphics/climb/. Music: catch_song.
 #include <initializer_list>
 
@@ -318,7 +318,7 @@ namespace
 
     constexpr place PLACES[] = {
         {
-            .name = "Workshop", .sky = bn::color(9, 5, 4), .backdrop = &bn::regular_bg_items::climb_bg_shop,
+            .name = "Gingerbread", .sky = bn::color(9, 5, 4), .backdrop = &bn::regular_bg_items::climb_bg_shop,
             .shelf = { { NO_SIZE, F_SHELF, NO_SIZE } }, .mover = F_TRAIN, .block = &COOKIE
         },
         {
@@ -494,7 +494,7 @@ namespace
         bool has_spring = false;
         bool chain = false;     // part of the reachable line (for the bot and the checks)
         int look = 0;           // the frame (by place)
-        bool perch = false;     // the golden ledge the baby reindeer sets you down on (climb_perch, PERCH_HALF wide)
+        bool perch = false;     // the golden ledge the gingerbread man sets you down on (climb_perch, PERCH_HALF wide)
     };
 
     struct reindeer
@@ -519,8 +519,8 @@ namespace
         bool left = false, right = false, go = false, start = false;
     };
 
-    // ------------------------------------------------------------------------------------------ the baby reindeer
-    // Decision 0082 (climb_gift.h): the first time anyone reaches GIFT_M, the big moment plays and the baby reindeer
+    // ------------------------------------------------------------------------------------------ the gingerbread man
+    // Decision 0082 (climb_gift.h): the first time anyone reaches GIFT_M, the big moment plays and the gingerbread man
     // joins (saved at once, shared by everyone). It's there in every climb from then on, and the first time you fall
     // off the bottom it catches you: CATCH_DIVE frames to get under you, CATCH_CARRY to carry you up, then CATCH_CALM
     // standing on a safe platform before you bounce on. Once per climb.
@@ -561,7 +561,7 @@ namespace
             reset();
         }
 
-        // A new climb: back on the workshop floor.
+        // A new climb: back on the gingerbread floor.
         void reset()
         {
             _platforms.clear();
@@ -819,19 +819,19 @@ namespace
             }
 
             _ready3.set(0, -71, place, sb::text_color::WHITE, sb::align::CENTER);
-            _ready4.set(0, -58, has_baby() || _gift_stop ? "L: Rudolph on" : "L: Rudolph off", sb::text_color::WHITE,
+            _ready4.set(0, -58, has_baby() || _gift_stop ? "L: Crumb on" : "L: Crumb off", sb::text_color::WHITE,
                         sb::align::CENTER);
 #endif
         }
 
-        // A climb that didn't start on the workshop floor, or with the baby reindeer switched on or off by hand (dev ROM,
+        // A climb that didn't start on the floor, or with the gingerbread man switched on or off by hand (dev ROM,
         // test builds): no record, no ornament, and the moment isn't saved.
         bool test_climb() const
         {
             return _start_m > 0 || (_baby_switch >= 0 && bool(_baby_switch) != sb::progress::climb_baby_joined());
         }
 
-        // The baby reindeer flies along in this climb.
+        // The gingerbread man flies along in this climb.
         bool has_baby() const
         {
             return ! _gift_stop && (_baby_switch >= 0 ? _baby_switch == 1 : sb::progress::climb_baby_joined());
@@ -865,7 +865,7 @@ namespace
             SB_EV("climb dev start ", _start_m, " m ", _gift_stop ? "gift" : place_at(_start_m).name);
         }
 
-        // L: the baby reindeer on / off for this climb and the next ones (not at the gift stop: there it's met).
+        // L: the gingerbread man on / off for this climb and the next ones (not at the gift stop: there it's met).
         void switch_baby()
         {
             if(_phase == phase::READY && ! _gift_stop)
@@ -1004,7 +1004,7 @@ namespace
             READY,      // standing on the floor until A (or Left/Right)
             PLAY,
             MOMENT,     // the 1000 m moment (decision 0082)
-            CATCH,      // the baby reindeer is catching you
+            CATCH,      // the gingerbread man is catching you
             FALLEN,     // off the bottom: a moment before the results
         };
 
@@ -1057,12 +1057,12 @@ namespace
         sb::new_best_banner _new_best;      // "New high score!" (decision 0090)
         bool _best_is_mine = false;         // the Best box follows this climb now
         sb::label _notice, _popup, _ready1, _ready2;
-        sb::label _ready3, _ready4;     // dev ROM: where the climb starts, and the baby reindeer on / off
+        sb::label _ready3, _ready4;     // dev ROM: where the climb starts, and the gingerbread man on / off
         sb::label _gotcha;
         int _gotcha_t = 0;
 
-        // The baby reindeer (decision 0082).
-        sb::climb::baby_reindeer _baby;
+        // The gingerbread man (decision 0082).
+        sb::climb::gingerbread_man _baby;
         bn::optional<sb::climb::gift_scene> _moment;
         int _catch_t = 0;
         bool _fumble_left = false;      // see fumbled()
@@ -1499,7 +1499,7 @@ namespace
             }
         }
 
-        // -------------------------------------------------------------------------- the baby reindeer (decision 0082)
+        // -------------------------------------------------------------------------- the gingerbread man (decision 0082)
         // The first climb ever to reach 1000 m. (A test climb plays it too if it passes 1000 m without the baby on a save
         // that hasn't met it, but saves nothing. Up there already, or switched off by hand: no.)
         bool moment_due() const
@@ -1751,7 +1751,7 @@ namespace
         void step_catch()
         {
             ++_catch_t;
-            constexpr int RIDE = sb::climb::baby_reindeer::RIDE;
+            constexpr int RIDE = sb::climb::gingerbread_man::RIDE;
             fixed low = _cam - _catch_y;        // where you fell, on the screen
 
             if(_catch_t <= CATCH_DIVE)
@@ -1925,7 +1925,7 @@ namespace
         // -------------------------------------------------------------------------- the level generator
         platform& add_platform(platform_kind kind, fixed x, fixed y, bool chain, shelf_size size = NORMAL)
         {
-            BN_ASSERT(! _platforms.full(), "Star Climb: too many platforms");
+            BN_ASSERT(! _platforms.full(), "Gingerbread Jump: too many platforms");
             const place& here = place_at(metres_at(y));
             const bn::sprite_item* item = &bn::sprite_items::climb_platforms;
             int look;
@@ -1949,7 +1949,7 @@ namespace
                 break;
 
             default:    // BREAKS
-                BN_ASSERT(here.block, "Star Climb: no one-jump block in this place");
+                BN_ASSERT(here.block, "Gingerbread Jump: no one-jump block in this place");
                 item = here.block->item;
                 look = here.block->first;
                 break;
@@ -2867,9 +2867,9 @@ namespace
         { "Platforms", PLATFORM_LABELS, "A reindeer gives you a free ride up!", 0 },
         { "Pause", PAUSE_LABELS, "A new place every 200 m!", sb::KEY_START },
     };
-    // Once the baby reindeer has joined (decision 0082; no spoiler before that).
+    // Once the gingerbread man has joined (decision 0082; no spoiler before that).
     constexpr sb::controls_page CONTROLS_PAGES_BABY[] = {
-        { "Bounce", BOUNCE_LABELS, "Rudolph catches you once!", sb::KEY_DPAD },
+        { "Bounce", BOUNCE_LABELS, "Crumb catches you once!", sb::KEY_DPAD },
         CONTROLS_PAGES[1], CONTROLS_PAGES[2],
     };
 
@@ -2881,7 +2881,7 @@ namespace
 
     enum controls_page_index { PAGE_BOUNCE, PAGE_PLATFORMS, PAGE_PAUSE };
 
-    // The Miyoo's screen shows a corner of the workshop: shelves and your character acting each page out.
+    // The Miyoo's screen shows a corner of the gingerbread house: bars and your character acting each page out.
     class climb_controls : public sb::controls_animation
     {
     public:
@@ -2915,7 +2915,7 @@ namespace
 
         sb::controls_state frame(int page, int t) override
         {
-            // The workshop wall behind: planks and a lantern, below the first shelf of toys.
+            // The gingerbread wall behind, below the first ledge of sweets.
             _game.backdrop().set_position(8 + sb::CONTROLS_SCREEN_X - 110, 48 + sb::CONTROLS_SCREEN_Y - 70);
             hide_all();
 

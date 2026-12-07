@@ -1,4 +1,4 @@
-"""Generates the Sled Dash art in gba/graphics/sled/.
+"""Generates the Snow Dash art in gba/graphics/sled/.
 
     python3 tools/art/make_sled.py [preview_dir]
 
@@ -1106,7 +1106,7 @@ def main():
                '{\n    "type": "regular_bg",\n    "bpp_mode": "bpp_4_auto",\n    "height": 256\n}')
     if preview_dir:
         save_png(os.path.join(preview_dir, "sled_hill.png"), bg, scale=2)
-    print("Sled Dash art written to", os.path.normpath(OUT))
+    print("Snow Dash art written to", os.path.normpath(OUT))
 
 
 if __name__ == "__main__":

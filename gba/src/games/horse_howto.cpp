@@ -1,4 +1,4 @@
-// Show Jumping's how to play: the picture controls pages (see horse_howto.h).
+// Winter Derby's how to play: the picture controls pages (see horse_howto.h).
 //
 // Every page is acted out in the Miyoo's screen by a little horse (the game's own sprites at 3/4 size, so a jump
 // fits in the 72x56 screen) on the track of the scene that's alive (ride::howto_track()). The ride is the game's

@@ -10,11 +10,11 @@ namespace sb
     {
         constexpr game_info games[GAME_COUNT] = {
             { "Jingle Flap", "Jingle Flap", "Reindeer Roost", flappy_run },
-            { "Ping Pong Pals", "Ping Pong", "Rec Hall", pingpong_run },
-            { "Sled Dash", "Sled Dash", "Big Hill", sled_run, sled_best_text, sled_mode_record },
-            { "Star Climb", "Star Climb", "Star Tower", climb_run, climb_best_text },
+            { "Ping Pong", "Ping Pong", "Rec Hall", pingpong_run },
+            { "Snow Dash", "Snow Dash", "Cascade Mountain", sled_run, sled_best_text, sled_mode_record },
+            { "Gingerbread Jump", "Gingerbread", "Gingerbread Tower", climb_run, climb_best_text },
             { "Ice Fishing", "Ice Fishing", "Frozen Pond", fishing_run, fishing_best_text },
-            { "Show Jumping", "Show Jumping", "Stable", horse_run, horse_best_text, horse_mode_record },
+            { "Winter Derby", "Winter Derby", "Stable", horse_run, horse_best_text, horse_mode_record },
             { "Snowball Fight", "Snowball", "Snow Fort", snowball_run, snowball_best_text, snowball_mode_record },
         };
     }

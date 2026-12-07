@@ -67,7 +67,7 @@ namespace sb
         {
             if(page.board != score_board::NONE)
             {
-                // Sled Dash's Endless stays hidden until the skis are unlocked (decision 0065).
+                // Snow Dash's Endless stays hidden until the skis are unlocked (decision 0065).
                 return page.game == GAME_SLED && ! progress::skis_unlocked() ? top_entry() : top_score(page.board, place);
             }
 
