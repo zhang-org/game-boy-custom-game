@@ -292,7 +292,9 @@ namespace sb::horse
 
             if(_ending == OUT_BANNER_AT)
             {
-                _banner.show("Knocked 3: you're out!", sb::text_color::RED, OUT_BANNER_AT + 1);
+                constexpr const char* says[] = { "Knocked 3: you're out!", "Knocked 3! Pony's embarrassed.", "Knocked 3! Pony quits." };
+                static int last = -1;
+                _banner.show(says[pick_line(3, last)], sb::text_color::RED, OUT_BANNER_AT + 1);
             }
 
             over = _ending == 0;

@@ -5381,7 +5381,9 @@ namespace
 
         if(mode == MODE_ROYALE)
         {
-            title.set(0, -71, game.won() ? "You win the fight!" : "Snowed under!",
+            constexpr const char* lost[] = { "Snowed under!", "You got cooked!", "Snow in your ears!" };
+            static int last = -1;
+            title.set(0, -71, game.won() ? "You win the fight!" : lost[sb::pick_line(3, last)],
                       game.won() ? sb::text_color::BLUE : sb::text_color::RED, sb::align::CENTER);
             bn::string<40> text(LEVELS[game.level()].name);
             text.append(": ");
