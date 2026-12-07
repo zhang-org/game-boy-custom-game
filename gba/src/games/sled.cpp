@@ -2397,7 +2397,8 @@ namespace
                 {
                     t.active = true;
                     t.y = SLED_Y + 10;
-                    bn::fixed slope = _speed > 0 ? _vx / _speed : bn::fixed(0);
+                    // (bn::fixed cuts a divisor below 1/64 to 0: never divide by a speed that small)
+                    bn::fixed slope = _speed > bn::fixed(0.1) ? _vx / _speed : bn::fixed(0);
                     int frame = slope < bn::fixed(-3) / 10 ? 1 : slope > bn::fixed(3) / 10 ? 2 : 0;
                     t.sprite.set_tiles(bn::sprite_items::sled_track.tiles_item(), frame);
                     t.sprite.set_position(draw_x(_x), draw_y(t.y));

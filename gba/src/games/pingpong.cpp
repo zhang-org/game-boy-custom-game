@@ -633,7 +633,7 @@ namespace
             b.vz = (tz - b.z) / frames;
             b.vh = (gravity * (frames * (frames + 1) / 2) - b.h) / frames;
 
-            if(b.vz == 0)
+            if(bn::abs(b.vz) < bn::fixed(0.02))     // (bn::fixed cuts a divisor below 1/64 to 0)
             {
                 return;
             }
