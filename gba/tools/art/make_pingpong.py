@@ -519,6 +519,27 @@ def make_ball():
     return c
 
 
+def make_bigball():
+    """The Dragon Smash's ball: 32x32, drawn at every size (scaling the 8x8 ball cut its corners off).
+    Frames 0-9: 10, 12 .. 28 px across; frame 10: squashed flat against you."""
+    c = Canvas(32, 32 * 11)
+    sizes = [(d / 2, d / 2) for d in range(10, 30, 2)] + [(15.5, 9)]
+    for f, (rx, ry) in enumerate(sizes):
+        for y in range(32):
+            for x in range(32):
+                dx, dy = x - 15.5, y - 15.5
+                if (dx / rx) ** 2 + (dy / ry) ** 2 > 1:
+                    continue
+                if (dx / (rx - 1)) ** 2 + (dy / (ry - 1)) ** 2 > 1:
+                    col = BALL_OUT
+                elif ((dx + rx * 0.3) / rx) ** 2 + ((dy + ry * 0.3) / ry) ** 2 > 0.8:
+                    col = BALL_SHADE
+                else:
+                    col = BALL
+                c.set(x, f * 32 + y, col)
+    return c
+
+
 def make_shadow():
     c = Canvas(8, 16)
     c.ascii(0, 0, ["........", "........", "........", "..####..", ".######.", "..####..", "........", "........"],
@@ -796,6 +817,7 @@ def main():
     assert len(shared) <= 15, f"the small ping pong sprites use {len(shared)} colours; they must share 15"
     for name, (canvas, h) in sprites.items():
         save_sprite(name, canvas, h, shared)
+    save_sprite("pingpong_bigball", make_bigball(), 32, shared)     # (the ball's colours: no new palette)
     # The meter and the burst share one palette, so together they use one of the 16 sprite palettes.
     save_sprite("pingpong_meter", make_meter(), 8, METER_PALETTE)
     save_sprite("pingpong_vmeter", make_vmeter(), 32, METER_PALETTE)
