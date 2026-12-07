@@ -14,4 +14,3 @@ Adam's playtest notes, 2026-12-06. Replaces the order in [0064](0064-settings-cr
 - **A present you pick up** appears over your head, never over your face.
 - **The saddle rack is gone**, so you can walk down to Ella and throw snowballs at her from above. The hay and the carrots stay.
 - **Alyssa's fringe** is one smooth row of hair. Dark strands right over her eyes looked like the tops of her eyes drawn on her hair.
-- **The tree screen's green present:** its red ribbon used the red tree light's colour, so it flashed with the lights. It has its own red now, and `make_ornament_screen.py` stops if a present uses a light's colour.
