@@ -1,0 +1,52 @@
+# 0113: v0.8: saves that survive a dead battery, no dead ends, and the pony's jingle bells
+
+Date: 2026-12-07 · Status: accepted (Adam's answers) · Changes [0064](0064-settings-credits-save-reset-story.md) and [0104](0104-simpler-high-scores.md)
+
+## Why
+A Miyoo's battery died while playing v0.7.2 and the save was gone.
+- The game writes every change to SRAM at once, but that is the emulator's memory. RetroArch copies it to the SD card when the game is closed, or every `autosave_interval` seconds. **Onion ships with `autosave_interval = "0"` (off).** A GBA game can't trigger that copy.
+- Onion also has `savestate_auto_load = "true"`: the game starts again from the last automatic save state. Current mGBA and gpSP don't put SRAM back from a state, so after a power cut the state's memory can be **older than SRAM**. The game then carried on with the old data and could write it over the newer save.
+
+## Saving
+- **SD cards:** Adam and Charly prepare every family Miyoo's SD card before gifting. A script for Mac and one for Windows set `autosave_interval = "10"` in the card's `retroarch.cfg` (backup first, safe to run twice), and `docs/miyoo-setup.md` has the checklist, including a power-cut test.
+- **An old save state never overwrites a newer save:** the game notices that SRAM is newer than its memory, writes nothing, and starts again from SRAM.
+- **Save icon:** small and blinking in the top right for about 2 seconds whenever story progress or a high score is saved. It means "saved in the game"; with the setting above it's on the SD card within about 10 seconds.
+
+## Crashes
+- In the gift ROM an error must never be a dead end: the game starts again by itself with the progress kept. The dev ROM still shows the error screen.
+
+## Cross-country opens with Ella's visit (like Cherry's skis, 0065)
+- It stays out of the mode menu, the how-to, the map and High Scores until the visit, not just until the Gold. The visit comes once, on the map, after the Winter Derby Gold has been handed over. A save that already has the Gold gets it the next time it's on the map; old Cross-country scores come back with it.
+- The Gold banner and the guides no longer say "Cross-country is now open!". Snow Fort's Endless still opens with its Gold.
+- Ella walks up. Playing as Ella, Alyssa does. Saved in record slot 46 `JINGLE_BELLS` (bit 0 unlocked, bit 1 visit done); Reset story clears it.
+- **The gift:** a red harness with gold jingle bells on the pony. Once given it shows in all of Winter Derby (Easy, Medium, Hard, Cross-country, the how-to) and on the pony in the park. The bells jingle when she jumps.
+
+### The lines ("/" = row break, one box per bullet, [n] = the player)
+Ella, to everyone but her siblings:
+- [n]! Wait up!
+- Gold in the Winter Derby?! / The pony won't stop bragging.
+- The arena's too small for you / two now. Try Cross-country!
+- Here, I made her a harness. / It has jingle bells on it!
+- (the gift) You got jingle bells! / Cross-country is open: / ride as far as you can!
+- Go on, make some noise! / She loves it!
+
+Ella, to Alyssa or Aiden:
+- [n]! Wait up!
+- Mom told me you got the Gold. / I'm not jealous. At all.
+- The arena's too easy now. / Go try Cross-country.
+- I made these bells for her. / You can borrow them. BORROW.
+- (the gift, as above)
+- If you lose one, [n], / you're grooming her.
+
+Alyssa, to Ella:
+- Ella! Wait up!
+- Gold?! But I'M the rider! / You just brush her!
+- Okay, that was really good. / Try Cross-country next!
+- I made her jingle bells. / They're off Mom's tree. Shh!
+- (the gift, as above)
+- If Mom asks, the bells were / Aiden's idea.
+
+Ella in the park afterwards, to non-siblings, added to her current lines:
+- She jingles in her sleep now.
+- Everyone hears us coming now!
+- I polish every single bell. / All twelve of them.
