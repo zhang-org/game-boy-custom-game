@@ -508,6 +508,8 @@ namespace sb
             g_guard_on = restart_count(restart_reason::SRAM) < guard_max_restarts;
         }
 
+        bool rescue_save();         // (below)
+
         // Before anything is written: starts the game again if SRAM isn't this session's.
         void check_sram()
         {
@@ -516,6 +518,12 @@ namespace sb
                 if(read_mark(block) != g_marks[block])
                 {
                     BN_LOG("SRAM changed: block ", block);
+
+                    if(rescue_save())
+                    {
+                        return;
+                    }
+
                     restart(restart_reason::SRAM);
                 }
             }
@@ -691,6 +699,70 @@ namespace sb
             write_block(note_block, note, last_file_offset, { unsigned(note.file), unsigned(note.check) });
         }
 
+        // SRAM isn't this session's. If it holds no progress at all (the card's save file was lost or emptied, and the
+        // emulator went on from a save state), the file in memory is the only one left: it's written back, and the game
+        // plays on. Returns false if SRAM holds anything worth keeping: then SRAM wins.
+        // The emulator may load the state a few frames after the start, so a new cartridge's first save (file 1, sequence
+        // 2, no note of the last file) counts as empty too. A file erased by the player doesn't: the note is there.
+        bool rescue_save()
+        {
+            constexpr int new_save_sequence = 2;        // (save_init() writes a new save twice)
+            last_file_note note;
+            bn::sram::read_offset(note, last_file_offset);
+            bool note_there = note.check == ~note.file;
+
+            for(int i = 0; i < 8; ++i)
+            {
+                note_there = note_there && note.tag[i] == last_file_tag[i];
+            }
+
+            if(note_there || g_data.sequence <= new_save_sequence)
+            {
+                return false;
+            }
+
+            for(int block = 0; block < 6; ++block)
+            {
+                int offset = file_bases[block / 2] + slot_offsets[block & 1];
+                bn::sram::read_offset(g_scratch, offset);
+
+                if(valid(g_scratch) && g_scratch.sequence > new_save_sequence)
+                {
+                    return false;
+                }
+
+                bn::sram::read_offset(g_old_v7, offset);
+
+                if(valid_as(g_old_v7, '7'))
+                {
+                    return false;
+                }
+            }
+
+            g_data.checksum = checksum_of(&g_data, int(sizeof(save_data) - sizeof(unsigned)));
+            g_top.checksum = checksum_of(&g_top, int(sizeof(top_data) - sizeof(unsigned)));
+
+            for(int i = 0; i < 8; ++i)
+            {
+                note.tag[i] = last_file_tag[i];
+            }
+
+            note.file = g_file;
+            note.check = ~g_file;
+
+            for(int copy = 0; copy < 2; ++copy)
+            {
+                bn::sram::write_offset(g_data, copy_offset(copy));
+                bn::sram::write_offset(g_top, top_copy_offset(copy));
+            }
+
+            bn::sram::write_offset(note, last_file_offset);
+            adopt_sram();
+            g_sram_dead = g_marks[main_block(0)].last != g_data.checksum;     // nothing stays: play on without saving
+            BN_LOG("SRAM was empty: file ", g_file + 1, " written back from memory");
+            return true;
+        }
+
         // The newest valid copy of the played file into g_data. Returns which copy, or -1.
         int load_newest(bool (&valid_copy)[2], bool& unconvertible_version)
         {
@@ -761,7 +833,11 @@ namespace sb
         else if(++g_guard_wait > guard_wait_frames)
         {
             BN_LOG("SRAM changed: block ", g_guard_block);
-            restart(restart_reason::SRAM);
+
+            if(! rescue_save())
+            {
+                restart(restart_reason::SRAM);
+            }
         }
     }
 
