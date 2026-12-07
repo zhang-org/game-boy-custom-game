@@ -299,9 +299,10 @@ namespace
     constexpr int MALONG_ATTACK_POWER_BELOW = 60;
     constexpr int MALONG_CENTRE_X = 24;
     constexpr int MALONG_CENTRE_FASTER = 6;
-    // Decision 0088: some of his lobs are SPIN LOBS: they curve through the air and jump sideways off the table, with
-    // a ghost trail. As slow as his other lobs, and always well inside the rug (MALONG_SPIN_LOB_X), so there's time.
-    constexpr int MALONG_SPIN_LOB_PCT = 45;
+    // Half of his lobs are SPIN LOBS (decisions 0088, 0096): they curve a little through the air and jump sideways off
+    // the table. Nothing tells you which one it is (same message, no trail). As slow as his other lobs, and always well
+    // inside the rug (MALONG_SPIN_LOB_X), so there's time.
+    constexpr int MALONG_SPIN_LOB_PCT = 50;
     constexpr int MALONG_SPIN_LOB_X = 44;       // where it reaches you: at most this far from the middle
     // ... and mistime MALONG_SUPER_AFTER returns in a row (held too long: "Weak return"; or swung too early, so the ball
     // only got pushed back) and he plays his DRAGON SMASH (malong_super()): nobody gets that one back. The count goes
@@ -1046,7 +1047,6 @@ namespace
         bool swung_early = false;   // ... you swung too early at this ball ...
         bool super_next = false;    // ... his next hit is the Dragon Smash ...
         bool super_now = false;     // ... and now he plays it (play() runs malong_super())
-        bool contact_spin = false;  // his spin lob: a ghost trail from the contact on
         int malong_lobs = 0;        // this match: his lobs ...
         int malong_lob_points = 0;  // ... and your smashes of one that he couldn't get back (test builds log them)
         int points_to_win = 5;
@@ -1492,7 +1492,6 @@ namespace
             cpu_tired = 0;
             cpu_boost = 1;
             contact_by_cpu = false;
-            contact_spin = false;
             swung_early = false;
             super_next = false;
             super_now = false;
@@ -1993,10 +1992,6 @@ namespace
                 {
                     start_trail(ball.x, ball_screen_y(), 24);     // his smashes are fast: a ghost trail
                 }
-                else if(contact_spin)
-                {
-                    start_trail(ball.x, ball_screen_y(), CPU_WEAK_FRAMES);      // ... and so you see the curve
-                }
 
                 sb::sfx(contact_attack ? bn::sound_items::sfx_smash : bn::sound_items::sfx_paddle);
                 return;
@@ -2176,7 +2171,7 @@ namespace
             int dir = sb::rand_range(0, 1) ? 1 : -1;
             int tz = sb::rand_range(8, 18);
             bn::fixed tx = -dir * sb::rand_range(4, 14);
-            bn::fixed spin = bn::fixed(sb::rand_range(14, 20)) / 1000;
+            bn::fixed spin = bn::fixed(sb::rand_range(10, 15)) / 1000;
             const ball_state start = ball;
 
             for(int attempt = 0; attempt < 6; ++attempt)
@@ -2190,7 +2185,15 @@ namespace
                     break;
                 }
 
+                // Too far out: less spin once, then the other way (he hit it from that side of the table already).
                 spin = spin * bn::fixed(0.8);
+
+                if(attempt == 1)
+                {
+                    dir = -dir;
+                    tx = -tx;
+                    spin = bn::fixed(sb::rand_range(10, 15)) / 1000;
+                }
             }
 
             SB_EV("pingpong spin lob ", ball.spin, " lands ", tx, " reaches you at ", arrival_x(ball));
@@ -2198,7 +2201,6 @@ namespace
 
         void cpu_hit()
         {
-            contact_spin = false;
             int speedup = bn::min(rally_hits / RALLY_HITS_PER_SPEEDUP, RALLY_SPEEDUP_MAX);
             // (Its paddle is on the other side from where the shot goes, then swings across.)
             cpu->start_topspin(ball.x, ball_screen_y(), cpu->windup != 0 ? -cpu->windup : ball.x >= cpu->x ? 1 : -1);
@@ -2223,7 +2225,6 @@ namespace
                 if(malong && sb::rand_range(0, 99) < MALONG_SPIN_LOB_PCT)
                 {
                     spin_lob();
-                    contact_spin = true;
                 }
                 else
                 {
@@ -2262,8 +2263,7 @@ namespace
             if(kind == SHOT_CPU_WEAK && malong)
             {
                 ++malong_lobs;
-                show_message(contact_spin ? "Spin lob! Watch it curve!" : "Ma Long lobs! Smash it!",
-                             contact_spin ? sb::text_color::YELLOW : sb::text_color::WHITE, 30);
+                show_message("Ma Long lobs! Smash it!", sb::text_color::WHITE, 30);
 
                 if(malong_lobs == 1)
                 {
