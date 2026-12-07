@@ -10271,12 +10271,11 @@ namespace sb
                         int ty = bottom ? 13 : 0;
                         panel(1, ty, 28, 7);
                         int y0 = ty * 8 - 80;
-                        info_place.set(-104, y0 + 12, game(place).place, text_color::BLUE);
+                        // The game and the place each have their own line, so long names always fit (decision 0095).
                         // (Only a few text colours can be on screen at once: the GBA has just 16 sprite palettes.)
-                        // "Gingerbread Tower" and "Gingerbread Jump" don't both fit: then the short name.
-                        bool both_fit = text_width(game(place).place) + 8 + text_width(game(place).title) <= 208;
-                        info_game.set(104, y0 + 12, both_fit ? game(place).title : short_title(place), text_color::BLUE,
-                                      align::RIGHT);
+                        info_game.set(-104, y0 + 12, game(place).title, text_color::BLUE);
+                        info_hint.set(104, y0 + 12, "A: Play!", text_color::DARK, align::RIGHT);
+                        info_place.set(-104, y0 + 28, game(place).place, text_color::DARK);
                         bn::string<48> best("{ Best: ");
 
                         bn::string<40> record = best_record_text(place);
@@ -10304,8 +10303,7 @@ namespace sb
                             best = "{ No record yet. Be the first!";
                         }
 
-                        info_best.set(-104, y0 + 28, best, text_color::RED);
-                        info_hint.set(0, y0 + 44, "A: Play!", text_color::DARK, align::CENTER);
+                        info_best.set(-104, y0 + 44, best, text_color::RED);
                     }
                     else
                     {
