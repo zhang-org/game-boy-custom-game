@@ -42,7 +42,8 @@ STAR = (CX, 15)
 # The info panel's gold text: (ink, shadow), readable on the white panel.
 GOLD_TEXT = (rgb("#a06800"), rgb("#f0d890"))
 
-# The four tree-light colours (palette entries 1..4, rotated by the game). Unique values, not used elsewhere.
+# The four tree-light colours (palette entries 1..4, rotated by the game). Nothing else may be drawn in them, or it
+# flashes with the lights (the green present's ribbon did): only_lights() checks that.
 LIGHTS = [rgb("#f84848"), rgb("#f8d850"), rgb("#58a8f8"), rgb("#f878c0")]
 
 OUTL = rgb("#101830")
@@ -58,7 +59,7 @@ TINSEL, TINSEL_D = rgb("#f0c040"), rgb("#b08020")
 HOOK = rgb("#c8d0e0")
 TRUNK, TRUNK_D, TRUNK_L = rgb("#6a3c24"), rgb("#482818"), rgb("#8c5434")
 # (paper, ribbon). Never a LIGHTS colour: the green present's ribbon was one and flashed with the tree lights.
-PRESENTS = [(rgb("#d83838"), rgb("#f8e070")), (rgb("#3870d8"), rgb("#f0f4fc")), (rgb("#38a058"), rgb("#f83838")),
+PRESENTS = [(rgb("#d83838"), rgb("#f8e070")), (rgb("#3870d8"), rgb("#f0f4fc")), (rgb("#38a058"), rgb("#e83838")),
             (rgb("#e0b030"), rgb("#d83838")), (rgb("#a050c8"), rgb("#f8e070"))]
 
 # The tree's layers: (top y, bottom y, half width at the top, half width at the bottom)
@@ -276,14 +277,27 @@ def base(c):
         c.set(bx + w // 2 - 1, by - 2, rib); c.set(bx + w // 2 + 1, by - 2, rib)
 
 
+def animated_pixels(c, colours):
+    return {(x, y) for y in range(c.h) for x in range(c.w) if c.get(x, y) in colours}
+
+
+def only_lights(c, colours, draw_lights, draw_rest):
+    """Draws the lights, then what goes in front of them, and checks that nothing but the lights has their animated
+    palette colours."""
+    assert not animated_pixels(c, colours), "something behind the lights is drawn in their animated colours"
+    draw_lights()
+    lights = animated_pixels(c, colours)
+    draw_rest()
+    extra = animated_pixels(c, colours) - lights
+    assert not extra, f"these pixels would flash with the lights: {sorted(extra)[:8]}"
+
+
 def picture():
     c = Canvas(W, H)
     sky(c)
     town(c)
     mask = tree(c)
-    garland(c, mask)
-    hooks(c)
-    base(c)
+    only_lights(c, LIGHTS, lambda: garland(c, mask), lambda: (hooks(c), base(c)))
     return c
 
 
@@ -370,7 +384,6 @@ def main():
     big = Canvas(256, 256)
     big.px = [SKY[0]] * (256 * 256)
     big.blit(pic, OX, OY)
-    assert not any(col in LIGHTS for pair in PRESENTS for col in pair), "a present would flash with the lights"
     others = [col for col in big.colors() if col not in LIGHTS]
     assert len(set(LIGHTS)) == 4 and not any(col in others for col in LIGHTS)
     palette = LIGHTS + others

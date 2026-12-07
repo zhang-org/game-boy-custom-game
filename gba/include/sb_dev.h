@@ -28,14 +28,18 @@ namespace sb::dev
         HANDOVER_HORSE,
         HANDOVER_SNOWBALL,
         HANDOVER_MULTI,     // "multi": several tiers earned at once in one game: only the best is handed over
-        LAST_GOLD,          // "lastgold": the last Gold handover, then the ending
+        LAST_GOLD,          // "lastgold": the last Gold handover with every present found, then the ending
         ICE,                // "ice": the ice present puzzle, starting at the shore
-        PRESENT_LAST,       // "present10": 9/10 presents found, standing next to the 10th
+        PRESENT_LAST,       // "present10": 9/10 presents found and no Gold, standing next to the 10th
         MEDIUM_OPENED,      // "medium": Bronze earned (and handed over) in one game, so its Medium is open
                             //   (progress::level_unlocked() uses the earned tier). Any game from the dev menu;
                             //   Snow Dash with SCENARIO=medium.
-        POST_ENDING,        // "postending": the town after the ending (star on the tree)
-        POST_ENDING_GOLD,   // "postgold": after the ending with all 10 presents (golden star)
+        POST_ENDING,        // "postending": the park after the ending (star on the tree)
+        OLD_ENDING,         // "oldending": a save from before v0.7 that saw the ending with 7 of the 10 presents: it
+                            //   stays finished (decision 0105)
+        GOLDS_FIRST,        // "goldsfirst": the last Gold handover with 3 presents still lost: no ending yet
+        PRESENT_ENDING,     // "lastpresent": every Gold handed over, next to the last present: finding it starts
+                            //   the ending
         AS_ADAM,            // "adam": play as Adam
         AS_CHARLY,          // "charly": play as Charly
         TOUR,               // "tour": the auto tour smoke test (world_map.cpp drives it)
@@ -123,7 +127,7 @@ namespace sb::dev
         CHECK_UNLOCK_FIRST = 8,         // 8..14: each game's Medium and Hard open after Bronze / Silver
         CHECK_ENDING = 15,
         CHECK_STAR = 16,                // the star on the tree after the ending
-        CHECK_GOLDEN_STAR = 17,
+        CHECK_LAST_PRESENT = 17,        // the ending started by the last present (15: by the last Gold)
         CHECK_PRESENT_FIRST = 18,       // 18..22: each hidden present (present index 0..4; 1 is on the ice)
         CHECK_ICE = 23,                 // the ice puzzle (sliding to the present)
         CHECK_SNOWMEN = 24,

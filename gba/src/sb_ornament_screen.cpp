@@ -42,7 +42,7 @@ namespace sb
         constexpr int ROW_COUNT = 4;
 
         // world_ornaments frames (tools/art/make_world_sprites.py) and ornament_marks frames.
-        constexpr int FRAME_STAR = 21, FRAME_GOLDEN_STAR = 22, FRAME_SPARKLE = 23;
+        constexpr int FRAME_STAR = 22, FRAME_SPARKLE = 23;
         constexpr int MARK_EMPTY = 0, MARK_EMPTY_STAR = 1;
 
         // The info panel (tile units) and its text column (Butano x of the panel's middle).
@@ -71,16 +71,6 @@ namespace sb
         {
             degrees %= 360;
             return bn::degrees_lut_sin(degrees < 0 ? degrees + 360 : degrees);
-        }
-
-        int star_state()   // 0 empty mount, 1 star, 2 golden star
-        {
-            if(! progress::all_gold())
-            {
-                return 0;
-            }
-
-            return progress::presents_found_count() >= progress::PRESENT_COUNT ? 2 : 1;
         }
 
         // Splits `text` into up to 2 lines that fit TEXT_MAX_W, at the space that makes them most even.
@@ -316,33 +306,43 @@ namespace sb
 
                 if(slot == STAR_SLOT)
                 {
-                    int state = star_state();
+                    int golds = GAME_COUNT - progress::gold_count();
+                    int presents = progress::presents_left();
                     _want(LINE_TITLE, "The Star", text_color::DARK, Y_TITLE);
                     _want(LINE_PLACE, "Top of the tree", text_color::BLUE, Y_PLACE);
 
-                    if(state == 0)
+                    // "5 more Golds": what's left of both goals (decision 0105), one line each.
+                    auto left_text = [](int left, const char* one, const char* more) {
+                        bn::string<40> text(to_text(left));
+                        text.append(left == 1 ? one : more);
+                        return text;
+                    };
+
+                    if(progress::ending_seen())
                     {
-                        _want(LINE_TIER, "Not yet", text_color::DARK, Y_TIER);
-                        _want(LINE_NEXT, "Next: the Star", text_color::GREEN, Y_NEXT);
-                        int to_go = GAME_COUNT - progress::gold_count();
-                        goal1 = "Gold on all 7";
-                        goal2 = to_text(to_go);
-                        goal2.append(" more to go");
-                    }
-                    else if(state == 1)
-                    {
-                        _want(LINE_TIER, "{ Star {", text_color::YELLOW, Y_TIER);
-                        _want(LINE_NEXT, "Next: Golden", text_color::GREEN, Y_NEXT);
-                        int to_find = progress::PRESENT_COUNT - progress::presents_found_count();
-                        bn::string<40> find("Find ");
-                        find.append(to_text(to_find));
-                        find.append(to_find == 1 ? " more present" : " more presents");
-                        wrap(find.c_str(), goal1, goal2);
+                        // (Presents can still be hidden in a save that saw the ending before v0.7.)
+                        _want(LINE_TIER, "{ Golden Star {", text_color::YELLOW, Y_TIER);
+                        _want(LINE_NEXT, presents > 0 ? "Still to find:" : "All done!", text_color::GREEN, Y_NEXT);
+
+                        if(presents > 0)
+                        {
+                            goal1 = left_text(presents, " present", " presents");
+                        }
                     }
                     else
                     {
-                        _want(LINE_TIER, "{ Golden Star {", text_color::YELLOW, Y_TIER);
-                        _want(LINE_NEXT, "All done!", text_color::GREEN, Y_NEXT);
+                        _want(LINE_TIER, "Not yet", text_color::DARK, Y_TIER);
+                        _want(LINE_NEXT, "Next: the Star", text_color::GREEN, Y_NEXT);
+
+                        if(golds > 0)
+                        {
+                            goal1 = left_text(golds, " more Gold", " more Golds");
+                        }
+
+                        if(presents > 0)
+                        {
+                            (golds > 0 ? goal2 : goal1) = left_text(presents, " more present", " more presents");
+                        }
                     }
                 }
                 else
@@ -436,16 +436,13 @@ namespace sb
 
             if(slot == STAR_SLOT)
             {
-                int state = star_state();
-
-                if(state == 0)
+                if(! progress::ending_seen())       // (the ending puts the star up, as on the map)
                 {
                     sprite = bn::sprite_items::ornament_marks.create_sprite(0, 0, MARK_EMPTY_STAR);
                 }
                 else
                 {
-                    sprite = bn::sprite_items::world_ornaments.create_sprite(0, 0, state == 2 ? FRAME_GOLDEN_STAR :
-                                                                                               FRAME_STAR);
+                    sprite = bn::sprite_items::world_ornaments.create_sprite(0, 0, FRAME_STAR);
                 }
             }
             else
@@ -472,7 +469,7 @@ namespace sb
 
         bool sparkles(int slot)
         {
-            return slot == STAR_SLOT ? star_state() > 0 : progress::earned_tier(slot) == progress::TIER_GOLD;
+            return slot == STAR_SLOT ? progress::ending_seen() : progress::earned_tier(slot) == progress::TIER_GOLD;
         }
 
         // The slot to go to from `from` with the D-pad (dx, dy), or `from` if there is none.

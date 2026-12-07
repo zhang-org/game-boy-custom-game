@@ -70,6 +70,11 @@ namespace sb::progress
     int presents_found_count();
     bool present_found(int index);
     void set_present_found(int index);
+    int presents_left();
+
+    // The ending (decision 0105) needs every ornament Gold and all the hidden presents, in any order. True when it
+    // should start: both are done, every ornament is handed over, and it hasn't been seen yet.
+    bool ending_due();
 
     // Snowman outfits, snowman index 0..3, outfit 0..3 (saved).
     int snowman_outfit(int index);

@@ -44,7 +44,7 @@ namespace sb
         //   HEADING  a heading (yellow), e.g. "Music"
         //   TEXT     a normal line (white): names, thanks, ...
         //   GAP      an empty line
-        //   CAST     everyone from sb_characters.cpp, one line each with their picture (no text needed)
+        //   CAST     everyone in character select's order (character_order), one line each with their picture (no text needed)
         //   LAST     the last line: it stops in the middle of the screen, then the credits end
         // Lines are at most ~30 characters (the screen is 240 px wide). Font icons: '{' star, '@' heart,
         // '}' music note, '|' present, '~' snowflake (sb_text.h).
@@ -83,7 +83,7 @@ namespace sb
             { 120, 35 }, { 101, 57 }, { 120, 61 }, { 139, 57 }, { 96, 81 }, { 120, 85 }, { 144, 81 },
         };
         constexpr int STAR_X = 120, STAR_Y = 11;
-        constexpr int STAR_FRAME = 21, GOLDEN_STAR_FRAME = 22, SPARKLE_FRAME = 23;   // world_ornaments frames
+        constexpr int STAR_FRAME = 22, SPARKLE_FRAME = 23;   // world_ornaments frames
         constexpr int STAR_START_Y = 100;       // where the star starts its flight up (between Adam and Charly)
         constexpr int STAR_FLIGHT = 130;        // frames the star takes to reach the top
         constexpr int ADAM_X = 92, CHARLY_X = 148;   // where Adam and Charly stand by the tree (feet on y 130)
@@ -135,8 +135,7 @@ namespace sb
         {
 
         public:
-            explicit tree_scene(bool golden) :
-                _golden(golden),
+            tree_scene() :
                 _bg(bn::regular_bg_items::ending_tree.create_bg(0, 0)),
                 _snow(20, 1)
             {
@@ -189,7 +188,7 @@ namespace sb
                 if(! _star)
                 {
                     _star = bn::sprite_items::world_ornaments.create_sprite(
-                                x - 120, y - 80, _golden ? GOLDEN_STAR_FRAME : STAR_FRAME);
+                                x - 120, y - 80, STAR_FRAME);
                     _star->set_bg_priority(3);
                     _star->set_z_order(-2);
                 }
@@ -260,8 +259,8 @@ namespace sb
 
                 if(_star_on_top)
                 {
-                    // The golden star sparkles all the time, the normal one now and then.
-                    int every = _golden ? 9 : 40;
+                    // The golden star sparkles all the time.
+                    constexpr int every = 9;
 
                     if(_time % every == 0)
                     {
@@ -301,7 +300,6 @@ namespace sb
             }
 
         private:
-            bool _golden;
             bn::regular_bg_ptr _bg;
             snowfall _snow;
             bn::vector<bn::sprite_ptr, GAME_COUNT> _ornaments;
@@ -333,11 +331,11 @@ namespace sb
         }
 
         // Part 1 and 2: the star, the lights and the group photo.
-        void tree_and_photo(bool golden)
+        void tree_and_photo()
         {
             bn::bg_palettes::set_transparent_color(bn::color(4, 6, 14));
             stop_music();
-            tree_scene tree(golden);
+            tree_scene tree;
 
             // Adam and Charly come to the tree from both sides.
             bn::optional<bn::sprite_ptr> guides[2];
@@ -409,7 +407,15 @@ namespace sb
 
             set_guides(FRAME_UP);
             tree.wait(30);
-            say(golden ? "Now the golden star on top!" : "Now the star on top!");
+
+            // (Watched again in a save that saw the ending before v0.7, with presents still hidden: not this line.)
+            if(progress::presents_left() == 0)
+            {
+                say("And all ten presents are back!");
+                tree.wait(100);
+            }
+
+            say("Now the golden star on top!");
             set_guides(FRAME_DOWN);
             tree.wait(60);
             set_guides(FRAME_UP);
@@ -530,6 +536,7 @@ namespace sb
             const char* text;
             credit kind;
             int character;      // CAST rows: who
+            int cast;           // ... and their place in character_order
             int y;              // top of the row in "credits space"
         };
 
@@ -557,13 +564,14 @@ namespace sb
                 {
                     for(int i = 0; i < character_count && ! rows.full(); ++i)
                     {
-                        rows.push_back({ character_name(i), credit::CAST, i, y });
+                        int who = character_order[i];
+                        rows.push_back({ character_name(who), credit::CAST, who, i, y });
                         y += row_height(credit::CAST);
                     }
                 }
                 else if(! rows.full())
                 {
-                    rows.push_back({ line.text, line.kind, -1, y });
+                    rows.push_back({ line.text, line.kind, -1, -1, y });
                     y += row_height(line.kind);
                 }
             }
@@ -576,7 +584,7 @@ namespace sb
             ground.set_priority(0);
             snowfall snow(18, 1);
 
-            // Everyone strolls along the snow at the bottom.
+            // Everyone strolls along the snow at the bottom, in the same order.
             bn::vector<bn::sprite_ptr, character_count> parade;
             bn::fixed parade_x = 0;
 
@@ -590,7 +598,7 @@ namespace sb
             for(int i = 0; i < character_count; ++i)
             {
                 // Already at their spots while the screen fades in.
-                bn::sprite_ptr sprite = character_sprite(i).create_sprite(parade_spot(i), PARADE_FEET_Y - 96,
+                bn::sprite_ptr sprite = character_sprite(character_order[i]).create_sprite(parade_spot(i), PARADE_FEET_Y - 96,
                                                                           FRAME_SIDE);
                 sprite.set_bg_priority(0);
                 sprite.set_z_order(-10);
@@ -634,7 +642,7 @@ namespace sb
 
                         if(row.kind == credit::CAST)
                         {
-                            text_x = (row.character % 2 == 0) ? 10 : -10;
+                            text_x = (row.cast % 2 == 0) ? 10 : -10;
                         }
 
                         generator.generate(text_x, ry, row.text, s.sprites);
@@ -646,7 +654,7 @@ namespace sb
                     {
                         // The picture stands on the left for every other name, on the right for the rest.
                         int half = text_width(row.text) / 2;
-                        bool left = row.character % 2 == 0;
+                        bool left = row.cast % 2 == 0;
                         int px = left ? 10 - half - 14 : -10 + half + 14;
                         s.portrait = character_sprite(row.character).create_sprite(px, ry, FRAME_DOWN);
                         s.portrait->set_bg_priority(1);
@@ -699,13 +707,13 @@ namespace sb
                     if(ending)
                     {
                         bool up = ((hold / 16) + i) % 2 == 0;
-                        parade[i].set_tiles(character_sprite(i).tiles_item(), up ? FRAME_CHEER : FRAME_DOWN);
+                        parade[i].set_tiles(character_sprite(character_order[i]).tiles_item(), up ? FRAME_CHEER : FRAME_DOWN);
                     }
                     else
                     {
                         int step = (t / 8 + i) % 4;
                         int frame = step == 1 ? FRAME_SIDE_WALK_A : step == 3 ? FRAME_SIDE_WALK_B : FRAME_SIDE;
-                        parade[i].set_tiles(character_sprite(i).tiles_item(), frame);
+                        parade[i].set_tiles(character_sprite(character_order[i]).tiles_item(), frame);
                     }
                 }
 
@@ -737,9 +745,9 @@ namespace sb
         }
     }
 
-    void play_ending(bool golden_star)
+    void play_ending()
     {
-        tree_and_photo(golden_star);
+        tree_and_photo();
         credits_roll(false);    // ends faded to black, with everything released
         update();               // Butano frees the last VRAM at the next frame
     }

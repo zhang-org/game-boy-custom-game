@@ -139,13 +139,14 @@ namespace sb
         // personalization doc (stage 4): the score lines and "Medium opens after Bronze" are gone.
         struct guide_line { int guide; const char* line1; const char* line2; };
         constexpr guide_line intro_lines[] = {
-            { 0, "Welcome to", "Snowberry! Merry Christmas!" },   // "Hi Ella! Welcome to"
+            { 0, "Welcome to", "Christmas Park!" },     // "Hi Ella! Welcome to"
             { 1, "Our tree is a bit barren.", "Please help us decorate it!" },
-            { 0, "Every game around town wins", "you an ornament. 7 in total!" },
+            { 0, "Every game in the park wins", "you an ornament. 7 in total!" },
             { 1, "Beat Easy for Bronze, Medium", "for Silver and Hard for Gold." },
-            { 0, "Get Gold in all 7 to help", "us decorate the tree!" },
-            { 1, "Click A on the tree to check", "your progress!" },
-            { 0, "It's a big town, so hold B", "to run. Have fun!" },
+            { 0, "Oh, and we lost 10 presents!", "They're all around the park." },
+            { 1, "Get all 7 Golds and find all", "10 presents to finish our tree!" },
+            { 0, "Click A on the tree to check", "your progress!" },
+            { 1, "It's a big park, so hold B", "to run. Have fun!" },
         };
 
         constexpr int max_npcs = world_npc_spot_count + 2;
@@ -638,16 +639,16 @@ namespace sb
             return key;
         }
 
-        // Called when every ornament is gold and the ending hasn't been seen yet: on map start, right after a
-        // handover, or when talking to the guides. The guides are next to the player (or at their spots);
+        // Called when progress::ending_due() (7 Golds handed over and all the presents found, decision 0105): on map start,
+        // right after a handover or the last present, or when talking to the guides. The guides are next to the player (or at their spots);
         // `first` / `second` are their names for the speech boxes ("Adam:", "Charly:"; the same name twice when
         // the player is one of them). The map then closes itself exactly like it does for the ornament screen,
         // plays the ending (run_exit_action()) and builds itself again afterwards, now with the star on the
         // tree (play_ending() marks the ending as seen).
         action start_ending(const bn::string_view& first, const bn::string_view& second)
         {
-            message(first, "All gold! You did it! The", "tree looks amazing!");
-            message(second, "It just needs one more thing:", "the star! Come on, let's go!");
+            message(first, "All 7 Golds and every present!", "You did it! What a tree!");
+            message(second, "It just needs one more thing:", "the golden star! Come on!");
             return action::ENDING;
         }
 
@@ -704,7 +705,7 @@ namespace sb
 
             case action::ENDING:
                 SB_SCENE_BEGIN("ending");
-                play_ending(progress::presents_found_count() == progress::PRESENT_COUNT);
+                play_ending();
                 SB_SCENE_END();
                 break;
 
@@ -1380,7 +1381,7 @@ namespace sb
                 y = world_tree_front.y + 1;
                 d = DIR_UP;
             }
-            else if(s == scenario::POST_ENDING || s == scenario::POST_ENDING_GOLD)
+            else if(s == scenario::POST_ENDING || s == scenario::OLD_ENDING)
             {
                 // Right below a guide, facing them: A starts the post-game talk (Charly, or Adam when the player
                 // is Charly). The tree is a step away.
@@ -1850,8 +1851,7 @@ namespace sb
 
                 if(progress::ending_seen())
                 {
-                    bool golden = progress::presents_found_count() == progress::PRESENT_COUNT;
-                    hang(world_tree_star.x, world_tree_star.y, golden ? 22 : 21, golden);
+                    hang(world_tree_star.x, world_tree_star.y, 22, true);
                 }
             };
 
@@ -5867,6 +5867,21 @@ namespace sb
                 scripted = false;
             };
 
+            // "3 presents are still lost." / "1 present is still lost." Only how many, never where (Adam's rule).
+            auto presents_left_text = []() {
+                int left = progress::presents_left();
+                bn::string<48> text(to_text(left));
+                text.append(left == 1 ? " present is still lost." : " presents are still lost.");
+                return text;
+            };
+
+            // Every ornament is Gold, but there are presents left to find (guide g starts).
+            auto nearly_done = [&](int g) {
+                say(g, "All 7 ornaments are Gold!", "Our tree is nearly done!");
+                say(1 - g, presents_left_text(), progress::presents_left() == 1 ? "Find it and the star goes up!" :
+                                                                                  "Find them and the star goes up!");
+            };
+
             // "Wow, you earned the Silver ornament for Snow Dash!": the ornament rises over your head with a
             // jingle, then flies to its hook on the tree. Repeats for every game with a new ornament (only the
             // best new tier: earned keeps the best one), each time with what just opened and the next goal.
@@ -6050,6 +6065,12 @@ namespace sb
                     first = 1 - first;
                 }
 
+                // The last Gold, but presents are still missing: no star yet.
+                if(progress::all_gold() && ! progress::ending_seen() && progress::presents_left() > 0)
+                {
+                    nearly_done(first);
+                }
+
                 // Each handover said what just opened, so that's not news any more: no "!" over the guides for it
                 // (update_news()) and no "Medium is open now in ..." again in their next hint (give_hint()).
                 g_hint_key = progress_key();
@@ -6127,16 +6148,7 @@ namespace sb
                 }
                 else if(progress::all_gold())
                 {
-                    say(g, "Thank you! Our tree is the", "prettiest in the world!");
-                    int hidden = progress::PRESENT_COUNT - progress::presents_found_count();
-
-                    if(hidden > 0)
-                    {
-                        bn::string<48> psst("Psst! ");
-                        psst.append(to_text(hidden));
-                        psst.append(hidden == 1 ? " present is still" : " presents are still");
-                        say(other, psst, "hidden. Looked behind trees?");
-                    }
+                    nearly_done(g);     // (with every present found too, it's the ending: progress::ending_due())
                 }
                 else
                 {
@@ -6171,6 +6183,14 @@ namespace sb
                     where.append(game(pick).place);
                     where.append("!");
                     say(told ? g : other, where, "We know you can do it!");
+
+                    // (A box of its own: next to "It's at the ..." it sounded as if the presents were there.)
+                    if(progress::presents_left() > 0)
+                    {
+                        bn::string<48> lost("And ");
+                        lost.append(presents_left_text());
+                        say(told ? other : g, lost, "Keep your eyes open!");
+                    }
                 }
 
                 // (No "Thanks! / Explain again" menu after the hint any more: the talk just ends.)
@@ -6187,13 +6207,14 @@ namespace sb
 
                 // The presents.
                 int found = progress::presents_found_count();
+                int left = progress::presents_left();
 
-                if(found == progress::PRESENT_COUNT)
+                if(left == 0)
                 {
                     bn::string<48> all("All ");
                     all.append(to_text(progress::PRESENT_COUNT));
-                    all.append(" presents found! That's");
-                    say(g, all, "why our star is GOLDEN!");
+                    all.append(" presents found!");
+                    say(g, all, "You're a present detective!");
                 }
                 else
                 {
@@ -6202,8 +6223,20 @@ namespace sb
                     line1.append(" of ");
                     line1.append(to_text(progress::PRESENT_COUNT));
                     line1.append(" found.");
-                    say(g, line1, found == 0 ? "They're hidden all over town!" :
-                                  "The rest are well hidden. Hmm...");
+                    bn::string<48> line2("Can you find ");      // (a save that saw the ending before v0.7)
+
+                    if(found == 0 || left == 1)
+                    {
+                        line2.append(found == 0 ? "them all?" : "the last one?");
+                    }
+                    else
+                    {
+                        line2.append("the other ");
+                        line2.append(to_text(left));
+                        line2.append("?");
+                    }
+
+                    say(g, line1, line2);
                 }
 
                 // The King of the Pond, once anyone has caught him (progress::king_caught_count(), everyone together).
@@ -6229,7 +6262,7 @@ namespace sb
                     "Sweet! Right up to the stars!",           // Gingerbread Jump
                     "The fish know you by name!",       // Ice Fishing
                     "The pony says thank you!",         // Winter Derby
-                    "Snowball champion of town!",       // Snowball Fight
+                    "Snowball champion of the park!",       // Snowball Fight
                 };
 
                 if(int most = most_played_game(); most >= 0)
@@ -6280,7 +6313,7 @@ namespace sb
                 constexpr const char* mine_lines[3][2] = {
                     { "That's YOU! Show-off!", "Ha ha, just kidding. Wow!" },
                     { "Nice! But can you beat", "your own record?" },
-                    { "Look at that! Nobody in town", "can catch you now!" },
+                    { "Look at that! Nobody in the", "park can catch you now!" },
                 };
                 constexpr const char* other_lines[3][2] = {
                     { "Ooh, beat that and the", "record is yours!" },
@@ -6321,12 +6354,6 @@ namespace sb
                 }
             };
 
-            // When everything is gold (and the ending hasn't been seen): see start_ending().
-            auto ending_due = [&]() {
-                // (all_gold() counts earned ornaments: the last one is handed over first, then the ending starts)
-                return progress::all_gold() && ! progress::ending_seen() && progress::pending_handover_game() < 0;
-            };
-
             // Press A facing Adam or Charly.
             auto talk_to_guide = [&](npc& n) {
                 int g = n.spot - world_npc_spot_count;
@@ -6342,12 +6369,12 @@ namespace sb
                 {
                     postgame_talk(g);
                 }
-                else if(! ending_due())
+                else if(! progress::ending_due())
                 {
                     give_hint(g);
                 }
 
-                if(ending_due())
+                if(progress::ending_due())
                 {
                     next = start_ending(guide_label(g), guide_label(1 - g));
                 }
@@ -6612,9 +6639,10 @@ namespace sb
                 }
             };
 
-            // Every present found: the guides are thrilled, and the star on the tree turns golden (now, if it's
-            // already up, or when the ending puts it up).
+            // Every present found: the guides say thanks. An ornament still to hand over comes first, then the ending if
+            // every Gold is on the tree (decision 0105), or how many Golds are left.
             auto all_presents_found = [&]() {
+                int old_dir = dir;
                 scripted = true;
                 animate_extras();
                 bn::string<48> all("ALL ");
@@ -6622,48 +6650,31 @@ namespace sb
                 all.append("?! Thanks for finding");
                 message(guide_label(0), all, "our lost presents!");
 
-                if(progress::ending_seen())
+                if(progress::pending_handover_game() >= 0)
                 {
-                    // The presents are all far from the tree: the camera goes to look at the star (like a
-                    // handover's flight, hand_over()) so the player sees it turn golden, then comes back.
-                    int home_x = cam_x.right_shift_integer();
-                    int home_y = cam_y.right_shift_integer();
-                    int star_x = world_tree_star.x - HALF_MAP;
-                    int star_y = world_tree_star.y - HALF_MAP + 40;     // (the star above the speech box)
-                    bool pan = bn::abs(star_x - home_x) > 104 || bn::abs(world_tree_star.y - HALF_MAP - home_y) > 64;
-                    auto ease = [](int t) { return t * t / 1000 * (3000 - 2 * t) / 1000; };     // slow at both ends
+                    hand_over();
+                }
 
-                    auto pan_between = [&](int x0, int y0, int x1, int y1) {
-                        for(int i = 1; i <= 32; ++i)
-                        {
-                            int e = ease(i * 1000 / 32);
-                            pan_camera(x0 + (x1 - x0) * e / 1000, y0 + (y1 - y0) * e / 1000);
-                            idle(1);
-                        }
-                    };
-
-                    if(pan)
-                    {
-                        pan_between(home_x, home_y, star_x, star_y);
-                        idle(10);
-                    }
-
-                    hang_ornaments();
-                    sfx(bn::sound_items::sfx_record);
-                    twinkle_at(world_tree_star.x - HALF_MAP, world_tree_star.y - HALF_MAP, 48);
-                    message(guide_label(1), "Look at the tree! Our star", "turned GOLDEN! Sparkly!");
-
-                    if(pan)
-                    {
-                        pan_between(cam_x.right_shift_integer(), cam_y.right_shift_integer(), home_x, home_y);
-                        pan_camera(home_x, home_y);
-                    }
+                if(progress::ending_due())
+                {
+                    next = start_ending(guide_label(0), guide_label(1));
+                }
+                else if(progress::ending_seen())
+                {
+                    message(guide_label(1), "Now everyone has a present", "under the tree. Yay!");
                 }
                 else
                 {
-                    message(guide_label(1), "When our tree is finished,", "it gets a GOLDEN star!");
+                    int left = GAME_COUNT - progress::gold_count();
+                    bn::string<48> golds("Now ");
+                    golds.append(to_text(left));
+                    golds.append(left == 1 ? " more Gold, and" : " more Golds, and");
+                    message(guide_label(1), golds, "the golden star goes up!");
                 }
 
+                update();       // (so the A that closed the box doesn't also throw a snowball)
+                update_news();
+                face_player(old_dir);
                 scripted = false;
             };
 
@@ -6788,7 +6799,7 @@ namespace sb
                 play_music(bn::music_items::map_song);
                 face_player(dir);
 
-                if(progress::presents_found_count() == progress::PRESENT_COUNT)
+                if(progress::presents_left() == 0)
                 {
                     all_presents_found();
                 }
@@ -9510,7 +9521,7 @@ namespace sb
 
                 // Looks up at the star on the tree (out of sight from in front of it, let alone from a door),
                 // takes the shot, looks back. A or B ends it at once, back on the player, and an A also counts
-                // for the walk loop (queued_a): in postending / postgold a quick A starts the talk with the guide
+                // for the walk loop (queued_a): in postending / oldending a quick A starts the talk with the guide
                 // instead of being lost during the pan.
                 auto star_shot = [&](const bn::string_view& name) {
                     int home_x = cam_x.right_shift_integer();
@@ -9569,12 +9580,12 @@ namespace sb
                     star_shot("scenario_lastgold");
                     g_dev_scenario = scenario::NONE;
                 }
-                else if(s == scenario::POST_ENDING || s == scenario::POST_ENDING_GOLD)
+                else if(s == scenario::POST_ENDING || s == scenario::OLD_ENDING)
                 {
                     star_shot(scenario_shot_name(s));
                     g_dev_scenario = scenario::NONE;
                 }
-                else if(s == scenario::ICE || s == scenario::PRESENT_LAST || s == scenario::MEDIUM_OPENED ||
+                else if(s == scenario::ICE || s == scenario::PRESENT_LAST || s == scenario::PRESENT_ENDING || s == scenario::MEDIUM_OPENED ||
                         s == scenario::AS_ADAM || s == scenario::AS_CHARLY || s == scenario::TOUR)
                 {
                     dev_shot = scenario_shot_name(s);
@@ -9646,7 +9657,7 @@ namespace sb
                 }
 #endif
 
-                if(ending_due())
+                if(progress::ending_due())
                 {
                     next = start_ending(guide_label(0), guide_label(1));
                 }
@@ -9659,7 +9670,7 @@ namespace sb
                 scripted = false;
             }
 
-            if(next == action::NONE && ending_due())
+            if(next == action::NONE && progress::ending_due())
             {
                 next = start_ending(guide_label(0), guide_label(1));
             }
@@ -9826,6 +9837,11 @@ namespace sb
                     if(int p = present_at(cell_x, cell_y); p >= 0)
                     {
                         collect_present(p);
+
+                        if(next != action::NONE)
+                        {
+                            break;      // the last present: the ending starts
+                        }
                     }
                 }
 
