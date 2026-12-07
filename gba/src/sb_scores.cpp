@@ -60,11 +60,11 @@ namespace sb
         };
         constexpr int PAGE_COUNT = sizeof(PAGES) / sizeof(PAGES[0]);
 
-        // Hidden until it's unlocked in the game: Snow Dash's Endless (the skis, decision 0065) and Ma Long.
+        // Hidden until it's unlocked in the game: the Endless modes, Cross-country and Ma Long (decision 0104).
         bool page_open(const score_page& page)
         {
-            return page.game == GAME_SLED ? progress::skis_unlocked() :
-                   page.tally == MALONG ? progress::malong_in_menu() : true;
+            return page.tally == MALONG ? progress::malong_in_menu() :
+                   page.tally >= 0 || progress::endless_unlocked(page.game);
         }
 
         // Who is at `place` (0..4) of a page, and their score or wins (0: nobody).
@@ -277,7 +277,7 @@ namespace sb
         };
 
         // The page a game opens on: the first one with a score (the hardest level, as in the list), else its first. -1 if
-        // they're all still hidden (Snow Dash before the skis).
+        // they're all still hidden (Snow Dash before the skis, Winter Derby before its Gold).
         int first_page(int game_id)
         {
             int first = -1;

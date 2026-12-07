@@ -238,6 +238,16 @@ namespace sb::progress
         return level <= 0 || earned_tier(game) >= level;
     }
 
+    const char* gold_opens(int game)
+    {
+        return game == GAME_HORSE ? "Cross-country" : game == GAME_SNOWBALL ? "Endless" : nullptr;
+    }
+
+    bool endless_unlocked(int game)
+    {
+        return game == GAME_SLED ? skis_unlocked() : ! gold_opens(game) || earned_tier(game) >= TIER_GOLD;
+    }
+
     const char* goal_text(int game, int tier)
     {
         if(! valid_game(game) || tier < TIER_BRONZE || tier > TIER_GOLD)

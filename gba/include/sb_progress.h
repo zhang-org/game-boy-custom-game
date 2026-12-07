@@ -37,6 +37,12 @@ namespace sb::progress
     // Level 0 is always open; level 1 needs Bronze, level 2 needs Silver.
     bool level_unlocked(int game, int level);
 
+    // The game's extra mode (Snow Dash's and Snowball Fight's Endless, Winter Derby's Cross-country) is hidden, with its
+    // scores, until this: Snow Dash needs the skis (decision 0065), the other two their Gold (decision 0104).
+    bool endless_unlocked(int game);
+    // The mode that the game's Gold opens ("Cross-country"), or nullptr.
+    const char* gold_opens(int game);
+
     // The goal for a tier, short (fits ~26 characters): "Win on Medium", "Reach 50".
     const char* goal_text(int game, int tier);
     // The next goal with its tier name, "Silver: Reach 50", or "All gold!" when the game is done.

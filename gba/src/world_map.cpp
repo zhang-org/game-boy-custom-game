@@ -6013,6 +6013,13 @@ namespace sb
                         bn::string<48> done(title);
                         done.append("! Amazing!");
                         say(first, "That's Gold! You mastered", done);
+
+                        if(const char* mode = progress::gold_opens(game_id))
+                        {
+                            bn::string<48> opened(mode);
+                            opened.append(" is open now!");
+                            say(first, opened, "Go and set a high score!");
+                        }
                     }
                     else
                     {

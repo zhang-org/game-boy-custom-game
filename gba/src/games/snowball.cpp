@@ -26,7 +26,7 @@
 //     Medium / Hard = Bronze / Silver / Gold.
 //   * Endless: you have 3 lives; everyone else is after you, 1 hit knocks them out and someone new walks in.
 //     Score = your hits. It starts with 2 of them and more join (up to 5) as your score goes up, and they get
-//     better. Broken walls are rebuilt after a while.
+//     better. Broken walls are rebuilt after a while. Hidden until the Gold (decision 0104).
 // (Team 3v3 is gone since decision 0104.)
 //
 // Records (decisions 0013 and 0017-record-slots.md): Battle Royale counts each person's wins per level (sb::record_win,
@@ -81,6 +81,7 @@
 #include "sb_core.h"
 #include "sb_devlog.h"
 #include "sb_games.h"
+#include "sb_progress.h"
 #include "sb_save.h"
 #include "sb_scores.h"
 #include "sb_text.h"
@@ -4764,7 +4765,7 @@ bn::string<40> sb::snowball_best_text(bool compact)
 // game_info::mode_record). The names are the modes' names in MODES.
 bool sb::snowball_mode_record(int index, const char*& name, bn::string<40>& text)
 {
-    if(index == 0)
+    if(index == 0 && progress::endless_unlocked(GAME_SNOWBALL))
     {
         name = MODES[MODE_ENDLESS].name;
         text = endless_record_text(true);
@@ -4797,7 +4798,16 @@ void sb::snowball_run()
 #else
             while(true)
             {
-                bool chosen = mode_menu(GAME_SNOWBALL, MODES, g_mode_choice, g_level_choice);
+                // Endless is hidden until the Gold (decision 0104).
+                bn::span<const game_mode> modes(MODES);
+
+                if(! progress::endless_unlocked(GAME_SNOWBALL))
+                {
+                    modes = modes.first(1);
+                    g_mode_choice = MODE_ROYALE;
+                }
+
+                bool chosen = mode_menu(GAME_SNOWBALL, modes, g_mode_choice, g_level_choice);
                 panel_clear();
 
                 if(! chosen)
