@@ -728,6 +728,11 @@ namespace sb
                     frame->set_priority(1);
                 }
 
+                // The old page's tiles are only free from the next frame on. Over a full game (a Winter Derby ride) the
+                // old and the new page didn't both fit: a crash.
+                view.clear();
+                update();
+
                 if(card)
                 {
                     view.show_card(game_id, page, count, hint.c_str());

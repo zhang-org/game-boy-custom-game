@@ -27,6 +27,7 @@ namespace sb
         void update(int score, int x, int y);
         // The run is ahead of the record (or there is none): a "Best" on the screen should follow the score now.
         [[nodiscard]] bool leading(int score) const { return score > _best; }
+        [[nodiscard]] bool showing() const { return _t > 0; }
         void clear();
         void set_visible(bool visible);
 

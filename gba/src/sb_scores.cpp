@@ -127,20 +127,21 @@ namespace sb
             return text;
         }
 
-        // Someone's head and shoulders (rows 8-23 of their sheet's front view), hat and all. Nothing if there's no
-        // palette or tiles left (over a busy game).
-        bn::optional<bn::sprite_ptr> make_face(int character, int x, int y)
+        // Someone's head and shoulders (rows 8-23 of their sheet's front view), or the top of their Santa hat (rows 0-7,
+        // right above). Nothing if there's no palette or tiles left (over a busy game).
+        bn::optional<bn::sprite_ptr> make_face(int character, int x, int y, bool hat_top = false)
         {
             const bn::sprite_item& item = character_sprite(character);
-            bn::sprite_tiles_item head(item.tiles_item().graphics_tiles_ref(FRAME_DOWN).subspan(2, 4), bn::bpp_mode::BPP_4);
+            bn::sprite_tiles_item head(item.tiles_item().graphics_tiles_ref(FRAME_DOWN).subspan(hat_top ? 0 : 2, hat_top ? 2 : 4),
+                                       bn::bpp_mode::BPP_4);
             bn::optional<bn::sprite_tiles_ptr> tiles = head.create_tiles_optional();
             bn::optional<bn::sprite_palette_ptr> palette = item.palette_item().create_palette_optional();
             bn::optional<bn::sprite_ptr> result;
 
             if(tiles && palette)
             {
-                bn::sprite_builder builder(bn::sprite_shape_size(16, 16), bn::move(*tiles), bn::move(*palette));
-                builder.set_position(x, y);
+                bn::sprite_builder builder(bn::sprite_shape_size(16, hat_top ? 8 : 16), bn::move(*tiles), bn::move(*palette));
+                builder.set_position(x, hat_top ? y - 12 : y);
                 builder.set_bg_priority(0);
                 result = builder.release_build_optional();
             }
@@ -219,6 +220,14 @@ namespace sb
                     if(bn::optional<bn::sprite_ptr> face = make_face(entry.character, -74, y))
                     {
                         _pictures.push_back(bn::move(*face));
+
+                        if(progress::santa_hat_on(entry.character))
+                        {
+                            if(bn::optional<bn::sprite_ptr> hat = make_face(entry.character, -74, y, true))
+                            {
+                                _pictures.push_back(bn::move(*hat));
+                            }
+                        }
                     }
 
                     // The one playing now stands out; the run that just came in even more.
@@ -260,7 +269,7 @@ namespace sb
 
         private:
             label _title, _sub, _footer, _ranks[2], _names[top_places], _values[top_places];
-            bn::vector<bn::sprite_ptr, top_places + 3> _pictures;
+            bn::vector<bn::sprite_ptr, top_places * 2 + 3> _pictures;
             int _mine = -1, _t = 0;
 
             static bool more_pages(const score_page& page)
@@ -384,6 +393,21 @@ namespace sb
             {
                 draw_name(row);
                 bn::string<40> text = best_record_text(row, true);
+
+                if(text.empty())
+                {
+                    // Only a score in another mode (Endless, Cross-country): that one.
+                    const score_page& page = PAGES[first_page(row)];
+
+                    if(top_entry entry = entry_at(page, 0); entry.score > 0)
+                    {
+                        text = page.name;
+                        text.append(" ");
+                        text.append(value_text(page, entry.score));
+                        text.append("  ");
+                        text.append(character_name(entry.character));
+                    }
+                }
 
                 if(text_width(game(row).title) + 4 + text_width(text) > RIGHT_X - LEFT_X)
                 {

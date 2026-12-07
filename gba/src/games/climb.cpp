@@ -751,7 +751,12 @@ namespace
 
             step_zone();
             step_popups();
-            _new_best.update(metres(), 0, -24);
+
+            // (It waits for a place's name or an ornament to go first.)
+            if(_new_best.showing() || (_popup_t <= 0 && _notice_t <= 0))
+            {
+                _new_best.update(metres(), 0, -24);
+            }
 
             if(_phase != phase::MOMENT && _phase != phase::CATCH)
             {
