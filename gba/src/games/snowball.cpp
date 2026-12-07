@@ -4799,7 +4799,7 @@ namespace
         { "Throw", THROW_LABELS, THROW_TIP, sb::KEY_A },
         { "Roll", ROLL_LABELS, ROLL_TIP, sb::KEY_B },
         { "Dodge", DODGE_LABELS, DODGE_TIP, sb::KEY_DPAD },
-        { "Endless", PAUSE_LABELS, "You have 3 lives, they have 1. Hurt? 15 hits bring a heart!", sb::KEY_START },
+        { "Endless", PAUSE_LABELS, "You have 3 lives, they have 1. Hurt? A heart will show up!", sb::KEY_START },
     };
     enum controls_page_index { PAGE_WALK, PAGE_THROW, PAGE_ROLL, PAGE_DODGE, PAGE_MODE };
 

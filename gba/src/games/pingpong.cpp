@@ -5632,12 +5632,12 @@ namespace
     // The result box after a match against Ma Long: no ornament, no records, just the wins against him (decision
     // 0040). `first`: this win gave you the golden paddle (the celebration already played its jingle). Returns
     // true to play again.
-    // The title after a lost match.
-    const char* lost_title()
+    // The title after a lost match ("Not really" only when it wasn't close: decision 0112).
+    const char* lost_title(const match& g)
     {
         constexpr const char* titles[] = { "Good game!", "Blame the paddle!", "So close! (Not really.)" };
         static int last = -1;
-        return titles[sb::pick_line(3, last)];
+        return titles[sb::pick_line(g.cpu_points - g.my_points >= 3 ? 3 : 2, last)];
     }
 
     bool show_malong_results(const match& g, bool won, bool first)
@@ -5649,7 +5649,7 @@ namespace
 
         sb::panel(3, 0, 24, 14);
         sb::label title, result, heading, wins_label, paddle_label;
-        title.set(0, -70, won ? "You win!" : lost_title(), sb::text_color::BLUE, sb::align::CENTER);
+        title.set(0, -70, won ? "You win!" : lost_title(g), sb::text_color::BLUE, sb::align::CENTER);
         bn::string<40> text(won ? "You beat Ma Long " : "Ma Long won ");
         text.append(sb::to_text(bn::max(g.my_points, g.cpu_points)));
         text.append("-");
@@ -5706,7 +5706,7 @@ namespace
 
         sb::panel(3, 0, 24, 14);
         sb::label title, result, heading, lines[3], you_label, record_label;
-        title.set(0, -70, won ? "You win!" : lost_title(), sb::text_color::BLUE, sb::align::CENTER);
+        title.set(0, -70, won ? "You win!" : lost_title(g), sb::text_color::BLUE, sb::align::CENTER);
 
         bn::string<40> text(won ? "You beat " : "");
         text.append(sb::character_name(g.opponent));
