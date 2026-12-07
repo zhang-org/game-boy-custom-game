@@ -2,7 +2,7 @@
 
 For Adam and Charly, before a Miyoo Mini Plus is given as a gift. About 10 minutes plus the power-cut test.
 
-**Why this exists:** the game writes its save at once, but only into the emulator's memory. RetroArch (the emulator inside Onion) copies it to the SD card when you close the game, or every `autosave_interval` seconds. Onion ships with that set to `"0"` (off), so a battery that dies mid-game loses everything since the game was started. The script below turns it on. Background: [decision 0113](decisions/0113-saving-crashes-jingle-bells.md).
+**Why this exists:** the game writes its save at once, but only into the emulator's memory. RetroArch (the emulator inside Onion) copies it to the SD card when you close the game, or every `autosave_interval` seconds. Onion ships with that set to `"0"` (off), so a battery that dies mid-game loses everything since the game was started (or the whole save, if the game had never been closed properly). The script below turns it on. Background: [decision 0113](decisions/0113-saving-crashes-jingle-bells.md).
 
 ## Checklist
 
@@ -11,7 +11,7 @@ For Adam and Charly, before a Miyoo Mini Plus is given as a gift. About 10 minut
    - Mac: `tools/miyoo/setup-card.sh "/Volumes/ONION" --rom gba/christmas_park.gba`
    - Windows (PowerShell): `.\tools\miyoo\setup-card.ps1 E:\ -Rom .\gba\christmas_park.gba`
 
-   Leave out the ROM option to only fix the setting. The script checks that it is an Onion card, backs up `retroarch.cfg` once (`retroarch.cfg.bak-before-christmas-park`), sets `autosave_interval = "10"`, prints the line before and after, and copies the ROM to `Roms/GBA/christmas_park.gba`. It is safe to run twice and never touches save files. It also lists any per-core or per-game override file that sets `autosave_interval` to something else (those win over `retroarch.cfg`). If it says DIFFERENT, fix that file and run it again; the script doesn't edit them.
+   Leave out the ROM option to only fix the setting. The script checks that it is an Onion card, backs up `retroarch.cfg` once (`retroarch.cfg.bak-before-christmas-park`), sets `autosave_interval = "10"`, prints the line before and after, and copies the ROM to `Roms/GBA/christmas_park.gba` (replacing an older version also renames its save states to `.old`). It is safe to run twice and never touches save files. It also lists any per-core or per-game override file that sets `autosave_interval` to something else (those win over `retroarch.cfg`). If it says DIFFERENT, fix that file and run it again; the script doesn't edit them.
 3. **Check Onion's low-battery save.** On the Miyoo: Tweaks > System > "Low batt.: Save and exit". It should show `< 4%` (the default; anything but Off is fine). This is the clean path: Onion closes RetroArch properly, which writes the save. It only works while `savestate_auto_save = "true"` in `retroarch.cfg`, which the script warns about and never changes. A battery that drops faster than Onion checks (it can happen on a worn battery) is what the autosave is for.
 4. **Power-cut test** (once per card, and once on the first card of every new Onion version):
    1. Start the game and earn something that saves: a new high score on an arcade game, or an ornament. Look for the small blinking save icon in the top right.
@@ -32,13 +32,9 @@ These numbers are the Linux defaults; the Miyoo's firmware may change them (not 
 ## Putting a newer ROM on a card
 
 - **Keep the same file name, `christmas_park.gba`**, in `Roms/GBA/`. RetroArch finds the save by the ROM's file name (`Saves/CurrentProfile/saves/gpSP/christmas_park.srm`, or `.../mGBA/` if that core is used), so the save keeps working. Don't touch that `.srm` file.
-- **Delete the game's automatic save state.** Onion restarts a game from its last automatic state, and a state made by an older ROM can crash a newer one. Delete these, if they exist:
-  - `Saves/CurrentProfile/states/gpSP/christmas_park.state.auto`
-  - `Saves/CurrentProfile/states/gpSP/christmas_park.state.auto.png`
-  - the same two in `Saves/CurrentProfile/states/mGBA/`
-  - any `christmas_park.state1`, `.state2`, ... in those folders (states saved by hand)
-
-  The script does it for you: `setup-card.sh <card> --rom <new rom> --clear-state` (Windows: `-ClearState`). Without that flag it lists the files when it replaces a ROM.
+- **Use the script** (`--rom <new rom>`, Windows `-Rom`): it also sets the old version's save states aside. Onion restarts a game from its last automatic state, and **a state made by v0.7.2 or older freezes v0.8**. From v0.8 on the game notices another version's state and starts again by itself, but the script still sets them aside.
+- **Copied the ROM by hand?** Run the script with `--clear-state` (Windows `-ClearState`), or rename or delete every `christmas_park.state*` file in the folders under `Saves/CurrentProfile/states/`.
+- **The game shows a frozen or black picture at the start:** it's an old state. Put the card in the computer and do the same.
 - Run the script again after any Onion update that reinstalls RetroArch, and after "Reset RetroArch configuration".
 
 ## Notes for whoever maintains this

@@ -9,16 +9,20 @@ A Miyoo's battery died while playing v0.7.2 and the save was gone.
 
 ## Saving
 - **SD cards:** Adam and Charly prepare every family Miyoo's SD card before gifting. A script for Mac and one for Windows set `autosave_interval = "10"` in the card's `retroarch.cfg` (backup first, safe to run twice), and `docs/miyoo-setup.md` has the checklist, including a power-cut test.
-- **An old save state never overwrites a newer save:** the game notices that SRAM is newer than its memory, writes nothing, and starts again from SRAM.
+- **An old save state never overwrites a newer save:** the game notices that SRAM is newer than its memory, writes nothing, and starts again from SRAM. If SRAM is the older one, it still wins.
+- **Another version's save state** freezes the game. From v0.8 on the gift ROM notices it and starts again. A v0.7.2 state in v0.8 can't be caught (mGBA refuses it, because `ROMCODE` in the Makefile changes with every release; gpSP doesn't), so the card scripts rename old states to `.old`.
+- **Saved when it's won, not when the round ends:** the ornaments of Jingle Flap, Gingerbread Jump, Snow Dash, Snowball Fight and Ping Pong. Quitting Ice Fishing keeps an ornament its score reached. Winter Derby and Ping Pong can't be paused once the round is decided.
 - **Save icon:** small and blinking in the top right for about 2 seconds whenever story progress or a high score is saved. It means "saved in the game"; with the setting above RetroArch writes it out within 10 seconds, and it is safely on the SD card up to about 45 seconds after the change (Linux keeps a written file in its cache for about 30 to 35 more seconds; checked 2026-12-07, see `docs/miyoo-setup.md`).
 
 ## Crashes
 - In the gift ROM an error must never be a dead end: the game starts again by itself with the progress kept. The dev ROM still shows the error screen.
+- It also starts again after 10 seconds stuck or when the stack runs over. From the third crash in a row it waits 5 seconds each time.
+- Text with no sprite, palette or tiles left is left out instead of being an error (gift ROM). The park's path search no longer uses 3 KB of the stack.
 
 ## Cross-country opens with Ella's visit (like Cherry's skis, 0065)
 - It stays out of the mode menu, the how-to, the map and High Scores until the visit, not just until the Gold. The visit comes once, on the map, after the Winter Derby Gold has been handed over. A save that already has the Gold gets it the next time it's on the map; old Cross-country scores come back with it.
 - The Gold banner and the guides no longer say "Cross-country is now open!". Snow Fort's Endless still opens with its Gold.
-- Ella walks up. Playing as Ella, Alyssa does. Saved in record slot 46 `JINGLE_BELLS` (bit 0 unlocked, bit 1 visit done); Reset story clears it.
+- Ella walks up. Playing as Ella, Alyssa does. Saved in record slot 46 `JINGLE_BELLS` (bit 0 unlocked, bit 1 visit done, both in one write as the gift is given, so a crash or power cut can't lose or repeat it); Reset story clears it.
 - **The gift:** a red harness with gold jingle bells on the pony. Once given it shows in all of Winter Derby (Easy, Medium, Hard, Cross-country, the how-to) and on the pony in the park. The bells jingle when she jumps.
 
 ### The lines ("/" = row break, one box per bullet, [n] = the player)

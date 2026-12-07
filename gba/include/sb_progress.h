@@ -117,9 +117,8 @@ namespace sb::progress
     // Derby and in the park), and it unlocks Cross-country, which is hidden until then like Snow Dash's Endless.
     // Saved in record slot JINGLE_BELLS (46): bit 0 unlocked, bit 1 the walk-up done. Reset story clears it.
     bool bells_unlocked();
-    void unlock_bells();                    // saved (once)
     bool bells_visit_done();                // Ella (or Alyssa) has been to see the player about the bells
-    void set_bells_visit_done();            // saved (once)
+    void give_bells();                      // both bits in one save: a crash or power cut can't lose or repeat the gift
 
     // Ma Long, Ping Pong's secret opponent (decision 0040), just for fun like the King of the Pond: no effect on
     // ornaments, goals, levels or the ending. Saved in record slot PINGPONG_MALONG (35); Reset story clears it.

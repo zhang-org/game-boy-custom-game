@@ -745,27 +745,19 @@ namespace sb::progress
 #endif
     }
 
-    void unlock_bells()
-    {
-        if(! field(BELLS_SLOT, BELLS_UNLOCKED_BIT, 1))
-        {
-            set_field(BELLS_SLOT, BELLS_UNLOCKED_BIT, 1, 1);
-            SB_EV("bells unlocked");
-            SB_DEV_ONLY(devlog::check_progress();)
-        }
-    }
-
     bool bells_visit_done()
     {
         return field(BELLS_SLOT, BELLS_VISIT_BIT, 1);
     }
 
-    void set_bells_visit_done()
+    void give_bells()
     {
-        if(! bells_visit_done())
+        constexpr int both = (1 << BELLS_UNLOCKED_BIT) | (1 << BELLS_VISIT_BIT);
+
+        if(extra_score(BELLS_SLOT) != both)
         {
-            set_field(BELLS_SLOT, BELLS_VISIT_BIT, 1, 1);
-            SB_EV("bells visit done");
+            set_extra_score(BELLS_SLOT, both);
+            SB_EV("bells unlocked");
             SB_DEV_ONLY(devlog::check_progress();)
         }
     }
@@ -1235,11 +1227,10 @@ namespace sb::progress
             int horse_before = earned_tier(GAME_HORSE);
             check(! bells_unlocked() && ! bells_visit_done() && extra_score(BELLS_SLOT) == 0, "bells: none on a fresh save");
             check(! gold_opens(GAME_HORSE) && ! endless_unlocked(GAME_HORSE), "bells: Cross-country hidden without them");
-            set_bells_visit_done();
-            check(bells_visit_done() && ! bells_unlocked() && extra_score(BELLS_SLOT) == 2, "bells: the walk-up alone");
-            unlock_bells();
-            unlock_bells();
-            check(bells_unlocked() && endless_unlocked(GAME_HORSE) && extra_score(BELLS_SLOT) == 3, "bells: unlocked (twice)");
+            give_bells();
+            give_bells();
+            check(bells_unlocked() && bells_visit_done() && endless_unlocked(GAME_HORSE) && extra_score(BELLS_SLOT) == 3,
+                  "bells: given (twice)");
             check(extra_score(SKIS_SLOT) == 3 && extra_score(SANTA_HAT_SLOT) == hat_before &&
                   earned_tier(GAME_HORSE) == horse_before, "bells: other slots untouched, no ornament from them");
             save_init();
@@ -1312,7 +1303,7 @@ namespace sb::progress
         set_howto_seen(GAME_HORSE);
         give_santa_hat(3);                                                      // (on top of the hats above)
         unlock_skis();
-        unlock_bells();
+        give_bells();
         set_present_found(9);
         set_malong_announced();
         int plays_before = play_count(GAME_HORSE);

@@ -15,10 +15,13 @@ PowerShell 5.1.
 The card's drive or folder, e.g. E:\
 
 .PARAMETER Rom
-Optional: also copy this ROM to Roms\GBA\christmas_park.gba.
+Optional: also copy this ROM to Roms\GBA\christmas_park.gba. If it replaces
+another version, the game's save states are set aside as <name>.old, because
+they would freeze the new game.
 
 .PARAMETER ClearState
-Delete the game's automatic save state (use after a ROM update).
+Set the save states aside even if the ROM wasn't replaced now (use it if you
+copied a new ROM by hand).
 
 .EXAMPLE
 .\tools\miyoo\setup-card.ps1 E:\ -Rom .\gba\christmas_park.gba
@@ -130,7 +133,6 @@ if ($bad) { Warn "The files marked DIFFERENT override the setting. They were NOT
 Say ""
 
 # --- 3. the ROM ---
-$StateDir = P 'Saves\CurrentProfile\states'
 $romChanged = $false
 if ($Rom -ne '') {
   if (-not (Test-Path -LiteralPath $Rom -PathType Leaf)) { Die "ROM file '$Rom' not found." }
@@ -151,18 +153,21 @@ if ($Rom -ne '') {
 }
 if ($ClearState -or $romChanged) {
   $sf = @()
-  foreach ($c in 'gpSP', 'mGBA') { foreach ($e in 'state.auto', 'state.auto.png') {
-    $p = Join-Path $StateDir "$c\$RomName.$e"; if (Test-Path -LiteralPath $p) { $sf += $p } } }
-  if ($sf.Count -eq 0) { Say "No automatic save state for $RomName on the card (nothing to delete)." }
-  elseif ($ClearState) { foreach ($p in $sf) { Remove-Item -LiteralPath $p -Force; Say "Deleted state: $p" } }
-  else {
-    Warn "The ROM was replaced. An automatic save state from the OLD ROM can crash the new one. Delete these (the save is NOT among them), or run again with -ClearState:"
-    foreach ($p in $sf) { Say "  $p" }
+  foreach ($rel in 'Saves\CurrentProfile\states', 'Saves\GuestProfile\states') {
+    $d = P $rel
+    if (Test-Path -LiteralPath $d -PathType Container) {
+      $sf += @(Get-ChildItem -LiteralPath $d -Recurse -File | Where-Object { $_.Name -like "$RomName.state*" -and $_.Name -notlike '*.old' } | ForEach-Object { $_.FullName })
+    }
   }
-  $other = @()
-  foreach ($c in 'gpSP', 'mGBA') { $dd = Join-Path $StateDir $c
-    if (Test-Path -LiteralPath $dd) { $other += Get-ChildItem -LiteralPath $dd -File | Where-Object { $_.Name -match ('^' + $RomName + '\.state[0-9]') } | ForEach-Object { $_.FullName } } }
-  if ($other.Count -gt 0) { Warn ("There are also numbered states (made by hand in the RetroArch menu); the same warning applies to them:`n" + ($other -join "`n")) }
+  if ($sf.Count -eq 0) { Say "No save states for $RomName on the card (nothing to set aside)." }
+  else {
+    Say "Save states of the old version freeze the new game, so they are set aside (the save itself stays):"
+    foreach ($p in $sf) {
+      try { Move-Item -LiteralPath $p -Destination "$p.old" -Force -ErrorAction Stop }
+      catch { Die "could not rename $p. Delete it by hand: it would freeze the game." }
+      Say "  $p -> .old"
+    }
+  }
   Say ""
 }
 

@@ -8234,8 +8234,7 @@ namespace sb
                 bells_line(0);
                 bells_line(1);
                 bells_line(2);
-                progress::unlock_bells();
-                progress::set_bells_visit_done();
+                progress::give_bells();
                 clear_info();
 
                 {
