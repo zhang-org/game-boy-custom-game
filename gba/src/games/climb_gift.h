@@ -1,9 +1,9 @@
-// Star Climb's baby reindeer (decision 0082), used by climb.cpp:
+// Star Climb's baby reindeer, Rudolph (decisions 0082 and 0088), used by climb.cpp:
 //
 //   * gift_scene: the 1000 m moment. The first time anyone gets there (saved, shared by everyone) the climb stops:
 //     you float safely, the sky fills with shooting stars, "1000 m!" stamps down, and a baby reindeer tumbles down
 //     from the stars, talks to you and joins you. It's all in screen coordinates; climb.cpp moves the world under it.
-//   * baby_reindeer: from then on it flies beside you in every climb. The first time you fall off the bottom it
+//   * baby_reindeer: from then on he flies along just below you in every climb. The first time you fall off the bottom it
 //     catches you (climb.cpp picks the safe platform and moves you); then it's worn out, waves and flies home.
 //
 // Art: tools/art/make_climb_gift.py. Music: climb_gift_song.
@@ -39,7 +39,7 @@ namespace sb::climb
 
         // Every frame of normal play: it bobs along (behind every platform, so it never hides one), or rests, waves and
         // flies home after a catch. `cam_rise`: how far the camera rose this frame.
-        void update(bn::fixed player_x, bn::fixed feet_y, int facing, bn::fixed cam_rise);
+        void update(bn::fixed player_x, bn::fixed feet_y, bn::fixed cam_rise);
 
         // The catch (climb.cpp drives it): where it is now, and what it looks like.
         void start_catch();

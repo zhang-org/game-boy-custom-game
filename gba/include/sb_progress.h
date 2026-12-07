@@ -81,8 +81,9 @@ namespace sb::progress
     // The Santa hat Cherry knits for the player (decision 0058), saved per character (v0.6.1): whoever you play as
     // when you talk to Cherry on the map the first time gets one (and it goes on); after that, each talk takes that
     // character's hat off or puts it back on. Switching characters loads the new one's own state (none until Cherry
-    // knits them one too). While the player's is on, sb::character_sprite() and sb::character_mini_sprite() give the
-    // player's sheets with the hat (except Cherry's: she wears hers anyway).
+    // knits them one too). Playing as Cherry, you give anyone on the map theirs, or take it off, at the end of a talk
+    // (decision 0091). Whoever's hat is on wears it everywhere, player or not: sb::character_sprite() and
+    // sb::character_mini_sprite() give their sheets with the hat (except Cherry's: she wears hers anyway).
     // Saved in record slot SANTA_HAT (37): 2 bits per character; Reset progress clears it.
     bool santa_hat_given(int character);
     bool santa_hat_on(int character);                   // given and worn

@@ -58,6 +58,7 @@
 #include "sb_games.h"
 #include "sb_progress.h"
 #include "sb_save.h"
+#include "sb_scores.h"
 #include "sb_snow.h"
 #include "sb_text.h"
 #include "sb_ui.h"
@@ -974,6 +975,7 @@ void sb::flappy_run()
     label notice_label, hint_label;
     goal_box goal_panel;    // "Get ready": the next ornament goal, in a box at the bottom (white text across
                             // the sky ran over the white Gateway Arch)
+    new_best_banner best_banner;        // "New high score!" (decision 0090)
     label ornament_label;   // the pop-up when the score passes an ornament goal during the run
 
     // Passing an ornament goal (sb_progress.cpp) that isn't earned yet pops up "BRONZE ORNAMENT!" during play;
@@ -1092,11 +1094,13 @@ void sb::flappy_run()
         notice_label.set_visible(false);
         hint_label.set_visible(false);
         ornament_label.set_visible(false);
+        best_banner.set_visible(false);
         bool leave = game_pause();
         score_label.set_visible(true);
         notice_label.set_visible(true);
         hint_label.set_visible(true);
         ornament_label.set_visible(true);
+        best_banner.set_visible(true);
         return leave;
     };
 
@@ -1140,6 +1144,7 @@ void sb::flappy_run()
         ornament_label.clear();
         popped_tier = progress::earned_tier(GAME_FLAPPY);
         popup_timer = 0;
+        best_banner.start(best_score(GAME_FLAPPY));
     };
 
     // The score went up: pop up an ornament it just reached (not earned before, not announced this run).
@@ -1391,6 +1396,7 @@ void sb::flappy_run()
             }
 
             update_ornament_popup();
+            best_banner.update(state.score, 24, -8);
 
             // The skyline changes: fade the old city out, swap, fade the new one in.
             if(city_fade > 0)
@@ -1468,6 +1474,7 @@ void sb::flappy_run()
             // and an ornament this run already reached (its pop-up showed) is kept, with the banner, so it's
             // saved and the map hands it over.
             submit_score(GAME_FLAPPY, state.score, player_character());
+            best_banner.clear();
 
             if(progress::tier_for_result(GAME_FLAPPY, 0, state.score) > progress::earned_tier(GAME_FLAPPY))
             {
@@ -1479,6 +1486,11 @@ void sb::flappy_run()
                 award_ornament(GAME_FLAPPY, 0, state.score);
             }
 
+            score_label.clear();
+            notice_label.clear();
+            hint_label.clear();
+            ornament_label.clear();
+            show_top5_place();
             break;
         }
 
@@ -1487,6 +1499,7 @@ void sb::flappy_run()
         notice_label.clear();
         hint_label.clear();     // e.g. "Faster!" (its timer stops counting once you crash)
         ornament_label.clear();
+        best_banner.clear();
         popup_timer = 0;
         set_reindeer_frame(REINDEER_CRASH);
         bn::bg_palettes::set_fade(bn::color(31, 31, 31), bn::fixed(0.5));
@@ -1514,6 +1527,7 @@ void sb::flappy_run()
         // game_over() skips its own.)
         bool record = submit_score(GAME_FLAPPY, state.score, player_character());
         award_ornament(GAME_FLAPPY, 0, state.score);
+        show_top5_place();
 
         if(! game_over(GAME_FLAPPY, state.score, record))
         {

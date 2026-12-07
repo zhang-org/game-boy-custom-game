@@ -45,6 +45,7 @@
 #include "sb_ornament_screen.h"
 #include "sb_progress.h"
 #include "sb_save.h"
+#include "sb_scores.h"
 #include "sb_snow.h"
 #include "sb_text.h"
 #include "sb_ui.h"
@@ -562,7 +563,8 @@ namespace sb
         int g_aiden_turn = 0;                       // ... what Aiden says once his snowman is dressed
         int g_easton_greeted = 0;                   // who Easton has run to since power-on (a bit each: Adam, Charly)
 
-        // Everything the map remembers between visits, back to how it is at power-on (Settings > Reset story).
+        // Everything the map remembers between visits, back to how it is at power-on (Settings > Reset story,
+        // or another save file).
         void forget_map_state()
         {
             g_cell_x = -1;
@@ -578,6 +580,8 @@ namespace sb
             g_jog_index = -1;
             g_jog_way = 1;
             g_cat_turn = 0;
+            g_treat_turn = 0;
+            g_brush_turn = 0;
             g_sneeze_turn = 0;
             g_easton_turn = 0;
             g_easton_bites = 0;
@@ -597,8 +601,8 @@ namespace sb
             HIGH_SCORES,        // Start > High scores (its text needs more sprites than the living town leaves)
             ENDING,             // the big ending (see start_ending()), or watching it again after the ending
             CREDITS,            // Settings > Credits: the ending's credits roll, then the map again (no progress)
-            TITLE,              // Settings > Title screen: the title, character select, then the map again
-            SAVE_EXIT,          // Settings > Save & exit: save, "Saved! You can switch off now", then the title
+            TITLE,              // Settings > Title screen: the title, the save files, character select, then the map again
+            SAVE_EXIT,          // Settings > Save & exit: save, then the save files ("Saved! You can switch off now.")
             RESET,              // Settings > Reset story (confirmed twice): clear the story (records stay), then the
                                 // title and character select, and the map plays the intro as on a new cartridge
 #ifdef SB_DEV
@@ -648,7 +652,6 @@ namespace sb
         }
 
         void show_high_scores();
-        void show_saved_screen();
 
         // Runs what the map closed itself for. The map scene is gone at this point (backgrounds, sprites and
         // labels freed), so the next scene has all the memory.
@@ -718,12 +721,10 @@ namespace sb
             case action::TITLE:
                 if(next == action::SAVE_EXIT)
                 {
-                    // Everything is in SRAM already (every setter saves at once); write once more, then say so.
+                    // Everything is in SRAM already (every setter saves at once); write once more, then say so on the
+                    // save files' screen. A GBA game can't close the emulator: on the Miyoo, MENU (Onion's GameSwitcher)
+                    // or holding POWER closes it, and that's when the emulator writes the .sav / .srm file (0064).
                     save_write();
-                    SB_SCENE_BEGIN("saved");
-                    show_saved_screen();
-                    SB_SCENE_END();
-                    update();
                 }
                 else if(next == action::RESET)
                 {
@@ -733,23 +734,22 @@ namespace sb
                     forget_map_state();
                 }
 
-                // As at power-on (main.cpp): the title, then character select. The map is built again by main()'s
-                // loop; after a reset it plays the intro (intro_seen() is false again).
-                SB_SCENE_BEGIN("title");
-                title_scene();
-                SB_SCENE_END();
-                update();
-#ifdef SB_DEV
-                if(dev::scenario_pending())
-                {
-                    break;      // a scenario picked in the title's dev menu: the map takes it
-                }
-#endif
+                // As at power-on (main.cpp): the title (not after Save & exit), the save files, character select. The map
+                // is built again by main()'s loop; after a reset, or in a new file, it plays the intro.
                 {
                     int before = player_character();
-                    SB_SCENE_BEGIN("charselect");
-                    character_select_scene(false);
-                    SB_SCENE_END();
+
+                    if(opening_scenes(next == action::SAVE_EXIT))
+                    {
+                        forget_map_state();     // another save file (decision 0089)
+                    }
+
+#ifdef SB_DEV
+                    if(dev::scenario_pending())
+                    {
+                        break;      // a scenario picked in the title's dev menu: the map takes it
+                    }
+#endif
 
                     // A new character starts at the map's starting spot (as after CHANGE_CHARACTER).
                     if(player_character() != before)
@@ -1099,11 +1099,6 @@ namespace sb
             }
         }
 
-#ifdef SB_DEV
-        int g_dev_high_scores_opened = 0;     // dev ROM: times High scores opened (the tour checks its scene)
-        int g_dev_high_scores_details = 0;    // ... and that A opened a game's details page
-#endif
-
         // Drops the holder's name from a compact record ("Med Clear 23.5s  Charly" -> "Med Clear 23.5s"), for
         // where even the compact record is too wide.
         void drop_holder_name(bn::string<40>& compact_record)
@@ -1149,23 +1144,8 @@ namespace sb
             return best_record_text(g, compact);
         }
 
-        // The rows of a game's details page: one per level (Easy, Medium, Hard), or one "Best" row for a game
-        // without levels.
-        level_records detail_levels(int g)
-        {
-            return fishing_names_levels(g) ? level_records() : game_level_records(g);
-        }
-
         void show_high_scores()
         {
-            SB_DEV_ONLY(++g_dev_high_scores_opened;)
-            // The full screen width: the game name, then the record and its holder, 4 px apart. A record too wide
-            // for both drops the name. Since decision 0025 the widest realistic one, Show Jumping's "Easy 12 knocked
-            // Alyssa", fits (stage 3's "Easy Clear round" didn't).
-            // SBT_CORE_LONG_RECORDS=0 shows that one.
-            constexpr int x = 0, y = 1, w = 30, h = 18;
-            constexpr int left_x = -114, right_x = 114, gap = 4;
-
 #ifdef SBT_CORE_LONG_RECORDS
             // The widest realistic records, held by the widest names (Alyssa and Cherry), on every level up to
             // SBT_CORE_LONG_RECORDS (the hardest one with a record is the one shown). The bare switch (= 1, Medium)
@@ -1191,328 +1171,7 @@ namespace sb
             submit_extra(record_slot::SNOWBALL_TEAM_WINS, 999, 9);
             submit_extra(record_slot::HORSE_ENDLESS, 99999, 4);
 #endif
-
-            // Page 1: each game's main record, the hardest level with a record (as before the big run). Page 2,
-            // "Other modes": one line per mode (game_info::mode_record: Endless, Team...), always there. The modes
-            // the big run is adding (planned_modes) have a row from the start, with "---" until the game returns
-            // that mode's record. Left/Right switch pages, Up/Down pick a game (its name turns blue), A shows that
-            // game's details page (every level's record, then its other modes), B or Start closes.
-            constexpr int max_mode_lines = GAME_COUNT;     // as many rows as page 1
-            struct mode_line
-            {
-                int game_index;
-                const char* name;
-                bn::string<40> text;
-            };
-
-            // A game's own rows (its mode_record) come first, in its order. A planned mode whose name the game
-            // doesn't return (yet) gets a "---" row after them. A mode named like one of the game's level rows is
-            // already on the first page and the details page (Sled Dash's Endless, its only record: decision 0030),
-            // so it isn't listed again.
-            struct planned_mode
-            {
-                int game_index;
-                const char* name;
-            };
-
-            constexpr planned_mode planned_modes[] = {
-                { GAME_SLED, "Endless" },
-                { GAME_HORSE, "Cross-country" },
-                { GAME_SNOWBALL, "Endless" },
-                { GAME_SNOWBALL, "Team 3v3" },
-            };
-
-            bn::vector<mode_line, max_mode_lines> mode_lines;
-
-            auto is_level_row = [](int g, const char* name) {
-                level_records levels = detail_levels(g);
-
-                for(int level = 0; level < levels.levels; ++level)
-                {
-                    if(bn::string_view(levels.names[level]) == bn::string_view(name))
-                    {
-                        return true;
-                    }
-                }
-
-                return false;
-            };
-
-            for(int i = 0; i < GAME_COUNT; ++i)
-            {
-                int first = mode_lines.size();
-
-                for(int m = 0; game(i).mode_record && ! mode_lines.full(); ++m)
-                {
-                    const char* name = "";
-                    bn::string<40> text;
-
-                    if(! game(i).mode_record(m, name, text))
-                    {
-                        break;
-                    }
-
-                    if(! is_level_row(i, name))
-                    {
-                        mode_lines.push_back({ i, name, text });
-                    }
-                }
-
-                for(const planned_mode& planned : planned_modes)
-                {
-                    bool returned = is_level_row(i, planned.name);
-
-                    for(int l = first; l < mode_lines.size(); ++l)
-                    {
-                        returned |= bn::string_view(mode_lines[l].name) == bn::string_view(planned.name);
-                    }
-
-                    // Sled Dash's Endless is hidden until the skis are unlocked (decision 0065): no "---" row.
-                    bool hidden = planned.game_index == GAME_SLED && ! progress::skis_unlocked();
-
-                    if(planned.game_index == i && ! returned && ! hidden && ! mode_lines.full())
-                    {
-                        mode_lines.push_back({ i, planned.name, bn::string<40>() });
-                    }
-                }
-            }
-
-            panel(x, y, w, h);
-            bn::vector<label, 3 + max_mode_lines * 2> labels;
-            int page = 0;
-            int pages = mode_lines.empty() ? 1 : 2;
-            int cursor[2] = { 0, 0 };       // the picked row on each page
-            bn::string<48> row_names[max_mode_lines];   // the names on the page shown (to recolour them)
-
-            // A record (or "---") right-aligned on a row, next to the row's name.
-            auto add_record = [&](int name_x, int record_x, int ty, const bn::string_view& name, bn::string<40> text) {
-                labels.emplace_back();
-                int room = record_x - name_x - text_width(name) - gap;
-
-                if(text_width(text) > room)
-                {
-                    // Too wide next to the name: drop the holder's name. The record alone always fits.
-                    drop_holder_name(text);
-                }
-
-                if(! text.empty())
-                {
-                    labels.back().set(record_x, ty, text, text_color::RED, align::RIGHT);
-                }
-                else
-                {
-                    labels.back().set(record_x, ty, "---", text_color::DARK, align::RIGHT);
-                }
-            };
-
-            // Butano frees a sprite's tiles at the next update(): a full redraw first clears the box for one frame,
-            // or the old and new texts together run out of sprite tiles items with long records on every row.
-            auto clear_labels = [&]() {
-                if(! labels.empty())
-                {
-                    labels.clear();
-                    update();
-                }
-            };
-
-            auto row_name_color = [&](int row) {
-                return row == cursor[page] ? text_color::BLUE : text_color::DARK;
-            };
-
-            auto draw_page = [&]() {
-                clear_labels();
-                labels.emplace_back();
-                labels.back().set(0, -64, page == 0 ? "{ High Scores {" : "{ Other modes {", text_color::BLUE,
-                                  align::CENTER);
-
-                int rows = page == 0 ? GAME_COUNT : mode_lines.size();
-
-                for(int i = 0; i < rows; ++i)
-                {
-                    int ty = -46 + i * 14;
-                    bn::string<48> name;
-                    bn::string<40> text;
-
-                    if(page == 0)
-                    {
-                        name = game(i).title;
-                        text = record_summary(i, true);
-                    }
-                    else
-                    {
-                        // "Sled Dash Endless", or just "Endless" under the line before it of the same game
-                        const mode_line& line = mode_lines[i];
-
-                        if(i == 0 || mode_lines[i - 1].game_index != line.game_index)
-                        {
-                            name = game(line.game_index).title;
-                            name.append(" ");
-                        }
-                        else
-                        {
-                            name = "  ";
-                        }
-
-                        name.append(line.name);
-                        text = line.text;
-
-                        // A long game and mode name ("Show Jumping Cross-country") leaves no room for a record with
-                        // its holder: then the mode's name alone, so the holder's name still shows (decision 0025).
-                        if(! text.empty() && text_width(name) + gap + text_width(text) > right_x - left_x &&
-                           text_width(line.name) + gap + text_width(text) <= right_x - left_x)
-                        {
-                            name = line.name;
-                        }
-                    }
-
-                    labels.emplace_back();
-                    labels.back().set(left_x, ty, name, row_name_color(i));
-                    add_record(left_x, right_x, ty, name, text);
-                    row_names[i] = name;
-                }
-
-                labels.emplace_back();
-                labels.back().set(0, 62, pages == 1 ? "A: All records   B: Close" :
-                                  page == 0 ? "A: All records   >: Other modes" : "A: All records   <: Back",
-                                  text_color::DARK, align::CENTER);
-            };
-
-            // The details page of game `g`: every level's record (Easy, Medium, Hard, each with its holder), or
-            // "Best" for a game without levels, then the game's other modes (the same rows as page 2). Left/Right
-            // show the other games. Returns the game shown last, or -1 if Start closed the whole screen.
-            auto show_details = [&](int g) {
-                constexpr int detail_left = -100, detail_right = 100;
-                SB_DEV_ONLY(++g_dev_high_scores_details;)
-
-                auto draw_details = [&]() {
-                    SB_EV("high scores details ", g);
-                    clear_labels();
-                    bn::string<48> title("{ ");
-                    title.append(game(g).title);
-                    title.append(" {");
-                    labels.emplace_back();
-                    labels.back().set(0, -64, title, text_color::BLUE, align::CENTER);
-
-                    int ty = -40;
-                    level_records levels = detail_levels(g);
-
-                    if(levels.levels == 0)
-                    {
-                        labels.emplace_back();
-                        labels.back().set(detail_left, ty, "Best");
-                        add_record(detail_left, detail_right, ty, "Best", record_summary(g, true));
-                        ty += 14;
-                    }
-
-                    for(int level = 0; level < levels.levels; ++level)
-                    {
-                        labels.emplace_back();
-                        labels.back().set(detail_left, ty, levels.names[level]);
-                        add_record(detail_left, detail_right, ty, levels.names[level],
-                                   level_record_value_text(levels, level, true));
-                        ty += 14;
-                    }
-
-                    ty += 6;       // (a little gap between the levels and the other modes)
-
-                    for(const mode_line& line : mode_lines)
-                    {
-                        if(line.game_index == g && labels.size() + 3 <= labels.max_size())
-                        {
-                            labels.emplace_back();
-                            labels.back().set(detail_left, ty, line.name);
-                            add_record(detail_left, detail_right, ty, line.name, line.text);
-                            ty += 14;
-                        }
-                    }
-
-                    labels.emplace_back();
-                    labels.back().set(0, 62, "< >: Other games   B: Back", text_color::DARK, align::CENTER);
-                };
-
-                draw_details();
-                update();
-
-                while(true)
-                {
-                    if(bn::keypad::start_pressed())
-                    {
-                        return -1;
-                    }
-
-                    if(bn::keypad::a_pressed() || bn::keypad::b_pressed())
-                    {
-                        return g;
-                    }
-
-                    if(bn::keypad::left_pressed() || bn::keypad::right_pressed())
-                    {
-                        g = (g + (bn::keypad::left_pressed() ? GAME_COUNT - 1 : 1)) % GAME_COUNT;
-                        sfx(bn::sound_items::sfx_select);
-                        draw_details();
-                    }
-
-                    update();
-                }
-            };
-
-            draw_page();
-            update();
-
-            while(! bn::keypad::b_pressed() && ! bn::keypad::start_pressed())
-            {
-                int rows = page == 0 ? GAME_COUNT : mode_lines.size();
-
-                if(bn::keypad::a_pressed())
-                {
-                    sfx(bn::sound_items::sfx_confirm);
-                    int shown = show_details(page == 0 ? cursor[0] : mode_lines[cursor[1]].game_index);
-
-                    if(shown < 0)
-                    {
-                        break;
-                    }
-
-                    // Back on the list at the game shown last (page 2: its first mode row, if it has one).
-                    sfx(bn::sound_items::sfx_back);
-                    cursor[0] = shown;
-
-                    for(int i = mode_lines.size() - 1; i >= 0; --i)
-                    {
-                        if(mode_lines[i].game_index == shown)
-                        {
-                            cursor[1] = i;
-                        }
-                    }
-
-                    draw_page();
-                }
-                else if(bn::keypad::up_pressed() || bn::keypad::down_pressed())
-                {
-                    // Only the two names change colour (labels: the title, then a name and a record per row).
-                    int old_row = cursor[page];
-                    cursor[page] = (cursor[page] + (bn::keypad::up_pressed() ? rows - 1 : 1)) % rows;
-                    sfx(bn::sound_items::sfx_select);
-
-                    for(int row : { old_row, cursor[page] })
-                    {
-                        int ty = -46 + row * 14;
-                        labels[1 + row * 2].set(left_x, ty, row_names[row], row_name_color(row));
-                    }
-                }
-                else if(pages > 1 && ((page == 0 && bn::keypad::right_pressed()) ||
-                                      (page == 1 && bn::keypad::left_pressed())))
-                {
-                    page = 1 - page;
-                    sfx(bn::sound_items::sfx_select);
-                    draw_page();
-                }
-
-                update();
-            }
-
-            sfx(bn::sound_items::sfx_back);
-            panel_clear();
+            high_scores_screen();       // (sb_scores.h, decision 0090)
         }
 
 #ifdef SB_DEV
@@ -1582,40 +1241,6 @@ namespace sb
 
             SB_EV("settings reset confirmed");
             return action::RESET;
-        }
-
-        // Settings > Save & exit, after the map has closed (run_exit_action()): the save is written, so say it's
-        // safe to switch off. A GBA game can't close the emulator: on the Miyoo, MENU (Onion's GameSwitcher) or
-        // holding POWER closes it, and that's when the emulator writes the .sav / .srm file (decision 0064).
-        // A or B goes on to the title screen.
-        void show_saved_screen()
-        {
-            bn::bg_palettes::set_transparent_color(bn::color(28, 30, 31));
-            panel(2, 4, 26, 12);
-            label l1, l2, l3, l4, l5, l6;
-            l1.set(0, -34, "Saved!", text_color::RED, align::CENTER);
-            l2.set(0, -18, "Your progress is safe.", text_color::DARK, align::CENTER);
-            l3.set(0, -2, "You can switch off now, or", text_color::DARK, align::CENTER);
-            l4.set(0, 10, "press MENU to go back", text_color::DARK, align::CENTER);
-            l5.set(0, 22, "to the Miyoo.", text_color::DARK, align::CENTER);
-            l6.set(0, 38, "A: title screen", text_color::DARK, align::CENTER);
-            fade_in(8);
-            sfx(bn::sound_items::sfx_select);
-
-            while(! bn::keypad::a_pressed() && ! bn::keypad::b_pressed())
-            {
-                update();
-            }
-
-            sfx(bn::sound_items::sfx_select);
-            fade_out(8);
-            l1.clear();
-            l2.clear();
-            l3.clear();
-            l4.clear();
-            l5.clear();
-            l6.clear();
-            panel_clear();
         }
 
 #ifdef SB_DEV
@@ -2620,7 +2245,7 @@ namespace sb
                 }
 
                 npc& n = *jogger;
-                const bn::sprite_item& item = bn::sprite_items::chr_cheng;
+                const bn::sprite_item& item = character_sprite(n.character);      // (with his hat: 0091)
                 int view = jog.dir == DIR_DOWN ? 0 : jog.dir == DIR_UP ? 1 : 2;
 
                 if(jog.move_left > 0)
@@ -5745,6 +5370,64 @@ namespace sb
                 message(line[0], line[1]);
             };
 
+            // Playing as Cherry (decision 0091), the last thing in a talk is their hat: she gives them a Santa hat, or takes
+            // off the one they wear. Saved, and they wear it everywhere (character_sprite()). `frame`: how they stand now.
+            // Not when the talk leads off the map (the ending).
+            auto cherry_hat = [&](npc& n, int frame) {
+                if(player_character() != chr::CHERRY || next != action::NONE)
+                {
+                    return;
+                }
+
+                constexpr const char* thanks[][2] = {       // (sb::chr order)
+                    { "A Santa hat? Quick, someone", "take a photo of ME for once!" },
+                    { "New gear! Plus ten warmth,", "plus a hundred style!" },
+                    { "Warm ears! Now I can fish", "all day long!" },
+                    { "I feel faster already! Is", "this a ping pong hat?" },
+                    { "", "" },                             // (Cherry: never asked)
+                    { "So soft! Pepper and Begonia", "will want to nap in it!" },
+                    { "Will it stay on when I run?", "Let's find out!" },
+                    { "I love it! Do you have one", "for the pony too?" },
+                    { "Cool! Now I look like Santa!", "My snowman will be jealous!" },
+                    { "It's perfect for riding!", "Giddy up! Ho ho ho!" },
+                };
+                static_assert(sizeof(thanks) / sizeof(thanks[0]) == character_count);
+                constexpr bn::string_view give_items[] = { "Yes!", "Not now" };
+                constexpr bn::string_view take_items[] = { "Leave it on", "Take it off" };  // (a quick A leaves it on)
+                const char* name = character_name(n.character);
+                bool worn = progress::santa_hat_on(n.character);
+                bn::string<32> question(worn ? "Take off " : "Give ");
+                question.append(name);
+                question.append(worn ? "'s Santa hat?" : " a Santa hat?");
+                bool yes = worn ? ask(question, "It looks so festive!", "", take_items, 0) == 1 :
+                                  ask(question, "You knitted one for them,", "just like yours!", give_items, 1) == 0;
+                SB_EV("Cherry's hats: ", name, worn ? " take off " : " give ", yes ? "yes" : "no");
+
+                if(! yes)
+                {
+                    return;
+                }
+
+                if(worn)
+                {
+                    progress::set_santa_hat_on(n.character, false);
+                }
+                else
+                {
+                    progress::give_santa_hat(n.character);
+                }
+
+                const bn::sprite_item& item = character_sprite(n.character);
+                bn::sprite_palette_ptr palette = n.sprite.palette();
+                palette.set_colors(item.palette_item());        // in place: no new palette
+                n.sprite.set_tiles(item.tiles_item(), frame);
+                sfx(bn::sound_items::sfx_confirm);
+                bn::string<24> who_line(name);
+                who_line.append(":");
+                message(who_line, worn ? "Okay! Keep it safe for me." : thanks[n.character][0],
+                        worn ? "My hair needs some air!" : thanks[n.character][1]);
+            };
+
             auto talk_to_horse = [&]() {
                 clear_info();
 
@@ -5809,6 +5492,7 @@ namespace sb
                     const char* const* line = own_line(rider->character);
                     SB_EV("living town: talked to the rider ", character_name(rider->character));
                     message(who_line, line[0], line[1]);
+                    cherry_hat(*rider, FRAME_SIDE_SIT);
                     rider->sprite.set_horizontal_flip(pony_way < 0);
                     pony_stopped = false;
                     return;
@@ -7176,8 +6860,8 @@ namespace sb
                 }
 
                 // Skip the steps off the screen (the camera stays on you): someone who starts out of sight is put on
-                // the first cell of the way that is well inside the screen, so the "!" and the call are seen, and walks
-                // on from there.
+                // the last cell of the way that is still out of sight, walks into view (decision 0088: they used to
+                // just appear), and calls you from the first cell well inside the screen, so the "!" is seen.
                 // (Someone already half in view isn't moved: they'd visibly jump.)
                 auto on_screen = [&](int x, int y, int margin) {
                     return bn::abs(world_x(x) - cam_x) <= 120 - margin && bn::abs(world_y(y) - cam_y) <= 80 - margin;
@@ -7191,8 +6875,31 @@ namespace sb
                         ++first;
                     }
 
-                    put_guide(n, best.x[first], best.y[first]);
-                    ++first;    // (walk on from the next cell)
+                    int from = first - 1;       // (-1: where they stand now)
+
+                    while(from >= 0 && on_screen(best.x[from], best.y[from], -CELL - 8))
+                    {
+                        --from;
+                    }
+
+                    if(from >= 0)
+                    {
+                        put_guide(n, best.x[from], best.y[from]);
+                    }
+
+                    ++first;    // (after the call: on from the next cell)
+                    npc* in[2] = { &n, nullptr };
+                    cell_path way_in[2];
+                    way_in[0].length = first - (from + 1);
+
+                    for(int i = 0; i < way_in[0].length; ++i)
+                    {
+                        way_in[0].x[i] = best.x[from + 1 + i];
+                        way_in[0].y[i] = best.y[from + 1 + i];
+                    }
+
+                    SB_EV("walk-up from off the screen: ", way_in[0].length, " cells into view");
+                    walk_npcs(in, way_in, false);
                 }
 
                 fisher_calls_you(n, call);
@@ -9294,8 +9001,16 @@ namespace sb
                     push(KEY_A, 1);
                 };
 
-                // The title (START skips its photo, START again), then character select (A keeps the same player)
-                // and back to the map.
+                // The save files (A: the file being played), then character select (A keeps the same player) and back to
+                // the map.
+                auto through_files = [&]() {
+                    push(KEY_A, 1);
+                    push(0, 70);
+                    push(KEY_A, 1);
+                    push(0, 30);
+                };
+
+                // The title (START skips its photo, START again), then the same.
                 auto through_title = [&]() {
                     push(0, 90);
                     push(KEY_START, 1);
@@ -9304,8 +9019,7 @@ namespace sb
                     push(0, 10);
                     push(KEY_START, 1);
                     push(0, 70);
-                    push(KEY_A, 1);
-                    push(0, 30);
+                    through_files();
                 };
 
                 // An in-map script: done when the queue has run (QUEUED above checks `counter` went up).
@@ -9319,9 +9033,9 @@ namespace sb
                 switch(s.what)
                 {
                 case HIGH_SCORES:
-                    // Both pages: the main records, then (Down twice, A) Sled Dash's details page, Right to Star
-                    // Climb's, B back to the list, Right to "Other modes", B closes. The map closes for it (as for
-                    // the ornament screen), so the step checks its scene and the details counter once back.
+                    // The list, then (Down twice, A) Sled Dash's top 5, Up to Ping Pong's, Right to
+                    // its next level, B back to the list, B closes. The map closes for it (as for the ornament screen), so
+                    // the step checks its scene and the details counter once back.
                     start_menu(START_MENU_HIGH_SCORES);
                     push(0, 50);
                     push(0, 1, s.shot);
@@ -9332,14 +9046,14 @@ namespace sb
                     push(KEY_A, 1);
                     push(0, 30);
                     push(0, 1, "tour_high_scores_details");
-                    push(KEY_RIGHT, 1);
-                    push(0, 20);
-                    push(KEY_B, 1);
+                    push(KEY_UP, 1);
                     push(0, 20);
                     push(KEY_RIGHT, 1);
                     push(0, 20);
                     push(0, 1, "tour_high_scores_modes");
                     push(0, 10);
+                    push(KEY_B, 1);
+                    push(0, 20);
                     push(KEY_B, 1);
                     push(0, 20);
                     g.details_at_action = g_dev_high_scores_details;
@@ -9379,21 +9093,20 @@ namespace sb
                     return;
 
                 case TITLE:
-                    // Settings > Title screen, then through the title and character select.
+                    // Settings > Title screen, then through the title, the save files and character select.
                     settings_item(SETTINGS_TITLE);
                     through_title();
                     start_away("title");
                     return;
 
                 case SAVE_EXIT:
-                    // Settings > Save & exit: the "Saved!" screen, A goes on to the title and character select.
+                    // Settings > Save & exit: the save files with "Saved!", then character select.
                     settings_item(SETTINGS_SAVE_EXIT);
                     push(0, 60);
                     push(0, 1, s.shot);
                     push(0, 10);
-                    push(KEY_A, 1);
-                    through_title();
-                    start_away("saved");
+                    through_files();
+                    start_away("files");
                     return;
 
                 case ORNAMENTS:
@@ -9881,6 +9594,13 @@ namespace sb
                 skis_news_on_arrival();
             }
 
+            // The A that closed a scene's last box (or the game's results) must not also count as "go in" (decision 0088:
+            // after the King's thanks you stand on Ice Fishing's doormat, so it started the game again; a handover
+            // ends on a doormat too). When the map opens, A only counts once it has been up for A_REST frames, so tapping
+            // on through the last lines doesn't go in either; walking off, or A_REST_MAX frames, ends the wait.
+            constexpr int A_REST = 24, A_REST_MAX = 90;
+            int a_rest = A_REST, a_rest_max = A_REST_MAX;
+
             AUDIT_SCENE("town")
             int snowball_cooldown = 0;
 
@@ -10009,6 +9729,8 @@ namespace sb
 
             while(next == action::NONE)
             {
+                bool resting = a_rest > 0 && --a_rest_max > 0 && move_left == 0;
+                a_rest = ! resting ? 0 : bn::keypad::a_held() ? A_REST : a_rest - 1;
                 react_lift(0);          // (a hop only shows: everything below sees them on the ground)
 
                 // A text box or menu would freeze a twinkle (or Easton's heart): end it.
@@ -10113,7 +9835,7 @@ namespace sb
                             ++step_count;
                         }
                     }
-                    else if(bn::keypad::a_pressed() || queued_a)
+                    else if((bn::keypad::a_pressed() && a_rest == 0) || queued_a)
                     {
                         queued_a = false;
                         cats_clear_of_you();
@@ -10149,12 +9871,24 @@ namespace sb
                                     n && n->spot >= world_npc_spot_count)
                             {
                                 clear_info();
+                                bool handing_over = progress::pending_handover_game() >= 0;
                                 talk_to_guide(*n);
+
+                                if(! handing_over)
+                                {
+                                    cherry_hat(*n, FRAME_DOWN);
+                                }
                             }
                             else if(n && spot_role(n->spot) == npc_role::IGLOO_FISHER)
                             {
                                 clear_info();
+                                bool had_bait = progress::has_king_bait();
                                 talk_to_igloo(*n);
+
+                                if(progress::has_king_bait() == had_bait)       // (not right after the golden bait)
+                                {
+                                    cherry_hat(*n, FRAME_DOWN);
+                                }
                             }
                             else if(n && n == builder)
                             {
@@ -10162,6 +9896,7 @@ namespace sb
                                 n->sprite.set_tiles(character_sprite(n->character).tiles_item(), face);
                                 n->sprite.set_horizontal_flip(dir == DIR_RIGHT);
                                 design_snowman(n);
+                                cherry_hat(*n, face);
                             }
                             else if(n)
                             {
@@ -10239,6 +9974,7 @@ namespace sb
                                     }
                                 }
 
+                                cherry_hat(*n, face);
                                 n->sprite.set_tiles(character_sprite(n->character).tiles_item(), FRAME_DOWN);
                                 n->sprite.set_horizontal_flip(false);
                             }

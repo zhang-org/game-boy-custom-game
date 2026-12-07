@@ -34,8 +34,8 @@ namespace sb
         struct character_entry
         {
             const bn::sprite_item& sprite;
-            const bn::sprite_item& hat;     // the same frames with the Santa hat Cherry knits for the player (decision
-                                            // 0058; chr_<name>_hat.bmp, make_characters.py). Cherry: her own sheet
+            const bn::sprite_item& hat;     // the same frames with the Santa hat Cherry knits them (decisions 0058,
+                                            // 0091; chr_<name>_hat.bmp, make_characters.py). Cherry: her own sheet
             const char* name;
         };
 
@@ -82,16 +82,6 @@ namespace sb
         {
             refresh_player_sprite();
             return g_player_sprite;
-        }
-
-        return characters[character].sprite;
-    }
-
-    const bn::sprite_item& character_sprite_as_saved(int character)
-    {
-        if(character == player_character())
-        {
-            return character_sprite(character);
         }
 
         const character_entry& c = characters[character];

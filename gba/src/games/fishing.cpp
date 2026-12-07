@@ -145,6 +145,7 @@
 #include "sb_games.h"
 #include "sb_progress.h"
 #include "sb_save.h"
+#include "sb_scores.h"
 #include "sb_text.h"
 #include "sb_ui.h"
 
@@ -681,6 +682,7 @@ namespace
         {
             ++_run;
             _score = 0;
+            _new_best.start(sb::extra_score(sb::record_slot::FISHING_BEST));
             _shown_total = 0;
             _casts = 0;
             _rare_cast = sb::rand_range(0, CASTS - 1);
@@ -827,6 +829,7 @@ namespace
         {
             _hud_visible = visible;
             _total_label.set_visible(visible);
+            _new_best.set_visible(visible);
             _hint_label.set_visible(visible);
             _perfect_label.set_visible(visible);
             _pop_label.set_visible(visible);
@@ -935,6 +938,7 @@ namespace
         bn::optional<bn::sprite_ptr> _shark_shadow;     // its silhouette in the background (the warning)
         bn::optional<bn::sprite_ptr> _prey;     // the fish it ate, in its jaws
         int _shark_shown_frame = -1, _shadow_shown_frame = -1, _prey_shown_frame = -1;
+        sb::new_best_banner _new_best;      // "New high score!" (decision 0090)
         sb::label _total_label, _hint_label, _perfect_label, _pop_label, _strip_label, _helper_label;
         sb::label _title_label, _points_label, _detail_label;
 
@@ -2278,6 +2282,7 @@ namespace
             bool visible = shown && _hud_visible;
             _cooler.set_visible(visible);
             _total_label.set_visible(visible);
+            _new_best.set_visible(visible);
 
             for(bn::sprite_ptr& s : _bait_icons)
             {
@@ -3400,6 +3405,11 @@ namespace
 
         void update_hud()
         {
+            if(_hud_visible && _phase != phase::KING)
+            {
+                _new_best.update(_score, 0, 4);
+            }
+
             // The cooler's total counts up to the score (the fish add up as they land).
             if(_shown_total < _score)
             {
@@ -4147,6 +4157,7 @@ namespace
         _meter.clear();
         _dangle.clear();
         _total_label.clear();
+        _new_best.clear();
         _hint_label.clear();
         _strip_label.clear();
         _shown_strip_points = -1;
@@ -4623,6 +4634,7 @@ namespace
         // the best score (the biggest fish is no longer kept, decision 0029).
         bool record = sb::submit_extra(sb::record_slot::FISHING_BEST, game.score(), sb::player_character());
         bool banner = sb::award_ornament(sb::GAME_FISHING, 0, game.score()) > 0;
+        sb::show_top5_place();
 
         if(! banner)
         {
@@ -4751,6 +4763,14 @@ void sb::fishing_run()
 
                 if(quit)
                 {
+                    // Quit mid-run: the score so far still counts (decision 0090: it may have said "New high score!").
+                    if(game.score() > 0)
+                    {
+                        game.set_hud_visible(false);
+                        submit_extra(record_slot::FISHING_BEST, game.score(), player_character());
+                        show_top5_place();
+                    }
+
                     break;
                 }
 

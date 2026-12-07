@@ -22,6 +22,7 @@
 //   SBT_CORE_EARNED=<7 digits>    earned ornament tier (0-3) of each game at boot, in sb::game_id order (any)
 //   SBT_CORE_AWARDED=<7 digits>   handed-over tier of each game at boot (any)
 //   SBT_CORE_LONG_RECORDS[=0|1|2] the widest realistic records (text-fit checks); 0 Easy, bare = Medium, 2 all (any)
+//   SBT_CORE_BEST=<score>         "New high score!" comes when a run passes this, whatever the record is (decision 0090)
 //   SBT_CORE_ENDING=0|1           play the ending at boot (1: golden star), then the title (any)
 //   SBT_CORE_ENDING_SEEN          mark the ending as seen at boot (saved; a new save undoes it) (any)
 //   SBT_CORE_ORNAMENT_SCREEN      open the ornament screen at boot, again each time it closes (leak check) (any)
@@ -50,6 +51,7 @@
 //   SBT_PONG_BOT_POINTS           with SBT_PONG_BOT: log every shot (PPSHOT) and point (PPPOINT)
 //   SBT_PONG_MALONG=1|2|3         Ma Long open (2: also beaten once, 3: Gold only, Bo hasn't told you yet)
 //   SBT_PONG_MALONG_WIN           with SBT_PONG_MALONG: a match against Ma Long ends at once, won 5-3
+//   SBT_PONG_SUPER                against Ma Long every return counts as mistimed: his Dragon Smash (decision 0088)
 //   SBT_PONG_OPPONENT=<id>        the CPU opponent is this character (sb::chr)
 // SLED (Sled Dash, Big Hill; most with SBT_CORE_GAME=2)
 //   SBT_SLED_BOT=1|2|3            a bot steers (weak / average / strong)

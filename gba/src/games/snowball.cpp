@@ -83,6 +83,7 @@
 #include "sb_devlog.h"
 #include "sb_games.h"
 #include "sb_save.h"
+#include "sb_scores.h"
 #include "sb_text.h"
 #include "sb_ui.h"
 #include "sb_variants.h"
@@ -777,6 +778,7 @@ namespace
             if(! visible)
             {
                 _left_label.clear();
+                _new_best.clear();
                 _level_label.clear();
                 _banner.clear();
             }
@@ -1117,6 +1119,7 @@ namespace
         bool _order_dirty = true;
         unsigned char _nav[NAV_CELLS] = {};     // 1 = a person can't stand in the middle of that cell (wall, edge)
 
+        sb::new_best_banner _new_best;      // Endless: "New high score!" (decision 0090)
         sb::label _left_label, _level_label, _banner;
         bn::string<24> _banner_text;
         sb::text_color _banner_color = sb::text_color::WHITE;
@@ -4128,6 +4131,16 @@ namespace
                 return;
             }
 
+            if(_mode == MODE_ENDLESS)
+            {
+                if(_fighters[0].hits == 0)
+                {
+                    _new_best.start(sb::extra_score(sb::record_slot::SNOWBALL_ENDLESS));
+                }
+
+                _new_best.update(_fighters[0].hits, 0, -48);
+            }
+
             int lives = bn::max(0, _fighters[0].lives);
 
             if(lives != _hud_lives)
@@ -4813,6 +4826,8 @@ namespace
             record = sb::submit_extra(sb::record_slot::SNOWBALL_ENDLESS, game.hits(), sb::player_character());
         }
 
+        sb::show_top5_place();
+
         if(! banner)
         {
             sb::play_jingle(record || game.won() ? bn::music_items::jingle_record : bn::music_items::jingle_over);
@@ -5066,6 +5081,8 @@ void sb::snowball_run()
                     if(game.mode() == MODE_ENDLESS && game.hits() > 0)
                     {
                         submit_extra(record_slot::SNOWBALL_ENDLESS, game.hits(), player_character());
+                        game.clear_hud();
+                        show_top5_place();
                     }
 
                     if(change_level_chosen())

@@ -179,19 +179,13 @@ int main()
 #else
 #ifdef SB_DEV
     // Dev ROM: a scenario compiled in (SB_DEV_SCENARIO) or picked on the title's dev menu skips the title and/or
-    // the character select; the map takes it when it opens (sb::dev::take_pending_scenario()).
+    // the save files and the character select; the map takes it when it opens (sb::dev::take_pending_scenario()).
     if(! sb::dev::boot())
     {
-        sb::title_scene();
-
-        if(! sb::dev::scenario_pending())
-        {
-            sb::character_select_scene(false);
-        }
+        sb::opening_scenes();
     }
 #else
-    sb::title_scene();
-    sb::character_select_scene(false);
+    sb::opening_scenes();
 #endif
 
     while(true)

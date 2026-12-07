@@ -14,9 +14,9 @@ To change how someone looks, edit their line in CHARACTERS below and re-run:
 Or redraw graphics/characters/<name>.bmp by hand (it then stops being generated:
 remove that person from CHARACTERS so your drawing isn't overwritten).
 
-The player's Santa hat (decision 0058): every sheet also gets a copy with the Santa hat Cherry knitted for the
-player, chr_<name>_hat.bmp (the same frames, the same palette layout). sb::character_sprite() gives the player that
-sheet while the hat is on. Cherry has none: she wears hers anyway. The hat copy has to use the plain sheet's palette
+The Santa hats (decisions 0058 and 0091): every sheet also gets a copy with the Santa hat Cherry knitted for
+them, chr_<name>_hat.bmp (the same frames, the same palette layout). sb::character_sprite() gives that sheet while
+their hat is on. Cherry has none: she wears hers anyway. The hat copy has to use the plain sheet's palette
 (no new sprite palette anywhere): the hat's colours go into the plain sheet's free slots, or, when it has none,
 replace the colours the hat hides (hair shine) at the same palette index.
 """
