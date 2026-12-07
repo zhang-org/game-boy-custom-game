@@ -93,39 +93,131 @@ namespace sb
             DIR_DOWN, DIR_UP, DIR_LEFT, DIR_RIGHT
         };
 
-        // What the townsfolk say (decision 0075: a line belongs to the person, never to the spot). The guides and the
-        // igloo's fisher have their own talks (talk_to_guide(), talk_to_igloo()).
-        struct person_line { int who; const char* line[2]; };
-        constexpr person_line own_lines[] = {
-            { chr::CHERRY, { "Knitting goes faster with", "music! SELECT turns it on/off." } },
-            { chr::CHENG, { "Lap 42! Hold B to run with me.", "START: play as someone else." } },
-            { chr::LILLIAN, { "Go say hi to my cats, Pepper", "and Begonia. They love you!" } },
-            { chr::BO, { "Boing, boing! There's ping pong", "in the Rec Hall. Beat the CPU!" } },
-            { chr::AIDEN, { "Help me dress up my snowman!", "Pick a hat, a scarf and a nose." } },
-            { chr::ELLA, { "She loves being brushed!", "" } },
-            { chr::ALYSSA, { "Ride in the Winter Derby! Tap", "A, or hold A for tall fences!" } },
+        // What people say when you talk to them, hit them with a snowball or sit on a bench (decision 0111; the words are
+        // Adam's). A line belongs to a person, never to a spot (decision 0075). `to`: the players it's for, a bit each.
+        // Whoever has lines for you says only those; everyone else gets the OTHERS lines. next_line() takes turns.
+        // "[n]" is the player's name. Every row has to fit message()'s box with the longest name it can get.
+        struct spoken_line
+        {
+            int who;
+            unsigned to;
+            const char* line[2];
+            int tip = 0;        // own_lines: the tip that goes with it (this person's 1st, 2nd ...), 0: the next one
+        };
+
+        constexpr unsigned only(int character) { return 1u << character; }
+        constexpr unsigned OTHERS = 0;
+        constexpr unsigned ANYONE = ~0u;
+        constexpr unsigned KIDS = only(chr::AIDEN) | only(chr::ELLA) | only(chr::ALYSSA);      // brother and sisters
+        constexpr int NOBODY = -1;                                                              // (no one's line)
+
+        // The first box of a talk. Adam, Charly and Billy (and Lillian, at the igloo when you're Billy) only have one for
+        // their sibling: it comes before their usual talk. Cussing is always bleeped.
+        constexpr spoken_line own_lines[] = {
+            { chr::ADAM, only(chr::CHARLY), { "The f*** do you want.", "" } },
+            { chr::ADAM, only(chr::CHARLY), { "Oh sh*t. It's you.", "" } },
+            { chr::ADAM, only(chr::CHARLY), { "I don't give a f***, Charly.", "" } },
+            { chr::CHARLY, only(chr::ADAM), { "Bruh. I'm in a f***ing game.", "" } },
+            { chr::CHARLY, only(chr::ADAM), { "You made me die, dumba**.", "" } },
+            { chr::CHARLY, only(chr::ADAM), { "F*** off with the camera.", "" } },
+            { chr::BILLY, only(chr::LILLIAN), { "Shh! Lillian! The fish!", "" } },
+            { chr::BILLY, only(chr::LILLIAN), { "No, you can't have my fish.", "" } },
+            { chr::BILLY, only(chr::LILLIAN), { "Your cats ate my bait!", "" } },
+            { chr::LILLIAN, only(chr::BILLY), { "Ew, Billy. Fish hands.", "" } },
+            { chr::LILLIAN, only(chr::BILLY), { "Bruh, did you catch anything?", "" } },
+            { chr::LILLIAN, only(chr::BILLY), { "Billy, the cats want fish.", "" } },
+            { chr::LILLIAN, only(chr::BILLY), { "What do you want, Billy?", "" } },
+            { chr::LILLIAN, only(chr::CHENG), { "Cheng, you're in MY way.", "" } },
+            { chr::LILLIAN, only(chr::CHENG), { "Don't sneeze on my cats.", "" } },
+            { chr::LILLIAN, only(chr::CHENG), { "Run along, Cheng.", "" } },
+            { chr::LILLIAN, OTHERS, { "Go say hi to my cats, Pepper", "and Begonia. They love you!" } },
+            { chr::LILLIAN, OTHERS, { "Begonia wants butt pats.", "Don't ask. Just do it." } },
+            { chr::LILLIAN, OTHERS, { "If Pepper says she hasn't", "eaten, she's lying." } },
+            { chr::CHENG, only(chr::LILLIAN), { "Out of my way, Lillian!", "" } },
+            { chr::CHENG, only(chr::LILLIAN), { "Lillian! You're blocking me!", "" } },
+            { chr::CHENG, only(chr::LILLIAN), { "Move it, Lillian!", "" } },
+            { chr::CHENG, only(chr::LILLIAN), { "Ugh, you again? Move!", "" } },
+            { chr::CHENG, only(chr::BO), { "What now, Bo?", "" } },
+            { chr::CHENG, only(chr::BO), { "Mom said share the paddle!", "" } },
+            { chr::CHENG, only(chr::BO), { "Not now, little bro!", "" } },
+            { chr::CHENG, OTHERS, { "Huff... puff...", "" } },
+            { chr::CHENG, OTHERS, { "Phew! Need... water...", "" } },
+            { chr::CHENG, OTHERS, { "Can't stop! Okay, quick stop.", "" } },
+            { chr::CHENG, OTHERS, { "My legs are on fire!", "" } },
+            // (Bo's tips are the ends of his own lines. Once Ma Long is beaten he has bo_after_malong instead.)
+            { chr::BO, only(chr::CHENG), { "Cheng, you stink. Shower!", "" }, 3 },
+            { chr::BO, only(chr::CHENG), { "Still running? From what?", "" }, 1 },
+            { chr::BO, only(chr::CHENG), { "I'd still beat you, Cheng.", "" }, 2 },
+            { chr::BO, OTHERS, { "Up for some ping pong?", "" }, 1 },
+            { chr::BO, OTHERS, { "Think you're good at ping pong?", "" }, 2 },
+            { chr::BO, OTHERS, { "I'm just warming up.", "" }, 3 },
+            { chr::BO, OTHERS, { "Want a real challenge?", "" }, 4 },      // (only once Hard is open: can_say())
+            { chr::AIDEN, KIDS, { "Don't break it, [n]!", "" } },
+            { chr::AIDEN, KIDS, { "What, [n]? I'm busy!", "" } },
+            { chr::AIDEN, KIDS, { "No ponies on my snowman!", "" } },
+            { chr::AIDEN, KIDS, { "Easton likes me best.", "" } },
+            { chr::AIDEN, OTHERS, { "Help me dress up my snowman!", "" }, 1 },
+            { chr::AIDEN, OTHERS, { "He'll be the best snowman in", "the park! Pick his outfit!" } },
+            { chr::AIDEN, OTHERS, { "Emergency! My snowman", "needs a makeover!" } },
+            { chr::ELLA, KIDS, { "It's still my turn, [n].", "" } },
+            { chr::ELLA, KIDS, { "Wash your hands first!", "" } },
+            { chr::ELLA, KIDS, { "Shh, she's relaxing.", "" } },
+            { chr::ELLA, KIDS, { "Did you feed Easton, [n]?", "" } },
+            { chr::ELLA, OTHERS, { "She loves being brushed!", "" } },
+            { chr::ELLA, OTHERS, { "She'll do anything for a", "carrot. Same, honestly." } },
+            { chr::ELLA, OTHERS, { "I tell her all my secrets.", "She never tells anyone." } },
+            { chr::ALYSSA, KIDS, { "No, you can't have a turn!", "" } },
+            { chr::ALYSSA, KIDS, { "I'm faster than you, [n]!", "" } },
+            { chr::ALYSSA, KIDS, { "Mom said it's MY turn!", "" } },
+            { chr::ALYSSA, OTHERS, { "I never fall off! ...Today.", "" } },
+            { chr::ALYSSA, OTHERS, { "Look, no hands! ...Whoa!", "" } },
+            { chr::ALYSSA, OTHERS, { "She only listens to me.", "" } },
+            { chr::CHERRY, OTHERS, { "Knitting goes faster with", "music!" } },
+            { chr::CHERRY, OTHERS, { "I love this song! Don't you?", "" } },
+            { chr::CHERRY, OTHERS, { "Too loud? Too quiet?", "" } },
+        };
+
+        // The second box: their tip.
+        constexpr spoken_line tip_lines[] = {
+            { chr::CHERRY, OTHERS, { "SELECT turns music on/off.", "" } },
+            { chr::CHERRY, OTHERS, { "Sick of the music?", "SELECT shuts it up." } },
+            { chr::CHERRY, OTHERS, { "SELECT turns music on/off.", "Talk to me to swap your hat!" } },
+            { chr::CHERRY, OTHERS, { "Press SELECT to turn the", "music on or off." } },
+            { chr::CHENG, OTHERS, { "Hold B to run with me.", "START: play as someone else." } },
+            { chr::CHENG, OTHERS, { "Hold B to run. Keep up!", "START: play as someone else." } },
+            { chr::CHENG, OTHERS, { "Hold B to run. Tired of being", "you? START: switch character." } },
+            { chr::ALYSSA, OTHERS, { "Ride in the Winter Derby! Tap", "A, or hold A for tall fences!" } },
+            { chr::ALYSSA, OTHERS, { "Winter Derby: tap A to jump,", "hold A for the tall fences." } },
+            { chr::ALYSSA, OTHERS, { "Tall fence in the Winter", "Derby? Hold A longer!" } },
+            { chr::LILLIAN, OTHERS, { "Press A next to a cat", "to pet it." } },
+            { chr::LILLIAN, OTHERS, { "Press A to pet the cats.", "Not Easton's belly, though." } },
+            { chr::AIDEN, OTHERS, { "Pick a hat, a scarf", "and a nose." } },
+            { chr::AIDEN, OTHERS, { "Come back any time to", "change his outfit." } },
+            { chr::AIDEN, OTHERS, { "Press A on the other snowmen", "to dress them up too." } },
+            { chr::ELLA, OTHERS, { "Press A next to the pony", "to pet her." } },
+            { chr::ELLA, OTHERS, { "Want to ride? Try the", "Winter Derby!" } },
+            { chr::BO, OTHERS, { "The table's in the Rec Hall.", "" } },
+            { chr::BO, OTHERS, { "Prove it in the Rec Hall.", "" } },
+            { chr::BO, OTHERS, { "Go play a match in", "the Rec Hall!" } },
+            { chr::BO, OTHERS, { "Try Hard in the Rec Hall.", "" } },
+        };
+
+        // Bo once Ma Long is beaten, all in one box: the paddle, then one of these. Until you've given him the paddle
+        // (malong_cheered()) there's no paddle row and no rematch.
+        constexpr const char* bo_paddle_rows[2] = { "Bo: The golden paddle's safe!", "Bo: I sleep with the paddle now." };
+        constexpr const char* bo_after_malong[3][2] = {
+            { "I still can't believe you", "beat Ma Long!" },
+            { "Ma Long wants a rematch.", "Think you can do it again?" },
+            { "So... can you teach me", "how you beat him?" },
         };
 
         // Cherry's SELECT tip and Cheng's START tip are always said: when you play as one of them, a neighbour says it
-        // after their own line, in their own words.
+        // last, in their own words.
         struct neighbour_tip { int you; int who; const char* line[2]; };
         constexpr neighbour_tip neighbour_tips[] = {
             { chr::CHERRY, chr::ELLA, { "The pony likes music too!", "SELECT turns it on and off." } },
             { chr::CHENG, chr::BO, { "Tired of running? Press START", "to play as someone else!" } },
         };
-
-        const char* const* own_line(int character)
-        {
-            for(const person_line& l : own_lines)
-            {
-                if(l.who == character)
-                {
-                    return l.line;
-                }
-            }
-
-            return own_lines[0].line;
-        }
 
         // Adam and Charly stand on either side of the Christmas tree (world_guide_spots): they explain the
         // ornaments (the intro), hand them over and give hints. If the player is one of them, the other one
@@ -319,54 +411,86 @@ namespace sb
 
         // One of these shows in a plain box (no speaker) when you sit down on a bench (round 9, decision 0057: it
         // used to be the nearest person talking).
-        constexpr const char* bench_lines[][2] = {
-            { "A comfy bench. You sit and", "watch the snow fall." },
-            { "Time for a little break.", "Christmas is busy!" },
-            { "Shh... you can almost hear", "the snowflakes landing." },
-            { "The bench is cold, but the", "view is lovely." },
+        constexpr spoken_line bench_lines[] = {
+            { NOBODY, OTHERS, { "A comfy bench. You sit and", "watch the snow fall." } },
+            { NOBODY, OTHERS, { "Time for a little break.", "Christmas is busy!" } },
+            { NOBODY, OTHERS, { "Your butt is freezing.", "Worth it." } },
+            { NOBODY, OTHERS, { "Shh... you can almost hear", "the snowflakes landing." } },
+            { NOBODY, OTHERS, { "The bench is cold, but the", "view is lovely." } },
+            { NOBODY, OTHERS, { "This would be perfect with", "some hot chocolate." } },
         };
 
-        // What each person says when a snowball hits them (by first name; one of three at random).
-        struct snowball_reaction { const char* name; const char* lines[3][2]; };
-        constexpr snowball_reaction snowball_reactions[] = {
-            { "Adam", { { "Stop doing that.", "" },
-                        { "Chill bruh.", "" },
-                        { "...", "" } } },
-            { "Charly", { { "Hey! Not in the glasses!", "" },
-                          { "Ok, nice throw.", "" },
-                          { "Bruh, c'mon dawg.", "" } } },
-            { "Billy", { { "Hey, I'm fishing here.", "" },
-                         { "Splat! Right on my hat!", "Good one!" },
-                         { "...", "" } } },
-            { "Bo", { { "Ha! That tickles!", "Do it again!" },
-                      { "Whoa! Where did that", "come from?!" },
-                      { "Snowball! Snowball!", "I love snowballs!" } } },
-            { "Cherry", { { "Eek! That's cold!", "You're so getting it!" },
-                          { "Hey! My new mittens!", "...Okay, that was funny." },
-                          { "...", "" } } },
-            { "Lillian", { { "Bruh, stop.", "" },
-                           { "Hey, stop that.", "" },
-                           { "...", "" } } },
-            { "Cheng", { { "Hey! Hit Bo next!", "" },
-                         { "Ha! Pretty good arm! Try", "the Snow Fort sometime!" },
-                         { "...", "" } } },
-            { "Ella", { { "Hey! I was busy thinking", "about ponies!" },
-                        { "Eek! Snowball! Ha ha,", "do it again!" },
-                        { "...", "" } } },
-            { "Aiden", { { "Bonk! Right on target!", "Not bad!" },
-                         { "Hey! A sneak attack?!", "I'll get you back!" },
-                         { "...", "" } } },
-            { "Alyssa", { { "Whoa! Even a pony would", "have dodged that! Ha!" },
-                          { "Hey! Snow in my boots!", "Brrr!" },
-                          { "...", "" } } },
+        // What each person says when your snowball hits them. Lines for one thrower join the ones for ANYONE (Ella and
+        // Alyssa only say the KIDS ones to their siblings).
+        constexpr spoken_line snowball_lines[] = {
+            { chr::ADAM, only(chr::CHARLY), { "Charly. Stop.", "" } },
+            { chr::ADAM, ANYONE, { "Stop doing that.", "" } },
+            { chr::ADAM, only(chr::CHARLY), { "F*** you bruhv.", "" } },
+            { chr::ADAM, ANYONE, { "Chill bruh.", "" } },
+            { chr::ADAM, ANYONE, { "...", "" } },
+            { chr::CHARLY, only(chr::ADAM), { "Bruh, let me play my game bro.", "" } },
+            { chr::CHARLY, ANYONE, { "Hey! Not in the glasses!", "" } },
+            { chr::CHARLY, ANYONE, { "Ok, nice throw.", "" } },
+            { chr::CHARLY, ANYONE, { "Bruh, c'mon dawg.", "" } },
+            { chr::BILLY, only(chr::LILLIAN), { "Lillian! You're scaring", "the fish!" } },
+            { chr::BILLY, ANYONE, { "Hey, I'm fishing here.", "" } },
+            { chr::BILLY, only(chr::LILLIAN), { "That's it! No fish", "for your cats!" } },
+            { chr::BILLY, ANYONE, { "Splat! Right on my hat!", "Good one!" } },
+            { chr::BILLY, only(chr::LILLIAN), { "Next time, you're the", "bait." } },
+            { chr::BILLY, ANYONE, { "...", "" } },
+            { chr::BO, only(chr::CHENG), { "Cheng! You made me lose", "count of my bounces!" } },
+            { chr::BO, ANYONE, { "Really? Mid-bounce?", "" } },
+            { chr::BO, only(chr::CHENG), { "Shouldn't you be", "running, Cheng?" } },
+            { chr::BO, ANYONE, { "I would've returned that", "with a paddle." } },
+            { chr::BO, ANYONE & ~only(chr::CHENG), { "Did Cheng put you", "up to this?" } },
+            { chr::CHERRY, ANYONE, { "That's it! No more", "Santa hats for you!" } },
+            { chr::CHERRY, ANYONE, { "You made me drop", "a stitch!" } },
+            { chr::CHERRY, ANYONE, { "I have needles, you know.", "" } },
+            { chr::LILLIAN, only(chr::CHENG), { "Bruh. Go run somewhere else.", "" } },
+            { chr::LILLIAN, only(chr::BILLY), { "Billy, you smell like fish.", "" } },
+            { chr::LILLIAN, ANYONE, { "Bruh, stop.", "" } },
+            { chr::LILLIAN, only(chr::CHENG), { "Cheng, I will trip you.", "" } },
+            { chr::LILLIAN, only(chr::BILLY), { "Bruh. Go fish.", "" } },
+            { chr::LILLIAN, ANYONE, { "Hey, stop that.", "" } },
+            { chr::LILLIAN, only(chr::CHENG), { "Keep jogging, Cheng.", "" } },
+            { chr::LILLIAN, only(chr::BILLY), { "The cats saw that, Billy.", "They won't forget." } },
+            { chr::LILLIAN, ANYONE, { "...", "" } },
+            { chr::CHENG, only(chr::LILLIAN), { "Lillian! I'm RUNNING here!", "" } },
+            { chr::CHENG, only(chr::BO), { "Is that all you've got,", "little bro?" } },
+            { chr::CHENG, ANYONE & ~only(chr::BO), { "Hey! Hit Bo next!", "" } },
+            { chr::CHENG, only(chr::BO), { "Hey, Bo! Save that arm", "for ping pong!" } },
+            { chr::CHENG, only(chr::LILLIAN), { "Don't you have cats", "to bother?" } },
+            { chr::CHENG, ANYONE, { "Ha! Pretty good arm! Try", "the Snow Fort sometime!" } },
+            { chr::CHENG, only(chr::LILLIAN), { "Lucky shot. You could", "never catch me!" } },
+            { chr::CHENG, only(chr::BO), { "Bo! Put the ball down and", "come catch me!" } },
+            { chr::CHENG, ANYONE, { "...", "" } },
+            { chr::CHENG, only(chr::BO), { "I'm telling Mom, Bo.", "" } },
+            { chr::ELLA, KIDS, { "Hey, stop that, [n]!", "" } },
+            { chr::ELLA, KIDS, { "[n]! You'll scare", "the pony!" } },
+            { chr::ELLA, KIDS, { "Careful, [n]. The pony's", "on my side." } },
+            { chr::ELLA, ~KIDS, { "Hey! I was busy thinking", "about ponies!" } },
+            { chr::ELLA, ~KIDS, { "Eek! Snowball! Ha ha,", "do it again!" } },
+            { chr::ELLA, ~KIDS, { "...", "" } },
+            { chr::AIDEN, KIDS, { "[n]! Watch out for", "my snowman!" } },
+            { chr::AIDEN, ANYONE, { "Bonk! Right on target!", "Not bad!" } },
+            { chr::AIDEN, KIDS, { "No fair! It's always", "two against one!" } },
+            { chr::AIDEN, ANYONE, { "Hey! A sneak attack?!", "I'll get you back!" } },
+            { chr::AIDEN, KIDS, { "My snowman's going to", "get you, [n]!" } },
+            { chr::AIDEN, ANYONE, { "...", "" } },
+            { chr::ALYSSA, KIDS, { "Hey, stop that, [n].", "I'm telling mom!" } },
+            { chr::ALYSSA, KIDS, { "[n]! I'm trying to", "ride here!" } },
+            { chr::ALYSSA, KIDS, { "MOOOM! [n] hit me!", "" } },
+            { chr::ALYSSA, KIDS, { "No more pony rides", "for you, [n]!" } },
+            { chr::ALYSSA, ~KIDS, { "Whoa! Even a pony would", "have dodged that! Ha!" } },
+            { chr::ALYSSA, ~KIDS, { "Hey! Snow in my boots!", "Brrr!" } },
+            { chr::ALYSSA, ~KIDS, { "...", "" } },
         };
 
-        // Siblings: when the player is one of `throwers` and hits `target`, the target always says this instead,
-        // with the thrower's name: "Hey, stop that, Aiden!" (Ella and Alyssa, from the personalization doc).
-        struct sibling_snowball_line { int target; int throwers[2]; const char* after_name; const char* line2; };
-        constexpr sibling_snowball_line sibling_snowball_lines[] = {
-            { chr::ELLA, { chr::AIDEN, chr::ALYSSA }, "!", "" },
-            { chr::ALYSSA, { chr::ELLA, chr::AIDEN }, ".", "I'm telling mom!" },
+        // What you say when they throw one back and it hits you ("[n]": whoever threw it).
+        constexpr spoken_line hit_back_lines[] = {
+            { NOBODY, OTHERS, { "Hey, [n]!", "" } },
+            { NOBODY, OTHERS, { "Hey! No fair, [n]!", "" } },
+            { NOBODY, OTHERS, { "Hey! Okay, we're even, [n]!", "" } },
         };
 
         // Who each hidden present is for: present i is for character i (sb::chr order: Adam, Charly, Billy, ...), so
@@ -383,9 +507,6 @@ namespace sb
                                               "NINE", "TEN", "ELEVEN", "TWELVE" };
             return count >= 0 && count < int(sizeof(words) / sizeof(words[0])) ? words[count] : "OF THEM";
         }
-
-        // ... and when they throw one back and it hits you.
-        constexpr const char* snowball_hit_back_lines[] = { "Hey!", "Hey! No fair!", "Hey! Okay, we're even!" };
 
         // A snowman's outfit (world_fx frame 6 + outfit) and what you see the first time you give it one.
         constexpr const char* outfit_lines[progress::SNOWMAN_OUTFITS][2] = {
@@ -563,6 +684,15 @@ namespace sb
         int g_easton_bites = 0;                     // ... and what he says with his teeth (decision 0079)
         int g_aiden_turn = 0;                       // ... what Aiden says once his snowman is dressed
         int g_easton_greeted = 0;                   // who Easton has run to since power-on (a bit each: Adam, Charly)
+        int g_bo_turn = 0;                          // rotates what Bo says once Ma Long is beaten
+
+        // The line said last (its place in the table + 1, 0: none yet), by each person in the tables that have people.
+        struct last_lines
+        {
+            unsigned char own[character_count] = {}, tip[character_count] = {}, snowball[character_count] = {};
+            unsigned char bench = 0, hit_back = 0;
+        };
+        last_lines g_last;
 
         // Everything the map remembers between visits, back to how it is at power-on (Settings > Reset story,
         // or another save file).
@@ -588,6 +718,130 @@ namespace sb
             g_easton_bites = 0;
             g_aiden_turn = 0;
             g_easton_greeted = 0;
+            g_bo_turn = 0;
+            g_last = last_lines();
+        }
+
+        // Bo only says "Try Hard" once Hard is open.
+        bool can_say(const spoken_line& l)
+        {
+            return l.who != chr::BO || l.tip != 4 || progress::level_unlocked(GAME_PINGPONG, 2);
+        }
+
+        // The next of `who`'s lines for the player (see spoken_line): they take turns, from a random one on, so none comes
+        // twice in a row. nullptr: there's none.
+        template<int size>
+        const spoken_line* next_line(const spoken_line (&table)[size], int who, unsigned char& last)
+        {
+            static_assert(size <= 255);
+            unsigned you = only(player_character());
+            bool for_you = false;
+
+            for(const spoken_line& l : table)
+            {
+                for_you |= l.who == who && (l.to & you);
+            }
+
+            auto fits = [&](const spoken_line& l) {
+                return l.who == who && (for_you ? (l.to & you) != 0 : l.to == OTHERS) && can_say(l);
+            };
+
+            int count = 0;
+
+            for(const spoken_line& l : table)
+            {
+                count += fits(l);
+            }
+
+            int skip = last || ! count ? 0 : rand_range(0, count - 1);
+
+            for(int k = 0; k < size; ++k)
+            {
+                int i = (last + k) % size;
+
+                if(fits(table[i]) && skip-- == 0)
+                {
+                    last = (unsigned char)(i + 1);
+                    return &table[i];
+                }
+            }
+
+            return nullptr;
+        }
+
+        // One row of a line, with someone's name for "[n]".
+        bn::string<48> with_name(const char* row, int character)
+        {
+            bn::string<48> text;
+
+            for(; *row; ++row)
+            {
+                if(*row == '[')
+                {
+                    text.append(character_name(character));
+                    row += 2;       // ("[n]")
+                }
+                else
+                {
+                    text.push_back(*row);
+                }
+            }
+
+            return text;
+        }
+
+        // A box with "Bo:" and the line (NOBODY: no speaker).
+        void say_line(int who, const spoken_line& l, int named)
+        {
+            bn::string<48> row1 = with_name(l.line[0], named), row2 = with_name(l.line[1], named);
+            bn::string<16> speaker;
+
+            if(who != NOBODY)
+            {
+                speaker.append(character_name(who));
+                speaker.append(":");
+            }
+
+            SB_EV("line ", speaker, " ", row1, " / ", row2);
+            who == NOBODY ? message(row1, row2) : message(speaker, row1, row2);
+        }
+
+        // Someone's own line for you, if they have one. Returns the tip that goes with it (0: the next one).
+        int say_own_line(int who)
+        {
+            const spoken_line* l = next_line(own_lines, who, g_last.own[who]);
+
+            if(l)
+            {
+                say_line(who, *l, player_character());
+            }
+
+            return l ? l->tip : 0;
+        }
+
+        // Their next tip, or with `which` their 1st, 2nd ...
+        void say_tip(int who, int which)
+        {
+            const spoken_line* tip = nullptr;
+
+            for(const spoken_line& l : tip_lines)
+            {
+                if(l.who == who && --which == 0)
+                {
+                    tip = &l;
+                    g_last.tip[who] = (unsigned char)(tip - tip_lines + 1);
+                }
+            }
+
+            if(! tip)
+            {
+                tip = next_line(tip_lines, who, g_last.tip[who]);
+            }
+
+            if(tip)
+            {
+                say_line(who, *tip, player_character());
+            }
         }
 
         // What the map does after it closes itself. Each of these needs the whole screen, so the map frees its
@@ -5783,11 +6037,8 @@ namespace sb
                     pony_tick(false);
                     rider->sprite.set_tiles(character_sprite(rider->character).tiles_item(), FRAME_SIDE_SIT);
                     rider->sprite.set_horizontal_flip(pony_x > player.x());
-                    bn::string<24> who_line(character_name(rider->character));
-                    who_line.append(":");
-                    const char* const* line = own_line(rider->character);
                     SB_EV("living town: talked to the rider ", character_name(rider->character));
-                    message(who_line, line[0], line[1]);
+                    say_tip(rider->character, say_own_line(rider->character));
                     cherry_hat(*rider, FRAME_SIDE_SIT);
                     rider->sprite.set_horizontal_flip(pony_way < 0);
                     pony_stopped = false;
@@ -6624,13 +6875,19 @@ namespace sb
                 {
                     hand_over();
                 }
-                else if(progress::ending_seen())
+                else if(progress::ending_seen() || ! progress::ending_due())
                 {
-                    postgame_talk(g);
-                }
-                else if(! progress::ending_due())
-                {
-                    give_hint(g);
+                    face_guide(n, direction_towards(n.x, n.y, cell_x, cell_y));
+                    say_own_line(n.character);      // (Adam and Charly, to each other)
+
+                    if(progress::ending_seen())
+                    {
+                        postgame_talk(g);
+                    }
+                    else
+                    {
+                        give_hint(g);
+                    }
                 }
 
                 if(progress::ending_due())
@@ -6688,9 +6945,8 @@ namespace sb
                 idle(40);
 
                 // A plain box (no one speaks; decision 0057).
-                const char* const* line = bench_lines[rand_range(0, int(sizeof(bench_lines) / sizeof(bench_lines[0])) - 1)];
                 SB_EV("bench sit at ", bench_x, ",", bench_y);
-                message(line[0], line[1]);
+                say_line(NOBODY, *next_line(bench_lines, NOBODY, g_last.bench), NOBODY);
                 idle(1);        // (the A that closed the box doesn't stand you up)
 
                 while(! bn::keypad::a_pressed() && ! bn::keypad::b_pressed() && ! bn::keypad::start_pressed() &&
@@ -6785,8 +7041,7 @@ namespace sb
 
                 if(speaker)
                 {
-                    const char* const* line = own_line(chr::AIDEN);
-                    message(name_label(chr::AIDEN), line[0], line[1]);
+                    say_tip(chr::AIDEN, say_own_line(chr::AIDEN));
                 }
 
                 progress::snowman_design d = progress::aiden_snowman();
@@ -7830,6 +8085,13 @@ namespace sb
                     fisher_line(n, line1, line2);
                 };
 
+                // Billy and Lillian have a line for each other, before the usual talk. Not before the scene with the bait.
+                if(progress::king_caught_count() > 0 || progress::has_king_bait() ||
+                   progress::earned_tier(GAME_FISHING) < progress::TIER_GOLD)
+                {
+                    say_own_line(n.character);
+                }
+
                 if(progress::king_caught_count() > 0)
                 {
                     // Someone caught him: the fisher can't believe it (the fishing cutscene has them run in to help).
@@ -8714,48 +8976,10 @@ namespace sb
             auto snowball_hit = [&](npc& n) {
                 family_stop();
                 face_guide(n, direction_towards(n.x, n.y, cell_x, cell_y));
-                const char* const* line = nullptr;
-                int pick = rand_range(0, 2);
 
-                for(const snowball_reaction& reaction : snowball_reactions)
+                if(const spoken_line* l = next_line(snowball_lines, n.character, g_last.snowball[n.character]))
                 {
-                    if(same_text(reaction.name, character_name(n.character)))
-                    {
-                        line = reaction.lines[pick];
-                    }
-                }
-
-                const sibling_snowball_line* sibling = nullptr;
-
-                for(const sibling_snowball_line& s : sibling_snowball_lines)
-                {
-                    if(s.target == n.character &&
-                       (s.throwers[0] == player_character() || s.throwers[1] == player_character()))
-                    {
-                        sibling = &s;
-                    }
-                }
-
-                if(sibling)
-                {
-                    bn::string<48> stop("Hey, stop that, ");
-                    stop.append(character_name(player_character()));
-                    stop.append(sibling->after_name);
-                    message(name_label(n.character), stop, sibling->line2);
-                    SB_EV("snowball sibling ", character_name(n.character), " ", character_name(player_character()));
-                }
-                // (Cheng doesn't tell Bo to hit Bo.)
-                else if(line && n.character == chr::CHENG && player_character() == chr::BO && bn::string_view(line[0]) == "Hey! Hit Bo next!")
-                {
-                    message(name_label(n.character), "Hey, Bo! Save that arm", "for ping pong!");
-                }
-                else if(line)
-                {
-                    message(name_label(n.character), line[0], line[1]);
-                }
-                else
-                {
-                    message(name_label(n.character), "Hey! Snowball!");
+                    say_line(n.character, *l, player_character());
                 }
 
                 if(rand_range(0, 2) == 0)
@@ -8769,8 +8993,13 @@ namespace sb
                     thrown = snow_state();
                     splat.set_visible(false);
                     face_player(direction_towards(cell_x, cell_y, n.x, n.y));
-                    message(name_label(player_character()),
-                            snowball_hit_back_lines[rand_range(0, int(sizeof(snowball_hit_back_lines) / sizeof(snowball_hit_back_lines[0])) - 1)]);
+
+                    if(n.character == chr::CHARLY && player_character() == chr::ADAM)
+                    {
+                        message(name_label(chr::CHARLY), "Take a photo of THAT.");
+                    }
+
+                    say_line(player_character(), *next_line(hit_back_lines, NOBODY, g_last.hit_back), n.character);
                 }
 
                 face_guide(n, DIR_DOWN);
@@ -10639,21 +10868,30 @@ namespace sb
                                 panel_clear();
                                 bn::string<24> who_line(character_name(n->character));
                                 who_line.append(":");
-                                const char* const* line = own_line(n->character);
                                 int you = player_character();
+                                bool says_own = true, says_tip = true;      // their own line, then their tip (decision 0111)
 
-                                // Bo after Ma Long's walk-up (decision 0048): until he's beaten, a reminder; then the
-                                // golden paddle he looks after, once he has it (malong_cheered(), decision 0108), and his own line. When
-                                // you're Bo, Cheng says it (decision 0075), then his own line.
-                                constexpr const char* malong_waiting[2] = { "Ma Long is waiting for you", "in the Rec Hall! Go get him!" };
+                                // The story comes first. Bo after Ma Long's walk-up (decision 0048): until he's beaten, a
+                                // reminder; then bo_after_malong, with the golden paddle once he has it (decision 0108).
+                                // After that only Cheng gets a line of his own, and nobody an invitation to play. When
+                                // you're Bo, Cheng says it (decision 0075), then his own line and tip.
+                                if(n->character == chr::BO && (progress::malong_beaten() || progress::malong_announced()))
+                                {
+                                    if(! progress::malong_beaten())
+                                    {
+                                        message(who_line, "Ma Long is waiting for you", "in the Rec Hall! Go get him!");
+                                    }
+                                    else
+                                    {
+                                        int turn = g_bo_turn++;
+                                        bool paddle = progress::malong_cheered();
+                                        const char* const* line = bo_after_malong[paddle ? turn % 3 : turn % 2 * 2];
+                                        message(paddle ? bn::string_view(bo_paddle_rows[turn % 2]) : bn::string_view(who_line),
+                                                line[0], line[1]);
+                                    }
 
-                                if(n->character == chr::BO && progress::malong_cheered())
-                                {
-                                    message(who_line, "I keep the golden paddle safe", "and lend it to all who play!");
-                                }
-                                else if(n->character == chr::BO && progress::malong_announced() && ! progress::malong_beaten())
-                                {
-                                    line = malong_waiting;
+                                    says_own = you == chr::CHENG;
+                                    says_tip = false;
                                 }
                                 else if(n->character == chr::CHENG && you == chr::BO && progress::malong_cheered())
                                 {
@@ -10667,7 +10905,8 @@ namespace sb
 
                                 // Cherry knits the player a Santa hat (decision 0058, hat team), one per character
                                 // (v0.6.1): the first talk as someone gives them one, each talk after takes theirs
-                                // off or puts it back on. Her usual line follows.
+                                // off or puts it back on. The first talk's two boxes
+                                // count as her own line, so she never says more than three.
                                 if(n->character == chr::CHERRY)
                                 {
                                     int me = player_character();
@@ -10695,9 +10934,15 @@ namespace sb
                                                       on ? "Here's your Santa hat back!" : "Taking it off? I'll hold on",
                                             ! given ? "you want to take it off." :
                                                       on ? "Ho ho ho! So festive!" : "to it for you. Just ask!");
+                                    says_own = given;
                                 }
 
-                                message(who_line, line[0], line[1]);
+                                int which_tip = says_own ? say_own_line(n->character) : 0;
+
+                                if(says_tip)
+                                {
+                                    say_tip(n->character, which_tip);
+                                }
 
                                 for(const neighbour_tip& tip : neighbour_tips)
                                 {
