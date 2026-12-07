@@ -305,8 +305,8 @@ namespace
     constexpr int MALONG_SPIN_LOB_PCT = 50;
     constexpr int MALONG_SPIN_LOB_X = 44;       // where it reaches you: at most this far from the middle
     // ... and mistime MALONG_SUPER_AFTER returns in a row (held too long: "Weak return"; or swung too early, so the ball
-    // only got pushed back) and he plays his DRAGON SMASH (malong_super()): nobody gets that one back. The count goes
-    // on from point to point (serves don't count); any return that isn't mistimed starts it again.
+    // only got pushed back) and he plays his DRAGON SMASH (malong_super()): nobody gets that one back. All three
+    // in one rally: every serve starts the count again (decision 0096), and so does any return that isn't mistimed.
     constexpr int MALONG_SUPER_AFTER = 3;
     constexpr const char* MALONG_NAME = "Ma Long";
 
@@ -1493,6 +1493,7 @@ namespace
             cpu_boost = 1;
             contact_by_cpu = false;
             swung_early = false;
+            mistimed = 0;           // (each rally counts its own: decision 0096)
             super_next = false;
             super_now = false;
             cpu_last_kind = SHOT_CPU_NORMAL;
