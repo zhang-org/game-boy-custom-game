@@ -206,7 +206,7 @@ namespace sb::horse
 
         while(true)
         {
-            if(bn::keypad::start_pressed())
+            if(bn::keypad::start_pressed() && ! _finished)      // (past the finish: quitting would lose the round)
             {
                 set_hud_visible(false);
                 bool leave = game_pause();

@@ -23,12 +23,20 @@
 //   waitlog TEXT N         run frames with no buttons until a game log line contains TEXT (may have spaces),
 //                          at most N frames. Prints "WAITLOG OK TEXT (frame F)" or "WAITLOG TIMEOUT TEXT".
 //                          It stops on the frame of that log line: add "wait 1" before a "shot" of its state.
+//   state save|load FILE   make / load a save state as RetroArch does on a Miyoo: loading leaves SRAM as it is
+//   sram save|load FILE    copy SRAM to FILE / replace all of it (a short FILE: the rest is 0xFF). With "power" a power cut:
+//                          "sram save" = what reached the SD card, "sram load" + "power" = the next start
+//   sram off               from now on there's no working SRAM (reads give 0xFF); it stays off until a "sram load"
+//   power                  off and on again: everything but SRAM is gone
+//   poke ADDR BYTE         write a byte (hex)
 // Key names: A B SELECT START RIGHT LEFT UP DOWN R L
 // The game's BN_LOG / mGBA debug output is printed to stdout, prefixed with "LOG:".
 
 #include <mgba/core/core.h>
 #include <mgba/core/config.h>
 #include <mgba/core/log.h>
+#include <mgba/core/serialize.h>
+#include <mgba/internal/gba/gba.h>
 #include <mgba-util/png-io.h>
 #include <mgba/core/blip_buf.h>
 #include <mgba-util/vfs.h>
@@ -287,8 +295,8 @@ int main(int argc, char** argv) {
     while (fgets(line, sizeof(line), sf)) {
         char* hash = strchr(line, '#');
         if (hash) *hash = 0;
-        char cmd[64] = { 0 }, a1[256] = { 0 }, a2[64] = { 0 }, a3[128] = { 0 };
-        int n = sscanf(line, "%63s %255s %63s %127s", cmd, a1, a2, a3);
+        char cmd[64] = { 0 }, a1[256] = { 0 }, a2[256] = { 0 }, a3[128] = { 0 };
+        int n = sscanf(line, "%63s %255s %255s %127s", cmd, a1, a2, a3);
         if (n <= 0) continue;
         if (strcmp(cmd, "wait") == 0) {
             run(0, atoi(a1));
@@ -346,6 +354,38 @@ int main(int argc, char** argv) {
             } else {
                 printf("WAITLOG TIMEOUT %s\n", text);
             }
+        } else if (strcmp(cmd, "state") == 0) {
+            int saving = strcmp(a1, "save") == 0;
+            struct VFile* vf = VFileOpen(a2, saving ? O_CREAT | O_TRUNC | O_RDWR : O_RDONLY);
+            int ok = vf && (saving ? mCoreSaveStateNamed(core, vf, SAVESTATE_RTC) : mCoreLoadStateNamed(core, vf, SAVESTATE_RTC));
+            if (vf) vf->close(vf);
+            printf("STATE %s %s: %s (frame %ld)\n", a1, a2, ok ? "ok" : "REFUSED", frame_no);
+        } else if (strcmp(cmd, "sram") == 0) {
+            struct GBASavedata* savedata = &((struct GBA*) core->board)->memory.savedata;
+            if (strcmp(a1, "off") == 0) {
+                savedata->type = SAVEDATA_FORCE_NONE;
+            } else if (strcmp(a1, "save") == 0) {
+                void* sram = NULL;
+                size_t size = core->savedataClone(core, &sram);
+                FILE* f = fopen(a2, "wb");
+                if (f) { fwrite(sram, 1, size, f); fclose(f); }
+                free(sram);
+                printf("SRAM saved %s: %zu bytes (frame %ld)\n", a2, size, frame_no);
+            } else {
+                unsigned char sram[32768];
+                memset(sram, 0xFF, sizeof(sram));
+                FILE* f = fopen(a2, "rb");
+                size_t size = f ? fread(sram, 1, sizeof(sram), f) : 0;
+                if (f) fclose(f);
+                if (savedata->type != SAVEDATA_SRAM) GBASavedataForceType(savedata, SAVEDATA_SRAM);
+                core->savedataRestore(core, sram, sizeof(sram), true);
+                printf("SRAM loaded %s: %zu bytes (frame %ld)\n", a2, size, frame_no);
+            }
+        } else if (strcmp(cmd, "power") == 0) {
+            core->reset(core);
+            printf("POWER off and on (frame %ld)\n", frame_no);
+        } else if (strcmp(cmd, "poke") == 0) {
+            core->rawWrite8(core, (uint32_t) strtoul(a1, NULL, 16), -1, (uint8_t) strtoul(a2, NULL, 16));
         } else if (strcmp(cmd, "peek") == 0) {
             uint32_t addr = (uint32_t) strtoul(a1, NULL, 16);
             printf("PEEK %08X = %u\n", addr, core->rawRead8(core, addr, -1));

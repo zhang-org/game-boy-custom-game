@@ -1940,7 +1940,7 @@ namespace
                 rebase(REBASE_AT);
             }
 
-            // Ornaments by height, announced as you pass them (saved when the climb ends).
+            // Ornaments by height, announced as you pass them (and saved at once; the banner comes when the climb ends).
             int tier = sb::progress::tier_for_result(sb::GAME_CLIMB, 0, metres());
 
             if(tier > _popped_tier)
@@ -1950,6 +1950,11 @@ namespace
                 _popup_t = ORNAMENT_POPUP_FRAMES;
                 sb::sfx(bn::sound_items::sfx_record);
                 SB_EV("climb ornament ", tier, " at ", metres(), " m");
+
+                if(! test_climb())
+                {
+                    sb::bank_ornament(sb::GAME_CLIMB, 0, metres());
+                }
             }
 
             int zone = zone_of(metres_at(_cam));
@@ -3439,7 +3444,7 @@ void sb::climb_run()
             if(quit)
             {
                 // Quit mid-climb: the height so far still counts as a record, and an ornament it already reached
-                // (its pop-up showed) is kept, with the banner, so it's saved and the map hands it over.
+                // (its pop-up showed) gets its banner.
                 int m = game.metres();
 
                 if(m > 0 && ! game.test_climb())
@@ -3447,14 +3452,13 @@ void sb::climb_run()
                     submit_score(GAME_CLIMB, m, player_character());
                 }
 
-                if(! game.test_climb() &&
-                   progress::tier_for_result(GAME_CLIMB, 0, m) > progress::earned_tier(GAME_CLIMB))
+                game.clear_hud();
+
+                if(! game.test_climb())
                 {
-                    game.clear_hud();
                     award_ornament(GAME_CLIMB, 0, m);
                 }
 
-                game.clear_hud();
                 show_top5_place();
 
                 break;

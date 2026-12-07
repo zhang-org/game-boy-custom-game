@@ -1,16 +1,17 @@
 #include "sb_save.h"
 
+#include <cstddef>
+
+#include "bn_log.h"
 #include "bn_sram.h"
 
 #include "sb_characters.h"
 #include "sb_devlog.h"
 #include "sb_games.h"
 #include "sb_progress.h"
+#include "sb_restart.h"
 #include "sb_text.h"
-
-#ifdef SB_DEV
-    #include "bn_log.h"
-#endif
+#include "sb_ui.h"
 
 namespace sb
 {
@@ -437,11 +438,120 @@ namespace sb
             }
         }
 
+        // ---- Is SRAM still what this session last read or wrote? (save_guard_frame() in sb_save.h, decision 0113)
+        // The save's blocks: each file's two copies (0-5), each top 5's two copies (6-11) and the last file's note (12).
+        // A copy's mark is its sequence number and checksum, read as raw bytes whatever is there (an older version, 0xFF).
+        struct block_mark
+        {
+            unsigned first;
+            unsigned last;
+
+            bool operator==(const block_mark&) const = default;
+        };
+
+        constexpr int block_count = 13, note_block = 12;
+        constexpr int guard_wait_frames = 8;        // how long a difference must last (see save_guard_frame())
+        constexpr int guard_max_restarts = 3;
+
+        BN_DATA_EWRAM_BSS block_mark g_marks[block_count];
+        bool g_guard_on = false;                    // (from the first save_init() on)
+        bool g_sram_dead = false;                   // what's written doesn't stay: no guard
+        int g_guard_block = 0, g_guard_wait = 0;
+
+        int main_block(int copy)
+        {
+            return g_file * 2 + copy;
+        }
+
+        int top_block(int copy)
+        {
+            return 6 + g_file * 2 + copy;
+        }
+
+        block_mark read_mark(int block)
+        {
+            int first, last;
+
+            if(block < 6)
+            {
+                int base = file_bases[block / 2] + slot_offsets[block & 1];
+                first = base + int(offsetof(save_data, sequence));
+                last = base + int(offsetof(save_data, checksum));
+            }
+            else if(block < note_block)
+            {
+                int base = top_offset + (block - 6) * top_copy_size;
+                first = base + int(offsetof(top_data, sequence));
+                last = base + int(offsetof(top_data, checksum));
+            }
+            else
+            {
+                first = last_file_offset + 8;       // (last_file_note: file, check)
+                last = last_file_offset + 12;
+            }
+
+            block_mark mark;
+            bn::sram::read_offset(mark.first, first);
+            bn::sram::read_offset(mark.last, last);
+            return mark;
+        }
+
+        // SRAM as it is now is what this session goes on from.
+        void adopt_sram()
+        {
+            for(int block = 0; block < block_count; ++block)
+            {
+                g_marks[block] = read_mark(block);
+            }
+
+            g_guard_wait = 0;
+            g_guard_on = restart_count(restart_reason::SRAM) < guard_max_restarts;
+        }
+
+        // Before anything is written: starts the game again if SRAM isn't this session's.
+        void check_sram()
+        {
+            for(int block = 0; block < block_count && g_guard_on && ! g_sram_dead; ++block)
+            {
+                if(read_mark(block) != g_marks[block])
+                {
+                    BN_LOG("SRAM changed: block ", block);
+                    restart(restart_reason::SRAM);
+                }
+            }
+        }
+
+        // Writes one block. `mark` is what its mark will be.
+        template<typename Data>
+        void write_block(int block, const Data& data, int offset, const block_mark& mark)
+        {
+            // (The very same data there already: an emulator's run-ahead ran this frame before, then went back.)
+            if(read_mark(block) != mark)
+            {
+                check_sram();
+            }
+
+            bn::sram::write_offset(data, offset);
+            g_marks[block] = mark;
+            block_mark back = read_mark(block);
+
+            if(back.last != mark.last)
+            {
+                g_sram_dead = true;         // no working SRAM: play on without saving
+            }
+            else if(back != mark && g_guard_on && ! g_sram_dead)
+            {
+                // Only the block's end is ours: a save state made in the middle of this write was loaded.
+                restart(restart_reason::SRAM);
+            }
+        }
+
         void top_write()
         {
             ++g_top.sequence;
             g_top.checksum = checksum_of(&g_top, int(sizeof(top_data) - sizeof(unsigned)));
-            bn::sram::write_offset(g_top, top_copy_offset(g_top.sequence & 1));
+            int copy = g_top.sequence & 1;
+            write_block(top_block(copy), g_top, top_copy_offset(copy), { unsigned(g_top.sequence), g_top.checksum });
         }
 
         bool top_valid(const top_data& data)
@@ -537,6 +647,7 @@ namespace sb
                     {
                         SB_EV("top5 board ", board, " place ", g_last_place + 1, " score ", score, " ", character_name(character));
                         top_write();
+                        save_icon_show();
                     }
                 }
             }
@@ -577,7 +688,7 @@ namespace sb
 
             note.file = g_file;
             note.check = ~g_file;
-            bn::sram::write_offset(note, last_file_offset);
+            write_block(note_block, note, last_file_offset, { unsigned(note.file), unsigned(note.check) });
         }
 
         // The newest valid copy of the played file into g_data. Returns which copy, or -1.
@@ -628,12 +739,36 @@ namespace sb
             }
 
             save_write();
+            save_icon_show();
             return true;
+        }
+    }
+
+    void save_guard_frame()
+    {
+        if(! g_guard_on || g_sram_dead)
+        {
+            return;
+        }
+
+        // One block a frame. A difference must last a few frames: with an emulator's run-ahead SRAM is a frame or two
+        // ahead of the game, until the game gets to the same write.
+        if(read_mark(g_guard_block) == g_marks[g_guard_block])
+        {
+            g_guard_block = (g_guard_block + 1) % block_count;
+            g_guard_wait = 0;
+        }
+        else if(++g_guard_wait > guard_wait_frames)
+        {
+            BN_LOG("SRAM changed: block ", g_guard_block);
+            restart(restart_reason::SRAM);
         }
     }
 
     void save_init()
     {
+        adopt_sram();
+
         // One copy at a time through g_scratch (no 2 KB of copies on the stack): the valid copy with the higher
         // sequence wins.
         bool valid_copy[2] = { false, false };
@@ -706,6 +841,7 @@ namespace sb
 
     void select_save_file(int file)
     {
+        check_sram();
         g_file = bn::clamp(file, 0, save_file_count - 1);
         g_file_known = true;
         save_init();
@@ -715,8 +851,10 @@ namespace sb
 
     void erase_save_file(int file)
     {
+        check_sram();
         bn::sram::set_bytes(0xFF, main_save_area_size, file_bases[file]);
         bn::sram::set_bytes(0xFF, top_copy_size * 2, top_offset + file * top_copy_size * 2);
+        adopt_sram();
         SB_EV("save file ", file + 1, " erased");
 
         if(file == g_file)
@@ -773,7 +911,8 @@ namespace sb
     {
         ++g_data.sequence;
         g_data.checksum = checksum_of(&g_data, int(sizeof(save_data) - sizeof(unsigned)));
-        bn::sram::write_offset(g_data, copy_offset(g_data.sequence & 1));
+        int at = g_data.sequence & 1;
+        write_block(main_block(at), g_data, copy_offset(at), { unsigned(g_data.sequence), g_data.checksum });
 
 #ifdef SB_DEV
         // Dev ROM: read both copies back. The one just written must be valid and equal to memory; the other one
@@ -862,8 +1001,26 @@ namespace sb
     {
         if(slot >= 0 && slot < extra_record_count && g_data.extra[slot].score != score)
         {
+            int old = g_data.extra[slot].score;
             g_data.extra[slot].score = score;
             save_write();
+
+            // The save icon is for progress: not for what comes back by itself or is only dressing up.
+            bool quiet = slot == record_slot::PLAY_COUNTS || slot == record_slot::AIDEN_SNOWMAN;
+
+            if(slot == record_slot::SANTA_HAT)
+            {
+                quiet = ! (score & ~old & 0x55555);     // (a hat given, not put on or taken off)
+            }
+            else if(slot == record_slot::PROGRESS_STATE)
+            {
+                quiet = ! ((score ^ old) & 0x1FFFFF);   // (only a snowman's outfit)
+            }
+
+            if(! quiet)
+            {
+                save_icon_show();
+            }
         }
     }
 
@@ -928,6 +1085,7 @@ namespace sb
         }
 
         save_write();
+        save_icon_show();
         return false;
     }
 
@@ -1146,6 +1304,7 @@ namespace sb
 
         int count = count_win(tally, level, character);
         save_write();
+        save_icon_show();
         return count;
     }
 

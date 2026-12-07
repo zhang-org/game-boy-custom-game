@@ -27,6 +27,10 @@
 //   SBT_CORE_ENDING_SEEN          mark the ending as seen at boot (saved; a new save undoes it) (any)
 //   SBT_CORE_ORNAMENT_SCREEN      open the ornament screen at boot, again each time it closes (leak check) (any)
 //   SBT_CORE_MODE_MENU            show the mode picker at boot, again after each choice, and log it (any)
+//   SBT_CORE_CRASH=1|<frame>      the crash restart (decision 0113; gift ROM settings, so without dev): L+R+A an error,
+//                                 L+R+B stuck in a loop, L+R+Up the stack runs out. A number from 10 up: an error that
+//                                 many frames after every start (any)
+//   SBT_CORE_SAVE_ICON            the save icon is always on (decision 0113): does it keep off every HUD and text? (any)
 //   SBT_CORE_RESOURCE_LOG         log peak sprites / palettes / tiles / CPU, one SCENE line per scene (any)
 // MAP
 //   SBT_MAP_PRESENTS=<0-10>       that many hidden presents found at boot (any)

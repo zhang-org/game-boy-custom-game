@@ -1,5 +1,6 @@
 // Save data in SRAM: the best score for every game (plus who set it) and settings.
-// Two copies are kept so a power-off in the middle of saving can't wipe the scores.
+// Two copies are kept so a power-off in the middle of saving can't wipe the scores. Every change is written at once;
+// story progress and high scores also show the save icon (save_icon_show() in sb_ui.h).
 #ifndef SB_SAVE_H
 #define SB_SAVE_H
 
@@ -242,6 +243,14 @@ namespace sb
     // is buffered in the ROM (bn::sram copies straight into cartridge SRAM). Settings > Save & Exit calls it once more
     // anyway (then the save files' screen, decision 0089); an emulator then writes SRAM to its .sav / .srm file itself (decision 0064).
     void save_write();
+
+    // ---- Old save states (decision 0113). An emulator's save state brings back the game's memory but not SRAM, so after
+    // loading one (Onion does that by itself at every start) SRAM can hold a newer save, an erased file or another
+    // one's progress. The game remembers what it last read or wrote in every block of the save (the three files, the
+    // top 5s, the last file played). If SRAM holds anything else, nothing is written: the game starts again from SRAM
+    // (sb_restart.h). Checked before every write, and here a few times a second (sb::update()). Off while SRAM doesn't
+    // work at all, or if it made the game restart 3 times in 5 minutes: the game must stay playable.
+    void save_guard_frame();
 
     // SRAM (docs/decisions/0007-dev-sram-area.md, 0089): 0-2047 file 0, 4096-8191 files 1 and 2, 8192-11263 the top 5 of
     // each file, 11264-11519 which file was played last. The files from 4096 on took over part of the old Snow Dash

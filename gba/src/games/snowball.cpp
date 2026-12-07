@@ -4416,6 +4416,9 @@ namespace
                     _won = true;
                     _player_place = 1;
                     _fighters[0].cheer = true;
+#ifndef SBT_SNOW_BOT
+                    sb::bank_ornament(sb::GAME_SNOWBALL, _level, 1);     // saved now; its banner comes with the results
+#endif
                     show_banner("You win!", sb::text_color::YELLOW, OVER_FRAMES);
                 }
                 else
