@@ -5411,7 +5411,7 @@ namespace
         constexpr bn::string_view drills[] = { "Serve", "Follow", "Random" };
         constexpr bn::string_view levels[] = { "Easy", "Medium", "Hard", MALONG_NAME };
         constexpr bn::string_view names[] = { "Play", "Drill", "Level" };
-        constexpr const char* drill_hints[] = { "Practise your serve.", "The robot aims at you.", "Watch where it aims!" };
+        constexpr const char* drill_hints[] = { "Practice your serve.", "The robot aims at you.", "Watch where it aims!" };
         constexpr const char* drill_titles[] = { "Training: Serve", "Training: Follow", "Training: Random" };
 
         int values[3] = { g_training ? 1 : 0, g_drill_choice, g_malong && ! g_training ? LEGEND : g_level_choice };
