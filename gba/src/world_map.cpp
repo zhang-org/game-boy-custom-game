@@ -7176,8 +7176,8 @@ namespace sb
                 }
 
                 // Skip the steps off the screen (the camera stays on you): someone who starts out of sight is put on
-                // the first cell of the way that is well inside the screen, so the "!" and the call are seen, and walks
-                // on from there.
+                // the last cell of the way that is still out of sight, walks into view (decision 0088: they used to
+                // just appear), and calls you from the first cell well inside the screen, so the "!" is seen.
                 // (Someone already half in view isn't moved: they'd visibly jump.)
                 auto on_screen = [&](int x, int y, int margin) {
                     return bn::abs(world_x(x) - cam_x) <= 120 - margin && bn::abs(world_y(y) - cam_y) <= 80 - margin;
@@ -7191,8 +7191,31 @@ namespace sb
                         ++first;
                     }
 
-                    put_guide(n, best.x[first], best.y[first]);
-                    ++first;    // (walk on from the next cell)
+                    int from = first - 1;       // (-1: where they stand now)
+
+                    while(from >= 0 && on_screen(best.x[from], best.y[from], -CELL - 8))
+                    {
+                        --from;
+                    }
+
+                    if(from >= 0)
+                    {
+                        put_guide(n, best.x[from], best.y[from]);
+                    }
+
+                    ++first;    // (after the call: on from the next cell)
+                    npc* in[2] = { &n, nullptr };
+                    cell_path way_in[2];
+                    way_in[0].length = first - (from + 1);
+
+                    for(int i = 0; i < way_in[0].length; ++i)
+                    {
+                        way_in[0].x[i] = best.x[from + 1 + i];
+                        way_in[0].y[i] = best.y[from + 1 + i];
+                    }
+
+                    SB_EV("walk-up from off the screen: ", way_in[0].length, " cells into view");
+                    walk_npcs(in, way_in, false);
                 }
 
                 fisher_calls_you(n, call);
@@ -9881,6 +9904,13 @@ namespace sb
                 skis_news_on_arrival();
             }
 
+            // The A that closed a scene's last box (or the game's results) must not also count as "go in" (decision 0088:
+            // after the King's thanks you stand on Ice Fishing's doormat, so it started the game again; a handover
+            // ends on a doormat too). When the map opens, A only counts once it has been up for A_REST frames, so tapping
+            // on through the last lines doesn't go in either; walking off, or A_REST_MAX frames, ends the wait.
+            constexpr int A_REST = 24, A_REST_MAX = 90;
+            int a_rest = A_REST, a_rest_max = A_REST_MAX;
+
             AUDIT_SCENE("town")
             int snowball_cooldown = 0;
 
@@ -10009,6 +10039,8 @@ namespace sb
 
             while(next == action::NONE)
             {
+                bool resting = a_rest > 0 && --a_rest_max > 0 && move_left == 0;
+                a_rest = ! resting ? 0 : bn::keypad::a_held() ? A_REST : a_rest - 1;
                 react_lift(0);          // (a hop only shows: everything below sees them on the ground)
 
                 // A text box or menu would freeze a twinkle (or Easton's heart): end it.
@@ -10113,7 +10145,7 @@ namespace sb
                             ++step_count;
                         }
                     }
-                    else if(bn::keypad::a_pressed() || queued_a)
+                    else if((bn::keypad::a_pressed() && a_rest == 0) || queued_a)
                     {
                         queued_a = false;
                         cats_clear_of_you();

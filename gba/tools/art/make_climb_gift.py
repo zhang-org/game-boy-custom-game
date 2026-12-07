@@ -1,4 +1,4 @@
-"""Generates the art of Star Climb's 1000 m moment and the baby reindeer (decision 0082) in gba/graphics/climb/.
+"""Generates the art of Star Climb's 1000 m moment and the baby reindeer, Rudolph (decisions 0082, 0088) in gba/graphics/climb/.
 
     python3 tools/art/make_climb_gift.py [PREVIEW_DIR]   (PREVIEW_DIR: also write scaled PNG previews there)
 
@@ -74,8 +74,8 @@ def baby(pose, phase):
     # head
     disc(c, 9.5, 6 + hy, 3.9, FUR)
     ellipse(c, 12, 7.8 + hy, 2.2, 1.7, CREAM)
-    c.set(14, 7 + hy, NOSE)
-    c.set(13, 7 + hy, NOSE)
+    c.rect(12, 6 + hy, 3, 3, NOSE)      # Rudolph's big shiny nose (decision 0088)
+    c.set(13, 6 + hy, WHITE if phase else PINK)
     c.vline(10, 5 + hy, 6 + hy, OUTLINE)
     if pose in ("carry", "wave"):
         c.set(10, 5 + hy, FUR)
@@ -122,9 +122,9 @@ def baby_big(pose, phase):
     disc(c, 18.5, 12, 7.2, FUR)
     ellipse(c, 17, 8, 3, 1.6, FUR_L)
     ellipse(c, 23, 15, 4, 3, CREAM)
-    c.rect(25, 12, 3, 2, NOSE)
-    c.set(26, 14, NOSE)
-    c.set(25, 12, PINK)
+    disc(c, 26.5, 13, 2.6, NOSE)        # Rudolph's big shiny nose (decision 0088)
+    c.rect(25, 11, 2, 2, PINK)
+    c.set(25, 11, WHITE)
     # ears
     for x, y in ((10, 8), (9, 7), (9, 8), (8, 7), (10, 9), (11, 8), (11, 9)):
         c.set(x, y, FUR_D)

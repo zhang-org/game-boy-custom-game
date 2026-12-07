@@ -50,6 +50,7 @@
 //   SBT_PONG_BOT_POINTS           with SBT_PONG_BOT: log every shot (PPSHOT) and point (PPPOINT)
 //   SBT_PONG_MALONG=1|2|3         Ma Long open (2: also beaten once, 3: Gold only, Bo hasn't told you yet)
 //   SBT_PONG_MALONG_WIN           with SBT_PONG_MALONG: a match against Ma Long ends at once, won 5-3
+//   SBT_PONG_SUPER                against Ma Long every return counts as mistimed: his Dragon Smash (decision 0088)
 //   SBT_PONG_OPPONENT=<id>        the CPU opponent is this character (sb::chr)
 // SLED (Sled Dash, Big Hill; most with SBT_CORE_GAME=2)
 //   SBT_SLED_BOT=1|2|3            a bot steers (weak / average / strong)

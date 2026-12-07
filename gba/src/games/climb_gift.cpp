@@ -31,6 +31,11 @@ namespace sb::climb
         constexpr int PRIORITY = 2;
         constexpr int Z_FRONT = 1;          // carrying you: in front of the platforms, behind you
         constexpr int Z_BESIDE = 5;         // flying beside you: behind every platform
+        // Rudolph beside you (decision 0088):
+        constexpr int FOLLOW_BESIDE = 18;   // close enough: this far to the side of you
+        constexpr int FOLLOW_BELOW = 22;    // this far under your feet (on average: he doesn't bounce) ...
+        constexpr int FOLLOW_LOWEST = 66;   // ... but always on the screen
+        constexpr fixed FOLLOW_SPEED = 0.8; // px a frame, at most
         constexpr int Z_SKY = 8;            // the rays and the shooting stars
 
         // climb_baby's and climb_baby_big's frames, and climb_bits'.
@@ -48,7 +53,7 @@ namespace sb::climb
         };
 
         constexpr speech LINES[] = {
-            { { "Ow. Hi! That was my best", "landing ever!", "" }, BIG_TALK },
+            { { "Ow. Hi! I'm Rudolph! That was", "my best landing ever!", "" }, BIG_TALK },
             { { "I watched you climb! And fall.", "And climb. And fall. And climb!", "You're my favorite." }, BIG_TALK },
             { { "I'm still learning to fly.", "Up is easy. Left is okay.", "Stopping is next week." }, BIG_TALK },
             { { "Can I come with you?", "Please please please?", "" }, BIG_JOY },
@@ -131,14 +136,16 @@ namespace sb::climb
         }
     }
 
-    void baby_reindeer::update(fixed player_x, fixed feet_y, int facing, fixed cam_rise)
+    void baby_reindeer::update(fixed player_x, fixed feet_y, fixed cam_rise)
     {
         ++_t;
 
         if(_state == state::FOLLOW)
         {
-            // A little behind you, the short way round the edges, and slower up and down than you: it doesn't bounce.
-            fixed dx = player_x - facing * 20 - _x;
+            // Below you and out of the way (decision 0088): he drifts after you on whichever side he's already on (he
+            // never swaps sides because you turned round), the short way round the edges, at most FOLLOW_SPEED a frame,
+            // and he doesn't bounce with you.
+            fixed dx = player_x - _x;
 
             while(dx >= FIELD_HALF)
             {
@@ -150,12 +157,14 @@ namespace sb::climb
                 dx += FIELD_HALF * 2;
             }
 
-            _x += dx / 12;
+            fixed off = bn::abs(dx) - FOLLOW_BESIDE;        // how much too far away he is
+            fixed vx = off > 0 ? bn::min(off / 24, FOLLOW_SPEED) : fixed(0);
+            _x += dx > 0 ? vx : -vx;
             _x = _x >= FIELD_HALF ? _x - FIELD_HALF * 2 : _x < -FIELD_HALF ? _x + FIELD_HALF * 2 : _x;
-            fixed goal = bn::clamp(feet_y - 14, fixed(-60), fixed(58));
-            _y += (goal - _y) / 20;
+            fixed goal = bn::clamp(feet_y + FOLLOW_BELOW, fixed(-40), fixed(FOLLOW_LOWEST));
+            _y += bn::clamp((goal - _y) / 40, -FOLLOW_SPEED, FOLLOW_SPEED);
 
-            if(bn::abs(dx) > 3)
+            if(off > 4)
             {
                 _right = dx > 0;
             }
@@ -712,7 +721,7 @@ namespace sb::climb
                     sb::panel_clear();
                     next(step::JOY);
                     sb::play_jingle(bn::music_items::jingle_record);
-                    _joined1.set(0, -66, "A baby reindeer", sb::text_color::YELLOW, sb::align::CENTER);
+                    _joined1.set(0, -66, "Rudolph", sb::text_color::YELLOW, sb::align::CENTER);
                     _joined2.set(0, -51, "joined you!", sb::text_color::YELLOW, sb::align::CENTER);
                 }
             }

@@ -267,6 +267,7 @@ In a dev-ROM handover scenario the ornament's flight can't be skipped with A/B (
 | `SBT_PONG_BOT_POINTS` | `PINGPONG_BOT_POINTS` | with SBT_PONG_BOT: log every shot (PPSHOT) and point (PPPOINT) |
 | `SBT_PONG_MALONG=1\|2\|3` | `PINGPONG_TEST_MALONG` | Ma Long open (2: also beaten once, 3: Gold only, Bo hasn't told you yet) |
 | `SBT_PONG_MALONG_WIN` | `PINGPONG_TEST_MALONG_WIN` | with SBT_PONG_MALONG: a match against Ma Long ends at once, won 5-3 |
+| `SBT_PONG_SUPER` | new | against Ma Long every return counts as mistimed: his Dragon Smash (decision 0088) |
 | `SBT_PONG_OPPONENT=<id>` | `PINGPONG_TEST_OPPONENT` | the CPU opponent is this character (sb::chr) |
 | `SBT_SLED_BOT=1\|2\|3` | `SLED_AUTOPILOT` | a bot steers (weak / average / strong) |
 | `SBT_SLED_BOT_LAG=<frames>` | `SLED_BOT_LAG` | the bot's reaction lag, for any skill |
@@ -316,7 +317,7 @@ In a dev-ROM handover scenario the ornament's flight can't be skipped with A/B (
 | `SBT_SNOW_TRACK` | `SNOWBALL_TRACK` | log every CPU every frame (TRK lines: jitter and overlaps) |
 | `SBT_SNOW_WALL_AUDIT` | `SNOWBALL_WALL_AUDIT` | throw ~39 000 snowballs at a wall block first and check each knock (decision 0024) |
 
-**Star Climb's "Get ready" (dev ROM only):** Up / Down picks where the climb starts: 0, 200, 400, 600, 800, 1000 m, then **1000 m gift**, which starts at 985 m and always plays the 1000 m moment, even if this save has seen it. L switches the baby reindeer on or off at any height. Play again keeps both. A climb that starts above 0 m, or with the baby switched away from what the save says, is a test climb: it saves no record, no ornament and no baby. The Progress page has a "Baby reindeer" row to change the save itself ([decision 0082](docs/decisions/0082-star-climb-1000-m.md)).
+**Star Climb's "Get ready" (dev ROM only):** Up / Down picks where the climb starts: 0, 200, 400, 600, 800, 1000, 1400, 1800, 2200, 2600 m, then **1000 m gift**, which starts at 985 m and always plays the 1000 m moment, even if this save has seen it. L switches the baby reindeer on or off at any height. Play again keeps both. A climb that starts above 0 m, or with the baby switched away from what the save says, is a test climb: it saves no record, no ornament and no baby. The Progress page has a "Rudolph" row to change the save itself ([decision 0082](docs/decisions/0082-star-climb-1000-m.md)).
 
 **Prototype variants** (`gba/include/sb_variants.h`): alternative versions of a setting to play side by side. Game code reads `sb::variant(sb::variant_id::X)` once per round; the gift ROM gets the default at compile time. Choices are stored by key in dev SRAM and logged (`EV variant flappy_gravity=B`). Today:
   - `flappy_gravity`: Normal / Snappy / Floaty.

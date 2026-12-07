@@ -39,7 +39,7 @@
 // crack, so you can tell before you land (its little shiver went again in decision 0081).
 //
 // Decision 0081: the cookies stay in the workshop and on the rooftops. Each place above the clouds has its own
-// one-jump block (thin ice, moon cheese, a comet) and its own mix of small, normal and wide shelves.
+// one-jump block (thin ice, moon cheese, a comet) and its own mix of small and normal shelves (decision 0088: no wide ones any more).
 // Everything about a place is one row of PLACES: move, add or take out a row to change the order of the climb.
 //
 // Decision 0082: the Stars are gone, so the North Star starts at 1000 m. The first time anyone gets there a big moment
@@ -192,10 +192,15 @@ namespace
     // whose surface goes below the bottom of the screen is gone: nothing solid you can't see.
     // The gaps grow with the height (metres m) from 12-21 px at the start to 28-40 px from 400 m on.
     constexpr int MAX_GAP = 40;
+    // High above the North Star the gaps grow past that (decision 0088, north_step()), up to this between the middles
+    // of two bobbing stars. Still always possible: a bounce lifts you 69 px, and at full speed you steer about 90 px
+    // before you drop to a surface 52 px up (46 plus both bobs), while nothing is more than 72 px round the wrap.
+    constexpr int NORTH_MAX_GAP = 46;
     static_assert(MAX_GAP <= JUMP_HEIGHT - 12, "the chain must stay reachable with room to spare");
     static_assert(CAM_FEET + JUMP_HEIGHT < 80, "the platform you bounced from must stay on screen");
     constexpr int PLATFORM_HALF = 12;       // a normal platform's surface is 24 px wide
     // The shelves' sizes (decision 0081): 16, 24 and 48 px wide, as drawn (make_climb.py's SMALL, NORMAL and WIDE).
+    // WIDE is only the golden perch now (decision 0088, Adam: the wide shelves made the game too easy).
     // Movers and one-jump blocks are always NORMAL; a jack-in-the-box or a reindeer never stands on a SMALL one.
     enum shelf_size : uint8_t { SMALL, NORMAL, WIDE };
     constexpr int SIZE_HALF[] = { 8, PLATFORM_HALF, 24 };
@@ -302,9 +307,8 @@ namespace
         shelf_look shelf;                       // stays put
         int mover;                              // slides side to side (two frames)
         const break_block* block;               // one jump, then it breaks; nullptr = none here
-        int small_pct = 0, wide_pct = 0;        // the shelves' sizes (the rest are normal)
+        int small_pct = 0;                      // how many shelves are small (the rest are normal)
         int gap_lo = BY_HEIGHT, gap_hi = BY_HEIGHT;             // px up to the next chain platform
-        int wide_gap_lo = BY_HEIGHT, wide_gap_hi = BY_HEIGHT;   // ... if that's a wide one (BY_HEIGHT: as any other)
         int movers = BY_HEIGHT;                 // % of chain platforms that move
         int spares = BY_HEIGHT;                 // % of gaps with a spare shelf
         bool floaty = false;                    // a floaty bounce, the same height (FLOATY_GRAVITY)
@@ -322,31 +326,31 @@ namespace
         },
         // The clouds (decision 0077, Adam: too few platforms, and a cookie makes no sense up there): no blocks, a
         // spare rainbow in nearly half the gaps (55% in 0077; 0081: "just a little bit less"), smaller gaps and
-        // fewer movers.
+        // fewer movers. Decision 0088: a tiny bit harder (gaps 24-32, 30% movers and 45% spares before).
         {
             .name = "Clouds!", .sky = bn::color(4, 7, 15), .backdrop = &bn::regular_bg_items::climb_bg_clouds,
             .shelf = { { NO_SIZE, F_RAINBOW, NO_SIZE } }, .mover = F_PLANE, .block = nullptr,
-            .gap_lo = 24, .gap_hi = 32, .movers = 30, .spares = 45
+            .gap_lo = 25, .gap_hi = 33, .movers = 33, .spares = 38
         },
-        // Long sheets of ice and short shards, nothing in between.
+        // Sheets of ice and short shards.
         {
             .name = "Aurora!", .sky = bn::color(1, 3, 5), .backdrop = &bn::regular_bg_items::climb_bg_aurora,
             .shelf = { { F_ICE_SMALL, F_ICE, F_ICE_WIDE } }, .mover = F_SLED, .block = &THIN_ICE,
-            .small_pct = 40, .wide_pct = 60, .movers = 38, .spares = 40
+            .small_pct = 40, .movers = 38, .spares = 40
         },
-        // Big rocks far apart, and tiny ones closer together.
+        // Rocks, nearly half of them tiny.
         {
             .name = "The Moon: floaty!", .sky = bn::color(1, 1, 4), .backdrop = &bn::regular_bg_items::climb_bg_moon,
             .shelf = { { F_MOON_SMALL, F_MOON_ROCK, F_MOON_WIDE } }, .mover = F_ROCKET, .block = &MOON_CHEESE,
-            .small_pct = 45, .wide_pct = 55, .gap_lo = 24, .gap_hi = 32, .wide_gap_lo = 34, .wide_gap_hi = 40,
+            .small_pct = 45, .gap_lo = 26, .gap_hi = 35,
             .floaty = true
         },
-        // Small, normal and big stars. It goes on for ever, so it's hard but kind enough for a good player to stay up
-        // (decision 0082: fewer small stars and movers, more spares).
+        // Small and normal stars. It goes on for ever and gets a little harder every NORTH_STEP_M (decision 0088:
+        // north_step()); these are the numbers at 1000 m.
         {
             .name = "North Star!", .sky = bn::color(1, 1, 4), .backdrop = &bn::regular_bg_items::climb_bg_north,
             .shelf = { { F_STAR_SMALL, F_STAR, F_STAR_WIDE } }, .mover = F_ROCKET, .block = &COMET,
-            .small_pct = 25, .wide_pct = 35, .gap_lo = 24, .gap_hi = 31, .movers = 32, .spares = 40,
+            .small_pct = 25, .gap_lo = 24, .gap_hi = 31, .movers = 32, .spares = 40,
             .bobs = true
         },
     };
@@ -360,8 +364,7 @@ namespace
             // Every place needs a normal shelf (the start, the reindeer's drop), a look for each size it uses, and
             // gaps within the promise.
             if(p.shelf.frame[NORMAL] < 0 || (p.small_pct > 0 && p.shelf.frame[SMALL] < 0) ||
-               (p.wide_pct > 0 && p.shelf.frame[WIDE] < 0) || p.small_pct + p.wide_pct > 100 ||
-               p.gap_hi > MAX_GAP || p.wide_gap_hi > MAX_GAP)
+               p.small_pct > 100 || p.gap_hi > MAX_GAP)
             {
                 return false;
             }
@@ -386,6 +389,34 @@ namespace
     {
         return PLACES[zone_of(metres)];
     }
+
+    // The North Star gets harder the higher you go (decision 0088): every NORTH_STEP_M m above its start the gaps grow,
+    // the spares and one-jump extras thin out and more stars are small, up to NORTH_STEPS (2600 m), where it stays:
+    // one or two platforms in reach at a time, sometimes only round the edge of the screen, but never out of reach.
+    // From the first step on there are also stretches of one kind: all small stars, all movers, and from the second
+    // step all one-jump comets.
+    constexpr int NORTH_STEP_M = 200;
+    constexpr int NORTH_STEPS = 8;
+
+    constexpr int north_step(int metres)
+    {
+        return bn::clamp((metres - zone_start(ZONE_COUNT - 1)) / NORTH_STEP_M, 0, NORTH_STEPS);
+    }
+
+    constexpr int NORTH_GAP_LO_TOP = 36, NORTH_GAP_HI_TOP = NORTH_MAX_GAP;     // the gaps at the last step
+    constexpr int NORTH_SPARES_TOP = 8;         // % of gaps with a spare shelf at the last step
+    constexpr int NORTH_SMALL_TOP = 45;         // % of small stars at the last step
+    constexpr int COMET_GAP_LO = 26, COMET_GAP_HI = 34;     // a stretch of comets: you get one try at each jump, so
+                                                // never far up (but over 21 px: the last one is off the screen)
+    constexpr int COMET_REACH = 56;             // ... nor far to the side
+
+    // From `from` at the first step to `to` at the last.
+    constexpr int north_mix(int step, int from, int to)
+    {
+        return from + (to - from) * step / NORTH_STEPS;
+    }
+
+    enum class stretch : uint8_t { MIXED, SMALLS, MOVERS, COMETS };
 
     // A floaty place (the Moon): gravity x0.7 and the bounce x0.837 (the square root), so every bounce is as high as
     // anywhere else (the level and both promises stay the same) but takes about 20% longer. The choice is made at
@@ -571,6 +602,8 @@ namespace
             _gen_y = 0;
             _gen_x = 0;
             _gen_size = NORMAL;
+            _stretch = stretch::MIXED;
+            _stretch_left = 0;
             _zone = 0;
             _zone_fade = 0;
             _next_zone = 0;
@@ -720,7 +753,7 @@ namespace
 
             if(_phase != phase::MOMENT && _phase != phase::CATCH)
             {
-                _baby.update(_x, _cam - _y, _facing, _cam - cam_before + (_origin - origin_before));
+                _baby.update(_x, _cam - _y, _cam - cam_before + (_origin - origin_before));
             }
 
             render();
@@ -779,12 +812,12 @@ namespace
             }
             else
             {
-                place.append(sb::to_text(zone_start(zone_of(_start_m))));
+                place.append(sb::to_text(_start_m));
                 place.append(" m");
             }
 
             _ready3.set(0, -71, place, sb::text_color::WHITE, sb::align::CENTER);
-            _ready4.set(0, -58, has_baby() || _gift_stop ? "L: Baby on" : "L: Baby off", sb::text_color::WHITE,
+            _ready4.set(0, -58, has_baby() || _gift_stop ? "L: Rudolph on" : "L: Rudolph off", sb::text_color::WHITE,
                         sb::align::CENTER);
 #endif
         }
@@ -812,12 +845,22 @@ namespace
                 return;
             }
 
-            int stop = ((_gift_stop ? int(ZONE_COUNT) : zone_of(_start_m)) + step + ZONE_COUNT + 1) % (ZONE_COUNT + 1);
-            _gift_stop = stop == ZONE_COUNT;
-            _start_m = _gift_stop ? GIFT_STOP_M : zone_start(stop);
+            // Every place, then higher and higher above the North Star (decision 0088), then the gift.
+            constexpr int STOPS[] = { 0, 200, 400, 600, 800, 1000, 1400, 1800, 2200, 2600, GIFT_STOP_M };
+            constexpr int COUNT = sizeof(STOPS) / sizeof(STOPS[0]);
+            int stop = COUNT - 1;
+
+            while(! _gift_stop && stop > 0 && (stop == COUNT - 1 || STOPS[stop] > _start_m))
+            {
+                --stop;
+            }
+
+            stop = (stop + step + COUNT) % COUNT;
+            _gift_stop = stop == COUNT - 1;
+            _start_m = STOPS[stop];
             reset();
             show_ready();
-            SB_EV("climb dev start ", _start_m, " m ", _gift_stop ? "gift" : PLACES[stop].name);
+            SB_EV("climb dev start ", _start_m, " m ", _gift_stop ? "gift" : place_at(_start_m).name);
         }
 
         // L: the baby reindeer on / off for this climb and the next ones (not at the gift stop: there it's met).
@@ -992,6 +1035,8 @@ namespace
         int _reindeer_space = 0;    // metres from the last reindeer before the next can come (random each time)
         fixed _gen_y, _gen_x;       // the last chain platform ...
         shelf_size _gen_size = NORMAL;      // ... and its size
+        stretch _stretch = stretch::MIXED;  // the North Star's stretches (decision 0088) ...
+        int _stretch_left = 0;              // ... and how many chain platforms are left of this one
         fixed _last_land;           // where the feet last bounced (dev audit)
         bool _floor_alive = true;
         int _zone = 0, _next_zone = 0, _zone_fade = 0;
@@ -1624,7 +1669,7 @@ namespace
             {
                 for(const platform& n : _platforms)
                 {
-                    if(n.chain && (n.kind == SHELF || ! still) && (n.size != SMALL || still < 2) && n.base_y - PERCH_GAP >= _cam - SAFE_LOW - 8 &&
+                    if(n.chain && n.state == 0 && (n.kind == SHELF || ! still) && (n.size != SMALL || still < 2) && n.base_y - PERCH_GAP >= _cam - SAFE_LOW - 8 &&
                        n.base_y - PERCH_GAP <= _cam && (! above || n.base_y < above->base_y))
                     {
                         above = &n;
@@ -1756,7 +1801,7 @@ namespace
             }
 
             // A moment of calm: you stand there, it gets its breath back.
-            _baby.update(_x, _cam - _y, _facing, 0);
+            _baby.update(_x, _cam - _y, 0);
 
             if(_squash > 0)
             {
@@ -1937,18 +1982,32 @@ namespace
             return p;
         }
 
-        // A size for a shelf here, by the place's mix.
-        static shelf_size pick_size(const place& here)
+        // A size for a shelf at m metres, by the place's mix.
+        static shelf_size pick_size(int m)
         {
-            int roll = sb::rand_range(0, 99);
-            return roll < here.small_pct ? SMALL : roll < here.small_pct + here.wide_pct ? WIDE : NORMAL;
+            return sb::rand_range(0, 99) < north_mix(north_step(m), place_at(m).small_pct, NORTH_SMALL_TOP) ? SMALL :
+                                                                                                              NORMAL;
         }
 
-        // The size of a spare shelf: never wide (it would fill the gap). Where shelves are only long or short: short.
-        static shelf_size spare_size(const place& here)
+        // The North Star's stretches: 5 to 8 chain platforms of one kind, then 4 to 7 mixed ones at least.
+        void next_stretch(int m)
         {
-            shelf_size size = pick_size(here);
-            return size != WIDE ? size : here.small_pct + here.wide_pct == 100 ? SMALL : NORMAL;
+            if(_stretch_left > 0)
+            {
+                --_stretch_left;
+                return;
+            }
+
+            int step = north_step(m);
+            bool special = step > 0 && _stretch == stretch::MIXED && sb::rand_range(0, 99) < 40 + step * 5;
+            _stretch = ! special ? stretch::MIXED :
+                       stretch(sb::rand_range(int(stretch::SMALLS), int(step > 1 ? stretch::COMETS : stretch::MOVERS)));
+            _stretch_left = special ? sb::rand_range(4, 7) : sb::rand_range(3, 6);
+
+            if(special)
+            {
+                SB_EV("climb stretch ", int(_stretch), " of ", _stretch_left + 1, " at ", m, " m");
+            }
         }
 
         // A random x for a platform: anywhere (inside the playfield), but after a big gap not too far round from
@@ -1981,7 +2040,7 @@ namespace
         }
 
         // An x for an extra (a platform of `size`), clear of the platforms at a and b: 4 px or more to the side of
-        // both. If it finds no such place (two wide shelves can fill the playfield), the clearest one it tried.
+        // both. If it finds no such place (the wide perch), the clearest one it tried.
         fixed pick_x_away(fixed a, shelf_size size_a, fixed b, shelf_size size_b, shelf_size size)
         {
             const int edge = edge_of(size);
@@ -2059,14 +2118,15 @@ namespace
         // after these, 15% to 30% from 120 m, are gone; Adam wanted no cloud blocks at all.)
         static int break_pct(int m)
         {
-            return m < 80 ? 0 : bn::min(10 + (m - 80) / 16, 25);           // 10% at 80 m, 25% from 320 m
+            // 10% at 80 m, 25% from 320 m (thinning out again high above the North Star)
+            return m < 80 ? 0 : north_mix(north_step(m), bn::min(10 + (m - 80) / 16, 25), 10);
         }
 
         static int spare_pct(int m)
         {
             if(int pct = place_at(m).spares; pct != BY_HEIGHT)
             {
-                return pct;
+                return north_mix(north_step(m), pct, NORTH_SPARES_TOP);
             }
 
             return m < 100 ? 60 : bn::max(20, 60 - (m - 100) / 6);        // the safety net thins to 20% by 340 m
@@ -2075,7 +2135,7 @@ namespace
         // The one-jump "twins", level with a chain platform (round 9: fewer too; was 10% to 20%).
         static int twin_pct(int m)
         {
-            return m < 250 ? 0 : bn::min(6 + (m - 250) / 25, 14);          // 6% at 250 m, 14% from 450 m
+            return m < 250 ? 0 : north_mix(north_step(m), bn::min(6 + (m - 250) / 25, 14), 6);  // 6% at 250 m, 14% from 450 m
         }
 
         void add_chain_step()
@@ -2085,27 +2145,44 @@ namespace
 
             // What the next chain platform is: a shelf or a mover (both stay; a one-jump block is never part of the
             // chain, since it's gone once used and you could miss the next one and fall back below it).
+            // (The one exception: a stretch of comets above the North Star. By the time you bounce off one, the platform
+            // before it is off the screen, so you can't fall back to it and get stuck: you go on up or the climb ends.)
             platform_kind kind = sb::rand_range(0, 99) < mover_pct(m) ? MOVER : SHELF;
+            next_stretch(m);
+            stretch part = _stretch;
+
+            // Where the reindeer drops you: plain shelves (see below), so no stretch there.
+            if(_gen_y + NORTH_MAX_GAP >= _catch_lo && _gen_y <= _catch_hi)
+            {
+                part = stretch::MIXED;
+            }
+
+            if(part != stretch::MIXED)
+            {
+                kind = part == stretch::SMALLS ? SHELF : part == stretch::MOVERS ? MOVER : BREAKS;
+            }
 
             // A jack-in-the-box on a plain shelf now and then (never on the biggest gaps: its lid is higher).
-            bool spring = kind == SHELF && m >= 10 && sb::rand_range(0, 99) < (m < 300 ? 6 : 8);
+            bool spring = kind == SHELF && part == stretch::MIXED && m >= 10 && sb::rand_range(0, 99) < (m < 300 ? 6 : 8);
 
             // Now and then a reindeer, standing on top of a plain shelf (never where the last one drops you).
-            bool deer = ! _reindeer && kind == SHELF && ! spring && m >= REINDEER_FIRST &&
+            bool deer = ! _reindeer && kind == SHELF && part == stretch::MIXED && ! spring && m >= REINDEER_FIRST &&
                         m - _last_reindeer_m >= _reindeer_space && sb::rand_range(0, 99) < REINDEER_PCT;
 
             // Its size (decision 0081). A box or a reindeer needs room to stand on.
-            shelf_size size = kind == SHELF ? pick_size(here) : NORMAL;
+            shelf_size size = kind != SHELF || spring || deer ? NORMAL : part == stretch::SMALLS ? SMALL : pick_size(m);
+            int gap = sb::rand_range(gap_min(m), gap_max(m));
 
-            if((spring || deer) && size == SMALL)
+            if(part == stretch::COMETS)
             {
-                size = here.small_pct + here.wide_pct == 100 ? WIDE : NORMAL;
+                gap = sb::rand_range(COMET_GAP_LO, COMET_GAP_HI);
             }
-
-            bool far = size == WIDE && here.wide_gap_lo != BY_HEIGHT;
-            int gap = far ? sb::rand_range(here.wide_gap_lo, here.wide_gap_hi) :
-                      here.gap_lo != BY_HEIGHT ? sb::rand_range(here.gap_lo, here.gap_hi) :
-                                                 sb::rand_range(gap_min(m), gap_max(m));
+            else if(here.gap_lo != BY_HEIGHT)
+            {
+                int step = north_step(m);
+                gap = sb::rand_range(north_mix(step, here.gap_lo, NORTH_GAP_LO_TOP),
+                                     north_mix(step, here.gap_hi, NORTH_GAP_HI_TOP));
+            }
 
             // Where the reindeer drops you: plain shelves, small gaps and some spares (decisions 0041, 0077).
             bool catching = _gen_y + gap >= _catch_lo && _gen_y <= _catch_hi;
@@ -2124,21 +2201,24 @@ namespace
                 gap = bn::min(gap, SPRING_MAX_GAP);
             }
 
-            // The North Star's stars bob: keep their middles closer, so they're never more than MAX_GAP apart.
+            // The North Star's stars bob: keep their middles closer, so they're never more than MAX_GAP apart (higher
+            // up, where the gaps grow: NORTH_MAX_GAP between the middles).
             if(here.bobs || place_at(metres_at(_gen_y + gap)).bobs)
             {
-                gap = bn::min(gap, (spring ? SPRING_MAX_GAP : MAX_GAP) - BOB_AMP * 2);
+                gap = bn::min(gap, spring ? SPRING_MAX_GAP - BOB_AMP * 2 : north_step(m) > 0 ? NORTH_MAX_GAP : MAX_GAP - BOB_AMP * 2);
             }
 
             fixed y = _gen_y + gap;
             fixed prev_x = _gen_x;
 
-            if(size == WIDE && under_ready_text(y))
+            fixed want_x = pick_x(prev_x, gap, m, size);
+
+            for(int tries = 0; kind == BREAKS && tries < 20 && bn::abs(wrap_dx(prev_x, want_x)) > COMET_REACH; ++tries)
             {
-                size = NORMAL;      // (dev ROM, starting high up: a wide one can't keep clear of the words)
+                want_x = pick_x(prev_x, gap, m, size);
             }
 
-            platform& p = add_platform(kind, clear_of_ready_text(pick_x(prev_x, gap, m, size), y), y, true, size);
+            platform& p = add_platform(kind, clear_of_ready_text(want_x, y), y, true, size);
             fixed x = p.x;
             size = p.size;
 
@@ -2158,7 +2238,7 @@ namespace
                 p.spring = bn::move(s);
             }
 
-            SB_CHECK(gap <= MAX_GAP && gap > 0, "climb gap ", gap, " at ", m);
+            SB_CHECK(gap <= (north_step(m) > 0 ? NORTH_MAX_GAP : MAX_GAP) && gap > 0, "climb gap ", gap, " at ", m);
 
             if(deer)
             {
@@ -2191,20 +2271,24 @@ namespace
                                  false);
                 }
             }
-            else if(room && blocks && extra_roll < break_pct(m))
+            else if(part == stretch::MOVERS)
+            {
+                // (only movers)
+            }
+            else if(room && blocks && part != stretch::SMALLS && extra_roll < break_pct(m))
             {
                 add_platform(BREAKS, pick_x_away(prev_x, _gen_size, x, size, NORMAL), mid + sb::rand_range(-3, 3),
                              false);
             }
-            else if(room && sb::rand_range(0, 99) < spare_pct(m))
+            else if(room && part != stretch::COMETS && sb::rand_range(0, 99) < spare_pct(m))
             {
-                shelf_size spare = spare_size(here);
+                shelf_size spare = part == stretch::SMALLS ? SMALL : pick_size(m);
                 add_platform(SHELF, pick_x_away(prev_x, _gen_size, x, size, spare), mid + sb::rand_range(-3, 3),
                              false, spare);
             }
 
             // Higher up, a one-jump "twin" level with the next chain platform, elsewhere.
-            if(blocks && ! spring && ! catching && _platforms.size() < _platforms.max_size() - 5 &&
+            if(blocks && ! spring && ! catching && (part == stretch::MIXED || part == stretch::COMETS) && _platforms.size() < _platforms.max_size() - 5 &&
                sb::rand_range(0, 99) < twin_pct(m))
             {
                 add_platform(BREAKS, pick_x_away(x, size, x, size, NORMAL), y + sb::rand_range(-2, 2), false);
@@ -2758,7 +2842,7 @@ namespace
     };
     // Once the baby reindeer has joined (decision 0082; no spoiler before that).
     constexpr sb::controls_page CONTROLS_PAGES_BABY[] = {
-        { "Bounce", BOUNCE_LABELS, "The baby reindeer catches you once!", sb::KEY_DPAD },
+        { "Bounce", BOUNCE_LABELS, "Rudolph catches you once!", sb::KEY_DPAD },
         CONTROLS_PAGES[1], CONTROLS_PAGES[2],
     };
 

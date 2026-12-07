@@ -715,7 +715,7 @@ namespace sb::dev
                 }
                 else if(i == CLIMB_BABY_ROW)
                 {
-                    name = "Baby reindeer";
+                    name = "Rudolph";
                     value = progress::climb_baby_joined() ? "Yes" : "No";
                 }
                 else

@@ -187,7 +187,7 @@ namespace
         //  name      length   start  step  every  top    tiers
         { "Easy",     4800,  { 2.0,   0.1,  1600,  2.3 },  0, 1 },
         { "Medium",   6000,  { 2.5,   0.15, 1500,  3.1 },  2, 4 },
-        { "Hard",     7200,  { 3.0,   0.2,  1400,  3.8 },  4, 6 },
+        { "Hard",     7200,  { 2.25,  0.15, 1400,  2.85 }, 4, 6 },    // (25% slower since decision 0088)
     };
     constexpr int LEVEL_COUNT = 3;
 
