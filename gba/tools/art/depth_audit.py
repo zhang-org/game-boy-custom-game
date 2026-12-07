@@ -15,7 +15,10 @@ stand or walk through (every walkable cell, and every 2 px of every step between
     pixel covers the person where they are in front of it. (Anything that can be in front of a person must be
     on the top layer: the ground is always drawn under them.)
   - It also checks the other sprites sorted the same way: the hidden presents (small 16x16 boxes,
-    not a 30 px person), the horse and the reindeer, and the snowman outfits.
+    not a 30 px person; against a person walking right by them too), the horse and the reindeer, and the snowman
+    outfits.
+  - Where a snowball splats (splat_spots(), decision 0109): on the face of the thing it hit, in front of that and
+    behind everything that stands in front of it.
 
 A wrong pixel where the other choice (in front / behind) would have been right is a bug in the boxes
 (world_objects) or in is_behind_something(). A position where both choices are wrong is a layout problem
@@ -158,12 +161,13 @@ def person_masks():
 def audit(m):
     """Works out the best draw order everywhere and every remaining problem.
 
-    Returns (depth, problems, presents_behind):
+    Returns (depth, problems, presents):
       depth[y][x][d] = 32 bits, 2 per offset k (0..15) from cell (x, y) to the right (d = 0) or down (d = 1):
                        bit 2k = draw behind the top layer, bit 2k + 1 = nothing on the top layer overlaps
                        (either is fine); both bits set = no one can be there;
       problems       = places where neither choice is right (dicts, for report());
-      presents_behind[i] = whether hidden present i is drawn behind the top layer."""
+      presents[i]    = hidden present i: bit 0 = drawn behind the top layer, bit 1 = nothing on it overlaps the present
+                       (either is fine)."""
     chars, union = person_masks()
     depth = [[[0xFFFFFFFF, 0xFFFFFFFF] for _x in range(N)] for _y in range(N)]     # 3 = nowhere a person can be
     problems = []
@@ -184,12 +188,13 @@ def audit(m):
     # The hidden presents (present i: world_fx frame 16 + i, glinting 16 + count + i, 16x16, feet on the bottom of
     # their cell). Each has its own size, so each is checked with its own shape.
     fx = os.path.join(ROOT, "graphics", "world", "world_fx.bmp")
-    presents_behind = []
+    presents = []
     for i, (x, y) in enumerate(mw.PRESENT_SPOTS):
         present = sprite_masks(fx, 16, (16 + i, 16 + len(mw.PRESENT_SPOTS) + i))
         cx, feet = x * CELL + 8, (y + 1) * CELL
         wf, wb, owners = m.score(present, cx - 8, feet - 16, feet)
-        presents_behind.append(wb < wf)
+        presents.append((1 if wb < wf else 0) | (2 if wf == 0 and wb == 0 else 0))
+        problems += present_neighbours(m, depth, union, present, i, presents[i])
         if min(wf, wb) > 0:
             problems.append({"label": f"present {x},{y}", "cx": cx, "feet": feet, "behind": wb < wf,
                              "wrong": min(wf, wb), "objects": sorted(m.name(o) for o in owners),
@@ -234,7 +239,109 @@ def audit(m):
                                  "wrong": wf, "objects": sorted(m.name(o) for o in owners), "who": ["outfit"],
                                  "what": "outfit"})
                 break
-    return depth, problems, presents_behind
+    return depth, problems, presents
+
+
+def present_neighbours(m, depth, union, present, i, bits):
+    """You and a hidden present (decision 0109): wherever your sprite covers it, on a cell or mid-step, whoever stands
+    lower on the screen must be in front. On different BG priorities that only works the right way round (the lower one
+    in front of the top layer, the higher one behind it); world_map.cpp sort_people() moves the one where "either" is
+    fine. Returns the places where neither can move."""
+    px, py = mw.PRESENT_SPOTS[i]
+    boxes = {(px * CELL + dx, py * CELL + dy) for dx, dy in present}
+    feet_p = (py + 1) * CELL
+    out = []
+    for (x, y, d, k) in lattice(m.g):
+        if abs(x - px) > 2 or not -2 <= y - py <= 3:
+            continue
+        left, feet = x * CELL + (k if d == 0 else 0), (y + 1) * CELL + (k if d == 1 else 0)
+        both = sum((left + dx, feet - 32 + dy) in boxes for dx, dy in union)
+        you = depth[y][x][d] >> (2 * k) & 3
+        if both and not (you & 2 or bits & 2) and (you & 1) != (bits & 1) and (feet < feet_p) != bool(you & 1):
+            out.append({"label": f"present {px},{py} and you at {x},{y} +{k}px", "cx": left + 8, "feet": feet,
+                        "behind": bool(you & 1), "wrong": both, "objects": ["present"], "who": ["you"],
+                        "what": "present"})
+    return out
+
+
+SOLID = "T#oBH"                             # world_map.cpp solid_tile()
+SPLAT_DIRS = ((0, 1), (0, -1), (-1, 0), (1, 0), (0, -1))    # down, up, left, right, and up at something right above you
+
+
+def splat_spots(m):
+    """Where a snowball splats on the map itself (decision 0109), for every free cell next to something solid, thrown each
+    way: [(cell x, cell y, case, splat x, splat y, line, bits)], cases as SPLAT_DIRS, sorted.
+
+      line: the base line of the thing hit. The splat is on its face, so it's in front of everything standing on that line
+            or higher, people too, and behind everything lower.
+      bits: as in `depth`: 1 = behind the top layer, 2 = either. 4 = it hit the BACK of something that hides you (the
+            big tree, from behind): it splats there, out of sight.
+
+    The splat may move a few pixels from where it would land, to a spot where one of the two is right for every pixel
+    (the next tree's tip isn't under it), it's on the thing it hit, and your own head doesn't hide it."""
+    splat = sprite_masks(os.path.join(ROOT, "graphics", "world", "world_fx.bmp"), 16, (4,))
+    _chars, union = person_masks()
+    out = []
+    for y in range(N):
+        for x in range(N):
+            for case, (dx, dy) in enumerate(SPLAT_DIRS):
+                hx, hy = x + dx, y + dy
+                if not enterable(m.g, x, y) or not (0 <= hx < N and 0 <= hy < N) or m.g[hy][hx] not in SOLID:
+                    continue
+                out.append((x, y, case) + splat_spot(m, splat, union, x, y, case, hx, hy))
+    return out
+
+
+def splat_spot(m, splat, union, x, y, case, hx, hy):
+    top_px, owner, bases = m.top.px, m.top.owner, m.bases
+    bottom = (hy + 1) * CELL
+    # The thing hit: of everything drawn in that cell that stands on its bottom edge or lower, the one furthest back.
+    seen = {owner[i] for yy in range(hy * CELL, bottom) for i in range(yy * W + hx * CELL, yy * W + hx * CELL + CELL)
+            if top_px[i] is not None and bases[owner[i]] >= bottom - 6}
+    # (The lower part of a big house is on the ground layer: then the house whose box the cell is in.)
+    seen = seen or {k for k, (x0, x1, top, base) in enumerate(m.objects)
+                    if x0 <= hx * CELL + 8 < x1 and top <= hy * CELL and base >= bottom}
+    hit = min(seen, key=lambda k: (bases[k], k)) if seen else None
+    x0, x1, box_top, _base = m.objects[hit] if seen else (hx * CELL, (hx + 1) * CELL, hy * CELL, bottom)
+    line = max(bottom, bases[hit]) if seen else bottom
+    cx = hx * CELL + 8
+    cy = y * CELL + (4 if dy_of(case) == 0 else 20 if dy_of(case) > 0 else -4 if case == 1 else -21)
+    if case == 0 and hit is not None:
+        tall = min(yy for yy in range(W) if any(owner[yy * W + xx] == hit and top_px[yy * W + xx] is not None
+                                                for xx in range(hx * CELL + 4, hx * CELL + 12)))
+        if hy * CELL - tall > 28:
+            return cx, hy * CELL - 8, hy * CELL + 1, 1 | 4
+    you = {(x * CELL + dx, (y + 1) * CELL - 32 + dy) for dx, dy in union} if case == 4 else ()
+    best = None
+    for oy in range(-10, 18 if case == 4 else 11):
+        for ox in range(-6, 7):
+            front = back = off = hidden = 0
+            for dx, dy in splat:
+                xx, yy = cx + ox - 8 + dx, cy + oy - 8 + dy
+                if not (0 <= xx < W and 0 <= yy < W):
+                    off += 1
+                    continue
+                i = yy * W + xx
+                k = owner[i] if top_px[i] is not None else None
+                if k is not None and bases[k] > line:
+                    front += 1
+                elif k is not None:
+                    back += 1
+                if k != hit and not (k is None and x0 <= xx < x1 and box_top <= yy < line):
+                    off += 1
+                if (xx, yy) in you:
+                    hidden += 1
+            cost = 40 * min(front, back) + 6 * front + 3 * hidden + 2 * off + 3 * (abs(ox) + abs(oy))
+            if best is None or cost < best[0]:
+                best = (cost, cx + ox, cy + oy, (1 if back < front else 0) | (2 if not front and not back else 0),
+                        min(front, back))
+    if best[4]:
+        print(f"depth audit: a splat at {hx},{hy} from {x},{y} is {best[4]} px wrong at best")
+    return best[1], best[2], line, best[3]
+
+
+def dy_of(case):
+    return SPLAT_DIRS[case][1]
 
 
 def sweep_spots(m):
