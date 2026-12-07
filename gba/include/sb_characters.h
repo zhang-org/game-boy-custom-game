@@ -48,6 +48,11 @@ namespace sb
                       AIDEN = 8, ALYSSA = 9;
     }
 
+    // The order everyone is shown in (decision 0078): character select's boxes, row by row (5 in each), and the
+    // credits' cast and parade. The chr ids never change.
+    constexpr int character_order[character_count] = { chr::CHARLY, chr::ADAM, chr::CHERRY, chr::BILLY, chr::LILLIAN,
+                                                       chr::BO, chr::CHENG, chr::ELLA, chr::AIDEN, chr::ALYSSA };
+
     // ------------------------------------------------------------------------ NPC roles and stand-ins (0075)
     // Every person the town map puts somewhere has a role. Everyone stays home doing their own thing, and the spot of
     // whoever you play as is empty (Adam and Charly too: the other one guides alone).

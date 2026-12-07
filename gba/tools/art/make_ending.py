@@ -137,9 +137,7 @@ def base(c):
 def tree_picture():
     c = title.scene()
     mask = big_tree(c)
-    garland(c, mask)
-    hooks(c)
-    base(c)
+    town_tree.only_lights(c, SPECIAL, lambda: garland(c, mask), lambda: (hooks(c), base(c)))
     return c
 
 
