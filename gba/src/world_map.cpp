@@ -250,7 +250,7 @@ namespace sb
         };
         constexpr const char* easton_old_friend_lines[3][2] = {
             { "BONK! He remembers you!", "He won't stop purring." },
-            { "Easton sits on your boots.", "He missed you so much!" },
+            { "Easton sits on your shoes.", "He missed you so much!" },
             { "BONK! BONK! BONK!", "Best friends since forever." },
         };
         // Billy (decision 0079). Easton doesn't like him until he gets a fish, and not any more once Billy says No.
@@ -5537,7 +5537,7 @@ namespace sb
 
                     effect.set_visible(false);
                     horse_override = -1;
-                    message("Pony:", "Crunch crunch! Yum!", "It loves you! @");
+                    message("Pony:", "Crunch crunch! Yum!", "She loves you! @");
                 }
                 else
                 {
@@ -5553,7 +5553,7 @@ namespace sb
 
                     effect.set_visible(false);
                     horse_override = -1;
-                    message("Pony:", "Neigh! It nuzzles your hand.");
+                    message("Pony:", "Neigh! She nuzzles your hand.");
                 }
             };
 
@@ -6512,7 +6512,7 @@ namespace sb
                 }
                 else
                 {
-                    say(other, "Which game is your favourite?", "Play some more and we'll see!");
+                    say(other, "Which game is your favorite?", "Play some more and we'll see!");
                 }
 
                 // One game's record, a different one each time (the next game that has one).
@@ -7812,9 +7812,33 @@ namespace sb
                 if(progress::king_caught_count() > 0)
                 {
                     // Someone caught him: the fisher can't believe it (the fishing cutscene has them run in to help).
-                    if(turn == 0)
+                    // If you weren't the first to catch him, they name who was (the plaque's catcher), and who helped.
+                    int catcher = progress::king_trophy_catcher();
+                    bool you_did = catcher < 0 || catcher == player_character();
+
+                    if(turn == 0 && ! you_did && ! stood_in)
                     {
-                        stood_in ? line(with_you("", ", you caught the KING!"), "After all these years!")
+                        bn::string<48> who(catcher == n.character ? "I" : character_name(catcher));
+                        who.append(" caught the KING!");
+                        line(who, "I still can't believe it!");
+                    }
+                    else if(turn == 1 && ! you_did && catcher == n.character && stood_in)
+                    {
+                        line("You helped me reel him in!", "We make a great team!");
+                    }
+                    else if(turn == 1 && ! you_did)
+                    {
+                        bn::string<48> who(stood_in ? "You" : character_name(catcher == n.character ?
+                                           npc_role_filler(npc_role::IGLOO_FISHER, catcher) : catcher));
+                        who.append(" and ");
+                        who.append(stood_in ? character_name(catcher) : "I");
+                        who.append(" reeled him in!");
+                        stood_in ? line(who, "You make a great team!") : line(who, "Best day of my whole life!");
+                    }
+                    else if(turn == 0)
+                    {
+                        stood_in ? line(with_you("", catcher == n.character ? ", we caught the KING!" :
+                                                                              ", you caught the KING!"), "After all these years!")
                                  : line("You caught the KING OF THE", "POND! I still can't believe it!");
                     }
                     else if(turn == 1)
@@ -7879,7 +7903,7 @@ namespace sb
                     }
                     else if(turn == 1)
                     {
-                        stood_in ? line("Get Gold at Ice Fishing, and", "I'll give you your King bait!")
+                        stood_in ? line("Get Gold at Ice Fishing, and", "you'll be ready for the King!")
                                  : line("Win Gold at Ice Fishing and", "I'll tell you my secret!");
                     }
                     else
@@ -8674,12 +8698,6 @@ namespace sb
                     if(same_text(reaction.name, character_name(n.character)))
                     {
                         line = reaction.lines[pick];
-
-                        // (Cheng doesn't tell Bo to hit Bo.)
-                        if(player_character() == chr::BO && same_text(line[0], "Hey! Hit Bo next!"))
-                        {
-                            line = reaction.lines[1];
-                        }
                     }
                 }
 
@@ -8702,6 +8720,7 @@ namespace sb
                     message(name_label(n.character), stop, sibling->line2);
                     SB_EV("snowball sibling ", character_name(n.character), " ", character_name(player_character()));
                 }
+                // (Cheng doesn't tell Bo to hit Bo.)
                 else if(line && n.character == chr::CHENG && player_character() == chr::BO && bn::string_view(line[0]) == "Hey! Hit Bo next!")
                 {
                     message(name_label(n.character), "Hey, Bo! Save that arm", "for ping pong!");
@@ -8880,7 +8899,7 @@ namespace sb
                 }
                 else if(wall == 'H')
                 {
-                    message("Pony:", "Neigh?! It shakes the snow", "off its mane and stares.");
+                    message("Pony:", "Neigh?! She shakes the snow", "off her mane and stares.");
                 }
                 else if(wall == 'R')
                 {
@@ -10558,7 +10577,7 @@ namespace sb
                                     if(! given)
                                     {
                                         message(who_line, first_ever ? "I knitted you a Santa hat," :
-                                                                       "I knitted one for you too,",
+                                                                       "I knitted you a Santa hat too,",
                                                 "just like mine. Try it on!");
                                         progress::give_santa_hat(me);
                                     }
@@ -10573,9 +10592,9 @@ namespace sb
                                     player.set_tiles(player_item.tiles_item(), stand_frame(dir));
                                     bool on = progress::santa_hat_on(me);
                                     message(who_line, ! given ? "It suits you! Talk to me if" :
-                                                      on ? "Here's your hat back. Ho ho" : "Taking it off? I'll hold on",
+                                                      on ? "Here's your Santa hat back!" : "Taking it off? I'll hold on",
                                             ! given ? "you want to take it off." :
-                                                      on ? "ho! Now you look festive!" : "to it for you. Just ask!");
+                                                      on ? "Ho ho ho! So festive!" : "to it for you. Just ask!");
                                 }
 
                                 message(who_line, line[0], line[1]);
@@ -10616,7 +10635,7 @@ namespace sb
                             {
                                 clear_info();
                                 SB_EV("hay shelter at ", fx, ",", fy);
-                                message("A cosy hay shelter.", "The reindeer love a hay snack!");
+                                message("A cozy hay shelter.", "The reindeer love a hay snack!");
                             }
                             else if(a.what == thing::PONY_HAY)
                             {
@@ -10628,7 +10647,7 @@ namespace sb
                             {
                                 clear_info();
                                 SB_EV("riding things: the carrots");
-                                message("A bucket of carrots.", "The pony's favourite treat!");
+                                message("A bucket of carrots.", "The pony's favorite treat!");
                             }
                             else if(a.what == thing::GRASS)
                             {
