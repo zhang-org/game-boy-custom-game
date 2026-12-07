@@ -287,7 +287,7 @@ namespace sb::dev
             { "looks", "Town photo tour" },
             { "presents", "All 10 found" },
             { "malong", "Ma Long's news" },
-            { "malongbeat", "Ma Long beaten" },
+            { "malongbeat", "Paddle for Bo" },
             { "kingbait", "Billy's bait" },
             { "asbilly", "Bait, as Billy" },
             { "kingcaught", "King caught" },
@@ -1599,7 +1599,8 @@ namespace sb::dev
             case scenario::MALONG:
             case scenario::MALONG_BEAT:
                 // Ping Pong Gold just earned (won on Hard), Silver handed over before: the guides hand it over at the
-                // doormat, and Ma Long is in Ping Pong's menu (malongbeat: already beaten, the golden paddle).
+                // doormat, and Ma Long is in Ping Pong's menu (malongbeat: already beaten:
+                // Bo walks up and you give him the golden paddle, decision 0108).
                 set_state(digits(GAME_PINGPONG, '3').text, digits(GAME_PINGPONG, '2').text, 0, true, false);
                 progress::dev_set_malong_beaten(s == scenario::MALONG_BEAT);
                 progress::dev_set_malong_announced(false);  // (malong: Bo walks up with the news, decision 0048)

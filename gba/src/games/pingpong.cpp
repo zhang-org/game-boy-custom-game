@@ -30,7 +30,7 @@
 //
 // Ma Long (decisions 0040, 0059): once Ping Pong's Gold is earned (a win on Hard) and Bo has told you about him on the
 // map, the table tennis legend MA LONG is the fourth choice on the menu's Level row. You play him in his own arena, a
-// TV-broadcast hall with the family in the stands (make_pingpong_arena.py). Just for fun, like the King of the Pond: no ornaments, goals or records. He smashes
+// TV-broadcast hall with the family in the stands and one of them behind the TV camera (make_pingpong_arena.py). Just for fun, like the King of the Pond: no ornaments, goals or records. He smashes
 // most balls, fast and with spin now and then; a hard shot of yours makes him lob, and a smash of his lob usually
 // wins the point. Beat him once and he gives you his GOLDEN PADDLE: your paddle in every match from then on.
 //
@@ -80,6 +80,7 @@
 #include "bn_sprite_items_pingpong_paddle.h"
 #include "bn_sprite_items_pingpong_robot.h"
 #include "bn_sprite_items_pingpong_tally.h"
+#include "bn_sprite_items_pingpong_tvcam.h"
 #include "bn_sprite_items_pingpong_shadow.h"
 #include "bn_sprite_items_pingpong_vbar.h"
 #include "bn_sprite_items_pingpong_vmark.h"
@@ -444,17 +445,21 @@ namespace
     };
     // In Ma Long's arena they stand on the two side stands, two each on an upper and a lower step, the outer one a step
     // higher (feet on a step: STEP_TOPS in tools/art/make_pingpong_arena.py; a 16x32 sprite's feet are 15 px below
-    // its centre).
-    constexpr int ARENA_SPOTS[8][3] = {
+    // its centre). The ninth films the match, behind the TV camera in the corner (decision 0108): Alyssa, or Aiden when
+    // you're her. The camera is drawn for their height (make_tvcam()).
+    constexpr int CAMERA_SPOT = 8;
+    constexpr int ARENA_SPOTS[CAMERA_SPOT + 1][3] = {
         { -106, -35, 1 }, { -88, -28, 1 }, { -106, -7, 1 }, { -88, 0, 1 },    // left stand
         { 106, -35, -1 }, { 88, -28, -1 }, { 106, -7, -1 }, { 88, 0, -1 },    // right stand
+        { 111, 48, -1 },                                                      // behind the TV camera
     };
     // The arena's moving bits (sprites, screen pixels): camera flashes in the far stands (the golden paddle's
-    // twinkle frames, the shared palette) and two red lights: the TV camera's tally light and the LIVE dot.
-    // Keep FLASH_AREA and TALLY_POS in tools/art/make_pingpong_arena.py in sync.
+    // twinkle frames, the shared palette) and the LIVE dot, with the TV camera (its tally light is always on).
+    // Keep FLASH_AREA, LIVE_POS and CAM_POS in tools/art/make_pingpong_arena.py in sync.
     constexpr int ARENA_FLASHES = 4;
     constexpr int ARENA_FLASH_AREA[4] = { 52, 20, 188, 34 };    // x0, y0, x1, y1 where flashes go off
-    constexpr int ARENA_TALLY_POS[2][2] = { { 214, 117 }, { 9, 7 } };   // camera tally light, LIVE dot (centres)
+    constexpr int ARENA_CAMERA_POS[2] = { 215, 134 };   // (centres)
+    constexpr int ARENA_LIVE_POS[2] = { 9, 7 };
     // The hole you leave in the stands after a Dragon Smash (decision 0100), this far left or right of the middle:
     // between the LIVE sign, the names board and the family.
     constexpr int HOLE_X = 76, HOLE_Y = -58;
@@ -1036,12 +1041,12 @@ namespace
             bn::sprite_ptr sprite;
             int spot;
         };
-        bn::vector<spectator, 8> crowd;
+        bn::vector<spectator, CAMERA_SPOT + 1> crowd;
         int cheer_timer = 0;
         bn::vector<bn::sprite_ptr, TRAIL_LENGTH> trail;
         bn::vector<bn::sprite_ptr, 6> flakes;
         bn::vector<bn::sprite_ptr, 8> lights;
-        bn::vector<bn::sprite_ptr, ARENA_FLASHES + 2> arena_fx;    // the arena's flashes, then its 2 red lights
+        bn::vector<bn::sprite_ptr, ARENA_FLASHES + 2> arena_fx;    // the arena's flashes, the TV camera, the LIVE dot
         bn::vector<bn::sprite_ptr, 2> holes;    // the holes you left in Ma Long's stands this match (one a side)
         bn::optional<actor> me;
         bn::optional<actor> cpu;
@@ -1314,8 +1319,8 @@ namespace
             int spot = 0;
 
             // (Built for training too, so they're there if the menu shows the hall: set_room hides them.)
-            // Against Ma Long all 9 others would watch: the first 8 fit.
-            for(int c = 0; c < sb::character_count && spot < 8; ++c)
+            // Against Ma Long there are 9: the last one films (CAMERA_SPOT).
+            for(int c = 0; c < sb::character_count && spot <= CAMERA_SPOT; ++c)
             {
                 if(! watches(c))
                 {
@@ -1325,17 +1330,18 @@ namespace
                 const int* at = spot_of(spot);
                 bn::sprite_ptr sprite = crowd_sprite(c).create_sprite(at[0], at[1], CROWD_SIDE);
                 sprite.set_horizontal_flip(at[2] < 0);
-                sprite.set_bg_priority(2);
-                sprite.set_z_order(at[1] > 0 ? -1 : 0);   // front row in front (only 2 values: see SORT LAYERS)
+                sprite.set_bg_priority(spot == CAMERA_SPOT ? 3 : 2);      // (behind the camera: 3, -2)
+                sprite.set_z_order(at[1] > 0 && spot != CAMERA_SPOT ? -1 : 0);    // front row in front (only 2 values: see SORT LAYERS)
+                sprite.set_visible(spot != CAMERA_SPOT);  // (set_room() shows whoever films)
                 crowd.push_back({ sprite, spot });
                 ++spot;
             }
         }
 
-        // Where spectator spot i is: the hall's walls, or the arena's stands for Ma Long.
+        // Where spectator spot i is: the hall's walls, or the arena's stands for Ma Long. (The camera is only there.)
         const int* spot_of(int i) const
         {
-            return room == ROOM_ARENA ? ARENA_SPOTS[i] : SPECTATOR_SPOTS[i];
+            return room == ROOM_ARENA || i == CAMERA_SPOT ? ARENA_SPOTS[i] : SPECTATOR_SPOTS[i];
         }
 
         // Does character c stand with the spectators? (Everyone but you and your opponent.)
@@ -1420,7 +1426,7 @@ namespace
                 l.set_visible(room == ROOM_HALL);   // (on the hall's tree)
             }
 
-            // The arena's flashes and red lights exist only while it's on screen (no sprites or tiles otherwise).
+            // The arena's flashes, TV camera and LIVE dot exist only while it's on screen (no sprites or tiles otherwise).
             if(arena && arena_fx.empty())
             {
                 for(int i = 0; i < ARENA_FLASHES; ++i)
@@ -1431,12 +1437,15 @@ namespace
                     arena_fx.push_back(f);
                 }
 
-                for(const auto& p : ARENA_TALLY_POS)
-                {
-                    bn::sprite_ptr t = bn::sprite_items::pingpong_tally.create_sprite(p[0] - 120, p[1] - 80, 0);
-                    t.set_bg_priority(3);
-                    arena_fx.push_back(t);
-                }
+                bn::sprite_ptr tv = bn::sprite_items::pingpong_tvcam.create_sprite(ARENA_CAMERA_POS[0] - 120,
+                                                                                   ARENA_CAMERA_POS[1] - 80);
+                tv.set_bg_priority(3);
+                tv.set_z_order(-2);             // (in front of whoever films; the opponent's paddle's pair)
+                arena_fx.push_back(tv);
+                bn::sprite_ptr live = bn::sprite_items::pingpong_tally.create_sprite(ARENA_LIVE_POS[0] - 120,
+                                                                                     ARENA_LIVE_POS[1] - 80, 0);
+                live.set_bg_priority(3);
+                arena_fx.push_back(live);
             }
             else if(! arena)
             {
@@ -1454,8 +1463,9 @@ namespace
                 const int* at = spot_of(sp.spot);     // (the hall's walls or the arena's stands)
                 sp.sprite.set_position(at[0], at[1]);
                 sp.sprite.set_horizontal_flip(at[2] < 0);
-                sp.sprite.set_z_order(at[1] > (room == ROOM_ARENA ? -20 : 0) ? -1 : 0);  // front row in front
-                sp.sprite.set_visible(! basement);
+                bool films = sp.spot == CAMERA_SPOT;
+                sp.sprite.set_z_order(! films && at[1] > (room == ROOM_ARENA ? -20 : 0) ? -1 : 0);  // front row in front
+                sp.sprite.set_visible(films ? arena : ! basement);
             }
 
             if(cpu)
@@ -3841,7 +3851,7 @@ namespace
             }
         }
 
-        // The spectators watch, and jump up and down after every point.
+        // The spectators watch, and jump up and down after every point. Whoever films keeps filming, with a little bounce.
         void animate_crowd()
         {
             if(cheer_timer > 0)
@@ -3854,8 +3864,9 @@ namespace
                 spectator& sp = crowd[i];
                 const int* at = spot_of(sp.spot);
                 bool cheering_now = cheer_timer > 0;
-                int hop = cheering_now && ((cheer_timer / 6 + i) % 2 == 0) ? 3 : 0;
-                sp.sprite.set_tiles(crowd_sprite_tiles(i), cheering_now ? CROWD_CHEER : CROWD_SIDE);
+                bool films = sp.spot == CAMERA_SPOT;
+                int hop = cheering_now && ((cheer_timer / 6 + i) % 2 == 0) ? (films ? 1 : 3) : 0;
+                sp.sprite.set_tiles(crowd_sprite_tiles(i), cheering_now && ! films ? CROWD_CHEER : CROWD_SIDE);
                 sp.sprite.set_y(at[1] - hop);
             }
         }
@@ -3981,7 +3992,7 @@ namespace
         }
 
         // Ma Long's arena: camera flashes go off in the far stands now and then (a big star, a small one, a dot), the
-        // TV camera's tally light stays on and the LIVE dot blinks.
+        // LIVE dot blinks.
         void animate_arena(int t)
         {
             if(arena_fx.empty())
@@ -4013,7 +4024,6 @@ namespace
                 }
             }
 
-            arena_fx[ARENA_FLASHES].set_tiles(bn::sprite_items::pingpong_tally.tiles_item(), 0);
             arena_fx[ARENA_FLASHES + 1].set_tiles(bn::sprite_items::pingpong_tally.tiles_item(), t % 60 < 40 ? 0 : 1);
         }
 
@@ -4058,7 +4068,7 @@ namespace
 
             for(spectator& sp : crowd)
             {
-                sp.sprite.set_visible(show);
+                sp.sprite.set_visible(show && (sp.spot != CAMERA_SPOT || room == ROOM_ARENA));
             }
 
             for(bn::sprite_ptr& d : score_cards)
@@ -5656,7 +5666,9 @@ namespace
 
         if(sb::progress::has_golden_paddle())
         {
-            paddle_label.set(0, -4, first ? "The golden paddle is yours!" : "You play with his golden paddle.",
+            // (Once you've given it to Bo on the map, he lends it: decision 0108. As Bo it's still yours.)
+            bool lent = sb::progress::malong_cheered() && sb::player_character() != sb::chr::BO;
+            paddle_label.set(0, -4, lent ? "Golden paddle: lent by Bo" : "The golden paddle is yours!",
                              first ? sb::text_color::YELLOW : sb::text_color::DARK, sb::align::CENTER);
         }
         else

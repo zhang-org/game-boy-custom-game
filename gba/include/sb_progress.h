@@ -120,7 +120,7 @@ namespace sb::progress
     // The map tells the player about him once, after the Ping Pong Gold (Bo walks up): the map team's flag.
     bool malong_announced();
     void set_malong_announced();            // saved (once)
-    bool malong_cheered();                  // Bo has come to cheer about the first win against him (decision 0098)
+    bool malong_cheered();                  // Bo came after the first win (decision 0098) and has the golden paddle (0108)
     void set_malong_cheered();              // saved (once)
 
     // Easton the cat (decision 0073): saved in record slot EASTON (41). Reset story clears it. He remembers who has met

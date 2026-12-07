@@ -4,21 +4,21 @@
 
 Background (256x256, only the top-left 240x160 is on screen; created at (8, 48) like the hall):
   pingpong_arena   a big championship hall, the way it looks on TV: a dark arena with floodlights on a truss,
-                   packed far stands, a "SNOWBERRY GAMES" banner with our own emblem (five snowflakes; no real
+                   packed far stands, a "CHRISTMAS PARK GAMES" banner with our own emblem (five snowflakes; no real
                    logo), blue barrier boards round a red court, two side stands where the family watches,
-                   the broadcast graphics (the names bar at the top, a LIVE bug, the score panel) and a TV
-                   camera on a tripod in the corner.                          (BG priority 3)
+                   and the broadcast graphics (the names bar at the top, a LIVE bug, the score panel).
+                                                                              (BG priority 3)
   The table is the hall's (pingpong_table, BG priority 2): same geometry, same physics.
-Sprite:
-  pingpong_tally   8x8, 2 frames: a red light, on / dim. The TV camera's tally light and the LIVE bug's dot.
-                   Drawn only with colours of the small ping pong sprites' shared palette, so it costs no
-                   sprite palette.
+Sprites (drawn only with colours of the small ping pong sprites' shared palette, so they cost no sprite palette):
+  pingpong_tally   8x8, 2 frames: a red light, on / dim. The LIVE bug's dot.
+  pingpong_tvcam   32x32: the TV camera on its tripod in the bottom-right corner, its red tally light on (decision
+                   0108). A sprite, so the family member who films stands behind it.
 
 Keep in sync with src/games/pingpong.cpp:
   NAMES_X0..NAMES_X1        the names bar: NAME_BOARD_WIDTH (110 px) fits inside, like the hall's plaque
   STEP_TOPS / STAND_*       ARENA_SPOTS: each spectator's feet are on a step of a side stand
   FLASH_AREA                ARENA_FLASH_AREA: camera flashes go off in the far stands
-  TALLY_POS                 ARENA_TALLY_POS: the camera's tally light and the LIVE dot
+  LIVE_POS / CAM_POS        ARENA_LIVE_POS, ARENA_CAMERA_POS: the LIVE dot, the TV camera (centres)
   SB_X0 / SB_Y0             the score cards are exactly where the hall's are (SCORE_CARD_X / SCORE_DIGIT_Y)
 """
 import os
@@ -38,8 +38,8 @@ STEP = 7                        # step height
 STEP_TOPS = [STAND_TOP + STEP * i for i in range(9)]   # 46, 53, 60, ... 102
 STAND_BOTTOM = STEP_TOPS[-1] + 2
 FLASH_AREA = (52, 20, 188, 34)  # x0, y0, x1, y1
-TALLY_POS = ((214, 117), (9, 7))
-CAM_X, CAM_Y = 214, 122         # the TV camera body's centre
+LIVE_POS = (9, 7)
+CAM_POS = (215, 134)
 
 # ---------------------------------------------------------------- palette
 NIGHT = rgb("#101828")
@@ -83,34 +83,41 @@ STAND_RISER = rgb("#283048")
 BUG = rgb("#101838")
 LIVE_RED = rgb("#e83838")
 
-CAM = rgb("#383840")
-CAM_L = rgb("#686878")
-CAM_D = rgb("#202028")
-LENS = rgb("#4858a0")
-
-# A 3x5 pixel font for the banner and the LIVE bug.
+# A 3x5 pixel font for the LIVE bug and the TV camera.
 TINY = {
-    "S": ["###", "#..", "###", "..#", "###"],
-    "N": ["#.#", "###", "###", "###", "#.#"],
-    "O": ["###", "#.#", "#.#", "#.#", "###"],
-    "W": ["#.#", "#.#", "###", "###", "#.#"],
-    "B": ["##.", "#.#", "##.", "#.#", "##."],
     "E": ["###", "#..", "##.", "#..", "###"],
-    "R": ["##.", "#.#", "##.", "#.#", "#.#"],
-    "Y": ["#.#", "#.#", ".#.", ".#.", ".#."],
-    "G": ["###", "#..", "#.#", "#.#", "###"],
-    "A": [".#.", "#.#", "###", "#.#", "#.#"],
-    "M": ["#.#", "###", "###", "#.#", "#.#"],
     "L": ["#..", "#..", "#..", "#..", "###"],
     "I": ["###", ".#.", ".#.", ".#.", "###"],
     "V": ["#.#", "#.#", "#.#", "#.#", ".#."],
+    "T": ["###", ".#.", ".#.", ".#.", ".#."],
+}
+
+# The banner's letters: 5 px high, mostly 4 px wide, so the name reads at a glance.
+BANNER_FONT = {
+    "A": [".##.", "#..#", "####", "#..#", "#..#"],
+    "C": [".###", "#...", "#...", "#...", ".###"],
+    "E": ["####", "#...", "###.", "#...", "####"],
+    "G": [".###", "#...", "#.##", "#..#", ".###"],
+    "H": ["#..#", "#..#", "####", "#..#", "#..#"],
+    "I": ["#", "#", "#", "#", "#"],
+    "K": ["#..#", "#.#.", "##..", "#.#.", "#..#"],
+    "M": ["#...#", "##.##", "#.#.#", "#...#", "#...#"],
+    "P": ["###.", "#..#", "###.", "#...", "#..."],
+    "R": ["###.", "#..#", "###.", "#.#.", "#..#"],
+    "S": [".###", "#...", ".##.", "...#", "###."],
     "T": ["###", ".#.", ".#.", ".#.", ".#."],
     " ": ["...", "...", "...", "...", "..."],
 }
 
 
-def tiny_width(text):
-    return len(text) * 4 - 1
+def banner_width(text):
+    return sum(len(BANNER_FONT[ch][0]) + 1 for ch in text) - 1
+
+
+def banner_text(c, x, y, text, col):
+    for ch in text:
+        c.ascii(x, y, BANNER_FONT[ch], {"#": col})
+        x += len(BANNER_FONT[ch][0]) + 1
 
 
 def tiny_text(c, x, y, text, col):
@@ -129,7 +136,7 @@ def snowflake(c, x, y, col):
 
 
 def emblem(c, x, y):
-    """Five snowflakes in a little arch: the Snowberry Games emblem (our own design)."""
+    """Five snowflakes in a little arch: the Christmas Park Games emblem (our own design)."""
     for i, (col, dy) in enumerate(((SNOW_BLUE, 1), (GOLD, -1), (WHITE, -2), (SNOW_GREEN, -1), (SNOW_RED, 1))):
         snowflake(c, x + i * 8, y + dy, col)
 
@@ -177,8 +184,14 @@ def draw_banner(c):
     c.hline(0, 255, y0 + 7, BANNER_D)
     for x0 in (4, 196):
         emblem(c, x0 + 3, y0 + 4)
-    text = "SNOWBERRY GAMES"
-    tiny_text(c, 120 - tiny_width(text) // 2, y0 + 2, text, WHITE)
+    # The name in two halves round a gold snowflake, centred as a whole: Ma Long's head is in front of the middle most of
+    # the time, so it hides the snowflake and not the letters.
+    left, right, gap = "CHRISTMAS", "PARK GAMES", 27
+    x = 120 - (banner_width(left) + gap + banner_width(right)) // 2
+    banner_text(c, x, y0 + 2, left, WHITE)
+    x += banner_width(left)
+    snowflake(c, x + gap // 2, y0 + 4, GOLD)
+    banner_text(c, x + gap, y0 + 2, right, WHITE)
 
 
 def draw_boards(c):
@@ -255,30 +268,6 @@ def draw_score_panel(c):
     c.vline(x0 + 21, y0 - 2, y0 + 16, GOLD_D)   # between the two players' cards
 
 
-def draw_camera(c):
-    """A TV camera on a tripod in the bottom-right corner, aimed at the table."""
-    x, y = CAM_X, CAM_Y
-    # tripod
-    for i in range(22):
-        c.set(x - 1 - i // 2, y + 6 + i, CAM_D)
-        c.set(x + 1 + i // 2, y + 6 + i, CAM_D)
-        c.set(x, y + 6 + i, CAM_L if i % 3 else CAM_D)
-    # body, viewfinder and lens hood, facing left
-    c.rect(x - 8, y - 4, 17, 10, CAM)
-    c.hline(x - 8, x + 8, y - 4, CAM_L)
-    c.rect(x + 5, y - 8, 6, 4, CAM_D)
-    c.rect(x - 15, y - 3, 7, 8, CAM_D)
-    c.vline(x - 15, y - 2, y + 3, LENS)
-    c.set(x - 14, y - 1, WHITE)
-    for px, py in ((x - 9, y - 5), (x + 9, y + 6)):
-        c.set(px, py, OUTLINE)
-    c.hline(x - 9, x + 9, y + 6, OUTLINE)
-    c.vline(x + 9, y - 4, y + 6, OUTLINE)
-    # a handle on the back
-    c.hline(x + 9, x + 13, y + 1, CAM_L)
-    tiny_text(c, x - 6, y - 1, "TV", WHITE)
-
-
 def draw_arena():
     c = Canvas(256, 256)
     draw_ceiling(c)
@@ -291,7 +280,6 @@ def draw_arena():
     draw_live_bug(c)
     draw_names_bar(c)
     draw_score_panel(c)
-    draw_camera(c)
     return c
 
 
@@ -310,11 +298,52 @@ def make_tally():
     return c, shared
 
 
+def make_tvcam():
+    """The TV camera on its tripod, seen from its side, filming to the left. The eyepiece on top ends at the operator's
+    eye, the body covers their chest and the pan handle ends at their hand."""
+    shared = ml.shared_palette()
+    body, dark, black, light = rgb("#384058"), rgb("#282030"), OUTLINE, rgb("#d0d8e8")
+    red, pink = rgb("#e83838"), rgb("#f88080")
+    c = Canvas(32, 32)
+    # tripod
+    for y in range(20, 32):
+        i = (y - 20) * 2 // 3
+        c.rect(14 - i, y, 2, 1, black)
+        c.rect(19 + i, y, 2, 1, black)
+        c.set(17, y, black)
+    c.rect(13, 18, 9, 2, black)
+    # lens and its hood
+    c.rect(3, 9, 5, 7, dark)
+    c.rect(0, 8, 3, 9, black)
+    c.vline(0, 10, 14, light)
+    # body
+    c.rect(7, 7, 21, 11, black)
+    c.rect(8, 8, 19, 9, body)
+    c.hline(8, 26, 8, light)
+    tiny_text(c, 14, 11, "TV", WHITE)
+    # the eyepiece, on a short post
+    c.rect(20, 6, 3, 1, black)
+    c.rect(16, 1, 9, 5, black)
+    c.hline(17, 23, 2, body)
+    c.rect(25, 2, 2, 4, dark)
+    # the tally light: on
+    c.rect(9, 4, 4, 3, red)
+    c.hline(10, 11, 4, pink)
+    # the pan handle
+    for i in range(4):
+        c.rect(28 + i, 15 + i // 2, 1, 2, black)
+    for col in c.colors():
+        assert col in shared, "the TV camera must use the shared ping pong sprite palette"
+    return c, shared
+
+
 def main():
     arena = draw_arena()
     pp.save_bg("pingpong_arena", arena)
     tally, shared = make_tally()
     pp.save_sprite("pingpong_tally", tally, 8, shared)
+    tvcam, _ = make_tvcam()
+    pp.save_sprite("pingpong_tvcam", tvcam, 32, shared)
     tiles = pp.count_tiles(arena)
     print("arena: %d colours, %d unique tiles" % (len(arena.colors()), tiles))
     assert tiles <= 230, "the arena must stay within the hall's VRAM budget (about 230 tiles)"
@@ -325,10 +354,10 @@ def main():
         combo = Canvas(240, 160)
         combo.blit(arena, 0, 0)
         combo.blit(pp.draw_table(), 0, 0)
-        for (tx, ty) in TALLY_POS:
-            frame = Canvas(8, 8)
-            frame.blit(tally, 0, 0)
-            combo.blit(frame, tx - 4, ty - 4)
+        frame = Canvas(8, 8)
+        frame.blit(tally, 0, 0)
+        combo.blit(frame, LIVE_POS[0] - 4, LIVE_POS[1] - 4)
+        combo.blit(tvcam, CAM_POS[0] - 16, CAM_POS[1] - 16)
         save_png(os.path.join(d, "pp_arena.png"), combo, scale=3)
     print("Wrote the arena art to", os.path.normpath(pp.OUT))
 

@@ -48,7 +48,7 @@ namespace sb::dev
                             //   of the tree: the pile under it ("SHOT scenario_presents")
         MALONG,             // "malong": Ping Pong Gold just earned (Silver handed over), on its doormat: the guides
                             //   hand it over; Ma Long is then in Ping Pong's menu (decision 0040)
-        MALONG_BEAT,        // "malongbeat": the same, with Ma Long beaten once: the golden paddle in every match
+        MALONG_BEAT,        // "malongbeat": the same, with Ma Long beaten once: you give Bo the golden paddle (decision 0108)
         KING_BAIT,          // "kingbait": back from Ice Fishing with its Gold (not handed over yet), on its doormat:
                             //   the guides hand over the ornament, then Billy walks up and gives the King bait
                             //   (decision 0037; as Billy: plays as Ella, so Billy is there)

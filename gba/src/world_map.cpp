@@ -3801,7 +3801,9 @@ namespace sb
                 }
             };
 
-            // Bo's paddle and ball (in his right hand, on your left when he faces you): the ball goes up and down.
+            // Bo's paddle and ball (in his right hand, on your left when he faces you): the ball goes up and down. The
+            // golden paddle once you've given it to him (decision 0108). sort_people() sorts them with him.
+            constexpr int BO_PADDLE_FRAME = 51, GOLDEN_PADDLE_FRAME = 70;
             bn::optional<bn::sprite_ptr> bo_paddle;
             bn::optional<bn::sprite_ptr> bo_ball;
 
@@ -3824,21 +3826,19 @@ namespace sb
 
                 bn::fixed bx = world_x(spot.x);
                 bn::fixed by = world_y(spot.y);
-                int priority = bouncer->sprite.bg_priority();
 
                 if(! bo_paddle)
                 {
-                    bo_paddle = bn::sprite_items::world_fx.create_sprite(bx - 7, by, 51);
+                    bo_paddle = bn::sprite_items::world_fx.create_sprite(
+                        bx - 7, by, progress::malong_cheered() ? GOLDEN_PADDLE_FRAME : BO_PADDLE_FRAME);
                     bo_ball = bn::sprite_items::world_fx.create_sprite(bx - 6, by - 6, 52);
 
                     bo_paddle->set_camera(camera);
-                    bo_paddle->set_z_order(-1);
+                    bo_paddle->set_bg_priority(bouncer->sprite.bg_priority());
                     bo_ball->set_camera(camera);
-                    bo_ball->set_z_order(-1);
+                    bo_ball->set_bg_priority(bouncer->sprite.bg_priority());
                 }
 
-                bo_paddle->set_bg_priority(priority);
-                bo_ball->set_bg_priority(priority);
                 constexpr int PERIOD = 26;
                 int k = frame_count() % PERIOD;
                 int h = 16 * 4 * k * (PERIOD - k) / (PERIOD * PERIOD);
@@ -4892,6 +4892,48 @@ namespace sb
                     if(behind)
                     {
                         cat.sprite.set_bg_priority(PRIORITY_BEHIND);
+                    }
+                }
+
+                // Bo's paddle and ball go with him (decision 0108): on his BG priority, in front of him and of anyone
+                // higher up or beside him, behind everyone lower. No z between two people is free, so they share one
+                // and go to the front of it, then whoever is lower on that z goes in front of them.
+                if(bo_paddle && bo_ball)
+                {
+                    const box& bo = boxes[1 + (bouncer - npcs.data())];
+                    const box props = { bo.x - 7, bo.feet, 36, 5, true };   // (the ball at its highest to his feet)
+                    int z = bouncer->sprite.z_order();
+
+                    auto sprite_of = [&](int k) -> bn::sprite_ptr& {
+                        return k == 0 ? player : k <= npcs.size() ? npcs[k - 1].sprite : cats[k - 1 - npcs.size()].sprite;
+                    };
+
+                    for(int lower = 0; lower < 2; ++lower)      // (the lower ones last: they win)
+                    {
+                        for(int k = 0; k < pony_box; ++k)
+                        {
+                            if(boxes[k].visible && (boxes[k].feet > props.feet) == lower && touching(boxes[k], props))
+                            {
+                                int other = sprite_of(k).z_order();
+                                z = lower ? bn::max(z, other) : bn::min(z, other);
+                            }
+                        }
+                    }
+
+                    for(bn::sprite_ptr* prop : { &*bo_paddle, &*bo_ball })
+                    {
+                        prop->set_bg_priority(bouncer->sprite.bg_priority());
+                        prop->set_z_order(z);
+                        prop->put_above();
+                    }
+
+                    for(int k = 0; k < pony_box; ++k)
+                    {
+                        if(boxes[k].visible && boxes[k].feet > props.feet && touching(boxes[k], props) &&
+                           sprite_of(k).z_order() == z)
+                        {
+                            sprite_of(k).put_above();
+                        }
                     }
                 }
 
@@ -7192,9 +7234,41 @@ namespace sb
                 }
             };
 
+            // You hand Bo the golden paddle (decision 0108): it goes from you into his raised hand and he cheers. `bo` is
+            // nullptr when you're Bo (or he couldn't reach you): you hold it up yourself. Returns the paddle: it stays up
+            // while it exists.
+            auto give_golden_paddle = [&](npc* bo) {
+                clear_info();
+                bn::sprite_ptr prize = bn::sprite_items::world_fx.create_sprite(pos_x, pos_y, GOLDEN_PADDLE_FRAME);
+                prize.set_camera(camera);
+                prize.set_bg_priority(1);
+                prize.set_z_order(-1);
+                bn::sprite_ptr& keeper = bo ? bo->sprite : player;
+                bn::fixed to_x = keeper.x() + 7, to_y = keeper.y() - 9;     // (the raised hand)
+                constexpr int FLIGHT = 32;
+
+                for(int t = 1; t <= FLIGHT; ++t)
+                {
+                    int arc = 12 * 4 * t * (FLIGHT - t) / (FLIGHT * FLIGHT);
+                    prize.set_position(pos_x + (to_x - pos_x) * t / FLIGHT, pos_y + (to_y - pos_y) * t / FLIGHT - arc);
+                    idle(1);
+                }
+
+                keeper.set_tiles((bo ? character_sprite(bo->character) : player_item).tiles_item(), FRAME_CHEER);
+                keeper.set_horizontal_flip(false);
+                sfx(bn::sound_items::sfx_record);
+                SB_SHOT("golden_paddle_to_bo");
+                twinkle_at(prize.x(), prize.y(), 48);
+                player_character() == chr::BO ?
+                    message("You hold up the golden paddle!", "You'll look after it and", "lend it to everyone.") :
+                    message("You gave Bo the golden paddle!");
+                return prize;
+            };
+
             // Bo walks up to you, says his lines and goes back to his ball. When you're Bo, Cheng runs over instead, then
-            // runs on (decision 0075).
-            auto pong_walkup = [&]([[maybe_unused]] const char* shot, const char* const (*lines)[2], int count) {
+            // runs on (decision 0075). After line `give_after` (0: never) the golden paddle goes to Bo (decision 0108).
+            auto pong_walkup = [&]([[maybe_unused]] const char* shot, const char* const (*lines)[2], int count,
+                                   int give_after = 0) {
                 bool me = player_character() == chr::BO;
                 npc* n = me ? jogger : bouncer;
                 scripted = true;
@@ -7223,10 +7297,22 @@ namespace sb
                 }
 
                 sfx(bn::sound_items::sfx_confirm);
+                bn::optional<bn::sprite_ptr> prize;
 
                 for(int i = 0; i < count; ++i)
                 {
                     message(label, lines[i][0], lines[i][1]);
+
+                    if(i + 1 == give_after)
+                    {
+                        prize = give_golden_paddle(me || ! reached ? nullptr : n);
+                    }
+                }
+
+                if(prize)
+                {
+                    prize.reset();
+                    face_player(n ? direction_towards(cell_x, cell_y, n->x, n->y) : DIR_DOWN);
                 }
 
                 if(n)
@@ -7290,24 +7376,30 @@ namespace sb
             };
 
             // The first time you come out after beating Ma Long, Bo walks up to cheer, once (decision 0098; a save that had
-            // beaten him before gets it the next time it's on the map).
+            // beaten him before gets it the next time it's on the map), and you give him the golden paddle (decision
+            // 0108). malong_cheered() = he has it: a save that saw the old cheer counts as having given it.
             auto malong_cheer_on_arrival = [&]() {
                 if(! progress::intro_seen() || ! progress::malong_beaten() || progress::malong_cheered())
                 {
                     return;
                 }
 
-                constexpr const char* from_bo[3][2] = {
+                constexpr const char* from_bo[5][2] = {
                     { "You beat MA LONG?! WOW!", "I watched the whole match!" },
                     { "He has SIX Olympic golds, and", "YOU won! You're a legend too!" },
                     { "And that golden paddle is SO", "cool! Can I hold it? Please?" },
+                    { "WOW, it's so shiny! I can", "really keep it?! THANK YOU!!" },
+                    { "I'll take good care of it, and", "lend it to anyone who plays!" },
                 };
-                constexpr const char* from_cheng[3][2] = {
+                constexpr const char* from_cheng[5][2] = {
                     { "Huff... puff... Is it true?!", "You beat MA LONG?!" },
                     { "He has SIX Olympic golds, and", "YOU won! You're a legend too!" },
-                    { "And that golden paddle! This", "calls for a victory lap!" },
+                    { "And the golden paddle! You", "should look after it, Bo..." },
+                    { "...and lend it to everyone", "who plays ping pong!" },
+                    { "And now, this calls for a", "victory lap!" },
                 };
-                pong_walkup("malong_cheer", player_character() == chr::BO ? from_cheng : from_bo, 3);
+                bool me = player_character() == chr::BO;
+                pong_walkup("malong_cheer", me ? from_cheng : from_bo, 5, me ? 4 : 3);
                 progress::set_malong_cheered();
             };
 
@@ -9997,18 +10089,21 @@ namespace sb
                                 int you = player_character();
 
                                 // Bo after Ma Long's walk-up (decision 0048): until he's beaten, a reminder; then the
-                                // golden paddle. When you're Bo, Cheng says it (decision 0075), then his own line.
+                                // golden paddle he looks after (decision 0108) and his own line. When you're Bo, Cheng says it (decision 0075), then his own line.
                                 constexpr const char* malong_waiting[2] = { "Ma Long is waiting for you", "in the Rec Hall! Go get him!" };
-                                constexpr const char* malong_done[2] = { "You beat Ma Long?! That", "golden paddle is so cool!" };
 
-                                if(n->character == chr::BO && progress::malong_announced())
+                                if(n->character == chr::BO && progress::malong_beaten())
                                 {
-                                    line = progress::malong_beaten() ? malong_done : malong_waiting;
+                                    message(who_line, "I keep the golden paddle safe", "and lend it to all who play!");
+                                }
+                                else if(n->character == chr::BO && progress::malong_announced())
+                                {
+                                    line = malong_waiting;
                                 }
                                 else if(n->character == chr::CHENG && you == chr::BO && progress::malong_announced())
                                 {
                                     progress::malong_beaten() ?
-                                        message(who_line, "You beat MA LONG, Bo?! I'm", "running a victory lap!") :
+                                        message(who_line, "How's the golden paddle, Bo?", "It's nice of you to lend it!") :
                                         message(who_line, "Ma Long's still waiting for", "you in the Rec Hall, Bo!");
                                 }
 
