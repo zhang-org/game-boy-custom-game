@@ -517,8 +517,10 @@ namespace sb
         }
     }
 
-    void show_ornament_screen(int selected_game)
+    bool show_ornament_screen(int selected_game)
     {
+        bool back = false;
+
         if(! is_faded())
         {
             fade_out();
@@ -663,6 +665,7 @@ namespace sb
                 }
                 else if(bn::keypad::b_pressed() || bn::keypad::start_pressed())
                 {
+                    back = bn::keypad::b_pressed();
                     sfx(bn::sound_items::sfx_back);
                     break;
                 }
@@ -672,5 +675,7 @@ namespace sb
             panel_clear();
             tree_palette.set_rotate_count(0);
         }
+
+        return back;
     }
 }

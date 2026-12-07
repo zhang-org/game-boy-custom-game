@@ -8,8 +8,8 @@
 namespace sb
 {
     // The list of games with each one's best and who got it; A opens a game's top 5 (Left / Right: its other levels and
-    // modes, Up / Down: the other games). Needs the whole screen.
-    void high_scores_screen();
+    // modes, Up / Down: the other games). Needs the whole screen. True if B closed it (Start: false).
+    bool high_scores_screen();
 
     // After a run was submitted (submit_score(), submit_extra()): if it made its board's top 5, shows the board with the
     // run blinking ("2nd place!") and waits for A. Does nothing otherwise, or if it was shown already. Call it before the
