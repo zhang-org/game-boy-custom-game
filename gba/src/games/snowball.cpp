@@ -1,7 +1,8 @@
 // Snowball Fight: snowball battles in a walled snowy yard (docs/decisions/0008-game-redesigns.md and
 // 0014-snowball-fight-stage2.md, team S).
 //
-//   * One screen with snow-brick walls, in one of 3 arenas picked at random each round (ARENAS: Fort, Lanes, Yard).
+//   * One screen with snow-brick walls, in one of 6 arenas picked at random each round (ARENAS: Fort,
+//     Lanes, Yard, Keep, Slope, Rooms).
 //     Walls break after 2 hits (any snowball that touches one on screen, quick or charged, near or far: see
 //     hit_wall() and decision 0024); you hide by moving behind them.
 //   * Everyone walks pixel by pixel in 4 directions. Snowballs fly the way you face.
@@ -30,6 +31,8 @@
 //   * Endless: you have 3 lives; everyone else is after you, 1 hit knocks them out and someone new walks in.
 //     Score = your hits. It starts with 2 of them and more join (up to 5) as your score goes up, and they get
 //     better. Broken walls are rebuilt after a while. Hidden until the Gold (decision 0104).
+//     The heart (decision 0110): your hits while you're missing a heart count, and at HEART_HITS one appears far
+//     from you, with a big countdown (HEART_FRAMES). Walk over it to get one heart back. See update_heart().
 // (Team 3v3 is gone since decision 0104.)
 //
 // Records (decisions 0013 and 0017-record-slots.md): Battle Royale counts each person's wins per level (sb::record_win,
@@ -42,7 +45,9 @@
 // how often the CPUs turned. -DSBT_SNOW_BOT_MODE=<0 Battle Royale, 1 Endless> and
 // -DSBT_SNOW_BOT_STYLE=<0 decent player, 1 camper (stands still, never throws), 2 button masher, 3 strong player> pick
 // the mode and the bot (on a new save, press A through the how-to pages first). -DSBT_SNOW_HITLOG logs every
-// hit on you (who, how far, what you were doing). -DSBT_SNOW_TRACK logs every CPU (and you: "YOU") every frame
+// hit on you (who, how far, what you were doing). -DSBT_SNOW_HEART=<hits> brings Endless's heart early (you start
+// with 2 hearts; 0: at once; -1: no heart ever, and you start with 3). The decent and strong bots go and get it.
+// -DSBT_SNOW_TRACK logs every CPU (and you: "YOU") every frame
 // ("TRK frame index x*4 y*4 facing walking charge stun source plan out"; source: see _src) for measuring jitter and overlaps.
 // Dev checks: "CHECK WARN snowball jitter ..." when a CPU turns 5 times within 1 second, stops included (Adam
 // saw them flip left / up / left / up; they must walk like you), "CHECK WARN snowball long round ..." every 10 s
@@ -76,6 +81,8 @@
 #include "bn_sound_items.h"
 #include "bn_sprite_items_snowball_ball.h"
 #include "bn_sprite_items_snowball_charge.h"
+#include "bn_sprite_items_snowball_count.h"
+#include "bn_sprite_items_snowball_heart.h"
 #include "bn_sprite_items_snowball_icons.h"
 #include "bn_sprite_items_snowball_splat.h"
 #include "bn_sprite_items_snowball_wall.h"
@@ -143,6 +150,20 @@ namespace
     constexpr int WALL_REGROW = 20 * 60;        // frames before a broken wall is built again
     constexpr int ENDLESS_THREE = 6, ENDLESS_FOUR = 12, ENDLESS_FIVE = 20;     // hits: 3, 4, 5 of them after you
     constexpr int ENDLESS_MEDIUM = 10, ENDLESS_HARD = 20;                       // hits: they play like Medium, Hard
+
+    // Endless's heart (decision 0110).
+#ifdef SBT_SNOW_HEART
+    constexpr int HEART_HITS = SBT_SNOW_HEART < 0 ? 1 << 20 : SBT_SNOW_HEART;
+#else
+    constexpr int HEART_HITS = 15;              // hits you land while missing a heart before one appears
+#endif
+    constexpr int HEART_FRAMES = 10 * 60;       // how long it stays
+    constexpr int HEART_HURRY = 3 * 60;         // the end: the number is red, the heart blinks, a tick a second
+    constexpr int HEART_CHOICES = 32;           // it goes to one of this many open cells, the farthest walk from you
+    constexpr int HEART_FAR = 100;              // ... and at least this far (px) with no walls too: no breaking through
+    constexpr int HEART_W = 11, HEART_H = 9;    // your feet this near (px) take it
+    constexpr int HEART_TOP = -32, HEART_BOTTOM = 66;   // its feet stay between these (room for the number on top)
+    constexpr int HEART_SIDE = 100;             // ... and this near the middle (not squeezed against the side)
 
     constexpr int READY_FRAMES = 70;            // "Ready..." before the fight
     constexpr int OVER_FRAMES = 100;            // the last moment plays out before the result box (Start skips it)
@@ -257,6 +278,28 @@ namespace
         { -88, -30 }, { 88, -30 }, { -88, 52 }, { 88, 52 }, { 0, -38 }, { 0, 58 }, { -104, 11 }, { 104, 11 },
     };
 
+    // A keep in your corner (2 doors, a block inside) against open snow with a little cover: hold it or leave it.
+    constexpr point KEEP_WALLS[] = {
+        { -104, 12 }, { -88, 12 }, { -48, 12 }, { -32, 12 }, { -32, 22 }, { -32, 57 }, { -32, 67 }, { -64, 42 },
+        { -72, -24 }, { -56, -24 }, { -8, -20 }, { 16, 36 }, { 16, 46 }, { 40, -8 }, { 56, -8 }, { 64, 51 },
+        { 104, 16 }, { 88, -31 }, { 8, -47 },
+    };
+    // Two staircases of blocks downhill with an alley between them, a gap in each (not opposite each other):
+    // you never see far, fights start round corners. The steps sit at x = 4 + a multiple of 8, so that the walking
+    // grid has an open cell next to every spot in their corners (else the CPUs can't find a way to someone there).
+    constexpr point SLOPE_WALLS[] = {
+        { -20, -30 }, { -4, -20 }, { 12, -10 }, { 60, 20 }, { 76, 30 },
+        { -100, -30 }, { -84, -20 }, { -68, -10 }, { -20, 20 }, { -4, 30 }, { 12, 40 }, { 28, 50 },
+        { 48, -31 }, { 64, -31 }, { 104, -4 }, { -104, 30 }, { -88, 30 }, { -40, 67 }, { -60, -47 }, { 104, 51 },
+    };
+    // A big room and a small one (yours) with two doors between them.
+    constexpr point ROOMS_WALLS[] = {
+        { 40, -47 }, { 40, -37 }, { 40, -27 }, { 40, 3 }, { 40, 13 }, { 40, 23 }, { 40, 57 }, { 40, 67 },
+        { 80, -18 }, { 88, 38 }, { 104, 38 },
+        { -72, -16 }, { -56, -16 }, { -72, -6 }, { -16, -31 }, { 0, 16 }, { 0, 26 }, { -40, 48 }, { -56, 48 },
+        { -104, 30 },
+    };
+
     struct arena_def
     {
         const char* name;
@@ -272,12 +315,19 @@ namespace
           { { 0, 68 }, { -104, -46 }, { 0, -46 }, { 104, -46 }, { -104, 12 }, { 104, 12 }, { -104, 68 }, { 104, 68 } } },
         { "Yard", YARD_WALLS, int(sizeof(YARD_WALLS) / sizeof(point)),
           { { 0, 68 }, { -104, -46 }, { 0, -46 }, { 104, -46 }, { -72, 11 }, { 72, 11 }, { -104, 68 }, { 104, 68 } } },
+        { "Keep", KEEP_WALLS, int(sizeof(KEEP_WALLS) / sizeof(point)),
+          { { -92, 60 }, { -104, -46 }, { -24, -46 }, { 52, -46 }, { 104, -46 }, { 104, -8 }, { 104, 44 }, { 36, 68 } } },
+        { "Slope", SLOPE_WALLS, int(sizeof(SLOPE_WALLS) / sizeof(point)),
+          { { -104, 64 }, { -40, -46 }, { 32, -46 }, { 104, -46 }, { 104, 20 }, { 64, 64 }, { -104, 4 }, { 20, 16 } } },
+        { "Rooms", ROOMS_WALLS, int(sizeof(ROOMS_WALLS) / sizeof(point)),
+          { { 76, 66 }, { -104, -46 }, { -40, -46 }, { 16, -46 }, { 104, -46 }, { 104, 8 }, { -104, 64 }, { 16, 66 } } },
     };
     constexpr int ARENA_COUNT = int(sizeof(ARENAS) / sizeof(ARENAS[0]));
     constexpr int MAX_WALLS = 21;
     static_assert(ARENAS[0].wall_count <= MAX_WALLS && ARENAS[1].wall_count <= MAX_WALLS &&
-                  ARENAS[2].wall_count <= MAX_WALLS);
-    static_assert(ARENA_COUNT == 3 && sb::variant_option_count(sb::variant_id::SNOWBALL_ARENA) == ARENA_COUNT + 1);
+                  ARENAS[2].wall_count <= MAX_WALLS && ARENAS[3].wall_count <= MAX_WALLS &&
+                  ARENAS[4].wall_count <= MAX_WALLS && ARENAS[5].wall_count <= MAX_WALLS);
+    static_assert(ARENA_COUNT == 6 && sb::variant_option_count(sb::variant_id::SNOWBALL_ARENA) == ARENA_COUNT + 1);
 
     // The walking grid the CPUs plan their paths on: 8x8 px cells over the field. A cell is open if a person
     // can stand with their feet in its middle.
@@ -827,6 +877,7 @@ namespace
         {
             set_hud_visible(false);
             _banner_timer = 0;
+            clear_heart();
         }
 
         // Hides (or shows again) everything in the arena, for the how-to pages, which draw their own close-up.
@@ -871,6 +922,14 @@ namespace
                 if(s.sprite)
                 {
                     s.sprite->set_visible(visible);
+                }
+            }
+
+            for(bn::optional<bn::sprite_ptr>* s : { &_heart, &_heart_shadow, &_heart_number })
+            {
+                if(*s)
+                {
+                    (*s)->set_visible(visible);
                 }
             }
 
@@ -1355,7 +1414,7 @@ namespace
         bn::vector<wall, MAX_WALLS> _walls;
         bn::vector<ball, BALLS> _balls;
         bn::vector<splat, SPLATS> _splats;
-        bn::vector<depth_item, MAX_FIGHTERS + MAX_WALLS + BALLS> _order;
+        bn::vector<depth_item, MAX_FIGHTERS + MAX_WALLS + BALLS + 1> _order;
         bool _order_dirty = true;
         unsigned char _nav[NAV_CELLS] = {};     // 1 = a person can't stand in the middle of that cell (wall, edge)
 
@@ -1367,6 +1426,11 @@ namespace
         bool _hud_visible = false;
         bool _scene_hidden = false;
         int _hud_lives = -1, _hud_left = -1;
+
+        bn::optional<bn::sprite_ptr> _heart, _heart_shadow, _heart_number;     // Endless: only while it's there
+        int _heart_x = 0, _heart_y = 0;     // its place on the snow
+        int _heart_timer = 0;               // frames left to get it, 0 = not there
+        int _heart_count = 0;               // your hits toward the next one
 
         phase _phase = phase::READY;
         int _mode = MODE_ROYALE;
@@ -1422,6 +1486,8 @@ namespace
             }
 #endif
             _respawn_timer = ENDLESS_RESPAWN;
+            clear_heart();
+            _heart_count = 0;
             _fighters.clear();
             _order.clear();
             _order_dirty = true;
@@ -1492,6 +1558,10 @@ namespace
                 int team = mode == MODE_ENDLESS ? bn::min(i, 1) : i;
                 enter(i, who, arena.spawns[i == 0 ? 0 : spots[i - 1]], team);
             }
+
+#ifdef SBT_SNOW_HEART
+            _fighters[0].lives -= mode == MODE_ENDLESS && SBT_SNOW_HEART >= 0;
+#endif
 
             _frame = bn::max(_frame, 1000);
 
@@ -2859,7 +2929,7 @@ namespace
 
             for(int dir = 0; dir < 4; ++dir)
             {
-                for(int d = 24; d <= 112; d += 8)
+                for(int d = 16; d <= 112; d += 8)
                 {
                     int sx = tx + DIR_X[dir] * d, sy = ty + DIR_Y[dir] * d;
 
@@ -2873,6 +2943,11 @@ namespace
                     if(d > SHORT_RANGE - 12)
                     {
                         cost += 12;     // needs a charged throw
+                    }
+
+                    if(d < 24)
+                    {
+                        cost += 400;    // too close: only when walls leave nothing else (a narrow gap)
                     }
 
                     if(skill.flank && t.facing == dir)
@@ -3150,6 +3225,13 @@ namespace
             return a;
         }
 
+        // Nothing in the way of a throw from (x, y), straight ahead until it's level with the target.
+        bool clear_shot(int x, int y, const aim& a, const fighter& t) const
+        {
+            return throw_clear(x + DIR_X[a.want] * 7, y + DIR_Y[a.want] * 4,
+                               a.vertical ? x : t.x.round_integer(), a.vertical ? t.y.round_integer() : y);
+        }
+
         // In line with the target with nothing in between and ready: turn to face them, or start the wind-up.
         bool try_throw(int index, const cpu_def& skill, pad& p)
         {
@@ -3174,10 +3256,7 @@ namespace
                 return false;
             }
 
-            int fx = f.x.round_integer(), fy = f.y.round_integer();
-            int ex = a.vertical ? fx : t.x.round_integer(), ey = a.vertical ? t.y.round_integer() : fy;
-
-            if(! throw_clear(fx + DIR_X[a.want] * 7, fy + DIR_Y[a.want] * 4, ex, ey))
+            if(! clear_shot(f.x.round_integer(), f.y.round_integer(), a, t))
             {
                 return false;
             }
@@ -3247,6 +3326,15 @@ namespace
             if(blocked(lx, ly) || ! throw_clear(lx, ly - 4, t.x.round_integer(), t.y.round_integer() - 4))
             {
                 return false;
+            }
+
+            if(a.across != 0 && bn::abs(a.across) <= skill.slop && ! clear_shot(fx, fy, a, t) &&
+               clear_shot(lx, ly, a, t))
+            {
+                // Near enough, but a wall's corner is in the way (a narrow gap): exactly into line, or it would
+                // stand there for good. (A slide stops 1 px short.)
+                return start_slide(f, a.vertical ? 1 : 0, (a.vertical ? lx : ly) + sign(a.across), 10) ?
+                            keep_sliding(index, p) : true;
             }
 
             if(bn::abs(a.across) <= skill.slop)
@@ -3687,6 +3775,22 @@ namespace
                 return roll_pad(f);
             }
 
+            // Endless's heart is there: go and get it (still dodging, and finishing a throw).
+            if(_heart_timer > 0 && ! f.out && f.stun == 0 && f.charge < 0 && f.b.dodge == 0 && f.b.detour == 0)
+            {
+                if(f.b.goal_x != _heart_x || f.b.goal_y != _heart_y)
+                {
+                    set_goal(f.b, _heart_x, _heart_y);
+                }
+
+                pad way;
+
+                if(follow(index, way))
+                {
+                    p = way;
+                }
+            }
+
             return p;
         }
 
@@ -3826,6 +3930,7 @@ namespace
                     if(! _fighters[owner].cpu)
                     {
                         sb::sfx(bn::sound_items::sfx_pp_perfect);
+                        _heart_count += _fighters[owner].lives < LIVES && _heart_timer == 0;
                     }
                 }
 
@@ -4015,6 +4120,8 @@ namespace
                 --_respawn_timer;
             }
 
+            update_heart();
+
             if(in_arena < endless_people(score) && _respawn_timer == 0)
             {
                 walk_in();
@@ -4049,6 +4156,134 @@ namespace
                     refresh_nav(w);
                 }
             }
+        }
+
+        // The heart: your hits while you're missing one count (hit_fighter()), at HEART_HITS it appears far from you
+        // for HEART_FRAMES, then the count starts again. Only runs while you play, so pausing stops its clock.
+        void update_heart()
+        {
+            fighter& you = _fighters[0];
+
+            if(_heart_timer == 0)
+            {
+                if(you.lives > 0 && you.lives < LIVES && _heart_count >= HEART_HITS && place_heart())
+                {
+                    _heart_count = 0;
+                    _heart_timer = HEART_FRAMES;
+                    sb::sfx(bn::sound_items::sfx_doormat);
+                    show_banner("A heart! Get it!", sb::text_color::YELLOW, 75);
+                }
+
+                return;
+            }
+
+            if(! you.out && bn::abs(you.x.round_integer() - _heart_x) <= HEART_W &&
+               bn::abs(you.y.round_integer() - _heart_y) <= HEART_H)
+            {
+                SB_EV("snowball heart taken, seconds left ", _heart_timer / 60, " lives ", you.lives + 1);
+                you.lives = bn::min(you.lives + 1, LIVES);
+                clear_heart();
+                sb::sfx(bn::sound_items::sfx_point);
+                show_banner("+1 heart", sb::text_color::YELLOW, 60);
+                return;
+            }
+
+            --_heart_timer;
+
+            if(_heart_timer == 0)
+            {
+                SB_EV("snowball heart gone, lives ", you.lives);
+                clear_heart();
+                sb::sfx(bn::sound_items::sfx_miss);
+            }
+            else if(_heart_timer <= HEART_HURRY && _heart_timer % 60 == 0)
+            {
+                sb::sfx(bn::sound_items::sfx_countdown);
+            }
+        }
+
+        // Finds the heart's place: one of the HEART_CHOICES farthest cells from you, counted in steps round the
+        // walls (the search reaches the cells in that order), clear of every wall block, also the broken ones
+        // (they may be built again while it's there). False if there's none.
+        bool place_heart()
+        {
+            const fighter& you = _fighters[0];
+            int yx = you.x.round_integer(), yy = you.y.round_integer();
+            int start = cell_at(yx, yy);
+
+            // Squeezed into a corner between blocks, your cell can be closed: start from the open one next to you.
+            for(int c = 0, best = 1 << 20; _nav[cell_at(yx, yy)] && c < NAV_CELLS; ++c)
+            {
+                int d = bn::abs(cell_center_x(CELLS.column[c]) - yx) + bn::abs(cell_center_y(CELLS.row[c]) - yy);
+
+                if(! _nav[c] && d < best)
+                {
+                    start = c;
+                    best = d;
+                }
+            }
+
+            int reached = bfs(start, -1, false);
+            ++_paths_this_frame;        // a whole search: the CPUs plan theirs next frame
+            int choices[HEART_CHOICES];
+            int count = 0;
+
+            for(int i = reached - 1; i >= 0 && count < HEART_CHOICES; --i)
+            {
+                int c = g_bfs_queue[i];
+                int x = cell_center_x(CELLS.column[c]), y = cell_center_y(CELLS.row[c]);
+                bool clear = y >= HEART_TOP && y <= HEART_BOTTOM && bn::abs(x) <= HEART_SIDE &&
+                             bn::abs(x - yx) + bn::abs(y - yy) >= HEART_FAR;
+
+                for(int k = 0; clear && k < _walls.size(); ++k)
+                {
+                    const wall& w = _walls[k];
+                    clear = bn::abs(x - w.x) >= WALL_W + 8 || bn::abs(y - w.y) >= WALL_H + 7;
+                }
+
+                if(clear)
+                {
+                    choices[count++] = c;
+                }
+            }
+
+            if(count == 0)
+            {
+                return false;
+            }
+
+            int c = choices[sb::rand_range(0, count - 1)];
+            _heart_x = cell_center_x(CELLS.column[c]);
+            _heart_y = cell_center_y(CELLS.row[c]);
+            _heart_shadow = bn::sprite_items::snowball_heart.create_sprite(_heart_x, _heart_y - 7, 2);
+            setup_sprite(*_heart_shadow, Z_GROUND);
+            _heart = bn::sprite_items::snowball_heart.create_sprite(_heart_x, _heart_y - 9, 0);
+            setup_sprite(*_heart, Z_DEPTH);
+            _heart_number = bn::sprite_items::snowball_count.create_sprite(_heart_x, _heart_y - 26, 9);
+            setup_sprite(*_heart_number, Z_AIR);
+            _order_dirty = true;
+#ifdef SB_DEV
+            int steps = 0;
+
+            for(int s = c; g_bfs_from[s] < 4; ++steps)
+            {
+                int d = g_bfs_from[s];
+                s -= DIR_X[d] + DIR_Y[d] * NAV_W;
+            }
+
+            SB_EV("snowball heart at ", _heart_x, " ", _heart_y, " you ", yx, " ", yy, " walk px ", steps * CELL);
+            SB_CHECK(steps * CELL >= 96, "snowball heart too near ", steps * CELL);
+#endif
+            return true;
+        }
+
+        void clear_heart()
+        {
+            _heart.reset();
+            _heart_shadow.reset();
+            _heart_number.reset();
+            _heart_timer = 0;
+            _order_dirty = true;
         }
 
         // Someone new walks in, at the starting spot farthest from you, blinking for a moment.
@@ -4169,6 +4404,7 @@ namespace
                 show_banner(text, sb::text_color::RED, OVER_FRAMES);
             }
 
+            clear_heart();
             _phase = phase::OVER;
             _timer = OVER_FRAMES;
         }
@@ -4196,9 +4432,29 @@ namespace
                 }
             }
 
+            render_heart();
             sort_depth();
             render_marker();
             update_hud();
+        }
+
+        // The heart bobs and beats once a second; in the last 3 seconds it blinks, faster and faster. The number
+        // over it never blinks: it hops on every second.
+        void render_heart()
+        {
+            if(_heart_timer == 0)
+            {
+                return;
+            }
+
+            int into = (HEART_FRAMES - _heart_timer) % 60;      // frames into this second
+            int bob = (_heart_timer / 10) % 4;
+            int blink = _heart_timer > 120 ? 8 : _heart_timer > 60 ? 5 : 3;
+            _heart->set_position(_heart_x, _heart_y - 9 - (bob == 3 ? 1 : bob));
+            _heart->set_tiles(bn::sprite_items::snowball_heart.tiles_item(), into < 12 ? 1 : 0);
+            _heart->set_visible(_heart_timer > HEART_HURRY || (_heart_timer / blink) % 2 == 0);
+            _heart_number->set_position(_heart_x, _heart_y - 26 - (into < 4 ? 3 : into < 8 ? 1 : 0));
+            _heart_number->set_tiles(bn::sprite_items::snowball_count.tiles_item(), (_heart_timer + 59) / 60 - 1);
         }
 
         void render_fighter(fighter& f)
@@ -4305,7 +4561,7 @@ namespace
         // Depth: everyone and everything standing on the field is drawn in order of their feet (nearer = on top).
         void sort_depth()
         {
-            bn::vector<depth_item, MAX_FIGHTERS + MAX_WALLS + BALLS> items;
+            bn::vector<depth_item, MAX_FIGHTERS + MAX_WALLS + BALLS + 1> items;
 
             for(wall& w : _walls)
             {
@@ -4321,6 +4577,11 @@ namespace
                 {
                     items.push_back({ &*f.body, f.y.round_integer() * 4 + 1 });
                 }
+            }
+
+            if(_heart)
+            {
+                items.push_back({ &*_heart, _heart_y * 4 });
             }
 
             for(ball& b : _balls)
@@ -4506,7 +4767,7 @@ namespace
         { "Throw", THROW_LABELS, THROW_TIP, sb::KEY_A },
         { "Roll", ROLL_LABELS, ROLL_TIP, sb::KEY_B },
         { "Dodge", DODGE_LABELS, DODGE_TIP, sb::KEY_DPAD },
-        { "Endless", PAUSE_LABELS, "You have 3 lives, they have 1. More keep coming!", sb::KEY_START },
+        { "Endless", PAUSE_LABELS, "You have 3 lives, they have 1. Hurt? 15 hits bring a heart!", sb::KEY_START },
     };
     enum controls_page_index { PAGE_WALK, PAGE_THROW, PAGE_ROLL, PAGE_DODGE, PAGE_MODE };
 

@@ -11,10 +11,12 @@ Sprites that share ONE palette (FX_PAL, a single sprite palette slot):
   snowball_splat   16x16  0-2 a snowball bursting
   snowball_charge  16x8   0-4 the charge bar over your head while you hold A
   snowball_icons   8x8    0 heart, 1 empty heart, 2 a little person ("left")
+  snowball_heart   16x16  Endless's heart on the field (decision 0110): 0 the heart, 1 its beat (bigger), 2 its shadow
+  snowball_count   16x16  its big countdown: frame n - 1 shows n (1-3 red, 4-10 gold)
 The people, the ring under your feet and the arrow over your head are team A's 16x16 minis
 (graphics/characters/chr_<name>_mini.bmp, chr_mini_ring.bmp, chr_mini_arrow.bmp: tools/art/make_characters_mini.py).
 
-The three arenas' wall layouts are in src/games/snowball.cpp (ARENAS); only the walls' look is drawn here.
+The arenas' wall layouts are in src/games/snowball.cpp (ARENAS); only the walls' look is drawn here.
 """
 import math
 import os
@@ -231,12 +233,66 @@ def icon_maker(kind):
     return m
 
 
+def heart_maker(kind):
+    def m(c):
+        if kind == 2:
+            c.rect(4, 12, 8, 3, SNOW_D)
+            c.rect(3, 13, 10, 1, SNOW_D)
+            return
+        rows = ["..hh...hh..", ".hhhh.hhhh.", "hhhhhhhhhhh", "hhhhhhhhhhh", "hhhhhhhhhhs", ".hhhhhhhhs.", "..hhhhhhs..",
+                "...hhhhs...", "....hhs....", ".....s....."]
+        if kind == 1:
+            rows = ["..hhh...hhh..", ".hhhhh.hhhhh.", "hhhhhhhhhhhhh", "hhhhhhhhhhhhh", "hhhhhhhhhhhhh", "hhhhhhhhhhhhs",
+                    ".hhhhhhhhhhs.", "..hhhhhhhhs..", "...hhhhhhs...", "....hhhhs....", ".....hhs.....", "......s......"]
+        x, y = (2, 3) if kind == 0 else (1, 2)
+        c.ascii(x, y, rows, {"h": RED, "s": RED_S})
+        c.rect(x + 2, y + 2, 2, 2, PINK)
+        c.set(x + 2, y + 2, WHITE)
+        outline(c)
+    return m
+
+
+# Fat digits, 2 px strokes: "10" uses the narrow ones, the others are as big as 16x16 allows.
+BIG_DIGITS = {
+    1: ["...###...", "..####...", ".#####...", "...###...", "...###...", "...###...", "...###...", "...###...",
+        "...###...", "...###...", ".#######.", ".#######."],
+    2: [".#######.", "#########", "###...###", "......###", "......###", "....####.", "..####...", ".####....",
+        "###......", "###......", "#########", "#########"],
+    3: [".#######.", "#########", "###...###", "......###", "......###", "...#####.", "...#####.", "......###",
+        "......###", "###...###", "#########", ".#######."],
+    4: [".....###.", "....####.", "...#####.", "..######.", ".###.###.", "###..###.", "###..###.", "#########",
+        "#########", ".....###.", ".....###.", ".....###."],
+    5: ["#########", "#########", "###......", "###......", "########.", "#########", "......###", "......###",
+        "......###", "###...###", "#########", ".#######."],
+    6: ["..######.", ".#######.", "###......", "###......", "########.", "#########", "###...###", "###...###",
+        "###...###", "###...###", "#########", ".#######."],
+    7: ["#########", "#########", "......###", "......###", ".....###.", ".....###.", "....###..", "....###..",
+        "...###...", "...###...", "..###....", "..###...."],
+    8: [".#######.", "#########", "###...###", "###...###", "###...###", ".#######.", ".#######.", "###...###",
+        "###...###", "###...###", "#########", ".#######."],
+    9: [".#######.", "#########", "###...###", "###...###", "###...###", "###...###", "#########", ".########",
+        "......###", "......###", ".#######.", ".######.."],
+    10: [".##...#####..", "###..#######.", "###..##...##.", ".##..##...##.", ".##..##...##.", ".##..##...##.",
+         ".##..##...##.", ".##..##...##.", ".##..##...##.", ".##..##...##.", "####.#######.", "####..#####.."],
+}
+
+
+def count_maker(n):
+    def m(c):
+        rows = BIG_DIGITS[n]
+        c.ascii(2 if n == 10 else 3, 2, rows, {"#": RED if n <= 3 else GOLD})
+        outline(c)
+    return m
+
+
 SPRITES = {
     "snowball_wall": (16, 16, [wall_maker(0), wall_maker(1), wall_maker(2), wall_maker(3)]),
     "snowball_ball": (8, 8, [ball_maker(0), ball_maker(1), ball_maker(2)]),
     "snowball_splat": (16, 16, [splat_maker(0), splat_maker(1), splat_maker(2)]),
     "snowball_charge": (16, 8, [charge_maker(i) for i in range(5)]),
     "snowball_icons": (8, 8, [icon_maker(0), icon_maker(1), icon_maker(2)]),
+    "snowball_heart": (16, 16, [heart_maker(0), heart_maker(1), heart_maker(2)]),
+    "snowball_count": (16, 16, [count_maker(n) for n in range(1, 11)]),
 }
 
 

@@ -320,6 +320,7 @@ In a dev-ROM handover scenario the ornament's flight can't be skipped with A/B (
 | `SBT_SNOW_BOT=1..3\|4` | `SNOWBALL_AUTOPILOT` | a bot plays you at that level (4: all three), round after round, and logs |
 | `SBT_SNOW_BOT_MODE=0\|1` | `SNOWBALL_AUTOPILOT_MODE` | ... in Battle Royale / Endless |
 | `SBT_SNOW_BOT_STYLE=0..3` | `SNOWBALL_BOT` | ... as a decent player / camper / button masher / strong player |
+| `SBT_SNOW_HEART=<hits>` | new | Endless starts with 2 hearts and the heart comes after that many hits, not 15 (0: at once, one after another; -1: 3 hearts and no heart at all); decision 0110. `EV snowball heart ...` lines |
 | `SBT_SNOW_HITLOG` | `SNOWBALL_HITLOG` | log every hit on you |
 | `SBT_SNOW_TRACK` | `SNOWBALL_TRACK` | log every CPU every frame (TRK lines: jitter and overlaps), and you (YOU lines) |
 | `SBT_SNOW_WALL_AUDIT` | `SNOWBALL_WALL_AUDIT` | throw ~58 000 snowballs at a wall block first and check each knock (decision 0024) |
