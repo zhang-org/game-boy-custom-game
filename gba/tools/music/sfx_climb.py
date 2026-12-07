@@ -1,4 +1,4 @@
-"""Extra Star Climb sound effects (make_audio.py picks up every tools/music/sfx_<game>.py).
+"""Extra Gingerbread Jump sound effects (make_audio.py picks up every tools/music/sfx_<game>.py).
 
 Run this file on its own to (re)write just these sounds:
     python3 gba/tools/music/sfx_climb.py

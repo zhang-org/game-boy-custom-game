@@ -1,17 +1,17 @@
-"""Generates the art of Star Climb's 1000 m moment and the baby reindeer, Rudolph (decisions 0082, 0088) in gba/graphics/climb/.
+"""Generates the art of Gingerbread Jump's 1000 m moment and Crumb, the little gingerbread man (decisions 0082, 0093; he was a baby reindeer) in gba/graphics/climb/.
 
     python3 tools/art/make_climb_gift.py [PREVIEW_DIR]   (PREVIEW_DIR: also write scaled PNG previews there)
 
 All our own, drawn here with code. The sprites share one palette (PAL), so the whole moment costs one of the GBA's 16
 sprite palettes (and the light rays, Ice Fishing's fishing_rays, one more).
 
-  climb_baby       16x16 the baby reindeer during a climb, facing right (the big one, climb_reindeer, is 27 px wide):
-                   0-1 flying (stubby legs paddle), 2-3 carrying you (cheeks puffed), 4-5 worn out (panting),
+  climb_baby       16x16 the gingerbread man during a climb, from the front:
+                   0-1 flying (arms and legs paddle), 2-3 carrying you (arms up, cheeks puffed), 4-5 worn out (panting),
                    6-7 waving goodbye
-  climb_baby_big   32x32 the same baby at 4/3 of the size, for the moment (the camera has moved in): 0-1 flying,
-                   2 blinking, 3-4 talking, 5-6 overjoyed (eyes shut, legs kicking), 7 dizzy
+  climb_baby_big   32x32 the same man at 4/3 of the size, for the moment (the camera has moved in): 0-1 flying,
+                   2 blinking, 3-4 talking, 5-6 overjoyed (eyes shut, arms up), 7 dizzy
   climb_wish       32x32 a shooting star falling to the lower left: 0 big, 1 small
-  climb_bits       8x8 0-1 heart (big, small), 2-3 sparkle, 4 a drop of sweat
+  climb_bits       8x8 0-1 heart (big, small), 2-3 sparkle, 4 crumbs
   climb_1000       64x32 "1000 m!" in big gold letters: 0 the left half, 1 the right half
   climb_perch      64x32 the safe platform the moment ends on (48 px wide, its surface is row 12, so it's placed like
                    the 16 px high platforms): a golden, snowy ledge held up by two little stars
@@ -27,7 +27,6 @@ FUR_D = rgb("#8a5428")
 FUR = rgb("#c88a50")
 FUR_L = rgb("#e8b880")
 CREAM = rgb("#f8ecd0")
-ANTLER = rgb("#8c6848")
 NOSE = rgb("#f03848")
 PINK = rgb("#f898a8")
 GREEN = rgb("#38b060")
@@ -36,7 +35,7 @@ GOLD_D = rgb("#c07818")
 PALE = rgb("#fff4a0")
 WHITE = rgb("#f8f8f8")
 ICE = rgb("#a8c8f0")
-PAL = [OUTLINE, FUR_D, FUR, FUR_L, CREAM, ANTLER, NOSE, PINK, GREEN, GOLD, GOLD_D, PALE, WHITE, ICE]
+PAL = [OUTLINE, FUR_D, FUR, FUR_L, CREAM, NOSE, PINK, GREEN, GOLD, GOLD_D, PALE, WHITE, ICE]
 
 
 def ellipse(c, cx, cy, rx, ry, col):
@@ -46,128 +45,130 @@ def ellipse(c, cx, cy, rx, ry, col):
                 c.set(x, y, col)
 
 
+# The gingerbread man (decision 0093), from the front: F cookie, D its darker edge, L lighter, W icing, O eyes, P cheeks,
+# R and G the buttons and the scarf. outline() adds the rim, so the outermost rows and columns stay empty.
+MAN = {"F": FUR, "D": FUR_D, "L": FUR_L, "W": WHITE, "O": OUTLINE, "P": PINK, "R": NOSE, "G": GREEN}
+SMALL_HEADS = {
+    "fly":   ["..LFFF..", ".LFFFFF.", ".FOFFOF.", ".PFFFFP.", ".FOFFOF.", "..FOOF.."],
+    "carry": ["..LFFF..", ".LFFFFF.", ".OOFFOO.", "PPFFFFPP", "PPFOOFPP", "..FFFF.."],
+    "tired": ["..LFFF..", ".LFFFFF.", ".FDFFDF.", ".FOFFOF.", ".PFOOFP.", "..FPPF.."],
+    "wave":  ["..LFFF..", ".LFFFFF.", ".FOFFOF.", ".PFFFFP.", ".FOOOOF.", "..FRRF.."],
+}
+
+
 def baby(pose, phase):
-    """16x16, facing right: a head as big as the rest of it."""
+    """16x16, the gingerbread man: a big round head, icing cuffs, two buttons and a green scarf that flaps behind him."""
     c = Canvas(16, 16)
-    tired = pose == "tired"
-    hy = 1 if tired and phase else 0
-    # body, belly, tail, spots
-    ellipse(c, 5.5, 11, 4, 2.6, FUR)
-    c.hline(3, 8, 12, CREAM)
-    c.set(1, 9, CREAM)
-    c.set(4, 9, CREAM)
-    c.set(6, 10, CREAM)
-    # legs
-    if pose == "tired":
-        for x in (2, 4, 7, 8):
-            c.set(x, 13, FUR_D)
-    elif phase == 0:
-        for x, y in ((2, 13), (1, 14), (4, 13), (7, 13), (8, 14), (9, 13)):
-            c.set(x, y, FUR_D)
+    hy = 2 if pose == "carry" else 1 + (1 if pose == "tired" and phase else 0)
+    # legs: they paddle
+    for side, x in ((0, 5), (1, 9)):
+        up = pose != "tired" and side == phase
+        c.rect(x, 12, 2, 2 if up else 3, FUR)
+        c.hline(x, x + 1, 13 if up else 14, WHITE)
+    # body
+    c.rect(5, 8, 6, 5, FUR)
+    c.vline(10, 8, 12, FUR_D)
+    c.set(7, 10, NOSE)
+    c.set(8, 10, NOSE)
+    c.set(7, 12, GREEN)
+    c.set(8, 12, GREEN)
+    # arms, with icing cuffs
+    if pose == "carry":                 # both up, holding you (your feet are on row 2)
+        for x, d in ((2, 0), (12, 0)):
+            c.rect(x, 4, 2, 5, FUR)
+            c.hline(x, x + 1, 3, WHITE)
+        c.rect(3, 8, 10, 2, FUR)
+    elif pose == "tired":               # hanging
+        for x in (3, 11):
+            c.rect(x, 9, 2, 3, FUR)
+            c.hline(x, x + 1, 12, WHITE)
     else:
-        for x, y in ((2, 13), (3, 14), (5, 13), (7, 13), (6, 14), (9, 12)):
-            c.set(x, y, FUR_D)
-    if pose == "wave":                  # a front hoof up, waving
-        c.set(13, 12 - phase, FUR_D)
-        c.set(12, 12, FUR_D)
-        c.set(14, 11 - phase * 2, FUR_D)
-    # head
-    disc(c, 9.5, 6 + hy, 3.9, FUR)
-    ellipse(c, 12, 7.8 + hy, 2.2, 1.7, CREAM)
-    c.rect(12, 6 + hy, 3, 3, NOSE)      # Rudolph's big shiny nose (decision 0088)
-    c.set(13, 6 + hy, WHITE if phase else PINK)
-    c.vline(10, 5 + hy, 6 + hy, OUTLINE)
-    if pose in ("carry", "wave"):
-        c.set(10, 5 + hy, FUR)
-        c.set(9, 6 + hy, OUTLINE)
-        c.set(10, 6 + hy, OUTLINE)
-    if pose == "tired":
-        c.set(10, 5 + hy, FUR_D)
-        c.set(13, 9 + hy, PINK)
-    c.set(9, 8 + hy, PINK)
-    if pose == "carry":
-        c.set(10, 8 + hy, PINK)
-    # ear and antler stubs
-    c.set(6, 3 + hy, FUR_D)
-    c.set(5, 3 + hy, FUR_D)
-    c.vline(8, 1 + hy, 2 + hy, ANTLER)
-    c.vline(11, 1 + hy, 2 + hy, ANTLER)
+        c.rect(2, 9 + phase, 3, 2, FUR)
+        c.vline(1, 9 + phase, 10 + phase, WHITE)
+        if pose == "wave":
+            c.rect(11, 8, 2, 2, FUR)
+            c.rect(12 + phase, 5, 2, 4, FUR)
+            c.hline(12 + phase, 13 + phase, 4, WHITE)
+        else:
+            c.rect(11, 10 - phase, 3, 2, FUR)
+            c.vline(14, 10 - phase, 11 - phase, WHITE)
+    c.ascii(4, hy, SMALL_HEADS[pose], MAN)
     # scarf
-    c.set(6, 9 + hy, GREEN)
-    c.set(7, 9 + hy, GREEN)
-    c.set(8, 10, GREEN)
+    c.hline(5, 10, hy + 6, GREEN)
+    if pose != "carry":
+        c.set(4, hy + 6 + phase, GREEN)
+        c.set(3, hy + 6, GREEN)
     outline(c)
     return c
 
 
 def baby_big(pose, phase):
-    """32x32, facing right: the head is over half of it. Content about 23 x 23."""
+    """32x32, the same man at 4/3 of the size: about 24 x 26."""
     c = Canvas(32, 32)
-    # tail, body, belly, spots
-    disc(c, 5, 18, 2, CREAM)
-    ellipse(c, 12, 21, 6.6, 4.6, FUR)
-    ellipse(c, 12.5, 23.5, 5, 2, CREAM)
-    for x, y in ((8, 18), (11, 19), (8, 21)):
-        c.set(x, y, CREAM)
-    # legs: stubby, with dark hooves
-    kicks = {0: ((7, -1), (10, 0), (15, 0), (18, 1)), 1: ((7, 1), (10, 1), (15, -1), (18, -1))}[phase]
-    for x, d in kicks:
-        c.rect(x, 25, 2, 2, FUR_D)
-        c.rect(x + d, 27, 2, 1, FUR_D)
-        c.rect(x + d, 28, 2, 1, OUTLINE)
-    if pose == "joy":                   # a front hoof in the air
-        c.rect(22, 20 - phase, 2, 2, FUR_D)
-        c.rect(24, 18 - phase * 2, 2, 2, FUR_D)
-    # head
-    disc(c, 18.5, 12, 7.2, FUR)
-    ellipse(c, 17, 8, 3, 1.6, FUR_L)
-    ellipse(c, 23, 15, 4, 3, CREAM)
-    disc(c, 26.5, 13, 2.6, NOSE)        # Rudolph's big shiny nose (decision 0088)
-    c.rect(25, 11, 2, 2, PINK)
-    c.set(25, 11, WHITE)
-    # ears
-    for x, y in ((10, 8), (9, 7), (9, 8), (8, 7), (10, 9), (11, 8), (11, 9)):
-        c.set(x, y, FUR_D)
-    c.set(10, 8, PINK)
-    # antler stubs, fuzzy
-    for x in (15, 21):
-        c.rect(x, 2, 2, 4, ANTLER)
-        c.set(x + (2 if x > 18 else -1), 3, ANTLER)
-        c.set(x, 2, FUR_L)
-    # eye
-    if pose in ("fly", "talk"):
-        c.rect(19, 9, 3, 4, OUTLINE)
-        c.set(20, 9, WHITE)
-        c.set(19, 10, WHITE)
-        c.set(21, 12, ICE)
-    elif pose == "blink":
-        c.hline(18, 21, 11, OUTLINE)
-    elif pose == "joy":
-        for x, y in ((18, 12), (19, 11), (20, 10), (21, 11), (22, 12)):
-            c.set(x, y, OUTLINE)
-    else:                               # dizzy: a spiral-ish x
-        for i in range(4):
-            c.set(18 + i, 9 + i, OUTLINE)
-            c.set(21 - i, 9 + i, OUTLINE)
-    # cheeks, mouth
-    c.hline(17, 18, 14, PINK)
-    c.hline(17, 18, 15, PINK)
-    if pose in ("talk", "joy") and (phase or pose == "joy"):
-        c.rect(22, 16, 3, 2, OUTLINE)
-        c.set(23, 17, NOSE)
-    elif pose == "dizzy":
-        c.set(22, 17, OUTLINE)
-        c.set(23, 16, OUTLINE)
-        c.set(24, 17, OUTLINE)
+    # legs, with icing cuffs
+    for side, x in ((0, 11), (1, 17)):
+        lift = 2 if side == phase else 0
+        out = (-1 if side == 0 else 1) * (1 if lift else 0)
+        c.rect(x + out, 23, 4, 6 - lift, FUR)
+        c.hline(x + out, x + out + 3, 27 - lift, WHITE)
+    # body
+    ellipse(c, 16, 20, 5.6, 5, FUR)
+    c.vline(20, 18, 22, FUR_D)
+    for y, col in ((19, NOSE), (22, GREEN)):
+        c.rect(15, y, 2, 2, col)
+    # arms
+    if pose == "joy":                   # both in the air
+        for x, d in ((5, 1 - phase), (24, phase)):
+            c.rect(x, 12 - d * 2, 3, 6 + d * 2, FUR)
+            c.hline(x, x + 2, 12 - d * 2, WHITE)
+        c.rect(6, 16, 6, 3, FUR)
+        c.rect(20, 16, 6, 3, FUR)
     else:
-        c.hline(22, 24, 16, OUTLINE)
-        c.set(21, 15, OUTLINE)
-    # scarf with a loose end
-    for x in range(12, 21):
-        c.set(x, 18 + (1 if x > 14 else 0), GREEN)
-        c.set(x, 19 + (1 if x > 14 else 0), GREEN if x % 3 else WHITE)
-    c.rect(10, 20 + phase, 2, 4, GREEN)
-    c.hline(10, 11, 23 + phase, WHITE)
+        for left in (True, False):
+            lift = phase if left else 1 - phase
+            x = 5 if left else 21
+            c.rect(x, 18 - lift, 6, 3, FUR)
+            c.vline(6 if left else 25, 18 - lift, 20 - lift, WHITE)
+    # head: a round cookie with an icing curl
+    disc(c, 16, 9.5, 7.4, FUR)
+    for x, y in ((11, 7), (11, 6), (12, 5), (13, 4), (12, 6)):
+        c.set(x, y, FUR_L)
+    for x, y in ((21, 12), (22, 11), (22, 10), (20, 14), (21, 13), (19, 15)):
+        c.set(x, y, FUR_D)
+    for x, y in ((14, 3), (15, 4), (16, 3), (17, 4), (18, 3)):
+        c.set(x, y, WHITE)
+    # eyes
+    for ex in (12, 18):
+        if pose in ("fly", "talk"):
+            c.rect(ex, 7, 2, 4, OUTLINE)
+            c.set(ex, 7, WHITE)
+        elif pose == "blink":
+            c.hline(ex - 1, ex + 2, 9, OUTLINE)
+        elif pose == "joy":
+            for dx, y in ((-1, 9), (0, 8), (1, 8), (2, 9)):
+                c.set(ex + dx, y, OUTLINE)
+        else:                           # dizzy
+            for i in range(3):
+                c.set(ex - 1 + i, 7 + i, OUTLINE)
+                c.set(ex + 1 - i, 7 + i, OUTLINE)
+    # cheeks and the icing smile
+    for x in (10, 20):
+        c.rect(x, 11, 2, 2, PINK)
+    if pose == "joy" or (pose == "talk" and phase):
+        c.rect(14, 12, 4, 3, OUTLINE)
+        c.hline(15, 16, 14, NOSE)
+    elif pose == "dizzy":
+        for x, y in ((13, 13), (14, 12), (15, 13), (16, 12), (17, 13), (18, 12)):
+            c.set(x, y, WHITE)
+    else:
+        for x, y in ((13, 12), (14, 13), (15, 13), (16, 13), (17, 13), (18, 12)):
+            c.set(x, y, WHITE)
+    # scarf with a loose end that flaps
+    c.rect(11, 16, 10, 2, GREEN)
+    for x in (13, 16, 19):
+        c.vline(x, 16, 17, WHITE)
+    c.rect(8, 16 + phase, 3, 2, GREEN)
+    c.rect(6, 15 + phase * 2, 2, 2, GREEN)
     outline(c)
     return c
 
@@ -198,13 +199,13 @@ def wish(small):
 
 
 def bits():
-    legend = {"R": NOSE, "P": PINK, "W": WHITE, "Y": PALE, "G": GOLD, "I": ICE, "O": OUTLINE}
+    legend = {"R": NOSE, "P": PINK, "W": WHITE, "Y": PALE, "G": GOLD, "I": ICE, "F": FUR, "L": FUR_L}
     arts = [
         [".RR.RR..", "RPWRRRR.", "RWRRRRR.", "RRRRRRR.", ".RRRRR..", "..RRR...", "...R....", "........"],
         ["........", ".R.R....", "RWRRR...", "RRRRR...", ".RRR....", "..R.....", "........", "........"],
         ["...Y....", "...Y....", "..YWY...", "YYWWWYY.", "..YWY...", "...Y....", "...Y....", "........"],
         ["........", "........", "...G....", "..GWG...", "...G....", "........", "........", "........"],
-        ["........", "...I....", "...I....", "..IWI...", "..WII...", "...I....", "........", "........"],
+        ["........", ".F...L..", "....F...", "..L.....", ".....F..", "..F.....", "....L...", "........"],
     ]
     frames = []
     for art in arts:
@@ -305,7 +306,7 @@ def main():
                         over.set(i * (cv.w + 1) + x, oy + y, cv.get(x, i * cv.frame_h + y))
             oy += cv.frame_h + 2
         save_png(os.path.join(sys.argv[1], "climb_gift.png"), over, scale=4)
-    print(f"Wrote Star Climb's 1000 m art to {os.path.normpath(OUT)}")
+    print(f"Wrote Gingerbread Jump's 1000 m art to {os.path.normpath(OUT)}")
 
 
 if __name__ == "__main__":

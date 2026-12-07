@@ -102,12 +102,12 @@ def build_layout():
     # Places (footprints are drawn by the painters below; their doormat is the cell under the door).
     fill(*REINDEER_YARD, "B")      # Reindeer Roost (Jingle Flap): the hay shelter, the sleigh and the two reindeer (sprites,
     g[6][5] = "1"                  #   see world_map.cpp); the doormat is right below the sleigh
-    tx, ty, tw, th = STAR_TOWER    # the Star Tower (Star Climb), door in its middle cell
+    tx, ty, tw, th = STAR_TOWER    # the Gingerbread Tower (Gingerbread Jump), door in its middle cell
     fill(tx, ty, tx + tw - 1, ty + th - 1, "B")
     g[ty + th][tx + tw // 2] = "4"
     qx, qy, qw, qh = QIU_HOUSE     # the Qiu family's house (it was the Toy Workshop until round 8)
     fill(qx, qy, qx + qw - 1, qy + qh - 1, "B")
-    for y in range(2, 7):          # Big Hill: the cells the drawn hill covers (40% or more)
+    for y in range(2, 7):          # Cascade Mountain: the cells the drawn hill covers (40% or more)
         for x in range(22, 29):
             if hill_cover(x, y) >= 0.4:
                 g[y][x] = "B"
@@ -165,8 +165,8 @@ def build_layout():
 #     like the others, centred on the door, and the cells on both sides must be free (check_paths()).
 # Either way every path looks the same width (PATH_WIDTH) and you can always walk two abreast.
 ROADS = (
-    (3, 7, 28, 8),      # the northern lane: Roost (5,6), Star Tower (10,6) and the Big Hill (25,7). Living town (decision
-                        # 0039): it ends flush with the Roost's left side and the Big Hill's right foot, the way the
+    (3, 7, 28, 8),      # the northern lane: Roost (5,6), Gingerbread Tower (10,6) and Cascade Mountain (25,7). Living town (decision
+                        # 0039): it ends flush with the Roost's left side and Cascade Mountain's right foot, the way the
                         # southern lane ends under the Chen house's left wall and the Snow Fort's right tower
     (15, 9, 15, 11),    # north road into the plaza (lined up with the tree)
     (3, 17, 12, 18),    # west road: past the Stable's door (9,16) ...
@@ -224,7 +224,7 @@ FAMILY_DOORS = ((12, 24, "Chen"), (18, 24, "Zhang"), (26, 14, "Peng"), (4, 12, "
 # middle (21, 15) between two windows. Round 9 (decision 0057, Adam: it looked like a church): 3 deep again (rows
 # 12-14), its gable 10 px lower; the door and doormat (21, 15) didn't move. Since the Peng house moved 8 px left, the
 # walkway beside it is column 23 (Cheng's lane), which is open snow on both sides from row 9 to row 11.
-# Decision 0083 (Adam): as tall as the Star Tower, the same cells: it grew upward over rows 9-11, which stay walkable snow
+# Decision 0083 (Adam): as tall as the Gingerbread Tower, the same cells: it grew upward over rows 9-11, which stay walkable snow
 # behind it (REC_HALL_H px from the roof's top to the ground).
 REC_HALL = (20, 12, 22, 14)
 REC_HALL_H = 94
@@ -264,14 +264,14 @@ TROPHY = (IGLOO[0] * CELL + IGLOO[2] * CELL // 2 + 9, (IGLOO[1] + IGLOO[3]) * CE
 # The north row, left to right (town map round 8, decision 0047): the Reindeer Roost (Jingle Flap) is no longer a
 # cabin, just its yard (x0, y0, x1, y1 of its blocked cells): a little hay shelter in the left cell (HAY_CELLS), then
 # Santa's sleigh over the doormat (5, 6), then the two reindeer (sprites; REINDEER are their centres in map pixels).
-# Then the Star Tower (Star Climb, x, y, w, h in cells; its door is the middle cell, its doormat right below), and the
-# Qiu family's house (it was the Toy Workshop, Star Climb's old entrance; it moved two cells right to make room).
+# Then the Gingerbread Tower (Gingerbread Jump, x, y, w, h in cells; its door is the middle cell, its doormat right below), and the
+# Qiu family's house (it was the Toy Workshop, Gingerbread Jump's old entrance; it moved two cells right to make room).
 REINDEER_YARD = (3, 4, 7, 5)
 HAY_CELLS = ((3, 4), (3, 5))
 REINDEER = ((95, 70), (107, 83))
 STAR_TOWER = (9, 3, 3, 3)
 QIU_HOUSE = (14, 3, 7, 3)
-# The woods come right up behind the Roost's yard, the Star Tower and the Qiu house, and fill the gaps either side of
+# The woods come right up behind the Roost's yard, the Gingerbread Tower and the Qiu house, and fill the gaps either side of
 # the tower, so there is no strip of snow back there that looks walkable but can't be reached.
 BACK_PINES = (tuple((x, 2) for x in range(4, 21)) + tuple((x, 3) for x in range(3, 8)) +
               ((8, 3), (8, 4), (8, 5)) + tuple((x, y) for x in (12, 13) for y in (3, 4, 5)))
@@ -289,16 +289,16 @@ FOREST_CLEARED = ((30, 15), (30, 16))
 LAMPS = ((13, 9), (17, 9), (20, 15), (22, 15), (8, 16), (10, 16))
 # Benches (v0.6.1, decision 0057, Adam: a bench should sit in front of something, not out in empty snow; the one below
 # the Wang house was the only good one). Each now faces a place: below the Wang house by the woods; in front of the Qiu
-# house, right of its front walk (cell 17) and left of the pile of presents (20, 6); just left of the Star Tower, in
+# house, right of its front walk (cell 17) and left of the pile of presents (20, 6); just left of the Gingerbread Tower, in
 # front of the pines beside it (8, 6). The three in open snow by the south road and the east field (11/19/27, 20) are
 # gone, and so is the one on the Frozen Pond's bank (9, 22) (v0.6.1 round 2, Adam: get rid of it).
 # (Tiles: the ground layer has room for 319 tiles (10 blocks; the converter adds one more); make_world.py stops past
-# that. A bench beside a path's rim, a doormat or a wall makes new tiles: one right of the Star Tower's left
+# that. A bench beside a path's rim, a doormat or a wall makes new tiles: one right of the Gingerbread Tower's left
 # cell (9, 6), beside the doormat, cost 4 more, and a fifth in the Chen house's front yard (13, 25) one more, which
 # made the map run out of BG VRAM on the way into a game.)
 BENCHES = ((2, 14), (19, 6), (8, 6))
 # Snowmen decorate a yard: the Roost's, the Wang house's, the Zhang house's (beside the front door, clear of the
-# garage door), and the snow at the foot of the Big Hill, just past the end of the northern lane (living town: it stood
+# garage door), and the snow at the foot of Cascade Mountain, just past the end of the northern lane (living town: it stood
 # at (27, 8), where the lane goes now; saves keep its outfit by index).
 SNOWMEN = ((11, 6), (6, 16), (17, 25), (29, 8))
 # Rocks on the snow. (2, 21), on the little shore below the igloo (v0.6.1 round 2): the igloo moved up a row, and with
@@ -348,7 +348,7 @@ JOG_CORNERS = ((19, 8), (23, 8), (23, 18), (19, 18))
 CAT_HOME_RADIUS = 2
 # Hidden presents (stage 4: 10, one for each of the family, index = character id in sb_characters.h, each its own
 # wrapping and size, world_fx 16-25): walkable, off the paths, not on people's spots, spread over the whole town and
-# tucked into corners (behind a house, beside the Big Hill, in a clearing in the woods). One is on the ice and can
+# tucked into corners (behind a house, beside Cascade Mountain, in a clearing in the woods). One is on the ice and can
 # only be reached by sliding (check_ice(): at least ICE_MIN_SLIDES slides). The first 5 kept their stage 3 spots, so
 # old saves still match, except the one on the ice, which moved for the puzzle (decision 0037: the west bay; decision
 # 0045: the middle of the pond, between two boulders; a save keeps it by index, found or not).
@@ -1154,7 +1154,7 @@ CHOCO, CHOCO_D = rgb("#804828"), rgb("#603420")
 
 
 def paint_star_tower(c):
-    """The Gingerbread Tower (Gingerbread Jump, once Star Climb's Star Tower; decisions 0047 and 0094, between the
+    """The Gingerbread Tower (Gingerbread Jump, once Gingerbread Jump's Gingerbread Tower; decisions 0047 and 0094, between the
     Reindeer Roost and the Qiu house). Tall and narrow like the climb itself: gingerbread walls with icing piped down
     the corners and round them in wavy bands, gumdrop buttons, two round windows one above the other, a chocolate door
     in a candy cane arch, and a pointed chocolate roof with rows of icing and gumdrops and a gold star cookie on top. A
@@ -1612,7 +1612,7 @@ def paint_qiu_house(c):
     """The Qiu family's house (photo: a one-storey ranch of beige siding with a grey shingle roof; on the left a front
     gable over the two-car garage, whose door has a row of little windows, then an arched entry of dark stacked stone,
     then the long low part of the house with a white trellis). Until round 8 it was also the Toy Workshop, Star
-    Climb's entrance; now Star Climb has the Star Tower next door (decision 0047) and this is just the Qiu home, with
+    Climb's entrance; now Gingerbread Jump has the Gingerbread Tower next door (decision 0047) and this is just the Qiu home, with
     a wreath in the garage's gable where the workshop's present was. Its door is the arch. QIU_HOUSE, 7 x 3 cells."""
     qx, qy, qw, qh = QIU_HOUSE
     px, pw, base = qx * CELL, qw * CELL, (qy + qh) * CELL
@@ -1649,8 +1649,8 @@ def paint_qiu_house(c):
 
 
 def paint_rec_hall(c):
-    """The Rec Hall (Ping Pong). Decision 0083 (Adam: taller, like Star Climb's tower, and a rec center, not a house): the
-    same 3 x 3 cells (REC_HALL) and the same door, but REC_HALL_H px tall, seen from the front like the Star Tower. From the
+    """The Rec Hall (Ping Pong). Decision 0083 (Adam: taller, like Gingerbread Jump's tower, and a rec center, not a house): the
+    same 3 x 3 cells (REC_HALL) and the same door, but REC_HALL_H px tall, seen from the front like the Gingerbread Tower. From the
     top: a gently curved gym roof (a low barrel vault) under thick snow with a blue edge, a ribbon of tall gym windows
     with warm light, the crossed paddles and ball on a white board in a blue sign band, "REC HALL" on the canopy, and
     wide glass double doors. Tan brick, so it doesn't look like the red brick Peng house beside it.
@@ -1776,7 +1776,7 @@ def paint_paddle_sign(c, mid, cy):
 
 
 def paint_stable(c):
-    """The Stable (Show Jumping): a red barn with big X doors and a hay loft, at the front right of the Wang house."""
+    """The Stable (Winter Derby): a red barn with big X doors and a hay loft, at the front right of the Wang house."""
     def extra(c, px, py, pw, ph):
         dx, dy = px + pw // 2 - 10, py + ph - 20         # big barn doors with a white X
         c.rect(dx, dy, 20, 20, OUTL)
@@ -1790,11 +1790,11 @@ def paint_stable(c):
     paint_house(c, 8, 13, RED_D, OUTL, wall=RED, wall_d=RED_D, w=3, h=3, door=False, extra=extra, windows=False, chimney=False)
 
 
-HILL = (22 * CELL, 2 * CELL - 4, 29 * CELL - 1, 7 * CELL - 1)    # the Big Hill's box in map pixels
+HILL = (22 * CELL, 2 * CELL - 4, 29 * CELL - 1, 7 * CELL - 1)    # Cascade Mountain's box in map pixels
 
 
 def hill_half(y):
-    """The Big Hill's centre x and half width on pixel row y (None above or below it)."""
+    """Cascade Mountain's centre x and half width on pixel row y (None above or below it)."""
     x0, y0, x1, y1 = HILL
     if not y0 <= y <= y1:
         return None
@@ -1815,7 +1815,7 @@ def hill_cover(x, y):
 
 
 def paint_hill(c):
-    """The Big Hill (Sled Dash): a round snowy hill with a groomed sled run straight down the middle, marker poles
+    """Cascade Mountain (Snow Dash): a round snowy hill with a groomed sled run straight down the middle, marker poles
     along it, a start gate near the top, little pines on its sides and a red sled waiting at the bottom. It is a
     mirror image about the tile edge in its middle (x = 408, the doormat's middle), so its left and right halves
     are the same 8x8 tiles flipped (VRAM)."""
@@ -2049,7 +2049,7 @@ def paint_christmas_tree(c):
 
 
 # Where the ornaments hang (centres, in map pixels), in game order (sb_games.h): Jingle Flap, Ping Pong,
-# Sled Dash, Star Climb (was Gift Tower), Ice Fishing, Show Jumping, Snowball Fight. Ornament sprites are about 12x12.
+# Snow Dash, Gingerbread Jump (was Gift Tower), Ice Fishing, Winter Derby, Snowball Fight. Ornament sprites are about 12x12.
 TREE_HOOKS = ((238, 196), (258, 196), (230, 220), (248, 220), (266, 220), (236, 244), (260, 244))
 TREE_STAR = (248, 152)            # centre of the 16x16 star sprite on top
 
@@ -2115,7 +2115,7 @@ def paint(g):
                 paint_tree(top, x, y)
     paint_roost(c)
     top.ground, to_ground = c, top.to_ground
-    # The Star Tower's foot (round 8, decision 0047: its bottom 16 px; nobody stands beside it, and people in front
+    # The Gingerbread Tower's foot (round 8, decision 0047: its bottom 16 px; nobody stands beside it, and people in front
     # of it are drawn over the ground anyway). It splits the tower's tiles between the layers so both fit their blocks.
     to_ground[len(OBJECTS)] = (STAR_TOWER[1] + STAR_TOWER[3]) * CELL - 16
     paint_star_tower(top)

@@ -697,7 +697,7 @@ namespace sb::progress
         }
     }
 
-    // ------------------------------------------------------------------------------- the baby reindeer (decision 0082)
+    // ------------------------------------------------------------------------------- the gingerbread man (decision 0082)
     namespace
     {
         constexpr int CLIMB_BABY_SLOT = record_slot::CLIMB_BABY;     // bit 0 = it has joined
@@ -1113,7 +1113,7 @@ namespace sb::progress
             save_init();
             check(easton_met(4) && easton_met(9) && ! easton_met(0) && easton_fish_given(), "easton: survives reload");
 
-            // Gingerbread Jump's baby reindeer (decision 0082, slot 42)
+            // Gingerbread Jump's gingerbread man (decision 0082, slot 42)
             int easton_before = extra_score(EASTON_SLOT);
             check(extra_score(CLIMB_BABY_SLOT) == 0 && ! climb_baby_joined(), "climb baby: not there on a fresh save");
             set_climb_baby_joined();
@@ -1198,7 +1198,7 @@ namespace sb::progress
                    most_played_game() == most_before;
         };
 
-        check(story_gone(), "reset: ornaments, flags, presents, outfits, King, Ma Long, snowman, hats, skis, Easton, baby reindeer, how-tos gone");
+        check(story_gone(), "reset: ornaments, flags, presents, outfits, King, Ma Long, snowman, hats, skis, Easton, gingerbread man, how-tos gone");
         check(records_kept(), "reset: best scores, records, win tallies and play counters kept");
         bn::sram::read_offset(ghost_byte, sram_sled_ghosts_offset + 1000);
         check(ghost_byte == ghost_before, "reset: Sled ghost area kept");

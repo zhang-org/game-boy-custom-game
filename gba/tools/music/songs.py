@@ -343,7 +343,7 @@ HORSE = {
     ],
 }
 
-# Gingerbread Jump's 1000 m moment (decision 0082): a small, wide-eyed music-box lullaby in D for the baby reindeer, all
+# Gingerbread Jump's 1000 m moment (decision 0082): a small, wide-eyed music-box lullaby in D for the gingerbread man, all
 # celesta and bells over a soft organ. No drums but a sleigh bell now and then. Only heard once (and in the dev ROM).
 _GIFT_A = "D Gmaj7 Bm7 A G F#m Em7 A7"
 _GIFT_B = "Gmaj7 A F#m Bm G Gm D/A7 D"

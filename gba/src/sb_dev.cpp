@@ -632,7 +632,7 @@ namespace sb::dev
         void progress_page()
         {
             // Rows: 7 games x (earned, handed over), 10 presents, 4 snowmen, intro, ending, King bait, King caught,
-            // Ma Long's wins, the skis, Easton, the baby reindeer, character.
+            // Ma Long's wins, the skis, Easton, the gingerbread man, character.
             constexpr int TIER_ROWS = GAME_COUNT * 2;
             constexpr int PRESENT_ROW = TIER_ROWS;
             constexpr int SNOWMAN_ROW = PRESENT_ROW + progress::PRESENT_COUNT;
@@ -643,7 +643,7 @@ namespace sb::dev
             constexpr int MALONG_ROW = KING_CAUGHT_ROW + 1;     // Ma Long (decision 0040, slot 35)
             constexpr int SKIS_ROW = MALONG_ROW + 1;            // the skis (decision 0065, slot 39)
             constexpr int EASTON_ROW = SKIS_ROW + 1;            // Easton the cat (decision 0073, slot 41)
-            constexpr int CLIMB_BABY_ROW = EASTON_ROW + 1;      // Gingerbread Jump's baby reindeer (decision 0082, slot 42)
+            constexpr int CLIMB_BABY_ROW = EASTON_ROW + 1;      // Gingerbread Jump's gingerbread man (decision 0082, slot 42)
             constexpr int CHARACTER_ROW = CLIMB_BABY_ROW + 1;
             constexpr int COUNT = CHARACTER_ROW + 1;
 
@@ -715,7 +715,7 @@ namespace sb::dev
                 }
                 else if(i == CLIMB_BABY_ROW)
                 {
-                    name = "Rudolph";
+                    name = "Crumb";
                     value = progress::climb_baby_joined() ? "Yes" : "No";
                 }
                 else

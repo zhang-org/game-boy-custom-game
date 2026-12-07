@@ -77,7 +77,7 @@
 //   SBT_CLIMB_BOT=1|2|3           a bot climbs (weak / average / strong), climb after climb, and logs each
 //                                 (4: the sweep, every bot and a clumsy one from every place, 200 m each)
 //   SBT_CLIMB_START=<metres>      start the climb that high
-//   SBT_CLIMB_BABY=0|1            every climb without / with the baby reindeer, whatever the save says (decision 0082)
+//   SBT_CLIMB_BABY=0|1            every climb without / with the gingerbread man, whatever the save says (decision 0082)
 //   SBT_CLIMB_FALLS=<n>           with the bot: n forced falls over every place, checks each catch (decision 0082)
 // FISH (Ice Fishing; most with SBT_CORE_GAME=4)
 //   SBT_FISH_BOT[=1|2|3]          a bot fishes (weak / average / strong), run after run, and logs each

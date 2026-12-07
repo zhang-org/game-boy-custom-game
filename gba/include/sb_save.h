@@ -116,7 +116,7 @@ namespace sb
         constexpr int EASTON = 41;              // 41    Easton the cat: character c has met him (bit c), he's had Billy's
         //                                               fish (bit 10). A bit field: use sb::progress (easton_met()
         //                                               ...), decision 0073
-        constexpr int CLIMB_BABY = 42;          // 42    Gingerbread Jump's baby reindeer, who joins you the first time anyone reaches
+        constexpr int CLIMB_BABY = 42;          // 42    Gingerbread Jump's gingerbread man, who joins you the first time anyone reaches
         //                                               1000 m (bit 0). A bit field: use sb::progress
         //                                               (climb_baby_joined() ...), decision 0082
         constexpr int FIRST_FREE = 43;          // 43-49 free (save version 8, decision 0066): claim the lowest in a
@@ -184,7 +184,7 @@ namespace sb
     // first-time controls pages show again), FISHING_KING (King of the Pond bait, catches, trophy), PRESENTS_MORE
     // (presents 6-10), PINGPONG_MALONG (Ma Long announced / beaten / wins, the golden paddle), AIDEN_SNOWMAN,
     // SANTA_HAT (every character's Santa hat: decision 0058), SKIS (the skis and Cherry's walk-up: decision 0065),
-    // EASTON (decision 0073) and CLIMB_BABY (Gingerbread Jump's baby reindeer: decision 0082).
+    // EASTON (decision 0073) and CLIMB_BABY (Gingerbread Jump's gingerbread man: decision 0082).
     // It keeps the best scores, every record slot, the win tallies, the play counters, music on/off, the last
     // character and the Snow Dash ghost area. Earned tiers are only ever set by report_result() (never worked out
     // from the kept records), so after a reset every ornament has to be won again by playing.
