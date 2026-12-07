@@ -6477,19 +6477,28 @@ namespace sb
                     say(g, line1, line2);
                 }
 
-                // The King of the Pond, once anyone has caught him (progress::king_caught_count(), everyone together).
+                // The King of the Pond, once anyone has caught him: who did (the plaque's catcher, the first). The count is
+                // everyone's together (progress::king_caught_count()), so it gets a sentence of its own (decision 0110).
                 if(int caught = progress::king_caught_count(); caught > 0)
                 {
-                    bn::string<48> pond("the Pond!");
+                    int catcher = progress::king_trophy_catcher();
+                    const npc* teller = guides[other] ? guides[other] : guides[g];      // (as say() picks)
+                    bn::string<48> line1(catcher < 0 || catcher == player_character() ? "You" :
+                                         teller && catcher == teller->character ? "I" : character_name(catcher));
 
-                    if(caught > 1)
+                    if(caught == 1)
                     {
-                        pond.append(" ");
-                        pond.append(to_text(caught));
-                        pond.append(" times!");
+                        line1.append(" caught the King of");
+                        say(other, line1, "the Pond!");
                     }
-
-                    say(other, "You caught the King of", pond);
+                    else
+                    {
+                        bn::string<48> line2("Caught ");
+                        line2.append(to_text(caught));
+                        line2.append(" times so far!");
+                        line1.append(" caught the King first!");
+                        say(other, line1, line2);
+                    }
                 }
 
                 // The most played game (sb::count_play: one per visit through its door).
@@ -7816,11 +7825,11 @@ namespace sb
                     int catcher = progress::king_trophy_catcher();
                     bool you_did = catcher < 0 || catcher == player_character();
 
-                    if(turn == 0 && ! you_did && ! stood_in)
+                    if(turn == 0 && ! you_did && ! (stood_in && catcher == n.character))
                     {
                         bn::string<48> who(catcher == n.character ? "I" : character_name(catcher));
                         who.append(" caught the KING!");
-                        line(who, "I still can't believe it!");
+                        line(who, stood_in ? "After all these years!" : "I still can't believe it!");
                     }
                     else if(turn == 1 && ! you_did && catcher == n.character && stood_in)
                     {
@@ -7828,8 +7837,9 @@ namespace sb
                     }
                     else if(turn == 1 && ! you_did)
                     {
-                        bn::string<48> who(stood_in ? "You" : character_name(catcher == n.character ?
-                                           npc_role_filler(npc_role::IGLOO_FISHER, catcher) : catcher));
+                        // (Billy's own catch: Lillian helped him, and she may be you.)
+                        int partner = catcher == n.character ? npc_role_filler(npc_role::IGLOO_FISHER, catcher) : catcher;
+                        bn::string<48> who(stood_in || partner == player_character() ? "You" : character_name(partner));
                         who.append(" and ");
                         who.append(stood_in ? character_name(catcher) : "I");
                         who.append(" reeled him in!");
@@ -7852,13 +7862,13 @@ namespace sb
                         bn::string<48> times("Caught the King: ");
                         times.append(to_text(caught));
                         times.append(caught == 1 ? " time!" : " times!");
-                        line(times, caught == 1 ? "Can you catch him again?" : "He keeps coming back!");
+                        line(times, caught == 1 ? (you_did ? "Can you catch him again?" : "Can you catch him too?") : "He keeps coming back!");
                     }
 
                     // The trophy over the igloo's door (decisions 0026 and 0037): the fisher shows it off.
                     if(turn == 0 && igloo_trophy)
                     {
-                        stood_in ? line(with_you("Look up, ", "! Your King"), "hangs right over your door!")
+                        stood_in ? line(with_you("Look up, ", you_did ? "! Your King" : "! The King"), "hangs right over your door!")
                                  : line("See him over my door? Best", "trophy in the whole park!");
                     }
                 }
@@ -9566,8 +9576,8 @@ namespace sb
                 switch(s.what)
                 {
                 case HIGH_SCORES:
-                    // The list, then (Down, A) Ping Pong's wins, Down past Snow Dash (hidden until the skis) and Up again, Right to
-                    // its next level, B back to the list, B closes. The map closes for it (as for the ornament screen), so
+                    // The list, then (Down, A) Ping Pong's wins, Down past Snow Dash (hidden until the skis) and Up again, Right
+                    // along its row of levels (Easy, Medium, Hard; round from the last to Easy), B back to the list, B closes. The map closes for it (as for the ornament screen), so
                     // the step checks its scene and the details counter once back.
                     start_menu(START_MENU_HIGH_SCORES);
                     push(0, 50);

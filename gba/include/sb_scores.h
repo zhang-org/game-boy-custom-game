@@ -7,8 +7,8 @@
 
 namespace sb
 {
-    // The list of games with each one's best and who got it; A opens a game's top 5 (Left / Right: its other levels and
-    // modes, Up / Down: the other games). Needs the whole screen.
+    // The list of games with each one's best and who got it; A opens a game's top 5 (its levels and modes stand in a
+    // row, Left / Right move along it; Up / Down: the other games). Needs the whole screen.
     void high_scores_screen();
 
     // After a run was submitted (submit_score(), submit_extra()): if it made its board's top 5, shows the board with the
