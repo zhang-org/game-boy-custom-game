@@ -120,11 +120,10 @@ int main()
 
 #ifdef SBT_CORE_MODE_MENU
     // Test builds only (USERFLAGS=-DSBT_CORE_MODE_MENU): the mode picker (sb::mode_menu, sb_ui.h) with Snowball
-    // Fight's planned modes, over an empty screen, again and again. Logs each choice ("EV mode ..." in the dev ROM).
+    // Fight's modes, over an empty screen, again and again. Logs each choice ("EV mode ..." in the dev ROM).
     {
         constexpr sb::game_mode modes[] = {
             { "Battle Royale", sb::mode_levels::LOCKED },
-            { "Team 3v3", sb::mode_levels::OPEN },
             { "Endless", sb::mode_levels::NONE, "High score only" },
         };
         int mode = 0, level = 0;

@@ -103,13 +103,13 @@ namespace sb
     enum class mode_levels
     {
         LOCKED,     // Easy / Medium / Hard with the ornament locks, exactly as level_menu(): the mode with ornaments
-        OPEN,       // Easy / Medium / Hard, all open (a mode without ornaments, e.g. Snowball Fight's Team 3v3)
+        OPEN,       // Easy / Medium / Hard, all open (a mode without ornaments; no game uses it now)
         NONE,       // no levels: the menu shows "Play" under the mode's header (e.g. an Endless mode)
     };
 
     struct game_mode
     {
-        const char* name;               // "Battle Royale", "Team 3v3", "Endless": the mode's header in the list
+        const char* name;               // "Battle Royale", "Endless": the mode's header in the list
         mode_levels levels;
         const char* note = nullptr;     // the box below, for a mode that isn't LOCKED (~26 characters):
                                         // "High score only". nullptr = "Just for fun: no ornaments".
@@ -117,7 +117,7 @@ namespace sb
 
     // The start menu of a game with several modes (docs/decisions/0016-mode-menu-one-list.md): ONE list of every
     // playable option, grouped under a blue header per mode, e.g. Snowball Fight:
-    //     Battle Royale / > Easy / Medium  locked / Hard  locked / Team 3v3 / Easy / Medium / Hard / Endless / Play
+    //     Battle Royale / > Easy / Medium  locked / Hard  locked / Endless / Play
     // Up/Down move the cursor through the entries (it skips the headers and wraps around), A starts, B goes back.
     // A LOCKED mode's levels behave exactly like level_menu()'s (greyed out with "locked", A explains the lock, the
     // cursor starts on the highest open level the first time and whenever a new one has opened). The goal box below

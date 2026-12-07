@@ -24,20 +24,19 @@
 // Modes (sb::mode_menu):
 //   * Battle Royale (ornaments): you + 5 of the family, 3 lives each, last one standing wins. A win on Easy /
 //     Medium / Hard = Bronze / Silver / Gold.
-//   * Team 3v3: random teams of 3 (you + 2 against 3), team colours on the rings and scarves, 3 lives each.
-//     Knock out the whole other team. Easy / Medium / Hard all open. Wins are counted.
 //   * Endless: you have 3 lives; everyone else is after you, 1 hit knocks them out and someone new walks in.
 //     Score = your hits. It starts with 2 of them and more join (up to 5) as your score goes up, and they get
 //     better. Broken walls are rebuilt after a while.
+// (Team 3v3 is gone since decision 0104.)
 //
 // Records (decisions 0013 and 0017-record-slots.md): Battle Royale counts each person's wins per level (sb::record_win,
-// win tally SNOWBALL_ROYALE), and slot SNOWBALL_FIRST + level holds the most wins there and who has them; Team 3v3
-// wins in SNOWBALL_TEAM_WINS (a counter); Endless best score in SNOWBALL_ENDLESS. Art: tools/art/make_snowball.py -> graphics/snowball/ (arena, walls, snowballs, HUD).
+// win tally SNOWBALL_ROYALE), and slot SNOWBALL_FIRST + level holds the most wins there and who has them;
+// Endless best score in SNOWBALL_ENDLESS. Art: tools/art/make_snowball.py -> graphics/snowball/ (arena, walls, snowballs, HUD).
 //
 // Dev ROM: the variant "Snowball arena" (sb_variants.h) pins one arena instead of a random one.
 // Test builds (dev ROM): ./build.sh dev -u "-DSBT_CORE_GAME=6 -DSBT_SNOW_BOT=<1..3 a level, 4 all three>"
 // plays rounds with a bot as you, forever, and logs every round ("Snowball autopilot ...") with running totals and
-// how often the CPUs turned. -DSBT_SNOW_BOT_MODE=<0 Battle Royale, 1 Team 3v3, 2 Endless> and
+// how often the CPUs turned. -DSBT_SNOW_BOT_MODE=<0 Battle Royale, 1 Endless> and
 // -DSBT_SNOW_BOT_STYLE=<0 decent player, 1 camper (stands still, never throws), 2 button masher, 3 strong player> pick
 // the mode and the bot (on a new save, press A through the how-to pages first). -DSBT_SNOW_HITLOG logs every
 // hit on you (who, how far, what you were doing). -DSBT_SNOW_TRACK logs every CPU every frame ("TRK frame index
@@ -207,8 +206,7 @@ namespace
 
     // Each arena: wall blocks (16x10 footprints, centres; blocks that touch make longer walls and corners) and
     // starting spots. spawns[0] is yours (Battle Royale and Endless), 1..7 the others' (Battle Royale picks 5 at
-    // random; Endless walks people in at the one farthest from you). team[0..2] are your team's (the bottom),
-    // team[3..5] the other team's (the top). Nobody starts in line with you with nothing in between.
+    // random; Endless walks people in at the one farthest from you). Nobody starts in line with you with nothing in between.
     // Every gap is at least 16 px, so everyone fits through, and every open spot can be reached (checked in
     // the dev ROM at the start of a round: "CHECK FAIL snowball arena ...").
     constexpr point FORT_WALLS[] = {
@@ -244,19 +242,15 @@ namespace
         const point* walls;
         int wall_count;
         point spawns[8];
-        point team[6];
     };
 
     constexpr arena_def ARENAS[] = {
         { "Fort", FORT_WALLS, int(sizeof(FORT_WALLS) / sizeof(point)),
-          { { 0, 68 }, { -104, -46 }, { 0, -46 }, { 104, -46 }, { -104, -8 }, { 104, -8 }, { -104, 50 }, { 104, 50 } },
-          { { 0, 68 }, { -48, 68 }, { 48, 68 }, { 0, -46 }, { -48, -46 }, { 48, -46 } } },
+          { { 0, 68 }, { -104, -46 }, { 0, -46 }, { 104, -46 }, { -104, -8 }, { 104, -8 }, { -104, 50 }, { 104, 50 } } },
         { "Lanes", LANES_WALLS, int(sizeof(LANES_WALLS) / sizeof(point)),
-          { { 0, 68 }, { -104, -46 }, { 0, -46 }, { 104, -46 }, { -104, 12 }, { 104, 12 }, { -104, 68 }, { 104, 68 } },
-          { { 0, 68 }, { -56, 68 }, { 56, 68 }, { 0, -46 }, { -56, -46 }, { 56, -46 } } },
+          { { 0, 68 }, { -104, -46 }, { 0, -46 }, { 104, -46 }, { -104, 12 }, { 104, 12 }, { -104, 68 }, { 104, 68 } } },
         { "Yard", YARD_WALLS, int(sizeof(YARD_WALLS) / sizeof(point)),
-          { { 0, 68 }, { -104, -46 }, { 0, -46 }, { 104, -46 }, { -72, 11 }, { 72, 11 }, { -104, 68 }, { 104, 68 } },
-          { { 0, 68 }, { -48, 68 }, { 48, 68 }, { 0, -46 }, { -48, -46 }, { 48, -46 } } },
+          { { 0, 68 }, { -104, -46 }, { 0, -46 }, { 104, -46 }, { -72, 11 }, { 72, 11 }, { -104, 68 }, { 104, 68 } } },
     };
     constexpr int ARENA_COUNT = int(sizeof(ARENAS) / sizeof(ARENAS[0]));
     constexpr int MAX_WALLS = 21;
@@ -350,7 +344,7 @@ namespace
     constexpr int DIR_X[4] = { 0, 0, -1, 1 };
     constexpr int DIR_Y[4] = { 1, -1, 0, 0 };
 
-    enum game_mode_id { MODE_ROYALE, MODE_TEAM, MODE_ENDLESS };
+    enum game_mode_id { MODE_ROYALE, MODE_ENDLESS };
 
     constexpr int SNOWBALL_RECORD_SLOT = sb::record_slot::SNOWBALL_FIRST;
 
@@ -419,11 +413,10 @@ namespace
     {
         bn::optional<bn::sprite_ptr> body;
         bn::optional<bn::sprite_ptr> held;      // the snowball over the head while charging a long throw
-        bn::optional<bn::sprite_ptr> ring;      // a CPU's team ring (Team 3v3)
         bool active = false;    // in the arena (Endless: an empty place waits for someone to walk in)
         int who = 0;
         bool cpu = true;
-        int team = 0;           // Battle Royale: everyone on their own; Team: 0 (yours) / 1; Endless: you 0, them 1
+        int team = 0;           // Battle Royale: everyone on their own; Endless: you 0, them 1
         bn::fixed x = 0, y = 0; // feet
         bn::fixed vx = 0, vy = 0;       // smoothed speed, for CPUs that lead their shots
         bn::fixed mx = 0, my = 0;       // where they've been hanging about (a slow average of the feet)
@@ -618,7 +611,6 @@ namespace
 
         ~snowball_game()
         {
-            dress_teams(false);
         }
 
         // A new round of `mode` at `level` (0..2; Endless starts at Easy): a new cast and arena.
@@ -807,7 +799,7 @@ namespace
 
             for(fighter& f : _fighters)
             {
-                for(bn::optional<bn::sprite_ptr>* s : { &f.body, &f.held, &f.ring })
+                for(bn::optional<bn::sprite_ptr>* s : { &f.body, &f.held })
                 {
                     if(*s)
                     {
@@ -866,14 +858,12 @@ namespace
         int level() const { return _level; }
         int start_level() const { return _start_level; }
         bool won() const { return _won; }
-        bool draw() const { return _draw; }
         int place() const { return _player_place; }
         int hits() const { return _fighters[0].hits; }
         int throws() const { return _fighters[0].throws; }
         int seconds() const { return _play_frames / 60; }
         int people() const { return _mode == MODE_ENDLESS ? 0 : _fighters.size(); }
         const char* arena_name() const { return ARENAS[_arena_index].name; }
-        int team_color(int team) const { return _team_color[team]; }
 
 #ifdef SBT_SNOW_WALL_AUDIT
         // Dev test (-DSBT_SNOW_WALL_AUDIT, see the top of the file): throws a tap and a charged snowball at one wall
@@ -1043,13 +1033,12 @@ namespace
         }
 #endif
 
-        // Characters on show (for the how-to's close-up): the n-th CPU in the arena (in Team 3v3 the n-th on the
-        // other team, whose scarf matches the ring the close-up gives them), or -1.
+        // Characters on show (for the how-to's close-up): the n-th CPU in the arena, or -1.
         int cpu_character(int n) const
         {
             for(const fighter& f : _fighters)
             {
-                if(f.active && f.cpu && f.body && (_mode != MODE_TEAM || f.team != _fighters[0].team) && n-- == 0)
+                if(f.active && f.cpu && f.body && n-- == 0)
                 {
                     return f.who;
                 }
@@ -1058,7 +1047,7 @@ namespace
             return -1;
         }
 
-        // Is `who` in the arena (their palette may carry a team scarf)?
+        // Is `who` in the arena?
         bool in_arena(int who) const
         {
             for(const fighter& f : _fighters)
@@ -1072,9 +1061,8 @@ namespace
             return false;
         }
 
-        // The palette `who`'s sprite in the arena uses, if they're there. The close-up must share it: a new sprite
-        // from the character's sprite item would load a second copy once a team scarf has changed it, and Team
-        // 3v3 has no sprite palettes to spare (16 of 16 with the pages and card otherwise: a crash).
+        // The palette `who`'s sprite in the arena uses, if they're there. The close-up shares it, so it never needs
+        // a second copy (sprite palettes are nearly all in use here).
         bn::optional<bn::sprite_palette_ptr> person_palette(int who) const
         {
             for(const fighter& f : _fighters)
@@ -1086,19 +1074,6 @@ namespace
             }
 
             return bn::nullopt;
-        }
-
-        int cpu_team(int n) const
-        {
-            for(const fighter& f : _fighters)
-            {
-                if(f.active && f.cpu && f.body && n-- == 0)
-                {
-                    return f.team;
-                }
-            }
-
-            return 1;
         }
 
     private:
@@ -1133,16 +1108,12 @@ namespace
         int _level = 0;
         int _start_level = 0;
         int _arena_index = 0;
-        int _team_color[2] = { sb::MINI_TEAM_BLUE, sb::MINI_TEAM_RED };
-        bool _teams_dressed = false;
         int _timer = 0;
         int _frame = 1;
         int _play_frames = 0;
         int _paths_this_frame = 0;
         int _respawn_timer = 0;
         bool _won = false;
-        bool _draw = false;         // Team 3v3: both teams out on the same frame
-        bool _told_out = false;     // Team 3v3: "You're out! Go team!" was shown
         int _player_place = 0;
         int _you_threw = 0;         // (play frame) your last throw: hiding without throwing gets you found
 #ifdef SB_DEV
@@ -1170,13 +1141,10 @@ namespace
         // ---------------------------------------------------------------- setting up
         void setup_round(int mode, int level)
         {
-            dress_teams(false);
             _mode = mode;
             _level = mode == MODE_ENDLESS ? 0 : level;
             _start_level = _level;
             _won = false;
-            _draw = false;
-            _told_out = false;
             _player_place = 0;
             _play_frames = 0;
             _you_threw = 0;
@@ -1246,12 +1214,6 @@ namespace
 
             int people = mode == MODE_ENDLESS ? 3 : MAX_FIGHTERS;
 
-            if(mode == MODE_TEAM)
-            {
-                _team_color[0] = sb::rand_range(0, sb::MINI_TEAM_COUNT - 1);
-                _team_color[1] = (_team_color[0] + sb::rand_range(1, sb::MINI_TEAM_COUNT - 1)) % sb::MINI_TEAM_COUNT;
-            }
-
             for(int i = 0; i < MAX_FIGHTERS; ++i)
             {
                 _fighters.push_back(fighter());
@@ -1262,29 +1224,10 @@ namespace
                 }
 
                 int who = i == 0 ? sb::player_character() : cast[i - 1];
-                point spawn;
-                int team;
-
-                if(mode == MODE_TEAM)
-                {
-                    spawn = arena.team[i];
-                    team = i < 3 ? 0 : 1;
-                }
-                else if(mode == MODE_ENDLESS)
-                {
-                    spawn = arena.spawns[i == 0 ? 0 : spots[i - 1]];
-                    team = i == 0 ? 0 : 1;
-                }
-                else
-                {
-                    spawn = arena.spawns[i == 0 ? 0 : spots[i - 1]];
-                    team = i;
-                }
-
-                enter(i, who, spawn, team);
+                int team = mode == MODE_ENDLESS ? bn::min(i, 1) : i;
+                enter(i, who, arena.spawns[i == 0 ? 0 : spots[i - 1]], team);
             }
 
-            dress_teams(mode == MODE_TEAM);
             _frame = bn::max(_frame, 1000);
 
             for(int i = 1; i < _fighters.size(); ++i)
@@ -1294,7 +1237,7 @@ namespace
 
 #ifdef SB_DEV
             check_arena(arena);
-            BN_LOG("Snowball round: ", mode == MODE_ROYALE ? "Battle Royale" : mode == MODE_TEAM ? "Team 3v3" : "Endless",
+            BN_LOG("Snowball round: ", mode == MODE_ROYALE ? "Battle Royale" : "Endless",
                    " ", LEVELS[_level].name, " arena ", arena.name);
 #endif
         }
@@ -1351,43 +1294,12 @@ namespace
             f.body = sb::character_mini_sprite(who).create_sprite(spawn.x, spawn.y - 7, MINI_STAND[mini_axis(f.facing)]);
             setup_sprite(*f.body, Z_DEPTH);
 
-            if(_mode == MODE_TEAM && f.cpu)
-            {
-                f.ring = sb::mini_ring_sprite().create_sprite(0, 0, sb::MINI_RING_RED + _team_color[team]);
-                setup_sprite(*f.ring, Z_GROUND);
-            }
-
             if(_scene_hidden)
             {
                 f.body->set_visible(false);
-
-                if(f.ring)
-                {
-                    f.ring->set_visible(false);
-                }
             }
 
             _order_dirty = true;
-        }
-
-        // Team scarves on (Team 3v3) or everyone's own back. The scarf colour is in the person's palette, which
-        // outlives a round only while their sprite does: put it back before the sprites go.
-        void dress_teams(bool on)
-        {
-            if(! on && ! _teams_dressed)
-            {
-                return;
-            }
-
-            for(fighter& f : _fighters)
-            {
-                if(f.active && f.body)
-                {
-                    sb::set_mini_team(*f.body, f.who, on ? _team_color[f.team] : sb::MINI_NO_TEAM);
-                }
-            }
-
-            _teams_dressed = on;
         }
 
 #ifdef SB_DEV
@@ -1397,11 +1309,6 @@ namespace
             for(const point& p : arena.spawns)
             {
                 SB_CHECK(! blocked(p.x, p.y), "snowball arena ", arena.name, " spawn blocked ", p.x, " ", p.y);
-            }
-
-            for(const point& p : arena.team)
-            {
-                SB_CHECK(! blocked(p.x, p.y), "snowball arena ", arena.name, " team spawn blocked ", p.x, " ", p.y);
             }
 
             int open = 0, first = -1;
@@ -3568,18 +3475,6 @@ namespace
             return count;
         }
 
-        int team_alive(int team) const
-        {
-            int count = 0;
-
-            for(const fighter& f : _fighters)
-            {
-                count += f.active && ! f.out && f.team == team;
-            }
-
-            return count;
-        }
-
         // Everyone knocked out in the same frame shares a place: the best one left for them. If that would be 1st
         // (the last two knocked each other out), it's 2nd: nobody won.
         void resolve_outs()
@@ -3693,7 +3588,6 @@ namespace
                 {
                     f.body.reset();
                     f.held.reset();
-                    f.ring.reset();
                     f.active = false;
                     _order_dirty = true;
                 }
@@ -3847,32 +3741,6 @@ namespace
                     return;
                 }
             }
-            else if(_mode == MODE_TEAM)
-            {
-                int ours = team_alive(0), theirs = team_alive(1);
-
-                if(theirs > 0 && ours > 0)
-                {
-                    if(you.out && ! _told_out)
-                    {
-                        _told_out = true;
-                        show_banner("You're out! Go team!", sb::text_color::WHITE, 90);
-                    }
-
-                    return;
-                }
-
-                _won = theirs == 0 && ours > 0;
-                _draw = theirs == 0 && ours == 0;
-
-                for(fighter& f : _fighters)
-                {
-                    f.cheer = f.active && ! f.out && f.team == (_won ? 0 : 1);
-                }
-
-                show_banner(_won ? "Your team wins!" : _draw ? "Everyone's out!" : "Your team lost!",
-                            _won ? sb::text_color::YELLOW : sb::text_color::RED, OVER_FRAMES);
-            }
             else
             {
                 if(! you.out)
@@ -3931,12 +3799,6 @@ namespace
             {
                 body.set_visible(false);
                 f.held.reset();
-
-                if(f.ring)
-                {
-                    f.ring->set_visible(false);
-                }
-
                 return;
             }
 
@@ -4005,12 +3867,6 @@ namespace
             else
             {
                 f.held.reset();
-            }
-
-            if(f.ring)
-            {
-                f.ring->set_position(x, y - 5);
-                f.ring->set_visible(! f.out);
             }
 
             // The white flash of a hit (the person's own palette: nobody else uses it here). Also put back when
@@ -4104,7 +3960,7 @@ namespace
             }
 
             int x = you.x.round_integer(), y = you.y.round_integer();
-            int ring = _mode == MODE_TEAM ? sb::MINI_RING_RED + _team_color[0] : sb::MINI_RING;
+            int ring = sb::MINI_RING;
 
             if(you.invuln > 0 && (you.invuln / 4) % 2)
             {
@@ -4153,9 +4009,8 @@ namespace
                 }
             }
 
-            // Right: how many are left (Battle Royale), the teams (Team 3v3: yours v theirs), or your hits.
-            int left = _mode == MODE_ROYALE ? alive_count() : _mode == MODE_TEAM ? team_alive(0) * 10 + team_alive(1) :
-                                                                                 _fighters[0].hits;
+            // Right: how many are left (Battle Royale), or your hits.
+            int left = _mode == MODE_ROYALE ? alive_count() : _fighters[0].hits;
 
             if(left != _hud_left)
             {
@@ -4167,20 +4022,8 @@ namespace
                 }
                 else
                 {
-                    bn::string<16> text;
-
-                    if(_mode == MODE_TEAM)
-                    {
-                        text.append(sb::to_text(left / 10));
-                        text.append(" v ");
-                        text.append(sb::to_text(left % 10));
-                    }
-                    else
-                    {
-                        text.append("Hits ");
-                        text.append(sb::to_text(left));
-                    }
-
+                    bn::string<16> text("Hits ");
+                    text.append(sb::to_text(left));
                     _left_label.set(114, -73, text, sb::text_color::WHITE, sb::align::RIGHT);
                 }
             }
@@ -4209,7 +4052,7 @@ namespace
 
     // ============================================================================ how to play
     // The controls pages (sb_controls.h): the Miyoo's screen shows a close-up of the arena with the minis acting
-    // each page out. The last page is about the mode being played (Battle Royale, Team 3v3, Endless). Keep these
+    // each page out. The last page is about the mode being played (Battle Royale, Endless). Keep these
     // in step with the game when it changes.
     // Wording: decision 0018 (Jingle Flap and Ping Pong are the model: few words, every control clear).
     constexpr sb::controls_label WALK_LABELS[] = {
@@ -4234,12 +4077,6 @@ namespace
         { "Dodge", DODGE_LABELS, DODGE_TIP, sb::KEY_DPAD },
         { "Royale", PAUSE_LABELS, "3 lives each. Last one standing wins!", sb::KEY_START },
     };
-    constexpr sb::controls_page TEAM_PAGES[] = {
-        { "Walk", WALK_LABELS, WALK_TIP, sb::KEY_DPAD },
-        { "Throw", THROW_LABELS, THROW_TIP, sb::KEY_A | sb::KEY_B },
-        { "Dodge", DODGE_LABELS, DODGE_TIP, sb::KEY_DPAD },
-        { "Team 3v3", PAUSE_LABELS, "Your ring colour is your team. 3 lives each.", sb::KEY_START },
-    };
     constexpr sb::controls_page ENDLESS_PAGES[] = {
         { "Walk", WALK_LABELS, WALK_TIP, sb::KEY_DPAD },
         { "Throw", THROW_LABELS, THROW_TIP, sb::KEY_A | sb::KEY_B },
@@ -4250,8 +4087,7 @@ namespace
 
     bn::span<const sb::controls_page> pages_for(int mode)
     {
-        return mode == MODE_TEAM ? bn::span<const sb::controls_page>(TEAM_PAGES) :
-               mode == MODE_ENDLESS ? bn::span<const sb::controls_page>(ENDLESS_PAGES) :
+        return mode == MODE_ENDLESS ? bn::span<const sb::controls_page>(ENDLESS_PAGES) :
                                       bn::span<const sb::controls_page>(ROYALE_PAGES);
     }
 
@@ -4285,7 +4121,6 @@ namespace
 
             for(int i = 1; i < 3; ++i)
             {
-                // Someone not in the arena at all (in Team 3v3 a team-mate's scarf would be the wrong colour).
                 for(int c = 0; _who[i] < 0 && c < sb::character_count; ++c)
                 {
                     if(c != _who[0] && c != _who[1] && ! _game.in_arena(c))
@@ -4331,12 +4166,6 @@ namespace
             setup(*_held, Z_AIR);
             setup(*_splat, Z_AIR);
 
-            for(int i = 0; i < 2; ++i)
-            {
-                _team_rings[i] = sb::mini_ring_sprite().create_sprite(0, 0, sb::MINI_RING_RED);
-                setup(*_team_rings[i], Z_GROUND);
-            }
-
             hide_all();
         }
 
@@ -4369,11 +4198,6 @@ namespace
                 s.reset();
             }
 
-            for(bn::optional<bn::sprite_ptr>& s : _team_rings)
-            {
-                s.reset();
-            }
-
             _ring.reset();
             _arrow.reset();
             _bar.reset();
@@ -4391,7 +4215,6 @@ namespace
         int _mode = MODE_ROYALE;
         int _who[3] = {};
         bn::optional<bn::sprite_ptr> _people[3];
-        bn::optional<bn::sprite_ptr> _team_rings[2];
         bn::optional<bn::sprite_ptr> _ring, _arrow, _bar, _wall, _ball, _shadow, _held, _splat;
         sb::label _label;
 
@@ -4403,8 +4226,7 @@ namespace
 
         void hide_all()
         {
-            for(bn::optional<bn::sprite_ptr>* s : { &_people[0], &_people[1], &_people[2], &_team_rings[0],
-                                                    &_team_rings[1], &_ring, &_arrow, &_bar, &_wall, &_ball,
+            for(bn::optional<bn::sprite_ptr>* s : { &_people[0], &_people[1], &_people[2], &_ring, &_arrow, &_bar, &_wall, &_ball,
                                                     &_shadow, &_held, &_splat })
             {
                 if(*s)
@@ -4438,18 +4260,10 @@ namespace
             if(i == 0)
             {
                 _ring->set_position(bx(lx), by(ly) - 5);
-                _ring->set_tiles(sb::mini_ring_sprite().tiles_item(),
-                                 _mode == MODE_TEAM ? sb::MINI_RING_RED + _game.team_color(0) : sb::MINI_RING);
+                _ring->set_tiles(sb::mini_ring_sprite().tiles_item(), sb::MINI_RING);
                 _ring->set_visible(true);
                 _arrow->set_position(bx(lx), by(ly) - 21);
                 _arrow->set_visible(true);
-            }
-            else if(_mode == MODE_TEAM)
-            {
-                bn::sprite_ptr& ring = *_team_rings[i - 1];
-                ring.set_position(bx(lx), by(ly) - 5);
-                ring.set_tiles(sb::mini_ring_sprite().tiles_item(), sb::MINI_RING_RED + _game.team_color(1));
-                ring.set_visible(true);
             }
         }
 
@@ -4745,10 +4559,9 @@ namespace
     // ============================================================================ menus and results
     constexpr sb::game_mode MODES[] = {
         { "Battle Royale", sb::mode_levels::LOCKED },
-        { "Team 3v3", sb::mode_levels::OPEN, "Just for fun: count wins" },
         { "Endless", sb::mode_levels::NONE, "High score only" },
     };
-    static_assert(MODE_ROYALE == 0 && MODE_TEAM == 1 && MODE_ENDLESS == 2);
+    static_assert(MODE_ROYALE == 0 && MODE_ENDLESS == 1);
 
     int g_mode_choice = 0;
     int g_level_choice = 0;
@@ -4760,20 +4573,6 @@ namespace
         int wins = bn::clamp(value, 1, 999);
         bn::string<16> text(sb::to_text(wins));
         text.append(wins == 1 ? " win" : " wins");
-        return text;
-    }
-
-    bn::string<40> team_record_text()
-    {
-        bn::string<40> text;
-        int wins = sb::extra_score(sb::record_slot::SNOWBALL_TEAM_WINS);
-
-        if(wins > 0)
-        {
-            text.append(sb::to_text(bn::min(wins, 9999)));
-            text.append(wins == 1 ? " win" : " wins");
-        }
-
         return text;
     }
 
@@ -4812,14 +4611,6 @@ namespace
             }
 
             banner = sb::award_ornament(sb::GAME_SNOWBALL, game.level(), game.won() ? 1 : 0) > 0;
-        }
-        else if(mode == MODE_TEAM)
-        {
-            if(game.won())
-            {
-                int wins = sb::extra_score(sb::record_slot::SNOWBALL_TEAM_WINS);
-                sb::set_extra_score(sb::record_slot::SNOWBALL_TEAM_WINS, bn::min(wins + 1, 9999));
-            }
         }
         else if(game.hits() > 0)
         {
@@ -4885,20 +4676,6 @@ namespace
             mine.append(yours > 0 ? record_value_text(yours) : bn::string<16>("no wins yet"));
             you_label.set(0, 12, mine, sb::text_color::DARK, sb::align::CENTER);
         }
-        else if(mode == MODE_TEAM)
-        {
-            title.set(0, -71, game.won() ? "Your team wins!" : game.draw() ? "It's a draw!" : "Your team lost!",
-                      game.won() ? sb::text_color::BLUE : sb::text_color::RED, sb::align::CENTER);
-            bn::string<40> text("Team 3v3, ");
-            text.append(LEVELS[game.level()].name);
-            result.set(0, -59, text, sb::text_color::DARK, sb::align::CENTER);
-            detail.set(0, -48, d, sb::text_color::DARK, sb::align::CENTER);
-            heading.set(0, -32, "{ Team wins {", sb::text_color::RED, sb::align::CENTER);
-            bn::string<40> wins = team_record_text();
-            lines[0].set(0, -20, wins.empty() ? bn::string<40>("none yet") : wins, sb::text_color::BLUE,
-                         sb::align::CENTER);
-            lines[1].set(0, -4, "Just for fun: no ornaments", sb::text_color::DARK, sb::align::CENTER);
-        }
         else
         {
             title.set(0, -71, "Endless", sb::text_color::BLUE, sb::align::CENTER);
@@ -4961,7 +4738,7 @@ namespace
             place_sum[level] += game.place();
             time_sum[level] += game.seconds();
             hit_sum[level] += game.hits();
-            BN_LOG("Snowball autopilot ", mode == MODE_ROYALE ? "royale " : mode == MODE_TEAM ? "team " : "endless ",
+            BN_LOG("Snowball autopilot ", mode == MODE_ROYALE ? "royale " : "endless ",
                    "bot", SBT_SNOW_BOT_STYLE, " ", LEVELS[level].name, " ", game.arena_name(), " round ", r, ": place ",
                    game.place(), " hits ", game.hits(), "/", game.throws(), " time ", game.seconds(), "s | wins ",
                    wins[level], "/", r, " (", wins[level] * 100 / r, "%) avg place x10 ", place_sum[level] * 10 / r,
@@ -4988,13 +4765,6 @@ bn::string<40> sb::snowball_best_text(bool compact)
 bool sb::snowball_mode_record(int index, const char*& name, bn::string<40>& text)
 {
     if(index == 0)
-    {
-        name = MODES[MODE_TEAM].name;
-        text = team_record_text();
-        return true;
-    }
-
-    if(index == 1)
     {
         name = MODES[MODE_ENDLESS].name;
         text = endless_record_text(true);
@@ -5076,7 +4846,7 @@ void sb::snowball_run()
 
                 if(quit)
                 {
-                    // Endless keeps its score when you quit (the hits are yours); a Battle Royale or Team round
+                    // Endless keeps its score when you quit (the hits are yours); a Battle Royale round
                     // given up counts for nothing.
                     if(game.mode() == MODE_ENDLESS && game.hits() > 0)
                     {

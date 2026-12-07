@@ -1108,7 +1108,7 @@ namespace sb::dev
         // ---- debug
         // The next-ornament card (sb_controls.h) of any game, in any mode, without playing up to it: the card a
         // game's How to play ends on. The mode names are the ones the games use for their modes.
-        constexpr const char* CARD_MODES[] = { "Main mode", "Endless", "Team 3v3" };
+        constexpr const char* CARD_MODES[] = { "Main mode", "Endless" };
         int g_card_game = 0;
         int g_card_mode = 0;
 

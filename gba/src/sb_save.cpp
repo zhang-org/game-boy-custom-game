@@ -5,6 +5,7 @@
 #include "sb_characters.h"
 #include "sb_devlog.h"
 #include "sb_games.h"
+#include "sb_progress.h"
 #include "sb_text.h"
 
 #ifdef SB_DEV
@@ -410,8 +411,7 @@ namespace sb
 
         constexpr board_source board_sources[board_count] = {
             { GAME_FLAPPY, -1 }, { GAME_CLIMB, -1 }, { -1, record_slot::FISHING_BEST }, { -1, record_slot::SLED_ENDLESS },
-            { -1, record_slot::HORSE_ENDLESS }, { -1, record_slot::SNOWBALL_ENDLESS }, { -1, record_slot::HORSE_FIRST },
-            { -1, record_slot::HORSE_FIRST + 1 }, { -1, record_slot::HORSE_FIRST + 2 },
+            { -1, record_slot::HORSE_ENDLESS }, { -1, record_slot::SNOWBALL_ENDLESS },
         };
 
         int top_copy_offset(int copy)
@@ -1014,6 +1014,24 @@ namespace sb
             for(int level = 0; level < 3; ++level)
             {
                 g_pingpong_names[level] = pingpong_level_name(level);
+            }
+
+            // Ma Long comes before Hard, once he's in the menu (decision 0104): "Ma Long 2 wins by Adam".
+            int leader = 0;
+
+            for(int c = 1; c < character_count; ++c)
+            {
+                leader = progress::malong_wins_of(c) > progress::malong_wins_of(leader) ? c : leader;
+            }
+
+            if(int wins = progress::malong_wins_of(leader); wins > 0 && progress::malong_in_menu())
+            {
+                bn::string<40> text("Ma Long ");
+                text.append(to_text(wins));
+                text.append(wins == 1 ? " win" : " wins");
+                text.append(compact ? "  " : " by ");
+                text.append(character_name(leader));
+                return text;
             }
 
             return level_record_text(record_slot::PINGPONG_FIRST, 3, g_pingpong_names, pingpong_value_text, compact);

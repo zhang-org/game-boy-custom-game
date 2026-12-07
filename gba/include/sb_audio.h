@@ -10,6 +10,7 @@
 
 #include "bn_fixed.h"
 #include "bn_music_item.h"
+#include "bn_sound_handle.h"
 #include "bn_sound_item.h"
 
 namespace sb
@@ -23,7 +24,8 @@ namespace sb
 
     // Plays a sound effect at the standard volume. Sound effects play even when music is off.
     // `volume` (0..1): a share of the normal volume, for quiet little sounds.
-    void sfx(const bn::sound_item& sound, bn::fixed volume = 1);
+    // Returns its handle, to stop a long one early.
+    bn::sound_handle sfx(const bn::sound_item& sound, bn::fixed volume = 1);
 
     // Select button toggles music (sb::update() calls this).
     void toggle_music();

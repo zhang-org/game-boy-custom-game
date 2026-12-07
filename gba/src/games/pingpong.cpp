@@ -317,7 +317,7 @@ namespace
     // ... and return MALONG_SUPER_AFTER balls in a row without a timed swing of your own (an automatic return, too early,
     // or held too long: "Weak return") and he plays his DRAGON SMASH (malong_super()): nobody gets that one back. All in
     // one rally: every serve starts the count again, and so does any ball you swing at in time (decisions 0096, 0103).
-    constexpr int MALONG_SUPER_AFTER = 4;
+    constexpr int MALONG_SUPER_AFTER = 3;
     constexpr const char* MALONG_NAME = "Ma Long";
 
     // ---- Training with the ball robot (same Easy / Medium / Hard choice as a match)
@@ -5356,14 +5356,6 @@ namespace
         return level;
     }
 
-    // Ma Long is in the menu once Ping Pong's Gold is earned AND Bo has brought his news on the map (decision 0059:
-    // win Gold, go out, Bo walks up, go back in). A save that beat him before the walk-up existed keeps him.
-    bool malong_in_menu()
-    {
-        return sb::progress::malong_unlocked() &&
-               (sb::progress::malong_announced() || sb::progress::malong_beaten());
-    }
-
     // The menu's layout (decision 0059): one box, always 28 tiles wide, with a section per row: its name (blue,
     // centred) and its choices under it (centred, MENU_GAP px apart). The chosen one is red; on the row you're
     // changing, red arrows hug it (Left/Right). Nothing moves when you change a choice. The box below (the shared
@@ -5381,12 +5373,12 @@ namespace
     // box follows the choices (the hall for a match, the basement for training, Ma Long's arena for him).
     // Remembers the last choice. Match levels the ornaments haven't opened yet are greyed out and can't be
     // started (training is practice: every level is open there).
-    // Once Ma Long is in the menu (malong_in_menu()), he's the Level row's fourth choice for a match: Easy, Medium,
+    // Once Ma Long is in the menu (sb::progress::malong_in_menu()), he's the Level row's fourth choice for a match: Easy, Medium,
     // Hard, Ma Long (decision 0059; he was the Play row's third choice in 0040). Highlighted, he steps up to the
     // table in his arena.
     bool choose_settings(match& g, bool start_on_level)
     {
-        const bool legend_open = malong_in_menu();
+        const bool legend_open = sb::progress::malong_in_menu();
 
         if(! legend_open)
         {

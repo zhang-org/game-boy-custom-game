@@ -747,11 +747,11 @@ namespace sb::devlog
             text.append(" ending_seen_without_all_gold_handed_over");
         }
 
-        // Ma Long (decision 0040, slot 35): beaten bit 0, announced bit 1, wins bits 2-9; beaten exactly when he
+        // Ma Long (decision 0040, slot 35): beaten bit 0, announced bit 1, wins bits 2-9, Bo has cheered bit 10; beaten exactly when he
         // has been beaten at least once.
         int malong_bits = extra_score(record_slot::PINGPONG_MALONG);
 
-        if(malong_bits < 0 || (malong_bits >> 10) != 0 || progress::malong_beaten() != (progress::malong_wins() > 0))
+        if(malong_bits < 0 || (malong_bits >> 11) != 0 || progress::malong_beaten() != (progress::malong_wins() > 0))
         {
             text.append(" malong_record ");
             text.append(bn::to_string<12>(malong_bits));

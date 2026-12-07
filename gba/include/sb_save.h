@@ -27,7 +27,8 @@ namespace sb
     // and Battle Royale's wins are ranked from the win tallies instead.)
     enum class score_board : signed char
     {
-        NONE = -1, FLAPPY, CLIMB, FISHING, SLED, CROSS_COUNTRY, SNOWBALL, HORSE_EASY, HORSE_MEDIUM, HORSE_HARD, COUNT
+        NONE = -1, FLAPPY, CLIMB, FISHING, SLED, CROSS_COUNTRY, SNOWBALL, COUNT
+        // (6-8 in the save are retired: Winter Derby's levels, decision 0104. A new board starts at 9.)
     };
     constexpr int top_places = 5;
 
@@ -69,7 +70,8 @@ namespace sb
         constexpr int CATCH_FIRST = 12;         // 12-14 retired (Gift Tower, replaced by Gingerbread Jump, whose best height is
         //                                               the game's best score: decision 0021): never reuse
         constexpr int SNOWBALL_FIRST = 15;      // 15-17 Snowball Fight: Battle Royale most wins per level (tally leader)
-        constexpr int HORSE_FIRST = 18;         // 18-20 Winter Derby: main mode, fewest faults per level (0020)
+        constexpr int HORSE_FIRST = 18;         // 18-20 retired (Winter Derby's levels keep no score since decision 0104): never
+        //                                               reuse. Nothing reads or writes them; the name stays as a marker
         constexpr int PROGRESS_EARNED = 21;     // 21    ornament progress: earned tiers (bit field, sb_progress)
         constexpr int PROGRESS_STATE = 22;      // 22    ornament progress: awarded tiers and flags (bit field)
         constexpr int HOWTO_FLAGS = 23;         // 23    instructions-read flags, one bit per game (internal)
@@ -80,7 +82,7 @@ namespace sb
         //                                               every old save starts with no record (decision 0069). Listed
         //                                               here, next to its old slot
         constexpr int SNOWBALL_ENDLESS = 25;    // 25    Snowball Fight Endless: best score (hits)
-        constexpr int SNOWBALL_TEAM_WINS = 26;  // 26    Snowball Fight Team 3v3: number of wins (a counter)
+        constexpr int SNOWBALL_TEAM_WINS = 26;  // 26    retired (Team 3v3's wins, gone in decision 0104): never reuse
         //                                         27    retired (Winter Derby's old Cross-country best, scored with the
         //                                               streak bonus up to x5, so inflated): never reuse. Nothing
         //                                               reads or writes it any more
@@ -119,7 +121,9 @@ namespace sb
         constexpr int CLIMB_BABY = 42;          // 42    Gingerbread Jump's gingerbread man, who joins you the first time anyone reaches
         //                                               1000 m (bit 0). A bit field: use sb::progress
         //                                               (climb_baby_joined() ...), decision 0082
-        constexpr int FIRST_FREE = 43;          // 43-49 free (save version 8, decision 0066): claim the lowest in a
+        constexpr int MALONG_WINS_FIRST = 43;   // 43-45 each person's wins against Ma Long, 7 bits each, 4 people a slot. Use
+        //                                               sb::progress (malong_wins_of()), decision 0104. Reset story keeps them
+        constexpr int FIRST_FREE = 46;          // 46-49 free (save version 8, decision 0066): claim the lowest in a
         //                                               decision file. An old save reads them as empty (0). More slots
         //                                               than 50 need a new save version AND a converter step in
         //                                               sb_save.cpp (decision 0066), and save_data must stay under 1024 bytes

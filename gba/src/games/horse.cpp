@@ -69,11 +69,11 @@ namespace
 }
 
 // The best record shown on the map, the intro, the card and the high score list (sb_games.h: game_info::best_text):
-// the hardest course with a round, e.g. "Hard 0 knocked by Ella". The High scores details page lists every level.
+// the game's only record, "Cross-country 123 by Ella" (the levels keep none: decision 0104).
 bn::string<40> sb::horse_best_text(bool compact)
 {
-    static constexpr const char* names[] = { "Easy", "Medium", "Hard" };
-    return level_record_text(record_slot::HORSE_FIRST, 3, names, horse::arena::record_value_text, compact);
+    static constexpr const char* names[] = { "Cross-country" };
+    return level_record_text(record_slot::HORSE_ENDLESS, 1, names, [](int value) { return to_text(value); }, compact);
 }
 
 // Records of the other modes for the High scores screen (sb_games.h: game_info::mode_record): Cross-country's best

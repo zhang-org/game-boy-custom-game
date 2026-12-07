@@ -142,7 +142,7 @@ namespace sb
     //   * the main mode (the one with ornaments): the three ornaments (earned ones in colour), "Next: Silver",
     //     the goal (progress::goal_text(), the one table in sb_progress.cpp) and the best record;
     //     "All done: Gold!" once Gold is earned.
-    //   * a mode without ornaments (Endless, Team 3v3...): "Just for fun: high score only" and that mode's best,
+    //   * a mode without ornaments (Endless...): "Just for fun: high score only" and that mode's best,
     //     from the game's game_info::mode_record (sb_games.h), found by the mode's name, so the name a game
     //     gives a mode in its sb::game_mode list and in its mode_record should be the same ("Endless"). If none
     //     matches and mode_record has exactly one record, the card uses that one.

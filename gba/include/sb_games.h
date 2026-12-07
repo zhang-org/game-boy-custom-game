@@ -14,7 +14,7 @@ namespace sb
         GAME_CLIMB,       // Gingerbread Jump (the Gingerbread Tower): endless jumper, bounce up from shelf to shelf (height)
         GAME_FISHING,     // Ice Fishing: 3 casts, the power meter sets the depth, hook fish on the way up (score)
         GAME_HORSE,       // Winter Derby: jump a course, fewest faults (+ Endless cross-country)
-        GAME_SNOWBALL,    // Snowball Fight: Battle Royale arena (+ Team 3v3, Endless)
+        GAME_SNOWBALL,    // Snowball Fight: Battle Royale arena (+ Endless)
         GAME_COUNT
     };
 

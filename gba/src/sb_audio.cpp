@@ -55,9 +55,9 @@ namespace sb
         }
     }
 
-    void sfx(const bn::sound_item& sound, bn::fixed volume)
+    bn::sound_handle sfx(const bn::sound_item& sound, bn::fixed volume)
     {
-        sound.play(sfx_volume * volume);
+        return sound.play(sfx_volume * volume);
     }
 
     void toggle_music()

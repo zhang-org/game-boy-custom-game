@@ -101,7 +101,7 @@
 //   SBT_HORSE_FENCE_SHEET         the draw order audit past every obstacle before the game
 // SNOW (Snowball Fight; with SBT_CORE_GAME=6)
 //   SBT_SNOW_BOT=1..3|4           a bot plays you at that level (4: all three), round after round, and logs
-//   SBT_SNOW_BOT_MODE=0|1|2       ... in Battle Royale / Team 3v3 / Endless
+//   SBT_SNOW_BOT_MODE=0|1         ... in Battle Royale / Endless
 //   SBT_SNOW_BOT_STYLE=0..3       ... as a decent player / camper / button masher / strong player
 //   SBT_SNOW_HITLOG               log every hit on you
 //   SBT_SNOW_TRACK                log every CPU every frame (TRK lines: jitter and overlaps)
