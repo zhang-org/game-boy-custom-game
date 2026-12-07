@@ -3425,6 +3425,45 @@ namespace sb
                 }
             };
 
+            // --- Crumb, once he has joined you in Gingerbread Jump, leans out of the Gingerbread Tower's upper window and
+            // waves now and then (world_fx 67-69, decision 0102). Over the top layer, like the smoke; nobody can stand
+            // in front of it.
+            constexpr int CRUMB_FRAME = 67;
+            constexpr int CRUMB_X = 168, CRUMB_Y = 55;      // map pixels (make_world.py paint_star_tower(): its window)
+            constexpr int CRUMB_CYCLE = 300, CRUMB_WAVES = 128;
+            bn::optional<bn::sprite_ptr> crumb;
+            int crumb_frame = CRUMB_FRAME;
+
+#ifdef SBT_CLIMB_BABY
+            bool crumb_here = SBT_CLIMB_BABY;
+#else
+            bool crumb_here = progress::climb_baby_joined();
+#endif
+
+            if(crumb_here)
+            {
+                crumb = bn::sprite_items::world_fx.create_sprite(CRUMB_X - HALF_MAP, CRUMB_Y - HALF_MAP, CRUMB_FRAME);
+                crumb->set_camera(camera);
+                crumb->set_bg_priority(1);
+                crumb->set_z_order(-1);
+            }
+
+            auto animate_crumb = [&]() {
+                if(! crumb)
+                {
+                    return;
+                }
+
+                int t = frame_count() % CRUMB_CYCLE;
+                int frame = CRUMB_FRAME + (t < CRUMB_WAVES ? 1 + (t / 16) % 2 : 0);
+
+                if(frame != crumb_frame)
+                {
+                    crumb_frame = frame;
+                    crumb->set_tiles(bn::sprite_items::world_fx.tiles_item(), frame);
+                }
+            };
+
             // --- the igloo's fisher (Billy, or Lillian when you're him) holds a short rod over the hole in the ice in
             // front of them (world_fx 15). Only when someone stands there. Nothing on the top layer is near it.
             bn::optional<bn::sprite_ptr> igloo_rod;
@@ -4457,6 +4496,7 @@ namespace sb
 
             auto animate_animals = [&]() {
                 animate_smoke();
+                animate_crumb();
                 animate_door_glints();
                 animate_twinkle();
                 constexpr int horse_pattern[16] = { 0, 0, 0, 0, 0, 1, 1, 2, 1, 1, 2, 1, 1, 0, 0, 0 };
