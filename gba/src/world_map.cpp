@@ -7862,13 +7862,15 @@ namespace sb
                         bn::string<48> times("Caught the King: ");
                         times.append(to_text(caught));
                         times.append(caught == 1 ? " time!" : " times!");
-                        line(times, caught == 1 ? (you_did ? "Can you catch him again?" : "Can you catch him too?") : "He keeps coming back!");
+                        line(times, caught == 1 ? (you_did ? "Can you catch him again?" : "Can you catch him too?") :
+                                                  "He keeps coming back!");
                     }
 
                     // The trophy over the igloo's door (decisions 0026 and 0037): the fisher shows it off.
                     if(turn == 0 && igloo_trophy)
                     {
-                        stood_in ? line(with_you("Look up, ", you_did ? "! Your King" : "! The King"), "hangs right over your door!")
+                        stood_in ? line(with_you("Look up, ", you_did ? "! Your King" : "! The King"),
+                                        "hangs right over your door!")
                                  : line("See him over my door? Best", "trophy in the whole park!");
                     }
                 }
@@ -9577,7 +9579,8 @@ namespace sb
                 {
                 case HIGH_SCORES:
                     // The list, then (Down, A) Ping Pong's wins, Down past Snow Dash (hidden until the skis) and Up again, Right
-                    // along its row of levels (Easy, Medium, Hard; round from the last to Easy), B back to the list, B closes. The map closes for it (as for the ornament screen), so
+                    // along its row of levels (Easy, Medium, Hard; round from the last to Easy), B back to the list, B closes. The map
+                    // closes for it (as for the ornament screen), so
                     // the step checks its scene and the details counter once back.
                     start_menu(START_MENU_HIGH_SCORES);
                     push(0, 50);
