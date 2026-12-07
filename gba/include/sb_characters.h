@@ -26,18 +26,12 @@ namespace sb
     //   sb::character_sprite(id).create_sprite(x, y, sb::FRAME_DOWN)
     // and change frame with sprite.set_tiles(sb::character_sprite(id).tiles_item(), frame).
     //
-    // The player's Santa hat (decision 0058): for the player (sb::player_character()), while their own
-    // progress::santa_hat_on(player) (saved per character, v0.6.1),
-    // it gives the same sheet with the Santa hat Cherry knitted for them, so every game shows it without asking. For
-    // the player it always returns the same object, refreshed on each call. The hat sheet's palette is the plain
+    // Santa hats (decisions 0058 and 0091): anyone whose own hat is on (progress::santa_hat_on(), saved per character)
+    // gets the same sheet with the Santa hat Cherry knitted for them, so the map and every game show it without asking.
+    // For the player it always returns the same object, refreshed on each call. The hat sheet's palette is the plain
     // sheet's (make_characters.py: the same palette, or for Bo and Charly the same with the hidden hair shine slot
-    // turned red), so it never costs another sprite palette.
+    // turned red), so it never costs another sprite palette. Hats only change on the map.
     const bn::sprite_item& character_sprite(int character);
-
-    // Like character_sprite(), but anyone's own saved Santa hat shows (the hat is saved per character, v0.6.1), not
-    // just the player's. Only for screens that show each person as "a choice of who you are" (character select);
-    // everywhere else only the player wears it.
-    const bn::sprite_item& character_sprite_as_saved(int character);
 
     // After the hat goes on or off: updates the object character_sprite() gave for the player. A sprite that already
     // shows the player still has the old palette: call sprite.palette().set_colors(item.palette_item()) and set its

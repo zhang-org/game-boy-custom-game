@@ -93,7 +93,7 @@ namespace sb
 
     const bn::sprite_item& character_mini_sprite(int character)
     {
-        if(character == player_character() && progress::santa_hat_on(character))
+        if(progress::santa_hat_on(character))
         {
             return *hat_minis[character];
         }
