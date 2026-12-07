@@ -67,7 +67,7 @@ The first build compiles Butano and takes a minute or two; after that it takes a
 - **The game's name** (title screen): edit the one line in `gba/tools/art/game_title.txt`, then run `python3 gba/tools/art/make_ui.py` and rebuild. The name inside the ROM file is `ROMTITLE` in `gba/Makefile` (12 capital letters at most).
 - Every mini game keeps its difficulty numbers as named constants at the top of `gba/src/games/<game>.cpp`.
 - **Ornament goals** (what earns Bronze/Silver/Gold in each game) are all in the `GOALS` table in `gba/src/sb_progress.cpp`. Change them there only. The rules and save layout are in [docs/decisions/0005](docs/decisions/0005-ornament-progress.md); which game keeps which record is in [0017](docs/decisions/0017-record-slots.md). The save is version 8 (`SNOWBRY8`); an older v7 save (v0.1 to v0.6.1) is converted on the first boot with nothing lost. Never change the save layout without a converter step ([0066](docs/decisions/0066-save-converter.md)).
-- **What Adam and Charly say** (intro, handovers, hints) and the townsfolk's lines are in `gba/src/world_map.cpp`.
+- **What Adam and Charly say** (intro, handovers, hints) and everyone else's lines are in `gba/src/world_map.cpp`.
 - **The end credits** are one table, `credits[]`, at the top of `gba/src/sb_ending.cpp`. The ending art is drawn by `gba/tools/art/make_ending.py`, and the ornament screen's tree by `gba/tools/art/make_ornament_screen.py`.
 
 ## Testing without watching the screen (optional, Mac)
