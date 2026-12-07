@@ -57,7 +57,8 @@ TREE = [rgb(h) for h in ("#0c3020", "#14482c", "#1c6038", "#287848", "#40985a")]
 TINSEL, TINSEL_D = rgb("#f0c040"), rgb("#b08020")
 HOOK = rgb("#c8d0e0")
 TRUNK, TRUNK_D, TRUNK_L = rgb("#6a3c24"), rgb("#482818"), rgb("#8c5434")
-PRESENTS = [(rgb("#d83838"), rgb("#f8e070")), (rgb("#3870d8"), rgb("#f0f4fc")), (rgb("#38a058"), rgb("#f84848")),
+# (paper, ribbon). Never a LIGHTS colour: the green present's ribbon was one and flashed with the tree lights.
+PRESENTS = [(rgb("#d83838"), rgb("#f8e070")), (rgb("#3870d8"), rgb("#f0f4fc")), (rgb("#38a058"), rgb("#f83838")),
             (rgb("#e0b030"), rgb("#d83838")), (rgb("#a050c8"), rgb("#f8e070"))]
 
 # The tree's layers: (top y, bottom y, half width at the top, half width at the bottom)
@@ -369,6 +370,7 @@ def main():
     big = Canvas(256, 256)
     big.px = [SKY[0]] * (256 * 256)
     big.blit(pic, OX, OY)
+    assert not any(col in LIGHTS for pair in PRESENTS for col in pair), "a present would flash with the lights"
     others = [col for col in big.colors() if col not in LIGHTS]
     assert len(set(LIGHTS)) == 4 and not any(col in others for col in LIGHTS)
     palette = LIGHTS + others

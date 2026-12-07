@@ -290,10 +290,13 @@ def save_snow():
 
 
 # ---------------------------------------------------------------- title logo
+LOGO_SPACE = 3      # the space between the words, in font pixels
+
+
 def save_logo():
-    """'Snowberry' in big letters (the font at 3x) with snow on top, as a 256x256 background."""
+    """The game's name in big letters (the font at 3x) with snow on top, as a 256x256 background. It stays on one
+    line so the tree's star shows under it: "Christmas Park" just fits inside the photo border (228 px)."""
     red, dark, white, snow_s = rgb("#e03838"), rgb("#702030"), rgb("#f8f8f8"), rgb("#c8d8f0")
-    green, gold = rgb("#30a050"), rgb("#f8d040")
     c = Canvas(256, 256)
     # THE GAME'S NAME lives in tools/art/game_title.txt (one line). Change it there and re-run this script.
     # (The name inside the ROM file itself is ROMTITLE in the Makefile, max 12 capital letters.)
@@ -301,12 +304,13 @@ def save_logo():
         text = f.read().strip()
     scale = 3
     x = 0
-    widths = [glyph_width(ch) - 1 for ch in text]
+    widths = [LOGO_SPACE if ch == " " else glyph_width(ch) - 1 for ch in text]
     total = sum(w * scale for w in widths)
+    assert total <= 228, "the name is too wide for the title screen"
     x = (256 - total) // 2
     y0 = 20
     for ch, w in zip(text, widths):
-        rows = G[ch].split("|")
+        rows = G[ch].split("|") if ch != " " else []
         for gy, row in enumerate(rows):
             for gx, px in enumerate(row):
                 if px == "#":
@@ -326,11 +330,6 @@ def save_logo():
             if c.get(xx, yy) == red and c.get(xx, yy - 1) in (dark,) and c.get(xx, yy - 2) in (white, None):
                 c.set(xx, yy - 1, white)
                 c.set(xx, yy, snow_s if (xx // 2) % 3 == 0 else white)
-    # Little holly sprig over the 'o'.
-    hx = (256 - total) // 2 + (widths[0] + widths[1]) * scale + 4
-    for dx, dy, col in ((0, 0, green), (1, 0, green), (2, 1, green), (-1, 1, green), (3, 1, green), (1, 2, gold),
-                        (0, 3, red), (2, 3, red)):
-        pass
     c.save_bmp(os.path.join(OUT, "title_logo.bmp"), bpp=4)
     write_json(os.path.join(OUT, "title_logo.json"), '{\n    "type": "regular_bg"\n}')
 

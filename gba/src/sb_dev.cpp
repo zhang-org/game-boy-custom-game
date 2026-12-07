@@ -1,4 +1,4 @@
-// Dev ROM (snowberry_dev.gba only): the dev menu, progress presets, save snapshots, the test checklist and the
+// Dev ROM (christmas_park_dev.gba only): the dev menu, progress presets, save snapshots, the test checklist and the
 // state side of the scenarios. See sb_dev.h for who does what, and docs/decisions/0007-dev-sram-area.md for the
 // SRAM it uses (dev settings at 18688, snapshots at 19200; the normal ROM never touches either).
 //
@@ -284,7 +284,7 @@ namespace sb::dev
             { "tour", "Tour (17 checks)" },
             { "depth", "Depth sweep" },
             { "igloo", "Igloo fisher" },
-            { "looks", "Town photo tour" },
+            { "looks", "Park photo tour" },
             { "presents", "All 10 found" },
             { "malong", "Ma Long's news" },
             { "malongbeat", "Ma Long beaten" },

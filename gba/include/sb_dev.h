@@ -1,4 +1,4 @@
-// Dev ROM (snowberry_dev.gba, built with -DSB_DEV): dev menu, progress presets, save snapshots, the test
+// Dev ROM (christmas_park_dev.gba, built with -DSB_DEV): dev menu, progress presets, save snapshots, the test
 // checklist and scenarios. Nothing here exists in the normal build: include it and call it only inside
 // #ifdef SB_DEV.
 //
