@@ -2186,7 +2186,7 @@ namespace
                 }
 
                 // Too far out: less spin once, then the other way (he hit it from that side of the table already).
-                spin = spin * bn::fixed(0.8);
+                spin -= spin / 5;       // (not * 0.8: bn::fixed products round a number this small to 0)
 
                 if(attempt == 1)
                 {
