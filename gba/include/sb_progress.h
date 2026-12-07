@@ -38,9 +38,10 @@ namespace sb::progress
     bool level_unlocked(int game, int level);
 
     // The game's extra mode (Snow Dash's and Snowball Fight's Endless, Winter Derby's Cross-country) is hidden, with its
-    // scores, until this: Snow Dash needs the skis (decision 0065), the other two their Gold (decision 0104).
+    // scores, until this: Snow Dash needs the skis (decision 0065), Winter Derby the jingle bells (decision 0113),
+    // Snowball Fight its Gold (decision 0104).
     bool endless_unlocked(int game);
-    // The mode that the game's Gold opens ("Cross-country"), or nullptr.
+    // The mode that the game's Gold opens by itself (Snowball Fight's "Endless"), or nullptr.
     const char* gold_opens(int game);
 
     // The goal for a tier, short (fits ~26 characters): "Win on Medium", "Reach 50".
@@ -111,6 +112,15 @@ namespace sb::progress
     bool skis_visit_done();                 // Cherry has been to see the player about the skis
     void set_skis_visit_done();             // saved (once)
 
+    // The pony's jingle bells (decision 0113): after the Winter Derby Gold Ella walks up to the player on the map once
+    // (playing as Ella: Alyssa) and gives them a red harness with gold bells. The pony wears it from then on (in Winter
+    // Derby and in the park), and it unlocks Cross-country, which is hidden until then like Snow Dash's Endless.
+    // Saved in record slot JINGLE_BELLS (46): bit 0 unlocked, bit 1 the walk-up done. Reset story clears it.
+    bool bells_unlocked();
+    void unlock_bells();                    // saved (once)
+    bool bells_visit_done();                // Ella (or Alyssa) has been to see the player about the bells
+    void set_bells_visit_done();            // saved (once)
+
     // Ma Long, Ping Pong's secret opponent (decision 0040), just for fun like the King of the Pond: no effect on
     // ornaments, goals, levels or the ending. Saved in record slot PINGPONG_MALONG (35); Reset story clears it.
     constexpr int MALONG_WINS_MAX = 255;    // the win count stops here
@@ -172,7 +182,8 @@ namespace sb::progress
 {
     // ---- Dev ROM only (sb_dev.cpp: progress page, presets, scenarios). Each one saves. ----
     // Clears every ornament tier, story flag, present and snowman outfit, the King bait and count, Ma Long,
-    // Aiden's snowman, the Santa hat, the skis, Easton and the gingerbread man (slots 21, 22, 33-37, 39, 41 and 42 to 0).
+    // Aiden's snowman, the Santa hat, the skis, the bells, Easton and the gingerbread man (slots 21, 22, 33-37, 39, 41, 42
+    // and 46 to 0).
     void dev_clear();
     void dev_set_intro_seen(bool seen);
     void dev_set_ending_seen(bool seen);
@@ -186,6 +197,8 @@ namespace sb::progress
     void dev_set_climb_baby(bool joined);   // Gingerbread Jump's gingerbread man (slot 42)
     // The skis (slot 39): unlocked and Cherry's walk-up done, both on or both off.
     void dev_set_skis(bool unlocked);
+    // The jingle bells (slot 46): the same.
+    void dev_set_bells(bool unlocked);
     // King of the Pond (slot 33): bait on/off, and the times caught set exactly (0..KING_CAUGHT_MAX).
     void dev_set_king_bait(bool has_bait);
     void dev_set_king_caught(int count);    // (0 also takes the trophy down)

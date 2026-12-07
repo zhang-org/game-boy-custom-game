@@ -102,6 +102,7 @@ namespace sb
             ANY_TIME,
             BEFORE_MALONG,      // until Ma Long is beaten
             PLAIN_SNOWMAN,      // until Aiden's snowman wears something (decision 0112)
+            WITH_BELLS,         // once the pony has her jingle bells (decision 0113)
         };
 
         struct spoken_line
@@ -177,6 +178,9 @@ namespace sb
             { chr::ELLA, OTHERS, { "She loves being brushed!", "" } },
             { chr::ELLA, OTHERS, { "She'll do anything for a", "carrot. Same, honestly." } },
             { chr::ELLA, OTHERS, { "I tell her all my secrets.", "She never tells anyone." } },
+            { chr::ELLA, OTHERS, { "She jingles in her sleep now.", "" }, 0, say_when::WITH_BELLS },
+            { chr::ELLA, OTHERS, { "Everyone hears us coming now!", "" }, 0, say_when::WITH_BELLS },
+            { chr::ELLA, OTHERS, { "I polish every single bell.", "All twelve of them." }, 0, say_when::WITH_BELLS },
             { chr::ALYSSA, KIDS, { "No, you can't have a turn!", "" } },
             { chr::ALYSSA, KIDS, { "I'm faster than you, [n]!", "" } },
             { chr::ALYSSA, KIDS, { "Mom said it's MY turn!", "" } },
@@ -262,6 +266,8 @@ namespace sb
         constexpr int KING_BAIT_FRAME = PRESENT_GLINT_FRAME + world_present_count;     // Billy's King of the Pond bait
         constexpr int PILE_FRAME = KING_BAIT_FRAME + 1;
         constexpr int SKIS_FRAME = 64;                  // the skis Cherry gives you (decision 0065)
+        constexpr int BELLS_FRAME = 71;                 // the pony's harness with jingle bells from Ella (decision 0113)
+        constexpr int PONY_HARNESS_FRAMES = 5;          // world_horse: the same 5 frames again, with the harness on
 
         // --- the living town (decision 0039): people and animals who move about on their own.
         constexpr int CHERRY_KNIT_FRAME = FRAME_COUNT;  // chr_cherry 12-15: knitting (make_characters.py KNIT_KINDS)
@@ -738,6 +744,11 @@ namespace sb
         bool can_say(const spoken_line& l)
         {
             if(l.when == say_when::BEFORE_MALONG && progress::malong_beaten())
+            {
+                return false;
+            }
+
+            if(l.when == say_when::WITH_BELLS && ! progress::bells_unlocked())
             {
                 return false;
             }
@@ -1724,7 +1735,7 @@ namespace sb
             dev::scenario::INTRO, dev::scenario::HANDOVER_FLAPPY, dev::scenario::HANDOVER_PINGPONG, dev::scenario::HANDOVER_SLED,
             dev::scenario::HANDOVER_CATCH, dev::scenario::HANDOVER_FISHING, dev::scenario::HANDOVER_HORSE,
             dev::scenario::HANDOVER_SNOWBALL, dev::scenario::KING_BAIT, dev::scenario::KING_FRESH, dev::scenario::MALONG,
-            dev::scenario::SKIS };
+            dev::scenario::SKIS, dev::scenario::BELLS };
         constexpr int audit_scene_count = int(sizeof(audit_scenes) / sizeof(audit_scenes[0]));
         int audit_run = -1;         // player * audit_scene_count + scene
 
@@ -3829,6 +3840,7 @@ namespace sb
             bool pony_brushed = false;              // (Ella's brushing it: it keeps its head up, no grazing)
             bn::fixed pony_print_x = pony_x;        // where it last left a hoofprint (one every 12 px, decision 0052)
             int pony_prints = 0;
+            bn::fixed rider_dx = 0, rider_dy = 0;   // the rider off the saddle: Alyssa hopping down or up (rider_hops())
             bn::optional<bn::sprite_ptr> brush;
             bn::optional<bn::sprite_ptr> pony_note;
 
@@ -3860,7 +3872,7 @@ namespace sb
                 if(rider)
                 {
                     // (FRAME_SIDE_SIT: the rider's seat on the saddle, a little behind the pony's middle)
-                    rider->sprite.set_position(pony_x + (facing_left ? 2 : -2), HORSE_Y - 13);
+                    rider->sprite.set_position(pony_x + (facing_left ? 2 : -2) + rider_dx, HORSE_Y - 13 + rider_dy);
                     rider->sprite.set_horizontal_flip(facing_left);
                     rider->sprite.set_bg_priority(horse.bg_priority());
                     rider->x = (pony_x.integer() + HALF_MAP) / CELL;
@@ -4803,7 +4815,8 @@ namespace sb
                          rider && (pony_way != 0 || pony_stopped) ? 0 :                // (head up, waiting)
                          pony_brushed ? ((t / 20) % 16 == 9 ? 2 : 0) :                 // (brushed: head up, a chew)
                          horse_pattern[(t / 20) % 16];
-                horse.set_tiles(bn::sprite_items::world_horse.tiles_item(), hf);
+                horse.set_tiles(bn::sprite_items::world_horse.tiles_item(),
+                                hf + (progress::bells_unlocked() ? PONY_HARNESS_FRAMES : 0));
                 reindeer_a.set_tiles(bn::sprite_items::world_reindeer.tiles_item(),
                                      deer_petted == 0 || react.holds_animal(thing::REINDEER, 0) ? 0 :
                                      deer_pattern[(t / 24) % 12]);
@@ -8076,6 +8089,198 @@ namespace sb
                 scripted = false;
             };
 
+            // Alyssa hops off the resting pony (down) or back on, by the cell `at` beside it (decision 0113). She stays the
+            // rider until she lands, so she's sorted with the pony (in front of it). Off the screen there's no hop.
+            auto rider_hops = [&](npc& n, const world_cell& at, bool down) {
+                const bn::sprite_tiles_item& tiles = character_sprite(n.character).tiles_item();
+                rider = &n;
+                rider_dx = 0;
+                rider_dy = 0;
+                n.sprite.set_tiles(tiles, FRAME_SIDE_SIT);
+
+                if(bn::abs(pony_x - cam_x) < 136 && bn::abs(HORSE_Y - cam_y) < 112)
+                {
+                    constexpr int HOP = 20;
+                    pony_tick(false);
+                    bn::fixed to_x = world_x(at.x) - n.sprite.x(), to_y = world_y(at.y) - n.sprite.y();
+                    sfx(bn::sound_items::sfx_jump, GLINT_VOLUME);
+
+                    for(int i = 0; i <= HOP; ++i)
+                    {
+                        int t = down ? i : HOP - i;
+                        rider_dx = to_x * t / HOP;
+                        rider_dy = to_y * t / HOP - bn::fixed(10 * 4 * t * (HOP - t)) / (HOP * HOP);
+                        idle(1);
+                    }
+
+                    rider_dx = 0;
+                    rider_dy = 0;
+                }
+
+                if(down)
+                {
+                    rider = nullptr;
+                    put_guide(n, at.x, at.y);
+                    n.sprite.set_tiles(tiles, FRAME_DOWN);
+                    n.sprite.set_horizontal_flip(false);
+                }
+                else
+                {
+                    pony_tick(false);
+                    sort_people();
+                }
+            };
+
+            // Where she gets off: at the pony's tail, else at its head (below it she'd be half behind the Stable's roof), if
+            // there's a way to you from there. False: there's none.
+            auto rider_way_down = [&](world_cell& at) {
+                const world_cell cells[2] = { { rider->x + 1, rider->y }, { rider->x - 2, rider->y } };
+
+                for(const world_cell& c : cells)
+                {
+                    if(! fisher_can_walk(c.x, c.y))
+                    {
+                        continue;
+                    }
+
+                    if(bn::abs(c.x - cell_x) + bn::abs(c.y - cell_y) == 1)
+                    {
+                        at = c;
+                        return true;
+                    }
+
+                    for(int d = 0; d < 4; ++d)
+                    {
+                        int x = cell_x + (d == DIR_LEFT ? -1 : d == DIR_RIGHT ? 1 : 0);
+                        int y = cell_y + (d == DIR_UP ? -1 : d == DIR_DOWN ? 1 : 0);
+                        cell_path path;
+
+                        if(fisher_can_walk(x, y) && find_path(c.x, c.y, x, y, fisher_can_walk, path))
+                        {
+                            at = c;
+                            return true;
+                        }
+                    }
+                }
+
+                return false;
+            };
+
+            // The pony's jingle bells (decision 0113), like the skis: once Winter Derby's Gold has been handed over (a save
+            // that already had it gets the visit the next time it's on the map), Ella walks up to you, once, with a
+            // harness with jingle bells for the pony. It opens Cross-country. Playing as Ella, Alyssa gets off the pony and
+            // walks up, then gets back on. Last of the visits, so never two at once.
+            auto bells_news_on_arrival = [&]() __attribute__((noinline)) {
+                if(! progress::intro_seen() || progress::awarded_tier(GAME_HORSE) < progress::TIER_GOLD ||
+                   progress::bells_visit_done())
+                {
+                    return;
+                }
+
+                // Adam's lines: three before the gift, one after it ("[n]": you).
+                constexpr const char* from_ella[4][2] = {
+                    { "Gold in the Winter Derby?!", "The pony won't stop bragging." },
+                    { "The arena's too small for you", "two now. Try Cross-country!" },
+                    { "Here, I made her a harness.", "It has jingle bells on it!" },
+                    { "Go on, make some noise!", "She loves it!" },
+                };
+                constexpr const char* from_ella_to_kids[4][2] = {
+                    { "Mom told me you got the Gold.", "I'm not jealous. At all." },
+                    { "The arena's too easy now.", "Go try Cross-country." },
+                    { "I made these bells for her.", "You can borrow them. BORROW." },
+                    { "If you lose one, [n],", "you're grooming her." },
+                };
+                constexpr const char* from_alyssa[4][2] = {
+                    { "Gold?! But I'M the rider!", "You just brush her!" },
+                    { "Okay, that was really good.", "Try Cross-country next!" },
+                    { "I made her jingle bells.", "They're off Mom's tree. Shh!" },
+                    { "If Mom asks, the bells were", "Aiden's idea." },
+                };
+                int you = player_character();
+                bool me = you == chr::ELLA;
+                const char* const (*lines)[2] = me ? from_alyssa : (KIDS & only(you)) ? from_ella_to_kids : from_ella;
+                scripted = true;
+                npc* n = me ? rider : groomer;
+                bn::string<16> label = name_label(me ? chr::ALYSSA : chr::ELLA);
+                AUDIT_SCENE("bells")
+                SB_EV("bells walk-up: ", n ? character_name(n->character) : "nobody");
+                world_cell home = n ? world_cell{ n->x, n->y } : world_cell{ 0, 0 };
+                bool can_come = n && (! me || rider_way_down(home));
+
+                if(can_come && me)
+                {
+                    rider_hops(*n, home, true);
+                }
+
+                bool reached = can_come && fisher_walks_to_you(*n, with_you("", "! Wait up!"));
+
+                if(reached)
+                {
+                    idle(6);
+                    SB_SHOT("bells_walkup");
+                }
+
+                auto bells_line = [&](int i) {
+                    message(label, with_name(lines[i][0], you), with_name(lines[i][1], you));
+                };
+
+                bells_line(0);
+                bells_line(1);
+                bells_line(2);
+                progress::unlock_bells();
+                progress::set_bells_visit_done();
+                clear_info();
+
+                {
+                    bn::sprite_ptr prize = bn::sprite_items::world_fx.create_sprite(pos_x, pos_y - 8, BELLS_FRAME);
+                    prize.set_camera(camera);
+                    prize.set_bg_priority(1);
+                    prize.set_z_order(-1);
+                    player.set_tiles(player_item.tiles_item(), FRAME_CHEER);
+                    player.set_horizontal_flip(false);
+                    play_jingle(bn::music_items::jingle_record);
+                    sfx(bn::sound_items::sfx_bells);
+
+                    for(int rise = 0; rise <= 24; ++rise)
+                    {
+                        prize.set_position(pos_x, pos_y - 8 - rise);
+                        idle(1);
+                    }
+
+                    sfx(bn::sound_items::sfx_record);
+                    SB_SHOT("bells_given");
+                    twinkle_at(prize.x(), prize.y(), 48);
+                    message("You got jingle bells!", "Cross-country is open:", "ride as far as you can!");
+                }
+
+                play_music(bn::music_items::map_song);
+                face_player(reached ? direction_towards(cell_x, cell_y, n->x, n->y) : DIR_DOWN);
+                bells_line(3);
+
+                if(can_come)
+                {
+                    npc* who[2] = { n, nullptr };
+                    cell_path paths[2];
+
+                    if(! (n->x == home.x && n->y == home.y) &&
+                       find_path(n->x, n->y, home.x, home.y, fisher_can_walk, paths[0]))
+                    {
+                        walk_npcs(who, paths, true);
+                    }
+
+                    put_guide(*n, home.x, home.y);
+
+                    if(me)
+                    {
+                        rider_hops(*n, home, false);
+                    }
+                }
+
+                SB_EV("bells walk-up done");
+                update_news();
+                scripted = false;
+            };
+
             // Facing the trophy over the igloo's door once it's up: the igloo's top row under the trophy (from the
             // right, at the fisher's side, or from the path above), or any cell of the igloo's bottom row: from the
             // cell above the fisher (facing left), or from the shore below it (facing up; round 9, decision 0057: the
@@ -10539,6 +10744,7 @@ namespace sb
                 malong_news_on_arrival();
                 malong_cheer_on_arrival();
                 skis_news_on_arrival();
+                bells_news_on_arrival();
             }
 
             // The A that closed a scene's last box (or the game's results) must not also count as "go in" (decision 0088:
