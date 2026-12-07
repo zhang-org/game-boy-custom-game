@@ -159,6 +159,9 @@ namespace sb
             { "Knocked down", "minis_down", { MINI_KNOCKED_DOWN, MINI_KNOCKED_DOWN, MINI_KNOCKED_DOWN,
                                               MINI_KNOCKED_DOWN }, false },
             { "Cheer", "minis_cheer", { MINI_CHEER, MINI_DOWN, MINI_CHEER, MINI_DOWN }, false },
+            { "Roll right", "minis_roll_right", { MINI_ROLL, MINI_ROLL + 1, MINI_ROLL + 2, MINI_ROLL + 3 }, false },
+            { "Roll down", "minis_roll_down", { MINI_TUCK_DOWN, MINI_TUCK_OVER, MINI_TUCK_SEAT, MINI_TUCK_DOWN }, false },
+            { "Roll up", "minis_roll_up", { MINI_TUCK_UP, MINI_TUCK_SEAT, MINI_TUCK_OVER, MINI_TUCK_UP }, false },
         };
         constexpr int ANIMATION_COUNT = int(sizeof(ANIMATIONS) / sizeof(ANIMATIONS[0]));
         constexpr int STEP_FRAMES = 12;      // frames per animation step

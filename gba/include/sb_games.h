@@ -72,7 +72,7 @@ namespace sb
 
     // Scenes (src/)
     void title_scene();
-    void character_select_scene(bool from_map);
+    bool character_select_scene(bool from_map);     // true: B, back without choosing (only from the map)
     // The three save files (decision 0089): picks one and loads it. `saved`: Settings > Save & Exit came here, so it
     // says "Saved! You can switch off now." `changed` is set when another save is behind the getters now (another file,
     // or the played one was erased). Returns false if B was pressed (back to the title).

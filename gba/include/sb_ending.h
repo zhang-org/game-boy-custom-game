@@ -17,8 +17,8 @@ namespace sb
     // Settings > Credits (decision 0064): only the last part of the ending, everyone walking along the snow while the
     // credits roll (holding A speeds them up, B or START leaves). Changes no progress (the ending isn't marked seen),
     // so it can be watched any time. Same rules as play_ending(): start faded to black with the screen to itself;
-    // returns faded to black with everything released.
-    void play_credits();
+    // returns faded to black with everything released. True if B left them.
+    bool play_credits();
 }
 
 #endif

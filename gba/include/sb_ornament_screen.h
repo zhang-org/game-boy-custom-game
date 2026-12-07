@@ -27,8 +27,8 @@
 namespace sb
 {
     // Shows the screen with the cursor on `selected_game` (a sb::game_id) and returns when the player presses
-    // B or Start.
-    void show_ornament_screen(int selected_game = 0);
+    // B or Start: true for B (from the Start menu, B goes back there).
+    bool show_ornament_screen(int selected_game = 0);
 }
 
 #endif

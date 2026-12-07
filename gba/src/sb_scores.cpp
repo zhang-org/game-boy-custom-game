@@ -42,20 +42,21 @@ namespace sb
 
         constexpr int MALONG = 100;     // the wins against Ma Long (progress::malong_wins_of())
 
-        // In the order Left / Right go through them.
+        // In the order the row on a game's page shows them, and Left / Right go through them (decision 0110): the levels
+        // from Easy up, then the mode that comes after them.
         constexpr score_page PAGES[] = {
             { GAME_FLAPPY, "", score_board::FLAPPY },
-            { GAME_PINGPONG, "Ma Long", score_board::NONE, MALONG },
-            { GAME_PINGPONG, "Hard", score_board::NONE, win_tally::PINGPONG, 2 },
-            { GAME_PINGPONG, "Medium", score_board::NONE, win_tally::PINGPONG, 1 },
             { GAME_PINGPONG, "Easy", score_board::NONE, win_tally::PINGPONG, 0 },
+            { GAME_PINGPONG, "Medium", score_board::NONE, win_tally::PINGPONG, 1 },
+            { GAME_PINGPONG, "Hard", score_board::NONE, win_tally::PINGPONG, 2 },
+            { GAME_PINGPONG, "Ma Long", score_board::NONE, MALONG },
             { GAME_SLED, "Endless", score_board::SLED },
             { GAME_CLIMB, "", score_board::CLIMB },
             { GAME_FISHING, "", score_board::FISHING },
             { GAME_HORSE, "Cross-country", score_board::CROSS_COUNTRY },
-            { GAME_SNOWBALL, "Hard", score_board::NONE, win_tally::SNOWBALL_ROYALE, 2 },
-            { GAME_SNOWBALL, "Medium", score_board::NONE, win_tally::SNOWBALL_ROYALE, 1 },
             { GAME_SNOWBALL, "Easy", score_board::NONE, win_tally::SNOWBALL_ROYALE, 0 },
+            { GAME_SNOWBALL, "Medium", score_board::NONE, win_tally::SNOWBALL_ROYALE, 1 },
+            { GAME_SNOWBALL, "Hard", score_board::NONE, win_tally::SNOWBALL_ROYALE, 2 },
             { GAME_SNOWBALL, "Endless", score_board::SNOWBALL },
         };
         constexpr int PAGE_COUNT = sizeof(PAGES) / sizeof(PAGES[0]);
@@ -173,11 +174,13 @@ namespace sb
                         sub.append(page.name);
                     }
                 }
-                else if(page.name[0])
+                else if(open_pages(page.game) > 1)
                 {
-                    sub = more_pages(page) ? "< " : "";
-                    sub.append(page.name);
-                    sub.append(more_pages(page) ? " >" : "");
+                    show_modes(page);
+                }
+                else
+                {
+                    sub = page.name;
                 }
 
                 _sub.set(0, -54, sub, text_color::DARK, align::CENTER);
@@ -253,49 +256,116 @@ namespace sb
                     _values[place].clear();
                 }
 
+                for(label& mode : _modes)
+                {
+                    mode.clear();
+                }
+
+                _arrows[0].clear();
+                _arrows[1].clear();
                 _ranks[0].clear();
                 _ranks[1].clear();
                 _pictures.clear();
             }
 
         private:
-            label _title, _sub, _footer, _ranks[2], _names[top_places], _values[top_places];
-            bn::vector<bn::sprite_ptr, top_places * 2 + 3> _pictures;
+            static constexpr int MAX_MODES = 4;         // a game's pages (Easy, Medium, Hard, and Endless or Ma Long)
+            static constexpr int MODE_BAR_FRAME = 3;    // score_medals: the bar's left end, then its middle
+            static constexpr int MODE_BAR_SPRITES = 6;
+
+            label _title, _sub, _footer, _ranks[2], _names[top_places], _values[top_places], _modes[MAX_MODES], _arrows[2];
+            bn::vector<bn::sprite_ptr, top_places * 2 + 3 + MODE_BAR_SPRITES> _pictures;
             int _mine = -1, _t = 0;
 
-            static bool more_pages(const score_page& page)
+            static int open_pages(int game_id)
             {
                 int pages = 0;
 
-                for(const score_page& other : PAGES)
+                for(const score_page& page : PAGES)
                 {
-                    pages += other.game == page.game && page_open(other);
+                    pages += page.game == game_id && page_open(page);
                 }
 
-                return pages > 1;
+                return pages;
+            }
+
+            // All the game's open levels and modes in a row under the title (decision 0110), arrows at its ends, and the
+            // one you're looking at in white on a blue bar.
+            void show_modes(const score_page& current)
+            {
+                constexpr int Y = -55, GAP = 14, PAD = 5, ARROW = 14;
+                int width = -GAP;
+
+                for(const score_page& page : PAGES)
+                {
+                    if(page.game == current.game && page_open(page))
+                    {
+                        width += text_width(page.name) + GAP;
+                    }
+                }
+
+                int x = -width / 2;
+                int count = 0;
+                _arrows[0].set(x - ARROW, Y, "<", text_color::DARK, align::CENTER);
+                _arrows[1].set(x + width + ARROW, Y, ">", text_color::DARK, align::CENTER);
+
+                for(const score_page& page : PAGES)
+                {
+                    if(page.game != current.game || ! page_open(page) || count == MAX_MODES)
+                    {
+                        continue;
+                    }
+
+                    bool here = &page == &current;
+                    int w = text_width(page.name);
+                    _modes[count++].set(x, Y, page.name, here ? text_color::WHITE : text_color::DARK);
+
+                    if(here)
+                    {
+                        int left = x - PAD + 8, right = x + w + PAD - 8;       // (the middles of its two ends)
+                        add_bar(left, Y, MODE_BAR_FRAME, false);
+                        add_bar(right, Y, MODE_BAR_FRAME, true);
+
+                        for(int middle = left + 8; middle < right; middle += 16)
+                        {
+                            add_bar(bn::min(middle, right - 8), Y, MODE_BAR_FRAME + 1, false);
+                        }
+                    }
+
+                    x += w + GAP;
+                }
+            }
+
+            void add_bar(int x, int y, int frame, bool flip)
+            {
+                if(bn::optional<bn::sprite_ptr> bar = bn::sprite_items::score_medals.create_sprite_optional(x, y, frame);
+                   bar && ! _pictures.full())
+                {
+                    bar->set_bg_priority(0);
+                    bar->set_z_order(1);        // (behind its text)
+                    bar->set_horizontal_flip(flip);
+                    _pictures.push_back(bn::move(*bar));
+                }
             }
         };
 
-        // The page a game opens on: the first one with a score (the hardest level, as in the list), else its first. -1 if
-        // they're all still hidden (Snow Dash before the skis, Winter Derby before its Gold).
+        // The page a game opens on: the last one in its row with a score (Endless or Ma Long, else the hardest level, as in
+        // the list), else its first. -1 if they're all still hidden (Snow Dash before the skis, Winter Derby before its Gold).
         int first_page(int game_id)
         {
             int first = -1;
+            int scored = -1;
 
             for(int i = 0; i < PAGE_COUNT; ++i)
             {
                 if(PAGES[i].game == game_id && page_open(PAGES[i]))
                 {
-                    if(entry_at(PAGES[i], 0).score > 0)
-                    {
-                        return i;
-                    }
-
                     first = first < 0 ? i : first;
+                    scored = entry_at(PAGES[i], 0).score > 0 ? i : scored;
                 }
             }
 
-            return first;
+            return scored < 0 ? first : scored;
         }
 
         // Left / Right: the game's next or previous page, round and round.
@@ -374,8 +444,9 @@ namespace sb
         }
     }
 
-    void high_scores_screen()
+    bool high_scores_screen()
     {
+        bool back = true;
         SB_DEV_ONLY(++g_dev_high_scores_opened;)
         constexpr int LEFT_X = -108, RIGHT_X = 108, TOP_Y = -44, ROW = 15;
         label title, footer, names[GAME_COUNT], records[GAME_COUNT];
@@ -394,18 +465,19 @@ namespace sb
             {
                 draw_name(row);
                 bn::string<40> text = best_record_text(row, true);
+                int first = first_page(row);
 
-                if(text.empty())
+                // Snowball Fight shows its Endless record once there is one (decision 0110; the doormat and the guides keep
+                // the hardest level). A game with only a score in another mode (Winter Derby's Cross-country): that one.
+                if(first >= 0 && (text.empty() || PAGES[first].board == score_board::SNOWBALL))
                 {
-                    // Only a score in another mode (Endless, Cross-country): that one.
-                    int first = first_page(row);
+                    const score_page& page = PAGES[first];
 
-                    if(top_entry entry = first < 0 ? top_entry() : entry_at(PAGES[first], 0); entry.score > 0)
+                    if(top_entry entry = entry_at(page, 0); entry.score > 0)
                     {
-                        const score_page& page = PAGES[first];
                         text = page.name;
                         text.append(" ");
-                        text.append(value_text(page, entry.score));
+                        text.append(to_text(entry.score));      // (no "hits": the name wouldn't fit next to it)
                         text.append("  ");
                         text.append(character_name(entry.character));
                     }
@@ -443,8 +515,14 @@ namespace sb
         draw_list();
         update();
 
-        while(! bn::keypad::b_pressed() && ! bn::keypad::start_pressed())
+        while(! bn::keypad::b_pressed())
         {
+            if(bn::keypad::start_pressed())
+            {
+                back = false;
+                break;
+            }
+
             if(bn::keypad::a_pressed() && first_page(cursor) < 0)
             {
                 sfx(bn::sound_items::sfx_bump);      // (nothing to see yet)
@@ -457,6 +535,7 @@ namespace sb
 
                 if(shown < 0)
                 {
+                    back = false;
                     break;
                 }
 
@@ -479,6 +558,7 @@ namespace sb
         sfx(bn::sound_items::sfx_back);
         clear_list();
         panel_clear();
+        return back;
     }
 
     void show_top5_place()

@@ -105,9 +105,11 @@
 //   SBT_SNOW_BOT=1..3|4           a bot plays you at that level (4: all three), round after round, and logs
 //   SBT_SNOW_BOT_MODE=0|1         ... in Battle Royale / Endless
 //   SBT_SNOW_BOT_STYLE=0..3       ... as a decent player / camper / button masher / strong player
+//   SBT_SNOW_HEART=<hits>         Endless: start with 2 hearts; the heart comes after that many hits, not 15 (0: at once; -1: 3 hearts, no heart)
 //   SBT_SNOW_HITLOG               log every hit on you
-//   SBT_SNOW_TRACK                log every CPU every frame (TRK lines: jitter and overlaps)
-//   SBT_SNOW_WALL_AUDIT           throw ~39 000 snowballs at a wall block first and check each knock (decision 0024)
+//   SBT_SNOW_TRACK                log every CPU (TRK lines: jitter and overlaps) and you (YOU lines) every frame
+//   SBT_SNOW_WALL_AUDIT           throw ~58 000 snowballs at a wall block first and check each knock (decision 0024)
+//   SBT_SNOW_ROLL_AUDIT           roll all over every arena first, then act out your moves with screenshots (0110)
 //
 // Removed in decision 0068: SB_DEV_OVERLAY (dev menu > Tools > Debug > Map overlay does the same).
 #ifndef SB_TEST_FLAGS_H

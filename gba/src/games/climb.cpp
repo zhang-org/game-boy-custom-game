@@ -3275,7 +3275,9 @@ namespace
         // With Crumb the lines stand closer together, to make room for him.
         bool with_crumb = game.has_baby();
         bn::optional<sb::climb::results_crumb> crumb;
-        title.set(0, with_crumb ? -63 : -64, game.test_climb() ? "Practice: not saved!" : "You fell!", sb::text_color::BLUE, sb::align::CENTER);
+        constexpr const char* fell[] = { "You fell!", "Cookie crumbled!", "That's a long way down!" };     // (the last: from 200 m)
+        static int last = -1;
+        title.set(0, with_crumb ? -63 : -64, game.test_climb() ? "Practice: not saved!" : fell[sb::pick_line(m >= 200 ? 3 : 2, last)], sb::text_color::BLUE, sb::align::CENTER);
 
         bn::string<32> text("Height: ");
         text.append(sb::to_text(m));
