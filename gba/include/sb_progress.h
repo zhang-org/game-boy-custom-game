@@ -70,6 +70,11 @@ namespace sb::progress
     int presents_found_count();
     bool present_found(int index);
     void set_present_found(int index);
+    int presents_left();
+
+    // The ending (decision 0105) needs every ornament Gold and all the hidden presents, in any order. True when it
+    // should start: both are done, every ornament is handed over, and it hasn't been seen yet.
+    bool ending_due();
 
     // Snowman outfits, snowman index 0..3, outfit 0..3 (saved).
     int snowman_outfit(int index);
@@ -120,7 +125,7 @@ namespace sb::progress
     // The map tells the player about him once, after the Ping Pong Gold (Bo walks up): the map team's flag.
     bool malong_announced();
     void set_malong_announced();            // saved (once)
-    bool malong_cheered();                  // Bo has come to cheer about the first win against him (decision 0098)
+    bool malong_cheered();                  // Bo came after the first win (decision 0098) and has the golden paddle (0108)
     void set_malong_cheered();              // saved (once)
 
     // Easton the cat (decision 0073): saved in record slot EASTON (41). Reset story clears it. He remembers who has met

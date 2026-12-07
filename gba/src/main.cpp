@@ -1,4 +1,4 @@
-// Snowberry: a collection of winter mini games starring the family.
+// Christmas Park: a collection of winter mini games starring the family.
 #include "bn_core.h"
 #include "bn_log.h"
 
@@ -84,8 +84,8 @@ int main()
     sb::progress::give_king_bait();
 #endif
 #ifdef SBT_CORE_ENDING_SEEN
-    // make USERFLAGS=-DSBT_CORE_ENDING_SEEN: marks the ending as seen (saved), to see the star on the map tree
-    // (the golden one with SBT_MAP_PRESENTS=10). Nothing unmarks it: use a new save to undo it.
+    // make USERFLAGS=-DSBT_CORE_ENDING_SEEN: marks the ending as seen (saved), to see the star on the map
+    // tree. Nothing unmarks it: use a new save to undo it.
     if(! sb::progress::ending_seen())
     {
         sb::progress::set_ending_seen();
@@ -138,7 +138,7 @@ int main()
 #endif
 
 #ifdef SBT_CORE_ENDING
-    // Test builds only (make USERFLAGS=-DSBT_CORE_ENDING=0, or =1 for the golden star): play the ending at boot,
+    // Test builds only (make USERFLAGS=-DSBT_CORE_ENDING): all the presents found (saved), play the ending at boot,
     // then carry on to the title screen as usual (which then shows that the ending was seen).
 #ifdef SB_DEV
     // Dev ROM: the ending marks itself seen, and "ending seen" needs every Gold handed over (or the progress check
@@ -149,7 +149,12 @@ int main()
         sb::progress::debug_set_awarded(game, sb::progress::TIER_GOLD);
     }
 #endif
-    sb::play_ending(SBT_CORE_ENDING != 0);
+    for(int present = 0; present < sb::progress::PRESENT_COUNT; ++present)
+    {
+        sb::progress::set_present_found(present);
+    }
+
+    sb::play_ending();
 #endif
 
 #ifdef SBT_CORE_GAME

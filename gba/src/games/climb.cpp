@@ -2936,7 +2936,7 @@ namespace
     // ============================================================================================== how to play
     // The controls pages (sb_controls.h), worded per decision 0018: Jingle Flap and Ping Pong are the model.
     constexpr sb::controls_label BOUNCE_LABELS[] = {
-        { sb::KEY_DPAD, "", "Move" }, { 0, "", "edges wrap round" },
+        { sb::KEY_DPAD, "", "Move" }, { 0, "", "out one side," }, { 0, "", "in the other" },
     };
     constexpr sb::controls_label PLATFORM_LABELS[] = {
         { 0, "Box", "big jump" }, { 0, "Cracked", "1 jump only" },

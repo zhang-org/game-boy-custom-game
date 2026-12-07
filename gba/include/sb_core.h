@@ -1,4 +1,4 @@
-// Snowberry shared framework. Every scene and mini game uses these helpers.
+// Christmas Park shared framework. Every scene and mini game uses these helpers.
 //
 // Screen: 240x160. Butano coordinates are centred: (0, 0) is the middle of the screen,
 // x runs -120..119 and y runs -80..79.

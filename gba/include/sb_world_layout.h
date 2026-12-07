@@ -18,7 +18,7 @@ namespace sb
         "TT...1..B.4B.B.N...BB.BBBBBBB.TT",
         "TT.::::::::::::::::::::::3:::.TT",
         "TT.::::::::::::::::::::::::::BTT",
-        "TT......BBB..B.:.B...........TTT",
+        "TT.......BB..B.:.B...........TTT",
         "TTBBBBBB.......:.........o....TT",
         "TTBBBBBBN.N....:..............TT",
         "TTBBBBBB......BBB...BBB.BBBBBBBT",
@@ -219,7 +219,6 @@ namespace sb
     constexpr world_rect world_reindeer_yard = { 3, 4, 7, 5 };
     constexpr world_cell world_hay_cells[2] = { { 3, 4 }, { 3, 5 } };
     // Alyssa's riding things by the pony's lane (decision 0052; blocked cells): press A facing one.
-    constexpr world_cell world_saddle_rack = { 8, 9 };
     constexpr world_cell world_pony_hay = { 9, 9 };
     constexpr world_cell world_carrot_bucket = { 10, 9 };
     // Easton the cat's patch of snow (decision 0073) and his pot of cat grass on it (a blocked cell).
@@ -239,7 +238,7 @@ namespace sb
 
     // Hidden presents (world_fx 16 + i, each its own colour and size): walkable cells off the paths (one is on the ice).
     constexpr int world_present_count = 10;
-    constexpr world_cell world_present_spots[world_present_count] = { { 2, 4 }, { 6, 25 }, { 30, 21 }, { 28, 27 }, { 21, 2 }, { 2, 9 }, { 23, 22 }, { 29, 3 }, { 24, 11 }, { 5, 27 } };
+    constexpr world_cell world_present_spots[world_present_count] = { { 2, 4 }, { 6, 25 }, { 30, 20 }, { 28, 27 }, { 21, 2 }, { 2, 9 }, { 23, 22 }, { 29, 3 }, { 24, 11 }, { 5, 27 } };
     // The pond puzzle's quickest solution (make_world.py check_ice(), decisions 0037 and 0045), for the dev ROM's
     // tour and SCENARIO=ice: the shore cell to start from and the moves in order ('L', 'R', 'U', 'D').
     constexpr world_cell world_ice_start = { 9, 23 };
@@ -270,8 +269,8 @@ namespace sb
         { { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff } },
         { { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xfffffffc, 0xaaa80000 }, { 0xffffffff, 0xffffffff }, { 0x0, 0x0 }, { 0x0, 0x0 }, { 0x0, 0x0 }, { 0x0, 0x0 }, { 0xfffffffc, 0x0 }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xfffffffe, 0x55556aaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff } },
         { { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xa, 0xaaaaaaaa }, { 0x80000000, 0xaaa80000 }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0x555556aa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0x555556aa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0x5555556a, 0xaaaaaaaa }, { 0xfffffffd, 0xfffffffd }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff } },
-        { { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xaaaaaaaa, 0x56aaaaaa }, { 0xaaaaaaaa, 0x55556aaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0x56aaaaaa }, { 0xaaaaaaaa, 0x55556aaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xfffffffe }, { 0xaaaaaaaa, 0xfffffffe }, { 0xaaaaaaaa, 0xfffffffe }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0x55556aaa, 0xaaaaaaaa }, { 0xaaa55555, 0xfffffffd }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0x5555aaaa }, { 0x55556aaa, 0xaaaaaaaa }, { 0xaaa55555, 0xfffffffd }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0x555555aa }, { 0xaaaaaaaa, 0x5555556a }, { 0xaaaaaaaa, 0x555555aa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff } },
-        { { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0x55555555, 0xfffffffd }, { 0xaaa95555, 0xfffffffd }, { 0x5aaaaaaa, 0xfffffffe }, { 0x55555555, 0xfffffffd }, { 0xaaa95555, 0xfffffffd }, { 0xfffffffe, 0xfffffffe }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0x5555aaaa, 0x6aaaaaaa }, { 0xaaa95555, 0x55555555 }, { 0xfffffffe, 0x6aaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0x5555555a, 0xaaaaaaaa }, { 0x55555555, 0x55555555 }, { 0x55555555, 0x55555555 }, { 0x95555555, 0x55555555 }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xfffffffe }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff } },
+        { { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xaaaaaaaa, 0x56aaaaaa }, { 0xaaaaaaaa, 0x55556aaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0x56aaaaaa }, { 0xaaaaaaaa, 0x55556aaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xfffffffe }, { 0xaaaaaaaa, 0xfffffffe }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0x55556aaa, 0xaaaaaaaa }, { 0xaaa55555, 0xfffffffd }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0x5555aaaa }, { 0x55556aaa, 0xaaaaaaaa }, { 0xaaa55555, 0xfffffffd }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0x555555aa }, { 0xaaaaaaaa, 0x5555556a }, { 0xaaaaaaaa, 0x555555aa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff } },
+        { { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0x55555555, 0xfffffffd }, { 0xaaa95555, 0xfffffffd }, { 0x5aaaaaaa, 0xfffffffe }, { 0x55555555, 0xfffffffd }, { 0xaaa95555, 0xfffffffd }, { 0xaaaaaaaa, 0xfffffffe }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0x5555aaaa, 0x6aaaaaaa }, { 0xaaa95555, 0x55555555 }, { 0xfffffffe, 0x6aaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0x5555555a, 0xaaaaaaaa }, { 0x55555555, 0x55555555 }, { 0x55555555, 0x55555555 }, { 0x95555555, 0x55555555 }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xfffffffe }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff } },
         { { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaa, 0xaaaaaaaa }, { 0xaaa00000, 0xaaaaa000 }, { 0x55555555, 0x55555555 }, { 0x55555555, 0x55555555 }, { 0xaaa9, 0x55555555 }, { 0xaaa00000, 0xaaaaa000 }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0x55555556, 0xaaaaaaaa }, { 0x55555555, 0x55555555 }, { 0x55555555, 0x55555555 }, { 0x55555555, 0x55555555 }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xfffffffe, 0x5aaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xaaaaaaaa, 0x5555555a }, { 0xaaaaaaaa, 0x5555555a }, { 0xa, 0x5aaaaaaa }, { 0xfffffffc, 0xaaa80000 }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff } },
         { { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xaaaaaaaa, 0x5556aaaa }, { 0xaaaaaaaa, 0x5556aaaa }, { 0xaaaaaaaa, 0x5556aaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0x556aaaaa, 0xaaaaaaaa }, { 0x55555555, 0xfffffffd }, { 0x55555555, 0xfffffffd }, { 0xaaaaa555, 0xfffffffd }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0x55555556, 0xaaaaaaaa }, { 0x55555555, 0xfffffffd }, { 0x55555555, 0xfffffffd }, { 0x55555555, 0xfffffffd }, { 0x5aaaaaaa, 0xaaaaaaaa }, { 0x55555555, 0xfffffffd }, { 0x55555555, 0xfffffffd }, { 0x55555555, 0xfffffffd }, { 0x55555555, 0xfffffffd }, { 0x556aaa95, 0xfffffffd }, { 0xfffffffd, 0xfffffffd }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff } },
         { { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0x55555555, 0xfffffffd }, { 0x55555555, 0xfffffffd }, { 0xa5555555, 0xfffffffd }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xaaaaaaaa, 0xaaaaaaaa }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xfffffffe, 0xaaaaaaaa }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff } },
@@ -296,8 +295,123 @@ namespace sb
         { { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff }, { 0xffffffff, 0xffffffff } },
     };
 
-    // Whether each hidden present (world_present_spots) is drawn behind the top layer (depth_audit.py).
-    constexpr bool world_present_behind[world_present_count] = { false, false, true, false, false, true, false, false, true, false };
+    // The hidden presents (world_present_spots) and the top layer (depth_audit.py), as world_depth's bits:
+    // 1 = drawn behind it, 2 = nothing on it overlaps the present (either is fine).
+    constexpr unsigned char world_present_depth[world_present_count] = { 2, 2, 2, 2, 2, 1, 2, 2, 1, 2 };
+
+    // Where a snowball splats on the map itself (depth_audit.py splat_spots(), decision 0109), thrown from a
+    // last free cell: `way` 0 down, 1 up, 2 left, 3 right, 4 up at something right above you. x, y: the
+    // splat's centre (map pixels). line: where the thing it hit stands (in front of everything on that line or
+    // higher, behind everything lower). depth: world_depth's bits, and 4 = on the back of the thing, out of sight.
+    struct world_splat { unsigned char cell_x, cell_y, way, depth; short x, y, line; };
+    constexpr int world_splat_count = 419;
+    constexpr world_splat world_splats[world_splat_count] = {
+        { 21, 2, 1, 0, 344, 27, 32 }, { 21, 2, 2, 0, 328, 36, 48 }, { 21, 2, 4, 0, 344, 13, 32 }, { 22, 2, 1, 0, 360, 27, 32 },
+        { 22, 2, 3, 2, 376, 36, 48 }, { 22, 2, 4, 0, 360, 13, 32 }, { 28, 2, 1, 0, 456, 27, 32 }, { 28, 2, 2, 2, 440, 36, 48 },
+        { 28, 2, 4, 0, 456, 13, 32 }, { 29, 2, 1, 0, 472, 27, 32 }, { 29, 2, 3, 0, 488, 35, 48 }, { 29, 2, 4, 0, 472, 13, 32 },
+        { 21, 3, 2, 2, 328, 52, 96 }, { 22, 3, 3, 2, 376, 52, 64 }, { 28, 3, 2, 2, 440, 52, 64 }, { 29, 3, 3, 0, 488, 51, 64 },
+        { 2, 4, 1, 0, 40, 59, 64 }, { 2, 4, 2, 0, 24, 67, 80 }, { 2, 4, 3, 2, 56, 68, 80 }, { 2, 4, 4, 0, 40, 45, 64 },
+        { 21, 4, 2, 0, 328, 68, 96 }, { 22, 4, 0, 2, 360, 84, 96 }, { 22, 4, 3, 2, 376, 68, 80 }, { 28, 4, 0, 2, 456, 84, 96 },
+        { 28, 4, 2, 2, 440, 68, 80 }, { 29, 4, 3, 0, 488, 67, 80 }, { 2, 5, 2, 0, 24, 83, 96 }, { 2, 5, 3, 2, 56, 84, 96 },
+        { 21, 5, 2, 0, 328, 84, 96 }, { 21, 5, 3, 2, 360, 84, 96 }, { 29, 5, 2, 2, 456, 84, 96 }, { 29, 5, 3, 0, 488, 83, 96 },
+        { 2, 6, 2, 0, 24, 99, 112 }, { 3, 6, 1, 2, 56, 92, 96 }, { 3, 6, 4, 2, 56, 75, 96 }, { 4, 6, 1, 2, 72, 92, 96 },
+        { 4, 6, 4, 2, 72, 75, 96 }, { 5, 6, 1, 2, 88, 92, 96 }, { 5, 6, 4, 2, 88, 75, 96 }, { 6, 6, 1, 2, 104, 92, 96 },
+        { 6, 6, 4, 2, 104, 75, 96 }, { 7, 6, 1, 2, 120, 92, 96 }, { 7, 6, 3, 2, 136, 100, 112 }, { 7, 6, 4, 2, 120, 75, 96 },
+        { 9, 6, 1, 2, 152, 91, 96 }, { 9, 6, 2, 2, 136, 100, 112 }, { 9, 6, 4, 0, 152, 75, 96 }, { 10, 6, 1, 2, 168, 91, 96 },
+        { 10, 6, 3, 0, 184, 100, 112 }, { 10, 6, 4, 0, 168, 75, 96 }, { 12, 6, 1, 0, 200, 91, 96 }, { 12, 6, 2, 0, 184, 100, 112 },
+        { 12, 6, 3, 2, 216, 100, 112 }, { 12, 6, 4, 0, 200, 77, 96 }, { 14, 6, 1, 0, 232, 91, 96 }, { 14, 6, 2, 2, 216, 100, 112 },
+        { 14, 6, 4, 0, 232, 75, 96 }, { 15, 6, 1, 0, 248, 91, 96 }, { 15, 6, 4, 0, 248, 75, 96 }, { 16, 6, 1, 0, 264, 91, 96 },
+        { 16, 6, 4, 0, 264, 75, 96 }, { 17, 6, 1, 0, 280, 91, 96 }, { 17, 6, 4, 0, 280, 75, 96 }, { 18, 6, 1, 0, 296, 91, 96 },
+        { 18, 6, 3, 0, 312, 102, 112 }, { 18, 6, 4, 0, 296, 75, 96 }, { 21, 6, 2, 0, 328, 102, 112 }, { 21, 6, 3, 2, 360, 100, 112 },
+        { 29, 6, 2, 2, 456, 100, 112 }, { 29, 6, 3, 0, 488, 99, 112 }, { 2, 7, 2, 0, 24, 115, 128 }, { 8, 7, 1, 2, 136, 108, 112 },
+        { 8, 7, 4, 0, 136, 93, 112 }, { 11, 7, 1, 0, 184, 107, 112 }, { 11, 7, 4, 0, 184, 93, 112 }, { 13, 7, 1, 2, 216, 108, 112 },
+        { 13, 7, 4, 0, 216, 93, 112 }, { 19, 7, 1, 2, 312, 108, 112 }, { 19, 7, 4, 0, 312, 93, 112 }, { 20, 7, 1, 2, 328, 108, 112 },
+        { 20, 7, 4, 0, 334, 93, 112 }, { 22, 7, 1, 2, 360, 108, 112 }, { 22, 7, 4, 2, 360, 91, 112 }, { 23, 7, 1, 2, 376, 108, 112 },
+        { 23, 7, 4, 2, 376, 91, 112 }, { 24, 7, 1, 2, 392, 108, 112 }, { 24, 7, 4, 2, 392, 91, 112 }, { 25, 7, 1, 2, 408, 108, 112 },
+        { 25, 7, 4, 2, 408, 91, 112 }, { 26, 7, 1, 2, 424, 108, 112 }, { 26, 7, 4, 2, 424, 91, 112 }, { 27, 7, 1, 2, 440, 108, 112 },
+        { 27, 7, 4, 2, 440, 91, 112 }, { 28, 7, 1, 2, 456, 108, 112 }, { 28, 7, 4, 2, 456, 91, 112 }, { 29, 7, 0, 0, 472, 131, 144 },
+        { 29, 7, 3, 0, 488, 115, 128 }, { 2, 8, 2, 0, 24, 131, 144 }, { 9, 8, 0, 2, 152, 148, 160 }, { 10, 8, 0, 2, 168, 148, 160 },
+        { 13, 8, 0, 0, 216, 148, 160 }, { 17, 8, 0, 0, 280, 148, 160 }, { 28, 8, 3, 0, 472, 131, 144 }, { 2, 9, 0, 0, 40, 164, 208 },
+        { 2, 9, 2, 0, 24, 147, 160 }, { 3, 9, 0, 0, 56, 164, 208 }, { 4, 9, 0, 0, 72, 164, 208 }, { 5, 9, 0, 0, 88, 164, 208 },
+        { 6, 9, 0, 0, 104, 164, 208 }, { 7, 9, 0, 0, 120, 164, 208 }, { 8, 9, 3, 2, 152, 148, 160 }, { 11, 9, 2, 2, 168, 148, 160 },
+        { 12, 9, 3, 0, 216, 148, 160 }, { 14, 9, 2, 0, 216, 148, 160 }, { 16, 9, 3, 0, 280, 148, 160 }, { 18, 9, 2, 0, 280, 148, 160 },
+        { 25, 9, 0, 2, 408, 164, 176 }, { 28, 9, 3, 0, 472, 148, 160 }, { 8, 10, 2, 0, 120, 164, 208 }, { 9, 10, 1, 2, 152, 156, 160 },
+        { 9, 10, 4, 2, 152, 139, 160 }, { 10, 10, 1, 2, 168, 156, 160 }, { 10, 10, 4, 2, 168, 139, 160 }, { 13, 10, 1, 0, 216, 155, 160 },
+        { 13, 10, 4, 0, 216, 139, 160 }, { 17, 10, 1, 0, 280, 155, 160 }, { 17, 10, 4, 0, 280, 139, 160 }, { 24, 10, 3, 2, 408, 164, 176 },
+        { 26, 10, 2, 2, 408, 164, 176 }, { 29, 10, 1, 0, 472, 155, 160 }, { 29, 10, 3, 0, 488, 163, 176 }, { 29, 10, 4, 0, 472, 141, 160 },
+        { 8, 11, 2, 0, 120, 180, 208 }, { 14, 11, 0, 0, 232, 196, 268 }, { 15, 11, 0, 5, 248, 184, 193 }, { 16, 11, 0, 0, 264, 196, 268 },
+        { 20, 11, 0, 5, 328, 184, 193 }, { 21, 11, 0, 5, 344, 184, 193 }, { 22, 11, 0, 5, 360, 184, 193 }, { 24, 11, 0, 0, 398, 196, 240 },
+        { 25, 11, 0, 0, 408, 196, 240 }, { 25, 11, 1, 2, 408, 172, 176 }, { 25, 11, 4, 2, 408, 155, 176 }, { 26, 11, 0, 0, 424, 196, 240 },
+        { 27, 11, 0, 0, 440, 196, 240 }, { 28, 11, 0, 0, 456, 196, 240 }, { 29, 11, 0, 0, 472, 196, 240 }, { 29, 11, 3, 0, 488, 180, 192 },
+        { 8, 12, 0, 0, 136, 212, 256 }, { 8, 12, 2, 0, 120, 196, 208 }, { 9, 12, 0, 0, 152, 212, 256 }, { 10, 12, 0, 0, 168, 212, 256 },
+        { 13, 12, 3, 0, 232, 196, 268 }, { 17, 12, 2, 0, 264, 196, 268 }, { 19, 12, 3, 0, 328, 196, 240 }, { 23, 12, 2, 0, 360, 196, 240 },
+        { 23, 12, 3, 0, 398, 196, 240 }, { 2, 13, 0, 2, 40, 228, 240 }, { 2, 13, 1, 0, 40, 203, 208 }, { 2, 13, 2, 0, 24, 211, 224 },
+        { 2, 13, 4, 0, 40, 187, 208 }, { 3, 13, 1, 0, 56, 203, 208 }, { 3, 13, 4, 0, 56, 187, 208 }, { 4, 13, 1, 0, 72, 203, 208 },
+        { 4, 13, 4, 0, 72, 187, 208 }, { 5, 13, 1, 0, 88, 203, 208 }, { 5, 13, 4, 0, 88, 187, 208 }, { 6, 13, 1, 0, 104, 203, 208 },
+        { 6, 13, 3, 0, 114, 222, 224 }, { 6, 13, 4, 0, 104, 187, 208 }, { 11, 13, 2, 0, 168, 212, 256 }, { 13, 13, 3, 0, 232, 212, 268 },
+        { 17, 13, 2, 0, 264, 212, 268 }, { 19, 13, 3, 2, 328, 212, 240 }, { 23, 13, 2, 2, 360, 212, 240 }, { 23, 13, 3, 0, 398, 212, 240 },
+        { 3, 14, 2, 2, 40, 228, 240 }, { 7, 14, 1, 2, 120, 230, 224 }, { 7, 14, 3, 2, 136, 228, 256 }, { 7, 14, 4, 0, 126, 196, 224 },
+        { 11, 14, 2, 2, 168, 228, 256 }, { 13, 14, 0, 0, 222, 244, 268 }, { 13, 14, 3, 0, 232, 228, 268 }, { 17, 14, 0, 0, 274, 244, 268 },
+        { 17, 14, 2, 0, 264, 228, 268 }, { 19, 14, 3, 0, 328, 233, 256 }, { 23, 14, 2, 0, 360, 233, 256 }, { 23, 14, 3, 0, 398, 228, 240 },
+        { 2, 15, 1, 2, 40, 236, 240 }, { 2, 15, 2, 0, 24, 243, 256 }, { 2, 15, 4, 2, 40, 219, 240 }, { 6, 15, 0, 0, 104, 260, 272 },
+        { 7, 15, 3, 0, 136, 249, 272 }, { 11, 15, 2, 0, 168, 249, 272 }, { 12, 15, 3, 0, 222, 244, 268 }, { 18, 15, 2, 0, 274, 244, 268 },
+        { 19, 15, 3, 0, 328, 244, 256 }, { 21, 15, 1, 2, 344, 235, 240 }, { 21, 15, 2, 0, 328, 244, 256 }, { 21, 15, 3, 0, 360, 244, 256 },
+        { 21, 15, 4, 2, 344, 219, 240 }, { 23, 15, 2, 0, 360, 244, 256 }, { 24, 15, 1, 0, 398, 235, 240 }, { 24, 15, 4, 0, 398, 219, 240 },
+        { 25, 15, 1, 0, 408, 235, 240 }, { 25, 15, 4, 0, 408, 219, 240 }, { 26, 15, 1, 0, 424, 235, 240 }, { 26, 15, 4, 0, 424, 219, 240 },
+        { 27, 15, 1, 0, 440, 235, 240 }, { 27, 15, 4, 0, 440, 219, 240 }, { 28, 15, 1, 0, 456, 235, 240 }, { 28, 15, 4, 0, 456, 219, 240 },
+        { 29, 15, 1, 0, 472, 235, 240 }, { 29, 15, 3, 0, 488, 246, 256 }, { 29, 15, 4, 0, 472, 219, 240 }, { 2, 16, 2, 0, 24, 259, 272 },
+        { 5, 16, 3, 0, 104, 260, 272 }, { 7, 16, 2, 0, 104, 260, 272 }, { 7, 16, 3, 0, 136, 260, 272 }, { 9, 16, 1, 2, 152, 251, 256 },
+        { 9, 16, 2, 0, 136, 260, 272 }, { 9, 16, 3, 0, 168, 260, 272 }, { 9, 16, 4, 2, 152, 235, 256 }, { 11, 16, 2, 0, 168, 260, 272 },
+        { 13, 16, 1, 0, 222, 252, 268 }, { 13, 16, 3, 0, 232, 260, 272 }, { 13, 16, 4, 0, 222, 235, 268 }, { 17, 16, 1, 0, 274, 252, 268 },
+        { 17, 16, 2, 0, 264, 260, 272 }, { 17, 16, 4, 0, 274, 235, 268 }, { 20, 16, 1, 0, 328, 251, 256 }, { 20, 16, 4, 0, 328, 235, 256 },
+        { 22, 16, 1, 0, 360, 251, 256 }, { 22, 16, 4, 0, 360, 235, 256 }, { 29, 16, 3, 0, 488, 270, 288 }, { 2, 17, 2, 0, 24, 275, 288 },
+        { 6, 17, 1, 0, 104, 267, 272 }, { 6, 17, 4, 0, 104, 253, 272 }, { 8, 17, 1, 0, 136, 267, 272 }, { 8, 17, 4, 0, 136, 251, 272 },
+        { 10, 17, 1, 0, 168, 267, 272 }, { 10, 17, 4, 0, 168, 251, 272 }, { 14, 17, 1, 2, 232, 267, 272 }, { 14, 17, 4, 0, 232, 251, 272 },
+        { 15, 17, 1, 2, 248, 267, 272 }, { 15, 17, 4, 0, 248, 251, 272 }, { 16, 17, 1, 2, 264, 267, 272 }, { 16, 17, 4, 0, 264, 251, 272 },
+        { 29, 17, 3, 0, 488, 275, 288 }, { 2, 18, 0, 2, 40, 308, 320 }, { 2, 18, 2, 0, 24, 291, 304 }, { 3, 18, 0, 2, 56, 308, 320 },
+        { 4, 18, 0, 2, 72, 308, 320 }, { 22, 18, 0, 2, 360, 308, 320 }, { 29, 18, 3, 0, 488, 291, 304 }, { 5, 19, 2, 2, 72, 308, 320 },
+        { 21, 19, 3, 2, 360, 308, 320 }, { 23, 19, 2, 2, 360, 308, 320 }, { 29, 19, 3, 0, 488, 308, 320 }, { 5, 20, 2, 2, 72, 324, 336 },
+        { 22, 20, 1, 2, 360, 316, 320 }, { 22, 20, 4, 2, 360, 299, 320 }, { 30, 20, 1, 0, 488, 315, 320 }, { 30, 20, 3, 0, 504, 323, 336 },
+        { 30, 20, 4, 0, 488, 301, 320 }, { 3, 21, 1, 2, 56, 332, 336 }, { 3, 21, 2, 2, 40, 340, 352 }, { 3, 21, 3, 2, 72, 340, 352 },
+        { 3, 21, 4, 2, 56, 315, 336 }, { 5, 21, 0, 2, 88, 356, 368 }, { 5, 21, 2, 2, 72, 340, 352 }, { 6, 21, 0, 2, 104, 356, 368 },
+        { 7, 21, 0, 2, 120, 356, 368 }, { 10, 21, 0, 0, 168, 356, 400 }, { 11, 21, 0, 0, 184, 356, 400 }, { 12, 21, 0, 0, 200, 356, 400 },
+        { 13, 21, 0, 0, 216, 356, 400 }, { 17, 21, 0, 0, 280, 356, 400 }, { 18, 21, 0, 0, 296, 356, 400 }, { 19, 21, 0, 0, 312, 356, 400 },
+        { 20, 21, 0, 0, 328, 356, 400 }, { 21, 21, 0, 0, 344, 356, 400 }, { 22, 21, 0, 0, 360, 356, 400 }, { 30, 21, 0, 0, 488, 355, 368 },
+        { 30, 21, 3, 0, 504, 339, 352 }, { 2, 22, 1, 2, 40, 348, 352 }, { 2, 22, 2, 0, 24, 355, 368 }, { 2, 22, 4, 2, 40, 331, 352 },
+        { 4, 22, 1, 2, 72, 348, 352 }, { 4, 22, 3, 2, 88, 356, 368 }, { 4, 22, 4, 2, 72, 331, 352 }, { 8, 22, 2, 2, 120, 356, 368 },
+        { 9, 22, 3, 0, 168, 356, 400 }, { 14, 22, 2, 0, 216, 356, 400 }, { 16, 22, 3, 0, 280, 356, 400 }, { 23, 22, 2, 0, 360, 356, 400 },
+        { 24, 22, 0, 0, 392, 372, 416 }, { 25, 22, 0, 0, 408, 372, 416 }, { 26, 22, 0, 0, 424, 372, 416 }, { 27, 22, 0, 0, 440, 372, 416 },
+        { 28, 22, 0, 0, 456, 372, 416 }, { 29, 22, 3, 0, 488, 355, 368 }, { 2, 23, 0, 2, 40, 388, 400 }, { 2, 23, 2, 0, 24, 371, 384 },
+        { 5, 23, 1, 2, 88, 364, 368 }, { 5, 23, 4, 2, 88, 347, 368 }, { 6, 23, 0, 2, 104, 388, 400 }, { 6, 23, 1, 2, 104, 364, 368 },
+        { 6, 23, 4, 2, 104, 347, 368 }, { 7, 23, 1, 2, 120, 364, 368 }, { 7, 23, 4, 2, 120, 347, 368 }, { 9, 23, 3, 0, 168, 372, 400 },
+        { 14, 23, 2, 0, 216, 372, 400 }, { 16, 23, 3, 0, 280, 372, 400 }, { 23, 23, 2, 0, 360, 372, 400 }, { 23, 23, 3, 0, 392, 372, 416 },
+        { 29, 23, 2, 0, 456, 372, 416 }, { 29, 23, 3, 0, 488, 371, 384 }, { 3, 24, 2, 2, 40, 388, 400 }, { 5, 24, 3, 2, 104, 388, 400 },
+        { 7, 24, 2, 2, 104, 388, 400 }, { 8, 24, 0, 2, 136, 404, 416 }, { 9, 24, 3, 0, 168, 388, 400 }, { 14, 24, 2, 0, 216, 388, 400 },
+        { 16, 24, 3, 0, 280, 385, 400 }, { 23, 24, 2, 0, 360, 388, 400 }, { 23, 24, 3, 0, 392, 388, 416 }, { 29, 24, 2, 0, 456, 388, 416 },
+        { 29, 24, 3, 0, 488, 387, 400 }, { 2, 25, 1, 2, 40, 396, 400 }, { 2, 25, 2, 0, 24, 403, 416 }, { 2, 25, 4, 2, 40, 379, 400 },
+        { 6, 25, 0, 2, 104, 420, 432 }, { 6, 25, 1, 2, 104, 396, 400 }, { 6, 25, 4, 2, 104, 379, 400 }, { 7, 25, 3, 2, 136, 404, 416 },
+        { 9, 25, 2, 2, 136, 404, 416 }, { 10, 25, 1, 0, 168, 395, 400 }, { 10, 25, 4, 0, 168, 379, 400 }, { 11, 25, 1, 0, 184, 395, 400 },
+        { 11, 25, 4, 0, 184, 379, 400 }, { 12, 25, 1, 0, 200, 395, 400 }, { 12, 25, 4, 0, 200, 379, 400 }, { 13, 25, 1, 0, 216, 395, 400 },
+        { 13, 25, 4, 0, 216, 379, 400 }, { 16, 25, 3, 0, 280, 405, 416 }, { 18, 25, 1, 0, 296, 395, 400 }, { 18, 25, 2, 0, 280, 405, 416 },
+        { 18, 25, 4, 0, 296, 379, 400 }, { 19, 25, 1, 0, 312, 395, 400 }, { 19, 25, 4, 0, 312, 379, 400 }, { 20, 25, 1, 0, 328, 395, 400 },
+        { 20, 25, 4, 0, 328, 379, 400 }, { 21, 25, 1, 0, 344, 395, 400 }, { 21, 25, 4, 0, 344, 379, 400 }, { 22, 25, 1, 0, 360, 395, 400 },
+        { 22, 25, 4, 0, 360, 379, 400 }, { 23, 25, 3, 0, 392, 404, 416 }, { 29, 25, 2, 0, 456, 404, 416 }, { 29, 25, 3, 0, 488, 403, 416 },
+        { 2, 26, 2, 0, 24, 419, 432 }, { 4, 26, 0, 2, 72, 436, 448 }, { 5, 26, 3, 2, 104, 420, 432 }, { 7, 26, 2, 2, 104, 420, 432 },
+        { 8, 26, 1, 2, 136, 412, 416 }, { 8, 26, 4, 2, 136, 395, 416 }, { 17, 26, 1, 0, 280, 411, 416 }, { 17, 26, 4, 0, 280, 397, 416 },
+        { 24, 26, 1, 0, 392, 411, 416 }, { 24, 26, 4, 0, 392, 395, 416 }, { 25, 26, 1, 0, 408, 411, 416 }, { 25, 26, 4, 0, 408, 395, 416 },
+        { 26, 26, 1, 0, 424, 411, 416 }, { 26, 26, 4, 0, 424, 395, 416 }, { 27, 26, 1, 0, 440, 411, 416 }, { 27, 26, 4, 0, 440, 395, 416 },
+        { 28, 26, 1, 0, 456, 411, 416 }, { 28, 26, 4, 0, 456, 395, 416 }, { 29, 26, 3, 0, 488, 419, 432 }, { 2, 27, 0, 0, 40, 451, 464 },
+        { 2, 27, 2, 0, 24, 435, 448 }, { 3, 27, 0, 0, 56, 451, 464 }, { 3, 27, 3, 2, 72, 436, 448 }, { 5, 27, 2, 2, 72, 436, 448 },
+        { 6, 27, 1, 2, 104, 428, 432 }, { 6, 27, 4, 2, 104, 411, 432 }, { 7, 27, 0, 0, 120, 451, 464 }, { 8, 27, 0, 0, 136, 451, 464 },
+        { 9, 27, 0, 0, 152, 451, 464 }, { 29, 27, 0, 0, 472, 451, 464 }, { 29, 27, 3, 0, 488, 435, 448 }, { 4, 28, 0, 0, 72, 467, 480 },
+        { 4, 28, 1, 2, 72, 444, 448 }, { 4, 28, 2, 0, 56, 451, 464 }, { 4, 28, 4, 2, 72, 427, 448 }, { 5, 28, 0, 0, 88, 467, 480 },
+        { 6, 28, 0, 0, 104, 467, 480 }, { 6, 28, 3, 0, 120, 451, 464 }, { 10, 28, 0, 0, 168, 467, 480 }, { 10, 28, 2, 0, 152, 451, 464 },
+        { 11, 28, 0, 0, 184, 467, 480 }, { 12, 28, 0, 0, 200, 467, 480 }, { 13, 28, 0, 0, 216, 467, 480 }, { 14, 28, 0, 0, 232, 467, 480 },
+        { 15, 28, 0, 0, 248, 467, 480 }, { 16, 28, 0, 0, 264, 467, 480 }, { 17, 28, 0, 0, 280, 467, 480 }, { 18, 28, 0, 0, 296, 467, 480 },
+        { 19, 28, 0, 0, 312, 467, 480 }, { 20, 28, 0, 0, 328, 467, 480 }, { 21, 28, 0, 0, 344, 467, 480 }, { 22, 28, 0, 0, 360, 467, 480 },
+        { 23, 28, 0, 0, 376, 467, 480 }, { 24, 28, 0, 0, 392, 467, 480 }, { 25, 28, 0, 0, 408, 467, 480 }, { 26, 28, 0, 0, 424, 467, 480 },
+        { 27, 28, 0, 0, 440, 467, 480 }, { 28, 28, 0, 0, 456, 467, 480 }, { 28, 28, 3, 0, 472, 451, 464 },
+    };
 
     // Dev ROM depth sweep (SCENARIO=depth): the cells where a person overlaps something on the top layer,
     // visited one by one with a screenshot each.

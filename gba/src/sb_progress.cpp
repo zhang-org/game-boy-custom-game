@@ -376,6 +376,17 @@ namespace sb::progress
         return count;
     }
 
+    int presents_left()
+    {
+        return PRESENT_COUNT - presents_found_count();
+    }
+
+    bool ending_due()
+    {
+        // (all_gold() counts earned ornaments: the last one is handed over first, then the ending starts)
+        return all_gold() && presents_left() == 0 && ! ending_seen() && pending_handover_game() < 0;
+    }
+
     bool present_found(int index)
     {
         return index >= 0 && index < PRESENT_COUNT && field(present_slot(index), present_bit(index), 1);
@@ -1006,6 +1017,36 @@ namespace sb::progress
         check(pending_handover_game() != -1, "all gold leaves handovers pending");
         debug_set_awarded(GAME_CLIMB, TIER_GOLD);
         check(awarded_tier(GAME_CLIMB) == TIER_GOLD, "debug awarded");
+
+        // The ending (decision 0105): every Gold handed over and all the presents, whichever comes last, and only once.
+        // A save that saw it with presents missing (before v0.7) stays finished.
+        check(ending_seen() && presents_left() == PRESENT_COUNT - 3 && ! ending_due(), "ending: seen, presents missing");
+        set_field(STATE_SLOT, ENDING_BIT, 1, 0);
+
+        for(int game = 0; game < GAME_COUNT; ++game)
+        {
+            mark_awarded(game);
+        }
+
+        check(! ending_due(), "ending: all gold, presents missing");
+
+        for(int present = 0; present < PRESENT_COUNT; ++present)
+        {
+            check(! ending_due(), "ending: not before the last present");
+            set_present_found(present);
+        }
+
+        check(presents_left() == 0 && ending_due(), "ending: all gold, all presents");
+        debug_set_awarded(GAME_SLED, TIER_SILVER);
+        check(! ending_due(), "ending: the last handover first");
+        debug_set_earned(GAME_SLED, TIER_SILVER);
+        check(! ending_due(), "ending: all presents, a gold missing");
+        debug_set_earned(GAME_SLED, TIER_GOLD);
+        mark_awarded(GAME_SLED);
+        save_init();
+        check(ending_due(), "ending: due after a reload");
+        set_ending_seen();
+        check(! ending_due(), "ending: only once");
 
         // Play counters (sb_save.h, slot 28): 4 bits per game, halved when one would pass 15
         check(most_played_game() == -1 && play_count(GAME_SLED) == 0, "no plays on a fresh save");

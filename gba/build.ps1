@@ -1,7 +1,7 @@
-# Builds the GBA game (gba\snowberry.gba). Windows version of build.sh - keep them doing the same thing.
+# Builds the GBA game (gba\christmas_park.gba). Windows version of build.sh - keep them doing the same thing.
 #   .\build.ps1                          build
 #   .\build.ps1 -Run                     build, then open the ROM in mGBA
-#   .\build.ps1 -Dev                     build the dev ROM (gba\snowberry_dev.gba, in build_dev\, with -DSB_DEV)
+#   .\build.ps1 -Dev                     build the dev ROM (gba\christmas_park_dev.gba, in build_dev\, with -DSB_DEV)
 #   .\build.ps1 -Dev -Scenario <name>    dev ROM that boots straight into a scenario (e.g. intro, handover0, tour, or a game: sled)
 #   .\build.ps1 -Dev -Scenario <name> -Player <name>   ... played as that character (default Billy; adam/charly ignore it)
 #   .\build.ps1 -Dev -Run                build the dev ROM, then open it in mGBA (-Scenario, -Player and -Run can be combined)
@@ -80,15 +80,15 @@ $flagsFrom = 'the USERFLAGS environment variable ($env:USERFLAGS = $null to clea
 if ($PSBoundParameters.ContainsKey('UserFlags')) { $flags = $UserFlags; $flagsFrom = '-UserFlags' }
 if (-not $Dev -and $flags) {
     Write-Host "WARNING: normal build with extra flags from ${flagsFrom}: $flags"
-    Write-Host 'WARNING: this snowberry.gba is a test build, not the gift ROM.'
+    Write-Host 'WARNING: this christmas_park.gba is a test build, not the gift ROM.'
 }
 
 $jobs = if ($env:NUMBER_OF_PROCESSORS) { $env:NUMBER_OF_PROCESSORS } else { 4 }
 $makeArgs = @('-j', $jobs, "PYTHON=$python")
 if ($flags) { $makeArgs += "USERFLAGS=$flags" }
-$rom = 'snowberry.gba'
+$rom = 'christmas_park.gba'
 if ($Dev) {
-    $rom = 'snowberry_dev.gba'
+    $rom = 'christmas_park_dev.gba'
     # Build stamp shown by the dev ROM: short commit (+ if there are uncommitted changes) and the date.
     # Same as build.sh; the Makefile reads them from the environment.
     $ErrorActionPreference = 'Continue'

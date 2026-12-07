@@ -1,4 +1,4 @@
-// Dev ROM (snowberry_dev.gba only): the dev menu, progress presets, save snapshots, the test checklist and the
+// Dev ROM (christmas_park_dev.gba only): the dev menu, progress presets, save snapshots, the test checklist and the
 // state side of the scenarios. See sb_dev.h for who does what, and docs/decisions/0007-dev-sram-area.md for the
 // SRAM it uses (dev settings at 18688, snapshots at 19200; the normal ROM never touches either).
 //
@@ -42,7 +42,7 @@
     #define SB_BUILD_DATE "?"
 #endif
 
-// Until the variants builder's sb_variants.cpp is linked in: a Variants page that says there's nothing yet.
+// Fallback for builds without sb_variants.cpp: a Variants page that says there's nothing yet.
 // Its real (strong) definitions replace these.
 namespace sb
 {
@@ -253,6 +253,7 @@ namespace sb::dev
         constexpr int ALL_PRESENTS = (1 << progress::PRESENT_COUNT) - 1;
         constexpr int ICE_PRESENT = 1;          // world_present_spots[1] = (2, 24), on the pond (Charly's)
         constexpr int LAST_PRESENT = progress::PRESENT_COUNT - 1;   // PRESENT_LAST: (5, 27), Alyssa's, not on the ice
+        constexpr int SEVEN_PRESENTS = ALL_PRESENTS >> 3;           // the last three still hidden
         constexpr int DEFAULT_MEDIUM_GAME = GAME_SLED;
 
         // ------------------------------------------------------------------------------- scenarios
@@ -275,19 +276,21 @@ namespace sb::dev
             { "multi", "Three in one go" },
             { "lastgold", "Last Gold, ending" },
             { "ice", "Ice present" },
-            { "present10", "9 of 10 found" },
+            { "present10", "9 of 10, no Gold" },
             { "medium", "Medium open" },
             { "postending", "After ending" },
-            { "postgold", "Golden star" },
+            { "oldending", "Old ending, 7 of 10" },
+            { "goldsfirst", "Last Gold, 3 lost" },
+            { "lastpresent", "Last present, end" },
             { "adam", "Play as Adam" },
             { "charly", "Play as Charly" },
             { "tour", "Tour (17 checks)" },
             { "depth", "Depth sweep" },
             { "igloo", "Igloo fisher" },
-            { "looks", "Town photo tour" },
+            { "looks", "Park photo tour" },
             { "presents", "All 10 found" },
             { "malong", "Ma Long's news" },
-            { "malongbeat", "Ma Long beaten" },
+            { "malongbeat", "Paddle for Bo" },
             { "kingbait", "Billy's bait" },
             { "asbilly", "Bait, as Billy" },
             { "kingcaught", "King caught" },
@@ -866,7 +869,7 @@ namespace sb::dev
             { "One Gold left", "onegoldleft", "3333332", "3333332", 0, false },
             { "All Gold", "allgold", "3333333", "2222222", 0, false },
             { "All Gold + presents", "allgold5", "3333333", "2222222", ALL_PRESENTS, false },
-            { "After the ending", "postending", "3333333", "3333333", 0, true },
+            { "After the ending", "postending", "3333333", "3333333", ALL_PRESENTS, true },
         };
 
         constexpr int PRESET_COUNT = int(sizeof(PRESETS) / sizeof(PRESETS[0]));
@@ -1051,7 +1054,7 @@ namespace sb::dev
             "Handover: Ice Fishing", "Handover: Winter Derby", "Handover: Snowball",
             "Med/Hard open: Flap", "Med/Hard open: Ping Pong", "Med/Hard open: Sled", "Med/Hard open: Climb",
             "Med/Hard open: Fishing", "Med/Hard open: Horse", "Med/Hard open: Snowball",
-            "The ending", "Star on the tree", "Golden star (10 presents)",
+            "Ending after last Gold", "Star on the tree", "Ending after last present",
             "Presents 1 and 6", "Presents 2 (ice) and 7", "Presents 3 and 8", "Presents 4 and 9", "Presents 5 and 10",
             "Ice puzzle slide", "Snowman outfits", "High scores screen", "Ornament screen",
             "How to play, every game", "Music on/off (Select)", "Change character",
@@ -1235,8 +1238,8 @@ namespace sb::dev
         constexpr scenario STORY_LIST[] = {
             scenario::INTRO, scenario::HANDOVER_FLAPPY, scenario::HANDOVER_PINGPONG, scenario::HANDOVER_SLED,
             scenario::HANDOVER_CATCH, scenario::HANDOVER_FISHING, scenario::HANDOVER_HORSE,
-            scenario::HANDOVER_SNOWBALL, scenario::HANDOVER_MULTI, scenario::LAST_GOLD, scenario::POST_ENDING,
-            scenario::POST_ENDING_GOLD, scenario::AS_ADAM, scenario::AS_CHARLY,
+            scenario::HANDOVER_SNOWBALL, scenario::HANDOVER_MULTI, scenario::LAST_GOLD, scenario::GOLDS_FIRST,
+            scenario::PRESENT_ENDING, scenario::POST_ENDING, scenario::OLD_ENDING, scenario::AS_ADAM, scenario::AS_CHARLY,
         };
 
         constexpr scenario MAP_LIST[] = {
@@ -1447,6 +1450,7 @@ namespace sb::dev
             return GAME_FLAPPY;
 
         case scenario::LAST_GOLD:
+        case scenario::GOLDS_FIRST:
             return GAME_SNOWBALL;
 
         case scenario::MALONG:          // (back from Ping Pong with its Gold: on its doormat)
@@ -1480,7 +1484,7 @@ namespace sb::dev
 
     int scenario_present(scenario s)
     {
-        return s == scenario::ICE ? ICE_PRESENT : s == scenario::PRESENT_LAST ? LAST_PRESENT : -1;
+        return s == scenario::ICE ? ICE_PRESENT : s == scenario::PRESENT_LAST || s == scenario::PRESENT_ENDING ? LAST_PRESENT : -1;
     }
 
     void start_scenario(scenario s)
@@ -1520,9 +1524,11 @@ namespace sb::dev
                 break;
 
             case scenario::LAST_GOLD:
-                set_state("3333333", "3333332", 0, true, false);
+            case scenario::GOLDS_FIRST:
+                set_state("3333333", "3333332", s == scenario::LAST_GOLD ? ALL_PRESENTS : SEVEN_PRESENTS, true, false);
                 progress::dev_set_king_bait(true);      // (Billy gave it with the fishing Gold: he doesn't walk up)
                 progress::dev_set_skis(true);           // (and Cherry the skis with the Sled Gold, decision 0065)
+                progress::dev_set_malong_announced(true);       // (and Bo told you about Ma Long)
                 break;
 
             case scenario::ICE:
@@ -1538,16 +1544,15 @@ namespace sb::dev
                 set_state(digits(g_medium_game, '1').text, digits(g_medium_game, '1').text, 0, true, false);
                 break;
 
+            case scenario::PRESENT_ENDING:
             case scenario::POST_ENDING:
-                set_state("3333333", "3333333", 0, true, true);
+            case scenario::OLD_ENDING:
+                set_state("3333333", "3333333", s == scenario::POST_ENDING ? ALL_PRESENTS :
+                                                s == scenario::OLD_ENDING ? SEVEN_PRESENTS :
+                                                ALL_PRESENTS & ~(1 << LAST_PRESENT), true, s != scenario::PRESENT_ENDING);
                 progress::dev_set_king_bait(true);      // (as in lastgold)
                 progress::dev_set_skis(true);
-                break;
-
-            case scenario::POST_ENDING_GOLD:
-                set_state("3333333", "3333333", ALL_PRESENTS, true, true);
-                progress::dev_set_king_bait(true);
-                progress::dev_set_skis(true);
+                progress::dev_set_malong_announced(true);
                 break;
 
             case scenario::AS_ADAM:
@@ -1599,7 +1604,8 @@ namespace sb::dev
             case scenario::MALONG:
             case scenario::MALONG_BEAT:
                 // Ping Pong Gold just earned (won on Hard), Silver handed over before: the guides hand it over at the
-                // doormat, and Ma Long is in Ping Pong's menu (malongbeat: already beaten, the golden paddle).
+                // doormat, and Ma Long is in Ping Pong's menu (malongbeat: already beaten:
+                // Bo walks up and you give him the golden paddle, decision 0108).
                 set_state(digits(GAME_PINGPONG, '3').text, digits(GAME_PINGPONG, '2').text, 0, true, false);
                 progress::dev_set_malong_beaten(s == scenario::MALONG_BEAT);
                 progress::dev_set_malong_announced(false);  // (malong: Bo walks up with the news, decision 0048)

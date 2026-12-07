@@ -1008,7 +1008,7 @@ def garland(state):
 
 # The elements, in the order of horse_jumps.h's `obstacle_kind` enum: (name, args). Each has 3 frames. Small fences
 # are 15 px high (tap A), tall ones 25 (hold A), the wall 29 (decision 0025). The garland (decision 0032) hangs over
-# the track: hold Down to duck under it.
+# the track: hold B to duck under it.
 FENCE_ELEMENTS = [
     ("small red", dict(heights=[15, 8], colour="red")),
     ("small blue", dict(heights=[15, 8], colour="blue")),

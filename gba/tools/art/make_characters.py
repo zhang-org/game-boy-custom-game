@@ -272,6 +272,10 @@ HAIR_MASKS["long"] = {
                                           "..hhhhH.........", "..hhhhH.........", "..HhhH..........",
                                           "...HH..........."]),
 }
+# Alyssa's fringe is one smooth row of hair: the short style's dark strands sat right over her eyes and looked like
+# the tops of her eyes drawn over her hair (v0.7, decision 0109).
+HAIR_MASKS["long"]["down"][1][5:7] = ["..hhhhhhhhhhhh..", "..hH........Hh.."]
+HAIR_MASKS["long"]["side"][1][5] = "..hhhhhhhhhhhh.."
 HAIR_MASKS["ponytail"] = {
     "down": _extend("short", "down", 9, ["............hh..", ".............hh.", ".............hh.",
                                          ".............hH.", ".............Hh.", "............HH..",

@@ -6,7 +6,7 @@
                         0 head up, 1 eating, 2 chewing, 3-4 walking (ridden; decision 0051)
   world_reindeer.bmp  the reindeer outside the Roost (32x32, 3 frames)
                         0 looking, 1 eating snow, 2 ear flick
-  world_fx.bmp        small effects (16x16, 65 frames)
+  world_fx.bmp        small effects (16x16, 71 frames)
                         0 apple, 1 heart, 2 "!" speech bubble, 3 snowball in flight, 4 snowball splat,
                         5-6 retired (the old golden present; nothing shows them), 7 snowman top hat,
                         8 snowman red scarf, 9 snowman earmuffs, 10 reindeer red glowing nose, 11 "..." thinking
@@ -32,7 +32,7 @@
                         it replaced the bobbing badges over the doors)
   world_cats.bmp      Lillian's cats, Pepper and Begonia (16x16, 17 frames: 6, 6, 2 and 3; see cats())
   world_easton.bmp    Easton, a bit bigger (32x32, 14 frames, his feet on row 23; see EASTON_ART)
-  world_markers.bmp   dev ROM map overlay markers (8x8, 6 frames; only snowberry_dev.gba shows them)
+  world_markers.bmp   dev ROM map overlay markers (8x8, 6 frames; only christmas_park_dev.gba shows them)
                         0 solid cell (red x), 1 doormat (green box), 2 townsfolk spot (pink ring),
                         3 guide spot (gold diamond), 4 hidden present spot (gold plus),
                         5 occlusion box corner (dark and gold L on the base line; flip it for the right corner)
@@ -480,6 +480,30 @@ def crumb_at_window():
     return result
 
 
+def bo_paddle(blade, shine):
+    """world_fx 51 and 70: the paddle Bo bounces his ball with, red, and golden once you've given him Ma Long's
+    (decision 0108)."""
+    paddle = Canvas(16, 16)
+    paddle.ascii(0, 0, [
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "........RRR.....",
+        ".......RRRRR....",
+        ".......RwRRR....",
+        ".......RRRRR....",
+        "........RRR.....",
+        ".........k......",
+        ".........k......",
+        "................",
+    ], {"R": blade, "w": shine, "k": BODY})
+    add_outline(paddle)
+    return paddle
+
+
 def living_town_2():
     """world_fx 47-62 (living town 2, decision 0048):
     47 the rod with the bobber bobbing low, 48 the rod bent with a bite (line taut, the bobber pulled under),
@@ -562,25 +586,6 @@ def living_town_2():
         "....sswwwwwss...",
         "......sssss.....",
     ], {"w": WHITE, "s": SNOW_D})
-
-    paddle = Canvas(16, 16)                    # a red blade on a wooden handle
-    paddle.ascii(0, 0, [
-        "................",
-        "................",
-        "................",
-        "................",
-        "................",
-        "................",
-        "........RRR.....",
-        ".......RRRRR....",
-        ".......RwRRR....",
-        ".......RRRRR....",
-        "........RRR.....",
-        ".........k......",
-        ".........k......",
-        "................",
-    ], {"R": RED, "w": PINK, "k": BODY})
-    add_outline(paddle)
 
     ball = Canvas(16, 16)
     ball.ascii(0, 0, [
@@ -732,7 +737,7 @@ def living_town_2():
         "................",
     ], {"k": OUTL})
 
-    return [bob, bite, fish, splash, paddle, ball, santa, beanie, scarf_in(GREEN, WHITE), scarf_in(BLUE, WHITE),
+    return [bob, bite, fish, splash, bo_paddle(RED, PINK), ball, santa, beanie, scarf_in(GREEN, WHITE), scarf_in(BLUE, WHITE),
             coal_nose, berry_nose, brush, rail, puff, note]
 
 
@@ -936,7 +941,8 @@ def fx():
     frames.append(skis())                                       # 64: the skis Cherry gives you (decision 0065)
     frames += eastons_fish()                                    # 65-66: Billy's fish for Easton (decision 0079)
     frames += crumb_at_window()                                 # 67-69: Crumb at the tower's window (decision 0102)
-    assert len(frames) == 70
+    frames.append(bo_paddle(GOLD, WHITE))                       # 70: Bo's golden paddle (decision 0108)
+    assert len(frames) == 71
     save("world_fx", sheet(frames), 16)
 
 

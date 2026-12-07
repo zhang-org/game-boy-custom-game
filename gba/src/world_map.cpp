@@ -102,7 +102,7 @@ namespace sb
             { chr::LILLIAN, { "Go say hi to my cats, Pepper", "and Begonia. They love you!" } },
             { chr::BO, { "Boing, boing! There's ping pong", "in the Rec Hall. Beat the CPU!" } },
             { chr::AIDEN, { "Help me dress up my snowman!", "Pick a hat, a scarf and a nose." } },
-            { chr::ELLA, { "She loves being brushed! And", "the reindeer fly: Jingle Flap!" } },
+            { chr::ELLA, { "She loves being brushed!", "" } },
             { chr::ALYSSA, { "Ride in the Winter Derby! Tap", "A, or hold A for tall fences!" } },
         };
 
@@ -139,13 +139,14 @@ namespace sb
         // personalization doc (stage 4): the score lines and "Medium opens after Bronze" are gone.
         struct guide_line { int guide; const char* line1; const char* line2; };
         constexpr guide_line intro_lines[] = {
-            { 0, "Welcome to", "Snowberry! Merry Christmas!" },   // "Hi Ella! Welcome to"
+            { 0, "Welcome to", "Christmas Park!" },     // "Hi Ella! Welcome to"
             { 1, "Our tree is a bit barren.", "Please help us decorate it!" },
-            { 0, "Every game around town wins", "you an ornament. 7 in total!" },
+            { 0, "Every game in the park wins", "you an ornament. 7 in total!" },
             { 1, "Beat Easy for Bronze, Medium", "for Silver and Hard for Gold." },
-            { 0, "Get Gold in all 7 to help", "us decorate the tree!" },
-            { 1, "Click A on the tree to check", "your progress!" },
-            { 0, "It's a big town, so hold B", "to run. Have fun!" },
+            { 0, "Oh, and we lost 10 presents!", "They're all around the park." },
+            { 1, "Get all 7 Golds and find all", "10 presents to finish our tree!" },
+            { 0, "Click A on the tree to check", "your progress!" },
+            { 1, "It's a big park, so hold B", "to run. Have fun!" },
         };
 
         constexpr int max_npcs = world_npc_spot_count + 2;
@@ -249,7 +250,7 @@ namespace sb
         };
         constexpr const char* easton_old_friend_lines[3][2] = {
             { "BONK! He remembers you!", "He won't stop purring." },
-            { "Easton sits on your boots.", "He missed you so much!" },
+            { "Easton sits on your shoes.", "He missed you so much!" },
             { "BONK! BONK! BONK!", "Best friends since forever." },
         };
         // Billy (decision 0079). Easton doesn't like him until he gets a fish, and not any more once Billy says No.
@@ -286,7 +287,7 @@ namespace sb
         constexpr const char* easton_ate_lines[3][2] = {
             { "CHOMP! Easton loves you,", "Billy. (And your fish.)" },
             { "Gone in two bites. Bonk!", "Still best friends." },
-            { "Easton licks his whiskers.", "Best fisherman in town!" },
+            { "Easton licks his whiskers.", "Best fisherman in the park!" },
         };
         constexpr const char* easton_offended_lines[3][2] = {           // friends, until he heard No
             { "No?! Easton can't believe it.", "The friendship is over." },
@@ -601,8 +602,8 @@ namespace sb
             HIGH_SCORES,        // Start > High scores (its text needs more sprites than the living town leaves)
             ENDING,             // the big ending (see start_ending()), or watching it again after the ending
             CREDITS,            // Settings > Credits: the ending's credits roll, then the map again (no progress)
-            TITLE,              // Settings > Title screen: the title, the save files, character select, then the map again
-            SAVE_EXIT,          // Settings > Save & exit: save, then the save files ("Saved! You can switch off now.")
+            TITLE,              // Settings > Title Screen: the title, the save files, character select, then the map again
+            SAVE_EXIT,          // Settings > Save & Exit: save, then the save files ("Saved! You can switch off now.")
             RESET,              // Settings > Reset story (confirmed twice): clear the story (records stay), then the
                                 // title and character select, and the map plays the intro as on a new cartridge
 #ifdef SB_DEV
@@ -619,10 +620,10 @@ namespace sb
             START_MENU_ORNAMENTS, START_MENU_HIGH_SCORES, START_MENU_CHARACTER, START_MENU_SETTINGS
         };
 
-        // Start > Settings' items, in order (settings_menu(), decision 0064), then "Back".
+        // Start > Settings' items, in order (settings_menu(), decisions 0064 and 0109).
         enum settings_item
         {
-            SETTINGS_CREDITS, SETTINGS_TITLE, SETTINGS_SAVE_EXIT, SETTINGS_RESET
+            SETTINGS_SAVE_EXIT, SETTINGS_TITLE, SETTINGS_CREDITS, SETTINGS_RESET, SETTINGS_BACK
         };
 
         // The earned (or, with `awarded`, the handed-over) tiers of every game, 2 bits per game.
@@ -638,16 +639,16 @@ namespace sb
             return key;
         }
 
-        // Called when every ornament is gold and the ending hasn't been seen yet: on map start, right after a
-        // handover, or when talking to the guides. The guides are next to the player (or at their spots);
+        // Called when progress::ending_due() (7 Golds handed over and all the presents found, decision 0105): on map start,
+        // right after a handover or the last present, or when talking to the guides. The guides are next to the player (or at their spots);
         // `first` / `second` are their names for the speech boxes ("Adam:", "Charly:"; the same name twice when
         // the player is one of them). The map then closes itself exactly like it does for the ornament screen,
         // plays the ending (run_exit_action()) and builds itself again afterwards, now with the star on the
         // tree (play_ending() marks the ending as seen).
         action start_ending(const bn::string_view& first, const bn::string_view& second)
         {
-            message(first, "All gold! You did it! The", "tree looks amazing!");
-            message(second, "It just needs one more thing:", "the star! Come on, let's go!");
+            message(first, "All 7 Golds and every present!", "You did it! What a tree!");
+            message(second, "It just needs one more thing:", "the golden star! Come on!");
             return action::ENDING;
         }
 
@@ -704,7 +705,7 @@ namespace sb
 
             case action::ENDING:
                 SB_SCENE_BEGIN("ending");
-                play_ending(progress::presents_found_count() == progress::PRESENT_COUNT);
+                play_ending();
                 SB_SCENE_END();
                 break;
 
@@ -734,7 +735,7 @@ namespace sb
                     forget_map_state();
                 }
 
-                // As at power-on (main.cpp): the title (not after Save & exit), the save files, character select. The map
+                // As at power-on (main.cpp): the title (not after Save & Exit), the save files, character select. The map
                 // is built again by main()'s loop; after a reset, or in a new file, it plays the intro.
                 {
                     int before = player_character();
@@ -1201,55 +1202,52 @@ namespace sb
             return choice < 0 ? cancel : choice;
         }
 
-        // Start > Settings (decision 0064): Credits, Title screen, Save & exit, Reset story (asked twice), Back.
-        // Returns what the map closes itself for (run_exit_action()), or NONE (Back, B, or "No" to the reset).
+        // Start > Settings (decisions 0064 and 0109): Save & Exit, Title Screen, Credits, Reset story (asked twice), Back.
+        // Returns what the map closes itself for (run_exit_action()), or NONE: Back or B, to the Start menu. "No" (or B)
+        // to the reset comes back here.
         action settings_menu()
         {
             SB_DEV_ONLY(++g_dev_settings_opened;)
-            constexpr bn::string_view items[] = { "Credits", "Title screen", "Save & exit", "Reset story", "Back" };
-            int choice = menu(15, 1, items, 0, true);
+            constexpr bn::string_view items[] = { "Save & Exit", "Title Screen", "Credits", "Reset story", "Back" };
+            int choice = SETTINGS_SAVE_EXIT;
 
-            if(choice == SETTINGS_CREDITS)
+            while(true)
             {
-                return action::CREDITS;
+                choice = menu(15, 1, items, choice, true);
+
+                switch(choice)
+                {
+                case SETTINGS_SAVE_EXIT:
+                    return action::SAVE_EXIT;
+
+                case SETTINGS_TITLE:
+                    return action::TITLE;
+
+                case SETTINGS_CREDITS:
+                    return action::CREDITS;
+
+                case SETTINGS_RESET:
+                    break;
+
+                default:
+                    return action::NONE;
+                }
+
+                constexpr bn::string_view first[] = { "No, keep it", "Yes, play again" };
+                constexpr bn::string_view second[] = { "No!", "Yes, start over" };
+
+                if(ask("Reset story?", "Play the story again?", "Your high scores stay.", first) == 1 &&
+                   ask("Are you really sure?", "Ornaments, presents and the", "whole story start over.", second) == 1)
+                {
+                    SB_EV("settings reset confirmed");
+                    return action::RESET;
+                }
             }
-
-            if(choice == SETTINGS_TITLE)
-            {
-                return action::TITLE;
-            }
-
-            if(choice == SETTINGS_SAVE_EXIT)
-            {
-                return action::SAVE_EXIT;
-            }
-
-            if(choice != SETTINGS_RESET)
-            {
-                return action::NONE;
-            }
-
-            constexpr bn::string_view first[] = { "No, keep it", "Yes, play again" };
-
-            if(ask("Reset story?", "Play the story again?", "Your high scores stay.", first) != 1)
-            {
-                return action::NONE;
-            }
-
-            constexpr bn::string_view second[] = { "No!", "Yes, start over" };
-
-            if(ask("Are you really sure?", "Ornaments, presents and the", "whole story start over.", second) != 1)
-            {
-                return action::NONE;
-            }
-
-            SB_EV("settings reset confirmed");
-            return action::RESET;
         }
 
 #ifdef SB_DEV
         // ============================================================================================ dev ROM
-        // Everything below (to the matching #endif) exists only in snowberry_dev.gba.
+        // Everything below (to the matching #endif) exists only in christmas_park_dev.gba.
 
         // ---- scenarios (sb_dev.h): sb_dev.cpp has set the state; the map puts the player in place and plays it.
         dev::scenario g_dev_scenario = dev::scenario::NONE;     // the one being played (until its key moment)
@@ -1380,7 +1378,7 @@ namespace sb
                 y = world_tree_front.y + 1;
                 d = DIR_UP;
             }
-            else if(s == scenario::POST_ENDING || s == scenario::POST_ENDING_GOLD)
+            else if(s == scenario::POST_ENDING || s == scenario::OLD_ENDING)
             {
                 // Right below a guide, facing them: A starts the post-game talk (Charly, or Adam when the player
                 // is Charly). The tree is a step away.
@@ -1530,7 +1528,7 @@ namespace sb
                 int details_at_action = 0;              // HIGH_SCORES: g_dev_high_scores_details then (the same)
                 unsigned map_keys = 0;
                 bool map_keys_set = false;
-                key_step queue[32];
+                key_step queue[40];
                 int queue_length = 0;
                 int queue_pos = 0;
                 int queue_left = 0;
@@ -1850,8 +1848,7 @@ namespace sb
 
                 if(progress::ending_seen())
                 {
-                    bool golden = progress::presents_found_count() == progress::PRESENT_COUNT;
-                    hang(world_tree_star.x, world_tree_star.y, golden ? 22 : 21, golden);
+                    hang(world_tree_star.x, world_tree_star.y, 22, true);
                 }
             };
 
@@ -1998,7 +1995,7 @@ namespace sb
                     bn::fixed y = world_y(world_present_spots[i].y);
                     bn::sprite_ptr sprite = bn::sprite_items::world_fx.create_sprite(x, y + 8, PRESENT_FRAME + i);
                     sprite.set_camera(camera);
-                    sort_sprite(sprite, world_present_behind[i]);   // (worked out for the present's own shape)
+                    sort_sprite(sprite, world_present_depth[i] & 1);    // (its own shape; sort_people() sorts it with people)
                     presents[i] = sprite;
                 }
             }
@@ -2081,7 +2078,7 @@ namespace sb
 
             // --- the town reacts to you (decision 0072): who or what you face right now, if A does something with it. The
             // state is here because the town's movers look at it; the rest is at react_tick(), after the A targets.
-            enum class thing { NONE, DOORMAT, PONY, TREE, PERSON, CAT, PLAQUE, BENCH, SNOWMAN, HAY, SADDLE, PONY_HAY,
+            enum class thing { NONE, DOORMAT, PONY, TREE, PERSON, CAT, PLAQUE, BENCH, SNOWMAN, HAY, PONY_HAY,
                                CARROTS, GRASS, REINDEER, DOOR, PRESENT };
 
             struct a_target
@@ -3801,7 +3798,9 @@ namespace sb
                 }
             };
 
-            // Bo's paddle and ball (in his right hand, on your left when he faces you): the ball goes up and down.
+            // Bo's paddle and ball (in his right hand, on your left when he faces you): the ball goes up and down. The
+            // golden paddle once you've given it to him (decision 0108). sort_people() sorts them with him.
+            constexpr int BO_PADDLE_FRAME = 51, GOLDEN_PADDLE_FRAME = 70;
             bn::optional<bn::sprite_ptr> bo_paddle;
             bn::optional<bn::sprite_ptr> bo_ball;
 
@@ -3824,21 +3823,19 @@ namespace sb
 
                 bn::fixed bx = world_x(spot.x);
                 bn::fixed by = world_y(spot.y);
-                int priority = bouncer->sprite.bg_priority();
 
                 if(! bo_paddle)
                 {
-                    bo_paddle = bn::sprite_items::world_fx.create_sprite(bx - 7, by, 51);
+                    bo_paddle = bn::sprite_items::world_fx.create_sprite(
+                        bx - 7, by, progress::malong_cheered() ? GOLDEN_PADDLE_FRAME : BO_PADDLE_FRAME);
                     bo_ball = bn::sprite_items::world_fx.create_sprite(bx - 6, by - 6, 52);
 
                     bo_paddle->set_camera(camera);
-                    bo_paddle->set_z_order(-1);
+                    bo_paddle->set_bg_priority(bouncer->sprite.bg_priority());
                     bo_ball->set_camera(camera);
-                    bo_ball->set_z_order(-1);
+                    bo_ball->set_bg_priority(bouncer->sprite.bg_priority());
                 }
 
-                bo_paddle->set_bg_priority(priority);
-                bo_ball->set_bg_priority(priority);
                 constexpr int PERIOD = 26;
                 int k = frame_count() % PERIOD;
                 int h = 16 * 4 * k * (PERIOD - k) / (PERIOD * PERIOD);
@@ -4624,6 +4621,20 @@ namespace sb
             // (Each flake costs about 2% CPU a frame, so only a few extra.)
             bn::optional<snowfall> heavy_snow;
 
+            // A snowball in the air or splatted (decision 0109): sort_people() puts it in its place every frame, like
+            // everything else in town. `line` is where it stands on the ground (a map sprite y, like someone's feet): it's
+            // in front of everyone and everything on that line or higher, and behind everyone and everything lower.
+            struct snow_state
+            {
+                bn::optional<bn::sprite_ptr> sprite;    // (none: no snowball about)
+                const bn::sprite_ptr* on = nullptr;     // splatted on this person or animal: goes where they go, right in
+                bn::fixed on_x, on_y;                   // front of them (the splat's centre from theirs)
+                int line = 0;
+                int depth = 2;                          // against the top layer, as world_depth: 1 behind it, 2 either
+            };
+
+            snow_state thrown;
+
             // Draw order between people (the player and everyone on the map, including Adam and Charly while
             // they walk around in a scene). Of two people whose sprites overlap, the one standing lower on the
             // screen must be drawn in front. Butano only has a few sort layers, so everyone uses z -1, 0 or 1:
@@ -4740,6 +4751,74 @@ namespace sb
                         if(int depth = depth_at(player.x(), player.y()); depth >= 0 && (depth & 2))
                         {
                             player.set_bg_priority(PRIORITY_BEHIND);
+                        }
+                    }
+                }
+
+                // Everyone round the pony and its rider (decision 0109: a guide walking past tied with the rider, or with the
+                // pony). With someone else than you in front of them, the pony and rider go one further back (1 and 0). Of
+                // the people in front (and whoever stands in front of those) the highest is -1 and the others -2; of the
+                // people behind (and whoever stands behind those) the lowest is next to the pony and the others are 2.
+                {
+                    const box& pony = boxes[pony_box];
+                    int people = 1 + npcs.size();
+                    int front_feet = 0, behind_feet = 0;
+                    bool passing = false, behind = false, in_front = false;
+
+                    // 1: in front of the pony, -1: behind it, 0: not touching it (or level with it: Ella, brushing it).
+                    auto side = [&](int k) {
+                        const box& b = boxes[k];
+                        return ! b.visible || ! pony.visible || ! touching(b, pony) ? 0 :
+                               b.feet < pony.feet ? -1 : b.feet > pony.feet || k == 0 ? 1 : 0;
+                    };
+
+                    for(int k = 0; k < people; ++k)
+                    {
+                        int feet = boxes[k].feet;
+
+                        if(int s = side(k); s > 0)
+                        {
+                            front_feet = in_front ? bn::min(front_feet, feet) : feet;
+                            in_front = true;
+                            passing |= k > 0;
+                        }
+                        else if(s < 0)
+                        {
+                            behind_feet = behind ? bn::max(behind_feet, feet) : feet;
+                            behind = true;
+                        }
+                    }
+
+                    horse.set_z_order(passing ? 1 : 0);
+
+                    if(rider && passing)
+                    {
+                        rider->sprite.set_z_order(0);
+                    }
+
+                    for(int k = 0; (passing || behind) && k < people; ++k)
+                    {
+                        const box& b = boxes[k];
+                        int s = side(k);
+
+                        for(int j = 0; ! s && b.visible && b.feet != pony.feet && j < people; ++j)
+                        {
+                            if(int other = side(j); other && touching(b, boxes[j]) &&
+                               (other > 0 ? b.feet > boxes[j].feet : b.feet < boxes[j].feet))
+                            {
+                                s = other;
+                            }
+                        }
+
+                        bn::sprite_ptr& person = k == 0 ? player : npcs[k - 1].sprite;
+
+                        if(s > 0 && passing)
+                        {
+                            person.set_z_order(b.feet == front_feet ? -1 : -2);
+                        }
+                        else if(s < 0)
+                        {
+                            person.set_z_order(b.feet == behind_feet && ! passing ? 1 : 2);
                         }
                     }
                 }
@@ -4895,7 +4974,145 @@ namespace sb
                     }
                 }
 
+                // Bo's paddle and ball go with him (decision 0108): on his BG priority, in front of him and of anyone
+                // higher up or beside him, behind everyone lower. No z between two people is free, so they share one
+                // and go to the front of it, then whoever is lower on that z goes in front of them.
+                if(bo_paddle && bo_ball)
+                {
+                    const box& bo = boxes[1 + (bouncer - npcs.data())];
+                    const box props = { bo.x - 7, bo.feet, 36, 5, true };   // (the ball at its highest to his feet)
+                    int z = bouncer->sprite.z_order();
+
+                    auto sprite_of = [&](int k) -> bn::sprite_ptr& {
+                        return k == 0 ? player : k <= npcs.size() ? npcs[k - 1].sprite : cats[k - 1 - npcs.size()].sprite;
+                    };
+
+                    for(int lower = 0; lower < 2; ++lower)      // (the lower ones last: they win)
+                    {
+                        for(int k = 0; k < pony_box; ++k)
+                        {
+                            if(boxes[k].visible && (boxes[k].feet > props.feet) == lower && touching(boxes[k], props))
+                            {
+                                int other = sprite_of(k).z_order();
+                                z = lower ? bn::max(z, other) : bn::min(z, other);
+                            }
+                        }
+                    }
+
+                    for(bn::sprite_ptr* prop : { &*bo_paddle, &*bo_ball })
+                    {
+                        prop->set_bg_priority(bouncer->sprite.bg_priority());
+                        prop->set_z_order(z);
+                        prop->put_above();
+                    }
+
+                    for(int k = 0; k < pony_box; ++k)
+                    {
+                        if(boxes[k].visible && boxes[k].feet > props.feet && touching(boxes[k], props) &&
+                           sprite_of(k).z_order() == z)
+                        {
+                            sprite_of(k).put_above();
+                        }
+                    }
+                }
+
+                // Something small between the people and animals it overlaps (a hidden present, a snowball): in front of
+                // everyone whose feet are higher than its `line`, behind everyone lower (decision 0109). `depth`: its
+                // world_depth bits against the top layer. When either is fine it goes where the people round it are, as
+                // the BG priority wins over the z order. `level_wins`: in front of someone standing on the same line.
+                auto fit_between = [&](bn::sprite_ptr& sprite, int top, int bottom, int line, int depth, bool level_wins) {
+                    int x = sprite.x().integer();
+                    int above_lowest = -3, below_highest = 3;       // (as the cats, above)
+                    bool lower_behind = false, higher_in_front = false;
+
+                    for(int k = 0; k < count; ++k)
+                    {
+                        const box& o = boxes[k];
+
+                        if(! o.visible || bn::abs(o.x - x) >= o.half_width + 8 || o.feet <= top || o.feet - o.height >= bottom)
+                        {
+                            continue;
+                        }
+
+                        const bn::sprite_ptr& other = k == 0 ? player : k <= npcs.size() ? npcs[k - 1].sprite :
+                                                      k < pony_box ? cats[k - 1 - npcs.size()].sprite :
+                                                      k == pony_box ? horse : k == pony_box + 1 ? reindeer_a : reindeer_b;
+                        bool other_behind = other.bg_priority() == PRIORITY_BEHIND;
+
+                        if(o.feet > line || (o.feet == line && ! level_wins))
+                        {
+                            above_lowest = bn::max(above_lowest, other.z_order() + 1);
+                            lower_behind |= other_behind;
+                        }
+                        else
+                        {
+                            // (the pony's rider is one in front of it)
+                            below_highest = bn::min(below_highest, other.z_order() - (k == pony_box && rider ? 2 : 1));
+                            higher_in_front |= ! other_behind;
+                        }
+                    }
+
+                    int z = above_lowest > -3 ? above_lowest : below_highest < 3 ? below_highest : 0;
+                    sprite.set_z_order(bn::max(-2, bn::min(z, 2)));
+                    sort_sprite(sprite, depth & 2 ? lower_behind || ((depth & 1) && ! higher_in_front) : depth & 1);
+                };
+
+                // The hidden presents: you standing below one (your feet behind a tree, say) had it drawn over your face.
+                for(int i = 0; i < world_present_count; ++i)
+                {
+                    if(presents[i] && bn::abs(presents[i]->x() - cam_x) < 136 && bn::abs(presents[i]->y() - cam_y) < 104)
+                    {
+                        int y = presents[i]->y().integer();
+                        fit_between(*presents[i], y - 8, y + 8, y + 8, world_present_depth[i], false);
+
+                        // One that has to be behind the top layer (a roof's edge in front of it), with you above it: you go
+                        // behind too (depth_audit.py checks that you always can).
+                        if(presents[i]->bg_priority() == PRIORITY_BEHIND && player.bg_priority() != PRIORITY_BEHIND &&
+                           boxes[0].feet < y + 8 && boxes[0].feet > y - 8 && bn::abs(player.x() - presents[i]->x()) < 16)
+                        {
+                            if(int depth = depth_at(player.x(), player.y()); depth >= 0 && (depth & 2))
+                            {
+                                player.set_bg_priority(PRIORITY_BEHIND);
+                            }
+                        }
+                    }
+                }
+
+                if(thrown.sprite)
+                {
+                    if(thrown.on)
+                    {
+                        thrown.sprite->set_position(thrown.on->x() + thrown.on_x, thrown.on->y() + thrown.on_y);
+                        thrown.sprite->set_bg_priority(thrown.on->bg_priority());
+                        thrown.sprite->set_z_order(thrown.on->z_order());
+                    }
+                    else
+                    {
+                        // (the ball and the splat: 7 px up from the centre to 5 px down)
+                        int y = thrown.sprite->y().integer();
+                        fit_between(*thrown.sprite, y - 7, y + 5, thrown.line, thrown.depth, true);
+                    }
+
+                    thrown.sprite->put_above();       // (of everything else with its z order: whoever it hit, a snowman's hat)
+                }
+
 #ifdef SB_DEV
+                // The hidden presents against you (decision 0109), on any part of a step.
+                for(int i = 0; i < world_present_count; ++i)
+                {
+                    if(presents[i] && player.visible() && bn::abs(player.x() - presents[i]->x()) < 14)
+                    {
+                        int feet = presents[i]->y().integer() + 8;
+
+                        if(boxes[0].feet > feet - 14 && boxes[0].feet - 26 < feet && boxes[0].feet != feet)
+                        {
+                            devlog::check_draw_order(character_name(player_character()), boxes[0].feet,
+                                                     player.bg_priority(), player.z_order(), "present", feet,
+                                                     presents[i]->bg_priority(), presents[i]->z_order());
+                        }
+                    }
+                }
+
                 // Dev ROM: the player against everyone, the animals too, and the guides (who walk in scenes)
                 // against the townsfolk. "CHECK FAIL draw_order ..." for a pair drawn the wrong way round.
                 const char* player_name = character_name(player_character());
@@ -4911,11 +5128,32 @@ namespace sb
                     {
                         for(const npc& other : npcs)
                         {
-                            if(&other != &n)
+                            if(&other != &n && &other != rider && &n != rider)
                             {
                                 devlog::check_draw_order(character_name(n.character), n.sprite,
                                                          character_name(other.character), other.sprite);
                             }
+                        }
+                    }
+                }
+
+                // Everyone else against the pony and its rider, who sort as one.
+                for(int k = 1; k <= npcs.size(); ++k)
+                {
+                    const npc& n = npcs[k - 1];
+
+                    if(boxes[k].visible && horse.visible() && touching(boxes[k], boxes[pony_box]))
+                    {
+                        devlog::check_draw_order(character_name(n.character), boxes[k].feet, n.sprite.bg_priority(),
+                                                 n.sprite.z_order(), "horse", boxes[pony_box].feet, horse.bg_priority(),
+                                                 horse.z_order());
+
+                        if(rider)
+                        {
+                            devlog::check_draw_order(character_name(n.character), boxes[k].feet, n.sprite.bg_priority(),
+                                                     n.sprite.z_order(), character_name(rider->character),
+                                                     boxes[pony_box].feet, rider->sprite.bg_priority(),
+                                                     rider->sprite.z_order());
                         }
                     }
                 }
@@ -5299,7 +5537,7 @@ namespace sb
 
                     effect.set_visible(false);
                     horse_override = -1;
-                    message("Pony:", "Crunch crunch! Yum!", "It loves you! @");
+                    message("Pony:", "Crunch crunch! Yum!", "She loves you! @");
                 }
                 else
                 {
@@ -5315,7 +5553,7 @@ namespace sb
 
                     effect.set_visible(false);
                     horse_override = -1;
-                    message("Pony:", "Neigh! It nuzzles your hand.");
+                    message("Pony:", "Neigh! She nuzzles your hand.");
                 }
             };
 
@@ -5867,6 +6105,21 @@ namespace sb
                 scripted = false;
             };
 
+            // "3 presents are still lost." / "1 present is still lost." Only how many, never where (Adam's rule).
+            auto presents_left_text = []() {
+                int left = progress::presents_left();
+                bn::string<48> text(to_text(left));
+                text.append(left == 1 ? " present is still lost." : " presents are still lost.");
+                return text;
+            };
+
+            // Every ornament is Gold, but there are presents left to find (guide g starts).
+            auto nearly_done = [&](int g) {
+                say(g, "All 7 ornaments are Gold!", "Our tree is nearly done!");
+                say(1 - g, presents_left_text(), progress::presents_left() == 1 ? "Find it and the star goes up!" :
+                                                                                  "Find them and the star goes up!");
+            };
+
             // "Wow, you earned the Silver ornament for Snow Dash!": the ornament rises over your head with a
             // jingle, then flies to its hook on the tree. Repeats for every game with a new ornament (only the
             // best new tier: earned keeps the best one), each time with what just opened and the next goal.
@@ -6050,6 +6303,12 @@ namespace sb
                     first = 1 - first;
                 }
 
+                // The last Gold, but presents are still missing: no star yet.
+                if(progress::all_gold() && ! progress::ending_seen() && progress::presents_left() > 0)
+                {
+                    nearly_done(first);
+                }
+
                 // Each handover said what just opened, so that's not news any more: no "!" over the guides for it
                 // (update_news()) and no "Medium is open now in ..." again in their next hint (give_hint()).
                 g_hint_key = progress_key();
@@ -6127,16 +6386,7 @@ namespace sb
                 }
                 else if(progress::all_gold())
                 {
-                    say(g, "Thank you! Our tree is the", "prettiest in the world!");
-                    int hidden = progress::PRESENT_COUNT - progress::presents_found_count();
-
-                    if(hidden > 0)
-                    {
-                        bn::string<48> psst("Psst! ");
-                        psst.append(to_text(hidden));
-                        psst.append(hidden == 1 ? " present is still" : " presents are still");
-                        say(other, psst, "hidden. Looked behind trees?");
-                    }
+                    nearly_done(g);     // (with every present found too, it's the ending: progress::ending_due())
                 }
                 else
                 {
@@ -6171,6 +6421,14 @@ namespace sb
                     where.append(game(pick).place);
                     where.append("!");
                     say(told ? g : other, where, "We know you can do it!");
+
+                    // (A box of its own: next to "It's at the ..." it sounded as if the presents were there.)
+                    if(progress::presents_left() > 0)
+                    {
+                        bn::string<48> lost("And ");
+                        lost.append(presents_left_text());
+                        say(told ? other : g, lost, "Keep your eyes open!");
+                    }
                 }
 
                 // (No "Thanks! / Explain again" menu after the hint any more: the talk just ends.)
@@ -6187,13 +6445,14 @@ namespace sb
 
                 // The presents.
                 int found = progress::presents_found_count();
+                int left = progress::presents_left();
 
-                if(found == progress::PRESENT_COUNT)
+                if(left == 0)
                 {
                     bn::string<48> all("All ");
                     all.append(to_text(progress::PRESENT_COUNT));
-                    all.append(" presents found! That's");
-                    say(g, all, "why our star is GOLDEN!");
+                    all.append(" presents found!");
+                    say(g, all, "You're a present detective!");
                 }
                 else
                 {
@@ -6202,8 +6461,20 @@ namespace sb
                     line1.append(" of ");
                     line1.append(to_text(progress::PRESENT_COUNT));
                     line1.append(" found.");
-                    say(g, line1, found == 0 ? "They're hidden all over town!" :
-                                  "The rest are well hidden. Hmm...");
+                    bn::string<48> line2("Can you find ");      // (a save that saw the ending before v0.7)
+
+                    if(found == 0 || left == 1)
+                    {
+                        line2.append(found == 0 ? "them all?" : "the last one?");
+                    }
+                    else
+                    {
+                        line2.append("the other ");
+                        line2.append(to_text(left));
+                        line2.append("?");
+                    }
+
+                    say(g, line1, line2);
                 }
 
                 // The King of the Pond, once anyone has caught him (progress::king_caught_count(), everyone together).
@@ -6229,7 +6500,7 @@ namespace sb
                     "Sweet! Right up to the stars!",           // Gingerbread Jump
                     "The fish know you by name!",       // Ice Fishing
                     "The pony says thank you!",         // Winter Derby
-                    "Snowball champion of town!",       // Snowball Fight
+                    "Snowball champion of the park!",       // Snowball Fight
                 };
 
                 if(int most = most_played_game(); most >= 0)
@@ -6241,7 +6512,7 @@ namespace sb
                 }
                 else
                 {
-                    say(other, "Which game is your favourite?", "Play some more and we'll see!");
+                    say(other, "Which game is your favorite?", "Play some more and we'll see!");
                 }
 
                 // One game's record, a different one each time (the next game that has one).
@@ -6280,7 +6551,7 @@ namespace sb
                 constexpr const char* mine_lines[3][2] = {
                     { "That's YOU! Show-off!", "Ha ha, just kidding. Wow!" },
                     { "Nice! But can you beat", "your own record?" },
-                    { "Look at that! Nobody in town", "can catch you now!" },
+                    { "Look at that! Nobody in the", "park can catch you now!" },
                 };
                 constexpr const char* other_lines[3][2] = {
                     { "Ooh, beat that and the", "record is yours!" },
@@ -6321,12 +6592,6 @@ namespace sb
                 }
             };
 
-            // When everything is gold (and the ending hasn't been seen): see start_ending().
-            auto ending_due = [&]() {
-                // (all_gold() counts earned ornaments: the last one is handed over first, then the ending starts)
-                return progress::all_gold() && ! progress::ending_seen() && progress::pending_handover_game() < 0;
-            };
-
             // Press A facing Adam or Charly.
             auto talk_to_guide = [&](npc& n) {
                 int g = n.spot - world_npc_spot_count;
@@ -6342,12 +6607,12 @@ namespace sb
                 {
                     postgame_talk(g);
                 }
-                else if(! ending_due())
+                else if(! progress::ending_due())
                 {
                     give_hint(g);
                 }
 
-                if(ending_due())
+                if(progress::ending_due())
                 {
                     next = start_ending(guide_label(g), guide_label(1 - g));
                 }
@@ -6594,6 +6859,28 @@ namespace sb
                 return -1;
             };
 
+            // Something in the air over the ground line `line` (a map sprite y), `half` px each way, against the top layer, as
+            // world_depth's bits: 1 = something standing lower covers it, 0 = it's only over things further back, 2 = neither.
+            auto top_layer_depth = [](const bn::sprite_ptr& sprite, int half, int line) {
+                int x = sprite.x().integer() + HALF_MAP, y = sprite.y().integer() + HALF_MAP;
+                bool over = false;
+
+                for(const world_object& o : world_objects)
+                {
+                    if(x + half > o.x0 && x - half < o.x1 && y + half > o.top && y - half < o.base)
+                    {
+                        if(o.base > line + HALF_MAP)
+                        {
+                            return 1;
+                        }
+
+                        over = true;
+                    }
+                }
+
+                return over ? 0 : 2;
+            };
+
             // A twinkle that flashes around a point for `frames` frames.
             auto twinkle_at = [&](bn::fixed x, bn::fixed y, int frames) {
                 bn::sprite_ptr twinkle = bn::sprite_items::world_ornaments.create_sprite(0, 0, 23);
@@ -6612,9 +6899,10 @@ namespace sb
                 }
             };
 
-            // Every present found: the guides are thrilled, and the star on the tree turns golden (now, if it's
-            // already up, or when the ending puts it up).
+            // Every present found: the guides say thanks. An ornament still to hand over comes first, then the ending if
+            // every Gold is on the tree (decision 0105), or how many Golds are left.
             auto all_presents_found = [&]() {
+                int old_dir = dir;
                 scripted = true;
                 animate_extras();
                 bn::string<48> all("ALL ");
@@ -6622,48 +6910,31 @@ namespace sb
                 all.append("?! Thanks for finding");
                 message(guide_label(0), all, "our lost presents!");
 
-                if(progress::ending_seen())
+                if(progress::pending_handover_game() >= 0)
                 {
-                    // The presents are all far from the tree: the camera goes to look at the star (like a
-                    // handover's flight, hand_over()) so the player sees it turn golden, then comes back.
-                    int home_x = cam_x.right_shift_integer();
-                    int home_y = cam_y.right_shift_integer();
-                    int star_x = world_tree_star.x - HALF_MAP;
-                    int star_y = world_tree_star.y - HALF_MAP + 40;     // (the star above the speech box)
-                    bool pan = bn::abs(star_x - home_x) > 104 || bn::abs(world_tree_star.y - HALF_MAP - home_y) > 64;
-                    auto ease = [](int t) { return t * t / 1000 * (3000 - 2 * t) / 1000; };     // slow at both ends
+                    hand_over();
+                }
 
-                    auto pan_between = [&](int x0, int y0, int x1, int y1) {
-                        for(int i = 1; i <= 32; ++i)
-                        {
-                            int e = ease(i * 1000 / 32);
-                            pan_camera(x0 + (x1 - x0) * e / 1000, y0 + (y1 - y0) * e / 1000);
-                            idle(1);
-                        }
-                    };
-
-                    if(pan)
-                    {
-                        pan_between(home_x, home_y, star_x, star_y);
-                        idle(10);
-                    }
-
-                    hang_ornaments();
-                    sfx(bn::sound_items::sfx_record);
-                    twinkle_at(world_tree_star.x - HALF_MAP, world_tree_star.y - HALF_MAP, 48);
-                    message(guide_label(1), "Look at the tree! Our star", "turned GOLDEN! Sparkly!");
-
-                    if(pan)
-                    {
-                        pan_between(cam_x.right_shift_integer(), cam_y.right_shift_integer(), home_x, home_y);
-                        pan_camera(home_x, home_y);
-                    }
+                if(progress::ending_due())
+                {
+                    next = start_ending(guide_label(0), guide_label(1));
+                }
+                else if(progress::ending_seen())
+                {
+                    message(guide_label(1), "Now everyone has a present", "under the tree. Yay!");
                 }
                 else
                 {
-                    message(guide_label(1), "When our tree is finished,", "it gets a GOLDEN star!");
+                    int left = GAME_COUNT - progress::gold_count();
+                    bn::string<48> golds("Now ");
+                    golds.append(to_text(left));
+                    golds.append(left == 1 ? " more Gold, and" : " more Golds, and");
+                    message(guide_label(1), golds, "the golden star goes up!");
                 }
 
+                update();       // (so the A that closed the box doesn't also throw a snowball)
+                update_news();
+                face_player(old_dir);
                 scripted = false;
             };
 
@@ -6674,7 +6945,7 @@ namespace sb
                 clear_info();
                 presents[i].reset();
                 progress::set_present_found(i);
-                bn::sprite_ptr prize = bn::sprite_items::world_fx.create_sprite(pos_x, pos_y - 8, PRESENT_GLINT_FRAME + i);
+                bn::sprite_ptr prize = bn::sprite_items::world_fx.create_sprite(pos_x, pos_y - 24, PRESENT_GLINT_FRAME + i);
                 prize.set_camera(camera);
                 prize.set_bg_priority(1);
                 prize.set_z_order(-1);
@@ -6682,14 +6953,18 @@ namespace sb
                 player.set_horizontal_flip(false);
                 play_jingle(bn::music_items::jingle_record);
 
+                // From the top of your head (a Santa hat too), never over your face (decision 0109), and behind anything that
+                // stands in front of you and reaches up there.
                 for(int rise = 0; rise <= 24; ++rise)
                 {
-                    prize.set_position(pos_x, pos_y - 8 - rise);
+                    prize.set_position(pos_x, bn::max(pos_y - 24 - rise / 3, bn::fixed(9 - HALF_MAP)));   // (on the map)
+                    prize.set_bg_priority(top_layer_depth(prize, 7, pos_y.integer() + FEET_OFFSET) == 1 ? PRIORITY_BEHIND : 1);
                     idle(1);
                 }
 
                 sfx(bn::sound_items::sfx_record);
                 twinkle_at(prize.x(), prize.y(), 48);
+                prize.set_bg_priority(1);       // (it flies off over everything)
                 // Who it's for (present_owner: present i is for character i), and how many are found.
                 int owner = present_owner(i);
                 bn::string<32> whose("A present for ");
@@ -6788,7 +7063,7 @@ namespace sb
                 play_music(bn::music_items::map_song);
                 face_player(dir);
 
-                if(progress::presents_found_count() == progress::PRESENT_COUNT)
+                if(progress::presents_left() == 0)
                 {
                     all_presents_found();
                 }
@@ -7120,7 +7395,7 @@ namespace sb
                 if(stood_in)
                 {
                     fisher_line(n, "There! Your King, Billy,", "right over your door!");
-                    fisher_line(n, "The whole town will know", "who caught him!");
+                    fisher_line(n, "The whole park will know", "who caught him!");
                 }
                 else
                 {
@@ -7192,9 +7467,41 @@ namespace sb
                 }
             };
 
+            // You hand Bo the golden paddle (decision 0108): it goes from you into his raised hand and he cheers. `bo` is
+            // nullptr when you're Bo (or he couldn't reach you): you hold it up yourself. Returns the paddle: it stays up
+            // while it exists.
+            auto give_golden_paddle = [&](npc* bo) {
+                clear_info();
+                bn::sprite_ptr prize = bn::sprite_items::world_fx.create_sprite(pos_x, pos_y, GOLDEN_PADDLE_FRAME);
+                prize.set_camera(camera);
+                prize.set_bg_priority(1);
+                prize.set_z_order(-1);
+                bn::sprite_ptr& keeper = bo ? bo->sprite : player;
+                bn::fixed to_x = keeper.x() + 7, to_y = keeper.y() - 9;     // (the raised hand)
+                constexpr int FLIGHT = 32;
+
+                for(int t = 1; t <= FLIGHT; ++t)
+                {
+                    int arc = 12 * 4 * t * (FLIGHT - t) / (FLIGHT * FLIGHT);
+                    prize.set_position(pos_x + (to_x - pos_x) * t / FLIGHT, pos_y + (to_y - pos_y) * t / FLIGHT - arc);
+                    idle(1);
+                }
+
+                keeper.set_tiles((bo ? character_sprite(bo->character) : player_item).tiles_item(), FRAME_CHEER);
+                keeper.set_horizontal_flip(false);
+                sfx(bn::sound_items::sfx_record);
+                SB_SHOT("golden_paddle_to_bo");
+                twinkle_at(prize.x(), prize.y(), 48);
+                player_character() == chr::BO ?
+                    message("You hold up the golden paddle!", "You'll look after it and", "lend it to everyone.") :
+                    message("You gave Bo the golden paddle!");
+                return prize;
+            };
+
             // Bo walks up to you, says his lines and goes back to his ball. When you're Bo, Cheng runs over instead, then
-            // runs on (decision 0075).
-            auto pong_walkup = [&]([[maybe_unused]] const char* shot, const char* const (*lines)[2], int count) {
+            // runs on (decision 0075). After line `give_after` (0: never) the golden paddle goes to Bo (decision 0108).
+            auto pong_walkup = [&]([[maybe_unused]] const char* shot, const char* const (*lines)[2], int count,
+                                   int give_after = 0) {
                 bool me = player_character() == chr::BO;
                 npc* n = me ? jogger : bouncer;
                 scripted = true;
@@ -7223,10 +7530,22 @@ namespace sb
                 }
 
                 sfx(bn::sound_items::sfx_confirm);
+                bn::optional<bn::sprite_ptr> prize;
 
                 for(int i = 0; i < count; ++i)
                 {
                     message(label, lines[i][0], lines[i][1]);
+
+                    if(i + 1 == give_after)
+                    {
+                        prize = give_golden_paddle(me || ! reached ? nullptr : n);
+                    }
+                }
+
+                if(prize)
+                {
+                    prize.reset();
+                    face_player(n ? direction_towards(cell_x, cell_y, n->x, n->y) : DIR_DOWN);
                 }
 
                 if(n)
@@ -7290,24 +7609,30 @@ namespace sb
             };
 
             // The first time you come out after beating Ma Long, Bo walks up to cheer, once (decision 0098; a save that had
-            // beaten him before gets it the next time it's on the map).
+            // beaten him before gets it the next time it's on the map), and you give him the golden paddle (decision
+            // 0108). malong_cheered() = he has it: a save that saw the old cheer counts as having given it.
             auto malong_cheer_on_arrival = [&]() {
                 if(! progress::intro_seen() || ! progress::malong_beaten() || progress::malong_cheered())
                 {
                     return;
                 }
 
-                constexpr const char* from_bo[3][2] = {
+                constexpr const char* from_bo[5][2] = {
                     { "You beat MA LONG?! WOW!", "I watched the whole match!" },
                     { "He has SIX Olympic golds, and", "YOU won! You're a legend too!" },
                     { "And that golden paddle is SO", "cool! Can I hold it? Please?" },
+                    { "WOW, it's so shiny! I can", "really keep it?! THANK YOU!!" },
+                    { "I'll take good care of it, and", "lend it to anyone who plays!" },
                 };
-                constexpr const char* from_cheng[3][2] = {
+                constexpr const char* from_cheng[5][2] = {
                     { "Huff... puff... Is it true?!", "You beat MA LONG?!" },
                     { "He has SIX Olympic golds, and", "YOU won! You're a legend too!" },
-                    { "And that golden paddle! This", "calls for a victory lap!" },
+                    { "And the golden paddle! You", "should look after it, Bo..." },
+                    { "...and lend it to everyone", "who plays ping pong!" },
+                    { "And now, this calls for a", "victory lap!" },
                 };
-                pong_walkup("malong_cheer", player_character() == chr::BO ? from_cheng : from_bo, 3);
+                bool me = player_character() == chr::BO;
+                pong_walkup("malong_cheer", me ? from_cheng : from_bo, 5, me ? 4 : 3);
                 progress::set_malong_cheered();
             };
 
@@ -7487,9 +7812,33 @@ namespace sb
                 if(progress::king_caught_count() > 0)
                 {
                     // Someone caught him: the fisher can't believe it (the fishing cutscene has them run in to help).
-                    if(turn == 0)
+                    // If you weren't the first to catch him, they name who was (the plaque's catcher), and who helped.
+                    int catcher = progress::king_trophy_catcher();
+                    bool you_did = catcher < 0 || catcher == player_character();
+
+                    if(turn == 0 && ! you_did && ! stood_in)
                     {
-                        stood_in ? line(with_you("", ", you caught the KING!"), "After all these years!")
+                        bn::string<48> who(catcher == n.character ? "I" : character_name(catcher));
+                        who.append(" caught the KING!");
+                        line(who, "I still can't believe it!");
+                    }
+                    else if(turn == 1 && ! you_did && catcher == n.character && stood_in)
+                    {
+                        line("You helped me reel him in!", "We make a great team!");
+                    }
+                    else if(turn == 1 && ! you_did)
+                    {
+                        bn::string<48> who(stood_in ? "You" : character_name(catcher == n.character ?
+                                           npc_role_filler(npc_role::IGLOO_FISHER, catcher) : catcher));
+                        who.append(" and ");
+                        who.append(stood_in ? character_name(catcher) : "I");
+                        who.append(" reeled him in!");
+                        stood_in ? line(who, "You make a great team!") : line(who, "Best day of my whole life!");
+                    }
+                    else if(turn == 0)
+                    {
+                        stood_in ? line(with_you("", catcher == n.character ? ", we caught the KING!" :
+                                                                              ", you caught the KING!"), "After all these years!")
                                  : line("You caught the KING OF THE", "POND! I still can't believe it!");
                     }
                     else if(turn == 1)
@@ -7510,7 +7859,7 @@ namespace sb
                     if(turn == 0 && igloo_trophy)
                     {
                         stood_in ? line(with_you("Look up, ", "! Your King"), "hangs right over your door!")
-                                 : line("See him over my door? Best", "trophy in the whole town!");
+                                 : line("See him over my door? Best", "trophy in the whole park!");
                     }
                 }
                 else if(progress::has_king_bait())
@@ -7554,7 +7903,7 @@ namespace sb
                     }
                     else if(turn == 1)
                     {
-                        stood_in ? line("Get Gold at Ice Fishing, and", "I'll give you your King bait!")
+                        stood_in ? line("Get Gold at Ice Fishing, and", "you'll be ready for the King!")
                                  : line("Win Gold at Ice Fishing and", "I'll tell you my secret!");
                     }
                     else
@@ -8253,27 +8602,87 @@ namespace sb
                 message("Easton's grass. Someone's", "been nibbling on it.");
             };
 
-            // A snowball flying from `from` to `to` (map sprite coordinates) in a little arc. Returns the sprite,
-            // which is a splat on arrival.
-            auto fly_snowball = [&](bn::fixed from_x, bn::fixed from_y, bn::fixed to_x, bn::fixed to_y) {
+            // What a snowball hits: where it splats (map sprite coordinates, from the middle of `on` when it hits a person
+            // or an animal), and its place in the draw order (snow_state).
+            struct snow_hit
+            {
+                bn::fixed x, y;
+                int line;
+                int depth = 2;
+                const bn::sprite_ptr* on = nullptr;
+                bool flat = false;      // on the ground: under people and behind the trees and houses, like the footprints
+                bool hidden = false;    // on the back of something that hides it (the big tree, from behind)
+            };
+
+            auto hit_sprite = [&](const bn::sprite_ptr& on, const bn::fixed& x, const bn::fixed& y) {
+                snow_hit hit;
+                hit.x = x;
+                hit.y = y;
+                hit.line = on.y().integer() + 16;
+                hit.on = &on;
+                return hit;
+            };
+
+            // A snowball flying from (from_x, from_y) to what it hits, in a little arc, thrown by someone whose feet are on
+            // `from_line`. Returns the sprite, a splat on arrival (reset `thrown` when it's gone).
+            auto fly_snowball = [&](bn::fixed from_x, bn::fixed from_y, int from_line, const snow_hit& hit) {
                 bn::sprite_ptr ball = bn::sprite_items::world_fx.create_sprite(from_x, from_y, 3);
                 ball.set_camera(camera);
-                ball.set_bg_priority(1);
-                ball.set_z_order(-1);
+                thrown.sprite = ball;
+                thrown.on = nullptr;
+                bn::fixed to_x = hit.x, to_y = hit.y;
+
+                auto aim = [&]() {      // (the pony walks on)
+                    to_x = hit.on ? hit.on->x() + hit.x : hit.x;
+                    to_y = hit.on ? hit.on->y() + hit.y : hit.y;
+                };
+
+                aim();
                 int distance = (bn::abs(to_x - from_x) + bn::abs(to_y - from_y)).right_shift_integer();
                 int frames = bn::max(6, distance / 4);
                 sfx(bn::sound_items::sfx_whoosh);
 
                 for(int i = 1; i <= frames; ++i)
                 {
+                    aim();
                     bn::fixed k = bn::fixed(i) / frames;
                     ball.set_position(from_x + (to_x - from_x) * k,
                                       from_y + (to_y - from_y) * k - bn::fixed(10) * k * (1 - k) * 4);
+
+                    // Where it is over the ground: along its way, then (right by what it hits) in front of that.
+                    int left = ((bn::abs(to_x - from_x) + bn::abs(to_y - from_y)) * (1 - k)).integer();
+                    thrown.line = ! hit.hidden && left < (hit.on ? 16 : 9) ? hit.line :
+                                to_x != from_x ? from_line : from_line + ((hit.line - from_line) * k).integer();
+
+                    // Straight up or down, it leaves the thrower on the far or the near side.
+                    if(to_x == from_x && thrown.line == from_line)
+                    {
+                        thrown.line += to_y < from_y ? -1 : 1;
+                    }
+
+                    thrown.depth = top_layer_depth(ball, 4, thrown.line);
                     idle(1);
                 }
 
                 ball.set_tiles(bn::sprite_items::world_fx.tiles_item(), 4);
                 sfx(bn::sound_items::sfx_land);
+
+                if(hit.flat)
+                {
+                    thrown.sprite.reset();
+                    ball.set_bg_priority(PRIORITY_BEHIND);
+                    ball.set_z_order(2);
+                    ball.put_above();       // (the footprints)
+                }
+                else
+                {
+                    thrown.on = hit.on;
+                    thrown.on_x = hit.x;
+                    thrown.on_y = hit.y;
+                    thrown.line = hit.line;
+                    thrown.depth = hit.depth;
+                }
+
                 return ball;
             };
 
@@ -8289,12 +8698,6 @@ namespace sb
                     if(same_text(reaction.name, character_name(n.character)))
                     {
                         line = reaction.lines[pick];
-
-                        // (Cheng doesn't tell Bo to hit Bo.)
-                        if(player_character() == chr::BO && same_text(line[0], "Hey! Hit Bo next!"))
-                        {
-                            line = reaction.lines[1];
-                        }
                     }
                 }
 
@@ -8317,6 +8720,7 @@ namespace sb
                     message(name_label(n.character), stop, sibling->line2);
                     SB_EV("snowball sibling ", character_name(n.character), " ", character_name(player_character()));
                 }
+                // (Cheng doesn't tell Bo to hit Bo.)
                 else if(line && n.character == chr::CHENG && player_character() == chr::BO && bn::string_view(line[0]) == "Hey! Hit Bo next!")
                 {
                     message(name_label(n.character), "Hey, Bo! Save that arm", "for ping pong!");
@@ -8333,10 +8737,12 @@ namespace sb
                 if(rand_range(0, 2) == 0)
                 {
                     idle(10);
-                    bn::sprite_ptr splat = fly_snowball(n.sprite.x(), n.sprite.y() + 2, pos_x, pos_y - 4);
+                    bn::sprite_ptr splat = fly_snowball(n.sprite.x(), n.sprite.y() + 2, n.sprite.y().integer() + 16,
+                                                        hit_sprite(player, 0, -4));
                     player.set_tiles(player_item.tiles_item(), FRAME_CHEER);
                     player.set_horizontal_flip(false);
                     idle(24);
+                    thrown = snow_state();
                     splat.set_visible(false);
                     face_player(direction_towards(cell_x, cell_y, n.x, n.y));
                     message(name_label(player_character()),
@@ -8345,6 +8751,33 @@ namespace sb
 
                 face_guide(n, DIR_DOWN);
             };
+
+#ifdef SBT_MAP_SPLAT_SWEEP
+            // The splat sweep (decision 0109): what was hit, with the splat's BG priority and z order, and one shot of each
+            // place a splat can be (each person and animal from each side, each spot of world_splats, some on the ground).
+            unsigned char splat_seen[world_rows * world_columns] = {};
+
+            auto splat_sweep_shot = [&](const char* what, int last_x, int last_y, const bn::sprite_ptr& splat) {
+                bool thing = same_text(what, "thing") || same_text(what, "reindeer");
+                bool ground = same_text(what, "ground");
+                unsigned char& seen = splat_seen[last_y * world_columns + last_x];
+                int bit = 1 << (dir == DIR_DOWN ? 0 : dir == DIR_UP ? (last_y == cell_y ? 4 : 1) : dir == DIR_LEFT ? 2 : 3);
+                bool first = ! (seen & (ground ? 32 : bit));
+                seen |= ground ? 32 : bit;
+                idle(2);
+
+                if(first)
+                {
+                    BN_LOG("SHOT splat_", what, "_", dir == DIR_DOWN ? "d" : dir == DIR_UP ? "u" : dir == DIR_LEFT ? "l" : "r",
+                           thing && last_y == cell_y && dir == DIR_UP ? "2" : "", "_", last_x, "_", last_y, "_at_",
+                           (splat.x() - cam_x).integer() + 120, "_", (splat.y() - cam_y).integer() + 80);
+                    idle(1);
+                }
+
+                BN_LOG("EV splat ", cell_x, ",", cell_y, " dir ", dir, " ", what, " ", last_x, ",", last_y, " priority ",
+                       splat.bg_priority(), " z ", splat.z_order());
+            };
+#endif
 
             // Press A with nothing in front of you: throw a snowball up to 4 cells ahead. It stops at the first
             // person or solid thing, else it lands on the snow.
@@ -8383,35 +8816,58 @@ namespace sb
                     last_y = y;
                 }
 
-                bn::fixed to_x, to_y;
+                snow_hit hit;
 
                 if(target)
                 {
                     settle(*target);
-                    to_x = target->sprite.x();
-                    to_y = target->sprite.y() - 2;
+                    hit = hit_sprite(target->sprite, 0, target == rider ? 3 : -2);     // (the face: she sits lower)
+                }
+                else if(wall == 'H')
+                {
+                    // The near end of the pony, or the part above or below you (over your own head when it's right there).
+                    bn::fixed side = world_x(last_x + dx) - horse.x();
+                    hit = hit_sprite(horse, bn::max(bn::fixed(-9), bn::min(side, bn::fixed(9))),
+                                     dy < 0 && last_y == cell_y ? -4 : 2);
                 }
                 else if(wall)
                 {
-                    // It splats on the face of the solid cell, never over the thrower (even when the wall is
-                    // right in front). The splat's pixels reach from 7 px above its centre to 4 px below, and the
-                    // player's head pokes 16 px up into the cell above theirs.
-                    to_x = world_x(last_x) + dx * CELL;
-                    to_y = world_y(last_y) + 4;
+                    // On the face of the thing it hit, where depth_audit.py found a good spot (splat_spots()).
+                    int way = dy > 0 ? 0 : dy == 0 ? (dx < 0 ? 2 : 3) : last_y == cell_y ? 4 : 1;
+                    hit.x = world_x(last_x + dx);
+                    hit.y = world_y(last_y + dy) + 8;
+                    hit.line = world_y(last_y + dy).integer() + 16;
 
-                    if(dy < 0)
+                    for(const world_splat& spot : world_splats)
                     {
-                        to_y = world_y(last_y) - (last_y == cell_y ? 21 : 4);
+                        if(spot.cell_x == last_x && spot.cell_y == last_y && spot.way == way)
+                        {
+                            hit.x = spot.x - HALF_MAP;
+                            hit.y = spot.y - HALF_MAP;
+                            hit.line = spot.line - HALF_MAP;
+                            hit.depth = spot.depth & 3;
+                            hit.hidden = spot.depth & 4;
+                        }
                     }
-                    else if(dy > 0)
+
+                    // The reindeer are sprites in their yard: on the one it hits (the front one first).
+                    for(const bn::sprite_ptr* deer : { &reindeer_b, &reindeer_a })
                     {
-                        to_y = world_y(last_y) + CELL + 8;
+                        bn::fixed x = hit.x - deer->x(), y = hit.y - deer->y();
+
+                        if(wall == 'R' && ! hit.on && bn::abs(x) < 14 && y > -12 && y < 18)
+                        {
+                            hit = hit_sprite(*deer, bn::max(bn::fixed(-7), bn::min(x, bn::fixed(7))),
+                                             bn::max(bn::fixed(-2), bn::min(y, bn::fixed(6))));
+                        }
                     }
                 }
                 else
                 {
-                    to_x = world_x(last_x);
-                    to_y = world_y(last_y) + 10;
+                    hit.x = world_x(last_x);
+                    hit.y = world_y(last_y) + 10;
+                    hit.line = world_y(last_y).integer() + 16;
+                    hit.flat = true;
                 }
 
                 // The town keeps going while the snowball flies (Cheng jogs on, the pony walks, the cats stroll): only
@@ -8419,19 +8875,22 @@ namespace sb
                 town_live = true;
                 town_hold = target;
                 player.set_tiles(player_item.tiles_item(), stand_frame(dir) + 1);
-                bn::sprite_ptr splat = fly_snowball(pos_x + dx * 6, pos_y + 2, to_x, to_y);
+                bn::sprite_ptr splat = fly_snowball(pos_x + dx * 6, pos_y + 2, pos_y.integer() + 16, hit);
                 player.set_tiles(player_item.tiles_item(), stand_frame(dir));
-
-                if(! target && ! wall)
-                {
-                    // On the ground: under people and behind the trees and houses, like the footprints.
-                    splat.set_bg_priority(PRIORITY_BEHIND);
-                    splat.set_z_order(2);
-                }
-
+#ifdef SBT_MAP_SPLAT_SWEEP
+                splat_sweep_shot(target ? character_name(target->character) : wall == 'H' ? "pony" : wall == 'R' ? "reindeer" :
+                                 wall ? "thing" : "ground", last_x, last_y, splat);
+                town_live = false;
+                town_hold = nullptr;
+                thrown = snow_state();
+                wall = 0;       // (no talking: it would take minutes)
+                target = nullptr;
+#else
                 idle(target ? 12 : 30);
                 town_live = false;
                 town_hold = nullptr;
+                thrown = snow_state();
+#endif
                 splat.set_visible(false);
 
                 if(target)
@@ -8440,7 +8899,7 @@ namespace sb
                 }
                 else if(wall == 'H')
                 {
-                    message("Pony:", "Neigh?! It shakes the snow", "off its mane and stares.");
+                    message("Pony:", "Neigh?! She shakes the snow", "off her mane and stares.");
                 }
                 else if(wall == 'R')
                 {
@@ -8505,11 +8964,6 @@ namespace sb
                 if(hay_cell(fx, fy))
                 {
                     return { thing::HAY };
-                }
-
-                if(fx == world_saddle_rack.x && fy == world_saddle_rack.y)
-                {
-                    return { thing::SADDLE };
                 }
 
                 if(fx == world_pony_hay.x && fy == world_pony_hay.y)
@@ -9065,7 +9519,7 @@ namespace sb
                     push(KEY_A, 1);
                 };
 
-                // Start > Settings, then its item `item` (settings_item: Credits, Title screen, Save & exit, Reset
+                // Start > Settings, then its item `item` (settings_item: Save & Exit, Title Screen, Credits, Reset
                 // story, Back).
                 auto settings_item = [&](int item) {
                     start_menu(START_MENU_SETTINGS);
@@ -9156,6 +9610,15 @@ namespace sb
                     push(0, 10);
                     push(KEY_A, 1);
                     push(0, 20);
+                    push(0, 1, "tour_settings_again");
+                    // ... back in Settings, on Reset story: Down to Back, A. The Start menu, on Settings: B closes it.
+                    push(KEY_DOWN, 1);
+                    push(0, 8);
+                    push(KEY_A, 1);
+                    push(0, 20);
+                    push(0, 1, "tour_settings_back");
+                    push(KEY_B, 1);
+                    push(0, 20);
                     start_queued(g_dev_settings_opened);
                     return;
 
@@ -9172,14 +9635,14 @@ namespace sb
                     return;
 
                 case TITLE:
-                    // Settings > Title screen, then through the title, the save files and character select.
+                    // Settings > Title Screen, then through the title, the save files and character select.
                     settings_item(SETTINGS_TITLE);
                     through_title();
                     start_away("title");
                     return;
 
                 case SAVE_EXIT:
-                    // Settings > Save & exit: the save files with "Saved!", then character select.
+                    // Settings > Save & Exit: the save files with "Saved!", then character select.
                     settings_item(SETTINGS_SAVE_EXIT);
                     push(0, 60);
                     push(0, 1, s.shot);
@@ -9394,11 +9857,88 @@ namespace sb
             int depth_wait = 0;             // frames until the shot
             bool depth_shot_due = false;
 
+            // The depth sweep ends with the hidden presents (decision 0109): you on every free cell round each one, and 4, 8 and 12 px into
+            // every step between those cells ("CHECK FAIL draw_order ... present" if one is drawn the wrong way round),
+            // with a screenshot of each place where you overlap it ("SHOT depthp_<present>_<n>").
+            auto depth_presents = [&]() {
+                auto stand = [](int x, int y) {
+                    return x >= 0 && y >= 0 && x < world_columns && y < world_rows && ! solid_tile(layout_at(x, y));
+                };
+
+                int shots = 0, places = 0;
+
+                for(int i = 0; i < world_present_count; ++i)
+                {
+                    const world_cell& p = world_present_spots[i];
+
+                    for(int k = 0; k < 4 * 5 * 8; ++k)
+                    {
+                        int x = p.x - 1 + k % 4, y = p.y - 1 + k / 4 % 5, offset = k / 20 % 4 * 4;
+                        bool down = k >= 80;
+
+                        if(! stand(x, y) || ! stand(x + (down ? 0 : offset > 0), y + (down ? offset > 0 : 0)) ||
+                           npc_at(x, y) || (offset == 0 && (down || (x == p.x && y == p.y))))
+                        {
+                            continue;
+                        }
+
+                        cell_x = x;
+                        cell_y = y;
+                        pos_x = world_x(x) + (down ? 0 : offset);
+                        pos_y = world_y(y) + (down ? offset : 0);
+                        place_camera();
+                        player.set_position(pos_x, pos_y);
+                        player.set_tiles(player_item.tiles_item(), offset % 8 ? FRAME_DOWN + 1 : FRAME_DOWN);
+                        sort_sprite(player, is_behind_something(pos_x, pos_y));
+                        idle(1);
+                        ++places;
+
+                        if(presents[i] && bn::abs(pos_x - presents[i]->x()) < 16 && bn::abs(pos_y + 8 - presents[i]->y()) < 24)
+                        {
+                            BN_LOG("SHOT depthp_", i, "_", p.x, "_", p.y, "_you_", x, "_", y, down ? "_d" : "_r", offset);
+                            ++shots;
+                            idle(1);
+                        }
+                    }
+                }
+
+                SB_EV("dev depth presents done, ", places, " places, ", shots, " shots");
+            };
+
             auto depth_tick = [&]() {
                 if(depth_spot < 0)
                 {
                     return;
                 }
+
+#ifdef SBT_MAP_SPLAT_SWEEP
+                // SBT_MAP_SPLAT_SWEEP: a snowball from every free cell, each way, instead.
+                for(int k = 0; k < world_rows * world_columns * 4; ++k)
+                {
+                    int x = k / 4 % world_columns, y = k / 4 / world_columns;
+
+                    if(solid_tile(layout_at(x, y)) || npc_at(x, y) || pony_covers(x, y))
+                    {
+                        continue;
+                    }
+
+                    cell_x = x;
+                    cell_y = y;
+                    pos_x = world_x(x);
+                    pos_y = world_y(y);
+                    dir = k % 4;
+                    place_camera();
+                    player.set_position(pos_x, pos_y);
+                    player.set_tiles(player_item.tiles_item(), stand_frame(dir));
+                    player.set_horizontal_flip(dir == DIR_LEFT);
+                    sort_sprite(player, is_behind_something(pos_x, pos_y));
+                    throw_snowball();
+                }
+
+                SB_EV("splat sweep done");
+                depth_spot = -1;
+                return;
+#endif
 
                 if(depth_wait > 0)
                 {
@@ -9439,6 +9979,7 @@ namespace sb
 
                 if(depth_spot >= world_depth_spot_count)
                 {
+                    depth_presents();
                     SB_EV("dev depth sweep done, ", world_depth_spot_count, " spots");
                     depth_spot = -1;
                     return;
@@ -9510,7 +10051,7 @@ namespace sb
 
                 // Looks up at the star on the tree (out of sight from in front of it, let alone from a door),
                 // takes the shot, looks back. A or B ends it at once, back on the player, and an A also counts
-                // for the walk loop (queued_a): in postending / postgold a quick A starts the talk with the guide
+                // for the walk loop (queued_a): in postending / oldending a quick A starts the talk with the guide
                 // instead of being lost during the pan.
                 auto star_shot = [&](const bn::string_view& name) {
                     int home_x = cam_x.right_shift_integer();
@@ -9569,12 +10110,12 @@ namespace sb
                     star_shot("scenario_lastgold");
                     g_dev_scenario = scenario::NONE;
                 }
-                else if(s == scenario::POST_ENDING || s == scenario::POST_ENDING_GOLD)
+                else if(s == scenario::POST_ENDING || s == scenario::OLD_ENDING)
                 {
                     star_shot(scenario_shot_name(s));
                     g_dev_scenario = scenario::NONE;
                 }
-                else if(s == scenario::ICE || s == scenario::PRESENT_LAST || s == scenario::MEDIUM_OPENED ||
+                else if(s == scenario::ICE || s == scenario::PRESENT_LAST || s == scenario::PRESENT_ENDING || s == scenario::MEDIUM_OPENED ||
                         s == scenario::AS_ADAM || s == scenario::AS_CHARLY || s == scenario::TOUR)
                 {
                     dev_shot = scenario_shot_name(s);
@@ -9646,7 +10187,7 @@ namespace sb
                 }
 #endif
 
-                if(ending_due())
+                if(progress::ending_due())
                 {
                     next = start_ending(guide_label(0), guide_label(1));
                 }
@@ -9659,7 +10200,7 @@ namespace sb
                 scripted = false;
             }
 
-            if(next == action::NONE && ending_due())
+            if(next == action::NONE && progress::ending_due())
             {
                 next = start_ending(guide_label(0), guide_label(1));
             }
@@ -9826,6 +10367,11 @@ namespace sb
                     if(int p = present_at(cell_x, cell_y); p >= 0)
                     {
                         collect_present(p);
+
+                        if(next != action::NONE)
+                        {
+                            break;      // the last present: the ending starts
+                        }
                     }
                 }
 
@@ -9997,19 +10543,26 @@ namespace sb
                                 int you = player_character();
 
                                 // Bo after Ma Long's walk-up (decision 0048): until he's beaten, a reminder; then the
-                                // golden paddle. When you're Bo, Cheng says it (decision 0075), then his own line.
+                                // golden paddle he looks after, once he has it (malong_cheered(), decision 0108), and his own line. When
+                                // you're Bo, Cheng says it (decision 0075), then his own line.
                                 constexpr const char* malong_waiting[2] = { "Ma Long is waiting for you", "in the Rec Hall! Go get him!" };
-                                constexpr const char* malong_done[2] = { "You beat Ma Long?! That", "golden paddle is so cool!" };
 
-                                if(n->character == chr::BO && progress::malong_announced())
+                                if(n->character == chr::BO && progress::malong_cheered())
                                 {
-                                    line = progress::malong_beaten() ? malong_done : malong_waiting;
+                                    message(who_line, "I keep the golden paddle safe", "and lend it to all who play!");
                                 }
-                                else if(n->character == chr::CHENG && you == chr::BO && progress::malong_announced())
+                                else if(n->character == chr::BO && progress::malong_announced() && ! progress::malong_beaten())
                                 {
-                                    progress::malong_beaten() ?
-                                        message(who_line, "You beat MA LONG, Bo?! I'm", "running a victory lap!") :
-                                        message(who_line, "Ma Long's still waiting for", "you in the Rec Hall, Bo!");
+                                    line = malong_waiting;
+                                }
+                                else if(n->character == chr::CHENG && you == chr::BO && progress::malong_cheered())
+                                {
+                                    message(who_line, "How's the golden paddle, Bo?", "It's nice of you to lend it!");
+                                }
+                                else if(n->character == chr::CHENG && you == chr::BO && progress::malong_announced() &&
+                                        ! progress::malong_beaten())
+                                {
+                                    message(who_line, "Ma Long's still waiting for", "you in the Rec Hall, Bo!");
                                 }
 
                                 // Cherry knits the player a Santa hat (decision 0058, hat team), one per character
@@ -10024,7 +10577,7 @@ namespace sb
                                     if(! given)
                                     {
                                         message(who_line, first_ever ? "I knitted you a Santa hat," :
-                                                                       "I knitted one for you too,",
+                                                                       "I knitted you a Santa hat too,",
                                                 "just like mine. Try it on!");
                                         progress::give_santa_hat(me);
                                     }
@@ -10039,9 +10592,9 @@ namespace sb
                                     player.set_tiles(player_item.tiles_item(), stand_frame(dir));
                                     bool on = progress::santa_hat_on(me);
                                     message(who_line, ! given ? "It suits you! Talk to me if" :
-                                                      on ? "Here's your hat back. Ho ho" : "Taking it off? I'll hold on",
+                                                      on ? "Here's your Santa hat back!" : "Taking it off? I'll hold on",
                                             ! given ? "you want to take it off." :
-                                                      on ? "ho! Now you look festive!" : "to it for you. Just ask!");
+                                                      on ? "Ho ho ho! So festive!" : "to it for you. Just ask!");
                                 }
 
                                 message(who_line, line[0], line[1]);
@@ -10082,14 +10635,7 @@ namespace sb
                             {
                                 clear_info();
                                 SB_EV("hay shelter at ", fx, ",", fy);
-                                message("A cosy hay shelter.", "The reindeer love a hay snack!");
-                            }
-                            else if(a.what == thing::SADDLE)
-                            {
-                                clear_info();
-                                SB_EV("riding things: the saddle rack");
-                                message(player_character() == chr::ALYSSA ? "Your spare saddle and" : "Alyssa's spare saddle and",
-                                        "bridle, polished and ready.");
+                                message("A cozy hay shelter.", "The reindeer love a hay snack!");
                             }
                             else if(a.what == thing::PONY_HAY)
                             {
@@ -10101,7 +10647,7 @@ namespace sb
                             {
                                 clear_info();
                                 SB_EV("riding things: the carrots");
-                                message("A bucket of carrots.", "The pony's favourite treat!");
+                                message("A bucket of carrots.", "The pony's favorite treat!");
                             }
                             else if(a.what == thing::GRASS)
                             {
@@ -10158,6 +10704,13 @@ namespace sb
                                                               "Settings", "Close" };
 #endif
                         int choice = menu(15, 1, items, 0, true);
+
+                        // Settings opens in the same frame (no flicker). Back or B there: this menu again, on Settings.
+                        while(choice == START_MENU_SETTINGS && (next = settings_menu()) == action::NONE)
+                        {
+                            choice = menu(15, 1, items, START_MENU_SETTINGS, true);
+                        }
+
                         update();       // (frees the menu's text tiles: Butano lets them go at the next frame)
 
                         if(choice == START_MENU_ORNAMENTS)
@@ -10172,10 +10725,6 @@ namespace sb
                         else if(choice == START_MENU_CHARACTER)
                         {
                             next = action::CHANGE_CHARACTER;
-                        }
-                        else if(choice == START_MENU_SETTINGS)
-                        {
-                            next = settings_menu();     // NONE: Back (the map carries on)
                         }
 #ifdef SB_DEV
                         else if(choice == START_MENU_DEV)

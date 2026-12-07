@@ -30,8 +30,8 @@ jobs:
           cd gba
           ./build.sh all
           # Name the files after the version, so downloads from different releases don't overwrite each other.
-          cp snowberry.gba "snowberry-${GITHUB_REF_NAME}.gba"
-          cp snowberry_dev.gba "snowberry_dev-${GITHUB_REF_NAME}.gba"
+          cp christmas_park.gba "christmas_park-${GITHUB_REF_NAME}.gba"
+          cp christmas_park_dev.gba "christmas_park_dev-${GITHUB_REF_NAME}.gba"
 
       - name: Publish the release
         uses: softprops/action-gh-release@v2
@@ -41,5 +41,5 @@ jobs:
           # The notes list the PRs merged since the previous version tag; the agent adds a short summary on top.
           generate_release_notes: true
           files: |
-            gba/snowberry-${{ github.ref_name }}.gba
-            gba/snowberry_dev-${{ github.ref_name }}.gba
+            gba/christmas_park-${{ github.ref_name }}.gba
+            gba/christmas_park_dev-${{ github.ref_name }}.gba

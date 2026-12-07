@@ -4063,7 +4063,7 @@ namespace
         { sb::KEY_A, "A", "Throw" }, { sb::KEY_B, "Hold B", "Charge" }, { 0, "", "let go: throw" },
     };
     constexpr sb::controls_label DODGE_LABELS[] = {
-        { sb::KEY_DPAD, "", "Dodge" }, { 0, "", "arm back: a throw!" },
+        { sb::KEY_DPAD, "", "Dodge" }, { 0, "", "arm back? Move!" },
     };
     constexpr sb::controls_label PAUSE_LABELS[] = {
         { sb::KEY_START, "Start", "Pause" }, { 0, "", "Change level" }, { 0, "", "How to play" },
@@ -4082,7 +4082,7 @@ namespace
         { "Walk", WALK_LABELS, WALK_TIP, sb::KEY_DPAD },
         { "Throw", THROW_LABELS, THROW_TIP, sb::KEY_A | sb::KEY_B },
         { "Dodge", DODGE_LABELS, DODGE_TIP, sb::KEY_DPAD },
-        { "Endless", PAUSE_LABELS, "1 hit each. More come as you score.", sb::KEY_START },
+        { "Endless", PAUSE_LABELS, "You have 3 lives, they have 1. More keep coming!", sb::KEY_START },
     };
     enum controls_page_index { PAGE_WALK, PAGE_THROW, PAGE_DODGE, PAGE_MODE };
 
@@ -4642,7 +4642,7 @@ namespace
                       game.won() ? sb::text_color::BLUE : sb::text_color::RED, sb::align::CENTER);
             bn::string<40> text(LEVELS[game.level()].name);
             text.append(": ");
-            text.append(game.won() ? bn::string<8>("Winner") : place_text(game.place()));
+            text.append(place_text(game.won() ? 1 : game.place()));
             text.append(" of ");
             text.append(sb::to_text(game.people()));
             result.set(0, -59, text, sb::text_color::DARK, sb::align::CENTER);

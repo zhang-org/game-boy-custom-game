@@ -398,7 +398,7 @@ namespace sb
         bool done = false;
 
         auto show_subtitle = [&]() {
-            subtitle.set(0, -22, "Christmas Mini Games", text_color::YELLOW, align::CENTER);
+            subtitle.set(0, -22, "Winter Mini Games", text_color::YELLOW, align::CENTER);
 
             if(completed && completed_note.empty())
             {
@@ -822,10 +822,9 @@ namespace sb
         panel_clear();
 
         constexpr int columns = 5;
-        // Who's in which box, row by row (decision 0078). Only the order on this screen: the chr ids never change.
-        // `i` and `selected` below are boxes; boxes[i] is the character in it.
-        constexpr int boxes[character_count] = { chr::CHARLY, chr::ADAM, chr::CHERRY, chr::BILLY, chr::LILLIAN,
-                                                 chr::BO, chr::CHENG, chr::ELLA, chr::AIDEN, chr::ALYSSA };
+        // Who's in which box, row by row (decision 0078). `i` and `selected` below are boxes; boxes[i] is the
+        // character in it.
+        constexpr auto& boxes = character_order;
         static_assert([&]() {
             unsigned seen = 0;
 

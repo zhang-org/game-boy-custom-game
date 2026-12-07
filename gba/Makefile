@@ -1,8 +1,8 @@
 #---------------------------------------------------------------------------------------------------------------------
-# Snowberry: the family Christmas GBA game. Built with Butano (butano/ is a git submodule).
+# Christmas Park: the family Christmas GBA game. Built with Butano (butano/ is a git submodule).
 # Use ./build.sh (Mac/Linux) or .\build.ps1 (Windows) instead of calling make directly.
 #---------------------------------------------------------------------------------------------------------------------
-TARGET      	:=  snowberry
+TARGET      	:=  christmas_park
 BUILD       	:=  build
 LIBBUTANO   	:=  butano/butano
 PYTHON      	?=  python3
@@ -17,7 +17,7 @@ AUDIOBACKEND	:=  maxmod
 AUDIOTOOL		:=
 DMGAUDIO    	:=
 DMGAUDIOBACKEND	:=  default
-ROMTITLE    	:=  SNOWBERRY
+ROMTITLE    	:=  XMAS PARK
 ROMCODE     	:=  ZSBE
 USERFLAGS   	:=
 USERCXXFLAGS	:=
@@ -31,13 +31,13 @@ USERBUILD   	:=
 EXTTOOL     	:=
 
 #---------------------------------------------------------------------------------------------------------------------
-# Dev ROM: `make DEV=1 [SCENARIO=<name>] [PLAYER=<name>]` builds snowberry_dev.gba in build_dev/ with -DSB_DEV, a
+# Dev ROM: `make DEV=1 [SCENARIO=<name>] [PLAYER=<name>]` builds christmas_park_dev.gba in build_dev/ with -DSB_DEV, a
 # build stamp (SB_BUILD_COMMIT, SB_BUILD_DATE) and, with SCENARIO, -DSB_DEV_SCENARIO="<name>" (boot straight into
 # it). PLAYER (-DSB_DEV_PLAYER) picks a boot scenario's player (default Billy; sb_dev.cpp boot_player()).
 # USERFLAGS given on the command line are still added. Without DEV=1 nothing here applies.
 #---------------------------------------------------------------------------------------------------------------------
 ifdef DEV
-TARGET      	:=  snowberry_dev
+TARGET      	:=  christmas_park_dev
 BUILD       	:=  build_dev
 
 # Worked out once in the top-level make and exported, so the sub-make in build_dev/ uses the same values.

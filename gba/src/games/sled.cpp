@@ -7005,7 +7005,7 @@ namespace
 
         heading.set(0, -10, "{ Best {", sb::text_color::RED, sb::align::CENTER);
         best.set(0, 4, endless_record_text(false), sb::text_color::BLUE, sb::align::CENTER);
-        return results_menu(record, "Ride again");
+        return results_menu(record, "Ski again");
     }
 
     // A level: the result box. No score and no record (decision 0030): reached the finish (the ornament, the hearts
@@ -7100,7 +7100,7 @@ namespace
 
         if(! cleared)
         {
-            hint.set(0, 26, "Reach the finish to clear it!", sb::text_color::DARK, sb::align::CENTER);
+            hint.set(0, 26, "Save a heart for the finish!", sb::text_color::DARK, sb::align::CENTER);
         }
 
         return results_menu(false, cleared ? "Ride again" : "Try again");
