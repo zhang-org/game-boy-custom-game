@@ -97,6 +97,13 @@ namespace sb
         // Adam's). A line belongs to a person, never to a spot (decision 0075). `to`: the players it's for, a bit each.
         // Whoever has lines for you says only those; everyone else gets the OTHERS lines. next_line() takes turns.
         // "[n]" is the player's name. Every row has to fit message()'s box with the longest name it can get.
+        enum class say_when
+        {
+            ANY_TIME,
+            BEFORE_MALONG,      // until Ma Long is beaten
+            PLAIN_SNOWMAN,      // until Aiden's snowman wears something (decision 0112)
+        };
+
         struct spoken_line
         {
             int who;
@@ -104,6 +111,7 @@ namespace sb
             const char* line[2];
             int tip = 0;        // own_lines: the tip that goes with it (this person's 1st, 2nd ...), 0: the next one,
                                 // NO_TIP: none (it's all in this box)
+            say_when when = say_when::ANY_TIME;
         };
 
         constexpr int NO_TIP = -1, NO_TIP_HARD = -2;       // (NO_TIP_HARD: only said once Ping Pong's Hard is open)
@@ -150,7 +158,7 @@ namespace sb
             // (Bo's lines are one box each, Adam's choice; Cheng gets a line of his own, then a tip. Once Ma Long is beaten he has bo_after_malong instead.)
             { chr::BO, only(chr::CHENG), { "Cheng, you stink. Shower!", "" }, 3 },
             { chr::BO, only(chr::CHENG), { "Still running? From what?", "" }, 1 },
-            { chr::BO, only(chr::CHENG), { "I'd still beat you, Cheng.", "" }, 2 },
+            { chr::BO, only(chr::CHENG), { "I'd still beat you, Cheng.", "" }, 2, say_when::BEFORE_MALONG },
             { chr::BO, OTHERS, { "Up for some ping pong?", "The table's in the Rec Hall." }, NO_TIP },
             { chr::BO, OTHERS, { "Think you're good at ping pong?", "Prove it in the Rec Hall." }, NO_TIP },
             { chr::BO, OTHERS, { "I'm just warming up. Go play", "a match in the Rec Hall!" }, NO_TIP },
@@ -161,7 +169,7 @@ namespace sb
             { chr::AIDEN, KIDS, { "Easton likes me best.", "" } },
             { chr::AIDEN, OTHERS, { "Help me dress up my snowman!", "" }, 1 },
             { chr::AIDEN, OTHERS, { "He'll be the best snowman in", "the park! Pick his outfit!" } },
-            { chr::AIDEN, OTHERS, { "Emergency! My snowman", "needs a makeover!" } },
+            { chr::AIDEN, OTHERS, { "Emergency! My snowman", "needs a makeover!" }, 0, say_when::PLAIN_SNOWMAN },
             { chr::ELLA, KIDS, { "It's still my turn, [n].", "" } },
             { chr::ELLA, KIDS, { "Wash your hands first!", "" } },
             { chr::ELLA, KIDS, { "Shh, she's relaxing.", "" } },
@@ -424,6 +432,8 @@ namespace sb
 
         // What each person says when your snowball hits them. Lines for one thrower join the ones for ANYONE (Ella and
         // Alyssa only say the KIDS ones to their siblings).
+        constexpr const char* NICE_THROW = "Ok, nice throw.";      // (never before "Take a photo of THAT.": decision 0112)
+
         constexpr spoken_line snowball_lines[] = {
             { chr::ADAM, only(chr::CHARLY), { "Charly. Stop.", "" } },
             { chr::ADAM, ANYONE, { "Stop doing that.", "" } },
@@ -432,7 +442,7 @@ namespace sb
             { chr::ADAM, ANYONE, { "...", "" } },
             { chr::CHARLY, only(chr::ADAM), { "Bruh, let me play my game bro.", "" } },
             { chr::CHARLY, ANYONE, { "Hey! Not in the glasses!", "" } },
-            { chr::CHARLY, ANYONE, { "Ok, nice throw.", "" } },
+            { chr::CHARLY, ANYONE, { NICE_THROW, "" } },
             { chr::CHARLY, ANYONE, { "Bruh, c'mon dawg.", "" } },
             { chr::BILLY, only(chr::LILLIAN), { "Lillian! You're scaring", "the fish!" } },
             { chr::BILLY, ANYONE, { "Hey, I'm fishing here.", "" } },
@@ -727,6 +737,21 @@ namespace sb
         // Bo only says "Try Hard" once Hard is open.
         bool can_say(const spoken_line& l)
         {
+            if(l.when == say_when::BEFORE_MALONG && progress::malong_beaten())
+            {
+                return false;
+            }
+
+            if(l.when == say_when::PLAIN_SNOWMAN)
+            {
+                progress::snowman_design d = progress::aiden_snowman();
+
+                if(d.hat || d.scarf || d.nose)
+                {
+                    return false;
+                }
+            }
+
             return l.tip != NO_TIP_HARD || progress::level_unlocked(GAME_PINGPONG, 2);
         }
 
@@ -828,7 +853,7 @@ namespace sb
 
             for(const spoken_line& l : tip_lines)
             {
-                int number = int(&l - tip_lines) + 1;
+                int number = &l - tip_lines + 1;
 
                 if(l.who == who && --which == 0 && g_last.tip[who] != number)
                 {
@@ -8214,7 +8239,7 @@ namespace sb
                     {
                         if(stood_in)
                         {
-                            line(with_you("Hi ", "! Mind if I fish"), "here? Any sign of the King?");
+                            line("Mind if I fish here?", "Any sign of the King?");     // (right after her own line for Billy)
                         }
                         else
                         {
@@ -9012,7 +9037,9 @@ namespace sb
                 family_stop();
                 face_guide(n, direction_towards(n.x, n.y, cell_x, cell_y));
 
-                if(const spoken_line* l = next_line(snowball_lines, n.character, g_last.snowball[n.character]))
+                const spoken_line* l = next_line(snowball_lines, n.character, g_last.snowball[n.character]);
+
+                if(l)
                 {
                     say_line(n.character, *l, player_character());
                 }
@@ -9029,7 +9056,7 @@ namespace sb
                     splat.set_visible(false);
                     face_player(direction_towards(cell_x, cell_y, n.x, n.y));
 
-                    if(n.character == chr::CHARLY && player_character() == chr::ADAM)
+                    if(n.character == chr::CHARLY && player_character() == chr::ADAM && ! same_text(l->line[0], NICE_THROW))
                     {
                         message(name_label(chr::CHARLY), "Take a photo of THAT.");
                     }
