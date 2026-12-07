@@ -1,0 +1,35 @@
+# What make-card.sh and make-card.ps1 don't copy from the Onion setup folder.
+# One pattern a line (regular expression, capitals don't matter), for the path
+# inside the folder, with /. Onion makes all of these again when it needs them.
+
+# computer extras
+(^|/)(\._[^/]*|\.DS_Store|Thumbs\.db|desktop\.ini)$
+^(\.Spotlight-V100|\.Trashes|\.fseventsd|\.TemporaryItems|System Volume Information|\$RECYCLE\.BIN)(/|$)
+
+# old copies of our own games
+^Roms/(GB|GBC|GBA)/(.*/)?(snowberry|christmas_park)[^/]*$
+
+# game lists, last played, favourites, search
+^Roms/.*_cache[0-9]\.db$
+^Roms/[^/]*\.json$
+^Emu/SEARCH(/|$)
+^App/Search/data/data_cache[0-9]\.db$
+^App/Search/debug\.log$
+^\.tmp_update/(active_search|cmd_to_run\.sh|\.runGameSwitcher|reset\.cfg)$
+
+# logs, and the settings of the Miyoo the folder came from (make-card writes system.json)
+^\.tmp_update/logs/.
+^\.tmp_update/config/(currentSlide|system/.+|\.defaultVolume-.+)$
+^\.tmp_update/startup/christmas_park_guard.*$
+^RetroArch/\.retroarch/retroarch\.cfg\.(bak|tmp)-.*$
+^system\.json$
+^Saves/Common/battery_logs/.
+
+# saves, save states, pictures and play times
+^Saves/[^/]*/christmas_park_backup(/|$)
+^Saves/[^/]*/saves/.*\.(srm|sav|rtc)(\..*)?$
+^Saves/[^/]*/saves/currentTime\.txt$
+^Saves/[^/]*/states/.*\.state[^/]*$
+^Saves/[^/]*/(romScreens|play_activity)/.
+^Saves/[^/]*/lists/.*\.(lpl|lrtl|json)$
+^Screenshots/.

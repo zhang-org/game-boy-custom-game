@@ -1,43 +1,72 @@
-# Setting up a Miyoo SD card for Christmas Park
+# Making a Miyoo SD card for Christmas Park
 
-For Adam and Charly, before a Miyoo Mini Plus is given as a gift. About 10 minutes plus the power-cut test.
+For Adam and Charly. One command makes a card that is ready to gift. Why it needs more than copying the ROM: the game saves at once, but only into the emulator's memory, and Onion as it ships doesn't write that to the card until the game is closed ([decision 0113](decisions/0113-saving-crashes-jingle-bells.md)).
 
-**Why this exists:** the game writes its save at once, but only into the emulator's memory. RetroArch (the emulator inside Onion) copies it to the SD card when you close the game, or every `autosave_interval` seconds. Onion ships with that set to `"0"` (off), so a battery that dies mid-game loses everything since the game was started (or the whole save, if the game had never been closed properly). The script below turns it on. Background: [decision 0113](decisions/0113-saving-crashes-jingle-bells.md).
+## A new card
 
-## Checklist
+You need the **Onion setup folder** (`Onion OS Setup`: Onion v4.3.1-1, already installed). It is not in the repo, and must never be: the repo is public and the folder holds BIOS files. Git ignores it in the repo's main folder.
 
-1. **Install Onion and boot it once.** Follow [Onion's install guide](https://onionui.github.io/docs/installation/fresh) (format FAT32, copy the Onion files, put the card in the Miyoo, let the installer finish, wait for the main menu). Do this first: the installer is what creates `RetroArch/.retroarch/retroarch.cfg`, and a fresh install, Onion's "Reinstall (reset settings)" or Tweaks > Reset > "Reset RetroArch configuration" puts the stock `autosave_interval = "0"` back. "Update (keep settings)" and OTA updates keep the file.
-2. **Switch the Miyoo off, put the card in the computer, run the script** (the card's folder is `/Volumes/<name>` on a Mac, a drive letter like `E:\` on Windows). From the repo folder:
-   - Mac: `tools/miyoo/setup-card.sh "/Volumes/ONION" --rom gba/christmas_park.gba`
-   - Windows (PowerShell): `.\tools\miyoo\setup-card.ps1 E:\ -Rom .\gba\christmas_park.gba`
+1. **Format the card as FAT32.** Everything on it is lost. Mac: Disk Utility, pick the card itself (not the volume under it), Erase, "MS-DOS (FAT)", "Master Boot Record". Windows can't do it for cards over 32 GB: see [Onion's guide](https://onionui.github.io/docs/installation/fresh).
+2. **Run make-card** from the repo folder. It needs about 1.5 GB and some minutes.
+   - Mac: `tools/miyoo/make-card.sh "Onion OS Setup" /Volumes/ONION --rom gba/christmas_park.gba`
+   - Windows: `.\tools\miyoo\make-card.ps1 '.\Onion OS Setup' E:\ -Rom .\gba\christmas_park.gba`
 
-   Leave out the ROM option to only fix the setting. The script checks that it is an Onion card, backs up `retroarch.cfg` once (`retroarch.cfg.bak-before-christmas-park`), sets `autosave_interval = "10"`, prints the line before and after, and copies the ROM to `Roms/GBA/christmas_park.gba` and always renames the game's save states to `.old` (see "Putting a newer ROM on a card"). It is safe to run twice and never touches save files. It also lists any per-core or per-game override file that sets `autosave_interval` to something else (those win over `retroarch.cfg`). If it says DIFFERENT, fix that file and run it again; the script doesn't edit them.
-3. **Check Onion's low-battery save.** On the Miyoo: Tweaks > System > "Low batt.: Save and exit". It should show `< 4%` (the default; anything but Off is fine). This is the clean path: Onion closes RetroArch properly, which writes the save. It only works while `savestate_auto_save = "true"` in `retroarch.cfg`, which the script warns about and never changes. A battery that drops faster than Onion checks (it can happen on a worn battery) is what the autosave is for.
-4. **Power-cut test** (once per card, and once on the first card of every new Onion version):
-   1. Start the game and earn something that saves: a new high score on an arcade game, or an ornament. Look for the small blinking save icon in the top right.
-   2. **Wait a full minute** without touching anything (see "How long until it is on the card", below).
-   3. Cut the power without a clean shutdown: with the Miyoo on and not charging, take the battery out. (Holding POWER is a clean shutdown and proves nothing.)
-   4. Put the battery back, boot, start the game, and look: the high score or ornament must still be there.
-   If it is gone: check the script said `autosave_interval = "10"`, and look for override files again.
+   Always make the card this way. Dragging the folder in Finder misses the hidden `.tmp_update` folder, and adds hidden files that Onion shows as games.
+3. **Check it:** eject the card, put it back in, and run the same command with `--check` at the end (Windows `-Check`). It must say "All ... copied files are the same". This only works before the card's first start.
 
-## How long until it is on the card
+That's a finished card. It never formats or deletes anything, only takes an empty card, and doesn't change the setup folder.
 
-Honest answer: **up to about 45 seconds**, not 10.
-- RetroArch writes the save file 10 seconds at most after the game changed it (only when it changed).
-- But that write only goes to Linux's memory cache. Linux's usual defaults flush it to the card 30 seconds after, checked every 5 seconds (so 30 to 35 s). RetroArch doesn't force it (no `fsync`), and Onion doesn't change those settings. Only a clean shutdown or Onion's low-battery exit runs `sync` at once.
-- So: earn something, then leave the game running about a minute before trusting it.
+**First start:** Onion's main menu. Games > GBA > Christmas Park. There is no old game, save, play time or last-played list on it.
 
-These numbers are the Linux defaults; the Miyoo's firmware may change them (not checked on a real device). The power-cut test is the real proof.
+**What it changes** compared with the setup folder:
 
-## Putting a newer ROM on a card
+| | |
+|---|---|
+| RetroArch | `autosave_interval = "5"` (was off) |
+| Hotkeys off | MENU+L2 (load state), MENU+R2 (save state), MENU+R (fast forward) |
+| Wi-Fi | off, saves battery (Settings turns it on) |
+| Battery | Onion's red icon below 20%, save and exit at 5% |
+| Games menu | only GBA; consoles without a game are left out (Package Manager brings them back) |
+| New | the save guard (below) |
 
-- **Keep the same file name, `christmas_park.gba`**, in `Roms/GBA/`. RetroArch finds the save by the ROM's file name (`Saves/CurrentProfile/saves/gpSP/christmas_park.srm`, or `.../mGBA/` if that core is used), so the save keeps working. Don't touch that `.srm` file.
-- **Use the script** (`--rom <new rom>`, Windows `-Rom`): it also sets the old version's save states aside. Onion restarts a game from its last automatic state, and **a state made by v0.7.2 or older freezes v0.8**. From v0.8 on the game notices another version's state and starts again by itself, but the script still sets them aside.
-- **Copied the ROM by hand?** Run the script with `--rom` anyway, or with `--clear-state` (Windows `-ClearState`), or rename or delete every `christmas_park.state*` file in the folders under `Saves/CurrentProfile/states/`.
-- **The game shows a frozen or black picture at the start:** it's an old state. Put the card in the computer and do the same.
-- Run the script again after any Onion update that reinstalls RetroArch, and after "Reset RetroArch configuration".
+Volume, brightness, theme and the 15-minute sleep stay as in the setup folder. `--keep-gbc` (`-KeepGbc`) also copies the old Game Boy Color Ping Pong. What isn't copied is listed in `tools/miyoo/card-leave-out.txt`.
+
+## Test one card on a real Miyoo
+
+Once per new version of these scripts. Then erase that card and make it again, so nobody gets your test save.
+
+1. **Power cut:** earn a high score or an ornament (a small disk blinks in the top right). **Wait 15 seconds**, then take the battery out while it's on and not charging. (Holding POWER saves properly, so it proves nothing.) Start again: it must still be there.
+2. **Repair:** switch off. On the computer, replace `Saves/CurrentProfile/saves/mGBA/christmas_park.srm` with an empty file of the same name. Start again: everything must be back.
+3. **Battery warning:** unplugged, in Onion's Terminal app (install it with Package Manager), type `echo 14 > /tmp/percBat`, then start the game. Within 25 seconds a yellow line at the bottom left says "Battery low: 14%. Please charge me!" for about 9 seconds.
+4. **Is the guard running?** After playing, `Saves/CurrentProfile/christmas_park_backup/mGBA/new.srm` is on the card.
+
+## The save guard
+
+`christmas_park_guard.sh`, in `.tmp_update/startup/` on the card. Onion runs it at every start.
+- **At the start, before a game can open:** if the save is missing, empty, cut short or damaged, the newest good backup goes back. If only one of its three save files is damaged, only that one. A good save is never replaced.
+- **While a game runs:** every 3 seconds it makes Linux write everything to the card. When the save changed, it checks that it's whole and backs it up: the last two, and the save from before a "new game" (`keep.srm`).
+- **Battery:** a message at 20, 15 and 10%, not while charging. If it can't be shown, the Miyoo buzzes three times.
+
+**Progress is on the card about 10 seconds after the disk blinks, at worst** (RetroArch 5, the guard 3, writing 1 or 2). Without the guard it would be up to 40. If the power goes in the very moment the save is written, the backup is used: that can lose the last thing saved.
+
+## A card that's already in use
+
+Saves are kept. Switch off, card in the computer, then:
+- Mac: `tools/miyoo/setup-card.sh /Volumes/ONION --rom gba/christmas_park.gba`
+- Windows: `.\tools\miyoo\setup-card.ps1 E:\ -Rom .\gba\christmas_park.gba`
+
+It puts the new version on the card under the same name (so the save still belongs to it), sets the old version's save states aside as `.old` (**a state from v0.7.2 or older freezes v0.8**), and sets the autosave, the guard and the battery options. It doesn't change the hotkeys, Wi-Fi or menus. Safe to run twice. **Run it again after every Onion update, reinstall or reset.**
+
+- **Copied the ROM by hand, or the game starts with a frozen or black picture:** run it with `--clear-state` (`-ClearState`).
+- **It says DIFFERENT:** that file overrides the autosave. Set `autosave_interval = "5"` in it and run the script again.
+- **Start fresh.** One save file: press L on the game's save file screen. The whole card: switch off and delete `christmas_park.srm` in `Saves/CurrentProfile/saves/mGBA/` (and `gpSP/`) **and** the folder `Saves/CurrentProfile/christmas_park_backup`, or the guard brings the old save back. Then run it with `--clear-state`.
+- **Get an old save back:** switch off, copy `keep.srm` (or `old.srm`) from `christmas_park_backup/mGBA/` over `saves/mGBA/christmas_park.srm`, then run it with `--clear-state`.
+- **Remove the guard:** `--remove-guard` (`-RemoveGuard`).
+- **Don't set Onion's "Save and exit" above 5% by hand:** at or below that number Onion closes the game within 15 seconds and switches off, every time, even while charging.
 
 ## Notes for whoever maintains this
 
-- Both scripts do the same thing (`tools/miyoo/setup-card.sh` for the Mac's bash 3.2, `tools/miyoo/setup-card.ps1` for Windows PowerShell 5.1). Change both together.
-- The `.ps1` has not been run on Windows yet (only the `.sh` was tested, on a made-up card folder). First Windows run: do it on a copy of a card, or check the backup file.
+- Change each `.sh` together with its `.ps1`. **The `.ps1` files have not been run on Windows yet:** try the first one on an empty folder instead of a card.
+- The setup's Onion starts GBA games with mGBA (32 KB saves, in `saves/mGBA/`). Newer Onion versions use gpSP (128 KB, `saves/gpSP/`). The guard handles both.
+- `GBA_cache6.db` is Onion's game list with the name "Christmas Park" in it. After "Refresh roms" Onion makes its own, and the game is called `christmas_park`.
+- `SH=dash dash tools/miyoo/test_guard.sh` tests the guard (about a minute); again with `CORE=gpSP`.

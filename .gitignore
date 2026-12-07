@@ -21,3 +21,6 @@ Thumbs.db
 
 # Git worktrees made by Claude Code sub-agents (each is a separate checkout on its own branch)
 .claude/worktrees/
+
+# Onion OS setup the gift cards are copied from (BIOS files: never in this public repo)
+/Onion OS Setup/

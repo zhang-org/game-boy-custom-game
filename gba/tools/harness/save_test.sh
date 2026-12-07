@@ -66,9 +66,19 @@ check "a state with the same save: plays on" '[ "$(restarts)" = 0 ] && shows aft
 printf 'sram off\npower\nsram off\n%s\nhold SELECT 2\nwait 2000\nhold SELECT 2\nwait 2000\nshot nosram\n' "$PARK" > t.txt; run t.txt
 check "no SRAM at all: plays on" '[ "$(restarts)" = 0 ]'
 printf 'sram load a.sav\npower\n%s\nsram off\nwait 600\n%s\nhold SELECT 2\nwait 2000\n' "$PARK" "$PARK" > t.txt; run t.txt
-check "SRAM stops working: starts again once, then plays on" '[ "$(restarts)" = 1 ]'
+check "SRAM stops working: plays on" '[ "$(restarts)" = 0 ]'
 { printf 'sram load a.sav\npower\nwait 120\n'; for i in 1 2 3 4 5 6; do printf 'sram load newer.sav\nwait 120\nsram load a.sav\nwait 120\n'; done; } > t.txt; run t.txt
 check "SRAM that keeps changing: 3 restarts at most" '[ "$(restarts)" = 3 ]'
+
+# The card's save was lost (empty, or the new save a start without one makes), then an old state: the state's progress
+# is written back.
+printf 'sram load ff.sav\npower\nwait 60\nsram save new.sav\n' > t.txt
+python3 -c 'open("ff.sav","wb").write(b"\xff"*32768); open("zero.sav","wb").write(bytes(32768))'
+run t.txt
+for lost in ff zero new; do for first in "wait 2" "hold SELECT 2"; do
+  printf 'sram load a.sav\npower\n%s\nstate save s.state\nsram load %s.sav\nstate load s.state\n%s\nwait 90\nsram save after.sav\npower\n%s\nsram save later.sav\n' "$PARK" "$lost" "$first" "$PARK" > t.txt; run t.txt
+  check "save lost ($lost, $first), old state: progress written back" 'shows after.sav "file 1: flap 50 intro 1 presents 2" && shows later.sav "file 1: flap 50 intro 1 presents 2 top 50" && [ "$(restarts)" = 0 ]'
+done; done
 
 # Power cut: what reached the card is all there is.
 printf 'sram load a.sav\npower\n%s\nsram save card.sav\nsram load card.sav\npower\nwait 300\nsram save after.sav\n' "$PARK" > t.txt; run t.txt

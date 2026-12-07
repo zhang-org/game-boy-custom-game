@@ -1,14 +1,16 @@
 #!/bin/bash
 # Prepares an Onion OS SD card for Christmas Park: turns on RetroArch's
-# SRAM autosave (autosave_interval = "10") so a dead battery doesn't lose
-# progress. See docs/miyoo-setup.md and docs/decisions/0113-*.md.
+# SRAM autosave (autosave_interval = "5") so a dead battery doesn't lose
+# progress, installs the save guard (christmas_park_guard.sh) and sets Onion's
+# low-battery options. See docs/miyoo-setup.md and docs/decisions/0113-*.md.
 #
-# Usage: tools/miyoo/setup-card.sh <card-folder> [--rom <christmas_park.gba>] [--clear-state]
+# Usage: tools/miyoo/setup-card.sh <card-folder> [--rom <christmas_park.gba>] [--clear-state] [--remove-guard]
 #   <card-folder>  where the SD card is mounted, e.g. /Volumes/ONION
 #   --rom FILE     also copy the ROM to Roms/GBA/christmas_park.gba
 #                  and set the game's save states aside as <name>.old, always:
 #                  another version's state would freeze the new game
 #   --clear-state  only set the save states aside (if you copied a new ROM by hand)
+#   --remove-guard take the save guard off the card again (its backups stay)
 #
 # Safe to run twice. Never touches save files (.srm/.sav). Works with the
 # Mac's bash 3.2 and BSD tools. Run it AFTER installing Onion and booting it
@@ -16,19 +18,22 @@
 # configuration" writes the stock retroarch.cfg (autosave_interval = "0").
 
 KEY="autosave_interval"
-WANT="10"
+WANT="5"
 ROMNAME="christmas_park"
+GUARDNAME="christmas_park_guard.sh"
+GUARDSRC="$(dirname "$0")/$GUARDNAME"
 
 say()  { printf '%s\n' "$*"; }
 warn() { printf 'WARNING: %s\n' "$*"; }
 die()  { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
-CARD=""; ROM=""; CLEAR=0
+CARD=""; ROM=""; CLEAR=0; REMOVE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --rom)         [ $# -ge 2 ] || die "--rom needs a file name"; ROM="$2"; shift 2 ;;
     --clear-state) CLEAR=1; shift ;;
-    -h|--help)     sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --remove-guard) REMOVE=1; shift ;;
+    -h|--help)     sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*)            die "unknown option: $1 (try --help)" ;;
     *)             [ -z "$CARD" ] || die "only one card folder, please (got two: '$CARD' and '$1')"; CARD="$1"; shift ;;
   esac
@@ -102,11 +107,11 @@ say ""
 # --- 2. overrides that could undo it ----------------------------------------
 say "Looking for RetroArch overrides that set $KEY ..."
 FOUND=0; BAD=0
-for D in "$CARD/Saves/CurrentProfile/config" "$CARD/Saves/GuestProfile/config" "$CARD/Roms/GBA/.game_config" "$CARD/RetroArch/.retroarch/config"; do
-  [ -d "$D" ] || continue
-  while IFS= read -r F; do
-    [ -n "$F" ] || continue         # (no .cfg files in there)
-    [ "$F" = "$CFG" ] && continue
+# Only the files RetroArch reads for a GBA game: the core's, the game folder's and the game's.
+for P in Saves/CurrentProfile Saves/GuestProfile Saves/MainProfile RetroArch/.retroarch; do
+  for F in mGBA/mGBA gpSP/gpSP mGBA/GBA gpSP/GBA mGBA/$ROMNAME gpSP/$ROMNAME; do
+    F="$CARD/$P/config/$F.cfg"
+    [ -f "$F" ] || continue
     V="$(vals "$F" | tail -n 1)"
     [ -n "$V" ] || continue
     FOUND=1
@@ -116,9 +121,7 @@ for D in "$CARD/Saves/CurrentProfile/config" "$CARD/Saves/GuestProfile/config" "
       BAD=1
       say "  DIFFERENT  $F  ($KEY = \"$V\")  <- this file wins over retroarch.cfg for that core or game"
     fi
-  done <<LIST
-$(find "$D" -type f -name '*.cfg' 2>/dev/null)
-LIST
+  done
 done
 [ "$FOUND" = 0 ] && say "  none found (good: retroarch.cfg is the only place)."
 if [ "$BAD" = 1 ]; then
@@ -126,7 +129,36 @@ if [ "$BAD" = 1 ]; then
 fi
 say ""
 
-# --- 3. the ROM ------------------------------------------------------------
+# --- 3. the save guard, and Onion's low-battery options ----------------------
+STARTUP="$CARD/.tmp_update/startup"
+GUARD="$STARTUP/$GUARDNAME"
+if [ "$REMOVE" = 1 ]; then
+  rm -f "$GUARD" "$STARTUP/._$GUARDNAME" || die "could not delete $GUARD"
+  say "Save guard: removed. Its backups stay in Saves/CurrentProfile/christmas_park_backup."
+else
+  [ -f "$GUARDSRC" ] || die "'$GUARDSRC' is missing (it belongs next to this script)."
+  mkdir -p "$STARTUP" || die "could not create $STARTUP"
+  # Always LF line ends: the Miyoo's shell can't read CRLF.
+  tr -d '\r' < "$GUARDSRC" > "$GUARD.new" && mv -f "$GUARD.new" "$GUARD" || die "could not write $GUARD"
+  rm -f "$STARTUP/._$GUARDNAME" "$STARTUP/._$GUARDNAME.new"   # (Mac extras: Onion would run every *.sh here)
+  tr -d '\r' < "$GUARDSRC" | cmp -s - "$GUARD" || die "$GUARD was not written correctly. Run this again."
+  say "Save guard: installed in $GUARD"
+  grep -q 'sysdir/startup' "$CARD/.tmp_update/runtime.sh" 2>/dev/null || { BAD=1; warn "This Onion doesn't run startup scripts (it is older than 4.3.0), so the save guard will NOT work. Update Onion, then run this again."; }
+  [ -f "$CARD/.tmp_update/bin/sendUDP" ] || warn "This Onion has no sendUDP (it is older than 4.3.1): low battery will buzz instead of showing a message."
+fi
+BATDIR="$CARD/.tmp_update/config/battery"
+mkdir -p "$BATDIR" || die "could not create $BATDIR"
+setbat() { # name, value, what it is
+  OLD="$(cat "$BATDIR/$1" 2>/dev/null | tr -d '\r\n')"
+  printf '%s' "$2" > "$BATDIR/$1" || die "could not write $BATDIR/$1"
+  say "$3: ${OLD:-default} -> $2"
+}
+setbat warnAt 20 "Onion's red battery icon, below %"
+setbat exitAt 5 "Onion's save and exit, at %"
+[ -f "$CARD/.tmp_update/config/.noBatteryWarning" ] && warn "Onion's battery icon is switched off (.tmp_update/config/.noBatteryWarning). Delete that file to see it."
+say ""
+
+# --- 4. the ROM ------------------------------------------------------------
 statefiles() { find "$CARD/Saves/CurrentProfile/states" "$CARD/Saves/GuestProfile/states" -type f -name "$ROMNAME.state*" ! -name '*.old' ! -name '._*' 2>/dev/null; }
 if [ -n "$ROM" ]; then
   [ -f "$ROM" ] || die "ROM file '$ROM' not found."
@@ -157,6 +189,9 @@ LIST
   fi
   say ""
 fi
+
+# macOS adds a hidden ._ file to what it writes on a card; Onion would show the ROM's as a second game.
+rm -f "$CFGDIR/._retroarch.cfg" "$CARD/Roms/GBA/._$ROMNAME.gba" "$BATDIR/._warnAt" "$BATDIR/._exitAt"
 
 say "Done. Save files were not touched."
 [ "$BAD" = 1 ] && exit 2
