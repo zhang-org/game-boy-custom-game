@@ -119,7 +119,9 @@ CHARACTERS = [
     ("Aiden",   "warm",   "black",     "buzz",     "#28407c", "#9898a0", "#4868b0", ["snow_builder", "windbreaker", "collar:#4868b0",
                                                                                      "kid", "sneakers"]),
     # A girl; long black hair, a black jacket with a pink scarf, cream trousers, pink sneakers.
-    ("Alyssa",  "fair",   "black",     "long",     "#383440", "#e0d4c0", "#f088b0", ["kid", "boots:#e8a0b0"]),
+    # (coat_s: the usual shade of this black is exactly OUTLINE, so outline() left out her shaded arm's edge and the
+    # arm looked a pixel thinner than the other one.)
+    ("Alyssa",  "fair",   "black",     "long",     "#383440", "#e0d4c0", "#f088b0", ["kid", "boots:#e8a0b0", "coat_s:#302838"]),
 ]
 
 OUTLINE = rgb("#282028")
@@ -719,6 +721,8 @@ class Pal:
         elif "sneakers" in extras:
             self.boots = rgb("#a0a4b0")
         opt = {e.split(":")[0]: e.split(":")[1] for e in extras if ":" in e}
+        if "coat_s" in opt:
+            self.coat_s = rgb(opt["coat_s"])
         if "boots" in opt:
             self.boots = rgb(opt["boots"])
         self.frames = rgb(opt["frames"]) if "frames" in opt else None
@@ -1611,6 +1615,9 @@ def main():
     preview = Canvas(17 * most, 33 * len(CHARACTERS))
     for ci, entry in enumerate(CHARACTERS):
         s = sheet(entry)
+        p = Pal(*entry[1:3], *entry[4:])
+        if OUTLINE in (p.coat, p.coat_s, p.arm, p.arm_s):
+            sys.exit(f"{entry[0]}: a coat colour is the outline's (that arm gets no outline and looks thin): set coat_s")
         n = len(s.colors())
         if n > 15:
             sys.exit(f"{entry[0]}: {n} colours, max 15")
