@@ -453,10 +453,9 @@ static void run_demo(const Room *r, int me) { // one step for every frame of the
     else if (gap) demo.t++;
     int line = page && lines ? demo.t / 180 % lines : -1;
     demo.game = r->game; demo.page = page; demo.chr = chr; demo.teams = r->m.teams; demo.frame = r->frame;
-    if (!m->over) demo.line = line; // the game just goes on
-    else {
+    demo.line = line; // the game just goes on when the line changes
+    if (m->over) {
         memset(m, 0, sizeof *m); memset(demo.state, 0, sizeof demo.state);
-        demo.line = line;
         m->seed = 5; m->teams = r->m.teams; m->players = d->max < 4 ? d->max : 4;
         for (int p = 0; p < m->players; p++) { m->here[p] = 1; m->who[p] = (chr + p * 3) % 10; m->team[p] = m->teams ? p & 1 : 0; }
         d->start(demo.state, m);
