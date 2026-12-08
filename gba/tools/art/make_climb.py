@@ -1049,7 +1049,7 @@ def bg_shop(previews):
         for y in range(ly - 7, ly + 8):
             for x in range(lx - 7, lx + 8):
                 d = math.hypot(x + 0.5 - lx - 0.5, y + 0.5 - ly)
-                if 1.5 < d < 7 and int((math.atan2(y + 0.5 - ly, x - lx) / math.pi * 4 + d * 0.22) % 8) % 2:
+                if 2 < d < 4 or 5.8 < d < 7:   # rings: four bent arms looked like a swastika
                     c.set(x, y, red)
     save_bg(c, "climb_bg_shop", previews)
 
