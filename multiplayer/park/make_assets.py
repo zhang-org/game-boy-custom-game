@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Copies art, font, sounds and songs out of Christmas Park (gba/) into assets/. Run it again when that art changes.
+Needs Pillow, ffmpeg and libxmp (brew install libxmp)."""
+import pathlib, subprocess, sys
+from PIL import Image
+
+here = pathlib.Path(__file__).resolve().parent
+gba = (here / "../../gba").resolve()
+g, out = gba / "graphics", here / "assets"
+out.mkdir(exist_ok=True)
+NAMES = "adam charly billy bo cherry lillian cheng ella aiden alyssa".split()  # character ids, in order
+KEY = 0xF81F
+h = ["// Made by make_assets.py from Christmas Park's art.", "#pragma once", "#include <stdint.h>",
+     "typedef struct { int w, h, frames; const uint16_t *px; } Sheet; // w and h: one frame", "#define CLEAR 0xF81F"]
+c = ['#include "assets.h"']
+
+
+def pixels(path, box=None, opaque=False):
+    im = Image.open(path)
+    pal = im.getpalette()
+    col = [pal[i * 3] >> 3 << 11 | pal[i * 3 + 1] >> 2 << 5 | pal[i * 3 + 2] >> 3 for i in range(len(pal) // 3)]
+    im = im.crop(box or (0, 0, im.width, im.height))
+    return im.width, im.height, [KEY if i == 0 and not opaque else col[i] for i in im.tobytes()]
+
+
+def array(name, px):
+    c.append(f"static const uint16_t {name}_px[] = {{{','.join(map(str, px))}}};")
+
+
+def sheet(name, path, fh, box=None, opaque=False, extra=0):
+    w, hh, px = pixels(g / f"{path}.bmp", box, opaque)
+    px += px[-w:] * extra  # repeat the last row, to fill the 20 rows the GBA doesn't have
+    array(name, px)
+    n = (hh + extra) // fh
+    c.append(f"const Sheet art_{name} = {{ {w}, {fh}, {n}, {name}_px }};")
+    h.append(f"extern const Sheet art_{name}; // {w}x{fh}, {n} frames, {path}.bmp")
+
+
+SCREEN = (8, 48, 248, 208)  # the part of a 256x256 background the GBA shows
+sheet("title", "ui/title_scene", 180, SCREEN, True, 20)
+sheet("logo", "ui/title_logo", 40, (8, 8, 248, 48))
+sheet("arena", "snowball/snowball_arena", 180, SCREEN, True, 20)
+sheet("shop", "climb/climb_bg_shop", 256, None, True)
+sheet("north", "climb/climb_bg_north", 256, None, True)
+sheet("hill", "sled/sled_hill", 256, (0, 0, 256, 256), True)
+sheet("night", "ui/ending_sky", 180, SCREEN, True, 20)
+for n, path, fh in (
+        ("box", "ui/box_tiles", 8), ("select", "ui/select_frame", 64), ("buttons", "ui/controls_buttons", 32), ("medals", "ui/score_medals", 16),
+        ("ring", "characters/chr_mini_ring", 16), ("arrow", "characters/chr_mini_arrow", 16),
+        ("snowball", "snowball/snowball_ball", 8), ("charge", "snowball/snowball_charge", 8), ("count", "snowball/snowball_count", 16),
+        ("heart", "snowball/snowball_heart", 16), ("splat", "snowball/snowball_splat", 16), ("wall", "snowball/snowball_wall", 16),
+        ("present", "sled/sled_present", 16), ("obstacles", "sled/sled_obstacles", 32), ("sled", "sled/sled_sled", 32), ("stars", "sled/sled_fx", 16),
+        ("puff", "sled/sled_puff", 8), ("platforms", "climb/climb_platforms", 16), ("bits", "climb/climb_bits", 8), ("sprinkles", "climb/climb_sprinkles", 8),
+        ("spring", "climb/climb_spring", 16), ("gingerbread", "climb/climb_baby", 16), ("fx", "world/world_fx", 16), ("ornaments", "world/world_ornaments", 16),
+        ("pp_ball", "pingpong/pingpong_ball", 8), ("pp_paddle", "pingpong/pingpong_paddle", 16), ("pp_burst", "pingpong/pingpong_burst", 16),
+        ("pp_shadow", "pingpong/pingpong_shadow", 8), ("pp_digits", "pingpong/pingpong_digits", 16), ("pp_vbar", "pingpong/pingpong_vbar", 32),
+        ("pp_vmark", "pingpong/pingpong_vmark", 8), ("pp_vmeter", "pingpong/pingpong_vmeter", 32), ("pp_vzone", "pingpong/pingpong_vzone", 32),
+        ("pp_flake", "pingpong/pingpong_flake", 8), ("pp_light", "pingpong/pingpong_light", 8)):
+    sheet(n, path, fh)
+sheet("pp_hall", "pingpong/pingpong_hall", 180, (0, 0, 256, 180))
+sheet("pp_table", "pingpong/pingpong_table", 180, (0, 0, 256, 180))
+for kind, path, fh, n in (("people", "characters/chr_%s", 32, 12), ("mini", "characters/chr_%s_mini", 16, 26), ("crowd", "crowd/crowd_%s", 32, 3)):
+    for who in NAMES:
+        array(f"{kind}_{who}", pixels(g / f"{path % who}.bmp", (0, 0, 16, fh * n))[2])
+    c.append(f"const Sheet art_{kind}[10] = {{ {', '.join('{ 16, %d, %d, %s_%s_px }' % (fh, n, kind, who) for who in NAMES)} }};")
+    h.append(f"extern const Sheet art_{kind}[10]; // 16x{fh}, {n} frames, by character id")
+c.append(f"const uint8_t art_font[] = {{{','.join(map(str, Image.open(g / 'ui/font.bmp').tobytes()))}}};")
+h.append("extern const uint8_t art_font[]; // 8x16 letters from '!' on: 0 clear, 1 letter, 2 edge")
+widths = [l.split(",")[0].strip() for l in (gba / "include/sb_font_widths.h").read_text().splitlines() if l.strip()[:1].isdigit()]
+c.append(f"const int8_t art_font_width[] = {{{','.join(widths)}}};")
+h.append("extern const int8_t art_font_width[]; // from ' ' on")
+
+# Sounds: 8-bit, 24000 a second (half of what the core plays)
+sfx = sorted(p.stem[4:] for p in (gba / "audio").glob("sfx_*.wav"))
+songs = [s for s in "map pingpong sled climb_gift catch horse flappy".split()]
+files = []
+for s in sfx:
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", gba / f"audio/sfx_{s}.wav", "-ac", "1", "-ar", "24000", "-f", "s8", "-"], capture_output=True, check=True).stdout
+    (out / f"sfx_{s}.raw").write_bytes(raw)
+    files.append(("sfx_" + s, len(raw)))
+xmp = subprocess.run(["brew", "--prefix", "libxmp"], capture_output=True, text=True, check=True).stdout.strip()
+subprocess.run(["cc", "-o", out / "render_song", here / "render_song.c", f"-I{xmp}/include", f"-L{xmp}/lib", "-lxmp"], check=True)
+for s in songs:
+    subprocess.run([out / "render_song", gba / f"audio/{s}_song.mod", out / f"song_{s}.raw"], check=True)
+    files.append(("song_" + s, (out / f"song_{s}.raw").stat().st_size))
+asm = ["#ifdef __APPLE__", ".section __TEXT,__const", "#define S(n) .globl _##n ; .private_extern _##n ; _##n: .incbin ", "#else", ".section .note.GNU-stack,\"\",%progbits",
+       ".section .rodata", "#define S(n) .global n ; .hidden n ; n: .incbin ", "#endif"] + [f'S({n}) "assets/{n}.raw"' for n, _ in files]
+(out / "sounds.S").write_text("\n".join(asm) + "\n")
+h.append("enum { SFX_NONE, " + ", ".join("SFX_" + s.upper() for s in sfx) + ", SFX_COUNT };")
+h.append("enum { SONG_NONE, " + ", ".join("SONG_" + s.upper() for s in songs) + ", SONG_COUNT };")
+h.append("typedef struct { const int8_t *data; int length; } Sound;\nextern const Sound sounds[SFX_COUNT], songs[SONG_COUNT];")
+size = dict(files)
+s = ['#include "assets.h"'] + [f'extern const int8_t {n}[] __attribute__((visibility("hidden")));' for n, _ in files]
+for name, kind, items in (("sounds", "sfx", sfx), ("songs", "song", songs)):
+    s.append(f"const Sound {name}[] = {{ {{ 0, 0 }}, " + ", ".join(f"{{ {kind}_{n}, {size[f'{kind}_{n}']} }}" for n in items) + " };")
+(out / "sounds.c").write_text("\n".join(s) + "\n")
+(out / "assets.h").write_text("\n".join(h) + "\n")
+(out / "assets.c").write_text("\n".join(c) + "\n")
+print("songs", {n: round(l / 24000) for n, l in files if n.startswith("song")}, "total MB", round(sum(size.values()) / 1e6, 1), len(widths), "letters")
