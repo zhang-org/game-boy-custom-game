@@ -71,3 +71,8 @@ Nobody has heard the new songs and sounds yet. Which ones are too loud, ugly or 
 9. **The host's START menu:** "Someone can't play?" Try all three choices. Are the words clear?
 10. **Results:** everyone presses A now. Annoying or nice?
 11. **Records:** SELECT on the Multi-player menu, then L and R: endless games and wins. Y shows the top 5 in the game list and the lobby.
+12. **Wishes:** as the one who joined, press A in the lobby, look through the games and press A on one. Does the host see your face on it, and "Wish:" at the top of the lobby? Press A again to take it back.
+13. **Holding A:** as the host, be ready on a how-to while the other one isn't, then hold A. A bar fills and it asks if you're sure. Is 1.5 seconds right?
+14. **CPUs:** go Up to the characters, press R, then L.
+15. **Room code:** A goes to the next number. Does it feel natural?
+16. **Leave a room and press "Join a game":** the cursor should go to that room by itself.

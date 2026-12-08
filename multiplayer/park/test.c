@@ -306,6 +306,7 @@ static void stories(void) {
             if (what == 8) { if (roll(2)) net_leave(&net[i]); net_join(&net[i], air_send, &ids[i], i, 100 + i); }
             if (what == 9) lazy[i] ^= 1;
             if (what == 10) cut[0] = !roll(3);
+            if (what == 11) { press[i] = WISH(roll(3)); if (!roll(3)) press[i] = BTN_WISH | roll(63); press_for[i] = 12; }
             if (H.phase == LOBBY && roll(2)) { press[0] = BTN_A; press_for[0] = 8; }
             run(roll(3000));
         }
@@ -317,6 +318,47 @@ static void stories(void) {
         until(H.phase == LOBBY ? LOBBY : H.party_at >= 0 ? PODIUM : RESULT);
         all_same("chaos");
     }
+}
+static void wish_(int i, int b) { press[i] = b; press_for[i] = 12; run(500); }
+static int wants(int i) { for (int k = 1; k < n_dev; k++) if (net[k].status == NET_ON) assert(net[k].live.seat[seat_of(i)].wish == H.seat[seat_of(i)].wish); return H.seat[seat_of(i)].wish - 1; } // the same on every device. -1: nothing
+static void wish_stories(void) { // Stop the Clock 0, Ping Pong 1 (2 people), Ice Hockey 2
+    struct Wifi ok = { 6, 20, 2, 400 }, bad = { 15, 50, 10, 100 };
+    begin(4, 0, ok);
+    wish_(1, WISH(2)); assert(wants(1) == 2 && top_wish(&H) == 2); wish_(1, WISH(PARTY)); assert(wants(1) == PARTY && top_wish(&H) == PARTY); wish_(1, NO_WISH); assert(wants(1) < 0 && top_wish(&H) < 0);
+    wish_(0, WISH(2)); wish_(2, WISH(0 | ENDLESS)); wish_(3, WISH(20)); assert(wants(0) < 0 && wants(2) < 0 && wants(3) < 0); // the host, and games that don't exist
+    wish_(1, WISH(1)); wish_(2, WISH(1)); wish_(3, WISH(2)); assert(wants(1) == 1 && top_wish(&H) == 2 && H.phase == LOBBY && !H.game && !H.picking && !H.focus && H.seat[1].locked); // Ping Pong doesn't fit 4 people
+    all_same("wishes: set, moved, taken back; nothing else changes");
+    int s = seat_of(3); cut[3] = 1; run(5000); assert(H.gone && wants(3) == 2); cut[3] = 0; run(1500); assert(seat_of(3) == s && wants(3) == 2);
+    cut[3] = 1; run(5000); move_house(3); cut[3] = 0; run(2000); assert(!H.gone && wants(3) == 2); all_same("a wish stays when the connection drops");
+    net_leave(&net[3]); run(500); assert(top_wish(&H) == -1); net_join(&net[3], air_send, &ids[3], 3, 103); run(1500); assert(humans(&H) == 4 && wants(3) < 0); all_same("a wish goes when they leave");
+    wish_(1, WISH(0)); wish_(2, WISH(2)); wish_(3, WISH(PARTY)); lazy[1] = 1;
+    press[0] = BTN_A; press_for[0] = 8; run(30); press[1] = WISH(19); press_for[1] = 60; run(3000); assert(H.phase == HOWTO && !H.seat[seat_of(1)].page && !H.seat[seat_of(1)].ready && wants(1) == 0); // still sending a wish when the host starts: not a button
+    lazy[1] = 0; until(PLAY); run(300); assert(wants(1) < 0 && wants(2) == 2 && wants(3) == PARTY); until(LOBBY); assert(wants(2) == 2); all_same("a wish goes once the game was played");
+    begin(4, PARTY, ok); wish_(1, WISH(0)); wish_(2, WISH(2)); wish_(3, WISH(PARTY)); tap(0, BTN_A); until(PLAY); run(300); assert(wants(3) < 0 && (wants(1) < 0) == !H.game && (wants(2) < 0) == (H.game == 2)); all_same("Party Mode, and the games in it");
+    begin(10, 0, bad); for (int i = 1; i < 10; i++) { press[i] = WISH(i % 3 ? 2 : PARTY); press_for[i] = 12; } run(2000); for (int i = 1; i < 10; i++) assert(wants(i) == (i % 3 ? 2 : PARTY));
+    assert(top_wish(&H) == 2); cut[4] = 1; run(4000); for (int i = 1; i < 10; i += 2) { press[i] = NO_WISH; press_for[i] = 12; } run(2000); cut[4] = 0; run(3000); assert(wants(4) == 2 && wants(5) < 0 && wants(6) == PARTY); all_same("10 people wish at once on bad Wi-Fi");
+}
+static int held_for; // the host's finger on A for some frames, like core.c counts it
+static void finger(int frames, int b) { press[0] = b; press_for[0] = 9999; for (int was = net[0].clock, last = held_for < 0; frames > 0; run(1)) if (net[0].clock != was) { was = net[0].clock; held_for = hold_on(&H, held_for < 0 ? 0 : held_for, b, last ? 0 : b); last = 1; frames--; } press_for[0] = b ? 9999 : 0; }
+static void hold_stories(void) {
+    struct Wifi ok = { 6, 20, 2, 400 };
+    begin(3, 0, ok); tap(0, BTN_A); lazy[0] = lazy[1] = 1; held_for = 0; run(1500); assert(H.phase == HOWTO);
+    tap(0, BTN_A); assert(!H.seat[0].ready); finger(1, BTN_A); held_for = -1; finger(200, BTN_A); assert(H.seat[0].ready && held_for == 0); // the press that made them ready
+    finger(5, 0); finger(80, BTN_A); assert(held_for == 80); finger(2, 0); assert(!held_for && H.phase == HOWTO); finger(HOLD_GO, BTN_A); assert(held_for == HOLD_GO && waits(&H) == 1 << seat_of(1)); finger(2, 0);
+    net_order(&net[0], ORDER_GO); run(300); assert(H.phase == COUNT); finger(40, BTN_A); assert(!held_for); finger(2, 0); // nobody to wait for
+    lazy[0] = 0; until(RESULT); run(6000); assert(H.seat[0].ready && H.phase == RESULT); lazy[0] = 1; run(200); finger(60, BTN_A); assert(held_for == 60); lazy[1] = 0; finger(60, BTN_A); assert(!held_for && H.phase == LOBBY); // they came back while the host held it
+    all_same("the host holds A to go on");
+}
+static void wish_endless(int g) { // the endless version is its own wish
+    static Room r;
+    room_start(&r, 5, g | ENDLESS);
+    for (int f = 0; f < 2000 && r.phase != PLAY; f++) {
+        Row row = { .present = 7, .in = { 0, 1, 2 } };
+        if (f) for (int p = 0; p < 3; p++) row.in[p] = f == 10 && p ? WISH(p == 1 ? g : g | ENDLESS) : (f == 40 && !p) || (r.phase == HOWTO && f & 1) ? BTN_A : 0;
+        room_step(&r, &row);
+        if (f == 20) assert(r.seat[1].wish == (games[g]->endless->only ? 0 : g + 1) && r.seat[2].wish == (g | ENDLESS) + 1);
+    }
+    assert(r.phase == PLAY && r.seat[1].wish == (games[g]->endless->only ? 0 : g + 1) && !r.seat[2].wish);
 }
 static void pause_buttons(void) { // a charge held into the pause doesn't fire, a button pressed during it doesn't either
     static Room r;
@@ -368,7 +410,7 @@ int main(int argc, char **argv) {
     if (argc < 2) return 1;
     setvbuf(stdout, NULL, _IONBF, 0); // a failed check still shows the lines before it
     if (!strcmp(argv[1], "net")) {
-        pause_buttons(); hints(); records(); stories();
+        pause_buttons(); hints(); records(); wish_stories(); hold_stories(); stories();
         struct Wifi good = { 3, 6, 0, 0 }, ok = { 6, 20, 2, 400 }, bad = { 15, 50, 10, 100 }, hotspot = { 60, 70, 5, 60 }, steady = { 70, 10, 1, 0 };
         network(2, good, "good Wi-Fi", 0, 0); network(2, bad, "bad Wi-Fi", 0, 0); network(4, ok, "normal Wi-Fi", 0, 0);
         network(10, ok, "normal Wi-Fi", 0, 0); network(4, ok, "freeze and rejoin", 1, 0); network(10, bad, "bad, freeze and rejoin", 1, 0);
@@ -390,6 +432,7 @@ int main(int argc, char **argv) {
         one_game(g, 2, 3, NULL);
         if (d->max > 2) one_game(g, 4, 3, NULL);
         if (!d->endless) return 0;
+        wish_endless(g);
         assert(strlen(d->endless->goal) <= 38 && d->endless->unit && d->endless->min > 0);
         if (text_width(d->endless->goal) > 165) printf("  endless goal is too wide: %d pixels of 165\n", text_width(d->endless->goal));
         for (int i = 0; i < 3; i++) if (d->endless->how[i] && text_width(d->endless->how[i]) > 190) printf("  endless how-to line %d is too wide\n", i + 1);

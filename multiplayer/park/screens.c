@@ -1,11 +1,11 @@
-// Pictures of the menus and the room without playing: ./screens.sh, then look at build/screens/sheet.png, or 01.png and so on at full size. Includes core.c, so it can set any screen up.
+// Pictures of the menus and the room without playing: ./screens.sh, then look at build/screens/sheet.png, or 001.png and so on at full size. Includes core.c, so it can set any screen up.
 #include "core.c"
 static int count;
 static const char *dir = ".";
 static void shot(void) {
     char path[300];
     draw(); scale();
-    snprintf(path, sizeof path, "%s/%02d.ppm", dir, ++count);
+    snprintf(path, sizeof path, "%s/%03d.ppm", dir, ++count);
     FILE *f = fopen(path, "wb");
     fprintf(f, "P6 %d %d 255\n", SW, SH);
     for (int i = 0; i < SW * SH; i++) { int c = screen[i]; fputc((c >> 11) << 3, f); fputc((c >> 5 & 63) << 2, f); fputc((c & 31) << 3, f); }
@@ -30,6 +30,27 @@ static void ready(void) { while (r->phase == HOWTO) { play(50, BTN_A, 0); play(1
 
 static void to_play(int people, int g, int frames) { away = 0; open_room(people, g); play(1, BTN_A, 0); ready(); play(136 + frames, 0, 0); }
 static void menu(int page, int at) { leaving = page; cursor = at; see(net.seat); leaving = 0; }
+static int named(const char *t) { int g = 0; while (g < game_count && strcmp(games[g]->name, t)) g++; return g; }
+static void wish_for(int c, int from, int to_) { for (int f = 0; f < 2; f++) { Row row = { .present = (1 << crowd) - 1 }; for (int p = from; p < to_ && !f; p++) row.in[p] = WISH(c); room_step(r, &row); } }
+static void turn(int k) { r->frame = 1800 * 180 + k * 180 + 20; } // the k-th line in the lobby's box
+static void wishes_shots(void) { // decision 0127: wishes, the hold, totals for 10, team tags, CPUs with L and R, the code screen
+    int fort = named("Snow Fort"), santa = named("Red Light, Santa"), dodge = named("Snowball Dodge"), roped = named("Roped Together"), run = named("Avalanche Run"), paint = named("Paint the Snow");
+    net.bars = ~0u; scores_load("scores-demo"); away = 0;
+    open_room(10, fort); wish_for(PARTY, 1, 3); wish_for(santa, 3, 8); wish_for(dodge | ENDLESS, 8, 10); turn(1); see(0); see(1); turn(0); see(1); // the lobby: the top wish, and the goal
+    ui_browse = PARTY; ui_browse_tab = TAB_ALL; see(1); see(5); ui_browse = santa; see(4); ui_browse_tab = TAB_ENDLESS; ui_browse = dodge | ENDLESS; see(9); ui_browse = run | ENDLESS; see(1); ui_browse = -1;
+    r->focus = 1; play(2, BTN_A, 9); { Row row = { .present = 1023, .in = { BTN_A } }; room_step(r, &row); } see(0); r->picking = 0; // the host's list
+    wish_for(santa, 1, 10); turn(1); see(0); ui_browse = santa; ui_browse_tab = TAB_ALL; see(9); ui_browse = -1; wish_for(dodge | ENDLESS, 1, 10); turn(1); see(1); ui_browse_tab = TAB_ENDLESS; ui_browse = dodge | ENDLESS; see(2); ui_browse = -1; // 9 faces
+    open_room(6, run | ENDLESS); mode = FAR; wish_for(dodge, 3, 6); wish_for(dodge | ENDLESS, 1, 3); for (int k = 0; k < 3; k++) { turn(k); see(k == 2 ? 1 : 0); } open_room(4, fort); wish_for(roped | ENDLESS, 1, 3); turn(1); see(0); wish_for(roped | ENDLESS, 1, 4); turn(1); see(0); mode = NEAR; // with a score to beat and a code
+    open_room(3, fort); play(1, BTN_A, 0); r->seat[0].ready = 1; r->seat[0].page = 1; r->timer = 100; see(0); ui_hold = 55; see(0); r->seat[1].ready = 1; ui_hold = 80; see(0); // the hold
+    open_room(10, fort); play(1, BTN_A, 0); r->seat[0].ready = 1; r->seat[0].page = 1; r->timer = 100; ui_hold = 30; see(0);
+    for (int n = 6; n < 11; n += 2) { open_room(n, PARTY); play(1, BTN_A, 0); while (r->phase != RESULT) { if (r->phase == HOWTO) ready(); play(1, 0, 0); } for (int p = 0; p < n; p++) r->seat[p].points = 50 - p * 4; play(120, 0, 0); see(n - 1); r->seat[0].ready = 1; ui_hold = 45; see(0); } // Party Mode's totals
+    ui_hold = 0;
+    for (int n = 6; n < 11; n += 4) { open_room(n, PARTY); play(1, BTN_A, 0); r->game = run; r->m.stars = 2; r->phase = RESULT; for (int p = 0; p < n; p++) { r->seat[p].gain = 2; r->seat[p].points = 50 - p; } r->timer = 200; see(0); }
+    for (int g = 0; g < game_count; g++) if (games[g]->teams) { open_room(games[g]->max, g); r->team_mode = 1; play(1, BTN_A, 0); ready(); play(20, 0, 0); see(0); play(1, 0, 0); int b = 0; while (r->m.team[b] == r->m.team[0]) b++; r->news = 3; r->news_at = r->frame; see(b); r->news = 0; }
+    open_room(1, paint); play(1, BTN_UP, 0); see(0); wish_for(0, 0, 0); { Row row = { .present = 1, .in = { BTN_TAB | BTN_RIGHT } }; room_step(r, &row); } r->pick = 0; see(0); while (r->pick < 9 && r->seat[1].cursor != r->pick) r->pick++; see(0); // CPUs with R
+    r->pick = 9; see(0); play(2, 0, 0); r->seat[3].on = 0; see(0); r->pick = 0; see(0); r->pick = r->seat[1].cursor; see(0);
+    net.status = NET_OFF; go(CODE); strcpy(code, "0000"); shot(); cursor = 3; shot();
+}
 static void waiting(void) { // decision 0127: pauses, lost connections, the host's choices and the records
     int pong = 0, snow = 0, dodge = 0;
     for (int g = 0; g < game_count; g++) { if (!strcmp(games[g]->name, "Ping Pong")) pong = g; if (!strcmp(games[g]->name, "Snow Fort")) snow = g; if (!strcmp(games[g]->name, "Snowball Dodge")) dodge = g; }
@@ -101,6 +122,6 @@ int main(int argc, char **argv) {
     for (int p = 0; p < 10; p++) r->seat[p].points = 3 + (p * 7) % 11;
     r->phase = PODIUM; r->timer = 400; see(8); see(0);
 done:
-    waiting();
+    waiting(); wishes_shots();
     printf("%d screens\n", count);
 }

@@ -45,9 +45,10 @@ Rollback copies and replays the game, so any slip makes the Miyoos disagree:
 
 **Menus.**
 - Going forward starts on the first item; B goes one step back, onto the item you came from. On "Who are you?" in a room, B opens the START menu.
-- Holding the D-pad repeats in the menus and the host's game grid (after 24 frames, then every 8), never in a game.
+- Holding the D-pad repeats in the menus and the game list in a room (after 24 frames, then every 8), never in a game.
 - A press left over from the screen before must not do anything: see `since < 20` in `core.c`, and `readable()` in `room.c` for results and the podium.
-- No screen goes on by itself: the how-to, teams, results and podium wait for everyone (`waits()` in `room.c`). What the host decides (START menu) travels as `Row.order`.
+- No screen goes on by itself: the how-to, teams, results and podium wait for everyone (`waits()` in `room.c`). What the host decides (START menu, or holding A: `hold_on()`) travels as `Row.order`.
+- A guest's game list in the lobby is only on their own Miyoo (`ui_browse`). Just the wish is sent, as one byte (`BTN_WISH`) that says the whole wish, so a repeat or rollback can't undo it.
 - A goal is at most 165 pixels wide, so it fits in the lobby (`check.sh NAME` warns).
 
 ## What we measured (two Miyoos, direct link, 2026-12-08)

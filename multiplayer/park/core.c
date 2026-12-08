@@ -27,6 +27,7 @@ static Net net;
 static int where, since, ticks, cursor, top, me_chr, game, leaving, hosting, beep, skip, quit, back, known; // known: they chose a character before. leaving: the START menu is open, see build_menu()
 static const char *message = "";
 static struct Listed { char ssid[33]; int chr, game, people, max, playing; uint32_t ip; } rooms[24], to; // people -1: not known. ip: on the same Wi-Fi. to: the one we join
+static int seek; // the room list still looks for the room they were in, to put the cursor on it
 static int mode, stage, near_count, changed, scanning; // scanning: wifi.sh still looks for rooms
 static int tab, few; // the game picker's tab and number of people
 static int wins, look = -1, look_list; // the records page's tab. look: a game's top 5 is open over everything, and for which group
@@ -115,6 +116,7 @@ static void read_rooms(void) { // lines of "signal name people max game playing"
         rooms[room_count++] = (struct Listed){ "", found[i].chr, found[i].game, found[i].people, found[i].max, found[i].playing, found[i].ip };
     cursor = keep.ip == 1 && old ? room_count : 0; // stay on the same room, or on "Enter a code"
     for (int i = 0; i < room_count; i++) if (same_room(&rooms[i], &keep)) cursor = i;
+    for (int i = 0; i < room_count && seek; i++) if (same_room(&rooms[i], &to)) { cursor = i; seek = 0; } // where they just were
     if (cursor == room_count ? keep.ip != 1 : !same_room(&rooms[cursor], &keep)) changed = since; // something else is under the cursor now: A waits a moment
 }
 static const char *save_path(void) { const char *p = getenv("PARK_SAVE"); return p ? p : "/tmp/park-who"; }
@@ -124,11 +126,12 @@ static void save_who(void) { FILE *f = fopen(save_path(), "w"); if (f) { fprintf
 // ---- menus
 static void go(int to) { where = to; since = 0; cursor = top = 0; }
 static void say(const char *t, int then) { go(MESSAGE); message = t; back = then; }
+static struct Listed none;
 static void close_room(void) {
     if (net.status != NET_OFF) net_leave(&net);
     link_close();
     unlink(run_file("far.pid")); // stops far.sh
-    net.status = NET_OFF; leaving = skip = 0; look = -1;
+    net.status = NET_OFF; leaving = skip = 0; look = ui_browse = -1;
 }
 static void note(const char *path, const char *what) {
     if (!getenv("PARK_WIFI")) return;
@@ -146,7 +149,7 @@ static void guard_room(void) {
 }
 static void host_room(int how) {
     char name[40];
-    hosting = 1; mode = how;
+    hosting = 1; mode = how; to = none;
     snprintf(name, sizeof name, "XPark-%c%d-%03x", 'A' + (game & (ENDLESS - 1)), me_chr, (unsigned)time(NULL) & 0xFFF);
     unlink(run_file("room"));
     if (mode == NEAR) wifi("host", name); else wifi("lan", "");
@@ -154,11 +157,12 @@ static void host_room(int how) {
 }
 static void join_room(int how, const char *ssid) {
     hosting = 0; mode = how;
+    if (how == FAR) to = none;
     if (ssid != to.ssid) snprintf(to.ssid, sizeof to.ssid, "%s", ssid); // find_host() needs it
     if (mode == NEAR) wifi("join", ssid); else wifi("lan", "");
     go(LINKING); stage = 0;
 }
-static void scan_rooms(void) { hosting = 0; room_count = near_count = found_count = changed = 0; wifi("scan", ""); link_open(0); go(ROOMS); }
+static void scan_rooms(void) { hosting = 0; seek = to.ip || *to.ssid; room_count = near_count = found_count = changed = 0; wifi("scan", ""); link_open(0); go(ROOMS); }
 static void fail(const char *why) { close_room(); wifi("off", ""); say(why, hosting ? HOW : mode == FAR ? CODE : ROOMS); } // back to where they can try again
 static void enter(void) {
     if (hosting) net_host(&net, link_send, &me_ctx, me_chr, game, (uint32_t)time(NULL) * 2654435761u);
@@ -252,7 +256,7 @@ static void keep_open(void) { // a host answers people who search, and lets peop
 static int my_place(void) { int i = 0; while (i < 9 && pick_order[i] != me_chr) i++; return i; }
 static void cancel(void) { // to where they came from
     close_room(); wifi("off", "");
-    if (hosting) { go(HOW); cursor = mode; } else if (mode == FAR) { go(CODE); cursor = 3; } else scan_rooms();
+    if (hosting) { go(HOW); cursor = mode; } else if (mode == FAR) go(CODE); else scan_rooms();
 }
 enum { KEY_START = 64, KEY_L = 128, KEY_R = 256, KEY_SELECT = 512, KEY_Y = 1024 };
 static void show_top(int g, int list) { if (g >= PARTY && !(g & ENDLESS)) return; if (list < 0) { list = 0; scores_best(g, -1, &list); } look = g; look_list = list; beep = SFX_CONFIRM; }
@@ -316,16 +320,18 @@ static void menus(int press) {
         if (since % 30 == 1) read_rooms();
         was = cursor;
         cursor = (cursor + down - up + room_count + 1) % (room_count + 1);
+        if (up | down) seek = 0;
         if (a && changed && since - changed < 40) return;
-        if (a && cursor == room_count) go(CODE);
+        if (a && cursor == room_count) { seek = 0; go(CODE); }
         else if (a && full(&rooms[cursor])) { beep = SFX_MISS; top = since; return; } // top: when the hint started to flash
         else if (a) { to = rooms[cursor]; host_ip = to.ip; join_room(to.ip ? LAN : NEAR, to.ssid); }
         else if (b) { link_close(); wifi("off", ""); go(MENU); was = cursor = 1; }
         break;
-    case CODE: // the d-pad enters it, A joins, B goes back
+    case CODE: // the d-pad enters it, A goes to the next number and joins on the last, B goes back
         if (since < 20) a = 0;
         if (up | down) { code[cursor] = '0' + (code[cursor] - '0' + (up ? 1 : 9)) % 10; beep = SFX_SELECT; }
         if (press & (BTN_LEFT | BTN_RIGHT)) cursor = (cursor + (press & BTN_RIGHT ? 1 : 3)) % 4;
+        if (a && cursor < 3) { cursor++; beep = SFX_SELECT; return; }
         if (a) join_room(FAR, "");
         else if (b && scanning) { go(ROOMS); was = cursor = room_count; changed = 0; } // the same list, on "Enter a code"
         else if (b) scan_rooms();
@@ -334,7 +340,7 @@ static void menus(int press) {
     case MESSAGE:
         if (!(a || b) || since < 30) return;
         if (back == ROOMS) scan_rooms(); else go(back);
-        was = cursor = back == CODE ? 3 : back == HOW ? mode : back == MENU ? !hosting : 0;
+        was = cursor = back == HOW ? mode : back == MENU ? !hosting : 0;
         break;
     }
     if (a) beep = SFX_CONFIRM;
@@ -343,9 +349,10 @@ static void menus(int press) {
 }
 
 static int grid_open(void) { return hosting && !leaving && look < 0 && net.status == NET_ON && net.live.phase == LOBBY && net.live.picking == 1; } // the host picks a game
-static int dpad_time(int held) { // frames the d-pad has been held the same way in a menu or the host's game grid: at 24, and every 8 after that, it counts as pressed again
+static int browsing(void) { return ui_browse >= 0 && !leaving && look < 0 && !net.lost; } // a guest looks through the games
+static int dpad_time(int held) { // frames the d-pad has been held the same way in a menu or a room's game grid: at 24, and every 8 after that, it counts as pressed again
     static int dir, n;
-    n = since > 1 && (where == ROOM ? grid_open() : where != TITLE) && held & 15 && (held & 15) == dir ? n + 1 : 0;
+    n = since > 1 && (where == ROOM ? grid_open() || browsing() : where != TITLE) && held & 15 && (held & 15) == dir ? n + 1 : 0;
     dir = held & 15;
     return n;
 }
@@ -405,10 +412,25 @@ static void choose_item(int act, int who) { // the room can be gone afterwards
     else if (leaving == 4) { leaving = from_page; cursor = from_cursor; }
     else close_menu();
 }
+static int still; // until then A does nothing: the games just opened, or something else came under the cursor
+static void browse(int press) { // only here: the others just see the wish
+    const Room *r = &net.live;
+    int list[48], here = fit(r), now = grid_move(ui_browse_tab, here, ui_browse, 0), wish = WISH(now);
+    if (press & (KEY_L | KEY_R)) { ui_browse_tab = (ui_browse_tab + (press & KEY_L ? TABS - 1 : 1)) % TABS; ui_browse = grid_move(ui_browse_tab, here, PARTY, 0); beep = SFX_SELECT; return; } // PARTY: the first game of any tab
+    if (now != ui_browse) still = ticks + 40; // too small for everyone now
+    ui_browse = grid_move(ui_browse_tab, here, now, press);
+    if (ui_browse != now) beep = SFX_SELECT;
+    else if (press & BTN_B) { ui_browse = -1; beep = SFX_BACK; }
+    else if (press & BTN_A && ticks >= still) {
+        if (!grid_list(ui_browse_tab, here, list)) { beep = SFX_MISS; return; }
+        if (hold_for && hold >= BTN_WISH ? hold == wish : r->seat[net.seat].wish == now + 1) wish = NO_WISH;
+        hold = wish; hold_for = 12; beep = wish == NO_WISH ? SFX_BACK : SFX_CONFIRM;
+    }
+}
 static void in_room(int held, int press, int time) { // time: see dpad_time()
     static int opened, seen, calm;
     const Room *r = &net.live;
-    int start = press & KEY_START, send, on = net.status == NET_ON, menu = leaving || look >= 0, plays = in_game(r) && net.seat >= 0 && r->m.here[net.seat]; // plays: not someone who watches until the next game
+    int start = press & KEY_START, send, on = net.status == NET_ON, menu = leaving || look >= 0 || ui_browse >= 0, plays = in_game(r) && net.seat >= 0 && r->m.here[net.seat]; // plays: not someone who watches until the next game
     link_tick();
     link_receive(got, hosting, busy);
     keep_open();
@@ -416,15 +438,17 @@ static void in_room(int held, int press, int time) { // time: see dpad_time()
     if (!on) leaving = 0;
     if (seen != r->phase && !(leaving && net.lost)) { // the screen changed under a menu
         if (plays && !r->pause) leaving = 0;
+        if (leaving == 4 && !from_page) leaving = 0; // asked by holding A
         if (leaving) { leaving = 1; cursor = 0; }
         look = -1; seen = r->phase; opened = ticks;
     }
+    if (!on || r->phase != LOBBY || net.seat < 1 || !r->seat[net.seat].locked) ui_browse = -1; // the host started: they go along
     calm = leaving && plays && !r->pause && !net.lost ? calm + 1 : 0;
     if (calm > 20) { leaving = calm = 0; look = -1; } // the game goes on: no menu without a pause
     if (!on) {}
     else if (look >= 0) top_keys(press);
     else if (press & KEY_Y && !leaving && r->phase == LOBBY && !net.lost) {
-        int g = grid_open() ? r->pick : choice(r), n = people(r);
+        int g = grid_open() ? r->pick : ui_browse >= 0 ? ui_browse : choice(r), n = people(r);
         if (g != PARTY && g & ENDLESS) show_top(g, score_list(n, n > humans(r)));
     } else if (start && !leaving && !net.lost && r->phase == HOWTO && net.seat >= 0 && r->m.here[net.seat] && !r->seat[net.seat].ready) skip = r->timer > 20 ? 4 : 0;
     else if (start && leaving) { close_menu(); beep = SFX_BACK; }
@@ -443,14 +467,19 @@ static void in_room(int held, int press, int time) { // time: see dpad_time()
         else if (press & BTN_B) { beep = SFX_BACK; if (leaving == 4) { leaving = from_page; cursor = from_cursor; } else if (leaving > 1) { leaving--; cursor = 0; } else close_menu(); }
         else if (press & BTN_A) { beep = SFX_CONFIRM; choose_item(item[cursor].act, item[cursor].who); if (where != ROOM) return; }
         if (leaving) { build_menu(); if (cursor >= items) cursor = 0; was_act = item[cursor].act; was_who = item[cursor].who; }
+    } else if (browsing()) browse(press | (time >= 24 && time % 8 == 0 ? held & 15 : 0));
+    else if (press & BTN_A && !net.lost && r->phase == LOBBY && r->timer > 30 && net.seat > 0 && r->seat[net.seat].locked && !r->seat[net.seat].stand) { // the games, on their wish or the first one
+        ui_browse_tab = TAB_ALL; ui_browse = grid_move(TAB_ALL, fit(r), r->seat[net.seat].wish ? r->seat[net.seat].wish - 1 : PARTY, 0); still = ticks + 20; beep = SFX_CONFIRM;
     }
+    ui_hold = on && hosting && !menu && !leaving ? hold_on(r, ui_hold, held, press) : 0;
+    if (ui_hold == HOLD_GO) { ui_hold = 0; asked = DO_GO; asked_who = from_page = from_cursor = 0; leaving = 4; cursor = 0; beep = SFX_SELECT; } // "Go on without waiting?", on No. This A only counts after letting go
     static int swallow; // a button that closed this menu doesn't count until it's let go
-    if (menu || leaving || look >= 0 || start) swallow = 63;
+    if (menu || leaving || look >= 0 || ui_browse >= 0 || start) swallow = 63;
     else if (r->thaw && r->thaw < 68) swallow = 0; // in the 3-2-1 the room must know what is really down: it takes care of surprises itself, see thaw(). Not sooner: "Back to the lobby" may still be on its way
     swallow &= held;
-    send = leaving || look >= 0 ? 0 : held & 63 & ~swallow;
+    send = leaving || look >= 0 || ui_browse >= 0 ? 0 : held & 63 & ~swallow;
     if (time > 20 && time % 8 > 4) send &= ~15; // let go for 3 frames, so the room sees a new press at 24, 32, ...
-    if (grid_open() && look < 0 && held & (KEY_L | KEY_R)) send = BTN_TAB | (held & KEY_L ? BTN_LEFT : BTN_RIGHT);
+    if ((grid_open() || (hosting && !leaving && on && r->phase == LOBBY && r->picking == 2)) && look < 0 && held & (KEY_L | KEY_R)) send = BTN_TAB | (held & KEY_L ? BTN_LEFT : BTN_RIGHT);
     if (skip) { skip--; send = BTN_SKIP; }
     if (hold_for) { hold_for--; send = hold; }
     int joined = net.seat >= 0;
@@ -531,7 +560,7 @@ static void draw(void) {
         ui_hint("A: Choose  B: Back  SELECT: Records");
         break;
     }
-    case PICK_GAME: ui_pick(cursor, tab, few, 1, score_list(few, 0), ticks); break;
+    case PICK_GAME: ui_pick(NULL, 0, cursor, tab, few, 1, score_list(few, 0), ticks); break;
     case SCORES: ui_records(wins, cursor, me_chr, ticks); break;
     case HOW: {
         static const char *const what[3][3] = { { "Nearby", "Everyone is in the same room.", "No Wi-Fi needed" }, { "Home Wi-Fi", "Everyone is on the same Wi-Fi,", "anywhere in the house" }, { "Far away", "Over the internet, with a code.", "Everyone needs Wi-Fi" } };
@@ -556,8 +585,8 @@ static void draw(void) {
             if (i == cursor) { rect(x + 4, 56, 32, 40, RGB(255, 236, 168)); ui_arrow(x + 20, 41 - hop, 1, RGB(248, 200, 32)); ui_arrow(x + 20, 110 + hop, 0, RGB(248, 200, 32)); }
             text_big(x + 21, 78, one, i == cursor ? RED : DARK, 2);
         }
-        text(120, 134, "Ask the host for the 4 numbers.", WHITE); text(120, 148, "Left/Right: Move  Up/Down: Change", YELLOW);
-        ui_hint("A: Join  B: Back");
+        text(120, 134, "Ask the host for the 4 numbers.", WHITE); text(120, 148, "Up/Down: Change the number", YELLOW);
+        ui_hint(cursor < 3 ? "A: Next  B: Back" : "A: Join  B: Back");
         break;
     case ROOMS: {
         int from = cursor > 1 ? cursor - 1 : 0;

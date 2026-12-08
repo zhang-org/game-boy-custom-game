@@ -13,4 +13,10 @@ Date: 2026-12-08 · Status: decided by Adam unless marked · Replaces the timers
 - **Records** (SELECT on the Multi-player menu), from games this Miyoo was in: all endless games with their best score and who played, you in yellow; and wins per person for the versus games. Y opens a top 5 in the game list and the lobby.
 - **What counts as a win:** first place, also shared, if someone came lower. For teams, everyone in the team. Not for CPUs, or for someone a CPU played for. Party Mode's games count, its podium doesn't (Claude's choice).
 - Still in `who.txt.scores`; old files load. `who.txt` now also has the Miyoo's own random number.
+- **Wishes:** guests can look through the games in the lobby (A), each on their own. A on a game means "I want to play this": one wish per person, A again takes it back. Everyone sees the faces on the games, and the lobby shows the top wish that fits the group. The host still chooses, and wishes nothing.
+- **A wish is gone** once that game was really played, also inside Party Mode (Claude's choice), or when the person leaves. A lost connection keeps it. The endless version is its own wish.
+- **The host holds A for 1.5 seconds** on a screen that waits, once ready themselves. Then comes the same "are you sure", on No.
+- **CPUs:** among the characters, R fills the room up to 4 people (or the game's maximum), L removes all CPUs.
+- **Room code:** A goes to the next number and joins on the last. B always goes back.
+- **Also:** Party Mode shows everyone's total with up to 10 people, the 3-2-1 says which team you are in, and "Join a game" puts the cursor on the room you just left.
 - `PARK_VERSION` is 9.
