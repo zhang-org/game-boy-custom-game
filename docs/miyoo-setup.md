@@ -16,7 +16,7 @@ You need the **Onion setup folder** (`Onion OS Setup`: Onion v4.3.1-1, already i
 
 That's a finished card. It never formats or deletes anything, only takes an empty card, and doesn't change the setup folder.
 
-**First start:** Christmas Park opens by itself. After leaving the game, the menu opens on the Favorites tab, with Christmas Park as the only favourite. There is no old game, save, play time or last-played list on it. Holding MENU while it starts skips the game.
+**First start:** Christmas Park opens by itself. After leaving the game, the menu opens on the Favorites tab, with Christmas Park as the only favourite. There is no old game, save or play time on it. Holding MENU while it starts skips the game.
 
 **What it changes** compared with the setup folder:
 
@@ -27,7 +27,7 @@ That's a finished card. It never formats or deletes anything, only takes an empt
 | Wi-Fi | off, saves battery (Settings turns it on) |
 | Battery | Onion's red icon below 20%, save and exit at 5% |
 | Start | the first start opens Christmas Park (later ones only if it was switched off in the game); the menu starts on Favorites |
-| Favourites, Recents | Christmas Park is the only favourite, with its cover picture; the Recents tab is on and starts empty |
+| Favourites, Recents | Christmas Park is the only favourite, with its cover picture; the Recents tab is on and starts with Christmas Park in it, so MENU in the game never shows an empty list |
 | Games menu | NES, SNES, GB, GBC, GBA, Atari 2600, PSX; empty until you put games in `Roms/FC`, `SFC`, `GB`, `GBC`, `GBA`, `ATARI`, `PS` |
 | Look | theme "3DS mini by MarsTaco" (the others are still there), battery percentage shown |
 | Sound | menu music off, mute off; games and menu clicks keep their sound |
