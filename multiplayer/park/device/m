@@ -1,0 +1,5 @@
+#!/bin/sh
+# m 1|2 COMMAND: runs a command on a Miyoo over the phone's hotspot. Onion's default login. MIYOO1 and MIYOO2 are their addresses.
+d=$(cd "$(dirname "$0")" && pwd); case $1 in 1) h=${MIYOO1:-172.20.10.3};; 2) h=${MIYOO2:-172.20.10.2};; esac; shift
+SSH_ASKPASS=$d/ask SSH_ASKPASS_REQUIRE=force exec perl -e 'alarm shift; exec @ARGV' ${T:-20} ssh -o LogLevel=ERROR -o ConnectTimeout=6 -o StrictHostKeyChecking=accept-new \
+    -o UserKnownHostsFile=$d/../build/known_hosts -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 -o HostKeyAlgorithms=+ssh-rsa onion@$h "$@"
