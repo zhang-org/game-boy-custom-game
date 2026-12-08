@@ -104,6 +104,9 @@ ZIP="$SRC/Themes/$THEME.zip"
 if [ -f "$ZIP" ]; then
   mkdir -p "$ADD/Themes"; unzip -q "$ZIP" "$THEME/*" -d "$ADD/Themes" || die "could not unpack '$ZIP'."
   { md5 -q "$ZIP" 2>/dev/null || md5sum < "$ZIP" | cut -d' ' -f1; } > "$ADD/Themes/$THEME/md5hash"
+  # the scroll bar under the main menu's icons (decision 0126)
+  if command -v ffmpeg > /dev/null && command -v ffprobe > /dev/null; then sh "$HERE/scroll-icons.sh" "$ADD/Themes/$THEME/skin" > /dev/null || die "could not add the scroll bar to the theme."
+  else say "Note: no ffmpeg on this computer, so the main menu gets no scroll bar (decision 0126)."; fi
 fi
 [ -f "$ADD/Themes/$THEME/config.json" ] || [ -f "$SRC/Themes/$THEME/config.json" ] || die "the theme '$THEME' is not in the setup folder."
 [ ! -f "$HERE/christmas_park.png" ] || cp "$HERE/christmas_park.png" "$ADD/Roms/GBA/Imgs/christmas_park.png" || die "could not read christmas_park.png."
@@ -216,6 +219,6 @@ sync
 check_card
 say ""
 say "Left out: old games, saves, lists and logs."
-say "Menu: every start opens the main menu, never a game; MENU there opens the options (Refresh roms); Christmas Park starts at its title screen; Christmas Park is the only favourite; Recents tab hidden, so Settings is visible; theme $THEME; battery percentage on; menu music off. Consoles: $(ls "$DST/Emu" | tr '\n' ' ')"
+say "Menu: every start opens the main menu, never a game; MENU there opens the options (Refresh roms); Christmas Park starts at its title screen; Christmas Park is the only favourite; Recents tab on; theme $THEME; battery percentage on; menu music off. Consoles: $(ls "$DST/Emu" | tr '\n' ' ')"
 say "Changed: RetroArch autosave every 5 s; MENU+L2, MENU+R2 (load, save state) and MENU+R (fast forward) off; Wi-Fi off; battery icon below 20%, save and exit at 5%; save guard installed."
 say "Done. Eject the card, put it back in and run the same command with --check at the end. Then it's ready."
