@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #define PORT 55445
-typedef struct { uint32_t ip; int chr, game, people, max, seen; } FoundRoom; // ip in network order
+typedef struct { uint32_t ip; int chr, game, people, max, playing, seen; } FoundRoom; // ip in network order
 
 bool link_open(int port);                       // port 0: any
 void link_close(void);
@@ -14,7 +14,7 @@ void link_receive(void (*got)(int from, const void *data, int size), bool hostin
 
 // rooms on the same Wi-Fi: joiners ask every address, hosts answer
 void link_search(int tick);
-void link_answer(int chr, int game, int people, int max); // hosts: what to answer; game -1: don't
+void link_answer(int chr, int game, int people, int max, int playing); // hosts: what to answer; game -1: don't
 extern FoundRoom found[12];
 extern int found_count;
 

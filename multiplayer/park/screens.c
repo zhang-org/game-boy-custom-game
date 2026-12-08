@@ -1,14 +1,76 @@
-// Pictures of the menus without playing: ./screens.sh, then look at build/screens/sheet.png. Includes core.c, so it can set any screen up.
+// Pictures of the menus and the room without playing: ./screens.sh, then look at build/screens/sheet.png. Includes core.c, so it can set any screen up.
 #include "core.c"
-static const uint8_t *px; static size_t pit;
-static bool e_(unsigned c, void *d){(void)c;(void)d;return true;}
-static void v_(const void *d,unsigned w,unsigned h,size_t p){(void)w;(void)h;px=d;pit=p;}
-static size_t a_(const int16_t*d,size_t n){(void)d;return n;}
-static void p_(void){} static int16_t i_(unsigned a,unsigned b,unsigned c,unsigned d){(void)a;(void)b;(void)c;(void)d;return 0;}
-static void shot(const char*dir,const char*n){char f[300];snprintf(f,300,"%s/%s.ppm",dir,n);retro_run();FILE*o=fopen(f,"wb");fprintf(o,"P6 640 480 255\n");
- for(int y=0;y<480;y++)for(int x=0;x<640;x++){uint16_t c=((const uint16_t*)(px+y*pit))[x];fputc((c>>11)<<3,o);fputc((c>>5&63)<<2,o);fputc((c&31)<<3,o);}fclose(o);}
-int main(int c,char**v){(void)c;retro_set_environment(e_);retro_set_video_refresh(v_);retro_set_audio_sample_batch(a_);retro_set_input_poll(p_);retro_set_input_state(i_);
- retro_load_game(NULL);for(int i=0;i<40;i++)retro_run();shot(v[1],"1title");go(MENU);shot(v[1],"2menu");go(HOW);cursor=2;shot(v[1],"3how");
- go(ROOMS);since=2;shot(v[1],"4rooms-empty");since=2;room_count=3;rooms[0]=(struct Listed){"XPark-A2-11",2,PARTY,0,0,0};rooms[1]=(struct Listed){"",7,4,3,10,5};rooms[2]=(struct Listed){"",1,0,2,2,6};cursor=1;shot(v[1],"5rooms");
- go(CODE);strcpy(code,"KWMZ");cursor=2;shot(v[1],"6code");say("No room has that code.\nAsk the host for it again.");shot(v[1],"7msg");
- mode=FAR;hosting=1;go(LINKING);stage=9;shot(v[1],"8linking");return 0;}
+static uint16_t shots[36][SW * SH];
+static int count;
+static void shot(void) { draw(); scale(); if (count < 36) memcpy(shots[count++], screen, sizeof screen); }
+static void save(const char *dir) { // screens.sh puts 3 x 4 pictures together: each is 3 screens high, so there's room for 36
+    for (int k = 0; k < 12; k++) {
+        char path[300];
+        snprintf(path, sizeof path, "%s/%02d.ppm", dir, k);
+        FILE *f = fopen(path, "wb");
+        fprintf(f, "P6 %d %d 255\n", SW, SH * 3);
+        for (int i = 0; i < SW * SH * 3; i++) { int c = shots[k / 3 * 9 + k % 3 + i / (SW * SH) * 3][i % (SW * SH)]; fputc((c >> 11) << 3, f); fputc((c >> 5 & 63) << 2, f); fputc((c & 31) << 3, f); }
+        fclose(f);
+    }
+}
+
+static Room *const r = &net.live;
+static int crowd;
+static void play(int frames, int buttons, int from) { // seats from "from" on press these in the last frame
+    for (int f = 0; f < frames; f++) {
+        Row row = { .present = (1 << crowd) - 1 };
+        for (int p = 0; p < crowd; p++) row.in[p] = !r->frame ? pick_order[p] : f == frames - 1 && p >= from ? buttons : 0;
+        room_step(r, &row);
+        if (r->phase == PLAY && r->m.tick > 900) r->m.over = 1;
+    }
+}
+static void see(int seat) { net.seat = seat; hosting = net.hosting = !seat; net.status = NET_ON; where = ROOM; shot(); }
+static void open_room(int people, int g) { crowd = people; mode = NEAR; room_start(r, 7, g); play(60, 0, 0); }
+static int find(int people, int kind) { for (int g = 0; g < game_count; g++) if (games[g]->max >= people && (kind == 3 ? games[g]->together : games[g]->teams == kind && !games[g]->together)) return g; return 0; } // kind 3: together
+static void ready(void) { while (r->phase == HOWTO) { play(50, BTN_A, 0); play(1, 0, 0); } }
+
+int main(int argc, char **argv) {
+    ticks = 100;
+    shot(); go(WHO); cursor = 3; shot(); go(MENU); shot();
+    go(PICK_GAME); shot(); cursor = game_count; shot(); go(HOW); shot();
+    go(ROOMS); shot();
+    room_count = 4; cursor = 0;
+    rooms[0] = (struct Listed){ "", ELLA, 4, 3, 10, 0, 5 }; rooms[1] = (struct Listed){ "XPark-A2-11", CHERRY, PARTY, 2, 4, 1, 0 };
+    rooms[2] = (struct Listed){ "", CHARLY, 0, 2, 2, 0, 6 }; rooms[3] = (struct Listed){ "XPark-A2-12", LILLIAN, 3, -1, 10, 0, 0 };
+    shot(); cursor = 4; shot();
+    go(CODE); strcpy(code, "KW--"); cursor = 2; shot();
+    say("No room has that code.\nAsk the host for it again.", CODE); shot();
+    hosting = 1; go(LINKING); shot();
+    strcpy(code, "KWMZ");
+    open_room(1, PARTY); mode = FAR; see(0);
+    for (int n = 2; n < 11; n += 8) {
+        int g = find(n, TEAMS_NO), t = find(n, TEAMS_ALWAYS), with = find(n, 3);
+        open_room(n, g); see(0); // lobby: the host, a guest, someone who chooses, the host's grid
+        mode = FAR; see(1); mode = NEAR;
+        play(2, BTN_B, 1); if (n > 2) see(1);
+        open_room(n, g); r->focus = 1; play(2, BTN_A, 0); if (n > 2) see(0);
+        open_room(n, t); // teams
+        if (games[t]->teams) { r->focus = 2; r->team_mode = 2; see(0); r->focus = 0; play(1, BTN_A, 0); play(40, BTN_A, n / 2); if (n > 2) see(1); }
+        open_room(n, g); play(1, BTN_A, 0); // how-to
+        for (int i = 0; i < 170; i++) { play(1, 0, 0); net.seat = 1; draw(); }
+        see(1);
+        play(1, BTN_A, 0); play(5, BTN_A, n / 2);
+        for (int i = 0; i < 120; i++) { play(1, 0, 0); net.seat = 0; draw(); }
+        see(0);
+        ready(); while (r->phase != RESULT) play(1, 0, 0); // results
+        play(120, 0, 0); see(1);
+        open_room(n, with); play(1, BTN_A, 0); ready(); while (r->phase != RESULT) play(1, 0, 0);
+        r->m.stars = 2; play(120, 0, 0); see(0);
+    }
+    open_room(4, PARTY); play(1, BTN_A, 0); // Party Mode
+    while (r->phase != PODIUM) { if (r->phase == HOWTO) ready(); play(1, r->phase == RESULT && r->timer > 100 && r->timer % 2 ? BTN_A : 0, 0); if (r->phase == RESULT && r->timer == 99 && r->party_at == 1) see(0); }
+    play(240, 0, 0); see(0);
+    open_room(4, 1); leaving = 1; see(0); leaving = 2; see(0); leaving = 0;
+    open_room(10, PARTY); play(1, BTN_A, 0);
+    while (r->phase != RESULT) { if (r->phase == HOWTO) ready(); play(1, 0, 0); }
+    play(100, 0, 0); see(8);
+    for (int p = 0; p < 10; p++) r->seat[p].points = 3 + (p * 7) % 11;
+    r->phase = PODIUM; r->timer = 400; see(8); see(0);
+    printf("%d screens\n", count);
+    save(argc > 1 ? argv[1] : ".");
+}

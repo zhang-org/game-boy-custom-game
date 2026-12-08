@@ -118,6 +118,74 @@ void mini(const Match *m, int p, int f, int cx, int cy, int flip, int me) {
 }
 int walk_frame(int tick) { int s = tick / 6 & 3; return s == 1 ? 1 : s == 3 ? 2 : 0; }
 
+// ---- the look of the menus
+#define NIGHT RGB(16, 24, 72)
+void ui_page(const char *title, int tick) { // the title screen at night, with a red ribbon
+    int w = text_width(title) / 2 + 12;
+    backdrop(&art_title, 0, 0);
+    shade(0, 0, GW, GH, NIGHT, 21);
+    snow(tick);
+    rect(112 - w, 4, 16 + 2 * w, 11, RGB(136, 16, 32));
+    rect(120 - w, 1, 2 * w, 15, RGB(208, 32, 48)); rect(120 - w, 15, 2 * w, 1, RGB(136, 16, 32));
+    text(120, 9, title, WHITE);
+}
+void ui_card(int y, int on) { // one of three on a page
+    box(4, y, 232, 48);
+    if (on) { rect(8, y + 4, 224, 40, RGB(255, 236, 168)); for (int i = 0; i < 3; i++) frame(2 + i, y - 2 + i, 236 - 2 * i, 52 - 2 * i, RGB(248, 200, 32)); }
+}
+int ui_tag(int left, int cy, const char *t, int color) { // a label. Returns its width
+    int w = text_width(t) + 10;
+    rect(left, cy - 7, w, 13, color); rect(left - 1, cy - 6, w + 2, 11, color);
+    text_at(left + 5, cy, t, WHITE);
+    return w;
+}
+void ui_arrow(int cx, int cy, int up, int color) { for (int i = 0; i < 5; i++) rect(cx - i, cy + (up ? i : -i), 2 * i + 1, 1, color); }
+void ui_face(int chr, int x, int y) { // 32x40
+    const uint16_t *px = art_people[chr].px;
+    for (int i = 0; i < 16 * 20; i++) if (px[i] != CLEAR) rect(x + i % 16 * 2, y + i / 16 * 2, 2, 2, px[i]);
+}
+static void button(int cx, int cy, char key) { // 11 pixels
+    if (key == '+') { rect(cx - 5, cy - 2, 11, 4, RGB(56, 48, 64)); rect(cx - 2, cy - 5, 4, 10, RGB(56, 48, 64)); return; }
+    sprite(&art_buttons, key == 'A' ? 9 : 11, cx, cy, 0);
+    text(cx + 1, cy, key == 'A' ? "A" : "B", WHITE);
+}
+static bool is_key(const char *t) { return (*t == 'A' || *t == 'B' || *t == '+') && t[1] == ':'; }
+int ui_wrap(int left, int cy, int w, const char *t, int ink) { // text over more lines; "A: ..." gets the button's picture. Returns the next line's cy
+    char part[64];
+    int in = is_key(t) ? 14 : 0;
+    if (in) { button(left + 5, cy, *t); t += 3; }
+    while (*t) {
+        int fit = 0;
+        for (int n = 1; n < 60; n++) {
+            if (t[n] && t[n] != ' ') continue;
+            snprintf(part, sizeof part, "%.*s", n, t);
+            if (fit && text_width(part) > w - in) break;
+            fit = n;
+            if (!t[n]) break;
+        }
+        if (!fit) break;
+        snprintf(part, sizeof part, "%.*s", fit, t);
+        text_at(left + in, cy, part, ink);
+        t += fit; t += *t == ' ';
+        cy += 12; in = 0;
+    }
+    return cy;
+}
+void ui_hint(const char *t) { // the bottom line, what the buttons do: "A: Join  B: Back"
+    char part[64];
+    rect(0, 165, GW, 15, NIGHT);
+    for (int pass = 0, x = 0, w = 0; pass < 2; pass++, x = 120 - (w - 10) / 2)
+        for (const char *s = t; *s;) {
+            const char *end = strstr(s, "  ");
+            int n = end ? (int)(end - s) : (int)strlen(s), key = is_key(s) ? 3 : 0;
+            snprintf(part, sizeof part, "%.*s", n - key, s + key);
+            if (pass) { if (key) button(x + 5, 172, *s); text_at(x + (key ? 13 : 0), 173, part, WHITE); }
+            int wide = text_width(part) + (key ? 13 : 0) + 10;
+            x += wide; if (!pass) w += wide;
+            s += n + (end ? 2 : 0);
+        }
+}
+
 // ---- math
 int rnd(Match *m, int n) { m->seed = m->seed * 1664525u + 1013904223u; return n > 0 ? (int)(((uint64_t)(m->seed ^ m->seed >> 15) * (uint32_t)n) >> 32) : 0; }
 void sfx(Match *m, int id, int who) { m->noise[m->next_noise++ & 7] = (Noise){ id, m->clock, who }; m->next_noise &= 7; }

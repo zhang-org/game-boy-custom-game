@@ -11,13 +11,14 @@ const int game_count = sizeof games / sizeof *games;
 const int8_t pick_order[10] = { CHARLY, ADAM, CHERRY, BILLY, LILLIAN, BO, CHENG, ELLA, AIDEN, ALYSSA };
 static const int8_t lengths[3] = { 3, 5, 10 };
 
-int lobby_size(int g) { return g == PARTY ? 4 : games[g]->max; }
+int lobby_size(int g) { return g == PARTY ? PARTY_MAX : games[g]->max; }
 const char *game_name(int g) { return g == PARTY ? "Party Mode" : games[g]->name; }
 const char *game_goal(int g) { return g == PARTY ? "Random games, one winner" : games[g]->goal; }
 int color_of(const Match *m, int p) { return m->teams ? m->team[p] ? RGB(56, 112, 232) : RGB(224, 56, 56) : seat_color[p]; }
 int shade_of(const Match *m, int p) { return m->teams ? m->team[p] ? RGB(24, 56, 144) : RGB(136, 24, 32) : seat_shade[p]; }
 int team_count(const Match *m, int team) { int n = 0; for (int p = 0; p < MAXP; p++) n += m->here[p] && m->team[p] == team; return n; }
 int people(const Room *r) { int n = 0; for (int p = 0; p < MAXP; p++) n += r->seat[p].on; return n; }
+static int choosing(const Room *r) { for (int p = 0; p < MAXP; p++) if (r->seat[p].on && !r->seat[p].locked && r->seat[p].wait < 600) return p; return -1; } // the host waits for them, at most 10 seconds
 int room_song(const Room *r) { return r->phase == LOBBY || r->phase == PODIUM ? SONG_MAP : games[r->game]->song; }
 
 void room_start(Room *r, uint32_t seed, int game) {
@@ -28,16 +29,21 @@ void room_start(Room *r, uint32_t seed, int game) {
     r->party = 1; // which of lengths[]: 5 games
 }
 
-static void phase(Room *r, int to) { r->phase = to; r->timer = 0; for (int p = 0; p < MAXP; p++) r->seat[p].ready = 0; }
+static void phase(Room *r, int to) { r->phase = to; r->timer = 0; for (int p = 0; p < MAXP; p++) r->seat[p].ready = r->seat[p].page = 0; }
 static bool taken(const Room *r, int cursor, int but) {
     for (int p = 0; p < MAXP; p++) if (p != but && r->seat[p].on && r->seat[p].locked && r->seat[p].cursor == cursor) return true;
     return false;
+}
+static void settle(Room *r, int p) { // gives them the character they point at, or the next free one
+    Seat *s = &r->seat[p];
+    while (taken(r, s->cursor, p)) s->cursor = (s->cursor + 1) % 10;
+    s->locked = 1;
 }
 
 static void next_game(Room *r) { // Party Mode: one that fits and wasn't played yet
     int can[32], n = 0, last = r->used ? r->game : -1;
     for (int again = 0; again < 2 && !n; again++) {
-        for (int g = 0; g < game_count; g++) if (games[g]->max >= 4 && !(r->used >> g & 1) && (!again || g != last)) can[n++] = g;
+        for (int g = 0; g < game_count; g++) if (games[g]->max >= 4 && games[g]->max >= people(r) && !(r->used >> g & 1) && (!again || g != last)) can[n++] = g;
         if (!n) r->used = 0;
     }
     r->game = n ? can[rnd(&r->m, n)] : 0;
@@ -75,9 +81,11 @@ static void open_game(Room *r, int teams) {
     if (teams) even_out(r);
     m->teams = teams != 0;
     phase(r, HOWTO);
+    r->until = 60 * 40;
     m->tick = m->players = m->stars = m->over = 0;
     memset(r->state, 0, sizeof r->state);
     for (int p = 0; p < MAXP; p++) {
+        if (r->seat[p].on && !r->seat[p].locked) settle(r, p); // joined during Party Mode
         m->here[p] = r->seat[p].on; m->who[p] = pick_order[r->seat[p].cursor]; m->score[p] = 0; m->held[p] = m->pressed[p] = 0;
         m->players += r->seat[p].on;
         m->team[p] = m->teams && r->seat[p].on ? r->seat[p].side : 0;
@@ -105,50 +113,97 @@ static void finish(Room *r) { // places, and Party Mode's points
 static void to_lobby(Room *r) {
     if (r->party_at >= 0) r->game = PARTY;
     r->party_at = -1;
+    r->focus = 1; // another game
+    r->picking = 0;
     phase(r, LOBBY);
 }
 
+int grid_game(int at) { return at ? at - 1 : PARTY; }
+int grid_at(int game) { return game == PARTY ? 0 : game + 1; }
+int grid_move(int at, int press) { // 4 in a row
+    int n = game_count + 1, end = (n - 1) / 4 * 4;
+    if (press & BTN_LEFT) return (at + n - 1) % n;
+    if (press & BTN_RIGHT) return (at + 1) % n;
+    if (press & BTN_UP) at = at < 4 ? end + at : at - 4;
+    if (press & BTN_DOWN) at = at >= end ? at % 4 : at + 4;
+    return at < n ? at : n - 1;
+}
+// The host's buttons in the lobby: start, pick a game, and sometimes how long (Party Mode) or which teams
+static int buttons(const Room *r) {
+    int can = r->game == PARTY ? TEAMS_NO : games[r->game]->teams;
+    return r->game == PARTY || can == TEAMS_ALWAYS || (can == TEAMS_CAN && people(r) > 2) ? 3 : 2;
+}
+static void start_game(Room *r) {
+    if (r->timer < 30) return; // a second tap of the button that opened the lobby
+    if (people(r) < 2 || people(r) > lobby_size(r->game) || choosing(r) >= 0) { sfx(&r->m, SFX_MISS, 0); return; }
+    sfx(&r->m, SFX_CONFIRM, EVERYONE);
+    for (int p = 0; p < MAXP; p++) if (r->seat[p].on && !r->seat[p].locked) settle(r, p);
+    if (r->game == PARTY) {
+        r->party_at = r->used = 0;
+        for (int p = 0; p < MAXP; p++) r->seat[p].points = 0;
+        open_party_game(r);
+    } else if (team_mode(r) == 2) { random_teams(r); phase(r, TEAMS); } // a fair start, then everyone moves
+    else open_game(r, team_mode(r));
+}
+static void host(Room *r, int press) {
+    Match *m = &r->m;
+    if (r->picking) {
+        int at = grid_move(r->pick, press), g = grid_game(r->pick);
+        if (at != r->pick) { r->pick = at; sfx(m, SFX_SELECT, 0); }
+        else if (press & BTN_B) { r->picking = 0; sfx(m, SFX_BACK, 0); }
+        else if (press & BTN_A && lobby_size(g) < people(r)) sfx(m, SFX_MISS, 0);
+        else if (press & BTN_A) { r->game = g; r->picking = r->focus = 0; sfx(m, SFX_CONFIRM, EVERYONE); }
+        return;
+    }
+    int n = buttons(r), step = press & BTN_LEFT ? n - 1 : press & BTN_RIGHT ? 1 : 0;
+    if (r->focus >= n) r->focus = 0;
+    if (step) { r->focus = (r->focus + step) % n; sfx(m, SFX_SELECT, 0); }
+    else if (!(press & BTN_A)) return;
+    else if (!r->focus) start_game(r);
+    else if (r->focus == 1) { r->picking = 1; r->pick = grid_at(r->game); sfx(m, SFX_CONFIRM, 0); }
+    else {
+        if (r->game == PARTY) r->party = (r->party + 1) % 3;
+        else r->team_mode = games[r->game]->teams == TEAMS_ALWAYS ? 3 - team_mode(r) : (team_mode(r) + 1) % 3;
+        sfx(m, SFX_SELECT, EVERYONE);
+    }
+}
+int grid_who(int at, int press) { // 5 in a row
+    if (press & BTN_LEFT) at = at % 5 ? at - 1 : at + 4;
+    if (press & BTN_RIGHT) at = at % 5 < 4 ? at + 1 : at - 4;
+    return press & (BTN_UP | BTN_DOWN) ? (at + 5) % 10 : at;
+}
 static void lobby(Room *r, const uint8_t *press) {
-    for (int p = 0; p < MAXP; p++) {
+    for (int p = 0; p < MAXP && r->phase == LOBBY; p++) {
         Seat *s = &r->seat[p];
         if (!s->on) continue;
-        if (!s->locked) {
-            int c = s->cursor, b = press[p];
-            if (b & BTN_LEFT) c = c % 5 ? c - 1 : c + 4;
-            if (b & BTN_RIGHT) c = c % 5 < 4 ? c + 1 : c - 4;
-            if (b & (BTN_UP | BTN_DOWN)) c = (c + 5) % 10;
-            if (c != s->cursor) { s->cursor = c; sfx(&r->m, SFX_SELECT, p); }
-            if (b & BTN_A) { if (taken(r, c, p)) sfx(&r->m, SFX_MISS, p); else { s->locked = 1; sfx(&r->m, SFX_CONFIRM, EVERYONE); } }
+        if (s->locked) {
+            if (press[p] & BTN_B && (p || !r->picking)) { s->locked = s->wait = 0; sfx(&r->m, SFX_BACK, p); }
+            else if (!p) host(r, press[0]);
+            else if (press[p] & BTN_A) sfx(&r->m, SFX_MISS, p); // only the host starts
             continue;
         }
-        if (press[p] & BTN_B) { s->locked = 0; sfx(&r->m, SFX_BACK, p); continue; }
-        if (p) continue;
-        int step = press[0] & BTN_LEFT ? game_count : press[0] & BTN_RIGHT ? 1 : 0;
-        if (step) {
-            do r->game = (r->game + step) % (game_count + 1); while (lobby_size(r->game) < people(r));
-            sfx(&r->m, SFX_SELECT, EVERYONE);
-        }
-        if (r->game == PARTY && press[0] & (BTN_UP | BTN_DOWN)) { r->party = (r->party + (press[0] & BTN_DOWN ? 2 : 1)) % 3; sfx(&r->m, SFX_SELECT, EVERYONE); }
-        if (r->game != PARTY && press[0] & (BTN_UP | BTN_DOWN) && games[r->game]->teams) {
-            int at = team_mode(r), always = games[r->game]->teams == TEAMS_ALWAYS;
-            r->team_mode = always ? 3 - at : (at + (press[0] & BTN_DOWN ? 1 : 2)) % 3;
-            sfx(&r->m, SFX_SELECT, EVERYONE);
-        }
-        if (press[0] & BTN_A && people(r) >= 2 && people(r) <= lobby_size(r->game)) {
-            for (int q = 0; q < MAXP; q++) if (r->seat[q].on && !r->seat[q].locked) { // still choosing: whoever they point at, or the next free one
-                while (taken(r, r->seat[q].cursor, q)) r->seat[q].cursor = (r->seat[q].cursor + 1) % 10;
-                r->seat[q].locked = 1;
-            }
-            sfx(&r->m, SFX_CONFIRM, EVERYONE);
-            if (r->game == PARTY) {
-                r->party_at = r->used = 0;
-                for (int q = 0; q < MAXP; q++) r->seat[q].points = 0;
-                open_party_game(r);
-            } else if (team_mode(r) == 2) phase(r, TEAMS);
-            else open_game(r, team_mode(r));
-            return;
-        }
+        int c = grid_who(s->cursor, press[p]);
+        s->wait += s->wait < 600;
+        if (c != s->cursor) { s->cursor = c; sfx(&r->m, SFX_SELECT, p); }
+        if (press[p] & BTN_A && taken(r, c, p)) sfx(&r->m, SFX_MISS, p);
+        else if (press[p] & BTN_A) { s->locked = 1; sfx(&r->m, SFX_CONFIRM, EVERYONE); }
     }
+}
+static void howto(Room *r, const uint8_t *press, const uint8_t *held) {
+    int ready = 0, n = count_here(&r->m);
+    for (int p = 0; p < MAXP; p++) {
+        Seat *s = &r->seat[p];
+        int b = r->timer > 20 ? press[p] : 0, was = s->page, ok = s->ready;
+        if (!s->on) continue;
+        if (b & BTN_SKIP && (held[p] & BTN_SKIP) == BTN_SKIP) s->page = s->ready = 1;
+        else if (b & BTN_A) { s->ready |= s->page; s->page = 1; }
+        else if (b & BTN_B) { if (ok) s->ready = 0; else s->page = 0; }
+        else if (b & BTN_SKIP) s->page = b & BTN_RIGHT ? 1 : 0;
+        if (s->ready > ok) sfx(&r->m, SFX_CONFIRM, p); else if (s->ready < ok) sfx(&r->m, SFX_BACK, p); else if (s->page != was) sfx(&r->m, SFX_SELECT, p);
+        ready += r->m.here[p] && s->ready;
+    }
+    if (ready * 2 >= n && r->until > r->timer + 60 * 15) r->until = r->timer + 60 * 15; // half are ready: 15 seconds for the others
+    if ((ready == n && r->timer > 40) || r->timer >= r->until) phase(r, COUNT);
 }
 
 void room_step(Room *r, const Row *row) {
@@ -163,6 +218,7 @@ void room_step(Room *r, const Row *row) {
         if (on && !s->on) {
             int like = held[p] % 10;
             memset(s, 0, sizeof *s);
+            s->side = sides(r, 0) > sides(r, 1);
             s->on = 1;
             for (int c = 0; c < 10; c++) if (pick_order[c] == like) s->cursor = c;
             s->locked = !taken(r, s->cursor, p);
@@ -176,7 +232,7 @@ void room_step(Room *r, const Row *row) {
     if (press[0] & BTN_END && r->phase != LOBBY) { to_lobby(r); return; }
     int all = 1;
     for (int p = 0; p < MAXP; p++) {
-        if (press[p] & (BTN_A | BTN_B) && r->timer > 20) r->seat[p].ready = 1;
+        if (press[p] & BTN_A && r->timer > 20 && r->phase != HOWTO) r->seat[p].ready = 1;
         if (m->here[p] && !r->seat[p].ready) all = 0;
     }
     switch (r->phase) {
@@ -195,7 +251,7 @@ void room_step(Room *r, const Row *row) {
         else if ((go && abs(sides(r, 0) - sides(r, 1)) < 2) || r->timer > 60 * 40) open_game(r, 2);
         break;
     }
-    case HOWTO: if ((all && r->timer > 40) || r->timer > 60 * 15) phase(r, COUNT); break;
+    case HOWTO: howto(r, press, held); break;
     case COUNT:
         if (r->timer % 45 == 1 && r->timer < 135) sfx(m, SFX_COUNTDOWN, EVERYONE);
         if (r->timer >= 135) { sfx(m, SFX_GO, EVERYONE); phase(r, PLAY); }
@@ -234,146 +290,305 @@ static void pill(const Match *m, int p, int me, int x, int y, int w) { // a row 
     shade(x + 1, y + 1, w - 2, 12, shade_of(m, p), 12);
     if (p == me) frame(x - 1, y - 1, w + 2, 16, 0xFFFF);
 }
-static void draw_lobby(const Room *r, int me) {
-    static const char *const how[3] = { "Everyone for themselves", "Random teams", "Choose your team" };
-    char t[64];
-    const Seat *my = me >= 0 ? &r->seat[me] : NULL;
-    fill(RGB(112, 160, 232));
-    snow(r->frame);
-    int w = text_width(game_name(r->game)) / 2 + 12, nudge = r->frame / 20 & 1;
-    text(120, 12, game_name(r->game), YELLOW);
-    if (me == 0 && my->locked) { text(120 - w - nudge, 12, "<", WHITE); text(120 + w + nudge, 12, ">", WHITE); }
-    if (r->game == PARTY) snprintf(t, sizeof t, "%d random games, one winner", lengths[r->party]);
-    else if (games[r->game]->teams && people(r) > 2) snprintf(t, sizeof t, "%s", how[team_mode(r)]);
-    else snprintf(t, sizeof t, "%s", game_goal(r->game));
-    text(120, 27, t, WHITE);
-    for (int i = 0; i < 10; i++) {
-        int cx = 24 + i % 5 * 48, cy = 62 + i / 5 * 48, n = 0, f = 0, by = -1;
-        for (int p = 0; p < MAXP; p++) {
-            const Seat *s = &r->seat[p];
-            if (!s->on || s->cursor != i) continue;
-            if (s->locked) { by = p; f = MAN_CHEER; }
-        }
-        if (by >= 0) { rect(cx - 20, cy - 21, 40, 42, seat_color[by]); shade(cx - 20, cy - 21, 40, 42, 0xFFFF, 10); frame(cx - 21, cy - 22, 42, 44, seat_shade[by]); frame(cx - 20, cy - 21, 40, 42, seat_color[by]); }
-        for (int p = 0; p < MAXP; p++) if (r->seat[p].on && !r->seat[p].locked && r->seat[p].cursor == i) {
-            for (int k = 0; k < (p == me ? 2 : 1); k++) frame(cx - 21 + n + k, cy - 22 + n + k, 42 - 2 * (n + k), 44 - 2 * (n + k), seat_color[p]);
-            n += 2;
-            if (by < 0) f = walk_frame(r->frame);
-        }
-        sprite(&art_people[pick_order[i]], f, cx, cy, 0);
-        if (by >= 0 && by == me) sprite(&art_arrow, r->frame / 16 & 1, cx, cy - 20, 0);
-    }
-    if (my) snprintf(t, sizeof t, "You: %s    %d of %d here", names[pick_order[my->cursor]], people(r), lobby_size(r->game));
-    else snprintf(t, sizeof t, "%d of %d here", people(r), lobby_size(r->game));
-    text(120, 147, t, WHITE);
-    const char *hint = !my ? "Watching" : !my->locked ? taken(r, my->cursor, me) ? "Taken! Choose someone else" : "Who are you?  A: Choose" :
-        me ? "Waiting for the host...  B: Change" : people(r) < 2 ? "Waiting for someone to join..." : "A: Start   < > Game   B: Change";
-    int can = r->game == PARTY ? TEAMS_NO : games[r->game]->teams;
-    if (can && people(r) > (can == TEAMS_CAN ? 2 : 1)) {
-        if (me == 0 && my->locked) hint = "A: Start   < > Game   Up/Down: Teams";
-    }
-    if (me == 0 && my->locked && r->game == PARTY && people(r) > 1) hint = "A: Start   < > Game   Up/Down: Length";
-    text(120, 166, hint, my && !my->locked ? YELLOW : WHITE);
-}
 static const uint16_t team_colors[2] = { RGB(224, 56, 56), RGB(56, 112, 232) };
+#define GREEN_TAG RGB(24, 144, 64)
+#define GREY_TAG RGB(112, 120, 136)
+
+static void party_icon(int x, int y, int tick) { // a podium, a star and confetti
+    static const uint16_t c[4] = { RGB(248, 96, 96), RGB(96, 224, 128), RGB(104, 184, 248), RGB(248, 160, 216) };
+    rect(x, y, 48, 32, RGB(72, 40, 128));
+    for (int i = 0; i < 12; i++) rect(x + (i * 17 + 5) % 46, y + (i * 11 + tick / 4) % 30, 2, 2, c[i & 3]);
+    rect(x + 3, y + 23, 14, 9, RGB(192, 200, 216)); rect(x + 31, y + 26, 14, 6, RGB(208, 136, 72)); rect(x + 17, y + 18, 14, 14, RGB(248, 200, 48));
+    sprite(&art_ornaments, tick / 24 % 2 ? 22 : 21, x + 24, y + 10, 0);
+}
+static void letter_icon(const GameDef *d, int g, int x, int y) { // a present with the game's first letters
+    static const uint16_t c[8] = { RGB(200, 40, 56), RGB(32, 128, 64), RGB(48, 88, 200), RGB(136, 56, 168), RGB(208, 104, 24), RGB(16, 128, 144), RGB(200, 64, 136), RGB(104, 72, 48) };
+    char t[8] = "";
+    int n = 0;
+    for (const char *s = d->name; *s && n < 3; s++) if (s == d->name || s[-1] == ' ') t[n++] = *s & ~32;
+    rect(x, y, 48, 32, c[g & 7]);
+    rect(x + 6, y, 5, 32, RGB(248, 216, 88)); rect(x, y + 23, 48, 5, RGB(248, 216, 88));
+    disc(x + 4, y + 23, 4, 3, RGB(248, 240, 160)); disc(x + 13, y + 23, 4, 3, RGB(248, 240, 160)); disc(x + 8, y + 25, 2, 2, RGB(216, 160, 32));
+    text(x + 30, y + 12, t, WHITE);
+}
+void ui_picture(int g, int x, int y, int zoom, int tick) {
+    uint16_t px[32][48];
+    if (g == PARTY) party_icon(x, y, tick); else if (games[g]->icon) games[g]->icon(x, y, tick); else letter_icon(games[g], g, x, y);
+    if (zoom > 1) {
+        for (int i = 0; i < 32; i++) memcpy(px[i], small + (y + i) * GW + x, sizeof px[i]);
+        for (int i = 0; i < 32 * 48; i++) rect(x + i % 48 * zoom, y + i / 48 * zoom, zoom, zoom, px[i / 48][i % 48]);
+    }
+    frame(x - 1, y - 1, 48 * zoom + 2, 32 * zoom + 2, RGB(40, 48, 88));
+}
+static int kind(int g) { return g == PARTY ? 0 : games[g]->together ? 2 : games[g]->teams == TEAMS_ALWAYS; }
+static const char *const kinds[3] = { "Versus", "Teams", "Together" };
+static int kind_tag(int g, int left, int cy) { // returns its width
+    static const uint16_t c[3] = { RGB(208, 48, 56), RGB(48, 88, 200), GREEN_TAG };
+    return ui_tag(left, cy, kinds[kind(g)], c[kind(g)]);
+}
+void ui_pick(int at, int here, int tick) {
+    char t[48];
+    int rows = game_count / 4 + 1, top = clampi(at / 4 - 1, 0, rows > 3 ? rows - 3 : 0), g = grid_game(at), max = lobby_size(g);
+    ui_page("Pick a game", tick);
+    for (int i = top * 4; i <= game_count && i < top * 4 + 12; i++) {
+        int x = 13 + i % 4 * 55, y = 20 + (i / 4 - top) * 36;
+        ui_picture(grid_game(i), x, y, 1, i == at ? tick : 0);
+        if (lobby_size(grid_game(i)) < here) { for (int k = 0; k < 32; k++) for (int u = 0; u < 48; u++) { uint16_t *d = &small[(y + k) * GW + x + u]; int v = ((*d >> 11) + (*d >> 6 & 31) + (*d & 31)) / 5 + 4; *d = v << 11 | v << 6 | v; } } // no color
+        if (i == at) for (int k = 1; k < 4; k++) frame(x - k, y - k, 46 + 2 * k + 2, 30 + 2 * k + 2, tick / 16 & 1 ? RGB(248, 200, 32) : RGB(255, 240, 160));
+    }
+    if (top) ui_arrow(231, 20, 1, 0xFFFF);
+    if (top + 3 < rows) ui_arrow(231, 122, 0, 0xFFFF);
+    box(4, 126, 232, 40);
+    text_at(12, 137, game_name(g), RED);
+    int end = 24 + text_width(game_name(g)); end += kind_tag(g, end - 6, 137);
+    snprintf(t, sizeof t, max > 2 ? "2-%d people" : "2 people", max);
+    if (end + text_width(t) > 228) snprintf(t, sizeof t, "2-%d", max); // a long name
+    text_at(228 - text_width(t), 137, t, DARK);
+    snprintf(t, sizeof t, "Too many people here: %d at most", max);
+    text(120, 153, max < here ? t : game_goal(g), max < here ? RED : DARK);
+    ui_hint("A: Pick  B: Back");
+}
+void ui_who(int at, int taken, int tick) {
+    ui_page("Who are you?", tick);
+    for (int i = 0; i < 10; i++) {
+        int x = 4 + i % 5 * 47, y = 22 + i / 5 * 71, chr = pick_order[i], gone = taken >> i & 1;
+        rect(x, y, 44, 64, i == at ? RGB(255, 236, 168) : RGB(224, 232, 248));
+        ui_face(chr, x + 6, y + 5 - (i == at && !gone && tick / 16 & 1));
+        text(x + 22, y + 55, names[chr], i == at ? RED : DARK);
+        if (gone) { shade(x, y, 44, 64, RGB(16, 24, 72), 20); text(x + 22, y + 30, "Taken", WHITE); }
+        if (i == at) for (int k = 0; k < 3; k++) frame(x - k, y - k, 44 + 2 * k, 64 + 2 * k, RGB(248, 200, 32));
+    }
+    ui_hint(taken >> at & 1 ? "Taken! Choose someone else" : "A: That's me!");
+}
+
+static void draw_lobby(const Room *r, int me) {
+    static const char *const how[3] = { "No teams", "Random teams", "Choose teams" };
+    char t[64];
+    const char *boss = names[pick_order[r->seat[0].cursor]];
+    int n = people(r), max = lobby_size(r->game), k = 0, late = choosing(r);
+    if (me >= 0 && !r->seat[me].locked) {
+        int gone = 0;
+        for (int c = 0; c < 10; c++) gone |= taken(r, c, me) << c;
+        ui_who(r->seat[me].cursor, gone, r->frame);
+        return;
+    }
+    if (me == 0 && r->picking) { ui_pick(r->pick, n, r->frame); return; }
+    snprintf(t, sizeof t, "%s's room", boss);
+    ui_page(t, r->frame);
+    box(4, 18, 232, 72); // the game
+    ui_picture(r->game, 11, 22, 2, r->frame);
+    text_at(113, 29, game_name(r->game), RED);
+    int w = kind_tag(r->game, 114, 44);
+    snprintf(t, sizeof t, "%d of %d", n, max); text_at(114 + w + 6, 44, t, n > max ? RED : DARK);
+    if (r->game == PARTY) { snprintf(t, sizeof t, "%d random games, one winner", lengths[r->party]); ui_wrap(113, 60, 118, t, DARK); } else ui_wrap(113, 60, 118, game_goal(r->game), DARK);
+    for (int p = 0; p < MAXP; p++) if (r->seat[p].on) { // everyone
+        int big = n < 6, in_row = big ? n : k < 5 ? 5 : n - 5, chr = pick_order[r->seat[p].cursor], wait = !r->seat[p].locked;
+        int cx = n == 1 ? 32 : 120 + (k % 5 * 2 - in_row + 1) * 47 / 2, y = big ? 93 : 92 + k / 5 * 27;
+        rect(cx - 22, y, 44, big ? 52 : 26, seat_shade[p]); rect(cx - 21, y + 1, 42, big ? 50 : 24, seat_color[p]);
+        shade(cx - 21, y + 1, 42, big ? 50 : 24, RGB(16, 24, 72), 10);
+        if (wait) text(cx, y + (big ? 22 : 9), "...", WHITE);
+        else if (big) ui_face(chr, cx - 16, y + 1); else sprite(&art_mini[chr], MINI_DOWN, cx, y + 8, 0);
+        rect(cx - 21, y + (big ? 39 : 14), 42, big ? 12 : 11, seat_shade[p]);
+        text(cx, y + (big ? 46 : 19), wait ? "?" : names[chr], p == me ? YELLOW : WHITE);
+        if (p == me) frame(cx - 22, y, 44, big ? 52 : 26, 0xFFFF);
+        k++;
+    }
+    if (n == 1) { text(146, 106, "Waiting for the others.", WHITE); text(146, 120, "On their Miyoos they press", WHITE); text(146, 134, "\"Join a game\"", YELLOW); }
+    if (late >= 0) snprintf(t, sizeof t, "Someone is still choosing...");
+    else if (n > max) snprintf(t, sizeof t, "Too many people. Pick another game");
+    else if (me) snprintf(t, sizeof t, r->picking ? "%s is picking a game..." : "%s starts the game", boss);
+    else t[0] = 0;
+    if (me) { text(120, 156, t, YELLOW); ui_hint(me < 0 ? "START: Leave" : "B: Change who you are  START: Leave"); return; }
+    const char *label[3] = { "Start!", "Pick a game", how[team_mode(r)] };
+    char len[16];
+    if (r->game == PARTY) { snprintf(len, sizeof len, "%d games", lengths[r->party]); label[2] = len; }
+    int all = buttons(r), x = 126;
+    for (int i = 0; i < all; i++) x -= (text_width(label[i]) + 18) / 2;
+    for (int i = 0; i < all; i++) {
+        int wide = text_width(label[i]) + 12, on = i == r->focus, no = !i && (n < 2 || n > max || late >= 0);
+        rect(x, 148, wide, 15, on ? RGB(248, 200, 32) : RGB(24, 40, 88)); rect(x + 2, 150, wide - 4, 11, no ? GREY_TAG : i ? RGB(48, 88, 200) : GREEN_TAG);
+        text(x + wide / 2, 156, label[i], on ? YELLOW : WHITE);
+        x += wide + 6;
+    }
+    ui_hint(r->focus == 1 ? "A: See all games  B: Change who you are" : r->focus == 2 && all > 2 ? r->game == PARTY ? "A: 3, 5 or 10 games" : "A: Change the teams" :
+            t[0] ? t : n < 2 ? "You need 2 people to start" : "A: Start  B: Character  START: Leave");
+}
 static void draw_teams(const Room *r, int me) {
-    int row[2] = { 0, 0 };
-    fill(RGB(112, 160, 232));
-    snow(r->frame);
-    text(120, 12, "Choose your team", YELLOW);
+    int row[2] = { 0, 0 }, ready = 0;
+    char t[48];
+    ui_page("Choose your team", r->frame);
     for (int b = 0; b < 2; b++) {
-        rect(8 + b * 116, 24, 108, 122, team_colors[b]); shade(10 + b * 116, 40, 104, 104, 0xFFFF, 20);
-        text(62 + b * 116, 32, b ? "Blue" : "Red", WHITE);
+        rect(4 + b * 118, 20, 114, 126, team_colors[b]); rect(6 + b * 118, 36, 110, 108, b ? RGB(208, 224, 255) : RGB(255, 216, 216));
+        snprintf(t, sizeof t, b ? "Blue: %d" : "Red: %d", sides(r, b)); text(61 + b * 118, 28, t, WHITE);
     }
     for (int p = 0; p < MAXP; p++) if (r->seat[p].on) {
-        int b = r->seat[p].side, k = row[b]++, tight = sides(r, b) > 6, chr = pick_order[r->seat[p].cursor], x = 24 + b * 116, y = 50 + k * (tight ? 10 : 16);
-        sprite(&art_mini[chr], r->seat[p].ready ? MINI_CHEER : MINI_DOWN, x, y, 0);
-        text_at(x + 12, y + 1, names[chr], p == me ? RED : DARK);
-        if (r->seat[p].ready) text_at(x + 72, y + 1, "OK", GREEN);
+        int b = r->seat[p].side, k = row[b]++, two = sides(r, b) > 5, chr = pick_order[r->seat[p].cursor], x = (two ? 6 : 8) + b * 118 + k / 5 * 55, y = 47 + k % 5 * 21, ok = r->seat[p].ready;
+        if (p == me) { rect(x - 1, y - 10, two ? 54 : 107, 20, RGB(255, 236, 128)); }
+        sprite(&art_mini[chr], ok ? MINI_CHEER : MINI_DOWN, x + (two ? 6 : 8), y, 0);
+        text_at(x + (two ? 14 : 20), y + 1, names[chr], p == me ? RED : DARK);
+        if (ok && !two) ui_tag(x + 74, y, "OK", GREEN_TAG);
+        ready += ok;
     }
-    int odd = abs(sides(r, 0) - sides(r, 1)) > 1;
-    text(120, 156, odd ? "Make the teams even" : me >= 0 && r->seat[me].ready ? "Waiting for the others..." : "", YELLOW);
-    text(120, 170, "< > Team   A: Ready", WHITE);
+    snprintf(t, sizeof t, r->timer > 60 * 30 ? "Ready: %d of %d     Starts in %d" : "Ready: %d of %d", ready, people(r), (60 * 40 - r->timer) / 60 + 1);
+    text(120, 156, abs(sides(r, 0) - sides(r, 1)) > 1 ? "Make the teams even!" : t, YELLOW);
+    ui_hint(me >= 0 && r->seat[me].ready ? "B: Not ready" : "Left/Right: Change team  A: Ready");
+}
+
+// ---- the how-to: the game plays itself on a little Miyoo. Only for drawing, so this isn't part of the room.
+static struct { int game, page, chr, teams, frame, t, line; Match m; _Alignas(8) uint8_t state[GAME_BYTES]; } demo;
+static uint16_t demo_px[90][120];
+static int demo_buttons(const GameDef *d, int p) {
+    static const uint8_t dirs[8] = { BTN_RIGHT, BTN_DOWN, BTN_LEFT, BTN_UP | BTN_RIGHT, BTN_LEFT, BTN_UP, BTN_RIGHT | BTN_DOWN, BTN_LEFT | BTN_DOWN };
+    const Match *m = &demo.m;
+    if (d->demo) return d->demo(demo.state, m, p, demo.line) & 63;
+    char key = demo.line < 0 ? '+' : *d->how[demo.line];
+    return dirs[(m->tick / 40 * 3 + p * 5) & 7] | (key != 'B' && (m->tick + p * 23) % 60 < 14 ? BTN_A : 0) | (key != 'A' && (m->tick + p * 31) % 90 > 80 ? BTN_B : 0);
+}
+static void run_demo(const Room *r, int me) { // one step for every frame of the room
+    const GameDef *d = games[r->game];
+    Match *m = &demo.m;
+    int page = me >= 0 && r->seat[me].page, chr = me >= 0 ? pick_order[r->seat[me].cursor] : 0, lines = 0, gap = r->frame - demo.frame;
+    while (lines < 3 && d->how[lines]) lines++;
+    if (demo.game != r->game || demo.page != page || demo.chr != chr || demo.teams != r->m.teams || gap > 30 || gap < -30 || !m->players) { demo.t = 0; m->over = 1; }
+    else if (gap) demo.t++;
+    int line = page && lines ? demo.t / 180 % lines : -1;
+    demo.game = r->game; demo.page = page; demo.chr = chr; demo.teams = r->m.teams; demo.frame = r->frame;
+    if (!m->over) demo.line = line; // the game just goes on
+    else {
+        memset(m, 0, sizeof *m); memset(demo.state, 0, sizeof demo.state);
+        demo.line = line;
+        m->seed = 5; m->teams = r->m.teams; m->players = d->max < 4 ? d->max : 4;
+        for (int p = 0; p < m->players; p++) { m->here[p] = 1; m->who[p] = (chr + p * 3) % 10; m->team[p] = m->teams ? p & 1 : 0; }
+        d->start(demo.state, m);
+    } else if (gap) {
+        for (int p = 0; p < m->players; p++) { int b = demo_buttons(d, p); m->pressed[p] = b & ~m->held[p]; m->held[p] = b; }
+        d->step(demo.state, m);
+        m->tick++;
+    }
+    d->draw(demo.state, m, 0);
+    for (int y = 0; y < 90; y++) for (int x = 0; x < 120; x++) { // half the size
+        const uint16_t *s = small + y * 2 * GW + x * 2;
+#define HALF(a, b) ((((a) & 0xF7DE) >> 1) + (((b) & 0xF7DE) >> 1))
+        demo_px[y][x] = HALF(HALF(s[0], s[1]), HALF(s[GW], s[GW + 1]));
+    }
+}
+static void draw_miyoo(int x, int y) { // 130x128
+    int b = demo.m.held[0], cx = x + 25, cy = y + 112;
+    rect(x + 2, y, 126, 128, RGB(120, 128, 152)); rect(x, y + 2, 130, 124, RGB(120, 128, 152));
+    rect(x + 2, y + 1, 126, 125, RGB(232, 236, 244)); rect(x + 1, y + 2, 128, 122, RGB(232, 236, 244));
+    rect(x + 3, y + 3, 124, 94, RGB(24, 24, 40));
+    for (int i = 0; i < 90; i++) memcpy(small + (y + 5 + i) * GW + x + 5, demo_px[i], sizeof demo_px[i]);
+    rect(cx - 12, cy - 4, 25, 9, RGB(48, 48, 64)); rect(cx - 4, cy - 12, 9, 25, RGB(48, 48, 64));
+    if (b & BTN_LEFT) rect(cx - 11, cy - 3, 7, 7, RGB(248, 200, 32));
+    if (b & BTN_RIGHT) rect(cx + 5, cy - 3, 7, 7, RGB(248, 200, 32));
+    if (b & BTN_UP) rect(cx - 3, cy - 11, 7, 7, RGB(248, 200, 32));
+    if (b & BTN_DOWN) rect(cx - 3, cy + 5, 7, 7, RGB(248, 200, 32));
+    for (int i = 0; i < 2; i++) { // B, A
+        int down = b & (i ? BTN_A : BTN_B) ? 1 : 0, bx = x + 84 + i * 25, by = y + 115 - i * 6;
+        if (down) disc(bx, by, 11, 11, RGB(248, 200, 32));
+        sprite(&art_buttons, (i ? 0 : 2) + down, bx, by + down, 0);
+        text(bx + 1, by + 1 + down, i ? "A" : "B", WHITE);
+    }
 }
 static void draw_howto(const Room *r, int me) {
     const GameDef *d = games[r->game];
-    char t[40];
-    d->draw(r->state, &r->m, me);
-    shade(0, 0, GW, GH, RGB(16, 24, 56), 18);
-    if (r->party_at >= 0 && (!r->m.teams || me < 0)) { snprintf(t, sizeof t, "Game %d of %d", r->party_at + 1, lengths[r->party]); text(120, 10, t, WHITE); }
-    box(8, 20, 224, 120);
-    text(120, 35, d->name, RED);
-    text(120, 52, d->goal, DARK);
-    for (int i = 0; i < 3; i++) if (d->how[i]) {
-        const char *c = strchr(d->how[i], ':');
-        int y = 74 + i * 20, n = c ? c - d->how[i] : 0, f = n == 1 && *d->how[i] == 'A' ? 0 : n == 1 && *d->how[i] == 'B' ? 2 : n == 1 && *d->how[i] == '+' ? 13 : -1;
-        if (f >= 0) { sprite(&art_buttons, f, 30, y, 0); text_at(46, y, c + 2, DARK); if (f < 13) text(30, y + 1, f ? "B" : "A", WHITE); }
-        else text_at(24, y, d->how[i], DARK);
+    const Match *m = &r->m;
+    char t[48];
+    int in = me >= 0 && m->here[me], at = me >= 0 && r->seat[me].page, ready = 0, n = count_here(m), x = 4, left = (r->until - r->timer) / 60 + 1;
+    run_demo(r, me);
+    ui_page(d->name, r->frame);
+    if (r->party_at >= 0) { snprintf(t, sizeof t, "%d of %d", r->party_at + 1, lengths[r->party]); text_at(4, 9, t, YELLOW); }
+    snprintf(t, sizeof t, "< %d/2 >", at + 1); text_at(236 - text_width(t), 9, t, WHITE);
+    draw_miyoo(1, 18);
+    box(133, 18, 104, 128);
+    if (!at) {
+        ui_picture(r->game, 161, 25, 1, r->frame);
+        kind_tag(r->game, 180 - text_width(kinds[kind(r->game)]) / 2, 69);
+        ui_wrap(141, 85, 92, d->goal, DARK);
+        if (m->teams && in) ui_tag(141, 133, m->team[me] ? "You are BLUE" : "You are RED", team_colors[m->team[me]]);
+    } else for (int i = 0; i < 3; i++) if (d->how[i]) {
+        if (i == demo.line) rect(137, 22 + i * 40, 96, 40, RGB(255, 228, 136));
+        ui_wrap(140, 30 + i * 40, 92, d->how[i], i == demo.line ? RED : DARK);
     }
-
-    int x = 120 - r->m.players * 9 + (r->m.teams ? 0 : 9);
-    for (int b = 0; b < (r->m.teams ? 2 : 1); b++, x += 18) // red on the left, blue on the right
-        for (int p = 0; p < MAXP; p++) if (r->m.here[p] && r->m.team[p] == b) { mini(&r->m, p, r->seat[p].ready ? MINI_CHEER : MINI_DOWN, x, 152, 0, -1); x += 18; }
-    if (r->m.teams && me >= 0) text(120, 12, r->m.team[me] ? "You're in the BLUE team" : "You're in the RED team", YELLOW);
-    text(120, 170, me < 0 || !r->m.here[me] ? "You play in the next game" : r->seat[me].ready ? "Waiting for the others..." : "A: Ready!", me >= 0 && !r->seat[me].ready ? YELLOW : WHITE);
+    for (int b = 0; b < 2; b++, x += m->teams ? 4 : 0) // everyone: green is ready. Red team left, blue team right
+        for (int p = 0; p < MAXP; p++) if (m->here[p] && m->team[p] == b) {
+            int ok = r->seat[p].ready;
+            rect(x, 147, 16, 18, color_of(m, p)); rect(x + 1, 148, 14, 16, ok ? RGB(88, 208, 96) : RGB(56, 64, 104));
+            sprite(&art_mini[m->who[p]], ok ? MINI_CHEER : MINI_DOWN, x + 8, 156, 0);
+            ready += ok; x += 16;
+        }
+    snprintf(t, sizeof t, "Ready %d/%d", ready, n); text_at(236 - text_width(t), 156, t, ready * 2 >= n ? GREEN : WHITE);
+    if (in && r->seat[me].ready) snprintf(t, sizeof t, left <= 15 ? "Waiting for the others... %d" : "Waiting for the others...", left);
+    else snprintf(t, sizeof t, !in ? "You play in the next game" : left <= 15 ? "%s  START: Skip  Starts in %d" : "%s  START: Skip", at ? "A: Ready!" : "A: Next", left);
+    ui_hint(t);
 }
 static void draw_result(const Room *r, int me) {
     const GameDef *d = games[r->game];
     const Match *m = &r->m;
     char t[48];
-    int n = count_here(m), two = n > 5, row = 0;
-    fill(RGB(24, 40, 96));
-    snow(r->frame);
-    if (m->teams) {
+    int n = count_here(m), party = r->party_at >= 0, two = n > (d->together ? 4 : 5), rows = two ? (n + 1) / 2 : n, pitch = !d->together ? 26 : rows > 4 ? 16 : 19, row = 0;
+    const char *title = d->name;
+    if (m->teams && !d->together) {
         int won = -1, tie = 0;
         for (int p = 0; p < MAXP; p++) if (m->here[p] && !r->seat[p].place) { if (won >= 0 && won != m->team[p]) tie = 1; won = m->team[p]; }
-        text(120, 13, tie || won < 0 ? "It's a tie!" : won ? "The blue team wins!" : "The red team wins!", YELLOW);
-    } else text(120, 13, d->name, YELLOW);
+        title = tie || won < 0 ? "It's a tie!" : won ? "The blue team wins!" : "The red team wins!";
+    }
+    ui_page(title, r->frame);
     if (d->together) {
-        text(120, 32, m->stars >= 3 ? "Perfect teamwork!" : m->stars == 2 ? "Great teamwork!" : m->stars == 1 ? "You did it!" : "So close! Try again", WHITE);
-        for (int i = 0; i < 3; i++) { if (i < m->stars && r->timer > 15 + i * 15) sprite_big(&art_ornaments, 21, 76 + i * 44, 62, 0, 2); else disc(76 + i * 44, 62, 4, 4, RGB(64, 88, 152)); }
+        for (int i = 0; i < 3; i++) { if (i < m->stars && r->timer > 15 + i * 15) sprite_big(&art_ornaments, 21, 76 + i * 44, 36, 0, 2); else disc(76 + i * 44, 36, 5, 5, RGB(64, 88, 152)); }
+        text(120, 64, m->stars >= 3 ? "Perfect teamwork!" : m->stars == 2 ? "Great teamwork!" : m->stars == 1 ? "You did it!" : "So close! Try again", YELLOW);
     }
     for (int place = 0; place < MAXP; place++)
         for (int p = 0; p < MAXP; p++) {
             if (!m->here[p] || (d->together ? place != 0 : r->seat[p].place != place)) continue;
-            int w = two ? 108 : 160, x = two ? 8 + (row >= 5) * 116 : 40, y = (d->together ? 88 : 34) + (two ? row % 5 : row) * (d->together ? 15 : 24);
+            int w = two ? 108 : 168, x = two ? 8 + row / rows * 116 : 36, y = (d->together ? 78 : rows < 5 ? 34 : 26) + row % rows * pitch;
             row++;
             if (!d->together && r->timer < (n - row) * 8) continue;
             pill(m, p, me, x + 14, y, w - 14);
             if (!d->together) { if (place < 3 || m->teams) sprite(&art_medals, m->teams ? place > 0 : place, x + 4, y + 6, 0); else { snprintf(t, sizeof t, "%d", place + 1); text(x + 4, y + 7, t, WHITE); } }
             sprite(&art_mini[m->who[p]], place || d->together ? MINI_DOWN : MINI_CHEER, x + 26, y + 5, 0);
             text_at(x + 38, y + 7, names[m->who[p]], WHITE);
-            if (r->party_at >= 0) { snprintf(t, sizeof t, "+%d   %d", r->seat[p].gain, r->seat[p].points); text_at(x + w - 8 - text_width(t), y + 7, t, YELLOW); }
+            snprintf(t, sizeof t, two ? "+%d" : "+%d  =  %d", r->seat[p].gain, r->seat[p].points);
+            if (party) text_at(x + w - 8 - text_width(t), y + 7, t, YELLOW);
         }
-    text(120, 168, r->party_at >= 0 ? me >= 0 && r->seat[me].ready ? "Waiting for the others..." : "A: Next" : me == 0 ? "A: Back to the lobby" : "Waiting for the host...", WHITE);
+    int last = r->party_at + 1 >= lengths[r->party], ok = me >= 0 && r->seat[me].ready;
+    if (party && !last) { snprintf(t, sizeof t, "%d of %d", r->party_at + 1, lengths[r->party]); text_at(4, 9, t, YELLOW); }
+    ui_hint(party ? ok || me < 0 ? "Waiting for the others..." : last ? "A: Who won?" : "A: Next game" : me ? "Waiting for the host..." : "A: Back to the lobby");
 }
 static void draw_podium(const Room *r, int me) {
-    static const int16_t x[4] = { 120, 72, 168, 212 }, h[4] = { 56, 40, 28, 12 };
+    static const int16_t x[4] = { 120, 72, 168, 216 }, h[4] = { 52, 38, 26, 14 };
     static const uint16_t c[4] = { RGB(248, 200, 48), RGB(192, 200, 216), RGB(208, 136, 72), RGB(120, 128, 160) };
     char t[40];
     backdrop(&art_title, 0, 0);
-    shade(0, 0, GW, GH, RGB(16, 24, 64), 12);
+    shade(0, 0, GW, GH, RGB(16, 24, 72), 14);
     snow(r->frame);
-    int slot = 0, best = -1, tied = 0;
+    int slot = 0, best = -1, tied = 0, mine = -1;
     for (int pts = 10 * 5; pts >= 0; pts--)
         for (int p = 0; p < MAXP; p++) {
-            if (!r->seat[p].on || r->seat[p].points != pts || slot > 3) continue;
+            if (!r->seat[p].on || r->seat[p].points != pts) continue;
+            if (slot > 3) { if (p == me) { mine = 0; for (int q = 0; q < MAXP; q++) mine += r->seat[q].on && r->seat[q].points > pts; } continue; } // not on the podium
             if (best < 0) best = p; else if (r->seat[best].points == pts) tied = 1;
             int rank = 0, s = slot++;
             for (int q = 0; q < MAXP; q++) rank += r->seat[q].on && r->seat[q].points > pts;
             if (r->timer < (3 - s) * 35) continue;
-            int top = 160 - h[rank], chr = pick_order[r->seat[p].cursor];
-            rect(x[s] - 20, top, 40, GH - top, c[rank]); rect(x[s] - 20, top, 40, 2, 0xFFFF);
+            int top = 152 - h[rank], chr = pick_order[r->seat[p].cursor];
+            rect(x[s] - 21, top, 43, GH - top, c[rank]); rect(x[s] - 21, top, 43, 2, 0xFFFF);
             sprite(&art_people[chr], rank ? MAN_DOWN : MAN_CHEER, x[s], top - 15 - (rank ? 0 : r->timer / 8 % 2 * 2), 0);
-            snprintf(t, sizeof t, "%d", rank + 1); text(x[s], top + 9, t, WHITE);
-            text(x[s], top - 38, names[chr], p == me ? YELLOW : WHITE);
-            snprintf(t, sizeof t, "%d", pts); text(x[s], 171, t, WHITE);
+            snprintf(t, sizeof t, "%d", rank + 1); if (rank < 3) sprite(&art_medals, rank, x[s], top + 11, 0); else text(x[s], top + 7, t, WHITE);
+            rect(x[s] - 22, top - 46, 45, 13, p == me ? seat_color[p] : RGB(16, 24, 72)); text(x[s], top - 39, names[chr], WHITE);
+            snprintf(t, sizeof t, "%d", pts); text(x[s], 157, t, WHITE);
         }
     if (best >= 0 && r->timer > 110) {
         if (tied) snprintf(t, sizeof t, "It's a tie!"); else snprintf(t, sizeof t, "%s wins!", names[pick_order[r->seat[best].cursor]]);
-        text_big(120, 20, t, YELLOW, 2);
-        if (me == 0 && r->timer > 180) text(30, 100, "A: Lobby", WHITE);
+        text_big(120, 22, t, YELLOW, 2);
     }
+    if (r->timer > 110 && (mine >= 0 || people(r) > 4)) { // the others are not on the podium
+        int n = mine + 1, e = n % 100 / 10 == 1 ? 0 : n % 10;
+        if (mine >= 0) snprintf(t, sizeof t, "You came %d%s with %d points", n, e == 1 ? "st" : e == 2 ? "nd" : e == 3 ? "rd" : "th", r->seat[me].points);
+        else snprintf(t, sizeof t, "+%d more", people(r) - 4);
+        rect(120 - text_width(t) / 2 - 5, 38, text_width(t) + 10, 13, RGB(16, 24, 72)); text(120, 45, t, YELLOW);
+    }
+    ui_hint(r->timer < 180 ? "And the winner is..." : me ? "Waiting for the host..." : "A: Back to the lobby");
 }
 void room_draw(const Room *r, int me) {
     const Match *m = &r->m;
@@ -381,7 +596,7 @@ void room_draw(const Room *r, int me) {
     int in = me >= 0 && m->here[me] ? me : -1;
     switch (r->phase) {
     case LOBBY: draw_lobby(r, me); return;
-    case HOWTO: draw_howto(r, in); return;
+    case HOWTO: draw_howto(r, me); return;
     case TEAMS: draw_teams(r, me); return;
     case RESULT: draw_result(r, me); return;
     case PODIUM: draw_podium(r, me); return;
@@ -393,5 +608,5 @@ void room_draw(const Room *r, int me) {
     }
     if (r->phase == PLAY && m->tick < 40) text_big(120, 70, "GO!", YELLOW, 3);
     if (r->phase == FINISH) { shade(0, 44, GW, 52, RGB(16, 16, 40), 24); text_big(120, 70, "Finish!", YELLOW, 3); }
-    if (in < 0) text(120, 172, "You play in the next game", YELLOW);
+    if (in < 0) ui_hint("You play in the next game");
 }

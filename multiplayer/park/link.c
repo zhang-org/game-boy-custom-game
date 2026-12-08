@@ -18,7 +18,7 @@
 #define ROOM_MAGIC 0x52504358u
 typedef struct sockaddr_in Addr;
 typedef struct { uint32_t magic; uint16_t id; uint8_t at, count; uint16_t size, pad; } Piece;
-typedef struct { uint32_t magic; int8_t chr, game, people, max; } RoomInfo;
+typedef struct { uint32_t magic; int8_t chr, game, people, max, playing, pad[3]; } RoomInfo;
 
 static int sock = -1, peer_count;
 static Addr peers[PEERS];
@@ -251,7 +251,7 @@ static void room_found(const Addr *from, const RoomInfo *r) {
     while (k < found_count && found[k].ip != from->sin_addr.s_addr) k++;
     if (k == 12) return;
     if (k == found_count) found_count++;
-    found[k] = (FoundRoom){ from->sin_addr.s_addr, r->chr, r->game, r->people, r->max, 0 };
+    found[k] = (FoundRoom){ from->sin_addr.s_addr, r->chr, r->game, r->people, r->max, r->playing, 0 };
 }
 void link_receive(void (*got)(int, const void *, int), bool hosting, bool (*busy)(int)) {
     static _Alignas(8) uint8_t raw[4096], whole[16 * PIECE];
@@ -296,7 +296,7 @@ void link_receive(void (*got)(int, const void *, int), bool hosting, bool (*busy
 }
 
 // ---- rooms on the same Wi-Fi
-void link_answer(int chr, int game, int people, int max) { info = (RoomInfo){ ROOM_MAGIC, chr, game, people, max }; }
+void link_answer(int chr, int game, int people, int max, int playing) { info = (RoomInfo){ ROOM_MAGIC, chr, game, people, max, playing, { 0 } }; }
 void link_search(int tick) {
     static struct { uint32_t ip, mask; } nets[4];
     static int count;
