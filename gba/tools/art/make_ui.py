@@ -198,9 +198,10 @@ BOX_PAL = [rgb("#f8f8f8"), rgb("#384878"), rgb("#88b0e8"), rgb("#e05050"), rgb("
 def box_tiles():
     """Tiles (8x8 each, stacked vertically):
     0 empty, 1 top-left, 2 top, 3 top-right, 4 left, 5 fill, 6 right, 7 bottom-left, 8 bottom, 9 bottom-right,
-    10 cream fill, 11 red holly-berry corner decoration."""
+    10 cream fill, 11 red holly-berry corner decoration, 12-15 the save icon (a 14x14 floppy disk: top-left,
+    top-right, bottom-left, bottom-right), 16-19 the same on a box's fill."""
     W, D, L = BOX_PAL[0], BOX_PAL[1], BOX_PAL[2]
-    t = Canvas(8, 8 * 12)
+    t = Canvas(8, 8 * 20)
 
     def tile(i, rows, legend):
         t.ascii(0, i * 8, rows, legend)
@@ -228,6 +229,27 @@ def box_tiles():
     tile(10, ["cccccccc"] * 8, {"c": BOX_PAL[4]})
     tile(11, ["..dddddd", ".dllllll", "dlwrrwww", "dlrrrrgw", "dlwrrggw", "dlwwgggw", "dlwwwwww", "dlwwwwww"],
          {"w": W, "d": D, "l": L, "r": BOX_PAL[3], "g": rgb("#30a050")})
+    disk = ["................",
+            ".ddddddddddddd..",
+            ".dlldwwwwwdlldd.",
+            ".dlldwwdwwdllld.",
+            ".dlldwwdwwdllld.",
+            ".dlldwwwwwdllld.",
+            ".dllldddddlllld.",
+            ".dlllllllllllld.",
+            ".dlldddddddddld.",
+            ".dldwwwwwwwwdld.",
+            ".dldwrrrrrrwdld.",
+            ".dldwwwwwwwwdld.",
+            ".dldwrrrrrrwdld.",
+            ".dldwwwwwwwwdld.",
+            ".dddddddddddddd.",
+            "................"]
+    for first, bg in ((12, "."), (16, "w")):
+        for i in range(4):
+            x, y = i % 2 * 8, i // 2 * 8
+            tile(first + i, [row[x:x + 8].replace(".", bg) for row in disk[y:y + 8]],
+                 {"w": W, "d": D, "l": L, "r": BOX_PAL[3]})
     return t
 
 

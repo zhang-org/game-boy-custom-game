@@ -459,7 +459,7 @@ namespace sb::horse
         _scene->riding().howto_track((_d * SCALE).integer(), 0, TRACK_HOOF_Y - ground_ly.round_integer());
 
         bn::fixed horse_ly = ground_ly - (15 + _h) * SCALE;
-        _horse->set_tiles(bn::sprite_items::horse_horse.tiles_item(), _frame);
+        _horse->set_tiles(bn::sprite_items::horse_horse.tiles_item(), dressed_frame(_frame));
         _horse->set_position(bx(HORSE_LX), by(horse_ly));
         _rider->place(bx(HORSE_LX + RIDER_DX * SCALE), by(horse_ly + (RIDER_DY + FRAME_BOB[_frame]) * SCALE), _duck);
 

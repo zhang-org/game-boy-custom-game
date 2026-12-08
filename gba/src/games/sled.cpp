@@ -2397,7 +2397,8 @@ namespace
                 {
                     t.active = true;
                     t.y = SLED_Y + 10;
-                    bn::fixed slope = _speed > 0 ? _vx / _speed : bn::fixed(0);
+                    // (bn::fixed cuts a divisor below 1/64 to 0: never divide by a speed that small)
+                    bn::fixed slope = _speed > bn::fixed(0.1) ? _vx / _speed : bn::fixed(0);
                     int frame = slope < bn::fixed(-3) / 10 ? 1 : slope > bn::fixed(3) / 10 ? 2 : 0;
                     t.sprite.set_tiles(bn::sprite_items::sled_track.tiles_item(), frame);
                     t.sprite.set_position(draw_x(_x), draw_y(t.y));
@@ -7310,12 +7311,19 @@ void sb::sled_run()
                 game.wait_aside();      // (where it waited during the menu: the countdown slides it back)
 
                 bool quit = false;
+                bool banked = false;
 
                 while(true)
                 {
                     if(game.step())
                     {
                         break;
+                    }
+
+                    if(! endless && game.cleared() && ! banked)
+                    {
+                        bank_ornament(GAME_SLED, g_level_choice, 1);    // saved now; its banner comes after the cheering
+                        banked = true;
                     }
 
                     update();

@@ -27,6 +27,10 @@
 //   SBT_CORE_ENDING_SEEN          mark the ending as seen at boot (saved; a new save undoes it) (any)
 //   SBT_CORE_ORNAMENT_SCREEN      open the ornament screen at boot, again each time it closes (leak check) (any)
 //   SBT_CORE_MODE_MENU            show the mode picker at boot, again after each choice, and log it (any)
+//   SBT_CORE_CRASH=1|<frame>      the crash restart (decision 0113; gift ROM settings, so without dev): L+R+A an error,
+//                                 L+R+B stuck in a loop, L+R+Up the stack runs out. A number from 10 up: an error that
+//                                 many frames after every start (any)
+//   SBT_CORE_SAVE_ICON            the save icon is always on (decision 0113): does it keep off every HUD and text? (any)
 //   SBT_CORE_RESOURCE_LOG         log peak sprites / palettes / tiles / CPU, one SCENE line per scene (any)
 // MAP
 //   SBT_MAP_PRESENTS=<0-10>       that many hidden presents found at boot (any)
@@ -99,12 +103,15 @@
 //   SBT_HORSE_BOT_HOLD=<frames>   ... holds A this long at every fence
 //   SBT_HORSE_BOT_LOOP            ... rides round after round with no menus
 //   SBT_HORSE_XC_ONLY=<kind>      every cross-country obstacle is this kind (horse_jumps.h obstacle_kind)
+//   SBT_HORSE_BELLS               the pony's jingle bells are always unlocked (decision 0113)
 //   SBT_HORSE_DUCK_SHEET          the duck audit before the game (SHOT horse_duck_*, decision 0060)
 //   SBT_HORSE_FENCE_SHEET         the draw order audit past every obstacle before the game
 // SNOW (Snowball Fight; with SBT_CORE_GAME=6)
 //   SBT_SNOW_BOT=1..3|4           a bot plays you at that level (4: all three), round after round, and logs
 //   SBT_SNOW_BOT_MODE=0|1         ... in Battle Royale / Endless
-//   SBT_SNOW_BOT_STYLE=0..3       ... as a decent player / camper / button masher / strong player
+//   SBT_SNOW_BOT_STYLE=0..6       ... as a decent player / camper / button masher / strong player / expert / walker that
+//                                 can't be hurt and never throws / the same, staying in one place
+//   SBT_SNOW_HITS=<n>             Endless starts as tough as after n hits (decision 0114)
 //   SBT_SNOW_HEART=<hits>         Endless: start with 2 hearts; the heart comes after that many hits, not 15 (0: at once; -1: 3 hearts, no heart)
 //   SBT_SNOW_HITLOG               log every hit on you
 //   SBT_SNOW_TRACK                log every CPU (TRK lines: jitter and overlaps) and you (YOU lines) every frame

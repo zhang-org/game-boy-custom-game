@@ -80,7 +80,17 @@ namespace sb
             break;
         }
 
-        generator.generate(x, y, text, _sprites);
+#ifdef SB_DEV
+        generator.generate(x, y, text, _sprites);       // (no room: the error screen says so)
+#else
+        // The gift ROM (decision 0113): with no sprite, palette or tiles left the text doesn't show, which is better
+        // than stopping the game.
+        if(! generator.generate_optional(x, y, text, _sprites))
+        {
+            _sprites.clear();
+        }
+#endif
+
         generator.set_left_alignment();
     }
 

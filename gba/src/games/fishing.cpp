@@ -4708,6 +4708,7 @@ void sb::fishing_run()
         // On the heap (EWRAM): the game object doesn't belong on the small stack.
         bn::unique_ptr<fishing_game> game_ptr = bn::make_unique<fishing_game>();
         fishing_game& game = *game_ptr;
+        save_icon_keep_low(true);       // (not over the cooler)
         fishing_controls controls(game);
         play_music(bn::music_items::fishing_song);
 
@@ -4763,11 +4764,13 @@ void sb::fishing_run()
 
                 if(quit)
                 {
-                    // Quit mid-run: the score so far still counts (decision 0090: it may have said "New high score!").
+                    // Quit mid-run: the score so far still counts (decision 0090: it may have said "New high score!"),
+                    // and so does an ornament it has reached (decision 0113).
                     if(game.score() > 0)
                     {
                         game.set_hud_visible(false);
                         submit_extra(record_slot::FISHING_BEST, game.score(), player_character());
+                        award_ornament(GAME_FISHING, 0, game.score());
                         show_top5_place();
                     }
 
@@ -4797,5 +4800,6 @@ void sb::fishing_run()
         fade_out();
     }
 
+    save_icon_keep_low(false);
     panel_clear();
 }

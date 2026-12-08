@@ -240,12 +240,13 @@ namespace sb::progress
 
     const char* gold_opens(int game)
     {
-        return game == GAME_HORSE ? "Cross-country" : game == GAME_SNOWBALL ? "Endless" : nullptr;
+        return game == GAME_SNOWBALL ? "Endless" : nullptr;
     }
 
     bool endless_unlocked(int game)
     {
-        return game == GAME_SLED ? skis_unlocked() : ! gold_opens(game) || earned_tier(game) >= TIER_GOLD;
+        return game == GAME_SLED ? skis_unlocked() : game == GAME_HORSE ? bells_unlocked() :
+               ! gold_opens(game) || earned_tier(game) >= TIER_GOLD;
     }
 
     const char* goal_text(int game, int tier)
@@ -725,6 +726,42 @@ namespace sb::progress
         }
     }
 
+    // ------------------------------------------------------------------------------- the jingle bells (decision 0113)
+    namespace
+    {
+        // Slot 46: bit 0 = unlocked (the pony wears them, Cross-country shows), bit 1 = Ella's walk-up on the map done.
+        constexpr int BELLS_SLOT = record_slot::JINGLE_BELLS;
+        constexpr int BELLS_UNLOCKED_BIT = 0;
+        constexpr int BELLS_VISIT_BIT = 1;
+    }
+
+    bool bells_unlocked()
+    {
+#ifdef SBT_HORSE_BELLS
+        // Test builds (make DEV=1 USERFLAGS=-DSBT_HORSE_BELLS): always unlocked, whatever the save says.
+        return true;
+#else
+        return field(BELLS_SLOT, BELLS_UNLOCKED_BIT, 1);
+#endif
+    }
+
+    bool bells_visit_done()
+    {
+        return field(BELLS_SLOT, BELLS_VISIT_BIT, 1);
+    }
+
+    void give_bells()
+    {
+        constexpr int both = (1 << BELLS_UNLOCKED_BIT) | (1 << BELLS_VISIT_BIT);
+
+        if(extra_score(BELLS_SLOT) != both)
+        {
+            set_extra_score(BELLS_SLOT, both);
+            SB_EV("bells unlocked");
+            SB_DEV_ONLY(devlog::check_progress();)
+        }
+    }
+
     // ------------------------------------------------------------------------------- Easton the cat (decision 0073)
     namespace
     {
@@ -1186,6 +1223,19 @@ namespace sb::progress
             save_init();
             check(skis_unlocked() && skis_visit_done(), "skis: survive reload");
 
+            // The jingle bells (decision 0113, slot 46): the same two bits, and only they open Cross-country
+            int horse_before = earned_tier(GAME_HORSE);
+            check(! bells_unlocked() && ! bells_visit_done() && extra_score(BELLS_SLOT) == 0, "bells: none on a fresh save");
+            check(! gold_opens(GAME_HORSE) && ! endless_unlocked(GAME_HORSE), "bells: Cross-country hidden without them");
+            give_bells();
+            give_bells();
+            check(bells_unlocked() && bells_visit_done() && endless_unlocked(GAME_HORSE) && extra_score(BELLS_SLOT) == 3,
+                  "bells: given (twice)");
+            check(extra_score(SKIS_SLOT) == 3 && extra_score(SANTA_HAT_SLOT) == hat_before &&
+                  earned_tier(GAME_HORSE) == horse_before, "bells: other slots untouched, no ornament from them");
+            save_init();
+            check(bells_unlocked() && bells_visit_done(), "bells: survive reload");
+
             // Easton (decision 0073, slot 41): who he's met, one by one, and Billy's fish
             check(extra_score(EASTON_SLOT) == 0 && ! easton_met(0) && ! easton_met(9) && ! easton_fish_given(),
                   "easton: knows nobody on a fresh save");
@@ -1253,6 +1303,7 @@ namespace sb::progress
         set_howto_seen(GAME_HORSE);
         give_santa_hat(3);                                                      // (on top of the hats above)
         unlock_skis();
+        give_bells();
         set_present_found(9);
         set_malong_announced();
         int plays_before = play_count(GAME_HORSE);
@@ -1281,6 +1332,7 @@ namespace sb::progress
                    aiden_snowman().hat == 0 && extra_score(AIDEN_SNOWMAN_SLOT) == 0 &&
                    extra_score(SANTA_HAT_SLOT) == 0 && santa_hat_count() == 0 &&
                    extra_score(SKIS_SLOT) == 0 && ! skis_unlocked() && ! skis_visit_done() &&
+                   extra_score(BELLS_SLOT) == 0 && ! bells_unlocked() && ! bells_visit_done() &&
                    extra_score(EASTON_SLOT) == 0 && ! easton_met(4) && ! easton_fish_given() &&
                    extra_score(CLIMB_BABY_SLOT) == 0 && ! climb_baby_joined() &&
                    ! howto_seen(GAME_HORSE) &&
@@ -1293,7 +1345,7 @@ namespace sb::progress
                    most_played_game() == most_before;
         };
 
-        check(story_gone(), "reset: ornaments, flags, presents, outfits, King, Ma Long, snowman, hats, skis, Easton, gingerbread man, how-tos gone");
+        check(story_gone(), "reset: ornaments, flags, presents, outfits, King, Ma Long, snowman, hats, skis, bells, Easton, gingerbread man, how-tos gone");
         check(records_kept(), "reset: best scores, records, win tallies and play counters kept");
         bn::sram::read_offset(ghost_byte, sram_sled_ghosts_offset + 1000);
         check(ghost_byte == ghost_before, "reset: Sled ghost area kept");
@@ -1323,6 +1375,7 @@ namespace sb::progress
         set_extra_score(AIDEN_SNOWMAN_SLOT, 0);
         set_extra_score(SANTA_HAT_SLOT, 0);
         set_extra_score(SKIS_SLOT, 0);
+        set_extra_score(BELLS_SLOT, 0);
         set_extra_score(EASTON_SLOT, 0);
         set_extra_score(CLIMB_BABY_SLOT, 0);
     }
@@ -1335,6 +1388,11 @@ namespace sb::progress
     void dev_set_skis(bool unlocked)
     {
         set_extra_score(SKIS_SLOT, unlocked ? (1 << SKIS_UNLOCKED_BIT) | (1 << SKIS_VISIT_BIT) : 0);
+    }
+
+    void dev_set_bells(bool unlocked)
+    {
+        set_extra_score(BELLS_SLOT, unlocked ? (1 << BELLS_UNLOCKED_BIT) | (1 << BELLS_VISIT_BIT) : 0);
     }
 
     void dev_set_king_bait(bool has_bait)

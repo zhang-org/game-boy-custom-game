@@ -30,7 +30,12 @@
 //     Medium / Hard = Bronze / Silver / Gold.
 //   * Endless: you have 3 lives; everyone else is after you, 1 hit knocks them out and someone new walks in.
 //     Score = your hits. It starts with 2 of them and more join (up to 5) as your score goes up, and they get
-//     better. Broken walls are rebuilt after a while. Hidden until the Gold (decision 0104).
+//     better bit by bit (ENDLESS_RAMP, not LEVELS). They hardly dodge. Broken walls are rebuilt after a while.
+//     Hidden until the Gold (decision 0104).
+//     Everyone has their own way to move, always the same, like Pac-Man's ghosts (decision 0114, move_type): CHASER
+//     (Cheng, Alyssa), AMBUSHER (Lillian, Charly, Bo), FLANKER (Adam, Ella), SHY (Billy, Cherry, Aiden). Who walks
+//     in is a mix (newcomer()), and every so often they all back off to their corners (update_breather()). See
+//     decide_endless(), plan_approach() and act_endless(); Battle Royale uses decide().
 //     The heart (decision 0110): your hits while you're missing a heart count, and at HEART_HITS one appears far
 //     from you, with a big countdown (HEART_FRAMES). Walk over it to get one heart back. See update_heart().
 // (Team 3v3 is gone since decision 0104.)
@@ -43,12 +48,16 @@
 // Test builds (dev ROM): ./build.sh dev -u "-DSBT_CORE_GAME=6 -DSBT_SNOW_BOT=<1..3 a level, 4 all three>"
 // plays rounds with a bot as you, forever, and logs every round ("Snowball autopilot ...") with running totals and
 // how often the CPUs turned. -DSBT_SNOW_BOT_MODE=<0 Battle Royale, 1 Endless> and
-// -DSBT_SNOW_BOT_STYLE=<0 decent player, 1 camper (stands still, never throws), 2 button masher, 3 strong player> pick
+// -DSBT_SNOW_BOT_STYLE=<0 decent player, 1 camper (stands still, never throws), 2 button masher, 3 strong player,
+// 4 expert, 5 walker (never throws, can't be hurt: to watch the others), 6 the same but stays in one place> pick
 // the mode and the bot (on a new save, press A through the how-to pages first). -DSBT_SNOW_HITLOG logs every
 // hit on you (who, how far, what you were doing). -DSBT_SNOW_HEART=<hits> brings Endless's heart early (you start
 // with 2 hearts; 0: at once; -1: no heart ever, and you start with 3). The decent and strong bots go and get it.
+// -DSBT_SNOW_HITS=<n>: Endless starts as tough as after n hits. Endless rounds also log "Snowball stats" (people,
+// your aimed throws and how many were dodged: "free" = at someone not winding up, hearts), and every 20 s of play
+// "Snowball cpu" (the frame's CPU time).
 // -DSBT_SNOW_TRACK logs every CPU (and you: "YOU") every frame
-// ("TRK frame index x*4 y*4 facing walking charge stun source plan out"; source: see _src) for measuring jitter and overlaps.
+// ("TRK frame index x*4 y*4 facing walking charge stun source plan out type who"; source: see _src, type: move_type) for measuring jitter and overlaps.
 // Dev checks: "CHECK WARN snowball jitter ..." when a CPU turns 5 times within 1 second, stops included (Adam
 // saw them flip left / up / left / up; they must walk like you), "CHECK WARN snowball long round ..." every 10 s
 // once a round passes 2 minutes (with what everyone left is doing), "CHECK FAIL snowball arena ..." for a
@@ -62,6 +71,7 @@
 // block on screen and left it whole.
 #include "bn_bg_palettes.h"
 #include "bn_color.h"
+#include "bn_core.h"
 #include "bn_fixed.h"
 #include "bn_keypad.h"
 #include "bn_log.h"
@@ -148,8 +158,13 @@ namespace
     constexpr int ENDLESS_ENTRY_SAFE = 50;      // frames someone walking in blinks (can't be hit)
     constexpr int ENDLESS_RESPAWN = 80;         // frames between two people walking in
     constexpr int WALL_REGROW = 20 * 60;        // frames before a broken wall is built again
-    constexpr int ENDLESS_THREE = 6, ENDLESS_FOUR = 12, ENDLESS_FIVE = 20;     // hits: 3, 4, 5 of them after you
-    constexpr int ENDLESS_MEDIUM = 10, ENDLESS_HARD = 20;                       // hits: they play like Medium, Hard
+    constexpr int ENDLESS_THREE = 8, ENDLESS_FOUR = 18, ENDLESS_FIVE = 30;     // hits: 3, 4, 5 of them after you
+
+#ifdef SBT_SNOW_HITS
+    constexpr int ENDLESS_START = SBT_SNOW_HITS;    // (test) Endless starts as tough as after this many hits
+#else
+    constexpr int ENDLESS_START = 0;
+#endif
 
     // Endless's heart (decision 0110).
 #ifdef SBT_SNOW_HEART
@@ -199,6 +214,58 @@ namespace
     };
     constexpr int LEVEL_COUNT = 3;
 
+    // Endless (decision 0114): how they play at a number of hits, blended in between, so it gets tougher bit by bit.
+    // They hardly dodge: they're all after you, that's the difficulty. It goes on rising to the last row.
+    struct endless_def
+    {
+        int hits;               // your score
+        int reaction, dodge_percent, sidestep_percent, throw_gap, lead_percent, charge_percent;    // see cpu_def
+        int aim;                // frames it stands in line with you, facing you, before it winds up
+        int volley;             // frames after one of them starts a throw before another one may
+        int breather_every;     // frames between two breathers (everybody backs off to their corner)
+        int breather;           // how long one lasts, the walk to the corner included
+    };
+
+    constexpr endless_def ENDLESS_RAMP[] = {
+        // hits react dodge side gap  lead charge aim  volley every     breather
+        { 0,   26,   14,   6,   130, 40,  10,    30,  70,     20 * 60,  4 * 60 },
+        { 20,  18,   22,   10,  90,  70,  15,    16,  45,     22 * 60,  4 * 60 },
+        { 40,  9,    30,   14,  50,  100, 15,    5,   18,     26 * 60,  3 * 60 },
+        { 80,  4,    36,   18,  20,  100, 25,    0,   0,      45 * 60,  2 * 60 },
+    };
+    constexpr int ENDLESS_ROWS = int(sizeof(ENDLESS_RAMP) / sizeof(ENDLESS_RAMP[0]));
+
+    // How each person moves in Endless, always the same, like Pac-Man's ghosts (decision 0114).
+    enum class move_type
+    {
+        CHASER,         // comes straight at you
+        AMBUSHER,       // goes where you're heading and waits there, in line
+        FLANKER,        // comes round to the far side of you, opposite the others
+        SHY,            // comes near, throws or gets scared, runs to its corner, tries again
+    };
+    constexpr int MOVE_TYPES = 4;
+
+    constexpr move_type move_type_of(int who)
+    {
+        return who == sb::chr::CHENG || who == sb::chr::ALYSSA ? move_type::CHASER :
+               who == sb::chr::LILLIAN || who == sb::chr::CHARLY || who == sb::chr::BO ? move_type::AMBUSHER :
+               who == sb::chr::ADAM || who == sb::chr::ELLA ? move_type::FLANKER : move_type::SHY;
+    }
+
+    constexpr int TYPE_RANGE[MOVE_TYPES] = { 36, 48, 44, 68 };      // px from you (or your way) they like to throw from
+    constexpr int CHASE_GAP = 32;               // frames they keep to a plan while you walk about (no stop and go)
+    constexpr int SIGHTING = 180;               // frames a sighting is good for (older: they go and look there)
+    constexpr int CHASE_NEAR = 44;              // px: a chaser walks straight at you until it's this near
+    constexpr int AMBUSH_AHEAD = 56;            // px ahead of you an ambusher counts on you going
+    constexpr int AMBUSH_WAIT = 100;            // frames it waits there before it thinks again
+    constexpr int FLANK_X = 76, FLANK_Y = 48;   // how wide of you a flanker walks round
+    constexpr int SHY_NEAR = 48;                // px: too close for the shy ones
+    constexpr int SHY_REST = 50;                // frames they get their breath back in their corner
+    constexpr int SHY_RUN = 5 * 60;             // frames running off and resting take at most
+    constexpr int PATIENCE = 8 * 60;            // frames without a throw before anyone just comes straight at you
+    constexpr int CLOSE = 20;                   // px: right next to you anyone throws
+    constexpr int CORNER_FIGHT = 56;            // px: come this near someone who backed off and they throw back
+
 #ifdef SBT_SNOW_BOT
     #ifndef SBT_SNOW_BOT_STYLE
         #define SBT_SNOW_BOT_STYLE 0
@@ -207,9 +274,11 @@ namespace
         #define SBT_SNOW_BOT_MODE 0
     #endif
     // The bot that plays you in autopilot test builds. 0: a decent player (quick, accurate, dodges about half);
-    // 3: a strong one.
+    // 3: a strong one. 4: an expert (it sees every snowball; 0 and 3 miss many of them, as they always did).
+    // 1, 2 and 5: see bot_pad().
     constexpr cpu_def AUTOPILOT_SKILL = { "Bot", 14, 3, 55, 50, 40, 80, 40, 30, true, 0, 300, 9, 0 };
     constexpr cpu_def STRONG_SKILL = { "Strong", 10, 2, 75, 75, 25, 100, 45, 40, true, 0, 420, 9, 0 };
+    constexpr cpu_def EXPERT_SKILL = { "Expert", 8, 2, 90, 80, 10, 100, 45, 40, true, 0, 420, 9, 0 };
 #endif
 
 #ifdef SB_DEV
@@ -340,6 +409,7 @@ namespace
     constexpr int NAV_CELLS = NAV_W * NAV_H;
     constexpr int CORNERS = 10;                 // corners a CPU keeps of its path (it plans again after them)
     constexpr int PULL_AHEAD = 28;              // cells looked ahead for a straighter leg (the CPU budget)
+    constexpr int ENDLESS_PULL = 12;            // ... in Endless (everybody comes at once)
     constexpr int PATHS_PER_FRAME = 1;          // path searches per frame at most (the CPU budget)
     constexpr int LEG_SLACK = 4;                // px off a corner across the leg that's close enough (no tiny legs)
 
@@ -443,6 +513,7 @@ namespace
         COVER,      // stay behind a wall for a while (after a throw)
         HUNT,       // walk to where an enemy was last seen
         PATROL,     // nobody known: walk somewhere to look
+        RETREAT,    // Endless: off to its own corner (a breather, or a shy one that got scared)
     };
 
     // A CPU's plan.
@@ -463,6 +534,7 @@ namespace
         int path_len = 0, path_pos = 0;
         bool path_whole = false;    // the last corner is the goal (else it plans the rest of the way there)
         bool need_path = false;
+        bool through = false;       // (Endless) no way round the others: the next search goes through them
         int plan_frame = -999;      // when it last picked a spot to throw from
         int aim_axis = -1;          // the line it's lining up on: -1 none, 0 left / right, 1 up / down
         int slide = 0;              // frames left of a step sideways into the throwing line (committed)
@@ -482,6 +554,19 @@ namespace
         int seen_y[MAX_FIGHTERS] = {};
         int still = 0;          // frames it wanted to move but didn't
         int detour = 0, detour_dx = 0, detour_dy = 0;
+        // Endless (decision 0114):
+        move_type type = move_type::CHASER;
+        int corner = 0;         // its own corner: bit 0 right, bit 1 bottom
+        int patience = PATIENCE;    // frames left before it comes straight at you, whatever its type
+        int waited = 0;         // (ambusher) frames it has been waiting in its spot
+        bool round = false;     // (flanker) on its way round you, not there yet
+        int away_x = 0, away_y = 0;     // (flanker) the way from you to its side
+        int side = -1;          // the side of you its throwing spot is on (a facing), -1 = none
+        int seen_dir = F_UP;    // the way you faced when it last saw you
+        bool trailed = false;   // it has looked further along that way too
+#ifdef SBT_SNOW_BOT
+        int dodged = -1;        // (test) when it last sidestepped
+#endif
     };
 
     struct fighter
@@ -539,6 +624,11 @@ namespace
         bn::fixed travelled = 0;
         int range = 0;
         int height = 0;
+#ifdef SBT_SNOW_BOT
+        bool hit = false;       // (test) it hit somebody
+        bool aimed_free = false;    // (test) ... and that one wasn't winding up, so it could sidestep
+        int aimed = 0;          // (test) your throw had this CPU (index) in line, 0 = nobody
+#endif
     };
 
     struct wall
@@ -699,7 +789,7 @@ namespace
         {
         }
 
-        // A new round of `mode` at `level` (0..2; Endless starts at Easy): a new cast and arena.
+        // A new round of `mode` at `level` (0..2; Endless has its own ramp): a new cast and arena.
         void reset(int mode, int level)
         {
             setup_round(mode, level);
@@ -794,12 +884,12 @@ namespace
                     {
                         BN_LOG("TRK ", _frame, " ", i, " ", (f.x * 4).round_integer(), " ", (f.y * 4).round_integer(), " ",
                                f.facing, " ", p.dx != 0 || p.dy != 0, " ", f.charge, " ", f.stun, " ", _src, " ",
-                               int(f.b.state), " ", f.out);
+                               int(f.b.state), " ", f.out, " ", int(f.b.type), " ", f.who);
                     }
                     else if(i == 0 && _phase == phase::PLAY)
                     {
                         BN_LOG("YOU ", _frame, " ", (f.x * 4).round_integer(), " ", (f.y * 4).round_integer(), " ",
-                               f.facing, " charge ", f.charge, " roll ", f.roll, " wait ", f.roll_wait, " stun ", f.stun);
+                               f.facing, " charge ", f.charge, " roll ", f.roll, " wait ", f.roll_wait, " stun ", f.stun, " breather ", _breather, " hits ", f.hits);
                     }
 #endif
                 }
@@ -962,6 +1052,16 @@ namespace
         int hits() const { return _fighters[0].hits; }
         int throws() const { return _fighters[0].throws; }
         int seconds() const { return _play_frames / 60; }
+#ifdef SBT_SNOW_BOT
+        void log_endless() const
+        {
+            BN_LOG("Snowball stats: hits ", hits(), " time ", seconds(), " people x10 ",
+                   _cpu_frames * 10 / bn::max(1, _play_frames), " aimed ", _aimed, " hit ", _aimed_hits, " dodged ",
+                   _aimed_dodged, " hearts ", _hearts_shown, " taken ", _hearts_taken, " jitter ", _jitter_warnings,
+                   " free ", _aimed_free, " dodged ", _free_dodged,
+                   " ", arena_name());
+        }
+#endif
         int people() const { return _mode == MODE_ENDLESS ? 0 : _fighters.size(); }
         const char* arena_name() const { return ARENAS[_arena_index].name; }
 
@@ -1446,12 +1546,24 @@ namespace
         int _play_frames = 0;
         int _paths_this_frame = 0;
         int _respawn_timer = 0;
+        cpu_def _endless = LEVELS[0];       // Endless: how they play at the score now (ENDLESS_RAMP)
+        int _endless_score = -1;            // ... worked out for this score
+        int _aim = 0;                       // frames they aim before a throw
+        int _volley = 0, _volley_wait = 0;  // frames between their throws; left until the next one
+        int _breather_every = 0, _breather_length = 0;
+        int _breather = 0, _breather_wait = 0;      // frames left of this breather; until the next one
+        int _last_out[2] = { -1, -1 };      // who went out last (somebody else walks in)
         bool _won = false;
         int _player_place = 0;
         int _you_threw = 0;         // (play frame) your last throw: hiding without throwing gets you found
 #ifdef SB_DEV
         int _turns = 0, _busy_seconds = 0, _cpu_frames = 0, _jitter_warnings = 0;
         int _src = 0;               // what made the CPU's move this frame (1 dodge 2 detour 3 turn-to-throw 4 slide 5 path 6 charge)
+#ifdef SBT_SNOW_BOT
+        int _press_target = 0;      // the CPU in line when you started this wind-up
+        int _press_frame = 0;
+        int _aimed = 0, _aimed_hits = 0, _aimed_dodged = 0, _aimed_free = 0, _free_dodged = 0, _hearts_shown = 0, _hearts_taken = 0;
+#endif
         int _busy_by[8] = {};       // what made the turn that ended each busy second (see _src)
 #endif
 
@@ -1483,6 +1595,9 @@ namespace
             _you_threw = 0;
 #ifdef SB_DEV
             _turns = _busy_seconds = _cpu_frames = _jitter_warnings = 0;
+#ifdef SBT_SNOW_BOT
+            _aimed = _aimed_hits = _aimed_dodged = _aimed_free = _free_dodged = _hearts_shown = _hearts_taken = 0;
+#endif
 
             for(int& q : _busy_by)
             {
@@ -1490,6 +1605,17 @@ namespace
             }
 #endif
             _respawn_timer = ENDLESS_RESPAWN;
+            _endless_score = -1;
+            _volley_wait = 0;
+            _breather = 0;
+            _last_out[0] = _last_out[1] = -1;
+
+            if(mode == MODE_ENDLESS)
+            {
+                endless_ramp(ENDLESS_START);
+                _breather_wait = _breather_every;
+            }
+
             clear_heart();
             _heart_count = 0;
             _fighters.clear();
@@ -1558,7 +1684,7 @@ namespace
                     continue;       // Endless: an empty place for someone to walk into later
                 }
 
-                int who = i == 0 ? sb::player_character() : cast[i - 1];
+                int who = i == 0 ? sb::player_character() : mode == MODE_ENDLESS ? newcomer() : cast[i - 1];
                 int team = mode == MODE_ENDLESS ? bn::min(i, 1) : i;
                 enter(i, who, arena.spawns[i == 0 ? 0 : spots[i - 1]], team);
             }
@@ -1630,6 +1756,13 @@ namespace
             f.facing = spawn.y > 30 ? F_UP : spawn.y < -30 ? F_DOWN : spawn.x < 0 ? F_RIGHT : F_LEFT;
             f.lives = _mode == MODE_ENDLESS && f.cpu ? 1 : LIVES;
             f.b.think = sb::rand_range(1, 20);
+
+            if(_mode == MODE_ENDLESS && f.cpu)
+            {
+                f.b.type = move_type_of(who);
+                f.b.corner = free_corner(index, int(f.b.type));
+            }
+
             f.body = sb::character_mini_sprite(who).create_sprite(spawn.x, spawn.y - 7, MINI_STAND[mini_axis(f.facing)]);
             setup_sprite(*f.body, Z_DEPTH);
 
@@ -2136,6 +2269,13 @@ namespace
                 {
                     f.a_fresh = false;
                     f.charge = 0;
+#ifdef SBT_SNOW_BOT
+                    if(! f.cpu)
+                    {
+                        _press_target = in_your_line(LONG_RANGE);
+                        _press_frame = _frame;
+                    }
+#endif
                 }
 
                 // Walking: slower while charging (not during your tap; a CPU also in its quick throw). You
@@ -2216,6 +2356,32 @@ namespace
     private:
 #endif
 
+#ifdef SBT_SNOW_BOT
+        // Test builds: the CPU a snowball you throw now would hit if everybody stood still, 0 = none.
+        int in_your_line(int range) const
+        {
+            const fighter& f = _fighters[0];
+            int fx = f.x.round_integer(), fy = f.y.round_integer(), best = 0, best_along = range;
+
+            for(int j = 1; j < _fighters.size(); ++j)
+            {
+                const fighter& o = _fighters[j];
+                int dx = o.x.round_integer() - fx, dy = o.y.round_integer() - fy;
+                bool flat = DIR_X[f.facing] != 0;
+                int along = flat ? dx * DIR_X[f.facing] : dy * DIR_Y[f.facing];
+
+                if(o.active && ! o.out && o.invuln == 0 && along > 0 && along < best_along &&
+                   bn::abs(flat ? dy : dx) <= (flat ? BODY_H : BODY_W) && throw_clear(fx, fy, fx + dx, fy + dy))
+                {
+                    best = j;
+                    best_along = along;
+                }
+            }
+
+            return best;
+        }
+#endif
+
         void release(int index)
         {
             fighter& f = _fighters[index];
@@ -2255,6 +2421,25 @@ namespace
                     b.range = throw_range(power);
                     b.travelled = 0;
                     b.height = BALL_HEIGHT;
+#ifdef SBT_SNOW_BOT
+                    b.aimed = 0;
+                    b.hit = false;
+
+                    if(! f.cpu)
+                    {
+                        // In line now, or it was when you started and it sidestepped since.
+                        b.aimed = in_your_line(b.range);
+
+                        if(b.aimed == 0 && _press_target > 0 && _fighters[_press_target].b.dodged >= _press_frame)
+                        {
+                            b.aimed = _press_target;
+                        }
+
+                        _aimed += b.aimed > 0;
+                        b.aimed_free = b.aimed > 0 && _fighters[b.aimed].charge < 0;
+                        _aimed_free += b.aimed_free;
+                    }
+#endif
                     b.sprite = bn::sprite_items::snowball_ball.create_sprite(0, 0, 0);
                     b.shadow = bn::sprite_items::snowball_ball.create_sprite(0, 0, 1);
                     setup_sprite(*b.sprite, Z_DEPTH);
@@ -2279,12 +2464,12 @@ namespace
 #ifdef SBT_SNOW_BOT
             if(! f.cpu)
             {
-                return SBT_SNOW_BOT_STYLE == 3 ? STRONG_SKILL : AUTOPILOT_SKILL;
+                return SBT_SNOW_BOT_STYLE == 4 ? EXPERT_SKILL : SBT_SNOW_BOT_STYLE == 3 ? STRONG_SKILL : AUTOPILOT_SKILL;
             }
 #else
             (void) f;
 #endif
-            return LEVELS[_level];
+            return _mode == MODE_ENDLESS ? _endless : LEVELS[_level];
         }
 
         bool can_see(const fighter& a, const fighter& b) const
@@ -2525,8 +2710,21 @@ namespace
 
             ++_paths_this_frame;
             mark_people(index, true);
-            bool avoid = bfs(start, goal, true);
+            bool through = b.through;       // (Endless) the last search found no way round the others
+            b.through = false;
+            bool avoid = ! through && bfs(start, goal, true);
+
+            if(_mode == MODE_ENDLESS && f.cpu && ! avoid && ! through)
+            {
+                // The second search comes next frame (the CPU budget).
+                b.through = true;
+                b.need_path = true;
+                mark_people(index, false);
+                return;
+            }
+
             bool found = avoid || bfs(start, goal, false);
+            int pull = _mode == MODE_ENDLESS && f.cpu ? ENDLESS_PULL : PULL_AHEAD;
 
             if(found)
             {
@@ -2552,7 +2750,7 @@ namespace
                 {
                     int reach = i, how = DIR_X[g_bfs_from[g_bfs_queue[i]]] != 0 ? 1 : 2;
 
-                    for(int k = bn::min(length - 1, i + PULL_AHEAD); k > i; --k)
+                    for(int k = bn::min(length - 1, i + pull); k > i; --k)
                     {
                         int l = l_clear(here, g_bfs_queue[k], vertical, avoid);
 
@@ -2646,6 +2844,7 @@ namespace
             b.goal_x = x;
             b.goal_y = y;
             b.need_path = true;
+            b.through = false;
             b.path_len = 0;
             b.path_pos = 0;
             b.slide = 0;
@@ -2701,6 +2900,11 @@ namespace
                 }
 
                 find_path(index);
+
+                if(b.through)
+                {
+                    return true;        // (Endless) searches again next frame
+                }
             }
 
             int fx = f.x.round_integer(), fy = f.y.round_integer();
@@ -2737,6 +2941,14 @@ namespace
                 bool facing_x = f.facing == F_LEFT || f.facing == F_RIGHT;
                 bool go_x = along_x && along_y ? (facing_x ? bn::abs(dx) > PRECISE_STEP : bn::abs(dy) <= PRECISE_STEP) :
                                                  along_x;
+
+                // (Both only a few px: the way it faces, or it would turn back and forth between the two. Battle
+                // Royale keeps its old steps: its levels are tuned with them.)
+                if(_mode == MODE_ENDLESS && f.cpu && along_x && along_y && bn::abs(dx) <= PRECISE_STEP &&
+                   bn::abs(dy) <= PRECISE_STEP)
+                {
+                    go_x = facing_x;
+                }
 
                 if(go_x)
                 {
@@ -3581,6 +3793,586 @@ namespace
             return p;
         }
 
+        // ---------------------------------------------------------------- Endless: the four ways to move
+        // (decision 0114). Everyone walks, throws and looks round as in Battle Royale; only where they go is
+        // different per type. They know where you are when they see you, and for a moment after (SIGHTING).
+
+        // The corner a newcomer calls its own: its type's, or the next one nobody has.
+        int free_corner(int index, int wanted) const
+        {
+            for(int k = 0; k < 4; ++k)
+            {
+                int corner = (wanted + k) % 4;
+                bool taken = false;
+
+                for(int j = 1; j < _fighters.size(); ++j)
+                {
+                    taken |= j != index && _fighters[j].active && ! _fighters[j].out && _fighters[j].b.corner == corner;
+                }
+
+                if(! taken)
+                {
+                    return corner;
+                }
+            }
+
+            return wanted;
+        }
+
+        // Off to its corner (you're there: the one across). It picks an open cell there with nobody in it.
+        void retreat(int index)
+        {
+            brain& b = _fighters[index].b;
+            int corner = b.corner;
+            const fighter& you = _fighters[0];
+
+            if(bn::abs(corner_x(corner) - you.x.round_integer()) + bn::abs(corner_y(corner) - you.y.round_integer()) < 72)
+            {
+                corner ^= 1;
+            }
+
+            int x = corner_x(corner), y = corner_y(corner);
+            int side = corner & 1 ? -1 : 1, down = corner & 2 ? -1 : 1;
+            point best = { x, y };
+            int best_cost = 1 << 20;
+
+            for(int r = 0; r < 6; ++r)
+            {
+                for(int c = 0; c < 6; ++c)
+                {
+                    int cell = cell_at(x + side * c * CELL, y + down * r * CELL);
+                    int cost = (r + c) * CELL;
+
+                    if(cost >= best_cost || _nav[cell])
+                    {
+                        continue;
+                    }
+
+                    int cx = cell_center_x(CELLS.column[cell]), cy = cell_center_y(CELLS.row[cell]);
+                    cost += crowd_cost(index, cx, cy);
+
+                    for(int j = 1; j < _fighters.size(); ++j)
+                    {
+                        const fighter& o = _fighters[j];
+
+                        if(j != index && o.active && o.b.state == plan::RETREAT &&
+                           bn::abs(o.b.goal_x - cx) + bn::abs(o.b.goal_y - cy) < 20)
+                        {
+                            cost += 40;     // somebody else is going there
+                        }
+                    }
+
+                    if(cost < best_cost)
+                    {
+                        best_cost = cost;
+                        best = { cx, cy };
+                    }
+                }
+            }
+
+            b.state = plan::RETREAT;
+            b.plan_timer = b.type == move_type::SHY ? SHY_RUN : 0;
+            b.round = false;
+            b.waited = 0;
+            set_goal(b, best.x, best.y);
+        }
+
+        static int corner_x(int corner)
+        {
+            return corner & 1 ? FIELD_RIGHT - 12 : FIELD_LEFT + 12;
+        }
+
+        static int corner_y(int corner)
+        {
+            return corner & 2 ? FIELD_BOTTOM - 8 : FIELD_TOP + 8;
+        }
+
+        void decide_endless(int index, const cpu_def& skill)
+        {
+            fighter& f = _fighters[index];
+            brain& b = f.b;
+
+            if(! live_enemy(index, 0))
+            {
+                return;
+            }
+
+            // One plan or one path search a frame, for all of them (the CPU budget).
+            if(_paths_this_frame >= PATHS_PER_FRAME)
+            {
+                b.think = 1;
+                return;
+            }
+
+            look_around(index);
+            bool sees = sees_now(index, 0);
+
+            if(sees)
+            {
+                b.seen_dir = _fighters[0].facing;
+                b.trailed = false;
+            }
+
+            if(b.target != 0)
+            {
+                b.target = 0;
+                b.react = bn::max(b.react, skill.reaction);
+            }
+
+            if(b.state == plan::RETREAT)
+            {
+                return;         // (act_endless() ends it)
+            }
+
+            int kx = b.seen_x[0], ky = b.seen_y[0];
+            int near = bn::abs(kx - f.x.round_integer()) + bn::abs(ky - f.y.round_integer());
+            bool new_spot = b.threw;
+            b.threw = false;
+
+            if(_breather > 0 || (b.type == move_type::SHY && (new_spot || (sees && near < SHY_NEAR))))
+            {
+                ++_paths_this_frame;
+                retreat(index);
+                return;
+            }
+
+            if(b.arrived && ! sees && b.state == plan::ATTACK)
+            {
+                b.seen_frame[0] = bn::min(b.seen_frame[0], bn::max(1, _frame - SIGHTING - 1));     // not there: go and look
+            }
+
+            if(b.seen_frame[0] > 0 && _frame - b.seen_frame[0] <= SIGHTING)
+            {
+                bool no_way = ! b.need_path && b.path_len == 0 && ! b.path_whole;
+                int moved = bn::abs(kx - b.planned_x) + bn::abs(ky - b.planned_y);
+                int since = _frame - b.plan_frame;
+                bool waiting = b.waited > 0 && b.waited < AMBUSH_WAIT && still_ahead(f);
+
+                if(b.state != plan::ATTACK || new_spot || (no_way && since > 20) || b.arrived ||
+                   (! waiting && ((since > CHASE_GAP && moved > REPLAN_MOVE) ||
+                                   (since > CHASE_GAP * 2 && moved > REPLAN_MOVE / 2))))
+                {
+                    b.plan_frame = _frame;
+                    b.planned_x = kx;
+                    b.planned_y = ky;
+                    ++_paths_this_frame;
+                    plan_approach(index, new_spot || b.arrived);
+                    b.arrived = false;
+                    b.waited = 0;
+                }
+
+                b.state = plan::ATTACK;
+                return;
+            }
+
+            b.waited = 0;
+            b.round = false;
+            b.arrived = false;
+
+            if(b.seen_frame[0] > 0)
+            {
+                if(b.state != plan::HUNT || b.goal_x != kx || b.goal_y != ky)
+                {
+                    set_goal(b, kx, ky);
+                }
+
+                b.state = plan::HUNT;
+                return;
+            }
+
+            if(b.state != plan::PATROL || b.plan_timer == 0 || at_goal(f))
+            {
+                ++_paths_this_frame;
+
+                // Somewhere none of them can see: that's where you are (hiding in a nook gets you found).
+                point spot = patrol_spot();
+
+                for(int tries = 0; tries < 6 && they_see(spot); ++tries)
+                {
+                    spot = patrol_spot();
+                }
+
+                set_goal(b, spot.x, spot.y);
+                b.state = plan::PATROL;
+                b.plan_timer = 240;
+            }
+        }
+
+        // Can any of them see this spot?
+        bool they_see(const point& spot) const
+        {
+            for(int j = 1; j < _fighters.size(); ++j)
+            {
+                const fighter& o = _fighters[j];
+
+                if(o.active && ! o.out &&
+                   line_clear(o.x.round_integer(), o.y.round_integer() - 4, spot.x, spot.y - 4))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // It looked round a moment ago and saw you.
+        bool sees_lately(const brain& b) const
+        {
+            return _frame - b.seen_frame[0] <= 30;
+        }
+
+        // An ambusher's spot is still in front of where you're going.
+        bool still_ahead(const fighter& f) const
+        {
+            const brain& b = f.b;
+            int dx = f.x.round_integer() - b.seen_x[0], dy = f.y.round_integer() - b.seen_y[0];
+            return dx * DIR_X[b.seen_dir] + dy * DIR_Y[b.seen_dir] > 8;
+        }
+
+        // Picks where to go for a throw at you, by type, from where it last saw you: a spot in line with you (an
+        // ambusher: with where you're heading), nothing in between.
+        void plan_approach(int index, bool new_spot)
+        {
+            fighter& f = _fighters[index];
+            brain& b = f.b;
+            move_type type = b.patience == 0 ? move_type::CHASER : b.type;
+            int fx = f.x.round_integer(), fy = f.y.round_integer();
+            int kx = b.seen_x[0], ky = b.seen_y[0];
+            int px = kx, py = ky;
+
+            if(type == move_type::CHASER && ! new_spot && bn::abs(fx - kx) + bn::abs(fy - ky) > CHASE_NEAR)
+            {
+                b.side = -1;
+                b.round = false;
+                set_goal(b, kx, ky);        // straight at you (it throws once it's near and in line)
+                return;
+            }
+
+            int away_x = 0, away_y = 0, away = 1;
+
+            if(type == move_type::AMBUSHER)
+            {
+                for(int d = 0; d < AMBUSH_AHEAD && ! blocked(px + DIR_X[b.seen_dir] * 8, py + DIR_Y[b.seen_dir] * 8); d += 8)
+                {
+                    px += DIR_X[b.seen_dir] * 8;
+                    py += DIR_Y[b.seen_dir] * 8;
+                }
+            }
+            else if(type == move_type::FLANKER)
+            {
+                // Opposite the others; alone: behind your back.
+                for(int j = 1; j < _fighters.size(); ++j)
+                {
+                    const fighter& o = _fighters[j];
+
+                    if(j != index && o.active && ! o.out)
+                    {
+                        away_x -= o.x.round_integer() - kx;
+                        away_y -= o.y.round_integer() - ky;
+                    }
+                }
+
+                if(bn::abs(away_x) + bn::abs(away_y) < 16)
+                {
+                    away_x = -DIR_X[b.seen_dir] * 16;
+                    away_y = -DIR_Y[b.seen_dir] * 16;
+                }
+
+                away = bn::abs(away_x) + bn::abs(away_y);
+                b.away_x = away_x;
+                b.away_y = away_y;
+            }
+
+            int want = TYPE_RANGE[int(type)];
+            int best_cost = 1 << 20;
+            int side = -1;
+            point spot = { kx, ky };            // nowhere in line: walk towards you
+
+            for(int dir = 0; dir < 4; ++dir)
+            {
+                int dir_cost = 0;
+
+                if(type == move_type::AMBUSHER)
+                {
+                    dir_cost = dir == b.seen_dir ? 0 : DIR_X[dir] == -DIR_X[b.seen_dir] &&
+                                                       DIR_Y[dir] == -DIR_Y[b.seen_dir] ? 200 : 40;
+                }
+                else if(type == move_type::FLANKER)
+                {
+                    dir_cost = 120 - 120 * (DIR_X[dir] * away_x + DIR_Y[dir] * away_y) / away;
+                }
+
+                // It keeps to the side it's going to. Been there (it threw, or got no throw)? Another one: round you,
+                // not back and forth.
+                if(new_spot ? dir == b.side : b.side >= 0 && dir != b.side)
+                {
+                    dir_cost += new_spot ? 70 : 24;
+                }
+
+                for(int d = 16; d <= 96; d += 8)
+                {
+                    int sx = px + DIR_X[dir] * d, sy = py + DIR_Y[dir] * d;
+
+                    if(blocked(sx, sy))
+                    {
+                        break;
+                    }
+
+                    // How near is up to it: no little step back or forth for that.
+                    (DIR_X[dir] != 0 ? sx : sy) += near_enough(DIR_X[dir] != 0 ? fx - sx : fy - sy);
+
+                    if(blocked(sx, sy))
+                    {
+                        continue;
+                    }
+
+                    int walk = bn::abs(sx - fx) + bn::abs(sy - fy);
+                    int cost = dir_cost + bn::abs(d - want) + (type == move_type::FLANKER ? walk / 4 :
+                                                               type == move_type::AMBUSHER ? walk / 2 : walk);
+
+                    if(d < 24)
+                    {
+                        cost += 400;    // too close: only when walls leave nothing else (a narrow gap)
+                    }
+
+                    if(new_spot && walk < 12)
+                    {
+                        cost += 70;
+                    }
+
+                    if(cost >= best_cost)
+                    {
+                        continue;
+                    }
+
+                    cost += crowd_cost(index, sx, sy);
+
+                    if(cost < best_cost)
+                    {
+                        best_cost = cost;
+                        spot = { sx, sy };
+                        side = dir;
+                    }
+                }
+            }
+
+            b.side = side;
+
+            // A flanker on the wrong side of you goes wide round you first, not past you.
+            b.round = false;
+
+            if(type == move_type::FLANKER)
+            {
+                int rx = fx - kx, ry = fy - ky, gx = spot.x - kx, gy = spot.y - ky;
+
+                if((rx * gx + ry * gy) * 4 < -(bn::abs(rx) + bn::abs(ry)) * (bn::abs(gx) + bn::abs(gy)))
+                {
+                    b.round = way_round(f, gx != 0 && bn::abs(gx) >= bn::abs(gy), spot);
+                }
+            }
+
+            set_goal(b, spot.x, spot.y);
+        }
+
+        static int near_enough(int off)
+        {
+            return bn::abs(off) <= PRECISE_STEP ? off : 0;
+        }
+
+        // The place wide of you (above / below you for `across`, else left / right) a flanker goes round by: on its
+        // own side if there's room. False if there's none.
+        bool way_round(const fighter& f, bool across, point& spot) const
+        {
+            int kx = f.b.seen_x[0], ky = f.b.seen_y[0];
+            int own = across ? (f.y.round_integer() < ky ? -1 : 1) : (f.x.round_integer() < kx ? -1 : 1);
+
+            for(int side : { own, -own })
+            {
+                for(int d = across ? FLANK_Y : FLANK_X; d >= 28; d -= 8)
+                {
+                    int x = across ? kx : kx + side * d, y = across ? ky + side * d : ky;
+
+                    if(! blocked(x, y))
+                    {
+                        spot = { x, y };
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        // May it throw from where it is now? (Its type's way of coming at you; out of patience, or you're right
+        // next to it: yes.)
+        bool ready_to_throw(const fighter& f, int near) const
+        {
+            const brain& b = f.b;
+
+            if(b.patience == 0 || near <= CLOSE)
+            {
+                return near <= 112;
+            }
+
+            switch(b.type)
+            {
+            case move_type::CHASER:     return near <= 80;
+            case move_type::AMBUSHER:   return (b.waited > 0 || near <= 64) && still_ahead(f);
+            case move_type::FLANKER:    return ! b.round && near <= 88 && on_far_side(f);
+            default:                    return near <= 104;
+            }
+        }
+
+        // A flanker has you between itself and the side the others are on.
+        bool on_far_side(const fighter& f) const
+        {
+            return (f.x.round_integer() - f.b.seen_x[0]) * f.b.away_x +
+                   (f.y.round_integer() - f.b.seen_y[0]) * f.b.away_y > 0;
+        }
+
+        // try_throw(), but not all of them at the same moment (ENDLESS_RAMP: volley).
+        bool try_throw_endless(int index, const cpu_def& skill, pad& p)
+        {
+            brain& b = _fighters[index].b;
+            bool lined_up = b.lined_up;
+
+            if(_volley_wait > 0 || ! try_throw(index, skill, p))
+            {
+                return false;
+            }
+
+            if(b.lined_up && ! lined_up)
+            {
+                b.react = bn::max(b.react, _aim);
+            }
+
+            if(p.a)
+            {
+                _volley_wait = _volley;
+                b.patience = PATIENCE;
+            }
+
+            return true;
+        }
+
+        void act_endless(int index, const cpu_def& skill, pad& p)
+        {
+            fighter& f = _fighters[index];
+            brain& b = f.b;
+            const fighter& you = _fighters[0];
+            int near = bn::abs(you.x.round_integer() - f.x.round_integer()) +
+                       bn::abs(you.y.round_integer() - f.y.round_integer());
+
+            if(b.patience > 0 && b.state != plan::RETREAT)
+            {
+                --b.patience;
+            }
+
+            switch(b.state)
+            {
+            case plan::ATTACK:
+            {
+                SNOWBALL_SRC(3);
+                bool ready = ready_to_throw(f, near);
+
+                if(ready && try_throw_endless(index, skill, p))
+                {
+                    break;
+                }
+
+                SNOWBALL_SRC(4);
+
+                if(keep_sliding(index, p))
+                {
+                    break;
+                }
+
+                // (Not while it can't throw yet: it keeps moving then. An ambusher lets you come to it first.)
+                if(ready && b.gap == 0 && f.cooldown == 0 && _volley_wait == 0 &&
+                   (b.type != move_type::AMBUSHER || b.patience == 0 || b.waited > 30) && slide_into_line(index, skill, p))
+                {
+                    break;
+                }
+
+                SNOWBALL_SRC(5);
+
+                // (Coming straight at you, it stops short of you.)
+                if((b.side < 0 && near <= TYPE_RANGE[0] && sees_lately(b)) || ! follow(index, p))
+                {
+                    if(b.type == move_type::AMBUSHER && b.patience > 0 && ++b.waited < AMBUSH_WAIT)
+                    {
+                        break;          // in its spot: it waits for you
+                    }
+
+                    b.arrived = true;
+                    b.think = bn::min(b.think, 4);
+                }
+                break;
+            }
+
+            case plan::HUNT:
+                SNOWBALL_SRC(5);
+
+                if(! follow(index, p))
+                {
+                    // Not here any more: on the way you were going, then anywhere.
+                    if(b.trailed)
+                    {
+                        b.seen_frame[0] = 0;
+                    }
+
+                    b.trailed = true;
+
+                    for(int d = 0; d < 56 && ! blocked(b.seen_x[0] + DIR_X[b.seen_dir] * 8,
+                                                       b.seen_y[0] + DIR_Y[b.seen_dir] * 8); d += 8)
+                    {
+                        b.seen_x[0] += DIR_X[b.seen_dir] * 8;
+                        b.seen_y[0] += DIR_Y[b.seen_dir] * 8;
+                    }
+
+                    b.state = plan::NONE;
+                    b.think = 0;
+                }
+                break;
+
+            case plan::RETREAT:
+                SNOWBALL_SRC(7);
+
+                // You come after it: it throws back (a shy one only once it can't run any further).
+                if(near <= CORNER_FIGHT && (b.type != move_type::SHY || at_goal(f)) &&
+                   try_throw_endless(index, skill, p))
+                {
+                    break;
+                }
+
+                if(! follow(index, p))
+                {
+                    b.plan_timer = bn::min(b.plan_timer, SHY_REST);
+                }
+
+                if(_breather == 0 && b.plan_timer == 0)
+                {
+                    b.state = plan::NONE;
+                    b.threw = false;
+                    b.think = 0;
+                }
+                break;
+
+            case plan::PATROL:
+                SNOWBALL_SRC(5);
+
+                if(! follow(index, p))
+                {
+                    b.plan_timer = 0;
+                    b.think = 0;
+                }
+                break;
+
+            default:
+                break;
+            }
+        }
+
         pad cpu_wants(int index)
         {
             fighter& f = _fighters[index];
@@ -3647,6 +4439,9 @@ namespace
             if(b.dodge_wait > 0 && --b.dodge_wait == 0)
             {
                 b.dodge = DODGE_FRAMES;
+#ifdef SBT_SNOW_BOT
+                b.dodged = _frame;
+#endif
             }
 
             if(b.dodge > 0)
@@ -3669,7 +4464,15 @@ namespace
             if(--b.think <= 0)
             {
                 b.think = skill.reaction / 2 + sb::rand_range(0, skill.reaction / 2) + 4;
-                decide(index, skill);
+
+                if(_mode == MODE_ENDLESS && f.cpu)
+                {
+                    decide_endless(index, skill);
+                }
+                else
+                {
+                    decide(index, skill);
+                }
             }
 
             if(b.detour > 0)
@@ -3678,6 +4481,10 @@ namespace
                 SNOWBALL_SRC(2);
                 p.dx = b.detour_dx;
                 p.dy = b.detour_dy;
+            }
+            else if(_mode == MODE_ENDLESS && f.cpu)
+            {
+                act_endless(index, skill, p);
             }
             else
             {
@@ -3750,6 +4557,40 @@ namespace
                 return pad();       // the camper: stands still, never throws
             }
 
+            if(SBT_SNOW_BOT_STYLE == 5 || SBT_SNOW_BOT_STYLE == 6)
+            {
+                // The walker (to watch how the others move): strolls from place to place, stops a moment, never throws,
+                // can't be hurt. 6: goes to the middle of the snow and stays there.
+                fighter& w = _fighters[index];
+                w.lives = LIVES;
+                pad p;
+
+                if(w.stun > 0 || w.b.plan_timer > 0)
+                {
+                    --w.b.plan_timer;
+                }
+                else if(w.b.goal_x == 0 || ! follow(index, p) || ++w.b.waited > 400)
+                {
+                    w.b.waited = 0;
+                    point spot = patrol_spot();
+
+                    for(int tries = 0; tries < 8 && (bn::abs(spot.x - w.x) + bn::abs(spot.y - w.y)).integer() > 72; ++tries)
+                    {
+                        spot = patrol_spot();
+                    }
+
+                    if(SBT_SNOW_BOT_STYLE == 6)
+                    {
+                        spot = { 40, 22 };
+                    }
+
+                    set_goal(w.b, spot.x, spot.y);
+                    w.b.plan_timer = sb::rand_range(20, 100);
+                }
+
+                return p;
+            }
+
             if(SBT_SNOW_BOT_STYLE == 2)
             {
                 // The masher: a random direction, A and B every few frames.
@@ -3774,6 +4615,11 @@ namespace
             if(f.roll > 0)
             {
                 return pad();
+            }
+
+            if(SBT_SNOW_BOT_STYLE == 4 && b.seen_ball >= 0 && ! _balls[b.seen_ball].active)
+            {
+                b.seen_ball = -1;
             }
 
             // It rolls out of the way where the CPUs sidestep, and out of a charge too.
@@ -3878,6 +4724,14 @@ namespace
 
         void land(ball& b, int x, int y, bool in_air)
         {
+#ifdef SBT_SNOW_BOT
+            if(b.aimed > 0 && ! b.hit)
+            {
+                bool dodged = _fighters[b.aimed].b.dodged >= _press_frame;
+                _aimed_dodged += dodged;
+                _free_dodged += dodged && b.aimed_free;
+            }
+#endif
             b.active = false;
             b.sprite.reset();
             b.shadow.reset();
@@ -3951,6 +4805,10 @@ namespace
                            (b.speed * 10).integer(), " you charge ", f.charge, " walk ", f.walk, " steady ", f.steady,
                            " roll ", f.roll, " plan ", int(f.b.state), " their plan ", int(o.b.state), " on you ", after_you(-1));
                 }
+#endif
+#ifdef SBT_SNOW_BOT
+                b.hit = true;
+                _aimed_hits += b.aimed > 0;
 #endif
                 land(b, bx, by, true);
                 hurt(i, b.dir);
@@ -4114,19 +4972,70 @@ namespace
             return score >= ENDLESS_FIVE ? 5 : score >= ENDLESS_FOUR ? 4 : score >= ENDLESS_THREE ? 3 : 2;
         }
 
-        static int endless_level(int score)
+        // How they play at a score: ENDLESS_RAMP, blended.
+        void endless_ramp(int score)
         {
-            return score >= ENDLESS_HARD ? 2 : score >= ENDLESS_MEDIUM ? 1 : 0;
+            if(score == _endless_score)
+            {
+                return;
+            }
+
+            _endless_score = score;
+            int row = 0;
+
+            while(row < ENDLESS_ROWS - 2 && score >= ENDLESS_RAMP[row + 1].hits)
+            {
+                ++row;
+            }
+
+            const endless_def& a = ENDLESS_RAMP[row];
+            const endless_def& b = ENDLESS_RAMP[row + 1];
+            int span = b.hits - a.hits, at = bn::min(score - a.hits, span);
+            auto blend = [span, at](int from, int to) { return from + (to - from) * at / span; };
+            _endless.reaction = blend(a.reaction, b.reaction);
+            _endless.dodge_percent = blend(a.dodge_percent, b.dodge_percent);
+            _endless.sidestep_percent = blend(a.sidestep_percent, b.sidestep_percent);
+            _endless.throw_gap = blend(a.throw_gap, b.throw_gap);
+            _endless.lead_percent = blend(a.lead_percent, b.lead_percent);
+            _endless.charge_percent = blend(a.charge_percent, b.charge_percent);
+            _aim = blend(a.aim, b.aim);
+            _volley = blend(a.volley, b.volley);
+            _breather_every = blend(a.breather_every, b.breather_every);
+            _breather_length = blend(a.breather, b.breather);
+        }
+
+        // Every so often everybody backs off to their own corner for a moment, then comes again.
+        void update_breather()
+        {
+            if(_breather > 0)
+            {
+                --_breather;
+                return;
+            }
+
+            if(--_breather_wait > 0)
+            {
+                return;
+            }
+
+            _breather = _breather_length;
+            _breather_wait = _breather_every;
+
+            for(int i = 1; i < _fighters.size(); ++i)
+            {
+                _fighters[i].b.think = bn::min(_fighters[i].b.think, i * 2);    // now (not all in one frame: CPU time)
+            }
         }
 
         void endless_update()
         {
-            int score = _fighters[0].hits;
-            int level = endless_level(score);
+            int score = _fighters[0].hits + ENDLESS_START;
+            endless_ramp(score);
+            update_breather();
 
-            if(level != _level)
+            if(_volley_wait > 0)
             {
-                _level = level;
+                --_volley_wait;
             }
 
             // Knocked-out people leave once they've lain in the snow for a moment.
@@ -4141,6 +5050,8 @@ namespace
                     f.body.reset();
                     f.held.reset();
                     f.active = false;
+                    _last_out[1] = _last_out[0];
+                    _last_out[0] = f.who;
                     _order_dirty = true;
                 }
 
@@ -4202,6 +5113,9 @@ namespace
                 {
                     _heart_count = 0;
                     _heart_timer = HEART_FRAMES;
+#ifdef SBT_SNOW_BOT
+                    ++_hearts_shown;
+#endif
                     sb::sfx(bn::sound_items::sfx_doormat);
                     show_banner("A heart! Get it!", sb::text_color::YELLOW, 75);
                 }
@@ -4214,6 +5128,9 @@ namespace
             {
                 SB_EV("snowball heart taken, seconds left ", _heart_timer / 60, " lives ", you.lives + 1);
                 you.lives = bn::min(you.lives + 1, LIVES);
+#ifdef SBT_SNOW_BOT
+                ++_hearts_taken;
+#endif
                 clear_heart();
                 sb::sfx(bn::sound_items::sfx_point);
                 show_banner("+1 heart", sb::text_color::YELLOW, 60);
@@ -4318,6 +5235,50 @@ namespace
             _order_dirty = true;
         }
 
+        // Who walks in next: a type there's fewest of (a mix), not somebody who just went out, and never only
+        // shy ones (somebody is always coming at you).
+        int newcomer() const
+        {
+            int types[MOVE_TYPES] = {};
+            int best = 0, best_cost = 1 << 20;
+
+            for(int i = 1; i < _fighters.size(); ++i)
+            {
+                const fighter& f = _fighters[i];
+                types[int(f.b.type)] += f.active && ! f.out;
+            }
+
+            bool only_shy = types[0] + types[1] + types[2] == 0;
+
+            for(int c = 0; c < sb::character_count; ++c)
+            {
+                bool here = c == sb::player_character();
+
+                for(const fighter& f : _fighters)
+                {
+                    here |= f.active && f.who == c;
+                }
+
+                if(here)
+                {
+                    continue;
+                }
+
+                move_type type = move_type_of(c);
+                int cost = types[int(type)] * 40 + sb::rand_range(0, 30);
+                cost += c == _last_out[0] || c == _last_out[1] ? 35 : 0;
+                cost += only_shy && type == move_type::SHY ? 1000 : 0;
+
+                if(cost < best_cost)
+                {
+                    best = c;
+                    best_cost = cost;
+                }
+            }
+
+            return best;
+        }
+
         // Someone new walks in, at the starting spot farthest from you, blinking for a moment.
         void walk_in()
         {
@@ -4332,30 +5293,6 @@ namespace
             }
 
             if(slot < 0)
-            {
-                return;
-            }
-
-            // Somebody not in the arena already.
-            int choices[sb::character_count];
-            int count = 0;
-
-            for(int c = 0; c < sb::character_count; ++c)
-            {
-                bool here = false;
-
-                for(const fighter& f : _fighters)
-                {
-                    here |= f.active && f.who == c;
-                }
-
-                if(! here)
-                {
-                    choices[count++] = c;
-                }
-            }
-
-            if(count == 0)
             {
                 return;
             }
@@ -4385,9 +5322,11 @@ namespace
                 }
             }
 
-            enter(slot, choices[sb::rand_range(0, count - 1)], arena.spawns[best], 1);
+            enter(slot, newcomer(), arena.spawns[best], 1);
             _fighters[slot].invuln = ENDLESS_ENTRY_SAFE;
             know_places(slot);
+            _fighters[slot].b.seen_frame[0] = _frame;       // it sees you as it walks in
+            _fighters[slot].b.seen_dir = you.facing;
         }
 
         // ---------------------------------------------------------------- the round
@@ -4416,6 +5355,9 @@ namespace
                     _won = true;
                     _player_place = 1;
                     _fighters[0].cheer = true;
+#ifndef SBT_SNOW_BOT
+                    sb::bank_ornament(sb::GAME_SNOWBALL, _level, 1);     // saved now; its banner comes with the results
+#endif
                     show_banner("You win!", sb::text_color::YELLOW, OVER_FRAMES);
                 }
                 else
@@ -5500,9 +6442,29 @@ namespace
             game.reset(mode, level);
             game.set_hud_visible(true);
 
+            bn::fixed cpu_peak, cpu_sum;
+            int frames = 0, slow = 0;
+
             while(game.step())
             {
                 sb::update();
+
+                if(++frames > 60 && game.seconds() > 0)
+                {
+                    cpu_peak = bn::max(cpu_peak, bn::core::last_cpu_usage());
+                    cpu_sum += bn::core::last_cpu_usage() / 64;
+                    slow += bn::core::last_cpu_usage() > 1;
+                }
+
+                if(frames == 1200)
+                {
+                    BN_LOG("Snowball cpu: peak % ", (cpu_peak * 100).integer(), " average % ",
+                           (cpu_sum * 6400 / frames).integer(), " frames over 100%: ", slow);
+                    slow = 0;
+                    cpu_peak = 0;
+                    cpu_sum = 0;
+                    frames = 0;
+                }
             }
 
             int r = ++rounds[level];
@@ -5520,6 +6482,12 @@ namespace
                    " jittery seconds ", game.busy_seconds(),
                    " by dodge ", game.busy_by(1), " detour ", game.busy_by(2), " turn ", game.busy_by(3), " slide ",
                    game.busy_by(4), " path ", game.busy_by(5), " charge ", game.busy_by(6), " cover ", game.busy_by(7));
+
+            if(mode == MODE_ENDLESS)
+            {
+                game.log_endless();
+            }
+
             game.clear_hud();
         }
     }

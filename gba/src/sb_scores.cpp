@@ -350,7 +350,7 @@ namespace sb
         };
 
         // The page a game opens on: the last one in its row with a score (Endless or Ma Long, else the hardest level, as in
-        // the list), else its first. -1 if they're all still hidden (Snow Dash before the skis, Winter Derby before its Gold).
+        // the list), else its first. -1 if they're all still hidden (Snow Dash before the skis, Winter Derby before the bells).
         int first_page(int game_id)
         {
             int first = -1;

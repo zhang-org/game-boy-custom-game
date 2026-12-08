@@ -18,7 +18,9 @@ AUDIOTOOL		:=
 DMGAUDIO    	:=
 DMGAUDIOBACKEND	:=  default
 ROMTITLE    	:=  XMAS PARK
-ROMCODE     	:=  ZSBE
+# Change ROMCODE's two digits with every release (v0.8: ZS08, v0.9: ZS09): mGBA then refuses a save state of
+# the version before instead of hanging on it (decision 0113). It has nothing to do with the .sav file.
+ROMCODE     	:=  ZS08
 USERFLAGS   	:=
 USERCXXFLAGS	:=
 USERASFLAGS 	:=

@@ -16,8 +16,10 @@
 
 #include "sb_audio.h"
 #include "sb_devlog.h"
+#include "sb_restart.h"
 #include "sb_save.h"
 #include "sb_text.h"
+#include "sb_ui.h"
 
 namespace sb
 {
@@ -130,6 +132,9 @@ namespace sb
             }
         }
 
+        save_icon_frame();
+        save_guard_frame();     // (may start the game again, as may this:)
+        restart_frame();
         g_rng.update();
         ++g_frames;
         bn::core::update();

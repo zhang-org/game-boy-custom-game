@@ -1157,6 +1157,7 @@ void sb::flappy_run()
             popup_tier = tier;
             popup_timer = ORNAMENT_POPUP_FRAMES;
             sfx(bn::sound_items::sfx_record);
+            bank_ornament(GAME_FLAPPY, 0, state.score);     // saved now; its banner comes after the run
         }
     };
 
@@ -1471,25 +1472,15 @@ void sb::flappy_run()
         if(quit)
         {
             // Quit to map mid-run: the score so far still counts as a record (saved first, as after a crash),
-            // and an ornament this run already reached (its pop-up showed) is kept, with the banner, so it's
-            // saved and the map hands it over.
+            // and an ornament this run already reached (its pop-up showed) gets its banner.
             submit_score(GAME_FLAPPY, state.score, player_character());
             best_banner.clear();
-
-            if(progress::tier_for_result(GAME_FLAPPY, 0, state.score) > progress::earned_tier(GAME_FLAPPY))
-            {
-                score_label.clear();
-                notice_label.clear();
-                hint_label.clear();
-                ornament_label.clear();
-                popup_timer = 0;
-                award_ornament(GAME_FLAPPY, 0, state.score);
-            }
-
             score_label.clear();
             notice_label.clear();
             hint_label.clear();
             ornament_label.clear();
+            popup_timer = 0;
+            award_ornament(GAME_FLAPPY, 0, state.score);
             show_top5_place();
             break;
         }
