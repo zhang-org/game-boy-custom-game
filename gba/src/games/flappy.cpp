@@ -1089,13 +1089,13 @@ void sb::flappy_run()
     };
 
     // Pause box; hides our text so it doesn't show through the box.
-    auto pause = [&]() {
+    auto pause = [&](bool count) {
         score_label.set_visible(false);
         notice_label.set_visible(false);
         hint_label.set_visible(false);
         ornament_label.set_visible(false);
         best_banner.set_visible(false);
-        bool leave = game_pause();
+        bool leave = game_pause(count);
         score_label.set_visible(true);
         notice_label.set_visible(true);
         hint_label.set_visible(true);
@@ -1241,7 +1241,7 @@ void sb::flappy_run()
             {
                 goal_panel.hide();    // (a box: it would show beside the pause box)
 
-                if(pause())
+                if(pause(false))
                 {
                     quit = true;
                     break;
@@ -1440,7 +1440,7 @@ void sb::flappy_run()
 
             if(bn::keypad::start_pressed())
             {
-                if(pause())
+                if(pause(true))
                 {
                     quit = true;
                     break;

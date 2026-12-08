@@ -423,7 +423,7 @@ namespace sb
     }
 
     int menu(int x, int y, const bn::span<const bn::string_view>& items, int start, bool allow_cancel,
-             menu_animation* animation)
+             menu_animation* animation, bool start_closes)
     {
         int count = items.size();
         int widest = 0;
@@ -484,6 +484,12 @@ namespace sb
             else if(allow_cancel && bn::keypad::b_pressed())
             {
                 sfx(bn::sound_items::sfx_back);
+                done = true;
+            }
+            else if(start_closes && bn::keypad::start_pressed())
+            {
+                sfx(bn::sound_items::sfx_back);
+                result = MENU_START;
                 done = true;
             }
         }
@@ -834,7 +840,30 @@ namespace sb
         return false;
     }
 
-    bool game_pause()
+    void resume_countdown()
+    {
+        constexpr int x = 13, y = 8, w = 4, h = 3;
+        constexpr bn::string_view numbers[] = { "3", "2", "1" };
+        panel(x, y, w, h);
+        label number;
+
+        for(const bn::string_view& text : numbers)
+        {
+            number.set(0, text_y(y) + 4, text, text_color::BLUE, align::CENTER);    // (the colour of "Paused": it fits)
+            sfx(bn::sound_items::sfx_countdown);
+
+            for(int frame = 0; frame < 30; ++frame)
+            {
+                update();
+            }
+        }
+
+        number.clear();
+        clear_rect(x, y, w, h);
+        update();
+    }
+
+    bool game_pause(bool count)
     {
         SB_LEAK_GUARD("game_pause");
         clear_notice();
@@ -852,7 +881,8 @@ namespace sb
             constexpr bn::string_view all_items[] = { "Continue", "Change level", "How to play", "Quit to map" };
             constexpr bn::string_view short_items[] = { "Continue", "How to play", "Quit to map" };
             bool with_change = g_pause_change_level;
-            int choice = with_change ? menu(8, 7, all_items, 0, true) : menu(8, 7, short_items, 0, true);
+            int choice = with_change ? menu(8, 7, all_items, 0, true, nullptr, true) :
+                                       menu(8, 7, short_items, 0, true, nullptr, true);
             title.clear();
             clear_rect(x, y, w, h);
 
@@ -871,16 +901,21 @@ namespace sb
 
             if(choice == 2)
             {
-                if(show_howto())
+                if(! show_howto())
                 {
-                    update();
-                    return false;   // A on the last page: back to the game
+                    continue;
                 }
 
-                continue;
+                choice = 0;         // A on the last page: back to the game
             }
 
             update();
+
+            if(choice != 3 && count)
+            {
+                resume_countdown();
+            }
+
             return choice == 3;
         }
     }

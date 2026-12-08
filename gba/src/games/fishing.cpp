@@ -4744,7 +4744,7 @@ void sb::fishing_run()
                     {
                         game.prepare_pause();
                         game.set_hud_visible(false);
-                        bool leave = game_pause();
+                        bool leave = game_pause(false);
                         game.set_hud_visible(true);
 
                         if(leave)

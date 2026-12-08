@@ -911,6 +911,12 @@ namespace
             return true;
         }
 
+        // "Get ready": nobody can throw yet
+        bool ready() const
+        {
+            return _phase == phase::READY;
+        }
+
         // Start during the last moment of a round goes straight to the result (instead of pausing: quitting
         // there used to lose a win).
         bool over() const
@@ -6581,7 +6587,7 @@ void sb::snowball_run()
                         else
                         {
                             game.set_hud_visible(false);
-                            bool leave = game_pause();
+                            bool leave = game_pause(! game.ready());
                             game.set_hud_visible(true);
                             game.after_pause();
 

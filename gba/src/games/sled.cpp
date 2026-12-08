@@ -1074,6 +1074,12 @@ namespace
             return _endless;
         }
 
+        // 3, 2, 1 at the top of the hill
+        bool counting() const
+        {
+            return _countdown > 0;
+        }
+
         // The wipeout scene is playing (or has played: until the next run). The pause menu waits.
         bool wiping() const
         {
@@ -7331,7 +7337,7 @@ void sb::sled_run()
                     if(bn::keypad::start_pressed() && ! game.wiping() && ! game.cheering())
                     {
                         game.set_hud_visible(false);
-                        bool leave = game_pause();
+                        bool leave = game_pause(! game.counting());
                         game.set_hud_visible(true);
 
                         if(leave)

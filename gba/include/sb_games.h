@@ -72,13 +72,14 @@ namespace sb
 
     // Scenes (src/)
     void title_scene();
-    bool character_select_scene(bool from_map);     // true: B, back without choosing (only from the map)
+    bool character_select_scene();      // true: B, back without choosing
     // The three save files (decision 0089): picks one and loads it. `saved`: Settings > Save & Exit came here, so it
     // says "Saved! You can switch off now." `changed` is set when another save is behind the getters now (another file,
     // or the played one was erased). Returns false if B was pressed (back to the title).
     bool save_file_scene(bool saved, bool& changed);
-    // The way into the game: the title (not when `saved`), the save files, then character select. In the dev ROM it stops
-    // after the title if a scenario was picked there. Returns `changed` (above): the map must forget what it remembers.
+    // The way into the game: the title (not when `saved`), the save files, then character select (B: back to the save
+    // files). In the dev ROM it stops after the title if a scenario was picked there. Returns `changed` (above): the map
+    // must forget what it remembers.
     bool opening_scenes(bool saved = false);
     void world_map_scene();
 }
