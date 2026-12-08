@@ -112,7 +112,7 @@ mkdir -p "$ADD/Emu/GBA"
 awk '{ print } NR == 1 { print "sh /mnt/SDCARD/.tmp_update/startup/christmas_park_title.sh \"$1\"" }' "$SRC/Emu/GBA/launch.sh" > "$ADD/Emu/GBA/launch.sh" || die "could not read Emu/GBA/launch.sh."
 if [ -n "$MULTI" ]; then # the Single player / Multiplayer screen comes first; it answers whether to go on with the GBA game
   mkdir -p "$ADD/ChristmasPark"; cp "$MULTI"/* "$ADD/ChristmasPark/" || die "could not read '$MULTI'."
-  awk '{ print } NR == 1 { print "sh /mnt/SDCARD/ChristmasPark/park.sh \"$1\" || exit 0" }' "$ADD/Emu/GBA/launch.sh" > "$WORK/launch" && mv "$WORK/launch" "$ADD/Emu/GBA/launch.sh" || die "could not change launch.sh."
+  awk '{ print } NR == 2 { print "sh /mnt/SDCARD/ChristmasPark/park.sh \"$1\" || exit 0" }' "$ADD/Emu/GBA/launch.sh" > "$WORK/launch" && mv "$WORK/launch" "$ADD/Emu/GBA/launch.sh" || die "could not change launch.sh."
 fi
 chmod 755 "$ADD/Emu/GBA/launch.sh"
 find "$ADD" \( -name '._*' -o -name .DS_Store \) -type f -exec rm -f {} +

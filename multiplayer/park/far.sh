@@ -10,10 +10,9 @@ unset LD_PRELOAD
 if [ -d $sys ]; then
     export LD_LIBRARY_PATH=/lib:/config/lib:/mnt/SDCARD/miyoo/lib:$sys/lib:$sys/lib/parasyte
     curl="$sys/bin/curl --cacert $dir/ca.pem"
-    if [ "$(date +%Y)" -lt 2026 ]; then # a Miyoo that lost its clock can't check the service's certificate: take the time from the internet
-        now=$($curl -4 -sI -m 8 http://www.cloudflare.com/ | tr -d '\r' | awk '/^[Dd]ate:/ { split($5, a, " "); m = (index("JanFebMarAprMayJunJulAugSepOctNovDec", $4) + 2) / 3; split($6, t, ":"); printf "%04d%02d%02d%s%s", $5, m, $3, t[1], t[2] }')
-        [ ${#now} = 12 ] && date -u -s "$now"
-    fi
+    # A Miyoo has no real clock, and with the wrong date it can't check the service's certificate: take the date from the internet
+    now=$($curl -4 -sI -m 8 http://www.cloudflare.com/ | tr -d '\r' | awk '/^[Dd]ate:/ { m = (index("JanFebMarAprMayJunJulAugSepOctNovDec", $4) + 2) / 3; split($6, t, ":"); printf "%04d%02d%02d%s%s", $5, m, $3, t[1], t[2] }')
+    [ ${#now} = 12 ] && [ "$(date -u +%Y%m%d)" != "${now%????}" ] && date -u -s "$now" >/dev/null
 else curl=curl; fi
 ask() { what=$1; shift; $curl -4 -s -f -m 12 -X POST -H "X-Park-Key: $FAMILY_KEY" "$@" "$PARK_URL/$what"; }
 echo $$ > $run/far.pid

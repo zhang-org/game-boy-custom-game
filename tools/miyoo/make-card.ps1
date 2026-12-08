@@ -166,7 +166,7 @@ if ($Multiplayer) { # the Single player / Multiplayer screen comes first; it ans
   if (-not (Test-Path -LiteralPath (Join-Path $Multiplayer 'park_libretro.so')) -or -not (Test-Path -LiteralPath (Join-Path $Multiplayer 'park.sh'))) { Die "'$Multiplayer' is not the multiplayer build (multiplayer/park/build.sh makes it)." }
   Add-Dir 'ChristmasPark'
   foreach ($f in Get-ChildItem -LiteralPath $Multiplayer -File) { Add-Bytes "ChristmasPark/$($f.Name)" ([System.IO.File]::ReadAllBytes($f.FullName)) }
-  $first = 'sh /mnt/SDCARD/ChristmasPark/park.sh "$1" || exit 0' + "`n" + $first
+  $first += 'sh /mnt/SDCARD/ChristmasPark/park.sh "$1" || exit 0' + "`n"
 }
 Add-Bytes 'Emu/GBA/launch.sh' ($Latin1.GetBytes($launch.Insert($i, $first)))
 

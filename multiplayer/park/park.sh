@@ -6,7 +6,9 @@
 dir=/mnt/SDCARD/ChristmasPark; sys=/mnt/SDCARD/.tmp_update; rom=/mnt/SDCARD/Emu/GBA/../../Roms/GBA/christmas_park.gba
 if [ -n "$1" ]; then
     case "$1" in */christmas_park.gba) ;; *) exit 0 ;; esac
-    [ "$(cat /tmp/prev_state 2>/dev/null)" = mainui ] && [ -f $dir/park_libretro.so ] || exit 0
+    # coming back from the GameSwitcher: only if MENU was pressed on our own screen
+    [ "$(cat /tmp/prev_state 2>/dev/null)" = mainui ] || [ "$(cat /tmp/park/next 2>/dev/null)" = menu ] || exit 0
+    [ -f $dir/park_libretro.so ] || exit 0
 fi
 done_() { # puts the Wi-Fi and the buttons back
     rm -f /tmp/disable_menu_button /tmp/stay_awake
