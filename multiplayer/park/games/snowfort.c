@@ -1,15 +1,15 @@
 // Snow Fort: a snowball fight, last one standing. 3 hearts each.
 // Hold A to charge a snowball, let go to throw it the way you face (a tap is a quick short throw). B rolls: nothing hits
-// you while you roll. Snow walls stop snowballs and crumble after 3 hits. After 30 seconds a blizzard closes in: outside
+// you while you roll. Snow walls stop snowballs and crumble after 3 hits. After 20 seconds a blizzard closes in: outside
 // the circle you lose a heart every 2 seconds. Now and then a heart appears in the middle.
 // Who is out floats on as a cloud and drops snow lumps: they bonk people and walls, but never take a heart.
 #include "../park.h"
 
 enum { HEARTS = 3, WALLS = 64, BALLS = 60, FXS = 24, FEED = 3, NOBODY = -1 };
 enum { WALK = 320, SLOW = 154, TAP = 12, FULL = 42, WINDUP = 4, COOL = 26, BUFFER = 9,   // speeds in 1/256 pixel a frame, times in frames
-       TAP_SPEED = 691, LONG_SPEED = 900, TAP_RANGE = 76, LONG_RANGE = 184,
+       TAP_SPEED = 691, LONG_SPEED = 800, TAP_RANGE = 76, LONG_RANGE = 172,
        ROLL = 14, ROLL_COOL = 45, SAFE = 90, STUN = 14,
-       CLOSING = 1800, SMALL = 4200, LAST = 4800, CLOSED = 5160, END = 6500, SMALL_RY = 34, CHILL = 120,
+       CLOSING = 1200, SMALL = 2700, LAST = 3300, CLOSED = 3660, END = 5000, SMALL_RY = 34, CHILL = 120,
        FALL = 45, SKY = 40, GRACE = 8 }; // GRACE: two people out within this many frames share the place
 enum { FX_SPLAT, FX_PUFF, FX_WALL, FX_HIT, FX_HEART, FX_LUMP };
 
@@ -322,6 +322,29 @@ static unsigned hash(int x, int y) { unsigned h = x * 374761393u + y * 668265263
 static void pointer(int x, int y, int angle, int color) { // a small arrow
     for (int pass = 0; pass < 2; pass++) for (int i = 0; i < 8; i += 1) { int r = (7 - i) / 2 + !pass; disc(x + icos(angle) * i / 256, y + isin(angle) * i / 256, r, r, pass ? color : RGB(32, 24, 40)); }
 }
+// people just outside the picture: a face at the edge, pointing at them. The nearest 4, and never on top of each other
+static void draw_badges(const Fort *g, const Match *m, int see, int ox, int oy) {
+    int bx[4], by[4], n = 0, tried = 1 << see;
+    while (n < 4) {
+        int best = NOBODY, near = 220 * 220, clear = 1;
+        for (int p = 0; p < MAXP; p++) {
+            int px = ox + g->man[p].x / ONE, py = oy + g->man[p].y / ONE - 5, d = (px - 120) * (px - 120) + (py - 97) * (py - 97);
+            if (tried >> p & 1 || !alive(g, m, p) || (px > -4 && px < GW + 4 && py > 12 && py < GH + 4) || d > near) continue;
+            best = p; near = d;
+        }
+        if (best < 0) return;
+        tried |= 1 << best;
+        int px = ox + g->man[best].x / ONE, py = oy + g->man[best].y / ONE - 5, x = clampi(px, 15, GW - 16), y = clampi(py, 30, GH - 16), a = iatan(py - y, px - x);
+        for (int i = 0; i < n; i++) if (abs(bx[i] - x) < 19 && abs(by[i] - y) < 19) clear = 0;
+        if (!clear) continue;
+        bx[n] = x; by[n++] = y;
+        pointer(x + icos(a) * 6 / 256, y + isin(a) * 6 / 256, a, color_of(m, best));
+        disc(x, y, 9, 9, RGB(32, 24, 40)); disc(x, y, 8, 8, color_of(m, best));
+        Sheet head = art_mini[m->who[best]]; // the top of the person looking at you
+        head.h = 11;
+        sprite(&head, 0, x, y, 0);
+    }
+}
 static void draw_field(const Fort *g, int ox, int oy, int tick) { // ox, oy: where the field's top left is on the screen
     const int snow = RGB(216, 224, 240), bank = RGB(200, 212, 240), line1 = RGB(152, 176, 224), white = RGB(248, 248, 248), pale = RGB(184, 204, 240);
     static const uint16_t bulbs[4] = { RGB(232, 48, 48), RGB(248, 208, 48), RGB(48, 168, 72), RGB(64, 120, 240) };
@@ -471,6 +494,7 @@ static void draw(const void *state, const Match *m, int me) {
             sprite(&art_wall, 3 - w->hp, ox + w->x + shake, oy + w->y - 3, 0);
         }
     }
+    if (big && see >= 0) draw_badges(g, m, see, ox, oy); // under the snowballs, so that you see those coming
     for (int i = 0; i < BALLS; i++) if (g->ball[i].left) sprite(&art_snowball, 0, ox + g->ball[i].x / ONE, oy + g->ball[i].y / ONE - (g->ball[i].left < 10 ? g->ball[i].left : 10), 0);
     for (int i = 0; i < FXS; i++) {
         const Fx *f = &g->fx[i];
@@ -487,13 +511,7 @@ static void draw(const void *state, const Match *m, int me) {
     for (int p = 0; p < MAXP; p++) if (m->here[p] && !g->man[p].hearts && p != me) draw_cloud(m, &g->man[p], p, ox, oy, me);
     if (my && !my->hearts) draw_cloud(m, my, me, ox, oy, me);
 
-    // arrows: others just outside the picture, and the way out of the blizzard
-    if (big && see >= 0) for (int p = 0; p < MAXP; p++) {
-        if (p == see || !alive(g, m, p)) continue;
-        int px = ox + g->man[p].x / ONE, py = oy + g->man[p].y / ONE - 5, dx = px - 120, dy = py - 97;
-        if ((px > -4 && px < GW + 4 && py > 12 && py < GH + 4) || dx * dx + dy * dy > 220 * 220) continue;
-        pointer(clampi(px, 10, GW - 11), clampi(py, 25, GH - 11), iatan(py - clampi(py, 25, GH - 11), px - clampi(px, 10, GW - 11)), seat_color[p]);
-    }
+    // the way out of the blizzard
     int cold = my && my->hearts && g->end <= GRACE && m->tick >= CLOSING && outside(g, m->tick, my->x / ONE, my->y / ONE);
     if (cold) {
         int a = iatan(g->h / 2 - my->y / ONE, g->w / 2 - my->x / ONE), far = 20 + (m->tick / 8 & 1) * 2;

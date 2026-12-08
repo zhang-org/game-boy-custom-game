@@ -2,6 +2,8 @@
 """Copies art, font, sounds and songs out of Christmas Park (gba/) into assets/. Run it again when that art changes.
 Needs Pillow, ffmpeg and libxmp (brew install libxmp)."""
 import pathlib, subprocess, sys
+sys.dont_write_bytecode = True
+import make_audio
 from PIL import Image
 
 here = pathlib.Path(__file__).resolve().parent
@@ -83,6 +85,10 @@ subprocess.run(["cc", "-o", out / "render_song", here / "render_song.c", f"-I{xm
 for s in songs:
     subprocess.run([out / "render_song", gba / f"audio/{s}_song.mod", out / f"song_{s}.raw"], check=True)
     files.append(("song_" + s, (out / f"song_{s}.raw").stat().st_size))
+subprocess.run([sys.executable, here / "make_audio.py", out], check=True) # our newer sounds and songs, made from code
+for kind, names, new in (("sfx", sfx, make_audio.SFX), ("song", songs, make_audio.songs())):
+    names += new
+    files += [(f"{kind}_{n}", (out / f"{kind}_{n}.raw").stat().st_size) for n in new]
 asm = ["#ifdef __APPLE__", ".section __TEXT,__const", "#define S(n) .globl _##n %% .private_extern _##n %% _##n: .incbin ", "#else", ".section .note.GNU-stack,\"\",%progbits",
        ".section .rodata", "#define S(n) .global n ; .hidden n ; n: .incbin ", "#endif"] + [f'S({n}) "assets/{n}.raw"' for n, _ in files]
 (out / "sounds.S").write_text("\n".join(asm) + "\n")

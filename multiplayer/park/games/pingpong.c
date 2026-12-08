@@ -19,7 +19,7 @@
 #define CHEER 50
 #define TRAIL 9
 #define DONE_CHEER 90 // after the last point, before the results
-#define LONGEST (8 * 60 * 60)
+#define LONGEST (4 * 60 * 60) // two people who never charge can rally forever
 #define IDLE_SERVE 600 // a server who does nothing for 10 seconds gets a weak serve, so the match never waits for them
 
 enum { SERVE, RALLY, POINT, DONE };
@@ -296,8 +296,9 @@ static void move(Pong *g, int p, int b) {
 
 // ---- the serve: hold, and let go when the marker is in the red box
 static void serve(Pong *g, int b, int quality) { // 0 weak, 1 ok, 2 strong, 3 perfect
-    static const int8_t fast_frames[4] = { 46, 40, 34, 21 }, spin_frames[4] = { 58, 55, 50, 46 };
+    static const int8_t fast_frames[4] = { 46, 40, 34, 24 }, spin_frames[4] = { 58, 55, 50, 46 };
     static const int32_t spins[4] = { PX(0.008), PX(0.015), PX(0.022), PX(0.03) };
+    // Christmas Park has 21 for a perfect fast serve (24 on Easy): between two people that was an ace far too often
     int p = g->server, s = side(p), top = g->aiming == 1, aim = b & BTN_LEFT ? -1 : b & BTN_RIGHT ? 1 : 0;
     Player *me = &g->p[p];
     me->serve_swing = SERVE_SWING;
@@ -415,7 +416,7 @@ static void check_hit(Pong *g) {
         }
     } else if (g->ball.h >= HIT_MIN_H && dz >= PX(-4) && dz <= REACH_BACK && dx <= (hard ? FAST_REACH : REACH_X)) {
         if (hard) push(g, p, FLOAT_FRAMES, PX(18));
-        else push(g, p, 50 - clamp(g->hits / 2, 0, 8), PX(22));
+        else push(g, p, 50 - clamp(g->hits / 2, 0, 14), PX(22));
     } else if (!g->whiffed && dz > REACH_BACK && dx <= REACH_X + PX(14)) {
         g->whiffed = 1;
         swing(g, p, ball_spot(g));

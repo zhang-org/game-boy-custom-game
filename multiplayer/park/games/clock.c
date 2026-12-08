@@ -1,83 +1,156 @@
-// Stop the Clock: the timer disappears, the closest press to the target time wins the round. Five rounds.
+// Stop the Clock: a clock ticks three times and hides. Keep counting and press A at the right moment. Five rounds.
+// Rounds differ: counting up, counting down, bells, a clock that is too fast or too slow. The last one counts double.
+// The closest person gets 3 points, the next 2, then 1 (with two people: 2 and 1). No press, no points.
+// B puts up your "OK" sign without stopping, once a round, to make the others nervous.
 // This is the example game: a state struct, start, step, draw, and the GameDef at the bottom.
 #include "../park.h"
 
-enum { ROUNDS = 5, SHOW = 110, LATEST = 240, REVEAL = 230 }; // frames: the target alone, how long after the target it waits, the answer
+enum { ROUNDS = 5, TICKS = 3, SHOW = 150, LATEST = 180, REVEAL = 280, TOTALS = 200 }; // frames: the task alone, how long after the target it waits, the answer, when it shows the scores
 enum { READY, RUN, ANSWER };
+enum { UP, DOWN, BELLS, ODD };          // kinds of rounds
 typedef struct {
-    int32_t round, phase, t, target;    // target in frames
-    int32_t stopped[MAXP];              // the frame they pressed, 0: not yet
-    int32_t won[MAXP];                  // this round
+    int32_t round, phase, t;
+    int32_t first;                      // the kind of round 2
+    int32_t kind, beat, count;          // a tick takes beat frames; the right moment is tick number count
+    int32_t stopped[MAXP];              // the frame they pressed A, 0: not yet
+    int32_t sign[MAXP];                 // the frame their OK sign went up (A or B), 0: not yet
+    int32_t place[MAXP], points[MAXP];  // this round: how many people were closer, and what they got
 } Clock;
 
 static void next_round(Clock *g, Match *m) {
     g->phase = READY;
     g->t = 0;
-    g->target = (4 + rnd(m, 6)) * 60 + rnd(m, 2) * 30; // 4 to 9.5 seconds
-    for (int p = 0; p < MAXP; p++) g->stopped[p] = g->won[p] = 0;
+    g->kind = g->round == 0 ? UP : g->round < ROUNDS - 1 ? DOWN + (g->first + g->round) % 3 : rnd(m, 4);
+    g->beat = g->kind == BELLS ? 40 + rnd(m, 3) * 15 : g->kind == ODD ? 40 + rnd(m, 2) * 45 : 60;
+    g->count = 5 + rnd(m, g->beat > 60 ? 3 : 5);
+    for (int p = 0; p < MAXP; p++) g->stopped[p] = g->sign[p] = g->place[p] = g->points[p] = 0;
 }
-static void start(void *state, Match *m) { next_round(state, m); }
+static void start(void *state, Match *m) {
+    Clock *g = state;
+    g->first = rnd(m, 3);
+    next_round(g, m);
+}
 
-static int off(const Clock *g, int p) { return g->stopped[p] ? abs(g->stopped[p] - g->target) : 9999; }
+static int off(const Clock *g, int p) { return g->stopped[p] ? abs(g->stopped[p] - g->count * g->beat) : 9999; }
+static int last_round(const Clock *g) { return g->round == ROUNDS - 1; }
+// the answers appear one by one, the closest person last
+static int shown_at(const Clock *g, const Match *m, int p) { return 30 + 100 * (m->players - 1 - g->place[p]) / m->players; }
+
+static void give_points(Clock *g, Match *m) {
+    for (int p = 0; p < MAXP; p++) {
+        if (!m->here[p]) continue;
+        for (int q = 0; q < MAXP; q++) g->place[p] += m->here[q] && off(g, q) < off(g, p);
+        int best = m->players < 3 ? m->players : 3;
+        if (g->stopped[p] && g->place[p] < best) g->points[p] = (best - g->place[p]) * (last_round(g) ? 2 : 1);
+        m->score[p] += g->points[p];
+    }
+}
 
 static void step(void *state, Match *m) {
     Clock *g = state;
     g->t++;
-    if (g->phase == READY && g->t >= SHOW) { g->phase = RUN; g->t = 0; sfx(m, SFX_GO, EVERYONE); }
-    else if (g->phase == RUN) {
-        int waiting = 0;
+    if (g->phase == READY && g->t >= SHOW) {
+        g->phase = RUN;
+        g->t = 0;
+        if (g->kind != BELLS) sfx(m, SFX_GO, EVERYONE);
+    } else if (g->phase == RUN) {
+        int hidden = g->t > TICKS * g->beat, waiting = 0;
+        if (!hidden && g->t > 0 && g->t % g->beat == 0) sfx(m, g->kind == BELLS ? SFX_BELLS : SFX_COUNTDOWN, EVERYONE);
         for (int p = 0; p < MAXP; p++) {
             if (!m->here[p] || g->stopped[p]) continue;
-            if (m->pressed[p] & BTN_A) { g->stopped[p] = g->t; sfx(m, SFX_CONFIRM, p); }
+            int stop = hidden && m->pressed[p] & BTN_A, fake = hidden && m->pressed[p] & BTN_B;
+            if (stop) g->stopped[p] = g->t;
             else waiting++;
+            if ((stop || fake) && !g->sign[p]) { g->sign[p] = g->t; sfx(m, SFX_CONFIRM, EVERYONE); } // sounds the same, real or not
+            else if (stop) sfx(m, SFX_CONFIRM, p);
         }
-        if (g->t <= 120 && g->t % 60 == 0) sfx(m, SFX_COUNTDOWN, EVERYONE);
-        if (waiting && g->t < g->target + LATEST) return;
-        int best = 9999;
-        for (int p = 0; p < MAXP; p++) if (m->here[p] && off(g, p) < best) best = off(g, p);
-        for (int p = 0; p < MAXP; p++) if (m->here[p] && best < 9999 && off(g, p) == best) { g->won[p] = 1; m->score[p]++; sfx(m, SFX_POINT, p); }
+        if (waiting && g->t < g->count * g->beat + LATEST) return;
+        give_points(g, m);
         g->phase = ANSWER;
         g->t = 0;
-    } else if (g->phase == ANSWER && g->t >= REVEAL) {
-        if (++g->round >= ROUNDS) { g->round = ROUNDS - 1; m->over = 1; }
-        else next_round(g, m);
+    } else if (g->phase == ANSWER) {
+        for (int p = 0; p < MAXP; p++)
+            if (m->here[p] && g->t == shown_at(g, m, p)) sfx(m, off(g, p) <= 3 ? SFX_PERFECT : g->points[p] ? SFX_POINT : SFX_MISS, p);
+        if (g->t < REVEAL) return;
+        if (last_round(g)) m->over = 1;
+        else { g->round++; next_round(g, m); }
     }
 }
+
+static const char *const bell[] = { "....k....", "...kyk...", "..kYYyk..", "..kYYyk..", ".kYYYyyk.", ".kYYYyyk.", "kYYYYyyyk", "kkkkkkkkk", "...kRk...", "....k...." };
+static const char *const grey_bell[] = { "....k....", "...kek...", "..keeek..", "..keeek..", ".keeeeek.", ".keeeeek.", "keeeeeeek", "kkkkkkkkk", "...kek...", "....k...." };
 
 static void seconds(char t[20], int frames) { snprintf(t, 20, "%d.%02d", frames / 60, frames % 60 * 100 / 60); }
 
-static void draw(const void *state, const Match *m, int me) {
-    const Clock *g = state;
+static void draw_clock(const Clock *g, const Match *m) {
     char t[40];
-    backdrop(&art_night, 0, 0);
-    snprintf(t, sizeof t, "Round %d of %d", g->round + 1, ROUNDS);
-    text(120, 10, t, WHITE);
-    // the clock
-    rect(60, 22, 120, 56, RGB(104, 56, 24)); rect(62, 24, 116, 52, RGB(168, 104, 48)); rect(66, 28, 108, 44, RGB(24, 24, 40));
-    seconds(t, g->target);
-    if (g->phase == READY) { text(120, 36, "Stop at", WHITE); text_big(120, 56, t, YELLOW, 2); }
-    else if (g->phase == RUN) {
-        char goal[60];
-        snprintf(goal, sizeof goal, "Stop at %s", t);
-        text(120, 36, goal, WHITE);
-        if (g->t < 120) seconds(t, g->t); else strcpy(t, "?.??"); // hidden after 2 seconds
-        text_big(120, 56, t, g->t < 120 ? GREEN : RED, 2);
-    } else { text(120, 36, "It was", WHITE); text_big(120, 56, t, YELLOW, 2); }
-    // everyone, in rows of five
-    int n = 0, rows = m->players > 5 ? 2 : 1;
-    for (int p = 0; p < MAXP; p++) {
-        if (!m->here[p]) continue;
-        int in_row = n < 5 ? m->players < 5 ? m->players : 5 : m->players - 5, x = 120 + (n % 5 * 2 - in_row + 1) * 23, y = rows == 1 ? 120 : 106 + n / 5 * 42;
-        n++;
-        mini(m, p, g->phase == ANSWER && g->won[p] ? MINI_CHEER : MINI_DOWN, x, y - (g->phase == ANSWER && g->won[p] ? g->t / 8 % 2 * 2 : 0), 0, me);
-        if (g->phase == ANSWER) {
-            if (g->stopped[p]) seconds(t, g->stopped[p]); else strcpy(t, "---");
-            text(x, y + 18, t, g->won[p] ? YELLOW : WHITE);
-        } else if (g->stopped[p]) text(x, y + 18, "OK", GREEN);
-        for (int i = 0; i < m->score[p]; i++) rect(x - 10 + i * 4, y + 26, 3, 3, RGB(248, 224, 48));
+    int hidden = g->phase == RUN && g->t > TICKS * g->beat + 10, now = g->phase == RUN ? g->t : 0;
+    rect(47, 23, 146, 56, RGB(40, 24, 24)); rect(48, 24, 144, 54, RGB(168, 104, 48)); rect(52, 28, 136, 46, RGB(24, 24, 40));
+    for (int i = 0; i < 10; i++) disc(54 + i * 44 / 3, 24, 9, 3 + i * 7 % 4, RGB(232, 240, 248)); // snow on top
+    if (g->phase == ANSWER) {
+        int winners = 0, who = 0, at = 0;
+        for (int p = 0; p < MAXP; p++) if (m->here[p] && g->stopped[p] && !g->place[p]) { winners++; who = m->who[p]; at = shown_at(g, m, p); }
+        text(120, 38, winners ? "Closest:" : "Nobody stopped!", WHITE);
+        if (winners) text_big(120, 57, g->t < at ? "?" : winners > 1 ? "A tie!" : names[who], YELLOW, 2);
+        return;
     }
-    if (g->phase == RUN && me >= 0 && !g->stopped[me]) text(120, 172, "A: Stop!", YELLOW);
+    if (g->kind == DOWN) strcpy(t, "Count down to 0");
+    else snprintf(t, sizeof t, "%s %d", g->kind == UP ? "Stop at" : g->kind == BELLS ? "Stop at bell" : g->beat < 60 ? "Fast clock! Stop at" : "Slow clock! Stop at", (int)g->count);
+    text(120, 38, t, WHITE);
+    if (g->kind == BELLS) { // one bell for every tick, the last one is the goal
+        for (int i = 0; i < g->count; i++) {
+            int rung = i < TICKS && now >= (i + 1) * g->beat, x = 120 + (i * 2 - g->count + 1) * 7, swing = rung && now < (i + 1) * g->beat + 12;
+            if (i == g->count - 1) { rect(x - 6, 51, 13, 16, RGB(216, 40, 40)); frame(x - 6, 51, 13, 16, RGB(248, 224, 48)); }
+            art(rung ? bell : grey_bell, 10, x, 59 - swing * 3, 0);
+        }
+        return;
+    }
+    int ticks = now * 60 / g->beat; // what the clock says, in its own seconds
+    seconds(t, g->kind == DOWN ? g->count * 60 - ticks : g->phase == READY ? g->count * 60 : ticks);
+    text_big(120, 57, hidden ? "?.??" : t, hidden ? RED : g->phase == READY ? YELLOW : GREEN, 2);
 }
 
-const GameDef game_clock = { "Stop the Clock", "Press A at exactly the right time", { "A: Stop your clock", "It hides after 2 seconds", "Count in your head. 5 rounds" },
-                             10, 0, SONG_CATCH, GAME(Clock), start, step, draw };
+static void draw_person(const Clock *g, const Match *m, int p, int x, int y, int me) {
+    char t[24];
+    int shown = g->phase == ANSWER && g->t >= shown_at(g, m, p), won = shown && g->stopped[p] && !g->place[p];
+    int hop = g->phase == RUN && g->sign[p] && g->t - g->sign[p] < 10 ? 3 : won ? g->t / 8 % 2 * 2 : 0;
+    mini(m, p, won ? MINI_CHEER : MINI_DOWN, x, y - hop, 0, me);
+    if (g->phase == RUN && g->sign[p]) text(x + 17, y - hop, "OK", GREEN);
+    if (shown && g->points[p]) { snprintf(t, sizeof t, "+%d", (int)g->points[p]); text(x + 17, y, t, GREEN); }
+    if (g->phase == ANSWER && g->t < TOTALS) { // how far off: - is early, + is late
+        if (!shown) return;
+        char s[20];
+        seconds(s, off(g, p));
+        snprintf(t, sizeof t, "%s%s", g->stopped[p] < g->count * g->beat ? "-" : "+", s);
+        text(x, y + 18, g->stopped[p] ? t : "---", won ? YELLOW : WHITE);
+    } else { snprintf(t, sizeof t, "%d", (int)m->score[p]); text(x, y + 18, t, YELLOW); }
+}
+
+static void draw(const void *state, const Match *m, int me) {
+    const Clock *g = state;
+    char t[40], s[20];
+    backdrop(&art_night, 0, 0);
+    snprintf(t, sizeof t, "Round %d of %d", (int)g->round + 1, ROUNDS);
+    text(120, 9, last_round(g) ? "Last round: double points!" : t, last_round(g) ? YELLOW : WHITE);
+    draw_clock(g, m);
+    // everyone, in rows of five
+    int n = 0, here = count_here(m), rows = here > 5 ? 2 : 1; // count who is still here, people may have left
+    for (int p = 0; p < MAXP; p++) {
+        if (!m->here[p]) continue;
+        int in_row = n < 5 ? here < 5 ? here : 5 : here - 5;
+        draw_person(g, m, p, 120 + (n % 5 * 2 - in_row + 1) * 23, rows == 1 ? 120 : 102 + n / 5 * 40, me);
+        n++;
+    }
+    // your own line at the bottom
+    if (me < 0 || !m->here[me]) return;
+    if (g->phase == RUN && g->t > TICKS * g->beat) {
+        if (!g->stopped[me]) text(120, 172, g->sign[me] ? "Still counting!  A: Stop" : "A: Stop   B: Pretend", YELLOW);
+    } else if (g->phase == ANSWER && g->t >= shown_at(g, m, me)) {
+        seconds(s, off(g, me));
+        snprintf(t, sizeof t, "You: %s seconds too %s", s, g->stopped[me] < g->count * g->beat ? "early" : "late");
+        text(120, 172, !g->stopped[me] ? "You didn't stop!" : off(g, me) <= 3 ? "Perfect!" : t, off(g, me) <= 3 ? YELLOW : WHITE);
+    }
+}
+
+const GameDef game_clock = { "Stop the Clock", "Press A at exactly the right time", { "A: Stop when you think it's time", "B: Pretend you stopped", "It hides after 3. Keep counting!" },
+                             10, 0, SONG_NONE, GAME(Clock), start, step, draw }; // no music: it would help or spoil the counting

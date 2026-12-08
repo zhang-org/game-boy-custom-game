@@ -1,0 +1,635 @@
+// Gift Vault: everyone together, 6 small rooms seen from the side. Bring the golden key to the vault door, then everybody goes in.
+// Walk, jump (A), lift a friend or a present box onto your head and toss them off again (B), throw the key (B).
+// Everyone is solid: stand on heads, and the lower one can walk around with the whole pile. With someone on your head you can't jump.
+// Heights, weights and buttons follow how many people are awake (nobody who left or put the Miyoo down is waited for).
+// Falling down or holding DOWN for 2 s brings you back to the start of the room. After 60 s there is a hint, after 90 s the door opens by itself.
+// Stars: 1 for 3 rooms solved, 2 for getting through all 6, 3 for that within 3:15. Ends after 5 minutes.
+//
+// Physics: bodies are whole pixels and move 1 pixel at a time, taking along whoever stands on them. So a pile never shakes or falls apart,
+// and nothing can pass through a wall. Bodies that overlap anyway (someone came back in a full spot) don't block each other.
+#include "../park.h"
+
+enum { ROOMS = 6, TOP = 12, LIMIT = 300 * 60, FAST = 195 * 60, HINT = 60 * 60, GIVE_UP = 90 * 60, ASLEEP = 30 * 60, RESET = 120, LATE = 15 * 60, CLOSING = 60 };
+enum { BOX = MAXP, HEAVY, KEY, BODIES };             // bodies: the seats, the present box, the heavy box and the key
+enum { PW = 10, PH = 14, WALK = 320, GRAVITY = 38, JUMP = 716, FALL = 900 }; // a jump is 24 pixels high
+enum { FIX, SHELF, LIFT, SIDE, COLOR };              // platforms: all can be jumped through from below
+enum { STACK, BUTTONS, PUSH, SCALE, COLORS, FINAL };
+
+typedef struct {
+    int16_t x, y, w, h, rx, ry, vx, vy; // top left in pixels, the rest of a pixel, speed (256 is 1 pixel a frame)
+    int16_t ox, oy;                     // only for the picture: slides to the new place after a lift
+    uint8_t on;
+    int8_t face, coyote, want, fly, dust; // fly: just tossed, no braking. dust: puff after landing
+} Body;
+typedef struct { int16_t x, y, w; int8_t kind, owner, dir, wait; } Plat; // owner: only the person with this number can stand on it, -1 all
+typedef struct {
+    Body b[BODIES];
+    Plat plat[6];
+    int32_t plats, room, t, solved, closing, lever;
+    int32_t open, skip, first_in;       // the door: open since (room time), opened by itself, when the first one went in
+    int32_t team, n, here;              // who is awake (bits), how many, and how many are here
+    int32_t weight, pressed, gate[2];   // on the scale; buttons down (bits); gates open
+    int32_t holder, key_home, key_wait, thrower, push_rest, pushers;
+    int16_t idle[MAXP], down[MAXP], back[MAXP]; // back: frames until they return
+    uint8_t in[MAXP], order[MAXP];      // went through the door; mixed order for the colors
+} Vault;
+
+typedef struct { const char *title, *hint; int16_t sx, sy, dx, dy, kx, ky; const char *map[21]; } RoomDef; // start, door (left, floor), key (middle)
+#define CEIL "##############################"
+#define OPEN "#............................#"
+static const RoomDef rooms[ROOMS] = {
+    { "Reach the key!", "B: Lift a friend, who jumps up", 14, 164, 204, 148, 108, 0, {
+        CEIL, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN,
+        "#.......................######", "#.......................######", CEIL, CEIL } },
+    { "Hold the gate open!", "All but one stand on buttons", 12, 84, 206, 164, 30, 150, {
+        CEIL,
+        "#................G...........#", "#................G...........#", "#................G...........#", "#................G...........#",
+        "#................G...........#", "#................G...........#", "#................G...........#", "#................G...........#",
+        "#########################....#",
+        "#.........H..................#", "#.........H..................#", "#.........H..................#", "#.........H..................#", "#.........H..................#",
+        "#.........H..................#", "#.........H..................#", "#.........H..................#", "#.........H..................#",
+        CEIL, CEIL } },
+    { "Push together!", "Everybody push to the right", 14, 164, 206, 124, 176, 108, {
+        CEIL, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN,
+        "#.........########...........#", "#.........########...........#", "#.........########...........#", "#.........########...........#",
+        "#.........########...........#", "#.........########...........#", "#.........########......######", "#.........########......######",
+        "#.......................######", "#.......................######", "#.......................######", CEIL, CEIL } },
+    { "Who takes the lift?", "Present and friends on scale", 12, 164, 208, 148, 52, 60, {
+        CEIL, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN,
+        "#.....................########", "#.....................########", CEIL, CEIL } },
+    { "Find your color!", "Heads are steps to your color", 14, 164, 204, 164, 0, 0, {
+        CEIL, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, CEIL, CEIL } },
+    { "The last vault!", "One on the lift, rest on scale", 10, 156, 12, 76, 108, 0, {
+        CEIL, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN,
+        "#########################....#", OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN, OPEN,
+        "########...........###########", "########...........###########", "########...........###########" } },
+};
+// Buttons: x, floor, and which gate they hold open. The last one is behind the first gate and opens it too.
+static const int16_t buttons[7][3] = { { 64, 84, 0 }, { 86, 84, 0 }, { 108, 84, 0 }, { 120, 164, 1 }, { 142, 164, 1 }, { 164, 164, 1 }, { 160, 84, 0 } };
+enum { BUTTON_W = 14, BACK_BUTTON = 6 };
+static bool has_button(const Vault *g, int i) { return g->room == BUTTONS && (i == BACK_BUTTON || i % 3 < g->here - 1); }
+static int scale_x(const Vault *g) { return g->room == SCALE ? 64 : 154; }
+static int scale_need(const Vault *g) { return g->room == SCALE ? g->n : g->n - 1; } // SCALE: the present counts as one
+enum { SCALE_W = 46 };
+static int owner(const Vault *g, int k) { // the k-th awake person in the mixed order
+    for (int i = 0; i < MAXP; i++) if (g->team >> g->order[i] & 1 && k-- == 0) return g->order[i];
+    return -1;
+}
+
+// ---- bodies that move one pixel at a time
+static int overlap(int a, int aw, int b, int bw) { return (a + aw < b + bw ? a + aw : b + bw) - (a > b ? a : b); }
+static char tile(const Vault *g, int x, int y) {
+    if (x < 0 || x >= GW || y < TOP) return '#';
+    return y >= GH ? '.' : rooms[g->room].map[(y - TOP) >> 3][x >> 3];
+}
+static bool wall(const Vault *g, int x, int y, int w, int h) {
+    for (int yy = y;; yy = yy + 8 < y + h - 1 ? yy + 8 : y + h - 1) {
+        for (int xx = x;; xx = xx + 8 < x + w - 1 ? xx + 8 : x + w - 1) {
+            char c = tile(g, xx, yy);
+            if (c == '#' || (c == 'G' && !g->gate[0]) || (c == 'H' && !g->gate[1])) return true;
+            if (xx == x + w - 1) break;
+        }
+        if (yy == y + h - 1) return false;
+    }
+}
+static bool hits(const Body *a, int x, int y, const Body *b) { return x < b->x + b->w && b->x < x + a->w && y < b->y + b->h && b->y < y + a->h; }
+static bool on_plat(const Vault *g, int i, const Plat *f) {
+    const Body *b = &g->b[i];
+    return f->w && b->y + b->h == f->y && b->vy >= 0 && overlap(b->x, b->w, f->x, f->w) > 0 && (f->owner < 0 || owner(g, f->owner) == i);
+}
+static bool on_ground(const Vault *g, int i) { // on the floor or a platform, not on a head
+    const Body *b = &g->b[i];
+    if (wall(g, b->x, b->y + b->h, b->w, 1)) return true;
+    for (int k = 0; k < g->plats; k++) if (on_plat(g, i, &g->plat[k])) return true;
+    return false;
+}
+static bool someone(const Vault *g, int i, int x, int y, int but) { // is a body there? "but": bits to leave out
+    if (i == KEY) return false;
+    for (int k = 0; k < KEY; k++) if (k != i && g->b[k].on && !(but >> k & 1) && hits(&g->b[i], x, y, &g->b[k]) && !hits(&g->b[i], g->b[i].x, g->b[i].y, &g->b[k])) return true;
+    return false;
+}
+static bool blocked(const Vault *g, int i, int dx, int dy) {
+    const Body *b = &g->b[i];
+    if (dy > 0) for (int k = 0; k < g->plats; k++) if (on_plat(g, i, &g->plat[k])) return true;
+    return wall(g, b->x + dx, b->y + dy, b->w, b->h) || someone(g, i, b->x + dx, b->y + dy, 0);
+}
+static bool above(const Vault *g, int i, int k) { // i touches the top of k
+    const Body *a = &g->b[i], *b = &g->b[k];
+    return i != k && i != KEY && k != KEY && a->on && b->on && a->vy >= 0 && a->y + a->h == b->y && overlap(a->x, a->w, b->x, b->w) > 0;
+}
+static int carrier(const Vault *g, int i) { // whose head i stands on (the one with most of the feet), or -1
+    int best = 0, who = -1;
+    for (int k = 0; k < KEY; k++) if (above(g, i, k)) {
+        int o = overlap(g->b[i].x, g->b[i].w, g->b[k].x, g->b[k].w);
+        if (o > best) { best = o; who = k; }
+    }
+    return who >= 0 && !on_ground(g, i) ? who : -1;
+}
+static int riders(const Vault *g, int i) {
+    int mask = 0;
+    for (int k = 0; k < KEY; k++) if (above(g, k, i) && carrier(g, k) == i) mask |= 1 << k;
+    return mask;
+}
+static bool move(Vault *g, int i, int dx, int dy);
+static void take_along(Vault *g, int mask, int dx, int dy) { // the front one first, whoever that is
+    for (bool again = true; again && mask;) {
+        again = false;
+        for (int k = 0; k < BODIES; k++) if (mask >> k & 1 && move(g, k, dx, dy)) { mask &= ~(1 << k); again = true; }
+    }
+}
+static bool move(Vault *g, int i, int dx, int dy) { // sideways or down, 1 pixel
+    if (blocked(g, i, dx, dy)) return false;
+    int on = i == KEY ? 0 : riders(g, i);
+    g->b[i].x += dx; g->b[i].y += dy;
+    if (on) take_along(g, on, dx, dy);
+    return true;
+}
+static int pile(const Vault *g, int mask) { // these bodies and everything on top of them
+    for (int was = 0; was != mask;) {
+        was = mask;
+        for (int i = 0; i < KEY; i++) if (!(mask >> i & 1)) for (int k = 0; k < KEY; k++) if (was >> k & 1 && above(g, i, k)) mask |= 1 << i;
+    }
+    return mask;
+}
+static bool shift(Vault *g, int mask, int dx, int dy) { // moves all of these at once, or nothing
+    for (int i = 0; i < BODIES; i++) if (mask >> i & 1 && (wall(g, g->b[i].x + dx, g->b[i].y + dy, g->b[i].w, g->b[i].h) || someone(g, i, g->b[i].x + dx, g->b[i].y + dy, mask))) return false;
+    for (int i = 0; i < BODIES; i++) if (mask >> i & 1) { g->b[i].x += dx; g->b[i].y += dy; }
+    return true;
+}
+static bool plat_move(Vault *g, Plat *f, int dx, int dy) { // 1 pixel, with everyone on it
+    int mask = 0;
+    for (int i = 0; i < BODIES; i++) if (g->b[i].on == 1 && !(i == KEY && g->key_home) && on_plat(g, i, f) && (dy || !wall(g, g->b[i].x, f->y, g->b[i].w, 1))) mask |= 1 << i;
+    if (dy < 0 && !shift(g, pile(g, mask), 0, -1)) { // a head against an edge: slide them to the middle of the lift, and wait
+        int side = 0;
+        for (int i = 0; i < KEY; i++) if (mask >> i & 1) side += (g->b[i].x < f->x) - (g->b[i].x + g->b[i].w > f->x + f->w);
+        if (side) take_along(g, mask, side > 0 ? 1 : -1, 0);
+        return side;
+    }
+    f->x += dx; f->y += dy;
+    if (dy >= 0) take_along(g, mask, dx, dy);
+    return true;
+}
+
+// ---- rooms
+static void place(Vault *g, int i, int x, int feet, int w, int h) {
+    g->b[i] = (Body){ .x = x, .y = feet - h, .w = w, .h = h, .on = 1, .face = 1 };
+}
+static void enter(Vault *g, int p) { // at the start of the room, on top of whoever is in the way
+    int slot = 0, y = rooms[g->room].sy;
+    for (int i = 0; g->order[i] != p; i++) slot += g->b[g->order[i]].w > 0; // w: was in this room
+    int x = rooms[g->room].sx + (slot & 3) * 12;
+    place(g, p, x, y, PW, PH);
+    g->b[p].on = 0;
+    for (int k = 0; k < 4; k++, y -= PH) {
+        bool free = true;
+        for (int i = 0; i < KEY; i++) if (i != p && g->b[i].on && overlap(x, PW, g->b[i].x, g->b[i].w) > 0 && overlap(y - PH, PH, g->b[i].y, g->b[i].h) > 0) free = false;
+        if (free) break;
+    }
+    g->b[p].y = y - PH;
+    g->b[p].on = 1;
+}
+static void key_back(Vault *g) {
+    const RoomDef *r = &rooms[g->room];
+    int x = r->kx, y = r->ky;
+    if (g->room == STACK) y = g->plat[0].y - 10;
+    if (g->room == COLORS) { x = g->plat[g->n - 1].x + 9; y = g->plat[g->n - 1].y - 18; }
+    if (g->room == FINAL) y = g->n > 1 ? 110 : 126;
+    Body *k = &g->b[KEY];
+    *k = (Body){ .x = x - 4, .y = y - 4, .w = 8, .h = 8, .on = 1, .face = 1 };
+    g->holder = -1; g->key_home = 1; g->key_wait = 0;
+}
+static int shelf_y(const Vault *g) { return 164 - (g->n < 2 ? 18 : 4 + g->n * 14); } // 2 people: 32, 3: 46, 4: 60 high
+static void add(Vault *g, int kind, int x, int y, int w, int owner) { g->plat[g->plats++] = (Plat){ .x = x, .y = y, .w = w, .kind = kind, .owner = owner, .dir = 1 }; }
+static void color_blocks(Vault *g) { // each head is the step to the next block
+    for (int k = 0; k < 4; k++) g->plat[k].w = k < g->n ? 18 : 0;
+}
+static void count_team(Vault *g, const Match *m) {
+    int all = 0;
+    g->team = g->n = g->here = 0;
+    for (int p = 0; p < MAXP; p++) if (m->here[p]) { all |= 1 << p; g->here++; if (g->idle[p] < ASLEEP) { g->team |= 1 << p; g->n++; } }
+    if (!g->n) { g->team = all; g->n = g->here; }
+    g->n = clampi(g->n, 1, 4);
+}
+static void load(Vault *g, Match *m) {
+    g->t = g->open = g->skip = g->first_in = g->closing = g->lever = g->plats = g->weight = g->pressed = g->gate[0] = g->gate[1] = g->push_rest = g->pushers = 0;
+    memset(g->b, 0, sizeof g->b);
+    for (int i = MAXP - 1; i >= 0; i--) { int k = rnd(m, i + 1), o; g->idle[i] = g->down[i] = g->back[i] = g->in[i] = 0; o = g->order[i]; g->order[i] = g->order[k]; g->order[k] = o; }
+    count_team(g, m);
+    if (g->room == STACK) add(g, SHELF, 88, shelf_y(g), 40, -1);
+    if (g->room == BUTTONS) { add(g, FIX, 184, 144, 14, -1); add(g, FIX, 200, 124, 14, -1); add(g, FIX, 218, 104, 14, -1); }
+    if (g->room == PUSH) place(g, HEAVY, 90, 164, 24, 20);
+    if (g->room == SCALE) { add(g, LIFT, 124, 164, 28, -1); add(g, FIX, 40, 72, 80, -1); place(g, BOX, 182, 148, 12, 12); }
+    if (g->room == COLORS) { for (int k = 0; k < 4; k++) add(g, COLOR, 84 + k * 22, 156 - k * 20, 18, k); color_blocks(g); }
+    if (g->room == FINAL) { add(g, LIFT, 200, 156, 32, 0); add(g, SIDE, 66, 156, 40, -1); }
+    for (int i = 0; i < MAXP; i++) if (m->here[g->order[i]]) enter(g, g->order[i]);
+    key_back(g);
+}
+static void start(void *state, Match *m) {
+    Vault *g = state;
+    for (int i = 0; i < MAXP; i++) g->order[i] = i;
+    load(g, m);
+}
+
+static void platforms(Vault *g, const Match *m) {
+    int need = scale_need(g), on = 0;
+    if (g->room == SCALE || g->room == FINAL) {
+        int floor = g->room == SCALE ? 164 : 156;
+        for (int i = 0; i < KEY; i++) if (g->b[i].on && g->b[i].y + g->b[i].h == floor && g->b[i].vy >= 0 && overlap(g->b[i].x, g->b[i].w, scale_x(g), SCALE_W) > 2) on |= 1 << i;
+        on = pile(g, on);
+        g->weight = __builtin_popcount(on);
+    }
+    for (int k = 0; k < g->plats; k++) {
+        Plat *f = &g->plat[k];
+        if (f->kind == SHELF && m->tick % 2 == 0 && f->y != shelf_y(g)) plat_move(g, f, 0, f->y < shelf_y(g) ? 1 : -1);
+        if (f->kind == SIDE) {
+            if (f->wait) f->wait--;
+            else if (m->tick % 4) { plat_move(g, f, f->dir, 0); if (f->x <= 66 || f->x >= 110) { f->dir = f->x <= 66 ? 1 : -1; f->wait = 40; } }
+        }
+        if (f->kind == LIFT) {
+            int low = g->room == SCALE ? 164 : 156, high = g->room == SCALE ? 72 : 76, goal;
+            if (g->lever || g->open || need < 1) { // goes by itself
+                f->owner = -1;
+                if (f->wait) { f->wait--; continue; }
+                goal = f->dir > 0 ? high : low;
+                if (f->y == goal || !plat_move(g, f, 0, f->y < goal ? 1 : -1)) { f->dir = -f->dir; f->wait = 70; } // too full: down again
+                continue;
+            } else {
+                int w = g->weight < need ? g->weight : need;
+                if (g->room == FINAL) f->owner = 0;
+                goal = low - (low - high) * w * w / (need * need); // the last one on the scale counts most
+                bool rider = false; // an empty lift waits below
+                for (int p = 0; p < MAXP; p++) rider |= g->b[p].on && g->b[p].y + PH <= f->y && overlap(g->b[p].x, PW, f->x, f->w) > 0 && (f->owner < 0 || owner(g, f->owner) == p);
+                if (!rider) goal = low;
+            }
+            if (f->y != goal) plat_move(g, f, 0, f->y < goal ? 1 : -1);
+        }
+    }
+    if (g->room == COLORS) color_blocks(g);
+}
+static void gates(Vault *g, Match *m) {
+    if (g->room != BUTTONS) return;
+    int was = g->pressed, down[2] = { 0, 0 };
+    g->pressed = 0;
+    for (int i = 0; i < 7; i++) if (has_button(g, i)) for (int p = 0; p < MAXP; p++) {
+        const Body *b = &g->b[p];
+        if (b->on && b->y + b->h == buttons[i][1] && b->vy >= 0 && overlap(b->x, PW, buttons[i][0], BUTTON_W) > 1) { g->pressed |= 1 << i; down[buttons[i][2]]++; break; }
+    }
+    if (g->pressed & ~was) sfx(m, SFX_SELECT, EVERYONE);
+    for (int k = 0; k < 2; k++) {
+        bool open = g->open || down[k] >= g->n - 1 || (k == 0 && g->pressed >> BACK_BUTTON & 1);
+        if (!open && g->gate[k]) for (int i = 0; i < BODIES; i++) // never closes on someone
+            if (g->b[i].on && overlap(g->b[i].x, g->b[i].w, k ? 80 : 136, 8) > 0 && (g->b[i].y >= 84) == k) open = true;
+        if (open != g->gate[k]) sfx(m, SFX_DOOR, EVERYONE);
+        g->gate[k] = open;
+    }
+}
+static void heavy(Vault *g, const Match *m) { // moves if everyone awake pushes it, in a row
+    Body *h = &g->b[HEAVY];
+    if (!h->on) return;
+    int mask = 0;
+    for (int again = 1; again;) {
+        again = 0;
+        for (int p = 0; p < MAXP; p++) {
+            const Body *b = &g->b[p];
+            if (!b->on || mask >> p & 1 || (m->held[p] & (BTN_RIGHT | BTN_LEFT)) != BTN_RIGHT) continue;
+            for (int k = 0; k <= HEAVY; k++) if (k == HEAVY || mask >> k & 1) {
+                int gap = g->b[k].x - b->x - b->w;
+                if (gap >= -1 && gap <= 3 && overlap(b->y, b->h, g->b[k].y, g->b[k].h) > 0) { mask |= 1 << p; again = 1; break; }
+            }
+        }
+    }
+    g->pushers = __builtin_popcount(mask);
+    if (g->pushers >= g->n && m->tick % 3 == 0) g->push_rest = move(g, HEAVY, 1, 0) ? 12 : 0; // push_rest: for the shake and the dust
+    else if (g->push_rest) g->push_rest--;
+}
+
+static bool lift(Vault *g, int p) { // the friend or box in front of you, with everything on top
+    Body *b = &g->b[p];
+    int best = 5, who = -1;
+    for (int i = 0; i < HEAVY; i++) {
+        const Body *o = &g->b[i];
+        int gap = b->face > 0 ? o->x - b->x - b->w : b->x - o->x - o->w;
+        if (i != p && o->on && gap >= -4 && gap < best && abs(o->y + o->h - b->y - b->h) <= 8 && o->vy >= 0) { best = gap; who = i; }
+    }
+    if (who < 0) return false;
+    int mask = pile(g, 1 << who), dx = b->x + b->w / 2 - g->b[who].x - g->b[who].w / 2, dy = b->y - g->b[who].y - g->b[who].h;
+    if (mask >> p & 1 || !shift(g, mask, dx, dy)) return false;
+    for (int i = 0; i < KEY; i++) if (mask >> i & 1) { g->b[i].ox = -dx; g->b[i].oy = -dy; g->b[i].vx = g->b[i].vy = 0; }
+    return true;
+}
+static void press_b(Vault *g, Match *m, int p) {
+    Body *b = &g->b[p];
+    int on = riders(g, p);
+    if (on) { // toss the top one of the pile, as high as a jump
+        int top = -1;
+        on = pile(g, on);
+        for (int i = 0; i < HEAVY; i++) if (on >> i & 1 && (top < 0 || g->b[i].y < g->b[top].y)) top = i;
+        Body *o = &g->b[top];
+        o->vx = b->face * 440; o->vy = -JUMP; o->ry = 0; o->coyote = 0; o->fly = 24; o->face = b->face;
+        sfx(m, SFX_WHOOSH, p);
+    } else if (b->coyote && lift(g, p)) sfx(m, SFX_CATCH, p);
+    else if (g->holder == p) {
+        Body *k = &g->b[KEY];
+        *k = (Body){ .x = b->x + 1, .y = b->y + 1, .w = 8, .h = 8, .vx = b->face * 640, .vy = -560, .on = 1, .face = b->face };
+        g->holder = -1; g->thrower = p; g->key_wait = 0;
+        sfx(m, SFX_CAST, p);
+    } else sfx(m, SFX_MISS, p);
+}
+static void fall(Vault *g, Match *m, int i) { // up and down
+    Body *b = &g->b[i];
+    if (b->vy >= 0 && blocked(g, i, 0, 1)) { b->vy = b->ry = 0; return; }
+    b->vy = b->vy + GRAVITY > FALL ? FALL : b->vy + GRAVITY;
+    b->ry += b->vy;
+    while (b->ry >= ONE) {
+        b->ry -= ONE;
+        if (move(g, i, 0, 1)) continue;
+        if (b->vy > 400) { b->dust = 14; if (i < MAXP) sfx(m, SFX_LAND, i); }
+        b->vy = b->ry = 0;
+    }
+    while (b->ry <= -ONE) {
+        b->ry += ONE;
+        if (blocked(g, i, 0, -1)) b->vy = b->ry = 0;
+        else b->y--;
+    }
+}
+static void people(Vault *g, Match *m) {
+    int go[KEY] = { 0 };
+    for (int n = 0; n < KEY; n++) {
+        int p = n < MAXP ? (n + m->tick) % MAXP : n; // nobody is always first
+        Body *b = &g->b[p];
+        if (!b->on || p == HEAVY) continue;
+        bool stands = b->vy >= 0 && blocked(g, p, 0, 1);
+        int dir = 0;
+        if (p < MAXP) {
+            dir = (m->held[p] & BTN_RIGHT ? 1 : 0) - (m->held[p] & BTN_LEFT ? 1 : 0);
+            if (dir) b->face = dir;
+            if (stands) b->coyote = 6; else if (b->coyote) b->coyote--;
+            if (m->pressed[p] & BTN_A) b->want = 7; else if (b->want) b->want--;
+            if (b->want && b->coyote) {
+                if (riders(g, p)) { if (b->want == 7) { sfx(m, SFX_BUMP, p); b->want = 0; } }
+                else { b->vy = -JUMP; b->ry = 0; b->want = b->coyote = 0; stands = false; sfx(m, SFX_JUMP, p); }
+            }
+            if (m->pressed[p] & BTN_B) press_b(g, m, p);
+        }
+        if (stands || dir) b->fly = 0;
+        if (b->fly) b->fly--;
+        else { int to = dir * WALK, by = dir || stands ? 56 : 28; b->vx = b->vx < to ? (b->vx + by > to ? to : b->vx + by) : (b->vx - by < to ? to : b->vx - by); }
+        b->rx += b->vx;
+        go[p] = b->rx / ONE;
+        b->rx -= go[p] * ONE;
+    }
+    // sideways: a few rounds, so people who walk in a row don't hold each other up
+    for (int round = 0; round < 4; round++) for (int n = 0; n < HEAVY; n++) {
+        int p = n < MAXP ? (n + m->tick) % MAXP : n;
+        while (go[p]) { int d = go[p] > 0 ? 1 : -1; if (!move(g, p, d, 0)) break; go[p] -= d; }
+    }
+    for (int p = 0; p < HEAVY; p++) if (go[p] && wall(g, g->b[p].x + (go[p] > 0 ? 1 : -1), g->b[p].y, g->b[p].w, g->b[p].h)) g->b[p].vx = g->b[p].rx = 0;
+    for (int n = 0; n < KEY; n++) { int p = n < MAXP ? (n + m->tick) % MAXP : n; if (g->b[p].on) fall(g, m, p); }
+}
+
+static void open_door(Vault *g, Match *m) {
+    g->open = g->t;
+    g->b[KEY].on = 0; g->holder = -1;
+    sfx(m, SFX_DOOR, EVERYONE); sfx(m, SFX_PERFECT, EVERYONE);
+}
+static bool at_door(const Vault *g, const Body *b) {
+    const RoomDef *r = &rooms[g->room];
+    return abs(b->x + b->w / 2 - r->dx - 12) < 12 && b->y + b->h <= r->dy && b->y + b->h > r->dy - 34; // also on heads in front of it
+}
+static void key(Vault *g, Match *m) {
+    Body *k = &g->b[KEY];
+    if (!k->on) return;
+    if (g->holder >= 0) {
+        const Body *b = &g->b[g->holder];
+        if (b->on) { if (at_door(g, b)) open_door(g, m); return; }
+        if (g->back[g->holder] && m->here[g->holder]) return; // fell down: comes back with the key
+        key_back(g);
+    }
+    if (g->key_home) key_back(g); // follows the shelf or the last block
+    else {
+        k->rx += k->vx;
+        while (abs(k->rx) >= ONE) { int d = k->rx > 0 ? 1 : -1; k->rx -= d * ONE; if (!move(g, KEY, d, 0)) k->vx = k->rx = 0; }
+        fall(g, m, KEY);
+        if (blocked(g, KEY, 0, 1)) k->vx = k->vx * 7 / 8;
+        if (at_door(g, k)) { open_door(g, m); return; }
+        if (++g->key_wait > 600 || k->y > GH) { key_back(g); sfx(m, SFX_GLINT, EVERYONE); }
+    }
+    for (int n = 0; n < MAXP; n++) {
+        int p = (n + m->tick) % MAXP;
+        const Body *b = &g->b[p];
+        if (!b->on || (!g->key_home && p == g->thrower && g->key_wait < 25) || !hits(b, b->x, b->y, k)) continue;
+        g->holder = p; g->key_home = 0; k->vx = k->vy = 0;
+        sfx(m, SFX_POINT, EVERYONE);
+        break;
+    }
+}
+
+static void step(void *state, Match *m) {
+    Vault *g = state;
+    if (m->tick >= LIMIT) { m->over = 1; return; }
+    if (g->closing) {
+        if (++g->closing < CLOSING) return;
+        if (g->room == ROOMS - 1) { m->over = 1; return; }
+        g->room++;
+        load(g, m);
+        return;
+    }
+    g->t++;
+    for (int p = 0; p < MAXP; p++) {
+        Body *b = &g->b[p];
+        if (!m->here[p]) { b->on = 0; continue; }
+        g->idle[p] = m->held[p] || g->in[p] ? 0 : g->idle[p] < ASLEEP ? g->idle[p] + 1 : ASLEEP;
+        g->down[p] = m->held[p] == BTN_DOWN && b->on ? g->down[p] + 1 : 0;
+        if (b->on && (b->y > GH || g->down[p] >= RESET)) { b->on = 0; g->back[p] = 30; g->down[p] = 0; sfx(m, SFX_HURT, p); }
+        else if (g->back[p] && --g->back[p] == 0) { enter(g, p); sfx(m, SFX_DOORMAT, p); }
+    }
+    count_team(g, m);
+    platforms(g, m);
+    gates(g, m);
+    people(g, m);
+    heavy(g, m);
+    if (g->b[BOX].on && g->b[BOX].y > GH) place(g, BOX, 182, 148, 12, 12);
+    for (int i = 0; i < KEY; i++) { Body *b = &g->b[i]; b->ox = b->ox * 3 / 4; b->oy = b->oy * 3 / 4; if (b->dust) b->dust--; }
+    key(g, m);
+    if (g->room == FINAL && !g->lever) for (int p = 0; p < MAXP; p++) {
+        const Body *b = &g->b[p];
+        if (b->on && b->y + b->h <= 76 && b->y > 40 && overlap(b->x, PW, 112, 12) > 0) { g->lever = 1; g->plat[0].dir = -1; g->plat[0].wait = 30; sfx(m, SFX_CONFIRM, EVERYONE); sfx(m, SFX_RUMBLE, EVERYONE); break; }
+    }
+    if (g->t == HINT && !g->open) sfx(m, SFX_GLINT, EVERYONE);
+    if (g->t >= GIVE_UP && !g->open) { open_door(g, m); g->skip = 1; }
+    // through the door. Nobody waits long for the last ones
+    bool all = g->open && ((g->skip && g->t > g->open + 180) || (g->first_in && g->t > g->first_in + LATE));
+    int out = 0;
+    for (int p = 0; p < MAXP; p++) {
+        if (!m->here[p] || g->in[p]) continue;
+        if (g->open && g->t > g->open + 20 && (all || (g->b[p].on && at_door(g, &g->b[p])))) {
+            g->in[p] = 1; g->b[p].on = 0; g->back[p] = 0;
+            if (!g->first_in) g->first_in = g->t;
+            sfx(m, SFX_CONFIRM, EVERYONE);
+        } else out++;
+    }
+    if (out) return;
+    g->closing = 1;
+    if (!g->skip) g->solved++;
+    sfx(m, SFX_BELLS, EVERYONE);
+    m->stars = g->solved >= ROOMS ? (m->tick <= FAST ? 3 : 2) : g->solved >= 3; // doors that opened by themselves are not solved
+}
+
+// ---- the picture
+static void draw_wall(const Vault *g) { // snowy bricks
+    const int dark = RGB(40, 40, 80), brick = RGB(88, 96, 152), light = RGB(120, 136, 192), snow = RGB(240, 248, 248), blue = RGB(176, 208, 240);
+    for (int r = 0; r < 21; r++) for (int c = 0; c < 30; c++) {
+        if (rooms[g->room].map[r][c] != '#') continue;
+        int x = c * 8, y = TOP + r * 8;
+        rect(x, y, 8, 8, brick);
+        rect(x, y, 8, 1, light); rect(x, y + 7, 8, 1, dark);
+        if ((r + c) & 1) rect(x, y, 1, 8, dark);
+        if (c && tile(g, x - 1, y) != '#') rect(x, y, 1, 8, dark);
+        if (c < 29 && tile(g, x + 8, y) != '#') rect(x + 7, y, 1, 8, dark);
+        if (r && tile(g, x, y - 1) != '#') { rect(x, y, 8, 3, snow); rect(x, y + 3, 8, 1, blue); rect(x + (c * 5 & 7) / 2, y + 4, 3, 1, blue); }
+    }
+}
+static void draw_plat(const Vault *g, const Match *m, const Plat *f, int me) {
+    if (!f->w) return;
+    int p = f->owner >= 0 ? owner(g, f->owner) : -1, edge = RGB(32, 24, 48);
+    int body = p >= 0 ? seat_color[p] : f->kind == LIFT ? RGB(232, 176, 40) : RGB(200, 64, 64), low = p >= 0 ? seat_shade[p] : f->kind == LIFT ? RGB(160, 104, 24) : RGB(128, 32, 48);
+    if (f->kind == LIFT) { // ropes
+        line(f->x + 1, TOP + 8, f->x + 1, f->y, RGB(184, 152, 104)); line(f->x + f->w - 2, TOP + 8, f->x + f->w - 2, f->y, RGB(184, 152, 104));
+    }
+    rect(f->x, f->y, f->w, 7, edge);
+    rect(f->x + 1, f->y + 1, f->w - 2, 5, body); rect(f->x + 1, f->y + 5, f->w - 2, 1, low);
+    if (p < 0) for (int x = f->x + 3; x < f->x + f->w - 4; x += 8) for (int k = 0; k < 4; k++) rect(x + k, f->y + 4 - k, 2, 1, RGB(248, 240, 232)); // candy stripes
+    else rect(f->x + 2, f->y + 1, f->w - 4, 1, RGB(248, 248, 248));
+    if (p >= 0 && p == me && g->b[p].on && !on_plat(g, p, f)) sprite(&art_arrow, m->tick / 16 & 1, f->x + f->w / 2, f->y - 8, 0); // this one is yours
+}
+static void draw_door(const Vault *g, const Match *m) {
+    int x = rooms[g->room].dx + 12, y = rooms[g->room].dy - 14, dark = RGB(24, 24, 40);
+    disc(x, y, 15, 14, dark); disc(x, y, 14, 13, RGB(168, 176, 200)); disc(x, y, 11, 11, dark);
+    if (g->open) {
+        int r = g->t - g->open < 20 ? (g->t - g->open) / 2 : 10;
+        disc(x, y, 10, 10, RGB(120, 72, 24));
+        disc(x, y, r, r, m->tick / 8 & 1 ? RGB(248, 224, 112) : RGB(248, 208, 80));
+        disc(x, y + 2, r / 2, r / 2, RGB(248, 248, 216));
+        sprite(&art_arrow, m->tick / 16 & 1, x, y - 22, 0);
+    } else {
+        disc(x, y, 10, 10, RGB(216, 160, 48)); disc(x - 1, y - 1, 8, 8, RGB(248, 208, 88));
+        line(x - 7, y, x + 7, y, RGB(160, 104, 24)); line(x, y - 7, x, y + 7, RGB(160, 104, 24));
+        disc(x, y, 4, 4, RGB(160, 104, 24)); disc(x, y - 1, 1, 1, dark); rect(x, y, 1, 3, dark); // keyhole
+        for (int a = 0; a < 8; a++) rect(x + icos(a * 32) * 12 / 256, y + isin(a * 32) * 12 / 256, 2, 2, RGB(96, 104, 136)); // bolts
+    }
+}
+static const char *const key_art[9] = { "..kkkkk..", ".kYYYYyk.", ".kYkkkyk.", ".kYYYyyk.", "..kkYkk..", "...kYk...", "...kYykk.", "...kYyyk.", "...kkkkk." };
+static void draw_key(const Match *m, int x, int y) {
+    int r = 8 + (m->tick / 16 & 1);
+    ellipse(x, y, r, r, RGB(168, 120, 48)); // a soft glow
+    art(key_art, 9, x, y, 0);
+    if (m->tick / 20 % 3 == 0) { rect(x + 4, y - 5, 1, 3, 0xFFFF); rect(x + 3, y - 4, 3, 1, 0xFFFF); }
+}
+static void need_lamps(int x, int y, int on, int need) { // one lamp for everyone who is needed
+    rect(x - need * 4 - 1, y - 4, need * 8 + 2, 8, RGB(24, 24, 40));
+    for (int i = 0; i < need; i++) disc(x - need * 4 + 4 + i * 8, y, 2, 2, i < on ? RGB(96, 232, 96) : RGB(120, 48, 56));
+}
+static void draw_things(const Vault *g, const Match *m) {
+    if (g->room == BUTTONS) {
+        for (int k = 0; k < 2; k++) {
+            int x = k ? 80 : 136, y = k ? 92 : 20, h = g->gate[k] ? 8 : k ? 72 : 64, down = 0;
+            rect(x, y, 8, h, RGB(24, 24, 40));
+            for (int i = 0; i < h - 1; i += 8) { rect(x + 1, y + i, 6, 7, RGB(224, 168, 56)); rect(x + 1, y + i, 2, 7, RGB(248, 224, 136)); rect(x + 1, y + i + 6, 6, 1, RGB(152, 96, 32)); }
+            for (int i = 0; i < 3; i++) down += g->pressed >> (i + k * 3) & 1;
+            if (g->n > 1) need_lamps(x + (k ? 24 : -24), y + 10, down, g->n - 1);
+        }
+        for (int i = 0; i < 7; i++) if (has_button(g, i)) {
+            int up = g->pressed >> i & 1 ? 1 : 4, x = buttons[i][0], y = buttons[i][1];
+            rect(x - 1, y - up - 1, BUTTON_W + 2, up + 1, RGB(48, 16, 32)); rect(x, y - up, BUTTON_W, up, up == 1 ? RGB(80, 208, 88) : RGB(232, 56, 64)); if (up > 1) rect(x, y - up, BUTTON_W, 1, RGB(248, 160, 152));
+            rect(x - 2, y, BUTTON_W + 4, 2, RGB(72, 72, 104));
+        }
+    }
+    if (g->room == SCALE || (g->room == FINAL && !g->lever && g->n > 1)) {
+        int x = scale_x(g), y = g->room == SCALE ? 164 : 156;
+        rect(x, y - 1, SCALE_W, 5, RGB(32, 24, 48)); rect(x + 1, y, SCALE_W - 2, 3, RGB(232, 176, 40)); rect(x + 1, y, SCALE_W - 2, 1, RGB(248, 232, 144));
+        need_lamps(x + SCALE_W / 2, y + 10, g->weight, scale_need(g));
+    }
+    if (g->room == FINAL) { // the lever
+        int x = 118, d = g->lever ? -5 : 5;
+        line(x, 73, x + d, 63, RGB(24, 24, 40)); line(x + 1, 73, x + d + 1, 63, RGB(200, 208, 224)); line(x + 2, 73, x + d + 2, 63, RGB(24, 24, 40));
+        disc(x + d + 1, 62, 3, 3, RGB(24, 24, 40)); disc(x + d + 1, 62, 2, 2, g->lever ? RGB(80, 208, 88) : RGB(232, 56, 64));
+        rect(x - 5, 72, 13, 4, RGB(24, 24, 40)); rect(x - 4, 73, 11, 2, RGB(136, 144, 176));
+    }
+    const Body *h = &g->b[HEAVY], *b = &g->b[BOX];
+    if (h->on) {
+        int x = h->x, y = h->y - (g->push_rest && m->tick / 3 & 1);
+        rect(x, y, 24, 20, RGB(48, 16, 32)); rect(x + 1, y + 1, 22, 18, RGB(48, 144, 88)); rect(x + 1, y + 1, 22, 2, RGB(112, 208, 136)); rect(x + 1, y + 16, 22, 3, RGB(32, 96, 72));
+        rect(x + 1, y + 9, 22, 4, RGB(224, 56, 64)); // ribbon, with an arrow: it only goes this way
+        for (int i = 0; i < 5; i++) rect(x + 12 + i, y + 6 + i, 1, 10 - i * 2, RGB(248, 240, 232));
+        rect(x + 6, y + 9, 6, 4, RGB(248, 240, 232));
+        if (g->pushers && !g->open) need_lamps(x + 12, y + 28, g->pushers, g->n);
+        if (g->push_rest) sprite(&art_puff, m->tick / 5 % 3, x + 1, h->y + 17, 0);
+    }
+    if (b->on) sprite(&art_present, 0, b->x + 6 + b->ox, b->y + 5 + b->oy, 0);
+}
+static void draw_person(const Vault *g, const Match *m, int p, int me) {
+    const Body *b = &g->b[p];
+    const Sheet *s = &art_mini[m->who[p]];
+    int x = b->x + PW / 2 + b->ox, y = b->y + PH - 7 + b->oy, flip = b->face < 0, walk = m->held[p] & (BTN_LEFT | BTN_RIGHT);
+    int f = MINI_SIDE + (b->vy ? 1 : walk ? walk_frame(m->tick) : 0);
+    if (g->idle[p] > 240 && !b->vy) f = MINI_DOWN;
+    int color = p == me && m->tick / 16 & 1 ? 0xFFFF : seat_color[p];
+    for (int i = 0; i < 4; i++) sprite_flat(s, f, x + (i == 0) - (i == 1), y + (i == 2) - (i == 3), flip, color); // an edge in their color
+    sprite(s, f, x, y, flip);
+    if (b->dust) { sprite(&art_puff, 2 - b->dust / 5, x - 8 + b->dust / 4, y + 5, 0); sprite(&art_puff, 2 - b->dust / 5, x + 8 - b->dust / 4, y + 5, 1); }
+    if (g->idle[p] >= ASLEEP) text(x + 8, y - 12 - m->tick / 20 % 3, "z", WHITE);
+}
+
+static void draw(const void *state, const Match *m, int me) {
+    const Vault *g = state;
+    const RoomDef *r = &rooms[g->room];
+    char t[24];
+    backdrop(&art_shop, g->room * 40, 60);
+    shade(0, 0, GW, GH, RGB(24, 24, 64), 20);
+    if (g->room == FINAL) { rect(64, 172, 88, 8, RGB(16, 16, 40)); shade(64, 160, 88, 20, RGB(8, 8, 24), 16); }
+    draw_wall(g);
+    for (int x = 12; x < 232; x += 12) { // fairy lights
+        static const uint16_t bulb[4] = { RGB(248, 72, 72), RGB(248, 216, 64), RGB(88, 216, 104), RGB(96, 168, 248) };
+        int i = x / 12, y = 21 + (i & 1) * 2;
+        line(x - 6, 20, x, y, RGB(32, 80, 56)); line(x, y, x + 6, 20, RGB(32, 80, 56));
+        rect(x - 1, y, 3, 3, (m->tick / 30 + i) % 4 ? bulb[i & 3] : RGB(248, 248, 232));
+    }
+    ellipse(r->sx + 22, r->sy - 14, 15, 13, RGB(72, 80, 128)); ellipse(r->sx + 22, r->sy - 14, 13, 11, RGB(56, 64, 112)); // the closed door behind you
+    draw_door(g, m);
+    for (int k = 0; k < g->plats; k++) draw_plat(g, m, &g->plat[k], me);
+    draw_things(g, m);
+    for (int p = 0; p < MAXP; p++) if (g->b[p].on && p != me) draw_person(g, m, p, me);
+    if (me >= 0 && me < MAXP && g->b[me].on) {
+        const Body *b = &g->b[me];
+        draw_person(g, m, me, me);
+        if (!riders(g, me)) sprite(&art_arrow, m->tick / 16 & 1, b->x + PW / 2 + b->ox, b->y - 9 + b->oy - (g->holder == me ? 9 : 0), 0);
+        if (g->down[me] > 20) { rect(b->x - 4, b->y + 17, 18, 4, RGB(24, 24, 40)); rect(b->x - 3, b->y + 18, 16 * g->down[me] / RESET, 2, RGB(248, 216, 64)); }
+    }
+    if (g->b[KEY].on) {
+        const Body *k = &g->b[KEY], *h = g->holder >= 0 ? &g->b[g->holder] : NULL;
+        if (!h) draw_key(m, k->x + 4, k->y + 4 + (g->key_home ? isin(m->tick * 3) / 128 : 0));
+        else if (h->on) { if (riders(g, g->holder)) draw_key(m, h->x + PW / 2 + h->face * 8, h->y + 7); else draw_key(m, h->x + PW / 2 + h->ox, h->y - 5 + h->oy); }
+    }
+    // the line at the top
+    rect(0, 0, GW, 14, RGB(24, 24, 56)); rect(0, 14, GW, 1, RGB(232, 176, 40));
+    snprintf(t, sizeof t, "%d/%d", (int)g->room + 1, ROOMS);
+    text_at(3, 7, t, WHITE);
+    int left = (LIMIT - m->tick + 59) / 60, in = 0;
+    if (left < 0) left = 0;
+    snprintf(t, sizeof t, "%d:%02d", left / 60, left % 60);
+    text_at(GW - 3 - text_width(t), 7, t, left <= 30 ? RED : WHITE);
+    for (int p = 0; p < MAXP; p++) in += m->here[p] && g->in[p];
+    snprintf(t, sizeof t, "Everybody in! %d/%d", in, (int)g->here);
+    text(118, 7, g->skip ? "The door opened by itself" : g->open ? t : g->t >= HINT ? r->hint : r->title, g->open ? GREEN : YELLOW);
+    // the vault closes and opens between rooms
+    int shut = g->closing > 30 ? (g->closing - 30) * 4 : g->room && g->t < 20 ? (20 - g->t) * 6 : 0;
+    if (shut && !m->over) {
+        if (g->room == ROOMS - 1 && g->closing) shut = 0;
+        rect(0, 15, shut, GH, RGB(24, 24, 56)); rect(GW - shut, 15, shut, GH, RGB(24, 24, 56));
+        if (shut) { rect(shut - 1, 15, 2, GH, RGB(232, 176, 40)); rect(GW - shut - 1, 15, 2, GH, RGB(232, 176, 40)); }
+    }
+    if (g->closing && g->closing <= 40) text_big(120, 60, g->skip ? "Go on!" : "Well done!", YELLOW, 2);
+}
+
+const GameDef game_vault = { "Gift Vault", "Bring the key to the vault door", { "A: Jump, also onto heads", "B: Lift or toss key or friend", "Stuck? Hold DOWN for 2 seconds" },
+                             4, 1, SONG_CLIMB_GIFT, GAME(Vault), start, step, draw };

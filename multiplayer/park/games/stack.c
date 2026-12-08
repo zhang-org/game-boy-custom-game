@@ -1,24 +1,25 @@
 // Present Stack (together): everyone drops their own wrapped presents into the same sleigh, all at the same time.
-// A full row gets packed into Santa's bag. Pack 8 + 2 rows per player within 2 minutes.
+// A full row gets packed into Santa's bag. Pack 8 + 2 rows per player within 100 seconds.
 // - Falling presents pass through each other. When one lands, falling ones that overlap it are pushed up.
-// - Stack over the top: "Whoops!", the top 5 rows fall off and 10 seconds are lost. Never game over.
-// - Elves help: every few seconds one puts a small present in a hole that is covered from above.
-// - Stars: half the goal 1, the goal 2, the goal with 30 seconds left 3. If someone leaves, the rest of the goal shrinks.
+// - Stack over the top: "Whoops!", the top 8 rows (half the sleigh) fall off. Never game over, and no other punishment.
+// - Holes: after a full row is packed (and after a "Whoops!") everything left tumbles straight down, so all holes close.
+//   That can fill more rows: a chain. So one row anywhere always repairs the whole sleigh.
+// - Stars: half the goal 1, the goal 2, the goal with 25 seconds left 3. If someone leaves, the rest of the goal shrinks.
 #include "../park.h"
 
-enum { ROWS = 15, COLS = 20, CELL = 9, TOP = 16, TIME = 120 * 60, FAST = 30 * 60, LOST = 10 * 60, FLASH = 26, FLY = 40, SPILL = 60, WAIT = 14, LOCK = 30, SAFE = 300 };
-enum { SHAPES = 8, BOW = 256, ELF = 11 };
-// A cell in the sleigh: 0 is empty, else seat + 1 (ELF: from an elf), plus the sides where its present goes on (16 left, 32 right, 64 up, 128 down), plus BOW.
+enum { ROWS = 15, COLS = 20, CELL = 9, TOP = 16, TIME = 100 * 60, FAST = 25 * 60, FLASH = 26, FLY = 40, SPILL = 60, WAIT = 14, LOCK = 30, OFF = 8 };
+enum { SHAPES = 8, BOW = 256 };
+// A cell in the sleigh: 0 is empty, else seat + 1, plus the sides where its present goes on (16 left, 32 right, 64 up, 128 down), plus BOW.
 typedef struct { int32_t x, y, shape, turn, next, fall, lock, moves, repeat, wait, home, soft; } Piece; // wait: frames until the next one appears
 typedef struct { int32_t t, x, y, w, from; } Landing; // the last landing, for the picture
 typedef struct { int32_t t, y, seat; } Packed;
 typedef struct {
     int32_t cols, goal, packed, people;
-    int32_t time, done;             // frames used (with the lost ones); done counts up once the goal is reached
-    int32_t whoops, fined, cheer;   // ticks of the last ones, 0: never
+    int32_t time, done;             // frames used; done counts up once the goal is reached
+    int32_t whoops, cheer;          // ticks of the last ones, 0: never
     int32_t combo;                  // rows packed at once
-    int32_t elf, elf_x, elf_y;      // tick and place of the last elf present
-    uint16_t cell[ROWS][COLS], spilled[5][COLS];
+    int32_t tumble, chain;          // tumble: frames since things began to fall into the holes, 0: not now; chain: how many tumbles in a row filled one
+    uint16_t cell[ROWS][COLS], spilled[OFF][COLS];
     uint8_t flash[ROWS];
     Piece piece[MAXP];
     Landing landing[MAXP];
@@ -95,10 +96,10 @@ static void start(void *state, Match *m) {
 static void whoops(Stack *g, Match *m) {
     memcpy(g->spilled, g->cell, sizeof g->spilled);
     memset(g->cell, 0, sizeof g->spilled);
-    memset(g->flash, 0, 5);
-    for (int x = 0; x < g->cols; x++) g->cell[5][x] &= (uint16_t)~64;
+    memset(g->flash, 0, OFF);
+    for (int x = 0; x < g->cols; x++) g->cell[OFF][x] &= (uint16_t)~64;
     g->whoops = m->tick + 1;
-    if (!g->done && (!g->fined || m->tick - g->fined > SAFE)) { g->fined = m->tick + 1; g->time += LOST; } // not twice in a few seconds
+    g->tumble = 1;
     sfx(m, SFX_CRASH, EVERYONE);
 }
 static void full_rows(Stack *g, Match *m) {
@@ -148,23 +149,29 @@ static void pack_row(Stack *g, Match *m, int row) { // the row leaves, everythin
     g->flash[0] = 0;
 }
 
-static void elf(Stack *g, Match *m) { // fills a covered hole in the row that is closest to full
-    int best = COLS, bx = 0, by = 0;
-    uint8_t covered[COLS] = { 0 };
-    for (int y = 0; y < ROWS; y++) {
-        int empty = 0, hole = -1;
-        for (int x = 0; x < g->cols; x++) {
-            if (g->cell[y][x]) covered[x] = 1;
-            else { empty++; if (covered[x]) hole = x; }
-        }
-        if (hole >= 0 && empty <= best) { best = empty; bx = hole; by = y; }
+static void tumble(Stack *g, Match *m) { // everything with a hole below it moves down one cell. When nothing moves: maybe new full rows
+    int moved = 0;
+    for (int x = 0; x < g->cols; x++) {
+        int y = ROWS - 1;
+        while (y >= 0 && g->cell[y][x]) y--;
+        for (; y > 0; y--) { moved |= g->cell[y - 1][x]; g->cell[y][x] = g->cell[y - 1][x]; }
+        if (y == 0) g->cell[0][x] = 0;
     }
-    if (best == COLS) return;
-    g->cell[by][bx] = ELF | BOW;
-    for (int p = 0; p < MAXP; p++) if (m->here[p] && !g->piece[p].wait && !fits(g, &g->piece[p], 0, 0, g->piece[p].turn)) { g->cell[by][bx] = 0; return; } // someone is just sliding in there
-    g->elf = m->tick + 1; g->elf_x = bx; g->elf_y = by;
-    if (g->cols < COLS) sfx(m, SFX_GLINT, EVERYONE); // with 4 players they come too often for a sound
-    full_rows(g, m);
+    if (!moved) {
+        int before = g->packed;
+        g->tumble = 0;
+        g->chain++;
+        full_rows(g, m);
+        if (g->packed == before) g->chain = 0;
+        return;
+    }
+    if (g->tumble == 2) sfx(m, SFX_CRUMBLE, EVERYONE);
+    for (int y = 0; y < ROWS; y++) for (int x = 0; x < g->cols; x++) { // presents that broke apart: cut the ribbon there
+        uint16_t *c = &g->cell[y][x];
+        if (*c & 16 && !(x && g->cell[y][x - 1] & 32)) *c &= (uint16_t)~16;
+        if (*c & 32 && !(x < g->cols - 1 && g->cell[y][x + 1] & 16)) *c &= (uint16_t)~32;
+    }
+    for (int p = 0; p < MAXP; p++) if (m->here[p]) unstick(g, &g->piece[p]);
 }
 
 static void steer(Stack *g, Match *m, int seat) {
@@ -216,15 +223,17 @@ static void step(void *state, Match *m) {
         if (left > 0) g->goal = g->packed + (left * people + g->people - 1) / g->people; // a smaller rest for fewer people
         g->people = people;
     }
+    int flashing = 0;
+    for (int y = 0; y < ROWS; y++) flashing |= g->flash[y];
+    if (g->tumble && !flashing && !g->done && g->tumble++ % 3 == 1) tumble(g, m);
     for (int y = 0; y < ROWS; y++) if (g->flash[y] && --g->flash[y] == 0) {
         pack_row(g, m, y);
+        g->tumble = 1;
         for (int p = 0; p < MAXP; p++) if (m->here[p]) unstick(g, &g->piece[p]);
     }
     if (g->done) { if (++g->done > 80) m->over = 1; }
     else {
         for (int p = 0; p < MAXP && !g->done; p++) if (m->here[p]) steer(g, m, p);
-        int every = g->cols <= 14 ? 420 : g->cols <= 17 ? 210 : 120; // a wider sleigh is harder: more elves
-        if (!g->done && m->tick % every == every - 1) elf(g, m);
         if (!g->done) {
             g->time++;
             int left = TIME - g->time;
@@ -237,10 +246,9 @@ static void step(void *state, Match *m) {
 
 // ---- the picture
 static void draw_cell(int x, int y, int v, int s) { // s: 9 in the sleigh, 5 for "next"
-    int seat = (v & 15) - 1, elf = seat == ELF - 1, dark = RGB(24, 16, 40), in = s - 1, mid = in / 2 - 1, w = s > 5 ? 2 : 1;
+    int seat = (v & 15) - 1, dark = RGB(24, 16, 40), in = s - 1, mid = in / 2 - 1, w = s > 5 ? 2 : 1;
     int ribbon = seat == 3 || seat == 5 || seat == 7 ? seat == 3 ? RGB(216, 40, 48) : RGB(255, 255, 255) : RGB(255, 232, 136);
-    int color = elf ? RGB(224, 248, 232) : seat_color[seat], low = elf ? RGB(128, 184, 160) : seat_shade[seat];
-    if (elf) ribbon = RGB(24, 152, 72);
+    int color = seat_color[seat], low = seat_shade[seat];
     if (s <= 5) mid = 1;
     if (!(v & 240)) v |= BOW; // a piece that was cut off gets its own bow
     rect(x, y, s, s, color);
@@ -315,11 +323,6 @@ static void draw(const void *state, const Match *m, int me) {
             shade(x0 + W / 2 - half, y0 + y * CELL, half * 2, CELL, RGB(255, 255, 255), k / 3 & 1 ? 30 : 18);
         }
     }
-    if (g->elf && now - g->elf < 30) { // sparkles around an elf's present
-        int k = now - g->elf, x = x0 + g->elf_x * CELL + 4, y = y0 + g->elf_y * CELL + 4;
-        for (int i = 0; i < 8; i++) { int d = 3 + k / 3; rect(x + icos(i * 32 + k * 2) * d / 256, y + isin(i * 32 + k * 2) * d / 256, 2, 2, i & 1 ? RGB(255, 255, 255) : RGB(120, 248, 144)); }
-        if (k < 12 && k / 3 & 1) rect(x - 4, y - 4, CELL, CELL, RGB(255, 255, 255));
-    }
     // danger: a red glow at the top when the stack is high
     int high = 0;
     for (int y = 0; y < 4; y++) for (int x = 0; x < g->cols; x++) high |= g->cell[y][x];
@@ -340,7 +343,7 @@ static void draw(const void *state, const Match *m, int me) {
         if (m->here[p] && (p == me) == k && !g->piece[p].wait && !g->done) draw_piece(&g->piece[p], p, x0, y0, 0, k);
 
     // the top rows that fell off
-    if (since < SPILL) for (int y = 0; y < 5; y++) for (int x = 0; x < g->cols; x++) if (g->spilled[y][x]) {
+    if (since < SPILL) for (int y = 0; y < OFF; y++) for (int x = 0; x < g->cols; x++) if (g->spilled[y][x]) {
         int out = x * 2 < g->cols ? -1 : 1;
         draw_cell(x0 + x * CELL + out * since * (2 + (x * 5 + y * 3) % 4) / 2, y0 + y * CELL - since * 2 + since * since / (10 + (x + y) % 3), (g->spilled[y][x] & 15) | BOW, CELL);
     }
@@ -396,13 +399,13 @@ static void draw(const void *state, const Match *m, int me) {
     text_at(4, 8, t, g->packed >= g->goal ? GREEN : WHITE);
     int left = (TIME - g->time + 59) / 60;
     snprintf(t, sizeof t, "%d:%02d", left / 60, left % 60);
-    text_at(236 - text_width(t), 8, t, (g->fined && now - g->fined < 90 && now / 6 & 1) || left <= 10 ? RED : WHITE);
+    text_at(236 - text_width(t), 8, t, left <= 10 ? RED : WHITE);
     if (left * 60 >= FAST && !g->done) for (int i = 0; i < 3; i++) small_star(190 - i * 8, 7, 1); // still time for three stars
     if (g->done) shade(x0, 48, W, 30, dark, 24);
     if (g->done) text_big(120, 70 - clampi(g->done, 0, 10), "All packed!", YELLOW, 2);
-    else if (since < 80) text(120, 8, now - g->fined < 80 ? "Whoops! -10 sec" : "Whoops!", RED);
-    else if (g->cheer && now - g->cheer < 50) text(120, 8, g->combo > 2 ? "Super pack!" : g->combo == 2 ? "Double!" : "Packed!", YELLOW);
+    else if (since < 80) text(120, 8, "Whoops!", RED);
+    else if (g->cheer && now - g->cheer < 50) text(120, 8, g->chain ? "Chain!" : g->combo > 2 ? "Super pack!" : g->combo == 2 ? "Double!" : "Packed!", YELLOW);
 }
 
-const GameDef game_stack = { "Present Stack", "Fill whole rows with presents", { "+: Move. Down: faster. Up: drop", "A: Turn. B: Turn back", "Elves help to fill hidden holes" },
+const GameDef game_stack = { "Present Stack", "Fill whole rows with presents", { "+: Move. Down: faster. Up: drop", "A: Turn. B: Turn back", "A full row closes all the holes" },
                              4, 1, SONG_CLIMB_GIFT, GAME(Stack), start, step, draw };

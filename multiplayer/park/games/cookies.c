@@ -1,12 +1,15 @@
 // Cookie Grab: a side view snow village where cookies fall from the sky. Run, jump and catch them for 60 seconds.
 // Gingerbread is 1 point, a golden star cookie 3, coal is -2 and stuns you. A shadow shows where each thing will land.
-// B shoves the person in front of you: they drop up to 2 cookies. Landing on a head makes them drop 1. Scores never go
-// below 0. Down drops through a platform. In the last 10 seconds it rains cookies.
+// You carry your cookies in a tower on your head. B shoves the person in front of you: they drop 2 cookies, or up to 5
+// from a tall tower, so the leader is the best one to shove. Landing on a head makes them drop 1. Scores never go below 0.
+// Twice a giant gingerbread man runs in and hops away from everyone: touch him for 5. He leaves after 8 seconds.
+// Down drops through a platform. In the last 10 seconds it rains cookies.
 #include "../park.h"
 
 enum { LENGTH = 3600, RAIN = 600, ITEMS = 56, FXS = 16, GROUND = 160, PLATFORMS = 3, PLAT_W = 64 };
-enum { NOTHING, COOKIE, STAR, COAL };
-enum { PUFF = 1, SOOT, SPARK, PLUS3, MINUS2, BONK };
+enum { NOTHING, COOKIE, STAR, COAL, GIANT };
+enum { PUFF = 1, SOOT, SPARK, BONK, PLUS3, PLUS5, MINUS2 }; // from PLUS3 on: words, they stay longer
+enum { GIANT_1 = 1080, GIANT_2 = 2100, GIANT_STAYS = 480, GIANT_RUN = 350 }; // when he comes, how long he stays, his speed
 enum { RUN = 410, JUMP = 1080, SHOVE_ACTIVE = 8, SHOVE_WAIT = 60, SAFE = 80 };
 typedef struct {
     int32_t x, y, vx, vy;               // y: the feet
@@ -146,7 +149,7 @@ static void fights(Cookies *g, Match *m) {
             effect(g, BONK, a->x / ONE, a->y / ONE - 14);
         }
         sfx(m, SFX_BUMP, EVERYONE);
-        lose(g, m, p, shoved[p] ? 2 : 1);
+        lose(g, m, p, shoved[p] ? clampi(2 + m->score[p] / 12, 2, 5) : 1);
     }
 }
 
@@ -154,8 +157,8 @@ static void catch_item(Cookies *g, Match *m, Item *it) {
     int best = -1, near = 99999, ties = 1, x = it->x / ONE, y = it->y / ONE;
     for (int p = 0; p < MAXP; p++) { // the closest person gets it, luck decides when it's equal
         const Man *a = &g->man[p];
-        if (!m->here[p] || a->stun || (it->lock && (it->owner == p || it->lock > 34)) || (it->kind == COAL && a->safe)) continue;
-        int reach = it->kind == COAL ? 10 : 14, dx = abs(a->x / ONE - x), dy = y - (a->y / ONE - 14);
+        if (!m->here[p] || a->stun || (it->dropped && it->lock && (it->owner == p || it->lock > 34)) || (it->kind == COAL && a->safe)) continue;
+        int reach = it->kind == COAL ? 10 : it->kind == GIANT ? 16 : 14, dx = abs(a->x / ONE - x), dy = y - (a->y / ONE - 14);
         if (dx >= reach || dy < -19 || dy > 18) continue;
         int far = dx * 2 + abs(dy);
         if (far < near) { near = far; best = p; ties = 1; }
@@ -170,11 +173,34 @@ static void catch_item(Cookies *g, Match *m, Item *it) {
         sfx(m, SFX_HURT, best);
         effect(g, SOOT, x, y); effect(g, MINUS2, a->x / ONE, a->y / ONE - 36);
     } else {
-        m->score[best] += it->kind == STAR ? 3 : 1;
-        sfx(m, it->kind == STAR ? SFX_PERFECT : SFX_POINT, best);
-        effect(g, it->kind == STAR ? PLUS3 : SPARK, x, y - 4);
+        int giant = it->kind == GIANT;
+        m->score[best] += giant ? 5 : it->kind == STAR ? 3 : 1;
+        sfx(m, it->kind == COOKIE ? SFX_POINT : SFX_PERFECT, best);
+        if (giant) { sfx(m, SFX_CHOMP, EVERYONE); effect(g, BONK, x - 8, y - 12); effect(g, BONK, x + 8, y - 4); a->flash = 30; }
+        effect(g, giant ? PLUS5 : it->kind == STAR ? PLUS3 : SPARK, x, y - 4);
     }
     it->kind = NOTHING;
+}
+
+// The giant runs, turns at the edges and hops over people who come close. Then he needs a moment before the next hop.
+static void giant(Cookies *g, Match *m, Item *it) {
+    int leaving = ++it->t > GIANT_STAYS, land = floor_under(it->x / ONE, it->y / ONE + 7), close = 0;
+    for (int p = 0; p < MAXP; p++) {
+        const Man *a = &g->man[p];
+        close |= m->here[p] && !a->stun && abs(a->x - it->x) < 30 * ONE && abs(a->y - 7 * ONE - it->y) < 24 * ONE;
+    }
+    if (it->lying && close && !it->lock) {
+        it->vy = -1120; it->lock = (uint8_t)(45 + rnd(m, 30));
+        sfx(m, SFX_BOUNCE, EVERYONE);
+        effect(g, PUFF, it->x / ONE, land - 2);
+    }
+    it->vy += 58;
+    it->x += it->vx; it->y += it->vy;
+    it->lying = it->vy > 0 && it->y / ONE + 7 >= land; // here: he stands on something
+    if (it->lying) { it->y = (land - 7) * ONE; it->vy = 0; }
+    if (!leaving && it->x < 14 * ONE) it->vx = GIANT_RUN;
+    if (!leaving && it->x > (GW - 14) * ONE) it->vx = -GIANT_RUN;
+    if (it->x < -16 * ONE || it->x > (GW + 16) * ONE) it->kind = NOTHING;
 }
 
 static void step(void *state, Match *m) {
@@ -182,7 +208,7 @@ static void step(void *state, Match *m) {
     int left = LENGTH - m->tick, rain = left <= RAIN;
     if (left == RAIN) { sfx(m, SFX_BELLS, EVERYONE); g->spawn = 1; }
     if (left <= 300 && left > 0 && left % 60 == 0) sfx(m, SFX_COUNTDOWN, EVERYONE);
-    for (int i = 0; i < FXS; i++) if (g->fx[i].kind && ++g->fx[i].t >= (g->fx[i].kind >= PLUS3 && g->fx[i].kind != BONK ? 45 : 18)) g->fx[i].kind = NOTHING;
+    for (int i = 0; i < FXS; i++) if (g->fx[i].kind && ++g->fx[i].t >= (g->fx[i].kind >= PLUS3 ? 45 : 18)) g->fx[i].kind = NOTHING;
     for (int p = 0; p < MAXP; p++) if (m->here[p]) move(g, m, p);
     fights(g, m);
 
@@ -196,11 +222,20 @@ static void step(void *state, Match *m) {
         it->x = x * ONE; it->y = 4 * ONE;
         it->vy = (int16_t)(rain ? 380 + rnd(m, 120) : 230 + m->tick / 30 + rnd(m, 70));
     }
+    if (m->tick == GIANT_1 || m->tick == GIANT_2) {
+        Item *it = new_item(g);
+        int right = rnd(m, 2);
+        it->kind = GIANT;
+        it->x = (right ? GW + 14 : -14) * ONE; it->y = (GROUND - 7) * ONE;
+        it->vx = right ? -GIANT_RUN : GIANT_RUN;
+        sfx(m, SFX_DOORMAT, EVERYONE);
+    }
     for (int i = 0; i < ITEMS; i++) {
         Item *it = &g->item[i];
         if (!it->kind) continue;
         if (it->lock) it->lock--;
-        if (it->lying) { if (++it->t > (rain ? 150 : 260)) { it->kind = NOTHING; continue; } }
+        if (it->kind == GIANT) giant(g, m, it);
+        else if (it->lying) { if (++it->t > (rain ? 150 : 260)) { it->kind = NOTHING; continue; } }
         else {
             int old = it->y / ONE + 7, land = floor_under(it->x / ONE, old);
             if (it->dropped) it->vy += 36; // dropped cookies fly in a curve, the others fall evenly
@@ -213,7 +248,7 @@ static void step(void *state, Match *m) {
                 if (it->kind == COAL) { it->kind = NOTHING; continue; }
             }
         }
-        catch_item(g, m, it);
+        if (it->kind && (it->kind != GIANT || it->t > 40)) catch_item(g, m, it); // waiting at the edge for the giant is no use
     }
     if (left <= 1) m->over = 1;
 }
@@ -225,6 +260,17 @@ static const char *const star_art[] = {
 static const char *const coal_art[] = {
     "....EEEEE....", "..EEkkkkkEE..", ".EkkeekkkkkE.", ".EkeEekkekkE.", "EkkeekkkkkkkE", "EkkkkkkkeekkE", "EkkkkekkeEekE", "EkekkkkkkekkE", ".EkkkkkekkkE.", "..EEkkkkkEE..", "....EEEEE...." };
 static const char *const mitten[] = { ".kkkkk..", "kRRRRRk.", "kRRRRRRk", "kRRRRRRk", "krRRRRk.", ".kkkkk.." };
+
+// One cookie for every 5 points, at most 10. It leans back when you run and wobbles. Returns how high it is
+static int tower(const Man *a, int score, int x, int y, int tick) {
+    int n = clampi((score + 4) / 5, 0, 10);
+    for (int i = 0; i < n; i++) {
+        int cx = x - a->vx * i / 1000 + isin(tick * (a->stun ? 12 : 3) + i * 20) * i / (a->stun ? 500 : 1400), cy = y - i * 3;
+        rect(cx - 5, cy - 2, 11, 4, RGB(64, 32, 24)); rect(cx - 4, cy - 2, 9, 3, RGB(208, 128, 56));
+        rect(cx - 4, cy - 1, 9, 1, i % 3 == 2 ? RGB(248, 144, 168) : RGB(248, 232, 200));
+    }
+    return n * 3;
+}
 
 static void person(const Cookies *g, const Match *m, int p, int me, int best) {
     const Man *a = &g->man[p];
@@ -243,8 +289,11 @@ static void person(const Cookies *g, const Match *m, int p, int me, int best) {
     if (a->soot > 66 || (a->soot && a->soot / 5 & 1)) sprite_flat(s, f, x, y, flip, RGB(40, 40, 48)); else sprite(s, f, x, y, flip);
     if (a->shove) art(mitten, 6, x + (a->left ? -1 : 1) * (a->shove > 10 ? 18 - a->shove : a->shove > 4 ? 12 : 8), y + 5, a->left);
     if (a->stun) for (int i = 0; i < 3; i++) { int w = m->tick * 6 + i * 85; sprite(&art_bits, 3, x + icos(w) * 9 / 256, y - 13 + isin(w) * 3 / 256, 0); }
-    if (p == me) sprite(&art_arrow, m->tick / 16 & 1, x, y - 23, 0);
-    else person_tag(m, p, x, y - 20, me);
+    int top = 0; // where the head starts: people aren't equally tall
+    while (top < 20 && s->px[(f * s->h + top) * s->w + s->w / 2] == CLEAR) top++;
+    int high = tower(a, m->score[p], x, y - 17 + top, m->tick);
+    if (p == me) sprite(&art_arrow, m->tick / 16 & 1, x, y - 23 - high, 0);
+    else person_tag(m, p, x, y - 20 - high, me);
 }
 
 static void scene(const Match *m, int rain) {
@@ -279,8 +328,8 @@ static void draw(const void *state, const Match *m, int me) {
     scene(m, rain);
     for (int i = 0; i < ITEMS; i++) { // shadows: they grow until the landing. Coal has a red one
         const Item *it = &g->item[i];
-        if (!it->kind || it->lying) continue;
-        int x = it->x / ONE, y = it->y / ONE, land = floor_under(x, y + 7), w = clampi(8 - (land - y) / 20, 2, 7);
+        if (!it->kind || (it->lying && it->kind != GIANT)) continue;
+        int x = it->x / ONE, y = it->y / ONE, land = floor_under(x, y + 7), w = it->kind == GIANT ? 10 : clampi(8 - (land - y) / 20, 2, 7);
         shadow(x, land, w, it->kind == COAL ? RGB(216, 40, 48) : it->kind == STAR ? RGB(232, 168, 16) : RGB(96, 112, 176));
     }
     for (int p = 0; p < MAXP; p++) if (m->here[p]) {
@@ -292,6 +341,11 @@ static void draw(const void *state, const Match *m, int me) {
     for (int i = 0; i < ITEMS; i++) {
         const Item *it = &g->item[i];
         int x = it->x / ONE, y = it->y / ONE;
+        if (it->kind == GIANT) {
+            sprite_big(&art_gingerbread, it->lying && m->tick / 6 & 1 ? 2 : 3, x, y - 8, it->vx < 0, 2);
+            if (it->t < 90 || it->t / 16 % 3) text(clampi(x, 16, 224), y - 31, "+5", YELLOW);
+            continue;
+        }
         if (!it->kind || (it->lying && it->t > (rain ? 90 : 190) && it->t / 4 & 1)) continue;
         if (it->kind == COOKIE) sprite(&art_gingerbread, it->lying ? 4 : (m->tick / 10 + i) & 1 ? 2 : 3, x, y, i & 1);
         else if (it->kind == COAL) art(coal_art, 11, x, y, m->tick / 10 & 1);
@@ -305,9 +359,12 @@ static void draw(const void *state, const Match *m, int me) {
         if (f->kind == SPARK) sprite(&art_stars, k < 10 ? 0 : 1, f->x, f->y - k / 2, 0);
         if (f->kind == BONK) sprite(&art_stars, k < 10 ? 2 : 1, f->x, f->y, 0);
         if (f->kind == PLUS3) text(f->x, f->y - 10 - k / 3, "+3", YELLOW);
+        if (f->kind == PLUS5) text_big(clampi(f->x, 20, 220), f->y - 18 - k / 3, "+5", YELLOW, 2);
         if (f->kind == MINUS2) text(f->x, f->y - k / 3, "-2", RED);
     }
     if (rain && left > RAIN - 100 && (left / 8 % 4 || left < RAIN - 40)) text(120, 32, "Cookie rain!", YELLOW);
+    int since = m->tick - (m->tick < GIANT_2 ? GIANT_1 : GIANT_2);
+    if (since > 0 && since < 100) text(120, 32, "Catch the giant!", YELLOW);
     // the top: the time in the middle, two panels on each side. The leader's number is yellow
     rect(0, 0, GW, 15, RGB(16, 16, 40));
     for (int p = 0; p < MAXP; p++) {
@@ -325,5 +382,5 @@ static void draw(const void *state, const Match *m, int me) {
     text(120, 7, t, rain ? RED : WHITE);
 }
 
-const GameDef game_cookies = { "Cookie Grab", "Catch cookies: star 3, coal -2", { "+: Run", "A: Jump (hold: higher)", "B: Shove! They drop cookies" },
+const GameDef game_cookies = { "Cookie Grab", "Catch cookies: star 3, coal -2", { "+: Run", "A: Jump (hold: higher)", "B: Shove! Tall towers drop more" },
                                4, 0, SONG_CATCH, GAME(Cookies), start, step, draw };

@@ -2,39 +2,33 @@
 // B holds on to the floor, a wall or a hook: then nobody can pull you, and friends can hang from you and climb up.
 // All floors are thin: you jump up through them and land on top. Every section starts with a floor as wide as the tower
 // (the checkpoint), so a fall never costs more than one section.
-// 3 stars under 2 minutes, 2 under 3 minutes, 1 for reaching it at all or for getting past 60% of the height. 4 minutes at most.
+// The tower is different every time: an easy start, three of the five middle sections (some mirrored), and the lift to the star.
+// 3 stars under 90 seconds (120 with four people), 2 under 135 (150), 1 for reaching it at all or for getting past 60% of the height. 3 minutes at most.
 #include "../park.h"
 
 enum { ROPE = 48 * ONE, GRAVITY = 36, JUMP = 820, HOP = 500, WALK = 333, HEAD = 14 * ONE, HALF = 5 * ONE }; // JUMP is 36 pixels high
-enum { LEFT_WALL = 12, RIGHT_WALL = 228, GROUND = 1000, TOP = 76, LIMIT = 240 * 60, BUTTON_STAYS = 180, CRUMBLE = 55, COOKIE_BACK = 200 };
-enum { FLOOR, LEDGE, ICE, COOKIE, SIDEWAYS, LIFT, STEP };
+enum { LEFT_WALL = 12, RIGHT_WALL = 228, TOP = 76, LIMIT = 180 * 60, BUTTON_STAYS = 180, CRUMBLE = 75, COOKIE_BACK = 200 };
+enum { FLOOR, LEDGE, ICE, COOKIE, SIDEWAYS, LIFT, STEP, HOOK, BUTTON }; // a STEP is only there while someone is on a BUTTON
 enum { LOOSE, HOLD_FLOOR, HOLD_HOOK, HOLD_WALL };
 enum { ON_HEAD = 100 }; // "on" is 0: in the air, 1 and up: that platform, ON_HEAD and up: that person's head
 
-// The tower, from the ground up. Moving ones: how far they go to each side, and the frames for there and back.
-typedef struct { int16_t x, y, w, kind, far, period; } Plat;
-static const Plat plats[] = {
-    { 12, GROUND, 216, FLOOR, 0, 0 },   // simple jumps
-    { 124, 970, 64, LEDGE, 0, 0 }, { 52, 942, 64, LEDGE, 0, 0 }, { 124, 914, 56, LEDGE, 0, 0 }, { 68, 886, 48, LEDGE, 0, 0 },
-    { 12, 858, 216, FLOOR, 0, 0 },      // the hook: too far to jump
-    { 24, 828, 60, LEDGE, 0, 0 }, { 12, 798, 66, LEDGE, 0, 0 }, { 152, 798, 76, LEDGE, 0, 0 }, { 172, 769, 48, LEDGE, 0, 0 },
-    { 12, 740, 216, FLOOR, 0, 0 },      // moving candy canes
-    { 104, 712, 32, SIDEWAYS, 56, 420 }, { 88, 684, 64, SIDEWAYS, -50, 480 }, { 16, 655, 56, LEDGE, 0, 0 }, { 92, 626, 64, SIDEWAYS, 48, 520 },
-    { 12, 598, 216, FLOOR, 0, 0 },      // the buttons
-    { 80, 568, 148, LEDGE, 0, 0 }, { 80, 544, 36, STEP, 0, 0 }, { 120, 520, 108, LEDGE, 0, 0 }, { 40, 492, 56, LEDGE, 0, 0 },
-    { 12, 464, 216, FLOOR, 0, 0 },      // cookies and ice
-    { 36, 435, 32, COOKIE, 0, 0 }, { 72, 435, 32, COOKIE, 0, 0 }, { 120, 407, 32, COOKIE, 0, 0 }, { 156, 407, 32, COOKIE, 0, 0 },
-    { 60, 378, 60, ICE, 0, 0 }, { 138, 349, 60, ICE, 0, 0 },
-    { 12, 321, 216, FLOOR, 0, 0 },      // two hooks, then a bit of everything
-    { 168, 292, 60, LEDGE, 0, 0 }, { 12, 282, 48, LEDGE, 0, 0 }, { 60, 256, 32, COOKIE, 0, 0 }, { 108, 228, 48, SIDEWAYS, 40, 440 },
-    { 12, 199, 216, FLOOR, 0, 0 },      // everyone in the lift, and up to the star
-    { 88, 142, 64, LIFT, 42, 480 },
-    { 12, TOP, 216, FLOOR, 0, 0 },
+// The sections, easy to hard. Each starts on a floor as wide as the tower. up: pixels above that floor.
+// Moving ones: how far they go to each side, and the frames for there and back.
+typedef struct { int16_t x, up, w, kind, far, period; } Part;
+enum { SECTIONS = 7, PARTS = 6, MOST = 32 };
+static const int16_t tall[SECTIONS] = { 142, 118, 142, 134, 143, 122, 123 }, arch[SECTIONS] = { 0, 204, 204, 40, 204, 106, 40 }; // arch: where the checkpoint's arch is out of the way
+static const Part parts[SECTIONS][PARTS] = { // w 0: no more
+    { { 124, 30, 64, LEDGE, 0, 0 }, { 52, 58, 64, LEDGE, 0, 0 }, { 124, 86, 56, LEDGE, 0, 0 }, { 68, 114, 48, LEDGE, 0, 0 } }, // simple jumps
+    { { 24, 30, 60, LEDGE, 0, 0 }, { 12, 60, 66, LEDGE, 0, 0 }, { 152, 60, 76, LEDGE, 0, 0 }, { 172, 89, 48, LEDGE, 0, 0 }, { 114, 82, 2, HOOK, 0, 0 } }, // the hook: too far to jump
+    { { 104, 28, 32, SIDEWAYS, 56, 420 }, { 88, 56, 64, SIDEWAYS, -50, 480 }, { 16, 85, 56, LEDGE, 0, 0 }, { 92, 114, 64, SIDEWAYS, 48, 520 } }, // moving candy canes
+    { { 80, 30, 148, LEDGE, 0, 0 }, { 80, 54, 36, STEP, 0, 0 }, { 120, 78, 108, LEDGE, 0, 0 }, { 40, 106, 56, LEDGE, 0, 0 }, // the buttons: the second is for the last one
+      { 136, 30, 18, BUTTON, 0, 0 }, { 136, 78, 18, BUTTON, 0, 0 } },
+    { { 36, 29, 32, COOKIE, 0, 0 }, { 72, 29, 32, COOKIE, 0, 0 }, { 120, 57, 32, COOKIE, 0, 0 }, { 156, 57, 32, COOKIE, 0, 0 }, { 60, 86, 60, ICE, 0, 0 }, { 138, 115, 60, ICE, 0, 0 } },
+    { { 168, 29, 60, LEDGE, 0, 0 }, { 12, 39, 48, LEDGE, 0, 0 }, { 50, 65, 32, COOKIE, 0, 0 }, { 108, 93, 48, SIDEWAYS, 40, 440 }, { 133, 57, 2, HOOK, 0, 0 }, { 93, 59, 2, HOOK, 0, 0 } }, // two hooks
+    { { 88, 57, 64, LIFT, 42, 480 } }, // everyone in the lift, and up to the star
 };
-enum { PLATS = sizeof plats / sizeof *plats };
-static const int16_t hooks[][2] = { { 115, 776 }, { 134, 264 }, { 94, 262 } };
-static const int16_t buttons[][2] = { { 145, 568 }, { 145, 520 } }; // the second is for the last one
 
+typedef struct { int16_t x, y, w, kind, far, period; } Plat;
 typedef struct {
     int32_t x, y, vx, vy, ox, oy;   // x, y: the middle of the feet. ox, oy: before this frame
     int32_t on, air, hold, taut;    // taut: 1 if a rope pulls now. air: frames since standing
@@ -43,29 +37,51 @@ typedef struct {
 typedef struct {
     Guy guy[MAXP];
     int32_t next[MAXP], length[MAXP], stretched[MAXP]; // the rope from this seat up to the next one (-1: none)
-    uint8_t cookie[PLATS];
+    Plat plats[MOST];               // this game's tower, from the ground up
+    int32_t count, ground;
+    uint8_t cookie[MOST];
     int32_t bridge, checkpoint, checkpoint_time, below, best, cam, quiet, won, seen;
 } Roped;
 
+static int stars_now(const Match *m) { // more people on the rope get more time: 90 seconds with two, 120 with four
+    int three = (60 + 15 * m->players) * 60;
+    return m->tick < three ? 3 : m->tick < (three + LIMIT) / 2 ? 2 : 1;
+}
 // ---- platforms
 static int wave(int t, int period) { // a smooth swing from -256 to 256, in between the steps of isin
     int a = t % period * 65536 / period, i = a >> 8, f = a & 255;
     return (isin(i) * (256 - f) + isin(i + 1) * f) / 256;
 }
-static int plat_x(int i, int t) { return plats[i].x * ONE + (plats[i].kind == SIDEWAYS ? plats[i].far * wave(t, plats[i].period) : 0); }
-static int plat_y(int i, int t) { return plats[i].y * ONE + (plats[i].kind == LIFT ? plats[i].far * wave(t + plats[i].period / 4, plats[i].period) : 0); }
-static int solid(const Roped *g, int i) { return plats[i].kind == COOKIE ? g->cookie[i] < CRUMBLE : plats[i].kind == STEP ? g->bridge > 0 : 1; }
+static int plat_x(const Roped *g, int i, int t) { return g->plats[i].x * ONE + (g->plats[i].kind == SIDEWAYS ? g->plats[i].far * wave(t, g->plats[i].period) : 0); }
+static int plat_y(const Roped *g, int i, int t) { return g->plats[i].y * ONE + (g->plats[i].kind == LIFT ? g->plats[i].far * wave(t + g->plats[i].period / 4, g->plats[i].period) : 0); }
+static int solid(const Roped *g, int i) { return g->plats[i].kind == COOKIE ? g->cookie[i] < CRUMBLE : g->plats[i].kind == STEP ? g->bridge > 0 : g->plats[i].kind < HOOK; }
 
+static void build(Roped *g, Match *m) {
+    int out = 1 + rnd(m, 5), out2 = 1 + (out + rnd(m, 4)) % 5; // two of the middle sections are left out
+    g->ground = TOP;
+    for (int s = 0; s < SECTIONS; s++) if (s != out && s != out2) g->ground += tall[s];
+    int y = g->ground;
+    for (int s = 0; s < SECTIONS; s++) {
+        if (s == out || s == out2) continue;
+        int mirror = rnd(m, 2);
+        g->plats[g->count++] = (Plat){ LEFT_WALL, y, RIGHT_WALL - LEFT_WALL, FLOOR, mirror ? GW - arch[s] : arch[s], 0 };
+        for (const Part *a = parts[s]; a < parts[s] + PARTS && a->w; a++)
+            g->plats[g->count++] = (Plat){ mirror ? GW - a->x - a->w : a->x, y - a->up, a->w, a->kind, mirror && a->kind == SIDEWAYS ? -a->far : a->far, a->period };
+        y -= tall[s];
+    }
+    g->plats[g->count++] = (Plat){ LEFT_WALL, TOP, RIGHT_WALL - LEFT_WALL, FLOOR, 0, 0 };
+}
 static void start(void *state, Match *m) {
     Roped *g = state;
     int n = 0;
+    build(g, m);
     for (int p = 0; p < MAXP; p++) {
         g->next[p] = -1;
         g->length[p] = ROPE;
         if (!m->here[p]) continue;
-        g->guy[p] = (Guy){ .x = (120 + (n++ * 2 - m->players + 1) * 13) * ONE, .y = GROUND * ONE, .on = 1 };
+        g->guy[p] = (Guy){ .x = (120 + (n++ * 2 - m->players + 1) * 13) * ONE, .y = g->ground * ONE, .on = 1 };
     }
-    g->cam = (GROUND - 140) * ONE;
+    g->cam = (g->ground - 140) * ONE;
 }
 
 // ---- the rope: pulls only when it's longer than it should be. Someone standing can't be pulled down, only sideways.
@@ -79,7 +95,7 @@ static void pull(const Roped *g, Match *m, Guy *a, Guy *b, int length, int speed
     int weight[2], flat[2], sum = 0;
     for (int k = 0; k < 2; k++) {
         Guy *q = two[k];
-        int ice = q->on && q->on < ON_HEAD && plats[q->on - 1].kind == ICE;
+        int ice = q->on && q->on < ON_HEAD && g->plats[q->on - 1].kind == ICE;
         weight[k] = q->hold && !torn ? 0 : q->on && !ice ? 1 : 2;
         flat[k] = q->on && (k ? dy < 0 : dy > 0);
         sum += weight[k] * (flat[k] ? nx * nx / 256 : 256);
@@ -103,6 +119,15 @@ static void ropes(Roped *g, Match *m, int speeds) {
     for (int i = 0; i < 4; i++)
         for (int k = 0; k < MAXP; k++) { int p = i & 1 ? MAXP - 1 - k : k; if (g->next[p] >= 0) pull(g, m, &g->guy[p], &g->guy[g->next[p]], g->length[p], speeds); } // up and down in turns
 }
+// On a floor, a hook or a wall, or on the head of someone who is. Without this two people could lift each other in the air.
+static const Guy *under(const Roped *g, const Guy *q) { // the lowest one of a pile of people
+    for (int k = 0; k < MAXP && q->on >= ON_HEAD; k++) q = &g->guy[q->on - ON_HEAD];
+    return q;
+}
+static int firm(const Roped *g, const Guy *q) {
+    q = under(g, q);
+    return q->on ? q->on < ON_HEAD : q->hold > HOLD_FLOOR;
+}
 static void puff(Guy *q) { q->puff = 16; q->puff_x = q->x; q->puff_y = q->y; }
 static void put(Guy *q, int x, int y) {
     Guy fresh = { .x = x, .y = y, .ox = x, .oy = y, .air = 10, .left = q->left };
@@ -117,16 +142,16 @@ static void rope_length(Roped *g, Match *m, int p) {
     int reel = hi->hold && m->held[hi - g->guy] & BTN_UP, up = reel || m->held[low] & BTN_UP, tight = d > g->length[p] - 2 * ONE;
     if (reel && !tight) g->length[p] -= ONE; // take in the slack: this also lifts a friend who just stands there
     if (!lo->hold && ((!lo->on && lo->air > 5 && tight) || reel) && lo->y - hi->y > 3 * ONE) { // hanging, or pulled up
-        int firm = hi->on || hi->hold;
+        int safe = firm(g, hi);
         if (up) g->length[p] -= 190;
         else if (m->held[low] & BTN_DOWN) g->length[p] += 190;
         g->length[p] = clampi(g->length[p], (hi->on ? 6 : 13) * ONE, g->length[p] > ROPE ? g->length[p] : ROPE);
         if (up && m->tick % 12 == 0) sfx(m, SFX_REEL, low);
-        if (up && hi->on && d < 12 * ONE) { // over the edge: now standing next to them, also with more friends hanging below
+        if (up && safe && hi->on && d < 12 * ONE) { // over the edge: now standing next to them, also with more friends hanging below
             lo->x = lo->ox = hi->x; lo->y = lo->oy = hi->y;
             lo->on = hi->on; lo->vx = lo->vy = lo->air = lo->buffer = 0;
             sfx(m, SFX_CONFIRM, low);
-        } else if (firm && lo->buffer && !lo->on) { // a little jump from the rope
+        } else if (safe && lo->buffer && !lo->on) { // a little jump from the rope
             lo->vy = -HOP;
             lo->buffer = 0;
             g->length[p] = ROPE;
@@ -151,31 +176,39 @@ static void move(Roped *g, Match *m, int p) {
     if (q->yank) q->yank--;
     if (q->puff) q->puff--;
     if (q->on && q->on < ON_HEAD) { // carried along
-        q->x += plat_x(q->on - 1, t) - plat_x(q->on - 1, t - 1 < 0 ? 0 : t - 1);
-        q->y = plat_y(q->on - 1, t);
+        q->x += plat_x(g, q->on - 1, t) - plat_x(g, q->on - 1, t - 1 < 0 ? 0 : t - 1);
+        q->y = plat_y(g, q->on - 1, t);
     }
     q->ox = q->x; q->oy = q->y;
     // hold on?
     int was = q->hold;
     q->hold = LOOSE;
     if (held & BTN_B && !q->no_hold) {
-        if (q->on) q->hold = HOLD_FLOOR;
+        if (q->on) q->hold = firm(g, q) ? HOLD_FLOOR : LOOSE;
         else {
-            for (int i = 0; i < (int)(sizeof hooks / sizeof *hooks) && !q->hold; i++)
-                if (abs(q->x - hooks[i][0] * ONE) < 13 * ONE && abs(q->y - (hooks[i][1] + 12) * ONE) < 16 * ONE) {
-                    q->hold = HOLD_HOOK;
-                    q->x += limit(hooks[i][0] * ONE - q->x, 2 * ONE); q->y += limit((hooks[i][1] + 12) * ONE - q->y, 2 * ONE);
-                }
+            for (int i = 0; i < g->count && !q->hold; i++) {
+                int hx = (g->plats[i].x + 1) * ONE, hy = (g->plats[i].y + 12) * ONE;
+                if (g->plats[i].kind != HOOK || abs(q->x - hx) >= 13 * ONE || abs(q->y - hy) >= 16 * ONE) continue;
+                q->hold = HOLD_HOOK;
+                q->x += limit(hx - q->x, 2 * ONE); q->y += limit(hy - q->y, 2 * ONE);
+            }
             if (!q->hold && (!q->wall_used || was == HOLD_WALL) && (q->x <= LEFT_WALL * ONE + HALF + ONE || q->x >= RIGHT_WALL * ONE - HALF - ONE)) { q->hold = HOLD_WALL; q->wall_used = 1; }
         }
     }
     if (q->hold && !was) sfx(m, q->hold == HOLD_HOOK ? SFX_CATCH : SFX_BUMP, p);
-    if (q->on || q->hold == HOLD_HOOK) q->wall_used = 0;
+    if ((q->on && q->on < ON_HEAD) || q->hold == HOLD_HOOK) q->wall_used = 0; // a wall saves you once; it's no ladder
     // jump, or drop through a thin floor
-    if (q->buffer && q->on && held & BTN_DOWN && (q->on >= ON_HEAD || plats[q->on - 1].kind != FLOOR)) {
+    if (q->buffer && q->on && held & BTN_DOWN && (q->on >= ON_HEAD || g->plats[q->on - 1].kind != FLOOR)) {
         q->drop = q->on; q->drop_time = 14; q->on = 0; q->buffer = 0; q->hold = LOOSE; q->air = 10; q->vy = ONE;
         q->no_hold = 14;
     } else if (q->buffer && (q->air <= 6 || q->hold)) {
+        for (int o = 0; o < MAXP; o++) { // whoever stands on your head flies along
+            Guy *f = &g->guy[o];
+            if (o == p || f->on < ON_HEAD || f->hold || under(g, f) != under(g, q) || f->y >= q->y) continue;
+            f->vy = q->hold == HOLD_WALL ? -400 : -JUMP;
+            f->air = 10; // in the air from now on
+        }
+        for (int o = 0; o < MAXP; o++) if (g->guy[o].air == 10 && g->guy[o].on >= ON_HEAD) g->guy[o].on = 0;
         q->vy = q->hold == HOLD_WALL ? -400 : -JUMP; // a wall only gives a little push
         if (q->hold == HOLD_WALL) q->vx = q->x < 120 * ONE ? WALK : -WALK;
         q->no_hold = 12; q->hold = LOOSE; q->buffer = 0; q->on = 0; q->air = 10;
@@ -188,7 +221,7 @@ static void move(Roped *g, Match *m, int p) {
     }
     if (q->hold) { q->vx = q->vy = 0; return; }
     // walk, fly or swing
-    int ice = q->on && q->on < ON_HEAD && plats[q->on - 1].kind == ICE, swing = !q->on && q->taut;
+    int ice = q->on && q->on < ON_HEAD && g->plats[q->on - 1].kind == ICE, swing = !q->on && q->taut;
     int push = swing ? 10 : ice ? 8 : q->on ? 36 : 28, slow = swing ? 1 : ice ? 2 : q->on ? (q->taut ? 9 : 40) : 5;
     if (!dir) q->vx -= limit(q->vx, slow);
     else if (swing) { if (q->vx * dir < 700) q->vx += push * dir; }
@@ -205,17 +238,17 @@ static void land(Roped *g, Match *m, int p) {
     if (x != q->x) { q->x = x; q->vx = 0; }
     if (q->hold > HOLD_FLOOR) { q->on = 0; q->air = q->hold == HOLD_HOOK ? 0 : q->air + 1; return; } // you can still jump just after letting go of a hook
     q->on = 0;
-    if (q->vy >= 0) for (int i = 0; i < PLATS; i++) {
-        if (abs(q->y - plats[i].y * ONE) > 60 * ONE || !solid(g, i) || (q->drop_time && q->drop == i + 1)) continue;
-        int now = plat_y(i, t), before = was == i + 1 ? now : plat_y(i, t ? t - 1 : 0), px = plat_x(i, t);
-        if (q->oy > before + 64 || q->y < now - (was == i + 1 ? 64 : 0) || q->x < px - HALF || q->x > px + plats[i].w * ONE + HALF) continue;
+    if (q->vy >= 0) for (int i = 0; i < g->count; i++) {
+        if (abs(q->y - g->plats[i].y * ONE) > 60 * ONE || !solid(g, i) || (q->drop_time && q->drop == i + 1)) continue;
+        int now = plat_y(g, i, t), before = was == i + 1 ? now : plat_y(g, i, t ? t - 1 : 0), px = plat_x(g, i, t);
+        if (q->oy > before + 64 || q->y < now - (was == i + 1 ? 64 : 0) || q->x < px - HALF || q->x > px + g->plats[i].w * ONE + HALF) continue;
         if (!q->on || now < top) { q->on = i + 1; top = now; }
     }
     if (q->vy >= 0 && !q->on) for (int o = 0; o < MAXP; o++) { // on someone's head
         Guy *u = &g->guy[o];
-        if (o == p || !m->here[o] || (q->drop_time && q->drop >= ON_HEAD) || (u->air > 3 && u->vy >= 0 && !u->hold)) continue;
+        if (o == p || !m->here[o] || (q->drop_time && q->drop >= ON_HEAD) || !firm(g, u)) continue;
         int now = u->y - HEAD, stick = was == ON_HEAD + o ? 64 + (u->y > u->oy ? u->y - u->oy : 0) : 0;
-        if (q->oy > u->oy - HEAD + ONE || q->y < now - stick || abs(q->x - u->x) > 9 * ONE) continue;
+        if (q->oy > u->oy - HEAD + 5 * ONE || q->y < now - stick || abs(q->x - u->x) > 9 * ONE) continue;
         q->on = ON_HEAD + o; top = now;
         if (was == q->on) q->x = clampi(q->x + u->x - u->ox, LEFT_WALL * ONE + HALF, RIGHT_WALL * ONE - HALF);
         break;
@@ -250,8 +283,8 @@ static void step(void *state, Match *m) {
     for (int p = 0; p < MAXP; p++) if (m->here[p]) land(g, m, p);
 
     // cookies, buttons
-    for (int i = 0; i < PLATS; i++) {
-        if (plats[i].kind != COOKIE) continue;
+    for (int i = 0; i < g->count; i++) {
+        if (g->plats[i].kind != COOKIE) continue;
         int there = 0;
         for (int p = 0; p < MAXP; p++) there |= m->here[p] && g->guy[p].on == i + 1;
         if (g->cookie[i] || there) g->cookie[i]++;
@@ -259,8 +292,8 @@ static void step(void *state, Match *m) {
         if (g->cookie[i] >= COOKIE_BACK) g->cookie[i] = 0;
     }
     int press = 0;
-    for (int p = 0; p < MAXP; p++) for (int b = 0; b < 2; b++)
-        press |= m->here[p] && g->guy[p].on && g->guy[p].on < ON_HEAD && abs(g->guy[p].x - buttons[b][0] * ONE) < 12 * ONE && g->guy[p].y == buttons[b][1] * ONE;
+    for (int i = 0; i < g->count; i++) if (g->plats[i].kind == BUTTON) for (int p = 0; p < MAXP; p++)
+        press |= m->here[p] && g->guy[p].on && g->guy[p].on < ON_HEAD && abs(g->guy[p].x - (g->plats[i].x + 9) * ONE) < 12 * ONE && g->guy[p].y == g->plats[i].y * ONE;
     if (press) { if (!g->bridge) sfx(m, SFX_DOOR, EVERYONE); g->bridge = BUTTON_STAYS; }
     else if (g->bridge) g->bridge--;
 
@@ -273,22 +306,22 @@ static void step(void *state, Match *m) {
         if (y > lowest) lowest = y;
         if (y < highest) highest = y;
         up += q->on && y <= TOP;
-        if (q->on && q->on < ON_HEAD && plats[q->on - 1].kind == FLOOR && q->on - 1 > g->checkpoint) {
+        if (q->on && q->on < ON_HEAD && g->plats[q->on - 1].kind == FLOOR && q->on - 1 > g->checkpoint) {
             g->checkpoint = q->on - 1;
             g->checkpoint_time = m->tick;
-            if (g->checkpoint < PLATS - 1) sfx(m, SFX_PERFECT, EVERYONE);
+            if (g->checkpoint < g->count - 1) sfx(m, SFX_PERFECT, EVERYONE);
         }
     }
     if (!people) { m->over = 1; return; }
     // the one who held everybody has left, and the rest fell: back to the checkpoint
-    g->below = highest > plats[g->checkpoint].y + 20 ? g->below + 1 : 0;
+    g->below = highest > g->plats[g->checkpoint].y + 20 ? g->below + 1 : 0;
     if (g->below > 120) {
         int n = 0;
-        for (int p = 0; p < MAXP; p++) if (m->here[p]) put(&g->guy[p], (120 + (n++ * 2 - people + 1) * 13) * ONE, (plats[g->checkpoint].y - 10) * ONE);
+        for (int p = 0; p < MAXP; p++) if (m->here[p]) put(&g->guy[p], (120 + (n++ * 2 - people + 1) * 13) * ONE, (g->plats[g->checkpoint].y - 10) * ONE);
         g->below = 0;
         sfx(m, SFX_WHOOSH, EVERYONE);
     }
-    int percent = clampi((GROUND - sum / people) * 100 / (GROUND - TOP), 0, 100);
+    int percent = clampi((g->ground - sum / people) * 100 / (g->ground - TOP), 0, 100);
     if (percent > g->best) g->best = percent;
     g->cam += limit(((sum / people - 100) * ONE - g->cam) / 12, 5 * ONE);
     g->quiet = pressing ? 0 : g->quiet + 1;
@@ -296,7 +329,7 @@ static void step(void *state, Match *m) {
     if (left <= 600 && left > 0 && left % 60 == 0) sfx(m, SFX_COUNTDOWN, EVERYONE);
     m->stars = g->best >= 60;
     if (up == people) {
-        m->stars = m->tick < 120 * 60 ? 3 : m->tick < 180 * 60 ? 2 : 1;
+        m->stars = stars_now(m);
         g->won = 1;
         sfx(m, SFX_RECORD, EVERYONE);
     } else if (left <= 0 || g->quiet > 60 * 60) m->over = 1;
@@ -305,9 +338,9 @@ static void step(void *state, Match *m) {
 // ---- the picture
 enum { INK = RGB(40, 16, 16) };
 static void draw_plat(const Roped *g, const Match *m, int i, int cam) {
-    const Plat *k = &plats[i];
-    int t = m->tick ? m->tick - 1 : 0, x = plat_x(i, t) / ONE, y = plat_y(i, t) / ONE - cam, w = k->w; // the place of the last step
-    if (y < -24 || y > GH + 8) return;
+    const Plat *k = &g->plats[i];
+    int t = m->tick ? m->tick - 1 : 0, x = plat_x(g, i, t) / ONE, y = plat_y(g, i, t) / ONE - cam, w = k->w; // the place of the last step
+    if (y < -24 || y > GH + 8 || k->kind >= HOOK) return;
     if (k->kind == COOKIE) {
         int c = g->cookie[i];
         if (c < CRUMBLE) sprite(&art_platforms, c > 25 ? 2 : 3, x + 16 + (c ? c / 3 % 2 : 0), y + 6, 0);
@@ -379,7 +412,7 @@ static void draw(const void *state, const Match *m, int me) {
     int cam = g->cam / ONE, mine = me >= 0 && me < MAXP && m->here[me];
     char t[40];
     if (mine) cam = clampi(cam, g->guy[me].y / ONE - 150, g->guy[me].y / ONE - 46);
-    cam = clampi(cam, -14, GROUND + 14 - GH);
+    cam = clampi(cam, -14, g->ground + 14 - GH);
     backdrop(&art_shop, 0, (cam + 20) / 2);
     shade(0, 0, GW, GH, RGB(16, 16, 56), 13);
     for (int s = 0; s < 2; s++) { // the tower's walls: gingerbread bricks with icing
@@ -388,20 +421,22 @@ static void draw(const void *state, const Match *m, int me) {
         for (int y = -((cam + 1600) % 16); y < GH; y += 16) { rect(x, y, 12, 1, RGB(232, 224, 224)); rect(x, y + 14, 12, 2, RGB(112, 56, 32)); }
         rect(s ? x : x + 10, 0, 2, GH, RGB(248, 248, 248)); rect(s ? x - 1 : x + 12, 0, 1, GH, INK);
     }
-    if (GROUND + 12 - cam < GH) rect(0, GROUND + 12 - cam, GW, 20, RGB(216, 232, 248));
-    // signs on the wall, behind everything
-    if (838 - cam > 22) text(120, 838 - cam, "B: Hook", YELLOW);
-    if (588 - cam > 22) text(145, 588 - cam, "Wait here", YELLOW);
-    for (int i = 5, n = 0; i < PLATS - 1; i++) if (plats[i].kind == FLOOR) draw_arch(n++ & 1 ? 40 : 204, plats[i].y - cam, g->checkpoint >= i, m->tick);
-    for (int i = 0; i < PLATS; i++) draw_plat(g, m, i, cam);
-    for (int i = 0; i < 2; i++) { // buttons
-        int x = buttons[i][0], y = buttons[i][1] - cam, down = g->bridge == BUTTON_STAYS ? 2 : 0;
+    if (g->ground + 12 - cam < GH) rect(0, g->ground + 12 - cam, GW, 20, RGB(216, 232, 248));
+    for (int i = 0; i < g->count; i++) { // signs on the wall, behind everything
+        const Plat *k = &g->plats[i];
+        if (k->kind == HOOK && k[1].kind == FLOOR && k[-1].kind == LEDGE && k->y + 62 - cam > 22) text(k->x + 1, k->y + 62 - cam, "B: Hook", YELLOW);
+        if (k->kind == BUTTON && k[1].kind == BUTTON && k->y + 20 - cam > 22) text(k->x + 9, k->y + 20 - cam, "Wait here", YELLOW);
+    }
+    for (int i = 1; i < g->count - 1; i++) if (g->plats[i].kind == FLOOR) draw_arch(g->plats[i].far, g->plats[i].y - cam, g->checkpoint >= i, m->tick);
+    for (int i = 0; i < g->count; i++) draw_plat(g, m, i, cam);
+    for (int i = 0; i < g->count; i++) if (g->plats[i].kind == BUTTON) {
+        int x = g->plats[i].x + 9, y = g->plats[i].y - cam, down = g->bridge == BUTTON_STAYS ? 2 : 0;
         rect(x - 9, y - 5 + down, 18, 6 - down, INK); rect(x - 8, y - 4 + down, 16, 4 - down, g->bridge ? RGB(88, 208, 96) : RGB(232, 48, 56)); rect(x - 7, y - 4 + down, 14, 1, RGB(255, 208, 200));
     }
-    for (unsigned i = 0; i < sizeof hooks / sizeof *hooks; i++) {
+    for (int i = 0; i < g->count; i++) if (g->plats[i].kind == HOOK) {
         static const char *const hook[] = {
             "...kkkkk...", "..kRRwwRk..", ".kRwkkkRwk.", ".kwwk.kwRk.", ".kRRk.kRRk.", ".kwRk.kRwk.", "..kk..kwwk.", "......kRRk.", ".....kkRwkk", "....kyYYYYk", "....kkkkkkk" };
-        int x = hooks[i][0], y = hooks[i][1] - cam;
+        int x = g->plats[i].x + 1, y = g->plats[i].y - cam;
         disc(x, y, 10, 10, RGB(96, 56, 40)); ellipse(x, y, 10, 10, m->tick / 20 & 1 ? RGB(248, 224, 64) : RGB(200, 152, 48));
         art(hook, 11, x, y, 0);
     }
@@ -415,24 +450,24 @@ static void draw(const void *state, const Match *m, int me) {
     if (mine) draw_guy(g, m, me, cam, me);
     int since = g->checkpoint ? m->tick - g->checkpoint_time : 999;
     if (g->won || since < 70) for (int i = 0; i < 24; i++) { // confetti
-        int a = g->won ? g->won : since, x = 120 + (i * 37 % 41 - 20) * (a + 8) / 14, y = plats[g->checkpoint].y - cam - 30 - (i * 13 % 23 + 20) * a / 20 + a * a / 30;
+        int a = g->won ? g->won : since, x = 120 + (i * 37 % 41 - 20) * (a + 8) / 14, y = g->plats[g->checkpoint].y - cam - 30 - (i * 13 % 23 + 20) * a / 20 + a * a / 30;
         rect(x, y, 2, 2, seat_color[i % 6]);
     }
     // time, the stars you can still get, and the height
     shade(0, 0, GW, 15, RGB(16, 8, 32), 22);
-    int left = clampi(LIMIT - m->tick + 59, 0, LIMIT) / 60, stars = g->won ? (int)m->stars : m->tick < 120 * 60 ? 3 : m->tick < 180 * 60 ? 2 : 1;
+    int left = clampi(LIMIT - m->tick + 59, 0, LIMIT) / 60, stars = g->won ? (int)m->stars : stars_now(m);
     snprintf(t, sizeof t, "%d:%02d", left / 60, left % 60);
     text_at(4, 7, t, left <= 10 ? RED : WHITE);
     for (int i = 0; i < 3; i++) { if (i < stars) sprite(&art_ornaments, 21, 48 + i * 14, 7, 0); else sprite_flat(&art_ornaments, 21, 48 + i * 14, 7, 0, RGB(72, 64, 88)); }
     rect(100, 5, 124, 5, INK); rect(101, 6, 122, 3, RGB(96, 80, 104)); // from the ground to the star
     rect(101 + 122 * 60 / 100, 4, 1, 7, RGB(248, 224, 64));
     for (int k = 0; k < 2; k++) for (int p = 0; p < MAXP; p++) if (m->here[p] && (p == me) == k) {
-        int x = 101 + clampi((GROUND - g->guy[p].y / ONE) * 120 / (GROUND - TOP), 0, 120);
+        int x = 101 + clampi((g->ground - g->guy[p].y / ONE) * 120 / (g->ground - TOP), 0, 120);
         disc(x, 7, 4, 4, INK); disc(x, 7, 3, 3, seat_color[p]);
     }
     sprite(&art_ornaments, 21, 229, 7, 0);
     // what can I do now?
-    const char *help = since < 70 && g->checkpoint < PLATS - 1 ? "Checkpoint!" : 0;
+    const char *help = since < 70 && g->checkpoint < g->count - 1 ? "Checkpoint!" : 0;
     if (mine && !g->won) {
         const Guy *q = &g->guy[me];
         for (int p = 0; p < MAXP; p++) {

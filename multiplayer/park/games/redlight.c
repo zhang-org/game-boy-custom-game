@@ -1,21 +1,24 @@
-// Red Light, Santa: sneak to the presents while Santa looks away. Hold RIGHT to walk, with A to run (you slide on when you stop).
-// Santa hums, sometimes only twitches, sometimes turns round. Whoever moves while he looks gets a snowball and slides back
-// a third of the yard. First at the presents wins. It ends when three are there (or all but one), after 75 seconds, or
-// 30 seconds after the first one arrived. Ranking: arrival, then distance.
+// Red Light, Santa: sneak to the presents while Santa looks away. Hold RIGHT to walk, with A to run: you are a bit under twice as
+// fast, but a run takes about 22 frames to slow down, so you must let go early. Walking stops at once. Santa hums, sometimes turns round, sometimes
+// only starts to. B rings your bell, once a game (also when you lie in the snow or are there already): Santa turns round at once.
+// Whoever moves while he looks gets a snowball and slides back a quarter of the yard. First at the presents wins. It ends when
+// three are there (or all but one), after 75 seconds, or 30 seconds after the first one arrived. Ranking: arrival, then distance.
 #include "../park.h"
 
 enum { LEFT_X = 18, FIELD = 164 * ONE, PRESENT_X = 196, SANTA_X = 221, SANTA_Y = 124, // the yard; Santa's feet
        LIMIT = 75 * 60, AFTER_FIRST = 30 * 60, END = 80, GRACE = 14, // GRACE: frames after he looks before you count as moving
        STILL = 9, TIE = 3,                      // STILL: a speed this slow is a last bit of sliding. TIE: arrivals this close share a place
-       HURT = 84, FLY = 12 };                   // frames: from the throw until you can walk again, the snowball's flight
-enum { AWAY, TWITCH, TURN, LOOK };
+       HURT = 84, FLY = 12, WALK = 30, RUN = 52, QUIET = 30 }; // frames: from the throw until you can walk again, the snowball's flight; speeds;
+                                                // QUIET: how long after he turns away before a bell works
+enum { AWAY, FAKE, RUNG, TURN, LOOK };           // FAKE looks just like TURN, but he turns back
 typedef struct {
-    int32_t phase, t, length, real, fakes;      // real: this twitch becomes a turn. fakes: twitches in a row that were not
+    int32_t phase, t, length, fakes;            // fakes: how many in a row
     int32_t deadline, arrived, done;            // done: frames since the race was decided
     int32_t lane[MAXP], x[MAXP], speed[MAXP];   // lane counts from 0; x is how far they are
     int32_t hurt[MAXP], slide[MAXP];            // counts down; how far they still slide back
     int32_t place[MAXP], since[MAXP], hop[MAXP]; // place 1, 2, 3: has a present; since: when
     int32_t lastplace, lasttick;                // the newest place given, and when
+    int32_t rang[MAXP];                         // when they rang their bell (+1), 0: they still have it
 } Yard;
 
 static void phase(Yard *g, int phase, int length) { g->phase = phase; g->length = length; g->t = 0; }
@@ -29,42 +32,44 @@ static void start(void *state, Match *m) {
 
 static void santa(Yard *g, Match *m) {
     if (++g->t < g->length) return;
-    int turn = 24 + rnd(m, 6);                  // slow enough to see it coming, stop in time (about 0.4 s to react, 0.2 s to stop)
+    int turn = 28 + rnd(m, 7);                  // with GRACE: easy to stop from a walk or a short run, not from a long one
     if (g->phase == AWAY) {
-        int what = rnd(m, 10);                  // 0-4: turns at once, 5-6: twitches first, 7-9: only twitches
-        if (what >= 7 && g->fakes >= 2) what = 0;
-        g->real = what < 7;
-        g->fakes = g->real ? 0 : g->fakes + 1;
-        if (what < 5) phase(g, TURN, turn); else phase(g, TWITCH, 26);
+        if (g->fakes < 2 && rnd(m, 10) < 3) { g->fakes++; phase(g, FAKE, 20); }
+        else { g->fakes = 0; phase(g, TURN, turn); }
         sfx(m, SFX_RUMBLE, EVERYONE);
-    } else if (g->phase == TWITCH && g->real) phase(g, TURN, turn);
-    else if (g->phase == TWITCH) phase(g, AWAY, 40 + rnd(m, 110));
-    else if (g->phase == TURN) { phase(g, LOOK, 70 + rnd(m, 55)); sfx(m, SFX_HURT, EVERYONE); }
-    else { phase(g, AWAY, 50 + rnd(m, 100)); sfx(m, SFX_SELECT, EVERYONE); }
+    } else if (g->phase == FAKE) phase(g, AWAY, 30 + rnd(m, 100));
+    else if (g->phase == RUNG) phase(g, TURN, turn);
+    else if (g->phase == TURN) { phase(g, LOOK, 65 + rnd(m, 50)); sfx(m, SFX_HURT, EVERYONE); }
+    else { phase(g, AWAY, rnd(m, 5) ? 45 + rnd(m, 105) : 20); // now and then he looks again at once
+           sfx(m, SFX_SELECT, EVERYONE); }
 }
 
 static void step(void *state, Match *m) {
     Yard *g = state;
     if (!g->done) santa(g, m);
-    int walk = 36, run = 66, before = g->arrived, waiting = 0, thrown = 0, splat = 0;
+    int before = g->arrived, waiting = 0, thrown = 0, splat = 0, ring = 0, quiet = g->phase == AWAY && g->t >= QUIET && !g->done;
     for (int p = 0; p < MAXP; p++) {
         if (!m->here[p]) continue;
         if (g->hop[p]) g->hop[p]--;
+        if (m->pressed[p] & BTN_B && !g->rang[p]) {
+            if (quiet) { g->rang[p] = m->tick + 1; ring = 1; }
+            else sfx(m, SFX_BACK, p);           // he's looking or turning already: keep it for later
+        }
         if (g->place[p]) {                      // there already: A hops for joy
             if (m->pressed[p] & BTN_A && !g->hop[p]) { g->hop[p] = 20; sfx(m, SFX_JUMP, p); }
             continue;
         }
         if (g->hurt[p]) {
             if (g->hurt[p] > 1 || g->phase != LOOK || g->done) g->hurt[p]--; // stays down until Santa turns away
-            if (g->hurt[p] == HURT - FLY) { g->slide[p] = FIELD / 3; splat = 1; }
+            if (g->hurt[p] == HURT - FLY) { g->slide[p] = FIELD / 4; splat = 1; }
             int back = g->slide[p] < 2 * ONE ? g->slide[p] : 2 * ONE;
             g->slide[p] -= back;
             g->x[p] = g->x[p] > back ? g->x[p] - back : 0;
         } else if (g->done) g->speed[p] = 0;
         else {
-            int want = !(m->held[p] & BTN_RIGHT) ? 0 : m->held[p] & BTN_A ? run : walk, v = g->speed[p];
-            if (v < want) v = v + 6 < want ? v + 6 : want;
-            else if (v > want) { v -= v > walk ? 3 : 15; if (v < want) v = want; } // running: about 12 frames to stop
+            int want = !(m->held[p] & BTN_RIGHT) ? 0 : m->held[p] & BTN_A ? RUN : WALK, v = g->speed[p];
+            if (v < want) { v += v < WALK ? 6 : 1; if (v > want) v = want; }
+            else if (v > want) { v -= v > WALK ? 1 : 15; if (v < want) v = want; } // full speed: 22 frames to stop
             g->speed[p] = v;
             g->x[p] += v;
             if (v > STILL && g->phase == LOOK && g->t > GRACE) { g->hurt[p] = HURT; g->speed[p] = 0; thrown = 1; }
@@ -79,6 +84,7 @@ static void step(void *state, Match *m) {
         if (!g->place[p]) waiting++;
         m->score[p] = g->place[p] ? 100000 - g->place[p] * 1000 : g->x[p] / ONE;
     }
+    if (ring) { g->fakes = 0; phase(g, RUNG, 8); sfx(m, SFX_BELLS, EVERYONE); }
     if (thrown) sfx(m, SFX_WHOOSH, EVERYONE);
     if (splat) sfx(m, SFX_SMASH, EVERYONE);
     if (g->arrived > before) {
@@ -146,8 +152,20 @@ static const char *const head_back[24] = { HAT,
     "........................",
     "........................" };
 
+static const char *const bell[10] = {
+    "....kk....",
+    "...kYYk...",
+    "..kYwYyk..",
+    "..kYwYyk..",
+    "..kYwYyk..",
+    ".kYwYYyyk.",
+    "kYYYYYyyyk",
+    "kkkkkkkkkk",
+    "...kOOk...",
+    "....kk...." };
+
 static void draw_santa(const Yard *g, int throwing) {
-    int x = SANTA_X, y = SANTA_Y, look = g->phase == LOOK, turn = g->phase == TURN, black = RGB(24, 16, 32);
+    int x = SANTA_X, y = SANTA_Y, look = g->phase == LOOK, turn = g->phase == TURN || g->phase == FAKE, black = RGB(24, 16, 32);
     int red = RGB(216, 40, 48), dark = RGB(152, 24, 48), white = RGB(248, 248, 248), pale = RGB(184, 208, 240);
     if (look && g->t < 12) x += g->t / 2 % 2 * 2 - 1;
     int up = g->phase == AWAY && g->t < 12 ? 2 : 0; // a small hop when he turns back
@@ -164,18 +182,19 @@ static void draw_santa(const Yard *g, int throwing) {
         disc(x + s * 14, ay, 5, 6, black); disc(x + s * 14, ay, 4, 5, red);
         disc(hx, hy, 4, 4, black); disc(hx, hy, 3, 3, RGB(40, 136, 72)); rect(hx - 3, hy + (raised ? 3 : -4), 7, 2, white);
     }
-    int wiggle = g->phase == TWITCH ? (g->t / 4 % 2 * 2 - 1) : 0;
+    int wiggle = g->phase == RUNG ? (g->t / 4 % 2 * 2 - 1) : 0;
     art(look ? head_front : turn ? head_side : head_back, 24, x + wiggle, y - 35, 0);
     if (look) {                                     // glowing eyes and a "!"
         for (int s = -1; s <= 1; s += 2) shade(x - 1 + s * 6 - 4, y - 36, 9, 6, RGB(255, 240, 64), 3 + g->t / 4 % 3 * 3);
         text_big(x, y - 63 - (g->t < 8 ? 8 - g->t : 0), "!", RED, 2);
-    } else if (turn || g->phase == TWITCH) text_big(x, y - 63, "?", BLUE, 2);
+    } else if (turn || g->phase == RUNG) text_big(x, y - 63, "?", BLUE, 2);
+    else if (g->fakes && g->t < 45) text(x - 1, y - 58, "Ho ho!", RED); // fooled you
     else if (g->t / 40 % 2 && g->length - g->t > 10) text(x - 1, y - 58, "la la", BLUE); // he sings to himself
 }
 
 static void draw(const void *state, const Match *m, int me) {
     const Yard *g = state;
-    int look = g->phase == LOOK && !g->done, warn = (g->phase == TURN || g->phase == TWITCH) && !g->done, throwing = 0;
+    int look = g->phase == LOOK && !g->done, warn = g->phase != AWAY && g->phase != LOOK && !g->done, throwing = 0, ringer = -1;
     int n = m->players, gap = n > 1 ? clampi(117 / (n - 1), 13, 30) : 0, top = 103 - gap * (n - 1) / 2;
     int blue = RGB(184, 208, 240);
     char t[24];
@@ -215,10 +234,10 @@ static void draw(const void *state, const Match *m, int me) {
         }
         sprite(&art_present, g->lane[p] % 3, PRESENT_X, y, 0);
         if (flying <= 0 && g->hurt[p]) f = g->hurt[p] < 22 ? MINI_HIT : MINI_LYING;
-        else if (g->speed[p]) f += walk_frame(m->tick * (g->speed[p] > 32 ? 2 : 1));
+        else if (g->speed[p]) f += walk_frame(m->tick * (g->speed[p] > WALK ? 2 : 1));
         mini(m, p, f, x, y, 0, me);
-        int skid = g->speed[p] > 32 && !(m->held[p] & BTN_RIGHT);
-        if (skid || (g->speed[p] > 45 && m->tick / 6 % 2)) sprite(&art_puff, m->tick / 4 % 3, x + (skid ? 9 : -9), y + 6, 0);
+        int skid = g->speed[p] > WALK && !(m->held[p] & BTN_RIGHT);
+        if (skid || (g->speed[p] > 44 && m->tick / 6 % 2)) sprite(&art_puff, m->tick / 4 % 3, x + (skid ? 9 : -9), y + 6, 0);
         if (g->slide[p] && x > LEFT_X) { sprite(&art_puff, m->tick / 4 % 3, x - 9, y + 5, 0); rect(x + 6, y + 7, 14, 1, blue); }
     }
     // snowballs on top of everyone
@@ -229,11 +248,20 @@ static void draw(const void *state, const Match *m, int me) {
         else if (k < FLY + 15) sprite(&art_splat, (k - FLY) / 5, x, y - 3, 0);
         if (p == me && k >= FLY && k < 60) text(clampi(x + 6, 30, 200), y - 14 - (k - FLY) / 6, "Caught!", RED);
     }
+    // who rang? A bell shakes next to them
+    for (int p = 0; p < MAXP; p++) {
+        int age = m->tick + 1 - g->rang[p];
+        if (!m->here[p] || !g->rang[p] || age >= 90) continue;
+        if (age < 50) ringer = p;
+        art(bell, 10, LEFT_X + g->x[p] / ONE + 15 + (age < 50 ? age / 3 % 2 * 4 - 2 : 0), top + g->lane[p] * gap - 1, 0);
+    }
     // the top line: time, what to do, presents taken
     int left = clampi((g->deadline - m->tick + 59) / 60, 0, 99);
     snprintf(t, sizeof t, "%d", left);
     text_at(5, 8, t, left <= 10 ? RED : WHITE);
-    if (!g->done) text(120, 8, look ? "FREEZE!" : warn ? "Hmm...?" : "Sneak!", look ? RED : warn ? YELLOW : GREEN);
+    if (me >= 0 && m->here[me] && !g->rang[me] && !g->done) { art(bell, 10, 34, 8, 0); text_at(42, 8, "B", YELLOW); } // you still have your bell
+    if (warn && ringer >= 0) { snprintf(t, sizeof t, "%s rang!", names[m->who[ringer]]); text(120, 8, t, YELLOW); }
+    else if (!g->done) text(120, 8, look ? "FREEZE!" : warn ? "Hmm...?" : "Sneak!", look ? RED : warn ? YELLOW : GREEN);
     else text(120, 8, g->arrived ? "Merry Christmas!" : "Time's up!", YELLOW);
     int goal = n > 3 ? 3 : n > 1 ? n - 1 : 1;
     for (int i = 0; i < goal; i++) {
@@ -242,5 +270,5 @@ static void draw(const void *state, const Match *m, int me) {
     }
 }
 
-const GameDef game_redlight = { "Red Light, Santa", "Sneak to the presents unseen", { "+: Hold right to walk", "A: Hold too, to run. You slide!", "Stand still when Santa looks" },
+const GameDef game_redlight = { "Red Light, Santa", "Sneak up. Freeze when Santa looks", { "+: Hold right to walk", "A: Run. Hard to stop in time!", "B: Ring once. Santa turns round!" },
                                 10, 0, SONG_CATCH, GAME(Yard), start, step, draw };
