@@ -1,6 +1,6 @@
 // Hot Present: someone holds a ticking present. Touch somebody to pass it on, or press A to throw it on its ribbon (a miss
 // comes back to you). It ticks faster and gets redder, then POP: whoever has it loses a heart, and without hearts you're out.
-// Whoever passes one on is safe from every present for 1 second (1.5 while there are more presents). Last one in wins.
+// Whoever passes one on is safe from every present for 1 second (1.5 while there are more presents), and blinks. Last one in wins.
 // 2 players have 3 hearts (best of 5), 3 or 4 players have 2, more have 1. Big groups start with 2 or 3 presents, which pop
 // together, until 3 or fewer people are left: 10 people need 4 rounds. People push each other apart a little, so you can see who is who. Out: walk along the fence and roll snowballs down the yard. They make the
 // people they hit slow for a moment. A dash shakes the snow off, or smashes the ball.
@@ -15,6 +15,7 @@ typedef struct {
     int32_t x, y, dir;          // feet, in ONEs; dir is an angle
     int32_t lives, out;         // out: the round they went out, 0: still in
     int16_t moving, dash, wait, stun, had, down, cheer; // frames left, except had: how often they started with it. down: frames since they were popped, 0: never
+    int16_t aim, turn;          // where they look and throw, an angle. Letting go of a diagonal keeps it for 5 more frames, like in Snow Fort; turn counts them
     int16_t snow;               // counts down: slow while it is over SNOW_SAFE
     int16_t safe;               // counts down: they just passed one on and can't get any
     int16_t splat;              // frames left of the splat where their snowball broke
@@ -102,7 +103,7 @@ static void start(void *state, Match *m) {
             stone(g, i, &x, &y);
             if (abs(u->x / ONE - x) < 14 && abs(u->y / ONE - y) < 14) u->y += u->y / ONE < MIDDLE ? 15 * ONE : -15 * ONE;
         }
-        u->dir = (a + 128) & 255;
+        u->dir = u->aim = (a + 128) & 255;
         u->lives = m->players <= 2 ? 3 : m->players <= 4 ? 2 : 1;
     }
     next_round(g, m);
@@ -141,6 +142,7 @@ static void apart(Hot *g, const Match *m) {
     }
 }
 
+static int letting_go(const Guy *u, int dir) { return u->aim % 64 == 32 && abs((int8_t)(dir - u->aim)) == 32; } // of one of the two buttons of a diagonal
 static void walk(Hot *g, Match *m, int p) {
     Guy *u = &g->guy[p];
     int b = m->held[p], dx = !!(b & BTN_RIGHT) - !!(b & BTN_LEFT), dy = !!(b & BTN_DOWN) - !!(b & BTN_UP);
@@ -153,7 +155,7 @@ static void walk(Hot *g, Match *m, int p) {
         if (u->down < LIE + WALK) return;
         u->moving = dx != 0;
         u->x = clampi(u->x + dx * 384, (128 - g->hw) * ONE, (112 + g->hw) * ONE);
-        if (dx) u->dir = dx > 0 ? 0 : 128;
+        if (dx) u->dir = u->aim = dx > 0 ? 0 : 128;
         if ((m->pressed[p] & BTN_A) && !u->wait && !u->ball && g->phase == RUN) {
             u->ball = 1; u->ball_x = u->x; u->ball_y = (TOP + 6) * ONE;
             u->wait = roll_wait(g, m);
@@ -165,7 +167,9 @@ static void walk(Hot *g, Match *m, int p) {
     if (u->down && u->down < LIE) return;
     if (u->stun) { u->stun--; return; }
     if (dx || dy) { u->dir = iatan(dy, dx); u->moving = 1; }
-    if ((m->pressed[p] & BTN_B) && !u->wait) { u->dash = DASH_T; u->wait = DASH_WAIT; u->snow = clampi(u->snow, 0, SNOW_SAFE); sfx(m, SFX_WHOOSH, p); }
+    if (!u->moving) u->turn = 0;
+    else if (!letting_go(u, u->dir) || ++u->turn > 5) { u->aim = u->dir; u->turn = 0; }
+    if ((m->pressed[p] & BTN_B) && !u->wait) { if (!u->moving) u->dir = u->aim; u->dash = DASH_T; u->wait = DASH_WAIT; u->snow = clampi(u->snow, 0, SNOW_SAFE); sfx(m, SFX_WHOOSH, p); }
     int speed = u->dash ? DASH_SPEED : !u->moving ? 0 : g->phase == RUN && holding(g, p) ? FAST : SPEED;
     if (u->snow > SNOW_SAFE && !u->dash) speed /= 2;
     if (u->dash) u->dash--;
@@ -215,7 +219,7 @@ static void present(Hot *g, Match *m, Present *b) {
     } else if ((m->pressed[b->holder] & BTN_A) && !h->stun && !b->wait) {
         b->flying = 1;
         b->x = h->x; b->y = h->y;
-        b->dx = icos(h->dir) * THROW_SPEED / 256; b->dy = isin(h->dir) * THROW_SPEED / 256;
+        b->dx = icos(h->aim) * THROW_SPEED / 256; b->dy = isin(h->aim) * THROW_SPEED / 256;
         sfx(m, SFX_CAST, b->holder);
     }
     if (!b->flying) { b->x = h->x; b->y = h->y; if (h->stun) return; }
@@ -232,7 +236,7 @@ static void present(Hot *g, Match *m, Present *b) {
     h->safe = g->box[1].on ? SAFE * 3 / 2 : SAFE; // without this, people in a crowd pass 3 presents around like mad
     b->holder = to;
     b->flying = b->wait = 0;
-    g->guy[to].stun = STUN; g->guy[to].dash = 0;
+    g->guy[to].stun = STUN; g->guy[to].dash = g->guy[to].turn = 0;
     b->x = g->guy[to].x; b->y = g->guy[to].y;
     if (g->fuse - g->t < 45 && g->extra < 3) { g->fuse = g->t + 60; g->extra++; } // a pass at the last moment is seen before the pop
 }
@@ -284,7 +288,7 @@ static void step(void *state, Match *m) {
                     int p = g->box[i].holder;
                     Guy *u = &g->guy[p];
                     g->box[i].x = u->x; g->box[i].y = u->y; g->box[i].flying = 0;
-                    u->down = 1; u->stun = u->dash = 0;
+                    u->down = 1; u->stun = u->dash = u->turn = 0;
                     sfx(m, SFX_WIPEOUT, p);
                     if (--u->lives <= 0) { u->out = g->round; u->wait = 0; }
                 }
@@ -358,7 +362,7 @@ static void draw_ring(const Hot *g, const Match *m, int p, int sh) { // like min
 
 static void draw_guy(const Hot *g, const Match *m, int p, int sh) {
     const Guy *u = &g->guy[p];
-    int x = u->x / ONE, y = feet(u) + sh - 5 - isin(hop(u) * 128 / WALK) * 14 / 256, d = (u->dir + 16) / 32 & 7, flip = d >= 3 && d <= 5;
+    int x = u->x / ONE, y = feet(u) + sh - 5 - isin(hop(u) * 128 / WALK) * 14 / 256, d = (u->aim + 16) / 32 & 7, flip = d >= 3 && d <= 5;
     int f = d == 2 ? MINI_DOWN : d == 6 ? MINI_UP : MINI_SIDE;
     if (hop(u) == WALK && !u->moving) f = MINI_DOWN;
     if (u->down && u->down < LIE) f = MINI_LYING;
@@ -366,6 +370,7 @@ static void draw_guy(const Hot *g, const Match *m, int p, int sh) {
     else if (u->cheer || (g->phase == WIN && u->lives > 0)) { f = MINI_CHEER; y -= m->tick / 6 % 2 * 3; }
     else if (u->moving) f += walk_frame(m->tick);
     if (hop(u) % WALK) mini(m, p, f, x, y, flip, -1); // in the air the ring comes along
+    else if (u->safe && u->lives > 0 && g->phase == RUN && m->tick / 4 % 2) sprite_flat(&art_mini[m->who[p]], f, x, y, flip, RGB(120, 216, 248)); // blinks: can't get one now
     else sprite(&art_mini[m->who[p]], f, x, y, flip);
     if (u->down && u->down < LIE) for (int i = 0; i < 3; i++) { // dizzy
         int a = m->tick * 5 + i * 85;
@@ -584,7 +589,7 @@ static int demo(const void *state, const Match *m, int p, int line) {
 
 // ---- a CPU player. It decides again a few times a second and holds its buttons until then, like a person
 static unsigned luck(const Match *m, int p, unsigned what, unsigned when) { // 0 to 99. The same numbers give the same luck, all game long
-    unsigned game = m->clock - m->tick, h = what * 0x9E3779B1u ^ (when + 1) * 0x85EBCA6Bu ^ (game * 10 + p + 1) * 0xC2B2AE35u; // not m->seed: that changes with every rnd()
+    unsigned game = m->luck, h = what * 0x9E3779B1u ^ (when + 1) * 0x85EBCA6Bu ^ (game * 10 + p + 1) * 0xC2B2AE35u; // not m->seed: that changes with every rnd()
     h = (h ^ h >> 15) * 0x2C1B3C6Du; h = (h ^ h >> 12) * 0x297A2D39u;
     return (h ^ h >> 15) % 100;
 }
@@ -620,7 +625,7 @@ static int cpu(const void *state, const Match *m, int p) {
         if (b->flying && b->flying <= THROW_T) return m->held[p] & 15;
         if (g->guy[to].moving && d > 20) { dx += icos(g->guy[to].dir) * d / 900; dy += isin(g->guy[to].dir) * d / 900; } // where they run to, more or less
         int a = iatan(dy, dx), dir = (a + 16) >> 5 & 7, off = abs((int8_t)(a - dir * 32)), ready = !b->flying && !b->wait && !u->stun;
-        int hit = d > 18 && d < 58 && off * d < 420;
+        int hit = d > 18 && d < 58 && off * d < 420 && !letting_go(u, dir * 32);
         return way[dir] | (ready && hit && luck(m, p, 2, m->tick) < 32 - form / 5 ? BTN_A : 0) | (!u->wait && d > 18 && d < 60 && (int)luck(m, p, 3, m->tick) < 4 + heat(g) * 3 ? BTN_B : 0);
     }
     if (u->safe > 40 && luck(m, p, 4, m->tick / 60) < 40) return m->held[p] & 15; // glad to be rid of it
@@ -642,5 +647,5 @@ static int cpu(const void *state, const Match *m, int p) {
     return b | (d < 40 && !u->wait && luck(m, p, 7, m->tick) < 15 - form / 10 ? BTN_B : 0);
 }
 
-const GameDef game_hotpresent = { "Hot Present", "Don't be holding it when it pops!", { "+: Touch someone to pass it", "A: Throw it. A miss comes back", "B: Dash. Last one in wins!" },
+const GameDef game_hotpresent = { "Hot Present", "Don't hold it when it pops!", { "+: Touch someone to pass it", "A: Throw it. A miss comes back", "B: Dash. Last one in wins!" },
                                   10, 0, SONG_PARTY, GAME(Hot), start, step, draw, TEAMS_NO, icon, demo, cpu };

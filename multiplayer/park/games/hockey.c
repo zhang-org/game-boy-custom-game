@@ -690,7 +690,7 @@ static int cpu(const void *state, const Match *m, int p) {
                 const Skater *f = &g->s[q];
                 int d = apart(f->x - s->x, f->y - s->y), room = 60, v;
                 for (int e = 0; e < MAXP; e++) if (m->here[e] && m->team[e] != t) room = clampi(apart(g->s[e].x - f->x, g->s[e].y - f->y), 0, room);
-                v = room + (f->x - s->x) / ONE * way / 2 + (q ? 0 : 90) + (int)luck(m, q, w) % 20 - (d > 100 ? d - 100 : 0);
+                v = room + (f->x - s->x) / ONE * way / 2 + (q ? 0 : 30) + (int)luck(m, q, w) % 20 - (d > 100 ? d - 100 : 0);
                 if (d > 28 && v > best) { best = v; to = q; }
             }
             if (to >= 0) return toward(g->s[to].x + g->s[to].vx * 14 - s->x, g->s[to].y + g->s[to].vy * 14 - s->y) | BTN_A;
@@ -726,5 +726,5 @@ static int cpu(const void *state, const Match *m, int p) {
     return apart(tx - s->x - s->vx * 10, ty - s->y - s->vy * 10) < 14 ? 0 : toward(tx - s->x, ty - s->y);
 }
 
-const GameDef game_hockey = { "Ice Hockey", "Two teams: most goals in 90 s wins", { "+: Skate to the puck to take it", "A: Tap to pass, hold to shoot", "B: Dash and knock them over" },
-                              10, 0, SONG_HOCKEY, GAME(Hockey), start, step, draw, TEAMS_ALWAYS, icon, demo, cpu };
+const GameDef game_hockey = { "Ice Hockey", "Two teams. Most goals wins!", { "+: Skate to the puck to take it", "A: Tap to pass, hold to shoot", "B: Dash and knock them over" },
+                              10, 0, SONG_HOCKEY, GAME(Hockey), start, step, draw, TEAMS_ALWAYS, icon, demo, cpu, .charge = 1 };

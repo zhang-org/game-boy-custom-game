@@ -1,16 +1,16 @@
 // Gift Vault: everyone together, 6 small rooms seen from the side. Bring the golden key to the vault door, then everybody goes in.
 // Walk, jump (A), lift a friend or a present box onto your head and toss them off again (B), throw the key (B).
 // Everyone is solid: stand on heads, and the lower one can walk around with the whole pile. With someone on your head you can't jump.
-// Heights, weights and buttons follow how many people are awake. Asleep: no button at all for the first 30 s, or later for 90 s (waiting is
-// part of the puzzles). With 4 people only 3 are needed, so one may fool around.
-// Falling down or holding DOWN for 2 s brings you back to the start of the room. After 90 s the door opens by itself: that room isn't solved.
+// Heights, weights and buttons follow how many people there are. With 4 only 3 are needed, so one may fool around.
+// Find your color with 4: after 45 s everyone can stand on every block.
+// Falling down or holding DOWN for 2 s brings you back to the start of the room. A room takes at most 90 s: then the door opens by itself and that room isn't solved.
 // Stars: 1 for 3 rooms solved, 2 for 5, 3 for all 6 within 3:15. Ends after 5 minutes.
 //
 // Physics: bodies are whole pixels and move 1 pixel at a time, taking along whoever stands on them. So a pile never shakes or falls apart,
 // and nothing can pass through a wall. Bodies that overlap anyway (someone came back in a full spot) don't block each other.
 #include "../park.h"
 
-enum { ROOMS = 6, TOP = 12, LIMIT = 300 * 60, FAST = 195 * 60, TITLE = 120, GIVE_UP = 90 * 60, ASLEEP = 30 * 60, RESET = 120, LATE = 15 * 60, CLOSING = 60 };
+enum { ROOMS = 6, TOP = 12, LIMIT = 300 * 60, FAST = 195 * 60, TITLE = 120, GIVE_UP = 90 * 60, RESET = 120, LATE = 15 * 60, CLOSING = 60 };
 enum { BOX = MAXP, HEAVY, KEY, BODIES };             // bodies: the seats, the present box, the heavy box and the key
 enum { PW = 10, PH = 14, WALK = 320, GRAVITY = 38, JUMP = 716, FALL = 900 }; // a jump is 24 pixels high
 enum { FIX, SHELF, LIFT, SIDE, COLOR };              // platforms: all can be jumped through from below
@@ -28,12 +28,11 @@ typedef struct {
     Plat plat[6];
     int32_t plats, room, t, solved, closing;
     int32_t open, skip, first_in;       // the door: open since (room time), opened by itself, when the first one went in
-    int32_t team, n, here;              // who is awake (bits), how many, and how many are here
+    int32_t team, n, here;              // who is here (bits), how many heights and weights count on (1 to 4), and how many are here
     int32_t weight, pressed, gate[2], through; // on the scale; buttons down (bits); gates open; the first one for good
     int32_t holder, key_home, key_wait, thrower, push_rest, pushers;
     int16_t idle[MAXP], down[MAXP], back[MAXP]; // back: frames until they return
     uint8_t in[MAXP], order[MAXP];      // went through the door; mixed order for the colors
-    uint8_t seen[MAXP];                 // pressed a button at least once in this game
 } Vault;
 
 typedef struct { const char *title, *hint; int16_t sx, sy, dx, dy, kx, ky; const char *map[21]; } RoomDef; // start, door (left, floor), key (middle)
@@ -74,7 +73,7 @@ static int scale_x(const Vault *g) { return g->room == SCALE ? 64 : 154; }
 static int helpers(const Vault *g) { return g->n < 4 ? g->n - 1 : 2; } // how many must help the one who goes
 static int scale_need(const Vault *g) { return helpers(g) + (g->room == SCALE); } // SCALE: the present counts as one
 enum { SCALE_W = 46 };
-static int owner(const Vault *g, int k) { // the k-th awake person in the mixed order
+static int owner(const Vault *g, int k) { // the k-th person in the mixed order
     for (int i = 0; i < MAXP; i++) if (g->team >> g->order[i] & 1 && k-- == 0) return g->order[i];
     return -1;
 }
@@ -96,9 +95,10 @@ static bool wall(const Vault *g, int x, int y, int w, int h) {
     }
 }
 static bool hits(const Body *a, int x, int y, const Body *b) { return x < b->x + b->w && b->x < x + a->w && y < b->y + b->h && b->y < y + a->h; }
+static bool any_block(const Vault *g) { return g->room == COLORS && g->n == 4 && g->t > 45 * 60; } // 4 people had a hard time here
 static bool on_plat(const Vault *g, int i, const Plat *f) {
     const Body *b = &g->b[i];
-    return f->w && b->y + b->h == f->y && b->vy >= 0 && overlap(b->x, b->w, f->x, f->w) > 0 && (f->owner < 0 || owner(g, f->owner) == i);
+    return f->w && b->y + b->h == f->y && b->vy >= 0 && overlap(b->x, b->w, f->x, f->w) > 0 && (f->owner < 0 || owner(g, f->owner) == i || (i < MAXP && any_block(g)));
 }
 static bool on_ground(const Vault *g, int i) { // on the floor or a platform, not on a head
     const Body *b = &g->b[i];
@@ -161,7 +161,7 @@ static bool shift(Vault *g, int mask, int dx, int dy) { // moves all of these at
 }
 static bool plat_move(Vault *g, Plat *f, int dx, int dy) { // 1 pixel, with everyone on it
     int mask = 0;
-    for (int i = 0; i < BODIES; i++) if (g->b[i].on == 1 && !(i == KEY && g->key_home) && on_plat(g, i, f) && (dy || !wall(g, g->b[i].x, f->y, g->b[i].w, 1))) mask |= 1 << i;
+    for (int i = 0; i < BODIES; i++) if (g->b[i].on == 1 && !(i == KEY && (g->key_home || g->holder >= 0)) && on_plat(g, i, f) && (dy || !wall(g, g->b[i].x, f->y, g->b[i].w, 1))) mask |= 1 << i;
     if (dy < 0 && !shift(g, pile(g, mask), 0, -1)) { // a head against an edge: slide them to the middle of the lift, and wait
         int side = 0;
         for (int i = 0; i < KEY; i++) if (mask >> i & 1) side += (g->b[i].x < f->x) - (g->b[i].x + g->b[i].w > f->x + f->w);
@@ -205,13 +205,10 @@ static void add(Vault *g, int kind, int x, int y, int w, int owner) { g->plat[g-
 static void color_blocks(Vault *g) { // each head is the step to the next block
     for (int k = 0; k < 4; k++) g->plat[k].w = k < g->n ? 20 : 0;
 }
-static bool asleep(const Vault *g, int p) { return g->idle[p] >= (g->seen[p] ? GIVE_UP : ASLEEP); }
 static void count_team(Vault *g, const Match *m) {
-    int all = 0;
-    g->team = g->n = g->here = 0;
-    for (int p = 0; p < MAXP; p++) if (m->here[p]) { all |= 1 << p; g->here++; if (!asleep(g, p)) { g->team |= 1 << p; g->n++; } }
-    if (!g->n) { g->team = all; g->n = g->here; }
-    g->n = clampi(g->n, 1, 4);
+    g->team = g->here = 0;
+    for (int p = 0; p < MAXP; p++) if (m->here[p]) { g->team |= 1 << p; g->here++; }
+    g->n = clampi(g->here, 1, 4);
 }
 static void load(Vault *g, Match *m) {
     g->t = g->open = g->skip = g->first_in = g->closing = g->through = g->plats = g->weight = g->pressed = g->gate[0] = g->gate[1] = g->push_rest = g->pushers = 0;
@@ -266,6 +263,7 @@ static void platforms(Vault *g, Match *m) {
         }
     }
     if (g->room == COLORS) color_blocks(g);
+    if (any_block(g) && g->t == 45 * 60 + 1) sfx(m, SFX_POINT, EVERYONE);
 }
 static void gates(Vault *g, Match *m) {
     if (g->room != BUTTONS) return;
@@ -302,7 +300,7 @@ static void heavy(Vault *g, Match *m) { // moves if everyone pushes it, in a row
         }
     }
     g->pushers = __builtin_popcount(mask);
-    if (g->pushers > helpers(g) && m->tick % 3 == 0) {
+    if ((g->pushers > helpers(g) || (g->open && g->pushers)) && m->tick % 3 == 0) { // door open: someone may be through already
         g->push_rest = move(g, HEAVY, 1, 0) ? 12 : 0; // for the shake and the dust
         if (g->push_rest && h->x % 10 == 1) sfx(m, SFX_PUSH, EVERYONE); // twice a second
     } else if (g->push_rest) g->push_rest--;
@@ -314,11 +312,15 @@ static bool lift(Vault *g, int p) { // the friend or box in front of you, with e
     for (int i = 0; i < HEAVY; i++) {
         const Body *o = &g->b[i];
         int gap = b->face > 0 ? o->x - b->x - b->w : b->x - o->x - o->w;
-        if (i != p && o->on && gap >= -4 && gap < best && abs(o->y + o->h - b->y - b->h) <= 8 && o->vy >= 0) { best = gap; who = i; }
+        if (i != p && o->on && gap >= -4 && gap < best && o->y + o->h - b->y - b->h <= 8 && b->y + b->h - o->y - o->h <= (i == BOX ? 16 : 8) && /* a box also from a step */ o->vy >= 0) { best = gap; who = i; }
     }
     if (who < 0) return false;
     int mask = pile(g, 1 << who), dx = b->x + b->w / 2 - g->b[who].x - g->b[who].w / 2, dy = b->y - g->b[who].y - g->b[who].h;
-    if (mask >> p & 1 || !shift(g, mask, dx, dy)) return false;
+    if (mask >> p & 1) return false;
+    if (!shift(g, mask, dx, dy)) { // a box is wider than you: next to a wall it goes a bit to the side
+        if (who != BOX) return false;
+        if (shift(g, mask, dx - 2, dy)) dx -= 2; else if (shift(g, mask, dx + 2, dy)) dx += 2; else return false;
+    }
     for (int i = 0; i < KEY; i++) if (mask >> i & 1) { g->b[i].ox = -dx; g->b[i].oy = -dy; g->b[i].vx = g->b[i].vy = 0; }
     return true;
 }
@@ -443,7 +445,7 @@ static void step(void *state, Match *m) {
     for (int p = 0; p < MAXP; p++) {
         Body *b = &g->b[p];
         if (!m->here[p]) { b->on = 0; continue; }
-        if (m->held[p]) { g->seen[p] = 1; g->idle[p] = 0; } else if (!g->in[p] && g->idle[p] < GIVE_UP) g->idle[p]++;
+        if (m->held[p]) g->idle[p] = 0; else if (!g->in[p] && g->idle[p] < GIVE_UP) g->idle[p]++;
         g->down[p] = m->held[p] == BTN_DOWN && b->on ? g->down[p] + 1 : 0;
         if (b->on && (b->y > GH || g->down[p] >= RESET)) { b->on = 0; g->back[p] = 30; g->down[p] = 0; sfx(m, SFX_HURT, p); }
         else if (g->back[p] && --g->back[p] == 0) { enter(g, p); sfx(m, SFX_DOORMAT, p); }
@@ -457,11 +459,9 @@ static void step(void *state, Match *m) {
     for (int i = 0; i < KEY; i++) { Body *b = &g->b[i]; b->ox = b->ox * 3 / 4; b->oy = b->oy * 3 / 4; if (b->dust) b->dust--; }
     key(g, m);
     if (g->t >= GIVE_UP && !g->open) { open_door(g, m); g->skip = 1; }
-    // through the door. Nobody waits long for the last ones
-    bool all = g->open && ((g->skip && g->t > g->open + 180) || (g->first_in && g->t > g->first_in + LATE));
-    int out = 0, went = 0, awake = 0;
-    for (int p = 0; p < MAXP; p++) awake += m->here[p] && !g->in[p] && g->team >> p & 1;
-    if (g->first_in && !awake) all = true; // whoever sleeps is taken along
+    // through the door. When the room's 90 s are over, the last ones are taken along
+    bool all = g->open && ((g->skip && g->t > g->open + 180) || (g->first_in && g->t > g->first_in + LATE && g->t >= GIVE_UP));
+    int out = 0, went = 0;
     for (int p = 0; p < MAXP; p++) {
         if (!m->here[p] || g->in[p]) continue;
         if (g->open && g->t > g->open + 20 && (all || (g->b[p].on && at_door(g, &g->b[p])))) {
@@ -493,7 +493,7 @@ static void draw_wall(const Vault *g) { // snowy bricks
 }
 static void draw_plat(const Vault *g, const Match *m, const Plat *f, int me) {
     if (!f->w) return;
-    int p = f->owner >= 0 ? owner(g, f->owner) : -1, edge = RGB(32, 24, 48);
+    int p = f->owner >= 0 && !any_block(g) ? owner(g, f->owner) : -1, edge = RGB(32, 24, 48);
     int body = p >= 0 ? seat_color[p] : f->kind == LIFT ? RGB(232, 176, 40) : RGB(200, 64, 64), low = p >= 0 ? seat_shade[p] : f->kind == LIFT ? RGB(160, 104, 24) : RGB(128, 32, 48);
     if (f->kind == LIFT) { // ropes
         line(f->x + 1, TOP + 8, f->x + 1, f->y, RGB(184, 152, 104)); line(f->x + f->w - 2, TOP + 8, f->x + f->w - 2, f->y, RGB(184, 152, 104));
@@ -594,7 +594,16 @@ static void draw_bodies(const Vault *g, const Match *m, int me) {
         if (next == BOX) sprite(&art_present, 0, g->b[BOX].x + 6 + g->b[BOX].ox, g->b[BOX].y + 5 + g->b[BOX].oy, 0);
         else draw_person(g, m, next, me);
     }
-    for (int p = 0; p < MAXP; p++) if (g->b[p].on && asleep(g, p)) text(g->b[p].x + PW / 2 + g->b[p].ox + 8, g->b[p].y + g->b[p].oy - 5 - m->tick / 20 % 3, "z", WHITE);
+}
+static const char *line_on_top(const Vault *g) { // what to do now
+    const RoomDef *r = &rooms[g->room];
+    bool locked = g->room == BUTTONS && !g->gate[1]; // everyone went behind the second gate, and nobody is left to open it
+    for (int p = 0; p < MAXP; p++) locked &= !g->b[p].on || (g->b[p].y >= 84 && g->b[p].x < 80);
+    if (g->t < TITLE) return r->title;
+    if (locked || (g->t > 45 * 60 && g->t / 240 % 3 == 0)) return "Stuck? Hold Down for 2 s";
+    if (any_block(g) && g->holder < 0) return "Now stand on any block!";
+    if (g->holder >= 0) return g->room == FINAL && g->n > 1 ? "Scale lifts the key carrier" : "Take the key to the door!";
+    return g->room == STACK && g->n > 2 ? "B: Lift a friend with one on top" : r->hint; // the shelf is higher
 }
 
 static void draw(const void *state, const Match *m, int me) {
@@ -636,7 +645,7 @@ static void draw(const void *state, const Match *m, int me) {
     text_at(GW - 3 - text_width(t), 7, t, left <= 30 ? RED : WHITE);
     for (int p = 0; p < MAXP; p++) in += m->here[p] && g->in[p];
     snprintf(t, sizeof t, "Everybody in! %d/%d", in, (int)g->here);
-    text(118, 7, g->skip ? "The door opened by itself" : g->open ? t : g->t < TITLE ? r->title : g->holder < 0 ? r->hint : g->room == FINAL && g->n > 1 ? "Scale lifts the key carrier" : "Take the key to the door!", g->open ? GREEN : YELLOW);
+    text(118, 7, g->skip ? "The door opened by itself" : g->open ? t : line_on_top(g), g->open ? GREEN : YELLOW);
     // the vault closes and opens between rooms
     int shut = g->closing > 30 ? (g->closing - 30) * 4 : g->room && g->t < 20 ? (20 - g->t) * 6 : 0;
     if (shut && !m->over) {
@@ -737,9 +746,9 @@ static int hop_on(const Vault *g, const Match *m, int p, int q) { // onto their 
 static int grab(const Vault *g, const Match *m, int p, int q) { // lift them
     const Body *b = &g->b[p], *o = &g->b[q];
     int right = mid(g, q) > mid(g, p), gap = right ? o->x - b->x - b->w : b->x - o->x - o->w, side = right ? BTN_RIGHT : BTN_LEFT;
-    if (carrier(g, p) == q || (feet(g, p) < o->y + 3 && gap < 0)) return o->x < 200 && !someone(g, p, o->x + o->w, o->y + o->h - PH, 0) ? BTN_RIGHT : BTN_LEFT; // I stand on it: down, where there is room
+    if (carrier(g, p) == q || (feet(g, p) < o->y + 3 && gap < 0)) return o->x < 200 && !wall(g, o->x + o->w, o->y + o->h - PH, PW, PH) && !someone(g, p, o->x + o->w, o->y + o->h - PH, 0) ? BTN_RIGHT : BTN_LEFT; // I stand on it: down, where there is room
     if (gap >= 4) return to(g, m, p, mid(g, q));
-    if (b->coyote && abs(feet(g, p) - feet(g, q)) > 8) return side | (blocked(g, p, right ? 1 : -1, 0) ? tap(m, p, BTN_A) : 0); // too high: over it
+    if (b->coyote && abs(feet(g, p) - feet(g, q)) > 8 && (q != BOX || feet(g, p) - feet(g, q) != 16)) return side | (blocked(g, p, right ? 1 : -1, 0) ? tap(m, p, BTN_A) : 0); // too high: over it
     if (gap < -3) return right ? BTN_LEFT : BTN_RIGHT;
     return b->face != (right ? 1 : -1) ? side : tap(m, p, BTN_B);
 }
@@ -880,6 +889,7 @@ static int cpu_colors(const Vault *g, const Match *m, int p) {
     if (n == 2 && !ready && c < 0 && mid(g, q) > 88 && mid(g, q) < 140 && feet(g, q) == 164 && g->idle[q] > 90) return hop_on(g, m, p, q);
     if (n == 2 && !ready && g->t > 1200) return riders(g, p) || abs(x - 112) < 8 ? 0 : to(g, m, p, 112);  // or they can use mine
     if (riders(g, p) && ready) return tap(m, p, BTN_B);
+    if (ready && next < 0 && at == 164 && x > 88 && x < 126 && blocked(g, p, -1, 0)) return BTN_DOWN; // caught below the others: start again
     if (!ready && next < 0) return at == 164 && x < 66 ? 0 : to(g, m, p, 50 - k * 12);
     if (next < 0 && (x > 79 || (at < 164 && x > 66))) return at == 164 && x > 79 ? BTN_LEFT | (blocked(g, p, -1, 0) ? tap(m, p, BTN_A) : 0) : BTN_LEFT;
     if (next < 0 && x < 64) return to(g, m, p, 76);
@@ -927,14 +937,24 @@ static int cpu(const void *state, const Match *m, int p) {
     const Vault *g = state;
     const Body *b = &g->b[p];
     int door = rooms[g->room].dx + 12, c;
-    if (!b->on || g->closing || g->t < 50 + luck(m, p, 1 << 20, 50) + (g->n == 1 && g->here > 1) * 180) return 0;
+    if (!b->on || g->closing || g->t < 50 + luck(m, p, 1 << 20, 50)) return 0;
     if (g->idle[p] > 1000 + p * 20) return b->face > 0 ? BTN_RIGHT : BTN_LEFT; // still awake
+    c = (g->t - 40 * 60) % 1500;
+    if (g->down[p] || (g->t >= 40 * 60 && c / 180 == rank_of(g, p, -1) && c % 180 < 30 && g->holder != p && !g->gate[1] && !((g->room == SCALE || g->room == FINAL) && g->plat[0].y < 150))) return BTN_DOWN; // it takes long: start again, one after the other
     if (b->coyote && !luck(m, p, 24, 14)) return 0;                             // looks around
     c = carrier(g, p);
     if (c >= 0 && c < MAXP && g->room != PUSH && m->held[c] & (BTN_LEFT | BTN_RIGHT)) return 0;    // someone carries me: enjoy the ride
     if (g->room == FINAL) return cpu_final(g, m, p);
     if (g->holder == p && g->room == SCALE && !g->open && feet(g, p) == 164 && mid(g, p) > 130 && feet(g, BOX) == 148 && g->b[BOX].x > 160 && g->b[BOX].x < 180 && carrier(g, BOX) < 0) // the present is in the way:
         return mid(g, p) > 153 ? to(g, m, p, 150) : toss(g, m, p, 1);                                                                          // throw the key over it, to the door
+    if (g->room == PUSH && mid(g, p) > 144) { // past the wall, but not up yet
+        int hx = g->b[HEAVY].x;
+        if (feet(g, p) == 164 && b->x >= hx + 24) return hx < 150 ? BTN_DOWN : b->coyote && !(m->held[p] & BTN_A) ? BTN_A : 0; // back on the box, or start again
+        if (feet(g, p) == 144 && b->coyote && hx < 167) return BTN_RIGHT | (b->x > hx + 12 && !(m->held[p] & BTN_A) ? BTN_A : 0);
+        if (!b->coyote && b->x >= hx + 14 && b->x < 192 && hx < 167) return b->vx > 0 || feet(g, p) <= 124 ? BTN_RIGHT : BTN_LEFT;
+    }
+    if ((g->open || g->holder == p) && g->room == BUTTONS && b->y >= 84 && feet(g, p) <= 130) return BTN_LEFT; // on a step above the door: down first
+    if (g->open && g->room == SCALE && !riders(g, p) && feet(g, p) == 164 && feet(g, BOX) == 148 && g->b[BOX].x - b->x - PW < 4 && mid(g, p) > 160) return b->face < 0 ? BTN_RIGHT : tap(m, p, BTN_B); // the present is in the way: lift it
     if (g->open || g->holder == p) return to(g, m, p, door);
     if (g->holder < 0 && !g->key_home && g->key_wait > 40 && g->room != BUTTONS) { // a key on the floor: the nearest one gets it
         int best = p;
@@ -946,5 +966,5 @@ static int cpu(const void *state, const Match *m, int p) {
     return g->room == STACK ? cpu_stack(g, m, p) : g->room == BUTTONS ? cpu_buttons(g, m, p) : g->room == PUSH ? cpu_push(g, m, p) : g->room == SCALE ? cpu_scale(g, m, p) : cpu_colors(g, m, p);
 }
 
-const GameDef game_vault = { "Gift Vault", "Get everyone through the door", { "A: Jump, also onto heads", "B: Lift or throw a friend or key", "Hold DOWN: Start again if stuck" },
+const GameDef game_vault = { "Gift Vault", "Everyone through the door!", { "A: Jump, also onto heads", "B: Lift or throw a friend or key", "Hold Down: Start again if stuck" },
                              4, 1, SONG_VAULT, GAME(Vault), start, step, draw, TEAMS_NO, icon, demo, .cpu = cpu };

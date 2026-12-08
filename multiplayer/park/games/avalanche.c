@@ -5,6 +5,7 @@
 // - Caught by the avalanche: you roll along in a snowball for 8 seconds, less if you press A.
 // - At the cabin there are 5 more seconds to dig out the last ones with B.
 // - Everyone caught at the same time: back to the last flag, once. The second time it's over.
+// - The avalanche waits until someone presses a button, also after "One more try" and in endless.
 // - The avalanche is slower for 2, 3 or 4 people: they have fewer friends to help them up.
 // Endless (also alone): the track never stops and the snow gets faster and faster, in the end faster than anyone can run. No cabin, no flags,
 //   no second try: everyone caught at the same time ends it. Fewer kicks for a wall, but a snowball holds you longer and longer. Points are metres.
@@ -191,7 +192,8 @@ static void run(Run *g, Match *m, int p) {
     // the last ones run a little faster
     int top = RUN_SPEED + (old < front(g) + 70 ? 45 : 0) + (ice ? 90 : 0), push = ice ? 9 : r->ground ? 56 : 36;
     // on the ground the first ones slowly fall back to the avalanche's pace, so that everyone sees what's coming, side by side
-    int ahead = old - g->cam / ONE - LEAD + r->rank * (m->players > 5 ? 64 / m->players : 14);
+    // every two sections the last one may run in front and the others move back a place: taking turns at being close to the snow
+    int ahead = old - g->cam / ONE - LEAD + (r->rank + old / SECTION / 2) % m->players * (m->players > 5 ? 64 / m->players : 14);
     if (r->ground && ahead > 0 && top > pace(g, m)) { top -= ahead * (top - pace(g, m)) / 25; if (top < 180) top = 180; }
     int goal = ice && !dir ? 300 : dir * top;
     r->vx = r->vx < goal ? (r->vx + push > goal ? goal : r->vx + push) : (r->vx - push < goal ? goal : r->vx - push);
@@ -278,7 +280,8 @@ static void step(void *state, Match *m) {
         return;
     }
     // the avalanche: slower when even the first of us is in trouble
-    g->t++;
+    for (int p = 0; p < MAXP; p++) if (m->here[p] && m->held[p]) g->t += !g->t; // it waits for the first button
+    if (g->t) g->t++;
     int first = 0;
     for (int p = 0; p < MAXP; p++) if (m->here[p] && g->r[p].mode != BALL && g->r[p].x / ONE > first) first = g->r[p].x / ONE;
     if (first > g->best) g->best = first;
@@ -293,7 +296,7 @@ static void step(void *state, Match *m) {
     if (g->cam > (LENGTH - GW) * ONE && !g->endless) { g->cam = (LENGTH - GW) * ONE; g->gap += speed * 3 / 4; }
     else if (g->gap < EDGE * ONE && g->t > (g->endless ? 90 : 40)) g->gap += 110;
     if (front(g) > STOP && !g->endless) g->gap = STOP * ONE - g->cam;
-    if (g->t == 30 || m->tick % 420 == 419) { sfx(m, SFX_AVALANCHE, EVERYONE); g->shake = 16; }
+    if (g->t == 30 || (g->t && m->tick % 420 == 419)) { sfx(m, SFX_AVALANCHE, EVERYONE); g->shake = 16; }
     while (!g->endless && g->flag < 3 && first > flags[g->flag + 1] * SECTION + 12) { g->flag++; sfx(m, SFX_POINT, EVERYONE); }
     for (int s = 0; s < SECTIONS; s++) if (g->bridge[s] && g->bridge[s] < 3000) g->bridge[s]++;
 
@@ -321,7 +324,7 @@ static void step(void *state, Match *m) {
             if (g->dig && (m->pressed[p] & BTN_B)) { sfx(m, SFX_BUMP, p); for (int q = 0; q < MAXP; q++) if (m->here[q] && g->r[q].mode == BALL) g->r[q].t -= 12; }
         }
         if (r->mode != RUN && r->mode != STUCK) continue;
-        if (r->x / ONE >= HOME && !g->endless) { r->mode = SAFE; sfx(m, SFX_PERFECT, p); }
+        if (r->x / ONE >= (front(g) < STOP ? HOME : STOP - 2) && !g->endless) { r->mode = SAFE; sfx(m, SFX_PERFECT, p); }
         else if (r->x / ONE < front(g) - 2) {
             r->mode = BALL; r->t = BALL_TIME + (g->endless ? clampi(g->cam / ONE / 160 * count_here(m), 0, 900) : 0); r->thanks = r->oops = r->kick = 0;
             g->catches++;
@@ -622,10 +625,12 @@ static void draw(const void *state, const Match *m, int me) {
     }
 
     if (g->buried) {
-        if (g->buried < 85 && !m->over) { snprintf(t, sizeof t, "You ran %d m!", (int)m->points); text_big(120, 72, "Buried!", RED, 2); text(120, 98, g->endless ? t : g->wiped > 1 ? "The snow was faster" : "One more try, from the flag!", DARK); }
+        if (g->buried < 85) { snprintf(t, sizeof t, "You ran %d m!", (int)m->points); text_big(120, 72, "Buried!", RED, 2); text(120, 98, g->endless ? t : g->wiped > 1 ? "The snow was faster" : "One more try, from the flag!", DARK); }
     } else if (g->done) {
         snprintf(t, sizeof t, g->catches == 1 ? "Caught once" : g->catches ? "Caught %d times" : "Never caught!", (int)g->catches);
         text(120, 171, t, YELLOW);
+    } else if (!g->t) {
+        text(120, 171, "Run! The snow waits for you", m->tick / 16 & 1 ? YELLOW : WHITE);
     } else if (me >= 0 && m->here[me]) {
         const Runner *r = &g->r[me];
         int s = (r->x / ONE + 40) / SECTION, w = wall(g, s);
@@ -716,5 +721,5 @@ static int cpu(const void *state, const Match *m, int p) {
 }
 
 static const Endless endless = { "Run! How far can you get?", { NULL }, "m", 1, 0 };
-const GameDef game_avalanche = { "Avalanche Run", "Outrun the snow! Help each other!", { "+: Run. A: Jump (hold: higher)", "B: Pull friends up, kick walls", "A: Tap, tap, tap to get free" },
+const GameDef game_avalanche = { "Avalanche Run", "Outrun the snow together!", { "A: Jump. Hold: higher", "B: Pull friends up, kick walls", "A: Tap, tap, tap to get free" },
                                  10, 1, SONG_AVALANCHE, GAME(Run), start, step, draw, TEAMS_NO, icon, demo, cpu, &endless };

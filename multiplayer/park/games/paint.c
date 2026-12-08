@@ -3,23 +3,24 @@
 // covered in your paint, so wherever they walk they paint for you! Their own snowballs and presents stay their own color.
 // Until they stop blinking after that, snowballs fly right past them.
 // Power-ups: star (big brush), skates (faster), present (paint bomb, a huge splat at once).
-// The last 10 seconds it rains presents and the standings on top are hidden. Then the snow is counted.
+// The last 10 seconds it rains presents (with a smaller splat) and the standings on top are hidden. Then the snow is counted.
 // In teams a team has one color and one score, and the smaller team has a wider brush.
 #include "../park.h"
 
 enum { MAXW = 56, MAXH = 39, TILE = 4, TIME = 3600, SECRET = 600, COUNTING = 140, COUNT_TIME = 215, ITEMS = 4, FX = 10 };
-enum { EDGE = 8, SPEED = 350, BRUSH = 6, BIGGER = 5, SPLAT = 11, BIG_SPLAT = 17, BOMB = 27, RELOAD = 90, FLY = 30, BALL_SPEED = 512, STUN = 24, COVERED = 110, SAFE = 210, POWER = 300, DROP = 40 };
+enum { EDGE = 8, SPEED = 350, BRUSH = 6, BIGGER = 5, SPLAT = 11, BIG_SPLAT = 17, BOMB = 27, RAIN_BOMB = 22, RELOAD = 90, SOON = 8, FLY = 30, BALL_SPEED = 512, STUN = 24, COVERED = 110, SAFE = 210, POWER = 300, DROP = 40 };
 enum { NONE, STAR, SKATES, PRESENT };
 enum { MISSED, HIT, BOOM, BIG_BRUSH, FAST }; // what an Fx says
 typedef struct {
     int32_t x, y, vx, vy;                               // in the field, ONE is a pixel; x, y is the feet
     int16_t reload, stun, safe, big, skates;            // frames left
-    int8_t dx, dy, moving;                              // where they look
+    int8_t dx, dy, moving, turn;                        // where they look. turn: see move()
     int16_t covered, boss;                              // covered in their paint: frames left
+    int16_t soon;                                       // A was just pressed: frames left
     int32_t bx, by, bvx, bvy, fly;                      // their snowball, fly: frames left
 } Painter;
 typedef struct { int16_t x, y, kind, t; } Item;
-typedef struct { int16_t x, y, r, got; int32_t tick; int8_t who, what; } Fx; // r 0: only words
+typedef struct { int16_t x, y, r, got; int32_t tick; int16_t who, what; } Fx; // r 0: only words
 typedef struct {
     int32_t w, h;                                       // the field in tiles: smaller with fewer people
     Painter p[MAXP];
@@ -77,6 +78,11 @@ static void start(void *state, Match *m) {
     for (int i = 0; i < n; i++) m->score[order[i]] = g->tiles[side(m, order[i])];
 }
 
+// They looked diagonally and hold only one of those two directions now: probably letting go of both
+static int letting_go(const Painter *a, int held) {
+    int dx = !!(held & BTN_RIGHT) - !!(held & BTN_LEFT), dy = !!(held & BTN_DOWN) - !!(held & BTN_UP);
+    return a->dx && a->dy && (dy ? !dx && dy == a->dy : dx == a->dx);
+}
 static void move(Paint *g, Painter *a, int held) {
     int dx = !!(held & BTN_RIGHT) - !!(held & BTN_LEFT), dy = !!(held & BTN_DOWN) - !!(held & BTN_UP);
     int speed = a->skates ? SPEED * 3 / 2 : SPEED;
@@ -84,10 +90,10 @@ static void move(Paint *g, Painter *a, int held) {
     if (dx && dy) speed = speed * 181 / 256;
     a->moving = dx || dy;
     if (a->moving) {
-        a->dx = dx; a->dy = dy;
+        if (!letting_go(a, held) || ++a->turn > 5) { a->dx = dx; a->dy = dy; a->turn = 0; } // they look and throw diagonally for 5 more frames, like in Snow Fort
         a->vx += (dx * speed - a->vx) / 6;
         a->vy += (dy * speed - a->vy) / 6;
-    } else { a->vx = a->vx * 7 / 8; a->vy = a->vy * 7 / 8; }
+    } else { a->vx = a->vx * 7 / 8; a->vy = a->vy * 7 / 8; a->turn = 0; }
     a->x = clampi(a->x + a->vx, EDGE * ONE, (g->w * TILE - EDGE) * ONE);
     a->y = clampi(a->y + a->vy, EDGE * ONE, (g->h * TILE - EDGE) * ONE);
 }
@@ -145,7 +151,7 @@ static void items(Paint *g, Match *m) {
             if (m->here[p] && !g->p[p].stun && dx * dx + dy * dy < best) { best = dx * dx + dy * dy; who = p; }
         }
         if (who < 0) continue;
-        if (it->kind == PRESENT) { splat(g, m, who, it->x, it->y, BOMB, BOOM); sfx(m, SFX_SMASH, EVERYONE); }
+        if (it->kind == PRESENT) { splat(g, m, who, it->x, it->y, m->tick < TIME - SECRET ? BOMB : RAIN_BOMB, BOOM); sfx(m, SFX_SMASH, EVERYONE); }
         else {
             if (it->kind == STAR) g->p[who].big = POWER; else g->p[who].skates = POWER;
             splat(g, m, who, it->x, it->y, 0, it->kind == STAR ? BIG_BRUSH : FAST);
@@ -212,8 +218,10 @@ static void step(void *state, Match *m) {
         if (a->skates) a->skates--;
         if (a->covered) a->covered--;
         move(g, a, m->held[p]);
+        if (m->pressed[p] & BTN_A) a->soon = SOON + 1; else if (a->soon) a->soon--; // a tap just before the ball is ready counts
         // holding A works too: it throws as soon as the next ball is ready
-        if ((m->held[p] & BTN_A) && !a->reload && !a->stun) {
+        if ((m->held[p] & BTN_A || a->soon) && !a->reload && !a->stun) {
+            a->soon = 0;
             int v = a->skates ? BALL_SPEED * 5 / 4 : BALL_SPEED; // on skates you'd catch up with it
             if (a->dx && a->dy) v = v * 181 / 256;
             a->bx = a->x; a->by = a->y; a->bvx = a->dx * v; a->bvy = a->dy * v;
@@ -441,7 +449,7 @@ static void draw(const void *state, const Match *m, int me) {
     char s[20];
     Thing list[2 * MAXP + ITEMS + FX * 10];
     int ox = (GW - g->w * TILE) / 2, oy = 20 + (156 - g->h * TILE) / 2, n = 0;
-    for (int i = 0; i < FX; i++) if (g->fx[i].r == BOMB && m->tick - g->fx[i].tick < 12) oy += m->tick / 2 & 1 ? 1 : -1; // the ground shakes
+    for (int i = 0; i < FX; i++) if (g->fx[i].what == BOOM && m->tick - g->fx[i].tick < 12) oy += m->tick / 2 & 1 ? 1 : -1; // the ground shakes
     draw_around(g, m, ox, oy);
     draw_field(g, m, ox, oy);
     draw_ground(g, m, ox, oy, me);
@@ -524,7 +532,7 @@ static int demo(const void *state, const Match *m, int p, int line) {
     if (near < (line > 0 ? 1 << 20 : 50 * 50) && a->reload < 30 && !a->stun) {
         int in_line = abs(fx) < 6 || abs(fy) < 6 || abs(abs(fx) - abs(fy)) < 6;
         b = abs(fx) < 6 ? go(0, fy) : abs(fy) < 6 ? go(fx, 0) : go(fx, fy);
-        return b | (in_line && near < 46 * 46 && !a->reload ? BTN_A : 0);
+        return b | (in_line && near < 46 * 46 && !a->reload && !letting_go(a, b) ? BTN_A : 0);
     }
     b = m->held[p] & BTN_A && a->reload > RELOAD - 14 ? BTN_A : 0; // long enough to see it on the buttons
     if ((m->tick + p * 5) % 20 && m->held[p] & 15) return (m->held[p] & 15) | b;
@@ -541,7 +549,7 @@ static int demo(const void *state, const Match *m, int p, int line) {
 
 // ---- a CPU player. It decides again a few times a second and holds its buttons until then, like a person
 static unsigned luck(const Match *m, int p, unsigned what, unsigned when) { // 0 to 99. The same numbers give the same luck, all game long
-    unsigned game = m->clock - m->tick, h = what * 0x9E3779B1u ^ (when + 1) * 0x85EBCA6Bu ^ (game * 10 + p + 1) * 0xC2B2AE35u; // not m->seed: that changes with every rnd()
+    unsigned game = m->luck, h = what * 0x9E3779B1u ^ (when + 1) * 0x85EBCA6Bu ^ (game * 10 + p + 1) * 0xC2B2AE35u; // not m->seed: that changes with every rnd()
     h = (h ^ h >> 15) * 0x2C1B3C6Du; h = (h ^ h >> 12) * 0x297A2D39u;
     return (h ^ h >> 15) % 100;
 }
@@ -564,7 +572,7 @@ static int cpu(const void *state, const Match *m, int p) {
     if (near < 52 * 52 && a->reload < 10 && luck(m, p, 2, m->tick / 60) < 50 - form / 4) { // go and get them
         int ax = abs(fx), ay = abs(fy), line = ax < 8 || ay < 8 || abs(ax - ay) < 8;
         int b = ax < 8 ? go(0, fy) : ay < 8 ? go(fx, 0) : go(fx, fy);
-        return b | (line && !a->reload && luck(m, p, 3, m->tick) < 60 ? BTN_A : 0);
+        return b | (line && !a->reload && !letting_go(a, b) && luck(m, p, 3, m->tick) < 60 ? BTN_A : 0);
     }
     for (int i = 0; i < ITEMS; i++) { // a present, if it's the nearest one to it, more or less
         const Item *it = &g->item[i];
@@ -588,5 +596,5 @@ static int cpu(const void *state, const Match *m, int p) {
     return go(fx, fy);
 }
 
-const GameDef game_paint = { "Paint the Snow", "Color the most snow in 60 seconds", { "+: Walk to paint", "A: Throw paint at someone", "Hit them: they paint for you!" },
+const GameDef game_paint = { "Paint the Snow", "Color the most snow!", { "+: Walk to paint", "A: Throw paint at someone", "Hit them: they paint for you!" },
                              8, 0, SONG_FLAPPY, GAME(Paint), start, step, draw, TEAMS_CAN, icon, demo, cpu };

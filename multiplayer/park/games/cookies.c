@@ -3,6 +3,7 @@
 // You carry your cookies in a tower on your head. B shoves the person in front of you: they drop 2 cookies, or up to 5
 // from a tall tower, so the leader (with the crown) is the best one to shove. With 2 people a shove is weaker: there's nobody
 // else to pick on, and someone who never shoves must be able to win. Landing on a head makes them drop 1. Scores never go below 0.
+// A shove jumps ahead and then slows you down for a moment: shoving all the time isn't a way to run faster.
 // Teams: the cookies of a team count together. No shoving team mates, but you can bounce on their heads. Someone who plays
 // alone against 2 gets everything double.
 // Twice a giant gingerbread man runs in and hops away from everyone: touch him for 5. He leaves after 8 seconds.
@@ -13,7 +14,7 @@ enum { LENGTH = 3600, RAIN = 600, ITEMS = 56, FXS = 16, GROUND = 160, PLATFORMS 
 enum { NOTHING, COOKIE, STAR, COAL, GIANT };
 enum { PUFF = 1, SOOT, SPARK, BONK, PLUS, BIG_PLUS, MINUS2 }; // from PLUS on: words, they stay longer
 enum { GIANT_1 = 1080, GIANT_2 = 2100, GIANT_STAYS = 480, GIANT_RUN = 350 }; // when he comes, how long he stays, his speed
-enum { RUN = 410, JUMP = 1080, SHOVE_ACTIVE = 8, SHOVE_WAIT = 60, SAFE = 80, SAFE_2 = 220 }; // SAFE_2: with 2 people
+enum { RUN = 410, JUMP = 1080, SHOVE_ACTIVE = 8, SHOVE_TIME = 14, SHOVE_SLOW = 14, SHOVE_WAIT = 60, SOON = 8, SAFE = 80, SAFE_2 = 220 }; // SAFE_2: with 2 people
 typedef struct {
     int32_t x, y, vx, vy;               // y: the feet
     uint8_t air, left, coyote, buffer;  // air: not standing; left: faces left; coyote: can still jump; buffer: A was just pressed
@@ -21,9 +22,10 @@ typedef struct {
     uint8_t drop, soot, flash, walk;    // falling through a platform, black from coal, score panel blinks, moved
     int16_t pile;                       // the points this person carries. It still counts for the team after they leave
     uint8_t mark;                       // 1 to 4: the shape that goes with them, 0: not in this game
+    uint8_t soon;                       // B was just pressed
 } Man;
-typedef struct { int32_t x, y; int16_t vx, vy, t; uint8_t kind, lying, lock, owner, dropped; } Item; // x, y: the middle
-typedef struct { int16_t x, y; uint8_t kind, t, n; } Fx; // n: the number after the +
+typedef struct { int32_t x, y; int16_t vx, vy, t; uint8_t kind, lying, lock, owner, dropped, zero; } Item; // x, y: the middle. zero: no padding, everyone's state must be the same
+typedef struct { int16_t x, y; uint8_t kind, t, n, zero; } Fx; // n: the number after the +
 typedef struct { Man man[MAXP]; Item item[ITEMS]; Fx fx[FXS]; int32_t next_item, next_fx, spawn, last_x; } Cookies;
 
 static const int16_t plat[PLATFORMS][2] = { { 16, 121 }, { 160, 121 }, { 88, 86 } }; // left edge, top
@@ -31,7 +33,7 @@ static const int16_t plat[PLATFORMS][2] = { { 16, 121 }, { 160, 121 }, { 88, 86 
 static int mates(const Match *m, int p, int q) { return m->teams && m->team[p] == m->team[q]; }
 static int helped(const Match *m, int team) { return m->teams && team_count(m, team) < team_count(m, !team); } // the smaller team
 static void effect_n(Cookies *g, int kind, int x, int y, int n) {
-    g->fx[g->next_fx] = (Fx){ (int16_t)x, (int16_t)y, (uint8_t)kind, 0, (uint8_t)n };
+    g->fx[g->next_fx] = (Fx){ (int16_t)x, (int16_t)y, (uint8_t)kind, 0, (uint8_t)n, 0 };
     g->next_fx = (g->next_fx + 1) % FXS;
 }
 static void effect(Cookies *g, int kind, int x, int y) { effect_n(g, kind, x, y, 0); }
@@ -89,15 +91,16 @@ static void lose(Cookies *g, Match *m, int p, int count) { // cookies fly off yo
 static void move(Cookies *g, Match *m, int p) {
     Man *a = &g->man[p];
     int held = m->held[p], pressed = m->pressed[p];
-    uint8_t *down[] = { &a->coyote, &a->buffer, &a->stun, &a->safe, &a->wait, &a->shove, &a->drop, &a->soot, &a->flash };
-    for (int i = 0; i < 9; i++) if (*down[i]) --*down[i];
+    uint8_t *down[] = { &a->coyote, &a->buffer, &a->stun, &a->safe, &a->wait, &a->shove, &a->drop, &a->soot, &a->flash, &a->soon };
+    for (int i = 0; i < 10; i++) if (*down[i]) --*down[i];
     if (a->stun) held = pressed = 0;
     int dir = !!(held & BTN_RIGHT) - !!(held & BTN_LEFT), push = a->air ? 36 : 56;
+    int run = !a->shove && a->wait > SHOVE_WAIT - SHOVE_TIME - SHOVE_SLOW ? RUN * 2 / 3 : RUN;
     if (dir) {
         a->left = dir < 0;
         if (a->vx * dir < 0) push *= 2; // quick turns
         int fast = a->vx * dir; // after a shove you can be faster than RUN for a moment
-        a->vx = dir * (fast > RUN + 20 ? fast - 20 : fast + push > RUN ? RUN : fast + push);
+        a->vx = dir * (fast > run + 20 ? fast - 20 : fast + push > run ? run : fast + push);
         a->walk = a->walk % 240 + 1; // never wraps to 0 while running
     } else {
         int slow = a->stun ? 14 : a->air ? 20 : 56;
@@ -111,8 +114,9 @@ static void move(Cookies *g, Match *m, int p) {
         sfx(m, SFX_JUMP, p);
         effect(g, PUFF, a->x / ONE, a->y / ONE - 2);
     }
-    if (pressed & BTN_B && !a->wait) {
-        a->wait = SHOVE_WAIT; a->shove = 14;
+    if (pressed & BTN_B) a->soon = SOON + 1; // a moment too early still counts
+    if (a->soon && !a->wait && !a->stun) {
+        a->wait = SHOVE_WAIT; a->shove = SHOVE_TIME; a->soon = 0;
         a->vx += a->left ? -260 : 260;
         sfx(m, SFX_WHOOSH, p);
     }
@@ -145,7 +149,7 @@ static void fights(Cookies *g, Match *m) {
         if (p == q || !m->here[p] || !m->here[q]) continue;
         const Man *a = &g->man[p], *b = &g->man[q];
         int dx = (b->x - a->x) / ONE, dy = (b->y - a->y) / ONE, face = a->left ? -1 : 1;
-        if (a->shove > 14 - SHOVE_ACTIVE && !b->safe && !mates(m, p, q) && dx * face >= -4 && dx * face < 23 && abs(dy) < 20) { shoved[q] = 1; side[q] += face; }
+        if (a->shove > SHOVE_TIME - SHOVE_ACTIVE && !b->safe && !mates(m, p, q) && dx * face >= -4 && dx * face < 23 && abs(dy) < 20) { shoved[q] = 1; side[q] += face; }
         // falling faster than they are, with the feet around their hat
         if (a->vy > 150 && a->vy > b->vy && a->air && abs(dx) < 13 && dy >= 17 && dy <= 29) { bounce[p] = 1; if (!b->safe && !mates(m, p, q)) stomped[q] = 1; }
     }
@@ -529,7 +533,7 @@ static int demo(const void *state, const Match *m, int p, int line) {
 
 // ---- a CPU player. It decides again a few times a second and holds its buttons until then, like a person
 static unsigned luck(const Match *m, int p, unsigned what, unsigned when) { // 0 to 99. The same numbers give the same luck, all game long
-    unsigned game = m->clock - m->tick, h = what * 0x9E3779B1u ^ (when + 1) * 0x85EBCA6Bu ^ (game * 10 + p + 1) * 0xC2B2AE35u; // not m->seed: that changes with every rnd()
+    unsigned game = m->luck, h = what * 0x9E3779B1u ^ (when + 1) * 0x85EBCA6Bu ^ (game * 10 + p + 1) * 0xC2B2AE35u; // not m->seed: that changes with every rnd()
     h = (h ^ h >> 15) * 0x2C1B3C6Du; h = (h ^ h >> 12) * 0x297A2D39u;
     return (h ^ h >> 15) % 100;
 }
@@ -579,5 +583,5 @@ static int cpu(const void *state, const Match *m, int p) {
     return go | (land < y - 4 && abs(dx) < 42 ? BTN_A : 0);
 }
 
-const GameDef game_cookies = { "Cookie Grab", "Catch cookies! Giant 5, coal -2", { "+: Run", "A: Jump on heads! Hold: higher", "B: Shove the one with the crown!" },
+const GameDef game_cookies = { "Cookie Grab", "Catch cookies, not coal!", { "+: Run. Down: Drop down", "A: Jump on heads! Hold: higher", "B: Shove the one with the crown!" },
                                4, 0, SONG_CATCH, GAME(Cookies), start, step, draw, TEAMS_CAN, icon, demo, cpu };

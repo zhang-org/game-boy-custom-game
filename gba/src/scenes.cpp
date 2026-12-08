@@ -778,10 +778,11 @@ namespace sb
     bool opening_scenes(bool saved)
     {
         bool changed = false;
+        bool title = ! saved;
 
         while(true)
         {
-            if(! saved)
+            if(title)
             {
                 SB_SCENE_BEGIN("title");
                 title_scene();
@@ -800,21 +801,24 @@ namespace sb
             SB_SCENE_END();
             update();
             saved = false;
+            title = ! picked;
 
             if(picked)
             {
-                break;
+                SB_SCENE_BEGIN("charselect");
+                bool back = character_select_scene();
+                SB_SCENE_END();
+                update();
+
+                if(! back)
+                {
+                    return changed;
+                }
             }
         }
-
-        SB_SCENE_BEGIN("charselect");
-        character_select_scene(false);
-        SB_SCENE_END();
-        update();
-        return changed;
     }
 
-    bool character_select_scene(bool from_map)
+    bool character_select_scene()
     {
         bool back = false;
         SB_SCENE("charselect");
@@ -872,7 +876,7 @@ namespace sb
 
         label title, name, hint;
         title.set(0, -68, "Who's playing?", text_color::WHITE, align::CENTER);
-        hint.set(0, 70, from_map ? "A: Choose   B: Back" : "A: Choose", text_color::WHITE, align::CENTER);
+        hint.set(0, 70, "A: Choose   B: Back", text_color::WHITE, align::CENTER);
 
         int shown = -1;
 
@@ -935,7 +939,7 @@ namespace sb
                 break;
             }
 
-            if(from_map && bn::keypad::b_pressed())
+            if(bn::keypad::b_pressed())
             {
                 sfx(bn::sound_items::sfx_back);
                 back = true;

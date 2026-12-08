@@ -102,7 +102,7 @@ static void move(Sled *g, Match *m, int p, int leader) {
     if (r->safe) r->safe--;
     if (r->land < 99) r->land++;
     if (r->fast) r->fast--;
-    if (r->buffer) r->buffer--;
+    if (r->buffer && (r->air || r->land >= REST)) r->buffer--; // pressed just before or after a landing: jumps as soon as the rest is over
     if (r->calm) r->calm--;
     if (r->make && !--r->make && !r->fin) sfx(m, SFX_CONFIRM, p);
     if (r->down) r->down--;
@@ -575,5 +575,5 @@ static int cpu(const void *state, const Match *m, int p) {
     return b;
 }
 
-const GameDef game_sled = { "Sled Race", "Be the first one down the hill", { "A: Jump over logs and rocks", "A: Tap once in the air: a boost!", "B: Snowball whoever is ahead" },
+const GameDef game_sled = { "Sled Race", "First one down the hill wins!", { "A: Jump over logs and rocks", "A: Tap once in the air: a flip!", "B: Snowball whoever is ahead" },
                             4, 0, SONG_SLED, GAME(Sled), start, step, draw, TEAMS_NO, icon, demo, cpu };

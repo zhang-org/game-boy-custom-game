@@ -2,7 +2,7 @@
 // Wood goes to the saw, cloth to the sewing machine. Put the parts on a hammer table, wrap the toy and bring it to the sleigh.
 // A: take, put down, give or throw. B (hold): work; two people on one machine are twice as fast.
 // A toy is 2 points (a race car 3), and 1 more if its card is still green. Halfway the belt on the floor turns around.
-// Endless: no clock and no stars. The cards come faster and wait less all the time; every toy counts, and the third late card is the end.
+// Endless: no clock and no stars. After a calm first minute the cards come faster and wait less all the time; every toy counts, and the third late card is the end.
 #include "../park.h"
 
 enum { NONE, LOG, CLOTH, WHEELS, PAINT, PLANK, PATCH, TRAIN, TEDDY, BOAT, CAR, GIFT }; // a wrapped toy is toy + 4: GIFT is a train
@@ -130,6 +130,7 @@ static int front(const Shop *g, const Man *a, int why, int *r, int *c) {
         int off = i == 0 ? 0 : i == 1 ? -8 : 8;
         *r = row_of(y + dir_x[a->face] * off); *c = col_of(x + dir_y[a->face] * off);
         int s = station(cell(*r, *c));
+        if (i && cell(*r, *c) == 'F') continue; // the fire only burns what you hold right in front of it
         if (why == TO_WORK ? s >= 0 && makes(g, s) : a->hold ? accepts(g, *r, *c, a->hold) : has_something(g, *r, *c)) return 1;
     }
     *r = row_of(y); *c = col_of(x);
@@ -276,9 +277,9 @@ static void walk(Shop *g, Match *m, int p) {
     if (cell(row_of((a->y >> 8) + 3), col_of(a->x >> 8)) == '=' && free_at(a->x + push, a->y)) a->x += push;
 }
 
-// Endless: every time gets shorter, half of it after SLOWER frames, a third after twice that
-enum { SLOWER = 200 * 60 };
-static int pace(const Match *m, int time) { return time * SLOWER / (SLOWER + m->tick); }
+// Endless: every time gets shorter, but not in the first minute (CALM). Then half of it after SLOWER frames, a third after twice that
+enum { CALM = 60 * 60, SLOWER = 200 * 60 };
+static int pace(const Match *m, int time) { return m->tick < CALM ? time : time * SLOWER / (SLOWER + m->tick - CALM); }
 static int every(const Match *m) { int n = clampi(count_here(m), 1, 4); return m->endless ? pace(m, endless_every[n]) : order_every[n]; }
 static void new_order(Shop *g, Match *m) {
     int toy = -1, n = g->toys_known;
@@ -919,6 +920,6 @@ static int cpu(const void *state, const Match *m, int p) {
     return best.cost == 1 << 20 ? 0 : cpu_go(g, m, p, &best);
 }
 
-static const Endless endless = { "Make toys until 3 cards are late", { NULL }, "toys", 1, 0 };
-const GameDef game_workshop = { "Toy Workshop", "Make the toys on the cards in time", { "A: Take, put down, give, throw", "B: Hold to saw, sew, build, wrap", "Saw wood, sew cloth, build, wrap" },
+static const Endless endless = { "Make toys until 3 are late", { NULL }, "toys", 1, 0 };
+const GameDef game_workshop = { "Toy Workshop", "Make the toys on the cards", { "A: Take, put down, give, throw", "B: Hold to saw, sew, build, wrap", "Saw wood, sew cloth, build, wrap" },
                                 4, 1, SONG_WORKSHOP, GAME(Shop), start, step, draw, TEAMS_NO, icon, demo, cpu, &endless };

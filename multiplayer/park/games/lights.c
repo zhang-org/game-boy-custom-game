@@ -7,7 +7,7 @@
 // - The fence closes in later, so a round always ends. 2 people: first to 3 wins. More: 3 rounds.
 // - Teams: a round is won when the whole other team is out (your own team's strings count too). First to 2, or 3 if there
 //   are few people. If a team is smaller, its first one out comes back,
-//   as long as the other team still has more people in. Bots: 2 against 1 and 3 against 2 are then about even, 4 against 3 already is without.
+//   as long as the other team still has more people in. Bots: 2 against 1 and 3 against 2 are then about even. 4 against 3 is about 62 to 38 without it and 41 to 59 with it, so without.
 // - Kind to thumbs and Wi-Fi: after a bump you still have GRACE frames to turn or hop, a turn that is a bit too early
 //   waits until there's room, and people who are out within TIE frames of each other tie.
 #include "../park.h"
@@ -64,7 +64,7 @@ static void next_round(Lights *g, Match *m) {
     for (int i = n - 1; i > 0; i--) { int j = rnd(m, i + 1), s = seat[i]; seat[i] = seat[j]; seat[j] = s; }
     if (m->teams) { // red, blue, red, blue around the ring
         int red = team_count(m, 0), blue = team_count(m, 1), big = blue > red;
-        g->spare[0] = clampi(blue - red - (n > 6), 0, MAXP); // 4 against 3 is fair enough without
+        g->spare[0] = clampi(blue - red - (n > 6), 0, MAXP); // 4 against 3: the bigger team wins more, but with an extra life the smaller one would
         g->spare[1] = clampi(red - blue - (n > 6), 0, MAXP);
         for (int i = 0; i < n; i++) for (int j = i; j < n; j++) if (m->team[seat[j]] == (big ^ (i & 1))) { int s = seat[i]; seat[i] = seat[j]; seat[j] = s; break; }
     }
@@ -142,8 +142,10 @@ static void come_back(Lights *g, Match *m, int p) { // on the emptiest spot, loo
 static void buttons(Lights *g, Match *m, int p) {
     static const uint8_t pad[4] = { BTN_RIGHT, BTN_DOWN, BTN_LEFT, BTN_UP };
     if (g->keep[p] && !--g->keep[p]) g->want[p] = g->then[p] = NONE;
+    int now = m->pressed[p], course = g->want[p] == NONE ? g->dir[p] : g->want[p];
+    int both = now & (BTN_LEFT | BTN_RIGHT) && now & (BTN_UP | BTN_DOWN); // the thumb landed on a diagonal: one turn, not two
     for (int d = 0; d < 4; d++) {
-        if (!(m->pressed[p] & pad[d])) continue;
+        if (!(now & pad[d]) || (both && !((d ^ course) & 1))) continue;
         if (g->want[p] == NONE) { if ((d ^ g->dir[p]) & 1) { g->want[p] = d; g->keep[p] = WAIT; } }
         else if ((d ^ g->want[p]) & 1) { g->then[p] = d; g->keep[p] = WAIT; }
         else { g->want[p] = d; g->then[p] = NONE; g->keep[p] = WAIT; } // changed their mind
@@ -607,5 +609,5 @@ static int cpu(const void *state, const Match *m, int p) {
     return b;
 }
 
-const GameDef game_lights = { "Light Trails", "Don't touch the lights or fence!", { "+: Turn. You run by yourself", "A: Hop over a string of lights", "B: Hold to sprint" },
+const GameDef game_lights = { "Light Trails", "Last one running wins!", { "+: Turn. Don't hit anything!", "A: Hop over a string of lights", "B: Hold to sprint" },
                               8, 0, SONG_LIGHTS, GAME(Lights), start, step, draw, TEAMS_CAN, icon, demo, cpu };

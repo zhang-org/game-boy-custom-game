@@ -19,8 +19,6 @@
 #define CHEER 50
 #define TRAIL 9
 #define DONE_CHEER 90 // after the last point, before the results
-#define LONGEST (4 * 60 * 60) // two people who never charge can rally forever
-#define IDLE_SERVE 600 // a server who does nothing for 10 seconds gets a weak serve, so the match never waits for them
 
 enum { SERVE, RALLY, POINT, DONE };
 enum { SHOT_PLAIN, SHOT_POWER, SHOT_SMASH, SHOT_SERVE };
@@ -51,7 +49,7 @@ typedef struct {
     int32_t serve_pending, serve_tx, serve_tz, serve_frames, serve_spin, serve_dip;
     int32_t freeze, shake, flash, burst, cheer, trail;
     Spot burst_at, history[TRAIL];
-    int32_t held[2], idle[2]; // idle: frames since the last button
+    int32_t held[2];
     int32_t noises, noise_id[8], noise_who[8]; // the sounds of this step. who: 1 side 0 hears it, 2 side 1, 3 everyone
 } Pong;
 
@@ -69,6 +67,7 @@ typedef struct {
 #define FAST_REACH PX(16) // the automatic swing reaches less far for a charged shot or a perfect serve ...
 #define FLOAT_FRAMES 64 // ... and floats it back high, ready to be smashed
 #define HEAT 6 // and the longer the rally, the faster the plain returns (Christmas Park: half as much) and the charged shots (up to this many frames)
+#define WIDE 12 // after this many hits the plain returns stop going to the middle: wider and wider, and after twice as many faster and flatter too. So someone also gets a point when nobody ever charges
 
 enum { TOUCH_NONE, TOUCH_NET, TOUCH_TABLE, TOUCH_FLOOR };
 
@@ -218,8 +217,11 @@ static void swing(Pong *g, int p, Spot at) {
 
 static void push(Pong *g, int p, int n, int32_t depth) { // no button, or held too long
     int32_t tx = clamp(g->ball.x / 2, PX(-16), PX(16));
+    int wide = clamp((g->hits - WIDE) * 2, 0, 34);
+    if (wide) tx = clamp(tx + range(g, -wide, wide) * PONE, PX(-36), PX(36));
     swing(g, p, ball_spot(g));
-    g->ball.spin = g->ball.dip = 0;
+    g->ball.spin = 0;
+    g->ball.dip = n < 26 ? (26 - n) * PX(0.015) : 0;
     plan(&g->ball, tx, -side(p) * depth, n, 16);
     g->p[p].charging = g->p[p].charge = 0;
     after_hit(g, p, SHOT_PLAIN);
@@ -324,7 +326,6 @@ static void serve(Pong *g, int b, int quality) { // 0 weak, 1 ok, 2 strong, 3 pe
 static void serve_bar(Pong *g, int b, int pressed) {
     Player *me = &g->p[g->server];
     int s = side(g->server);
-    if (!g->aiming && g->timer >= IDLE_SERVE) { g->aiming = 1; serve(g, 0, 0); return; }
     if (g->wait_release) {
         if (!(b & (BTN_A | BTN_B))) g->wait_release = 0;
         return;
@@ -407,7 +408,7 @@ static void update_ball(Pong *g) {
 static void check_hit(Pong *g) {
     int p = !g->hitter;
     const Player *me = &g->p[p];
-    if (g->phase != RALLY || g->bounces != 1 || g->idle[p] >= IDLE_SERVE) return; // someone who does nothing for 10 s stops returning
+    if (g->phase != RALLY || g->bounces != 1) return; // standing still is fine: the automatic swing always works
     int32_t dx = iabs(side(p) * g->ball.x - me->x), dz = reach_dz(g, p), next = dz + side(p) * g->ball.vz;
     int hard = g->shot == SHOT_POWER || g->shot == SHOT_SMASH || (g->shot == SHOT_SERVE && g->perfect);
     if (me->charging) { // held too long: just a soft block (a fast ball may be gone by the next frame)
@@ -417,7 +418,7 @@ static void check_hit(Pong *g) {
         }
     } else if (g->ball.h >= HIT_MIN_H && dz >= PX(-4) && dz <= REACH_BACK && dx <= (hard ? FAST_REACH : REACH_X)) {
         if (hard) push(g, p, FLOAT_FRAMES, PX(18));
-        else push(g, p, 50 - clamp(g->hits, 0, 24), PX(22));
+        else push(g, p, 50 - clamp(g->hits, 0, 34), PX(22));
     } else if (!g->whiffed && dz > REACH_BACK && dx <= REACH_X + PX(14)) {
         g->whiffed = 1;
         swing(g, p, ball_spot(g));
@@ -445,7 +446,6 @@ static void play(Pong *g, const int buttons[2]) {
     count_down(&g->shake); count_down(&g->flash); count_down(&g->burst); count_down(&g->cheer);
     if (g->freeze > 0) { g->freeze--; return; } // held[] stays, so a press now still counts after
     g->held[0] = buttons[0]; g->held[1] = buttons[1];
-    for (int p = 0; p < 2; p++) g->idle[p] = buttons[p] ? 0 : g->idle[p] + 1;
 
     for (int p = 0; p < 2; p++) {
         Player *me = &g->p[p];
@@ -491,7 +491,7 @@ static void step(void *state, Match *m) {
     play(g, buttons);
     for (int i = 0; i < g->noises; i++) sfx(m, g->noise_id[i], g->noise_who[i] == 3 ? EVERYONE : g->seat[g->noise_who[i] - 1]);
     for (int p = 0; p < 2; p++) m->score[g->seat[p]] = g->score[p];
-    if (g->phase == DONE ? g->timer >= DONE_CHEER : g->tick >= LONGEST || (g->idle[0] >= 3 * IDLE_SERVE && g->idle[1] >= 3 * IDLE_SERVE)) m->over = 1; // or nobody plays at all
+    if (g->phase == DONE && g->timer >= DONE_CHEER) m->over = 1;
 }
 
 // ---- drawing. Positions are from the middle of a 240x160 screen, like in Christmas Park.
@@ -783,4 +783,4 @@ static int cpu(const void *state, const Match *m, int p) {
 }
 
 const GameDef game_pingpong = { "Ping Pong", "First to 5 points, 2 ahead", { "+: Move. You hit by yourself", "A: Hold, let go to serve, smash", "B: The same with your backhand" },
-                                2, 0, SONG_PINGPONG, GAME(Pong), start, step, draw, TEAMS_NO, icon, demo, cpu };
+                                2, 0, SONG_PINGPONG, GAME(Pong), start, step, draw, TEAMS_NO, icon, demo, cpu, .charge = 1 };

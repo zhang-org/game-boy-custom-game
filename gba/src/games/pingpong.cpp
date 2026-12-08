@@ -687,22 +687,27 @@ namespace
             sb::label title;
             title.set(0, 2 * 8 - 80 + 8 + 4, "Paused", sb::text_color::BLUE, sb::align::CENTER);
             constexpr bn::string_view items[] = { "Continue", "Change level", "How to play", "Quit to map" };
-            int choice = sb::menu(8, 6, items, 0, true);
+            int choice = sb::menu(8, 6, items, 0, true, nullptr, true);
             title.clear();
             sb::panel_clear();
 
             if(choice == 2)
             {
-                if(sb::show_controls_pages() == 1)
+                if(sb::show_controls_pages() != 1)
                 {
-                    sb::update();
-                    return 0;
+                    continue;
                 }
 
-                continue;
+                choice = 0;
             }
 
             sb::update();
+
+            if(choice <= 0)
+            {
+                sb::resume_countdown();
+            }
+
             return choice < 0 ? 0 : choice == 3 ? 2 : choice;
         }
     }

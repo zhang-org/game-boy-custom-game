@@ -1,6 +1,7 @@
 // Snowball Dodge: snowballs fly in from every side. Last one standing wins.
 // 2 or 3 people play short rounds, the first with 2 wins is the winner. A tied round counts for nobody. With four or more it's one long round.
 // Everyone has 2 hearts (3 with four or more people). A roll goes through snowballs, once every 1.5 seconds.
+// A pressed up to 8 frames too early still counts.
 // Now and then a heart lands on the ice: whoever is hurt and touches it first gets one more, up to 3.
 // People who stand in the same place slowly slide apart.
 // Every ball shows a red mark at the edge before it enters. Waves: aimed balls, rows with a gap, a spray from a corner,
@@ -14,7 +15,7 @@
 
 enum { BALLS = 64, WAVE_BALLS = 54, PUFFS = 10, FX = 34 };  // effects: the puffs have their own places, so they never wipe a text. the last 10 balls are kept for the snowmen, one each
 enum { CX = 120, CY = 97, RING = 9 };           // middle of the arena; how far outside it the snowmen walk
-enum { WALK = 350, WALK_DIAG = 250, ROLL = 650, ROLL_DIAG = 460, ROLL_TIME = 22, ROLL_WAIT = 90, SAFE = 80, READY = 16 };
+enum { WALK = 350, WALK_DIAG = 250, ROLL = 650, ROLL_DIAG = 460, ROLL_TIME = 22, ROLL_WAIT = 90, SAFE = 80, READY = 16, SOON = 8 };
 enum { BLIZZARD = 64 * 60, SHORT_BLIZZARD = 22 * 60, STORM_TIME = 16 * 60, SAME_MOMENT = 4, STILL_IN = 100000 };
 enum { WINS = 2, WIN = 1000000, MAX_ROUNDS = 5, ROUND_END = 150 };  // short rounds: wins you need, what one counts in the score, the pause after a round
 enum { MAX_HEARTS = 3, FALL = 40, HEART_TIME = 360, GRAB = 6 }; // the heart on the ice: frames it falls, stays, and the time in which two people can both touch it
@@ -22,8 +23,8 @@ enum { WAVE_TIME = 390, WARM = 45, CIRCLE = 15, BONUS = 3 }; // endless: frames 
 enum { AIMED, ROWS, GIANTS, CORNERS, RAIN, SPIN, KINDS };
 enum { NONE, SMALL, BIG };
 enum { FX_PUFF, FX_SPLAT, FX_OUT, FX_BACK, FX_HEART };
-typedef struct { int32_t x, y; int16_t vx, vy; uint8_t kind, warn, bounces, target, owner, sound; } Ball; // target, owner: seat + 1, or 0. sound: when it starts to fly
-typedef struct { int32_t x, y; int8_t dx, dy, look; uint8_t hearts, flip, roll, wait, safe, moving, snowman, hop, ready, warm; } Guy; // look: 0 down, 1 up, 2 side. ready: the roll is just back. warm: endless, a friend is getting them back
+typedef struct { int32_t x, y; int16_t vx, vy; uint8_t kind, warn, bounces, target, owner, sound, zero[2]; } Ball; // target, owner: seat + 1, or 0. sound: when it starts to fly
+typedef struct { int32_t x, y; int8_t dx, dy, look; uint8_t hearts, flip, roll, wait, safe, moving, snowman, hop, ready, warm, soon, zero[2]; } Guy; // look: 0 down, 1 up, 2 side. ready: the roll is just back. warm: endless, a friend is getting them back. soon: A was just pressed. zero: no padding, everyone's state must be the same
 typedef struct { int16_t x, y; uint8_t kind, t; } Fx;
 typedef struct {
     int32_t hw, hh;                     // half the arena, in pixels. All places are measured from its middle
@@ -238,8 +239,13 @@ static int helper(const Dodge *g, const Match *m, int p) { // who stands in p's 
 }
 
 // ---- people
+static int wants(const Match *m, int p, Guy *u) { // A or B, now or a moment ago
+    if (m->pressed[p] & (BTN_A | BTN_B)) u->soon = SOON + 1; else if (u->soon) u->soon--;
+    return u->soon;
+}
 static void walk(Dodge *g, Match *m, int p, int dx, int dy) {
     Guy *u = &g->guy[p];
+    int roll = wants(m, p, u);
     if (u->ready) u->ready--;
     if (u->wait && !--u->wait) { u->ready = READY; sfx(m, SFX_TICK, p); }
     if (u->safe) u->safe--;
@@ -250,7 +256,7 @@ static void walk(Dodge *g, Match *m, int p, int dx, int dy) {
             u->look = dx ? 2 : dy < 0;
             if (dx) u->flip = dx < 0;
         }
-        if (m->pressed[p] & (BTN_A | BTN_B) && !u->wait) { u->roll = ROLL_TIME; u->wait = ROLL_WAIT; sfx(m, SFX_JUMP, p); effect(g, FX_PUFF, u->x, u->y + 6 * ONE); }
+        if (roll && !u->wait) { u->soon = 0; u->roll = ROLL_TIME; u->wait = ROLL_WAIT; sfx(m, SFX_JUMP, p); effect(g, FX_PUFF, u->x, u->y + 6 * ONE); }
     }
     int diag = u->dx && u->dy, v = u->roll ? diag ? ROLL_DIAG : ROLL : u->moving ? diag ? WALK_DIAG : WALK : 0;
     u->x = clampi(u->x + u->dx * v, (8 - g->hw) * ONE, (g->hw - 8) * ONE);
@@ -304,9 +310,11 @@ static void snowman(Dodge *g, Match *m, int p, int dx, int dy) {
         else if (u->warm % 12 == 1) { sfx(m, SFX_TICK, p); sfx(m, SFX_TICK, q); }
         return;
     }
+    int throw = wants(m, p, u);
     if (u->wait && !--u->wait) sfx(m, SFX_SELECT, p);
     Ball *b = &g->ball[WAVE_BALLS + p];
-    if (m->pressed[p] & (BTN_A | BTN_B) && !u->wait && !b->kind && !g->ending) {
+    if (throw && !u->wait && !b->kind && !g->ending) {
+        u->soon = 0;
         // straight in, or to the middle from a corner
         int sx = abs(u->x) > g->hw * ONE ? -sign(u->x) : 0, sy = abs(u->y) > g->hh * ONE ? -sign(u->y) : 0, v = sx && sy ? 230 : 320;
         *b = (Ball){ .x = clampi(u->x, -g->hw * ONE, g->hw * ONE), .y = clampi(u->y, -g->hh * ONE, g->hh * ONE), .vx = sx * v, .vy = sy * v, .kind = SMALL, .warn = 25, .owner = p + 1 };
@@ -579,7 +587,7 @@ static void draw(const void *state, const Match *m, int me) {
         snprintf(t, sizeof t, "Round %d", (int)g->round + 1);
         text_big(CX, cy, t, YELLOW, 2);
     }
-    if (m->endless && g->wt < 100 && !g->ending) {
+    if (m->endless && !g->ending && (g->wave ? g->wt < 100 : m->tick >= 40 && g->wt < 140)) { // the first one after GO!
         static const char *const kinds[KINDS] = { "Snowballs", "Rows", "Giants", "Corners", "Snowfall", "Circle" };
         snprintf(t, sizeof t, "Wave %d", (int)g->wave + 1);
         text_big(CX, cy - 12, t, YELLOW, 2);
@@ -769,7 +777,7 @@ static int demo(const void *state, const Match *m, int p, int line) {
 
 // ---- a CPU player. It decides again a few times a second and holds its buttons until then, like a person
 static unsigned luck(const Match *m, int p, unsigned what, unsigned when) { // 0 to 99. The same numbers give the same luck, all game long
-    unsigned game = m->clock - m->tick, h = what * 0x9E3779B1u ^ (when + 1) * 0x85EBCA6Bu ^ (game * 10 + p + 1) * 0xC2B2AE35u; // not m->seed: that changes with every rnd()
+    unsigned game = m->luck, h = what * 0x9E3779B1u ^ (when + 1) * 0x85EBCA6Bu ^ (game * 10 + p + 1) * 0xC2B2AE35u; // not m->seed: that changes with every rnd()
     h = (h ^ h >> 15) * 0x2C1B3C6Du; h = (h ^ h >> 12) * 0x297A2D39u;
     return (h ^ h >> 15) % 100;
 }
@@ -841,6 +849,6 @@ static int cpu(const void *state, const Match *m, int p) {
     return way | (way && !u->wait && !u->safe && luck(m, p, 30, m->tick) < (soon < 24 ? 60 - form / 4 : on < 22 ? 45u : 0) ? BTN_A : 0);
 }
 
-static const Endless together = { "Dodge every wave, all together!", { "+: Move. Hearts give +1 life", "A: Roll through snowballs", "Out? Go to a friend: back in!" }, "waves", 1, 0 };
-const GameDef game_dodge = { "Snowball Dodge", "Dodge the snow. Last one in wins!", { "+: Move. Hearts give +1 life", "A: Roll through snowballs", "Out? A: Throw. Hit = back in!" },
+static const Endless together = { "Dodge every wave together!", { "+: Move. Hearts give +1 life", "A: Roll through snowballs", "Out? Go to a friend: back in!" }, "waves", 1, 0 };
+const GameDef game_dodge = { "Snowball Dodge", "Dodge! Last one in wins!", { "+: Move. Hearts give +1 life", "A: Roll through snowballs", "Out? A: Throw. Hit = back in!" },
                              10, 0, SONG_AVALANCHE, GAME(Dodge), start, step, draw, TEAMS_NO, icon, demo, cpu, &together };

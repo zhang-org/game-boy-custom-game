@@ -50,9 +50,11 @@ namespace sb
     };
 
     // Shows a vertical menu inside a box and waits for a choice. Returns the chosen index,
-    // or -1 if `allow_cancel` is true and the player presses B.
+    // or -1 if `allow_cancel` is true and the player presses B. With `start_closes` (a menu that START opened),
+    // START closes it and returns MENU_START; without it START does nothing.
+    constexpr int MENU_START = -2;
     int menu(int tile_x, int tile_y, const bn::span<const bn::string_view>& items, int start = 0,
-             bool allow_cancel = true, menu_animation* animation = nullptr);
+             bool allow_cancel = true, menu_animation* animation = nullptr, bool start_closes = false);
 
     // Shows a message box at the bottom of the screen with up to 3 lines and waits for A (or B).
     void message(const bn::string_view& line1, const bn::string_view& line2 = "",
@@ -65,12 +67,17 @@ namespace sb
     // Returns true when the player presses A to start, false if they press B (back to the map).
     bool game_intro(int game, const bn::span<const bn::string_view>& howto);
 
-    // Call when the player presses Start during play. Shows "Paused" with Continue / How to play / Quit to map, and
-    // "Change level" above How to play once this run of the game has started a round from level_menu() or
+    // Call when the player presses Start during play. Shows "Paused" with Continue (also B or Start) / How to play /
+    // Quit to map, and "Change level" above How to play once this run of the game has started a round from level_menu() or
     // mode_menu() (docs/decisions/0036-pause-change-level.md). Returns true if the player chose to leave the round:
     // Quit to map, or Change level. Leave the round the same way for both (nothing is awarded for an unfinished
     // round), then ask change_level_chosen(): true means open the game's chooser again instead of going to the map.
-    bool game_pause();
+    // Continue first counts 3, 2, 1 with the game still frozen (decision 0127). `count` false: no 3, 2, 1, for a game
+    // that can't hurt you right away (Ice Fishing) or is still waiting to start.
+    bool game_pause(bool count = true);
+
+    // That 3, 2, 1 (about 1.5 seconds), for a game with its own pause menu.
+    void resume_countdown();
 
     // True once after game_pause() returned true for "Change level" (the call clears it). The game then goes back to
     // its level_menu() / mode_menu() (the cursor starts on the level being played: the game's remembered choice).

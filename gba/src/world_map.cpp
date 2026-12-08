@@ -979,7 +979,7 @@ namespace sb
             {
                 int before = player_character();
                 SB_SCENE_BEGIN("charselect");
-                back_to = character_select_scene(true) ? int(START_MENU_CHARACTER) : -1;
+                back_to = character_select_scene() ? int(START_MENU_CHARACTER) : -1;
                 SB_SCENE_END();
 
                 // A new character starts at the map's starting spot, as a new player would (Adam's request).
@@ -1554,15 +1554,15 @@ namespace sb
 
         // Start > Settings (decisions 0064, 0109 and 0125): Save & Exit, Multi-player, Title Screen, Credits, Reset story (asked twice), Back.
         // Returns what the map closes itself for (run_exit_action()), or NONE: Back or B, to the Start menu. "No" (or B)
-        // to the reset comes back here. `choice`: the item it opens on.
-        action settings_menu(int choice)
+        // to the reset comes back here. START: NONE too, with `closed` set (to the map). `choice`: the item it opens on.
+        action settings_menu(int choice, bool& closed)
         {
             SB_DEV_ONLY(++g_dev_settings_opened;)
             constexpr bn::string_view items[] = { "Save & Exit", "Multi-player", "Title Screen", "Credits", "Reset story", "Back" };
 
             while(true)
             {
-                choice = menu(15, 1, items, choice, true);
+                choice = menu(15, 1, items, choice, true, nullptr, true);
 
                 switch(choice)
                 {
@@ -1582,6 +1582,7 @@ namespace sb
                     break;
 
                 default:
+                    closed = choice == MENU_START;
                     return action::NONE;
                 }
 
@@ -10944,14 +10945,16 @@ namespace sb
                                                       "Settings", "Close" };
 #endif
                 // (Back from the credits: straight into Settings, on Credits.)
-                int choice = from_credits ? int(START_MENU_SETTINGS) : menu(15, 1, items, item, true);
+                int choice = from_credits ? int(START_MENU_SETTINGS) : menu(15, 1, items, item, true, nullptr, true);
+                bool closed = false;
 
-                // Settings opens in the same frame (no flicker). Back or B there: this menu again, on Settings.
+                // Settings opens in the same frame (no flicker). Back or B there: this menu again, on Settings. START: the map.
                 while(choice == START_MENU_SETTINGS &&
-                      (next = settings_menu(from_credits ? SETTINGS_CREDITS : SETTINGS_SAVE_EXIT)) == action::NONE)
+                      (next = settings_menu(from_credits ? SETTINGS_CREDITS : SETTINGS_SAVE_EXIT, closed)) == action::NONE &&
+                      ! closed)
                 {
                     from_credits = false;
-                    choice = menu(15, 1, items, START_MENU_SETTINGS, true);
+                    choice = menu(15, 1, items, START_MENU_SETTINGS, true, nullptr, true);
                 }
 
                 update();       // (frees the menu's text tiles: Butano lets them go at the next frame)

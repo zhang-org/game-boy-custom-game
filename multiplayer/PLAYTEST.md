@@ -58,3 +58,24 @@ Nobody has heard the new songs and sounds yet. Which ones are too loud, ugly or 
 2. **High scores:** after a run, is the top 5 right on both Miyoos? On the Multi-player menu, SELECT shows them all.
 3. **Far away:** the code is 4 numbers. Play Snow Fort as the one who joined. Do people still jump around? Do your buttons feel slow? Do the bars match how it feels?
 4. **Single-player:** choosing it opens the game at once, never RetroArch's menu. In the game: START, Settings, Multi-player. It must open within about 7 seconds, and your progress must still be there afterwards.
+
+## New in version 9 to 11
+1. **Menus:** hold the D-pad in the game list and on the code screen. Is the speed right?
+2. **"Who are you?" in a room:** B now opens the menu to leave. Closing that menu with B must not give up your character.
+3. **Results:** keep tapping A when a game ends. Can everyone still read the points? After any game, A on Start! plays it again.
+4. **Paint the Snow and Hot Present:** walk diagonally, let go, and throw. It should go diagonally.
+5. **Nothing happens by itself:** in Ping Pong, don't serve for 2 minutes. It should just wait.
+6. **START in a game** pauses it for both. The other one sees who paused. Try it while holding A for a smash, as the host and as the one who joined.
+7. **Lost connection:** walk far away with one Miyoo, or turn it off in the middle of a game. After 2 seconds the other one says "Waiting for...". Come back (after turning it off: join the same room again). You should have your place and score, after 3-2-1. Too fast, too slow, too often?
+8. **The third time in one game** a CPU plays for you until you are back. Is it clear who is played by a CPU?
+9. **The host's START menu:** "Someone can't play?" Try all three choices. Are the words clear?
+10. **Results:** everyone presses A now. Annoying or nice?
+11. **Records:** SELECT on the Multi-player menu, then L and R: endless games and wins. Y shows the top 5 in the game list and the lobby.
+12. **Wishes:** as the one who joined, press A in the lobby, look through the games and press A on one. Does the host see your face on it, and "Wish:" at the top of the lobby? Press A again to take it back.
+13. **Holding A:** as the host, be ready on a how-to while the other one isn't, then hold A. A bar fills and it asks if you're sure. Is 1.5 seconds right?
+14. **CPUs:** go Up to the characters, press R, then L.
+15. **Room code:** A goes to the next number. Does it feel natural?
+16. **Leave a room and press "Join a game":** the cursor should go to that room by itself.
+17. **Avalanche Run:** don't press anything at the start. The snow should wait. Is it still exciting?
+18. **Snow Fort with two people:** 5 hearts each. Long enough, or too long?
+19. **Toy Workshop, endless:** is the first minute calm enough to learn it?

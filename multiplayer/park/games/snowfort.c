@@ -1,11 +1,11 @@
-// Snow Fort: a snowball fight, last one standing. 3 hearts each.
+// Snow Fort: a snowball fight, last one standing. 3 hearts each, 5 with two people.
 // Hold A to charge a snowball, let go to throw it the way you face (a tap is a quick short throw). B rolls: nothing hits
 // you while you roll. Snow walls stop snowballs and crumble after 3 hits. After 20 seconds a blizzard closes in: outside
 // the circle you lose a heart every 2 seconds. Now and then a heart appears in the middle.
 // Who is out floats on as a cloud and drops snow lumps: they bonk people and walls, but never take a heart.
 #include "../park.h"
 
-enum { HEARTS = 3, WALLS = 64, BALLS = 60, FXS = 24, FEED = 3, NOBODY = -1 };
+enum { WALLS = 64, BALLS = 60, FXS = 24, FEED = 3, NOBODY = -1 };
 enum { WALK = 320, SLOW = 154, TAP = 12, FULL = 42, WINDUP = 4, COOL = 26, BUFFER = 9,   // speeds in 1/256 pixel a frame, times in frames
        TAP_SPEED = 691, LONG_SPEED = 800, TAP_RANGE = 76, LONG_RANGE = 172,
        ROLL = 14, ROLL_COOL = 45, SAFE = 90, STUN = 14,
@@ -54,6 +54,7 @@ static int outside(const Fort *g, int t, int x, int y) {
     int64_t dx = (x - g->w / 2) * g->h, dy = (y - g->h / 2) * g->w, r = zone(g, t) * g->w;
     return dx * dx + dy * dy >= r * r;
 }
+static int full(const Match *m) { return m->players == 2 ? 5 : 3; } // hearts: with two people a fight was over too soon
 static int alive(const Fort *g, const Match *m, int p) { return m->here[p] && g->man[p].hearts > 0; }
 static int count_alive(const Fort *g, const Match *m) { int n = 0; for (int p = 0; p < MAXP; p++) n += alive(g, m, p); return n; }
 static void effect(Fort *g, const Match *m, int kind, int x, int y, int by) {
@@ -84,7 +85,7 @@ static void start(void *state, Match *m) {
         int angle = turn + i * 256 / k, x = g->w / 2 + icos(angle) * g->w * 2 / 5 / 256, y = g->h / 2 + isin(angle) * g->h * 2 / 5 / 256;
         q->x = x * ONE; q->y = y * ONE;
         q->dir = ((angle + 128 + 16) & 255) / 32;
-        q->hearts = HEARTS;
+        q->hearts = full(m);
         q->by = NOBODY;
         m->score[seats[i]] = 100000;
         for (int w = 0; w < g->walls; w++) if (abs(g->wall[w].x - x) < 20 && abs(g->wall[w].y - y) < 20) g->wall[w].hp = 0;
@@ -300,7 +301,7 @@ static void step(void *state, Match *m) {
             int got = 0;
             for (int p = 0; p < MAXP; p++) {
                 Man *q = &g->man[p];
-                if (!alive(g, m, p) || q->hearts >= HEARTS || abs(q->x / ONE - g->heart_x) > 11 || abs(q->y / ONE - g->heart_y) > 9) continue;
+                if (!alive(g, m, p) || q->hearts >= full(m) || abs(q->x / ONE - g->heart_x) > 11 || abs(q->y / ONE - g->heart_y) > 9) continue;
                 q->hearts++; got = 1;
                 effect(g, m, FX_HEART, g->heart_x, g->heart_y, p);
                 sfx(m, SFX_CATCH, p);
@@ -422,8 +423,9 @@ static int hop(const Fort *g, const Match *m) { return g->end > GRACE ? m->tick 
 static void draw_bars(const Fort *g, const Match *m, int p, int x, int y, int me) { // hearts, power, roll and cold
     const Man *q = &g->man[p];
     y -= 5 + hop(g, m);
-    rect(x - 6, y + 11, 13, 4, RGB(32, 24, 40));
-    for (int i = 0; i < HEARTS; i++) rect(x - 5 + i * 4, y + 12, 3, 2, i < q->hearts ? RGB(240, 48, 56) : RGB(112, 112, 136));
+    int wide = full(m) * 4;
+    rect(x - wide / 2, y + 11, wide + 1, 4, RGB(32, 24, 40));
+    for (int i = 0; i < full(m); i++) rect(x - wide / 2 + 1 + i * 4, y + 12, 3, 2, i < q->hearts ? RGB(240, 48, 56) : RGB(112, 112, 136));
     if (q->charge > TAP) sprite(&art_charge, q->charge >= FULL ? m->tick / 4 & 1 ? 4 : 3 : (q->charge - TAP) * 4 / (FULL - TAP), x, y + 19 < GH - 4 ? y + 19 : GH - 4, 0); // the power
     else if (p == me && q->roll_cool && !q->roll) { rect(x - 6, y + 15, 13, 3, RGB(32, 24, 40)); rect(x - 5, y + 15, 11 - q->roll_cool * 11 / ROLL_COOL, 2, RGB(96, 224, 240)); } // full: you can roll again
     if (q->chill > 12 && g->end <= GRACE) { // freezing: the bar fills up in 2 seconds
@@ -599,7 +601,7 @@ static void draw(const void *state, const Match *m, int me) {
 
     // the bar at the top: your hearts, the blizzard, how many are left
     rect(0, 0, GW, 14, RGB(24, 32, 72)); rect(0, 13, GW, 1, RGB(96, 136, 208));
-    if (my) for (int i = 0; i < HEARTS; i++) { if (i < my->hearts) sprite(&art_heart, 0, 10 + i * 15, 7, 0); else sprite_flat(&art_heart, 0, 10 + i * 15, 7, 0, RGB(64, 72, 112)); }
+    if (my) for (int i = 0; i < full(m); i++) { if (i < my->hearts) sprite(&art_heart, 0, 10 + i * (full(m) > 3 ? 12 : 15), 7, 0); else sprite_flat(&art_heart, 0, 10 + i * (full(m) > 3 ? 12 : 15), 7, 0, RGB(64, 72, 112)); }
     if (my && !my->hearts && !g->end && m->tick - my->out_at >= 70 && (!my->lump_cool || m->tick - my->out_at < 400)) text(120, 7, my->lump_cool ? "+: Fly your cloud" : "A: Drop snow on them!", YELLOW); // what a cloud can do
     else if (m->tick < CLOSING) { snprintf(t, sizeof t, "Blizzard in %d", (CLOSING - (int)m->tick + 59) / 60); text(120, 7, t, m->tick > CLOSING - 300 && m->tick / 15 & 1 ? YELLOW : WHITE); }
     else if (my && !my->hearts && !g->end) text(120, 7, "You're a cloud!", WHITE);
@@ -628,6 +630,7 @@ static void draw(const void *state, const Match *m, int me) {
             for (int e = 0; e < 2; e++) if (abs(sx - 120) < w + 8 && sy - (q->hearts ? 22 : 12) < (e ? low : top) + 7 && sy + (q->hearts ? 20 : 12) > (e ? low : top) - 7) busy[e] = 1;
         }
         if (busy[at == low] && !busy[at != low]) at = at == low ? top : low;
+        if (m->over) at = me < 0 ? low - 16 : low; // the Finish! ribbon is at the top, a watcher's hint at the bottom
         news(at, t, l->who == me || l->by == me ? YELLOW : WHITE);
     }
 }
@@ -690,7 +693,7 @@ static int demo(const void *state, const Match *m, int p, int line) {
 
 // ---- a CPU player. It looks again every 4 ticks and holds its buttons until then, like a person
 static unsigned luck(const Match *m, int p, unsigned what, unsigned when) { // 0 to 99. The same numbers give the same luck, all game long
-    unsigned game = m->clock - m->tick, h = what * 0x9E3779B1u ^ (when + 1) * 0x85EBCA6Bu ^ (game * 10 + p + 1) * 0xC2B2AE35u; // not m->seed: that changes with every rnd()
+    unsigned game = m->luck, h = what * 0x9E3779B1u ^ (when + 1) * 0x85EBCA6Bu ^ (game * 10 + p + 1) * 0xC2B2AE35u; // not m->seed: that changes with every rnd()
     h = (h ^ h >> 15) * 0x2C1B3C6Du; h = (h ^ h >> 12) * 0x297A2D39u;
     return (h ^ h >> 15) % 100;
 }
@@ -731,25 +734,26 @@ static int cpu(const void *state, const Match *m, int p) {
     }
     // who to throw at: someone near, and the same one for a while
     for (int o = 0; o < MAXP; o++) if (o != p && alive(g, m, o)) {
-        int d = abs(g->man[o].x / ONE - x) + abs(g->man[o].y / ONE - y) + (int)luck(m, p, 10 + o, now / 200) / 2 + (g->man[o].safe > 30 ? 50 : 0) + (HEARTS - g->man[o].hearts) * (many ? 60 : 25); // rather someone who's doing well
+        int d = abs(g->man[o].x / ONE - x) + abs(g->man[o].y / ONE - y) + (int)luck(m, p, 10 + o, now / 200) / 2 + (g->man[o].safe > 30 ? 50 : 0) + (full(m) - g->man[o].hearts) * (many ? 60 : 25); // rather someone who's doing well
         if (d < near) { near = d; best = o; }
     }
     if (best < 0) return 0;
     const Man *v = &g->man[best];
     int dx = (v->x - q->x) / ONE, dy = (v->y - q->y) / ONE, d = isqrt(dx * dx + dy * dy) + 1, to = iatan(dy, dx), want = ((to + 16) & 255) / 32;
     int lined = abs((int8_t)(to - want * 32)) <= (d < 28 ? 18 : 11), a = held & BTN_A, cold = outside(g, t + 40 + form / 2, x, y);
+    int close = d < 24 ? many ? 3 : 4 : 2; // someone who walks right up to it gets a quick throw back
     if (q->charge >= WINDUP && a) { // let go when it looks far enough, and they're in line
         int guess = d - 8 + (int)luck(m, p, 30, now / 40) / 5;
         int sloppy = luck(m, p, 29, now / 50) < 38 - (unsigned)form / 6; // throws, in line or not
         if ((lined || sloppy) && range_of(q) >= guess && !v->roll && v->safe < 25 && !wall_between(g, x, y, dx, dy, d)) {
             if (q->dir != want) return keys[want] | BTN_A; // first turn
-            if (luck(m, p, 31, now) < (many ? 10 : 20)) return held & 15;
+            if (luck(m, p, 31, now) < (unsigned)(many ? 10 : 20) * close / 2) return held & 15;
         } else if (q->charge == FULL && luck(m, p, 32, now) < 4) return held & 15;
-    } else if (!a && !q->cool && !q->charge && d < 170 && luck(m, p, 33, now) < (unsigned)((many ? 2 : 3) + form / 25)) a = BTN_A;
+    } else if (!a && !q->cool && !q->charge && d < 170 && luck(m, p, 33, now) < (unsigned)((many ? 2 : 3) + form / 25) * close / 2) a = BTN_A;
     // where to walk
     if (now % 16 && !(held & 15 && !q->walking)) return (held & 15) | a;
     int turn = luck(m, p, 34, now / 110) < 50 ? 1 : -1, way = to;
-    if (cold || (g->heart_on && q->hearts < HEARTS && luck(m, p, 35, now / 240) < 75)) {
+    if (cold || (g->heart_on && q->hearts < full(m) && luck(m, p, 35, now / 240) < 75)) {
         int r = cold ? zone(g, t) / 4 : 0, tx = (cold ? g->w / 2 : g->heart_x) + ((int)luck(m, p, 36, now / 120) - 50) * r / 50 - x, ty = (cold ? g->h / 2 : g->heart_y) + ((int)luck(m, p, 37, now / 120) - 50) * r / 50 - y;
         if (abs(tx) < 8 && abs(ty) < 8) return a;
         way = iatan(ty, tx);
@@ -767,4 +771,4 @@ static int cpu(const void *state, const Match *m, int p) {
 }
 
 const GameDef game_snowfort = { "Snow Fort", "Be the last one standing!", { "A: Throw. Hold it to throw far", "B: Roll, and nothing can hit you", "+: Blizzard? Run to the middle!" },
-                                10, 0, SONG_CATCH, GAME(Fort), start, step, draw, TEAMS_NO, icon, demo, cpu };
+                                10, 0, SONG_CATCH, GAME(Fort), start, step, draw, TEAMS_NO, icon, demo, cpu, .charge = 1 };
