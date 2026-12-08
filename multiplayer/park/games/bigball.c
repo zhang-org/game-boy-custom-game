@@ -825,5 +825,47 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return b;
 }
 
+// ---- a CPU player: pushes from behind, steers along the path, holds the ball back at an open side, breaks what is in the way and waits for people who stand still
+enum { REST = 130, REST_EVERY = 240 };
+static int luck(const Match *m, int p, int k, int n) { return mess(m->seed % 65521 + p * 977, k) % n; }
+static int toward(int d, int held, int less, int more) { return d > (held & more ? 2 : 7) ? more : d < -(held & less ? 2 : 7) ? less : 0; } // what you press already, you press a bit longer: no trembling
+static int cpu(const void *state, const Match *m, int p) {
+    const Big *g = state;
+    const Man *q = &g->man[p];
+    int bx = g->x / F, by = g->y / F, r = g->r >> 8, x = q->x / ONE, y = q->y / ONE, held = m->held[p], block = -1, nth = 0, idle = 0, works = 0;
+    if (g->mode != ROLL || q->flat || m->tick < 40 + luck(m, p, 1, 40)) return 0;
+    int dx = bx - x, dy = by - y, d = isqrt(dx * dx + dy * dy), near = d < r + 12, soon = by + g->vy * 24 / F, sx = bx + g->vx * 24 / F;
+    int lip = 5 + (r - SMALL) / 2 + (held & BTN_A ? 19 : 12);
+    if (lip > (edge_at(by, 1) - edge_at(by, 0)) / 2 - 8) lip = (edge_at(by, 1) - edge_at(by, 0)) / 2 - (held & BTN_A ? 4 : 8); // a bridge is narrow
+    // too close to an open side, now or soon: hold it and pull it back. Sometimes seen late
+    if (g->edge || held & BTN_A || luck(m, p, m->tick / 30, 4)) for (int side = 0; side < 2; side++) {
+        int to = side ? -1 : 1, room = (sx - edge_at(soon, side)) * to, now = (bx - edge_at(by, side)) * to;
+        if (!(part[part_at(by)].is & (side ? RE : LE)) || (room >= lip && now >= lip) || (bx - middle(by)) * to > -4) continue;
+        if (near) return BTN_A | (to > 0 ? BTN_RIGHT : BTN_LEFT);
+    }
+    for (int i = 0; i < THINGS && block < 0; i++) if (g->hp[i] && thing[i].y > by && thing[i].y < by + 100 && abs(thing[i].x - bx - (middle(thing[i].y) - middle(by)) / 2) < r + 18) block = i;
+    for (int o = 0; o < MAXP; o++) if (m->here[o]) {
+        nth += o < p;
+        works |= m->held[o] && !(m->held[o] & BTN_A);
+        idle |= o != p && !m->held[o] && !g->man[o].flat && !g->man[o].wait;
+    }
+    if (block >= 0) {
+        int tx = thing[block].x - x, ty = thing[block].y - y, beat = 34 + luck(m, p, 2, 14);
+        if (ty > 6 && tx * tx + ty * ty < 86 * 86) {
+            if ((m->tick + luck(m, p, 3, beat)) % beat < 6) return q->dir ? BTN_DOWN : BTN_B;
+            if (thing[block].y - by < r + 36) return q->dir ? BTN_DOWN : 0; // not against it
+        }
+    } else if (m->tick % REST_EVERY < REST && idle && (m->tick % REST_EVERY < 5 || !works)) return 0; // all CPUs at once. As soon as someone does something, they help
+    // which way the ball should go
+    int off = middle(by + 26) + luck(m, p, m->tick / 90, 9) - 4 - bx - g->vx * 14 / F, way = held & BTN_DOWN ? toward(off, held, BTN_LEFT, BTN_RIGHT) : off > 5 ? BTN_RIGHT : off < -5 ? BTN_LEFT : 0;
+    int dir = way == BTN_RIGHT ? 1 : way == BTN_LEFT ? -1 : 0;
+    if (d < r + 10 && dy > 0 && dy + dx * dir > (r + 6) * (q->push && held & BTN_DOWN && (held & (BTN_LEFT | BTN_RIGHT)) == way ? 5 : dir ? 11 : 8) / 10) return BTN_DOWN | way; // against it
+    // to a place behind it, around it if it is in between
+    int a = 192 - dir * 32 + (nth * 2 + 1 - count_here(m)) * 9, tx = bx + icos(a) * (r + 5) / 256, ty = by + isin(a) * (r + 5) / 256;
+    if (dy < r / 3) { tx = bx + (dx > 0 ? -r - 16 : r + 16); ty = by - r - 8; if (abs(dx) < r + 6) ty = y; }
+    int b = toward(tx - x, held, BTN_LEFT, BTN_RIGHT) | toward(ty - y, held, BTN_UP, BTN_DOWN);
+    return b ? b : BTN_DOWN | way;
+}
+
 const GameDef game_bigball = { "Giant Snowball", "Roll it to the village", { "+: Walk against the ball to push", "A: Hold it back, or pull it", "B: Break logs, ice and fires" },
-                               4, 1, SONG_BIGBALL, GAME(Big), start, step, draw, TEAMS_NO, icon, demo };
+                               4, 1, SONG_BIGBALL, GAME(Big), start, step, draw, TEAMS_NO, icon, demo, .cpu = cpu };

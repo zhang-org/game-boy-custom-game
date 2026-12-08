@@ -539,5 +539,54 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return go(fx, fy) | b;
 }
 
+// ---- a CPU player. It decides again a few times a second and holds its buttons until then, like a person
+static unsigned luck(const Match *m, int p, unsigned what, unsigned when) { // 0 to 99. The same numbers give the same luck, all game long
+    unsigned game = m->clock - m->tick, h = what * 0x9E3779B1u ^ (when + 1) * 0x85EBCA6Bu ^ (game * 10 + p + 1) * 0xC2B2AE35u; // not m->seed: that changes with every rnd()
+    h = (h ^ h >> 15) * 0x2C1B3C6Du; h = (h ^ h >> 12) * 0x297A2D39u;
+    return (h ^ h >> 15) % 100;
+}
+static int cpu(const void *state, const Match *m, int p) {
+    static const int8_t way[8][2] = { { 1, 0 }, { 1, 1 }, { 0, 1 }, { -1, 1 }, { -1, 0 }, { -1, -1 }, { 0, -1 }, { 1, -1 } };
+    const Paint *g = state;
+    const Painter *a = &g->p[p];
+    int k = (m->tick + p * 5) % 10, x = a->x / ONE, y = a->y / ONE, near = 1 << 20, fx = 0, fy = 0, mine = side(m, p);
+    if (m->tick >= TIME) return 0;
+    if (k) return k < 7 ? m->held[p] : m->held[p] & 15;
+    unsigned form = luck(m, p, 99, 0);
+    int all = 0, sides = 0; // ahead of the others: it gets lazy
+    for (int s = 0; s < MAXP; s++) if (playing(m, s)) { all += g->tiles[s]; sides++; }
+    int lead = all ? clampi((g->tiles[mine] * sides - all) * 25 / all, -5, 18) : 0;
+    if (a->stun || (int)luck(m, p, 1, m->tick / 30) < 10 + lead) return 0; // looks around for a moment
+    for (int q = 0; q < MAXP; q++) { // the nearest one it can hit
+        int dx = g->p[q].x / ONE - x, dy = g->p[q].y / ONE - y;
+        if (m->here[q] && side(m, q) != mine && !g->p[q].safe && dx * dx + dy * dy < near) { near = dx * dx + dy * dy; fx = dx; fy = dy; }
+    }
+    if (near < 52 * 52 && a->reload < 10 && luck(m, p, 2, m->tick / 60) < 50 - form / 4) { // go and get them
+        int ax = abs(fx), ay = abs(fy), line = ax < 8 || ay < 8 || abs(ax - ay) < 8;
+        int b = ax < 8 ? go(0, fy) : ay < 8 ? go(fx, 0) : go(fx, fy);
+        return b | (line && !a->reload && luck(m, p, 3, m->tick) < 60 ? BTN_A : 0);
+    }
+    for (int i = 0; i < ITEMS; i++) { // a present, if it's the nearest one to it, more or less
+        const Item *it = &g->item[i];
+        int dx = it->x - x, dy = it->y - y, d = abs(dx) + abs(dy), go_on = it->kind && it->t > 15 && d < 110 && luck(m, p, it->x, it->y) < 60;
+        for (int q = 0; q < MAXP && go_on; q++) if (q != p && m->here[q] && abs(g->p[q].x / ONE - it->x) + abs(g->p[q].y / ONE - it->y) < d - 15) go_on = 0;
+        if (go_on) return d < 12 ? m->held[p] & 15 : go(dx, dy);
+    }
+    if ((m->tick + p * 5) % 20 && m->held[p] & 15) return m->held[p] & 15;
+    int best = -1, boss = side(m, painter(g, m, p)), now = -1;
+    fx = fy = 0;
+    for (int i = 0; i < 8; i++) if (way[i][0] == a->dx && way[i][1] == a->dy) now = i;
+    int tx = (int)luck(m, p, 4, m->tick / 150) * g->w * TILE / 100 - x, ty = (int)luck(m, p, 5, m->tick / 150) * g->h * TILE / 100 - y; // it likes some part of the field
+    for (int i = 0; i < 8; i++) { // where is the most snow that isn't ours?
+        int turn = now < 0 ? 0 : abs((i - now + 12) % 8 - 4), v = (turn == 4 ? 0 : turn == 0 ? 16 : 8) + (way[i][0] * tx + way[i][1] * ty > 0 ? 6 : 0) + luck(m, p, 10 + i, m->tick / 20) * (20 + form / 8) / 100;
+        for (int j = 2; j < 16; j++) for (int s = -1; s < 2; s++) {
+            int cx = x / TILE + way[i][0] * j - way[i][1] * s, cy = y / TILE + way[i][1] * j + way[i][0] * s;
+            if (cx > 0 && cy > 0 && cx < g->w - 1 && cy < g->h - 1) v += g->tile[cy * MAXW + cx] == boss + 1 ? 0 : j < 8 ? 2 : 1;
+        }
+        if (v > best) { best = v; fx = way[i][0] * 9; fy = way[i][1] * 9; }
+    }
+    return go(fx, fy);
+}
+
 const GameDef game_paint = { "Paint the Snow", "Color the most snow in 60 seconds", { "+: Walk to paint", "A: Throw paint at someone", "Hit them: they paint for you!" },
-                             8, 0, SONG_FLAPPY, GAME(Paint), start, step, draw, TEAMS_CAN, icon, demo };
+                             8, 0, SONG_FLAPPY, GAME(Paint), start, step, draw, TEAMS_CAN, icon, demo, cpu };

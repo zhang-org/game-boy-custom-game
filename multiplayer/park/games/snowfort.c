@@ -688,5 +688,83 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return go(icos(a) / 12, isin(a) / 12);
 }
 
+// ---- a CPU player. It looks again every 4 ticks and holds its buttons until then, like a person
+static unsigned luck(const Match *m, int p, unsigned what, unsigned when) { // 0 to 99. The same numbers give the same luck, all game long
+    unsigned game = m->clock - m->tick, h = what * 0x9E3779B1u ^ (when + 1) * 0x85EBCA6Bu ^ (game * 10 + p + 1) * 0xC2B2AE35u; // not m->seed: that changes with every rnd()
+    h = (h ^ h >> 15) * 0x2C1B3C6Du; h = (h ^ h >> 12) * 0x297A2D39u;
+    return (h ^ h >> 15) % 100;
+}
+static int wall_between(const Fort *g, int x, int y, int dx, int dy, int d) { // would a wall stop a snowball?
+    for (int i = 0; i < g->walls; i++) {
+        int wx = g->wall[i].x - x, wy = g->wall[i].y - y, along = wx * dx + wy * dy;
+        if (g->wall[i].hp && along > 0 && along < d * d && abs(wx * dy - wy * dx) < 9 * d) return 1;
+    }
+    return 0;
+}
+static int cpu(const void *state, const Match *m, int p) {
+    static const uint8_t keys[8] = { BTN_RIGHT, BTN_RIGHT | BTN_DOWN, BTN_DOWN, BTN_DOWN | BTN_LEFT, BTN_LEFT, BTN_LEFT | BTN_UP, BTN_UP, BTN_UP | BTN_RIGHT };
+    const Fort *g = state;
+    const Man *q = &g->man[p];
+    int now = m->tick + (int)luck(m, p, 1, 0), t = m->tick, held = m->held[p], form = luck(m, p, 2, 0), x = q->x / ONE, y = q->y / ONE, best = NOBODY, near = 1 << 30, many = m->players > 2; // with many it takes its time: snowballs come from everywhere
+    if (now % 4) return held;
+    if (g->end > GRACE) return 0;
+    if (!q->hearts) { // a cloud: over someone, and drop a lump
+        if (now % 12) return held & 15;
+        int o = followed(g, m, p);
+        if (o < 0 || t - q->out_at < 90) return 0;
+        int dx = (g->man[o].x - q->cx) / ONE + (int)luck(m, p, 3, now / 60) / 3 - 16, dy = (g->man[o].y - q->cy) / ONE + (int)luck(m, p, 4, now / 60) / 4 - 12;
+        if (abs(dx) > 12 || abs(dy) > 12) return go(dx / 3, dy / 3);
+        return !q->lump_cool && luck(m, p, 5, now) < 25 ? BTN_A : 0;
+    }
+    if (q->roll || q->stun) return held & 15;
+    // a snowball comes. It takes a moment to see it, and some it doesn't see at all
+    for (int i = 0; i < BALLS && !q->safe; i++) {
+        const Ball *b = &g->ball[i];
+        int dx = x - b->x / ONE, dy = y - b->y / ONE;
+        if (!b->left || b->by == p || abs(dx) > 90 || abs(dy) > 90 || dx * b->vx + dy * b->vy <= 0) continue;
+        int speed = isqrt(b->vx * b->vx + b->vy * b->vy), range = TAP_RANGE + (LONG_RANGE - TAP_RANGE) * (speed - TAP_SPEED) / (LONG_SPEED - TAP_SPEED);
+        int side = (dx * b->vy - dy * b->vx) / speed, key = i + (b->vx * 64 ^ b->vy * 4096), eye = luck(m, p, 6, key);
+        if (abs(side) > 12 || dx * dx + dy * dy > 70 * 70 || range * ONE / speed - b->left < 13 + (int)luck(m, p, 7, key) / 10 || eye > (many ? 0 : 8) + form / 5) continue;
+        int a = iatan(b->vy, b->vx) + (side > 0 ? -64 : 64), d = ((a + 16) & 255) / 32; // to the side it's already on
+        if (solid(g, x + icos(d * 32) * 14 / 256, y + isin(d * 32) * 14 / 256)) d = (d + 4) & 7;
+        return keys[d] | (eye % 3 && !q->roll_cool ? BTN_B : held & BTN_A);
+    }
+    // who to throw at: someone near, and the same one for a while
+    for (int o = 0; o < MAXP; o++) if (o != p && alive(g, m, o)) {
+        int d = abs(g->man[o].x / ONE - x) + abs(g->man[o].y / ONE - y) + (int)luck(m, p, 10 + o, now / 200) / 2 + (g->man[o].safe > 30 ? 50 : 0) + (HEARTS - g->man[o].hearts) * (many ? 60 : 25); // rather someone who's doing well
+        if (d < near) { near = d; best = o; }
+    }
+    if (best < 0) return 0;
+    const Man *v = &g->man[best];
+    int dx = (v->x - q->x) / ONE, dy = (v->y - q->y) / ONE, d = isqrt(dx * dx + dy * dy) + 1, to = iatan(dy, dx), want = ((to + 16) & 255) / 32;
+    int lined = abs((int8_t)(to - want * 32)) <= (d < 28 ? 18 : 11), a = held & BTN_A, cold = outside(g, t + 40 + form / 2, x, y);
+    if (q->charge >= WINDUP && a) { // let go when it looks far enough, and they're in line
+        int guess = d - 8 + (int)luck(m, p, 30, now / 40) / 5;
+        int sloppy = luck(m, p, 29, now / 50) < 38 - (unsigned)form / 6; // throws, in line or not
+        if ((lined || sloppy) && range_of(q) >= guess && !v->roll && v->safe < 25 && !wall_between(g, x, y, dx, dy, d)) {
+            if (q->dir != want) return keys[want] | BTN_A; // first turn
+            if (luck(m, p, 31, now) < (many ? 10 : 20)) return held & 15;
+        } else if (q->charge == FULL && luck(m, p, 32, now) < 4) return held & 15;
+    } else if (!a && !q->cool && !q->charge && d < 170 && luck(m, p, 33, now) < (unsigned)((many ? 2 : 3) + form / 25)) a = BTN_A;
+    // where to walk
+    if (now % 16 && !(held & 15 && !q->walking)) return (held & 15) | a;
+    int turn = luck(m, p, 34, now / 110) < 50 ? 1 : -1, way = to;
+    if (cold || (g->heart_on && q->hearts < HEARTS && luck(m, p, 35, now / 240) < 75)) {
+        int r = cold ? zone(g, t) / 4 : 0, tx = (cold ? g->w / 2 : g->heart_x) + ((int)luck(m, p, 36, now / 120) - 50) * r / 50 - x, ty = (cold ? g->h / 2 : g->heart_y) + ((int)luck(m, p, 37, now / 120) - 50) * r / 50 - y;
+        if (abs(tx) < 8 && abs(ty) < 8) return a;
+        way = iatan(ty, tx);
+    } else {
+        if (luck(m, p, 38, now / 48) < 18) return a; // stands still for a moment
+        int like = 50 + (int)luck(m, p, 39, now / 200) / 2; // how near it dares to go
+        way += d > like + 20 ? turn * 12 : d < like - 25 ? turn * 100 : turn * 64; // nearer, away, or around them
+    }
+    int dir = ((way + 16) & 255) / 32;
+    for (int i = 0; i < 8; i++) { // around what's in the way
+        int e = (dir + (i & 1 ? turn : -turn) * ((i + 1) / 2)) & 7;
+        if (!solid(g, x + icos(e * 32) * 6 / 256, y + isin(e * 32) * 6 / 256) && !solid(g, x + icos(e * 32) * 14 / 256, y + isin(e * 32) * 14 / 256) && (cold || !outside(g, t + 60, x + icos(e * 32) * 20 / 256, y + isin(e * 32) * 20 / 256))) { dir = e; break; }
+    }
+    return keys[dir] | a;
+}
+
 const GameDef game_snowfort = { "Snow Fort", "Be the last one standing!", { "A: Throw. Hold it to throw far", "B: Roll, and nothing can hit you", "+: Blizzard? Run to the middle!" },
-                                10, 0, SONG_CATCH, GAME(Fort), start, step, draw, TEAMS_NO, icon, demo };
+                                10, 0, SONG_CATCH, GAME(Fort), start, step, draw, TEAMS_NO, icon, demo, cpu };

@@ -527,5 +527,57 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return run_to(dx) | (land < y - 4 && abs(dx) < 44 && (p || line) ? tap : 0);
 }
 
+// ---- a CPU player. It decides again a few times a second and holds its buttons until then, like a person
+static unsigned luck(const Match *m, int p, unsigned what, unsigned when) { // 0 to 99. The same numbers give the same luck, all game long
+    unsigned game = m->clock - m->tick, h = what * 0x9E3779B1u ^ (when + 1) * 0x85EBCA6Bu ^ (game * 10 + p + 1) * 0xC2B2AE35u; // not m->seed: that changes with every rnd()
+    h = (h ^ h >> 15) * 0x2C1B3C6Du; h = (h ^ h >> 12) * 0x297A2D39u;
+    return (h ^ h >> 15) % 100;
+}
+static int cpu(const void *state, const Match *m, int p) {
+    const Cookies *g = state;
+    const Man *a = &g->man[p];
+    int k = (m->tick + p * 5) % 8, x = a->x / ONE, y = a->y / ONE, to = -1, cost = 1 << 30, keep = m->held[p] & 3, two = count_here(m) <= 2, top = 0, king = -1;
+    if (k) return (m->held[p] & ~(BTN_B | BTN_DOWN | BTN_A)) | (k < 6 ? m->held[p] & (BTN_B | BTN_DOWN) : 0) | (k < 6 || (a->air && a->vy < -200) ? m->held[p] & BTN_A : 0);
+    int lead = 0; // ahead of the others: it gets lazy
+    for (int q = 0; q < MAXP; q++) if (m->here[q]) lead += m->score[p] - m->score[q];
+    lead = clampi(lead / 2, -8, 22);
+    if (a->stun > 6 || (int)luck(m, p, 1, m->tick / 30) < 30 + (int)luck(m, p, 99, 0) / 12 + lead) return 0;
+    for (int i = 0; i < ITEMS; i++) { // away from coal, if it sees it
+        const Item *it = &g->item[i];
+        int dx = it->x / ONE - x, dy = y - it->y / ONE;
+        if (it->kind == COAL && abs(dx) < 17 && dy > 0 && dy < 80 && !a->safe && luck(m, p, i, it->vy) < 70) return x < 30 ? BTN_RIGHT : x > 210 ? BTN_LEFT : dx > 0 || (!dx && keep & BTN_LEFT) ? BTN_LEFT : BTN_RIGHT;
+    }
+    for (int q = 0; q < MAXP; q++) if (m->here[q] && q != p && !mates(m, p, q) && g->man[q].pile > top) { top = g->man[q].pile; king = q; }
+    for (int q = 0; q < MAXP; q++) { // somebody right in front: a shove, or a jump on their head
+        const Man *b = &g->man[q];
+        int d = (b->x / ONE - x) * (a->left ? -1 : 1);
+        if (q == p || !m->here[q] || mates(m, p, q) || b->safe || !b->pile || d < 1 || abs(b->y / ONE - y) > 15) continue;
+        if (d < 24 && !a->wait && luck(m, p, 2, m->tick) < (two ? 14u : q == king && top > 5 ? 40u : 10u)) return keep | BTN_B;
+        if (d > 14 && d < 34 && !a->air && luck(m, p, 3, m->tick) < 3) return keep | BTN_A;
+    }
+    for (int i = 0; i < ITEMS; i++) {
+        const Item *it = &g->item[i];
+        if (!it->kind || it->kind == COAL || (it->lock && it->owner == p && it->dropped)) continue;
+        int ix = it->x / ONE, iy = it->y / ONE, dx = ix - x, land = floor_under(ix, iy + 7, 0);
+        if (!it->lying && it->kind != GIANT && iy < 32 + (int)luck(m, p, i, it->vy) / 2) continue; // not seen yet
+        int fall = it->lying || it->kind == GIANT ? 0 : (land - iy) * ONE / (it->vy > 200 ? it->vy : 200), walk = abs(dx) * 5 / 8 + (land < y - 45 ? 75 : land < y - 4 ? 25 : land > y + 4 ? 12 : 0);
+        int c = (walk > fall ? walk : fall) + walk / 2 - (it->kind == STAR ? 40 : it->kind == GIANT ? 60 : 0) + luck(m, p, i + 100, m->tick / 120) / 2;
+        if (keep == (dx > 0 ? BTN_RIGHT : BTN_LEFT)) c -= 10;
+        for (int q = 0; q < MAXP; q++) if (q != p && m->here[q] && it->kind != GIANT && abs(g->man[q].y / ONE - land) < 20 && abs(g->man[q].x / ONE - ix) < abs(dx) - 6) c += 22; // they'll have it first
+        if (c < cost) { cost = c; to = i; }
+    }
+    int tx = x, land = y;
+    if (to >= 0) { tx = g->item[to].x / ONE; land = g->item[to].kind == GIANT && !g->item[to].lying ? y : floor_under(tx, g->item[to].y / ONE + 7, 0); }
+    if (!two && king >= 0 && top > 7 && top >= a->pile && a->wait < 15 && luck(m, p, 4, m->tick / 150) < 25) { // after the one with the crown
+        const Man *b = &g->man[king];
+        if (!b->safe && abs(b->x / ONE - x) < 80 && abs(b->y / ONE - y) < 12) { tx = b->x / ONE; land = y; }
+    }
+    if (land < y - 45 && y > 130) { tx = x < 120 ? 66 : 174; land = plat[0][1]; } // the high platform: first onto a low one
+    int dx = tx - x, go = abs(dx) < 8 ? 0 : dx > 0 ? BTN_RIGHT : BTN_LEFT;
+    if (a->air) return go | (a->vy < 0 && land < y ? m->held[p] & BTN_A : 0);
+    if (land > y + 4 && abs(dx) < 34) return go | BTN_DOWN;
+    return go | (land < y - 4 && abs(dx) < 42 ? BTN_A : 0);
+}
+
 const GameDef game_cookies = { "Cookie Grab", "Catch cookies! Giant 5, coal -2", { "+: Run", "A: Jump on heads! Hold: higher", "B: Shove the one with the crown!" },
-                               4, 0, SONG_CATCH, GAME(Cookies), start, step, draw, TEAMS_CAN, icon, demo };
+                               4, 0, SONG_CATCH, GAME(Cookies), start, step, draw, TEAMS_CAN, icon, demo, cpu };

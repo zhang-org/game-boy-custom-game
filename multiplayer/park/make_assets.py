@@ -29,8 +29,23 @@ def array(name, px):
     c.append(f"static const uint16_t {name}_px[] = {{{','.join(map(str, px))}}};")
 
 
-def sheet(name, path, fh, box=None, opaque=False, extra=0):
+def round_candy(w, px):
+    """The shop's two hanging peppermints get rings: their four bent arms looked like a swastika."""
+    for lx, ly in ((144, 98), (24, 226)):
+        near = [(x, y, ((x - lx) ** 2 + (y - ly) ** 2) ** .5) for y in range(ly - 8, ly + 9) for x in range(lx - 8, lx + 9)]
+        disc = [(x, y, d) for x, y, d in near if d < 7.3]
+        colors = [px[y * w + x] for x, y, d in disc]
+        ice = px[ly * w + lx]
+        red = max(set(colors) - {ice}, key=colors.count)
+        for x, y, d in disc:
+            if px[y * w + x] in (ice, red):
+                px[y * w + x] = red if 2 <= d < 4.2 or d > 6.2 else ice
+
+
+def sheet(name, path, fh, box=None, opaque=False, extra=0, fix=None):
     w, hh, px = pixels(g / f"{path}.bmp", box, opaque)
+    if fix:
+        fix(w, px)
     px += px[-w:] * extra  # repeat the last row, to fill the 20 rows the GBA doesn't have
     array(name, px)
     n = (hh + extra) // fh
@@ -42,7 +57,7 @@ SCREEN = (8, 48, 248, 208)  # the part of a 256x256 background the GBA shows
 sheet("title", "ui/title_scene", 180, SCREEN, True, 20)
 sheet("logo", "ui/title_logo", 40, (8, 8, 248, 48))
 sheet("arena", "snowball/snowball_arena", 180, SCREEN, True, 20)
-sheet("shop", "climb/climb_bg_shop", 256, None, True)
+sheet("shop", "climb/climb_bg_shop", 256, None, True, fix=round_candy)
 sheet("north", "climb/climb_bg_north", 256, None, True)
 sheet("hill", "sled/sled_hill", 256, (0, 0, 256, 256), True)
 sheet("night", "ui/ending_sky", 180, SCREEN, True, 20)

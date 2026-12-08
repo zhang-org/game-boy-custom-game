@@ -1,6 +1,7 @@
 #!/bin/sh
 # Runs on a Miyoo, started by session.sh: try.sh host|join SECONDS GAME EXTRA near|lan|far. Plays by itself, then goes back to the normal Wi-Fi.
 export PARK_AUTO=$1 PARK_BOT=1 PARK_GAME=${3:-0} PARK_MODE=${5:-near} PARK_ARGS="--max-frames=$(($2 * 60))"
+[ "$4" = cpu ] && { export PARK_CPUS=1; set -- "$1" "$2" "$3" 0 "$5"; } # the host fills the room with CPUs
 case $3 in all*) g=${3#all}; export PARK_ALL=1 PARK_GAME=${g:-0} ;; esac # all: every game in turn, all12: from game 12 on
 [ $1 = host ] && export PARK_WHO=2 || export PARK_WHO=7
 (sleep $(($2 + 40)); killall retroarch) & guard=$!

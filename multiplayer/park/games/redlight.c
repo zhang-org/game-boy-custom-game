@@ -320,5 +320,33 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return b | (p == 3 || (m->tick + p * 37) % 120 < 40 ? BTN_RIGHT : BTN_A);
 }
 
+// A CPU sees Santa move a moment late, like a person, and can't tell a fake from a real turn. Sometimes it walks, sometimes it gambles and runs
+// on for a bit (so now and then it gets a snowball). It rings its bell when someone ahead of it runs, or out of revenge
+static int luck(uint32_t seed, int a, int b, int n) { uint32_t h = (seed ^ a * 0x9E3779B1u ^ b * 0x85EBCA6Bu) * 0xC2B2AE35u; h = (h ^ h >> 15) * 0x27D4EB2Fu; return (int)((h ^ h >> 13) % (uint32_t)n); }
+static int cpu(const void *state, const Match *m, int p) {
+    const Yard *g = state;
+    uint32_t now = m->seed; // a new one whenever Santa does something, so every time they decide again
+    int lead = 0, others = 0, rest = 0, style = luck(m->who[p] * 31 + m->players, p, 1, 3), b = 0, when = 16 + luck(now, p, 2, 70); // style: 0 walks more, 2 runs more and takes more risks
+    if (g->done) return 0;
+    if (g->place[p] && m->tick - g->since[p] > 20 && (m->tick - g->since[p]) % (50 + style * 13 + p * 3) < 7) return BTN_A; // hops for joy
+    for (int q = 0; q < MAXP; q++) if (q != p && m->here[q] && !g->place[q] && !g->hurt[q] && g->speed[q] >= WALK && g->x[q] > g->x[p] + (g->place[p] || g->hurt[p] ? -FIELD : 6 * ONE) && g->x[q] > lead) lead = g->x[q];
+    if (!g->rang[p] && lead > FIELD * 2 / 5 && bell_works(g, m) && luck(now, p, 3, 10) < (lead > FIELD * 3 / 4 ? 6 : 3)) {
+        int t = g->t - QUIET - 4 * m->players - when / 2;
+        if (t >= 0 && t < 7) b = BTN_B;
+    }
+    if (g->place[p] || g->hurt[p]) return b;
+    for (int q = 0; q < MAXP; q++) if (q != p && m->here[q]) { others++; rest += g->x[q]; }
+    if (g->phase == AWAY) { // off again, some sooner than others
+        if (g->t < 10 + luck(now, p, 4, 18) && !(m->held[p] & (BTN_A | BTN_RIGHT)) && m->tick > 40) return b;
+        if (m->tick <= 40 && m->tick < 8 + luck(now, p, 4, 18)) return b;
+        int walk = luck(now, p, 5, 10) < 3 - style, tired = 80 + luck(now, p, 6, 110); // after a while they expect him to turn, and walk. Who is well ahead is careful too
+        return b | (walk || g->t > tired || (others && g->x[p] > rest / others + (12 + luck(now, p, 10, 14)) * ONE) ? BTN_RIGHT : BTN_A);
+    }
+    int stop = 14 + luck(now, p, 7, 11);
+    if (luck(now, p, 8, 100) < 34 + style * 4) stop += 14 + luck(now, p, 9, 36); // gambles, or didn't look
+    int seen = g->t + (g->phase == LOOK ? 34 : 0); // he looks: they know for sure
+    return g->phase == RUNG || seen < stop ? b | (m->held[p] & (BTN_A | BTN_RIGHT)) : b;
+}
+
 const GameDef game_redlight = { "Red Light, Santa", "Sneak up. Freeze when Santa looks", { "+: Right: walk. Let go: freeze", "A: Run. But then you slide!", "B: Ring once. Santa turns round!" },
-                                10, 0, SONG_VAULT, GAME(Yard), start, step, draw, TEAMS_NO, icon, demo };
+                                10, 0, SONG_VAULT, GAME(Yard), start, step, draw, TEAMS_NO, icon, demo, cpu };

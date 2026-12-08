@@ -188,5 +188,25 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return stop >= 0 && stop < 24 ? BTN_A : p % 2 == 0 && since >= 25 + p * 15 && since < 49 + p * 15 ? BTN_B : 0;
 }
 
+// A CPU counts like a person: a bit too fast or too slow all game, and a bit off every round, more so the longer the clock is hidden.
+// Some get nervous and hurry when the first sign goes up. Now and then they pretend
+static int luck(uint32_t seed, int a, int b, int n) { uint32_t h = (seed ^ a * 0x9E3779B1u ^ b * 0x85EBCA6Bu) * 0xC2B2AE35u; h = (h ^ h >> 15) * 0x27D4EB2Fu; return (int)((h ^ h >> 13) % (uint32_t)n); }
+static int cpu(const void *state, const Match *m, int p) {
+    const Clock *g = state;
+    if (g->phase != RUN) return 0;
+    if (g->stopped[p]) return g->t - g->stopped[p] < 6 ? BTN_A : 0;
+    int hidden = TICKS * g->beat, gap = g->count * g->beat - hidden, sign = 0;
+    if (g->t <= hidden) return 0;
+    int tempo = luck(g->first * 7 + m->who[p], p, 1, 101) - 50, slip = luck(m->seed, p, 2, 251) + luck(m->seed, p, 3, 251) - 250; // both in 1/1000 of the hidden time
+    int when = g->count * g->beat + gap * (tempo + slip) / 1000 + luck(m->seed, p, 4, 23) - 11;
+    if (!luck(m->seed, p, 5, 12)) when += luck(m->seed, p, 6, 2) ? g->beat * 2 / 3 : -g->beat * 2 / 3; // lost count
+    for (int q = 0; q < MAXP; q++) if (q != p && m->here[q] && g->sign[q] && (!sign || g->sign[q] < sign)) sign = g->sign[q];
+    if (sign && sign + 12 < when && g->t > sign + 12) when -= (when - sign - 12) * luck(m->seed, p, 7, 13) / 100;
+    if (when <= hidden + 4) when = hidden + 5;
+    int fake = hidden + 25 + luck(m->seed, p, 8, gap > 60 ? gap - 50 : 10);
+    if (g->t >= when) return (g->t - when) % 24 < 8 ? BTN_A : 0;
+    return !luck(m->seed, p, 9, 4) && g->t >= fake && g->t < fake + 8 ? BTN_B : 0;
+}
+
 const GameDef game_clock = { "Stop the Clock", "Count in your head. Closest wins!", { "After 3 ticks, keep counting!", "B: Pretend you stopped", "A: Stop when you think it's time" },
-                             10, 0, SONG_NONE, GAME(Clock), start, step, draw, TEAMS_NO, icon, demo }; // no music: it would help or spoil the counting
+                             10, 0, SONG_NONE, GAME(Clock), start, step, draw, TEAMS_NO, icon, demo, cpu }; // no music: it would help or spoil the counting

@@ -661,5 +661,69 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return way | (!u->wait && (p || line) && !friend && trouble(g, p, dx, dy, -2) < 10 ? tap : 0);
 }
 
+// ---- a CPU player. It decides again a few times a second and holds its buttons until then, like a person
+static unsigned luck(const Match *m, int p, unsigned what, unsigned when) { // 0 to 99. The same numbers give the same luck, all game long
+    unsigned game = m->clock - m->tick, h = what * 0x9E3779B1u ^ (when + 1) * 0x85EBCA6Bu ^ (game * 10 + p + 1) * 0xC2B2AE35u; // not m->seed: that changes with every rnd()
+    h = (h ^ h >> 15) * 0x2C1B3C6Du; h = (h ^ h >> 12) * 0x297A2D39u;
+    return (h ^ h >> 15) % 100;
+}
+static int cpu(const void *state, const Match *m, int p) {
+    const Dodge *g = state;
+    const Guy *u = &g->guy[p];
+    int k = (m->tick + p * 5) % 10, x = u->x / ONE, y = u->y / ONE, best = 9999, near = -1;
+    if (g->ending) return 0;
+    if (k) return k < 6 ? m->held[p] : m->held[p] & 15;
+    if (u->snowman) { // in front of somebody, and throw
+        int flat = abs(y) > g->hh;
+        for (int q = 0; q < MAXP; q++) if (in(g, m, q)) {
+            int d = abs(g->guy[q].x / ONE - x) + abs(g->guy[q].y / ONE - y) + luck(m, p, q, m->tick / 200) / 2;
+            if (d < best) { best = d; near = q; }
+        }
+        if (near < 0) return 0;
+        int miss = (int)luck(m, p, 20, m->tick / 100) / 5 - 10, off = (flat ? g->guy[near].x / ONE - x : g->guy[near].y / ONE - y) + miss;
+        int stuck = m->held[p] & 15 && !u->moving; // another snowman or a corner is in the way
+        if (abs(off) < 9 || stuck) return !u->wait && luck(m, p, 21, m->tick) < 35 ? BTN_A : stuck && luck(m, p, 22, m->tick) < 50 ? go(-off * flat * 9, -off * !flat * 9) : 0;
+        return flat ? go(off, 0) : go(0, off);
+    }
+    int lead = 0; // ahead of the others: it gets careless
+    for (int q = 0; q < MAXP; q++) if (m->here[q] && q != p) lead += (u->hearts - g->guy[q].hearts) + (g->wins[p] - g->wins[q]) * 2;
+    lead = clampi(lead * 5 / clampi(count_here(m) - 1, 1, MAXP), -8, 18);
+    // where to: a heart, or just some place
+    unsigned form = luck(m, p, 99, 0), now = m->tick / 110;
+    int tx = ((int)luck(m, p, 1, now) - 50) * g->hw / 75, ty = ((int)luck(m, p, 2, now) - 50) * g->hh / 75, hurry = 0;
+    if (g->heart > 25 && u->hearts < MAX_HEARTS && luck(m, p, 3, g->heart_x) < 80) { tx = g->heart_x / ONE; ty = g->heart_y / ONE; hurry = 1; }
+    // the balls it sees: marks at the edge only after a while, a few balls much too late, and it's never sure how wide they are
+    struct { int x, y, vx, vy, warn, r; } see[BALLS];
+    int n = 0;
+    for (int i = 0; i < BALLS; i++) {
+        const Ball *b = &g->ball[i];
+        if (!b->kind || b->owner == p + 1) continue;
+        int dx = b->x - u->x, dy = b->y - u->y, key = i * 8 + g->round;
+        unsigned eye = luck(m, p, key, abs(b->vx) + (b->warn ? 0 : 1));
+        if (b->warn > 18 + (int)eye / 4) continue;
+        if (eye < (unsigned)(36 + (int)form / 6 + lead) && (b->warn || abs(dx) + abs(dy) > 26 * ONE)) continue;
+        int r = (b->kind == BIG ? 11 : 6) * ONE + (int)luck(m, p, key, 7) * 14;
+        int reach = r + 45 * WALK;
+        if (abs(dx + b->vx * 20) > reach + abs(b->vx) * 25 || abs(dy + b->vy * 20) > reach + abs(b->vy) * 25) continue;
+        see[n].x = b->x; see[n].y = b->y; see[n].vx = b->vx; see[n].vy = b->vy; see[n].warn = b->warn; see[n++].r = r;
+    }
+    int way = 0, good = -99999, soon = 99, on = 99, far = abs(tx - x) > 9 || abs(ty - y) > 9;
+    for (int d = 0; d < 9; d++) {
+        int dx = (d + 1) % 3 - 1, dy = (d / 3 + 1) % 3 - 1, v = dx && dy ? WALK_DIAG : WALK, first = 45;
+        int wx = (g->hw - 8) * ONE, top = (9 - g->hh) * ONE, low = (g->hh - 11) * ONE;
+        for (int i = 0; i < n; i++)
+            for (int t = see[i].warn > u->safe ? see[i].warn : u->safe; t < first; t += 4) {
+                int px = clampi(u->x + dx * v * t, -wx, wx), py = clampi(u->y + dy * v * t, top, low);
+                if (abs(see[i].x + see[i].vx * (t - see[i].warn) - px) < see[i].r && abs(see[i].y + see[i].vy * (t - see[i].warn) - py) < see[i].r) first = t;
+            }
+        int b = (dx > 0 ? BTN_RIGHT : dx < 0 ? BTN_LEFT : 0) | (dy > 0 ? BTN_DOWN : dy < 0 ? BTN_UP : 0);
+        int to = abs(x + dx * 10 - tx) + abs(y + dy * 10 - ty), s = first * 10 - (far ? to * (hurry ? 3 : 1) : !!b * 12) + (b == (m->held[p] & 15)) * 14;
+        if (b == (m->held[p] & 15)) on = first;
+        if (s > good) { good = s; way = b; soon = first; }
+    }
+    // a roll when it gets close, also when walking away would do
+    return way | (way && !u->wait && !u->safe && luck(m, p, 30, m->tick) < (soon < 24 ? 60 - form / 4 : on < 22 ? 45u : 0) ? BTN_A : 0);
+}
+
 const GameDef game_dodge = { "Snowball Dodge", "Dodge the snow. Last one in wins!", { "+: Move. Hearts give +1 life", "A: Roll through snowballs", "Out? A: Throw. Hit = back in!" },
-                             10, 0, SONG_AVALANCHE, GAME(Dodge), start, step, draw, TEAMS_NO, icon, demo };
+                             10, 0, SONG_AVALANCHE, GAME(Dodge), start, step, draw, TEAMS_NO, icon, demo, cpu };

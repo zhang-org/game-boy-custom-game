@@ -528,9 +528,14 @@ static int automatic(int held) {
     if (where != ROOM || !getenv("PARK_BOT")) return held;
     static unsigned dice = 7;
     if (ticks % 12 == 0) dice = dice * 1103515245u + 12345u + me_chr + hosting;
+    if (hosting && getenv("PARK_CPUS") && net.live.phase == LOBBY && humans(&net.live) > 1 && net.live.picking != 1) { // PARK_CPUS: fill the room with CPUs first
+        int more = people(&net.live) < lobby_size(net.live.game), at = net.live.pick, used = 0;
+        for (int p = 0; p < MAXP; p++) used |= net.live.seat[p].on && net.live.seat[p].locked && net.live.seat[p].cursor == at;
+        if (more || net.live.picking) return ticks % 16 > 7 ? 0 : !net.live.picking ? BTN_UP : !more ? BTN_B : !used ? BTN_A : at == 9 ? BTN_UP : BTN_RIGHT;
+    }
     if (hosting && net.live.phase == LOBBY && net.live.picking) { // PARK_ALL: the next game every time
         int at = net.live.pick, g = grid_game(at);
-        return ticks % 16 > 7 ? 0 : (getenv("PARK_ALL") && g == net.live.game) || lobby_size(g) < people(&net.live) ? BTN_RIGHT : BTN_A;
+        return ticks % 16 > 7 ? 0 : (getenv("PARK_ALL") && g == net.live.game) || lobby_size(g) < humans(&net.live) ? BTN_RIGHT : BTN_A;
     }
     return net.live.phase == LOBBY ? (ticks % 64 < 8 && (hosting ? people(&net.live) > 1 : !net.live.seat[net.seat < 0 ? 0 : net.seat].locked) ? BTN_A : 0) : net.live.phase == PLAY ? dice >> 16 & 63 : ticks % 64 < 8 ? BTN_A : 0;
 }

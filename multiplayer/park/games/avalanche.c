@@ -641,5 +641,40 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return b;
 }
 
+// ---- the CPU players: good runners who don't see every rock, and who come back for a friend
+static uint32_t luck(const Match *m, int p, int k) { uint32_t h = (m->seed ^ (uint32_t)k * 2246822519u) + (uint32_t)(p + 1) * 2654435761u; h = (h ^ h >> 15) * 3266489917u; return (h ^ h >> 13) & 0xFFFF; }
+static int cpu(const void *state, const Match *m, int p) {
+    const Run *g = state;
+    const Runner *r = &g->r[p];
+    int x = r->x / ONE, beat = 11 + (int)luck(m, p, 0) % 4, tap = (m->tick + p * 5) % beat < 5, w = wall(g, (x + 30) / SECTION), low = 0;
+    if (g->buried || g->done) return 0;
+    if (r->mode == STUCK) return tap && r->oops < 16 ? BTN_A : 0; // a moment for a friend to come
+    if (r->mode == BALL) return tap ? BTN_A : 0;
+    if (r->mode == SAFE) return tap && g->dig ? BTN_B : 0;
+    if (r->mode == FLY) return BTN_RIGHT;
+    // a friend who is stuck: the closest one goes, the others only if that takes too long
+    int who = -1, near = 90;
+    for (int q = 0; q < MAXP; q++) if (q != p && m->here[q] && g->r[q].mode == STUCK && g->r[q].x / ONE > front(g) + 26 && abs(g->r[q].x / ONE - x) < near) { near = abs(g->r[q].x / ONE - x); who = q; }
+    if (who >= 0 && r->ground) {
+        int d = g->r[who].x / ONE - x, late = g->r[who].oops, closest = 1;
+        for (int q = 0; q < MAXP; q++) if (q != p && q != who && m->here[q] && g->r[q].mode == RUN && abs(g->r[q].x - g->r[who].x) < abs(r->x - g->r[who].x)) closest = 0;
+        if (late < (closest ? 24 - (int)luck(m, p, 1) % 10 : 1)) {
+            if (near <= 26) return tap && !r->wait ? BTN_B : 0;
+            if (d < 0 && what(g, x - 8) != '^' && what(g, x - 8) != 'c' && what(g, x - 12) != 'r') return BTN_LEFT;
+            if (d < 0 && near <= REACH) return tap && !r->wait ? BTN_B : 0;
+        }
+    }
+    if (w > x && w - x < 50) return BTN_RIGHT | (tap ? BTN_B : 0);
+    for (int d = 0; d < 90; d += 8) low |= what(g, x + d) == 'b';
+    if (!r->ground) return BTN_RIGHT | (r->vy > (low ? 600 : 0) ? m->held[p] & BTN_A : 0); // a branch is coming: only a small jump
+    for (int d = 2; d < 30; d++) {
+        int rock = what(g, x + d) == 'r';
+        if (!rock && !hole(g, m, x + d)) continue;
+        int e = (int)luck(m, p, (x + d) / 8 + 1000 * g->wiped), miss = e % 100 < 9 + (int)luck(m, p, 2) % 6, at = rock ? 13 + e / 100 % 10 : 4 + e / 100 % 8;
+        return BTN_RIGHT | (!miss && d <= at ? BTN_A & ~m->held[p] : 0);
+    }
+    return BTN_RIGHT;
+}
+
 const GameDef game_avalanche = { "Avalanche Run", "Outrun the snow! Help each other!", { "+: Run. A: Jump (hold: higher)", "B: Pull friends up, kick walls", "A: Tap, tap, tap to get free" },
-                                 10, 1, SONG_AVALANCHE, GAME(Run), start, step, draw, TEAMS_NO, icon, demo };
+                                 10, 1, SONG_AVALANCHE, GAME(Run), start, step, draw, TEAMS_NO, icon, demo, cpu };

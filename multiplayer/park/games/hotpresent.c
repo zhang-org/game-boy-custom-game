@@ -582,5 +582,65 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return away(g, m, p, to) | (d < 34 && (!u->wait || u->wait > DASH_WAIT - 10) ? BTN_B : 0);
 }
 
+// ---- a CPU player. It decides again a few times a second and holds its buttons until then, like a person
+static unsigned luck(const Match *m, int p, unsigned what, unsigned when) { // 0 to 99. The same numbers give the same luck, all game long
+    unsigned game = m->clock - m->tick, h = what * 0x9E3779B1u ^ (when + 1) * 0x85EBCA6Bu ^ (game * 10 + p + 1) * 0xC2B2AE35u; // not m->seed: that changes with every rnd()
+    h = (h ^ h >> 15) * 0x2C1B3C6Du; h = (h ^ h >> 12) * 0x297A2D39u;
+    return (h ^ h >> 15) % 100;
+}
+static int cpu(const void *state, const Match *m, int p) {
+    static const uint8_t way[8] = { BTN_RIGHT, BTN_RIGHT | BTN_DOWN, BTN_DOWN, BTN_LEFT | BTN_DOWN, BTN_LEFT, BTN_LEFT | BTN_UP, BTN_UP, BTN_RIGHT | BTN_UP };
+    const Hot *g = state;
+    const Guy *u = &g->guy[p];
+    int k = (m->tick + p * 5) % 8, has = holding(g, p), to = -1, best = 1 << 30, x = u->x / ONE, y = u->y / ONE;
+    unsigned form = luck(m, p, 99, 0);
+    int lead = 0, all = 0; // more hearts than the others: it gets careless
+    for (int q = 0; q < MAXP; q++) if (q != p && alive(g, m, q)) { lead += u->lives - g->guy[q].lives; all++; }
+    if (all) lead = clampi(lead / all, -1, 2);
+    if (k) return k < 6 ? m->held[p] : m->held[p] & 15;
+    if (u->lives <= 0) { // at the fence: above somebody, and let it roll
+        for (int q = 0; q < MAXP; q++) if (alive(g, m, q)) {
+            int d = abs(g->guy[q].x / ONE - x) + (int)luck(m, p, q, m->tick / 150) - (holding(g, q) ? 30 : 0);
+            if (d < best) { best = d; to = q; }
+        }
+        if (to < 0 || g->phase != RUN) return 0;
+        int dx = g->guy[to].x / ONE + (int)luck(m, p, 20, m->tick / 80) / 4 - 12 - x;
+        return abs(dx) > 8 ? dx > 0 ? BTN_RIGHT : BTN_LEFT : !u->wait && luck(m, p, 21, m->tick) < 40 ? BTN_A : 0;
+    }
+    if (g->phase != RUN || (int)luck(m, p, 1, m->tick / 24) < 17 + (int)form / 8 + lead * 9) return 0; // sometimes it doesn't know what to do
+    for (int q = 0; q < MAXP; q++) { // the nearest one who can take it, or who has it
+        if (q == p || !alive(g, m, q) || (has ? holding(g, q) || g->guy[q].safe > 20 : !holding(g, q))) continue;
+        int dx = g->guy[q].x / ONE - x, dy = g->guy[q].y / ONE - y, d = isqrt(dx * dx + dy * dy) + (has ? luck(m, p, q, m->tick / 120) / 4 : 0);
+        if (d < best) { best = d; to = q; }
+    }
+    if (to < 0) return 0;
+    int dx = g->guy[to].x / ONE - x, dy = g->guy[to].y / ONE - y, d = isqrt(dx * dx + dy * dy);
+    if (has) {
+        const Present *b = &g->box[has - 1];
+        if (b->flying && b->flying <= THROW_T) return m->held[p] & 15;
+        if (g->guy[to].moving && d > 20) { dx += icos(g->guy[to].dir) * d / 900; dy += isin(g->guy[to].dir) * d / 900; } // where they run to, more or less
+        int a = iatan(dy, dx), dir = (a + 16) >> 5 & 7, off = abs((int8_t)(a - dir * 32)), ready = !b->flying && !b->wait && !u->stun;
+        int hit = d > 18 && d < 58 && off * d < 420;
+        return way[dir] | (ready && hit && luck(m, p, 2, m->tick) < 32 - form / 5 ? BTN_A : 0) | (!u->wait && d > 18 && d < 60 && (int)luck(m, p, 3, m->tick) < 4 + heat(g) * 3 ? BTN_B : 0);
+    }
+    if (u->safe > 40 && luck(m, p, 4, m->tick / 60) < 40) return m->held[p] & 15; // glad to be rid of it
+    if (d > 62 + (int)form / 4) { // far away: stroll to another place now and then
+        int tx = 120 + ((int)luck(m, p, 5, m->tick / 100) - 50) * g->hw / 70, ty = MIDDLE + ((int)luck(m, p, 6, m->tick / 100) - 50) * g->hh / 70;
+        int ex = tx - x, ey = ty - y;
+        if (ex * dx + ey * dy > 0 || abs(ex) + abs(ey) < 16) return 0; // not toward the present
+        return toward(ex / 4, ey / 4);
+    }
+    int good = -99999, b = 0, now = m->held[p] & 15; // the way that brings it far from the present and not into a corner
+    for (int i = 0; i < 8; i++) {
+        Guy v = *u;
+        v.x += icos(i * 32) * 26; v.y += isin(i * 32) * 26;
+        keep_in(g, &v);
+        int ex = (v.x - g->guy[to].x) / ONE, ey = (v.y - g->guy[to].y) / ONE;
+        int s = isqrt(ex * ex + ey * ey) * 4 - abs(v.x / ONE - 120) - abs(v.y / ONE - MIDDLE) + (way[i] == now) * 16 + luck(m, p, 10 + i, m->tick / 16) / 4;
+        if (s > good) { good = s; b = way[i]; }
+    }
+    return b | (d < 40 && !u->wait && luck(m, p, 7, m->tick) < 15 - form / 10 ? BTN_B : 0);
+}
+
 const GameDef game_hotpresent = { "Hot Present", "Don't be holding it when it pops!", { "+: Touch someone to pass it", "A: Throw it. A miss comes back", "B: Dash. Last one in wins!" },
-                                  10, 0, SONG_PARTY, GAME(Hot), start, step, draw, TEAMS_NO, icon, demo };
+                                  10, 0, SONG_PARTY, GAME(Hot), start, step, draw, TEAMS_NO, icon, demo, cpu };

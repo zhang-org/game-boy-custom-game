@@ -742,5 +742,67 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return abs(y - one->y / U) < 11 && x < 30 && !a->cool ? BTN_RIGHT | tap : go(a, 8, one->y / U);
 }
 
+// ---- a CPU player. It decides again a few times a second and holds its buttons until then, like a person
+static unsigned luck(const Match *m, int p, unsigned what, unsigned when) { // 0 to 99. The same numbers give the same luck, all game long
+    unsigned game = m->clock - m->tick, h = what * 0x9E3779B1u ^ (when + 1) * 0x85EBCA6Bu ^ (game * 10 + p + 1) * 0xC2B2AE35u; // not m->seed: that changes with every rnd()
+    h = (h ^ h >> 15) * 0x2C1B3C6Du; h = (h ^ h >> 12) * 0x297A2D39u;
+    return (h ^ h >> 15) % 100;
+}
+static int steer(int dx, int dy) { // the nearest of the 8 ways
+    return (dx * 5 > abs(dy) * 2 ? BTN_RIGHT : -dx * 5 > abs(dy) * 2 ? BTN_LEFT : 0) | (dy * 5 > abs(dx) * 2 ? BTN_DOWN : -dy * 5 > abs(dx) * 2 ? BTN_UP : 0);
+}
+static int cpu(const void *state, const Match *m, int p) {
+    const Bumpers *g = state;
+    const Tube *a = &g->tube[p];
+    int k = (m->tick + p * 5) % 8, x = a->x / U, y = a->y / U, near = -1, best = 1 << 30;
+    unsigned form = luck(m, p, 99, 0);
+    if (g->phase != PLAY) return 0;
+    if (k) return k < 6 ? m->held[p] : m->held[p] & 15;
+    int lead = 0; // ahead of the others: it gets careless
+    for (int q = 0; q < MAXP; q++) if (m->here[q] && q != p) lead += m->score[p] - m->score[q];
+    lead = clampi(lead * 5 / clampi(count_here(m) - 1, 1, MAXP), -6, 12);
+    if (a->out) { // aim a snowball a bit ahead of somebody, and throw
+        for (int q = 0; q < MAXP; q++) {
+            const Tube *b = &g->tube[q];
+            int d = abs(b->x / U * 2 - a->aim_x) + abs(b->y / U * 2 - a->aim_y) + (int)luck(m, p, q, g->t / 200) * 2;
+            if (b->playing && !b->out && !mates(m, p, q) && d < best) { near = q; best = d; }
+        }
+        if (near < 0) return 0;
+        const Tube *b = &g->tube[near];
+        int dx = (b->x + b->vx * 18) / U * 2 + (int)luck(m, p, 20, g->t / 60) / 3 - 16 - a->aim_x, dy = (b->y + b->vy * 18) / U * 2 + (int)luck(m, p, 21, g->t / 60) / 3 - 16 - a->aim_y;
+        if (abs(dx) < 26 && abs(dy) < 26) return !a->cool && luck(m, p, 22, g->t) < 40 ? BTN_A : 0;
+        return (dx > 21 ? BTN_RIGHT : dx < -21 ? BTN_LEFT : 0) | (dy > 21 ? BTN_DOWN : dy < -21 ? BTN_UP : 0);
+    }
+    if (a->hit > 18 && luck(m, p, 1, g->t / 34) < 45) return m->held[p] & 15; // what was that?
+    if ((int)luck(m, p, 2, g->t / 30) < 10 + lead) return 0;
+    int ice = g->fallen < STEPS && fall_time(m, g->fallen) - g->t < WARN - 25 ? radius(g, g->fallen + 1) : g->ice; // it sees the cracks
+    int ahead = 14 + luck(m, p, 3, g->t / 40) / 8, fx = (a->x + a->vx * ahead) / U, fy = (a->y + a->vy * ahead) / U; // where it slides to
+    int limit = ice * (54 + (int)form / 6) / 100, d = isqrt(x * x + y * y);
+    if (fx * fx + fy * fy > limit * limit) {
+        int help = d > ice - 14 && d > 12 && x * a->vx / U + y * a->vy / U > 0; // sliding off
+        return steer(-fx, -fy) | (help && !a->cool && luck(m, p, 4, g->t) < 40 ? BTN_A : 0);
+    }
+    if (g->gift && luck(m, p, 5, g->gift_x) < 65) {
+        int dx = g->gift_x / U - x, dy = g->gift_y / U - y;
+        if (dx * dx + dy * dy < 60 * 60 && g->t > g->gift - DROP + 25) return go(a, g->gift_x / U, g->gift_y / U);
+    }
+    for (int i = 0; i < MAXP; i++) { // someone near, best near the edge
+        int q = (i + p) % MAXP;
+        const Tube *b = &g->tube[q];
+        if (q == p || !b->playing || b->out || mates(m, p, q)) continue;
+        int bx = b->x / U, by = b->y / U, dx = bx - x, dy = by - y, s = isqrt(dx * dx + dy * dy) - isqrt(bx * bx + by * by) / 2 + luck(m, p, q, g->t / 150) / 3 + (b->big ? 30 : 0);
+        if (s < best) { near = q; best = s; }
+    }
+    if (near < 0) return go(a, 0, 0);
+    const Tube *b = &g->tube[near];
+    int bx = b->x / U, by = b->y / U, dx = (b->x - a->x + (b->vx - a->vx) * 10) / U + (int)luck(m, p, 6, g->t / 30) / 10 - 5, dy = (b->y - a->y + (b->vy - a->vy) * 10) / U + (int)luck(m, p, 7, g->t / 30) / 10 - 5;
+    int far = isqrt(dx * dx + dy * dy), outward = dx * bx + dy * by > 0, w = steer(dx, dy);
+    if (!outward && !a->big && luck(m, p, 8, g->t / 60) < 70) return go(a, 0, 0); // they are on the better side: first to the middle
+    int angle = iatan(dy, dx), off = abs((int8_t)(angle - ((angle + 16) >> 5) * 32));
+    if (!a->cool && far < 50 && off * far < 450 && luck(m, p, 9, g->t) < 42 - form / 5) return w | BTN_A;
+    if (a->cool > 30 && luck(m, p, 10, g->t / 60) < 50) return go(a, x / 2, y / 2); // wait for the next dash
+    return w;
+}
+
 const GameDef game_bumpers = { "Ice Bumpers", "Bump the others off the ice", { "+: Slide. Stay on the ice!", "A: Dash and knock them in", "Fell in? + aims, A throws snow" },
-                               8, 0, SONG_PARTY, GAME(Bumpers), start, step, draw, TEAMS_CAN, icon, demo };
+                               8, 0, SONG_PARTY, GAME(Bumpers), start, step, draw, TEAMS_CAN, icon, demo, cpu };

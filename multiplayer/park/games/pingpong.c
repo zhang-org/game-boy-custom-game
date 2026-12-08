@@ -740,5 +740,47 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return b;
 }
 
+// A CPU needs a moment to see where the ball goes, and guesses that place a bit wrong. For about half of the balls it holds A or B, lets go
+// a bit early or late, and aims. Every ball (and every serve) is decided once, from a hash of m->seed and the score
+static int luck(uint32_t seed, int a, int b, int n) { uint32_t h = (seed ^ a * 0x9E3779B1u ^ b * 0x85EBCA6Bu) * 0xC2B2AE35u; h = (h ^ h >> 15) * 0x27D4EB2Fu; return (int)((h ^ h >> 13) % (uint32_t)n); }
+static int cpu(const void *state, const Match *m, int p) {
+    const Pong *g = state;
+    int s = p == g->seat[1], d = side(s), down = m->held[p] & (BTN_A | BTN_B), walk = m->held[p] & (BTN_LEFT | BTN_RIGHT);
+    const Player *me = &g->p[s];
+    uint32_t match = m->seed + p * 1299709u, ball = match + g->hits * 7919u + (g->score[0] * 32 + g->score[1]) * 104729u;
+    int lead = deuce(g) ? 0 : clampi(g->score[s] - g->score[!s], -3, 4), bold = luck(match, 1, 1, 21) - 10 - lead * 12, // ahead it takes it easy, behind it wakes up
+         aim = luck(ball, 2, 2, 5);
+    aim = aim < 2 ? BTN_LEFT : aim < 4 ? BTN_RIGHT : 0;
+    if (g->phase == SERVE) {
+        if (g->server != s) return 0;
+        if (!g->aiming) return g->timer > 45 + luck(ball, 1, 3, 50) && !g->wait_release && !down ? luck(ball, g->target, 4, 5) < 3 ? BTN_A : BTN_B : 0;
+        int off = luck(ball, g->target, 5, 13) + luck(ball, g->target, 6, 13) - 12 - (lead > 1 ? lead * 3 : 0); // in pixels on the bar
+        return g->mark < (g->target + off) * PONE ? down | (g->mark > 12 * PONE ? aim : 0) : aim;
+    }
+    if (g->phase != RALLY) return 0;
+    int32_t to = 0; // back to the middle
+    int frames = 999, mine = g->hitter != s && !g->serve_pending, hard = mine && (g->shot == SHOT_POWER || g->shot == SHOT_SMASH || (g->shot == SHOT_SERVE && g->perfect)), speed = iabs(g->ball.vz);
+    int seen = mine && (g->bounces || (int64_t)d * g->ball.z + PX(g->shot == SHOT_SERVE ? 20 : 44) > (int64_t)speed * (9 + luck(ball, 3, 3, 8))); // how long it's on its way
+    if (g->hitter != s && !seen) return down; // still looking
+    if (seen) {
+        Ball b = g->ball;
+        int wrong = (hard ? 16 : 11) + lead;
+        for (frames = 0; frames < 150 && d * b.z < me->z - PX(2); frames++) step_ball(&b);
+        to = d * b.x + (luck(ball, 4, 4, wrong + 1) + luck(ball, 5, 5, wrong + 1) - wrong) * PONE;
+        if (luck(ball, 6, 6, 100) < (hard ? 13 : 4) + (lead > 0 ? lead * lead * 4 : lead * 4) + g->hits * 3 / 2) to += (luck(ball, 7, 7, 2) ? 1 : -1) * PX(24); // completely wrong, more so in a long rally
+    }
+    int high = g->shot == SHOT_PLAIN && g->ball.vh > 0 && speed < PX(1.6), hit = seen && luck(ball, 8, 8, 100) < (high ? 80 : hard ? 32 : 50) + bold;
+    int key = me->charging ? me->charging : luck(ball, 9, 9, 4) ? (to >= me->x ? 1 : -1) : luck(ball, 10, 10, 2) ? 1 : -1, b = 0; // forehand or backhand
+    if (hit || me->charging) to -= key * PX(9); // the ball on the strong side
+    int32_t gap = to - me->x, near = walk ? PX(2) : PX(6);
+    if (gap > near) b = BTN_RIGHT; else if (gap < -near) b = BTN_LEFT;
+    if (!seen || !(hit || me->charging)) return b;
+    int let_go = luck(ball, 11, 11, 12) + luck(ball, 12, 12, 12) - 14; // where the ball is then: -6 to 1 is perfect
+    if (!down && (frames > 46 - luck(ball, 13, 13, 16) || frames < 12)) return b;
+    if (g->bounces == 1 && reach_dz(g, s) >= PX(let_go) - d * g->ball.vz) return aim;
+    if (frames < 6) b = aim;
+    return b | (down ? down : key > 0 ? BTN_A : BTN_B);
+}
+
 const GameDef game_pingpong = { "Ping Pong", "First to 5 points, 2 ahead", { "+: Move. You hit by yourself", "A: Hold, let go to serve, smash", "B: The same with your backhand" },
-                                2, 0, SONG_PINGPONG, GAME(Pong), start, step, draw, TEAMS_NO, icon, demo };
+                                2, 0, SONG_PINGPONG, GAME(Pong), start, step, draw, TEAMS_NO, icon, demo, cpu };

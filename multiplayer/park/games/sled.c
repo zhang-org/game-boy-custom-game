@@ -545,5 +545,35 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return b;
 }
 
+// A CPU jumps a bit early or late, and forgets some logs. In some of the free stretches it hops and flips. Well ahead of the others it takes it easy.
+// It sees about half of the snowballs coming.
+// "Luck" comes from the hill (new every race; m->seed changes every frame) and from what is next on it
+static int luck(uint32_t seed, int a, int b, int n) { uint32_t h = (seed ^ a * 0x9E3779B1u ^ b * 0x85EBCA6Bu) * 0xC2B2AE35u; h = (h ^ h >> 15) * 0x27D4EB2Fu; return (int)((h ^ h >> 13) % (uint32_t)n); }
+static int cpu(const void *state, const Match *m, int p) {
+    const Sled *g = state;
+    const Rider *r = &g->r[p];
+    uint32_t race = (uint32_t)g->h[NODES - 1] * 31 + g->thing[2].x * 7919u + g->thing[9].x * 104729u + p * 1299709u;
+    int b = 0, next = r->next, near = 999, x = r->x >> 8, jump = 0, ahead = 0, others = 0, rest = 0, held = m->held[p] & BTN_A;
+    if (r->fin) return 0;
+    for (; next < g->things; next++) { // the next log, rock or snow pile
+        int kind = g->thing[next].kind;
+        if (kind != ICE && kind != RAMP && kind != STAR && g->thing[next].x - (kind == DRIFT ? g->thing[next].size : 0) > x) { near = g->thing[next].x - (kind == DRIFT ? g->thing[next].size : 0) - x; break; }
+    }
+    for (int q = 0; q < MAXP; q++) if (q != p && m->here[q]) { others++; rest += (g->r[q].x >> 8) - x; }
+    int easy = rest < -50 * others, skill = luck(race, 1, 1, 5), miss = luck(race, next, 2, 100) < 29 - skill * 3 + easy * 12, lead = 16 + r->v / 40 + luck(race, next, 3, 27) - 12; // sometimes asleep, sometimes too early or late
+    if (near < lead && (!miss || near < 6)) jump = 1;
+    int keen = luck(race, next, 4, 100) < 4 + skill * 9 && !easy; // hops and flips before this one
+    if (keen && near > 175 + luck(race, next, 5, 50) && r->land > 16 + luck(race, next, 6, 30) && m->tick > 60) jump = 1;
+    if (r->ball && r->ball < 9 + luck(race, r->from + m->tick / 600, 7, 12) && luck(race, r->from + m->tick / 600, 8, 10) < 4) jump = 1;
+    if (!r->air) b = !r->down && (held ? r->buffer > 0 : jump && r->land >= 6) ? BTN_A : 0;
+    else { // hold it to go higher, let go, and one tap for the flip
+        int up = 11 + luck(race, next, 9, 7), tap = up + 5 + luck(race, next, 10, 5);
+        b = r->air < up ? held : (keen || luck(race, next, 11, 100) < 14 + skill * 7) && r->air >= tap && r->air < tap + 7 && !r->flips && (held || !r->flip) ? BTN_A : 0;
+    }
+    for (int q = 0; q < MAXP; q++) if (q != p && m->here[q] && !g->r[q].fin && !g->r[q].ball && !g->r[q].calm && g->r[q].x > r->x + 8 * ONE) ahead = 1;
+    if (ahead && !r->make && !r->down && m->tick % 48 < 7 && luck(race, m->tick / 48, 12, 3) == 0) b |= BTN_B;
+    return b;
+}
+
 const GameDef game_sled = { "Sled Race", "Be the first one down the hill", { "A: Jump over logs and rocks", "A: Tap once in the air: a boost!", "B: Snowball whoever is ahead" },
-                            4, 0, SONG_SLED, GAME(Sled), start, step, draw, TEAMS_NO, icon, demo };
+                            4, 0, SONG_SLED, GAME(Sled), start, step, draw, TEAMS_NO, icon, demo, cpu };

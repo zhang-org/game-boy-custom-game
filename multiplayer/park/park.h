@@ -42,7 +42,7 @@ typedef struct {
     int32_t stars;          // together: 0 to 3, how well everyone did
     int32_t over;           // set to 1 when the game has ended. The shared code then shows "Finish!" over your last picture, and the places
     Noise noise[8];
-    int32_t next_noise, clock;  // only for sfx()
+    int32_t next_noise, clock;  // for sfx(), and clock - tick is a number that stays the same during one game: good for a CPU's luck
 } Match;
 
 typedef struct {

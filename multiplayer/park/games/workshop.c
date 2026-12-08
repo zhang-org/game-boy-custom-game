@@ -746,5 +746,142 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return 0;
 }
 
+// ---- the CPU players: they do what is nearest and most useful, leave a job to someone who is closer to it, and stop to think now and then
+typedef struct { int cost, r, c, loose, button; } Plan;
+static uint32_t luck(const Match *m, int p, int k) { uint32_t h = (m->seed ^ (uint32_t)k * 2246822519u) + (uint32_t)(m->who[p] + 1) * 2654435761u; h = (h ^ h >> 15) * 3266489917u; return (h ^ h >> 13) & 0xFFFF; }
+static int part_of(int what) { return what == LOG || what == PLANK ? 0 : what == CLOTH || what == PATCH ? 1 : what == WHEELS ? 2 : what == PAINT ? 3 : -1; }
+static int far(const Man *a, int x, int y) { // how far to walk: the only way to the other half is the belt
+    int px = a->x >> 8, py = a->y >> 8;
+    return abs(px - x) + ((px < 120) == (x < 120) ? abs(py - y) : abs(py - 106) + abs(y - 106));
+}
+static int stand(const Man *a, int r, int c, int *x, int *y) { // where you stand to use this counter, and where you look
+    int s = station(cell(r, c)), px = a->x >> 8;
+    if (s >= 0 && px > station_col[s] * 16 + 16) c++; // a machine is two squares wide
+    *x = c == 0 ? 22 : c == COLS - 1 && s < 0 ? 218 : c == 7 ? px < 120 ? 105 : 135 : c * 16 + 8;
+    *y = r == 0 ? 57 : r == ROWS - 1 ? 156 : r == 4 ? 106 : TOP + r * 16 + 8;
+    return r == 0 ? UP : r == ROWS - 1 ? DOWN : c == 0 || (c == 7 && px >= 120) ? LEFT : RIGHT;
+}
+static void consider(const Shop *g, const Match *m, int p, Plan *best, int r, int c, int loose, int button, int cost) {
+    const Man *a = &g->man[p];
+    int x, y, mine;
+    if (loose >= 0) { x = g->loose[loose].x >> 8; y = (g->loose[loose].y >> 8) - 3; } else stand(a, r, c, &x, &y);
+    mine = far(a, x, y);
+    cost += mine;
+    if (cost >= best->cost) return;
+    for (int q = 0; q < MAXP; q++) if (q != p && m->here[q] && !g->man[q].hold) { // someone else is closer, and busy with it or on the way
+        const Man *b = &g->man[q];
+        int theirs = far(b, x, y);
+        if (theirs < 26 && !b->walk ? theirs < mine + 12 : b->walk && theirs < mine + (q < p ? 40 : -40)) // almost the same: the first seat goes, or they would dance around each other
+            cost += button == BTN_B && theirs < 26 ? 35 : 70;
+    }
+    if (cost < best->cost) *best = (Plan){ cost, r, c, loose, button };
+}
+static int cpu_go(const Shop *g, const Match *m, int p, const Plan *t) {
+    const Man *a = &g->man[p];
+    int x, y, r, c, face = a->face, ok;
+    if (t->loose >= 0) {
+        if (near_loose(g, a) == t->loose) return m->held[p] & BTN_A ? 0 : BTN_A;
+        x = clampi(g->loose[t->loose].x >> 8, 22, 218); y = clampi((g->loose[t->loose].y >> 8) - 3, 57, 156);
+        if (abs(y - 106) > 5 && abs(x - 120) < 16) x = x < 120 ? 104 : 136; // not inside the opening in the middle
+        return go(g, m, p, x, y, face, 0);
+    }
+    face = stand(a, t->r, t->c, &x, &y);
+    int b = go(g, m, p, x, y, face, BTN_B);
+    if (b != BTN_B || t->button != BTN_A) return b;
+    ok = front(g, a, TO_USE, &r, &c) && (station(cell(r, c)) >= 0 ? station(cell(r, c)) == station(cell(t->r, t->c)) : cell(r, c) == 'D' || cell(r, c) == 'F' || (r == t->r && c == t->c));
+    return ok && !(m->held[p] & BTN_A) && (m->tick + p * 5) % 12 < 3 ? BTN_A : 0;
+}
+static int cpu(const void *state, const Match *m, int p) {
+    const Shop *g = state;
+    const Man *a = &g->man[p];
+    int h = a->hold, slow = luck(m, p, 0) % 3, have[8] = { 0 }, need[4] = { 0 }, hands[4] = { 0 }, made[4] = { 0 }, lack[2][4] = { { 0 } }, plan[2] = { 0 }, covered = 0, waiting = 0, k;
+    if (a->lift) return a->lift > 4 ? m->held[p] & BTN_A : 0;
+    k = m->tick + luck(m, p, 1) % 180;
+    if (!a->work && !a->walk && (m->tick < 60 + slow * 20 || k % 180 < 90 + slow * 10 + (int)luck(m, p, k / 180 + 2) % 40)) return 0; // hmm, what now? Only when they stand still anyway
+    // what there is. What someone holds who just stands there counts too, but not forever
+    #define COUNT(what, n) do { int w_ = (what); if (w_ >= TRAIN) have[w_ - TRAIN]++; else if (w_) n[part_of(w_)]++; } while (0)
+    for (int q = 0; q < MAXP; q++) if (m->here[q] && q != p && (g->man[q].walk || g->man[q].lift || m->tick % 900 < 600)) COUNT(g->man[q].hold, hands);
+    for (int s = 0; s < STATIONS; s++) if (s == SAW || s == SEW || s == WRAP || is_toy(g->part[s][0])) COUNT(g->part[s][0], made);
+    for (int i = 0; i < LOOSE; i++) COUNT(g->loose[i].what, made);
+    for (int r = 0; r < ROWS; r++) for (int c = 0; c < COLS; c++) if (g->slot[r][c]) COUNT(g->slot[r][c], made);
+    if (h >= TRAIN) have[h - TRAIN]++;
+    #undef COUNT
+    for (int i = 0; i < g->orders; i++) { int t = g->order[i].toy - TRAIN; if (have[t] || have[t + 4]) { have[have[t + 4] ? t + 4 : t]--; covered |= 1 << i; } }
+    // which toy each table is for: first the tables with something on them, then the empty ones
+    int more = order_for(g, TRAIN) < 0 && order_for(g, CAR) >= 0; // a train becomes a race car
+    if (more) for (int i = 0; i < g->orders; i++) if (g->order[i].toy == CAR && covered >> i & 1) more = 0;
+    for (int pass = 0; pass < 2; pass++) for (int i = 0; i < g->orders; i++) {
+        int got = -1;
+        if (covered >> i & 1 || (pass && g->order[i].left < 480)) continue;
+        for (int b = 0; b < 2; b++) {
+            int s = BENCH + b, n[4] = { 0 }, ok = !plan[b] && (g->parts[s] == 0) == pass && !(is_toy(g->part[s][0]) && !(more && g->part[s][0] == TRAIN));
+            for (int j = 0; j < g->parts[s]; j++) add_parts(n, g->part[s][j]);
+            for (int j = 0; j < 4; j++) ok &= n[j] <= recipe[g->order[i].toy - TRAIN][j];
+            if (ok && (got < 0 || g->parts[s] > g->parts[BENCH + got])) got = b;
+        }
+        if (got < 0) { waiting += pass; continue; }
+        int n[4] = { 0 };
+        for (int j = 0; j < g->parts[BENCH + got]; j++) add_parts(n, g->part[BENCH + got][j]);
+        for (int j = 0; j < 4; j++) need[j] += lack[got][j] = recipe[g->order[i].toy - TRAIN][j] - n[j];
+        plan[got] = g->order[i].toy; covered |= 1 << i;
+    }
+    Plan best = { 1 << 20, 0, 0, -1, 0 };
+    #define AT(s, button, cost) consider(g, m, p, &best, station_row[s], station_col[s], -1, button, cost)
+    if (h) {
+        int s = h == LOG ? SAW : h == CLOTH ? SEW : is_toy(h) && !(h == TRAIN && more) && order_for(g, h) >= 0 ? WRAP : -1, x, y, room_left = 0;
+        if (h >= GIFT && order_for(g, h - 4) >= 0) best = (Plan){ 0, 4, 14, -1, BTN_A };
+        else if (s >= 0 && (!g->parts[s] || g->busy[s])) best = (Plan){ 0, station_row[s], station_col[s], -1, g->parts[s] ? 0 : BTN_A }; // wait while someone works there
+        else if (h < GIFT && s < 0) for (int b = 0; b < 2; b++) {
+            k = part_of(h);
+            if (plan[b] && accepts(g, station_row[BENCH + b], station_col[BENCH + b], h) && (k >= 0 ? lack[b][k] > 0 : h == TRAIN && plan[b] == CAR && lack[b][0] && lack[b][2])) {
+                stand(a, station_row[BENCH + b], station_col[BENCH + b], &x, &y);
+                int cost = far(a, x, y) - g->parts[BENCH + b] * 150;
+                if (cost < best.cost) best = (Plan){ cost, station_row[BENCH + b], station_col[BENCH + b], -1, BTN_A };
+            }
+        }
+        if (best.cost == 1 << 20) { // not now: on the nearest free counter, or back in its box. No room left: the fire
+            for (int r = 0; r < ROWS; r++) for (int c = 0; c < COLS; c++) {
+                char w = cell(r, c);
+                int counter = w == '+' || w == '|';
+                if (!(counter || crate(w)) || !accepts(g, r, c, h)) continue;
+                room_left += counter;
+                stand(a, r, c, &x, &y);
+                int cost = far(a, x, y);
+                if (cost < best.cost) best = (Plan){ cost, r, c, -1, BTN_A };
+            }
+            if (room_left < 6 && !crate(cell(best.r, best.c)) && (h < TRAIN || !room_left)) best = (Plan){ 0, 4, 0, -1, BTN_A };
+        }
+        return cpu_go(g, m, p, &best);
+    }
+    int fresh[STATIONS] = { 0 }; // just made, by someone who is still there: they take it themselves
+    for (int s = 0; s < STATIONS; s++) for (int i = 0; i < POPS; i++) if (g->pop[i].t && g->pop[i].kind == POP_PUFF && g->pop[i].x == station_col[s] * 16 + 16 && g->pop[i].y == TOP + station_row[s] * 16 + 8)
+        for (int q = 0; q < MAXP; q++) if (q != p && m->here[q] && far(&g->man[q], g->pop[i].x, station_row[s] ? 156 : 57) < 26 && far(a, g->pop[i].x, station_row[s] ? 156 : 57) >= (q < p ? 0 : 26)) fresh[s] = 200;
+    for (int s = 0; s < STATIONS; s++) {
+        int top = g->part[s][0], b = s - BENCH, bench = b == 0 || b == 1, at = a->work == s + 1 ? -60 : 0;
+        if (!g->parts[s]) continue;
+        if (makes(g, s)) {
+            int use = s == WRAP ? order_for(g, top) >= 0 : bench ? plan[b] == makes(g, s) : need[s] > 0;
+            if (g->busy[s] && !at) { int x, y; stand(a, station_row[s], station_col[s], &x, &y); if (far(a, x, y) > work_time[s] - g->done[s]) continue; } // almost ready
+            if (use || !bench || !plan[b]) AT(s, BTN_B, at + (use ? 0 : 90));
+            if (use || !bench || !waiting) continue;
+        }
+        if (s == WRAP) { if (top >= GIFT) AT(s, BTN_A, fresh[s] + (order_for(g, top - 4) >= 0 ? 0 : 60)); }
+        else if (!bench) { if (top == (s == SAW ? PLANK : PATCH) && need[s] > hands[s]) AT(s, BTN_A, 15 + fresh[s]); }
+        else if (is_toy(top) && g->parts[s] == 1 && !plan[b] && order_for(g, top) >= 0) { if (!g->parts[WRAP]) AT(s, BTN_A, fresh[s]); }
+        else if (!plan[b] && waiting && !makes(g, s)) AT(s, BTN_A, 60 + fresh[s]); // nobody wants this, and the table is needed
+    }
+    for (int i = 0; i < LOOSE + ROWS * COLS; i++) { // things on the floor and on the counters
+        int r = (i - LOOSE) / COLS, c = (i - LOOSE) % COLS, what = i < LOOSE ? g->loose[i].t ? 0 : g->loose[i].what : g->slot[r][c];
+        if (!what) continue;
+        k = part_of(what);
+        int use = what >= GIFT ? order_for(g, what - 4) >= 0 : what >= TRAIN ? order_for(g, what) >= 0 && !g->parts[WRAP] : need[k] > hands[k] && !(what == LOG && g->parts[SAW]) && !(what == CLOTH && g->parts[SEW]);
+        if (use) consider(g, m, p, &best, r, c, i < LOOSE ? i : -1, BTN_A, 15);
+    }
+    static const uint8_t box_row[4] = { 0, 8, 0, 0 }, box_col[4] = { 1, 1, 8, 13 };
+    for (k = 0; k < 4; k++) if (need[k] > hands[k] + made[k] && !(k < 2 && g->parts[k])) consider(g, m, p, &best, box_row[k], box_col[k], -1, BTN_A, 30);
+    #undef AT
+    return best.cost == 1 << 20 ? 0 : cpu_go(g, m, p, &best);
+}
+
 const GameDef game_workshop = { "Toy Workshop", "Make the toys on the cards in time", { "A: Take, put down, give, throw", "B: Hold to saw, sew, build, wrap", "Saw wood, sew cloth, build, wrap" },
-                                4, 1, SONG_WORKSHOP, GAME(Shop), start, step, draw, TEAMS_NO, icon, demo };
+                                4, 1, SONG_WORKSHOP, GAME(Shop), start, step, draw, TEAMS_NO, icon, demo, cpu };

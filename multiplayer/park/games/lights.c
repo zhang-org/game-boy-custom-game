@@ -553,5 +553,59 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return b;
 }
 
+// ---- the CPU players
+static uint32_t luck(const Match *m, int p, int k) { uint32_t h = (m->seed ^ (uint32_t)k * 2246822519u) + (uint32_t)(p + 1) * 2654435761u; h = (h ^ h >> 15) * 3266489917u; return (h ^ h >> 13) & 0xFFFF; }
+typedef struct { const uint8_t (*grid)[W]; int x0, y0, x1, y1; } Field; // the fence only once: it's slow
+static int is_free(const Field *f, int x, int y) { return x >= f->x0 && x < f->x1 && y >= f->y0 && y < f->y1 && !f->grid[y][x]; }
+static int pocket(const Field *f, int x, int y, int most) { // how many cells can be reached from here
+    uint64_t seen[H] = { 0 };
+    uint8_t qx[128], qy[128];
+    int n = 1;
+    qx[0] = x; qy[0] = y; seen[y] = 1ull << x;
+    for (int i = 0; i < n && n < most; i++) for (int k = 0; k < 4; k++) {
+        int a = qx[i] + DX[k], b = qy[i] + DY[k];
+        if (is_free(f, a, b) && !(seen[b] >> a & 1)) { seen[b] |= 1ull << a; qx[n] = a; qy[n++] = b; }
+    }
+    return n;
+}
+// Looks again every 6 to 8 frames (a cell and a half), a few cells ahead, and sometimes looks at somebody else for a moment.
+static int cpu(const void *state, const Match *m, int p) {
+    static const uint8_t pad[4] = { BTN_RIGHT, BTN_DOWN, BTN_LEFT, BTN_UP };
+    const Lights *g = state;
+    int d = g->dir[p], x = g->x[p], y = g->y[p], every = 6 + (int)luck(m, p, 0) % 3, at = (m->tick + p * 3) % every, was = m->held[p], w = m->tick / 32, fx, fy;
+    if (g->phase != RUN || !running(g, p)) return 0;
+    if (at) return at < 5 ? was : was & BTN_B;
+    if (g->t > EASY && luck(m, p, w + 99) % 100 < 9 + luck(m, p, 2) % 5) return was & BTN_B; // not looking
+    fence(m, g->t + 20, &fx, &fy);
+    Field f = { g->grid, fx, fy, W - fx, H - fy };
+    int look = 4 + (int)luck(m, p, w) % 6, best = -1, go = d, ahead = 0, room = 0, b = 0, foe = -1, fd = 18;
+    for (int q = 0; q < MAXP; q++) if (q != p && running(g, q) && !(m->teams && m->team[q] == m->team[p])) { int e = abs(g->x[q] - x) + abs(g->y[q] - y); if (e < fd) { fd = e; foe = q; } }
+    for (int k = 0; k < 4; k++) {
+        if (k == (d ^ 2)) continue;
+        int n = 0, side = 0, v;
+        while (n < look && is_free(&f, x + DX[k] * (n + 1), y + DY[k] * (n + 1))) n++;
+        if (k == d) ahead = n;
+        if (!n) continue;
+        for (int q = 0; q < MAXP; q++) if (q != p && running(g, q)) for (int i = 0; i < 3; i++) // someone's feet, and the cells right in front of them
+            if (g->t > CALM - 20) for (int j = 1; j <= n && j < 4; j++) if (g->x[q] + DX[g->dir[q]] * i == x + DX[k] * j && g->y[q] + DY[g->dir[q]] * i == y + DY[k] * j) n = j - 1;
+        for (int s = 1; s < 4; s += 2) { int a = x + DX[k] * n, c = y + DY[k] * n, e = (k + s) & 3; for (int i = 0; i < 5 && is_free(&f, a += DX[e], c += DY[e]); i++) side++; }
+        int open = n ? pocket(&f, x + DX[k], y + DY[k], 50) : 0;
+        if (open > room) room = open;
+        v = n * 5 + side * 2 + open + (k == d ? 16 : 0) + (int)luck(m, p, m->tick / 48 * 4 + k) % 45;
+        if (foe >= 0 && n > 3 && luck(m, p, 1) % 3) { // cut them off
+            int a = g->x[foe] + DX[g->dir[foe]] * 6 - x, c = g->y[foe] + DY[g->dir[foe]] * 6 - y;
+            if (a * DX[k] + c * DY[k] > 2) v += 14;
+        }
+        if (v > best) { best = v; go = k; }
+    }
+    if (!g->hop[p] && ahead < 3 && room < 40) { // closed in: over it, if there's room behind it
+        int a = x + DX[d] * (AIR + 1), c = y + DY[d] * (AIR + 1);
+        if (is_free(&f, a, c) && pocket(&f, a, c, 60) > room) return (was & BTN_B) | (BTN_A & ~was);
+    }
+    if (go != d && g->want[p] == NONE && !g->air[p]) b = pad[go] & ~was;
+    if (ahead > 4 && g->energy[p] > (was & BTN_B ? 30 : 160) && luck(m, p, m->tick / 64) % 5 < 2) b |= BTN_B;
+    return b;
+}
+
 const GameDef game_lights = { "Light Trails", "Don't touch the lights or fence!", { "+: Turn. You run by yourself", "A: Hop over a string of lights", "B: Hold to sprint" },
-                              8, 0, SONG_LIGHTS, GAME(Lights), start, step, draw, TEAMS_CAN, icon, demo };
+                              8, 0, SONG_LIGHTS, GAME(Lights), start, step, draw, TEAMS_CAN, icon, demo, cpu };

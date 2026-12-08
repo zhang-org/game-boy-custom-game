@@ -571,5 +571,116 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return q->air > 46 && (line == 1 || !p) ? BTN_UP : 0;
 }
 
+// ---- a CPU player: climbs step by step, never more than one floor ahead, holds on when a friend jumps or hangs, and pulls up who can't follow
+static uint32_t luck(const Match *m, int p, int k) { uint32_t h = (m->seed ^ (uint32_t)p * 2654435761u) + (uint32_t)k * 40503u; h = (h ^ h >> 15) * 2246822519u; h = (h ^ h >> 13) * 3266489917u; return h ^ h >> 16; }
+static int fall_time(int v, int up) { int k = v * v - 2 * GRAVITY * up; return k < 0 ? -1 : (v + isqrt(k)) / GRAVITY; } // frames until the feet come down to that height
+static int steer(const Match *m, int p, int d, int near) { return abs(d) > (m->held[p] & (BTN_LEFT | BTN_RIGHT) ? near : near + 2 * ONE) ? d > 0 ? BTN_RIGHT : BTN_LEFT : 0; } // no trembling
+static int cpu(const void *state, const Match *m, int p) {
+    const Roped *g = state;
+    const Guy *q = &g->guy[p];
+    int t = m->tick, slot = t + (int)(luck(m, p, 0) % 420), tap = m->held[p] & BTN_A ? 0 : BTN_A, s = 0, rank = 0, hook = -1, hooks = 0, lowest = 1, carry = 0, wait = 0;
+    int stand = q->on && q->on < ON_HEAD ? q->on - 1 : -1, kind = stand < 0 ? FLOOR : g->plats[stand].kind, hurry = kind == COOKIE || kind == LIFT || kind == SIDEWAYS || q->hold == HOLD_HOOK;
+    int alone = slot % 420 > 300 || (hurry && slot % 140 > 70); // now and then it helps someone who could do it alone
+    if (g->won) return 0;
+    for (int o = 0; o < p; o++) rank += m->here[o];
+    for (int i = 0; i < g->count; i++) if (g->plats[i].kind == FLOOR && g->plats[i].y * ONE >= q->y - ONE) s = i; // this section
+    for (int o = 0; o < MAXP; o++) if (m->here[o] && g->guy[o].y > q->y + 8 * ONE) lowest = 0;
+    // a hook to cross? side: the way to go
+    for (int i = s + 1; i < g->count && g->plats[i].kind != FLOOR; i++) if (g->plats[i].kind == HOOK) { if (!hooks++) hook = i; }
+    int up = g->plats[s].y * ONE - q->y, side = !hooks ? 0 : g->plats[hooks == 1 ? s + 4 : s + 2].x > 120 ? 1 : -1, base = (hooks == 1 ? 60 : 29) * ONE;
+    if (hooks == 2 && (q->x - (g->plats[hook].x + 1) * ONE) * side > (q->hold == HOLD_HOOK || (!q->on && q->no_hold) ? -14 : 2) * ONE) hook++; // holding on to the second one, or just jumped from the first
+    int hx = hooks ? (g->plats[hook].x + 1) * ONE : 0, hy = hooks ? (g->plats[hook].y + 12) * ONE : 0, way = side > 0 ? BTN_RIGHT : BTN_LEFT;
+    int cross = hooks && up >= base - (q->on ? 1 : 6) * ONE && up < base + 50 * ONE && (hx - q->x) * side > (q->on ? -6 : -14) * ONE;
+
+    for (int o = 0; hooks && o < MAXP; o++) if ((g->next[o] == p || g->next[p] == o) && g->guy[o].y < q->y - (g->guy[o].on ? 30 : 40) * ONE) { // a friend is far above: no hook, up the rope
+        if (q->hold == HOLD_HOOK) return BTN_UP;
+        cross = 0;
+    }
+    if (q->hold == HOLD_HOOK) { // hanging: wait for who is behind, pull them close, and jump on together
+        for (int o = 0; o < MAXP; o++) {
+            if (g->next[o] != p && g->next[p] != o) continue;
+            const Guy *f = &g->guy[o];
+            int length = g->length[o < p ? o : p];
+            if (f->hold == HOLD_HOOK || f->on >= ON_HEAD || (f->x - q->x) * side > 14 * ONE) continue;
+            if (!f->on && length < 17 * ONE) continue;
+            return BTN_B | (!f->on ? f->air > 18 || f->taut ? BTN_UP : 0 : alone ? BTN_UP : 0);
+        }
+        return BTN_B | way | (luck(m, p, t / 12) % 3 ? 0 : tap);
+    }
+    if (q->on && q->puff > 4 + (int)(luck(m, p, 1) % 6)) return BTN_B & m->held[p]; // just landed: looks around first
+    if (q->on && q->on < ON_HEAD) for (int o = 0; o < MAXP; o++) { // a friend below: hold on
+        if (g->next[o] != p && g->next[p] != o) continue;
+        const Guy *f = &g->guy[o];
+        int low = f->y - q->y, length = g->length[o < p ? o : p];
+        for (int r = 0; r < p; r++) // two hold the same friend between them, too far apart to pull them up: the second one goes to the first
+            if (!f->on && low > 0 && (g->next[r] == o || g->next[o] == r) && g->guy[r].hold && abs(g->guy[r].x - q->x) > 18 * ONE && abs(g->guy[r].y - q->y) < 20 * ONE) return g->guy[r].x > q->x ? BTN_RIGHT : BTN_LEFT;
+        if (kind == COOKIE && q->hold && m->held[p] & BTN_UP && !f->on && length < 17 * ONE) { carry = 1; continue; } // no time: jump on with them
+        if (f->on && low < 8 * ONE && length < 40 * ONE && kind != COOKIE) wait = 1; // the rope is still short
+        if (low > 3 * ONE && !f->on && m->held[p] & BTN_UP && q->hold) return BTN_B | BTN_UP; // goes on until they're up
+        if (!f->on && f->hold < HOLD_HOOK && f->vy > 0 && low > -8 * ONE && (low > 4 * ONE || f->air > 34)) return BTN_B | (low > 3 * ONE && f->air > 24 && (f->taut || low > 16 * ONE) ? BTN_UP : 0);
+        if (low > 8 * ONE) return alone ? BTN_B | BTN_UP : !f->on || distance(f, q) > 38 * ONE ? BTN_B : 0;
+    }
+    if (!q->on) { // in the air
+        int b = q->taut && q->air > 14 ? BTN_UP : 0, best = -1, high = 1 << 30, to = 0;
+        for (int i = 0; i < g->count; i++) {
+            if (abs(g->plats[i].y * ONE - q->y) > 90 * ONE || !solid(g, i)) continue;
+            int f = fall_time(-q->vy, q->y - plat_y(g, i, t));
+            if (f < 0) continue;
+            int x = plat_x(g, i, t + f), w = g->plats[i].w * ONE, in = w > 30 * ONE ? 7 * ONE : 4 * ONE, a = clampi(q->x, x + in, x + w - in), y = plat_y(g, i, t + f);
+            if (abs(a - q->x) - in > f * WALK || y >= high) continue;
+            best = i; high = y; to = a;
+        }
+        if (cross && (best < 0 || (q->vy > 0 && abs(q->x - hx) < 12 * ONE) || (to - hx) * side < 0) && (hx - q->x) * side < 45 * ONE && q->y - hy < 20 * ONE) return b | (abs(q->x - hx) < 12 * ONE && abs(q->y - hy) < 15 * ONE ? BTN_B : 0) | steer(m, p, hx - q->x - q->vx * 6, 2 * ONE);
+        if (best >= 0) return b | steer(m, p, to - q->x - q->vx * 4, 2 * ONE);
+        return b;
+    }
+    if (q->on < ON_HEAD && (wait || (!hurry && (int)(luck(m, p, t / 45 + 9) % 12) < 3 + m->players * 3 / 2 + (int)(luck(m, p, 2) % 2)))) return 0; // thinks for a moment
+    int left = LEFT_WALL * ONE, right = RIGHT_WALL * ONE, x = q->x + (kind == ICE ? q->vx * abs(q->vx) / 16 : 0);
+    if (stand >= 0) { // where it can walk without falling. Two cookies next to each other are one floor
+        left = plat_x(g, stand, t); right = left + g->plats[stand].w * ONE;
+        for (int i = stand - 1; i <= stand + 1; i += 2) if (i >= 0 && i < g->count && kind == COOKIE && g->plats[i].y == g->plats[stand].y && solid(g, i)) { if (g->plats[i].x * ONE < left) left = g->plats[i].x * ONE; else right = (g->plats[i].x + g->plats[i].w) * ONE; }
+    }
+    if (cross && q->on >= ON_HEAD) return way | tap; // on the head of someone on the hook
+    if (cross && up < base + 20 * ONE) { // to the edge, and jump to the hook
+        int edge = side > 0 ? right - 3 * ONE : left + 3 * ONE;
+        return (edge - q->x) * side > 5 * ONE ? way : way | tap;
+    }
+    // the buttons: someone stays on it while the others climb the step
+    for (int i = s + 1; i < g->count && g->plats[i].kind != FLOOR; i++) if (g->plats[i].kind == STEP && up == 30 * ONE) {
+        int bx = (g->plats[i + 3].x + 9) * ONE, mine = abs(q->x - bx), other = 0, on = mine < 12 * ONE;
+        for (int o = 0; o < MAXP; o++) if (o != p && m->here[o] && g->guy[o].y == q->y) {
+            int d = abs(g->guy[o].x - bx);
+            if (d < mine || (d == mine && o < p)) on = 0;
+            other |= d >= mine;
+        }
+        if (on && (other || !lowest) && slot % 420 < 240) return steer(m, p, bx - q->x, 4 * ONE);
+        if (g->bridge < 70 && (!g->bridge || on)) { // nobody is on it
+            int first = 1;
+            for (int o = 0; o < MAXP; o++) if (o != p && m->here[o] && g->guy[o].y == q->y && abs(g->guy[o].x - bx) < mine) first = 0;
+            if (first || alone) return steer(m, p, bx - q->x, 4 * ONE);
+            return 0;
+        }
+    }
+    // the next floor up
+    int best = -1, score = 1 << 30, can = 0, to = 0;
+    for (int i = 0; i < g->count; i++) {
+        if (abs(g->plats[i].y * ONE - q->y) > 90 * ONE || !solid(g, i)) continue;
+        int soon = plat_y(g, i, t + 34), high = q->y - soon, f = high > 6 * ONE && high < 34 * ONE ? fall_time(JUMP, high) : -1;
+        if (f < 0 || i == stand || (g->plats[i].kind == COOKIE && g->cookie[i] > 40)) continue;
+        int px = plat_x(g, i, t + f), w = g->plats[i].w * ONE, in = clampi(w / 2 - 2 * ONE, 0, (7 + rank * 8) * ONE), a = clampi(q->x, px + in, px + w - in), far;
+        if (hooks && up < base - ONE && (hx - a) * side < 49 * ONE && (hx - a) * side > 0) a = hx - side * 49 * ONE; // first onto the ledge, then to the hook
+        far = abs(a - q->x);
+        int cost = far - high / 2 + (g->plats[i].kind == COOKIE ? abs((g->plats[i].x + 16) * ONE - 120 * ONE) * 2 : 0); // the cookie in the middle is closer to the next step
+        if (cost >= score) continue;
+        score = cost; best = i; to = a; can = far - in + 3 * ONE < (f - 7) * WALK;
+    }
+    if (carry) return best >= 0 && can ? BTN_B | BTN_UP | (to > q->x ? BTN_RIGHT : BTN_LEFT) | tap : BTN_B | BTN_UP;
+    if (best < 0 && stand < 0) return q->x < g->guy[q->on - ON_HEAD].x ? BTN_LEFT : BTN_RIGHT; // off their head
+    if (best < 0) return kind == ICE ? steer(m, p, (left + right) / 2 - x, 8 * ONE) : 0;
+    int b = steer(m, p, clampi(to, left + 2 * ONE, right - 2 * ONE) - x, 2 * ONE);
+    if (can && (hurry || kind == ICE || luck(m, p, t / 10) % 3 == 0)) b = steer(m, p, to - q->x, 2 * ONE) | tap;
+    return b;
+}
+
 const GameDef game_roped = { "Roped Together", "Tied together, climb to the star", { "A: Jump. With Down: Drop", "B: Hold on, so friends can climb", "Up: Climb. With B: Pull a friend" },
-                             4, 1, SONG_CLIMB_GIFT, GAME(Roped), start, step, draw, .icon = icon, .demo = demo };
+                             4, 1, SONG_CLIMB_GIFT, GAME(Roped), start, step, draw, .icon = icon, .demo = demo, .cpu = cpu };

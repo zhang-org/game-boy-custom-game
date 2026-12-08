@@ -703,5 +703,248 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return role == 3 && carrier(g, p) == mate[2] ? 0 : walk(g, m, p, role == 1 ? 60 : role == 2 ? 73 : b->y + PH <= g->plat[0].y ? 50 : 86);
 }
 
+// ---- CPU players: they do the part that is left over. Whoever has the lowest seat (a real person) may choose: runs for the key, or stays
+// on a button or scale ("settled"), and then a CPU runs. idle[] tells who waits on purpose and who only walks past.
+static int luck(const Match *m, int p, int every, int n) { // the same for "every" frames
+    uint32_t h = m->seed * 31 + p * 7919u + (uint32_t)((m->tick + p * 13) / every) * 2654435761u;
+    h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+    return h % n;
+}
+static int mid(const Vault *g, int p) { return g->b[p].x + g->b[p].w / 2; }
+static int feet(const Vault *g, int p) { return g->b[p].y + g->b[p].h; }
+static int tap(const Match *m, int p, int button) { return (m->tick + p * 9) % 26 < 7 ? button : 0; }
+static int to(const Vault *g, const Match *m, int p, int x) { // walk there. Hop over what is in the way; with someone on your head: toss them over it
+    int d = x - mid(g, p), b = d > 0 ? BTN_RIGHT : BTN_LEFT;
+    if (abs(d) <= 2) return 0;
+    if (!blocked(g, p, d > 0 ? 1 : -1, 0)) return b;
+    return b | tap(m, p, riders(g, p) ? BTN_B : BTN_A);
+}
+static int awake(const Vault *g, int nth) { for (int q = 0; q < MAXP; q++) if (g->team >> q & 1 && !nth--) return q; return -1; }
+static int rank_of(const Vault *g, int p, int but) { int k = 0; for (int q = 0; q < p; q++) k += g->team >> q & 1 && q != but; return k; } // my number among the others
+// Who runs? settled: bits of those who wait on a helper's place
+static int runner(const Vault *g, int settled) {
+    int first = awake(g, 0), last = first, free = -1;
+    bool away = g->n > 3 && (g->idle[first] > 480 || g->t > 45 * 60); // 4 people: 3 are enough, so it goes on without them
+    if (!(settled >> first & 1) && !away) return first;
+    for (int q = first + 1; q < MAXP; q++) if (g->team >> q & 1) { last = q; if (!(settled >> q & 1)) free = q; }
+    return free >= 0 ? free : last;
+}
+static int hop_on(const Vault *g, const Match *m, int p, int q) { // onto their head
+    int d = mid(g, q) - mid(g, p), b = d > 0 ? BTN_RIGHT : BTN_LEFT;
+    if (!g->b[p].coyote) return feet(g, p) > g->b[q].y + 2 && abs(d) < PW + 1 ? 0 : abs(d) > 2 ? b : 0;
+    return abs(d) > 26 ? to(g, m, p, mid(g, q)) : abs(d) < PW + 1 ? (d > 0 ? BTN_LEFT : BTN_RIGHT) : b | tap(m, p, BTN_A);
+}
+static int grab(const Vault *g, const Match *m, int p, int q) { // lift them
+    const Body *b = &g->b[p], *o = &g->b[q];
+    int right = mid(g, q) > mid(g, p), gap = right ? o->x - b->x - b->w : b->x - o->x - o->w, side = right ? BTN_RIGHT : BTN_LEFT;
+    if (carrier(g, p) == q || (feet(g, p) < o->y + 3 && gap < 0)) return o->x < 200 && !someone(g, p, o->x + o->w, o->y + o->h - PH, 0) ? BTN_RIGHT : BTN_LEFT; // I stand on it: down, where there is room
+    if (gap >= 4) return to(g, m, p, mid(g, q));
+    if (b->coyote && abs(feet(g, p) - feet(g, q)) > 8) return side | (blocked(g, p, right ? 1 : -1, 0) ? tap(m, p, BTN_A) : 0); // too high: over it
+    if (gap < -3) return right ? BTN_LEFT : BTN_RIGHT;
+    return b->face != (right ? 1 : -1) ? side : tap(m, p, BTN_B);
+}
+static int toss(const Vault *g, const Match *m, int p, int side) { return g->b[p].face != side ? side > 0 ? BTN_RIGHT : BTN_LEFT : tap(m, p, BTN_B); }
+static int cpu_stack(const Vault *g, const Match *m, int p) {
+    const Plat *s = &g->plat[0];
+    const Body *b = &g->b[p];
+    int x = mid(g, p), on = riders(g, p), up = on ? pile(g, on) & ~(1 << KEY) : 0, high = __builtin_popcount(up), under = carrier(g, p), need = helpers(g), top = -1;
+    if (feet(g, p) <= s->y) return to(g, m, p, g->b[KEY].x + 4);
+    if (!b->coyote && b->vy < 0 && feet(g, p) - b->vy * b->vy / (GRAVITY * 2 * ONE) < s->y) return x < 100 ? BTN_RIGHT : x > 116 ? BTN_LEFT : 0; // this jump gets there
+    if (b->coyote && feet(g, p) - 22 <= s->y) { // high enough: jump onto the shelf
+        if (x > 60 && x < 156 && !on) return under >= 0 && g->idle[under] < 20 ? 0 : (x < 100 ? BTN_RIGHT : x > 116 ? BTN_LEFT : 0) | tap(m, p, BTN_A);
+        if (g->n == 1) return to(g, m, p, 72);
+        if (under >= 0 && g->idle[under] < 240) return 0;
+    }
+    for (int i = 0; i < MAXP; i++) if (up >> i & 1 && (top < 0 || g->b[i].y < g->b[top].y)) top = i;
+    if (high && top < 0) return tap(m, p, BTN_B); // the key or a box? not here
+    if (high >= need && under < 0) { // a friend stands high enough on my head: bring them, and toss them up if they don't jump
+        if (g->idle[top] > 200 + need * 60) {
+            if (need > 1 && g->idle[top] > 360) return toss(g, m, p, -1);
+            int from = need < 2 && g->idle[top] > 360 ? 24 : 58; // asleep: put them down below the shelf, as a step
+            if (abs(x - from) > 3) return to(g, m, p, from);
+            return toss(g, m, p, 1);
+        }
+        return x > 74 && x < 142 ? 0 : to(g, m, p, x < 108 ? 80 : 136);
+    }
+    // three: one hops on the second, the third lifts both. Every 20 seconds it's someone else's turn
+    int turn = g->t / 1200 + (g->t < 1200 && g->idle[awake(g, 0)] > 300), count = 0, list[4], who[3] = { -1, -1, -1 };
+    for (int q = 0; q < MAXP && count < 4; q++) if (g->team >> q & 1) list[count++] = q;
+    if (count > 2) for (int i = 0; i < 3; i++) who[i] = list[count > 3 && turn % 2 ? 1 + (i + turn / 2) % 3 : turn % 2 ? (i == 1 ? 0 : 1 + ((i == 2) ^ (turn / 2 & 1))) : i];
+    if (need > 1 && under > awake(g, 0) && !high && p != who[0] && b->coyote) return g->n == 3 && g->idle[awake(g, 0)] > 240 ? hop_on(g, m, p, awake(g, 0)) : BTN_RIGHT; // not my turn, I only wanted to pass
+    if (need > 1 && high == 1 && under < 0 && g->idle[top] > 300 && g->idle[p] > 20) return toss(g, m, p, -1); // they sleep: as a step they are better
+    if (high || under >= 0) return under >= 0 && (g->idle[p] > 900 || (need == 1 && g->idle[under] > 240)) ? BTN_LEFT : 0; // wait for the third one
+    if (need < 2) {
+        int q = awake(g, awake(g, 0) == p);
+        if (q < 0 || !g->b[q].on) return to(g, m, p, 80);
+        int there = mid(g, q) > 62 && mid(g, q) < 154 && feet(g, q) == 164, i = g->idle[q];
+        if (there && i > (p < q ? 20 : abs(x - 82) < 12 ? 270 : 60)) return hop_on(g, m, p, q);   // they are the step
+        if (p < q) return to(g, m, p, 52);                                                        // (only when a CPU has the lowest seat)
+        if (i > 360 && feet(g, q) == 164) return grab(g, m, p, q);                                        // they don't know: carry them there
+        return to(g, m, p, 82);
+    }
+    for (int q = 0; q < MAXP; q++) if (q != p && g->team >> q & 1 && g->b[q].on && feet(g, q) == 164 && riders(g, q) && count > 2 && g->idle[__builtin_ctz(riders(g, q))] < 900 && !(riders(g, q) >> list[0] & 1 && g->idle[list[0]] > 300)) { // a pair: lift it
+        int best = -1;
+        for (int i = 0; i < count; i++) { int o = list[i]; if (i && o != q && g->b[o].on && feet(g, o) == 164 && !riders(g, o) && (best < 0 || (best != p && abs(mid(g, o) - mid(g, q)) < abs(mid(g, best) - mid(g, q))))) best = o; }
+        if (best == p) return grab(g, m, p, q);
+        return to(g, m, p, 150);
+    }
+    if (p == who[0]) return hop_on(g, m, p, who[1]);
+    if (p == who[1]) return to(g, m, p, 76);
+    return to(g, m, p, p == who[2] ? 100 : 150);
+}
+static int button_for(const Vault *g, int p, int row, int run) { // keep mine, or a free one
+    int mine = -1, k = rank_of(g, p, run), count = g->here - 1, taken = 0;
+    for (int i = 0; i < count; i++) for (int q = 0; q < MAXP; q++)
+        if (g->b[q].on && (feet(g, q) == buttons[row + i][1] || carrier(g, q) == p) && overlap(g->b[q].x, PW, buttons[row + i][0], BUTTON_W) > 1) { if (q == p) mine = i; else if (q != run) taken |= 1 << i; }
+    if (mine >= 0 && !(taken >> mine & 1)) return mine;
+    for (int i = 0; i < count; i++) if (!(taken >> (k + i) % count & 1)) return (k + i) % count;
+    return k % count;
+}
+static int cpu_buttons(const Vault *g, const Match *m, int p) {
+    int low = g->b[p].y >= 84, row = low ? 3 : 0, settled = 0, run = -1, x = mid(g, p);
+    if (!low && (g->through || g->n < 2)) return to(g, m, p, 219);
+    for (int q = 0; q < MAXP; q++) if (g->team >> q & 1 && g->b[q].on && (g->b[q].y >= 84) == low) {
+        for (int i = 0; i < g->here - 1; i++) if (overlap(g->b[q].x, PW, buttons[row + i][0], BUTTON_W) > 1 && g->idle[q] > 45) settled |= 1 << q;
+        if (q < p && g->t > 720 && abs(g->b[q].x - g->b[p].x) < 16) settled |= 1 << q; // they want my button
+        if (low ? mid(g, q) < 106 : mid(g, q) > 122) if (run < 0 || (low && mid(g, q) < 88 && mid(g, run) >= 88)) run = q; // already at the gate, or behind it
+    }
+    if (g->holder >= 0) run = g->holder;
+    if (run < 0) run = runner(g, settled);
+    if (p == run) return low ? (g->gate[1] || x < 90 ? to(g, m, p, g->b[KEY].x + 4) : to(g, m, p, 100)) : g->gate[0] ? to(g, m, p, 168) : to(g, m, p, 128);
+    if (g->holder >= 0 && mid(g, run) > 92) return to(g, m, p, 226);
+    if (low && x < 80) return to(g, m, p, 100);
+    return to(g, m, p, buttons[row + button_for(g, p, row, run)][0] + 7);
+}
+static int cpu_push(const Vault *g, const Match *m, int p) {
+    int front = p, x = mid(g, p);
+    if (g->b[HEAVY].x < 168) {
+        if (carrier(g, p) >= 0) return BTN_LEFT; // the tunnel is too low for two
+        if (riders(g, p) && x < 78) return toss(g, m, p, -1);
+        for (int q = 0; q < MAXP; q++) if (x < 66 && q != p && g->b[q].on && g->idle[q] > 120 && abs(mid(g, q) - x - 12) < 8) return grab(g, m, p, q); // in the way, and asleep: behind us
+        return g->pushers <= helpers(g) && !luck(m, 0, 50, 4) ? 0 : BTN_RIGHT; // a little rest
+    }
+    for (int q = 0; q < MAXP; q++) if (g->team >> q & 1 && g->b[q].on && mid(g, q) > mid(g, front)) front = q;
+    if (p != front && x < 190 && feet(g, p) > 144 && g->idle[front] < 100 && feet(g, front) > 124) return x > 136 ? 0 : to(g, m, p, 140);
+    return to(g, m, p, g->b[KEY].x + 4) | (feet(g, p) <= 144 ? tap(m, p, BTN_A) : 0);
+}
+static int cpu_scale(const Vault *g, const Match *m, int p) {
+    const Plat *l = &g->plat[0];
+    const Body *box = &g->b[BOX];
+    int settled = 0, at = 0, x = mid(g, p), bx = mid(g, BOX), has = carrier(g, BOX), need = helpers(g), run, fetch;
+    if (feet(g, p) <= 80 || (l->y < 140 && on_plat(g, p, l) && g->weight >= scale_need(g))) return l->y <= 74 || feet(g, p) <= 72 ? to(g, m, p, g->b[KEY].x + 4) : 0;
+    for (int q = 0; q < MAXP; q++) if (g->team >> q & 1 && g->b[q].on && overlap(g->b[q].x, PW, 64, SCALE_W) > 2 && g->b[q].y > 100) { at++; if (g->idle[q] > 45) settled |= 1 << q; }
+    run = runner(g, settled);
+    if (run != awake(g, 0)) for (int q = run = awake(g, 1); q < MAXP; q++) if (g->team >> q & 1 && g->b[q].on && abs(mid(g, q) - 138) < abs(mid(g, run) - 138)) run = q; // a CPU: the nearest one
+    for (int q = 0; q < MAXP; q++) if (g->b[q].on && on_plat(g, q, l) && g->weight >= scale_need(g)) run = q; // on the way up
+    bool done = overlap(box->x, box->w, 64, SCALE_W) > 2 && box->y > 100 && (has < 0 || has != run);
+    fetch = -1; // who gets the present: the nearest one who doesn't run, or the runner if the others already wait on the scale
+    for (int q = 0; q < MAXP; q++) if (g->team >> q & 1 && g->b[q].on && (q != run || ((run != awake(g, 0) || g->n < 2) && at - (settled >> q & 1) >= need) || (mid(g, q) > 160 && g->idle[q] < 60) || q == has)) {
+        int far = abs(mid(g, q) - bx) + (settled >> q & 1) * 300 + (q == run) * 20;
+        if (fetch < 0 || far < abs(mid(g, fetch) - bx) + (settled >> fetch & 1) * 300 + (fetch == run) * 20) fetch = q;
+    }
+    if (has >= 0 && has < MAXP) fetch = has;
+    if (riders(g, p) && (has == p ? !done : x < 64 || x > 110)) { // throw it on the scale: with it on your head nobody can get past you
+        if (x < 70 ? abs(x - 46) < 4 : x > 108 && x < 122 && feet(g, p) == 164 && !on_plat(g, p, l)) return toss(g, m, p, x < 70 ? 1 : -1);
+        return to(g, m, p, x < 70 ? 46 : on_plat(g, p, l) ? 108 : carrier(g, p) >= 0 ? 130 : 116);
+    }
+    if (!done && has >= 0 && has < MAXP && has != p && g->idle[has] > 150 && run != has && p == runner(g, 1 << has | settled)) return grab(g, m, p, has); // it fell on someone who sleeps: lift both
+    if (!done && fetch == p) return grab(g, m, p, BOX);
+    if (p == run) return to(g, m, p, done || x > 170 ? 138 : x > 120 ? 160 : 118);
+    if (x > 66 && x < 108 && abs(feet(g, p) - 164) < 2) { // on the scale: make room for the others
+        bool crowd = false;
+        if (riders(g, p) && run != p && feet(g, run) > 130 && mid(g, run) < x && mid(g, run) > x - 24) return toss(g, m, p, -1); // they can't get over two
+        for (int q = 0; q < MAXP; q++) crowd |= q != p && g->b[q].on && overlap(g->b[q].x, PW, 108, 10) > 0 && g->b[q].y > 140;
+        return crowd && x > 76 && !blocked(g, p, -1, 0) ? BTN_LEFT : 0;
+    }
+    return to(g, m, p, 92 - rank_of(g, p, run) * 12);
+}
+static int cpu_colors(const Vault *g, const Match *m, int p) {
+    const Body *b = &g->b[p];
+    int k = 0, n = g->n, x = mid(g, p), at = feet(g, p), c = carrier(g, p), steps, next = -1;
+    while (k < 3 && owner(g, k) != p) k++;
+    const Plat *f = &g->plat[k];
+    int mine = f->x + 10, last = k == n - 1 || (n > 3 && k == 2);
+    if (at == f->y && on_plat(g, p, f)) return last ? to(g, m, p, g->b[KEY].x + 4) | tap(m, p, BTN_A) : abs(x - mine) <= 6 ? 0 : to(g, m, p, mine);
+    if (!k) return to(g, m, p, mine) | (b->coyote && at > f->y + 2 && abs(x - mine) < 30 ? tap(m, p, BTN_A) : 0);
+    steps = k > 2 ? 2 : k; // the heads before mine
+    if (!b->coyote) { // in the air: to my block, or the highest head I can still land on
+        if (at <= f->y + 2 && x > f->x - 24) return abs(x - mine) > 2 ? x < mine ? BTN_RIGHT : BTN_LEFT : 0;
+        for (int i = 0; i < steps; i++) { const Body *q = &g->b[owner(g, i)]; if (at <= q->y + 4 && abs(q->x - b->x) < 24) next = q->x + 5; }
+        if (next < 0 && x < 66) return BTN_RIGHT;
+        return next < 0 || abs(next - x) <= 2 ? 0 : next > x ? BTN_RIGHT : BTN_LEFT;
+    }
+    bool ready = true;
+    for (int i = 0; i < steps; i++) { int q = owner(g, i); ready &= g->b[q].on && on_plat(g, q, &g->plat[i]); if (c == q) next = i; }
+    int q = owner(g, 0);
+    if (n == 2 && !ready && c == q && x > 86 && x < 144) return (x < 112 ? BTN_RIGHT : x > 118 ? BTN_LEFT : 0) | tap(m, p, BTN_A); // their head is high enough for the key, also from the floor
+    if (n == 2 && !ready && c < 0 && mid(g, q) > 88 && mid(g, q) < 140 && feet(g, q) == 164 && g->idle[q] > 90) return hop_on(g, m, p, q);
+    if (n == 2 && !ready && g->t > 1200) return riders(g, p) || abs(x - 112) < 8 ? 0 : to(g, m, p, 112);  // or they can use mine
+    if (riders(g, p) && ready) return tap(m, p, BTN_B);
+    if (!ready && next < 0) return at == 164 && x < 66 ? 0 : to(g, m, p, 50 - k * 12);
+    if (next < 0 && (x > 79 || (at < 164 && x > 66))) return at == 164 && x > 79 ? BTN_LEFT | (blocked(g, p, -1, 0) ? tap(m, p, BTN_A) : 0) : BTN_LEFT;
+    if (next < 0 && x < 64) return to(g, m, p, 76);
+    next = next + 1 < steps ? g->b[owner(g, next + 1)].x + 5 : mine;
+    if (!ready && next == mine && k > 1) return 0;
+    return (next > x ? BTN_RIGHT : BTN_LEFT) | tap(m, p, BTN_A);
+}
+static int over_pit(const Vault *g, const Match *m, int p, int x) { // with the raft
+    const Plat *s = &g->plat[1];
+    int at = mid(g, p), right = x > 108;
+    if (feet(g, p) <= 80) return to(g, m, p, x);
+    if (on_plat(g, p, s)) {
+        if (x > 66 && x < 150) return to(g, m, p, clampi(x, s->x + 5, s->x + 35));
+        return (right ? s->x >= 104 : s->x <= 72) ? to(g, m, p, x) : abs(at - s->x - 20) < 9 ? 0 : to(g, m, p, s->x + 20); 
+    }
+    if (!g->b[p].coyote) return (right ? at > 128 || at < 60 : at < 88 || at > 156) ? to(g, m, p, x) : to(g, m, p, s->x + 20);
+    if (right ? at >= 146 : at <= 70 && x < 66) return to(g, m, p, x);
+    if (at > 108) return s->x >= 102 ? to(g, m, p, s->x + 20) : to(g, m, p, 162);
+    return s->x <= 74 ? to(g, m, p, s->x + 20) : to(g, m, p, 48);
+}
+static int cpu_final(const Vault *g, const Match *m, int p) {
+    const Plat *l = &g->plat[0];
+    int settled = 0, run, x = mid(g, p);
+    if (g->open || g->holder == p) {
+        if (feet(g, p) <= 80) return to(g, m, p, 24);
+        if (!g->open && g->n > 1 && x > 180) for (int q = 0; q < MAXP; q++) // a friend waits on the lift: throw the key to them, and go to the scale
+            if (q != p && g->team >> q & 1 && g->b[q].on && on_plat(g, q, l) && g->idle[q] > 60 && g->weight < scale_need(g)) return g->b[p].face < 0 ? BTN_RIGHT : tap(m, p, BTN_B);
+        if (!g->open && x > 150 && x < 200 && blocked(g, p, 1, 0)) for (int q = 0; q < MAXP; q++) // can't get past two people: throw it over
+            if (q != p && g->b[q].on && riders(g, q) && abs(mid(g, q) - x - 11) < 5) return toss(g, m, p, 1);
+        return over_pit(g, m, p, 216);
+    }
+    for (int q = 0; q < MAXP; q++) if (g->team >> q & 1 && g->b[q].on && mid(g, q) > 150 && g->idle[q] > 60) settled |= 1 << q;
+    run = runner(g, settled);
+    if (g->holder < 0 && g->t > 30 * 60) for (int q = run; q < MAXP; q++) if (g->team >> q & 1) run = q; // it takes long: a CPU tries it too
+    if (g->holder < 0 && !g->key_home) { if (g->b[KEY].y < 160 && abs(x - g->b[KEY].x) < 40 && x > 150) return to(g, m, p, g->b[KEY].x + 4); }
+    else if (g->holder < 0 && p == run) return over_pit(g, m, p, 108) | (g->b[p].coyote && on_plat(g, p, &g->plat[1]) && abs(x - 108) < 12 ? tap(m, p, BTN_A) : 0);
+    if (x > 158 && x < 198) { // on the scale: make room
+        bool crowd = false;
+        for (int q = 0; q < MAXP; q++) crowd |= q != p && g->b[q].on && overlap(g->b[q].x, PW, 144, 12) > 0 && g->b[q].y > 130;
+        return crowd && x < 186 && !blocked(g, p, 1, 0) ? BTN_RIGHT : 0;
+    }
+    return over_pit(g, m, p, 164 + rank_of(g, p, g->holder >= 0 ? g->holder : run) * 12);
+}
+static int cpu(const void *state, const Match *m, int p) {
+    const Vault *g = state;
+    const Body *b = &g->b[p];
+    int door = rooms[g->room].dx + 12, c;
+    if (!b->on || g->closing || g->t < 50 + luck(m, p, 1 << 20, 50) + (g->n == 1 && g->here > 1) * 180) return 0;
+    if (g->idle[p] > 1000 + p * 20) return b->face > 0 ? BTN_RIGHT : BTN_LEFT; // still awake
+    if (b->coyote && !luck(m, p, 24, 14)) return 0;                             // looks around
+    c = carrier(g, p);
+    if (c >= 0 && c < MAXP && g->room != PUSH && m->held[c] & (BTN_LEFT | BTN_RIGHT)) return 0;    // someone carries me: enjoy the ride
+    if (g->room == FINAL) return cpu_final(g, m, p);
+    if (g->holder == p && g->room == SCALE && !g->open && feet(g, p) == 164 && mid(g, p) > 130 && feet(g, BOX) == 148 && g->b[BOX].x > 160 && g->b[BOX].x < 180 && carrier(g, BOX) < 0) // the present is in the way:
+        return mid(g, p) > 153 ? to(g, m, p, 150) : toss(g, m, p, 1);                                                                          // throw the key over it, to the door
+    if (g->open || g->holder == p) return to(g, m, p, door);
+    if (g->holder < 0 && !g->key_home && g->key_wait > 40 && g->room != BUTTONS) { // a key on the floor: the nearest one gets it
+        int best = p;
+        for (int q = 0; q < MAXP; q++) if (g->team >> q & 1 && g->b[q].on && g->idle[q] < 200 && abs(mid(g, q) - g->b[KEY].x) < abs(mid(g, best) - g->b[KEY].x)) best = q;
+        if (best == p) return to(g, m, p, g->b[KEY].x + 4);
+    }
+    if (g->holder >= 0 && g->room == SCALE) return mid(g, g->holder) < 124 ? 0 : to(g, m, p, door - 90 - rank_of(g, p, g->holder) * 14); // the present may lie at the door
+    if (g->holder >= 0 && g->room != BUTTONS) return rank_of(g, p, g->holder) > 1 ? to(g, m, p, door - 90) : to(g, m, p, door + 8 - rank_of(g, p, g->holder) * 10); // past the door, not in front of it
+    return g->room == STACK ? cpu_stack(g, m, p) : g->room == BUTTONS ? cpu_buttons(g, m, p) : g->room == PUSH ? cpu_push(g, m, p) : g->room == SCALE ? cpu_scale(g, m, p) : cpu_colors(g, m, p);
+}
+
 const GameDef game_vault = { "Gift Vault", "Get everyone through the door", { "A: Jump, also onto heads", "B: Lift or throw a friend or key", "Hold DOWN: Start again if stuck" },
-                             4, 1, SONG_VAULT, GAME(Vault), start, step, draw, TEAMS_NO, icon, demo };
+                             4, 1, SONG_VAULT, GAME(Vault), start, step, draw, TEAMS_NO, icon, demo, .cpu = cpu };

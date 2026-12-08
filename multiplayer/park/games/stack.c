@@ -480,5 +480,46 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return t % (line ? 40 : 20) < 8 ? BTN_UP : 0;
 }
 
+// ---- the CPU players: they think first, turn and move press by press, and are not very tidy
+static uint32_t luck(const Match *m, int p, int k) { uint32_t h = (m->seed ^ (uint32_t)k * 2246822519u) + (uint32_t)(p + 1) * 2654435761u; h = (h ^ h >> 15) * 3266489917u; return (h ^ h >> 13) & 0xFFFF; }
+static int cpu(const void *state, const Match *m, int p) {
+    const Stack *g = state;
+    const Piece *q = &g->piece[p];
+    int born = g->landing[p].t, age = m->tick - born - WAIT, slow = (int)luck(m, p, 0) % 5, every = 15 + slow, was = m->held[p], high = 0; // born: also the number of this present
+    if (q->wait || g->done) return 0;
+    for (int x = 0; x < g->cols && !high; x++) high = g->cell[clampi(8 - g->people, 4, 6)][x] != 0; // hurry up
+    age -= (30 + (int)luck(m, p, born) % 30) / (1 + high);
+    if (age < 0) return 0;
+    int at = age % every, side = was & (BTN_LEFT | BTN_RIGHT);
+    if (at && (at != 6 || !side)) return was & (BTN_DOWN | (at < 6 ? 63 : BTN_LEFT | BTN_RIGHT));
+    int top[COLS], full[ROWS] = { 0 }, best = -99999, to_x = q->x, to_turn = q->turn, deep = 0;
+    for (int x = 0; x < g->cols; x++) { top[x] = ROWS; for (int y = ROWS - 1; y >= 0; y--) if (g->cell[y][x]) { top[x] = y; full[y]++; } }
+    for (int turn = 0; turn < 4; turn++) {
+        int cx[4], cy[4], n = shapes[q->shape].n, left = 9, right = 0, size = shapes[q->shape].size;
+        for (int i = 0; i < n; i++) { where(q->shape, turn, i, &cx[i], &cy[i]); if (cx[i] < left) left = cx[i]; if (cx[i] > right) right = cx[i]; }
+        for (int x = -left; x + right < g->cols; x++) {
+            int y = ROWS, v = 0, rows = 0;
+            for (int i = 0; i < n; i++) if (top[x + cx[i]] - 1 - cy[i] < y) y = top[x + cx[i]] - 1 - cy[i];
+            if (y < q->y && (x != q->x || turn != q->turn)) continue; // too high to get there
+            for (int i = 0; i < n; i++) {
+                int b = y + cy[i], under = 1, same = 0;
+                v += b * 6;
+                if (b < 0) { v -= 200; continue; }
+                for (int j = 0; j < n; j++) { under &= !(cx[j] == cx[i] && cy[j] > cy[i]); same += cy[j] == cy[i]; }
+                if (under) v -= (top[x + cx[i]] - 1 - b) * 30;
+                rows += full[b] + same == g->cols;
+            }
+            v = v * 4 / n + (rows ? 60 : 0) - abs(x + size / 2 - q->home) * (high ? 1 : 4) - abs(x - q->x) * 3 - (turn != q->turn) * 4 + (int)luck(m, p, born * 128 + x * 4 + turn) % (high ? 15 : 40);
+            for (int o = 0; o < MAXP; o++) if (o != p && m->here[o] && !g->piece[o].wait && g->piece[o].y > q->y && abs(g->piece[o].x - x) < 3) v -= 25; // someone else is already going there
+            if (v > best) { best = v; to_x = x; to_turn = turn; deep = y; }
+        }
+    }
+    if (side) return (side == BTN_RIGHT ? to_x - q->x : q->x - to_x) >= (at ? 3 : 5) ? side : 0; // a long way: keep holding it
+    if (to_turn != q->turn) return ((to_turn - q->turn) & 3) < 3 ? BTN_A : BTN_B;
+    if (to_x != q->x && fits(g, q, to_x > q->x ? 1 : -1, 0, q->turn)) return to_x > q->x ? BTN_RIGHT : BTN_LEFT;
+    if (!high && age < 10 + g->people * 22 + slow * 8 + (int)luck(m, p, born + 1) % 60) return 0; // is this right?
+    return deep > 4 && luck(m, p, born + 2) % 3 ? BTN_DOWN : BTN_UP;
+}
+
 const GameDef game_stack = { "Present Stack", "Fill whole rows with presents", { "+: Move. Down: faster. Up: drop", "A: Turn. B: Turn back", "A full row closes all the holes" },
-                             4, 1, SONG_HORSE, GAME(Stack), start, step, draw, TEAMS_NO, icon, demo };
+                             4, 1, SONG_HORSE, GAME(Stack), start, step, draw, TEAMS_NO, icon, demo, cpu };

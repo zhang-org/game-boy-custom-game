@@ -660,5 +660,71 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return go(g->x + way * 40 * ONE - s->x, mid + (p & 2 ? -1 : 1) * 30 * ONE - s->y); // in front, ready for a pass
 }
 
+// ---- the CPU players
+static uint32_t luck(const Match *m, int p, int k) { uint32_t h = (m->seed ^ (uint32_t)k * 2246822519u) + (uint32_t)(p + 1) * 2654435761u; h = (h ^ h >> 15) * 3266489917u; return (h ^ h >> 13) & 0xFFFF; }
+static int toward(int dx, int dy) { // the d-pad, the nearest of 8 directions
+    static const uint8_t pad[8] = { BTN_RIGHT, BTN_RIGHT | BTN_DOWN, BTN_DOWN, BTN_DOWN | BTN_LEFT, BTN_LEFT, BTN_LEFT | BTN_UP, BTN_UP, BTN_UP | BTN_RIGHT };
+    return pad[((iatan(dy, dx) + 16) >> 5) & 7];
+}
+static int apart(int dx, int dy) { dx = abs(dx); dy = abs(dy); return (dx > dy ? dx + dy * 3 / 8 : dy + dx * 3 / 8) / ONE; } // about, in pixels
+// A new idea every 13 to 17 frames (lazier when they're ahead), in between the thumb stays where it is. One goes to the puck, one stays back, the others keep their own lane.
+static int cpu(const void *state, const Match *m, int p) {
+    const Hockey *g = state;
+    const Skater *s = &g->s[p];
+    int t = m->team[p], way = t ? -1 : 1, o = g->owner, W = g->w * ONE, H = g->h * ONE, gx = t ? 0 : W, far = abs(gx - s->x) / ONE;
+    int near_goal = far < 66 + (int)luck(m, p, g->since) % 26, was = m->held[p], ahead = clampi(g->goals[t] - g->goals[!t], 0, 3), every = 13 + (int)luck(m, p, 0) % 5 + ahead * 6;
+    if (g->phase != PLAY || s->down) return 0;
+    if (o == p && s->charge) { // let go: a pass after a tap, a shot when it's hard enough
+        if (s->charge >= (near_goal || s->charge >= TAP ? 21 + (int)luck(m, p, g->since + 1) % 18 : 7)) return was & 15;
+        return (was & 15) | BTN_A;
+    }
+    if ((m->tick + p * 5) % every) return was & 15;
+    int foe = -1, fd = 999, n = team_count(m, t), w = m->tick / 40;
+    for (int q = 0; q < MAXP; q++) if (m->here[q] && m->team[q] != t && !g->s[q].down) { int d = apart(g->s[q].x - s->x, g->s[q].y - s->y); if (d < fd) { fd = d; foe = q; } }
+    if (o == p) {
+        if (m->tick - g->since < 20 + ahead * 10) return was & 15; // oh, I have it
+        if (near_goal) return toward(gx - s->x, H / 2 + ((int)luck(m, p, w) % 31 - 15) * (1 + ahead) * ONE - s->y) | BTN_A;
+        if (n > 1 && luck(m, p, m->tick / 24 + 7) % 100 < (fd < 34 ? 60u : 30u)) { // who is free? Seat 0 is the host, so always a real person: they get it a bit more often
+            int best = 0, to = -1;
+            for (int q = 0; q < MAXP; q++) if (m->here[q] && q != p && m->team[q] == t && !g->s[q].down) {
+                const Skater *f = &g->s[q];
+                int d = apart(f->x - s->x, f->y - s->y), room = 60, v;
+                for (int e = 0; e < MAXP; e++) if (m->here[e] && m->team[e] != t) room = clampi(apart(g->s[e].x - f->x, g->s[e].y - f->y), 0, room);
+                v = room + (f->x - s->x) / ONE * way / 2 + (q ? 0 : 90) + (int)luck(m, q, w) % 20 - (d > 100 ? d - 100 : 0);
+                if (d > 28 && v > best) { best = v; to = q; }
+            }
+            if (to >= 0) return toward(g->s[to].x + g->s[to].vx * 14 - s->x, g->s[to].y + g->s[to].vy * 14 - s->y) | BTN_A;
+        }
+        int dx = gx - s->x, dy = far < 110 ? H / 2 - s->y : ((int)luck(m, p, w) % 61 - 30) * ONE;
+        if (foe >= 0 && fd < 44 && (g->s[foe].x - s->x) * way > 0) dy = (g->s[foe].y > s->y) == (s->y > 24 * ONE || s->y > H - 24 * ONE) ? -abs(dx) : abs(dx); // around them
+        return toward(dx, dy);
+    }
+    int ours = o >= 0 && m->team[o] == t, px = g->x, py = g->y, first = -1, back = -1, best = 9999, low = 1 << 30;
+    for (int q = 0; q < MAXP; q++) if (m->here[q] && m->team[q] == t && !g->s[q].down) { // who goes? Not someone who just stands there
+        int d = apart(g->s[q].x - px, g->s[q].y - py) + (abs(g->s[q].vx) + abs(g->s[q].vy) < 90 ? 45 : 0);
+        if (ours ? q == o : d < best) { best = d; first = q; }
+    }
+    if (first == p) { // to where the puck will be, more or less
+        int d = apart(px - s->x, py - s->y), lead = clampi(d / 3, 0, 24) + (int)luck(m, p, w) % 25 - 14, b;
+        if (o < 0 && d < 12 && s->no) return 0;
+        px = clampi(px + g->vx * lead, 0, W) - (o >= 0 ? way * 6 * ONE : 0); py = clampi(py + g->vy * lead, 0, H);
+        b = toward(px - s->x, py - s->y);
+        if (o >= 0 && !s->rest && !g->s[o].safe && fd < 34 && foe == o && luck(m, p, m->tick / 20) % 100 < 25) return toward(g->s[o].x - s->x, g->s[o].y - s->y) | BTN_B;
+        return b;
+    }
+    for (int q = 0; q < MAXP; q++) if (m->here[q] && m->team[q] == t && q != first && abs(g->s[q].x - (W - gx)) < low) { low = abs(g->s[q].x - (W - gx)); back = q; }
+    int tx, ty;
+    if (p == back && (n > 2 || !ours)) { // between the puck and our goal
+        tx = W - gx + (px - (W - gx)) * 2 / 5; ty = H / 2 + (py - H / 2) / 2;
+    } else {
+        int k = 0, r = 0;
+        for (int q = 0; q < MAXP; q++) if (m->here[q] && m->team[q] == t && q != first && (q != back || (n < 3 && ours))) { k++; r += g->s[q].y < s->y || (g->s[q].y == s->y && q < p); }
+        tx = clampi(px + way * (o >= 0 && !ours ? -20 : 46 + r % 2 * 22) * ONE, 34 * ONE, W - 34 * ONE);
+        ty = k < 2 ? py < H / 2 ? H * 3 / 4 : H / 4 : 18 * ONE + (H - 36 * ONE) * r / (k - 1);
+    }
+    tx += ((int)luck(m, p, w / 2) % 25 - 12) * ONE;
+    return apart(tx - s->x - s->vx * 10, ty - s->y - s->vy * 10) < 14 ? 0 : toward(tx - s->x, ty - s->y);
+}
+
 const GameDef game_hockey = { "Ice Hockey", "Two teams: most goals in 90 s wins", { "+: Skate to the puck to take it", "A: Tap to pass, hold to shoot", "B: Dash and knock them over" },
-                              10, 0, SONG_HOCKEY, GAME(Hockey), start, step, draw, TEAMS_ALWAYS, icon, demo };
+                              10, 0, SONG_HOCKEY, GAME(Hockey), start, step, draw, TEAMS_ALWAYS, icon, demo, cpu };
