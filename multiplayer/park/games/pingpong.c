@@ -68,7 +68,7 @@ typedef struct {
 // Not in Christmas Park: its rules are for playing the computer, and two people would rally forever.
 #define FAST_REACH PX(16) // the automatic swing reaches less far for a charged shot or a perfect serve ...
 #define FLOAT_FRAMES 64 // ... and floats it back high, ready to be smashed
-#define HEAT 6 // and the longer the rally, the faster the charged shots (up to this many frames)
+#define HEAT 6 // and the longer the rally, the faster the plain returns (Christmas Park: half as much) and the charged shots (up to this many frames)
 
 enum { TOUCH_NONE, TOUCH_NET, TOUCH_TABLE, TOUCH_FLOOR };
 
@@ -179,6 +179,7 @@ static void award(Pong *g, int winner, int good, int bad) {
     g->p[!winner].msg_red = 1;
     noise(g, SFX_POINT, 1 << winner);
     noise(g, SFX_MISS, 1 << !winner);
+    if (g->hits >= 10) noise(g, SFX_CHEER, 3); // a long rally
 }
 static void fault(Pong *g, int msg) { award(g, !g->hitter, msg, msg); }
 static void receiver_failed(Pong *g) {
@@ -416,7 +417,7 @@ static void check_hit(Pong *g) {
         }
     } else if (g->ball.h >= HIT_MIN_H && dz >= PX(-4) && dz <= REACH_BACK && dx <= (hard ? FAST_REACH : REACH_X)) {
         if (hard) push(g, p, FLOAT_FRAMES, PX(18));
-        else push(g, p, 50 - clamp(g->hits / 2, 0, 14), PX(22));
+        else push(g, p, 50 - clamp(g->hits, 0, 24), PX(22));
     } else if (!g->whiffed && dz > REACH_BACK && dx <= REACH_X + PX(14)) {
         g->whiffed = 1;
         swing(g, p, ball_spot(g));
@@ -473,6 +474,8 @@ static void play(Pong *g, const int buttons[2]) {
                 say(g, !g->winner, MSG_THEY_WIN, DONE_CHEER);
                 g->cheer = 150;
                 noise(g, SFX_RECORD, 1 << g->winner);
+                noise(g, SFX_LOSE, 1 << !g->winner);
+                noise(g, SFX_CHEER, 3);
             } else start_serve(g);
         }
     }
@@ -492,8 +495,8 @@ static void step(void *state, Match *m) {
 }
 
 // ---- drawing. Positions are from the middle of a 240x160 screen, like in Christmas Park.
-typedef struct { const Pong *g; const Match *m; int me, view, ox, oy; } View; // view: the side at the bottom; ox, oy: shake
-static void put(const Sheet *s, int frame, int x, int y, int flip) { sprite(s, frame, x + 120, y + 80, flip); }
+typedef struct { const Pong *g; const Match *m; int me, view, ox, oy; } View; // view: the side at the bottom; ox, oy: the shake, of everything but the messages
+static void put(const View *v, const Sheet *s, int frame, int x, int y, int flip) { sprite(s, frame, x + 120 + v->ox, y + 80 + v->oy, flip); }
 static void say_at(int x, int y, const char *t, int ink) { text(x + 120, y + 80, t, ink); }
 static int px(int32_t v) { return (v + (v < 0 ? -PONE / 2 : PONE / 2)) / PONE; }
 static int flip_view(const View *v) { return v->view ? -1 : 1; }
@@ -517,7 +520,7 @@ static void draw_actor(const View *v, int p) {
     else if (charge) { frame = 6; flip = charge < 0; }
     else if (me->moving) { int step = me->walk / 6 % 4; frame += step == 1 ? 1 : step == 3 ? 2 : 0; }
     if (cheering) lift = v->g->timer / 8 % 2 * 3;
-    put(&art_people[who(v, p)], frame, x, cy - lift, flip);
+    put(v, &art_people[who(v, p)], frame, x, cy - lift, flip);
 
     int f = 0, s = side, hx = x + side * 9, hy = cy + 3; // the paddle
     int ax = spot_x(v, me->aim) - side * 3, ay = spot_y(v, me->aim);
@@ -554,19 +557,19 @@ static void draw_actor(const View *v, int p) {
         hx = x + charge * (9 + (c < half ? c * 4 / CHARGE_FULL : 2)) + (c == CHARGE_FULL && v->g->tick & 2 ? 1 : 0);
         hy = cy + 3 + (c < half ? c * 4 / CHARGE_FULL : 2 + (c - half) * 6 / CHARGE_FULL);
     }
-    put(&art_pp_paddle, f, hx, hy, s < 0);
+    put(v, &art_pp_paddle, f, hx, hy, s < 0);
 }
 
 static void draw_scenery(const View *v) {
     static const uint8_t lights[8][2] = { { 214, 15 }, { 221, 23 }, { 208, 30 }, { 226, 36 }, { 213, 41 }, { 202, 50 }, { 229, 49 }, { 219, 53 } };
     for (int i = 0; i < 6; i++) { // snow outside the window
         int t = v->g->tick / (3 + i % 3) + i * 11;
-        put(&art_pp_flake, i & 1, -108 + (i * 7 + t / 22 * 13 + t % 22 / 5) % 40, -76 + t % 22, 0);
+        put(v, &art_pp_flake, i & 1, -108 + (i * 7 + t / 22 * 13 + t % 22 / 5) % 40, -76 + t % 22, 0);
     }
-    for (int i = 0; i < 8; i++) put(&art_pp_light, (v->g->tick / 24 + i * 3) % 5 == 0, lights[i][0] - 119 + v->ox, lights[i][1] - 79 + v->oy, 0);
+    for (int i = 0; i < 8; i++) put(v, &art_pp_light, (v->g->tick / 24 + i * 3) % 5 == 0, lights[i][0] - 119, lights[i][1] - 79, 0);
     static const int8_t cards[4] = { 4, 14, 27, 37 };
     int a = v->g->score[v->view] % 100, b = v->g->score[!v->view] % 100, digits[4] = { a / 10, a % 10, 10 + b / 10, 10 + b % 10 };
-    for (int i = 0; i < 4; i++) put(&art_pp_digits, digits[i], cards[i] - 115 + v->ox, 34 + v->oy, 0);
+    for (int i = 0; i < 4; i++) put(v, &art_pp_digits, digits[i], cards[i] - 115, 34, 0);
 }
 
 static void draw_crowd(const View *v) {
@@ -574,7 +577,7 @@ static void draw_crowd(const View *v) {
     for (int c = 0, n = 0; c < 10 && n < 8; c++) {
         if (c == who(v, 0) || c == who(v, 1)) continue;
         int hop = v->g->cheer && (v->g->cheer / 6 + n) % 2 == 0 ? 3 : 0;
-        put(&art_crowd[c], v->g->cheer ? 2 : 1, spots[n][0], spots[n][1] - hop, spots[n][2] < 0);
+        put(v, &art_crowd[c], v->g->cheer ? 2 : 1, spots[n][0], spots[n][1] - hop, spots[n][2] < 0);
         n++;
     }
 }
@@ -596,8 +599,11 @@ static void draw(const void *state, const Match *m, int me_seat) {
     View look = { g, m, me_seat, me_seat == g->seat[1], 0, 0 }, *v = &look;
     static const char *const hints[] = { "", "Early", "Late", "More power", "Too early" };
     const Player *me = &g->p[v->view];
+    char line[40];
+    int cy = center_y(v, v->view), x = px(me->x);
     Spot at = { g->ball.x, g->ball.z, g->ball.h };
     int bx = spot_x(v, at), by = spot_y(v, at), z = flip_view(v) * at.z, hidden = g->phase == DONE || (g->phase == POINT && g->timer > POINT_PAUSE - 10);
+    if (z > -Z_MAX - REACH_BACK && by < -76) by = -76; // a high ball that can still be hit stays in the picture
     int ball = at.h > PX(24) ? 2 : at.h < PX(-4) ? 0 : 1, on_table = abs(at.x) <= TABLE_W && abs(at.z) <= TABLE_L && at.h >= 0;
     int shadow_y = px(z) + (on_table ? 5 : 15), shadow = at.h - (on_table ? 0 : FLOOR) > PX(20), far_shadow = !on_table && z < -TABLE_L + PX(2);
     int high = by < -57, behind_far = z < -g->p[!v->view].z, behind = !high && (behind_far || (z < -TABLE_L && at.h < 0));
@@ -609,42 +615,80 @@ static void draw(const void *state, const Match *m, int me_seat) {
     if (g->shake) sprite(&art_pp_hall, 0, 128, 90, 0); // under the shaken one, for the edges
     sprite(&art_pp_hall, 0, 128 + v->ox, 90 + v->oy, 0);
     draw_scenery(v);
-    if (!hidden && far_shadow) put(&art_pp_shadow, shadow, bx, shadow_y, 0);
-    if (!hidden && behind) put(&art_pp_ball, ball, bx, by, 0);
+    if (!hidden && far_shadow) put(v, &art_pp_shadow, shadow, bx, shadow_y, 0);
+    if (!hidden && behind) put(v, &art_pp_ball, ball, bx, by, 0);
     draw_actor(v, !v->view);
     sprite(&art_pp_table, 0, 128 + v->ox, 90 + v->oy, 0);
-    if (!hidden && !far_shadow) put(&art_pp_shadow, shadow, bx, shadow_y, 0);
-    draw_crowd(v);
-    if (g->trail && !hidden) for (int i = 2; i < TRAIL; i += 3) put(&art_pp_ball, 0, spot_x(v, g->history[i]), spot_y(v, g->history[i]), 0);
-    int front = z > me->z;
-    if (!hidden && !behind && !high && !front) put(&art_pp_ball, ball, bx, by, 0);
-    draw_actor(v, v->view);
-    if (!hidden && !behind && !high && front) put(&art_pp_ball, ball, bx, by, 0);
-    int cy = center_y(v, v->view), x = px(me->x);
-    if (me->charging) put(&art_pp_vmeter, me->charge * 8 / CHARGE_FULL, x + me->charging * 21, cy - 2, 0);
-    if (g->phase == SERVE && g->server == v->view && g->aiming) {
-        int left = x - 20 * me->serve_dir, bottom = cy + 14;
-        put(&art_pp_vbar, 1, left, bottom - 16, 0);
-        put(&art_pp_vbar, 0, left, bottom - 48, 0);
-        put(&art_pp_vzone, 1, left, bottom - 2 - g->target, 0);
-        put(&art_pp_vmark, 0, left, bottom - 2 - px(g->mark), 0);
-    }
-    if (g->burst) put(&art_pp_burst, g->burst <= 7, spot_x(v, g->burst_at), spot_y(v, g->burst_at), 0);
-
-    char line[40];
-    snprintf(line, sizeof line, "%s vs %s", names[who(v, v->view)], names[who(v, !v->view)]);
-    say_at(0, -71, line, WHITE);
-    if (!hidden && high) put(&art_pp_ball, ball, bx, by, 0);
-    if (!g->tick) say_at(x, cy - 24, me_seat < 0 ? names[who(v, v->view)] : "You", YELLOW); // during the countdown
-    else if (me->msg_timer) {
+    if (g->tick && me->msg_timer) { // under the ball, so it never hides it
         message(v, line);
-        say_at(0, -14, line, me->msg_red ? RED : me->msg == MSG_YOU_WIN || (me->msg >= MSG_PERFECT_SERVE && me->msg <= MSG_PERFECT_SPIN) ||
+        say_at(0, -14, line, me->msg_red ? WHITE : me->msg == MSG_YOU_WIN || (me->msg >= MSG_PERFECT_SERVE && me->msg <= MSG_PERFECT_SPIN) ||
         (me->msg >= MSG_PERFECT_SMASH && me->msg <= MSG_POWER) || g->phase == POINT ? YELLOW : WHITE);
     }
     if (me->hint_timer) say_at(x, cy - 26, hints[me->hint], WHITE);
-    if (g->phase == SERVE && g->server == v->view && me_seat >= 0) text_at(4, 168, g->aiming ? "Let go in the red box!" : "Hold A: topspin  B: backspin", WHITE);
+    if (!hidden && !far_shadow) put(v, &art_pp_shadow, shadow, bx, shadow_y, 0);
+    draw_crowd(v);
+    for (int i = 0; i < 2; i++) put(v, &art_mini[who(v, i ? !v->view : v->view)], MINI_DOWN, i ? -83 : -106, 60, 0); // whose score is whose
+    if (g->trail && !hidden) for (int i = 2; i < TRAIL; i += 3) put(v, &art_pp_ball, 0, spot_x(v, g->history[i]), spot_y(v, g->history[i]), 0);
+    int front = z > me->z;
+    if (!hidden && !behind && !high && !front) put(v, &art_pp_ball, ball, bx, by, 0);
+    draw_actor(v, v->view);
+    if (!hidden && !behind && !high && front) put(v, &art_pp_ball, ball, bx, by, 0);
+    if (me->charging) put(v, &art_pp_vmeter, me->charge * 8 / CHARGE_FULL, x + me->charging * 21, cy - 2, 0);
+    if (g->phase == SERVE && g->server == v->view && g->aiming) {
+        int left = x - 20 * me->serve_dir, bottom = cy + 14;
+        put(v, &art_pp_vbar, 1, left, bottom - 16, 0);
+        put(v, &art_pp_vbar, 0, left, bottom - 48, 0);
+        put(v, &art_pp_vzone, 1, left, bottom - 2 - g->target, 0);
+        put(v, &art_pp_vmark, 0, left, bottom - 2 - px(g->mark), 0);
+    }
+    if (g->burst) put(v, &art_pp_burst, g->burst <= 7, spot_x(v, g->burst_at), spot_y(v, g->burst_at), 0);
+    snprintf(line, sizeof line, "%s vs %s", names[who(v, v->view)], names[who(v, !v->view)]);
+    say_at(v->ox, v->oy - 71, line, WHITE);
+    if (!hidden && high) put(v, &art_pp_ball, ball, bx, by, 0);
+    if (!g->tick) say_at(x, cy - 24, me_seat < 0 ? names[who(v, v->view)] : "You", YELLOW); // during the countdown
+    if (g->phase == SERVE && g->server == v->view && me_seat >= 0) text_at(4, 168, g->aiming ? "Let go in the red box! Left/Right: aim" : "Hold A: fast serve  B: spin serve", WHITE);
     if (g->flash) shade(0, 0, GW, GH, 0xFFFF, g->flash * 8 / 5); // PERFECT: white, fading
 }
 
-const GameDef game_pingpong = { "Ping Pong", "First to 5 points, 2 ahead", { "+: Move. You hit by yourself", "A: Hold, let go to hit it hard", "B: The same with your backhand" },
-                                2, 0, SONG_PINGPONG, GAME(Pong), start, step, draw };
+static void icon(int x, int y, int tick) { // a big paddle on the blue table, and the ball bounces off it
+    int t = tick % 60, k = t < 30 ? t : 60 - t, ink = RGB(32, 24, 40), hit = k < 4;
+    rect(x, y, 48, 32, RGB(40, 104, 216));
+    rect(x, y + 2, 48, 1, RGB(248, 248, 248)); rect(x, y + 29, 48, 1, RGB(248, 248, 248));
+    rect(x + 32, y, 3, 32, ink); // the net
+    for (int i = 1; i < 32; i += 3) rect(x + 33, y + i, 1, 1, RGB(200, 208, 224));
+    x += hit;
+    for (int e = 1; e >= 0; e--) for (int i = 0; i < 9; i++) rect(x + 3 + i - e, y + 25 - i - e, 4 + 2 * e, 4 + 2 * e, e ? ink : RGB(208, 152, 88)); // the handle, and its edge
+    disc(x + 17, y + 13, 10, 10, ink); disc(x + 17, y + 13, 9, 9, RGB(232, 48, 48));
+    disc(x + 14, y + 9, 2, 2, RGB(248, 152, 136));
+    x -= hit;
+    int bx = x + 29 + k * 14 / 30, by = y + 13 - k / 6;
+    for (int e = 1; e >= 0; e--) for (int i = 0; i < 3; i++) rect(bx - 3 + i - e, by - 1 - i - e, 7 - 2 * i + 2 * e, 3 + 2 * i + 2 * e, e ? ink : RGB(248, 248, 248));
+}
+
+// The how-to: line 0 runs after the other one's shots, line 1 and 2 hit hard with A and with B.
+static int demo(const void *state, const Match *m, int p, int line) {
+    const Pong *g = state;
+    int s = p == g->seat[1], d = side(s), frames = 0, down = m->held[p] & (BTN_A | BTN_B);
+    const Player *me = &g->p[s];
+    if (g->phase == SERVE) {
+        int key = line == 2 ? BTN_B : BTN_A;
+        if (g->server != s || g->timer < 20) return 0;
+        return g->aiming ? (g->mark < (g->target - 3) * PONE ? down : 0) : key;
+    }
+    if (g->phase != RALLY) return 0;
+    int32_t to = 0;
+    if (g->hitter != s && !g->serve_pending) { // where will the ball be when it gets to me?
+        Ball b = g->ball;
+        for (; frames < 150 && d * b.z < me->z - PX(2); frames++) step_ball(&b);
+        to = d * b.x;
+    }
+    int hard = me->charging || (line < 0 ? g->hits & 2 : line ? !s : s), key = line == 2 || (line <= 0 && g->hits & 4) ? BTN_B : BTN_A, b = 0;
+    if (me->charging) key = me->charging > 0 ? BTN_A : BTN_B;
+    if (frames && hard) to -= (key == BTN_A ? 1 : -1) * PX(9); // the ball on the strong side
+    if (me->x < to - PX(2)) b = BTN_RIGHT; else if (me->x > to + PX(2)) b = BTN_LEFT;
+    if (hard && g->hitter != s && !g->serve_pending && frames < 44 && (g->bounces != 1 || reach_dz(g, s) < PX(-5))) b |= key;
+    return b;
+}
+
+const GameDef game_pingpong = { "Ping Pong", "First to 5 points, 2 ahead", { "+: Move. You hit by yourself", "A: Hold, let go to serve, smash", "B: The same with your backhand" },
+                                2, 0, SONG_PINGPONG, GAME(Pong), start, step, draw, TEAMS_NO, icon, demo };

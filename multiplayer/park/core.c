@@ -330,8 +330,12 @@ static void in_room(int held, int press, int start) {
     send = leaving ? 0 : held & ~swallow;
     if (end_game) { end_game--; send = BTN_END; }
     if (skip) { skip--; send = BTN_SKIP; }
+    static int retry; // after losing the room: 3 more tries of 10 seconds. A new place, the same character
     int joined = net.seat >= 0;
     net_tick(&net, send);
+    if (joined && net.status == NET_ON) retry = 3;
+    if (net.status == NET_LOST && !hosting && retry > 0) { retry--; leaving = 0; net_join(&net, link_send, &me_ctx, me_chr); return; }
+    if (net.status != NET_ON && net.status != NET_JOINING) retry = 0;
     const char *why = net.status == NET_CLOSED ? "The host closed the room." : net.status == NET_LOST ? joined ? "The connection was lost." : "Couldn't join that room.\nIs the host still there?" :
         net.status == NET_FULL ? "That room is full." : net.status == NET_OLD ? "That Miyoo has another version\nof Christmas Park." : NULL;
     if (why) { fail(why); if (joined) back = MENU; }

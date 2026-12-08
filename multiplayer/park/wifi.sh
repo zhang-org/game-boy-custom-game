@@ -72,6 +72,7 @@ wpa=2
 wpa_key_mgmt=WPA-PSK
 rsn_pairwise=CCMP
 wpa_passphrase=$key
+wpa_group_rekey=0
 C
     for try in 1 2 3; do
         $sys/bin/hostapd -B -i wlan1 $run/hostapd.conf && sleep 1 && pgrep hostapd >/dev/null && break

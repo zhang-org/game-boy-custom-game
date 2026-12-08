@@ -110,7 +110,7 @@ static void deliver(void) {
 }
 static void network(int n, struct Wifi w, const char *what, int trouble) {
     static Room truth[HISTORY * 4];
-    int checks = 0, wrong = 0, seconds = 60;
+    int checks = 0, wrong = 0, seconds = getenv("SECONDS_LONG") ? atoi(getenv("SECONDS_LONG")) : 60;
     wifi = w; in_air = now_ms = bytes = packets = 0;
     memset(net, 0, sizeof net);
     for (int i = 0; i < n; i++) ids[i] = i;

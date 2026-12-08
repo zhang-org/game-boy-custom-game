@@ -1,16 +1,18 @@
 // Sled Race: everyone slides down the same long hill, side by side. First over the finish line wins.
 // A jumps (hold it: higher). A again in the air does a flip: landing it is a boost, landing it not even
-// 60% done is a flop: a bit slower, never a tumble. A press too close to landing is not a flip at all (it is the next jump). A flip also keeps you up like holding A.
-// B throws a snowball at the next person in front of you: splat, they slow down. Being in the air when it lands dodges it. Every 7 seconds you have a new one.
+// 60% done is a flop: a bit slower, never a tumble. A press too close to landing is not a flip at all (it is the next jump).
+// Tapping A again while the flip still turns: no boost, so hammering A doesn't beat good timing. A flip also keeps you up like holding A.
+// After a landing the next jump waits REST frames, so a masher hops less and meets logs and rocks like everyone else (masher vs 3 skilled bots: 51% of wins before, 19% after).
+// B throws a snowball at the next person in front of you: splat, they slow down. Being in the air when it lands dodges it. Every 7 seconds you have a new one, in last place every 4.
 // Landing on a downhill part (white snow) is fast. Stars and ice: fast. Logs and rocks: tumble. Snow piles: slow. Ramps: a big jump.
-// Whoever is behind gets up to 6% more speed. It ends 8 seconds after the first finish.
+// Whoever is behind gets up to 12% more speed. It ends 12 seconds after the first finish.
 #include "../park.h"
 
 enum { LEN = 9600, NODES = LEN / 32 + 24, THINGS = 80, START_X = 64, // pixels; the hill has a height every 32 pixels
-       LAST = 100 * 60, WAIT = 8 * 60, TUMBLE = 42, RAMP_W = 38, RAMP_H = 14, LANE = 13,
-       FLY = 60, MAKE = 7 * 60, CALM = 180 }; // frames: a snowball flies, a new one is ready, no new one is thrown at you after a splat
+       LAST = 100 * 60, WAIT = 12 * 60, TUMBLE = 42, RAMP_W = 38, RAMP_H = 14, LANE = 13,
+       REST = 10, FLY = 60, MAKE = 7 * 60, MAKE_LAST = 4 * 60, CALM = 180 }; // frames: a snowball flies, a new one is ready, no new one is thrown at you after a splat
 enum { LOG, ROCK, ICE, DRIFT, RAMP, STAR };
-enum { W_NONE, W_FAST, W_FLIP, W_DOUBLE, W_OOF, W_DEEP, W_SPLAT, W_HIT, W_DODGE, W_FIRST, W_FLOP };
+enum { W_NONE, W_FAST, W_FLIP, W_DOUBLE, W_OOF, W_DEEP, W_SPLAT, W_HIT, W_DODGE, W_FIRST, W_FLOP, W_WILD };
 typedef struct { int16_t x; uint8_t kind, size; } Thing; // size: width of ice, half the width of a snow pile, height of a star; 1: the second log of a pair
 typedef struct {
     int32_t x, y, v, vy;        // y grows down; y is where the sled touches the snow
@@ -20,7 +22,7 @@ typedef struct {
     int16_t air, fast, down, safe, land, word_t; // frames: in the air, boost left, tumble left, can't be hit, since landing, word left
     int16_t make, ball, calm;   // frames: until you can throw, until a snowball lands on you (0: none), nobody can throw at you
     int16_t flip;               // how much of the turn is left
-    uint8_t jumped, buffer, flips, from, word, next, rolling; // from: who threw it. next: the first thing that isn't far behind yet. rolling: on ice or in a snow pile
+    uint8_t jumped, buffer, flips, from, to, wild, word, next, rolling; // from: who threw it. to: who you threw at. wild: hammered A during a flip. next: the first thing that isn't far behind yet. rolling: on ice or in a snow pile
 } Rider;
 typedef struct {
     int16_t h[NODES];           // in quarter pixels
@@ -87,7 +89,7 @@ static void start(void *state, Match *m) {
 
 static void say(Rider *r, int word) { r->word = word; r->word_t = 50; }
 static void tumble(Rider *r, Match *m, int p) {
-    r->down = TUMBLE; r->safe = TUMBLE + 36; r->fast = r->buffer = r->air = r->ang = r->flip = r->flips = 0;
+    r->down = TUMBLE; r->safe = TUMBLE + 36; r->fast = r->buffer = r->air = r->ang = r->flip = r->flips = r->wild = 0;
     r->v = r->v * 3 / 10;
     say(r, W_OOF); sfx(m, SFX_CRASH, p);
 }
@@ -117,7 +119,7 @@ static void move(Sled *g, Match *m, int p, int leader) {
     if (surface == ICE) { r->fast = r->fast < 24 ? 24 : r->fast; if (r->rolling != ICE) { say(r, W_FAST); sfx(m, SFX_GLINT, p); } }
     if (surface == DRIFT) { top = 200; r->fast = 0; if (r->rolling != DRIFT) { say(r, W_DEEP); sfx(m, SFX_SNOW_ROLL, p); } }
     r->rolling = surface;
-    top += top * clampi(leader - r->x, 0, 400 * ONE) / (400 * ONE / 6) / 100;
+    top += top * (clampi(leader - r->x, 0, 600 * ONE) / (50 * ONE)) / 100;
     if (r->down) top = 220;
     int brake = 8; // after the finish the winner slides furthest, so people don't stop on top of each other
     if (r->fin) { top = 0; for (int q = 0; q < MAXP; q++) if (g->r[q].fin && g->r[q].fin < r->fin) brake += 6; }
@@ -142,7 +144,7 @@ static void move(Sled *g, Match *m, int p, int leader) {
             if (r->y + r->vy + 50 < floor - 40 && r->v > 700 && !r->down) { r->air = 1; r->jumped = 0; } // over the top of a bump
             else { r->y = floor; r->vy = s * r->v / 256; r->ang = s * 39 / 256; }
         }
-        if (!r->air && r->buffer && !r->down && floor == hill(g, r->x)) jump(r, m, p);
+        if (!r->air && r->buffer && !r->down && r->land >= REST && floor == hill(g, r->x)) jump(r, m, p);
     } else if (!r->jumped && r->air < 8 && r->buffer) jump(r, m, p);
     if (r->air) {
         r->air++;
@@ -150,17 +152,19 @@ static void move(Sled *g, Match *m, int p, int leader) {
         r->y += r->vy;
         r->ang += clampi(s * 39 / 256 - r->ang, -5, 5);
         int fall = r->vy - s * r->v / 256, soon = floor - r->y < fall * 18 + 8100; // lands within 18 frames: too late to finish a flip, so A is for the next jump instead (no flop by a late press)
+        if (r->flip > 80 && pressed & BTN_A) r->wild = 1;
         if (r->flip) { r->flip = clampi(r->flip - 9, 0, 256); if (!r->flip) r->flips++; }
         else if (r->buffer && !soon && r->air > 3) { r->flip = 256; r->buffer = 0; sfx(m, SFX_WHOOSH, p); }
         if (r->y >= floor) {
-            int flips = r->flips + (r->flip > 0), air = r->air, flop = r->flip > 100;
-            r->y = floor; r->vy = s * r->v / 256; r->air = r->flip = r->flips = 0;
+            int flips = r->flips + (r->flip > 0), air = r->air, flop = r->flip > 100, wild = r->wild;
+            r->y = floor; r->vy = s * r->v / 256; r->air = r->flip = r->flips = r->wild = 0; if (air > 12) r->land = 0;
             if (flop) { r->v = r->v * 7 / 10; r->fast = r->land = 0; r->ang = s * 39 / 256; say(r, W_FLOP); sfx(m, SFX_BUMP, p); }
             else {
                 r->ang = s * 39 / 256;
                 if (air > 12) {
                     r->land = 0;
-                    if (flips) { r->fast = clampi(r->fast + flips * 45, 0, 150); say(r, flips > 1 ? W_DOUBLE : W_FLIP); sfx(m, SFX_PERFECT, p); }
+                    if (flips && wild) { say(r, W_WILD); sfx(m, SFX_LAND, p); }
+                    else if (flips) { r->fast = clampi(r->fast + flips * 45, 0, 150); say(r, flips > 1 ? W_DOUBLE : W_FLIP); sfx(m, SFX_PERFECT, p); }
                     if (s > 56) { r->fast = clampi(r->fast + 30, 0, 150); if (!flips) { say(r, W_FAST); sfx(m, SFX_HB_GOOD, p); } }
                     else if (s < -24 && !flips) { r->v = r->v * 17 / 20; sfx(m, SFX_BUMP, p); } // a small bump
                     else if (!flips) sfx(m, SFX_LAND, p);
@@ -199,9 +203,10 @@ static void throw_ball(Sled *g, Match *m, int p) {
         if (!o->fin && !o->ball && !o->calm && (to < 0 || o->x < g->r[to].x)) to = q;
     }
     if (!front) say(r, W_FIRST);
-    if (to < 0) { sfx(m, SFX_MISS, p); return; }
-    g->r[to].ball = FLY; g->r[to].from = p;
-    r->make = MAKE;
+    if (to < 0) { sfx(m, SFX_EMPTY, p); return; }
+    g->r[to].ball = FLY; g->r[to].from = p; r->to = to;
+    r->make = MAKE_LAST;
+    for (int q = 0; q < MAXP; q++) if (m->here[q] && g->r[q].x < r->x) r->make = MAKE;
     sfx(m, SFX_CAST, p); sfx(m, SFX_CAST, to);
 }
 static void fly(Sled *g, Match *m, int p) {
@@ -210,7 +215,7 @@ static void fly(Sled *g, Match *m, int p) {
     if (r->air) { r->calm = CALM / 2; say(r, W_DODGE); sfx(m, SFX_POINT, p); sfx(m, SFX_MISS, r->from); return; }
     r->calm = CALM;
     if (!r->down) { r->v /= 2; r->fast = 0; say(r, W_SPLAT); }
-    sfx(m, SFX_SMASH, p);
+    sfx(m, SFX_SNOWED, p);
     say(o, W_HIT); sfx(m, SFX_POINT, r->from);
 }
 
@@ -224,11 +229,12 @@ static void step(void *state, Match *m) {
         move(g, m, p, leader);
         if (!r->fin && r->x >= LEN * ONE) {
             r->fin = m->tick + 1; r->buffer = 0;
+            m->score[p] = 100000000 - r->fin * 4096 + clampi((r->x - LEN * ONE) * 4095 / (r->v + 1), 0, 4095); // the same frame: who crossed the line first
             sfx(m, SFX_RECORD, p);
-            if (!g->first) { g->first = r->fin; sfx(m, SFX_BELLS, EVERYONE); }
+            if (!g->first) { g->first = r->fin; sfx(m, SFX_BELLS, EVERYONE); sfx(m, SFX_CHEER, p); }
         }
         racing += !r->fin;
-        m->score[p] = r->fin ? 1000000 - r->fin : r->x >> 8;
+        if (!r->fin) m->score[p] = r->x >> 8;
     }
     for (int p = 0; p < MAXP; p++) if (m->here[p]) fly(g, m, p);
     int off = rnd(m, MAXP); // who throws first in the same frame is random, so seats don't decide
@@ -298,7 +304,7 @@ static void rider(const Match *m, int p, int pose, int x, int y, int angle) {
     const Sheet *s = &art_people[m->who[p]];
     const uint16_t *px = s->px + pose * s->w * s->h;
     int si = isin(angle), co = icos(angle);
-    for (int dy = -22; dy <= 22; dy++) for (int dx = -22; dx <= 22; dx++) {
+    for (int dy = -27; dy <= 27; dy++) for (int dx = -27; dx <= 27; dx++) {
         int lx = ((dx * co + dy * si + 128) >> 8) + 14, ly = ((dy * co - dx * si + 128) >> 8) - 12, c = -1; // 0, 0 is the middle of the sled's bottom
         if (lx < 0 || lx >= 28 || ly < -36 || ly >= 0) continue;
         char k = ly >= -9 ? sled_art[ly + 9][lx] : '.';
@@ -308,11 +314,19 @@ static void rider(const Match *m, int p, int pose, int x, int y, int angle) {
     }
 }
 
+// A small triangle that points left, right, up or down (0 to 3)
+static void pointer(int x, int y, int way, int color) {
+    for (int edge = 1; edge >= 0; edge--) for (int i = -edge; i < 5 + edge; i++) {
+        int half = i + edge, d = way & 1 ? 2 - i : i - 2, c = edge ? RGB(32, 24, 40) : color;
+        if (way < 2) rect(x + d, y - half, 1, half * 2 + 1, c); else rect(x - half, y + d, half * 2 + 1, 1, c);
+    }
+}
+
 static int place(const Match *m, int p) { int n = 1; for (int q = 0; q < MAXP; q++) n += m->here[q] && m->score[q] > m->score[p]; return n; }
 
 static void draw(const void *state, const Match *m, int me) {
     const Sled *g = state;
-    static const char *const words[] = { "", "Fast!", "Flip!", "Double flip!", "Oof!", "Deep snow!", "Splat!", "Hit!", "Dodged!", "You're in front!", "Flop!" };
+    static const char *const words[] = { "", "Fast!", "Flip!", "Double flip!", "Oof!", "Deep snow!", "", "", "Dodged!", "You're in front!", "Flop!", "Too wild! Tap A once" };
     static const char *const places[] = { "", "1st", "2nd", "3rd", "4th" };
     int eye = me, lane[4], lanes = 0;
     if (me < 0 || !m->here[me]) { // only watching: look at the leader
@@ -415,12 +429,11 @@ static void draw(const void *state, const Match *m, int me) {
         if (p < 0 || !m->here[p]) continue;
         const Rider *r = &g->r[p];
         int x = (r->x >> 8) + shift + 1, y = (r->y >> 8) - cam_y - deep - 4, snow = ((hill(g, r->x) - lift(g, r->next, r->x)) >> 8) - cam_y - deep - 4;
-        if (x < -30 || x > GW + 30) { // too far away: an arrow at the edge
-            int ex = x < 0 ? 4 : GW - 5, ey = clampi(top[x < 0 ? EDGE : GW + EDGE - 1] - deep - 14, 24, 150);
-            for (int i = 0; i < 6; i++) rect(x < 0 ? ex + i - 3 : ex - i + 3, ey - i - 1, 1, i * 2 + 3, RGB(32, 24, 40));
-            for (int i = 0; i < 5; i++) rect(x < 0 ? ex + i - 2 : ex - i + 2, ey - i, 1, i * 2 + 1, seat_color[p]);
+        if (x < -14 || x > GW + 14) { // out of the picture: an arrow at the edge
+            pointer(x < 0 ? 5 : GW - 6, clampi(top[x < 0 ? EDGE : GW + EDGE - 1] - deep - 14, 24, 150), x > 0, seat_color[p]);
             continue;
         }
+        if (y < 30 || y > GH + 16) { pointer(x, y < 30 ? 19 : GH - 8, y < 30 ? 2 : 3, seat_color[p]); continue; }
         if (r->air) for (int i = -10; i <= 10; i++) { // its shadow on the snow
             int c = x + i - k * 3 + EDGE;
             if (c >= 0 && c < GW + EDGE) shade(x + i, top[c] - up[c] - deep - 5, 1, abs(i) < 7 ? 3 : 2, RGB(40, 56, 112), 14);
@@ -450,11 +463,14 @@ static void draw(const void *state, const Match *m, int me) {
             disc(bx, by, 6, 6, RGB(32, 24, 40)); disc(bx, by, 5, 5, RGB(184, 208, 248)); disc(bx - 1, by - 1, 3, 3, RGB(248, 248, 248));
         }
         if (p != me) continue;
-        int warn = r->ball && !r->fin && !r->down;
-        if (warn && r->ball < 36 && !r->air) text_big(clampi(x, 40, 200), clampi(y - 52, 30, 170), "Jump!", r->ball / 4 & 1 ? RED : YELLOW, 1);
-        else if (r->air && r->air < 24 && r->vy < -300 && m->tick < 20 * 60 && !r->flip && !r->flips && r->jumped) text(clampi(x, 40, 200), clampi(y - 46, 26, 170), "A: Flip!", WHITE); // a hint, only early in the race
-        else if (r->word_t) text(clampi(x, 40, 200), clampi(y - 46 - (50 - r->word_t) / 5, 26, 170), words[r->word], r->word == W_OOF || r->word == W_SPLAT || r->word == W_FLOP || r->word == W_DEEP ? WHITE : YELLOW);
-        else if (!r->air) sprite(&art_arrow, m->tick / 16 & 1, x - 1, y - 42, 0);
+        // below your sled, where nobody else is
+        int wx = clampi(x, 64, 176), wy = clampi(snow + 22, 60, 154);
+        char t[40];
+        snprintf(t, sizeof t, r->word == W_SPLAT ? "Splat! By %s" : r->word == W_HIT ? "You hit %s!" : "%s", r->word == W_SPLAT ? names[m->who[r->from]] : r->word == W_HIT ? names[m->who[r->to]] : words[r->word]);
+        if (r->ball && !r->fin && !r->down && r->ball < 36 && !r->air) text(x, wy, "Jump!", r->ball / 4 & 1 ? RED : YELLOW);
+        else if (r->air && r->air < 24 && r->vy < -300 && m->tick < 20 * 60 && !r->flip && !r->flips && r->jumped) text(x, wy, "A: Flip!", WHITE); // a hint, only early in the race
+        else if (r->word_t) text(wx, wy, t, r->word == W_OOF || r->word == W_SPLAT || r->word == W_FLOP || r->word == W_WILD || r->word == W_DEEP ? WHITE : YELLOW);
+        else pointer(x, snow + 12 + (m->tick / 16 & 1), 2, RGB(248, 224, 48));
     }
 
     // top: how far everyone is
@@ -471,12 +487,50 @@ static void draw(const void *state, const Match *m, int me) {
         disc(14, 170, 8, 8, RGB(32, 24, 40)); disc(14, 170, 7, 7, RGB(56, 72, 136));
         disc(14, 170, size, size, ready ? RGB(248, 248, 248) : RGB(152, 176, 224));
         if (ready && place(m, me) > 1) text_at(27, 172, "B: Throw", m->tick / 16 & 1 ? YELLOW : WHITE);
-        if (my->fin) { char t[30]; snprintf(t, sizeof t, "%s!  %d.%02d s", places[clampi(place(m, me), 1, 4)], (int)my->fin / 60, (int)my->fin % 60 * 100 / 60); text(120, 30, t, YELLOW); }
+        if (my->fin) { char t[30]; int c = (100000000 - m->score[me]) / 4096 * 100 / 60; snprintf(t, sizeof t, "%s!  %d.%02d s", places[clampi(place(m, me), 1, 4)], c / 100, c % 100); text(120, 30, t, YELLOW); }
         else if (m->tick > 60) text(222, 172, places[clampi(place(m, me), 1, 4)], place(m, me) == 1 ? YELLOW : WHITE);
     }
     int left = g->first ? (g->first + WAIT - m->tick + 59) / 60 : 99;
-    if (left <= 8 && left > 0 && !m->over) { char t[20]; snprintf(t, sizeof t, "Ends in %d", left); text(150, 172, t, WHITE); }
+    if (left <= WAIT / 60 && left > 0 && !m->over) { char t[20]; snprintf(t, sizeof t, "Ends in %d", left); text(150, 172, t, WHITE); }
 }
 
-const GameDef game_sled = { "Sled Race", "Be the first one down the hill", { "A: Jump. Hold it to jump higher", "A: Again in the air: flip, boost!", "B: Snowball whoever is ahead" },
-                            4, 0, SONG_SLED, GAME(Sled), start, step, draw };
+// ---- the game picker and the how-to
+static void icon(int x, int y, int tick) { // a big red sled jumps over a log on a steep hill
+    int k = tick % 80, up = k > 18 && k < 58 ? (k - 18) * (58 - k) / 50 : 0, log = 62 - k;
+    rect(x, y, 48, 32, RGB(40, 56, 128));
+    rect(x + 42, y + 4, 2, 2, 0xFFFF); rect(x + 35, y + 9, 1, 1, 0xFFFF); rect(x + 6, y + 3, 1, 1, 0xFFFF);
+    for (int i = 0; i < 48; i++) { int g = y + 21 + i / 6; rect(x + i, g, 1, y + 32 - g, 0xFFFF); if ((i + k) % 16 < 6) rect(x + i, g + 2, 1, 1, RGB(160, 188, 240)); }
+    for (int i = -4; i <= 4; i++) if (log + i >= 0 && log + i < 48) { // the log's round end
+        int h = abs(i) == 4 ? 2 : abs(i) == 3 ? 3 : 4, cy = y + 18 + clampi(log, 0, 47) / 6;
+        rect(x + log + i, cy - h, 1, h * 2 + 1, RGB(32, 24, 40));
+        if (abs(i) < 4) rect(x + log + i, cy - h + 1, 1, h * 2 - 1, abs(i) < 2 ? RGB(176, 112, 56) : RGB(232, 184, 120));
+    }
+    int sx = x + 3, sy = y + 16 - up;
+    sprite(&art_mini[CHARLY], MINI_SIDE, sx + 12, sy - 3, 0);
+    rect(sx + 5, sy + 1, 16, 4, RGB(32, 24, 40)); // the board hides the legs
+    for (int j = 0; j < 9; j++) for (int i = 0; i < 28; i++) {
+        char c = sled_art[j][i];
+        if (c != '.') rect(sx + i, sy + j, 1, 1, c == 'X' || c == 'w' ? RGB(240, 56, 56) : c == 'x' ? RGB(176, 24, 40) : c == 'k' ? RGB(32, 24, 40) : RGB(200, 208, 224));
+    }
+}
+static int demo(const void *state, const Match *m, int p, int line) {
+    const Sled *g = state;
+    const Rider *r = &g->r[p];
+    int b = 0, jump = line < 0 && r->ball && r->ball < 14, near = 999, lead = (r->x - g->r[0].x) >> 8; // jump: out of the way of a snowball
+    for (int i = r->next; i < g->things; i++) {
+        int d = g->thing[i].x - (r->x >> 8);
+        if (g->thing[i].kind != ICE && g->thing[i].kind != RAMP && g->thing[i].kind != STAR && d > 0 && d < near) near = d;
+    }
+    if (near < 16 + r->v / 40) jump = 1;
+    // the others stay a little ahead of seat 0, so it has someone to throw at: at first seat 0 hops (slow), they just slide. On line 2 they stay on the snow: splat
+    int flip = p ? m->tick > 150 && line != 2 && lead < 45 + p * 30 : line == 1 || (line < 0 && m->tick % 540 > 360);
+    if (flip ? near > 230 && r->land > 12 + p * 5 : near > 110 && !p && line < 1 && m->tick % 540 < 180 && r->land > 30) jump = 1;
+    if (!r->air) { if (jump && !(m->held[p] & BTN_A)) b = BTN_A; }
+    else if (r->flip || r->vy < -250) b = m->held[p] & BTN_A; // hold it
+    else if (flip && !r->flips && !(m->held[p] & BTN_A)) b = BTN_A;
+    if (!r->make && !r->down && m->tick % 24 < 6 && (p ? line < 0 : line < 0 || line == 2)) b |= BTN_B;
+    return b;
+}
+
+const GameDef game_sled = { "Sled Race", "Be the first one down the hill", { "A: Jump over logs and rocks", "A: Tap once in the air: a boost!", "B: Snowball whoever is ahead" },
+                            4, 0, SONG_SLED, GAME(Sled), start, step, draw, TEAMS_NO, icon, demo };

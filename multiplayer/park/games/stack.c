@@ -1,22 +1,24 @@
 // Present Stack (together): everyone drops their own wrapped presents into the same sleigh, all at the same time.
-// A full row gets packed into Santa's bag. Pack 8 + 2 rows per player within 100 seconds.
+// A full row gets packed into Santa's bag. Pack 12, 14 or 15 rows (2, 3 or 4 people) within 100 seconds.
 // - Falling presents pass through each other. When one lands, falling ones that overlap it are pushed up.
-// - Stack over the top: "Whoops!", the top 8 rows (half the sleigh) fall off. Never game over, and no other punishment.
+// - Stack over the top: "Whoops!", the top 6 rows fall off. Never game over, and no other punishment.
+//   A drop with UP never does that: over the top it only rests for a moment, so it can still go somewhere else. And a full row saves you.
 // - Holes: after a full row is packed (and after a "Whoops!") everything left tumbles straight down, so all holes close.
 //   That can fill more rows: a chain. So one row anywhere always repairs the whole sleigh.
 // - Stars: half the goal 1, the goal 2, the goal with 25 seconds left 3. If someone leaves, the rest of the goal shrinks.
 #include "../park.h"
 
-enum { ROWS = 15, COLS = 20, CELL = 9, TOP = 16, TIME = 100 * 60, FAST = 25 * 60, FLASH = 26, FLY = 40, SPILL = 60, WAIT = 14, LOCK = 30, OFF = 8 };
+enum { ROWS = 15, COLS = 20, CELL = 9, TOP = 16, TIME = 100 * 60, FAST = 25 * 60, FLASH = 26, FLY = 40, SPILL = 60, WAIT = 14, LOCK = 30, OFF = 6, DANGER = 3 };
 enum { SHAPES = 8, BOW = 256 };
 // A cell in the sleigh: 0 is empty, else seat + 1, plus the sides where its present goes on (16 left, 32 right, 64 up, 128 down), plus BOW.
-typedef struct { int32_t x, y, shape, turn, next, fall, lock, moves, repeat, wait, home, soft; } Piece; // wait: frames until the next one appears
+typedef struct { int32_t x, y, shape, turn, next, fall, lock, moves, repeat, wait, home, soft, drop; } Piece; // wait: frames until the next one appears. drop: UP waits until left and right are let go
 typedef struct { int32_t t, x, y, w, from; } Landing; // the last landing, for the picture
 typedef struct { int32_t t, y, seat; } Packed;
 typedef struct {
     int32_t cols, goal, packed, people;
     int32_t time, done;             // frames used; done counts up once the goal is reached
     int32_t whoops, cheer;          // ticks of the last ones, 0: never
+    int32_t warned;                 // tick of the last "too high" sound
     int32_t combo;                  // rows packed at once
     int32_t tumble, chain;          // tumble: frames since things began to fall into the holes, 0: not now; chain: how many tumbles in a row filled one
     uint16_t cell[ROWS][COLS], spilled[OFF][COLS];
@@ -54,6 +56,16 @@ static int fits(const Stack *g, const Piece *p, int dx, int dy, int turn) {
     }
     return 1;
 }
+static int too_high(const Stack *g, int x) { // how many cells of this column are in the danger rows
+    int y = 0;
+    while (y < DANGER && !g->cell[y][x]) y++;
+    return DANGER - y;
+}
+static int over_top(const Piece *p) {
+    int x, y, over = 0;
+    for (int i = 0; i < shapes[p->shape].n; i++) { where(p->shape, p->turn, i, &x, &y); over |= p->y + y < 0; }
+    return over;
+}
 static uint16_t look(const Piece *p, int seat, int i) { // what cell i of a piece looks like
     int x, y, a, b, v = seat + 1;
     where(p->shape, p->turn, i, &x, &y);
@@ -74,7 +86,7 @@ static void unstick(Stack *g, Piece *p) { // up, until it is free
 static void appear(Stack *g, Match *m, Piece *p) {
     p->shape = p->next;
     p->next = pick(m, p->shape);
-    p->turn = p->fall = p->lock = p->moves = p->wait = p->soft = 0; // soft: DOWN counts only after it was let go once
+    p->turn = p->fall = p->lock = p->moves = p->wait = p->soft = p->drop = 0; // soft: DOWN counts only after it was let go once
     p->x = clampi(p->home - shapes[p->shape].size / 2, 0, g->cols - shapes[p->shape].size);
     p->y = shapes[p->shape].n > 2 && shapes[p->shape].at[0][1] == 1 && (p->shape == 1 || p->shape == 3) ? -1 : 0; // flat ones start in the top row
     unstick(g, p);
@@ -85,7 +97,7 @@ static void start(void *state, Match *m) {
     if (n < 1) n = 1;
     g->people = n;
     g->cols = clampi(8 + 3 * n, 11, COLS);
-    g->goal = 8 + 2 * n;
+    g->goal = 8 + 2 * n - (n > 3); // the widest sleigh is the hardest to fill
     for (int p = 0; p < MAXP; p++) if (m->here[p]) {
         g->piece[p].home = g->cols * (2 * k++ + 1) / (2 * n);
         g->piece[p].next = pick(m, -1);
@@ -100,9 +112,9 @@ static void whoops(Stack *g, Match *m) {
     for (int x = 0; x < g->cols; x++) g->cell[OFF][x] &= (uint16_t)~64;
     g->whoops = m->tick + 1;
     g->tumble = 1;
-    sfx(m, SFX_CRASH, EVERYONE);
+    sfx(m, SFX_CRASH, EVERYONE); sfx(m, SFX_AWW, EVERYONE);
 }
-static void full_rows(Stack *g, Match *m) {
+static int full_rows(Stack *g, Match *m) {
     int rows = 0;
     for (int y = 0; y < ROWS; y++) {
         int full = !g->flash[y];
@@ -116,13 +128,14 @@ static void full_rows(Stack *g, Match *m) {
         g->packed += rows;
         g->combo = rows;
         g->cheer = m->tick + 1;
-        if (!g->done && g->packed >= g->goal) { g->done = 1; sfx(m, SFX_RECORD, EVERYONE); }
-        else sfx(m, before * 2 < g->goal && g->packed * 2 >= g->goal ? SFX_POINT : rows > 1 ? SFX_PERFECT : SFX_BELLS, EVERYONE);
+        if (!g->done && g->packed >= g->goal) { g->done = 1; sfx(m, SFX_WIN, EVERYONE); sfx(m, SFX_CHEER, EVERYONE); }
+        else sfx(m, before * 2 < g->goal && g->packed * 2 >= g->goal ? SFX_CHEER : g->chain ? SFX_TOY_DONE : rows > 1 ? SFX_PERFECT : SFX_BELLS, EVERYONE);
     }
+    return rows;
 }
 static void land(Stack *g, Match *m, int seat, int from) {
     Piece *p = &g->piece[seat];
-    int over = 0, left = COLS, right = 0, low = 0;
+    int over = 0, left = COLS, right = 0, low = 0, high = 0;
     for (int i = 0; i < shapes[p->shape].n; i++) {
         int x, y;
         where(p->shape, p->turn, i, &x, &y);
@@ -135,8 +148,9 @@ static void land(Stack *g, Match *m, int seat, int from) {
     g->landing[seat] = (Landing){ m->tick + 1, left, low, right - left + 1, from };
     p->wait = WAIT;
     sfx(m, from < p->y ? SFX_BUMP : SFX_LAND, seat);
-    full_rows(g, m);
-    if (over) whoops(g, m);
+    if (!full_rows(g, m) && over) whoops(g, m);
+    for (int x = 0; x < g->cols; x++) high |= too_high(g, x);
+    if (high && (!g->warned || m->tick - g->warned > 240)) { g->warned = m->tick + 1; sfx(m, SFX_ORDER_FAIL, EVERYONE); }
     for (int q = 0; q < MAXP; q++) if (m->here[q] && q != seat) unstick(g, &g->piece[q]);
 }
 static void pack_row(Stack *g, Match *m, int row) { // the row leaves, everything above moves down
@@ -158,11 +172,9 @@ static void tumble(Stack *g, Match *m) { // everything with a hole below it move
         if (y == 0) g->cell[0][x] = 0;
     }
     if (!moved) {
-        int before = g->packed;
         g->tumble = 0;
         g->chain++;
-        full_rows(g, m);
-        if (g->packed == before) g->chain = 0;
+        if (!full_rows(g, m)) g->chain = 0;
         return;
     }
     if (g->tumble == 2) sfx(m, SFX_CRUMBLE, EVERYONE);
@@ -174,12 +186,13 @@ static void tumble(Stack *g, Match *m) { // everything with a hole below it move
     for (int p = 0; p < MAXP; p++) if (m->here[p]) unstick(g, &g->piece[p]);
 }
 
-static void steer(Stack *g, Match *m, int seat) {
+static void steer(Stack *g, Match *m, int seat, int busy) { // busy: a row is leaving or things tumble, so there will be more room soon
     Piece *p = &g->piece[seat];
     int held = m->held[seat], hit = m->pressed[seat], side = held & (BTN_LEFT | BTN_RIGHT), moved = 0;
     int dir = side == BTN_LEFT ? -1 : side == BTN_RIGHT ? 1 : 0;
     if (!(held & BTN_DOWN)) p->soft = 1; // a thumb still down from the last present does not rush this one
     int down = held & BTN_DOWN && p->soft;
+    if (!(held & BTN_UP)) p->drop = 0; else if (hit & BTN_UP && !p->wait) p->drop = 1;
     p->repeat = !dir || hit & side ? 0 : p->repeat + 1; // also counts while waiting
     if (p->wait) { if (--p->wait == 0) appear(g, m, p); return; }
     if (dir && (p->repeat == 0 || (p->repeat >= 12 && p->repeat % 4 == 0)) && fits(g, p, dir, 0, p->turn)) {
@@ -197,17 +210,18 @@ static void steer(Stack *g, Match *m, int seat) {
             break;
         }
     }
-    if (hit & BTN_UP && !side) { // not with left or right: that's a thumb that slipped
+    if (p->drop && !side) { // not while left or right is down: that may be a thumb that slipped
         int from = p->y;
+        p->drop = 0;
         while (fits(g, p, 0, 1, p->turn)) p->y++;
-        land(g, m, seat, from);
-        return;
+        if (!over_top(p)) { land(g, m, seat, from); return; }
+        sfx(m, SFX_MISS, seat);
     }
     if (!fits(g, p, 0, 1, p->turn)) { // it lies on something: a moment to still slide it
         if (moved && p->moves < 10) { p->moves++; p->lock = 0; }
-        p->lock += down ? 3 : 1;
+        p->lock += down ? 2 : 1;
         p->fall = 0;
-        if (p->lock >= LOCK) land(g, m, seat, p->y);
+        if (p->lock >= LOCK && !(busy && over_top(p))) land(g, m, seat, p->y);
         return;
     }
     p->lock = 0; // it is in the air again (the row below it was packed)
@@ -233,11 +247,11 @@ static void step(void *state, Match *m) {
     }
     if (g->done) { if (++g->done > 80) m->over = 1; }
     else {
-        for (int p = 0; p < MAXP && !g->done; p++) if (m->here[p]) steer(g, m, p);
+        for (int p = 0; p < MAXP && !g->done; p++) if (m->here[p]) steer(g, m, p, flashing || g->tumble);
         if (!g->done) {
             g->time++;
             int left = TIME - g->time;
-            if (left <= 0) { g->time = TIME; m->over = 1; }
+            if (left <= 0) { g->time = TIME; m->over = 1; sfx(m, g->packed * 2 >= g->goal ? SFX_CHEER : SFX_AWW, EVERYONE); }
             else if (left <= 600 && left % 60 == 0) sfx(m, SFX_COUNTDOWN, EVERYONE);
         }
     }
@@ -250,7 +264,7 @@ static void draw_cell(int x, int y, int v, int s) { // s: 9 in the sleigh, 5 for
     int ribbon = seat == 3 || seat == 5 || seat == 7 ? seat == 3 ? RGB(216, 40, 48) : RGB(255, 255, 255) : RGB(255, 232, 136);
     int color = seat_color[seat], low = seat_shade[seat];
     if (s <= 5) mid = 1;
-    if (!(v & 240)) v |= BOW; // a piece that was cut off gets its own bow
+    int loose = !(v & (240 | BOW)); // a piece that was cut off: one ribbon, no bow, or the sleigh gets too busy
     rect(x, y, s, s, color);
     if (!(v & 64)) shade(x, y, s, 1, RGB(255, 255, 255), 16);
     if (!(v & 16)) shade(x, y, 1, s, RGB(255, 255, 255), 12);
@@ -259,6 +273,7 @@ static void draw_cell(int x, int y, int v, int s) { // s: 9 in the sleigh, 5 for
     if (v & (32 | BOW)) rect(x + mid, y + mid, s - mid, w, ribbon);
     if (v & (64 | BOW)) rect(x + mid, y, w, mid + w, ribbon);
     if (v & (128 | BOW)) rect(x + mid, y + mid, w, s - mid, ribbon);
+    if (loose) rect(x + mid, y + 1, w, s - 3, ribbon);
     if (!(v & 128)) rect(x, y + in, s, 1, dark);
     if (!(v & 32)) rect(x + in, y, 1, s, dark);
     if (v & BOW && s > 5) { // two loops and a knot
@@ -266,8 +281,11 @@ static void draw_cell(int x, int y, int v, int s) { // s: 9 in the sleigh, 5 for
         rect(x + 3, y + 3, 2, 2, low);
     }
 }
-static void draw_piece(const Piece *p, int seat, int x0, int y0, int dy, int how) { // how: 0 whole, 1 mine (white edge), 2 ghost
+static void draw_piece(const Piece *p, int seat, int x0, int y0, int dy, int how) { // how: 0 someone else's (darker), 1 mine (white edge), 2 ghost
     static const int8_t side[4][5] = { { 16, 0, 0, 1, CELL }, { 32, CELL - 1, 0, 1, CELL }, { 64, 0, 0, CELL, 1 }, { 0, 0, CELL - 1, CELL, 1 } };
+    int low = -9, top = 9;
+    for (int i = 0; i < shapes[p->shape].n; i++) { int x, y; where(p->shape, p->turn, i, &x, &y); if (y > low) low = y; if (y < top) top = y; }
+    if (p->y + dy + low < 0) dy = -p->y - top; // pushed out above the sleigh: show it in the top rows
     for (int i = 0; i < shapes[p->shape].n; i++) {
         int x, y, v = look(p, seat, i);
         where(p->shape, p->turn, i, &x, &y);
@@ -275,22 +293,24 @@ static void draw_piece(const Piece *p, int seat, int x0, int y0, int dy, int how
         if (y < 0) continue;
         x = x0 + (p->x + x) * CELL; y = y0 + y * CELL;
         if (how < 2) draw_cell(x, y, v, CELL);
-        else shade(x, y, CELL, CELL, seat_color[seat], 9);
-        if (how) for (int e = 0; e < 4; e++) if (!(v & (e == 3 ? 128 : side[e][0]))) rect(x + side[e][1], y + side[e][2], side[e][3], side[e][4], how == 1 ? RGB(255, 255, 255) : seat_color[seat]);
+        else shade(x, y, CELL, CELL, seat_color[seat], 14);
+        if (!how) shade(x, y, CELL, CELL, RGB(24, 28, 64), 12);
+        for (int e = 0; e < 4; e++) if (!(v & (e == 3 ? 128 : side[e][0]))) rect(x + side[e][1], y + side[e][2], side[e][3], side[e][4], how == 1 ? RGB(255, 255, 255) : seat_color[seat]);
     }
 }
 static void small_star(int x, int y, int on) {
-    static const char *const lit[] = { "...k...", "..kYk..", "kkkYkkk", "kYYYYYk", ".kYYYk.", "kYYkYYk", "kkk.kkk" }, *const off[] = { "...k...", "..kek..", "kkkekkk", "keeeeek", ".keeek.", "keekeek", "kkk.kkk" };
+    static const char *const lit[] = { "...k...", "..kYk..", "kkkYkkk", "kYYYYYk", ".kYYYk.", "kYYkYYk", "kkk.kkk" }, *const off[] = { "...k...", "..kEk..", "kkkEkkk", "kEEEEEk", ".kEEEk.", "kEEkEEk", "kkk.kkk" };
     art(on ? lit : off, 7, x, y, 0);
 }
 
 static void draw(const void *state, const Match *m, int me) {
     const Stack *g = state;
     char t[40];
-    int W = g->cols * CELL, H = ROWS * CELL, x0 = 120 - W / 2, y0 = TOP, now = m->tick + 1, base = TOP + H;
+    int W = g->cols * CELL, H = ROWS * CELL, x0 = 120 - W / 2 + (g->cols == COLS), y0 = TOP, now = m->tick + 1, base = TOP + H;
     int since = g->whoops ? now - g->whoops : 9999;
     if (since < 24) x0 += (since / 2 & 1 ? 1 : -1) * (24 - since) / 8;
-    backdrop(&art_night, 0, 0);
+    backdrop(&art_night, g->cols == COLS ? 90 : 0, 0); // the widest sleigh hides the moon
+    if (g->cols == COLS) rect(108, 14, 16, 2, RGB(8, 8, 40)); // also its top
     disc(120, 196, 190, 34, RGB(160, 192, 232)); disc(120, 199, 190, 34, RGB(232, 244, 255)); // a snow hill
 
     // the sleigh: runners, red body, candy cane posts
@@ -323,24 +343,24 @@ static void draw(const void *state, const Match *m, int me) {
             shade(x0 + W / 2 - half, y0 + y * CELL, half * 2, CELL, RGB(255, 255, 255), k / 3 & 1 ? 30 : 18);
         }
     }
-    // danger: a red glow at the top when the stack is high
+    // danger: red light on the columns that are too high
     int high = 0;
-    for (int y = 0; y < 4; y++) for (int x = 0; x < g->cols; x++) high |= g->cell[y][x];
-    if (high) shade(x0, y0, W, 5, RGB(255, 48, 48), 10 + (now / 8 & 1) * 10);
+    for (int x = 0; x < g->cols; x++) high |= too_high(g, x);
+    if (high && since >= SPILL) for (int x = 0; x < g->cols; x++) shade(x0 + x * CELL, y0, CELL, too_high(g, x) ? DANGER * CELL : 6, RGB(255, 32, 32), 12 + (now / 10 & 1) * 8);
 
-    if (me >= 0 && m->here[me] && !g->piece[me].wait && !g->done) {
-        int dy = 0;
-        while (fits(g, &g->piece[me], 0, dy + 1, g->piece[me].turn)) dy++;
-        if (dy) draw_piece(&g->piece[me], me, x0, y0, dy, 2);
-    }
     for (int p = 0; p < MAXP; p++) { // where things just landed
         const Landing *l = &g->landing[p];
         int k = l->t ? now - l->t : 99, x = x0 + l->x * CELL, y = y0 + (l->y + 1) * CELL;
         if (k < 8 && l->from + 1 < l->y) { int top = y0 + clampi(l->from, 0, ROWS) * CELL; shade(x, top, l->w * CELL, clampi(y - top, 0, H), RGB(255, 255, 255), 12 - k * 3 / 2); }
         if (k < 15) { sprite(&art_puff, k / 5, x - k / 3, y - 3, 1); sprite(&art_puff, k / 5, x + l->w * CELL + k / 3, y - 3, 0); }
     }
-    for (int k = 0; k < 2; k++) for (int p = 0; p < MAXP; p++)  // mine on top
-        if (m->here[p] && (p == me) == k && !g->piece[p].wait && !g->done) draw_piece(&g->piece[p], p, x0, y0, 0, k);
+    for (int p = 0; p < MAXP; p++) if (m->here[p] && p != me && !g->piece[p].wait && !g->done) draw_piece(&g->piece[p], p, x0, y0, 0, 0);
+    if (me >= 0 && m->here[me] && !g->piece[me].wait && !g->done) {
+        int dy = 0;
+        while (fits(g, &g->piece[me], 0, dy + 1, g->piece[me].turn)) dy++;
+        if (dy) draw_piece(&g->piece[me], me, x0, y0, dy, 2);
+        draw_piece(&g->piece[me], me, x0, y0, 0, 1);
+    }
 
     // the top rows that fell off
     if (since < SPILL) for (int y = 0; y < OFF; y++) for (int x = 0; x < g->cols; x++) if (g->spilled[y][x]) {
@@ -357,7 +377,7 @@ static void draw(const void *state, const Match *m, int me) {
         if (p == me) {
             Piece next = { .shape = g->piece[p].next };
             int up = next.shape == 1 || next.shape == 3;
-            text_at(clampi(side - text_width("Next") / 2, 1, 60), y + 18, "Next", WHITE);
+            text_at(clampi(side - text_width("Next") / 2, 0, 60), y + 18, "Next", WHITE);
             for (int i = 0; i < shapes[next.shape].n; i++) {
                 int a, b;
                 where(next.shape, 0, i, &a, &b);
@@ -400,12 +420,61 @@ static void draw(const void *state, const Match *m, int me) {
     int left = (TIME - g->time + 59) / 60;
     snprintf(t, sizeof t, "%d:%02d", left / 60, left % 60);
     text_at(236 - text_width(t), 8, t, left <= 10 ? RED : WHITE);
-    if (left * 60 >= FAST && !g->done) for (int i = 0; i < 3; i++) small_star(190 - i * 8, 7, 1); // still time for three stars
+    for (int i = 0, fast = TIME - g->time - FAST; i < 3; i++) // the stars so far. The third one blinks and goes when it's too late for it
+        if (i < 2 || m->stars > 2 || fast >= 0) small_star(174 + i * 8, 7, m->stars > i || (i == 2 && fast < 300 && now / 8 & 1));
     if (g->done) shade(x0, 48, W, 30, dark, 24);
     if (g->done) text_big(120, 70 - clampi(g->done, 0, 10), "All packed!", YELLOW, 2);
     else if (since < 80) text(120, 8, "Whoops!", RED);
     else if (g->cheer && now - g->cheer < 50) text(120, 8, g->chain ? "Chain!" : g->combo > 2 ? "Super pack!" : g->combo == 2 ? "Double!" : "Packed!", YELLOW);
+    else if (high && now / 10 % 4) text(120, 8, "Too high!", RED);
+}
+
+// ---- for the menus
+static void icon(int x, int y, int tick) { // a present falls into the last gap
+    static const struct { int8_t x, y; int16_t v; } at[12] = {
+        { 0, 12, 3 | 32 | BOW }, { 1, 12, 3 | 16 }, { 5, 12, 2 | 128 }, { 0, 20, 1 | 32 }, { 1, 20, 1 | 16 | 32 | BOW }, { 2, 20, 1 | 16 }, { 4, 20, 2 | 32 }, { 5, 20, 2 | 16 | 64 | BOW },
+        { 2, 0, 4 | 32 }, { 3, 0, 4 | 16 | 32 | 128 | BOW }, { 4, 0, 4 | 16 }, { 3, 8, 4 | 64 } };
+    int t = tick % 96, fall = clampi(t / 4 - 4, 0, 12);
+    rect(x, y, 48, 32, RGB(32, 40, 96));
+    for (int i = 0; i < 12; i++) draw_cell(x + at[i].x * 8, y + at[i].y + (i > 7 ? fall : 0), at[i].v, 8);
+    if (t > 66 && t < 88) shade(x, y + 12, 48, 16, RGB(255, 255, 255), t / 4 & 1 ? 26 : 12);
+    rect(x, y + 28, 48, 4, RGB(208, 32, 48)); rect(x, y + 28, 48, 1, RGB(248, 200, 64));
+}
+// Everyone looks for a low place without holes, near their own part of the sleigh. Line 0: move, a bit of DOWN, then UP. Line 1: turns.
+// The first rows wait for line 2.
+static int demo(const void *state, const Match *m, int p, int line) {
+    const Stack *g = state;
+    const Piece *q = &g->piece[p];
+    int t = m->tick + p * 5, best = -99999, to_x = q->x, to_turn = q->turn, fills = 0;
+    if (q->wait) return q->wait > 6 ? m->held[p] & BTN_UP : 0; // so you can see the button
+    if (line == 1 && !p && q->shape == 4) return t % 20 < 8 ? BTN_UP : 0; // turning a square shows nothing
+    if (line == 1 && !p) return m->tick % 30 > 11 ? 0 : m->tick / 30 % 4 < 2 ? BTN_A : BTN_B;
+    for (int turn = 0; turn < 4; turn++) for (int x = -2; x < g->cols; x++) {
+        Piece c = *q;
+        int v = 0, rows = 0;
+        c.x = x; c.turn = turn;
+        if (!fits(g, &c, 0, 0, turn)) continue;
+        while (fits(g, &c, 0, 1, turn)) c.y++;
+        for (int i = 0; i < shapes[c.shape].n; i++) {
+            int a, b, n = 0;
+            where(c.shape, turn, i, &a, &b);
+            a += x; b += c.y;
+            v += b * 6;
+            if (b < 0) { v -= 200; continue; }
+            if (!(look(&c, p, i) & 128)) for (int y = b + 1; y < ROWS && !g->cell[y][a]; y++) v -= 30;
+            for (int k = 0; k < g->cols; k++) n += g->cell[b][k] != 0;
+            for (int j = 0; j < shapes[c.shape].n; j++) { int e, f; where(c.shape, turn, j, &e, &f); n += c.y + f == b; }
+            rows += n == g->cols;
+        }
+        v = v * 4 / shapes[c.shape].n + (!rows ? 0 : !line && !p ? -150 : 60) - abs(x + shapes[c.shape].size / 2 - q->home) * (line == 0 || line == 1 ? 12 : 4) - abs(x - q->x) * 3 - (turn != q->turn);
+        if (v > best) { best = v; to_x = x; to_turn = turn; fills = rows; }
+    }
+    if (to_turn != q->turn) return t % 16 > 7 ? 0 : ((to_turn - q->turn) & 3) < 3 ? BTN_A : BTN_B;
+    if (to_x != q->x) return t % 16 > 7 ? 0 : to_x > q->x ? BTN_RIGHT : BTN_LEFT;
+    if (p && fills && (line == 0 || line == 1)) return 0;
+    if (!line && !p && q->y < 7) return BTN_DOWN;
+    return t % (line ? 40 : 20) < 8 ? BTN_UP : 0;
 }
 
 const GameDef game_stack = { "Present Stack", "Fill whole rows with presents", { "+: Move. Down: faster. Up: drop", "A: Turn. B: Turn back", "A full row closes all the holes" },
-                             4, 1, SONG_CLIMB_GIFT, GAME(Stack), start, step, draw };
+                             4, 1, SONG_HORSE, GAME(Stack), start, step, draw, TEAMS_NO, icon, demo };
