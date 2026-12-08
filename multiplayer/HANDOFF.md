@@ -4,7 +4,7 @@ For the Claude agent that builds this with Adam. Read [decision 0118](../docs/de
 
 ## Where it stands
 
-Built in `park/`: title screen, rooms, lobbies, Party Mode, all 18 games, teams, and three ways to connect (nearby, home Wi-Fi, far away). Decisions [0119](../docs/decisions/0119-multiplayer-connection.md) [0120](../docs/decisions/0120-multiplayer-other-networks.md) and [0122](../docs/decisions/0122-multiplayer-games-and-menus.md) say how. **Nobody has played it yet:** only bots and tests have. [PLAYTEST.md](PLAYTEST.md) is what Adam and Charly should try.
+Built in `park/`: title screen, rooms, lobbies, Party Mode, all 18 games, teams, and three ways to connect (nearby, home Wi-Fi, far away). Decisions [0119](../docs/decisions/0119-multiplayer-connection.md) [0120](../docs/decisions/0120-multiplayer-other-networks.md) and [0122](../docs/decisions/0122-multiplayer-games-and-menus.md), [0123](../docs/decisions/0123-party-mode-for-ten.md), [0124](../docs/decisions/0124-cpu-players-and-lobby.md) say how. **Nobody has played it yet:** only bots and tests have. [PLAYTEST.md](PLAYTEST.md) is what Adam and Charly should try.
 
 | Folder | What |
 |---|---|
@@ -62,3 +62,9 @@ Rollback copies and replays the game, so any slip makes the Miyoos disagree:
 ## Working with Adam
 
 Adam is new to networking, so use plain words. You can't see the Miyoo's screen: after each change, say exactly what to try and what should happen. Both Miyoos must stay identical, and Onion must keep working the way it does now. Keep bot tests short: Adam playtests.
+
+## State on 2026-12-08, 11:00
+
+- Version 7 is on both of Adam's Miyoos and in Charly's zip, with the same files. Both open it from Favorites > Christmas Park.
+- Nearby: 13 and 15 minutes without a drop, all 18 games. With CPUs: 5 minutes with up to 10 players at 59.6 fps or more (`device/session.sh 320 all4 cpu near`).
+- Not tested: Party Mode on a Miyoo, Charly's card in a real Miyoo, far away from two houses, more than two real Miyoos, a short POWER press. The drops after 10 minutes over the hotspot are not explained.

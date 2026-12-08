@@ -10,6 +10,15 @@ For Adam and Charly. Bots found what was broken or unfair; only you can tell if 
 4. Press START in a room, and leave. Then join again.
 5. Short press on POWER in a room: tell Claude what happens. It probably ends the room.
 
+## Alone, with CPUs
+
+Host a game, go Up into the characters and press A on some of them. Then Start.
+
+- Is it clear how to add a CPU, without reading this?
+- Which CPUs are too good, too bad or odd? Bots say: Ping Pong and Light Trails are hard for beginners.
+- Roped Together and Gift Vault: does the CPU help, or does it do everything for you?
+- Now someone else joins and chooses a CPU's character. Does that feel right?
+
 ## With two people
 
 | Game | What to judge |
