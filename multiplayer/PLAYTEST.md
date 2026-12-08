@@ -52,3 +52,9 @@ Host a game, go Up into the characters and press A on some of them. Then Start.
 ## Listen
 
 Nobody has heard the new songs and sounds yet. Which ones are too loud, ugly or annoying? Least sure: the crowd's cheer and "aww", the saw, the sewing machine, the tuba song in Giant Snowball, and the rumbles.
+
+## New in version 8
+1. **Endless:** in the game list press R until Endless. Play Present Stack, Avalanche Run, Toy Workshop, Roped Together and Snowball Dodge. Does each get hard at a nice pace? Also try one alone (no CPUs).
+2. **High scores:** after a run, is the top 5 right on both Miyoos? On the Multi-player menu, SELECT shows them all.
+3. **Far away:** the code is 4 numbers. Play Snow Fort as the one who joined. Do people still jump around? Do your buttons feel slow? Do the bars match how it feels?
+4. **Single-player:** choosing it opens the game at once, never RetroArch's menu. In the game: START, Settings, Multi-player. It must open within about 7 seconds, and your progress must still be there afterwards.

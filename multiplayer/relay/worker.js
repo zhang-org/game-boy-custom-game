@@ -5,7 +5,6 @@
 //   POST /who   code secret            -> addresses of the people who are coming (a line each)
 // Everything needs the family key (header X-Park-Key), which is only on our SD cards: this code is public.
 import { DurableObject } from "cloudflare:workers";
-const LETTERS = "BCDFGHJKLMNPRSTVWXZ"; // no vowels: no accidental words
 const HOURS = 4, ROOMS_A_DAY = 100;
 const text = (t, status = 200) => new Response(t + "\n", { status });
 const ipv4 = (t) => /^(\d{1,3})(\.\d{1,3}){3}$/.test(t ?? "") && t.split(".").every((n) => n < 256);
@@ -61,13 +60,13 @@ export default {
       if (!ice) return text("no relay", 502);
       const secret = crypto.randomUUID();
       for (let i = 0; i < 10; i++) {
-        const code = [...crypto.getRandomValues(new Uint8Array(4))].map((n) => LETTERS[n % LETTERS.length]).join("");
+        const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 10000).padStart(4, "0");
         if (await room(code).create(secret)) return text([code, secret, ice.username, ice.credential].join("\n"));
       }
       return text("no room", 503);
     }
-    const code = (body.get("code") ?? "").toUpperCase();
-    if (code.length !== 4 || [...code].some((c) => !LETTERS.includes(c))) return text("no such room", 404);
+    const code = body.get("code") ?? "";
+    if (!/^[0-9]{4}$/.test(code)) return text("no such room", 404);
     if (path === "/open") {
       const [ip, port] = (body.get("relay") ?? "").split(":");
       return ipv4(ip) && port > 0 && port < 65536 && (await room(code).open(body.get("secret"), `${ip}:${port}`)) ? text("ok") : text("no", 400);

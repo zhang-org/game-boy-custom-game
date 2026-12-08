@@ -32,6 +32,7 @@ static void one_game(int g, int n, int leave, const char *dir) {
     char name[80];
     int f = 0, t = 0, shots = 0;
     double slow = 0, spent = 0;
+    int most = 0, dir_ok = g & ENDLESS ? 100 : 0;
     room_start(&r, 77 + n, g);
     for (; f < 60 * 60 * 11; f++) {
         Row row = { .present = (1 << n) - 1 };
@@ -52,7 +53,7 @@ static void one_game(int g, int n, int leave, const char *dir) {
         clock_t c = clock();
         room_step(&r, &row);
         double ms = (clock() - c) / 1000.0;
-        if (phase == PLAY) { spent += ms; if (ms > slow) slow = ms; t = r.m.tick; }
+        if (phase == PLAY) { spent += ms; if (ms > slow) slow = ms; t = r.m.tick; if (r.m.points < most) { printf("%s: the points went down\n", game_name(g)); exit(1); } most = r.m.points; }
         if (f % 16 == 15) { // replay 16 frames: first with wrong buttons, then the right ones
             again = was;
             for (int k = 0; k < 16; k++) { Row bad = log[k]; bad.in[n - 1] ^= BTN_A | BTN_RIGHT; room_step(&again, &bad); }
@@ -68,19 +69,21 @@ static void one_game(int g, int n, int leave, const char *dir) {
             if (memcmp(&again, &r, sizeof r)) { printf("%s: draw() changed the state\n", game_name(g)); exit(1); }
         }
         static const int at[6] = { 60, 400, 900, 1500, 2400, 3600 };
-        if (dir && !leave && r.phase == PLAY && shots < 6 && r.m.tick == at[shots]) { snprintf(name, sizeof name, "%dp-%d", n, at[shots++]); picture(&r, 0, dir, name); }
-        if (dir && !leave && r.phase == HOWTO && r.timer == 20) { snprintf(name, sizeof name, "%dp-howto", n); picture(&r, 1, dir, name); }
-        if (dir && !leave && r.phase == FINISH && r.timer == 50) { snprintf(name, sizeof name, "%dp-finish", n); picture(&r, 0, dir, name); }
+        if (dir && !leave && r.phase == PLAY && shots < 6 && r.m.tick == at[shots]) { snprintf(name, sizeof name, "%dp-%d", n + dir_ok, at[shots++]); picture(&r, 0, dir, name); }
+        if (dir && !leave && r.phase == HOWTO && r.timer == 20) { snprintf(name, sizeof name, "%dp-howto", n + dir_ok); picture(&r, 1, dir, name); }
+        if (dir && !leave && r.phase == FINISH && r.timer == 50) { snprintf(name, sizeof name, "%dp-finish", n + dir_ok); picture(&r, 0, dir, name); }
         if (r.phase == RESULT && r.timer == 100) {
-            if (dir && !leave) { snprintf(name, sizeof name, "%dp-result", n); picture(&r, 0, dir, name); }
+            if (dir && !leave) { snprintf(name, sizeof name, "%dp-result", n + dir_ok); picture(&r, 0, dir, name); }
             break;
         }
     }
     printf("  %2d players%s: %d s", n, leave == 1 ? ", all but one leave" : leave == 2 ? ", nobody presses anything" : leave == 3 ? ", far seats" : "", t / 60);
-    if (games[g]->together) printf(", %d stars", (int)r.m.stars);
+    if (r.m.endless) printf(", ENDLESS: %d points", (int)r.m.points);
+    else if (games[g & 31]->together) printf(", %d stars", (int)r.m.stars);
     else { printf(", scores"); for (int p = 0; p < MAXP; p++) if (r.m.here[p] || p < n) printf(" %d", (int)r.m.score[p]); }
     printf("; step %.3f ms on average, %.2f at most (with the sanitizers)\n", t ? spent / t : 0, slow);
     if (r.phase != RESULT) { printf("%s NEVER ENDS\n", game_name(g)); exit(1); }
+    if (r.m.endless && leave == 2 && t > 120 * 60) { printf("%s: nobody presses anything, and it goes on for more than 2 minutes\n", game_name(g)); exit(1); }
 }
 
 // ---- the simulated Wi-Fi
@@ -145,8 +148,8 @@ static void network(int n, struct Wifi w, const char *what, int trouble, int cpu
     }
     int on = 0, apart = 0;
     for (int i = 0; i < n; i++) { on += net[i].status == NET_ON; if (i && net[i].status == NET_ON && abs(net[i].livef - net[0].livef) > apart) apart = abs(net[i].livef - net[0].livef); }
-    printf("  %2d players, %-22s: %d compared, %d different; joiner replays %.1f frames a second, deepest %d; at most %d frames apart; resyncs %d; host %d kB/s, %d packets/s\n", n, what, checks, wrong,
-           net[1].replayed / (float)seconds, net[1].deepest, apart, abs(net[n - 1].resyncs), bytes / 1000 / seconds, packets / seconds);
+    printf("  %2d players, %-22s: %d compared, %d different; host replays %.1f frames a second, deepest %d, too late %d; delay %d; joiner %.1f, deepest %d; at most %d frames apart; resyncs %d; host %d kB/s, %d packets/s\n", n, what, checks, wrong,
+           net[0].replayed / (float)seconds, net[0].deepest, net[0].late, net[0].delay, net[1].replayed / (float)seconds, net[1].deepest, apart, abs(net[n - 1].resyncs), bytes / 1000 / seconds, packets / seconds);
     assert(!wrong && checks > 1000 && played > 1000 && apart <= 8 + (w.delay + w.jitter) / 16);
     assert(on == n && gone == trouble);
     assert(humans(&net[0].live) == n && people(&net[0].live) == (cpus ? cpus : n));
@@ -156,10 +159,11 @@ static void network(int n, struct Wifi w, const char *what, int trouble, int cpu
 int main(int argc, char **argv) {
     if (argc < 2) return 1;
     if (!strcmp(argv[1], "net")) {
-        struct Wifi good = { 3, 6, 0, 0 }, ok = { 6, 20, 2, 400 }, bad = { 15, 50, 10, 100 };
+        struct Wifi good = { 3, 6, 0, 0 }, ok = { 6, 20, 2, 400 }, bad = { 15, 50, 10, 100 }, hotspot = { 60, 70, 5, 60 }, steady = { 70, 10, 1, 0 };
         network(2, good, "good Wi-Fi", 0, 0); network(2, bad, "bad Wi-Fi", 0, 0); network(4, ok, "normal Wi-Fi", 0, 0);
         network(10, ok, "normal Wi-Fi", 0, 0); network(4, ok, "freeze and rejoin", 1, 0); network(10, bad, "bad, freeze and rejoin", 1, 0);
         network(3, bad, "bad, with CPUs", 0, 5);
+        network(2, steady, "far away", 0, 0); network(2, hotspot, "far away, hotspot", 0, 0); network(4, hotspot, "far away, hotspot", 1, 0);
         return 0;
     }
     for (int g = 0; g < game_count; g++) {
@@ -175,6 +179,14 @@ int main(int argc, char **argv) {
         one_game(g, d->max, 2, NULL);
         one_game(g, 2, 3, NULL);
         if (d->max > 2) one_game(g, 4, 3, NULL);
+        if (!d->endless) return 0;
+        assert(strlen(d->endless->goal) <= 38 && d->endless->unit && d->endless->min > 0);
+        if (text_width(d->endless->goal) > 208) printf("  endless goal is too wide: %d pixels of 208\n", text_width(d->endless->goal));
+        for (int i = 0; i < 3; i++) if (d->endless->how[i] && text_width(d->endless->how[i]) > 190) printf("  endless how-to line %d is too wide\n", i + 1);
+        g |= ENDLESS; // pictures: 102p is 2 people
+        if (d->endless->min == 1) { one_game(g, 1, 0, argc > 2 ? argv[2] : NULL); one_game(g, 1, 2, NULL); }
+        one_game(g, 2, 0, argc > 2 ? argv[2] : NULL); one_game(g, d->max, 0, argc > 2 ? argv[2] : NULL);
+        one_game(g, d->max, 1, NULL); one_game(g, d->max, 2, NULL); one_game(g, 2, 3, NULL);
         return 0;
     }
     printf("no such game\n");

@@ -983,6 +983,28 @@ namespace sb
         g_last_place = -1;
     }
 
+    void save_ask_multiplayer()
+    {
+        // 8 letters, so a shell script can read them: "SBMULTI" and A to Z, the next one each time.
+        constexpr int offset = 27648;       // (free until decision 0125; not part of any save file)
+        struct multiplayer_note { char text[8]; } note;
+        bn::sram::read_offset(note, offset);
+        char last = note.text[7];
+        constexpr char tag[8] = { 'S', 'B', 'M', 'U', 'L', 'T', 'I', 'A' };
+
+        for(int i = 0; i < 8; ++i)
+        {
+            note.text[i] = tag[i];
+        }
+
+        if(last >= 'A' && last < 'Z')
+        {
+            note.text[7] = char(last + 1);
+        }
+
+        bn::sram::write_offset(note, offset);
+    }
+
     void save_write()
     {
         ++g_data.sequence;

@@ -2,8 +2,8 @@
 
 #define MAGIC 0x31504358u // "XCP1": change the number when the rules or packets change
 enum { HELLO = 1, INPUT, BYE, STATE, ROWS, FULL, OLD };
-typedef struct { uint32_t magic, version; uint8_t type, chr, count, pad; int32_t frame, have; int32_t lead; uint8_t in[48]; } Up; // in: the last count frames, oldest first
-typedef struct { uint32_t magic, version; uint8_t type, seat, count, pad; int32_t frame, final, first, lead, hash_frame; uint32_t hash; Row rows[64]; } Down;
+typedef struct { uint32_t magic, version; uint8_t type, chr, count, delay; int32_t frame, have; int32_t lead; uint8_t in[48]; } Up; // in: the last count frames, oldest first
+typedef struct { uint32_t magic, version; uint8_t type, seat, count, delay; int32_t frame, final, first, lead, hash_frame; uint32_t hash, bars; Row rows[64]; } Down;
 typedef struct { uint32_t magic, version; uint8_t type, seat, pad[2]; int32_t frame, host_frame; Room room; } State;
 
 static uint32_t hash_of(const Room *r) {
@@ -66,7 +66,7 @@ static void advance(Net *n, int target) { // plays up to (not including) frame t
 
 static void prepare(Net *n, SendTo send, void *ctx, int chr) {
     memset(n, 0, sizeof *n);
-    n->send = send; n->ctx = ctx; n->chr = chr; n->final = -1; n->newest = -1;
+    n->send = send; n->ctx = ctx; n->chr = chr; n->final = -1; n->newest = -1; n->filled = -1; n->cut = LATE; n->bars = ~0u;
 }
 void net_host(Net *n, SendTo send, void *ctx, int chr, int game, uint32_t seed) {
     prepare(n, send, ctx, chr);
@@ -107,7 +107,8 @@ static void host_receive(Net *n, int from, const Up *u) {
     p->heard = n->clock;
     if (u->type == HELLO) { p->want_state = 1; return; }
     if (u->type != INPUT || u->count > 48) return;
-    if (u->frame > p->frame) { p->frame = u->frame; p->lead = u->lead; }
+    if (u->delay > DELAY_MAX) return;
+    if (u->frame - u->delay > p->frame) { p->frame = u->frame - u->delay; p->lead = u->lead; }
     if (u->have == -2) p->want_state = 1; // their game differs from ours
     else if (u->have > p->have || p->want_state) { p->have = u->have; p->want_state = 0; }
     for (int i = 0; i < u->count; i++) {
@@ -133,6 +134,7 @@ static void joiner_receive(Net *n, const void *data, int size) {
         for (int f = s->frame; f < s->frame + HISTORY; f++) memset(row(n, f), 0, sizeof(Row));
         n->livef = n->basef;
         n->live = n->base;
+        n->filled = n->basef - 1;
         Row *before = row(n, s->frame - 1);
         memset(before, 0, sizeof *before);
         for (int p = 0; p < MAXP; p++) before->present |= (s->room.seat[p].on && !s->room.seat[p].cpu) << p;
@@ -156,7 +158,7 @@ static void joiner_receive(Net *n, const void *data, int size) {
     }
     int sure = d->final < d->first + d->count - 1 ? d->final : d->first + d->count - 1;
     if (sure > n->final) n->final = sure;
-    if (d->frame >= n->host_frame) { n->host_frame = d->frame; n->host_lead = d->lead; n->drift += ((n->livef - d->frame - d->lead) / 2.0f - n->drift) / 16; }
+    if (d->frame >= n->host_frame) { n->delay = d->delay > DELAY_MAX ? DELAY_MAX : d->delay; n->bars = d->bars; n->host_frame = d->frame; n->host_lead = d->lead; n->drift += ((n->livef - d->frame - d->lead) / 2.0f - n->drift) / 16; }
     // Is our game still the same as the host's? If not, ask for a copy.
     if (d->hash_frame > 0 && d->hash_frame < n->basef && d->hash_frame > n->basef - HISTORY / 2 && n->hash[d->hash_frame & (HISTORY - 1)] &&
         n->hash[d->hash_frame & (HISTORY - 1)] != d->hash && n->resyncs >= 0) { n->resyncs = -(n->resyncs + 1); }
@@ -175,11 +177,42 @@ void net_receive(Net *n, int from, const void *data, int size) {
 
 static int send_every(const Net *n) { return humans(&n->live) > 4 ? 2 : 1; } // less often with many people, to keep the Wi-Fi free
 
+static void own_buttons(Net *n, int f, int buttons) { // the frames up to f + delay that don't have them yet. A longer delay fills two at once, a shorter one skips a turn
+    for (int k = n->filled + 1 > f ? n->filled + 1 : f; k <= f + n->delay; k++) {
+        Row *r = row(n, k);
+        if (k > n->final) { r->in[n->seat] = buttons; r->known |= 1 << n->seat; }
+        n->filled = k;
+    }
+}
+static void measure(Net *n, int f) { // how old are people's newest buttons, 85% of the time? Then everyone's delay
+    int worst = 0;
+    for (int p = 1; p < MAXP; p++) {
+        struct Peer *q = &n->peer[p];
+        if (!q->used || q->frame < 0) { n->bars |= 3u << p * 2; continue; }
+        q->age[clampi(f - q->frame, 0, 31)]++;
+        if (n->clock % 30 == 0) {
+            int all = 0, sum = 0, v = 0;
+            for (int i = 0; i < 32; i++) all += q->age[i];
+            for (; v < 31 && (sum += q->age[v]) * 100 < all * 85; v++) {}
+            for (int i = 0; i < 32; i++) q->age[i] = q->age[i] * 3 / 4; // the last 2 seconds count most
+            q->slow = v;
+            n->bars = (n->bars & ~(3u << p * 2)) | (uint32_t)(n->clock - q->heard > 30 ? 0 : v < 6 ? 3 : v < 11 ? 2 : 1) << p * 2;
+        }
+        if (q->slow > worst) worst = q->slow;
+    }
+    if (n->clock % 30) return;
+    int want = clampi(worst - 3, 0, DELAY_MAX); // correcting 3 frames is hardly visible
+    if (want > n->delay) n->delay++;
+    else if (want < n->delay - 1 || (!want && worst < 3)) n->delay -= n->delay > 0 && n->clock % 120 == 0;
+    n->cut = clampi(worst - n->delay + 4, LATE, LATE_MAX);
+}
+
 static void host_tick(Net *n, int buttons) {
     int f = n->livef, here = 1;
     Row *r = row(n, f), *far = row(n, f + 120);
     memset(far, 0, sizeof *far); // rows are reused: clear the one that comes up next
-    r->in[0] = f ? buttons : n->chr; r->known |= 1;
+    measure(n, f);
+    own_buttons(n, f, f ? buttons : n->chr);
     for (int p = 1; p < MAXP; p++) {
         struct Peer *q = &n->peer[p];
         if (q->used && n->clock - q->heard > LOST) q->used = 0;
@@ -193,13 +226,14 @@ static void host_tick(Net *n, int buttons) {
         Row *o = row(n, n->final + 1);
         int missing = 0;
         for (int p = 1; p < MAXP; p++) if ((o->present & ~o->known) >> p & 1 && n->peer[p].used && n->clock - n->peer[p].heard < 30) missing = 1;
-        if (missing && f - (n->final + 1) < LATE) break;
+        if (missing && f - (n->final + 1) < n->cut) break;
         Row g = guess(n, n->final + 1);
         for (int p = 1; p < MAXP; p++) if ((o->present & ~o->known) >> p & 1 && (!n->peer[p].used || n->clock - n->peer[p].heard >= 30)) g.in[p] = 0;
         memcpy(o->in, g.in, MAXP);
         o->known = o->present;
         n->final++;
     }
+    for (int k = f + 1; k <= n->filled; k++) row(n, k)->present = here; // our buttons for later go along; who is here may still change
     advance(n, f + 1);
     int every = send_every(n);
     for (int p = 1; p < MAXP; p++) {
@@ -219,7 +253,8 @@ static void host_tick(Net *n, int buttons) {
         Down d;
         fill_down(&d, ROWS, p);
         d.frame = f + 1; d.final = n->final; d.first = q->have + 1; d.lead = f + 1 - (q->frame + 1);
-        int count = f - q->have;
+        d.delay = n->delay; d.bars = n->bars;
+        int count = n->filled - q->have;
         if (count > 40) count = 40;
         if (count < 0) count = 0;
         d.count = count;
@@ -244,15 +279,13 @@ static void joiner_tick(Net *n, int buttons) {
     n->stalled = n->livef + steps > n->final + AHEAD;
     if (n->stalled) steps = 0;
     for (int i = 0; i < steps; i++) {
-        int f = n->livef + i;
-        Row *r = row(n, f);
-        if (f > n->final) { r->in[n->seat] = buttons; r->known |= 1 << n->seat; }
-        memset(row(n, f + 120), 0, sizeof(Row));
+        own_buttons(n, n->livef + i, buttons);
+        memset(row(n, n->livef + i + 120), 0, sizeof(Row));
     }
     advance(n, n->livef + steps);
     if (n->clock % send_every(n)) return;
     fill_up(n, &u, INPUT);
-    u.frame = n->livef - 1; u.have = n->resyncs < 0 ? -2 : n->final; u.lead = n->livef - n->host_frame;
+    u.frame = n->filled; u.delay = clampi(n->filled - (n->livef - 1), 0, DELAY_MAX); u.have = n->resyncs < 0 ? -2 : n->final; u.lead = n->livef - n->host_frame;
     int count = u.frame - n->final;
     u.count = count > 48 ? 48 : count < 0 ? 0 : count;
     for (int i = 0; i < u.count; i++) u.in[i] = row(n, u.frame - u.count + 1 + i)->in[n->seat];

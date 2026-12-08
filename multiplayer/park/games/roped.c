@@ -5,6 +5,10 @@
 // (the checkpoint), so a fall never costs more than one section.
 // The tower is different every time: an easy start, two of the five middle sections (some mirrored), and the lift to the star.
 // 3 stars under 75 seconds (105 with four people), 2 under 127 (142), 1 for reaching it at all. 3 minutes at most.
+// Endless: no top, and hot chocolate rises below you, faster and faster. It never stays far behind a quick group. Points: the height of the LOWEST
+// person (10 pixels are 1 m), so leaving a friend behind brings nothing. Someone in the chocolate floats for 3 seconds: pull them out, or it's over.
+// The same sections come mirrored and mixed (the moving ones get faster); what is deep in the chocolate is forgotten.
+// Its ground is at y 2000000: that leaves room for hours of climbing, and y * ONE still fits.
 #include "../park.h"
 
 enum { ROPE = 48 * ONE, GRAVITY = 36, JUMP = 820, HOP = 500, WALK = 333, HEAD = 14 * ONE, HALF = 5 * ONE }; // JUMP is 36 pixels high
@@ -16,8 +20,9 @@ enum { ON_HEAD = 100 }; // "on" is 0: in the air, 1 and up: that platform, ON_HE
 // The sections, easy to hard. Each starts on a floor as wide as the tower. up: pixels above that floor.
 // Moving ones: how far they go to each side, and the frames for there and back.
 typedef struct { int16_t x, up, w, kind, far, period; } Part;
-enum { SECTIONS = 7, PARTS = 6, MOST = 32 };
-static const int16_t tall[SECTIONS] = { 142, 118, 142, 134, 143, 122, 123 }, arch[SECTIONS] = { 0, 204, 204, 40, 204, 106, 40 }; // arch: where the checkpoint's arch is out of the way
+enum { SECTIONS = 7, PARTS = 6, MOST = 48 };
+enum { METER = 10, DEEP = 10 * ONE, DROWN = 180, VIEW = 200 }; // DEEP: how far you sink. VIEW: the tower is always built this far above you
+static const int16_t tall[SECTIONS] = { 142, 118, 142, 134, 143, 122, 123 }, arch[SECTIONS] = { 204, 204, 204, 40, 204, 106, 40 }; // arch: where the checkpoint's arch is out of the way
 static const Part parts[SECTIONS][PARTS] = { // w 0: no more
     { { 124, 30, 64, LEDGE, 0, 0 }, { 52, 58, 64, LEDGE, 0, 0 }, { 124, 86, 56, LEDGE, 0, 0 }, { 68, 114, 48, LEDGE, 0, 0 } }, // simple jumps
     { { 24, 30, 60, LEDGE, 0, 0 }, { 12, 60, 66, LEDGE, 0, 0 }, { 152, 60, 76, LEDGE, 0, 0 }, { 172, 89, 48, LEDGE, 0, 0 }, { 114, 82, 2, HOOK, 0, 0 } }, // the hook: too far to jump
@@ -29,11 +34,11 @@ static const Part parts[SECTIONS][PARTS] = { // w 0: no more
     { { 88, 57, 64, LIFT, 42, 480 } }, // everyone in the lift, and up to the star
 };
 
-typedef struct { int16_t x, y, w, kind, far, period; } Plat;
+typedef struct { int32_t y; int16_t x, w, kind, far, period; } Plat;
 typedef struct {
     int32_t x, y, vx, vy, ox, oy;   // x, y: the middle of the feet. ox, oy: before this frame
     int32_t on, air, hold, taut;    // taut: 1 if a rope pulls now. air: frames since standing
-    int32_t buffer, no_hold, wall_used, drop, drop_time, left, yank, puff, puff_x, puff_y;
+    int32_t buffer, no_hold, wall_used, drop, drop_time, left, yank, puff, puff_x, puff_y, dip; // dip: frames in the chocolate
 } Guy;
 typedef struct {
     Guy guy[MAXP];
@@ -42,6 +47,7 @@ typedef struct {
     int32_t count, ground;
     uint8_t cookie[MOST];
     int32_t bridge, checkpoint, checkpoint_time, below, cam, quiet, won;
+    int32_t choc, gone, built, last, before, floors, lost; // endless: the chocolate's height, forgotten platforms, sections so far and the last two, floors reached
 } Roped;
 
 static int stars_now(const Match *m) { // more people on the rope get more time: 75 seconds with two, 105 with four
@@ -57,7 +63,41 @@ static int plat_x(const Roped *g, int i, int t) { return g->plats[i].x * ONE + (
 static int plat_y(const Roped *g, int i, int t) { return g->plats[i].y * ONE + (g->plats[i].kind == LIFT ? g->plats[i].far * wave(t + g->plats[i].period / 4, g->plats[i].period) : 0); }
 static int solid(const Roped *g, int i) { return g->plats[i].kind == COOKIE ? g->cookie[i] < CRUMBLE : g->plats[i].kind == STEP ? g->bridge > 0 : g->plats[i].kind < HOOK; }
 
+static void section(Roped *g, Match *m, int s, int y, int period) { // period: percent
+    int mirror = rnd(m, 2);
+    g->plats[g->count++] = (Plat){ y, LEFT_WALL, RIGHT_WALL - LEFT_WALL, FLOOR, mirror ? GW - arch[s] : arch[s], 0 };
+    for (const Part *a = parts[s]; a < parts[s] + PARTS && a->w; a++)
+        g->plats[g->count++] = (Plat){ y - a->up, mirror ? GW - a->x - a->w : a->x, a->w, a->kind, mirror && a->kind == SIDEWAYS ? -a->far : a->far, a->period * period / 100 };
+}
+static void grow(Roped *g, Match *m, int highest) { // endless: new sections above, and forget what is deep in the chocolate (also its arch)
+    while (g->plats[g->count - 1].y > highest - VIEW && g->count + PARTS + 1 < MOST) {
+        int s = 0, k = g->built++, y = g->plats[--g->count].y; // the top floor becomes the new section's floor
+        if (k) do s = k < 3 ? 1 + rnd(m, 2) : k < 8 ? rnd(m, SECTIONS) : 1 + rnd(m, SECTIONS - 1); while (s == g->last || (s == g->before && k > 2) || (s == 1 && g->last == 5) || (s == 5 && g->last == 1));
+        g->before = g->last; g->last = s;
+        section(g, m, s, y, clampi(104 - k * 2, 60, 100));
+        g->plats[g->count++] = (Plat){ y - tall[s], LEFT_WALL, RIGHT_WALL - LEFT_WALL, FLOOR, 0, 0 };
+    }
+    int n = 1;
+    while (n < g->count - 1 && g->plats[n].kind != FLOOR) n++;
+    if (n == g->count - 1 || g->plats[n].y * ONE < g->choc + 40 * ONE) return;
+    g->count -= n; g->gone += n; g->checkpoint = clampi(g->checkpoint - n, 0, MOST);
+    memmove(g->plats, g->plats + n, g->count * sizeof *g->plats);
+    memmove(g->cookie, g->cookie + n, g->count);
+    memset(g->cookie + g->count, 0, MOST - g->count);
+    for (int p = 0; p < MAXP; p++) {
+        Guy *q = &g->guy[p];
+        if (q->on < ON_HEAD) q->on = clampi(q->on - n, 0, MOST);
+        if (q->drop < ON_HEAD) q->drop = clampi(q->drop - n, 0, MOST);
+    }
+}
 static void build(Roped *g, Match *m) {
+    if (m->endless) {
+        g->ground = 2000000;
+        g->choc = (g->ground + 80) * ONE;
+        g->plats[g->count++].y = g->ground;
+        grow(g, m, g->ground);
+        return;
+    }
     static const uint8_t middle[9][2] = { { 1, 2 }, { 1, 3 }, { 2, 4 }, { 2, 3 }, { 1, 4 }, { 2, 5 }, { 3, 4 }, { 3, 5 }, { 4, 5 } }; // not both with hooks. The how-to always gets { 2, 4 }, which go() can climb
     const uint8_t *two = middle[rnd(m, 9)];
 #define USED(s) (!(s) || (s) == SECTIONS - 1 || (s) == two[0] || (s) == two[1])
@@ -66,13 +106,10 @@ static void build(Roped *g, Match *m) {
     int y = g->ground;
     for (int s = 0; s < SECTIONS; s++) {
         if (!USED(s)) continue;
-        int mirror = rnd(m, 2);
-        g->plats[g->count++] = (Plat){ LEFT_WALL, y, RIGHT_WALL - LEFT_WALL, FLOOR, mirror ? GW - arch[s] : arch[s], 0 };
-        for (const Part *a = parts[s]; a < parts[s] + PARTS && a->w; a++)
-            g->plats[g->count++] = (Plat){ mirror ? GW - a->x - a->w : a->x, y - a->up, a->w, a->kind, mirror && a->kind == SIDEWAYS ? -a->far : a->far, a->period };
+        section(g, m, s, y, 100);
         y -= tall[s];
     }
-    g->plats[g->count++] = (Plat){ LEFT_WALL, TOP, RIGHT_WALL - LEFT_WALL, FLOOR, 0, 0 };
+    g->plats[g->count++] = (Plat){ TOP, LEFT_WALL, RIGHT_WALL - LEFT_WALL, FLOOR, 0, 0 };
 }
 static void start(void *state, Match *m) {
     Roped *g = state;
@@ -278,9 +315,39 @@ static void spread(Roped *g, const Match *m) {
     }
 }
 
+static int lowest(const Roped *g, const Match *m) { // whose feet are the lowest
+    int low = -1;
+    for (int p = 0; p < MAXP; p++) if (m->here[p] && (low < 0 || g->guy[p].y > g->guy[low].y)) low = p;
+    return low;
+}
+static void chocolate(Roped *g, Match *m) { // it rises faster with time, and when everyone is far above it. People in it float
+    const Guy *low = &g->guy[lowest(g, m)];
+    int gap = g->choc - low->y, far = gap - 110 * ONE;
+    g->choc -= 8 + m->tick / 1100 + (int)((int64_t)m->tick * m->tick / 25000000) + (far > 0 ? far / 500 : 0);
+    if (gap > 200 * ONE) g->choc = low->y + 200 * ONE;
+    if ((low->on || low->hold) && (g->ground - low->y / ONE) / METER > m->points) m->points = (g->ground - low->y / ONE) / METER;
+    for (int p = 0; p < MAXP; p++) {
+        Guy *q = &g->guy[p];
+        int deep = q->y - g->choc;
+        if (!m->here[p]) continue;
+        if (deep <= 3 * ONE) { if (q->dip && (q->on || q->hold)) q->dip--; continue; }
+        if (!q->dip || q->vy > 2 * ONE) sfx(m, SFX_SPLASH, EVERYONE);
+        if (++q->dip % 30 == 20) sfx(m, SFX_TICK_FAST, EVERYONE);
+        if (q->dip >= DROWN) g->lost = 1;
+        if (deep < DEEP) continue;
+        q->y -= limit(deep - DEEP, 2 * ONE); // up to the surface, also from a floor
+        q->on = q->hold = LOOSE; q->no_hold = 10;
+        q->vx = limit(q->vx, WALK / 2);
+        q->vy = q->buffer ? -HOP : 0; // a little jump
+        q->buffer = 0;
+    }
+    if (g->lost) sfx(m, SFX_LOSE, EVERYONE);
+}
+
 static void step(void *state, Match *m) {
     Roped *g = state;
-    int people = 0, up = 0, pressing = 0, lowest = 0, highest = 9999, sum = 0;
+    int people = 0, up = 0, pressing = 0, highest = 1 << 30, sum = 0;
+    if (g->lost) { if (++g->lost > 70) m->over = 1; return; }
     if (g->won) { // a little party at the star
         if (++g->won > 70) m->over = 1;
         return;
@@ -321,12 +388,12 @@ static void step(void *state, Match *m) {
         if (!m->here[p]) continue;
         int y = q->y / ONE;
         people++; sum += y;
-        if (y > lowest) lowest = y;
         if (y < highest) highest = y;
         up += q->on && y <= TOP;
         if (q->on && q->on < ON_HEAD && g->plats[q->on - 1].kind == FLOOR && q->on - 1 > g->checkpoint) {
             g->checkpoint = q->on - 1;
             g->checkpoint_time = m->tick;
+            g->floors++;
             if (g->checkpoint < g->count - 1) sfx(m, SFX_PERFECT, EVERYONE);
         }
     }
@@ -340,6 +407,7 @@ static void step(void *state, Match *m) {
         sfx(m, SFX_WHOOSH, EVERYONE);
     }
     g->cam += limit(((sum / people - 100) * ONE - g->cam) / 12, 5 * ONE);
+    if (m->endless) { chocolate(g, m); grow(g, m, highest); return; }
     g->quiet = pressing ? 0 : g->quiet + 1;
     int left = LIMIT - m->tick;
     if (left <= 600 && left > 0 && left % 60 == 0) sfx(m, SFX_COUNTDOWN, EVERYONE);
@@ -375,7 +443,7 @@ static void draw_plat(const Roped *g, const Match *m, int i, int cam) {
         rect(x + 1, y + h - 3, w - 2, 2, ice ? RGB(72, 120, 200) : RGB(128, 68, 32));
         rect(x + 1, y, w - 2, 3, ice ? RGB(208, 240, 248) : RGB(248, 248, 248));
         for (int a = 3; a < w - 5; a += 8) { // icing drips, or icicles
-            int drip = (a * 7 + i * 5) % 4;
+            int drip = (a * 7 + (i + g->gone) * 5) % 4;
             if (ice) { rect(x + a, y + h, 3, 2, RGB(176, 216, 248)); rect(x + a + 1, y + h + 2, 1, 1 + drip, RGB(208, 240, 248)); }
             else rect(x + a, y + 3, 4, 1 + drip / 2, RGB(248, 248, 248));
         }
@@ -411,6 +479,7 @@ enum { RINGS, PEGS, PEOPLE, PUFFS, PASSES };
 static void draw_guy(const Roped *g, const Match *m, int p, int cam, int pass) {
     const Guy *q = &g->guy[p];
     int x = q->x / ONE, y = q->y / ONE - cam - party(g, p), f = MINI_DOWN, flip = q->left;
+    if (g->lost && q->dip >= DROWN) y += g->lost / 4; // glug
     if (g->won) f = MINI_CHEER;
     else if (q->hold == HOLD_FLOOR) f = MINI_DOWN;
     else if (q->hold || (!q->on && q->taut)) f = MINI_CHEER; // hanging
@@ -444,6 +513,21 @@ static void draw_arrow(const Roped *g, const Match *m, int me, int cam) { // abo
     const uint16_t *px = s->px + f * s->w * s->h;
     for (int b = 0; b < s->h; b++) for (int a = 0; a < s->w; a++, px++) // the same arrow on its side
         if (*px != CLEAR) rect(beside[1] ? x - 18 + b - s->h / 2 : x + 18 - b + s->h / 2, y - 8 + a - s->w / 2, 1, 1, *px);
+}
+static void draw_chocolate(const Roped *g, const Match *m, int cam) { // inside the tower, in front of everything there. The edge is a bit clear
+    int y = g->choc / ONE - cam, x0 = LEFT_WALL + 1, w = RIGHT_WALL - LEFT_WALL - 2;
+    if (y > GH + 12) return;
+    for (int a = 0; a < w; a += 2) { // waves with foam
+        int h = y + isin(a * 3 + m->tick) / 110 + isin(a * 5 - m->tick * 2) / 200;
+        shade(x0 + a, h + 3, 2, 12, RGB(104, 56, 32), 27);
+        rect(x0 + a, h + 15, 2, GH, RGB(88, 44, 28));
+        rect(x0 + a, h - 1, 2, 1, INK); rect(x0 + a, h, 2, 2, RGB(248, 224, 192)); rect(x0 + a, h + 2, 2, 1, RGB(184, 120, 72));
+    }
+    for (int i = 0; i < 5; i++) { // marshmallows, and bubbles below
+        int x = x0 + 18 + i * 45 + isin(m->tick / 2 + i * 60) / 40, h = y + isin((x - x0) * 3 + m->tick) / 110, k = (m->tick + i * 37) % 90;
+        rect(x - 5, h - 4, 10, 8, INK); rect(x - 4, h - 5, 8, 10, INK); rect(x - 4, h - 4, 8, 8, i & 1 ? RGB(255, 208, 216) : RGB(255, 248, 240)); rect(x - 4, h + 2, 8, 2, i & 1 ? RGB(224, 160, 176) : RGB(216, 200, 200));
+        ellipse(x + 14, y + 52 - k / 3, 2 + i % 2, 2 + i % 2, RGB(152, 92, 56));
+    }
 }
 
 static void draw(const void *state, const Match *m, int me) {
@@ -493,26 +577,38 @@ static void draw(const void *state, const Match *m, int me) {
         order[k] = p;
     }
     for (int pass = 0; pass < PASSES; pass++) for (int k = 0; k < n; k++) draw_guy(g, m, order[k], cam, pass);
+    if (m->endless) draw_chocolate(g, m, cam);
     if (mine) draw_arrow(g, m, me, cam);
     int since = g->checkpoint ? m->tick - g->checkpoint_time : 999;
     if (g->won || since < 70) for (int i = 0; i < 24; i++) { // confetti
         int a = g->won ? g->won : since, x = 120 + (i * 37 % 41 - 20) * (a + 8) / 14, y = g->plats[g->checkpoint].y - cam - 30 - (i * 13 % 23 + 20) * a / 20 + a * a / 30;
         rect(x, y, 2, 2, seat_color[i % 6]);
     }
-    // time, the stars you can still get, and the height
+    // time, the stars you can still get, and the height. Endless: the height, and how far the chocolate is below the lowest one
     shade(0, 0, GW, 15, RGB(16, 8, 32), 22);
-    int left = clampi(LIMIT - m->tick + 59, 0, LIMIT) / 60, stars = g->won ? (int)m->stars : stars_now(m);
-    snprintf(t, sizeof t, "%d:%02d", left / 60, left % 60);
-    text_at(4, 7, t, left <= 10 ? RED : WHITE);
-    for (int i = 0; i < 3; i++) { if (i < stars) sprite(&art_ornaments, 21, 48 + i * 14, 7, 0); else sprite_flat(&art_ornaments, 21, 48 + i * 14, 7, 0, RGB(72, 64, 88)); }
-    rect(100, 5, 124, 5, INK); rect(101, 6, 122, 3, RGB(96, 80, 104)); // from the ground to the star
-    for (int k = 0; k < 2; k++) for (int p = 0; p < MAXP; p++) if (m->here[p] && (p == me) == k) {
-        int x = 101 + clampi((g->ground - g->guy[p].y / ONE) * 120 / (g->ground - TOP), 0, 120);
-        disc(x, 7, 4, 4, INK); disc(x, 7, 3, 3, seat_color[p]);
-    }
-    sprite(&art_ornaments, 21, 229, 7, 0);
-    // what can I do now?
     const char *help = since < 70 && g->checkpoint < g->count - 1 ? "Checkpoint!" : m->tick < 200 ? "Stay close: you share a rope!" : 0;
+    if (m->endless) {
+        int low = lowest(g, m), gap = low < 0 ? 0 : clampi((g->choc - g->guy[low].y) / ONE / METER, 0, 99), near = gap < 4;
+        snprintf(t, sizeof t, "Height %d m", m->points);
+        text_at(4, 7, t, WHITE);
+        snprintf(t, sizeof t, "Chocolate %d m", gap);
+        if (!g->lost) text_at(236 - text_width(t), 7, t, near && m->tick / 12 & 1 ? YELLOW : near ? RED : WHITE);
+        snprintf(t, sizeof t, "Floor %d!", g->floors);
+        if (since < 70) help = t;
+        else if (m->tick >= 200 && m->tick < 440) help = "Hot chocolate is rising!";
+    } else {
+        int left = clampi(LIMIT - m->tick + 59, 0, LIMIT) / 60, stars = g->won ? (int)m->stars : stars_now(m);
+        snprintf(t, sizeof t, "%d:%02d", left / 60, left % 60);
+        text_at(4, 7, t, left <= 10 ? RED : WHITE);
+        for (int i = 0; i < 3; i++) { if (i < stars) sprite(&art_ornaments, 21, 48 + i * 14, 7, 0); else sprite_flat(&art_ornaments, 21, 48 + i * 14, 7, 0, RGB(72, 64, 88)); }
+        rect(100, 5, 124, 5, INK); rect(101, 6, 122, 3, RGB(96, 80, 104)); // from the ground to the star
+        for (int k = 0; k < 2; k++) for (int p = 0; p < MAXP; p++) if (m->here[p] && (p == me) == k) {
+            int x = 101 + clampi((g->ground - g->guy[p].y / ONE) * 120 / (g->ground - TOP), 0, 120);
+            disc(x, 7, 4, 4, INK); disc(x, 7, 3, 3, seat_color[p]);
+        }
+        sprite(&art_ornaments, 21, 229, 7, 0);
+    }
+    // what can I do now?
     if (mine && !g->won) {
         const Guy *q = &g->guy[me];
         for (int p = 0; p < MAXP; p++) {
@@ -522,8 +618,11 @@ static void draw(const void *state, const Match *m, int me) {
             if (!o->on && !o->hold && o->taut && o->air > 20 && o->y > q->y + 16 * ONE && (q->on || q->hold)) help = q->hold ? "Up: Pull your friend up" : "B: Hold on!";
             else if (q->on && o->on && o->y > q->y + 24 * ONE && distance(q, o) > g->length[p] - 6 * ONE) help = "B + Up: Pull your friend up"; // they stay behind
             if (!q->on && !q->hold && q->taut && q->air > 20 && (o->on || o->hold) && q->y > o->y + 8 * ONE) help = "Up: Climb the rope";
+            if (o->dip && !o->on && !q->dip && q->y < o->y - 8 * ONE) help = "B + Up: Pull your friend out!";
         }
+        if (q->dip && !q->on) help = "Get out! A: Hop. Up: Climb";
     }
+    if (g->lost) help = "Glug, glug, glug!";
     if (help) { int w = text_width(help) + 12; shade(120 - w / 2, 168, w, 12, RGB(16, 8, 32), 29); text(120, 174, help, YELLOW); }
 }
 
@@ -581,7 +680,10 @@ static int cpu(const void *state, const Match *m, int p) {
     int t = m->tick, slot = t + (int)(luck(m, p, 0) % 420), tap = m->held[p] & BTN_A ? 0 : BTN_A, s = 0, rank = 0, hook = -1, hooks = 0, lowest = 1, carry = 0, wait = 0;
     int stand = q->on && q->on < ON_HEAD ? q->on - 1 : -1, kind = stand < 0 ? FLOOR : g->plats[stand].kind, hurry = kind == COOKIE || kind == LIFT || kind == SIDEWAYS || q->hold == HOLD_HOOK;
     int alone = slot % 420 > 300 || (hurry && slot % 140 > 70); // now and then it helps someone who could do it alone
-    if (g->won) return 0;
+    if (g->won || g->lost) return 0;
+    int near = m->endless && g->choc - q->y < 60 * ONE; // no time to think
+    if (q->dip && !q->on) return BTN_UP | (luck(m, p, t / 8) % 3 ? 0 : tap) | steer(m, p, 120 * ONE - q->x, 40 * ONE);
+    for (int o = 0; o < MAXP; o++) if (q->on && !q->dip && (g->next[o] == p || g->next[p] == o) && g->guy[o].dip && !g->guy[o].on && g->guy[o].y > q->y + 4 * ONE) return BTN_B | BTN_UP;
     for (int o = 0; o < p; o++) rank += m->here[o];
     for (int i = 0; i < g->count; i++) if (g->plats[i].kind == FLOOR && g->plats[i].y * ONE >= q->y - ONE) s = i; // this section
     for (int o = 0; o < MAXP; o++) if (m->here[o] && g->guy[o].y > q->y + 8 * ONE) lowest = 0;
@@ -634,7 +736,7 @@ static int cpu(const void *state, const Match *m, int p) {
         if (best >= 0) return b | steer(m, p, to - q->x - q->vx * 4, 2 * ONE);
         return b;
     }
-    if (q->on < ON_HEAD && (wait || (!hurry && (int)(luck(m, p, t / 45 + 9) % 12) < 3 + m->players * 3 / 2 + (int)(luck(m, p, 2) % 2)))) return 0; // thinks for a moment
+    if (q->on < ON_HEAD && (wait || (!hurry && !near && (int)(luck(m, p, t / 45 + 9) % 12) < 3 + m->players * 3 / 2 + (int)(luck(m, p, 2) % 2)))) return 0; // thinks for a moment
     int left = LEFT_WALL * ONE, right = RIGHT_WALL * ONE, x = q->x + (kind == ICE ? q->vx * abs(q->vx) / 16 : 0);
     if (stand >= 0) { // where it can walk without falling. Two cookies next to each other are one floor
         left = plat_x(g, stand, t); right = left + g->plats[stand].w * ONE;
@@ -682,5 +784,6 @@ static int cpu(const void *state, const Match *m, int p) {
     return b;
 }
 
+static const Endless forever = { "Climb! Hot chocolate is rising", { 0 }, "m", 2, 0 };
 const GameDef game_roped = { "Roped Together", "Tied together, climb to the star", { "A: Jump. With Down: Drop", "B: Hold on, so friends can climb", "Up: Climb. With B: Pull a friend" },
-                             4, 1, SONG_CLIMB_GIFT, GAME(Roped), start, step, draw, .icon = icon, .demo = demo, .cpu = cpu };
+                             4, 1, SONG_CLIMB_GIFT, GAME(Roped), start, step, draw, .icon = icon, .demo = demo, .cpu = cpu, .endless = &forever };

@@ -2,14 +2,15 @@
 // Wood goes to the saw, cloth to the sewing machine. Put the parts on a hammer table, wrap the toy and bring it to the sleigh.
 // A: take, put down, give or throw. B (hold): work; two people on one machine are twice as fast.
 // A toy is 2 points (a race car 3), and 1 more if its card is still green. Halfway the belt on the floor turns around.
+// Endless: no clock and no stars. The cards come faster and wait less all the time; every toy counts, and the third late card is the end.
 #include "../park.h"
 
 enum { NONE, LOG, CLOTH, WHEELS, PAINT, PLANK, PATCH, TRAIN, TEDDY, BOAT, CAR, GIFT }; // a wrapped toy is toy + 4: GIFT is a train
 enum { SAW, SEW, BENCH, BENCH2, WRAP, STATIONS };
 enum { DOWN, UP, LEFT, RIGHT };
-enum { ROWS = 9, COLS = 15, TOP = 36, LOOSE = 20, POPS = 6, END = 150 * 60, TURN = 75 * 60, SPEED = 410 };
+enum { ROWS = 9, COLS = 15, TOP = 36, LOOSE = 20, POPS = 6, END = 150 * 60, TURN = 75 * 60, SPEED = 410, LIVES = 3 };
 enum { SAY_NONE, SAY_FULL, SAY_WRONG, SAY_WRAP, SAY_ORDER, SAY_THANKS, SAY_TRADE };
-enum { POP_LATE = 1, POP_PUFF = 10 }; // 2, 3, 4: points
+enum { POP_LATE = 1, POP_TOY = 5, POP_PUFF = 10 }; // 2, 3, 4: points. POP_TOY: one more, in the endless version
 static const char *const says[] = { "", "It's full!", "Not here!", "Wrap it!", "No order!", "Got it!", "Swap!" };
 
 // + counter, | the counter in the middle, = belt, S saw, N sewing machine, A B hammer tables, G wrapping, F fire, D sleigh,
@@ -32,6 +33,8 @@ static const int8_t recipe[4][4] = { { 1, 0, 1, 0 }, { 0, 2, 0, 0 }, { 1, 1, 0, 
 static const int32_t new_at[4] = { 0, 5 * 60, 40 * 60, 75 * 60 };    // when each toy is ordered for the first time: the second card is a teddy
 static const uint8_t three_stars[5] = { 16, 16, 28, 40, 49 };        // points, by people (see star_at for one and two stars)
 static const int16_t order_every[5] = { 1000, 1000, 620, 460, 370 };
+static const int16_t endless_every[5] = { 1560, 1560, 1000, 760, 620 }; // at the start: see pace()
+static const uint8_t endless_wait[5] = { 85, 85, 75, 70, 70 };
 
 typedef struct { int32_t x, y, vx, vy, what, t, from; } Thing;        // t: frames it still flies
 typedef struct { int32_t toy, left, total, age, is_new; } Order;
@@ -47,6 +50,7 @@ typedef struct {
     Pop pop[POPS];
     int32_t orders, next_order, toys_known, last_toy, points, sent, need, next_pop, next_loose, cheer,
         three;                                                        // points for three stars. If people leave it goes down for the time that is left
+    int32_t late, crew;                                               // endless: cards that were too late, and how many people there were
 } Shop;
 
 // ---- the room
@@ -61,7 +65,8 @@ static int free_at(int x, int y) { // a person's feet are 10 wide and 11 tall
     x >>= 8; y >>= 8;
     return !solid(x - 5, y - 4) && !solid(x + 4, y - 4) && !solid(x - 5, y + 6) && !solid(x + 4, y + 6);
 }
-static int belt(const Match *m) { return m->tick < TURN ? 1 : -1; }
+static int belt(const Match *m) { return (m->endless ? m->tick / TURN & 1 : m->tick >= TURN) ? -1 : 1; }
+static int turned(const Match *m) { return m->endless && m->tick >= TURN ? m->tick % TURN : m->tick - TURN; } // frames since the belt turned around
 
 // ---- what fits where
 static void add_parts(int n[4], int what) {
@@ -162,8 +167,8 @@ static void put(Shop *g, Match *m, int r, int c, int what, int p) {
         int i = order_for(g, what - 4), won = (what == CAR + 4 ? 3 : 2) + (g->order[i].left * 2 > g->order[i].total);
         g->points += won; g->sent++; g->cheer = 45;
         for (g->orders--; i < g->orders; i++) g->order[i] = g->order[i + 1];
-        if (g->orders < 2 && g->next_order > 90) g->next_order = 90;
-        pop(g, 212, y - 8, won);
+        if (g->orders < (m->endless && count_here(m) < 2 ? 1 : 2) && g->next_order > 90) g->next_order = 90;
+        pop(g, 212, y - 8, m->endless ? POP_TOY : won);
         sfx(m, SFX_ORDER_OK, EVERYONE);
         return;
     } else if (s >= 0) { g->part[s][g->parts[s]++] = what; g->done[s] = 0; }
@@ -271,6 +276,10 @@ static void walk(Shop *g, Match *m, int p) {
     if (cell(row_of((a->y >> 8) + 3), col_of(a->x >> 8)) == '=' && free_at(a->x + push, a->y)) a->x += push;
 }
 
+// Endless: every time gets shorter, half of it after SLOWER frames, a third after twice that
+enum { SLOWER = 200 * 60 };
+static int pace(const Match *m, int time) { return time * SLOWER / (SLOWER + m->tick); }
+static int every(const Match *m) { int n = clampi(count_here(m), 1, 4); return m->endless ? pace(m, endless_every[n]) : order_every[n]; }
 static void new_order(Shop *g, Match *m) {
     int toy = -1, n = g->toys_known;
     if (n < 4 && m->tick >= new_at[n]) { toy = n; g->toys_known++; }
@@ -281,10 +290,12 @@ static void new_order(Shop *g, Match *m) {
     g->last_toy = toy;
     o->toy = TRAIN + toy;
     o->left = o->total = (toy == 3 ? 65 : m->tick < 20 * 60 ? 70 : 55) * 60; // more time while everyone learns
+    if (m->endless) o->left = o->total = pace(m, (endless_wait[clampi(count_here(m), 1, 4)] + (toy == 3 ? 10 : 0)) * 60);
     o->age = 0;
-    g->next_order = order_every[clampi(count_here(m), 1, 4)];
+    g->next_order = every(m);
     sfx(m, o->is_new ? SFX_GLINT : SFX_DOORMAT, EVERYONE);
 }
+static void more_time(Order *o, int left) { if (o->left < left) o->left = left; if (o->total < o->left) o->total = o->left; }
 static int star_at(int goal3, int star) { return star == 3 ? goal3 : star == 2 ? (goal3 * 55 + 99) / 100 : (goal3 * 18 + 99) / 100; }
 
 static void start(void *state, Match *m) {
@@ -296,7 +307,7 @@ static void start(void *state, Match *m) {
         g->man[p].y = (TOP + row[n & 3] * 16 + 8) * ONE;
         n++;
     }
-    g->three = three_stars[clampi(n, 1, 4)];
+    g->three = three_stars[clampi(n, 1, 4)]; g->crew = n;
     new_order(g, m);
     g->next_order = 7 * 60;
 }
@@ -343,12 +354,24 @@ static void step(void *state, Match *m) {
         g->orders--;
         pop(g, 24 + i * 44, 62, POP_LATE); // on the floor under the cards, not on the card that slides into its place
         sfx(m, SFX_ORDER_FAIL, EVERYONE);
+        g->late++;
+        if (m->endless) for (int k = 0; k < g->orders; k++) more_time(&g->order[k], 10 * 60); // never three at once
         break;
     }
     if (g->next_order) g->next_order--;
-    if (!g->next_order && g->orders < (m->players > 2 ? 4 : 3) && m->tick < END - 15 * 60) new_order(g, m);
+    if (!g->next_order && g->orders < ((m->endless ? count_here(m) : m->players) > 2 ? 4 : 3) && (m->endless || m->tick < END - 15 * 60)) new_order(g, m);
     // the end, and the stars
-    if (m->tick == TURN) sfx(m, SFX_RUMBLE, EVERYONE);
+    if (!turned(m)) sfx(m, SFX_RUMBLE, EVERYONE);
+    if (m->endless) {
+        int n = count_here(m);
+        if (n < g->crew) for (int i = 0; i < g->orders; i++) more_time(&g->order[i], g->order[i].total); // someone left: the cards start again
+        if (n < g->crew && g->next_order) g->next_order = every(m);
+        g->crew = n;
+        if (g->sent > m->points && g->sent % 10 == 0) sfx(m, SFX_PERFECT, EVERYONE);
+        m->points = g->sent;
+        if (g->late >= LIVES) m->over = 1;
+        return;
+    }
     if (m->tick >= END - 600 && m->tick < END && m->tick % 60 == 0) sfx(m, SFX_COUNTDOWN, EVERYONE);
     int now = three_stars[clampi(count_here(m), 1, 4)], stars = 0;
     g->need += now;
@@ -387,6 +410,8 @@ static const char *const hint_art[] = { "..kkkkk..", "..kYYYk..", "..kYYYk..", "
 static const char *const hint_up_art[] = { "....k....", "...kYk...", "..kYYYk..", ".kYYYYYk.", "kYYYYYYYk", "kkkYYYkkk", "..kYYYk..", "..kYYYk..", "..kkkkk..", };
 static const char *const star_art[] = { "...k...", "..kYk..", "kkkYkkk", "kYYYYYk", ".kYYYk.", "kYYkYYk", "kkk.kkk", };
 static const char *const dull_art[] = { "...k...", "..kek..", "kkkekkk", "keeeeek", ".keeek.", "keekeek", "kkk.kkk", };
+static const char *const heart_art[] = { "..kkk...kkk..", ".kRRRk.kRRRk.", "kRwwRRkRRRRRk", "kRwRRRRRRRRRk", "kRRRRRRRRRRRk", "kRRRRRRRRRRrk", ".kRRRRRRRRrk.", "..kRRRRRRrk..", "...kRRRRrk...", "....kRRrk....", ".....krk.....", "......k......", };
+static const char *const lost_art[] = { "..kkk...kkk..", ".keeek.keeek.", "keeeeekeeeeek", "keeeeeeeeeeek", "keeeeeeeeeeek", "keeeeeeeeeeek", ".keeeeeeeeek.", "..keeeeeeek..", "...keeeeek...", "....keeek....", ".....kek.....", "......k......", };
 static const char *const b_art[] = { "kkk.", "k..k", "kkk.", "k..k", "k..k", "kkk.", };
 static const char *const blade_art[] = { "..k..kk..k...", ".kwkkwwkkwk..", "..kwwwwwwwwk.", "kkwwwSSSSwwk.", "kwwwSSSSSSwwk", ".kwwSSkkSSwwk", "kwwSSkRRkSSwk", "kwwSSkRRkSSwk", "kkkkkkkkkkkkk", };
 static const char *const sewing_art[] = { ".kkkkkkkkkk.", "kwwwwwwwwwRk", "kwSSSSSSSwwk", "kwkkkkkkkwwk", "kwk....kkwSk", "kek....kkwSk", ".e.....kkwSk", "kkkkkkkkkwSk", "kSSSSSSSSSSk", "kkkkkkkkkkkk", };
@@ -507,7 +532,18 @@ static void draw_orders(const Shop *g, const Match *m) {
             thing(k == 0 ? PLANK : k == 1 ? PATCH : k == 2 ? WHEELS : PAINT, x + 21 + (n * 2 - parts + 1) * (parts == 3 ? 13 : 16) / 2, y + 23);
         rect(x + 1, y + 29, 40, 4, RGB(32, 24, 40));
         rect(x + 2, y + 30, w, 3, o->left * 2 > o->total ? RGB(48, 168, 72) : low ? RGB(232, 48, 48) : RGB(248, 144, 32));
-        rect(x + 21, y + 29, 1, 4, RGB(248, 248, 248)); // past this line: no extra point
+        if (!m->endless) rect(x + 21, y + 29, 1, 4, RGB(248, 248, 248)); // past this line: no extra point
+    }
+    if (m->endless) { // the toys, and how many cards may still be late
+        int fresh = 0;
+        for (int i = 0; i < POPS; i++) fresh |= g->pop[i].kind == POP_LATE && g->pop[i].t / 6 & 1;
+        snprintf(t, sizeof t, g->sent == 1 ? "%d toy" : "%d toys", (int)g->sent);
+        text(209, 8, t, g->cheer ? YELLOW : WHITE);
+        for (int i = 0; i < LIVES; i++) {
+            int on = i < LIVES - g->late || (i == LIVES - g->late && fresh), y = 25 - (on && g->late == LIVES - 1 && m->tick / 12 & 1); // the last one beats
+            if (on) ART(heart_art, 193 + i * 16, y); else ART(lost_art, 193 + i * 16, y);
+        }
+        return;
     }
     int left = (END - m->tick + 59) / 60, three = g->three;
     snprintf(t, sizeof t, "%d:%02d", left / 60, left % 60);
@@ -649,19 +685,19 @@ static void draw(const void *state, const Match *m, int me) {
         int r = 1, c, top = !m->over && (a->y >> 8) < 64 && (a->hold || near_loose(g, a) < 0) && (front(g, a, TO_USE, &r, &c) || front(g, a, TO_WORK, &r, &c)) && !r;
         if (!top) sprite(&art_arrow, m->tick / 16 & 1, a->x >> 8, (a->y >> 8) - 14, 0);
     }
-    if (m->tick > TURN && m->tick < TURN + 50 && m->tick / 6 & 1) shade(0, TOP, GW, GH - TOP, RGB(16, 16, 56), 14); // the lights blink while the belt turns around
-    if (m->tick > TURN && m->tick < TURN + 90) { shade(66, 66, 108, 16, RGB(16, 16, 56), 28); text(120, 74, "The belt turns!", YELLOW); } // above the belt, so you see who is on it
+    if (turned(m) > 0 && turned(m) < 50 && m->tick / 6 & 1) shade(0, TOP, GW, GH - TOP, RGB(16, 16, 56), 14); // the lights blink while the belt turns around
+    if (turned(m) > 0 && turned(m) < 90) { shade(66, 66, 108, 16, RGB(16, 16, 56), 28); text(120, 74, "The belt turns!", YELLOW); } // above the belt, so you see who is on it
     draw_orders(g, m);
     if (me >= 0 && m->here[me] && !m->over) draw_help(g, m, me);
     int16_t used[POPS + MAXP + 1][4] = { { 120, 74, 54, 8 } }; // where words are: never two on top of each other
-    int words = m->tick > TURN && m->tick < TURN + 90;
+    int words = turned(m) > 0 && turned(m) < 90;
     for (int i = 0; i < POPS; i++) {
         const Pop *o = &g->pop[i];
         if (!o->t) continue;
         if (o->kind != POP_PUFF) { int16_t *u = used[words++]; u[0] = o->x - (o->kind == POP_LATE ? 0 : 4); u[1] = o->y - (o->kind == POP_LATE ? 0 : 6); u[2] = 19; u[3] = o->kind == POP_LATE ? 8 : 18; }
         if (o->kind == POP_PUFF) { for (int k = 0; k < 6 && o->t > 26; k++) sprite(&art_puff, clampi((50 - o->t) / 8, 0, 2), o->x + isin(k * 43) * (50 - o->t) / 400, o->y + icos(k * 43) * (50 - o->t) / 500, 0); }
         else if (o->kind == POP_LATE) { rect(o->x - 19, o->y - 8, 38, 16, RGB(32, 24, 40)); text(o->x, o->y, "Late!", WHITE); }
-        else { snprintf(t, sizeof t, "+%d", (int)o->kind); text_big(o->x - 4, o->y - (50 - o->t) / 4, t, YELLOW, 2); }
+        else { snprintf(t, sizeof t, "+%d", o->kind == POP_TOY ? 1 : (int)o->kind); text_big(o->x - 4, o->y - (50 - o->t) / 4, t, YELLOW, 2); }
     }
     for (int i = -1; i < MAXP; i++) { // yours first
         int p = i < 0 ? me : i, ok = 0;
@@ -883,5 +919,6 @@ static int cpu(const void *state, const Match *m, int p) {
     return best.cost == 1 << 20 ? 0 : cpu_go(g, m, p, &best);
 }
 
+static const Endless endless = { "Make toys until 3 cards are late", { NULL }, "toys", 1, 0 };
 const GameDef game_workshop = { "Toy Workshop", "Make the toys on the cards in time", { "A: Take, put down, give, throw", "B: Hold to saw, sew, build, wrap", "Saw wood, sew cloth, build, wrap" },
-                                4, 1, SONG_WORKSHOP, GAME(Shop), start, step, draw, TEAMS_NO, icon, demo, cpu };
+                                4, 1, SONG_WORKSHOP, GAME(Shop), start, step, draw, TEAMS_NO, icon, demo, cpu, &endless };

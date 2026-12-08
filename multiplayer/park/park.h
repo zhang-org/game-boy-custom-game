@@ -37,14 +37,24 @@ typedef struct {
     uint8_t pressed[MAXP];  // buttons that went down this frame
     int32_t teams;          // 1: this time it's played in two teams (only if the game's .teams allows it)
     uint8_t team[MAXP];     // 0 red, 1 blue. At most one person apart; people can leave. The game gives a team's people the same score
+    int32_t endless;        // 1: the endless version (only if the game has .endless). Everyone together, no goal and no time limit
     // the game writes these
     int32_t score[MAXP];    // versus: higher is better, equal is a shared place. Keep it right at all times: if people leave, it counts
     int32_t stars;          // together: 0 to 3, how well everyone did
+    int32_t points;         // endless: the score you reached together. It never goes down; keep it right at all times
     int32_t over;           // set to 1 when the game has ended. The shared code then shows "Finish!" over your last picture, and the places
     Noise noise[8];
     int32_t next_noise, clock;  // for sfx(), and clock - tick is a number that stays the same during one game: good for a CPU's luck
 } Match;
 
+// The endless version of a game: harder and harder until you lose, also for very good players and CPUs. Nobody pressing anything must lose within 2 minutes
+typedef struct {
+    const char *goal;       // like GameDef's
+    const char *how[3];     // like GameDef's; how[0] NULL: the same lines
+    const char *unit;       // what the points are: "rows", "m". Shown behind the number
+    int min;                // the fewest people (CPUs count): 1 or 2
+    int only;               // 1: outside Party Mode the game is always endless
+} Endless;
 typedef struct {
     const char *name;       // at most 16 letters
     const char *goal;       // one line of at most 38 letters, for the game list and the how-to card
@@ -60,6 +70,7 @@ typedef struct {
                                           // shows off how[line] every second or so (the game goes on when the line changes, every 3 seconds), line -1 is normal play. Like step(): whole numbers, no statics. 4 people play
     int (*cpu)(const void *state, const Match *m, int p); // buttons for a CPU player, after demo in the list. Runs on every Miyoo and again after a correction: only whole numbers,
                                                           // no statics, nothing but state and m. "Luck" comes from a hash of m->seed, m->tick and p, never from rnd()
+    const Endless *endless; // NULL: it has no endless version
 } GameDef;
 enum { TEAMS_NO, TEAMS_CAN, TEAMS_ALWAYS };
 #define GAME(type) sizeof(type) // for size

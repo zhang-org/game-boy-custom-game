@@ -12,7 +12,8 @@ static size_t t_audio(const int16_t *d, size_t n) { if (dev && SDL_GetQueuedAudi
 static void t_poll(void) {}
 static int16_t t_input(unsigned p, unsigned dv, unsigned i, unsigned id) {
     static const struct { unsigned id; SDL_Scancode key; } keys[] = { { RETRO_DEVICE_ID_JOYPAD_LEFT, SDL_SCANCODE_LEFT }, { RETRO_DEVICE_ID_JOYPAD_RIGHT, SDL_SCANCODE_RIGHT }, { RETRO_DEVICE_ID_JOYPAD_UP, SDL_SCANCODE_UP },
-        { RETRO_DEVICE_ID_JOYPAD_DOWN, SDL_SCANCODE_DOWN }, { RETRO_DEVICE_ID_JOYPAD_A, SDL_SCANCODE_X }, { RETRO_DEVICE_ID_JOYPAD_B, SDL_SCANCODE_Z }, { RETRO_DEVICE_ID_JOYPAD_START, SDL_SCANCODE_RETURN } };
+        { RETRO_DEVICE_ID_JOYPAD_DOWN, SDL_SCANCODE_DOWN }, { RETRO_DEVICE_ID_JOYPAD_A, SDL_SCANCODE_X }, { RETRO_DEVICE_ID_JOYPAD_B, SDL_SCANCODE_Z }, { RETRO_DEVICE_ID_JOYPAD_START, SDL_SCANCODE_RETURN },
+        { RETRO_DEVICE_ID_JOYPAD_L, SDL_SCANCODE_Q }, { RETRO_DEVICE_ID_JOYPAD_R, SDL_SCANCODE_W }, { RETRO_DEVICE_ID_JOYPAD_SELECT, SDL_SCANCODE_TAB } };
     (void)dv; (void)i;
     for (int k = 0; p == 0 && k < 7; k++) if (keys[k].id == id) return SDL_GetKeyboardState(NULL)[keys[k].key];
     return 0;

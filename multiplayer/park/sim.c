@@ -5,6 +5,7 @@
 // and run ./sim.sh dodge build/dodge/bot.c play 4 200      200 games with 4 people: wins by seat and by skill, length, stars
 //         ./sim.sh dodge build/dodge/bot.c film 10 600 6 3  12 pictures from tick 600, 6 ticks apart, as seat 3 sees it: build/dodge/film.png
 // Bots see the game as it was 24, 18 or 12 frames ago (a person's reaction time), and sometimes press nothing for a moment.
+// ENDLESS=1 ./sim.sh ... plays the endless version and shows the points.
 // The state and Match they get are from then; m->held is what they hold now.
 #include "room.h"
 static uint32_t dice = 2463534242u;
@@ -14,7 +15,7 @@ static int skill[MAXP], lapse[MAXP], order[MAXP];
 
 static void begin(const GameDef *g, int n) {
     memset(&now, 0, sizeof now);
-    now.m.seed = dice | 1; now.m.players = n;
+    now.m.seed = dice | 1; now.m.players = n; now.m.endless = getenv("ENDLESS") != NULL;
     for (int i = 0; i < MAXP; i++) order[i] = i;
     for (int i = MAXP - 1; i; i--) { int j = roll(i + 1), t = order[i]; order[i] = order[j]; order[j] = t; }
     for (int p = 0; p < MAXP; p++) { now.m.here[p] = p < n; now.m.who[p] = order[p]; skill[p] = roll(3); lapse[p] = 0; }
@@ -35,7 +36,7 @@ static void tick(const GameDef *g, int n) {
 }
 int main(int argc, char **argv) {
     const GameDef *g = games[0];
-    int n = argc > 2 ? clampi(atoi(argv[2]), 2, g->max) : 2, a = argc > 3 ? atoi(argv[3]) : 100, gap = argc > 4 ? atoi(argv[4]) : 6, me = argc > 5 ? atoi(argv[5]) : 0;
+    int n = argc > 2 ? clampi(atoi(argv[2]), getenv("ENDLESS") ? 1 : 2, g->max) : 2, a = argc > 3 ? atoi(argv[3]) : 100, gap = argc > 4 ? atoi(argv[4]) : 6, me = argc > 5 ? atoi(argv[5]) : 0;
     Match *m = &now.m;
     if (argc > 1 && !strcmp(argv[1], "film")) {
         begin(g, n);
@@ -54,10 +55,12 @@ int main(int argc, char **argv) {
     }
     double seat[MAXP] = { 0 }, by[3] = { 0 }, fair[3] = { 0 };
     int stars[4] = { 0 }, ties = 0, shortest = 1 << 30, longest = 0, endless = 0;
-    double total = 0;
+    double total = 0, points = 0;
+    int low = 1 << 30, high = 0;
     for (int k = 0; k < a; k++) {
         begin(g, n);
-        while (!m->over && m->tick < 60 * 600) tick(g, n);
+        while (!m->over && m->tick < 60 * (m->endless ? 3600 : 600)) tick(g, n);
+        points += m->points; if (m->points < low) low = m->points; if (m->points > high) high = m->points;
         endless += !m->over; total += m->tick;
         if (m->tick < shortest) shortest = m->tick;
         if (m->tick > longest) longest = m->tick;
@@ -69,6 +72,7 @@ int main(int argc, char **argv) {
         for (int p = 0; p < n; p++) { fair[skill[p]] += 1.0 / n; if (m->score[p] == best) { seat[p] += 1.0 / first; by[skill[p]] += 1.0 / first; } }
     }
     printf("%s, %d people, %d games: %.0f s on average, %d to %d s%s\n", g->name, n, a, total / a / 60, shortest / 60, longest / 60, endless ? ", SOME NEVER END" : "");
+    if (m->endless) { printf("points: %.0f on average, %d to %d\n", points / a, low, high); return 0; }
     if (g->together) { printf("stars 0/1/2/3: %d %d %d %d\n", stars[0], stars[1], stars[2], stars[3]); return 0; }
     printf("wins by seat (%.0f%% is fair):", 100.0 / n);
     for (int p = 0; p < n; p++) printf(" %.0f%%", 100 * seat[p] / a);

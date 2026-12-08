@@ -249,6 +249,10 @@ namespace sb
     // anyway (then the save files' screen, decision 0089); an emulator then writes SRAM to its .sav / .srm file itself (decision 0064).
     void save_write();
 
+    // Settings > Multi-player (decision 0125): writes a note in SRAM that asks the Miyoo to close the game and open
+    // Multi-player. multiplayer/park/park.sh sees it once the emulator has written the save file. Every call changes it.
+    void save_ask_multiplayer();
+
     // ---- Old save states (decision 0113). An emulator's save state brings back the game's memory but not SRAM, so after
     // loading one (Onion does that by itself at every start) SRAM can hold a newer save, an erased file or another
     // one's progress. The game remembers what it last read or wrote in every block of the save (the three files, the

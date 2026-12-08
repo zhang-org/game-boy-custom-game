@@ -7,6 +7,9 @@
 // big bouncing balls. At the end comes the blizzard, walls without a gap: nobody survives those for long.
 // Without hearts you become a snowman: walk around the outside and throw slow balls. Hit someone and you are back in
 // with 1 heart. Not anymore in the blizzard, so the game always ends.
+// Endless: everyone together against numbered waves, about 10 seconds each. Every wave has one kind of snow, from wave 7 two.
+// Snowmen don't throw: they walk to a friend. When someone on the ice stands in the snowman's circle for a moment, they are
+// back with 1 heart. After every third wave everyone gets a heart, and all snowmen are back. Everybody out: the end.
 #include "../park.h"
 
 enum { BALLS = 64, WAVE_BALLS = 54, PUFFS = 10, FX = 34 };  // effects: the puffs have their own places, so they never wipe a text. the last 10 balls are kept for the snowmen, one each
@@ -15,10 +18,12 @@ enum { WALK = 350, WALK_DIAG = 250, ROLL = 650, ROLL_DIAG = 460, ROLL_TIME = 22,
 enum { BLIZZARD = 64 * 60, SHORT_BLIZZARD = 22 * 60, STORM_TIME = 16 * 60, SAME_MOMENT = 4, STILL_IN = 100000 };
 enum { WINS = 2, WIN = 1000000, MAX_ROUNDS = 5, ROUND_END = 150 };  // short rounds: wins you need, what one counts in the score, the pause after a round
 enum { MAX_HEARTS = 3, FALL = 40, HEART_TIME = 360, GRAB = 6 }; // the heart on the ice: frames it falls, stays, and the time in which two people can both touch it
+enum { WAVE_TIME = 390, WARM = 45, CIRCLE = 15, BONUS = 3 }; // endless: frames with new snowballs in a wave, frames to get a snowman back, how near, waves until everyone gets a heart
+enum { AIMED, ROWS, GIANTS, CORNERS, RAIN, SPIN, KINDS };
 enum { NONE, SMALL, BIG };
 enum { FX_PUFF, FX_SPLAT, FX_OUT, FX_BACK, FX_HEART };
 typedef struct { int32_t x, y; int16_t vx, vy; uint8_t kind, warn, bounces, target, owner, sound; } Ball; // target, owner: seat + 1, or 0. sound: when it starts to fly
-typedef struct { int32_t x, y; int8_t dx, dy, look; uint8_t hearts, flip, roll, wait, safe, moving, snowman, hop, ready; } Guy; // look: 0 down, 1 up, 2 side. ready: the roll is just back
+typedef struct { int32_t x, y; int8_t dx, dy, look; uint8_t hearts, flip, roll, wait, safe, moving, snowman, hop, ready, warm; } Guy; // look: 0 down, 1 up, 2 side. ready: the roll is just back. warm: endless, a friend is getting them back
 typedef struct { int16_t x, y; uint8_t kind, t; } Fx;
 typedef struct {
     int32_t hw, hh;                     // half the arena, in pixels. All places are measured from its middle
@@ -26,6 +31,7 @@ typedef struct {
     int32_t wins[MAXP];
     int32_t wave, next, out_tick, ending, next_fx, next_puff;
     int32_t heart_x, heart_y, heart, grab, grabbed; // frames the heart is there, frames since the first touch, who touched it (bits)
+    int32_t wt, kind, kind2, attacks;   // endless: frames since this wave began (its number from 0 is in wave), its kinds of snow (kind2 can be -1)
     int32_t aimed[MAXP];                // how many balls were aimed at them, so everyone gets the same
     Guy guy[MAXP];
     Ball ball[BALLS];
@@ -38,7 +44,7 @@ static void effect(Dodge *g, int kind, int x, int y) {
     g->fx[kind == FX_PUFF ? g->next_puff++ % PUFFS : PUFFS + g->next_fx++ % (FX - PUFFS)] = (Fx){ x / ONE, y / ONE, kind, 1 };
 }
 
-static int rounds(const Match *m) { return m->players < 4; }
+static int rounds(const Match *m) { return m->players < 4 && !m->endless; }
 static int storm(const Dodge *g) { return g->t >= g->blizzard - 100; }
 static int best_now(const Match *m) { // the best score of this round
     int best = 0;
@@ -71,6 +77,7 @@ static void start(void *state, Match *m) {
     g->hw = 78 + (m->players - 2) * 26 / 8; // 78 to 104
     g->hh = 54 + (m->players - 2) * 12 / 8; // 54 to 66
     g->blizzard = rounds(m) ? SHORT_BLIZZARD : BLIZZARD;
+    if (m->endless) { g->blizzard = 1 << 30; g->kind2 = -1; }
     next_round(g, m);
 }
 
@@ -172,6 +179,64 @@ static void next_wave(Dodge *g, Match *m) {
     else if (sec >= 28) aimed(g, m, (few + 1) / 2, speed);
 }
 
+// ---- endless: the waves
+static int level(const Dodge *g, const Match *m) { int l = g->wave * (5 + m->players) / 6; return clampi(l + l * l / 40, 0, 200); } // how hard it is. Goes up faster with more people: they help each other
+static int warm_time(const Dodge *g, const Match *m) { return WARM + clampi(level(g, m) - 20, 0, 120); } // later it takes longer to get someone back
+static void attack(Dodge *g, Match *m, int kind) {
+    int left = 0, hard = level(g, m), sec = clampi(hard * 2, 0, 60), speed = 245 + clampi(hard, 0, 60) * 8, wait;
+    for (int p = 0; p < MAXP; p++) left += in(g, m, p);
+    int few = left < 3 ? left : 1 + left / 2;
+    if (kind == AIMED) { aimed(g, m, few, speed + 40); wait = 115; }
+    else if (kind == ROWS) { row(g, m, rnd(m, 4), clampi(50 - hard / 3, 34, 50), speed, 70); wait = 160; }
+    else if (kind == GIANTS) { big(g, m, sec, speed * 3 / 4); aimed(g, m, (few + 1) / 2, speed); wait = 150; }
+    else if (kind == CORNERS) { spray(g, m, sec, speed); wait = 160; }
+    else if (kind == RAIN) { // straight down, here and there
+        for (int n = g->hw / 15; n > 0; n--) add(g, SMALL, rnd(m, g->hw * 2 - 15) - g->hw + 8, -g->hh, 64, speed - 20 + rnd(m, 60), 55 + rnd(m, 60));
+        wait = 85;
+    } else { // one after the other around the edge, all to the middle
+        int from = rnd(m, 256), turn = rnd(m, 2) ? 1 : -1;
+        for (int i = 0; i < 12; i++) {
+            int a = from + turn * i * 21, x = icos(a), y = isin(a), far = abs(x) * g->hh > abs(y) * g->hw ? g->hw * 256 / abs(x) : g->hh * 256 / abs(y);
+            add(g, SMALL, x * far / 256, y * far / 256, iatan(-y, -x), speed, 55 + i * 8);
+        }
+        wait = 150;
+    }
+    g->next = wait * 100 / (100 + hard * 4);
+}
+static void back_in(Dodge *g, Match *m, int p);
+static void step_waves(Dodge *g, Match *m) {
+    int flying = 0;
+    if (++g->wt < WAVE_TIME) {
+        if (--g->next > 0) return;
+        attack(g, m, g->kind);
+        if (g->kind2 >= 0 && g->attacks++ & 1) { int next = g->next; attack(g, m, g->kind2); g->next = next; }
+        return;
+    }
+    for (int i = 0; i < BALLS; i++) { g->ball[i].bounces = 0; flying += !!g->ball[i].kind; }
+    if (flying) return;
+    m->points = ++g->wave;
+    g->wt = g->attacks = 0;
+    g->next = 50;
+    int last = g->kind; // first every kind once, then any
+    g->kind = g->wave < KINDS ? g->wave : (last + 1 + rnd(m, KINDS - 1)) % KINDS;
+    g->kind2 = g->wave < KINDS ? -1 : (g->kind + 1 + rnd(m, KINDS - 1)) % KINDS;
+    sfx(m, g->wave % BONUS ? SFX_BELLS : SFX_CHEER, EVERYONE);
+    for (int p = 0; p < MAXP && g->wave % BONUS == 0; p++) {
+        Guy *u = &g->guy[p];
+        if (!m->here[p]) continue;
+        if (u->snowman) back_in(g, m, p);
+        else if (u->hearts < MAX_HEARTS) { u->hearts++; effect(g, FX_HEART, u->x, u->y); }
+    }
+}
+// The place on the ice next to a snowman: a friend stands there to get them back, and that's where they come in
+static void spot(const Dodge *g, const Guy *u, int *x, int *y) { *x = clampi(u->x, (8 - g->hw) * ONE, (g->hw - 8) * ONE); *y = clampi(u->y, (9 - g->hh) * ONE, (g->hh - 11) * ONE); }
+static int helper(const Dodge *g, const Match *m, int p) { // who stands in p's circle, or -1
+    int x, y;
+    spot(g, &g->guy[p], &x, &y);
+    for (int q = 0; q < MAXP; q++) if (in(g, m, q) && abs(g->guy[q].x - x) < CIRCLE * ONE && abs(g->guy[q].y - y) < CIRCLE * ONE) return q;
+    return -1;
+}
+
 // ---- people
 static void walk(Dodge *g, Match *m, int p, int dx, int dy) {
     Guy *u = &g->guy[p];
@@ -232,6 +297,13 @@ static void snowman(Dodge *g, Match *m, int p, int dx, int dy) {
     }
     u->moving = u->x != x || u->y != y;
     if (u->hop) u->hop--;
+    if (m->endless) {
+        int q = u->hop ? -1 : helper(g, m, p);
+        if (q < 0) { if (u->warm && m->tick & 1) u->warm--; }
+        else if (++u->warm >= warm_time(g, m)) { sfx(m, SFX_RESCUE, q); back_in(g, m, p); }
+        else if (u->warm % 12 == 1) { sfx(m, SFX_TICK, p); sfx(m, SFX_TICK, q); }
+        return;
+    }
     if (u->wait && !--u->wait) sfx(m, SFX_SELECT, p);
     Ball *b = &g->ball[WAVE_BALLS + p];
     if (m->pressed[p] & (BTN_A | BTN_B) && !u->wait && !b->kind && !g->ending) {
@@ -259,10 +331,11 @@ static void hit(Dodge *g, Match *m, int p) {
     u->snowman = 1; u->roll = u->ready = 0; u->hop = 30; u->wait = 60;
     find_room(g, m, p);
 }
-// A snowman hit someone: back on the ice, at the edge where they stand
+// A snowman hit someone (endless: a friend helped): back on the ice, at the edge where they stand
 static void back_in(Dodge *g, Match *m, int p) {
     Guy *u = &g->guy[p];
-    int x = clampi(u->x, (8 - g->hw) * ONE, (g->hw - 8) * ONE), y = clampi(u->y, (9 - g->hh) * ONE, (g->hh - 11) * ONE);
+    int x, y;
+    spot(g, u, &x, &y);
     *u = (Guy){ .x = x, .y = y, .dy = 1, .hearts = 1, .safe = SAFE + 10 };
     set_score(g, m, p, STILL_IN + 1);
     for (int q = 0; q < MAXP; q++) if (in(g, m, q) && g->aimed[q] > g->aimed[p]) g->aimed[p] = g->aimed[q]; // not the next target for ages
@@ -272,7 +345,7 @@ static void back_in(Dodge *g, Match *m, int p) {
 }
 static void step_heart(Dodge *g, Match *m) {
     if (!g->heart) {
-        if (g->t % (rounds(m) ? 8 * 60 : 13 * 60) || g->t + FALL + 120 > g->blizzard) return;
+        if (g->t % (rounds(m) ? 8 * 60 : m->endless ? 10 * 60 : 13 * 60) || g->t + FALL + 120 > g->blizzard) return;
         int best = -1;
         for (int i = 0; i < 8; i++) { // a place that's far from everyone
             int x = (rnd(m, g->hw * 2 - 40) - g->hw + 20) * ONE, y = (rnd(m, g->hh * 2 - 44) - g->hh + 22) * ONE, near = 9999;
@@ -345,7 +418,8 @@ static void step(void *state, Match *m) {
     for (int i = 0; i < FX; i++) if (g->fx[i].t && ++g->fx[i].t > (g->fx[i].kind >= FX_OUT ? 50 : 18)) g->fx[i].t = 0;
     if (!g->ending && g->t == g->blizzard - 100) sfx(m, SFX_BELLS, EVERYONE);
     if (!g->ending && g->t == g->blizzard) sfx(m, SFX_AVALANCHE, EVERYONE);
-    if (!g->ending && --g->next <= 0) next_wave(g, m);
+    if (m->endless) { if (!g->ending) step_waves(g, m); }
+    else if (!g->ending && --g->next <= 0) next_wave(g, m);
     for (int p = 0; p < MAXP; p++) {
         if (!m->here[p]) continue;
         int b = m->held[p], dx = !!(b & BTN_RIGHT) - !!(b & BTN_LEFT), dy = !!(b & BTN_DOWN) - !!(b & BTN_UP);
@@ -373,6 +447,12 @@ static void step(void *state, Match *m) {
     }
     int left = 0;
     for (int p = 0; p < MAXP; p++) left += in(g, m, p);
+    if (m->endless) { // everybody out: the end
+        if (left && !g->ending) return;
+        if (++g->ending == 1) sfx(m, SFX_AWW, EVERYONE);
+        if (g->ending > 80) m->over = 1;
+        return;
+    }
     // a moment to see who won. Balls still fly for the first part, so almost the same moment is a tie
     if (left >= 2 && !g->ending && g->t < g->blizzard + STORM_TIME) return;
     if (left >= 2 && !g->ending) g->ending = SAME_MOMENT + 1; // time is up: the most hearts win
@@ -428,6 +508,14 @@ static void draw_ring(const Dodge *g, const Match *m, int p, int x, int y, int m
     ellipse(x, y + 6, 9, 4, shade_of(m, p)); ellipse(x, y + 5, 9, 4, color_of(m, p)); ellipse(x, y + 5, 8, 3, color_of(m, p));
     if (p == me && u->ready / 4 & 1) { ellipse(x, y + 5, 10, 5, RGB(248, 248, 248)); ellipse(x, y + 5, 9, 4, RGB(248, 248, 248)); } // the roll is back
 }
+static void draw_circle(const Dodge *g, const Match *m, int p, int cx, int cy) { // endless: stand here to get this snowman back
+    const Guy *u = &g->guy[p];
+    int x, y, r = m->tick / 12 & 1, all = warm_time(g, m);
+    spot(g, u, &x, &y);
+    x = cx + x / ONE; y = cy + y / ONE + 4;
+    disc(x, y, 14 + r, 8 + r, seat_shade[p]); disc(x, y, 13 + r, 7 + r, RGB(216, 232, 248));
+    if (u->warm) disc(x, y, 13 * u->warm / all, 7 * u->warm / all, seat_color[p]);
+}
 static void draw_guy(const Dodge *g, const Match *m, int p, int x, int y, int me) {
     const Guy *u = &g->guy[p];
     if (u->snowman) {
@@ -439,7 +527,7 @@ static void draw_guy(const Dodge *g, const Match *m, int p, int x, int y, int me
         if (p == me && y >= 40) sprite(&art_arrow, m->tick / 16 & 1, x, y - 14, 0);
         return;
     }
-    int f = u->look == 2 ? MINI_SIDE : u->look ? MINI_UP : MINI_DOWN, won = g->ending > SAME_MOMENT + 2 && m->score[p] % WIN == best_now(m) && (!rounds(m) || sole_winner(m));
+    int f = u->look == 2 ? MINI_SIDE : u->look ? MINI_UP : MINI_DOWN, won = !m->endless && g->ending > SAME_MOMENT + 2 && m->score[p] % WIN == best_now(m) && (!rounds(m) || sole_winner(m));
     if (won) f = MINI_CHEER;
     else if (u->roll) f = MINI_ROLL + (ROLL_TIME - 1 - u->roll) * 4 / ROLL_TIME;
     else if (u->safe > SAFE - 16) f = MINI_HIT;
@@ -491,8 +579,17 @@ static void draw(const void *state, const Match *m, int me) {
         snprintf(t, sizeof t, "Round %d", (int)g->round + 1);
         text_big(CX, cy, t, YELLOW, 2);
     }
+    if (m->endless && g->wt < 100 && !g->ending) {
+        static const char *const kinds[KINDS] = { "Snowballs", "Rows", "Giants", "Corners", "Snowfall", "Circle" };
+        snprintf(t, sizeof t, "Wave %d", (int)g->wave + 1);
+        text_big(CX, cy - 12, t, YELLOW, 2);
+        snprintf(t, sizeof t, g->kind2 < 0 ? "%s!" : "%s + %s!", kinds[g->kind], g->kind2 < 0 ? "" : kinds[g->kind2]);
+        text(CX, cy + 8, t, WHITE);
+        if (g->wave && g->wave % BONUS == 0) text(CX, cy + 24, "+1 life for everyone!", GREEN);
+    }
+    for (int p = 0; p < MAXP && m->endless; p++) if (m->here[p] && g->guy[p].snowman && !g->ending) draw_circle(g, m, p, cx, cy);
     // a snowman sees where the ball will go
-    if (mine && mine->snowman && !mine->wait && !g->ending) {
+    if (mine && mine->snowman && !m->endless && !mine->wait && !g->ending) {
         int x = mine->x / ONE, y = mine->y / ONE, sx = abs(x) > g->hw ? -sign(x) : 0, sy = abs(y) > g->hh ? -sign(y) : 0;
         for (int i = 0; i < 5; i++) rect(cx + x + sx * (14 + i * 7 + m->tick / 6 % 7) - 1, cy + y + sy * (14 + i * 7 + m->tick / 6 % 7) - 1, 2, 2, seat_shade[me]);
     }
@@ -543,7 +640,15 @@ static void draw(const void *state, const Match *m, int me) {
     }
     // the top line
     rect(0, 0, GW, 14, RGB(24, 32, 72));
-    if (rounds(m)) { // everyone's face and their wins
+    if (m->endless) {
+        int out = 0, who = 0;
+        for (int p = 0; p < MAXP; p++) if (m->here[p] && g->guy[p].snowman) { out++; who = m->who[p]; }
+        snprintf(t, sizeof t, "Wave %d", (int)g->wave + 1);
+        text_at(GW - 6 - text_width(t), 7, t, YELLOW);
+        snprintf(t, sizeof t, "Help %s!", out > 1 ? "your friends" : names[who]);
+        if (g->ending) text(CX, 7, m->players > 1 ? "Everybody is out!" : "Out!", RED);
+        else if (out && mine && !mine->snowman) text(CX, 7, t, WHITE);
+    } else if (rounds(m)) { // everyone's face and their wins
         int x = GW - 4;
         for (int p = MAXP - 1; p >= 0; p--) {
             if (!m->here[p]) continue;
@@ -559,7 +664,7 @@ static void draw(const void *state, const Match *m, int me) {
         text_at(GW - 6 - text_width(t), 7, t, WHITE);
     }
     if (mine && mine->snowman) {
-        if (!g->ending) text_at(6, 7, stormy ? mine->wait ? "Snowman" : "A: Throw!" : mine->wait ? "Hit someone: back in!" : "A: Throw! Hit: back in", mine->wait ? WHITE : YELLOW);
+        if (!g->ending) text_at(6, 7, m->endless ? mine->warm ? "Almost back..." : "Walk to a friend!" : stormy ? mine->wait ? "Snowman" : "A: Throw!" : mine->wait ? "Hit someone: back in!" : "A: Throw! Hit: back in", mine->wait && !m->endless ? WHITE : YELLOW);
     } else if (mine) for (int i = 0; i < mine->hearts; i++) sprite(&art_heart, 0, 12 + i * 15, 7, 0);
     // between the rounds, when nothing flies
     if (rounds(m) && !g->round && g->t < 150) text(CX, 170, "Win 2 rounds!", RED);
@@ -624,12 +729,12 @@ static int demo(const void *state, const Match *m, int p, int line) {
         for (int q = 0; q < MAXP; q++) if (in(g, m, q)) { int d = abs(g->guy[q].x / ONE - x) + abs(g->guy[q].y / ONE - y); if (d < best) { best = d; near = q; } }
         if (near < 0) return 0;
         int dx = g->guy[near].x / ONE - x, dy = g->guy[near].y / ONE - y, off = flat ? dx : dy;
-        if (abs(off) < 7) return u->wait ? 0 : tap;
+        if (abs(off) < 7) return u->wait || m->endless ? 0 : tap;
         return flat ? go(dx, 0) : go(0, dy);
     }
-    int friend = 0, spot = (m->tick / 50 + p * 2) & 3; // everyone walks around in their own part
-    tx = (p & 1 ? 1 : -1) * g->hw / 2 + (spot == 0 || spot == 3 ? -18 : 18);
-    ty = (p & 2 ? 1 : -1) * g->hh / 2 + (spot < 2 ? -12 : 12);
+    int friend = 0, part = (m->tick / 50 + p * 2) & 3; // everyone walks around in their own part
+    tx = (p & 1 ? 1 : -1) * g->hw / 2 + (part == 0 || part == 3 ? -18 : 18);
+    ty = (p & 2 ? 1 : -1) * g->hh / 2 + (part < 2 ? -12 : 12);
     if (!p && line >= 0) {
         int found = meet(g, p, &tx, &ty);
         if (line == 1 && !u->wait && !u->roll && found) // at a snowball, and roll through it
@@ -639,7 +744,7 @@ static int demo(const void *state, const Match *m, int p, int line) {
                 if (b->kind && !b->warn && abs(dx) < 24 && abs(dy) < 24 && !u->safe) return go(dx, dy) | BTN_A;
             }
         if (found && !u->safe && (line == 2 || (line == 1 && (!u->wait || u->hearts > 1)) || (line == 0 && u->hearts == MAX_HEARTS))) return go(tx - x, ty - y);
-        if (found) { tx = (spot == 0 || spot == 3 ? -1 : 1) * 30; ty = spot < 2 ? -20 : 20; }
+        if (found) { tx = (part == 0 || part == 3 ? -1 : 1) * 30; ty = part < 2 ? -20 : 20; }
     }
     if (g->heart > FALL && u->hearts < MAX_HEARTS && (line != 2 || p)) { tx = g->heart_x / ONE; ty = g->heart_y / ONE; }
     if (p && line >= 0 && s->snowman && m->here[0]) { // the nearest friend stands in the way
@@ -647,6 +752,7 @@ static int demo(const void *state, const Match *m, int p, int line) {
         if (near == p) {
             friend = 1;
             tx = clampi(s->x / ONE, 30 - g->hw, g->hw - 30); ty = clampi(s->y / ONE, 30 - g->hh, g->hh - 30);
+            if (m->endless) { spot(g, s, &tx, &ty); tx /= ONE; ty /= ONE; }
         }
     }
     // the safest way, and then the one to that place. Not a new choice every frame
@@ -680,6 +786,7 @@ static int cpu(const void *state, const Match *m, int p) {
             if (d < best) { best = d; near = q; }
         }
         if (near < 0) return 0;
+        if (m->endless) { int dx = g->guy[near].x / ONE - x, dy = g->guy[near].y / ONE - y; return flat ? go(dx, 0) : go(0, dy); } // to a friend
         int miss = (int)luck(m, p, 20, m->tick / 100) / 5 - 10, off = (flat ? g->guy[near].x / ONE - x : g->guy[near].y / ONE - y) + miss;
         int stuck = m->held[p] & 15 && !u->moving; // another snowman or a corner is in the way
         if (abs(off) < 9 || stuck) return !u->wait && luck(m, p, 21, m->tick) < 35 ? BTN_A : stuck && luck(m, p, 22, m->tick) < 50 ? go(-off * flat * 9, -off * !flat * 9) : 0;
@@ -692,13 +799,22 @@ static int cpu(const void *state, const Match *m, int p) {
     unsigned form = luck(m, p, 99, 0), now = m->tick / 110;
     int tx = ((int)luck(m, p, 1, now) - 50) * g->hw / 75, ty = ((int)luck(m, p, 2, now) - 50) * g->hh / 75, hurry = 0;
     if (g->heart > 25 && u->hearts < MAX_HEARTS && luck(m, p, 3, g->heart_x) < 80) { tx = g->heart_x / ONE; ty = g->heart_y / ONE; hurry = 1; }
+    if (m->endless && !hurry && luck(m, p, 4, m->tick / 300) < 75) // endless: gets the nearest snowman back, unless two others are nearer
+        for (int q = 0; q < MAXP; q++) {
+            int sx, sy;
+            if (!m->here[q] || !g->guy[q].snowman) continue;
+            spot(g, &g->guy[q], &sx, &sy);
+            int d = abs(sx - u->x) / ONE + abs(sy - u->y) / ONE, nearer = 0;
+            for (int o = 0; o < MAXP; o++) nearer += o != p && in(g, m, o) && abs(sx - g->guy[o].x) / ONE + abs(sy - g->guy[o].y) / ONE < d;
+            if (nearer < 2 && d < best) { best = d; tx = sx / ONE; ty = sy / ONE; hurry = 1; }
+        }
     // the balls it sees: marks at the edge only after a while, a few balls much too late, and it's never sure how wide they are
     struct { int x, y, vx, vy, warn, r; } see[BALLS];
     int n = 0;
     for (int i = 0; i < BALLS; i++) {
         const Ball *b = &g->ball[i];
         if (!b->kind || b->owner == p + 1) continue;
-        int dx = b->x - u->x, dy = b->y - u->y, key = i * 8 + g->round;
+        int dx = b->x - u->x, dy = b->y - u->y, key = i * 8 + g->round + (m->endless ? g->t / 300 * 512 : 0);
         unsigned eye = luck(m, p, key, abs(b->vx) + (b->warn ? 0 : 1));
         if (b->warn > 18 + (int)eye / 4) continue;
         if (eye < (unsigned)(36 + (int)form / 6 + lead) && (b->warn || abs(dx) + abs(dy) > 26 * ONE)) continue;
@@ -725,5 +841,6 @@ static int cpu(const void *state, const Match *m, int p) {
     return way | (way && !u->wait && !u->safe && luck(m, p, 30, m->tick) < (soon < 24 ? 60 - form / 4 : on < 22 ? 45u : 0) ? BTN_A : 0);
 }
 
+static const Endless together = { "Dodge every wave, all together!", { "+: Move. Hearts give +1 life", "A: Roll through snowballs", "Out? Go to a friend: back in!" }, "waves", 1, 0 };
 const GameDef game_dodge = { "Snowball Dodge", "Dodge the snow. Last one in wins!", { "+: Move. Hearts give +1 life", "A: Roll through snowballs", "Out? A: Throw. Hit = back in!" },
-                             10, 0, SONG_AVALANCHE, GAME(Dodge), start, step, draw, TEAMS_NO, icon, demo, cpu };
+                             10, 0, SONG_AVALANCHE, GAME(Dodge), start, step, draw, TEAMS_NO, icon, demo, cpu, &together };

@@ -32,16 +32,16 @@ static void ready(void) { while (r->phase == HOWTO) { play(50, BTN_A, 0); play(1
 int main(int argc, char **argv) {
     ticks = 100;
     shot(); go(WHO); cursor = 3; shot(); go(MENU); shot();
-    go(PICK_GAME); shot(); cursor = game_count; shot(); go(HOW); shot();
+    go(PICK_GAME); cursor = PARTY; shot(); tab = TAB_ENDLESS; few = 1; cursor = grid_move(tab, few, PARTY, 0); shot(); go(HOW); shot();
     go(ROOMS); shot();
     room_count = 4; cursor = 0;
     rooms[0] = (struct Listed){ "", ELLA, 4, 3, 10, 0, 5 }; rooms[1] = (struct Listed){ "XPark-A2-11", CHERRY, PARTY, 2, 4, 1, 0 };
     rooms[2] = (struct Listed){ "", CHARLY, 0, 2, 2, 0, 6 }; rooms[3] = (struct Listed){ "XPark-A2-12", LILLIAN, 3, -1, 10, 0, 0 };
     shot(); cursor = 4; shot();
-    go(CODE); strcpy(code, "KW--"); cursor = 2; shot();
+    go(CODE); strcpy(code, "4700"); cursor = 2; shot();
     say("No room has that code.\nAsk the host for it again.", CODE); shot();
     hosting = 1; go(LINKING); shot();
-    strcpy(code, "KWMZ");
+    strcpy(code, "4702");
     open_room(1, PARTY); mode = FAR; see(0);
     for (int n = 2; n < 11; n += 8) {
         int g = find(n, TEAMS_NO), t = find(n, TEAMS_ALWAYS), with = find(n, 3);
@@ -68,6 +68,8 @@ int main(int argc, char **argv) {
     open_room(4, PARTY); play(1, BTN_A, 0); // Party Mode
     while (r->phase != PODIUM) { if (r->phase == HOWTO) ready(); play(1, r->phase == RESULT && r->timer > 100 && r->timer % 2 ? BTN_A : 0, 0); if (r->phase == RESULT && r->timer == 99 && r->party_at == 1) see(0); }
     play(240, 0, 0); see(0);
+    open_room(3, 10 | ENDLESS); net.bars = ~0u << 6 | 1 << 4 | 2 << 2; see(0); scores_load("/dev/null"); play(1, BTN_A, 0); ready(); play(200, 0, 0); see(1); while (r->phase != RESULT) play(1, 0, 0);
+    r->m.points = 37; scores_add(r); r->run++; r->m.points = 52; scores_add(r); play(100, 0, 0); see(0); go(SCORES); cursor = 10 | ENDLESS; score_list = 2; shot(); net.bars = ~0u;
     open_room(4, 1); leaving = 1; see(0); leaving = 2; see(0); leaving = 0;
     if (PARTY_MAX < 10) goto done;
     open_room(10, PARTY); play(1, BTN_A, 0);

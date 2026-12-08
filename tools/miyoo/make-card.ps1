@@ -22,7 +22,7 @@ christmas_park.gba
 Also copy Roms\GBC\pingpong.gbc (the old Ping Pong).
 
 .PARAMETER Multiplayer
-  The folder multiplayer\park\build\card\ChristmasPark: opening the game then first shows Single player / Multiplayer
+  The folder multiplayer\park\build\card\ChristmasPark: opening the game then first shows Single-player / Multi-player
   (decision 0119). Give it with -Check too.
 .PARAMETER Check
 Copy nothing: compare a card made before with the folder. Use it after taking
@@ -162,11 +162,12 @@ if (Test-Path -LiteralPath $Cover) { Add-Bytes 'Roms/GBA/Imgs/christmas_park.png
 $launch = Read-Raw (S 'Emu/GBA/launch.sh')
 $i = $launch.IndexOf("`n") + 1
 $first = 'sh /mnt/SDCARD/.tmp_update/startup/christmas_park_title.sh "$1"' + "`n"
-if ($Multiplayer) { # the Single player / Multiplayer screen comes first; it answers whether to go on with the GBA game
+if ($Multiplayer) { # the Single-player / Multi-player screen comes first; it answers whether to go on with the GBA game. The last line: Settings > Multi-player in the GBA game (0125)
   if (-not (Test-Path -LiteralPath (Join-Path $Multiplayer 'park_libretro.so')) -or -not (Test-Path -LiteralPath (Join-Path $Multiplayer 'park.sh'))) { Die "'$Multiplayer' is not the multiplayer build (multiplayer/park/build.sh makes it)." }
   Add-Dir 'ChristmasPark'
   foreach ($f in Get-ChildItem -LiteralPath $Multiplayer -File) { Add-Bytes "ChristmasPark/$($f.Name)" ([System.IO.File]::ReadAllBytes($f.FullName)) }
   $first += 'sh /mnt/SDCARD/ChristmasPark/park.sh "$1" || exit 0' + "`n"
+  $launch = $launch.TrimEnd("`n") + "`n`n" + '[ ! -f /tmp/park/multi ] || exec sh "$0" "$1"' + "`n"
 }
 Add-Bytes 'Emu/GBA/launch.sh' ($Latin1.GetBytes($launch.Insert($i, $first)))
 

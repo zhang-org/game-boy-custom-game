@@ -4,7 +4,7 @@
 # Usage: tools/miyoo/make-card.sh <Onion setup folder> <SD card or empty folder> --rom <christmas_park.gba> [--keep-gbc] [--multiplayer <folder>] [--check]
 #   --keep-gbc  also copy Roms/GBC/pingpong.gbc (the old Ping Pong)
 #   --multiplayer  the folder multiplayer/park/build/card/ChristmasPark: opening the game then first
-#               shows Single player / Multiplayer (decision 0119). Give it with --check too.
+#               shows Single-player / Multi-player (decision 0119). Give it with --check too.
 #   --check     copy nothing: compare a card made before with the folder. Use it
 #               after taking the card out and in again, before its first start.
 #
@@ -110,9 +110,9 @@ fi
 # Christmas Park always starts at its title screen: one more line in Onion's launch script for GBA games
 mkdir -p "$ADD/Emu/GBA"
 awk '{ print } NR == 1 { print "sh /mnt/SDCARD/.tmp_update/startup/christmas_park_title.sh \"$1\"" }' "$SRC/Emu/GBA/launch.sh" > "$ADD/Emu/GBA/launch.sh" || die "could not read Emu/GBA/launch.sh."
-if [ -n "$MULTI" ]; then # the Single player / Multiplayer screen comes first; it answers whether to go on with the GBA game
+if [ -n "$MULTI" ]; then # the Single-player / Multi-player screen comes first; it answers whether to go on with the GBA game. The last line: Settings > Multi-player in the GBA game (0125)
   mkdir -p "$ADD/ChristmasPark"; cp "$MULTI"/* "$ADD/ChristmasPark/" || die "could not read '$MULTI'."
-  awk '{ print } NR == 2 { print "sh /mnt/SDCARD/ChristmasPark/park.sh \"$1\" || exit 0" }' "$ADD/Emu/GBA/launch.sh" > "$WORK/launch" && mv "$WORK/launch" "$ADD/Emu/GBA/launch.sh" || die "could not change launch.sh."
+  awk '{ print } NR == 2 { print "sh /mnt/SDCARD/ChristmasPark/park.sh \"$1\" || exit 0" } END { print "\n[ ! -f /tmp/park/multi ] || exec sh \"$0\" \"$1\"" }' "$ADD/Emu/GBA/launch.sh" > "$WORK/launch" && mv "$WORK/launch" "$ADD/Emu/GBA/launch.sh" || die "could not change launch.sh."
 fi
 chmod 755 "$ADD/Emu/GBA/launch.sh"
 find "$ADD" \( -name '._*' -o -name .DS_Store \) -type f -exec rm -f {} +
