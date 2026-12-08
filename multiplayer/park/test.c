@@ -108,7 +108,7 @@ static void deliver(void) {
         free(k.data);
     }
 }
-static void network(int n, struct Wifi w, const char *what, int trouble) {
+static void network(int n, struct Wifi w, const char *what, int trouble, int cpus) { // cpus: the host adds 3, then one person joins in the lobby and one in the middle of a game, both in a CPU's seat
     static Room truth[HISTORY * 4];
     int checks = 0, wrong = 0, seconds = getenv("SECONDS_LONG") ? atoi(getenv("SECONDS_LONG")) : 60;
     wifi = w; in_air = now_ms = bytes = packets = 0;
@@ -116,7 +116,7 @@ static void network(int n, struct Wifi w, const char *what, int trouble) {
     for (int i = 0; i < n; i++) ids[i] = i;
     int begin[MAXP], played = 0, rejoined = 0, gone = 0;
     net_host(&net[0], air_send, &ids[0], 0, 0, 99);
-    for (int i = 0; i < n; i++) begin[i] = i * 400;
+    for (int i = 0; i < n; i++) begin[i] = cpus ? i * i * 5000 : i * 400;
     for (now_ms = 0; now_ms < seconds * 1000; now_ms++) {
         deliver();
         for (int i = 0; i < n; i++) {
@@ -128,13 +128,15 @@ static void network(int n, struct Wifi w, const char *what, int trouble) {
             if (trouble && i == n - 2 && i && now_ms > 30000 && now_ms < 45000) continue; // one is switched off and joins again later
             if (trouble && i == n - 2 && i && now_ms >= 45000 && !rejoined) { rejoined = 1; net_join(me, air_send, &ids[i], 1); }
             int b = buttons(i, frame);
-            if (me->status == NET_ON && me->live.phase == LOBBY) b = i == 0 && people(&me->live) == n ? b & BTN_A : frame & 16 ? BTN_A | BTN_RIGHT : 0;
+            if (me->status == NET_ON && me->live.phase == LOBBY) b = i ? frame & 16 ? BTN_A | BTN_RIGHT : 0 : humans(&me->live) >= (cpus ? 2 : n) ? b & BTN_A : 0;
             if (me->status == NET_ON && me->live.phase == LOBBY && i && me->live.seat[i].locked) b = 0;
+            if (cpus && !i && frame < 200) b = frame % 10 ? 0 : frame == 40 ? BTN_UP : frame == 50 || frame == 70 || frame == 90 ? BTN_A : frame == 60 || frame == 80 ? BTN_RIGHT : frame == 100 ? BTN_B : 0;
+            if (cpus && !i && frame == 150) assert(people(&me->live) == 4 && humans(&me->live) == 1);
             int old = me->basef;
             net_tick(me, b);
             if (i == 0) for (int f = old; f < me->basef; f++) if (f == me->basef - 1) truth[(f + 1) % (HISTORY * 4)] = me->base;
             if (me->live.phase == PLAY) played++;
-            if (i == 0 && now_ms > 40000 && now_ms < 44000) gone = people(&me->live) == n - 1;
+            if (i == 0 && now_ms > 40000 && now_ms < 44000) gone = humans(&me->live) == n - 1;
             if (i && me->status == NET_ON && me->basef != old && me->basef <= net[0].basef) {
                 const Room *t = &truth[me->basef % (HISTORY * 4)];
                 if (t->frame == me->basef) { checks++; wrong += memcmp(t, &me->base, sizeof *t) != 0; }
@@ -147,7 +149,7 @@ static void network(int n, struct Wifi w, const char *what, int trouble) {
            net[1].replayed / (float)seconds, net[1].deepest, apart, abs(net[n - 1].resyncs), bytes / 1000 / seconds, packets / seconds);
     assert(!wrong && checks > 1000 && played > 1000 && apart <= 8 + (w.delay + w.jitter) / 16);
     assert(on == n && gone == trouble);
-    assert(people(&net[0].live) == n);
+    assert(humans(&net[0].live) == n && people(&net[0].live) == (cpus ? cpus : n));
     for (int i = 0; i < in_air; i++) free(air[i].data);
 }
 
@@ -155,8 +157,9 @@ int main(int argc, char **argv) {
     if (argc < 2) return 1;
     if (!strcmp(argv[1], "net")) {
         struct Wifi good = { 3, 6, 0, 0 }, ok = { 6, 20, 2, 400 }, bad = { 15, 50, 10, 100 };
-        network(2, good, "good Wi-Fi", 0); network(2, bad, "bad Wi-Fi", 0); network(4, ok, "normal Wi-Fi", 0);
-        network(10, ok, "normal Wi-Fi", 0); network(4, ok, "freeze and rejoin", 1); network(10, bad, "bad, freeze and rejoin", 1);
+        network(2, good, "good Wi-Fi", 0, 0); network(2, bad, "bad Wi-Fi", 0, 0); network(4, ok, "normal Wi-Fi", 0, 0);
+        network(10, ok, "normal Wi-Fi", 0, 0); network(4, ok, "freeze and rejoin", 1, 0); network(10, bad, "bad, freeze and rejoin", 1, 0);
+        network(3, bad, "bad, with CPUs", 0, 5);
         return 0;
     }
     for (int g = 0; g < game_count; g++) {
