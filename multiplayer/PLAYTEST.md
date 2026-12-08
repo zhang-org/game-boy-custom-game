@@ -1,0 +1,45 @@
+# Playtest sheet
+
+For Adam and Charly. Bots found what was broken or unfair; only you can tell if it's fun. Write one word per game: **keep**, **fix** or **drop**, and what bothered you.
+
+## First: does it connect?
+
+1. **Nearby** (both in one room): one hosts, the other joins. Nothing needs Wi-Fi.
+2. **Far away** (each at home): both Miyoos on Wi-Fi first (Onion's Settings). The host picks Far away and reads out the code.
+3. Back in the lobby, play **Party Mode** with 3 games.
+4. Press START in a room, and leave. Then join again.
+5. Short press on POWER in a room: tell Claude what happens. It probably ends the room.
+
+## With two people
+
+| Game | What to judge |
+|---|---|
+| Ping Pong | Can you return a perfect A serve now? Is it fun when both are good? |
+| Snow Fort | Do the dots that show your throw help, or make it too easy? Does the blizzard come too early? |
+| Stop the Clock | It's silent on purpose. Tense or dull? Does the fake stop (B) fool anyone? |
+| Red Light, Santa | Running against sneaking: is either always better? Is the bell fun? |
+| Snowball Dodge | Are the rounds long enough? |
+| Hot Present | Do you throw it, or only chase and touch? |
+| Paint the Snow | Is being covered in the other's paint funny or annoying? |
+| Ice Bumpers | Is one hit too strong? |
+| Cookie Grab | Can you catch the giant gingerbread man? |
+| Sled Race | Can you dodge a snowball when it says "Jump!"? |
+| Light Trails | Speed, and the hop |
+| Ice Hockey | Passing against shooting. Can you follow the puck? |
+| Present Stack | Is the goal too easy or too hard? |
+| Roped Together | Can you pull up someone who hangs? |
+| Toy Workshop | Do you get the first toy done without help? Is 3 stars possible? |
+| Gift Vault | Any room where you're stuck and don't know why? Rooms 1 and 5 above all |
+| Giant Snowball | Does holding A help at the edge? |
+| Avalanche Run | Too hard with two? |
+
+## Later, with four or more
+
+- Can everyone find themselves at once, and say why they were hit?
+- How long do the first ones out wait? Do they keep playing (snowballs, clouds), or look away?
+- Teams: are 2 against 1 and 3 against 2 fair?
+- Hand it to someone who never played, and say nothing. Where do they get stuck?
+
+## Listen
+
+Nobody has heard the new songs and sounds yet. Which ones are too loud, ugly or annoying? Least sure: the crowd's cheer and "aww", the saw, the sewing machine, the tuba song in Giant Snowball, and the rumbles.
