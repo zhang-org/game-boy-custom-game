@@ -1,0 +1,649 @@
+// Ping Pong for two, the same rules as Christmas Park's Ping Pong (Medium). First to 5 points, 2 ahead.
+// You hit the ball by yourself when you stand near it. Hold A (forehand) or B (backhand) and let go at the ball for a
+// power shot; a high ball becomes a smash. Serve: hold A or B, let go when the marker is in the red box.
+// Everyone sees themselves at the bottom of the screen.
+#include "../park.h"
+
+#define PONE 65536 // fixed point: 1 pixel
+#define PX(v) ((int32_t)((v) * PONE))
+#define TABLE_W PX(44) // half width; x 0 is the middle
+#define TABLE_L PX(36.5) // half length; z 0 is the net, player 0 stands at +z, player 1 at -z
+#define FLOOR PX(-10)
+#define CHARGE_FULL 24
+#define SWING 12
+#define SMASH 12
+#define SMASH_CONTACT 2
+#define SERVE_SWING 14
+#define SERVE_TRACK 58
+#define POINT_PAUSE 80
+#define CHEER 50
+#define TRAIL 9
+#define DONE_CHEER 90 // after the last point, before the results
+#define LONGEST (8 * 60 * 60)
+#define IDLE_SERVE 600 // a server who does nothing for 10 seconds gets a weak serve, so the match never waits for them
+
+enum { SERVE, RALLY, POINT, DONE };
+enum { SHOT_PLAIN, SHOT_POWER, SHOT_SMASH, SHOT_SERVE };
+enum { MSG_NONE, MSG_YOUR_SERVE, MSG_DEUCE, MSG_THEY_SERVE, MSG_TOO_SLOW, MSG_PERFECT_SERVE, MSG_PERFECT_SPIN, MSG_STRONG, MSG_WEAK,
+       MSG_PERFECT_SMASH, MSG_PERFECT_SHOT, MSG_SMASH, MSG_POWER, MSG_BLOCK, MSG_SMASH_WIN, MSG_ACE, MSG_NICE, MSG_MISSED, MSG_NET, MSG_OUT,
+       MSG_BAD_SERVE, MSG_YOU_WIN, MSG_THEY_WIN };
+enum { HINT_NONE, HINT_EARLY, HINT_LATE, HINT_POWER, HINT_TOO_EARLY };
+
+typedef struct { int32_t x, z, h, vx, vz, vh, spin, dip; } Ball; // h 0 is the table top
+typedef struct { int32_t x, z, h; } Spot;
+typedef struct {
+    int32_t x, z;                     // as this player sees it: z is how far from the net
+    int32_t moving, walk, swing, smash, serve_swing, paddle_side;
+    Spot aim;                         // where the swing meets the ball (on the table, not as they see it)
+    int32_t a_hold, b_hold, charging, charge; // charging: 1 forehand (A), -1 backhand (B)
+    int32_t serve_dir;
+    int32_t msg, msg_timer, msg_red, hint, hint_timer;
+} Player;
+typedef struct {
+    uint32_t seed;
+    int32_t seat[2]; // who plays on side 0 and side 1
+    int32_t tick, phase, timer, server, first, winner;
+    int32_t score[2];
+    Player p[2];
+    Ball ball;
+    int32_t hitter, bounces, hits, whiffed, shot, perfect, hold;
+    int32_t aiming, wait_release, mark, target; // the serve bar; aiming: 1 A, 2 B
+    int32_t serve_pending, serve_tx, serve_tz, serve_frames, serve_spin, serve_dip;
+    int32_t freeze, shake, flash, burst, cheer, trail;
+    Spot burst_at, history[TRAIL];
+    int32_t held[2], idle[2]; // idle: frames since the last button
+    int32_t noises, noise_id[8], noise_who[8]; // the sounds of this step. who: 1 side 0 hears it, 2 side 1, 3 everyone
+} Pong;
+
+
+#define GRAVITY PX(0.08)
+#define X_LIMIT PX(62)
+#define Z_MIN PX(44)
+#define Z_START PX(46)
+#define Z_MAX PX(54)
+#define REACH_X PX(22)
+#define REACH_BACK PX(6)
+#define HIT_MIN_H PX(-7)
+#define POINTS 5
+// Not in Christmas Park: its rules are for playing the computer, and two people would rally forever.
+#define FAST_REACH PX(16) // the automatic swing reaches less far for a charged shot or a perfect serve ...
+#define FLOAT_FRAMES 64 // ... and floats it back high, ready to be smashed
+#define HEAT 6 // and the longer the rally, the faster the charged shots (up to this many frames)
+
+enum { TOUCH_NONE, TOUCH_NET, TOUCH_TABLE, TOUCH_FLOOR };
+
+static int32_t clamp(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
+static int32_t iabs(int32_t v) { return v < 0 ? -v : v; }
+static int32_t mul(int32_t a, int32_t b) { return (int32_t)((int64_t)a * b / PONE); }
+static int side(int p) { return p ? -1 : 1; } // turns the table's x and z into what player p sees, and back
+static int range(Pong *g, int lo, int hi) {
+    g->seed ^= g->seed << 13; g->seed ^= g->seed >> 17; g->seed ^= g->seed << 5;
+    return lo + (int)(g->seed % (uint32_t)(hi - lo + 1));
+}
+static void noise(Pong *g, int id, int who) {
+    if (g->noises < 8) { g->noise_id[g->noises] = id; g->noise_who[g->noises++] = who; }
+}
+static void say(Pong *g, int p, int msg, int frames) { g->p[p].msg = msg; g->p[p].msg_timer = frames; g->p[p].msg_red = 0; }
+static void hint(Pong *g, int p, int h) { g->p[p].hint = h; g->p[p].hint_timer = 45; }
+static Spot ball_spot(const Pong *g) { return (Spot){ g->ball.x, g->ball.z, g->ball.h }; }
+
+// ---- the ball
+static int over_table(const Ball *b) { return iabs(b->x) <= TABLE_W && iabs(b->z) <= TABLE_L; }
+
+static int step_ball(Ball *b) {
+    int32_t old = b->z;
+    b->vx += b->spin;
+    b->x += b->vx;
+    b->z += b->vz;
+    b->vh -= GRAVITY + b->dip;
+    b->h += b->vh;
+    if (((old < 0 && b->z >= 0) || (old > 0 && b->z <= 0)) && b->h < PX(7) && b->h > PX(-2) && iabs(b->x) <= TABLE_W + PX(3)) {
+        b->z = old < 0 ? -PONE : PONE;
+        b->vz = -b->vz / 5;
+        b->vx /= 2;
+        b->spin = 0;
+        if (b->vh > 0) b->vh = 0;
+        return TOUCH_NET;
+    }
+    if (b->vh >= 0) return TOUCH_NONE;
+    if (over_table(b) && b->h <= 0 && b->h - b->vh > PX(-3)) {
+        b->h = b->dip = 0;
+        b->vh = -mul(b->vh, PX(0.8));
+        b->vx += b->spin * 14; // spin makes it jump sideways
+        b->spin /= 2;
+        if (b->vh < PX(0.3)) { b->vh = 0; b->vx = mul(b->vx, PX(0.7)); b->vz = mul(b->vz, PX(0.7)); }
+        return TOUCH_TABLE;
+    }
+    if (b->h <= FLOOR) {
+        b->h = FLOOR;
+        b->dip = b->spin = 0;
+        b->vh = b->vh / -2;
+        b->vx = mul(b->vx, PX(0.7));
+        b->vz = mul(b->vz, PX(0.7));
+        if (b->vh < PX(0.3)) b->vh = 0;
+        return TOUCH_FLOOR;
+    }
+    return TOUCH_NONE;
+}
+
+// Lands the ball on (tx, tz) after n frames, or more if the net is in the way.
+static void plan(Ball *b, int32_t tx, int32_t tz, int n, int least) {
+    int32_t gravity = GRAVITY + b->dip;
+    if (n < least) n = least;
+    for (int i = 0; i < 30; i++, n += 2) {
+        int t = n * (n + 1) / 2;
+        b->vx = (tx - b->x - b->spin * t) / n;
+        b->vz = (tz - b->z) / n;
+        b->vh = (gravity * t - b->h) / n;
+        if (!b->vz || (b->z > 0) == (b->vz > 0)) return;
+        int at = (iabs(b->z) + iabs(b->vz) - 1) / iabs(b->vz); // the frame it crosses the net
+        if (at >= n || b->h + b->vh * at - gravity * (at * (at + 1) / 2) >= PX(11)) return;
+    }
+}
+
+// ---- points
+static int deuce(const Pong *g) { return g->score[0] >= POINTS - 1 && g->score[1] >= POINTS - 1; }
+static int match_over(const Pong *g) {
+    return (g->score[0] >= POINTS || g->score[1] >= POINTS) && iabs(g->score[0] - g->score[1]) >= 2;
+}
+
+static void hold_ball(Pong *g) {
+    const Player *s = &g->p[g->server];
+    int d = side(g->server);
+    g->ball = (Ball){ d * (s->x + PX(9) * s->serve_dir), d * (s->z - PX(2)), PX(2 + g->timer / 8 % 2), 0, 0, 0, 0, 0 };
+}
+
+static void start_serve(Pong *g) {
+    int played = g->score[0] + g->score[1];
+    g->phase = SERVE;
+    g->timer = 0;
+    g->server = (g->first + (deuce(g) ? played : played / 2)) % 2;
+    g->hits = g->bounces = g->whiffed = g->hold = g->serve_pending = g->aiming = g->trail = 0;
+    g->wait_release = 1;
+    for (int p = 0; p < 2; p++) { g->p[p].charging = g->p[p].charge = 0; g->p[p].z = Z_START; }
+    g->p[g->server].serve_dir = g->p[g->server].x > 0 ? -1 : 1;
+    say(g, g->server, deuce(g) && g->score[0] == g->score[1] ? MSG_DEUCE : MSG_YOUR_SERVE, 70);
+    say(g, !g->server, MSG_THEY_SERVE, 70);
+    hold_ball(g);
+}
+
+static void award(Pong *g, int winner, int good, int bad) {
+    g->winner = winner;
+    g->score[winner]++;
+    g->phase = POINT;
+    g->timer = g->serve_pending = g->aiming = 0;
+    g->cheer = CHEER;
+    for (int p = 0; p < 2; p++) g->p[p].charging = g->p[p].charge = 0;
+    say(g, winner, good, POINT_PAUSE);
+    say(g, !winner, bad, POINT_PAUSE);
+    g->p[!winner].msg_red = 1;
+    noise(g, SFX_POINT, 1 << winner);
+    noise(g, SFX_MISS, 1 << !winner);
+}
+static void fault(Pong *g, int msg) { award(g, !g->hitter, msg, msg); }
+static void receiver_failed(Pong *g) {
+    award(g, g->hitter, g->shot == SHOT_SMASH ? MSG_SMASH_WIN : g->shot == SHOT_SERVE ? MSG_ACE : MSG_NICE, MSG_MISSED);
+}
+
+// ---- shots
+static void start_trail(Pong *g, int frames) {
+    g->trail = frames;
+    for (int i = 0; i < TRAIL; i++) g->history[i] = ball_spot(g);
+}
+static void big_hit(Pong *g, int trail) { // PERFECT: everything stops for a moment
+    start_trail(g, trail);
+    g->freeze = 7;
+    g->shake = 14;
+    g->flash = 12;
+    g->burst = 14;
+    g->burst_at = ball_spot(g);
+    noise(g, SFX_WHOOSH, 3);
+    noise(g, SFX_PP_PERFECT, 3);
+}
+static void after_hit(Pong *g, int p, int shot) {
+    g->hitter = p;
+    g->shot = shot;
+    g->bounces = g->whiffed = g->trail = 0;
+    g->hits++;
+    g->phase = RALLY;
+}
+static void swing(Pong *g, int p, Spot at) {
+    Player *me = &g->p[p];
+    me->swing = SWING;
+    me->smash = me->serve_swing = 0;
+    me->paddle_side = side(p) * at.x >= me->x ? 1 : -1;
+    me->aim = at;
+}
+
+static void push(Pong *g, int p, int n, int32_t depth) { // no button, or held too long
+    int32_t tx = clamp(g->ball.x / 2, PX(-16), PX(16));
+    swing(g, p, ball_spot(g));
+    g->ball.spin = g->ball.dip = 0;
+    plan(&g->ball, tx, -side(p) * depth, n, 16);
+    g->p[p].charging = g->p[p].charge = 0;
+    after_hit(g, p, SHOT_PLAIN);
+    noise(g, SFX_PADDLE, 3);
+}
+
+static int32_t reach_dz(const Pong *g, int p) { return side(p) * g->ball.z - g->p[p].z; }
+static int charged_reach(const Pong *g, int p) {
+    int32_t dx = (side(p) * g->ball.x - g->p[p].x) * g->p[p].charging, dz = reach_dz(g, p); // dx > 0: the strong side
+    return g->ball.h >= HIT_MIN_H && dz >= PX(-16) && dz <= REACH_BACK && dx <= REACH_X + PX(6) && dx >= -(REACH_X - PX(8));
+}
+
+static void release(Pong *g, int p, int b) {
+    Player *me = &g->p[p];
+    if (g->hitter == p || g->bounces != 1 || !charged_reach(g, p)) { // swung at nothing
+        if (g->hitter != p && reach_dz(g, p) < 0) hint(g, p, HINT_TOO_EARLY);
+        swing(g, p, (Spot){ side(p) * (me->x + me->charging * PX(12)), side(p) * me->z, PX(8) });
+        me->charging = me->charge = 0;
+        noise(g, SFX_WHOOSH, 3);
+        return;
+    }
+    int32_t dz = reach_dz(g, p);
+    int pct = me->charge * 100 / CHARGE_FULL, sweet = dz >= PX(-6) && dz <= PX(1), perfect = pct >= 75 && sweet, high = g->ball.h >= PX(16);
+    int to = -me->charging, aim = b & BTN_LEFT ? -1 : b & BTN_RIGHT ? 1 : 0; // forehand goes left, backhand right
+    int width = (aim == to ? 38 : aim == -to ? 12 : 26) - range(g, 0, perfect ? 2 : 8);
+    int slow = high ? 34 : 40, fast = high ? 20 : 27;
+    if (width > 36) width = 36;
+    me->smash = SMASH;
+    me->swing = me->serve_swing = 0;
+    me->paddle_side = me->charging;
+    me->aim = ball_spot(g);
+    g->ball.spin = g->ball.dip = 0;
+    plan(&g->ball, side(p) * to * width * PONE, -side(p) * PX(24), slow - (slow - fast) * pct / 100 - (perfect ? 4 : 0) - clamp(g->hits / 2, 0, HEAT), 14);
+    me->charging = me->charge = 0;
+    after_hit(g, p, high ? SHOT_SMASH : SHOT_POWER);
+    g->hold = SMASH_CONTACT; // the ball waits for the paddle
+    g->perfect = perfect;
+    say(g, p, perfect ? (high ? MSG_PERFECT_SMASH : MSG_PERFECT_SHOT) : high ? MSG_SMASH : MSG_POWER, perfect ? 50 : 36);
+    if (!perfect) hint(g, p, dz < PX(-6) ? HINT_EARLY : dz > PX(1) ? HINT_LATE : HINT_POWER);
+}
+
+static void charge(Pong *g, int p, int b) {
+    Player *me = &g->p[p];
+    me->a_hold = b & BTN_A ? me->a_hold + 1 : 0;
+    me->b_hold = b & BTN_B ? me->b_hold + 1 : 0;
+    if (g->phase != RALLY) { me->charging = me->charge = 0; return; }
+    if (!me->charging) {
+        int hold = me->a_hold >= 8 ? me->a_hold : me->b_hold;
+        if (hold < 8) return;
+        me->charging = me->a_hold >= 8 ? 1 : -1;
+        me->charge = clamp(hold - 8, 0, CHARGE_FULL);
+    } else if (b & (me->charging > 0 ? BTN_A : BTN_B)) {
+        if (me->charge == CHARGE_FULL - 1) noise(g, SFX_PP_CHARGED, 1 << p);
+        if (me->charge < CHARGE_FULL) me->charge++;
+    } else release(g, p, b);
+}
+
+static void move(Pong *g, int p, int b) {
+    Player *me = &g->p[p];
+    int32_t x = me->x, z = me->z, part = me->charging ? PX(0.4) : PONE;
+    int serving = g->phase == SERVE && g->server == p;
+    if (g->phase != DONE && !(serving && g->aiming)) {
+        if (b & BTN_LEFT) me->x -= mul(PX(1.6), part);
+        else if (b & BTN_RIGHT) me->x += mul(PX(1.6), part);
+    }
+    if (g->phase != DONE && !serving) {
+        if (b & BTN_UP) me->z -= mul(PX(0.8), part);
+        else if (b & BTN_DOWN) me->z += mul(PX(0.8), part);
+    }
+    me->x = clamp(me->x, -X_LIMIT, X_LIMIT);
+    me->z = clamp(me->z, Z_MIN, Z_MAX);
+    me->moving = me->x != x || me->z != z;
+    me->walk = me->moving ? me->walk + 1 : 0;
+}
+
+// ---- the serve: hold, and let go when the marker is in the red box
+static void serve(Pong *g, int b, int quality) { // 0 weak, 1 ok, 2 strong, 3 perfect
+    static const int8_t fast_frames[4] = { 46, 40, 34, 21 }, spin_frames[4] = { 58, 55, 50, 46 };
+    static const int32_t spins[4] = { PX(0.008), PX(0.015), PX(0.022), PX(0.03) };
+    int p = g->server, s = side(p), top = g->aiming == 1, aim = b & BTN_LEFT ? -1 : b & BTN_RIGHT ? 1 : 0;
+    Player *me = &g->p[p];
+    me->serve_swing = SERVE_SWING;
+    me->swing = me->smash = 0;
+    g->serve_tx = s * (aim ? aim * 30 : range(g, -18, 18)) * PONE;
+    g->serve_tz = -s * PX(top ? 26 : 18);
+    g->serve_frames = top ? fast_frames[quality] : spin_frames[quality];
+    g->serve_spin = top ? 0 : s * (aim ? aim : range(g, 0, 1) ? 1 : -1) * spins[quality];
+    g->serve_dip = top && quality == 3 ? PX(0.2) : 0;
+    int32_t first = clamp(g->ball.x + (g->serve_tx - g->ball.x) / 4, PX(-40), PX(40));
+    g->ball.spin = g->ball.dip = 0;
+    plan(&g->ball, first, s * PX(20), g->serve_dip ? 11 : 12, g->serve_dip ? 1 : 16);
+    g->aiming = 0;
+    after_hit(g, p, SHOT_SERVE);
+    g->serve_pending = 1;
+    g->perfect = quality == 3;
+    if (quality == 3) big_hit(g, 30);
+    else noise(g, SFX_PADDLE, 3);
+    if (quality != 1) say(g, p, quality == 3 ? (top ? MSG_PERFECT_SERVE : MSG_PERFECT_SPIN) : quality ? MSG_STRONG : MSG_WEAK, quality == 3 ? 40 : 30);
+}
+
+static void serve_bar(Pong *g, int b, int pressed) {
+    Player *me = &g->p[g->server];
+    int s = side(g->server);
+    if (!g->aiming && g->timer >= IDLE_SERVE) { g->aiming = 1; serve(g, 0, 0); return; }
+    if (g->wait_release) {
+        if (!(b & (BTN_A | BTN_B))) g->wait_release = 0;
+        return;
+    }
+    if (!g->aiming) {
+        me->serve_dir = me->x > 0 ? -1 : 1;
+        if (!(pressed & (BTN_A | BTN_B))) return;
+        g->aiming = pressed & BTN_A ? 1 : 2;
+        g->mark = 0;
+        g->target = range(g, 26, 50);
+    }
+    g->mark += PX(0.8);
+    if (g->mark >= SERVE_TRACK * PONE) {
+        g->aiming = 0;
+        g->wait_release = 1;
+        noise(g, SFX_BUMP, 1 << g->server);
+        say(g, g->server, MSG_TOO_SLOW, 50);
+        return;
+    }
+    int32_t f = g->mark / g->target, h = PX(4) + mul(f, PONE - f) * 120; // falls back to the paddle at the red box
+    g->ball.x = s * (me->x + PX(6) * me->serve_dir);
+    g->ball.z = s * (me->z - PX(3));
+    g->ball.h = h > 0 ? h : 0;
+    if (b & (g->aiming == 1 ? BTN_A : BTN_B)) return;
+    int miss = (iabs(g->mark - g->target * PONE) + PONE / 2) / PONE, quality = miss <= 1 ? 3 : miss <= 7 ? 2 : miss <= 12 ? 1 : 0;
+    if (quality != 3) hint(g, g->server, g->mark < g->target * PONE ? HINT_EARLY : HINT_LATE);
+    serve(g, b, quality);
+}
+
+// Can the receiver get to this serve?
+static int serve_reachable(const Pong *g) {
+    Ball b = g->ball;
+    for (int f = 0, landed = 0; f < 200; f++) {
+        int c = step_ball(&b);
+        if (c == TOUCH_NET || (c == TOUCH_FLOOR && !landed)) return 1; // a fault anyway
+        if (c == TOUCH_TABLE) landed = 1;
+        if (landed && (c == TOUCH_FLOOR || -side(g->hitter) * b.z >= Z_START)) return iabs(b.x) <= X_LIMIT - PX(4);
+    }
+    return 1;
+}
+
+static void serve_bounce(Pong *g) {
+    Ball from = g->ball;
+    for (int i = 0; i < 7; i++) {
+        g->ball = from;
+        g->ball.spin = g->serve_spin;
+        g->ball.dip = g->serve_dip;
+        plan(&g->ball, g->serve_tx, g->serve_tz, g->serve_frames, 16);
+        if (serve_reachable(g)) break;
+        if (i < 2 && g->serve_spin) g->serve_spin /= 2;
+        else g->serve_tx = g->serve_tx / 5 * 4;
+    }
+    if (g->perfect) start_trail(g, 40);
+}
+
+static void update_ball(Pong *g) {
+    if (g->phase == POINT && (iabs(g->ball.x) > PX(160) || iabs(g->ball.z) > PX(110))) return;
+    int c = step_ball(&g->ball);
+    if (g->phase == POINT) {
+        if (c > TOUCH_NET && g->ball.vh > PX(0.6)) noise(g, SFX_BOUNCE, 3);
+        return;
+    }
+    if (c) noise(g, c == TOUCH_NET ? SFX_BUMP : SFX_BOUNCE, 3);
+    if (c == TOUCH_NET) fault(g, MSG_NET);
+    else if (c == TOUCH_TABLE) {
+        int own = (g->ball.z > 0 ? 0 : 1) == g->hitter;
+        g->trail = 0;
+        if (g->serve_pending) {
+            g->serve_pending = 0;
+            if (own) serve_bounce(g);
+            else fault(g, MSG_BAD_SERVE);
+        } else if (own) fault(g, MSG_NET);
+        else if (++g->bounces >= 2) receiver_failed(g);
+    } else if (c == TOUCH_FLOOR) {
+        if (g->bounces) receiver_failed(g);
+        else fault(g, MSG_OUT);
+    }
+}
+
+static void check_hit(Pong *g) {
+    int p = !g->hitter;
+    const Player *me = &g->p[p];
+    if (g->phase != RALLY || g->bounces != 1 || g->idle[p] >= IDLE_SERVE) return; // someone who does nothing for 10 s stops returning
+    int32_t dx = iabs(side(p) * g->ball.x - me->x), dz = reach_dz(g, p), next = dz + side(p) * g->ball.vz;
+    int hard = g->shot == SHOT_POWER || g->shot == SHOT_SMASH || (g->shot == SHOT_SERVE && g->perfect);
+    if (me->charging) { // held too long: just a soft block (a fast ball may be gone by the next frame)
+        if (charged_reach(g, p) && (dz >= PX(4) || next > REACH_BACK)) {
+            push(g, p, 70, PX(18));
+            say(g, p, MSG_BLOCK, 40);
+        }
+    } else if (g->ball.h >= HIT_MIN_H && dz >= PX(-4) && dz <= REACH_BACK && dx <= (hard ? FAST_REACH : REACH_X)) {
+        if (hard) push(g, p, FLOAT_FRAMES, PX(18));
+        else push(g, p, 50 - clamp(g->hits / 2, 0, 8), PX(22));
+    } else if (!g->whiffed && dz > REACH_BACK && dx <= REACH_X + PX(14)) {
+        g->whiffed = 1;
+        swing(g, p, ball_spot(g));
+        noise(g, SFX_WHOOSH, 3);
+    }
+}
+
+static void count_down(int32_t *v) { if (*v > 0) --*v; }
+
+static void start(void *state, Match *m) {
+    Pong *g = state;
+    int n = 0;
+    g->seat[1] = 1;
+    for (int p = 0; p < MAXP && n < 2; p++) if (m->here[p]) g->seat[n++] = p;
+    g->seed = 1 + (uint32_t)rnd(m, 1 << 30);
+    for (int p = 0; p < 2; p++) { g->held[p] = ~0; g->p[p].paddle_side = 1; }
+    range(g, 0, 1);
+    g->first = range(g, 0, 1);
+    start_serve(g);
+}
+
+static void play(Pong *g, const int buttons[2]) {
+    int pressed[2] = { buttons[0] & ~g->held[0], buttons[1] & ~g->held[1] };
+    g->tick++;
+    count_down(&g->shake); count_down(&g->flash); count_down(&g->burst); count_down(&g->cheer);
+    if (g->freeze > 0) { g->freeze--; return; } // held[] stays, so a press now still counts after
+    g->held[0] = buttons[0]; g->held[1] = buttons[1];
+    for (int p = 0; p < 2; p++) g->idle[p] = buttons[p] ? 0 : g->idle[p] + 1;
+
+    for (int p = 0; p < 2; p++) {
+        Player *me = &g->p[p];
+        count_down(&me->msg_timer); count_down(&me->hint_timer);
+        count_down(&me->swing); count_down(&me->smash); count_down(&me->serve_swing);
+    }
+    for (int p = 0; p < 2; p++) { charge(g, p, buttons[p]); move(g, p, buttons[p]); }
+    g->timer++;
+    if (g->phase == SERVE) {
+        hold_ball(g);
+        serve_bar(g, buttons[g->server], pressed[g->server]);
+    } else if (g->phase == RALLY) {
+        if (g->hold > 0) {
+            if (--g->hold == 0) {
+                if (g->perfect) big_hit(g, 40);
+                else { start_trail(g, 40); noise(g, SFX_SMASH, 3); }
+            }
+        } else { update_ball(g); check_hit(g); }
+    } else if (g->phase == POINT) {
+        update_ball(g);
+        if (g->timer >= POINT_PAUSE) {
+            if (match_over(g)) {
+                g->phase = DONE;
+                g->timer = 0;
+                say(g, g->winner, MSG_YOU_WIN, DONE_CHEER);
+                say(g, !g->winner, MSG_THEY_WIN, DONE_CHEER);
+                g->cheer = 150;
+                noise(g, SFX_RECORD, 1 << g->winner);
+            } else start_serve(g);
+        }
+    }
+    count_down(&g->trail);
+    memmove(g->history + 1, g->history, sizeof g->history - sizeof g->history[0]);
+    g->history[0] = ball_spot(g);
+}
+
+static void step(void *state, Match *m) {
+    Pong *g = state;
+    int buttons[2] = { m->held[g->seat[0]], m->held[g->seat[1]] };
+    g->noises = 0;
+    play(g, buttons);
+    for (int i = 0; i < g->noises; i++) sfx(m, g->noise_id[i], g->noise_who[i] == 3 ? EVERYONE : g->seat[g->noise_who[i] - 1]);
+    for (int p = 0; p < 2; p++) m->score[g->seat[p]] = g->score[p];
+    if (g->phase == DONE ? g->timer >= DONE_CHEER : g->tick >= LONGEST || (g->idle[0] >= 3 * IDLE_SERVE && g->idle[1] >= 3 * IDLE_SERVE)) m->over = 1; // or nobody plays at all
+}
+
+// ---- drawing. Positions are from the middle of a 240x160 screen, like in Christmas Park.
+typedef struct { const Pong *g; const Match *m; int me, view, ox, oy; } View; // view: the side at the bottom; ox, oy: shake
+static void put(const Sheet *s, int frame, int x, int y, int flip) { sprite(s, frame, x + 120, y + 80, flip); }
+static void say_at(int x, int y, const char *t, int ink) { text(x + 120, y + 80, t, ink); }
+static int px(int32_t v) { return (v + (v < 0 ? -PONE / 2 : PONE / 2)) / PONE; }
+static int flip_view(const View *v) { return v->view ? -1 : 1; }
+static int spot_x(const View *v, Spot s) { return px(flip_view(v) * s.x); }
+static int spot_y(const View *v, Spot s) { return px(flip_view(v) * s.z - s.h) + 5; }
+static int center_y(const View *v, int p) { return px(p == v->view ? v->g->p[p].z : -v->g->p[p].z) + 1; }
+static int who(const View *v, int p) { return v->m->who[v->g->seat[p]]; }
+
+typedef struct { int t, x, y, frame, side; } Key;
+
+static void draw_actor(const View *v, int p) {
+    const Player *me = &v->g->p[p];
+    int near = p == v->view, m = near ? 1 : -1; // the far player is seen from the front: their right is screen left
+    int x = m * px(me->x), cy = center_y(v, p), side = m * me->paddle_side, charge = m * me->charging, dir = m * me->serve_dir;
+    int stance = v->g->phase == SERVE && v->g->server == p && v->g->aiming, cheering = v->g->phase == DONE && v->g->winner == p;
+    int st = SMASH - me->smash, lift = !me->smash ? 0 : st < 4 ? st : st < 8 ? 8 - st : 0;
+    int frame = near ? 3 : 0, flip = 0;
+    if (cheering) frame = 11;
+    else if (me->smash && st < 4) { frame = 6; flip = side < 0; }
+    else if (stance || me->serve_swing) { frame = 6; flip = dir < 0; lift = stance ? -2 : 0; }
+    else if (charge) { frame = 6; flip = charge < 0; }
+    else if (me->moving) { int step = me->walk / 6 % 4; frame += step == 1 ? 1 : step == 3 ? 2 : 0; }
+    if (cheering) lift = v->g->timer / 8 % 2 * 3;
+    put(&art_people[who(v, p)], frame, x, cy - lift, flip);
+
+    int f = 0, s = side, hx = x + side * 9, hy = cy + 3; // the paddle
+    int ax = spot_x(v, me->aim) - side * 3, ay = spot_y(v, me->aim);
+    if (cheering) hy = cy - 10 - lift;
+    else if (me->smash) { // from low and back, through the ball, to high on the other side
+        int top = cy - lift, k = 0;
+        Key mine[] = { { 0, x + side * 11, top + 8, 3, side }, { SMASH_CONTACT, ax, ay, 1, side }, { 4, x + side * 5, top - 7, 4, side },
+                       { 6, x - side, top - 13, 0, side }, { 8, x - side * 7, top - 15, 0, -side }, { SMASH, x - side * 7, top - 15, 0, -side } };
+        Key far[] = { { 0, x + side * 11, top + 8, 3, side }, { SMASH_CONTACT, ax, ay, 1, side }, { 4, x + side * 3, top + 9, 1, side },
+                      { 6, x - side * 5, top + 11, 1, -side }, { 8, x - side * 10, top + 8, 4, -side }, { SMASH, x - side * 10, top + 8, 4, -side } };
+        const Key *keys = near ? mine : far;
+        while (k < 4 && st >= keys[k + 1].t) k++;
+        const Key *a = keys + k, *b = a + 1;
+        int n = st - a->t, d = b->t - a->t;
+        hx = a->x + (b->x - a->x) * n / d;
+        hy = a->y + (b->y - a->y) * n / d;
+        if (n * 2 >= d) a = b;
+        f = a->frame; s = a->side;
+    } else if (me->swing) {
+        int t = SWING - me->swing + 1;
+        if (t <= 3) { f = 1; hx += (ax - hx) * t / 3; hy += (ay - hy) * t / 3; }
+        else if (t <= 8) { f = 2; hx = (hx + ax) / 2; hy = (hy + ay) / 2 + 2; }
+    } else if (me->serve_swing) {
+        int t = SERVE_SWING - me->serve_swing + 1;
+        s = dir;
+        if (t <= 3) { f = 2; s = -dir; hx = x - 9 * dir; hy = cy + 6; }
+        else if (t <= 8) { f = 1; hx = x - 9 * dir + 21 * dir * (t - 3) / 5; hy = cy + 6 - 2 * (t - 3); }
+        else { hx = x + 13 * dir; hy = cy - 9; }
+    } else if (stance) { f = 2; s = -dir; hx = x - 9 * dir; hy = cy + 6; }
+    else if (charge) { // winds up back and down as the meter fills, and trembles when it's full
+        int c = me->charge, half = CHARGE_FULL / 2;
+        f = c < half ? 1 : 3;
+        s = charge;
+        hx = x + charge * (9 + (c < half ? c * 4 / CHARGE_FULL : 2)) + (c == CHARGE_FULL && v->g->tick & 2 ? 1 : 0);
+        hy = cy + 3 + (c < half ? c * 4 / CHARGE_FULL : 2 + (c - half) * 6 / CHARGE_FULL);
+    }
+    put(&art_pp_paddle, f, hx, hy, s < 0);
+}
+
+static void draw_scenery(const View *v) {
+    static const uint8_t lights[8][2] = { { 214, 15 }, { 221, 23 }, { 208, 30 }, { 226, 36 }, { 213, 41 }, { 202, 50 }, { 229, 49 }, { 219, 53 } };
+    for (int i = 0; i < 6; i++) { // snow outside the window
+        int t = v->g->tick / (3 + i % 3) + i * 11;
+        put(&art_pp_flake, i & 1, -108 + (i * 7 + t / 22 * 13 + t % 22 / 5) % 40, -76 + t % 22, 0);
+    }
+    for (int i = 0; i < 8; i++) put(&art_pp_light, (v->g->tick / 24 + i * 3) % 5 == 0, lights[i][0] - 119 + v->ox, lights[i][1] - 79 + v->oy, 0);
+    static const int8_t cards[4] = { 4, 14, 27, 37 };
+    int a = v->g->score[v->view] % 100, b = v->g->score[!v->view] % 100, digits[4] = { a / 10, a % 10, 10 + b / 10, 10 + b % 10 };
+    for (int i = 0; i < 4; i++) put(&art_pp_digits, digits[i], cards[i] - 115 + v->ox, 34 + v->oy, 0);
+}
+
+static void draw_crowd(const View *v) {
+    static const int8_t spots[8][3] = { { -104, -24, 1 }, { -86, -16, 1 }, { -104, 4, 1 }, { -86, 8, 1 }, { 86, 2, -1 }, { 104, 10, -1 }, { 86, 30, -1 }, { 104, 38, -1 } };
+    for (int c = 0, n = 0; c < 10 && n < 8; c++) {
+        if (c == who(v, 0) || c == who(v, 1)) continue;
+        int hop = v->g->cheer && (v->g->cheer / 6 + n) % 2 == 0 ? 3 : 0;
+        put(&art_crowd[c], v->g->cheer ? 2 : 1, spots[n][0], spots[n][1] - hop, spots[n][2] < 0);
+        n++;
+    }
+}
+
+static void message(const View *v, char line[40]) {
+    static const char *const texts[] = { "", "Your serve!", "Deuce! Your serve", " serves", "Too slow! Try again", "Perfect serve!", "Perfect spin!", "Strong serve!",
+        "Weak serve...", "PERFECT SMASH!", "PERFECT SHOT!", "Smash!", "Power shot!", "Too late! Weak return", "Smash winner!", "Ace!", "Nice shot!", "Missed it!",
+        "Net!", "Out!", "Bad serve!", "You win!", " wins!" };
+    int msg = v->g->p[v->view].msg, name = who(v, !v->view);
+    if (v->me < 0 && (msg == MSG_YOUR_SERVE || msg == MSG_DEUCE || msg == MSG_YOU_WIN)) { // a watcher isn't "you"
+        msg = msg == MSG_YOU_WIN ? MSG_THEY_WIN : MSG_THEY_SERVE;
+        name = who(v, v->view);
+    }
+    snprintf(line, 40, "%s%s", texts[msg][0] == ' ' ? names[name] : "", texts[msg]);
+}
+
+static void draw(const void *state, const Match *m, int me_seat) {
+    const Pong *g = state;
+    View look = { g, m, me_seat, me_seat == g->seat[1], 0, 0 }, *v = &look;
+    static const char *const hints[] = { "", "Early", "Late", "More power", "Too early" };
+    const Player *me = &g->p[v->view];
+    Spot at = { g->ball.x, g->ball.z, g->ball.h };
+    int bx = spot_x(v, at), by = spot_y(v, at), z = flip_view(v) * at.z, hidden = g->phase == DONE || (g->phase == POINT && g->timer > POINT_PAUSE - 10);
+    int ball = at.h > PX(24) ? 2 : at.h < PX(-4) ? 0 : 1, on_table = abs(at.x) <= TABLE_W && abs(at.z) <= TABLE_L && at.h >= 0;
+    int shadow_y = px(z) + (on_table ? 5 : 15), shadow = at.h - (on_table ? 0 : FLOOR) > PX(20), far_shadow = !on_table && z < -TABLE_L + PX(2);
+    int high = by < -57, behind_far = z < -g->p[!v->view].z, behind = !high && (behind_far || (z < -TABLE_L && at.h < 0));
+    if (g->shake) {
+        int k = g->shake > 7 ? 2 : 1;
+        v->ox = g->shake % 4 < 2 ? k : -k;
+        v->oy = g->shake % 3 == 0 ? k : -k;
+    }
+    if (g->shake) sprite(&art_pp_hall, 0, 128, 90, 0); // under the shaken one, for the edges
+    sprite(&art_pp_hall, 0, 128 + v->ox, 90 + v->oy, 0);
+    draw_scenery(v);
+    if (!hidden && far_shadow) put(&art_pp_shadow, shadow, bx, shadow_y, 0);
+    if (!hidden && behind) put(&art_pp_ball, ball, bx, by, 0);
+    draw_actor(v, !v->view);
+    sprite(&art_pp_table, 0, 128 + v->ox, 90 + v->oy, 0);
+    if (!hidden && !far_shadow) put(&art_pp_shadow, shadow, bx, shadow_y, 0);
+    draw_crowd(v);
+    if (g->trail && !hidden) for (int i = 2; i < TRAIL; i += 3) put(&art_pp_ball, 0, spot_x(v, g->history[i]), spot_y(v, g->history[i]), 0);
+    int front = z > me->z;
+    if (!hidden && !behind && !high && !front) put(&art_pp_ball, ball, bx, by, 0);
+    draw_actor(v, v->view);
+    if (!hidden && !behind && !high && front) put(&art_pp_ball, ball, bx, by, 0);
+    int cy = center_y(v, v->view), x = px(me->x);
+    if (me->charging) put(&art_pp_vmeter, me->charge * 8 / CHARGE_FULL, x + me->charging * 21, cy - 2, 0);
+    if (g->phase == SERVE && g->server == v->view && g->aiming) {
+        int left = x - 20 * me->serve_dir, bottom = cy + 14;
+        put(&art_pp_vbar, 1, left, bottom - 16, 0);
+        put(&art_pp_vbar, 0, left, bottom - 48, 0);
+        put(&art_pp_vzone, 1, left, bottom - 2 - g->target, 0);
+        put(&art_pp_vmark, 0, left, bottom - 2 - px(g->mark), 0);
+    }
+    if (g->burst) put(&art_pp_burst, g->burst <= 7, spot_x(v, g->burst_at), spot_y(v, g->burst_at), 0);
+
+    char line[40];
+    snprintf(line, sizeof line, "%s vs %s", names[who(v, v->view)], names[who(v, !v->view)]);
+    say_at(0, -71, line, WHITE);
+    if (!hidden && high) put(&art_pp_ball, ball, bx, by, 0);
+    if (!g->tick) say_at(x, cy - 24, me_seat < 0 ? names[who(v, v->view)] : "You", YELLOW); // during the countdown
+    else if (me->msg_timer) {
+        message(v, line);
+        say_at(0, -14, line, me->msg_red ? RED : me->msg == MSG_YOU_WIN || (me->msg >= MSG_PERFECT_SERVE && me->msg <= MSG_PERFECT_SPIN) ||
+        (me->msg >= MSG_PERFECT_SMASH && me->msg <= MSG_POWER) || g->phase == POINT ? YELLOW : WHITE);
+    }
+    if (me->hint_timer) say_at(x, cy - 26, hints[me->hint], WHITE);
+    if (g->phase == SERVE && g->server == v->view && me_seat >= 0) text_at(4, 168, g->aiming ? "Let go in the red box!" : "Hold A: topspin  B: backspin", WHITE);
+    if (g->flash) shade(0, 0, GW, GH, 0xFFFF, g->flash * 8 / 5); // PERFECT: white, fading
+}
+
+const GameDef game_pingpong = { "Ping Pong", "First to 5 points, 2 ahead", { "+: Move. You hit by yourself", "A: Hold, let go to hit it hard", "B: The same with your backhand" },
+                                2, 0, SONG_PINGPONG, GAME(Pong), start, step, draw };

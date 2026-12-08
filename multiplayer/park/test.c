@@ -36,10 +36,16 @@ static void one_game(int g, int n, int leave, const char *dir) {
     for (; f < 60 * 60 * 11; f++) {
         Row row = { .present = (1 << n) - 1 };
         for (int p = 0; p < n; p++) row.in[p] = f == 0 ? p : leave == 2 ? 0 : buttons(p, f);
+        if (leave == 3) { // the same people, but in seats 0, 9, 8, ...: what happens after others left the room
+            Row far = { .present = 1 };
+            far.in[0] = row.in[0];
+            for (int p = 1; p < n; p++) { far.present |= 1 << (MAXP - p); far.in[MAXP - p] = row.in[p]; }
+            row = far;
+        }
         if (leave == 1 && r.phase == PLAY) for (int p = 1; p < n; p++) if (r.m.tick > 400 + p * 300 || !r.seat[p].on) row.present &= ~(1 << p);
-        if (r.phase == LOBBY) for (int p = 0; p < n; p++) if (f) row.in[p] = p == 0 && f == 10 ? BTN_A : 0;
+        if (r.phase == LOBBY) for (int p = 0; p < MAXP; p++) if (f) row.in[p] = p == 0 && f == 10 ? BTN_A : 0;
         if (r.phase == RESULT) memset(row.in, 0, MAXP);
-        if (r.phase == HOWTO) for (int p = 0; p < n; p++) row.in[p] = f & 1 ? BTN_A : 0;
+        if (r.phase == HOWTO) for (int p = 0; p < MAXP; p++) row.in[p] = f & 1 ? BTN_A : 0;
         if (f % 16 == 0) was = r;
         log[f % 16] = row;
         int phase = r.phase;
@@ -56,8 +62,8 @@ static void one_game(int g, int n, int leave, const char *dir) {
         }
         if (f % 97 == 0) { // drawing must not change anything, and must fill the whole picture
             again = r;
-            fill(0x1234); room_draw(&r, f % 3 ? (f / 97) % n : -1); memcpy(before, small, sizeof small);
-            fill(0xEDCB); room_draw(&r, f % 3 ? (f / 97) % n : -1);
+            fill(0x1234); room_draw(&r, f % 3 ? (f / 97) % MAXP : -1); memcpy(before, small, sizeof small);
+            fill(0xEDCB); room_draw(&r, f % 3 ? (f / 97) % MAXP : -1);
             if (memcmp(before, small, sizeof small)) { printf("%s: draw() leaves old pixels or isn't the same twice (frame %d)\n", game_name(g), f); exit(1); }
             if (memcmp(&again, &r, sizeof r)) { printf("%s: draw() changed the state\n", game_name(g)); exit(1); }
         }
@@ -70,9 +76,9 @@ static void one_game(int g, int n, int leave, const char *dir) {
             break;
         }
     }
-    printf("  %2d players%s: %d s", n, leave == 1 ? ", all but one leave" : leave == 2 ? ", nobody presses anything" : "", t / 60);
+    printf("  %2d players%s: %d s", n, leave == 1 ? ", all but one leave" : leave == 2 ? ", nobody presses anything" : leave == 3 ? ", far seats" : "", t / 60);
     if (games[g]->together) printf(", %d stars", (int)r.m.stars);
-    else { printf(", scores"); for (int p = 0; p < n; p++) printf(" %d", (int)r.m.score[p]); }
+    else { printf(", scores"); for (int p = 0; p < MAXP; p++) if (r.m.here[p] || p < n) printf(" %d", (int)r.m.score[p]); }
     printf("; step %.3f ms on average, %.2f at most (with the sanitizers)\n", t ? spent / t : 0, slow);
     if (r.phase != RESULT) { printf("%s NEVER ENDS\n", game_name(g)); exit(1); }
 }
@@ -164,6 +170,8 @@ int main(int argc, char **argv) {
         if (d->max > 2) one_game(g, d->max, 0, argc > 2 ? argv[2] : NULL);
         one_game(g, d->max, 1, NULL);
         one_game(g, d->max, 2, NULL);
+        one_game(g, 2, 3, NULL);
+        if (d->max > 2) one_game(g, 4, 3, NULL);
         return 0;
     }
     printf("no such game\n");

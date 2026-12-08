@@ -1,0 +1,527 @@
+// Snow Fort: a snowball fight, last one standing. 3 hearts each.
+// Hold A to charge a snowball, let go to throw it the way you face (a tap is a quick short throw). B rolls: nothing hits
+// you while you roll. Snow walls stop snowballs and crumble after 3 hits. After 30 seconds a blizzard closes in: outside
+// the circle you lose a heart every 2 seconds. Now and then a heart appears in the middle.
+// Who is out floats on as a cloud and drops snow lumps: they bonk people and walls, but never take a heart.
+#include "../park.h"
+
+enum { HEARTS = 3, WALLS = 64, BALLS = 60, FXS = 24, FEED = 3, NOBODY = -1 };
+enum { WALK = 320, SLOW = 154, TAP = 12, FULL = 42, WINDUP = 4, COOL = 26, BUFFER = 9,   // speeds in 1/256 pixel a frame, times in frames
+       TAP_SPEED = 691, LONG_SPEED = 900, TAP_RANGE = 76, LONG_RANGE = 184,
+       ROLL = 14, ROLL_COOL = 45, SAFE = 90, STUN = 14,
+       CLOSING = 1800, SMALL = 4200, LAST = 4800, CLOSED = 5160, END = 6500, SMALL_RY = 34, CHILL = 120,
+       FALL = 45, SKY = 40, GRACE = 8 }; // GRACE: two people out within this many frames share the place
+enum { FX_SPLAT, FX_PUFF, FX_WALL, FX_HIT, FX_HEART, FX_LUMP };
+
+typedef struct {
+    int32_t x, y;           // the feet
+    int32_t cx, cy;         // the cloud, when out
+    int16_t dir, turn;      // 0 to 7: right, down right, down, ...
+    int16_t hearts, charge, cool, roll, roll_cool, safe, stun, push_x, push_y, want_a, want_b, walking, chill;
+    int16_t out_at, by;     // by: the seat that got them, or NOBODY (the blizzard)
+    int16_t lump, lump_x, lump_y, lump_cool, lump_safe, idle;
+} Man;
+typedef struct { int32_t x, y; int16_t vx, vy, left, by; } Ball; // left: frames until it lands, 0 is no ball
+typedef struct { int16_t x, y, kind, by, at, pad; } Fx;
+typedef struct { int16_t x, y, hp, hit; } Wall;
+typedef struct { int16_t who, by, at; } Line;
+typedef struct {
+    Man man[MAXP];
+    Ball ball[BALLS];
+    Wall wall[WALLS];
+    Fx fx[FXS];
+    Line feed[FEED];
+    int16_t walls, next_fx, next_line, w, h; // w, h: the field, where feet can go
+    int16_t heart_x, heart_y, heart_on, heart_in, end, last_out;
+} Fort;
+
+// ---- the arenas. A piece is a row (or column) of wall blocks, mirrored to all four corners: place in % of the way
+// from the middle to the edge, then pixels, down or across, how many blocks, only in big fields
+typedef struct { int8_t px, py, x, y, down, n, big; } Piece;
+static const Piece arenas[4][8] = {
+    { { 46,44,0,0,0,2,0 }, { 46,44,8,-10,1,1,0 }, { 0,62,0,0,0,2,0 }, { 80,0,0,0,1,2,0 }, { 78,76,0,0,0,2,1 }, { 24,20,0,0,0,1,1 }, { 18,78,0,0,1,2,1 }, { 60,12,0,0,0,1,1 } }, // forts
+    { { 26,50,0,0,0,2,0 }, { 52,20,0,0,1,2,0 }, { 78,62,0,0,1,2,0 }, { 0,84,0,0,1,1,0 }, { 54,78,0,0,0,2,1 }, { 84,18,0,0,0,1,1 }, { 24,20,0,0,0,1,1 }, { 0,0,0,0,0,0,0 } },   // yard
+    { { 34,36,0,0,1,2,0 }, { 64,70,0,0,1,2,0 }, { 66,0,0,0,1,3,0 }, { 0,50,0,0,0,1,0 }, { 34,80,0,0,0,2,1 }, { 86,36,0,0,0,1,1 }, { 50,16,0,0,0,2,1 }, { 12,78,0,0,0,1,1 } },    // lanes
+    { { 42,42,0,0,0,1,0 }, { 42,42,16,-10,0,1,0 }, { 42,42,-16,10,0,1,0 }, { 84,66,0,0,0,1,0 }, { 76,74,0,0,1,2,1 }, { 22,16,0,0,0,1,1 }, { 14,80,0,0,0,2,1 }, { 88,16,0,0,1,2,1 } }, // diamond
+};
+static const uint8_t roll_steps[ROLL] = { 4, 4, 4, 4, 4, 3, 3, 3, 3, 3, 3, 2, 2, 2 };
+
+static int zone(const Fort *g, int t) { // half the height of the calm circle
+    int all = g->h * 3 / 4;
+    return t < CLOSING ? all : t < SMALL ? all - (all - SMALL_RY) * (t - CLOSING) / (SMALL - CLOSING) : t < LAST ? SMALL_RY : t < CLOSED ? SMALL_RY * (CLOSED - t) / (CLOSED - LAST) : 0;
+}
+static int outside(const Fort *g, int t, int x, int y) {
+    int64_t dx = (x - g->w / 2) * g->h, dy = (y - g->h / 2) * g->w, r = zone(g, t) * g->w;
+    return dx * dx + dy * dy >= r * r;
+}
+static int alive(const Fort *g, const Match *m, int p) { return m->here[p] && g->man[p].hearts > 0; }
+static int count_alive(const Fort *g, const Match *m) { int n = 0; for (int p = 0; p < MAXP; p++) n += alive(g, m, p); return n; }
+static void effect(Fort *g, const Match *m, int kind, int x, int y, int by) {
+    g->fx[g->next_fx] = (Fx){ x, y, kind, by, m->tick + 1, 0 };
+    g->next_fx = (g->next_fx + 1) % FXS;
+}
+
+static void add_wall(Fort *g, int x, int y) {
+    for (int i = 0; i < g->walls; i++) if (abs(g->wall[i].x - x) < 16 && abs(g->wall[i].y - y) < 10) return; // the mirrored one is already there
+    if (g->walls < WALLS) g->wall[g->walls++] = (Wall){ x, y, 3, 0 };
+}
+static void start(void *state, Match *m) {
+    Fort *g = state;
+    int n = m->players, big = n > 4, seats[MAXP], k = 0;
+    g->w = n <= 4 ? 224 : n <= 6 ? 288 : n <= 8 ? 330 : 368;
+    g->h = n <= 4 ? 136 : n <= 6 ? 204 : n <= 8 ? 236 : 264;
+    const Piece *a = arenas[rnd(m, 4)];
+    for (int i = 0; i < 8; i++) for (int j = 0; j < a[i].n && (big || !a[i].big); j++) {
+        int x = a[i].px * g->w / 200 + a[i].x + (a[i].down ? 0 : j * 16 - (a[i].n - 1) * 8), y = a[i].py * g->h / 200 + a[i].y + (a[i].down ? j * 10 - (a[i].n - 1) * 5 : 0);
+        for (int c = 0; c < 4; c++) add_wall(g, g->w / 2 + (c & 1 ? -x : x), g->h / 2 + (c & 2 ? -y : y));
+    }
+    // everyone in a circle, in a random order
+    for (int p = 0; p < MAXP; p++) if (m->here[p]) seats[k++] = p;
+    for (int i = k - 1; i > 0; i--) { int j = rnd(m, i + 1), s = seats[i]; seats[i] = seats[j]; seats[j] = s; }
+    int turn = n == 2 ? 0 : n == 4 ? 32 : rnd(m, 256);
+    for (int i = 0; i < k; i++) {
+        Man *q = &g->man[seats[i]];
+        int angle = turn + i * 256 / k, x = g->w / 2 + icos(angle) * g->w * 2 / 5 / 256, y = g->h / 2 + isin(angle) * g->h * 2 / 5 / 256;
+        q->x = x * ONE; q->y = y * ONE;
+        q->dir = ((angle + 128 + 16) & 255) / 32;
+        q->hearts = HEARTS;
+        q->by = NOBODY;
+        m->score[seats[i]] = 100000;
+        for (int w = 0; w < g->walls; w++) if (abs(g->wall[w].x - x) < 20 && abs(g->wall[w].y - y) < 20) g->wall[w].hp = 0;
+    }
+    g->heart_in = 900;
+    g->last_out = -100;
+}
+
+// ---- walking
+static int solid(const Fort *g, int x, int y) {
+    if (x < 5 || y < 5 || x > g->w - 5 || y > g->h - 1) return 1;
+    for (int i = 0; i < g->walls; i++) if (g->wall[i].hp && abs(g->wall[i].x - x) < 13 && abs(g->wall[i].y - y) < 8) return 1;
+    return 0;
+}
+static int move(const Fort *g, Man *q, int dx, int dy) { // slides along walls. Returns 1 if something was in the way
+    int hit = 0;
+    if (dx) { if (solid(g, (q->x + dx) / ONE, q->y / ONE)) hit = 1; else q->x += dx; }
+    if (dy) { if (solid(g, q->x / ONE, (q->y + dy) / ONE)) hit = 1; else q->y += dy; }
+    return hit;
+}
+static void walk(const Fort *g, Man *q, int d, int speed) {
+    int dx = icos(d * 32) * speed / 256, dy = isin(d * 32) * speed / 256, x = q->x / ONE, y = q->y / ONE;
+    if (!move(g, q, dx, dy) || d & 1) return;
+    for (int s = 2; s <= 6; s += 2) for (int k = -s; k <= s; k += 2 * s) { // nearly past a corner: slip round it
+        if (d & 2 ? solid(g, x + k, y) || solid(g, x + k, y + dy / 128) : solid(g, x, y + k) || solid(g, x + dx / 128, y + k)) continue;
+        move(g, q, d & 2 ? (k > 0 ? speed : -speed) / 2 : 0, d & 2 ? 0 : (k > 0 ? speed : -speed) / 2);
+        return;
+    }
+}
+
+// ---- snowballs
+static void throw_ball(Fort *g, Match *m, int p) {
+    Man *q = &g->man[p];
+    int power = q->charge <= TAP ? 0 : clampi(q->charge - TAP, 0, FULL - TAP), speed = TAP_SPEED + (LONG_SPEED - TAP_SPEED) * power / (FULL - TAP);
+    int range = TAP_RANGE + (LONG_RANGE - TAP_RANGE) * power / (FULL - TAP), angle = q->dir * 32, best = 1000, aim = angle;
+    for (int o = 0; o < MAXP; o++) { // a little help: someone nearly in line is aimed at
+        if (o == p || !alive(g, m, o)) continue;
+        int dx = (g->man[o].x - q->x) / ONE, dy = (g->man[o].y - q->y) / ONE, d = isqrt(dx * dx + dy * dy), a = iatan(dy, dx), off = abs((int8_t)(a - angle));
+        if (d < range + 8 && off <= (d < 28 ? 22 : 11) && off * 4 + d / 8 < best) { best = off * 4 + d / 8; aim = a; }
+    }
+    for (int i = 0; i < BALLS; i++) if (!g->ball[i].left) {
+        g->ball[i] = (Ball){ q->x + icos(aim) * 6, q->y + isin(aim) * 6, icos(aim) * speed / 256, isin(aim) * speed / 256, range * ONE / speed, p };
+        break;
+    }
+    q->charge = 0;
+    q->cool = COOL;
+    sfx(m, power == FULL - TAP ? SFX_CAST : SFX_WHOOSH, p);
+}
+static void hurt(Fort *g, Match *m, int p, int by) {
+    Man *q = &g->man[p];
+    q->hearts--;
+    q->charge = 0;
+    sfx(m, SFX_HURT, p);
+    if (q->hearts > 0) return;
+    if (m->tick - g->last_out > GRACE) g->last_out = m->tick;
+    q->hearts = q->roll = 0;
+    q->out_at = m->tick;
+    q->by = by;
+    q->cx = q->x; q->cy = q->y;
+    q->lump_cool = 90;
+    q->idle = 100;
+    m->score[p] = g->last_out + 1;
+    g->feed[g->next_line] = (Line){ p, by, m->tick + 1 };
+    g->next_line = (g->next_line + 1) % FEED;
+    sfx(m, SFX_SMASH, EVERYONE);
+}
+static void hit_wall(Fort *g, Match *m, Wall *w, int by) {
+    w->hit = m->tick + 1;
+    if (--w->hp) { sfx(m, SFX_BUMP, by); return; }
+    effect(g, m, FX_WALL, w->x, w->y, by);
+    sfx(m, SFX_CRUMBLE, EVERYONE);
+}
+static void step_balls(Fort *g, Match *m) {
+    for (int i = 0; i < BALLS; i++) {
+        Ball *b = &g->ball[i];
+        if (!b->left) continue;
+        b->x += b->vx; b->y += b->vy; b->left--;
+        int x = b->x / ONE, y = b->y / ONE, hit = 0;
+        for (int w = 0; w < g->walls && !hit; w++) if (g->wall[w].hp && abs(g->wall[w].x - x) < 11 && abs(g->wall[w].y - y) < 8) { hit = 1; hit_wall(g, m, &g->wall[w], b->by); }
+        for (int p = 0; p < MAXP && !hit; p++) {
+            Man *q = &g->man[p];
+            if (p == b->by || !m->here[p] || !q->hearts || q->roll || q->safe || abs(q->x / ONE - x) > 8 || abs(q->y / ONE - y) > 7) continue;
+            hit = 1;
+            q->safe = SAFE; q->stun = STUN;
+            q->push_x = b->vx / 2; q->push_y = b->vy / 2;
+            effect(g, m, FX_HIT, x, y, b->by);
+            sfx(m, SFX_POINT, b->by);
+            hurt(g, m, p, b->by);
+        }
+        if (hit || !b->left || x < -4 || y < -8 || x > g->w + 4 || y > g->h + 4) { effect(g, m, FX_SPLAT, x, y - (hit ? 8 : 0), b->by); b->left = 0; }
+    }
+}
+
+// ---- someone who is out: a cloud that drops lumps of snow
+static int followed(const Fort *g, const Match *m, int p) { // who got them, or else the one with the most hearts
+    int best = NOBODY, by = p < 0 ? NOBODY : g->man[p].by;
+    if (by >= 0 && alive(g, m, by)) return by;
+    for (int o = 0; o < MAXP; o++) if (alive(g, m, o) && (best < 0 || g->man[o].hearts > g->man[best].hearts)) best = o;
+    return best;
+}
+static void step_cloud(Fort *g, Match *m, int p, int d, int clouds) {
+    Man *q = &g->man[p];
+    if (m->tick - q->out_at < 60) return;
+    if (q->lump && --q->lump == 0 && !g->end) {
+        effect(g, m, FX_LUMP, q->lump_x, q->lump_y, p);
+        sfx(m, SFX_LAND, p);
+        for (int w = 0; w < g->walls; w++) if (g->wall[w].hp && abs(g->wall[w].x - q->lump_x) < 12 && abs(g->wall[w].y - q->lump_y) < 9) hit_wall(g, m, &g->wall[w], p);
+        for (int o = 0; o < MAXP; o++) {
+            Man *v = &g->man[o];
+            int dx = v->x / ONE - q->lump_x, dy = v->y / ONE - q->lump_y;
+            if (!alive(g, m, o) || v->roll || v->safe || v->lump_safe || abs(dx) > 13 || abs(dy) > 10) continue;
+            v->stun = STUN; v->charge = 0; v->lump_safe = 180;
+            v->push_x = dx * 24; v->push_y = dy * 24;
+            sfx(m, SFX_BOUNCE, o); sfx(m, SFX_POINT, p);
+        }
+    }
+    if (d >= 0) { q->idle = 0; q->cx += icos(d * 32) * 2; q->cy += isin(d * 32) * 2; }
+    else if (q->idle < 100) q->idle++;
+    else { // left alone, it drifts after someone
+        int o = followed(g, m, p);
+        if (o >= 0) {
+            q->cx += clampi(g->man[o].x + icos(p * 26) * 28 - q->cx, -8 * ONE, 8 * ONE) / 8;
+            q->cy += clampi(g->man[o].y + isin(p * 26) * 20 - q->cy, -8 * ONE, 8 * ONE) / 8;
+        }
+    }
+    q->cx = clampi(q->cx, 4 * ONE, (g->w - 4) * ONE); q->cy = clampi(q->cy, 5 * ONE, (g->h - 1) * ONE);
+    if (q->lump_cool) q->lump_cool--;
+    else if (m->pressed[p] & BTN_A) {
+        q->lump = FALL; q->lump_x = q->cx / ONE; q->lump_y = q->cy / ONE;
+        q->lump_cool = 170 + 35 * clouds; // many clouds: each a bit slower
+        sfx(m, SFX_CAST, p);
+    }
+}
+
+static void step_man(Fort *g, Match *m, int p, int d) {
+    Man *q = &g->man[p];
+    int held = m->held[p];
+    if (q->cool) q->cool--;
+    if (q->roll_cool) q->roll_cool--;
+    if (q->safe) q->safe--;
+    if (q->lump_safe) q->lump_safe--;
+    q->want_a = m->pressed[p] & BTN_A ? BUFFER : q->want_a ? q->want_a - 1 : 0; // pressed a bit too early still counts
+    q->want_b = m->pressed[p] & BTN_B ? BUFFER : q->want_b ? q->want_b - 1 : 0;
+    q->walking = 0;
+    if (q->stun) { if (--q->stun > STUN - 6) move(g, q, q->push_x, q->push_y); return; }
+    if (q->roll) {
+        int px = roll_steps[ROLL - q->roll--];
+        for (int i = 0; i < 2; i++) move(g, q, icos(q->dir * 32) * px / 2, isin(q->dir * 32) * px / 2);
+        if (q->roll % 5 == 0) effect(g, m, FX_PUFF, q->x / ONE, q->y / ONE, p);
+        return;
+    }
+    // letting go of a diagonal one button at a time keeps the diagonal
+    if (d >= 0 && d != q->dir) { if (d & 1 || !(q->dir & 1) || ++q->turn > 5) { q->dir = d; q->turn = 0; } }
+    else q->turn = 0;
+    if (q->want_b && !q->roll_cool) {
+        if (d >= 0) q->dir = d;
+        q->roll = ROLL; q->roll_cool = ROLL + ROLL_COOL; q->charge = q->want_b = 0;
+        sfx(m, SFX_SNOW_ROLL, p);
+        return;
+    }
+    if (q->charge) {
+        if (g->end > GRACE) q->charge = 0;
+        else if (!(held & BTN_A) && q->charge >= WINDUP) throw_ball(g, m, p);
+        else if (q->charge < FULL && ++q->charge == FULL) sfx(m, SFX_PP_CHARGED, p);
+    } else if (!q->cool && g->end <= GRACE && (held & BTN_A || q->want_a)) { q->charge = 1; q->want_a = 0; }
+    if (d >= 0) { q->walking = 1; walk(g, q, d, q->charge > TAP ? SLOW : WALK); }
+}
+
+static void step(void *state, Match *m) {
+    static const int8_t ways[16] = { -1, 4, 0, -1, 6, 5, 7, 6, 2, 3, 1, 2, -1, 4, 0, -1 }; // from the four arrow buttons
+    Fort *g = state;
+    int t = m->tick, left = count_alive(g, m), clouds = m->players - left, push[MAXP][2] = { 0 };
+    for (int p = 0; p < MAXP; p++) { // someone who left counts as out right now (no longer tied with the winner)
+        Man *q = &g->man[p];
+        if (m->here[p] || !q->hearts || m->over) continue;
+        if (t - g->last_out > GRACE) g->last_out = t;
+        q->hearts = q->roll = q->charge = 0;
+        q->out_at = t;
+        m->score[p] = g->last_out + 1;
+    }
+    for (int p = 0; p < MAXP; p++) {
+        if (alive(g, m, p)) step_man(g, m, p, ways[m->held[p] & 15]);
+        else if (m->here[p]) step_cloud(g, m, p, ways[m->held[p] & 15], clouds);
+    }
+    // people don't stand inside each other
+    for (int p = 0; p < MAXP; p++) for (int o = 0; o < MAXP; o++) {
+        if (o == p || !alive(g, m, p) || !alive(g, m, o) || g->man[p].roll || g->man[o].roll) continue;
+        int dx = g->man[p].x - g->man[o].x, dy = g->man[p].y - g->man[o].y;
+        if (abs(dx) < 11 * ONE && abs(dy) < 8 * ONE) { push[p][0] += dx > 0 ? 160 : dx < 0 ? -160 : 0; push[p][1] += dy > 0 ? 100 : dy < 0 ? -100 : 0; }
+    }
+    for (int p = 0; p < MAXP; p++) if (push[p][0] || push[p][1]) move(g, &g->man[p], clampi(push[p][0], -512, 512), clampi(push[p][1], -512, 512));
+
+    if (g->end <= GRACE) {
+        step_balls(g, m);
+        // the blizzard
+        if (t == CLOSING) sfx(m, SFX_RUMBLE, EVERYONE);
+        if (t < CLOSING && t >= CLOSING - 180 && t % 60 == 0) sfx(m, SFX_COUNTDOWN, EVERYONE);
+        for (int p = 0; p < MAXP; p++) {
+            Man *q = &g->man[p];
+            if (!alive(g, m, p)) continue;
+            if (!outside(g, t, q->x / ONE, q->y / ONE)) { if (q->chill) q->chill--; }
+            else if (++q->chill >= CHILL) { q->chill = 0; if (q->safe < 40) q->safe = 40; hurt(g, m, p, NOBODY); }
+        }
+        // the heart in the middle. Two people there at the same moment both get one
+        if (g->heart_on) {
+            int got = 0;
+            for (int p = 0; p < MAXP; p++) {
+                Man *q = &g->man[p];
+                if (!alive(g, m, p) || q->hearts >= HEARTS || abs(q->x / ONE - g->heart_x) > 11 || abs(q->y / ONE - g->heart_y) > 9) continue;
+                q->hearts++; got = 1;
+                effect(g, m, FX_HEART, g->heart_x, g->heart_y, p);
+                sfx(m, SFX_CATCH, p);
+            }
+            if (got) { g->heart_on = 0; g->heart_in = 960 - 50 * left; }
+        } else if (t < SMALL && --g->heart_in <= 0) {
+            g->heart_x = g->w / 2; g->heart_y = g->h / 2;
+            for (int i = 0; i < 6; i++) { // somewhere near the middle that isn't a wall
+                int x = g->w / 2 + rnd(m, 41) - 20, y = g->h / 2 + rnd(m, 31) - 15;
+                if (!solid(g, x, y)) { g->heart_x = x; g->heart_y = y; break; }
+            }
+            g->heart_on = 1;
+            sfx(m, SFX_GLINT, EVERYONE);
+        }
+    }
+    left = count_alive(g, m);
+    if (left <= 1 && ++g->end == GRACE + 2) { // the last balls fall down, the winner cheers
+        for (int i = 0; i < BALLS; i++) if (g->ball[i].left) { effect(g, m, FX_SPLAT, g->ball[i].x / ONE, g->ball[i].y / ONE, g->ball[i].by); g->ball[i].left = 0; }
+        for (int p = 0; p < MAXP; p++) if (alive(g, m, p)) sfx(m, SFX_RECORD, p);
+    }
+    if (g->end > 100 || t >= END) m->over = 1;
+}
+
+// ---- the picture
+static unsigned hash(int x, int y) { unsigned h = x * 374761393u + y * 668265263u; h = (h ^ h >> 13) * 1274126177u; return h ^ h >> 16; }
+static void pointer(int x, int y, int angle, int color) { // a small arrow
+    for (int pass = 0; pass < 2; pass++) for (int i = 0; i < 8; i += 1) { int r = (7 - i) / 2 + !pass; disc(x + icos(angle) * i / 256, y + isin(angle) * i / 256, r, r, pass ? color : RGB(32, 24, 40)); }
+}
+static void draw_field(const Fort *g, int ox, int oy, int tick) { // ox, oy: where the field's top left is on the screen
+    const int snow = RGB(216, 224, 240), bank = RGB(200, 212, 240), line1 = RGB(152, 176, 224), white = RGB(248, 248, 248), pale = RGB(184, 204, 240);
+    static const uint16_t bulbs[4] = { RGB(232, 48, 48), RGB(248, 208, 48), RGB(48, 168, 72), RGB(64, 120, 240) };
+    fill(bank);
+    rect(ox - 3, oy - 5, g->w + 6, g->h + 9, white); rect(ox - 2, oy - 4, g->w + 4, g->h + 7, line1); rect(ox, oy - 2, g->w, g->h + 4, snow);
+    for (int cy = (-oy) / 12 - 1; cy <= (GH - oy) / 12; cy++) for (int cx = (-ox) / 12 - 1; cx <= (GW - ox) / 12; cx++) { // specks and little drifts
+        unsigned h = hash(cx, cy);
+        int x = cx * 12 + h % 11, y = cy * 12 + h / 16 % 11;
+        if (x < 2 || y < 1 || x > g->w - 10 || y > g->h - 4) continue;
+        rect(ox + x, oy + y, 1, 1, h & 4096 ? white : pale);
+        if (h >> 20 < 300) { rect(ox + x, oy + y, 7, 1, pale); rect(ox + x + 1, oy + y - 1, 5, 1, white); }
+        else if (h >> 20 < 1600) rect(ox + x + 5, oy + (y * 5 & 7) + cy * 12 + 2, 1, 1, h & 8192 ? white : pale);
+    }
+    int big = g->w > 224;
+    if (big) { // a wood around the field
+        for (int x = -14; x < g->w + 30; x += 26) sprite(&art_obstacles, hash(x, 1) & 1, ox + x, oy - 20 - (int)(hash(x, 2) % 4), 0);
+        for (int y = 12; y < g->h; y += 30) { sprite(&art_obstacles, hash(y, 3) & 1, ox - 18, oy + y, 0); sprite(&art_obstacles, hash(y, 4) & 1, ox + g->w + 18, oy + y, 0); }
+        for (int x = 0; x < g->w + 20; x += 38) { static const uint8_t low[4] = { 2, 5, 3, 6 }; sprite(&art_obstacles, low[hash(x, 5) & 3], ox + x, oy + g->h + 7, 0); }
+    }
+    for (int x = 0; x <= g->w; x++) { // fairy lights along the top
+        int sag = x % 28, y = oy - 9 + (sag * (28 - sag)) / 56;
+        rect(ox + x, y, 1, 1, RGB(40, 56, 88));
+        if (x % 14 == 7) { int c = (x / 14 + tick / 30) & 3; rect(ox + x - 1, y + 1, 3, 3, RGB(40, 56, 88)); rect(ox + x - 1, y + 1, 2, 2, bulbs[c]); }
+    }
+}
+static void draw_blizzard(const Fort *g, const Match *m, int ox, int oy) {
+    if (m->tick < CLOSING - 240) return;
+    int ry = zone(g, m->tick), cx = ox + g->w / 2, cy = oy + g->h / 2, last = -1, glow = m->tick / 12 & 1;
+    int show = m->tick < CLOSING ? (m->tick - CLOSING + 240) / 18 : 13; // it fades in
+    for (int y = 14; y < GH; y++) {
+        int dy = y - cy, w = abs(dy) < ry ? isqrt((int64_t)(ry * ry - dy * dy) * g->w * g->w / (g->h * g->h)) : -1;
+        if (w < 0) shade(0, y, GW, 1, RGB(64, 104, 192), show);
+        else {
+            shade(0, y, cx - w, 1, RGB(64, 104, 192), show); shade(cx + w < 0 ? 0 : cx + w, y, GW, 1, RGB(64, 104, 192), show);
+            int in = last < 0 ? 0 : last < w ? last : w; // the edge joins up with the row above
+            int out = last < 0 ? w : last > w ? last : w;
+            if (last < 0 && y == 14) in = w;
+            if (dy == ry - 1) in = 0;
+            for (int s = -1; s <= 1; s += 2) {
+                int a = s < 0 ? cx - out - 2 : cx + in, n = out - in + 3;
+                rect(a, y, n, 1, RGB(248, 248, 248));
+                rect(s < 0 ? cx - out - 3 : cx + out + 3, y, 1, 1, glow ? RGB(64, 120, 240) : RGB(32, 72, 184));
+                rect(s < 0 ? cx - in + 1 : cx + in - 1, y, 1, 1, RGB(120, 168, 240));
+            }
+        }
+        last = w;
+    }
+}
+static void draw_flakes(const Fort *g, const Match *m, int ox, int oy) {
+    int show = m->tick < CLOSING - 240 ? 0 : m->tick < CLOSING ? (m->tick - CLOSING + 240) / 18 : 13;
+    for (int i = 0; i < 90 && show; i++) { // snow flying by
+        unsigned h = hash(i, 9);
+        int speed = 3 + h % 3, x = (int)((h >> 4) % 260 + m->tick * speed) % 260 - 10, y = 14 + (int)((h >> 12) % 166 + m->tick * (1 + i % 2)) % 166;
+        if (i * 13 / 90 < show && outside(g, m->tick, x - ox, y - oy)) rect(x, y, i % 3 ? 3 : 5, i % 4 ? 1 : 2, RGB(248, 248, 248));
+    }
+}
+static void draw_man(const Fort *g, const Match *m, int p, int x, int y, int me) {
+    const Man *q = &g->man[p];
+    const Sheet *s = &art_mini[m->who[p]];
+    int d = q->dir, side = !(d == 2 || d == 6), up = d == 6, flip = side && d >= 3 && d <= 5, step = q->walking ? walk_frame(m->tick) : 0, f;
+    y -= 5;
+    if (!q->hearts) { // lying in the snow, then gone
+        int t = m->tick - q->out_at;
+        if (t < 70 && (t < 40 || t / 4 & 1)) { sprite(s, MINI_LYING, x, y - (t < 12 ? t * (12 - t) / 5 : 0), q->push_x > 0); if (t > 8 && p != me) text(x, y - 16, "Out!", RED); }
+        return;
+    }
+    f = side ? MINI_SIDE + step : up ? MINI_UP + step : MINI_DOWN + step;
+    int kind = side ? 2 : up;
+    if (q->charge) f = MINI_WINDUP + kind;
+    else if (q->cool > COOL - 8) f = MINI_THROW + kind;
+    if (q->roll) { int k = (ROLL - q->roll) * 4 / ROLL; f = side ? MINI_ROLL + k : MINI_ROLL + 4 + (up ? 3 - k : k); }
+    if (q->stun) f = MINI_HIT;
+    if (g->end > GRACE) { f = MINI_CHEER; flip = 0; y -= m->tick / 8 % 2 * 3; }
+    mini(m, p, f, x, y, flip, me);
+    if (q->stun > STUN - 5) sprite_flat(s, f, x, y, flip, RGB(248, 248, 248));
+    else if (q->safe && !q->roll && q->safe / 4 & 1 && g->end <= GRACE) sprite_flat(s, f, x, y, flip, RGB(232, 240, 248));
+    if (q->charge > TAP) { // the power
+        sprite(&art_charge, q->charge >= FULL ? m->tick / 4 & 1 ? 4 : 3 : (q->charge - TAP) * 4 / (FULL - TAP), x, y + 14, 0);
+    } else {
+        rect(x - 6, y + 11, 13, 4, RGB(32, 24, 40));
+        for (int i = 0; i < HEARTS; i++) rect(x - 5 + i * 4, y + 12, 3, 2, i < q->hearts ? RGB(240, 48, 56) : RGB(112, 112, 136));
+    }
+    if (q->chill > 12 && g->end <= GRACE) { // freezing: the bar fills up in 2 seconds
+        rect(x + 11, y - 8, 4, 16, RGB(32, 24, 40)); int n = q->chill * 14 / CHILL; rect(x + 12, y + 7 - n, 2, n, RGB(96, 224, 240));
+    }
+}
+static void draw_cloud(const Match *m, const Man *q, int p, int ox, int oy, int me) {
+    int x = ox + q->cx / ONE, y = oy + q->cy / ONE, white = RGB(248, 248, 248), dark = seat_shade[p], bob = (m->tick + p * 9) / 24 & 1;
+    if (q->lump) {
+        int lx = ox + q->lump_x, ly = oy + q->lump_y, r = 11 - q->lump / 7;
+        disc(lx, ly, r, r * 2 / 3, RGB(128, 152, 208)); ellipse(lx, ly, 12, 8, seat_color[p]);
+        ly -= SKY * q->lump * q->lump / (FALL * FALL) + 5;
+        disc(lx, ly, 6, 6, RGB(40, 56, 88)); disc(lx, ly, 5, 5, RGB(184, 204, 240)); disc(lx - 1, ly - 1, 4, 4, white);
+    }
+    if (m->tick - q->out_at < 60) return;
+    if (p != me) { // other people's are small, so that the fight stays clear
+        y -= 26 + bob;
+        disc(x, y, 7, 3, dark); disc(x - 1, y - 2, 4, 3, dark); disc(x, y, 6, 2, white); disc(x - 1, y - 2, 3, 2, white); rect(x - 1, y - 1, 3, 2, seat_color[p]);
+        return;
+    }
+    if (!q->lump) { ellipse(x, y, 12, 8, q->lump_cool ? RGB(136, 160, 208) : dark); ellipse(x, y, 11, 7, q->lump_cool ? RGB(136, 160, 208) : seat_color[p]); }
+    y -= SKY + bob;
+    sprite(&art_mini[m->who[p]], q->lump > FALL - 12 ? MINI_CHEER : MINI_DOWN, x, y - 7, 0);
+    for (int k = 0; k < 2; k++) { int e = !k, c = k ? white : dark; disc(x, y + 3, 13 + e, 4 + e, c); disc(x - 8, y + 1, 5 + e, 4 + e, c); disc(x + 8, y + 1, 5 + e, 4 + e, c); }
+    rect(x - 9, y + 6, 19, 1, RGB(184, 204, 240));
+    if (q->lump_cool && !q->lump) { rect(x - 8, y + 11, 17, 4, RGB(32, 24, 40)); rect(x - 7, y + 12, clampi(15 - q->lump_cool / 22, 0, 15), 2, RGB(96, 224, 240)); }
+}
+
+static void news(int y, const char *t, int ink) { // a line at the bottom, readable on snow
+    int w = text_width(t) + 12;
+    shade(120 - w / 2, y - 6, w, 13, RGB(24, 32, 72), 24);
+    text(120, y, t, ink);
+}
+
+static void draw(const void *state, const Match *m, int me) {
+    const Fort *g = state;
+    char t[60];
+    if (me >= 0 && !m->here[me]) me = -1;
+    const Man *my = me >= 0 ? &g->man[me] : 0;
+    // the camera: you, your cloud, or the one with the most hearts
+    int big = g->w > 224, see = me, x = g->w / 2, y = g->h / 2;
+    if (me < 0) see = followed(g, m, NOBODY);
+    if (see >= 0) { const Man *q = &g->man[see]; x = (q->hearts ? q->x : q->cx) / ONE; y = (q->hearts ? q->y : q->cy - 14 * ONE) / ONE; }
+    int ox = 8, oy = 36;
+    if (big) { ox = clampi(120 - x, GW - g->w - 22, 22); oy = clampi(100 - y, GH - g->h - 14, 46); }
+    if (my && my->stun > STUN - 8) { ox += my->stun & 1 ? 2 : -2; oy += my->stun & 2 ? 1 : -1; }
+    draw_field(g, ox, oy, m->tick);
+
+    // on the ground: rubble, shadows, the heart's shadow
+    for (int i = 0; i < g->walls; i++) if (!g->wall[i].hp && g->wall[i].hit) sprite(&art_wall, 3, ox + g->wall[i].x, oy + g->wall[i].y - 3, 0);
+    for (int i = 0; i < BALLS; i++) if (g->ball[i].left) disc(ox + g->ball[i].x / ONE, oy + g->ball[i].y / ONE, 3, 1, RGB(136, 160, 208));
+    draw_blizzard(g, m, ox, oy); // under the people, so that they stay easy to see
+    // walls and people, the far ones first
+    struct { int y, what; } list[WALLS + MAXP + 1], one;
+    int n = 0;
+    for (int i = 0; i < g->walls; i++) if (g->wall[i].hp && abs(ox + g->wall[i].x - 120) < 132) { list[n].y = g->wall[i].y + 4; list[n++].what = i; }
+    for (int p = 0; p < MAXP; p++) if (m->here[p]) { list[n].y = g->man[p].y / ONE; list[n++].what = 100 + p; }
+    if (g->heart_on) { list[n].y = g->heart_y; list[n++].what = 200; }
+    for (int i = 1; i < n; i++) { one = list[i]; int j = i; for (; j && list[j - 1].y > one.y; j--) list[j] = list[j - 1]; list[j] = one; }
+    for (int i = 0; i < n; i++) {
+        int k = list[i].what;
+        if (k == 200) { disc(ox + g->heart_x, oy + g->heart_y + 1, 5, 2, RGB(136, 160, 208)); sprite(&art_heart, m->tick / 16 & 1, ox + g->heart_x, oy + g->heart_y - 8 - (m->tick / 10 & 1), 0); }
+        else if (k >= 100) draw_man(g, m, k - 100, ox + g->man[k - 100].x / ONE, oy + g->man[k - 100].y / ONE, me);
+        else {
+            const Wall *w = &g->wall[k];
+            int ago = m->tick + 1 - w->hit, shake = w->hit && ago < 8 ? ago & 2 ? 1 : -1 : 0;
+            sprite(&art_wall, 3 - w->hp, ox + w->x + shake, oy + w->y - 3, 0);
+        }
+    }
+    for (int i = 0; i < BALLS; i++) if (g->ball[i].left) sprite(&art_snowball, 0, ox + g->ball[i].x / ONE, oy + g->ball[i].y / ONE - (g->ball[i].left < 10 ? g->ball[i].left : 10), 0);
+    for (int i = 0; i < FXS; i++) {
+        const Fx *f = &g->fx[i];
+        int ago = m->tick + 1 - f->at, fx = ox + f->x, fy = oy + f->y;
+        if (!f->at || ago < 0) continue;
+        if (f->kind == FX_PUFF) { if (ago < 15) sprite(&art_puff, ago / 5, fx, fy - ago / 5, 0); }
+        else if (f->kind == FX_HEART) { if (ago < 40) text(fx, fy - 16 - ago / 3, "+1", RED); }
+        else if (f->kind == FX_HIT) { if (ago < 36 && f->by == me && me >= 0) text(fx, fy - 22 - ago / 4, "Hit!", YELLOW); }
+        else if (f->kind == FX_SPLAT) { if (ago < 15) sprite(&art_splat, ago / 5, fx, fy, 0); }
+        else if (ago < 18) for (int k = 0; k < 6; k++) // a wall or a lump: puffs all around
+            sprite(&art_puff, ago / 6, fx + icos(k * 43 + 10) * (4 + ago) / 256, fy - 4 + isin(k * 43 + 10) * (4 + ago) * 2 / 3 / 256 - ago / 4, 0);
+    }
+    draw_flakes(g, m, ox, oy);
+    for (int p = 0; p < MAXP; p++) if (m->here[p] && !g->man[p].hearts && p != me) draw_cloud(m, &g->man[p], p, ox, oy, me);
+    if (my && !my->hearts) draw_cloud(m, my, me, ox, oy, me);
+
+    // arrows: others just outside the picture, and the way out of the blizzard
+    if (big && see >= 0) for (int p = 0; p < MAXP; p++) {
+        if (p == see || !alive(g, m, p)) continue;
+        int px = ox + g->man[p].x / ONE, py = oy + g->man[p].y / ONE - 5, dx = px - 120, dy = py - 97;
+        if ((px > -4 && px < GW + 4 && py > 12 && py < GH + 4) || dx * dx + dy * dy > 220 * 220) continue;
+        pointer(clampi(px, 10, GW - 11), clampi(py, 25, GH - 11), iatan(py - clampi(py, 25, GH - 11), px - clampi(px, 10, GW - 11)), seat_color[p]);
+    }
+    int cold = my && my->hearts && g->end <= GRACE && m->tick >= CLOSING && outside(g, m->tick, my->x / ONE, my->y / ONE);
+    if (cold) {
+        int a = iatan(g->h / 2 - my->y / ONE, g->w / 2 - my->x / ONE), far = 20 + (m->tick / 8 & 1) * 2;
+        if (m->tick < CLOSED) pointer(ox + my->x / ONE + icos(a) * far / 256, oy + my->y / ONE - 5 + isin(a) * far / 256, a, RGB(96, 224, 240));
+        if (m->tick / 10 & 1) { frame(0, 14, GW, GH - 14, RGB(96, 224, 240)); frame(1, 15, GW - 2, GH - 16, RGB(64, 120, 240)); }
+    }
+
+    // the bar at the top: your hearts, the blizzard, how many are left
+    rect(0, 0, GW, 14, RGB(24, 32, 72)); rect(0, 13, GW, 1, RGB(96, 136, 208));
+    if (my) for (int i = 0; i < HEARTS; i++) { if (i < my->hearts) sprite(&art_heart, 0, 10 + i * 15, 7, 0); else sprite_flat(&art_heart, 0, 10 + i * 15, 7, 0, RGB(64, 72, 112)); }
+    if (m->tick < CLOSING) { snprintf(t, sizeof t, "Blizzard in %d", (CLOSING - (int)m->tick + 59) / 60); text(120, 7, t, m->tick > CLOSING - 300 && m->tick / 15 & 1 ? YELLOW : WHITE); }
+    else if (my && !my->hearts && !g->end) text(120, 7, "You're a cloud!", WHITE);
+    else text(120, 7, cold ? "Too cold!" : m->tick < CLOSING + 180 ? "Blizzard!" : "Stay in the circle", cold ? RED : m->tick < CLOSING + 180 ? YELLOW : WHITE);
+    snprintf(t, sizeof t, "%d left", count_alive(g, m));
+    text_at(GW - 5 - text_width(t), 7, t, WHITE);
+
+    // at the bottom: the news, or what a cloud can do
+    if (my && !my->hearts && m->tick - my->out_at < 70) text_big(120, 60, "Out!", RED, 2);
+    int newest = (g->next_line + FEED - 1) % FEED, row = 0;
+    for (int i = 0; i < FEED; i++) {
+        const Line *l = &g->feed[(newest + FEED - i) % FEED];
+        if (!l->at || m->tick + 1 - l->at > 150 || row > 1) continue;
+        if (l->by < 0) snprintf(t, sizeof t, "%s froze!", names[m->who[l->who]]);
+        else snprintf(t, sizeof t, "%s got %s!", names[m->who[l->by]], names[m->who[l->who]]);
+        news(172 - 13 * row++, t, l->who == me || l->by == me ? YELLOW : WHITE);
+    }
+    if (!row && my && !my->hearts && !g->end && (!my->lump_cool || m->tick - my->out_at < 400)) news(172, my->lump_cool ? "+: Fly your cloud" : "A: Drop snow on them!", WHITE);
+}
+
+const GameDef game_snowfort = { "Snow Fort", "Be the last one standing!", { "A: Throw. Hold it to throw far", "B: Roll away from snowballs", "Stay out of the blizzard!" },
+                                10, 0, SONG_HORSE, GAME(Fort), start, step, draw };

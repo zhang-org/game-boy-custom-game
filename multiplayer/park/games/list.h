@@ -1,2 +1,13 @@
 // The order of the game list. One line per game; build.sh compiles every games/*.c.
+DEF(game_pingpong)
+DEF(game_snowfort)
 DEF(game_clock)
+DEF(game_redlight)
+DEF(game_dodge)
+DEF(game_hotpresent)
+DEF(game_paint)
+DEF(game_bumpers)
+DEF(game_cookies)
+DEF(game_sled)
+DEF(game_stack)
+DEF(game_roped)
