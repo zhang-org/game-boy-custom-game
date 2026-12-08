@@ -54,6 +54,10 @@ typedef struct {
     void (*step)(void *state, Match *m);
     void (*draw)(const void *state, const Match *m, int me);
     int teams;              // TEAMS_CAN: the host may choose teams (3 or more people). TEAMS_ALWAYS: always two teams
+    // For the game picker and the how-to pages. Both may be missing
+    void (*icon)(int x, int y, int tick); // a 48x32 picture of the game, x, y is the top left: draw ONLY inside it, few and big shapes, something moves a little
+    int (*demo)(const void *state, const Match *m, int p, int line); // buttons for person p in a game that plays itself on the how-to page: line 0 to 2
+                                          // shows off how[line] every second or so, line -1 is normal play. Like step(): whole numbers, no statics. 4 people play
 } GameDef;
 enum { TEAMS_NO, TEAMS_CAN, TEAMS_ALWAYS };
 #define GAME(type) sizeof(type) // for size

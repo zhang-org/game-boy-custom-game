@@ -80,14 +80,26 @@ C
     pgrep hostapd >/dev/null || { say fail "hostapd"; exit 1; }
     ifconfig wlan1 10.76.0.1 netmask 255.254.0.0
     awake
-    say ok "channel $channel" ;;
+    say ok "channel $channel"
+    # The core keeps $run/room up to date: "people max game playing", as 4 hex bytes without spaces. It goes into the network's
+    # beacon, so others see it in their room list before they join.
+    told=; ctl="$sys/bin/hostapd_cli -p /var/run/hostapd -i wlan1"
+    while [ "$(cat $run/wifi.pid)" = $$ ] && pgrep retroarch >/dev/null; do
+        now=$(cat $run/room 2>/dev/null)
+        [ ${#now} = 8 ] && [ "$now" != "$told" ] && $ctl set vendor_elements dd0758504b$now >/dev/null && $ctl update_beacon >/dev/null && told=$now
+        sleep 1
+    done ;;
 scan) # also gets on the normal Wi-Fi, to find rooms there
     power || { say fail "no Wi-Fi chip"; exit 1; }
     linked && quiet
     ifconfig wlan0 up
     online || home
     while [ "$(cat $run/wifi.pid)" = $$ ] && pgrep retroarch >/dev/null; do
-        $iw dev wlan0 scan 2>/dev/null | awk '/^BSS/ { age = 0 } /signal:/ { s = int($2) } /last seen:/ { age = $3 } /SSID: XPark-/ { if (age < 8000) print s, $2 }' | sort -rn > $run/rooms.new
+        # the room's own 4 bytes (see host) become "people max game playing" behind the name
+        $iw dev wlan0 scan -u 2>/dev/null | awk 'function hex(t) { return (index("0123456789abcdef", substr(t, 1, 1)) - 1) * 16 + index("0123456789abcdef", substr(t, 2, 1)) - 1 }
+            function out() { if (name != "") print s, name more; name = more = "" }
+            /^BSS/ { out(); age = 0 } /signal:/ { s = int($2) } /last seen:/ { age = $3 } /SSID: XPark-/ { if (age < 8000) name = $2 }
+            /OUI 58:50:4b, data:/ { more = " " hex($6) " " hex($7) " " hex($8) " " hex($9) } END { out() }' | sort -rn > $run/rooms.new
         [ "$(cat $run/wifi.pid)" = $$ ] && mv $run/rooms.new $run/rooms
         sleep 1
     done ;;
