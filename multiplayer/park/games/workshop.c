@@ -2,7 +2,7 @@
 // Wood goes to the saw, cloth to the sewing machine. Put the parts on a hammer table, wrap the toy and bring it to the sleigh.
 // A: take, put down, give or throw. B (hold): work; two people on one machine are twice as fast.
 // A toy is 2 points (a race car 3), and 1 more if its card is still green. Halfway the belt on the floor turns around.
-// Endless: no clock and no stars. The cards come faster and wait less all the time; every toy counts, and the third late card is the end.
+// Endless: no clock and no stars. After a calm first minute the cards come faster and wait less all the time; every toy counts, and the third late card is the end.
 #include "../park.h"
 
 enum { NONE, LOG, CLOTH, WHEELS, PAINT, PLANK, PATCH, TRAIN, TEDDY, BOAT, CAR, GIFT }; // a wrapped toy is toy + 4: GIFT is a train
@@ -277,9 +277,9 @@ static void walk(Shop *g, Match *m, int p) {
     if (cell(row_of((a->y >> 8) + 3), col_of(a->x >> 8)) == '=' && free_at(a->x + push, a->y)) a->x += push;
 }
 
-// Endless: every time gets shorter, half of it after SLOWER frames, a third after twice that
-enum { SLOWER = 200 * 60 };
-static int pace(const Match *m, int time) { return time * SLOWER / (SLOWER + m->tick); }
+// Endless: every time gets shorter, but not in the first minute (CALM). Then half of it after SLOWER frames, a third after twice that
+enum { CALM = 60 * 60, SLOWER = 200 * 60 };
+static int pace(const Match *m, int time) { return m->tick < CALM ? time : time * SLOWER / (SLOWER + m->tick - CALM); }
 static int every(const Match *m) { int n = clampi(count_here(m), 1, 4); return m->endless ? pace(m, endless_every[n]) : order_every[n]; }
 static void new_order(Shop *g, Match *m) {
     int toy = -1, n = g->toys_known;

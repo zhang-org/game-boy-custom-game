@@ -76,3 +76,6 @@ Nobody has heard the new songs and sounds yet. Which ones are too loud, ugly or 
 14. **CPUs:** go Up to the characters, press R, then L.
 15. **Room code:** A goes to the next number. Does it feel natural?
 16. **Leave a room and press "Join a game":** the cursor should go to that room by itself.
+17. **Avalanche Run:** don't press anything at the start. The snow should wait. Is it still exciting?
+18. **Snow Fort with two people:** 5 hearts each. Long enough, or too long?
+19. **Toy Workshop, endless:** is the first minute calm enough to learn it?

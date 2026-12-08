@@ -2,6 +2,7 @@
 // Walk, jump (A), lift a friend or a present box onto your head and toss them off again (B), throw the key (B).
 // Everyone is solid: stand on heads, and the lower one can walk around with the whole pile. With someone on your head you can't jump.
 // Heights, weights and buttons follow how many people there are. With 4 only 3 are needed, so one may fool around.
+// Find your color with 4: after 45 s everyone can stand on every block.
 // Falling down or holding DOWN for 2 s brings you back to the start of the room. A room takes at most 90 s: then the door opens by itself and that room isn't solved.
 // Stars: 1 for 3 rooms solved, 2 for 5, 3 for all 6 within 3:15. Ends after 5 minutes.
 //
@@ -94,9 +95,10 @@ static bool wall(const Vault *g, int x, int y, int w, int h) {
     }
 }
 static bool hits(const Body *a, int x, int y, const Body *b) { return x < b->x + b->w && b->x < x + a->w && y < b->y + b->h && b->y < y + a->h; }
+static bool any_block(const Vault *g) { return g->room == COLORS && g->n == 4 && g->t > 45 * 60; } // 4 people had a hard time here
 static bool on_plat(const Vault *g, int i, const Plat *f) {
     const Body *b = &g->b[i];
-    return f->w && b->y + b->h == f->y && b->vy >= 0 && overlap(b->x, b->w, f->x, f->w) > 0 && (f->owner < 0 || owner(g, f->owner) == i);
+    return f->w && b->y + b->h == f->y && b->vy >= 0 && overlap(b->x, b->w, f->x, f->w) > 0 && (f->owner < 0 || owner(g, f->owner) == i || (i < MAXP && any_block(g)));
 }
 static bool on_ground(const Vault *g, int i) { // on the floor or a platform, not on a head
     const Body *b = &g->b[i];
@@ -261,6 +263,7 @@ static void platforms(Vault *g, Match *m) {
         }
     }
     if (g->room == COLORS) color_blocks(g);
+    if (any_block(g) && g->t == 45 * 60 + 1) sfx(m, SFX_POINT, EVERYONE);
 }
 static void gates(Vault *g, Match *m) {
     if (g->room != BUTTONS) return;
@@ -490,7 +493,7 @@ static void draw_wall(const Vault *g) { // snowy bricks
 }
 static void draw_plat(const Vault *g, const Match *m, const Plat *f, int me) {
     if (!f->w) return;
-    int p = f->owner >= 0 ? owner(g, f->owner) : -1, edge = RGB(32, 24, 48);
+    int p = f->owner >= 0 && !any_block(g) ? owner(g, f->owner) : -1, edge = RGB(32, 24, 48);
     int body = p >= 0 ? seat_color[p] : f->kind == LIFT ? RGB(232, 176, 40) : RGB(200, 64, 64), low = p >= 0 ? seat_shade[p] : f->kind == LIFT ? RGB(160, 104, 24) : RGB(128, 32, 48);
     if (f->kind == LIFT) { // ropes
         line(f->x + 1, TOP + 8, f->x + 1, f->y, RGB(184, 152, 104)); line(f->x + f->w - 2, TOP + 8, f->x + f->w - 2, f->y, RGB(184, 152, 104));
@@ -598,6 +601,7 @@ static const char *line_on_top(const Vault *g) { // what to do now
     for (int p = 0; p < MAXP; p++) locked &= !g->b[p].on || (g->b[p].y >= 84 && g->b[p].x < 80);
     if (g->t < TITLE) return r->title;
     if (locked || (g->t > 45 * 60 && g->t / 240 % 3 == 0)) return "Stuck? Hold Down for 2 s";
+    if (any_block(g) && g->holder < 0) return "Now stand on any block!";
     if (g->holder >= 0) return g->room == FINAL && g->n > 1 ? "Scale lifts the key carrier" : "Take the key to the door!";
     return g->room == STACK && g->n > 2 ? "B: Lift a friend with one on top" : r->hint; // the shelf is higher
 }

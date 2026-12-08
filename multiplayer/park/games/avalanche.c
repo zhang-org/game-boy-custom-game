@@ -5,6 +5,7 @@
 // - Caught by the avalanche: you roll along in a snowball for 8 seconds, less if you press A.
 // - At the cabin there are 5 more seconds to dig out the last ones with B.
 // - Everyone caught at the same time: back to the last flag, once. The second time it's over.
+// - The avalanche waits until someone presses a button, also after "One more try" and in endless.
 // - The avalanche is slower for 2, 3 or 4 people: they have fewer friends to help them up.
 // Endless (also alone): the track never stops and the snow gets faster and faster, in the end faster than anyone can run. No cabin, no flags,
 //   no second try: everyone caught at the same time ends it. Fewer kicks for a wall, but a snowball holds you longer and longer. Points are metres.
@@ -279,7 +280,8 @@ static void step(void *state, Match *m) {
         return;
     }
     // the avalanche: slower when even the first of us is in trouble
-    g->t++;
+    for (int p = 0; p < MAXP; p++) if (m->here[p] && m->held[p]) g->t += !g->t; // it waits for the first button
+    if (g->t) g->t++;
     int first = 0;
     for (int p = 0; p < MAXP; p++) if (m->here[p] && g->r[p].mode != BALL && g->r[p].x / ONE > first) first = g->r[p].x / ONE;
     if (first > g->best) g->best = first;
@@ -294,7 +296,7 @@ static void step(void *state, Match *m) {
     if (g->cam > (LENGTH - GW) * ONE && !g->endless) { g->cam = (LENGTH - GW) * ONE; g->gap += speed * 3 / 4; }
     else if (g->gap < EDGE * ONE && g->t > (g->endless ? 90 : 40)) g->gap += 110;
     if (front(g) > STOP && !g->endless) g->gap = STOP * ONE - g->cam;
-    if (g->t == 30 || m->tick % 420 == 419) { sfx(m, SFX_AVALANCHE, EVERYONE); g->shake = 16; }
+    if (g->t == 30 || (g->t && m->tick % 420 == 419)) { sfx(m, SFX_AVALANCHE, EVERYONE); g->shake = 16; }
     while (!g->endless && g->flag < 3 && first > flags[g->flag + 1] * SECTION + 12) { g->flag++; sfx(m, SFX_POINT, EVERYONE); }
     for (int s = 0; s < SECTIONS; s++) if (g->bridge[s] && g->bridge[s] < 3000) g->bridge[s]++;
 
@@ -627,6 +629,8 @@ static void draw(const void *state, const Match *m, int me) {
     } else if (g->done) {
         snprintf(t, sizeof t, g->catches == 1 ? "Caught once" : g->catches ? "Caught %d times" : "Never caught!", (int)g->catches);
         text(120, 171, t, YELLOW);
+    } else if (!g->t) {
+        text(120, 171, "Run! The snow waits for you", m->tick / 16 & 1 ? YELLOW : WHITE);
     } else if (me >= 0 && m->here[me]) {
         const Runner *r = &g->r[me];
         int s = (r->x / ONE + 40) / SECTION, w = wall(g, s);

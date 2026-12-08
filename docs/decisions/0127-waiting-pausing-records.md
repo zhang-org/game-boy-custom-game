@@ -19,6 +19,10 @@ Date: 2026-12-08 · Status: decided by Adam unless marked · Replaces the timers
 - **CPUs:** among the characters, R fills the room with as many CPUs as the game allows, L removes all CPUs.
 - **After any game** the host's cursor is on Start!, so once more is one press.
 - **Present Stack:** holes stay when a row goes (they used to close, which was too easy). Turning can't put off the landing forever. Endless gets faster more slowly. The short Party Mode version needs 12 rows, or 13 with 3 or 4 people.
+- **Avalanche Run:** the snow waits for the first button, at the start and after "One more try". So it can wait forever, like Ping Pong.
+- **Toy Workshop, endless:** the first minute stays at the starting speed.
+- **Snow Fort with two people:** 5 hearts instead of 3.
+- **Gift Vault, "Find your color!" with 4 people:** after 45 seconds everyone can stand on every block.
 - **Room code:** A goes to the next number and joins on the last. B always goes back.
 - **Also:** Party Mode shows everyone's total with up to 10 people, the 3-2-1 says which team you are in, and "Join a game" puts the cursor on the room you just left.
-- `PARK_VERSION` is 9.
+- `PARK_VERSION` is 11.
