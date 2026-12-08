@@ -154,6 +154,11 @@ if (-not $add.ContainsKey("Themes/$Theme/config.json") -and -not (Test-Path -Lit
 $Cover = Join-Path $PSScriptRoot 'christmas_park.png'
 if (Test-Path -LiteralPath $Cover) { Add-Bytes 'Roms/GBA/Imgs/christmas_park.png' ([System.IO.File]::ReadAllBytes($Cover)) }
 
+# Christmas Park always starts at its title screen: one more line in Onion's launch script for GBA games
+$launch = Read-Raw (S 'Emu/GBA/launch.sh')
+$i = $launch.IndexOf("`n") + 1
+Add-Bytes 'Emu/GBA/launch.sh' ($Latin1.GetBytes($launch.Insert($i, 'sh /mnt/SDCARD/.tmp_update/startup/christmas_park_title.sh "$1"' + "`n")))
+
 # Files this script or setup-card.ps1 writes itself, so they differ from the setup folder.
 $Cfg = 'RetroArch/.retroarch/retroarch.cfg'
 $ours = '.tmp_update/config/battery/exitAt', '.tmp_update/config/battery/warnAt', '.tmp_update/startup/christmas_park_guard.sh', $Cfg,
@@ -262,6 +267,6 @@ if ($LASTEXITCODE -ne 0) { Die "setup-card.ps1 failed." }
 Test-Card
 Say ""
 Say "Left out: old games, saves, lists and logs."
-Say "Menu: every start opens the main menu, never a game; MENU there opens the options (Refresh roms); Christmas Park is the only favourite; Recents tab on; theme $Theme; battery percentage on; menu music off. Consoles: $((Get-ChildItem -LiteralPath (D 'Emu') -Directory | ForEach-Object { $_.Name }) -join ' ')"
+Say "Menu: every start opens the main menu, never a game; MENU there opens the options (Refresh roms); Christmas Park starts at its title screen; Christmas Park is the only favourite; Recents tab on; theme $Theme; battery percentage on; menu music off. Consoles: $((Get-ChildItem -LiteralPath (D 'Emu') -Directory | ForEach-Object { $_.Name }) -join ' ')"
 Say "Changed: RetroArch autosave every 5 s; MENU+L2, MENU+R2 (load, save state) and MENU+R (fast forward) off; Wi-Fi off; battery icon below 20%, save and exit at 5%; save guard installed."
 Say "Done. Eject the card, put it back in and run the same command with -Check at the end. Then it's ready."

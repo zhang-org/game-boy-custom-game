@@ -103,6 +103,10 @@ if [ -f "$ZIP" ]; then
 fi
 [ -f "$ADD/Themes/$THEME/config.json" ] || [ -f "$SRC/Themes/$THEME/config.json" ] || die "the theme '$THEME' is not in the setup folder."
 [ ! -f "$HERE/christmas_park.png" ] || cp "$HERE/christmas_park.png" "$ADD/Roms/GBA/Imgs/christmas_park.png" || die "could not read christmas_park.png."
+# Christmas Park always starts at its title screen: one more line in Onion's launch script for GBA games
+mkdir -p "$ADD/Emu/GBA"
+awk '{ print } NR == 1 { print "sh /mnt/SDCARD/.tmp_update/startup/christmas_park_title.sh \"$1\"" }' "$SRC/Emu/GBA/launch.sh" > "$ADD/Emu/GBA/launch.sh" || die "could not read Emu/GBA/launch.sh."
+chmod 755 "$ADD/Emu/GBA/launch.sh"
 find "$ADD" \( -name '._*' -o -name .DS_Store \) -type f -exec rm -f {} +
 list "$ADD" f > "$WORK/addfiles"; list "$ADD" d > "$WORK/adddirs"
 
@@ -204,6 +208,6 @@ sync
 check_card
 say ""
 say "Left out: old games, saves, lists and logs."
-say "Menu: every start opens the main menu, never a game; MENU there opens the options (Refresh roms); Christmas Park is the only favourite; Recents tab on; theme $THEME; battery percentage on; menu music off. Consoles: $(ls "$DST/Emu" | tr '\n' ' ')"
+say "Menu: every start opens the main menu, never a game; MENU there opens the options (Refresh roms); Christmas Park starts at its title screen; Christmas Park is the only favourite; Recents tab on; theme $THEME; battery percentage on; menu music off. Consoles: $(ls "$DST/Emu" | tr '\n' ' ')"
 say "Changed: RetroArch autosave every 5 s; MENU+L2, MENU+R2 (load, save state) and MENU+R (fast forward) off; Wi-Fi off; battery icon below 20%, save and exit at 5%; save guard installed."
 say "Done. Eject the card, put it back in and run the same command with --check at the end. Then it's ready."
