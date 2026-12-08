@@ -1,0 +1,8 @@
+display_name = "Ping Pong Duo"
+corename = "Ping Pong Duo"
+categories = "Game"
+supported_extensions = "pong"
+display_version = "0.1"
+supports_no_game = "true"
+savestate = "true"
+savestate_features = "deterministic"

@@ -1,0 +1,13 @@
+case         runs |  press to other screen, ms: mean  95%  99% worst | own screen per minute: gaps>25ms  >50ms  longest ms | replayed frames/s
+good    udp     3 |                               13   20   21    24 |                              1.8    0.7          69 | 0.0
+good    ra0     3 |                               14   20   21    28 |                              1.8    0.0          40 | 23.2
+good    ra2     3 |                               -0   20   22    25 |                              1.8    0.0          40 | 0.1
+hiccups udp     3 |                               16   21   83    98 |                              1.6    0.0          35 | 0.0
+hiccups ra0     3 |                               13   21   56    70 |                              1.6    0.0          43 | 16.9
+hiccups ra2     3 |                                1   19   27    57 |                              2.9    0.3          51 | 0.9
+loss    udp     3 |                               11   19   21    39 |                              2.5    0.0          38 | 0.0
+loss    ra0     3 |                               22   35   37   264 |                              3.9    0.0          44 | 45.8
+loss    ra2     3 |                                7   24   32   233 |                              4.5    0.0          50 | 8.9
+bad     udp     3 |                               25  135  154   184 |                              2.9    0.0          40 | 0.0
+bad     ra0     3 |                               27  115  144   352 |                              5.3    0.2          53 | 41.1
+bad     ra2     3 |                                8   83  114   307 |                              5.0    1.0          72 | 7.6
