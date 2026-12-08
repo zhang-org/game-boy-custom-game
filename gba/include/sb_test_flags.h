@@ -109,7 +109,9 @@
 // SNOW (Snowball Fight; with SBT_CORE_GAME=6)
 //   SBT_SNOW_BOT=1..3|4           a bot plays you at that level (4: all three), round after round, and logs
 //   SBT_SNOW_BOT_MODE=0|1         ... in Battle Royale / Endless
-//   SBT_SNOW_BOT_STYLE=0..3       ... as a decent player / camper / button masher / strong player
+//   SBT_SNOW_BOT_STYLE=0..6       ... as a decent player / camper / button masher / strong player / expert / walker that
+//                                 can't be hurt and never throws / the same, staying in one place
+//   SBT_SNOW_HITS=<n>             Endless starts as tough as after n hits (decision 0114)
 //   SBT_SNOW_HEART=<hits>         Endless: start with 2 hearts; the heart comes after that many hits, not 15 (0: at once; -1: 3 hearts, no heart)
 //   SBT_SNOW_HITLOG               log every hit on you
 //   SBT_SNOW_TRACK                log every CPU (TRK lines: jitter and overlaps) and you (YOU lines) every frame

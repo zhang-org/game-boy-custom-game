@@ -324,7 +324,8 @@ In a dev-ROM handover scenario the ornament's flight can't be skipped with A/B (
 | `SBT_HORSE_FENCE_SHEET` | `HORSE_TEST_FENCE_SHEET` | the draw order audit past every obstacle before the game |
 | `SBT_SNOW_BOT=1..3\|4` | `SNOWBALL_AUTOPILOT` | a bot plays you at that level (4: all three), round after round, and logs |
 | `SBT_SNOW_BOT_MODE=0\|1` | `SNOWBALL_AUTOPILOT_MODE` | ... in Battle Royale / Endless |
-| `SBT_SNOW_BOT_STYLE=0..3` | `SNOWBALL_BOT` | ... as a decent player / camper / button masher / strong player |
+| `SBT_SNOW_BOT_STYLE=0..6` | `SNOWBALL_BOT` | ... as a decent player / camper / button masher / strong player / expert / walker that can't be hurt and never throws (to watch how the others move) / the same, staying in one place |
+| `SBT_SNOW_HITS=<n>` | new | Endless starts as tough as after n hits ([decision 0114](docs/decisions/0114-snow-fort-endless-types.md)) |
 | `SBT_SNOW_HEART=<hits>` | new | Endless starts with 2 hearts and the heart comes after that many hits, not 15 (0: at once, one after another; -1: 3 hearts and no heart at all); decision 0110. `EV snowball heart ...` lines |
 | `SBT_SNOW_HITLOG` | `SNOWBALL_HITLOG` | log every hit on you |
 | `SBT_SNOW_TRACK` | `SNOWBALL_TRACK` | log every CPU every frame (TRK lines: jitter and overlaps), and you (YOU lines) |
