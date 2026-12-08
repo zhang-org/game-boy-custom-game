@@ -17,6 +17,11 @@
 ^App/Search/debug\.log$
 ^\.tmp_update/(active_search|cmd_to_run\.sh|\.runGameSwitcher|reset\.cfg)$
 
+# menu options and the theme: make-card adds its own (card-files, and the theme unpacked from its zip)
+^\.tmp_update/config/(\.(showRecents|bgmMute|noAutoStart|muteVolume)_?|active_theme)$
+^Themes/3DS mini by MarsTaco\.zip$
+^Themes/\.previews/3DS mini by MarsTaco(/|$)
+
 # logs, and the settings of the Miyoo the folder came from (make-card writes system.json)
 ^\.tmp_update/logs/.
 ^\.tmp_update/config/(currentSlide|system/.+|\.defaultVolume-.+)$

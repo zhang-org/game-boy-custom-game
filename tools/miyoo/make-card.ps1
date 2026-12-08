@@ -5,7 +5,8 @@ Makes a ready-to-gift Christmas Park SD card from an Onion setup folder.
 .DESCRIPTION
 Same job as make-card.sh (the Mac version); change both together. The card must
 be empty and FAT32. This never formats or deletes anything on it and never
-changes the setup folder. What isn't copied: card-leave-out.txt. See
+changes the setup folder. What isn't copied: card-leave-out.txt. What is added
+(favourite, first start, menu options): the folder card-files. See
 docs/miyoo-setup.md. Works in Windows PowerShell 5.1.
 
 .PARAMETER Source
@@ -95,20 +96,63 @@ $allFiles = Get-Rel $Src ($all | Where-Object { -not $_.PSIsContainer })
 $allDirs = Get-Rel $Src ($all | Where-Object { $_.PSIsContainer })
 $outRe = $out -join '|'
 $files = @($allFiles | Where-Object { $_ -notmatch $outRe })
-# Consoles without a game would only be empty menus: leave them out (Onion's Package Manager brings them back).
-$empty = @()
-foreach ($e in Get-ChildItem -LiteralPath (S 'Emu') -Directory -Force) {
-  $n = $e.Name
-  if ($n -eq 'GBA' -or -not (Test-Path -LiteralPath (S "Roms/$n") -PathType Container)) { continue }
-  $re = [regex]::Escape($n)
-  if (@($files | Where-Object { $_ -match "^Roms/$re/" -and $_ -notmatch "^Roms/$re/Imgs/" }).Count -gt 0) { continue }
-  $empty += $n; $out += "^Emu/$re(/|`$)"
-}
-$outRe = $out -join '|'
-$files = @($allFiles | Where-Object { $_ -notmatch $outRe })
 $dirs = @($allDirs | Where-Object { $_ -notmatch $outRe })
 if ($files.Count -le 500) { Die "the setup folder looks incomplete (500 files or fewer)." }
 foreach ($f in $files) { if ((Get-Item -LiteralPath (S $f) -Force).Length -ge 4294967295) { Die "$f is 4 GB or more: too big for FAT32." } }
+
+# --- what to add ---
+# $add: path on the card -> the file's bytes. $addDirs: folders on the card.
+$Theme = '3DS mini by MarsTaco'
+$add = New-Object 'System.Collections.Generic.Dictionary[string,byte[]]' ([System.StringComparer]::OrdinalIgnoreCase)
+$addDirs = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+function Add-Dir([string]$rel) { while ($rel) { [void]$addDirs.Add($rel); $i = $rel.LastIndexOf('/'); $rel = if ($i -gt 0) { $rel.Substring(0, $i) } else { '' } } }
+function Add-Bytes([string]$rel, [byte[]]$b) {
+  $add[$rel] = $b
+  $i = $rel.LastIndexOf('/'); if ($i -gt 0) { Add-Dir ($rel.Substring(0, $i)) }
+}
+function Add-Tree([string]$dir) {
+  $base = (Get-Item -LiteralPath $dir -Force).FullName.TrimEnd('\') + '\'
+  foreach ($x in Get-ChildItem -LiteralPath $base -Recurse -Force) {
+    if ($x.Name -match '^(\._.*|\.DS_Store)$') { continue }
+    $rel = $x.FullName.Substring($base.Length).Replace('\', '/')
+    if ($x.PSIsContainer) { Add-Dir $rel } else { Add-Bytes $rel ([System.IO.File]::ReadAllBytes($x.FullName)) }
+  }
+}
+$CardFiles = Join-Path $PSScriptRoot 'card-files'
+if (-not (Test-Path -LiteralPath (Join-Path $CardFiles '.tmp_update\cmd_to_run.sh'))) { Die "the folder card-files is missing (it belongs next to this script)." }
+Add-Tree $CardFiles
+# The consoles in the Games menu. One the setup doesn't have comes from its Package Manager, copied like that does it.
+foreach ($e in 'FC', 'SFC', 'GB', 'GBC', 'GBA', 'ATARI', 'PSX') {
+  if (-not (Test-Path -LiteralPath (S "Emu/$e/config.json"))) {
+    $pack = $null
+    $packs = S 'App/PackageManager/data/Emu'
+    if (Test-Path -LiteralPath $packs) { $pack = Get-ChildItem -LiteralPath $packs -Directory -Force | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName "Emu\$e\config.json") } | Select-Object -First 1 }
+    if (-not $pack) { Die "the console $e is neither in the setup's Emu folder nor in its Package Manager." }
+    Add-Tree $pack.FullName
+  }
+  $r = if ($e -eq 'PSX') { 'PS' } else { $e }
+  Add-Dir "Roms/$r/Imgs"
+}
+# The theme, unpacked as Onion's ThemeSwitcher does it
+$zipFile = S "Themes/$Theme.zip"
+if (Test-Path -LiteralPath $zipFile) {
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  $zip = [System.IO.Compression.ZipFile]::OpenRead($zipFile)
+  try {
+    foreach ($z in $zip.Entries) {
+      $n = $z.FullName.Replace('\', '/')
+      if (-not $n.StartsWith("$Theme/") -or $n.EndsWith('/') -or $n -match '(^|/)\.\.(/|$)') { continue }
+      $ms = New-Object System.IO.MemoryStream
+      $st = $z.Open()
+      try { $st.CopyTo($ms) } finally { $st.Close() }
+      Add-Bytes "Themes/$n" ($ms.ToArray())
+    }
+  } finally { $zip.Dispose() }
+  Add-Bytes "Themes/$Theme/md5hash" ($Latin1.GetBytes((Get-FileHash -LiteralPath $zipFile -Algorithm MD5).Hash.ToLower() + "`n"))
+}
+if (-not $add.ContainsKey("Themes/$Theme/config.json") -and -not (Test-Path -LiteralPath (S "Themes/$Theme/config.json"))) { Die "the theme '$Theme' is not in the setup folder." }
+$Cover = Join-Path $PSScriptRoot 'christmas_park.png'
+if (Test-Path -LiteralPath $Cover) { Add-Bytes 'Roms/GBA/Imgs/christmas_park.png' ([System.IO.File]::ReadAllBytes($Cover)) }
 
 # Files this script or setup-card.ps1 writes itself, so they differ from the setup folder.
 $Cfg = 'RetroArch/.retroarch/retroarch.cfg'
@@ -126,8 +170,9 @@ function Get-WantCfg {
   }
   return $t
 }
-# The setup's own volume, brightness, theme and language, with Wi-Fi off. Without this file a new Miyoo starts
-# with its factory settings. (Onion keeps these per device, in config/system.)
+# The setup's own volume, brightness and language, with our theme, sound on and Wi-Fi off. Without this file a new
+# Miyoo starts with its factory settings. (Onion keeps these per device, in config/system.) active_theme is left
+# out on purpose: at the first start Onion sees the difference and applies the theme itself (labels, icons).
 function Get-WantSystem {
   $f = S 'system.json'
   if (-not (Test-Path -LiteralPath $f)) {
@@ -136,8 +181,10 @@ function Get-WantSystem {
     if (Test-Path -LiteralPath $d) { $f = Get-ChildItem -LiteralPath $d -File -Filter '*.json' | Sort-Object LastWriteTime -Descending | Select-Object -First 1 | ForEach-Object { $_.FullName } }
   }
   if (-not $f) { return '' }
-  return [regex]::Replace((Read-Raw $f), '("wifi":\s*)[0-9]+', '${1}0')
+  $t = [regex]::Replace((Read-Raw $f), '("(?:wifi|mute)":\s*)[0-9]+', '${1}0')
+  return [regex]::Replace($t, '("theme":\s*")[^"]*"', ('${1}/mnt/SDCARD/Themes/' + $Theme + '/"'))
 }
+if (-not (Get-WantSystem).Contains("`"/mnt/SDCARD/Themes/$Theme/`"")) { Die "the setup folder has no Miyoo settings with a theme (system.json, or a file in .tmp_update\config\system)." }
 $hasSwap = Test-Path -LiteralPath (S 'cachefile')
 # Onion's swap file without what was in the memory of the Miyoo the folder came from: the first 4 KB, then zeros
 function Get-WantSwap {
@@ -155,10 +202,13 @@ function Get-ShaBytes([byte[]]$b) {
 function Test-Card {
   Say "Checking every file ..."
   $bads = New-Object System.Collections.ArrayList
-  foreach ($d in $dirs) { if (-not (Test-Path -LiteralPath (D $d) -PathType Container)) { [void]$bads.Add("folder $d is missing") } }
-  $same = @($files | Where-Object { $ours -notcontains $_ })
+  foreach ($d in $dirs + @($addDirs)) { if (-not (Test-Path -LiteralPath (D $d) -PathType Container)) { [void]$bads.Add("folder $d is missing") } }
+  $same = @($files | Where-Object { $ours -notcontains $_ -and -not $add.ContainsKey($_) })
   foreach ($f in $same) {
     if (-not (Test-Path -LiteralPath (D $f) -PathType Leaf) -or (Get-Sha (S $f)) -ne (Get-Sha (D $f))) { [void]$bads.Add($f) }
+  }
+  foreach ($f in $add.Keys) {
+    if (-not (Test-Path -LiteralPath (D $f) -PathType Leaf) -or (Get-Sha (D $f)) -ne (Get-ShaBytes $add[$f])) { [void]$bads.Add($f) }
   }
   function Test-Text($rel, $want) { if (-not (Test-Path -LiteralPath (D $rel) -PathType Leaf) -or (Read-Raw (D $rel)) -cne $want) { [void]$bads.Add($rel) } }
   function Test-Same($rel, $file) { if (-not (Test-Path -LiteralPath (D $rel) -PathType Leaf) -or (Get-Sha (D $rel)) -ne (Get-Sha $file)) { [void]$bads.Add($rel) } }
@@ -168,12 +218,11 @@ function Test-Card {
   Test-Text '.tmp_update/config/battery/warnAt' '20'
   Test-Text '.tmp_update/config/battery/exitAt' '5'
   if ($hasSwap -and (-not (Test-Path -LiteralPath (D 'cachefile')) -or (Get-Sha (D 'cachefile')) -ne (Get-ShaBytes (Get-WantSwap)))) { [void]$bads.Add('cachefile') }
-  $sys = Get-WantSystem
-  if ($sys -ne '') { Test-Text 'system.json' $sys }
+  Test-Text 'system.json' (Get-WantSystem)
   if ($onlyGame) { Test-Same 'Roms/GBA/GBA_cache6.db' $GameList }
   # nothing else on it
   $known = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
-  foreach ($x in $files + $dirs + $ours) { [void]$known.Add($x) }
+  foreach ($x in $files + $dirs + $ours + @($add.Keys) + @($addDirs)) { [void]$known.Add($x) }
   foreach ($x in Get-Rel $Dst (Get-ChildItem -LiteralPath $Dst -Recurse -Force -ErrorAction SilentlyContinue)) {
     if ($x -match '/\._[^/]*$' -and $x -notmatch '^\.(Spotlight|Trashes|fsevents|Temporary)') { [void]$bads.Add("$x (a hidden file from a Mac)") }
     elseif ($x -notmatch $ExtraNames -and -not $known.Contains($x)) { [void]$bads.Add("$x shouldn't be there") }
@@ -199,8 +248,9 @@ try {
   foreach ($d in $dirs) { [void][System.IO.Directory]::CreateDirectory((D $d)) }
   foreach ($f in $files) { if ($f -ne 'cachefile') { [System.IO.File]::Copy((S $f), (D $f)); [System.IO.File]::SetAttributes((D $f), 'Normal') } }
   if ($hasSwap) { [System.IO.File]::WriteAllBytes((D 'cachefile'), (Get-WantSwap)) }
-  $sys = Get-WantSystem
-  if ($sys -ne '') { Write-Raw (D 'system.json') $sys }
+  foreach ($d in $addDirs) { [void][System.IO.Directory]::CreateDirectory((D $d)) }
+  foreach ($f in $add.Keys) { [System.IO.File]::WriteAllBytes((D $f), $add[$f]) }
+  Write-Raw (D 'system.json') (Get-WantSystem)
   # (the Miyoo has no clock of its own)
   Write-Raw (D 'Saves/CurrentProfile/saves/currentTime.txt') ("" + [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + "`n")
   if ($onlyGame) { [System.IO.File]::Copy($GameList, (D 'Roms/GBA/GBA_cache6.db'), $true) }
@@ -211,7 +261,7 @@ Say ""
 if ($LASTEXITCODE -ne 0) { Die "setup-card.ps1 failed." }
 Test-Card
 Say ""
-$left = if ($empty.Count -gt 0) { ", and the consoles without a game: $($empty -join ' ')" } else { '' }
-Say "Left out: old games, saves, lists and logs$left."
+Say "Left out: old games, saves, lists and logs."
+Say "Menu: first start opens Christmas Park, then the Favorites tab; Christmas Park is the only favourite; Recents tab on; theme $Theme; battery percentage on; menu music off. Consoles: $((Get-ChildItem -LiteralPath (D 'Emu') -Directory | ForEach-Object { $_.Name }) -join ' ')"
 Say "Changed: RetroArch autosave every 5 s; MENU+L2, MENU+R2 (load, save state) and MENU+R (fast forward) off; Wi-Fi off; battery icon below 20%, save and exit at 5%; save guard installed."
 Say "Done. Eject the card, put it back in and run the same command with -Check at the end. Then it's ready."

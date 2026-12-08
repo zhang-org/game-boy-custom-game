@@ -16,7 +16,7 @@ You need the **Onion setup folder** (`Onion OS Setup`: Onion v4.3.1-1, already i
 
 That's a finished card. It never formats or deletes anything, only takes an empty card, and doesn't change the setup folder.
 
-**First start:** Onion's main menu. Games > GBA > Christmas Park. There is no old game, save, play time or last-played list on it.
+**First start:** Christmas Park opens by itself. After leaving the game, the menu opens on the Favorites tab, with Christmas Park as the only favourite. There is no old game, save, play time or last-played list on it. Holding MENU while it starts skips the game.
 
 **What it changes** compared with the setup folder:
 
@@ -26,10 +26,14 @@ That's a finished card. It never formats or deletes anything, only takes an empt
 | Hotkeys off | MENU+L2 (load state), MENU+R2 (save state), MENU+R (fast forward) |
 | Wi-Fi | off, saves battery (Settings turns it on) |
 | Battery | Onion's red icon below 20%, save and exit at 5% |
-| Games menu | only GBA; consoles without a game are left out (Package Manager brings them back) |
+| Start | the first start opens Christmas Park (later ones only if it was switched off in the game); the menu starts on Favorites |
+| Favourites, Recents | Christmas Park is the only favourite, with its cover picture; the Recents tab is on and starts empty |
+| Games menu | NES, SNES, GB, GBC, GBA, Atari 2600, PSX; empty until you put games in `Roms/FC`, `SFC`, `GB`, `GBC`, `GBA`, `ATARI`, `PS` |
+| Look | theme "3DS mini by MarsTaco" (the others are still there), battery percentage shown |
+| Sound | menu music off, mute off; games and menu clicks keep their sound |
 | New | the save guard (below) |
 
-Volume, brightness, theme and the 15-minute sleep stay as in the setup folder. `--keep-gbc` (`-KeepGbc`) also copies the old Game Boy Color Ping Pong. What isn't copied is listed in `tools/miyoo/card-leave-out.txt`.
+Volume, brightness and the 15-minute sleep stay as in the setup folder. `--keep-gbc` (`-KeepGbc`) also copies the old Game Boy Color Ping Pong. What isn't copied is listed in `tools/miyoo/card-leave-out.txt`.
 
 ## Test one card on a real Miyoo
 
@@ -68,5 +72,8 @@ It puts the new version on the card under the same name (so the save still belon
 
 - Change each `.sh` together with its `.ps1`. **The `.ps1` files have not been run on Windows yet:** try the first one on an empty folder instead of a card.
 - The setup's Onion starts GBA games with mGBA (32 KB saves, in `saves/mGBA/`). Newer Onion versions use gpSP (128 KB, `saves/gpSP/`). The guard handles both.
+- `card-files/` is copied onto the card as it is (it has hidden files): the favourite, the first start (`cmd_to_run.sh`), the menu options and the battery percentage. In `.tmp_update/config/`, `.name` means on and `.name_` off.
+- The card has no `active_theme` file on purpose. At the first start Onion sees that it doesn't match `system.json` and applies the theme itself.
+- PSX needs no BIOS file: the core has a built-in substitute. A few games may still want a real one.
 - `GBA_cache6.db` is Onion's game list with the name "Christmas Park" in it. After "Refresh roms" Onion makes its own, and the game is called `christmas_park`.
 - `SH=dash dash tools/miyoo/test_guard.sh` tests the guard (about a minute); again with `CORE=gpSP`.

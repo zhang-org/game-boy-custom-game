@@ -8,6 +8,7 @@
 #
 # The card must be empty and FAT32. This never formats or deletes anything on it
 # and never changes the setup folder. What isn't copied: card-leave-out.txt.
+# What is added (favourite, first start, menu options): the folder card-files.
 # See docs/miyoo-setup.md. Change make-card.ps1 (Windows) together with this.
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -21,7 +22,7 @@ while [ $# -gt 0 ]; do
     --rom)      [ $# -ge 2 ] || die "--rom needs a file name"; ROM="$2"; shift 2 ;;
     --keep-gbc) KEEPGBC=1; shift ;;
     --check)    CHECK=1; shift ;;
-    -h|--help)  sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)  sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*)         die "unknown option: $1 (try --help)" ;;
     *)          if [ -z "$SRC" ]; then SRC="$1"; elif [ -z "$DST" ]; then DST="$1"; else die "too many names: '$1' (put names with spaces in quotes)"; fi; shift ;;
   esac
@@ -55,6 +56,7 @@ if [ "$(cd "$DST/.." && pwd -P)" = /Volumes ]; then
   if command -v diskutil > /dev/null && ! diskutil info "$DST" | grep -q 'FAT32'; then die "this card is FAT, but not FAT32. Format it as FAT32 first (docs/miyoo-setup.md)."; fi
 fi
 
+THEME="3DS mini by MarsTaco"
 WORK="$(mktemp -d)" && [ -d "$WORK" ] || die "no temporary folder."
 trap 'rm -rf "${WORK:?}"' EXIT
 list() { (cd "$1" && find . -mindepth 1 -type "$2") | sed 's|^\./||' | sort; }    # $2: f or d
@@ -69,15 +71,6 @@ grep -Ev '^(#|[[:space:]]*$)' "$HERE/card-leave-out.txt" | tr -d '\r' > "$WORK/o
 [ "$KEEPGBC" = 1 ] || echo '^Roms/GBC/(.*/)?pingpong[^/]*$' >> "$WORK/out"
 [ -z "$(find "$SRC" -type l | head -n 1)" ] || die "the setup folder has symbolic links, which FAT32 can't hold."
 list "$SRC" f | grep -Evi -f "$WORK/out" > "$WORK/files"
-# Consoles without a game would only be empty menus: leave them out (Onion's Package Manager brings them back).
-EMPTY=""
-for E in "$SRC"/Emu/*/; do
-  E="$(basename "$E")"
-  [ "$E" != GBA ] && [ -d "$SRC/Roms/$E" ] || continue
-  grep -Ei "^Roms/$E/" "$WORK/files" | grep -qvi "^Roms/$E/Imgs/" && continue
-  EMPTY="$EMPTY $E"; echo "^Emu/$E(/|\$)" >> "$WORK/out"
-done
-list "$SRC" f | grep -Evi -f "$WORK/out" > "$WORK/files"
 list "$SRC" d | grep -Evi -f "$WORK/out" > "$WORK/dirs"
 [ "$(wc -l < "$WORK/files")" -gt 500 ] || die "the setup folder looks incomplete (under 500 files)."
 
@@ -86,6 +79,32 @@ BADNAME="$(cat "$WORK/files" "$WORK/dirs" | grep -E '[\\:*?"<>|]|[. ]$|[. ]/' | 
 TWICE="$(cat "$WORK/files" "$WORK/dirs" | tr 'A-Z' 'a-z' | sort | uniq -d | head -n 3)"
 [ -z "$TWICE" ] || die "these names differ only in capitals, which FAT32 can't hold: $TWICE"
 [ -z "$(find "$SRC" -type f -size +4194303k | head -n 1)" ] || die "a file in the setup folder is 4 GB or more: too big for FAT32."
+
+# --- what to add ------------------------------------------------------------
+# All of it is put together in $WORK/add first, laid out like the card.
+ADD="$WORK/add"; mkdir "$ADD"
+[ -f "$HERE/card-files/.tmp_update/cmd_to_run.sh" ] || die "the folder card-files is missing (it belongs next to this script)."
+cp -R "$HERE/card-files/." "$ADD/" || die "could not read card-files."
+# The consoles in the Games menu. One the setup doesn't have comes from its Package Manager, copied like that does it.
+for E in FC SFC GB GBC GBA ATARI PSX; do
+  if [ ! -f "$SRC/Emu/$E/config.json" ]; then
+    P=""; for X in "$SRC"/App/PackageManager/data/Emu/*/Emu/"$E"/config.json; do [ -f "$X" ] && P="${X%/Emu/*}" && break; done
+    [ -n "$P" ] || die "the console $E is neither in the setup's Emu folder nor in its Package Manager."
+    cp -R "$P/." "$ADD/" || die "could not read '$P'."
+  fi
+  R="$E"; [ "$E" != PSX ] || R=PS
+  mkdir -p "$ADD/Roms/$R/Imgs"
+done
+# The theme, unpacked as Onion's ThemeSwitcher does it
+ZIP="$SRC/Themes/$THEME.zip"
+if [ -f "$ZIP" ]; then
+  mkdir -p "$ADD/Themes"; unzip -q "$ZIP" "$THEME/*" -d "$ADD/Themes" || die "could not unpack '$ZIP'."
+  { md5 -q "$ZIP" 2>/dev/null || md5sum < "$ZIP" | cut -d' ' -f1; } > "$ADD/Themes/$THEME/md5hash"
+fi
+[ -f "$ADD/Themes/$THEME/config.json" ] || [ -f "$SRC/Themes/$THEME/config.json" ] || die "the theme '$THEME' is not in the setup folder."
+[ ! -f "$HERE/christmas_park.png" ] || cp "$HERE/christmas_park.png" "$ADD/Roms/GBA/Imgs/christmas_park.png" || die "could not read christmas_park.png."
+find "$ADD" \( -name '._*' -o -name .DS_Store \) -type f -exec rm -f {} +
+list "$ADD" f > "$WORK/addfiles"; list "$ADD" d > "$WORK/adddirs"
 
 # Files this script or setup-card.sh writes itself, so they differ from the setup folder.
 cat > "$WORK/ours" <<'LIST'
@@ -112,13 +131,16 @@ want_cfg() {
       for (i = 1; i <= n; i++) if ($0 ~ "^[ \t]*" k[i] "[ \t]*=") { print k[i] " = \"nul\"" cr; next }
       print }' "$SRC/$CFG"
 }
-# The setup's own volume, brightness, theme and language, with Wi-Fi off. Without this file a new Miyoo starts
-# with its factory settings. (Onion keeps these per device, in config/system.)
+# The setup's own volume, brightness and language, with our theme, sound on and Wi-Fi off. Without this file a new
+# Miyoo starts with its factory settings. (Onion keeps these per device, in config/system.) active_theme is left
+# out on purpose: at the first start Onion sees the difference and applies the theme itself (labels, icons).
 want_system() {
   S="$SRC/system.json"
   [ -f "$S" ] || S="$(ls -t "$SRC"/.tmp_update/config/system/*.json 2>/dev/null | head -n 1)"
-  [ -f "$S" ] && sed 's/\("wifi":[[:space:]]*\)[0-9][0-9]*/\10/' "$S"
+  [ -f "$S" ] && sed -e 's/\("wifi":[[:space:]]*\)[0-9][0-9]*/\10/' -e 's/\("mute":[[:space:]]*\)[0-9][0-9]*/\10/' \
+    -e "s|\(\"theme\":[[:space:]]*\"\)[^\"]*\"|\1/mnt/SDCARD/Themes/$THEME/\"|" "$S"
 }
+want_system | grep -qF "\"/mnt/SDCARD/Themes/$THEME/\"" || die "the setup folder has no Miyoo settings with a theme (system.json, or a file in .tmp_update/config/system)."
 # Onion's swap file without what was in the memory of the Miyoo the folder came from
 want_swap() {
   SIZE="$(wc -c < "$SRC/cachefile" | tr -d ' ')"
@@ -130,18 +152,19 @@ check_card() {
   say "Checking every file ..."
   BADS=0
   bad() { BADS=$((BADS + 1)); [ "$BADS" -gt 10 ] || say "  WRONG: $*"; }
-  while IFS= read -r D; do [ -d "$DST/$D" ] || bad "folder $D is missing"; done < "$WORK/dirs"
-  grep -vxF -f "$WORK/ours" "$WORK/files" > "$WORK/same"
+  while IFS= read -r D; do [ -d "$DST/$D" ] || bad "folder $D is missing"; done < <(cat "$WORK/dirs" "$WORK/adddirs")
+  cat "$WORK/ours" "$WORK/addfiles" > "$WORK/notsame"; grep -vxF -f "$WORK/notsame" "$WORK/files" > "$WORK/same"
   while IFS= read -r F; do cmp -s "$SRC/$F" "$DST/$F" || bad "$F"; done < "$WORK/same"
+  while IFS= read -r F; do cmp -s "$ADD/$F" "$DST/$F" || bad "$F"; done < "$WORK/addfiles"
   want_cfg | cmp -s - "$DST/$CFG" || bad "$CFG"
   cmp -s "$ROM" "$DST/Roms/GBA/christmas_park.gba" || bad "Roms/GBA/christmas_park.gba"
   tr -d '\r' < "$HERE/christmas_park_guard.sh" | cmp -s - "$DST/.tmp_update/startup/christmas_park_guard.sh" || bad "the save guard"
   [ "$(cat "$DST/.tmp_update/config/battery/warnAt") $(cat "$DST/.tmp_update/config/battery/exitAt")" = "20 5" ] || bad "the battery options"
   [ ! -f "$SRC/cachefile" ] || want_swap | cmp -s - "$DST/cachefile" || bad "cachefile"
-  [ -z "$(want_system)" ] || want_system | cmp -s - "$DST/system.json" || bad "system.json"
+  want_system | cmp -s - "$DST/system.json" || bad "system.json"
   [ "$ONLYGAME" = 0 ] || cmp -s "$HERE/GBA_cache6.db" "$DST/Roms/GBA/GBA_cache6.db" || bad "the game list"
   # nothing else on it
-  cat "$WORK/files" "$WORK/ours" "$WORK/dirs" | sort -u > "$WORK/all"
+  cat "$WORK/files" "$WORK/ours" "$WORK/dirs" "$WORK/addfiles" "$WORK/adddirs" | sort -u > "$WORK/all"
   { list "$DST" f; list "$DST" d; } 2>/dev/null | computer_extras | sort > "$WORK/there"
   while IFS= read -r F; do bad "$F shouldn't be there"; done < <(comm -13 "$WORK/all" "$WORK/there")
   # (Onion would show a game's ._ file as a game; only the top folder's are the Mac's own business)
@@ -168,7 +191,8 @@ while IFS= read -r D; do mkdir -p "$DST/$D" || die "could not make the folder $D
 set -o pipefail
 grep -vxF cachefile "$WORK/files" | sed 's|^|./|' | (cd "$SRC" && tar -cf - -n -T -) | (cd "$DST" && tar -xmf -) || die "copying failed. Erase the card yourself and try again."
 if [ -f "$SRC/cachefile" ]; then want_swap > "$DST/cachefile" || die "could not write cachefile"; fi
-if [ -n "$(want_system)" ]; then want_system > "$DST/system.json" || die "could not write system.json"; fi
+(cd "$ADD" && tar -cf - .) | (cd "$DST" && tar -xmf -) || die "could not write the added files."
+want_system > "$DST/system.json" || die "could not write system.json"
 date +%s > "$DST/Saves/CurrentProfile/saves/currentTime.txt"        # (the Miyoo has no clock of its own)
 if [ "$ONLYGAME" = 1 ]; then cat "$HERE/GBA_cache6.db" > "$DST/Roms/GBA/GBA_cache6.db" || die "could not write the game list"; fi
 want_cfg > "$DST/$CFG" || die "could not write $CFG"
@@ -179,6 +203,7 @@ find "$DST" -mindepth 1 -name '._*' -type f -exec rm -f {} + 2>/dev/null
 sync
 check_card
 say ""
-say "Left out: old games, saves, lists and logs$([ -z "$EMPTY" ] || printf ', and the consoles without a game:%s' "$EMPTY")."
+say "Left out: old games, saves, lists and logs."
+say "Menu: first start opens Christmas Park, then the Favorites tab; Christmas Park is the only favourite; Recents tab on; theme $THEME; battery percentage on; menu music off. Consoles: $(ls "$DST/Emu" | tr '\n' ' ')"
 say "Changed: RetroArch autosave every 5 s; MENU+L2, MENU+R2 (load, save state) and MENU+R (fast forward) off; Wi-Fi off; battery icon below 20%, save and exit at 5%; save guard installed."
 say "Done. Eject the card, put it back in and run the same command with --check at the end. Then it's ready."
