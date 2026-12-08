@@ -163,10 +163,9 @@ static void finish(Room *r) { // places, and Party Mode's points
     phase(r, RESULT);
 }
 static void to_lobby(Room *r) {
-    int again = r->phase == RESULT && r->m.endless;
     if (r->party_at >= 0) { r->game = PARTY; r->endless = 0; }
     r->party_at = -1;
-    r->focus = !again; // Start! after an endless run, else Games
+    r->focus = 0; // Start!: once more
     r->picking = 0;
     phase(r, LOBBY);
 }
@@ -210,7 +209,7 @@ static void wish(Room *r, int p, int b) {
     for (int i = 0; i < n; i++) if (list[i] == c) r->seat[p].wish = c + 1;
 }
 static void played(Room *r, int c) { for (int p = 0; p < MAXP; p++) if (r->seat[p].wish == c + 1) r->seat[p].wish = 0; }
-static int fill_to(const Room *r) { return lobby_size(r->game) < 4 ? lobby_size(r->game) : 4; } // R among the CPUs
+static int fill_to(const Room *r) { return lobby_size(r->game); } // R among the CPUs: as many as fit
 // The host's buttons in the lobby: start, pick a game, CPUs, and sometimes how long (Party Mode) or which teams
 static int buttons(const Room *r) {
     int can = r->game == PARTY || r->endless ? TEAMS_NO : games[r->game]->teams;
@@ -231,7 +230,7 @@ static void start_game(Room *r) {
 static void host(Room *r, int press) {
     Match *m = &r->m;
     if (r->picking == 2) { // up among the characters, to switch CPUs on and off
-        if (r->last[0] & BTN_TAB) { // R: CPUs up to 4 people, L: none
+        if (r->last[0] & BTN_TAB) { // R: as many CPUs as fit, L: none
             int done = 0;
             if (!(press & BTN_TAB)) return;
             if (r->last[0] & BTN_RIGHT) while (people(r) < fill_to(r) && add_cpu(r, r->pick)) done = 1;

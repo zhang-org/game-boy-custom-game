@@ -16,7 +16,9 @@ Date: 2026-12-08 · Status: decided by Adam unless marked · Replaces the timers
 - **Wishes:** guests can look through the games in the lobby (A), each on their own. A on a game means "I want to play this": one wish per person, A again takes it back. Everyone sees the faces on the games, and the lobby shows the top wish that fits the group. The host still chooses, and wishes nothing.
 - **A wish is gone** once that game was really played, also inside Party Mode (Claude's choice), or when the person leaves. A lost connection keeps it. The endless version is its own wish.
 - **The host holds A for 1.5 seconds** on a screen that waits, once ready themselves. Then comes the same "are you sure", on No.
-- **CPUs:** among the characters, R fills the room up to 4 people (or the game's maximum), L removes all CPUs.
+- **CPUs:** among the characters, R fills the room with as many CPUs as the game allows, L removes all CPUs.
+- **After any game** the host's cursor is on Start!, so once more is one press.
+- **Present Stack:** holes stay when a row goes (they used to close, which was too easy). Turning can't put off the landing forever. Endless gets faster more slowly. The short Party Mode version needs 12 rows, or 13 with 3 or 4 people.
 - **Room code:** A goes to the next number and joins on the last. B always goes back.
 - **Also:** Party Mode shows everyone's total with up to 10 people, the 3-2-1 says which team you are in, and "Join a game" puts the cursor on the room you just left.
 - `PARK_VERSION` is 9.
