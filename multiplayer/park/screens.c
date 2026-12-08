@@ -66,6 +66,7 @@ int main(int argc, char **argv) {
     while (r->phase != PODIUM) { if (r->phase == HOWTO) ready(); play(1, r->phase == RESULT && r->timer > 100 && r->timer % 2 ? BTN_A : 0, 0); if (r->phase == RESULT && r->timer == 99 && r->party_at == 1) see(0); }
     play(240, 0, 0); see(0);
     open_room(4, 1); leaving = 1; see(0); leaving = 2; see(0); leaving = 0;
+    if (PARTY_MAX < 10) return 0;
     open_room(10, PARTY); play(1, BTN_A, 0);
     while (r->phase != RESULT) { if (r->phase == HOWTO) ready(); play(1, 0, 0); }
     play(100, 0, 0); see(8);
