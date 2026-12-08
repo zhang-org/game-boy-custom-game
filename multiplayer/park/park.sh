@@ -26,6 +26,7 @@ libretro_info_path = "$dir"
 pause_nonactive = "false"
 run_ahead_enabled = "false"
 rewind_enable = "false"
+load_dummy_on_core_shutdown = "false"
 C
 for key in enable_hotkey fps_toggle load_state menu_toggle rewind save_state state_slot_decrease state_slot_increase toggle_fast_forward toggle_fullscreen; do
     echo "input_${key}_btn = \"nul\"" # no RetroArch menu or fast forward in the middle of a game with others
