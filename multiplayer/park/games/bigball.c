@@ -6,7 +6,7 @@
 #include "../park.h"
 
 enum { F = 4096 };                                  // the ball counts in 1/4096 pixel, people in 1/256 (ONE)
-enum { LIMIT = 180 * 60, SLEEP = 45 * 60, GOAL_X = 160, GOAL_Y = 2996, END_Y = 3056, SMALL = 12, START = 14, BIG = 22, HUGE_R = 28 };
+enum { LIMIT = 180 * 60, GOAL_X = 160, GOAL_Y = 2996, END_Y = 3056, SMALL = 12, START = 14, BIG = 22, HUGE_R = 28 };
 enum { ROLL, FALL, DROP, HOME };                    // what the ball is doing
 enum { FALL_T = 90, DROP_T = 100, HOME_T = 210, FLAT_T = 60, SAFE_T = 100 };
 enum { SAY_NONE, SAY_OHNO, SAY_FLAG, SAY_HEAVE, SAY_BIG, SAY_CAREFUL, SAY_PUSH };
@@ -74,7 +74,7 @@ typedef struct { int16_t x, y, kind, t; } Fx;                           // kind 
 typedef struct {
     int32_t mode, t, x, y, vx, vy, r, ax, ay;       // the ball; r in 1/256 pixel, ax and ay: how far it has rolled (1/256 of an angle)
     int32_t flag, far, hurt, edge, shake;           // last flag, furthest y, can't be hit again yet, about to fall, the screen shakes
-    int32_t sx, sy, still, idle;                    // for the nudge when it is stuck, and the end when nobody plays
+    int32_t sx, sy, still;                          // for the nudge when it is stuck
     int32_t cx, cy, say, say_t, next_fx, big;       // the camera's middle in 1/16 pixel
     int32_t grown, help;  // help: falls since the last flag; every fall makes the next try a bit easier
     uint32_t eaten[FIELDS];
@@ -363,8 +363,6 @@ static void step(void *state, Match *m) {
     if (g->grown) g->grown--;
     for (int i = 0; i < 16; i++) if (g->fx[i].t && ++g->fx[i].t > 24) g->fx[i].t = 0;
     for (int i = 0; i < THINGS; i++) if (g->shaking[i]) g->shaking[i]--;
-    g->idle++;
-    for (int p = 0; p < MAXP; p++) if (m->here[p] && m->held[p]) g->idle = 0;
 
     move_people(g, m);
     for (int i = 0; i < 8; i++) {
@@ -403,7 +401,7 @@ static void step(void *state, Match *m) {
 
     m->stars = g->mode == HOME ? g->r >= BIG * 256 ? 3 : 2 : g->flag >= ICE_FLAG;
     for (int p = 0; p < MAXP; p++) m->score[p] = g->far;
-    if ((m->tick >= LIMIT && g->mode != HOME) || g->idle >= SLEEP) m->over = 1;
+    if (m->tick >= LIMIT && g->mode != HOME) m->over = 1;
 }
 
 // ---- the picture

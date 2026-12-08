@@ -72,7 +72,7 @@ static void step(void *state, Match *m) {
             if (news) g->beeped = g->t;
             if (!g->sign[p]) g->sign[p] = g->t;
         }
-        if (waiting && g->t < g->count * g->beat + (stops < 3 ? LATEST : LATEST - SECOND)) return; // don't wait long for someone who is asleep
+        if (waiting && g->t < g->count * g->beat + (stops < 3 ? LATEST : LATEST - SECOND)) return; // the round's time limit
         give_points(g, m);
         g->phase = ANSWER;
         g->t = 0;
@@ -208,5 +208,5 @@ static int cpu(const void *state, const Match *m, int p) {
     return !luck(m->seed, p, 9, 4) && g->t >= fake && g->t < fake + 8 ? BTN_B : 0;
 }
 
-const GameDef game_clock = { "Stop the Clock", "Count in your head. Closest wins!", { "After 3 ticks, keep counting!", "B: Pretend you stopped", "A: Stop when you think it's time" },
+const GameDef game_clock = { "Stop the Clock", "Closest to the time wins!", { "After 3 ticks, keep counting!", "B: Pretend you stopped", "A: Stop when you think it's time" },
                              10, 0, SONG_NONE, GAME(Clock), start, step, draw, TEAMS_NO, icon, demo, cpu }; // no music: it would help or spoil the counting

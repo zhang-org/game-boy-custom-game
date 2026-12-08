@@ -607,5 +607,5 @@ static int cpu(const void *state, const Match *m, int p) {
     return b;
 }
 
-const GameDef game_lights = { "Light Trails", "Don't touch the lights or fence!", { "+: Turn. You run by yourself", "A: Hop over a string of lights", "B: Hold to sprint" },
+const GameDef game_lights = { "Light Trails", "Last one running wins!", { "+: Turn. Don't hit anything!", "A: Hop over a string of lights", "B: Hold to sprint" },
                               8, 0, SONG_LIGHTS, GAME(Lights), start, step, draw, TEAMS_CAN, icon, demo, cpu };

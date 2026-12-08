@@ -5,7 +5,8 @@
 #define PARK_VERSION 9 // add 1 when the rules of any game or the packets change: only equal versions play together
 #define SW 640
 #define SH 480
-#define BTN_END 64 // only the host (seat 0) can send it: stop the game, back to the lobby
+#define BTN_PAUSE 64 // START in a game: anyone who plays stops it for everyone ...
+#define BTN_GO 128   // ... and they or the host let it go on
 #define BTN_SKIP (BTN_LEFT | BTN_RIGHT) // START on the how-to pages: no d-pad can press both at once
 #define PARTY_MAX 10 // Adam, 2026-12-08. Only games that fit everyone in the room are picked
 #define PARTY game_count // the last entry of the game list
@@ -13,16 +14,22 @@
 #define BTN_TAB 128 // only the host sends it, with LEFT or RIGHT: the L and R buttons in the game picker
 enum { TAB_ALL, TAB_VERSUS, TAB_TEAMS, TAB_TOGETHER, TAB_ENDLESS, TABS };
 
-typedef struct { uint16_t present, known; uint8_t in[MAXP]; } Row; // one frame: who is connected, and their buttons.
+typedef struct { uint16_t present, known, away, order; uint8_t in[MAXP]; } Row; // one frame: who has a seat, who of them is silent, what the host decided, and everyone's buttons.
+// What the host can decide about a seat (+ its number): a CPU plays for them, out of the room, out of this game. And: to the lobby, don't wait on this screen, all the silence is the host's own fault
+enum { ORDER_CPU = 0x10, ORDER_REMOVE = 0x20, ORDER_WITHOUT = 0x30, ORDER_LOBBY = 0x40, ORDER_GO = 0x50, ORDER_MINE = 0x100 };
 // On the frame someone appears, in[] holds the character they'd like to be instead.
 enum { LOBBY, HOWTO, COUNT, PLAY, FINISH, RESULT, PODIUM, TEAMS };
 // cursor: a place in pick_order. page: of the how-to. wait: frames they spent choosing a character
 // cpu: nobody sits here, the game's demo() presses the buttons, the same on every Miyoo. Only the host adds them
-typedef struct { uint8_t on, locked, cursor, ready, page, place, gain, side, cpu, pad; int16_t points, wait; } Seat;
+// stand: a CPU plays for this person until they are back. helped: one did in this game. drops: how often they were gone in this game
+// keep, mute: after a pause, see thaw()
+typedef struct { uint8_t on, locked, cursor, ready, page, place, gain, side, cpu, stand, helped, drops, keep, mute; int16_t points, wait; } Seat;
 typedef struct {
     int32_t frame, phase, timer, game, party, party_at, used, team_mode, split; // team_mode: 0 everyone for themselves, 1 random teams, 2 choose. split: who was blue last time
-    int32_t focus, picking, pick, until; // the host's button in the lobby; 1: the game grid is open, 2: the CPUs, and its cursor (a choice, or a place in pick_order); when the how-to ends by itself
+    int32_t focus, picking, pick; // the host's button in the lobby; 1: the game grid is open, 2: the CPUs, and its cursor (a choice, or a place in pick_order)
     int32_t endless, tab, run, crew, bots, size; // the endless version is chosen; the picker's tab; this run's number, its characters and which of them are CPUs (bits), how many
+    int32_t gone, wait, pause, thaw, excuse; // who is silent (bits), for whom the game waits, who paused it (seat + 1), frames left of the 3-2-1 after it, frames in which being gone doesn't count
+    int32_t news, news_who, news_at;         // the last thing to tell everyone, about which character, and when
     Seat seat[MAXP];
     uint8_t last[MAXP];
     Match m;
@@ -43,18 +50,25 @@ const char *game_name(int game);
 const char *game_goal(int game);
 int people(const Room *r);
 int humans(const Room *r); // people without the CPUs
+int in_game(const Room *r);                    // 3-2-1, the game or Finish!: START and lost connections pause it
+int waits(const Room *r);                      // whom everyone waits for now (bits)
+const char *who_are(const Room *r, int mask);  // "Adam", "Adam and Ella", "3 people"
 int choice(const Room *r);                     // what the room plays, Party Mode also in the middle of it
 int least(int choice);                         // the fewest people
 int grid_list(int tab, int here, int *out);    // the choices on a tab that fit this many people (0: any). Party Mode comes first. At most 48
 int grid_move(int tab, int here, int at, int press); // at and the answer are choices
 int grid_who(int at, int press);               // the same for the 10 characters
-void ui_pick(int at, int tab, int here, int filter, int tick); // here: hide games for fewer people. filter: this is before the room, SELECT changes it
-// High scores of the endless games, kept on every Miyoo that played. Not part of the room: only for drawing and core.c
+void ui_pick(int at, int tab, int here, int filter, int list, int tick); // here: hide games for fewer people. filter: this is before the room, SELECT changes it. list: whose high score, see score_list()
+// Records, kept on every Miyoo that played: high scores of the endless games, and everyone's wins in the others. Not part of the room: only for drawing and core.c
 void scores_load(const char *path);
-void scores_add(const Room *r);                // after a run; the same run counts once
-int scores_best(int game, int size, int cpus); // 0: none yet
-void ui_scores(int game, int list, int tick);  // list: 0 to 8, see room.c
+void scores_add(const Room *r, int me);        // after a game, once. me: this Miyoo's seat
+int score_list(int size, int cpus);            // the top 5 for this many people; size 0: the best of all (-1)
+int scores_best(int game, int list, int *where); // 0: none yet. where: the list it is in, or NULL
+void ui_scores(int game, int list, int tick);  // a top 5. list: 0 to SCORE_LISTS - 1
 #define SCORE_LISTS 9
+int record_count(int wins);                    // the records page: every endless game, or every game you can win
+int record_game(int wins, int at);
+void ui_records(int wins, int at, int me_chr, int tick);
 void ui_who(int at, int taken, int tick); // taken: a bit for every place in pick_order
 void ui_picture(int game, int x, int y, int zoom, int tick); // 48x32, or twice that
 void snow(int tick);
@@ -69,3 +83,4 @@ void ui_arrow(int cx, int cy, int up, int color);
 void ui_face(int chr, int x, int y);
 int ui_wrap(int left, int cy, int w, const char *t, int ink);
 void ui_hint(const char *t);
+void marks(int who);

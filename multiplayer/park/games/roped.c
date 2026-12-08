@@ -46,7 +46,7 @@ typedef struct {
     Plat plats[MOST];               // this game's tower, from the ground up
     int32_t count, ground;
     uint8_t cookie[MOST];
-    int32_t bridge, checkpoint, checkpoint_time, below, cam, quiet, won;
+    int32_t bridge, checkpoint, checkpoint_time, below, cam, won;
     int32_t choc, gone, built, last, before, floors, lost; // endless: the chocolate's height, forgotten platforms, sections so far and the last two, floors reached
 } Roped;
 
@@ -346,7 +346,7 @@ static void chocolate(Roped *g, Match *m) { // it rises faster with time, and wh
 
 static void step(void *state, Match *m) {
     Roped *g = state;
-    int people = 0, up = 0, pressing = 0, highest = 1 << 30, sum = 0;
+    int people = 0, up = 0, highest = 1 << 30, sum = 0;
     if (g->lost) { if (++g->lost > 70) m->over = 1; return; }
     if (g->won) { // a little party at the star
         if (++g->won > 70) m->over = 1;
@@ -359,7 +359,7 @@ static void step(void *state, Match *m) {
         for (int n = p + 1; n < MAXP && g->next[p] < 0; n++) if (m->here[n]) g->next[p] = n;
         if (g->next[p] >= 0 && g->next[p] != old && m->tick) { int d = distance(&g->guy[p], &g->guy[g->next[p]]); g->length[p] = d > ROPE ? d : ROPE; }
     }
-    for (int p = 0; p < MAXP; p++) if (m->here[p]) { move(g, m, p); pressing |= m->held[p]; }
+    for (int p = 0; p < MAXP; p++) if (m->here[p]) move(g, m, p);
     for (int p = 0; p < MAXP; p++) if (g->next[p] >= 0) rope_length(g, m, p);
     for (int p = 0; p < MAXP; p++) g->guy[p].taut = 0;
     ropes(g, m, 1);
@@ -408,14 +408,13 @@ static void step(void *state, Match *m) {
     }
     g->cam += limit(((sum / people - 100) * ONE - g->cam) / 12, 5 * ONE);
     if (m->endless) { chocolate(g, m); grow(g, m, highest); return; }
-    g->quiet = pressing ? 0 : g->quiet + 1;
     int left = LIMIT - m->tick;
     if (left <= 600 && left > 0 && left % 60 == 0) sfx(m, SFX_COUNTDOWN, EVERYONE);
     if (up == people) {
         m->stars = stars_now(m);
         g->won = 1;
         sfx(m, SFX_RECORD, EVERYONE);
-    } else if (left <= 0 || g->quiet > 60 * 60) m->over = 1;
+    } else if (left <= 0) m->over = 1;
 }
 
 // ---- the picture
@@ -784,6 +783,6 @@ static int cpu(const void *state, const Match *m, int p) {
     return b;
 }
 
-static const Endless forever = { "Climb! Hot chocolate is rising", { 0 }, "m", 2, 0 };
-const GameDef game_roped = { "Roped Together", "Tied together, climb to the star", { "A: Jump. With Down: Drop", "B: Hold on, so friends can climb", "Up: Climb. With B: Pull a friend" },
+static const Endless forever = { "Climb! Hot cocoa is rising!", { 0 }, "m", 2, 0 };
+const GameDef game_roped = { "Roped Together", "Climb to the star together!", { "A: Jump. With Down: Drop", "B: Hold on, so friends can climb", "Up: Climb. With B: Pull a friend" },
                              4, 1, SONG_CLIMB_GIFT, GAME(Roped), start, step, draw, .icon = icon, .demo = demo, .cpu = cpu, .endless = &forever };

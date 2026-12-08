@@ -726,5 +726,5 @@ static int cpu(const void *state, const Match *m, int p) {
     return apart(tx - s->x - s->vx * 10, ty - s->y - s->vy * 10) < 14 ? 0 : toward(tx - s->x, ty - s->y);
 }
 
-const GameDef game_hockey = { "Ice Hockey", "Two teams: most goals in 90 s wins", { "+: Skate to the puck to take it", "A: Tap to pass, hold to shoot", "B: Dash and knock them over" },
-                              10, 0, SONG_HOCKEY, GAME(Hockey), start, step, draw, TEAMS_ALWAYS, icon, demo, cpu };
+const GameDef game_hockey = { "Ice Hockey", "Two teams. Most goals wins!", { "+: Skate to the puck to take it", "A: Tap to pass, hold to shoot", "B: Dash and knock them over" },
+                              10, 0, SONG_HOCKEY, GAME(Hockey), start, step, draw, TEAMS_ALWAYS, icon, demo, cpu, .charge = 1 };

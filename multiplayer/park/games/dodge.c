@@ -579,7 +579,7 @@ static void draw(const void *state, const Match *m, int me) {
         snprintf(t, sizeof t, "Round %d", (int)g->round + 1);
         text_big(CX, cy, t, YELLOW, 2);
     }
-    if (m->endless && g->wt < 100 && !g->ending) {
+    if (m->endless && !g->ending && (g->wave ? g->wt < 100 : m->tick >= 40 && g->wt < 140)) { // the first one after GO!
         static const char *const kinds[KINDS] = { "Snowballs", "Rows", "Giants", "Corners", "Snowfall", "Circle" };
         snprintf(t, sizeof t, "Wave %d", (int)g->wave + 1);
         text_big(CX, cy - 12, t, YELLOW, 2);
@@ -769,7 +769,7 @@ static int demo(const void *state, const Match *m, int p, int line) {
 
 // ---- a CPU player. It decides again a few times a second and holds its buttons until then, like a person
 static unsigned luck(const Match *m, int p, unsigned what, unsigned when) { // 0 to 99. The same numbers give the same luck, all game long
-    unsigned game = m->clock - m->tick, h = what * 0x9E3779B1u ^ (when + 1) * 0x85EBCA6Bu ^ (game * 10 + p + 1) * 0xC2B2AE35u; // not m->seed: that changes with every rnd()
+    unsigned game = m->luck, h = what * 0x9E3779B1u ^ (when + 1) * 0x85EBCA6Bu ^ (game * 10 + p + 1) * 0xC2B2AE35u; // not m->seed: that changes with every rnd()
     h = (h ^ h >> 15) * 0x2C1B3C6Du; h = (h ^ h >> 12) * 0x297A2D39u;
     return (h ^ h >> 15) % 100;
 }
@@ -841,6 +841,6 @@ static int cpu(const void *state, const Match *m, int p) {
     return way | (way && !u->wait && !u->safe && luck(m, p, 30, m->tick) < (soon < 24 ? 60 - form / 4 : on < 22 ? 45u : 0) ? BTN_A : 0);
 }
 
-static const Endless together = { "Dodge every wave, all together!", { "+: Move. Hearts give +1 life", "A: Roll through snowballs", "Out? Go to a friend: back in!" }, "waves", 1, 0 };
-const GameDef game_dodge = { "Snowball Dodge", "Dodge the snow. Last one in wins!", { "+: Move. Hearts give +1 life", "A: Roll through snowballs", "Out? A: Throw. Hit = back in!" },
+static const Endless together = { "Dodge every wave together!", { "+: Move. Hearts give +1 life", "A: Roll through snowballs", "Out? Go to a friend: back in!" }, "waves", 1, 0 };
+const GameDef game_dodge = { "Snowball Dodge", "Dodge! Last one in wins!", { "+: Move. Hearts give +1 life", "A: Roll through snowballs", "Out? A: Throw. Hit = back in!" },
                              10, 0, SONG_AVALANCHE, GAME(Dodge), start, step, draw, TEAMS_NO, icon, demo, cpu, &together };

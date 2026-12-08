@@ -1,6 +1,7 @@
 // The connection. Everyone sends their buttons to the host, the host sends everyone's buttons to all. Each Miyoo plays on
 // without waiting, guesses that others keep holding the same buttons, and replays the last frames when a guess was wrong.
-// The host measures how old everyone's buttons are, and picks the delay. It decides what counts: buttons more than LATE frames late are dropped, so nobody can hold up the others.
+// The host measures how old everyone's buttons are, and picks the delay. It decides what counts: buttons more than LATE frames late are dropped, so a hiccup never holds up the others.
+// Silent for DROP frames: the host marks them "away" in the rows and the room pauses. Their seat stays theirs until they leave or the host removes them.
 #pragma once
 #include "room.h"
 
@@ -9,8 +10,9 @@
 #define LATE_MAX 18
 #define DELAY_MAX 6   // a slow connection: buttons count up to this many frames later, for everyone the same, and are sent at once. So they arrive in time
 #define AHEAD 45      // frames a joiner plays on without hearing from the host
-#define LOST 300      // frames without a word before someone is gone
-enum { NET_OFF, NET_JOINING, NET_ON, NET_CLOSED, NET_LOST, NET_FULL, NET_OLD };
+#define DROP 120      // frames without a word before everyone waits for them (decision 0127)
+#define STEADY 30     // frames of packets before someone is back
+enum { NET_OFF, NET_JOINING, NET_ON, NET_CLOSED, NET_LOST, NET_FULL, NET_OLD, NET_OUT };
 typedef void (*SendTo)(void *ctx, int to, const void *data, int n); // to: an address number; joiners only use 0, the host
 
 typedef struct {
@@ -25,13 +27,18 @@ typedef struct {
     float drift;                        // how many frames too early we are
     int delay, cut, filled;             // now; the host's LATE; the last frame that has our own buttons
     uint32_t bars;                      // everyone's connection, 2 bits a seat: 3 good, 2 fair, 1 bad, 0 silent
+    uint32_t id;                        // this device's own number: with it they get their seat back from any address
+    int lost, steady;                   // joiner: the host is silent, we keep trying; frames of packets in a row
+    int order, mine;                    // host: what net_order() wants; the silence was our own connection's fault
+    uint32_t out[16]; int outs;         // host: who was removed. They may come back, but not by themselves
     int host_lead, next_fix, stalled, resyncs, rollbacks, replayed, deepest, late;
-    struct Peer { int used, addr, chr, heard, frame, have, lead, want_state, last_state, joined, slow; uint8_t last; uint16_t age[32]; } peer[MAXP]; // host only, by seat
+    struct Peer { int used, addr, chr, heard, frame, have, lead, want_state, last_state, joined, slow, away, steady, doubt, knock; uint32_t id; uint16_t age[32]; } peer[MAXP]; // host only, by seat
     uint32_t hash[HISTORY];             // host: the state before each frame, to notice if someone's game differs
 } Net;
 
 void net_host(Net *n, SendTo send, void *ctx, int chr, int game, uint32_t seed);
-void net_join(Net *n, SendTo send, void *ctx, int chr);
+void net_join(Net *n, SendTo send, void *ctx, int chr, uint32_t id); // id: any number, always the same on one device
 void net_receive(Net *n, int from, const void *data, int size);
 void net_tick(Net *n, int buttons);     // once per frame of the screen
 void net_leave(Net *n);
+void net_order(Net *n, int order);     // the host decides something, see ORDER_ in room.h

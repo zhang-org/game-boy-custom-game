@@ -4,7 +4,7 @@ For the Claude agent that builds this with Adam. Read [decision 0118](../docs/de
 
 ## Where it stands
 
-Built in `park/`: title screen, rooms, lobbies, Party Mode, all 18 games, teams, and three ways to connect (nearby, home Wi-Fi, far away). Decisions [0119](../docs/decisions/0119-multiplayer-connection.md) [0120](../docs/decisions/0120-multiplayer-other-networks.md) and [0122](../docs/decisions/0122-multiplayer-games-and-menus.md), [0123](../docs/decisions/0123-party-mode-for-ten.md), [0124](../docs/decisions/0124-cpu-players-and-lobby.md), [0125](../docs/decisions/0125-endless-tabs-connection.md) say how. Adam has played version 7 a little, on two Miyoos over a hotspot. [PLAYTEST.md](PLAYTEST.md) is what Adam and Charly should try.
+Built in `park/`: title screen, rooms, lobbies, Party Mode, all 18 games, teams, and three ways to connect (nearby, home Wi-Fi, far away). Decisions [0119](../docs/decisions/0119-multiplayer-connection.md) [0120](../docs/decisions/0120-multiplayer-other-networks.md) and [0122](../docs/decisions/0122-multiplayer-games-and-menus.md), [0123](../docs/decisions/0123-party-mode-for-ten.md), [0124](../docs/decisions/0124-cpu-players-and-lobby.md), [0125](../docs/decisions/0125-endless-tabs-connection.md), [0127](../docs/decisions/0127-waiting-pausing-records.md) say how. Adam has played version 7 a little, on two Miyoos over a hotspot. [PLAYTEST.md](PLAYTEST.md) is what Adam and Charly should try.
 
 | Folder | What |
 |---|---|
@@ -12,11 +12,11 @@ Built in `park/`: title screen, rooms, lobbies, Party Mode, all 18 games, teams,
 | `relay/` | The room code service for far away games |
 | `pingpong/`, `core/`, `netplay-test/`, `wifi-test/` | The first two-player version and network measurements. `core/libretro.h` is still used |
 
-- `park/build.sh` builds the card folder (Docker). `park/play.sh 2` opens two windows on the Mac. `park/check.sh NAME` tests one game, `check.sh net` the connection. `sim.sh` lets bots play (win rates, film strips), `screens.sh` makes pictures of every menu.
+- `park/build.sh` builds the card folder (Docker). `park/play.sh 2` opens two windows on the Mac. `park/check.sh NAME` tests one game, `check.sh net` the connection, with lost connections, pauses and random trouble (`ROUNDS=400` for more). `sim.sh` lets bots play (win rates, film strips), `screens.sh` makes pictures of every menu.
 - `park/device/session.sh` plays on two real Miyoos by itself over SSH. Raise `PARK_VERSION` in `room.h` whenever the rules or packets change, so different versions refuse each other.
 - All of this has only run on a Mac; CLAUDE.md asks for Windows versions too.
 
-**Open problem:** over Adam's iPhone hotspot, two long runs lost the connection after about 10 minutes (10:07 and 10:24). The game code is fine for 25 simulated minutes, so it is probably the Wi-Fi. Since then nearby rooms don't renew their key, and a Miyoo that loses a room joins again by itself. Still needed: a 15-minute Nearby run on two Miyoos (`device/session.sh 900 all 0 near`).
+**Open problem:** over Adam's iPhone hotspot, two long runs lost the connection after about 10 minutes (10:07 and 10:24). The game code is fine for 25 simulated minutes, so it is probably the Wi-Fi. Since then nearby rooms don't renew their key, and a Miyoo that loses a room keeps trying to get back (0127). Still needed: a 15-minute Nearby run on two Miyoos (`device/session.sh 900 all 0 near`).
 
 **The first 12 games, in one line each** (the new ones are in 0122)
 - **Stop the Clock:** the timer disappears, closest press to the target time wins.
@@ -39,9 +39,16 @@ Rollback copies and replays the game, so any slip makes the Miyoos disagree:
 - Whole numbers or fixed point only. No floats, clocks, pointers in the state, or `rand()`. The random seed is in the state.
 - `step` uses only the state and everyone's buttons. Which player is "me" changes the picture and sound, never the rules.
 - Drawing and sound never write to the state. Sounds are noted in the state and played outside it (see `park/park.h`), so a rollback doesn't cut them off.
-- A player who stops responding must not block a game for the others.
+- Nothing ends, serves or plays because people do nothing. The room does the pausing and the CPU that stands in (0127): a game only needs `cpu()`, and must go on when `m->here[p]` becomes 0.
 
 **Look.** The picture is 240x180, the GBA's 240 pixels plus 20 more rows, scaled in the core to fill 640x480. Copy the GBA game's title, boxes, font, snow, character select, sounds and songs: `gba/src/scenes.cpp`, `sb_ui.cpp`, `sb_text.cpp`, `sb_snow.cpp`.
+
+**Menus.**
+- Going forward starts on the first item; B goes one step back, onto the item you came from. On "Who are you?" in a room, B opens the START menu.
+- Holding the D-pad repeats in the menus and the host's game grid (after 24 frames, then every 8), never in a game.
+- A press left over from the screen before must not do anything: see `since < 20` in `core.c`, and `readable()` in `room.c` for results and the podium.
+- No screen goes on by itself: the how-to, teams, results and podium wait for everyone (`waits()` in `room.c`). What the host decides (START menu) travels as `Row.order`.
+- A goal is at most 165 pixels wide, so it fits in the lobby (`check.sh NAME` warns).
 
 ## What we measured (two Miyoos, direct link, 2026-12-08)
 

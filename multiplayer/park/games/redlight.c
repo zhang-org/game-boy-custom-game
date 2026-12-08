@@ -348,5 +348,5 @@ static int cpu(const void *state, const Match *m, int p) {
     return g->phase == RUNG || seen < stop ? b | (m->held[p] & (BTN_A | BTN_RIGHT)) : b;
 }
 
-const GameDef game_redlight = { "Red Light, Santa", "Sneak up. Freeze when Santa looks", { "+: Right: walk. Let go: freeze", "A: Run. But then you slide!", "B: Ring once. Santa turns round!" },
+const GameDef game_redlight = { "Red Light, Santa", "Freeze when Santa looks!", { "+: Right: walk. Let go: freeze", "A: Run. But then you slide!", "B: Ring once. Santa turns round!" },
                                 10, 0, SONG_VAULT, GAME(Yard), start, step, draw, TEAMS_NO, icon, demo, cpu };

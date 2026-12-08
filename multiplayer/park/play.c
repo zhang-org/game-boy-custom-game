@@ -1,5 +1,5 @@
 // Christmas Park multiplayer in a window on the Mac: ./play.sh 2 opens two windows that can host and join each other.
-// Arrows, X = A, Z = B, Return = Start, Esc closes.
+// Arrows, X = A, Z = B, S = Y, Q = L, W = R, Tab = Select, Return = Start, Esc closes.
 #include <SDL.h>
 #include "../core/libretro.h"
 static SDL_Renderer *ren;
@@ -13,9 +13,9 @@ static void t_poll(void) {}
 static int16_t t_input(unsigned p, unsigned dv, unsigned i, unsigned id) {
     static const struct { unsigned id; SDL_Scancode key; } keys[] = { { RETRO_DEVICE_ID_JOYPAD_LEFT, SDL_SCANCODE_LEFT }, { RETRO_DEVICE_ID_JOYPAD_RIGHT, SDL_SCANCODE_RIGHT }, { RETRO_DEVICE_ID_JOYPAD_UP, SDL_SCANCODE_UP },
         { RETRO_DEVICE_ID_JOYPAD_DOWN, SDL_SCANCODE_DOWN }, { RETRO_DEVICE_ID_JOYPAD_A, SDL_SCANCODE_X }, { RETRO_DEVICE_ID_JOYPAD_B, SDL_SCANCODE_Z }, { RETRO_DEVICE_ID_JOYPAD_START, SDL_SCANCODE_RETURN },
-        { RETRO_DEVICE_ID_JOYPAD_L, SDL_SCANCODE_Q }, { RETRO_DEVICE_ID_JOYPAD_R, SDL_SCANCODE_W }, { RETRO_DEVICE_ID_JOYPAD_SELECT, SDL_SCANCODE_TAB } };
+        { RETRO_DEVICE_ID_JOYPAD_L, SDL_SCANCODE_Q }, { RETRO_DEVICE_ID_JOYPAD_R, SDL_SCANCODE_W }, { RETRO_DEVICE_ID_JOYPAD_SELECT, SDL_SCANCODE_TAB }, { RETRO_DEVICE_ID_JOYPAD_Y, SDL_SCANCODE_S } };
     (void)dv; (void)i;
-    for (int k = 0; p == 0 && k < 7; k++) if (keys[k].id == id) return SDL_GetKeyboardState(NULL)[keys[k].key];
+    for (int k = 0; p == 0 && k < 11; k++) if (keys[k].id == id) return SDL_GetKeyboardState(NULL)[keys[k].key];
     return 0;
 }
 int main(int argc, char **argv) {

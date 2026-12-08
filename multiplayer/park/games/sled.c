@@ -575,5 +575,5 @@ static int cpu(const void *state, const Match *m, int p) {
     return b;
 }
 
-const GameDef game_sled = { "Sled Race", "Be the first one down the hill", { "A: Jump over logs and rocks", "A: Tap once in the air: a boost!", "B: Snowball whoever is ahead" },
+const GameDef game_sled = { "Sled Race", "First one down the hill wins!", { "A: Jump over logs and rocks", "A: Tap once in the air: a flip!", "B: Snowball whoever is ahead" },
                             4, 0, SONG_SLED, GAME(Sled), start, step, draw, TEAMS_NO, icon, demo, cpu };

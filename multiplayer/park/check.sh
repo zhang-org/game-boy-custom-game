@@ -3,10 +3,10 @@
 # Needs the assets (make_assets.py). Fast: a few seconds.
 cd "$(dirname "$0")" && rm -rf "build/$1" && mkdir -p build/$1
 [ build/assets.o -nt assets/assets.c ] || clang -O1 -c assets/assets.c -o build/assets.o || exit 1
-g=$1; [ "$g" = net ] && g=clock
-mkdir -p build/$1/inc/games && echo "DEF(game_$g)" > build/$1/inc/games/list.h && sed 's|"games/list.h"|LIST|' room.c > build/$1/room.c
+g=$1; [ "$g" = net ] && g="clock pingpong hockey"
+mkdir -p build/$1/inc/games && for k in $g; do echo "DEF(game_$k)"; done > build/$1/inc/games/list.h && sed 's|"games/list.h"|LIST|' room.c > build/$1/room.c
 clang -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -Wextra -Wno-missing-field-initializers -I. "-DLIST=\"build/$1/inc/games/list.h\"" \
-    -o build/$1/test test.c build/$1/room.c gfx.c net.c games/$g.c build/assets.o || exit 1
+    -o build/$1/test test.c build/$1/room.c gfx.c net.c $(printf 'games/%s.c ' $g) build/assets.o || exit 1
 [ "$1" = net ] && { build/net/test net; exit; }
 build/$1/test 1 build/$1 || exit 1
 cd build/$1 && for f in *.ppm; do ffmpeg -v error -y -i $f -vf scale=480:-1:flags=neighbor ${f%.ppm}.png; done

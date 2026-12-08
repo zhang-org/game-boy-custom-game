@@ -14,7 +14,7 @@ enum { MISSED, HIT, BOOM, BIG_BRUSH, FAST }; // what an Fx says
 typedef struct {
     int32_t x, y, vx, vy;                               // in the field, ONE is a pixel; x, y is the feet
     int16_t reload, stun, safe, big, skates;            // frames left
-    int8_t dx, dy, moving;                              // where they look
+    int8_t dx, dy, moving, turn;                        // where they look. turn: see move()
     int16_t covered, boss;                              // covered in their paint: frames left
     int32_t bx, by, bvx, bvy, fly;                      // their snowball, fly: frames left
 } Painter;
@@ -77,6 +77,11 @@ static void start(void *state, Match *m) {
     for (int i = 0; i < n; i++) m->score[order[i]] = g->tiles[side(m, order[i])];
 }
 
+// They looked diagonally and hold only one of those two directions now: probably letting go of both
+static int letting_go(const Painter *a, int held) {
+    int dx = !!(held & BTN_RIGHT) - !!(held & BTN_LEFT), dy = !!(held & BTN_DOWN) - !!(held & BTN_UP);
+    return a->dx && a->dy && (dy ? !dx && dy == a->dy : dx == a->dx);
+}
 static void move(Paint *g, Painter *a, int held) {
     int dx = !!(held & BTN_RIGHT) - !!(held & BTN_LEFT), dy = !!(held & BTN_DOWN) - !!(held & BTN_UP);
     int speed = a->skates ? SPEED * 3 / 2 : SPEED;
@@ -84,10 +89,10 @@ static void move(Paint *g, Painter *a, int held) {
     if (dx && dy) speed = speed * 181 / 256;
     a->moving = dx || dy;
     if (a->moving) {
-        a->dx = dx; a->dy = dy;
+        if (!letting_go(a, held) || ++a->turn > 5) { a->dx = dx; a->dy = dy; a->turn = 0; } // they look and throw diagonally for 5 more frames, like in Snow Fort
         a->vx += (dx * speed - a->vx) / 6;
         a->vy += (dy * speed - a->vy) / 6;
-    } else { a->vx = a->vx * 7 / 8; a->vy = a->vy * 7 / 8; }
+    } else { a->vx = a->vx * 7 / 8; a->vy = a->vy * 7 / 8; a->turn = 0; }
     a->x = clampi(a->x + a->vx, EDGE * ONE, (g->w * TILE - EDGE) * ONE);
     a->y = clampi(a->y + a->vy, EDGE * ONE, (g->h * TILE - EDGE) * ONE);
 }
@@ -524,7 +529,7 @@ static int demo(const void *state, const Match *m, int p, int line) {
     if (near < (line > 0 ? 1 << 20 : 50 * 50) && a->reload < 30 && !a->stun) {
         int in_line = abs(fx) < 6 || abs(fy) < 6 || abs(abs(fx) - abs(fy)) < 6;
         b = abs(fx) < 6 ? go(0, fy) : abs(fy) < 6 ? go(fx, 0) : go(fx, fy);
-        return b | (in_line && near < 46 * 46 && !a->reload ? BTN_A : 0);
+        return b | (in_line && near < 46 * 46 && !a->reload && !letting_go(a, b) ? BTN_A : 0);
     }
     b = m->held[p] & BTN_A && a->reload > RELOAD - 14 ? BTN_A : 0; // long enough to see it on the buttons
     if ((m->tick + p * 5) % 20 && m->held[p] & 15) return (m->held[p] & 15) | b;
@@ -541,7 +546,7 @@ static int demo(const void *state, const Match *m, int p, int line) {
 
 // ---- a CPU player. It decides again a few times a second and holds its buttons until then, like a person
 static unsigned luck(const Match *m, int p, unsigned what, unsigned when) { // 0 to 99. The same numbers give the same luck, all game long
-    unsigned game = m->clock - m->tick, h = what * 0x9E3779B1u ^ (when + 1) * 0x85EBCA6Bu ^ (game * 10 + p + 1) * 0xC2B2AE35u; // not m->seed: that changes with every rnd()
+    unsigned game = m->luck, h = what * 0x9E3779B1u ^ (when + 1) * 0x85EBCA6Bu ^ (game * 10 + p + 1) * 0xC2B2AE35u; // not m->seed: that changes with every rnd()
     h = (h ^ h >> 15) * 0x2C1B3C6Du; h = (h ^ h >> 12) * 0x297A2D39u;
     return (h ^ h >> 15) % 100;
 }
@@ -564,7 +569,7 @@ static int cpu(const void *state, const Match *m, int p) {
     if (near < 52 * 52 && a->reload < 10 && luck(m, p, 2, m->tick / 60) < 50 - form / 4) { // go and get them
         int ax = abs(fx), ay = abs(fy), line = ax < 8 || ay < 8 || abs(ax - ay) < 8;
         int b = ax < 8 ? go(0, fy) : ay < 8 ? go(fx, 0) : go(fx, fy);
-        return b | (line && !a->reload && luck(m, p, 3, m->tick) < 60 ? BTN_A : 0);
+        return b | (line && !a->reload && !letting_go(a, b) && luck(m, p, 3, m->tick) < 60 ? BTN_A : 0);
     }
     for (int i = 0; i < ITEMS; i++) { // a present, if it's the nearest one to it, more or less
         const Item *it = &g->item[i];
@@ -588,5 +593,5 @@ static int cpu(const void *state, const Match *m, int p) {
     return go(fx, fy);
 }
 
-const GameDef game_paint = { "Paint the Snow", "Color the most snow in 60 seconds", { "+: Walk to paint", "A: Throw paint at someone", "Hit them: they paint for you!" },
+const GameDef game_paint = { "Paint the Snow", "Color the most snow!", { "+: Walk to paint", "A: Throw paint at someone", "Hit them: they paint for you!" },
                              8, 0, SONG_FLAPPY, GAME(Paint), start, step, draw, TEAMS_CAN, icon, demo, cpu };

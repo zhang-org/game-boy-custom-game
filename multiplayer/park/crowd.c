@@ -10,6 +10,7 @@ static int sock[MAXP];
 static void out(void *ctx, int to, const void *d, int n) { (void)to; if (send(*(int *)ctx, d, n, 0) < 0) {} }
 int main(int argc, char **argv) {
     static _Alignas(8) uint8_t b[65536];
+    time_t t0 = time(NULL);
     int n = argc > 2 ? atoi(argv[2]) : 1, frames = (argc > 3 ? atoi(argv[3]) : 30) * 60, hold[MAXP] = { 0 };
     struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons(55445) };
     struct timespec t;
@@ -19,7 +20,7 @@ int main(int argc, char **argv) {
         sock[i] = socket(AF_INET, SOCK_DGRAM, 0);
         if (connect(sock[i], (struct sockaddr *)&a, sizeof a)) {}
         fcntl(sock[i], F_SETFL, O_NONBLOCK); setsockopt(sock[i], 0, 1, &tos, sizeof tos);
-        net_join(&net[i], out, &sock[i], i);
+        net_join(&net[i], out, &sock[i], i, (uint32_t)t0 * 16 + i + 1);
     }
     clock_gettime(CLOCK_MONOTONIC, &t);
     int64_t next = t.tv_sec * 1000000000LL + t.tv_nsec;

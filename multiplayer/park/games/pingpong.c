@@ -19,8 +19,6 @@
 #define CHEER 50
 #define TRAIL 9
 #define DONE_CHEER 90 // after the last point, before the results
-#define IDLE_SERVE (30 * 60) // a server who does nothing for 30 seconds gets a weak serve, so the match never waits for them
-#define IDLE_END (2 * 60 * 60) // nobody has pressed anything for 2 minutes: the match ends
 
 enum { SERVE, RALLY, POINT, DONE };
 enum { SHOT_PLAIN, SHOT_POWER, SHOT_SMASH, SHOT_SERVE };
@@ -51,7 +49,7 @@ typedef struct {
     int32_t serve_pending, serve_tx, serve_tz, serve_frames, serve_spin, serve_dip;
     int32_t freeze, shake, flash, burst, cheer, trail;
     Spot burst_at, history[TRAIL];
-    int32_t held[2], idle[2]; // idle: frames since the last button
+    int32_t held[2];
     int32_t noises, noise_id[8], noise_who[8]; // the sounds of this step. who: 1 side 0 hears it, 2 side 1, 3 everyone
 } Pong;
 
@@ -324,7 +322,6 @@ static void serve(Pong *g, int b, int quality) { // 0 weak, 1 ok, 2 strong, 3 pe
 static void serve_bar(Pong *g, int b, int pressed) {
     Player *me = &g->p[g->server];
     int s = side(g->server);
-    if (!g->aiming && g->timer >= IDLE_SERVE) { g->aiming = 1; serve(g, 0, 0); return; }
     if (g->wait_release) {
         if (!(b & (BTN_A | BTN_B))) g->wait_release = 0;
         return;
@@ -445,7 +442,6 @@ static void play(Pong *g, const int buttons[2]) {
     count_down(&g->shake); count_down(&g->flash); count_down(&g->burst); count_down(&g->cheer);
     if (g->freeze > 0) { g->freeze--; return; } // held[] stays, so a press now still counts after
     g->held[0] = buttons[0]; g->held[1] = buttons[1];
-    for (int p = 0; p < 2; p++) g->idle[p] = buttons[p] ? 0 : g->idle[p] + 1;
 
     for (int p = 0; p < 2; p++) {
         Player *me = &g->p[p];
@@ -491,7 +487,7 @@ static void step(void *state, Match *m) {
     play(g, buttons);
     for (int i = 0; i < g->noises; i++) sfx(m, g->noise_id[i], g->noise_who[i] == 3 ? EVERYONE : g->seat[g->noise_who[i] - 1]);
     for (int p = 0; p < 2; p++) m->score[g->seat[p]] = g->score[p];
-    if (g->phase == DONE ? g->timer >= DONE_CHEER : g->idle[0] >= IDLE_END && g->idle[1] >= IDLE_END) m->over = 1; // a rally that never ends: the room stops any game after 10 minutes
+    if (g->phase == DONE && g->timer >= DONE_CHEER) m->over = 1;
 }
 
 // ---- drawing. Positions are from the middle of a 240x160 screen, like in Christmas Park.
@@ -783,4 +779,4 @@ static int cpu(const void *state, const Match *m, int p) {
 }
 
 const GameDef game_pingpong = { "Ping Pong", "First to 5 points, 2 ahead", { "+: Move. You hit by yourself", "A: Hold, let go to serve, smash", "B: The same with your backhand" },
-                                2, 0, SONG_PINGPONG, GAME(Pong), start, step, draw, TEAMS_NO, icon, demo, cpu };
+                                2, 0, SONG_PINGPONG, GAME(Pong), start, step, draw, TEAMS_NO, icon, demo, cpu, .charge = 1 };

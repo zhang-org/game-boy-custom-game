@@ -15,7 +15,7 @@ static int skill[MAXP], lapse[MAXP], order[MAXP];
 
 static void begin(const GameDef *g, int n) {
     memset(&now, 0, sizeof now);
-    now.m.seed = dice | 1; now.m.players = n; now.m.endless = getenv("ENDLESS") != NULL;
+    now.m.seed = dice | 1; now.m.luck = dice; now.m.players = n; now.m.endless = getenv("ENDLESS") != NULL;
     for (int i = 0; i < MAXP; i++) order[i] = i;
     for (int i = MAXP - 1; i; i--) { int j = roll(i + 1), t = order[i]; order[i] = order[j]; order[j] = t; }
     for (int p = 0; p < MAXP; p++) { now.m.here[p] = p < n; now.m.who[p] = order[p]; skill[p] = roll(3); lapse[p] = 0; }

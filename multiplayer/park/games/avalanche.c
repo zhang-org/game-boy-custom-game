@@ -622,7 +622,7 @@ static void draw(const void *state, const Match *m, int me) {
     }
 
     if (g->buried) {
-        if (g->buried < 85 && !m->over) { snprintf(t, sizeof t, "You ran %d m!", (int)m->points); text_big(120, 72, "Buried!", RED, 2); text(120, 98, g->endless ? t : g->wiped > 1 ? "The snow was faster" : "One more try, from the flag!", DARK); }
+        if (g->buried < 85) { snprintf(t, sizeof t, "You ran %d m!", (int)m->points); text_big(120, 72, "Buried!", RED, 2); text(120, 98, g->endless ? t : g->wiped > 1 ? "The snow was faster" : "One more try, from the flag!", DARK); }
     } else if (g->done) {
         snprintf(t, sizeof t, g->catches == 1 ? "Caught once" : g->catches ? "Caught %d times" : "Never caught!", (int)g->catches);
         text(120, 171, t, YELLOW);
@@ -716,5 +716,5 @@ static int cpu(const void *state, const Match *m, int p) {
 }
 
 static const Endless endless = { "Run! How far can you get?", { NULL }, "m", 1, 0 };
-const GameDef game_avalanche = { "Avalanche Run", "Outrun the snow! Help each other!", { "+: Run. A: Jump (hold: higher)", "B: Pull friends up, kick walls", "A: Tap, tap, tap to get free" },
+const GameDef game_avalanche = { "Avalanche Run", "Outrun the snow together!", { "A: Jump. Hold: higher", "B: Pull friends up, kick walls", "A: Tap, tap, tap to get free" },
                                  10, 1, SONG_AVALANCHE, GAME(Run), start, step, draw, TEAMS_NO, icon, demo, cpu, &endless };

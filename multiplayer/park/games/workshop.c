@@ -919,6 +919,6 @@ static int cpu(const void *state, const Match *m, int p) {
     return best.cost == 1 << 20 ? 0 : cpu_go(g, m, p, &best);
 }
 
-static const Endless endless = { "Make toys until 3 cards are late", { NULL }, "toys", 1, 0 };
-const GameDef game_workshop = { "Toy Workshop", "Make the toys on the cards in time", { "A: Take, put down, give, throw", "B: Hold to saw, sew, build, wrap", "Saw wood, sew cloth, build, wrap" },
+static const Endless endless = { "Make toys until 3 are late", { NULL }, "toys", 1, 0 };
+const GameDef game_workshop = { "Toy Workshop", "Make the toys on the cards", { "A: Take, put down, give, throw", "B: Hold to saw, sew, build, wrap", "Saw wood, sew cloth, build, wrap" },
                                 4, 1, SONG_WORKSHOP, GAME(Shop), start, step, draw, TEAMS_NO, icon, demo, cpu, &endless };

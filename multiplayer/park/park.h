@@ -6,7 +6,8 @@
 // - The state starts as zeros and must fit in GAME_BYTES. It is copied often, so keep it small.
 // - draw() and everything it calls only reads. "me" (your seat, or -1 if you only watch) changes the picture, never the rules.
 // - A player can disappear at any moment (m->here[p] becomes 0). The game must go on and end without them.
-// - Every game must end by itself, also when nobody presses anything: set m->over.
+// - Nothing ends, serves or plays because people do nothing: it waits for them, like on a couch (decision 0127). A real clock, like a round's time limit, is fine.
+//   At the end set m->over.
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
@@ -44,10 +45,11 @@ typedef struct {
     int32_t points;         // endless: the score you reached together. It never goes down; keep it right at all times
     int32_t over;           // set to 1 when the game has ended. The shared code then shows "Finish!" over your last picture, and the places
     Noise noise[8];
-    int32_t next_noise, clock;  // for sfx(), and clock - tick is a number that stays the same during one game: good for a CPU's luck
+    int32_t next_noise, clock;  // for sfx()
+    int32_t luck;               // another number every game, and it stays the same during one: good for a CPU's luck
 } Match;
 
-// The endless version of a game: harder and harder until you lose, also for very good players and CPUs. Nobody pressing anything must lose within 2 minutes
+// The endless version of a game: harder and harder until the game itself beats you, also very good players and CPUs. It never ends because nobody presses anything
 typedef struct {
     const char *goal;       // like GameDef's
     const char *how[3];     // like GameDef's; how[0] NULL: the same lines
@@ -57,7 +59,7 @@ typedef struct {
 } Endless;
 typedef struct {
     const char *name;       // at most 16 letters
-    const char *goal;       // one line of at most 38 letters, for the game list and the how-to card
+    const char *goal;       // one line of at most 165 pixels (about 28 letters), for the game list, the lobby and the how-to card
     const char *how[3];     // how-to lines, at most 34 letters each. A button first, then a colon: "A: Jump", "+: Move"
     int max, together, song, size;
     void (*start)(void *state, Match *m);
@@ -71,6 +73,7 @@ typedef struct {
     int (*cpu)(const void *state, const Match *m, int p); // buttons for a CPU player, after demo in the list. Runs on every Miyoo and again after a correction: only whole numbers,
                                                           // no statics, nothing but state and m. "Luck" comes from a hash of m->seed, m->tick and p, never from rnd()
     const Endless *endless; // NULL: it has no endless version
+    int charge;             // 1: letting go of A or B shoots. Then one that was let go during a pause stays down until it's pressed again
 } GameDef;
 enum { TEAMS_NO, TEAMS_CAN, TEAMS_ALWAYS };
 #define GAME(type) sizeof(type) // for size

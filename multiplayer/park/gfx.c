@@ -69,7 +69,18 @@ static void blit(const Sheet *s, int f, int cx, int cy, int flip, int zoom, int 
             else rect(left + u * zoom, top + y * zoom, zoom, zoom, c);
         }
 }
-void sprite(const Sheet *s, int f, int cx, int cy, int flip) { blit(s, f, cx, cy, flip, 1, -1); }
+// A small "CPU" on the people a CPU plays for: every picture of them is noted while a game draws, so no game has to know about it
+static int marked, spots;
+static struct { int16_t x, y; } spot[40];
+static void note(const Sheet *s, int cx, int cy) {
+    for (int c = 0; c < 10; c++) if (marked >> c & 1 && (s == &art_mini[c] || s == &art_people[c]) && cx > 0 && cx < GW && cy > 0 && cy < GH && spots < 40) { spot[spots].x = cx; spot[spots++].y = cy - s->h / 2; }
+}
+void marks(int who) { // who: characters (bits). 0: draws the marks
+    static const char *const cpu[] = { "kkkkkkkkkkkkk", "kkYYkYYYkYkYk", "kYkkkYkYkYkYk", "kYkkkYYYkYkYk", "kYkkkYkkkYkYk", "kkYYkYkkkYYYk", "kkkkkkkkkkkkk" };
+    for (int i = 0; i < spots && !who; i++) art(cpu, 7, clampi(spot[i].x, 6, GW - 7), clampi(spot[i].y - 2, 3, GH - 4), 0);
+    marked = who; spots = 0;
+}
+void sprite(const Sheet *s, int f, int cx, int cy, int flip) { blit(s, f, cx, cy, flip, 1, -1); if (marked) note(s, cx, cy); }
 void sprite_big(const Sheet *s, int f, int cx, int cy, int flip, int zoom) { blit(s, f, cx, cy, flip, zoom, -1); }
 void sprite_flat(const Sheet *s, int f, int cx, int cy, int flip, int color) { blit(s, f, cx, cy, flip, 1, color); }
 void art(const char *const *rows, int count, int cx, int cy, int flip) {
