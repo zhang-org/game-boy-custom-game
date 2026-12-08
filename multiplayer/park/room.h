@@ -2,12 +2,12 @@
 #pragma once
 #include <stddef.h>
 #include "park.h"
-#define PARK_VERSION 5 // add 1 when the rules of any game or the packets change: only equal versions play together
+#define PARK_VERSION 6 // add 1 when the rules of any game or the packets change: only equal versions play together
 #define SW 640
 #define SH 480
 #define BTN_END 64 // only the host (seat 0) can send it: stop the game, back to the lobby
 #define BTN_SKIP (BTN_LEFT | BTN_RIGHT) // START on the how-to pages: no d-pad can press both at once
-#define PARTY_MAX 4 // Adam's choice (decision 0118); everything also works with 10
+#define PARTY_MAX 10 // Adam, 2026-12-08. Only games that fit everyone in the room are picked
 #define PARTY game_count // the last entry of the game list
 
 typedef struct { uint16_t present, known; uint8_t in[MAXP]; } Row; // one frame: who is connected, and their buttons.
