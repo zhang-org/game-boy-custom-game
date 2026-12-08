@@ -6,7 +6,7 @@ Makes a ready-to-gift Christmas Park SD card from an Onion setup folder.
 Same job as make-card.sh (the Mac version); change both together. The card must
 be empty and FAT32. This never formats or deletes anything on it and never
 changes the setup folder. What isn't copied: card-leave-out.txt. What is added
-(favourite, first start, menu options): the folder card-files. See
+(favourite, Recents, menu options): the folder card-files. See
 docs/miyoo-setup.md. Works in Windows PowerShell 5.1.
 
 .PARAMETER Source
@@ -119,7 +119,7 @@ function Add-Tree([string]$dir) {
   }
 }
 $CardFiles = Join-Path $PSScriptRoot 'card-files'
-if (-not (Test-Path -LiteralPath (Join-Path $CardFiles '.tmp_update\cmd_to_run.sh'))) { Die "the folder card-files is missing (it belongs next to this script)." }
+if (-not (Test-Path -LiteralPath (Join-Path $CardFiles 'Roms\favourite.json'))) { Die "the folder card-files is missing (it belongs next to this script)." }
 Add-Tree $CardFiles
 # The consoles in the Games menu. One the setup doesn't have comes from its Package Manager, copied like that does it.
 foreach ($e in 'FC', 'SFC', 'GB', 'GBC', 'GBA', 'ATARI', 'PSX') {
@@ -262,6 +262,6 @@ if ($LASTEXITCODE -ne 0) { Die "setup-card.ps1 failed." }
 Test-Card
 Say ""
 Say "Left out: old games, saves, lists and logs."
-Say "Menu: first start opens Christmas Park, then the Favorites tab; Christmas Park is the only favourite; Recents tab on; theme $Theme; battery percentage on; menu music off. Consoles: $((Get-ChildItem -LiteralPath (D 'Emu') -Directory | ForEach-Object { $_.Name }) -join ' ')"
+Say "Menu: every start opens the main menu, never a game; Christmas Park is the only favourite; Recents tab on; theme $Theme; battery percentage on; menu music off. Consoles: $((Get-ChildItem -LiteralPath (D 'Emu') -Directory | ForEach-Object { $_.Name }) -join ' ')"
 Say "Changed: RetroArch autosave every 5 s; MENU+L2, MENU+R2 (load, save state) and MENU+R (fast forward) off; Wi-Fi off; battery icon below 20%, save and exit at 5%; save guard installed."
 Say "Done. Eject the card, put it back in and run the same command with -Check at the end. Then it's ready."

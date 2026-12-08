@@ -8,7 +8,7 @@
 #
 # The card must be empty and FAT32. This never formats or deletes anything on it
 # and never changes the setup folder. What isn't copied: card-leave-out.txt.
-# What is added (favourite, first start, menu options): the folder card-files.
+# What is added (favourite, Recents, menu options): the folder card-files.
 # See docs/miyoo-setup.md. Change make-card.ps1 (Windows) together with this.
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -83,7 +83,7 @@ TWICE="$(cat "$WORK/files" "$WORK/dirs" | tr 'A-Z' 'a-z' | sort | uniq -d | head
 # --- what to add ------------------------------------------------------------
 # All of it is put together in $WORK/add first, laid out like the card.
 ADD="$WORK/add"; mkdir "$ADD"
-[ -f "$HERE/card-files/.tmp_update/cmd_to_run.sh" ] || die "the folder card-files is missing (it belongs next to this script)."
+[ -f "$HERE/card-files/Roms/favourite.json" ] || die "the folder card-files is missing (it belongs next to this script)."
 cp -R "$HERE/card-files/." "$ADD/" || die "could not read card-files."
 # The consoles in the Games menu. One the setup doesn't have comes from its Package Manager, copied like that does it.
 for E in FC SFC GB GBC GBA ATARI PSX; do
@@ -204,6 +204,6 @@ sync
 check_card
 say ""
 say "Left out: old games, saves, lists and logs."
-say "Menu: first start opens Christmas Park, then the Favorites tab; Christmas Park is the only favourite; Recents tab on; theme $THEME; battery percentage on; menu music off. Consoles: $(ls "$DST/Emu" | tr '\n' ' ')"
+say "Menu: every start opens the main menu, never a game; Christmas Park is the only favourite; Recents tab on; theme $THEME; battery percentage on; menu music off. Consoles: $(ls "$DST/Emu" | tr '\n' ' ')"
 say "Changed: RetroArch autosave every 5 s; MENU+L2, MENU+R2 (load, save state) and MENU+R (fast forward) off; Wi-Fi off; battery icon below 20%, save and exit at 5%; save guard installed."
 say "Done. Eject the card, put it back in and run the same command with --check at the end. Then it's ready."

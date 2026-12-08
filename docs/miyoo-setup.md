@@ -16,7 +16,7 @@ You need the **Onion setup folder** (`Onion OS Setup`: Onion v4.3.1-1, already i
 
 That's a finished card. It never formats or deletes anything, only takes an empty card, and doesn't change the setup folder.
 
-**First start:** Christmas Park opens by itself. After leaving the game, the menu opens on the Favorites tab, with Christmas Park as the only favourite. There is no old game, save or play time on it. Holding MENU while it starts skips the game.
+**Every start**, the first one too, opens Onion's main menu, even if the Miyoo was switched off or lost power in a game ([decision 0115](decisions/0115-boot-to-main-menu.md)). Christmas Park is under Favorites, as the only favourite, and in Recents. There is no old game, save or play time on it. To go back to starting in the last game: Apps, Tweaks, System, Startup, "Auto-resume last game".
 
 **What it changes** compared with the setup folder:
 
@@ -26,7 +26,7 @@ That's a finished card. It never formats or deletes anything, only takes an empt
 | Hotkeys off | MENU+L2 (load state), MENU+R2 (save state), MENU+R (fast forward) |
 | Wi-Fi | off, saves battery (Settings turns it on) |
 | Battery | Onion's red icon below 20%, save and exit at 5% |
-| Start | the first start opens Christmas Park (later ones only if it was switched off in the game); the menu starts on Favorites |
+| Start | always the main menu, never a game (Onion's "Auto-resume last game" is off) |
 | Favourites, Recents | Christmas Park is the only favourite, with its cover picture; the Recents tab is on and starts with Christmas Park in it, so MENU in the game never shows an empty list |
 | Games menu | NES, SNES, GB, GBC, GBA, Atari 2600, PSX; empty until you put games in `Roms/FC`, `SFC`, `GB`, `GBC`, `GBA`, `ATARI`, `PS` |
 | Look | theme "3DS mini by MarsTaco" (the others are still there), battery percentage shown |
@@ -39,8 +39,8 @@ Volume, brightness and the 15-minute sleep stay as in the setup folder. `--keep-
 
 Once per new version of these scripts. Then erase that card and make it again, so nobody gets your test save.
 
-1. **Power cut:** earn a high score or an ornament (a small disk blinks in the top right). **Wait 15 seconds**, then take the battery out while it's on and not charging. (Holding POWER saves properly, so it proves nothing.) Start again: it must still be there.
-2. **Repair:** switch off. On the computer, replace `Saves/CurrentProfile/saves/mGBA/christmas_park.srm` with an empty file of the same name. Start again: everything must be back.
+1. **Power cut:** earn a high score or an ornament (a small disk blinks in the top right). **Wait 15 seconds**, then take the battery out while it's on and not charging. (Holding POWER saves properly, so it proves nothing.) Start again: the main menu must open. Open the game: it must still be there.
+2. **Repair:** switch off. On the computer, replace `Saves/CurrentProfile/saves/mGBA/christmas_park.srm` with an empty file of the same name. Start again and open the game: everything must be back.
 3. **Battery warning:** unplugged, in Onion's Terminal app (install it with Package Manager), type `echo 14 > /tmp/percBat`, then start the game. Within 25 seconds a yellow line at the bottom left says "Battery low: 14%. Please charge me!" for about 9 seconds.
 4. **Is the guard running?** After playing, `Saves/CurrentProfile/christmas_park_backup/mGBA/new.srm` is on the card.
 
@@ -72,7 +72,8 @@ It puts the new version on the card under the same name (so the save still belon
 
 - Change each `.sh` together with its `.ps1`. **The `.ps1` files have not been run on Windows yet:** try the first one on an empty folder instead of a card.
 - The setup's Onion starts GBA games with mGBA (32 KB saves, in `saves/mGBA/`). Newer Onion versions use gpSP (128 KB, `saves/gpSP/`). The guard handles both.
-- `card-files/` is copied onto the card as it is (it has hidden files): the favourite, the first start (`cmd_to_run.sh`), the menu options and the battery percentage. In `.tmp_update/config/`, `.name` means on and `.name_` off.
+- `card-files/` is copied onto the card as it is (it has hidden files): the favourite, Recents, the menu options and the battery percentage. In `.tmp_update/config/`, `.name` means on and `.name_` off.
+- **Starting in the main menu** is `.noAutoStart` (Onion then deletes `cmd_to_run.sh`, the last game, at every start), 0 in `startup/tab` and `startup/app` (both in `.tmp_update/config/`), and `.tmp_update/startup/boot_to_menu.sh`. That last one is for power lost while the GameSwitcher (MENU in a game) is open: Onion would open it again.
 - The card has no `active_theme` file on purpose. At the first start Onion sees that it doesn't match `system.json` and applies the theme itself.
 - PSX needs no BIOS file: the core has a built-in substitute. A few games may still want a real one.
 - `GBA_cache6.db` is Onion's game list with the name "Christmas Park" in it. After "Refresh roms" Onion makes its own, and the game is called `christmas_park`.
