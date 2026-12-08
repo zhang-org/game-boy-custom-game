@@ -1,8 +1,10 @@
 #!/bin/bash
 # Makes a ready-to-gift Christmas Park SD card from an Onion setup folder.
 #
-# Usage: tools/miyoo/make-card.sh <Onion setup folder> <SD card or empty folder> --rom <christmas_park.gba> [--keep-gbc] [--check]
+# Usage: tools/miyoo/make-card.sh <Onion setup folder> <SD card or empty folder> --rom <christmas_park.gba> [--keep-gbc] [--multiplayer <folder>] [--check]
 #   --keep-gbc  also copy Roms/GBC/pingpong.gbc (the old Ping Pong)
+#   --multiplayer  the folder multiplayer/park/build/card/ChristmasPark: opening the game then first
+#               shows Single-player / Multi-player (decision 0119). Give it with --check too.
 #   --check     copy nothing: compare a card made before with the folder. Use it
 #               after taking the card out and in again, before its first start.
 #
@@ -16,13 +18,15 @@ say()  { printf '%s\n' "$*"; }
 die()  { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 export LC_ALL=C COPYFILE_DISABLE=1      # (no ._ files)
 
-SRC=""; DST=""; ROM=""; KEEPGBC=0; CHECK=0
+SRC=""; DST=""; ROM=""; KEEPGBC=0; CHECK=0; MULTI=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --rom)      [ $# -ge 2 ] || die "--rom needs a file name"; ROM="$2"; shift 2 ;;
     --keep-gbc) KEEPGBC=1; shift ;;
     --check)    CHECK=1; shift ;;
-    -h|--help)  sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --multiplayer) [ $# -ge 2 ] || die "--multiplayer needs a folder"; MULTI="$2"; shift 2
+                [ -f "$MULTI/park_libretro.so" ] && [ -f "$MULTI/park.sh" ] || die "'$MULTI' is not the multiplayer build (multiplayer/park/build.sh makes it)." ;;
+    -h|--help)  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*)         die "unknown option: $1 (try --help)" ;;
     *)          if [ -z "$SRC" ]; then SRC="$1"; elif [ -z "$DST" ]; then DST="$1"; else die "too many names: '$1' (put names with spaces in quotes)"; fi; shift ;;
   esac
@@ -100,12 +104,19 @@ ZIP="$SRC/Themes/$THEME.zip"
 if [ -f "$ZIP" ]; then
   mkdir -p "$ADD/Themes"; unzip -q "$ZIP" "$THEME/*" -d "$ADD/Themes" || die "could not unpack '$ZIP'."
   { md5 -q "$ZIP" 2>/dev/null || md5sum < "$ZIP" | cut -d' ' -f1; } > "$ADD/Themes/$THEME/md5hash"
+  # the scroll bar under the main menu's icons (decision 0126)
+  if command -v ffmpeg > /dev/null && command -v ffprobe > /dev/null; then sh "$HERE/scroll-icons.sh" "$ADD/Themes/$THEME/skin" > /dev/null || die "could not add the scroll bar to the theme."
+  else say "Note: no ffmpeg on this computer, so the main menu gets no scroll bar (decision 0126)."; fi
 fi
 [ -f "$ADD/Themes/$THEME/config.json" ] || [ -f "$SRC/Themes/$THEME/config.json" ] || die "the theme '$THEME' is not in the setup folder."
 [ ! -f "$HERE/christmas_park.png" ] || cp "$HERE/christmas_park.png" "$ADD/Roms/GBA/Imgs/christmas_park.png" || die "could not read christmas_park.png."
 # Christmas Park always starts at its title screen: one more line in Onion's launch script for GBA games
 mkdir -p "$ADD/Emu/GBA"
 awk '{ print } NR == 1 { print "sh /mnt/SDCARD/.tmp_update/startup/christmas_park_title.sh \"$1\"" }' "$SRC/Emu/GBA/launch.sh" > "$ADD/Emu/GBA/launch.sh" || die "could not read Emu/GBA/launch.sh."
+if [ -n "$MULTI" ]; then # the Single-player / Multi-player screen comes first; it answers whether to go on with the GBA game. The last line: Settings > Multi-player in the GBA game (0125)
+  mkdir -p "$ADD/ChristmasPark"; cp "$MULTI"/* "$ADD/ChristmasPark/" || die "could not read '$MULTI'."
+  awk '{ print } NR == 2 { print "sh /mnt/SDCARD/ChristmasPark/park.sh \"$1\" || exit 0" } END { print "\n[ ! -f /tmp/park/multi ] || exec sh \"$0\" \"$1\"" }' "$ADD/Emu/GBA/launch.sh" > "$WORK/launch" && mv "$WORK/launch" "$ADD/Emu/GBA/launch.sh" || die "could not change launch.sh."
+fi
 chmod 755 "$ADD/Emu/GBA/launch.sh"
 find "$ADD" \( -name '._*' -o -name .DS_Store \) -type f -exec rm -f {} +
 list "$ADD" f > "$WORK/addfiles"; list "$ADD" d > "$WORK/adddirs"

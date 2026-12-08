@@ -1,0 +1,7 @@
+display_name = "Christmas Park"
+corename = "Christmas Park"
+categories = "Game"
+supported_extensions = "park"
+display_version = "1"
+supports_no_game = "true"
+savestate = "false"

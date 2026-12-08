@@ -29,13 +29,15 @@ That's a finished card. It never formats or deletes anything, only takes an empt
 | Start | always the main menu, never a game (Onion's "Auto-resume last game" is off) |
 | Christmas Park | always starts at its title screen, also after switching off in the game; only going back from the GameSwitcher (MENU in the game) keeps your place. Other games go on where you left off, as Onion does it |
 | MENU button | on Onion's screens it opens the options, with "Refresh roms" in a game list (Onion's default opens the GameSwitcher); in a game it still opens the GameSwitcher |
-| Favourites, Recents | Christmas Park is the only favourite, with its cover picture; the Recents tab is on and starts with Christmas Park in it, so MENU in the game never shows an empty list |
+| Favourites, Recents | Christmas Park is the only favourite, with its cover picture. The Recents tab is on and starts with Christmas Park in it. Onion shows four of the five icons, so a small scroll bar under the selected one shows all five ([decision 0126](decisions/0126-main-menu-scroll-bar.md)) |
 | Games menu | NES, SNES, GB, GBC, GBA, Atari 2600, PSX; empty until you put games in `Roms/FC`, `SFC`, `GB`, `GBC`, `GBA`, `ATARI`, `PS` |
 | Look | theme "3DS mini by MarsTaco" (the others are still there), battery percentage shown |
 | Sound | menu music off, mute off; games and menu clicks keep their sound |
 | New | the save guard (below) |
 
 Volume, brightness and the 15-minute sleep stay as in the setup folder. `--keep-gbc` (`-KeepGbc`) also copies the old Game Boy Color Ping Pong. What isn't copied is listed in `tools/miyoo/card-leave-out.txt`.
+
+**Multiplayer (not released yet).** `--multiplayer multiplayer/park/build/card/ChristmasPark` (`-Multiplayer`) makes Christmas Park open with a Single-player / Multi-player screen. It also makes Settings > Multi-player in the GBA game work (decision 0125). `multiplayer/park/build.sh` makes that folder (Mac only for now). Give the option with `--check` too. Nearby games need no Wi-Fi settings; Home Wi-Fi and Far away need the Miyoo connected to Wi-Fi once in Onion's settings.
 
 ## Test one card on a real Miyoo
 
@@ -77,6 +79,7 @@ It puts the new version on the card under the same name (so the save still belon
 - `card-files/` is copied onto the card as it is (it has hidden files): the favourite, Recents, the menu options and the battery percentage. In `.tmp_update/config/`, `.name` means on and `.name_` off.
 - **Starting in the main menu** is `.noAutoStart` (Onion then deletes `cmd_to_run.sh`, the last game, at every start), 0 in `startup/tab` and `startup/app` (both in `.tmp_update/config/`), and `.tmp_update/startup/boot_to_menu.sh`. That last one is for power lost while the GameSwitcher (MENU in a game) is open: Onion would open it again.
 - **Starting at the title screen** is `.tmp_update/startup/christmas_park_title.sh`. It renames the game's automatic save state to `.old` at every boot, and when the game is opened from the menu: make-card adds a line to `Emu/GBA/launch.sh` for that. An Onion update can take that line out; then only the boot part works.
+- **The main menu's scroll bar** is drawn into the theme's icons by `scroll-icons.sh`, which `make-card.sh` runs. It needs ffmpeg. `make-card.ps1` doesn't do it yet.
 - The card has no `active_theme` file on purpose. At the first start Onion sees that it doesn't match `system.json` and applies the theme itself.
 - PSX needs no BIOS file: the core has a built-in substitute. A few games may still want a real one.
 - `GBA_cache6.db` is Onion's game list with the name "Christmas Park" in it. After "Refresh roms" Onion makes its own, and the game is called `christmas_park`.

@@ -900,6 +900,7 @@ namespace sb
             CREDITS,            // Settings > Credits: the ending's credits roll, then the map again (no progress)
             TITLE,              // Settings > Title Screen: the title, the save files, character select, then the map again
             SAVE_EXIT,          // Settings > Save & Exit: save, then the save files ("Saved! You can switch off now.")
+            MULTIPLAYER,        // Settings > Multi-player: save, then the Miyoo closes the game and opens Multi-player (0125)
             RESET,              // Settings > Reset story (confirmed twice): clear the story (records stay), then the
                                 // title and character select, and the map plays the intro as on a new cartridge
 #ifdef SB_DEV
@@ -916,10 +917,10 @@ namespace sb
             START_MENU_ORNAMENTS, START_MENU_HIGH_SCORES, START_MENU_CHARACTER, START_MENU_SETTINGS
         };
 
-        // Start > Settings' items, in order (settings_menu(), decisions 0064 and 0109).
+        // Start > Settings' items, in order (settings_menu(), decisions 0064, 0109 and 0125).
         enum settings_item
         {
-            SETTINGS_SAVE_EXIT, SETTINGS_TITLE, SETTINGS_CREDITS, SETTINGS_RESET, SETTINGS_BACK
+            SETTINGS_SAVE_EXIT, SETTINGS_MULTIPLAYER, SETTINGS_TITLE, SETTINGS_CREDITS, SETTINGS_RESET, SETTINGS_BACK
         };
 
         // The earned (or, with `awarded`, the handed-over) tiers of every game, 2 bits per game.
@@ -1022,6 +1023,41 @@ namespace sb
                 back_to = play_credits() ? int(START_MENU_SETTINGS) : -1;
                 SB_SCENE_END();
                 break;
+
+            case action::MULTIPLAYER:
+            {
+                // The Miyoo closes the game here, usually within 7 seconds: the emulator writes the save file every 5.
+                // Still here after 20: there's no Multi-player on this machine. No way back before that, or the game
+                // would close later in the middle of something.
+                SB_SCENE_BEGIN("multiplayer");
+                save_write();
+                save_ask_multiplayer();
+                bn::bg_palettes::set_transparent_color(bn::color(14, 20, 29));
+                {
+                    snowfall snow(16, 3);
+                    label title, line;
+                    panel(3, 6, 24, 7);
+                    title.set(0, -14, "Saving your game...", text_color::RED, align::CENTER);
+                    line.set(0, 6, "Opening Multi-player", text_color::DARK, align::CENTER);
+                    fade_in(8);
+
+                    for(int t = 0; t < 60 * 20; ++t)
+                    {
+                        snow.update();
+                        update();
+                    }
+
+                    title.clear();
+                    line.clear();
+                    panel_clear();
+                    message("Your game is saved.", "But Multi-player didn't open.", "It needs a Christmas Park Miyoo.");
+                    fade_out(8);
+                }
+                panel_clear();
+                back_to = START_MENU_SETTINGS;
+                SB_SCENE_END();
+                break;
+            }
 
             case action::SAVE_EXIT:
             case action::RESET:
@@ -1516,13 +1552,13 @@ namespace sb
             return choice < 0 ? cancel : choice;
         }
 
-        // Start > Settings (decisions 0064 and 0109): Save & Exit, Title Screen, Credits, Reset story (asked twice), Back.
+        // Start > Settings (decisions 0064, 0109 and 0125): Save & Exit, Multi-player, Title Screen, Credits, Reset story (asked twice), Back.
         // Returns what the map closes itself for (run_exit_action()), or NONE: Back or B, to the Start menu. "No" (or B)
         // to the reset comes back here. `choice`: the item it opens on.
         action settings_menu(int choice)
         {
             SB_DEV_ONLY(++g_dev_settings_opened;)
-            constexpr bn::string_view items[] = { "Save & Exit", "Title Screen", "Credits", "Reset story", "Back" };
+            constexpr bn::string_view items[] = { "Save & Exit", "Multi-player", "Title Screen", "Credits", "Reset story", "Back" };
 
             while(true)
             {
@@ -1532,6 +1568,9 @@ namespace sb
                 {
                 case SETTINGS_SAVE_EXIT:
                     return action::SAVE_EXIT;
+
+                case SETTINGS_MULTIPLAYER:
+                    return action::MULTIPLAYER;
 
                 case SETTINGS_TITLE:
                     return action::TITLE;

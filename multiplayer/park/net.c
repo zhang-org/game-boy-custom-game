@@ -1,0 +1,299 @@
+#include "net.h"
+
+#define MAGIC 0x31504358u // "XCP1": change the number when the rules or packets change
+enum { HELLO = 1, INPUT, BYE, STATE, ROWS, FULL, OLD };
+typedef struct { uint32_t magic, version; uint8_t type, chr, count, delay; int32_t frame, have; int32_t lead; uint8_t in[48]; } Up; // in: the last count frames, oldest first
+typedef struct { uint32_t magic, version; uint8_t type, seat, count, delay; int32_t frame, final, first, lead, hash_frame; uint32_t hash, bars; Row rows[64]; } Down;
+typedef struct { uint32_t magic, version; uint8_t type, seat, pad[2]; int32_t frame, host_frame; Room room; } State;
+
+static uint32_t hash_of(const Room *r) {
+    const uint32_t *w = (const uint32_t *)r;
+    uint32_t h = 2166136261u;
+    for (unsigned i = 0; i < sizeof *r / 4; i++) h = (h ^ w[i]) * 16777619u;
+    return h;
+}
+static uint32_t version(void) { // both sides need the same games
+    uint32_t v = sizeof(Room) * 31 + game_count;
+    for (int g = 0; g < game_count; g++) v = v * 33 + games[g]->size * 7 + games[g]->max;
+    return v * 33 + PARK_VERSION;
+}
+static Row *row(Net *n, int f) { return &n->rows[f & (HISTORY - 1)]; }
+
+// Anyone whose buttons for a frame haven't arrived keeps holding what they held before.
+static Row guess(Net *n, int f) {
+    Row r = *row(n, f);
+    if (f > n->newest) { // the host hasn't told us who is here yet
+        r.present = n->hosting ? r.present : row(n, n->newest)->present;
+    }
+    for (int p = 0; p < MAXP; p++) {
+        if (r.known >> p & 1 || !(r.present >> p & 1)) continue;
+        r.in[p] = 0;
+        for (int k = f - 1; k > f - 60 && k >= 0; k--) {
+            const Row *o = row(n, k);
+            if (!(o->present >> p & 1)) break;
+            if (o->known >> p & 1) { // but never repeat the character id someone joins with
+                r.in[p] = k > 0 && row(n, k - 1)->present >> p & 1 ? o->in[p] : 0;
+                break;
+            }
+        }
+    }
+    r.known = 0; // not part of the game
+    for (int p = 0; p < MAXP; p++) if (!(r.present >> p & 1)) r.in[p] = 0;
+    return r;
+}
+static bool same(const Row *a, const Row *b) { return a->present == b->present && !memcmp(a->in, b->in, MAXP); }
+
+static void advance(Net *n, int target) { // plays up to (not including) frame target
+    while (n->basef <= n->final && n->basef < target) {
+        Row r = guess(n, n->basef); // certain by now
+        if (n->basef >= n->livef || !same(&r, &n->used[n->basef & (HISTORY - 1)])) n->dirty = 1;
+        if (n->basef % 30 == 0) n->hash[n->basef & (HISTORY - 1)] = hash_of(&n->base);
+        room_step(&n->base, &r);
+        n->basef++;
+    }
+    for (int f = n->basef; f < n->livef && !n->dirty; f++) { Row r = guess(n, f); if (!same(&r, &n->used[f & (HISTORY - 1)])) n->dirty = 1; }
+    if (n->dirty || n->livef < n->basef) {
+        int depth = n->livef - n->basef;
+        if (depth > 0) { n->rollbacks++; n->replayed += depth; if (depth > n->deepest) n->deepest = depth; }
+        n->live = n->base; n->livef = n->basef; n->dirty = 0;
+    }
+    for (; n->livef < target; n->livef++) {
+        Row r = guess(n, n->livef);
+        n->used[n->livef & (HISTORY - 1)] = r;
+        room_step(&n->live, &r);
+    }
+}
+
+static void prepare(Net *n, SendTo send, void *ctx, int chr) {
+    memset(n, 0, sizeof *n);
+    n->send = send; n->ctx = ctx; n->chr = chr; n->final = -1; n->newest = -1; n->filled = -1; n->cut = LATE; n->bars = ~0u;
+}
+void net_host(Net *n, SendTo send, void *ctx, int chr, int game, uint32_t seed) {
+    prepare(n, send, ctx, chr);
+    n->hosting = 1; n->status = NET_ON;
+    room_start(&n->base, seed, game);
+    n->live = n->base;
+}
+void net_join(Net *n, SendTo send, void *ctx, int chr) { prepare(n, send, ctx, chr); n->status = NET_JOINING; n->seat = -1; }
+
+static void fill_up(Net *n, Up *u, int type) { memset(u, 0, sizeof *u); u->magic = MAGIC; u->version = version(); u->type = type; u->chr = n->chr; }
+static void fill_down(Down *d, int type, int seat) { memset(d, 0, offsetof(Down, rows)); d->magic = MAGIC; d->version = version(); d->type = type; d->seat = seat; }
+
+void net_leave(Net *n) {
+    for (int again = 0; again < 3; again++) {
+        if (n->hosting) { for (int p = 1; p < MAXP; p++) if (n->peer[p].used) { Down d; fill_down(&d, BYE, p); n->send(n->ctx, n->peer[p].addr, &d, offsetof(Down, rows)); } }
+        else if (n->status == NET_ON || n->status == NET_JOINING) { Up u; fill_up(n, &u, BYE); n->send(n->ctx, 0, &u, sizeof u); }
+    }
+    n->status = NET_OFF;
+}
+
+static void host_receive(Net *n, int from, const Up *u) {
+    int seat = 0, free = 0;
+    Down d;
+    for (int p = MAXP - 1; p > 0; p--) { if (n->peer[p].used && n->peer[p].addr == from) seat = p; if (!n->peer[p].used) free = p; }
+    if (u->version != version()) { fill_down(&d, OLD, 0); n->send(n->ctx, from, &d, offsetof(Down, rows)); return; }
+    if (u->type == BYE) { if (seat) n->peer[seat].used = 0; return; }
+    if (!seat) {
+        if (u->type != HELLO) return;
+        int want = n->live.party_at >= 0 ? PARTY : n->live.game, count = 1;
+        for (int p = 1; p < MAXP; p++) count += n->peer[p].used;
+        // a seat someone just left stays empty until everyone has seen them go
+        if (free && row(n, n->livef - 1)->present >> free & 1) return;
+        if (!free || count >= lobby_size(want)) { fill_down(&d, FULL, 0); n->send(n->ctx, from, &d, offsetof(Down, rows)); return; }
+        n->peer[free] = (struct Peer){ .used = 1, .addr = from, .chr = u->chr, .heard = n->clock, .frame = -1, .have = -1, .want_state = 1, .last_state = -99, .joined = n->livef };
+        return;
+    }
+    struct Peer *p = &n->peer[seat];
+    p->heard = n->clock;
+    if (u->type == HELLO) { p->want_state = 1; return; }
+    if (u->type != INPUT || u->count > 48) return;
+    if (u->delay > DELAY_MAX) return;
+    if (u->frame - u->delay > p->frame) { p->frame = u->frame - u->delay; p->lead = u->lead; }
+    if (u->have == -2) p->want_state = 1; // their game differs from ours
+    else if (u->have > p->have || p->want_state) { p->have = u->have; p->want_state = 0; }
+    for (int i = 0; i < u->count; i++) {
+        int f = u->frame - u->count + 1 + i;
+        if (f <= n->final) { if (i == u->count - 1) n->late++; continue; }
+        if (f >= n->livef + 100 || f <= p->joined) continue;
+        Row *r = row(n, f);
+        if (r->known >> seat & 1) continue;
+        r->in[seat] = u->in[i] & 63; r->known |= 1 << seat;
+    }
+}
+
+static void joiner_receive(Net *n, const void *data, int size) {
+    const Down *d = data;
+    n->heard = n->clock;
+    if (d->type == BYE) { n->status = NET_CLOSED; return; }
+    if (n->status == NET_JOINING && d->type == FULL) { n->status = NET_FULL; return; }
+    if (d->type == STATE && size == sizeof(State)) {
+        const State *s = data;
+        if (n->status == NET_ON && n->final >= s->frame && !n->stalled && n->resyncs >= 0) return; // an old copy
+        n->base = s->room; n->basef = s->frame; n->final = s->frame - 1; n->dirty = 1;
+        n->seat = s->seat; n->newest = s->frame - 1; n->host_frame = s->host_frame; n->drift = s->frame - s->host_frame; memset(n->hash, 0, sizeof n->hash); n->next_fix = n->clock + 30;
+        for (int f = s->frame; f < s->frame + HISTORY; f++) memset(row(n, f), 0, sizeof(Row));
+        n->livef = n->basef;
+        n->live = n->base;
+        n->filled = n->basef - 1;
+        Row *before = row(n, s->frame - 1);
+        memset(before, 0, sizeof *before);
+        for (int p = 0; p < MAXP; p++) before->present |= (s->room.seat[p].on && !s->room.seat[p].cpu) << p;
+        if (n->resyncs < 0) n->resyncs = -n->resyncs;
+        n->stalled = 0;
+        n->status = NET_ON;
+        return;
+    }
+    if (d->type != ROWS || n->status != NET_ON || size < (int)offsetof(Down, rows) + d->count * (int)sizeof(Row) || d->count > 64) return;
+    if (d->first > n->final + 1) return; // a hole: the host sends it again
+    for (int i = 0; i < d->count; i++) {
+        int f = d->first + i;
+        if (f <= n->final || f >= n->basef + HISTORY - 60) continue;
+        Row *r = row(n, f), in = d->rows[i];
+        if (f > d->final) { // not certain yet: keep our own buttons, and what we knew already
+            for (int p = 0; p < MAXP; p++) if ((r->known & ~in.known) >> p & 1) { in.in[p] = r->in[p]; in.known |= 1 << p; }
+            if (n->seat >= 0 && r->known >> n->seat & 1) in.in[n->seat] = r->in[n->seat];
+        }
+        *r = in;
+        if (f > n->newest) n->newest = f;
+    }
+    int sure = d->final < d->first + d->count - 1 ? d->final : d->first + d->count - 1;
+    if (sure > n->final) n->final = sure;
+    if (d->frame >= n->host_frame) { n->delay = d->delay > DELAY_MAX ? DELAY_MAX : d->delay; n->bars = d->bars; n->host_frame = d->frame; n->host_lead = d->lead; n->drift += ((n->livef - d->frame - d->lead) / 2.0f - n->drift) / 16; }
+    // Is our game still the same as the host's? If not, ask for a copy.
+    if (d->hash_frame > 0 && d->hash_frame < n->basef && d->hash_frame > n->basef - HISTORY / 2 && n->hash[d->hash_frame & (HISTORY - 1)] &&
+        n->hash[d->hash_frame & (HISTORY - 1)] != d->hash && n->resyncs >= 0) { n->resyncs = -(n->resyncs + 1); }
+}
+
+void net_receive(Net *n, int from, const void *data, int size) {
+    uint32_t magic;
+    if (size < 9) return;
+    memcpy(&magic, data, 4);
+    if (magic != MAGIC) return;
+    if (n->hosting) { if (size == sizeof(Up)) host_receive(n, from, data); return; }
+    if (size < (int)offsetof(Down, rows)) return;
+    if (((const Down *)data)->type == OLD) { n->status = NET_OLD; return; }
+    if (((const Down *)data)->version == version()) joiner_receive(n, data, size);
+}
+
+static int send_every(const Net *n) { return humans(&n->live) > 4 ? 2 : 1; } // less often with many people, to keep the Wi-Fi free
+
+static void own_buttons(Net *n, int f, int buttons) { // the frames up to f + delay that don't have them yet. A longer delay fills two at once, a shorter one skips a turn
+    for (int k = n->filled + 1 > f ? n->filled + 1 : f; k <= f + n->delay; k++) {
+        Row *r = row(n, k);
+        if (k > n->final) { r->in[n->seat] = buttons; r->known |= 1 << n->seat; }
+        n->filled = k;
+    }
+}
+static void measure(Net *n, int f) { // how old are people's newest buttons, 85% of the time? Then everyone's delay
+    int worst = 0;
+    for (int p = 1; p < MAXP; p++) {
+        struct Peer *q = &n->peer[p];
+        if (!q->used || q->frame < 0) { n->bars |= 3u << p * 2; continue; }
+        q->age[clampi(f - q->frame, 0, 31)]++;
+        if (n->clock % 30 == 0) {
+            int all = 0, sum = 0, v = 0;
+            for (int i = 0; i < 32; i++) all += q->age[i];
+            for (; v < 31 && (sum += q->age[v]) * 100 < all * 85; v++) {}
+            for (int i = 0; i < 32; i++) q->age[i] = q->age[i] * 3 / 4; // the last 2 seconds count most
+            q->slow = v;
+            n->bars = (n->bars & ~(3u << p * 2)) | (uint32_t)(n->clock - q->heard > 30 ? 0 : v < 6 ? 3 : v < 11 ? 2 : 1) << p * 2;
+        }
+        if (q->slow > worst) worst = q->slow;
+    }
+    if (n->clock % 30) return;
+    int want = clampi(worst - 3, 0, DELAY_MAX); // correcting 3 frames is hardly visible
+    if (want > n->delay) n->delay++;
+    else if (want < n->delay - 1 || (!want && worst < 3)) n->delay -= n->delay > 0 && n->clock % 120 == 0;
+    n->cut = clampi(worst - n->delay + 4, LATE, LATE_MAX);
+}
+
+static void host_tick(Net *n, int buttons) {
+    int f = n->livef, here = 1;
+    Row *r = row(n, f), *far = row(n, f + 120);
+    memset(far, 0, sizeof *far); // rows are reused: clear the one that comes up next
+    measure(n, f);
+    own_buttons(n, f, f ? buttons : n->chr);
+    for (int p = 1; p < MAXP; p++) {
+        struct Peer *q = &n->peer[p];
+        if (q->used && n->clock - q->heard > LOST) q->used = 0;
+        if (!q->used) { r->known &= ~(1 << p); r->in[p] = 0; continue; }
+        here |= 1 << p;
+        if (!f || !(row(n, f - 1)->present >> p & 1)) { r->in[p] = q->chr; r->known |= 1 << p; q->joined = f; }
+    }
+    r->present = here;
+    n->newest = f;
+    while (n->final < f) { // which frames are certain?
+        Row *o = row(n, n->final + 1);
+        int missing = 0;
+        for (int p = 1; p < MAXP; p++) if ((o->present & ~o->known) >> p & 1 && n->peer[p].used && n->clock - n->peer[p].heard < 30) missing = 1;
+        if (missing && f - (n->final + 1) < n->cut) break;
+        Row g = guess(n, n->final + 1);
+        for (int p = 1; p < MAXP; p++) if ((o->present & ~o->known) >> p & 1 && (!n->peer[p].used || n->clock - n->peer[p].heard >= 30)) g.in[p] = 0;
+        memcpy(o->in, g.in, MAXP);
+        o->known = o->present;
+        n->final++;
+    }
+    for (int k = f + 1; k <= n->filled; k++) row(n, k)->present = here; // our buttons for later go along; who is here may still change
+    advance(n, f + 1);
+    int every = send_every(n);
+    for (int p = 1; p < MAXP; p++) {
+        struct Peer *q = &n->peer[p];
+        if (!q->used) continue;
+        if (q->have >= 0 && q->have < f - 110) q->want_state = 1; // too far behind to catch up with buttons alone
+        if (q->want_state) {
+            if (n->clock - q->last_state < 30) continue;
+            static State s;
+            memset(&s, 0, offsetof(State, room));
+            s.magic = MAGIC; s.version = version(); s.type = STATE; s.seat = p; s.frame = n->basef; s.host_frame = f; s.room = n->base;
+            q->last_state = n->clock; q->have = n->basef - 1;
+            n->send(n->ctx, q->addr, &s, sizeof s);
+            continue;
+        }
+        if ((n->clock + p) % every) continue;
+        Down d;
+        fill_down(&d, ROWS, p);
+        d.frame = f + 1; d.final = n->final; d.first = q->have + 1; d.lead = f + 1 - (q->frame + 1);
+        d.delay = n->delay; d.bars = n->bars;
+        int count = n->filled - q->have;
+        if (count > 40) count = 40;
+        if (count < 0) count = 0;
+        d.count = count;
+        for (int i = 0; i < count; i++) d.rows[i] = *row(n, d.first + i);
+        int h = (n->basef - 1) / 30 * 30;
+        d.hash_frame = h; d.hash = n->hash[h & (HISTORY - 1)];
+        n->send(n->ctx, q->addr, &d, offsetof(Down, rows) + count * sizeof(Row));
+    }
+}
+
+static void joiner_tick(Net *n, int buttons) {
+    Up u;
+    if (n->status == NET_JOINING) {
+        if (n->clock % 12 == 0) { fill_up(n, &u, HELLO); n->send(n->ctx, 0, &u, sizeof u); }
+        if (n->clock - n->heard > LOST * 2) n->status = NET_LOST;
+        return;
+    }
+    if (n->clock - n->heard > LOST) { n->status = NET_LOST; return; }
+    int steps = 1;
+    if (n->drift > 10 || n->drift < -10) { steps = n->drift > 0 ? 0 : 6; n->drift += steps ? 5 : -1; n->next_fix = n->clock + 30; }
+    else if (n->clock > n->next_fix && (n->drift > 0.8f || n->drift < -0.8f)) { steps = n->drift > 0 ? 0 : 2; n->drift += steps - 1; n->next_fix = n->clock + 12; }
+    n->stalled = n->livef + steps > n->final + AHEAD;
+    if (n->stalled) steps = 0;
+    for (int i = 0; i < steps; i++) {
+        own_buttons(n, n->livef + i, buttons);
+        memset(row(n, n->livef + i + 120), 0, sizeof(Row));
+    }
+    advance(n, n->livef + steps);
+    if (n->clock % send_every(n)) return;
+    fill_up(n, &u, INPUT);
+    u.frame = n->filled; u.delay = clampi(n->filled - (n->livef - 1), 0, DELAY_MAX); u.have = n->resyncs < 0 ? -2 : n->final; u.lead = n->livef - n->host_frame;
+    int count = u.frame - n->final;
+    u.count = count > 48 ? 48 : count < 0 ? 0 : count;
+    for (int i = 0; i < u.count; i++) u.in[i] = row(n, u.frame - u.count + 1 + i)->in[n->seat];
+    n->send(n->ctx, 0, &u, sizeof u);
+}
+
+void net_tick(Net *n, int buttons) {
+    n->clock++;
+    if (n->hosting) host_tick(n, buttons);
+    else if (n->status == NET_JOINING || n->status == NET_ON) joiner_tick(n, buttons);
+}

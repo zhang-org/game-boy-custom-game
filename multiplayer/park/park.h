@@ -1,0 +1,124 @@
+// Christmas Park multiplayer: what every game uses. Read this and games/clock.c (the example) before writing a game.
+//
+// RULES. All Miyoos run the same game from the same buttons, and replay a few frames whenever a button arrives late:
+// - step() may only use the state and the Match. No floats, clocks, rand(), static or global variables, or pointers in
+//   the state. Random numbers: rnd(m, n). Fixed point: ONE is 1 pixel; watch for overflow (int64_t when multiplying).
+// - The state starts as zeros and must fit in GAME_BYTES. It is copied often, so keep it small.
+// - draw() and everything it calls only reads. "me" (your seat, or -1 if you only watch) changes the picture, never the rules.
+// - A player can disappear at any moment (m->here[p] becomes 0). The game must go on and end without them.
+// - Every game must end by itself, also when nobody presses anything: set m->over.
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "assets/assets.h"
+
+#define GW 240 // the picture; x 0 is left, y 0 is the top
+#define GH 180
+#define MAXP 10
+#define ONE 256
+#define GAME_BYTES 6144
+
+enum { BTN_LEFT = 1, BTN_RIGHT = 2, BTN_UP = 4, BTN_DOWN = 8, BTN_A = 16, BTN_B = 32 };
+enum { ADAM, CHARLY, BILLY, BO, CHERRY, LILLIAN, CHENG, ELLA, AIDEN, ALYSSA };
+#define EVERYONE -1
+
+typedef struct { int32_t id, tick, who; } Noise;
+typedef struct {
+    // the game reads these
+    uint32_t seed;
+    int32_t tick;           // frames since GO (0 in the first step), 60 a second
+    int32_t players;        // how many started
+    uint8_t here[MAXP];     // 1: in this game and still connected. Seats can have gaps: always loop to MAXP
+    uint8_t who[MAXP];      // character id, everyone different
+    uint8_t held[MAXP];     // buttons down now (0 for someone who left)
+    uint8_t pressed[MAXP];  // buttons that went down this frame
+    int32_t teams;          // 1: this time it's played in two teams (only if the game's .teams allows it)
+    uint8_t team[MAXP];     // 0 red, 1 blue. At most one person apart; people can leave. The game gives a team's people the same score
+    int32_t endless;        // 1: the endless version (only if the game has .endless). Everyone together, no goal and no time limit
+    // the game writes these
+    int32_t score[MAXP];    // versus: higher is better, equal is a shared place. Keep it right at all times: if people leave, it counts
+    int32_t stars;          // together: 0 to 3, how well everyone did
+    int32_t points;         // endless: the score you reached together. It never goes down; keep it right at all times
+    int32_t over;           // set to 1 when the game has ended. The shared code then shows "Finish!" over your last picture, and the places
+    Noise noise[8];
+    int32_t next_noise, clock;  // for sfx(), and clock - tick is a number that stays the same during one game: good for a CPU's luck
+} Match;
+
+// The endless version of a game: harder and harder until you lose, also for very good players and CPUs. Nobody pressing anything must lose within 2 minutes
+typedef struct {
+    const char *goal;       // like GameDef's
+    const char *how[3];     // like GameDef's; how[0] NULL: the same lines
+    const char *unit;       // what the points are: "rows", "m". Shown behind the number
+    int min;                // the fewest people (CPUs count): 1 or 2
+    int only;               // 1: outside Party Mode the game is always endless
+} Endless;
+typedef struct {
+    const char *name;       // at most 16 letters
+    const char *goal;       // one line of at most 38 letters, for the game list and the how-to card
+    const char *how[3];     // how-to lines, at most 34 letters each. A button first, then a colon: "A: Jump", "+: Move"
+    int max, together, song, size;
+    void (*start)(void *state, Match *m);
+    void (*step)(void *state, Match *m);
+    void (*draw)(const void *state, const Match *m, int me);
+    int teams;              // TEAMS_CAN: the host may choose teams (3 or more people). TEAMS_ALWAYS: always two teams
+    // For the game picker and the how-to pages. Both may be missing
+    void (*icon)(int x, int y, int tick); // a 48x32 picture of the game, x, y is the top left: draw ONLY inside it, few and big shapes, something moves a little
+    int (*demo)(const void *state, const Match *m, int p, int line); // buttons for person p in a game that plays itself on the how-to page: line 0 to 2
+                                          // shows off how[line] every second or so (the game goes on when the line changes, every 3 seconds), line -1 is normal play. Like step(): whole numbers, no statics. 4 people play
+    int (*cpu)(const void *state, const Match *m, int p); // buttons for a CPU player, after demo in the list. Runs on every Miyoo and again after a correction: only whole numbers,
+                                                          // no statics, nothing but state and m. "Luck" comes from a hash of m->seed, m->tick and p, never from rnd()
+    const Endless *endless; // NULL: it has no endless version
+} GameDef;
+enum { TEAMS_NO, TEAMS_CAN, TEAMS_ALWAYS };
+#define GAME(type) sizeof(type) // for size
+
+// ---- for step()
+int rnd(Match *m, int n);                       // 0 to n-1
+void sfx(Match *m, int id, int who);            // SFX_..., for one seat or EVERYONE
+int isin(int angle);                            // angle 0-255 is a full turn; result -256 to 256. Angle 0 is right, 64 is down (y grows down)
+int icos(int angle);
+int isqrt(int64_t v);
+int iatan(int dy, int dx);                      // direction as an angle 0-255
+int count_here(const Match *m);
+static inline int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+// ---- for draw(). Everything is cut off at the picture's edge. Sprites and centered text: x, y is the MIDDLE.
+#define RGB(r, g, b) ((uint16_t)((r) >> 3 << 11 | (g) >> 2 << 5 | (b) >> 3))
+enum { WHITE, YELLOW, RED, BLUE, DARK, GREEN }; // text inks. DARK is for light boxes; on snow use DARK or RED
+extern const uint16_t seat_color[MAXP], seat_shade[MAXP]; // everyone's own color (and a darker one), by seat
+int color_of(const Match *m, int p);            // the team's color when playing in teams, otherwise seat_color. mini() uses it too
+int shade_of(const Match *m, int p);
+int team_count(const Match *m, int team);       // people still here
+extern const char *const names[10];             // by character id
+void fill(int color);
+void rect(int x, int y, int w, int h, int color);            // x, y is the top left
+void frame(int x, int y, int w, int h, int color);           // just the 1 pixel edge
+void disc(int cx, int cy, int rx, int ry, int color);        // filled ellipse
+void ellipse(int cx, int cy, int rx, int ry, int color);     // its edge
+void line(int x0, int y0, int x1, int y1, int color);
+void shade(int x, int y, int w, int h, int color, int amount); // mixes color in: amount 0 to 32
+void backdrop(const Sheet *s, int scroll_x, int scroll_y);   // fills the screen, repeating the picture
+void sprite(const Sheet *s, int frame, int cx, int cy, int flip);
+void sprite_big(const Sheet *s, int frame, int cx, int cy, int flip, int zoom); // zoom 2, 3, ...
+void sprite_flat(const Sheet *s, int frame, int cx, int cy, int flip, int color); // all in one color: ghosts, shadows, flashes
+// Pixel art written in the code: rows of letters, all the same length, '.' is clear. Colors (capital = light):
+// k black, w white, s snow blue, S pale blue, e grey, E light grey, r dark red, R red, o dark orange, O orange, y gold, Y yellow,
+// g dark green, G green, b dark blue, B blue, p purple, P pink, n dark brown, N brown, t tan, T cream, c teal, C cyan
+void art(const char *const *rows, int count, int cx, int cy, int flip);
+int text_width(const char *t);
+void text(int cx, int cy, const char *t, int ink);           // centered. 16 tall
+void text_at(int left, int cy, const char *t, int ink);
+void text_big(int cx, int cy, const char *t, int ink, int zoom);
+void box(int x, int y, int w, int h);                        // Christmas Park's cream box with a border; w and h multiples of 8, at least 24. Text on it: DARK
+void mini(const Match *m, int p, int frame, int cx, int cy, int flip, int me); // a 16x16 person with a ring in their color; yours has an arrow too
+void person_tag(const Match *m, int p, int cx, int cy, int me);               // small colored dot with "YOU" if it's you
+
+// art_mini frames. SIDE faces right, flip for left
+enum { MINI_DOWN, MINI_UP = 3, MINI_SIDE = 6, MINI_WINDUP = 9, MINI_THROW = 12, MINI_HIT = 15, MINI_LYING, MINI_CHEER, MINI_ROLL };
+// +1 and +2 are the two steps of walking. WINDUP and THROW: +0 down, +1 up, +2 side. ROLL: 4 frames to the right
+// art_people frames: 0 down, 3 up, 6 side (+1, +2 walking), 9 sitting, 10 sitting sideways, 11 cheering
+enum { MAN_DOWN, MAN_UP = 3, MAN_SIDE = 6, MAN_SIT = 9, MAN_SIDE_SIT, MAN_CHEER };
+int walk_frame(int tick); // 0, 1, 0, 2: add it to a DOWN, UP or SIDE frame while walking

@@ -1,0 +1,654 @@
+// The RetroArch core: title screen, menus, room list, sound, and the network socket. The room itself is room.c, the connection net.c.
+// On a Miyoo, PARK_WIFI names wifi.sh, which does the Wi-Fi in the background and reports in /tmp/park. Without it (Mac), everyone
+// joins PARK_HOST, normally this computer.
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+#include "../core/libretro.h"
+#include "link.h"
+#include "net.h"
+
+#define RATE 48000
+#define PER_FRAME (RATE / 60)
+enum { TITLE, WHO, MENU, PICK_GAME, HOW, ROOMS, CODE, LINKING, ROOM, MESSAGE, SCORES };
+enum { NEAR, LAN, FAR }; // the Miyoos' own Wi-Fi, the same home Wi-Fi, or over the internet
+
+static retro_environment_t env;
+static retro_video_refresh_t video;
+static retro_audio_sample_batch_t audio;
+static retro_input_poll_t poll_input;
+static retro_input_state_t input;
+
+static Net net;
+static int where, since, ticks, cursor, top, me_chr, game, leaving, hosting, beep, end_game, skip, quit, back, known; // known: they chose a character before
+static const char *message = "";
+static struct Listed { char ssid[33]; int chr, game, people, max, playing; uint32_t ip; } rooms[24], to; // people -1: not known. ip: on the same Wi-Fi. to: the one we join
+static int mode, stage, near_count, changed;
+static int tab, few, score_list = 1; // the game picker's tab and number of people; which top 5
+static uint32_t host_ip;
+static char code[5] = "0000", secret[64];
+static int room_count;
+
+// ---- packets
+static int me_ctx;
+static void got(int from, const void *d, int n) { net_receive(&net, from, d, n); }
+static bool busy(int from) { for (int p = 1; p < MAXP; p++) if (net.peer[p].used && net.peer[p].addr == from) return true; return false; }
+
+// ---- the Wi-Fi script
+static const char *run_file(const char *name) { // in /tmp/park
+    static char path[4][200];
+    static int k;
+    const char *d = getenv("PARK_RUN");
+    k = (k + 1) & 3;
+    snprintf(path[k], sizeof path[k], "%s/%s", d ? d : "/tmp/park", name);
+    return path[k];
+}
+static void wifi(const char *what, const char *name) {
+    const char *script = getenv("PARK_WIFI");
+    char cmd[300];
+    if (!script) return;
+    unlink(run_file("status"));
+    unlink(run_file("rooms"));
+    snprintf(cmd, sizeof cmd, "LD_PRELOAD= sh %s %s '%s' >>/tmp/park/wifi.log 2>&1 </dev/null &", script, what, name);
+    if (system(cmd)) {}
+}
+static int status(const char *file) { // 0 busy, 1 ready, -1 failed
+    char t[16] = "";
+    FILE *f = fopen(run_file(file), "r");
+    if (!f) return 0;
+    if (!fgets(t, sizeof t, f)) t[0] = 0;
+    fclose(f);
+    return !strncmp(t, "ok", 2) ? 1 : !strncmp(t, "fail", 4) ? -1 : 0;
+}
+static int wifi_status(void) { return getenv("PARK_WIFI") ? status("status") : 1; }
+static void far(const char *what) { // the room code service; far.sh is next to wifi.sh
+    const char *script = getenv("PARK_FAR");
+    char cmd[500];
+    unlink(run_file("farstatus"));
+    snprintf(cmd, sizeof cmd, "LD_PRELOAD= sh %s %s </dev/null >/dev/null 2>&1 &", script ? script : "/mnt/SDCARD/ChristmasPark/far.sh", what);
+    if (system(cmd)) {}
+}
+static void read_lines(const char *file, char out[4][512]) {
+    FILE *f = fopen(run_file(file), "r");
+    for (int i = 0; i < 4; i++) { out[i][0] = 0; if (f && fgets(out[i], 512, f)) out[i][strcspn(out[i], "\r\n")] = 0; }
+    if (f) fclose(f);
+}
+static uint32_t server_ip(const char *name) {
+    struct addrinfo hint = { .ai_family = AF_INET, .ai_socktype = SOCK_DGRAM }, *a;
+    const char *own = getenv("PARK_TURN"); // for tests
+    if (getaddrinfo(own ? own : name, NULL, &hint, &a)) return 0;
+    uint32_t ip = ((struct sockaddr_in *)a->ai_addr)->sin_addr.s_addr;
+    freeaddrinfo(a);
+    return ip;
+}
+static bool same_room(const struct Listed *a, const struct Listed *b) { return a->ip == b->ip && !strcmp(a->ssid, b->ssid); }
+static bool full(const struct Listed *r) { return r->people >= r->max; }
+static void read_rooms(void) { // lines of "signal name people max game playing", the last four may be missing. A name is XPark-<game letter><character digit>-<anything>. Then the rooms on this Wi-Fi
+    char line[80];
+    struct Listed keep = { .ip = 1 }; // "Enter a code"
+    int old = room_count;
+    if (cursor < room_count) keep = rooms[cursor];
+    FILE *f = fopen(run_file("rooms"), "r");
+    if (f) {
+        near_count = 0;
+        while (near_count < 12 && fgets(line, sizeof line, f)) {
+            int signal = 0, people = -1, max = 0, g = -1, playing = 0;
+            char name[33] = "";
+            if (sscanf(line, "%d %32s %d %d %d %d", &signal, name, &people, &max, &g, &playing) < 2 || strncmp(name, "XPark-", 6) || strlen(name) < 9) continue;
+            int c = name[7] - '0';
+            if (g < 0) { g = name[6] - 'A'; people = -1; }
+            if (g < 0 || g > game_count || c < 0 || c > 9) continue;
+            struct Listed *r = &rooms[near_count++];
+            *r = (struct Listed){ .chr = c, .game = g, .people = people, .max = max > 0 ? max : lobby_size(g), .playing = playing };
+            strcpy(r->ssid, name);
+        }
+        fclose(f);
+    }
+    room_count = near_count;
+    for (int i = 0; i < found_count; i++) if (found[i].game >= 0 && found[i].game <= game_count && found[i].chr >= 0 && found[i].chr < 10)
+        rooms[room_count++] = (struct Listed){ "", found[i].chr, found[i].game, found[i].people, found[i].max, found[i].playing, found[i].ip };
+    cursor = keep.ip == 1 && old ? room_count : 0; // stay on the same room, or on "Enter a code"
+    for (int i = 0; i < room_count; i++) if (same_room(&rooms[i], &keep)) cursor = i;
+    if (cursor == room_count ? keep.ip != 1 : !same_room(&rooms[cursor], &keep)) changed = since; // something else is under the cursor now: A waits a moment
+}
+static const char *save_path(void) { const char *p = getenv("PARK_SAVE"); return p ? p : "/tmp/park-who"; }
+
+// ---- menus
+static void go(int to) { where = to; since = 0; cursor = top = 0; }
+static void say(const char *t, int then) { go(MESSAGE); message = t; back = then; }
+static void close_room(void) {
+    if (net.status != NET_OFF) net_leave(&net);
+    link_close();
+    unlink(run_file("far.pid")); // stops far.sh
+    net.status = NET_OFF; leaving = skip = end_game = 0;
+}
+static void note(const char *path, const char *what) {
+    if (!getenv("PARK_WIFI")) return;
+    FILE *f = fopen(path, "w");
+    if (f) { fputs(what, f); fclose(f); }
+}
+static void next_program(const char *what) { note("/tmp/park/next", what); } // park.sh reads this after we close
+// In a room, Onion's MENU button does nothing and the Miyoo doesn't fall asleep: either would end it for everyone.
+static void guard_room(void) {
+    static int on;
+    if (on == (where == ROOM)) return;
+    on = where == ROOM;
+    if (on) { note("/tmp/disable_menu_button", ""); note("/tmp/stay_awake", ""); }
+    else if (getenv("PARK_WIFI")) { unlink("/tmp/disable_menu_button"); unlink("/tmp/stay_awake"); }
+}
+static void host_room(int how) {
+    char name[40];
+    hosting = 1; mode = how;
+    snprintf(name, sizeof name, "XPark-%c%d-%03x", 'A' + (game & (ENDLESS - 1)), me_chr, (unsigned)time(NULL) & 0xFFF);
+    unlink(run_file("room"));
+    if (mode == NEAR) wifi("host", name); else wifi("lan", "");
+    go(LINKING); stage = 0;
+}
+static void join_room(int how, const char *ssid) {
+    hosting = 0; mode = how;
+    if (mode == NEAR) wifi("join", ssid); else wifi("lan", "");
+    go(LINKING); stage = 0;
+}
+static void scan_rooms(void) { hosting = 0; room_count = near_count = found_count = changed = 0; wifi("scan", ""); link_open(0); go(ROOMS); }
+static void fail(const char *why) { close_room(); wifi("off", ""); say(why, hosting ? HOW : mode == FAR ? CODE : ROOMS); } // back to where they can try again
+static void enter(void) {
+    if (hosting) net_host(&net, link_send, &me_ctx, me_chr, game, (uint32_t)time(NULL) * 2654435761u);
+    else net_join(&net, link_send, &me_ctx, me_chr);
+    go(ROOM);
+}
+static void linking(void) { // runs until we are in the room
+    char l[4][512], t[200];
+    link_tick();
+    link_receive(got, hosting, busy);
+    if (since > 60 * 60) { fail(hosting ? "The room couldn't be opened.\nTry again." : "Couldn't join that room.\nTry again."); return; }
+    if (stage == 0 && since % 10 == 5) { // the Wi-Fi first
+        int s = wifi_status();
+        if (s < 0) fail(mode != NEAR ? "This Miyoo isn't on Wi-Fi.\nConnect it in Onion's Settings." : hosting ? "The room couldn't be opened.\nTry again." : "Couldn't join that room.\nStand closer and try again.");
+        if (s <= 0) return;
+        if (!link_open(hosting ? PORT : 0)) { fail("The room couldn't be opened.\nTry again."); return; }
+        if (mode == NEAR && !hosting) { const char *h = getenv("PARK_HOST"); link_host_is(inet_addr(h ? h : "10.76.0.1"), PORT); }
+        if (mode == LAN && !hosting) link_host_is(host_ip, PORT);
+        if (mode != FAR) { enter(); return; }
+        uint32_t ip = hosting ? 0 : server_ip("stun.cloudflare.com");
+        if (hosting) far("host"); else if (ip) link_ask_address(ip, 3478); else { fail("No internet here."); return; }
+        stage = 1;
+    } else if (stage == 1 && hosting && since % 10 == 5) { // far away: a code and a relay
+        int s = status("farstatus");
+        if (s < 0) fail("The room service doesn't answer.\nIs there internet here?");
+        if (s <= 0) return;
+        uint32_t ip = server_ip("turn.cloudflare.com");
+        read_lines("far", l);
+        snprintf(code, sizeof code, "%.4s", l[0]); snprintf(secret, sizeof secret, "%.60s", l[1]);
+        link_relay(ip, 3478, l[2], l[3]);
+        stage = 2;
+    } else if (stage == 2 && hosting) {
+        if (link_relay_state() < 0) fail("The relay doesn't answer.\nTry again.");
+        if (link_relay_state() <= 0) return;
+        char relay[32];
+        link_relay_address(relay);
+        snprintf(t, sizeof t, "open %s %s %s %d", code, secret, relay, (int)getpid());
+        far(t);
+        stage = 3;
+    } else if (stage == 3 && hosting && since % 10 == 5) {
+        int s = status("farstatus");
+        if (s < 0) fail("The room service doesn't answer.\nTry again.");
+        if (s > 0) enter();
+    } else if (stage == 1 && !hosting && link_my_address()) {
+        struct in_addr a = { link_my_address() };
+        snprintf(t, sizeof t, "join %s %s", code, inet_ntoa(a));
+        far(t);
+        stage = 2;
+    } else if (stage == 2 && !hosting && since % 10 == 5) {
+        int s = status("farstatus");
+        if (s < 0) fail("No room has that code.\nAsk the host for it again.");
+        if (s <= 0) return;
+        read_lines("far", l);
+        char *colon = strchr(l[0], ':');
+        if (!colon) { fail("No room has that code."); return; }
+        *colon = 0;
+        link_host_is(inet_addr(l[0]), atoi(colon + 1));
+        enter();
+    }
+}
+static void keep_open(void) { // a host answers people who search, and lets people in who used the code
+    static char told[12];
+    char now[12];
+    if (!hosting || ticks % 30) return;
+    int g = net.live.party_at >= 0 ? PARTY : net.live.game, n = humans(&net.live), playing = net.live.phase != LOBBY;
+    link_answer(me_chr, mode == LAN ? g : -1, n, lobby_size(g), playing);
+    snprintf(now, sizeof now, "%02x%02x%02x%02x", n & 255, lobby_size(g) & 255, g & 255, playing);
+    if (mode == NEAR && getenv("PARK_WIFI") && (strcmp(now, told) || access(run_file("room"), F_OK))) note(run_file("room"), strcpy(told, now)); // wifi.sh shows it to people who search
+    FILE *f = mode == FAR ? fopen(run_file("who"), "r") : NULL;
+    char line[40];
+    while (f && fgets(line, sizeof line, f)) { uint32_t ip = inet_addr(strtok(line, "\r\n") ? line : "0"); if (ip && ip != INADDR_NONE) link_permit(ip); }
+    if (f) fclose(f);
+}
+
+static int my_place(void) { int i = 0; while (i < 9 && pick_order[i] != me_chr) i++; return i; }
+static void cancel(void) { // to where they came from
+    close_room(); wifi("off", "");
+    if (hosting) { go(HOW); cursor = mode; } else if (mode == FAR) { go(CODE); cursor = 3; } else scan_rooms();
+}
+enum { KEY_START = 64, KEY_L = 128, KEY_R = 256, KEY_SELECT = 512 };
+static void menus(int press) {
+    int a = press & BTN_A, b = press & BTN_B, up = press & BTN_UP ? 1 : 0, down = press & BTN_DOWN ? 1 : 0, was = cursor;
+    switch (where) {
+    case TITLE:
+        if (up | down) cursor ^= 1;
+        if (a && !cursor) { next_program("single"); quit = 1; }
+        else if (a) { go(known ? MENU : WHO); was = cursor = known ? 0 : my_place(); }
+        break;
+    case WHO:
+        cursor = grid_who(cursor, press);
+        if (a) {
+            me_chr = pick_order[cursor]; known = 1;
+            FILE *f = fopen(save_path(), "w");
+            if (f) { fprintf(f, "%d\n", me_chr); fclose(f); }
+            go(MENU);
+        } else if (b) { go(known ? MENU : TITLE); was = cursor = known ? 2 : 1; }
+        break;
+    case MENU: // host, join, who are you
+        cursor = (cursor + down - up + 3) % 3;
+        if (a && cursor == 1) scan_rooms();
+        else if (a && !cursor) { go(PICK_GAME); tab = few = 0; was = cursor = PARTY; }
+        else if (press & KEY_SELECT) { go(SCORES); was = cursor = grid_move(TAB_ENDLESS, 0, PARTY, 0); beep = SFX_CONFIRM; }
+        else if (a) { go(WHO); was = cursor = my_place(); }
+        else if (b) { go(TITLE); was = cursor = 1; }
+        break;
+    case PICK_GAME:
+    {
+        static const int8_t sizes[5] = { 0, 1, 4, 8, 10 };
+        int list[48];
+        if (press & (KEY_L | KEY_R)) { tab = (tab + (press & KEY_L ? TABS - 1 : 1)) % TABS; beep = SFX_SELECT; }
+        if (press & KEY_SELECT) { int i = 0; while (i < 4 && sizes[i] != few) i++; few = sizes[(i + 1) % 5]; beep = SFX_SELECT; }
+        was = cursor = grid_move(tab, few, cursor, 0);
+        cursor = grid_move(tab, few, cursor, press);
+        if (a && !grid_list(tab, few, list)) { beep = SFX_MISS; return; }
+        if (a) { game = cursor; go(HOW); }
+        else if (b) { go(MENU); was = cursor; }
+        break;
+    }
+    case SCORES:
+        was = cursor = grid_move(TAB_ENDLESS, 0, cursor, 0);
+        if (press & (BTN_LEFT | BTN_RIGHT)) cursor = grid_move(TAB_ENDLESS, 0, cursor, press & (BTN_LEFT | BTN_RIGHT));
+        if (up | down) { score_list = (score_list + down - up + SCORE_LISTS) % SCORE_LISTS; beep = SFX_SELECT; return; }
+        if (b) { go(MENU); was = cursor; }
+        else if (a) return;
+        break;
+    case HOW:
+        cursor = (cursor + down - up + 3) % 3;
+        if (a) host_room(cursor); else if (b) { go(PICK_GAME); was = cursor = game; }
+        break;
+    case ROOMS:
+        link_search(since);
+        link_receive(got, false, busy);
+        if (since % 30 == 1) read_rooms();
+        was = cursor;
+        cursor = (cursor + down - up + room_count + 1) % (room_count + 1);
+        if (a && changed && since - changed < 40) return;
+        if (a && cursor == room_count) go(CODE);
+        else if (a && full(&rooms[cursor])) { beep = SFX_MISS; top = since; return; } // top: when the hint started to flash
+        else if (a) { to = rooms[cursor]; host_ip = to.ip; join_room(to.ip ? LAN : NEAR, to.ssid); }
+        else if (b) { link_close(); wifi("off", ""); go(MENU); was = cursor = 1; }
+        break;
+    case CODE: // the d-pad enters it, A joins, B goes back
+        if (up | down) { code[cursor] = '0' + (code[cursor] - '0' + (up ? 1 : 9)) % 10; beep = SFX_SELECT; }
+        if (press & (BTN_LEFT | BTN_RIGHT)) cursor = (cursor + (press & BTN_RIGHT ? 1 : 3)) % 4;
+        if (a) join_room(FAR, ""); else if (b) scan_rooms();
+        break;
+    case LINKING: if (b) cancel(); else linking(); break;
+    case MESSAGE:
+        if (!(a || b) || since < 30) return;
+        if (back == ROOMS) scan_rooms(); else go(back);
+        was = cursor = back == CODE ? 3 : back == HOW ? mode : back == MENU ? !hosting : 0;
+        break;
+    }
+    if (a) beep = SFX_CONFIRM;
+    else if (b) beep = SFX_BACK;
+    else if (cursor != was) beep = SFX_SELECT;
+}
+
+// The START menu: keep playing, (the host, in a game) back to the lobby, leave. leaving 2: the host closes it for everyone, sure?
+static int menu_items(void) { return leaving == 2 || !hosting || net.live.phase == LOBBY ? 2 : 3; }
+static void in_room(int held, int press, int start) {
+    static int items;
+    const Room *r = &net.live;
+    int send = held, on = net.status == NET_ON;
+    link_tick();
+    link_receive(got, hosting, busy);
+    keep_open();
+    if (!on && (press & BTN_B || start)) { beep = SFX_BACK; cancel(); return; }
+    if (start && !leaving && r->phase == HOWTO && net.seat >= 0 && r->m.here[net.seat] && !r->seat[net.seat].ready) skip = r->timer > 20 ? 4 : 0;
+    else if (start && (leaving || r->phase != COUNT)) { // not right after skipping the how-to
+        leaving = !leaving; cursor = 0; beep = SFX_SELECT;
+    } else if (leaving) {
+        int n = menu_items();
+        if (n != items) cursor = 0; // the game began or ended under the menu
+        else if (press & (BTN_UP | BTN_DOWN)) { cursor = (cursor + (press & BTN_UP ? n - 1 : 1)) % n; beep = SFX_SELECT; }
+        else if (press & BTN_B) leaving = 0;
+        else if (press & BTN_A && cursor == n - 1) {
+            if (hosting && leaving == 1 && humans(r) > 1) { leaving = 2; cursor = 0; }
+            else { close_room(); wifi("off", ""); go(MENU); cursor = !hosting; return; }
+        } else if (press & BTN_A) { if (cursor) end_game = 4; leaving = 0; }
+    }
+    items = menu_items();
+    static int swallow; // a button that closed this menu doesn't count in the game until it's let go
+    if (leaving || start) swallow = 63;
+    swallow &= held;
+    send = leaving ? 0 : held & 63 & ~swallow;
+    if (hosting && !leaving && r->phase == LOBBY && r->picking == 1 && held & (KEY_L | KEY_R)) send = BTN_TAB | (held & KEY_L ? BTN_LEFT : BTN_RIGHT);
+    if (end_game) { end_game--; send = BTN_END; }
+    if (skip) { skip--; send = BTN_SKIP; }
+    static int retry; // after losing the room: 3 more tries of 10 seconds. A new place, the same character
+    int joined = net.seat >= 0;
+    net_tick(&net, send);
+    if (net.status == NET_ON && joined && net.base.phase == RESULT && net.base.m.here[net.seat]) scores_add(&net.base); // base: certain, not a guess
+    if (joined && net.status == NET_ON) retry = 3;
+    if (net.status == NET_LOST && !hosting && retry > 0) { retry--; leaving = 0; net_join(&net, link_send, &me_ctx, me_chr); return; }
+    if (net.status != NET_ON && net.status != NET_JOINING) retry = 0;
+    const char *why = net.status == NET_CLOSED ? "The host closed the room." : net.status == NET_LOST ? joined ? "The connection was lost." : "Couldn't join that room.\nIs the host still there?" :
+        net.status == NET_FULL ? "That room is full." : net.status == NET_OLD ? "That Miyoo has another version\nof Christmas Park." : NULL;
+    if (why) { fail(why); if (joined) back = MENU; }
+}
+
+static void lines(int cy, const char *t, int ink) {
+    char part[80];
+    while (*t) { int n = strcspn(t, "\n"); snprintf(part, sizeof part, "%.*s", n, t); text(120, cy, part, ink); cy += 18; t += n + (t[n] == '\n'); }
+}
+static const char *dots(const char *t) { static char s[60]; snprintf(s, sizeof s, "%s%.*s", t, ticks / 30 % 4, "..."); return s; }
+
+static void house(int cx, int cy) { // 32x28
+    for (int i = 0; i < 12; i++) rect(cx - 4 - i, cy - 14 + i, 9 + 2 * i, 1, i < 4 ? 0xFFFF : RGB(200, 40, 56));
+    rect(cx - 12, cy - 2, 25, 16, RGB(176, 112, 64)); rect(cx - 9, cy + 1, 6, 6, RGB(255, 224, 112)); rect(cx + 4, cy + 1, 6, 6, RGB(255, 224, 112)); rect(cx - 2, cy + 5, 5, 9, RGB(88, 48, 24));
+}
+static void waves(int cx, int cy) { for (int i = 0; i < 3; i++) { int w = 8 + i * 8 + ticks / 6 % 8; ellipse(cx, cy, w, w / 3, RGB(88, 144, 232)); } }
+static void globe(int cx, int cy) {
+    disc(cx, cy, 15, 15, RGB(32, 72, 160)); disc(cx, cy, 14, 14, RGB(72, 144, 240));
+    disc(cx - 5, cy - 5, 6, 4, RGB(56, 176, 80)); disc(cx - 3, cy + 5, 3, 5, RGB(56, 176, 80)); disc(cx + 8, cy + 1, 4, 6, RGB(56, 176, 80)); rect(cx - 5, cy - 14, 11, 2, 0xFFFF);
+}
+static void panel(const char *title) { ui_page(title, ticks); box(16, 32, 208, 112); ui_face(me_chr, 104, 44); }
+static void connecting(void) {
+    panel("Multi-player");
+    char t[60];
+    snprintf(t, sizeof t, "Joining %s's room", names[to.chr]);
+    text(120, 102, dots(hosting ? "Opening your room" : mode == FAR ? "Looking for that room" : t), RED);
+    text(120, 120, "This takes a few seconds", DARK);
+    ui_hint("B: Cancel");
+}
+
+static void bad_signal(void) { // during a game: only who has a bad connection, me first. It stays 2 seconds, so it doesn't flicker
+    static int who, until;
+    const Room *r = &net.live;
+    for (int i = 0, me = net.seat; i < MAXP; i++) {
+        int p = i ? i - 1 < me ? i - 1 : i : me;
+        if (p > 0 && r->seat[p].on && !r->seat[p].cpu && r->m.here[p] && (net.bars >> p * 2 & 3) < 2) { who = p; until = ticks + 120; break; }
+    }
+    if (ticks >= until || until - ticks > 120 || !r->seat[who].on) return;
+    const char *name = who == net.seat ? "You" : names[r->m.who[who]];
+    int w = text_width(name) + 18;
+    rect(238 - w, 17, w, 13, RGB(16, 24, 72)); text_at(240 - w, 24, name, WHITE); ui_signal(226, 19, net.bars >> who * 2 & 3);
+}
+static void draw(void) {
+    char t[80];
+    switch (where) {
+    case TITLE:
+        backdrop(&art_title, 0, 0);
+        for (int n = 0; n < 10; n++) { // the family, half on each side of the tree. The ones in front last
+            int i = n < 6 ? n / 3 * 5 + n % 3 * 2 : (n - 6) / 2 * 5 + n % 2 * 2 + 1, k = i % 5, x = i < 5 ? 14 + k * 15 : 226 - k * 15;
+            sprite(&art_people[pick_order[i]], i == ticks / 90 % 10 ? MAN_CHEER : MAN_DOWN, x, 112 + k % 2 * 10, 0);
+        }
+        snow(ticks);
+        sprite(&art_logo, 0, 120, 26, 0);
+        box(64, 134, 112, 40);
+        text(124, 147, "Single-player", cursor ? DARK : RED); text(124, 161, "Multi-player", cursor ? RED : DARK);
+        text(76 + (ticks / 20 & 1), cursor ? 161 : 147, ">", RED);
+        break;
+    case WHO: ui_who(cursor, 0, ticks); ui_hint("A: That's me!  B: Back"); break;
+    case MENU: {
+        static const char *const what[3][2] = { { "Host a game", "Open a room for the others" }, { "Join a game", "Find a room, or enter a code" }, { NULL, "Not you? Change it here" } };
+        ui_page("Multi-player", ticks);
+        for (int i = 0; i < 3; i++) {
+            int y = 18 + i * 49, hop = i == cursor ? ticks / 16 & 1 : 0;
+            ui_card(y, i == cursor);
+            snprintf(t, sizeof t, "You are %s", names[me_chr]);
+            text_at(64, y + 17, i < 2 ? what[i][0] : t, RED); text_at(64, y + 32, what[i][1], DARK);
+            if (i == 0) { house(34, y + 24); sprite(&art_mini[me_chr], MINI_CHEER, 34, y + 33 - hop, 0); }
+            if (i == 1) for (int n = 0, k = 0; n < 3; n++, k = n == 1 ? 2 : 1) sprite(&art_mini[pick_order[(my_place() + 1 + k) % 10]], MINI_SIDE + (i == cursor ? walk_frame(ticks) : 0), 20 + k * 14, y + 25 + k % 2 * 5, 0);
+            if (i == 2) ui_face(me_chr, 18, y + 4);
+        }
+        ui_hint("A: Choose  B: Back  SELECT: High scores");
+        break;
+    }
+    case PICK_GAME: ui_pick(cursor, tab, few, 1, ticks); break;
+    case SCORES: ui_scores(cursor, score_list, ticks); break;
+    case HOW: {
+        static const char *const what[3][3] = { { "Nearby", "Everyone is in the same room.", "No Wi-Fi needed" }, { "Home Wi-Fi", "Everyone is on the same Wi-Fi,", "anywhere in the house" }, { "Far away", "Over the internet, with a code.", "Everyone needs Wi-Fi" } };
+        ui_page("Where is everyone?", ticks);
+        for (int i = 0; i < 3; i++) {
+            int y = 18 + i * 49;
+            ui_card(y, i == cursor);
+            for (int k = 0; k < 3; k++) text_at(52, y + 11 + k * 13, what[i][k], k ? DARK : RED);
+            if (i == 0) { sprite(&art_mini[me_chr], MINI_SIDE, 20, y + 26, 0); sprite(&art_mini[(me_chr + 1) % 10], MINI_SIDE, 37, y + 26, 1); }
+            if (i == 1) { house(29, y + 28); ellipse(29, y + 12, 8, 3, RGB(88, 144, 232)); ellipse(29, y + 12, 15, 6, RGB(88, 144, 232)); }
+            if (i == 2) globe(28, y + 24);
+        }
+        ui_hint("A: Open the room  B: Back");
+        break;
+    }
+    case CODE:
+        ui_page("Enter the room's code", ticks);
+        for (int i = 0; i < 4; i++) {
+            char one[2] = { code[i], 0 };
+            int x = 24 + i * 50, hop = ticks / 20 & 1;
+            box(x, 52, 40, 48);
+            if (i == cursor) { rect(x + 4, 56, 32, 40, RGB(255, 236, 168)); ui_arrow(x + 20, 41 - hop, 1, RGB(248, 200, 32)); ui_arrow(x + 20, 110 + hop, 0, RGB(248, 200, 32)); }
+            text_big(x + 21, 78, one, i == cursor ? RED : DARK, 2);
+        }
+        text(120, 134, "The host sees it in the lobby.", WHITE); text(120, 148, "Left/Right: Move  Up/Down: Change", YELLOW);
+        ui_hint("A: Join  B: Back");
+        break;
+    case ROOMS: {
+        int from = cursor > 1 ? cursor - 1 : 0;
+        if (from > room_count - 2) from = room_count > 2 ? room_count - 2 : 0;
+        ui_page("Join a game", ticks);
+        for (int i = from, y = room_count ? 18 : 116; i <= room_count && i < from + 3; i++, y += 49) {
+            const struct Listed *r = &rooms[i];
+            ui_card(y, i == cursor);
+            if (i == room_count) { globe(28, y + 24); text_at(52, y + 17, "Far away?", RED); text_at(52, y + 32, "Enter a code", DARK); for (int k = 0; k < 4; k++) { frame(156 + k * 18, y + 16, 15, 17, RGB(56, 48, 64)); text(164 + k * 18, y + 25, "?", DARK); } continue; }
+            ui_face(r->chr, 12, y + 4);
+            snprintf(t, sizeof t, "%s's room", names[r->chr]); text_at(50, y + 12, t, RED);
+            text_at(50, y + 25, game_name(r->game), DARK);
+            snprintf(t, sizeof t, "%d of %d people", r->people, r->max); if (r->people >= 0) text_at(50, y + 38, t, DARK);
+            ui_picture(r->game, 180, y + 5, 1, i == cursor ? ticks : 0);
+            int state = full(r) ? 2 : r->playing ? 1 : 0;
+            static const char *const label[3] = { "JOIN!", "PLAYING", "FULL" };
+            static const uint16_t color[3] = { RGB(24, 144, 64), RGB(208, 136, 0), RGB(112, 120, 136) };
+            rect(179, y + 31, 50, 13, color[state]); text(204, y + 38, label[state], WHITE);
+        }
+        if (!room_count) {
+            box(4, 18, 232, 96);
+            waves(120, 44); sprite(&art_people[me_chr], walk_frame(ticks), 120, 54, 0);
+            text(120, 84, dots("Looking for rooms"), RED); text(120, 99, "Ask someone to press \"Host a game\"", DARK);
+        }
+        ui_hint(cursor == room_count ? "A: Enter a code  B: Back" : full(&rooms[cursor]) ? top && since - top < 120 ? "Sorry, that room is full!" : "This room is full  B: Back" :
+                rooms[cursor].playing ? "A: Join, and play in the next game" : "A: Join  B: Back");
+        if (from) ui_arrow(228, 6 - (ticks / 20 & 1), 1, 0xFFFF);
+        if (from + 3 <= room_count) ui_arrow(228, 174 + (ticks / 20 & 1), 0, 0xFFFF);
+        break;
+    }
+    case LINKING: connecting(); break;
+    case MESSAGE: panel("Multi-player"); lines(104 - (strchr(message, '\n') ? 9 : 0), message, DARK); sprite(&art_fx, 2, 136, 46, 0); ui_hint("A: OK"); break;
+    case ROOM:
+        if (net.status != NET_ON) { connecting(); break; }
+        extern const char *ui_code;
+        ui_code = mode == FAR ? code : NULL; // the lobby shows it
+        ui_bars = net.bars;
+        room_draw(&net.live, net.seat);
+        if (net.live.phase == COUNT || net.live.phase == PLAY) bad_signal();
+        if (!net.hosting && net.clock - net.heard > 120) { // over the game's top line, or a menu's bottom line: never over people
+            int game_on = net.live.phase == COUNT || net.live.phase == PLAY || net.live.phase == FINISH, y = game_on ? 0 : 165;
+            rect(0, y, GW, game_on ? 16 : 15, RGB(16, 24, 72)); text_at(58, y + 8, dots("Waiting for the host"), YELLOW);
+        }
+        if (leaving) {
+            int n = menu_items(), lobby = net.live.phase == LOBBY;
+            const char *c[3] = { leaving == 2 ? "No, stay here" : lobby ? "Back" : "Keep playing", n == 3 ? "Back to the lobby" : "", "" };
+            c[n - 1] = leaving == 2 ? "Yes, close it" : hosting ? "Close the room" : "Leave the room";
+            shade(0, 0, GW, GH, RGB(16, 24, 72), 24);
+            box(32, 40, 176, 96);
+            snprintf(t, sizeof t, mode == FAR ? "Room code: %s" : "Menu", code);
+            text(120, 56, leaving == 2 ? "Close it for everyone?" : t, RED);
+            for (int i = 0; i < n; i++) {
+                int y = 80 + i * 18;
+                if (i == cursor) { rect(48, y - 8, 144, 16, RGB(255, 228, 136)); text(58 + (ticks / 20 & 1), y, ">", RED); }
+                text(120, y, c[i], i == cursor ? RED : DARK);
+            }
+            ui_hint("A: Choose  B: Back");
+        }
+        break;
+    }
+}
+
+// ---- sound. What is playing is kept outside the room, so a replay never cuts a sound short.
+static void play_sound(void) {
+    static struct { int id, tick, at, room; } voices[8];
+    static int next, song, song_at;
+    static int16_t out[PER_FRAME * 2];
+    const Room *r = &net.live;
+    int on = where == ROOM && net.status == NET_ON, now = r->frame, want = on ? room_song(r) : SONG_MAP;
+    for (int i = 0; on && i < 8; i++) {
+        const Noise *n = &r->m.noise[i];
+        if (n->id <= 0 || n->id >= SFX_COUNT || (n->who != EVERYONE && n->who != net.seat) || now - n->tick > 12 || now < n->tick) continue;
+        bool known = false; // a replay can move a sound by a few frames: don't play it twice
+        for (int v = 0; v < 8; v++) known |= voices[v].room && voices[v].id == n->id && abs(voices[v].tick - n->tick) <= 5;
+        if (known) continue;
+        voices[next].id = n->id; voices[next].tick = n->tick; voices[next].at = 0; voices[next].room = 1;
+        next = (next + 1) % 8;
+    }
+    if (beep) { voices[next].id = beep; voices[next].at = voices[next].room = 0; next = (next + 1) % 8; beep = 0; }
+    if (want != song) { song = want; song_at = 0; }
+    for (int i = 0; i < PER_FRAME / 2; i++) {
+        int v = song ? songs[song].data[song_at] * 100 : 0;
+        if (song && ++song_at >= songs[song].length) song_at = 0;
+        for (int k = 0; k < 8; k++) if (voices[k].at < sounds[voices[k].id].length) v += sounds[voices[k].id].data[voices[k].at++] * 140;
+        v = v > 32767 ? 32767 : v < -32768 ? -32768 : v;
+        out[i * 4] = out[i * 4 + 1] = out[i * 4 + 2] = out[i * 4 + 3] = v;
+    }
+    audio(out, PER_FRAME);
+}
+
+// For tests without hands: PARK_AUTO=host or join goes straight into a room, PARK_BOT=1 also presses buttons there.
+// Every 5 seconds /tmp/park/stats gets a line about the connection.
+static int automatic(int held) {
+    static int done;
+    const char *a = getenv("PARK_AUTO");
+    if (!a) return held;
+    const char *g = getenv("PARK_GAME"), *how = getenv("PARK_MODE");
+    int by = how ? *how == 'l' ? LAN : *how == 'f' ? FAR : NEAR : NEAR;
+    if (!done && where == TITLE && ticks > 60) {
+        if (*a == 'h') { done = 1; game = g ? atoi(g) : 0; host_room(by); }
+        else if (by == FAR) { char l[4][512]; if (ticks % 30 == 0) { read_lines("code", l); if (strlen(l[0]) == 4) { done = 1; strcpy(code, l[0]); join_room(FAR, ""); } } }
+        else { done = 1; scan_rooms(); }
+    }
+    if (where == ROOMS && since > 120) for (int i = 0; i < room_count; i++) if ((by == LAN) == (rooms[i].ip != 0)) { struct Listed r = rooms[i]; host_ip = r.ip; join_room(by, r.ssid); break; }
+    if (where != ROOM || !getenv("PARK_BOT")) return held;
+    static unsigned dice = 7;
+    if (ticks % 12 == 0) dice = dice * 1103515245u + 12345u + me_chr + hosting;
+    if (hosting && getenv("PARK_CPUS") && net.live.phase == LOBBY && humans(&net.live) > 1 && net.live.picking != 1) { // PARK_CPUS: fill the room with CPUs first
+        int more = people(&net.live) < lobby_size(net.live.game), at = net.live.pick, used = 0;
+        for (int p = 0; p < MAXP; p++) used |= net.live.seat[p].on && net.live.seat[p].locked && net.live.seat[p].cursor == at;
+        if (more || net.live.picking) return ticks % 16 > 7 ? 0 : !net.live.picking ? BTN_UP : !more ? BTN_B : !used ? BTN_A : at == 9 ? BTN_UP : BTN_RIGHT;
+    }
+    if (hosting && net.live.phase == LOBBY && net.live.picking) { // PARK_ALL: the next game every time
+        return ticks % 16 > 7 ? 0 : getenv("PARK_ALL") && net.live.pick == choice(&net.live) ? BTN_RIGHT : BTN_A;
+    }
+    return net.live.phase == LOBBY ? (ticks % 64 < 8 && (hosting ? people(&net.live) > 1 : !net.live.seat[net.seat < 0 ? 0 : net.seat].locked) ? BTN_A : 0) : net.live.phase == PLAY ? dice >> 16 & 63 : ticks % 64 < 8 ? BTN_A : 0;
+}
+static void stats(void) {
+    static int64_t last, worst, sum, count, busy;
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    int64_t now = t.tv_sec * 1000000LL + t.tv_nsec / 1000, gap = last ? now - last : 0;
+    last = now; sum += gap; count++;
+    if (gap > worst) worst = gap;
+    busy += gap > 35000;
+    if (ticks % 300 || !getenv("PARK_AUTO")) return;
+    FILE *f = fopen(run_file("stats"), "a");
+    if (f) {
+        fprintf(f, "%d screen %d status %d seat %d people %d phase %d game %d frame %d final -%d | fps %.1f worst gap %d ms, over 35 ms %d | replays %d, frames %d, deepest %d, drift %.1f, resyncs %d, late %d\n", ticks, where, net.status, net.seat,
+                people(&net.live), (int)net.live.phase, (int)net.live.game, net.livef, net.livef - net.final, sum ? count * 1e6 / sum : 0, (int)(worst / 1000), (int)busy, net.rollbacks, net.replayed, net.deepest, net.drift, net.resyncs, net.late);
+        fclose(f);
+    }
+    worst = sum = count = busy = net.rollbacks = net.replayed = net.deepest = net.late = 0;
+}
+
+void retro_run(void) {
+    static const uint16_t keys[][2] = { { RETRO_DEVICE_ID_JOYPAD_LEFT, BTN_LEFT }, { RETRO_DEVICE_ID_JOYPAD_RIGHT, BTN_RIGHT }, { RETRO_DEVICE_ID_JOYPAD_UP, BTN_UP },
+        { RETRO_DEVICE_ID_JOYPAD_DOWN, BTN_DOWN }, { RETRO_DEVICE_ID_JOYPAD_A, BTN_A }, { RETRO_DEVICE_ID_JOYPAD_B, BTN_B }, { RETRO_DEVICE_ID_JOYPAD_START, KEY_START },
+        { RETRO_DEVICE_ID_JOYPAD_L, KEY_L }, { RETRO_DEVICE_ID_JOYPAD_R, KEY_R }, { RETRO_DEVICE_ID_JOYPAD_SELECT, KEY_SELECT } };
+    static int last = 1023;
+    int held = 0;
+    poll_input();
+    for (int k = 0; k < 10; k++) if (input(0, RETRO_DEVICE_JOYPAD, 0, keys[k][0])) held |= keys[k][1];
+    held = automatic(held);
+    int press = held & ~last;
+    last = held;
+    ticks++; since++;
+    if (where == ROOM) in_room(held & (63 | KEY_L | KEY_R), press & 63, press & KEY_START);
+    else menus(press & KEY_START && where == TITLE ? BTN_A : press & ~KEY_START);
+    guard_room();
+    draw();
+    scale();
+    video(screen, SW, SH, SW * 2);
+    play_sound();
+    stats();
+    if (quit) env(RETRO_ENVIRONMENT_SHUTDOWN, NULL);
+}
+
+void retro_set_environment(retro_environment_t cb) { bool yes = true; env = cb; env(RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME, &yes); }
+bool retro_load_game(const struct retro_game_info *info) {
+    (void)info;
+    enum retro_pixel_format fmt = RETRO_PIXEL_FORMAT_RGB565;
+    FILE *f = fopen(save_path(), "r");
+    if (f) { if (fscanf(f, "%d", &me_chr) != 1 || me_chr < 0 || me_chr > 9) me_chr = 0; else known = 1; fclose(f); }
+    char scores[300];
+    snprintf(scores, sizeof scores, "%s.scores", save_path()); // next to who.txt
+    scores_load(scores);
+    const char *w = getenv("PARK_WHO");
+    if (w) me_chr = atoi(w) % 10;
+    mkdir(run_file(""), 0777);
+    unlink(run_file("stats"));
+    next_program("menu");
+    const char *start = getenv("PARK_START"); // "menu": they came from the GBA game's Settings
+    if (start && *start) { go(known ? MENU : WHO); if (!known) cursor = my_place(); }
+    return env(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &fmt);
+}
+void retro_unload_game(void) { close_room(); }
+void retro_get_system_info(struct retro_system_info *i) { memset(i, 0, sizeof *i); i->library_name = "Christmas Park"; i->library_version = "1"; i->valid_extensions = "park"; }
+void retro_get_system_av_info(struct retro_system_av_info *i) {
+    memset(i, 0, sizeof *i);
+    i->geometry = (struct retro_game_geometry){ SW, SH, SW, SH, 4.0f / 3 };
+    i->timing = (struct retro_system_timing){ 60, RATE };
+}
+size_t retro_serialize_size(void) { return 0; } // no save states: RetroArch must not jump around in a room
+bool retro_serialize(void *d, size_t n) { (void)d; (void)n; return false; }
+bool retro_unserialize(const void *d, size_t n) { (void)d; (void)n; return false; }
+void retro_reset(void) {}
+void retro_init(void) {}
+void retro_deinit(void) {}
+unsigned retro_api_version(void) { return RETRO_API_VERSION; }
+unsigned retro_get_region(void) { return RETRO_REGION_NTSC; }
+void retro_set_video_refresh(retro_video_refresh_t cb) { video = cb; }
+void retro_set_audio_sample(retro_audio_sample_t cb) { (void)cb; }
+void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb) { audio = cb; }
+void retro_set_input_poll(retro_input_poll_t cb) { poll_input = cb; }
+void retro_set_input_state(retro_input_state_t cb) { input = cb; }
+void retro_set_controller_port_device(unsigned port, unsigned device) { (void)port; (void)device; }
+bool retro_load_game_special(unsigned t, const struct retro_game_info *i, size_t n) { (void)t; (void)i; (void)n; return false; }
+void retro_cheat_reset(void) {}
+void retro_cheat_set(unsigned i, bool e, const char *c) { (void)i; (void)e; (void)c; }
+void *retro_get_memory_data(unsigned id) { (void)id; return NULL; }
+size_t retro_get_memory_size(unsigned id) { (void)id; return 0; }

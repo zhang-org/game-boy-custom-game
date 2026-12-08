@@ -1,0 +1,6 @@
+{
+	"label":	"Ping Pong: Host",
+	"icon":	"/mnt/SDCARD/Icons/Default/app/dice.png",
+	"launch":	"launch.sh",
+	"description":	"Start this one first"
+}

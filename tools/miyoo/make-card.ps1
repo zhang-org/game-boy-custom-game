@@ -21,6 +21,9 @@ christmas_park.gba
 .PARAMETER KeepGbc
 Also copy Roms\GBC\pingpong.gbc (the old Ping Pong).
 
+.PARAMETER Multiplayer
+  The folder multiplayer\park\build\card\ChristmasPark: opening the game then first shows Single-player / Multi-player
+  (decision 0119). Give it with -Check too.
 .PARAMETER Check
 Copy nothing: compare a card made before with the folder. Use it after taking
 the card out and in again, before its first start.
@@ -33,6 +36,7 @@ param(
   [Parameter(Mandatory = $true, Position = 1)][string]$Card,
   [Parameter(Mandatory = $true)][string]$Rom,
   [switch]$KeepGbc,
+  [string]$Multiplayer,
   [switch]$Check
 )
 
@@ -157,7 +161,15 @@ if (Test-Path -LiteralPath $Cover) { Add-Bytes 'Roms/GBA/Imgs/christmas_park.png
 # Christmas Park always starts at its title screen: one more line in Onion's launch script for GBA games
 $launch = Read-Raw (S 'Emu/GBA/launch.sh')
 $i = $launch.IndexOf("`n") + 1
-Add-Bytes 'Emu/GBA/launch.sh' ($Latin1.GetBytes($launch.Insert($i, 'sh /mnt/SDCARD/.tmp_update/startup/christmas_park_title.sh "$1"' + "`n")))
+$first = 'sh /mnt/SDCARD/.tmp_update/startup/christmas_park_title.sh "$1"' + "`n"
+if ($Multiplayer) { # the Single-player / Multi-player screen comes first; it answers whether to go on with the GBA game. The last line: Settings > Multi-player in the GBA game (0125)
+  if (-not (Test-Path -LiteralPath (Join-Path $Multiplayer 'park_libretro.so')) -or -not (Test-Path -LiteralPath (Join-Path $Multiplayer 'park.sh'))) { Die "'$Multiplayer' is not the multiplayer build (multiplayer/park/build.sh makes it)." }
+  Add-Dir 'ChristmasPark'
+  foreach ($f in Get-ChildItem -LiteralPath $Multiplayer -File) { Add-Bytes "ChristmasPark/$($f.Name)" ([System.IO.File]::ReadAllBytes($f.FullName)) }
+  $first += 'sh /mnt/SDCARD/ChristmasPark/park.sh "$1" || exit 0' + "`n"
+  $launch = $launch.TrimEnd("`n") + "`n`n" + '[ ! -f /tmp/park/multi ] || exec sh "$0" "$1"' + "`n"
+}
+Add-Bytes 'Emu/GBA/launch.sh' ($Latin1.GetBytes($launch.Insert($i, $first)))
 
 # Files this script or setup-card.ps1 writes itself, so they differ from the setup folder.
 $Cfg = 'RetroArch/.retroarch/retroarch.cfg'
@@ -267,6 +279,6 @@ if ($LASTEXITCODE -ne 0) { Die "setup-card.ps1 failed." }
 Test-Card
 Say ""
 Say "Left out: old games, saves, lists and logs."
-Say "Menu: every start opens the main menu, never a game; MENU there opens the options (Refresh roms); Christmas Park starts at its title screen; Christmas Park is the only favourite; Recents tab on; theme $Theme; battery percentage on; menu music off. Consoles: $((Get-ChildItem -LiteralPath (D 'Emu') -Directory | ForEach-Object { $_.Name }) -join ' ')"
+Say "Menu: every start opens the main menu, never a game; MENU there opens the options (Refresh roms); Christmas Park starts at its title screen; Christmas Park is the only favourite; Recents tab on, without the scroll bar (only make-card.sh adds it, decision 0126); theme $Theme; battery percentage on; menu music off. Consoles: $((Get-ChildItem -LiteralPath (D 'Emu') -Directory | ForEach-Object { $_.Name }) -join ' ')"
 Say "Changed: RetroArch autosave every 5 s; MENU+L2, MENU+R2 (load, save state) and MENU+R (fast forward) off; Wi-Fi off; battery icon below 20%, save and exit at 5%; save guard installed."
 Say "Done. Eject the card, put it back in and run the same command with -Check at the end. Then it's ready."

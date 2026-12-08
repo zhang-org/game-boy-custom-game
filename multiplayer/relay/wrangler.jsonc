@@ -1,0 +1,10 @@
+{
+  // Room codes for playing from different houses. Deploy: see README.md
+  "name": "christmas-park-rooms",
+  "main": "worker.js",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }]
+}

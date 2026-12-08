@@ -1,0 +1,6 @@
+{
+	"label":	"Christmas Park",
+	"icon":	"/mnt/SDCARD/Icons/Default/app/dice.png",
+	"launch":	"launch.sh",
+	"description":	"Single player and multiplayer"
+}

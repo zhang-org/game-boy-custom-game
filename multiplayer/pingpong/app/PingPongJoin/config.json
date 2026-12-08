@@ -1,0 +1,6 @@
+{
+	"label":	"Ping Pong: Join",
+	"icon":	"/mnt/SDCARD/Icons/Default/app/dice.png",
+	"launch":	"launch.sh",
+	"description":	"Start this on the other Miyoo"
+}
