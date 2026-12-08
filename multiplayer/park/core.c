@@ -263,8 +263,8 @@ static void menus(int press) {
     {
         static const int8_t sizes[5] = { 0, 1, 4, 8, 10 };
         int list[48];
-        if (press & (KEY_L | KEY_R)) { tab = (tab + (press & KEY_L ? TABS - 1 : 1)) % TABS; beep = SFX_SELECT; }
-        if (press & KEY_SELECT) { int i = 0; while (i < 4 && sizes[i] != few) i++; few = sizes[(i + 1) % 5]; beep = SFX_SELECT; }
+        if (press & (KEY_L | KEY_R)) { tab = (tab + (press & KEY_L ? TABS - 1 : 1)) % TABS; cursor = PARTY; beep = SFX_SELECT; } // PARTY: the first game of any list
+        if (press & KEY_SELECT) { int i = 0; while (i < 4 && sizes[i] != few) i++; few = sizes[(i + 1) % 5]; cursor = PARTY; beep = SFX_SELECT; }
         was = cursor = grid_move(tab, few, cursor, 0);
         cursor = grid_move(tab, few, cursor, press);
         if (a && !grid_list(tab, few, list)) { beep = SFX_MISS; return; }

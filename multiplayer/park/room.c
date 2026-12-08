@@ -209,7 +209,7 @@ static void host(Room *r, int press) {
     }
     if (r->picking) {
         if (r->last[0] & BTN_TAB) { // L and R
-            if (press & BTN_TAB) { r->tab = (r->tab + (r->last[0] & BTN_LEFT ? TABS - 1 : 1)) % TABS; sfx(m, SFX_SELECT, 0); }
+            if (press & BTN_TAB) { r->tab = (r->tab + (r->last[0] & BTN_LEFT ? TABS - 1 : 1)) % TABS; r->pick = PARTY; sfx(m, SFX_SELECT, 0); } // PARTY: the first game of any tab
             press = 0;
         }
         int here = fit(r), now = grid_move(r->tab, here, r->pick, 0), at = grid_move(r->tab, here, now, press); // now: the list can change while they look
