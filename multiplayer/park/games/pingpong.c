@@ -19,8 +19,8 @@
 #define CHEER 50
 #define TRAIL 9
 #define DONE_CHEER 90 // after the last point, before the results
-#define LONGEST (4 * 60 * 60) // two people who never charge can rally forever
-#define IDLE_SERVE 600 // a server who does nothing for 10 seconds gets a weak serve, so the match never waits for them
+#define IDLE_SERVE (30 * 60) // a server who does nothing for 30 seconds gets a weak serve, so the match never waits for them
+#define IDLE_END (2 * 60 * 60) // nobody has pressed anything for 2 minutes: the match ends
 
 enum { SERVE, RALLY, POINT, DONE };
 enum { SHOT_PLAIN, SHOT_POWER, SHOT_SMASH, SHOT_SERVE };
@@ -407,7 +407,7 @@ static void update_ball(Pong *g) {
 static void check_hit(Pong *g) {
     int p = !g->hitter;
     const Player *me = &g->p[p];
-    if (g->phase != RALLY || g->bounces != 1 || g->idle[p] >= IDLE_SERVE) return; // someone who does nothing for 10 s stops returning
+    if (g->phase != RALLY || g->bounces != 1) return; // standing still is fine: the automatic swing always works
     int32_t dx = iabs(side(p) * g->ball.x - me->x), dz = reach_dz(g, p), next = dz + side(p) * g->ball.vz;
     int hard = g->shot == SHOT_POWER || g->shot == SHOT_SMASH || (g->shot == SHOT_SERVE && g->perfect);
     if (me->charging) { // held too long: just a soft block (a fast ball may be gone by the next frame)
@@ -491,7 +491,7 @@ static void step(void *state, Match *m) {
     play(g, buttons);
     for (int i = 0; i < g->noises; i++) sfx(m, g->noise_id[i], g->noise_who[i] == 3 ? EVERYONE : g->seat[g->noise_who[i] - 1]);
     for (int p = 0; p < 2; p++) m->score[g->seat[p]] = g->score[p];
-    if (g->phase == DONE ? g->timer >= DONE_CHEER : g->tick >= LONGEST || (g->idle[0] >= 3 * IDLE_SERVE && g->idle[1] >= 3 * IDLE_SERVE)) m->over = 1; // or nobody plays at all
+    if (g->phase == DONE ? g->timer >= DONE_CHEER : g->idle[0] >= IDLE_END && g->idle[1] >= IDLE_END) m->over = 1; // a rally that never ends: the room stops any game after 10 minutes
 }
 
 // ---- drawing. Positions are from the middle of a 240x160 screen, like in Christmas Park.
