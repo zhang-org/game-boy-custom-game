@@ -127,7 +127,7 @@ static void next_wave(Dodge *g, Match *m) {
     if (kind == 1 || kind == 4) {
         int side = rnd(m, 4);
         row(g, m, side, 46 - sec / 5, speed, 70);
-        if (sec >= 42) row(g, m, side + 1 & 3, 46 - sec / 5, speed, 115);
+        if (sec >= 42) row(g, m, (side + 1) & 3, 46 - sec / 5, speed, 115);
         g->next += 25;
         sfx(m, SFX_WHOOSH, EVERYONE);
     } else if (kind == 2) { spray(g, m, sec, speed); g->next += 30; sfx(m, SFX_CAST, EVERYONE); }

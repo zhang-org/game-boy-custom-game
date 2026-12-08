@@ -2,7 +2,7 @@
 #pragma once
 #include <stddef.h>
 #include "park.h"
-#define PARK_VERSION 1 // add 1 when the rules of any game or the packets change: only equal versions play together
+#define PARK_VERSION 2 // add 1 when the rules of any game or the packets change: only equal versions play together
 #define SW 640
 #define SH 480
 #define BTN_END 64 // only the host (seat 0) can send it: stop the game, back to the lobby

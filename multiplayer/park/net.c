@@ -207,7 +207,7 @@ static void host_tick(Net *n, int buttons) {
         if (!q->used) continue;
         if (q->have >= 0 && q->have < f - 110) q->want_state = 1; // too far behind to catch up with buttons alone
         if (q->want_state) {
-            if (n->clock - q->last_state < 15) continue;
+            if (n->clock - q->last_state < 30) continue;
             static State s;
             memset(&s, 0, offsetof(State, room));
             s.magic = MAGIC; s.version = version(); s.type = STATE; s.seat = p; s.frame = n->basef; s.host_frame = f; s.room = n->base;

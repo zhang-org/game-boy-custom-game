@@ -1,6 +1,7 @@
 #!/bin/sh
-# Runs on a Miyoo, started by session.sh: try.sh host|join SECONDS GAME EXTRA. Plays by itself, then goes back to the normal Wi-Fi.
-export PARK_AUTO=$1 PARK_BOT=1 PARK_GAME=${3:-0} PARK_ARGS="--max-frames=$(($2 * 60))"
+# Runs on a Miyoo, started by session.sh: try.sh host|join SECONDS GAME EXTRA near|lan|far. Plays by itself, then goes back to the normal Wi-Fi.
+export PARK_AUTO=$1 PARK_BOT=1 PARK_GAME=${3:-0} PARK_MODE=${5:-near} PARK_ARGS="--max-frames=$(($2 * 60))"
+[ "$3" = all ] && export PARK_ALL=1 PARK_GAME=0
 [ $1 = host ] && export PARK_WHO=2 || export PARK_WHO=7
 (sleep $(($2 + 40)); killall retroarch) & guard=$!
 rm -f /tmp/park/crowd.log /tmp/park/status /tmp/park/top.log

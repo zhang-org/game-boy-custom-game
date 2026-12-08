@@ -3,7 +3,8 @@
 #   wifi.sh host NAME     opens the Wi-Fi network NAME
 #   wifi.sh scan          keeps /tmp/park/rooms up to date: "signal name" for every Christmas Park network nearby
 #   wifi.sh join NAME     joins it
-#   wifi.sh off           unlinks
+#   wifi.sh lan           makes sure this Miyoo is on its normal Wi-Fi, for home Wi-Fi and far away games
+#   wifi.sh off           unlinks from the other Miyoos
 #   wifi.sh restore       puts the normal Wi-Fi back the way Onion had it (off on gift cards). park.sh does this at the end
 # /tmp/park/status gets "ok" or "fail". Onion's own hotspot files are never touched. Onion's main menu must be closed:
 # it restarts the normal Wi-Fi by itself.
@@ -36,6 +37,15 @@ power() { # the Wi-Fi chip is off on gift cards
     return 1
 }
 awake() { for d in wlan0 wlan1; do $iw dev $d set power_save off 2>/dev/null; done; } # with power saving the link froze 10-15 times a minute
+
+linked() { pgrep hostapd >/dev/null || ifconfig wlan0 2>/dev/null | grep -q 'inet addr:10\.77\.'; } # to other Miyoos
+online() { ifconfig wlan0 2>/dev/null | grep 'inet addr:' | grep -qv 'addr:10\.77\.'; }           # on the normal Wi-Fi
+home() { # connects to the normal Wi-Fi, if one is set up
+    grep -q 'ssid=' /appconfigs/wpa_supplicant.conf || return 1
+    ifconfig wlan0 up
+    pgrep wpa_supplicant >/dev/null || $app/wpa_supplicant -B -D nl80211 -iwlan0 -c /appconfigs/wpa_supplicant.conf
+    pgrep udhcpc >/dev/null || udhcpc -i wlan0 -s /etc/init.d/udhcpc.script >/dev/null 2>&1 </dev/null &
+}
 
 touch /tmp/dont_restart_wifi # Onion's network check leaves the Wi-Fi alone
 case $1 in
@@ -71,10 +81,11 @@ C
     ifconfig wlan1 10.76.0.1 netmask 255.254.0.0
     awake
     say ok "channel $channel" ;;
-scan)
+scan) # also gets on the normal Wi-Fi, to find rooms there
     power || { say fail "no Wi-Fi chip"; exit 1; }
-    quiet
-    ifconfig wlan0 0.0.0.0 up
+    linked && quiet
+    ifconfig wlan0 up
+    online || home
     while [ "$(cat $run/wifi.pid)" = $$ ] && pgrep retroarch >/dev/null; do
         $iw dev wlan0 scan 2>/dev/null | awk '/^BSS/ { age = 0 } /signal:/ { s = int($2) } /last seen:/ { age = $3 } /SSID: XPark-/ { if (age < 8000) print s, $2 }' | sort -rn > $run/rooms.new
         [ "$(cat $run/wifi.pid)" = $$ ] && mv $run/rooms.new $run/rooms
@@ -95,7 +106,14 @@ join)
     done
     awake
     say ok $me ;;
-off) quiet ;;
+lan)
+    power || { say fail "no Wi-Fi chip"; exit 1; }
+    linked && quiet
+    online || home || { say fail "no Wi-Fi set up"; exit 1; }
+    i=0; until online; do i=$((i + 1)); [ $i -gt 25 ] && { say fail "not connected"; exit 1; }; sleep 1; done
+    awake
+    say ok ;;
+off) linked && quiet ;;
 restore)
     quiet
     rm -f /tmp/dont_restart_wifi
