@@ -18,7 +18,7 @@
 ^\.tmp_update/(active_search|cmd_to_run\.sh|\.runGameSwitcher|reset\.cfg)$
 
 # menu options and the theme: make-card adds its own (card-files, and the theme unpacked from its zip)
-^\.tmp_update/config/(\.(showRecents|bgmMute|noAutoStart|muteVolume)_?|active_theme)$
+^\.tmp_update/config/(\.(showRecents|bgmMute|noAutoStart|muteVolume)_?|active_theme|keymap\.json)$
 ^Themes/3DS mini by MarsTaco\.zip$
 ^Themes/\.previews/3DS mini by MarsTaco(/|$)
 

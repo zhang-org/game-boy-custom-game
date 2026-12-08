@@ -27,6 +27,7 @@ That's a finished card. It never formats or deletes anything, only takes an empt
 | Wi-Fi | off, saves battery (Settings turns it on) |
 | Battery | Onion's red icon below 20%, save and exit at 5% |
 | Start | always the main menu, never a game (Onion's "Auto-resume last game" is off) |
+| MENU button | on Onion's screens it opens the options, with "Refresh roms" in a game list (Onion's default opens the GameSwitcher); in a game it still opens the GameSwitcher |
 | Favourites, Recents | Christmas Park is the only favourite, with its cover picture; the Recents tab is on and starts with Christmas Park in it, so MENU in the game never shows an empty list |
 | Games menu | NES, SNES, GB, GBC, GBA, Atari 2600, PSX; empty until you put games in `Roms/FC`, `SFC`, `GB`, `GBC`, `GBA`, `ATARI`, `PS` |
 | Look | theme "3DS mini by MarsTaco" (the others are still there), battery percentage shown |
