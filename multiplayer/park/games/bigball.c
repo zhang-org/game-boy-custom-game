@@ -8,8 +8,8 @@
 enum { F = 4096 };                                  // the ball counts in 1/4096 pixel, people in 1/256 (ONE)
 enum { LIMIT = 180 * 60, SLEEP = 45 * 60, GOAL_X = 160, GOAL_Y = 2996, END_Y = 3056, SMALL = 12, START = 14, BIG = 22, HUGE_R = 28 };
 enum { ROLL, FALL, DROP, HOME };                    // what the ball is doing
-enum { FALL_T = 90, DROP_T = 100, HOME_T = 210, FLAT_T = 60, SAFE_T = 110 };
-enum { SAY_NONE, SAY_OHNO, SAY_FLAG, SAY_HEAVE, SAY_BIG, SAY_CAREFUL };
+enum { FALL_T = 90, DROP_T = 100, HOME_T = 210, FLAT_T = 60, SAFE_T = 100 };
+enum { SAY_NONE, SAY_OHNO, SAY_FLAG, SAY_HEAVE, SAY_BIG, SAY_CAREFUL, SAY_PUSH };
 
 // ---- the course. Each row holds from its y to the next one: the path's left and right side, what it is like, and where it pulls
 enum { LE = 1, RE = 2, BRIDGE = 4, ICE = 8, SOFT = 16 };    // LE, RE: no bank on the left, right
@@ -52,11 +52,11 @@ enum { FLAGS = 7, ICE_FLAG = 4 };
 
 enum { LOG, ROCK, FIRE };
 static const struct { int16_t x, y, kind; } thing[] = {
-    { 232, 386, LOG }, { 262, 386, LOG }, { 284, 386, LOG },
+    { 250, 292, LOG }, { 234, 386, LOG }, { 282, 386, LOG }, // first one alone, to learn B
     { 132, 600, ROCK }, { 72, 752, LOG }, { 102, 752, LOG }, { 132, 752, LOG },
     { 112, 1144, ROCK }, { 215, 1462, ROCK },
     { 246, 1640, ROCK }, { 284, 1772, ROCK }, { 150, 1960, ROCK },
-    { 130, 2170, FIRE }, { 196, 2200, FIRE }, { 150, 2262, FIRE }, { 238, 2282, FIRE }, { 166, 2350, LOG }, { 198, 2350, LOG }, { 228, 2350, LOG },
+    { 130, 2170, FIRE }, { 196, 2200, FIRE }, { 150, 2262, FIRE }, { 238, 2282, FIRE }, { 162, 2350, LOG }, { 198, 2350, LOG }, { 234, 2350, LOG },
     { 226, 2600, ROCK }, { 160, 2940, FIRE },
 };
 enum { THINGS = sizeof thing / sizeof *thing };
@@ -100,15 +100,15 @@ static int middle(int y) { return (edge_at(y, 0) + edge_at(y, 1)) / 2; }
 static void puff(Big *g, int x, int y, int kind) { g->fx[g->next_fx++ & 15] = (Fx){ x, y, kind, 1 }; g->next_fx &= 15; }
 static void say(Big *g, int what) { g->say = what; g->say_t = 80; }
 
-static void beside(Big *g, Man *q, int nth) { // back next to the ball: above it, side by side
-    int y = clampi(g->y / F - (g->r >> 8) - 12, 24, END_Y - 8), x = g->x / F + (nth * 2 - 3) * 9;
+static void beside(Big *g, Man *q, int nth, int count) { // back next to the ball: above it, side by side
+    int y = clampi(g->y / F - (g->r >> 8) - 12, 24, END_Y - 8), x = g->x / F + (nth * 2 + 1 - count) * 9;
     q->x = clampi(x, edge_at(y, 0) + 7, edge_at(y, 1) - 7) * ONE;
     q->y = y * ONE;
     q->dir = q->flat = q->away = q->hold = 0;
     q->safe = 20;
     puff(g, q->x / ONE, y, 0);
 }
-static void everyone_beside(Big *g, const Match *m) { for (int p = 0, n = 0; p < MAXP; p++) if (m->here[p]) beside(g, &g->man[p], n++); }
+static void everyone_beside(Big *g, const Match *m) { for (int p = 0, n = 0; p < MAXP; p++) if (m->here[p]) beside(g, &g->man[p], n++, count_here(m)); }
 
 static void new_ball(Big *g) {
     int y = flag_y[g->flag];
@@ -124,6 +124,7 @@ static void start(void *state, Match *m) {
     g->cx = g->x / 256; g->cy = (flag_y[0] + 14) * 16;
     everyone_beside(g, m);
     memset(g->fx, 0, sizeof g->fx);
+    g->say = SAY_PUSH; g->say_t = 600; // until the ball rolls
     for (int i = 0; i < THINGS; i++) g->hp[i] = thing[i].kind == FIRE ? 2 : 2 + (m->players + 1) / 2;
 }
 
@@ -167,7 +168,7 @@ static void sides(Big *g, Match *m) {
             if (outside) d = -d;
             if (open) {
                 if (outside && best[0] < best[1]) continue; // it is in a bank, not over the edge
-                if (d < lip) { g->mode = FALL; g->t = 0; g->help++; g->vx = -nx * 8; g->vy = -ny * 8; say(g, SAY_OHNO); sfx(m, SFX_WIPEOUT, EVERYONE); return; }
+                if (d < lip) { g->mode = FALL; g->t = 0; g->help++; g->vx = -nx * 8; g->vy = -ny * 8; say(g, SAY_OHNO); sfx(m, SFX_BALL_FALL, EVERYONE); return; }
                 if (d < lip + 9 * 16) { g->edge = 1; g->vx -= nx * 30 / 256; g->vy -= ny * 30 / 256; }
             } else if (d < r && (!outside || best[0] <= best[1])) {
                 g->x += nx * (r - d); g->y += ny * (r - d);
@@ -196,9 +197,9 @@ static void throw_ball(Big *g, Match *m, int p) {
     sfx(m, SFX_WHOOSH, p);
 }
 
-static void people(Big *g, Match *m) {
-    static const int strong[5] = { 256, 256, 190, 150, 125 }; // one person's part of the work
-    int here = count_here(m), w = strong[clampi(here, 1, 4)], r = g->r >> 8, rolling = g->mode == ROLL, fx = 0, fy = 0, holds = 0, pushing = 0, nth = 0;
+static void move_people(Big *g, Match *m) {
+    static const int strong[5] = { 256, 256, 220, 160, 125 }; // one person's part of the work. Only people who work count, so someone who just watches costs little
+    int here = count_here(m), work = 0, r = g->r >> 8, rolling = g->mode == ROLL, fx = 0, fy = 0, holds = 0, pushing = 0, nth = 0;
     int vx0 = g->vx, vy0 = g->vy;
     for (int p = 0; p < MAXP; p++) {
         Man *q = &g->man[p];
@@ -216,15 +217,16 @@ static void people(Big *g, Match *m) {
         if (q->flat) { if (!--q->flat) sfx(m, SFX_JUMP, p); }
         else {
             int b = m->held[p], dx = !!(b & BTN_RIGHT) - !!(b & BTN_LEFT), dy = !!(b & BTN_DOWN) - !!(b & BTN_UP), len = dx && dy ? 181 : 256;
-            int bx = g->x / 16 - q->x, by = g->y / 16 - q->y, d = isqrt((int64_t)bx * bx + (int64_t)by * by) + 1, near = d < (r + 13) * ONE && rolling && !q->safe;
+            int bx = g->x / 16 - q->x, by = g->y / 16 - q->y, d = isqrt((int64_t)bx * bx + (int64_t)by * by) + 1, near = d < (r + 13) * ONE && rolling;
             int nx = bx * 256 / d, ny = by * 256 / d, speed = part[part_at(q->y / ONE)].is & SOFT ? 250 : 300;
             q->hold = (b & BTN_A) && near;
             if (dy) q->dir = dy < 0; else if (dx) q->dir = dx > 0 ? 2 : 3;
             q->moving = dx || dy;
             if (q->hold) {
                 int low = part[part_at(g->y / F)].gx * -nx + part[part_at(g->y / F)].gy * -ny > 0; // on the low side: twice as strong
-                holds += w * (low ? 2 : 1);
-                fx += dx * len * w / 256 * 2 / 3; fy += dy * len * w / 256 * 2 / 3;
+                holds += low ? 2 : 1;
+                work += q->moving;
+                fx += dx * len * 2 / 3; fy += dy * len * 2 / 3;
                 q->x += vx0 / 16 + dx * len * 60 / 256; q->y += vy0 / 16 + dy * len * 60 / 256; // goes along with the ball
                 if (d > (r + 9) * ONE) { q->x += nx * 2; q->y += ny * 2; }
                 q->dir = abs(nx) > abs(ny) ? nx > 0 ? 2 : 3 : ny < 0;
@@ -234,11 +236,11 @@ static void people(Big *g, Match *m) {
             bx = g->x / 16 - q->x; by = g->y / 16 - q->y; d = isqrt((int64_t)bx * bx + (int64_t)by * by) + 1;
             nx = bx * 256 / d; ny = by * 256 / d;
             int touch = (r + 6) * ONE;
-            if (rolling && !q->safe && d < touch) {
+            if (rolling && d < touch) { // safe: can't be run over, but can do everything else
                 int into = (dx * nx + dy * ny) * len / 256, at_me = -(vx0 * nx + vy0 * ny) / 256;
                 if (into > 60 && !q->hold) {
-                    fx += (nx + dx * len) / 2 * into / 256 * w / 256; fy += (ny + dy * len) / 2 * into / 256 * w / 256;
-                    q->push = 1; pushing = 1;
+                    fx += (nx + dx * len) / 2 * into / 256; fy += (ny + dy * len) / 2 * into / 256;
+                    q->push = 1; pushing++; work++;
                 }
                 int out = touch - d > 3 * ONE ? 3 * ONE : touch - d;
                 q->x -= nx * out / 256; q->y -= ny * out / 256;
@@ -247,6 +249,10 @@ static void people(Big *g, Match *m) {
             for (int i = 0; i < THINGS; i++) if (g->hp[i] && thing[i].kind == ROCK && abs(thing[i].y * ONE - q->y) < 14 * ONE) {
                 int ox = q->x - thing[i].x * ONE, oy = q->y - thing[i].y * ONE, o = isqrt((int64_t)ox * ox + (int64_t)oy * oy) + 1;
                 if (o < 14 * ONE) { q->x += (int64_t)ox * (14 * ONE - o) / o; q->y += (int64_t)oy * (14 * ONE - o) / o; }
+            }
+            for (int o = 0; o < MAXP; o++) if (o != p && m->here[o] && !g->man[o].flat) { // softly apart, so that you can see everyone
+                int ox = q->x - g->man[o].x, oy = q->y - g->man[o].y;
+                if (abs(ox) < 11 * ONE && abs(oy) < 7 * ONE) q->x += ox > 0 || (!ox && p > o) ? 90 : -90;
             }
             q->y = clampi(q->y, 22 * ONE, END_Y * ONE);
             int i = part_at(q->y / ONE), lo = edge_in(i, q->y / 16, 0) * 16 + 5 * ONE, hi = edge_in(i, q->y / 16, 1) * 16 - 5 * ONE;
@@ -261,14 +267,15 @@ static void people(Big *g, Match *m) {
             }
         }
         // left behind: back beside the ball
-        int off = abs(q->x / 16 - g->cx) > 124 * 16 || abs(q->y / 16 - g->cy) > 92 * 16;
+        int off = abs(q->x / 16 - g->cx) > 110 * 16 || q->y / 16 < g->cy - 60 * 16 || q->y / 16 > g->cy + 82 * 16; // under the top bar, or below the picture
         q->away = off && rolling ? q->away + 1 : 0;
-        if (q->away > 40) { beside(g, q, nth - 1); sfx(m, SFX_JUMP, p); }
+        if (q->away > 40) { beside(g, q, nth - 1, here); sfx(m, SFX_JUMP, p); }
     }
     if (!rolling) return;
     int heavy = 92 * 38 * 256 / (g->r + 24 * 256);   // a bigger ball is slower to push
-    g->vx += fx * heavy / 256; g->vy += fy * heavy / 256;
-    if (holds) { g->vx -= g->vx / 256 * holds / 9; g->vy -= g->vy / 256 * holds / 9; }
+    int w = strong[clampi(work, 1, 4)], brake = holds * (g->edge ? 2 : 1) - pushing; // one who holds can't stop everyone who pushes. At an edge holding counts double
+    g->vx += fx * w / 256 * heavy / 256; g->vy += fy * w / 256 * heavy / 256;
+    if (brake > 0) { brake = clampi(brake * 12, 0, 48); g->vx -= g->vx / 256 * brake; g->vy -= g->vy / 256 * brake; }
     // 4 seconds of pushing without getting anywhere: a nudge to the middle
     if (abs(g->x - g->sx) > 8 * F || abs(g->y - g->sy) > 8 * F) { g->sx = g->x; g->sy = g->y; g->still = 0; }
     else if (pushing || g->edge || (holds && (fx || fy))) g->still++;
@@ -282,18 +289,19 @@ static void people(Big *g, Match *m) {
     }
 }
 
-static void roll(Big *g, Match *m) {
+static void roll_ball(Big *g, Match *m) {
     int i = part_at(g->y / F), is = part[i].is, slow = is & ICE ? 100 : is & SOFT ? 32 : 40, r = g->r >> 8;
     g->vx += part[i].gx; g->vy += part[i].gy;
     g->vx -= g->vx / slow; g->vy -= g->vy / slow;
     if (is & BRIDGE) g->vx -= g->vx / 12;               // the planks keep it straight
-    g->vx += clampi(middle(g->y / F + 12) - g->x / F, -12, 12) * clampi(g->help - 1, 0, 4) * 3; // after two falls
+    g->vx += clampi(middle(g->y / F + 12) - g->x / F, -12, 12) * clampi(g->help, 0, 4) * 3; // after a fall
     int v = isqrt((int64_t)g->vx * g->vx + (int64_t)g->vy * g->vy);
     if (v > 5 * F / 2) { g->vx = (int64_t)g->vx * (5 * F / 2) / v; g->vy = (int64_t)g->vy * (5 * F / 2) / v; }
     g->x += g->vx; g->y += g->vy;
     if (g->y < (22 + r) * F) { g->y = (22 + r) * F; g->vy = 0; }
     g->ax += g->vx / 16 * 41 / r; g->ay += g->vy / 16 * 41 / r;
-    if (v > F * 6 / 5 && m->tick % 50 == 0) sfx(m, SFX_RUMBLE, EVERYONE);
+    if (v > F * 4 / 5 && m->tick % 35 == 0) sfx(m, SFX_BALL_ROLL, EVERYONE); // it is 35 frames long
+    if (g->say == SAY_PUSH && abs(g->y / F - flag_y[0]) + abs(g->x / F - middle(flag_y[0])) > 10) g->say_t = 0;
     if (v > F * 2 / 5 && m->tick % 14 == 0) puff(g, g->x / F - g->vx * r / v, g->y / F - g->vy * r / v + 2, 0);
     if (m->tick % 8 == 0 && v > F / 8) { g->track[g->tracks % 48][0] = g->x / F; g->track[g->tracks % 48][1] = g->y / F; g->tracks++; }
     if (g->hurt) g->hurt--;
@@ -358,7 +366,7 @@ static void step(void *state, Match *m) {
     g->idle++;
     for (int p = 0; p < MAXP; p++) if (m->here[p] && m->held[p]) g->idle = 0;
 
-    people(g, m);
+    move_people(g, m);
     for (int i = 0; i < 8; i++) {
         Shot *s = &g->shot[i];
         if (!s->left) continue;
@@ -369,7 +377,7 @@ static void step(void *state, Match *m) {
             if (g->hp[k] && dx * dx + dy * dy < 130) { hit_thing(g, m, k); sfx(m, SFX_BUMP, EVERYONE); s->left = 0; break; }
         }
     }
-    if (g->mode == ROLL) roll(g, m);
+    if (g->mode == ROLL) roll_ball(g, m);
     else if (g->mode == FALL) {
         g->x += g->vx; g->y += g->vy; g->vy += 60;
         g->ay += 300;
@@ -387,7 +395,7 @@ static void step(void *state, Match *m) {
         g->x += dx / 20; g->y += dy / 20;
         g->ax += dx / 20 / 16 * 41 / (g->r >> 8); g->ay += dy / 20 / 16 * 41 / (g->r >> 8);
         if (g->t == 70 || g->t == 100) { sfx(m, SFX_LAND, EVERYONE); g->shake = 6; }
-        if (g->t == 120) sfx(m, SFX_BELLS, EVERYONE);
+        if (g->t == 120) sfx(m, SFX_CHEER, EVERYONE);
         if (g->t >= HOME_T) m->over = 1;
     }
     int tx = g->x / 256, ty = g->mode == FALL ? g->cy : g->y / 256 + (g->mode == HOME ? -34 * 16 : 16 * 16);
@@ -509,14 +517,6 @@ static void scenery(const Match *m, int ox, int oy) {
             sprite(&art_obstacles, h % 9 == 0 ? 5 : h >> 8 & 1, x + s * (24 + k * 34 + (int)(h % 9)) - ox, y - 12 + (int)(h >> 5) % 12 - oy, h >> 3 & 1);
         }
     }
-    for (int i = 1; i < FLAGS; i++) for (int side = 0; side < 2; side++) { // a candy cane pole with a flag
-        int y = flag_y[i] - oy, x = edge_at(flag_y[i], side) + (side ? -5 : 5) - ox;
-        if (y < -10 || y > GH + 40) continue;
-        disc(x, y, 4, 2, RGB(160, 184, 224));
-        rect(x - 2, y - 27, 4, 28, RGB(48, 24, 40));
-        for (int j = 0; j < 26; j++) rect(x - 1, y - 26 + j, 2, 1, j / 3 & 1 ? RGB(232, 48, 48) : RGB(255, 255, 255));
-        for (int j = 0; j < 11; j++) { int w = 13 - abs(j - 5) * 2, up = (m->tick / 10 + j) & 1 && w > 5; rect(side ? x - 2 - w : x + 2, y - 27 + j, w - up, 1, j == 0 || j == 10 ? RGB(16, 88, 40) : RGB(48, 176, 80)); }
-    }
     if (oy + GH < GOAL_Y - 110) return;
     house(GOAL_X - 100 - ox, GOAL_Y - 24 - oy, RGB(232, 120, 88), RGB(176, 72, 56)); house(GOAL_X + 102 - ox, GOAL_Y - 24 - oy, RGB(112, 168, 224), RGB(64, 112, 176));
     house(GOAL_X - 104 - ox, GOAL_Y + 40 - oy, RGB(240, 208, 120), RGB(192, 144, 64)); house(GOAL_X + 104 - ox, GOAL_Y + 40 - oy, RGB(152, 208, 136), RGB(88, 152, 88));
@@ -533,6 +533,15 @@ static void scenery(const Match *m, int ox, int oy) {
     }
     for (int k = 0; k < 2; k++) ellipse(GOAL_X - ox, GOAL_Y + 12 - oy, 34 - k, 17 - k, RGB(232, 48, 48));
     ellipse(GOAL_X - ox, GOAL_Y + 12 - oy, 31, 15, RGB(48, 168, 72));
+}
+
+static void pole(const Match *m, int i, int side, int ox, int oy) { // a candy cane pole with a flag
+    int y = flag_y[i] - oy, x = edge_at(flag_y[i], side) + (side ? -5 : 5) - ox;
+    if (y < -10 || y > GH + 40) return;
+    disc(x, y, 4, 2, RGB(160, 184, 224));
+    rect(x - 2, y - 27, 4, 28, RGB(48, 24, 40));
+    for (int j = 0; j < 26; j++) rect(x - 1, y - 26 + j, 2, 1, j / 3 & 1 ? RGB(232, 48, 48) : RGB(255, 255, 255));
+    for (int j = 0; j < 11; j++) { int w = 13 - abs(j - 5) * 2, up = (m->tick / 10 + j) & 1 && w > 5; rect(side ? x - 2 - w : x + 2, y - 27 + j, w - up, 1, j == 0 || j == 10 ? RGB(16, 88, 40) : RGB(48, 176, 80)); }
 }
 
 static void heaps(const Big *g, int ox, int oy) {
@@ -563,7 +572,7 @@ static const char *const fire_art[2][14] = { {
     "......R.......", "......RR..R...", ".....ROR..R...", ".R...ROOR.RR..", ".RR.ROOOROOR..", ".RORROYOOOR...", "..ROOOYYOOR...", "..ROOYYYYOOR..", "..ROYYwwYYOR..", "...ROYwwwYR...", ".nNNOYwYONNn..", "nNtnnNNNnntNn.", ".nNNNNnnNNNNn.", "..nnnnnnnnnn.." } };
 static void one_thing(const Big *g, const Match *m, int i, int ox, int oy) {
     int x = thing[i].x - ox, y = thing[i].y - oy;
-    if (y < -20 || y > GH + 20) return;
+    if (y < -20 || y > GH + 20 || (g->mode == HOME && i == THINGS - 1)) return; // no fire behind the snowman's head
     if (!g->hp[i]) { // what is left of it
         if (thing[i].kind == FIRE) { disc(x, y + 3, 8, 3, RGB(88, 88, 104)); rect(x - 5, y + 2, 9, 2, RGB(40, 32, 40)); }
         return;
@@ -636,6 +645,10 @@ static void the_ball(const Big *g, int ox, int oy) {
     }
 }
 
+static int on_log(const Big *g, const Man *q) { // the log someone hops over, or -1
+    for (int i = 0; i < THINGS; i++) if (g->hp[i] && thing[i].kind == LOG && abs(thing[i].x - q->x / ONE) < 16 && abs(thing[i].y - q->y / ONE) < 8) return i;
+    return -1;
+}
 static void one_man(const Big *g, const Match *m, int p, int me, int ox, int oy) {
     const Man *q = &g->man[p];
     int x = q->x / ONE - ox, y = q->y / ONE - oy - 5, side = q->dir > 1, base = side ? MINI_SIDE : q->dir ? MINI_UP : MINI_DOWN, f = base, kind = side ? 2 : q->dir;
@@ -650,7 +663,7 @@ static void one_man(const Big *g, const Match *m, int p, int me, int ox, int oy)
     else if (q->wait > 10) f = MINI_THROW + kind;
     else if (q->hold) { f = MINI_WINDUP + kind; x += m->tick / 4 & 1; }
     else if (q->moving) f += walk_frame(q->push ? m->tick / 2 * 3 : m->tick);
-    for (int i = 0; i < THINGS; i++) if (g->hp[i] && thing[i].kind == LOG && abs(thing[i].x - ox - x) < 16 && abs(thing[i].y - oy - y - 5) < 8) { y -= 6; break; } // hops over a log
+    if (on_log(g, q) >= 0) y -= 6;
     mini(m, p, f, x, y, q->dir == 3, me);
     if (q->hold) for (int s = -1; s < 2; s += 2) line(x + s * 9, y - 9, x + s * 12, y - 12, RGB(232, 48, 48));
 }
@@ -669,10 +682,26 @@ static void draw(const void *state, const Match *m, int me) {
     arrows(m, ox, oy);
     heaps(g, ox, oy);
     scenery(m, ox, oy);
-    for (int front = 0; front < 2; front++) {
-        for (int i = 0; i < THINGS; i++) if ((thing[i].y > behind) == front) one_thing(g, m, i, ox, oy);
-        for (int p = 0; p < MAXP; p++) if (m->here[p] && (g->man[p].flat ? 0 : g->man[p].y / ONE > behind) == front) one_man(g, m, p, me, ox, oy);
-        if (!front) the_ball(g, ox, oy);
+    // everything that stands, from far to near
+    enum { POLE = THINGS, MAN = POLE + FLAGS * 2, BALL = MAN + MAXP };
+    int key[BALL + 1], n = 0;
+    for (int i = 0; i <= BALL; i++) {
+        int y = behind, k;
+        if (i < POLE) y = thing[i].y;
+        else if (i < MAN) { if (i < POLE + 2) continue; y = flag_y[(i - POLE) / 2]; }
+        else if (i < BALL) {
+            const Man *q = &g->man[i - MAN];
+            if (!m->here[i - MAN]) continue;
+            int l = on_log(g, q);
+            y = q->flat ? 0 : q->y / ONE;
+            if (!q->flat && l >= 0 && y < thing[l].y) y = thing[l].y;
+        }
+        for (k = n++; k && key[k - 1] >> 8 > y; k--) key[k] = key[k - 1];
+        key[k] = y << 8 | i;
+    }
+    for (int k = 0; k < n; k++) {
+        int i = key[k] & 255;
+        if (i < POLE) one_thing(g, m, i, ox, oy); else if (i < MAN) pole(m, (i - POLE) / 2, i - POLE & 1, ox, oy); else if (i < BALL) one_man(g, m, i - MAN, me, ox, oy); else the_ball(g, ox, oy);
     }
     if (me >= 0 && m->here[me] && g->mode != HOME && g->man[me].y / ONE <= behind) sprite(&art_arrow, m->tick / 16 & 1, g->man[me].x / ONE - ox, g->man[me].y / ONE - oy - 19, 0); // never behind the ball
     for (int i = 0; i < 8; i++) if (g->shot[i].left) { int x = g->shot[i].x / ONE - ox, y = g->shot[i].y / ONE - oy; disc(x, y + 8, 2, 1, RGB(144, 176, 224)); disc(x, y, 3, 3, RGB(56, 72, 136)); disc(x, y, 2, 2, RGB(255, 255, 255)); }
@@ -699,16 +728,50 @@ static void draw(const void *state, const Match *m, int me) {
     int left = clampi((LIMIT - m->tick + 59) / 60, 0, 180);
     snprintf(t, sizeof t, "%d:%02d", left / 60, left % 60);
     text(220, 7, t, left <= 20 ? RED : WHITE);
-    if (g->mode == HOME) { if (g->t > 110) { box(56, 154, 128, 24); text(120, 166, g->r >= BIG * 256 ? "Giant snowman!" : "A snowman!", DARK); } }
+    if (g->mode == HOME) { if (g->t > 110) { box(56, 17, 128, 24); text(120, 29, g->r >= BIG * 256 ? "Giant snowman!" : "A snowman!", DARK); } }
     else if (g->say_t) {
-        static const char *const words[] = { "", "Oh no!", "New flag!", "Heave-ho!", "So big!", "Hold A! Pull back!" };
-        int big = g->say == SAY_OHNO || g->say == SAY_BIG;
-        int w = text_width(words[g->say]) * (big ? 2 : 1), h = big ? 30 : 16;
-        rect(120 - w / 2 - 6, 19, w + 12, h, RGB(24, 32, 72));
-        frame(120 - w / 2 - 6, 19, w + 12, h, RGB(120, 152, 224));
-        text_big(120, 19 + h / 2, words[g->say], g->say == SAY_BIG || g->say == SAY_FLAG ? YELLOW : WHITE, big ? 2 : 1);
+        static const char *const words[] = { "", "Oh no!", "New flag!", "Heave-ho!", "So big!", "Hold A! Pull back!", "Walk into the ball!" };
+        int big = g->say == SAY_OHNO;
+        int w = text_width(words[g->say]) * (big ? 2 : 1), h = big ? 30 : 16, y = GH - 6 - h; // at the bottom: people are mostly above the ball
+        rect(120 - w / 2 - 6, y, w + 12, h, RGB(24, 32, 72));
+        frame(120 - w / 2 - 6, y, w + 12, h, RGB(120, 152, 224));
+        text_big(120, y + h / 2, words[g->say], g->say == SAY_BIG || g->say == SAY_FLAG ? YELLOW : WHITE, big ? 2 : 1);
     }
 }
 
+static void icon(int x, int y, int tick) { // someone rolls a ball much bigger than they are
+    int step = tick / 6 & 1;
+    rect(x, y, 48, 32, RGB(48, 96, 184));
+    for (int i = 0; i < 7; i++) rect(x + (i * 19 + 4) % 46, y + (i * 11 + tick / 8) % 24, 1, 1, 0xFFFF);
+    for (int i = 0; i < 48; i++) rect(x + i, y + 25 + i / 12, 1, 7 - i / 12, RGB(232, 240, 248));
+    disc(x + 31, y + 28, 11, 2, RGB(144, 176, 224));
+    snowball(x + 31, y + 15 + step, 13, tick * 2, 20, 0);
+    sprite(&art_mini[ADAM], MINI_SIDE + walk_frame(tick), x + 11, y + 19, 0);
+}
+
+// Everyone walks to a place behind the ball and pushes it along the path
+static int demo(const void *state, const Match *m, int p, int line) {
+    const Big *g = state;
+    const Man *q = &g->man[p];
+    int bx = g->x / F, by = g->y / F, r = g->r >> 8, x = q->x / ONE, y = q->y / ONE, t = m->tick % 180, off = middle(by + 20) - bx, next = -1, b = 0;
+    if (g->mode != ROLL || q->flat) return 0;
+    for (int i = 0; i < THINGS; i++) if (g->hp[i] && next < 0 && thing[i].y > by && thing[i].y < by + 96 && abs(thing[i].x - bx) < (line == 2 ? 60 : r + 14)) next = i;
+    int near = isqrt((bx - x) * (bx - x) + (by - y) * (by - y)) < r + 12, at_edge = g->edge && near && line != 2;
+    if (at_edge) return BTN_A | (off > 0 ? BTN_RIGHT : BTN_LEFT);
+    if (line == 1 && near) return t < 60 ? BTN_A : t < 172 ? BTN_A | (t < 135 ? BTN_UP : BTN_RIGHT) : 0; // holds it, then pulls it around
+    if (next >= 0 && line && line != 1) { // throw. Too far away: walk there, or push the ball closer
+        int dx = thing[next].x - x, dy = thing[next].y - y, far = dx * dx + dy * dy > 84 * 84;
+        if (dy < 4) return BTN_UP;
+        if (far && !near) return (abs(dx) > 8 ? dx > 0 ? BTN_RIGHT : BTN_LEFT : 0) | (dy > 40 ? BTN_DOWN : 0);
+        if (!far) return q->dir ? BTN_DOWN : (m->tick + p * 13) % (!p ? 38 : line < 0 ? 76 : 170) < 8 ? BTN_B : 0;
+    }
+    int dir = off > 6 ? 1 : off < -6 ? -1 : 0, dx = bx - x, dy = by - y, a = 192 - dir * 32 + (p * 2 - 3) * 10, tx = bx + icos(a) * (r + 5) / 256, ty = by + isin(a) * (r + 5) / 256;
+    if (near && dx * dir + dy > r / 2 && dx * dir > -8) return (dy > 4 ? BTN_DOWN : 0) | (abs(dx) * 2 < dy ? 0 : dx > 0 ? BTN_RIGHT : BTN_LEFT); // against it
+    if (dy < r / 2) { tx = bx + (dx > 0 ? -r - 14 : r + 14); ty = by - r - 10; } // around it first
+    if (abs(tx - x) > 3) b |= tx > x ? BTN_RIGHT : BTN_LEFT;
+    if (abs(ty - y) > 3) b |= ty > y ? BTN_DOWN : BTN_UP;
+    return b;
+}
+
 const GameDef game_bigball = { "Giant Snowball", "Roll it to the village", { "+: Walk against the ball to push", "A: Hold it back, or pull it", "B: Break logs, ice and fires" },
-                               4, 1, SONG_HORSE, GAME(Big), start, step, draw };
+                               4, 1, SONG_BIGBALL, GAME(Big), start, step, draw, TEAMS_NO, icon, demo };

@@ -8,14 +8,14 @@ enum { NONE, LOG, CLOTH, WHEELS, PAINT, PLANK, PATCH, TRAIN, TEDDY, BOAT, CAR, G
 enum { SAW, SEW, BENCH, BENCH2, WRAP, STATIONS };
 enum { DOWN, UP, LEFT, RIGHT };
 enum { ROWS = 9, COLS = 15, TOP = 36, LOOSE = 20, POPS = 6, END = 150 * 60, TURN = 75 * 60, SPEED = 410 };
-enum { SAY_NONE, SAY_FULL, SAY_WRONG, SAY_WRAP, SAY_ORDER, SAY_THANKS };
+enum { SAY_NONE, SAY_FULL, SAY_WRONG, SAY_WRAP, SAY_ORDER, SAY_THANKS, SAY_TRADE };
 enum { POP_LATE = 1, POP_PUFF = 10 }; // 2, 3, 4: points
-static const char *const says[] = { "", "It's full!", "Not here!", "Wrap it!", "No order!", "Got it!" };
+static const char *const says[] = { "", "It's full!", "Not here!", "Wrap it!", "No order!", "Got it!", "Swap!" };
 
 // + counter, | the counter in the middle, = belt, S saw, N sewing machine, A B hammer tables, G wrapping, F fire, D sleigh,
-// W wood, C cloth, H wheels, P paint
+// W wood, C cloth, H wheels, P paint. The third square of a machine has its B light, so nothing can lie there
 static const char room[ROWS][COLS + 1] = {
-    "#W+SS++#H+AA+P#",
+    "#W+SSS+#H+AAAP#",
     "+      |      +",
     "+      |      +",
     "F      |      D",
@@ -23,14 +23,14 @@ static const char room[ROWS][COLS + 1] = {
     "F      |      D",
     "+      |      +",
     "+      |      +",
-    "#C+NN++#+BB+GG#",
+    "#C+NNN+#+BBBGGG",
 };
 static const uint8_t station_row[STATIONS] = { 0, 8, 0, 8, 8 }, station_col[STATIONS] = { 3, 3, 10, 9, 12 };
 static const int8_t dir_x[4] = { 0, 0, -1, 1 }, dir_y[4] = { 1, -1, 0, 0 };
 static const uint8_t work_time[STATIONS] = { 90, 80, 70, 70, 75 };
 static const int8_t recipe[4][4] = { { 1, 0, 1, 0 }, { 0, 2, 0, 0 }, { 1, 1, 0, 0 }, { 1, 0, 1, 1 } }; // planks, patches, wheels, paint
-static const int32_t new_at[4] = { 0, 24 * 60, 52 * 60, 84 * 60 };   // when each toy is ordered for the first time
-static const uint8_t three_stars[5] = { 16, 16, 32, 41, 49 };        // points, by people (see star_at for one and two stars)
+static const int32_t new_at[4] = { 0, 5 * 60, 40 * 60, 75 * 60 };    // when each toy is ordered for the first time: the second card is a teddy
+static const uint8_t three_stars[5] = { 16, 16, 28, 40, 49 };        // points, by people (see star_at for one and two stars)
 static const int16_t order_every[5] = { 1000, 1000, 620, 460, 370 };
 
 typedef struct { int32_t x, y, vx, vy, what, t, from; } Thing;        // t: frames it still flies
@@ -105,6 +105,13 @@ static int accepts(const Shop *g, int r, int c, int what) {
     if (s == BENCH || s == BENCH2) return g->parts[s] < 3 && bench_fits(g, s, what, 0);
     return s >= 0 && !g->parts[s] && (s == SAW ? what == LOG : s == SEW ? what == CLOTH : is_toy(what));
 }
+// A patch takes the place of lone wheels or paint, and any part that of a finished toy: you get that in your hands.
+// So two tables with only wheels can't stop the teddies. Not the other way around, or people would undo each other's work
+static int trades(const Shop *g, int s, int what) {
+    if ((s != BENCH && s != BENCH2) || g->parts[s] != 1 || bench_fits(g, s, what, 0)) return 0;
+    int there = g->part[s][0];
+    return is_toy(there) ? what == PLANK || what == PATCH || what == WHEELS || what == PAINT : what == PATCH && (there == WHEELS || there == PAINT);
+}
 static int has_something(const Shop *g, int r, int c) {
     char k = cell(r, c);
     int s = station(k);
@@ -157,7 +164,7 @@ static void put(Shop *g, Match *m, int r, int c, int what, int p) {
         for (g->orders--; i < g->orders; i++) g->order[i] = g->order[i + 1];
         if (g->orders < 2 && g->next_order > 90) g->next_order = 90;
         pop(g, 212, y - 8, won);
-        sfx(m, SFX_BELLS, EVERYONE);
+        sfx(m, SFX_ORDER_OK, EVERYONE);
         return;
     } else if (s >= 0) { g->part[s][g->parts[s]++] = what; g->done[s] = 0; }
     sfx(m, SFX_LAND, p);
@@ -200,6 +207,7 @@ static void press_a(Shop *g, Match *m, int p) {
         a->hold = 0;
         sfx(m, SFX_CATCH, p); sfx(m, SFX_CATCH, q);
     } else if (ok) { put(g, m, r, c, a->hold, p); a->hold = 0; }
+    else if (trades(g, station(k), a->hold)) { int got = take(g, r, c); put(g, m, r, c, a->hold, p); a->hold = got; say(a, SAY_TRADE); }
     else if (open || k == '|') { // throw it
         add_loose(g, (Thing){ a->x, a->y, dir_x[a->face] * 560, dir_y[a->face] * 560, a->hold, 20, p });
         a->hold = 0;
@@ -222,8 +230,8 @@ static void fly(Shop *g, Match *m, Thing *l) {
     int r = row_of((l->y + l->vy) >> 8), c = col_of((l->x + l->vx) >> 8);
     char k = cell(r, c);
     l->t--;
-    if (k != ' ' && k != '=' && k != '|') { // hits a counter: lands on it, or in front of it
-        if (accepts(g, r, c, l->what)) { put(g, m, r, c, l->what, l->from); l->what = 0; return; }
+    if (k != ' ' && k != '=' && k != '|') { // hits a counter: lands on it, or in front of it. Only A right at the fire burns things
+        if (k != 'F' && accepts(g, r, c, l->what)) { put(g, m, r, c, l->what, l->from); l->what = 0; return; }
         l->t = 0;
     } else { l->x += l->vx; l->y += l->vy; }
     r = row_of(l->y >> 8); c = col_of(l->x >> 8);
@@ -272,7 +280,7 @@ static void new_order(Shop *g, Match *m) {
     if (!o->is_new && toy == g->last_toy) toy = rnd(m, n); // less often the same
     g->last_toy = toy;
     o->toy = TRAIN + toy;
-    o->left = o->total = (toy == 3 ? 65 : 55) * 60;
+    o->left = o->total = (toy == 3 ? 65 : m->tick < 20 * 60 ? 70 : 55) * 60; // more time while everyone learns
     o->age = 0;
     g->next_order = order_every[clampi(count_here(m), 1, 4)];
     sfx(m, o->is_new ? SFX_GLINT : SFX_DOORMAT, EVERYONE);
@@ -310,11 +318,11 @@ static void step(void *state, Match *m) {
         if (m->held[p] & BTN_B && front(g, a, TO_WORK, &r, &c)) { a->work = 1 + station(cell(r, c)); workers[a->work - 1]++; }
     }
     for (int s = 0; s < STATIONS; s++) {
-        static const uint8_t noise[STATIONS] = { SFX_BUMP, SFX_SELECT, SFX_PADDLE, SFX_PADDLE, SFX_SELECT };
+        static const uint8_t noise[STATIONS] = { SFX_SAW, SFX_SEW, SFX_HAMMER, SFX_HAMMER, SFX_SNOW_ROLL }, every[STATIONS] = { 30, 30, 24, 24, 26 };
         g->busy[s] = workers[s];
         if (!workers[s]) continue;
         int was = g->done[s], ready = (g->done[s] += workers[s]) >= work_time[s];
-        for (int p = 0; p < MAXP; p++) if (g->man[p].work == s + 1 && (ready || was / 18 != g->done[s] / 18)) sfx(m, ready ? SFX_POINT : noise[s], p);
+        for (int p = 0; p < MAXP; p++) if (g->man[p].work == s + 1 && (ready || !was || was / every[s] != g->done[s] / every[s])) sfx(m, !ready ? noise[s] : s == SAW || s == SEW ? SFX_POINT : SFX_TOY_DONE, p);
         if (!ready) continue;
         g->part[s][0] = makes(g, s); g->part[s][1] = g->part[s][2] = 0;
         g->parts[s] = 1; g->done[s] = 0;
@@ -333,8 +341,8 @@ static void step(void *state, Match *m) {
     for (int i = 0; i < g->orders; i++) if (g->order[i].left <= 0) {
         for (int k = i; k < g->orders - 1; k++) g->order[k] = g->order[k + 1];
         g->orders--;
-        pop(g, 24 + i * 44, 22, POP_LATE);
-        sfx(m, SFX_MISS, EVERYONE);
+        pop(g, 24 + i * 44, 62, POP_LATE); // on the floor under the cards, not on the card that slides into its place
+        sfx(m, SFX_ORDER_FAIL, EVERYONE);
         break;
     }
     if (g->next_order) g->next_order--;
@@ -465,13 +473,12 @@ static void draw_station(const Shop *g, int s, int tick) {
     if (s == BENCH || s == BENCH2) for (int i = 0; i < g->parts[s]; i++) thing(g->part[s][i], x + 16 + (i * 2 - g->parts[s] + 1) * (g->parts[s] == 3 ? 5 : 7), y + 6);
     else if (g->parts[s]) thing(g->part[s][0], x + 21, y + 6 + (s == SAW ? shake : 0));
 }
-static void draw_badge(const Shop *g, int s, int tick) { // a B with a ring that fills, where there is work to do
-    if (!makes(g, s)) return;
-    int x = station_col[s] * 16 + 34, y = TOP + station_row[s] * 16 + 7 - (g->busy[s] ? 0 : tick / 16 & 1);
-    if (s == WRAP) x -= 38;
-    disc(x, y, 8, 8, RGB(32, 24, 40)); disc(x, y, 5, 5, RGB(248, 208, 48));
+static void draw_badge(const Shop *g, int s, int tick) { // the B light of a machine: on when there is work to do, with a ring that fills
+    int left = station_col[s] * 16 + 32, top = TOP + station_row[s] * 16, on = makes(g, s), x = left + 8, y = top + 8 - (on && !g->busy[s] ? tick / 16 & 1 : 0);
+    rect(left - 1, top, 17, 16, RGB(32, 24, 40)); rect(left, top + 1, 15, 14, RGB(96, 64, 64));
+    disc(x, y, on ? 8 : 6, on ? 8 : 6, RGB(32, 24, 40)); disc(x, y, 5, 5, on ? RGB(248, 208, 48) : RGB(168, 152, 152));
     ART(b_art, x + 1, y);
-    for (int i = 0; i < 24; i++) if (i * work_time[s] < g->done[s] * 24) { int a = i * 256 / 24 - 64; rect(x + (isin(a + 64) * 7 + 128) / 256, y + (isin(a) * 7 + 128) / 256, 2, 2, RGB(96, 232, 112)); }
+    for (int i = 0; on && i < 24; i++) if (i * work_time[s] < g->done[s] * 24) { int a = i * 256 / 24 - 64; rect(x + (isin(a + 64) * 7 + 128) / 256, y + (isin(a) * 7 + 128) / 256, 2, 2, RGB(96, 232, 112)); }
 }
 static void draw_orders(const Shop *g, const Match *m) {
     char t[20];
@@ -497,6 +504,7 @@ static void draw_orders(const Shop *g, const Match *m) {
             thing(k == 0 ? PLANK : k == 1 ? PATCH : k == 2 ? WHEELS : PAINT, x + 21 + (n * 2 - parts + 1) * (parts == 3 ? 13 : 16) / 2, y + 23);
         rect(x + 1, y + 29, 40, 4, RGB(32, 24, 40));
         rect(x + 2, y + 30, w, 3, o->left * 2 > o->total ? RGB(48, 168, 72) : low ? RGB(232, 48, 48) : RGB(248, 144, 32));
+        rect(x + 21, y + 29, 1, 4, RGB(248, 248, 248)); // past this line: no extra point
     }
     int left = (END - m->tick + 59) / 60, three = g->three;
     snprintf(t, sizeof t, "%d:%02d", left / 60, left % 60);
@@ -520,6 +528,23 @@ static void corners(int x, int y, int w, int h, int color) {
         rect(i & 1 ? cx - 2 : cx, i & 2 ? cy - 5 : cy, 2, 5, color);
     }
 }
+static int wanted(const Shop *g, int toy) { return toy && (order_for(g, toy) >= 0 || (toy == TRAIN && order_for(g, CAR) >= 0)); }
+static int finishes(const Shop *g, int s, int what) { return what && !is_toy(what) && g->parts[s] && g->parts[s] < 3 && wanted(g, bench_fits(g, s, what, 1)); }
+static void first_jobs(const Shop *g, const Match *m, int me) { // where to begin. Everyone gets something else to do
+    int rank = 0, n = count_here(m), start = m->tick < 15 * 60 && !g->sent;
+    for (int p = 0; p < me; p++) rank += m->here[p];
+    if (start && rank < 2) {
+        if ((!rank || n < 2) && !g->parts[SAW]) hint(0, 1, 0, m->tick);
+        if ((rank || n < 2) && !g->parts[BENCH] && !g->parts[BENCH2]) hint(0, 8, 0, m->tick);
+    }
+    int cloth = start && rank > 1, paint = 0;
+    for (int i = 0; i < g->orders; i++) if (g->order[i].is_new && g->order[i].age < 600) {
+        if (g->order[i].toy == TEDDY && rank == (n > 2 ? 2 : 0) && !start) cloth = 1;
+        if (g->order[i].toy == CAR && rank == n - 1) paint = 1;
+    }
+    if (cloth && !g->parts[SEW]) hint(8, 1, 0, m->tick);
+    if (paint) hint(0, 13, 0, m->tick);
+}
 static void draw_help(const Shop *g, const Match *m, int me) {
     const Man *a = &g->man[me];
     int r, c, i = a->hold ? -1 : near_loose(g, a), bright = m->tick / 12 & 1 ? RGB(248, 248, 248) : RGB(248, 224, 48);
@@ -527,19 +552,23 @@ static void draw_help(const Shop *g, const Match *m, int me) {
     if (i >= 0) corners((g->loose[i].x >> 8) - 9, (g->loose[i].y >> 8) - 8, 18, 16, bright);
     else if (front(g, a, TO_USE, &r, &c) || front(g, a, TO_WORK, &r, &c)) {
         int s = station(cell(r, c)), tall = cell(r, c) == 'F' || cell(r, c) == 'D';
-        if (s >= 0) corners(station_col[s] * 16, TOP + r * 16, 32, 16, bright);
+        if (s >= 0) corners(station_col[s] * 16, TOP + r * 16, 48, 16, bright);
         else corners(c * 16, tall ? 84 : TOP + r * 16, 16, tall ? 48 : 16, bright);
     }
     // where to go with the thing you hold, or what is ready to pick up
     int h = a->hold;
     if (h >= GIFT) { if (order_for(g, h - 4) >= 0) hint(3, 14, 0, m->tick); return; }
-    int more = h == TRAIN && order_for(g, TRAIN) < 0 && order_for(g, CAR) >= 0; // this train becomes a race car
+    int swap = h && !accepts(g, 0, 10, h) && !accepts(g, 8, 9, h), more = h == TRAIN && order_for(g, TRAIN) < 0 && order_for(g, CAR) >= 0; // this train becomes a race car
     for (int s = 0; s < STATIONS; s++) {
         int bench = s == BENCH || s == BENCH2;
-        if (h ? (is_toy(h) && bench && !more) || (more && s == WRAP) || !accepts(g, station_row[s], station_col[s], h) : !g->parts[s] || makes(g, s) || (bench && !is_toy(g->part[s][0]))) continue;
+        if (h ? (is_toy(h) && bench && !more) || (more && s == WRAP) || !(accepts(g, station_row[s], station_col[s], h) || (swap && trades(g, s, h))) : !g->parts[s] || makes(g, s) || (bench && !is_toy(g->part[s][0]))) continue;
+        if (h && bench && !finishes(g, s, h) && finishes(g, BENCH + BENCH2 - s, h)) continue; // it completes a toy on the other table
         if (!front(g, a, TO_USE, &r, &c) || station(cell(r, c)) != s) hint(station_row[s], station_col[s], 1, m->tick); // not when you're there
     }
-    if (!h && m->tick < 15 * 60 && !g->sent) { hint(0, 1, 0, m->tick); hint(0, 8, 0, m->tick); } // the first train: wood and wheels
+    if (h) return;
+    for (int s = BENCH; s <= BENCH2; s++) // a lonely part that completes the toy on the other table
+        if (g->parts[s] == 1 && finishes(g, BENCH + BENCH2 - s, g->part[s][0])) { hint(station_row[s], station_col[s], 1, m->tick); break; }
+    first_jobs(g, m, me);
 }
 static void draw_man(const Shop *g, const Match *m, int p, int me) {
     const Man *a = &g->man[p];
@@ -558,13 +587,12 @@ static void draw(const void *state, const Match *m, int me) {
     char t[8];
     draw_floor(m);
     draw_sleigh(g, m);
-    for (int s = 0; s < STATIONS; s++) draw_station(g, s, m->tick);
+    for (int s = 0; s < STATIONS; s++) { draw_station(g, s, m->tick); draw_badge(g, s, m->tick); }
     for (int r = 0; r < ROWS; r++) for (int c = 0; c < COLS; c++) if (g->slot[r][c]) thing(g->slot[r][c], c * 16 + 8, TOP + r * 16 + 7);
     for (int i = 0; i < LOOSE; i++) if (g->loose[i].what && !g->loose[i].t) {
         disc(g->loose[i].x >> 8, (g->loose[i].y >> 8) + 5, 6, 2, RGB(152, 104, 64));
         thing(g->loose[i].what, g->loose[i].x >> 8, g->loose[i].y >> 8);
     }
-    for (int s = 0; s < STATIONS; s++) draw_badge(g, s, m->tick);
     // people from back to front, you last when you stand in the same place
     uint32_t drawn = 0;
     for (int n = 0; n < MAXP; n++) {
@@ -577,28 +605,92 @@ static void draw(const void *state, const Match *m, int me) {
     }
     for (int i = 0; i < LOOSE; i++) if (g->loose[i].what && g->loose[i].t) {
         const Thing *l = &g->loose[i];
-        disc(l->x >> 8, (l->y >> 8) + 6, 5, 2, RGB(96, 64, 48));
-        thing(l->what, l->x >> 8, (l->y >> 8) - isin(l->t * 128 / 20) * 12 / 256);
+        int x = (l->x >> 8) + (l->vy < 0 ? 8 : l->vx > 0 ? 7 : l->vx < 0 ? -7 : 0) * l->t / 20, y = (l->y >> 8) + (l->vy < 0 ? -1 : 3) * l->t / 20; // it starts in the hands
+        disc(x, (l->y >> 8) + 6, 5, 2, RGB(96, 64, 48));
+        thing(l->what, x, y - isin(l->t * 128 / 20) * 12 / 256);
     }
-    if (m->tick > TURN && m->tick < TURN + 120) { // the lights blink while the belt turns around
-        if (m->tick < TURN + 50 && m->tick / 6 & 1) shade(0, TOP, GW, GH - TOP, RGB(16, 16, 56), 14);
-        text(120, 92, "The belt turns!", YELLOW);
-    }
+    if (m->tick > TURN && m->tick < TURN + 50 && m->tick / 6 & 1) shade(0, TOP, GW, GH - TOP, RGB(16, 16, 56), 14); // the lights blink while the belt turns around
+    if (m->tick > TURN && m->tick < TURN + 90) { shade(66, 66, 108, 16, RGB(16, 16, 56), 28); text(120, 74, "The belt turns!", YELLOW); } // above the belt, so you see who is on it
     draw_orders(g, m);
     if (me >= 0 && m->here[me] && !m->over) draw_help(g, m, me);
     for (int i = 0; i < POPS; i++) {
         const Pop *o = &g->pop[i];
         if (!o->t) continue;
         if (o->kind == POP_PUFF) { for (int k = 0; k < 6 && o->t > 26; k++) sprite(&art_puff, clampi((50 - o->t) / 8, 0, 2), o->x + isin(k * 43) * (50 - o->t) / 400, o->y + icos(k * 43) * (50 - o->t) / 500, 0); }
-        else if (o->kind == POP_LATE) text(o->x, o->y, "Late!", RED);
+        else if (o->kind == POP_LATE) { rect(o->x - 19, o->y - 8, 38, 16, RGB(32, 24, 40)); text(o->x, o->y, "Late!", WHITE); }
         else { snprintf(t, sizeof t, "+%d", (int)o->kind); text_big(o->x - 4, o->y - (50 - o->t) / 4, t, YELLOW, 2); }
     }
     for (int p = 0; p < MAXP; p++) if (m->here[p] && g->man[p].say_t) {
         const Man *a = &g->man[p];
         int w = text_width(says[a->say]) / 2;
-        if (p == me || a->say == SAY_THANKS) text(clampi(a->x >> 8, w + 2, GW - w - 2), (a->y >> 8) - 18, says[a->say], WHITE);
+        if (p == me || a->say == SAY_THANKS) text(clampi(a->x >> 8, w + 2, GW - w - 2), (a->y >> 8) < 63 ? 45 : (a->y >> 8) - 18, says[a->say], WHITE);
     }
 }
 
-const GameDef game_workshop = { "Toy Workshop", "Make the toys on the cards", { "A: Take, put down, give, throw", "B: Hold to saw, sew, build, wrap", "Parts, hammer, wrap, sleigh!" },
-                                4, 1, SONG_CATCH, GAME(Shop), start, step, draw };
+// ---- the game list and the how-to
+static void icon(int x, int y, int tick) { // a hammer builds a toy train
+    int ink = RGB(32, 24, 40), hit = tick % 40 < 12, red = RGB(232, 48, 48), gold = RGB(248, 208, 48);
+    rect(x, y, 48, 32, RGB(96, 168, 200));
+    rect(x, y + 26, 48, 6, RGB(152, 88, 40)); rect(x, y + 26, 48, 1, RGB(232, 184, 112));
+    rect(x + 2, y + 6, 13, 3, ink); rect(x + 3, y + 8, 11, 14, ink); rect(x + 4, y + 9, 9, 12, RGB(48, 168, 72)); rect(x + 6, y + 11, 5, 4, RGB(248, 240, 208)); // cabin
+    rect(x + 13, y + 13, 17, 9, ink); rect(x + 13, y + 14, 16, 7, red); rect(x + 13, y + 15, 16, 2, RGB(248, 128, 112));
+    rect(x + 21, y + 8, 6, 6, ink); rect(x + 22, y + 9, 4, 5, gold); // chimney
+    for (int i = 0; i < 2; i++) { disc(x + 8 + i * 15, y + 22, 4, 4, ink); disc(x + 8 + i * 15, y + 22, 2, 2, gold); }
+    if (hit) { // down: the head is on the train's nose
+        rect(x + 34, y + 12, 13, 5, ink); rect(x + 34, y + 13, 12, 3, RGB(232, 184, 112));
+        rect(x + 29, y + 7, 8, 14, ink); rect(x + 30, y + 8, 6, 12, RGB(200, 208, 224));
+        for (int i = 0; i < 3; i++) rect(x + 29 + i * 5, y + 3 - (i & 1) * 2, 2, 2, gold);
+    } else {
+        rect(x + 38, y + 9, 5, 16, ink); rect(x + 39, y + 9, 3, 15, RGB(232, 184, 112));
+        rect(x + 33, y + 2, 14, 8, ink); rect(x + 34, y + 3, 12, 6, RGB(200, 208, 224));
+    }
+}
+// Walks to x, y (the two halves are only open at the belt), looks at "face", and then presses a button
+static int go(const Shop *g, const Match *m, int p, int x, int y, int face, int button) {
+    static const uint8_t way[4] = { BTN_DOWN, BTN_UP, BTN_LEFT, BTN_RIGHT };
+    const Man *a = &g->man[p];
+    int px = a->x >> 8, py = a->y >> 8, b = 0;
+    if ((px < 120) != (x < 120) || (px > 107 && px < 133)) y = 106;
+    if (abs(x - px) > 2) b |= x > px ? BTN_RIGHT : BTN_LEFT;
+    if (abs(y - py) > 2) b |= y > py ? BTN_DOWN : BTN_UP;
+    if (b) return b;
+    if (a->face != face) return way[face];
+    return button == BTN_A && (m->tick + p * 5) % 16 > 2 ? 0 : button;
+}
+static int go_crate(const Shop *g, const Match *m, int p, int what) { return go(g, m, p, what == WHEELS ? 136 : 24, what == CLOTH ? 156 : 57, what == CLOTH ? DOWN : UP, BTN_A); }
+static int go_station(const Shop *g, const Match *m, int p, int s, int button) {
+    return go(g, m, p, station_col[s] * 16 + 8 + (p & 1) * 16, station_row[s] ? 156 : 57, station_row[s] ? DOWN : UP, button);
+}
+// The first two people make trains, the other two teddies. The even one likes the end of the work best, the odd one the beginning.
+static int demo(const void *state, const Match *m, int p, int line) {
+    const Shop *g = state;
+    const Man *a = &g->man[p];
+    int h = a->hold, teddy = p > 1, bench = teddy ? BENCH2 : BENCH, machine = teddy ? SEW : SAW, raw = teddy ? CLOTH : LOG, part = teddy ? PATCH : PLANK;
+    if (a->lift && m->held[p] & BTN_A) return BTN_A; // so you can see the button
+    if (!line && !(p & 1) && (!h || (h == LOG && !p))) { // A: you take wood, put it down, take it again and throw or give it to somebody
+        int near = m->tick / 540 & 1, beat = m->tick % 32 < 3 ? BTN_A : 0, ready = !g->man[2].hold && abs((g->man[2].y >> 8) - 70) < 4 && g->man[2].x >> 8 < 90 && g->man[2].face == LEFT;
+        if (p) return go(g, m, p, near ? 46 : 84, 70, LEFT, 0);
+        if (!h) return g->slot[1][0] ? go(g, m, p, 24, 62, LEFT, beat) : go_crate(g, m, p, LOG);
+        return m->tick % 120 < 60 && !g->slot[1][0] ? go(g, m, p, 24, 62, LEFT, beat) : go(g, m, p, 30, 70, RIGHT, ready ? beat : 0);
+    }
+    if (h >= TRAIN && order_for(g, h >= GIFT ? h - 4 : h) < 0) return go(g, m, p, 22, 106, LEFT, BTN_A); // nobody wants it
+    if (h >= GIFT) return go(g, m, p, 218, 106, RIGHT, BTN_A);
+    if (h >= TRAIN) return go_station(g, m, p, WRAP, g->parts[WRAP] ? 0 : BTN_A);
+    if (h == LOG || h == CLOTH) { int s = h == LOG ? SAW : SEW; return g->parts[s] ? go_crate(g, m, p, h) : go_station(g, m, p, s, BTN_A); }
+    if (h) return go_station(g, m, p, h == PATCH ? BENCH2 : BENCH, accepts(g, station_row[h == PATCH ? BENCH2 : BENCH], station_col[h == PATCH ? BENCH2 : BENCH], h) ? BTN_A : 0);
+    for (int i = 0; i < 8; i++) {
+        int job = p & 1 ? 7 - i : i, top = g->part[bench][0], more = g->parts[bench] < 3 && bench_fits(g, bench, part, 0);
+        if (job == 0 && g->part[WRAP][0] >= GIFT) return go_station(g, m, p, WRAP, BTN_A);
+        if (job == 1 && makes(g, WRAP)) return go_station(g, m, p, WRAP, BTN_B);
+        if (job == 2 && is_toy(top) && g->man[p ^ 1].hold != top) return go_station(g, m, p, bench, BTN_A);
+        if (job == 3 && makes(g, bench)) return go_station(g, m, p, bench, BTN_B);
+        if (job == 4 && g->part[machine][0] == part && more && g->man[p ^ 1].hold != part) return go_station(g, m, p, machine, BTN_A);
+        if (job == 5 && makes(g, machine)) return go_station(g, m, p, machine, BTN_B);
+        if (job == 6 && !g->parts[machine] && g->man[p ^ 1].hold != raw) return go_crate(g, m, p, raw);
+        if (job == 7 && p == 1 && g->parts[bench] < 2 && accepts(g, 0, 10, WHEELS)) return go_crate(g, m, p, WHEELS);
+    }
+    return 0;
+}
+
+const GameDef game_workshop = { "Toy Workshop", "Make the toys on the cards in time", { "A: Take, put down, give, throw", "B: Hold to saw, sew, build, wrap", "Saw wood, sew cloth, build, wrap" },
+                                4, 1, SONG_WORKSHOP, GAME(Shop), start, step, draw, TEAMS_NO, icon, demo };

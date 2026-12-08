@@ -1,16 +1,18 @@
 // Avalanche Run: run down the mountain together, with an avalanche behind you. Everyone sees the same piece of track.
-// - A rock, a low branch or a hole: you're stuck. A friend near you presses B, or you press A eight times.
+// - A rock, a low branch or a hole: you're stuck. A friend near you presses B (one press, one friend), or you press A eight times.
+// - B with nobody to help and no wall to kick: you can't use B for a moment. So look first, don't just hammer it.
 // - Log piles and snow walls need kicks (B) from everyone. The more people are running, the more kicks.
-// - Caught by the avalanche: you roll along in a snowball for 10 seconds, less if you press A or a friend kicks the ball.
+// - Caught by the avalanche: you roll along in a snowball for 8 seconds, less if you press A.
 // - At the cabin there are 5 more seconds to dig out the last ones with B.
 // - Everyone caught at the same time: back to the last flag, once. The second time it's over.
+// - The avalanche is slower for 2, 3 or 4 people: they have fewer friends to help them up.
 // Stars: 3 everyone in the cabin with few catches, 2 at least half of us, 1 anyone (or 60% of the way).
 #include "../park.h"
 
 enum { SECTIONS = 24, COLS = 32, SECTION = COLS * 8, LENGTH = SECTIONS * SECTION, // the track, in pixels
        HOME = LENGTH - 122, STOP = HOME - 4, // past HOME you're safe; the avalanche rolls to STOP
        RUN_SPEED = 500, JUMP = 850, HOP = 490, GRAVITY = 43, STEP_H = 6, GROUND = 132,
-       TAPS = 8, LEAD = 144, BALL_TIME = 600, BRANCH = 30, EDGE = 14 }; // LEAD: where the first ones run on the screen. EDGE: the avalanche
+       TAPS = 8, LEAD = 144, BALL_TIME = 480, BRANCH = 30, EDGE = 14, REACH = 34, WAIT = 75 }; // LEAD: where the first ones run on the screen. EDGE: the avalanche. REACH: to help a friend. WAIT: after a B for nothing
 enum { RUN, STUCK, FLY, BALL, SAFE };
 
 // Pieces of track, 32 columns of 8 pixels, and their heights (2 is normal). The last 4 columns are always plain, and
@@ -51,7 +53,8 @@ static const uint8_t flags[4] = { 0, 6, 11, 17 }; // the sections with a flag
 typedef struct {
     int32_t x, y, vx, vy;                       // y: height above normal ground, up is more
     int32_t sx, sy, tx;                         // flying: from here to there (pixels)
-    int16_t t, fly;                             // snowball: frames left. Flying: frame, of how many
+    int16_t t;                                  // snowball: frames left. Flying: frame,
+    uint8_t fly, wait;                          // of how many. wait: no B for so long
     uint8_t mode, taps, coyote, want, safe, kick, left, ground, hole, thanks, rank, oops;
 } Runner;
 typedef struct {
@@ -89,7 +92,10 @@ static int wall(const Run *g, int s) {
     return s * SECTION + 17 * 8 + 4;
 }
 static int front(const Run *g) { return g->cam / ONE + g->gap / ONE; }
-static int pace(const Run *g) { return 280 + (int)((int64_t)132 * g->cam / (LENGTH * ONE)); } // the avalanche: faster all the time
+static int pace(const Run *g, const Match *m) { // the avalanche: faster all the time
+    int n = count_here(m), v = 280 + (int)((int64_t)132 * g->cam / (LENGTH * ONE));
+    return n < 5 ? v * (75 + (n < 2 ? 2 : n) * 5) / 100 : v;
+}
 static int running(const Run *g, const Match *m) { // everyone who's not in a snowball
     int n = 0;
     for (int p = 0; p < MAXP; p++) n += m->here[p] && g->r[p].mode != BALL;
@@ -144,19 +150,13 @@ static void get_up(Run *g, Match *m, Runner *r, int p) {
 }
 static void help(Run *g, Match *m, int p) {
     Runner *r = &g->r[p];
-    int helped = 0, x = r->x / ONE;
-    r->kick = 12;
-    for (int q = 0; q < MAXP; q++) {
-        Runner *o = &g->r[q];
-        if (q == p || !m->here[q] || abs(o->x - r->x) > 34 * ONE) continue;
-        if (o->mode == STUCK) { get_up(g, m, o, q); o->thanks = 50; helped = 1; }
-        else if (o->mode == BALL) { o->t -= 90; helped = 1; }
-    }
-    if (helped) { sfx(m, SFX_CATCH, p); return; }
-    int s = (x + 30) / SECTION, w = wall(g, s);
-    if (w < 0 || w - x > 52 || w < x) { sfx(m, SFX_WHOOSH, p); return; }
-    sfx(m, SFX_BUMP, p);
-    g->hits[s]++;
+    int x = r->x / ONE, s = (x + 30) / SECTION, w = wall(g, s), near = 60 * ONE, who = -1;
+    r->kick = r->wait = 12;
+    for (int q = 0; q < MAXP; q++) if (q != p && m->here[q] && g->r[q].mode == STUCK && abs(g->r[q].x - r->x) < near) { near = abs(g->r[q].x - r->x); who = q; }
+    if (who >= 0 && near <= REACH * ONE) { get_up(g, m, &g->r[who], who); g->r[who].thanks = 50; sfx(m, SFX_RESCUE, p); return; }
+    if (w >= x && w - x <= 52) { sfx(m, SFX_BUMP, p); g->hits[s]++; return; }
+    sfx(m, SFX_WHOOSH, p);
+    if (who < 0 && (w < x || w - x > 90)) r->wait = WAIT; // just too early or too far away is fine
 }
 static void run(Run *g, Match *m, int p) {
     Runner *r = &g->r[p];
@@ -165,8 +165,8 @@ static void run(Run *g, Match *m, int p) {
     // the last ones run a little faster
     int top = RUN_SPEED + (old < front(g) + 70 ? 45 : 0) + (ice ? 90 : 0), push = ice ? 9 : r->ground ? 56 : 36;
     // on the ground the first ones slowly fall back to the avalanche's pace, so that everyone sees what's coming, side by side
-    int ahead = old - g->cam / ONE - LEAD + r->rank * (m->players > 5 ? 52 / m->players : 10);
-    if (r->ground && ahead > 0) { top -= ahead * (top - pace(g)) / 25; if (top < 180) top = 180; }
+    int ahead = old - g->cam / ONE - LEAD + r->rank * (m->players > 5 ? 64 / m->players : 14);
+    if (r->ground && ahead > 0) { top -= ahead * (top - pace(g, m)) / 25; if (top < 180) top = 180; }
     int goal = ice && !dir ? 300 : dir * top;
     r->vx = r->vx < goal ? (r->vx + push > goal ? goal : r->vx + push) : (r->vx - push < goal ? goal : r->vx - push);
     if (dir) r->left = dir < 0;
@@ -201,7 +201,7 @@ static void run(Run *g, Match *m, int p) {
         if (what(g, x) == 'r' && abs(x - mid) < 5 && up < 7) { trip(m, r, p, 0); return; }
         if (what(g, x) == 'b' && up > BRANCH - 12) { trip(m, r, p, 0); return; }
     }
-    if ((pressed & BTN_B) && !r->kick) help(g, m, p);
+    if ((pressed & BTN_B) && !r->wait) help(g, m, p);
 }
 static void stuck(Run *g, Match *m, int p) {
     Runner *r = &g->r[p];
@@ -215,9 +215,11 @@ static void stuck(Run *g, Match *m, int p) {
 }
 static void ball(Run *g, Match *m, int p) {
     Runner *r = &g->r[p];
-    r->x = (front(g) + 4 + r->rank % 5 * 3) * ONE;
-    r->y = height(g, r->x / ONE) * ONE;
-    if (m->pressed[p] & (BTN_A | BTN_B)) { r->t -= 12; sfx(m, SFX_SELECT, p); }
+    // everyone has an own place in the white wall, above each other, so that no ball hides another one
+    r->x = (front(g) + 5 + r->rank / 5 * 17 + r->rank % 2 * 4) * ONE;
+    int to_y = (height(g, r->x / ONE) + r->rank % 5 * 17 + r->rank / 5 * 8) * ONE;
+    r->y = clampi(to_y, r->y - 2 * ONE, r->y + 2 * ONE);
+    if (m->pressed[p] & (BTN_A | BTN_B)) { r->t -= 15; sfx(m, SFX_SELECT, p); }
     if (r->t > 0 && --r->t > 0) return;
     r->t = 0;
     // hop back on, far ahead, but not over a wall and not into a hole
@@ -254,13 +256,13 @@ static void step(void *state, Match *m) {
     int first = 0;
     for (int p = 0; p < MAXP; p++) if (m->here[p] && g->r[p].mode != BALL && g->r[p].x / ONE > first) first = g->r[p].x / ONE;
     if (first > g->best) g->best = first;
-    int speed = pace(g);
+    int speed = pace(g, m);
     if (first < front(g) + 95) speed = speed * 3 / 4;
     if (g->t > 40) g->cam += speed;
     if (g->cam > (LENGTH - GW) * ONE) { g->cam = (LENGTH - GW) * ONE; g->gap += speed * 3 / 4; }
     else if (g->gap < EDGE * ONE && g->t > 40) g->gap += 110;
     if (front(g) > STOP) g->gap = STOP * ONE - g->cam;
-    if (g->t == 30 || m->tick % 420 == 419) { sfx(m, SFX_RUMBLE, EVERYONE); g->shake = 16; }
+    if (g->t == 30 || m->tick % 420 == 419) { sfx(m, SFX_AVALANCHE, EVERYONE); g->shake = 16; }
     while (g->flag < 3 && first > flags[g->flag + 1] * SECTION + 12) { g->flag++; sfx(m, SFX_POINT, EVERYONE); }
     for (int s = 0; s < SECTIONS; s++) if (g->bridge[s] && g->bridge[s] < 3000) g->bridge[s]++;
 
@@ -269,6 +271,7 @@ static void step(void *state, Match *m) {
         if (!m->here[p]) continue;
         if (r->safe) r->safe--;
         if (r->kick) r->kick--;
+        if (r->wait) r->wait--;
         if (r->thanks) r->thanks--;
         if (r->oops) r->oops--;
         if (r->mode == RUN) run(g, m, p);
@@ -292,7 +295,7 @@ static void step(void *state, Match *m) {
             r->mode = BALL; r->t = BALL_TIME; r->thanks = r->oops = r->kick = 0;
             g->catches++;
             g->shake = 14;
-            sfx(m, SFX_WIPEOUT, p);
+            sfx(m, SFX_SNOWED, p);
         }
     }
     for (int s = 4; s < SECTIONS - 1; s += 4) if (g->hits[s] && g->hits[s] != 255 && g->hits[s] >= needed(g, m)) {
@@ -304,7 +307,7 @@ static void step(void *state, Match *m) {
     for (int p = 0; p < MAXP; p++) if (m->here[p]) { int k = g->r[p].mode; home += k == SAFE; busy += k != SAFE && k != BALL; }
     if (home && !busy && front(g) >= STOP) g->dig++; // the last chance for those in a snowball: 5 seconds
     if (!count_here(m)) m->over = 1;
-    else if (home == count_here(m) || g->dig > 300) { g->done = 1; sfx(m, SFX_RECORD, EVERYONE); }
+    else if (home == count_here(m) || g->dig > 300) { g->done = 1; sfx(m, home == count_here(m) ? SFX_CHEER : home * 2 < count_here(m) ? SFX_AWW : SFX_RECORD, EVERYONE); }
     else if (!home && !busy) { g->wiped++; g->buried = 130; g->shake = 50; sfx(m, SFX_CRASH, EVERYONE); }
     count_stars(g, m);
 }
@@ -313,6 +316,7 @@ static void step(void *state, Match *m) {
 static const char *const rock[10] = { "....kkkkkk....", "...kwwwwwSk...", "..kwwwwSSEek..", ".kEwwEEEEeek..", ".kEEEEEEeeeek.",
                                       "kEEEeEEEeeeek.", "kEEeeEEeeeekek", "kEeeeeeeeekeek", "kkeekeeeeekekk", ".kkkkkkkkkkkk." };
 static const char *const ask_b[11] = { "..kkkkkkk..", ".kRRRRRRRk.", "kRRwwwwRRRk", "kRRwRRRwRRk", "kRRwwwwRRRk", "kRRwRRRwRRk", "kRRwwwwRRrk", ".kRRRRRrrk.", "..kkkkkkk..", "....kkk....", ".....k....." };
+static const char *const no_b[9] = { "..kkkkkkk..", ".keeeeeeek.", "keeEEEEeeek", "keeEeeeEeek", "keeEEEEeeek", "keeEeeeEeek", "keeEEEEeeek", ".keeeeeeek.", "..kkkkkkk.." };
 static const char *const cabin_icon[9] = { "....k....", "...kwk...", "..kwwwk..", ".kwRRRwk.", "kwRRRRRwk", "kkNNNNNkk", ".kNYNnNk.", ".kNNNnNk.", ".kkkkkkk." };
 static const char *const heart[6] = { ".kk.kk.", "kRRkRRk", "kRRRRRk", ".kRRRk.", "..kRk..", "...k..." };
 
@@ -371,6 +375,7 @@ static void draw_wall(const Run *g, const Match *m, int s, int x, int y) {
         int t = 50 - g->broke_t; // the pieces fly away
         for (int i = 0; i < 7; i++) {
             int px = x + (i - 2) * t * 3 / 4, py = y - 12 - i * 5 % 22 - t * (4 + i % 3) / 2 + t * t / 10;
+            if (py > y - 4) continue; // it landed
             if (logs) log_end(px, py); else snow_block(px - 6, py - 5, 12);
             sprite(&art_puff, t / 18, px + 8, py + 6, 0);
         }
@@ -404,7 +409,7 @@ static void things(const Run *g, const Match *m, int cam, int dy) {
         if (w == 'r') art(rock, 10, sx + 4, y - 3, 0);
         else if (w == 'c') {
             int t = falling(g, m, x), shiver = g->bridge[x / SECTION] && !t ? (m->tick / 2 + c) % 3 - 1 : 0, fall = t * t / 8;
-            if (fall < 60) { rect(sx, y + shiver + fall, 8, 6, RGB(48, 24, 24)); rect(sx + 1, y + 1 + shiver + fall, 6, 3, RGB(184, 120, 64)); rect(sx + 1, y + shiver + fall, 6, 1, RGB(240, 248, 248)); }
+            if (fall < 18) { rect(sx, y + shiver + fall, 8, 6, RGB(48, 24, 24)); rect(sx + 1, y + 1 + shiver + fall, 6, 3, RGB(184, 120, 64)); rect(sx + 1, y + shiver + fall, 6, 1, RGB(240, 248, 248)); }
         } else if (w == 'b') {
             int end = what(g, x + 8) != 'b', b = y - BRANCH;
             if (end) { // the tree behind it
@@ -420,7 +425,7 @@ static void things(const Run *g, const Match *m, int cam, int dy) {
 static void cabin(const Match *m, int x, int y) { // x: the left side, y: the foot
     int dark = RGB(48, 24, 24);
     rect(x + 62, y - 70, 14, 24, dark); rect(x + 63, y - 69, 12, 24, RGB(136, 136, 152)); rect(x + 61, y - 72, 16, 4, RGB(240, 248, 248));
-    for (int i = 0; i < 3; i++) { int t = (m->tick / 2 + i * 14) % 42; disc(x + 69 + t / 4, y - 76 - t, 3 + t / 10, 3 + t / 10, RGB(176, 184, 208)); }
+    for (int i = 0; i < 3; i++) { int t = (m->tick / 2 + i * 8) % 24; disc(x + 69 + t / 4, y - 76 - t, 3 + t / 10, 3 + t / 10, RGB(176, 184, 208)); }
     rect(x + 6, y - 38, 82, 38, dark);
     for (int i = 0; i < 6; i++) { rect(x + 7, y - 37 + i * 6, 80, 5, RGB(160, 96, 48)); rect(x + 7, y - 37 + i * 6, 80, 1, RGB(208, 144, 80)); }
     for (int i = 0; i < 26; i++) { int w = 22 + i * 3 / 2; rect(x + 47 - w / 2 - i / 3 - 2, y - 62 + i, w + i * 2 / 3 + 4 + i / 3, 1, i < 18 ? RGB(240, 248, 248) : i < 22 ? RGB(184, 208, 240) : dark); }
@@ -437,21 +442,23 @@ static void avalanche(const Run *g, const Match *m, int dy) {
     if (g->buried) f += (130 - g->buried) * 5; // it rolls over everything
     static const int8_t lean[9] = { -14, 4, 6, -1, -8, -11, -8, -2, 4 }; // from the top down
     static const int lines[3] = { RGB(72, 96, 168), RGB(112, 144, 216), RGB(80, 104, 176) }, colors[3] = { RGB(136, 168, 232), RGB(200, 220, 248), RGB(248, 248, 248) };
-    rect(0, foot - 112, f - 22, GH, colors[0]);
+    int deep = g->buried ? GH : 12; // under its foot you see the ground
+    rect(0, foot - 104, f - 22, 104 + deep, colors[0]);
     for (int i = 1; i < 5; i++) shade(f, 0, i * 7, GH, RGB(16, 24, 64), 3); // its shadow
     for (int l = 0; l < 3; l++) for (int pass = 0; pass < 2; pass++) {
         for (int i = 0; i < 9; i++) {
             int a = t * (3 + l) + i * 57 + l * 90, r = 17 - l * 2 + (i * 5 + l) % 4, x = f - 12 - l * 9 + lean[i] + isin(a) / 64, y = foot - 112 + i * 14 + icos(a) / 64 + l * 3;
             if (pass == 0) disc(x, y, r + 1, r + 1, lines[l]); else disc(x, y, r, r, colors[l]);
         }
-        if (pass == 1 && l < 2) rect(0, foot - 100, f - 24 - l * 9, GH, colors[l]);
+        if (pass == 1 && l < 2) rect(0, foot - 92, f - 24 - l * 9, 92 + deep, colors[l]);
         if (pass == 0 && l == 1) for (int i = 0; i < 3; i++) { // what it took along
             int a = t * 2 + i * 85;
             sprite(&art_obstacles, i == 0 ? 0 : i == 1 ? 9 : 1, f - 14 + icos(a) / 24, foot - 58 + isin(a) * 38 / 256, a >> 5 & 1);
         }
     }
-    rect(0, foot - 86, f - 40, GH, colors[2]);
-    if (g->buried) rect(0, 0, f - 24, GH, colors[2]);
+    rect(0, foot - 78, f - 40, 78 + deep, colors[2]);
+    if (g->buried) { rect(0, 0, f - 24, GH, colors[2]); for (int i = 0; i < 5; i++) disc(f - 28 + i % 2 * 4, foot + 10 + i * 12, 13, 13, colors[2]); }
+    else for (int l = 0; l < 3; l++) for (int x = f - 44; x > -14; x -= 13) disc(x, foot - 106 + l * 13 + isin(t * 2 + (f - x) * 9 + l * 80) / 90, 12, 12, colors[l]); // its top
     for (int i = 0; i < 6; i++) { // swirls
         int a = t * 5 + i * 70, x = f - 24 - i % 2 * 14 + icos(a) / 80, y = foot - 88 + i * 16 + isin(a) / 80;
         for (int k = 0; k < 9; k++) rect(x + icos(a + k * 18) * 8 / 256, y + isin(a + k * 18) * 8 / 256, 2, 2, RGB(152, 184, 240));
@@ -462,14 +469,14 @@ static void avalanche(const Run *g, const Match *m, int dy) {
         disc(f + k * 3 / 4, y, r, r, i & 1 ? RGB(248, 248, 248) : RGB(200, 220, 248));
     }
 }
+static int row(const Match *m, const Runner *r) { return m->players > 5 ? r->rank * 2 % 5 : r->rank % 3; } // side by side: further back or closer to us
 static void person(const Run *g, const Match *m, int p, int me, int dy) {
     const Runner *r = &g->r[p];
-    int sx = r->x / ONE - g->cam / ONE, y = GROUND + dy + tilt(sx) - r->y / ONE - 5 + r->rank % 3 * 4, f = MINI_SIDE, flip = r->left;
+    int sx = r->x / ONE - g->cam / ONE, y = GROUND + dy + tilt(sx) - r->y / ONE - 5 + row(m, r) * (m->players > 5 ? 3 : 4), f = MINI_SIDE, flip = r->left;
     char t[8];
     if (r->mode == BALL) {
         if (g->buried) return;
-        y -= 3 + abs(isin(m->tick * 4 + p * 40)) * 12 / 256;
-        sx += r->rank % 2 * 6;
+        y -= 3 + abs(isin(m->tick * 4 + p * 40)) * 5 / 256;
         disc(sx, y, 12, 12, color_of(m, p)); disc(sx, y, 10, 10, RGB(248, 248, 248)); disc(sx + 2, y + 3, 7, 6, RGB(208, 224, 248));
         sprite(&art_mini[m->who[p]], MINI_ROLL + (m->tick / 6 & 3), sx, y, 0);
         if (p == me) sprite(&art_arrow, m->tick / 16 & 1, sx, y - 19, 0);
@@ -485,13 +492,24 @@ static void person(const Run *g, const Match *m, int p, int me, int dy) {
     if (r->safe && r->mode == RUN && (m->tick / 4 & 1)) { sprite(&art_mini[m->who[p]], f, sx, y, flip); if (p == me) sprite(&art_arrow, 0, sx, y - 14, 0); }
     else mini(m, p, f, sx, y, flip, me);
     if (r->mode == RUN && r->ground && abs(r->vx) > 300 && m->tick / 4 % 4 < 3) sprite(&art_puff, m->tick / 4 % 4, sx - (r->vx > 0 ? 10 : -10), y + 5, 0);
-    if (r->mode == STUCK) {
-        if (p == me) {
-            rect(sx - 13, y - 29, 26, 6, RGB(24, 24, 40)); rect(sx - 11, y - 27, r->taps * 22 / TAPS, 2, RGB(96, 232, 96));
-            if (r->oops) text(sx, y - 38, "Oops!", RED);
-        } else art(ask_b, 11, sx, y - 15 - (m->tick / 8 & 1) * 2, 0);
+    if (r->mode == STUCK && p == me) {
+        rect(sx - 13, y - 29, 26, 6, RGB(24, 24, 40)); rect(sx - 11, y - 27, r->taps * 22 / TAPS, 2, RGB(96, 232, 96));
+        if (r->oops) text(sx, y - 38, "Oops!", RED);
     }
+    else if (r->mode == RUN && p == me && r->wait > 12) art(no_b, 9, sx, y - 27, 0); // you kicked at nothing
     if (r->thanks) { snprintf(t, sizeof t, "Thanks"); if (p == me) text(sx, y - 28 - (50 - r->thanks) / 5, t, YELLOW); else art(heart, 6, sx, y - 14 - (50 - r->thanks) / 5, 0); }
+}
+// A red B over friends who are stuck, only if you can help them. It jumps when you're close enough. One for a whole pile.
+static void ask(const Run *g, const Match *m, int me, int dy) {
+    int last = -99, mine = me >= 0 && m->here[me] ? g->r[me].x / ONE : -999;
+    if (mine != -999 && g->r[me].mode != RUN && g->r[me].mode != FLY) return;
+    for (int c = -20; c < GW + 20; c++) for (int p = 0; p < MAXP; p++) {
+        const Runner *r = &g->r[p];
+        int x = r->x / ONE;
+        if (!m->here[p] || r->mode != STUCK || x - g->cam / ONE != c || c - last < 13) continue;
+        last = c;
+        art(ask_b, 11, c, GROUND + dy + tilt(c) - r->y / ONE - 22 - (abs(x - mine) <= REACH ? (m->tick / 5 & 1) * 4 : 0), 0);
+    }
 }
 static void draw(const void *state, const Match *m, int me) {
     const Run *g = state;
@@ -505,10 +523,11 @@ static void draw(const void *state, const Match *m, int me) {
     ground(g, m, cam, dy);
     if (cam > LENGTH - GW - 260) { int x = LENGTH - 112 - cam; cabin(m, x, GROUND + dy + tilt(x + 47) + 2); }
     things(g, m, cam, dy);
-    for (int l = 0; l < 3; l++) for (int p = 0; p < MAXP; p++) if (m->here[p] && p != me && g->r[p].mode != BALL && g->r[p].rank % 3 == l) person(g, m, p, me, dy);
+    for (int l = 0; l < 5; l++) for (int p = 0; p < MAXP; p++) if (m->here[p] && p != me && g->r[p].mode != BALL && row(m, &g->r[p]) == l) person(g, m, p, me, dy);
     avalanche(g, m, dy);
     for (int p = 0; p < MAXP; p++) if (m->here[p] && p != me && g->r[p].mode == BALL) person(g, m, p, me, dy);
-    if (me >= 0 && m->here[me]) person(g, m, me, me, dy);
+    if (me >= 0 && m->here[me]) person(g, m, me, me, dy); // always on top: in a crowd you must see yourself
+    if (!g->buried) ask(g, m, me, dy);
     for (int i = 0; i < 24; i++) { int s = i % 3 + 1; rect(((i * 53 - m->tick * s / 2 - cam * s / 3) % GW + GW) % GW, (i * 37 + m->tick * s / 3) % GH, s > 2 ? 2 : 1, s > 2 ? 2 : 1, RGB(224, 232, 248)); }
 
     // the way to the cabin: the avalanche, the flags and everyone
@@ -524,16 +543,62 @@ static void draw(const void *state, const Match *m, int me) {
 
     if (g->buried) {
         if (g->buried < 85 && !m->over) { text_big(120, 72, "Buried!", RED, 2); text(120, 98, g->wiped > 1 ? "The snow was faster" : "One more try, from the flag!", DARK); }
+    } else if (g->done) {
+        snprintf(t, sizeof t, g->catches == 1 ? "Caught once" : g->catches ? "Caught %d times" : "Never caught!", (int)g->catches);
+        text(120, 171, t, YELLOW);
     } else if (me >= 0 && m->here[me]) {
         const Runner *r = &g->r[me];
         int s = (r->x / ONE + 40) / SECTION, w = wall(g, s);
-        if (r->mode == BALL && r->t) { snprintf(t, sizeof t, "Press A! Free in %d", (r->t + 59) / 60); text(120, 171, t, YELLOW); }
-        else if (r->mode == SAFE && g->dig && !g->done) text(120, 171, "B: Dig out your friends!", YELLOW);
-        else if (r->mode == STUCK) text(120, 171, "Press A, A, A to get out!", YELLOW);
+        if (r->mode == BALL && r->t) { snprintf(t, sizeof t, "Tap A, A, A! Free in %d", (r->t + 59) / 60); text(120, 171, t, YELLOW); }
+        else if (r->mode == SAFE && g->dig) text(120, 171, "B: Dig out your friends!", YELLOW);
+        else if (r->mode == STUCK) text(120, 171, "Tap A, A, A to get free!", YELLOW);
         else if (r->mode == RUN && w > r->x / ONE && w - r->x / ONE < 70) text(120, 171, "B: Kick! All together!", YELLOW);
         else if (r->mode == RUN) for (int q = 0; q < MAXP; q++) if (q != me && m->here[q] && g->r[q].mode == STUCK && abs(g->r[q].x - r->x) < 60 * ONE) { text(120, 171, "B: Help your friend!", YELLOW); break; }
     }
 }
 
-const GameDef game_avalanche = { "Avalanche Run", "Run to the cabin, all together!", { "+: Run. A: Jump (hold: higher)", "B: Help friends, kick walls", "A: Wriggle free when stuck" },
-                                 10, 1, SONG_SLED, GAME(Run), start, step, draw, 0 };
+// ---- the game picker and the how-to
+static void icon(int x, int y, int tick) { // someone jumps over a rock, away from the white wall
+    int k = tick % 64, up = k > 13 && k < 41 ? (k - 13) * (41 - k) / 20 : 0, sway = isin(tick * 3) / 200;
+    rect(x, y, 48, 32, RGB(40, 56, 128));
+    rect(x + 40, y + 4, 2, 2, 0xFFFF); rect(x + 36, y + 11, 1, 1, 0xFFFF); rect(x + 44, y + 13, 1, 1, 0xFFFF);
+    for (int i = 0; i < 48; i++) {
+        int g = y + 24 + i / 12, d = i - 54 + k, h = abs(d) < 7 ? 9 - d * d / 6 : 0;
+        rect(x + i, g, 1, y + 32 - g, 0xFFFF);
+        if (h) { rect(x + i, g + 1 - h, 1, h + 1, RGB(24, 24, 40)); if (abs(d) < 6) rect(x + i, g + 2 - h, 1, h - 1, d < 1 ? RGB(192, 196, 212) : RGB(128, 132, 152)); }
+    }
+    for (int l = 0; l < 3; l++) { // its edge, its light blue front, its white
+        static const int c[3] = { RGB(96, 128, 208), RGB(184, 212, 248), RGB(248, 248, 248) };
+        int r = 7 - l, in = l == 2 ? 4 : 0;
+        rect(x, y, 8 - in, 32, c[l]);
+        disc(x + 11 + sway - in, y + 8, r, r, c[l]); disc(x + 8 - sway - (in ? 1 : 0), y + 17, r, r, c[l]); disc(x + 11 + sway - in, y + 24, r, r, c[l]);
+    }
+    sprite(&art_mini[BILLY], MINI_SIDE + (up ? 1 : walk_frame(tick)), x + 28, y + 18 - up, 0);
+}
+static int demo(const void *state, const Match *m, int p, int line) {
+    const Run *g = state;
+    const Runner *r = &g->r[p];
+    int x = r->x / ONE, tap = m->tick / 4 & 1, w = wall(g, (x + 30) / SECTION), b = BTN_RIGHT;
+    if (r->mode == STUCK) return (p ? line != 1 && m->tick % 16 < 4 : tap) ? BTN_A : 0; // on line 1 friends wait for seat 0
+    if (r->mode != RUN) return tap ? r->mode == SAFE ? BTN_B : BTN_A : 0;
+    // help a friend: seat 0 does it, and on line 2 nobody helps seat 0
+    for (int q = 1; q < MAXP; q++) if (!p && line != 2 && r->ground && m->here[q] && g->r[q].mode == STUCK && abs(g->r[q].x / ONE - x) < 100 && g->r[q].x / ONE > front(g) + 24) {
+        int d = g->r[q].x / ONE - x;
+        if (abs(d) > 24) { if (d < 0) return BTN_LEFT; break; }
+        return g->r[q].oops < 20 && m->tick % 16 < 8 ? BTN_B : 0;
+    }
+    if (w > x && w - x < 50 + p) return BTN_RIGHT | ((m->tick + p * 5) % 16 < 8 ? BTN_B : 0);
+    int low = 0, t = m->tick % 540; // a branch is coming: only a small jump
+    for (int d = 0; d < 90; d += 8) low |= what(g, x + d) == 'b';
+    if (!r->ground) return b | (r->vy > (low || (line == 0 && t < 70) ? 600 : 0) ? BTN_A : 0);
+    if (line < 0 ? p == 2 && x / 128 % 2 == 0 : line == 2 ? !p : p == 1 && t > 140) return b | (line > 0 && what(g, x + 8) == 'b' ? BTN_A : 0); // this one doesn't look
+    for (int d = 2; d < 18; d++) if (what(g, x + d) == 'r' ? d < 15 : d < 8 && hole(g, m, x + d)) return b | BTN_A;
+    if (line == 0 && !p && !low && (t == 40 || t == 90)) { // a small jump and a high one, just to show it
+        for (int d = 0; d < 110; d += 8) if (what(g, x + d) != '.') return b;
+        return b | BTN_A;
+    }
+    return b;
+}
+
+const GameDef game_avalanche = { "Avalanche Run", "Outrun the snow! Help each other!", { "+: Run. A: Jump (hold: higher)", "B: Pull friends up, kick walls", "A: Tap, tap, tap to get free" },
+                                 10, 1, SONG_AVALANCHE, GAME(Run), start, step, draw, TEAMS_NO, icon, demo };
