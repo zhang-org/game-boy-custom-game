@@ -108,7 +108,7 @@ static void network(int n, struct Wifi w, const char *what, int trouble) {
     wifi = w; in_air = now_ms = bytes = packets = 0;
     memset(net, 0, sizeof net);
     for (int i = 0; i < n; i++) ids[i] = i;
-    int begin[MAXP], played = 0;
+    int begin[MAXP], played = 0, rejoined = 0, gone = 0;
     net_host(&net[0], air_send, &ids[0], 0, 0, 99);
     for (int i = 0; i < n; i++) begin[i] = i * 400;
     for (now_ms = 0; now_ms < seconds * 1000; now_ms++) {
@@ -118,8 +118,9 @@ static void network(int n, struct Wifi w, const char *what, int trouble) {
             if (frame == (int)((ms - 1) * (int64_t)(60000 + i * 20) / 1000000) || now_ms < begin[i]) continue;
             Net *me = &net[i];
             if (i && me->status == NET_OFF) net_join(me, air_send, &ids[i], i % 3); // some like the same character
-            if (trouble && i == n - 1 && now_ms > 20000 && now_ms < 21500) continue; // one freezes for 1.5 seconds
-            if (trouble && i == n - 2 && i && now_ms > 30000) continue;               // one runs out of battery
+            if (trouble && i == n - 1 && now_ms > 20000 && now_ms < 24000) continue; // one freezes for 4 seconds
+            if (trouble && i == n - 2 && i && now_ms > 30000 && now_ms < 45000) continue; // one is switched off and joins again later
+            if (trouble && i == n - 2 && i && now_ms >= 45000 && !rejoined) { rejoined = 1; net_join(me, air_send, &ids[i], 1); }
             int b = buttons(i, frame);
             if (me->status == NET_ON && me->live.phase == LOBBY) b = i == 0 && people(&me->live) == n ? b & BTN_A : frame & 16 ? BTN_A | BTN_RIGHT : 0;
             if (me->status == NET_ON && me->live.phase == LOBBY && i && me->live.seat[i].locked) b = 0;
@@ -127,6 +128,7 @@ static void network(int n, struct Wifi w, const char *what, int trouble) {
             net_tick(me, b);
             if (i == 0) for (int f = old; f < me->basef; f++) if (f == me->basef - 1) truth[(f + 1) % (HISTORY * 4)] = me->base;
             if (me->live.phase == PLAY) played++;
+            if (i == 0 && now_ms > 40000 && now_ms < 44000) gone = people(&me->live) == n - 1;
             if (i && me->status == NET_ON && me->basef != old && me->basef <= net[0].basef) {
                 const Room *t = &truth[me->basef % (HISTORY * 4)];
                 if (t->frame == me->basef) { checks++; wrong += memcmp(t, &me->base, sizeof *t) != 0; }
@@ -134,13 +136,12 @@ static void network(int n, struct Wifi w, const char *what, int trouble) {
         }
     }
     int on = 0, apart = 0;
-    for (int i = 0; i < n; i++) { if (trouble && i == n - 2) continue; on += net[i].status == NET_ON; if (i && net[i].status == NET_ON && abs(net[i].livef - net[0].livef) > apart) apart = abs(net[i].livef - net[0].livef); }
+    for (int i = 0; i < n; i++) { on += net[i].status == NET_ON; if (i && net[i].status == NET_ON && abs(net[i].livef - net[0].livef) > apart) apart = abs(net[i].livef - net[0].livef); }
     printf("  %2d players, %-22s: %d compared, %d different; joiner replays %.1f frames a second, deepest %d; at most %d frames apart; resyncs %d; host %d kB/s, %d packets/s\n", n, what, checks, wrong,
-           net[1].replayed / (float)seconds, net[1].deepest, apart, abs(net[1].resyncs), bytes / 1000 / seconds, packets / seconds);
+           net[1].replayed / (float)seconds, net[1].deepest, apart, abs(net[n - 1].resyncs), bytes / 1000 / seconds, packets / seconds);
     assert(!wrong && checks > 1000 && played > 1000 && apart <= 8 + (w.delay + w.jitter) / 16);
-    assert(on == n - trouble);
-    if (trouble && n > 2) assert(people(&net[0].live) == n - 1);
-    else assert(people(&net[0].live) == n);
+    assert(on == n && gone == trouble);
+    assert(people(&net[0].live) == n);
     for (int i = 0; i < in_air; i++) free(air[i].data);
 }
 
@@ -149,7 +150,7 @@ int main(int argc, char **argv) {
     if (!strcmp(argv[1], "net")) {
         struct Wifi good = { 3, 6, 0, 0 }, ok = { 6, 20, 2, 400 }, bad = { 15, 50, 10, 100 };
         network(2, good, "good Wi-Fi", 0); network(2, bad, "bad Wi-Fi", 0); network(4, ok, "normal Wi-Fi", 0);
-        network(10, ok, "normal Wi-Fi", 0); network(4, ok, "freeze and dead battery", 1); network(10, bad, "bad, freeze and battery", 1);
+        network(10, ok, "normal Wi-Fi", 0); network(4, ok, "freeze and rejoin", 1); network(10, bad, "bad, freeze and rejoin", 1);
         return 0;
     }
     for (int g = 0; g < game_count; g++) {

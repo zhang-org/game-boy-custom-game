@@ -1,8 +1,10 @@
 #!/bin/bash
 # Makes a ready-to-gift Christmas Park SD card from an Onion setup folder.
 #
-# Usage: tools/miyoo/make-card.sh <Onion setup folder> <SD card or empty folder> --rom <christmas_park.gba> [--keep-gbc] [--check]
+# Usage: tools/miyoo/make-card.sh <Onion setup folder> <SD card or empty folder> --rom <christmas_park.gba> [--keep-gbc] [--multiplayer <folder>] [--check]
 #   --keep-gbc  also copy Roms/GBC/pingpong.gbc (the old Ping Pong)
+#   --multiplayer  the folder multiplayer/park/build/card/ChristmasPark: opening the game then first
+#               shows Single player / Multiplayer (decision 0119). Give it with --check too.
 #   --check     copy nothing: compare a card made before with the folder. Use it
 #               after taking the card out and in again, before its first start.
 #
@@ -16,13 +18,15 @@ say()  { printf '%s\n' "$*"; }
 die()  { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 export LC_ALL=C COPYFILE_DISABLE=1      # (no ._ files)
 
-SRC=""; DST=""; ROM=""; KEEPGBC=0; CHECK=0
+SRC=""; DST=""; ROM=""; KEEPGBC=0; CHECK=0; MULTI=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --rom)      [ $# -ge 2 ] || die "--rom needs a file name"; ROM="$2"; shift 2 ;;
     --keep-gbc) KEEPGBC=1; shift ;;
     --check)    CHECK=1; shift ;;
-    -h|--help)  sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --multiplayer) [ $# -ge 2 ] || die "--multiplayer needs a folder"; MULTI="$2"; shift 2
+                [ -f "$MULTI/park_libretro.so" ] && [ -f "$MULTI/park.sh" ] || die "'$MULTI' is not the multiplayer build (multiplayer/park/build.sh makes it)." ;;
+    -h|--help)  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*)         die "unknown option: $1 (try --help)" ;;
     *)          if [ -z "$SRC" ]; then SRC="$1"; elif [ -z "$DST" ]; then DST="$1"; else die "too many names: '$1' (put names with spaces in quotes)"; fi; shift ;;
   esac
@@ -106,6 +110,10 @@ fi
 # Christmas Park always starts at its title screen: one more line in Onion's launch script for GBA games
 mkdir -p "$ADD/Emu/GBA"
 awk '{ print } NR == 1 { print "sh /mnt/SDCARD/.tmp_update/startup/christmas_park_title.sh \"$1\"" }' "$SRC/Emu/GBA/launch.sh" > "$ADD/Emu/GBA/launch.sh" || die "could not read Emu/GBA/launch.sh."
+if [ -n "$MULTI" ]; then # the Single player / Multiplayer screen comes first; it answers whether to go on with the GBA game
+  mkdir -p "$ADD/ChristmasPark"; cp "$MULTI"/* "$ADD/ChristmasPark/" || die "could not read '$MULTI'."
+  awk '{ print } NR == 1 { print "sh /mnt/SDCARD/ChristmasPark/park.sh \"$1\" || exit 0" }' "$ADD/Emu/GBA/launch.sh" > "$WORK/launch" && mv "$WORK/launch" "$ADD/Emu/GBA/launch.sh" || die "could not change launch.sh."
+fi
 chmod 755 "$ADD/Emu/GBA/launch.sh"
 find "$ADD" \( -name '._*' -o -name .DS_Store \) -type f -exec rm -f {} +
 list "$ADD" f > "$WORK/addfiles"; list "$ADD" d > "$WORK/adddirs"

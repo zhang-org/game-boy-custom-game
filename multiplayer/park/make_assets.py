@@ -83,7 +83,7 @@ subprocess.run(["cc", "-o", out / "render_song", here / "render_song.c", f"-I{xm
 for s in songs:
     subprocess.run([out / "render_song", gba / f"audio/{s}_song.mod", out / f"song_{s}.raw"], check=True)
     files.append(("song_" + s, (out / f"song_{s}.raw").stat().st_size))
-asm = ["#ifdef __APPLE__", ".section __TEXT,__const", "#define S(n) .globl _##n ; .private_extern _##n ; _##n: .incbin ", "#else", ".section .note.GNU-stack,\"\",%progbits",
+asm = ["#ifdef __APPLE__", ".section __TEXT,__const", "#define S(n) .globl _##n %% .private_extern _##n %% _##n: .incbin ", "#else", ".section .note.GNU-stack,\"\",%progbits",
        ".section .rodata", "#define S(n) .global n ; .hidden n ; n: .incbin ", "#endif"] + [f'S({n}) "assets/{n}.raw"' for n, _ in files]
 (out / "sounds.S").write_text("\n".join(asm) + "\n")
 h.append("enum { SFX_NONE, " + ", ".join("SFX_" + s.upper() for s in sfx) + ", SFX_COUNT };")

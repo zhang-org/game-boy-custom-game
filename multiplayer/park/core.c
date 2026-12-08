@@ -117,11 +117,19 @@ static void close_room(void) {
     if (sock >= 0) close(sock);
     sock = -1; net.status = NET_OFF; leaving = 0;
 }
-static void next_program(const char *what) { // park.sh reads this after we close
-    mkdir("/tmp/park", 0777);
-    FILE *f = fopen("/tmp/park/next", "w");
+static void note(const char *path, const char *what) {
+    if (!getenv("PARK_WIFI")) return;
+    FILE *f = fopen(path, "w");
     if (f) { fputs(what, f); fclose(f); }
-    quit = 1;
+}
+static void next_program(const char *what) { note("/tmp/park/next", what); } // park.sh reads this after we close
+// In a room, Onion's MENU button does nothing and the Miyoo doesn't fall asleep: either would end it for everyone.
+static void guard_room(void) {
+    static int on;
+    if (on == (where == ROOM)) return;
+    on = where == ROOM;
+    if (on) { note("/tmp/disable_menu_button", ""); note("/tmp/stay_awake", ""); }
+    else if (getenv("PARK_WIFI")) { unlink("/tmp/disable_menu_button"); unlink("/tmp/stay_awake"); }
 }
 static void host_room(void) {
     char name[40];
@@ -147,7 +155,7 @@ static void menus(int press) {
     switch (where) {
     case TITLE:
         if (up | down) cursor ^= 1;
-        if (a) { if (cursor) go(WHO); else next_program("single"); for (int i = 0; i < 10; i++) if (where == WHO && pick_order[i] == me_chr) was = cursor = i; }
+        if (a) { if (cursor) go(WHO); else { next_program("single"); quit = 1; } for (int i = 0; i < 10; i++) if (where == WHO && pick_order[i] == me_chr) was = cursor = i; }
         break;
     case WHO:
         if (press & BTN_LEFT) cursor = cursor % 5 ? cursor - 1 : cursor + 4;
@@ -377,6 +385,7 @@ void retro_run(void) {
     ticks++; since++;
     if (where == ROOM) in_room(held & 63, press & 63, press & 64);
     else menus(press & 64 && where == TITLE ? BTN_A : press & 63);
+    guard_room();
     draw();
     scale();
     video(screen, SW, SH, SW * 2);
@@ -394,6 +403,7 @@ bool retro_load_game(const struct retro_game_info *info) {
     const char *w = getenv("PARK_WHO");
     if (w) me_chr = atoi(w) % 10;
     unlink("/tmp/park/stats");
+    next_program("menu");
     return env(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &fmt);
 }
 void retro_unload_game(void) { close_room(); }

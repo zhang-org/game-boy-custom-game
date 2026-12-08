@@ -279,12 +279,12 @@ static void draw_podium(const Room *r, int me) {
             sprite(&art_people[chr], rank ? MAN_DOWN : MAN_CHEER, x[s], top - 15 - (rank ? 0 : r->timer / 8 % 2 * 2), 0);
             snprintf(t, sizeof t, "%d", rank + 1); text(x[s], top + 9, t, WHITE);
             text(x[s], top - 38, names[chr], p == me ? YELLOW : WHITE);
-            snprintf(t, sizeof t, "%d points", pts); text(x[s], 172, t, DARK);
+            snprintf(t, sizeof t, "%d", pts); text(x[s], 171, t, WHITE);
         }
     if (best >= 0 && r->timer > 110) {
         if (tied) snprintf(t, sizeof t, "It's a tie!"); else snprintf(t, sizeof t, "%s wins!", names[pick_order[r->seat[best].cursor]]);
         text_big(120, 20, t, YELLOW, 2);
-        if (me == 0 && r->timer > 180) text(38, 60, "A: Lobby", WHITE);
+        if (me == 0 && r->timer > 180) text(30, 100, "A: Lobby", WHITE);
     }
 }
 void room_draw(const Room *r, int me) {
