@@ -3,12 +3,12 @@
 // covered in your paint, so wherever they walk they paint for you! Their own snowballs and presents stay their own color.
 // Until they stop blinking after that, snowballs fly right past them.
 // Power-ups: star (big brush), skates (faster), present (paint bomb, a huge splat at once).
-// The last 10 seconds it rains presents and the standings on top are hidden. Then the snow is counted.
+// The last 10 seconds it rains presents (with a smaller splat) and the standings on top are hidden. Then the snow is counted.
 // In teams a team has one color and one score, and the smaller team has a wider brush.
 #include "../park.h"
 
 enum { MAXW = 56, MAXH = 39, TILE = 4, TIME = 3600, SECRET = 600, COUNTING = 140, COUNT_TIME = 215, ITEMS = 4, FX = 10 };
-enum { EDGE = 8, SPEED = 350, BRUSH = 6, BIGGER = 5, SPLAT = 11, BIG_SPLAT = 17, BOMB = 27, RELOAD = 90, FLY = 30, BALL_SPEED = 512, STUN = 24, COVERED = 110, SAFE = 210, POWER = 300, DROP = 40 };
+enum { EDGE = 8, SPEED = 350, BRUSH = 6, BIGGER = 5, SPLAT = 11, BIG_SPLAT = 17, BOMB = 27, RAIN_BOMB = 22, RELOAD = 90, SOON = 8, FLY = 30, BALL_SPEED = 512, STUN = 24, COVERED = 110, SAFE = 210, POWER = 300, DROP = 40 };
 enum { NONE, STAR, SKATES, PRESENT };
 enum { MISSED, HIT, BOOM, BIG_BRUSH, FAST }; // what an Fx says
 typedef struct {
@@ -16,10 +16,11 @@ typedef struct {
     int16_t reload, stun, safe, big, skates;            // frames left
     int8_t dx, dy, moving, turn;                        // where they look. turn: see move()
     int16_t covered, boss;                              // covered in their paint: frames left
+    int16_t soon;                                       // A was just pressed: frames left
     int32_t bx, by, bvx, bvy, fly;                      // their snowball, fly: frames left
 } Painter;
 typedef struct { int16_t x, y, kind, t; } Item;
-typedef struct { int16_t x, y, r, got; int32_t tick; int8_t who, what; } Fx; // r 0: only words
+typedef struct { int16_t x, y, r, got; int32_t tick; int16_t who, what; } Fx; // r 0: only words
 typedef struct {
     int32_t w, h;                                       // the field in tiles: smaller with fewer people
     Painter p[MAXP];
@@ -150,7 +151,7 @@ static void items(Paint *g, Match *m) {
             if (m->here[p] && !g->p[p].stun && dx * dx + dy * dy < best) { best = dx * dx + dy * dy; who = p; }
         }
         if (who < 0) continue;
-        if (it->kind == PRESENT) { splat(g, m, who, it->x, it->y, BOMB, BOOM); sfx(m, SFX_SMASH, EVERYONE); }
+        if (it->kind == PRESENT) { splat(g, m, who, it->x, it->y, m->tick < TIME - SECRET ? BOMB : RAIN_BOMB, BOOM); sfx(m, SFX_SMASH, EVERYONE); }
         else {
             if (it->kind == STAR) g->p[who].big = POWER; else g->p[who].skates = POWER;
             splat(g, m, who, it->x, it->y, 0, it->kind == STAR ? BIG_BRUSH : FAST);
@@ -217,8 +218,10 @@ static void step(void *state, Match *m) {
         if (a->skates) a->skates--;
         if (a->covered) a->covered--;
         move(g, a, m->held[p]);
+        if (m->pressed[p] & BTN_A) a->soon = SOON + 1; else if (a->soon) a->soon--; // a tap just before the ball is ready counts
         // holding A works too: it throws as soon as the next ball is ready
-        if ((m->held[p] & BTN_A) && !a->reload && !a->stun) {
+        if ((m->held[p] & BTN_A || a->soon) && !a->reload && !a->stun) {
+            a->soon = 0;
             int v = a->skates ? BALL_SPEED * 5 / 4 : BALL_SPEED; // on skates you'd catch up with it
             if (a->dx && a->dy) v = v * 181 / 256;
             a->bx = a->x; a->by = a->y; a->bvx = a->dx * v; a->bvy = a->dy * v;
@@ -446,7 +449,7 @@ static void draw(const void *state, const Match *m, int me) {
     char s[20];
     Thing list[2 * MAXP + ITEMS + FX * 10];
     int ox = (GW - g->w * TILE) / 2, oy = 20 + (156 - g->h * TILE) / 2, n = 0;
-    for (int i = 0; i < FX; i++) if (g->fx[i].r == BOMB && m->tick - g->fx[i].tick < 12) oy += m->tick / 2 & 1 ? 1 : -1; // the ground shakes
+    for (int i = 0; i < FX; i++) if (g->fx[i].what == BOOM && m->tick - g->fx[i].tick < 12) oy += m->tick / 2 & 1 ? 1 : -1; // the ground shakes
     draw_around(g, m, ox, oy);
     draw_field(g, m, ox, oy);
     draw_ground(g, m, ox, oy, me);

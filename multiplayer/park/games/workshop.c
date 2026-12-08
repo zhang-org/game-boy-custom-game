@@ -130,6 +130,7 @@ static int front(const Shop *g, const Man *a, int why, int *r, int *c) {
         int off = i == 0 ? 0 : i == 1 ? -8 : 8;
         *r = row_of(y + dir_x[a->face] * off); *c = col_of(x + dir_y[a->face] * off);
         int s = station(cell(*r, *c));
+        if (i && cell(*r, *c) == 'F') continue; // the fire only burns what you hold right in front of it
         if (why == TO_WORK ? s >= 0 && makes(g, s) : a->hold ? accepts(g, *r, *c, a->hold) : has_something(g, *r, *c)) return 1;
     }
     *r = row_of(y); *c = col_of(x);

@@ -1,6 +1,6 @@
 // Hot Present: someone holds a ticking present. Touch somebody to pass it on, or press A to throw it on its ribbon (a miss
 // comes back to you). It ticks faster and gets redder, then POP: whoever has it loses a heart, and without hearts you're out.
-// Whoever passes one on is safe from every present for 1 second (1.5 while there are more presents). Last one in wins.
+// Whoever passes one on is safe from every present for 1 second (1.5 while there are more presents), and blinks. Last one in wins.
 // 2 players have 3 hearts (best of 5), 3 or 4 players have 2, more have 1. Big groups start with 2 or 3 presents, which pop
 // together, until 3 or fewer people are left: 10 people need 4 rounds. People push each other apart a little, so you can see who is who. Out: walk along the fence and roll snowballs down the yard. They make the
 // people they hit slow for a moment. A dash shakes the snow off, or smashes the ball.
@@ -370,6 +370,7 @@ static void draw_guy(const Hot *g, const Match *m, int p, int sh) {
     else if (u->cheer || (g->phase == WIN && u->lives > 0)) { f = MINI_CHEER; y -= m->tick / 6 % 2 * 3; }
     else if (u->moving) f += walk_frame(m->tick);
     if (hop(u) % WALK) mini(m, p, f, x, y, flip, -1); // in the air the ring comes along
+    else if (u->safe && u->lives > 0 && g->phase == RUN && m->tick / 4 % 2) sprite_flat(&art_mini[m->who[p]], f, x, y, flip, RGB(120, 216, 248)); // blinks: can't get one now
     else sprite(&art_mini[m->who[p]], f, x, y, flip);
     if (u->down && u->down < LIE) for (int i = 0; i < 3; i++) { // dizzy
         int a = m->tick * 5 + i * 85;

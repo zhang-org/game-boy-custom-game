@@ -2,7 +2,7 @@
 #pragma once
 #include <stddef.h>
 #include "park.h"
-#define PARK_VERSION 10 // add 1 when the rules of any game or the packets change: only equal versions play together
+#define PARK_VERSION 11 // add 1 when the rules of any game or the packets change: only equal versions play together
 #define SW 640
 #define SH 480
 #define BTN_PAUSE 64 // START in a game: anyone who plays stops it for everyone ...

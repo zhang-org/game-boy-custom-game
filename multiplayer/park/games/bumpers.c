@@ -72,8 +72,8 @@ static void shore(const Bumpers *g, const Match *m, int p, int *x, int *y) {
     if (spot & 1) *x = 239 - *x;
 }
 
-// How long the smaller team starts with big tubes: alone all round. Measured with bots: about even chances
-static int help(int few) { return few == 1 ? 1500 : few == 2 ? 720 : 660; }
+// How long the smaller team starts with big tubes: alone all round. Measured with bots and CPUs: about even chances
+static int help(int few) { return few == 1 ? 1500 : 450; }
 
 static void next_round(Bumpers *g, Match *m) {
     int order[MAXP] = { 0 }, n = 0, turn = rnd(m, 256), red = team_count(m, 0), blue = team_count(m, 1);

@@ -191,7 +191,8 @@ static void run(Run *g, Match *m, int p) {
     // the last ones run a little faster
     int top = RUN_SPEED + (old < front(g) + 70 ? 45 : 0) + (ice ? 90 : 0), push = ice ? 9 : r->ground ? 56 : 36;
     // on the ground the first ones slowly fall back to the avalanche's pace, so that everyone sees what's coming, side by side
-    int ahead = old - g->cam / ONE - LEAD + r->rank * (m->players > 5 ? 64 / m->players : 14);
+    // every two sections the last one may run in front and the others move back a place: taking turns at being close to the snow
+    int ahead = old - g->cam / ONE - LEAD + (r->rank + old / SECTION / 2) % m->players * (m->players > 5 ? 64 / m->players : 14);
     if (r->ground && ahead > 0 && top > pace(g, m)) { top -= ahead * (top - pace(g, m)) / 25; if (top < 180) top = 180; }
     int goal = ice && !dir ? 300 : dir * top;
     r->vx = r->vx < goal ? (r->vx + push > goal ? goal : r->vx + push) : (r->vx - push < goal ? goal : r->vx - push);
@@ -321,7 +322,7 @@ static void step(void *state, Match *m) {
             if (g->dig && (m->pressed[p] & BTN_B)) { sfx(m, SFX_BUMP, p); for (int q = 0; q < MAXP; q++) if (m->here[q] && g->r[q].mode == BALL) g->r[q].t -= 12; }
         }
         if (r->mode != RUN && r->mode != STUCK) continue;
-        if (r->x / ONE >= HOME && !g->endless) { r->mode = SAFE; sfx(m, SFX_PERFECT, p); }
+        if (r->x / ONE >= (front(g) < STOP ? HOME : STOP - 2) && !g->endless) { r->mode = SAFE; sfx(m, SFX_PERFECT, p); }
         else if (r->x / ONE < front(g) - 2) {
             r->mode = BALL; r->t = BALL_TIME + (g->endless ? clampi(g->cam / ONE / 160 * count_here(m), 0, 900) : 0); r->thanks = r->oops = r->kick = 0;
             g->catches++;

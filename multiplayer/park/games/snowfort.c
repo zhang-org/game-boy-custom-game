@@ -739,14 +739,15 @@ static int cpu(const void *state, const Match *m, int p) {
     const Man *v = &g->man[best];
     int dx = (v->x - q->x) / ONE, dy = (v->y - q->y) / ONE, d = isqrt(dx * dx + dy * dy) + 1, to = iatan(dy, dx), want = ((to + 16) & 255) / 32;
     int lined = abs((int8_t)(to - want * 32)) <= (d < 28 ? 18 : 11), a = held & BTN_A, cold = outside(g, t + 40 + form / 2, x, y);
+    int close = d < 24 ? many ? 3 : 4 : 2; // someone who walks right up to it gets a quick throw back
     if (q->charge >= WINDUP && a) { // let go when it looks far enough, and they're in line
         int guess = d - 8 + (int)luck(m, p, 30, now / 40) / 5;
         int sloppy = luck(m, p, 29, now / 50) < 38 - (unsigned)form / 6; // throws, in line or not
         if ((lined || sloppy) && range_of(q) >= guess && !v->roll && v->safe < 25 && !wall_between(g, x, y, dx, dy, d)) {
             if (q->dir != want) return keys[want] | BTN_A; // first turn
-            if (luck(m, p, 31, now) < (many ? 10 : 20)) return held & 15;
+            if (luck(m, p, 31, now) < (unsigned)(many ? 10 : 20) * close / 2) return held & 15;
         } else if (q->charge == FULL && luck(m, p, 32, now) < 4) return held & 15;
-    } else if (!a && !q->cool && !q->charge && d < 170 && luck(m, p, 33, now) < (unsigned)((many ? 2 : 3) + form / 25)) a = BTN_A;
+    } else if (!a && !q->cool && !q->charge && d < 170 && luck(m, p, 33, now) < (unsigned)((many ? 2 : 3) + form / 25) * close / 2) a = BTN_A;
     // where to walk
     if (now % 16 && !(held & 15 && !q->walking)) return (held & 15) | a;
     int turn = luck(m, p, 34, now / 110) < 50 ? 1 : -1, way = to;

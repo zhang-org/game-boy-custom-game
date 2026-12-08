@@ -7,6 +7,7 @@
 
 enum { ROUNDS = 5, TICKS = 3, SHOW = 150, LATEST = 180, REVEAL = 280, TOTALS = 200, SECOND = 60 }; // frames: the task alone, how long after the target it waits, the answer, when it shows the scores
 enum { READY, RUN, ANSWER };
+enum { HIDE = 10 };                     // frames after the third tick when it hides: until then A does nothing, so tapping along with the ticks is safe
 enum { UP, DOWN, BELLS, ODD };          // kinds of rounds
 typedef struct {
     int32_t round, phase, t;
@@ -57,8 +58,8 @@ static void step(void *state, Match *m) {
         g->t = 0;
         if (g->kind != BELLS) sfx(m, SFX_GO, EVERYONE); // with bells it would sound like the first one
     } else if (g->phase == RUN) {
-        int hidden = g->t > TICKS * g->beat, waiting = 0, stops = 0;
-        if (!hidden && g->t > 0 && g->t % g->beat == 0) sfx(m, g->kind == BELLS ? SFX_BELLS : SFX_COUNTDOWN, EVERYONE);
+        int hidden = g->t > TICKS * g->beat + HIDE, waiting = 0, stops = 0;
+        if (g->t <= TICKS * g->beat && g->t > 0 && g->t % g->beat == 0) sfx(m, g->kind == BELLS ? SFX_BELLS : SFX_COUNTDOWN, EVERYONE);
         for (int p = 0; p < MAXP; p++) {
             if (!m->here[p]) continue;
             if (g->stopped[p]) { stops++; continue; }
@@ -92,7 +93,7 @@ static void seconds(char t[20], int frames) { snprintf(t, 20, "%d.%02d", frames 
 
 static void draw_clock(const Clock *g, const Match *m) {
     char t[40];
-    int hidden = g->phase == RUN && g->t > TICKS * g->beat + 10, now = g->phase == RUN ? g->t : 0;
+    int hidden = g->phase == RUN && g->t > TICKS * g->beat + HIDE, now = g->phase == RUN ? g->t : 0;
     rect(47, 23, 146, 56, RGB(40, 24, 24)); rect(48, 24, 144, 54, RGB(168, 104, 48)); rect(52, 28, 136, 46, RGB(24, 24, 40));
     for (int i = 0; i < 10; i++) disc(54 + i * 44 / 3, 24, 9, 3 + i * 7 % 4, RGB(232, 240, 248)); // snow on top
     if (g->phase == ANSWER) {
@@ -151,7 +152,7 @@ static void draw(const void *state, const Match *m, int me) {
     // your own line at the bottom
     if (me < 0 || !m->here[me]) return;
     if (g->phase == READY) text(120, 172, g->round == 1 ? "Less than 1 second off: 1 point" : last_round(g) ? "Get ready..." : "Get ready to count!", WHITE);
-    else if (g->phase == RUN && g->t <= TICKS * g->beat) {
+    else if (g->phase == RUN && g->t <= TICKS * g->beat + HIDE) {
         int early = m->held[me] & (BTN_A | BTN_B);
         text(120, 172, !early ? "Count along!" : g->kind == BELLS ? "Not yet! Wait for 3 bells" : "Not yet! Wait until it hides", early ? YELLOW : WHITE);
     } else if (g->phase == RUN) {
@@ -196,13 +197,13 @@ static int cpu(const void *state, const Match *m, int p) {
     if (g->phase != RUN) return 0;
     if (g->stopped[p]) return g->t - g->stopped[p] < 6 ? BTN_A : 0;
     int hidden = TICKS * g->beat, gap = g->count * g->beat - hidden, sign = 0;
-    if (g->t <= hidden) return 0;
+    if (g->t <= hidden + HIDE) return 0;
     int tempo = luck(g->first * 7 + m->who[p], p, 1, 101) - 50, slip = luck(m->seed, p, 2, 251) + luck(m->seed, p, 3, 251) - 250; // both in 1/1000 of the hidden time
     int when = g->count * g->beat + gap * (tempo + slip) / 1000 + luck(m->seed, p, 4, 23) - 11;
     if (!luck(m->seed, p, 5, 12)) when += luck(m->seed, p, 6, 2) ? g->beat * 2 / 3 : -g->beat * 2 / 3; // lost count
     for (int q = 0; q < MAXP; q++) if (q != p && m->here[q] && g->sign[q] && (!sign || g->sign[q] < sign)) sign = g->sign[q];
     if (sign && sign + 12 < when && g->t > sign + 12) when -= (when - sign - 12) * luck(m->seed, p, 7, 13) / 100;
-    if (when <= hidden + 4) when = hidden + 5;
+    if (when <= hidden + HIDE) when = hidden + HIDE + 1;
     int fake = hidden + 25 + luck(m->seed, p, 8, gap > 60 ? gap - 50 : 10);
     if (g->t >= when) return (g->t - when) % 24 < 8 ? BTN_A : 0;
     return !luck(m->seed, p, 9, 4) && g->t >= fake && g->t < fake + 8 ? BTN_B : 0;

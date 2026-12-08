@@ -67,6 +67,7 @@ typedef struct {
 #define FAST_REACH PX(16) // the automatic swing reaches less far for a charged shot or a perfect serve ...
 #define FLOAT_FRAMES 64 // ... and floats it back high, ready to be smashed
 #define HEAT 6 // and the longer the rally, the faster the plain returns (Christmas Park: half as much) and the charged shots (up to this many frames)
+#define WIDE 12 // after this many hits the plain returns stop going to the middle: wider and wider, and after twice as many faster and flatter too. So someone also gets a point when nobody ever charges
 
 enum { TOUCH_NONE, TOUCH_NET, TOUCH_TABLE, TOUCH_FLOOR };
 
@@ -216,8 +217,11 @@ static void swing(Pong *g, int p, Spot at) {
 
 static void push(Pong *g, int p, int n, int32_t depth) { // no button, or held too long
     int32_t tx = clamp(g->ball.x / 2, PX(-16), PX(16));
+    int wide = clamp((g->hits - WIDE) * 2, 0, 34);
+    if (wide) tx = clamp(tx + range(g, -wide, wide) * PONE, PX(-36), PX(36));
     swing(g, p, ball_spot(g));
-    g->ball.spin = g->ball.dip = 0;
+    g->ball.spin = 0;
+    g->ball.dip = n < 26 ? (26 - n) * PX(0.015) : 0;
     plan(&g->ball, tx, -side(p) * depth, n, 16);
     g->p[p].charging = g->p[p].charge = 0;
     after_hit(g, p, SHOT_PLAIN);
@@ -414,7 +418,7 @@ static void check_hit(Pong *g) {
         }
     } else if (g->ball.h >= HIT_MIN_H && dz >= PX(-4) && dz <= REACH_BACK && dx <= (hard ? FAST_REACH : REACH_X)) {
         if (hard) push(g, p, FLOAT_FRAMES, PX(18));
-        else push(g, p, 50 - clamp(g->hits, 0, 24), PX(22));
+        else push(g, p, 50 - clamp(g->hits, 0, 34), PX(22));
     } else if (!g->whiffed && dz > REACH_BACK && dx <= REACH_X + PX(14)) {
         g->whiffed = 1;
         swing(g, p, ball_spot(g));

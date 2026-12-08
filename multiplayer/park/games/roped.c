@@ -192,7 +192,7 @@ static void rope_length(Roped *g, Match *m, int p) {
             lo->x = lo->ox = hi->x; lo->y = lo->oy = hi->y;
             lo->on = hi->on; lo->vx = lo->vy = lo->air = lo->buffer = 0;
             sfx(m, SFX_CONFIRM, low);
-        } else if (safe && lo->buffer && !lo->on) { // a little jump from the rope
+        } else if (safe && lo->buffer && !lo->on && !reel) { // a little jump from the rope. Not while a friend pulls you up: the rope would be long again
             lo->vy = -HOP;
             lo->buffer = 0;
             g->length[p] = ROPE;

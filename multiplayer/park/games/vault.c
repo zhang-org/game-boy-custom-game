@@ -159,7 +159,7 @@ static bool shift(Vault *g, int mask, int dx, int dy) { // moves all of these at
 }
 static bool plat_move(Vault *g, Plat *f, int dx, int dy) { // 1 pixel, with everyone on it
     int mask = 0;
-    for (int i = 0; i < BODIES; i++) if (g->b[i].on == 1 && !(i == KEY && g->key_home) && on_plat(g, i, f) && (dy || !wall(g, g->b[i].x, f->y, g->b[i].w, 1))) mask |= 1 << i;
+    for (int i = 0; i < BODIES; i++) if (g->b[i].on == 1 && !(i == KEY && (g->key_home || g->holder >= 0)) && on_plat(g, i, f) && (dy || !wall(g, g->b[i].x, f->y, g->b[i].w, 1))) mask |= 1 << i;
     if (dy < 0 && !shift(g, pile(g, mask), 0, -1)) { // a head against an edge: slide them to the middle of the lift, and wait
         int side = 0;
         for (int i = 0; i < KEY; i++) if (mask >> i & 1) side += (g->b[i].x < f->x) - (g->b[i].x + g->b[i].w > f->x + f->w);
@@ -297,7 +297,7 @@ static void heavy(Vault *g, Match *m) { // moves if everyone pushes it, in a row
         }
     }
     g->pushers = __builtin_popcount(mask);
-    if (g->pushers > helpers(g) && m->tick % 3 == 0) {
+    if ((g->pushers > helpers(g) || (g->open && g->pushers)) && m->tick % 3 == 0) { // door open: someone may be through already
         g->push_rest = move(g, HEAVY, 1, 0) ? 12 : 0; // for the shake and the dust
         if (g->push_rest && h->x % 10 == 1) sfx(m, SFX_PUSH, EVERYONE); // twice a second
     } else if (g->push_rest) g->push_rest--;
@@ -309,11 +309,15 @@ static bool lift(Vault *g, int p) { // the friend or box in front of you, with e
     for (int i = 0; i < HEAVY; i++) {
         const Body *o = &g->b[i];
         int gap = b->face > 0 ? o->x - b->x - b->w : b->x - o->x - o->w;
-        if (i != p && o->on && gap >= -4 && gap < best && abs(o->y + o->h - b->y - b->h) <= 8 && o->vy >= 0) { best = gap; who = i; }
+        if (i != p && o->on && gap >= -4 && gap < best && o->y + o->h - b->y - b->h <= 8 && b->y + b->h - o->y - o->h <= (i == BOX ? 16 : 8) && /* a box also from a step */ o->vy >= 0) { best = gap; who = i; }
     }
     if (who < 0) return false;
     int mask = pile(g, 1 << who), dx = b->x + b->w / 2 - g->b[who].x - g->b[who].w / 2, dy = b->y - g->b[who].y - g->b[who].h;
-    if (mask >> p & 1 || !shift(g, mask, dx, dy)) return false;
+    if (mask >> p & 1) return false;
+    if (!shift(g, mask, dx, dy)) { // a box is wider than you: next to a wall it goes a bit to the side
+        if (who != BOX) return false;
+        if (shift(g, mask, dx - 2, dy)) dx -= 2; else if (shift(g, mask, dx + 2, dy)) dx += 2; else return false;
+    }
     for (int i = 0; i < KEY; i++) if (mask >> i & 1) { g->b[i].ox = -dx; g->b[i].oy = -dy; g->b[i].vx = g->b[i].vy = 0; }
     return true;
 }
@@ -588,6 +592,15 @@ static void draw_bodies(const Vault *g, const Match *m, int me) {
         else draw_person(g, m, next, me);
     }
 }
+static const char *line_on_top(const Vault *g) { // what to do now
+    const RoomDef *r = &rooms[g->room];
+    bool locked = g->room == BUTTONS && !g->gate[1]; // everyone went behind the second gate, and nobody is left to open it
+    for (int p = 0; p < MAXP; p++) locked &= !g->b[p].on || (g->b[p].y >= 84 && g->b[p].x < 80);
+    if (g->t < TITLE) return r->title;
+    if (locked || (g->t > 45 * 60 && g->t / 240 % 3 == 0)) return "Stuck? Hold Down for 2 s";
+    if (g->holder >= 0) return g->room == FINAL && g->n > 1 ? "Scale lifts the key carrier" : "Take the key to the door!";
+    return g->room == STACK && g->n > 2 ? "B: Lift a friend with one on top" : r->hint; // the shelf is higher
+}
 
 static void draw(const void *state, const Match *m, int me) {
     const Vault *g = state;
@@ -628,7 +641,7 @@ static void draw(const void *state, const Match *m, int me) {
     text_at(GW - 3 - text_width(t), 7, t, left <= 30 ? RED : WHITE);
     for (int p = 0; p < MAXP; p++) in += m->here[p] && g->in[p];
     snprintf(t, sizeof t, "Everybody in! %d/%d", in, (int)g->here);
-    text(118, 7, g->skip ? "The door opened by itself" : g->open ? t : g->t < TITLE ? r->title : g->holder < 0 ? r->hint : g->room == FINAL && g->n > 1 ? "Scale lifts the key carrier" : "Take the key to the door!", g->open ? GREEN : YELLOW);
+    text(118, 7, g->skip ? "The door opened by itself" : g->open ? t : line_on_top(g), g->open ? GREEN : YELLOW);
     // the vault closes and opens between rooms
     int shut = g->closing > 30 ? (g->closing - 30) * 4 : g->room && g->t < 20 ? (20 - g->t) * 6 : 0;
     if (shut && !m->over) {
@@ -729,9 +742,9 @@ static int hop_on(const Vault *g, const Match *m, int p, int q) { // onto their 
 static int grab(const Vault *g, const Match *m, int p, int q) { // lift them
     const Body *b = &g->b[p], *o = &g->b[q];
     int right = mid(g, q) > mid(g, p), gap = right ? o->x - b->x - b->w : b->x - o->x - o->w, side = right ? BTN_RIGHT : BTN_LEFT;
-    if (carrier(g, p) == q || (feet(g, p) < o->y + 3 && gap < 0)) return o->x < 200 && !someone(g, p, o->x + o->w, o->y + o->h - PH, 0) ? BTN_RIGHT : BTN_LEFT; // I stand on it: down, where there is room
+    if (carrier(g, p) == q || (feet(g, p) < o->y + 3 && gap < 0)) return o->x < 200 && !wall(g, o->x + o->w, o->y + o->h - PH, PW, PH) && !someone(g, p, o->x + o->w, o->y + o->h - PH, 0) ? BTN_RIGHT : BTN_LEFT; // I stand on it: down, where there is room
     if (gap >= 4) return to(g, m, p, mid(g, q));
-    if (b->coyote && abs(feet(g, p) - feet(g, q)) > 8) return side | (blocked(g, p, right ? 1 : -1, 0) ? tap(m, p, BTN_A) : 0); // too high: over it
+    if (b->coyote && abs(feet(g, p) - feet(g, q)) > 8 && (q != BOX || feet(g, p) - feet(g, q) != 16)) return side | (blocked(g, p, right ? 1 : -1, 0) ? tap(m, p, BTN_A) : 0); // too high: over it
     if (gap < -3) return right ? BTN_LEFT : BTN_RIGHT;
     return b->face != (right ? 1 : -1) ? side : tap(m, p, BTN_B);
 }
@@ -872,6 +885,7 @@ static int cpu_colors(const Vault *g, const Match *m, int p) {
     if (n == 2 && !ready && c < 0 && mid(g, q) > 88 && mid(g, q) < 140 && feet(g, q) == 164 && g->idle[q] > 90) return hop_on(g, m, p, q);
     if (n == 2 && !ready && g->t > 1200) return riders(g, p) || abs(x - 112) < 8 ? 0 : to(g, m, p, 112);  // or they can use mine
     if (riders(g, p) && ready) return tap(m, p, BTN_B);
+    if (ready && next < 0 && at == 164 && x > 88 && x < 126 && blocked(g, p, -1, 0)) return BTN_DOWN; // caught below the others: start again
     if (!ready && next < 0) return at == 164 && x < 66 ? 0 : to(g, m, p, 50 - k * 12);
     if (next < 0 && (x > 79 || (at < 164 && x > 66))) return at == 164 && x > 79 ? BTN_LEFT | (blocked(g, p, -1, 0) ? tap(m, p, BTN_A) : 0) : BTN_LEFT;
     if (next < 0 && x < 64) return to(g, m, p, 76);
@@ -921,12 +935,22 @@ static int cpu(const void *state, const Match *m, int p) {
     int door = rooms[g->room].dx + 12, c;
     if (!b->on || g->closing || g->t < 50 + luck(m, p, 1 << 20, 50)) return 0;
     if (g->idle[p] > 1000 + p * 20) return b->face > 0 ? BTN_RIGHT : BTN_LEFT; // still awake
+    c = (g->t - 40 * 60) % 1500;
+    if (g->down[p] || (g->t >= 40 * 60 && c / 180 == rank_of(g, p, -1) && c % 180 < 30 && g->holder != p && !g->gate[1] && !((g->room == SCALE || g->room == FINAL) && g->plat[0].y < 150))) return BTN_DOWN; // it takes long: start again, one after the other
     if (b->coyote && !luck(m, p, 24, 14)) return 0;                             // looks around
     c = carrier(g, p);
     if (c >= 0 && c < MAXP && g->room != PUSH && m->held[c] & (BTN_LEFT | BTN_RIGHT)) return 0;    // someone carries me: enjoy the ride
     if (g->room == FINAL) return cpu_final(g, m, p);
     if (g->holder == p && g->room == SCALE && !g->open && feet(g, p) == 164 && mid(g, p) > 130 && feet(g, BOX) == 148 && g->b[BOX].x > 160 && g->b[BOX].x < 180 && carrier(g, BOX) < 0) // the present is in the way:
         return mid(g, p) > 153 ? to(g, m, p, 150) : toss(g, m, p, 1);                                                                          // throw the key over it, to the door
+    if (g->room == PUSH && mid(g, p) > 144) { // past the wall, but not up yet
+        int hx = g->b[HEAVY].x;
+        if (feet(g, p) == 164 && b->x >= hx + 24) return hx < 150 ? BTN_DOWN : b->coyote && !(m->held[p] & BTN_A) ? BTN_A : 0; // back on the box, or start again
+        if (feet(g, p) == 144 && b->coyote && hx < 167) return BTN_RIGHT | (b->x > hx + 12 && !(m->held[p] & BTN_A) ? BTN_A : 0);
+        if (!b->coyote && b->x >= hx + 14 && b->x < 192 && hx < 167) return b->vx > 0 || feet(g, p) <= 124 ? BTN_RIGHT : BTN_LEFT;
+    }
+    if ((g->open || g->holder == p) && g->room == BUTTONS && b->y >= 84 && feet(g, p) <= 130) return BTN_LEFT; // on a step above the door: down first
+    if (g->open && g->room == SCALE && !riders(g, p) && feet(g, p) == 164 && feet(g, BOX) == 148 && g->b[BOX].x - b->x - PW < 4 && mid(g, p) > 160) return b->face < 0 ? BTN_RIGHT : tap(m, p, BTN_B); // the present is in the way: lift it
     if (g->open || g->holder == p) return to(g, m, p, door);
     if (g->holder < 0 && !g->key_home && g->key_wait > 40 && g->room != BUTTONS) { // a key on the floor: the nearest one gets it
         int best = p;

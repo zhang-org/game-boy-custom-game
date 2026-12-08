@@ -102,7 +102,7 @@ static void move(Sled *g, Match *m, int p, int leader) {
     if (r->safe) r->safe--;
     if (r->land < 99) r->land++;
     if (r->fast) r->fast--;
-    if (r->buffer) r->buffer--;
+    if (r->buffer && (r->air || r->land >= REST)) r->buffer--; // pressed just before or after a landing: jumps as soon as the rest is over
     if (r->calm) r->calm--;
     if (r->make && !--r->make && !r->fin) sfx(m, SFX_CONFIRM, p);
     if (r->down) r->down--;

@@ -59,7 +59,7 @@ Nobody has heard the new songs and sounds yet. Which ones are too loud, ugly or 
 3. **Far away:** the code is 4 numbers. Play Snow Fort as the one who joined. Do people still jump around? Do your buttons feel slow? Do the bars match how it feels?
 4. **Single-player:** choosing it opens the game at once, never RetroArch's menu. In the game: START, Settings, Multi-player. It must open within about 7 seconds, and your progress must still be there afterwards.
 
-## New in version 9 and 10
+## New in version 9 to 11
 1. **Menus:** hold the D-pad in the game list and on the code screen. Is the speed right?
 2. **"Who are you?" in a room:** B now opens the menu to leave. Closing that menu with B must not give up your character.
 3. **Results:** keep tapping A when a game ends. Can everyone still read the points? After any game, A on Start! plays it again.
