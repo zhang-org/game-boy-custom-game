@@ -298,26 +298,31 @@ static int tower(const Man *a, int x, int y, int tick, int color, int king) {
     return n * 3 + king * 5;
 }
 
-static int person(const Cookies *g, const Match *m, int p, int best, int king) { // returns where the arrow or shape goes
+static int pose(const Man *a, const Match *m, int p, int best) {
+    if (m->over && m->score[p] == best && best) return MAN_CHEER;
+    if (a->stun) return a->air ? MAN_DOWN : MAN_SIT;
+    if (a->air || a->shove) return MAN_SIDE + 1;
+    if (a->walk) return MAN_SIDE + walk_frame(a->walk);
+    return m->tick ? MAN_SIDE : MAN_DOWN;
+}
+static int carry(const Cookies *g, const Match *m, int p, int best, int king) { // their tower. Returns where the arrow or shape goes
     const Man *a = &g->man[p];
     const Sheet *s = &art_people[m->who[p]];
-    int x = a->x / ONE, y = a->y / ONE - 16, f = MAN_SIDE, flip = a->left;
-    if (m->over && m->score[p] == best && best) f = MAN_CHEER;
-    else if (a->stun) f = a->air ? MAN_DOWN : MAN_SIT;
-    else if (a->air || a->shove) f = MAN_SIDE + 1;
-    else if (a->walk) f = MAN_SIDE + walk_frame(a->walk);
-    else if (!m->tick) f = MAN_DOWN;
+    int y = a->y / ONE - 16, f = pose(a, m, p, best), top = 0; // where the head starts: people aren't equally tall
+    while (top < 20 && s->px[(f * s->h + top) * s->w + s->w / 2] == CLEAR) top++;
+    return y - 21 - tower(a, a->x / ONE, y - 17 + top, m->tick, color_of(m, p), king);
+}
+static void person(const Cookies *g, const Match *m, int p, int best) {
+    const Man *a = &g->man[p];
+    const Sheet *s = &art_people[m->who[p]];
+    int x = a->x / ONE, y = a->y / ONE - 16, f = pose(a, m, p, best), flip = a->left;
     if (f < MAN_SIDE || f == MAN_SIT || f == MAN_CHEER) flip = 0;
     // an outline in your own color. After a hit it blinks: you can't be hit again
     int color = a->safe && !a->stun && m->tick / 4 & 1 ? RGB(248, 248, 248) : color_of(m, p);
     sprite_flat(s, f, x - 1, y, flip, color); sprite_flat(s, f, x + 1, y, flip, color);
     sprite_flat(s, f, x, y - 1, flip, color); sprite_flat(s, f, x, y + 1, flip, color);
     if (a->soot > 66 || (a->soot && a->soot / 5 & 1)) sprite_flat(s, f, x, y, flip, RGB(40, 40, 48)); else sprite(s, f, x, y, flip);
-    if (a->shove) art(mitten, 6, x + (a->left ? -1 : 1) * (a->shove > 10 ? 18 - a->shove : a->shove > 4 ? 12 : 8), y + 5, a->left);
     if (a->stun) for (int i = 0; i < 3; i++) { int w = m->tick * 6 + i * 85; sprite(&art_bits, 3, x + icos(w) * 9 / 256, y - 13 + isin(w) * 3 / 256, 0); }
-    int top = 0; // where the head starts: people aren't equally tall
-    while (top < 20 && s->px[(f * s->h + top) * s->w + s->w / 2] == CLEAR) top++;
-    return y - 21 - tower(a, x, y - 17 + top, m->tick, color_of(m, p), king);
 }
 
 static void scene(const Match *m, int rain) {
@@ -342,14 +347,21 @@ static void scene(const Match *m, int rain) {
     for (int i = 0; i < PLATFORMS; i++) for (int k = 0; k < 2; k++) sprite(&art_platforms, 11, plat[i][0] + 16 + k * 32, plat[i][1] + 5, 0);
 }
 
-static void shadow(int x, int land, int w, int color) { rect(x - w, land, w * 2 + 1, 2, color); rect(x - w + 1, land + 2, w * 2 - 1, 1, color); }
+static void shadow(int x, int land, int w, int color) { // cut off at the end of a platform
+    int l = x - w, r = x + w + 1;
+    for (int i = 0; i < PLATFORMS; i++) if (land == plat[i][1] && x >= plat[i][0] - 4 && x < plat[i][0] + PLAT_W + 4) { l = clampi(l, plat[i][0], GW); r = clampi(r, 0, plat[i][0] + PLAT_W); }
+    rect(l, land, r - l, 2, color); rect(l + 1, land + 2, r - l - 2, 1, color);
+}
+static void arrow_up(int f, int cx, int cy) { // the arrow upside down, for under your feet
+    const Sheet *s = &art_arrow;
+    for (int i = 0; i < s->w * s->h; i++) if (s->px[f * s->w * s->h + i] != CLEAR) rect(cx - s->w / 2 + i % s->w, cy + s->h / 2 - 1 - i / s->w, 1, 1, s->px[f * s->w * s->h + i]);
+}
 
 static void item(const Cookies *g, const Match *m, int i, int rain) {
     const Item *it = &g->item[i];
     int x = it->x / ONE, y = it->y / ONE;
     if (it->kind == GIANT) {
         sprite_big(&art_gingerbread, it->lying && m->tick / 6 & 1 ? 2 : 3, x, y - 8, it->vx < 0, 2);
-        if (it->t < 90 || it->t / 16 % 3) text(clampi(x, 16, 224), y - 31, "+5", YELLOW);
         return;
     }
     if (!it->kind || (it->lying && it->t > (rain ? 90 : 190) && it->t / 4 & 1)) return;
@@ -363,7 +375,7 @@ static void item(const Cookies *g, const Match *m, int i, int rain) {
         art(coal_art, 11, x, y, m->tick / 10 & 1);
     } else { art(star_art, 13, x, y, 0); if (m->tick / 8 % 3 == 0) sprite(&art_bits, 2, x + 5, y - 5, 0); }
 }
-static void banner(const char *t) { int w = text_width(t) + 12; shade(120 - w / 2, 18, w, 16, RGB(16, 16, 40), 22); text(120, 26, t, YELLOW); }
+static void banner(const char *t) { int w = text_width(t) + 12; rect(120 - w / 2, 164, w, 16, RGB(24, 24, 64)); text(120, 172, t, YELLOW); } // in the snow below, where nobody is
 static void panel(int x, int w, int color, int dark, int flash, int mine) {
     rect(x, 0, w, 14, flash / 4 & 1 ? RGB(248, 248, 248) : mine ? RGB(248, 224, 48) : dark);
     rect(x + 1, 1, w - 2, 12, dark); shade(x + 1, 1, w - 2, 12, RGB(16, 16, 40), 16); rect(x + 1, 1, 7, 12, color);
@@ -387,30 +399,45 @@ static void draw(const void *state, const Match *m, int me) {
         shadow(x, land, 7, RGB(96, 112, 176));
     }
     for (int i = 0; i < ITEMS; i++) if (g->item[i].kind != GIANT && (g->item[i].lying || g->item[i].dropped)) item(g, m, i, rain);
+    for (int i = 0; i < ITEMS; i++) if (g->item[i].kind == GIANT) item(g, m, i, rain); // he's big: in front he would hide people
+    // all towers are behind all people: a tall one reaches up to whoever is on a platform or on that head. The crown comes last
+    for (int p = 0; p < MAXP; p++) if (m->here[p] && p != king) over[p] = carry(g, m, p, best, 0);
+    if (king >= 0) over[king] = carry(g, m, king, best, 1);
+    for (int i = 0; i < FXS; i++) if (g->fx[i].kind == PUFF) // snow dust: behind people, or it hides the face of someone below a platform
+        for (int s = -1, k = g->fx[i].t; s < 2; s += 2) sprite(&art_puff, k / 6, g->fx[i].x + s * (4 + k / 2), g->fx[i].y - k / 6, 0);
+    // shapes are behind people too. No room above the tower: the shape or arrow goes under the feet, not over the face
+    for (int p = 0; p < MAXP; p++) if (m->here[p] && p != me) {
+        int x = g->man[p].x / ONE, y = over[p] < 21 ? g->man[p].y / ONE + 8 : over[p];
+        shape(g->man[p].mark, x, y, g->man[p].mark == 4 ? 5 : 4, RGB(24, 16, 40)); shape(g->man[p].mark, x, y, g->man[p].mark == 4 ? 4 : 3, color_of(m, p));
+    }
     for (;;) { // whoever is lower on the screen is in front, and you are in front of people at the same height
         int next = -1;
         for (int p = 0; p < MAXP; p++) if (m->here[p] && !drawn[p] && (next < 0 || g->man[p].y < g->man[next].y || (g->man[p].y == g->man[next].y && next == me))) next = p;
         if (next < 0) break;
         drawn[next] = 1;
-        over[next] = person(g, m, next, best, next == king);
+        person(g, m, next, best);
     }
-    for (int i = 0; i < ITEMS; i++) if (g->item[i].kind == GIANT || !(g->item[i].lying || g->item[i].dropped)) item(g, m, i, rain);
-    for (int p = 0; p < MAXP; p++) if (m->here[p] && p != me) {
-        int x = g->man[p].x / ONE, y = clampi(over[p], 21, GH);
-        shape(g->man[p].mark, x, y, g->man[p].mark == 4 ? 5 : 4, RGB(24, 16, 40)); shape(g->man[p].mark, x, y, g->man[p].mark == 4 ? 4 : 3, color_of(m, p));
+    for (int p = 0; p < MAXP; p++) if (m->here[p] && g->man[p].shove) { // the mitten, over whoever it hits
+        const Man *a = &g->man[p];
+        art(mitten, 6, a->x / ONE + (a->left ? -1 : 1) * (a->shove > 10 ? 18 - a->shove : a->shove > 4 ? 12 : 8), a->y / ONE - 11, a->left);
     }
-    if (me >= 0 && m->here[me]) sprite(&art_arrow, m->tick / 16 & 1, g->man[me].x / ONE, clampi(over[me] - 2, 24, GH), 0);
+    for (int coal = 0; coal < 2; coal++) // coal last: a cookie may not hide it
+        for (int i = 0; i < ITEMS; i++) if (g->item[i].kind != GIANT && (g->item[i].kind == COAL) == coal && !(g->item[i].lying || g->item[i].dropped)) item(g, m, i, rain);
+    for (int i = 0; i < ITEMS; i++) if (g->item[i].kind == GIANT && (g->item[i].t < 90 || g->item[i].t / 16 % 3)) text(clampi(g->item[i].x / ONE, 16, 224), g->item[i].y / ONE - 31, "+5", YELLOW);
+    if (me >= 0 && m->here[me]) {
+        if (over[me] < 24) arrow_up(m->tick / 16 & 1, g->man[me].x / ONE, g->man[me].y / ONE + 9);
+        else sprite(&art_arrow, m->tick / 16 & 1, g->man[me].x / ONE, over[me] - 2, 0);
+    }
     for (int i = 0; i < FXS; i++) {
         const Fx *f = &g->fx[i];
-        int k = f->t;
-        if (f->kind == PUFF) for (int s = -1; s < 2; s += 2) sprite(&art_puff, k / 6, f->x + s * (4 + k / 2), f->y - k / 6, 0);
+        int k = f->t, side = f->x > 190 ? -1 : 1; // words: next to the tower, not over it
         if (f->kind == SOOT) for (int j = 0; j < 6; j++) disc(f->x + icos(j * 43) * (3 + k / 2) / 256, f->y + isin(j * 43) * (3 + k / 2) / 256, 4 - k / 5, 4 - k / 5, j & 1 ? RGB(24, 24, 32) : RGB(80, 80, 96));
         if (f->kind == SPARK) sprite(&art_stars, k < 10 ? 0 : 1, f->x, f->y - k / 2, 0);
         if (f->kind == BONK) sprite(&art_stars, k < 10 ? 2 : 1, f->x, f->y, 0);
         snprintf(t, sizeof t, "+%d", f->n);
-        if (f->kind == PLUS) text(f->x, f->y - 10 - k / 3, t, YELLOW);
-        if (f->kind == BIG_PLUS) text_big(clampi(f->x, 24, 216), f->y - 18 - k / 3, t, YELLOW, 2);
-        if (f->kind == MINUS2) text(f->x, f->y - k / 3, "-2", RED);
+        if (f->kind == PLUS) text(f->x + side * 22, clampi(f->y - 10 - k / 3, 24, GH), t, YELLOW);
+        if (f->kind == BIG_PLUS) text_big(clampi(f->x + side * 30, 24, 216), clampi(f->y - 18 - k / 3, 32, GH), t, YELLOW, 2);
+        if (f->kind == MINUS2) text(f->x + side * 17, clampi(f->y - k / 3, 24, GH), "-2", RED);
     }
     if (rain && left > RAIN - 100 && (left / 8 % 4 || left < RAIN - 40)) banner("Cookie rain!");
     for (int i = 0; i < ITEMS; i++) if (g->item[i].kind == GIANT && g->item[i].t < 100) banner("Catch the giant!"); // until someone has him

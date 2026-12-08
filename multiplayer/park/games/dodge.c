@@ -416,14 +416,27 @@ static void draw_ball(const Ball *b, int x, int y) {
     disc(x + 1, y + 3, 4, 3, RGB(96, 136, 192));
     disc(x, y, 4, 4, dark); disc(x, y, 3, 3, RGB(200, 216, 248)); disc(x - 1, y - 1, 2, 2, RGB(248, 248, 248));
 }
+static void draw_ring(const Dodge *g, const Match *m, int p, int x, int y, int me) { // on the ice, under everyone: never over the feet of whoever stands next to them
+    const Guy *u = &g->guy[p];
+    if (u->snowman) {
+        if (p == me && y < 40) for (int i = 0; i < 16; i++) { // no room for the arrow above you: it points up from below
+            Sheet row = { 16, 1, 1, art_arrow.px + (m->tick / 16 & 1) * 256 + i * 16 };
+            sprite(&row, 0, x, y + 21 - i, 0);
+        }
+        return;
+    }
+    ellipse(x, y + 6, 9, 4, shade_of(m, p)); ellipse(x, y + 5, 9, 4, color_of(m, p)); ellipse(x, y + 5, 8, 3, color_of(m, p));
+    if (p == me && u->ready / 4 & 1) { ellipse(x, y + 5, 10, 5, RGB(248, 248, 248)); ellipse(x, y + 5, 9, 4, RGB(248, 248, 248)); } // the roll is back
+}
 static void draw_guy(const Dodge *g, const Match *m, int p, int x, int y, int me) {
     const Guy *u = &g->guy[p];
     if (u->snowman) {
         int up = u->hop ? isin((u->hop % 15) * 9) * 5 / 256 : u->moving ? m->tick / 5 & 1 : 0;
+        up = clampi(up, 0, y - 21); // the hat stays under the top line
         disc(x, y + 7, 7, 2, RGB(136, 160, 208));
         art(man, 15, x, y - up, 0);
         rect(x - 4, y - up, 8, 3, seat_shade[p]); rect(x - 4, y - up, 8, 2, seat_color[p]); rect(x + 2, y - up + 2, 2, 4, seat_color[p]); // scarf
-        if (p == me) sprite(&art_arrow, m->tick / 16 & 1, x, y < 40 ? y + 14 : y - 14, 0);
+        if (p == me && y >= 40) sprite(&art_arrow, m->tick / 16 & 1, x, y - 14, 0);
         return;
     }
     int f = u->look == 2 ? MINI_SIDE : u->look ? MINI_UP : MINI_DOWN, won = g->ending > SAME_MOMENT + 2 && m->score[p] % WIN == best_now(m) && (!rounds(m) || sole_winner(m));
@@ -432,15 +445,15 @@ static void draw_guy(const Dodge *g, const Match *m, int p, int x, int y, int me
     else if (u->safe > SAFE - 16) f = MINI_HIT;
     else if (u->moving) f += walk_frame(m->tick);
     int flip = u->look == 2 || u->roll ? u->flip : 0, up = won ? g->ending / 6 % 2 * 3 : 0;
-    mini(m, p, f, x, y - up, flip, me);
+    sprite(&art_mini[m->who[p]], f, x, y - up, flip);
+    if (p == me) sprite(&art_arrow, m->tick / 16 & 1, x, y - up - 14, 0);
     if (!won && u->safe / 4 & 1) sprite_flat(&art_mini[m->who[p]], f, x, y, flip, seat_color[p]); // flashes while nothing can hit them
     for (int i = 0; i < u->hearts; i++) art(heart, 5, x + i * 6 - (u->hearts - 1) * 3, y + 13, 0);
-    if (p == me && u->ready / 4 & 1 && !won) { ellipse(x, y + 5, 10, 5, RGB(248, 248, 248)); ellipse(x, y + 5, 9, 4, RGB(248, 248, 248)); } // it's back
-    if (p == me && (u->wait || u->ready) && !won) { // the roll comes back
-        rect(x + 11, y - 7, 4, 14, RGB(32, 24, 40));
-        int full = (ROLL_WAIT - u->wait) * 12 / ROLL_WAIT;
-        rect(x + 12, y + 6 - full, 2, full, RGB(96, 224, 240));
-    }
+}
+static void draw_heart(const Dodge *g, int x, int y) { sprite(&art_heart, 0, x, y - (g->heart < FALL ? (FALL - g->heart) * 3 : g->heart / 12 & 1), 0); }
+static void put(int (*list)[2], int n, int y, int what) { // adds to a list from back to front. In the same place: the new one in front
+    for (; n > 0 && list[n - 1][0] > y; n--) memcpy(list[n], list[n - 1], sizeof *list);
+    list[n][0] = y; list[n][1] = what;
 }
 
 static void draw(const void *state, const Match *m, int me) {
@@ -467,45 +480,60 @@ static void draw(const void *state, const Match *m, int me) {
         line(bx, by, bx + icos(a + 36) * 8 / 256, by + isin(a + 36) * 8 / 256, RGB(184, 216, 248));
         line(bx, by, bx + icos(a - 36) * 8 / 256, by + isin(a - 36) * 8 / 256, RGB(184, 216, 248));
     }
-    if (g->heart && (g->heart < FALL + HEART_TIME - 90 || g->heart / 5 & 1)) { // the heart, first its shadow
-        int x = cx + g->heart_x / ONE, y = cy + g->heart_y / ONE, up = g->heart < FALL ? (FALL - g->heart) * 3 : g->heart / 12 & 1, r = g->heart < FALL ? g->heart / 8 : 5;
+    int heart_on = g->heart && (g->heart < FALL + HEART_TIME - 90 || g->heart / 5 & 1);
+    if (heart_on) { // the heart's shadow
+        int x = cx + g->heart_x / ONE, y = cy + g->heart_y / ONE, r = g->heart < FALL ? g->heart / 8 : 5;
         disc(x, y + 8, r + 2, r / 2 + 1, RGB(96, 136, 192));
         if (g->heart >= FALL) ellipse(x, y, 10 + g->heart / 8 % 3, 10 + g->heart / 8 % 3, RGB(248, 248, 248));
-        sprite(&art_heart, 0, x, y - up, 0);
     }
     char t[40];
     if (rounds(m) && g->round && g->t < 60) { // under the people
         snprintf(t, sizeof t, "Round %d", (int)g->round + 1);
         text_big(CX, cy, t, YELLOW, 2);
     }
-    // people from back to front, you on top
-    int order[MAXP], n = 0;
-    for (int p = 0; p < MAXP; p++) {
-        if (!m->here[p]) continue;
-        left += g->guy[p].hearts > 0;
-        int i = n++;
-        for (; i > 0 && (order[i - 1] == me || (p != me && g->guy[order[i - 1]].y > g->guy[p].y)); i--) order[i] = order[i - 1];
-        order[i] = p;
-    }
-    for (int i = 0; i < n; i++) draw_guy(g, m, order[i], cx + g->guy[order[i]].x / ONE, cy + g->guy[order[i]].y / ONE, me);
     // a snowman sees where the ball will go
     if (mine && mine->snowman && !mine->wait && !g->ending) {
         int x = mine->x / ONE, y = mine->y / ONE, sx = abs(x) > g->hw ? -sign(x) : 0, sy = abs(y) > g->hh ? -sign(y) : 0;
         for (int i = 0; i < 5; i++) rect(cx + x + sx * (14 + i * 7 + m->tick / 6 % 7) - 1, cy + y + sy * (14 + i * 7 + m->tick / 6 % 7) - 1, 2, 2, seat_shade[me]);
     }
-    for (int i = 0; i < BALLS; i++) {
-        const Ball *b = &g->ball[i];
-        if (!b->kind) continue;
-        if (b->warn) draw_warning(b, m->tick, cx + b->x / ONE, cy + b->y / ONE);
-        if (!b->warn || b->owner) draw_ball(b, cx + b->x / ONE, cy + b->y / ONE);
+    for (int p = 0; p < MAXP; p++) if (m->here[p]) draw_ring(g, m, p, cx + g->guy[p].x / ONE, cy + g->guy[p].y / ONE, me);
+    // people, snowballs and the heart from back to front, by where they touch the ice
+    int list[MAXP + BALLS + 1][2], n = 0;
+    for (int p = 0; p < MAXP; p++) if (m->here[p]) { left += g->guy[p].hearts > 0; put(list, n++, g->guy[p].y / ONE + 7, p); }
+    if (heart_on) put(list, n++, g->heart_y / ONE + 8, 100);
+    for (int i = 0; i < BALLS; i++) if (g->ball[i].kind && (!g->ball[i].warn || g->ball[i].owner)) put(list, n++, g->ball[i].y / ONE + (g->ball[i].kind == BIG ? 11 : 8), 200 + i);
+    for (int i = 0; i < n; i++) {
+        int k = list[i][1];
+        if (k >= 200) draw_ball(&g->ball[k - 200], cx + g->ball[k - 200].x / ONE, cy + g->ball[k - 200].y / ONE);
+        else if (k == 100) draw_heart(g, cx + g->heart_x / ONE, cy + g->heart_y / ONE);
+        else draw_guy(g, m, k, cx + g->guy[k].x / ONE, cy + g->guy[k].y / ONE, me);
     }
+    if (mine && mine->hearts && (mine->wait || mine->ready) && g->ending <= SAME_MOMENT + 2) { // your roll comes back
+        int x = cx + mine->x / ONE, y = cy + mine->y / ONE, full = (ROLL_WAIT - mine->wait) * 12 / ROLL_WAIT;
+        rect(x + 11, y - 7, 4, 14, RGB(32, 24, 40));
+        rect(x + 12, y + 6 - full, 2, full, RGB(96, 224, 240));
+    }
+    for (int i = 0; i < BALLS; i++) if (g->ball[i].kind && g->ball[i].warn) draw_warning(&g->ball[i], m->tick, cx + g->ball[i].x / ONE, cy + g->ball[i].y / ONE);
+    int tx[FX + 1], ty[FX + 1], tw[FX + 1], texts = 0; // texts never go over each other or over your arrow
+    if (mine && mine->hearts) { tx[0] = cx + mine->x / ONE; ty[0] = cy + mine->y / ONE - 14; tw[0] = 6; texts = 1; }
     for (int i = 0; i < FX; i++) {
         const Fx *f = &g->fx[i];
         int x = cx + f->x, y = cy + f->y;
         if (!f->t) continue;
         if (f->kind == FX_PUFF) sprite(&art_puff, (f->t - 1) / 6 % 3, x, y - f->t / 5, 0);
         else if (f->kind == FX_SPLAT) sprite(&art_splat, (f->t - 1) / 6 % 3, x, y, 0);
-        else text(clampi(x, 32, GW - 32), clampi(y - 8 - f->t / 4, 24, GH), f->kind == FX_OUT ? "Out!" : f->kind == FX_BACK ? "I'm back!" : "+1", f->kind == FX_OUT ? RED : f->kind == FX_BACK ? YELLOW : GREEN);
+        else {
+            const char *say = f->kind == FX_OUT ? "Out!" : f->kind == FX_BACK ? "I'm back!" : "+1";
+            int half = text_width(say) / 2 + 1, top = clampi(y - 8 - f->t / 4, 24, GH);
+            x = clampi(x, 32, GW - 32); y = top;
+            for (int k = 0; k < texts; k++) if (abs(tx[k] - x) < tw[k] + half && abs(ty[k] - y) < 11) {
+                y = ty[k] - 11;
+                if (y < 21) { x = tx[k] + tw[k] + half; y = top; } // no room above: next to it
+                k = -1;
+            }
+            tx[texts] = x; ty[texts] = y; tw[texts++] = half;
+            text(x, y, say, f->kind == FX_OUT ? RED : f->kind == FX_BACK ? YELLOW : GREEN);
+        }
     }
     // falling snow, a lot of it in the blizzard
     int stormy = storm(g);
@@ -521,7 +549,9 @@ static void draw(const void *state, const Match *m, int me) {
             if (!m->here[p]) continue;
             x -= 31;
             rect(x - 5, 0, 15, 14, seat_color[p]);
-            sprite(&art_mini[m->who[p]], MINI_DOWN, x + 2, 7, 0);
+            Sheet face = art_mini[m->who[p]]; // without the shoes: they don't fit on the line
+            face.h = 14;
+            sprite(&face, 0, x + 2, 7, 0);
             for (int i = 0; i < WINS; i++) if (i < g->wins[p]) art(star, 7, x + 14 + i * 8, 7, 0); else rect(x + 13 + i * 8, 6, 3, 3, RGB(88, 104, 160));
         }
     } else {
@@ -549,7 +579,7 @@ static void icon(int x, int y, int tick) { // someone runs from a big snowball
     rect(x, y, 48, 32, RGB(120, 176, 232));
     for (int i = 0; i < 24; i++) rect(x + i * 2, y + 30, 2, 2, i / 2 & 1 ? RGB(224, 48, 56) : snow);
     disc(x + 34, y + 27, 11, 2, RGB(80, 120, 184));
-    sprite_big(&art_mini[ADAM], MINI_SIDE + walk_frame(tick), x + 33, y + 15, 0, 2);
+    sprite_big(&art_mini[ADAM], MINI_SIDE + walk_frame(tick), x + 33, y + 16, 0, 2);
     for (int i = 0; i < 3; i++) rect(x + 1, y + 10 + i * 5, 2 + k / 2 + (i == 1) * 2, 2, snow);
     disc(x + 11 + k / 2, y + 15, 8, 8, ink); disc(x + 11 + k / 2, y + 15, 7, 7, RGB(184, 208, 240)); disc(x + 10 + k / 2, y + 14, 5, 5, snow);
 }

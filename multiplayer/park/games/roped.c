@@ -394,9 +394,10 @@ static void draw_arch(int x, int y, int lit, int since) { // a checkpoint: two c
     for (int a = -15; a <= 15; a++) { int h = y - 27 - (225 - a * a) / 28; rect(x + a, h - 1, 1, 6, INK); rect(x + a, h, 1, 4, lit ? a & 2 ? RGB(40, 152, 72) : RGB(88, 192, 96) : RGB(80, 104, 96)); }
     for (int a = -10; a <= 10; a += 10) rect(x + a - 1, y - 27 - (225 - a * a) / 28 + 1, 3, 3, lit ? since / 12 % 2 ? RGB(248, 224, 64) : RGB(232, 48, 56) : RGB(120, 120, 120));
 }
+static int party(const Roped *g, int p) { return g->won ? abs(isin(g->won * 5 + p * 40)) / 32 : 0; } // how high someone jumps at the star
 static void draw_rope(const Roped *g, int p, int cam) {
     const Guy *a = &g->guy[p], *b = &g->guy[g->next[p]];
-    int x0 = a->x / ONE, y0 = a->y / ONE - 6 - cam, x1 = b->x / ONE, y1 = b->y / ONE - 6 - cam, low = (y0 > y1 ? y0 : y1) + 5;
+    int x0 = a->x / ONE, y0 = a->y / ONE - 6 - cam - party(g, p), x1 = b->x / ONE, y1 = b->y / ONE - 6 - cam - party(g, g->next[p]), low = (y0 > y1 ? y0 : y1) + 5;
     int sag = clampi((g->length[p] - distance(a, b)) / ONE / 2, 0, 20);
     for (int pass = 0; pass < 2; pass++) for (int i = 0; i <= 48; i++) {
         int x = x0 + (x1 - x0) * i / 48, y = y0 + (y1 - y0) * i / 48 + sag * i * (48 - i) / 576;
@@ -405,21 +406,44 @@ static void draw_rope(const Roped *g, int p, int cam) {
         else rect(x, y, 2, 2, i / 4 % 2 ? RGB(248, 96, 80) : RGB(255, 240, 208));
     }
 }
-static void draw_guy(const Roped *g, const Match *m, int p, int cam, int me) {
+// Everyone's ring first, then the pegs, the people and the puffs: so a ring or a peg never lies over a friend's body.
+enum { RINGS, PEGS, PEOPLE, PUFFS, PASSES };
+static void draw_guy(const Roped *g, const Match *m, int p, int cam, int pass) {
     const Guy *q = &g->guy[p];
-    int x = q->x / ONE, y = q->y / ONE - cam, f = MINI_DOWN, flip = q->left;
-    if (g->won) { f = MINI_CHEER; y -= abs(isin(g->won * 5 + p * 40)) / 32; }
+    int x = q->x / ONE, y = q->y / ONE - cam - party(g, p), f = MINI_DOWN, flip = q->left;
+    if (g->won) f = MINI_CHEER;
     else if (q->hold == HOLD_FLOOR) f = MINI_DOWN;
     else if (q->hold || (!q->on && q->taut)) f = MINI_CHEER; // hanging
     else if (!q->on) f = MINI_SIDE + 1;
     else if (m->held[p] & (BTN_LEFT | BTN_RIGHT)) f = MINI_SIDE + walk_frame(m->tick);
     if (f < MINI_SIDE || f >= MINI_WINDUP) flip = 0;
-    mini(m, p, f, x, y - 8, flip, me);
-    if (q->hold == HOLD_FLOOR) for (int s = -1; s <= 1; s += 2) { // a peg on both sides: this one stands firm
+    if (pass == RINGS) { ellipse(x, y - 2, 9, 4, shade_of(m, p)); ellipse(x, y - 3, 9, 4, color_of(m, p)); ellipse(x, y - 3, 8, 3, color_of(m, p)); } // like mini()
+    if (pass == PEOPLE) sprite(&art_mini[m->who[p]], f, x, y - 8, flip);
+    if (pass == PEGS && q->hold == HOLD_FLOOR && !g->won) for (int s = -1; s <= 1; s += 2) { // a peg on both sides: this one stands firm
         rect(x + s * 10 - 2, y - 8, 4, 9, INK); rect(x + s * 10 - 1, y - 7, 2, 7, RGB(248, 224, 64));
     }
-    if (q->yank > 28 && !g->won) for (int s = -1; s <= 1; s += 2) line(x + s * 10, y - 14, x + s * 13, y - 17, RGB(248, 248, 160));
-    if (q->puff && !g->won) for (int s = -1; s <= 1; s += 2) sprite(&art_puff, 2 - q->puff / 6, q->puff_x / ONE + s * (7 + (16 - q->puff) / 3), q->puff_y / ONE - 3 - cam, s < 0);
+    if (pass != PUFFS || g->won) return;
+    if (q->yank > 28) for (int s = -1; s <= 1; s += 2) line(x + s * 10, y - 14, x + s * 13, y - 17, RGB(248, 248, 160));
+    if (q->puff) for (int s = -1; s <= 1; s += 2) sprite(&art_puff, 2 - q->puff / 6, q->puff_x / ONE + s * (7 + (16 - q->puff) / 3), q->puff_y / ONE - 3 - cam, s < 0);
+}
+static void draw_arrow(const Roped *g, const Match *m, int me, int cam) { // above you. With a friend there (on your head): next to you, so it doesn't hide them
+    const Guy *q = &g->guy[me];
+    int x = q->x / ONE, y = q->y / ONE - cam - party(g, me), f = m->tick / 16 & 1, lift = 0, beside[2] = { x < 34, x > GW - 34 };
+    for (int p = 0; p < MAXP; p++) {
+        int dx = (g->guy[p].x - q->x) / ONE, up = (q->y - g->guy[p].y) / ONE;
+        if (p == me || !m->here[p]) continue;
+        if (abs(up) < 14 && abs(dx) > 4 && abs(dx) < 30) beside[dx > 0] = 1;
+    }
+    for (int it = 0; it < MAXP; it++) for (int p = 0; p < MAXP; p++) { // how high is the pile of friends on your head
+        int dx = (g->guy[p].x - q->x) / ONE, up = (q->y - g->guy[p].y) / ONE;
+        if (p != me && m->here[p] && abs(dx) < 12 && up > lift + 4 && up < lift + 28) lift = up;
+    }
+    if (!lift) { sprite(&art_arrow, f, x, y - 22, 0); return; }
+    if (beside[0] && beside[1]) { sprite(&art_arrow, f, x, clampi(y - lift - 22, 22, GH), 0); return; } // no room at the sides: above the pile
+    const Sheet *s = &art_arrow;
+    const uint16_t *px = s->px + f * s->w * s->h;
+    for (int b = 0; b < s->h; b++) for (int a = 0; a < s->w; a++, px++) // the same arrow on its side
+        if (*px != CLEAR) rect(beside[1] ? x - 18 + b - s->h / 2 : x + 18 - b + s->h / 2, y - 8 + a - s->w / 2, 1, 1, *px);
 }
 
 static void draw(const void *state, const Match *m, int me) {
@@ -437,10 +461,10 @@ static void draw(const void *state, const Match *m, int me) {
         rect(s ? x : x + 10, 0, 2, GH, RGB(248, 248, 248)); rect(s ? x - 1 : x + 12, 0, 1, GH, INK);
     }
     if (g->ground + 12 - cam < GH) rect(0, g->ground + 12 - cam, GW, 20, RGB(216, 232, 248));
-    for (int i = 0; i < g->count; i++) { // signs on the wall, behind everything
+    for (int i = 0; i < g->count; i++) { // signs on the wall, behind everything. Not under the lines at the top and the bottom
         const Plat *k = &g->plats[i];
-        if (k->kind == HOOK && k[-1].kind != HOOK && k->y - 16 - cam > 22) text(k->x + 1, k->y - 16 - cam, "B: Hook", YELLOW);
-        if (k->kind == BUTTON && k[1].kind == BUTTON && k->y - 31 - cam > 22) text(k->x + 9, k->y - 31 - cam, "Wait here", YELLOW);
+        if (k->kind == HOOK && k[-1].kind != HOOK && k->y - 16 - cam > 22 && k->y - 16 - cam < 160) text(k->x + 1, k->y - 16 - cam, "B: Hook", YELLOW);
+        if (k->kind == BUTTON && k[1].kind == BUTTON && k->y - 31 - cam > 22 && k->y - 31 - cam < 160) text(k->x + 9, k->y - 31 - cam, "Wait here", YELLOW);
     }
     for (int i = 1; i < g->count - 1; i++) if (g->plats[i].kind == FLOOR) draw_arch(g->plats[i].far, g->plats[i].y - cam, g->checkpoint >= i, m->tick);
     for (int i = 0; i < g->count; i++) draw_plat(g, m, i, cam);
@@ -468,7 +492,8 @@ static void draw(const void *state, const Match *m, int me) {
         for (; k && (g->guy[order[k - 1]].y > g->guy[p].y || (order[k - 1] == me && g->guy[me].y == g->guy[p].y)); k--) order[k] = order[k - 1];
         order[k] = p;
     }
-    for (int k = 0; k < n; k++) draw_guy(g, m, order[k], cam, me);
+    for (int pass = 0; pass < PASSES; pass++) for (int k = 0; k < n; k++) draw_guy(g, m, order[k], cam, pass);
+    if (mine) draw_arrow(g, m, me, cam);
     int since = g->checkpoint ? m->tick - g->checkpoint_time : 999;
     if (g->won || since < 70) for (int i = 0; i < 24; i++) { // confetti
         int a = g->won ? g->won : since, x = 120 + (i * 37 % 41 - 20) * (a + 8) / 14, y = g->plats[g->checkpoint].y - cam - 30 - (i * 13 % 23 + 20) * a / 20 + a * a / 30;
@@ -499,7 +524,7 @@ static void draw(const void *state, const Match *m, int me) {
             if (!q->on && !q->hold && q->taut && q->air > 20 && (o->on || o->hold) && q->y > o->y + 8 * ONE) help = "Up: Climb the rope";
         }
     }
-    if (help) { int w = text_width(help) + 12; shade(120 - w / 2, 165, w, 15, RGB(16, 8, 32), 24); text(120, 172, help, YELLOW); }
+    if (help) { int w = text_width(help) + 12; shade(120 - w / 2, 168, w, 12, RGB(16, 8, 32), 29); text(120, 174, help, YELLOW); }
 }
 
 // ---- the game picker and the how-to

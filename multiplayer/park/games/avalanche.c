@@ -409,7 +409,8 @@ static void things(const Run *g, const Match *m, int cam, int dy) {
         if (w == 'r') art(rock, 10, sx + 4, y - 3, 0);
         else if (w == 'c') {
             int t = falling(g, m, x), shiver = g->bridge[x / SECTION] && !t ? (m->tick / 2 + c) % 3 - 1 : 0, fall = t * t / 8;
-            if (fall < 18) { rect(sx, y + shiver + fall, 8, 6, RGB(48, 24, 24)); rect(sx + 1, y + 1 + shiver + fall, 6, 3, RGB(184, 120, 64)); rect(sx + 1, y + shiver + fall, 6, 1, RGB(240, 248, 248)); }
+            // seen a little from above, as deep as the snow: everyone stands on it, also the front row
+            if (fall < 18) { int top = y + shiver + fall; rect(sx, top, 8, 16 - fall / 2, RGB(48, 24, 24)); rect(sx + 1, top + 1, 6, 12 - fall / 2, RGB(184, 120, 64)); rect(sx + 1, top, 6, 2, RGB(240, 248, 248)); }
         } else if (w == 'b') {
             int end = what(g, x + 8) != 'b', b = y - BRANCH;
             if (end) { // the tree behind it
@@ -469,17 +470,42 @@ static void avalanche(const Run *g, const Match *m, int dy) {
         disc(f + k * 3 / 4, y, r, r, i & 1 ? RGB(248, 248, 248) : RGB(200, 220, 248));
     }
 }
-static int row(const Match *m, const Runner *r) { return m->players > 5 ? r->rank * 2 % 5 : r->rank % 3; } // side by side: further back or closer to us
+static int lane(const Match *m, const Runner *r) { return m->players > 5 ? r->rank * 2 % 5 : r->rank % 3; }
+// Side by side: 0 is further back, the last row is closest to us and drawn last. You're always in the front row of your own picture
+// (whoever was there takes your place), so nobody hides you.
+static int row(const Run *g, const Match *m, int p, int me) {
+    int l = lane(m, &g->r[p]), front_row = m->players > 5 ? 4 : clampi(m->players - 1, 0, 2);
+    if (me < 0 || !m->here[me]) return l;
+    return p == me ? front_row : l == front_row ? lane(m, &g->r[me]) : l;
+}
+static int nudge(const Run *g, int x) { // from here to a place between the sides of the hole
+    int l = x, r = x;
+    while (l > x - 72 && (what(g, l - 1) == '^' || what(g, l - 1) == 'c')) l--;
+    while (r < x + 72 && (what(g, r) == '^' || what(g, r) == 'c')) r++;
+    return r - l < 20 ? 0 : clampi(x, l + 10, r - 10) - x;
+}
+static bool in_hole(const Runner *r) { return r->mode == STUCK && r->hole; }
+static bool launched(const Runner *r) { return r->mode == FLY && r->fly > 30; } // out of a snowball
+static void spot(const Run *g, const Match *m, int p, int me, int dy, int *x, int *y) { // the middle of a person in the picture
+    const Runner *r = &g->r[p];
+    int sx = r->x / ONE - g->cam / ONE, in = row(g, m, p, me) * (m->players > 5 ? 2 : 4);
+    *y = GROUND + dy + tilt(sx) - r->y / ONE - 5;
+    if (in_hole(r)) { // slides to the middle of the hole, away from the snow on both sides
+        int k = clampi(40 - r->oops, 0, 10);
+        sx += nudge(g, r->x / ONE) * k / 10 + r->taps % 2 * 2 - 1;
+        in = in * (10 - k) / 10;
+    } else if (r->mode == FLY && r->fly <= 30) { sx += nudge(g, r->sx) * (r->fly - r->t) / r->fly; in = in * r->t / r->fly; } // and out of it
+    else if (r->mode == BALL) { *y -= 3 + abs(isin(m->tick * 4 + p * 40)) * 5 / 256; in = 4; } // no rows: every ball has its own place
+    *x = sx; *y += in;
+}
 static void person(const Run *g, const Match *m, int p, int me, int dy) {
     const Runner *r = &g->r[p];
-    int sx = r->x / ONE - g->cam / ONE, y = GROUND + dy + tilt(sx) - r->y / ONE - 5 + row(m, r) * (m->players > 5 ? 3 : 4), f = MINI_SIDE, flip = r->left;
-    char t[8];
+    int sx, y, f = MINI_SIDE, flip = r->left;
+    spot(g, m, p, me, dy, &sx, &y);
     if (r->mode == BALL) {
         if (g->buried) return;
-        y -= 3 + abs(isin(m->tick * 4 + p * 40)) * 5 / 256;
         disc(sx, y, 12, 12, color_of(m, p)); disc(sx, y, 10, 10, RGB(248, 248, 248)); disc(sx + 2, y + 3, 7, 6, RGB(208, 224, 248));
         sprite(&art_mini[m->who[p]], MINI_ROLL + (m->tick / 6 & 3), sx, y, 0);
-        if (p == me) sprite(&art_arrow, m->tick / 16 & 1, sx, y - 19, 0);
         return;
     }
     if (r->mode == STUCK) f = r->hole ? MINI_UP + (r->taps & 1) : MINI_LYING;
@@ -488,16 +514,23 @@ static void person(const Run *g, const Match *m, int p, int me, int dy) {
     else if (r->kick) f = MINI_THROW + 2;
     else if (!r->ground) f = MINI_SIDE + 1;
     else if (abs(r->vx) > 60) f = MINI_SIDE + walk_frame(m->tick + p * 5);
-    if (r->mode == STUCK && r->hole) sx += r->taps % 2 * 2 - 1;
-    if (r->safe && r->mode == RUN && (m->tick / 4 & 1)) { sprite(&art_mini[m->who[p]], f, sx, y, flip); if (p == me) sprite(&art_arrow, 0, sx, y - 14, 0); }
-    else mini(m, p, f, sx, y, flip, me);
+    if (r->safe && r->mode == RUN && (m->tick / 4 & 1)) sprite(&art_mini[m->who[p]], f, sx, y, flip);
+    else mini(m, p, f, sx, y, flip, -1);
     if (r->mode == RUN && r->ground && abs(r->vx) > 300 && m->tick / 4 % 4 < 3) sprite(&art_puff, m->tick / 4 % 4, sx - (r->vx > 0 ? 10 : -10), y + 5, 0);
-    if (r->mode == STUCK && p == me) {
+}
+static void signs(const Run *g, const Match *m, int p, int me, int dy) { // what hangs over someone's head: over all people
+    const Runner *r = &g->r[p];
+    int sx, y;
+    if (r->mode == BALL && g->buried) return;
+    spot(g, m, p, me, dy, &sx, &y);
+    if (p != me) { if (r->thanks) art(heart, 6, sx, y - 14 - (50 - r->thanks) / 5, 0); return; }
+    sprite(&art_arrow, m->tick / 16 & 1, sx, y - (r->mode == BALL ? 19 : 14), 0);
+    if (r->mode == STUCK) {
         rect(sx - 13, y - 29, 26, 6, RGB(24, 24, 40)); rect(sx - 11, y - 27, r->taps * 22 / TAPS, 2, RGB(96, 232, 96));
         if (r->oops) text(sx, y - 38, "Oops!", RED);
     }
-    else if (r->mode == RUN && p == me && r->wait > 12) art(no_b, 9, sx, y - 27, 0); // you kicked at nothing
-    if (r->thanks) { snprintf(t, sizeof t, "Thanks"); if (p == me) text(sx, y - 28 - (50 - r->thanks) / 5, t, YELLOW); else art(heart, 6, sx, y - 14 - (50 - r->thanks) / 5, 0); }
+    else if (r->mode == RUN && r->wait > 12) art(no_b, 9, sx, y - 27, 0); // you kicked at nothing
+    if (r->thanks) text(sx, GROUND + dy + tilt(sx) - r->y / ONE - 45 - (50 - r->thanks) / 5, "Thanks", YELLOW); // higher than the B of another friend
 }
 // A red B over friends who are stuck, only if you can help them. It jumps when you're close enough. One for a whole pile.
 static void ask(const Run *g, const Match *m, int me, int dy) {
@@ -508,7 +541,7 @@ static void ask(const Run *g, const Match *m, int me, int dy) {
         int x = r->x / ONE;
         if (!m->here[p] || r->mode != STUCK || x - g->cam / ONE != c || c - last < 13) continue;
         last = c;
-        art(ask_b, 11, c, GROUND + dy + tilt(c) - r->y / ONE - 22 - (abs(x - mine) <= REACH ? (m->tick / 5 & 1) * 4 : 0), 0);
+        art(ask_b, 11, c, GROUND + dy + tilt(c) - r->y / ONE - 27 - (abs(x - mine) <= REACH ? (m->tick / 5 & 1) * 4 : 0), 0);
     }
 }
 static void draw(const void *state, const Match *m, int me) {
@@ -519,15 +552,23 @@ static void draw(const void *state, const Match *m, int me) {
     backdrop(&art_night, 0, 0);
     peaks(cam / 10 + 400, 118, 64, RGB(48, 64, 128), RGB(136, 160, 216));
     peaks(cam / 5 + 830, 136, 44, RGB(32, 48, 104), RGB(88, 112, 176));
+    for (int sx = 0; sx < GW; sx += 2) { int y = GROUND + 3 + tilt(sx); rect(sx, y, 2, GH - y, RGB(40, 64, 112)); rect(sx, y, 2, 1, RGB(72, 96, 152)); } // where the far trees stand, if the track is lower
     for (int i = cam / 2 / 34 - 1; i < (cam / 2 + GW) / 34 + 2; i++) { int sx = i * 34 + hash(i + 5) % 20 - cam / 2; pine(sx, GROUND + 6 + tilt(clampi(sx, -50, 300)), 10 + hash(i + 77) % 5, RGB(24, 56, 80), RGB(112, 144, 192)); }
     ground(g, m, cam, dy);
     if (cam > LENGTH - GW - 260) { int x = LENGTH - 112 - cam; cabin(m, x, GROUND + dy + tilt(x + 47) + 2); }
     things(g, m, cam, dy);
-    for (int l = 0; l < 5; l++) for (int p = 0; p < MAXP; p++) if (m->here[p] && p != me && g->r[p].mode != BALL && row(m, &g->r[p]) == l) person(g, m, p, me, dy);
+    int mine = me >= 0 && m->here[me], end = front(g) > STOP - 40;
+    for (int p = 0; p < MAXP; p++) if (m->here[p] && p != me && in_hole(&g->r[p])) person(g, m, p, me, dy); // in the holes: behind everyone
+    if (mine && in_hole(&g->r[me])) person(g, m, me, me, dy);
+    for (int l = 0; l < 5; l++) for (int p = 0; p < MAXP; p++) if (m->here[p] && p != me && g->r[p].mode != BALL && !in_hole(&g->r[p]) && !launched(&g->r[p]) && row(g, m, p, me) == l) person(g, m, p, me, dy);
     avalanche(g, m, dy);
-    for (int p = 0; p < MAXP; p++) if (m->here[p] && p != me && g->r[p].mode == BALL) person(g, m, p, me, dy);
-    if (me >= 0 && m->here[me]) person(g, m, me, me, dy); // always on top: in a crowd you must see yourself
+    if (end) for (int l = 0; l < 5; l++) for (int p = 0; p < MAXP; p++) if (m->here[p] && p != me && g->r[p].mode == SAFE && row(g, m, p, me) == l) person(g, m, p, me, dy); // it stops at the cabin, behind whoever is safe
+    for (int k = 4; k >= 0; k--) for (int i = 1; i >= 0; i--) for (int p = 0; p < MAXP; p++) if (m->here[p] && p != me && g->r[p].mode == BALL && g->r[p].rank == i * 5 + k) person(g, m, p, me, dy); // the lowest ball in front: every face is free
+    for (int p = 0; p < MAXP; p++) if (m->here[p] && p != me && launched(&g->r[p])) person(g, m, p, me, dy);
+    if (mine && (!in_hole(&g->r[me]) || close)) person(g, m, me, me, dy); // the front row, and never under the avalanche
+    for (int p = 0; p < MAXP; p++) if (m->here[p] && p != me) signs(g, m, p, me, dy);
     if (!g->buried) ask(g, m, me, dy);
+    if (mine) signs(g, m, me, me, dy);
     for (int i = 0; i < 24; i++) { int s = i % 3 + 1; rect(((i * 53 - m->tick * s / 2 - cam * s / 3) % GW + GW) % GW, (i * 37 + m->tick * s / 3) % GH, s > 2 ? 2 : 1, s > 2 ? 2 : 1, RGB(224, 232, 248)); }
 
     // the way to the cabin: the avalanche, the flags and everyone

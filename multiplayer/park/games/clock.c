@@ -121,7 +121,7 @@ static void draw_clock(const Clock *g, const Match *m) {
 static void draw_person(const Clock *g, const Match *m, int p, int x, int y, int me) {
     char t[24];
     int shown = g->phase == ANSWER && g->t >= shown_at(g, m, p), won = shown && g->stopped[p] && !g->place[p];
-    int hop = g->phase == RUN && g->sign[p] && g->t - g->sign[p] < 10 ? 3 : won ? g->t / 8 % 2 * 2 : 0;
+    int hop = g->phase == RUN && g->sign[p] && g->t - g->sign[p] < 10 ? 2 : won ? g->t / 8 % 2 * 2 : 0;
     mini(m, p, won ? MINI_CHEER : MINI_DOWN, x, y - hop, 0, me);
     if (g->phase == RUN && g->sign[p]) text(x + 17, y - hop, "OK", GREEN);
     if (shown && g->points[p]) { snprintf(t, sizeof t, "+%d", (int)g->points[p]); text(x + 17, y, t, GREEN); }
@@ -129,8 +129,8 @@ static void draw_person(const Clock *g, const Match *m, int p, int x, int y, int
         char s[20];
         seconds(s, off(g, p));
         snprintf(t, sizeof t, "%s%s", g->stopped[p] < g->count * g->beat ? "-" : "+", s);
-        text(x, y + 18, g->stopped[p] ? t : "---", won ? YELLOW : WHITE);
-    } else { snprintf(t, sizeof t, "%d", (int)(m->score[p] - (g->phase == ANSWER && !shown ? g->points[p] : 0))); text(x, y + 18, t, YELLOW); }
+        text(x, y + 17, g->stopped[p] ? t : "---", won ? YELLOW : WHITE);
+    } else { snprintf(t, sizeof t, "%d", (int)(m->score[p] - (g->phase == ANSWER && !shown ? g->points[p] : 0))); text(x, y + 17, t, YELLOW); }
 }
 
 static void draw(const void *state, const Match *m, int me) {
@@ -145,7 +145,7 @@ static void draw(const void *state, const Match *m, int me) {
     for (int p = 0; p < MAXP; p++) {
         if (!m->here[p]) continue;
         int in_row = n < 5 ? here < 5 ? here : 5 : here - 5;
-        draw_person(g, m, p, 120 + (n % 5 * 2 - in_row + 1) * 23, rows == 1 ? 120 : 102 + n / 5 * 40, me);
+        draw_person(g, m, p, 120 + (n % 5 * 2 - in_row + 1) * 23, rows == 1 ? 120 : 99 + n / 5 * 44, me); // far enough apart for an arrow under the numbers
         n++;
     }
     // your own line at the bottom

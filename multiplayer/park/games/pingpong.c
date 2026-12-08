@@ -560,22 +560,76 @@ static void draw_actor(const View *v, int p) {
     put(v, &art_pp_paddle, f, hx, hy, s < 0);
 }
 
-static void draw_scenery(const View *v) {
+// Things in the hall's and the table's picture that stand in front of something small at x, y are drawn over it again
+enum { SKY = 1, NET = 2, TREE = 4, BOARD = 8 };
+static void cover(const View *v, int x, int y, int what) {
+    for (int b = y + 76; b < y + 84; b++)
+        for (int a = x + 116; a < x + 124; a++) {
+            if (a < 0 || b < 0 || a >= GW || b >= GH) continue;
+            int hall = art_pp_hall.px[b * art_pp_hall.w + a], table = art_pp_table.px[b * art_pp_table.w + a], post = a < 76 || a > 163;
+            if (what & SKY && hall != 0x218d && hall != 0x3251 && hall != 0x4b55) rect(a + v->ox, b + v->oy, 1, 1, hall); // all but the three blues
+            if (what & NET && table != CLEAR && (post ? b > 75 && b < 89 : b == 78 || (b > 76 && b < 86 && table != 0x339a && table != 0xffdf))) rect(a + v->ox, b + v->oy, 1, 1, table); // not the holes
+            if ((what & TREE && (b < 57 ? b > 4 && abs(a - 217) <= (b - 5) * 22 / 52 + 1 : b < 69 && a > 191)) || (what & BOARD && a < 52 && b > 102 && b < 130)) rect(a + v->ox, b + v->oy, 1, 1, hall);
+        }
+}
+
+static void draw_lights(const View *v) {
     static const uint8_t lights[8][2] = { { 214, 15 }, { 221, 23 }, { 208, 30 }, { 226, 36 }, { 213, 41 }, { 202, 50 }, { 229, 49 }, { 219, 53 } };
-    for (int i = 0; i < 6; i++) { // snow outside the window
-        int t = v->g->tick / (3 + i % 3) + i * 11;
-        put(v, &art_pp_flake, i & 1, -108 + (i * 7 + t / 22 * 13 + t % 22 / 5) % 40, -76 + t % 22, 0);
-    }
     for (int i = 0; i < 8; i++) put(v, &art_pp_light, (v->g->tick / 24 + i * 3) % 5 == 0, lights[i][0] - 119, lights[i][1] - 79, 0);
+}
+static void draw_score(const View *v) {
     static const int8_t cards[4] = { 4, 14, 27, 37 };
     int a = v->g->score[v->view] % 100, b = v->g->score[!v->view] % 100, digits[4] = { a / 10, a % 10, 10 + b / 10, 10 + b % 10 };
     for (int i = 0; i < 4; i++) put(v, &art_pp_digits, digits[i], cards[i] - 115, 34, 0);
 }
 
-static void draw_crowd(const View *v) {
+static void draw_scenery(const View *v) {
+    for (int i = 0; i < 6; i++) { // snow outside the window
+        int t = v->g->tick / (3 + i % 3) + i * 11, x = -108 + (i * 7 + t / 22 * 13 + t % 22 / 5) % 40, y = -76 + t % 22;
+        put(v, &art_pp_flake, i & 1, x, y, 0);
+        cover(v, x, y, SKY);
+    }
+    draw_lights(v);
+    draw_score(v);
+}
+
+// A ball, or its shadow on the floor or the table. Over the far edge of the floor it falls down along the wall
+#define WALL PX(-55)
+static void draw_shadow(const View *v, Spot s, int frame, int on_table) {
+    int32_t z = flip_view(v) * s.z;
+    int x = spot_x(v, s), y = px(z < WALL ? WALL : z) + (on_table ? 5 : 15);
+    put(v, &art_pp_shadow, frame, x, y, 0);
+    cover(v, x, y, (z < 0 ? NET : 0) | (z < PX(-26) ? TREE : 0) | (on_table ? 0 : BOARD));
+    draw_lights(v); draw_score(v);
+}
+static void draw_ball(const View *v, Spot s, int frame, int stay) { // stay: a high ball that can still be hit stays in the picture
+    int32_t z = flip_view(v) * s.z, wall = WALL - (s.h < 0 ? (s.h - FLOOR) / 2 : PX(5));
+    int x = spot_x(v, s), y = px((z < wall ? wall : z) - s.h) + 5;
+    if (stay && z > -Z_MAX - REACH_BACK && y < -76) y = -76;
+    put(v, &art_pp_ball, frame, x, y, 0);
+    int what = (z < 0 ? NET : 0) | (z < PX(-26) ? TREE : 0) | (s.h < 0 && z < PX(28) ? BOARD : 0);
+    if (what) cover(v, x, y, what);
+    if (what & TREE && x > 70) draw_lights(v);
+    if (what & BOARD && x < -64) draw_score(v);
+}
+enum { BEHIND, MIDDLE, FRONT }; // behind the far player or the table's end, or in front of the near player
+static int layer(const View *v, Spot s) {
+    int32_t z = flip_view(v) * s.z;
+    return z < -v->g->p[!v->view].z || (z < -TABLE_L && s.h < 0) ? BEHIND : z > v->g->p[v->view].z ? FRONT : MIDDLE;
+}
+static void draw_balls(const View *v, int which) { // the trail, then the ball
+    const Pong *g = v->g;
+    Spot at = ball_spot(g);
+    if (g->phase == DONE || (g->phase == POINT && g->timer > POINT_PAUSE - 10)) return;
+    if (g->trail) for (int i = 2; i < TRAIL; i += 3) if (layer(v, g->history[i]) == which) draw_ball(v, g->history[i], 0, 0);
+    if (layer(v, at) == which) draw_ball(v, at, at.h > PX(24) ? 2 : at.h < PX(-4) ? 0 : 1, 1);
+}
+
+static void draw_crowd(const View *v, int front) { // the people behind the ball, or the ones in front of it
     static const int8_t spots[8][3] = { { -104, -24, 1 }, { -86, -16, 1 }, { -104, 4, 1 }, { -86, 8, 1 }, { 86, 2, -1 }, { 104, 10, -1 }, { 86, 30, -1 }, { 104, 38, -1 } };
     for (int c = 0, n = 0; c < 10 && n < 8; c++) {
         if (c == who(v, 0) || c == who(v, 1)) continue;
+        if ((px(flip_view(v) * v->g->ball.z) + 15 < spots[n][1] + 13) != front) { n++; continue; }
         int hop = v->g->cheer && (v->g->cheer / 6 + n) % 2 == 0 ? 3 : 0;
         put(v, &art_crowd[c], v->g->cheer ? 2 : 1, spots[n][0], spots[n][1] - hop, spots[n][2] < 0);
         n++;
@@ -601,12 +655,10 @@ static void draw(const void *state, const Match *m, int me_seat) {
     const Player *me = &g->p[v->view];
     char line[40];
     int cy = center_y(v, v->view), x = px(me->x);
-    Spot at = { g->ball.x, g->ball.z, g->ball.h };
-    int bx = spot_x(v, at), by = spot_y(v, at), z = flip_view(v) * at.z, hidden = g->phase == DONE || (g->phase == POINT && g->timer > POINT_PAUSE - 10);
-    if (z > -Z_MAX - REACH_BACK && by < -76) by = -76; // a high ball that can still be hit stays in the picture
-    int ball = at.h > PX(24) ? 2 : at.h < PX(-4) ? 0 : 1, on_table = abs(at.x) <= TABLE_W && abs(at.z) <= TABLE_L && at.h >= 0;
-    int shadow_y = px(z) + (on_table ? 5 : 15), shadow = at.h - (on_table ? 0 : FLOOR) > PX(20), far_shadow = !on_table && z < -TABLE_L + PX(2);
-    int high = by < -57, behind_far = z < -g->p[!v->view].z, behind = !high && (behind_far || (z < -TABLE_L && at.h < 0));
+    Spot at = ball_spot(g);
+    int32_t z = flip_view(v) * at.z;
+    int hidden = g->phase == DONE || (g->phase == POINT && g->timer > POINT_PAUSE - 10), on_table = over_table(&g->ball) && at.h >= 0;
+    int shadow = at.h - (on_table ? 0 : FLOOR) > PX(20), far_shadow = !on_table && z < -TABLE_L + PX(2);
     if (g->shake) {
         int k = g->shake > 7 ? 2 : 1;
         v->ox = g->shake % 4 < 2 ? k : -k;
@@ -615,24 +667,25 @@ static void draw(const void *state, const Match *m, int me_seat) {
     if (g->shake) sprite(&art_pp_hall, 0, 128, 90, 0); // under the shaken one, for the edges
     sprite(&art_pp_hall, 0, 128 + v->ox, 90 + v->oy, 0);
     draw_scenery(v);
-    if (!hidden && far_shadow) put(v, &art_pp_shadow, shadow, bx, shadow_y, 0);
-    if (!hidden && behind) put(v, &art_pp_ball, ball, bx, by, 0);
+    snprintf(line, sizeof line, "%s vs %s", names[who(v, v->view)], names[who(v, !v->view)]);
+    say_at(v->ox, v->oy - 71, line, WHITE); // on the board on the wall, behind everyone
+    if (!hidden && far_shadow) draw_shadow(v, at, shadow, on_table);
+    draw_balls(v, BEHIND);
     draw_actor(v, !v->view);
     sprite(&art_pp_table, 0, 128 + v->ox, 90 + v->oy, 0);
+    if (!hidden && !far_shadow) draw_shadow(v, at, shadow, on_table);
     if (g->tick && me->msg_timer) { // under the ball, so it never hides it
         message(v, line);
         say_at(0, -14, line, me->msg_red ? WHITE : me->msg == MSG_YOU_WIN || (me->msg >= MSG_PERFECT_SERVE && me->msg <= MSG_PERFECT_SPIN) ||
         (me->msg >= MSG_PERFECT_SMASH && me->msg <= MSG_POWER) || g->phase == POINT ? YELLOW : WHITE);
     }
-    if (me->hint_timer) say_at(x, cy - 26, hints[me->hint], WHITE);
-    if (!hidden && !far_shadow) put(v, &art_pp_shadow, shadow, bx, shadow_y, 0);
-    draw_crowd(v);
+    if (me->hint_timer) say_at(clampi(x, -38, 38), cy - 26, hints[me->hint], WHITE); // not over the score or the crowd
+    draw_crowd(v, 0);
     for (int i = 0; i < 2; i++) put(v, &art_mini[who(v, i ? !v->view : v->view)], MINI_DOWN, i ? -83 : -106, 60, 0); // whose score is whose
-    if (g->trail && !hidden) for (int i = 2; i < TRAIL; i += 3) put(v, &art_pp_ball, 0, spot_x(v, g->history[i]), spot_y(v, g->history[i]), 0);
-    int front = z > me->z;
-    if (!hidden && !behind && !high && !front) put(v, &art_pp_ball, ball, bx, by, 0);
+    draw_balls(v, MIDDLE);
+    draw_crowd(v, 1);
     draw_actor(v, v->view);
-    if (!hidden && !behind && !high && front) put(v, &art_pp_ball, ball, bx, by, 0);
+    draw_balls(v, FRONT);
     if (me->charging) put(v, &art_pp_vmeter, me->charge * 8 / CHARGE_FULL, x + me->charging * 21, cy - 2, 0);
     if (g->phase == SERVE && g->server == v->view && g->aiming) {
         int left = x - 20 * me->serve_dir, bottom = cy + 14;
@@ -642,9 +695,6 @@ static void draw(const void *state, const Match *m, int me_seat) {
         put(v, &art_pp_vmark, 0, left, bottom - 2 - px(g->mark), 0);
     }
     if (g->burst) put(v, &art_pp_burst, g->burst <= 7, spot_x(v, g->burst_at), spot_y(v, g->burst_at), 0);
-    snprintf(line, sizeof line, "%s vs %s", names[who(v, v->view)], names[who(v, !v->view)]);
-    say_at(v->ox, v->oy - 71, line, WHITE);
-    if (!hidden && high) put(v, &art_pp_ball, ball, bx, by, 0);
     if (!g->tick) say_at(x, cy - 24, me_seat < 0 ? names[who(v, v->view)] : "You", YELLOW); // during the countdown
     if (g->phase == SERVE && g->server == v->view && me_seat >= 0) text_at(4, 168, g->aiming ? "Let go in the red box! Left/Right: aim" : "Hold A: fast serve  B: spin serve", WHITE);
     if (g->flash) shade(0, 0, GW, GH, 0xFFFF, g->flash * 8 / 5); // PERFECT: white, fading

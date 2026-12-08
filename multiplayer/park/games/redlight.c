@@ -171,6 +171,17 @@ static const char *const bell[10] = {
     "...kOOk...",
     "....kk...." };
 
+static const char *const pointer[9] = { // you, from the left: with many people an arrow over your head would be on somebody else
+    "kk......",
+    "kYkk....",
+    "kYYYkk..",
+    "kYYYYYkk",
+    "kYYYYYYk",
+    "kYYYYYkk",
+    "kyyykk..",
+    "kykk....",
+    "kk......" };
+
 static void draw_santa(const Yard *g, int throwing) {
     int x = SANTA_X, y = SANTA_Y, look = g->phase == LOOK, turn = g->phase == TURN || g->phase == FAKE, black = RGB(24, 16, 32);
     int red = RGB(216, 40, 48), dark = RGB(152, 24, 48), white = RGB(248, 248, 248), pale = RGB(184, 208, 240);
@@ -225,6 +236,7 @@ static void draw(const void *state, const Match *m, int me) {
     for (int i = 0; i < 6; i++) sprite(&art_present, (i + 1) % 3, 212 + i % 2 * 15, 142 + i / 2 * 11 + i % 2 * 3, 0);
     for (int p = 0; p < MAXP; p++) if (m->here[p] && g->hurt[p] > HURT - FLY) throwing = 1;
     draw_santa(g, throwing);
+    int tight = gap < 25, tall = gap < 17 ? 7 : 8;
     // everyone in their lane, from back to front (lanes follow the seats)
     if (me >= 0 && m->here[me]) shade(0, top + g->lane[me] * gap + 2, PRESENT_X - 11, 8, RGB(255, 224, 96), 14);
     for (int p = 0; p < MAXP; p++) {
@@ -235,12 +247,16 @@ static void draw(const void *state, const Match *m, int me) {
             int age = m->tick - g->since[p], hop = g->hop[p] ? isin((20 - g->hop[p]) * 128 / 20) * 9 / 256 : age < 60 ? isin(age % 20 * 128 / 20) * 5 / 256 : 0;
             mini(m, p, MINI_CHEER, x, y - hop, 0, -1);
             sprite(&art_present, g->lane[p] % 3, x + 11, y - hop, 0);
+            snprintf(t, sizeof t, "%d", g->place[p]); // a badge: red digits vanish on a red ring. Here, so that people in front of it stay in front
+            disc(x - 17, y, 6, tall, RGB(24, 16, 32)); disc(x - 17, y, 5, tall - 1, RGB(248, 248, 248));
+            text(x - 17, y, t, RED);
             continue;
         }
         if (!g->done || !g->arrived) sprite(&art_present, g->lane[p] % 3, PRESENT_X, y, 0); // at the end only the winners have one
         if (flying <= 0 && g->hurt[p]) f = g->hurt[p] < 22 ? MINI_HIT : MINI_LYING;
         else if (g->speed[p]) f += walk_frame(m->tick * (g->speed[p] > WALK ? 2 : 1));
-        mini(m, p, f, x, y, 0, me);
+        mini(m, p, f, x, y, 0, tight ? -1 : me);
+        if (p == me && tight) art(pointer, 9, x + (x < 36 ? 17 : -17) + (m->tick / 16 & 1), y, x < 36);
         int skid = g->speed[p] > WALK && !(m->held[p] & BTN_A);
         if (skid || (g->speed[p] > 44 && m->tick / 6 % 2)) sprite(&art_puff, m->tick / 4 % 3, x + (skid ? 9 : -9), y + 6, 0);
         if (g->slide[p] && x > LEFT_X) { sprite(&art_puff, m->tick / 4 % 3, x - 9, y + 5, 0); rect(x + 6, y + 7, 14, 1, blue); }
@@ -248,24 +264,19 @@ static void draw(const void *state, const Match *m, int me) {
     // snowballs and words on top of everyone
     for (int p = 0; p < MAXP; p++) {
         int y = top + g->lane[p] * gap, x = LEFT_X + g->x[p] / ONE;
-        if (m->here[p] && g->place[p]) {
-            snprintf(t, sizeof t, "%d", g->place[p]);
-            disc(x - 17, y, 6, 8, RGB(24, 16, 32)); disc(x - 17, y, 5, 7, RGB(248, 248, 248)); // a badge: red digits vanish on a red ring
-            text(x - 17, y, t, RED);
-            if (p == me) text(x - 38, y, "YOU", DARK);
+        int rings = m->here[p] && g->rang[p] && m->tick + 1 - g->rang[p] < 90, side = x < 36 ? 1 : -1; // next to them: pointer, bell, words, never on top of each other
+        int at = g->place[p] ? 31 : p == me && tight ? 30 : 17, word = rings ? at + 31 : at > 17 ? at + 16 : 40;
+        if (rings) {                            // who rang? A bell shakes next to them, not over the presents
+            int age = m->tick + 1 - g->rang[p];
+            if (age < 50) ringer = p;
+            art(bell, 10, x + side * at + (age < 50 ? age / 3 % 2 * 4 - 2 : 0), y - 1, 0);
         }
+        if (p == me && m->here[p] && g->place[p]) text(x - (rings ? 51 : 38), y, "YOU", DARK);
         if (!m->here[p] || !g->hurt[p]) continue;
         int k = HURT - g->hurt[p], hx = SANTA_X - 19, hy = SANTA_Y - 34;
         if (k < FLY) sprite(&art_fx, 3, hx + (x - hx) * k / FLY, hy + (y - 2 - hy) * k / FLY - isin(k * 128 / FLY) * 10 / 256, 0);
         else if (k < FLY + 15) sprite(&art_splat, (k - FLY) / 5, x, y - 3, 0);
-        if (p == me && k >= FLY && k < 60) text(x + (x < 110 ? 40 : -40), y, "Caught!", DARK); // in your own lane
-    }
-    // who rang? A bell shakes next to them
-    for (int p = 0; p < MAXP; p++) {
-        int age = m->tick + 1 - g->rang[p];
-        if (!m->here[p] || !g->rang[p] || age >= 90) continue;
-        if (age < 50) ringer = p;
-        art(bell, 10, LEFT_X + g->x[p] / ONE + 15 + (age < 50 ? age / 3 % 2 * 4 - 2 : 0), top + g->lane[p] * gap - 1, 0);
+        if (p == me && k >= FLY && k < 60) text(x < 110 ? x + (side > 0 ? word : 40) : x - word, y, "Caught!", DARK); // in your own lane
     }
     // the top line: time, what to do, presents taken
     int left = clampi((g->deadline - m->tick + 59) / 60, 0, 99);

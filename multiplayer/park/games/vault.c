@@ -506,7 +506,7 @@ static void draw_plat(const Vault *g, const Match *m, const Plat *f, int me) {
     rect(f->x + 1, f->y - 17, 18, 17, low); rect(f->x + 2, f->y - 16, 16, 16, RGB(56, 64, 112)); // a poster of whose block it is: not everyone sees colors well
     sprite(&art_mini[m->who[p]], MINI_DOWN, f->x + 10, f->y - 8, 0);
     shade(f->x + 2, f->y - 16, 16, 16, RGB(56, 64, 112), 10);
-    if (p == me) sprite(&art_arrow, m->tick / 16 & 1, f->x + 10, f->y - (f->owner == g->n - 1 && g->n < 4 && g->key_home ? 42 : 24), 0); // this one is yours
+    if (p == me) sprite(&art_arrow, m->tick / 16 & 1, f->x + 10, f->y - (f->owner == (g->n < 4 ? g->n - 1 : 2) && g->key_home ? 42 : 24), 0); // this one is yours. Not on the key
 }
 static void draw_door(const Vault *g, const Match *m) {
     int x = rooms[g->room].dx + 12, y = rooms[g->room].dy - 14, dark = RGB(24, 24, 40);
@@ -525,9 +525,9 @@ static void draw_door(const Vault *g, const Match *m) {
     }
 }
 static const char *const key_art[9] = { "..kkkkk..", ".kYYYYyk.", ".kYkkkyk.", ".kYYYyyk.", "..kkYkk..", "...kYk...", "...kYykk.", "...kYyyk.", "...kkkkk." };
-static void draw_key(const Match *m, int x, int y) {
+static void draw_key(const Match *m, int x, int y, int glow) { // the glow only where nobody holds it: it would go over faces
     int r = 8 + (m->tick / 16 & 1);
-    ellipse(x, y, r, r, RGB(168, 120, 48)); // a soft glow
+    if (glow) ellipse(x, y, r, r, RGB(168, 120, 48));
     art(key_art, 9, x, y, 0);
     if (m->tick / 20 % 3 == 0) { rect(x + 4, y - 5, 1, 3, 0xFFFF); rect(x + 3, y - 4, 3, 1, 0xFFFF); }
 }
@@ -555,7 +555,7 @@ static void draw_things(const Vault *g, const Match *m) {
         rect(x, y - 1, SCALE_W, 5, RGB(32, 24, 48)); rect(x + 1, y, SCALE_W - 2, 3, RGB(232, 176, 40)); rect(x + 1, y, SCALE_W - 2, 1, RGB(248, 232, 144));
         need_lamps(x + SCALE_W / 2, y + 10, g->weight, scale_need(g));
     }
-    const Body *h = &g->b[HEAVY], *b = &g->b[BOX];
+    const Body *h = &g->b[HEAVY];
     if (h->on) {
         int x = h->x, y = h->y - (g->push_rest && m->tick / 3 & 1);
         rect(x, y, 24, 20, RGB(48, 16, 32)); rect(x + 1, y + 1, 22, 18, RGB(48, 144, 88)); rect(x + 1, y + 1, 22, 2, RGB(112, 208, 136)); rect(x + 1, y + 16, 22, 3, RGB(32, 96, 72));
@@ -565,7 +565,6 @@ static void draw_things(const Vault *g, const Match *m) {
         if (g->pushers && !g->open) need_lamps(x + 12, y + 28, g->pushers, helpers(g) + 1);
         if (g->push_rest) sprite(&art_puff, m->tick / 5 % 3, x + 1, h->y + 17, 0);
     }
-    if (b->on) sprite(&art_present, 0, b->x + 6 + b->ox, b->y + 5 + b->oy, 0);
 }
 static void draw_person(const Vault *g, const Match *m, int p, int me) {
     const Body *b = &g->b[p];
@@ -577,7 +576,25 @@ static void draw_person(const Vault *g, const Match *m, int p, int me) {
     for (int i = 0; i < 4; i++) sprite_flat(s, f, x + (i == 0) - (i == 1), y + (i == 2) - (i == 3), flip, color); // an edge in their color
     sprite(s, f, x, y, flip);
     if (b->dust) { sprite(&art_puff, 2 - b->dust / 5, x - 8 + b->dust / 4, y + 5, 0); sprite(&art_puff, 2 - b->dust / 5, x + 8 - b->dust / 4, y + 5, 1); }
-    if (asleep(g, p)) text(x + 8, y - 12 - m->tick / 20 % 3, "z", WHITE);
+}
+// People and the present box. Whoever stands on a head comes after that head, so feet are always in front of hair. Side by side you are the last.
+static void draw_bodies(const Vault *g, const Match *m, int me) {
+    int left = 0;
+    for (int i = 0; i < HEAVY; i++) left |= g->b[i].on ? 1 << i : 0;
+    while (left) {
+        int next = -1;
+        for (int n = 0; n < HEAVY + 1 && next < 0; n++) { // the box, the others, you
+            int i = n == 0 ? BOX : n <= MAXP ? n - 1 : me, under = 0;
+            if (i < 0 || !(left >> i & 1) || (i == me && n <= MAXP)) continue;
+            for (int k = 0; k < HEAVY; k++) under |= left >> k & 1 && above(g, i, k);
+            if (!under) next = i;
+        }
+        if (next < 0) return;
+        left &= ~(1 << next);
+        if (next == BOX) sprite(&art_present, 0, g->b[BOX].x + 6 + g->b[BOX].ox, g->b[BOX].y + 5 + g->b[BOX].oy, 0);
+        else draw_person(g, m, next, me);
+    }
+    for (int p = 0; p < MAXP; p++) if (g->b[p].on && asleep(g, p)) text(g->b[p].x + PW / 2 + g->b[p].ox + 8, g->b[p].y + g->b[p].oy - 5 - m->tick / 20 % 3, "z", WHITE);
 }
 
 static void draw(const void *state, const Match *m, int me) {
@@ -598,17 +615,16 @@ static void draw(const void *state, const Match *m, int me) {
     draw_door(g, m);
     for (int k = 0; k < g->plats; k++) draw_plat(g, m, &g->plat[k], me);
     draw_things(g, m);
-    for (int p = 0; p < MAXP; p++) if (g->b[p].on && p != me) draw_person(g, m, p, me);
+    draw_bodies(g, m, me);
     if (me >= 0 && me < MAXP && g->b[me].on) {
         const Body *b = &g->b[me];
-        draw_person(g, m, me, me);
         if (!riders(g, me)) sprite(&art_arrow, m->tick / 16 & 1, b->x + PW / 2 + b->ox, b->y - 9 + b->oy - (g->holder == me ? 9 : 0), 0);
         if (g->down[me] > 20) { rect(b->x - 4, b->y + 17, 18, 4, RGB(24, 24, 40)); rect(b->x - 3, b->y + 18, 16 * g->down[me] / RESET, 2, RGB(248, 216, 64)); }
     }
     if (g->b[KEY].on) {
         const Body *k = &g->b[KEY], *h = g->holder >= 0 ? &g->b[g->holder] : NULL;
-        if (!h) draw_key(m, k->x + 4, k->y + 4 + (g->key_home ? isin(m->tick * 3) / 128 : 0));
-        else if (h->on) { if (riders(g, g->holder)) draw_key(m, h->x + PW / 2 + h->face * 8, h->y + 7); else draw_key(m, h->x + PW / 2 + h->ox, h->y - 5 + h->oy); }
+        if (!h) draw_key(m, k->x + 4, k->y + 4 + (g->key_home ? isin(m->tick * 3) / 128 : 0), 1);
+        else if (h->on) { if (riders(g, g->holder)) draw_key(m, h->x + PW / 2 + h->ox + h->face * 5, h->y + 11 + h->oy, 0); else draw_key(m, h->x + PW / 2 + h->ox, h->y - 5 + h->oy, 0); }
     }
     // the line at the top
     rect(0, 0, GW, 14, RGB(24, 24, 56)); rect(0, 14, GW, 1, RGB(232, 176, 40));

@@ -354,19 +354,27 @@ static void draw(const void *state, const Match *m, int me) {
         if (k < 8 && l->from + 1 < l->y) { int top = y0 + clampi(l->from, 0, ROWS) * CELL; shade(x, top, l->w * CELL, clampi(y - top, 0, H), RGB(255, 255, 255), 12 - k * 3 / 2); }
         if (k < 15) { sprite(&art_puff, k / 5, x - k / 3, y - 3, 1); sprite(&art_puff, k / 5, x + l->w * CELL + k / 3, y - 3, 0); }
     }
-    for (int p = 0; p < MAXP; p++) if (m->here[p] && p != me && !g->piece[p].wait && !g->done) draw_piece(&g->piece[p], p, x0, y0, 0, 0);
-    if (me >= 0 && m->here[me] && !g->piece[me].wait && !g->done) {
-        int dy = 0;
-        while (fits(g, &g->piece[me], 0, dy + 1, g->piece[me].turn)) dy++;
-        if (dy) draw_piece(&g->piece[me], me, x0, y0, dy, 2);
-        draw_piece(&g->piece[me], me, x0, y0, 0, 1);
-    }
-
-    // the top rows that fell off
+    // the top rows that fell off. They and the packed rows are behind the presents that still fall: you have to see those
     if (since < SPILL) for (int y = 0; y < OFF; y++) for (int x = 0; x < g->cols; x++) if (g->spilled[y][x]) {
         int out = x * 2 < g->cols ? -1 : 1;
         draw_cell(x0 + x * CELL + out * since * (2 + (x * 5 + y * 3) % 4) / 2, y0 + y * CELL - since * 2 + since * since / (10 + (x + y) % 3), (g->spilled[y][x] & 15) | BOW, CELL);
     }
+    int right = 226, full = clampi(g->packed, 0, g->goal), r = 7 + 4 * full / g->goal, by = 150 - r, busy = since < SPILL; // busy: things fly behind the top line
+    for (int i = 0; i < 4; i++) { // packed rows fly into Santa's bag, the oldest first. Behind the bag's edge, so they go in
+        const Packed *q = &g->last[(g->next_last + i) & 3];
+        int k = q->t ? now - q->t : 99;
+        if (k < FLY + 4 && q->y < 5) busy = 1;
+        if (k < FLY + 4) for (int j = 0; j < 8; j++) {
+            int f = clampi(k * 5 / 4 - (7 - j), 0, FLY), sx = x0 + W * (2 * j + 1) / 16, sy = y0 + q->y * CELL + 4;
+            if (f >= FLY) continue;
+            sprite(&art_present, (q->seat + j) % 3, sx + (right - sx) * f / FLY, sy + (by - r - 4 - sy) * f / FLY - isin(f * 128 / FLY) * 22 / 256, 0);
+        }
+    }
+    int mine = me >= 0 && m->here[me] && !g->piece[me].wait && !g->done, dy = 0;
+    while (mine && fits(g, &g->piece[me], 0, dy + 1, g->piece[me].turn)) dy++;
+    if (dy) draw_piece(&g->piece[me], me, x0, y0, dy, 2); // where mine will land: under everything that still falls
+    for (int p = 0; p < MAXP; p++) if (m->here[p] && p != me && !g->piece[p].wait && !g->done) draw_piece(&g->piece[p], p, x0, y0, 0, 0);
+    if (mine) draw_piece(&g->piece[me], me, x0, y0, 0, 1);
 
     // left: who has which color. Below you: your next present
     int y = 32, side = (120 - W / 2 - 4) / 2;
@@ -389,14 +397,14 @@ static void draw(const void *state, const Match *m, int me) {
     }
 
     // right: the meter with its two stars, and Santa's bag that gets fuller
-    int right = 226, full = clampi(g->packed, 0, g->goal), mh = 78, my = 26, part = mh * full / g->goal;
+    int mh = 78, my = 26, part = mh * full / g->goal;
     rect(right - 5, my - 2, 10, mh + 4, dark); rect(right - 4, my - 1, 8, mh + 2, RGB(232, 240, 255)); rect(right - 3, my, 6, mh, RGB(40, 48, 96));
     rect(right - 3, my + mh - part, 6, part, RGB(56, 200, 88)); rect(right - 2, my + mh - part, 1, part, RGB(176, 248, 168));
     small_star(right, my + mh / 2, g->packed * 2 >= g->goal);
     small_star(right, my, g->packed >= g->goal);
-    int r = 7 + 4 * full / g->goal, gulp = 0;
+    int gulp = 0;
     for (int i = 0; i < 4; i++) if (g->last[i].t && now - g->last[i].t >= FLY - 8 && now - g->last[i].t < FLY + 4) gulp = 1;
-    int by = 150 - r, rw = r + gulp, cloth = RGB(192, 48, 56); // a sack with a fur edge, and presents that look out
+    int rw = r + gulp, cloth = RGB(192, 48, 56); // a sack with a fur edge, and presents that look out
     if (full) sprite(&art_present, 0, right - (full * 2 > g->goal ? 3 : 0), by - r - 5, 0);
     if (full * 2 > g->goal) sprite(&art_present, 1, right + 4, by - r - 4, 0);
     disc(right, by, rw + 1, r + 1, dark); rect(right - rw - 1, by, rw * 2 + 3, r + 2, dark);
@@ -404,17 +412,9 @@ static void draw(const void *state, const Match *m, int me) {
     rect(right + rw - 2, by, 3, r + 1, wine); rect(right - rw, by + r - 1, rw * 2 + 1, 2, wine);
     rect(right - rw + 2, by - 1, 1, r - 2, RGB(240, 112, 112));
     rect(right - 8, by - r - 1, 17, 6, dark); rect(right - 7, by - r, 15, 4, RGB(255, 255, 255)); rect(right - 7, by - r + 3, 15, 1, RGB(184, 208, 232));
-    for (int i = 0; i < 4; i++) { // packed rows fly into it
-        const Packed *q = &g->last[i];
-        int k = q->t ? now - q->t : 99;
-        if (k < FLY + 4) for (int j = 0; j < 8; j++) {
-            int f = clampi(k * 5 / 4 - (7 - j), 0, FLY), sx = x0 + W * (2 * j + 1) / 16, sy = y0 + q->y * CELL + 4;
-            if (f >= FLY) continue;
-            sprite(&art_present, (q->seat + j) % 3, sx + (right - sx) * f / FLY, sy + (by - r - 4 - sy) * f / FLY - isin(f * 128 / FLY) * 22 / 256, 0);
-        }
-    }
 
     // the top line
+    if (busy) rect(0, 0, GW, y0 - 1, RGB(8, 8, 40));
     snprintf(t, sizeof t, "Rows %d/%d", g->packed, g->goal);
     text_at(4, 8, t, g->packed >= g->goal ? GREEN : WHITE);
     int left = (TIME - g->time + 59) / 60;
@@ -422,8 +422,12 @@ static void draw(const void *state, const Match *m, int me) {
     text_at(236 - text_width(t), 8, t, left <= 10 ? RED : WHITE);
     for (int i = 0, fast = TIME - g->time - FAST; i < 3; i++) // the stars so far. The third one blinks and goes when it's too late for it
         if (i < 2 || m->stars > 2 || fast >= 0) small_star(174 + i * 8, 7, m->stars > i || (i == 2 && fast < 300 && now / 8 & 1));
-    if (g->done) shade(x0, 48, W, 30, dark, 24);
-    if (g->done) text_big(120, 70 - clampi(g->done, 0, 10), "All packed!", YELLOW, 2);
+    int band = text_width("All packed!") * 2 + 8;
+    if (band < W) band = W;
+    int banner = g->done && !m->over; // "Finish!" comes in the same place
+    if (banner) shade(band > W ? 120 - band / 2 : x0, 48, band, 30, dark, 24);
+    if (banner) text_big(120, 70 - clampi(g->done, 0, 10), "All packed!", YELLOW, 2);
+    else if (g->done) return;
     else if (since < 80) text(120, 8, "Whoops!", RED);
     else if (g->cheer && now - g->cheer < 50) text(120, 8, g->chain ? "Chain!" : g->combo > 2 ? "Super pack!" : g->combo == 2 ? "Double!" : "Packed!", YELLOW);
     else if (high && now / 10 % 4) text(120, 8, "Too high!", RED);

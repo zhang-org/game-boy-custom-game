@@ -393,13 +393,15 @@ static const char *const sewing_art[] = { ".kkkkkkkkkk.", "kwwwwwwwwwRk", "kwSSS
 static const char *const hammer_art[] = { ".kkkkkk.", "kEEEEEEk", "keeeeeek", ".kkNNkk.", "..kNNk..", "..kNNk..", "..kNNk..", "..knnk..", "...kk...", };
 static const char *const paper_art[] = { ".kkkkk.", "kRwRwRk", "kwRwRwk", "kRwRwRk", "kwRwRwk", "kRwRwRk", "kwRwRwk", "kRwRwRk", ".kkkkk.", };
 
+static void thing(int what, int x, int y);
+static void gift(int what, int x, int y, int up) { // the toy looks out of its box
+    static const uint16_t paper[4] = { RGB(48, 168, 72), RGB(232, 48, 48), RGB(120, 48, 168), RGB(248, 144, 32) };
+    thing(what - 4, x, y - up);
+    rect(x - 7, y - 1, 14, 9, RGB(32, 24, 40)); rect(x - 6, y, 12, 7, paper[what - GIFT]); rect(x - 1, y, 2, 7, RGB(248, 224, 48));
+    ART(bow_art, x, y);
+}
 static void thing(int what, int x, int y) {
-    if (what >= GIFT) { // the toy looks out of its box
-        static const uint16_t paper[4] = { RGB(48, 168, 72), RGB(232, 48, 48), RGB(120, 48, 168), RGB(248, 144, 32) };
-        thing(what - 4, x, y - 5);
-        rect(x - 7, y - 1, 14, 9, RGB(32, 24, 40)); rect(x - 6, y, 12, 7, paper[what - GIFT]); rect(x - 1, y, 2, 7, RGB(248, 224, 48));
-        ART(bow_art, x, y);
-    }
+    if (what >= GIFT) gift(what, x, y, 5);
     else if (what == LOG) ART(log_art, x, y);
     else if (what == CLOTH) ART(cloth_art, x, y);
     else if (what == WHEELS) ART(wheels_art, x, y);
@@ -412,6 +414,23 @@ static void thing(int what, int x, int y) {
     else if (what == CAR) ART(car_art, x, y);
 }
 
+static void draw_counter(int r, int c) {
+    int ink = RGB(32, 24, 40);
+    int x = c * 16, y = TOP + r * 16, mid = c == 7;
+    if (!solid(x, y)) return;
+    int below = r < ROWS - 1 && !solid(x, y + 16);
+    rect(x, y, 16, 16, mid ? RGB(200, 56, 56) : RGB(64, 136, 112)); // the top
+    if (mid) { rect(x + 2, y, 1, 16, RGB(248, 208, 176)); rect(x + 13, y, 1, 16, RGB(248, 208, 176)); }
+    if (below) { rect(x, y + 12, 16, 4, mid ? RGB(128, 24, 40) : RGB(32, 80, 72)); rect(x, y + 11, 16, 1, mid ? RGB(248, 208, 176) : RGB(120, 192, 152)); rect(x, y + 15, 16, 1, ink); }
+    if (r && !solid(x, y - 1)) { rect(x, y, 16, 1, ink); rect(x, y + 1, 16, 1, mid ? RGB(248, 208, 176) : RGB(120, 192, 152)); }
+    if (c && !solid(x - 1, y)) rect(x, y, 1, 16, ink);
+    if (c < COLS - 1 && !solid(x + 16, y)) rect(x + 15, y, 1, 16, ink);
+    if (crate(room[r][c])) { // an open box
+        rect(x, y, 16, 15, ink); rect(x + 1, y + 1, 14, 13, RGB(152, 88, 40)); rect(x + 2, y + 2, 12, 8, RGB(80, 40, 16));
+        thing(crate(room[r][c]), x + 8, y + 6);
+        rect(x + 1, y + 11, 14, 3, RGB(208, 152, 88));
+    }
+}
 static void draw_floor(const Match *m) {
     int ink = RGB(32, 24, 40);
     for (int y = TOP; y < GH; y += 8) { // planks
@@ -428,23 +447,7 @@ static void draw_floor(const Match *m) {
         int go = m->tick * 160 / ONE % 16, x = 64 + i * 16 + (belt(m) > 0 ? go : 15 - go);
         for (int k = 0; k < 5; k++) { int at = x - belt(m) * k; if (at >= 65 && at < 174) { rect(at, 108 - k, 2, 1, RGB(248, 224, 48)); rect(at, 108 + k, 2, 1, RGB(248, 224, 48)); } }
     }
-    for (int r = 0; r < ROWS; r++)
-        for (int c = 0; c < COLS; c++) {
-            int x = c * 16, y = TOP + r * 16, mid = c == 7;
-            if (!solid(x, y)) continue;
-            int below = r < ROWS - 1 && !solid(x, y + 16);
-            rect(x, y, 16, 16, mid ? RGB(200, 56, 56) : RGB(64, 136, 112)); // the top
-            if (mid) { rect(x + 2, y, 1, 16, RGB(248, 208, 176)); rect(x + 13, y, 1, 16, RGB(248, 208, 176)); }
-            if (below) { rect(x, y + 12, 16, 4, mid ? RGB(128, 24, 40) : RGB(32, 80, 72)); rect(x, y + 11, 16, 1, mid ? RGB(248, 208, 176) : RGB(120, 192, 152)); rect(x, y + 15, 16, 1, ink); }
-            if (r && !solid(x, y - 1)) { rect(x, y, 16, 1, ink); rect(x, y + 1, 16, 1, mid ? RGB(248, 208, 176) : RGB(120, 192, 152)); }
-            if (c && !solid(x - 1, y)) rect(x, y, 1, 16, ink);
-            if (c < COLS - 1 && !solid(x + 16, y)) rect(x + 15, y, 1, 16, ink);
-            if (crate(room[r][c])) { // an open box
-                rect(x, y, 16, 15, ink); rect(x + 1, y + 1, 14, 13, RGB(152, 88, 40)); rect(x + 2, y + 2, 12, 8, RGB(80, 40, 16));
-                thing(crate(room[r][c]), x + 8, y + 6);
-                rect(x + 1, y + 11, 14, 3, RGB(208, 152, 88));
-            }
-        }
+    for (int r = 0; r < ROWS; r++) for (int c = 0; c < COLS; c++) draw_counter(r, c);
     // the fire
     rect(0, 84, 16, 48, ink); rect(0, 85, 15, 46, RGB(168, 72, 56));
     for (int i = 0; i < 6; i++) { rect(0, 92 + i * 8, 15, 1, RGB(112, 40, 40)); rect(i & 1 ? 4 : 10, 85 + i * 8, 1, 7, RGB(112, 40, 40)); }
@@ -545,11 +548,15 @@ static void first_jobs(const Shop *g, const Match *m, int me) { // where to begi
     if (cloth && !g->parts[SEW]) hint(8, 1, 0, m->tick);
     if (paint) hint(0, 13, 0, m->tick);
 }
+static int lie_y(const Thing *l) { // a thing on the floor is drawn in front of the counter below it, not half behind it
+    int y = l->y >> 8;
+    return y > 156 ? 156 : y > 110 && cell(row_of(y), col_of(l->x >> 8)) == '=' ? 110 : y;
+}
 static void draw_help(const Shop *g, const Match *m, int me) {
     const Man *a = &g->man[me];
     int r, c, i = a->hold ? -1 : near_loose(g, a), bright = m->tick / 12 & 1 ? RGB(248, 248, 248) : RGB(248, 224, 48);
     // what your buttons would use now
-    if (i >= 0) corners((g->loose[i].x >> 8) - 9, (g->loose[i].y >> 8) - 8, 18, 16, bright);
+    if (i >= 0) corners((g->loose[i].x >> 8) - 9, lie_y(&g->loose[i]) - 8, 18, 16, bright);
     else if (front(g, a, TO_USE, &r, &c) || front(g, a, TO_WORK, &r, &c)) {
         int s = station(cell(r, c)), tall = cell(r, c) == 'F' || cell(r, c) == 'D';
         if (s >= 0) corners(station_col[s] * 16, TOP + r * 16, 48, 16, bright);
@@ -570,60 +577,107 @@ static void draw_help(const Shop *g, const Match *m, int me) {
         if (g->parts[s] == 1 && finishes(g, BENCH + BENCH2 - s, g->part[s][0])) { hint(station_row[s], station_col[s], 1, m->tick); break; }
     first_jobs(g, m, me);
 }
-static void draw_man(const Shop *g, const Match *m, int p, int me) {
+static void draw_held(const Man *a) { thing(a->hold, a->x / ONE + dir_x[a->face] * 7, a->y / ONE + (a->face == DOWN ? 4 : 3) - a->lift / 3); }
+static int at_counter(const Man *a) { // right behind the counter at the bottom, or the one below the belt: what you hold is above it. Gives that counter's place in the order
+    int x = a->x >> 8, y = a->y >> 8;
+    return y >= 154 ? 158 : y >= 106 && y < 110 && abs(x - 120) < 18 ? 110 : 0;
+}
+static void draw_man(const Shop *g, const Match *m, int p) {
     const Man *a = &g->man[p];
     int x = a->x >> 8, y = a->y >> 8, f = a->face == UP ? MINI_UP : a->face == DOWN ? MINI_DOWN : MINI_SIDE;
     if (a->walk) f += walk_frame(a->walk);
     if (a->work) y -= m->tick / 5 & 1;
     if (g->cheer && !a->walk && !a->work && !a->hold) { f = MINI_CHEER; y -= g->cheer / 6 & 1; }
-    int up = a->lift / 3;
-    if (a->hold && a->face == UP) thing(a->hold, x + 8, y - 1 - up);
-    mini(m, p, f, x, y, a->face == LEFT, me);
-    if (a->hold && a->face != UP) thing(a->hold, x + dir_x[a->face] * 7, y + (a->face == DOWN ? 4 : 3) - up);
+    if (a->hold && a->face == UP) thing(a->hold, x + 8, y - 1 - a->lift / 3);
+    mini(m, p, f, x, y, a->face == LEFT, -1); // the arrow comes later
+    if (a->hold && a->face != UP && !at_counter(a)) draw_held(a);
 }
+static int apart(const int16_t *a, const int16_t *b) { return abs(a[0] - b[0]) >= a[2] + b[2] || abs(a[1] - b[1]) >= a[3] + b[3]; } // boxes: middle and half size
 
 static void draw(const void *state, const Match *m, int me) {
     const Shop *g = state;
     char t[8];
     draw_floor(m);
     draw_sleigh(g, m);
-    for (int s = 0; s < STATIONS; s++) { draw_station(g, s, m->tick); draw_badge(g, s, m->tick); }
-    for (int r = 0; r < ROWS; r++) for (int c = 0; c < COLS; c++) if (g->slot[r][c]) thing(g->slot[r][c], c * 16 + 8, TOP + r * 16 + 7);
-    for (int i = 0; i < LOOSE; i++) if (g->loose[i].what && !g->loose[i].t) {
-        disc(g->loose[i].x >> 8, (g->loose[i].y >> 8) + 5, 6, 2, RGB(152, 104, 64));
-        thing(g->loose[i].what, g->loose[i].x >> 8, g->loose[i].y >> 8);
-    }
-    // people from back to front, you last when you stand in the same place
-    uint32_t drawn = 0;
-    for (int n = 0; n < MAXP; n++) {
-        int next = -1;
-        for (int p = 0; p < MAXP; p++)
-            if (m->here[p] && !(drawn >> p & 1) && (next < 0 || (g->man[p].y >> 8) * 2 + (p == me) < (g->man[next].y >> 8) * 2 + (next == me))) next = p;
-        if (next < 0) break;
-        drawn |= 1u << next;
-        draw_man(g, m, next, me);
-    }
-    for (int i = 0; i < LOOSE; i++) if (g->loose[i].what && g->loose[i].t) {
+    for (int s = 0; s < STATIONS; s++) if (!station_row[s]) { draw_station(g, s, m->tick); draw_badge(g, s, m->tick); }
+    // on the counter at the top: a present is a bit lower, or the cards hide the toy's head
+    for (int c = 0; c < COLS; c++) if (g->slot[0][c] >= GIFT) gift(g->slot[0][c], c * 16 + 8, TOP + 8, 3); else thing(g->slot[0][c], c * 16 + 8, TOP + 7);
+    int16_t fly_x[LOOSE], fly_y[LOOSE];
+    for (int i = 0; i < LOOSE; i++) if (g->loose[i].what) { // shadows, under everyone
         const Thing *l = &g->loose[i];
-        int x = (l->x >> 8) + (l->vy < 0 ? 8 : l->vx > 0 ? 7 : l->vx < 0 ? -7 : 0) * l->t / 20, y = (l->y >> 8) + (l->vy < 0 ? -1 : 3) * l->t / 20; // it starts in the hands
-        disc(x, (l->y >> 8) + 6, 5, 2, RGB(96, 64, 48));
-        thing(l->what, x, y - isin(l->t * 128 / 20) * 12 / 256);
+        fly_x[i] = (l->x >> 8) + (l->vy < 0 ? 8 : l->vx > 0 ? 7 : l->vx < 0 ? -7 : 0) * l->t / 20; // it starts in the hands
+        fly_y[i] = lie_y(l) + (l->vy < 0 ? -1 : 3) * l->t / 20 - isin(l->t * 128 / 20) * 12 / 256;
+        if (l->t) disc(fly_x[i], lie_y(l) + 6, 5, 2, RGB(96, 64, 48)); else disc(fly_x[i], lie_y(l) + 5, 6, 2, RGB(152, 104, 64));
+    }
+    // from back to front: the counters below people, what lies on them and on the floor, and people (you last when you stand in the same place)
+    enum { HELD = MAXP, LIES = HELD + MAXP, SLOT = LIES + LOOSE, LOW = SLOT + ROWS * COLS, LOWEST, ALL };
+    int key[ALL], n = 0;
+    for (int i = 0; i < ALL; i++) {
+        int y, sub = 0, k;
+        if (i < LIES) {
+            const Man *a = &g->man[i % MAXP];
+            if (!m->here[i % MAXP] || (i >= HELD && (!a->hold || a->face == UP || !at_counter(a)))) continue;
+            y = a->y >> 8; sub = (i % MAXP == me ? 3 : 2) + (i < HELD ? 0 : 3); // what you carry along the counter comes right after you, so someone lower down is in front of it
+        } else if (i < SLOT) {
+            const Thing *l = &g->loose[i - LIES];
+            if (!l->what) continue;
+            y = lie_y(l); sub = l->t && l->vy < 0 ? 1 : 4;
+            if (l->t && abs((l->x >> 8) - 120) < 18) y += 16; // over the counter in the middle
+        } else if (i < LOW) {
+            int r = (i - SLOT) / COLS;
+            if (!r || !g->slot[r][(i - SLOT) % COLS]) continue;
+            y = TOP + r * 16 + 8;
+        } else y = i == LOW ? 105 : 153; // the counters come before whoever stands at them (and what they carry), and after everyone behind them
+        int at = (y * 8 + sub) * 256 + i;
+        for (k = n++; k && key[k - 1] > at; k--) key[k] = key[k - 1];
+        key[k] = at;
+    }
+    for (int k = 0; k < n; k++) {
+        int i = key[k] & 255;
+        if (i < HELD) draw_man(g, m, i);
+        else if (i < LIES) draw_held(&g->man[i - HELD]);
+        else if (i < SLOT) thing(g->loose[i - LIES].what, fly_x[i - LIES], fly_y[i - LIES]);
+        else if (i < LOW) thing(g->slot[(i - SLOT) / COLS][(i - SLOT) % COLS], (i - SLOT) % COLS * 16 + 8, TOP + (i - SLOT) / COLS * 16 + 7);
+        else if (i == LOW) draw_counter(5, 7);
+        else {
+            for (int c = 0; c < COLS; c++) draw_counter(ROWS - 1, c);
+            for (int s = 0; s < STATIONS; s++) if (station_row[s]) { draw_station(g, s, m->tick); draw_badge(g, s, m->tick); }
+        }
+    }
+    if (me >= 0 && m->here[me] && !g->man[me].say_t) { // your arrow, over everyone. Not on the thing at the top that you can use now: that has bright corners
+        const Man *a = &g->man[me];
+        int r = 1, c, top = !m->over && (a->y >> 8) < 64 && (a->hold || near_loose(g, a) < 0) && (front(g, a, TO_USE, &r, &c) || front(g, a, TO_WORK, &r, &c)) && !r;
+        if (!top) sprite(&art_arrow, m->tick / 16 & 1, a->x >> 8, (a->y >> 8) - 14, 0);
     }
     if (m->tick > TURN && m->tick < TURN + 50 && m->tick / 6 & 1) shade(0, TOP, GW, GH - TOP, RGB(16, 16, 56), 14); // the lights blink while the belt turns around
     if (m->tick > TURN && m->tick < TURN + 90) { shade(66, 66, 108, 16, RGB(16, 16, 56), 28); text(120, 74, "The belt turns!", YELLOW); } // above the belt, so you see who is on it
     draw_orders(g, m);
     if (me >= 0 && m->here[me] && !m->over) draw_help(g, m, me);
+    int16_t used[POPS + MAXP + 1][4] = { { 120, 74, 54, 8 } }; // where words are: never two on top of each other
+    int words = m->tick > TURN && m->tick < TURN + 90;
     for (int i = 0; i < POPS; i++) {
         const Pop *o = &g->pop[i];
         if (!o->t) continue;
+        if (o->kind != POP_PUFF) { int16_t *u = used[words++]; u[0] = o->x - (o->kind == POP_LATE ? 0 : 4); u[1] = o->y - (o->kind == POP_LATE ? 0 : 6); u[2] = 19; u[3] = o->kind == POP_LATE ? 8 : 18; }
         if (o->kind == POP_PUFF) { for (int k = 0; k < 6 && o->t > 26; k++) sprite(&art_puff, clampi((50 - o->t) / 8, 0, 2), o->x + isin(k * 43) * (50 - o->t) / 400, o->y + icos(k * 43) * (50 - o->t) / 500, 0); }
         else if (o->kind == POP_LATE) { rect(o->x - 19, o->y - 8, 38, 16, RGB(32, 24, 40)); text(o->x, o->y, "Late!", WHITE); }
         else { snprintf(t, sizeof t, "+%d", (int)o->kind); text_big(o->x - 4, o->y - (50 - o->t) / 4, t, YELLOW, 2); }
     }
-    for (int p = 0; p < MAXP; p++) if (m->here[p] && g->man[p].say_t) {
+    for (int i = -1; i < MAXP; i++) { // yours first
+        int p = i < 0 ? me : i, ok = 0;
+        if (p < 0 || (i == me && i >= 0) || !m->here[p] || !g->man[p].say_t) continue;
         const Man *a = &g->man[p];
-        int w = text_width(says[a->say]) / 2;
-        if (p == me || a->say == SAY_THANKS) text(clampi(a->x >> 8, w + 2, GW - w - 2), (a->y >> 8) < 63 ? 45 : (a->y >> 8) - 18, says[a->say], WHITE);
+        if (p != me && a->say != SAY_THANKS) continue;
+        int w = text_width(says[a->say]) / 2, y = a->y >> 8;
+        int16_t *u = used[words];
+        u[0] = clampi(a->x >> 8, w + 2, GW - w - 2); u[2] = w; u[3] = 6;
+        for (int k = 0; k < 2 && !ok; k++) { // above you, or below if there are words already
+            u[1] = k ? y + 18 : y < 63 ? 45 : y - 18;
+            ok = 1;
+            for (int j = 0; j < words; j++) ok &= apart(u, used[j]);
+            if (p != me) break;
+        }
+        if (ok || p == me) { text(u[0], u[1], says[a->say], WHITE); words++; }
     }
 }
 

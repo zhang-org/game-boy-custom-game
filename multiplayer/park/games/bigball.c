@@ -409,7 +409,12 @@ static void step(void *state, Match *m) {
 // ---- the picture
 static unsigned mess(int a, int b) { unsigned h = a * 374761393u + b * 668265263u; h = (h ^ h >> 13) * 1274126177u; return h ^ h >> 16; }
 
-static void ground(int ox, int oy) { // ox, oy: what is at the top left
+static void the_ball(const Big *g, int ox, int oy);
+static int deep_down(const Big *g) { // a falling ball that is clear of the edge is below the land: from then on the land hides it
+    int r = g->r >> 8;
+    return g->mode == FALL && g->t * (38 + r) >= (5 + (r - SMALL) / 2 + r) * 76;
+}
+static void ground(const Big *g, int ox, int oy) { // ox, oy: what is at the top left
     enum { DEEP = 26, VOID = -9999 };
     const int snow = RGB(232, 240, 248), bank = RGB(192, 212, 240);
     int land[2][GH + DEEP], i = part_at(oy - DEEP), any = 0;
@@ -432,19 +437,20 @@ static void ground(int ox, int oy) { // ox, oy: what is at the top left
             for (int j = 0; j < 7; j++) rect(x - j / 2, y + j, j / 2 * 2 + 1, 1, j < 2 ? RGB(128, 160, 208) : RGB(32, 72, 96));
         }
     }
+    for (int sy = 0; any && sy < GH; sy++) { // the rock wall under the land above this row: dark at the bottom
+        static const int deep[3] = { DEEP, 15, 4 }, tone[3] = { RGB(56, 64, 112), RGB(88, 100, 152), RGB(152, 176, 224) };
+        for (int b = 0, k = sy + DEEP; b < 3; b++) {
+            int lo = 4000, hi = -4000;
+            for (int d = 1; d <= deep[b]; d++) { int l = land[0][k - d]; if (l < 4000) { if (l < lo) lo = l; if (land[1][k - d] > hi) hi = land[1][k - d]; } }
+            if (lo < hi) { lo = clampi(lo, 0, GW); hi = clampi(hi, 0, GW); rect(lo, sy, hi - lo, 1, tone[b]); }
+        }
+    }
+    if (deep_down(g)) the_ball(g, ox, oy);
     i = part_at(oy);
     for (int sy = 0; sy < GH; sy++) {
         int y = oy + sy, k = sy + DEEP;
         while (i < PARTS - 1 && y >= part[i + 1].y) i++;
         int is = part[i].is, L = edge_in(i, y * 16, 0) / 16 - ox, R = edge_in(i, y * 16, 1) / 16 - ox;
-        if (any) { // the rock wall under the land above this row: dark at the bottom
-            static const int deep[3] = { DEEP, 15, 4 }, tone[3] = { RGB(56, 64, 112), RGB(88, 100, 152), RGB(152, 176, 224) };
-            for (int b = 0; b < 3; b++) {
-                int lo = 4000, hi = -4000;
-                for (int d = 1; d <= deep[b]; d++) { int l = land[0][k - d]; if (l < 4000) { if (l < lo) lo = l; if (land[1][k - d] > hi) hi = land[1][k - d]; } }
-                if (lo < hi) { lo = clampi(lo, 0, GW); hi = clampi(hi, 0, GW); rect(lo, sy, hi - lo, 1, tone[b]); }
-            }
-        }
         if (is & BRIDGE) {
             int plank = y % 9;
             rect(L, sy, R - L, 1, plank == 0 ? RGB(72, 40, 24) : plank == 1 ? RGB(208, 152, 88) : y / 9 % 2 ? RGB(168, 104, 56) : RGB(152, 92, 48));
@@ -470,6 +476,15 @@ static void ground(int ox, int oy) { // ox, oy: what is at the top left
     }
 }
 
+static void on_land(int x, int y, int rx, int ry, int color, int ox, int oy) { // a shadow or a light on the ground: not in the air beside an open side
+    for (int dy = -ry; dy <= ry; dy++) {
+        int w = isqrt(rx * rx * (ry * ry - dy * dy) / (ry * ry)), lo = x - w, hi = x + w + 1, at = y + dy < 0 ? 0 : y + dy, is = part[part_at(at)].is;
+        if (is & LE && lo < edge_at(at, 0)) lo = edge_at(at, 0);
+        if (is & RE && hi > edge_at(at, 1)) hi = edge_at(at, 1);
+        if (lo < hi) rect(lo - ox, y + dy - oy, hi - lo, 1, color);
+    }
+}
+
 static void arrows(const Match *m, int ox, int oy) { // a hill: arrows that move the way it pulls. And dots in the snow
     for (int y = (oy / 22) * 22; y < oy + GH + 22; y += 22) {
         const Part *a = &part[part_at(y)];
@@ -478,6 +493,7 @@ static void arrows(const Match *m, int ox, int oy) { // a hill: arrows that move
         for (int k = 0; k < 3; k++) {
             unsigned h = mess(y, k);
             int x = L + 10 + h % (R - L - 20) - ox, sy = y + (h >> 12) % 20 - oy;
+            if (x < edge_at(sy + oy, 0) - ox + 5 || x > edge_at(sy + oy, 1) - ox - 8) continue;
             if (a->is & SOFT) { disc(x, sy, 5, 2, RGB(184, 192, 232)); disc(x, sy + 1, 4, 1, RGB(240, 244, 255)); }
             else if (!(a->is & ICE)) { rect(x, sy, 3, 1, RGB(200, 216, 240)); rect(x + 1, sy + 1, 3, 1, RGB(200, 216, 240)); }
         }
@@ -502,7 +518,7 @@ static void house(int x, int y, int wall, int dark) { // x: middle, y: the groun
     for (int s = -1; s < 2; s += 2) { rect(x + s * 12 - 4, y - 16, 8, 9, RGB(64, 32, 24)); rect(x + s * 12 - 3, y - 15, 6, 7, RGB(255, 224, 96)); rect(x + s * 12, y - 15, 1, 7, RGB(168, 96, 32)); }
 }
 
-static void scenery(const Match *m, int ox, int oy) {
+static void scenery(int ox, int oy) {
     for (int y = (oy / 34) * 34; y < oy + GH + 40; y += 34) for (int side = 0; side < 2; side++) {
         int open = side ? RE : LE, s = side ? 1 : -1, x = side ? -9999 : 9999;
         if (y < 0 || y > GOAL_Y - 80) continue;
@@ -521,24 +537,28 @@ static void scenery(const Match *m, int ox, int oy) {
     house(GOAL_X - 100 - ox, GOAL_Y - 24 - oy, RGB(232, 120, 88), RGB(176, 72, 56)); house(GOAL_X + 102 - ox, GOAL_Y - 24 - oy, RGB(112, 168, 224), RGB(64, 112, 176));
     house(GOAL_X - 104 - ox, GOAL_Y + 40 - oy, RGB(240, 208, 120), RGB(192, 144, 64)); house(GOAL_X + 104 - ox, GOAL_Y + 40 - oy, RGB(152, 208, 136), RGB(88, 152, 88));
     for (int k = 0; k < 2; k++) sprite(&art_obstacles, k, GOAL_X + (k ? 98 : -98) - ox, GOAL_Y + 64 - oy, 0);
-    // a string of lights over the way in, and the place for the snowman
-    static const uint16_t lamp[4] = { RGB(248, 64, 64), RGB(255, 224, 64), RGB(64, 208, 96), RGB(96, 160, 255) };
-    int y = GOAL_Y - 92 - oy;
-    for (int s = -1; s < 2; s += 2) rect(GOAL_X + s * 62 - 1 - ox, y - 8, 3, 40, RGB(96, 48, 32));
-    for (int x = -62, px = 0, py = 0; x <= 62; x += 4) {
-        int yy = y - 8 + (62 * 62 - x * x) / 320;
-        if (x > -62) line(px, py, GOAL_X + x - ox, yy, RGB(40, 40, 64));
-        px = GOAL_X + x - ox; py = yy;
-        if ((x + 62) % 12 == 4) disc(px, yy + 2, 1, 2, lamp[((x + 62) / 12 + m->tick / 20) & 3]);
-    }
+    // the place for the snowman
     for (int k = 0; k < 2; k++) ellipse(GOAL_X - ox, GOAL_Y + 12 - oy, 34 - k, 17 - k, RGB(232, 48, 48));
     ellipse(GOAL_X - ox, GOAL_Y + 12 - oy, 31, 15, RGB(48, 168, 72));
+}
+
+enum { GATE_Y = GOAL_Y - 60, GATE_W = 80 }; // the posts stand on the banks, so nothing rolls through them
+static void gate(const Match *m, int ox, int oy) { // a string of lights over the way in
+    static const uint16_t lamp[4] = { RGB(248, 64, 64), RGB(255, 224, 64), RGB(64, 208, 96), RGB(96, 160, 255) };
+    int y = GATE_Y - 40 - oy;
+    if (y > GH) return;
+    for (int s = -1; s < 2; s += 2) rect(GOAL_X + s * GATE_W - 1 - ox, y, 3, 40, RGB(96, 48, 32));
+    for (int x = -GATE_W, px = 0, py = 0; x <= GATE_W; x += 4) {
+        int yy = y + (GATE_W * GATE_W - x * x) / 530;
+        if (x > -GATE_W) line(px, py, GOAL_X + x - ox, yy, RGB(40, 40, 64));
+        px = GOAL_X + x - ox; py = yy;
+        if ((x + GATE_W) % 12 == 8) disc(px, yy + 2, 1, 2, lamp[((x + GATE_W) / 12 + m->tick / 20) & 3]);
+    }
 }
 
 static void pole(const Match *m, int i, int side, int ox, int oy) { // a candy cane pole with a flag
     int y = flag_y[i] - oy, x = edge_at(flag_y[i], side) + (side ? -5 : 5) - ox;
     if (y < -10 || y > GH + 40) return;
-    disc(x, y, 4, 2, RGB(160, 184, 224));
     rect(x - 2, y - 27, 4, 28, RGB(48, 24, 40));
     for (int j = 0; j < 26; j++) rect(x - 1, y - 26 + j, 2, 1, j / 3 & 1 ? RGB(232, 48, 48) : RGB(255, 255, 255));
     for (int j = 0; j < 11; j++) { int w = 13 - abs(j - 5) * 2, up = (m->tick / 10 + j) & 1 && w > 5; rect(side ? x - 2 - w : x + 2, y - 27 + j, w - up, 1, j == 0 || j == 10 ? RGB(16, 88, 40) : RGB(48, 176, 80)); }
@@ -573,16 +593,23 @@ static const char *const fire_art[2][14] = { {
 static void one_thing(const Big *g, const Match *m, int i, int ox, int oy) {
     int x = thing[i].x - ox, y = thing[i].y - oy;
     if (y < -20 || y > GH + 20 || (g->mode == HOME && i == THINGS - 1)) return; // no fire behind the snowman's head
-    if (!g->hp[i]) { // what is left of it
-        if (thing[i].kind == FIRE) { disc(x, y + 3, 8, 3, RGB(88, 88, 104)); rect(x - 5, y + 2, 9, 2, RGB(40, 32, 40)); }
-        return;
-    }
+    if (!g->hp[i]) return;
     if (g->shaking[i]) x += g->shaking[i] / 2 % 2 ? 1 : -1;
-    if (thing[i].kind == FIRE) {
-        disc(x, y + 2, 17 + m->tick / 8 % 2, 10, RGB(255, 232, 184)); disc(x, y + 3, 11, 6, RGB(255, 208, 128));
-        art(fire_art[m->tick / 8 & 1], 14, x, y - 3, 0);
-    } else if (thing[i].kind == LOG) { disc(x, y + 5, 16, 4, RGB(160, 184, 224)); art(log_art, 10, x, y, 0); }
-    else { disc(x, y + 6, 13, 5, RGB(144, 176, 224)); art(ice_art, 17, x, y - 2, i & 1); }
+    if (thing[i].kind == FIRE) art(fire_art[m->tick / 8 & 1], 14, x, y - 3, 0);
+    else if (thing[i].kind == LOG) art(log_art, 10, x, y, 0);
+    else art(ice_art, 17, x, y - 2, i & 1);
+}
+static void under_things(const Big *g, const Match *m, int ox, int oy) { // their shadows, the light of a fire and what is left of it: under everyone's feet
+    for (int i = 0; i < THINGS; i++) {
+        int x = thing[i].x, y = thing[i].y;
+        if (y - oy < -20 || y - oy > GH + 20 || (g->mode == HOME && i == THINGS - 1)) continue;
+        if (thing[i].kind == FIRE && !g->hp[i]) { disc(x - ox, y + 3 - oy, 8, 3, RGB(88, 88, 104)); rect(x - 5 - ox, y + 2 - oy, 9, 2, RGB(40, 32, 40)); }
+        else if (!g->hp[i]) continue;
+        else if (thing[i].kind == FIRE) { disc(x - ox, y + 2 - oy, 17 + m->tick / 8 % 2, 10, RGB(255, 232, 184)); disc(x - ox, y + 3 - oy, 11, 6, RGB(255, 208, 128)); }
+        else if (thing[i].kind == LOG) on_land(x, y + 5, 16, 4, RGB(160, 184, 224), ox, oy);
+        else on_land(x, y + 6, 13, 5, RGB(144, 176, 224), ox, oy);
+    }
+    for (int i = 2; i < FLAGS * 2; i++) on_land(edge_at(flag_y[i / 2], i & 1) + (i & 1 ? -5 : 5), flag_y[i / 2], 4, 2, RGB(160, 184, 224), ox, oy);
 }
 
 static const char *const hat_art[] = { "....kkkkkk....", "...kkeekkkk...", "...kkekkkkk...", "...kkekkkkk...", "...kRRRRRRk...", "...krRRRRrk...", "kkkkkkkkkkkkkk", ".kkkkkkkkkkkk." };
@@ -621,7 +648,6 @@ static void the_ball(const Big *g, int ox, int oy) {
         return;
     }
     if (g->mode == DROP) { int left = DROP_T - g->t; up += left * left / 24; }
-    disc(x + 2, y + r * 2 / 3, r * 12 / 13, r / 2, RGB(112, 144, 200));
     if (g->grown > 6) r++;
     if (g->edge && g->mode == ROLL) x += g->still / 3 % 2 ? 1 : -1;
     snowball(x, y - up, r, g->ax >> 8, g->ay >> 8, 5);
@@ -649,24 +675,30 @@ static int on_log(const Big *g, const Man *q) { // the log someone hops over, or
     for (int i = 0; i < THINGS; i++) if (g->hp[i] && thing[i].kind == LOG && abs(thing[i].x - q->x / ONE) < 16 && abs(thing[i].y - q->y / ONE) < 8) return i;
     return -1;
 }
-static void one_man(const Big *g, const Match *m, int p, int me, int ox, int oy) {
+static int hop(const Big *g, int p) { // how high someone is off the ground
+    const Man *q = &g->man[p];
+    return q->flat ? 0 : (g->mode == HOME ? abs(isin(g->t * 6 + p * 40)) * 5 / 256 : 0) + (on_log(g, q) >= 0 ? 6 : 0);
+}
+static void one_man(const Big *g, const Match *m, int p, int ox, int oy) {
     const Man *q = &g->man[p];
     int x = q->x / ONE - ox, y = q->y / ONE - oy - 5, side = q->dir > 1, base = side ? MINI_SIDE : q->dir ? MINI_UP : MINI_DOWN, f = base, kind = side ? 2 : q->dir;
     if (q->flat) { // a pancake: the lower half of them, with a dent in the snow
         disc(x, y + 6, 12, 5, RGB(144, 176, 224)); disc(x, y + 6, 9, 3, color_of(m, p));
         sprite(&art_mini[m->who[p]], MINI_LYING, x, y + 3, 0);
         for (int k = 0; k < 3; k++) { int a = m->tick * 5 + k * 85; rect(x + icos(a) * 9 / 256, y - 6 + isin(a) * 3 / 256, 2, 2, RGB(248, 200, 32)); }
-        if (p == me) sprite(&art_arrow, m->tick / 16 & 1, x, y - 14, 0);
         return;
     }
-    if (g->mode == HOME) { f = MINI_CHEER; y -= abs(isin(g->t * 6 + p * 40)) * 5 / 256; }
+    if (g->mode == HOME) f = MINI_CHEER;
     else if (q->wait > 10) f = MINI_THROW + kind;
     else if (q->hold) { f = MINI_WINDUP + kind; x += m->tick / 4 & 1; }
     else if (q->moving) f += walk_frame(q->push ? m->tick / 2 * 3 : m->tick);
-    if (on_log(g, q) >= 0) y -= 6;
-    mini(m, p, f, x, y, q->dir == 3, me);
+    y -= hop(g, p);
+    mini(m, p, f, x, y, q->dir == 3, -1); // the arrow comes later
     if (q->hold) for (int s = -1; s < 2; s += 2) line(x + s * 9, y - 9, x + s * 12, y - 12, RGB(232, 48, 48));
 }
+
+static void one_shot(const Big *g, int i, int ox, int oy) { int x = g->shot[i].x / ONE - ox, y = g->shot[i].y / ONE - oy; disc(x, y, 3, 3, RGB(56, 72, 136)); disc(x, y, 2, 2, RGB(255, 255, 255)); }
+static void one_puff(const Fx *f, int ox, int oy) { for (int s = -1; s < 2; s++) sprite(&art_puff, f->t / 9, f->x - ox + s * (3 + f->t / 3), f->y - oy - f->t / 5 + abs(s) * 2, 0); }
 
 static void draw(const void *state, const Match *m, int me) {
     const Big *g = state;
@@ -674,42 +706,62 @@ static void draw(const void *state, const Match *m, int me) {
     char t[24];
     if (oy > END_Y + 44 - GH) oy = END_Y + 44 - GH;
     if (g->shake) oy += g->shake / 2 % 2 * 2 - 1;
-    ground(ox, oy);
+    ground(g, ox, oy);
     for (int k = 1; k <= 48 && k <= g->tracks; k++) { // the ball's track
         const int16_t *a = g->track[(g->tracks - k) % 48];
-        if (!(part[part_at(a[1])].is & (BRIDGE | ICE))) disc(a[0] - ox, a[1] + 5 - oy, (g->r >> 8) * 5 / 8, 4, RGB(208, 222, 244));
+        if (!(part[part_at(a[1])].is & (BRIDGE | ICE))) on_land(a[0], a[1] + 5, (g->r >> 8) * 5 / 8, 4, RGB(208, 222, 244), ox, oy);
     }
     arrows(m, ox, oy);
+    under_things(g, m, ox, oy);
     heaps(g, ox, oy);
-    scenery(m, ox, oy);
-    // everything that stands, from far to near
-    enum { POLE = THINGS, MAN = POLE + FLAGS * 2, BALL = MAN + MAXP };
-    int key[BALL + 1], n = 0;
-    for (int i = 0; i <= BALL; i++) {
-        int y = behind, k;
+    for (int i = 0; i < 8; i++) if (g->shot[i].left) on_land(g->shot[i].x / ONE, g->shot[i].y / ONE + 8, 2, 1, RGB(144, 176, 224), ox, oy);
+    scenery(ox, oy);
+    int size = g->r >> 8;
+    if (g->mode != FALL) on_land(g->x / F + 2, behind + size * 2 / 3, size * 12 / 13, size / 2, RGB(112, 144, 200), ox, oy);
+    // everything that stands, from far to near. At the same y: things, people, the ball, snowballs, puffs
+    enum { POLE = THINGS, MAN = POLE + FLAGS * 2, BALL = MAN + MAXP, SHOT, PUFF = SHOT + 8, GATE = PUFF + 16 };
+    int key[GATE + 1], n = 0;
+    for (int i = 0; i <= GATE; i++) {
+        int y = behind, sub = 0, k;
         if (i < POLE) y = thing[i].y;
         else if (i < MAN) { if (i < POLE + 2) continue; y = flag_y[(i - POLE) / 2]; }
         else if (i < BALL) {
             const Man *q = &g->man[i - MAN];
             if (!m->here[i - MAN]) continue;
             int l = on_log(g, q);
-            y = q->flat ? 0 : q->y / ONE;
-            if (!q->flat && l >= 0 && y < thing[l].y) y = thing[l].y;
-        }
-        for (k = n++; k && key[k - 1] >> 8 > y; k--) key[k] = key[k - 1];
-        key[k] = y << 8 | i;
+            y = q->y / ONE; sub = 9;
+            if (q->flat) { if (y >= behind && y - behind < size + 12 && abs(q->x / ONE - g->x / F) < size + 14) y = behind - 1; } // the ball rolls over them
+            else if (l >= 0 && y < thing[l].y) { sub = 8 - (thing[l].y - y); y = thing[l].y; } // on the log, and still in order
+        } else if (i == BALL) { if (deep_down(g)) continue; sub = 10; }
+        else if (i < PUFF) {
+            const Shot *s = &g->shot[i - SHOT];
+            if (!s->left) continue;
+            y = s->y / ONE + 4; sub = 11;
+            if (g->mode == ROLL && y < behind && behind - y < size * 6 / 5 + 8 && abs(s->x / ONE - g->x / F) < size + 4) y = behind; // it flies over the ball
+        } else if (i < GATE) {
+            const Fx *f = &g->fx[i - PUFF];
+            if (!f->t || f->kind) continue;
+            y = f->y; sub = 12;
+        } else y = GATE_Y;
+        int at = (y * 16 + sub) * 256 + i;
+        for (k = n++; k && key[k - 1] > at; k--) key[k] = key[k - 1];
+        key[k] = at;
     }
     for (int k = 0; k < n; k++) {
         int i = key[k] & 255;
-        if (i < POLE) one_thing(g, m, i, ox, oy); else if (i < MAN) pole(m, (i - POLE) / 2, i - POLE & 1, ox, oy); else if (i < BALL) one_man(g, m, i - MAN, me, ox, oy); else the_ball(g, ox, oy);
+        if (i < POLE) one_thing(g, m, i, ox, oy);
+        else if (i < MAN) pole(m, (i - POLE) / 2, (i - POLE) & 1, ox, oy);
+        else if (i < BALL) one_man(g, m, i - MAN, ox, oy);
+        else if (i == BALL) the_ball(g, ox, oy);
+        else if (i < PUFF) one_shot(g, i - SHOT, ox, oy);
+        else if (i < GATE) one_puff(&g->fx[i - PUFF], ox, oy);
+        else gate(m, ox, oy);
     }
-    if (me >= 0 && m->here[me] && g->mode != HOME && g->man[me].y / ONE <= behind) sprite(&art_arrow, m->tick / 16 & 1, g->man[me].x / ONE - ox, g->man[me].y / ONE - oy - 19, 0); // never behind the ball
-    for (int i = 0; i < 8; i++) if (g->shot[i].left) { int x = g->shot[i].x / ONE - ox, y = g->shot[i].y / ONE - oy; disc(x, y + 8, 2, 1, RGB(144, 176, 224)); disc(x, y, 3, 3, RGB(56, 72, 136)); disc(x, y, 2, 2, RGB(255, 255, 255)); }
+    if (me >= 0 && m->here[me]) sprite(&art_arrow, m->tick / 16 & 1, g->man[me].x / ONE - ox, g->man[me].y / ONE - oy - 19 - hop(g, me), 0); // never behind anything
     for (int i = 0; i < 16; i++) {
         const Fx *f = &g->fx[i];
         int x = f->x - ox, y = f->y - oy;
         if (!f->t) continue;
-        if (f->kind == 0) for (int s = -1; s < 2; s++) sprite(&art_puff, f->t / 9, x + s * (3 + f->t / 3), y - f->t / 5 + abs(s) * 2, 0);
         if (f->kind == 1 && f->t < 21) sprite(&art_splat, f->t / 7, x, y, 0);
         if (f->kind == 2) { disc(x - 3, y - f->t, 3 + f->t / 8, 3, RGB(216, 224, 240)); disc(x + 4, y - 4 - f->t * 3 / 4, 3, 2 + f->t / 8, RGB(240, 244, 255)); }
         if (f->kind == 3) for (int k = 0; k < 3; k++) rect(x + (k - 1) * f->t / 2, y - f->t + f->t * f->t / 14 + k * 3, 3, 3, k == 1 ? RGB(152, 88, 40) : RGB(144, 208, 240));

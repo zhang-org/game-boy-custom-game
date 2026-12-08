@@ -432,20 +432,24 @@ static void draw_rink(const Hockey *g, const Match *m, int x, int y) {
     }
 }
 
-static void draw_skater(const Hockey *g, const Match *m, int p, int x, int y, int me) {
+static void draw_ring(const Match *m, int p, int x, int y, int me) {
+    int t = m->team[p];
+    disc(x, y + 1, 10, 5, shade_of(m, p)); // a ring in the team's color: red has white stripes
+    disc(x, y, 10, 5, color_of(m, p));
+    if (!t) for (int i = 0; i < 6; i++) { int a = i * 43 + 10, rx = x + icos(a) * 9 / 256, ry = y + isin(a) * 4 / 256; rect(rx - 1, ry - 1, 3, 2, RGB(248, 248, 248)); }
+    disc(x, y, 7, 3, p == me ? RGB(248, 224, 48) : RGB(168, 200, 232));
+}
+// ghost: only the trail of a dash, which goes under everybody
+static void draw_skater(const Hockey *g, const Match *m, int p, int x, int y, int me, int ghost) {
     static const char *const red_hat[] = { "....ww..", "..kkww..", ".kRRRrk.", "kRRRRRrk", "kwwwwwwk" }, *const blue_hat[] = { "...kk...", "..kYYk..", ".kBBBbk.", "kBBBBBbk", "kYYYYYYk" };
     const Skater *s = &g->s[p];
     int cheer = g->phase == GOAL && m->team[p] == g->winner && !s->down, hop = cheer ? abs(isin(g->t * 6)) / 40 : 0;
     int dx = icos(s->face * 32), dy = isin(s->face * 32), flip = s->face > 2 && s->face < 6, t = m->team[p];
     int f = s->face == 2 ? MINI_DOWN : s->face == 6 ? MINI_UP : MINI_SIDE;
-    disc(x, y + 1, 10, 5, shade_of(m, p)); // a ring in the team's color: red has white stripes
-    disc(x, y, 10, 5, color_of(m, p));
-    if (!t) for (int i = 0; i < 6; i++) { int a = i * 43 + 10, rx = x + icos(a) * 9 / 256, ry = y + isin(a) * 4 / 256; rect(rx - 1, ry - 1, 3, 2, RGB(248, 248, 248)); }
-    disc(x, y, 7, 3, p == me ? RGB(248, 224, 48) : RGB(168, 200, 232));
     if (s->down) f = s->down > DOWN - 8 ? MINI_HIT : MINI_LYING;
     else if (cheer) f = MINI_CHEER;
     else if (m->held[p] & 15) f += walk_frame(s->steps);
-    if (s->dash && !s->hit) sprite_flat(&art_mini[m->who[p]], f, x - dx / 32, y - 6 - dy / 32, flip, RGB(144, 184, 232));
+    if (ghost) { if (s->dash && !s->hit) sprite_flat(&art_mini[m->who[p]], f, x - dx / 32, y - 6 - dy / 32, flip, RGB(144, 184, 232)); return; }
     int stick = !s->down && !cheer, hx = x + dx / 64, hy = y - 3 + dy / 100, tx = x + dx * 9 / 256, ty = y + dy * 9 / 256;
     if (g->owner == p && s->charge) { tx = x - dx * 9 / 256; ty = y - 6 - dy * 6 / 256; } // pulled back to shoot
     int behind = s->face > 4 || (g->owner == p && s->charge && s->face < 4);
@@ -458,6 +462,7 @@ static void draw_skater(const Hockey *g, const Match *m, int p, int x, int y, in
         }
     }
     if (f != MINI_LYING) art(t ? blue_hat : red_hat, 5, x, y - 14 - hop, flip);
+    if (p == me && s->rest) { rect(x - 9, y + 7, 18, 4, OUTLINE); rect(x - 8, y + 8, 16 * (REST - s->rest) / REST, 2, RGB(96, 224, 240)); } // the dash fills up. Not over the face of who is in front
     if (s->down && f == MINI_LYING) for (int i = 0; i < 3; i++) { int a = m->tick * 5 + i * 85; rect(x + icos(a) * 8 / 256, y - 13 + isin(a) * 3 / 256, 2, 2, RGB(248, 200, 32)); }
 }
 
@@ -465,11 +470,12 @@ static void draw_skater(const Hockey *g, const Match *m, int p, int x, int y, in
 static void draw_marks(const Hockey *g, const Match *m, int p, int x, int y, int me) {
     const Skater *s = &g->s[p];
     if (p == me) {
-        sprite(&art_arrow, m->tick / 16 & 1, x, y - 24 - (g->phase == GOAL && m->team[p] == g->winner && !s->down ? abs(isin(g->t * 6)) / 40 : 0), 0);
-        if (s->rest) { rect(x - 9, y + 7, 18, 4, OUTLINE); rect(x - 8, y + 8, 16 * (REST - s->rest) / REST, 2, RGB(96, 224, 240)); } // the dash fills up
+        int ay = y - 24 - (g->phase == GOAL && m->team[p] == g->winner && !s->down ? abs(isin(g->t * 6)) / 40 : 0);
+        sprite(&art_arrow, m->tick / 16 & 1, x, ay < 20 ? 20 : ay, 0); // never behind the top bar
     }
     if (s->charge >= TAP) { // a bar means: this will be a shot
         int by = p == me ? y - 35 : y - 23;
+        if (by < 17) by = p == me ? y + 12 : 17; // not behind the top bar: yours goes under you
         rect(x - 10, by, 20, 5, OUTLINE);
         rect(x - 9, by + 1, 2 + 16 * (s->charge - TAP) / (FULL - TAP), 3, s->charge < FULL ? RGB(248, 200, 32) : m->tick / 4 % 2 ? RGB(248, 248, 248) : RGB(232, 48, 48));
     }
@@ -482,16 +488,11 @@ static void draw_elf(const Hockey *g, const Match *m, int t, int x, int y) {
     static const char *const blue[] = {
         "......kk......", ".....kYYk.....", "....kBBBBk....", "...kBBBBBBk...", "...kYYYYYYk...", ".kkkTTTTTTkkk.", ".kTTTkTTkTTTk.", "..kkTTTTTTkk..", "...kTTRRTTk...",
         "..kBkTTTTkBk..", ".kBBBYYYYBBBk.", "kttkBBBBBBkttk", "kttkBkYYkBkttk", ".kkkBBBBBBkkk.", "...kbbkkbbk...", "...kkk..kkk..." };
-    disc(x, y, 8, 3, RGB(128, 164, 212));
     if (fewer(m, t)) for (int i = -1; i < 2; i += 2) { rect(x + i * 8 - 3, y - 11, 6, 13, OUTLINE); rect(x + i * 8 - 2, y - 10, 4, 11, RGB(248, 224, 48)); rect(x + i * 8 - 2, y - 5, 4, 1, RGB(192, 136, 16)); } // the better elf has pads
     art(t ? blue : red, 16, x, y - 6 - (g->kick[t] ? isin(g->kick[t] * 8) / 50 : 0), t);
 }
 
-static void draw_puck(const Hockey *g, const Match *m, int x, int y) {
-    if (g->phase == PLAY && (g->owner >= 0 || dist2(g->vx, g->vy) < 300 * 300)) { // here it is!
-        int k = g->owner >= 0 ? -1 : m->tick / 8 % 3;
-        ellipse(x, y, 7 + k, 5 + k, RGB(248, 144, 32));
-    }
+static void draw_puck(int x, int y) {
     disc(x, y + 1, 4, 3, RGB(248, 248, 248));
     disc(x, y, 4, 3, RGB(248, 248, 248));
     disc(x, y + 1, 3, 2, RGB(16, 16, 24));
@@ -521,18 +522,34 @@ static void draw(const void *state, const Match *m, int me) {
     if (g->owner < 0 && dist2(g->vx, g->vy) > 500 * 500)
         for (int i = 5; i > 0; i--) disc(x + g->tx[i] / ONE, y + g->ty[i] / ONE, 3 - i / 2, 2 - i / 3, dist2(g->vx, g->vy) > HARD * HARD ? RGB(248, 168, 64) : RGB(144, 180, 224));
 
-    // everyone from back to front: 0-9 people, 10 and 11 the elves
-    int who[12], at[12], n = 0;
-    for (int i = 0; i < 12; i++) {
+    // Who skates up has the puck beside them, not behind their back
+    int dx = 0, dy = 0, deep = g->y, hidden = 0;
+    if (g->owner >= 0) {
+        int f = g->s[g->owner].face;
+        if (f == 6) { dx = 10; dy = 5; } else if (f == 5 || f == 7) { dx = f == 5 ? -5 : 5; dy = 5; }
+        if (deep < g->s[g->owner].y) deep = g->s[g->owner].y;
+    }
+    // the rings and shadows on the ice, then the trails, then everyone from back to front: 0-9 people, 10 and 11 the elves, 12 the puck
+    int who[13], at[13], n = 0;
+    for (int i = 0; i < 13; i++) {
         if (i < MAXP && !m->here[i]) continue;
-        int v = i < MAXP ? g->s[i].y : g->elf[i - 10], k = n++;
+        int v = i < MAXP ? g->s[i].y : i < 12 ? g->elf[i - 10] : deep, k = n++;
         for (; k > 0 && at[k - 1] > v; k--) { at[k] = at[k - 1]; who[k] = who[k - 1]; }
         at[k] = v; who[k] = i;
+        if (i < 12 && v > deep && v / ONE - (py + dy - y) < 16 && abs((i < MAXP ? g->s[i].x / ONE : i == 11 ? g->w - 8 : 8) - (px + dx - x)) < 9) hidden = 1;
     }
+    for (int i = 0; i < 2; i++) disc(x + (i ? g->w - 8 : 8), y + g->elf[i] / ONE, 8, 3, RGB(128, 164, 212));
+    for (int k = 0; k < 2; k++) for (int i = 0; i < n; i++) {
+        int p = who[i], u = x + g->s[p % MAXP].x / ONE, v = y + g->s[p % MAXP].y / ONE;
+        if (p >= MAXP) continue;
+        if (k) draw_skater(g, m, p, u, v, me, 1); else draw_ring(m, p, u, v, me);
+    }
+    int mark = g->phase == PLAY && (g->owner >= 0 || hidden || dist2(g->vx, g->vy) < 300 * 300), k = g->owner >= 0 ? -1 : m->tick / 8 % 3; // a ring: here's the puck!
     for (int i = 0; i < n; i++) {
         int p = who[i];
-        if (p < MAXP) draw_skater(g, m, p, x + g->s[p].x / ONE, y + g->s[p].y / ONE, me);
-        else draw_elf(g, m, p - 10, x + (p == 11 ? g->w - 8 : 8), y + at[i] / ONE);
+        if (p < MAXP) draw_skater(g, m, p, x + g->s[p].x / ONE, y + g->s[p].y / ONE, me, 0);
+        else if (p < 12) draw_elf(g, m, p - 10, x + (p == 11 ? g->w - 8 : 8), y + at[i] / ONE);
+        else { if (mark) ellipse(px + dx, py + dy, 7 + k, 5 + k, RGB(248, 144, 32)); draw_puck(px + dx, py + dy); }
     }
     for (int i = 19; i >= 0; i--) { // puffs first
         const Fx *f = &g->fx[i];
@@ -548,8 +565,7 @@ static void draw(const void *state, const Match *m, int me) {
         else for (int a = 0; a < 256; a += 43) { int d = 4 + age; if (age < 10) rect(fx + icos(a) * d / 256, fy + isin(a) * d / 256, 2, 2, age < 5 ? RGB(248, 248, 248) : RGB(248, 200, 32)); }
     }
     for (int p = 0; p < MAXP; p++) if (m->here[p]) draw_marks(g, m, p, x + g->s[p].x / ONE, y + g->s[p].y / ONE, me);
-    // the puck is never behind anybody. Who skates up has it beside them, not on their back
-    if (g->owner >= 0 && g->s[g->owner].face == 6) draw_puck(g, m, px + 10, py + 5); else draw_puck(g, m, px, py);
+    if (mark && hidden) ellipse(px + dx, py + dy, 7 + k, 5 + k, RGB(248, 144, 32)); // someone stands in front of the puck: the ring still shows where it is
     // the puck is outside the picture: an arrow
     if (px < 0 || px >= GW || py < 16 || py >= GH) {
         int ax = clampi(px, 12, GW - 13), ay = clampi(py, 28, GH - 13), a = iatan(py - ay, px - ax), k = m->tick / 8 % 2;
@@ -589,11 +605,11 @@ static void draw(const void *state, const Match *m, int me) {
     } else if (g->phase == FACEOFF && g->faceoffs > 1) {
         const char *say = g->extra ? "Next goal wins!" : "Face-off!";
         int w = text_width(say) + 12;
-        rect(120 - w / 2, 40, w, 16, OUTLINE);
-        text(120, 48, say, YELLOW);
+        rect(120 - w / 2, 17, w, 16, OUTLINE); // above the people and their arrows
+        text(120, 25, say, YELLOW);
     } else if (g->phase == FACEOFF && me >= 0) {
-        rect(40, 23, 160, 16, shade_of(m, me));
-        text(120, 31, m->team[me] ? "You are blue: go left!" : "You are red: go right!", WHITE);
+        rect(40, 17, 160, 16, shade_of(m, me));
+        text(120, 25, m->team[me] ? "You are blue: go left!" : "You are red: go right!", WHITE);
     }
 }
 

@@ -338,48 +338,66 @@ static void bar(int x, int y, int w, int now, int full, int color) {
     rect(x, y, w * clampi(now, 0, full) / full, 2, color);
 }
 
-// like mini(), but with a smaller ring, and a bulb on the exact spot that touches things
-static void runner(const Match *m, int p, int frame, int x, int y, int up, int flip, int lit) {
-    ellipse(x, y + 1 - up, 7, 3, shade_of(m, p));
-    ellipse(x, y - up, 7, 3, color_of(m, p));
-    sprite(&art_mini[m->who[p]], frame, x, y - 6 - up, flip);
-    if (!up) bulb(x, y, lit ? color_of(m, p) : RGB(56, 64, 88), shade_of(m, p), lit ? m->tick / 6 % 2 * 2 : 3, WIRE);
+static void ring(const Match *m, int p, int x, int y) { // like mini(), but smaller
+    ellipse(x, y + 1, 7, 3, shade_of(m, p));
+    ellipse(x, y, 7, 3, color_of(m, p));
 }
+static void where(const Lights *g, int p, int ox, int oy, int *x, int *y) { // their feet on the screen
+    int d = g->dir[p], go = g->stuck[p] ? 2 : g->prog[p] * CELL / STEP;
+    *x = ox + g->x[p] * CELL + 1 + DX[d] * go;
+    *y = oy + g->y[p] * CELL + 1 + DY[d] * go;
+}
+static int height(const Lights *g, int p, int y) { // of a hop, or of the winner's jumps
+    int full = AIR * STEP, now = g->extra[p] ? full / 2 : (AIR - g->air[p]) * STEP + g->prog[p];
+    int up = g->phase == END && !g->out[p] ? abs(isin(g->wait * 6)) / 48 : g->air[p] ? 3 + 9 * (now / 64) * ((full - now) / 64) / (32 * 32) : 0;
+    return clampi(up, 0, y - 14); // not out of the picture
+}
+static int out_age(const Lights *g, int p) { return g->t - g->out[p] + (g->phase == END ? g->wait : 0); }
+static int sprints(const Lights *g, const Match *m, int p) { return g->phase == RUN && g->t && (m->held[p] & BTN_B) && g->energy[p] >= 4; }
 
-static void you(const Match *m, int x, int y) { // the arrow: above you, or below if the score bar is there
-    if (y >= 38) { sprite(&art_arrow, m->tick / 16 & 1, x, y - 20, 0); return; }
+static void you(const Lights *g, const Match *m, int p, int ox, int oy) { // the arrow: above you, or below if the score bar or the dots to where you'll run are there
+    int x, y, dots = g->phase == LOOK || (g->phase == RUN && !g->t);
+    where(g, p, ox, oy, &x, &y);
+    if (y >= 38 && !(dots && g->dir[p] == UP)) { sprite(&art_arrow, m->tick / 16 & 1, x, y - 20 - height(g, p, y), 0); return; }
     for (int i = 0; i < 7; i++) { rect(x - i, y + 15 + i + m->tick / 16 % 2, 2 * i + 1, 1, WIRE); if (i > 1) rect(x - i + 2, y + 15 + i - (i == 6) + m->tick / 16 % 2, 2 * i - 3, 1, RGB(248, 216, 64)); }
 }
-static void draw_person(const Lights *g, const Match *m, int p, int ox, int oy, int me) {
-    static const int look[4] = { MINI_SIDE, MINI_DOWN, MINI_SIDE, MINI_UP };
-    int d = g->dir[p], cx = ox + g->x[p] * CELL + 1, cy = oy + g->y[p] * CELL + 1, go = g->stuck[p] ? 2 : g->prog[p] * CELL / STEP;
-    int x = cx + DX[d] * go, y = cy + DY[d] * go, up = 0;
+static void draw_ground(const Lights *g, const Match *m, int p, int ox, int oy, int me) { // what lies on the snow, so it's never over anyone
+    int d = g->dir[p], cx = ox + g->x[p] * CELL + 1, cy = oy + g->y[p] * CELL + 1, x, y;
+    where(g, p, ox, oy, &x, &y);
     if (g->out[p]) {
-        int age = g->t - g->out[p] + (g->phase == END ? g->wait : 0);
-        if (age > 90) return;
-        if (age < 18) sprite(&art_splat, age / 6, x, y - 3, 0);
-        if (age < OFF || age / 4 % 2) mini(m, p, age < 10 ? MINI_HIT : MINI_LYING, x, y - 4 - (age < 10 ? isin(age * 12) / 40 : 0), d == WEST, -1);
+        int age = out_age(g, p);
+        if (age < OFF || (age <= 90 && age / 4 % 2)) { ellipse(x, y + 2, 9, 4, shade_of(m, p)); ellipse(x, y + 1, 9, 4, color_of(m, p)); ellipse(x, y + 1, 8, 3, color_of(m, p)); }
         return;
     }
+    int up = height(g, p, y), moving = g->phase == RUN && g->t, sprint = sprints(g, m, p);
     if (!g->air[p] && (g->len[p] + 1) % 25 > 3 && g->phase != LOOK && g->t >= CALM) { wire(cx, cy, g->came[p] ^ 2); line(cx, cy, x, y, WIRE); }
-    if (g->air[p]) {
-        int full = AIR * STEP, now = g->extra[p] ? full / 2 : (AIR - g->air[p]) * STEP + g->prog[p];
-        up = 3 + 9 * (now / 64) * ((full - now) / 64) / (32 * 32);
-        disc(x, y + 1, 5, 2, RGB(48, 64, 120));
-    }
-    if (g->phase == END) { runner(m, p, MINI_CHEER, x, y, abs(isin(g->wait * 6)) / 48, 0, 1); if (p == me) you(m, x, y); return; }
-    int moving = g->phase == RUN && g->t, sprint = moving && (m->held[p] & BTN_B) && g->energy[p] >= 4;
+    if (g->air[p]) disc(x, y + 1, 5, 2, RGB(48, 64, 120));
     if (sprint || (g->air[p] && up < 6)) for (int i = 0; i < 2; i++) // snow behind the shoes
         sprite(&art_puff, (m->tick / 3 + i) % 3, x - DX[d] * (6 + i * 5), y - DY[d] * (6 + i * 5), 0);
-    runner(m, p, look[d] + (moving && !up ? walk_frame(m->tick * (sprint ? 2 : 1)) : up ? 1 : 0), x, y, up, d == WEST, g->t >= CALM);
-    if (!moving) for (int i = 0; i < 3; i++) { // where you'll run
-        int far = 11 + i * 5 + (p == me ? m->tick / 8 % 3 : 0);
+    if (!moving && g->phase != END) for (int i = 0; i < 3; i++) { // where you'll run. Up: starts above your head
+        int far = (d == UP ? 18 : 11) + i * 5 + (p == me ? m->tick / 8 % 3 : 0);
+        if (!inside(g, m, g->x[p] + DX[d] * (far + 2) / CELL, g->y[p] + DY[d] * (far + 2) / CELL)) break; // not over the fence
         rect(x + DX[d] * far - 1, y + DY[d] * far - 1, 3, 3, WIRE);
         rect(x + DX[d] * far - (p == me), y + DY[d] * far - (p == me), p == me ? 2 : 1, p == me ? 2 : 1, p == me ? RGB(255, 255, 255) : color_of(m, p));
     }
-    if (p == me) you(m, x, y - up);
+    if (!up) ring(m, p, x, y);
     if (p == me && g->hop[p] && moving) bar(x - 5, y + 6, 10, HOP_WAIT - g->hop[p], HOP_WAIT, RGB(248, 216, 64)); // the hop is recharging
     if (sprint && p == me) bar(x - 5, y + 9, 10, g->energy[p], ENERGY, RGB(80, 232, 248));
+}
+static void draw_person(const Lights *g, const Match *m, int p, int ox, int oy) {
+    static const int look[4] = { MINI_SIDE, MINI_DOWN, MINI_SIDE, MINI_UP };
+    int d = g->dir[p], x, y;
+    where(g, p, ox, oy, &x, &y);
+    if (g->out[p]) {
+        int age = out_age(g, p);
+        if (age < 18) sprite(&art_splat, age / 6, x, y - 3, 0);
+        if (age < OFF || (age <= 90 && age / 4 % 2)) sprite(&art_mini[m->who[p]], age < 10 ? MINI_HIT : MINI_LYING, x, y - 4 - (age < 10 ? isin(age * 12) / 40 : 0), d == WEST);
+        return;
+    }
+    int up = height(g, p, y), end = g->phase == END, moving = g->phase == RUN && g->t, lit = end || g->t >= CALM;
+    if (up) ring(m, p, x, y - up);
+    sprite(&art_mini[m->who[p]], end ? MINI_CHEER : look[d] + (moving && !up ? walk_frame(m->tick * (1 + sprints(g, m, p))) : up ? 1 : 0), x, y - 6 - up, !end && d == WEST);
+    if (!up) bulb(x, y, lit ? color_of(m, p) : RGB(56, 64, 88), shade_of(m, p), lit ? m->tick / 6 % 2 * 2 : 3, WIRE); // on the exact spot that touches things
 }
 
 static void score_bulb(const Lights *g, const Match *m, int p, int x, int me) {
@@ -387,6 +405,20 @@ static void score_bulb(const Lights *g, const Match *m, int p, int x, int me) {
     disc(x, 6, 3, 3, running(g, p) ? color_of(m, p) : shade_of(m, p));
     if (running(g, p)) rect(x - 1, 4, 2, 2, RGB(255, 255, 255));
     else { rect(x - 2, 6, 5, 1, RGB(16, 16, 40)); } // out: dark and broken
+}
+static void banner(const Lights *g, const char *t, int zoom) { // in the middle, or where it hides the fewest people
+    static const uint8_t at[3] = { 88, 48, 128 };
+    int y = 88, least = MAXP * MAXP + 1;
+    for (int k = 0; k < 3; k++) {
+        int hides = 0;
+        for (int p = 0; p < MAXP; p++) { // below it there must be room for an arrow too
+            int dy = TOP + g->y[p] * CELL - 5 - at[k];
+            int seen = running(g, p) ? MAXP : g->in[p] && g->t - g->out[p] <= 90; // runners count most, then who still lies there
+            hides += seen * (dy > -12 - 5 * zoom && dy < 20 + 5 * zoom && abs(LEFT + g->x[p] * CELL - 120) < text_width(t) * zoom / 2 + 10);
+        }
+        if (hides < least) { least = hides; y = at[k]; }
+    }
+    text_big(120, y, t, YELLOW, zoom);
 }
 static void draw(const void *state, const Match *m, int me) {
     const Lights *g = state;
@@ -398,20 +430,18 @@ static void draw(const void *state, const Match *m, int me) {
     }
     draw_field(g, m, ox, oy, me);
 
-    // people: lower on the screen is in front
-    for (int y = 0; y < H; y++) for (int p = 0; p < MAXP; p++) if (g->in[p] && g->y[p] == y) draw_person(g, m, p, ox, oy, me);
-    int lx[MAXP], ly[MAXP], labels = 0;
-    for (int k = -1; k < MAXP; k++) { // "Out!": yours first, and only one for a crash together
-        int p = k < 0 ? me : k, hide = k == me;
-        if (p < 0 || hide || !g->in[p] || !g->out[p]) continue;
-        int age = g->t - g->out[p] + (g->phase == END ? g->wait : 0), x = clampi(ox + g->x[p] * CELL, 18, 222), y = clampi(oy + g->y[p] * CELL - 18 - age / 8, 24, 160);
-        for (int j = 0; j < labels; j++) if (abs(x - lx[j]) < 32 && abs(y - ly[j]) < 12) hide = 1;
-        if (age >= 50 || hide) continue;
-        lx[labels] = x; ly[labels++] = y;
-        text(x, y, "Out!", p == me ? YELLOW : WHITE);
+    int order[MAXP], key[MAXP], count = 0; // people: lower on the screen is in front. Just as low: who is out lies behind, then by seat
+    for (int p = 0; p < MAXP; p++) {
+        if (!g->in[p]) continue;
+        int x, y, at = count++;
+        where(g, p, ox, oy, &x, &y);
+        y = y * 2 + !g->out[p];
+        for (; at && key[at - 1] > y; at--) { key[at] = key[at - 1]; order[at] = order[at - 1]; }
+        key[at] = y; order[at] = p;
     }
+    for (int k = 0; k < count; k++) draw_ground(g, m, order[k], ox, oy, me);
 
-    // top: everyone's points; a bulb goes dark when they're out
+    // top: everyone's points; a bulb goes dark when they're out. Before the people, so nobody at the top loses their head
     rect(0, 0, GW, 12, RGB(16, 16, 40));
     if (m->teams) for (int b = 0; b < 2; b++) {
         int x = 8 + b * 120, pts = 0;
@@ -428,6 +458,21 @@ static void draw(const void *state, const Match *m, int me) {
         score_bulb(g, m, p, x + 3, -1);
         text_at(x + 9, 6, t, p == me ? YELLOW : WHITE);
     }
+
+    for (int k = 0; k < count; k++) draw_person(g, m, order[k], ox, oy);
+    int lx[MAXP], ly[MAXP], labels = 0;
+    for (int k = -1; k < MAXP; k++) { // "Out!": yours first, and only one for a crash together
+        int p = k < 0 ? me : k, hide = k == me;
+        if (p < 0 || hide || !g->in[p] || !g->out[p]) continue;
+        int age = g->t - g->out[p] + (g->phase == END ? g->wait : 0), x = clampi(ox + g->x[p] * CELL, 18, 222), y = oy + g->y[p] * CELL;
+        y += y < 48 ? 18 - age / 8 : -18 - age / 8; // below them if there's no room above
+        for (int j = 0; j < labels; j++) if (abs(x - lx[j]) < 32 && abs(y - ly[j]) < 12) hide = 1;
+        if (age >= 50 || hide) continue;
+        lx[labels] = x; ly[labels++] = y;
+        text(x, y, "Out!", p == me ? YELLOW : WHITE);
+    }
+    if (me >= 0 && running(g, me)) you(g, m, me, ox, oy); // over the words too: where you are matters most
+
     // bottom: your hop and sprint
     rect(0, 167, GW, 13, RGB(16, 16, 40));
     int warn = g->t - close_time(m), before = g->phase == LOOK || !g->t, left = 0;
@@ -447,14 +492,14 @@ static void draw(const void *state, const Match *m, int me) {
 
     if (g->phase == LOOK) {
         snprintf(t, sizeof t, m->players < 3 || m->teams ? "Round %d" : "Round %d of 3", (int)g->round + 1);
-        text_big(120, 88, t, YELLOW, 1 + (m->players < 3));
+        banner(g, t, 1 + (m->players < 3));
     } else if (g->phase == END && !m->over) {
-        int won = -1, y = 88;
+        int won = -1;
         for (int p = 0; p < MAXP; p++) if (running(g, p)) won = p;
-        if (won >= 0) { snprintf(t, sizeof t, won == me ? "You win!" : "%s wins!", names[m->who[won]]); if (abs(TOP + g->y[won] * CELL - 88) < 30) y = g->y[won] > H / 2 ? 48 : 128; }
+        if (won >= 0) snprintf(t, sizeof t, won == me ? "You win!" : "%s wins!", names[m->who[won]]);
         else strcpy(t, "A tie!");
         if (m->teams) for (int b = 0; b < 2; b++) if (team_won(g, m, b)) strcpy(t, b ? "Blue team wins!" : "Red team wins!");
-        text_big(120, y, t, YELLOW, 2);
+        banner(g, t, 2);
     }
 }
 

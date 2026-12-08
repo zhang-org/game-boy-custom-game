@@ -376,75 +376,107 @@ static void draw_count(const Paint *g, const Match *m, int me) {
     }
 }
 
+// Everything that stands, falls or flies is drawn from the back to the front, by where it is (or comes down) on the ground
+enum { A_PERSON, AN_ITEM, A_BALL, A_DROP };
+typedef struct { int16_t y; uint8_t what, i, k; } Thing;
+static int add(Thing *list, int n, int y, int what, int i, int k) {
+    int at = n;
+    for (; at && list[at - 1].y > y; at--) list[at] = list[at - 1]; // just as low: always in the same order
+    list[at] = (Thing){ y, what, i, k };
+    return n + 1;
+}
+static int look_x(const Painter *a, int ox) { return ox + a->x / ONE + (a->stun / 2 & 1); }
+static void spot(const Paint *g, int ox, int oy, int x, int y, int rx, int ry, int c) { // a disc that stays on the field
+    for (int dy = -ry; dy <= ry; dy++) {
+        int w = isqrt(rx * rx * (ry * ry - dy * dy) / (ry * ry)), l = clampi(x - w, ox, GW), r = clampi(x + w + 1, 0, ox + g->w * TILE);
+        if (y + dy >= oy && y + dy < oy + g->h * TILE) rect(l, y + dy, r - l, 1, c);
+    }
+}
+static void draw_ground(const Paint *g, const Match *m, int ox, int oy, int me) { // what lies on the snow, so it's never over anyone's feet
+    for (int i = 0; i < ITEMS; i++) {
+        const Item *it = &g->item[i];
+        if (it->kind) { disc(ox + it->x, oy + it->y + 4, 10, 6, RGB(40, 48, 88)); disc(ox + it->x, oy + it->y + 4, 9, 5, it->t / 8 & 1 ? RGB(248, 232, 120) : 0xFFFF); }
+    }
+    for (int pass = 0; pass < 3; pass++) for (int p = 0; p < MAXP; p++) { // the dark edges, the brushes, the rings
+        const Painter *a = &g->p[p];
+        if (!m->here[p]) continue;
+        int x = look_x(a, ox), y = oy + a->y / ONE, who = painter(g, m, p), big = g->p[who].big, wide = (brush(g, m, who) - BRUSH) * 2 / 3;
+        if (big && big < 60 && m->tick / 5 & 1) wide = 0; // almost over
+        if (pass == 0) spot(g, ox, oy, x, y, 11 + wide, 6 + wide / 2, RGB(24, 24, 48));
+        else if (pass == 1) spot(g, ox, oy, x, y, 10 + wide, 5 + wide / 2, big && m->tick / 4 & 1 ? RGB(248, 224, 48) : covered(m, a) ? color_of(m, a->boss) : 0xFFFF);
+        else { ellipse(x, y + 1, 9, 4, shade_of(m, p)); ellipse(x, y, 9, 4, color_of(m, p)); ellipse(x, y, 8, 3, color_of(m, p)); } // like mini()
+    }
+    if (me >= 0 && m->here[me] && g->p[me].reload && m->tick < TIME) { // your next snowball
+        const Painter *a = &g->p[me];
+        int x = look_x(a, ox), y = oy + a->y / ONE;
+        rect(x - 8, y + 8, 16, 4, RGB(24, 24, 48)); rect(x - 7, y + 9, 14 * (RELOAD - a->reload) / RELOAD, 2, m->held[me] & BTN_A && m->tick / 4 & 1 ? RGB(248, 96, 96) : 0xFFFF);
+    }
+    for (int p = 0; p < MAXP; p++) if (g->p[p].fly && m->here[p] && m->tick < TIME) spot(g, ox, oy, ox + g->p[p].bx / ONE, oy + g->p[p].by / ONE, 5, 2, RGB(64, 72, 112));
+}
+static int has_crown(const Paint *g, const Match *m, int p, int me) { return !m->teams && p != me && g->tiles[side(m, p)] == most(g, m) && m->tick > 120 && TIME - m->tick > SECRET; }
+static void draw_person(const Paint *g, const Match *m, int p, int ox, int oy, int me) {
+    const Painter *a = &g->p[p];
+    int x = look_x(a, ox), y = oy + a->y / ONE - 5, f = a->dx ? MINI_SIDE : a->dy < 0 ? MINI_UP : MINI_DOWN, wet = covered(m, a);
+    if (a->stun) f = MINI_HIT;
+    else if (a->reload > RELOAD - 12) f = MINI_THROW + (a->dx ? 2 : a->dy < 0);
+    else if (a->moving && !a->skates && m->tick < TIME) f += walk_frame(m->tick);
+    if (a->skates && a->moving && (a->skates > 60 || m->tick / 5 & 1)) for (int k = -1; k < 2; k++) { // wind
+        int wx = x - a->dx * 13 - a->dy * k * 5, wy = y + 1 - a->dy * 12 + a->dx * k * 5, l = 4 + (m->tick / 3 + k + 3) % 3;
+        line(wx, wy, wx - a->dx * l, wy - a->dy * l, 0xFFFF);
+    }
+    sprite(&art_mini[m->who[p]], f, x, y, a->dx < 0);
+    if (a->safe && !wet && (m->tick & 7) < 3) sprite_flat(&art_mini[m->who[p]], f, x, y, a->dx < 0, 0xFFFF); // can't be hit
+    if (wet) { // a blob of paint on their head, dripping
+        int c = color_of(m, a->boss), d = shade_of(m, a->boss), drip = m->tick / 6 % 4;
+        disc(x, y - 6, 7, 4, RGB(24, 24, 48)); disc(x, y - 6, 6, 3, c); rect(x - 3, y - 8, 3, 1, 0xFFFF);
+        rect(x - 6, y - 4, 2, 3 + drip, c); rect(x + 4, y - 4, 2, 6 - drip, c); rect(x + 1, y - 3, 2, 2, d);
+    }
+    if (has_crown(g, m, p, me)) art(crown, 6, x, y - 11, 0);
+}
+static int ball_up(const Painter *a) { return 5 + a->fly * (FLY - a->fly) / 16; }
+static void draw_ball(const Match *m, int p, int x, int y) { disc(x, y, 6, 6, RGB(24, 24, 48)); disc(x, y, 5, 5, 0xFFFF); disc(x, y, 4, 4, color_of(m, p)); rect(x - 2, y - 2, 2, 2, 0xFFFF); }
+
 static void draw(const void *state, const Match *m, int me) {
     const Paint *g = state;
     char s[20];
-    int ox = (GW - g->w * TILE) / 2, oy = 20 + (156 - g->h * TILE) / 2, best = most(g, m);
+    Thing list[2 * MAXP + ITEMS + FX * 10];
+    int ox = (GW - g->w * TILE) / 2, oy = 20 + (156 - g->h * TILE) / 2, n = 0;
     for (int i = 0; i < FX; i++) if (g->fx[i].r == BOMB && m->tick - g->fx[i].tick < 12) oy += m->tick / 2 & 1 ? 1 : -1; // the ground shakes
     draw_around(g, m, ox, oy);
     draw_field(g, m, ox, oy);
-    for (int i = 0; i < ITEMS; i++) {
-        const Item *it = &g->item[i];
-        if (!it->kind) continue;
-        int x = ox + it->x, y = oy + it->y, up = it->t < DROP ? (DROP - it->t) * (DROP - it->t) / 14 : it->t / 16 & 1;
-        disc(x, y + 4, 10, 6, RGB(40, 48, 88)); disc(x, y + 4, 9, 5, it->t / 8 & 1 ? RGB(248, 232, 120) : 0xFFFF);
-        if (it->kind == STAR) sprite(&art_ornaments, 21, x, y - 3 - up, 0);
-        if (it->kind == SKATES) art(skate, 11, x, y - 3 - up, 0);
-        if (it->kind == PRESENT) sprite(&art_present, 0, x, y - 3 - up, 0);
-    }
-    // drops flying out of every splat
-    for (int i = 0; i < FX; i++) {
+    draw_ground(g, m, ox, oy, me);
+    for (int p = 0; p < MAXP; p++) if (m->here[p]) n = add(list, n, g->p[p].y / ONE, A_PERSON, p, 0);
+    for (int i = 0; i < ITEMS; i++) if (g->item[i].kind) n = add(list, n, g->item[i].y, AN_ITEM, i, 0);
+    for (int p = 0; p < MAXP; p++) if (g->p[p].fly && m->here[p] && m->tick < TIME) n = add(list, n, g->p[p].by / ONE, A_BALL, p, 0);
+    for (int i = 0; i < FX; i++) { // drops flying out of every splat
         const Fx *f = &g->fx[i];
         int age = m->tick - f->tick;
-        if (!f->r || age < 0 || age > 18) continue;
-        for (int k = 0; k < 10; k++) {
-            int d = f->r * (6 + age) / 18 + k % 3 * 2, x = ox + f->x + icos(k * 26 + i * 9) * d / 256, y = oy + f->y + isin(k * 26 + i * 9) * d / 256 - age * (18 - age) / 12;
-            int r = age < 8 ? 2 : 1;
+        if (f->r && age >= 0 && age <= 18) for (int k = 0; k < 10; k++) n = add(list, n, f->y + isin(k * 26 + i * 9) * (f->r * (6 + age) / 18 + k % 3 * 2) / 256, A_DROP, i, k);
+    }
+    for (int j = 0; j < n; j++) {
+        int i = list[j].i, k = list[j].k, y = oy + list[j].y;
+        if (list[j].what == A_PERSON) draw_person(g, m, i, ox, oy, me);
+        else if (list[j].what == AN_ITEM) {
+            const Item *it = &g->item[i];
+            int x = ox + it->x, up = it->t < DROP ? (DROP - it->t) * (DROP - it->t) / 14 : it->t / 16 & 1;
+            if (it->kind == STAR) sprite(&art_ornaments, 21, x, y - 3 - up, 0);
+            if (it->kind == SKATES) art(skate, 11, x, y - 3 - up, 0);
+            if (it->kind == PRESENT) sprite(&art_present, 0, x, y - 3 - up, 0);
+        } else if (list[j].what == A_BALL) draw_ball(m, i, ox + g->p[i].bx / ONE, y - ball_up(&g->p[i]));
+        else {
+            const Fx *f = &g->fx[i];
+            int age = m->tick - f->tick, r = age < 8 ? 2 : 1, x = ox + f->x + icos(k * 26 + i * 9) * (f->r * (6 + age) / 18 + k % 3 * 2) / 256;
+            y -= age * (18 - age) / 12;
             disc(x, y, r, r, shade_of(m, f->who)); rect(x - r + 1, y - r + 1, r, r, color_of(m, f->who));
         }
     }
-    draw_hud(g, m, me); // before the people, so your arrow is never behind it
-    // people, the lowest on the screen in front
-    int order[MAXP], n = 0;
-    for (int p = 0; p < MAXP; p++) {
-        if (!m->here[p]) continue;
-        int i = n++;
-        for (; i && g->p[order[i - 1]].y > g->p[p].y; i--) order[i] = order[i - 1];
-        order[i] = p;
-    }
-    for (int i = 0; i < n; i++) {
-        int p = order[i];
-        const Painter *a = &g->p[p];
-        int x = ox + a->x / ONE, y = oy + a->y / ONE - 5, f = a->dx ? MINI_SIDE : a->dy < 0 ? MINI_UP : MINI_DOWN;
-        if (a->stun) { f = MINI_HIT; x += a->stun / 2 & 1; }
-        else if (a->reload > RELOAD - 12) f = MINI_THROW + (a->dx ? 2 : a->dy < 0);
-        else if (a->moving && !a->skates && m->tick < TIME) f += walk_frame(m->tick);
-        int wet = covered(m, a), who = painter(g, m, p), big = g->p[who].big, ending = m->tick / 5 & 1, wide = (brush(g, m, who) - BRUSH) * 2 / 3;
-        if (big && big < 60 && ending) wide = 0; // almost over
-        disc(x, y + 5, 11 + wide, 6 + wide / 2, RGB(24, 24, 48));
-        disc(x, y + 5, 10 + wide, 5 + wide / 2, big && m->tick / 4 & 1 ? RGB(248, 224, 48) : wet ? color_of(m, a->boss) : 0xFFFF);
-        if (a->skates && a->moving && (a->skates > 60 || ending)) for (int k = -1; k < 2; k++) { // wind
-            int wx = x - a->dx * 13 - a->dy * k * 5, wy = y + 1 - a->dy * 12 + a->dx * k * 5, l = 4 + (m->tick / 3 + k + 3) % 3;
-            if (wy - a->dy * l > 15) line(wx, wy, wx - a->dx * l, wy - a->dy * l, 0xFFFF);
-        }
-        mini(m, p, f, x, y, a->dx < 0, me);
-        if (a->safe && !wet && (m->tick & 7) < 3) sprite_flat(&art_mini[m->who[p]], f, x, y, a->dx < 0, 0xFFFF); // can't be hit
-        if (wet) { // a blob of paint on their head, dripping
-            int c = color_of(m, a->boss), d = shade_of(m, a->boss), drip = m->tick / 6 % 4;
-            disc(x, y - 6, 7, 4, RGB(24, 24, 48)); disc(x, y - 6, 6, 3, c); rect(x - 3, y - 8, 3, 1, 0xFFFF);
-            rect(x - 6, y - 4, 2, 3 + drip, c); rect(x + 4, y - 4, 2, 6 - drip, c); rect(x + 1, y - 3, 2, 2, d);
-        }
-        if (!m->teams && p != me && g->tiles[side(m, p)] == best && m->tick > 120 && TIME - m->tick > SECRET) art(crown, 6, x, y - 11, 0);
-        if (p == me && a->reload && m->tick < TIME) { // the next snowball
-            rect(x - 8, y + 13, 16, 4, RGB(24, 24, 48)); rect(x - 7, y + 14, 14 * (RELOAD - a->reload) / RELOAD, 2, m->held[p] & BTN_A && m->tick / 4 & 1 ? RGB(248, 96, 96) : 0xFFFF);
-        }
-    }
-    for (int p = 0; p < MAXP; p++) {
-        const Painter *a = &g->p[p];
-        if (!a->fly || !m->here[p] || m->tick >= TIME) continue;
-        int x = ox + a->bx / ONE, y = oy + a->by / ONE, up = 5 + a->fly * (FLY - a->fly) / 16;
-        disc(x, y, 5, 2, RGB(64, 72, 112));
-        disc(x, y - up, 6, 6, RGB(24, 24, 48)); disc(x, y - up, 5, 5, 0xFFFF); disc(x, y - up, 4, 4, color_of(m, p)); rect(x - 2, y - up - 2, 2, 2, 0xFFFF);
+    draw_hud(g, m, me); // over what flies, but never over a crown or your arrow
+    for (int p = 0; p < MAXP; p++) if (m->here[p] && oy + g->p[p].y / ONE < 35 && has_crown(g, m, p, me)) art(crown, 6, look_x(&g->p[p], ox), oy + g->p[p].y / ONE - 16, 0);
+    if (me >= 0 && m->here[me]) {
+        const Painter *a = &g->p[me];
+        int feet = oy + a->y / ONE, ball = oy + a->by / ONE - ball_up(a);
+        sprite(&art_arrow, m->tick / 16 & 1, look_x(a, ox), feet - 19, 0);
+        if (a->fly && m->tick < TIME && ball > 20 && ball < feet - 12) draw_ball(m, me, ox + a->bx / ONE, ball); // thrown up: your arrow doesn't hide it
     }
     const Fx *say = 0; // words only for what you did, and only the newest: with 8 people the snow is busy enough
     for (int i = 0; i < FX; i++) {

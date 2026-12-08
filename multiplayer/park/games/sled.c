@@ -383,11 +383,14 @@ static void draw(const void *state, const Match *m, int me) {
     }
 
     // lane by lane, from the back to the front
+    struct { int x, y, way, color; } far[4]; // arrows to people out of the picture, drawn after all lanes
+    int fars = 0;
     for (int k = wide - 1; k >= 0; k--) {
         int shift = k * 3 - cam, deep = k * LANE;
         for (int x = 0; x < GW; x++) {
             int i = x - k * 3 + EDGE, y = top[i] - deep;
             rect(x, y - LANE - up[i], 1, LANE + 2, color[i]);
+            if (up[i]) rect(x, y + 2 - up[i], 1, up[i], RGB(80, 40, 16)); // the end of a ramp: wood, not a hole you look through
             if (k == wide - 1) rect(x, y - LANE - up[i], 1, 1, up[i] ? RGB(32, 24, 40) : RGB(136, 168, 216));
             else if (!up[i] && (x + cam) % 8 < 4) rect(x, y - LANE, 1, 1, RGB(160, 188, 232)); // the line between two lanes
             if (k) continue;
@@ -405,6 +408,10 @@ static void draw(const void *state, const Match *m, int me) {
             for (int i = 0; i < LANE; i++) for (int c = 0; c < 3; c++) rect(x + c * 4 + i / 4, y - i, 4, 1, (i / 4 + c + k) & 1 ? RGB(32, 24, 40) : j ? RGB(248, 248, 248) : RGB(232, 48, 48));
         }
         int star = 0, p = k < lanes ? lane[k] : -1;
+        if (p >= 0 && m->here[p] && g->r[p].air) for (int i = -10; i <= 10; i++) { // the shadow of someone in the air: on the snow, under logs and rocks
+            int x = (g->r[p].x >> 8) + shift + 1 + i, c = x - k * 3 + EDGE;
+            if (x >= 0 && x < GW && c >= 0 && c < GW + EDGE && (g->r[p].y >> 8) - cam_y - deep - 4 >= 30) shade(x, top[c] - up[c] - deep - 5, 1, abs(i) < 7 ? 3 : 2, RGB(40, 56, 112), 14);
+        }
         for (int i = 0; i < g->things; i++) {
             const Thing *t = &g->thing[i];
             int x = t->x + shift, n = star;
@@ -429,40 +436,44 @@ static void draw(const void *state, const Match *m, int me) {
         if (p < 0 || !m->here[p]) continue;
         const Rider *r = &g->r[p];
         int x = (r->x >> 8) + shift + 1, y = (r->y >> 8) - cam_y - deep - 4, snow = ((hill(g, r->x) - lift(g, r->next, r->x)) >> 8) - cam_y - deep - 4;
-        if (x < -14 || x > GW + 14) { // out of the picture: an arrow at the edge
-            pointer(x < 0 ? 5 : GW - 6, clampi(top[x < 0 ? EDGE : GW + EDGE - 1] - deep - 14, 24, 150), x > 0, seat_color[p]);
-            continue;
+        int side = x < -14 || x > GW + 14, out = side || y < 30 || y > GH + 16;
+        if (side) { // every lane keeps its own height, so the arrows never cover each other
+            far[fars].x = x < 0 ? 5 : GW - 6; far[fars].y = clampi(top[x < 0 ? EDGE : GW + EDGE - 1] - deep - 14, 24 + (3 - k) * 14, 150 - k * 14); far[fars].way = x > 0; far[fars++].color = seat_color[p];
+        } else if (out) {
+            int at = y < 30 ? 19 : 154;
+            for (int i = 0; i < fars; i++) if (far[i].way == (y < 30 ? 2 : 3) && abs(far[i].x - x) < 13) at += y < 30 ? 9 : -9;
+            far[fars].x = x; far[fars].y = at; far[fars].way = y < 30 ? 2 : 3; far[fars++].color = seat_color[p];
         }
-        if (y < 30 || y > GH + 16) { pointer(x, y < 30 ? 19 : GH - 8, y < 30 ? 2 : 3, seat_color[p]); continue; }
-        if (r->air) for (int i = -10; i <= 10; i++) { // its shadow on the snow
-            int c = x + i - k * 3 + EDGE;
-            if (c >= 0 && c < GW + EDGE) shade(x + i, top[c] - up[c] - deep - 5, 1, abs(i) < 7 ? 3 : 2, RGB(40, 56, 112), 14);
-        }
-        if (r->fast) for (int i = 0; i < 4; i++) { // speed lines
-            int l = 10 + (m->tick * 5 + i * 13) % 14;
-            rect(x - 18 - l, y - 3 - i * 6, l, i & 1 ? 1 : 2, i == 1 || i == 2 ? seat_color[p] : RGB(248, 232, 120));
-        }
-        if (r->down) {
-            int t = TUMBLE - r->down;
-            rider(m, p, MAN_SIDE_SIT, x, snow - t * r->down / 34, t * 256 / TUMBLE);
-            for (int i = 0; i < 5; i++) sprite(&art_puff, clampi(t / 14, 0, 2), x - 14 + i * 8 + (i - 2) * t / 5, snow - 2 - (i * 5 % 4 + 1) * t * r->down / 120, i & 1);
-        } else {
-            if (!(r->safe / 3 & 1)) rider(m, p, r->fin ? MAN_CHEER : MAN_SIDE_SIT, x, y - (r->fin && r->v < 100 ? m->tick / 8 % 2 * 2 : 0), (r->ang - 256 * (r->flip > 0) + r->flip + 2) & ~3);
-            if (r->land < 18) for (int i = 0; i < 4; i++) sprite(&art_puff, r->land / 6, x + (i < 2 ? -1 : 1) * (10 + r->land / (1 + i % 2)), snow - 2 - i % 2 * r->land / 3, i > 1);
-            if (!r->air && r->v > 300) for (int i = 0; i < (r->rolling == DRIFT || r->fast ? 4 : 2); i++) {
-                int t = (m->tick + i * 5) % 18;
-                sprite(&art_puff, t / 6, x - 14 - t, snow - 1 - t * (i + 1) / 10, i & 1);
+        if (!out) {
+            if (r->fast) for (int i = 0; i < 4; i++) { // speed lines
+                int l = 10 + (m->tick * 5 + i * 13) % 14;
+                rect(x - 18 - l, y - 3 - i * 6, l, i & 1 ? 1 : 2, i == 1 || i == 2 ? seat_color[p] : RGB(248, 232, 120));
             }
+            if (r->down) {
+                int t = TUMBLE - r->down;
+                rider(m, p, MAN_SIDE_SIT, x, snow - t * r->down / 34, t * 256 / TUMBLE);
+                for (int i = 0; i < 5; i++) sprite(&art_puff, clampi(t / 14, 0, 2), x - 14 + i * 8 + (i - 2) * t / 5, snow - 2 - (i * 5 % 4 + 1) * t * r->down / 120, i & 1);
+            } else {
+                if (!(r->safe / 3 & 1)) rider(m, p, r->fin ? MAN_CHEER : MAN_SIDE_SIT, x, y - (r->fin && r->v < 100 ? m->tick / 8 % 2 * 2 : 0), (r->ang - 256 * (r->flip > 0) + r->flip + 2) & ~3);
+                if (r->land < 18) for (int i = 0; i < 4; i++) sprite(&art_puff, r->land / 6, x + (i < 2 ? -1 : 1) * (10 + r->land / (1 + i % 2)), snow - 2 - i % 2 * r->land / 3, i > 1);
+                if (!r->air && r->v > 300) for (int i = 0; i < (r->rolling == DRIFT || r->fast ? 4 : 2); i++) {
+                    int t = (m->tick + i * 5) % 18;
+                    sprite(&art_puff, t / 6, x - 14 - t, snow - 1 - t * (i + 1) / 10, i & 1);
+                }
+            }
+            if (r->calm > CALM - 30) for (int i = 0; i < 3; i++) sprite(&art_splat, clampi((CALM - r->calm) / 10, 0, 2), x - 8 + i * 8, y - 14 - i % 2 * 12, i & 1);
         }
-        if (r->calm > CALM - 30) for (int i = 0; i < 3; i++) sprite(&art_splat, clampi((CALM - r->calm) / 10, 0, 2), x - 8 + i * 8, y - 14 - i % 2 * 12, i & 1);
-        if (r->ball && m->here[r->from]) { // a snowball on its way, from where they threw it
-            const Rider *o = &g->r[r->from];
-            int back = 0;
-            for (int i = 0; i < lanes; i++) if (lane[i] == r->from) back = i;
-            int bx = x + clampi((o->x - r->x) >> 8, -110, -20) * r->ball / FLY, by = snow - 12 - (back - k) * LANE * r->ball / FLY - r->ball * (FLY - r->ball) / 22;
+        for (int j = 0; j < lanes; j++) { // snowballs on their way, from where they were thrown: in front of the lane they fly over now
+            const Rider *to = &g->r[lane[j]], *o = &g->r[to->from];
+            if (!to->ball || !m->here[lane[j]] || !m->here[to->from]) continue;
+            int back = 0, tx = (to->x >> 8) - cam + j * 3 + 1, ty = (to->y >> 8) - cam_y - j * LANE - 4;
+            for (int i = 0; i < lanes; i++) if (lane[i] == to->from) back = i;
+            if ((j * FLY + (back - j) * to->ball) / FLY != k || tx < -14 || tx > GW + 14 || ty < 30 || ty > GH + 16) continue;
+            int off = clampi((o->x - to->x) >> 8, -110, -20) * to->ball / FLY, bx = tx + off; // it follows the hill, so it never dips into the snow
+            int by = ((hill(g, to->x + off * ONE) - lift(g, to->next, to->x) / FLY * (FLY - to->ball)) >> 8) - cam_y - j * LANE - 16 - (back - j) * LANE * to->ball / FLY - to->ball * (FLY - to->ball) / 22;
             disc(bx, by, 6, 6, RGB(32, 24, 40)); disc(bx, by, 5, 5, RGB(184, 208, 248)); disc(bx - 1, by - 1, 3, 3, RGB(248, 248, 248));
         }
-        if (p != me) continue;
+        if (p != me || out) continue;
         // below your sled, where nobody else is
         int wx = clampi(x, 64, 176), wy = clampi(snow + 22, 60, 154);
         char t[40];
@@ -472,6 +483,8 @@ static void draw(const void *state, const Match *m, int me) {
         else if (r->word_t) text(wx, wy, t, r->word == W_OOF || r->word == W_SPLAT || r->word == W_FLOP || r->word == W_WILD || r->word == W_DEEP ? WHITE : YELLOW);
         else pointer(x, snow + 12 + (m->tick / 16 & 1), 2, RGB(248, 224, 48));
     }
+
+    for (int i = 0; i < fars; i++) pointer(far[i].x, far[i].y, far[i].way, far[i].color);
 
     // top: how far everyone is
     rect(8, 5, 224, 6, RGB(32, 24, 40)); rect(9, 6, 222, 4, RGB(208, 224, 248));
@@ -487,7 +500,7 @@ static void draw(const void *state, const Match *m, int me) {
         disc(14, 170, 8, 8, RGB(32, 24, 40)); disc(14, 170, 7, 7, RGB(56, 72, 136));
         disc(14, 170, size, size, ready ? RGB(248, 248, 248) : RGB(152, 176, 224));
         if (ready && place(m, me) > 1) text_at(27, 172, "B: Throw", m->tick / 16 & 1 ? YELLOW : WHITE);
-        if (my->fin) { char t[30]; int c = (100000000 - m->score[me]) / 4096 * 100 / 60; snprintf(t, sizeof t, "%s!  %d.%02d s", places[clampi(place(m, me), 1, 4)], c / 100, c % 100); text(120, 30, t, YELLOW); }
+        if (my->fin) { char t[30]; int c = (100000000 - m->score[me]) / 4096 * 100 / 60, w; snprintf(t, sizeof t, "%s!  %d.%02d s", places[clampi(place(m, me), 1, 4)], c / 100, c % 100); w = text_width(t) / 2; text(clampi(fx + 42 + w, 120, GW - 2 - w), 30, t, YELLOW); } // never over the FINISH sign
         else if (m->tick > 60) text(222, 172, places[clampi(place(m, me), 1, 4)], place(m, me) == 1 ? YELLOW : WHITE);
     }
     int left = g->first ? (g->first + WAIT - m->tick + 59) / 60 : 99;
@@ -496,7 +509,7 @@ static void draw(const void *state, const Match *m, int me) {
 
 // ---- the game picker and the how-to
 static void icon(int x, int y, int tick) { // a big red sled jumps over a log on a steep hill
-    int k = tick % 80, up = k > 18 && k < 58 ? (k - 18) * (58 - k) / 50 : 0, log = 62 - k;
+    int k = tick % 80, up = k > 18 && k < 58 ? (k - 18) * (58 - k) / 64 : 0, log = 62 - k;
     rect(x, y, 48, 32, RGB(40, 56, 128));
     rect(x + 42, y + 4, 2, 2, 0xFFFF); rect(x + 35, y + 9, 1, 1, 0xFFFF); rect(x + 6, y + 3, 1, 1, 0xFFFF);
     for (int i = 0; i < 48; i++) { int g = y + 21 + i / 6; rect(x + i, g, 1, y + 32 - g, 0xFFFF); if ((i + k) % 16 < 6) rect(x + i, g + 2, 1, 1, RGB(160, 188, 240)); }

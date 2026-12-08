@@ -426,7 +426,39 @@ static void rider(const Bumpers *g, const Match *m, int p, int me) {
         int t = a->hit * 8 + i * 85, u = x + icos(t) * 10 / 256, v = y - 14 + isin(t) * 3 / 256;
         rect(u - 1, v, 3, 1, RGB(248, 224, 48)); rect(u, v - 1, 1, 3, RGB(248, 224, 48));
     }
-    if (p == me) sprite(&art_arrow, m->tick / 16 & 1, x, y - 21, 0);
+    if (p == me && y >= 34) sprite(&art_arrow, m->tick / 16 & 1, x, y < 41 ? 20 : y - 21, 0); // closer to the top it would be behind the score: low_arrow()
+}
+// you, at the very top: the arrow is under you and points up
+static void low_arrow(const Bumpers *g, const Match *m, int me) {
+    const Tube *a = &g->tube[me];
+    int x = sx(a->x), y = sy(a->y);
+    if (y >= 34) return;
+    y += (a->big ? 18 : 13) + (m->tick / 16 & 1);
+    for (int e = 1; e >= 0; e--) { // e: the dark edge
+        int c = e ? RGB(40, 40, 56) : RGB(248, 200, 32);
+        for (int i = 0; i < 5; i++) rect(x - i - e, y + i - e, 2 * i + 1 + 2 * e, 1 + 2 * e, c);
+        rect(x - 2 - e, y + 5 - e, 5 + 2 * e, 3 + 2 * e, c);
+    }
+}
+// Someone who just fell in, behind the ice or in front of it. Who left the game didn't fall
+static int sinking(const Bumpers *g, int p) { return g->tube[p].playing && g->tube[p].out && out_for(g, &g->tube[p]) <= 50 && off_ice(g, &g->tube[p]); }
+static int in_front(const Bumpers *g, int p) { return g->tube[p].y > g->ice * (U / 2); }
+static void sink(const Bumpers *g, const Match *m, int p) {
+    const Tube *a = &g->tube[p];
+    int s = out_for(g, a);
+    if (s < 12) tube(sx(a->x), sy(a->y) + 3 + s / 2, color_of(m, p), shade_of(m, p), 0, 0, 256, 0, 0);
+}
+static void drops(const Bumpers *g, int p) {
+    const Tube *a = &g->tube[p];
+    int s = out_for(g, a), x = sx(a->x), y = sy(a->y) + 3;
+    if (s < 26) for (int i = 0; i < 9; i++) {
+        int u = x + (i - 4) * s / 4, v = y - s * (3 + i % 3) / 3 + s * s / 14;
+        disc(u, v, 2, 2, i % 2 ? FOAM : SNOW);
+    }
+}
+static void shore_spot(const Bumpers *g, const Match *m, int p, int *x, int *y) { // shore(), but the top two stand a bit lower: their arrow was behind the score
+    shore(g, m, p, x, y);
+    if (*y < 30) *y += 4;
 }
 
 static void dot(const Match *m, const Tube *a, int p, int x, int me) { // in the score: crossed out when they fell in
@@ -434,6 +466,19 @@ static void dot(const Match *m, const Tube *a, int p, int x, int me) { // in the
     disc(x, 7, 4, 4, a->out ? shade_of(m, p) : color_of(m, p));
     if (a->out) { line(x - 3, 4, x + 3, 10, RGB(248, 248, 248)); line(x + 3, 4, x - 3, 10, RGB(248, 248, 248)); }
     else disc(x, 7, 1, 1, RGB(16, 24, 48));
+}
+
+// Where to say who won: at the top, or lower if that hides someone on the ice (where they slide to) and the lower place doesn't
+static int banner(const Bumpers *g, const Match *m, const char *t, int me) {
+    int top = 0, low = 0;
+    for (int p = 0; p < MAXP; p++) {
+        const Tube *a = &g->tube[p];
+        int x = sx(a->x + a->vx * 8), y = sy(a->y + a->vy * 8);
+        if (!a->playing || a->out || !m->here[p] || abs(x - 120) > text_width(t) + 10) continue;
+        top |= y < (p == me ? 66 : 57); // you have an arrow
+        low |= y > 97 && y < 147;
+    }
+    return top && !low ? 122 : 31; // not lower: "Finish!" comes there
 }
 
 static void draw(const void *state, const Match *m, int me) {
@@ -460,6 +505,12 @@ static void draw(const void *state, const Match *m, int me) {
         int x = cx + icos(a) * far / 256, y = CY + 3 + flat(isin(a) * far / 256) + since / 10;
         disc(x, y + 1, s, flat(s), ICE_EDGE); disc(x, y, s, flat(s), ICE);
     }
+    // people who fell in: the rings are in the water, so the ice goes over them, and over who fell in behind it
+    for (int p = 0; p < MAXP; p++) if (sinking(g, p)) {
+        int s = out_for(g, &g->tube[p]), x = sx(g->tube[p].x), y = sy(g->tube[p].y) + 3;
+        ellipse(x, y, 6 + s / 3, 4 + s / 5, FOAM); ellipse(x, y, 3 + s / 4, 2 + s / 6, WAVE);
+        if (!in_front(g, p)) sink(g, m, p);
+    }
     // the ice: foam, a thick edge, the top, and lines where it will break
     int foam = m->tick / 20 % 3;
     ellipse(cx, CY + 4, r + 4 + foam, flat(r) + 3 + foam, WAVE);
@@ -485,33 +536,39 @@ static void draw(const void *state, const Match *m, int me) {
         int a = i * 101, far = 14 + i * 37 % 88, x = cx + icos(a) * far / 256, y = CY + flat(isin(a) * far / 256);
         if (far + 12 < (warn ? radius(g, g->fallen + 1) : r)) { line(x - 4, y + 2, x + 4, y - 2, SNOW); line(x - 1, y + 3, x + 4, y, SNOW); }
     }
-    // splashes
+    // flat on the ground, under everybody: the present's shadow, the snowballs' shadows, and the help text
+    int gift = g->gift && g->phase == PLAY, drop = gift ? clampi(g->gift - g->t, 0, DROP) : 0, gx = sx(g->gift_x), gy = sy(g->gift_y);
+    if (gift) {
+        disc(gx, gy + 5, 9 - drop / 14, 4 - drop / 30, CRACK);
+        if (!drop || drop / 8 % 2) ellipse(gx, gy + 4, 14, 9, RGB(216, 40, 40));
+    }
     for (int p = 0; p < MAXP; p++) {
         const Tube *a = &g->tube[p];
-        int s = out_for(g, a), x = sx(a->x), y = sy(a->y) + 3;
-        if (!a->playing || !a->out || s > 50) continue;
-        ellipse(x, y, 6 + s / 3, 4 + s / 5, FOAM); ellipse(x, y, 3 + s / 4, 2 + s / 6, WAVE);
-        if (s < 12) tube(x, y + s / 2, color_of(m, p), shade_of(m, p), 0, 0, 256, 0, 0);
-        if (s < 26) for (int i = 0; i < 9; i++) {
-            int u = x + (i - 4) * s / 4, v = y - s * (3 + i % 3) / 3 + s * s / 14;
-            disc(u, v, 2, 2, i % 2 ? FOAM : SNOW);
-        }
+        int x, y, s = FLY - a->fly;
+        if (g->phase != PLAY || !a->playing || !a->out || !m->here[p] || !a->fly) continue;
+        shore_spot(g, m, p, &x, &y);
+        disc(x + (sx(a->to_x) - x) * s / FLY, y + (sy(a->to_y) - y) * s / FLY, 3, 2, CRACK);
     }
-    if (g->gift && g->phase == PLAY) { // the present: a shadow that grows, then it lands
-        int left = clampi(g->gift - g->t, 0, DROP), x = sx(g->gift_x), y = sy(g->gift_y);
-        disc(x, y + 5, 9 - left / 14, 4 - left / 30, CRACK);
-        if (!left || left / 8 % 2) ellipse(x, y + 4, 14, 9, RGB(216, 40, 40));
-        sprite(&art_present, 0, x, y - 2 - left * 2 - (left ? 0 : g->t / 16 % 2), 0);
-    }
-    // people on the ice, the ones in front last
-    uint8_t drawn[MAXP] = { 0 };
+    int aiming = me >= 0 && g->phase == PLAY && m->here[me] && g->tube[me].playing && g->tube[me].out && out_for(g, &g->tube[me]) >= 30;
+    // everything that stands on the ice, what's in front last: 0-9 people (or their splash), 10 the present
+    uint8_t drawn[MAXP + 1] = { 0 };
     for (;;) {
-        int best = -1;
-        for (int p = 0; p < MAXP; p++) if (g->tube[p].playing && !g->tube[p].out && !drawn[p] && m->here[p] && (best < 0 || g->tube[p].y < g->tube[best].y)) best = p;
+        int best = -1, low = 0;
+        for (int p = 0; p <= MAXP; p++) {
+            int y = p < MAXP ? g->tube[p].y : g->gift_y;
+            if (drawn[p] || (p == MAXP ? !gift || drop : g->tube[p].out ? !sinking(g, p) : !g->tube[p].playing || !m->here[p])) continue;
+            if (best < 0 || y < low) { best = p; low = y; }
+        }
         if (best < 0) break;
         drawn[best] = 1;
-        rider(g, m, best, me);
+        if (best == MAXP) sprite(&art_present, 0, gx, gy - 2 - g->t / 16 % 2, 0);
+        else if (!g->tube[best].out) rider(g, m, best, me);
+        else { if (in_front(g, best)) sink(g, m, best); drops(g, best); }
     }
+    if (aiming && m->players > 2 && !g->tube[me].threw && out_for(g, &g->tube[me]) >= 50) // after "Out!". Over the riders at the bottom, or they would cut it off
+        text(120, 173, "+: Aim   A: Throw", YELLOW);
+    if (drop) sprite(&art_present, 0, gx, gy - 2 - drop * 2, 0); // still in the air: over everybody
+    if (me >= 0 && m->here[me] && g->tube[me].playing && !g->tube[me].out) low_arrow(g, m, me);
     for (int p = 0; p < MAXP; p++) if (g->phase == PLAY && g->tube[p].fly && m->here[p]) { // where snowballs will land, over the people: a tube that touches the ring at the end is hit
         int x = sx(g->tube[p].to_x), y = sy(g->tube[p].to_y), f = g->tube[p].fly, c = m->teams ? color_of(m, p) : RGB(224, 32, 32);
         ellipse(x, y, 7 + f / 5, 5 + f / 7, c); ellipse(x, y, 6 + f / 5, 4 + f / 7, c);
@@ -528,14 +585,19 @@ static void draw(const void *state, const Match *m, int me) {
         const Tube *a = &g->tube[p];
         int x, y;
         if (!a->playing || !a->out || !m->here[p] || out_for(g, a) < 30) continue;
-        shore(g, m, p, &x, &y);
-        mini(m, p, g->phase == PLAY && a->fly > FLY - 16 ? MINI_THROW + 2 : MINI_DOWN, x, y, x > 120, me);
-        if (g->phase != PLAY || !a->fly) continue;
+        shore_spot(g, m, p, &x, &y);
+        mini(m, p, g->phase == PLAY && a->fly > FLY - 16 ? MINI_THROW + 2 : MINI_DOWN, x, y, x > 120, -1);
+        if (p == me) sprite(&art_arrow, m->tick / 16 & 1, x, y < 34 ? 20 : y - 14, 0);
+    }
+    for (int p = 0; p < MAXP; p++) {
+        const Tube *a = &g->tube[p];
+        int x, y;
+        if (g->phase != PLAY || !a->playing || !a->out || !m->here[p] || !a->fly) continue;
+        shore_spot(g, m, p, &x, &y);
         int s = FLY - a->fly, u = x + (sx(a->to_x) - x) * s / FLY, v = y + (sy(a->to_y) - y) * s / FLY;
-        disc(u, v, 3, 2, CRACK);
         sprite(&art_fx, 3, u, v - 4 - s * a->fly / 14, 0);
     }
-    if (me >= 0 && g->phase == PLAY && m->here[me] && g->tube[me].playing && g->tube[me].out && out_for(g, &g->tube[me]) >= 30) { // your target, grey until you can throw
+    if (aiming) { // your target, grey until you can throw
         const Tube *a = &g->tube[me];
         int x = 120 + a->aim_x / 2, y = CY + flat(a->aim_y / 2);
         for (int i = 0; i < 2; i++) { // a dark edge, then the color
@@ -544,23 +606,28 @@ static void draw(const void *state, const Match *m, int me) {
             rect(x - 13 - e, y - e, 8 + 2 * e, 1 + 2 * e, c); rect(x + 6 - e, y - e, 8 + 2 * e, 1 + 2 * e, c);
             rect(x - e, y - 11 - e, 1 + 2 * e, 7 + 2 * e, c); rect(x - e, y + 5 - e, 1 + 2 * e, 7 + 2 * e, c);
         }
-        if (m->players > 2 && !a->threw) text(120, 173, "+: Aim   A: Throw", YELLOW);
     }
     if (me >= 0 && g->tube[me].playing && m->here[me]) { // "+1" for knocking someone in, "Big!" for the present. Only your own: with 8 people it's busy enough
         const Tube *a = &g->tube[me];
         int x = sx(a->x), y = sy(a->y) - 30;
-        if (a->out) { shore(g, m, me, &x, &y); y += y < 90 ? 16 : -24; }
+        if (a->out) { shore_spot(g, m, me, &x, &y); y += y < 90 ? 16 : -24; }
         if (a->plus && !m->teams) text(x, clampi(y - (50 - a->plus) / 6, 24, 168), "+1", YELLOW);
         else if (a->grew && !a->out) text(x, clampi(y - (45 - a->grew) / 6, 24, 168), "Big!", YELLOW);
     }
     int put[MAXP][2], labels = 0;
     for (int i = 0; i <= MAXP; i++) { // "Out!" over everything. Yours first, and never two on top of each other
-        int p = i ? i - 1 : me, free = 1;
+        int p = i ? i - 1 : me, free = 1, end = g->phase == END;
         if (p < 0 || (i && p == me)) continue;
         const Tube *a = &g->tube[p];
-        int s = out_for(g, a), x = clampi(sx(a->x), 18, 222), y = clampi(sy(a->y) - 8 - s / 4, g->phase == END ? 56 : 30, 150);
-        if (!a->playing || !a->out || !m->here[p] || s >= 50) continue;
+        if (!a->playing || !a->out || !m->here[p] || out_for(g, a) >= 50 || (in_front(g, p) && out_for(g, a) < 20)) continue;
+        // on the water's side, not over who pushed them. At the bottom that's where the splash is: after it
+        int s = out_for(g, a), x = sx(a->x), y = sy(a->y) + (in_front(g, p) ? 14 - s / 8 : -8 - s / 4);
+        x = clampi(x + (x - 120) / 12, 18, 222); y = clampi(y, end ? 56 : 24, end ? 154 : 171);
         for (int k = 0; k < labels; k++) free &= abs(put[k][0] - x) > 28 || abs(put[k][1] - y) > 11;
+        for (int q = 0; q < MAXP && end; q++) { // at the end there's less room: not over the winner, or the text about them when that is low
+            const Tube *b = &g->tube[q];
+            if (b->playing && !b->out && m->here[q]) free &= (abs(sx(b->x) - x) > 24 || abs(sy(b->y) - 4 - y) > 18) && (y < 100 || sy(b->y + b->vy * 8) >= 66);
+        }
         if (!free) continue;
         put[labels][0] = x; put[labels++][1] = y;
         text(x, y, "Out!", p == me ? RED : WHITE);
@@ -587,19 +654,31 @@ static void draw(const void *state, const Match *m, int me) {
     }
     if (g->phase == READY) {
         snprintf(t, sizeof t, g->round >= rounds(m) ? "Tiebreak!" : g->round == rounds(m) - 1 ? "Last round!" : "Round %d", (int)g->round + 1);
-        text_big(120, 32, t, YELLOW, 2);
+        text_big(120, me < 0 ? 32 : 167, t, YELLOW, 2); // at the top it hides your arrow. Who only watches has a line of help at the bottom
     } else if (g->phase == END && m->teams) {
-        text_big(120, 31, g->winner < 0 ? "Draw!" : g->winner ? "Blue wins!" : "Red wins!", YELLOW, 2);
+        const char *say = g->winner < 0 ? "Draw!" : g->winner ? "Blue wins!" : "Red wins!";
+        text_big(120, banner(g, m, say, me), say, YELLOW, 2);
     } else if (g->phase == END) {
         int winner = -1, on_ice = 0;
         for (int p = 0; p < MAXP; p++) if (g->tube[p].playing && !g->tube[p].out && m->here[p]) { winner = p; on_ice++; }
         if (on_ice != 1) winner = -1; // nobody, or the time was up. With 3 or more, the last one on the ice may not have the most points: "dry", not "wins"
         if (winner >= 0) snprintf(t, sizeof t, m->players > 2 ? winner == me ? "You're dry!" : "%s is dry!" : winner == me ? "You win!" : "%s wins!", names[m->who[winner]]);
-        text_big(120, 31, winner >= 0 ? t : "Draw!", YELLOW, 2);
+        const char *say = winner >= 0 ? t : "Draw!";
+        text_big(120, banner(g, m, say, me), say, YELLOW, 2);
         if (me >= 0 && g->tube[me].playing && g->tube[me].won + g->tube[me].knocks) {
             snprintf(t, sizeof t, "You: +%d", (int)(g->tube[me].won + g->tube[me].knocks));
-            rect(116 - text_width(t) / 2, 164, text_width(t) + 8, 14, RGB(16, 24, 48));
-            text(120, 171, t, WHITE);
+            int w = text_width(t) + 8, bx = 120;
+            for (int k = 0; k < 3; k++) {
+                bx = k ? k == 1 ? 64 : 176 : 120; // not over someone who stands on the ice down there: to the left, or the right of them
+                int free = 1;
+                for (int p = 0; p < MAXP; p++) {
+                    const Tube *b = &g->tube[p];
+                    if (b->playing && !b->out && m->here[p] && sy(b->y) > 142 && abs(sx(b->x) - bx) < w / 2 + (b->big ? 19 : 14)) free = 0;
+                }
+                if (free) break;
+            }
+            rect(bx - 4 - text_width(t) / 2, 164, w, 14, RGB(16, 24, 48));
+            text(bx, 171, t, WHITE);
         }
     }
 }
