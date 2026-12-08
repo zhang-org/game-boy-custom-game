@@ -173,7 +173,7 @@ static int take(Shop *g, int r, int c) {
     char k = cell(r, c);
     int s = station(k), what = crate(k);
     if (k == '+' || k == '|') { what = g->slot[r][c]; g->slot[r][c] = 0; }
-    else if (s >= 0) { what = g->part[s][--g->parts[s]]; g->part[s][g->parts[s]] = 0; g->done[s] = 0; }
+    else if (s >= 0 && g->parts[s] > 0) { what = g->part[s][--g->parts[s]]; g->part[s][g->parts[s]] = 0; g->done[s] = 0; }
     return what;
 }
 // Somebody right in front of you (or across the middle counter) with empty hands who looks at you
