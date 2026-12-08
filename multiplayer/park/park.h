@@ -58,6 +58,8 @@ typedef struct {
     void (*icon)(int x, int y, int tick); // a 48x32 picture of the game, x, y is the top left: draw ONLY inside it, few and big shapes, something moves a little
     int (*demo)(const void *state, const Match *m, int p, int line); // buttons for person p in a game that plays itself on the how-to page: line 0 to 2
                                           // shows off how[line] every second or so (the game goes on when the line changes, every 3 seconds), line -1 is normal play. Like step(): whole numbers, no statics. 4 people play
+    int (*cpu)(const void *state, const Match *m, int p); // buttons for a CPU player, after demo in the list. Runs on every Miyoo and again after a correction: only whole numbers,
+                                                          // no statics, nothing but state and m. "Luck" comes from a hash of m->seed, m->tick and p, never from rnd()
 } GameDef;
 enum { TEAMS_NO, TEAMS_CAN, TEAMS_ALWAYS };
 #define GAME(type) sizeof(type) // for size

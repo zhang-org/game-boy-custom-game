@@ -1,10 +1,10 @@
 // Pictures of the menus and the room without playing: ./screens.sh, then look at build/screens/sheet.png. Includes core.c, so it can set any screen up.
 #include "core.c"
-static uint16_t shots[36][SW * SH];
+static uint16_t shots[54][SW * SH];
 static int count;
-static void shot(void) { draw(); scale(); if (count < 36) memcpy(shots[count++], screen, sizeof screen); }
-static void save(const char *dir) { // screens.sh puts 3 x 4 pictures together: each is 3 screens high, so there's room for 36
-    for (int k = 0; k < 12; k++) {
+static void shot(void) { draw(); scale(); if (count < 54) memcpy(shots[count++], screen, sizeof screen); }
+static void save(const char *dir) { // screens.sh puts 3 x 6 pictures together: each is 3 screens high, so there's room for 54
+    for (int k = 0; k < 18; k++) {
         char path[300];
         snprintf(path, sizeof path, "%s/%02d.ppm", dir, k);
         FILE *f = fopen(path, "wb");
@@ -50,7 +50,7 @@ int main(int argc, char **argv) {
         play(2, BTN_B, 1); if (n > 2) see(1);
         open_room(n, g); r->focus = 1; play(2, BTN_A, 0); if (n > 2) see(0);
         open_room(n, t); // teams
-        if (games[t]->teams) { r->focus = 2; r->team_mode = 2; see(0); r->focus = 0; play(1, BTN_A, 0); play(40, BTN_A, n / 2); if (n > 2) see(1); }
+        if (games[t]->teams) { r->focus = 3; r->team_mode = 2; see(0); r->focus = 0; play(1, BTN_A, 0); play(40, BTN_A, n / 2); if (n > 2) see(1); }
         open_room(n, g); play(1, BTN_A, 0); // how-to
         for (int i = 0; i < 170; i++) { play(1, 0, 0); net.seat = 1; draw(); }
         see(1);
@@ -62,6 +62,9 @@ int main(int argc, char **argv) {
         open_room(n, with); play(1, BTN_A, 0); ready(); while (r->phase != RESULT) play(1, 0, 0);
         r->m.stars = 2; play(120, 0, 0); see(0);
     }
+    open_room(1, 1); play(1, BTN_UP, 0); see(0); // CPUs
+    for (int k = 0; k < 3; k++) { play(2, BTN_A, 0); play(2, BTN_RIGHT, 0); } see(0);
+    play(2, BTN_B, 0); see(0); crowd = 3; play(3, 0, 0); see(1); play(2, BTN_B, 1); play(2, BTN_DOWN, 2); see(2);
     open_room(4, PARTY); play(1, BTN_A, 0); // Party Mode
     while (r->phase != PODIUM) { if (r->phase == HOWTO) ready(); play(1, r->phase == RESULT && r->timer > 100 && r->timer % 2 ? BTN_A : 0, 0); if (r->phase == RESULT && r->timer == 99 && r->party_at == 1) see(0); }
     play(240, 0, 0); see(0);

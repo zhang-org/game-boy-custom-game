@@ -2,7 +2,7 @@
 #pragma once
 #include <stddef.h>
 #include "park.h"
-#define PARK_VERSION 6 // add 1 when the rules of any game or the packets change: only equal versions play together
+#define PARK_VERSION 7 // add 1 when the rules of any game or the packets change: only equal versions play together
 #define SW 640
 #define SH 480
 #define BTN_END 64 // only the host (seat 0) can send it: stop the game, back to the lobby
@@ -14,10 +14,11 @@ typedef struct { uint16_t present, known; uint8_t in[MAXP]; } Row; // one frame:
 // On the frame someone appears, in[] holds the character they'd like to be instead.
 enum { LOBBY, HOWTO, COUNT, PLAY, FINISH, RESULT, PODIUM, TEAMS };
 // cursor: a place in pick_order. page: of the how-to. wait: frames they spent choosing a character
-typedef struct { uint8_t on, locked, cursor, ready, page, place, gain, side; int16_t points, wait; } Seat;
+// cpu: nobody sits here, the game's demo() presses the buttons, the same on every Miyoo. Only the host adds them
+typedef struct { uint8_t on, locked, cursor, ready, page, place, gain, side, cpu, pad; int16_t points, wait; } Seat;
 typedef struct {
     int32_t frame, phase, timer, game, party, party_at, used, team_mode, split; // team_mode: 0 everyone for themselves, 1 random teams, 2 choose. split: who was blue last time
-    int32_t focus, picking, pick, until; // the host's button in the lobby; the game grid is open, and its cursor; when the how-to ends by itself
+    int32_t focus, picking, pick, until; // the host's button in the lobby; 1: the game grid is open, 2: the CPUs, and its cursor; when the how-to ends by itself
     Seat seat[MAXP];
     uint8_t last[MAXP];
     Match m;
@@ -37,6 +38,7 @@ int lobby_size(int game);
 const char *game_name(int game);
 const char *game_goal(int game);
 int people(const Room *r);
+int humans(const Room *r); // people without the CPUs
 int grid_game(int at);                      // the game grid: Party Mode comes first
 int grid_at(int game);
 int grid_move(int at, int press);

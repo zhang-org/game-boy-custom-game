@@ -120,14 +120,15 @@ int walk_frame(int tick) { int s = tick / 6 & 3; return s == 1 ? 1 : s == 3 ? 2 
 
 // ---- the look of the menus
 #define NIGHT RGB(16, 24, 72)
+int ui_title = 120; // the middle of the ribbon. core.c moves it to make room for the room's code
 void ui_page(const char *title, int tick) { // the title screen at night, with a red ribbon
-    int w = text_width(title) / 2 + 12;
+    int w = text_width(title) / 2 + 12, x = ui_title;
     backdrop(&art_title, 0, 0);
     shade(0, 0, GW, GH, NIGHT, 21);
     snow(tick);
-    rect(112 - w, 4, 16 + 2 * w, 11, RGB(136, 16, 32));
-    rect(120 - w, 1, 2 * w, 15, RGB(208, 32, 48)); rect(120 - w, 15, 2 * w, 1, RGB(136, 16, 32));
-    text(120, 9, title, WHITE);
+    rect(x - 8 - w, 4, 16 + 2 * w, 11, RGB(136, 16, 32));
+    rect(x - w, 1, 2 * w, 15, RGB(208, 32, 48)); rect(x - w, 15, 2 * w, 1, RGB(136, 16, 32));
+    text(x, 9, title, WHITE);
 }
 void ui_card(int y, int on) { // one of three on a page
     box(4, y, 232, 48);

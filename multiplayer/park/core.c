@@ -217,7 +217,7 @@ static void keep_open(void) { // a host answers people who search, and lets peop
     static char told[12];
     char now[12];
     if (!hosting || ticks % 30) return;
-    int g = net.live.party_at >= 0 ? PARTY : net.live.game, n = people(&net.live), playing = net.live.phase != LOBBY;
+    int g = net.live.party_at >= 0 ? PARTY : net.live.game, n = humans(&net.live), playing = net.live.phase != LOBBY;
     link_answer(me_chr, mode == LAN ? g : -1, n, lobby_size(g), playing);
     snprintf(now, sizeof now, "%02x%02x%02x%02x", n & 255, lobby_size(g) & 255, g & 255, playing);
     if (mode == NEAR && getenv("PARK_WIFI") && (strcmp(now, told) || access(run_file("room"), F_OK))) note(run_file("room"), strcpy(told, now)); // wifi.sh shows it to people who search
@@ -319,7 +319,7 @@ static void in_room(int held, int press, int start) {
         else if (press & (BTN_UP | BTN_DOWN)) { cursor = (cursor + (press & BTN_UP ? n - 1 : 1)) % n; beep = SFX_SELECT; }
         else if (press & BTN_B) leaving = 0;
         else if (press & BTN_A && cursor == n - 1) {
-            if (hosting && leaving == 1 && people(r) > 1) { leaving = 2; cursor = 0; }
+            if (hosting && leaving == 1 && humans(r) > 1) { leaving = 2; cursor = 0; }
             else { close_room(); wifi("off", ""); go(MENU); cursor = !hosting; return; }
         } else if (press & BTN_A) { if (cursor) end_game = 4; leaving = 0; }
     }
@@ -371,8 +371,8 @@ static void draw(void) {
     switch (where) {
     case TITLE:
         backdrop(&art_title, 0, 0);
-        for (int i = 0; i < 10; i++) { // the family, half on each side of the tree
-            int k = i % 5, x = i < 5 ? 14 + k * 15 : 226 - k * 15;
+        for (int n = 0; n < 10; n++) { // the family, half on each side of the tree. The ones in front last
+            int i = n < 6 ? n / 3 * 5 + n % 3 * 2 : (n - 6) / 2 * 5 + n % 2 * 2 + 1, k = i % 5, x = i < 5 ? 14 + k * 15 : 226 - k * 15;
             sprite(&art_people[pick_order[i]], i == ticks / 90 % 10 ? MAN_CHEER : MAN_DOWN, x, 112 + k % 2 * 10, 0);
         }
         snow(ticks);
@@ -391,7 +391,7 @@ static void draw(void) {
             snprintf(t, sizeof t, "You are %s", names[me_chr]);
             text_at(64, y + 17, i < 2 ? what[i][0] : t, RED); text_at(64, y + 32, what[i][1], DARK);
             if (i == 0) { house(34, y + 24); sprite(&art_mini[me_chr], MINI_CHEER, 34, y + 33 - hop, 0); }
-            if (i == 1) for (int k = 0; k < 3; k++) sprite(&art_mini[pick_order[(my_place() + 1 + k) % 10]], MINI_SIDE + (i == cursor ? walk_frame(ticks) : 0), 20 + k * 14, y + 25 + k % 2 * 5, 0);
+            if (i == 1) for (int n = 0, k = 0; n < 3; n++, k = n == 1 ? 2 : 1) sprite(&art_mini[pick_order[(my_place() + 1 + k) % 10]], MINI_SIDE + (i == cursor ? walk_frame(ticks) : 0), 20 + k * 14, y + 25 + k % 2 * 5, 0);
             if (i == 2) ui_face(me_chr, 18, y + 4);
         }
         ui_hint("A: Choose  B: Back");
@@ -457,12 +457,13 @@ static void draw(void) {
     case MESSAGE: panel("Multiplayer"); lines(104 - (strchr(message, '\n') ? 9 : 0), message, DARK); sprite(&art_fx, 2, 136, 46, 0); ui_hint("A: OK"); break;
     case ROOM:
         if (net.status != NET_ON) { connecting(); break; }
+        extern const char *ui_code;
+        ui_code = mode == FAR ? code : NULL; // the lobby shows it
         room_draw(&net.live, net.seat);
-        if (mode == FAR && net.live.phase == LOBBY && net.live.seat[net.seat < 0 ? 0 : net.seat].locked && !(hosting && net.live.picking)) { // the others need the code
-            if (people(&net.live) > 1) { snprintf(t, sizeof t, "Code %s", code); ui_tag(226 - text_width(t), 9, t, RGB(24, 144, 64)); }
-            else { box(64, 92, 168, 56); text(148, 104, "Tell the others this code:", DARK); text_big(148, 128, code, RED, 2); }
+        if (!net.hosting && net.clock - net.heard > 120) { // over the game's top line, or a menu's bottom line: never over people
+            int game_on = net.live.phase == COUNT || net.live.phase == PLAY || net.live.phase == FINISH, y = game_on ? 0 : 165;
+            rect(0, y, GW, game_on ? 16 : 15, RGB(16, 24, 72)); text_at(58, y + 8, dots("Waiting for the host"), YELLOW);
         }
-        if (!net.hosting && net.clock - net.heard > 120) { shade(0, 76, GW, 24, 0, 20); text(120, 88, dots("Waiting for the host"), YELLOW); }
         if (leaving) {
             int n = menu_items(), lobby = net.live.phase == LOBBY;
             const char *c[3] = { leaving == 2 ? "No, stay here" : lobby ? "Back" : "Keep playing", n == 3 ? "Back to the lobby" : "", "" };

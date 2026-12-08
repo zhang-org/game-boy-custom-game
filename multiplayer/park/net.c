@@ -135,7 +135,7 @@ static void joiner_receive(Net *n, const void *data, int size) {
         n->live = n->base;
         Row *before = row(n, s->frame - 1);
         memset(before, 0, sizeof *before);
-        for (int p = 0; p < MAXP; p++) before->present |= s->room.seat[p].on << p;
+        for (int p = 0; p < MAXP; p++) before->present |= (s->room.seat[p].on && !s->room.seat[p].cpu) << p;
         if (n->resyncs < 0) n->resyncs = -n->resyncs;
         n->stalled = 0;
         n->status = NET_ON;
@@ -173,7 +173,7 @@ void net_receive(Net *n, int from, const void *data, int size) {
     if (((const Down *)data)->version == version()) joiner_receive(n, data, size);
 }
 
-static int send_every(const Net *n) { return people(&n->live) > 4 ? 2 : 1; } // less often with many people, to keep the Wi-Fi free
+static int send_every(const Net *n) { return humans(&n->live) > 4 ? 2 : 1; } // less often with many people, to keep the Wi-Fi free
 
 static void host_tick(Net *n, int buttons) {
     int f = n->livef, here = 1;
