@@ -108,12 +108,11 @@ void box(int x, int y, int w, int h) {
         }
 }
 void person_tag(const Match *m, int p, int cx, int cy, int me) {
-    (void)m;
-    disc(cx, cy, 3, 3, seat_shade[p]); disc(cx, cy, 2, 2, seat_color[p]);
+    disc(cx, cy, 3, 3, shade_of(m, p)); disc(cx, cy, 2, 2, color_of(m, p));
     if (p == me) text(cx, cy - 10, "YOU", YELLOW);
 }
 void mini(const Match *m, int p, int f, int cx, int cy, int flip, int me) {
-    ellipse(cx, cy + 6, 9, 4, seat_shade[p]); ellipse(cx, cy + 5, 9, 4, seat_color[p]); ellipse(cx, cy + 5, 8, 3, seat_color[p]);
+    ellipse(cx, cy + 6, 9, 4, shade_of(m, p)); ellipse(cx, cy + 5, 9, 4, color_of(m, p)); ellipse(cx, cy + 5, 8, 3, color_of(m, p));
     sprite(&art_mini[m->who[p]], f, cx, cy, flip);
     if (p == me) sprite(&art_arrow, m->tick / 16 & 1, cx, cy - 14, 0);
 }

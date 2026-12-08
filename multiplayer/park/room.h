@@ -2,7 +2,7 @@
 #pragma once
 #include <stddef.h>
 #include "park.h"
-#define PARK_VERSION 2 // add 1 when the rules of any game or the packets change: only equal versions play together
+#define PARK_VERSION 3 // add 1 when the rules of any game or the packets change: only equal versions play together
 #define SW 640
 #define SH 480
 #define BTN_END 64 // only the host (seat 0) can send it: stop the game, back to the lobby
@@ -10,10 +10,10 @@
 
 typedef struct { uint16_t present, known; uint8_t in[MAXP]; } Row; // one frame: who is connected, and their buttons.
 // On the frame someone appears, in[] holds the character they'd like to be instead.
-enum { LOBBY, HOWTO, COUNT, PLAY, FINISH, RESULT, PODIUM };
-typedef struct { uint8_t on, locked, cursor, ready, place, gain; int16_t points; } Seat; // cursor: a place in pick_order
+enum { LOBBY, HOWTO, COUNT, PLAY, FINISH, RESULT, PODIUM, TEAMS };
+typedef struct { uint8_t on, locked, cursor, ready, place, gain, side; int16_t points; } Seat; // cursor: a place in pick_order
 typedef struct {
-    int32_t frame, phase, timer, game, party, party_at, used;
+    int32_t frame, phase, timer, game, party, party_at, used, team_mode, split; // team_mode: 0 everyone for themselves, 1 random teams, 2 choose. split: who was blue last time
     Seat seat[MAXP];
     uint8_t last[MAXP];
     Match m;

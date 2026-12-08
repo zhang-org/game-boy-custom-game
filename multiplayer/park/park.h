@@ -35,6 +35,8 @@ typedef struct {
     uint8_t who[MAXP];      // character id, everyone different
     uint8_t held[MAXP];     // buttons down now (0 for someone who left)
     uint8_t pressed[MAXP];  // buttons that went down this frame
+    int32_t teams;          // 1: this time it's played in two teams (only if the game's .teams allows it)
+    uint8_t team[MAXP];     // 0 red, 1 blue. At most one person apart; people can leave. The game gives a team's people the same score
     // the game writes these
     int32_t score[MAXP];    // versus: higher is better, equal is a shared place. Keep it right at all times: if people leave, it counts
     int32_t stars;          // together: 0 to 3, how well everyone did
@@ -51,7 +53,9 @@ typedef struct {
     void (*start)(void *state, Match *m);
     void (*step)(void *state, Match *m);
     void (*draw)(const void *state, const Match *m, int me);
+    int teams;              // TEAMS_CAN: the host may choose teams (3 or more people). TEAMS_ALWAYS: always two teams
 } GameDef;
+enum { TEAMS_NO, TEAMS_CAN, TEAMS_ALWAYS };
 #define GAME(type) sizeof(type) // for size
 
 // ---- for step()
@@ -68,6 +72,9 @@ static inline int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? 
 #define RGB(r, g, b) ((uint16_t)((r) >> 3 << 11 | (g) >> 2 << 5 | (b) >> 3))
 enum { WHITE, YELLOW, RED, BLUE, DARK, GREEN }; // text inks. DARK is for light boxes; on snow use DARK or RED
 extern const uint16_t seat_color[MAXP], seat_shade[MAXP]; // everyone's own color (and a darker one), by seat
+int color_of(const Match *m, int p);            // the team's color when playing in teams, otherwise seat_color. mini() uses it too
+int shade_of(const Match *m, int p);
+int team_count(const Match *m, int team);       // people still here
 extern const char *const names[10];             // by character id
 void fill(int color);
 void rect(int x, int y, int w, int h, int color);            // x, y is the top left

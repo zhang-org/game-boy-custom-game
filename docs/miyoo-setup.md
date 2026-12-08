@@ -16,7 +16,7 @@ You need the **Onion setup folder** (`Onion OS Setup`: Onion v4.3.1-1, already i
 
 That's a finished card. It never formats or deletes anything, only takes an empty card, and doesn't change the setup folder.
 
-**Every start**, the first one too, opens Onion's main menu, even if the Miyoo was switched off or lost power in a game ([decision 0115](decisions/0115-boot-to-main-menu.md)). Christmas Park is under Favorites, as the only favourite, and in Recents. There is no old game, save or play time on it. To go back to starting in the last game: Apps, Tweaks, System, Startup, "Auto-resume last game".
+**Every start**, the first one too, opens Onion's main menu, even if the Miyoo was switched off or lost power in a game ([decision 0115](decisions/0115-boot-to-main-menu.md)). Christmas Park is under Favorites, as the only favourite. There is no old game, save or play time on it. To go back to starting in the last game: Apps, Tweaks, System, Startup, "Auto-resume last game".
 
 **What it changes** compared with the setup folder:
 
@@ -29,13 +29,15 @@ That's a finished card. It never formats or deletes anything, only takes an empt
 | Start | always the main menu, never a game (Onion's "Auto-resume last game" is off) |
 | Christmas Park | always starts at its title screen, also after switching off in the game; only going back from the GameSwitcher (MENU in the game) keeps your place. Other games go on where you left off, as Onion does it |
 | MENU button | on Onion's screens it opens the options, with "Refresh roms" in a game list (Onion's default opens the GameSwitcher); in a game it still opens the GameSwitcher |
-| Favourites, Recents | Christmas Park is the only favourite, with its cover picture; the Recents tab is on and starts with Christmas Park in it, so MENU in the game never shows an empty list |
+| Favourites, Recents | Christmas Park is the only favourite, with its cover picture. The Recents tab is hidden, so the menu's four icons are Favorites, Games, Apps and Settings ([decision 0121](decisions/0121-settings-visible.md)). MENU in a game still shows recent games |
 | Games menu | NES, SNES, GB, GBC, GBA, Atari 2600, PSX; empty until you put games in `Roms/FC`, `SFC`, `GB`, `GBC`, `GBA`, `ATARI`, `PS` |
 | Look | theme "3DS mini by MarsTaco" (the others are still there), battery percentage shown |
 | Sound | menu music off, mute off; games and menu clicks keep their sound |
 | New | the save guard (below) |
 
 Volume, brightness and the 15-minute sleep stay as in the setup folder. `--keep-gbc` (`-KeepGbc`) also copies the old Game Boy Color Ping Pong. What isn't copied is listed in `tools/miyoo/card-leave-out.txt`.
+
+**Multiplayer (not released yet).** `--multiplayer multiplayer/park/build/card/ChristmasPark` (`-Multiplayer`) makes Christmas Park open with a Single player / Multiplayer screen. `multiplayer/park/build.sh` makes that folder (Mac only for now). Give the option with `--check` too. Nearby games need no Wi-Fi settings; Home Wi-Fi and Far away need the Miyoo connected to Wi-Fi once in Onion's settings.
 
 ## Test one card on a real Miyoo
 
