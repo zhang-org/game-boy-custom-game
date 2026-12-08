@@ -71,8 +71,9 @@ Rollback copies and replays the game, so any slip makes the Miyoos disagree:
 
 Adam is new to networking, so use plain words. You can't see the Miyoo's screen: after each change, say exactly what to try and what should happen. Both Miyoos must stay identical, and Onion must keep working the way it does now. Keep bot tests short: Adam playtests.
 
-## State on 2026-12-08, 11:00
+## State on 2026-12-08, 15:15
 
-- Version 7 is on both of Adam's Miyoos and in Charly's zip, with the same files. Both open it from Favorites > Christmas Park.
-- Nearby: 13 and 15 minutes without a drop, all 18 games. With CPUs: 5 minutes with up to 10 players at 59.6 fps or more (`device/session.sh 320 all4 cpu near`).
-- Not tested: Party Mode on a Miyoo, Charly's card in a real Miyoo, far away from two houses, more than two real Miyoos, a short POWER press. The drops after 10 minutes over the hotspot are not explained.
+- v2.0.0 is the first release with multiplayer: version 11. It is on both of Adam's Miyoos. Charly needs the v2.0.0 card zip (Adam passes it on): older versions can't play with version 11.
+- Adam saw pausing and reconnecting work on his Miyoos. The last four changes (Avalanche Run, Toy Workshop, Snow Fort, Gift Vault; end of 0127) have not been played yet. What to try: [PLAYTEST.md](PLAYTEST.md).
+- Not tested: reconnecting Far away, far away from two houses, more than two real Miyoos, a new card in Charly's Miyoo, and a room on battery for more than 15 minutes (Onion's sleep timer). The drops after 10 minutes over the hotspot are not explained.
+- If a Far away host's own internet connection changes, the guests can't get back into that room.
