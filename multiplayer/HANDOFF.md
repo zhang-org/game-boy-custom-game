@@ -4,7 +4,7 @@ For the Claude agent that builds this with Adam. Read [decision 0118](../docs/de
 
 ## Where it stands
 
-Built in `park/`: title screen, rooms, lobbies, Party Mode, all 12 games, and three ways to connect (nearby, home Wi-Fi, far away). Decisions [0119](../docs/decisions/0119-multiplayer-connection.md) and [0120](../docs/decisions/0120-multiplayer-other-networks.md) say how. **Nobody has played it yet:** only bots and tests have.
+Built in `park/`: title screen, rooms, lobbies, Party Mode, all 18 games, teams, and three ways to connect (nearby, home Wi-Fi, far away). Decisions [0119](../docs/decisions/0119-multiplayer-connection.md) [0120](../docs/decisions/0120-multiplayer-other-networks.md) and [0122](../docs/decisions/0122-multiplayer-games-and-menus.md) say how. **Nobody has played it yet:** only bots and tests have. [PLAYTEST.md](PLAYTEST.md) is what Adam and Charly should try.
 
 | Folder | What |
 |---|---|
@@ -12,11 +12,13 @@ Built in `park/`: title screen, rooms, lobbies, Party Mode, all 12 games, and th
 | `relay/` | The room code service for far away games |
 | `pingpong/`, `core/`, `netplay-test/`, `wifi-test/` | The first two-player version and network measurements. `core/libretro.h` is still used |
 
-- `park/build.sh` builds the card folder (Docker). `park/play.sh 2` opens two windows on the Mac. `park/check.sh NAME` tests one game, `check.sh net` the connection.
+- `park/build.sh` builds the card folder (Docker). `park/play.sh 2` opens two windows on the Mac. `park/check.sh NAME` tests one game, `check.sh net` the connection. `sim.sh` lets bots play (win rates, film strips), `screens.sh` makes pictures of every menu.
 - `park/device/session.sh` plays on two real Miyoos by itself over SSH. Raise `PARK_VERSION` in `room.h` whenever the rules or packets change, so different versions refuse each other.
 - All of this has only run on a Mac; CLAUDE.md asks for Windows versions too.
 
-**The games, in one line each**
+**Open problem:** over Adam's iPhone hotspot, two long runs lost the connection after about 10 minutes (10:07 and 10:24). The game code is fine for 25 simulated minutes, so it is probably the Wi-Fi. Since then nearby rooms don't renew their key, and a Miyoo that loses a room joins again by itself. Still needed: a 15-minute Nearby run on two Miyoos (`device/session.sh 900 all 0 near`).
+
+**The first 12 games, in one line each** (the new ones are in 0122)
 - **Stop the Clock:** the timer disappears, closest press to the target time wins.
 - **Red Light, Santa:** sneak toward the presents, freeze when Santa turns round.
 - **Snowball Dodge:** snowballs from every side, last one standing.
