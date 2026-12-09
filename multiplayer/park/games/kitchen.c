@@ -92,7 +92,9 @@ static int cap(const Match *m) { // orders at once: one more spot opens every 15
     return now < top ? now : top;
 }
 static int goal(const Match *m, int star) { // cookies for 1, 2 and 3 stars
-    static const uint8_t g[11][3] = { { 3, 6, 9 }, { 3, 6, 9 }, { 5, 9, 14 }, { 7, 12, 18 }, { 8, 14, 20 }, { 9, 15, 21 }, { 10, 16, 22 }, { 10, 16, 23 }, { 11, 17, 23 }, { 11, 17, 23 }, { 12, 18, 23 } }; // a weak CPU team gets 0 or 1
+    // More cooks make more cookies, so the orders to fill grow with them: a team of bots reaches 1 star about half the
+    // time, 2 stars a quarter and 3 stars 1 in 20, with 2 cooks or with 10 (0130: 10 people find it as hard as 2)
+    static const uint8_t g[11][3] = { { 3, 6, 9 }, { 3, 6, 9 }, { 5, 9, 14 }, { 8, 12, 16 }, { 10, 14, 19 }, { 11, 15, 19 }, { 13, 16, 20 }, { 15, 18, 22 }, { 16, 19, 23 }, { 16, 19, 23 }, { 17, 20, 24 } };
     return g[clampi(m->players, 0, 10)][star];
 }
 static int colors_now(const Match *m) { return m->tick < 1800 ? 1 : m->tick < 4200 ? 2 : 3; }

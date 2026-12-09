@@ -1,10 +1,13 @@
 #include "net.h"
 
+#define ROWS_MAX 36 // rows in one Down: 28 bytes each, so a packet stays under link.c's PIECE (1100 bytes) and is never cut up
 #define MAGIC 0x31504358u // "XCP1": change the number when the rules or packets change
 enum { HELLO = 1, INPUT, BYE, STATE, ROWS, FULL, OLD, OUT };
-typedef struct { uint32_t magic, version; uint8_t type, chr, count, delay; int32_t frame, have; int32_t lead; uint32_t id; uint8_t in[44]; } Up; // in: the last count frames, oldest first. HELLO with count 1: they lost us and try again by themselves. Keep its size, or an older version isn't told to update
+typedef struct { uint32_t magic, version; uint8_t type, chr, count, delay; int32_t frame, have; int32_t lead; uint32_t id; uint16_t in[22]; } Up; // in: the last count frames, oldest first (22 is 0.37 s, more than LATE_MAX + DELAY_MAX). HELLO with count 1: they lost us and try again by themselves. Keep its size, or an older version isn't told to update
 typedef struct { uint32_t magic, version; uint8_t type, seat, count, delay; int32_t frame, final, first, lead, hash_frame; uint32_t hash, bars; Row rows[64]; } Down;
 typedef struct { uint32_t magic, version; uint8_t type, seat, pad[2]; int32_t frame, host_frame; Room room; } State;
+_Static_assert(sizeof(Up) == 72, "an older version must still be told to update");
+_Static_assert(offsetof(Down, rows) + ROWS_MAX * sizeof(Row) <= 1100, "one piece");
 
 static uint32_t hash_of(const Room *r) {
     const uint32_t *w = (const uint32_t *)r;
@@ -42,7 +45,7 @@ static Row guess(Net *n, int f) {
     for (int p = 0; p < MAXP; p++) if (!(r.present >> p & 1)) r.in[p] = 0;
     return r;
 }
-static bool same(const Row *a, const Row *b) { return a->present == b->present && a->away == b->away && a->order == b->order && !memcmp(a->in, b->in, MAXP); }
+static bool same(const Row *a, const Row *b) { return a->present == b->present && a->away == b->away && a->order == b->order && !memcmp(a->in, b->in, sizeof a->in); }
 
 static void advance(Net *n, int target) { // plays up to (not including) frame target
     while (n->basef <= n->final && n->basef < target) {
@@ -140,7 +143,7 @@ static void host_receive(Net *n, int from, const Up *u) {
         if (again && !p->away) { p->away = n->mine = 1; p->steady = 0; } // they didn't hear us, but we heard them
         return;
     }
-    if (u->type != INPUT || u->count > sizeof u->in) return;
+    if (u->type != INPUT || u->count > sizeof u->in / sizeof u->in[0]) return;
     p->heard = n->clock;
     if (u->delay > DELAY_MAX) return;
     if (u->frame - u->delay > p->frame) { p->frame = u->frame - u->delay; p->lead = u->lead; }
@@ -273,7 +276,7 @@ static void host_tick(Net *n, int buttons) {
         if (missing && f - (n->final + 1) < n->cut) break;
         Row g = guess(n, n->final + 1);
         for (int p = 1; p < MAXP; p++) if ((o->present & ~o->known) >> p & 1 && (!n->peer[p].used || n->clock - n->peer[p].heard >= 30)) g.in[p] = 0;
-        memcpy(o->in, g.in, MAXP);
+        memcpy(o->in, g.in, sizeof o->in);
         o->known = o->present;
         n->final++;
     }
@@ -299,7 +302,7 @@ static void host_tick(Net *n, int buttons) {
         d.frame = f + 1; d.final = n->final; d.first = q->have + 1; d.lead = f + 1 - (q->frame + 1);
         d.delay = n->delay; d.bars = n->bars;
         int count = n->filled - q->have;
-        if (count > 40) count = 40;
+        if (count > ROWS_MAX) count = ROWS_MAX;
         if (count < 0) count = 0;
         d.count = count;
         for (int i = 0; i < count; i++) d.rows[i] = *row(n, d.first + i);
@@ -337,7 +340,7 @@ static void joiner_tick(Net *n, int buttons) {
     fill_up(n, &u, INPUT);
     u.frame = n->filled; u.delay = clampi(n->filled - (n->livef - 1), 0, DELAY_MAX); u.have = n->resyncs < 0 ? -2 : n->final; u.lead = n->livef - n->host_frame;
     int count = u.frame - n->final;
-    u.count = clampi(count, 0, sizeof u.in);
+    u.count = clampi(count, 0, sizeof u.in / sizeof u.in[0]);
     for (int i = 0; i < u.count; i++) u.in[i] = row(n, u.frame - u.count + 1 + i)->in[n->seat];
     n->send(n->ctx, 0, &u, sizeof u);
 }

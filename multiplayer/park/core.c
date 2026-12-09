@@ -24,7 +24,7 @@ static retro_input_poll_t poll_input;
 static retro_input_state_t input;
 
 static Net net;
-static int where, since, ticks, cursor, top, me_chr, game, leaving, hosting, beep, skip, quit, back, known; // known: they chose a character before. leaving: the START menu is open, see build_menu()
+static int where, since, ticks, cursor, top, me_chr, game, leaving, hosting, beep, quit, back, known; // known: they chose a character before. leaving: the START menu is open, see build_menu()
 static const char *message = "";
 static struct Listed { char ssid[33]; int chr, game, people, max, playing; uint32_t ip; } rooms[24], to; // people -1: not known. ip: on the same Wi-Fi. to: the one we join
 static int seek; // the room list still looks for the room they were in, to put the cursor on it
@@ -160,7 +160,7 @@ static void close_room(void) {
     if (net.status != NET_OFF) net_leave(&net);
     link_close();
     unlink(run_file("far.pid")); // stops far.sh
-    net.status = NET_OFF; leaving = skip = 0; look = ui_browse = -1;
+    net.status = NET_OFF; leaving = 0; look = ui_browse = -1;
 }
 static void note(const char *path, const char *what) {
     if (!getenv("PARK_WIFI")) return;
@@ -306,8 +306,8 @@ static void cancel(void) { // to where they came from
     if (hosting) { go(HOW); cursor = mode; } else if (mode == FAR) go(CODE); else scan_rooms();
 }
 // One button scheme on every screen (decision 0129): A OK, B back, START the menu, SELECT music, L/R tabs, Y records or top 5, X filter, d-pad move.
-// Only A, B and the d-pad (63) ever reach the room and the games
-enum { KEY_START = 64, KEY_L = 128, KEY_R = 256, KEY_SELECT = 512, KEY_Y = 1024, KEY_X = 2048, ALL_KEYS = 4095 };
+// Only A, B and the d-pad (63) ever reach the room; in a game L and R too (GAME_KEYS). In menus L and R switch tabs
+enum { KEY_L = BTN_L, KEY_R = BTN_R, KEY_START = 256, KEY_SELECT = 512, KEY_Y = 1024, KEY_X = 2048, ALL_KEYS = 4095 };
 static int settings_keys(int press, int who_ok) { // the Settings screen, in a room or not. 1: change who you are, -1: back
     int a = press & BTN_A, step = press & BTN_RIGHT ? 1 : press & BTN_LEFT ? -1 : 0, *v = NULL;
     if (press & BTN_B) { beep = SFX_BACK; return -1; }
@@ -533,9 +533,8 @@ static void in_room(int held, int press, int time) { // time: see dpad_time()
     else if (press & KEY_Y && !leaving && r->phase == LOBBY && !net.lost) {
         int g = grid_open() ? r->pick : ui_browse >= 0 ? ui_browse : choice(r), n = people(r);
         if (g != PARTY && g & ENDLESS) show_top(g, score_list(n, n > humans(r)));
-    } else if (start && !leaving && !net.lost && r->phase == HOWTO && net.seat >= 0 && r->m.here[net.seat] && !r->seat[net.seat].ready) skip = r->timer > 20 ? 4 : 0;
-    else if (start && leaving) { close_menu(); beep = SFX_BACK; }
-    else if ((start && (r->phase != COUNT || r->timer > 40 || net.lost)) || // not right after skipping the how-to
+    } else if (start && leaving) { close_menu(); beep = SFX_BACK; }
+    else if (start || // also on the how-to pages (0130): only the host's held A skips them
              (press & BTN_B && !leaving && (net.lost || (r->phase == LOBBY && net.seat >= 0 && r->seat[net.seat].on && !r->seat[net.seat].locked)))) { // "Who are you?": B is one step back here too
         leaving = 1; cursor = 0; opened = ticks; beep = SFX_SELECT;
         if (plays && !net.lost) { hold = BTN_PAUSE; hold_for = 12; }
@@ -561,13 +560,12 @@ static void in_room(int held, int press, int time) { // time: see dpad_time()
     ui_hold = on && hosting && !menu && !leaving ? hold_on(r, ui_hold, held, press) : 0;
     if (ui_hold == HOLD_GO) { ui_hold = 0; asked = DO_GO; asked_who = from_page = from_cursor = 0; leaving = 4; cursor = 0; beep = SFX_SELECT; } // "Go on without waiting?", on No. This A only counts after letting go
     static int swallow; // a button that closed this menu doesn't count until it's let go
-    if (menu || leaving || look >= 0 || ui_browse >= 0 || start) swallow = 63;
+    if (menu || leaving || look >= 0 || ui_browse >= 0 || start) swallow = GAME_KEYS;
     else if (r->thaw && r->thaw < 68) swallow = 0; // in the 3-2-1 the room must know what is really down: it takes care of surprises itself, see thaw(). Not sooner: "Back to the lobby" may still be on its way
     swallow &= held;
-    send = leaving || look >= 0 || ui_browse >= 0 ? 0 : held & 63 & ~swallow;
+    send = leaving || look >= 0 || ui_browse >= 0 ? 0 : held & (in_game(r) ? GAME_KEYS : 63) & ~swallow; // L and R reach the games, never the menus
     if (time > 20 && time % 8 > 4) send &= ~15; // let go for 3 frames, so the room sees a new press at 24, 32, ...
     if ((grid_open() || (hosting && !leaving && on && r->phase == LOBBY && r->picking == 2)) && look < 0 && held & (KEY_L | KEY_R)) send = BTN_TAB | (held & KEY_L ? BTN_LEFT : BTN_RIGHT);
-    if (skip) { skip--; send = BTN_SKIP; }
     if (hold_for) { hold_for--; send = hold; }
     int joined = net.seat >= 0;
     net_tick(&net, send);
@@ -830,7 +828,7 @@ static int automatic(int held) {
     if (hosting && net.live.phase == LOBBY && net.live.picking) { // PARK_ALL: the next game every time
         return ticks % 16 > 7 ? 0 : getenv("PARK_ALL") && net.live.pick == choice(&net.live) ? BTN_RIGHT : BTN_A;
     }
-    return net.live.phase == LOBBY ? (ticks % 64 < 8 && (hosting ? people(&net.live) > 1 : !net.live.seat[net.seat < 0 ? 0 : net.seat].locked) ? BTN_A : 0) : net.live.phase == PLAY ? dice >> 16 & 63 : ticks % 64 < 8 ? BTN_A : 0;
+    return net.live.phase == LOBBY ? (ticks % 64 < 8 && (hosting ? people(&net.live) > 1 : !net.live.seat[net.seat < 0 ? 0 : net.seat].locked) ? BTN_A : 0) : net.live.phase == PLAY ? dice >> 16 & GAME_KEYS : ticks % 64 < 8 ? BTN_A : 0;
 }
 static void stats(void) {
     static int64_t last, worst, sum, count, busy;

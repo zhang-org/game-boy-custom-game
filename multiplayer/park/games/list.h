@@ -22,7 +22,6 @@ DEF(game_relay)
 // Together
 DEF(game_stack)
 DEF(game_defense)
-DEF(game_jumprope)
 DEF(game_floe)
 DEF(game_kitchen)
 DEF(game_findelf)

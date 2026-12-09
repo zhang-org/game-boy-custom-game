@@ -4,6 +4,7 @@
 // A yeti that reaches the snowman winds up for a moment (a "!"), then knocks off one of the snowman's 5 hearts and runs off.
 // Hit it while it winds up and the heart is saved. Five waves, each a little bigger. Stars: the hearts that are left.
 // Players are never hurt: the hard part is that yetis come from every side, so the crowd has to spread out.
+// More people get more yetis, a little quicker, so 10 people find it about as hard as 2 (endless just grows with the crowd).
 // The yard grows with more people (a camera follows you), so the yetis come from farther away. Friends, yetis and the
 // snowman that are off the picture show at its edge.
 // Endless: waves keep coming, bigger and quicker, until the snowman falls. Every third wave gives it a heart back.
@@ -12,6 +13,7 @@
 enum { YETIS = 36, BALLS = 40, FXS = 24, HEARTS = 5, WAVES = 5 };
 enum { WALK = 300, WALK_DIAG = 212, COOL = 20, BALL_SPEED = 768, LIFE = 37, RANGE = 110,  // speeds in 1/256 pixel a frame, times in frames
        WARN = 60, BONK = 50, DAZE = 26, BREAK = 150, FIRST_BREAK = 90, END = 110, SHAKE = 24 };
+enum { LAZY_SEE = 4, LAZY_DAWDLE = 3, LAZY_LOOK = 2 }; // a CPU in a big crowd, for each person over 4: frames slower to see, % more dawdling and not looking
 enum { NONE, NORMAL, LITTLE, BIG };
 enum { BREATHER, FIGHT };
 enum { FX_PUFF = 1, FX_SPLAT, FX_POP, FX_LOST, FX_GOT };
@@ -42,18 +44,21 @@ static int near_snowman(const Defense *g, int x, int y, int rx, int ry) {
 }
 
 // ---- the waves
+// More people make it easier, so the normal version sends more and quicker yetis with more people:
+// 10 people should find it about as hard as 2 do. With 2 it is the same as before. Endless grows with the crowd as before.
+static int many(const Match *m) { int n = crowd(m); return m->endless ? 2 * n + 1 : n <= 6 ? 3 * n - 1 : 17 + 7 * (n - 6) / 4; } // 5 with 2 people
 static int wave_size(const Defense *g, const Match *m) {
     static const uint8_t base[WAVES] = { 3, 4, 6, 7, 9 };
     int w = g->wave, b = m->endless ? 3 + w + w * w / 20 : base[clampi(w, 0, WAVES - 1)];
-    return b * (2 * crowd(m) + 1) / 5;
+    return b * many(m) / 5;
 }
 static int wave_gap(const Defense *g, const Match *m) { // frames between two yetis
     int w = g->wave, f = m->endless ? clampi(180 - 10 * w, 30, 180) : 180 - 15 * w;
-    return f * 5 / (2 * crowd(m) + 1);
+    return f * 5 / many(m);
 }
 static int pace(const Defense *g, const Match *m) { // in percent
-    int w = g->wave;
-    return m->endless ? 100 + 4 * w + w * w / 5 : 100 + 5 * w;
+    int w = g->wave, more = m->endless ? 0 : clampi(crowd(m) - 2, 0, 4) * 3; // a little quicker with more people
+    return m->endless ? 100 + 4 * w + w * w / 5 : 100 + 5 * w + more;
 }
 static int kind_for(const Defense *g, const Match *m, int i) {
     int w = g->wave;
@@ -579,10 +584,11 @@ static int defend(const Defense *g, const Match *m, int p, int good) {
     const Man *u = &g->man[p];
     int x = u->x / ONE, y = u->y / ONE + 7, home = home_angle(m, p), best = -1, low = 1 << 30, now = m->tick / 40;
     int few = m->players <= 4; // with few people a CPU teammate tries a bit harder, so it isn't worse than a first-timer
+    int lazy = good ? 0 : clampi(crowd(m) - 4, 0, 6); // in a big crowd a CPU is slower to see and dawdles more, so a room filled with CPUs isn't easier than people
     for (int i = 0; i < YETIS; i++) {
         const Yeti *t = &g->yeti[i];
         if (!t->kind || t->wait) continue;
-        if (!good && t->age < (few ? 10 + (int)luck(m, p, 50 + i, t->x / ONE) / 3 : 20 + (int)luck(m, p, 50 + i, t->x / ONE))) continue; // hasn't seen it yet
+        if (!good && t->age < (few ? 10 + (int)luck(m, p, 50 + i, t->x / ONE) / 3 : 20 + LAZY_SEE * lazy + (int)luck(m, p, 50 + i, t->x / ONE))) continue; // hasn't seen it yet
         int sx = t->x / ONE - g->sx, sy = t->y / ONE - g->sy, ds = isqrt(sx * sx + sy * sy), dm = abs(t->x / ONE - x) + abs(t->y / ONE - y);
         int side = abs((int8_t)(iatan(sy, sx) - home));
         int v = ds + dm / 2 + side / 2 + (t->bonk ? -60 : 0) + (good ? 0 : (int)luck(m, p, 60 + i, now) * 3 / 2);
@@ -599,7 +605,7 @@ static int defend(const Defense *g, const Match *m, int p, int good) {
         int to = iatan(dy, dx), want = ((to + 16) & 255) / 32;
         if (!good) want = (want + (luck(m, p, 80, now) < (few ? 8u : 20u) ? luck(m, p, 81, now) & 1 ? 1 : 7 : 0)) & 7; // looks the wrong way
         if (u->dir != want) return keys[want];
-        if (!good && luck(m, p, 82, m->tick / 8) < (few ? 15u : 30u)) return 0; // dawdles
+        if (!good && luck(m, p, 82, m->tick / 8) < (few ? 15u : 30u + LAZY_DAWDLE * (unsigned)lazy)) return 0; // dawdles
         return BTN_A;
     }
     // walk out to meet it, between it and the snowman
@@ -610,7 +616,7 @@ static int cpu(const void *state, const Match *m, int p) {
     const Defense *g = state;
     if (g->ending) return 0;
     if ((m->tick + p * 3) % 8) return m->held[p]; // it looks again a few times a second and holds its buttons until then
-    if (luck(m, p, 1, m->tick / 8) < 10) return 0; // a moment of not looking
+    if (luck(m, p, 1, m->tick / 8) < 10u + LAZY_LOOK * (unsigned)clampi(crowd(m) - 4, 0, 6)) return 0; // a moment of not looking (more often in a big crowd)
     return defend(g, m, p, 0);
 }
 static int demo(const void *state, const Match *m, int p, int line) {

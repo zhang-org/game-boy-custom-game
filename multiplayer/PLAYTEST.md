@@ -97,12 +97,11 @@ Everything below was tuned with bots only. **The big question for every game: do
 18. **Tug of War** (Teams): mash A, B when the ring closes. Mashing fast and steady should give about the same "pulls" on the results.
 19. **Reindeer Relay** (Teams): mash A, press A when your teammate is on the green. With 2 people a reindeer runs the middle leg.
 20. **Snowman Defense** (Together): hold A to keep throwing at yetis. Does a CPU partner actually help?
-21. **Jump Rope** (Together): put your Miyoo down: you trip once, then rest ("Zz") and the others go on. Goal 6 for 8-10 people: is 3 stars reachable?
-22. **Balance Floe** (Together): standing still should lose presents; walking to the high side and pushing presents into the sack should win 2-3 stars.
-23. **Cookie Kitchen** (Together): only 3 tickets at first, more every 15 s. Is the order of steps clear without reading?
-24. **Find the Elf** (Together): are the hats and things in their hands easy to tell apart on the Miyoo, even at level 5 with 10 people?
-25. **Ornament Attack** (Endless): hide from the bells behind the walls. Does a CPU help without carrying the game?
-26. **Road Crossing** (Endless): a first-timer should reach about 30 to 50 lanes. Put the Miyoo down while CPUs play: after 3 s you stop costing hearts.
+21. **Balance Floe** (Together): standing still should lose presents; walking to the high side and pushing presents into the sack should win 2-3 stars.
+22. **Cookie Kitchen** (Together): only 3 tickets at first, more every 15 s. Is the order of steps clear without reading?
+23. **Find the Elf** (Together): are the hats and things in their hands easy to tell apart on the Miyoo, even at level 5 with 10 people?
+24. **Ornament Attack** (Endless): hide from the bells behind the walls. Does a CPU help without carrying the game?
+25. **Road Crossing** (Endless): a first-timer should reach about 30 to 50 lanes. Put the Miyoo down while CPUs play: after 3 s you stop costing hearts.
 
 **Music, Settings and buttons**
 - **SELECT** anywhere (menus, lobby, in a game): the music stops or starts, and a small "♪ Off"/"♪ On" tag shows in the bottom right for about a second. The game itself must not notice: SELECT in the middle of Ping Pong does nothing to your paddle. Only your Miyoo goes quiet.
@@ -112,3 +111,29 @@ Everything below was tuned with bots only. **The big question for every game: do
 - **Buttons:** Records moved from SELECT to Y on the Multi-player screen. In the game list before hosting, X changes how many people (it was SELECT). Every bottom line lists A first, then B, then X, Y, L/R, START. Does any hint run off the screen?
 
 **Records:** Y on the Multi-player menu: old records of removed games (Avalanche Run, Gift Vault...) are not shown, but must not break anything.
+
+## New in version 13
+From Adam's second feedback round (decision 0130). Again tuned with bots only: say "too strong" or "too weak" for the CPUs, and "too easy" or "too hard" for the Together games with many people.
+
+**Menus and buttons**
+1. **START on a how-to page** opens the START menu (Settings, Back to the lobby...), and no longer skips. The bottom line says "A: Next  START: Menu". The host still skips by holding A.
+2. **Teams button** in the lobby: press A on it a few times. It reads "No teams", "Random teams", "Choose teams", and all four buttons stay on the screen.
+3. **Jump Rope** is gone from the game list.
+
+**Games**
+4. **Red Light, Santa:** the yellow warning is sometimes long, sometimes very short (0.3 to 1.2 s), and Santa looks for a random time. About 1 turn in 4 he fakes it: the bar runs out, he turns back and says "Ho ho!". 1 against 1 CPU you should win about half the time; against 4 CPUs now and then. CPUs still get caught sometimes, especially just after a fake.
+5. **Snow Brawl** (uses L and R now):
+   - Tap A three times on someone: "2 hits!", "3 hits!", and the 3rd sends them further.
+   - Hold A until the arrow shows, hold Up and let go: they fly up. In the air, hold Down: a spike. A big hit freezes both of you for a moment.
+   - Hold L or R: a bubble that shrinks. Hits on it do no damage. Hold it about 4 s and it breaks: stars, 1.5 s without control.
+   - L or R plus Left/Right: a roll that hits miss.
+   - Get knocked off next to the floor: you hang on the edge ("B: Jump up  A: Climb"). Down lets go; after 5 s you let go by yourself.
+   - With 10 people: can you still tell who shields or hangs? Is it something you can get good at?
+6. **Cookie Grab:** the scores and clock are in a strip at the bottom, under everyone's feet. Nothing falling is hidden; "Finish!" shows at the top. Try 2 and 10 people.
+7. **Snow Volleyball** (rebuilt, 1v1 to 3v3): hold A and let go to serve (longer is deeper). Run under the pink ring (Up and Down work too) and press A when your ring turns yellow: "Bump!", "Set!", "Over!". When a set comes down by the net, B to jump, then A: "Spike!". First to 5, 2 ahead. Is the thin net easy to see? With 6, can you find yourself?
+8. **Snowman Defense** (normal): with 2 people it's as before. With 1 or 2 people plus CPUs filling 10 seats, it should end around 2 stars, not an easy 3. Endless is unchanged.
+9. **Balance Floe:** walk straight at a present: it goes in front of you and glides into the sack easily. Walking out to the edge with it, you stop behind it and it never falls in because of you. With 6 to 10 people more presents land; it should feel about as hard as with 2.
+10. **Cookie Kitchen:** with 2 people the target is still 0/5. With 8 to 10 it starts at 0/16 or 0/17. Are stars reachable but not automatic?
+11. **Find the Elf:** with 2 people 30 s as before. With 10 people the clock starts at 22 s and level 1 has 17 elves. Does a big group still have to look?
+12. **Road Crossing** (3 or more): lose all the hearts and let two people get hit. Their faces wait at the top, the first one with a yellow ring. At the next heart lane the first one out comes back ("NAME is back!"), and the ring moves on. With nobody out, it's "A heart back!".
+13. **Snow Fort:** get knocked out early with 5 or more people. No clouds anywhere. After a second the camera follows someone ("Out: watching NAME"), and Left/Right go through everyone still in. Nothing in the fight reacts to your presses.

@@ -27,7 +27,7 @@ int main(int argc, char **argv) {
     for (int f = 0; f < frames; f++) {
         for (int i = 0, size; i < n; i++) {
             while ((size = recv(sock[i], b, sizeof b, 0)) > 0) net_receive(&net[i], 0, b, size);
-            if (rand() % 12 == 0) hold[i] = rand() & 63;
+            if (rand() % 12 == 0) hold[i] = rand() & GAME_KEYS;
             int lobby = net[i].status == NET_ON && net[i].live.phase == LOBBY;
             net_tick(&net[i], lobby ? net[i].live.seat[net[i].seat].locked ? 0 : f & 8 ? BTN_A | BTN_RIGHT : 0 : net[i].status == NET_ON && net[i].live.phase != PLAY ? f & 8 ? BTN_A : 0 : hold[i]);
         }

@@ -18,10 +18,10 @@ static void picture(const Room *r, int me, const char *dir, const char *name) {
     for (int i = 0; i < GW * GH; i++) { int c = small[i]; fputc((c >> 11) * 255 / 31, f); fputc((c >> 5 & 63) * 255 / 63, f); fputc((c & 31) * 255 / 31, f); }
     fclose(f);
 }
-// Holds a direction for a while, and taps A and B.
+// Holds a direction for a while, sometimes with L or R, and taps A and B.
 static int buttons(int p, int f) {
     static int dir[MAXP], until[MAXP];
-    if (f >= until[p] || f < 5) { static const uint8_t d[9] = { 0, 1, 2, 4, 8, 5, 6, 9, 10 }; dir[p] = d[roll(9)]; until[p] = f + 5 + roll(40); }
+    if (f >= until[p] || f < 5) { static const uint8_t d[12] = { 0, 1, 2, 4, 8, 5, 6, 9, 10, BTN_L, BTN_R, BTN_L | BTN_RIGHT }; dir[p] = d[roll(12)]; until[p] = f + 5 + roll(40); }
     return dir[p] | (roll(7) == 0 ? BTN_A : 0) | (roll(12) == 0 ? BTN_B : 0);
 }
 
@@ -45,7 +45,7 @@ static void one_game(int g, int n, int leave, const char *dir) {
         }
         if (leave == 1 && r.phase == PLAY) for (int p = 1; p < n; p++) if (r.m.tick > 400 + p * 300 || !r.seat[p].on) row.present &= ~(1 << p);
         if (r.phase == LOBBY) for (int p = 0; p < MAXP; p++) if (f) row.in[p] = p == 0 && f == 40 ? BTN_A : 0;
-        if (r.phase == RESULT) memset(row.in, 0, MAXP);
+        if (r.phase == RESULT) memset(row.in, 0, sizeof row.in);
         if (r.phase == HOWTO) for (int p = 0; p < MAXP; p++) row.in[p] = f & 1 ? BTN_A : 0;
         if (f % 16 == 0) was = r;
         log[f % 16] = row;
@@ -377,7 +377,10 @@ static void pause_buttons(void) { // a charge held into the pause doesn't fire, 
     STEP(40, 0, 0) STEP(2, BTN_A, 0) while (r.phase != PLAY) { STEP(1, 0, 0) STEP(1, r.phase == HOWTO ? BTN_A : 0, r.phase == HOWTO ? BTN_A : 0) }
     STEP(5, 0, 0) STEP(5, BTN_B, BTN_B) STEP(1, BTN_PAUSE, BTN_B) STEP(9, 0, BTN_B) STEP(1, BTN_GO, BTN_B) STEP(137, 0, BTN_B) assert(!r.thaw && !r.m.held[0] && r.m.held[1] == BTN_B && !r.m.pressed[1]);
     STEP(1, BTN_B, 0) assert(r.m.pressed[0] == BTN_B && !r.m.held[1]);
-    printf("  ok: buttons held into a pause or pressed during it\n");
+    STEP(3, 0, 0) STEP(1, BTN_L, BTN_R | BTN_A) assert(r.m.held[0] == BTN_L && r.m.pressed[0] == BTN_L && r.m.held[1] == (BTN_R | BTN_A)); // L and R reach the game (0130)
+    STEP(5, BTN_L, 0) STEP(1, BTN_L | BTN_PAUSE, BTN_R) STEP(9, BTN_L, BTN_R) STEP(1, BTN_GO, BTN_R) STEP(137, BTN_L, BTN_R) assert(!r.thaw && r.m.held[0] == BTN_L && !r.m.held[1]); // L held into the pause counts, R pressed during it doesn't
+    STEP(1, 0, 0) STEP(1, 0, BTN_R) assert(r.m.pressed[1] == BTN_R);
+    printf("  ok: buttons held into a pause or pressed during it, L and R\n");
 }
 static void guesses(void) { // a joiner guesses that the host keeps holding what it held, also when it plays several frames past the host's newest row
     begin(2, 0, (struct Wifi){ 200, 0, 0, 0 }); // longer than the longest delay

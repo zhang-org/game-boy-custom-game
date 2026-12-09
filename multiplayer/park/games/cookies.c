@@ -237,7 +237,8 @@ static void step(void *state, Match *m) {
 static const char *const coal_art[] = { // hot, so it stands out in the dark
     "....RRRRR....", "..RRkkkkkRR..", ".RkkkkOkkkkR.", ".RkOkkkOkkkR.", "RkkOOkkkkOkkR", "RkkkkYOkkkOkR", "RkOkkkYkkkkkR", "RkkOkkkkOOkkR", ".RkkkkOkkkkR.", "..RRkkkkkRR..", "....RRRRR...." };
 
-static int hud_height(const Match *m) { return !m->teams && m->players > 4 ? 29 : 15; }
+enum { BAR = GH - 15 }; // the scores are at the bottom, on the snow under everyone's feet, so the whole sky is free.
+// Someone watching has the room's hint line there, so for them they stay at the top
 
 // Everyone has a shape too, not just a color: circle, square, triangle, diamond. It's over their head and at their score
 static void shape(int kind, int cx, int cy, int r, int color) {
@@ -358,7 +359,7 @@ static void badges(const Cookies *g, const Match *m, int ox, int hud) {
 
 static void draw(const void *state, const Match *m, int me) {
     const Cookies *g = state;
-    int left = LENGTH - m->tick, best = 0, n = 0, over[MAXP], drawn[MAXP] = { 0 }, hud = hud_height(m), ox = (GW - g->w) / 2;
+    int left = LENGTH - m->tick, best = 0, n = 0, over[MAXP], drawn[MAXP] = { 0 }, hud = me >= 0 && m->here[me] ? 0 : 15, ox = (GW - g->w) / 2;
     char t[16];
     if (me >= 0 && !m->here[me]) me = -1;
     for (int p = 0; p < MAXP; p++) if (m->here[p] && m->score[p] > best) best = m->score[p];
@@ -413,33 +414,34 @@ static void draw(const void *state, const Match *m, int me) {
         if (f->kind == MINUS1) text(x + side * 16, clampi(f->y - k / 3, hud + 9, GH), "-1", RED);
     }
     if (g->w > GW) badges(g, m, ox, hud);
-    // the top: people or teams, and the time. The leader's number is yellow
-    rect(0, 0, GW, hud, RGB(16, 16, 40));
-    int many = !m->teams && m->players > 4; // two rows of five, and the clock goes down into the snow
+    // the bottom (or the top for someone watching): people or teams, and the time. The leader's number is yellow
+    rect(0, hud ? 0 : BAR, GW, 15, RGB(16, 16, 40));
+    // up to 5 people: faces. More: one row of small panels with just the shape and the number, and the clock at the right
+    int many = !m->teams && m->players > 5, pitch = many ? 210 / m->players : 0, y = hud ? 0 : BAR + 1;
     for (int p = 0; p < MAXP && !m->teams; p++) {
         if (!m->here[p]) continue;
-        int x = many ? n % 5 * 48 : m->players <= 2 ? n * 138 + 26 : n * 51 + n / 2 * 36 + 1, y = many ? n / 5 * 15 : 0, w = many ? 47 : 50;
+        int five = m->players == 5, x = many ? n * pitch : five ? n * 42 : m->players <= 2 ? n * 138 + 26 : n * 51 + n / 2 * 36 + 1;
+        int w = many ? pitch - 1 : five ? 41 : 50, from = many ? 8 : 24; // from: where the number's space starts
         n++;
         panel(x, y, w, seat_color[p], seat_shade[p], g->man[p].flash, p == me);
         shape(g->man[p].mark, x + 4, y + 7, g->man[p].mark == 2 ? 2 : 3, RGB(248, 248, 248));
-        sprite(&art_mini[m->who[p]], MINI_DOWN, x + 17, y + 8, 0);
+        if (!many) sprite(&art_mini[m->who[p]], MINI_DOWN, x + 17, y + 8, 0);
         snprintf(t, sizeof t, "%d", (int)m->score[p]);
-        text(x + (many ? 35 : 36), y + 7, t, best && m->score[p] == best ? YELLOW : WHITE);
+        text(x + (from + w + 1) / 2, y + 7, t, best && m->score[p] == best ? YELLOW : WHITE);
     }
     for (int k = 0; k < 2 && m->teams; k++) {
         int x = k * 134 + 1, flash = 0, total = 0, one = -1, count = 0;
         for (int p = 0; p < MAXP; p++) if (m->here[p] && m->team[p] == k) { one = p; count++; total = m->score[p]; if (g->man[p].flash > flash) flash = g->man[p].flash; }
         if (one < 0) continue;
         int face = x + 17, gap = count <= 3 ? 17 : 12;
-        panel(x, 0, 104, color_of(m, one), shade_of(m, one), flash, me >= 0 && m->team[me] == k);
-        for (int p = 0; p < MAXP; p++) if (m->here[p] && m->team[p] == k) { sprite(&art_mini[m->who[p]], MINI_DOWN, face, 8, 0); face += gap; }
-        if (helped(m, k) && count <= 3) text(face + 3, 7, "x2", GREEN);
+        panel(x, y, 104, color_of(m, one), shade_of(m, one), flash, me >= 0 && m->team[me] == k);
+        for (int p = 0; p < MAXP; p++) if (m->here[p] && m->team[p] == k) { sprite(&art_mini[m->who[p]], MINI_DOWN, face, y + 8, 0); face += gap; }
+        if (helped(m, k) && count <= 3) text(face + 3, y + 7, "x2", GREEN);
         snprintf(t, sizeof t, "%d", total);
-        text(x + 92, 7, t, best && total == best ? YELLOW : WHITE);
+        text(x + 92, y + 7, t, best && total == best ? YELLOW : WHITE);
     }
     // a clock, so the time doesn't look like someone's score
-    int cx = 111, cy = 7;
-    if (many) { cx = 109; cy = 172; rect(cx - 9, cy - 7, 34, 15, RGB(24, 24, 64)); }
+    int cx = !m->teams && m->players >= 5 ? 215 : 111, cy = y + 7;
     disc(cx, cy, 5, 5, RGB(248, 248, 248)); disc(cx, cy, 4, 4, left <= 600 ? RGB(216, 40, 48) : RGB(64, 88, 168));
     rect(cx, cy - 3, 1, 4, RGB(248, 248, 248)); rect(cx, cy, 3, 1, RGB(248, 248, 248));
     snprintf(t, sizeof t, "%d", clampi((left + 58) / 60, 0, 60));

@@ -4,7 +4,8 @@
 //   Fall behind the bottom of the screen and you're knocked over too. People pass through each other.
 // - Everyone shares the hearts (2 for each person, plus 2). Someone who's hit costs one and comes back after a moment
 //   on the snow lane nearest below the one furthest ahead. With no hearts left a hit is out for good. Nobody left: the end.
-//   Every 25 lanes (15 in Party Mode) the group gets a heart back. Someone who hasn't pressed anything for 3 seconds
+//   Every 25 lanes (15 in Party Mode) the group gets a heart back. If someone is out, it brings them back instead: the
+//   one who went out longest ago first (a queue, shown at the top with the next one ringed in yellow). Someone who hasn't pressed anything for 3 seconds
 //   costs no heart while others still play (when nobody plays, it ends as before).
 // - The screen waits 2 seconds, then moves slowly. When everyone is far ahead it hurries a little.
 // - Gentle ramp (decision 0129): first single lanes of slow sleighs with big gaps, rivers from lane 8. Every 16 lanes (24 in Party
@@ -25,14 +26,14 @@ enum { BY_SLEIGH = 1, BY_WATER, BY_BEHIND };
 typedef struct { int8_t kind, dir; int16_t deco, speed, len, period, count; int32_t shift, loop; } Lane; // shift: in ONEs, 0 to loop
 typedef struct {
     int32_t x, fx, tx;              // ONEs. fx, tx: where a hop started and ends
-    int16_t lane, fl, tl, hop, way, cool, back, safe, gone, best; // hop: frames left; back: frames until they're back; gone: out for good
+    int16_t lane, fl, tl, hop, way, cool, back, safe, gone, best; // hop: frames left; back: frames until they're back; gone: out (1, 2, ...: their place in the queue)
     int16_t hit_by, hit_x, hit_lane, idle; // idle: frames since they last pressed anything
     int32_t hit_at;
 } Kid;
 typedef struct {
     Lane lane[RING];
     Kid kid[MAXP];
-    int32_t cam, made, front, hearts, full, w, left, kind, dir, done, cheer, last;
+    int32_t cam, made, front, hearts, full, w, left, kind, dir, done, cheer, last, outs, again; // outs: how many went out so far; again: who the last heart brought back (+1)
 } Cross;
 
 static const Lane *lane_at(const Cross *g, int L) { return &g->lane[L & (RING - 1)]; }
@@ -110,7 +111,7 @@ static void hit(Cross *g, Match *m, int p, int by) {
     for (int o = 0; o < MAXP; o++) if (o != p && m->here[o] && !g->kid[o].gone && g->kid[o].idle < IDLE_T) others = 1;
     if (q->idle >= IDLE_T && others) q->back = BACK; // not playing right now while others are: it costs the group nothing
     else if (g->hearts > 0) { g->hearts--; q->back = BACK; }
-    else { q->gone = 1; sfx(m, SFX_AWW, EVERYONE); }
+    else { q->gone = (int16_t)++g->outs; sfx(m, SFX_AWW, EVERYONE); }
 }
 static void comes_back(Cross *g, Match *m, int p) { // on the snow lane nearest below the one furthest ahead, with the group
     Kid *q = &g->kid[p];
@@ -127,6 +128,20 @@ static void comes_back(Cross *g, Match *m, int p) { // on the snow lane nearest 
     q->safe = q->idle >= IDLE_T ? SAFE_T * 4 : lane_at(g, L)->kind == SNOW || lane_at(g, L)->kind == GOAL ? SAFE_T : SAFE_T * 3;
     q->lane = L; q->x = clampi(q->hit_x, 16, g->w - 16) * ONE; q->hop = 0; q->cool = 10; q->way = UP_;
     sfx(m, SFX_RESCUE, EVERYONE);
+}
+static int next_back(const Cross *g, const Match *m) { // who is out longest: the next one a heart brings back, or -1
+    int best = -1;
+    for (int p = 0; p < MAXP; p++) if (m->here[p] && g->kid[p].gone && (best < 0 || g->kid[p].gone < g->kid[best].gone)) best = p;
+    return best;
+}
+static void heart_back(Cross *g, Match *m) {
+    int p = next_back(g, m);
+    g->cheer = m->tick; g->again = p + 1;
+    sfx(m, SFX_BELLS, EVERYONE);
+    if (p < 0) { g->hearts++; return; }
+    Kid *q = &g->kid[p]; // the heart brings them straight back, with the group
+    q->gone = 0; q->back = 0; q->idle = 0;
+    comes_back(g, m, p);
 }
 static void hop(Cross *g, Match *m, int p, int way) {
     Kid *q = &g->kid[p];
@@ -182,7 +197,7 @@ static void step(void *state, Match *m) {
         if (q->lane > q->best && q->hop) q->best = q->lane; // only hops count, not coming back further up
         if (q->lane > g->front && q->hop) {
             g->front = q->lane;
-            if (g->front % (m->endless ? 25 : 15) == 1 && g->front > 1 && g->hearts < g->full) { g->hearts++; g->cheer = m->tick; sfx(m, SFX_BELLS, EVERYONE); }
+            if (g->front % (m->endless ? 25 : 15) == 1 && g->front > 1 && (g->hearts < g->full || next_back(g, m) >= 0)) heart_back(g, m);
             else if (g->front % 10 == 1 && g->front > 1) sfx(m, SFX_POINT, EVERYONE);
         }
         if (q->lane < GOAL_LANE) everyone_home = 0;
@@ -368,15 +383,25 @@ static void draw(const void *state, const Match *m, int me) {
     if (g->hearts) sprite(&art_heart, bob ? m->tick / 6 & 1 : 0, 10, 8, 0); else sprite_flat(&art_heart, 0, 10, 8, 0, RGB(64, 76, 120));
     snprintf(t, sizeof t, "x %d", (int)g->hearts);
     text_at(20, 8, t, g->hearts ? WHITE : RED);
-    for (int p = 0, k = 0; p < MAXP; p++) if (m->here[p] && (g->kid[p].back || g->kid[p].gone)) { // who is waiting to come back, or out
-        int x = 62 + k++ * 12;
-        disc(x, 8, 5, 5, g->kid[p].gone ? RGB(64, 76, 120) : color_of(m, p));
-        if (!g->kid[p].gone) { Sheet head = art_mini[m->who[p]]; head.h = 9; sprite(&head, 0, x, 7, 0); }
+    int k = 0, nb = next_back(g, m), many = 0;
+    for (int p = 0; p < MAXP; p++) many += m->here[p] && (g->kid[p].back || g->kid[p].gone);
+    int step = many > 7 ? 10 : 12; // 9 faces still end before the lanes
+    for (int p = 0; p < MAXP; p++) if (m->here[p] && g->kid[p].back && !g->kid[p].gone) { // who is waiting to come back
+        int x = 62 + k++ * step;
+        disc(x, 8, 5, 5, color_of(m, p));
+        Sheet head = art_mini[m->who[p]]; head.h = 9; sprite(&head, 0, x, 7, 0);
+    }
+    for (int i = 1; i <= g->outs; i++) for (int p = 0; p < MAXP; p++) if (m->here[p] && g->kid[p].gone == i) { // then who is out, the next one back first
+        int x = 62 + k++ * step + (nb >= 0 && p != nb) * 3;
+        if (p == nb) disc(x, 8, 7, 7, RGB(248, 224, 48)); // the next one a heart brings back
+        disc(x, 8, 5, 5, RGB(64, 76, 120));
+        Sheet head = art_mini[m->who[p]]; head.h = 9; sprite(&head, 0, x, 7, 0);
     }
     if (m->endless) snprintf(t, sizeof t, "Lanes %d", (int)g->front - 1); else snprintf(t, sizeof t, "Lanes %d/%d", (int)g->front - 1 < GOAL_LANE - 1 ? (int)g->front - 1 : GOAL_LANE - 1, GOAL_LANE - 1);
     text_at(236 - text_width(t), 8, t, WHITE);
     const char *say = NULL;
     if (m->tick < WAIT_GO + 30) say = "Hop forward together!";
+    else if (bob && g->again && m->here[g->again - 1]) { snprintf(t, sizeof t, "%s is back!", names[m->who[g->again - 1]]); say = t; }
     else if (bob) say = "A heart back!";
     else if (!g->hearts && m->tick / 20 & 1) say = "No hearts left!";
     else if (!m->endless && g->done) { snprintf(t, sizeof t, "Get to Santa's house! %d", (HOME_T - g->done) / 60 + 1); say = t; }

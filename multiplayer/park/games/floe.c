@@ -3,7 +3,11 @@
 // - The tilt follows the middle of all the weight (people, presents, penguins and the floe itself), a little late, so it's calm.
 // - Level: nothing moves. A bit tilted: presents slide downhill. Very tilted: people slip too (never faster than they walk),
 //   and penguins flop on their bellies. Whatever slides past the edge falls in: a present is lost, a person climbs back on.
-// - Walk into a present to push it. Push it into Santa's sack in the middle: saved, and its weight is gone.
+// - Walk into a present to push it: it goes in front of you the way you walk, and glides on a little when you stop.
+//   Push it into Santa's sack in the middle: saved, and its weight is gone. Pushing is meant to be easy (0130):
+//   a present next to someone doesn't slide, a person never pushes one off, only a tilt slides one off,
+//   and by the rim a present creeps back in so you can always get behind it.
+// - More people: more presents land (0130), and each one weighs more, so 10 people find it about as hard as 2.
 // - 90 seconds. Stars: how few presents were lost (the ones still on the floe at the end count as saved).
 // - The floe is bigger with more people (decision 0129), and then the camera follows you. A map in the corner shows everyone
 //   and the weight, and people off the picture get a marker at its edge.
@@ -11,13 +15,13 @@
 
 enum { TIME = 90 * 60, GIFTS = 40, PENGS = 4, FX = 16 };
 enum { LEVEL = 160, TIPPY = 420, FULL = 1000 };  // tilt in 1/1000 of the floe's radius. Up to LEVEL nothing slides; past TIPPY people slip
-enum { WALK = 280, WALK_DIAG = 198, SLIP = 150, GIFT_ACC = 14, WADDLE = 64, SAFE = 50, SWIM = 90, DROP = 75, SACK = 11 };
+enum { WALK = 280, WALK_DIAG = 198, SLIP = 150, GIFT_ACC = 14, WADDLE = 64, SAFE = 50, SWIM = 90, DROP = 75, SACK = 15, PUSH = 14, CREEP = 48 };
 enum { NONE, FALLING, SITTING, SINKING };                 // a present
 enum { P_NONE, P_HOP, P_WADDLE, P_LEAVE, P_SLIDE };       // a penguin
 enum { FX_SPLASH, FX_SPARKLE, FX_DIVE };
-enum { M_FLOE = 14, M_GUY = 6 };                          // weights. A present weighs 2 x players + 3, a penguin 2 x players + 6
+enum { M_FLOE = 20, M_GUY = 6 };                          // weights. A present weighs 2 x players + 3, a penguin 2 x players + 6
 
-typedef struct { int32_t x, y; uint8_t look, flip, moving, zero; int16_t wet, safe; } Guy;            // 1/256 px from the floe's middle
+typedef struct { int32_t x, y; uint8_t look, flip, moving; int8_t dx, dy, zero[3]; int16_t wet, safe; } Guy;            // 1/256 px from the floe's middle
 typedef struct { int32_t x, y; int16_t vx, vy; uint8_t st, color, zero[2]; int16_t t, zero2; } Gift;
 typedef struct { int32_t x, y; int16_t vx, vy; uint8_t st, flip, zero[2]; int16_t t, life, tx, ty; } Peng;
 typedef struct { int16_t x, y; uint8_t kind, t; } Fx;
@@ -37,7 +41,7 @@ static int inside(const Floe *g, int x, int y, int pct) { // x, y in 1/256 px fr
     int64_t r = (int64_t)g->rx * g->ry * 16 * pct / 100;
     return far_out(g, x, y) <= r * r;
 }
-static int can_walk(const Floe *g, int x, int y, int nx, int ny) { return inside(g, nx, ny, 90) || far_out(g, nx, ny) < far_out(g, x, y); } // near the edge only inward
+static int can_walk(const Floe *g, int x, int y, int nx, int ny) { return inside(g, nx, ny, 96) || far_out(g, nx, ny) < far_out(g, x, y); } // near the edge only inward
 static void effect(Floe *g, int kind, int x, int y) { g->fx[g->next_fx++ % FX] = (Fx){ x / ONE, y / ONE, kind, 1 }; }
 static int gift_weight(const Floe *g) { return 2 * g->n + 3; }
 static int peng_weight(const Floe *g) { return 2 * g->n + 6; }
@@ -116,7 +120,7 @@ static void step_people(Floe *g, Match *m) {
         }
         if (u->safe) u->safe--;
         int b = m->held[p], dx = !!(b & BTN_RIGHT) - !!(b & BTN_LEFT), dy = !!(b & BTN_DOWN) - !!(b & BTN_UP), v = dx && dy ? WALK_DIAG : WALK;
-        u->moving = dx || dy;
+        u->moving = dx || dy; u->dx = dx; u->dy = dy;
         if (dx) { u->look = 2; u->flip = dx < 0; } else if (dy) u->look = dy < 0;
         if (dx && can_walk(g, u->x, u->y, u->x + dx * v, u->y)) u->x += dx * v;
         if (dy && can_walk(g, u->x, u->y, u->x, u->y + dy * v)) u->y += dy * v;
@@ -140,6 +144,14 @@ static void step_people(Floe *g, Match *m) {
     }
 }
 
+static int held(const Floe *g, const Match *m, const Gift *k) { // someone right next to a present holds it: it doesn't slide downhill
+    for (int p = 0; p < MAXP; p++) {
+        const Guy *u = &g->guy[p];
+        int dx = k->x - u->x, dy = (k->y - u->y) * 3 / 2;
+        if (on_floe(g, m, p) && (int64_t)dx * dx + (int64_t)dy * dy < (int64_t)PUSH * PUSH * ONE * ONE) return 1;
+    }
+    return 0;
+}
 static void step_gifts(Floe *g, Match *m) {
     int s = slip(g, LEVEL, GIFT_ACC * g->rx / 96); // the same time to slide off on a bigger floe
     for (int i = 0; i < GIFTS; i++) {
@@ -147,16 +159,31 @@ static void step_gifts(Floe *g, Match *m) {
         if (k->st == FALLING) { if (--k->t <= 0) { k->st = SITTING; g->landed++; sfx(m, SFX_LAND, EVERYONE); } continue; }
         if (k->st == SINKING) { if (--k->t <= 0) k->st = NONE; continue; }
         if (k->st != SITTING) continue;
-        if (s) { k->vx += g->tx * s / g->mag; k->vy += g->ty * s / g->mag; k->vx -= k->vx / 16; k->vy -= k->vy / 16; }
-        else { k->vx = k->vx * 3 / 4; k->vy = k->vy * 3 / 4; }
+        int downhill = s && !held(g, m, k);
+        if (downhill) { k->vx += g->tx * s / g->mag; k->vy += g->ty * s / g->mag; }
+        k->vx -= k->vx / 16; k->vy -= k->vy / 16; // on ice: they glide
+        if (!downhill) { k->vx -= (k->vx > 0) - (k->vx < 0); k->vy -= (k->vy > 0) - (k->vy < 0); } // and then stop
+        if (!downhill && !inside(g, k->x + k->vx, k->y + k->vy, 94) && far_out(g, k->x + k->vx, k->y + k->vy) > far_out(g, k->x, k->y)) k->vx = k->vy = 0; // only a tilt slides them off
         k->x += k->vx; k->y += k->vy;
+        if (!downhill && !inside(g, k->x, k->y, 75)) { int32_t x = k->x, y = k->y; toward(&x, &y, 0, 0, CREEP); k->x = x; k->y = y; } // the rim is raised a little: near it, a present creeps back in, so you can get behind it
         for (int p = 0; p < MAXP; p++) { // pushed by whoever walks into it
-            const Guy *u = &g->guy[p];
+            Guy *u = &g->guy[p];
             if (!on_floe(g, m, p)) continue;
             int dx = k->x - u->x, dy = (k->y - u->y) * 3 / 2, d = isqrt((int64_t)dx * dx + (int64_t)dy * dy);
-            if (d >= 11 * ONE) continue;
-            if (d == 0) { dx = u->flip ? -ONE : ONE; dy = 0; d = ONE; }
-            k->x = u->x + (int)((int64_t)dx * 11 * ONE / d); k->y = u->y + (int)((int64_t)dy * 11 * ONE / d) * 2 / 3;
+            if (d >= PUSH * ONE) continue;
+            int v = u->dx && u->dy ? WALK_DIAG : WALK, ox, oy, walk = u->moving && (int64_t)(dx * u->dx + dy * u->dy) * 512 > (int64_t)d * (u->dx && u->dy ? 362 : 256); // walking at it, not past it
+            if (walk) { // walking into it: it goes in front of you, the way you walk, and slides on when you stop
+                ox = k->x - u->x; oy = k->y - u->y;
+                ox += (u->dx * v * 12 / WALK * ONE - ox) / 3; oy += (u->dy * v * 8 / WALK * ONE - oy) / 3; // straightens up in front of you
+            } else { // standing against it: it just doesn't go through you
+                if (d >= 11 * ONE) continue;
+                if (d == 0) { dx = u->flip ? -ONE : ONE; dy = 0; d = ONE; }
+                ox = (int)((int64_t)dx * 11 * ONE / d); oy = (int)((int64_t)dy * 11 * ONE / d) * 2 / 3;
+            }
+            if (inside(g, u->x + ox, u->y + oy, 96) || far_out(g, u->x + ox, u->y + oy) < far_out(g, k->x, k->y)) {
+                k->x = u->x + ox; k->y = u->y + oy;
+                if (walk) { k->vx = u->dx * v * 9 / 8; k->vy = u->dy * v * 9 / 8; }
+            } else { k->vx = k->vy = 0; u->x = k->x - ox; u->y = k->y - oy; } // a person never pushes a present off the floe: they stop behind it
         }
         for (int j = i + 1; j < GIFTS; j++) { // presents don't stand on each other
             Gift *o = &g->gift[j];
@@ -224,10 +251,9 @@ static void step(void *state, Match *m) {
     if (m->over) return;
     g->t++;
     for (int i = 0; i < FX; i++) if (g->fx[i].t && ++g->fx[i].t > 32) g->fx[i].t = 0;
-    if (--g->next_gift <= 0) { // slowly more often, and two at a time on the biggest floes in the second half
-        g->next_gift = (g->n <= 2 ? 460 : g->n <= 4 ? 400 : 320) - g->t * 150 / TIME;
+    if (--g->next_gift <= 0) { // slowly more often, and more often with more people (more hands to push them)
+        g->next_gift = 2400 / (g->n + 4) + 40 - g->t * 120 / TIME;
         drop_gift(g, m);
-        if (g->n >= 7 && g->t > TIME / 2) drop_gift(g, m);
     }
     if (g->t > 18 * 60 && --g->next_peng <= 0) {
         int many = 0, most = 1 + g->n / 4;
@@ -491,23 +517,31 @@ static void uphill(const Floe *g, int pct, int *x, int *y) { // a place on the h
     *x = (int)(-(int64_t)g->tx * g->rx * pct / 100 / (g->mag + 1)); *y = (int)(-(int64_t)g->ty * g->ry * pct / 100 / (g->mag + 1));
 }
 // Behind the nearest present (seen from the sack), then into it toward the middle
+static void behind(const Gift *k, int *bx, int *by) { // where to stand to push a present into the sack, in px
+    int gx = k->x / ONE, gy = k->y / ONE, d = isqrt((int64_t)gx * gx + (int64_t)gy * gy) + 1;
+    *bx = gx + gx * 16 / d; *by = gy + gy * 11 / d; // just out of reach
+}
 static int push(const Floe *g, int p) {
     const Guy *u = &g->guy[p];
-    int best = -1, near = 1 << 30, x = u->x / ONE, y = u->y / ONE;
-    for (int i = 0; i < GIFTS; i++) {
+    int best = -1, near = 1 << 30, x = u->x / ONE, y = u->y / ONE, bx, by;
+    for (int i = 0; i < GIFTS; i++) { // the nearest one you can get behind (one by the rim creeps in first)
         const Gift *k = &g->gift[i];
         if (k->st != SITTING) continue;
+        behind(k, &bx, &by);
         int d = abs(k->x / ONE - x) + abs(k->y / ONE - y);
-        if (d < near) { near = d; best = i; }
+        if (d < near && inside(g, bx * ONE, by * ONE, 95)) { near = d; best = i; }
     }
     if (best < 0) return -1;
     const Gift *k = &g->gift[best];
-    int gx = k->x / ONE, gy = k->y / ONE, d = isqrt((int64_t)gx * gx + (int64_t)gy * gy) + 1;
-    int bx = gx + gx * 13 / d, by = gy + gy * 9 / d; // behind it
-    if (abs(bx - x) < 6 && abs(by - y) < 5) return go(-gx, -gy);
-    if ((int64_t)(x - gx) * gx + (int64_t)(y - gy) * gy > 0 && abs(x - bx) + abs(y - by) < 14) return go(-gx, -gy); // already behind it: push
-    int sx = gy * 14 / d, sy = -gx * 10 / d; // walk around it, not into it
-    if (abs(x - gx) < 14 && abs(y - gy) < 10) return go(bx + sx - x, by + sy - y);
+    int gx = k->x / ONE, gy = k->y / ONE, d = isqrt((int64_t)gx * gx + (int64_t)gy * gy) + 1, ox = gx * 256 / d, oy = gy * 256 / d; // ox, oy: outward
+    int ux = x - gx, uy = (y - gy) * 3 / 2, out = (ux * ox + uy * oy) / 256, side = (uy * ox - ux * oy) / 256; // where you are, seen from the present
+    if (out > 6 && abs(side) < 8) return go(-gx, -gy); // behind it: push it to the sack
+    if (out < 4) { // around it, on your side
+        int sgn = side >= 0 ? 1 : -1, wx = gx + (sgn * -oy * 22 + ox * 18) / 256, wy = gy + (sgn * ox * 22 + oy * 18) / 256 * 2 / 3;
+        while (!inside(g, wx * ONE, wy * ONE, 93)) { wx = wx * 15 / 16; wy = wy * 15 / 16; } // not past the rim
+        return go(wx - x, wy - y);
+    }
+    behind(k, &bx, &by);
     return go(bx - x, by - y);
 }
 static void spot(const Floe *g, const Match *m, int p, int turn, int *x, int *y) { // everyone's own place around the middle, for when it's level
@@ -527,6 +561,7 @@ static int demo(const void *state, const Match *m, int p, int line) {
         return 0;
     }
     if (line == 1 && p == 0) { int b = push(g, p); if (b >= 0) return b; }
+    if (line == 1 && p && g->mag > 40) { uphill(g, 30 + p * 10, &tx, &ty); return go(tx - x, ty - y); } // the others keep it level from the high side
     if (line < 0 && g->mag < LEVEL / 2 && (p & 1)) { int b = push(g, p); if (b >= 0) return b; }
     spot(g, m, p, m->tick / 400 * 30, &tx, &ty);
     if (g->mag > LEVEL - 70) { int hx, hy; uphill(g, 40 + p * 8, &hx, &hy); tx = (tx + hx * 2) / 3; ty = (ty + hy * 2) / 3; }

@@ -1,6 +1,8 @@
 // Red Light, Santa: sneak to the presents while Santa looks away. Hold RIGHT or A to sneak; let go and you stop (a tiny skid, shown
 // with a puff, that never counts). Before Santa looks he always warns you: the lights and the yard go yellow, his head turns, and a
-// bar shows how long until he looks (about a second). When he has turned there is still half a second of grace. After that, whoever
+// bar shows how long until he looks. The warning is sometimes long, sometimes very short (0.3 to 1.2 s), he looks for a random time,
+// and now and then he fakes it: he starts to turn, then turns back ("Ho ho!"). When he has turned there is still half a second of
+// grace. After that, whoever
 // still holds RIGHT or A and moves gets a snowball and slides back a quarter of the way they came. Ringing the bell (B, once a game)
 // makes Santa turn round, with the same warning; it never moves you, so it never gets you caught. First at the presents wins.
 // It ends when three are there (or all but one), after 75 seconds, or 30 seconds after the first one arrived. Ranking: arrival, then distance.
@@ -8,7 +10,8 @@
 
 enum { LEFT_X = 14, FIELD = 164 * ONE, PRESENT_X = 192, SANTA_X = 221, SANTA_Y = 124, // the yard; Santa's feet
        LIMIT = 75 * 60, AFTER_FIRST = 30 * 60, END = 80,
-       WARN = 54, GRACE = 30,                   // frames: the yellow warning before he looks; after he looks, before moving counts
+       WARN = 18, WARN_MORE = 55, GRACE = 30,   // frames: the yellow warning before he looks (18 to 72); after he looks, before moving counts
+       STARE = 45, STARE_MORE = 130, FAKE = 4,  // he looks 45 to 174 frames; one turn in FAKE is a fake (never two in a row, never after the bell)
        TIE = 1,                                 // arrivals this close share a place
        HURT = 84, FLY = 12, SPEED = 46, SKID = 5, QUIET = 30, METRES = 40 }; // frames: from the throw until you can walk again, the
                                                 // snowball's flight; speed, and how fast you stop (9 frames, under a pixel: never caught);
@@ -23,10 +26,11 @@ typedef struct {
     int32_t lastplace, lasttick;                // the newest place given, and when
     int32_t rang[MAXP];                         // when they rang their bell (+1), 0: they still have it
     int32_t pace[MAXP];                         // CPUs only: how slow to set off this game (some games a CPU is quick, some slow)
+    int32_t fake, faked;                        // this turn is a fake; the last turn was one (until he really looks)
 } Yard;
 
 static int luck(uint32_t seed, int a, int b, int n) { uint32_t h = (seed ^ a * 0x9E3779B1u ^ b * 0x85EBCA6Bu) * 0xC2B2AE35u; h = (h ^ h >> 15) * 0x27D4EB2Fu; return (int)((h ^ h >> 13) % (uint32_t)n); }
-enum { OFF = 4, PACE = 40, CARELESS = 20 }; // CPU: frames before it sets off, plus up to PACE more for the whole game; % of warnings it misses
+enum { OFF = 3, PACE = 22, CARELESS = 20 }; // CPU: frames before it sets off, plus up to PACE more for the whole game; % of warnings it misses
 static void phase(Yard *g, int phase, int length) { g->phase = phase; g->length = length; g->t = 0; }
 
 static void start(void *state, Match *m) {
@@ -39,9 +43,15 @@ static void start(void *state, Match *m) {
 static void santa(Yard *g, Match *m) {
     if (++g->t < g->length) return;
     if (g->phase == AWAY || g->phase == RUNG) {
-        phase(g, TURN, WARN + rnd(m, 10));
+        int rung = g->phase == RUNG;
+        phase(g, TURN, WARN + rnd(m, WARN_MORE));
+        g->fake = !rung && !g->faked && !rnd(m, FAKE);
         sfx(m, SFX_GLINT, EVERYONE);           // high, so a small speaker can play it
-    } else if (g->phase == TURN) { phase(g, LOOK, 75 + rnd(m, 50)); sfx(m, SFX_WHISTLE, EVERYONE); }
+    } else if (g->phase == TURN && g->fake) {  // he doesn't look after all
+        g->fake = 0; g->faked = 1;
+        phase(g, AWAY, 50 + rnd(m, 80));
+        sfx(m, SFX_HOP, EVERYONE);
+    } else if (g->phase == TURN) { g->faked = 0; phase(g, LOOK, STARE + rnd(m, STARE_MORE)); sfx(m, SFX_WHISTLE, EVERYONE); }
     else { phase(g, AWAY, rnd(m, 5) ? 60 + rnd(m, 110) : 30); // now and then he looks again soon (still with the warning)
            sfx(m, SFX_HOP, EVERYONE); }
 }
@@ -208,6 +218,7 @@ static void draw_santa(const Yard *g, int throwing) {
         for (int s = -1; s <= 1; s += 2) shade(x - 1 + s * 6 - 4, y - 36, 9, 6, RGB(255, 240, 64), 3 + g->t / 4 % 3 * 3);
         text_big(x, y - 63 - (g->t < 8 ? 8 - g->t : 0), "!", RED, 2);
     } else if (turn || g->phase == RUNG) text_big(x, y - 63, "?", BLUE, 2);
+    else if (g->faked && g->t < 45) text(x - 3, y - 64, "Ho ho!", RED); // he fooled you
     else if (g->t / 40 % 2 && g->length - g->t > 10) text(x - 1, y - 58, "la la", BLUE); // he sings to himself
 }
 
@@ -291,7 +302,7 @@ static void draw(const void *state, const Match *m, int me) {
     else if (!g->done) text(120, 8, look ? "FREEZE!" : warn ? "Stop!" : "Sneak!", look ? RED : warn ? YELLOW : GREEN);
     else text(120, 8, g->arrived ? "Merry Christmas!" : "Time's up!", YELLOW);
     if (warn) {                                 // how long until he looks: the bar runs out
-        int all = g->phase == RUNG ? WARN : g->length, gone = g->phase == RUNG ? 0 : g->t, w = 58 * (all - gone) / all;
+        int all = g->phase == RUNG ? 1 : g->length, gone = g->phase == RUNG ? 0 : g->t, w = 58 * (all - gone) / all;
         rect(90, 17, 62, 7, RGB(24, 16, 32)); rect(92, 19, w, 3, RGB(255, 216, 48));
     }
     int goal = n > 3 ? 3 : n > 1 ? n - 1 : 1;
@@ -327,7 +338,8 @@ static int demo(const void *state, const Match *m, int p, int line) {
 }
 
 // A CPU is a so-so sneaker: each game it has its own pace (some games quick to set off, some slow), it stops now and then to look,
-// and it stops a moment after the warning. One warning in five it doesn't look and gets a snowball. It rings its bell only now and then, when someone is far ahead
+// and it stops a moment after the warning, sometimes too late for a short one. One warning in five it doesn't look (more just after
+// a fake-out: it thinks he's faking again), and then it is caught about half the time. It rings its bell only now and then, when someone is far ahead
 static int cpu(const void *state, const Match *m, int p) {
     const Yard *g = state;
     uint32_t now = m->seed; // a new one whenever Santa does something, so every time they decide again
@@ -345,9 +357,9 @@ static int cpu(const void *state, const Match *m, int p) {
         if (g->t < off || (g->t >= rest && g->t < rest + 20 + luck(now, p, 7, 20))) return b;
         return b | BTN_RIGHT;
     }
-    if (g->phase == LOOK) return g->t < GRACE + 4 ? b | go : b; // still going: it didn't look, and gets caught
-    if (g->phase == TURN && luck(now, p, 8, 100) < CARELESS) return b | go;
-    return g->t < 24 + luck(now, p, 9, 26) ? b | go : b; // the warning: it lets go a moment later
+    if (g->phase == LOOK) return g->t < GRACE - 12 + luck(now, p, 10, 24) ? b | go : b; // still going: it didn't look, caught or just in time
+    if (g->phase == TURN && luck(now, p, 8, 100) < (g->faked ? 2 * CARELESS : CARELESS)) return b | go;
+    return g->t < 14 + luck(now, p, 9, 30) ? b | go : b; // the warning: it lets go a moment later
 }
 
 static int result(const void *state, const Match *m, int p, char *t, int size) { // the winner's time, the others' gap to it, or how far to go

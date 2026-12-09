@@ -2,23 +2,23 @@
 #pragma once
 #include <stddef.h>
 #include "park.h"
-#define PARK_VERSION 12 // add 1 when the rules of any game or the packets change: only equal versions play together
+#define PARK_VERSION 13 // add 1 when the rules of any game or the packets change: only equal versions play together
 #define SW 640
 #define SH 480
-#define BTN_PAUSE 64 // START in a game: anyone who plays stops it for everyone ...
-#define BTN_GO 128   // ... and they or the host let it go on
-#define BTN_SKIP (BTN_LEFT | BTN_RIGHT) // START on the how-to pages: no d-pad can press both at once
+// What a Miyoo sends the room (Row.in) is 16 bits: the game's buttons (GAME_KEYS), or one of these, which are never a game's button
+#define BTN_PAUSE 256 // START in a game: anyone who plays stops it for everyone ...
+#define BTN_GO 512    // ... and they or the host let it go on
 #define PARTY_MAX 10 // Adam, 2026-12-08. Only games that fit everyone in the room are picked
 #define PARTY game_count // the last entry of the game list
 #define ENDLESS 64 // a "choice" in the game picker is a game or PARTY, plus this for the endless version. Most functions here take a choice
-#define BTN_TAB 128 // only the host sends it, with LEFT or RIGHT: the L and R buttons in the game picker and among the CPUs
-#define BTN_WISH 192 // a guest in the lobby sends it with a game: "I want to play this". It says the whole wish, so hearing it twice changes nothing
+#define BTN_TAB 512 // only the host sends it, with LEFT or RIGHT: the L and R buttons in the game picker and among the CPUs
+#define BTN_WISH 768 // a guest in the lobby sends it with a game: "I want to play this". It says the whole wish, so hearing it twice changes nothing
 #define WISH(c) (BTN_WISH | ((c) & 31) | ((c) & ENDLESS ? 32 : 0))
 #define NO_WISH (BTN_WISH | 62) // takes it back
 #define HOLD_GO 90 // frames the host holds A to go on without the others
 enum { TAB_ALL, TAB_VERSUS, TAB_TEAMS, TAB_TOGETHER, TAB_ENDLESS, TABS };
 
-typedef struct { uint16_t present, known, away, order; uint8_t in[MAXP]; } Row; // one frame: who has a seat, who of them is silent, what the host decided, and everyone's buttons.
+typedef struct { uint16_t present, known, away, order; uint16_t in[MAXP]; } Row; // one frame: who has a seat, who of them is silent, what the host decided, and everyone's buttons.
 // What the host can decide about a seat (+ its number): a CPU plays for them, out of the room, out of this game. And: to the lobby, don't wait on this screen, all the silence is the host's own fault
 enum { ORDER_CPU = 0x10, ORDER_REMOVE = 0x20, ORDER_WITHOUT = 0x30, ORDER_LOBBY = 0x40, ORDER_GO = 0x50, ORDER_MINE = 0x100 };
 // On the frame someone appears, in[] holds the character they'd like to be instead.
@@ -36,7 +36,7 @@ typedef struct {
     int32_t gone, wait, pause, thaw, excuse; // who is silent (bits), for whom the game waits, who paused it (seat + 1), frames left of the 3-2-1 after it, frames in which being gone doesn't count
     int32_t news, news_who, news_at;         // the last thing to tell everyone, about which character, and when
     Seat seat[MAXP];
-    uint8_t last[MAXP];
+    uint16_t last[MAXP];
     Match m;
     _Alignas(8) uint8_t state[GAME_BYTES];
 } Room;

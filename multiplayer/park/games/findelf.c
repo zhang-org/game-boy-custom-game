@@ -1,7 +1,10 @@
 // Find the Elf (together): a crowd of elves, and a wanted poster at the top: "Red hat and a cookie". Everyone moves
 // their own cursor over the crowd; A on the right elf finds them, and the whole group goes on to the next level.
-// - 5 levels, 30 seconds each. Every level has a bigger crowd (a few more elves with more people, 24 at most), from level 3 some
-//   elves walk around a little, and more of them look almost the same (the same hat, or the same thing in their hands).
+// - 5 levels, 30 seconds each. Every level has a bigger crowd (24 at most), from level 3 some elves walk around a little,
+//   and more of them look almost the same (the same hat, or the same thing in their hands).
+// - More people find the elf faster (more eyes), so with more people it gets harder: one more elf in the crowd for
+//   every person, and 1 second less on the clock for every person over 2 (10 people: 22 seconds). With 2 it's as before.
+//   Measured with bots (build/findelf-bots): the share of the clock used and the levels missed are about the same at 2, 4 and 10.
 // - Exactly one elf has the hat AND the thing on the poster.
 // - A on a wrong elf: "Not me!", your cursor waits a second and the shared clock loses 2 seconds. That's what makes
 //   a big crowd hard: everyone has to look before they press.
@@ -15,7 +18,7 @@ enum { SPEED = 440 };                                 // the cursor, in ONEs a f
 enum { TOP = 38, BOTTOM = 162, LEFT = 4, RIGHT = 236 }; // the crowd's field; the cursor stays inside
 enum { INTRO_P, HUNT, FOUND, MISSED };
 typedef struct {
-    int32_t level, phase, t, left;                    // left: frames on the clock
+    int32_t level, phase, t, left, limit;             // left: frames on the clock, limit: what it starts at
     int32_t count, target, finder, found, penalty_at, zoom; // zoom: 2 while the crowd is small enough for big elves // penalty_at: tick of the last wrong press, for the "-2"
     uint8_t result[LEVELS];                           // 1 found, 2 missed
     uint8_t hat[MAXE], item[MAXE], walks[MAXE], ph[MAXE];
@@ -56,8 +59,8 @@ static int under(const Find *g, const Match *m, int p) { return elf_at(g, m, g->
 static void next_level(Find *g, Match *m) {
     // never more than 24, so the elves always stay big (zoom 2): 4 rows of 6 at the most
     static const int8_t base[LEVELS] = { 8, 11, 14, 18, 22 };
-    int people = count_here(m);
-    g->count = clampi(base[g->level] + people / 2, 4, 24);
+    int people = count_here(m); // more eyes: a bigger crowd and less time (see the top)
+    g->count = clampi(base[g->level] + people - 1, 4, 24);
     int rows = g->count <= 9 ? 2 : g->count <= 16 ? 3 : 4, cols = (g->count + rows - 1) / rows;
     int cw = (RIGHT - LEFT) / cols, ch = (BOTTOM - TOP) / rows;
     g->zoom = g->count <= 24 ? 2 : 1;
@@ -82,7 +85,8 @@ static void next_level(Find *g, Match *m) {
     for (int p = 0; p < MAXP; p++) g->frozen[p] = g->wrong_t[p] = g->misses[p] = g->puff[p] = 0, g->wrong[p] = -1;
     g->phase = INTRO_P;
     g->t = 0;
-    g->left = LEVEL_T;
+    g->limit = LEVEL_T - (people > 2 ? people - 2 : 0) * 60;
+    g->left = g->limit;
     g->finder = -1;
 }
 
@@ -307,7 +311,7 @@ static void draw(const void *state, const Match *m, int me) {
     if (g->phase == HUNT && g->penalty_at && m->tick - g->penalty_at < 40) text(190, 26 - (m->tick - g->penalty_at) / 10, "-2", RED);
     // the clock as a bar under the poster
     rect(0, 32, GW, 3, RGB(48, 40, 56));
-    rect(0, 32, g->left * GW / LEVEL_T, 3, g->left <= 300 ? RGB(232, 48, 48) : RGB(64, 200, 88));
+    rect(0, 32, g->left * GW / g->limit, 3, g->left <= 300 ? RGB(232, 48, 48) : RGB(64, 200, 88));
 
     // the poster comes up big at the start of a level
     if (g->phase == INTRO_P && g->t >= 20) {

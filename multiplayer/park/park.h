@@ -22,7 +22,8 @@
 #define ONE 256
 #define GAME_BYTES 6144
 
-enum { BTN_LEFT = 1, BTN_RIGHT = 2, BTN_UP = 4, BTN_DOWN = 8, BTN_A = 16, BTN_B = 32 };
+enum { BTN_LEFT = 1, BTN_RIGHT = 2, BTN_UP = 4, BTN_DOWN = 8, BTN_A = 16, BTN_B = 32, BTN_L = 64, BTN_R = 128 }; // L and R: the shoulder buttons
+#define GAME_KEYS 255 // every button a game can get: the d-pad, A, B, L and R
 enum { ADAM, CHARLY, BILLY, BO, CHERRY, LILLIAN, CHENG, ELLA, AIDEN, ALYSSA };
 #define EVERYONE -1
 
@@ -62,7 +63,7 @@ typedef struct {
 typedef struct {
     const char *name;       // at most 16 letters
     const char *goal;       // one line of at most 165 pixels (about 28 letters), for the game list, the lobby and the how-to card
-    const char *how[3];     // how-to lines, at most 34 letters each. A button first, then a colon: "A: Jump", "+: Move"
+    const char *how[3];     // how-to lines, at most 34 letters each. A button first, then a colon: "A: Jump", "+: Move", "L/R: Shield"
     int max, together, song, size;
     void (*start)(void *state, Match *m);
     void (*step)(void *state, Match *m);
