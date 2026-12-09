@@ -1,0 +1,55 @@
+# 0129: Multiplayer feedback round (Adam, 2026-12-09)
+
+Adam played multiplayer version 11 and gave feedback on every game. This file is the spec for multiplayer version 12. It replaces the parts of 0118, 0122 and 0124 that it contradicts.
+
+## The rule for every game: chill mechanics, the crowd is the hard part
+
+There will often be many people (up to 10) playing at once. Mechanics must be simple and easy to read, and difficulty must ramp up slowly. What makes a game hard should be that there are lots of people, not that the controls or rules are tricky. Fewer things on screen, slower, clearer signals.
+
+## Everywhere
+
+- **CPUs are too strong.** Make them weaker in every game, with one level and no new setting. A casual first-time player should beat a CPU about half the time. Test it with `sim.sh` win rates: a CPU against a "casual" bot (reaction delay, misses) should be about 50/50.
+- **Results page shows the numbers.** When the places are shown after a game, every game that has a number shows it next to each place: time (races also show the gap to 1st, like `+0.42 s`), points, rows, goals, how far off the clock was, and so on.
+
+## Removed
+
+Avalanche Run, Gift Vault (`vault.c`), Toy Workshop (`workshop.c`), Roped Together, Giant Snowball (`bigball.c`) and Light Trails (`lights.c`). Their saved records can stay on the card; they're simply not shown.
+
+## Changes to kept games
+
+- **Present Stack:** use the 7 classic 4-block shapes (I, O, T, S, Z, J, L), still drawn as wrapped presents, one color per player. Rebalance the goals for the new shapes.
+- **Cookie Grab:** simpler. Remove the B shove, star cookies, the giant gingerbread man, the tower on your head and the last-10-second rain. About half as many cookies fall, worth 1 point each. Coal is the only bad thing: -1 point and a short stun. Jumping on someone's head still makes them drop a cookie (keep that). Make the play area smaller, because it's too big now to get much done.
+- **Sled Race:** remove snowball throwing (B) and flips. Keep A to jump (hold for higher) over logs and rocks, plus ramps, ice, stars, snow piles and catch-up speed. Results show each time and the gap to 1st.
+- **Ice Hockey:** controls like Mario Party's Ice Hockey. With the puck: A passes to the nearest teammate, B shoots (hold for a hard shot). Without the puck: A is a stick poke that steals the puck only if you are in front of or beside the carrier, never from behind (both facing the same way). It has a short cooldown and a moment of safety after a steal so it can't be stolen right back. B is a short, slower skate burst that never knocks anyone over or knocks the puck loose.
+- **Snowball Dodge:** far too many balls, too fast, in both versus and endless. Move the arena's inner edge out to use more of the screen (there's unused room around it). About half as many balls, slower waves and more time between waves.
+- **Ice Bumpers:** good game. The bump is a bit too strong (weaker, about 70%), and the CPUs were far too good.
+- **Red Light, Santa:** CPUs were too good. Santa caught Adam when he wasn't moving, probably when he pressed B to ring the bell. Ringing must never count as moving. Make it obvious when you can move and when Santa starts watching: a clear warning before he turns, and a grace moment after he has fully turned before movement counts. Only real position changes count, not button presses.
+- **Stop the Clock:** rewrite it like Pico Park's version. A timer counts down from about 10 and hides after a few seconds. Everyone tries to stop it as close to 0 as possible. Each player has their own button on the floor and walks around the room. You can walk to someone else's button and press it to stop THEIR clock early. Closest to 0 wins the round, with points per round over a few rounds. No round types, no fake "OK" sign, no B bluff.
+- **Hot Present:** fun. Add several different maps (layouts and obstacles), a different one each round.
+- **Ping Pong:** returning the ball is too hard. Give a bigger reach and more forgiving hit timing, and make the ball a bit slower at first. Multiplayer only; don't change the GBA game.
+- **Paint the Snow:** good game. Leave it alone apart from the results numbers.
+- **Snow Fort:** add a teams version for as many people as possible. Teams are random, and CPUs fill in automatically so the teams are equal. Free-for-all stays.
+
+## New games (13)
+
+All follow the chill rule above. Use our own art and names, and borrow mechanics only (CLAUDE.md section 6).
+
+| Game | Tab | What |
+|---|---|---|
+| Curling | Versus (teams possible) | Take turns sliding stones to the target: D-pad aims, hold A for power, mash B to sweep. Closest to the middle scores. Calm, and good with many people. |
+| Snow Volleyball | Teams | Like Mario Party's volleyball: 2 vs 2 (or 1 vs 1) over a net, side view. A to bump, set and spike, with a big snowball for the ball. |
+| Tug of War | Teams | Two teams pull a rope over a line by mashing A. Random teams, and CPUs fill in to balance them. |
+| Penguin Slide | Versus | Belly-slide down the ice toward the end of a dock and let go of A to stop. Closest to the edge without falling in wins. A few rounds. |
+| Skate Race | Versus | Top-down speed skating around an oval. Press L and R (or left and right) in rhythm to skate: good rhythm is fast, mashing makes you slip. Lean into the corners. 3 laps. Results show times. |
+| Reindeer Relay | Teams | Side view track, two random teams (CPUs fill in to balance them). Each person runs one leg by mashing A. At the handoff, press A as your teammate arrives: good timing is a boost, a miss is a short stop. The team whose last runner crosses first wins. Results show each leg time. |
+| Snowman Defense | Together (+ endless) | Slow, grumpy yetis waddle in to knock over the big snowman. Throw snowballs with A. NOT chaotic: few enemies, slow, clear, with a gentle ramp over 5 waves. Endless: waves keep coming. |
+| Jump Rope | Together (+ endless) | Two elves swing a big rope and everyone presses A to jump it. The rope speeds up slowly, and the group counts jumps in a row. One button. 10 people at once is the hard part. |
+| Balance Floe | Together | Everyone stands on one tilting ice floe while presents and penguins land on it. Walk to keep it level. Tipping too far slides things off. Survive 90 seconds. |
+| Cookie Kitchen | Together | Calm co-op kitchen: dough, cut, bake, ice, deliver. Orders come slowly, nothing catches fire, and a burnt cookie is just thrown away. The crowded kitchen is the hard part. |
+| Find the Elf | Together | A crowd of elves and a description ("green hat and a cookie"). Everyone moves a cursor to find them, racing the clock together. Each level has a bigger crowd. |
+| Ornament Invaders | Endless (together) | Rows of ornaments slowly come down and everyone shoots snowballs from the bottom. Waves get a little faster, and the shields are shared. |
+| Road Crossing | Endless (together) | Hop across lanes of sleighs and rivers of ice floes while the screen moves forward. Score is lanes crossed by the group. Someone who's hit comes back at the next safe lane. |
+
+## Process
+
+All of it is built in one workflow on `adam/mp-feedback` and becomes one PR, with `PARK_VERSION` 12. Copying to the Miyoos needs Adam's OK each time.
