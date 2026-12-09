@@ -92,6 +92,7 @@ static void one_game(int g, int n, int leave, const char *dir) {
 typedef struct { int at, from, to, size; void *data; } Packet;
 static Packet air[20000];
 static int in_air, now_ms, bytes, packets;
+static int patient; // the host is far away, see LATE_MAX
 static struct Wifi { int delay, jitter, loss, hiccup; } wifi; // ms, ms, percent, one in this many packets waits 150 ms more
 static Net net[MAXP];
 static int ids[MAXP], owner[64], cut[MAXP]; // everyone's address, whose address it is, and who is out of reach
@@ -121,7 +122,7 @@ static void network(int n, struct Wifi w, const char *what, int trouble, int cpu
     memset(net, 0, sizeof net);
     for (int i = 0; i < MAXP; i++) ids[i] = owner[i] = i;
     int begin[MAXP], played = 0, rejoined = 0, gone = 0;
-    net_host(&net[0], air_send, &ids[0], 0, 0, 99);
+    net_host(&net[0], air_send, &ids[0], 0, 0, 99); net[0].patient = patient;
     for (int i = 0; i < n; i++) begin[i] = cpus ? i * i * 5000 : i * 400;
     for (now_ms = 0; now_ms < seconds * 1000; now_ms++) {
         deliver();
@@ -416,7 +417,7 @@ int main(int argc, char **argv) {
         network(2, good, "good Wi-Fi", 0, 0); network(2, bad, "bad Wi-Fi", 0, 0); network(4, ok, "normal Wi-Fi", 0, 0);
         network(10, ok, "normal Wi-Fi", 0, 0); network(4, ok, "freeze and rejoin", 1, 0); network(10, bad, "bad, freeze and rejoin", 1, 0);
         network(3, bad, "bad, with CPUs", 0, 5);
-        network(2, steady, "far away", 0, 0); network(2, hotspot, "far away, hotspot", 0, 0); network(4, hotspot, "far away, hotspot", 1, 0);
+        patient = 1; network(2, steady, "far away", 0, 0); network(2, hotspot, "far away, hotspot", 0, 0); network(4, hotspot, "far away, hotspot", 1, 0);
         return 0;
     }
     for (int g = 0; g < game_count; g++) {

@@ -8,6 +8,7 @@
 #define HISTORY 256
 #define LATE 9        // frames the host waits for someone's buttons (0.15 s); up to LATE_MAX if a connection is always that slow
 #define LATE_MAX 18
+// Far away with two people (patient) it's always LATE_MAX: a phone's hotspot often stops for a moment, and a lost press is worse than a jump
 #define DELAY_MAX 6   // a slow connection: buttons count up to this many frames later, for everyone the same, and are sent at once. So they arrive in time
 #define AHEAD 45      // frames a joiner plays on without hearing from the host
 #define DROP 120      // frames without a word before everyone waits for them (decision 0127)
@@ -29,6 +30,7 @@ typedef struct {
     uint32_t bars;                      // everyone's connection, 2 bits a seat: 3 good, 2 fair, 1 bad, 0 silent
     uint32_t id;                        // this device's own number: with it they get their seat back from any address
     int lost, steady;                   // joiner: the host is silent, we keep trying; frames of packets in a row
+    int patient;                        // host: see LATE_MAX. Set it after net_host()
     int order, mine;                    // host: what net_order() wants; the silence was our own connection's fault
     uint32_t out[16]; int outs;         // host: who was removed. They may come back, but not by themselves
     int host_lead, next_fix, stalled, resyncs, rollbacks, replayed, deepest, late;

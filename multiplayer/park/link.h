@@ -20,7 +20,8 @@ extern int found_count;
 
 // the relay
 void link_relay(uint32_t server, int port, const char *user, const char *password);
-int link_relay_state(void);                     // 0 busy, 1 ready, -1 failed
+int link_relay_state(void);                     // 0 busy, 1 ready, -1 failed. Once ready it never fails: it keeps trying
+void link_relay_check(void);                    // does the relay still know us? If our internet address changed it doesn't, and we get a new relay address
 void link_relay_address(char out[32]);          // "1.2.3.4:5678"
 void link_permit(uint32_t ip);                  // the relay only lets in addresses we name
 void link_ask_address(uint32_t server, int port); // joiners: what is our address on the internet?
