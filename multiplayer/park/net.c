@@ -28,7 +28,8 @@ static Row guess(Net *n, int f) {
     for (int p = 0; p < MAXP; p++) {
         if (r.known >> p & 1 || !(r.present >> p & 1)) continue;
         r.in[p] = 0;
-        for (int k = f - 1; k > f - 60 && k >= 0; k--) {
+        // from the newest row the host sent: the ones after it aren't here yet, so they don't say who is here (with present 0 the guess was "lets go of everything")
+        for (int k = f - 1 < n->newest ? f - 1 : n->newest; k > f - 60 && k >= 0; k--) {
             const Row *o = row(n, k);
             if (!(o->present >> p & 1)) break;
             if (o->known >> p & 1) { // but never repeat the character id someone joins with
@@ -193,7 +194,7 @@ static void joiner_receive(Net *n, const void *data, int size) {
     }
     int sure = d->final < d->first + d->count - 1 ? d->final : d->first + d->count - 1;
     if (sure > n->final) n->final = sure;
-    if (d->frame >= n->host_frame) { n->delay = d->delay > DELAY_MAX ? DELAY_MAX : d->delay; n->bars = d->bars; n->host_frame = d->frame; n->host_lead = d->lead; n->drift += ((n->livef - d->frame - d->lead) / 2.0f - n->drift) / 16; }
+    if (d->frame >= n->host_frame) { n->delay = d->delay > DELAY_MAX ? DELAY_MAX : d->delay; n->bars = d->bars; n->host_frame = d->frame; n->host_lead = d->lead; n->drift += ((n->livef + 2 - d->frame - d->lead) / 2.0f - n->drift) / 16; } // + 2: in step with the host. Without it we were a frame ahead, and saw the host's buttons a frame later than the host saw ours
     // Is our game still the same as the host's? If not, ask for a copy.
     if (d->hash_frame > 0 && d->hash_frame < n->basef && d->hash_frame > n->basef - HISTORY / 2 && n->hash[d->hash_frame & (HISTORY - 1)] &&
         n->hash[d->hash_frame & (HISTORY - 1)] != d->hash && n->resyncs >= 0) { n->resyncs = -(n->resyncs + 1); }
@@ -238,7 +239,7 @@ static void measure(Net *n, int f) { // how old are people's newest buttons, 85%
         if (q->slow > worst) worst = q->slow;
     }
     if (n->clock % 30) return;
-    int want = clampi(worst - 3, 0, DELAY_MAX); // correcting 3 frames is hardly visible
+    int want = clampi(worst - (in_game(&n->live) ? 1 : 3), 0, DELAY_MAX); // correcting 3 frames is hardly visible in a menu, but in a ball game the ball and the others jump
     if (want > n->delay) n->delay++;
     else if (want < n->delay - 1 || (!want && worst < 3)) n->delay -= n->delay > 0 && n->clock % 120 == 0;
     n->cut = clampi(worst - n->delay + 4, n->patient && guests == 1 ? LATE_MAX : LATE, LATE_MAX);

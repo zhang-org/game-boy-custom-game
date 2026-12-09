@@ -379,6 +379,16 @@ static void pause_buttons(void) { // a charge held into the pause doesn't fire, 
     STEP(1, BTN_B, 0) assert(r.m.pressed[0] == BTN_B && !r.m.held[1]);
     printf("  ok: buttons held into a pause or pressed during it\n");
 }
+static void guesses(void) { // a joiner guesses that the host keeps holding what it held, also when it plays several frames past the host's newest row
+    begin(2, 0, (struct Wifi){ 200, 0, 0, 0 }); // longer than the longest delay
+    press[0] = BTN_RIGHT; press_for[0] = 99999;
+    run(2000);
+    int wrong = 0, ahead = 0;
+    for (int ms = 0; ms < 1000; ms++) { run(1); wrong += net[1].used[(net[1].livef - 1) & (HISTORY - 1)].in[0] != BTN_RIGHT; ahead += net[1].livef - 1 > net[1].newest + 1; }
+    press_for[0] = 0;
+    assert(ahead > 500 && !wrong);
+    printf("  ok: guesses\n");
+}
 static void hints(void) { // "Waiting for" any two people fits in the bottom line
     static Room r;
     Row row = { .present = 1023 };
@@ -412,7 +422,7 @@ int main(int argc, char **argv) {
     if (argc < 2) return 1;
     setvbuf(stdout, NULL, _IONBF, 0); // a failed check still shows the lines before it
     if (!strcmp(argv[1], "net")) {
-        pause_buttons(); hints(); records(); wish_stories(); hold_stories(); stories();
+        guesses(); pause_buttons(); hints(); records(); wish_stories(); hold_stories(); stories();
         struct Wifi good = { 3, 6, 0, 0 }, ok = { 6, 20, 2, 400 }, bad = { 15, 50, 10, 100 }, hotspot = { 60, 70, 5, 60 }, steady = { 70, 10, 1, 0 };
         network(2, good, "good Wi-Fi", 0, 0); network(2, bad, "bad Wi-Fi", 0, 0); network(4, ok, "normal Wi-Fi", 0, 0);
         network(10, ok, "normal Wi-Fi", 0, 0); network(4, ok, "freeze and rejoin", 1, 0); network(10, bad, "bad, freeze and rejoin", 1, 0);
