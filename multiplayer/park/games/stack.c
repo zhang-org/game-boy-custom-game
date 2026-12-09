@@ -7,12 +7,12 @@
 //   fill more rows: a chain.
 // - The presents are the 7 classic shapes of 4 (I, O, T, S, Z, J, L), wrapped in your color. S and Z come half as often: they leave holes.
 // - Endless: no goal and no clock, presents fall faster with every 12 rows (more with more people), and a bit every 2 minutes.
-//   Over the top is a "Whoops!" like in the normal game, and the third one ends it. Points are rows; also alone.
+//   Anything over the top ends it at once (no tries or hearts). Points are rows; also alone.
 // - Stars: half the goal 1, the goal 2, the goal with 25 seconds left 3. If someone leaves, the rest of the goal shrinks.
 #include "../park.h"
 
 enum { ROWS = 15, COLS = 20, CELL = 9, TOP = 16, TIME = 100 * 60, FAST = 25 * 60, FLASH = 26, FLY = 40, SPILL = 60, WAIT = 14, LOCK = 30, OFF = 6, DANGER = 3 };
-enum { TRIES = 3 }; // endless: the third time over the top ends it
+enum { TRIES = 1 }; // endless: over the top ends it at once, no tries (Adam, 2026-12-08: no hearts)
 enum { SHAPES = 7, BOW = 256, MOVES = 10 }; // MOVES: so many moves and turns on the ground put off the landing, until it gets lower
 // A cell in the sleigh: 0 is empty, else seat + 1, plus the sides where its present goes on (16 left, 32 right, 64 up, 128 down), plus BOW.
 typedef struct { int32_t x, y, shape, turn, next, fall, lock, moves, repeat, wait, home, soft, drop, low; } Piece; // low: the lowest y it has been at. wait: frames until the next one appears. drop: UP waits until left and right are let go
@@ -431,7 +431,7 @@ static void draw(const void *state, const Match *m, int me) {
     if (busy) rect(0, 0, GW, y0 - 1, RGB(8, 8, 40));
     snprintf(t, sizeof t, m->endless ? "Rows %d" : "Rows %d/%d", g->packed, g->goal);
     text_at(4, 8, t, g->packed >= g->goal && !m->endless ? GREEN : WHITE);
-    if (m->endless) for (int i = 0; i < TRIES; i++) { // the tries that are left
+    if (m->endless && TRIES > 1) for (int i = 0; i < TRIES; i++) { // the tries that are left
         static const char *const on[] = { "kk.kk..", "kYkYk..", "kkkkkkk", "kRRYRRk", "kYYYYYk", "kRRYRRk", "kkkkkkk" }, *const off[] = { "kk.kk..", "kekek..", "kkkkkkk", "keeEeek", "kEEEEEk", "keeEeek", "kkkkkkk" };
         art(i < TRIES - g->spills || (i == TRIES - g->spills && since < 80 && now / 6 & 1) ? on : off, 7, text_width(t) + 12 + i * 10, 7, 0);
     }
