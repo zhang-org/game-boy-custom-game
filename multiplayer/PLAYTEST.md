@@ -15,32 +15,25 @@ For Adam and Charly. Bots found what was broken or unfair; only you can tell if 
 Host a game, go Up into the characters and press A on some of them. Then Start.
 
 - Is it clear how to add a CPU, without reading this?
-- Which CPUs are too good, too bad or odd? Bots say: Ping Pong and Light Trails are hard for beginners.
-- Roped Together and Gift Vault: does the CPU help, or does it do everything for you?
+- Which CPUs are too good, too bad or odd? Since version 12 a first-time player should beat a CPU about half the time.
 - Now someone else joins and chooses a CPU's character. Does that feel right?
 
 ## With two people
 
 | Game | What to judge |
 |---|---|
-| Ping Pong | Can you return a perfect A serve now? Is it fun when both are good? |
+| Ping Pong | Can you return a perfect A serve now? Is it fun when both are good? Is a match to 4 about 1.5 to 2 minutes? |
 | Snow Fort | Do the dots that show your throw help, or make it too easy? Does the blizzard come too early? |
-| Stop the Clock | It's silent on purpose. Tense or dull? Does the fake stop (B) fool anyone? |
+| Stop the Clock | It's silent on purpose. Tense or dull? Walk to someone else's button in round 2 or 3 and press A: does it stop their clock early, and does their bottom line say who did it? |
 | Red Light, Santa | Running against sneaking: is either always better? Is the bell fun? |
 | Snowball Dodge | Are the rounds long enough? |
 | Hot Present | Do you throw it, or only chase and touch? |
 | Paint the Snow | Is being covered in the other's paint funny or annoying? |
-| Ice Bumpers | Is one hit too strong? |
-| Cookie Grab | Can you catch the giant gingerbread man? |
-| Sled Race | Can you dodge a snowball when it says "Jump!"? |
-| Light Trails | Speed, and the hop |
+| Ice Bumpers | Dash is 70% as strong now. Too soft? People who are out float in their tube: funny or confusing? |
+| Cookie Grab | Every cookie is 1 point, coal -1. Is landing on a head (they drop one) worth doing? |
+| Sled Race | No snowballs or flips now. Does holding A for a higher jump feel different enough from a tap? |
 | Ice Hockey | Passing against shooting. Can you follow the puck? |
-| Present Stack | Is the goal too easy or too hard? |
-| Roped Together | Can you pull up someone who hangs? |
-| Toy Workshop | Do you get the first toy done without help? Is 3 stars possible? |
-| Gift Vault | Any room where you're stuck and don't know why? Rooms 1 and 5 above all |
-| Giant Snowball | Does holding A help at the edge? |
-| Avalanche Run | Too hard with two? |
+| Present Stack | The 7 classic shapes now, goals 10 rows (1-2 people) and 12 (3-4). Too easy or too hard? |
 
 ## Later, with four or more
 
@@ -51,10 +44,10 @@ Host a game, go Up into the characters and press A on some of them. Then Start.
 
 ## Listen
 
-Nobody has heard the new songs and sounds yet. Which ones are too loud, ugly or annoying? Least sure: the crowd's cheer and "aww", the saw, the sewing machine, the tuba song in Giant Snowball, and the rumbles.
+Nobody has heard the new songs and sounds yet. Which ones are too loud, ugly or annoying? Least sure: the crowd's cheer and "aww", and the rumbles.
 
 ## New in version 8
-1. **Endless:** in the game list press R until Endless. Play Present Stack, Avalanche Run, Toy Workshop, Roped Together and Snowball Dodge. Does each get hard at a nice pace? Also try one alone (no CPUs).
+1. **Endless:** in the game list press R until Endless. Play Present Stack and Snowball Dodge. Does each get hard at a nice pace? Also try one alone (no CPUs).
 2. **High scores:** after a run, is the top 5 right on both Miyoos? On the Multi-player menu, SELECT shows them all.
 3. **Far away:** the code is 4 numbers. Play Snow Fort as the one who joined. Do people still jump around? Do your buttons feel slow? Do the bars match how it feels?
 4. **Single-player:** choosing it opens the game at once, never RetroArch's menu. In the game: START, Settings, Multi-player. It must open within about 7 seconds, and your progress must still be there afterwards.
@@ -76,6 +69,39 @@ Nobody has heard the new songs and sounds yet. Which ones are too loud, ugly or 
 14. **CPUs:** go Up to the characters, press R, then L.
 15. **Room code:** A goes to the next number. Does it feel natural?
 16. **Leave a room and press "Join a game":** the cursor should go to that room by itself.
-17. **Avalanche Run:** don't press anything at the start. The snow should wait. Is it still exciting?
-18. **Snow Fort with two people:** 5 hearts each. Long enough, or too long?
-19. **Toy Workshop, endless:** is the first minute calm enough to learn it?
+17. **Snow Fort with two people:** 5 hearts each. Long enough, or too long?
+
+## New in version 12
+Everything below was tuned with bots only. **The big question for every game: does a first-time player beat a CPU about half the time?** Say "too strong" or "too weak" per game. Also: on the how-to page, games that don't use B (or A) no longer show that button.
+
+**Changed games**
+1. **Stop the Clock:** everyone stands on their own colored button. The clock hides after about 4 s, then 3.5, then 3. Walk to someone else's button and press A to stop their clock early. Results show "x.xx s off", never more than 5 s a round.
+2. **Red Light, Santa:** hold Right, let go when the yard turns yellow. You should never be caught after letting go or for pressing B. Some CPUs start fast, some slow; now and then one walks into the warning and gets a snowball.
+3. **Snowball Dodge:** calmer, fewer balls, the ice fills the screen. Endless alone: does it get hard too late?
+4. **Hot Present:** a new yard every round (name at the top). With 5+ people the yard is bigger than the screen; faces at the edge show where the others are. Nobody shows "0 rounds" on the results.
+5. **Paint the Snow:** try 10 people (CPUs) and teams. In teams the top bar says "Red"/"Blue", "(you)" and each team's %.
+6. **Ice Bumpers:** up to 10. Fall in: you splash, then bob in your tube. With 10, do the tubes pile up at the top?
+7. **Cookie Grab:** up to 10, the village grows and scrolls. At most 3 faces on each edge. Against 1 CPU you should win about half.
+8. **Sled Race:** B does nothing. Results: winner's time, then "+0.85 s" gaps.
+9. **Ice Hockey:** with the puck, A passes, B shoots (hold for hard). Without it, A pokes from the front only (never from behind), B is a short burst that knocks nobody over. Try 5 against 5.
+10. **Ping Pong:** first to 4. Just pushing returns without charging: do you beat the CPU about half the time?
+11. **Snow Fort:** host picks teams (Random or Choose). Your team's snowballs fly through you. Out? Your cloud does nothing now.
+12. **Present Stack:** new shapes; endless gives 3 tries (3 little presents next to Rows).
+
+**New games**
+13. **Snow Brawl** (Versus, up to 10): A hits, hold A for a big hit, B jumps twice, Up+A flies you back up, Down+A stomps. Presents give a snowball. Does it feel like a fighter? Can you find yourself with 10? Does the CPU fight back but still fall sometimes?
+14. **Skate Race:** Left/Right in the green part of the bar, hold A in the lilac corners. Is a race about 50 s? With 10, do skaters step aside to pass?
+15. **Penguin Slide:** hold A to slide, let go to stop just before the red line. With 10, are the 13-pixel lanes still readable?
+16. **Curling:** aim with Up/Down, hold A and let go when the ring is on the middle, mash B to sweep. Do nothing on your turn: "Too slow!" after 12 s.
+17. **Snow Volleyball** (Teams): walk under the ring; the ball bounces off your head. A by the net: spike. It waits for the server's A.
+18. **Tug of War** (Teams): mash A, B when the ring closes. Mashing fast and steady should give about the same "pulls" on the results.
+19. **Reindeer Relay** (Teams): mash A, press A when your teammate is on the green. With 2 people a reindeer runs the middle leg.
+20. **Snowman Defense** (Together): hold A to keep throwing at yetis. Does a CPU partner actually help?
+21. **Jump Rope** (Together): put your Miyoo down: you trip once, then rest ("Zz") and the others go on. Goal 6 for 8-10 people: is 3 stars reachable?
+22. **Balance Floe** (Together): standing still should lose presents; walking to the high side and pushing presents into the sack should win 2-3 stars.
+23. **Cookie Kitchen** (Together): only 3 tickets at first, more every 15 s. Is the order of steps clear without reading?
+24. **Find the Elf** (Together): are the hats and things in their hands easy to tell apart on the Miyoo, even at level 5 with 10 people?
+25. **Ornament Attack** (Endless): hide from the bells behind the walls. Does a CPU help without carrying the game?
+26. **Road Crossing** (Endless): a first-timer should reach about 30 to 50 lanes. Put the Miyoo down while CPUs play: after 3 s you stop costing hearts.
+
+**Records:** SELECT on the Multi-player menu: old records of removed games (Avalanche Run, Gift Vault...) are not shown, but must not break anything.

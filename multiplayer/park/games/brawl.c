@@ -1,0 +1,745 @@
+// Snow Brawl: a platform fighter for 2 to 10. Knock everyone off the stage.
+// Everyone has a damage percent that goes up when they're hit, and the higher it is, the further a hit sends them.
+// Fly past the edge of the screen area and you lose a life (3, or 2 with 7 or more people). You come back on a little
+// cloud at the top with 2 seconds of blinking safety. No lives left: you float on as a cloud and watch.
+// A: a quick push the way you face. Hold A and let go: a big hit. Up+A: an uppercut that lifts you too, once per jump
+// (your way back to the stage). Down+A in the air: a stomp. B: jump, and once more in the air. Down: drop through a
+// thin platform. Now and then a present drops: touch it for a snowball, and A throws it.
+// 3 minutes, then the most lives (and then the least damage) wins; it's over sooner when one person or team is left.
+// Teams (the host may choose them; the room adds a CPU so both are the same size): no hitting your own team.
+// The stage is one of four, random. Up to 4 people it fits on the screen; with more it's wider and the camera follows
+// the middle of the fight.
+#include "../park.h"
+
+enum { FXS = 16, BALLS = 8, PLATS = 6, NOBODY = -1, GRACE = 8 };
+enum { // speeds in 1/256 pixel a frame, times in frames
+    GRAV = 38, FALL = 880, JUMP = 1020, DJUMP = 880, LIFT = 840, STOMP_V = 760,
+    WALK = 340, AIR = 290, ACC = 56, AACC = 22, FRICT = 48, TUMBLE = 246,
+    TAP = 10, FULL = 50, BUFFER = 8, SAFE = 120, RESPAWN = 60, CLOUD = 120, HIT_SAFE = 8,
+    FLOOR_Y = 126, BLAST_X = 44, BLAST_TOP = -64, BLAST_BOT = 206,
+    LENGTH = 3 * 60 * 60, END = 100, CREDIT = 420, GIFT_LIFE = 660 };
+enum { AT_NONE, AT_PUSH, AT_UP, AT_STOMP, AT_BIG, AT_THROW };
+enum { FX_SPARK, FX_BIG, FX_KO, FX_PUFF, FX_SPLAT };
+
+typedef struct {
+    int32_t x, y, vx, vy;   // the feet
+    int32_t cx, cy;         // the cloud, for someone who is out
+    int32_t out_at, by_at;  // when they went out; when they were hit last
+    int16_t dmg, lives, face, ground, jumps, lift, drop, stun, safe;
+    int16_t atk, atk_t, power, charge, cool, want_a, hitmask, ball, kos, by, resp, cloud, idle, walking;
+} Man;
+typedef struct { int32_t x, y, vx; int16_t by, left; } Ball;
+typedef struct { int16_t x, y, kind, who, dir, pad; int32_t at; } Fx;
+typedef struct { int16_t x, y, w; } Plat; // middle, top, half the width
+typedef struct {
+    Man man[MAXP];
+    Ball ball[BALLS];
+    Fx fx[FXS];
+    Plat plat[PLATS];
+    int32_t cam, gift_x, gift_y, gift_vy, ko_at, last_out, team_out[2];
+    int16_t stage, w, left, right, plats, gift_on, gift_t, gift_in, next_fx, end, ko_who, ko_by, full;
+} Brawl;
+
+// ---- the stages: a main floor, and thin platforms: across in % of half the floor (from the middle), top, half width, only on wide stages
+typedef struct { int8_t dx; uint8_t y, w, big; } Spot;
+static const Spot stages[4][PLATS] = {
+    { { -58, 100, 13, 0 }, { 58, 100, 13, 0 }, { 0, 72, 24, 0 }, { -86, 74, 12, 1 }, { 86, 74, 12, 1 }, { 0, 0, 0, 2 } }, // a snowy rooftop: chimneys and a sleigh
+    { { -55, 98, 17, 0 }, { 55, 98, 17, 0 }, { 0, 68, 20, 0 }, { -84, 72, 13, 1 }, { 84, 72, 13, 1 }, { 0, 0, 0, 2 } },   // a frozen lake: floating ice
+    { { -48, 96, 20, 0 }, { 48, 96, 20, 0 }, { 0, 66, 16, 0 }, { -86, 70, 12, 1 }, { 86, 70, 12, 1 }, { 0, 0, 0, 2 } },   // a gingerbread house: candy canes
+    { { -62, 100, 15, 0 }, { 62, 100, 15, 0 }, { -24, 70, 15, 0 }, { 24, 70, 15, 0 }, { -90, 76, 12, 1 }, { 90, 76, 12, 1 } }, // a pile of presents
+};
+// the hits: when they start hitting, stop hitting, end; damage, push, push per % of damage, angle (facing right: 0 right, 64 down, 192 up), where (from the feet) and how big
+typedef struct { int8_t from, to, len, dmg; int16_t base, grow; uint8_t angle; int8_t dx, dy, hw, hh; } Hit;
+static const Hit hits[6] = {
+    { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+    { 3, 7, 16, 5, 380, 9, 236, 11, -8, 9, 7 },     // push
+    { 3, 9, 22, 7, 420, 10, 196, 3, -19, 9, 9 },    // uppercut
+    { 4, 22, 26, 8, 320, 8, 56, 0, 1, 9, 6 },       // stomp
+    { 4, 9, 24, 9, 480, 11, 232, 12, -8, 11, 9 },   // big hit: more damage and push with more power
+    { 0, 0, 14, 0, 0, 0, 0, 0, 0, 0, 0 },           // throw: the snowball does the hitting
+};
+
+static int in_play(const Brawl *g, const Match *m, int p) { const Man *q = &g->man[p]; return m->here[p] && q->lives > 0 && !q->resp; } // on the stage (or flying off it)
+static int still_in(const Brawl *g, const Match *m, int p) { return m->here[p] && g->man[p].lives > 0; }
+static int mates(const Match *m, int a, int b) { return m->teams && a >= 0 && b >= 0 && m->team[a] == m->team[b]; }
+static int team_in(const Brawl *g, const Match *m, int t) { int n = 0; for (int p = 0; p < MAXP; p++) n += still_in(g, m, p) && m->team[p] == t; return n; }
+static int count_in(const Brawl *g, const Match *m) { int n = 0; for (int p = 0; p < MAXP; p++) n += still_in(g, m, p); return n; }
+static int sides_left(const Brawl *g, const Match *m) { return m->teams ? (team_in(g, m, 0) > 0) + (team_in(g, m, 1) > 0) : count_in(g, m); }
+static void effect(Brawl *g, const Match *m, int kind, int x, int y, int who, int dir) {
+    g->fx[g->next_fx] = (Fx){ x, y, kind, who, dir, 0, m->tick + 1 };
+    g->next_fx = (g->next_fx + 1) % FXS;
+}
+
+static void start(void *state, Match *m) {
+    Brawl *g = state;
+    int n = m->players, seats[MAXP], k = 0;
+    g->w = n <= 4 ? 240 : n <= 6 ? 288 : n <= 8 ? 336 : 384;
+    int half = g->w * 36 / 100;
+    g->left = g->w / 2 - half; g->right = g->w / 2 + half;
+    g->stage = rnd(m, 4);
+    for (int i = 0; i < PLATS; i++) {
+        const Spot *s = &stages[g->stage][i];
+        if (s->big == 2 || (s->big && n <= 4)) continue;
+        g->plat[g->plats++] = (Plat){ g->w / 2 + s->dx * half / 100, s->y, s->w };
+    }
+    g->full = n >= 7 ? 2 : 3;
+    for (int p = 0; p < MAXP; p++) if (m->here[p]) seats[k++] = p;
+    for (int i = k - 1; i > 0; i--) { int j = rnd(m, i + 1), s = seats[i]; seats[i] = seats[j]; seats[j] = s; }
+    if (m->teams) for (int i = 0, reds = 0; i < k; i++) if (m->team[seats[i]] == 0) { int s = seats[i]; seats[i] = seats[reds]; seats[reds++] = s; } // red on the left
+    for (int i = 0; i < k; i++) {
+        Man *q = &g->man[seats[i]];
+        q->x = (g->left + 8 + (g->right - g->left - 16) * (2 * i + 1) / (2 * k)) * ONE;
+        q->y = FLOOR_Y * ONE;
+        q->face = q->x < g->w / 2 * ONE ? 1 : -1;
+        q->ground = 1; q->jumps = 1; q->lift = 1;
+        q->lives = g->full;
+        q->by = NOBODY;
+        m->score[seats[i]] = 1000000 + g->full * 10000;
+    }
+    g->cam = (g->w / 2 - GW / 2) * ONE;
+    g->gift_in = 420 + rnd(m, 240);
+    g->ko_who = NOBODY;
+    g->last_out = -100;
+}
+
+// ---- standing, landing, the walls of the main floor
+static int on_floor(const Brawl *g, int x) { return x >= g->left * ONE && x <= g->right * ONE; }
+static int plat_under(const Brawl *g, int x, int y) { // the platform whose top is exactly at y, or -1
+    for (int i = 0; i < g->plats; i++) if (y == g->plat[i].y * ONE && abs(x - g->plat[i].x * ONE) <= g->plat[i].w * ONE) return i;
+    return -1;
+}
+static int fall(int vy) { return vy >= FALL ? vy : vy + GRAV > FALL ? FALL : vy + GRAV; }
+static void land(Brawl *g, Match *m, Man *q, int p, int top) {
+    if (q->vy > 500) sfx(m, SFX_LAND, p);
+    q->y = top * ONE; q->vy = 0; q->ground = 1; q->jumps = 1; q->lift = 1;
+    if (q->atk == AT_STOMP) { q->atk_t = hits[AT_STOMP].to; effect(g, m, FX_PUFF, q->x / ONE, top, p, 0); }
+    if (q->stun > 6) q->stun = 6;
+}
+static void move(Brawl *g, Match *m, int p) {
+    Man *q = &g->man[p];
+    int was = q->y, ny = q->y + q->vy, top = FLOOR_Y * ONE;
+    // up and down
+    if (q->vy >= 0 && on_floor(g, q->x) && was <= top && ny >= top) { land(g, m, q, p, FLOOR_Y); }
+    else {
+        int landed = 0;
+        if (q->vy >= 0 && !q->drop) for (int i = 0; i < g->plats && !landed; i++) {
+            const Plat *k = &g->plat[i];
+            if (abs(q->x - k->x * ONE) <= k->w * ONE && was <= k->y * ONE && ny >= k->y * ONE) { land(g, m, q, p, k->y); landed = 1; }
+        }
+        if (!landed) q->y = ny;
+    }
+    // across: the main floor is a block, with walls
+    int nx = q->x + q->vx;
+    if (q->y > top && nx + 5 * ONE > g->left * ONE && nx - 5 * ONE < g->right * ONE) {
+        if (q->y - top < 14 * ONE && q->vy < 300) { q->x = clampi(nx, g->left * ONE, g->right * ONE); land(g, m, q, p, FLOOR_Y); } // nearly up: climb onto it
+        else { q->x = q->x < g->w / 2 * ONE ? (g->left - 5) * ONE : (g->right + 5) * ONE; q->vx = 0; }
+    } else q->x = nx;
+    if (q->ground && !(q->y == top && on_floor(g, q->x)) && (q->drop || plat_under(g, q->x, q->y) < 0)) q->ground = 0; // walked off
+}
+
+// ---- hitting
+static void knock(Brawl *g, Match *m, int p, int by, int dmg, int speed_base, int grow, int angle, int face) {
+    Man *q = &g->man[p];
+    q->dmg = clampi(q->dmg + dmg, 0, 999);
+    int speed = speed_base + grow * q->dmg, a = face < 0 ? (128 - angle) & 255 : angle;
+    q->vx = icos(a) * speed / 256; q->vy = isin(a) * speed / 256;
+    if (q->ground && q->vy > 0) q->vy = -q->vy / 2; // stomped on the ground: bounces up
+    q->ground = 0; q->stun = clampi(6 + speed / 64, 8, 50); q->safe = HIT_SAFE;
+    q->atk = AT_NONE; q->atk_t = q->charge = q->cool = 0;
+    q->jumps = 1; q->lift = 1; // you can always try to come back
+    q->by = by; q->by_at = m->tick;
+    effect(g, m, speed > 1100 ? FX_BIG : FX_SPARK, q->x / ONE, q->y / ONE - 8, by, face);
+    sfx(m, speed > 1100 ? SFX_SMASH : SFX_BUMP, EVERYONE);
+}
+static void throw_ball(Brawl *g, Match *m, int p) {
+    Man *q = &g->man[p];
+    for (int i = 0; i < BALLS; i++) if (!g->ball[i].left) { g->ball[i] = (Ball){ q->x + q->face * 8 * ONE, q->y - 9 * ONE, q->face * 1000, p, 48 }; break; }
+    q->ball = 0;
+    sfx(m, SFX_WHOOSH, p);
+}
+static void attack(Brawl *g, Match *m, int p, int kind) {
+    Man *q = &g->man[p];
+    q->atk = kind; q->atk_t = 0; q->hitmask = 0; q->want_a = 0;
+    if (kind == AT_UP && q->lift) { if (!q->ground) q->lift = 0; q->vy = -LIFT; q->ground = 0; } // once per jump: it lifts you
+    if (kind == AT_STOMP) q->vy = STOMP_V;
+    if (kind == AT_THROW) throw_ball(g, m, p);
+    else sfx(m, kind == AT_BIG ? SFX_CAST : SFX_WHOOSH, p);
+}
+static void step_hits(Brawl *g, Match *m) {
+    for (int p = 0; p < MAXP; p++) {
+        Man *q = &g->man[p];
+        if (!in_play(g, m, p) || !q->atk || q->atk == AT_THROW) continue;
+        const Hit *h = &hits[q->atk];
+        if (q->atk_t < h->from || q->atk_t >= h->to) continue;
+        int hx = q->x / ONE + h->dx * q->face, hy = q->y / ONE + h->dy, grow = h->grow, base = h->base, dmg = h->dmg;
+        if (q->atk == AT_BIG) { dmg += q->power / 2; base += q->power * 28; }
+        for (int o = 0; o < MAXP; o++) {
+            Man *v = &g->man[o];
+            if (o == p || !in_play(g, m, o) || mates(m, o, p) || v->safe || v->cloud || q->hitmask >> o & 1) continue;
+            if (abs(v->x / ONE - hx) > h->hw + 5 || v->y / ONE - 14 > hy + h->hh || v->y / ONE < hy - h->hh) continue;
+            q->hitmask |= 1 << o;
+            knock(g, m, o, p, dmg, base, grow, h->angle, q->face);
+        }
+    }
+    for (int i = 0; i < BALLS; i++) {
+        Ball *b = &g->ball[i];
+        if (!b->left) continue;
+        b->x += b->vx; b->left--;
+        int x = b->x / ONE, y = b->y / ONE, hit = 0;
+        for (int o = 0; o < MAXP && !hit; o++) {
+            Man *v = &g->man[o];
+            if (o == b->by || !in_play(g, m, o) || mates(m, o, b->by) || v->safe || v->cloud || abs(v->x / ONE - x) > 7 || y < v->y / ONE - 15 || y > v->y / ONE + 1) continue;
+            hit = 1;
+            knock(g, m, o, b->by, 7, 450, 7, 232, b->vx > 0 ? 1 : -1);
+        }
+        if (!hit && y > FLOOR_Y && x > g->left && x < g->right) hit = 1;
+        if (hit || !b->left) { effect(g, m, FX_SPLAT, x, y, b->by, 0); b->left = 0; }
+    }
+}
+
+// ---- out, and back on a cloud
+static int slot_x(const Brawl *g, int p) { return g->w / 2 + (p % 5 - 2) * (g->w > 240 ? 34 : 28) + (p >= 5 ? 14 : 0); }
+static void ko(Brawl *g, Match *m, int p) {
+    Man *q = &g->man[p];
+    int x = clampi(q->x / ONE, 0, g->w), y = clampi(q->y / ONE, 18, 150), dir = q->x < 0 ? 0 : q->x > g->w * ONE ? 128 : q->y < 0 ? 192 : 64;
+    effect(g, m, FX_KO, x, y, p, dir);
+    if (q->by >= 0 && m->tick - q->by_at < CREDIT && q->by != p) { g->man[q->by].kos++; g->ko_by = q->by; } else g->ko_by = NOBODY;
+    g->ko_who = p; g->ko_at = m->tick + 1;
+    q->lives--;
+    q->atk = q->charge = q->ball = q->stun = 0;
+    q->vx = q->vy = 0;
+    if (q->lives > 0) { q->resp = RESPAWN; sfx(m, SFX_CRASH, EVERYONE); return; }
+    if (m->tick - g->last_out > GRACE) g->last_out = m->tick;
+    q->out_at = m->tick;
+    q->cx = clampi(q->x, 20 * ONE, (g->w - 20) * ONE); q->cy = 40 * ONE;
+    q->idle = 100;
+    sfx(m, SFX_AWW, p); sfx(m, SFX_CRASH, EVERYONE);
+}
+static void respawn(Brawl *g, Match *m, int p) {
+    Man *q = &g->man[p];
+    q->x = slot_x(g, p) * ONE; q->y = 46 * ONE; q->vx = q->vy = 0;
+    q->dmg = 0; q->cloud = CLOUD; q->safe = SAFE; q->ground = 1; q->jumps = 1; q->lift = 1; q->by = NOBODY;
+    q->face = q->x < g->w / 2 * ONE ? 1 : -1;
+    sfx(m, SFX_GLINT, p);
+}
+static int followed(const Brawl *g, const Match *m, int p) { // a cloud drifts after who got them, or the one with the most lives
+    int best = NOBODY, by = p < 0 ? NOBODY : g->man[p].by;
+    if (by >= 0 && in_play(g, m, by)) return by;
+    for (int o = 0; o < MAXP; o++) if (in_play(g, m, o) && (best < 0 || g->man[o].lives > g->man[best].lives)) best = o;
+    return best;
+}
+static void step_cloud(Brawl *g, Match *m, int p) { // who is out: a cloud that floats and watches. It does nothing to anyone
+    Man *q = &g->man[p];
+    int b = m->held[p], dx = (b & BTN_RIGHT ? 1 : 0) - (b & BTN_LEFT ? 1 : 0), dy = (b & BTN_DOWN ? 1 : 0) - (b & BTN_UP ? 1 : 0);
+    if (m->tick - q->out_at < 60) return;
+    if (dx || dy) { q->idle = 0; q->cx += dx * 2 * ONE; q->cy += dy * 2 * ONE; }
+    else if (q->idle < 100) q->idle++;
+    else {
+        int o = followed(g, m, p);
+        if (o >= 0) {
+            q->cx += clampi(g->man[o].x + ((p * 37) % 60 - 30) * ONE - q->cx, -8 * ONE, 8 * ONE) / 8;
+            q->cy += clampi(g->man[o].y - 40 * ONE - q->cy, -8 * ONE, 8 * ONE) / 8;
+        }
+    }
+    q->cx = clampi(q->cx, 8 * ONE, (g->w - 8) * ONE); q->cy = clampi(q->cy, 24 * ONE, 140 * ONE);
+}
+
+// ---- one person
+static void step_man(Brawl *g, Match *m, int p) {
+    Man *q = &g->man[p];
+    int held = m->held[p], press = m->pressed[p], dx = (held & BTN_RIGHT ? 1 : 0) - (held & BTN_LEFT ? 1 : 0), over = g->end > 0;
+    if (q->resp) { if (--q->resp == 0) respawn(g, m, p); return; }
+    if (q->safe) q->safe--;
+    if (q->drop) q->drop--;
+    if (q->cool) q->cool--;
+    q->want_a = press & BTN_A ? BUFFER : q->want_a ? q->want_a - 1 : 0;
+    q->walking = 0;
+    if (over) { held = press = dx = 0; q->want_a = 0; q->charge = 0; }
+    if (q->cloud) { // on the cloud: it waits for you, 2 seconds at most
+        q->cloud--;
+        if (dx || press & (BTN_A | BTN_B | BTN_DOWN)) q->cloud = 0;
+        if (q->cloud) { q->want_a = 0; return; }
+        q->ground = 0;
+    }
+    if (q->stun) { // flying: no control
+        q->stun--;
+        q->vx = q->vx * TUMBLE / 256;
+        q->vy = fall(q->vy);
+        move(g, m, p);
+        return;
+    }
+    // an attack goes on to its end
+    if (q->atk) {
+        if (++q->atk_t >= hits[q->atk].len) { q->atk = AT_NONE; q->cool = 3; }
+    }
+    // A: the charge starts on the press and hits on letting go. With a direction, or a snowball, it hits at once
+    if (!q->atk && !q->cool && !q->charge && q->want_a) {
+        if (held & BTN_UP) attack(g, m, p, AT_UP);
+        else if (q->ball) { if (dx) q->face = dx; attack(g, m, p, AT_THROW); }
+        else if (held & BTN_DOWN && !q->ground) attack(g, m, p, AT_STOMP);
+        else { q->charge = 1; q->want_a = 0; if (dx) q->face = dx; }
+    } else if (q->charge) {
+        if (!(held & BTN_A)) {
+            int c = q->charge;
+            q->charge = 0;
+            if (c < TAP) attack(g, m, p, AT_PUSH);
+            else { q->power = (c - TAP) * 16 / (FULL - TAP); attack(g, m, p, AT_BIG); }
+        } else if (q->charge < FULL && ++q->charge == FULL) sfx(m, SFX_PP_CHARGED, p);
+    }
+    // B: jump, and once more in the air
+    if (press & BTN_B && !q->atk) {
+        if (q->ground) { q->vy = -JUMP; q->ground = 0; sfx(m, SFX_JUMP, p); }
+        else if (q->jumps) { q->vy = -DJUMP; q->jumps = 0; sfx(m, SFX_HOP, p); effect(g, m, FX_PUFF, q->x / ONE, q->y / ONE, p, 0); }
+    }
+    if (press & BTN_DOWN && q->ground && q->y != FLOOR_Y * ONE) { q->drop = 12; q->ground = 0; } // down through a thin platform
+    // walking: slower while charging, and you keep facing the way you hit
+    int busy = q->atk && q->atk != AT_UP && q->atk != AT_STOMP;
+    int want = dx * (q->charge > TAP ? WALK / 3 : busy && q->ground ? 0 : q->ground ? WALK : AIR), acc = q->ground ? (dx ? ACC : FRICT) : AACC;
+    if (q->vx < want) q->vx = q->vx + acc > want ? want : q->vx + acc;
+    else if (q->vx > want) q->vx = q->vx - acc < want ? want : q->vx - acc;
+    if (dx && !q->atk && !q->charge) q->face = dx;
+    if (dx && q->ground) q->walking = 1;
+    if (!q->ground) q->vy = fall(q->vy);
+    move(g, m, p);
+}
+
+static void scores(Brawl *g, Match *m) { // most lives, then least damage. Out: later is better
+    for (int p = 0; p < MAXP; p++) {
+        const Man *q = &g->man[p];
+        if (q->lives > 0) m->score[p] = 1000000 + q->lives * 10000 - q->dmg;
+    }
+    if (m->teams) for (int k = 0; k < 2; k++) {
+        int lives = 0, dmg = 0;
+        for (int p = 0; p < MAXP; p++) if (still_in(g, m, p) && m->team[p] == k) { lives += g->man[p].lives; dmg += g->man[p].dmg; }
+        if (!g->team_out[k] && !lives) g->team_out[k] = g->team_out[!k] && m->tick + 1 - g->team_out[!k] <= GRACE ? g->team_out[!k] : m->tick + 1;
+        for (int p = 0; p < MAXP; p++) if (m->team[p] == k && m->score[p]) m->score[p] = g->team_out[k] ? g->team_out[k] : 1000000 + lives * 10000 - clampi(dmg, 0, 9999);
+    }
+}
+
+static void step(void *state, Match *m) {
+    Brawl *g = state;
+    int t = m->tick;
+    for (int p = 0; p < MAXP; p++) { // someone who left is out right now
+        Man *q = &g->man[p];
+        if (m->here[p] || !q->lives || m->over) continue;
+        if (t - g->last_out > GRACE) g->last_out = t;
+        q->lives = 0; q->out_at = t;
+        m->score[p] = g->last_out + 1;
+    }
+    for (int p = 0; p < MAXP; p++) {
+        if (still_in(g, m, p)) step_man(g, m, p);
+        else if (m->here[p]) step_cloud(g, m, p);
+    }
+    // people on the ground don't stand right inside each other
+    for (int p = 0; p < MAXP; p++) for (int o = p + 1; o < MAXP; o++) {
+        Man *a = &g->man[p], *b = &g->man[o];
+        if (!in_play(g, m, p) || !in_play(g, m, o) || !a->ground || !b->ground || a->y != b->y || a->cloud || b->cloud || abs(a->x - b->x) >= 8 * ONE) continue;
+        int s = a->x < b->x || (a->x == b->x && p < o) ? -1 : 1;
+        a->x += s * 48; b->x -= s * 48;
+    }
+    if (!g->end) step_hits(g, m);
+    for (int p = 0; p < MAXP && !g->end; p++) { // off the screen area: a life gone
+        Man *q = &g->man[p];
+        if (!in_play(g, m, p)) continue;
+        if (q->x < -BLAST_X * ONE || q->x > (g->w + BLAST_X) * ONE || q->y < BLAST_TOP * ONE || q->y > BLAST_BOT * ONE) {
+            ko(g, m, p);
+            if (!q->lives) m->score[p] = g->last_out + 1;
+        }
+    }
+    // the present: falls, waits a while, and gives a snowball to the first one who touches it
+    if (g->gift_on) {
+        if (g->gift_vy >= 0) {
+            int ny = g->gift_y + g->gift_vy, top = -1;
+            if (on_floor(g, g->gift_x) && g->gift_y <= FLOOR_Y * ONE && ny >= FLOOR_Y * ONE) top = FLOOR_Y;
+            for (int i = 0; i < g->plats; i++) if (abs(g->gift_x - g->plat[i].x * ONE) <= g->plat[i].w * ONE && g->gift_y <= g->plat[i].y * ONE && ny >= g->plat[i].y * ONE) top = g->plat[i].y;
+            if (top >= 0) { g->gift_y = top * ONE; g->gift_vy = -1; sfx(m, SFX_LAND, EVERYONE); }
+            else { g->gift_y = ny; g->gift_vy = g->gift_vy + 20 > 600 ? 600 : g->gift_vy + 20; }
+        }
+        int gone = ++g->gift_t > GIFT_LIFE || g->gift_y > BLAST_BOT * ONE;
+        for (int p = 0; p < MAXP && !gone; p++) {
+            const Man *q = &g->man[p];
+            if (!in_play(g, m, p) || q->ball || q->cloud || q->stun || abs(q->x - g->gift_x) > 11 * ONE || abs(q->y - g->gift_y) > 14 * ONE) continue;
+            g->man[p].ball = 1; gone = 1;
+            effect(g, m, FX_PUFF, g->gift_x / ONE, g->gift_y / ONE, p, 0);
+            sfx(m, SFX_CATCH, p);
+        }
+        if (gone) { g->gift_on = 0; g->gift_in = 540 + rnd(m, 360); }
+    } else if (!g->end && --g->gift_in <= 0) {
+        g->gift_on = 1; g->gift_t = 0; g->gift_vy = 0;
+        g->gift_x = (g->left + 14 + rnd(m, g->right - g->left - 28)) * ONE; g->gift_y = 10 * ONE;
+        sfx(m, SFX_GLINT, EVERYONE);
+    }
+    // the camera follows the middle of everyone still on the stage
+    int sum = 0, n = 0;
+    for (int p = 0; p < MAXP; p++) if (in_play(g, m, p)) { sum += clampi(g->man[p].x / ONE, 0, g->w); n++; }
+    int aim = clampi(n ? sum / n : g->w / 2, GW / 2, g->w - GW / 2) - GW / 2;
+    g->cam += (aim * ONE - g->cam) / 10;
+    if (abs(aim * ONE - g->cam) < 40) g->cam = aim * ONE;
+    scores(g, m);
+    if (t >= LENGTH - 300 && t < LENGTH && t % 60 == 0 && !g->end) sfx(m, SFX_COUNTDOWN, EVERYONE);
+    if (!g->end && (sides_left(g, m) <= 1 || t >= LENGTH)) {
+        g->end = 1;
+        sfx(m, SFX_WHISTLE, EVERYONE);
+        for (int p = 0; p < MAXP; p++) { g->man[p].atk = g->man[p].charge = 0; if (still_in(g, m, p)) sfx(m, SFX_RECORD, p); }
+        for (int i = 0; i < BALLS; i++) g->ball[i].left = 0;
+    } else if (g->end && ++g->end > END) m->over = 1;
+}
+
+// ---- the picture
+static unsigned hash(int x, int y) { unsigned h = x * 374761393u + y * 668265263u; h = (h ^ h >> 13) * 1274126177u; return h ^ h >> 16; }
+static int hud_top(const Match *m) { return count_here(m) > 5 ? 150 : 158; }
+static void bands(const uint16_t *c, int n, int top, int bottom) { for (int i = 0; i < n; i++) rect(0, top + (bottom - top) * i / n, GW, (bottom - top) / n + 1, c[i]); }
+
+static void draw_back(const Brawl *g, int ox, int tick) {
+    if (g->stage == 0) { // night over the town
+        static const uint16_t sky[5] = { RGB(16, 20, 56), RGB(20, 28, 68), RGB(28, 36, 84), RGB(36, 48, 100), RGB(48, 60, 116) };
+        bands(sky, 5, 0, 150);
+        for (int i = 0; i < 40; i++) { unsigned h = hash(i, 1); int x = (int)(h % 400) + ox / 6, y = 16 + (int)(h / 400 % 90); if (x >= 0 && x < GW) rect(x, y, 1, 1, (h >> 20) % 5 == (unsigned)(tick / 20 % 5) ? RGB(248, 248, 200) : RGB(176, 184, 224)); }
+        disc(196 + ox / 8, 38, 11, 11, RGB(248, 240, 200)); disc(201 + ox / 8, 35, 9, 9, sky[0]);
+        for (int k = -1; k < 12; k++) { // houses far away
+            int x = k * 40 + ox / 3 % 40, h = 26 + (int)(hash(k - (ox / 3) / 40, 2) % 30), y = 140 - h;
+            rect(x, y, 34, h + 20, RGB(32, 40, 84)); rect(x - 2, y - 3, 38, 4, RGB(200, 212, 240));
+            for (int w = 0; w < 2; w++) if (hash(k - (ox / 3) / 40, 3 + w) & 1) rect(x + 7 + w * 14, y + 8, 5, 6, RGB(248, 208, 96));
+        }
+    } else if (g->stage == 1) { // a winter day by the lake
+        static const uint16_t sky[5] = { RGB(120, 168, 232), RGB(140, 184, 240), RGB(160, 200, 244), RGB(184, 216, 248), RGB(208, 228, 248) };
+        bands(sky, 5, 0, 120);
+        for (int x = 0; x < GW; x++) { int wx = x - ox / 4, h = 30 + (isin(wx * 2) * 14 + isin(wx * 5 + 40) * 8) / 256; rect(x, 118 - h, 1, h + 2, RGB(176, 196, 232)); rect(x, 118 - h, 1, 2, RGB(224, 232, 248)); }
+        for (int k = -1; k < 14; k++) { int x = k * 22 + ox / 2 % 22; sprite(&art_obstacles, hash(k - (ox / 2) / 22, 5) & 1, x, 108, 0); }
+        rect(0, 118, GW, 62, RGB(40, 88, 152));
+        for (int i = 0; i < 14; i++) { unsigned h = hash(i, 7); int x = (int)((h % 300) + tick / 4 + ox / 2) % 300 - 30; rect(x, 132 + (int)(h / 300 % 30), 12, 1, RGB(96, 144, 208)); }
+    } else if (g->stage == 2) { // candy land at sunset
+        static const uint16_t sky[5] = { RGB(184, 96, 168), RGB(216, 120, 168), RGB(240, 152, 168), RGB(248, 184, 168), RGB(248, 208, 176) };
+        bands(sky, 5, 0, 150);
+        for (int k = -1; k < 8; k++) { // lollipops and gumdrop hills
+            int x = k * 48 + ox / 3 % 48, s = k - (ox / 3) / 48, c = hash(s, 9) % 3;
+            static const uint16_t pop[3] = { RGB(232, 64, 96), RGB(96, 168, 232), RGB(120, 200, 104) };
+            rect(x + 1, 80, 2, 60, RGB(248, 240, 232));
+            disc(x + 2, 76, 10, 10, pop[c]); ellipse(x + 2, 76, 6, 6, RGB(248, 240, 232)); ellipse(x + 2, 76, 3, 3, RGB(248, 240, 232));
+            disc(x + 26, 140, 18, 16, c ? RGB(176, 80, 144) : RGB(208, 112, 88));
+        }
+    } else { // a living room at night, the tree behind
+        rect(0, 0, GW, 150, RGB(112, 40, 52));
+        for (int x = (ox / 3) % 16 - 16; x < GW; x += 16) rect(x, 0, 6, 150, RGB(124, 48, 60));
+        int tx = 120 + ox / 3 + (g->w - GW) / 6;
+        rect(tx - 4, 118, 9, 24, RGB(88, 56, 32));
+        for (int i = 0; i < 4; i++) { int w = 16 + i * 12, y = 34 + i * 22; for (int r = 0; r < 26; r++) rect(tx - w * r / 26, y + r, 2 * w * r / 26 + 1, 1, RGB(32, 112, 64)); }
+        for (int i = 0; i < 16; i++) { unsigned h = hash(i, 11); int y = 44 + (int)(h % 80), w = 6 + (y - 34) / 2; static const uint16_t bulbs[4] = { RGB(248, 64, 64), RGB(248, 208, 48), RGB(96, 176, 248), RGB(248, 248, 248) }; rect(tx - w + (int)(h / 80 % (2 * w)), y, 2, 2, bulbs[(i + tick / 30) & 3]); }
+        sprite(&art_ornaments, 21, tx, 28, 0);
+        rect(0, 142, GW, 38, RGB(120, 72, 40));
+        for (int x = (ox / 2) % 30 - 30; x < GW; x += 30) rect(x, 142, 1, 38, RGB(96, 56, 32));
+    }
+}
+static void draw_stage(const Brawl *g, int ox, int tick) {
+    int l = ox + g->left, r = ox + g->right, w = r - l, y = FLOOR_Y;
+    if (g->stage == 0) { // a brick house top: chimneys under the side platforms, a sleigh up in the middle
+        for (int i = 0; i < g->plats; i++) { const Plat *k = &g->plat[i]; if (k->y >= 96) { int x = ox + k->x; rect(x - k->w + 2, k->y, 2 * k->w - 4, y - k->y, RGB(152, 56, 48)); for (int b = k->y + 4; b < y; b += 5) rect(x - k->w + 2, b, 2 * k->w - 4, 1, RGB(112, 40, 40)); } }
+        rect(l, y, w, GH - y, RGB(160, 64, 52));
+        for (int b = y + 6, row = 0; b < GH; b += 6, row++) { rect(l, b, w, 1, RGB(112, 44, 40)); for (int x = l + (row & 1) * 6; x < r; x += 12) rect(x, b - 5, 1, 5, RGB(112, 44, 40)); }
+        for (int x = l + 18; x < r - 20; x += 46) { rect(x, y + 12, 16, 14, RGB(64, 40, 40)); rect(x + 1, y + 13, 14, 12, RGB(248, 200, 96)); rect(x + 7, y + 13, 2, 12, RGB(120, 72, 48)); rect(x + 1, y + 18, 14, 2, RGB(120, 72, 48)); }
+        rect(l - 3, y - 3, w + 6, 6, RGB(248, 248, 248)); rect(l - 3, y + 3, w + 6, 1, RGB(184, 204, 240));
+        for (int x = l; x < r; x += 9) disc(x + 4, y - 3, 4, 2, RGB(248, 248, 248));
+    } else if (g->stage == 1) { // a thick slab of ice
+        rect(l, y, w, GH - y, RGB(152, 208, 232)); rect(l, y, w, 3, RGB(232, 248, 252)); rect(l, y + 3, w, 2, RGB(200, 232, 244));
+        for (int i = 0; i < 9; i++) { int x = l + (int)(hash(i, 13) % (unsigned)(w - 20)) + 10, d = (int)(hash(i, 14) % 14); line(x, y + 6 + d, x + 7, y + 12 + d, RGB(112, 176, 208)); line(x + 7, y + 12 + d, x + 4, y + 18 + d, RGB(112, 176, 208)); }
+        rect(l, y, 1, GH - y, RGB(232, 248, 252)); rect(r - 1, y, 1, GH - y, RGB(96, 160, 200));
+    } else if (g->stage == 2) { // a gingerbread wall with icing
+        rect(l, y, w, GH - y, RGB(176, 104, 48));
+        for (int x = l + 10; x < r - 10; x += 22) { disc(x + 6, y + 18, 4, 4, (x / 22) % 2 ? RGB(232, 56, 72) : RGB(80, 192, 96)); }
+        rect(l, y, w, 4, RGB(248, 248, 248));
+        for (int x = l; x < r; x += 6) rect(x + 1, y + 4, 4, 2 + (x / 6) % 3 * 2, RGB(248, 248, 248));
+        rect(l, y + 34, w, 2, RGB(248, 248, 248));
+    } else { // one long present
+        rect(l, y, w, GH - y, RGB(200, 40, 56)); rect(l, y, w, 4, RGB(232, 72, 88));
+        for (int x = l + 4; x < r; x += 10) rect(x, y + 6, 1, GH - y, RGB(176, 32, 48));
+        int mid = l + w / 2; rect(mid - 4, y, 9, GH - y, RGB(248, 200, 48)); rect(l, y + 14, w, 6, RGB(248, 200, 48));
+        disc(mid - 7, y - 2, 6, 4, RGB(248, 200, 48)); disc(mid + 7, y - 2, 6, 4, RGB(248, 200, 48)); disc(mid, y, 3, 3, RGB(208, 152, 32));
+    }
+    for (int i = 0; i < g->plats; i++) {
+        const Plat *k = &g->plat[i];
+        int x = ox + k->x - k->w, pw = 2 * k->w, py = k->y;
+        if (g->stage == 0) {
+            if (py >= 96) { rect(x - 1, py, pw + 2, 4, RGB(120, 120, 136)); rect(x - 2, py - 2, pw + 4, 3, RGB(248, 248, 248)); }
+            else { // the sleigh
+                rect(x, py, pw, 7, RGB(200, 40, 48)); rect(x, py, pw, 2, RGB(248, 200, 48)); rect(x - 2, py - 2, pw + 4, 3, RGB(248, 248, 248));
+                line(x + 2, py + 9, x + pw - 2, py + 9, RGB(248, 200, 48)); line(x + pw - 2, py + 9, x + pw + 2, py + 5, RGB(248, 200, 48));
+            }
+        } else if (g->stage == 1) {
+            int bob = (tick / 40 + i) & 1;
+            disc(x + k->w, py + 4 + bob, k->w + 2, 5, RGB(40, 88, 152)); disc(x + k->w, py + 3 + bob, k->w + 1, 4, RGB(152, 208, 232)); rect(x, py + bob, pw, 3, RGB(248, 252, 252));
+        } else if (g->stage == 2) {
+            rect(x, py, pw, 5, RGB(248, 248, 248));
+            for (int s = 0; s < pw; s += 6) rect(x + s, py, 3, 5, RGB(224, 40, 56));
+            rect(x, py + 5, pw, 1, RGB(144, 32, 48));
+        } else {
+            static const uint16_t box[4] = { RGB(64, 136, 232), RGB(64, 176, 88), RGB(176, 88, 208), RGB(248, 160, 40) };
+            rect(x, py, pw, 9, box[i & 3]); rect(x - 1, py, pw + 2, 3, RGB(248, 248, 248)); rect(x + k->w - 2, py, 4, 9, RGB(248, 248, 248));
+        }
+    }
+}
+
+static void pointer(int x, int y, int angle, int color) { // a small arrow
+    for (int pass = 0; pass < 2; pass++) for (int i = 0; i < 8; i++) { int r = (7 - i) / 2 + !pass; disc(x + icos(angle) * i / 256, y + isin(angle) * i / 256, r, r, pass ? color : RGB(32, 24, 40)); }
+}
+static void head(const Match *m, int p, int x, int y) { Sheet s = art_mini[m->who[p]]; s.h = 11; sprite(&s, 0, x, y, 0); }
+static int cheering(const Brawl *g, const Match *m, int p) { return g->end > 20 && still_in(g, m, p); }
+static void draw_man(const Brawl *g, const Match *m, int p, int ox, int me) {
+    const Man *q = &g->man[p];
+    const Sheet *s = &art_mini[m->who[p]];
+    int x = ox + q->x / ONE, feet = q->y / ONE, y = feet - 6, flip = q->face < 0, f = MINI_SIDE;
+    if (x < -10 || x > GW + 10 || feet < -4) return;
+    if (q->cloud) { // the little cloud you come back on
+        for (int k = 0; k < 2; k++) { int e = !k, c = k ? RGB(248, 248, 248) : RGB(136, 160, 208); disc(x, feet + 3, 12 + e, 3 + e, c); disc(x - 7, feet + 1, 5 + e, 4 + e, c); disc(x + 7, feet + 1, 5 + e, 4 + e, c); }
+    }
+    if (q->stun) f = q->stun > 14 && abs(q->vx) + abs(q->vy) > 900 ? MINI_ROLL + (m->tick / 3 & 3) : MINI_HIT;
+    else if (q->atk == AT_UP) f = MINI_THROW + 1;
+    else if (q->atk == AT_STOMP) f = MINI_THROW;
+    else if (q->atk) f = q->atk_t < hits[q->atk].to + 2 ? MINI_THROW + 2 : MINI_SIDE;
+    else if (q->charge) f = MINI_WINDUP + 2;
+    else if (q->cloud) f = MINI_DOWN;
+    else if (!q->ground) f = MINI_SIDE + 1;
+    else if (q->walking) f = MINI_SIDE + walk_frame(m->tick);
+    if (cheering(g, m, p)) { f = MINI_CHEER; flip = 0; y -= m->tick / 8 % 2 * 3; }
+    if (q->stun && f >= MINI_ROLL) flip = q->vx < 0;
+    // the ring in their color, flat at the feet
+    ellipse(x, feet + 1, 7, 2, shade_of(m, p)); ellipse(x, feet, 7, 2, color_of(m, p));
+    sprite(s, f, x, y, flip);
+    if (q->safe > HIT_SAFE && q->safe / 4 & 1) sprite_flat(s, f, x, y, flip, RGB(248, 248, 248));
+    else if (q->stun && q->stun > 20 && m->tick / 2 & 1) sprite_flat(s, f, x, y, flip, color_of(m, p));
+    if (q->ball) sprite(&art_snowball, 0, x + q->face * 7, y + 2, 0);
+    if (q->charge > TAP) sprite(&art_charge, q->charge >= FULL ? (m->tick / 4 & 1 ? 4 : 3) : (q->charge - TAP) * 4 / (FULL - TAP), x, y - 13, 0);
+    else if (p == me) sprite(&art_arrow, m->tick / 16 & 1, x, y - 15 < 22 ? 22 : y - 15, 0);
+    // a quick white swoosh where the hit is
+    if (q->atk && q->atk != AT_THROW && q->atk_t >= hits[q->atk].from && q->atk_t < hits[q->atk].to) {
+        const Hit *h = &hits[q->atk];
+        int hx = x + h->dx * q->face, hy = feet + h->dy;
+        if (q->atk == AT_UP) { ellipse(hx, hy, 8, 5, RGB(248, 248, 248)); rect(hx - 6, hy + 2, 13, 3, color_of(m, p)); }
+        else if (q->atk == AT_STOMP) { ellipse(hx, hy + 2, 8, 3, RGB(248, 248, 248)); }
+        else { int big = q->atk == AT_BIG; for (int k = 0; k < 3; k++) line(hx - q->face * 4, hy - 5 + k * 5, hx + q->face * (4 + big * 3), hy - 3 + k * 3, k == 1 ? color_of(m, p) : RGB(248, 248, 248)); }
+    }
+}
+static void draw_fx(const Brawl *g, const Match *m, int ox, int me) {
+    for (int i = 0; i < FXS; i++) {
+        const Fx *f = &g->fx[i];
+        int ago = m->tick + 1 - f->at, x = ox + f->x, y = f->y;
+        if (!f->at || ago < 0) continue;
+        if (f->kind == FX_SPARK && ago < 8) { int r = 3 + ago; for (int k = 0; k < 4; k++) line(x + icos(k * 64 + 32) * r / 512, y + isin(k * 64 + 32) * r / 512, x + icos(k * 64 + 32) * r / 256, y + isin(k * 64 + 32) * r / 256, RGB(248, 248, 200)); disc(x, y, 2, 2, RGB(248, 248, 248)); }
+        else if (f->kind == FX_BIG && ago < 12) { int r = 5 + ago * 2; for (int k = 0; k < 8; k++) line(x + icos(k * 32) * r / 512, y + isin(k * 32) * r / 512, x + icos(k * 32) * r / 256, y + isin(k * 32) * r / 256, k & 1 ? RGB(248, 200, 48) : RGB(248, 248, 248)); if (ago < 4) disc(x, y, 5, 5, RGB(248, 248, 248)); }
+        else if (f->kind == FX_PUFF && ago < 15) sprite(&art_puff, ago / 5, x, y - 2 - ago / 5, 0);
+        else if (f->kind == FX_SPLAT && ago < 15) sprite(&art_splat, ago / 5, x, y, 0);
+        else if (f->kind == FX_KO && ago < 36) { // a burst at the edge, in their color, pointing back in
+            int ex = clampi(x, 2, GW - 3), ey = clampi(y, 18, hud_top(m) - 4), a = (f->dir + 128) & 255, len = 50 - ago;
+            for (int k = -2; k <= 2; k++) { int b = a + k * 12; line(ex, ey, ex + icos(b) * len / 256, ey + isin(b) * len / 256, k ? color_of(m, f->who) : RGB(248, 248, 248)); }
+            if (ago < 24) { int tx = clampi(ex + icos(a) * 24 / 256, 14, GW - 14), ty = clampi(ey + isin(a) * 18 / 256, 24, hud_top(m) - 10); text(tx, ty, "KO!", f->who == me ? RED : YELLOW); }
+        }
+    }
+}
+static void draw_cloud(const Brawl *g, const Match *m, int p, int ox, int me) { // someone who is out
+    const Man *q = &g->man[p];
+    int x = ox + q->cx / ONE, y = q->cy / ONE + (m->tick + p * 9) / 24 % 2, white = RGB(248, 248, 248), dark = shade_of(m, p);
+    if (m->tick - q->out_at < 60 || x < -12 || x > GW + 12) return;
+    if (p != me) { disc(x, y, 7, 3, dark); disc(x - 1, y - 2, 4, 3, dark); disc(x, y, 6, 2, white); disc(x - 1, y - 2, 3, 2, white); rect(x - 1, y - 1, 3, 2, color_of(m, p)); return; }
+    sprite(&art_mini[m->who[p]], MINI_DOWN, x, y - 7, 0);
+    for (int k = 0; k < 2; k++) { int e = !k, c = k ? white : dark; disc(x, y + 3, 13 + e, 4 + e, c); disc(x - 8, y + 1, 5 + e, 4 + e, c); disc(x + 8, y + 1, 5 + e, 4 + e, c); }
+}
+static void draw_badges(const Brawl *g, const Match *m, int ox) { // people outside the picture: their face at the edge, pointing at them
+    int top = 22, bottom = hud_top(m) - 10;
+    for (int p = 0; p < MAXP; p++) {
+        const Man *q = &g->man[p];
+        if (!in_play(g, m, p)) continue;
+        int px = ox + q->x / ONE, py = q->y / ONE - 7;
+        if (px > -3 && px < GW + 3 && py > 14 && py < hud_top(m)) continue;
+        int x = clampi(px, 11, GW - 12), y = clampi(py, top, bottom), a = iatan(py - y, px - x);
+        if (px == x && py == y) continue;
+        pointer(x + icos(a) * 7 / 256, y + isin(a) * 7 / 256, a, color_of(m, p));
+        disc(x, y, 8, 8, RGB(32, 24, 40)); disc(x, y, 7, 7, color_of(m, p));
+        head(m, p, x, y);
+    }
+}
+static void draw_hud(const Brawl *g, const Match *m, int me) { // everyone's percent and lives, in their color
+    char t[16];
+    int n = count_here(m), top = hud_top(m), two = n > 5, per = two ? 5 : n, sw = GW / (per ? per : 1), k = 0;
+    if (sw > 60) sw = 60;
+    int x0 = (GW - sw * per) / 2;
+    rect(0, top, GW, GH - top, RGB(24, 28, 56)); rect(0, top, GW, 1, RGB(96, 120, 192));
+    for (int p = 0; p < MAXP; p++) {
+        if (!m->here[p]) continue;
+        const Man *q = &g->man[p];
+        int row = two && k >= (n + 1) / 2, col = row ? k - (n + 1) / 2 : k, x = x0 + col * sw, y = top + 1 + row * 15, h = two ? 14 : GH - top - 1;
+        if (two && !row && (n + 1) / 2 < 5) x += sw * (5 - (n + 1) / 2) / 2;
+        if (two && row && n / 2 < 5) x += sw * (5 - n / 2) / 2;
+        k++;
+        rect(x + 1, y + 1, sw - 2, h - 1, p == me ? RGB(56, 64, 112) : RGB(36, 40, 80));
+        rect(x + 1, y + 1, 2, h - 1, color_of(m, p));
+        if (!q->lives) { head(m, p, x + 11, y + (two ? 7 : 10)); text_at(x + 20, y + (two ? 8 : 11), "Out", RED); continue; }
+        head(m, p, x + 11, y + (two ? 7 : 8));
+        snprintf(t, sizeof t, "%d%%", q->dmg);
+        int ink = q->dmg >= 100 ? RED : q->dmg >= 50 ? YELLOW : WHITE, shake = q->stun > 30 ? (m->tick & 1) : 0;
+        text_at(x + 20 + shake, y + (two ? 8 : 8), t, ink);
+        for (int i = 0; i < g->full; i++) { // lives: dots in their color
+            int dx = two ? x + sw - 5 : x + 7 + i * 6, dy = two ? y + 2 + i * 4 : y + 17;
+            rect(dx - 1, dy - 1, 4, 4, RGB(16, 16, 32));
+            rect(dx, dy, 2, 2, i < q->lives ? color_of(m, p) : RGB(72, 80, 112));
+        }
+    }
+}
+static void draw_top(const Brawl *g, const Match *m, int me) {
+    static const Match both = { .teams = 1, .team = { 0, 1 } };
+    char t[40];
+    int left = LENGTH - m->tick, sec = (left > 0 ? left : 0) / 60 + (left > 0 && left % 60 ? 1 : 0);
+    rect(0, 0, GW, 15, RGB(24, 28, 56));
+    if (m->teams) { // like Ice Hockey: each team, its lives, the clock in the middle
+        for (int i = 0; i < 2; i++) {
+            int bx = i ? GW - 88 : 0, mine = me >= 0 && m->team[me] == i, lives = 0;
+            for (int p = 0; p < MAXP; p++) if (still_in(g, m, p) && m->team[p] == i) lives += g->man[p].lives;
+            rect(bx, 0, 88, 14, shade_of(&both, i)); rect(bx, 0, 88, 2, color_of(&both, i));
+            snprintf(t, sizeof t, "%d", lives); text(i ? GW - 78 : 78, 7, t, WHITE);
+            strcpy(t, i ? "Blue" : "Red"); if (mine) strcat(t, " (you)");
+            text(i ? GW - 34 : 34, 7, t, mine ? YELLOW : WHITE);
+        }
+    } else {
+        snprintf(t, sizeof t, "%d left", count_in(g, m)); text_at(GW - 5 - text_width(t), 7, t, WHITE);
+        if (me >= 0 && m->here[me] && g->man[me].lives) { snprintf(t, sizeof t, "Lives %d", g->man[me].lives); text_at(5, 7, t, WHITE); }
+    }
+    snprintf(t, sizeof t, "%d:%02d", sec / 60, sec % 60);
+    text(120, 7, t, sec <= 10 && m->tick / 15 & 1 ? RED : WHITE);
+}
+static void news(int y, const char *t, int ink) { int w = text_width(t) + 12; shade(120 - w / 2, y - 6, w, 13, RGB(24, 32, 72), 18); text(120, y, t, ink); }
+
+static void draw(const void *state, const Match *m, int me) {
+    const Brawl *g = state;
+    char t[60];
+    if (me >= 0 && !m->here[me]) me = -1;
+    const Man *my = me >= 0 ? &g->man[me] : 0;
+    int ox = -(g->cam / ONE);
+    if (my && my->stun > 40) ox += my->stun & 2 ? 1 : -1;
+    draw_back(g, ox, m->tick);
+    draw_stage(g, ox, m->tick);
+    if (g->gift_on && (g->gift_t < GIFT_LIFE - 120 || m->tick / 4 & 1)) sprite(&art_present, 0, ox + g->gift_x / ONE, g->gift_y / ONE - 7, 0);
+    for (int p = 0; p < MAXP; p++) if (in_play(g, m, p) && p != me) draw_man(g, m, p, ox, me);
+    if (my && in_play(g, m, me)) draw_man(g, m, me, ox, me); // yours on top
+    for (int i = 0; i < BALLS; i++) if (g->ball[i].left) sprite(&art_snowball, 0, ox + g->ball[i].x / ONE, g->ball[i].y / ONE, 0);
+    draw_fx(g, m, ox, me);
+    for (int p = 0; p < MAXP; p++) if (m->here[p] && !g->man[p].lives) draw_cloud(g, m, p, ox, me);
+    draw_badges(g, m, ox);
+    draw_top(g, m, me);
+    draw_hud(g, m, me);
+    // the news: who knocked out whom, or what you can do
+    int y = 24;
+    if (my && !my->lives && !g->end) { if (m->tick - my->out_at < 70) text_big(120, 60, "Out!", RED, 2); else if (m->tick - my->out_at < 400) news(y, "+: Fly your cloud", YELLOW); }
+    else if (my && my->cloud) news(y, "Move to jump in!", YELLOW);
+    else if (g->end) news(y, m->tick >= LENGTH ? "Time!" : "Last one standing!", YELLOW);
+    else if (g->ko_who >= 0 && m->tick + 1 - g->ko_at < 120) {
+        if (g->ko_by >= 0) snprintf(t, sizeof t, "%s got %s!", names[m->who[g->ko_by]], names[m->who[g->ko_who]]);
+        else snprintf(t, sizeof t, "%s fell off!", names[m->who[g->ko_who]]);
+        news(y, t, g->ko_who == me || g->ko_by == me ? YELLOW : WHITE);
+    } else if (m->tick < 120) news(y, "Knock them off!", WHITE);
+}
+
+static void icon(int x, int y, int tick) { // one pushes the other off a little snowy platform; he flies, and it starts again
+    int t = tick % 90, fly = t > 30 ? t - 30 : 0;
+    rect(x, y, 48, 32, RGB(40, 56, 128));
+    for (int i = 0; i < 7; i++) rect(x + (i * 19 + 5) % 47, y + (i * 11 + tick / 8) % 20, 1, 1, RGB(200, 220, 248));
+    rect(x + 6, y + 24, 36, 8, RGB(160, 64, 52)); rect(x + 5, y + 22, 38, 3, RGB(248, 248, 248));
+    sprite(&art_mini[ADAM], t > 22 && t < 40 ? MINI_THROW + 2 : t > 8 && t <= 22 ? MINI_WINDUP + 2 : MINI_SIDE, x + 16, y + 15, 0);
+    if (fly > 26 && fly < 44) { int ex = x + 44; for (int k = -1; k <= 1; k++) line(ex, y + 8, ex - 8, y + 8 + k * 5, RGB(248, 200, 48)); } // KO!
+    int bx = x + 30 + fly * 2 / 3, by = y + 15 - fly * (40 - fly) / 40;
+    if (fly < 30) sprite(&art_mini[CHERRY], fly ? MINI_ROLL + (tick / 3 & 3) : MINI_SIDE, bx > x + 40 ? x + 40 : bx, by < y + 6 ? y + 6 : by, !fly);
+    if (t > 30 && t < 36) { disc(x + 28, y + 12, 4, 4, RGB(248, 248, 200)); }
+
+}
+
+// ---- the game playing itself on the how-to page: 4 people, seat 0 shows the line
+static int demo(const void *state, const Match *m, int p, int line) {
+    const Brawl *g = state;
+    const Man *q = &g->man[p];
+    int k = m->tick % 120;
+    if (!still_in(g, m, p) || q->resp) return 0;
+    if (q->cloud) return BTN_DOWN; // jumps off the cloud at once
+    int home = (g->left + 30 + p * (g->right - g->left - 60) / 3) * ONE, go = q->x < home - 6 * ONE ? BTN_RIGHT : q->x > home + 6 * ONE ? BTN_LEFT : 0;
+    if (line < 0 || p) return k < 40 ? go : 0; // the others stand at their place
+    if (line == 0) { // walk up to seat 1, a quick hit, then a big one
+        int to = g->man[1].x + (g->man[1].x > q->x ? -14 : 14) * ONE;
+        if (k < 30) return q->x < to - 3 * ONE ? BTN_RIGHT : q->x > to + 3 * ONE ? BTN_LEFT : 0;
+        return k >= 34 && k < 38 ? BTN_A : k >= 60 && k < 100 ? BTN_A : 0;
+    }
+    if (line == 1) return k < 4 || (k >= 22 && k < 26) ? BTN_B : k < 50 ? (k / 25 & 1 ? BTN_LEFT : BTN_RIGHT) : go;
+    // line 2: jump, uppercut up, and stomp down
+    if (k < 4) return BTN_B;
+    if (k >= 18 && k < 22) return BTN_UP | BTN_A;
+    if (k >= 50 && k < 54) return BTN_DOWN | BTN_A;
+    return k > 80 ? go : 0;
+}
+
+// ---- a CPU player: weak on purpose. It looks again every 5 frames and holds its buttons until then, like a person
+static unsigned luck(const Match *m, int p, unsigned what, unsigned when) { // 0 to 99. The same numbers give the same luck, all game long
+    unsigned game = m->luck, h = what * 0x9E3779B1u ^ (when + 1) * 0x85EBCA6Bu ^ (game * 10 + p + 1) * 0xC2B2AE35u;
+    h = (h ^ h >> 15) * 0x2C1B3C6Du; h = (h ^ h >> 12) * 0x297A2D39u;
+    return (h ^ h >> 15) % 100;
+}
+static int cpu(const void *state, const Match *m, int p) {
+    const Brawl *g = state;
+    const Man *q = &g->man[p];
+    int now = m->tick + (int)luck(m, p, 1, 0), held = m->held[p], form = luck(m, p, 2, 0);
+    int off = q->x < (g->left - 2) * ONE || q->x > (g->right + 2) * ONE || (q->y > FLOOR_Y * ONE && !q->ground);
+    if (now % 2 && !off) return held; // thinks every other frame; off the stage, every frame
+    if (!still_in(g, m, p) || q->resp || g->end) return 0;
+    if (q->cloud) return luck(m, p, 3, now / 30) < 30 ? (q->x < g->w / 2 * ONE ? BTN_RIGHT : BTN_LEFT) : 0;
+    if (q->stun) return 0;
+    int x = q->x / ONE, y = q->y / ONE, a = 0;
+    // off the stage: back to the middle. Now and then it gets it wrong, or waits too long
+    if (off) {
+        int way = x < g->w / 2 ? BTN_RIGHT : BTN_LEFT;
+        if ((int)luck(m, p, 4, now / 40) < 12 + form / 10) return luck(m, p, 5, now / 40) < 50 ? 0 : way ^ (BTN_LEFT | BTN_RIGHT);
+        if (q->vy > 0 && y > FLOOR_Y - 24) {
+            if (q->jumps && !(held & BTN_B)) return way | BTN_B;
+            if (!q->jumps && q->lift && !(held & BTN_A) && y > FLOOR_Y - 14) return way | BTN_UP | BTN_A;
+        }
+        return way;
+    }
+    // a big hit being charged: let go after a while
+    if (q->charge) { // one in four is a big hit. m->tick - q->charge stays the same while it charges
+        unsigned big = luck(m, p, 6, m->tick - q->charge);
+        return big < 25 && q->charge < 22 + (int)big ? held : held & ~BTN_A;
+    }
+    // the present, if it's near
+    if (g->gift_on && !q->ball && abs(g->gift_x / ONE - x) < 70 && luck(m, p, 7, now / 120) < 70) {
+        int dx = g->gift_x / ONE - x, dy = g->gift_y / ONE - y;
+        return (dx > 4 ? BTN_RIGHT : dx < -4 ? BTN_LEFT : 0) | (dy < -20 && q->ground && luck(m, p, 8, now / 20) < 40 ? BTN_B : 0);
+    }
+    // the nearest one it can hit, the same one for a while
+    int best = NOBODY, near = 1 << 30;
+    for (int o = 0; o < MAXP; o++) if (o != p && in_play(g, m, o) && !mates(m, o, p) && !g->man[o].cloud) {
+        int d = abs(g->man[o].x / ONE - x) + abs(g->man[o].y / ONE - y) * 2 + (int)luck(m, p, 10 + o, now / 240) / 2;
+        if (d < near) { near = d; best = o; }
+    }
+    if (best < 0) return 0;
+    const Man *v = &g->man[best];
+    int dx = v->x / ONE - x, dy = v->y / ONE - y, toward = dx > 0 ? BTN_RIGHT : BTN_LEFT, facing = (dx > 0) == (q->face > 0);
+    if (held & BTN_A) return held & ~BTN_A; // let go: a quick push
+    if (luck(m, p, 9, now / 50) < 8) return 0; // stands still for a moment
+    if (q->ball && abs(dy) < 12 && abs(dx) < 140 && luck(m, p, 11, now) < 14) return toward | BTN_A;
+    if (abs(dx) < 20 && abs(dy) < 14 && !q->atk) {
+        unsigned r = luck(m, p, 12, now);
+        if (r < 40 + (unsigned)form / 6) a = BTN_A | (facing ? 0 : toward); // a push
+        else if (r < 46 + (unsigned)form / 6) a = BTN_A | toward | BTN_UP * (dy < -6);
+        if (a) return a;
+        return luck(m, p, 13, now / 30) < 50 ? toward : 0;
+    }
+    if (dy < -20 && abs(dx) < 50 && q->ground && luck(m, p, 14, now / 10) < 25) return toward | BTN_B;
+    if (dy > 20 && q->ground && q->y != FLOOR_Y * ONE && luck(m, p, 15, now / 20) < 30) return BTN_DOWN;
+    if (q->ground && ((x < g->left + 8 && dx < 0) || (x > g->right - 8 && dx > 0))) return 0; // not off the edge after them
+    return abs(dx) > 10 ? toward : 0;
+}
+
+static int result(const void *state, const Match *m, int p, char *t, int size) {
+    const Brawl *g = state;
+    const Man *q = &g->man[p];
+    // under the row with 6 or more (room for both); in one column Party Mode leaves only about 40 pixels
+    if (q->lives > 0 && count_here(m) > 5) snprintf(t, size, "%d KO, %d left", q->kos, q->lives);
+    else snprintf(t, size, "%d KO", q->kos);
+    return 1;
+}
+
+const GameDef game_brawl = { "Snow Brawl", "Knock them off the stage!", { "A: Hit. Hold A for a big hit", "B: Jump, and again in the air", "Up+A: Fly up. Down+A: Stomp" },
+                             10, 0, SONG_PARTY, GAME(Brawl), start, step, draw, TEAMS_CAN, icon, demo, cpu, .charge = 1, .result = result, .balance = 1 };

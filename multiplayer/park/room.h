@@ -2,7 +2,7 @@
 #pragma once
 #include <stddef.h>
 #include "park.h"
-#define PARK_VERSION 11 // add 1 when the rules of any game or the packets change: only equal versions play together
+#define PARK_VERSION 12 // add 1 when the rules of any game or the packets change: only equal versions play together
 #define SW 640
 #define SH 480
 #define BTN_PAUSE 64 // START in a game: anyone who plays stops it for everyone ...
@@ -27,8 +27,8 @@ enum { LOBBY, HOWTO, COUNT, PLAY, FINISH, RESULT, PODIUM, TEAMS };
 // cpu: nobody sits here, the game's demo() presses the buttons, the same on every Miyoo. Only the host adds them
 // stand: a CPU plays for this person until they are back. helped: one did in this game. drops: how often they were gone in this game
 // keep, mute: after a pause, see thaw()
-// wish: the choice they want to play + 1, 0: none
-typedef struct { uint8_t on, locked, cursor, ready, page, place, gain, side, cpu, stand, helped, drops, keep, mute; int16_t points, wait, wish; } Seat; // no gaps between the fields, or the copies differ
+// wish: the choice they want to play + 1, 0: none. extra: a CPU the room added to even out the teams (GameDef.balance), gone again in the lobby. spare: keeps the fields without gaps
+typedef struct { uint8_t on, locked, cursor, ready, page, place, gain, side, cpu, stand, helped, drops, keep, mute, extra, spare; int16_t points, wait, wish; } Seat; // no gaps between the fields, or the copies differ
 typedef struct {
     int32_t frame, phase, timer, game, party, party_at, used, team_mode, split; // team_mode: 0 everyone for themselves, 1 random teams, 2 choose. split: who was blue last time
     int32_t focus, picking, pick; // the host's button in the lobby; 1: the game grid is open, 2: the CPUs, and its cursor (a choice, or a place in pick_order)

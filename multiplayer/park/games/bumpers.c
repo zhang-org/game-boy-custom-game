@@ -1,22 +1,23 @@
 // Ice Bumpers: everyone slides over a frozen pond in a rubber tube. Bump the others into the water. Last one on the ice wins.
-// A is a dash: it knocks others far away, and needs 1.2 seconds to fill up again (the tube gets its color back).
+// A is a dash: it knocks others away (70% as strong as in version 11), and needs 1.2 seconds to fill up again (the tube gets its color back).
 // The edge of the ice cracks, blinks and falls in five steps, until there is room for only one. The last two melt away instead of breaking, so the one in the middle stays longest.
 // Twice a round a present falls on the ice: whoever gets it has a big heavy tube for 5 seconds.
-// Out? Throw snowballs from the shore: + moves your target, A throws. A hit pushes away from the thrower, and only half as far on the last bit of ice.
-// A point for everyone you outlast, and with 3 or more players one for everyone you knock in (also from the shore). Falling within 0.1 seconds of each other counts as the same moment.
-// 2 players: first to 3 rounds (at most 5, and up to 2 more when it's a tie). 3 or 4: 4 rounds. 5 to 8: 3 rounds.
-// Teams: the last team with someone on the ice gets a point. First to 3 (5 people or more: first to 2). Bumping a team mate mostly stops you, and your
-// snowballs fly past them. The smaller team starts with big tubes.
+// Out? You float in the water in your tube where you fell, bobbing until the next round. It changes nothing in the game.
+// A point for everyone you outlast, and with 3 or more players one for everyone you knock in. Falling within 0.1 seconds of each other counts as the same moment.
+// 2 players: first to 3 rounds (at most 5, and up to 2 more when it's a tie). 3 or 4: 4 rounds. 5 to 10: 3 rounds.
+// Up to 10 people. The pond grows with more people, up to nearly the whole screen, and never scrolls.
+// Teams: the last team with someone on the ice gets a point. First to 3 (5 people or more: first to 2). Bumping a team mate mostly stops you.
+// The smaller team starts with big tubes.
 // The pond is a real circle in the rules, so every seat is equal. Only the picture is flattened.
 #include "../park.h"
 
 enum { U = 4096,                // one pixel
        RAD = 11,                // a tube
-       THRUST = 190, DASH = U * 19 / 10, KNOCK = U * 3 / 10, TOP = U * 4,
+       THRUST = 190, DASH = U * 133 / 100, KNOCK = U * 21 / 100, TOP = U * 4,
        HOT = 18, COOL = 72,     // frames: a dash hits hard, until the next dash
        BIG = 300, BIG_RAD = 16, DROP = 80, // frames a big tube lasts, its size, how long a present falls
-       FLY = 50, PUSH = U * 13 / 10, BLAME = 120, // a snowball; how long after a hit falling in is the hitter's point
-       STEPS = 5, WARN = 110, SAME = 6, CY = 99,
+       BLAME = 120,             // how long after a hit falling in is the hitter's point
+       STEPS = 5, WARN = 110, SAME = 6, CY = 98,
        START = 40,              // frames at the start of a round without a dash: first look around
        SOON = 10,               // frames: A pressed this short before the dash is ready still counts
        CHEER = 90, GET_READY = 60 };
@@ -31,9 +32,8 @@ typedef struct {
     int32_t big;                // frames left
     int32_t by, by_t;           // who hit them last (a bit for each seat) and when
     int32_t knocks, plus;       // people knocked in this round, frames left of the "+1"
-    int32_t aim_x, aim_y;       // out: the target, in pixels * 2 from the middle of the pond
-    int32_t fly, to_x, to_y;    // the snowball: frames until it lands, and where
-    int32_t want, threw, grew;  // A was pressed a moment ago, threw a snowball this round, frames left of "Big!"
+    int32_t want, grew;         // A was pressed a moment ago, frames left of "Big!"
+    int32_t sea;                // out: how far from the middle they float at least (the ice when they fell, and a bit)
 } Tube;
 typedef struct { int32_t x, y, t, big; } Bang;
 typedef struct {
@@ -61,17 +61,6 @@ static void hit_by(const Bumpers *g, Tube *a, int p) { // two hits in the same f
     a->by |= 1 << p;
     a->by_t = g->t;
 }
-// where people dry off, on the screen
-static void shore(const Bumpers *g, const Match *m, int p, int *x, int *y) {
-    int spot = 0;
-    for (int q = 0; q < p; q++) spot += g->tube[q].playing && (!m->teams || mates(m, p, q));
-    if (m->teams) spot = spot * 2 + m->team[p]; // red left, blue right
-    int near = spot >> 2;
-    *x = near ? 11 : 31;
-    *y = spot & 2 ? near ? 157 : 168 : near ? 36 : 27;
-    if (spot & 1) *x = 239 - *x;
-}
-
 // How long the smaller team starts with big tubes: alone all round. Measured with bots and CPUs: about even chances
 static int help(int few) { return few == 1 ? 1500 : 450; }
 
@@ -109,7 +98,7 @@ static void next_round(Bumpers *g, Match *m) {
 }
 static void start(void *state, Match *m) {
     Bumpers *g = state;
-    g->size = 56 + 6 * clampi(m->players, 2, 8);
+    g->size = clampi(66 + 5 * m->players, 76, 110); // 2: 76, 8: 106, 9 or 10: 110, nearly the whole screen
     next_round(g, m);
     g->phase = PLAY; // the shared countdown was enough
 }
@@ -125,7 +114,7 @@ static void controls(Bumpers *g, Match *m) {
         if (a->grew) a->grew--;
         if (a->want) a->want--;
         if (m->pressed[p] & BTN_A) a->want = SOON;
-        if (a->cool && !--a->cool && a->playing && m->here[p]) cue(g, m, SFX_GLINT, p);
+        if (a->cool && !--a->cool && a->playing && !a->out && m->here[p]) cue(g, m, SFX_GLINT, p);
         if (!a->playing || a->out) continue;
         int h = m->held[p], dx = !!(h & BTN_RIGHT) - !!(h & BTN_LEFT), dy = !!(h & BTN_DOWN) - !!(h & BTN_UP);
         if (dx || dy) {
@@ -145,43 +134,29 @@ static void controls(Bumpers *g, Match *m) {
     }
 }
 
-// Everyone who is out throws snowballs. More people out: everyone throws less often, but nobody waits longer than 2.5 seconds.
-static void snowballs(Bumpers *g, Match *m) {
-    int outs = 0;
-    for (int p = 0; p < MAXP; p++) outs += m->here[p] && g->tube[p].playing && g->tube[p].out;
+// Who is out floats in the water: they drift on a little, away from the ice and from each other, and stay on the screen. Only for the picture
+static void floating(Bumpers *g, const Match *m) {
     for (int p = 0; p < MAXP; p++) {
         Tube *a = &g->tube[p];
-        if (!a->playing || !a->out || !m->here[p] || g->t - a->out < 30) continue; // the target shows up after 0.5 s: keys held while falling must not move it
-        int h = m->held[p], x = a->aim_x + 5 * (!!(h & BTN_RIGHT) - !!(h & BTN_LEFT)), y = a->aim_y + 5 * (!!(h & BTN_DOWN) - !!(h & BTN_UP));
-        a->aim_x = clampi(x, -2 * g->size, 2 * g->size);
-        a->aim_y = clampi(y, -2 * g->size, 2 * g->size);
-        if (a->want && !a->cool) {
-            a->want = 0;
-            a->threw = 1;
-            a->cool = 60 + 30 * (outs < 3 ? outs : 3);
-            a->fly = FLY;
-            a->to_x = a->aim_x / 2 * U; a->to_y = a->aim_y / 2 * U;
-            cue(g, m, SFX_WHOOSH, p);
-        } else if (a->fly && !--a->fly) {
-            int sx, sy;
-            shore(g, m, p, &sx, &sy);
-            int dir = iatan(a->to_y / U - (sy - CY) * 16 / 11, a->to_x / U - (sx - 120));
-            bang(g, a->to_x, a->to_y, 1);
-            int hits = 0;
-            for (int q = 0; q < MAXP; q++) {
-                Tube *b = &g->tube[q];
-                int64_t dx = b->x - a->to_x, dy = b->y - a->to_y, reach = (rad(b) + 6) * U;
-                if (!b->playing || b->out || mates(m, p, q) || dx * dx + dy * dy > reach * reach) continue;
-                int push = b->big || g->fallen >= STEPS - 1 ? PUSH / 2 : PUSH; // the last duel is for the people on the ice
-                b->vx += icos(dir) * (push / 256);
-                b->vy += isin(dir) * (push / 256);
-                b->hit = 34;
-                hit_by(g, b, p);
-                hits++;
-                cue(g, m, SFX_SMASH, q);
-            }
-            cue(g, m, hits ? SFX_SMASH : SFX_LAND, p);
+        if (!a->playing || !a->out || !m->here[p]) continue;
+        a->x += a->vx; a->y += a->vy;
+        a->vx -= a->vx / 10; a->vy -= a->vy / 10;
+        int64_t d = isqrt((int64_t)a->x * a->x + (int64_t)a->y * a->y);
+        if (d < U) { a->x = a->sea; a->y = 0; d = a->sea; }
+        if (d < a->sea) { // back out into the water, a pixel at a time
+            int64_t to = d + U < a->sea ? d + U : a->sea;
+            a->x = a->x * to / d; a->y = a->y * to / d; d = to;
         }
+        for (int q = 0; q < MAXP; q++) { // not on top of another one: around the pond, away from them
+            const Tube *b = &g->tube[q];
+            int dx = (a->x - b->x) / U, dy = (a->y - b->y) / U;
+            if (q == p || !b->playing || !b->out || !m->here[q] || abs(dx) >= 20 || abs(dy) >= 20 || dx * dx + dy * dy >= 400) continue;
+            int64_t along = (int64_t)dx * -a->y + (int64_t)dy * a->x, side = along > 0 || (!along && p > q) ? 1 : -1;
+            int ox = a->x, oy = a->y;
+            a->x += side * -oy * (U / 2) / d; a->y += side * ox * (U / 2) / d;
+        }
+        a->x = clampi(a->x, -112 * U, 112 * U); // on the screen
+        a->y = clampi(a->y, -96 * U, 104 * U);  // at the top they may float over the edge of a big pond: under the score they'd be hidden
     }
 }
 
@@ -314,6 +289,7 @@ static void step(void *state, Match *m) {
             a->vx -= a->vx / 8; a->vy -= a->vy / 8;
             if (off_ice(g, a)) { a->x = old.x; a->y = old.y; a->vx = a->vy = 0; }
         }
+        floating(g, m);
         if (g->t < CHEER) return;
         g->round++;
         if (finished(g, m)) { g->round--; m->over = 1; }
@@ -321,7 +297,7 @@ static void step(void *state, Match *m) {
         return;
     }
     controls(g, m);
-    snowballs(g, m);
+    floating(g, m);
     presents(g, m);
     collide(g, m);
     int alive = 0, side[2] = { 0 }, splash = 0, noise = 0; // sounds for everyone come last: only the newest 8 are kept
@@ -343,8 +319,9 @@ static void step(void *state, Match *m) {
         a->vx -= a->vx / drag; a->vy -= a->vy / drag;
         if (!m->here[p] || (off_ice(g, a) && !won)) {
             a->out = g->last_out = g->t;
+            a->sea = (g->ice + rad(a) + 4) * U;
+            a->vx /= 2; a->vy /= 2;
             splash = 1;
-            a->cool = 45; // until the first snowball
             if (!m->here[p]) continue;
             sfx(m, SFX_HURT, p);
             if (m->players > 2 && a->by && g->t - a->by_t < BLAME) for (int q = 0; q < MAXP; q++) if (a->by >> q & 1) {
@@ -440,13 +417,16 @@ static void low_arrow(const Bumpers *g, const Match *m, int me) {
         rect(x - 2 - e, y + 5 - e, 5 + 2 * e, 3 + 2 * e, c);
     }
 }
-// Someone who just fell in, behind the ice or in front of it. Who left the game didn't fall
-static int sinking(const Bumpers *g, int p) { return g->tube[p].playing && g->tube[p].out && out_for(g, &g->tube[p]) <= 50 && off_ice(g, &g->tube[p]); }
-static int in_front(const Bumpers *g, int p) { return g->tube[p].y > g->ice * (U / 2); }
-static void sink(const Bumpers *g, const Match *m, int p) {
+// Someone who fell in floats in their tube where they fell, bobbing a little. First they drop in with a splash
+static void floater(const Bumpers *g, const Match *m, int p, int me) {
     const Tube *a = &g->tube[p];
-    int s = out_for(g, a);
-    if (s < 12) tube(sx(a->x), sy(a->y) + 3 + s / 2, color_of(m, p), shade_of(m, p), 0, 0, 256, 0, 0);
+    int s = out_for(g, a), x = sx(a->x), y = sy(a->y) + 2, color = color_of(m, p), dark = shade_of(m, p);
+    int bob = s < 10 ? s - 10 : isin(m->tick * 3 + p * 37) * 2 / 256, ring = (m->tick / 14 + p) % 3;
+    if (s >= 6) { ellipse(x, y + 5, 15 + ring, 7 + ring / 2, WAVE); ellipse(x, y + 4, 13, 6, FOAM); }
+    tube(x, y + bob, color, dark, 0, 0, 256, 0, 0);
+    sprite(&art_mini[m->who[p]], s < 40 ? MINI_HIT : MINI_DOWN, x, y + bob - 4, p & 1);
+    tube(x, y + bob, color, dark, 1, 0, 256, 0, 0);
+    if (p == me) sprite(&art_arrow, m->tick / 16 & 1, x, y < 41 ? 20 : y - 19, 0);
 }
 static void drops(const Bumpers *g, int p) {
     const Tube *a = &g->tube[p];
@@ -456,11 +436,6 @@ static void drops(const Bumpers *g, int p) {
         disc(u, v, 2, 2, i % 2 ? FOAM : SNOW);
     }
 }
-static void shore_spot(const Bumpers *g, const Match *m, int p, int *x, int *y) { // shore(), but the top two stand a bit lower: their arrow was behind the score
-    shore(g, m, p, x, y);
-    if (*y < 30) *y += 4;
-}
-
 static void dot(const Match *m, const Tube *a, int p, int x, int me) { // in the score: crossed out when they fell in
     if (p == me) frame(x - 6, 1, 13, 13, RGB(248, 224, 48));
     disc(x, 7, 4, 4, a->out ? shade_of(m, p) : color_of(m, p));
@@ -474,7 +449,7 @@ static int banner(const Bumpers *g, const Match *m, const char *t, int me) {
     for (int p = 0; p < MAXP; p++) {
         const Tube *a = &g->tube[p];
         int x = sx(a->x + a->vx * 8), y = sy(a->y + a->vy * 8);
-        if (!a->playing || a->out || !m->here[p] || abs(x - 120) > text_width(t) + 10) continue;
+        if (!a->playing || !m->here[p] || abs(x - 120) > text_width(t) + 10) continue; // also who floats in the water
         top |= y < (p == me ? 66 : 57); // you have an arrow
         low |= y > 97 && y < 147;
     }
@@ -493,23 +468,11 @@ static void draw(const void *state, const Match *m, int me) {
         int x = (i * 73 + m->tick / 12 * (i % 3 ? 1 : -1) + 480) % 256 - 8, y = 16 + i * 5 / 2;
         rect(x, y, 5 + i % 4, 1, WAVE); rect(x + 2, y + 1, 3 + i % 3, 1, RGB(24, 48, 104));
     }
-    // snowy corners, where people dry off
-    for (int i = 0; i < 4; i++) {
-        int x = i & 1 ? 239 : 0, y = i & 2 ? 182 : 16;
-        disc(x, y + 3, 50, 34, RGB(8, 16, 48)); disc(x, y + 2, 49, 33, SNOW_DIM); disc(x, y, 48, 32, SNOW);
-    }
-    sprite(&art_obstacles, 0, 3, 24, 0); sprite(&art_obstacles, 1, 236, 24, 0);
     // the piece that just fell, floating away
     if (since < 50) for (int i = 0; i < 22; i++) {
         int a = i * 256 / 22, far = (r + radius(g, g->fallen - 1)) / 2 + since / 8 + i % 3 * 3, s = (50 - since) * (7 + i % 3) / 50;
         int x = cx + icos(a) * far / 256, y = CY + 3 + flat(isin(a) * far / 256) + since / 10;
         disc(x, y + 1, s, flat(s), ICE_EDGE); disc(x, y, s, flat(s), ICE);
-    }
-    // people who fell in: the rings are in the water, so the ice goes over them, and over who fell in behind it
-    for (int p = 0; p < MAXP; p++) if (sinking(g, p)) {
-        int s = out_for(g, &g->tube[p]), x = sx(g->tube[p].x), y = sy(g->tube[p].y) + 3;
-        ellipse(x, y, 6 + s / 3, 4 + s / 5, FOAM); ellipse(x, y, 3 + s / 4, 2 + s / 6, WAVE);
-        if (!in_front(g, p)) sink(g, m, p);
     }
     // the ice: foam, a thick edge, the top, and lines where it will break
     int foam = m->tick / 20 % 3;
@@ -536,43 +499,29 @@ static void draw(const void *state, const Match *m, int me) {
         int a = i * 101, far = 14 + i * 37 % 88, x = cx + icos(a) * far / 256, y = CY + flat(isin(a) * far / 256);
         if (far + 12 < (warn ? radius(g, g->fallen + 1) : r)) { line(x - 4, y + 2, x + 4, y - 2, SNOW); line(x - 1, y + 3, x + 4, y, SNOW); }
     }
-    // flat on the ground, under everybody: the present's shadow, the snowballs' shadows, and the help text
+    // flat on the ground, under everybody: the present's shadow
     int gift = g->gift && g->phase == PLAY, drop = gift ? clampi(g->gift - g->t, 0, DROP) : 0, gx = sx(g->gift_x), gy = sy(g->gift_y);
     if (gift) {
         disc(gx, gy + 5, 9 - drop / 14, 4 - drop / 30, CRACK);
         if (!drop || drop / 8 % 2) ellipse(gx, gy + 4, 14, 9, RGB(216, 40, 40));
     }
-    for (int p = 0; p < MAXP; p++) {
-        const Tube *a = &g->tube[p];
-        int x, y, s = FLY - a->fly;
-        if (g->phase != PLAY || !a->playing || !a->out || !m->here[p] || !a->fly) continue;
-        shore_spot(g, m, p, &x, &y);
-        disc(x + (sx(a->to_x) - x) * s / FLY, y + (sy(a->to_y) - y) * s / FLY, 3, 2, CRACK);
-    }
-    int aiming = me >= 0 && g->phase == PLAY && m->here[me] && g->tube[me].playing && g->tube[me].out && out_for(g, &g->tube[me]) >= 30;
-    // everything that stands on the ice, what's in front last: 0-9 people (or their splash), 10 the present
+    // everything on the ice and in the water, what's in front last: 0-9 people (or their tube in the water), 10 the present
     uint8_t drawn[MAXP + 1] = { 0 };
     for (;;) {
         int best = -1, low = 0;
         for (int p = 0; p <= MAXP; p++) {
             int y = p < MAXP ? g->tube[p].y : g->gift_y;
-            if (drawn[p] || (p == MAXP ? !gift || drop : g->tube[p].out ? !sinking(g, p) : !g->tube[p].playing || !m->here[p])) continue;
+            if (drawn[p] || (p == MAXP ? !gift || drop : !g->tube[p].playing || !m->here[p])) continue;
             if (best < 0 || y < low) { best = p; low = y; }
         }
         if (best < 0) break;
         drawn[best] = 1;
         if (best == MAXP) sprite(&art_present, 0, gx, gy - 2 - g->t / 16 % 2, 0);
         else if (!g->tube[best].out) rider(g, m, best, me);
-        else { if (in_front(g, best)) sink(g, m, best); drops(g, best); }
+        else { floater(g, m, best, me); drops(g, best); }
     }
-    if (aiming && m->players > 2 && !g->tube[me].threw && out_for(g, &g->tube[me]) >= 50) // after "Out!". Over the riders at the bottom, or they would cut it off
-        text(120, 173, "+: Aim   A: Throw", YELLOW);
     if (drop) sprite(&art_present, 0, gx, gy - 2 - drop * 2, 0); // still in the air: over everybody
     if (me >= 0 && m->here[me] && g->tube[me].playing && !g->tube[me].out) low_arrow(g, m, me);
-    for (int p = 0; p < MAXP; p++) if (g->phase == PLAY && g->tube[p].fly && m->here[p]) { // where snowballs will land, over the people: a tube that touches the ring at the end is hit
-        int x = sx(g->tube[p].to_x), y = sy(g->tube[p].to_y), f = g->tube[p].fly, c = m->teams ? color_of(m, p) : RGB(224, 32, 32);
-        ellipse(x, y, 7 + f / 5, 5 + f / 7, c); ellipse(x, y, 6 + f / 5, 4 + f / 7, c);
-    }
     for (int i = 0; i < 8; i++) {
         const Bang *b = &g->bang[i];
         int s = g->t - b->t;
@@ -580,37 +529,9 @@ static void draw(const void *state, const Match *m, int me) {
         if (b->big) sprite(&art_splat, s / 5, sx(b->x), sy(b->y) - 4, 0);
         else sprite(&art_puff, s / 3, sx(b->x), sy(b->y) - 2, 0);
     }
-    // everyone who is out, in the corners, and their snowballs
-    for (int p = 0; p < MAXP; p++) {
-        const Tube *a = &g->tube[p];
-        int x, y;
-        if (!a->playing || !a->out || !m->here[p] || out_for(g, a) < 30) continue;
-        shore_spot(g, m, p, &x, &y);
-        mini(m, p, g->phase == PLAY && a->fly > FLY - 16 ? MINI_THROW + 2 : MINI_DOWN, x, y, x > 120, -1);
-        if (p == me) sprite(&art_arrow, m->tick / 16 & 1, x, y < 34 ? 20 : y - 14, 0);
-    }
-    for (int p = 0; p < MAXP; p++) {
-        const Tube *a = &g->tube[p];
-        int x, y;
-        if (g->phase != PLAY || !a->playing || !a->out || !m->here[p] || !a->fly) continue;
-        shore_spot(g, m, p, &x, &y);
-        int s = FLY - a->fly, u = x + (sx(a->to_x) - x) * s / FLY, v = y + (sy(a->to_y) - y) * s / FLY;
-        sprite(&art_fx, 3, u, v - 4 - s * a->fly / 14, 0);
-    }
-    if (aiming) { // your target, grey until you can throw
-        const Tube *a = &g->tube[me];
-        int x = 120 + a->aim_x / 2, y = CY + flat(a->aim_y / 2);
-        for (int i = 0; i < 2; i++) { // a dark edge, then the color
-            int c = !i ? RGB(16, 24, 48) : a->cool ? RGB(136, 144, 160) : color_of(m, me), e = !i;
-            ellipse(x, y, 9 + e, 7 + e, c); ellipse(x, y, 8 - e, 6 - e, c);
-            rect(x - 13 - e, y - e, 8 + 2 * e, 1 + 2 * e, c); rect(x + 6 - e, y - e, 8 + 2 * e, 1 + 2 * e, c);
-            rect(x - e, y - 11 - e, 1 + 2 * e, 7 + 2 * e, c); rect(x - e, y + 5 - e, 1 + 2 * e, 7 + 2 * e, c);
-        }
-    }
-    if (me >= 0 && g->tube[me].playing && m->here[me]) { // "+1" for knocking someone in, "Big!" for the present. Only your own: with 8 people it's busy enough
+    if (me >= 0 && g->tube[me].playing && m->here[me]) { // "+1" for knocking someone in, "Big!" for the present. Only your own: with 10 people it's busy enough
         const Tube *a = &g->tube[me];
         int x = sx(a->x), y = sy(a->y) - 30;
-        if (a->out) { shore_spot(g, m, me, &x, &y); y += y < 90 ? 16 : -24; }
         if (a->plus && !m->teams) text(x, clampi(y - (50 - a->plus) / 6, 24, 168), "+1", YELLOW);
         else if (a->grew && !a->out) text(x, clampi(y - (45 - a->grew) / 6, 24, 168), "Big!", YELLOW);
     }
@@ -619,9 +540,9 @@ static void draw(const void *state, const Match *m, int me) {
         int p = i ? i - 1 : me, free = 1, end = g->phase == END;
         if (p < 0 || (i && p == me)) continue;
         const Tube *a = &g->tube[p];
-        if (!a->playing || !a->out || !m->here[p] || out_for(g, a) >= 50 || (in_front(g, p) && out_for(g, a) < 20)) continue;
-        // on the water's side, not over who pushed them. At the bottom that's where the splash is: after it
-        int s = out_for(g, a), x = sx(a->x), y = sy(a->y) + (in_front(g, p) ? 14 - s / 8 : -8 - s / 4);
+        if (!a->playing || !a->out || !m->here[p] || out_for(g, a) >= 50 || out_for(g, a) < 8) continue;
+        // over their tube in the water, after the splash
+        int s = out_for(g, a), x = sx(a->x), y = sy(a->y) - 20 - s / 8;
         x = clampi(x + (x - 120) / 12, 18, 222); y = clampi(y, end ? 56 : 24, end ? 154 : 171);
         for (int k = 0; k < labels; k++) free &= abs(put[k][0] - x) > 28 || abs(put[k][1] - y) > 11;
         for (int q = 0; q < MAXP && end; q++) { // at the end there's less room: not over the winner, or the text about them when that is low
@@ -645,8 +566,8 @@ static void draw(const void *state, const Match *m, int me) {
         for (int p = 0; p < MAXP; p++) n += g->tube[p].playing;
         for (int p = 0; p < MAXP; p++) {
             if (!g->tube[p].playing) continue;
-            int x = 120 + (i++ * 2 - n + 1) * 14;
-            if (p == me) { rect(x - 13, 1, 26, 13, RGB(56, 72, 120)); frame(x - 13, 1, 26, 13, RGB(248, 224, 48)); }
+            int half = n > 8 ? 12 : 14, x = 120 + (i++ * 2 - n + 1) * half; // 9 or 10 people: closer together
+            if (p == me) { rect(x - half + 1, 1, half * 2 - 2, 13, RGB(56, 72, 120)); frame(x - half + 1, 1, half * 2 - 2, 13, RGB(248, 224, 48)); }
             dot(m, &g->tube[p], p, x - 6, -1);
             snprintf(t, sizeof t, "%d", (int)m->score[p]);
             text(x + 6, 8, t, p == me ? YELLOW : WHITE);
@@ -711,13 +632,7 @@ static int demo(const void *state, const Match *m, int p, int line) {
         int dx = (b->x - a->x) / U, dy = (b->y - a->y) / U, d = dx * dx + dy * dy;
         if (q != p && b->playing && !b->out && !mates(m, p, q) && (near < 0 || d < best)) { near = q; best = d; }
     }
-    if (a->out) { // a snowball: first aim, then throw
-        if (near < 0) return 0;
-        const Tube *b = &g->tube[line == 2 && !g->tube[3].out ? 3 : near];
-        int dx = b->x / U * 2 - a->aim_x, dy = b->y / U * 2 - a->aim_y;
-        if (line >= 0 && p) return 0;
-        return (dx > 5 ? BTN_RIGHT : dx < -5 ? BTN_LEFT : 0) | (dy > 5 ? BTN_DOWN : dy < -5 ? BTN_UP : 0) | (abs(dx) < 12 && abs(dy) < 12 && !a->cool ? tap : 0);
-    }
+    if (a->out) return 0; // floats
     if (line < 0) {
         int safe = g->ice * 6 / 10, d = isqrt(x * x + y * y);
         if (d > safe || near < 0) return go(a, 0, 0);
@@ -725,9 +640,9 @@ static int demo(const void *state, const Match *m, int p, int line) {
         int dx = (b->x - a->x) / U, dy = (b->y - a->y) / U;
         return (dx > 6 ? BTN_RIGHT : dx < -6 ? BTN_LEFT : 0) | (dy > 6 ? BTN_DOWN : dy < -6 ? BTN_UP : 0) | (best < 42 * 42 && (m->tick + p * 40) % 160 > 90 ? tap : 0);
     }
-    // The how-to page: seat 0 slides around, knocks seat 1 in, falls in too and gets seat 3 with a snowball. Seat 2 wins the round, and it starts again
+    // The how-to page: seat 0 slides around, knocks seat 1 in, then falls in too and floats. Seats 1 and 3 slide off, seat 2 is the last one on the ice and wins
     const Tube *one = &g->tube[1];
-    if (p & 1 && g->tube[0].out && (line != 2 || g->tube[3].out)) return BTN_RIGHT; // on to the next round
+    if (p & 1 && g->tube[0].out) return BTN_RIGHT; // on to the next round
     if (p == 1) return a->hit ? 0 : go(a, 48, 0);
     if (p == 2) return go(a, g->fallen > 2 ? 0 : -34, g->fallen > 2 ? 0 : -26);
     if (p == 3) return a->hit ? 0 : go(a, 34, g->ice > 70 ? 46 : 36);
@@ -754,35 +669,24 @@ static int steer(int dx, int dy) { // the nearest of the 8 ways
 static int cpu(const void *state, const Match *m, int p) {
     const Bumpers *g = state;
     const Tube *a = &g->tube[p];
-    int k = (m->tick + p * 5) % 8, x = a->x / U, y = a->y / U, near = -1, best = 1 << 30;
+    int k = (m->tick + p * 5) % 12, x = a->x / U, y = a->y / U, near = -1, best = 1 << 30;
     unsigned form = luck(m, p, 99, 0);
     if (g->phase != PLAY) return 0;
     if (k) return k < 6 ? m->held[p] : m->held[p] & 15;
     int lead = 0; // ahead of the others: it gets careless
     for (int q = 0; q < MAXP; q++) if (m->here[q] && q != p) lead += m->score[p] - m->score[q];
     lead = clampi(lead * 5 / clampi(count_here(m) - 1, 1, MAXP), -6, 12);
-    if (a->out) { // aim a snowball a bit ahead of somebody, and throw
-        for (int q = 0; q < MAXP; q++) {
-            const Tube *b = &g->tube[q];
-            int d = abs(b->x / U * 2 - a->aim_x) + abs(b->y / U * 2 - a->aim_y) + (int)luck(m, p, q, g->t / 200) * 2;
-            if (b->playing && !b->out && !mates(m, p, q) && d < best) { near = q; best = d; }
-        }
-        if (near < 0) return 0;
-        const Tube *b = &g->tube[near];
-        int dx = (b->x + b->vx * 18) / U * 2 + (int)luck(m, p, 20, g->t / 60) / 3 - 16 - a->aim_x, dy = (b->y + b->vy * 18) / U * 2 + (int)luck(m, p, 21, g->t / 60) / 3 - 16 - a->aim_y;
-        if (abs(dx) < 26 && abs(dy) < 26) return !a->cool && luck(m, p, 22, g->t) < 40 ? BTN_A : 0;
-        return (dx > 21 ? BTN_RIGHT : dx < -21 ? BTN_LEFT : 0) | (dy > 21 ? BTN_DOWN : dy < -21 ? BTN_UP : 0);
-    }
+    if (a->out) return 0; // floats in the water
     if (a->hit > 18 && luck(m, p, 1, g->t / 34) < 45) return m->held[p] & 15; // what was that?
-    if ((int)luck(m, p, 2, g->t / 30) < 10 + lead) return 0;
+    if ((int)luck(m, p, 2, g->t / 30) < 25 + lead) return 0; // lets go for a moment
     int ice = g->fallen < STEPS && fall_time(m, g->fallen) - g->t < WARN - 25 ? radius(g, g->fallen + 1) : g->ice; // it sees the cracks
-    int ahead = 14 + luck(m, p, 3, g->t / 40) / 8, fx = (a->x + a->vx * ahead) / U, fy = (a->y + a->vy * ahead) / U; // where it slides to
+    int ahead = 8 + luck(m, p, 3, g->t / 40) / 10, fx = (a->x + a->vx * ahead) / U, fy = (a->y + a->vy * ahead) / U; // where it slides to
     int limit = ice * (54 + (int)form / 6) / 100, d = isqrt(x * x + y * y);
-    if (fx * fx + fy * fy > limit * limit) {
+    if (fx * fx + fy * fy > limit * limit && luck(m, p, 12, g->t / 40) >= 22) { // now and then it forgets to look at the edge
         int help = d > ice - 14 && d > 12 && x * a->vx / U + y * a->vy / U > 0; // sliding off
-        return steer(-fx, -fy) | (help && !a->cool && luck(m, p, 4, g->t) < 40 ? BTN_A : 0);
+        return steer(-fx, -fy) | (help && !a->cool && luck(m, p, 4, g->t) < 20 ? BTN_A : 0);
     }
-    if (g->gift && luck(m, p, 5, g->gift_x) < 65) {
+    if (g->gift && luck(m, p, 5, g->gift_x) < 40) {
         int dx = g->gift_x / U - x, dy = g->gift_y / U - y;
         if (dx * dx + dy * dy < 60 * 60 && g->t > g->gift - DROP + 25) return go(a, g->gift_x / U, g->gift_y / U);
     }
@@ -795,14 +699,22 @@ static int cpu(const void *state, const Match *m, int p) {
     }
     if (near < 0) return go(a, 0, 0);
     const Tube *b = &g->tube[near];
-    int bx = b->x / U, by = b->y / U, dx = (b->x - a->x + (b->vx - a->vx) * 10) / U + (int)luck(m, p, 6, g->t / 30) / 10 - 5, dy = (b->y - a->y + (b->vy - a->vy) * 10) / U + (int)luck(m, p, 7, g->t / 30) / 10 - 5;
+    int bx = b->x / U, by = b->y / U, dx = (b->x - a->x + (b->vx - a->vx) * 10) / U + (int)luck(m, p, 6, g->t / 30) / 4 - 12, dy = (b->y - a->y + (b->vy - a->vy) * 10) / U + (int)luck(m, p, 7, g->t / 30) / 4 - 12;
     int far = isqrt(dx * dx + dy * dy), outward = dx * bx + dy * by > 0, w = steer(dx, dy);
-    if (!outward && !a->big && luck(m, p, 8, g->t / 60) < 70) return go(a, 0, 0); // they are on the better side: first to the middle
+    if (!outward && !a->big && luck(m, p, 8, g->t / 60) < 40) return go(a, 0, 0); // they are on the better side: first to the middle
     int angle = iatan(dy, dx), off = abs((int8_t)(angle - ((angle + 16) >> 5) * 32));
-    if (!a->cool && far < 50 && off * far < 450 && luck(m, p, 9, g->t) < 42 - form / 5) return w | BTN_A;
+    if (!a->cool && far < 50 && off * far < 450 && luck(m, p, 9, g->t) < 24 - form / 8) return w | BTN_A;
+    if (!a->cool && luck(m, p, 11, g->t) < 4) return w | BTN_A; // a dash at nothing in particular
     if (a->cool > 30 && luck(m, p, 10, g->t / 60) < 50) return go(a, x / 2, y / 2); // wait for the next dash
     return w;
 }
 
-const GameDef game_bumpers = { "Ice Bumpers", "Bump the others off the ice", { "+: Slide. Stay on the ice!", "A: Dash and knock them in", "Fell in? Aim and throw with A" },
-                               8, 0, SONG_PARTY, GAME(Bumpers), start, step, draw, TEAMS_CAN, icon, demo, cpu };
+// The results page: rounds won (teams, or 2 people), otherwise points
+static int result(const void *state, const Match *m, int p, char *t, int size) {
+    (void)state;
+    int n = m->score[p], wins = m->teams || m->players <= 2;
+    return snprintf(t, size, "%d %s%s", n, wins ? "win" : "point", n == 1 ? "" : "s");
+}
+
+const GameDef game_bumpers = { "Ice Bumpers", "Bump the others off the ice", { "+: Slide. Stay on the ice!", "A: Dash and knock them in", "Last one on the ice wins!" },
+                               10, 0, SONG_PARTY, GAME(Bumpers), start, step, draw, TEAMS_CAN, icon, demo, cpu, .result = result, .unused = BTN_B };

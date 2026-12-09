@@ -5,9 +5,11 @@
 // Power-ups: star (big brush), skates (faster), present (paint bomb, a huge splat at once).
 // The last 10 seconds it rains presents (with a smaller splat) and the standings on top are hidden. Then the snow is counted.
 // In teams a team has one color and one score, and the smaller team has a wider brush.
+// The field grows with more people (up to 10). When it's bigger than the picture a camera follows you, and who is off the picture
+// shows at its edge, in their color.
 #include "../park.h"
 
-enum { MAXW = 56, MAXH = 39, TILE = 4, TIME = 3600, SECRET = 600, COUNTING = 140, COUNT_TIME = 215, ITEMS = 4, FX = 10 };
+enum { MAXW = 80, MAXH = 56, TILE = 4, TIME = 3600, SECRET = 600, COUNTING = 140, COUNT_TIME = 215, ITEMS = 6, FX = 10 };
 enum { EDGE = 8, SPEED = 350, BRUSH = 6, BIGGER = 5, SPLAT = 11, BIG_SPLAT = 17, BOMB = 27, RAIN_BOMB = 22, RELOAD = 90, SOON = 8, FLY = 30, BALL_SPEED = 512, STUN = 24, COVERED = 110, SAFE = 210, POWER = 300, DROP = 40 };
 enum { NONE, STAR, SKATES, PRESENT };
 enum { MISSED, HIT, BOOM, BIG_BRUSH, FAST }; // what an Fx says
@@ -59,8 +61,9 @@ static void splat(Paint *g, Match *m, int who, int x, int y, int r, int what) {
 
 static void start(void *state, Match *m) {
     Paint *g = state;
-    g->w = m->players <= 2 ? 44 : m->players <= 4 ? 50 : 56;
-    g->h = m->players <= 2 ? 31 : m->players <= 4 ? 35 : 39;
+    int k = m->players; // about as much snow for everyone: 2 to 4 people fit on the picture, more scroll
+    g->w = k <= 2 ? 44 : k <= 4 ? 50 : k <= 6 ? 64 : k <= 8 ? 72 : 80;
+    g->h = k <= 2 ? 31 : k <= 4 ? 35 : k <= 6 ? 44 : k <= 8 ? 50 : 56;
     g->next_item = 240;
     // everyone on a ring around the middle, in a random order
     int order[MAXP], n = 0;
@@ -162,7 +165,7 @@ static void items(Paint *g, Match *m) {
     if (--g->next_item > 0 || m->tick > TIME - 120) return;
     int rain = m->tick >= TIME - SECRET;
     g->next_item = rain ? 130 - 10 * m->players : 390 - 30 * m->players;
-    for (int i = 0; i < ITEMS; i++) {
+    for (int i = 0; i < (m->players <= 4 ? 4 : ITEMS); i++) { // more room: more of them at once
         Item *it = &g->item[i];
         if (it->kind) continue;
         int best = -1;
@@ -274,8 +277,9 @@ static void draw_field(const Paint *g, const Match *m, int ox, int oy) {
         light[p + 1] = mix(c, 0xFFFF, 4);
         dark[p + 1] = mix(c, shade_of(m, member(m, p)), 4);
     }
-    for (int y = 0; y < g->h; y++)
-        for (int x = 0; x < g->w; x++) {
+    int x0 = clampi(-ox / TILE, 0, g->w), x1 = clampi((GW - ox) / TILE + 1, 0, g->w), y0 = clampi((15 - oy) / TILE, 0, g->h), y1 = clampi((GH - oy) / TILE + 1, 0, g->h); // only what's on the picture
+    for (int y = y0; y < y1; y++)
+        for (int x = x0; x < x1; x++) {
             const uint8_t *t = &g->tile[y * MAXW + x];
             int c = *t, px = ox + x * TILE, py = oy + y * TILE, bits = (x * 37 + y * 101 + x * y * 7) & 15;
             rect(px, py, TILE, TILE, base[c]);
@@ -305,8 +309,10 @@ static void draw_around(const Paint *g, const Match *m, int ox, int oy) { // nig
     int w = g->w * TILE, h = g->h * TILE;
     fill(RGB(48, 64, 120));
     for (int i = 0; i < 90; i++) rect(i * 67 % GW, 18 + i * 41 % 162, 1 + i % 2, 1, RGB(80, 104, 168));
-    if (ox >= 20) for (int i = 0; i < 8; i++) {
-        static const uint8_t what[4] = { 0, 1, 4, 1 };
+    static const uint8_t what[4] = { 0, 1, 4, 1 };
+    if (w > 224) for (int i = 0; i * 40 < h + 40; i++) for (int side = 0; side < 2; side++) // a big field: trees all around it, they scroll with it
+        sprite(&art_obstacles, what[(i + side) & 3], side ? ox + w + 16 : ox - 16, oy + 18 + i * 40, side);
+    else if (ox >= 20) for (int i = 0; i < 8; i++) {
         int side = i & 1, at = ox >= 30 ? 14 : 8;
         sprite(&art_obstacles, what[(i / 2 + side) & 3], side ? GW - at : at, 38 + i / 2 * 40, side);
     }
@@ -322,6 +328,43 @@ static void draw_around(const Paint *g, const Match *m, int ox, int oy) { // nig
     }
 }
 
+static const Match both = { .teams = 1, .team = { 0, 1 } }; // to ask for the colors of the teams themselves, even an empty one
+
+// In teams: Hockey's top bar. Each team's name in its color, "(you)" on yours, its share of the snow, and the clock between.
+static void draw_team_bar(const Paint *g, const Match *m, int me, int left) {
+    char t[24];
+    int hidden = TIME - m->tick <= SECRET, all = g->w * g->h, my = me >= 0 ? m->team[me] : -1;
+    rect(0, 0, GW, 15, RGB(24, 32, 64));
+    for (int i = 0; i < 2; i++) {
+        int bx = i ? GW - 100 : 0;
+        rect(bx, 0, 100, 13, shade_of(&both, i));
+        rect(bx, 0, 100, 2, color_of(&both, i));
+        snprintf(t, sizeof t, "%s%s", i ? "Blue" : "Red", i == my ? " (you)" : "");
+        text(i ? GW - 64 : 36, 8, t, i == my ? YELLOW : WHITE);
+        if (hidden) snprintf(t, sizeof t, "?%%");
+        else snprintf(t, sizeof t, "%d%%", g->tiles[i] * 100 / all);
+        text(i ? GW - 16 : 84, 8, t, hidden ? YELLOW : WHITE);
+    }
+    if (!hidden) { // a thin line under it: how much of the snow each team has
+        int a = g->tiles[0] * GW / all, b = g->tiles[1] * GW / all;
+        rect(0, 13, GW, 2, RGB(232, 240, 248));
+        rect(0, 13, a, 2, color_of(&both, 0));
+        rect(GW - b, 13, b, 2, color_of(&both, 1));
+        snprintf(t, sizeof t, "%d", left);
+        text(120, 8, t, WHITE);
+    } else { // wrapped up like a present, with the countdown in the middle
+        for (int i = 0; i < 40; i++) for (int y = 0; y < 13; y++) rect(100 + i, y, 1, 1, (i + y + m->tick / 4) / 6 & 1 ? RGB(240, 240, 248) : RGB(208, 40, 56));
+        if (left > 8) {
+            rect(70, 15, 100, 12, RGB(24, 32, 64));
+            text(120, 21, "Present rain!", YELLOW);
+        } else if (left) {
+            int near = left * 60 - (TIME - m->tick);
+            disc(120, 7, 10 + (near < 8), 8, RGB(24, 32, 64));
+            sprite(&art_count, clampi(left, 1, 10) - 1, 120, 7, 0);
+        }
+    }
+}
+
 static void draw_hud(const Paint *g, const Match *m, int me) {
     char t[40];
     int my = me < 0 ? -1 : side(m, me), left = clampi((TIME - m->tick + 59) / 60, 0, 60), x = 34, w = 200;
@@ -334,7 +377,9 @@ static void draw_hud(const Paint *g, const Match *m, int me) {
         rect(x, 4, w, 8, shade_of(m, a->boss));
         snprintf(t, sizeof t, "Oops! You paint for %s!", names[m->who[a->boss]]);
         text(x + w / 2, 8, t, WHITE);
-    } else if (TIME - m->tick > SECRET) {
+    } else if (m->teams) {
+        draw_team_bar(g, m, me, left);
+  } else if (TIME - m->tick > SECRET) {
         int all = g->w * g->h, sum = 0, best = most(g, m);
         snprintf(t, sizeof t, "%d", left);
         text(16, 8, t, WHITE);
@@ -363,7 +408,7 @@ static void draw_hud(const Paint *g, const Match *m, int me) {
 }
 
 static void draw_count(const Paint *g, const Match *m, int me) {
-    int my = me < 0 ? -1 : side(m, me), n = m->teams ? playing(m, 0) + playing(m, 1) : count_here(m), h = (n * 15 + 46) / 8 * 8, x = 16, y = 98 - h / 2, t = m->tick - TIME, best = most(g, m), all = g->w * g->h, row = y + 33;
+    int my = me < 0 ? -1 : side(m, me), n = m->teams ? playing(m, 0) + playing(m, 1) : count_here(m), step = n > 8 ? 13 : 15, h = (n * step + 46) / 8 * 8, x = 16, y = 98 - h / 2, t = m->tick - TIME, best = most(g, m), all = g->w * g->h, row = y + 33;
     int now = clampi(best * (t - 30) / (COUNTING - 30), 0, best); // everyone's bar grows just as fast, the longest one goes on
     char s[20];
     box(x, y, 208, h);
@@ -380,7 +425,7 @@ static void draw_count(const Paint *g, const Match *m, int me) {
         if (won) art(crown, 6, x + 113, row - (t / 8 & 1), 0);
         snprintf(s, sizeof s, "%d.%d%%", have * 100 / all, have * 1000 / all % 10);
         text(x + 179, row, s, won ? RED : DARK);
-        row += 15;
+        row += step;
     }
 }
 
@@ -444,11 +489,51 @@ static void draw_person(const Paint *g, const Match *m, int p, int ox, int oy, i
 static int ball_up(const Painter *a) { return 5 + a->fly * (FLY - a->fly) / 16; }
 static void draw_ball(const Match *m, int p, int x, int y) { disc(x, y, 6, 6, RGB(24, 24, 48)); disc(x, y, 5, 5, 0xFFFF); disc(x, y, 4, 4, color_of(m, p)); rect(x - 2, y - 2, 2, 2, 0xFFFF); }
 
+// The camera. A field for 2 to 4 people fits on the picture; a bigger one follows you (or, if you watch, who has the most snow)
+static void camera(const Paint *g, const Match *m, int me, int *ox, int *oy) {
+    int w = g->w * TILE, h = g->h * TILE, see = me >= 0 && m->here[me] ? me : -1;
+    *ox = (GW - w) / 2; *oy = 20 + (156 - h) / 2;
+    if (w <= 224 && h <= 156) return;
+    for (int p = 0; p < MAXP && see < 0; p++) if (m->here[p] && g->tiles[side(m, p)] == most(g, m)) see = p;
+    if (see < 0) return;
+    *ox = clampi(120 - g->p[see].x / ONE, GW - w - 10, 10);
+    *oy = clampi(100 - g->p[see].y / ONE, GH - h - 8, 23);
+}
+static int on_picture(int x, int y) { return x > -4 && x < GW + 4 && y > 18 && y < GH + 8; }
+// people outside the picture: a face in their color at the edge, pointing at them. The nearest first, never on top of each other
+static void draw_badges(const Paint *g, const Match *m, int ox, int oy, int me) {
+    int bx[MAXP], by[MAXP], n = 0, tried = me >= 0 ? 1 << me : 0;
+    for (;;) {
+        int best = -1, near = 1 << 30, clear = 1;
+        for (int p = 0; p < MAXP; p++) {
+            int px = look_x(&g->p[p], ox), py = oy + g->p[p].y / ONE - 5, d = (px - 120) * (px - 120) + (py - 97) * (py - 97);
+            if (!m->here[p] || tried >> p & 1 || on_picture(px, py) || d > near) continue;
+            best = p; near = d;
+        }
+        if (best < 0) return;
+        tried |= 1 << best;
+        int px = look_x(&g->p[best], ox), py = oy + g->p[best].y / ONE - 5, x = clampi(px, 12, GW - 13), y = clampi(py, 28, GH - 12), a = iatan(py - y, px - x);
+        for (int i = 0; i < n; i++) if (abs(bx[i] - x) < 17 && abs(by[i] - y) < 17) clear = 0;
+        if (!clear) continue;
+        bx[n] = x; by[n++] = y;
+        int c = color_of(m, best);
+        for (int pass = 0; pass < 2; pass++) for (int i = 0; i < 7; i++) { // a small arrow
+            int r = (6 - i) / 2 + !pass;
+            disc(x + icos(a) * (i + 6) / 256, y + isin(a) * (i + 6) / 256, r, r, pass ? c : RGB(24, 24, 48));
+        }
+        disc(x, y, 9, 9, RGB(24, 24, 48)); disc(x, y, 8, 8, c);
+        Sheet head = art_mini[m->who[best]]; // the top of the person looking at you
+        head.h = 11;
+        sprite(&head, 0, x, y, 0);
+    }
+}
+
 static void draw(const void *state, const Match *m, int me) {
     const Paint *g = state;
     char s[20];
     Thing list[2 * MAXP + ITEMS + FX * 10];
-    int ox = (GW - g->w * TILE) / 2, oy = 20 + (156 - g->h * TILE) / 2, n = 0;
+    int ox, oy, n = 0;
+    camera(g, m, me, &ox, &oy);
     for (int i = 0; i < FX; i++) if (g->fx[i].what == BOOM && m->tick - g->fx[i].tick < 12) oy += m->tick / 2 & 1 ? 1 : -1; // the ground shakes
     draw_around(g, m, ox, oy);
     draw_field(g, m, ox, oy);
@@ -478,6 +563,7 @@ static void draw(const void *state, const Match *m, int me) {
             disc(x, y, r, r, shade_of(m, f->who)); rect(x - r + 1, y - r + 1, r, r, color_of(m, f->who));
         }
     }
+    draw_badges(g, m, ox, oy, me);
     draw_hud(g, m, me); // over what flies, but never over a crown or your arrow
     for (int p = 0; p < MAXP; p++) if (m->here[p] && oy + g->p[p].y / ONE < 35 && has_crown(g, m, p, me)) art(crown, 6, look_x(&g->p[p], ox), oy + g->p[p].y / ONE - 16, 0);
     if (me >= 0 && m->here[me]) {
@@ -547,7 +633,10 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return go(fx, fy) | b;
 }
 
-// ---- a CPU player. It decides again a few times a second and holds its buttons until then, like a person
+// ---- a CPU player. It decides again a few times a second and holds its buttons until then, like a person.
+// Weak on purpose (decision 0129): it often stands and looks around, picks its way loosely and rarely chases anyone,
+// so someone playing for the first time beats it about half the time
+enum { IDLE = 35, NOISE = 60, CHASE = 30 }; // percent of half-seconds it stands, how loosely it picks a way, how often it goes after someone
 static unsigned luck(const Match *m, int p, unsigned what, unsigned when) { // 0 to 99. The same numbers give the same luck, all game long
     unsigned game = m->luck, h = what * 0x9E3779B1u ^ (when + 1) * 0x85EBCA6Bu ^ (game * 10 + p + 1) * 0xC2B2AE35u; // not m->seed: that changes with every rnd()
     h = (h ^ h >> 15) * 0x2C1B3C6Du; h = (h ^ h >> 12) * 0x297A2D39u;
@@ -564,12 +653,12 @@ static int cpu(const void *state, const Match *m, int p) {
     int all = 0, sides = 0; // ahead of the others: it gets lazy
     for (int s = 0; s < MAXP; s++) if (playing(m, s)) { all += g->tiles[s]; sides++; }
     int lead = all ? clampi((g->tiles[mine] * sides - all) * 25 / all, -5, 18) : 0;
-    if (a->stun || (int)luck(m, p, 1, m->tick / 30) < 10 + lead) return 0; // looks around for a moment
+    if (a->stun || (int)luck(m, p, 1, m->tick / 30) < IDLE + lead) return 0; // looks around for a moment
     for (int q = 0; q < MAXP; q++) { // the nearest one it can hit
         int dx = g->p[q].x / ONE - x, dy = g->p[q].y / ONE - y;
         if (m->here[q] && side(m, q) != mine && !g->p[q].safe && dx * dx + dy * dy < near) { near = dx * dx + dy * dy; fx = dx; fy = dy; }
     }
-    if (near < 52 * 52 && a->reload < 10 && luck(m, p, 2, m->tick / 60) < 50 - form / 4) { // go and get them
+    if (near < 52 * 52 && a->reload < 10 && luck(m, p, 2, m->tick / 60) < CHASE - form / 4) { // go and get them
         int ax = abs(fx), ay = abs(fy), line = ax < 8 || ay < 8 || abs(ax - ay) < 8;
         int b = ax < 8 ? go(0, fy) : ay < 8 ? go(fx, 0) : go(fx, fy);
         return b | (line && !a->reload && !letting_go(a, b) && luck(m, p, 3, m->tick) < 60 ? BTN_A : 0);
@@ -586,7 +675,7 @@ static int cpu(const void *state, const Match *m, int p) {
     for (int i = 0; i < 8; i++) if (way[i][0] == a->dx && way[i][1] == a->dy) now = i;
     int tx = (int)luck(m, p, 4, m->tick / 150) * g->w * TILE / 100 - x, ty = (int)luck(m, p, 5, m->tick / 150) * g->h * TILE / 100 - y; // it likes some part of the field
     for (int i = 0; i < 8; i++) { // where is the most snow that isn't ours?
-        int turn = now < 0 ? 0 : abs((i - now + 12) % 8 - 4), v = (turn == 4 ? 0 : turn == 0 ? 16 : 8) + (way[i][0] * tx + way[i][1] * ty > 0 ? 6 : 0) + luck(m, p, 10 + i, m->tick / 20) * (20 + form / 8) / 100;
+        int turn = now < 0 ? 0 : abs((i - now + 12) % 8 - 4), v = (turn == 4 ? 0 : turn == 0 ? 16 : 8) + (way[i][0] * tx + way[i][1] * ty > 0 ? 6 : 0) + luck(m, p, 10 + i, m->tick / 20) * (NOISE + form / 8) / 100;
         for (int j = 2; j < 16; j++) for (int s = -1; s < 2; s++) {
             int cx = x / TILE + way[i][0] * j - way[i][1] * s, cy = y / TILE + way[i][1] * j + way[i][0] * s;
             if (cx > 0 && cy > 0 && cx < g->w - 1 && cy < g->h - 1) v += g->tile[cy * MAXW + cx] == boss + 1 ? 0 : j < 8 ? 2 : 1;
@@ -596,5 +685,14 @@ static int cpu(const void *state, const Match *m, int p) {
     return go(fx, fy);
 }
 
+// The results page: how much of the snow is yours (in teams, your team's)
+static int result(const void *state, const Match *m, int p, char *t, int size) {
+    const Paint *g = state;
+    int all = g->w * g->h, have = all ? g->tiles[side(m, p)] : 0;
+    if (!all) return 0;
+    snprintf(t, (size_t)size, "%d.%d%%", have * 100 / all, have * 1000 / all % 10);
+    return 1;
+}
+
 const GameDef game_paint = { "Paint the Snow", "Color the most snow!", { "+: Walk to paint", "A: Throw paint at someone", "Hit them: they paint for you!" },
-                             8, 0, SONG_FLAPPY, GAME(Paint), start, step, draw, TEAMS_CAN, icon, demo, cpu };
+                             10, 0, SONG_FLAPPY, GAME(Paint), start, step, draw, TEAMS_CAN, icon, demo, cpu, .result = result, .unused = BTN_B };

@@ -53,6 +53,7 @@ static void one_game(int g, int n, int leave, const char *dir) {
         clock_t c = clock();
         room_step(&r, &row);
         double ms = (clock() - c) / 1000.0;
+        if (phase == HOWTO && r.phase != HOWTO && r.m.teams && games[g & 31]->balance && team_count(&r.m, 0) != team_count(&r.m, 1) && r.m.players < games[g & 31]->max) { printf("%s: the room didn't even out the teams with a CPU\n", game_name(g)); exit(1); }
         if (phase == PLAY) { spent += ms; if (ms > slow) slow = ms; t = r.m.tick; if (r.m.points < most) { printf("%s: the points went down\n", game_name(g)); exit(1); } most = r.m.points; }
         if (f % 16 == 15) { // replay 16 frames: first with wrong buttons, then the right ones
             again = was;
@@ -82,7 +83,6 @@ static void one_game(int g, int n, int leave, const char *dir) {
     else if (games[g & 31]->together) printf(", %d stars", (int)r.m.stars);
     else { printf(", scores"); for (int p = 0; p < MAXP; p++) if (r.m.here[p] || p < n) printf(" %d", (int)r.m.score[p]); }
     printf("; step %.3f ms on average, %.2f at most (with the sanitizers)\n", t ? spent / t : 0, slow);
-    if (leave == 2 && !strcmp(games[g & 31]->name, "Avalanche Run")) { assert(r.phase == PLAY && t > 60 * 600); return; } // the snow waits for the first button
     if (leave == 2 && !strcmp(games[g & 31]->name, "Ping Pong")) { assert(r.phase == PLAY && t > 60 * 600 && !r.m.score[0] && !r.m.score[1]); return; } // no clock: it waits for the serve
     if (r.phase != RESULT) { printf("%s NEVER ENDS\n", game_name(g)); exit(1); }
     if (r.m.endless && leave == 2 && t > 120 * 60) { printf("%s: nobody presses anything, and it goes on for more than 2 minutes\n", game_name(g)); exit(1); }
@@ -395,16 +395,16 @@ static void hints(void) { // "Waiting for" any two people fits in the bottom lin
     }
     printf("  ok: hints with two names\n");
 }
-static void records(void) { // the old file still loads, and wins are counted right
+static void records(void) { // the old file still loads, wins are counted right, and the records of games that were taken out stay in the file
     static Room r;
     const char *path = "build/net/scores";
-    FILE *f = fopen(path, "w"); fprintf(f, "1 30 3 0 Stop the Clock\n1 40 3 0 1 Stop the Clock\nwin 1 7 Ping Pong\n"); fclose(f);
+    FILE *f = fopen(path, "w"); fprintf(f, "1 30 3 0 Stop the Clock\n1 40 3 0 1 Stop the Clock\nwin 1 7 Ping Pong\n3 412 1023 0 1 Avalanche Run\nwin 4 3 Gift Vault\n"); fclose(f);
     scores_load(path); assert(scores_best(0, -1, NULL) == 40);
     room_start(&r, 5, 1); r.run = 77;
     for (int p = 0; p < 3; p++) { r.m.here[p] = 1; r.m.who[p] = p; r.seat[p].place = p == 2; } // 0 and 1 share the first place, but a CPU helped 0
     r.seat[0].helped = 1; scores_add(&r, 0); scores_add(&r, 0);
     char all[400] = ""; f = fopen(path, "r"); all[fread(all, 1, 399, f)] = 0; fclose(f);
-    assert(strstr(all, "win 1 8 Ping Pong") && !strstr(all, "win 0") && strstr(all, "1 30 3 0 -1 Stop the Clock") && strstr(all, "1 40 3 0 1 Stop the Clock"));
+    assert(strstr(all, "win 1 8 Ping Pong") && !strstr(all, "win 0") && strstr(all, "1 30 3 0 -1 Stop the Clock") && strstr(all, "1 40 3 0 1 Stop the Clock") && strstr(all, "3 412 1023 0 1 Avalanche Run\n") && strstr(all, "win 4 3 Gift Vault\n"));
     printf("  ok: records\n");
 }
 
@@ -433,6 +433,7 @@ int main(int argc, char **argv) {
         one_game(g, d->max, 2, NULL);
         one_game(g, 2, 3, NULL);
         if (d->max > 2) one_game(g, 4, 3, NULL);
+        if (d->balance && d->max > 3) { one_game(g, 3, 0, NULL); if (d->max > 5) one_game(g, 5, 0, NULL); } // the room adds a CPU to the smaller team
         if (!d->endless) return 0;
         wish_endless(g);
         assert(strlen(d->endless->goal) <= 38 && d->endless->unit && d->endless->min > 0);

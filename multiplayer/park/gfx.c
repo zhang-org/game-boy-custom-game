@@ -152,9 +152,8 @@ int ui_tag(int left, int cy, const char *t, int color) { // a label. Returns its
     return w;
 }
 void ui_arrow(int cx, int cy, int up, int color) { for (int i = 0; i < 5; i++) rect(cx - i, cy + (up ? i : -i), 2 * i + 1, 1, color); }
-void ui_face(int chr, int x, int y) { // 32x40
-    const uint16_t *px = art_people[chr].px;
-    for (int i = 0; i < 16 * 20; i++) if (px[i] != CLEAR) rect(x + i % 16 * 2, y + i / 16 * 2, 2, 2, px[i]);
+void ui_face(int chr, int x, int y) { // the character's mini at double size (32x32), in the middle of a 32x40 slot: x, y is its top left. Adam: minis on every character screen, never cut off by the label below
+    sprite_big(&art_mini[chr], MINI_DOWN, x + 16, y + 20, 0, 2);
 }
 static void button(int cx, int cy, char key) { // 11 pixels
     if (key == '+') { rect(cx - 5, cy - 2, 11, 4, RGB(56, 48, 64)); rect(cx - 2, cy - 5, 4, 10, RGB(56, 48, 64)); return; }

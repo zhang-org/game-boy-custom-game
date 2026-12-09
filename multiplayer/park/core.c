@@ -514,7 +514,7 @@ static void lines(int cy, const char *t, int ink) {
     char part[80];
     while (*t) { int n = strcspn(t, "\n"); snprintf(part, sizeof part, "%.*s", n, t); text(120, cy, part, ink); cy += 18; t += n + (t[n] == '\n'); }
 }
-static const char *dots(const char *t) { static char s[60]; snprintf(s, sizeof s, "%s%.*s", t, ticks / 30 % 4, "..."); return s; }
+static const char *dots(const char *t) { static char s[60]; snprintf(s, sizeof s, "%.56s%.*s", t, ticks / 30 % 4, "..."); return s; }
 
 static void house(int cx, int cy) { // 32x28
     for (int i = 0; i < 12; i++) rect(cx - 4 - i, cy - 14 + i, 9 + 2 * i, 1, i < 4 ? 0xFFFF : RGB(200, 40, 56));
