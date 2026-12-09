@@ -1,4 +1,5 @@
-// Ping Pong for two, the same rules as Christmas Park's Ping Pong (Medium). First to 5 points, 2 ahead.
+// Ping Pong for two, the rules of Christmas Park's Ping Pong (Medium), but kinder (decision 0129): you reach farther and sooner, you walk
+// faster, and the ball is slower, most of all early in a rally. Christmas Park's own game (gba/) stays as it was. First to 5 points, 2 ahead.
 // You hit the ball by yourself when you stand near it. Hold A (forehand) or B (backhand) and let go at the ball for a
 // power shot; a high ball becomes a smash. Serve: hold A or B, let go when the marker is in the red box.
 // Everyone sees themselves at the bottom of the screen.
@@ -59,12 +60,13 @@ typedef struct {
 #define Z_MIN PX(44)
 #define Z_START PX(46)
 #define Z_MAX PX(54)
-#define REACH_X PX(22)
-#define REACH_BACK PX(6)
+#define REACH_X PX(34) // Christmas Park: 22 and 6. Wider here: returning was too hard (decision 0129)
+#define REACH_BACK PX(10)
+#define REACH_FRONT PX(-9) // how far the ball may still be in front of you (Christmas Park: 4)
 #define HIT_MIN_H PX(-7)
 #define POINTS 5
 // Not in Christmas Park: its rules are for playing the computer, and two people would rally forever.
-#define FAST_REACH PX(16) // the automatic swing reaches less far for a charged shot or a perfect serve ...
+#define FAST_REACH PX(27) // the automatic swing reaches less far for a charged shot or a perfect serve ...
 #define FLOAT_FRAMES 64 // ... and floats it back high, ready to be smashed
 #define HEAT 6 // and the longer the rally, the faster the plain returns (Christmas Park: half as much) and the charged shots (up to this many frames)
 #define WIDE 12 // after this many hits the plain returns stop going to the middle: wider and wider, and after twice as many faster and flatter too. So someone also gets a point when nobody ever charges
@@ -231,7 +233,7 @@ static void push(Pong *g, int p, int n, int32_t depth) { // no button, or held t
 static int32_t reach_dz(const Pong *g, int p) { return side(p) * g->ball.z - g->p[p].z; }
 static int charged_reach(const Pong *g, int p) {
     int32_t dx = (side(p) * g->ball.x - g->p[p].x) * g->p[p].charging, dz = reach_dz(g, p); // dx > 0: the strong side
-    return g->ball.h >= HIT_MIN_H && dz >= PX(-16) && dz <= REACH_BACK && dx <= REACH_X + PX(6) && dx >= -(REACH_X - PX(8));
+    return g->ball.h >= HIT_MIN_H && dz >= PX(-20) && dz <= REACH_BACK && dx <= REACH_X + PX(6) && dx >= -(REACH_X - PX(8));
 }
 
 static void release(Pong *g, int p, int b) {
@@ -244,10 +246,10 @@ static void release(Pong *g, int p, int b) {
         return;
     }
     int32_t dz = reach_dz(g, p);
-    int pct = me->charge * 100 / CHARGE_FULL, sweet = dz >= PX(-6) && dz <= PX(1), perfect = pct >= 75 && sweet, high = g->ball.h >= PX(16);
+    int pct = me->charge * 100 / CHARGE_FULL, sweet = dz >= PX(-9) && dz <= PX(3), perfect = pct >= 75 && sweet, high = g->ball.h >= PX(16);
     int to = -me->charging, aim = b & BTN_LEFT ? -1 : b & BTN_RIGHT ? 1 : 0; // forehand goes left, backhand right
     int width = (aim == to ? 38 : aim == -to ? 12 : 26) - range(g, 0, perfect ? 2 : 8);
-    int slow = high ? 34 : 40, fast = high ? 20 : 27;
+    int slow = high ? 37 : 44, fast = high ? 23 : 30; // a bit slower than Christmas Park (34, 40, 20, 27)
     if (width > 36) width = 36;
     me->smash = SMASH;
     me->swing = me->serve_swing = 0;
@@ -260,7 +262,7 @@ static void release(Pong *g, int p, int b) {
     g->hold = SMASH_CONTACT; // the ball waits for the paddle
     g->perfect = perfect;
     say(g, p, perfect ? (high ? MSG_PERFECT_SMASH : MSG_PERFECT_SHOT) : high ? MSG_SMASH : MSG_POWER, perfect ? 50 : 36);
-    if (!perfect) hint(g, p, dz < PX(-6) ? HINT_EARLY : dz > PX(1) ? HINT_LATE : HINT_POWER);
+    if (!perfect) hint(g, p, dz < PX(-9) ? HINT_EARLY : dz > PX(3) ? HINT_LATE : HINT_POWER);
 }
 
 static void charge(Pong *g, int p, int b) {
@@ -284,8 +286,8 @@ static void move(Pong *g, int p, int b) {
     int32_t x = me->x, z = me->z, part = me->charging ? PX(0.4) : PONE;
     int serving = g->phase == SERVE && g->server == p;
     if (g->phase != DONE && !(serving && g->aiming)) {
-        if (b & BTN_LEFT) me->x -= mul(PX(1.6), part);
-        else if (b & BTN_RIGHT) me->x += mul(PX(1.6), part);
+        if (b & BTN_LEFT) me->x -= mul(PX(1.9), part);
+        else if (b & BTN_RIGHT) me->x += mul(PX(1.9), part);
     }
     if (g->phase != DONE && !serving) {
         if (b & BTN_UP) me->z -= mul(PX(0.8), part);
@@ -299,7 +301,7 @@ static void move(Pong *g, int p, int b) {
 
 // ---- the serve: hold, and let go when the marker is in the red box
 static void serve(Pong *g, int b, int quality) { // 0 weak, 1 ok, 2 strong, 3 perfect
-    static const int8_t fast_frames[4] = { 46, 40, 34, 24 }, spin_frames[4] = { 58, 55, 50, 46 };
+    static const int8_t fast_frames[4] = { 52, 46, 40, 31 }, spin_frames[4] = { 62, 59, 55, 51 }; // slower than Christmas Park: easier to return
     static const int32_t spins[4] = { PX(0.008), PX(0.015), PX(0.022), PX(0.03) };
     // Christmas Park has 21 for a perfect fast serve (24 on Easy): between two people that was an ace far too often
     int p = g->server, s = side(p), top = g->aiming == 1, aim = b & BTN_LEFT ? -1 : b & BTN_RIGHT ? 1 : 0;
@@ -416,9 +418,9 @@ static void check_hit(Pong *g) {
             push(g, p, 70, PX(18));
             say(g, p, MSG_BLOCK, 40);
         }
-    } else if (g->ball.h >= HIT_MIN_H && dz >= PX(-4) && dz <= REACH_BACK && dx <= (hard ? FAST_REACH : REACH_X)) {
+    } else if (g->ball.h >= HIT_MIN_H && dz >= REACH_FRONT && dz <= REACH_BACK && dx <= (hard ? FAST_REACH : REACH_X)) {
         if (hard) push(g, p, FLOAT_FRAMES, PX(18));
-        else push(g, p, 50 - clamp(g->hits, 0, 34), PX(22));
+        else push(g, p, 58 - clamp(g->hits, 0, 38), PX(22)); // slow at first, faster as the rally goes on
     } else if (!g->whiffed && dz > REACH_BACK && dx <= REACH_X + PX(14)) {
         g->whiffed = 1;
         swing(g, p, ball_spot(g));
@@ -740,8 +742,9 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return b;
 }
 
-// A CPU needs a moment to see where the ball goes, and guesses that place a bit wrong. For about half of the balls it holds A or B, lets go
-// a bit early or late, and aims. Every ball (and every serve) is decided once, from a hash of m->seed and the score
+// A CPU needs a moment to see where the ball goes, and guesses that place a bit wrong; now and then it runs the wrong way and misses. For about
+// a fifth of the balls it holds A or B, lets go a bit early or late, and aims. It is meant to be weak: a first-time player wins about half the
+// time (decision 0129). Every ball (and every serve) is decided once, from a hash of m->seed and the score
 static int luck(uint32_t seed, int a, int b, int n) { uint32_t h = (seed ^ a * 0x9E3779B1u ^ b * 0x85EBCA6Bu) * 0xC2B2AE35u; h = (h ^ h >> 15) * 0x27D4EB2Fu; return (int)((h ^ h >> 13) % (uint32_t)n); }
 static int cpu(const void *state, const Match *m, int p) {
     const Pong *g = state;
@@ -754,7 +757,7 @@ static int cpu(const void *state, const Match *m, int p) {
     if (g->phase == SERVE) {
         if (g->server != s) return 0;
         if (!g->aiming) return g->timer > 45 + luck(ball, 1, 3, 50) && !g->wait_release && !down ? luck(ball, g->target, 4, 5) < 3 ? BTN_A : BTN_B : 0;
-        int off = luck(ball, g->target, 5, 13) + luck(ball, g->target, 6, 13) - 12 - (lead > 1 ? lead * 3 : 0); // in pixels on the bar
+        int off = luck(ball, g->target, 5, 17) + luck(ball, g->target, 6, 17) - 16 - (lead > 1 ? lead * 3 : 0); // in pixels on the bar
         return g->mark < (g->target + off) * PONE ? down | (g->mark > 12 * PONE ? aim : 0) : aim;
     }
     if (g->phase != RALLY) return 0;
@@ -764,18 +767,18 @@ static int cpu(const void *state, const Match *m, int p) {
     if (g->hitter != s && !seen) return down; // still looking
     if (seen) {
         Ball b = g->ball;
-        int wrong = (hard ? 16 : 11) + lead;
+        int wrong = (hard ? 23 : 21) + lead;
         for (frames = 0; frames < 150 && d * b.z < me->z - PX(2); frames++) step_ball(&b);
         to = d * b.x + (luck(ball, 4, 4, wrong + 1) + luck(ball, 5, 5, wrong + 1) - wrong) * PONE;
-        if (luck(ball, 6, 6, 100) < (hard ? 13 : 4) + (lead > 0 ? lead * lead * 4 : lead * 4) + g->hits * 3 / 2) to += (luck(ball, 7, 7, 2) ? 1 : -1) * PX(24); // completely wrong, more so in a long rally
+        if (luck(ball, 6, 6, 100) < (hard ? 14 : 6) + (lead > 0 ? lead * lead * 4 : lead * 4) + g->hits) to += (luck(ball, 7, 7, 2) ? 1 : -1) * PX(48); // completely wrong, more so in a long rally
     }
-    int high = g->shot == SHOT_PLAIN && g->ball.vh > 0 && speed < PX(1.6), hit = seen && luck(ball, 8, 8, 100) < (high ? 80 : hard ? 32 : 50) + bold;
+    int high = g->shot == SHOT_PLAIN && g->ball.vh > 0 && speed < PX(1.6), hit = seen && luck(ball, 8, 8, 100) < (high ? 25 : hard ? 12 : 18) + bold;
     int key = me->charging ? me->charging : luck(ball, 9, 9, 4) ? (to >= me->x ? 1 : -1) : luck(ball, 10, 10, 2) ? 1 : -1, b = 0; // forehand or backhand
     if (hit || me->charging) to -= key * PX(9); // the ball on the strong side
     int32_t gap = to - me->x, near = walk ? PX(2) : PX(6);
     if (gap > near) b = BTN_RIGHT; else if (gap < -near) b = BTN_LEFT;
     if (!seen || !(hit || me->charging)) return b;
-    int let_go = luck(ball, 11, 11, 12) + luck(ball, 12, 12, 12) - 14; // where the ball is then: -6 to 1 is perfect
+    int let_go = luck(ball, 11, 11, 16) + luck(ball, 12, 12, 16) - 20; // where the ball is then: -9 to 3 is perfect
     if (!down && (frames > 46 - luck(ball, 13, 13, 16) || frames < 12)) return b;
     if (g->bounces == 1 && reach_dz(g, s) >= PX(let_go) - d * g->ball.vz) return aim;
     if (frames < 6) b = aim;
@@ -783,4 +786,4 @@ static int cpu(const void *state, const Match *m, int p) {
 }
 
 const GameDef game_pingpong = { "Ping Pong", "First to 5 points, 2 ahead", { "+: Move. You hit by yourself", "A: Hold, let go to serve, smash", "B: The same with your backhand" },
-                                2, 0, SONG_PINGPONG, GAME(Pong), start, step, draw, TEAMS_NO, icon, demo, cpu, .charge = 1 };
+                                2, 0, SONG_PINGPONG, GAME(Pong), start, step, draw, TEAMS_NO, icon, demo, cpu, .charge = 1, .shows = SHOWS_SCORE, .unit = "points" };

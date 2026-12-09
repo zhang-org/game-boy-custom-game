@@ -1,16 +1,19 @@
 // Present Stack (together): everyone drops their own wrapped presents into the same sleigh, all at the same time.
-// A full row gets packed into Santa's bag. Pack 12 rows (13 with 3 or 4 people) within 100 seconds.
+// A full row gets packed into Santa's bag. Pack 10 rows (12 with 3 or 4 people) within 100 seconds.
 // - Falling presents pass through each other. When one lands, falling ones that overlap it are pushed up.
 // - Stack over the top: "Whoops!", the top 6 rows fall off. Never game over, and no other punishment.
 //   A drop with UP never does that: over the top it only rests for a moment, so it can still go somewhere else. And a full row saves you.
 // - Holes stay when a row is packed. Only after a "Whoops!" everything left tumbles straight down, which closes them and can
 //   fill more rows: a chain.
-// - Endless: no goal and no clock, presents fall faster with every 10 rows (more with more people), and a bit every 2 minutes. Anything over the top ends it. Points are rows; also alone.
+// - The presents are the 7 classic shapes of 4 (I, O, T, S, Z, J, L), wrapped in your color. S and Z come half as often: they leave holes.
+// - Endless: no goal and no clock, presents fall faster with every 12 rows (more with more people), and a bit every 2 minutes.
+//   Anything over the top ends it at once (no tries or hearts). Points are rows; also alone.
 // - Stars: half the goal 1, the goal 2, the goal with 25 seconds left 3. If someone leaves, the rest of the goal shrinks.
 #include "../park.h"
 
 enum { ROWS = 15, COLS = 20, CELL = 9, TOP = 16, TIME = 100 * 60, FAST = 25 * 60, FLASH = 26, FLY = 40, SPILL = 60, WAIT = 14, LOCK = 30, OFF = 6, DANGER = 3 };
-enum { SHAPES = 8, BOW = 256, MOVES = 10 }; // MOVES: so many moves and turns on the ground put off the landing, until it gets lower
+enum { TRIES = 1 }; // endless: over the top ends it at once, no tries (Adam, 2026-12-08: no hearts)
+enum { SHAPES = 7, BOW = 256, MOVES = 10 }; // MOVES: so many moves and turns on the ground put off the landing, until it gets lower
 // A cell in the sleigh: 0 is empty, else seat + 1, plus the sides where its present goes on (16 left, 32 right, 64 up, 128 down), plus BOW.
 typedef struct { int32_t x, y, shape, turn, next, fall, lock, moves, repeat, wait, home, soft, drop, low; } Piece; // low: the lowest y it has been at. wait: frames until the next one appears. drop: UP waits until left and right are let go
 typedef struct { int32_t t, x, y, w, from; } Landing; // the last landing, for the picture
@@ -27,21 +30,22 @@ typedef struct {
     Piece piece[MAXP];
     Landing landing[MAXP];
     Packed last[4];
-    int32_t next_last, lost;        // lost: endless, counts up after something went over the top
+    int32_t next_last, lost;        // lost: endless, counts up after something went over the top for the last time
+    int32_t spills;                 // endless: how often it went over the top
 } Stack;
 
-// Our presents. size: the square they turn in
+// Our presents: the 7 classic shapes of 4. size: the square they turn in. The first cell has the bow
+enum { I_SHAPE, O_SHAPE, T_SHAPE, S_SHAPE, Z_SHAPE, J_SHAPE, L_SHAPE };
 static const struct { int8_t size, n, at[4][2]; } shapes[SHAPES] = {
-    { 2, 2, { { 0, 0 }, { 1, 0 } } },                           // 2 in a row
-    { 3, 3, { { 1, 1 }, { 0, 1 }, { 2, 1 } } },                 // 3 in a row
-    { 2, 3, { { 0, 1 }, { 0, 0 }, { 1, 1 } } },                 // small corner
-    { 4, 4, { { 1, 1 }, { 0, 1 }, { 2, 1 }, { 3, 1 } } },       // 4 in a row
-    { 2, 4, { { 0, 0 }, { 1, 0 }, { 0, 1 }, { 1, 1 } } },       // square
-    { 3, 4, { { 0, 1 }, { 0, 0 }, { 1, 1 }, { 2, 1 } } },       // long corners
-    { 3, 4, { { 2, 1 }, { 2, 0 }, { 1, 1 }, { 0, 1 } } },
-    { 3, 4, { { 1, 1 }, { 1, 0 }, { 0, 1 }, { 2, 1 } } },       // with a bump
+    { 4, 4, { { 1, 1 }, { 0, 1 }, { 2, 1 }, { 3, 1 } } }, // I: 4 in a row
+    { 2, 4, { { 0, 0 }, { 1, 0 }, { 0, 1 }, { 1, 1 } } }, // O: a square
+    { 3, 4, { { 1, 1 }, { 1, 0 }, { 0, 1 }, { 2, 1 } } }, // T: with a bump
+    { 3, 4, { { 1, 1 }, { 1, 0 }, { 2, 0 }, { 0, 1 } } }, // S
+    { 3, 4, { { 1, 1 }, { 0, 0 }, { 1, 0 }, { 2, 1 } } }, // Z
+    { 3, 4, { { 1, 1 }, { 0, 0 }, { 0, 1 }, { 2, 1 } } }, // J: a long corner
+    { 3, 4, { { 1, 1 }, { 2, 0 }, { 0, 1 }, { 2, 1 } } }, // L: the other one
 };
-static const int8_t lucky[16] = { 0, 0, 0, 1, 1, 2, 2, 2, 3, 3, 4, 4, 5, 6, 7, 7 }; // how often each comes
+static int top_row(int shape) { int t = 9; for (int i = 0; i < shapes[shape].n; i++) if (shapes[shape].at[i][1] < t) t = shapes[shape].at[i][1]; return t; } // when not turned
 
 static void where(int shape, int turn, int i, int *x, int *y) {
     int a = shapes[shape].at[i][0], b = shapes[shape].at[i][1], s = shapes[shape].size - 1;
@@ -78,7 +82,8 @@ static uint16_t look(const Piece *p, int seat, int i) { // what cell i of a piec
     return (uint16_t)(i ? v : v | BOW);
 }
 
-static int pick(Match *m, int not_this) { int s = lucky[rnd(m, 16)]; return s == not_this ? lucky[rnd(m, 16)] : s; }
+static const int8_t lucky[12] = { I_SHAPE, I_SHAPE, O_SHAPE, O_SHAPE, T_SHAPE, T_SHAPE, S_SHAPE, Z_SHAPE, J_SHAPE, J_SHAPE, L_SHAPE, L_SHAPE }; // S and Z leave holes: they come half as often
+static int pick(Match *m, int not_this) { int s = lucky[rnd(m, 12)]; return s == not_this ? lucky[rnd(m, 12)] : s; } // the same one twice is rarer
 static void unstick(Stack *g, Piece *p) { // up, until it is free
     if (p->wait || fits(g, p, 0, 0, p->turn)) return;
     while (!fits(g, p, 0, 0, p->turn)) p->y--;
@@ -89,7 +94,7 @@ static void appear(Stack *g, Match *m, Piece *p) {
     p->next = pick(m, p->shape);
     p->turn = p->fall = p->lock = p->moves = p->wait = p->soft = p->drop = 0; // soft: DOWN counts only after it was let go once
     p->x = clampi(p->home - shapes[p->shape].size / 2, 0, g->cols - shapes[p->shape].size);
-    p->y = shapes[p->shape].n > 2 && shapes[p->shape].at[0][1] == 1 && (p->shape == 1 || p->shape == 3) ? -1 : 0; // flat ones start in the top row
+    p->y = -top_row(p->shape); // it starts in the top row
     p->low = p->y;
     unstick(g, p);
 }
@@ -99,8 +104,8 @@ static void start(void *state, Match *m) {
     if (n < 1) n = 1;
     g->people = n;
     g->cols = clampi(8 + 3 * n, 11, COLS);
-    if (m->endless) g->goal = 8 + 2 * n; // rows until it gets faster
-    else g->goal = n < 3 ? 12 : 13; // a wide sleigh is harder to fill
+    if (m->endless) g->goal = 10 + 2 * n; // rows until it gets faster
+    else g->goal = n < 3 ? 10 : 12; // a wide sleigh is harder to fill
     for (int p = 0; p < MAXP; p++) if (m->here[p]) {
         g->piece[p].home = g->cols * (2 * k++ + 1) / (2 * n);
         g->piece[p].next = pick(m, -1);
@@ -153,7 +158,7 @@ static void land(Stack *g, Match *m, int seat, int from) {
     g->landing[seat] = (Landing){ m->tick + 1, left, low, right - left + 1, from };
     p->wait = WAIT;
     sfx(m, from < p->y ? SFX_BUMP : SFX_LAND, seat);
-    if (!full_rows(g, m) && over) { whoops(g, m); if (m->endless) g->lost = 1; }
+    if (!full_rows(g, m) && over) { whoops(g, m); if (m->endless && ++g->spills >= TRIES) g->lost = 1; }
     for (int x = 0; x < g->cols; x++) high |= too_high(g, x);
     if (high && (!g->warned || m->tick - g->warned > 240)) { g->warned = m->tick + 1; sfx(m, SFX_ORDER_FAIL, EVERYONE); }
     for (int q = 0; q < MAXP; q++) if (m->here[q] && q != seat) unstick(g, &g->piece[q]);
@@ -192,7 +197,7 @@ static void tumble(Stack *g, Match *m) { // everything with a hole below it move
 }
 
 static int level(const Stack *g, const Match *m) { return 1 + g->packed / g->goal + m->tick / (60 * 120); }
-static int pace(const Stack *g, const Match *m) { int l = level(g, m); return l < 10 ? 28 - l * 2 : clampi(19 - l, 2, 9); } // endless: frames for one cell
+static int pace(const Stack *g, const Match *m) { int l = level(g, m); return l < 10 ? 32 - l * 2 : clampi(23 - l, 3, 13); } // endless: frames for one cell
 static void steer(Stack *g, Match *m, int seat, int busy) { // busy: a row is leaving or things tumble, so there will be more room soon
     Piece *p = &g->piece[seat];
     int held = m->held[seat], hit = m->pressed[seat], side = held & (BTN_LEFT | BTN_RIGHT), moved = 0;
@@ -394,7 +399,7 @@ static void draw(const void *state, const Match *m, int me) {
         mini(m, p, since < 50 ? MINI_HIT : happy ? MINI_CHEER : MINI_DOWN, side, y - (happy ? now / 6 & 1 : 0) * 2, 0, me);
         if (p == me) {
             Piece next = { .shape = g->piece[p].next };
-            int up = next.shape == 1 || next.shape == 3;
+            int up = top_row(next.shape);
             text_at(clampi(side - text_width("Next") / 2, 0, 60), y + 18, "Next", WHITE);
             for (int i = 0; i < shapes[next.shape].n; i++) {
                 int a, b;
@@ -426,6 +431,10 @@ static void draw(const void *state, const Match *m, int me) {
     if (busy) rect(0, 0, GW, y0 - 1, RGB(8, 8, 40));
     snprintf(t, sizeof t, m->endless ? "Rows %d" : "Rows %d/%d", g->packed, g->goal);
     text_at(4, 8, t, g->packed >= g->goal && !m->endless ? GREEN : WHITE);
+    if (m->endless && TRIES > 1) for (int i = 0; i < TRIES; i++) { // the tries that are left
+        static const char *const on[] = { "kk.kk..", "kYkYk..", "kkkkkkk", "kRRYRRk", "kYYYYYk", "kRRYRRk", "kkkkkkk" }, *const off[] = { "kk.kk..", "kekek..", "kkkkkkk", "keeEeek", "kEEEEEk", "keeEeek", "kkkkkkk" };
+        art(i < TRIES - g->spills || (i == TRIES - g->spills && since < 80 && now / 6 & 1) ? on : off, 7, text_width(t) + 12 + i * 10, 7, 0);
+    }
     int left = (TIME - g->time + 59) / 60;
     snprintf(t, sizeof t, "%d:%02d", left / 60, left % 60);
     if (m->endless) snprintf(t, sizeof t, "Speed %d", level(g, m));
@@ -438,7 +447,7 @@ static void draw(const void *state, const Match *m, int me) {
     if (banner) shade(band > W ? 120 - band / 2 : x0, 48, band, 30, dark, 24);
     if (banner) text_big(120, 70 - clampi(g->done, 0, 10), "All packed!", YELLOW, 2);
     else if (g->done) return;
-    else if (since < 80) text(120, 8, m->endless ? "Over the top!" : "Whoops!", RED);
+    else if (since < 80) text(120, 8, g->lost ? "Over the top!" : "Whoops!", RED);
     else if (g->cheer && now - g->cheer < 50) text(120, 8, g->chain ? "Chain!" : g->combo > 2 ? "Super pack!" : g->combo == 2 ? "Double!" : "Packed!", YELLOW);
     else if (high && now / 10 % 4) text(120, 8, "Too high!", RED);
 }
@@ -461,7 +470,7 @@ static int demo(const void *state, const Match *m, int p, int line) {
     const Piece *q = &g->piece[p];
     int t = m->tick + p * 5, best = -99999, to_x = q->x, to_turn = q->turn, fills = 0;
     if (q->wait) return q->wait > 6 ? m->held[p] & BTN_UP : 0; // so you can see the button
-    if (line == 1 && !p && q->shape == 4) return t % 20 < 8 ? BTN_UP : 0; // turning a square shows nothing
+    if (line == 1 && !p && q->shape == O_SHAPE) return t % 20 < 8 ? BTN_UP : 0; // turning a square shows nothing
     if (line == 1 && !p) return m->tick % 30 > 11 ? 0 : m->tick / 30 % 4 < 2 ? BTN_A : BTN_B;
     for (int turn = 0; turn < 4; turn++) for (int x = -2; x < g->cols; x++) {
         Piece c = *q;
@@ -519,7 +528,17 @@ static int cpu(const void *state, const Match *m, int p) {
                 if (under) v -= (top[x + cx[i]] - 1 - b) * 30;
                 rows += full[b] + same == g->cols;
             }
-            v = v * 4 / n + (rows ? 60 : 0) - abs(x + size / 2 - q->home) * (high ? 1 : 4) - abs(x - q->x) * 3 - (turn != q->turn) * 4 + (int)luck(m, p, born * 128 + x * 4 + turn) % (high ? 15 : 40);
+            int now_top[COLS], bump = 0; // how much bumpier it gets, with narrow gaps that only a long one could fill
+            memcpy(now_top, top, sizeof now_top);
+            for (int i = 0; i < n; i++) if (y + cy[i] < now_top[x + cx[i]]) now_top[x + cx[i]] = y + cy[i];
+            for (int k = clampi(x + left - 1, 0, g->cols - 1); k <= clampi(x + right + 1, 0, g->cols - 1); k++)
+                for (int was = 0; was < 2; was++) {
+                    const int *h = was ? top : now_top;
+                    int l = k ? h[k - 1] : -9, r = k < g->cols - 1 ? h[k + 1] : -9, sign = was ? -1 : 1; // the wall is high
+                    if (k < g->cols - 1) bump += abs(h[k] - r) * sign;
+                    if (h[k] - (l > r ? l : r) >= 2) bump += 3 * sign; // a well: lower than both sides
+                }
+            v = v * 4 / n - bump * 6 + (rows ? 60 : 0) - abs(x + size / 2 - q->home) * (high ? 1 : 4) - abs(x - q->x) * 3 - (turn != q->turn) * 4 + (int)luck(m, p, born * 128 + x * 4 + turn) % (high ? 10 : 16);
             for (int o = 0; o < MAXP; o++) if (o != p && m->here[o] && !g->piece[o].wait && g->piece[o].y > q->y && abs(g->piece[o].x - x) < 3) v -= 25; // someone else is already going there
             if (v > best) { best = v; to_x = x; to_turn = turn; deep = y; }
         }
@@ -531,6 +550,6 @@ static int cpu(const void *state, const Match *m, int p) {
     return deep > 4 && luck(m, p, born + 2) % 3 ? BTN_DOWN : BTN_UP;
 }
 
-static const Endless forever = { "Don't go over the top!", { "+: Move. Down: faster. Up: drop", "A: Turn. B: Turn back", "It gets faster. Help each other!" }, "rows", 1, 1 };
+static const Endless forever = { "Don't go over the top!", { "+: Move. Down: faster. Up: drop", "A: Turn. B: Turn back", "Over the top 3 times: it ends!" }, "rows", 1, 1 };
 const GameDef game_stack = { "Present Stack", "Fill whole rows with presents", { "+: Move. Down: faster. Up: drop", "A: Turn. B: Turn back", "Don't leave holes!" },
-                             4, 1, SONG_HORSE, GAME(Stack), start, step, draw, TEAMS_NO, icon, demo, cpu, &forever };
+                             4, 1, SONG_HORSE, GAME(Stack), start, step, draw, TEAMS_NO, icon, demo, cpu, .endless = &forever };

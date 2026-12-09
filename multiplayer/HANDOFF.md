@@ -4,7 +4,7 @@ For the Claude agent that builds this with Adam. Read [decision 0118](../docs/de
 
 ## Where it stands
 
-Built in `park/`: title screen, rooms, lobbies, Party Mode, all 18 games, teams, and three ways to connect (nearby, home Wi-Fi, far away). Decisions [0119](../docs/decisions/0119-multiplayer-connection.md) [0120](../docs/decisions/0120-multiplayer-other-networks.md) and [0122](../docs/decisions/0122-multiplayer-games-and-menus.md), [0123](../docs/decisions/0123-party-mode-for-ten.md), [0124](../docs/decisions/0124-cpu-players-and-lobby.md), [0125](../docs/decisions/0125-endless-tabs-connection.md), [0127](../docs/decisions/0127-waiting-pausing-records.md) say how. Adam has played version 7 a little, on two Miyoos over a hotspot. [PLAYTEST.md](PLAYTEST.md) is what Adam and Charly should try.
+Built in `park/`: title screen, rooms, lobbies, Party Mode, 25 games (version 13, [0130](../docs/decisions/0130-multiplayer-second-feedback.md): Jump Rope taken out, L/R reach the games; version 12, [0129](../docs/decisions/0129-multiplayer-feedback-round.md): 6 taken out, 14 new), teams, and three ways to connect (nearby, home Wi-Fi, far away). Decisions [0119](../docs/decisions/0119-multiplayer-connection.md) [0120](../docs/decisions/0120-multiplayer-other-networks.md) and [0122](../docs/decisions/0122-multiplayer-games-and-menus.md), [0123](../docs/decisions/0123-party-mode-for-ten.md), [0124](../docs/decisions/0124-cpu-players-and-lobby.md), [0125](../docs/decisions/0125-endless-tabs-connection.md), [0127](../docs/decisions/0127-waiting-pausing-records.md) say how. Adam has played version 7 a little, on two Miyoos over a hotspot. [PLAYTEST.md](PLAYTEST.md) is what Adam and Charly should try.
 
 | Folder | What |
 |---|---|
@@ -18,18 +18,40 @@ Built in `park/`: title screen, rooms, lobbies, Party Mode, all 18 games, teams,
 
 **Open problem:** over Adam's iPhone hotspot, two long runs lost the connection after about 10 minutes (10:07 and 10:24). The game code is fine for 25 simulated minutes, so it is probably the Wi-Fi. Since then nearby rooms don't renew their key, and a Miyoo that loses a room keeps trying to get back (0127). Still needed: a 15-minute Nearby run on two Miyoos (`device/session.sh 900 all 0 near`).
 
-**The first 12 games, in one line each** (the new ones are in 0122)
-- **Stop the Clock:** the timer disappears, closest press to the target time wins.
-- **Red Light, Santa:** sneak toward the presents, freeze when Santa turns round.
-- **Snowball Dodge:** snowballs from every side, last one standing.
-- **Hot Present:** pass the ticking present before it pops, one person out each time.
-- **Paint the Snow:** cover the most ground in your color before time runs out.
-- **Ice Bumpers:** knock the others off a shrinking frozen pond. Bigger pond with more people.
-- **Cookie Grab:** catch falling cookies, dodge coal, bump the others.
-- **Sled Race:** one hill, side by side, jump logs, hit boosts.
-- **Present Stack:** falling blocks, everyone drops pieces into the same sleigh.
-- **Roped Together:** climb the gingerbread tower tied to each other. Someone falling pulls the rest.
-- **Snow Fort:** Battle Royale from `gba/src/games/snowball.cpp`, without its computer players.
+**The games in version 13, in one line each** (the full rules are at the top of each `games/*.c`; the list order is `games/list.h`)
+
+Versus:
+- **Ping Pong:** 1 against 1, first to 5 points, 2 ahead. Big reach, slow ball early on. The server must serve: it waits for ever on purpose.
+- **Snow Fort:** Battle Royale from `gba/src/games/snowball.cpp`. Free-for-all or teams (team mates' snowballs miss). People who are out aren't drawn at all; their Miyoo follows a teammate or whoever has the most hearts, Left/Right switch who you watch ("Out: watching NAME").
+- **Stop the Clock:** everyone has a floor button. The clock hides after 4, 3.5, then 3 s; A on your button stops your clock near 0, A on someone else's stops theirs early. 3 rounds; results show total seconds off.
+- **Red Light, Santa:** sneak right, let go when the yard turns yellow (a random warning of 0.3 to 1.2 s, then a grace moment); Santa looks for a random time, and 1 turn in 4 is a fake-out ("Ho ho!"). Only real steps get caught. B rings the bell. CPUs get more careless right after a fake.
+- **Snowball Dodge:** full-screen ice, half as many slower balls. Last one standing.
+- **Hot Present:** pass the ticking present before it pops. Four yards (Snowman Garden, Big Tree, Ice Pond, Snow Walls), one per round; the yard grows with more people.
+- **Paint the Snow:** cover the most snow in your color. Up to 10, growing field with a camera, teams get a Hockey-style bar.
+- **Ice Bumpers:** knock the others off the pond, up to 10. Dash is 70% as strong; people who are out float in a tube.
+- **Cookie Grab:** catch falling cookies (1 point each), dodge coal (-1); land on a head to make them drop one. Up to 10, the village grows with more people. Scores sit in a bar at the bottom, on the snow, so the sky is free (6+ people: one row of shape-and-number panels, clock at the right); watchers keep it at the top. The Finish! ribbon is at the top (`spots[]` in `room.c`).
+- **Sled Race:** A jumps, hold A for higher. No snowballs, no flips. Results show times.
+- **Skate Race:** Left/Right in rhythm, hold A in the corners. 3 laps on a rink that fits the screen. Results show times.
+- **Penguin Slide:** hold A to belly-slide, let go to stop closest to the edge. 5 rounds.
+- **Curling:** aim, hold A for power, mash B to sweep. Rings score 3/2/1, closest gets +1. Teams possible.
+- **Snow Brawl:** a platform fighter for 10. Damage %, knockback, 3 lives (2 with 7+). A hits (pushes chain, the 3rd is a finisher; hold A and aim with the d-pad for a big hit that freezes both for a moment), B jumps twice, Up+A flies up. L/R shields (shrinks, breaks into a dizzy moment), L/R with Left/Right rolls. You grab the main floor's edge by yourself: B jumps up, A climbs with a push. Growing stage, teams possible.
+
+Teams:
+- **Ice Hockey:** A passes or pokes from the front, B shoots (hold: hard) or bursts. Rink grows with more people.
+- **Snow Volleyball:** 1v1 to 3v3 on a court seen from the side like Hockey, moving in all directions. The ball has a shadow and a pink ring where it lands. A: bump, set, over (3 touches max); B jumps, B then A by the net spikes; hold A and let go to serve. First to 5, 2 ahead, 2:00 clock (then "Next point wins!").
+- **Tug of War:** mash A to pull, B as the ring closes for a Heave!. Best of 3 rounds, up to 5 against 5.
+- **Reindeer Relay:** mash A to run your leg, A on the green to start fast. With 2 people a reindeer runs the middle leg.
+
+Together:
+- **Present Stack:** the 7 four-block shapes, everyone drops into one sleigh. Endless ends the first time anything goes over the top.
+- **Snowman Defense:** throw snowballs at yetis walking to the snowman. 5 waves; endless too. Normal: more people bring more yetis, a little quicker (up to +12% from 6 people), and above 4 people CPUs get a bit lazier, so 10 is about as hard as 2. Endless is unchanged.
+- **Balance Floe:** walk to keep a tipping ice floe level, push presents into Santa's sack. Walking at a present pushes it in front of you and it glides on; a present next to someone doesn't slide, and a person can never push one off (only a tilt does). Presents by the rim creep back in. More presents land with more people (about 14 with 2, 37 with 10).
+- **Cookie Kitchen:** dough, cut, oven, icing, window. Orders by color, a bigger kitchen with more people. The star targets grow with the number of cooks (2: 5/9/14, 10: 17/20/24).
+- **Find the Elf:** everyone moves a cursor and presses A on the elf on the poster. A wrong one costs 2 s. One more elf per person (24 at most) and 1 s less per person over 2 (10 people: 22 s).
+
+Endless only:
+- **Ornament Attack:** a Space-Invaders-style block of ornaments; A throws snowballs up, hide from bells behind snow walls.
+- **Road Crossing:** hop across sleigh roads and icy rivers together, sharing hearts. Idle people cost no hearts. People who are out wait in a queue at the top (the next one back has a yellow ring); a heart back (every 25 lanes, 15 in Party Mode) brings back whoever went out longest ago ("NAME is back!"), or is a heart if nobody is out.
 
 The inspiration is Pico Park and Mario Party. Borrow mechanics only: levels, art and music must be ours (CLAUDE.md, section 6).
 
@@ -41,9 +63,18 @@ Rollback copies and replays the game, so any slip makes the Miyoos disagree:
 - Drawing and sound never write to the state. Sounds are noted in the state and played outside it (see `park/park.h`), so a rollback doesn't cut them off.
 - Nothing ends, serves or plays because people do nothing. The room does the pausing and the CPU that stands in (0127): a game only needs `cpu()`, and must go on when `m->here[p]` becomes 0.
 
+- **Results numbers:** set `.shows` (`SHOWS_SCORE`, `SHOWS_NUMBER`, `SHOWS_TIME`, `SHOWS_SECONDS`) and `.unit` in the GameDef, and fill `m->shown[p]` if it isn't the score; or write the text yourself with `.result`. See `park.h`.
+- **Even teams:** `.balance = 1` makes the room add a CPU to the smaller team (and take it away after), for games where uneven teams aren't fair.
+- **Unused buttons:** `.unused = BTN_B` (or `BTN_A | BTN_B`) leaves that button out of the Miyoo picture on the how-to page.
+- **Bot files** go in `park/build/NAME-bots/`. Don't name a game's own helper `marks()`: room.h already has one.
+
 **Look.** The picture is 240x180, the GBA's 240 pixels plus 20 more rows, scaled in the core to fill 640x480. Copy the GBA game's title, boxes, font, snow, character select, sounds and songs: `gba/src/scenes.cpp`, `sb_ui.cpp`, `sb_text.cpp`, `sb_snow.cpp`.
 
 **Menus.**
+- **One button scheme** on every screen (0129): A OK/choose, B back, START the menu (pause or leave), SELECT music on/off, L/R tabs, Y records or a top 5, X the filter (the game list's people), d-pad move. A, B and the d-pad (`held & 63`) reach the room; in a game L and R do too (`BTN_L`, `BTN_R`, all of them `GAME_KEYS`, version 13, 0130), while in menus L and R stay tabs. START becomes `BTN_PAUSE`/`BTN_GO` (Row.in is 16 bits; those codes are 256 and up, never a game's button), the others stay in `core.c`. START on the how-to pages opens the START menu too; only the host's held A skips a how-to. The key table is in `retro_run()`.
+- **Bottom hint line:** always in the order A, B, X, Y, L/R, START, SELECT, with the same words ("B: Back", "Y: Top 5", "Y: Records", "X: People", "L/R: Tabs", "START: Menu", "B: Who you are"). A hint must be at most 236 pixels: `screens.sh` prints a warning otherwise. When it doesn't fit, leave out L/R (the tab bar shows L and R) or SELECT (Settings says it).
+- **SELECT** toggles the music anywhere (`music_key()` in `core.c`) and shows a "♪ On/Off" tag in the bottom right for 75 frames (`music_note()`; `}` is the font's note). Nothing else may use SELECT.
+- **Settings** (`draw_settings()`, `settings_keys()` in `core.c`): music on/off, sound effects on/off, music and sound volume (1 to 5, 5 = as loud as before), and "Change who you are". It opens from the 4th card on the Multi-player screen (`SETTINGS`) and from "Settings" in the START menu (`leaving == 5`). It only changes this Miyoo's mixing in `play_sound()`, never the room, so rollback is untouched. In a room, "Change who you are" sends the lobby's own B (`hold = BTN_B`), so it only works in the lobby (otherwise grey: "In the lobby"); opening Settings from the START menu keeps the shared pause as it is. Saved as `who.txt.settings` next to `who.txt` and `who.txt.scores` (lines of "name number", written to `.new` and renamed).
 - Going forward starts on the first item; B goes one step back, onto the item you came from. On "Who are you?" in a room, B opens the START menu.
 - Holding the D-pad repeats in the menus and the game list in a room (after 24 frames, then every 8), never in a game.
 - A press left over from the screen before must not do anything: see `since < 20` in `core.c`, and `readable()` in `room.c` for results and the podium.
@@ -70,6 +101,14 @@ Rollback copies and replays the game, so any slip makes the Miyoos disagree:
 ## Working with Adam
 
 Adam is new to networking, so use plain words. You can't see the Miyoo's screen: after each change, say exactly what to try and what should happen. Both Miyoos must stay identical, and Onion must keep working the way it does now. Keep bot tests short: Adam playtests.
+
+## State on 2026-12-09 (version 13)
+
+Version 13 is built on `adam/mp-feedback` from Adam's second feedback round (decision 0130): L/R reach the games (Snow Brawl's shield and roll), START on a how-to opens the menu, the teams button reads No teams / Random teams / Choose teams, Jump Rope is gone, Snow Volleyball is rebuilt like Mario Party's, and the game changes in the list above. Every game passes `check.sh`, `check.sh net` and `screens.sh`, and `build.sh` has no warnings. CPU strength and the new scaling were tuned with bots only. What to try: [PLAYTEST.md](PLAYTEST.md), "New in version 13".
+
+## State on 2026-12-09, earlier
+
+Version 12 is built on `adam/mp-feedback` from Adam's feedback on every game (decision 0129): CPUs weaker everywhere, simpler games, numbers on the results page, growing maps, and 14 new games (13 from 0129 plus Snow Brawl). Avalanche Run, Gift Vault, Toy Workshop, Roped Together, Giant Snowball and Light Trails were taken out; their records stay in the card's file but aren't shown. Every game passes `check.sh`, `check.sh net` and `screens.sh`, and `build.sh` has no warnings. Nothing of version 12 has been played on a Miyoo yet: CPU strength was tuned with bots only. What to try: [PLAYTEST.md](PLAYTEST.md), "New in version 12".
 
 ## State on 2026-12-08, 15:15
 

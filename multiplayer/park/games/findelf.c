@@ -1,0 +1,400 @@
+// Find the Elf (together): a crowd of elves, and a wanted poster at the top: "Red hat and a cookie". Everyone moves
+// their own cursor over the crowd; A on the right elf finds them, and the whole group goes on to the next level.
+// - 5 levels, 30 seconds each. Every level has a bigger crowd (24 at most), from level 3 some elves walk around a little,
+//   and more of them look almost the same (the same hat, or the same thing in their hands).
+// - More people find the elf faster (more eyes), so with more people it gets harder: one more elf in the crowd for
+//   every person, and 1 second less on the clock for every person over 2 (10 people: 22 seconds). With 2 it's as before.
+//   Measured with bots (build/findelf-bots): the share of the clock used and the levels missed are about the same at 2, 4 and 10.
+// - Exactly one elf has the hat AND the thing on the poster.
+// - A on a wrong elf: "Not me!", your cursor waits a second and the shared clock loses 2 seconds. That's what makes
+//   a big crowd hard: everyone has to look before they press.
+// - Time's up: the elf is shown, and you go on to the next level anyway.
+// - Stars: 5 found 3, 3 found 2, 1 found 1.
+#include "../park.h"
+
+enum { LEVELS = 5, LEVEL_T = 30 * 60, INTRO = 100, FOUND_T = 130, MISSED_T = 150, PENALTY = 120, FROZEN = 50 };
+enum { MAXE = 32, HATS = 4, ITEMS = 4 };
+enum { SPEED = 440 };                                 // the cursor, in ONEs a frame
+enum { TOP = 38, BOTTOM = 162, LEFT = 4, RIGHT = 236 }; // the crowd's field; the cursor stays inside
+enum { INTRO_P, HUNT, FOUND, MISSED };
+typedef struct {
+    int32_t level, phase, t, left, limit;             // left: frames on the clock, limit: what it starts at
+    int32_t count, target, finder, found, penalty_at, zoom; // zoom: 2 while the crowd is small enough for big elves // penalty_at: tick of the last wrong press, for the "-2"
+    uint8_t result[LEVELS];                           // 1 found, 2 missed
+    uint8_t hat[MAXE], item[MAXE], walks[MAXE], ph[MAXE];
+    int16_t ex[MAXE], ey[MAXE];                       // where each elf stands (the middle), in pixels
+    int32_t cx[MAXP], cy[MAXP];                       // cursors, in ONEs
+    int16_t frozen[MAXP], wrong[MAXP], wrong_t[MAXP], misses[MAXP];
+    int16_t puff[MAXP];                               // A on just snow: a little puff at your cursor, so you see it counted
+} Find;
+
+static const char *const hat_name[HATS] = { "Red", "Blue", "Gold", "Pink" };
+static const char *const item_name[ITEMS] = { "a cookie", "a present", "a candy cane", "a bell" };
+static const char hat_light[HATS] = { 'R', 'B', 'Y', 'P' }, hat_dark[HATS] = { 'r', 'b', 'y', 'p' };
+
+// ---- where the elves are. From level 3 some walk a little to the side and back; the same in step() and draw()
+static int amp(const Find *g) { return g->level >= 4 ? 7 : g->level >= 2 ? 5 : 0; }
+static int wander(const Find *g, int i, int tick) {
+    if (!g->walks[i] || !amp(g)) return 0;
+    int per = 300, t = (tick + g->ph[i] * 5) % per, tri = t < per / 2 ? t : per - t; // 0 .. 150 .. 0
+    return tri * 2 * amp(g) / (per / 2) - amp(g);
+}
+static int facing_left(const Find *g, int i, int tick) {
+    if (!g->walks[i] || !amp(g)) return g->ph[i] & 1;
+    return (tick + g->ph[i] * 5) % 300 >= 150;
+}
+static int elf_x(const Find *g, const Match *m, int i) { return g->ex[i] + wander(g, i, m->tick); }
+
+// the elf under a point, the closest one, -1: none
+static int elf_at(const Find *g, const Match *m, int x, int y) {
+    int best = -1, far = 999;
+    for (int i = 0; i < g->count; i++) {
+        int dx = abs(x - elf_x(g, m, i)), dy = abs(y - g->ey[i]);
+        if (dx <= 4 * g->zoom + 3 && dy <= 7 * g->zoom + 3 && dx + dy < far) { far = dx + dy; best = i; }
+    }
+    return best;
+}
+static int under(const Find *g, const Match *m, int p) { return elf_at(g, m, g->cx[p] / ONE, g->cy[p] / ONE); }
+
+static void next_level(Find *g, Match *m) {
+    // never more than 24, so the elves always stay big (zoom 2): 4 rows of 6 at the most
+    static const int8_t base[LEVELS] = { 8, 11, 14, 18, 22 };
+    int people = count_here(m); // more eyes: a bigger crowd and less time (see the top)
+    g->count = clampi(base[g->level] + people - 1, 4, 24);
+    int rows = g->count <= 9 ? 2 : g->count <= 16 ? 3 : 4, cols = (g->count + rows - 1) / rows;
+    int cw = (RIGHT - LEFT) / cols, ch = (BOTTOM - TOP) / rows;
+    g->zoom = g->count <= 24 ? 2 : 1;
+    int th = rnd(m, HATS), ti = rnd(m, ITEMS), share = 30 + g->level * 12; // percent of decoys that look half like the wanted elf
+    g->target = rnd(m, g->count);
+    for (int i = 0; i < g->count; i++) {
+        int r = i / cols, c = i % cols, in_row = r == rows - 1 ? g->count - r * cols : cols;
+        int x0 = LEFT + (RIGHT - LEFT - in_row * cw) / 2 + c * cw + cw / 2; // the last row is centered
+        g->walks[i] = g->level >= 2 && rnd(m, 3) > 0;
+        g->ph[i] = rnd(m, 60);
+        int stagger = rows == 4 ? (r % 2 ? cw / 5 : -cw / 5) : 0; // 4 tight rows: every other row a little to the side, so
+        x0 += stagger;                                              // an elf never stands right behind the one below
+        int wamp = g->walks[i] ? amp(g) : 0, room = cw / 2 - (g->zoom == 2 ? 14 : 8) - wamp - abs(stagger);
+        g->ex[i] = clampi(x0 + (room > 0 ? rnd(m, room * 2 + 1) - room : 0), LEFT + 14 + wamp, RIGHT - 14 - wamp);
+        g->ey[i] = TOP + r * ch + ch / 2 + (g->zoom == 2 ? 0 : rnd(m, 5) - 2); // big elves: straight rows, no overlap
+        if (i == g->target) { g->hat[i] = th; g->item[i] = ti; continue; }
+        int h = rnd(m, HATS), k = rnd(m, ITEMS);
+        if (rnd(m, 100) < share) { if (rnd(m, 2)) h = th; else k = ti; }
+        if (h == th && k == ti) { if (rnd(m, 2)) h = (h + 1 + rnd(m, HATS - 1)) % HATS; else k = (k + 1 + rnd(m, ITEMS - 1)) % ITEMS; }
+        g->hat[i] = h; g->item[i] = k;
+    }
+    for (int p = 0; p < MAXP; p++) g->frozen[p] = g->wrong_t[p] = g->misses[p] = g->puff[p] = 0, g->wrong[p] = -1;
+    g->phase = INTRO_P;
+    g->t = 0;
+    g->limit = LEVEL_T - (people > 2 ? people - 2 : 0) * 60;
+    g->left = g->limit;
+    g->finder = -1;
+}
+
+static void start(void *state, Match *m) {
+    Find *g = state;
+    int n = count_here(m), k = 0;
+    for (int p = 0; p < MAXP; p++) {
+        if (!m->here[p]) continue;
+        g->cx[p] = (120 + (k * 2 - n + 1) * (n > 6 ? 11 : 16)) * ONE; // a row in the middle
+        g->cy[p] = 100 * ONE;
+        k++;
+    }
+    next_level(g, m);
+}
+
+static void move(Find *g, const Match *m, int p) {
+    int b = m->held[p], dx = !!(b & BTN_RIGHT) - !!(b & BTN_LEFT), dy = !!(b & BTN_DOWN) - !!(b & BTN_UP);
+    int speed = dx && dy ? SPEED * 7 / 10 : SPEED;
+    g->cx[p] = clampi(g->cx[p] + dx * speed, LEFT * ONE, RIGHT * ONE);
+    g->cy[p] = clampi(g->cy[p] + dy * speed, TOP * ONE, BOTTOM * ONE);
+}
+
+static void end_level(Find *g, Match *m) {
+    if (g->level == LEVELS - 1) {
+        m->over = 1;
+        return;
+    }
+    g->level++;
+    next_level(g, m);
+}
+
+static void step(void *state, Match *m) {
+    Find *g = state;
+    g->t++;
+    for (int p = 0; p < MAXP; p++) {
+        if (g->frozen[p]) g->frozen[p]--;
+        if (g->wrong_t[p]) g->wrong_t[p]--;
+        if (g->puff[p]) g->puff[p]--;
+        if (m->here[p] && !g->frozen[p]) move(g, m, p); // you can move in every phase: look around while the poster comes up
+    }
+    if (g->phase == INTRO_P) {
+        if (g->t == 1) sfx(m, g->level == LEVELS - 1 ? SFX_WHISTLE : SFX_SELECT, EVERYONE);
+        if (g->t < INTRO) return;
+        g->phase = HUNT;
+        g->t = 0;
+        sfx(m, SFX_GO, EVERYONE);
+    } else if (g->phase == HUNT) {
+        g->left--;
+        if (g->left > 0 && g->left <= 300 && g->left % 60 == 0) sfx(m, SFX_TICK, EVERYONE);
+        for (int p = 0; p < MAXP; p++) {
+            if (!m->here[p] || g->frozen[p] || !(m->pressed[p] & BTN_A)) continue;
+            int i = under(g, m, p);
+            if (i < 0) { // just snow: only a puff and a blip, so you know the press counted
+                g->puff[p] = 16;
+                sfx(m, SFX_SELECT, p);
+                continue;
+            }
+            if (i == g->target) {
+                g->finder = p;
+                g->found++;
+                g->result[g->level] = 1;
+                g->phase = FOUND;
+                g->t = 0;
+                sfx(m, SFX_PERFECT, EVERYONE);
+                sfx(m, SFX_CHEER, EVERYONE);
+                m->stars = g->found >= 5 ? 3 : g->found >= 3 ? 2 : 1;
+                return;
+            }
+            g->wrong[p] = i;
+            g->wrong_t[p] = g->frozen[p] = FROZEN;
+            g->misses[p]++;
+            g->left = g->left > PENALTY ? g->left - PENALTY : 1;
+            g->penalty_at = m->tick;
+            sfx(m, SFX_MISS, p);
+            sfx(m, SFX_BUMP, EVERYONE);
+        }
+        if (g->left > 0) return;
+        g->result[g->level] = 2;
+        g->phase = MISSED;
+        g->t = 0;
+        sfx(m, SFX_AWW, EVERYONE);
+    } else if (g->t >= (g->phase == FOUND ? FOUND_T : MISSED_T)) end_level(g, m);
+}
+
+// ---- pictures
+static const char *const elf_rows[] = {
+    ".....ww..",
+    "....khk..",
+    "...kHHk..",
+    "..kHHHHk.",
+    ".kHHHHHhk",
+    ".wwwwwww.",
+    "tTTTTTTTt",
+    ".TkTTTkT.",
+    "..TTnTT..",
+    "...TTT...",
+    ".kGGGGGk.",
+    "TGgGGGgGT",
+    ".GnyYynG.",
+    "..GG.GG..",
+    "..kk.kk..",
+};
+static const char *const items[ITEMS][6] = {
+    { ".NNN.", "NnNNN", "NNNnN", "NnNNN", ".NNN.", "....." },  // a cookie
+    { ".Y.Y.", "..Y..", "BBYBB", "YYYYY", "BBYBB", "BBYBB" },  // a present
+    { ".RwR.", "wR.wR", "Rw...", "wR...", "Rw...", "wR..." },  // a candy cane
+    { "..n..", ".YYY.", ".YyY.", ".YYY.", "YYYYY", "..n.." },  // a bell
+};
+// art() made z times bigger: every letter becomes z x z
+static void art_zoom(const char *const *src, int count, int cx, int cy, int flip, int z) {
+    char rows[45][28];
+    const char *r[45];
+    int w = strlen(src[0]);
+    for (int i = 0; i < count * z; i++) {
+        for (int j = 0; j < w * z; j++) rows[i][j] = src[i / z][j / z];
+        rows[i][w * z] = 0;
+        r[i] = rows[i];
+    }
+    art(r, count * z, cx, cy, flip);
+}
+static void draw_elf(int hat, int item, int x, int y, int flip, int z) {
+    char rows[15][10];
+    const char *r[15];
+    for (int i = 0; i < 15; i++) {
+        for (int j = 0; j < 9; j++) {
+            char c = elf_rows[i][j];
+            rows[i][j] = c == 'H' ? hat_light[hat] : c == 'h' ? hat_dark[hat] : c;
+        }
+        rows[i][9] = 0;
+        r[i] = rows[i];
+    }
+    art_zoom(r, 15, x, y, flip, z);
+    art_zoom(items[item], 6, x + (flip ? -6 : 6) * z, y + 3 * z, 0, z);
+}
+
+static void draw_field(void) {
+    rect(0, 35, GW, 131, RGB(226, 234, 246));
+    for (int i = 0; i < 70; i++) { // a few bumps in the snow, always the same
+        int x = (i * 97 + 13) % GW, y = 38 + (i * 53 + 7) % 124;
+        rect(x, y, 3, 1, RGB(198, 212, 234));
+    }
+}
+// an arrow with its tip on the point, so it hides little of the crowd. Yours has a white edge
+static void draw_cursor(const Match *m, int p, int x, int y, int me) {
+    int edge = p == me ? RGB(248, 248, 248) : RGB(32, 24, 40);
+    for (int r = 0; r < 12; r++) rect(x - 1, y + r - 1, r * 2 / 3 + 3, 1, edge);
+    rect(x + 1, y + 10, 3, 4, edge);
+    for (int r = 0; r < 10; r++) rect(x, y + r, r * 2 / 3 + 1, 1, color_of(m, p));
+    rect(x + 2, y + 10, 1, 3, color_of(m, p));
+    rect(x, y, 1, 1, RGB(32, 24, 40));
+}
+
+static void draw(const void *state, const Match *m, int me) {
+    const Find *g = state;
+    char t[48];
+    draw_field();
+    // the crowd, with a shadow each; everyone hops when the elf is found
+    for (int i = 0; i < g->count; i++) {
+        int x = elf_x(g, m, i), y = g->ey[i], hop = 0;
+        if (g->phase == FOUND) hop = (g->t / 6 + i) % 4 < 2 ? 2 : 0;
+        if (g->phase == FOUND && i == g->target) hop = g->t / 5 % 2 * 4;
+        disc(x, y + 8 * g->zoom, 6 * g->zoom, 2 * g->zoom, RGB(190, 204, 228));
+        int shake = 0;
+        for (int p = 0; p < MAXP; p++) if (g->wrong_t[p] && g->wrong[p] == i) shake = (g->wrong_t[p] / 3 % 2) * 2 - 1;
+        draw_elf(g->hat[i], g->item[i], x + shake, y - hop, facing_left(g, i, m->tick), g->zoom);
+    }
+    // the right one, when it's over
+    if (g->phase == FOUND || g->phase == MISSED) {
+        int x = elf_x(g, m, g->target), y = g->ey[g->target];
+        int c = g->phase == FOUND ? RGB(248, 208, 48) : (g->t / 10 % 2 ? RGB(232, 48, 48) : RGB(248, 248, 248));
+        int r = 6 + 8 * g->zoom;
+        ellipse(x, y, r, r, c); ellipse(x, y, r + 1, r + 1, c);
+        if (g->phase == FOUND) for (int k = 0; k < 4; k++) sprite(&art_stars, (g->t / 6 + k) % 3, x + isin(k * 64 + g->t * 2) * 18 / 256, y + icos(k * 64 + g->t * 2) * 18 / 256, 0);
+    }
+    // "Not me!" over a wrong one: only the 3 newest, one per elf, so a crowd of wrong presses doesn't hide the others
+    for (int p = 0; p < MAXP; p++)
+        if (g->wrong_t[p] && g->wrong[p] >= 0 && g->wrong[p] < g->count) {
+            int newer = 0, again = 0;
+            for (int q = 0; q < MAXP; q++) {
+                if (q == p || !g->wrong_t[q]) continue;
+                int is_newer = g->wrong_t[q] > g->wrong_t[p] || (g->wrong_t[q] == g->wrong_t[p] && q < p);
+                newer += is_newer;
+                if (is_newer && g->wrong[q] == g->wrong[p]) again = 1;
+            }
+            if (newer >= 3 || again) continue;
+            int x = elf_x(g, m, g->wrong[p]), y = clampi(g->ey[g->wrong[p]] - 10 * g->zoom - 4, 44, GH);
+            int w = text_width("Not me!") + 4;
+            rect(x - w / 2, y - 6, w, 12, RGB(248, 240, 208));
+            frame(x - w / 2, y - 6, w, 12, RGB(32, 24, 40));
+            text(x, y, "Not me!", RED);
+        }
+    // a puff of snow where someone pressed A on no elf
+    for (int p = 0; p < MAXP; p++)
+        if (m->here[p] && g->puff[p]) {
+            int x = g->cx[p] / ONE, y = g->cy[p] / ONE, r = 2 + (16 - g->puff[p]) / 3;
+            for (int k = 0; k < 4; k++) rect(x + (k & 1 ? r : -r) - 1, y + (k & 2 ? r : -r) - 1, 2, 2, RGB(248, 248, 248));
+        }
+    // the cursors: yours last, on top
+    for (int p = 0; p < MAXP; p++) if (m->here[p] && p != me) draw_cursor(m, p, g->cx[p] / ONE, g->cy[p] / ONE, me);
+    if (me >= 0 && m->here[me]) draw_cursor(m, me, g->cx[me] / ONE, g->cy[me] / ONE, me);
+
+    // the wanted poster at the top
+    int th = g->hat[g->target], ti = g->item[g->target];
+    rect(0, 0, GW, 32, RGB(120, 28, 40));
+    rect(0, 30, GW, 2, RGB(72, 16, 24));
+    rect(3, 2, 28, 27, RGB(32, 24, 40));
+    rect(4, 3, 26, 25, RGB(248, 240, 208));
+    if (g->phase != INTRO_P || g->t >= 20) draw_elf(th, ti, 15, 16, 0, 1);
+    else text(17, 16, "?", DARK);
+    snprintf(t, sizeof t, "%s hat and %s", hat_name[th], item_name[ti]);
+    text_at(36, 9, t, YELLOW);
+    snprintf(t, sizeof t, "Level %d of %d", (int)g->level + 1, LEVELS);
+    text_at(36, 23, t, WHITE);
+    for (int l = 0; l < LEVELS; l++) { // how it went
+        int x = 128 + l * 11, y = 23;
+        disc(x, y, 4, 4, RGB(32, 24, 40));
+        disc(x, y, 3, 3, g->result[l] == 1 ? RGB(64, 200, 88) : g->result[l] == 2 ? RGB(232, 48, 48) : l == g->level ? RGB(248, 224, 48) : RGB(96, 104, 120));
+    }
+    int secs = (g->left + 59) / 60;
+    snprintf(t, sizeof t, "%d", secs);
+    text_big(216, 16, t, g->phase == HUNT && secs <= 5 ? RED : WHITE, 2);
+    if (g->phase == HUNT && g->penalty_at && m->tick - g->penalty_at < 40) text(190, 26 - (m->tick - g->penalty_at) / 10, "-2", RED);
+    // the clock as a bar under the poster
+    rect(0, 32, GW, 3, RGB(48, 40, 56));
+    rect(0, 32, g->left * GW / g->limit, 3, g->left <= 300 ? RGB(232, 48, 48) : RGB(64, 200, 88));
+
+    // the poster comes up big at the start of a level
+    if (g->phase == INTRO_P && g->t >= 20) {
+        box(64, 52, 112, 88);
+        text(120, 66, g->level == LEVELS - 1 ? "Last level!" : "Wanted!", DARK);
+        disc(120, 96, 22, 22, RGB(226, 234, 246));
+        draw_elf(th, ti, 117, 96, 0, 2);
+        snprintf(t, sizeof t, "%s hat", hat_name[th]);
+        text(120, 122, t, DARK);
+        text(120, 133, item_name[ti], DARK);
+    }
+
+    // your own line at the bottom
+    rect(0, 166, GW, 14, RGB(32, 24, 40));
+    if (me < 0 || !m->here[me]) return;
+    const char *say = t;
+    if (g->phase == INTRO_P) say = g->level == 0 ? "Find the elf on the poster!" : "A bigger crowd this time!";
+    else if (g->phase == HUNT) say = g->frozen[me] ? "Not that one! 2 seconds lost" : g->left <= 300 ? "Hurry! A: That's the one!" : "A: That's the one!";
+    else if (g->phase == FOUND && g->finder == me) say = "You found them!";
+    else if (g->phase == FOUND && g->finder >= 0) snprintf(t, sizeof t, "%s found them!", names[m->who[g->finder]]);
+    else say = "Time's up! There they were.";
+    text(120, 173, say, g->phase == HUNT && g->frozen[me] ? RED : g->phase == FOUND ? YELLOW : WHITE);
+}
+
+static void icon(int x, int y, int tick) { // a cursor glides over three elves and stops on the right one
+    int t = tick % 180, cx;
+    rect(x, y, 48, 32, RGB(226, 234, 246));
+    rect(x, y, 48, 6, RGB(120, 28, 40));
+    draw_elf(1, 1, x + 9, y + 19, 0, 1);
+    draw_elf(0, 0, x + 24, y + 19, 0, 1);
+    draw_elf(2, 3, x + 39, y + 20, 1, 1);
+    cx = t < 60 ? x + 9 + t * 30 / 60 : t < 90 ? x + 39 - (t - 60) * 15 / 30 : x + 24;
+    ellipse(cx, y + 18, 5, 5, RGB(32, 24, 40));
+    ellipse(cx, y + 18, 4, 4, RGB(232, 48, 64));
+    if (t >= 100 && t / 8 % 2) ellipse(x + 24, y + 19, 9, 9, RGB(248, 208, 48));
+}
+
+// ---- CPUs and the how-to's people. A CPU looks around the crowd for a while (longer in a big crowd), sometimes
+// presses an elf that only looks half right first, then goes to the right one.
+static int luck(uint32_t seed, int a, int b, int n) { uint32_t h = (seed ^ a * 0x9E3779B1u ^ b * 0x85EBCA6Bu) * 0xC2B2AE35u; h = (h ^ h >> 15) * 0x27D4EB2Fu; return (int)((h ^ h >> 13) % (uint32_t)n); }
+static int go_to(const Find *g, int p, int x, int y) { // close by, only small taps, like a person aiming
+    int dx = x - g->cx[p] / ONE, dy = y - g->cy[p] / ONE;
+    if (abs(dx) < 16 && abs(dy) < 16 && g->t % 4) return 0;
+    return (dx > 2 ? BTN_RIGHT : dx < -2 ? BTN_LEFT : 0) | (dy > 2 ? BTN_DOWN : dy < -2 ? BTN_UP : 0);
+}
+static int press_on(const Find *g, const Match *m, int p, int i, int when) { // walk to elf i, and press A on them from frame `when` on
+    int b = go_to(g, p, elf_x(g, m, i), g->ey[i]);
+    if (under(g, m, p) == i && g->t >= when && g->t % 12 == 0) b = BTN_A;
+    return b;
+}
+static int decoy(const Find *g, uint32_t s, int p) { // an elf that looks half right, -1: none
+    int start = luck(s, p, 9, g->count);
+    for (int k = 0; k < g->count; k++) {
+        int i = (start + k) % g->count;
+        if (i != g->target && (g->hat[i] == g->hat[g->target] || g->item[i] == g->item[g->target])) return i;
+    }
+    return -1;
+}
+static int look_around(const Find *g, const Match *m, uint32_t s, int p) { // drift from elf to elf, no A
+    int i = luck(s, p, 20 + g->t / 100, g->count);
+    return go_to(g, p, elf_x(g, m, i), g->ey[i] + 12);
+}
+static int cpu(const void *state, const Match *m, int p) {
+    const Find *g = state;
+    if (g->phase != HUNT || g->frozen[p]) return g->phase == INTRO_P ? look_around(g, m, m->seed + g->level * 977, p) : 0;
+    uint32_t s = m->seed + g->level * 977 + m->luck;
+    int seen = 150 + luck(s, p, 1, 300) + luck(s, p, 2, 240) + g->count * 12; // 4 to 15 seconds
+    if (g->t < seen) return look_around(g, m, s, p);
+    int d = luck(s, p, 3, 4) ? -1 : decoy(g, s, p);   // one in four times a wrong guess first
+    if (d >= 0 && !g->misses[p]) return press_on(g, m, p, d, seen);
+    return press_on(g, m, p, g->target, seen + 30);
+}
+// Line 0: everyone looks around. Line 1: seat 0 goes to the right elf and presses A. Line 2: seat 1 presses a wrong one
+static int demo(const void *state, const Match *m, int p, int line) {
+    const Find *g = state;
+    uint32_t s = m->seed + g->level * 977;
+    if (g->phase != HUNT || g->frozen[p]) return g->phase == INTRO_P ? look_around(g, m, s, p) : 0;
+    if (line == 1 && p == 0) return press_on(g, m, p, g->target, 0);
+    if (line == 2 && p == 1 && !g->misses[p]) { int d = decoy(g, s, p); if (d >= 0) return press_on(g, m, p, d, 0); }
+    if (line == -1 && g->t > 240 + p * 120) return press_on(g, m, p, g->target, 0);
+    return look_around(g, m, s, p);
+}
+
+const GameDef game_findelf = { "Find the Elf", "Find the elf on the poster!",
+                               { "+: Move your cursor", "A: That's the one!", "Wrong elf: the clock loses 2 s" },
+                               10, 1, SONG_VAULT, GAME(Find), start, step, draw, TEAMS_NO, icon, demo, cpu, .unused = BTN_B };

@@ -4,13 +4,18 @@
 // 2 players have 3 hearts (best of 5), 3 or 4 players have 2, more have 1. Big groups start with 2 or 3 presents, which pop
 // together, until 3 or fewer people are left: 10 people need 4 rounds. People push each other apart a little, so you can see who is who. Out: walk along the fence and roll snowballs down the yard. They make the
 // people they hit slow for a moment. A dash shakes the snow off, or smashes the ball.
+// Every round is played in another yard (decision 0129): the Snowman Garden, the Big Tree, the Ice Pond (you slide on the ice) and the
+// Snow Walls, in a shuffled order. The yard is as big as the people still in need: up to 4 it fits on the screen, with more it grows
+// and the picture follows you. People off the picture are shown at its edge, the ones with a present first.
 #include "../park.h"
 
 enum { DROP, RUN, POP, WIN };                                   // the present falls to its holder, the chase, the bang, the end
 enum { DROP_T = 80, POP_T = 75, WIN_T = 110, LIE = 50, WALK = 40 };
 enum { SPEED = 310, FAST = 375, DASH_SPEED = 760, DASH_T = 11, DASH_WAIT = 130 };
-enum { THROW_T = 18, THROW_SPEED = 760, THROW_WAIT = 25, TOUCH = 13, APART = 11, STUN = 24, SAFE = 60, STONES = 4, TOP = 25, MIDDLE = 108, BOXES = 3 };
+enum { THROW_T = 18, THROW_SPEED = 760, THROW_WAIT = 25, TOUCH = 13, APART = 11, STUN = 24, SAFE = 60, MIDDLE = 108, BOXES = 3, THINGS = 24, MAPS = 4 };
 enum { ROLL = 600, SNOWED = 50, SNOW_SAFE = 70 };                // the snowballs: speed, how long you are slow, then how long no ball can slow you
+enum { GARDEN, BIG_TREE, POND, WALLS };                         // the yards
+enum { TREE, PINE, ROCK, SNOWMAN, BUSH, STUMP, GIANT, BLOCK };  // what stands in them
 typedef struct {
     int32_t x, y, dir;          // feet, in ONEs; dir is an angle
     int32_t lives, out;         // out: the round they went out, 0: still in
@@ -19,17 +24,21 @@ typedef struct {
     int16_t snow;               // counts down: slow while it is over SNOW_SAFE
     int16_t safe;               // counts down: they just passed one on and can't get any
     int16_t splat;              // frames left of the splat where their snowball broke
+    int16_t vx, vy;             // on the ice: how fast they slide, in ONEs a frame
     int32_t ball, ball_x, ball_y; // out: their snowball. ball: 1 while it rolls
 } Guy;
 typedef struct {
     int32_t on, holder;
     int32_t flying, wait, x, y, dx, dy; // flying: frames since the throw, 0: in their hands
 } Present;
+typedef struct { int16_t x, y, kind, r; } Thing; // where it touches the ground, in pixels, and how far nobody can come
 typedef struct {
     Guy guy[MAXP];
     Present box[BOXES];
+    Thing thing[THINGS];
     int32_t phase, t, round, fuse, panic, extra, beat; // fuse: when it pops; panic: when the last, fastest ticking starts
-    int32_t hw, hh, layout;
+    int32_t hw, hh, map, things, ice_rx, ice_ry;      // the yard: half its size around (120, MIDDLE), in pixels. ice: the pond's half size, 0: none
+    uint8_t order[MAPS];                               // the yards, one after the other
 } Hot;
 
 static int alive(const Hot *g, const Match *m, int p) { return m->here[p] && g->guy[p].lives > 0; }
@@ -39,13 +48,55 @@ static int holding(const Hot *g, int p) { // 0: no, 1 to 3: which present
 }
 static int left(const Hot *g, const Match *m) { int n = 0; for (int p = 0; p < MAXP; p++) n += alive(g, m, p); return n; }
 static int roll_wait(const Hot *g, const Match *m) { return 90 + 15 * (count_here(m) - left(g, m)); } // more people at the fence, fewer balls each
+static int row(const Hot *g) { return MIDDLE - g->hh - 18; }        // where the people who are out stand, behind the fence
+static int big(const Hot *g) { return g->hw > 112 || g->hh > 62; }  // bigger than the picture: it follows you
+static int on_ice(const Hot *g, int x, int y) {                     // in pixels
+    if (!g->ice_rx) return 0;
+    int64_t dx = (int64_t)(x - 120) * g->ice_ry, dy = (int64_t)(y - MIDDLE) * g->ice_rx, r = (int64_t)g->ice_rx * g->ice_ry;
+    return dx * dx + dy * dy < r * r;
+}
 
-// Trees and snowmen: the same on both sides. x, y in pixels, where they touch the ground.
-static void stone(const Hot *g, int i, int *x, int *y) {
-    static const int8_t at[3][STONES][2] = { { { -50, -45 }, { 50, -45 }, { -50, 45 }, { 50, 45 } }, { { -56, 0 }, { 56, 0 }, { 0, -45 }, { 0, 45 } },
-                                             { { -60, -35 }, { 60, 35 }, { -20, 30 }, { 20, -30 } } }; // percent of the yard's half size
-    *x = 120 + at[g->layout][i][0] * g->hw / 100;
-    *y = MIDDLE + at[g->layout][i][1] * g->hh / 100;
+// ---- the yards. A piece is one thing, or a row (down: a column) of n snow blocks, n + more in a big yard. Place in % of the half size
+typedef struct { int8_t px, py, kind, n, more, down, big; } Piece;
+static const Piece yards[MAPS][8] = {
+    { { -56, 0, TREE, 1, 0, 0, 0 }, { 56, 0, PINE, 1, 0, 0, 0 }, { 0, -44, SNOWMAN, 1, 0, 0, 0 }, { 0, 44, SNOWMAN, 1, 0, 0, 0 },          // the Snowman Garden
+      { -64, -60, BUSH, 1, 0, 0, 1 }, { 64, 60, BUSH, 1, 0, 0, 1 }, { -64, 60, ROCK, 1, 0, 0, 1 }, { 64, -60, ROCK, 1, 0, 0, 1 } },
+    { { 0, 0, GIANT, 1, 0, 0, 0 }, { -76, 0, STUMP, 1, 0, 0, 0 }, { 76, 0, STUMP, 1, 0, 0, 0 }, { -54, -64, SNOWMAN, 1, 0, 0, 1 },        // the Big Tree
+      { 54, 64, SNOWMAN, 1, 0, 0, 1 }, { 54, -64, BUSH, 1, 0, 0, 1 }, { -54, 64, BUSH, 1, 0, 0, 1 }, { 0, 0, 0, 0, 0, 0, 0 } },
+    { { -80, -44, PINE, 1, 0, 0, 0 }, { 80, 44, PINE, 1, 0, 0, 0 }, { -80, 44, ROCK, 1, 0, 0, 1 }, { 80, -44, ROCK, 1, 0, 0, 1 },           // the Ice Pond
+      { 0, -76, STUMP, 1, 0, 0, 1 }, { 0, 76, STUMP, 1, 0, 0, 1 }, { 0, 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0, 0, 0 } },
+    { { 0, -46, BLOCK, 3, 2, 0, 0 }, { 0, 46, BLOCK, 3, 2, 0, 0 }, { -64, 0, BLOCK, 2, 1, 1, 0 }, { 64, 0, BLOCK, 2, 1, 1, 0 },             // the Snow Walls
+      { -66, -72, TREE, 1, 0, 0, 1 }, { 66, 72, TREE, 1, 0, 0, 1 }, { 0, 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0, 0, 0 } },
+};
+static const char *const yard_names[MAPS] = { "Snowman Garden", "Big Tree", "Ice Pond", "Snow Walls" };
+
+// The yard for n people: the same as always up to 4 (it fits on the screen, above the hearts), then bigger steps up to 10.
+// Everyone keeps their place in it, only nearer to or farther from the middle
+static void new_yard(Hot *g, const Match *m, int n) {
+    int hw = n <= 4 ? 80 + n * 4 : n <= 6 ? 136 : n <= 8 ? 156 : 176, hh = n <= 4 ? (m->players <= 4 ? clampi(45 + n * 2, 46, 50) : 56) : n <= 6 ? 80 : n <= 8 ? 92 : 104;
+    for (int p = 0; p < MAXP && g->hw; p++) {
+        Guy *u = &g->guy[p];
+        u->x = 120 * ONE + (int32_t)((int64_t)(u->x - 120 * ONE) * hw / g->hw);
+        u->y = MIDDLE * ONE + (int32_t)((int64_t)(u->y - MIDDLE * ONE) * hh / g->hh);
+        u->ball = u->vx = u->vy = 0;
+    }
+    g->hw = hw; g->hh = hh;
+    g->map = g->order[g->round % MAPS];
+    g->things = 0;
+    for (int i = 0; i < 8; i++) {
+        const Piece *a = &yards[g->map][i];
+        int k = a->n + (big(g) ? a->more : 0);
+        if (!a->n || (a->big && !big(g))) continue;
+        for (int j = 0; j < k && g->things < THINGS; j++) {
+            Thing *t = &g->thing[g->things++];
+            t->x = 120 + a->px * hw / 100 + (a->down ? 0 : j * 15 - (k - 1) * 15 / 2);
+            t->y = MIDDLE + a->py * hh / 100 + (a->down ? j * 12 - (k - 1) * 6 : 0);
+            t->kind = a->kind;
+            t->r = a->kind == GIANT ? 19 : a->kind == BLOCK ? 9 : a->kind == STUMP ? 10 : 12;
+        }
+    }
+    g->ice_rx = g->map == POND ? hw * 42 / 100 : 0;
+    g->ice_ry = g->map == POND ? hh * 44 / 100 : 0;
 }
 
 static void scores(const Hot *g, Match *m) {
@@ -70,15 +121,35 @@ static void new_holder(Hot *g, Match *m, Present *b) {
     int p = pick(g, m);
     if (p >= 0) { b->on = 1; b->holder = p; }
 }
+
+// Not inside a tree, and not over the fence
+static void keep_in(const Hot *g, Guy *u) {
+    for (int i = 0; i < g->things; i++) {
+        const Thing *t = &g->thing[i];
+        int ex = u->x - t->x * ONE, ey = u->y - t->y * ONE, r = t->r * ONE;
+        if (abs(ex) >= r || abs(ey) >= r) continue;
+        int d = isqrt((int64_t)ex * ex + (int64_t)ey * ey);
+        if (d >= r) continue;
+        if (!d) { ex = d = 1; }
+        u->x = t->x * ONE + ex * r / d;
+        u->y = t->y * ONE + ey * r / d;
+    }
+    u->x = clampi(u->x, (120 - g->hw + 8) * ONE, (120 + g->hw - 8) * ONE);
+    u->y = clampi(u->y, (MIDDLE - g->hh + 8) * ONE, (MIDDLE + g->hh - 7) * ONE);
+}
+
 static void next_round(Hot *g, Match *m) {
     g->phase = DROP;
     g->t = g->extra = g->beat = 0;
     for (int p = 0; p < MAXP; p++) g->guy[p].safe = 0;
     int n = left(g, m), low = m->players >= 7 ? 270 : 330; // big groups: shorter rounds, so the first ones out don't watch for long
+    new_yard(g, m, n);
+    for (int p = 0; p < MAXP; p++) if (alive(g, m, p)) keep_in(g, &g->guy[p]);
     g->fuse = m->players >= 7 ? 330 + rnd(m, 150) - g->round * 25 : m->players >= 4 ? 420 + rnd(m, 180) - g->round * 30 : 600 + rnd(m, 300) - g->round * 45; // 4.5 to 15 seconds, shorter each round
     g->fuse -= m->players <= 4 ? (m->players - n) * 60 : 0; // somebody watches: hurry up
     if (g->fuse < low) g->fuse = low;
     if (!g->round && m->players > 4) g->fuse += 90; // time to find yourself, and nobody is out right away
+    if (big(g)) g->fuse += 60; // a bigger yard: farther to run
     g->panic = g->fuse - 100 - rnd(m, 120);
     g->round++;
     int boxes = m->players <= 4 || n <= 3 ? 1 : n <= 6 ? 2 : 3;
@@ -88,44 +159,23 @@ static void next_round(Hot *g, Match *m) {
 
 static void start(void *state, Match *m) {
     Hot *g = state;
-    g->hw = clampi(80 + m->players * 4, 80, 114);
-    g->hh = clampi(45 + m->players * 2, 46, m->players <= 4 ? 50 : 62); // up to 4 people: room for the hearts below
-    g->layout = rnd(m, 3);
+    for (int i = 0; i < MAPS; i++) g->order[i] = i;
+    for (int i = MAPS - 1; i > 0; i--) { int j = rnd(m, i + 1), k = g->order[i]; g->order[i] = g->order[j]; g->order[j] = k; }
+    for (int p = 0; p < MAXP; p++) if (m->here[p]) g->guy[p].lives = m->players <= 2 ? 3 : m->players <= 4 ? 2 : 1;
+    next_round(g, m);
     int n = 0, turn = rnd(m, 256);
-    for (int p = 0; p < MAXP; p++) {
+    for (int p = 0; p < MAXP; p++) { // in a ring, facing the middle
         if (!m->here[p]) continue;
         Guy *u = &g->guy[p];
         int a = (turn + n++ * 256 / m->players) & 255;
         u->x = 120 * ONE + icos(a) * g->hw * 80 / 100;
         u->y = MIDDLE * ONE + isin(a) * g->hh * 80 / 100;
-        for (int i = 0; i < STONES; i++) { // not inside a tree
-            int x, y;
-            stone(g, i, &x, &y);
-            if (abs(u->x / ONE - x) < 14 && abs(u->y / ONE - y) < 14) u->y += u->y / ONE < MIDDLE ? 15 * ONE : -15 * ONE;
-        }
+        keep_in(g, u);
         u->dir = u->aim = (a + 128) & 255;
-        u->lives = m->players <= 2 ? 3 : m->players <= 4 ? 2 : 1;
     }
-    next_round(g, m);
     scores(g, m);
 }
 
-// Not inside a tree, and not over the fence
-static void keep_in(const Hot *g, Guy *u) {
-    for (int i = 0; i < STONES; i++) {
-        int x, y;
-        stone(g, i, &x, &y);
-        int ex = u->x - x * ONE, ey = u->y - y * ONE, r = 12 * ONE;
-        if (abs(ex) >= r || abs(ey) >= r) continue;
-        int d = isqrt((int64_t)ex * ex + (int64_t)ey * ey);
-        if (d >= r) continue;
-        if (!d) { ex = d = 1; }
-        u->x = x * ONE + ex * r / d;
-        u->y = y * ONE + ey * r / d;
-    }
-    u->x = clampi(u->x, (120 - g->hw + 8) * ONE, (120 + g->hw - 8) * ONE);
-    u->y = clampi(u->y, (MIDDLE - g->hh + 8) * ONE, (MIDDLE + g->hh - 7) * ONE);
-}
 // People who stand in each other slide apart. Gently: you can still push through a crowd, and a dash goes right past
 static void apart(Hot *g, const Match *m) {
     for (int p = 0; p < MAXP; p++) for (int q = p + 1; q < MAXP; q++) {
@@ -157,15 +207,14 @@ static void walk(Hot *g, Match *m, int p) {
         u->x = clampi(u->x + dx * 384, (128 - g->hw) * ONE, (112 + g->hw) * ONE);
         if (dx) u->dir = u->aim = dx > 0 ? 0 : 128;
         if ((m->pressed[p] & BTN_A) && !u->wait && !u->ball && g->phase == RUN) {
-            u->ball = 1; u->ball_x = u->x; u->ball_y = (TOP + 6) * ONE;
+            u->ball = 1; u->ball_x = u->x; u->ball_y = (row(g) + 1) * ONE;
             u->wait = roll_wait(g, m);
             sfx(m, SFX_SNOW_ROLL, p);
         }
         return;
     }
     u->moving = 0;
-    if (u->down && u->down < LIE) return;
-    if (u->stun) { u->stun--; return; }
+    if ((u->down && u->down < LIE) || u->stun) { u->vx = u->vy = 0; if (u->stun && !(u->down && u->down < LIE)) u->stun--; return; }
     if (dx || dy) { u->dir = iatan(dy, dx); u->moving = 1; }
     if (!u->moving) u->turn = 0;
     else if (!letting_go(u, u->dir) || ++u->turn > 5) { u->aim = u->dir; u->turn = 0; }
@@ -173,9 +222,14 @@ static void walk(Hot *g, Match *m, int p) {
     int speed = u->dash ? DASH_SPEED : !u->moving ? 0 : g->phase == RUN && holding(g, p) ? FAST : SPEED;
     if (u->snow > SNOW_SAFE && !u->dash) speed /= 2;
     if (u->dash) u->dash--;
-    u->x += icos(u->dir) * speed / 256;
-    u->y += isin(u->dir) * speed / 256;
+    int want_x = icos(u->dir) * speed / 256, want_y = isin(u->dir) * speed / 256, x = u->x, y = u->y;
+    if (on_ice(g, u->x / ONE, u->y / ONE) && speed != DASH_SPEED) { // on the ice you only slowly speed up, turn or stop
+        int ex = want_x - u->vx, ey = want_y - u->vy;
+        u->vx += abs(ex) < 16 ? ex : ex / 16; u->vy += abs(ey) < 16 ? ey : ey / 16;
+    } else { u->vx = want_x; u->vy = want_y; }
+    u->x += u->vx; u->y += u->vy;
     keep_in(g, u);
+    u->vx = clampi(u->x - x, -DASH_SPEED, DASH_SPEED); u->vy = clampi(u->y - y, -DASH_SPEED, DASH_SPEED); // a tree or the fence stops the slide
 }
 
 // Everyone's snowball rolls down the yard until it hits a person, a tree or the fence
@@ -187,7 +241,7 @@ static void snowballs(Hot *g, Match *m) {
         o->ball_y += ROLL;
         int x = o->ball_x / ONE, y = o->ball_y / ONE, stop = y > MIDDLE + g->hh - 3;
         if (y < MIDDLE - g->hh + 4) continue; // still over the fence
-        for (int i = 0; i < STONES; i++) { int sx, sy; stone(g, i, &sx, &sy); stop |= abs(x - sx) < 12 && y > sy - 28 && y < sy; } // behind a tree you're safe
+        for (int i = 0; i < g->things; i++) { const Thing *t = &g->thing[i]; stop |= abs(x - t->x) < t->r && y > t->y - (t->kind == BLOCK ? 14 : 28) && y < t->y; } // behind a tree you're safe
         for (int p = 0; p < MAXP && g->phase == RUN; p++) {
             Guy *u = &g->guy[p];
             if (!alive(g, m, p) || abs(u->x / ONE - x) >= 12 || abs(u->y / ONE - y) >= 9) continue;
@@ -209,7 +263,7 @@ static void present(Hot *g, Match *m, Present *b) {
         if (b->flying <= THROW_T) {
             b->x += b->dx; b->y += b->dy;
             int px = b->x / ONE, py = b->y / ONE, hit = abs(px - 120) > g->hw - 4 || abs(py - MIDDLE) > g->hh - 2;
-            for (int i = 0; i < STONES; i++) { int x, y; stone(g, i, &x, &y); hit |= abs(px - x) < 9 && abs(py - y) < 9; }
+            for (int i = 0; i < g->things; i++) { const Thing *t = &g->thing[i]; int r = t->kind == BLOCK ? 9 : t->r - 3; hit |= abs(px - t->x) < r && abs(py - t->y) < r; }
             if (hit) b->flying = THROW_T;
         } else { // the ribbon pulls it back
             int n = THROW_T * 2 + 1 - b->flying;
@@ -236,11 +290,10 @@ static void present(Hot *g, Match *m, Present *b) {
     h->safe = g->box[1].on ? SAFE * 3 / 2 : SAFE; // without this, people in a crowd pass 3 presents around like mad
     b->holder = to;
     b->flying = b->wait = 0;
-    g->guy[to].stun = STUN; g->guy[to].dash = g->guy[to].turn = 0;
+    g->guy[to].stun = STUN; g->guy[to].dash = g->guy[to].turn = g->guy[to].vx = g->guy[to].vy = 0;
     b->x = g->guy[to].x; b->y = g->guy[to].y;
     if (g->fuse - g->t < 45 && g->extra < 3) { g->fuse = g->t + 60; g->extra++; } // a pass at the last moment is seen before the pop
 }
-
 static void win(Hot *g, Match *m) {
     g->phase = WIN; g->t = 0;
     memset(g->box, 0, sizeof g->box);
@@ -298,7 +351,7 @@ static void step(void *state, Match *m) {
     scores(g, m);
 }
 
-// ---- the picture
+// ---- the picture. Everything is in yard pixels; ox, oy move it to the screen (the camera, and the shake of a pop)
 static const char *const heart[] = { ".kk.kk.", "kRRkRRk", "kRwRRRk", "kRRRRrk", ".kRRrk.", "..krk..", "...k..." };
 static const char *const no_heart[] = { ".kk.kk.", "keekeek", "keeeeek", "keeeeek", ".keeek.", "..kek..", "...k..." };
 
@@ -307,8 +360,9 @@ static const char *const snow_hat[] = { "....kkkkk....", "..kkwwwwwkk..", ".kwww
 
 static void fence(int x, int y, int w, int tick, int lights) {
     static const uint16_t bulbs[4] = { RGB(248, 64, 64), RGB(248, 216, 56), RGB(72, 208, 88), RGB(80, 160, 248) };
+    int from = clampi((-x - 20) / 14, 0, 999), to = (GW + 20 - x) / 14; // only the posts on the screen
     rect(x, y - 7, w, 4, RGB(64, 36, 32)); rect(x, y - 6, w, 2, RGB(176, 112, 64));
-    for (int i = 0; i * 14 <= w; i++) {
+    for (int i = from; i * 14 <= w && i <= to; i++) {
         int px = x + i * 14 + (w % 14) / 2;
         rect(px - 3, y - 11, 6, 12, RGB(64, 36, 32)); rect(px - 2, y - 10, 4, 10, RGB(200, 136, 80)); rect(px + 1, y - 10, 1, 10, RGB(144, 88, 48));
         rect(px - 3, y - 12, 6, 3, RGB(248, 252, 248));
@@ -335,40 +389,45 @@ static void draw_present(const Hot *g, const Match *m, int i, int x, int y) {
 }
 
 static int hop(const Guy *u) { return u->lives > 0 ? 0 : clampi(u->down - LIE, 0, WALK); } // out: lie there, then hop to the fence
-static int feet(const Guy *u) { return (u->y / ONE * (WALK - hop(u)) + (TOP + 5) * hop(u)) / WALK; } // where they touch the ground: who is in front
+static int feet(const Hot *g, const Guy *u) { return (u->y / ONE * (WALK - hop(u)) + row(g) * hop(u)) / WALK; } // where they touch the ground: who is in front
 static int lift(const Present *b, const Guy *u) { return 20 + (b->flying ? 0 : u->stun / 2); } // how high over the feet a present is held
 
-static void draw_bar(const Guy *u, int sh) { // the dash comes back
-    int x = u->x / ONE, y = u->y / ONE + sh + 8;
+static void draw_bar(const Guy *u, int ox, int oy) { // the dash comes back
+    int x = u->x / ONE + ox, y = u->y / ONE + oy + 8;
     rect(x - 8, y, 16, 4, RGB(32, 40, 72)); rect(x - 7, y + 1, 14 * (DASH_WAIT - u->wait) / DASH_WAIT, 2, RGB(80, 208, 248));
 }
 
 // What lies on the snow is under everyone, so it comes before all people: first the targets, then the rings
-static void draw_target(const Hot *g, const Match *m, int p, int sh) {
+static void draw_target(const Hot *g, const Match *m, int p, int ox, int oy) {
     const Guy *u = &g->guy[p];
-    int x = u->x / ONE, y = feet(u) + sh;
+    int x = u->x / ONE + ox, y = feet(g, u) + oy;
     if (g->phase == RUN && u->lives > 0 && holding(g, p)) { // no color of a person looks like this
         int r = m->tick / 8 % 2;
         disc(x, y + 1, 15 + r, 9, RGB(176, 16, 32)); disc(x, y + 1, 14 + r, 8, RGB(255, 240, 104)); disc(x, y + 1, 11, 6, RGB(176, 16, 32));
     }
 }
-static void draw_ring(const Hot *g, const Match *m, int p, int sh) { // like mini()
+static void draw_ring(const Hot *g, const Match *m, int p, int ox, int oy) { // like mini()
     const Guy *u = &g->guy[p];
-    int x = u->x / ONE, y = feet(u) + sh;
+    int x = u->x / ONE + ox, y = feet(g, u) + oy;
     if (hop(u) % WALK) return;
     if (u->dash) for (int i = 1; i < 4; i++) sprite(&art_puff, i - 1, x - icos(u->dir) * i * 7 / 256, y - isin(u->dir) * i * 7 / 256, 0);
     ellipse(x, y + 1, 9, 4, shade_of(m, p)); ellipse(x, y, 9, 4, color_of(m, p)); ellipse(x, y, 8, 3, color_of(m, p));
 }
 
-static void draw_guy(const Hot *g, const Match *m, int p, int sh) {
+static int guy_frame(const Hot *g, const Match *m, int p, int *flip, int *dy) {
     const Guy *u = &g->guy[p];
-    int x = u->x / ONE, y = feet(u) + sh - 5 - isin(hop(u) * 128 / WALK) * 14 / 256, d = (u->aim + 16) / 32 & 7, flip = d >= 3 && d <= 5;
-    int f = d == 2 ? MINI_DOWN : d == 6 ? MINI_UP : MINI_SIDE;
+    int d = (u->aim + 16) / 32 & 7, f = d == 2 ? MINI_DOWN : d == 6 ? MINI_UP : MINI_SIDE;
+    *flip = d >= 3 && d <= 5; *dy = 0;
     if (hop(u) == WALK && !u->moving) f = MINI_DOWN;
     if (u->down && u->down < LIE) f = MINI_LYING;
-    else if (u->stun) { f = MINI_HIT; y -= u->stun > STUN / 2 ? 2 : 0; }
-    else if (u->cheer || (g->phase == WIN && u->lives > 0)) { f = MINI_CHEER; y -= m->tick / 6 % 2 * 3; }
+    else if (u->stun) { f = MINI_HIT; *dy = u->stun > STUN / 2 ? -2 : 0; }
+    else if (u->cheer || (g->phase == WIN && u->lives > 0)) { f = MINI_CHEER; *dy = -(m->tick / 6 % 2 * 3); }
     else if (u->moving) f += walk_frame(m->tick);
+    return f;
+}
+static void draw_guy(const Hot *g, const Match *m, int p, int ox, int oy) {
+    const Guy *u = &g->guy[p];
+    int flip, dy, f = guy_frame(g, m, p, &flip, &dy), x = u->x / ONE + ox, y = feet(g, u) + oy - 5 - isin(hop(u) * 128 / WALK) * 14 / 256 + dy;
     if (hop(u) % WALK) mini(m, p, f, x, y, flip, -1); // in the air the ring comes along
     else if (u->safe && u->lives > 0 && g->phase == RUN && m->tick / 4 % 2) sprite_flat(&art_mini[m->who[p]], f, x, y, flip, RGB(120, 216, 248)); // blinks: can't get one now
     else sprite(&art_mini[m->who[p]], f, x, y, flip);
@@ -379,8 +438,8 @@ static void draw_guy(const Hot *g, const Match *m, int p, int sh) {
     if (u->lives > 0 && u->snow > SNOW_SAFE) art(snow_hat, 6, x, y - 7, 0);
 }
 
-static void draw_ball(const Match *m, const Guy *u, int y0, int sh) {
-    int x = u->ball_x / ONE, y = u->ball_y / ONE + sh, over = clampi(y0 + 10 - y, 0, clampi(y - 28, 0, 12)); // a hop over the fence, but not into the top line
+static void draw_ball(const Match *m, const Guy *u, int y0, int ox, int oy) { // y0: the fence on the screen
+    int x = u->ball_x / ONE + ox, y = u->ball_y / ONE + oy, over = clampi(y0 + 10 - y, 0, clampi(y - 28, 0, 12)); // a hop over the fence, but not into the top line
     if (u->splat) sprite(&art_splat, clampi(2 - u->splat / 5, 0, 2), x, y - 5, 0);
     if (!u->ball) return;
     y -= 5 + over;
@@ -388,63 +447,122 @@ static void draw_ball(const Match *m, const Guy *u, int y0, int sh) {
     rect(x - 2, y - 4 + m->tick / 3 % 4 * 2, 3, 2, RGB(152, 184, 224)); // it rolls
 }
 
+static void draw_thing(const Thing *t, int ox, int oy) {
+    static const uint8_t frames[GIANT] = { 0, 1, 2, 4, 5, 7 };
+    int x = t->x + ox, y = t->y + oy;
+    if (t->kind == GIANT) { // the Big Tree, with a star and lights
+        sprite_big(&art_obstacles, 1, x, y - 22, 0, 2);
+        static const int8_t at[6][2] = { { -9, -30 }, { 8, -24 }, { -14, -12 }, { 12, -6 }, { -4, -18 }, { 3, -38 } };
+        static const uint16_t bulbs[3] = { RGB(248, 64, 64), RGB(248, 216, 56), RGB(80, 160, 248) };
+        for (int i = 0; i < 6; i++) { rect(x + at[i][0] - 1, y + at[i][1] - 1, 3, 3, RGB(32, 40, 72)); rect(x + at[i][0], y + at[i][1], 1, 1, bulbs[i % 3]); }
+    } else if (t->kind == BLOCK) sprite(&art_wall, 0, x, y - 5, 0);
+    else sprite(&art_obstacles, frames[t->kind], x, y - 10, 0);
+}
+
+static void pointer(int x, int y, int angle, int color) { // a small arrow, like Snow Fort's
+    for (int pass = 0; pass < 2; pass++) for (int i = 0; i < 8; i++) { int r = (7 - i) / 2 + !pass; disc(x + icos(angle) * i / 256, y + isin(angle) * i / 256, r, r, pass ? color : RGB(32, 24, 40)); }
+}
+// People off the picture: a face at its edge that points at them. Who has a present first (it blinks), then the nearest; at most 5, never on top of each other
+static void draw_badges(const Hot *g, const Match *m, int ox, int oy) {
+    int bx[5], by[5], n = 0, tried = 0;
+    for (int pass = 0; pass < 2; pass++) while (n < 5) {
+        int best = -1, near = 1 << 30, clear = 1;
+        for (int p = 0; p < MAXP; p++) {
+            int px = ox + g->guy[p].x / ONE, py = oy + g->guy[p].y / ONE - 5, d = (px - 120) * (px - 120) + (py - 97) * (py - 97);
+            if (tried >> p & 1 || !alive(g, m, p) || (!pass && !holding(g, p)) || (px > -4 && px < GW + 4 && py > 10 && py < GH + 4) || d > near) continue;
+            best = p; near = d;
+        }
+        if (best < 0) break;
+        tried |= 1 << best;
+        int px = ox + g->guy[best].x / ONE, py = oy + g->guy[best].y / ONE - 5, x = clampi(px, 13, GW - 14), y = clampi(py, 29, GH - 13), a = iatan(py - y, px - x), has = holding(g, best);
+        for (int i = 0; i < n; i++) if (abs(bx[i] - x) < 19 && abs(by[i] - y) < 19) clear = 0;
+        if (!clear) continue;
+        bx[n] = x; by[n++] = y;
+        pointer(x + icos(a) * 6 / 256, y + isin(a) * 6 / 256, a, color_of(m, best));
+        if (has && g->phase == RUN) disc(x, y, 11, 11, m->tick / 6 % 2 ? RGB(248, 64, 32) : RGB(255, 224, 72)); // it ticks
+        disc(x, y, 9, 9, RGB(32, 24, 40)); disc(x, y, 8, 8, color_of(m, best));
+        Sheet head = art_mini[m->who[best]]; // the top of the person looking at you
+        head.h = 11;
+        sprite(&head, 0, x, y, 0);
+        if (has && g->phase != POP) sprite(&art_present, has - 1, x + 8, y - 7, 0);
+    }
+}
+
+// Where the picture is: you (out: your place at the fence), or whoever has the first present. Small yards don't move
+static void camera(const Hot *g, const Match *m, int me, int *ox, int *oy) {
+    *ox = *oy = 0;
+    if (!big(g)) return;
+    int x = 120, y = MIDDLE, top = 58 - (MIDDLE - g->hh); // top: the fence row just under the top line
+    const Guy *u = me >= 0 && m->here[me] ? &g->guy[me] : 0;
+    if (!u) for (int i = 0; i < BOXES && !u; i++) if (g->box[i].on) u = &g->guy[g->box[i].holder];
+    if (u) { x = u->x / ONE; y = u->lives > 0 ? u->y / ONE : -999; }
+    *ox = clampi(120 - x, GW - (120 + g->hw) - 14, 14 - (120 - g->hw));
+    *oy = clampi(100 - y, GH - (MIDDLE + g->hh) - 16, top);
+}
+
 static void draw(const void *state, const Match *m, int me) {
     const Hot *g = state;
     char t[40];
-    int sh = g->phase == POP && g->t < 20 ? (g->t / 2 % 2 * 2 - 1) * (g->t < 10 ? 3 : 1) : 0;
-    int x0 = 120 - g->hw, y0 = MIDDLE - g->hh + sh, w = g->hw * 2, h = g->hh * 2;
+    int sh = g->phase == POP && g->t < 20 ? (g->t / 2 % 2 * 2 - 1) * (g->t < 10 ? 3 : 1) : 0, ox, oy;
+    camera(g, m, me, &ox, &oy);
+    oy += sh;
+    int x0 = 120 - g->hw + ox, y0 = MIDDLE - g->hh + oy, w = g->hw * 2, h = g->hh * 2; // the yard on the screen
     // the snow: blue outside, bright in the yard
     fill(RGB(152, 184, 224));
-    for (int i = 0; i < 60; i++) rect(i * 83 % 240, 18 + i * 47 % 162, 2 + i % 3, 1, RGB(184, 208, 240));
+    for (int i = 0; i < 60; i++) rect((i * 83 + ox * 2 / 3 + 480) % 240, 18 + (i * 47 + oy * 2 / 3 + 324) % 162, 2 + i % 3, 1, RGB(184, 208, 240));
     rect(x0, y0, w, h + 2, RGB(232, 244, 248));
     rect(x0, y0, w, 4, RGB(184, 208, 240));
-    for (int i = 0; i < 70; i++) {
-        int x = x0 + 6 + (i * i * 7 + i * 31) % (w - 14), y = y0 + 8 + i * (h - 12) / 70; // no rows or columns, however wide the yard is
+    for (int i = 0, k = w * h / 300; i < k; i++) {
+        int x = x0 + 6 + (i * i * 7 + i * 31) % (w - 14), y = y0 + 8 + i * (h - 12) / k; // no rows or columns, however wide the yard is
+        if (y < -2 || y > GH + 2) continue;
         rect(x, y, 3 + i % 3, 1, RGB(200, 220, 240)); if (i % 4 == 0) rect(x + 1, y - 1, 2, 1, RGB(255, 255, 255));
     }
-    if (g->hw < 108) for (int i = 0; i < 4; i++) sprite(&art_obstacles, i % 2, i < 2 ? (x0 - 8) / 2 : 240 - (x0 - 8) / 2, (i % 2 ? 130 : 70), i > 1);
+    if (!big(g)) { if (g->hw < 108) for (int i = 0; i < 4; i++) sprite(&art_obstacles, i % 2, i < 2 ? (x0 - 8) / 2 : 240 - (x0 - 8) / 2, (i % 2 ? 130 : 70), i > 1); }
+    else for (int y = 10; y < h + 20; y += 36) for (int s = 0; s < 2; s++) sprite(&art_obstacles, (y / 36 + s) % 2, s ? x0 + w + 22 : x0 - 22, y0 + y, s); // trees around a big yard
+    if (g->ice_rx) { // the pond
+        int cx = 120 + ox, cy = MIDDLE + oy;
+        disc(cx, cy + 2, g->ice_rx + 2, g->ice_ry + 2, RGB(152, 184, 224)); disc(cx, cy, g->ice_rx, g->ice_ry, RGB(168, 216, 248));
+        ellipse(cx, cy, g->ice_rx, g->ice_ry, RGB(96, 152, 216)); disc(cx - g->ice_rx / 5, cy - g->ice_ry / 4, g->ice_rx * 3 / 5, g->ice_ry / 2, RGB(196, 232, 252));
+        for (int i = 0; i < 5; i++) { int sx = cx - g->ice_rx / 2 + i * g->ice_rx / 4, sy = cy - g->ice_ry / 3 + (i * 7 % 5) * g->ice_ry / 6; line(sx, sy, sx + 6, sy - 3, RGB(255, 255, 255)); }
+    }
     // on the snow, under everything that stands there
-    for (int i = 0; i < STONES; i++) { int sx, sy; stone(g, i, &sx, &sy); disc(sx, sy + sh + 2, 12, 4, RGB(184, 208, 240)); }
+    for (int i = 0; i < g->things; i++) { const Thing *k = &g->thing[i]; if (k->kind != BLOCK) disc(k->x + ox, k->y + oy + 2, k->kind == GIANT ? 22 : 12, k->kind == GIANT ? 6 : 4, RGB(184, 208, 240)); }
     if (g->phase == DROP) for (int i = 0; i < BOXES; i++) if (g->box[i].on) { // who gets it next
         const Guy *u = &g->guy[g->box[i].holder];
         int r = 12 + clampi(DROP_T - g->t, 0, 40) / 3;
-        ellipse(u->x / ONE, u->y / ONE + 1, r, r / 2, RGB(216, 32, 40)); ellipse(u->x / ONE, u->y / ONE + 1, r - 1, r / 2 - 1, RGB(216, 32, 40));
+        ellipse(u->x / ONE + ox, u->y / ONE + oy + 1, r, r / 2, RGB(216, 32, 40)); ellipse(u->x / ONE + ox, u->y / ONE + oy + 1, r - 1, r / 2 - 1, RGB(216, 32, 40));
     }
     int fenced = me >= 0 && m->here[me] && g->guy[me].lives <= 0 && g->guy[me].down >= LIE + WALK; // you, out and at the fence
     if (fenced && g->phase == RUN) // where your snowball will roll, pale until the next one is ready
-        for (int y = y0 + 8 + m->tick / 4 % 10; y < y0 + h - 4; y += 10) { int x = g->guy[me].x / ONE; rect(x - 1, y, 3, 4, g->guy[me].wait ? RGB(176, 200, 232) : color_of(m, me)); }
+        for (int y = y0 + 8 + m->tick / 4 % 10; y < y0 + h - 4; y += 10) { int x = g->guy[me].x / ONE + ox; rect(x - 1, y, 3, 4, g->guy[me].wait ? RGB(176, 200, 232) : color_of(m, me)); }
     for (int p = 0; p < MAXP; p++) { // a snowball's trail and shadow
-        int x = g->guy[p].ball_x / ONE, y = g->guy[p].ball_y / ONE + sh;
+        int x = g->guy[p].ball_x / ONE + ox, y = g->guy[p].ball_y / ONE + oy;
         if (g->guy[p].ball && y >= y0 + 10) { rect(x - 4, y - 22, 2, 14, RGB(184, 208, 240)); rect(x + 3, y - 18, 2, 10, RGB(184, 208, 240)); disc(x, y + 1, 7, 3, RGB(152, 184, 224)); }
     }
-    for (int k = 0; k < 2; k++) for (int y = TOP; y <= y0 + h + 6; y++) for (int p = 0; p < MAXP; p++)
-        if (m->here[p] && feet(&g->guy[p]) + sh == y) { if (k) draw_ring(g, m, p, sh); else draw_target(g, m, p, sh); }
-    if (fenced) draw_ring(g, m, me, sh);
-    for (int i = 0; i < BOXES; i++) if (g->box[i].on && g->phase == RUN && g->box[i].flying) disc(g->box[i].x / ONE, g->box[i].y / ONE + 4, 5, 2, RGB(152, 184, 224));
-    if (me >= 0 && alive(g, m, me) && g->guy[me].wait) draw_bar(&g->guy[me], sh);
+    for (int k = 0; k < 2; k++) for (int y = row(g) - 2; y <= MIDDLE + g->hh + 6; y++) for (int p = 0; p < MAXP; p++)
+        if (m->here[p] && feet(g, &g->guy[p]) == y) { if (k) draw_ring(g, m, p, ox, oy); else draw_target(g, m, p, ox, oy); }
+    if (fenced) draw_ring(g, m, me, ox, oy);
+    for (int i = 0; i < BOXES; i++) if (g->box[i].on && g->phase == RUN && g->box[i].flying) disc(g->box[i].x / ONE + ox, g->box[i].y / ONE + oy + 4, 5, 2, RGB(152, 184, 224));
+    if (me >= 0 && alive(g, m, me) && g->guy[me].wait) draw_bar(&g->guy[me], ox, oy);
     for (int i = 0; i * 14 < h; i++) for (int s = 0; s < 2; s++) { // the sides
         int x = s ? x0 + w : x0 - 4, y = y0 + i * 14;
+        if (y < -16 || y > GH) continue;
         rect(x, y, 4, clampi(h + 8 - i * 14, 0, 13), RGB(64, 36, 32)); rect(x + 1, y + 2, 2, clampi(h + 5 - i * 14, 0, 10), RGB(200, 136, 80)); rect(x, y - 1, 4, 3, RGB(248, 252, 248));
     }
     for (int i = 0; i <= MAXP; i++) { // the people behind the fence, you in front
         int p = i < MAXP ? i : me;
-        if (p >= 0 && (p == me) == (i == MAXP) && m->here[p] && feet(&g->guy[p]) + sh < y0 - 2) draw_guy(g, m, p, sh);
+        if (p >= 0 && (p == me) == (i == MAXP) && m->here[p] && feet(g, &g->guy[p]) < MIDDLE - g->hh - 2) draw_guy(g, m, p, ox, oy);
     }
-    for (int p = 0; p < MAXP; p++) if (m->here[p] && g->guy[p].lives <= 0 && g->guy[p].cheer) art(heart, 7, g->guy[p].x / ONE + 11, TOP + 3 - (40 - g->guy[p].cheer) / 6, 0); // a hit
+    for (int p = 0; p < MAXP; p++) if (m->here[p] && g->guy[p].lives <= 0 && g->guy[p].cheer) art(heart, 7, g->guy[p].x / ONE + ox + 11, row(g) + oy - 2 - (40 - g->guy[p].cheer) / 6, 0); // a hit
     fence(x0 - 4, y0 + 2, w + 8, m->tick, 1);
-    if (fenced) art(here, 8, g->guy[me].x / ONE, TOP + 16 + m->tick / 16 % 2, 0); // over your head is the top line
+    if (fenced) art(here, 8, g->guy[me].x / ONE + ox, row(g) + oy + 11 + m->tick / 16 % 2, 0); // over your head is the top line
     // people, trees and snowballs, the far ones first
-    for (int y = y0 - 2; y <= y0 + h + 6; y++) {
-        for (int i = 0; i < STONES; i++) {
-            int sx, sy;
-            stone(g, i, &sx, &sy);
-            if (sy + sh != y) continue;
-            sprite(&art_obstacles, (i + g->layout) % 2 ? 4 : i / 2, sx, y - 10, 0);
-        }
+    for (int y = MIDDLE - g->hh - 2; y <= MIDDLE + g->hh + 6; y++) {
+        for (int i = 0; i < g->things; i++) if (g->thing[i].y == y) draw_thing(&g->thing[i], ox, oy);
         for (int p = 0; p < MAXP; p++) {
             const Guy *u = &g->guy[p];
-            if (m->here[p] && feet(u) + sh == y) draw_guy(g, m, p, sh);
-            if ((u->ball || u->splat) && clampi(u->ball_y / ONE + sh, y0 - 2, 999) == y) draw_ball(m, u, y0, sh);
+            if (m->here[p] && feet(g, u) == y) draw_guy(g, m, p, ox, oy);
+            if ((u->ball || u->splat) && clampi(u->ball_y / ONE, MIDDLE - g->hh - 2, 9999) == y) draw_ball(m, u, y0, ox, oy);
         }
         for (int i = 0; i < BOXES && g->phase == RUN; i++) { // a present is as far away as whoever holds it, or as the snow below it
             const Present *b = &g->box[i];
@@ -455,28 +573,39 @@ static void draw(const void *state, const Match *m, int me) {
                 int n = abs(bx - x) > abs(by - uy) ? abs(bx - x) : abs(by - uy);
                 for (int k = 0; k < n; k++) { // the ribbon, the part at this y: people can stand in front of it
                     int ly = uy + (by - uy) * k / n, lx = x + (bx - x) * k / n;
-                    if (ly == y) { if (n > abs(by - uy)) rect(lx, ly - 7, 1, 1, RGB(176, 16, 32)); rect(lx, ly - 6, 1, 1, RGB(248, 88, 88)); }
+                    if (ly == y) { if (n > abs(by - uy)) rect(lx + ox, ly + oy - 7, 1, 1, RGB(176, 16, 32)); rect(lx + ox, ly + oy - 6, 1, 1, RGB(248, 88, 88)); }
                 }
-                if (by == y) draw_present(g, m, i, bx, by - 6);
+                if (by == y) draw_present(g, m, i, bx + ox, by + oy - 6);
             } else if (uy == y) {
-                draw_present(g, m, i, x, y - lift(b, u));
-                if (u->stun) sprite(&art_pp_burst, u->stun < STUN / 2, x, y - 8, 0);
+                draw_present(g, m, i, x + ox, y + oy - lift(b, u));
+                if (u->stun) sprite(&art_pp_burst, u->stun < STUN / 2, x + ox, y + oy - 8, 0);
             }
         }
     }
+    for (int i = 0; i < g->things; i++) { // nobody gets lost behind the Big Tree: their shape, in their color, and their present
+        const Thing *k = &g->thing[i];
+        if (k->kind != GIANT) continue;
+        for (int p = 0; p < MAXP; p++) {
+            const Guy *u = &g->guy[p];
+            int dx = u->x / ONE - k->x, dy = u->y / ONE - k->y, flip, up, f = guy_frame(g, m, p, &flip, &up), has = holding(g, p);
+            if (!alive(g, m, p) || abs(dx) > 24 || dy >= 0 || dy < -54) continue;
+            sprite_flat(&art_mini[m->who[p]], f, u->x / ONE + ox, u->y / ONE + oy - 5 + up, flip, color_of(m, p));
+            if (has && g->phase == RUN && !g->box[has - 1].flying) draw_present(g, m, has - 1, u->x / ONE + ox, u->y / ONE + oy - lift(&g->box[has - 1], u));
+        }
+    }
     fence(x0 - 4, y0 + h + 8, w + 8, m->tick, 0);
-    if (me >= 0 && alive(g, m, me) && g->guy[me].wait && g->guy[me].y / ONE >= MIDDLE + g->hh - 12) draw_bar(&g->guy[me], sh); // the fence would hide it
+    if (me >= 0 && alive(g, m, me) && g->guy[me].wait && g->guy[me].y / ONE >= MIDDLE + g->hh - 12) draw_bar(&g->guy[me], ox, oy); // the fence would hide it
     for (int i = 0; i < BOXES; i++) {
         const Present *b = &g->box[i];
         if (!b->on) continue;
         const Guy *u = &g->guy[b->holder];
-        int x = u->x / ONE, y = u->y / ONE;
+        int x = u->x / ONE + ox, y = u->y / ONE + oy;
         if (g->phase == DROP) {
             int k = DROP_T - g->t;
             draw_present(g, m, i, x, y - 20 - k * k / 20);
         } else if (g->phase == POP) { // the bang: a ring, snow and confetti
             static const uint16_t paper[5] = { RGB(232, 40, 48), RGB(248, 208, 48), RGB(56, 184, 80), RGB(64, 136, 240), RGB(255, 255, 255) };
-            x = b->x / ONE; y = b->y / ONE - 6;
+            x = b->x / ONE + ox; y = b->y / ONE + oy - 6;
             if (g->t < 6) { disc(x, y, 10 + g->t * 4, 10 + g->t * 4, RGB(248, 144, 40)); disc(x, y, 6 + g->t * 3, 6 + g->t * 3, RGB(255, 248, 176)); }
             else if (g->t < 16) for (int r = 0; r < 3; r++) ellipse(x, y, 16 + g->t * 2 + r, 16 + g->t * 2 + r, r == 1 ? RGB(255, 248, 176) : RGB(248, 144, 40));
             if (g->t < 55) for (int k = 0; k < 28; k++) {
@@ -486,16 +615,17 @@ static void draw(const void *state, const Match *m, int me) {
             }
         }
     }
+    if (big(g)) draw_badges(g, m, ox, oy);
     if (me >= 0 && m->here[me] && !fenced) { // your arrow, over everyone. It sits on top of your present
         const Guy *u = &g->guy[me];
-        int has = holding(g, me), y = feet(u) + sh - 19 - isin(hop(u) * 128 / WALK) * 14 / 256, k = DROP_T - g->t;
+        int has = holding(g, me), y = feet(g, u) + oy - 19 - isin(hop(u) * 128 / WALK) * 14 / 256, k = DROP_T - g->t;
         if (has && g->phase == RUN && !g->box[has - 1].flying) y -= lift(&g->box[has - 1], u) - 2;
         if (has && g->phase == DROP && k * k / 20 < 16) y -= 18 + k * k / 20; // it lands on your head
-        if (u->lives > 0 || y >= 20) sprite(&art_arrow, m->tick / 16 & 1, u->x / ONE, clampi(y, 20, 180), 0); // out, at the top line: not on your own face
+        if (u->lives > 0 || y >= 20) sprite(&art_arrow, m->tick / 16 & 1, u->x / ONE + ox, clampi(y, 20, 180), 0); // out, at the top line: not on your own face
     }
     int tx[BOXES], ty[BOXES], n = 0;
     if (g->phase == POP && g->t > 5) for (int i = 0; i < BOXES; i++) if (g->box[i].on) { // the words, never on top of each other
-        tx[n] = clampi(g->box[i].x / ONE, 24, 216); ty[n] = clampi(g->box[i].y / ONE - 29 - clampi(g->t / 4, 0, 5), 25, 180);
+        tx[n] = clampi(g->box[i].x / ONE + ox, 24, 216); ty[n] = clampi(g->box[i].y / ONE + oy - 29 - clampi(g->t / 4, 0, 5), 25, 170);
         for (int k = 0; k < n * n; k++) if (abs(tx[k % n] - tx[n]) < 34 && abs(ty[k % n] - ty[n]) < 16) ty[n] = ty[k % n] + 16;
         text(tx[n], ty[n], g->guy[g->box[i].holder].lives > 0 ? "Pop!" : "Out!", RED);
         n++;
@@ -509,11 +639,13 @@ static void draw(const void *state, const Match *m, int me) {
         for (int p = 0; p < MAXP; p++) if (alive(g, m, p)) { snprintf(t, sizeof t, p == me ? "You win!" : "%s wins!", names[m->who[p]]); s = t; }
         ink = YELLOW;
     } else if (g->phase == POP) { s = "POP!"; ink = YELLOW; }
+    else if (has) { s = g->phase == DROP ? "It's coming to you!" : "Pass it on!  A: Throw"; ink = m->tick / 10 % 2 ? YELLOW : WHITE; }
+    else if (g->phase == DROP) { snprintf(t, sizeof t, "%s", yard_names[g->map]); s = t; ink = YELLOW; } // the new yard
     else if (me < 0) s = "Who will hold it last?";
     else if (g->guy[me].lives <= 0) s = "A: Roll a snowball!";
-    else if (has) { s = g->phase == DROP ? "It's coming to you!" : "Pass it on!  A: Throw"; ink = m->tick / 10 % 2 ? YELLOW : WHITE; }
     else if (g->phase == RUN && g->guy[me].snow > SNOW_SAFE) s = "Brrr!   B: Shake it off";
     else if (g->phase == RUN && g->guy[me].safe) s = "Phew! Safe for a moment";
+    else if (g->phase == RUN && on_ice(g, g->guy[me].x / ONE, g->guy[me].y / ONE)) s = "Slippery ice!   B: Dash";
     else if (g->phase == RUN) s = "Run away!   B: Dash";
     text(120, 8, s, ink);
     if (m->players > 4) { snprintf(t, sizeof t, "%d in", left(g, m)); text_at(206, 8, t, WHITE); }
@@ -612,7 +744,7 @@ static int cpu(const void *state, const Match *m, int p) {
         int dx = g->guy[to].x / ONE + (int)luck(m, p, 20, m->tick / 80) / 4 - 12 - x;
         return abs(dx) > 8 ? dx > 0 ? BTN_RIGHT : BTN_LEFT : !u->wait && luck(m, p, 21, m->tick) < 40 ? BTN_A : 0;
     }
-    if (g->phase != RUN || (int)luck(m, p, 1, m->tick / 24) < 17 + (int)form / 8 + lead * 9) return 0; // sometimes it doesn't know what to do
+    if (g->phase != RUN || (int)luck(m, p, 1, m->tick / 24) < 30 + (int)form / 6 + lead * 9) return 0; // often it doesn't know what to do: a CPU is meant to be weak (decision 0129)
     for (int q = 0; q < MAXP; q++) { // the nearest one who can take it, or who has it
         if (q == p || !alive(g, m, q) || (has ? holding(g, q) || g->guy[q].safe > 20 : !holding(g, q))) continue;
         int dx = g->guy[q].x / ONE - x, dy = g->guy[q].y / ONE - y, d = isqrt(dx * dx + dy * dy) + (has ? luck(m, p, q, m->tick / 120) / 4 : 0);
@@ -626,7 +758,7 @@ static int cpu(const void *state, const Match *m, int p) {
         if (g->guy[to].moving && d > 20) { dx += icos(g->guy[to].dir) * d / 900; dy += isin(g->guy[to].dir) * d / 900; } // where they run to, more or less
         int a = iatan(dy, dx), dir = (a + 16) >> 5 & 7, off = abs((int8_t)(a - dir * 32)), ready = !b->flying && !b->wait && !u->stun;
         int hit = d > 18 && d < 58 && off * d < 420 && !letting_go(u, dir * 32);
-        return way[dir] | (ready && hit && luck(m, p, 2, m->tick) < 32 - form / 5 ? BTN_A : 0) | (!u->wait && d > 18 && d < 60 && (int)luck(m, p, 3, m->tick) < 4 + heat(g) * 3 ? BTN_B : 0);
+        return way[dir] | (ready && hit && luck(m, p, 2, m->tick) < 20 - form / 6 ? BTN_A : 0) | (!u->wait && d > 18 && d < 60 && (int)luck(m, p, 3, m->tick) < 4 + heat(g) * 3 ? BTN_B : 0);
     }
     if (u->safe > 40 && luck(m, p, 4, m->tick / 60) < 40) return m->held[p] & 15; // glad to be rid of it
     if (d > 62 + (int)form / 4) { // far away: stroll to another place now and then
@@ -644,8 +776,16 @@ static int cpu(const void *state, const Match *m, int p) {
         int s = isqrt(ex * ex + ey * ey) * 4 - abs(v.x / ONE - 120) - abs(v.y / ONE - MIDDLE) + (way[i] == now) * 16 + luck(m, p, 10 + i, m->tick / 16) / 4;
         if (s > good) { good = s; b = way[i]; }
     }
-    return b | (d < 40 && !u->wait && luck(m, p, 7, m->tick) < 15 - form / 10 ? BTN_B : 0);
+    return b | (d < 40 && !u->wait && luck(m, p, 7, m->tick) < 9 - form / 14 ? BTN_B : 0);
+}
+
+// The results page: how many rounds they played in, the one they went out in too (the winner: all of them). Never "0 rounds"
+static int result(const void *state, const Match *m, int p, char *t, int size) {
+    (void)m;
+    const Hot *g = state;
+    int n = g->guy[p].lives > 0 ? g->round : g->guy[p].out;
+    return snprintf(t, size, "%d round%s", n, n == 1 ? "" : "s");
 }
 
 const GameDef game_hotpresent = { "Hot Present", "Don't hold it when it pops!", { "+: Touch someone to pass it", "A: Throw it. A miss comes back", "B: Dash. Last one in wins!" },
-                                  10, 0, SONG_PARTY, GAME(Hot), start, step, draw, TEAMS_NO, icon, demo, cpu };
+                                  10, 0, SONG_PARTY, GAME(Hot), start, step, draw, TEAMS_NO, icon, demo, cpu, .result = result };

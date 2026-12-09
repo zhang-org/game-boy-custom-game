@@ -28,7 +28,7 @@ static void tick(const GameDef *g, int n) {
     for (int p = 0; p < n; p++) {
         int late = 24 - skill[p] * 6, b = 0;
         if (lapse[p]) lapse[p]--; else if (!roll(400 + skill[p] * 400)) lapse[p] = 20 + roll(30);
-        if (!lapse[p]) { Match seen = past[(m->tick > late ? m->tick - late : 0) & 31].m; memcpy(seen.held, m->held, sizeof seen.held); b = bot(past[(m->tick > late ? m->tick - late : 0) & 31].state, &seen, p, skill[p]) & 63; }
+        if (!lapse[p]) { Match seen = past[(m->tick > late ? m->tick - late : 0) & 31].m; memcpy(seen.held, m->held, sizeof seen.held); b = bot(past[(m->tick > late ? m->tick - late : 0) & 31].state, &seen, p, skill[p]) & GAME_KEYS; }
         m->pressed[p] = b & ~m->held[p]; m->held[p] = b;
     }
     g->step(now.state, m);

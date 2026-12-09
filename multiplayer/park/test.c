@@ -18,10 +18,10 @@ static void picture(const Room *r, int me, const char *dir, const char *name) {
     for (int i = 0; i < GW * GH; i++) { int c = small[i]; fputc((c >> 11) * 255 / 31, f); fputc((c >> 5 & 63) * 255 / 63, f); fputc((c & 31) * 255 / 31, f); }
     fclose(f);
 }
-// Holds a direction for a while, and taps A and B.
+// Holds a direction for a while, sometimes with L or R, and taps A and B.
 static int buttons(int p, int f) {
     static int dir[MAXP], until[MAXP];
-    if (f >= until[p] || f < 5) { static const uint8_t d[9] = { 0, 1, 2, 4, 8, 5, 6, 9, 10 }; dir[p] = d[roll(9)]; until[p] = f + 5 + roll(40); }
+    if (f >= until[p] || f < 5) { static const uint8_t d[12] = { 0, 1, 2, 4, 8, 5, 6, 9, 10, BTN_L, BTN_R, BTN_L | BTN_RIGHT }; dir[p] = d[roll(12)]; until[p] = f + 5 + roll(40); }
     return dir[p] | (roll(7) == 0 ? BTN_A : 0) | (roll(12) == 0 ? BTN_B : 0);
 }
 
@@ -45,7 +45,7 @@ static void one_game(int g, int n, int leave, const char *dir) {
         }
         if (leave == 1 && r.phase == PLAY) for (int p = 1; p < n; p++) if (r.m.tick > 400 + p * 300 || !r.seat[p].on) row.present &= ~(1 << p);
         if (r.phase == LOBBY) for (int p = 0; p < MAXP; p++) if (f) row.in[p] = p == 0 && f == 40 ? BTN_A : 0;
-        if (r.phase == RESULT) memset(row.in, 0, MAXP);
+        if (r.phase == RESULT) memset(row.in, 0, sizeof row.in);
         if (r.phase == HOWTO) for (int p = 0; p < MAXP; p++) row.in[p] = f & 1 ? BTN_A : 0;
         if (f % 16 == 0) was = r;
         log[f % 16] = row;
@@ -53,6 +53,7 @@ static void one_game(int g, int n, int leave, const char *dir) {
         clock_t c = clock();
         room_step(&r, &row);
         double ms = (clock() - c) / 1000.0;
+        if (phase == HOWTO && r.phase != HOWTO && r.m.teams && games[g & 31]->balance && team_count(&r.m, 0) != team_count(&r.m, 1) && r.m.players < games[g & 31]->max) { printf("%s: the room didn't even out the teams with a CPU\n", game_name(g)); exit(1); }
         if (phase == PLAY) { spent += ms; if (ms > slow) slow = ms; t = r.m.tick; if (r.m.points < most) { printf("%s: the points went down\n", game_name(g)); exit(1); } most = r.m.points; }
         if (f % 16 == 15) { // replay 16 frames: first with wrong buttons, then the right ones
             again = was;
@@ -82,7 +83,6 @@ static void one_game(int g, int n, int leave, const char *dir) {
     else if (games[g & 31]->together) printf(", %d stars", (int)r.m.stars);
     else { printf(", scores"); for (int p = 0; p < MAXP; p++) if (r.m.here[p] || p < n) printf(" %d", (int)r.m.score[p]); }
     printf("; step %.3f ms on average, %.2f at most (with the sanitizers)\n", t ? spent / t : 0, slow);
-    if (leave == 2 && !strcmp(games[g & 31]->name, "Avalanche Run")) { assert(r.phase == PLAY && t > 60 * 600); return; } // the snow waits for the first button
     if (leave == 2 && !strcmp(games[g & 31]->name, "Ping Pong")) { assert(r.phase == PLAY && t > 60 * 600 && !r.m.score[0] && !r.m.score[1]); return; } // no clock: it waits for the serve
     if (r.phase != RESULT) { printf("%s NEVER ENDS\n", game_name(g)); exit(1); }
     if (r.m.endless && leave == 2 && t > 120 * 60) { printf("%s: nobody presses anything, and it goes on for more than 2 minutes\n", game_name(g)); exit(1); }
@@ -377,7 +377,20 @@ static void pause_buttons(void) { // a charge held into the pause doesn't fire, 
     STEP(40, 0, 0) STEP(2, BTN_A, 0) while (r.phase != PLAY) { STEP(1, 0, 0) STEP(1, r.phase == HOWTO ? BTN_A : 0, r.phase == HOWTO ? BTN_A : 0) }
     STEP(5, 0, 0) STEP(5, BTN_B, BTN_B) STEP(1, BTN_PAUSE, BTN_B) STEP(9, 0, BTN_B) STEP(1, BTN_GO, BTN_B) STEP(137, 0, BTN_B) assert(!r.thaw && !r.m.held[0] && r.m.held[1] == BTN_B && !r.m.pressed[1]);
     STEP(1, BTN_B, 0) assert(r.m.pressed[0] == BTN_B && !r.m.held[1]);
-    printf("  ok: buttons held into a pause or pressed during it\n");
+    STEP(3, 0, 0) STEP(1, BTN_L, BTN_R | BTN_A) assert(r.m.held[0] == BTN_L && r.m.pressed[0] == BTN_L && r.m.held[1] == (BTN_R | BTN_A)); // L and R reach the game (0130)
+    STEP(5, BTN_L, 0) STEP(1, BTN_L | BTN_PAUSE, BTN_R) STEP(9, BTN_L, BTN_R) STEP(1, BTN_GO, BTN_R) STEP(137, BTN_L, BTN_R) assert(!r.thaw && r.m.held[0] == BTN_L && !r.m.held[1]); // L held into the pause counts, R pressed during it doesn't
+    STEP(1, 0, 0) STEP(1, 0, BTN_R) assert(r.m.pressed[1] == BTN_R);
+    printf("  ok: buttons held into a pause or pressed during it, L and R\n");
+}
+static void guesses(void) { // a joiner guesses that the host keeps holding what it held, also when it plays several frames past the host's newest row
+    begin(2, 0, (struct Wifi){ 200, 0, 0, 0 }); // longer than the longest delay
+    press[0] = BTN_RIGHT; press_for[0] = 99999;
+    run(2000);
+    int wrong = 0, ahead = 0;
+    for (int ms = 0; ms < 1000; ms++) { run(1); wrong += net[1].used[(net[1].livef - 1) & (HISTORY - 1)].in[0] != BTN_RIGHT; ahead += net[1].livef - 1 > net[1].newest + 1; }
+    press_for[0] = 0;
+    assert(ahead > 500 && !wrong);
+    printf("  ok: guesses\n");
 }
 static void hints(void) { // "Waiting for" any two people fits in the bottom line
     static Room r;
@@ -395,16 +408,16 @@ static void hints(void) { // "Waiting for" any two people fits in the bottom lin
     }
     printf("  ok: hints with two names\n");
 }
-static void records(void) { // the old file still loads, and wins are counted right
+static void records(void) { // the old file still loads, wins are counted right, and the records of games that were taken out stay in the file
     static Room r;
     const char *path = "build/net/scores";
-    FILE *f = fopen(path, "w"); fprintf(f, "1 30 3 0 Stop the Clock\n1 40 3 0 1 Stop the Clock\nwin 1 7 Ping Pong\n"); fclose(f);
+    FILE *f = fopen(path, "w"); fprintf(f, "1 30 3 0 Stop the Clock\n1 40 3 0 1 Stop the Clock\nwin 1 7 Ping Pong\n3 412 1023 0 1 Avalanche Run\nwin 4 3 Gift Vault\n"); fclose(f);
     scores_load(path); assert(scores_best(0, -1, NULL) == 40);
     room_start(&r, 5, 1); r.run = 77;
     for (int p = 0; p < 3; p++) { r.m.here[p] = 1; r.m.who[p] = p; r.seat[p].place = p == 2; } // 0 and 1 share the first place, but a CPU helped 0
     r.seat[0].helped = 1; scores_add(&r, 0); scores_add(&r, 0);
     char all[400] = ""; f = fopen(path, "r"); all[fread(all, 1, 399, f)] = 0; fclose(f);
-    assert(strstr(all, "win 1 8 Ping Pong") && !strstr(all, "win 0") && strstr(all, "1 30 3 0 -1 Stop the Clock") && strstr(all, "1 40 3 0 1 Stop the Clock"));
+    assert(strstr(all, "win 1 8 Ping Pong") && !strstr(all, "win 0") && strstr(all, "1 30 3 0 -1 Stop the Clock") && strstr(all, "1 40 3 0 1 Stop the Clock") && strstr(all, "3 412 1023 0 1 Avalanche Run\n") && strstr(all, "win 4 3 Gift Vault\n"));
     printf("  ok: records\n");
 }
 
@@ -412,7 +425,7 @@ int main(int argc, char **argv) {
     if (argc < 2) return 1;
     setvbuf(stdout, NULL, _IONBF, 0); // a failed check still shows the lines before it
     if (!strcmp(argv[1], "net")) {
-        pause_buttons(); hints(); records(); wish_stories(); hold_stories(); stories();
+        guesses(); pause_buttons(); hints(); records(); wish_stories(); hold_stories(); stories();
         struct Wifi good = { 3, 6, 0, 0 }, ok = { 6, 20, 2, 400 }, bad = { 15, 50, 10, 100 }, hotspot = { 60, 70, 5, 60 }, steady = { 70, 10, 1, 0 };
         network(2, good, "good Wi-Fi", 0, 0); network(2, bad, "bad Wi-Fi", 0, 0); network(4, ok, "normal Wi-Fi", 0, 0);
         network(10, ok, "normal Wi-Fi", 0, 0); network(4, ok, "freeze and rejoin", 1, 0); network(10, bad, "bad, freeze and rejoin", 1, 0);
@@ -433,6 +446,7 @@ int main(int argc, char **argv) {
         one_game(g, d->max, 2, NULL);
         one_game(g, 2, 3, NULL);
         if (d->max > 2) one_game(g, 4, 3, NULL);
+        if (d->balance && d->max > 3) { one_game(g, 3, 0, NULL); if (d->max > 5) one_game(g, 5, 0, NULL); } // the room adds a CPU to the smaller team
         if (!d->endless) return 0;
         wish_endless(g);
         assert(strlen(d->endless->goal) <= 38 && d->endless->unit && d->endless->min > 0);

@@ -1,4 +1,5 @@
-// The order of the game list. One line per game; build.sh compiles every games/*.c.
+// The order of the game list. One line per game; build.sh compiles every games/*.c. At most 31 games (wishes and records use 5 bits).
+// Versus
 DEF(game_pingpong)
 DEF(game_snowfort)
 DEF(game_clock)
@@ -9,11 +10,21 @@ DEF(game_paint)
 DEF(game_bumpers)
 DEF(game_cookies)
 DEF(game_sled)
-DEF(game_stack)
-DEF(game_roped)
-DEF(game_avalanche)
-DEF(game_bigball)
+DEF(game_skate)
+DEF(game_penguin)
+DEF(game_curling)
+DEF(game_brawl)
+// Teams
 DEF(game_hockey)
-DEF(game_lights)
-DEF(game_vault)
-DEF(game_workshop)
+DEF(game_volley)
+DEF(game_tug)
+DEF(game_relay)
+// Together
+DEF(game_stack)
+DEF(game_defense)
+DEF(game_floe)
+DEF(game_kitchen)
+DEF(game_findelf)
+// Endless only
+DEF(game_invaders)
+DEF(game_crossing)

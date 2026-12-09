@@ -22,7 +22,8 @@
 #define ONE 256
 #define GAME_BYTES 6144
 
-enum { BTN_LEFT = 1, BTN_RIGHT = 2, BTN_UP = 4, BTN_DOWN = 8, BTN_A = 16, BTN_B = 32 };
+enum { BTN_LEFT = 1, BTN_RIGHT = 2, BTN_UP = 4, BTN_DOWN = 8, BTN_A = 16, BTN_B = 32, BTN_L = 64, BTN_R = 128 }; // L and R: the shoulder buttons
+#define GAME_KEYS 255 // every button a game can get: the d-pad, A, B, L and R
 enum { ADAM, CHARLY, BILLY, BO, CHERRY, LILLIAN, CHENG, ELLA, AIDEN, ALYSSA };
 #define EVERYONE -1
 
@@ -41,6 +42,8 @@ typedef struct {
     int32_t endless;        // 1: the endless version (only if the game has .endless). Everyone together, no goal and no time limit
     // the game writes these
     int32_t score[MAXP];    // versus: higher is better, equal is a shared place. Keep it right at all times: if people leave, it counts
+    int32_t shown[MAXP];    // the number next to each place on the results page, when the GameDef has .shows = SHOWS_NUMBER, SHOWS_TIME or SHOWS_SECONDS.
+                            // Only for showing: the places still come from score. Keep it right at the end (best: at all times)
     int32_t stars;          // together: 0 to 3, how well everyone did
     int32_t points;         // endless: the score you reached together. It never goes down; keep it right at all times
     int32_t over;           // set to 1 when the game has ended. The shared code then shows "Finish!" over your last picture, and the places
@@ -60,7 +63,7 @@ typedef struct {
 typedef struct {
     const char *name;       // at most 16 letters
     const char *goal;       // one line of at most 165 pixels (about 28 letters), for the game list, the lobby and the how-to card
-    const char *how[3];     // how-to lines, at most 34 letters each. A button first, then a colon: "A: Jump", "+: Move"
+    const char *how[3];     // how-to lines, at most 34 letters each. A button first, then a colon: "A: Jump", "+: Move", "L/R: Shield"
     int max, together, song, size;
     void (*start)(void *state, Match *m);
     void (*step)(void *state, Match *m);
@@ -74,8 +77,17 @@ typedef struct {
                                                           // no statics, nothing but state and m. "Luck" comes from a hash of m->seed, m->tick and p, never from rnd()
     const Endless *endless; // NULL: it has no endless version
     int charge;             // 1: letting go of A or B shoots. Then one that was let go during a pause stays down until it's pressed again
+    // The results page (versus and teams): a number next to each place. Missing: nothing
+    int shows;              // SHOWS_...: what the number is, see below
+    const char *unit;       // behind the number: "points", "goals", "off". "1 point" loses the s by itself. NULL: just the number
+    int (*result)(const void *state, const Match *m, int p, char *t, int size); // instead of .shows: write anything short (at most 50 px) for person p. 0: nothing
+    int balance;            // 1: when played in teams, the room adds a CPU to the smaller team so both are the same size (if one fits in .max), and takes it away after
+    int unused;             // BTN_A and/or BTN_B if the game never uses that button: the how-to picture of the Miyoo leaves it out
 } GameDef;
 enum { TEAMS_NO, TEAMS_CAN, TEAMS_ALWAYS };
+// SHOWS_SCORE: m->score[p], "12 points". SHOWS_NUMBER: m->shown[p] the same way. SHOWS_TIME: m->shown[p] is a time in frames, smaller is better: the best one
+// shows "42.17 s", the others the gap "+0.42 s"; 0 or less: "-" (didn't finish). SHOWS_SECONDS: m->shown[p] frames as "0.42 s" + unit, like "0.42 s off"
+enum { SHOWS_NOTHING, SHOWS_SCORE, SHOWS_NUMBER, SHOWS_TIME, SHOWS_SECONDS };
 #define GAME(type) sizeof(type) // for size
 
 // ---- for step()
@@ -90,7 +102,7 @@ static inline int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? 
 
 // ---- for draw(). Everything is cut off at the picture's edge. Sprites and centered text: x, y is the MIDDLE.
 #define RGB(r, g, b) ((uint16_t)((r) >> 3 << 11 | (g) >> 2 << 5 | (b) >> 3))
-enum { WHITE, YELLOW, RED, BLUE, DARK, GREEN }; // text inks. DARK is for light boxes; on snow use DARK or RED
+enum { WHITE, YELLOW, RED, BLUE, DARK, GREEN, GREY }; // text inks. DARK is for light boxes; on snow use DARK or RED. GREY: something on a light box you can't choose now
 extern const uint16_t seat_color[MAXP], seat_shade[MAXP]; // everyone's own color (and a darker one), by seat
 int color_of(const Match *m, int p);            // the team's color when playing in teams, otherwise seat_color. mini() uses it too
 int shade_of(const Match *m, int p);
