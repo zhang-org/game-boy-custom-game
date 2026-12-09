@@ -101,7 +101,7 @@ static inline int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? 
 
 // ---- for draw(). Everything is cut off at the picture's edge. Sprites and centered text: x, y is the MIDDLE.
 #define RGB(r, g, b) ((uint16_t)((r) >> 3 << 11 | (g) >> 2 << 5 | (b) >> 3))
-enum { WHITE, YELLOW, RED, BLUE, DARK, GREEN }; // text inks. DARK is for light boxes; on snow use DARK or RED
+enum { WHITE, YELLOW, RED, BLUE, DARK, GREEN, GREY }; // text inks. DARK is for light boxes; on snow use DARK or RED. GREY: something on a light box you can't choose now
 extern const uint16_t seat_color[MAXP], seat_shade[MAXP]; // everyone's own color (and a darker one), by seat
 int color_of(const Match *m, int p);            // the team's color when playing in teams, otherwise seat_color. mini() uses it too
 int shade_of(const Match *m, int p);

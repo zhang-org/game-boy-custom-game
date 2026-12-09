@@ -8,7 +8,8 @@ const uint16_t seat_shade[MAXP] = { RGB(144, 16, 32), RGB(24, 56, 152), RGB(16, 
                                     RGB(168, 80, 8), RGB(16, 120, 136), RGB(176, 56, 112), RGB(80, 48, 24), RGB(72, 80, 96) };
 const char *const names[10] = { "Adam", "Charly", "Billy", "Bo", "Cherry", "Lillian", "Cheng", "Ella", "Aiden", "Alyssa" };
 static const uint16_t inks[][2] = { { RGB(248, 248, 248), RGB(40, 40, 56) }, { RGB(248, 224, 48), RGB(104, 56, 0) }, { RGB(232, 48, 48), RGB(248, 200, 200) },
-                                    { RGB(112, 184, 248), RGB(24, 40, 96) }, { RGB(56, 48, 64), RGB(224, 216, 200) }, { RGB(96, 224, 96), RGB(8, 72, 32) } };
+                                    { RGB(112, 184, 248), RGB(24, 40, 96) }, { RGB(56, 48, 64), RGB(224, 216, 200) }, { RGB(96, 224, 96), RGB(8, 72, 32) },
+                                    { RGB(144, 144, 160), RGB(224, 216, 200) } };
 
 static inline void dot(int x, int y, int c) { if ((unsigned)x < GW && (unsigned)y < GH) small[y * GW + x] = c; }
 void fill(int c) { for (int i = 0; i < GW * GH; i++) small[i] = c; }
@@ -145,6 +146,10 @@ void ui_card(int y, int on) { // one of three on a page
     box(4, y, 232, 48);
     if (on) { rect(8, y + 4, 224, 40, RGB(255, 236, 168)); for (int i = 0; i < 3; i++) frame(2 + i, y - 2 + i, 236 - 2 * i, 52 - 2 * i, RGB(248, 200, 32)); }
 }
+void ui_card_short(int y, int on) { // one of four on a page: 32 high, 36 apart
+    box(4, y, 232, 32);
+    if (on) { rect(8, y + 4, 224, 24, RGB(255, 236, 168)); for (int i = 0; i < 3; i++) frame(2 + i, y - 2 + i, 236 - 2 * i, 36 - 2 * i, RGB(248, 200, 32)); }
+}
 int ui_tag(int left, int cy, const char *t, int color) { // a label. Returns its width
     int w = text_width(t) + 10;
     rect(left, cy - 7, w, 13, color); rect(left - 1, cy - 6, w + 2, 11, color);
@@ -182,8 +187,10 @@ int ui_wrap(int left, int cy, int w, const char *t, int ink) { // text over more
     }
     return cy;
 }
-void ui_hint(const char *t) { // the bottom line, what the buttons do: "A: Join  B: Back"
+int ui_hint_wide; // how wide the last hint was: screens.sh warns over 236
+void ui_hint(const char *t) { // the bottom line, what the buttons do: "A: Join  B: Back". Always in this order: A, B, X, Y, L/R, START, SELECT
     char part[64];
+    ui_hint_wide = 0;
     rect(0, 165, GW, 15, NIGHT);
     for (int pass = 0, x = 0, w = 0; pass < 2; pass++, x = 120 - (w - 10) / 2)
         for (const char *s = t; *s;) {
@@ -194,6 +201,7 @@ void ui_hint(const char *t) { // the bottom line, what the buttons do: "A: Join 
             int wide = text_width(part) + (key ? 13 : 0) + 10;
             x += wide; if (!pass) w += wide;
             s += n + (end ? 2 : 0);
+            if (!pass) ui_hint_wide = w - 10;
         }
 }
 

@@ -66,7 +66,7 @@ int least(int choice);                         // the fewest people
 int grid_list(int tab, int here, int *out);    // the choices on a tab that fit this many people (0: any). Party Mode comes first. At most 48
 int grid_move(int tab, int here, int at, int press); // at and the answer are choices
 int grid_who(int at, int press);               // the same for the 10 characters
-void ui_pick(const Room *r, int me, int at, int tab, int here, int filter, int list, int tick); // r: whose wishes to show, or NULL. here: hide games for fewer people. filter: this is before the room, SELECT changes it. list: whose high score, see score_list()
+void ui_pick(const Room *r, int me, int at, int tab, int here, int filter, int list, int tick); // r: whose wishes to show, or NULL. here: hide games for fewer people. filter: this is before the room, X changes it. list: whose high score, see score_list()
 // Records, kept on every Miyoo that played: high scores of the endless games, and everyone's wins in the others. Not part of the room: only for drawing and core.c
 void scores_load(const char *path);
 void scores_add(const Room *r, int me);        // after a game, once. me: this Miyoo's seat
@@ -87,9 +87,11 @@ void ui_signal(int x, int y, int level);
 // the look of the menus (gfx.c)
 void ui_page(const char *title, int tick);
 void ui_card(int y, int on);
+void ui_card_short(int y, int on);
 int ui_tag(int left, int cy, const char *t, int color);
 void ui_arrow(int cx, int cy, int up, int color);
 void ui_face(int chr, int x, int y);
 int ui_wrap(int left, int cy, int w, const char *t, int ink);
 void ui_hint(const char *t);
+extern int ui_hint_wide;
 void marks(int who);

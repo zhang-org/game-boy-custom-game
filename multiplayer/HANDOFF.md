@@ -21,7 +21,7 @@ Built in `park/`: title screen, rooms, lobbies, Party Mode, 26 games (version 12
 **The games in version 12, in one line each** (the full rules are at the top of each `games/*.c`; the list order is `games/list.h`)
 
 Versus:
-- **Ping Pong:** 1 against 1, first to 4 points, 2 ahead. Big reach, slow ball early on. The server must serve: it waits for ever on purpose.
+- **Ping Pong:** 1 against 1, first to 5 points, 2 ahead. Big reach, slow ball early on. The server must serve: it waits for ever on purpose.
 - **Snow Fort:** Battle Royale from `gba/src/games/snowball.cpp`. Free-for-all or teams (team mates' snowballs miss). People who are out fly a harmless cloud.
 - **Stop the Clock:** everyone has a floor button. The clock hides after 4, 3.5, then 3 s; A on your button stops your clock near 0, A on someone else's stops theirs early. 3 rounds; results show total seconds off.
 - **Red Light, Santa:** sneak right, let go when the yard turns yellow (1 s warning, then a grace moment). Only real steps get caught. B rings the bell.
@@ -43,7 +43,7 @@ Teams:
 - **Reindeer Relay:** mash A to run your leg, A on the green to start fast. With 2 people a reindeer runs the middle leg.
 
 Together:
-- **Present Stack:** the 7 four-block shapes, everyone drops into one sleigh. Endless gives 3 tries.
+- **Present Stack:** the 7 four-block shapes, everyone drops into one sleigh. Endless ends the first time anything goes over the top.
 - **Snowman Defense:** throw snowballs at yetis walking to the snowman. 5 waves; endless too.
 - **Jump Rope:** A jumps the rope together; everyone must clear it. Idle people rest instead of tripping. Endless too.
 - **Balance Floe:** walk to keep a tipping ice floe level, push presents into Santa's sack.
@@ -72,6 +72,10 @@ Rollback copies and replays the game, so any slip makes the Miyoos disagree:
 **Look.** The picture is 240x180, the GBA's 240 pixels plus 20 more rows, scaled in the core to fill 640x480. Copy the GBA game's title, boxes, font, snow, character select, sounds and songs: `gba/src/scenes.cpp`, `sb_ui.cpp`, `sb_text.cpp`, `sb_snow.cpp`.
 
 **Menus.**
+- **One button scheme** on every screen (0129): A OK/choose, B back, START the menu (pause or leave), SELECT music on/off, L/R tabs, Y records or a top 5, X the filter (the game list's people), d-pad move. Only A, B and the d-pad (`held & 63`) ever reach the room and the games; START becomes `BTN_PAUSE`/`BTN_GO`, the others stay in `core.c`. The key table is in `retro_run()`.
+- **Bottom hint line:** always in the order A, B, X, Y, L/R, START, SELECT, with the same words ("B: Back", "Y: Top 5", "Y: Records", "X: People", "L/R: Tabs", "START: Menu", "B: Who you are"). A hint must be at most 236 pixels: `screens.sh` prints a warning otherwise. When it doesn't fit, leave out L/R (the tab bar shows L and R) or SELECT (Settings says it).
+- **SELECT** toggles the music anywhere (`music_key()` in `core.c`) and shows a "♪ On/Off" tag in the bottom right for 75 frames (`music_note()`; `}` is the font's note). Nothing else may use SELECT.
+- **Settings** (`draw_settings()`, `settings_keys()` in `core.c`): music on/off, sound effects on/off, music and sound volume (1 to 5, 5 = as loud as before), and "Change who you are". It opens from the 4th card on the Multi-player screen (`SETTINGS`) and from "Settings" in the START menu (`leaving == 5`). It only changes this Miyoo's mixing in `play_sound()`, never the room, so rollback is untouched. In a room, "Change who you are" sends the lobby's own B (`hold = BTN_B`), so it only works in the lobby (otherwise grey: "In the lobby"); opening Settings from the START menu keeps the shared pause as it is. Saved as `who.txt.settings` next to `who.txt` and `who.txt.scores` (lines of "name number", written to `.new` and renamed).
 - Going forward starts on the first item; B goes one step back, onto the item you came from. On "Who are you?" in a room, B opens the START menu.
 - Holding the D-pad repeats in the menus and the game list in a room (after 24 frames, then every 8), never in a game.
 - A press left over from the screen before must not do anything: see `since < 20` in `core.c`, and `readable()` in `room.c` for results and the podium.

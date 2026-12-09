@@ -622,7 +622,7 @@ void ui_scores(int game, int list, int tick) {
     text_at(68, 33, games[g]->name, RED);
     text_at(68, 50, "L", RED); text_at(82, 50, list_name(list), DARK); text_at(90 + text_width(list_name(list)), 50, "R", RED);
     draw_top(g, list, 72, -1);
-    ui_hint("L/R: How many people  B: Back");
+    ui_hint("B: Back  L/R: How many people");
 }
 int record_count(int wins) { int n = 0; for (int g = 0; g < game_count; g++) n += wins ? !games[g]->together : games[g]->endless != NULL; return n; }
 int record_game(int wins, int at) { int g = 0; while (!(wins ? !games[g]->together : games[g]->endless != NULL) || at--) g++; return wins ? g : g | ENDLESS; }
@@ -674,7 +674,7 @@ void ui_records(int wins, int at, int me_chr, int tick) {
     }
     if (top) ui_arrow(234, 24, 1, 0xFFFF);
     if (top + 5 < n) ui_arrow(234, 158, 0, 0xFFFF);
-    ui_hint(wins ? "Up/Down: More games  B: Back" : "A: Top 5  B: Back");
+    ui_hint(wins ? "B: Back  L/R: Tabs" : "A: Top 5  B: Back  L/R: Tabs");
 }
 
 static const uint16_t tab_color[TABS] = { RGB(96, 72, 160), RGB(208, 48, 56), RGB(48, 88, 200), GREEN_TAG, RGB(200, 112, 0) };
@@ -715,11 +715,14 @@ void ui_pick(const Room *r, int me, int at, int tab, int here, int filter, int g
         text_at(228 - text_width(t), 137, t, DARK); sprite(&art_mini[pick_order[0]], MINI_DOWN, 218 - text_width(t), 137, 0);
         if (best && tick / 180 & 1) { score_text(t, sizeof t, "Best: ", best, PLAIN(g)); text(120, 153, t, RED); } else text(120, 153, game_goal(g), DARK);
     } else { snprintf(t, sizeof t, here == 1 ? "No games here for 1 person" : "No games here for %d people", here); text(120, 146, t, DARK); }
-    snprintf(t, sizeof t, here == 1 ? "A: Pick  B: Back  SELECT: 1 person" : here ? "A: Pick  B: Back  SELECT: %d people" : "A: Pick  B: Back  SELECT: People", here);
-    if (g != PARTY && g & ENDLESS) snprintf(t, sizeof t, filter ? "A: Pick  Y: Top 5  SELECT: People" : "A: Pick  B: Back  Y: Top 5");
-    else if (!filter) snprintf(t, sizeof t, here ? "A: Pick  B: Back    For %d people" : "A: Pick  B: Back", here);
-    if (r && me > 0) snprintf(t, sizeof t, g != PARTY && g & ENDLESS ? "A: %s  Y: Top 5  B: Back" : "A: %s  B: Back", r->seat[me].wish == g + 1 ? "Take it back" : "I want to play this");
-    ui_hint(n ? t : filter ? "B: Back  SELECT: Change people" : "B: Back");
+    // the order of every hint: A, B, X, Y, L/R, START, SELECT. L/R is left out when it doesn't fit: the tabs show L and R
+    int top5 = g != PARTY && g & ENDLESS;
+    char people_[16];
+    snprintf(people_, sizeof people_, here == 1 ? "1 person" : here ? "%d people" : "People", here);
+    if (filter) snprintf(t, sizeof t, top5 ? "A: Pick  B: Back  X: %s  Y: Top 5" : "A: Pick  B: Back  X: %s  L/R: Tabs", people_);
+    else snprintf(t, sizeof t, top5 ? "A: Pick  B: Back  Y: Top 5  L/R: Tabs" : "A: Pick  B: Back  L/R: Tabs");
+    if (r && me > 0) snprintf(t, sizeof t, top5 ? "A: %s  B: Back  Y: Top 5" : "A: %s  B: Back", r->seat[me].wish == g + 1 ? "Take it back" : "I want to play this");
+    ui_hint(n ? t : filter ? "B: Back  X: People" : "B: Back");
 }
 void ui_who(int at, int taken, int tick) {
     ui_page("Who are you?", tick);
@@ -809,7 +812,7 @@ static void draw_lobby(const Room *r, int me) {
     else if (gone) snprintf(t, sizeof t, "Waiting for %s...", who_are(r, gone));
     else if (me) snprintf(t, sizeof t, r->picking == 1 ? "%s is picking a game..." : "%s starts the game", boss);
     else t[0] = 0;
-    if (me) { text(120, 156, t, YELLOW); ui_hint(me < 0 ? "START: Leave" : r->endless ? "A: Games  B: Who you are  Y: Top 5" : "A: Games  B: Who you are  START: Leave"); return; }
+    if (me) { text(120, 156, t, YELLOW); ui_hint(me < 0 ? "START: Menu" : r->endless ? "A: Games  B: Who you are  Y: Top 5" : "A: Games  B: Who you are  START: Menu"); return; }
     const char *label[4] = { "Start!", "Games", "CPUs", how[team_mode(r)] };
     if (r->game == PARTY) { snprintf(len, sizeof len, "%d games", lengths[r->party]); label[3] = len; }
     int all = buttons(r), x = 123;
@@ -822,12 +825,13 @@ static void draw_lobby(const Room *r, int me) {
     }
     if (cpus) {
         int none = n > real, more = n < fill_to(r), both = none && more; // both: short words, or it doesn't fit
-        snprintf(t, sizeof t, "%s  ", cpu_as(r, r->pick) >= 0 ? "A: Remove" : taken(r, r->pick, -1) ? "Taken" : n >= max ? "Full" : both ? "A: CPU" : "A: Make this a CPU");
-        if (more) snprintf(t + strlen(t), 20, "R: Fill to %d  ", fill_to(r));
-        ui_hint(strcat(t, both ? "L: None  B: Done" : none ? "L: No CPUs  B: Done" : "B: Done"));
+        snprintf(t, sizeof t, "%s  B: Done", cpu_as(r, r->pick) >= 0 ? "A: Remove" : taken(r, r->pick, -1) ? "Taken" : n >= max ? "Full" : both ? "A: CPU" : "A: Make this a CPU");
+        if (none) strcat(t, both ? "  L: None" : "  L: No CPUs");
+        if (more) snprintf(t + strlen(t), 20, "  R: Fill to %d", fill_to(r));
+        ui_hint(t);
     }
-    else ui_hint(r->focus == 1 ? "A: See all games  B: Change who you are" : r->focus == 2 ? "A: Let the Miyoo play some characters" : r->focus == 3 && all > 3 ? r->game == PARTY ? "A: 3, 5 or 10 games" : team_mode(r) == 2 ? "Everyone chooses a team  A: Change" : team_mode(r) ? "Random teams  A: Change" : "Everyone for themselves  A: Change" :
-            t[0] ? t : n < few ? "Alone? Press Up to add CPUs" : r->endless ? "A: Start  B: Character  Y: Top 5" : "A: Start  B: Character  START: Menu");
+    else ui_hint(r->focus == 1 ? "A: See all games  B: Who you are" : r->focus == 2 ? "A: Let the Miyoo play some characters" : r->focus == 3 && all > 3 ? r->game == PARTY ? "A: 3, 5 or 10 games" : team_mode(r) == 2 ? "Everyone chooses a team  A: Change" : team_mode(r) ? "Random teams  A: Change" : "Everyone for themselves  A: Change" :
+            t[0] ? t : n < few ? "Alone? Press Up to add CPUs" : r->endless ? "A: Start  B: Who you are  Y: Top 5" : "A: Start  B: Who you are  START: Menu");
 }
 static void wait_hint(const Room *r, int me, const char *more) { // I'm ready, the others aren't
     char t[80];
@@ -857,7 +861,7 @@ static void draw_teams(const Room *r, int me) {
     }
     snprintf(t, sizeof t, "Ready: %d of %d", ready, people(r));
     text(120, 156, abs(sides(r, 0) - sides(r, 1)) > 1 ? "Make the teams even!" : t, YELLOW);
-    if (me >= 0 && r->seat[me].ready) wait_hint(r, me, "B: Not ready"); else ui_hint("Left/Right: Change team  A: Ready");
+    if (me >= 0 && r->seat[me].ready) wait_hint(r, me, "B: Not ready"); else ui_hint("A: Ready  Left/Right: Change team");
 }
 
 // ---- the how-to: the game plays itself on a little Miyoo. Only for drawing, so this isn't part of the room.

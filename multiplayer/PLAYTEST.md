@@ -48,7 +48,7 @@ Nobody has heard the new songs and sounds yet. Which ones are too loud, ugly or 
 
 ## New in version 8
 1. **Endless:** in the game list press R until Endless. Play Present Stack and Snowball Dodge. Does each get hard at a nice pace? Also try one alone (no CPUs).
-2. **High scores:** after a run, is the top 5 right on both Miyoos? On the Multi-player menu, SELECT shows them all.
+2. **High scores:** after a run, is the top 5 right on both Miyoos? On the Multi-player menu, Y shows them all.
 3. **Far away:** the code is 4 numbers. Play Snow Fort as the one who joined. Do people still jump around? Do your buttons feel slow? Do the bars match how it feels?
 4. **Single-player:** choosing it opens the game at once, never RetroArch's menu. In the game: START, Settings, Multi-player. It must open within about 7 seconds, and your progress must still be there afterwards.
 
@@ -63,7 +63,7 @@ Nobody has heard the new songs and sounds yet. Which ones are too loud, ugly or 
 8. **The third time in one game** a CPU plays for you until you are back. Is it clear who is played by a CPU?
 9. **The host's START menu:** "Someone can't play?" Try all three choices. Are the words clear?
 10. **Results:** everyone presses A now. Annoying or nice?
-11. **Records:** SELECT on the Multi-player menu, then L and R: endless games and wins. Y shows the top 5 in the game list and the lobby.
+11. **Records:** Y on the Multi-player menu (SELECT before version 12), then L and R: endless games and wins. Y shows the top 5 in the game list and the lobby.
 12. **Wishes:** as the one who joined, press A in the lobby, look through the games and press A on one. Does the host see your face on it, and "Wish:" at the top of the lobby? Press A again to take it back.
 13. **Holding A:** as the host, be ready on a how-to while the other one isn't, then hold A. A bar fills and it asks if you're sure. Is 1.5 seconds right?
 14. **CPUs:** go Up to the characters, press R, then L.
@@ -86,7 +86,7 @@ Everything below was tuned with bots only. **The big question for every game: do
 9. **Ice Hockey:** with the puck, A passes, B shoots (hold for hard). Without it, A pokes from the front only (never from behind), B is a short burst that knocks nobody over. Try 5 against 5.
 10. **Ping Pong:** first to 4. Just pushing returns without charging: do you beat the CPU about half the time?
 11. **Snow Fort:** host picks teams (Random or Choose). Your team's snowballs fly through you. Out? Your cloud does nothing now.
-12. **Present Stack:** new shapes; endless gives 3 tries (3 little presents next to Rows).
+12. **Present Stack:** new shapes (the 7 classic ones); endless still ends the first time anything goes over the top.
 
 **New games**
 13. **Snow Brawl** (Versus, up to 10): A hits, hold A for a big hit, B jumps twice, Up+A flies you back up, Down+A stomps. Presents give a snowball. Does it feel like a fighter? Can you find yourself with 10? Does the CPU fight back but still fall sometimes?
@@ -104,4 +104,11 @@ Everything below was tuned with bots only. **The big question for every game: do
 25. **Ornament Attack** (Endless): hide from the bells behind the walls. Does a CPU help without carrying the game?
 26. **Road Crossing** (Endless): a first-timer should reach about 30 to 50 lanes. Put the Miyoo down while CPUs play: after 3 s you stop costing hearts.
 
-**Records:** SELECT on the Multi-player menu: old records of removed games (Avalanche Run, Gift Vault...) are not shown, but must not break anything.
+**Music, Settings and buttons**
+- **SELECT** anywhere (menus, lobby, in a game): the music stops or starts, and a small "♪ Off"/"♪ On" tag shows in the bottom right for about a second. The game itself must not notice: SELECT in the middle of Ping Pong does nothing to your paddle. Only your Miyoo goes quiet.
+- **Settings:** the 4th card on the Multi-player screen, and "Settings" in the START menu in a room or a game. Try music off, sound effects off, and both volumes (Left/Right, or A for louder). Turn the Miyoo off and on: the settings must still be there.
+- **Settings in a game:** START (the game pauses for everyone and says who paused), Settings, change the volume, B, then START: the game goes on with the 3-2-1 as before. "Change who you are" is grey there ("In the lobby").
+- **Settings in the lobby:** "Change who you are" puts you on "Who are you?", like B does.
+- **Buttons:** Records moved from SELECT to Y on the Multi-player screen. In the game list before hosting, X changes how many people (it was SELECT). Every bottom line lists A first, then B, then X, Y, L/R, START. Does any hint run off the screen?
+
+**Records:** Y on the Multi-player menu: old records of removed games (Avalanche Run, Gift Vault...) are not shown, but must not break anything.

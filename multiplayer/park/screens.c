@@ -4,8 +4,10 @@ static int count;
 static const char *dir = ".";
 static void shot(void) {
     char path[300];
+    ui_hint_wide = 0;
     draw(); scale();
     snprintf(path, sizeof path, "%s/%03d.ppm", dir, ++count);
+    if (ui_hint_wide > 236) printf("screen %03d: the hint is %d pixels wide, more than 236\n", count, ui_hint_wide);
     FILE *f = fopen(path, "wb");
     fprintf(f, "P6 %d %d 255\n", SW, SH);
     for (int i = 0; i < SW * SH; i++) { int c = screen[i]; fputc((c >> 11) << 3, f); fputc((c >> 5 & 63) << 2, f); fputc((c & 31) << 3, f); }
@@ -56,7 +58,7 @@ static void waiting(void) { // decision 0127: pauses, lost connections, the host
     for (int g = 0; g < game_count; g++) { if (!strcmp(games[g]->name, "Ping Pong")) pong = g; if (!strcmp(games[g]->name, "Snow Fort")) snow = g; if (!strcmp(games[g]->name, "Snowball Dodge")) dodge = g; }
     to_play(2, pong, 120); away = 2; play(60, 0, 0); see(0); menu(1, 1); asked = DO_CPU; asked_who = 1; menu(4, 0); asked = DO_REMOVE; menu(4, 0); see(1);
     away = 0; play(30, 0, 0); see(1); net.lost = 1; see(1); menu(1, 0); asked = DO_LEAVE; menu(4, 0); net.lost = 0;
-    play(140, 0, 0); play(1, BTN_PAUSE, 1); see(0); see(1); menu(1, 0); net.seat = 0; hosting = 1; menu(1, 0); play(1, BTN_GO, 0); play(140, 0, 0);
+    play(140, 0, 0); play(1, BTN_PAUSE, 1); see(0); see(1); menu(1, 0); set_at = SET_WHO; menu(5, 0); set_at = 0; // Settings in a game: who you are only in the lobby net.seat = 0; hosting = 1; menu(1, 0); play(1, BTN_GO, 0); play(140, 0, 0);
     order = ORDER_CPU | 1; play(30, 0, 0); see(0); play(250, 0, 0); see(0); play(1, BTN_LEFT, 1); play(20, 0, 0); see(0);
     to_play(6, snow, 60); away = 2 | 8 | 16; play(30, 0, 0); see(0); order = ORDER_CPU | 1; play(1, 0, 0); order = ORDER_CPU | 3; play(1, 0, 0); order = ORDER_WITHOUT | 4; play(200, 0, 0); see(0); menu(1, 2); menu(2, 1); person = 2; menu(3, 0); away = 0;
     open_room(5, snow); away = 4; play(90, 0, 0); see(0); see(1); away = 0; // lobby, how-to, results
@@ -76,6 +78,8 @@ int main(int argc, char **argv) {
     ticks = 100;
     if (argc > 1) dir = argv[1];
     shot(); go(WHO); cursor = 3; shot(); go(MENU); shot();
+    cursor = 3; shot(); go(SETTINGS); shot(); set_at = SET_MUSIC_VOLUME; set.music_volume = 3; shot(); set_at = SET_SOUND_VOLUME; set.sound = 0; shot(); set_at = SET_WHO; shot(); // Settings
+    set_at = 0; set.music_volume = LOUDEST; set.sound = 1; set.music = 0; toast = ticks + 40; go(MENU); shot(); set.music = 1; toast = 0; // SELECT's note
     go(PICK_GAME); cursor = PARTY; shot(); tab = TAB_ENDLESS; few = 1; cursor = grid_move(tab, few, PARTY, 0); shot(); go(HOW); shot();
     go(ROOMS); shot();
     room_count = 4; cursor = 0;
@@ -115,6 +119,7 @@ int main(int argc, char **argv) {
     open_room(3, named("Present Stack") | ENDLESS); net.bars = ~0u << 6 | 1 << 4 | 2 << 2; see(0); scores_load("/dev/null"); play(1, BTN_A, 0); ready(); play(200, 0, 0); see(1); while (r->phase != RESULT) play(1, 0, 0);
     r->m.points = 37; scores_add(r, 0); r->run++; r->m.points = 52; scores_add(r, 0); play(100, 0, 0); see(0); net.bars = ~0u;
     open_room(4, 1); net.seat = 0; hosting = 1; menu(1, 0); asked = DO_LEAVE; menu(4, 0);
+    net.seat = 2; hosting = 0; menu(1, 0); set_at = SET_WHO; menu(5, 0); set_at = 0; net.seat = 0; hosting = 1; // a guest's Settings in the lobby
     if (PARTY_MAX < 10) goto done;
     open_room(10, PARTY); play(1, BTN_A, 0);
     while (r->phase != RESULT) { if (r->phase == HOWTO) ready(); play(1, 0, 0); }
