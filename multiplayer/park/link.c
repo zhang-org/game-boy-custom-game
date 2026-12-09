@@ -84,10 +84,26 @@ static void hmac(const uint8_t key[16], const uint8_t *d, int n, uint8_t out[20]
     sha1(ou, 84, out);
 }
 
+static bool new_socket(int port) {
+    Addr a = { .sin_family = AF_INET, .sin_port = htons(port) };
+    int tos = 0xB8, big = 256 * 1024, yes = 1; // "voice": the Wi-Fi sends it first
+    if (sock >= 0) close(sock);
+    sock = socket(AF_INET, SOCK_DGRAM, 0);
+    if (sock < 0) return false;
+    fcntl(sock, F_SETFL, O_NONBLOCK); fcntl(sock, F_SETFD, FD_CLOEXEC);
+    setsockopt(sock, IPPROTO_IP, IP_TOS, &tos, sizeof tos); setsockopt(sock, SOL_SOCKET, SO_RCVBUF, &big, sizeof big);
+    setsockopt(sock, SOL_SOCKET, SO_SNDBUF, &big, sizeof big); setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &yes, sizeof yes);
+    return bind(sock, (struct sockaddr *)&a, sizeof a) == 0;
+}
+
 // ---- STUN and TURN (RFC 8489 and 8656), only what we need
 enum { BINDING = 0x001, ALLOCATE = 0x003, REFRESH = 0x004, PERMIT = 0x008, SEND = 0x016, DATA = 0x017, OKAY = 0x100, ERROR = 0x110 };
+static uint32_t message_id;
 static struct {
-    int state, tries, wait, age;
+    int state, tries, wait, age, again; // again: it worked before, so never give up
+    int missed, my_port;                // checks without an answer; our address when the relay said yes, with my_ip
+    uint32_t my_ip;
+    uint32_t since;                     // the last message before the relay said yes: answers to older ones don't count
     Addr server, ask;
     char user[512], password[256], realm[128], nonce[256];
     uint8_t key[16];
@@ -101,11 +117,10 @@ static void put16(uint8_t *p, int v) { p[0] = v >> 8; p[1] = v; }
 static int get16(const uint8_t *p) { return p[0] << 8 | p[1]; }
 static const uint8_t cookie[4] = { 0x21, 0x12, 0xA4, 0x42 };
 static void begin(Msg *m, int type) {
-    static uint32_t id;
     memset(m, 0, 20);
     put16(m->b, type); memcpy(m->b + 4, cookie, 4);
-    id++;
-    memcpy(m->b + 8, "XPRK", 4); memcpy(m->b + 12, &id, 4); m->b[19] = type;
+    message_id++;
+    memcpy(m->b + 8, "XPRK", 4); memcpy(m->b + 12, &message_id, 4); m->b[19] = type;
     m->n = 20;
 }
 static void attr(Msg *m, int type, const void *d, int n) {
@@ -135,12 +150,17 @@ static void finish(Msg *m, const Addr *to) { // signs it if we know how, and sen
 }
 static void allocate(void) { Msg m; uint8_t udp[4] = { 17 }; begin(&m, ALLOCATE); attr(&m, 0x0019, udp, 4); finish(&m, &turn.server); }
 static void refresh(void) { Msg m; begin(&m, REFRESH); finish(&m, &turn.server); }
+static void give_back(void) { Msg m; uint8_t zero[4] = { 0 }; begin(&m, REFRESH); attr(&m, 0x000D, zero, 4); finish(&m, &turn.server); }
 static void permit(uint32_t ip) { Msg m; begin(&m, PERMIT); attr_peer(&m, ip, 0); finish(&m, &turn.server); }
+
+static void renew(void) { turn.state = turn.wait = turn.age = turn.tries = 0; } // link_tick() asks for a new relay address
 
 // Returns the size of a packet from someone else inside the message, or 0.
 static int stun(uint8_t *b, int n, Addr *from, uint8_t **inner) {
     int type = get16(b), code = 0, size = 0;
+    uint32_t id;
     char realm[128] = "", nonce[256] = "";
+    memcpy(&id, b + 12, 4);
     Addr peer = { .sin_family = AF_INET }, relay = peer, mapped = peer;
     for (int at = 20; at + 4 <= n;) {
         int t = get16(b + at), len = get16(b + at + 2);
@@ -159,18 +179,36 @@ static int stun(uint8_t *b, int n, Addr *from, uint8_t **inner) {
         at += 4 + (len + 3) / 4 * 4;
     }
     if (type == DATA && size) { *from = peer; return size; }
-    if (type == (BINDING | OKAY)) turn.mine = mapped.sin_addr.s_addr;
-    if (type == (ALLOCATE | OKAY) && relay.sin_port) { turn.relay_ip = relay.sin_addr.s_addr; turn.relay_port = ntohs(relay.sin_port); turn.state = 1; turn.age = 0; }
+    if (type == (BINDING | OKAY)) {
+        turn.mine = mapped.sin_addr.s_addr;
+        // Cloudflare doesn't answer a refresh from an address it doesn't know, so we compare
+        if (turn.state > 0 && (int32_t)(id - turn.since) > 0 && (mapped.sin_addr.s_addr != turn.my_ip || mapped.sin_port != turn.my_port)) renew();
+    }
+    if (type == (REFRESH | OKAY)) turn.tries = turn.missed = 0;
+    if (type == (ALLOCATE | OKAY) && relay.sin_port && !turn.state) {
+        turn.relay_ip = relay.sin_addr.s_addr; turn.relay_port = ntohs(relay.sin_port);
+        turn.state = turn.again = 1; turn.age = turn.tries = 0; turn.since = message_id;
+        turn.my_ip = mapped.sin_addr.s_addr; turn.my_port = mapped.sin_port; turn.missed = 0;
+        for (int i = 0; i < turn.permit_count; i++) turn.permits[i].wait = turn.permits[i].ok = 0; // a new relay address lets nobody in yet
+    }
     if ((type & 0x110) == ERROR && (code == 401 || code == 438) && nonce[0]) { // log in, or use the new nonce
         char t[1000];
-        if (code == 401 && turn.realm[0] && turn.tries++ > 4) { turn.state = -1; return 0; } // wrong password
+        if (code == 401 && turn.realm[0] && turn.tries++ > 4) { // wrong password
+            if (turn.again) { turn.tries = 0; turn.wait = 600; } else turn.state = -1;
+            return 0;
+        }
         if (realm[0]) strcpy(turn.realm, realm);
         strcpy(turn.nonce, nonce);
         md5(t, snprintf(t, sizeof t, "%s:%s:%s", turn.user, turn.realm, turn.password), turn.key);
         turn.wait = 0;
         for (int i = 0; i < turn.permit_count; i++) turn.permits[i].wait = 0;
-        if ((type & 0xF) == REFRESH) refresh();
-    } else if (type == (ALLOCATE | ERROR) && code != 437) turn.state = -1;
+        if ((type & 0xF) == REFRESH && turn.state > 0) refresh();
+    } else if (type == (REFRESH | ERROR) && code == 437) { // it doesn't know us any more: our address changed
+        if (turn.state > 0 && (int32_t)(id - turn.since) > 0) renew();
+    } else if (type == (ALLOCATE | ERROR) && !turn.state) {
+        if (code == 437) { give_back(); turn.wait = 40; } // the answer with our relay address got lost: start again
+        else if (!turn.again) turn.state = -1;
+    }
     return 0;
 }
 void link_relay(uint32_t server, int port, const char *user, const char *password) {
@@ -179,6 +217,14 @@ void link_relay(uint32_t server, int port, const char *user, const char *passwor
     snprintf(turn.user, sizeof turn.user, "%s", user); snprintf(turn.password, sizeof turn.password, "%s", password);
 }
 int link_relay_state(void) { return turn.state; }
+void link_relay_check(void) {
+    Msg m;
+    if (sock < 0 || turn.state <= 0) return;
+    if (++turn.missed > 3) { renew(); new_socket(0); return; } // Cloudflare sometimes stays silent to a changed address, whatever we send. A new socket gets an answer
+    refresh();
+    begin(&m, BINDING); // without our name
+    sendto(sock, m.b, m.n, 0, (struct sockaddr *)&turn.server, sizeof turn.server);
+}
 void link_relay_address(char out[32]) { struct in_addr a = { turn.relay_ip }; snprintf(out, 32, "%s:%d", inet_ntoa(a), turn.relay_port); }
 void link_permit(uint32_t ip) {
     for (int i = 0; i < turn.permit_count; i++) if (turn.permits[i].ip == ip) return;
@@ -195,8 +241,9 @@ void link_tick(void) {
     if (!turn.state) {
         if (turn.wait-- > 0) return;
         turn.wait = 40;
-        if (turn.age++ > 15) turn.state = -1; // ten seconds
-        else allocate();
+        if (turn.age > 15 && !turn.again) { turn.state = -1; return; } // ten seconds
+        if (turn.age++ % 5 == 4) new_socket(0); // no answer for 3 seconds
+        allocate();
         return;
     }
     if (++turn.age % (60 * 120) == 0) refresh(); // lasts 10 minutes; permissions 5
@@ -209,25 +256,19 @@ void link_tick(void) {
 
 // ---- packets
 bool link_open(int port) {
-    Addr a = { .sin_family = AF_INET, .sin_port = htons(port) };
-    int tos = 0xB8, big = 256 * 1024, yes = 1; // "voice": the Wi-Fi sends it first
     link_close();
-    sock = socket(AF_INET, SOCK_DGRAM, 0);
-    if (sock < 0) return false;
-    fcntl(sock, F_SETFL, O_NONBLOCK); fcntl(sock, F_SETFD, FD_CLOEXEC);
-    setsockopt(sock, IPPROTO_IP, IP_TOS, &tos, sizeof tos); setsockopt(sock, SOL_SOCKET, SO_RCVBUF, &big, sizeof big);
-    setsockopt(sock, SOL_SOCKET, SO_SNDBUF, &big, sizeof big); setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &yes, sizeof yes);
     peer_count = 0; info.game = -1;
     memset(&turn, 0, sizeof turn);
-    return bind(sock, (struct sockaddr *)&a, sizeof a) == 0;
+    return new_socket(port);
 }
 void link_close(void) {
-    if (sock >= 0 && turn.state > 0) { Msg m; uint8_t zero[4] = { 0 }; begin(&m, REFRESH); attr(&m, 0x000D, zero, 4); finish(&m, &turn.server); } // gives the relay back
+    if (sock >= 0 && turn.state > 0) give_back();
     if (sock >= 0) close(sock);
     sock = -1;
 }
 void link_host_is(uint32_t ip, int port) { peers[0] = (Addr){ .sin_family = AF_INET, .sin_port = htons(port), .sin_addr.s_addr = ip }; peer_count = 1; }
 static void send_one(const Addr *to, const void *d, int n) {
+    if (turn.server.sin_port && turn.state <= 0) return; // nothing before the relay knows us: it can stay silent after that
     if (turn.server.sin_port) { Msg m; begin(&m, SEND); attr_peer(&m, to->sin_addr.s_addr, ntohs(to->sin_port)); attr(&m, 0x0013, d, n); sendto(sock, m.b, m.n, 0, (struct sockaddr *)&turn.server, sizeof turn.server); }
     else sendto(sock, d, n, 0, (const struct sockaddr *)to, sizeof *to);
 }

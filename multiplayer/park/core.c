@@ -32,7 +32,7 @@ static int mode, stage, near_count, changed, scanning; // scanning: wifi.sh stil
 static int tab, few; // the game picker's tab and number of people
 static int wins, look = -1, look_list; // the records page's tab. look: a game's top 5 is open over everything, and for which group
 static uint32_t host_ip, far_ip, my_id; // far_ip: who tells us our address. my_id: this device's number, see net.h
-static char code[5] = "0000", secret[64];
+static char code[5] = "0000", secret[64], relay[32]; // relay: the host's address that the code leads to
 static int room_count;
 
 // ---- packets
@@ -165,9 +165,15 @@ static void join_room(int how, const char *ssid) {
 static void scan_rooms(void) { hosting = 0; seek = to.ip || *to.ssid; room_count = near_count = found_count = changed = 0; wifi("scan", ""); link_open(0); go(ROOMS); }
 static void fail(const char *why) { close_room(); wifi("off", ""); say(why, hosting ? HOW : mode == FAR ? CODE : ROOMS); } // back to where they can try again
 static void enter(void) {
-    if (hosting) net_host(&net, link_send, &me_ctx, me_chr, game, (uint32_t)time(NULL) * 2654435761u);
+    if (hosting) net_host(&net, link_send, &me_ctx, me_chr, game, (uint32_t)time(NULL) * 2654435761u), net.patient = mode == FAR;
     else net_join(&net, link_send, &me_ctx, me_chr, my_id);
     go(ROOM);
+}
+static void open_code(void) {
+    char t[200];
+    link_relay_address(relay);
+    snprintf(t, sizeof t, "open %s %s %s %d", code, secret, relay, (int)getpid());
+    far(t);
 }
 static void linking(void) { // runs until we are in the room
     char l[4][512], t[200];
@@ -197,10 +203,7 @@ static void linking(void) { // runs until we are in the room
     } else if (stage == 2 && hosting) {
         if (link_relay_state() < 0) fail("Couldn't open the room.\nCheck the Wi-Fi and try again.");
         if (link_relay_state() <= 0) return;
-        char relay[32];
-        link_relay_address(relay);
-        snprintf(t, sizeof t, "open %s %s %s %d", code, secret, relay, (int)getpid());
-        far(t);
+        open_code();
         stage = 3;
     } else if (stage == 3 && hosting && since % 10 == 5) {
         int s = status("farstatus");
@@ -223,14 +226,15 @@ static void linking(void) { // runs until we are in the room
         enter();
     }
 }
-static void find_host(void) { // the room is silent: after 10 seconds and every 40 after that, also do what joining did. Maybe the Wi-Fi is stuck, or our address changed
+static void find_host(void) { // the room is silent (for 2 seconds already): after 10 seconds and every 40 after that, connect the Wi-Fi again. Far away, also use the code again after 2 seconds and every 7 after that: our address or the host's may have changed
     static int at, step;
     char l[4][512], t[200];
     if (!net.lost) { at = step = 0; return; }
     at = at % 2400 + 1;
-    if (at == 600) { if (mode == NEAR) wifi("join", to.ssid); else wifi("lan", ""); step = 0; }
-    if (mode != FAR || at < 600) return;
-    if (at == 900 && far_ip) { link_ask_address(far_ip, 3478); step = 1; }
+    if (at == 600) { if (mode == NEAR) wifi("join", to.ssid); else wifi("lan", ""); }
+    if (mode != FAR) return;
+    // not while far.sh is still busy
+    if (at % 400 == 120 && far_ip && (step != 2 || status("farstatus"))) { link_ask_address(far_ip, 3478); step = 1; }
     else if (step == 1 && link_my_address()) { struct in_addr a = { link_my_address() }; snprintf(t, sizeof t, "join %s %s", code, inet_ntoa(a)); far(t); step = 2; }
     else if (step == 2 && at % 10 == 5 && status("farstatus") > 0) {
         read_lines("far", l);
@@ -238,6 +242,20 @@ static void find_host(void) { // the room is silent: after 10 seconds and every 
         if (colon) { *colon = 0; link_host_is(inet_addr(l[0]), atoi(colon + 1)); }
         step = 3;
     }
+}
+static void keep_relay(void) { // a far away host whose internet address changed gets a new relay address, and the same code then leads there
+    static int quiet, retry;
+    int guests = 0, talk = 0;
+    char now[32];
+    if (!hosting || mode != FAR) { quiet = retry = 0; return; }
+    for (int p = 1; p < MAXP; p++) if (net.peer[p].used) { guests++; talk |= net.clock - net.peer[p].heard < 60; }
+    quiet = talk ? 0 : quiet + 1;
+    if (quiet % (guests ? 120 : 900) == 1) link_relay_check(); // alone in the room too: a phone network forgets who is silent for long
+    if (guests && quiet % 2400 == 600) wifi("lan", "");
+    if (retry) retry--;
+    if (link_relay_state() <= 0 || retry) return;
+    link_relay_address(now);
+    if (strcmp(now, relay) || status("farstatus") < 0) { open_code(); retry = 180; }
 }
 static void keep_open(void) { // a host answers people who search, and lets people in who used the code
     static char told[12]; // someone who is gone must be able to choose this room again, so their place counts as free
@@ -434,6 +452,7 @@ static void in_room(int held, int press, int time) { // time: see dpad_time()
     link_tick();
     link_receive(got, hosting, busy);
     keep_open();
+    keep_relay();
     if (!on && (press & BTN_B || start)) { beep = SFX_BACK; cancel(); return; }
     if (!on) leaving = 0;
     if (seen != r->phase && !(leaving && net.lost)) { // the screen changed under a menu
@@ -692,7 +711,7 @@ static int automatic(int held) {
         else { done = 1; scan_rooms(); }
     }
     if (where == ROOMS && since > 120) for (int i = 0; i < room_count; i++) if ((by == LAN) == (rooms[i].ip != 0)) { struct Listed r = rooms[i]; host_ip = r.ip; join_room(by, r.ssid); break; }
-    if (where != ROOM || !getenv("PARK_BOT")) return held;
+    if (where != ROOM || net.lost || !getenv("PARK_BOT")) return held; // lost: the bot would leave
     static unsigned dice = 7;
     if (ticks % 12 == 0) dice = dice * 1103515245u + 12345u + me_chr + hosting;
     if (hosting && getenv("PARK_CPUS") && net.live.phase == LOBBY && humans(&net.live) > 1 && net.live.picking != 1) { // PARK_CPUS: fill the room with CPUs first

@@ -220,9 +220,10 @@ static void own_buttons(Net *n, int f, int buttons) { // the frames up to f + de
     }
 }
 static void measure(Net *n, int f) { // how old are people's newest buttons, 85% of the time? Then everyone's delay
-    int worst = 0;
+    int worst = 0, guests = 0;
     for (int p = 1; p < MAXP; p++) {
         struct Peer *q = &n->peer[p];
+        guests += q->used;
         if (!q->used || q->frame < 0) { n->bars |= 3u << p * 2; continue; }
         if (n->clock - q->heard > 30 || q->want_state) { if (n->clock - q->heard > 30) n->bars &= ~(3u << p * 2); continue; } // says nothing about the others' delay
         q->age[clampi(f - q->frame, 0, 31)]++;
@@ -240,7 +241,7 @@ static void measure(Net *n, int f) { // how old are people's newest buttons, 85%
     int want = clampi(worst - 3, 0, DELAY_MAX); // correcting 3 frames is hardly visible
     if (want > n->delay) n->delay++;
     else if (want < n->delay - 1 || (!want && worst < 3)) n->delay -= n->delay > 0 && n->clock % 120 == 0;
-    n->cut = clampi(worst - n->delay + 4, LATE, LATE_MAX);
+    n->cut = clampi(worst - n->delay + 4, n->patient && guests == 1 ? LATE_MAX : LATE, LATE_MAX);
 }
 
 static void host_tick(Net *n, int buttons) {

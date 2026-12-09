@@ -76,4 +76,13 @@ Adam is new to networking, so use plain words. You can't see the Miyoo's screen:
 - v2.0.0 is the first release with multiplayer: version 11. It is on both of Adam's Miyoos. Charly needs the v2.0.0 card zip (Adam passes it on): older versions can't play with version 11.
 - Adam saw pausing and reconnecting work on his Miyoos. The last four changes (Avalanche Run, Toy Workshop, Snow Fort, Gift Vault; end of 0127) have not been played yet. What to try: [PLAYTEST.md](PLAYTEST.md).
 - Not tested: reconnecting Far away, far away from two houses, more than two real Miyoos, a new card in Charly's Miyoo, and a room on battery for more than 15 minutes (Onion's sleep timer). The drops after 10 minutes over the hotspot are not explained.
-- If a Far away host's own internet connection changes, the guests can't get back into that room.
+
+## To do: copy the hotspot fixes to the Miyoos
+
+The fixes in [decision 0128](../docs/decisions/0128-far-away-hotspot.md) are built, but **not on any Miyoo yet** (2026-12-08: Adam's two weren't connected). When Adam says they are on and connected:
+
+1. Turn on both Miyoos and connect them and the Mac to Adam's iPhone hotspot. Keep the phone unlocked.
+2. `multiplayer/park/build.sh`, then `multiplayer/park/device/deploy.sh`. The three checksums it prints must be the same.
+3. Try Far away on both. Then delete this section.
+
+Until then, Charly should host Far away games. Afterwards Adam can host from the hotspot, also with Charly on v2.0.0. Tested on a Mac through the real relay, with the host's connection changing in the middle of a game; not on a phone network.
