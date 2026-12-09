@@ -53,3 +53,9 @@ All follow the chill rule above. Use our own art and names, and borrow mechanics
 ## Process
 
 All of it is built in one workflow on `adam/mp-feedback` and becomes one PR, with `PARK_VERSION` 12. Copying to the Miyoos needs Adam's OK each time.
+
+## Added the same day: maps that grow, Snow Fort ghosts, Ice Bumpers for 10
+
+- **Growing maps.** Adam loves how Snow Fort's arena gets bigger with more people while the camera follows you. Paint the Snow, Hot Present (every map), Cookie Grab (smaller than now for 2 to 4 people, wider for 5 to 10), Ice Hockey, Snowman Defense, Cookie Kitchen, Balance Floe (a bigger floe) and Road Crossing (wider lanes) do the same. Snowball Dodge doesn't: it only uses the full screen.
+- **Snow Fort:** people who are out no longer drop snow lumps, because it's too distracting. Their cloud only watches.
+- **Ice Bumpers:** up to 10 players. People who are out no longer throw snowballs. They float in the water where they fell. The ice gets bigger to use the room the shore throwers took, but stays one screen (no scrolling).
