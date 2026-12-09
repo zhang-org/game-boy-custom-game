@@ -1,5 +1,5 @@
 // Ping Pong for two, the rules of Christmas Park's Ping Pong (Medium), but kinder (decision 0129): you reach farther and sooner, you walk
-// faster, and the ball is slower, most of all early in a rally. Christmas Park's own game (gba/) stays as it was. First to 4 points, 2 ahead.
+// faster, and the ball is slower, most of all early in a rally. Christmas Park's own game (gba/) stays as it was. First to 5 points, 2 ahead.
 // You hit the ball by yourself when you stand near it. Hold A (forehand) or B (backhand) and let go at the ball for a
 // power shot; a high ball becomes a smash. Serve: hold A or B, let go when the marker is in the red box.
 // Everyone sees themselves at the bottom of the screen.
@@ -64,7 +64,7 @@ typedef struct {
 #define REACH_BACK PX(10)
 #define REACH_FRONT PX(-9) // how far the ball may still be in front of you (Christmas Park: 4)
 #define HIT_MIN_H PX(-7)
-#define POINTS 4
+#define POINTS 5
 // Not in Christmas Park: its rules are for playing the computer, and two people would rally forever.
 #define FAST_REACH PX(27) // the automatic swing reaches less far for a charged shot or a perfect serve ...
 #define FLOAT_FRAMES 64 // ... and floats it back high, ready to be smashed
@@ -785,5 +785,5 @@ static int cpu(const void *state, const Match *m, int p) {
     return b | (down ? down : key > 0 ? BTN_A : BTN_B);
 }
 
-const GameDef game_pingpong = { "Ping Pong", "First to 4 points, 2 ahead", { "+: Move. You hit by yourself", "A: Hold, let go to serve, smash", "B: The same with your backhand" },
+const GameDef game_pingpong = { "Ping Pong", "First to 5 points, 2 ahead", { "+: Move. You hit by yourself", "A: Hold, let go to serve, smash", "B: The same with your backhand" },
                                 2, 0, SONG_PINGPONG, GAME(Pong), start, step, draw, TEAMS_NO, icon, demo, cpu, .charge = 1, .shows = SHOWS_SCORE, .unit = "points" };
