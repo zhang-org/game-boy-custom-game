@@ -41,6 +41,10 @@ typedef struct {
     int32_t teams;          // 1: this time it's played in two teams (only if the game's .teams allows it)
     uint8_t team[MAXP];     // 0 red, 1 blue. Random teams are at most one apart, but teams chosen by hand can be uneven (1 against 4, 0132); people can leave.
                             // At least one on each team at the start. The game gives a team's people the same score
+    uint8_t lag[MAXP];      // BUTTON DELAY (0134): how many frames late person p's buttons reach the game in this frame. A press in m->pressed[p] now was made
+                            // m->lag[p] frames ago on their Miyoo, when they saw the picture of frame m->tick - m->lag[p]. 0 for CPUs and for people a CPU plays for;
+                            // 0 to 6 for people (the host raises it on a slow connection, for everyone the same). Part of the synced frame, the same on every Miyoo,
+                            // so step() may use it like the buttons. Use it to judge timing fairly ("was A on time?"), see LAG below. Never use it for anything else
     int32_t endless;        // 1: the endless version (only if the game has .endless). Everyone together, no goal and no time limit
     // the game writes these
     int32_t score[MAXP];    // versus: higher is better, equal is a shared place. Keep it right at all times: if people leave, it counts
@@ -90,6 +94,8 @@ typedef struct {
                             // Not when the host chose the teams by hand: then uneven teams are on purpose. A game's own help for the smaller team stays
     int unused;             // BTN_A and/or BTN_B if the game never uses that button: the how-to picture of the Miyoo leaves it out
     const char *own;        // team games: the unit of m->own[p], "goals", "points", "cookies". NULL: the people have no number of their own (see TEAM RESULTS below)
+    int own_time;           // 1: m->own[p] is a time in frames, smaller is better, shown like "12.4 s" (Reindeer Relay's splits, 0134). OWN_NONE still shows "-", last
+    int even;               // 1 (with TEAMS_ALWAYS and .balance): the teams are always the same size, so always random teams; nobody chooses by hand (Curling: 1 v 1 or 2 v 2, 0134)
 } GameDef;
 enum { TEAMS_NO, TEAMS_CAN, TEAMS_ALWAYS };
 // SHOWS_SCORE: m->score[p], "12 points". SHOWS_NUMBER: m->shown[p] the same way. SHOWS_TIME: m->shown[p] is a time in frames, smaller is better: the best one
@@ -103,6 +109,16 @@ enum { SHOWS_NOTHING, SHOWS_SCORE, SHOWS_NUMBER, SHOWS_TIME, SHOWS_SECONDS };
 //     g->score[t]++; for (int q = 0; q < MAXP; q++) if (m->team[q] == t) m->score[q] = g->score[t]; // the team's goals
 //     if (shooter >= 0) m->own[shooter]++;                                                         // and who scored it
 // Versus (not in teams) the page is as before: .own isn't used.
+// LAG (0134). Rollback hides the wait for the others' buttons, but a slow connection makes the host add a delay to everyone's buttons (net.c,
+// DELAY_MAX): a press counts a few frames after it was made. For a timing judgement, judge it by the frame it was made:
+//     if (m->pressed[p] & BTN_A) {
+//         int early = m->lag[p];                         // frames between the press and now
+//         int dist = g->ball_dist + early * g->ball_speed; // where the ball was when they pressed (keep it simple: go back along its path)
+//         if (dist <= SWING_FAR) swing(g, p, dist);        // judged as if it arrived at once
+//     }
+// Automatic things (a CPU's swing, an automatic swing) need no lag: m->lag is 0 for CPUs. A game that keeps a few frames of history can look it
+// up instead: history[(m->tick - m->lag[p]) % N]. m->lag[p] is at most LAG_MAX.
+#define LAG_MAX 6
 #define GAME(type) sizeof(type) // for size
 
 // ---- for step()

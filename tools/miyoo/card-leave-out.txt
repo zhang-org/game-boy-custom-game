@@ -30,10 +30,11 @@
 ^system\.json$
 ^Saves/Common/battery_logs/.
 
-# saves, save states, pictures and play times
+# saves, save states, the notes list park.sh keeps, pictures and play times
 ^Saves/[^/]*/christmas_park_backup(/|$)
 ^Saves/[^/]*/saves/.*\.(srm|sav|rtc)(\..*)?$
 ^Saves/[^/]*/saves/currentTime\.txt$
+^Saves/[^/]*/saves/.*\.notes$
 ^Saves/[^/]*/states/.*\.state[^/]*$
 ^Saves/[^/]*/(romScreens|play_activity)/.
 ^Saves/[^/]*/lists/.*\.(lpl|lrtl|json)$

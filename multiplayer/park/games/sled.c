@@ -289,7 +289,7 @@ static void draw(const void *state, const Match *m, int me) {
     lane[lanes++] = eye;
     for (int p = 0; p < MAXP; p++) if (p != eye && m->here[p]) lane[lanes++] = p;
     // up to 4 lanes are LANE deep; with more they get thinner, so 10 still fit, and the whole hill sits a little lower
-    int wide = clampi(m->players, 2, MAXP), dl = wide <= 4 ? LANE : clampi(78 / (wide - 1), 8, LANE), back = (wide - 1) * dl, sx = wide > 6 ? 2 : 3;
+    int wide = clampi(m->players, 2, MAXP), dl = wide <= 4 ? LANE : clampi(78 / (wide - 1), 8, LANE), back = (wide - 1) * dl, sx = wide > 6 ? 4 : 3; // sx: with many lanes each one further right, so a pack at the start or a log reads as a slanted line, not one pile
     int base = 132 + clampi((back - 3 * LANE) / 2, 0, 10);
     const Rider *my = &g->r[eye];
     int cam = (my->x >> 8) - 58, x8 = my->x;
@@ -299,7 +299,7 @@ static void draw(const void *state, const Match *m, int me) {
     background(cam, m->tick);
 
     // the ground for every column, from a little left of the screen on (lanes further back are moved right)
-    enum { EDGE = 2 * MAXP }; // room for the lanes further back, moved right
+    enum { EDGE = 4 * MAXP }; // room for the lanes further back, moved right
     int16_t top[GW + EDGE], up[GW + EDGE];
     uint16_t color[GW + EDGE];
     for (int i = 0; i < GW + EDGE; i++) {
@@ -487,7 +487,7 @@ static int demo(const void *state, const Match *m, int p, int line) {
 
 // A CPU jumps a bit early or late, holds A for a random time, and forgets quite a few logs (about a third), so a first-time player beats it about half the time.
 // Now and then it hops in a free stretch for nothing. Well ahead of the others it takes it easy.
-// "Luck" comes from the hill (new every race; m->seed changes every frame) and from what is next on it
+// "Luck" comes from the hill (new every race, and the same all race long: step() never calls rnd()), the seat and what is next on it
 static int luck(uint32_t seed, int a, int b, int n) { uint32_t h = (seed ^ a * 0x9E3779B1u ^ b * 0x85EBCA6Bu) * 0xC2B2AE35u; h = (h ^ h >> 15) * 0x27D4EB2Fu; return (int)((h ^ h >> 13) % (uint32_t)n); }
 static int cpu(const void *state, const Match *m, int p) {
     const Sled *g = state;

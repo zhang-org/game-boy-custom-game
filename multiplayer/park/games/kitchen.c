@@ -14,6 +14,7 @@
 
 enum { CELL = 16, MW = 25, MH = 13, TICKETS = 6, FXS = 8, NOBODY = -1, SIZES = 4 };
 enum { WALK = 288, TIME = 150 * 60, BAKE = 300, BURN = 600, WARN = 180, CHOPS = 3, TOP = 34, HW = 5, HH = 4, NEAR = 9 * ONE, SAY = 150 };
+enum { SLIP = 3 }; // pixels a cook walking straight into a corner may slip round it
 enum { DASH = 10, REST = 30, RUSH = WALK * 5 / 2, NAME = 210, SWAP = 24 }; // a dash: 10 frames at 2.5 times walking, then 30 frames before the next. NAME: how long the kitchen's name shows
 enum { NONE, DOUGH, CUT, BAKED, BURNT, ICED }; // what a cook holds or a counter has. ICED has a color: 0 white, 1 red, 2 green
 enum { STARS, GINGER, SPLIT };                 // the three kitchens
@@ -247,7 +248,9 @@ static int walk(const Kitchen *g, Cook *c, int dx, int dy) {
     int moved = try_x(g, c, dx) | try_y(g, c, dy);
     if (moved || (dx != 0) == (dy != 0)) return moved;
     int x = c->x / ONE, y = c->y / ONE, sx = dx > 0 ? 1 : dx < 0 ? -1 : 0, sy = dy > 0 ? 1 : dy < 0 ? -1 : 0;
-    for (int s = 1; s <= 7; s++) for (int k = -1; k <= 1; k += 2) { // nearly past a corner: slip round it
+    // Blocked means you stop (0134): only a cook who is caught by the very edge of a corner, at most SLIP pixels, slips
+    // round it, so a gap or a doorway is still easy to walk into. It was 7 pixels, nearly the whole cook, which slid you along counters
+    for (int s = 1; s <= SLIP; s++) for (int k = -1; k <= 1; k += 2) {
         if (dx && open_px(g, x, y + k * s) && open_px(g, x + sx, y + k * s)) return try_y(g, c, k * abs(dx));
         if (dy && open_px(g, x + k * s, y) && open_px(g, x + k * s, y + sy)) return try_x(g, c, k * abs(dy));
     }
@@ -556,6 +559,10 @@ static void draw(const void *state, const Match *m, int me) {
             }
         }
     }
+    if (now < NAME && !m->over) { // which kitchen this is: under the cooks, so you can see where you are
+        news(96, kitchen_names[g->kind], WHITE);
+        news(112, kitchen_tips[g->kind], YELLOW);
+    }
     // the cooks, the far ones first
     int list[MAXP], n = 0;
     for (int p = 0; p < MAXP; p++) if (m->here[p]) list[n++] = p;
@@ -591,17 +598,19 @@ static void draw(const void *state, const Match *m, int me) {
     cookie(ICED, 0, 0, 9, 7);
     snprintf(t, sizeof t, "%d/%d", g->done, next);
     text_at(18, 8, t, g->done >= goal(g, m, 2) ? GREEN : WHITE);
+    int stars_end = 24 + text_width(t) + 2 * 9 + 4; // the last star's right edge
     for (int i = 0; i < 3; i++) {
         static const char *const lit[] = { "...k...", "..kYk..", "kkkYkkk", "kYYYYYk", ".kYYYk.", "kYYkYYk", "kkk.kkk" }, *const off[] = { "...k...", "..kEk..", "kkkEkkk", "kEEEEEk", ".kEEEk.", "kEEkEEk", "kkk.kkk" };
         art(m->stars > i ? lit : off, 7, 24 + text_width(t) + i * 9, 7, 0);
     }
     int left = (TIME - now + 59) / 60;
     snprintf(t, sizeof t, "%d:%02d", left / 60, left % 60);
-    text_at(236 - text_width(t), 8, t, left <= 10 ? left & 1 ? RED : YELLOW : WHITE);
+    int clock = 236 - text_width(t);
+    text_at(clock, 8, t, left <= 10 ? left & 1 ? RED : YELLOW : WHITE);
     const char *top = now < 150 ? "Bake what they order!" : 0;
     if (!top && now >= 1800 && now < 1980) top = "Now red too!";
     if (!top && now >= 4200 && now < 4380) top = "Now green too!";
-    if (top) text(132, 8, top, YELLOW);
+    if (top) text((stars_end + clock) / 2, 8, top, YELLOW); // between the stars and the clock
     rect(0, 14, GW, 20, RGB(96, 52, 28)); rect(0, 15, GW, 1, RGB(152, 96, 48)); rect(0, 33, GW, 1, RGB(64, 32, 16));
     int c = cap(m), w = c * 26 - 4;
     for (int i = 0; i < c; i++) {
@@ -626,10 +635,6 @@ static void draw(const void *state, const Match *m, int me) {
             case BURNT: s = "Burnt! Into the bin"; break;
         }
         if (s) news(172, s, YELLOW);
-    }
-    if (now < NAME && !m->over) { // which kitchen this is
-        news(96, kitchen_names[g->kind], WHITE);
-        news(112, kitchen_tips[g->kind], YELLOW);
     }
 }
 
@@ -663,7 +668,13 @@ static int job(const Kitchen *g, int p, char k, const Item *on, int side, int gi
     if (h->kind) {
         if (!my_part(g, side, h->kind)) return (k == 'p' || k == '#') && !on->kind ? k == 'p' ? 10 : 1 : 0; // Two Rooms: over the middle (if it's full, put it down)
         if (h->kind == DOUGH && !h->ginger && ginger) return k == 'g' ? 11 : 0;
-        if (h->kind == BAKED) { int i = ordered(g, k - '1', h->ginger); return k >= '1' && k <= '3' && i >= 0 ? 10 - i : 0; } // the oldest order's color first
+        if (h->kind == BAKED) { // the oldest order's color first. Nobody wants this kind now: put it down for later
+            int any = 0;
+            for (int i = 0; i < g->orders; i++) any |= g->order[i].ginger == h->ginger;
+            if (!any) return k == '#' && !on->kind;
+            int i = ordered(g, k - '1', h->ginger);
+            return k >= '1' && k <= '3' && i >= 0 ? 10 - i : 0;
+        }
         if (h->kind == ICED && ordered(g, h->color, h->ginger) < 0) { // nobody wants this color: ice it again in one they want, or put it down for later
             if (k >= '1' && k <= '3') return ordered(g, k - '1', h->ginger) >= 0 ? 9 : 0;
             return k == '#' && !on->kind;

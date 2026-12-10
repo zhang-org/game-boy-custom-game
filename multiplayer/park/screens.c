@@ -58,7 +58,7 @@ static void waiting(void) { // decision 0127: pauses, lost connections, the host
     for (int g = 0; g < game_count; g++) { if (!strcmp(games[g]->name, "Ping Pong")) pong = g; if (!strcmp(games[g]->name, "Snow Fort")) snow = g; if (!strcmp(games[g]->name, "Snowball Dodge")) dodge = g; }
     to_play(2, pong, 120); away = 2; play(60, 0, 0); see(0); menu(1, 1); asked = DO_CPU; asked_who = 1; menu(4, 0); asked = DO_REMOVE; menu(4, 0); see(1);
     away = 0; play(30, 0, 0); see(1); net.lost = 1; see(1); menu(1, 0); asked = DO_LEAVE; menu(4, 0); net.lost = 0;
-    play(140, 0, 0); play(1, BTN_PAUSE, 1); see(0); see(1); menu(1, 0); set_at = SET_WHO; menu(5, 0); set_at = 0; // Settings in a game: who you are only in the lobby net.seat = 0; hosting = 1; menu(1, 0); play(1, BTN_GO, 0); play(140, 0, 0);
+    play(140, 0, 0); play(1, BTN_PAUSE, 1); see(0); see(1); menu(1, 0); set_at = SET_SOUND_VOLUME; menu(5, 0); set_at = 0; // Settings in a game: who you are only in the lobby, and the cursor skips it net.seat = 0; hosting = 1; menu(1, 0); play(1, BTN_GO, 0); play(140, 0, 0);
     order = ORDER_CPU | 1; play(30, 0, 0); see(0); play(250, 0, 0); see(0); play(1, BTN_LEFT, 1); play(20, 0, 0); see(0);
     to_play(6, snow, 60); away = 2 | 8 | 16; play(30, 0, 0); see(0); order = ORDER_CPU | 1; play(1, 0, 0); order = ORDER_CPU | 3; play(1, 0, 0); order = ORDER_WITHOUT | 4; play(200, 0, 0); see(0); menu(1, 2); menu(2, 1); person = 2; menu(3, 0); away = 0;
     open_room(5, snow); away = 4; play(90, 0, 0); see(0); see(1); away = 0; // lobby, how-to, results
@@ -103,6 +103,28 @@ static void team_shots(void) { // decision 0132: CPUs on the teams screen, uneve
     for (int p = 0; p < 8; p++) r->m.own[p] = (p * 5) % 13; play(120, 0, 0); see(0);
 }
 
+static void one(int p, int buttons) { Row row = { .present = (1 << crowd) - 1, .order = order }; order = 0; row.in[p] = buttons; room_step(r, &row); Row up = { .present = (1 << crowd) - 1 }; room_step(r, &up); } // only seat p presses
+static void again_shots(void) { // 0134: "Play again" on a single game's results, and the host's skip without "are you sure"
+    int hockey = named("Ice Hockey"), team[MAXP];
+    open_room(4, hockey); add_cpus(4, 6); play(1, BTN_A, 0); to_result(); play(120, 0, 0);
+    for (int p = 0; p < MAXP; p++) team[p] = r->seat[p].on ? r->seat[p].side : -1;
+    int cpus = r->bots, extra = 0; for (int p = 0; p < MAXP; p++) extra += r->seat[p].extra;
+    see(0); see(1); // the host chooses (Back to the lobby first), a guest sees it
+    one(0, BTN_RIGHT); see(0); see(1); // Play again
+    one(0, BTN_A); see(0); one(0, BTN_B); if (r->seat[0].ready) printf("again: B didn't take the host's choice back\n"); one(0, BTN_A);
+    one(1, BTN_A); see(1); r->frame += 150; see(1); r->frame -= 150; see(0); // waiting for the others: the hold bar, and the guest sees "Next: Play again"
+    ui_hold = 60; see(0); ui_hold = 0;
+    order = ORDER_GO; play(1, 0, 0); // what the filled bar sends now, without asking
+    if (r->phase != HOWTO || r->game != hockey || !r->m.teams) printf("again: not the same game again (phase %d)\n", r->phase);
+    for (int p = 0; p < MAXP; p++) if (team[p] != (r->seat[p].on ? r->seat[p].side : -1)) printf("again: seat %d changed team\n", p);
+    for (int p = 0; p < MAXP; p++) extra -= r->seat[p].extra;
+    if (extra) printf("again: the CPUs that evened the teams changed\n");
+    see(0); to_result(); play(120, 0, 0); if (r->bots != cpus) printf("again: other CPUs\n");
+    see(0); // the choice is kept: still Play again
+    one(0, BTN_LEFT); one(0, BTN_A); order = ORDER_GO; play(1, 0, 0); if (r->phase != LOBBY) printf("again: Back to the lobby didn't go to the lobby\n");
+    open_room(3, named("Present Stack") | ENDLESS); play(1, BTN_A, 0); to_result(); play(200, 0, 0); see(0); see(2); // an endless run
+    one(0, BTN_RIGHT); one(0, BTN_A); one(1, BTN_A); one(2, BTN_A); if (r->phase != HOWTO || !r->m.endless) printf("again: the endless run didn't start again\n");
+}
 int main(int argc, char **argv) {
     ticks = 100;
     if (argc > 1) dir = argv[1];
@@ -159,6 +181,6 @@ int main(int argc, char **argv) {
     for (int p = 0; p < 10; p++) r->seat[p].points = 3 + (p * 7) % 11;
     r->phase = PODIUM; r->timer = 400; see(8); see(0);
 done:
-    team_shots(); waiting(); wishes_shots();
+    again_shots(); team_shots(); waiting(); wishes_shots();
     printf("%d screens\n", count);
 }

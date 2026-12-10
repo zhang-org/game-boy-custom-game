@@ -2,7 +2,9 @@
 // faster, and the ball is slower, most of all early in a rally. Christmas Park's own game (gba/) stays as it was. First to 5 points, 2 ahead.
 // You hit the ball by yourself when you stand near it. Hold A (forehand) or B (backhand) and let go at the ball for a
 // power shot; a high ball becomes a smash. Serve: hold A or B, let go when the marker is in the red box.
-// Everyone sees themselves at the bottom of the screen.
+// Everyone sees themselves at the bottom of the screen. It's played in Ma Long's TV hall from Christmas Park (0134).
+// The automatic swing and "Too late" go by time, not pixels (0134), and a person's buttons are judged by the frame they were pressed
+// (m->lag: a slow connection delays them), from a few frames of history (Seen).
 #include "../park.h"
 
 #define PONE 65536 // fixed point: 1 pixel
@@ -38,6 +40,9 @@ typedef struct {
     int32_t serve_dir;
     int32_t msg, msg_timer, msg_red, hint, hint_timer;
 } Player;
+// What a person saw at the start of a step: their buttons are judged against it when they reach the game late (m->lag)
+#define SEEN 8 // more than LAG_MAX
+typedef struct { Ball ball; int32_t phase, hitter, bounces, x[2], z[2]; } Seen; // (not the charge: all their buttons are late by the same, so it's right as it is)
 typedef struct {
     uint32_t seed;
     int32_t seat[2]; // who plays on side 0 and side 1
@@ -52,6 +57,8 @@ typedef struct {
     Spot burst_at, history[TRAIL];
     int32_t held[2];
     int32_t noises, noise_id[8], noise_who[8]; // the sounds of this step. who: 1 side 0 hears it, 2 side 1, 3 everyone
+    int32_t lag[2], now, late; // lag: m->lag of each side. now: this step's place in seen[]. late: frames until a missed ball counts (see update_ball)
+    Seen seen[SEEN];           // the start of the last SEEN steps
 } Pong;
 
 
@@ -62,9 +69,12 @@ typedef struct {
 #define Z_MAX PX(54)
 #define REACH_X PX(34) // Christmas Park: 22 and 6. Wider here: returning was too hard (decision 0129)
 #define REACH_BACK PX(10)
-#define REACH_FRONT PX(-4) // the automatic swing waits until the ball is this close in front of you: Christmas Park's AUTO_HIT_FRONT, 4 (its decision 0040: later,
-                          // so there's time to start a charged hit). It was 9 here (0129), which swung too early (0132)
-#define EARLY_FRONT PX(-9) // ... but if waiting would miss the ball (it drops too low or goes out of reach), it still swings from this far in front
+// The automatic swing waits until the ball is this many frames from you. Christmas Park waits until it's 4 pixels in front (AUTO_HIT_FRONT, its
+// decision 0040: later, so there's time to start a charged hit). Its balls come at 1.1 to 1.6 pixels a frame (Medium), so that is about 3 frames.
+// This ball is slower, so 4 pixels came too early here (0134): time, not pixels
+#define AUTO_FRAMES 3
+#define EARLY_FRAMES 5 // ... but if waiting would miss the ball (it drops too low or goes out of reach), it still swings from this many frames
+#define LATE_FRAMES 3 // held A or B too long: a soft block ("Too late!") this many frames after the ball reached you. Christmas Park: 4 pixels
 #define HIT_MIN_H PX(-7)
 #define POINTS 5
 // Not in Christmas Park: its rules are for playing the computer, and two people would rally forever.
@@ -188,6 +198,16 @@ static void fault(Pong *g, int msg) { award(g, !g->hitter, msg, msg); }
 static void receiver_failed(Pong *g) {
     award(g, g->hitter, g->shot == SHOT_SMASH ? MSG_SMASH_WIN : g->shot == SHOT_SERVE ? MSG_ACE : MSG_NICE, MSG_MISSED);
 }
+// The receiver missed it. But someone holding A or B whose buttons come late (m->lag) may have let go in time: wait for that first
+static int holding(const Pong *g, int p) { // holding A or B, or on their own Miyoo already (m->lag)
+    int hold = g->p[p].a_hold > g->p[p].b_hold ? g->p[p].a_hold : g->p[p].b_hold;
+    return g->p[p].charging || (hold && hold + g->lag[p] >= 8);
+}
+static void missed(Pong *g) {
+    int p = !g->hitter;
+    if (g->lag[p] && holding(g, p)) { if (!g->late) g->late = g->lag[p]; }
+    else receiver_failed(g);
+}
 
 // ---- shots
 static void start_trail(Pong *g, int frames) {
@@ -207,7 +227,7 @@ static void big_hit(Pong *g, int trail) { // PERFECT: everything stops for a mom
 static void after_hit(Pong *g, int p, int shot) {
     g->hitter = p;
     g->shot = shot;
-    g->bounces = g->whiffed = g->trail = 0;
+    g->bounces = g->whiffed = g->trail = g->late = 0;
     g->hits++;
     g->phase = RALLY;
 }
@@ -233,21 +253,36 @@ static void push(Pong *g, int p, int n, int32_t depth) { // no button, or held t
 }
 
 static int32_t reach_dz(const Pong *g, int p) { return side(p) * g->ball.z - g->p[p].z; }
-static int charged_reach(const Pong *g, int p) {
-    int32_t dx = (side(p) * g->ball.x - g->p[p].x) * g->p[p].charging, dz = reach_dz(g, p); // dx > 0: the strong side
-    return g->ball.h >= HIT_MIN_H && dz >= PX(-20) && dz <= REACH_BACK && dx <= REACH_X + PX(6) && dx >= -(REACH_X - PX(8));
+static int32_t toward(const Ball *b, int p) { int32_t v = side(p) * b->vz; return v > PX(0.25) ? v : PX(0.25); } // how fast it comes at p (a frame's worth of dz)
+
+// The game as it is now, and as person p saw it when they pressed what reaches the game now: the start of the step m->lag frames ago (after: its end)
+static Seen seen_now(const Pong *g) {
+    Seen s = { g->ball, g->phase, g->hitter, g->bounces, { g->p[0].x, g->p[1].x }, { g->p[0].z, g->p[1].z } };
+    return s;
+}
+static Seen seen_by(const Pong *g, int p, int after) {
+    int k = g->lag[p] - after;
+    if (k > g->now) k = g->now;
+    return k < 0 ? seen_now(g) : g->seen[(g->now - k) % SEEN];
+}
+static int32_t seen_dz(const Seen *s, int p) { return side(p) * s->ball.z - s->z[p]; }
+static int charged_reach(const Seen *s, int p, int charging) {
+    int32_t dx = (side(p) * s->ball.x - s->x[p]) * charging, dz = seen_dz(s, p); // dx > 0: the strong side
+    return s->ball.h >= HIT_MIN_H && dz >= PX(-20) && dz <= REACH_BACK && dx <= REACH_X + PX(6) && dx >= -(REACH_X - PX(8));
 }
 
+// Let go of A or B: judged by what they saw when they let go
 static void release(Pong *g, int p, int b) {
     Player *me = &g->p[p];
-    if (g->hitter == p || g->bounces != 1 || !charged_reach(g, p)) { // swung at nothing
-        if (g->hitter != p && reach_dz(g, p) < 0) hint(g, p, HINT_TOO_EARLY);
+    Seen s = seen_by(g, p, 0);
+    if (g->hitter == p || s.hitter == p || s.phase != RALLY || s.bounces != 1 || !charged_reach(&s, p, me->charging)) { // swung at nothing
+        if (s.hitter != p && seen_dz(&s, p) < 0) hint(g, p, HINT_TOO_EARLY);
         swing(g, p, (Spot){ side(p) * (me->x + me->charging * PX(12)), side(p) * me->z, PX(8) });
         me->charging = me->charge = 0;
         noise(g, SFX_WHOOSH, 3);
         return;
     }
-    int32_t dz = reach_dz(g, p);
+    int32_t dz = seen_dz(&s, p);
     int pct = me->charge * 100 / CHARGE_FULL, sweet = dz >= PX(-9) && dz <= PX(3), perfect = pct >= 75 && sweet, high = g->ball.h >= PX(16);
     int to = -me->charging, aim = b & BTN_LEFT ? -1 : b & BTN_RIGHT ? 1 : 0; // forehand goes left, backhand right
     int width = (aim == to ? 38 : aim == -to ? 12 : 26) - range(g, 0, perfect ? 2 : 8);
@@ -342,7 +377,8 @@ static void serve_bar(Pong *g, int b, int pressed) {
         g->target = range(g, 26, 50);
     }
     g->mark += PX(0.8);
-    if (g->mark >= SERVE_TRACK * PONE) {
+    int32_t mark = g->mark - g->lag[g->server] * PX(0.8); // where it was when they let go (m->lag)
+    if (mark >= SERVE_TRACK * PONE) {
         g->aiming = 0;
         g->wait_release = 1;
         noise(g, SFX_BUMP, 1 << g->server);
@@ -354,8 +390,8 @@ static void serve_bar(Pong *g, int b, int pressed) {
     g->ball.z = s * (me->z - PX(3));
     g->ball.h = h > 0 ? h : 0;
     if (b & (g->aiming == 1 ? BTN_A : BTN_B)) return;
-    int miss = (iabs(g->mark - g->target * PONE) + PONE / 2) / PONE, quality = miss <= 1 ? 3 : miss <= 7 ? 2 : miss <= 12 ? 1 : 0;
-    if (quality != 3) hint(g, g->server, g->mark < g->target * PONE ? HINT_EARLY : HINT_LATE);
+    int miss = (iabs(mark - g->target * PONE) + PONE / 2) / PONE, quality = miss <= 1 ? 3 : miss <= 7 ? 2 : miss <= 12 ? 1 : 0;
+    if (quality != 3) hint(g, g->server, mark < g->target * PONE ? HINT_EARLY : HINT_LATE);
     serve(g, b, quality);
 }
 
@@ -393,6 +429,7 @@ static void update_ball(Pong *g) {
         return;
     }
     if (c) noise(g, c == TOUCH_NET ? SFX_BUMP : SFX_BOUNCE, 3);
+    if (g->late) return; // already missed
     if (c == TOUCH_NET) fault(g, MSG_NET);
     else if (c == TOUCH_TABLE) {
         int own = (g->ball.z > 0 ? 0 : 1) == g->hitter;
@@ -402,14 +439,14 @@ static void update_ball(Pong *g) {
             if (own) serve_bounce(g);
             else fault(g, MSG_BAD_SERVE);
         } else if (own) fault(g, MSG_NET);
-        else if (++g->bounces >= 2) receiver_failed(g);
+        else if (++g->bounces >= 2) missed(g);
     } else if (c == TOUCH_FLOOR) {
-        if (g->bounces) receiver_failed(g);
+        if (g->bounces) missed(g);
         else fault(g, MSG_OUT);
     }
 }
 
-// the ball drops too low or gets out of reach by the next frame: then the automatic swing doesn't wait for REACH_FRONT
+// the ball drops too low or gets out of reach by the next frame: then the automatic swing doesn't wait for AUTO_FRAMES
 static int soon_gone(const Pong *g, int p, int hard) {
     Ball b = g->ball;
     step_ball(&b);
@@ -418,15 +455,21 @@ static int soon_gone(const Pong *g, int p, int hard) {
 static void check_hit(Pong *g) {
     int p = !g->hitter;
     const Player *me = &g->p[p];
-    if (g->phase != RALLY || g->bounces != 1) return; // standing still is fine: the automatic swing always works
-    int32_t dx = iabs(side(p) * g->ball.x - me->x), dz = reach_dz(g, p), next = dz + side(p) * g->ball.vz;
-    int hard = g->shot == SHOT_POWER || g->shot == SHOT_SMASH || (g->shot == SHOT_SERVE && g->perfect);
-    if (me->charging) { // held too long: just a soft block (a fast ball may be gone by the next frame)
-        if (charged_reach(g, p) && (dz >= PX(4) || next > REACH_BACK)) {
+    if (g->phase != RALLY) return;
+    if (me->charging) { // held too long: just a soft block (a fast ball may be gone by the next frame). Judged by what they saw (m->lag)
+        Seen s = seen_by(g, p, 1);
+        int32_t dz = seen_dz(&s, p), v = toward(&s.ball, p);
+        if (s.phase == RALLY && s.hitter != p && s.bounces == 1 && charged_reach(&s, p, me->charging) && (dz >= LATE_FRAMES * v || dz + v > REACH_BACK)) {
             push(g, p, 70, PX(18));
             say(g, p, MSG_BLOCK, 40);
         }
-    } else if (g->ball.h >= HIT_MIN_H && dz >= (soon_gone(g, p, hard) ? EARLY_FRONT : REACH_FRONT) && dz <= REACH_BACK && dx <= (hard ? FAST_REACH : REACH_X)) {
+        return;
+    }
+    if (g->bounces != 1 || g->late) return; // standing still is fine: the automatic swing always works
+    if (holding(g, p)) return; // on their own Miyoo they already hold A or B for a power shot (m->lag): it comes in a moment
+    int32_t dx = iabs(side(p) * g->ball.x - me->x), dz = reach_dz(g, p), v = toward(&g->ball, p);
+    int hard = g->shot == SHOT_POWER || g->shot == SHOT_SMASH || (g->shot == SHOT_SERVE && g->perfect);
+    if (g->ball.h >= HIT_MIN_H && dz >= -(soon_gone(g, p, hard) ? EARLY_FRAMES : AUTO_FRAMES) * v && dz <= REACH_BACK && dx <= (hard ? FAST_REACH : REACH_X)) {
         if (hard) push(g, p, FLOAT_FRAMES, PX(18));
         else push(g, p, 58 - clamp(g->hits, 0, 38), PX(22)); // slow at first, faster as the rally goes on
     } else if (!g->whiffed && dz > REACH_BACK && dx <= REACH_X + PX(14)) {
@@ -452,6 +495,8 @@ static void start(void *state, Match *m) {
 
 static void play(Pong *g, const int buttons[2]) {
     int pressed[2] = { buttons[0] & ~g->held[0], buttons[1] & ~g->held[1] };
+    g->now = g->tick;
+    g->seen[g->now % SEEN] = seen_now(g);
     g->tick++;
     count_down(&g->shake); count_down(&g->flash); count_down(&g->burst); count_down(&g->cheer);
     if (g->freeze > 0) { g->freeze--; return; } // held[] stays, so a press now still counts after
@@ -473,7 +518,8 @@ static void play(Pong *g, const int buttons[2]) {
                 if (g->perfect) big_hit(g, 40);
                 else { start_trail(g, 40); noise(g, SFX_SMASH, 3); }
             }
-        } else { update_ball(g); check_hit(g); }
+        } else if (g->late && --g->late == 0) receiver_failed(g); // their late buttons didn't hit it
+        else { update_ball(g); check_hit(g); }
     } else if (g->phase == POINT) {
         update_ball(g);
         if (g->timer >= POINT_PAUSE) {
@@ -497,6 +543,7 @@ static void play(Pong *g, const int buttons[2]) {
 static void step(void *state, Match *m) {
     Pong *g = state;
     int buttons[2] = { m->held[g->seat[0]], m->held[g->seat[1]] };
+    for (int p = 0; p < 2; p++) g->lag[p] = clampi(m->lag[g->seat[p]], 0, LAG_MAX);
     g->noises = 0;
     play(g, buttons);
     for (int i = 0; i < g->noises; i++) sfx(m, g->noise_id[i], g->noise_who[i] == 3 ? EVERYONE : g->seat[g->noise_who[i] - 1]);
@@ -570,37 +617,32 @@ static void draw_actor(const View *v, int p) {
     put(v, &art_pp_paddle, f, hx, hy, s < 0);
 }
 
-// Things in the hall's and the table's picture that stand in front of something small at x, y are drawn over it again
-enum { SKY = 1, NET = 2, TREE = 4, BOARD = 8 };
-static void cover(const View *v, int x, int y, int what) {
+// The table's net and posts stand in front of something small at x, y on the far side: drawn over it again
+static void cover(const View *v, int x, int y) {
     for (int b = y + 76; b < y + 84; b++)
         for (int a = x + 116; a < x + 124; a++) {
             if (a < 0 || b < 0 || a >= GW || b >= GH) continue;
-            int hall = art_pp_hall.px[b * art_pp_hall.w + a], table = art_pp_table.px[b * art_pp_table.w + a], post = a < 76 || a > 163;
-            if (what & SKY && hall != 0x218d && hall != 0x3251 && hall != 0x4b55) rect(a + v->ox, b + v->oy, 1, 1, hall); // all but the three blues
-            if (what & NET && table != CLEAR && (post ? b > 75 && b < 89 : b == 78 || (b > 76 && b < 86 && table != 0x339a && table != 0xffdf))) rect(a + v->ox, b + v->oy, 1, 1, table); // not the holes
-            if ((what & TREE && (b < 57 ? b > 4 && abs(a - 217) <= (b - 5) * 22 / 52 + 1 : b < 69 && a > 191)) || (what & BOARD && a < 52 && b > 102 && b < 130)) rect(a + v->ox, b + v->oy, 1, 1, hall);
+            int table = art_pp_table.px[b * art_pp_table.w + a], post = a < 76 || a > 163;
+            if (table != CLEAR && (post ? b > 75 && b < 89 : b == 78 || (b > 76 && b < 86 && table != 0x339a && table != 0xffdf))) rect(a + v->ox, b + v->oy, 1, 1, table); // not the holes
         }
 }
 
-static void draw_lights(const View *v) {
-    static const uint8_t lights[8][2] = { { 214, 15 }, { 221, 23 }, { 208, 30 }, { 226, 36 }, { 213, 41 }, { 202, 50 }, { 229, 49 }, { 219, 53 } };
-    for (int i = 0; i < 8; i++) put(v, &art_pp_light, (v->g->tick / 24 + i * 3) % 5 == 0, lights[i][0] - 119, lights[i][1] - 79, 0);
+// Ma Long's TV hall (Christmas Park's make_pingpong_arena.py): camera flashes in the far stands, the LIVE light blinks
+static void draw_scenery(const View *v) {
+    int t = v->g->tick;
+    for (int i = 0; i < 4; i++) { // like Christmas Park's animate_arena()
+        int period = 41 + i * 13, phase = (t + i * 29) % period, k = (t + i * 29) / period * 7 + i * 31;
+        if (phase < 9) put(v, &art_pp_sparkle, phase / 3, 52 + k * 37 % 136 - 120, 20 + k * 23 % 14 - 80, 0);
+    }
+    put(v, &art_pp_tally, t % 60 >= 40, 9 - 120, 7 - 80, 0);
 }
+// The score panel is on the TV picture, in front of everyone: the cards are where the hall's were, with whose score is whose under it
 static void draw_score(const View *v) {
     static const int8_t cards[4] = { 4, 14, 27, 37 };
     int a = v->g->score[v->view] % 100, b = v->g->score[!v->view] % 100, digits[4] = { a / 10, a % 10, 10 + b / 10, 10 + b % 10 };
+    put(v, &art_pp_panel, 0, art_pp_panel.w / 2 - 120, 99 + art_pp_panel.h / 2 - 80, 0); // its top left at 0, 99
     for (int i = 0; i < 4; i++) put(v, &art_pp_digits, digits[i], cards[i] - 115, 34, 0);
-}
-
-static void draw_scenery(const View *v) {
-    for (int i = 0; i < 6; i++) { // snow outside the window
-        int t = v->g->tick / (3 + i % 3) + i * 11, x = -108 + (i * 7 + t / 22 * 13 + t % 22 / 5) % 40, y = -76 + t % 22;
-        put(v, &art_pp_flake, i & 1, x, y, 0);
-        cover(v, x, y, SKY);
-    }
-    draw_lights(v);
-    draw_score(v);
+    for (int i = 0; i < 2; i++) put(v, &art_mini[who(v, i ? !v->view : v->view)], MINI_DOWN, i ? -83 : -106, 60, 0);
 }
 
 // A ball, or its shadow on the floor or the table. Over the far edge of the floor it falls down along the wall
@@ -609,18 +651,14 @@ static void draw_shadow(const View *v, Spot s, int frame, int on_table) {
     int32_t z = flip_view(v) * s.z;
     int x = spot_x(v, s), y = px(z < WALL ? WALL : z) + (on_table ? 5 : 15);
     put(v, &art_pp_shadow, frame, x, y, 0);
-    cover(v, x, y, (z < 0 ? NET : 0) | (z < PX(-26) ? TREE : 0) | (on_table ? 0 : BOARD));
-    draw_lights(v); draw_score(v);
+    if (z < 0) cover(v, x, y);
 }
 static void draw_ball(const View *v, Spot s, int frame, int stay) { // stay: a high ball that can still be hit stays in the picture
     int32_t z = flip_view(v) * s.z, wall = WALL - (s.h < 0 ? (s.h - FLOOR) / 2 : PX(5));
     int x = spot_x(v, s), y = px((z < wall ? wall : z) - s.h) + 5;
     if (stay && z > -Z_MAX - REACH_BACK && y < -76) y = -76;
     put(v, &art_pp_ball, frame, x, y, 0);
-    int what = (z < 0 ? NET : 0) | (z < PX(-26) ? TREE : 0) | (s.h < 0 && z < PX(28) ? BOARD : 0);
-    if (what) cover(v, x, y, what);
-    if (what & TREE && x > 70) draw_lights(v);
-    if (what & BOARD && x < -64) draw_score(v);
+    if (z < 0) cover(v, x, y);
 }
 enum { BEHIND, MIDDLE, FRONT }; // behind the far player or the table's end, or in front of the near player
 static int layer(const View *v, Spot s) {
@@ -635,15 +673,18 @@ static void draw_balls(const View *v, int which) { // the trail, then the ball
     if (layer(v, at) == which) draw_ball(v, at, at.h > PX(24) ? 2 : at.h < PX(-4) ? 0 : 1, 1);
 }
 
-static void draw_crowd(const View *v, int front) { // the people behind the ball, or the ones in front of it
-    static const int8_t spots[8][3] = { { -104, -24, 1 }, { -86, -16, 1 }, { -104, 4, 1 }, { -86, 8, 1 }, { 86, 2, -1 }, { 104, 10, -1 }, { 86, 30, -1 }, { 104, 38, -1 } };
+// The people behind the ball, or the ones in front of it. On the side stands, like Christmas Park's ARENA_SPOTS (feet on a step), and the last
+// one films behind the TV camera in the corner
+static void draw_crowd(const View *v, int front) {
+    static const int8_t spots[8][3] = { { -106, -35, 1 }, { -88, -28, 1 }, { -106, -7, 1 }, { -88, 0, 1 }, { 106, -35, -1 }, { 88, -28, -1 }, { 106, -7, -1 }, { 111, 48, -1 } };
     for (int c = 0, n = 0; c < 10 && n < 8; c++) {
         if (c == who(v, 0) || c == who(v, 1)) continue;
         if ((px(flip_view(v) * v->g->ball.z) + 15 < spots[n][1] + 13) != front) { n++; continue; }
         int hop = v->g->cheer && (v->g->cheer / 6 + n) % 2 == 0 ? 3 : 0;
-        put(v, &art_crowd[c], v->g->cheer ? 2 : 1, spots[n][0], spots[n][1] - hop, spots[n][2] < 0);
+        put(v, &art_crowd[c], n == 7 ? 0 : v->g->cheer ? 2 : 1, spots[n][0], spots[n][1] - (n == 7 ? 0 : hop), spots[n][2] < 0);
         n++;
     }
+    if (front) put(v, &art_pp_tvcam, 0, 95, 54, 0); // in front of the one filming
 }
 
 static void message(const View *v, char line[40]) {
@@ -674,11 +715,11 @@ static void draw(const void *state, const Match *m, int me_seat) {
         v->ox = g->shake % 4 < 2 ? k : -k;
         v->oy = g->shake % 3 == 0 ? k : -k;
     }
-    if (g->shake) sprite(&art_pp_hall, 0, 128, 90, 0); // under the shaken one, for the edges
-    sprite(&art_pp_hall, 0, 128 + v->ox, 90 + v->oy, 0);
+    if (g->shake) sprite(&art_pp_arena, 0, 128, 90, 0); // under the shaken one, for the edges
+    sprite(&art_pp_arena, 0, 128 + v->ox, 90 + v->oy, 0);
     draw_scenery(v);
     snprintf(line, sizeof line, "%s vs %s", names[who(v, v->view)], names[who(v, !v->view)]);
-    say_at(v->ox, v->oy - 71, line, WHITE); // on the board on the wall, behind everyone
+    say_at(v->ox, v->oy - 71, line, WHITE); // on the TV's names bar
     if (!hidden && far_shadow) draw_shadow(v, at, shadow, on_table);
     draw_balls(v, BEHIND);
     draw_actor(v, !v->view);
@@ -691,18 +732,18 @@ static void draw(const void *state, const Match *m, int me_seat) {
     }
     if (me->hint_timer) say_at(clampi(x, -38, 38), cy - 26, hints[me->hint], WHITE); // not over the score or the crowd
     draw_crowd(v, 0);
-    for (int i = 0; i < 2; i++) put(v, &art_mini[who(v, i ? !v->view : v->view)], MINI_DOWN, i ? -83 : -106, 60, 0); // whose score is whose
     draw_balls(v, MIDDLE);
     draw_crowd(v, 1);
     draw_actor(v, v->view);
     draw_balls(v, FRONT);
+    draw_score(v); // over someone standing next to it (0134)
     if (me->charging) put(v, &art_pp_vmeter, me->charge * 8 / CHARGE_FULL, x + me->charging * 21, cy - 2, 0);
     if (g->phase == SERVE && g->server == v->view && g->aiming) {
         int left = x - 20 * me->serve_dir, bottom = cy + 14;
         put(v, &art_pp_vbar, 1, left, bottom - 16, 0);
         put(v, &art_pp_vbar, 0, left, bottom - 48, 0);
         put(v, &art_pp_vzone, 1, left, bottom - 2 - g->target, 0);
-        put(v, &art_pp_vmark, 0, left, bottom - 2 - px(g->mark), 0);
+        put(v, &art_pp_vmark, 0, left, bottom - 2 - clampi(px(g->mark), 0, SERVE_TRACK), 0); // (with m->lag it goes a bit past the top)
     }
     if (g->burst) put(v, &art_pp_burst, g->burst <= 7, spot_x(v, g->burst_at), spot_y(v, g->burst_at), 0);
     if (!g->tick) say_at(x, cy - 24, me_seat < 0 ? names[who(v, v->view)] : "You", YELLOW); // during the countdown

@@ -338,17 +338,63 @@ def draw_tree(c):
     c.ascii(cx - 3, 0, ["...#...", "..###..", "#######", ".#####.", "..###..", ".##.##."],
             {"#": GOLD})
     c.set(cx, 2, STAR)
-    # presents under the tree
-    for px, py, w, h, col, rib in ((cx - 24, 58, 12, 10, BLUE_BAUBLE, GOLD), (cx + 10, 61, 11, 8, GOLD, RED)):
-        c.rect(px, py, w, h, col)
-        c.vline(px + w // 2, py, py + h - 1, rib)
-        c.hline(px, px + w - 1, py + h // 2 - 1, rib)
-        c.hline(px - 1, px + w, py - 1, OUTLINE)
-        c.hline(px - 1, px + w, py + h, OUTLINE)
-        c.vline(px - 1, py - 1, py + h, OUTLINE)
-        c.vline(px + w, py - 1, py + h, OUTLINE)
-        c.set(px + w // 2 - 1, py - 2, rib)
-        c.set(px + w // 2 + 1, py - 2, rib)
+    # presents under the tree: drawn back to front, so the nearer ones overlap the farther ones
+    for args in PRESENTS:
+        draw_present(c, *args)
+
+
+# Presents, seen like the table: a lighter top, a front face, a darker right edge and a ribbon crossing on top,
+# with a bow. (x, y) is the top-left of the lid, w the width, d the lid's depth, h the front's height.
+# Colours: (top, front, shade, ribbon, ribbon shade).
+PRESENT_BLUE = (SNOW_SHADE, BLUE_BAUBLE, GLASS, GOLD, GOLD_DARK)
+PRESENT_WHITE = (WHITE, FRAME, FRAME_SHADE, RED, CURTAIN_DARK)
+PRESENT_GREEN = (GREEN_LIGHT, GREEN, GREEN_DARK, RED, CURTAIN_DARK)
+PRESENT_GOLD = (STAR, GOLD, GOLD_DARK, RED, CURTAIN_DARK)
+PRESENTS = (                 # far ones first
+    (226, 55, 13, 4, 10, PRESENT_WHITE),
+    (194, 54, 16, 5, 11, PRESENT_BLUE),
+    (217, 63, 10, 3, 7, PRESENT_GOLD),
+    (203, 64, 11, 3, 7, PRESENT_GREEN),
+)
+
+
+def draw_present(c, x, y, w, d, h, cols):
+    top, front, shade, rib, rib_shade = cols
+    x1 = x + w - 1
+    fy0, fy1 = y + d, y + d + h - 1             # the front face's rows
+    rx = x + w // 2 - 1                          # the ribbon going front to back: 2 px wide
+    ry = y + d // 2                              # the ribbon going left to right, across the lid
+    # shadow on the floor (a little to the right and below)
+    c.hline(x + 1, x1 + 2, fy1 + 2, FLOOR_SEAM)
+    c.vline(x1 + 2, y + 2, fy1 + 1, FLOOR_SEAM)
+    # lid and front
+    c.rect(x, y, w, d, top)
+    c.rect(x, fy0, w, h, front)
+    c.hline(x, x1, fy0, shade)                   # the lid's edge casts a thin line on the front
+    c.vline(x1, fy0, fy1, shade)                 # darker right edge
+    c.vline(x1 - 1, fy0 + 1, fy1, shade) if w > 11 else None
+    c.vline(x, fy0 + 1, fy1, top)                # light catches the left edge
+    # ribbons
+    c.rect(rx, y, 2, d + h, rib)
+    c.vline(rx + 1, fy0 + 1, fy1, rib_shade)
+    c.hline(x, x1, ry, rib)
+    c.set(x1, ry, rib_shade)
+    # outline
+    c.hline(x, x1, y - 1, OUTLINE)
+    c.hline(x, x1, fy1 + 1, OUTLINE)
+    c.vline(x - 1, y, fy1, OUTLINE)
+    c.vline(x1 + 1, y, fy1, OUTLINE)
+    # the bow: two loops either side of a knot, sitting on the crossing
+    bx = rx                                      # knot's left pixel (2 px wide)
+    by = ry
+    big = w >= 13
+    loops = ([".OO....OO.", "OrrO..OrrO", "OrsrOOrsrO", ".OOrkkrOO.", "...OkkO...", "..OrOOrO..", "..OO..OO.."] if big else
+             ["OO..OO", "OrOOrO", "OskkrO", ".OkkO.", ".rOOr."])
+    lw = len(loops[0])
+    ox = bx + 1 - lw // 2
+    oy = by - (4 if big else 3)
+    c.ascii(ox, oy, loops, {"O": OUTLINE, "r": rib, "s": rib_shade, "k": rib_shade})
+    c.set(bx, by - (1 if big else 1), rib)
 
 
 # The flip scoreboard in the bottom-left corner. The game writes the two scores on its white cards

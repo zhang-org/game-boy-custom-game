@@ -779,11 +779,14 @@ static int cpu(const void *state, const Match *m, int p) {
     return b | (d < 40 && !u->wait && luck(m, p, 7, m->tick) < 9 - form / 14 ? BTN_B : 0);
 }
 
-// The results page: how many rounds they played in, the one they went out in too (the winner: all of them). Never "0 rounds"
+// The results page: how many rounds they played in, the one they went out in too. The last one in says so (with 2 the other one
+// also played every round, so "5 rounds" twice looked like a tie); if the game ended with more in, their hearts. Never "0 rounds"
 static int result(const void *state, const Match *m, int p, char *t, int size) {
-    (void)m;
     const Hot *g = state;
-    int n = g->guy[p].lives > 0 ? g->round : g->guy[p].out;
+    int in = 0;
+    for (int o = 0; o < MAXP; o++) if (m->here[o] && g->guy[o].lives > 0) in++;
+    if (g->guy[p].lives > 0) return in == 1 ? snprintf(t, size, "Last in!") : snprintf(t, size, "%d heart%s", g->guy[p].lives, g->guy[p].lives == 1 ? "" : "s");
+    int n = g->guy[p].out;
     return snprintf(t, size, "%d round%s", n, n == 1 ? "" : "s");
 }
 

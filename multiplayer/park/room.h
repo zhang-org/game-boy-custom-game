@@ -2,7 +2,7 @@
 #pragma once
 #include <stddef.h>
 #include "park.h"
-#define PARK_VERSION 14 // add 1 when the rules of any game or the packets change: only equal versions play together
+#define PARK_VERSION 15 // add 1 when the rules of any game or the packets change: only equal versions play together
 #define SW 640
 #define SH 480
 // What a Miyoo sends the room (Row.in) is 16 bits: the game's buttons (GAME_KEYS), or one of these, which are never a game's button
@@ -18,7 +18,7 @@
 #define HOLD_GO 90 // frames the host holds A to go on without the others
 enum { TAB_ALL, TAB_VERSUS, TAB_TEAMS, TAB_TOGETHER, TAB_ENDLESS, TABS };
 
-typedef struct { uint16_t present, known, away, order; uint16_t in[MAXP]; } Row; // one frame: who has a seat, who of them is silent, what the host decided, and everyone's buttons.
+typedef struct { uint16_t present, known, away, order, lag; uint16_t in[MAXP]; } Row; // one frame: who has a seat, who of them is silent, what the host decided, the button delay (Match.lag), and everyone's buttons.
 // What the host can decide about a seat (+ its number): a CPU plays for them, out of the room, out of this game. And: to the lobby, don't wait on this screen, all the silence is the host's own fault
 enum { ORDER_CPU = 0x10, ORDER_REMOVE = 0x20, ORDER_WITHOUT = 0x30, ORDER_LOBBY = 0x40, ORDER_GO = 0x50, ORDER_MINE = 0x100 };
 // On the frame someone appears, in[] holds the character they'd like to be instead.
@@ -33,6 +33,7 @@ typedef struct {
     int32_t frame, phase, timer, game, party, party_at, used, team_mode, split; // team_mode: 0 everyone for themselves, 1 random teams, 2 choose. split: who was blue last time
     int32_t focus, picking, pick; // the host's button in the lobby; 1: the game grid is open, 2: the CPUs, and its cursor (a choice, or a place in pick_order). On the teams screen pick is the seat the host moves
     int32_t endless, tab, run, crew, bots, size; // the endless version is chosen; the picker's tab; this run's number, its characters and which of them are CPUs (bits), how many
+    int32_t again; // a single game's results: the host's choice, 1 "Play again" (the same game, teams, CPUs and settings), 0 "Back to the lobby" (0134). Kept while they play again
     int32_t gone, wait, pause, thaw, excuse; // who is silent (bits), for whom the game waits, who paused it (seat + 1), frames left of the 3-2-1 after it, frames in which being gone doesn't count
     int32_t news, news_who, news_at;         // the last thing to tell everyone, about which character, and when
     Seat seat[MAXP];
@@ -49,6 +50,7 @@ void scale(void);
 void room_start(Room *r, uint32_t seed, int game);
 void room_step(Room *r, const Row *row);
 void room_draw(const Room *r, int me);
+int news_width(const Room *r); // the news line's width in pixels, 0: none
 int room_song(const Room *r);
 int lobby_size(int game);
 const char *game_name(int game);
@@ -93,5 +95,6 @@ void ui_arrow(int cx, int cy, int up, int color);
 void ui_face(int chr, int x, int y);
 int ui_wrap(int left, int cy, int w, const char *t, int ink);
 void ui_hint(const char *t);
+void ui_key(int cx, int cy, char key);        // a button's picture, 11 pixels: 'A', 'B' or '+'
 extern int ui_hint_wide;
 void marks(int who);

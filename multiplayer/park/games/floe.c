@@ -1,6 +1,9 @@
 // Balance Floe (together): everyone stands on one ice floe in the sea. It tilts toward wherever the weight is.
 // Presents fall onto it now and then, and penguins hop on, waddle about and dive off again. Walk to keep it level.
 // - The tilt follows the middle of all the weight (people, presents, penguins and the floe itself), a little late, so it's calm.
+//   Since 0134 it tips half as much again from the same weight (TIP), so balancing matters more; once something slides it
+//   speeds up with the weight as before. Measured with build/floe-bots/diag.sh (a casual player and a CPU, 2 people: 3 stars
+//   in about 2 of 5 games, was 1 in 2).
 // - Level: nothing moves. A bit tilted: presents slide downhill. Very tilted: people slip too (never faster than they walk),
 //   and penguins flop on their bellies. Whatever slides past the edge falls in: a present is lost, a person climbs back on.
 // - A grabs the present next to you and you carry it over your head (0132), as fast as you walk. A again puts it down in front
@@ -16,6 +19,7 @@
 
 enum { TIME = 90 * 60, GIFTS = 40, PENGS = 4, FX = 16 };
 enum { LEVEL = 160, TIPPY = 420, FULL = 1000 };  // tilt in 1/1000 of the floe's radius. Up to LEVEL nothing slides; past TIPPY people slip
+enum { TIP = 150 }; // % the floe tips from the same weight (0134: more than before, 100, so balancing matters more)
 enum { WALK = 280, WALK_DIAG = 198, SLIP = 150, GIFT_ACC = 14, WADDLE = 64, SAFE = 50, SWIM = 90, DROP = 75, SACK = 15, HOLD = 14, CREEP = 48 };
 enum { REACH = 18, BAG = 20, DASH = 720, DASH_DIAG = 510, DASH_T = 12, COOL = 50 }; // grab reach and how near the sack, in px; the dash: speed, frames, frames before the next
 enum { NONE, FALLING, SITTING, SINKING, CARRIED };        // a present. Carried: t is who has it
@@ -78,12 +82,12 @@ static void tilt(Floe *g, const Match *m) {
     for (int i = 0; i < GIFTS; i++) if (g->gift[i].st == SITTING || g->gift[i].st == CARRIED) ADD(gift_weight(g), g->gift[i].x, g->gift[i].y);
     for (int i = 0; i < PENGS; i++) { const Peng *q = &g->peng[i]; if (q->st > P_HOP || (q->st == P_HOP && q->t > 12)) ADD(peng_weight(g), q->x, q->y); }
     #undef ADD
-    int x = (int)(sx / mass), y = (int)(sy / mass), d = isqrt((int64_t)x * x + (int64_t)y * y);
+    int x = (int)(sx * TIP / 100 / mass), y = (int)(sy * TIP / 100 / mass), d = isqrt((int64_t)x * x + (int64_t)y * y);
     if (d > FULL) { x = x * FULL / d; y = y * FULL / d; }
     g->tx += (x - g->tx) / 16; g->ty += (y - g->ty) / 16; // a heavy floe: it follows a little late
     g->mag = isqrt((int64_t)g->tx * g->tx + (int64_t)g->ty * g->ty);
 }
-static int slip(const Floe *g, int from, int top) { return g->mag > from ? (g->mag - from) * top / (FULL - from) : 0; } // downhill speed
+static int slip(const Floe *g, int from, int top) { return g->mag > from ? (g->mag - from) * top * 100 / TIP / (FULL - from) : 0; } // downhill speed: it starts from less weight than before (0134), then grows as fast with the weight as before
 
 static void drop_gift(Floe *g, Match *m) {
     for (int i = 0; i < GIFTS; i++) {
@@ -465,7 +469,7 @@ static void draw_map(const Floe *g, const Match *m, int me) {
 }
 static void draw_hud(const Floe *g, const Match *m, int me) {
     char t[24];
-    shade(0, 0, GW, 20, RGB(16, 24, 72), 22);
+    rect(0, 0, GW, 20, RGB(20, 30, 80)); // solid, so people and penguins off the top don't peek through
     sprite(&art_present, 0, 11, 9, 0);
     snprintf(t, sizeof t, "%d", g->saved + sitting(g));
     text_at(21, 10, t, WHITE);
@@ -482,7 +486,11 @@ static void draw_hud(const Floe *g, const Match *m, int me) {
         static const char *const lit[] = { "...k...", "..kYk..", "kkkYkkk", "kYYYYYk", ".kYYYk.", "kYYkYYk", "kkk.kkk" }, *const off[] = { "...k...", "..kEk..", "kkkEkkk", "kEEEEEk", ".kEEEk.", "kEEkEEk", "kkk.kkk" };
         art(m->stars > i ? lit : off, 7, 104 + i * 9 - 18, 10, 0);
     }
-    if (g->mag > TIPPY && m->tick / 12 & 1) text(120, 30, "Tipping!", RED);
+    if (g->mag > TIPPY) { // on a dark box, over everyone, so it's seen in a crowd
+        int w = text_width("Tipping!") + 10;
+        shade(120 - w / 2, 22, w, 16, RGB(16, 8, 24), 24);
+        text(120, 30, "Tipping!", m->tick / 12 & 1 ? RED : WHITE); // it flashes, but never leaves an empty box
+    }
     draw_map(g, m, me);
 }
 static void draw(const void *state, const Match *m, int me) {
@@ -599,7 +607,7 @@ static int cpu(const void *state, const Match *m, int p) {
     int k = (m->tick + p * 7) % 28;
     if (k) return m->held[p] & ~(BTN_A | BTN_B);
     if (luck(m, p, 1, now) < 30) return 0;
-    int x = u->x / ONE, y = u->y / ONE, tx, ty, care = LEVEL - 60 + (int)luck(m, p, 2, now / 5) * 3 / 2, b = -1;
+    int x = u->x / ONE, y = u->y / ONE, tx, ty, care = LEVEL - 60 + (int)luck(m, p, 2, now / 5), b = -1;
     spot(g, m, p, m->tick / 600 * 40 + (int)luck(m, p, 3, now / 10) / 4, &tx, &ty);
     if (g->mag > care) uphill(g, 25 + (int)luck(m, p, 4, now / 4) / 2, &tx, &ty);
     else if (wants) {

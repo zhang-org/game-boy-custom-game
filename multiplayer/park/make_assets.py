@@ -46,7 +46,12 @@ def sheet(name, path, fh, box=None, opaque=False, extra=0, fix=None):
     w, hh, px = pixels(g / f"{path}.bmp", box, opaque)
     if fix:
         fix(w, px)
-    px += px[-w:] * extra  # repeat the last row, to fill the 20 rows the GBA doesn't have
+    if extra:  # fill the 20 rows the GBA doesn't have: repeat the bottom's own pattern, so a dither stays a dither (repeating one row made stripes)
+        row = lambda y: px[y * w:(y + 1) * w]
+        p = min(range(1, 9), key=lambda p: sum(a != b for k in range(8) for a, b in zip(row(hh - 1 - k), row(hh - 1 - k - p))))  # how often it repeats
+        # each of the p rows: per pixel, what the last 4 repeats mostly have there, so a lone footprint doesn't become a long line
+        tile = [[max(col, key=col.count) for col in zip(*(row(hh - p + j - k * p) for k in range(4)))] for j in range(p)]
+        px += [v for i in range(extra) for v in tile[i % p]]
     array(name, px)
     n = (hh + extra) // fh
     c.append(f"const Sheet art_{name} = {{ {w}, {fh}, {n}, {name}_px }};")
@@ -76,6 +81,10 @@ for n, path, fh in (
     sheet(n, path, fh)
 sheet("pp_hall", "pingpong/pingpong_hall", 180, (0, 0, 256, 180))
 sheet("pp_table", "pingpong/pingpong_table", 180, (0, 0, 256, 180))
+sheet("pp_arena", "pingpong/pingpong_arena", 180, (0, 0, 256, 180))  # Ma Long's TV hall: the room multiplayer Ping Pong is played in
+sheet("pp_panel", "pingpong/pingpong_arena", 25, (0, 99, 51, 124))  # its score panel, drawn again over everyone: it's on the TV picture
+for n, path, fh in (("pp_tvcam", "pingpong/pingpong_tvcam", 32), ("pp_tally", "pingpong/pingpong_tally", 8), ("pp_sparkle", "pingpong/pingpong_gsparkle", 8)):
+    sheet(n, path, fh)
 for kind, path, fh, n in (("people", "characters/chr_%s", 32, 12), ("mini", "characters/chr_%s_mini", 16, 26), ("crowd", "crowd/crowd_%s", 32, 3)):
     for who in NAMES:
         array(f"{kind}_{who}", pixels(g / f"{path % who}.bmp", (0, 0, 16, fh * n))[2])

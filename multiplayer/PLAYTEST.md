@@ -22,17 +22,17 @@ Host a game, go Up into the characters and press A on some of them. Then Start.
 
 | Game | What to judge |
 |---|---|
-| Ping Pong | Can you return a perfect A serve now? Is it fun when both are good? Is a match to 4 about 1.5 to 2 minutes? |
+| Ping Pong | Can you return a perfect A serve now? Is it fun when both are good? Is a match to 5 about 1.5 to 2 minutes? |
 | Snow Fort | Do the dots that show your throw help, or make it too easy? Does the blizzard come too early? |
 | Stop the Clock | It's silent on purpose. Tense or dull? Walk onto someone else's button in round 2 or 3: does it stop their clock early, and does their bottom line say who did it? |
 | Red Light, Santa | Running against sneaking: is either always better? Is the bell fun? |
 | Snowball Dodge | Are the rounds long enough? |
 | Hot Present | Do you throw it, or only chase and touch? |
-| Paint the Snow | Is being covered in the other's paint funny or annoying? |
+| Paint the Snow | Walking only since version 15 (no throwing). Is it still fun with 2? |
 | Ice Bumpers | Dash is 70% as strong now. Too soft? People who are out float in their tube: funny or confusing? |
 | Cookie Grab | Every cookie is 1 point, coal -1. Is landing on a head (they drop one) worth doing? |
 | Sled Race | No snowballs or flips now. Does holding A for a higher jump feel different enough from a tap? Try it with up to 10 too. |
-| Ice Hockey | Passing against shooting. Can you follow the puck? |
+| Ice Hockey | Passing against shooting. Can you follow the puck (the orange bubble is over whoever has it)? |
 | Present Stack | The 7 classic shapes now, goals 10 rows (1-2 people) and 12 (3-4). Too easy or too hard? |
 
 ## Later, with four or more
@@ -139,6 +139,89 @@ From Adam's second feedback round (decision 0130). Again tuned with bots only: s
 11. **Find the Elf:** with 2 people 30 s as before. With 10 people the clock starts at 22 s and level 1 has 17 elves. Does a big group still have to look?
 12. **Road Crossing** (3 or more): lose all the hearts and let two people get hit. Their faces wait at the top, the first one with a yellow ring. At the next heart lane the first one out comes back ("NAME is back!"), and the ring moves on. With nobody out, it's "A heart back!".
 13. **Snow Fort:** get knocked out early with 5 or more people. No clouds anywhere. After a second the camera follows someone ("Out: watching NAME"), and Left/Right go through everyone still in. Nothing in the fight reacts to your presses.
+
+## New in version 15
+From Adam's fourth feedback round (decision 0134). Tuned with bots only again: for the CPUs say "too strong" or "too weak" (a first-timer should win about half), and "keep", "fix" or "drop" for every changed game. Nothing has run on a Miyoo yet.
+
+**Menus**
+1. **Play again:** finish any single game (not Party Mode). In the bottom line the host has "Play again" and "Back to the lobby": Left/Right picks, A chooses, B takes it back. It starts on Back to the lobby. A guest sees "A: Ready  Next: ..." with the host's choice. Play again starts the same game at the how-to, with the same people, CPUs and teams (also the CPU that evened the teams). Next time the choice is already on Play again.
+2. **Host skip:** on a how-to, teams or results page, the host holds A until the green bar is full: it goes on at once, no "are you sure?". (START, "Don't wait any longer" still asks.)
+3. **Button delay:** on far away or a slow hotspot, the games below that judge timing (Ping Pong, Stop the Clock, Curling, Volleyball) should feel as on one Miyoo. Snow Brawl doesn't correct for it: say if it feels slow.
+
+**Versus**
+4. **Ping Pong:**
+   - It is in Christmas Park's arena now: dark TV hall, banner, your names on the bar at the top, a LIVE light that blinks, camera flashes in the far stands, the family on the side stands, one filming behind the TV camera bottom right.
+   - Stand still where a plain ball comes: the automatic swing comes just before the ball reaches you, later than before, also far left and far right. Does it feel like Christmas Park's?
+   - Hold A as the ball passes: "Too late! Weak return" only once it is clearly past you.
+   - Walk to the bottom left next to the score panel: the panel stays on top of you.
+   - Over a slow connection, let go of A exactly as the ball arrives: "PERFECT SMASH!" or "Smash!", not "Late". Let go of the serve bar in the red box: "Perfect serve!".
+5. **Stop the Clock:**
+   - The buttons are small, smaller than a person, and press flat with white click lines when someone stands on one. You start right next to your own. How-to line 2 is "A: Jump over buttons".
+   - Jump over a button: nothing. Land on it: it presses.
+   - With 6 or more (CPUs count): a wooden shelf across the middle holds half the buttons. Green pads at the left and right of the room throw you up onto it (green dots show the arc). Walk off its edge to get down; you can also jump up through it from below. In round 2 the ready line says "Green pads launch you up top!". Too crowded with 10?
+   - Rules as before: 3 rounds, 3/2/1, not stopped by 0 gets nothing.
+6. **Snow Brawl** (like Smash), 1 against 1 with a CPU, then 4 or more:
+   - Tap A: quick jabs, the 3rd in a row is a finisher. Hold A alone: only one jab, never a charge.
+   - Hold Right, then A: a forward tilt. Hold Up, then A: a hit in an arc over your head. Hold Down, then A: a low kick.
+   - Let go of the d-pad, then press Right and A together: a forward smash. Keep holding A: crouch, meter and arrow; it swings when you let go or when full. Up+A together: up smash; Down+A together hits both sides.
+   - In the air: A alone hits all round you, Right/Up/Down with A the forward, up and down aerials. Do they reach farther than before?
+   - Up on the d-pad no longer jumps; X or Y jumps (twice). Up+B lifts you clearly higher than a jump.
+   - B throws at once; you can throw again soon, but never two of yours in the air.
+   - Hit someone: their percent pops up big next to them, on your screen. Get hit: your own percent pops up.
+   - Down on a thin platform drops through.
+   - The how-to no longer mentions shield (L/R) and roll; they still work.
+7. **Curling** (like real curling), 1 v 1, then 2 v 2:
+   - Only on the Teams tab now, at most 4 people. With 3 a CPU joins so it's 2 v 2; the teams button is gone (always random, even teams).
+   - Only red and blue stones, yours with a white ring. 2 ends of 8 stones, the teams taking turns; in 2 v 2 you and your teammate alternate. Dots in the bottom bar show the stones left.
+   - The box at each end's start: "End 1 of 2", then who throws last.
+   - Left/Right: 7 curls, Very strong left to Very strong right. The power marker moves slower.
+   - Scoring: a white circle through the other team's best stone, "+1" on each of yours inside it, "Charly: 2 points!", "A tie: no points" or "Nobody in the rings". Next end the team that didn't score throws last.
+8. **Skate Race:** 2 laps now (the counter shows 1/2).
+9. **Ice Bumpers:** the results number is how many people each one knocked in (gave the last hit), not wins.
+10. **Road Crossing:** get one person out after a few lanes while the other has fewer. The last one keeps going: a gold dashed line across the road, "Beat N lanes!" (the others see "NAME: beat N lanes!"). Hop past it: it ends at once, "You beat it!", one lane ahead. Get hit first: "NAME got the farthest!". If the last one is already farthest it ends as before.
+11. **Paint the Snow:** A and B do nothing; no snowballs, nobody covered in paint. Walking paints; the star, skates, presents and the present rain still work. The how-to shows only the d-pad. In teams (3 v 2) the 2 have a wider brush: fair?
+12. **Gingerbread Race:** your height when time runs out counts, not the highest you got. A fall at the end costs you.
+
+**Teams**
+13. **Ice Hockey:**
+    - Games are 3:00.
+    - No cone. With the puck, the teammate A would pass to gets a green ring under them (your screen only); A passes to them.
+    - Whoever has the puck has an orange bubble with a puck above them, on every Miyoo.
+    - 1 v 1 against a CPU: wrestle for the puck at the boards for a while. It should no longer keep going back to "Face-off". Still about even?
+14. **Snow Volleyball** (like Mario Party), 1 v 1 against a CPU, then 3 v 3:
+    - Serve: A tosses the ball up, A again hits it. At the very top (the ball glows yellow): a fast "Power serve!"; earlier: a high lob. The d-pad moves the pink ring in the other court during the toss.
+    - Receiving a plain serve near the ring should be easy.
+    - Passing: run under the pink ring, A as it comes down. Pressing a little early still hits.
+    - Spike: B jumps by the net, the d-pad moves a pink aim ring on their side (everyone sees it), A spikes exactly there. Aim it outside the lines: "Out!" and the point goes to the other team.
+    - CPUs almost always pass a ball that comes straight to them (not a spike).
+    - Tell us: about half against the CPU in 1 v 1? Too many CPU spikes? Do points end in rallies, not on serves?
+15. **Reindeer Relay:** under each team's time everyone shows their leg's time, "5.4 s", fastest first; "-" for someone who never ran. With 2 people your number is both your legs together.
+
+**Together**
+16. **Balance Floe:** the floe tips noticeably more from the same weight. Still chill, 2 or 3 stars reachable? Try 2, 4 and 10.
+17. **Cookie Kitchen:** walk into a counter, also diagonally: you stop instead of sliding along it, but still get round corners and into doorways easily.
+
+**Endless**
+18. **Ornament Attack:** on your own screen a dotted gold line rises from you with a ring on the ornament you'd hit; your snowballs are gold, the others' white. The ornaments start right under the top line. In Party Mode later waves start only a little lower.
+
+**Audit fixes** (small things found after the round; say if any looks wrong)
+- Title screen: the snow below the menu box keeps its diagonal pattern instead of turning into vertical stripes.
+- Play again after someone left or joined on the results: random teams are evened out again (no more 1 v 2 Curling or Volleyball). If too few are left during the how-to or 3, 2, 1, everyone goes back to the lobby ("Not enough people left").
+- The yellow news line ("CPU plays for Adam") sits under the top line, so scores and the clock stay visible. In 3, 2, 1 the "You are RED/BLUE" tag no longer covers Curling's or Volleyball's own text.
+- The "Finish!" ribbon sits on the ice in Curling (the score bar stays readable) and at the top of the rink in Skate Race (the pack at the line stays visible).
+- After an endless run, "Good try! Once more?" and "Top 5" have a dark band behind them.
+- Teams screen and team results with 9 or 10: faces no longer overlap. In-game Settings skips the grey "Change who you are" line.
+- Stop the Clock: every time can be read after a round (the "+3"s no longer cover them); the results say "4 pts 13.05 s off" with 6 or more, so the order makes sense.
+- Penguin Slide: your lane is tinted gold. Skate Race: you have a yellow outline and are drawn on top. Sled Race: with 7 or more the sleds stand in a slanted line, not a pile. Cookie Grab: you are drawn on top.
+- Hot Present results: the winner says "Last in!" instead of the same "5 rounds" as second place.
+- Paint the Snow with 9 or 10: the counting box fits on screen. Present Stack: the goal is shorter ("Fill rows with presents"), "Next" no longer touches the wall.
+- Defense: "Wave N" no longer covers the top bar. Cookie Kitchen: the top message is centred between stars and clock; people walk on top of the opening boxes.
+- Ornament Attack and Balance Floe: nothing shows through the top bar; "Tipping!" is on a dark box.
+- Tug of War: on a slow connection a Heave! press is judged by when you pressed (like Volleyball). Snow Brawl: "Knock them off!" shows under the stage, not where people drop in.
+- Reindeer Relay: someone watching no longer sees "You!" on the reindeer's lane. Volleyball: "Bump!" and the others float over whoever said them.
+
+**Christmas Park (single-player)**
+19. **Ping Pong** in the rec hall (the room with the tree): the presents under the tree are four wrapped boxes now (blue, white, green, gold) with ribbons and bows. The tree lights still twinkle above them, no tile has wrong colors, and switching rooms and back still looks right.
 
 ## New in version 14
 From Adam's third feedback round (decision 0132). Again tuned with bots only: say "too strong" or "too weak" for the CPUs (a first-timer should win about half), and "keep", "fix" or "drop" for every changed game.

@@ -4,8 +4,9 @@
 // teammate is on the GREEN and you start with a big boost. Press on the yellow (too early) and you fumble the cane:
 // a short stop. Not pressing at all is a normal start. The team whose last runner crosses the line first wins.
 // A team of one (two people in the game) runs three legs: you, your team's reindeer, you again. The reindeer also runs
-// the leg of anyone who left. Results: the team's time, and under it everyone's own speed on their legs (km/h, fastest first;
-// a leg cut short by the end counts as far as it got). A team not over the line shows "-".
+// the leg of anyone who left. Results: the team's time, and under it everyone's own time for their leg, their split (0134), like
+// "12.4 s", fastest first; someone who ran two legs (a team of one) the two together. A leg cut short by the end is counted at the
+// pace it had so far, for the whole leg. Someone who never ran shows "-", and so does a team not over the line.
 #include "../park.h"
 
 enum { JOG = 128, KICK = 56, CAP = 450, BOOST = 620, DEER = 300 }; // speeds in ONEs a frame: 0.5 px without A, a casual masher about 1.2, at most 1.75
@@ -54,7 +55,9 @@ static void score(Relay *g, Match *m) {
         m->shown[p] = g->finish[t]; // the team's time (0: not over the line)
         int run = g->ran[p] * g->len, frames = g->time[p];  // pixels and frames of their legs, the one they are on now too
         if (!g->finish[t] && g->runner[t][g->leg[t]] == p) { run += (g->x[t] - g->leg[t] * g->len * ONE) / ONE; frames += m->tick + 1 - g->since[t]; }
-        m->own[p] = frames > 0 && run > 0 ? run * 216 / (10 * frames) : OWN_NONE; // everyone's own speed on their legs, in km/h (10 pixels a meter)
+        // the results page shows m->own[p] as a time in frames, "12.4 s", fastest first (GameDef .own_time, 0134)
+        int legs = g->ran[p] + (run > g->ran[p] * g->len); // legs they ran, the one cut short too
+        m->own[p] = frames > 0 && run > 0 ? (int)((int64_t)frames * legs * g->len / run) : OWN_NONE; // their split: the time for their leg(s)
     }
 }
 
@@ -198,7 +201,7 @@ static void draw_lane(const Relay *g, const Match *m, int t, int me) {
     int mine = me >= 0 && m->here[me] && team_of(m, me) == t;
     rect(0, y0, 4, 74, color_of(&both, t));
     if (g->finish[t]) snprintf(s, sizeof s, "%s: %s!", t ? "Blue" : "Red", g->finish[t] == g->first ? "First" : "Finished");
-    else snprintf(s, sizeof s, "%s leg %d/%d: %s", t ? "Blue" : "Red", (int)cur + 1, (int)g->legs, p == me ? "You!" : person(m, p) ? names[m->who[p]] : "Reindeer");
+    else snprintf(s, sizeof s, "%s leg %d/%d: %s", t ? "Blue" : "Red", (int)cur + 1, (int)g->legs, me >= 0 && p == me ? "You!" : person(m, p) ? names[m->who[p]] : "Reindeer");
     int w = text_width(s) + 8;
     rect(6, y0 + 2, w, 14, shade_of(&both, t));
     text_at(10, y0 + 9, s, mine ? YELLOW : WHITE);
@@ -295,4 +298,5 @@ static int result(const void *state, const Match *m, int p, char *t, int size) {
 }
 
 const GameDef game_relay = { "Reindeer Relay", "Run, then pass the cane!", { "A: Mash to run your leg", "A on the green: a fast start", "A on the yellow: you fumble" },
-                             10, 0, SONG_HORSE, GAME(Relay), start, step, draw, TEAMS_ALWAYS, icon, demo, cpu, .result = result, .balance = 1, .unused = BTN_B, .own = "km/h" };
+                             10, 0, SONG_HORSE, GAME(Relay), start, step, draw, TEAMS_ALWAYS, icon, demo, cpu, .result = result, .balance = 1, .unused = BTN_B,
+                             .own = "s", .own_time = 1 };

@@ -12,7 +12,6 @@
 #include "../park.h"
 
 enum { ROWS = 15, COLS = 20, CELL = 9, TOP = 16, TIME = 100 * 60, FAST = 25 * 60, FLASH = 26, FLY = 40, SPILL = 60, WAIT = 14, LOCK = 30, OFF = 6, DANGER = 3 };
-enum { TRIES = 1 }; // endless: over the top ends it at once, no tries (Adam, 2026-12-08: no hearts)
 enum { SHAPES = 7, BOW = 256, MOVES = 10 }; // MOVES: so many moves and turns on the ground put off the landing, until it gets lower
 // A cell in the sleigh: 0 is empty, else seat + 1, plus the sides where its present goes on (16 left, 32 right, 64 up, 128 down), plus BOW.
 typedef struct { int32_t x, y, shape, turn, next, fall, lock, moves, repeat, wait, home, soft, drop, low; } Piece; // low: the lowest y it has been at. wait: frames until the next one appears. drop: UP waits until left and right are let go
@@ -158,7 +157,7 @@ static void land(Stack *g, Match *m, int seat, int from) {
     g->landing[seat] = (Landing){ m->tick + 1, left, low, right - left + 1, from };
     p->wait = WAIT;
     sfx(m, from < p->y ? SFX_BUMP : SFX_LAND, seat);
-    if (!full_rows(g, m) && over) { whoops(g, m); if (m->endless && ++g->spills >= TRIES) g->lost = 1; }
+    if (!full_rows(g, m) && over) { whoops(g, m); if (m->endless) { g->spills++; g->lost = 1; } } // endless: over the top ends it at once, no tries (Adam, 2026-12-08: no hearts)
     for (int x = 0; x < g->cols; x++) high |= too_high(g, x);
     if (high && (!g->warned || m->tick - g->warned > 240)) { g->warned = m->tick + 1; sfx(m, SFX_ORDER_FAIL, EVERYONE); }
     for (int q = 0; q < MAXP; q++) if (m->here[q] && q != seat) unstick(g, &g->piece[q]);
@@ -321,7 +320,8 @@ static void small_star(int x, int y, int on) {
 static void draw(const void *state, const Match *m, int me) {
     const Stack *g = state;
     char t[40];
-    int W = g->cols * CELL, H = ROWS * CELL, x0 = 120 - W / 2 + (g->cols == COLS), y0 = TOP, now = m->tick + 1, base = TOP + H;
+    int W = g->cols * CELL, H = ROWS * CELL, x0 = 120 - W / 2 + (g->cols == COLS ? 4 : 0), y0 = TOP, now = m->tick + 1, base = TOP + H;
+    int side = (x0 - 4) / 2; // the middle of the room left of the sleigh: the widest one sits a bit right, so "Next" fits there
     int since = g->whoops ? now - g->whoops : 9999;
     if (since < 24) x0 += (since / 2 & 1 ? 1 : -1) * (24 - since) / 8;
     backdrop(&art_night, g->cols == COLS ? 90 : 0, 0); // the widest sleigh hides the moon
@@ -392,7 +392,7 @@ static void draw(const void *state, const Match *m, int me) {
     if (mine) draw_piece(&g->piece[me], me, x0, y0, 0, 1);
 
     // left: who has which color. Below you: your next present
-    int y = 32, side = (120 - W / 2 - 4) / 2;
+    int y = 32;
     for (int p = 0; p < MAXP; p++) {
         if (!m->here[p]) continue;
         int happy = (g->cheer && now - g->cheer < 50) || g->done;
@@ -400,7 +400,7 @@ static void draw(const void *state, const Match *m, int me) {
         if (p == me) {
             Piece next = { .shape = g->piece[p].next };
             int up = top_row(next.shape);
-            text_at(clampi(side - text_width("Next") / 2, 0, 60), y + 18, "Next", WHITE);
+            text_at(clampi(side - text_width("Next") / 2, 1, 60), y + 18, "Next", WHITE);
             for (int i = 0; i < shapes[next.shape].n; i++) {
                 int a, b;
                 where(next.shape, 0, i, &a, &b);
@@ -431,10 +431,6 @@ static void draw(const void *state, const Match *m, int me) {
     if (busy) rect(0, 0, GW, y0 - 1, RGB(8, 8, 40));
     snprintf(t, sizeof t, m->endless ? "Rows %d" : "Rows %d/%d", g->packed, g->goal);
     text_at(4, 8, t, g->packed >= g->goal && !m->endless ? GREEN : WHITE);
-    if (m->endless && TRIES > 1) for (int i = 0; i < TRIES; i++) { // the tries that are left
-        static const char *const on[] = { "kk.kk..", "kYkYk..", "kkkkkkk", "kRRYRRk", "kYYYYYk", "kRRYRRk", "kkkkkkk" }, *const off[] = { "kk.kk..", "kekek..", "kkkkkkk", "keeEeek", "kEEEEEk", "keeEeek", "kkkkkkk" };
-        art(i < TRIES - g->spills || (i == TRIES - g->spills && since < 80 && now / 6 & 1) ? on : off, 7, text_width(t) + 12 + i * 10, 7, 0);
-    }
     int left = (TIME - g->time + 59) / 60;
     snprintf(t, sizeof t, "%d:%02d", left / 60, left % 60);
     if (m->endless) snprintf(t, sizeof t, "Speed %d", level(g, m));
@@ -551,5 +547,5 @@ static int cpu(const void *state, const Match *m, int p) {
 }
 
 static const Endless forever = { "Don't go over the top!", { "+: Move. Down: faster. Up: drop", "A: Turn. B: Turn back", "Over the top once: it ends!" }, "rows", 1, 1 };
-const GameDef game_stack = { "Present Stack", "Fill whole rows with presents", { "+: Move. Down: faster. Up: drop", "A: Turn. B: Turn back", "Don't leave holes!" },
+const GameDef game_stack = { "Present Stack", "Fill rows with presents", { "+: Move. Down: faster. Up: drop", "A: Turn. B: Turn back", "Don't leave holes!" },
                              4, 1, SONG_HORSE, GAME(Stack), start, step, draw, TEAMS_NO, icon, demo, cpu, .endless = &forever };

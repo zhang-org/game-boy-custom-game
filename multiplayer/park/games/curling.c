@@ -1,36 +1,45 @@
-// Curling (versus, teams possible): take turns sliding stones down the ice to the target, seen from above.
-// On your turn: up and down aim, left and right pick the curl (strong left, left, straight, right, strong right; 0132).
-// A dotted line shows where the stone goes, bending with the curl, with an arrow at its end. Hold A: a marker runs out
-// along the line and back, and where it is when you let go is where the stone stops. The stone curls as it slides. While your stone slides, mash B to sweep:
-// the stone slows down a little less (at most about a fifth farther). Stones bump each other, and can be knocked out.
-// A stone that stops before the red line is taken away, and one that touches the boards or goes past the back line is out.
-// After everyone has thrown (an "end"), stones in the target score: the middle 3, the red ring 2, the blue ring 1,
-// and the closest stone 1 more. Two or three ends. Who is behind throws later (the last stone is the best one).
-// Teams: the two teams take turns, and all of a team's points count for each of them; teammates can sweep too.
+// Curling, like real curling (0134): two teams, red and blue, 1 against 1 or 2 against 2 (2 or 4 people), seen from above.
+// Every end each team slides 4 stones, the teams taking turns (1 v 1: 4 stones each; 2 v 2: 2 each, teammates taking turns).
+// On your turn: up and down aim, left and right pick the curl (very strong, strong and plain left, straight, and the same
+// to the right: 7 choices). A dotted line shows where the stone goes, bending with the curl, with an arrow at its end.
+// Hold A: a marker runs out along the line and back (slower since 0134), and where it is when you let go is where the stone
+// stops. The stone curls as it slides. While your team's stone slides, mash B to sweep: it slows down a little less.
+// Stones bump each other, and can be knocked out. A stone that stops before the red line is taken away, and one that
+// touches the boards or goes past the back line is out.
+// After the 8 stones of an end, only the team with the stone closest to the middle scores: 1 point for each of its stones
+// in the rings (touching the blue ring counts) that is closer than the other team's closest. The team that didn't score
+// throws last in the next end (the last stone is the best one); with no score, the team that threw last keeps that.
+// The first end's last stone is random. 2 ends. Ties are a shared place.
 // A turn that nobody plays is skipped after 12 seconds, so a game never waits for ever.
+// A let go of A is judged by the frame it was made (0134's button delay, m->lag).
 #include "../park.h"
 
 #define S 4096 // positions: 1/4096 of a pixel
 enum { TOP = 24, BOT = 152, MIDY = 88, STARTX = 26, HOG = 110, TEE = 188, BACK = 222, R = 5, RING3 = 8, RING2 = 19, RING1 = 30, AIMX = TEE - STARTX };
-enum { CURL = 6, CURLMAX = 2 }; // CURL: the sideways push each frame for each step of curl, 1/4096 px. Strong (2) bends about 20 px by the target
-enum { FR = 48, FR_SWEEP = 40, SWEEP = 10, CHARGE = 15, FULL = 1000, THINK = 12 * 60, LONGEST = 16 * 60, SETTLE = 40, MAXS = 12, AIMMAX = 96 };
-// FR: how much a stone slows each frame (FR_SWEEP while swept). CHARGE: the marker per frame, of FULL. THINK: frames for a turn
+enum { CURL = 6, CURLMAX = 3, CURL3 = 20 }; // CURL: the sideways push each frame for each step of curl, 1/4096 px; the strongest (3) pushes CURL3.
+                                            // Strong (2) bends about 20 px by the target, very strong about 33
+enum { FR = 48, FR_SWEEP = 40, SWEEP = 10, CHARGE = 10, FULL = 1000, THINK = 12 * 60, LONGEST = 16 * 60, SETTLE = 40, AIMMAX = 96 };
+// FR: how much a stone slows each frame (FR_SWEEP while swept). CHARGE: the marker per frame, of FULL (15 before 0134). THINK: frames for a turn
+enum { STONES = 4, MAXS = 2 * STONES, ENDS = 2 }; // stones per team in an end
 enum { AIM, SLIDE, SCORE };
 enum { NEWS_NONE, NEWS_SHORT, NEWS_OUT, NEWS_SLOW };
 
 typedef struct {
     int32_t x, y, vx, vy;
-    int8_t owner, team, live, pts;
-    int16_t at;                         // SCORE: frame its points show up
-    int16_t closest;
-    int8_t curl;                        // -2 to 2: which way it bends (+ is right from the thrower, down on the screen). 0 once it hits something
+    int8_t owner, team, live, pts;      // pts: 1 if it scores this end
+    int16_t at;                         // SCORE: frame its point shows up
+    int8_t shot;                        // SCORE: the closest stone of all
+    int8_t curl;                        // -3 to 3: which way it bends (+ is right from the thrower, down on the screen). 0 once it hits something
 } Stone;
 typedef struct {
-    int32_t phase, t, end, ends, each, turn, turns, lead;
+    int32_t phase, t, end, turn, turns, lead;  // lead: the team that throws first this end (the other one throws last)
     int32_t thrower, aim, power, dir, charging, sweep, sliding, still, curl;
     int32_t news, news_t, news_x, news_y, news_who;
     int32_t team_pts[2], in, len, last_hit, end_at;
-    int8_t order[MAXS];                 // versus: the seat for each turn. Teams: the team
+    int32_t scored, gain, beat;         // SCORE: the team that scores (-1 nobody), how many points, the other team's closest + 1 (S units, 0: none)
+    int16_t was[8];                     // the marker in the last frames, by m->tick: a let go of A that arrives late is judged by when it was made
+    int8_t side[MAXP];                  // everyone's team (m->team, or every other seat when not played in teams)
+    int8_t order[MAXS];                 // the team for each turn
     Stone s[MAXS];
     int32_t count;
 } Curl;
@@ -39,6 +48,7 @@ static int luck(uint32_t seed, int a, int b, int c, int n) { uint32_t h = (seed 
 static int reach(int power) { return 40 + power * 240 / FULL; } // pixels the stone slides
 static int aim_len(int aim) { return isqrt((int64_t)AIMX * 2 * AIMX * 2 + (int64_t)aim * aim); } // aim is in half pixels
 static int power_to(int aim) { return (aim_len(aim) / 2 - 40) * FULL / 240; } // the power that slides as far as the aim point at the target
+static int push_of(int curl) { int a = curl < 0 ? -curl : curl, k = a >= 3 ? CURL3 : a * CURL; return curl < 0 ? -k : k; }
 // a stone thrown from the hack
 static void launch(Stone *s, int aim, int power, int curl) {
     int d = reach(power), l = aim_len(aim), v = isqrt((int64_t)2 * FR * d * S);
@@ -51,7 +61,7 @@ static void glide(Stone *s, int f) {
     int v = isqrt((int64_t)vx * vx + (int64_t)vy * vy);
     if (v <= f) { s->vx = s->vy = 0; return; }
     s->vx -= (int32_t)((int64_t)vx * f / v); s->vy -= (int32_t)((int64_t)vy * f / v);
-    if (s->curl) { s->vx -= (int32_t)((int64_t)vy * s->curl * CURL / v); s->vy += (int32_t)((int64_t)vx * s->curl * CURL / v); }
+    if (s->curl) { int k = push_of(s->curl); s->vx -= (int32_t)((int64_t)vy * k / v); s->vy += (int32_t)((int64_t)vx * k / v); }
 }
 // where a stone thrown like this goes (no sweeping, no bumps): every 7 px a point in px[], py[] (at most max), and the last one where it stops. Returns how many
 static int path(int aim, int power, int curl, int *px, int *py, int max) {
@@ -66,40 +76,49 @@ static int path(int aim, int power, int curl, int *px, int *py, int max) {
     px[n] = s.x / S; py[n++] = s.y / S;
     return n;
 }
-static int dist_px(const Stone *s) { return isqrt((int64_t)(s->x - TEE * S) * (s->x - TEE * S) + (int64_t)(s->y - MIDY * S) * (s->y - MIDY * S)) / S; }
-static int ring_pts(int d) { return d <= RING3 ? 3 : d <= RING2 ? 2 : d <= RING1 ? 1 : 0; }
+static int dist_s(const Stone *s) { return isqrt((int64_t)(s->x - TEE * S) * (s->x - TEE * S) + (int64_t)(s->y - MIDY * S) * (s->y - MIDY * S)); } // to the middle, S units
+static int in_house(const Stone *s) { return s->live && dist_s(s) < (RING1 + R) * S; } // touching the blue ring counts
 
-// who throws turn i: for teams, the team's people take turns (a different one starts each end)
+static int team_color(int t) { return t ? RGB(56, 112, 232) : RGB(224, 56, 56); } // the room's team colors
+static int team_shade(int t) { return t ? RGB(24, 56, 144) : RGB(136, 24, 32); }
+
+// who throws turn i: the team's people take turns (a different one starts each end)
 static int thrower_for(const Curl *g, const Match *m, int i) {
     if (i < 0 || i >= g->turns) return -1;
-    if (!m->teams) return m->here[g->order[i]] ? g->order[i] : -1;
     int team = g->order[i], k = 0, list[MAXP], n = 0;
     for (int j = 0; j < i; j++) k += g->order[j] == team;
-    for (int p = 0; p < MAXP; p++) if (m->here[p] && m->team[p] == team) list[n++] = p;
+    for (int p = 0; p < MAXP; p++) if (m->here[p] && g->side[p] == team) list[n++] = p;
     return n ? list[(k + g->end) % n] : -1;
 }
-static int same_side(const Match *m, int p, int q) { return p == q || (m->teams && m->team[p] == m->team[q]); }
+static int same_side(const Curl *g, int p, int q) { return p == q || (p >= 0 && q >= 0 && g->side[p] == g->side[q]); }
 
 static void begin_score(Curl *g, Match *m) {
     g->phase = SCORE; g->t = 0;
-    int best = 9999, k = 0;
-    for (int i = 0; i < g->count; i++) { Stone *s = &g->s[i]; s->pts = s->closest = 0; s->at = 0; if (s->live && ring_pts(dist_px(s)) && dist_px(s) < best) best = dist_px(s); }
+    int best[2] = { 0, 0 }; // the closest in the rings, + 1 (0: none)
     for (int i = 0; i < g->count; i++) {
         Stone *s = &g->s[i];
-        if (!s->live || !ring_pts(dist_px(s))) continue;
-        s->pts = ring_pts(dist_px(s));
-        if (dist_px(s) == best) { s->closest = 1; s->pts++; }
+        s->pts = s->shot = 0; s->at = 0;
+        if (in_house(s) && (!best[(int)s->team] || dist_s(s) + 1 < best[(int)s->team])) best[(int)s->team] = dist_s(s) + 1;
     }
-    // farthest first, the closest last
-    for (int d = RING1; d >= 0; d--) for (int i = 0; i < g->count; i++) if (g->s[i].pts && dist_px(&g->s[i]) == d) g->s[i].at = 40 + 25 * k++;
-    g->len = 40 + 25 * k + 150;
-    for (int i = 0; i < g->count; i++) {
-        Stone *s = &g->s[i];
-        if (!s->pts) continue;
-        if (m->teams) g->team_pts[s->team] += s->pts;
-        else m->score[s->owner] += s->pts;
+    g->scored = -1; g->gain = 0; g->beat = 0;
+    if (best[0] != best[1] && (best[0] || best[1])) {
+        int w = !best[1] || (best[0] && best[0] < best[1]) ? 0 : 1;
+        g->scored = w; g->beat = best[!w];
+        for (int i = 0; i < g->count; i++) { Stone *s = &g->s[i]; if (s->team == w && in_house(s) && (!g->beat || dist_s(s) + 1 < g->beat)) s->pts = 1; }
+        // closest first
+        for (int k = 0;; k++) {
+            int pick = -1;
+            for (int i = 0; i < g->count; i++) if (g->s[i].pts && !g->s[i].at && (pick < 0 || dist_s(&g->s[i]) < dist_s(&g->s[pick]))) pick = i;
+            if (pick < 0) break;
+            g->s[pick].at = (int16_t)(40 + 30 * k); g->s[pick].shot = k == 0;
+            g->gain++;
+            if (g->s[pick].owner >= 0 && g->s[pick].owner < MAXP) m->own[(int)g->s[pick].owner]++;
+        }
+        g->team_pts[w] += g->gain;
+        g->lead = w; // the team that scored throws first next end: the other one has the last stone
     }
-    if (m->teams) for (int p = 0; p < MAXP; p++) if (g->in >> p & 1) m->score[p] = g->team_pts[m->team[p]];
+    g->len = 40 + 30 * g->gain + 150;
+    for (int p = 0; p < MAXP; p++) if (g->in >> p & 1) m->score[p] = g->team_pts[(int)g->side[p]];
     sfx(m, SFX_WHISTLE, EVERYONE);
 }
 
@@ -119,36 +138,17 @@ static void begin_end(Curl *g, Match *m) {
     memset(g->s, 0, sizeof g->s);
     g->count = 0;
     g->end_at = m->tick;
-    if (m->teams) {
-        if (g->end == 0) g->lead = rnd(m, 2);
-        else g->lead = g->team_pts[0] != g->team_pts[1] ? g->team_pts[1] > g->team_pts[0] : !g->lead; // who is behind throws last
-        g->turns = g->each * 2;
-        for (int i = 0; i < g->turns; i++) g->order[i] = i % 2 ? !g->lead : g->lead;
-    } else {
-        int list[MAXP], n = 0;
-        for (int p = 0; p < MAXP; p++) if (m->here[p]) list[n++] = p;
-        if (g->end == 0) for (int i = n - 1; i > 0; i--) { int j = rnd(m, i + 1), t = list[i]; list[i] = list[j]; list[j] = t; }
-        else for (int i = 1; i < n; i++) for (int j = i; j > 0 && m->score[list[j]] > m->score[list[j - 1]]; j--) { int t = list[j]; list[j] = list[j - 1]; list[j - 1] = t; } // the leader first
-        g->turns = n * g->each;
-        if (g->turns > MAXS) g->turns = MAXS;
-        for (int i = 0; i < g->turns; i++) g->order[i] = list[i % (n ? n : 1)];
-    }
+    if (g->end == 0) g->lead = rnd(m, 2);
+    g->turns = MAXS;
+    for (int i = 0; i < g->turns; i++) g->order[i] = (int8_t)(i % 2 ? !g->lead : g->lead);
     g->turn = -1;
     next_turn(g, m);
 }
 
 static void start(void *state, Match *m) {
     Curl *g = state;
-    int n = 0;
-    for (int p = 0; p < MAXP; p++) if (m->here[p]) { g->in |= 1 << p; n++; }
-    if (m->teams) {
-        int big = team_count(m, 0) > team_count(m, 1) ? team_count(m, 0) : team_count(m, 1);
-        g->each = clampi(big, 3, MAXS / 2); // stones per team in an end
-        g->ends = 2;
-    } else {
-        g->each = n <= 2 ? 3 : n == 3 ? 2 : 1; // stones per person in an end
-        g->ends = n * g->each <= 6 && n > 3 ? 3 : 2;
-    }
+    int k = 0;
+    for (int p = 0; p < MAXP; p++) if (m->here[p]) { g->in |= 1 << p; g->side[p] = (int8_t)(m->teams ? m->team[p] : k++ % 2); }
     begin_end(g, m);
 }
 
@@ -158,7 +158,7 @@ static void throw_stone(Curl *g, Match *m) {
     Stone *s = &g->s[g->count];
     *s = (Stone){ 0 };
     launch(s, g->aim, g->power, g->curl);
-    s->owner = (int8_t)g->thrower; s->team = (int8_t)m->team[g->thrower]; s->live = 1;
+    s->owner = (int8_t)g->thrower; s->team = g->side[g->thrower]; s->live = 1;
     g->sliding = g->count++;
     g->phase = SLIDE; g->t = 0; g->charging = 0; g->still = 0;
     sfx(m, SFX_WHOOSH, EVERYONE);
@@ -171,15 +171,22 @@ static void aim_step(Curl *g, Match *m) {
         if (m->held[p] & BTN_UP) g->aim = clampi(g->aim - 1, -AIMMAX, AIMMAX);
         if (m->held[p] & BTN_DOWN) g->aim = clampi(g->aim + 1, -AIMMAX, AIMMAX);
         if (m->pressed[p] & (BTN_LEFT | BTN_RIGHT)) { g->curl = clampi(g->curl + (m->pressed[p] & BTN_LEFT ? -1 : 1), -CURLMAX, CURLMAX); sfx(m, SFX_TICK, p); }
-        if (g->t >= 15 && m->pressed[p] & BTN_A) { g->charging = 1; g->power = 0; g->dir = 1; return; }
+        if (g->t >= 15 && m->pressed[p] & BTN_A) { g->charging = 1; g->power = 0; g->dir = 1; for (int i = 0; i < 8; i++) g->was[i] = 0; return; }
         if (g->t >= THINK - 180 && (THINK - g->t) % 60 == 0) sfx(m, SFX_TICK, p);
         if (g->t >= THINK) { say(g, m, NEWS_SLOW, STARTX + 10, MIDY - 20, p); sfx(m, SFX_AWW, p); next_turn(g, m); }
         return;
     }
-    if (!(m->held[p] & BTN_A) || g->t >= LONGEST) { throw_stone(g, m); return; }
+    if (!(m->held[p] & BTN_A)) { // let go: where the marker was when they let go (the button may arrive a few frames late)
+        int late = clampi(m->lag[p], 0, LAG_MAX);
+        if (late) g->power = g->was[(m->tick - 1 - late) & 7];
+        throw_stone(g, m);
+        return;
+    }
+    if (g->t >= LONGEST) { throw_stone(g, m); return; }
     g->power += g->dir * CHARGE;
     if (g->power >= FULL) { g->power = FULL; g->dir = -1; }
     if (g->power <= 0) { g->power = 0; g->dir = 1; }
+    g->was[m->tick & 7] = (int16_t)g->power;
 }
 
 static void collide(Curl *g, Match *m) {
@@ -209,7 +216,7 @@ static void slide_step(Curl *g, Match *m) {
     Stone *mine = g->sliding >= 0 ? &g->s[g->sliding] : NULL;
     int moving = 0;
     if (mine && mine->live && (mine->vx || mine->vy))
-        for (int q = 0; q < MAXP; q++) if (m->here[q] && m->pressed[q] & BTN_B && same_side(m, q, g->thrower)) { g->sweep = SWEEP; if (q == g->thrower || m->tick % 3 == 0) sfx(m, SFX_PUSH, q); }
+        for (int q = 0; q < MAXP; q++) if (m->here[q] && m->pressed[q] & BTN_B && same_side(g, q, g->thrower)) { g->sweep = SWEEP; if (q == g->thrower || m->tick % 3 == 0) sfx(m, SFX_PUSH, q); }
     if (g->sweep) g->sweep--;
     for (int i = 0; i < g->count; i++) {
         Stone *s = &g->s[i];
@@ -229,7 +236,7 @@ static void slide_step(Curl *g, Match *m) {
     if (moving) { g->still = 0; return; }
     if (++g->still == 1 && mine && mine->live && mine->x < HOG * S) { // it has to get past the red line
         mine->live = 0;
-        say(g, m, NEWS_SHORT, mine->x / S + 10, mine->y / S - 14, mine->owner);
+        say(g, m, NEWS_SHORT, (STARTX + HOG) / 2, mine->y / S - 14, mine->owner); // in the middle before the red line, clear of it
         sfx(m, SFX_AWW, mine->owner);
     }
     if (g->still >= SETTLE) next_turn(g, m);
@@ -242,9 +249,9 @@ static void step(void *state, Match *m) {
     if (g->phase == AIM) aim_step(g, m);
     else if (g->phase == SLIDE) slide_step(g, m);
     else {
-        for (int i = 0; i < g->count; i++) if (g->s[i].pts && g->t == g->s[i].at) sfx(m, g->s[i].closest ? SFX_PERFECT : SFX_POINT, EVERYONE);
+        for (int i = 0; i < g->count; i++) if (g->s[i].pts && g->t == g->s[i].at) sfx(m, g->s[i].shot ? SFX_PERFECT : SFX_POINT, EVERYONE);
         if (g->t >= g->len) {
-            if (++g->end >= g->ends) m->over = 1;
+            if (++g->end >= ENDS) m->over = 1;
             else begin_end(g, m);
         }
     }
@@ -266,7 +273,7 @@ static void stone_r(int x, int y, int r, int c, int sh, int mine, int dim) {
     rect(x - r * 2 / 5, y - r / 5, r * 4 / 5 + 1, r * 2 / 5, dim ? RGB(160, 164, 176) : sh);
     if (mine) ellipse(x, y, r + 1, r + 1, 0xFFFF);
 }
-static void draw_stone(int x, int y, int c, int sh, int mine, int dim) { stone_r(x, y, R, c, sh, mine, dim); }
+static void draw_stone(int x, int y, int team, int mine, int dim) { stone_r(x, y, R, team_color(team), team_shade(team), mine, dim); }
 
 static void draw_rink(void) {
     backdrop(&art_night, 0, 0);
@@ -288,66 +295,51 @@ static void draw_rink(void) {
 
 static void seconds_left(char *t, int size, int frames) { snprintf(t, size, "%d", (frames + 59) / 60); }
 
-// someone's points now, without the ones not shown yet
-static int shown_score(const Curl *g, const Match *m, int p) {
-    int v = m->score[p];
-    if (g->phase != SCORE) return v;
-    for (int i = 0; i < g->count; i++) {
-        const Stone *s = &g->s[i];
-        if (s->pts && g->t < s->at && (m->teams ? m->team[p] == s->team : s->owner == p)) v -= s->pts;
-    }
-    return v;
+// a team in words: "You", a name when one person is on it, otherwise "Red team"
+static void team_name(const Curl *g, const Match *m, int team, int me, char *t, int size) {
+    int n = 0, who = -1;
+    for (int p = 0; p < MAXP; p++) if (m->here[p] && g->side[p] == team) { n++; who = p; }
+    if (n == 1 && who == me) snprintf(t, size, "You");
+    else if (n == 1) snprintf(t, size, "%s", names[m->who[who]]);
+    else snprintf(t, size, "%s team", team ? "Blue" : "Red");
 }
-static int team_shown(const Curl *g, int team) {
+static int team_shown(const Curl *g, int team) { // the team's points, without the ones not shown yet
     int v = g->team_pts[team];
     if (g->phase == SCORE) for (int i = 0; i < g->count; i++) if (g->s[i].pts && g->t < g->s[i].at && g->s[i].team == team) v -= g->s[i].pts;
     return v;
 }
-static int just_scored(const Curl *g, const Match *m, int p) {
-    if (g->phase != SCORE) return 0;
-    for (int i = 0; i < g->count; i++) { const Stone *s = &g->s[i]; if (s->pts && g->t >= s->at && g->t < s->at + 60 && (m->teams ? m->team[p] == s->team : s->owner == p)) return 1; }
-    return 0;
+static int stones_left(const Curl *g, int team) { // not thrown yet in this end
+    int n = 0;
+    if (g->phase == SCORE) return 0;
+    for (int i = g->turn + (g->phase == AIM ? 0 : 1); i < g->turns; i++) n += i >= 0 && g->order[i] == team;
+    return n;
 }
 
 static void draw_scores(const Curl *g, const Match *m, int me) {
     char t[24];
     rect(0, BOT + 5, GW, GH - BOT - 5, RGB(24, 32, 64));
     int cy = (BOT + 5 + GH) / 2;
-    if (m->teams) {
-        for (int k = 0; k < 2; k++) {
-            int x = k ? 140 : 30;
-            draw_stone(x, cy, k ? RGB(56, 112, 232) : RGB(224, 56, 56), k ? RGB(24, 56, 144) : RGB(136, 24, 32), 0, 0);
-            snprintf(t, sizeof t, "%s %d", k ? "Blue" : "Red", team_shown(g, k));
-            int lit = 0;
-            for (int i = 0; i < g->count; i++) lit |= g->phase == SCORE && g->s[i].pts && g->s[i].team == k && g->t >= g->s[i].at && g->t < g->s[i].at + 60;
-            text_at(x + 9, cy, t, lit ? YELLOW : WHITE);
-            if (me >= 0 && m->here[me] && m->team[me] == k) text_at(x + 15 + text_width(t), cy, "(you)", WHITE);
-        }
-        return;
-    }
-    int n = 0;
-    for (int p = 0; p < MAXP; p++) n += g->in >> p & 1;
-    int w = n ? clampi(236 / n, 22, 60) : 60, x0 = 120 - w * n / 2, k = 0;
-    for (int p = 0; p < MAXP; p++) {
-        if (!(g->in >> p & 1)) continue;
-        int x = x0 + k++ * w + 7;
-        if (p == g->thrower && g->phase != SCORE) rect(x - 7, BOT + 5, w - 1, GH - BOT - 5, RGB(56, 72, 120));
-        if (p == me) rect(x - 7, GH - 2, w - 1, 2, RGB(248, 224, 48));
-        if (w >= 40) mini(m, p, MINI_DOWN, x + 1, cy, 0, -1);
-        else draw_stone(x, cy, color_of(m, p), shade_of(m, p), 0, !m->here[p]);
-        snprintf(t, sizeof t, "%d", shown_score(g, m, p));
-        text_at(x + (w >= 40 ? 11 : 7), cy, t, just_scored(g, m, p) ? YELLOW : m->here[p] ? WHITE : BLUE);
+    for (int k = 0; k < 2; k++) {
+        int x0 = k ? 120 : 0;
+        if (g->phase != SCORE && g->thrower >= 0 && g->side[g->thrower] == k) rect(x0 + 1, BOT + 5, 118, GH - BOT - 5, RGB(56, 72, 120));
+        draw_stone(x0 + 10, cy, k, 0, 0);
+        snprintf(t, sizeof t, "%s %d", k ? "Blue" : "Red", team_shown(g, k));
+        int lit = 0;
+        for (int i = 0; i < g->count; i++) lit |= g->phase == SCORE && g->s[i].pts && g->s[i].team == k && g->t >= g->s[i].at && g->t < g->s[i].at + 60;
+        text_at(x0 + 19, cy, t, lit ? YELLOW : WHITE);
+        if (me >= 0 && m->here[me] && g->side[me] == k) text_at(x0 + 24 + text_width(t), cy, "(you)", WHITE);
+        for (int i = 0, n = stones_left(g, k); i < n; i++) disc(x0 + 114 - i * 6, cy, 2, 2, team_color(k)); // stones left this end
     }
 }
 
 static void draw(const void *state, const Match *m, int me) {
     const Curl *g = state;
-    char t[40];
+    char t[40], who[24];
     draw_rink();
-    int p = g->thrower, mine_turn = me >= 0 && p == me && m->here[me];
+    int p = g->thrower, mine_turn = me >= 0 && p == me && m->here[me], team = p >= 0 ? g->side[p] : 0;
     // the aim line, bending with the curl, and an arrow at its end. While A is held: where it will stop
     if (g->phase == AIM && p >= 0) {
-        int px[64], py[64], c = color_of(m, p), sh = shade_of(m, p);
+        int px[64], py[64], c = team_color(team), sh = team_shade(team);
         int n = path(g->aim, g->charging ? g->power : power_to(g->aim), g->curl, px, py, 64), ex = px[n - 1], ey = py[n - 1];
         for (int i = 1; i < n - 1; i++) rect(px[i] - 1, py[i] - 1, 3, 3, c);
         if (g->charging) { ellipse(ex, ey, R + 1, R + 1, c); ellipse(ex, ey, R + 2, R + 2, sh); }
@@ -364,11 +356,10 @@ static void draw(const void *state, const Match *m, int me) {
     for (int i = 0; i < g->count; i++) {
         const Stone *s = &g->s[i];
         if (!s->live) continue;
-        int dim = g->phase == SCORE && g->t >= 30 && !s->pts;
-        draw_stone(s->x / S, s->y / S, color_of(m, s->owner), shade_of(m, s->owner), me >= 0 && s->owner == me, dim);
+        draw_stone(s->x / S, s->y / S, s->team, me >= 0 && s->owner == me, 0);
     }
     if (g->phase == AIM && p >= 0 && m->here[p]) {
-        draw_stone(STARTX, MIDY, color_of(m, p), shade_of(m, p), mine_turn, 0);
+        draw_stone(STARTX, MIDY, team, mine_turn, 0);
         mini(m, p, g->charging ? MINI_WINDUP + 2 : MINI_SIDE, STARTX - 11, MIDY - 3, 0, me);
     }
     // the thrower sweeps in front of the stone
@@ -380,7 +371,7 @@ static void draw(const void *state, const Match *m, int me) {
         rect(x + 9 + swing, y, 5, 3, RGB(200, 48, 48));
         if (g->sweep) { disc(x + 13 - swing, y + 3, 2, 1, 0xFFFF); disc(x + 15 + swing, y - 1, 1, 1, 0xFFFF); }
     }
-    // points: a close look at the rings, and the points one by one
+    // points: a close look at the rings, the other team's closest stone as a circle, and the points one by one, closest first
     if (g->phase == SCORE) {
         enum { Z = 2, CX = 120 };
         rect(0, TOP, GW, BOT - TOP, ICE);
@@ -389,19 +380,21 @@ static void draw(const void *state, const Match *m, int me) {
         line(CX, TOP, CX, BOT - 1, RGB(120, 136, 168));
         line(0, MIDY, GW - 1, MIDY, RGB(120, 136, 168));
         rect(CX + (BACK - TEE) * Z, TOP, 2, BOT - TOP, RGB(56, 72, 136));
+        int ring = (g->beat - 1) * Z / S;
+        if (g->t >= 30 && g->scored >= 0 && g->beat && ring <= MIDY - TOP - 2) { ellipse(CX, MIDY, ring - 1, ring - 1, RGB(40, 40, 56)); ellipse(CX, MIDY, ring, ring, 0xFFFF); ellipse(CX, MIDY, ring + 1, ring + 1, RGB(40, 40, 56)); }
         for (int i = 0; i < g->count; i++) {
             const Stone *s = &g->s[i];
             int x = CX + (s->x - TEE * S) * Z / S, y = MIDY + (s->y - MIDY * S) * Z / S;
             if (!s->live || y < TOP + R * Z || y > BOT - R * Z || x < -R * Z || x > GW + R * Z) continue;
-            stone_r(x, y, R * Z, color_of(m, s->owner), shade_of(m, s->owner), me >= 0 && s->owner == me, g->t >= 30 && !s->pts);
+            int keep = in_house(s) && (s->pts || g->scored < 0 || s->team != g->scored); // grey: out of the rings, or the scoring team's stones outside the circle
+            stone_r(x, y, R * Z, team_color(s->team), team_shade(s->team), me >= 0 && s->owner == me, g->t >= 30 && !keep);
         }
         for (int i = 0; i < g->count; i++) {
             const Stone *s = &g->s[i];
             if (!s->live || !s->pts || g->t < s->at) continue;
-            snprintf(t, sizeof t, "+%d", s->pts);
-            int x = CX + (s->x - TEE * S) * Z / S, y = MIDY + (s->y - MIDY * S) * Z / S - 14 - (g->t - s->at < 8 ? 8 - (g->t - s->at) : 0), w = text_width(t) + 4;
-            rect(x - w / 2, y - 5, w, 11, s->closest ? RGB(176, 32, 48) : RGB(32, 40, 72));
-            text(x, y, t, s->closest ? YELLOW : WHITE);
+            int x = CX + (s->x - TEE * S) * Z / S, y = MIDY + (s->y - MIDY * S) * Z / S - 14 - (g->t - s->at < 8 ? 8 - (g->t - s->at) : 0), w = text_width("+1") + 4;
+            rect(x - w / 2, y - 5, w, 11, s->shot ? RGB(176, 32, 48) : RGB(32, 40, 72));
+            text(x, y, "+1", s->shot ? YELLOW : WHITE);
         }
     }
     // news: out, too short, too slow
@@ -412,41 +405,42 @@ static void draw(const void *state, const Match *m, int me) {
     }
     // the top line
     if (g->phase == SCORE) {
-        int best = -1, who = 0, all = 1;
-        for (int i = 0; i < g->count; i++) { if (g->s[i].closest) { best = i; who++; } if (g->s[i].pts && g->t < g->s[i].at) all = 0; }
-        if (!all) text(120, 9, "Points!", WHITE);
-        else if (best < 0) text(120, 9, "Nobody in the rings", WHITE);
-        else {
-            if (who > 1) snprintf(t, sizeof t, "Closest: a tie!");
-            else if (m->teams) snprintf(t, sizeof t, "Closest: %s team", g->s[best].team ? "Blue" : "Red");
-            else snprintf(t, sizeof t, "Closest: %s", g->s[best].owner == me ? "You!" : names[m->who[(int)g->s[best].owner]]);
+        int any = 0;
+        for (int i = 0; i < g->count; i++) any |= in_house(&g->s[i]);
+        if (g->scored >= 0 && g->t < 40 + 30 * g->gain) text(120, 9, "Points!", WHITE);
+        else if (g->scored >= 0) {
+            team_name(g, m, g->scored, me, who, sizeof who);
+            snprintf(t, sizeof t, "%s: %d point%s!", who, (int)g->gain, g->gain == 1 ? "" : "s");
             text(120, 9, t, YELLOW);
-        }
+        } else text(120, 9, any ? "A tie: no points" : "Nobody in the rings", WHITE);
     } else if (p >= 0) {
-        disc(9, 9, 4, 4, color_of(m, p));
+        disc(9, 9, 4, 4, team_color(team));
         if (mine_turn) snprintf(t, sizeof t, "Your turn!");
         else snprintf(t, sizeof t, "%s's turn", names[m->who[p]]);
         text_at(17, 9, t, mine_turn ? YELLOW : WHITE);
-        if (g->end == g->ends - 1) snprintf(t, sizeof t, "Last end, stone %d/%d", (int)g->turn + 1, (int)g->turns);
+        if (g->end == ENDS - 1) snprintf(t, sizeof t, "Last end, stone %d/%d", (int)g->turn + 1, (int)g->turns);
         else snprintf(t, sizeof t, "End %d, stone %d/%d", (int)g->end + 1, (int)g->turn + 1, (int)g->turns);
         text_at(GW - 4 - text_width(t), 9, t, WHITE);
     }
-    // a new end
-    if (m->tick - g->end_at < 90 && g->phase == AIM) {
-        box(72, 36, 96, 24);
-        if (g->end == g->ends - 1 && g->ends > 1) text(120, 48, "Last end!", DARK);
-        else { snprintf(t, sizeof t, "End %d of %d", (int)g->end + 1, (int)g->ends); text(120, 48, t, DARK); }
+    // a new end: who has the last stone
+    if (m->tick - g->end_at < 120 && g->phase == AIM) {
+        box(48, 32, 144, 40);
+        if (g->end == ENDS - 1) text(120, 44, "Last end!", DARK);
+        else { snprintf(t, sizeof t, "End %d of %d", (int)g->end + 1, (int)ENDS); text(120, 44, t, DARK); }
+        team_name(g, m, !g->lead, me, who, sizeof who);
+        snprintf(t, sizeof t, "%s throw%s last", who, strcmp(who, "You") ? "s" : "");
+        text(120, 59, t, g->lead ? RED : BLUE);
     }
     // the clock for a slow turn
     if (g->phase == AIM && !g->charging && g->t >= THINK - 300 && p >= 0) { seconds_left(t, sizeof t, THINK - g->t); text_big(STARTX - 4, MIDY - 30, t, RED, 2); }
     // what to do
     if (mine_turn && g->phase == AIM) text_at(6, BOT - 9, g->charging ? "Let go of A to slide!" : "+: Aim, curl   Hold A: Power", g->charging ? RED : DARK);
-    else if (g->phase == SLIDE && me >= 0 && m->here[me] && same_side(m, me, g->thrower) && g->sliding >= 0 && g->s[g->sliding].live && (g->s[g->sliding].vx || g->s[g->sliding].vy))
+    else if (g->phase == SLIDE && me >= 0 && m->here[me] && same_side(g, me, g->thrower) && g->sliding >= 0 && g->s[g->sliding].live && (g->s[g->sliding].vx || g->s[g->sliding].vy))
         text_at(6, BOT - 9, "B B B: Sweep!", RED);
     else if (g->phase == AIM && me >= 0 && m->here[me] && thrower_for(g, m, g->turn + 1) == me) text_at(6, BOT - 9, "You're next!", DARK);
     // the curl in words, above the hack
     if (g->phase == AIM && p >= 0 && !g->charging && m->here[p]) {
-        const char *const curl_name[5] = { "Strong left", "Left", "Straight", "Right", "Strong right" };
+        const char *const curl_name[2 * CURLMAX + 1] = { "Very strong left", "Strong left", "Left", "Straight", "Right", "Strong right", "Very strong right" };
         text_at(4, TOP + 9, curl_name[g->curl + CURLMAX], DARK);
     }
     draw_scores(g, m, me);
@@ -460,8 +454,8 @@ static void icon(int x, int y, int tick) {
     for (int k = 0; k < 4; k++) disc(x + 5 + k * 12, y + 2, 1, 1, k % 2 ? RGB(248, 216, 48) : RGB(248, 64, 64));
     rect(x + 20, y + 3, 2, 29, RGB(208, 64, 80));
     draw_house(x + 37, y + 18, 10, 6, 3);
-    draw_stone(x + 4 + d - 4 + 4, y + 18, RGB(56, 160, 72), RGB(16, 104, 48), 0, 0);
-    draw_stone(x + 41, y + 10, RGB(232, 48, 48), RGB(144, 16, 32), 0, 0);
+    draw_stone(x + 4 + d, y + 18, 1, 0, 0);
+    draw_stone(x + 41, y + 10, 0, 0, 0);
 }
 
 // ---- CPUs and the how-to page
@@ -470,8 +464,8 @@ static int player(const Curl *g, const Match *m, int p, int aim_err, int power_e
     int k = g->end * 16 + g->turn;
     if (g->phase == SLIDE) {
         const Stone *s = g->sliding >= 0 ? &g->s[g->sliding] : NULL;
-        if (!s || !s->live || (!s->vx && !s->vy) || !same_side(m, p, g->thrower)) return 0;
-        int v = isqrt((int64_t)s->vx * s->vx + (int64_t)s->vy * s->vy), ahead = (int)((int64_t)v * v / (2 * FR)) * s->vx / (v ? v : 1);
+        if (!s || !s->live || (!s->vx && !s->vy) || !same_side(g, p, g->thrower)) return 0;
+        int v = isqrt((int64_t)s->vx * s->vx + (int64_t)s->vy * s->vy), ahead = (int)((int64_t)v * v / (2 * FR) * s->vx / (v ? v : 1));
         int want = line == 2 || luck(m->seed, k, p, 11, 3) == 0; // most CPUs forget to sweep
         if (want && s->x + ahead < (TEE - 6) * S) return (m->tick / 5) % 2 ? BTN_B : 0;
         return 0;
@@ -501,5 +495,7 @@ static int player(const Curl *g, const Match *m, int p, int aim_err, int power_e
 static int cpu(const void *state, const Match *m, int p) { return player(state, m, p, 28, 130, 5, -1); }
 static int demo(const void *state, const Match *m, int p, int line) { return player(state, m, p, 12, 50, 0, line); }
 
+// TEAMS_ALWAYS: red against blue, 1 v 1 or 2 v 2. .balance: 3 people in random teams get a CPU, so it's 2 v 2. .even: always random teams, so never 2 v 1 or 3 v 1
 const GameDef game_curling = { "Curling", "Slide closest to the middle!", { "+: Up/Down aim, Left/Right curl", "A: Hold, let go to slide", "B: Mash to sweep it farther" },
-                             10, 0, SONG_BIGBALL, GAME(Curl), start, step, draw, TEAMS_CAN, icon, demo, cpu, .charge = 1, .shows = SHOWS_SCORE, .unit = "points" };
+                             4, 0, SONG_BIGBALL, GAME(Curl), start, step, draw, TEAMS_ALWAYS, icon, demo, cpu, .charge = 1, .shows = SHOWS_SCORE, .unit = "points",
+                             .own = "points", .balance = 1, .even = 1 };

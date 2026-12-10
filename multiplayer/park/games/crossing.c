@@ -4,6 +4,9 @@
 //   Fall behind the bottom of the screen and you're knocked over too. People pass through each other.
 // - One life each: knocked over is out, and you watch the others. When only one is left (or nobody), it ends. The results list
 //   everyone's distance (lanes), farthest first; on the same distance whoever stayed in longer is ahead.
+// - The chase (0134): when only one is left but someone who is out got farther, it doesn't end yet: the last one keeps going
+//   to beat that ("Beat 9 lanes!", a gold line across the road). Passing it ends the game at once, one lane ahead. Hit first:
+//   the farthest one wins (on the same distance the one who got there first).
 // - The screen waits 2 seconds, then moves slowly, a little faster the farther the front is and as time goes on. When everyone
 //   is far ahead it hurries a little.
 // - Ramp: first one or two lanes of slow sleighs with big gaps, rivers from lane 6. Every 12 lanes the groups can be longer,
@@ -32,6 +35,7 @@ typedef struct {
     Lane lane[RING];
     Kid kid[MAXP];
     int32_t cam, made, front, w, left, kind, dir, last, outs, many, end; // many: 2 or more started; end: frames since it's over but one
+    int32_t goal, chaser;           // the chase: the best lane of those out, and the last one (seat + 1); 0: no chase
 } Cross;
 
 static const Lane *lane_at(const Cross *g, int L) { return &g->lane[L & (RING - 1)]; }
@@ -123,7 +127,14 @@ static void step(void *state, Match *m) {
     Cross *g = state;
     int low = GH, in = still_in(g, m);
     for (int i = 0; i < RING; i++) { Lane *l = &g->lane[i]; if (l->speed) l->shift = (int32_t)wrap((int64_t)l->shift + l->dir * l->speed, (int64_t)l->loop * ONE); }
-    if (!g->end && (!in || (g->many && in == 1))) g->end = 1; // the last one standing (or nobody): it ends
+    if (!g->end && !in) g->end = 1; // nobody left: it ends
+    if (!g->end && g->many && in == 1) { // the last one standing: it ends, unless someone who is out got farther. Then it's a chase
+        int last = 0, best = 0;
+        for (int p = 0; p < MAXP; p++) if (alive(g, m, p)) last = p;
+        for (int p = 0; p < MAXP; p++) if (p != last && g->kid[p].best > best) best = g->kid[p].best;
+        if (!g->chaser && best > g->kid[last].best) { g->chaser = last + 1; g->goal = best; sfx(m, SFX_POINT, EVERYONE); }
+        if (g->kid[last].best > g->goal) g->end = 1;
+    }
     for (int p = 0; p < MAXP; p++) if (alive(g, m, p) && sy(g, g->kid[p].lane) < low) low = sy(g, g->kid[p].lane);
     // the screen moves forward, a little faster the farther the front is and as time goes on
     if (m->tick >= WAIT_GO && !g->end) {
@@ -150,6 +161,7 @@ static void step(void *state, Match *m) {
         const Lane *l = lane_at(g, q->lane);
         if (q->lane > q->best && q->hop) q->best = q->lane;
         if (q->lane > g->front && q->hop) { g->front = q->lane; if (g->front % 10 == 1) sfx(m, SFX_POINT, EVERYONE); }
+        if (g->chaser == p + 1 && q->best > g->goal && !g->end) g->end = 1; // passed it: it ends at once
         if (g->end) continue;
         if (!q->hop && l->kind == RIVER) q->x = clampi(q->x + l->dir * l->speed, 4 * ONE, (g->w - 4) * ONE); // the floe carries you
         int x = q->x / ONE;
@@ -162,7 +174,9 @@ static void step(void *state, Match *m) {
         const Kid *q = &g->kid[p];
         if (!q->best) continue;
         m->shown[p] = q->best - 1;
-        m->score[p] = (q->best - 1) * 16 + (q->gone ? q->gone : 15);
+        int later = q->gone ? q->gone : 15;
+        if (g->chaser == p + 1 && q->gone && q->best == g->goal) later = 0; // hit while level with the best: the one who got there first is ahead
+        m->score[p] = (q->best - 1) * 16 + later;
     }
     if (g->end) {
         if (g->end == 2 && in == 1) sfx(m, SFX_CHEER, EVERYONE);
@@ -216,9 +230,9 @@ static void draw_floe(int left, int len, int y) {
     disc(left + 5, y - 1, 5, 4, top); disc(left + len - 6, y - 1, 5, 4, top); rect(left + 5, y - 5, len - 10, 9, top);
     rect(left + 6, y - 4, len / 3, 1, RGB(248, 252, 255)); rect(left + len - 12, y - 1, 4, 1, RGB(248, 252, 255)); // shine
 }
-static void draw_lane(const Cross *g, const Match *m, int L, int ox, int y) {
+static void draw_lane(const Cross *g, int L, int ox, int y) {
     const Lane *l = lane_at(g, L);
-    int t = m->tick, wx0 = -ox;
+    int wx0 = -ox;
     if (l->kind == ROAD) {
         rect(0, y - 8, GW, 16, RGB(136, 148, 184));
         rect(0, y - 4, GW, 1, RGB(116, 126, 164)); rect(0, y + 3, GW, 1, RGB(116, 126, 164)); // sleigh tracks
@@ -237,7 +251,6 @@ static void draw_lane(const Cross *g, const Match *m, int L, int ox, int y) {
         rect(0, y + 6, GW, 2, RGB(214, 222, 244));
         for (int wx = wx0 - wx0 % 22 - 22; wx < wx0 + GW; wx += 22) { unsigned h = hash(wx, L * 7 + 1); if (h % 3 == 0) rect(ox + wx + (int)(h >> 4) % 18, y - 6 + (int)(h >> 9) % 11, 1, 1, RGB(168, 192, 232)); }
     }
-    (void)t;
     // the edge of the road: candy canes
     for (int s = 0; s < 2; s++) {
         int x = ox + (s ? g->w - 3 : 0);
@@ -269,7 +282,14 @@ static void draw(const void *state, const Match *m, int me) {
     if (lo < g->made - RING + 1) lo = g->made - RING + 1;
     if (hi > g->made - 1) hi = g->made - 1;
     fill(RGB(234, 240, 252));
-    for (int L = lo; L <= hi; L++) draw_lane(g, m, L, ox, sy(g, L));
+    for (int L = lo; L <= hi; L++) draw_lane(g, L, ox, sy(g, L));
+    if (g->chaser) { // the chase: a gold line across the road, the farthest anyone who is out got. Past it wins
+        int y = sy(g, g->goal) - 8, x0 = clampi(ox, 0, GW), x1 = clampi(ox + g->w, 0, GW);
+        if (y > 14 && y < GH) {
+            rect(x0, y - 1, x1 - x0, 4, RGB(48, 32, 16));
+            for (int x = x0; x < x1; x += 4) rect(x, y + ((x - ox) / 4 & 1), 4, 2, (x - ox) / 4 & 1 ? RGB(248, 248, 248) : RGB(248, 200, 48));
+        }
+    }
     // the far lanes first: things in the lane, then who is in it
     for (int L = hi; L >= lo; L--) {
         const Lane *l = lane_at(g, L);
@@ -334,8 +354,20 @@ static void draw(const void *state, const Match *m, int me) {
     const char *say = NULL;
     int last = -1, red = 0;
     for (int p = 0; p < MAXP; p++) if (alive(g, m, p)) last = p;
-    if (g->end && last >= 0 && g->many) { snprintf(t, sizeof t, last == me ? "You're the last one!" : "%s is the last one!", names[m->who[last]]); say = t; }
+    int ch = g->chaser - 1, lanes = (int)g->goal - 1;
+    if (g->end && g->chaser && last == ch) { snprintf(t, sizeof t, last == me ? "You beat it!" : "%s beat it!", names[m->who[last]]); say = t; }
+    else if (g->end && g->chaser) { // the chaser was hit first: the farthest one wins
+        int top = -1;
+        for (int p = 0; p < MAXP; p++) if (g->kid[p].best && (top < 0 || m->score[p] > m->score[top])) top = p;
+        snprintf(t, sizeof t, top == me ? "You got the farthest!" : "%s got the farthest!", names[m->who[top]]); say = t;
+    }
+    else if (g->end && last >= 0 && g->many) { snprintf(t, sizeof t, last == me ? "You're the last one!" : "%s is the last one!", names[m->who[last]]); say = t; }
     else if (g->end) say = "Everyone is out!";
+    else if (g->chaser && !(me >= 0 && g->kid[me].gone && m->tick - g->kid[me].hit_at < 120)) {
+        if (ch == me) snprintf(t, sizeof t, "Beat %d %s!", lanes, lanes == 1 ? "lane" : "lanes");
+        else snprintf(t, sizeof t, "%s: beat %d %s!", names[m->who[ch]], lanes, lanes == 1 ? "lane" : "lanes");
+        say = t;
+    }
     else if (me >= 0 && g->kid[me].gone && m->tick - g->kid[me].hit_at < 240) {
         int n = (int)g->kid[me].best - 1;
         red = m->tick - g->kid[me].hit_at < 120;

@@ -1,6 +1,6 @@
-// Ice Hockey: two teams on a frozen pond, red shoots to the right and blue to the left. 2 minutes, or first to 5.
+// Ice Hockey: two teams on a frozen pond, red shoots to the right and blue to the left. 3 minutes, or first to 5.
 // Touch a loose puck to take it. With the puck, A passes to the nearest friend in a cone in front of you (never behind, nobody there: straight ahead),
-// aimed where they will be if they keep skating. B shoots (hold B for a hard shot).
+// aimed where they will be if they keep skating; a green ring under them shows who gets it. B shoots (hold B for a hard shot). A marker shows who has the puck.
 // Without it, A pokes the stick out: it takes the puck only from in front or beside the one who has it, never from behind,
 // and right after taking it nobody can poke it back. B is a short burst of speed that never knocks anyone over.
 // A tie goes on until the next goal, at most 30 seconds.
@@ -8,7 +8,7 @@
 // The rink grows with more people (a camera follows you), and who is off the picture shows at its edge.
 #include "../park.h"
 
-enum { R = 24, GOALS = 5, TIME = 120 * 60, EXTRA = 30 * 60, STUCK = 240 };  // R: the round corners, in pixels
+enum { R = 24, GOALS = 5, TIME = 180 * 60, EXTRA = 30 * 60, STUCK = 240 };  // R: the round corners, in pixels
 enum { FULL = 45, TAP = 14, HARD = 1150, BURST = 10, REST = 60, POKE = 9, WAIT = 32, REACH = 15, KEEP = 45 };
 // HARD: a puck this fast can't be caught. TAP: holding B shorter than this is a soft shot. BURST and REST: B without the puck, and the wait for the next.
 // POKE: frames the stick is out, WAIT: till the next poke, REACH: pixels from the stick's end to the puck. KEEP: nobody pokes a puck you just took
@@ -340,6 +340,18 @@ static void pokes(Hockey *g, Match *m) {
     sfx(m, SFX_CATCH, by); sfx(m, SFX_PUCK, o);
 }
 
+// how stuck is the puck? 0: not at all. Held: 1 when two or more of the other team are right at who has it (they may not get out), else 0.
+// Loose: 1 with nobody near, 2 when someone is near but goes round it (that counts three times slower: 12 seconds)
+static int stuck(const Hockey *g, const Match *m) {
+    int o = g->owner, n = 0;
+    for (int q = 0; q < MAXP; q++) {
+        if (!m->here[q]) continue;
+        if (o < 0 && dist2(g->s[q].x - g->x, g->s[q].y - g->y) < 32 * 32 * ONE * ONE) return 2;
+        if (o >= 0 && m->team[q] != m->team[o] && dist2(g->s[q].x - g->s[o].x, g->s[q].y - g->s[o].y) < 20 * 20 * ONE * ONE) n++;
+    }
+    return o < 0 || n >= 2;
+}
+
 static void step(void *state, Match *m) {
     Hockey *g = state;
     if (!team_count(m, 0) || !team_count(m, 1)) { // a whole team left: the team that stays wins
@@ -360,6 +372,7 @@ static void step(void *state, Match *m) {
     } else for (int p = 0; p < MAXP; p++) if (m->here[p]) skate(g, m, p);
     if (g->phase != FACEOFF) bump(g, m);
     elves(g, m);
+    int held = g->owner; // who had the puck before this frame
     if (g->phase == PLAY) {
         int p = g->owner;
         if (p >= 0 && m->here[p]) {
@@ -385,9 +398,13 @@ static void step(void *state, Match *m) {
     }
     for (int p = 0; p < MAXP; p++) m->score[p] = g->goals[m->team[p]];
 
-    if (g->phase == PLAY) { // stuck for 4 seconds somewhere else than in the middle: a new face-off
-        if (dist2(g->x - g->ax, g->y - g->ay) > 26 * 26 * ONE * ONE) { g->ax = g->x; g->ay = g->y; g->still = 0; }
-        else if (++g->still >= STUCK && (g->owner >= 0 || dist2(g->x - g->w * ONE / 2, g->y - g->h * ONE / 2) > 400 * ONE * ONE)) { sfx(m, SFX_WHISTLE, EVERYONE); face_off(g, m); }
+    // stuck for 4 seconds somewhere else than in the middle: a new face-off. Stuck means: loose with nobody near (12 seconds if someone circles it),
+    // or whoever has it is pinned by two or more of the other team. Keeping the puck, a push between two, or taking it is play, not stuck
+    // (0134: in 1 v 1 it kept calling face-offs while two pushed and stole the puck back and forth on one spot, or circled a loose puck)
+    if (g->phase == PLAY) {
+        int k = stuck(g, m);
+        if (dist2(g->x - g->ax, g->y - g->ay) > 26 * 26 * ONE * ONE || g->owner != held || !k) { g->ax = g->x; g->ay = g->y; g->still = 0; }
+        else if ((g->still += k == 1 || m->tick % 3 == 0) >= STUCK && (g->owner >= 0 || dist2(g->x - g->w * ONE / 2, g->y - g->h * ONE / 2) > 400 * ONE * ONE)) { sfx(m, SFX_WHISTLE, EVERYONE); face_off(g, m); }
     }
     if (g->phase == GOAL) {
         if (g->t < 100) return;
@@ -504,23 +521,38 @@ static void draw_marks(const Hockey *g, const Match *m, int p, int x, int y, int
         int ay = y - 24 - (g->phase == GOAL && m->team[p] == g->winner ? abs(isin(g->t * 6)) / 40 : 0);
         sprite(&art_arrow, m->tick / 16 & 1, x, ay < 20 ? 20 : ay, 0); // never behind the top bar
     }
+    int top = p == me ? y - 33 : y - 21; // above the head (and your arrow)
     if (s->charge >= TAP) { // a bar means: this will be a shot
         int by = p == me ? y - 35 : y - 23;
         if (by < 17) by = p == me ? y + 12 : 17; // not behind the top bar: yours goes under you
         rect(x - 10, by, 20, 5, OUTLINE);
         rect(x - 9, by + 1, 2 + 16 * (s->charge - TAP) / (FULL - TAP), 3, s->charge < FULL ? RGB(248, 200, 32) : m->tick / 4 % 2 ? RGB(248, 248, 248) : RGB(232, 48, 48));
+        if (by < y) top = by - 2;
+    }
+    if (g->owner == p && g->phase == PLAY) { // who has the puck: an orange bubble with the puck in it above them, on every screen
+        int ay = top - 6 - (m->tick / 12 & 1), side = p == me && ay < 21 ? 15 : 0; // no room above your arrow: beside it
+        if (side) ay = y - 24 < 21 ? 21 : y - 24;
+        int bx = x + side;
+        ay = ay < 21 ? 21 : ay;
+        for (int i = 0; i < 4; i++) rect(bx - 3 + i, ay + 5 + i, 7 - 2 * i, 1, OUTLINE); // the tail
+        for (int i = 0; i < 3; i++) rect(bx - 2 + i, ay + 5 + i, 5 - 2 * i, 1, RGB(248, 144, 32));
+        disc(bx, ay, 7, 6, OUTLINE);
+        disc(bx, ay, 6, 5, RGB(248, 144, 32));
+        disc(bx, ay + 1, 4, 2, RGB(16, 16, 24));
+        disc(bx, ay, 4, 2, RGB(56, 56, 80));
+        rect(bx - 1, ay - 1, 2, 1, RGB(176, 184, 200));
     }
 }
 
-// while you have the puck: faint dots where a pass can go, and a thin ring around who gets it
-static void draw_cone(const Hockey *g, const Match *m, int p, int x, int y) {
-    const Skater *s = &g->s[p];
-    int a = s->face * 32, cx = x + s->x / ONE, cy = y + s->y / ONE, q = friend_of(g, m, p);
-    for (int i = -CONE; i <= CONE; i += 10) for (int r = 16; r <= 52; r += 6) {
-        if (abs(i) != CONE && r != 52) continue; // the two edges and the far end
-        shade(cx + icos(a + i) * r / 256, cy + isin(a + i) * r / 256, 2, 2, RGB(48, 88, 176), 12);
-    }
-    if (q >= 0) ellipse(x + g->s[q].x / ONE, y + g->s[q].y / ONE, 12, 6, RGB(248, 248, 248));
+// while you have the puck: a green ring under the friend a pass goes to right now (the same rule as the pass)
+static void draw_target(const Hockey *g, const Match *m, int p, int x, int y) {
+    int q = friend_of(g, m, p);
+    if (q < 0) return;
+    int u = x + g->s[q].x / ONE, v = y + g->s[q].y / ONE;
+    ellipse(u, v, 14, 8, OUTLINE);
+    ellipse(u, v, 13, 7, RGB(64, 216, 88));
+    ellipse(u, v, 12, 6, RGB(64, 216, 88));
+    ellipse(u, v, 11, 5, RGB(16, 120, 48));
 }
 
 static void draw_puck(int x, int y) {
@@ -619,7 +651,7 @@ static void draw(const void *state, const Match *m, int me) {
         if (p >= MAXP) continue;
         if (k) draw_skater(g, m, p, u, v, me, 1); else draw_ring(m, p, u, v, me);
     }
-    if (g->phase == PLAY && me >= 0 && g->owner == me) draw_cone(g, m, me, x, y);
+    if (g->phase == PLAY && me >= 0 && g->owner == me) draw_target(g, m, me, x, y); // under the people, over the rings
     int mark = g->phase == PLAY && (g->owner >= 0 || hidden || dist2(g->vx, g->vy) < 300 * 300), k = g->owner >= 0 ? -1 : m->tick / 8 % 3; // a ring: here's the puck!
     for (int i = 0; i < n; i++) {
         int p = who[i];
@@ -727,7 +759,7 @@ static int demo(const void *state, const Match *m, int p, int line) {
         return go((g->w / 2 + (m->tick / 50 % 2 ? 40 : -40)) * ONE - s->x, mid + (m->tick / 25 % 2 ? 24 : -24) * ONE - s->y);
     }
     if (line == 1) { // seat 0 turns to seat 2 and passes, seat 2 passes it back. Then seat 0 holds B: a hard shot
-        int to = toward(g->s[2 - p].x - s->x, g->s[2 - p].y - s->y); // facing the other one: they're in the cone
+        int to = toward(g->s[2 - p].x - s->x, g->s[2 - p].y - s->y); // facing the other one: the pass goes to them
         if (p == 2) {
             if (o == p) return m->tick - g->since > 20 ? to | (blink ? BTN_A : 0) : 0;
             return go((g->w / 2 + 40) * ONE - s->x, mid + 34 * ONE - s->y);

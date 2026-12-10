@@ -88,6 +88,69 @@ static void one_game(int g, int n, int leave, const char *dir) {
     if (r.m.endless && leave == 2 && t > 120 * 60) { printf("%s: nobody presses anything, and it goes on for more than 2 minutes\n", game_name(g)); exit(1); }
 }
 
+// "Play again" (0134): the host chooses it on a single game's results and everyone presses A. change: 0 the same people, 1 the last one leaves on the results, 2 someone joins there.
+// The same game and teams with a new run; with nobody gone or new also exactly the same CPUs. Random teams stay at most one apart, and an .even game (Curling) even
+static void again_story(int g, int n, int change) {
+    static Room r;
+    const GameDef *d = games[g];
+    Row row = { .present = (1 << n) - 1 };
+    int side[MAXP], cpu[MAXP], run, f;
+    room_start(&r, 31 + n + change, g);
+    for (int p = 0; p < n; p++) row.in[p] = p;
+    room_step(&r, &row); memset(row.in, 0, sizeof row.in);
+    for (f = 0; f < 40; f++) room_step(&r, &row);
+    if (d->teams == TEAMS_CAN && n > 2) r.team_mode = 1; // random teams
+    row.in[0] = BTN_A; room_step(&r, &row); row.in[0] = 0;
+    for (f = 0; f < 60 * 60 * 3 && r.phase != RESULT; f++) {
+        for (int p = 0; p < MAXP; p++) row.in[p] = r.phase == HOWTO && f & 1 ? BTN_A : 0;
+        if (r.phase == PLAY && r.m.tick > 120) r.m.over = 1; // the end of the game doesn't matter here
+        room_step(&r, &row);
+    }
+    memset(row.in, 0, sizeof row.in);
+    assert(r.phase == RESULT && r.party_at < 0);
+    for (int p = 0; p < MAXP; p++) { side[p] = r.seat[p].on ? r.seat[p].side : -1; cpu[p] = r.seat[p].on && r.seat[p].cpu ? r.seat[p].cursor : -1; }
+    run = r.run;
+    if (change == 1) row.present &= ~(1 << (n - 1));
+    if (change == 2) { int p = 0; while (p < MAXP && r.seat[p].on) p++; if (p == MAXP) return; row.present |= 1 << p; row.in[p] = pick_order[9 - p % 10]; room_step(&r, &row); row.in[p] = 0; }
+    for (f = 0; f < 400; f++) room_step(&r, &row);
+    row.in[0] = BTN_RIGHT; room_step(&r, &row); row.in[0] = 0; room_step(&r, &row);
+    assert(r.again == 1);
+    for (int p = 0; p < MAXP; p++) row.in[p] = BTN_A;
+    room_step(&r, &row); memset(row.in, 0, sizeof row.in);
+    for (f = 0; f < 5 && r.phase == RESULT; f++) room_step(&r, &row);
+    int total = people(&r);
+    if (total < 2 || total > d->max) { assert(r.phase == LOBBY); return; } // too few or too many: the lobby
+    if (d->even && r.m.teams && r.phase == LOBBY) return; // Curling that can't be made even: the lobby
+    assert(r.phase == HOWTO && r.game == g && r.run != run && r.m.players == total);
+    int a = team_count(&r.m, 0), b = team_count(&r.m, 1);
+    if (!change) for (int p = 0; p < MAXP; p++) assert(side[p] == (r.seat[p].on ? r.seat[p].side : -1) && cpu[p] == (r.seat[p].on && r.seat[p].cpu ? r.seat[p].cursor : -1));
+    if (r.m.teams) assert(a && b && abs(a - b) <= 1);
+    if (r.m.teams && (d->even || (d->balance && total < d->max))) assert(a == b);
+    if (!r.m.teams) assert(!a || !b); // everyone for themselves stays that way
+}
+static void again_stories(int g) {
+    const GameDef *d = games[g];
+    for (int change = 0; change < 3; change++) {
+        again_story(g, 2, change);
+        if (d->max > 3) { again_story(g, 3, change); again_story(g, 4, change); }
+        if (d->max > 5) again_story(g, d->max - 1, change);
+    }
+}
+
+static void alone_story(int g, int at) { // the only other person leaves during the how-to or 3-2-1: back to the lobby, no game, no results for one
+    static Room r;
+    Row row = { .present = 3, .in = { 0, 1 } };
+    room_start(&r, 9, g);
+    room_step(&r, &row); memset(row.in, 0, sizeof row.in);
+    for (int f = 0; f < 40; f++) room_step(&r, &row);
+    row.in[0] = BTN_A; room_step(&r, &row); row.in[0] = 0;
+    for (int f = 0; f < 600 && r.phase != at; f++) { row.in[0] = row.in[1] = r.phase == HOWTO && f & 1 ? BTN_A : 0; room_step(&r, &row); }
+    assert(r.phase == at);
+    row.present = 1; memset(row.in, 0, sizeof row.in);
+    for (int f = 0; f < 3; f++) room_step(&r, &row);
+    assert(r.phase == LOBBY && people(&r) == 1);
+}
+
 // ---- the simulated Wi-Fi
 typedef struct { int at, from, to, size; void *data; } Packet;
 static Packet air[20000];
@@ -121,7 +184,7 @@ static void network(int n, struct Wifi w, const char *what, int trouble, int cpu
     wifi = w; in_air = now_ms = bytes = packets = 0; memset(truth, 0, sizeof truth);
     memset(net, 0, sizeof net);
     for (int i = 0; i < MAXP; i++) ids[i] = owner[i] = i;
-    int begin[MAXP], played = 0, rejoined = 0, gone = 0;
+    int begin[MAXP], played = 0, rejoined = 0, gone = 0, delayed = 0, lagged = 0; // frames with a delay, and with Match.lag (0134) in a game
     net_host(&net[0], air_send, &ids[0], 0, 0, 99); net[0].patient = patient;
     for (int i = 0; i < n; i++) begin[i] = cpus ? i * i * 5000 : i * 400;
     for (now_ms = 0; now_ms < seconds * 1000; now_ms++) {
@@ -144,6 +207,7 @@ static void network(int n, struct Wifi w, const char *what, int trouble, int cpu
             net_tick(me, b);
             if (i == 0) for (int f = old; f < me->basef; f++) if (f == me->basef - 1) truth[(f + 1) % (HISTORY * 4)] = me->base;
             if (me->live.phase == PLAY) played++;
+            if (i == 0 && me->base.phase == PLAY && me->base.m.tick > 1) { delayed += me->delay > 0; lagged += me->base.m.lag[0] > 0; for (int p = 0; p < MAXP; p++) assert(me->base.m.lag[p] <= LAG_MAX && (!me->base.seat[p].cpu || !me->base.m.lag[p])); }
             if (i == 0 && now_ms > 40000 && now_ms < 44000) gone = humans(&me->live) == n && me->live.gone;
             if (i && me->status == NET_ON && me->basef != old && me->basef <= net[0].basef) {
                 const Room *t = &truth[me->basef % (HISTORY * 4)];
@@ -156,6 +220,7 @@ static void network(int n, struct Wifi w, const char *what, int trouble, int cpu
     printf("  %2d players, %-22s: %d compared, %d different; host replays %.1f frames a second, deepest %d, too late %d; delay %d; joiner %.1f, deepest %d; at most %d frames apart; resyncs %d; host %d kB/s, %d packets/s\n", n, what, checks, wrong,
            net[0].replayed / (float)seconds, net[0].deepest, net[0].late, net[0].delay, net[1].replayed / (float)seconds, net[1].deepest, apart, abs(net[n - 1].resyncs), bytes / 1000 / seconds, packets / seconds);
     assert(!wrong && checks > 1000 && played > 1000 && apart <= 8 + (w.delay + w.jitter) / 16);
+    assert(!delayed == !lagged); // the delay reaches the games as m->lag
     assert(on == n && gone == trouble);
     assert(humans(&net[0].live) == n && people(&net[0].live) == (cpus ? cpus : n));
     for (int i = 0; i < in_air; i++) free(air[i].data);
@@ -229,7 +294,9 @@ static void stories(void) {
     run(600); assert(H.wait == 1 << seat_of(1) && H.phase == PLAY && net[2].live.wait == H.wait);
     int s = seat_of(1), t = H.m.tick, chr = H.m.who[s], points = H.m.score[s];
     run(600); assert(H.m.tick == t && net[1].lost);
-    cut[1] = 0; run(400); assert(H.wait); run(600); assert(!H.wait && H.thaw && H.m.tick == t && !net[1].lost); run(1000); assert(H.m.tick == t); run(1600);
+    cut[1] = 0; run(400); assert(H.wait);
+    for (int k = 0; k < 20 && H.wait; k++) run(100); // back within 2.4 s: a lost first state copy is only sent again 0.5 to 2 s later, so the Wi-Fi's luck decides
+    assert(!H.wait && H.thaw && H.m.tick == t && !net[1].lost); run(1000); assert(H.m.tick == t); run(1600);
     assert(H.m.tick > t && seat_of(1) == s && H.m.who[s] == chr && H.m.score[s] >= points && counted && changes == 2 && net[1].live.m.here[s]);
     all_same("3 second drop: pause, back, 3-2-1, same seat and score");
 
@@ -450,6 +517,8 @@ int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0); // a failed check still shows the lines before it
     if (!strcmp(argv[1], "net")) {
         guesses(); pause_buttons(); chosen_teams(); hints(); records(); wish_stories(); hold_stories(); stories();
+        for (int g = 0; g < game_count; g++) { again_stories(g); alone_story(g, HOWTO); alone_story(g, COUNT); }
+        printf("  ok: Play again in %d games, also when someone leaves or joins on the results; alone in the how-to or 3-2-1: the lobby\n", game_count);
         struct Wifi good = { 3, 6, 0, 0 }, ok = { 6, 20, 2, 400 }, bad = { 15, 50, 10, 100 }, hotspot = { 60, 70, 5, 60 }, steady = { 70, 10, 1, 0 };
         network(2, good, "good Wi-Fi", 0, 0); network(2, bad, "bad Wi-Fi", 0, 0); network(4, ok, "normal Wi-Fi", 0, 0);
         network(10, ok, "normal Wi-Fi", 0, 0); network(4, ok, "freeze and rejoin", 1, 0); network(10, bad, "bad, freeze and rejoin", 1, 0);
@@ -471,6 +540,7 @@ int main(int argc, char **argv) {
         one_game(g, 2, 3, NULL);
         if (d->max > 2) one_game(g, 4, 3, NULL);
         if (d->balance && d->max > 3) { one_game(g, 3, 0, NULL); if (d->max > 5) one_game(g, 5, 0, NULL); } // the room adds a CPU to the smaller team
+        again_stories(g); printf("  ok: Play again, also when someone leaves or joins on the results\n");
         if (!d->endless) return 0;
         wish_endless(g);
         assert(strlen(d->endless->goal) <= 38 && d->endless->unit && d->endless->min > 0);
