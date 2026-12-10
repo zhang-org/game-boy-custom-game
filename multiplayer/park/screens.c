@@ -103,6 +103,28 @@ static void team_shots(void) { // decision 0132: CPUs on the teams screen, uneve
     for (int p = 0; p < 8; p++) r->m.own[p] = (p * 5) % 13; play(120, 0, 0); see(0);
 }
 
+static void one(int p, int buttons) { Row row = { .present = (1 << crowd) - 1, .order = order }; order = 0; row.in[p] = buttons; room_step(r, &row); Row up = { .present = (1 << crowd) - 1 }; room_step(r, &up); } // only seat p presses
+static void again_shots(void) { // 0134: "Play again" on a single game's results, and the host's skip without "are you sure"
+    int hockey = named("Ice Hockey"), team[MAXP];
+    open_room(4, hockey); add_cpus(4, 6); play(1, BTN_A, 0); to_result(); play(120, 0, 0);
+    for (int p = 0; p < MAXP; p++) team[p] = r->seat[p].on ? r->seat[p].side : -1;
+    int cpus = r->bots, extra = 0; for (int p = 0; p < MAXP; p++) extra += r->seat[p].extra;
+    see(0); see(1); // the host chooses (Back to the lobby first), a guest sees it
+    one(0, BTN_RIGHT); see(0); see(1); // Play again
+    one(0, BTN_A); see(0); one(0, BTN_B); if (r->seat[0].ready) printf("again: B didn't take the host's choice back\n"); one(0, BTN_A);
+    one(1, BTN_A); see(1); r->frame += 150; see(1); r->frame -= 150; see(0); // waiting for the others: the hold bar, and the guest sees "Next: Play again"
+    ui_hold = 60; see(0); ui_hold = 0;
+    order = ORDER_GO; play(1, 0, 0); // what the filled bar sends now, without asking
+    if (r->phase != HOWTO || r->game != hockey || !r->m.teams) printf("again: not the same game again (phase %d)\n", r->phase);
+    for (int p = 0; p < MAXP; p++) if (team[p] != (r->seat[p].on ? r->seat[p].side : -1)) printf("again: seat %d changed team\n", p);
+    for (int p = 0; p < MAXP; p++) extra -= r->seat[p].extra;
+    if (extra) printf("again: the CPUs that evened the teams changed\n");
+    see(0); to_result(); play(120, 0, 0); if (r->bots != cpus) printf("again: other CPUs\n");
+    see(0); // the choice is kept: still Play again
+    one(0, BTN_LEFT); one(0, BTN_A); order = ORDER_GO; play(1, 0, 0); if (r->phase != LOBBY) printf("again: Back to the lobby didn't go to the lobby\n");
+    open_room(3, named("Present Stack") | ENDLESS); play(1, BTN_A, 0); to_result(); play(200, 0, 0); see(0); see(2); // an endless run
+    one(0, BTN_RIGHT); one(0, BTN_A); one(1, BTN_A); one(2, BTN_A); if (r->phase != HOWTO || !r->m.endless) printf("again: the endless run didn't start again\n");
+}
 int main(int argc, char **argv) {
     ticks = 100;
     if (argc > 1) dir = argv[1];
@@ -159,6 +181,6 @@ int main(int argc, char **argv) {
     for (int p = 0; p < 10; p++) r->seat[p].points = 3 + (p * 7) % 11;
     r->phase = PODIUM; r->timer = 400; see(8); see(0);
 done:
-    team_shots(); waiting(); wishes_shots();
+    again_shots(); team_shots(); waiting(); wishes_shots();
     printf("%d screens\n", count);
 }

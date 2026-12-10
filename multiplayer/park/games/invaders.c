@@ -7,12 +7,15 @@
 //   They are new at every wave.
 // - The fewer ornaments are left, the faster they go (at most half again as fast).
 // - People pass through each other. 1 or 2 people get 3 rows of 8, 3 to 5 people 4 rows, 6 or more 5 rows.
-// - Party Mode: 3 waves, each a little faster. Stars: the waves cleared. An ornament that reaches the snow ends it.
+// - You can tell where you are (0134): a dotted aiming line goes up from you to the ornament you'd hit, and your snowballs
+//   are gold while everyone else's are white (only on your own screen).
+// - The block starts right under the top line (0134: higher than before, it came too low too soon).
+// - Party Mode: 3 waves, each a little faster and starting a little lower. Stars: the waves cleared. An ornament that reaches the snow ends it.
 // - Endless: wave after wave, each faster and starting a little lower, with more bells, so it beats everyone in the end.
 //   Points are the ornaments popped together. An ornament that reaches the snow ends it (also when nobody plays).
 #include "../park.h"
 
-enum { COLS = 8, ROWS = 5, PX = 22, PY = 16, TOP = 28, R = 7, GROUND = 152, FEET = 166, EDGE = 6, DROP = 6 };
+enum { COLS = 8, ROWS = 5, PX = 22, PY = 16, TOP = 22, R = 7, GROUND = 152, FEET = 166, EDGE = 6, DROP = 6 };
 enum { WALLS = 4, WCOLS = 8, WROWS = 3, CELL = 4, WALL_Y = 128 };
 enum { BELLS = 12, FX = 16, WAVES = 3, INTRO = 80, END = 130 };
 enum { WALK = 330, THROW = 900, BELL = 200, WAIT = 10, STUN = 80, SAFE = 60, ARM = 10 };
@@ -42,7 +45,7 @@ static int speed(const Invaders *g, const Match *m) { // fixed point pixels a fr
     int w = g->wave, v = m->endless ? 56 + w * 12 + w * w : 56 + w * 32;
     return v + v * (g->total - g->alive) / (2 * (g->total ? g->total : 1));
 }
-static int start_y(const Invaders *g, const Match *m) { return TOP + (m->endless ? (g->wave < 8 ? g->wave : 8) * 4 : g->wave * 10); }
+static int start_y(const Invaders *g, const Match *m) { return TOP + (m->endless ? (g->wave < 8 ? g->wave : 8) * 4 : g->wave * 6); }
 static int bell_gap(const Invaders *g, const Match *m) { // frames between bells
     int w = g->wave, base = m->endless ? 120 - (w < 9 ? w : 9) * 8 : 120 - w * 15, n = count_here(m);
     return base * 6 / (6 + n);
@@ -235,11 +238,27 @@ static void bell(int x, int y) { // a little gold jingle bell
     rect(x - 1, y - 6, 3, 2, RGB(200, 40, 48));
     rect(x - 2, y - 2, 1, 2, RGB(255, 255, 208));
 }
-static void snowball(int x, int y, int color) {
-    disc(x, y + 4, 1, 2, color); // a short trail in the thrower's color
-    disc(x, y, 3, 3, RGB(96, 120, 168));
-    disc(x, y, 2, 2, RGB(248, 248, 255));
-    rect(x - 1, y - 1, 1, 1, RGB(255, 255, 255));
+static void snowball(int x, int y, int mine) { // yours gold with a trail, everyone else's white (0134)
+    if (mine) {
+        disc(x, y + 5, 1, 3, RGB(248, 200, 56)); // a short gold trail
+        disc(x, y, 3, 3, RGB(144, 88, 16));
+        disc(x, y, 2, 2, RGB(255, 216, 72));
+        rect(x - 1, y - 1, 1, 1, RGB(255, 255, 208));
+    } else {
+        disc(x, y + 4, 1, 2, RGB(152, 168, 208));
+        disc(x, y, 3, 3, RGB(96, 120, 168));
+        disc(x, y, 2, 2, RGB(248, 248, 255));
+        rect(x - 1, y - 1, 1, 1, RGB(255, 255, 255));
+    }
+}
+static void aim(const Invaders *g, const Match *m, int me) { // yours only: dots straight up to the ornament your snowball would hit
+    const Guy *u = &g->guy[me];
+    int x = u->x / ONE, top = 16, hit = -1;
+    if (!g->intro) for (int r = ROWS - 1; r >= 0 && hit < 0; r--) for (int c = 0; c < COLS; c++)
+        if (g->orn[r][c] && abs(col_x(g, c) - x) <= R) { top = row_y(g, r) + R + 2; hit = c; break; }
+    int color = u->stun ? RGB(96, 104, 144) : RGB(255, 216, 72);
+    for (int y = FEET - 22 - m->tick / 3 % 6; y > top; y -= 6) rect(x, y, 1, 3, color);
+    if (hit >= 0) { ellipse(x, top - R - 2, R + 2, R + 2, color); }
 }
 static void walls(const Invaders *g) {
     for (int w = 0; w < WALLS; w++)
@@ -273,6 +292,7 @@ static void draw(const void *state, const Match *m, int me) {
     int sway = m->tick / 20 % 2 ? 1 : -1;
     for (int r = 0; r < ROWS; r++) for (int c = 0; c < COLS; c++)
         if (g->orn[r][c]) ornament(col_x(g, c), row_y(g, r) + ((c + r + m->tick / 20) % 2), g->orn[r][c] - 1, sway);
+    if (me >= 0 && m->here[me] && !g->ending) aim(g, m, me);
     for (int i = 0; i < BELLS; i++) if (g->bell[i].on) bell(g->bell[i].x / ONE, g->bell[i].y / ONE);
     for (int i = 0; i < FX; i++) { // pops: a ring and shards; puffs: a little snow
         const Fx *f = &g->fx[i];
@@ -294,7 +314,7 @@ static void draw(const void *state, const Match *m, int me) {
         int f = u->stun ? MINI_LYING : u->arm ? MINI_THROW + 1 : u->moving ? MINI_SIDE + walk_frame(m->tick) : MINI_DOWN;
         mini(m, p, f, u->x / ONE, FEET - 8 + (u->stun ? 3 : 0), u->moving ? u->flip : 0, me);
     }
-    for (int p = 0; p < MAXP; p++) if (m->here[p] && g->guy[p].ball.on) snowball(g->guy[p].ball.x / ONE, g->guy[p].ball.y / ONE, color_of(m, p));
+    for (int p = 0; p < MAXP; p++) if (m->here[p] && g->guy[p].ball.on) snowball(g->guy[p].ball.x / ONE, g->guy[p].ball.y / ONE, p == me);
     // the top line
     shade(0, 0, GW, 15, RGB(0, 0, 24), 20);
     if (m->endless) { snprintf(t, sizeof t, "Wave %d", g->wave + 1); text_at(4, 7, t, WHITE); snprintf(t, sizeof t, "Popped %d", g->popped); text_at(236 - text_width(t), 7, t, YELLOW); }

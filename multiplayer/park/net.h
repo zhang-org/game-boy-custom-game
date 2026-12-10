@@ -9,7 +9,7 @@
 #define LATE 9        // frames the host waits for someone's buttons (0.15 s); up to LATE_MAX if a connection is always that slow
 #define LATE_MAX 18
 // Far away with two people (patient) it's always LATE_MAX: a phone's hotspot often stops for a moment, and a lost press is worse than a jump
-#define DELAY_MAX 6   // a slow connection: buttons count up to this many frames later, for everyone the same, and are sent at once. So they arrive in time
+#define DELAY_MAX LAG_MAX // 6: a slow connection: buttons count up to this many frames later, for everyone the same, and are sent at once. So they arrive in time
 #define AHEAD 45      // frames a joiner plays on without hearing from the host
 #define DROP 120      // frames without a word before everyone waits for them (decision 0127)
 #define STEADY 30     // frames of packets before someone is back

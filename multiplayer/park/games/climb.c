@@ -6,7 +6,7 @@
 //   has a next one at most MAX_GAP higher and close enough round the sides to steer to, and spare bars catch missed jumps.
 // - Climbers pass through each other. Nobody dies: miss and you fall onto whatever is below (the whole tower stays), at
 //   worst back to the gingerbread floor at the start.
-// - One minute. Your height is the highest platform you've bounced on; the highest one wins (the same height: who got
+// - One minute. Your height is the last platform you bounced on, so where you stand when time runs out counts (Adam, 0134); the highest one wins (the same height: who got
 //   there first). The results list everyone's height in metres (2 m every 15 pixels, as in Christmas Park).
 // - Each Miyoo's camera follows its own climber (the camera is in the state for everyone, the picture only reads it).
 //   The others are drawn where they are; above or below your screen they show as a face with an arrow at the edge.
@@ -30,7 +30,7 @@ typedef struct { int16_t x, y, at, sub; uint8_t kind, look; } Plat; // x: the mi
 typedef struct {
     int32_t x, h, vx, vy;    // x 0 to FW*ONE round the tower, h: the feet's height (up), in ONEs
     int32_t cam;             // the height drawn at FEET_Y on this person's Miyoo
-    int32_t land, best, best_at; // pixels: the last surface; the highest one; the tick they first got there
+    int32_t land, best, best_at, land_at; // pixels: the last surface; the highest one; the tick they first got there; the tick they got to the last surface's height
     int16_t on, hops, face, boing; // on: the platform bounced from (-1: the floor); hops: bounces so far; boing: the tick of the last spring + 1
     int32_t hop_at;          // the tick of the last bounce
 } Climber;
@@ -123,7 +123,9 @@ static void bounce(Climb *g, Match *m, int p, int i, int top, int big) {
     Climber *c = &g->c[p];
     c->h = top * ONE;
     c->vy = big ? SPRING : BOUNCE;
+    int was = c->land;
     c->land = i >= 0 ? g->pl[i].y : 0;
+    if (c->land != was) c->land_at = m->tick;
     c->on = (int16_t)i;
     c->hops++;
     c->hop_at = m->tick;
@@ -173,11 +175,12 @@ static void step(void *state, Match *m) {
         if (c->cam - c->h > 38 * ONE) c->cam = c->h + 38 * ONE;
         if (c->cam < LOOK * ONE) c->cam = LOOK * ONE;
     }
-    // the places: the highest bar, then who got there first. Right at all times
+    // the places: who stands highest now (the last surface they bounced on), then who got to that height first. Right at all times,
+    // so the height when time runs out wins (Adam, 2026-12-10): a fall at the end costs you
     for (int p = 0; p < MAXP; p++) {
         const Climber *c = &g->c[p];
-        m->score[p] = c->best * 4096 + 4095 - clampi(c->best_at, 0, 4095);
-        m->shown[p] = metres(c->best);
+        m->score[p] = c->land * 4096 + 4095 - clampi(c->land_at, 0, 4095);
+        m->shown[p] = metres(c->land);
     }
     if (m->tick >= LAST - 300 && m->tick < LAST && m->tick % 60 == 0) sfx(m, SFX_TICK, EVERYONE); // the last 5 seconds
     if (m->tick >= LAST) { m->over = 1; sfx(m, SFX_WHISTLE, EVERYONE); }
@@ -234,7 +237,7 @@ static void draw(const void *state, const Match *m, int me) {
     char t[40];
     if (me >= 0 && !m->here[me]) me = -1;
     int see = me;
-    if (see < 0) for (int p = 0; p < MAXP; p++) if (m->here[p] && (see < 0 || g->c[p].best > g->c[see].best)) see = p; // watching: the leader
+    if (see < 0) for (int p = 0; p < MAXP; p++) if (m->here[p] && (see < 0 || g->c[p].land > g->c[see].land)) see = p; // watching: the leader
     int cam = see >= 0 ? g->c[see].cam : LOOK * ONE;
     backdrop(&art_shop, -X0 + 8, -(cam / ONE) / 2 - FEET_Y);
     // the gingerbread floor at the start
@@ -282,7 +285,7 @@ static void draw(const void *state, const Match *m, int me) {
     text_big(22, 36, t, left <= 5 ? RED : left <= 10 ? YELLOW : WHITE, 2);
     if (see >= 0) {
         text(22, 64, see == me ? "You" : names[m->who[see]], YELLOW);
-        snprintf(t, sizeof t, "%d m", metres(g->c[see].best));
+        snprintf(t, sizeof t, "%d m", metres(g->c[see].land));
         text(22, 80, t, WHITE);
         int k = ranked(m, see, 1) + 1;
         snprintf(t, sizeof t, "%d%s", k, k == 1 ? "st" : k == 2 ? "nd" : k == 3 ? "rd" : "th");
@@ -294,7 +297,7 @@ static void draw(const void *state, const Match *m, int me) {
         if (!m->here[p] || ranked(m, p, 0) != k) continue;
         int y = 11 + k * row;
         head(m, p, X0 + FW + 14, y, me);
-        snprintf(t, sizeof t, "%d", metres(g->c[p].best));
+        snprintf(t, sizeof t, "%d", metres(g->c[p].land));
         text_at(X0 + FW + 22, y + 1, t, p == me ? YELLOW : WHITE);
     }
     // words in the middle

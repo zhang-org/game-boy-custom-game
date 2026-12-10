@@ -121,7 +121,7 @@ static void network(int n, struct Wifi w, const char *what, int trouble, int cpu
     wifi = w; in_air = now_ms = bytes = packets = 0; memset(truth, 0, sizeof truth);
     memset(net, 0, sizeof net);
     for (int i = 0; i < MAXP; i++) ids[i] = owner[i] = i;
-    int begin[MAXP], played = 0, rejoined = 0, gone = 0;
+    int begin[MAXP], played = 0, rejoined = 0, gone = 0, delayed = 0, lagged = 0; // frames with a delay, and with Match.lag (0134) in a game
     net_host(&net[0], air_send, &ids[0], 0, 0, 99); net[0].patient = patient;
     for (int i = 0; i < n; i++) begin[i] = cpus ? i * i * 5000 : i * 400;
     for (now_ms = 0; now_ms < seconds * 1000; now_ms++) {
@@ -144,6 +144,7 @@ static void network(int n, struct Wifi w, const char *what, int trouble, int cpu
             net_tick(me, b);
             if (i == 0) for (int f = old; f < me->basef; f++) if (f == me->basef - 1) truth[(f + 1) % (HISTORY * 4)] = me->base;
             if (me->live.phase == PLAY) played++;
+            if (i == 0 && me->base.phase == PLAY && me->base.m.tick > 1) { delayed += me->delay > 0; lagged += me->base.m.lag[0] > 0; for (int p = 0; p < MAXP; p++) assert(me->base.m.lag[p] <= LAG_MAX && (!me->base.seat[p].cpu || !me->base.m.lag[p])); }
             if (i == 0 && now_ms > 40000 && now_ms < 44000) gone = humans(&me->live) == n && me->live.gone;
             if (i && me->status == NET_ON && me->basef != old && me->basef <= net[0].basef) {
                 const Room *t = &truth[me->basef % (HISTORY * 4)];
@@ -156,6 +157,7 @@ static void network(int n, struct Wifi w, const char *what, int trouble, int cpu
     printf("  %2d players, %-22s: %d compared, %d different; host replays %.1f frames a second, deepest %d, too late %d; delay %d; joiner %.1f, deepest %d; at most %d frames apart; resyncs %d; host %d kB/s, %d packets/s\n", n, what, checks, wrong,
            net[0].replayed / (float)seconds, net[0].deepest, net[0].late, net[0].delay, net[1].replayed / (float)seconds, net[1].deepest, apart, abs(net[n - 1].resyncs), bytes / 1000 / seconds, packets / seconds);
     assert(!wrong && checks > 1000 && played > 1000 && apart <= 8 + (w.delay + w.jitter) / 16);
+    assert(!delayed == !lagged); // the delay reaches the games as m->lag
     assert(on == n && gone == trouble);
     assert(humans(&net[0].live) == n && people(&net[0].live) == (cpus ? cpus : n));
     for (int i = 0; i < in_air; i++) free(air[i].data);
@@ -229,7 +231,9 @@ static void stories(void) {
     run(600); assert(H.wait == 1 << seat_of(1) && H.phase == PLAY && net[2].live.wait == H.wait);
     int s = seat_of(1), t = H.m.tick, chr = H.m.who[s], points = H.m.score[s];
     run(600); assert(H.m.tick == t && net[1].lost);
-    cut[1] = 0; run(400); assert(H.wait); run(600); assert(!H.wait && H.thaw && H.m.tick == t && !net[1].lost); run(1000); assert(H.m.tick == t); run(1600);
+    cut[1] = 0; run(400); assert(H.wait);
+    for (int k = 0; k < 20 && H.wait; k++) run(100); // back within 2.4 s: a lost first state copy is only sent again 0.5 to 2 s later, so the Wi-Fi's luck decides
+    assert(!H.wait && H.thaw && H.m.tick == t && !net[1].lost); run(1000); assert(H.m.tick == t); run(1600);
     assert(H.m.tick > t && seat_of(1) == s && H.m.who[s] == chr && H.m.score[s] >= points && counted && changes == 2 && net[1].live.m.here[s]);
     all_same("3 second drop: pause, back, 3-2-1, same seat and score");
 

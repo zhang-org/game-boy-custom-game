@@ -1,14 +1,14 @@
-// Skate Race (versus, up to 10): top-down speed skating around one oval that is always fully in the picture. 3 laps, first one wins.
+// Skate Race (versus, up to 10): top-down speed skating around one oval that is always fully in the picture. 2 laps (0134; it was 3), first one wins.
 // Left and Right on the D-pad are your two feet: mash them one after the other, as fast as you can (0132). Every stroke with the other
 // foot pushes you on; the same foot twice does nothing, and so does pressing both at once. Each push is a little smaller the faster you
 // already go, so very fast mashing pays, but not endlessly. Whoever is behind gets up to 10% more push. With more than 5 people they
 // start in two rows (the back row, a different one each race, has 14 px further to go), and skaters step sideways to make room, so a
-// pack spreads over the ice. A race takes about 50 seconds. It ends 10 seconds after the first finish, or after 2 minutes. The results
+// pack spreads over the ice. A race takes about 35 seconds (2 laps). It ends 10 seconds after the first finish, or after 2 minutes. The results
 // show each time and the gap to 1st; who didn't finish is placed by how far they got.
 #include "../park.h"
 
 enum { CX = 120, CY = 90, A = 46, R = 50, W = 18, // the oval: two straights 2A long, two half circles of radius R; the ice is 2W wide
-       S = 2 * A, C = 157, HALF = S + C, LAP = 2 * HALF, LAPS = 3, START_S = 34, // C: the length of a corner, pi R
+       S = 2 * A, C = 157, HALF = S + C, LAP = 2 * HALF, LAPS = 2, START_S = 34, // C: the length of a corner, pi R
        PUSH = 26, TOP = 300, BAR_W = 64, // a stroke adds PUSH * (TOP - v) / TOP to v
        LAST = 120 * 60, WAIT = 10 * 60,
        EDGE = W - 4, ROOM_ALONG = 14, ROOM_ACROSS = 9 }; // EDGE: the furthest a skater goes from the middle line. ROOM: how close two skaters get
@@ -320,5 +320,5 @@ static int cpu(const void *state, const Match *m, int p) {
     return next_foot(s);
 }
 
-const GameDef game_skate = { "Skate Race", "Three laps. First one wins!", { "Left, Right: Skate, one by one", "Mash Left, Right: Go faster!", "Same one twice: No push" },
+const GameDef game_skate = { "Skate Race", "Two laps. First one wins!", { "Left, Right: Skate, one by one", "Mash Left, Right: Go faster!", "Same one twice: No push" },
                              10, 0, SONG_LIGHTS, GAME(Skate), start, step, draw, TEAMS_NO, icon, demo, cpu, .shows = SHOWS_TIME, .unused = BTN_A | BTN_B };

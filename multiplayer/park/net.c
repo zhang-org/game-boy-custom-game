@@ -1,6 +1,6 @@
 #include "net.h"
 
-#define ROWS_MAX 36 // rows in one Down: 28 bytes each, so a packet stays under link.c's PIECE (1100 bytes) and is never cut up
+#define ROWS_MAX 35 // rows in one Down: 30 bytes each, so a packet stays under link.c's PIECE (1100 bytes) and is never cut up
 #define MAGIC 0x31504358u // "XCP1": change the number when the rules or packets change
 enum { HELLO = 1, INPUT, BYE, STATE, ROWS, FULL, OLD, OUT };
 typedef struct { uint32_t magic, version; uint8_t type, chr, count, delay; int32_t frame, have; int32_t lead; uint32_t id; uint16_t in[22]; } Up; // in: the last count frames, oldest first (22 is 0.37 s, more than LATE_MAX + DELAY_MAX). HELLO with count 1: they lost us and try again by themselves. Keep its size, or an older version isn't told to update
@@ -26,7 +26,7 @@ static Row *row(Net *n, int f) { return &n->rows[f & (HISTORY - 1)]; }
 static Row guess(Net *n, int f) {
     Row r = *row(n, f);
     if (f > n->newest) { // the host hasn't told us who is here yet
-        if (!n->hosting) { r.present = row(n, n->newest)->present; r.away = row(n, n->newest)->away; }
+        if (!n->hosting) { r.present = row(n, n->newest)->present; r.away = row(n, n->newest)->away; r.lag = row(n, n->newest)->lag; } // the delay too: it rarely changes
     }
     for (int p = 0; p < MAXP; p++) {
         if (r.known >> p & 1 || !(r.present >> p & 1)) continue;
@@ -45,7 +45,7 @@ static Row guess(Net *n, int f) {
     for (int p = 0; p < MAXP; p++) if (!(r.present >> p & 1)) r.in[p] = 0;
     return r;
 }
-static bool same(const Row *a, const Row *b) { return a->present == b->present && a->away == b->away && a->order == b->order && !memcmp(a->in, b->in, sizeof a->in); }
+static bool same(const Row *a, const Row *b) { return a->present == b->present && a->away == b->away && a->order == b->order && a->lag == b->lag && !memcmp(a->in, b->in, sizeof a->in); }
 
 static void advance(Net *n, int target) { // plays up to (not including) frame target
     while (n->basef <= n->final && n->basef < target) {
@@ -265,7 +265,7 @@ static void host_tick(Net *n, int buttons) {
         away |= q->away << p; guests++; quiet += silent > DROP * 3 / 4;
         if (!f || !(row(n, f - 1)->present >> p & 1)) { r->in[p] = q->chr; r->known |= 1 << p; q->joined = f; }
     }
-    r->present = here; r->away = away;
+    r->present = here; r->away = away; r->lag = n->delay; // Match.lag: the buttons in this row were pressed this many frames ago
     r->order = n->order | (n->mine || (guests > 1 && quiet == guests) ? ORDER_MINE : 0); // everyone silent at once: it's us
     n->order = n->mine = 0;
     n->newest = f;
@@ -280,7 +280,7 @@ static void host_tick(Net *n, int buttons) {
         o->known = o->present;
         n->final++;
     }
-    for (int k = f + 1; k <= n->filled; k++) { row(n, k)->present = here; row(n, k)->away = away; } // our buttons for later go along; who is here may still change
+    for (int k = f + 1; k <= n->filled; k++) { row(n, k)->present = here; row(n, k)->away = away; row(n, k)->lag = n->delay; } // our buttons for later go along; who is here and the delay may still change
     advance(n, f + 1);
     int every = send_every(n);
     for (int p = 1; p < MAXP; p++) {

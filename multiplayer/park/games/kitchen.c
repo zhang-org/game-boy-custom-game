@@ -14,6 +14,7 @@
 
 enum { CELL = 16, MW = 25, MH = 13, TICKETS = 6, FXS = 8, NOBODY = -1, SIZES = 4 };
 enum { WALK = 288, TIME = 150 * 60, BAKE = 300, BURN = 600, WARN = 180, CHOPS = 3, TOP = 34, HW = 5, HH = 4, NEAR = 9 * ONE, SAY = 150 };
+enum { SLIP = 3 }; // pixels a cook walking straight into a corner may slip round it
 enum { DASH = 10, REST = 30, RUSH = WALK * 5 / 2, NAME = 210, SWAP = 24 }; // a dash: 10 frames at 2.5 times walking, then 30 frames before the next. NAME: how long the kitchen's name shows
 enum { NONE, DOUGH, CUT, BAKED, BURNT, ICED }; // what a cook holds or a counter has. ICED has a color: 0 white, 1 red, 2 green
 enum { STARS, GINGER, SPLIT };                 // the three kitchens
@@ -247,7 +248,9 @@ static int walk(const Kitchen *g, Cook *c, int dx, int dy) {
     int moved = try_x(g, c, dx) | try_y(g, c, dy);
     if (moved || (dx != 0) == (dy != 0)) return moved;
     int x = c->x / ONE, y = c->y / ONE, sx = dx > 0 ? 1 : dx < 0 ? -1 : 0, sy = dy > 0 ? 1 : dy < 0 ? -1 : 0;
-    for (int s = 1; s <= 7; s++) for (int k = -1; k <= 1; k += 2) { // nearly past a corner: slip round it
+    // Blocked means you stop (0134): only a cook who is caught by the very edge of a corner, at most SLIP pixels, slips
+    // round it, so a gap or a doorway is still easy to walk into. It was 7 pixels, nearly the whole cook, which slid you along counters
+    for (int s = 1; s <= SLIP; s++) for (int k = -1; k <= 1; k += 2) {
         if (dx && open_px(g, x, y + k * s) && open_px(g, x + sx, y + k * s)) return try_y(g, c, k * abs(dx));
         if (dy && open_px(g, x + k * s, y) && open_px(g, x + k * s, y + sy)) return try_x(g, c, k * abs(dy));
     }

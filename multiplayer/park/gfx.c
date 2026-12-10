@@ -166,6 +166,7 @@ static void button(int cx, int cy, char key) { // 11 pixels
     sprite(&art_buttons, key == 'A' ? 9 : 11, cx, cy, 0);
     text(cx + 1, cy, t, WHITE);
 }
+void ui_key(int cx, int cy, char key) { button(cx, cy, key); }
 static bool is_key(const char *t) { return (*t == 'A' || *t == 'B' || *t == '+') && t[1] == ':'; }
 int ui_wrap(int left, int cy, int w, const char *t, int ink) { // text over more lines; "A: ..." gets the button's picture (also "X:" and "Y:", only here). Returns the next line's cy
     char part[64];

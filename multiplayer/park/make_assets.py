@@ -76,6 +76,10 @@ for n, path, fh in (
     sheet(n, path, fh)
 sheet("pp_hall", "pingpong/pingpong_hall", 180, (0, 0, 256, 180))
 sheet("pp_table", "pingpong/pingpong_table", 180, (0, 0, 256, 180))
+sheet("pp_arena", "pingpong/pingpong_arena", 180, (0, 0, 256, 180))  # Ma Long's TV hall: the room multiplayer Ping Pong is played in
+sheet("pp_panel", "pingpong/pingpong_arena", 25, (0, 99, 51, 124))  # its score panel, drawn again over everyone: it's on the TV picture
+for n, path, fh in (("pp_tvcam", "pingpong/pingpong_tvcam", 32), ("pp_tally", "pingpong/pingpong_tally", 8), ("pp_sparkle", "pingpong/pingpong_gsparkle", 8)):
+    sheet(n, path, fh)
 for kind, path, fh, n in (("people", "characters/chr_%s", 32, 12), ("mini", "characters/chr_%s_mini", 16, 26), ("crowd", "crowd/crowd_%s", 32, 3)):
     for who in NAMES:
         array(f"{kind}_{who}", pixels(g / f"{path % who}.bmp", (0, 0, 16, fh * n))[2])

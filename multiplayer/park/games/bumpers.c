@@ -5,6 +5,7 @@
 // dash is weaker (2/3 as fast, half the extra knock) and it doesn't knock others harder (Adam, 2026-12-10: it was too strong).
 // Out? You float in the water in your tube where you fell, bobbing until the next round. It changes nothing in the game.
 // A point for everyone you outlast, and with 3 or more players one for everyone you knock in. Falling within 0.1 seconds of each other counts as the same moment.
+// The results page shows how many people each one knocked in over the game (gave the last hit), not wins or points (0134); the places still come from the points.
 // 2 players: first to 3 rounds (at most 5, and up to 2 more when it's a tie). 3 or 4: 4 rounds. 5 to 10: 3 rounds.
 // Up to 10 people. The pond grows with more people, up to nearly the whole screen, and never scrolls.
 // Teams: the last team with someone on the ice gets a point. First to 3 (5 people or more: first to 2). Bumping a team mate mostly stops you.
@@ -45,6 +46,8 @@ typedef struct {
     int32_t ice;                // how far the ice goes now, in pixels
     int32_t cues;               // seat sounds made this frame
     int32_t wins[2], winner;    // teams: rounds won, and who won this round (-1: draw)
+    int32_t ins[MAXP];          // the results page (0134): people each one knocked in over the whole game (gave them the last hit), every round, also
+                                // with 2 players and in teams (not team mates). Only for showing: the points still count knocks as above
 } Bumpers;
 
 static int rounds(const Match *m) { return m->teams ? m->players <= 4 ? 5 : 3 : m->players <= 2 ? 5 : m->players <= 4 ? 4 : 3; }
@@ -326,6 +329,7 @@ static void step(void *state, Match *m) {
             splash = 1;
             if (!m->here[p]) continue;
             sfx(m, SFX_HURT, p);
+            if (a->by && g->t - a->by_t < BLAME) for (int q = 0; q < MAXP; q++) if (a->by >> q & 1 && !mates(m, p, q)) g->ins[q]++;
             if (m->players > 2 && a->by && g->t - a->by_t < BLAME) for (int q = 0; q < MAXP; q++) if (a->by >> q & 1) {
                 g->tube[q].knocks++;
                 g->tube[q].plus = 50;
@@ -334,6 +338,11 @@ static void step(void *state, Match *m) {
         } else { alive++; side[m->team[p] & 1]++; }
     }
     if (splash) sfx(m, SFX_SPLASH, EVERYONE);
+    for (int p = 0; p < MAXP; p++) { // the results page: knock-ins (own), and in teams the team's together (shown, the team's number on top)
+        m->own[p] = g->ins[p];
+        m->shown[p] = 0;
+        for (int q = 0; q < MAXP; q++) if (q == p || (m->teams && m->here[q] && mates(m, p, q))) m->shown[p] += g->ins[q];
+    }
     if (noise) sfx(m, noise, EVERYONE);
     if (m->teams) score(g, m);
     else for (int p = 0; p < MAXP; p++) { // the score is always right, also in the middle of a round
@@ -711,12 +720,6 @@ static int cpu(const void *state, const Match *m, int p) {
     return w;
 }
 
-// The results page: rounds won (teams, or 2 people), otherwise points
-static int result(const void *state, const Match *m, int p, char *t, int size) {
-    (void)state;
-    int n = m->score[p], wins = m->teams || m->players <= 2;
-    return snprintf(t, size, "%d %s%s", n, wins ? "win" : "point", n == 1 ? "" : "s");
-}
 
 const GameDef game_bumpers = { "Ice Bumpers", "Bump the others off the ice", { "+: Slide. Stay on the ice!", "A: Dash and knock them in", "Last one on the ice wins!" },
-                               10, 0, SONG_PARTY, GAME(Bumpers), start, step, draw, TEAMS_CAN, icon, demo, cpu, .result = result, .unused = BTN_B };
+                               10, 0, SONG_PARTY, GAME(Bumpers), start, step, draw, TEAMS_CAN, icon, demo, cpu, .shows = SHOWS_NUMBER, .unit = "knocked in", .own = "knocked in", .unused = BTN_B };

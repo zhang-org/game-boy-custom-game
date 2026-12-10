@@ -521,7 +521,6 @@ static void in_room(int held, int press, int time) { // time: see dpad_time()
     if (!on) leaving = 0;
     if (seen != r->phase && !(leaving && net.lost)) { // the screen changed under a menu
         if (plays && !r->pause) leaving = 0;
-        if (leaving == 4 && !from_page) leaving = 0; // asked by holding A
         if (leaving) { leaving = 1; cursor = 0; }
         look = -1; seen = r->phase; opened = ticks;
     }
@@ -558,7 +557,7 @@ static void in_room(int held, int press, int time) { // time: see dpad_time()
         ui_browse_tab = TAB_ALL; ui_browse = grid_move(TAB_ALL, fit(r), r->seat[net.seat].wish ? r->seat[net.seat].wish - 1 : PARTY, 0); still = ticks + 20; beep = SFX_CONFIRM;
     }
     ui_hold = on && hosting && !menu && !leaving ? hold_on(r, ui_hold, held, press) : 0;
-    if (ui_hold == HOLD_GO) { ui_hold = 0; asked = DO_GO; asked_who = from_page = from_cursor = 0; leaving = 4; cursor = 0; beep = SFX_SELECT; } // "Go on without waiting?", on No. This A only counts after letting go
+    if (ui_hold == HOLD_GO) { ui_hold = 0; net_order(&net, ORDER_GO); beep = SFX_CONFIRM; } // the filled bar is enough: no "are you sure" (0134). The A stays down, but only a new press counts on the next screen
     static int swallow; // a button that closed this menu doesn't count until it's let go
     if (menu || leaving || look >= 0 || ui_browse >= 0 || start) swallow = GAME_KEYS;
     else if (r->thaw && r->thaw < 68) swallow = 0; // in the 3-2-1 the room must know what is really down: it takes care of surprises itself, see thaw(). Not sooner: "Back to the lobby" may still be on its way

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the core for the original Miyoo Mini Plus: build/card/ChristmasPark and build/card/App go on the SD card. Needs Docker.
-cd "$(dirname "$0")" && mkdir -p build/arm && { [ -f assets/sounds.S ] || python3 make_assets.py; } &&
+cd "$(dirname "$0")" && mkdir -p build/arm && { { [ -f assets/sounds.S ] && [ assets/assets.c -nt make_assets.py ]; } || python3 make_assets.py; } &&
 docker run --rm --platform linux/arm/v7 -v "$PWD/..":/w -w /w/park gcc:10-bullseye sh -c '
   F="-std=gnu11 -O2 -Wall -Wextra -fvisibility=hidden -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard -fPIC"
   [ build/arm/assets.o -nt assets/assets.c ] || gcc $F -c assets/assets.c -o build/arm/assets.o
