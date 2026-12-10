@@ -59,6 +59,18 @@ Adam and family played v2.1.0 (multiplayer version 13, decision 0130) and gave t
 - **Find the Elf:** becomes versus (Versus tab). Everyone hunts the same poster; whoever clicks the elf first gets a point and a new, harder poster appears. First to 3 wins. A wrong click freezes your cursor about 2 s. Your cursor is highlighted and everyone else's is dimmed on your screen. Results show how many clicks each person made.
 - **Road Crossing:** becomes versus (Versus tab), not endless, no records. One life each; last one standing ends it. More obstacles and faster ones. Results list everyone's distance, farthest first.
 
+## New game: Gingerbread Race (Adam, 2026-12-10)
+
+A versus climbing race based on Christmas Park's single-player Gingerbread Jump (gba/src/games/climb.cpp): same feel and art style (bounce by yourself, Left/Right steers, off one side back on the other, candy-cane platforms, cracked cookies, jack-in-the-box springs, moving platforms), redrawn for multiplayer/park.
+
+- Everyone climbs the same tower (same platforms for everyone, made from the match's random seed), for 1 minute. Highest at the end of the minute wins; the results list everyone's height in metres, highest first.
+- Each Miyoo's camera follows its own climber. Others are drawn where they are when they're on your screen.
+- Climbers pass through each other (no contact).
+- You never die: miss and you fall until you land on any platform below (the whole tower stays), never below the start floor.
+- Cracked cookies break for everyone once anyone jumps off one, but there are always enough normal platforms to keep climbing without them.
+- Extras: springs and moving platforms. No rockets, no birds.
+- Up to 10 people, Versus tab, so also in Party Mode. Weak CPUs.
+
 ## Process
 
 One workflow on `adam/mp-feedback-v14`, one PR. Afterwards a card zip, made with make-card (see decision 0131). Don't copy it to the Miyoos and don't merge until Adam says so.
