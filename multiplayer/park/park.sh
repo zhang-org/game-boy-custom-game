@@ -4,17 +4,23 @@
 #   park.sh GAME_PATH    from Emu/GBA/launch.sh, when a GBA game is opened. Answers 0: go on and open the GBA game, 1: don't.
 #                        Other games, and coming back from the GameSwitcher, go straight on. So does any trouble here.
 dir=/mnt/SDCARD/ChristmasPark; sys=/mnt/SDCARD/.tmp_update; rom=/mnt/SDCARD/Emu/GBA/../../Roms/GBA/christmas_park.gba
-# Settings > Multi-player in the GBA game (decision 0125): it changes a note in its save, which the emulator writes to the card within 5 seconds.
+# Settings > Multi-player in the GBA game (decision 0125): it writes a note in its save, which the emulator writes to the card within 5 seconds.
 # Then the emulator is closed the way Onion does it, which saves everything, and launch.sh starts again and comes here. Only reads the save.
-note() { dd if=/mnt/SDCARD/Saves/CurrentProfile/saves/mGBA/christmas_park.srm bs=8 skip=3456 count=1 2>/dev/null | tr -cd A-Z; }
+# The note is "SB" and 6 random letters, new for each request (decision 0133). Every note acted on goes into a list next to the save,
+# and only a note never seen before opens Multi-player: an older save coming back (a save state) can't open it, and can't block it.
+save=/mnt/SDCARD/Saves/CurrentProfile/saves/mGBA; seen=$save/christmas_park.notes
+note() { dd if=$save/christmas_park.srm bs=8 skip=3456 count=1 2>/dev/null | tr -cd A-Z; }
 watch() {
     trap '' HUP; before=$1; n=0
     until pgrep retroarch >/dev/null; do n=$((n + 1)); [ $n -lt 30 ] || return; sleep 1; done
     while pgrep retroarch >/dev/null; do
         now=$(note)
-        case "$now" in "$before") ;; SBMULTI[A-Z])
-            mkdir -p /tmp/park; touch /tmp/park/multi
-            killall -CONT retroarch; killall -TERM retroarch; return ;;
+        case "$now" in "$before") ;; SB[A-Z][A-Z][A-Z][A-Z][A-Z][A-Z])
+            if ! grep -qx "$now" "$seen" 2>/dev/null; then
+                echo "$now" >>"$seen"; sync
+                mkdir -p /tmp/park; touch /tmp/park/multi
+                killall -CONT retroarch; killall -TERM retroarch; return
+            fi ;;
         esac
         sleep 1
     done

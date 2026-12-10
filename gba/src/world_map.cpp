@@ -1050,7 +1050,7 @@ namespace sb
                     title.clear();
                     line.clear();
                     panel_clear();
-                    message("Your game is saved.", "But Multi-player didn't open.", "It needs a Christmas Park Miyoo.");
+                    message("Your game is saved.", "But Multi-player didn't open.", "Please try once more.");
                     fade_out(8);
                 }
                 panel_clear();
