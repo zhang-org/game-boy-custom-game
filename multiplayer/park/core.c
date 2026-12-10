@@ -306,8 +306,8 @@ static void cancel(void) { // to where they came from
     if (hosting) { go(HOW); cursor = mode; } else if (mode == FAR) go(CODE); else scan_rooms();
 }
 // One button scheme on every screen (decision 0129): A OK, B back, START the menu, SELECT music, L/R tabs, Y records or top 5, X filter, d-pad move.
-// Only A, B and the d-pad (63) ever reach the room; in a game L and R too (GAME_KEYS). In menus L and R switch tabs
-enum { KEY_L = BTN_L, KEY_R = BTN_R, KEY_START = 256, KEY_SELECT = 512, KEY_Y = 1024, KEY_X = 2048, ALL_KEYS = 4095 };
+// Only A, B and the d-pad (63) ever reach the room; in a game L, R, X and Y too (GAME_KEYS, version 14). In menus L and R switch tabs, Y and X keep their own meanings
+enum { KEY_L = BTN_L, KEY_R = BTN_R, KEY_X = BTN_X, KEY_Y = BTN_Y, KEY_START = 1024, KEY_SELECT = 2048, ALL_KEYS = 4095 };
 static int settings_keys(int press, int who_ok) { // the Settings screen, in a room or not. 1: change who you are, -1: back
     int a = press & BTN_A, step = press & BTN_RIGHT ? 1 : press & BTN_LEFT ? -1 : 0, *v = NULL;
     if (press & BTN_B) { beep = SFX_BACK; return -1; }
@@ -563,7 +563,7 @@ static void in_room(int held, int press, int time) { // time: see dpad_time()
     if (menu || leaving || look >= 0 || ui_browse >= 0 || start) swallow = GAME_KEYS;
     else if (r->thaw && r->thaw < 68) swallow = 0; // in the 3-2-1 the room must know what is really down: it takes care of surprises itself, see thaw(). Not sooner: "Back to the lobby" may still be on its way
     swallow &= held;
-    send = leaving || look >= 0 || ui_browse >= 0 ? 0 : held & (in_game(r) ? GAME_KEYS : 63) & ~swallow; // L and R reach the games, never the menus
+    send = leaving || look >= 0 || ui_browse >= 0 ? 0 : held & (in_game(r) ? GAME_KEYS : 63) & ~swallow; // L, R, X and Y reach the games, never the menus
     if (time > 20 && time % 8 > 4) send &= ~15; // let go for 3 frames, so the room sees a new press at 24, 32, ...
     if ((grid_open() || (hosting && !leaving && on && r->phase == LOBBY && r->picking == 2)) && look < 0 && held & (KEY_L | KEY_R)) send = BTN_TAB | (held & KEY_L ? BTN_LEFT : BTN_RIGHT);
     if (hold_for) { hold_for--; send = hold; }
@@ -865,7 +865,7 @@ void retro_run(void) {
     press &= ~KEY_SELECT;
     int time = dpad_time(held);
     if (time >= 24 && time % 8 == 0 && where != ROOM) press |= held & 15;
-    if (where == ROOM) in_room(held & (63 | KEY_L | KEY_R), press, time);
+    if (where == ROOM) in_room(held & GAME_KEYS, press, time);
     else menus(press & KEY_START && where == TITLE ? BTN_A : press & ~KEY_START);
     guard_room();
     draw();

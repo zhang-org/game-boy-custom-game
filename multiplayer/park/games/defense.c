@@ -7,18 +7,19 @@
 // More people get more yetis, a little quicker, so 10 people find it about as hard as 2 (endless just grows with the crowd).
 // The yard grows with more people (a camera follows you), so the yetis come from farther away. Friends, yetis and the
 // snowman that are off the picture show at its edge.
+// At the end everyone's hits show on the picture, best first (the results page has only the stars).
 // Endless: waves keep coming, bigger and quicker, until the snowman falls. Every third wave gives it a heart back.
 #include "../park.h"
 
 enum { YETIS = 36, BALLS = 40, FXS = 24, HEARTS = 5, WAVES = 5 };
 enum { WALK = 300, WALK_DIAG = 212, COOL = 20, BALL_SPEED = 768, LIFE = 37, RANGE = 110,  // speeds in 1/256 pixel a frame, times in frames
-       WARN = 60, BONK = 50, DAZE = 26, BREAK = 150, FIRST_BREAK = 90, END = 110, SHAKE = 24 };
+       WARN = 60, BONK = 50, DAZE = 26, BREAK = 150, FIRST_BREAK = 90, END = 230, TALLY = 40, SHAKE = 24 }; // END: the last picture, with everyone's hits from TALLY on
 enum { LAZY_SEE = 4, LAZY_DAWDLE = 3, LAZY_LOOK = 2 }; // a CPU in a big crowd, for each person over 4: frames slower to see, % more dawdling and not looking
 enum { NONE, NORMAL, LITTLE, BIG };
 enum { BREATHER, FIGHT };
 enum { FX_PUFF = 1, FX_SPLAT, FX_POP, FX_LOST, FX_GOT };
 
-typedef struct { int32_t x, y; int16_t dir, cool, throw, moving, look, flip, hits, zero; } Man; // x, y: the middle of the person. dir 0 to 7: right, down right, down, ...
+typedef struct { int32_t x, y; int16_t dir, cool, throw, moving, look, flip, zero[2]; } Man; // x, y: the middle of the person. dir 0 to 7: right, down right, down, ...
 typedef struct { int32_t x, y; int16_t kind, hp, wait, daze, bonk, flash, age, by; } Yeti;     // x, y: the feet. wait: still a rumbling snow pile
 typedef struct { int32_t x, y; int16_t vx, vy, left, by; } Ball;                              // x, y: on the ground; it's drawn higher up
 typedef struct { int16_t x, y, kind, t, by, zero; } Fx;
@@ -170,6 +171,7 @@ static void apart(Defense *g, const Match *m) { // people in one place slowly sl
 
 // ---- yetis and snowballs
 static void hit(Defense *g, Match *m, Yeti *y, int by) {
+    if (by >= 0 && by < MAXP) m->own[by]++; // every snowball that hits counts, for the results
     y->flash = 10;
     y->bonk = 0; // saved!
     y->daze = y->kind == BIG ? DAZE * 2 / 3 : DAZE;
@@ -177,7 +179,6 @@ static void hit(Defense *g, Match *m, Yeti *y, int by) {
     y->x = clampi(y->x + icos(a) * back, 6 * ONE, (g->w - 6) * ONE);
     y->y = clampi(y->y + isin(a) * back, 10 * ONE, (g->h - 4) * ONE);
     if (--y->hp > 0) { sfx(m, SFX_BUMP, by); return; }
-    if (by >= 0 && by < MAXP) g->man[by].hits++;
     effect(g, FX_POP, y->x / ONE, y->y / ONE, by);
     effect(g, FX_GOT, y->x / ONE, y->y / ONE, by);
     sfx(m, SFX_POINT, by);
@@ -277,6 +278,27 @@ static void step(void *state, Match *m) {
 }
 
 // ---- the picture
+// Everyone's hits, best first (equal ones by seat), in one or two columns under "Saved!"
+static void draw_hits(const Match *m, int me) {
+    int list[MAXP], k = 0;
+    char t[16];
+    for (int p = 0; p < MAXP; p++) if (m->here[p]) {
+        int at = k++;
+        while (at > 0 && m->own[list[at - 1]] < m->own[p]) { list[at] = list[at - 1]; at--; }
+        list[at] = p;
+    }
+    if (!k) return;
+    int two = k > 5, rows = two ? (k + 1) / 2 : k, w = two ? 112 : 140, top = 88;
+    shade(two ? 6 : 50, top - 2, two ? 228 : 140, rows * 15 + 4, RGB(24, 32, 72), 26);
+    for (int i = 0; i < k; i++) {
+        int p = list[i], x = two ? 8 + i / rows * 116 : 50, y = top + 7 + i % rows * 15;
+        if (p == me) rect(x, y - 7, w - 4, 14, RGB(96, 80, 24));
+        sprite(&art_mini[m->who[p]], MINI_DOWN, x + 8, y - 1, 0);
+        text_at(x + 18, y, names[m->who[p]], p == me ? YELLOW : WHITE);
+        snprintf(t, sizeof t, m->own[p] == 1 ? "%d hit" : "%d hits", (int)m->own[p]);
+        text_at(x + w - 8 - text_width(t), y, t, WHITE);
+    }
+}
 static unsigned hash(int x, int y) { unsigned h = x * 374761393u + y * 668265263u; h = (h ^ h >> 13) * 1274126177u; return h ^ h >> 16; }
 // Yetis are drawn here and not with art(), so they can be bigger and flash
 static const char *const yeti_px[2][17] = {
@@ -539,6 +561,7 @@ static void draw(const void *state, const Match *m, int me) {
     int cy = 66;
     if (g->ending) {
         if (!m->over) text_big(120, cy, g->won ? "Saved!" : "Oh no!", g->won ? YELLOW : RED, 2);
+        if (g->ending >= TALLY && !m->over) draw_hits(m, me);
     } else if (g->phase == BREATHER && (g->wave || m->tick >= 20)) {
         cy = oy + g->sy < 112 ? 128 : 23; // away from the snowman, so its hat and scarf stay in sight
         snprintf(t, sizeof t, "Wave %d", (int)g->wave + 1);
@@ -632,4 +655,4 @@ static int demo(const void *state, const Match *m, int p, int line) {
 
 static const Endless forever = { "Stop wave after wave!", { "+: Walk to the yetis", "A: Throw. Hold A: keep throwing", "Every 3rd wave: +1 heart!" }, "waves", 1, 0 };
 const GameDef game_defense = { "Snowman Defense", "Keep the snowman standing!", { "+: Walk to the yetis", "A: Throw. Hold A: keep throwing", "5 waves. Keep its 5 hearts!" },
-                             10, 1, SONG_CATCH, GAME(Defense), start, step, draw, TEAMS_NO, icon, demo, cpu, &forever, .unused = BTN_B };
+                             10, 1, SONG_CATCH, GAME(Defense), start, step, draw, TEAMS_NO, icon, demo, cpu, &forever, .unused = BTN_B, .own = "hits" };

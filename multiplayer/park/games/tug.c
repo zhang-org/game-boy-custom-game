@@ -2,7 +2,8 @@
 // to hurt their thumb. A ring closes in over the rope every 2.5 seconds: press B as it closes for a Heave!, a big pull. B at the wrong moment makes you
 // stumble for half a second. A team's strength is the AVERAGE of its people, so a team that lost someone isn't weaker.
 // The bow in the middle of the rope must reach your team's line, or after 20 seconds the side the bow is on wins the round. First to 2 rounds, at most 5.
-// The room adds a CPU to the smaller team (.balance).
+// Random teams: the room adds a CPU to the smaller team (.balance); teams chosen by hand may be uneven, the average keeps it fair.
+// A bar at the top on each side shows how close that team is to being pulled over. The results list everyone's pulls.
 #include "../park.h"
 
 enum { LINE = 28, ROUND_TIME = 20 * 60, ROUNDS = 5, WINS = 2 };  // LINE: pixels from the middle to a team's line
@@ -94,7 +95,7 @@ static void step(void *state, Match *m) {
                 g->heaved[p] = g->beats + 1;
                 g->boost[p] += HEAVE;
                 g->star[p] = 30;
-                m->shown[p] += 3;
+                m->own[p] += 3;
                 sfx(m, SFX_PERFECT, p);
             } else if (!g->stumble[p]) {
                 g->stumble[p] = STUMBLE;
@@ -105,7 +106,7 @@ static void step(void *state, Match *m) {
         if (m->pressed[p] & BTN_A && !g->stumble[p]) {
             g->pull[p] = clampi(g->pull[p] + PRESS, 0, CAP > g->pull[p] ? CAP : g->pull[p]);
             g->steps[p]++;
-            if (!g->counted[p]) { m->shown[p]++; g->counted[p] = 10; } // mashing faster doesn't pull harder, so it doesn't count more
+            if (!g->counted[p]) { m->own[p]++; g->counted[p] = 10; } // mashing faster doesn't pull harder, so it doesn't count more
         }
     }
     int force = strength(g, m, 1) - strength(g, m, 0); // blue pulls to the right
@@ -246,6 +247,18 @@ static void draw(const void *state, const Match *m, int me) {
         rect(119, 162, 2, 10, RGB(248, 248, 248));
     }
 
+    // how close each team is to falling: under its name, a bar that fills toward the middle as the bow nears the other team's line (full: pulled over)
+    if (g->phase != READY) for (int i = 0; i < 2; i++) {
+        int w = 80, x = i ? GW - 6 - w : 6, near = clampi((i ? -g->rope : g->rope) * w / (LINE * ONE), 0, w);
+        int blink = near * 4 >= w * 3 && g->phase == PULL && m->tick / 8 % 2;
+        rect(x - 1, 17, w + 2, 7, OUTLINE);
+        rect(x, 18, w, 5, RGB(232, 240, 248));
+        int from = i ? x + w - near : x;
+        rect(from, 18, near, 5, blink ? RGB(248, 224, 48) : TEAM(i));
+        for (int k = 0; k < near; k += 6) rect(from + (i ? k : clampi(near - 2 - k, 0, near)), 18, near < 2 ? near : 2, 5, blink ? RGB(248, 144, 40) : shade_of(&both, i)); // warning stripes, moving with the front
+        rect(i ? x - 1 : x + w, 15, 1, 11, OUTLINE); // the end: over it, the team falls
+    }
+
     // the top bar
     rect(0, 0, GW, 15, OUTLINE);
     for (int i = 0; i < 2; i++) {
@@ -336,4 +349,4 @@ static int cpu(const void *state, const Match *m, int p) {
 
 const GameDef game_tug = { "Tug of War", "Pull the rope over the line!", { "A: Mash to pull the rope", "B: Heave! as the ring closes", "Bow on your side wins the round" },
                              10, 0, SONG_CLIMB_GIFT, GAME(Tug), start, step, draw, TEAMS_ALWAYS, icon, demo, cpu,
-                             .shows = SHOWS_NUMBER, .unit = "pulls", .balance = 1 };
+                             .shows = SHOWS_SCORE, .unit = "rounds", .own = "pulls", .balance = 1 };

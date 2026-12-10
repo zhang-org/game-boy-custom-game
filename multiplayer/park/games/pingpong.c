@@ -1,4 +1,4 @@
-// Ping Pong for two, the rules of Christmas Park's Ping Pong (Medium), but kinder (decision 0129): you reach farther and sooner, you walk
+// Ping Pong for two, the rules of Christmas Park's Ping Pong (Medium), but kinder (decision 0129): you reach farther, you walk
 // faster, and the ball is slower, most of all early in a rally. Christmas Park's own game (gba/) stays as it was. First to 5 points, 2 ahead.
 // You hit the ball by yourself when you stand near it. Hold A (forehand) or B (backhand) and let go at the ball for a
 // power shot; a high ball becomes a smash. Serve: hold A or B, let go when the marker is in the red box.
@@ -62,7 +62,9 @@ typedef struct {
 #define Z_MAX PX(54)
 #define REACH_X PX(34) // Christmas Park: 22 and 6. Wider here: returning was too hard (decision 0129)
 #define REACH_BACK PX(10)
-#define REACH_FRONT PX(-9) // how far the ball may still be in front of you (Christmas Park: 4)
+#define REACH_FRONT PX(-4) // the automatic swing waits until the ball is this close in front of you: Christmas Park's AUTO_HIT_FRONT, 4 (its decision 0040: later,
+                          // so there's time to start a charged hit). It was 9 here (0129), which swung too early (0132)
+#define EARLY_FRONT PX(-9) // ... but if waiting would miss the ball (it drops too low or goes out of reach), it still swings from this far in front
 #define HIT_MIN_H PX(-7)
 #define POINTS 5
 // Not in Christmas Park: its rules are for playing the computer, and two people would rally forever.
@@ -407,6 +409,12 @@ static void update_ball(Pong *g) {
     }
 }
 
+// the ball drops too low or gets out of reach by the next frame: then the automatic swing doesn't wait for REACH_FRONT
+static int soon_gone(const Pong *g, int p, int hard) {
+    Ball b = g->ball;
+    step_ball(&b);
+    return b.h < HIT_MIN_H || iabs(side(p) * b.x - g->p[p].x) > (hard ? FAST_REACH : REACH_X);
+}
 static void check_hit(Pong *g) {
     int p = !g->hitter;
     const Player *me = &g->p[p];
@@ -418,7 +426,7 @@ static void check_hit(Pong *g) {
             push(g, p, 70, PX(18));
             say(g, p, MSG_BLOCK, 40);
         }
-    } else if (g->ball.h >= HIT_MIN_H && dz >= REACH_FRONT && dz <= REACH_BACK && dx <= (hard ? FAST_REACH : REACH_X)) {
+    } else if (g->ball.h >= HIT_MIN_H && dz >= (soon_gone(g, p, hard) ? EARLY_FRONT : REACH_FRONT) && dz <= REACH_BACK && dx <= (hard ? FAST_REACH : REACH_X)) {
         if (hard) push(g, p, FLOAT_FRAMES, PX(18));
         else push(g, p, 58 - clamp(g->hits, 0, 38), PX(22)); // slow at first, faster as the rally goes on
     } else if (!g->whiffed && dz > REACH_BACK && dx <= REACH_X + PX(14)) {
@@ -744,7 +752,8 @@ static int demo(const void *state, const Match *m, int p, int line) {
 
 // A CPU needs a moment to see where the ball goes, and guesses that place a bit wrong; now and then it runs the wrong way and misses. For about
 // a fifth of the balls it holds A or B, lets go a bit early or late, and aims. It is meant to be weak: a first-time player wins about half the
-// time (decision 0129). Every ball (and every serve) is decided once, from a hash of m->seed and the score
+// time (decision 0129). Since the automatic swing waits longer (0132) the returns come a bit faster, which helps the CPU (it sees the ball
+// sooner than a person), so it runs the wrong way a little more often. Every ball (and every serve) is decided once, from a hash of m->seed and the score
 static int luck(uint32_t seed, int a, int b, int n) { uint32_t h = (seed ^ a * 0x9E3779B1u ^ b * 0x85EBCA6Bu) * 0xC2B2AE35u; h = (h ^ h >> 15) * 0x27D4EB2Fu; return (int)((h ^ h >> 13) % (uint32_t)n); }
 static int cpu(const void *state, const Match *m, int p) {
     const Pong *g = state;
@@ -770,7 +779,7 @@ static int cpu(const void *state, const Match *m, int p) {
         int wrong = (hard ? 23 : 21) + lead;
         for (frames = 0; frames < 150 && d * b.z < me->z - PX(2); frames++) step_ball(&b);
         to = d * b.x + (luck(ball, 4, 4, wrong + 1) + luck(ball, 5, 5, wrong + 1) - wrong) * PONE;
-        if (luck(ball, 6, 6, 100) < (hard ? 14 : 6) + (lead > 0 ? lead * lead * 4 : lead * 4) + g->hits) to += (luck(ball, 7, 7, 2) ? 1 : -1) * PX(48); // completely wrong, more so in a long rally
+        if (luck(ball, 6, 6, 100) < (hard ? 20 : 12) + (lead > 0 ? lead * lead * 4 : lead * 4) + g->hits) to += (luck(ball, 7, 7, 2) ? 1 : -1) * PX(48); // completely wrong, more so in a long rally
     }
     int high = g->shot == SHOT_PLAIN && g->ball.vh > 0 && speed < PX(1.6), hit = seen && luck(ball, 8, 8, 100) < (high ? 25 : hard ? 12 : 18) + bold;
     int key = me->charging ? me->charging : luck(ball, 9, 9, 4) ? (to >= me->x ? 1 : -1) : luck(ball, 10, 10, 2) ? 1 : -1, b = 0; // forehand or backhand

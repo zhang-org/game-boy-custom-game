@@ -1,24 +1,24 @@
 // Skate Race (versus, up to 10): top-down speed skating around one oval that is always fully in the picture. 3 laps, first one wins.
-// Left and Right, one after the other, are your two feet. A stroke in the green part of your beat bar (GOOD_LO to GOOD_HI frames after the
-// last one) is a full push; earlier is half a push, and the same foot twice is a weak one. Strokes faster than FAST frames apart wobble you,
-// and three wobbles in a row make you slip and fall. In the two corners (the lilac ice) hold A to lean: without it you skid out and slow down.
-// Leaning on a straight drags a little. Whoever is behind gets up to 10% more push. With more than 5 people they start in two rows (the
-// back row, a different one each race, has 14 px further to go), and skaters step sideways to make room, so a pack spreads over the ice.
-// A race takes about 50 seconds. It ends 10 seconds after the first finish, or after 2 minutes. The results show each time and the gap
-// to 1st; who didn't finish is placed by how far they got.
+// Left and Right on the D-pad are your two feet: mash them one after the other, as fast as you can (0132). Every stroke with the other
+// foot pushes you on; the same foot twice does nothing, and so does pressing both at once. Each push is a little smaller the faster you
+// already go, so very fast mashing pays, but not endlessly. Whoever is behind gets up to 10% more push. With more than 5 people they
+// start in two rows (the back row, a different one each race, has 14 px further to go), and skaters step sideways to make room, so a
+// pack spreads over the ice. A race takes about 50 seconds. It ends 10 seconds after the first finish, or after 2 minutes. The results
+// show each time and the gap to 1st; who didn't finish is placed by how far they got.
 #include "../park.h"
 
 enum { CX = 120, CY = 90, A = 46, R = 50, W = 18, // the oval: two straights 2A long, two half circles of radius R; the ice is 2W wide
        S = 2 * A, C = 157, HALF = S + C, LAP = 2 * HALF, LAPS = 3, START_S = 34, // C: the length of a corner, pi R
-       FAST = 7, GOOD_LO = 14, GOOD_HI = 26, BAR = 32, PUSH = 25, // frames between strokes; a stroke adds gap * PUSH / 16 to v
-       SAFE = 124, SLIP = 45, LAST = 120 * 60, WAIT = 10 * 60,
+       PUSH = 26, TOP = 300, BAR_W = 64, // a stroke adds PUSH * (TOP - v) / TOP to v
+       LAST = 120 * 60, WAIT = 10 * 60,
        EDGE = W - 4, ROOM_ALONG = 14, ROOM_ACROSS = 9 }; // EDGE: the furthest a skater goes from the middle line. ROOM: how close two skaters get
-enum { W_NONE, W_GOOD, W_EARLY, W_FAST, W_FOOT, W_LEAN, W_SLIP, W_LAP, W_LAST };
+enum { W_NONE, W_FOOT, W_LAP, W_LAST };
 typedef struct {
     int32_t prog, v, fin, last; // prog: how far along the race, in 1/256 px. last: the frame of the last stroke
-    int16_t down, word_t, skid, wob_t, kick; // frames: lying down, word left, skidding out (0 to 10), wobbles forgotten, stroke picture
+    int16_t word_t, kick;       // frames: word left, stroke picture
     int8_t lane, home;          // where across the ice, in px from the middle line; home: where you start and drift back to
-    uint8_t foot, wob, word, lean, strokes; // foot: 1 left, 2 right, the last one used
+    uint8_t foot, word;         // foot: 1 left, 2 right, the last one used
+    uint16_t strokes;
 } Skater;
 typedef struct {
     Skater s[MAXP];
@@ -27,7 +27,6 @@ typedef struct {
 
 // ---- the oval. s is along the middle line from the left end of the bottom straight, going right (counter-clockwise on screen); d is outwards
 static int fsin(int a256) { int a = a256 >> 8 & 255, f = a256 & 255; return (isin(a) * (256 - f) + isin(a + 1) * f) >> 8; } // a256: angle * 256
-static int corner_at(int32_t s) { s %= LAP * ONE; return s % (HALF * ONE) >= S * ONE; }
 static void spot(int32_t s, int d, int *x, int *y, int *head) { // x, y in 1/256 px; head: the way you go, 0 right, 64 down
     s %= LAP * ONE;
     if (s < 0) s += LAP * ONE;
@@ -63,43 +62,22 @@ static void say(Skater *s, int word) { s->word = word; s->word_t = 50; }
 
 static void move(Skate *g, Match *m, int p, int32_t leader) {
     Skater *s = &g->s[p];
-    int pressed = s->fin ? 0 : m->pressed[p], held = s->fin ? 0 : m->held[p];
-    int32_t at = START_S * ONE + s->prog;
-    int corner = corner_at(at);
+    int pressed = s->fin ? 0 : m->pressed[p] & (BTN_LEFT | BTN_RIGHT);
     if (s->word_t) s->word_t--;
     if (s->kick) s->kick--;
-    if (s->wob_t && !--s->wob_t) s->wob = 0;
-    s->lean = (held & BTN_A) && !s->down;
-    if (s->down) { if (!--s->down) s->last = m->tick; }
-    else if (pressed & (BTN_LEFT | BTN_RIGHT)) {
-        int foot = pressed & BTN_LEFT ? 1 : 2, gap = m->tick - s->last;
-        if ((pressed & BTN_LEFT) && (pressed & BTN_RIGHT)) foot = s->foot == 1 ? 2 : 1; // both at once: the right one
-        s->last = m->tick; s->kick = 10; s->strokes++; // every stroke, even a hurried one
-        if (gap < FAST) { // mashing
-            s->wob++; s->wob_t = 50;
-            if (s->wob >= 3) { s->down = SLIP; s->wob = 0; s->v -= s->v / 4; s->kick = 0; say(s, W_SLIP); sfx(m, SFX_WIPEOUT, p); }
-            else { say(s, W_FAST); sfx(m, SFX_HB_TIRED, p); }
-        } else {
-            int push = clampi(gap, 0, GOOD_HI) * PUSH / 16;
-            if (gap < GOOD_LO) { push /= 2; say(s, W_EARLY); }
-            else if (foot != s->foot) { say(s, W_GOOD); sfx(m, SFX_WHOOSH, p); }
-            if (foot == s->foot) { push /= 3; say(s, W_FOOT); sfx(m, SFX_MISS, p); }
+    if (pressed == BTN_LEFT || pressed == BTN_RIGHT) { // both at once: nothing
+        int foot = pressed == BTN_LEFT ? 1 : 2;
+        if (foot == s->foot) { if (s->word != W_FOOT || s->word_t < 30) { say(s, W_FOOT); sfx(m, SFX_MISS, p); } } // the same foot twice: no push
+        else {
+            int push = PUSH * clampi(TOP - s->v, 0, TOP) / TOP;
             push += push * clampi(leader - s->prog, 0, 200 * ONE) / (2000 * ONE); // catch-up
-            s->v += push; s->foot = foot;
+            s->v += push; s->foot = foot; s->last = m->tick; s->kick = 6; s->strokes++;
+            if (s->strokes % 4 == 0) sfx(m, SFX_WHOOSH, p);
         }
     }
     // gliding
     s->v -= (s->v * 40 + 2048) >> 12;
-    if (s->down) s->v -= s->v / 24;
-    else if (s->fin) s->v -= s->v / 40;
-    else if (corner && !s->lean && s->v > SAFE) { // skidding out
-        s->v -= (s->v - SAFE + 7) / 8;
-        if (!s->skid) { say(s, W_LEAN); sfx(m, SFX_SNOW_ROLL, p); }
-        if (s->skid < 10) s->skid++;
-    } else {
-        if (s->skid) s->skid--;
-        if (!corner && s->lean) s->v -= s->v / 160;
-    }
+    if (s->fin) s->v -= s->v / 40;
     if (s->v < 0) s->v = 0;
     int lap = s->prog / (LAP * ONE);
     s->prog += s->v;
@@ -155,7 +133,6 @@ static void step(void *state, Match *m) {
 #define SNOW RGB(236, 242, 250)
 #define INK RGB(32, 24, 40)
 #define ICE RGB(196, 228, 248)
-#define BEND RGB(216, 212, 248)
 static const char *const tree_art[] = {
     "........Y........",
     ".......YYY.......",
@@ -195,7 +172,7 @@ static void rink(int tick) {
         band(y, R + W + 4, RGB(208, 40, 48)); // the red boards
         band(y, R + W + 2, RGB(248, 248, 248));
         band(y, R + W + 1, RGB(104, 136, 192));
-        band(y, R + W, BEND);
+        band(y, R + W, ICE);
         if (dy >= R - W - 1 && dy <= R + W) rect(CX - A, y, 2 * A + 1, 1, ICE); // the straights
         band(y, R - W, RGB(88, 128, 200));
         band(y, R - W - 1, RGB(248, 248, 248));
@@ -204,7 +181,7 @@ static void rink(int tick) {
     for (int i = 0; i < 50; i++) { // scratches in the ice
         int x, y, h, k = i * 7919 % LAP;
         spot(k * ONE, (i * 13 % 31) - 15, &x, &y, &h);
-        rect((x >> 8) - 2, y >> 8, 5, 1, corner_at(k * ONE) ? RGB(232, 228, 252) : RGB(224, 244, 252));
+        rect((x >> 8) - 2, y >> 8, 5, 1, RGB(224, 244, 252));
     }
     for (int k = 0; k < LAP; k += 9) { int x, y, h; spot(k * ONE, 0, &x, &y, &h); rect(x >> 8, y >> 8, 2, 1, RGB(164, 200, 236)); } // the middle line
     for (int c = 0; c < 2; c++) for (int i = 0; i < 3; i++) { // arrows in the corners: the way to go
@@ -235,7 +212,7 @@ static void pointer(int x, int y, int way, int color) { // a small triangle poin
 
 static void draw(const void *state, const Match *m, int me) {
     const Skate *g = state;
-    static const char *const words[] = { "", "Good!", "Early", "Too fast!", "Other foot!", "Hold A!", "Slip!", "Next lap!", "Last lap!" };
+    static const char *const words[] = { "", "Other foot!", "Next lap!", "Last lap!" };
     char t[32];
     rink(m->tick);
     // the middle: your lap, big
@@ -254,7 +231,7 @@ static void draw(const void *state, const Match *m, int me) {
         if (!m->here[p]) continue;
         const Skater *s = &g->s[p];
         int x, y, h, i = n++;
-        spot(START_S * ONE + s->prog, clampi(s->lane + s->skid / 2, -W + 2, W - 2), &x, &y, &h);
+        spot(START_S * ONE + s->prog, clampi(s->lane, -W + 2, W - 2), &x, &y, &h);
         while (i > 0 && ys[i - 1] > y) { who[i] = who[i - 1]; ys[i] = ys[i - 1]; xs[i] = xs[i - 1]; hs[i] = hs[i - 1]; i--; }
         who[i] = p; ys[i] = y; xs[i] = x; hs[i] = h;
     }
@@ -262,18 +239,8 @@ static void draw(const void *state, const Match *m, int me) {
         int p = who[i], x = xs[i] >> 8, y = (ys[i] >> 8) - 5, h = hs[i];
         const Skater *s = &g->s[p];
         int right = h < 32 || h >= 224, left = h >= 96 && h < 160, f = right || left ? MINI_SIDE : h < 96 ? MINI_DOWN : MINI_UP;
-        if (s->wob) x += m->tick / 2 % 2 * 2 - 1;
-        if (s->skid > 2) for (int k = 0; k < 2; k++) { int sx, sy, sh; spot(START_S * ONE + s->prog - (6 + k * 6) * ONE, s->lane + s->skid / 2 + 3 + k * 2, &sx, &sy, &sh); sprite(&art_puff, (m->tick / 6 + k) % 3, sx >> 8, sy >> 8, k); }
-        if (s->down) mini(m, p, MINI_LYING, x, y + 2, left, me);
-        else if (s->fin && s->v < 60) mini(m, p, MINI_CHEER, x, y - m->tick / 8 % 2, 0, me);
+        if (s->fin && s->v < 60) mini(m, p, MINI_CHEER, x, y - m->tick / 8 % 2, 0, me);
         else mini(m, p, f + (s->kick ? s->foot : 0), x, y, left, me);
-    }
-    // your corner hint, right over you
-    if (me >= 0 && m->here[me]) {
-        const Skater *s = &g->s[me];
-        int x, y, h;
-        spot(START_S * ONE + s->prog, s->lane, &x, &y, &h);
-        if (!s->fin && !s->down && !s->lean && corner_at(START_S * ONE + s->prog) && s->v > SAFE - 10 && m->tick / 10 % 3) text(clampi(x >> 8, 30, GW - 30), clampi((y >> 8) - 30, 24, 150), "Hold A!", RED);
     }
 
     // top: lap, time, place
@@ -291,22 +258,18 @@ static void draw(const void *state, const Match *m, int me) {
         text(120, 8, t, s->fin ? YELLOW : WHITE);
     }
 
-    // bottom: your beat bar
+    // bottom: your speed, and which foot is next
     rect(0, 164, GW, 16, RGB(24, 32, 80)); rect(0, 164, GW, 1, INK);
     if (me >= 0 && m->here[me]) {
         const Skater *s = &g->s[me];
-        int x0 = 88, gap = clampi(m->tick - s->last, 0, BAR);
-        rect(x0 - 1, 167, BAR * 2 + 3, 10, INK);
-        rect(x0, 168, FAST * 2, 8, RGB(200, 64, 64));
-        rect(x0 + FAST * 2, 168, (GOOD_LO - FAST) * 2, 8, RGB(232, 192, 64));
-        rect(x0 + GOOD_LO * 2, 168, (GOOD_HI - GOOD_LO) * 2, 8, RGB(80, 200, 96));
-        rect(x0 + GOOD_HI * 2, 168, (BAR - GOOD_HI) * 2 + 1, 8, RGB(112, 128, 168));
-        if (!s->fin && !s->down) rect(x0 + gap * 2 - 1, 166, 3, 12, gap >= GOOD_LO && gap <= GOOD_HI ? RGB(248, 248, 248) : RGB(248, 232, 120));
-        int next = s->foot == 1 ? 2 : 1, bob = m->tick / 8 % 2;
-        pointer(x0 - 9 - (next == 1) * bob, 172, 0, next == 1 && !s->fin ? RGB(248, 224, 48) : RGB(96, 104, 144));
-        pointer(x0 + BAR * 2 + 10 + (next == 2) * bob, 172, 1, next == 2 && !s->fin ? RGB(248, 224, 48) : RGB(96, 104, 144));
-        if (s->down) text(42, 172, "Slip!", WHITE);
-        else if (s->word_t && s->word) text(202, 172, words[s->word], s->word == W_GOOD || s->word == W_LAP || s->word == W_LAST ? YELLOW : WHITE);
+        int x0 = 88, w = BAR_W, fill = clampi(s->v * w / 220, 0, w);
+        rect(x0 - 1, 167, w + 2, 10, INK);
+        rect(x0, 168, w, 8, RGB(56, 64, 104));
+        for (int i = 0; i < fill; i++) rect(x0 + i, 168, 1, 8, i < w / 2 ? RGB(80, 200, 96) : i < w * 4 / 5 ? RGB(232, 192, 64) : RGB(240, 96, 64));
+        int next = s->foot == 1 ? 2 : s->foot == 2 ? 1 : 0, bob = m->tick / 4 % 2;
+        pointer(x0 - 9 - (next != 2) * bob, 172, 0, next != 2 && !s->fin ? RGB(248, 224, 48) : RGB(96, 104, 144));
+        pointer(x0 + w + 9 + (next != 1) * bob, 172, 1, next != 1 && !s->fin ? RGB(248, 224, 48) : RGB(96, 104, 144));
+        if (s->word_t && s->word) text(202, 172, words[s->word], s->word == W_FOOT ? WHITE : YELLOW);
         else if (m->tick < 240 && !s->fin) text(40, 172, "Left Right", WHITE);
     }
 }
@@ -326,40 +289,36 @@ static void icon(int x, int y, int tick) { // two skaters race round a little ov
     }
 }
 
-enum { CPU_BEAT = 19, CPU_BEAT_BAD = 12, CPU_LEAN = 80, CPU_LEAN_BAD = 50, CPU_SAME = 20, CPU_SAME_BAD = 60, CPU_HURRY = 8, CPU_REST = 40 }; // per 1000 for SAME, HURRY, REST
+enum { CPU_GAP = 7, CPU_GAP_BAD = 14, CPU_SAME = 30, CPU_SAME_BAD = 70, CPU_REST = 25 }; // frames between strokes; per 1000 for SAME and REST
 static int next_foot(const Skater *s) { return s->foot == 1 ? BTN_RIGHT : BTN_LEFT; }
+static int same_foot(const Skater *s) { return s->foot == 2 ? BTN_RIGHT : BTN_LEFT; }
 static int demo(const void *state, const Match *m, int p, int line) {
     const Skate *g = state;
     const Skater *s = &g->s[p];
-    int gap = m->tick - s->last, b = 0, corner = corner_at(START_S * ONE + s->prog);
-    if (s->fin || s->down) return 0;
-    if (corner && !(line == 2 && p == 1)) b |= BTN_A; // line 2: seat 1 forgets to lean and skids
-    if (line == 1 && p == 0) return gap >= 3 ? next_foot(s) : 0; // mashing: wobble, wobble, slip
-    if (gap >= 16 + p * 3) b |= next_foot(s);
-    return b;
+    int gap = m->tick - s->last;
+    if (s->fin) return 0;
+    if (line == 1 && p == 0) return gap >= 3 ? next_foot(s) : 0; // mashing hard: the fastest one
+    if (line == 2 && p == 0) return gap >= 10 && gap < 14 ? same_foot(s) : gap >= 18 ? next_foot(s) : 0; // the same foot again: no push, then the other one
+    return gap >= 7 + p * 2 ? next_foot(s) : 0;
 }
 
-// A CPU has a form for each race (luck 5: 0 is its best day, 99 its worst). Its beat is steady, 17 to 25 frames, but slower on a bad day;
-// it leans in 85% of the corners on a good day and 40% on a bad one, and leans a little late. Now and then it uses the same foot twice,
-// takes a rest, or (rarely) hurries three strokes and slips. Because the form changes from race to race, a better player wins more
-// often, step by step: sim.sh against a casual bot (build/skate-bots), a sloppy beginner wins about a third, a steady one about two thirds.
-// Luck: a hash of m->luck, the seat, the corner and the stroke
+// A CPU has a form for each race (luck 5: 0 is its best day, 99 its worst). It mashes steadily, a stroke every 5 to 23 frames (slower on a
+// bad day), now and then hits the same foot twice (which does nothing) or takes a short rest. Because the form changes from race to race,
+// a better player wins more often, step by step: sim.sh against a mashing bot (build/skate-bots/mash.c), a sloppy beginner (about 5
+// strokes a second, looking away now and then) wins about 40%, a steady one (7 a second) about 80%, a fast one nearly always.
+// Luck: a hash of m->luck, the seat and the stroke
 static int luck(const Match *m, int p, int a, int b, int n) { uint32_t h = ((uint32_t)m->luck ^ a * 0x9E3779B1u ^ b * 0x85EBCA6Bu ^ p * 0x27D4EB2Fu) * 0xC2B2AE35u; h = (h ^ h >> 15) * 0x27D4EB2Fu; return (int)((h ^ h >> 13) % (uint32_t)n); }
 static int cpu(const void *state, const Match *m, int p) {
     const Skate *g = state;
     const Skater *s = &g->s[p];
-    int32_t at = START_S * ONE + s->prog;
-    int gap = m->tick - s->last, b = 0, bend = at / (HALF * ONE), into = (at % (HALF * ONE) - S * ONE) >> 8;
-    int form = luck(m, p, 5, 0, 100), n = s->strokes;
-    if (s->fin || s->down) return 0;
-    if (corner_at(at) && luck(m, p, 1, bend, 100) < CPU_LEAN - form * CPU_LEAN_BAD / 100 && into > 8 + luck(m, p, 2, bend, 30)) b |= BTN_A;
-    int r = luck(m, p, 3, n, 1000), want = CPU_BEAT + form * CPU_BEAT_BAD / 100 + luck(m, p, 4, n, 9) - 4;
-    if (r < CPU_HURRY || (s->wob && luck(m, p, 6, s->strokes, 3))) want = 4; // hurrying: wobble, wobble, slip (usually)
-    else if (r < CPU_HURRY + CPU_REST) want += 12 + r % 10;  // a short rest
-    if (gap < want) return b;
-    int same = luck(m, p, 7, n, 1000) < CPU_SAME + form * CPU_SAME_BAD / 100;
-    return b | (same ? (s->foot == 2 ? BTN_RIGHT : BTN_LEFT) : next_foot(s));
+    int gap = m->tick - s->last, form = luck(m, p, 5, 0, 100), n = s->strokes;
+    if (s->fin) return 0;
+    int want = CPU_GAP + form * CPU_GAP_BAD / 100 + luck(m, p, 4, n, 5) - 2, r = luck(m, p, 3, n, 1000);
+    if (r < CPU_REST) want += 20 + r; // a short rest
+    if (gap < want) return 0;
+    if (luck(m, p, 7, n, 1000) < CPU_SAME + form * CPU_SAME_BAD / 100) return gap < want + 3 ? same_foot(s) : gap < want + 5 ? 0 : next_foot(s); // the same foot first
+    return next_foot(s);
 }
 
-const GameDef game_skate = { "Skate Race", "Three laps. First one wins!", { "Left, Right: Skate in rhythm", "Mash: You wobble and slip!", "Hold A: Lean in the corners" },
-                             10, 0, SONG_LIGHTS, GAME(Skate), start, step, draw, TEAMS_NO, icon, demo, cpu, .shows = SHOWS_TIME, .unused = BTN_B };
+const GameDef game_skate = { "Skate Race", "Three laps. First one wins!", { "Left, Right: Skate, one by one", "Mash Left, Right: Go faster!", "Same one twice: No push" },
+                             10, 0, SONG_LIGHTS, GAME(Skate), start, step, draw, TEAMS_NO, icon, demo, cpu, .shows = SHOWS_TIME, .unused = BTN_A | BTN_B };

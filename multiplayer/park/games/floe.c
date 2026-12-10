@@ -3,25 +3,27 @@
 // - The tilt follows the middle of all the weight (people, presents, penguins and the floe itself), a little late, so it's calm.
 // - Level: nothing moves. A bit tilted: presents slide downhill. Very tilted: people slip too (never faster than they walk),
 //   and penguins flop on their bellies. Whatever slides past the edge falls in: a present is lost, a person climbs back on.
-// - Walk into a present to push it: it goes in front of you the way you walk, and glides on a little when you stop.
-//   Push it into Santa's sack in the middle: saved, and its weight is gone. Pushing is meant to be easy (0130):
-//   a present next to someone doesn't slide, a person never pushes one off, only a tilt slides one off,
-//   and by the rim a present creeps back in so you can always get behind it.
+// - A grabs the present next to you and you carry it over your head (0132), as fast as you walk. A again puts it down in front
+//   of you; walking into Santa's sack in the middle puts it in: saved, and its weight is gone. A carried present weighs where you are.
+//   Carrying is meant to be easy: the reach is generous, a present next to someone doesn't slide, and by the rim a present creeps
+//   back in. If you slip into the sea, the present stays on the floe.
+// - B is a dash (0132): a short burst the way you walk (or look), then a moment before the next one. Never off the floe.
 // - More people: more presents land (0130), and each one weighs more, so 10 people find it about as hard as 2.
-// - 90 seconds. Stars: how few presents were lost (the ones still on the floe at the end count as saved).
+// - 90 seconds. Stars: how few presents were lost (the ones still on the floe or carried at the end count as saved).
 // - The floe is bigger with more people (decision 0129), and then the camera follows you. A map in the corner shows everyone
 //   and the weight, and people off the picture get a marker at its edge.
 #include "../park.h"
 
 enum { TIME = 90 * 60, GIFTS = 40, PENGS = 4, FX = 16 };
 enum { LEVEL = 160, TIPPY = 420, FULL = 1000 };  // tilt in 1/1000 of the floe's radius. Up to LEVEL nothing slides; past TIPPY people slip
-enum { WALK = 280, WALK_DIAG = 198, SLIP = 150, GIFT_ACC = 14, WADDLE = 64, SAFE = 50, SWIM = 90, DROP = 75, SACK = 15, PUSH = 14, CREEP = 48 };
-enum { NONE, FALLING, SITTING, SINKING };                 // a present
+enum { WALK = 280, WALK_DIAG = 198, SLIP = 150, GIFT_ACC = 14, WADDLE = 64, SAFE = 50, SWIM = 90, DROP = 75, SACK = 15, HOLD = 14, CREEP = 48 };
+enum { REACH = 18, BAG = 20, DASH = 720, DASH_DIAG = 510, DASH_T = 12, COOL = 50 }; // grab reach and how near the sack, in px; the dash: speed, frames, frames before the next
+enum { NONE, FALLING, SITTING, SINKING, CARRIED };        // a present. Carried: t is who has it
 enum { P_NONE, P_HOP, P_WADDLE, P_LEAVE, P_SLIDE };       // a penguin
 enum { FX_SPLASH, FX_SPARKLE, FX_DIVE };
 enum { M_FLOE = 20, M_GUY = 6 };                          // weights. A present weighs 2 x players + 3, a penguin 2 x players + 6
 
-typedef struct { int32_t x, y; uint8_t look, flip, moving; int8_t dx, dy, zero[3]; int16_t wet, safe; } Guy;            // 1/256 px from the floe's middle
+typedef struct { int32_t x, y; uint8_t look, flip, moving; int8_t dx, dy, ddx, ddy, zero; int16_t wet, safe, dash, cool, carry, zero2; } Guy; // 1/256 px from the floe's middle. carry: present + 1
 typedef struct { int32_t x, y; int16_t vx, vy; uint8_t st, color, zero[2]; int16_t t, zero2; } Gift;
 typedef struct { int32_t x, y; int16_t vx, vy; uint8_t st, flip, zero[2]; int16_t t, life, tx, ty; } Peng;
 typedef struct { int16_t x, y; uint8_t kind, t; } Fx;
@@ -46,7 +48,7 @@ static void effect(Floe *g, int kind, int x, int y) { g->fx[g->next_fx++ % FX] =
 static int gift_weight(const Floe *g) { return 2 * g->n + 3; }
 static int peng_weight(const Floe *g) { return 2 * g->n + 6; }
 static int on_floe(const Floe *g, const Match *m, int p) { return m->here[p] && !g->guy[p].wet; }
-static int sitting(const Floe *g) { int n = 0; for (int i = 0; i < GIFTS; i++) n += g->gift[i].st == SITTING; return n; }
+static int sitting(const Floe *g) { int n = 0; for (int i = 0; i < GIFTS; i++) n += g->gift[i].st == SITTING || g->gift[i].st == CARRIED; return n; } // on the floe or carried
 static int stars(const Floe *g) {
     int all = g->saved + sitting(g) + g->lost;
     return g->lost * 6 <= all ? 3 : g->lost * 5 <= all * 2 ? 2 : g->lost * 3 <= all * 2 ? 1 : 0;
@@ -73,7 +75,7 @@ static void tilt(Floe *g, const Match *m) {
     int64_t sx = 0, sy = 0, mass = M_FLOE;
     #define ADD(w, px, py) do { sx += (int64_t)(w) * (px) * 1000 / (g->rx * ONE); sy += (int64_t)(w) * (py) * 1000 / (g->ry * ONE); mass += (w); } while (0)
     for (int p = 0; p < MAXP; p++) if (on_floe(g, m, p)) ADD(M_GUY, g->guy[p].x, g->guy[p].y);
-    for (int i = 0; i < GIFTS; i++) if (g->gift[i].st == SITTING) ADD(gift_weight(g), g->gift[i].x, g->gift[i].y);
+    for (int i = 0; i < GIFTS; i++) if (g->gift[i].st == SITTING || g->gift[i].st == CARRIED) ADD(gift_weight(g), g->gift[i].x, g->gift[i].y);
     for (int i = 0; i < PENGS; i++) { const Peng *q = &g->peng[i]; if (q->st > P_HOP || (q->st == P_HOP && q->t > 12)) ADD(peng_weight(g), q->x, q->y); }
     #undef ADD
     int x = (int)(sx / mass), y = (int)(sy / mass), d = isqrt((int64_t)x * x + (int64_t)y * y);
@@ -110,26 +112,62 @@ static int toward(int32_t *x, int32_t *y, int tx, int ty, int v) { // tx, ty in 
     return 0;
 }
 
+static int near_gift(const Floe *g, int x, int y, int reach) { // the nearest present on the floe within reach px of x, y (1/256 px), or -1
+    int best = -1;
+    int64_t near = (int64_t)reach * reach * ONE * ONE;
+    for (int i = 0; i < GIFTS; i++) {
+        const Gift *k = &g->gift[i];
+        if (k->st != SITTING) continue;
+        int64_t dx = k->x - x, dy = (int64_t)(k->y - y) * 3 / 2, d = dx * dx + dy * dy;
+        if (d < near) { near = d; best = i; }
+    }
+    return best;
+}
+static void put_down(Floe *g, Guy *u, int x, int y) { // the present you carry, at x, y
+    Gift *k = &g->gift[u->carry - 1];
+    k->st = SITTING; k->x = x; k->y = y; k->vx = k->vy = 0; k->t = 0;
+    u->carry = 0;
+}
 static void step_people(Floe *g, Match *m) {
     for (int p = 0; p < MAXP; p++) {
         Guy *u = &g->guy[p];
-        if (!m->here[p]) continue;
+        if (!m->here[p]) { if (u->carry) put_down(g, u, u->x, u->y); continue; }
         if (u->wet) { // swimming back, then up onto the floe a bit further in
             if (--u->wet == 0) { u->x = u->x * 60 / 100; u->y = u->y * 60 / 100; u->safe = SAFE; sfx(m, SFX_JUMP, p); }
             continue;
         }
         if (u->safe) u->safe--;
+        if (u->cool) u->cool--;
         int b = m->held[p], dx = !!(b & BTN_RIGHT) - !!(b & BTN_LEFT), dy = !!(b & BTN_DOWN) - !!(b & BTN_UP), v = dx && dy ? WALK_DIAG : WALK;
+        if ((m->pressed[p] & BTN_B) && !u->cool) { // a dash: the way you walk, or else the way you look
+            int ex = dx, ey = dy;
+            if (!ex && !ey) { if (u->look == 2) ex = u->flip ? -1 : 1; else ey = u->look ? -1 : 1; }
+            u->ddx = ex; u->ddy = ey; u->dash = DASH_T; u->cool = DASH_T + COOL;
+            sfx(m, SFX_JUMP, p);
+        }
+        if (u->dash) { u->dash--; dx = u->ddx; dy = u->ddy; v = dx && dy ? DASH_DIAG : DASH; }
         u->moving = dx || dy; u->dx = dx; u->dy = dy;
         if (dx) { u->look = 2; u->flip = dx < 0; } else if (dy) u->look = dy < 0;
         if (dx && can_walk(g, u->x, u->y, u->x + dx * v, u->y)) u->x += dx * v;
         if (dy && can_walk(g, u->x, u->y, u->x, u->y + dy * v)) u->y += dy * v;
+        if (m->pressed[p] & BTN_A) { // grab the present next to you, or put yours down in front of you
+            if (u->carry) {
+                int fx = u->look == 2 ? (u->flip ? -10 : 10) : 0, fy = u->look == 2 ? 0 : u->look ? -7 : 7;
+                if (!inside(g, u->x + fx * ONE, u->y + fy * ONE, 94)) fx = fy = 0;
+                put_down(g, u, u->x + fx * ONE, u->y + fy * ONE);
+                sfx(m, SFX_LAND, p);
+            } else {
+                int i = near_gift(g, u->x, u->y, REACH);
+                if (i >= 0) { g->gift[i].st = CARRIED; g->gift[i].t = p; u->carry = i + 1; sfx(m, SFX_HOP, p); }
+            }
+        }
         int s = u->safe ? 0 : slip(g, TIPPY, SLIP);
         if (s) { u->x += g->tx * s / g->mag; u->y += g->ty * s / g->mag; }
         if (!inside(g, u->x, u->y, 100)) {
+            if (u->carry) put_down(g, u, u->x * 85 / 100, u->y * 85 / 100); // the present stays on the floe
             effect(g, FX_SPLASH, u->x, u->y);
             u->x = u->x * 106 / 100; u->y = u->y * 106 / 100;
-            u->wet = SWIM; g->dunks++;
+            u->wet = SWIM; u->dash = 0; g->dunks++;
             sfx(m, SFX_SPLASH, EVERYONE);
         }
     }
@@ -148,9 +186,15 @@ static int held(const Floe *g, const Match *m, const Gift *k) { // someone right
     for (int p = 0; p < MAXP; p++) {
         const Guy *u = &g->guy[p];
         int dx = k->x - u->x, dy = (k->y - u->y) * 3 / 2;
-        if (on_floe(g, m, p) && (int64_t)dx * dx + (int64_t)dy * dy < (int64_t)PUSH * PUSH * ONE * ONE) return 1;
+        if (on_floe(g, m, p) && (int64_t)dx * dx + (int64_t)dy * dy < (int64_t)HOLD * HOLD * ONE * ONE) return 1;
     }
     return 0;
+}
+static int in_sack(const Floe *g, int x, int y, int r) { int dx = x / ONE, dy = y / ONE * g->rx / g->ry; return dx * dx + dy * dy < r * r; }
+static void saved(Floe *g, Match *m, Gift *k) {
+    k->st = NONE; g->saved++;
+    effect(g, FX_SPARKLE, 0, -6 * ONE);
+    sfx(m, SFX_POINT, EVERYONE);
 }
 static void step_gifts(Floe *g, Match *m) {
     int s = slip(g, LEVEL, GIFT_ACC * g->rx / 96); // the same time to slide off on a bigger floe
@@ -158,6 +202,12 @@ static void step_gifts(Floe *g, Match *m) {
         Gift *k = &g->gift[i];
         if (k->st == FALLING) { if (--k->t <= 0) { k->st = SITTING; g->landed++; sfx(m, SFX_LAND, EVERYONE); } continue; }
         if (k->st == SINKING) { if (--k->t <= 0) k->st = NONE; continue; }
+        if (k->st == CARRIED) { // over the head of whoever carries it, and into the sack when they walk into it
+            Guy *u = &g->guy[k->t];
+            k->x = u->x; k->y = u->y;
+            if (in_sack(g, u->x, u->y, BAG)) { u->carry = 0; saved(g, m, k); }
+            continue;
+        }
         if (k->st != SITTING) continue;
         int downhill = s && !held(g, m, k);
         if (downhill) { k->vx += g->tx * s / g->mag; k->vy += g->ty * s / g->mag; }
@@ -165,26 +215,7 @@ static void step_gifts(Floe *g, Match *m) {
         if (!downhill) { k->vx -= (k->vx > 0) - (k->vx < 0); k->vy -= (k->vy > 0) - (k->vy < 0); } // and then stop
         if (!downhill && !inside(g, k->x + k->vx, k->y + k->vy, 94) && far_out(g, k->x + k->vx, k->y + k->vy) > far_out(g, k->x, k->y)) k->vx = k->vy = 0; // only a tilt slides them off
         k->x += k->vx; k->y += k->vy;
-        if (!downhill && !inside(g, k->x, k->y, 75)) { int32_t x = k->x, y = k->y; toward(&x, &y, 0, 0, CREEP); k->x = x; k->y = y; } // the rim is raised a little: near it, a present creeps back in, so you can get behind it
-        for (int p = 0; p < MAXP; p++) { // pushed by whoever walks into it
-            Guy *u = &g->guy[p];
-            if (!on_floe(g, m, p)) continue;
-            int dx = k->x - u->x, dy = (k->y - u->y) * 3 / 2, d = isqrt((int64_t)dx * dx + (int64_t)dy * dy);
-            if (d >= PUSH * ONE) continue;
-            int v = u->dx && u->dy ? WALK_DIAG : WALK, ox, oy, walk = u->moving && (int64_t)(dx * u->dx + dy * u->dy) * 512 > (int64_t)d * (u->dx && u->dy ? 362 : 256); // walking at it, not past it
-            if (walk) { // walking into it: it goes in front of you, the way you walk, and slides on when you stop
-                ox = k->x - u->x; oy = k->y - u->y;
-                ox += (u->dx * v * 12 / WALK * ONE - ox) / 3; oy += (u->dy * v * 8 / WALK * ONE - oy) / 3; // straightens up in front of you
-            } else { // standing against it: it just doesn't go through you
-                if (d >= 11 * ONE) continue;
-                if (d == 0) { dx = u->flip ? -ONE : ONE; dy = 0; d = ONE; }
-                ox = (int)((int64_t)dx * 11 * ONE / d); oy = (int)((int64_t)dy * 11 * ONE / d) * 2 / 3;
-            }
-            if (inside(g, u->x + ox, u->y + oy, 96) || far_out(g, u->x + ox, u->y + oy) < far_out(g, k->x, k->y)) {
-                k->x = u->x + ox; k->y = u->y + oy;
-                if (walk) { k->vx = u->dx * v * 9 / 8; k->vy = u->dy * v * 9 / 8; }
-            } else { k->vx = k->vy = 0; u->x = k->x - ox; u->y = k->y - oy; } // a person never pushes a present off the floe: they stop behind it
-        }
+        if (!downhill && !inside(g, k->x, k->y, 75)) { int32_t x = k->x, y = k->y; toward(&x, &y, 0, 0, CREEP); k->x = x; k->y = y; } // the rim is raised a little: near it, a present creeps back in
         for (int j = i + 1; j < GIFTS; j++) { // presents don't stand on each other
             Gift *o = &g->gift[j];
             if (o->st != SITTING) continue;
@@ -193,12 +224,8 @@ static void step_gifts(Floe *g, Match *m) {
             int px = dx > 0 ? 48 : dx < 0 ? -48 : 48, py = dy > 0 ? 24 : dy < 0 ? -24 : 0;
             k->x -= px; o->x += px; k->y -= py; o->y += py;
         }
-        int dx = k->x / ONE, dy = k->y / ONE * g->rx / g->ry;
-        if (dx * dx + dy * dy < SACK * SACK) { // into Santa's sack
-            k->st = NONE; g->saved++;
-            effect(g, FX_SPARKLE, 0, -6 * ONE);
-            sfx(m, SFX_POINT, EVERYONE);
-        } else if (!inside(g, k->x, k->y, 100)) {
+        if (in_sack(g, k->x, k->y, SACK)) saved(g, m, k); // put down (or slid) into Santa's sack
+        else if (!inside(g, k->x, k->y, 100)) {
             k->st = SINKING; k->t = 40; g->lost++;
             effect(g, FX_SPLASH, k->x, k->y);
             sfx(m, SFX_SPLASH, EVERYONE);
@@ -384,7 +411,16 @@ static void draw_guy(const Floe *g, const Match *m, int p, int x, int y, int me)
     if (u->moving) f += walk_frame(m->tick + p * 3);
     int slipping = !u->safe && g->mag > TIPPY;
     if (slipping && !u->moving) f = MINI_HIT;
-    mini(m, p, f, x, y - 6, u->flip, me);
+    if (u->dash) for (int i = 1; i <= 3; i++) { // speed lines behind a dash
+        int bx = x - u->ddx * (6 + i * 3), by = y - 6 - u->ddy * (4 + i * 2) + (i - 2) * 4;
+        if (u->ddx) rect(bx - (u->ddx > 0 ? 8 : 0), by, 8, 1, i == 2 ? color_of(m, p) : RGB(144, 176, 216));
+        else rect(bx + (i - 2) * 4, by - 3, 1, 6, i == 2 ? color_of(m, p) : RGB(144, 176, 216));
+    }
+    mini(m, p, f, x, y - 6, u->flip, u->carry ? -1 : me);
+    if (u->carry) { // over the head, and the arrow above it
+        sprite(&art_present, g->gift[u->carry - 1].color, x, y - 21, 0);
+        if (p == me) sprite(&art_arrow, m->tick / 16 & 1, x, y - 36, 0);
+    }
     if (slipping) { // skid marks behind the feet
         int bx = -g->tx * 10 / (g->mag + 1), by = -g->ty * 4 / (g->mag + 1);
         rect(x + bx - 2, y + by, 4, 1, RGB(144, 176, 216)); rect(x + bx * 2 - 1, y + by * 2 + 1, 3, 1, RGB(176, 200, 232));
@@ -516,33 +552,15 @@ static int go(int dx, int dy) { return (dx > 3 ? BTN_RIGHT : dx < -3 ? BTN_LEFT 
 static void uphill(const Floe *g, int pct, int *x, int *y) { // a place on the high side, pct % of the way to the edge
     *x = (int)(-(int64_t)g->tx * g->rx * pct / 100 / (g->mag + 1)); *y = (int)(-(int64_t)g->ty * g->ry * pct / 100 / (g->mag + 1));
 }
-// Behind the nearest present (seen from the sack), then into it toward the middle
-static void behind(const Gift *k, int *bx, int *by) { // where to stand to push a present into the sack, in px
-    int gx = k->x / ONE, gy = k->y / ONE, d = isqrt((int64_t)gx * gx + (int64_t)gy * gy) + 1;
-    *bx = gx + gx * 16 / d; *by = gy + gy * 11 / d; // just out of reach
-}
-static int push(const Floe *g, int p) {
+// Carry presents: walk to the nearest one and grab it (A), then walk into the sack. -1: there's none
+static int fetch(const Floe *g, const Match *m, int p) {
     const Guy *u = &g->guy[p];
-    int best = -1, near = 1 << 30, x = u->x / ONE, y = u->y / ONE, bx, by;
-    for (int i = 0; i < GIFTS; i++) { // the nearest one you can get behind (one by the rim creeps in first)
-        const Gift *k = &g->gift[i];
-        if (k->st != SITTING) continue;
-        behind(k, &bx, &by);
-        int d = abs(k->x / ONE - x) + abs(k->y / ONE - y);
-        if (d < near && inside(g, bx * ONE, by * ONE, 95)) { near = d; best = i; }
-    }
-    if (best < 0) return -1;
-    const Gift *k = &g->gift[best];
-    int gx = k->x / ONE, gy = k->y / ONE, d = isqrt((int64_t)gx * gx + (int64_t)gy * gy) + 1, ox = gx * 256 / d, oy = gy * 256 / d; // ox, oy: outward
-    int ux = x - gx, uy = (y - gy) * 3 / 2, out = (ux * ox + uy * oy) / 256, side = (uy * ox - ux * oy) / 256; // where you are, seen from the present
-    if (out > 6 && abs(side) < 8) return go(-gx, -gy); // behind it: push it to the sack
-    if (out < 4) { // around it, on your side
-        int sgn = side >= 0 ? 1 : -1, wx = gx + (sgn * -oy * 22 + ox * 18) / 256, wy = gy + (sgn * ox * 22 + oy * 18) / 256 * 2 / 3;
-        while (!inside(g, wx * ONE, wy * ONE, 93)) { wx = wx * 15 / 16; wy = wy * 15 / 16; } // not past the rim
-        return go(wx - x, wy - y);
-    }
-    behind(k, &bx, &by);
-    return go(bx - x, by - y);
+    int x = u->x / ONE, y = u->y / ONE;
+    if (u->carry) return go(-x, -y);
+    if (near_gift(g, u->x, u->y, REACH - 4) >= 0) return m->held[p] & BTN_A ? 0 : BTN_A; // a fresh press
+    int i = near_gift(g, u->x, u->y, 400);
+    if (i < 0) return -1;
+    return go(g->gift[i].x / ONE - x, g->gift[i].y / ONE - y);
 }
 static void spot(const Floe *g, const Match *m, int p, int turn, int *x, int *y) { // everyone's own place around the middle, for when it's level
     int k = 0;
@@ -550,39 +568,51 @@ static void spot(const Floe *g, const Match *m, int p, int turn, int *x, int *y)
     int a = k * 256 / count_here(m) + turn;
     *x = icos(a) * g->rx * 40 / 100 / 256; *y = isin(a) * g->ry * 40 / 100 / 256;
 }
-// The how-to page: 4 people. Line 0 keeps it level, line 1 pushes a present into the sack, line 2 lets two people tip it
+// The how-to page: 4 people. Line 0 keeps it level, line 1 carries a present into the sack, line 2: two people dash from side to side and tip it
 static int demo(const void *state, const Match *m, int p, int line) {
     const Floe *g = state;
     const Guy *u = &g->guy[p];
     int x = u->x / ONE, y = u->y / ONE, tx, ty;
     if (u->wet) return 0;
     if (line == 2) {
-        if (p < 2) return go(g->rx * 80 / 100 - x, (p ? 12 : -12) - y);
-        return 0;
+        if (p >= 2) return 0;
+        int side = m->tick / 110 & 1 ? -1 : 1, tx = side * g->rx * 78 / 100, b = go(tx - x, (p ? 12 : -12) - y); // side to side
+        return b | (b && !u->cool && !(m->held[p] & BTN_B) && abs(tx - x) > g->rx * 50 / 100 ? BTN_B : 0);
     }
-    if (line == 1 && p == 0) { int b = push(g, p); if (b >= 0) return b; }
+    if (line == 1 && p == 0) { int b = fetch(g, m, p); if (b >= 0) return b; }
     if (line == 1 && p && g->mag > 40) { uphill(g, 30 + p * 10, &tx, &ty); return go(tx - x, ty - y); } // the others keep it level from the high side
-    if (line < 0 && g->mag < LEVEL / 2 && (p & 1)) { int b = push(g, p); if (b >= 0) return b; }
+    if (line < 0 && (u->carry || (g->mag < LEVEL / 2 && (p & 1)))) { int b = fetch(g, m, p); if (b >= 0) return b; }
     spot(g, m, p, m->tick / 400 * 30, &tx, &ty);
     if (g->mag > LEVEL - 70) { int hx, hy; uphill(g, 40 + p * 8, &hx, &hy); tx = (tx + hx * 2) / 3; ty = (ty + hy * 2) / 3; }
     return go(tx - x, ty - y);
 }
-// A CPU: looks a few times a second, now and then not at all, and only notices a tilt late (when depends on its luck)
+// A CPU: looks a few times a second, now and then not at all, and only notices a tilt late (when depends on its luck).
+// Now and then it goes for a present; when it's next to one it grabs it, and it carries it slowly toward the sack. A dash now and then
+enum { WANTS = 20 }; // % of the time a CPU is after a present
 static int cpu(const void *state, const Match *m, int p) {
     const Floe *g = state;
     const Guy *u = &g->guy[p];
     if (u->wet) return 0;
-    int k = (m->tick + p * 7) % 28;
-    if (k) return m->held[p];
     unsigned now = m->tick / 28;
+    int wants = u->carry || luck(m, p, 5, now / 8) < WANTS; // after a present for a while
+    if (wants && !u->carry && luck(m, p, 7, m->tick / 10) < 15 && near_gift(g, u->x, u->y, REACH - 4) >= 0) return m->held[p] & BTN_A ? 0 : BTN_A; // slow to grab
+    int k = (m->tick + p * 7) % 28;
+    if (k) return m->held[p] & ~(BTN_A | BTN_B);
     if (luck(m, p, 1, now) < 30) return 0;
-    int x = u->x / ONE, y = u->y / ONE, tx, ty, care = LEVEL - 60 + (int)luck(m, p, 2, now / 5) * 3 / 2;
+    int x = u->x / ONE, y = u->y / ONE, tx, ty, care = LEVEL - 60 + (int)luck(m, p, 2, now / 5) * 3 / 2, b = -1;
     spot(g, m, p, m->tick / 600 * 40 + (int)luck(m, p, 3, now / 10) / 4, &tx, &ty);
     if (g->mag > care) uphill(g, 25 + (int)luck(m, p, 4, now / 4) / 2, &tx, &ty);
-    else if (luck(m, p, 5, now / 8) < 30) { int b = push(g, p); if (b >= 0) return b; }
-    if (g->mag > TIPPY && !inside(g, u->x, u->y, 75)) { tx = 0; ty = 0; } // slipping near the edge: inward
-    return go(tx - x, ty - y);
+    else if (wants) {
+        b = fetch(g, m, p);
+        if (u->carry) b = go(-x + (int)luck(m, p, 8, now / 3) * 2 / 3 - 33, -y + (int)luck(m, p, 9, now / 3) / 2 - 25); // wobbles on the way to the sack
+    }
+    if (b < 0) {
+        if (g->mag > TIPPY && !inside(g, u->x, u->y, 75)) { tx = 0; ty = 0; } // slipping near the edge: inward
+        b = go(tx - x, ty - y);
+    }
+    if (b && !u->cool && luck(m, p, 6, now) < 8) b |= BTN_B; // a dash now and then
+    return b & ~BTN_A;
 }
 
-const GameDef game_floe = { "Balance Floe", "Keep the ice floe level!", { "+: Walk to keep the floe level", "+: Push presents into the sack", "Too tilted? Things slide off!" },
-                             10, 1, SONG_SLED, GAME(Floe), start, step, draw, TEAMS_NO, icon, demo, cpu, .unused = BTN_A | BTN_B };
+const GameDef game_floe = { "Balance Floe", "Keep the ice floe level!", { "+: Walk to keep the floe level", "A: Carry presents to the sack", "B: Dash, but don't tip the floe!" },
+                             10, 1, SONG_SLED, GAME(Floe), start, step, draw, TEAMS_NO, icon, demo, cpu, .endless = NULL };
