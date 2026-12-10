@@ -202,6 +202,17 @@ function Get-WantSystem {
   return [regex]::Replace($t, '("theme":\s*")[^"]*"', ('${1}/mnt/SDCARD/Themes/' + $Theme + '/"'))
 }
 if (-not (Get-WantSystem).Contains("`"/mnt/SDCARD/Themes/$Theme/`"")) { Die "the setup folder has no Miyoo settings with a theme (system.json, or a file in .tmp_update\config\system)." }
+# The gift's Miyoo settings once more, for startup/christmas_park_settings.sh: Onion's own settings per Miyoo (config/system)
+# would otherwise beat system.json on a Miyoo that used this card before (decision 0131). "card" changes with every card version.
+# The same bytes and the same stamp as make-card.sh: md5 of the ROM, of park_libretro.so (with -Multiplayer) and of these settings.
+$giftSystem = $Latin1.GetBytes((Get-WantSystem))
+Add-Bytes '.tmp_update/config/christmas_park/system.json' $giftSystem
+$md5 = [System.Security.Cryptography.MD5]::Create()
+$hex = { param([byte[]]$b) (($md5.ComputeHash($b) | ForEach-Object { $_.ToString('x2') }) -join '') }
+$stamp = (& $hex $romBytes)
+if ($Multiplayer) { $stamp += (& $hex ([System.IO.File]::ReadAllBytes((Join-Path $Multiplayer 'park_libretro.so')))) }
+$stamp += (& $hex $giftSystem)
+Add-Bytes '.tmp_update/config/christmas_park/card' ($Latin1.GetBytes($stamp))
 $hasSwap = Test-Path -LiteralPath (S 'cachefile')
 # Onion's swap file without what was in the memory of the Miyoo the folder came from: the first 4 KB, then zeros
 function Get-WantSwap {
