@@ -24,14 +24,14 @@ Host a game, go Up into the characters and press A on some of them. Then Start.
 |---|---|
 | Ping Pong | Can you return a perfect A serve now? Is it fun when both are good? Is a match to 4 about 1.5 to 2 minutes? |
 | Snow Fort | Do the dots that show your throw help, or make it too easy? Does the blizzard come too early? |
-| Stop the Clock | It's silent on purpose. Tense or dull? Walk to someone else's button in round 2 or 3 and press A: does it stop their clock early, and does their bottom line say who did it? |
+| Stop the Clock | It's silent on purpose. Tense or dull? Walk onto someone else's button in round 2 or 3: does it stop their clock early, and does their bottom line say who did it? |
 | Red Light, Santa | Running against sneaking: is either always better? Is the bell fun? |
 | Snowball Dodge | Are the rounds long enough? |
 | Hot Present | Do you throw it, or only chase and touch? |
 | Paint the Snow | Is being covered in the other's paint funny or annoying? |
 | Ice Bumpers | Dash is 70% as strong now. Too soft? People who are out float in their tube: funny or confusing? |
 | Cookie Grab | Every cookie is 1 point, coal -1. Is landing on a head (they drop one) worth doing? |
-| Sled Race | No snowballs or flips now. Does holding A for a higher jump feel different enough from a tap? |
+| Sled Race | No snowballs or flips now. Does holding A for a higher jump feel different enough from a tap? Try it with up to 10 too. |
 | Ice Hockey | Passing against shooting. Can you follow the puck? |
 | Present Stack | The 7 classic shapes now, goals 10 rows (1-2 people) and 12 (3-4). Too easy or too hard? |
 
@@ -72,6 +72,8 @@ Nobody has heard the new songs and sounds yet. Which ones are too loud, ugly or 
 17. **Snow Fort with two people:** 5 hearts each. Long enough, or too long?
 
 ## New in version 12
+This section and the next are history: Find the Elf (item 23 and v13 item 11) and Road Crossing (item 25 and v13 item 12) work differently since version 14, see the end.
+
 Everything below was tuned with bots only. **The big question for every game: does a first-time player beat a CPU about half the time?** Say "too strong" or "too weak" per game. Also: on the how-to page, games that don't use B (or A) no longer show that button.
 
 **Changed games**
@@ -137,3 +139,33 @@ From Adam's second feedback round (decision 0130). Again tuned with bots only: s
 11. **Find the Elf:** with 2 people 30 s as before. With 10 people the clock starts at 22 s and level 1 has 17 elves. Does a big group still have to look?
 12. **Road Crossing** (3 or more): lose all the hearts and let two people get hit. Their faces wait at the top, the first one with a yellow ring. At the next heart lane the first one out comes back ("NAME is back!"), and the ring moves on. With nobody out, it's "A heart back!".
 13. **Snow Fort:** get knocked out early with 5 or more people. No clouds anywhere. After a second the camera follows someone ("Out: watching NAME"), and Left/Right go through everyone still in. Nothing in the fight reacts to your presses.
+
+## New in version 14
+From Adam's third feedback round (decision 0132). Again tuned with bots only: say "too strong" or "too weak" for the CPUs (a first-timer should win about half), and "keep", "fix" or "drop" for every changed game.
+
+**Teams and results**
+1. **Choosing teams:** host Ice Hockey, press A on the teams button until "Choose teams", add some CPUs. CPUs have a grey row and "CPU". Up/Down moves the red frame onto a CPU (or yourself), Left/Right moves it to the other team. Try 1 against 4: it starts with no extra CPU. Put everyone on one team: "Each team needs a player!".
+2. **Team results:** after any team game each team has a column: the team's total on top, then everyone with their own number, best first (goals, points, pulls, cookies, spots, KOs, hits, km/h). Try 5 v 5 and 1 v 4. Can you read it?
+3. **Snow Fort in teams:** pick it from the Teams tab with exactly 3 people, Choose teams, play, and check the results show everyone's hits under the team's total. In Party Mode it is everyone for themselves.
+4. **X and Y** work in games now (Snow Brawl jumps). Pause with START in the middle of a jump: after the 3-2-1 a held X does nothing until pressed again.
+
+**Games**
+5. **Stop the Clock** (rebuilt, seen from the side): with 10 (CPUs are fine), find your button in the get-ready picture (yellow rim and "you"), hop with A without moving. Step on your button a little before 0: the round ends the moment the hidden clock reaches 0, and anyone not stopped shows "over" in red and gets nothing ("Too late: you went over 0!"). Have someone walk onto your button early: "You were 9.66 seconds off", the real time. The how-to demo shows one person going over.
+6. **Snow Brawl** (faster): tap A next to someone, the hit comes at once; Up+A on the ground hits up without jumping. X jumps, Y double jumps, Up on the ground jumps. In the air mash A and Down+A: you keep falling normally (no stomp). Tap B for a quick snowball, hold B for a strong one; the snowball in your hand comes back after about 1 s, mashing doesn't throw more, and they only push a little. Off the side: double jump, then Up+B flies you back (higher than the old Up+A). On the edge X jumps up. Hold A after a hit, aim Up, let go: a big hit. The present: a gold glow for 10 s, "Power hits!". The camera keeps you on screen (also on the cloud), with small colored arrows for people just off the side.
+7. **Ice Hockey:** with the puck you see a faint cone in front of you; A passes to the teammate in it (white ring), aimed where they're skating to; nobody in it: straight ahead. Games are 2:00, overtime goals no longer widen. You plus 2 CPUs against 3 CPUs: your CPU teammates should pass to you clearly more often than to each other. 1 v 1 against a CPU should feel about even.
+8. **Snow Volleyball:** smaller people. Bump it: your ring turns grey, a friend's ring blinks pink; A again near the ball: "Not twice!" (alone on a team you may touch it again). Spike with the D-pad held: toward them lands deep, back lands short, Up/Down pick the line. A CPU the ball passes close to always hits it. Try 1 v 4.
+9. **Tug of War:** a bar under the top bar on each side fills as the bow nears the other team's line, blinking near the end.
+10. **Snowman Defense:** at the end everyone's hits show on the game's last picture and on the results page, best first.
+11. **Reindeer Relay:** results show the team's time (or "-"), and everyone's speed in km/h ("-" for someone who never ran).
+12. **Balance Floe:** next to a present press A: it goes over your head. Walk into the red sack: it goes in. A again puts it down in front of you. B is a short dash with colored lines; it stops at the rim. Pushing presents is gone.
+13. **Cookie Kitchen:** play a few times, the kitchen is random and named on a banner at the start. B dashes (half a second before the next). Gingerbread: take dough, A at a ginger jar (it turns brown), then cut, bake, ice, hand in. Two Rooms: grey counters split the room; hand things over the middle (the free counters blink). Put a cookie in an oven and tap A again fast: it stays in. Are the stars too easy or too hard, especially Two Rooms with 2 people?
+14. **Find the Elf** (now Versus): everyone hunts the same poster. Your cursor is bold and on top, the others pale. A wrong elf freezes your cursor about 2 s. The first to find it scores and a bigger crowd comes; first to 3 wins. Leave it alone: no clock, it just waits. Results: each person's clicks, places by elves found.
+15. **Road Crossing** (now Versus): one life. Get hit: "You're out! N lanes" (1 lane: "1 lane"), then "Out: watch the others", your face at the top gets a red X and the camera follows the leader. When one is left: "NAME is the last one!". Results: everyone's lanes, farthest first. 1 v 1 against a CPU lasts about 15 to 30 s: too short? The last one standing can finish below someone who went out farther: odd or fine?
+16. **Sled Race** with 6 to 10: everyone has a lane, yours in front, the back ones below the top bar; your place shows past 4th ("8th!"). With 2 to 4 it looks as before.
+17. **Skate Race:** mash Left, Right, Left, Right. Same direction twice: "Other foot!". No button in the corners. The how-to Miyoo shows no A or B.
+18. **Curling:** after aiming with Up/Down, Left/Right picks the curl (the name shows top left, each step ticks). The dotted line bends and ends in an arrow; the stone bends that way. The next player still sees "You're next!".
+19. **Red Light, Santa:** CPUs get caught about twice a game now.
+20. **Ping Pong:** the automatic swing comes later (the ball 4 px in front, like Christmas Park). Does it feel right, and do you still beat the CPU about half the time?
+21. **Present Stack** endless how-to: "Over the top once: it ends!".
+22. **Ice Bumpers:** the present's big tube is still hard to push, but its dash is weaker.
+23. **Gingerbread Race** (new, Versus): bounce up the same tower for a minute, Left/Right steers, off one side back on the other. Highest wins. Fun? Fair against CPUs?

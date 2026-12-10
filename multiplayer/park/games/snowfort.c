@@ -3,8 +3,8 @@
 // you while you roll. Snow walls stop snowballs and crumble after 3 hits. After 20 seconds a blizzard closes in: outside
 // the circle you lose a heart every 2 seconds. Now and then a heart appears in the middle.
 // Who is out isn't drawn at all: their Miyoo follows someone still in (Left/Right: someone else). It does nothing to anyone.
-// Teams (the host may choose them): random, the room adds a CPU so both are the same size. Snowballs fly through your
-// own team, and the last team standing wins.
+// Teams (the host may choose them): random teams get a CPU from the room so both are the same size; chosen teams may be uneven.
+// Snowballs fly through your own team, and the last team standing wins. Results: hits (in teams the team's, then everyone's own).
 #include "../park.h"
 
 enum { WALLS = 64, BALLS = 60, FXS = 24, FEED = 3, NOBODY = -1 };
@@ -186,7 +186,7 @@ static void step_balls(Fort *g, Match *m) {
             q->push_x = b->vx / 2; q->push_y = b->vy / 2;
             effect(g, m, FX_HIT, x, y, b->by);
             g->man[b->by].hits++;
-            m->shown[b->by] = g->man[b->by].hits;
+            m->own[b->by] = g->man[b->by].hits;
             sfx(m, SFX_POINT, b->by);
             hurt(g, m, p, b->by);
         }
@@ -304,6 +304,9 @@ static void step(void *state, Match *m) {
             sfx(m, SFX_GLINT, EVERYONE);
         }
     }
+    int team_hits[2] = { 0, 0 }; // the results: everyone's hits, and in teams the team's hits on top (everyone's own under it)
+    for (int p = 0; p < MAXP; p++) team_hits[m->team[p] & 1] += g->man[p].hits;
+    for (int p = 0; p < MAXP; p++) m->shown[p] = m->teams ? team_hits[m->team[p] & 1] : g->man[p].hits;
     if (m->teams) for (int k = 0; k < 2; k++) { // a team shares one score: in, or when its last one went out
         if (!g->team_out[k] && !team_alive(g, m, k)) g->team_out[k] = g->team_out[!k] && t + 1 - g->team_out[!k] <= GRACE ? g->team_out[!k] : t + 1;
         for (int p = 0; p < MAXP; p++) if (m->team[p] == k && m->score[p]) m->score[p] = g->team_out[k] ? g->team_out[k] : 100000;
@@ -745,4 +748,4 @@ static int cpu(const void *state, const Match *m, int p) {
 
 const GameDef game_snowfort = { "Snow Fort", "Last one or team standing!", { "A: Throw. Hold it to throw far", "B: Roll, and nothing can hit you", "+: Blizzard? Run to the middle!" },
                                 10, 0, SONG_CATCH, GAME(Fort), start, step, draw, TEAMS_CAN, icon, demo, cpu, .charge = 1,
-                                .shows = SHOWS_NUMBER, .unit = "hits", .balance = 1 };
+                                .shows = SHOWS_NUMBER, .unit = "hits", .own = "hits", .balance = 1 };

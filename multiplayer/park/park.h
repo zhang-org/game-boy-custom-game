@@ -19,11 +19,12 @@
 #define GW 240 // the picture; x 0 is left, y 0 is the top
 #define GH 180
 #define MAXP 10
+#define OWN_NONE (-1000000) // m->own[p] for someone with no number of their own (Reindeer Relay: never ran a leg)
 #define ONE 256
 #define GAME_BYTES 6144
 
-enum { BTN_LEFT = 1, BTN_RIGHT = 2, BTN_UP = 4, BTN_DOWN = 8, BTN_A = 16, BTN_B = 32, BTN_L = 64, BTN_R = 128 }; // L and R: the shoulder buttons
-#define GAME_KEYS 255 // every button a game can get: the d-pad, A, B, L and R
+enum { BTN_LEFT = 1, BTN_RIGHT = 2, BTN_UP = 4, BTN_DOWN = 8, BTN_A = 16, BTN_B = 32, BTN_L = 64, BTN_R = 128, BTN_X = 256, BTN_Y = 512 }; // L and R: the shoulder buttons. X is above A, Y left of it (version 14, 0132)
+#define GAME_KEYS 1023 // every button a game can get: the d-pad, A, B, L, R, X and Y. held and pressed are 16 bits: never keep them in a uint8_t
 enum { ADAM, CHARLY, BILLY, BO, CHERRY, LILLIAN, CHENG, ELLA, AIDEN, ALYSSA };
 #define EVERYONE -1
 
@@ -35,15 +36,19 @@ typedef struct {
     int32_t players;        // how many started
     uint8_t here[MAXP];     // 1: in this game and still connected. Seats can have gaps: always loop to MAXP
     uint8_t who[MAXP];      // character id, everyone different
-    uint8_t held[MAXP];     // buttons down now (0 for someone who left)
-    uint8_t pressed[MAXP];  // buttons that went down this frame
+    uint16_t held[MAXP];    // buttons down now (0 for someone who left)
+    uint16_t pressed[MAXP]; // buttons that went down this frame
     int32_t teams;          // 1: this time it's played in two teams (only if the game's .teams allows it)
-    uint8_t team[MAXP];     // 0 red, 1 blue. At most one person apart; people can leave. The game gives a team's people the same score
+    uint8_t team[MAXP];     // 0 red, 1 blue. Random teams are at most one apart, but teams chosen by hand can be uneven (1 against 4, 0132); people can leave.
+                            // At least one on each team at the start. The game gives a team's people the same score
     int32_t endless;        // 1: the endless version (only if the game has .endless). Everyone together, no goal and no time limit
     // the game writes these
     int32_t score[MAXP];    // versus: higher is better, equal is a shared place. Keep it right at all times: if people leave, it counts
     int32_t shown[MAXP];    // the number next to each place on the results page, when the GameDef has .shows = SHOWS_NUMBER, SHOWS_TIME or SHOWS_SECONDS.
                             // Only for showing: the places still come from score. Keep it right at the end (best: at all times)
+    int32_t own[MAXP];      // team games: each person's own part (goals, points, pulls, cookies, hits...), when the GameDef has .own. Bigger is better. The results page lists
+                            // every team's people under the team's total, best first, each with this number. Only for showing. Keep it right at the end (best: at all times).
+                            // OWN_NONE: this person has no number (shown as "-", listed last, not in the team's sum). Together games with .own list it too, best first
     int32_t stars;          // together: 0 to 3, how well everyone did
     int32_t points;         // endless: the score you reached together. It never goes down; keep it right at all times
     int32_t over;           // set to 1 when the game has ended. The shared code then shows "Finish!" over your last picture, and the places
@@ -81,13 +86,23 @@ typedef struct {
     int shows;              // SHOWS_...: what the number is, see below
     const char *unit;       // behind the number: "points", "goals", "off". "1 point" loses the s by itself. NULL: just the number
     int (*result)(const void *state, const Match *m, int p, char *t, int size); // instead of .shows: write anything short (at most 50 px) for person p. 0: nothing
-    int balance;            // 1: when played in teams, the room adds a CPU to the smaller team so both are the same size (if one fits in .max), and takes it away after
+    int balance;            // 1: when played in random teams, the room adds a CPU to the smaller team so both are the same size (if one fits in .max), and takes it away after.
+                            // Not when the host chose the teams by hand: then uneven teams are on purpose. A game's own help for the smaller team stays
     int unused;             // BTN_A and/or BTN_B if the game never uses that button: the how-to picture of the Miyoo leaves it out
+    const char *own;        // team games: the unit of m->own[p], "goals", "points", "cookies". NULL: the people have no number of their own (see TEAM RESULTS below)
 } GameDef;
 enum { TEAMS_NO, TEAMS_CAN, TEAMS_ALWAYS };
 // SHOWS_SCORE: m->score[p], "12 points". SHOWS_NUMBER: m->shown[p] the same way. SHOWS_TIME: m->shown[p] is a time in frames, smaller is better: the best one
 // shows "42.17 s", the others the gap "+0.42 s"; 0 or less: "-" (didn't finish). SHOWS_SECONDS: m->shown[p] frames as "0.42 s" + unit, like "0.42 s off"
 enum { SHOWS_NOTHING, SHOWS_SCORE, SHOWS_NUMBER, SHOWS_TIME, SHOWS_SECONDS };
+// TEAM RESULTS (version 14, 0132). When a game is played in teams, the results page has a column per team (red left, blue right):
+// - at the top the team's total: what .shows/.result gives for the team's first person (so in teams make it the TEAM's number, the same for all of
+//   them, like the score), or, with SHOWS_NOTHING and no .result, the sum of the team's m->own[] with the unit .own;
+// - under it everyone on the team, best m->own[p] first, each with "3 goals". Without .own: each with .shows/.result as before.
+// Fits 10 people and uneven teams (9 against 1). Example, Ice Hockey: .shows = SHOWS_SCORE, .unit = "goals", .own = "goals", and in step()
+//     g->score[t]++; for (int q = 0; q < MAXP; q++) if (m->team[q] == t) m->score[q] = g->score[t]; // the team's goals
+//     if (shooter >= 0) m->own[shooter]++;                                                         // and who scored it
+// Versus (not in teams) the page is as before: .own isn't used.
 #define GAME(type) sizeof(type) // for size
 
 // ---- for step()

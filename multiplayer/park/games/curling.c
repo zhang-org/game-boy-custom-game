@@ -1,6 +1,7 @@
 // Curling (versus, teams possible): take turns sliding stones down the ice to the target, seen from above.
-// On your turn: up and down aim (a dotted line shows where the stone goes). Hold A: a marker runs out along the line
-// and back, and where it is when you let go is where the stone stops. While your stone slides, mash B to sweep:
+// On your turn: up and down aim, left and right pick the curl (strong left, left, straight, right, strong right; 0132).
+// A dotted line shows where the stone goes, bending with the curl, with an arrow at its end. Hold A: a marker runs out
+// along the line and back, and where it is when you let go is where the stone stops. The stone curls as it slides. While your stone slides, mash B to sweep:
 // the stone slows down a little less (at most about a fifth farther). Stones bump each other, and can be knocked out.
 // A stone that stops before the red line is taken away, and one that touches the boards or goes past the back line is out.
 // After everyone has thrown (an "end"), stones in the target score: the middle 3, the red ring 2, the blue ring 1,
@@ -11,6 +12,7 @@
 
 #define S 4096 // positions: 1/4096 of a pixel
 enum { TOP = 24, BOT = 152, MIDY = 88, STARTX = 26, HOG = 110, TEE = 188, BACK = 222, R = 5, RING3 = 8, RING2 = 19, RING1 = 30, AIMX = TEE - STARTX };
+enum { CURL = 6, CURLMAX = 2 }; // CURL: the sideways push each frame for each step of curl, 1/4096 px. Strong (2) bends about 20 px by the target
 enum { FR = 48, FR_SWEEP = 40, SWEEP = 10, CHARGE = 15, FULL = 1000, THINK = 12 * 60, LONGEST = 16 * 60, SETTLE = 40, MAXS = 12, AIMMAX = 96 };
 // FR: how much a stone slows each frame (FR_SWEEP while swept). CHARGE: the marker per frame, of FULL. THINK: frames for a turn
 enum { AIM, SLIDE, SCORE };
@@ -21,10 +23,11 @@ typedef struct {
     int8_t owner, team, live, pts;
     int16_t at;                         // SCORE: frame its points show up
     int16_t closest;
+    int8_t curl;                        // -2 to 2: which way it bends (+ is right from the thrower, down on the screen). 0 once it hits something
 } Stone;
 typedef struct {
     int32_t phase, t, end, ends, each, turn, turns, lead;
-    int32_t thrower, aim, power, dir, charging, sweep, sliding, still;
+    int32_t thrower, aim, power, dir, charging, sweep, sliding, still, curl;
     int32_t news, news_t, news_x, news_y, news_who;
     int32_t team_pts[2], in, len, last_hit, end_at;
     int8_t order[MAXS];                 // versus: the seat for each turn. Teams: the team
@@ -35,8 +38,34 @@ typedef struct {
 static int luck(uint32_t seed, int a, int b, int c, int n) { uint32_t h = (seed ^ a * 0x9E3779B1u ^ b * 0x85EBCA6Bu ^ c * 0x27D4EB2Fu) * 0xC2B2AE35u; h = (h ^ h >> 15) * 0x27D4EB2Fu; return (int)((h ^ h >> 13) % (uint32_t)n); }
 static int reach(int power) { return 40 + power * 240 / FULL; } // pixels the stone slides
 static int aim_len(int aim) { return isqrt((int64_t)AIMX * 2 * AIMX * 2 + (int64_t)aim * aim); } // aim is in half pixels
-// where a stone thrown with this aim and power stops (no sweeping, no bumps), in pixels
-static void stop_at(int aim, int power, int *x, int *y) { int d = reach(power), l = aim_len(aim); *x = STARTX + d * AIMX * 2 / l; *y = MIDY + d * aim / l; }
+static int power_to(int aim) { return (aim_len(aim) / 2 - 40) * FULL / 240; } // the power that slides as far as the aim point at the target
+// a stone thrown from the hack
+static void launch(Stone *s, int aim, int power, int curl) {
+    int d = reach(power), l = aim_len(aim), v = isqrt((int64_t)2 * FR * d * S);
+    s->x = STARTX * S; s->y = MIDY * S; s->vx = (int32_t)((int64_t)v * AIMX * 2 / l); s->vy = (int32_t)((int64_t)v * aim / l); s->curl = (int8_t)curl;
+}
+// one frame of sliding: friction f, and the curl pushes it sideways
+static void glide(Stone *s, int f) {
+    s->x += s->vx; s->y += s->vy;
+    int32_t vx = s->vx, vy = s->vy;
+    int v = isqrt((int64_t)vx * vx + (int64_t)vy * vy);
+    if (v <= f) { s->vx = s->vy = 0; return; }
+    s->vx -= (int32_t)((int64_t)vx * f / v); s->vy -= (int32_t)((int64_t)vy * f / v);
+    if (s->curl) { s->vx -= (int32_t)((int64_t)vy * s->curl * CURL / v); s->vy += (int32_t)((int64_t)vx * s->curl * CURL / v); }
+}
+// where a stone thrown like this goes (no sweeping, no bumps): every 7 px a point in px[], py[] (at most max), and the last one where it stops. Returns how many
+static int path(int aim, int power, int curl, int *px, int *py, int max) {
+    Stone s = { 0 };
+    int n = 0, gone = 0;
+    launch(&s, aim, power, curl);
+    while ((s.vx || s.vy) && n < max - 1) {
+        gone += isqrt((int64_t)s.vx * s.vx + (int64_t)s.vy * s.vy);
+        glide(&s, FR);
+        if (gone >= 7 * S) { gone -= 7 * S; px[n] = s.x / S; py[n++] = s.y / S; }
+    }
+    px[n] = s.x / S; py[n++] = s.y / S;
+    return n;
+}
 static int dist_px(const Stone *s) { return isqrt((int64_t)(s->x - TEE * S) * (s->x - TEE * S) + (int64_t)(s->y - MIDY * S) * (s->y - MIDY * S)) / S; }
 static int ring_pts(int d) { return d <= RING3 ? 3 : d <= RING2 ? 2 : d <= RING1 ? 1 : 0; }
 
@@ -80,7 +109,7 @@ static void next_turn(Curl *g, Match *m) {
         int p = thrower_for(g, m, g->turn);
         if (p < 0) continue;
         g->phase = AIM; g->t = 0; g->thrower = p;
-        g->aim = g->power = g->charging = g->sweep = g->still = 0; g->dir = 1; g->sliding = -1;
+        g->aim = g->power = g->charging = g->sweep = g->still = g->curl = 0; g->dir = 1; g->sliding = -1;
         sfx(m, SFX_SELECT, p);
         return;
     }
@@ -126,9 +155,10 @@ static void start(void *state, Match *m) {
 static void say(Curl *g, Match *m, int news, int x, int y, int who) { g->news = news; g->news_t = m->tick; g->news_x = x; g->news_y = y; g->news_who = who; }
 
 static void throw_stone(Curl *g, Match *m) {
-    int d = reach(g->power), l = aim_len(g->aim), v = isqrt((int64_t)2 * FR * d * S);
     Stone *s = &g->s[g->count];
-    *s = (Stone){ STARTX * S, MIDY * S, (int32_t)((int64_t)v * AIMX * 2 / l), (int32_t)((int64_t)v * g->aim / l), (int8_t)g->thrower, (int8_t)m->team[g->thrower], 1, 0, 0, 0 };
+    *s = (Stone){ 0 };
+    launch(s, g->aim, g->power, g->curl);
+    s->owner = (int8_t)g->thrower; s->team = (int8_t)m->team[g->thrower]; s->live = 1;
     g->sliding = g->count++;
     g->phase = SLIDE; g->t = 0; g->charging = 0; g->still = 0;
     sfx(m, SFX_WHOOSH, EVERYONE);
@@ -140,6 +170,7 @@ static void aim_step(Curl *g, Match *m) {
     if (!g->charging) {
         if (m->held[p] & BTN_UP) g->aim = clampi(g->aim - 1, -AIMMAX, AIMMAX);
         if (m->held[p] & BTN_DOWN) g->aim = clampi(g->aim + 1, -AIMMAX, AIMMAX);
+        if (m->pressed[p] & (BTN_LEFT | BTN_RIGHT)) { g->curl = clampi(g->curl + (m->pressed[p] & BTN_LEFT ? -1 : 1), -CURLMAX, CURLMAX); sfx(m, SFX_TICK, p); }
         if (g->t >= 15 && m->pressed[p] & BTN_A) { g->charging = 1; g->power = 0; g->dir = 1; return; }
         if (g->t >= THINK - 180 && (THINK - g->t) % 60 == 0) sfx(m, SFX_TICK, p);
         if (g->t >= THINK) { say(g, m, NEWS_SLOW, STARTX + 10, MIDY - 20, p); sfx(m, SFX_AWW, p); next_turn(g, m); }
@@ -158,6 +189,7 @@ static void collide(Curl *g, Match *m) {
         int dx = b->x - a->x, dy = b->y - a->y;
         int64_t d2 = (int64_t)dx * dx + (int64_t)dy * dy, min = 2 * R * S;
         if (d2 >= min * min) continue;
+        a->curl = b->curl = 0; // a hit takes the spin away
         int d = isqrt(d2);
         if (!d) { dx = S; dy = 0; d = S; }
         int64_t rv = ((int64_t)(a->vx - b->vx) * dx + (int64_t)(a->vy - b->vy) * dy) / d; // how fast a goes into b
@@ -182,10 +214,7 @@ static void slide_step(Curl *g, Match *m) {
     for (int i = 0; i < g->count; i++) {
         Stone *s = &g->s[i];
         if (!s->live || (!s->vx && !s->vy)) continue;
-        s->x += s->vx; s->y += s->vy;
-        int f = s == mine && g->sweep ? FR_SWEEP : FR, v = isqrt((int64_t)s->vx * s->vx + (int64_t)s->vy * s->vy);
-        if (v <= f) s->vx = s->vy = 0;
-        else { s->vx -= (int32_t)((int64_t)s->vx * f / v); s->vy -= (int32_t)((int64_t)s->vy * f / v); }
+        glide(s, s == mine && g->sweep ? FR_SWEEP : FR);
     }
     collide(g, m);
     for (int i = 0; i < g->count; i++) {
@@ -316,14 +345,20 @@ static void draw(const void *state, const Match *m, int me) {
     char t[40];
     draw_rink();
     int p = g->thrower, mine_turn = me >= 0 && p == me && m->here[me];
-    // the aim line and, while A is held, where it will stop
+    // the aim line, bending with the curl, and an arrow at its end. While A is held: where it will stop
     if (g->phase == AIM && p >= 0) {
-        int tx = TEE, ty = MIDY + g->aim / 2, ex = tx, ey = ty, c = color_of(m, p);
-        if (g->charging) stop_at(g->aim, g->power, &ex, &ey);
-        int l = isqrt((int64_t)(ex - STARTX) * (ex - STARTX) + (int64_t)(ey - MIDY) * (ey - MIDY));
-        for (int d = 10; d < l; d += 7) rect(STARTX + (ex - STARTX) * d / l - 1, MIDY + (ey - MIDY) * d / l - 1, 3, 3, c);
-        if (g->charging) { ellipse(ex, ey, R + 1, R + 1, c); ellipse(ex, ey, R + 2, R + 2, shade_of(m, p)); }
-        else { line(tx - 4, ty, tx + 4, ty, shade_of(m, p)); line(tx, ty - 4, tx, ty + 4, shade_of(m, p)); }
+        int px[64], py[64], c = color_of(m, p), sh = shade_of(m, p);
+        int n = path(g->aim, g->charging ? g->power : power_to(g->aim), g->curl, px, py, 64), ex = px[n - 1], ey = py[n - 1];
+        for (int i = 1; i < n - 1; i++) rect(px[i] - 1, py[i] - 1, 3, 3, c);
+        if (g->charging) { ellipse(ex, ey, R + 1, R + 1, c); ellipse(ex, ey, R + 2, R + 2, sh); }
+        else if (n >= 3) { // the arrow head points the way the stone goes at the end
+            int a = iatan(ey - py[n - 3], ex - px[n - 3]);
+            for (int k = -1; k <= 1; k += 2) {
+                int w = (a + 128 + k * 24) & 255;
+                line(ex, ey, ex + icos(w) * 7 / 256, ey + isin(w) * 7 / 256, sh);
+                line(ex + (k < 0), ey, ex + (k < 0) + icos(w) * 7 / 256, ey + isin(w) * 7 / 256, c);
+            }
+        }
     }
     // the stones
     for (int i = 0; i < g->count; i++) {
@@ -405,10 +440,15 @@ static void draw(const void *state, const Match *m, int me) {
     // the clock for a slow turn
     if (g->phase == AIM && !g->charging && g->t >= THINK - 300 && p >= 0) { seconds_left(t, sizeof t, THINK - g->t); text_big(STARTX - 4, MIDY - 30, t, RED, 2); }
     // what to do
-    if (mine_turn && g->phase == AIM) text_at(6, BOT - 9, g->charging ? "Let go of A to slide!" : "+: Aim    Hold A: Power", g->charging ? RED : DARK);
+    if (mine_turn && g->phase == AIM) text_at(6, BOT - 9, g->charging ? "Let go of A to slide!" : "+: Aim, curl   Hold A: Power", g->charging ? RED : DARK);
     else if (g->phase == SLIDE && me >= 0 && m->here[me] && same_side(m, me, g->thrower) && g->sliding >= 0 && g->s[g->sliding].live && (g->s[g->sliding].vx || g->s[g->sliding].vy))
         text_at(6, BOT - 9, "B B B: Sweep!", RED);
     else if (g->phase == AIM && me >= 0 && m->here[me] && thrower_for(g, m, g->turn + 1) == me) text_at(6, BOT - 9, "You're next!", DARK);
+    // the curl in words, above the hack
+    if (g->phase == AIM && p >= 0 && !g->charging && m->here[p]) {
+        const char *const curl_name[5] = { "Strong left", "Left", "Straight", "Right", "Strong right" };
+        text_at(4, TOP + 9, curl_name[g->curl + CURLMAX], DARK);
+    }
     draw_scores(g, m, me);
 }
 
@@ -438,9 +478,16 @@ static int player(const Curl *g, const Match *m, int p, int aim_err, int power_e
     }
     if (g->phase != AIM || g->thrower != p) return 0;
     int wait = 40 + luck(m->seed, k, p, 1, 70);
-    if (line == 0) { if (g->t < 100) return g->t < 20 ? 0 : (g->t / 25) % 2 ? BTN_UP : BTN_DOWN; } // shows off aiming
+    int curl = line == 0 ? 2 : luck(m->seed, k, p, 6, 2 * CURLMAX + 1) - CURLMAX;
+    if (line == 0) { if (g->t < 100) return g->t < 20 ? 0 : (g->t / 25) % 2 ? BTN_UP : BTN_DOWN; } // shows off aiming, then the curl
     else if (g->t < wait) return 0;
+    if (!g->charging && g->curl != curl) return g->t % 8 >= 4 ? 0 : g->curl < curl ? BTN_RIGHT : BTN_LEFT; // tap, let go, tap
     int want = luck(m->seed, k, p, 2, 2 * aim_err + 1) - aim_err;
+    if (curl) { // aim the other way so it bends back to the middle
+        int px[64], py[64], n = path(0, power_to(0), curl, px, py, 64);
+        want -= 2 * (py[n - 1] - MIDY);
+        want = clampi(want, -AIMMAX, AIMMAX);
+    }
     if (!g->charging) {
         if (g->aim < want - 1) return BTN_DOWN;
         if (g->aim > want + 1) return BTN_UP;
@@ -454,5 +501,5 @@ static int player(const Curl *g, const Match *m, int p, int aim_err, int power_e
 static int cpu(const void *state, const Match *m, int p) { return player(state, m, p, 28, 130, 5, -1); }
 static int demo(const void *state, const Match *m, int p, int line) { return player(state, m, p, 12, 50, 0, line); }
 
-const GameDef game_curling = { "Curling", "Slide closest to the middle!", { "+: Aim. Hold A: power", "A: Let go to slide the stone", "B: Mash to sweep it farther" },
+const GameDef game_curling = { "Curling", "Slide closest to the middle!", { "+: Up/Down aim, Left/Right curl", "A: Hold, let go to slide", "B: Mash to sweep it farther" },
                              10, 0, SONG_BIGBALL, GAME(Curl), start, step, draw, TEAMS_CAN, icon, demo, cpu, .charge = 1, .shows = SHOWS_SCORE, .unit = "points" };

@@ -1,8 +1,8 @@
 // Cookie Grab: a side view snow village where cookies fall from the sky. Run, jump and catch them for 60 seconds.
 // Every cookie is 1 point. Coal is the only bad thing: -1 and a short stun. A shadow shows where each thing will land.
 // Landing on someone's head makes them drop a cookie, which flies off for anyone to catch. Scores never go below 0.
-// Down drops through a platform. Teams: the cookies of a team count together (the room adds a CPU so the teams are even;
-// if someone leaves, the smaller team gets everything double).
+// Down drops through a platform. Teams: the cookies of a team count together (random teams: the room adds a CPU so the teams are
+// even; teams chosen by hand can be uneven). The smaller team gets every cookie double. The results list everyone's own cookies.
 // The village grows with the number of people, like Snow Fort: small for 2 to 4, wider steps up to 10. When it is wider than
 // the screen the camera follows you sideways, and people off the screen show as a face at the edge.
 #include "../park.h"
@@ -229,7 +229,7 @@ static void step(void *state, Match *m) {
     }
     int sum[2] = { 0, 0 };
     for (int p = 0; p < MAXP; p++) sum[m->team[p] & 1] += g->man[p].pile;
-    for (int p = 0; p < MAXP; p++) if (g->man[p].mark) m->score[p] = m->teams ? sum[m->team[p] & 1] : g->man[p].pile;
+    for (int p = 0; p < MAXP; p++) if (g->man[p].mark) { m->score[p] = m->teams ? sum[m->team[p] & 1] : g->man[p].pile; m->own[p] = g->man[p].pile; }
     if (left <= 1 || (m->teams && (!team_count(m, 0) || !team_count(m, 1)))) m->over = 1; // or a whole team left
 }
 
@@ -549,4 +549,4 @@ static int cpu(const void *state, const Match *m, int p) {
 
 const GameDef game_cookies = { "Cookie Grab", "Catch cookies, not coal!", { "+: Run. Down: Drop down", "A: Jump. Hold it to jump higher", "Land on a head: they drop one" },
                                10, 0, SONG_CATCH, GAME(Cookies), start, step, draw, TEAMS_CAN, icon, demo, cpu,
-                               .shows = SHOWS_SCORE, .unit = "cookies", .balance = 1, .unused = BTN_B };
+                               .shows = SHOWS_SCORE, .unit = "cookies", .own = "cookies", .balance = 1, .unused = BTN_B };

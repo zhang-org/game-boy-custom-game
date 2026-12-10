@@ -18,11 +18,11 @@ static void picture(const Room *r, int me, const char *dir, const char *name) {
     for (int i = 0; i < GW * GH; i++) { int c = small[i]; fputc((c >> 11) * 255 / 31, f); fputc((c >> 5 & 63) * 255 / 63, f); fputc((c & 31) * 255 / 31, f); }
     fclose(f);
 }
-// Holds a direction for a while, sometimes with L or R, and taps A and B.
+// Holds a direction for a while, sometimes with L or R, and taps A, B, X and Y.
 static int buttons(int p, int f) {
     static int dir[MAXP], until[MAXP];
-    if (f >= until[p] || f < 5) { static const uint8_t d[12] = { 0, 1, 2, 4, 8, 5, 6, 9, 10, BTN_L, BTN_R, BTN_L | BTN_RIGHT }; dir[p] = d[roll(12)]; until[p] = f + 5 + roll(40); }
-    return dir[p] | (roll(7) == 0 ? BTN_A : 0) | (roll(12) == 0 ? BTN_B : 0);
+    if (f >= until[p] || f < 5) { static const uint16_t d[12] = { 0, 1, 2, 4, 8, 5, 6, 9, 10, BTN_L, BTN_R, BTN_L | BTN_RIGHT }; dir[p] = d[roll(12)]; until[p] = f + 5 + roll(40); }
+    return dir[p] | (roll(7) == 0 ? BTN_A : 0) | (roll(12) == 0 ? BTN_B : 0) | (roll(20) == 0 ? BTN_X : 0) | (roll(20) == 0 ? BTN_Y : 0);
 }
 
 static void one_game(int g, int n, int leave, const char *dir) {
@@ -83,7 +83,7 @@ static void one_game(int g, int n, int leave, const char *dir) {
     else if (games[g & 31]->together) printf(", %d stars", (int)r.m.stars);
     else { printf(", scores"); for (int p = 0; p < MAXP; p++) if (r.m.here[p] || p < n) printf(" %d", (int)r.m.score[p]); }
     printf("; step %.3f ms on average, %.2f at most (with the sanitizers)\n", t ? spent / t : 0, slow);
-    if (leave == 2 && !strcmp(games[g & 31]->name, "Ping Pong")) { assert(r.phase == PLAY && t > 60 * 600 && !r.m.score[0] && !r.m.score[1]); return; } // no clock: it waits for the serve
+    if (leave == 2 && (!strcmp(games[g & 31]->name, "Ping Pong") || !strcmp(games[g & 31]->name, "Find the Elf"))) { assert(r.phase == PLAY && t > 60 * 600 && !r.m.score[0] && !r.m.score[1]); return; } // no clock: it waits for the serve, or for someone to find the elf (0127)
     if (r.phase != RESULT) { printf("%s NEVER ENDS\n", game_name(g)); exit(1); }
     if (r.m.endless && leave == 2 && t > 120 * 60) { printf("%s: nobody presses anything, and it goes on for more than 2 minutes\n", game_name(g)); exit(1); }
 }
@@ -380,7 +380,31 @@ static void pause_buttons(void) { // a charge held into the pause doesn't fire, 
     STEP(3, 0, 0) STEP(1, BTN_L, BTN_R | BTN_A) assert(r.m.held[0] == BTN_L && r.m.pressed[0] == BTN_L && r.m.held[1] == (BTN_R | BTN_A)); // L and R reach the game (0130)
     STEP(5, BTN_L, 0) STEP(1, BTN_L | BTN_PAUSE, BTN_R) STEP(9, BTN_L, BTN_R) STEP(1, BTN_GO, BTN_R) STEP(137, BTN_L, BTN_R) assert(!r.thaw && r.m.held[0] == BTN_L && !r.m.held[1]); // L held into the pause counts, R pressed during it doesn't
     STEP(1, 0, 0) STEP(1, 0, BTN_R) assert(r.m.pressed[1] == BTN_R);
-    printf("  ok: buttons held into a pause or pressed during it, L and R\n");
+    STEP(3, 0, 0) STEP(1, BTN_X, BTN_Y | BTN_UP) assert(r.m.held[0] == BTN_X && r.m.pressed[0] == BTN_X && r.m.held[1] == (BTN_Y | BTN_UP) && r.m.pressed[1] == (BTN_Y | BTN_UP)); // X and Y too (0132)
+    STEP(5, 0, 0) STEP(1, BTN_PAUSE, 0) STEP(9, 0, BTN_X) STEP(1, BTN_GO, BTN_X) STEP(137, 0, BTN_X) assert(!r.thaw && !r.m.held[1]); STEP(1, 0, 0) STEP(1, 0, BTN_X) assert(r.m.pressed[1] == BTN_X);
+    printf("  ok: buttons held into a pause or pressed during it, L, R, X and Y\n");
+}
+static void chosen_teams(void) { // 0132: the host moves CPUs, uneven teams stay uneven (no extra CPU), and nobody starts with an empty team
+    static Room r;
+    int hockey = 0;
+    while (hockey < game_count && strcmp(games[hockey]->name, "Ice Hockey")) hockey++;
+    if (hockey == game_count) return;
+    Row row = { .present = 3 };
+    room_start(&r, 5, hockey);
+    STEP(40, 0, 0)
+    for (int p = 2; p < 5; p++) r.seat[p] = (Seat){ .on = 1, .locked = 1, .ready = 1, .cpu = 1, .cursor = p + 3, .side = p & 1 };
+    r.team_mode = 2; r.focus = 0;
+    STEP(2, BTN_A, 0) assert(r.phase == TEAMS && !r.pick);
+    for (int p = 0; p < 5; p++) r.seat[p].side = p > 1; // red: the host and the guest, blue: 3 CPUs
+    STEP(1, 0, BTN_RIGHT) STEP(1, 0, 0) assert(r.seat[1].side == 1);
+    for (int k = 0; k < 8 && r.seat[r.pick].cpu == 0; k++) { STEP(1, BTN_DOWN, 0) STEP(1, 0, 0) }
+    int c = r.pick; assert(r.seat[c].cpu && r.seat[c].side == 1);
+    STEP(1, BTN_LEFT, 0) STEP(1, 0, 0) assert(r.seat[c].side == 0 && !r.seat[0].ready); // the host moved a CPU to red: 2 against 3
+    for (int p = 0; p < 5; p++) r.seat[p].side = 1; // everyone blue: it can't start
+    STEP(40, BTN_A, BTN_A) STEP(1, 0, 0) STEP(1, BTN_A, BTN_A) STEP(30, 0, 0) assert(r.phase == TEAMS);
+    STEP(1, 0, BTN_LEFT) STEP(1, 0, 0) STEP(1, 0, BTN_A) STEP(1, 0, 0) STEP(1, BTN_A, 0) STEP(5, 0, 0) // the guest alone on red: 1 against 4
+    assert(r.phase == HOWTO && people(&r) == 5 && team_count(&r.m, 0) == 1 && team_count(&r.m, 1) == 4 && r.m.team[1] == 0);
+    printf("  ok: teams chosen by hand, with CPUs, uneven\n");
 }
 static void guesses(void) { // a joiner guesses that the host keeps holding what it held, also when it plays several frames past the host's newest row
     begin(2, 0, (struct Wifi){ 200, 0, 0, 0 }); // longer than the longest delay
@@ -425,7 +449,7 @@ int main(int argc, char **argv) {
     if (argc < 2) return 1;
     setvbuf(stdout, NULL, _IONBF, 0); // a failed check still shows the lines before it
     if (!strcmp(argv[1], "net")) {
-        guesses(); pause_buttons(); hints(); records(); wish_stories(); hold_stories(); stories();
+        guesses(); pause_buttons(); chosen_teams(); hints(); records(); wish_stories(); hold_stories(); stories();
         struct Wifi good = { 3, 6, 0, 0 }, ok = { 6, 20, 2, 400 }, bad = { 15, 50, 10, 100 }, hotspot = { 60, 70, 5, 60 }, steady = { 70, 10, 1, 0 };
         network(2, good, "good Wi-Fi", 0, 0); network(2, bad, "bad Wi-Fi", 0, 0); network(4, ok, "normal Wi-Fi", 0, 0);
         network(10, ok, "normal Wi-Fi", 0, 0); network(4, ok, "freeze and rejoin", 1, 0); network(10, bad, "bad, freeze and rejoin", 1, 0);

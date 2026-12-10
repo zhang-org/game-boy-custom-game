@@ -30,7 +30,7 @@ typedef struct {
 } Yard;
 
 static int luck(uint32_t seed, int a, int b, int n) { uint32_t h = (seed ^ a * 0x9E3779B1u ^ b * 0x85EBCA6Bu) * 0xC2B2AE35u; h = (h ^ h >> 15) * 0x27D4EB2Fu; return (int)((h ^ h >> 13) % (uint32_t)n); }
-enum { OFF = 3, PACE = 22, CARELESS = 20 }; // CPU: frames before it sets off, plus up to PACE more for the whole game; % of warnings it misses
+enum { OFF = 3, PACE = 16, CARELESS = 35 }; // CPU: frames before it sets off, plus up to PACE more for the whole game; % of warnings it misses
 static void phase(Yard *g, int phase, int length) { g->phase = phase; g->length = length; g->t = 0; }
 
 static void start(void *state, Match *m) {
@@ -338,8 +338,9 @@ static int demo(const void *state, const Match *m, int p, int line) {
 }
 
 // A CPU is a so-so sneaker: each game it has its own pace (some games quick to set off, some slow), it stops now and then to look,
-// and it stops a moment after the warning, sometimes too late for a short one. One warning in five it doesn't look (more just after
-// a fake-out: it thinks he's faking again), and then it is caught about half the time. It rings its bell only now and then, when someone is far ahead
+// and it stops a moment after the warning, sometimes too late for a short one. About one warning in three it doesn't look (more just
+// after a fake-out: it thinks he's faking again), and then it is caught a bit more than half the time (0132: caught more often, about
+// twice a game; it sets off a little quicker to make up for it, so a casual player still beats one about half the time). It rings its bell only now and then, when someone is far ahead
 static int cpu(const void *state, const Match *m, int p) {
     const Yard *g = state;
     uint32_t now = m->seed; // a new one whenever Santa does something, so every time they decide again
@@ -353,11 +354,11 @@ static int cpu(const void *state, const Match *m, int p) {
     }
     if (g->hurt[p]) return b;
     if (g->phase == AWAY) {
-        int off = OFF + g->pace[p] + luck(now, p, 4, 14), rest = luck(now, p, 5, 10) < 3 ? off + 30 + luck(now, p, 6, 50) : 1 << 20; // sets off late; sometimes stops to look
+        int off = OFF + g->pace[p] + luck(now, p, 4, 14), rest = luck(now, p, 5, 10) < 2 ? off + 30 + luck(now, p, 6, 50) : 1 << 20; // sets off late; sometimes stops to look
         if (g->t < off || (g->t >= rest && g->t < rest + 20 + luck(now, p, 7, 20))) return b;
         return b | BTN_RIGHT;
     }
-    if (g->phase == LOOK) return g->t < GRACE - 12 + luck(now, p, 10, 24) ? b | go : b; // still going: it didn't look, caught or just in time
+    if (g->phase == LOOK) return g->t < GRACE - 10 + luck(now, p, 10, 24) ? b | go : b; // still going: it didn't look, caught or just in time
     if (g->phase == TURN && luck(now, p, 8, 100) < (g->faked ? 2 * CARELESS : CARELESS)) return b | go;
     return g->t < 14 + luck(now, p, 9, 30) ? b | go : b; // the warning: it lets go a moment later
 }

@@ -1,7 +1,7 @@
 // Sled Race: everyone slides down the same long hill, side by side. First over the finish line wins.
 // A jumps (hold it: higher). After a landing the next jump waits REST frames, so mashing A doesn't make you fly over everything.
 // Landing on a downhill part (white snow) is fast. Stars and ice: fast. Logs and rocks: tumble. Snow piles: slow. Ramps: a big jump.
-// Whoever is behind gets up to 12% more speed. It ends 12 seconds after the first finish. The results show each time and the gap to 1st.
+// Whoever is behind gets up to 12% more speed. Up to 10 people: each has a lane, yours in front; with more than 4 the lanes get thinner. It ends 12 seconds after the first finish. The results show each time and the gap to 1st.
 #include "../park.h"
 
 enum { LEN = 9600, NODES = LEN / 32 + 24, THINGS = 80, START_X = 64, // pixels; the hill has a height every 32 pixels
@@ -279,8 +279,7 @@ static int place(const Match *m, int p) { int n = 1; for (int q = 0; q < MAXP; q
 static void draw(const void *state, const Match *m, int me) {
     const Sled *g = state;
     static const char *const words[] = { "", "Fast!", "Oof!", "Deep snow!", "Star! Fast!" };
-    static const char *const places[] = { "", "1st", "2nd", "3rd", "4th" };
-    int eye = me, lane[4], lanes = 0;
+    int eye = me, lane[MAXP], lanes = 0;
     if (me < 0 || !m->here[me]) { // only watching: look at the leader
         eye = -1;
         for (int p = 0; p < MAXP; p++) if (m->here[p] && (eye < 0 || m->score[p] > m->score[eye])) eye = p;
@@ -288,17 +287,19 @@ static void draw(const void *state, const Match *m, int me) {
     }
     // you are always in front, the others behind you
     lane[lanes++] = eye;
-    for (int p = 0; p < MAXP && lanes < 4; p++) if (p != eye && m->here[p]) lane[lanes++] = p;
-    int wide = clampi(m->players, 2, 4);
+    for (int p = 0; p < MAXP; p++) if (p != eye && m->here[p]) lane[lanes++] = p;
+    // up to 4 lanes are LANE deep; with more they get thinner, so 10 still fit, and the whole hill sits a little lower
+    int wide = clampi(m->players, 2, MAXP), dl = wide <= 4 ? LANE : clampi(78 / (wide - 1), 8, LANE), back = (wide - 1) * dl, sx = wide > 6 ? 2 : 3;
+    int base = 132 + clampi((back - 3 * LANE) / 2, 0, 10);
     const Rider *my = &g->r[eye];
     int cam = (my->x >> 8) - 58, x8 = my->x;
-    int cam_y = ((hill(g, x8 - 40 * ONE) + hill(g, x8) + hill(g, x8 + 80 * ONE) + hill(g, x8 + 170 * ONE)) >> 10) - 132;
+    int cam_y = ((hill(g, x8 - 40 * ONE) + hill(g, x8) + hill(g, x8 + 80 * ONE) + hill(g, x8 + 170 * ONE)) >> 10) - base;
     if ((my->y >> 8) - cam_y < 56) cam_y = (my->y >> 8) - 56;
     if (my->down > TUMBLE - 12) cam_y += my->down / 2 % 2 * 3 - 1;
     background(cam, m->tick);
 
     // the ground for every column, from a little left of the screen on (lanes further back are moved right)
-    enum { EDGE = 12 };
+    enum { EDGE = 2 * MAXP }; // room for the lanes further back, moved right
     int16_t top[GW + EDGE], up[GW + EDGE];
     uint16_t color[GW + EDGE];
     for (int i = 0; i < GW + EDGE; i++) {
@@ -320,13 +321,12 @@ static void draw(const void *state, const Match *m, int me) {
     for (int i = (cam - 60) / 64; i <= (cam + 300) / 64; i++) {
         int kind = (i * 7919 + 13) % 11, x = i * 64 + kind * 3;
         if (i < 0 || kind > 7 || abs(x - LEN) < 70 || abs(x - START_X - 18) < 40) continue;
-        int sx = x - cam + wide * 3;
-        sprite(&art_obstacles, kind == 7 ? 4 : kind & 1, sx, (hill(g, x * ONE) >> 8) - cam_y - wide * LANE - 11, 0);
+        sprite(&art_obstacles, kind == 7 ? 4 : kind & 1, x - cam + wide * sx, (hill(g, x * ONE) >> 8) - cam_y - back - dl - 11, 0);
     }
-    // the finish: an arch behind the lanes
-    int fx = LEN - cam + wide * 3;
+    // the finish: an arch behind the lanes (with many lanes the back ones cover its feet, so the sign stays below the top line)
+    int fx = LEN - cam + wide * sx;
     if (fx > -60 && fx < 300) {
-        int y = (hill(g, LEN * ONE) >> 8) - cam_y - wide * LANE;
+        int y = (hill(g, LEN * ONE) >> 8) - cam_y - clampi(back + dl, 0, 4 * LANE);
         for (int i = -1; i <= 1; i += 2) { rect(fx + i * 32 - 2, y - 44, 5, 52, RGB(32, 24, 40)); for (int j = 0; j < 50; j++) rect(fx + i * 32 - 1, y - 43 + j, 3, 1, j / 5 & 1 ? RGB(232, 48, 48) : RGB(248, 248, 248)); }
         rect(fx - 37, y - 58, 75, 21, RGB(32, 24, 40)); rect(fx - 36, y - 57, 73, 19, RGB(176, 24, 40));
         for (int i = 0; i < 18; i++) { rect(fx - 36 + i * 4, y - 57, 4, 2, i & 1 ? RGB(32, 24, 40) : RGB(248, 248, 248)); rect(fx - 36 + i * 4, y - 40, 4, 2, i & 1 ? RGB(248, 248, 248) : RGB(32, 24, 40)); }
@@ -335,16 +335,16 @@ static void draw(const void *state, const Match *m, int me) {
     }
 
     // lane by lane, from the back to the front
-    struct { int x, y, way, color; } far[4]; // arrows to people out of the picture, drawn after all lanes
+    struct { int x, y, way, color; } far[MAXP]; // arrows to people out of the picture, drawn after all lanes
     int fars = 0;
     for (int k = wide - 1; k >= 0; k--) {
-        int shift = k * 3 - cam, deep = k * LANE;
+        int shift = k * sx - cam, deep = k * dl;
         for (int x = 0; x < GW; x++) {
-            int i = x - k * 3 + EDGE, y = top[i] - deep;
-            rect(x, y - LANE - up[i], 1, LANE + 2, color[i]);
+            int i = x - k * sx + EDGE, y = top[i] - deep;
+            rect(x, y - dl - up[i], 1, dl + 2, color[i]);
             if (up[i]) rect(x, y + 2 - up[i], 1, up[i], RGB(80, 40, 16)); // the end of a ramp: wood, not a hole you look through
-            if (k == wide - 1) rect(x, y - LANE - up[i], 1, 1, up[i] ? RGB(32, 24, 40) : RGB(136, 168, 216));
-            else if (!up[i] && (x + cam) % 8 < 4) rect(x, y - LANE, 1, 1, RGB(160, 188, 232)); // the line between two lanes
+            if (k == wide - 1) rect(x, y - dl - up[i], 1, 1, up[i] ? RGB(32, 24, 40) : RGB(136, 168, 216));
+            else if (!up[i] && (x + cam) % 8 < 4) rect(x, y - dl, 1, 1, RGB(160, 188, 232)); // the line between two lanes
             if (k) continue;
             if (up[i]) rect(x, y - up[i], 1, up[i] + 1, (x + cam) % 5 ? RGB(152, 88, 40) : RGB(80, 40, 16));
             rect(x, y + 1, 1, 4, RGB(184, 208, 248)); // the snow below
@@ -357,11 +357,11 @@ static void draw(const void *state, const Match *m, int me) {
         }
         for (int j = 0; j < 2; j++) { // start and finish line
             int wx = j ? LEN : START_X + 18, x = wx + shift, y = (hill(g, wx * ONE) >> 8) - cam_y - deep;
-            for (int i = 0; i < LANE; i++) for (int c = 0; c < 3; c++) rect(x + c * 4 + i / 4, y - i, 4, 1, (i / 4 + c + k) & 1 ? RGB(32, 24, 40) : j ? RGB(248, 248, 248) : RGB(232, 48, 48));
+            for (int i = 0; i < dl; i++) for (int c = 0; c < 3; c++) rect(x + c * 4 + i / 4, y - i, 4, 1, (i / 4 + c + k) & 1 ? RGB(32, 24, 40) : j ? RGB(248, 248, 248) : RGB(232, 48, 48));
         }
         int star = 0, p = k < lanes ? lane[k] : -1;
         if (p >= 0 && m->here[p] && g->r[p].air) for (int i = -10; i <= 10; i++) { // the shadow of someone in the air: on the snow, under logs and rocks
-            int x = (g->r[p].x >> 8) + shift + 1 + i, c = x - k * 3 + EDGE;
+            int x = (g->r[p].x >> 8) + shift + 1 + i, c = x - k * sx + EDGE;
             if (x >= 0 && x < GW && c >= 0 && c < GW + EDGE && (g->r[p].y >> 8) - cam_y - deep - 4 >= 30) shade(x, top[c] - up[c] - deep - 5, 1, abs(i) < 7 ? 3 : 2, RGB(40, 56, 112), 14);
         }
         for (int i = 0; i < g->things; i++) {
@@ -373,7 +373,7 @@ static void draw(const void *state, const Match *m, int me) {
             if (t->kind == LOG) {
                 static const uint16_t bark[13] = { RGB(32, 24, 40), RGB(240, 248, 248), RGB(208, 152, 88), RGB(208, 152, 88), RGB(176, 112, 56), RGB(176, 112, 56), RGB(152, 88, 40), RGB(152, 88, 40),
                                                    RGB(128, 72, 32), RGB(112, 56, 24), RGB(80, 40, 16), RGB(80, 40, 16), RGB(32, 24, 40) };
-                for (int d = LANE; d >= 0; d--) for (int c = 0; c < 13; c++) rect(x - 6 + c + d / 4, y - d - 7, 1, 1, (c == 5 || c == 8) && (d + c + k * 3) % 6 < 2 ? bark[10] : bark[c]);
+                for (int d = dl; d >= 0; d--) for (int c = 0; c < 13; c++) rect(x - 6 + c + d / 4, y - d - 7, 1, 1, (c == 5 || c == 8) && (d + c + k * 3) % 6 < 2 ? bark[10] : bark[c]);
                 if (k == 0) { disc(x, y - 6, 6, 6, RGB(32, 24, 40)); disc(x, y - 6, 5, 5, RGB(232, 184, 120)); ellipse(x, y - 6, 3, 3, RGB(176, 112, 56)); rect(x, y - 6, 1, 1, RGB(128, 72, 32)); }
             } else if (t->kind == ROCK) art(rock_art, 12, x + 2, y - 9, 0);
             else if (t->kind == DRIFT) {
@@ -389,11 +389,19 @@ static void draw(const void *state, const Match *m, int me) {
         const Rider *r = &g->r[p];
         int x = (r->x >> 8) + shift + 1, y = (r->y >> 8) - cam_y - deep - 4, snow = ((hill(g, r->x) - lift(g, r->next, r->x)) >> 8) - cam_y - deep - 4;
         int side = x < -14 || x > GW + 14, out = side || y < 30 || y > GH + 16;
-        if (side) { // every lane keeps its own height, so the arrows never cover each other
-            far[fars].x = x < 0 ? 5 : GW - 6; far[fars].y = clampi(top[x < 0 ? EDGE : GW + EDGE - 1] - deep - 14, 24 + (3 - k) * 14, 150 - k * 14); far[fars].way = x > 0; far[fars++].color = seat_color[p];
+        if (side) { // at the height of the lane, moved down a step while it would cover another arrow on that side
+            int at = clampi(top[x < 0 ? EDGE : GW + EDGE - 1] - deep - 14, 22, 156);
+            for (int tries = 0; tries < MAXP; tries++) {
+                int hit = 0;
+                for (int i = 0; i < fars; i++) hit |= far[i].way == (x > 0) && abs(far[i].y - at) < 12;
+                if (!hit) break;
+                at = at + 12 > 156 ? 22 : at + 12;
+            }
+            far[fars].x = x < 0 ? 5 : GW - 6; far[fars].y = at; far[fars].way = x > 0; far[fars++].color = seat_color[p];
         } else if (out) {
             int at = y < 30 ? 19 : 154;
             for (int i = 0; i < fars; i++) if (far[i].way == (y < 30 ? 2 : 3) && abs(far[i].x - x) < 13) at += y < 30 ? 9 : -9;
+            at = clampi(at, 19, 154);
             far[fars].x = x; far[fars].y = at; far[fars].way = y < 30 ? 2 : 3; far[fars++].color = seat_color[p];
         }
         if (!out) {
@@ -416,7 +424,7 @@ static void draw(const void *state, const Match *m, int me) {
         }
         if (p != me || out) continue;
         // below your sled, where nobody else is
-        int wx = clampi(x, 64, 176), wy = clampi(snow + 22, 60, 154);
+        int wx = clampi(x, 64, 176), wy = clampi(snow + 22, 60, 156);
         if (r->air && r->air < 24 && r->vy < -300 && m->tick < 20 * 60 && r->jumped && !(m->held[me] & BTN_A)) text(x, wy, "Hold A: higher!", WHITE); // a hint, only early in the race
         else if (r->word_t) text(wx, wy, words[r->word], r->word == W_OOF || r->word == W_DEEP ? WHITE : YELLOW);
         else pointer(x, snow + 12 + (m->tick / 16 & 1), 2, RGB(248, 224, 48));
@@ -434,8 +442,10 @@ static void draw(const void *state, const Match *m, int me) {
     }
     // bottom: your place
     if (me >= 0 && m->here[me]) {
-        if (my->fin) { char t[30]; int c = my->fin * 100 / 60, w; snprintf(t, sizeof t, "%s!  %d.%02d s", places[clampi(place(m, me), 1, 4)], c / 100, c % 100); w = text_width(t) / 2; text(clampi(fx + 42 + w, 120, GW - 2 - w), 30, t, YELLOW); } // never over the FINISH sign
-        else if (m->tick > 60) text(222, 172, places[clampi(place(m, me), 1, 4)], place(m, me) == 1 ? YELLOW : WHITE);
+        char nth[8]; int n = place(m, me);
+        snprintf(nth, sizeof nth, "%d%s", n, n == 1 ? "st" : n == 2 ? "nd" : n == 3 ? "rd" : "th");
+        if (my->fin) { char t[30]; int c = my->fin * 100 / 60, w; snprintf(t, sizeof t, "%s!  %d.%02d s", nth, c / 100, c % 100); w = text_width(t) / 2; text(clampi(fx + 42 + w, 120, GW - 2 - w), 30, t, YELLOW); } // never over the FINISH sign
+        else if (m->tick > 60) text(222, 172, nth, n == 1 ? YELLOW : WHITE);
     }
     int left = g->first ? (g->first + WAIT - m->tick + 59) / 60 : 99;
     if (left <= WAIT / 60 && left > 0 && !m->over) { char t[20]; snprintf(t, sizeof t, "Ends in %d", left); text(150, 172, t, WHITE); }
@@ -498,4 +508,4 @@ static int cpu(const void *state, const Match *m, int p) {
 }
 
 const GameDef game_sled = { "Sled Race", "First one down the hill wins!", { "A: Jump over logs and rocks", "Hold A: Jump higher", "Stars and ice: go faster!" },
-                            4, 0, SONG_SLED, GAME(Sled), start, step, draw, TEAMS_NO, icon, demo, cpu, .shows = SHOWS_TIME, .unused = BTN_B };
+                            MAXP, 0, SONG_SLED, GAME(Sled), start, step, draw, TEAMS_NO, icon, demo, cpu, .shows = SHOWS_TIME, .unused = BTN_B };

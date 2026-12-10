@@ -4,7 +4,8 @@
 // Until they stop blinking after that, snowballs fly right past them.
 // Power-ups: star (big brush), skates (faster), present (paint bomb, a huge splat at once).
 // The last 10 seconds it rains presents (with a smaller splat) and the standings on top are hidden. Then the snow is counted.
-// In teams a team has one color and one score, and the smaller team has a wider brush.
+// In teams a team has one color and one score, and the smaller team has a wider brush. The results list how much snow
+// each person painted (paint someone covered in yours puts down counts for you).
 // The field grows with more people (up to 10). When it's bigger than the picture a camera follows you, and who is off the picture
 // shows at its edge, in their color.
 #include "../park.h"
@@ -39,8 +40,8 @@ static int side(const Match *m, int p) { return m->teams ? m->team[p] : p; }
 static int playing(const Match *m, int s) { return m->teams ? s < 2 && team_count(m, s) : m->here[s]; }
 static int covered(const Match *m, const Painter *a) { return a->covered && m->here[a->boss]; } // if the thrower left, it's over
 
-static int paint(Paint *g, int s, int x, int y, int r) { // a round spot, in pixels. Returns how many tiles are new
-    int got = 0, x1 = clampi((x + r) / TILE, 0, g->w - 1), y1 = clampi((y + r) / TILE, 0, g->h - 1);
+static int paint(Paint *g, Match *m, int who, int x, int y, int r) { // a round spot of who's paint, in pixels. Returns how many tiles are new
+    int s = side(m, who), got = 0, x1 = clampi((x + r) / TILE, 0, g->w - 1), y1 = clampi((y + r) / TILE, 0, g->h - 1);
     for (int ty = clampi((y - r) / TILE, 0, g->h); ty <= y1; ty++)
         for (int tx = clampi((x - r) / TILE, 0, g->w); tx <= x1; tx++) {
             int dx = tx * TILE + 2 - x, dy = ty * TILE + 2 - y;
@@ -51,10 +52,11 @@ static int paint(Paint *g, int s, int x, int y, int r) { // a round spot, in pix
             got++;
         }
     g->tiles[s] += got;
+    m->own[who] += got; // for the results in teams: how much snow each person painted (painted over later or not)
     return got;
 }
 static void splat(Paint *g, Match *m, int who, int x, int y, int r, int what) {
-    int got = r ? paint(g, side(m, who), x, y, r) : 0;
+    int got = r ? paint(g, m, who, x, y, r) : 0;
     g->fx[g->next_fx] = (Fx){ x, y, r, got, m->tick + 1, who, what };
     g->next_fx = (g->next_fx + 1) % FX;
 }
@@ -76,9 +78,9 @@ static void start(void *state, Match *m) {
         a->y = (g->h / 2 + s * g->h * 3 / 8 / 256) * TILE * ONE;
         a->dx = c > 80 ? -1 : c < -80;
         a->dy = s > 80 ? -1 : s < -80;
-        paint(g, side(m, order[i]), a->x / ONE, a->y / ONE, BRUSH);
+        paint(g, m, order[i], a->x / ONE, a->y / ONE, BRUSH);
     }
-    for (int i = 0; i < n; i++) m->score[order[i]] = g->tiles[side(m, order[i])];
+    for (int i = 0; i < n; i++) { m->score[order[i]] = g->tiles[side(m, order[i])]; m->own[order[i]] = 0; } // the first spot is a gift: it isn't anyone's painting
 }
 
 // They looked diagonally and hold only one of those two directions now: probably letting go of both
@@ -237,7 +239,7 @@ static void step(void *state, Match *m) {
     for (int k = 0; k < MAXP; k++) { // the first seat rotates, and the order turns around: of any two people each paints last as often
         int turn = m->tick >> 3, p = ((turn & 1 ? MAXP - 1 - k : k) + (turn >> 1)) % MAXP;
         int who = painter(g, m, p);
-        if (m->here[p]) paint(g, side(m, who), g->p[p].x / ONE, g->p[p].y / ONE, brush(g, m, who));
+        if (m->here[p]) paint(g, m, who, g->p[p].x / ONE, g->p[p].y / ONE, brush(g, m, who));
     }
     for (int k = 0; k < MAXP; k++) fly(g, m, (k + m->tick) % MAXP);
     items(g, m);
@@ -695,4 +697,4 @@ static int result(const void *state, const Match *m, int p, char *t, int size) {
 }
 
 const GameDef game_paint = { "Paint the Snow", "Color the most snow!", { "+: Walk to paint", "A: Throw paint at someone", "Hit them: they paint for you!" },
-                             10, 0, SONG_FLAPPY, GAME(Paint), start, step, draw, TEAMS_CAN, icon, demo, cpu, .result = result, .unused = BTN_B };
+                             10, 0, SONG_FLAPPY, GAME(Paint), start, step, draw, TEAMS_CAN, icon, demo, cpu, .result = result, .unused = BTN_B, .own = "spots" };

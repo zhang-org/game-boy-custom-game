@@ -2,17 +2,17 @@
 #pragma once
 #include <stddef.h>
 #include "park.h"
-#define PARK_VERSION 13 // add 1 when the rules of any game or the packets change: only equal versions play together
+#define PARK_VERSION 14 // add 1 when the rules of any game or the packets change: only equal versions play together
 #define SW 640
 #define SH 480
 // What a Miyoo sends the room (Row.in) is 16 bits: the game's buttons (GAME_KEYS), or one of these, which are never a game's button
-#define BTN_PAUSE 256 // START in a game: anyone who plays stops it for everyone ...
-#define BTN_GO 512    // ... and they or the host let it go on
+#define BTN_PAUSE 1024 // START in a game: anyone who plays stops it for everyone ...
+#define BTN_GO 2048    // ... and they or the host let it go on
 #define PARTY_MAX 10 // Adam, 2026-12-08. Only games that fit everyone in the room are picked
 #define PARTY game_count // the last entry of the game list
 #define ENDLESS 64 // a "choice" in the game picker is a game or PARTY, plus this for the endless version. Most functions here take a choice
-#define BTN_TAB 512 // only the host sends it, with LEFT or RIGHT: the L and R buttons in the game picker and among the CPUs
-#define BTN_WISH 768 // a guest in the lobby sends it with a game: "I want to play this". It says the whole wish, so hearing it twice changes nothing
+#define BTN_TAB 2048 // only the host sends it, with LEFT or RIGHT: the L and R buttons in the game picker and among the CPUs
+#define BTN_WISH 3072 // a guest in the lobby sends it with a game: "I want to play this". It says the whole wish, so hearing it twice changes nothing
 #define WISH(c) (BTN_WISH | ((c) & 31) | ((c) & ENDLESS ? 32 : 0))
 #define NO_WISH (BTN_WISH | 62) // takes it back
 #define HOLD_GO 90 // frames the host holds A to go on without the others
@@ -27,11 +27,11 @@ enum { LOBBY, HOWTO, COUNT, PLAY, FINISH, RESULT, PODIUM, TEAMS };
 // cpu: nobody sits here, the game's demo() presses the buttons, the same on every Miyoo. Only the host adds them
 // stand: a CPU plays for this person until they are back. helped: one did in this game. drops: how often they were gone in this game
 // keep, mute: after a pause, see thaw()
-// wish: the choice they want to play + 1, 0: none. extra: a CPU the room added to even out the teams (GameDef.balance), gone again in the lobby. spare: keeps the fields without gaps
-typedef struct { uint8_t on, locked, cursor, ready, page, place, gain, side, cpu, stand, helped, drops, keep, mute, extra, spare; int16_t points, wait, wish; } Seat; // no gaps between the fields, or the copies differ
+// wish: the choice they want to play + 1, 0: none. extra: a CPU the room added to even out random teams (GameDef.balance), gone again in the lobby. spare: keeps the fields without gaps
+typedef struct { uint8_t on, locked, cursor, ready, page, place, gain, side, cpu, stand, helped, drops, keep, extra, spare[2]; uint16_t mute; int16_t points, wait, wish; } Seat; // no gaps between the fields, or the copies differ
 typedef struct {
     int32_t frame, phase, timer, game, party, party_at, used, team_mode, split; // team_mode: 0 everyone for themselves, 1 random teams, 2 choose. split: who was blue last time
-    int32_t focus, picking, pick; // the host's button in the lobby; 1: the game grid is open, 2: the CPUs, and its cursor (a choice, or a place in pick_order)
+    int32_t focus, picking, pick; // the host's button in the lobby; 1: the game grid is open, 2: the CPUs, and its cursor (a choice, or a place in pick_order). On the teams screen pick is the seat the host moves
     int32_t endless, tab, run, crew, bots, size; // the endless version is chosen; the picker's tab; this run's number, its characters and which of them are CPUs (bits), how many
     int32_t gone, wait, pause, thaw, excuse; // who is silent (bits), for whom the game waits, who paused it (seat + 1), frames left of the 3-2-1 after it, frames in which being gone doesn't count
     int32_t news, news_who, news_at;         // the last thing to tell everyone, about which character, and when

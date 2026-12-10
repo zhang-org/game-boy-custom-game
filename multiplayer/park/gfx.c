@@ -161,14 +161,15 @@ void ui_face(int chr, int x, int y) { // the character's mini at double size (32
     sprite_big(&art_mini[chr], MINI_DOWN, x + 16, y + 20, 0, 2);
 }
 static void button(int cx, int cy, char key) { // 11 pixels
+    char t[2] = { key, 0 };
     if (key == '+') { rect(cx - 5, cy - 2, 11, 4, RGB(56, 48, 64)); rect(cx - 2, cy - 5, 4, 10, RGB(56, 48, 64)); return; }
     sprite(&art_buttons, key == 'A' ? 9 : 11, cx, cy, 0);
-    text(cx + 1, cy, key == 'A' ? "A" : "B", WHITE);
+    text(cx + 1, cy, t, WHITE);
 }
 static bool is_key(const char *t) { return (*t == 'A' || *t == 'B' || *t == '+') && t[1] == ':'; }
-int ui_wrap(int left, int cy, int w, const char *t, int ink) { // text over more lines; "A: ..." gets the button's picture. Returns the next line's cy
+int ui_wrap(int left, int cy, int w, const char *t, int ink) { // text over more lines; "A: ..." gets the button's picture (also "X:" and "Y:", only here). Returns the next line's cy
     char part[64];
-    int in = is_key(t) ? 14 : 0;
+    int in = is_key(t) || ((*t == 'X' || *t == 'Y') && t[1] == ':') ? 14 : 0;
     if (in) { button(left + 5, cy, *t); t += 3; }
     while (*t) {
         int fit = 0;

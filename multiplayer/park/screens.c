@@ -74,6 +74,35 @@ static void waiting(void) { // decision 0127: pauses, lost connections, the host
     open_room(2, record_game(0, 1)); see(0); see(1); r->focus = 1; play(2, BTN_A, 0); r->tab = TAB_ENDLESS; r->pick = record_game(0, 0); r->frame = 200; see(0);
 }
 
+static void add_cpus(int from, int to) { for (int p = from; p < to; p++) r->seat[p] = (Seat){ .on = 1, .locked = 1, .ready = 1, .cpu = 1, .cursor = p, .side = p & 1 }; }
+static void to_result(void) { if (r->phase != HOWTO) { printf("to_result: not on the how-to\n"); exit(1); } ready(); while (r->phase != RESULT) play(1, 0, 0); }
+static void team_shots(void) { // decision 0132: CPUs on the teams screen, uneven teams, and the team results with everyone's own number
+    int hockey = named("Ice Hockey"), tug = named("Tug of War");
+    open_room(2, hockey); add_cpus(2, 5); r->team_mode = 2; r->focus = 0; play(1, BTN_A, 0); // 1 against 4, the host's cursor on a CPU
+    for (int p = 0; p < 5; p++) r->seat[p].side = p > 0;
+    r->pick = 3; see(0); see(1);
+    play(30, 0, 0); play(1, BTN_A, 0); play(5, 0, 0); to_result(); // and its results
+    for (int p = 0; p < 5; p++) r->m.own[p] = p == 0 ? 2 : p % 3;
+    play(120, 0, 0); see(0); see(1);
+    open_room(3, tug); add_cpus(3, 10); r->team_mode = 2; r->focus = 0; play(1, BTN_A, 0); // 10: 9 against 1
+    for (int p = 0; p < 10; p++) r->seat[p].side = p != 1;
+    r->pick = 6; r->seat[2].ready = 1; see(0); see(2);
+    for (int p = 0; p < 10; p++) r->seat[p].side = 1; see(1); // an empty team
+    open_room(10, hockey); play(1, BTN_A, 0); to_result(); // 5 against 5
+    for (int p = 0; p < 10; p++) r->m.own[p] = (p * 7) % 5;
+    play(120, 0, 0); see(0); see(7); r->party_at = 1; r->party = 1; for (int p = 0; p < 10; p++) r->seat[p].gain = 5; see(0); r->party_at = -1; // in Party Mode
+    open_room(3, tug); add_cpus(3, 10); r->team_mode = 2; r->focus = 0; play(1, BTN_A, 0); // 9 against 1, to the results
+    for (int p = 0; p < 10; p++) r->seat[p].side = p != 1;
+    play(30, 0, 0); play(1, BTN_A, 0); play(5, 0, 0); to_result(); play(120, 0, 0); see(1); see(0);
+    int fort = named("Snow Fort"), relay = named("Reindeer Relay"), defense = named("Snowman Defense"); // integration, 0132: Snow Fort chosen teams with exactly 3, Relay's "-", Defense's hits
+    open_room(3, fort); r->team_mode = 2; r->focus = 0; play(1, BTN_A, 0); see(0); // Snow Fort, Choose teams, 3 people
+    play(30, 0, 0); play(1, BTN_A, 0); play(5, 0, 0); to_result(); play(120, 0, 0); see(0);
+    open_room(4, relay); play(1, BTN_A, 0); to_result();
+    r->m.own[3] = OWN_NONE; play(120, 0, 0); see(0);
+    open_room(4, defense); add_cpus(4, 8); play(1, BTN_A, 0); to_result();
+    for (int p = 0; p < 8; p++) r->m.own[p] = (p * 5) % 13; play(120, 0, 0); see(0);
+}
+
 int main(int argc, char **argv) {
     ticks = 100;
     if (argc > 1) dir = argv[1];
@@ -130,6 +159,6 @@ int main(int argc, char **argv) {
     for (int p = 0; p < 10; p++) r->seat[p].points = 3 + (p * 7) % 11;
     r->phase = PODIUM; r->timer = 400; see(8); see(0);
 done:
-    waiting(); wishes_shots();
+    team_shots(); waiting(); wishes_shots();
     printf("%d screens\n", count);
 }

@@ -550,6 +550,6 @@ static int cpu(const void *state, const Match *m, int p) {
     return deep > 4 && luck(m, p, born + 2) % 3 ? BTN_DOWN : BTN_UP;
 }
 
-static const Endless forever = { "Don't go over the top!", { "+: Move. Down: faster. Up: drop", "A: Turn. B: Turn back", "Over the top 3 times: it ends!" }, "rows", 1, 1 };
+static const Endless forever = { "Don't go over the top!", { "+: Move. Down: faster. Up: drop", "A: Turn. B: Turn back", "Over the top once: it ends!" }, "rows", 1, 1 };
 const GameDef game_stack = { "Present Stack", "Fill whole rows with presents", { "+: Move. Down: faster. Up: drop", "A: Turn. B: Turn back", "Don't leave holes!" },
                              4, 1, SONG_HORSE, GAME(Stack), start, step, draw, TEAMS_NO, icon, demo, cpu, .endless = &forever };

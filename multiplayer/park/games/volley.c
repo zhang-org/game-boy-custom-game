@@ -1,9 +1,13 @@
-// Snow Volleyball: two teams (1 vs 1, 2 vs 2 or 3 vs 3; a CPU evens them out) on a snowy court seen from the side and a little above, like
+// Snow Volleyball: two teams (1 vs 1 up to 3 vs 3; random teams get a CPU to even them out, chosen teams may be uneven, 1 vs 5) on a snowy court seen from the side and a little above, like
 // Ice Hockey's rink: you run in all directions, left, right, up and down. Like the volleyball of Mario Party. Rally points: first to 5, 2 ahead.
 // The snowball has a shadow, and a pink ring on the snow shows where it will land: run under the ring.
 // A hits it when it's near you (from your head down to the snow): the 1st touch of a team is a bump (to a friend, or up in front of you alone),
 // the 2nd a set (high, by the net), the 3rd goes over. At most 3 touches a side. B jumps; B then A by the net (in the air, the ball high) is a spike:
-// fast and down, mostly into their biggest gap, on any touch. A is forgiving: a press counts for 18 frames, and your ring turns yellow while A would hit.
+// fast and down, on any touch. The d-pad held at that moment aims it (toward them: deep, back: short, Up/Down: far or near line); no d-pad: mostly into
+// their biggest gap. A is forgiving: a press counts for 18 frames, and your ring turns yellow while A would hit.
+// Nobody touches twice in a row (a team of one may): a bump goes to a friend at the back, a set in front of the friend nearest the net, and that friend's
+// ring blinks. Who just touched it has a grey ring and can't hit it ("Not twice!").
+// Results: the team's points, and each person's own: a point goes to who on the scoring team touched it last.
 // Ice Hockey's team bar on top: each team's points and the clock.
 // Serve: the server holds A and lets go (longer is deeper, Up/Down aim a little). Nothing serves by itself.
 // A net ball falls back. A point: the team on whose side it lands gives the point away; who scored serves (the next one of the team when the serve changes).
@@ -13,10 +17,10 @@
 
 enum { W = 176, D = 80, NET = 88, NETH = 30, TOP = 82, LEFT = 32, BR = 6 }; // the court in pixels: W wide, D deep (far line at the top), the net's height
 enum { G = 10, PG = 36, JUMP = 560, RUN = 330, RUND = 250, REACH = 17, ARMS = 50, SWING = 18, COOL = 20, LOCK = 8 }; // fixed point per frame; REACH, ARMS: pixels
-enum { SLOW = 16, MISS = 20 }; // the CPU: frames before it runs, and how far off it can stand
+enum { SLOW = 16, MISS = 23 }; // the CPU: frames before it runs, and how far off it can stand
 enum { WIN = 5, AHEAD = 2, TIME = 120 * 60, EXTRA = 30 * 60, CHEER = 110, FULL = 48, LATE = 6 };
 enum { SERVE, RALLY, POINT };
-enum { W_NONE, W_BUMP, W_SET, W_OVER, W_SPIKE, W_SERVE, W_NET };
+enum { W_NONE, W_BUMP, W_SET, W_OVER, W_SPIKE, W_SERVE, W_NET, W_TWICE };
 typedef struct {
     int32_t x, d, z, vz; // the feet: x across, d from the far line toward you, z up
     uint8_t swing, cool, flip, moving;
@@ -29,6 +33,7 @@ typedef struct {
     int32_t on, touches;                 // the team that touches it now, and how often it did
     int32_t winner, lx, ld;              // the last point and where it landed
     int32_t word, wx, wy, wt;            // "Bump!" over someone's head
+    int32_t last, to, credit[2];         // who touched it last (-1: nobody yet), the friend it's passed to, and each team's last toucher (for the results)
     uint8_t side[MAXP];                  // 0 left (red), 1 right (blue)
     Player s[MAXP];
 } Volley;
@@ -48,8 +53,9 @@ static int ours(int t, int x) { return (x < NET * ONE) == !t; }        // is x o
 static int64_t dist2(int dx, int dd) { dd = dd * 4 / 3; return (int64_t)dx * dx + (int64_t)dd * dd; } // depth looks shorter than it is
 // where p waits: spots by how many are on the team. skip: the server stands at the back instead
 static void spot(const Volley *g, const Match *m, int p, int skip, int *x, int *d) {
-    static const uint8_t spots[4][3][2] = { { { 0 } }, { { 52, 40 } }, { { 30, 22 }, { 66, 58 } }, { { 28, 14 }, { 28, 66 }, { 70, 40 } } };
-    int t = g->side[p], n = clampi(members(g, m, t) - (skip >= 0), 1, 3), r = clampi(rank(g, m, p) - (skip >= 0 && skip < p), 0, 2);
+    static const uint8_t spots[6][5][2] = { { { 0 } }, { { 52, 40 } }, { { 30, 22 }, { 66, 58 } }, { { 28, 14 }, { 28, 66 }, { 70, 40 } },
+                                            { { 24, 18 }, { 24, 62 }, { 68, 18 }, { 68, 62 } }, { { 22, 12 }, { 22, 68 }, { 46, 40 }, { 72, 14 }, { 72, 66 } } };
+    int t = g->side[p], n = clampi(members(g, m, t) - (skip >= 0), 1, 5), r = clampi(rank(g, m, p) - (skip >= 0 && skip < p), 0, n - 1);
     *x = at(t, spots[n][r][0]); *d = spots[n][r][1] * ONE;
 }
 
@@ -125,6 +131,7 @@ static void place(Volley *g, Match *m) { // ready to serve
         else spot(g, m, p, g->side[p] == t ? g->server : -1, &s->x, &s->d);
     }
     g->phase = SERVE; g->t = 0; g->on = t; g->touches = 0; g->charge = 0; g->lock = 0;
+    g->last = g->to = g->credit[0] = g->credit[1] = -1;
 }
 static void start(void *state, Match *m) {
     Volley *g = state;
@@ -141,7 +148,9 @@ static int near(const Volley *g, const Match *m, int p, const Ball *b) {
     if (g->phase != RALLY || !m->here[p] || !ours(g->side[p], b->x)) return 0;
     return dist2((b->x - s->x) / ONE, (b->d - s->d) / ONE) <= REACH * REACH && b->z <= s->z + ARMS * ONE && b->z + 4 * ONE >= s->z;
 }
-static int reach(const Volley *g, const Match *m, int p) { return !g->lock && !g->s[p].cool && near(g, m, p, &g->b); } // can p hit it now?
+// p touched it last and has friends: p can't touch it again until someone else does
+static int twice(const Volley *g, const Match *m, int p) { return g->phase == RALLY && g->last == p && g->on == g->side[p] && members(g, m, g->side[p]) > 1; }
+static int reach(const Volley *g, const Match *m, int p) { return !g->lock && !g->s[p].cool && !twice(g, m, p) && near(g, m, p, &g->b); } // can p hit it now?
 static int spikes(const Volley *g, int p) { // in the air by the net, the ball high: a spike
     const Player *s = &g->s[p];
     return s->z > 5 * ONE && abs(s->x - NET * ONE) < 44 * ONE && g->b.z >= (NETH - 4) * ONE;
@@ -161,10 +170,13 @@ static void hit(Volley *g, Match *m, int p) {
     int t = g->side[p], x, d;
     if (g->on != t) { g->on = t; g->touches = 0; }
     g->touches++; g->hits++;
+    g->last = p; g->credit[t] = p; g->to = -1;
     s->cool = COOL; s->swing = 0; g->lock = LOCK; g->since = m->tick;
     if (b->z < 4 * ONE) b->z = 4 * ONE;
-    if (spikes(g, p)) { // fast and down, into the gap (or anywhere, now and then)
-        target(g, m, !t, rnd(m, 3) > 0, &x, &d);
+    if (spikes(g, p)) { // fast and down: where the d-pad aims, or into the gap (or anywhere, now and then)
+        int btn = m->held[p], ax = (!!(btn & BTN_RIGHT) - !!(btn & BTN_LEFT)) * dir(t), ad = !!(btn & BTN_DOWN) - !!(btn & BTN_UP);
+        if (ax || ad) { x = at(!t, ax > 0 ? 70 : ax < 0 ? 26 : 46) + (rnd(m, 9) - 4) * ONE; d = (D / 2 + ad * (D / 2 - 12) + rnd(m, 9) - 4) * ONE; }
+        else target(g, m, !t, rnd(m, 3) > 0, &x, &d);
         int late = clampi(g->overs - LATE + (g->time ? 0 : 6), 0, 10), T = clampi((int)(isqrt(dist2(x - b->x, d - b->d)) / (2 * ONE + ONE / 2)), 18, 34) - late;
         straight(b, x, d, T);
         over(b);
@@ -180,12 +192,14 @@ static void hit(Volley *g, Match *m, int p) {
         say(g, m, W_OVER, p); sfx(m, SFX_BUMP, EVERYONE);
     } else if (g->touches == 1) { // a bump: to a friend at the back, or alone up in front of you
         int q = friend_of(g, m, p, 0);
+        g->to = q;
         if (q >= 0) { x = g->s[q].x; d = g->s[q].d; } else { x = s->x + dir(t) * 26 * ONE; d = s->d + (D / 2 * ONE - s->d) / 3; }
         x = ours(t, x) && abs(x - NET * ONE) > 24 * ONE ? x : at(t, 24);
         toss(b, clampi(x, 4 * ONE, (W - 4) * ONE), clampi(d, 6 * ONE, (D - 6) * ONE), 50 + rnd(m, 8));
         say(g, m, W_BUMP, p); sfx(m, SFX_BUMP, EVERYONE);
     } else { // a set: high, by the net, in front of the friend nearest it
         int q = friend_of(g, m, p, 1);
+        g->to = q;
         d = q >= 0 ? g->s[q].d : s->d;
         toss(b, at(t, 18), clampi(d, 10 * ONE, (D - 10) * ONE), 64 + rnd(m, 6));
         say(g, m, W_SET, p); sfx(m, SFX_BUMP, EVERYONE);
@@ -218,6 +232,8 @@ static void move(Volley *g, Match *m, int p) {
 
 static void point(Volley *g, Match *m, int team) {
     g->pts[team]++;
+    int c = g->credit[team];
+    if (c >= 0 && m->here[c] && g->side[c] == team) m->own[c]++; // who of them touched it last
     g->winner = team; g->lx = g->b.x; g->ld = g->b.d;
     g->phase = POINT; g->t = 0; g->rallies++;
     if (g->serving != team) g->turn[team]++; // the serve comes back: the next one of the team serves
@@ -264,13 +280,18 @@ static void step(void *state, Match *m) {
             over(b);
             g->phase = RALLY; g->t = 0; g->on = g->serving; g->touches = 3; g->overs = 0; g->charge = 0;
             s->cool = COOL; g->since = m->tick;
+            g->last = g->credit[g->serving] = sv; g->to = -1;
             say(g, m, W_SERVE, sv); sfx(m, SFX_WHOOSH, EVERYONE);
         }
     } else if (g->phase == RALLY) {
         int r = fly(&g->b);
         if (r == 1) { sfx(m, SFX_BOUNCE, EVERYONE); g->word = W_NET; g->wx = NET * ONE; g->wy = g->b.d; g->wt = m->tick; }
         if (r == 3) point(g, m, ours(0, g->b.x));
-        else for (int p = 0; p < MAXP; p++) if (m->here[p] && g->s[p].swing && reach(g, m, p)) { hit(g, m, p); break; } // A a moment ago, and the ball is near you
+        else {
+            int done = 0;
+            for (int p = 0; p < MAXP && !done; p++) if (m->here[p] && g->s[p].swing && reach(g, m, p)) { hit(g, m, p); done = 1; } // A a moment ago, and the ball is near you
+            for (int p = 0; p < MAXP && !done; p++) if (m->pressed[p] & BTN_A && twice(g, m, p) && near(g, m, p, &g->b)) { say(g, m, W_TWICE, p); g->s[p].swing = 0; } // a friend must take it
+        }
     } else { // POINT: everyone cheers or sighs for a moment
         if (g->t < CHEER) return;
         if (won(g) || g->extra || (!g->time && g->pts[0] != g->pts[1])) { m->over = 1; return; } // in the extra time the next point wins
@@ -354,15 +375,25 @@ static void banner(int y, const char *t, int color, int ink) {
     rect(120 - w / 2, y, w, 16, color);
     text(120, y + 8, t, ink);
 }
+static void mini_and_half(const Sheet *sh, int f, int cx, int bottom, int flip) { // a mini person one and a half times as big (24 pixels), feet at bottom
+    const uint16_t *px = sh->px + f * sh->w * sh->h;
+    int left = cx - sh->w * 3 / 4, top = bottom - sh->h * 3 / 2;
+    for (int y = 0; y < sh->h; y++)
+        for (int x = 0; x < sh->w; x++, px++) {
+            if (*px == CLEAR) continue;
+            int u = flip ? sh->w - 1 - x : x;
+            rect(left + u * 3 / 2, top + y * 3 / 2, (u + 1) * 3 / 2 - u * 3 / 2, (y + 1) * 3 / 2 - y * 3 / 2, *px);
+        }
+}
 static void draw_person(const Volley *g, const Match *m, int p, int me) {
     const Player *s = &g->s[p];
-    int f = pose(g, m, p), hop = f == MINI_CHEER ? abs(isin(g->t * 6)) / 48 : 0;
+    int f = pose(g, m, p), hop = f == MINI_CHEER ? abs(isin(g->t * 6)) / 64 : 0;
     int x = sx(s->x, s->d), y = sy(s->d, s->z) - hop;
-    sprite_big(&art_mini[m->who[p]], f, x, y - 16, f == MINI_CHEER || f == MINI_DOWN ? 0 : s->flip, 2);
-    if (p == me) sprite(&art_arrow, m->tick / 16 & 1, x, y - 42 < 20 ? 20 : y - 42, 0);
+    mini_and_half(&art_mini[m->who[p]], f, x, y + 1, f == MINI_CHEER || f == MINI_DOWN ? 0 : s->flip);
+    if (p == me) sprite(&art_arrow, m->tick / 16 & 1, x, y - 32 < 20 ? 20 : y - 32, 0);
     if (g->phase == SERVE && p == g->server && g->charge) { // the serve's bar
-        rect(x - 13, y - 58 < 17 ? 17 : y - 58, 26, 6, OUTLINE);
-        rect(x - 12, (y - 58 < 17 ? 17 : y - 58) + 1, 2 + 22 * g->charge / FULL, 4, g->charge < FULL ? RGB(248, 200, 32) : m->tick / 4 % 2 ? RGB(248, 248, 248) : RGB(232, 48, 48));
+        rect(x - 13, y - 46 < 17 ? 17 : y - 46, 26, 6, OUTLINE);
+        rect(x - 12, (y - 46 < 17 ? 17 : y - 46) + 1, 2 + 22 * g->charge / FULL, 4, g->charge < FULL ? RGB(248, 200, 32) : m->tick / 4 % 2 ? RGB(248, 248, 248) : RGB(232, 48, 48));
     }
 }
 static void draw(const void *state, const Match *m, int me) {
@@ -374,8 +405,10 @@ static void draw(const void *state, const Match *m, int me) {
     for (int p = 0; p < MAXP; p++) if (m->here[p]) {
         const Player *s = &g->s[p];
         int x = sx(s->x, s->d), y = sy(s->d, 0), c = color_of(&both, g->side[p]), lit = p == me && reach(g, m, p);
-        disc(x, y + 1, 11, 4, shade_of(&both, g->side[p])); disc(x, y, 11, 4, lit ? RGB(248, 224, 48) : c); disc(x, y, 8, 2, RGB(176, 196, 228));
-        if (!g->side[p]) for (int i = 0; i < 6; i++) { int a = i * 43 + 10; rect(x + icos(a) * 10 / 256 - 1, y + isin(a) * 3 / 256, 3, 1, RGB(248, 248, 248)); } // red has white stripes
+        if (twice(g, m, p) && ours(g->side[p], g->b.x)) c = RGB(150, 156, 172); // just touched it: a friend must take the next one
+        else if (p == g->to && g->phase == RALLY && g->on == g->side[p] && m->tick / 6 & 1) c = PINK; // it's coming to you
+        disc(x, y + 1, 10, 4, shade_of(&both, g->side[p])); disc(x, y, 10, 4, lit ? RGB(248, 224, 48) : c); disc(x, y, 7, 2, RGB(176, 196, 228));
+        if (!g->side[p]) for (int i = 0; i < 6; i++) { int a = i * 43 + 10; rect(x + icos(a) * 9 / 256 - 1, y + isin(a) * 3 / 256, 3, 1, RGB(248, 248, 248)); } // red has white stripes
     }
     if (g->phase == RALLY) {
         Ball l = land(b, NULL);
@@ -414,9 +447,9 @@ static void draw(const void *state, const Match *m, int me) {
         disc(bx, 22 + k, 4, 3, RGB(248, 248, 252));
     }
     if (g->word && m->tick - g->wt < 36) { // what that touch was
-        static const char *const words[] = { "", "Bump!", "Set!", "Over!", "Spike!", "Serve!", "Net!" };
+        static const char *const words[] = { "", "Bump!", "Set!", "Over!", "Spike!", "Serve!", "Net!", "Not twice!" };
         int age = m->tick - g->wt;
-        text(clampi(sx(g->wx, g->wy), 26, GW - 26), clampi(sy(g->wy, 0) - 52 - age / 3, 26, GH), words[g->word], g->word == W_SPIKE ? YELLOW : g->word == W_NET ? RED : WHITE);
+        text(clampi(sx(g->wx, g->wy), 34, GW - 34), clampi(sy(g->wy, 0) - 42 - age / 3, 26, GH), words[g->word], g->word == W_SPIKE ? YELLOW : g->word == W_NET || g->word == W_TWICE ? RED : WHITE);
     }
 
     if (g->phase == POINT) {
@@ -474,24 +507,26 @@ static unsigned luck(const Match *m, int p, unsigned what, unsigned when) { // 0
     return (h ^ h >> 15) % 100;
 }
 static int go(int dx, int dd) { return (dx > 3 * ONE ? BTN_RIGHT : dx < -3 * ONE ? BTN_LEFT : 0) | (dd > 3 * ONE ? BTN_DOWN : dd < -3 * ONE ? BTN_UP : 0); }
-// Who of my team goes for it: the nearest to where it comes down (seat order when equal)
+// Who of my team goes for it: the nearest to where it comes down (seat order when equal), never who just touched it
 static int mine(const Volley *g, const Match *m, int p, int x, int d) {
+    if (twice(g, m, p)) return 0;
     int64_t e = dist2(g->s[p].x - x, g->s[p].d - d);
-    for (int q = 0; q < MAXP; q++) if (q != p && m->here[q] && g->side[q] == g->side[p]) { int64_t f = dist2(g->s[q].x - x, g->s[q].d - d); if (f < e || (f == e && q < p)) return 0; }
+    for (int q = 0; q < MAXP; q++) if (q != p && m->here[q] && g->side[q] == g->side[p] && !twice(g, m, q)) { int64_t f = dist2(g->s[q].x - x, g->s[q].d - d); if (f < e || (f == e && q < p)) return 0; }
     return 1;
 }
 // Will the ball come near p (who stays where they are) lead to lead + SWING / 2 frames from now?
 static int soon(const Volley *g, const Match *m, int p, int lead) {
     Ball b = g->b;
-    if (g->s[p].cool > lead) return 0;
+    if (g->s[p].cool > lead || twice(g, m, p)) return 0;
     for (int k = 0; k < lead + SWING / 2; k++) {
         if (k >= lead && near(g, m, p, &b)) return 1;
         if (fly(&b)) return 0;
     }
     return 0;
 }
-// Buttons that play: ex, ed is how many pixels off it stands, lead how much earlier it presses A, spike how often (of 100) it tries a spike, wait how long before a serve, power how far
-static int play(const Volley *g, const Match *m, int p, int ex, int ed, int spike, int wait, int power, int lead) {
+// Buttons that play: ex, ed is how many pixels off it stands, lead how much earlier it presses A, spike how often (of 100) it tries a spike, wait how long before a serve, power how far,
+// aim the d-pad it holds for a spike (0: none, into the gap)
+static int play(const Volley *g, const Match *m, int p, int ex, int ed, int spike, int wait, int power, int lead, int aim) {
     const Player *s = &g->s[p];
     int t = g->side[p], x, d;
     if (g->phase == SERVE) {
@@ -502,17 +537,22 @@ static int play(const Volley *g, const Match *m, int p, int ex, int ed, int spik
     if (g->phase != RALLY) return 0;
     int when;
     Ball l = land(&g->b, &when);
-    if (!ours(t, l.x) || !mine(g, m, p, l.x, l.d)) { spot(g, m, p, -1, &x, &d); return go(x - s->x, d - s->d); }
+    if (!ours(t, l.x) || !mine(g, m, p, l.x, l.d)) { // not mine: back to my spot, but if it comes right by me I bump or set it
+        spot(g, m, p, -1, &x, &d);
+        return go(x - s->x, d - s->d) | (!s->swing && !s->z && soon(g, m, p, lead) ? BTN_A : 0);
+    }
     int third = g->on == t && g->touches == 2, b = go(l.x + ex * ONE - s->x, l.d + ed * ONE - s->d);
     int want = spike && third && abs(l.x - NET * ONE) < 34 * ONE && luck(m, p, 5, g->hits) < (unsigned)spike; // a spike this time
     if (want && !s->z && dist2(l.x - s->x, l.d - s->d) < 12 * 12 * ONE * ONE && when >= 24 - lead && when <= 32 - lead) return b | BTN_B;
-    if (!s->swing && (s->z ? reach(g, m, p) && spikes(g, p) : (!want || when < 12) && soon(g, m, p, lead))) b |= BTN_A;
+    if (!s->swing && s->z && reach(g, m, p) && spikes(g, p)) return aim | BTN_A; // the spike, aimed
+    if (!s->swing && !s->z && (!want || when < 12) && soon(g, m, p, lead)) b |= BTN_A;
     return b;
 }
 static int demo(const void *state, const Match *m, int p, int line) {
     const Volley *g = state;
-    if (line == 1 && g->phase == SERVE) return play(g, m, p, 0, 0, 0, 30, 20 + (m->tick / 7 % 20), 0); // a serve: the bar fills, then let go
-    return play(g, m, p, 0, 0, line == 2 ? 100 : line == 0 ? 0 : 40, 50, FULL * 2 / 3, 0);
+    int aim = (g->side[p] ? BTN_LEFT : BTN_RIGHT) | (g->hits & 1 ? BTN_UP : BTN_DOWN); // deep, into a corner
+    if (line == 1 && g->phase == SERVE) return play(g, m, p, 0, 0, 0, 30, 20 + (m->tick / 7 % 20), 0, 0); // a serve: the bar fills, then let go
+    return play(g, m, p, 0, 0, line == 2 ? 100 : line == 1 ? 0 : 40, 50, FULL * 2 / 3, 0, line == 1 ? 0 : aim);
 }
 // A CPU starts to run a moment after each touch, and sees where it comes down a bit wrong (another guess for every touch), so it often stands a step off
 static int cpu_late(const Volley *g, const Match *m, int p, int late) { // late: it sees the game that many frames late (for bots)
@@ -520,9 +560,11 @@ static int cpu_late(const Volley *g, const Match *m, int p, int late) { // late:
     if (g->phase == RALLY && m->tick - g->since < SLOW - late) return 0;
     int size = MISS + ahead * 4, ex = ((int)luck(m, p, 1, g->hits) - 50) * size / 50, ed = ((int)luck(m, p, 2, g->hits) - 50) * size / 70;
     if (luck(m, p, 3, g->hits) < 30) ex = ed = 0;
-    return play(g, m, p, ex, ed, 20, 50 + (int)luck(m, p, 4, g->rallies) * 3 / 4, 16 + (int)luck(m, p, 6, g->rallies) * (FULL - 16) / 100, late);
+    unsigned a = luck(m, p, 7, g->hits); // its spike: 4 in 10 into the gap, the others aimed somewhere (not always well)
+    int aim = a < 40 ? 0 : (a & 1 ? g->side[p] ? BTN_LEFT : BTN_RIGHT : 0) | (a % 3 == 0 ? BTN_UP : a % 3 == 1 ? BTN_DOWN : 0);
+    return play(g, m, p, ex, ed, 20, 50 + (int)luck(m, p, 4, g->rallies) * 3 / 4, 16 + (int)luck(m, p, 6, g->rallies) * (FULL - 16) / 100, late, aim);
 }
 static int cpu(const void *state, const Match *m, int p) { return cpu_late(state, m, p, 0); }
 
-const GameDef game_volley = { "Snow Volleyball", "Bump, set and spike it over!", { "+: Run under the pink ring", "A: Bump, set, over. Hold A: Serve", "B then A by the net: Spike!" },
-                             6, 0, SONG_PARTY, GAME(Volley), start, step, draw, TEAMS_ALWAYS, icon, demo, cpu, .charge = 1, .shows = SHOWS_SCORE, .unit = "points", .balance = 1 };
+const GameDef game_volley = { "Snow Volleyball", "Pass it on and spike it over!", { "+: Run to the ring, aim spikes", "A: Bump, set, over. Hold A: Serve", "B then A by the net: Spike!" },
+                             6, 0, SONG_PARTY, GAME(Volley), start, step, draw, TEAMS_ALWAYS, icon, demo, cpu, .charge = 1, .shows = SHOWS_SCORE, .unit = "points", .own = "points", .balance = 1 };

@@ -4,7 +4,8 @@
 // teammate is on the GREEN and you start with a big boost. Press on the yellow (too early) and you fumble the cane:
 // a short stop. Not pressing at all is a normal start. The team whose last runner crosses the line first wins.
 // A team of one (two people in the game) runs three legs: you, your team's reindeer, you again. The reindeer also runs
-// the leg of anyone who left. Results: everyone's own leg time.
+// the leg of anyone who left. Results: the team's time, and under it everyone's own speed on their legs (km/h, fastest first;
+// a leg cut short by the end counts as far as it got). A team not over the line shows "-".
 #include "../park.h"
 
 enum { JOG = 128, KICK = 56, CAP = 450, BOOST = 620, DEER = 300 }; // speeds in ONEs a frame: 0.5 px without A, a casual masher about 1.2, at most 1.75
@@ -50,7 +51,10 @@ static void score(Relay *g, Match *m) {
     for (int p = 0; p < MAXP; p++) {
         int t = m->teams ? m->team[p] & 1 : 0;
         m->score[p] = g->finish[t] ? 1000000 - g->finish[t] : g->x[t] / ONE;
-        m->shown[p] = g->ran[p] ? g->time[p] : 0;
+        m->shown[p] = g->finish[t]; // the team's time (0: not over the line)
+        int run = g->ran[p] * g->len, frames = g->time[p];  // pixels and frames of their legs, the one they are on now too
+        if (!g->finish[t] && g->runner[t][g->leg[t]] == p) { run += (g->x[t] - g->leg[t] * g->len * ONE) / ONE; frames += m->tick + 1 - g->since[t]; }
+        m->own[p] = frames > 0 && run > 0 ? run * 216 / (10 * frames) : OWN_NONE; // everyone's own speed on their legs, in km/h (10 pixels a meter)
     }
 }
 
@@ -282,13 +286,13 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return act(g, m, p, 6 + p % 2, p, line == 1 ? 24 : line == 2 ? 64 : 0);
 }
 
-static int result(const void *state, const Match *m, int p, char *t, int size) {
-    const Relay *g = state;
-    if (!g->ran[p]) return 0;
+static int result(const void *state, const Match *m, int p, char *t, int size) { // the team's time, on top of its column
     int f = m->shown[p];
+    (void)state;
+    if (!f) { snprintf(t, size, "-"); return 1; } // not over the line
     snprintf(t, size, "%d.%02d s", f / 60, f % 60 * 100 / 60);
     return 1;
 }
 
 const GameDef game_relay = { "Reindeer Relay", "Run, then pass the cane!", { "A: Mash to run your leg", "A on the green: a fast start", "A on the yellow: you fumble" },
-                             10, 0, SONG_HORSE, GAME(Relay), start, step, draw, TEAMS_ALWAYS, icon, demo, cpu, .result = result, .balance = 1, .unused = BTN_B };
+                             10, 0, SONG_HORSE, GAME(Relay), start, step, draw, TEAMS_ALWAYS, icon, demo, cpu, .result = result, .balance = 1, .unused = BTN_B, .own = "km/h" };
