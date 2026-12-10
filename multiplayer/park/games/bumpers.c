@@ -454,17 +454,24 @@ static void dot(const Match *m, const Tube *a, int p, int x, int me) { // in the
     else disc(x, 7, 1, 1, RGB(16, 24, 48));
 }
 
-// Where to say who won: at the top, or lower if that hides someone on the ice (where they slide to) and the lower place doesn't
-static int banner(const Bumpers *g, const Match *m, const char *t, int me) {
-    int top = 0, low = 0;
-    for (int p = 0; p < MAXP; p++) {
-        const Tube *a = &g->tube[p];
-        int x = sx(a->x + a->vx * 8), y = sy(a->y + a->vy * 8);
-        if (!a->playing || !m->here[p] || abs(x - 120) > text_width(t) + 10) continue; // also who floats in the water
-        top |= y < (p == me ? 66 : 57); // you have an arrow
-        low |= y > 97 && y < 147;
+// Where to say who won: at the top, or lower (not lower still: "Finish!" comes there), and a little to the side if that keeps
+// it off people. Someone on the ice counts much more than someone floating in the water (where they slide to). Writes the middle to *x
+static int banner(const Bumpers *g, const Match *m, const char *t, int me, int *x) {
+    static const int8_t shift[9] = { 0, 8, -8, 16, -16, 24, -24, 32, -32 };
+    int w = text_width(t), best = -1, at = 31; // w: half the big text's width
+    *x = 120;
+    for (int i = 0; i < 18; i++) {
+        int cx = 120 + shift[i / 2], low = i & 1, cost = 0;
+        if (cx - w < 2 || cx + w > GW - 2) continue;
+        for (int p = 0; p < MAXP; p++) {
+            const Tube *a = &g->tube[p];
+            int px = sx(a->x + a->vx * 8), py = sy(a->y + a->vy * 8);
+            if (!a->playing || !m->here[p] || abs(px - cx) >= w + rad(a) + 3) continue;
+            if (low ? py > 97 && py < 147 : py < (p == me ? 66 : 57)) cost += a->out ? 1 : 4; // you have an arrow
+        }
+        if (best < 0 || cost < best) { best = cost; at = low ? 122 : 31; *x = cx; }
     }
-    return top && !low ? 122 : 31; // not lower: "Finish!" comes there
+    return at;
 }
 
 static void draw(const void *state, const Match *m, int me) {
@@ -589,14 +596,16 @@ static void draw(const void *state, const Match *m, int me) {
         text_big(120, me < 0 ? 32 : 167, t, YELLOW, 2); // at the top it hides your arrow. Who only watches has a line of help at the bottom
     } else if (g->phase == END && m->teams) {
         const char *say = g->winner < 0 ? "Draw!" : g->winner ? "Blue wins!" : "Red wins!";
-        text_big(120, banner(g, m, say, me), say, YELLOW, 2);
+        int x, y = banner(g, m, say, me, &x);
+        text_big(x, y, say, YELLOW, 2);
     } else if (g->phase == END) {
         int winner = -1, on_ice = 0;
         for (int p = 0; p < MAXP; p++) if (g->tube[p].playing && !g->tube[p].out && m->here[p]) { winner = p; on_ice++; }
         if (on_ice != 1) winner = -1; // nobody, or the time was up. With 3 or more, the last one on the ice may not have the most points: "dry", not "wins"
         if (winner >= 0) snprintf(t, sizeof t, m->players > 2 ? winner == me ? "You're dry!" : "%s is dry!" : winner == me ? "You win!" : "%s wins!", names[m->who[winner]]);
         const char *say = winner >= 0 ? t : "Draw!";
-        text_big(120, banner(g, m, say, me), say, YELLOW, 2);
+        int x, y = banner(g, m, say, me, &x);
+        text_big(x, y, say, YELLOW, 2);
         if (me >= 0 && g->tube[me].playing && g->tube[me].won + g->tube[me].knocks) {
             snprintf(t, sizeof t, "You: +%d", (int)(g->tube[me].won + g->tube[me].knocks));
             int w = text_width(t) + 8, bx = 120;

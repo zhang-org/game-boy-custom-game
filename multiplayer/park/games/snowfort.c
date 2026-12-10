@@ -2,7 +2,7 @@
 // Hold A to charge a snowball, let go to throw it the way you face (a tap is a quick short throw). B rolls: nothing hits
 // you while you roll. Snow walls stop snowballs and crumble after 3 hits. After 20 seconds a blizzard closes in: outside
 // the circle you lose a heart every 2 seconds. Now and then a heart appears in the middle.
-// Who is out isn't drawn at all: their Miyoo follows someone still in (Left/Right: someone else). It does nothing to anyone.
+// Who is out is drawn lying in the snow for a moment, then not at all: their Miyoo follows someone still in (Left/Right: someone else). It does nothing to anyone.
 // Teams (the host may choose them): random teams get a CPU from the room so both are the same size; chosen teams may be uneven.
 // Snowballs fly through your own team, and the last team standing wins. Results: hits (in teams the team's, then everyone's own).
 #include "../park.h"

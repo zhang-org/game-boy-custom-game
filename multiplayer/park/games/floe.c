@@ -469,7 +469,7 @@ static void draw_map(const Floe *g, const Match *m, int me) {
 }
 static void draw_hud(const Floe *g, const Match *m, int me) {
     char t[24];
-    shade(0, 0, GW, 20, RGB(16, 24, 72), 22);
+    rect(0, 0, GW, 20, RGB(20, 30, 80)); // solid, so people and penguins off the top don't peek through
     sprite(&art_present, 0, 11, 9, 0);
     snprintf(t, sizeof t, "%d", g->saved + sitting(g));
     text_at(21, 10, t, WHITE);
@@ -486,7 +486,11 @@ static void draw_hud(const Floe *g, const Match *m, int me) {
         static const char *const lit[] = { "...k...", "..kYk..", "kkkYkkk", "kYYYYYk", ".kYYYk.", "kYYkYYk", "kkk.kkk" }, *const off[] = { "...k...", "..kEk..", "kkkEkkk", "kEEEEEk", ".kEEEk.", "kEEkEEk", "kkk.kkk" };
         art(m->stars > i ? lit : off, 7, 104 + i * 9 - 18, 10, 0);
     }
-    if (g->mag > TIPPY && m->tick / 12 & 1) text(120, 30, "Tipping!", RED);
+    if (g->mag > TIPPY) { // on a dark box, over everyone, so it's seen in a crowd
+        int w = text_width("Tipping!") + 10;
+        shade(120 - w / 2, 22, w, 16, RGB(16, 8, 24), 24);
+        text(120, 30, "Tipping!", m->tick / 12 & 1 ? RED : WHITE); // it flashes, but never leaves an empty box
+    }
     draw_map(g, m, me);
 }
 static void draw(const void *state, const Match *m, int me) {

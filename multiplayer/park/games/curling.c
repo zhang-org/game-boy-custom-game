@@ -236,7 +236,7 @@ static void slide_step(Curl *g, Match *m) {
     if (moving) { g->still = 0; return; }
     if (++g->still == 1 && mine && mine->live && mine->x < HOG * S) { // it has to get past the red line
         mine->live = 0;
-        say(g, m, NEWS_SHORT, mine->x / S + 10, mine->y / S - 14, mine->owner);
+        say(g, m, NEWS_SHORT, (STARTX + HOG) / 2, mine->y / S - 14, mine->owner); // in the middle before the red line, clear of it
         sfx(m, SFX_AWW, mine->owner);
     }
     if (g->still >= SETTLE) next_turn(g, m);

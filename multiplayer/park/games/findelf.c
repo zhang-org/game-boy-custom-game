@@ -1,7 +1,7 @@
 // Find the Elf (versus, 0132): a crowd of elves, and a wanted poster at the top: "Red hat and a cookie". Everyone hunts
 // the same poster with their own cursor. The first to press A on the right elf gets a point, and a new poster comes up
 // with a bigger crowd. The first to find 3 elves wins.
-// - Every poster has a bigger crowd (24 at most, a few more with many people), from the 3rd poster some elves walk
+// - Every poster has a bigger crowd (a few more with many people, 24 at most), from the 3rd poster some elves walk
 //   around a little, and more of them look almost the same (the same hat, or the same thing in their hands).
 // - Exactly one elf has the hat AND the thing on the poster.
 // - A on a wrong elf: "Not me!", and your cursor is frozen for 2 seconds. A on just snow does nothing (a little puff).
@@ -17,7 +17,7 @@ enum { TOP = 38, BOTTOM = 162, LEFT = 4, RIGHT = 236 }; // the crowd's field; th
 enum { INTRO_P, HUNT, FOUND };
 typedef struct {
     int32_t level, phase, t;                          // level: which poster, 0 the first. t: frames in this phase
-    int32_t count, target, finder, zoom;              // zoom: 2 while the crowd is small enough for big elves
+    int32_t count, target, finder, zoom;              // zoom: always 2 (big elves); the crowd never goes above 24
     uint8_t hat[MAXE], item[MAXE], walks[MAXE], ph[MAXE];
     int16_t ex[MAXE], ey[MAXE];                       // where each elf stands (the middle), in pixels
     int32_t cx[MAXP], cy[MAXP];                       // cursors, in ONEs
@@ -59,7 +59,7 @@ static void next_poster(Find *g, Match *m) {
     g->count = clampi(8 + 2 * g->level + people / 2, 4, 24);
     int rows = g->count <= 9 ? 2 : g->count <= 16 ? 3 : 4, cols = (g->count + rows - 1) / rows;
     int cw = (RIGHT - LEFT) / cols, ch = (BOTTOM - TOP) / rows;
-    g->zoom = g->count <= 24 ? 2 : 1;
+    g->zoom = 2;
     int th = rnd(m, HATS), ti = rnd(m, ITEMS), share = clampi(30 + g->level * 10, 30, 80); // percent of decoys that look half like the wanted elf
     g->target = rnd(m, g->count);
     for (int i = 0; i < g->count; i++) {
@@ -69,9 +69,9 @@ static void next_poster(Find *g, Match *m) {
         g->ph[i] = rnd(m, 60);
         int stagger = rows == 4 ? (r % 2 ? cw / 5 : -cw / 5) : 0; // 4 tight rows: every other row a little to the side, so
         x0 += stagger;                                              // an elf never stands right behind the one below
-        int wamp = g->walks[i] ? amp(g) : 0, room = cw / 2 - (g->zoom == 2 ? 14 : 8) - wamp - abs(stagger);
+        int wamp = g->walks[i] ? amp(g) : 0, room = cw / 2 - 14 - wamp - abs(stagger);
         g->ex[i] = clampi(x0 + (room > 0 ? rnd(m, room * 2 + 1) - room : 0), LEFT + 14 + wamp, RIGHT - 14 - wamp);
-        g->ey[i] = TOP + r * ch + ch / 2 + (g->zoom == 2 ? 0 : rnd(m, 5) - 2); // big elves: straight rows, no overlap
+        g->ey[i] = TOP + r * ch + ch / 2; // big elves: straight rows, no overlap
         if (i == g->target) { g->hat[i] = th; g->item[i] = ti; continue; }
         int h = rnd(m, HATS), k = rnd(m, ITEMS);
         if (rnd(m, 100) < share) { if (rnd(m, 2)) h = th; else k = ti; }

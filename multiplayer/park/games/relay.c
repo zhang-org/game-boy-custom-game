@@ -201,7 +201,7 @@ static void draw_lane(const Relay *g, const Match *m, int t, int me) {
     int mine = me >= 0 && m->here[me] && team_of(m, me) == t;
     rect(0, y0, 4, 74, color_of(&both, t));
     if (g->finish[t]) snprintf(s, sizeof s, "%s: %s!", t ? "Blue" : "Red", g->finish[t] == g->first ? "First" : "Finished");
-    else snprintf(s, sizeof s, "%s leg %d/%d: %s", t ? "Blue" : "Red", (int)cur + 1, (int)g->legs, p == me ? "You!" : person(m, p) ? names[m->who[p]] : "Reindeer");
+    else snprintf(s, sizeof s, "%s leg %d/%d: %s", t ? "Blue" : "Red", (int)cur + 1, (int)g->legs, me >= 0 && p == me ? "You!" : person(m, p) ? names[m->who[p]] : "Reindeer");
     int w = text_width(s) + 8;
     rect(6, y0 + 2, w, 14, shade_of(&both, t));
     text_at(10, y0 + 9, s, mine ? YELLOW : WHITE);

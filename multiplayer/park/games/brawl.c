@@ -854,8 +854,8 @@ static void draw(const void *state, const Match *m, int me) {
     else if (g->ko_who >= 0 && m->tick + 1 - g->ko_at < 120) {
         if (g->ko_by >= 0) snprintf(t, sizeof t, "%s got %s!", names[m->who[g->ko_by]], names[m->who[g->ko_who]]);
         else snprintf(t, sizeof t, "%s fell off!", names[m->who[g->ko_who]]);
-        news(y, t, g->ko_who == me || g->ko_by == me ? YELLOW : WHITE);
-    } else if (m->tick < 120) news(y, "Knock them off!", WHITE);
+        news(y, t, me >= 0 && (g->ko_who == me || g->ko_by == me) ? YELLOW : WHITE);
+    } else if (m->tick < 120) news(hud_top(m) - 9, "Knock them off!", WHITE); // low, under the stage: everyone drops in at the top
 }
 
 static void icon(int x, int y, int tick) { // one pushes the other off a little snowy platform; he flies, and it starts again
@@ -988,7 +988,7 @@ static int result(const void *state, const Match *m, int p, char *t, int size) {
     const Man *q = &g->man[p];
     if (m->teams) { // the team's KOs, the same for everyone on it (the results list each person's own under it)
         int kos = 0;
-        for (int o = 0; o < MAXP; o++) if (m->here[o] && m->team[o] == m->team[p]) kos += g->man[o].kos;
+        for (int o = 0; o < MAXP; o++) if (m->team[o] == m->team[p]) kos += g->man[o].kos; // who left keeps their KOs in the team's (seats never used have none)
         snprintf(t, size, "%d KO", kos);
         return 1;
     }

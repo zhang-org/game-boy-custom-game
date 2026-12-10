@@ -590,11 +590,13 @@ static void draw(const void *state, const Match *m, int me) {
     }
     if (m->endless && !g->ending && (g->wave ? g->wt < 100 : m->tick >= 40 && g->wt < 140)) { // the first one after GO!
         static const char *const kinds[KINDS] = { "Snowballs", "Rows", "Giants", "Corners", "Snowfall", "Circle" };
+        int by = cy; // away from you when you stand by the middle line, so it never hides you
+        if (mine && mine->hearts && abs(mine->y / ONE) < 30) by = mine->y > 0 ? cy - 36 : cy + 30;
         snprintf(t, sizeof t, "Wave %d", (int)g->wave + 1);
-        text_big(CX, cy - 12, t, YELLOW, 2);
+        text_big(CX, by - 12, t, YELLOW, 2);
         snprintf(t, sizeof t, g->kind2 < 0 ? "%s!" : "%s + %s!", kinds[g->kind], g->kind2 < 0 ? "" : kinds[g->kind2]);
-        text(CX, cy + 8, t, WHITE);
-        if (g->wave && g->wave % BONUS == 0) text(CX, cy + 24, "+1 life for everyone!", GREEN);
+        text(CX, by + 8, t, WHITE);
+        if (g->wave && g->wave % BONUS == 0) text(CX, by + 24, "+1 life for everyone!", GREEN);
     }
     for (int p = 0; p < MAXP && m->endless; p++) if (m->here[p] && g->guy[p].snowman && !g->ending) draw_circle(g, m, p, cx, cy);
     // a snowman sees where the ball will go

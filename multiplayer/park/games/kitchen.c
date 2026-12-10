@@ -559,6 +559,10 @@ static void draw(const void *state, const Match *m, int me) {
             }
         }
     }
+    if (now < NAME && !m->over) { // which kitchen this is: under the cooks, so you can see where you are
+        news(96, kitchen_names[g->kind], WHITE);
+        news(112, kitchen_tips[g->kind], YELLOW);
+    }
     // the cooks, the far ones first
     int list[MAXP], n = 0;
     for (int p = 0; p < MAXP; p++) if (m->here[p]) list[n++] = p;
@@ -594,17 +598,19 @@ static void draw(const void *state, const Match *m, int me) {
     cookie(ICED, 0, 0, 9, 7);
     snprintf(t, sizeof t, "%d/%d", g->done, next);
     text_at(18, 8, t, g->done >= goal(g, m, 2) ? GREEN : WHITE);
+    int stars_end = 24 + text_width(t) + 2 * 9 + 4; // the last star's right edge
     for (int i = 0; i < 3; i++) {
         static const char *const lit[] = { "...k...", "..kYk..", "kkkYkkk", "kYYYYYk", ".kYYYk.", "kYYkYYk", "kkk.kkk" }, *const off[] = { "...k...", "..kEk..", "kkkEkkk", "kEEEEEk", ".kEEEk.", "kEEkEEk", "kkk.kkk" };
         art(m->stars > i ? lit : off, 7, 24 + text_width(t) + i * 9, 7, 0);
     }
     int left = (TIME - now + 59) / 60;
     snprintf(t, sizeof t, "%d:%02d", left / 60, left % 60);
-    text_at(236 - text_width(t), 8, t, left <= 10 ? left & 1 ? RED : YELLOW : WHITE);
+    int clock = 236 - text_width(t);
+    text_at(clock, 8, t, left <= 10 ? left & 1 ? RED : YELLOW : WHITE);
     const char *top = now < 150 ? "Bake what they order!" : 0;
     if (!top && now >= 1800 && now < 1980) top = "Now red too!";
     if (!top && now >= 4200 && now < 4380) top = "Now green too!";
-    if (top) text(132, 8, top, YELLOW);
+    if (top) text((stars_end + clock) / 2, 8, top, YELLOW); // between the stars and the clock
     rect(0, 14, GW, 20, RGB(96, 52, 28)); rect(0, 15, GW, 1, RGB(152, 96, 48)); rect(0, 33, GW, 1, RGB(64, 32, 16));
     int c = cap(m), w = c * 26 - 4;
     for (int i = 0; i < c; i++) {
@@ -629,10 +635,6 @@ static void draw(const void *state, const Match *m, int me) {
             case BURNT: s = "Burnt! Into the bin"; break;
         }
         if (s) news(172, s, YELLOW);
-    }
-    if (now < NAME && !m->over) { // which kitchen this is
-        news(96, kitchen_names[g->kind], WHITE);
-        news(112, kitchen_tips[g->kind], YELLOW);
     }
 }
 
@@ -666,7 +668,13 @@ static int job(const Kitchen *g, int p, char k, const Item *on, int side, int gi
     if (h->kind) {
         if (!my_part(g, side, h->kind)) return (k == 'p' || k == '#') && !on->kind ? k == 'p' ? 10 : 1 : 0; // Two Rooms: over the middle (if it's full, put it down)
         if (h->kind == DOUGH && !h->ginger && ginger) return k == 'g' ? 11 : 0;
-        if (h->kind == BAKED) { int i = ordered(g, k - '1', h->ginger); return k >= '1' && k <= '3' && i >= 0 ? 10 - i : 0; } // the oldest order's color first
+        if (h->kind == BAKED) { // the oldest order's color first. Nobody wants this kind now: put it down for later
+            int any = 0;
+            for (int i = 0; i < g->orders; i++) any |= g->order[i].ginger == h->ginger;
+            if (!any) return k == '#' && !on->kind;
+            int i = ordered(g, k - '1', h->ginger);
+            return k >= '1' && k <= '3' && i >= 0 ? 10 - i : 0;
+        }
         if (h->kind == ICED && ordered(g, h->color, h->ginger) < 0) { // nobody wants this color: ice it again in one they want, or put it down for later
             if (k >= '1' && k <= '3') return ordered(g, k - '1', h->ginger) >= 0 ? 9 : 0;
             return k == '#' && !on->kind;

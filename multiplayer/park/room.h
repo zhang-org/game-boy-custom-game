@@ -50,6 +50,7 @@ void scale(void);
 void room_start(Room *r, uint32_t seed, int game);
 void room_step(Room *r, const Row *row);
 void room_draw(const Room *r, int me);
+int news_width(const Room *r); // the news line's width in pixels, 0: none
 int room_song(const Room *r);
 int lobby_size(int game);
 const char *game_name(int game);

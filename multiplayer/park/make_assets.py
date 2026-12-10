@@ -46,7 +46,12 @@ def sheet(name, path, fh, box=None, opaque=False, extra=0, fix=None):
     w, hh, px = pixels(g / f"{path}.bmp", box, opaque)
     if fix:
         fix(w, px)
-    px += px[-w:] * extra  # repeat the last row, to fill the 20 rows the GBA doesn't have
+    if extra:  # fill the 20 rows the GBA doesn't have: repeat the bottom's own pattern, so a dither stays a dither (repeating one row made stripes)
+        row = lambda y: px[y * w:(y + 1) * w]
+        p = min(range(1, 9), key=lambda p: sum(a != b for k in range(8) for a, b in zip(row(hh - 1 - k), row(hh - 1 - k - p))))  # how often it repeats
+        # each of the p rows: per pixel, what the last 4 repeats mostly have there, so a lone footprint doesn't become a long line
+        tile = [[max(col, key=col.count) for col in zip(*(row(hh - p + j - k * p) for k in range(4)))] for j in range(p)]
+        px += [v for i in range(extra) for v in tile[i % p]]
     array(name, px)
     n = (hh + extra) // fh
     c.append(f"const Sheet art_{name} = {{ {w}, {fh}, {n}, {name}_px }};")

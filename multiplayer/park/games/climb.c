@@ -30,7 +30,7 @@ typedef struct { int16_t x, y, at, sub; uint8_t kind, look; } Plat; // x: the mi
 typedef struct {
     int32_t x, h, vx, vy;    // x 0 to FW*ONE round the tower, h: the feet's height (up), in ONEs
     int32_t cam;             // the height drawn at FEET_Y on this person's Miyoo
-    int32_t land, best, best_at, land_at; // pixels: the last surface; the highest one; the tick they first got there; the tick they got to the last surface's height
+    int32_t land, land_at;   // pixels: the last surface; the tick they got to its height
     int16_t on, hops, face, boing; // on: the platform bounced from (-1: the floor); hops: bounces so far; boing: the tick of the last spring + 1
     int32_t hop_at;          // the tick of the last bounce
 } Climber;
@@ -129,7 +129,6 @@ static void bounce(Climb *g, Match *m, int p, int i, int top, int big) {
     c->on = (int16_t)i;
     c->hops++;
     c->hop_at = m->tick;
-    if (c->land > c->best) { c->best = c->land; c->best_at = m->tick; }
     if (big) { c->boing = (int16_t)(m->tick + 1); g->pl[i].at = (int16_t)(m->tick + 1); sfx(m, SFX_JUMP, p); }
     else sfx(m, SFX_BOUNCE, p);
     if (i >= 0 && g->pl[i].kind == COOKIE && !g->pl[i].at) { g->pl[i].at = (int16_t)(m->tick + 1); sfx(m, SFX_CRUMBLE, p); } // breaks for everyone

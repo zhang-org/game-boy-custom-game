@@ -58,7 +58,7 @@ static void waiting(void) { // decision 0127: pauses, lost connections, the host
     for (int g = 0; g < game_count; g++) { if (!strcmp(games[g]->name, "Ping Pong")) pong = g; if (!strcmp(games[g]->name, "Snow Fort")) snow = g; if (!strcmp(games[g]->name, "Snowball Dodge")) dodge = g; }
     to_play(2, pong, 120); away = 2; play(60, 0, 0); see(0); menu(1, 1); asked = DO_CPU; asked_who = 1; menu(4, 0); asked = DO_REMOVE; menu(4, 0); see(1);
     away = 0; play(30, 0, 0); see(1); net.lost = 1; see(1); menu(1, 0); asked = DO_LEAVE; menu(4, 0); net.lost = 0;
-    play(140, 0, 0); play(1, BTN_PAUSE, 1); see(0); see(1); menu(1, 0); set_at = SET_WHO; menu(5, 0); set_at = 0; // Settings in a game: who you are only in the lobby net.seat = 0; hosting = 1; menu(1, 0); play(1, BTN_GO, 0); play(140, 0, 0);
+    play(140, 0, 0); play(1, BTN_PAUSE, 1); see(0); see(1); menu(1, 0); set_at = SET_SOUND_VOLUME; menu(5, 0); set_at = 0; // Settings in a game: who you are only in the lobby, and the cursor skips it net.seat = 0; hosting = 1; menu(1, 0); play(1, BTN_GO, 0); play(140, 0, 0);
     order = ORDER_CPU | 1; play(30, 0, 0); see(0); play(250, 0, 0); see(0); play(1, BTN_LEFT, 1); play(20, 0, 0); see(0);
     to_play(6, snow, 60); away = 2 | 8 | 16; play(30, 0, 0); see(0); order = ORDER_CPU | 1; play(1, 0, 0); order = ORDER_CPU | 3; play(1, 0, 0); order = ORDER_WITHOUT | 4; play(200, 0, 0); see(0); menu(1, 2); menu(2, 1); person = 2; menu(3, 0); away = 0;
     open_room(5, snow); away = 4; play(90, 0, 0); see(0); see(1); away = 0; // lobby, how-to, results

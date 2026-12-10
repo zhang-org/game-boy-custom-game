@@ -527,7 +527,7 @@ static void draw(const void *state, const Match *m, int me) {
             disc(bx, by, 6, 6, RGB(144, 16, 32)); disc(bx, by, 5, 5, RGB(248, 224, 48)); rect(bx - 1, by - 4, 2, 5, RGB(144, 16, 32)); rect(bx - 1, by + 3, 2, 2, RGB(144, 16, 32));
         }
     }
-    if (me >= 0) sprite(&art_arrow, m->tick / 16 & 1, ox + g->man[me].x / ONE, oy + g->man[me].y / ONE - 14, 0); // yours is never hidden
+    if (me >= 0) sprite(&art_arrow, m->tick / 16 & 1, ox + g->man[me].x / ONE, clampi(oy + g->man[me].y / ONE - 14, 20, GH), 0); // yours is never hidden, nor over the bar
     for (int i = 0; i < FXS; i++) {
         const Fx *f = &g->fx[i];
         int fx = ox + f->x, fy = oy + f->y, ago = f->t - 1;
@@ -563,7 +563,7 @@ static void draw(const void *state, const Match *m, int me) {
         if (!m->over) text_big(120, cy, g->won ? "Saved!" : "Oh no!", g->won ? YELLOW : RED, 2);
         if (g->ending >= TALLY && !m->over) draw_hits(m, me);
     } else if (g->phase == BREATHER && (g->wave || m->tick >= 20)) {
-        cy = oy + g->sy < 112 ? 128 : 23; // away from the snowman, so its hat and scarf stay in sight
+        cy = oy + g->sy < 125 ? 141 : 33; // away from the snowman (its hat is 68 above its feet), and below the lights at the top
         snprintf(t, sizeof t, "Wave %d", (int)g->wave + 1);
         text_big(120, cy, !m->endless && g->wave == WAVES - 1 ? "Last wave!" : t, YELLOW, 2);
         const char *say = !g->wave ? "Yetis from every side!" : m->endless && g->wave % 3 == 0 ? "+1 heart for the snowman!" : g->wave == 2 ? "Little yetis are quick!" : g->wave == 3 ? "Big yetis take 4 hits!" : "Well done!";

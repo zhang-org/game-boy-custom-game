@@ -315,7 +315,8 @@ static void draw(const void *state, const Match *m, int me) {
         mini(m, p, f, u->x / ONE, FEET - 8 + (u->stun ? 3 : 0), u->moving ? u->flip : 0, me);
     }
     for (int p = 0; p < MAXP; p++) if (m->here[p] && g->guy[p].ball.on) snowball(g->guy[p].ball.x / ONE, g->guy[p].ball.y / ONE, p == me);
-    // the top line
+    // the top line: the sky is painted again first, so ornaments coming in from above slide out from under it
+    rect(0, 0, GW, 15, RGB(16, 24, 64));
     shade(0, 0, GW, 15, RGB(0, 0, 24), 20);
     if (m->endless) { snprintf(t, sizeof t, "Wave %d", g->wave + 1); text_at(4, 7, t, WHITE); snprintf(t, sizeof t, "Popped %d", g->popped); text_at(236 - text_width(t), 7, t, YELLOW); }
     else {

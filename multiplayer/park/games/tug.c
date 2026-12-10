@@ -24,7 +24,8 @@ typedef struct {
     int32_t counted[MAXP];             // frames until a press counts again for the "pulls" on the results (at most 6 a second)
 } Tug;
 
-static int in_window(const Tug *g) { int c = g->cue - BEAT; return c >= -EARLY && c <= LATE; }
+// late: the button delay (m->lag, 0134); a press is judged by where the ring was when it was made. The window (cue 100 to 124) never wraps.
+static int in_window(const Tug *g, int late) { int c = g->cue - late - BEAT; return c >= -EARLY && c <= LATE; }
 
 static void new_round(Tug *g, Match *m) {
     g->phase = READY;
@@ -91,7 +92,7 @@ static void step(void *state, Match *m) {
     for (int p = 0; p < MAXP; p++) {
         if (!m->here[p]) continue;
         if (m->pressed[p] & BTN_B) {
-            if (!g->stumble[p] && in_window(g) && g->heaved[p] != g->beats + 1) {
+            if (!g->stumble[p] && in_window(g, clampi(m->lag[p], 0, LAG_MAX)) && g->heaved[p] != g->beats + 1) {
                 g->heaved[p] = g->beats + 1;
                 g->boost[p] += HEAVE;
                 g->star[p] = 30;
@@ -131,7 +132,7 @@ static const char *const bow[] = {
 enum { ROPE_Y = 120 };
 
 static int team_x(const Tug *g, int i, int team) { // where the i-th person of a team holds the rope, from the bow
-    int gap = g->big ? 44 : 34, apart = g->big ? 32 : 10; // 5 a side still fit when the rope is dragged past a line // the first one stands outside the lines
+    int gap = g->big ? 44 : 34, apart = g->big ? 32 : 12; // 5 a side still fit when the rope is dragged past a line (120 + 28 + 34 + 4 * 12 = 230) // the first one stands outside the lines
     return (team ? 1 : -1) * (gap + i * apart);
 }
 
@@ -207,7 +208,7 @@ static void ring_cue(const Tug *g, const Match *m) {
     if (c <= 0) {
         int r = 12 - c * 24 / RING;
         disc(x, y, 12, 12, OUTLINE);
-        disc(x, y, 11, 11, in_window(g) ? RGB(248, 224, 48) : RGB(232, 240, 248));
+        disc(x, y, 11, 11, in_window(g, 0) ? RGB(248, 224, 48) : RGB(232, 240, 248));
         text(x, y + 1, "B", DARK);
         ellipse(x, y, r, r, OUTLINE); ellipse(x, y, r + 1, r + 1, RGB(248, 248, 248)); ellipse(x, y, r + 2, r + 2, OUTLINE);
     } else {
@@ -269,7 +270,7 @@ static void draw(const void *state, const Match *m, int me) {
         if (mine) strcat(t, " (you)");
         text(i ? GW - 34 : 34, 8, t, mine ? YELLOW : WHITE);
         for (int k = 0; k < WINS; k++) { // round wins
-            int cx = i ? GW - 70 - k * 11 : 70 + k * 11;
+            int cx = i ? GW - 73 - k * 11 : 73 + k * 11; // a gap after "Blue (you)"
             disc(cx, 7, 4, 4, OUTLINE);
             disc(cx, 7, 3, 3, g->wins[i] > k ? RGB(248, 224, 48) : RGB(88, 88, 112));
         }

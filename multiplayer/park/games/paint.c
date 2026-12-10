@@ -357,7 +357,7 @@ static void draw_hud(const Paint *g, const Match *m, int me) {
 }
 
 static void draw_count(const Paint *g, const Match *m, int me) {
-    int my = me < 0 ? -1 : side(m, me), n = m->teams ? playing(m, 0) + playing(m, 1) : count_here(m), step = n > 8 ? 13 : 15, h = (n * step + 46) / 8 * 8, x = 16, y = 98 - h / 2, t = m->tick - TIME, best = most(g, m), all = g->w * g->h, row = y + 33;
+    int my = me < 0 ? -1 : side(m, me), n = m->teams ? playing(m, 0) + playing(m, 1) : count_here(m), step = n > 8 ? 12 : 15, h = (n * step + 46) / 8 * 8, x = 16, y = 98 - h / 2, t = m->tick - TIME, best = most(g, m), all = g->w * g->h, row = y + 33;
     int now = clampi(best * (t - 30) / (COUNTING - 30), 0, best); // everyone's bar grows just as fast, the longest one goes on
     char s[20];
     box(x, y, 208, h);
@@ -566,9 +566,7 @@ static int demo(const void *state, const Match *m, int p, int line) {
 // ---- a CPU player. It decides again a few times a second and holds its buttons until then, like a person.
 // Weak on purpose (decision 0129): it often stands and looks around and picks its way loosely,
 // so someone playing for the first time beats it about half the time
-#ifndef IDLE // for build/paint-bots
 enum { IDLE = 35, NOISE = 60 }; // percent of half-seconds it stands, how loosely it picks a way
-#endif
 static unsigned luck(const Match *m, int p, unsigned what, unsigned when) { // 0 to 99. The same numbers give the same luck, all game long
     unsigned game = m->luck, h = what * 0x9E3779B1u ^ (when + 1) * 0x85EBCA6Bu ^ (game * 10 + p + 1) * 0xC2B2AE35u; // not m->seed: that changes with every rnd()
     h = (h ^ h >> 15) * 0x2C1B3C6Du; h = (h ^ h >> 12) * 0x297A2D39u;

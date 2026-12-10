@@ -119,7 +119,7 @@ static int lane_y(const Penguin *g, int p, int *h) { // the middle of p's lane
     return top + (g->lane[p] - 1) * hh + hh / 2;
 }
 
-static void scenery(const Penguin *g, const Match *m) {
+static void scenery(const Penguin *g, const Match *m, int me) {
     int e = g->edge;
     // sky and the far shore
     rect(0, 0, GW, 8, RGB(88, 128, 208)); rect(0, 8, GW, 8, RGB(112, 152, 224)); rect(0, 16, GW, FIELD_Y - 16, RGB(136, 176, 232));
@@ -150,6 +150,10 @@ static void scenery(const Penguin *g, const Match *m) {
         else for (int i = 0; i < 6; i++) rect(36 + (i * 31 + g->lane[p] * 17) % (e - 44), top + 2 + i * 5 % (h > 4 ? h - 3 : 1), 2, 1, RGB(200, 212, 232));
         rect(28, top, e - 28, 1, RGB(136, 176, 216));
         for (int d = 8; d <= 48; d += 8) rect(e - d, top, 1, d % 16 ? 2 : 3, RGB(96, 136, 192)); // a ruler near the end
+        if (p == me) { // your lane: a gold tint and gold lines, easy to find with 10 lanes
+            shade(34, top + 1, e - 36, h - 2, RGB(248, 216, 96), 7);
+            rect(34, top, e - 36, 1, RGB(232, 176, 32)); rect(34, top + h - 1, e - 36, 1, RGB(232, 176, 32));
+        }
     }
     // the edge: a red line, then the ice drops into the water
     rect(e - 2, FIELD_Y - 4, 2, FIELD_H + 8, RGB(216, 40, 48));
@@ -189,8 +193,9 @@ static void slider(const Penguin *g, const Match *m, int p, int me) {
 static void draw(const void *state, const Match *m, int me) {
     const Penguin *g = state;
     char t[48], d[20];
-    scenery(g, m);
-    for (int p = 0; p < MAXP; p++) if (g->lane[p] && m->here[p]) slider(g, m, p, me);
+    scenery(g, m, me);
+    for (int p = 0; p < MAXP; p++) if (g->lane[p] && m->here[p] && p != me) slider(g, m, p, me);
+    if (me >= 0 && g->lane[me] && m->here[me]) slider(g, m, me, me); // yours last: with 10 lanes the people overlap their neighbours
     // the scores, at the start of every lane, and the new points in the water
     for (int p = 0; p < MAXP; p++) {
         if (!g->lane[p] || !m->here[p]) continue;

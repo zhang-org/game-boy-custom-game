@@ -230,9 +230,9 @@ static void draw_floe(int left, int len, int y) {
     disc(left + 5, y - 1, 5, 4, top); disc(left + len - 6, y - 1, 5, 4, top); rect(left + 5, y - 5, len - 10, 9, top);
     rect(left + 6, y - 4, len / 3, 1, RGB(248, 252, 255)); rect(left + len - 12, y - 1, 4, 1, RGB(248, 252, 255)); // shine
 }
-static void draw_lane(const Cross *g, const Match *m, int L, int ox, int y) {
+static void draw_lane(const Cross *g, int L, int ox, int y) {
     const Lane *l = lane_at(g, L);
-    int t = m->tick, wx0 = -ox;
+    int wx0 = -ox;
     if (l->kind == ROAD) {
         rect(0, y - 8, GW, 16, RGB(136, 148, 184));
         rect(0, y - 4, GW, 1, RGB(116, 126, 164)); rect(0, y + 3, GW, 1, RGB(116, 126, 164)); // sleigh tracks
@@ -251,7 +251,6 @@ static void draw_lane(const Cross *g, const Match *m, int L, int ox, int y) {
         rect(0, y + 6, GW, 2, RGB(214, 222, 244));
         for (int wx = wx0 - wx0 % 22 - 22; wx < wx0 + GW; wx += 22) { unsigned h = hash(wx, L * 7 + 1); if (h % 3 == 0) rect(ox + wx + (int)(h >> 4) % 18, y - 6 + (int)(h >> 9) % 11, 1, 1, RGB(168, 192, 232)); }
     }
-    (void)t;
     // the edge of the road: candy canes
     for (int s = 0; s < 2; s++) {
         int x = ox + (s ? g->w - 3 : 0);
@@ -283,7 +282,7 @@ static void draw(const void *state, const Match *m, int me) {
     if (lo < g->made - RING + 1) lo = g->made - RING + 1;
     if (hi > g->made - 1) hi = g->made - 1;
     fill(RGB(234, 240, 252));
-    for (int L = lo; L <= hi; L++) draw_lane(g, m, L, ox, sy(g, L));
+    for (int L = lo; L <= hi; L++) draw_lane(g, L, ox, sy(g, L));
     if (g->chaser) { // the chase: a gold line across the road, the farthest anyone who is out got. Past it wins
         int y = sy(g, g->goal) - 8, x0 = clampi(ox, 0, GW), x1 = clampi(ox + g->w, 0, GW);
         if (y > 14 && y < GH) {

@@ -293,16 +293,25 @@ static int lower(const Clock *g, const Match *m, int p) {
     for (int q = 0; q < MAXP; q++) left += m->here[q] && g->up[q] == g->up[p] && g->bx[q] < g->bx[p];
     return left & 1;
 }
+static int answering(const Clock *g, const Match *m, int p) { return g->phase == ANSWER && g->t >= shown_at(g, m, p) && g->t < TOTALS; }
+// "+3" for the round's points, on a small dark box. Over a button on the floor; with the shelf, just over the floor's buttons
+// (higher up it would land on the shelf's numbers). Drawn before all the numbers, so it never covers one
+static void draw_gain(const Clock *g, const Match *m, int p) {
+    char t[8];
+    if (!answering(g, m, p) || !g->points[p]) return;
+    int x = g->bx[p], y = g->up[p] || !g->shelf ? level_y(g->up[p]) - 24 - lower(g, m, p) * 10 : FLOOR - 11;
+    snprintf(t, sizeof t, "+%d", (int)g->points[p]);
+    rect(x - text_width(t) / 2 - 2, y - 6, text_width(t) + 4, 12, RGB(24, 24, 40));
+    text(x, y, t, GREEN);
+}
 static void draw_numbers(const Clock *g, const Match *m, int p) {
     char t[24];
     int x = g->bx[p], y = level_y(g->up[p]) + 8 + lower(g, m, p) * 12;
-    if (g->phase == ANSWER && g->t >= shown_at(g, m, p) && g->t < TOTALS) { // their clock when it stopped
-        if (!g->stopped[p]) { text(x, y, "over", RED); return; }
-        seconds(t, START - g->stopped[p]);
+    if (answering(g, m, p)) { // their clock when it stopped
+        if (!g->stopped[p]) strcpy(t, "over"); else seconds(t, START - g->stopped[p]);
         int w = text_width(t) + 4;
         rect(x - w / 2, y - 6, w, 12, RGB(24, 24, 40));
-        text(x, y, t, g->place[p] ? WHITE : YELLOW);
-        if (g->points[p]) { snprintf(t, sizeof t, "+%d", (int)g->points[p]); text(x, level_y(g->up[p]) - 24 - lower(g, m, p) * 10, t, GREEN); }
+        text(x, y, t, !g->stopped[p] ? RED : g->place[p] ? WHITE : YELLOW);
     } else if (g->phase == ANSWER && g->t >= TOTALS) {
         snprintf(t, sizeof t, "%d", (int)g->won[p]);
         rect(x - 6, y - 6, 12, 12, RGB(24, 24, 40));
@@ -326,7 +335,8 @@ static void draw(const void *state, const Match *m, int me) {
             mini(m, p, frame, g->x[p] / ONE, row - 7 - (won ? g->t / 8 % 2 * 2 : 0), g->flip[p], me);
         }
     for (int p = 0; p < MAXP; p++) if (m->here[p]) draw_button(g, m, p, me);
-    for (int p = 0; p < MAXP; p++) if (m->here[p]) draw_numbers(g, m, p);
+    for (int p = 0; p < MAXP; p++) if (m->here[p]) draw_gain(g, m, p);
+    for (int p = 0; p < MAXP; p++) if (m->here[p]) draw_numbers(g, m, p); // last: over people and the "+3"s, so every time can be read
     if (g->phase != ANSWER && me >= 0 && m->here[me]) text(g->bx[me], level_y(g->up[me]) + 8, "you", YELLOW);
     // your own line at the bottom
     if (me < 0 || !m->here[me]) return;
@@ -451,7 +461,19 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return plan(state, m, p, START + error[p & 3], p == 1 ? 3 : -1, 260);
 }
 
+// The results page: the places come from the points, and equal points from less time off, so show both. With more than 5 people
+// the page has two columns and the number goes on a line of its own: "7 pts 13.05 s off". With 5 or fewer it goes next to the
+// name, where Party Mode leaves only about 50 pixels: just the points
+static int result(const void *state, const Match *m, int p, char *t, int size) {
+    const Clock *g = state;
+    char s[20];
+    seconds(s, g->total[p]);
+    if (count_here(m) > 5) snprintf(t, size, "%d pt%s %s s off", (int)g->won[p], g->won[p] == 1 ? "" : "s", s);
+    else snprintf(t, size, "%d point%s", (int)g->won[p], g->won[p] == 1 ? "" : "s");
+    return 1;
+}
+
 const GameDef game_clock = { "Stop the Clock", "Stop it just before 0!",
                              { "+: Step on your button before 0", "A: Jump over buttons", "+: Walk onto theirs to stop them" },
                              10, 0, SONG_NONE, GAME(Clock), start, step, draw, TEAMS_NO, icon, demo, cpu, // no music: it would help or spoil the counting
-                             .shows = SHOWS_SECONDS, .unit = "off", .unused = BTN_B };
+                             .result = result, .unused = BTN_B };

@@ -311,7 +311,9 @@ enum { KEY_L = BTN_L, KEY_R = BTN_R, KEY_X = BTN_X, KEY_Y = BTN_Y, KEY_START = 1
 static int settings_keys(int press, int who_ok) { // the Settings screen, in a room or not. 1: change who you are, -1: back
     int a = press & BTN_A, step = press & BTN_RIGHT ? 1 : press & BTN_LEFT ? -1 : 0, *v = NULL;
     if (press & BTN_B) { beep = SFX_BACK; return -1; }
-    if (press & (BTN_UP | BTN_DOWN)) { set_at = (set_at + (press & BTN_UP ? SETTING_ROWS - 1 : 1)) % SETTING_ROWS; beep = SFX_SELECT; return 0; }
+    int rows = who_ok ? SETTING_ROWS : SET_WHO; // the grey "Change who you are" (only in the lobby) is skipped
+    if (set_at >= rows) set_at = rows - 1;
+    if (press & (BTN_UP | BTN_DOWN)) { set_at = (set_at + (press & BTN_UP ? rows - 1 : 1)) % rows; beep = SFX_SELECT; return 0; }
     if (set_at == SET_WHO) { if (a) beep = who_ok ? SFX_CONFIRM : SFX_MISS; return a && who_ok; }
     if (!a && !step) return 0;
     if (set_at == SET_MUSIC) set.music ^= 1;
@@ -609,8 +611,8 @@ static void bad_signal(void) { // during a game: only who has a bad connection, 
     }
     if (ticks >= until || until - ticks > 120 || !r->seat[who].on) return;
     const char *name = who == net.seat ? "You" : names[r->m.who[who]];
-    int w = text_width(name) + 18;
-    rect(238 - w, 17, w, 13, RGB(16, 24, 72)); text_at(240 - w, 24, name, WHITE); ui_signal(226, 19, net.bars >> who * 2 & 3);
+    int w = text_width(name) + 18, news = news_width(r), y = news && 120 + news / 2 >= 236 - w ? 33 : 17; // under the news line when they would touch
+    rect(238 - w, y, w, 13, RGB(16, 24, 72)); text_at(240 - w, y + 7, name, WHITE); ui_signal(226, y + 2, net.bars >> who * 2 & 3);
 }
 static void volume_bars(int x, int cy, int level, int on) { // 5 steps, growing
     for (int i = 0; i < LOUDEST; i++) {

@@ -204,6 +204,22 @@ From Adam's fourth feedback round (decision 0134). Tuned with bots only again: f
 **Endless**
 18. **Ornament Attack:** on your own screen a dotted gold line rises from you with a ring on the ornament you'd hit; your snowballs are gold, the others' white. The ornaments start right under the top line. In Party Mode later waves start only a little lower.
 
+**Audit fixes** (small things found after the round; say if any looks wrong)
+- Title screen: the snow below the menu box keeps its diagonal pattern instead of turning into vertical stripes.
+- Play again after someone left or joined on the results: random teams are evened out again (no more 1 v 2 Curling or Volleyball). If too few are left during the how-to or 3, 2, 1, everyone goes back to the lobby ("Not enough people left").
+- The yellow news line ("CPU plays for Adam") sits under the top line, so scores and the clock stay visible. In 3, 2, 1 the "You are RED/BLUE" tag no longer covers Curling's or Volleyball's own text.
+- The "Finish!" ribbon sits on the ice in Curling (the score bar stays readable) and at the top of the rink in Skate Race (the pack at the line stays visible).
+- After an endless run, "Good try! Once more?" and "Top 5" have a dark band behind them.
+- Teams screen and team results with 9 or 10: faces no longer overlap. In-game Settings skips the grey "Change who you are" line.
+- Stop the Clock: every time can be read after a round (the "+3"s no longer cover them); the results say "4 pts 13.05 s off" with 6 or more, so the order makes sense.
+- Penguin Slide: your lane is tinted gold. Skate Race: you have a yellow outline and are drawn on top. Sled Race: with 7 or more the sleds stand in a slanted line, not a pile. Cookie Grab: you are drawn on top.
+- Hot Present results: the winner says "Last in!" instead of the same "5 rounds" as second place.
+- Paint the Snow with 9 or 10: the counting box fits on screen. Present Stack: the goal is shorter ("Fill rows with presents"), "Next" no longer touches the wall.
+- Defense: "Wave N" no longer covers the top bar. Cookie Kitchen: the top message is centred between stars and clock; people walk on top of the opening boxes.
+- Ornament Attack and Balance Floe: nothing shows through the top bar; "Tipping!" is on a dark box.
+- Tug of War: on a slow connection a Heave! press is judged by when you pressed (like Volleyball). Snow Brawl: "Knock them off!" shows under the stage, not where people drop in.
+- Reindeer Relay: someone watching no longer sees "You!" on the reindeer's lane. Volleyball: "Bump!" and the others float over whoever said them.
+
 **Christmas Park (single-player)**
 19. **Ping Pong** in the rec hall (the room with the tree): the presents under the tree are four wrapped boxes now (blue, white, green, gold) with ribbons and bows. The tree lights still twinkle above them, no tile has wrong colors, and switching rooms and back still looks right.
 

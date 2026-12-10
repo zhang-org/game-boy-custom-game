@@ -44,7 +44,7 @@ typedef struct {
     Ball b;
     int32_t on, touches, fast, served;   // the team that touches it now, how often it did, 1 while a fast serve flies, 2 a spike; served: a plain serve nobody touched yet
     int32_t winner, lx, ld;              // the last point and where it landed
-    int32_t word, wx, wy, wt;            // "Bump!" over someone's head
+    int32_t word, wx, wy, wt, wp;        // "Bump!" over someone's head; wp: who said it (-1: the net or the ball)
     int32_t last, to, credit[2];         // who touched it last (-1: nobody yet), the friend it's passed to, and each team's last toucher (for the results)
     int32_t ax[MAXP], ad[MAXP];          // each one's aim ring (a spike, or the server's serve), on the other side
     int32_t seen[MAXP];                  // the last tick the ball was at p, ready to hit (for a press made before the button delay)
@@ -146,7 +146,7 @@ static void steer_aim(Volley *g, const Match *m, int p, int out, int speed) { //
     g->ax[p] = clampi(g->ax[p] + (!!(btn & BTN_RIGHT) - !!(btn & BTN_LEFT)) * AIMX * ONE * speed / 2, x0, x1);
     g->ad[p] = clampi(g->ad[p] + (!!(btn & BTN_DOWN) - !!(btn & BTN_UP)) * AIMD * ONE * speed / 2, d0, d1);
 }
-static void say(Volley *g, const Match *m, int word, int p) { g->word = word; g->wx = g->s[p].x; g->wy = g->s[p].d; g->wt = m->tick; }
+static void say(Volley *g, const Match *m, int word, int p) { g->word = word; g->wx = g->s[p].x; g->wy = g->s[p].d; g->wt = m->tick; g->wp = p; }
 
 static void place(Volley *g, Match *m) { // ready to serve
     int t = g->serving;
@@ -334,9 +334,9 @@ static void step(void *state, Match *m) {
         }
     } else if (g->phase == RALLY) {
         int r = fly(&g->b);
-        if (r == 1) { sfx(m, SFX_BOUNCE, EVERYONE); g->word = W_NET; g->wx = NET * ONE; g->wy = g->b.d; g->wt = m->tick; }
+        if (r == 1) { sfx(m, SFX_BOUNCE, EVERYONE); g->word = W_NET; g->wx = NET * ONE; g->wy = g->b.d; g->wt = m->tick; g->wp = -1; }
         if (r == 3) {
-            if (outside(&g->b, 1)) { g->word = W_OUT; g->wx = g->b.x; g->wy = g->b.d; g->wt = m->tick; point(g, m, !g->on); } // out: who touched it last gives the point away
+            if (outside(&g->b, 1)) { g->word = W_OUT; g->wx = g->b.x; g->wy = g->b.d; g->wt = m->tick; g->wp = -1; point(g, m, !g->on); } // out: who touched it last gives the point away
             else point(g, m, ours(0, g->b.x));
         } else {
             int done = 0;
@@ -509,8 +509,9 @@ static void draw(const void *state, const Match *m, int me) {
     if (g->word && m->tick - g->wt < 36) { // what that touch was
         static const char *const words[] = { "", "Bump!", "Set!", "Over!", "Spike!", "Serve!", "Net!", "Not twice!", "Out!", "Power serve!" };
         int age = m->tick - g->wt;
-        int half = text_width(words[g->word]) / 2 + 3;
-        text(clampi(sx(g->wx, g->wy), half, GW - half), clampi(sy(g->wy, 0) - 42 - age / 3, 26, GH), words[g->word], g->word == W_SPIKE || g->word == W_ACE ? YELLOW : g->word == W_NET || g->word == W_TWICE || g->word == W_OUT ? RED : WHITE);
+        int half = text_width(words[g->word]) / 2 + 3, wx = sx(g->wx, g->wy), wy = sy(g->wy, 0) - 42;
+        if (g->wp >= 0) { const Player *s = &g->s[g->wp]; wx = sx(s->x, s->d); wy = sy(s->d, s->z) - 46; } // over the head and the arrow, even in a jump
+        text(clampi(wx, half, GW - half), clampi(wy - age / 3, 26, GH), words[g->word], g->word == W_SPIKE || g->word == W_ACE ? YELLOW : g->word == W_NET || g->word == W_TWICE || g->word == W_OUT ? RED : WHITE);
     }
 
     if (g->phase == POINT) {

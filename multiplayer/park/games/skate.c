@@ -235,12 +235,17 @@ static void draw(const void *state, const Match *m, int me) {
         while (i > 0 && ys[i - 1] > y) { who[i] = who[i - 1]; ys[i] = ys[i - 1]; xs[i] = xs[i - 1]; hs[i] = hs[i - 1]; i--; }
         who[i] = p; ys[i] = y; xs[i] = x; hs[i] = h;
     }
-    for (int i = 0; i < n; i++) {
+    for (int k = 0; k <= n; k++) { // you last, with a yellow outline, so you stand out of a pack
+        int i = k < n ? k : 0;
+        while (k == n && i < n && who[i] != me) i++;
+        if (i >= n || (k < n && who[i] == me)) continue;
         int p = who[i], x = xs[i] >> 8, y = (ys[i] >> 8) - 5, h = hs[i];
         const Skater *s = &g->s[p];
-        int right = h < 32 || h >= 224, left = h >= 96 && h < 160, f = right || left ? MINI_SIDE : h < 96 ? MINI_DOWN : MINI_UP;
-        if (s->fin && s->v < 60) mini(m, p, MINI_CHEER, x, y - m->tick / 8 % 2, 0, me);
-        else mini(m, p, f + (s->kick ? s->foot : 0), x, y, left, me);
+        int right = h < 32 || h >= 224, left = h >= 96 && h < 160, f = right || left ? MINI_SIDE : h < 96 ? MINI_DOWN : MINI_UP, flip = left;
+        if (s->fin && s->v < 60) { f = MINI_CHEER; y -= m->tick / 8 % 2; flip = 0; }
+        else f += s->kick ? s->foot : 0;
+        if (p == me) for (int d = 0; d < 9; d++) if (d != 4) sprite_flat(&art_mini[m->who[p]], f, x + d % 3 - 1, y + d / 3 - 1, flip, RGB(248, 224, 48));
+        mini(m, p, f, x, y, flip, me);
     }
 
     // top: lap, time, place

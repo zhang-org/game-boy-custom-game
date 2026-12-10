@@ -332,7 +332,7 @@ static void panel(int x, int y, int w, int color, int dark, int flash, int mine)
     rect(x, y, w, 14, flash / 4 & 1 ? RGB(248, 248, 248) : mine ? RGB(248, 224, 48) : dark);
     rect(x + 1, y + 1, w - 2, 12, dark); shade(x + 1, y + 1, w - 2, 12, RGB(16, 16, 40), 16); rect(x + 1, y + 1, 7, 12, color);
 }
-// people outside the picture: their face at the left or right edge, pointing at them. Never on top of each other.
+// people outside the picture: their face at the left or right edge, pointing at them. Never on top of each other, with a gap between
 // Only the 3 closest on each side, so a big crowd doesn't fill the edge with faces
 static int away(const Cookies *g, int ox, int p) { // how far outside the picture (0: inside), and which side
     int px = ox + g->man[p].x / ONE;
@@ -347,7 +347,7 @@ static void badges(const Cookies *g, const Match *m, int ox, int hud) {
         for (int q = 0; q < MAXP; q++) if (q != p && m->here[q]) { int e = away(g, ox, q); if ((e > 0) == side && e && (abs(e) < abs(d) || (abs(e) == abs(d) && q < p))) closer++; }
         if (closer >= 3) continue;
         int x = side ? GW - 12 : 11, y = clampi(g->man[p].y / ONE - 18, hud + 12, 150);
-        for (int tries = 0, up = y > 110, moved = 1; moved && tries < MAXP; tries++) { moved = 0; for (int i = 0; i < n[side]; i++) if (abs(by[side][i] - y) < 19) { y = by[side][i] + (up ? -19 : 19); moved = 1; } } // one way only, so it ends
+        for (int tries = 0, up = y > 110, moved = 1; moved && tries < MAXP; tries++) { moved = 0; for (int i = 0; i < n[side]; i++) if (abs(by[side][i] - y) < 22) { y = by[side][i] + (up ? -22 : 22); moved = 1; } } // one way only, so it ends
         by[side][n[side]++] = y;
         pointer(x + (side ? 6 : -6), y, side ? 0 : 128, color_of(m, p));
         disc(x, y, 9, 9, RGB(32, 24, 40)); disc(x, y, 8, 8, color_of(m, p));
@@ -390,13 +390,14 @@ static void draw(const void *state, const Match *m, int me) {
         int x = ox + g->man[p].x / ONE, y = over[p] < hud + 6 ? g->man[p].y / ONE + 8 : over[p];
         shape(g->man[p].mark, x, y, g->man[p].mark == 4 ? 5 : 4, RGB(24, 16, 40)); shape(g->man[p].mark, x, y, g->man[p].mark == 4 ? 4 : 3, color_of(m, p));
     }
-    for (;;) { // whoever is lower on the screen is in front, and you are in front of people at the same height
+    for (;;) { // whoever is lower on the screen is in front. You last, on top of everyone, so you never lose yourself in a crowd
         int next = -1;
-        for (int p = 0; p < MAXP; p++) if (m->here[p] && !drawn[p] && (next < 0 || g->man[p].y < g->man[next].y || (g->man[p].y == g->man[next].y && next == me))) next = p;
+        for (int p = 0; p < MAXP; p++) if (m->here[p] && !drawn[p] && p != me && (next < 0 || g->man[p].y < g->man[next].y)) next = p;
         if (next < 0) break;
         drawn[next] = 1;
         person(g, m, next, best, ox);
     }
+    if (me >= 0) person(g, m, me, best, ox);
     for (int coal = 0; coal < 2; coal++) // coal last: a cookie may not hide it
         for (int i = 0; i < ITEMS; i++) if ((g->item[i].kind == COAL) == coal && !(g->item[i].lying || g->item[i].dropped)) item(g, m, i, ox);
     if (me >= 0) {
