@@ -25,6 +25,7 @@ Adam and family played v2.1.0 (multiplayer version 13, decision 0130) and gave t
   - A: hit. Up+A: hit upwards.
   - X or Y: jump (also double jump). Up on the D-pad also jumps when you're on the ground.
   - B: throw a snowball forward (tap: quick throw; hold: a stronger throw), in the direction you face.
+  - **No snowball spam (Adam, 2026-12-10):** a real cooldown after each throw (about 1 s, longer after a held throw) and at most one of your snowballs in the air at a time. Snowballs push a little but don't knock far, so throwing can't be the main way to win. Show the cooldown on the player (e.g. the snowball in hand comes back). CPUs follow the same limits.
   - Up+B: the recovery move, an uppercut that flies up a little more than the old Up+A.
   - L/R shield and roll stay.
   - The falling present now gives power hits: for about 10 s your hits knock people much farther, and you glow.
