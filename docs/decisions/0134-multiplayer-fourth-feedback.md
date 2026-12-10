@@ -53,6 +53,8 @@ Adam played v2.2.0 (multiplayer version 14, decision 0132) and gave this feedbac
 - **Cookie Kitchen:** walking into a wall sometimes slides you along. Remove that.
 - **Skate Race:** 2 laps (was 3).
 - **Red Light, Santa:** good as is.
+- **Gingerbread Race:** your height when time runs out counts (the last platform you bounced on), not the highest you reached. Done in climb.c already, keep it.
+- **Cookie Kitchen extra rules (0132) and Snowman Defense's in-game hits panel:** leave as they are.
 - **Ice Bumpers:** results show how many people you knocked in (you gave the last hit), not wins. Scoring unchanged.
 - **Road Crossing:** when only one person is left but someone who is out got farther, the game doesn't end yet: the last one keeps going to try to beat it. If they're hit first, the farthest one wins. If they pass it, the game ends at once with them one lane ahead.
 - **Balance Floe:** the floe tips more from less weight, so balancing matters more.
