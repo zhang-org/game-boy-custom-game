@@ -17,6 +17,7 @@ Adam and family played v2.1.0 (multiplayer version 13, decision 0130) and gave t
 
 - **Cookie Grab (teams):** the results show how many cookies each person got, in that order.
 - **Paint the Snow (teams):** the results show how much each person painted, in that order.
+- **Ice Bumpers (Adam, 2026-12-10; already done in bumpers.c, keep it):** the present's big tube was too strong. It stays hard to push, but its dash is weaker (2/3 as fast, half the extra knock) and it no longer knocks others harder.
 - **Red Light, Santa:** CPUs get caught moving more often.
 - **Stop the Clock:** rebuilt as a 2D side view (Pico Park style, no scrolling needed). Everyone's button is on the floor. Walking onto a button presses it: your own stops your clock, someone else's stops theirs. A jumps. Bodies block each other and you can stand on heads, so you can block people from their button. Scoring, rounds and the hiding clock stay as they are.
 - **Sled Race:** up to 10 people (was 4).

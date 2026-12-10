@@ -1,7 +1,8 @@
 // Ice Bumpers: everyone slides over a frozen pond in a rubber tube. Bump the others into the water. Last one on the ice wins.
 // A is a dash: it knocks others away (70% as strong as in version 11), and needs 1.2 seconds to fill up again (the tube gets its color back).
 // The edge of the ice cracks, blinks and falls in five steps, until there is room for only one. The last two melt away instead of breaking, so the one in the middle stays longest.
-// Twice a round a present falls on the ice: whoever gets it has a big heavy tube for 5 seconds.
+// Twice a round a present falls on the ice: whoever gets it has a big heavy tube for 5 seconds. Heavy: hard to push, but its
+// dash is weaker (2/3 as fast, half the extra knock) and it doesn't knock others harder (Adam, 2026-12-10: it was too strong).
 // Out? You float in the water in your tube where you fell, bobbing until the next round. It changes nothing in the game.
 // A point for everyone you outlast, and with 3 or more players one for everyone you knock in. Falling within 0.1 seconds of each other counts as the same moment.
 // 2 players: first to 3 rounds (at most 5, and up to 2 more when it's a tie). 3 or 4: 4 rounds. 5 to 10: 3 rounds.
@@ -125,8 +126,9 @@ static void controls(Bumpers *g, Match *m) {
         }
         if (a->want && !a->cool) {
             a->want = 0;
-            a->vx += icos(a->dir) * (DASH / 256);
-            a->vy += isin(a->dir) * (DASH / 256);
+            int dash = a->big ? DASH * 2 / 3 : DASH; // a big tube is heavy: a weaker dash
+            a->vx += icos(a->dir) * (dash / 256);
+            a->vy += isin(a->dir) * (dash / 256);
             a->cool = COOL;
             a->hot = HOT;
             cue(g, m, SFX_WHOOSH, p);
@@ -210,11 +212,11 @@ static void collide(Bumpers *g, Match *m) {
             continue;
         }
         int hard_a = a->hot && va > U / 2, hard_b = b->hot && -vb > U / 2; // who rams whom
-        int to_b = v * 15 / 16 + hard_a * KNOCK, to_a = v * 15 / 16 + hard_b * KNOCK;
+        int to_b = v * 15 / 16 + hard_a * (a->big ? KNOCK / 2 : KNOCK), to_a = v * 15 / 16 + hard_b * (b->big ? KNOCK / 2 : KNOCK);
         if (hard_a && !hard_b) to_a = to_a * 3 / 4; // you keep rolling a little
         if (hard_b && !hard_a) to_b = to_b * 3 / 4;
-        if (a->big && !b->big) { to_a /= 2; to_b = to_b * 5 / 4; } // the heavy one hardly moves
-        if (b->big && !a->big) { to_b /= 2; to_a = to_a * 5 / 4; }
+        if (a->big && !b->big) to_a /= 2; // the heavy one hardly moves, but doesn't hit harder either
+        if (b->big && !a->big) to_b /= 2;
         if (v > U / 2) { hit_by(g, a, q); hit_by(g, b, p); }
         ix[p] -= to_a / 16 * nx / 16; iy[p] -= to_a / 16 * ny / 16;
         ix[q] += to_b / 16 * nx / 16; iy[q] += to_b / 16 * ny / 16;
