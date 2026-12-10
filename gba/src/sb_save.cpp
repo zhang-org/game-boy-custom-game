@@ -6,6 +6,7 @@
 #include "bn_sram.h"
 
 #include "sb_characters.h"
+#include "sb_core.h"
 #include "sb_devlog.h"
 #include "sb_games.h"
 #include "sb_progress.h"
@@ -985,21 +986,18 @@ namespace sb
 
     void save_ask_multiplayer()
     {
-        // 8 letters, so a shell script can read them: "SBMULTI" and A to Z, the next one each time.
+        // 8 letters, so a shell script can read them: "SB" and 6 random letters, new for every request (decision 0133).
+        // park.sh opens Multi-player only for a note it has never seen. It used to be "SBMULTI" and the next letter
+        // after the one in SRAM: after a save state the emulator's SRAM can be older than the save file on the card,
+        // so the "next" letter could be the one already there, and nothing happened.
         constexpr int offset = 27648;       // (free until decision 0125; not part of any save file)
         struct multiplayer_note { char text[8]; } note;
-        bn::sram::read_offset(note, offset);
-        char last = note.text[7];
-        constexpr char tag[8] = { 'S', 'B', 'M', 'U', 'L', 'T', 'I', 'A' };
+        note.text[0] = 'S';
+        note.text[1] = 'B';
 
-        for(int i = 0; i < 8; ++i)
+        for(int i = 2; i < 8; ++i)
         {
-            note.text[i] = tag[i];
-        }
-
-        if(last >= 'A' && last < 'Z')
-        {
-            note.text[7] = char(last + 1);
+            note.text[i] = char('A' + rng().get_int(26));   // the generator moves every frame: never the same twice
         }
 
         bn::sram::write_offset(note, offset);
