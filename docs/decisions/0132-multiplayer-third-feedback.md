@@ -11,6 +11,7 @@ Adam and family played v2.1.0 (multiplayer version 13, decision 0130) and gave t
 - **Choosing teams:** CPUs are clearly marked as CPU on the team screen, and the host can move them between teams like people. Teams can be uneven (Adam's example: Hockey 1 vs 4). Every team needs at least one player. Random teams still start even. The game's own fairness help for the smaller team (like Hockey's bigger elf) stays.
 - **Results for team games show who did what.** At the end of every team game, each team lists its members with their own number (goals, points, pulls, cookies, hits...), best first, under the team's total. This covers Hockey, Volleyball, Tug of War, Relay, and the team versions of Cookie Grab, Paint the Snow, Snow Brawl and Snow Fort.
 - **Snow Fort teams (Adam, 2026-12-10):** Snow Fort's team mode must work exactly like every other team game when choosing it: listed in the Teams tab, the teams button ("No teams", "Random teams", "Choose teams"), the choose-teams screen with movable CPUs and uneven teams, team colors in the game, and per-person results. The code already says TEAMS_CAN; check in screens/sim that every step really works (also when picked from the Teams tab, in Party Mode, and with exactly 3 people) and fix what doesn't.
+- **Party Mode (Adam, 2026-12-10; done in room.c next_game, keep it):** only versus and team games, never together games.
 - `PARK_VERSION` goes to 14.
 
 ## Games
