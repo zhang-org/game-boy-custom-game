@@ -156,6 +156,13 @@ want_system() {
     -e "s|\(\"theme\":[[:space:]]*\"\)[^\"]*\"|\1/mnt/SDCARD/Themes/$THEME/\"|" "$S"
 }
 want_system | grep -qF "\"/mnt/SDCARD/Themes/$THEME/\"" || die "the setup folder has no Miyoo settings with a theme (system.json, or a file in .tmp_update/config/system)."
+# The gift's Miyoo settings once more, for startup/christmas_park_settings.sh: Onion's own settings per Miyoo (config/system)
+# would otherwise beat system.json on a Miyoo that used this card before (decision 0131). "card" changes with every card version.
+mkdir -p "$ADD/.tmp_update/config/christmas_park"
+want_system > "$ADD/.tmp_update/config/christmas_park/system.json" || die "could not write the gift's settings."
+hash() { md5 -q "$1" 2>/dev/null || md5sum < "$1" | cut -d' ' -f1; }
+{ hash "$ROM"; [ -z "$MULTI" ] || hash "$MULTI/park_libretro.so"; hash "$ADD/.tmp_update/config/christmas_park/system.json"; } | tr -d '\n' > "$ADD/.tmp_update/config/christmas_park/card"
+list "$ADD" f > "$WORK/addfiles"; list "$ADD" d > "$WORK/adddirs"
 # Onion's swap file without what was in the memory of the Miyoo the folder came from
 want_swap() {
   SIZE="$(wc -c < "$SRC/cachefile" | tr -d ' ')"
