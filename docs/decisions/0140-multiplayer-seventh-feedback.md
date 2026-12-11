@@ -21,3 +21,8 @@ Adam's playtest of version 18 (decision 0139), with his answers.
 Adam: "see if there are more areas where we can add high scores and things to the results page, because it's always nice to see those." First a survey of every game: what each one's results page and high scores show now, and what more could be shown. Adam then picks.
 
 As always: the how-to pages, goal lines, demos, results and dialogue change with the games, and tuning never changes points, tries or rounds.
+
+## Built
+- **Snowman Defense:** the King only flashes when hit. Since he can't be pushed off now, a hit no longer cancels his wind-up at the snowman: knock him out before he gets there ("Stop him early!"). His health is a little lower in the normal game (2 first-timers win about 87%, was 89%). Big yetis are pushed 2 px instead of 5. Endless grows slowly from wave 9 (wave 21 about 17 yetis, was 43) and gets quicker instead; from wave 7 some waves have a shape: big pushes from a random side or corner with an arrow, escorts, little packs. Good bots now reach about wave 11 / 15 / 22 with 2 / 4 / 8 people (was 10 / 11 / 13).
+- **Snow Volleyball:** touches on the snow, sets too, are met at the head (about 23 px up and 4-7 px to the side, was 33 and 10-17). The jump is higher (20 px, was 16) and hangs near the top (about 46 frames in the air, was 31). CPUs spike about 1 in 4 good sets, aimed at the middle or near someone, never at the gaps. People's share of points about as before.
+- `PARK_VERSION` 18 -> 19.

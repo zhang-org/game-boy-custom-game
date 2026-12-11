@@ -5,10 +5,12 @@
 // friend by itself, the set hangs high by the net, a jump keeps your running speed (you jump into the ball), a spike is a fast straight shot that goes where the
 // stick points when you press A (Superstars, 0136), and the server tosses the ball up and hits it with A (hit at the top: a fast, flat serve).
 // The snowball has a shadow, and a pink ring on the snow shows where it will land: run under the ring.
-// A hits it when it's at you (from your feet to a bit over your head), for SWING frames after the press (forgiving, like Mario Party); a press that hits nothing leaves you WHIFF frames before the
-// next one, so mashing works worse than a press on time. A press is judged by the frame it was made (m->lag): with a button delay it still hits what was at you then.
+// A hits it when it's at you (from your feet to a bit over your head), for SWING frames after the press (forgiving, like Mario Party). On the snow the touch waits until the ball
+// is down by your head and meets it at your hands (0140: met high and far, a set looked far too early). A press that hits nothing leaves you WHIFF frames before
+// the next one, so mashing works worse than a press on time. A press is judged by the frame it was made (m->lag): with a button delay it still hits what was at you then.
 // The 1st touch of a team is a bump (to a friend at the back, or up in front of you alone), the 2nd a set (high, by the net, in front of the friend nearest it),
 // the 3rd goes over. Running starts and stops in a few frames. B jumps with the speed you were running at; in the air the d-pad steers only a little (0136).
+// The jump is a bit higher than it was and hangs a moment at the top (0140): time to aim a spike.
 // In the air by the net, with the ball high, A is a spike, on any touch: fast and down to one of 9 spots in their court, picked by the d-pad held when A was
 // pressed (with a button delay: the d-pad that came with the press). None: the middle of their court. Toward their back line: deep; back toward the net: short; up and
 // down: the far and the near side; diagonals combine. A small pink marker shows that spot live while you're in the air by the net, for everyone to see.
@@ -23,19 +25,22 @@
 // The clock (2:00) stops while a point is cheered. When it runs out the rally still going is played out; a tie then: 30 seconds where the next point wins, then a tie.
 // Long rallies end by themselves: after 6 times over, the lobs get flatter and faster, into the gap.
 // The ball glows yellow at the top of the serve's toss. CPUs (0136): a normal ball (a bump, set, plain over or plain serve, until a long rally speeds up) they reach and pass 97 times in 100.
-// Against a spike or a power serve they're weak: they run late and often stand a step off, more so on a bigger team, which passes well to itself. Their own
-// spikes are rare. They let balls that will land out go.
+// Against a spike or a power serve they're weak: they run late and often stand a step off, more so on a bigger team, which passes well to itself. A good set
+// (by the net, and a jump meets it high) they spike about 1 in 4 times (0140), easy to read: to the middle of your court or right at one of you; else a plain over.
+// They let balls that will land out go.
 // Scale (0136): the court is 200 x 88 pixels, the people 1.25 times the mini size (20 pixels), the ball 5 pixels in radius. Heights (the net, the arms, the jump)
 // stay as they were, so the ball flies the same, just over a roomier court.
 #include "../park.h"
 
 enum { W = 200, D = 88, NET = 100, NETH = 30, TOP = 76, LEFT = 20, BR = 5 }; // the court in pixels: W wide, D deep (far line at the top), the net's height
-enum { G = 12, PG = 36, JUMP = 560, RUN = 450, RUND = 330, REACH = 22, ARMS = 36, SWING = 16, WHIFF = 8, COOL = 20, LOCK = 8 }; // fixed point per frame; REACH, ARMS: pixels
+enum { G = 12, PG = 36, JUMP = 600, RUN = 450, RUND = 330, REACH = 22, ARMS = 36, SWING = 16, WHIFF = 8, COOL = 20, LOCK = 8 }; // fixed point per frame; REACH, ARMS: pixels
 enum { ACC = RUN / 3, ACCD = RUND / 3, STEER = 8, STEERD = 6 };   // running speeds up and slows down in 3 frames; in the air the d-pad steers this little a frame
+enum { HANG = 130, HANGG = PG / 3, TOPJ = 15, HEAD = 22, HANDS = 7 };         // near the top of a jump (slower than HANG) it falls 3 times slower: time to aim (0140); TOPJ: high in a jump. A touch on the ground waits
+                                                                  // for the ball to come down to HEAD pixels over the feet, and meets it at most HANDS pixels to the side
 enum { AIMX = 3, AIMD = 2 };                                       // how fast the d-pad moves the serve's aim ring, pixels a frame
 enum { TZ = 26, TG = 12, TV = 470, HITZ = 48, TOPZ = 57 };         // the serve's toss: from TZ pixels up, hit from HITZ, the top (a fast serve) from TOPZ
 enum { SERVET = 72, SERVEZ = 80, EASY = 9 }; // frames a fast serve flies, how high a plain one goes (pixels), how much more reach a plain serve gives (pixels)
-enum { SLOW = 18, MISS = 32, SLOWER = 4, MISSER = 6 }; // the CPU against a spike or power serve: frames before it runs, how far off it can stand (pixels), and how much more of each for every friend
+enum { SLOW = 18, MISS = 32, SLOWER = 4, MISSER = 6, CPUSPIKE = 25 }; // the CPU against a spike or power serve: frames before it runs, how far off it can stand (pixels), and how much more of each for every friend; how often (of 100) it tries a spike
 enum { WIN = 5, AHEAD = 2, TIME = 120 * 60, EXTRA = 30 * 60, CHEER = 110, LATE = 6 };
 enum { SERVE, RALLY, POINT };
 enum { W_NONE, W_BUMP, W_SET, W_OVER, W_SPIKE, W_SERVE, W_NET, W_TWICE, W_OUT, W_ACE };
@@ -179,19 +184,27 @@ static void start(void *state, Match *m) {
     place(g, m);
 }
 
-// Could p hit the ball b, where p stands now?
-static int near(const Volley *g, const Match *m, int p, const Ball *b) {
-    const Player *s = &g->s[p];
+// Could p hit the ball b, where p stands now (or at s)?
+static int near_at(const Volley *g, const Match *m, int p, const Player *s, const Ball *b) {
     if (g->phase != RALLY || !m->here[p] || !ours(g->side[p], b->x)) return 0;
     int more = g->served ? EASY : 0; // a plain serve is easy to take: it mustn't win the point by itself
     return dist2((b->x - s->x) / ONE, (b->d - s->d) / ONE) <= (REACH + more) * (REACH + more) && b->z <= s->z + (ARMS + more) * ONE && b->z + 4 * ONE >= s->z;
 }
+static int near(const Volley *g, const Match *m, int p, const Ball *b) { return near_at(g, m, p, &g->s[p], b); }
 // p touched it last and has friends: p can't touch it again until someone else does
 static int twice(const Volley *g, const Match *m, int p) { return g->phase == RALLY && g->last == p && g->on == g->side[p] && members(g, m, g->side[p]) > 1; }
 static int reach(const Volley *g, const Match *m, int p) { return !g->lock && !g->s[p].cool && !twice(g, m, p) && near(g, m, p, &g->b); } // can p hit it now?
 static int spikes(const Volley *g, int p) { // in the air by the net, the ball high: a spike
     const Player *s = &g->s[p];
     return s->z > 5 * ONE && abs(s->x - NET * ONE) < 50 * ONE && g->b.z >= (NETH - 4) * ONE;
+}
+// p can hit it now and it's time: a spike at once, anything else when the ball is down by the head (0140: a set met far over the head looked far too early),
+// or now if it would get away by the next frame (out of reach, into the net, on the snow)
+static int ready(const Volley *g, const Match *m, int p) {
+    if (!reach(g, m, p)) return 0;
+    if (spikes(g, p) || g->b.z <= g->s[p].z + HEAD * ONE) return 1;
+    Ball b = g->b;
+    return fly(&b) || !near(g, m, p, &b);
 }
 static int aiming(const Volley *g, const Match *m, int p) { // in the air by the net, the ball on our side: p's spike marker shows
     const Player *s = &g->s[p];
@@ -216,6 +229,10 @@ static void hit(Volley *g, Match *m, int p) {
     s->cool = COOL; s->swing = 0; g->lock = LOCK; g->since = m->tick;
     for (int q = 0; q < MAXP; q++) g->seen[q] = -1000;
     if (b->z < 4 * ONE) b->z = 4 * ONE;
+    if (!spikes(g, p)) { // a touch on the ground: the ball meets the hands, by the body
+        int dx = b->x - s->x, dd = b->d - s->d, e = (int)isqrt(dist2(dx, dd));
+        if (e > HANDS * ONE) { b->x = s->x + (int)((int64_t)dx * HANDS * ONE / e); b->d = s->d + (int)((int64_t)dd * HANDS * ONE / e); }
+    }
     int late = g->overs - LATE + (g->time ? 0 : 6); // after the clock ran out, the rally ends soon
     if (spikes(g, p)) { // fast and down, to the spot the d-pad picked when A was pressed (give or take a few pixels)
         spike_spot(g, p, s->aim, &x, &d);
@@ -273,7 +290,7 @@ static void move(Volley *g, Match *m, int p) {
     if (s->x < lo || s->x > hi) { s->x = clampi(s->x, lo, hi); s->vx = 0; } // your own side only
     if (s->d < -6 * ONE || s->d > (D + 6) * ONE) { s->d = clampi(s->d, -6 * ONE, (D + 6) * ONE); s->vd = 0; }
     if (s->z || s->vz) {
-        s->vz -= PG; s->z += s->vz;
+        s->vz -= abs(s->vz) < HANG ? HANGG : PG; s->z += s->vz; // slow near the top: it hangs there a moment
         if (s->z <= 0) { s->z = 0; s->vz = 0; }
     }
     if (!s->moving && g->phase == RALLY) s->flip = g->b.x < s->x; // watch the snowball
@@ -355,12 +372,12 @@ static void step(void *state, Match *m) {
             for (int p = 0; p < MAXP && !done; p++) {
                 Player *s = &g->s[p];
                 if (!m->here[p]) continue;
-                int now = s->swing && reach(g, m, p);   // A a moment ago, and the ball is at you
+                int now = s->swing && (ready(g, m, p) || (s->swing == 1 && reach(g, m, p))); // A a moment ago, and the ball is at you (by the head, or the press runs out)
                 int then = m->pressed[p] & BTN_A && m->lag[p] && g->seen[p] >= m->tick - m->lag[p] && !g->lock && s->swing && !twice(g, m, p); // it was at you when A was pressed
                 if (now || then) { hit(g, m, p); done = 1; }
             }
             for (int p = 0; p < MAXP && !done; p++) if (m->pressed[p] & BTN_A && twice(g, m, p) && near(g, m, p, &g->b)) { say(g, m, W_TWICE, p); g->s[p].swing = 0; } // a friend must take it
-            for (int p = 0; p < MAXP; p++) if (m->here[p] && reach(g, m, p)) g->seen[p] = m->tick;
+            for (int p = 0; p < MAXP; p++) if (m->here[p] && ready(g, m, p)) g->seen[p] = m->tick;
         }
     } else { // POINT: everyone cheers or sighs for a moment
         if (g->t < CHEER) return;
@@ -610,11 +627,37 @@ static void pick_aim(const Volley *g, const Match *m, int p, int aim, int *x, in
     if (aim == 1) { *x = at(!t, NET - 14); *d = (g->hits + g->rallies) & 1 ? 11 * ONE : (D - 11) * ONE; return; }
     *x = at(!t, 30 + (int)luck(m, p, 8, g->hits + g->rallies) * (NET - 46) / 100); *d = (11 + (int)luck(m, p, 9, g->hits + g->rallies) * (D - 22) / 100) * ONE;
 }
-// The d-pad a CPU holds with A for its spike: 0 none (the middle of their court), 1 a deep corner, 2 one of the 9 spots by luck
+// Would a jump now meet the ball high in the jump (TOPJ pixels up or more), by the net, high enough for a spike? With the ball seen lead frames late
+static int jump_meets(const Volley *g, const Match *m, int p, int lead) {
+    Player s = g->s[p];
+    Ball b = g->b;
+    int t = g->side[p], lo = t ? (NET + 8) * ONE : 4 * ONE, hi = t ? (W - 4) * ONE : (NET - 8) * ONE;
+    for (int k = 0; k < lead; k++) if (fly(&b)) return 0;
+    s.vz = JUMP;
+    for (int k = 0; k < 60; k++) { // the run goes on in the air (move())
+        s.x = clampi(s.x + s.vx, lo, hi); s.d += s.vd;
+        s.vz -= abs(s.vz) < HANG ? HANGG : PG; s.z += s.vz;
+        if (s.z <= 0 || fly(&b)) return 0;
+        if (s.z >= TOPJ * ONE && b.z >= (NETH - 4) * ONE && abs(s.x - NET * ONE) < 50 * ONE && near_at(g, m, p, &s, &b)) return 1;
+    }
+    return 0;
+}
+// The d-pad a CPU holds with A for its spike: 0 none (the middle of their court), 1 a deep corner, 2 one of the 9 spots by luck,
+// 3 easy to read (0140): half the time the middle of their court, else right at one of them
 static int spike_pad(const Volley *g, const Match *m, int p, int aim) {
     int back = g->side[p] ? BTN_LEFT : BTN_RIGHT;
     unsigned u = luck(m, p, 8, g->hits + g->rallies);
     if (aim == 1) return back | ((g->hits + g->rallies) & 1 ? BTN_UP : BTN_DOWN);
+    if (aim == 3) { // half the time none (the middle), else the one of the 9 spots nearest to one of them
+        int best = 0;
+        int64_t be = -1;
+        for (int i = 0; i < 9; i++) {
+            int pad = (i % 3 == 0 ? back : i % 3 == 1 ? back ^ (BTN_LEFT | BTN_RIGHT) : 0) | (i / 3 == 0 ? BTN_UP : i / 3 == 1 ? BTN_DOWN : 0), x, d;
+            spike_spot(g, p, pad, &x, &d);
+            for (int q = 0; q < MAXP; q++) if (m->here[q] && g->side[q] != g->side[p]) { int64_t e = dist2(g->s[q].x - x, g->s[q].d - d); if (be < 0 || e < be) { be = e; best = pad; } }
+        }
+        return u % 10 < 5 ? 0 : best;
+    }
     if (aim == 2) return (u % 3 == 0 ? back : u % 3 == 1 ? back ^ (BTN_LEFT | BTN_RIGHT) : 0) | (u / 3 % 3 == 0 ? BTN_UP : u / 3 % 3 == 1 ? BTN_DOWN : 0);
     return 0;
 }
@@ -649,8 +692,7 @@ static int play(const Volley *g, const Match *m, int p, int ex, int ed, int spik
     }
     int third = g->on == t && g->touches == 2, b = go(l.x + ex * ONE - s->x, l.d + ed * ONE - s->d);
     int want = spike && third && abs(l.x - NET * ONE) < 38 * ONE && luck(m, p, 5, g->hits) < (unsigned)spike; // a spike this time
-    int jx = s->x + s->vx * 16, jd = s->d + s->vd * 16; // where the run carries it, at the top of a jump
-    if (want && !s->z && dist2(l.x - jx, l.d - jd) < 14 * 14 * ONE * ONE && when >= 32 + lead && when <= 40 + lead) return b | BTN_B;
+    if (want && !s->z && !s->vz && jump_meets(g, m, p, lead)) return b | BTN_B; // the first moment a jump meets it high: up
     if (!s->swing && !s->z && (!want || when < 12 + lead) && soon(g, m, p, lead)) b |= BTN_A;
     return b;
 }
@@ -680,8 +722,8 @@ static int cpu_late(const Volley *g, const Match *m, int p, int late) { // late:
     toss_window(0, &lo, &hi); // its serve: 1 in 7 at the top, the others a bit early (a slow lob)
     toss_window(1, &top, &end);
     int hit_at = (u < 15 ? (top + end) / 2 : lo + u * (top - lo) / 100) - late;
-    unsigned a = luck(m, p, 7, g->hits); // its spike: 4 in 10 with no direction (the middle of their court), the others one of the 9 spots by luck
-    return play(g, m, p, ex, ed, 14, 50 + (int)luck(m, p, 4, g->rallies) * 3 / 4, hit_at, late, a < 40 ? 0 : 2, 1);
+    // its spike: on the 3rd touch by the net about 1 in 4 times, if a jump meets the ball high (else a plain over); easy to read (spike_pad 3)
+    return play(g, m, p, ex, ed, CPUSPIKE, 50 + (int)luck(m, p, 4, g->rallies) * 3 / 4, hit_at, late, 3, 1);
 }
 static int cpu(const void *state, const Match *m, int p) { return cpu_late(state, m, p, 0); }
 

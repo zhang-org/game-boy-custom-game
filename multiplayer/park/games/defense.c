@@ -1,12 +1,14 @@
 // Snowman Defense (together, + endless): grumpy yetis waddle in from the edge of the yard to knock over the big snowman.
 // +: walk. A: throw a snowball the way you face (holding A keeps throwing); a yeti nearly in line is aimed at by itself.
-// A snowball stops a yeti for a moment and pushes it back. Yetis take 2 hits, little ones 1 (but they're quicker), big ones 4.
+// A snowball stops a yeti for a moment and pushes it back (a big one only a little: 0140). Yetis take 2 hits, little ones 1
+// (but they're quicker), big ones 4.
 // Sled yetis hold a sled in front of them: a snowball from the front just bounces off ("Clonk!"), so hit them from the side or
 // the back (or while they wind up at the snowman, sled raised). That hit knocks the sled away: then it's a normal yeti.
 // Purple yetis burst into 2 or 3 little ones when knocked out (the little ones are dizzy for a second first).
 // A yeti that reaches the snowman winds up for a moment (a "!"), then knocks off one of the snowman's 5 hearts and runs off.
 // Hit it while it winds up and the heart is saved. Five waves; waves 1 and 2 are busy from the start (0139).
 // Wave 5 is the Yeti King: huge, with a health bar, and every few seconds he roars and helpers pop up from the snow.
+// Snowballs don't stop or push him, he only flashes (0140), and once he winds up at the snowman he can't be stopped.
 // Wave 3 or 4 has a twist, shown when it starts: "All little!", "Fast yetis!", "From the north only!" or "Big ones only!".
 // Power-ups lie in the yard now and then (the first one is always cocoa). Whoever walks over one gets it for 10 seconds,
 // shown over their head: cocoa (rapid fire, 3 times as fast), a snow shovel (3 snowballs in a fan), a big snowball (rolls
@@ -18,24 +20,30 @@
 // The yard grows with more people (a camera follows you), so the yetis come from farther away. Friends, yetis and the
 // snowman that are off the picture show at its edge.
 // At the end everyone's hits show on the picture, best first (the results page has only the stars).
-// Endless: waves keep coming, bigger and quicker, until the snowman falls. Every third wave gives it a heart back,
-// every 10th wave is the Yeti King, and some waves from the 4th on have a twist.
+// Endless: waves keep coming until the snowman falls. Every third wave gives it a heart back, every 10th wave is the Yeti King,
+// and some waves from the 4th on have a twist. Up to wave 8 they grow; after that only slowly (0140), and the yetis get quicker,
+// and from wave 7 (most waves after the first King) a wave has a shape that makes the crowd move, shown as it starts:
+// big pushes (half the wave from one side or corner, after a red arrow and "From the left!", then the other half from
+// somewhere else; a third each from wave 21), escorts (sled yetis walk in front of a big or purple yeti, guarding it: go round
+// to their side) or little packs (3 or 4 little yetis from one spot, pack after pack).
 #include "../park.h"
 
 enum { YETIS = 48, BALLS = 64, FXS = 24, POWS = 4, HELPERS = 6, HEARTS = 5, WAVES = 5 };
 enum { WALK = 300, WALK_DIAG = 212, COOL = 20, RAPID = 7, BALL_SPEED = 768, LIFE = 37, RANGE = 110,  // speeds in 1/256 pixel a frame, times in frames
        WARN = 60, BONK = 50, DAZE = 26, BREAK = 150, FIRST_BREAK = 90, END = 230, TALLY = 40, SHAKE = 24, // END: the last picture, with everyone's hits from TALLY on
        POWER_TIME = 600, HELPER_TIME = 900, HELPER_COOL = 40, FREEZE_TIME = 180, POW_LIFE = 900, FIRST_POW = 240, // power-ups
-       KING_CALL = 540, KING_BONK = 120, TWIST_SHOW = 120 };
+       KING_CALL = 540, KING_BONK = 120, TWIST_SHOW = 120, PUSH_WARN = 100 }; // PUSH_WARN: the arrow shows this long before a big push
 enum { LAZY_SEE = 4, LAZY_DAWDLE = 3, LAZY_LOOK = 2 }; // a CPU in a big crowd, for each person over 4: frames slower to see, % more dawdling and not looking
 enum { NONE, NORMAL, LITTLE, BIG, SHIELD, SPLIT, KING };              // yetis
 enum { P_NONE, P_RAPID, P_SHOVEL, P_BIG, P_FREEZE, P_HEART, P_HELPER }; // power-ups
 enum { T_NONE, T_LITTLE, T_FAST, T_NORTH, T_BIG, TWISTS };            // wave twists
+enum { S_NONE, S_PUSH, S_ESCORT, S_PACKS, SHAPES };                   // endless wave shapes (0140): big pushes, escorts, little packs
 enum { BREATHER, FIGHT };
 enum { FX_PUFF = 1, FX_SPLAT, FX_POP, FX_LOST, FX_GOT, FX_POWER, FX_ROAR, FX_CLONK, FX_SLED };
 
 typedef struct { int32_t x, y; int16_t dir, cool, throw, moving, look, flip, power, power_t; } Man; // x, y: the middle of the person. dir 0 to 7: right, down right, down, ...
-typedef struct { int32_t x, y; int16_t kind, hp, wait, daze, bonk, flash, age, by; } Yeti;     // x, y: the feet. wait: still a rumbling snow pile
+typedef struct { int32_t x, y; int16_t kind, hp, wait, daze, bonk, flash, age, escort; } Yeti; // x, y: the feet. wait: still a rumbling snow pile. escort: a sled yeti
+                                                                                              // guarding a big or purple one walks at its speed (its kind), else 0
 typedef struct { int32_t x, y; int16_t vx, vy, left, by, big, last; } Ball;                   // x, y: on the ground; it's drawn higher up. last: the yeti a big one just went through
 typedef struct { int16_t x, y, kind, t, by, what; } Fx;
 typedef struct { int16_t x, y, kind, t; } Pow;                                                // a power-up lying in the yard. t: frames left
@@ -46,6 +54,9 @@ typedef struct {
     int32_t gave_heart, last_hop;       // endless: the snowman got a heart back after this wave (it wasn't full). The tick of the last pop sound
     int32_t twist, last_twist, fight_t; // this wave's twist (T_...), the one before, frames since this wave started
     int32_t freeze, next_pow, pows_dropped, king_full, king_call; // frames the yetis still stand still; power-ups; the Yeti King's full health and his next roar
+    int32_t shape, last_shape;          // endless: this wave's shape (S_...), the one before
+    int32_t group, group_left, group_wait, spot, warn, gx, gy; // a shaped wave comes in groups: their size, yetis still to come in this one, frames
+                                        // until the next one, where it comes from (0 the top, then clockwise to 7 the top left), frames the arrow still shows, its first yeti
     Man man[MAXP];
     Yeti yeti[YETIS];
     Ball ball[BALLS];
@@ -56,6 +67,10 @@ typedef struct {
 
 static const uint8_t keys[8] = { BTN_RIGHT, BTN_RIGHT | BTN_DOWN, BTN_DOWN, BTN_DOWN | BTN_LEFT, BTN_LEFT, BTN_LEFT | BTN_UP, BTN_UP, BTN_UP | BTN_RIGHT };
 static const char *const twist_names[TWISTS] = { "", "All little!", "Fast yetis!", "From the north only!", "Big ones only!" };
+static const char *const shape_names[SHAPES] = { "", "Big pushes!", "Escorts!", "Little packs!" };
+static const char *const shape_tips[SHAPES] = { "", "Big pushes! Watch the arrow", "Escorts! Hit the sleds' sides", "Little packs! Quick ones" };
+static const char *const spot_names[8] = { "From the top!", "From the top right!", "From the right!", "From the bottom right!",
+                                           "From the bottom!", "From the bottom left!", "From the left!", "From the top left!" };
 static const char *const power_names[7] = { "", "Cocoa: fast throws!", "Shovel: 3 at once!", "Big snowball!", "Freeze!", "+1 heart", "Snow helper!" };
 static int score_stars(const Defense *g) { return g->hearts <= 0 ? 0 : g->hearts >= HEARTS ? 3 : g->hearts >= 3 ? 2 : 1; }
 static int crowd(const Match *m) { int n = count_here(m); return n < 1 ? 1 : n; }
@@ -76,35 +91,40 @@ static int near_snowman(const Defense *g, int x, int y, int rx, int ry) {
 static int many(const Match *m) { int n = crowd(m); return m->endless ? 2 * n + 1 : n <= 6 ? 3 * n - 1 : 17 + 7 * (n - 6) / 4; } // 5 with 2 people
 static int king_wave(const Defense *g, const Match *m) { return m->endless ? g->wave % 10 == 9 : g->wave == WAVES - 1; }
 static int helpers(const Defense *g, const Match *m) { return clampi(many(m) * 2 / 5 - 1 + (m->endless ? g->wave / 10 : 0), 1, 8); } // the King calls this many at a time
+// Endless (0140): up to wave 8 it grows as before. Then it grows slowly: from there the yetis get quicker, and the waves get a shape
+// (big pushes, escorts, little packs) that makes the crowd move, instead of just more and more yetis
+static int endless_base(int w) { return w < 2 ? (3 + w) * 3 / 2 : w < 8 ? 4 + w * 3 / 4 : 9 + (w - 8) * 2 / 3; } // was 3 + w + w * w / 20 all along
 static int wave_size(const Defense *g, const Match *m) {
     static const uint8_t base[WAVES] = { 5, 6, 6, 6, 0 }; // waves 1 and 2 were 3 and 4: a busier start (0139)
-    int w = g->wave, b = m->endless ? 3 + w + w * w / 20 : base[clampi(w, 0, WAVES - 1)];
+    int w = g->wave, b = m->endless ? endless_base(w) : base[clampi(w, 0, WAVES - 1)];
     if (king_wave(g, m)) return 1 + helpers(g, m); // the King and his first helpers; he calls more
-    if (m->endless && w < 2) b = b * 3 / 2;
     int n = b * many(m) / 5;
     if (g->twist == T_LITTLE) n = n * 3 / 2;
     if (g->twist == T_BIG) n = n * 2 / 3;
     if (g->twist == T_FAST || g->twist == T_NORTH) n = n * 3 / 4;
+    if (g->shape == S_PACKS) n = n * 2;          // little ones: one hit each
+    if (g->shape == S_ESCORT) n = n * 2 / 5;     // a big or purple one and its sleds take many hits
+    if (g->shape == S_PUSH) n = n * 3 / 4;       // all at once
     return n < 2 ? 2 : n;
 }
 static int wave_gap(const Defense *g, const Match *m) { // frames between two yetis
     static const uint8_t gap[WAVES] = { 150, 150, 150, 135, 40 }; // waves 1 and 2 were 180 and 165
-    int w = g->wave, f = m->endless ? (king_wave(g, m) ? 40 : w < 2 ? 150 - 10 * w : clampi(180 - 10 * w, 30, 180)) : gap[clampi(w, 0, WAVES - 1)];
+    int w = g->wave, f = m->endless ? (king_wave(g, m) ? 40 : w < 2 ? 150 - 10 * w : w < 8 ? 180 - 10 * w : clampi(110 - 2 * (w - 8), 60, 110)) : gap[clampi(w, 0, WAVES - 1)];
     if (g->twist == T_LITTLE) f = f * 2 / 3;
     return f * 5 / many(m);
 }
 static int pace(const Defense *g, const Match *m) { // in percent
     int w = g->wave, more = m->endless ? 0 : clampi(crowd(m) - 2, 0, 4) * 3; // a little quicker with more people
-    int p = m->endless ? 100 + 4 * w + w * w / 5 : 100 + 5 * w + more;
+    int p = m->endless ? (w < 8 ? 100 + 4 * w + w * w / 5 : clampi(140 + 5 * (w - 8), 140, 250)) : 100 + 5 * w + more;
     return g->twist == T_FAST ? p * 120 / 100 : p;
 }
 static int kind_for(const Defense *g, const Match *m, int i) {
     int w = g->wave;
     if (king_wave(g, m)) return i == 0 ? KING : i % 3 == 0 ? LITTLE : NORMAL;
-    if (g->twist == T_LITTLE) return LITTLE;
+    if (g->twist == T_LITTLE || g->shape == S_PACKS) return LITTLE;
     if (g->twist == T_BIG) return BIG;
     if (m->endless) {
-        int every = clampi(6 - w / 4, 2, 6);
+        int every = clampi(6 - w / 6, 3, 6); // at most every third one big (was every second from wave 17)
         if (w >= 4 && i % 6 == 2) return SHIELD;
         if (w >= 3 && i % every == every - 1) return BIG;
         if (w >= 2 && i % 5 == 3) return SPLIT;
@@ -122,38 +142,92 @@ static int speed_of(const Defense *g, const Match *m, int kind) {
 }
 static int reach(int kind) { return kind == KING ? 20 : kind == BIG ? 14 : kind == LITTLE ? 8 : 10; } // how wide it is, for snowballs
 static int tall(int kind) { return kind == KING ? 51 : kind == BIG ? 26 : kind == LITTLE ? 13 : 17; }
-static void pick_twist(Defense *g, Match *m) { // for the wave that comes next: some waves get one, not all
-    int w = g->wave, twist = 0;
+static int ring(int a, int b) { int d = (a - b) & 7; return d > 4 ? 8 - d : d; } // how far apart two spots are, 0 to 4
+static void pick_spot(Defense *g, Match *m, int apart) { // a side or a corner, at least apart steps round from the last one
+    int s;
+    do s = rnd(m, 8); while (g->spot >= 0 && ring(s, g->spot) < apart);
+    g->spot = s;
+}
+static void spot_xy(const Defense *g, int spot, int along, int *x, int *y) { // a place on the edge near a spot. along: how far along the edge, in pixels
+    int w = g->w, h = g->h, mid = h / 2 + 7, down = along * h / w;
+    int px = spot == 0 || spot == 4 ? w / 2 + along : spot == 2 ? w - 6 : spot == 6 ? 6 : 0, py = spot == 2 || spot == 6 ? mid + down : spot == 0 ? 10 : spot == 4 ? h - 4 : 0;
+    if (spot & 1) { // a corner: along one edge or the other
+        int right = spot == 1 || spot == 3, top = spot == 1 || spot == 7;
+        px = right ? w - 6 : 6; py = top ? 10 : h - 4;
+        if (along >= 0) px += right ? -along : along; else py += top ? -down : down;
+    }
+    *x = clampi(px, 6, w - 6); *y = clampi(py, 10, h - 4);
+}
+static void pick_twist(Defense *g, Match *m) { // for the wave that comes next: some waves get a twist, and in endless from wave 7 some a shape
+    int w = g->wave, twist = 0, shape = S_NONE;
     if (king_wave(g, m)) twist = 0;
     else if (!m->endless) twist = (w == 2 && rnd(m, 2)) || (w == 3 && !g->last_twist);
-    else twist = w >= 3 && !g->last_twist && rnd(m, 5) < 2;
+    else {
+        int r = rnd(m, 100), shaped = w >= 10 ? 65 : w >= 6 ? 35 : 0; // most waves after the first King have a shape
+        if (r < shaped) { do shape = 1 + rnd(m, SHAPES - 1); while (shape == g->last_shape); g->last_shape = shape; }
+        else twist = w >= 3 && !g->last_twist && r < shaped + (100 - shaped) * 2 / 5;
+    }
     g->last_twist = g->twist = twist ? 1 + rnd(m, TWISTS - 1) : T_NONE;
+    g->shape = shape;
 }
 
 static const Yeti *the_king(const Defense *g) { for (int i = 0; i < YETIS; i++) if (g->yeti[i].kind == KING) return &g->yeti[i]; return NULL; }
 static Yeti *free_yeti(Defense *g) { for (int i = 0; i < YETIS; i++) if (!g->yeti[i].kind) return &g->yeti[i]; return NULL; }
+static int alive(const Defense *g) { int n = 0; for (int i = 0; i < YETIS; i++) n += !!g->yeti[i].kind; return n; }
 static void spawn(Defense *g, Match *m) {
     Yeti *y = free_yeti(g);
     if (!y) { g->next_spawn = 20; return; } // too many: a moment later
-    // a random place on the edge, on another side than the last one (or always the top: "From the north only!")
-    int side, at, x, yy;
-    if (g->twist == T_NORTH) side = 0;
-    else do side = rnd(m, 4); while (side == g->last_side && rnd(m, 4));
-    g->last_side = side;
-    if (side & 1) { at = 14 + rnd(m, g->h - 28); x = side == 1 ? 6 : g->w - 6; yy = at; }
-    else { at = 14 + rnd(m, g->w - 28); yy = side == 0 ? 10 : g->h - 4; x = at; }
+    int side, at, x, yy, kind = kind_for(g, m, g->spawned), escort = 0;
+    if (g->shape) { // a shaped wave: the group comes from its spot
+        int k = g->group - g->group_left, wide = g->spot & 1 ? g->w / 4 : g->w / 5;
+        if (g->shape == S_PUSH) spot_xy(g, g->spot, rnd(m, 2 * wide + 1) - wide, &x, &yy); // spread along the edge there
+        else if (k == 0) { spot_xy(g, g->spot, rnd(m, 2 * wide + 1) - wide, &x, &yy); g->gx = x; g->gy = yy; }
+        else if (g->shape == S_PACKS) { x = clampi(g->gx - 8 + rnd(m, 17), 6, g->w - 6); yy = clampi(g->gy - 6 + rnd(m, 13), 10, g->h - 4); } // bunched up
+        else { // escorts: sleds in front of the first one, between it and the snowman
+            int to = iatan(g->sy - g->gy, g->sx - g->gx), off = k == 1 ? -1 : k == 2 ? 1 : 0, fwd = off ? 16 : 28;
+            x = clampi(g->gx + (icos(to) * fwd + icos(to + 64) * off * 13) / 256, 6, g->w - 6);
+            yy = clampi(g->gy + (isin(to) * fwd + isin(to + 64) * off * 13) / 256, 10, g->h - 4);
+        }
+        if (g->shape == S_ESCORT) { int lead = (g->wave / 3 + g->spawned / g->group) & 1 ? SPLIT : BIG; kind = k ? SHIELD : lead; escort = k ? lead : 0; } // big and purple ones by turns
+    } else {
+        // a random place on the edge, on another side than the last one (or always the top: "From the north only!")
+        if (g->twist == T_NORTH) side = 0;
+        else do side = rnd(m, 4); while (side == g->last_side && rnd(m, 4));
+        g->last_side = side;
+        if (side & 1) { at = 14 + rnd(m, g->h - 28); x = side == 1 ? 6 : g->w - 6; yy = at; }
+        else { at = 14 + rnd(m, g->w - 28); yy = side == 0 ? 10 : g->h - 4; x = at; }
+    }
     const Yeti *k = the_king(g);
     if (k && !k->wait) { // the King's helpers pop up from the snow around him
         int a = iatan(k->y - g->sy * ONE, k->x - g->sx * ONE) - 56 + rnd(m, 113);
         x = clampi(k->x / ONE + icos(a) * 34 / 256, 10, g->w - 10); yy = clampi(k->y / ONE + isin(a) * 24 / 256, 12, g->h - 6);
         if (near_snowman(g, x, yy, 50, 36)) { x = k->x / ONE; yy = k->y / ONE < g->sy ? 12 : g->h - 6; } // not right at the snowman
     }
-    *y = (Yeti){ x * ONE, yy * ONE, kind_for(g, m, g->spawned), 0, WARN, 0, 0, 0, 0, -1 };
+    *y = (Yeti){ x * ONE, yy * ONE, kind, 0, WARN, 0, 0, 0, 0, escort };
     if (y->kind == KING) { y->wait = WARN * 2; g->king_call = KING_CALL; }
     y->hp = full_hp(g, y->kind);
     g->spawned++;
     g->to_spawn--;
     g->next_spawn = wave_gap(g, m);
+    if (!g->shape) return;
+    int w = g->wave, few = 5 * 256 / many(m); // in a shaped wave: quickly within a group, then a wait for the next group
+    g->next_spawn = g->shape == S_PUSH ? clampi(10 * few / 256, 4, 10) : g->shape == S_PACKS ? 3 : 1;
+    if (--g->group_left > 0) return;
+    g->group_wait = g->shape == S_PUSH ? PUSH_WARN + 1 + clampi(240 - 3 * w, 140, 240) : // the next push: a wait, then the arrow
+                    (g->shape == S_ESCORT ? clampi(320 - 4 * w, 200, 320) : clampi(150 - 3 * w, 70, 150)) * few / 256;
+}
+// A shaped wave: the groups one after the other. A big push shows its arrow first (and comes at once when the yard is empty)
+static void step_groups(Defense *g, Match *m) {
+    if (g->to_spawn <= 0) return;
+    if (g->group_left <= 0) {
+        if (g->shape == S_PUSH && g->group_wait > PUSH_WARN + 1 && !alive(g)) g->group_wait = PUSH_WARN + 1;
+        if (--g->group_wait == PUSH_WARN && g->shape == S_PUSH) { pick_spot(g, m, 2); g->warn = PUSH_WARN + 60; sfx(m, SFX_RUMBLE, EVERYONE); }
+        if (g->group_wait > 0) return;
+        g->group_left = g->group < g->to_spawn ? g->group : g->to_spawn;
+        if (g->shape != S_PUSH) pick_spot(g, m, 1);
+        g->next_spawn = 1;
+    }
+    if (--g->next_spawn <= 0) spawn(g, m);
 }
 static int yetis_left(const Defense *g) { int n = g->to_spawn; for (int i = 0; i < YETIS; i++) n += !!g->yeti[i].kind; return n; }
 
@@ -164,7 +238,7 @@ static void start(void *state, Match *m) {
     g->h = n <= 4 ? 140 : n <= 6 ? 200 : n <= 8 ? 232 : 260;
     g->sx = g->w / 2; g->sy = g->h / 2 + 14;
     g->hearts = HEARTS;
-    g->phase = BREATHER; g->timer = FIRST_BREAK; g->last_side = -1;
+    g->phase = BREATHER; g->timer = FIRST_BREAK; g->last_side = -1; g->spot = -1;
     g->next_pow = FIRST_POW;
     int k = 0, all = 0;
     for (int p = 0; p < MAXP; p++) all += !!m->here[p];
@@ -297,13 +371,13 @@ static void step_helper(Defense *g, Match *m, Helper *h) { // throws at the near
 static void hit(Defense *g, Match *m, Yeti *y, int by, int hurt) {
     if (by >= 0 && by < MAXP) m->own[by]++; // every snowball that hits counts, for the results
     y->flash = 10;
-    y->bonk = 0; // saved!
-    y->daze = y->kind == KING ? 4 : y->kind == BIG ? DAZE * 2 / 3 : DAZE;
-    int a = iatan(y->y - g->sy * ONE, y->x - g->sx * ONE), back = y->kind == KING ? 2 : y->kind == BIG ? 5 : 9; // pushed back, away from the snowman
+    if (y->kind != KING) y->bonk = 0; // saved! (the King can't be stopped once he winds up: knock him out first)
+    y->daze = y->kind == KING ? 0 : y->kind == BIG ? DAZE * 2 / 3 : DAZE; // the King only flashes: no stop, no push (0140)
+    int a = iatan(y->y - g->sy * ONE, y->x - g->sx * ONE), back = y->kind == KING ? 0 : y->kind == BIG ? 2 : 9; // pushed back, away from the snowman (big ones a little: 0140)
     y->x = clampi(y->x + icos(a) * back, 6 * ONE, (g->w - 6) * ONE);
     y->y = clampi(y->y + isin(a) * back, 10 * ONE, (g->h - 4) * ONE);
     y->hp -= hurt;
-    if (y->kind == SHIELD) { y->kind = NORMAL; effect(g, FX_SLED, y->x / ONE, y->y / ONE, by); } // the sled flies off: now it's a normal yeti
+    if (y->kind == SHIELD) { y->kind = NORMAL; y->escort = 0; effect(g, FX_SLED, y->x / ONE, y->y / ONE, by); } // the sled flies off: now it's a normal yeti
     if (y->hp > 0) { sfx(m, SFX_BUMP, by); return; }
     int x = y->x / ONE, yy = y->y / ONE, kind = y->kind;
     effect(g, FX_POP, x, yy, by);
@@ -315,7 +389,7 @@ static void hit(Defense *g, Match *m, Yeti *y, int by, int hurt) {
         Yeti *l = free_yeti(g);
         if (!l) break;
         int b = a - 40 + k * 80 / (n - 1); // fanned out, away from the snowman
-        *l = (Yeti){ clampi(x + icos(b) * 14 / 256, 6, g->w - 6) * ONE, clampi(yy + isin(b) * 10 / 256, 10, g->h - 4) * ONE, LITTLE, 1, 0, 60, 0, 0, 0, -1 };
+        *l = (Yeti){ clampi(x + icos(b) * 14 / 256, 6, g->w - 6) * ONE, clampi(yy + isin(b) * 10 / 256, 10, g->h - 4) * ONE, LITTLE, 1, 0, 60, 0, 0, 0, 0 };
     }
 }
 static void step_yeti(Defense *g, Match *m, Yeti *y) {
@@ -345,7 +419,7 @@ static void step_yeti(Defense *g, Match *m, Yeti *y) {
         } else y->kind = NONE;
         return;
     }
-    int dx = g->sx * ONE - y->x, dy = g->sy * ONE - y->y, a = iatan(dy / 16, dx / 16), v = speed_of(g, m, y->kind);
+    int dx = g->sx * ONE - y->x, dy = g->sy * ONE - y->y, a = iatan(dy / 16, dx / 16), v = speed_of(g, m, y->escort ? y->escort : y->kind); // sleds keep pace with the one they guard
     if (y->kind == KING ? near_snowman(g, y->x / ONE, y->y / ONE, 36, 24) : near_snowman(g, y->x / ONE, y->y / ONE, 26, 18)) { y->bonk = 1; sfx(m, SFX_TICK, EVERYONE); return; }
     y->x += icos(a) * v / 256; y->y += isin(a) * v / 256;
 }
@@ -422,17 +496,25 @@ static void step(void *state, Match *m) {
     }
     if (g->phase == BREATHER) {
         if (--g->timer > 0) return;
-        g->phase = FIGHT; g->fight_t = 0;
+        g->phase = FIGHT; g->fight_t = 0; g->warn = 0; // no arrow left over from the last wave
         g->to_spawn = wave_size(g, m); g->spawned = 0; g->next_spawn = 20;
-        if (king_wave(g, m)) g->king_full = many(m) * (12 + clampi(crowd(m) - 4, 0, 6)) / 5 + (m->endless ? 2 * g->wave : 0); // stronger with more people
+        if (g->shape) { // in groups: pushes of half the wave (a third from wave 21), escorts of 3 (4 from wave 19), packs of 3 (4 from wave 17)
+            int w = g->wave;
+            g->group = g->shape == S_PUSH ? (g->to_spawn + (w >= 20 ? 2 : 1)) / (w >= 20 ? 3 : 2) : g->shape == S_ESCORT ? (w >= 18 ? 4 : 3) : w >= 16 ? 4 : 3;
+            if (g->shape != S_PUSH) g->to_spawn = clampi((g->to_spawn + g->group / 2) / g->group, 2, 12) * g->group; // whole groups
+            g->group_left = 0; g->group_wait = g->shape == S_PUSH ? PUSH_WARN + 1 : 20; g->spot = -1;
+        }
+        if (king_wave(g, m)) g->king_full = many(m) * (11 + clampi(crowd(m) - 4, 0, 6) / 2) / 5 + (m->endless ? g->wave : 0); // stronger with more people (and in endless every time: was 2 * wave before he stopped being pushed, 0140)
         sfx(m, SFX_WHISTLE, EVERYONE);
         return;
     }
     g->fight_t++;
     if (--g->next_pow <= 0) drop_power(g, m);
-    if (g->freeze) return; // no new yetis either
+    if (g->freeze) return; // no new yetis either (and a push's arrow waits too)
+    if (g->warn) g->warn--;
     step_king(g, m);
-    if (g->to_spawn > 0 && --g->next_spawn <= 0) spawn(g, m);
+    if (g->shape) step_groups(g, m);
+    else if (g->to_spawn > 0 && --g->next_spawn <= 0) spawn(g, m);
     if (yetis_left(g)) return;
     // the wave is over
     g->done = ++g->wave;
@@ -672,6 +754,16 @@ static void draw_man(const Defense *g, const Match *m, int p, int x, int y, int 
 static void pointer(int x, int y, int angle, int color) { // a small arrow
     for (int pass = 0; pass < 2; pass++) for (int i = 0; i < 8; i++) { int r = (7 - i) / 2 + !pass; disc(x + icos(angle) * i / 256, y + isin(angle) * i / 256, r, r, pass ? color : RGB(32, 24, 40)); }
 }
+static void big_arrow(int x, int y, int angle, int color) { // the big push's warning arrow, about 30 long: its tip points the way of angle
+    int cx = icos(angle), sy = isin(angle), px = -sy, py = cx; // along it, and across it
+    for (int pass = 0; pass < 2; pass++) for (int i = -32; i <= 28; i++) { // in half pixels from the middle: the shaft, then the head
+        int half = i < 4 ? 3 : (28 - i) * 11 / 24, ink = pass ? color : RGB(32, 24, 40);
+        if (!pass) half += 2;
+        int ax = x + cx * i / 512, ay = y + sy * i / 512;
+        line(ax - px * half / 256, ay - py * half / 256, ax + px * half / 256, ay + py * half / 256, ink);
+        line(ax - px * half / 256 + 1, ay - py * half / 256, ax + px * half / 256 + 1, ay + py * half / 256, ink); // no gaps on a slant
+    }
+}
 static int seen(int x, int y) { return x > -4 && x < GW + 4 && y > 16 && y < GH + 4; }
 // Who and what is off the picture: friends as a face in their color, yetis as a red arrow, the snowman as a white one
 static void draw_edges(const Defense *g, const Match *m, int me, int ox, int oy) {
@@ -838,22 +930,32 @@ static void draw(const void *state, const Match *m, int me) {
         snprintf(t, sizeof t, "Wave %d", (int)g->wave + 1);
         text_big(120, cy, !m->endless && g->wave == WAVES - 1 ? "Last wave!" : t, YELLOW, 2);
         int w = g->wave, e = m->endless; // what's new in this wave
-        const char *say = !w ? "Yetis from every side!" : king_wave(g, m) ? "The Yeti King! He calls helpers" : g->gave_heart ? "+1 heart for the snowman!" :
+        const char *say = !w ? "Yetis from every side!" : king_wave(g, m) ? "The Yeti King! Stop him early!" : g->gave_heart ? "+1 heart for the snowman!" :
                           w == (e ? 2 : 1) ? "Purple yetis burst into little ones!" : w == (e ? 4 : 2) ? "Sled yetis: hit them from the side!" :
                           w == 3 ? "Big yetis take 4 hits!" : "Well done!";
         int bw = text_width(say) + 10;
         shade(120 - bw / 2, cy + 9, bw, 13, RGB(24, 32, 72), 18);
         text(120, cy + 15, say, g->gave_heart && !king_wave(g, m) ? GREEN : WHITE);
-        if (g->twist) {
-            snprintf(t, sizeof t, "Twist: %s", twist_names[g->twist]);
+        if (g->twist || g->shape) {
+            if (g->twist) snprintf(t, sizeof t, "Twist: %s", twist_names[g->twist]);
+            else snprintf(t, sizeof t, "%s", shape_tips[g->shape]);
             bw = text_width(t) + 10;
             shade(120 - bw / 2, cy + 23, bw, 13, RGB(144, 16, 32), 22);
             text(120, cy + 29, t, YELLOW);
         }
-    } else if (g->phase == FIGHT && g->twist && g->fight_t < TWIST_SHOW) { // and again as the wave starts
+    } else if (g->phase == FIGHT && (((g->twist || g->shape == S_ESCORT || g->shape == S_PACKS) && g->fight_t < TWIST_SHOW) || g->warn)) { // and again as the wave starts
+        const char *say = g->warn && g->spot >= 0 ? spot_names[g->spot] : g->twist ? twist_names[g->twist] : shape_names[g->shape]; // a big push: where it comes from
         cy = oy + g->sy < 125 ? 150 : 33;
-        int zoom = text_width(twist_names[g->twist]) * 2 + 12 > GW - 8 ? 1 : 2, bw = text_width(twist_names[g->twist]) * zoom + 12; // the long one small
-        if (g->fight_t / 8 % 4) { shade(120 - bw / 2, cy - 2 - 5 * zoom, bw, 4 + 10 * zoom, RGB(144, 16, 32), 22); text_big(120, cy, twist_names[g->twist], YELLOW, zoom); }
+        if (g->warn && g->spot >= 0) cy = g->spot >= 3 && g->spot <= 5 ? 33 : 150; // away from the arrow
+        int zoom = text_width(say) * 2 + 12 > GW - 8 ? 1 : 2, bw = text_width(say) * zoom + 12; // the long one small
+        if ((g->warn ? g->warn : g->fight_t) / 8 % 4) { shade(120 - bw / 2, cy - 2 - 5 * zoom, bw, 4 + 10 * zoom, RGB(144, 16, 32), 22); text_big(120, cy, say, YELLOW, zoom); }
+    }
+    if (g->warn && g->spot >= 0 && !g->ending && m->tick / 6 % 3) { // the push's arrow: at the edge of the picture, pointing to where it comes from
+        int px, py;
+        spot_xy(g, g->spot, 0, &px, &py);
+        px += ox; py += oy - 8;
+        int dx = px - 120, dy = py - 100, d = isqrt(dx * dx + dy * dy) + 1, r = clampi(d - 24, 0, 100);
+        big_arrow(clampi(120 + dx * r / d, 22, GW - 23), clampi(100 + dy * r / d, 40, GH - 22), iatan(dy, dx), RGB(232, 48, 48));
     }
 }
 
