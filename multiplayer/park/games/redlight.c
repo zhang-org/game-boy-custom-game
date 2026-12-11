@@ -6,9 +6,11 @@
 // still holds RIGHT or A and moves gets a snowball and slides back a quarter of the way they came. Ringing the bell (B, once a game)
 // makes Santa turn round, with the same warning; it never moves you, so it never gets you caught. First at the presents wins.
 // It ends when three are there (or all but one), after 75 seconds, or 30 seconds after the first one arrived. Ranking: arrival, then distance.
-// In teams (0142, .add_up): the game is the same, but reaching the presents is points for your team (N people: 1st N, 2nd N-1, 3rd N-2; not there
-// when it ends: 0), and the team with the most points wins. The room evens the teams with CPUs. Everyone wears the team's color, and the team points
-// show at the top right instead of the three presents. A CPU only rings its bell when someone of the other team is far ahead.
+// In teams (0142, .add_up): reaching the presents is points for your team (N people: 1st N, 2nd N-1, 3rd N-2; not there when it ends: 0), and
+// the team with the most points wins. It ends when one whole team is there (everyone on it who is still here, 0143), or when the time runs out
+// (75 seconds; no 30-second cut after the first one, 0143), not after three. The room evens the teams with CPUs. Everyone
+// wears the team's color, and the team points show at the top right instead of the three presents. A CPU only rings its bell when the other team
+// is close to being all there: its last one still on the way is far ahead of my team's last one.
 #include "../park.h"
 
 enum { LEFT_X = 14, FIELD = 164 * ONE, PRESENT_X = 192, SANTA_X = 221, SANTA_Y = 124, // the yard; Santa's feet
@@ -68,7 +70,7 @@ static int watching(const Yard *g) { return g->phase == LOOK && g->t >= GRACE &&
 static void step(void *state, Match *m) {
     Yard *g = state;
     if (!g->done) santa(g, m);
-    int before = g->arrived, waiting = 0, thrown = 0, ring = 0, quiet = bell_works(g, m);
+    int before = g->arrived, waiting = 0, thrown = 0, ring = 0, quiet = bell_works(g, m), in = 0, out = 0; // in, out: a bit per team with someone there, on the way
     for (int p = 0; p < MAXP; p++) {
         if (!m->here[p]) continue;
         if (g->hop[p]) g->hop[p]--;
@@ -109,14 +111,15 @@ static void step(void *state, Match *m) {
         else m->score[p] = g->place[p] ? 100000 - g->place[p] * 1000 : g->x[p] / ONE;
     }
     team_sum(m);
+    for (int p = 0; p < MAXP; p++) if (m->teams && m->here[p]) { if (g->place[p]) in |= 1 << (m->team[p] & 1); else out |= 1 << (m->team[p] & 1); } // teams: bits per team
     if (ring) { phase(g, RUNG, 8); sfx(m, SFX_KEY, EVERYONE); }
     if (thrown) sfx(m, SFX_WHOOSH, EVERYONE);
     if (g->arrived > before) {
         sfx(m, before ? SFX_POINT : SFX_RECORD, EVERYONE);
-        if (!before && m->tick + AFTER_FIRST < g->deadline) g->deadline = m->tick + AFTER_FIRST;
+        if (!before && !m->teams && m->tick + AFTER_FIRST < g->deadline) g->deadline = m->tick + AFTER_FIRST;
     }
     if (g->done) { if (++g->done > END) m->over = 1; }
-    else if (g->arrived >= 3 || waiting <= (m->players > 1) || m->tick >= g->deadline) g->done = 1;
+    else if (m->teams ? (in & ~out) || !waiting || m->tick >= g->deadline : g->arrived >= 3 || waiting <= (m->players > 1) || m->tick >= g->deadline) g->done = 1; // teams (0143): a whole team is there
     else if (g->deadline - m->tick <= 300 && (g->deadline - m->tick) % 60 == 0) sfx(m, SFX_COUNTDOWN, EVERYONE);
 }
 
@@ -358,14 +361,20 @@ static int demo(const void *state, const Match *m, int p, int line) {
 // and it stops a moment after the warning, sometimes too late for a short one. About one warning in three it doesn't look (more just
 // after a fake-out: it thinks he's faking again), and then it is caught a bit more than half the time (0132: caught more often, about
 // twice a game; it sets off a little quicker to make up for it, so a casual player still beats one about half the time). It rings its bell only now and then, when someone is far ahead
+// (in teams: when the other team's last one on the way is far ahead of its own team's last one, 0143)
 static int cpu(const void *state, const Match *m, int p) {
     const Yard *g = state;
     uint32_t now = m->seed; // a new one whenever Santa does something, so every time they decide again
-    int lead = 0, b = 0, go = m->held[p] & (BTN_RIGHT | BTN_A);
+    int lead = 0, mine = g->x[p], b = 0, go = m->held[p] & (BTN_RIGHT | BTN_A);
     if (g->done) return 0;
     if (g->place[p]) return m->tick - g->since[p] > 20 && (m->tick - g->since[p]) % (50 + p * 7) < 7 ? BTN_A : 0; // hops for joy
-    for (int q = 0; q < MAXP; q++) if (q != p && m->here[q] && !g->place[q] && g->x[q] > lead && !(m->teams && m->team[q] == m->team[p])) lead = g->x[q]; // in teams: only the other team
-    if (!g->rang[p] && lead > FIELD / 2 && lead > g->x[p] + 24 * ONE && bell_works(g, m) && luck(now, p, 3, 10) < 2) {
+    if (m->teams) { // teams (0143): the race is to get the whole team there, so it is the last one on the way of each team that counts
+        int last[2] = { FIELD, FIELD };
+        for (int q = 0; q < MAXP; q++) if (m->here[q] && !g->place[q] && g->x[q] < last[m->team[q] & 1]) last[m->team[q] & 1] = g->x[q];
+        lead = last[!(m->team[p] & 1)]; mine = last[m->team[p] & 1];
+        if (lead >= FIELD) lead = 0; // nobody of theirs on the way (they can't be all there: then it's over)
+    } else for (int q = 0; q < MAXP; q++) if (q != p && m->here[q] && !g->place[q] && g->x[q] > lead) lead = g->x[q];
+    if (!g->rang[p] && lead > FIELD / 2 && lead > mine + 24 * ONE && bell_works(g, m) && luck(now, p, 3, 10) < 2) {
         int t = g->t - QUIET - 4 * m->players - luck(now, p, 2, 60);
         if (t >= 0 && t < 7) b = BTN_B;
     }
@@ -410,4 +419,4 @@ static int fun(const void *state, const Match *m, char *t, int size) {
 
 const GameDef game_redlight = { "Red Light, Santa", "Freeze when Santa looks!", { "+: Right or A: sneak forward", "+: Let go when it goes yellow!", "B: Ring once. Santa turns round!" },
                                 10, 0, SONG_VAULT, GAME(Yard), start, step, draw, TEAMS_CAN, icon, demo, cpu, .result = result,
-                                .best_of = arrival, .best_time = 1, .fun = fun, .own = "points", .add_up = 1, .team_goal = "Presents are team points!" };
+                                .best_of = arrival, .best_time = 1, .fun = fun, .own = "points", .add_up = 1, .team_goal = "Get your whole team in!" };

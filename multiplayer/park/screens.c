@@ -228,6 +228,8 @@ static void team_party_shots(void) {
     for (int p = 0; p < MAXP; p++) { r->seat[p].place = 0; for (int q = 0; q < MAXP; q++) r->seat[p].place += r->m.here[q] && r->m.score[q] > r->m.score[p]; }
     r->timer = 120; see(0);
     open_room(9, PARTY); r->party_teams = 2; r->focus = 0; one(0, BTN_A); for (int p = 0; p < 9; p++) r->seat[p].side = p == 1; see(0); // chosen 1 v 8: at most 5 on a team
+    play(30, 0, 0); one(0, BTN_A); if (r->phase != TEAMS || r->seat[0].ready) printf("team party: started with 8 on a team\n"); see(0); see(4); // 0143: the host presses A, everyone sees why it won't start
+    order = ORDER_GO; play(1, 0, 0); if (r->phase != TEAMS) printf("team party: the hold-to-go started with 8 on a team\n");
 }
 int main(int argc, char **argv) {
     ticks = 100;

@@ -39,7 +39,7 @@ typedef struct {
     uint16_t held[MAXP];    // buttons down now (0 for someone who left)
     uint16_t pressed[MAXP]; // buttons that went down this frame
     int32_t teams;          // 1: this time it's played in two teams (only if the game's .teams allows it)
-    uint8_t team[MAXP];     // 0 red, 1 blue. Random teams are at most one apart, but teams chosen by hand can be uneven (1 against 4, 0132; with .add_up or in a Team Party at most half of who fits on a team, and CPUs even them out as long as they fit); people can leave.
+    uint8_t team[MAXP];     // 0 red, 1 blue. Random teams are at most one apart, but teams chosen by hand can be uneven (1 against 4, 0132; with .add_up or in a Team Party at most half of who fits on a team, or the host can't start (0143), and CPUs even them out as long as they fit); people can leave.
                             // Team Party (0142): every game of the party is played in the party's teams, also 1 v 1 (2 people) in a TEAMS_CAN game
                             // At least one on each team at the start. The game gives a team's people the same score
     uint8_t lag[MAXP];      // BUTTON DELAY (0134): how many frames late person p's buttons reach the game in this frame. A press in m->pressed[p] now was made
@@ -107,7 +107,7 @@ typedef struct {
     int (*best_of)(const void *state, const Match *m, int p); // instead of .best: person p's number, 0 or less: none this time. Only reads, like draw()
     int (*fun)(const void *state, const Match *m, char *t, int size); // one short line about this game for its results page: "Longest rally: 14". 0: none
     int add_up;             // 1: the team version adds everyone's numbers up (0142, see ADDING UP below). The room then always evens the teams with CPUs, also when
-                            // the host chose them by hand, and the team's total on the results page is m->score with the unit .own
+                            // the host chose them by hand (at most (.max + 1) / 2 on a team, or the teams screen won't start, 0143), and the team's total on the results page is m->score with the unit .own
 } GameDef;
 enum { TEAMS_NO, TEAMS_CAN, TEAMS_ALWAYS };
 enum { BEST_NONE, BEST_SCORE, BEST_SHOWN, BEST_OWN }; // GameDef.best: m->score[p], m->shown[p] or m->own[p]

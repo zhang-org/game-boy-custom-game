@@ -37,7 +37,8 @@ static void one_game(int g, int n, int leave, const char *dir) {
     int moved = 0;
     room_start(&r, 77 + n, g);
     r.team_mode = test_teams;
-    for (; f < 60 * 60 * 11; f++) {
+    int cap = strcmp(games[g & 31]->name, "Find the Elf") ? 11 : 30; // Find the Elf has no clock: 10 random button-mashers can take long (0143)
+    for (; f < 60 * 60 * cap; f++) {
         Row row = { .present = (1 << n) - 1 };
         for (int p = 0; p < n; p++) row.in[p] = f == 0 ? p : leave == 2 ? 0 : buttons(p, f);
         if (leave == 3) { // the same people, but in seats 0, 9, 8, ...: what happens after others left the room
@@ -520,9 +521,13 @@ static void team_party_story(int n, int chosen, int first_win) {
         assert(r.phase == TEAMS && r.game == PARTY && room_song(&r) == SONG_MAP);
         for (int p = 0; p < n; p++) r.seat[p].side = p == 1;
         for (int f = 0; f < 60; f++) { for (int p = 0; p < n; p++) row.in[p] = f & 1 && f > 30 ? BTN_A : 0; room_step(&r, &row); }
-        if (n - 1 > PARTY_MAX / 2) { // more than 5 on a team: no CPU could even it out, so it doesn't start; the host goes on anyway: people move over
-            assert(r.phase == TEAMS);
+        if (n - 1 > PARTY_MAX / 2) { // more than 5 on a team: no CPU could even it out, so it doesn't start (0143): not with A, not with the hold-to-go
+            assert(r.phase == TEAMS && !r.seat[0].ready && news_width(&r) && news_width(&r) <= 236); // the news line: "Too many on one team! Even them out"
             row.order = ORDER_GO; room_step(&r, &row); row.order = 0;
+            assert(r.phase == TEAMS && !r.seat[0].ready);
+            for (int p = 0; p < n; p++) assert(r.seat[p].side == (p == 1)); // nobody was moved
+            for (int p = 2, red = n - 1; red > PARTY_MAX / 2; p++) { r.seat[p].side = 1; red--; } // they even it out themselves: 5 against the rest
+            for (int f = 0; f < 60 && r.phase == TEAMS; f++) { for (int p = 0; p < n; p++) row.in[p] = f & 1 && f > 30 ? BTN_A : 0; room_step(&r, &row); }
         }
     }
     for (int f = 0; f < 60 * 60 * 10 && r.phase != PODIUM; f++) {
@@ -553,7 +558,7 @@ static void team_parties(void) {
     int hockey = 0;
     while (hockey < game_count && strcmp(games[hockey]->name, "Ice Hockey")) hockey++;
     if (hockey == game_count) return;
-    team_party_story(3, 0, 1); team_party_story(4, 0, 0); team_party_story(5, 0, -1); team_party_story(3, 1, 0); team_party_story(4, 1, 1); team_party_story(8, 1, 0); team_party_story(9, 1, 1); // 1 v 7 and 1 v 8 by hand: at most 5 on a team
+    team_party_story(3, 0, 1); team_party_story(4, 0, 0); team_party_story(5, 0, -1); team_party_story(3, 1, 0); team_party_story(4, 1, 1); team_party_story(8, 1, 0); team_party_story(9, 1, 1); // 1 v 7 and 1 v 8 by hand: at most 5 on a team, it won't start until they move
     Match m = { .players = 6, .teams = 1, .team = { 0, 1, 0, 1, 0, 1 }, .own = { 3, 1, 2, OWN_NONE, 0, 4 } };
     team_sum(&m); assert(m.score[0] == 5 && m.score[2] == 5 && m.score[1] == 5 && m.score[5] == 5 && m.score[3] == 5); m.own[0] = 4; team_sum(&m); assert(m.score[4] == 6 && m.score[1] == 5);
     assert(place_points(&m, 1) == 6 && place_points(&m, 6) == 1 && place_points(&m, 0) == 0);

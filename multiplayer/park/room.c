@@ -135,7 +135,8 @@ static void even_up(Room *r, int extra, int max) { // CPUs join the smaller team
         r->seat[p].side = small; r->seat[p].extra = extra;
     }
 }
-static void limit_teams(Room *r, int cap) { // teams chosen by hand, when the CPUs must even them out (.add_up, Team Party): nobody more than cap on a team, or no CPU fits
+static void limit_teams(Room *r, int cap) { // a last resort (.add_up, Team Party): nobody more than cap on a team, or no CPU fits. The teams screen never starts with too many on a team (0143),
+                                             // so this only moves someone at random when people joined or left after it (a Team Party's later games, "Play again")
     for (int b = 0; b < 2; b++) while (sides(r, b) > cap && sides(r, !b) < cap) {
         int skip = rnd(&r->m, sides(r, b)), p = 0;
         while (!r->seat[p].on || r->seat[p].side != b || skip--) p++;
@@ -145,6 +146,7 @@ static void limit_teams(Room *r, int cap) { // teams chosen by hand, when the CP
 static int team_cap(const Room *r) { // the most on one team chosen by hand: half of who fits, when CPUs even the teams (0142); MAXP: uneven is fine (0132)
     return r->game == PARTY ? r->party_teams ? PARTY_MAX / 2 : MAXP : games[r->game]->add_up ? (games[r->game]->max + 1) / 2 : MAXP;
 }
+static int teams_fit(const Room *r) { return sides(r, 0) <= team_cap(r) && sides(r, 1) <= team_cap(r); } // the teams screen can start (0143): nobody is moved at random
 static void random_teams(Room *r) {
     int n = people(r), old = r->split;
     for (int tries = 0; tries < 12; tries++) { // other partners than last time, if possible
@@ -174,6 +176,7 @@ static void open_game(Room *r, int teams) { // teams: 0 none, 1 random, 2 chosen
         r->seat[p].side = b;
     }
     if (teams && games[r->game]->add_up && r->party_at < 0) { limit_teams(r, team_cap(r)); even_up(r, EXTRA_GAME, games[r->game]->max); } // a game that adds up (0142): CPUs even out also teams chosen by hand
+                                                                                                                                        // (limit_teams: only when people joined since the teams screen, 0143)
     m->teams = teams != 0;
     m->endless = r->endless && r->party_at < 0;
     m->points = 0;
@@ -197,7 +200,7 @@ static void party_teams_again(Room *r) { // Team Party (0142), before each game:
     for (int big = 0; big < 2; big++) for (int p = MAXP - 1; p > 0 && sides(r, big) > sides(r, !big); p--) // a CPU on the bigger team isn't needed any more
         if (r->seat[p].on && r->seat[p].extra == EXTRA_PARTY && r->seat[p].side == big) memset(&r->seat[p], 0, sizeof r->seat[p]);
     if (!sides(r, 0) || !sides(r, 1)) even_out(r); // a whole team left: new teams from those still here
-    limit_teams(r, PARTY_MAX / 2); // more than 5 on a team: no CPU could even them out
+    limit_teams(r, PARTY_MAX / 2); // last resort: more than 5 on a team after people came during the party, no CPU could even them out
     even_up(r, EXTRA_PARTY, PARTY_MAX);
 }
 static void open_party_game(Room *r) { // games that can be played either way are everyone for themselves (Adam 0132); team-only games in teams. Team Party: every game in the party's teams
@@ -416,7 +419,7 @@ static int can_again(const Room *r) { return r->phase == RESULT && r->party_at <
 // The first frame that A counts on a result or the podium: everything on it has been shown, and games played by tapping A are over
 static int readable(const Room *r) { return r->phase == PODIUM ? 180 : 30 + (together(r) ? 60 : 8 * count_here(&r->m)); }
 
-enum { LEFT_US = 1, REMOVED, CPU_PLAYS, IS_BACK, WITHOUT, NOT_ENOUGH };
+enum { LEFT_US = 1, REMOVED, CPU_PLAYS, IS_BACK, WITHOUT, NOT_ENOUGH, UNEVEN };
 static void tell(Room *r, int what, int p) { r->news = what; r->news_who = pick_order[r->seat[p].cursor]; r->news_at = r->frame; }
 static void stand_in(Room *r, int p) { Seat *s = &r->seat[p]; if (!p || !s->on || s->cpu || s->stand) return; s->stand = s->ready = 1; s->keep = s->mute = 0; tell(r, CPU_PLAYS, p); sfx(&r->m, SFX_DOOR, EVERYONE); }
 #define MUTED (BTN_A | BTN_B | BTN_L | BTN_R | BTN_X | BTN_Y)
@@ -491,7 +494,7 @@ void room_step(Room *r, const Row *row) {
     if (order == ORDER_LOBBY && r->phase != LOBBY) { to_lobby(r); return; }
     if (order == ORDER_CPU) stand_in(r, who);
     if (order == ORDER_WITHOUT && who && who < MAXP && m->here[who] && (r->phase == HOWTO || in_game(r))) { m->here[who] = r->seat[who].stand = 0; tell(r, WITHOUT, who); }
-    if (order == ORDER_GO && r->phase != LOBBY && !in_game(r)) for (int p = 1, slow = waits(r); p < MAXP; p++) if (slow >> p & 1) { r->seat[p].ready = 1; if (r->gone >> p & 1 && (r->phase == HOWTO || r->phase == TEAMS)) stand_in(r, p); }
+    if (order == ORDER_GO && r->phase != LOBBY && !in_game(r) && (r->phase != TEAMS || teams_fit(r))) for (int p = 1, slow = waits(r); p < MAXP; p++) if (slow >> p & 1) { r->seat[p].ready = 1; if (r->gone >> p & 1 && (r->phase == HOWTO || r->phase == TEAMS)) stand_in(r, p); }
     if (in_game(r) && frozen(r, press, held)) { r->timer--; return; }
     int last = r->phase == RESULT || r->phase == PODIUM, early = r->phase == HOWTO || r->timer < (last ? readable(r) : 21), choose = can_again(r);
     for (int p = 0; p < MAXP; p++) if (press[p] & (last && !(choose && !p) ? BTN_A | BTN_B : BTN_A) && !early) r->seat[p].ready = 1;
@@ -504,6 +507,10 @@ void room_step(Room *r, const Row *row) {
     case LOBBY: lobby(r, press); break;
     case TEAMS: { // everyone chooses a side; the host also moves the CPUs (Up/Down picks one). Uneven is fine, but nobody alone on no team (0132)
         if (!movable(r, r->pick)) r->pick = 0;
+        if (!teams_fit(r)) { // too many on a team for the CPUs to even out (.add_up, Team Party): the host can't be ready or go on until someone moves (0143)
+            if ((press[0] & BTN_A && !early) || order == ORDER_GO) { tell(r, UNEVEN, 0); sfx(m, SFX_MISS, 0); }
+            r->seat[0].ready = 0; // so no hold-to-go bar either
+        }
         if (press[0] & (BTN_UP | BTN_DOWN)) { int was = r->pick; r->pick = next_movable(r, r->pick, press[0] & BTN_UP ? -1 : 1); if (r->pick != was) sfx(m, SFX_SELECT, 0); }
         for (int p = 0; p < MAXP; p++) {
             Seat *s = &r->seat[p];
@@ -514,7 +521,7 @@ void room_step(Room *r, const Row *row) {
             if (press[p] & BTN_B) s->ready = 0;
         }
         if (people(r) < 2) to_lobby(r);
-        else if (order == ORDER_GO || (!waits(r) && !early && sides(r, 0) && sides(r, 1) && sides(r, 0) <= team_cap(r) && sides(r, 1) <= team_cap(r))) { if (r->party_at >= 0) open_party_game(r); else open_game(r, 2); } // a Team Party's teams, for all its games
+        else if (teams_fit(r) && (order == ORDER_GO || (!waits(r) && !early && sides(r, 0) && sides(r, 1)))) { if (r->party_at >= 0) open_party_game(r); else open_game(r, 2); } // a Team Party's teams, for all its games
         break;
     }
     case HOWTO: if (few(r) || lopsided(r)) { r->news = NOT_ENOUGH; r->news_at = r->frame; to_lobby(r); } else howto(r, press); break; // everyone else left: no how-to, 3-2-1 and results for one
@@ -1112,7 +1119,7 @@ static void draw_teams(const Room *r, int me) {
         ready += ok && !s->cpu; cpus += bot;
     }
     snprintf(t, sizeof t, "Ready: %d of %d", ready, humans(r));
-    if (sides(r, 0) > team_cap(r) || sides(r, 1) > team_cap(r)) snprintf(t, sizeof t, "At most %d on a team!", team_cap(r)); // the CPUs even the teams out (0142)
+    if (!teams_fit(r)) snprintf(t, sizeof t, "At most %d on a team!", team_cap(r)); // the CPUs fill up the smaller team (0142), the host can't start (0143)
     text(120, 156, !sides(r, 0) || !sides(r, 1) ? "Each team needs a player!" : t, YELLOW);
     if (me >= 0 && r->seat[me].ready) wait_hint(r, me, "B: Not ready");
     else ui_hint(me || !cpus ? "A: Ready  Left/Right: Change team" : "A: Ready  +: Move yourself or a CPU");
@@ -1624,7 +1631,7 @@ static const struct Spot { const char *name; uint8_t x, y, zoom, go, end, half, 
     { "Curling", 120, 106, 3, 106, 124, 46, 130 },      { "Snow Volleyball", 120, 70, 4, 70, 160, 46, 37 }, // Curling: under the box with the end, on empty ice. Volleyball: under its banner
     { "Skate Race", 120, 70, 4, 70, 22, 46, 24 }, // Curling and Skate Race: Finish! over the ice, clear of the score bar and the pack at the line
     { "", 120, 70, 4, 70, 160, 46, 24 } }; // the others
-static const char *const news_what[] = { "", "%s left", "%s was removed", "CPU plays for %s", "%s is back!", "Going on without %s", "Not enough people left" };
+static const char *const news_what[] = { "", "%s left", "%s was removed", "CPU plays for %s", "%s is back!", "Going on without %s", "Not enough people left", "Too many on one team! Even them out" };
 int news_width(const Room *r) { // the line that everyone sees for 4 seconds: its width, 0 when there is none
     char t[48];
     if (!r->news || r->frame - r->news_at > 240) return 0;

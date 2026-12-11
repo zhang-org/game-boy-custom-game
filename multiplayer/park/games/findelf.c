@@ -6,6 +6,9 @@
 // - Exactly one elf has the hat AND the thing on the poster.
 // - A on a wrong elf: "Not me!", and your cursor is frozen for 2 seconds. A on just snow does nothing (a little puff).
 // - No clock: the poster stays until someone finds the elf.
+// - Fair start (0143), in every game, teams or not: while the poster comes up it covers the whole crowd (nobody can look
+//   early), the cursors can't move, and everyone's cursor waits in the middle of the picture, all together. The hunt
+//   starts when the cover goes away.
 // - On your own screen your cursor has a dark and white edge and the others' are pale, so you always see yours.
 // - Results: places by elves found (m->score), and next to them how many elves each person clicked (m->shown).
 // - Teams (0142, .add_up): everyone hunts the same way, but the elves you find go in m->own and your team's score is its
@@ -83,22 +86,13 @@ static void next_poster(Find *g, Match *m) {
         g->hat[i] = h; g->item[i] = k;
     }
     for (int p = 0; p < MAXP; p++) g->frozen[p] = g->wrong_t[p] = g->misses[p] = g->puff[p] = 0, g->wrong[p] = -1;
+    for (int p = 0; p < MAXP; p++) g->cx[p] = (LEFT + RIGHT) / 2 * ONE, g->cy[p] = (TOP + BOTTOM) / 2 * ONE; // everyone in the middle, together (0143)
     g->phase = INTRO_P;
     g->t = 0;
     g->finder = -1;
 }
 
-static void start(void *state, Match *m) {
-    Find *g = state;
-    int n = count_here(m), k = 0;
-    for (int p = 0; p < MAXP; p++) {
-        if (!m->here[p]) continue;
-        g->cx[p] = (120 + (k * 2 - n + 1) * (n > 6 ? 11 : 16)) * ONE; // a row in the middle
-        g->cy[p] = 100 * ONE;
-        k++;
-    }
-    next_poster(g, m);
-}
+static void start(void *state, Match *m) { next_poster(state, m); } // it puts the cursors in the middle
 
 static void move(Find *g, const Match *m, int p) {
     int b = m->held[p], dx = !!(b & BTN_RIGHT) - !!(b & BTN_LEFT), dy = !!(b & BTN_DOWN) - !!(b & BTN_UP);
@@ -119,7 +113,7 @@ static void step(void *state, Match *m) {
         if (g->frozen[p]) g->frozen[p]--;
         if (g->wrong_t[p]) g->wrong_t[p]--;
         if (g->puff[p]) g->puff[p]--;
-        if (m->here[p] && !g->frozen[p]) move(g, m, p); // you can move in every phase: look around while the poster comes up
+        if (m->here[p] && !g->frozen[p] && g->phase != INTRO_P) move(g, m, p); // not while the poster covers the crowd: everyone starts in the middle (0143)
     }
     if (g->phase == INTRO_P) {
         if (g->t == 1) sfx(m, one_more(m) ? SFX_WHISTLE : SFX_SELECT, EVERYONE);
@@ -300,7 +294,8 @@ static void draw(const void *state, const Match *m, int me) {
     rect(4, 3, 26, 25, RGB(248, 240, 208));
     if (g->phase != INTRO_P || g->t >= 20) draw_elf(th, ti, 15, 16, 0, 1);
     else text(17, 16, "?", DARK);
-    snprintf(t, sizeof t, "%s hat and %s", hat_name[th], item_name[ti]);
+    if (g->phase == INTRO_P && g->t < 20) snprintf(t, sizeof t, "Who is it this time?"); // the same moment as the big card's "?"
+    else snprintf(t, sizeof t, "%s hat and %s", hat_name[th], item_name[ti]);
     text_at(36, 9, t, YELLOW);
     for (int b = 0; m->teams && b < 2; b++) { // teams: each team's elves added up, "3 of 5"
         int x = 41 + b * 78, y = 23, total = 0;
@@ -321,15 +316,18 @@ static void draw(const void *state, const Match *m, int me) {
         text_at(x + 6, y, t, m->score[p] == WIN - 1 ? YELLOW : WHITE);
     }
 
-    // the poster comes up big at the start
-    if (g->phase == INTRO_P && g->t >= 20) {
-        box(64, 52, 112, 88);
-        text(120, 66, "Wanted!", DARK);
-        disc(120, 96, 22, 22, SNOW);
-        draw_elf(th, ti, 117, 96, 0, 2);
-        snprintf(t, sizeof t, "%s hat", hat_name[th]);
-        text(120, 122, t, DARK);
-        text(120, 133, item_name[ti], DARK);
+    // the poster comes up big at the start, on a curtain that covers the whole crowd (0143): nobody can look early
+    if (g->phase == INTRO_P) {
+        rect(0, 35, GW, 131, RGB(120, 28, 40));
+        for (int x = 0; x < GW; x += 16) { rect(x + 10, 35, 4, 131, RGB(96, 20, 32)); rect(x + 3, 35, 1, 131, RGB(150, 44, 56)); } // folds
+        rect(0, 35, GW, 3, RGB(72, 16, 24));
+        box(64, 56, 112, 88); // the middle of the crowd's field (35 to 166)
+        text(120, 70, "Wanted!", DARK);
+        disc(120, 100, 22, 22, SNOW);
+        if (g->t >= 20) draw_elf(th, ti, 116, 100, 0, 2); // 116: the elf and the thing in its hand together are centred
+        else text(120, 100, "?", DARK);
+        snprintf(t, sizeof t, "%s hat and", hat_name[th]);
+        if (g->t >= 20) { text(120, 126, t, DARK); text(120, 137, item_name[ti], DARK); } // "Blue hat and / a cookie", like the line at the top
     }
 
     // your own line at the bottom
