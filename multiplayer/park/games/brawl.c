@@ -983,7 +983,8 @@ static int cpu(const void *state, const Match *m, int p) {
         if (r < 13 + (unsigned)form / 12 && !q->roll_cool) return BTN_R | toward; // rolls past them
     }
     if ((int)luck(m, p, 9, now / 50) < 8 + (int)luck(m, p, 35, 0) % 8) return 0; // stands still for a moment
-    if (!q->throw_cool && !ball_out(g, p) && abs(dy) < 12 && abs(dx) > 30 && abs(dx) < 150 && (int)luck(m, p, 11, now) < (way == THROWER ? 30 : 5)) return toward | BTN_B; // a snowball
+    if (!q->throw_cool && !ball_out(g, p) && abs(dy) < 12 && abs(dx) > 30 && abs(dx) < 150 && (int)luck(m, p, 11, now) < (way == THROWER ? (count_in(g, m) > 4 ? 2 : 3) : 1)) return toward | BTN_B;
+        // a snowball: a thrower about every 1.5 s (2 s in a crowd), the others now and then. 0139 round 2: every 20 frames knocked people out
     int reach = 19 + (int)luck(m, p, 36, now / 90) % 7, calm = (way == THROWER || way == WANDERER) && count_in(g, m) > 3 ? 8 : 0; // from more than about 20 away it misses
     if (abs(dx) < reach && abs(dy) < 14 && !q->atk) { // close: a jab, a tilt, now and then a smash (the direction pressed with A), or up when they're above
         unsigned r = luck(m, p, 12, now / 10);

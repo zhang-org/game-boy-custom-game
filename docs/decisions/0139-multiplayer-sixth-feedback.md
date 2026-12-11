@@ -50,3 +50,9 @@ The CPUs all act the same, so many of them come at you the same way, which feels
 As always: the how-to pages, goals and lines change with the games (keep text in sync), and tuning never changes points, tries or rounds.
 
 Version: `PARK_VERSION` 16 -> 17, since the rules of these games changed: a Miyoo with the earlier version 16 (like the third Miyoo's card from 2026-12-11) can't join a room of one with this, instead of falling out of step.
+
+## Later the same day: Adam's playtest of the above
+- **Snow Brawl:** better, but the thrower CPUs spammed snowballs (one every 20 frames, as fast as allowed) and knocked people off the stage, worst with several of them. A thrower now throws about every 1.5 seconds (2 in a crowd), the other styles now and then. People's own throwing is unchanged. Bots (a casual first-timer against CPUs): wins 52% -> 67% with 4, 39% -> 43% with 6, 24% -> 33% with 10, and about 12% less damage taken a minute.
+- **Ice Hockey CPUs could be stronger:** in 2 against 8 they nearly always shot into the elf, and their defense was weak. A CPU now first looks (60 times in 100) for a shot that goes in past the elf: straight or diagonal, crossing the goal line inside the posts and farther from the elf than it can move in time. With none, it skates to the side away from the elf for an angle; now and then it shoots anyway. Bots (casual people, red wins): even teams 46-55% (was 48-53%), 3 v 7 CPUs 20% (was 29%), 2 v 8 10% -> 7%. Real players are better than the bots, so 2 v 8 should now feel harder. Their defense is unchanged for now: the shooting already makes big CPU teams harder.
+- **Ice Hockey face-off jump:** there were 5 face-off spots per team, so with more than 5 on a team two started on one spot and were pushed apart as play began. Now 10 spots.
+- `PARK_VERSION` 17 -> 18 (the CPUs run on every Miyoo, so all must have the same).
