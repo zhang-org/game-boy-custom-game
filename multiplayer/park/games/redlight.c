@@ -6,6 +6,9 @@
 // still holds RIGHT or A and moves gets a snowball and slides back a quarter of the way they came. Ringing the bell (B, once a game)
 // makes Santa turn round, with the same warning; it never moves you, so it never gets you caught. First at the presents wins.
 // It ends when three are there (or all but one), after 75 seconds, or 30 seconds after the first one arrived. Ranking: arrival, then distance.
+// In teams (0142, .add_up): the game is the same, but reaching the presents is points for your team (N people: 1st N, 2nd N-1, 3rd N-2; not there
+// when it ends: 0), and the team with the most points wins. The room evens the teams with CPUs. Everyone wears the team's color, and the team points
+// show at the top right instead of the three presents. A CPU only rings its bell when someone of the other team is far ahead.
 #include "../park.h"
 
 enum { LEFT_X = 14, FIELD = 164 * ONE, PRESENT_X = 192, SANTA_X = 221, SANTA_Y = 124, // the yard; Santa's feet
@@ -102,8 +105,10 @@ static void step(void *state, Match *m) {
             }
         }
         if (!g->place[p]) waiting++;
-        m->score[p] = g->place[p] ? 100000 - g->place[p] * 1000 : g->x[p] / ONE;
+        if (m->teams) m->own[p] = place_points(m, g->place[p]); // teams (0142): reaching the presents is points for your team; not there: 0
+        else m->score[p] = g->place[p] ? 100000 - g->place[p] * 1000 : g->x[p] / ONE;
     }
+    team_sum(m);
     if (ring) { phase(g, RUNG, 8); sfx(m, SFX_KEY, EVERYONE); }
     if (thrown) sfx(m, SFX_WHOOSH, EVERYONE);
     if (g->arrived > before) {
@@ -306,6 +311,18 @@ static void draw(const void *state, const Match *m, int me) {
         rect(90, 17, 62, 7, RGB(24, 16, 32)); rect(92, 19, w, 3, RGB(255, 216, 48));
     }
     int goal = n > 3 ? 3 : n > 1 ? n - 1 : 1;
+    if (m->teams) { // the teams' points so far, a red and a blue box with the numbers, ending at the right edge
+        int total[2] = { 0, 0 }, x = GW - 3;
+        for (int p = 0; p < MAXP; p++) total[m->team[p] & 1] = m->score[p]; // team_sum() gave every seat its team's points
+        for (int b = 1; b >= 0; b--) {
+            snprintf(t, sizeof t, "%d", total[b]);
+            int w = text_width(t) + 8;
+            x -= w;
+            rect(x - 1, 0, w + 2, 16, RGB(24, 16, 32)); rect(x, 1, w, 14, b ? RGB(56, 112, 232) : RGB(224, 56, 56)); text(x + w / 2, 8, t, WHITE);
+            if (b) { x -= 12; text(x + 5, 8, "-", WHITE); }
+        }
+        goal = 0;
+    }
     for (int i = 0; i < goal; i++) {
         if (i < g->arrived) sprite(&art_present, i, 230 - (goal - 1 - i) * 15, 8, 0);
         else sprite_flat(&art_present, i, 230 - (goal - 1 - i) * 15, 8, 0, RGB(72, 80, 128));
@@ -347,7 +364,7 @@ static int cpu(const void *state, const Match *m, int p) {
     int lead = 0, b = 0, go = m->held[p] & (BTN_RIGHT | BTN_A);
     if (g->done) return 0;
     if (g->place[p]) return m->tick - g->since[p] > 20 && (m->tick - g->since[p]) % (50 + p * 7) < 7 ? BTN_A : 0; // hops for joy
-    for (int q = 0; q < MAXP; q++) if (q != p && m->here[q] && !g->place[q] && g->x[q] > lead) lead = g->x[q];
+    for (int q = 0; q < MAXP; q++) if (q != p && m->here[q] && !g->place[q] && g->x[q] > lead && !(m->teams && m->team[q] == m->team[p])) lead = g->x[q]; // in teams: only the other team
     if (!g->rang[p] && lead > FIELD / 2 && lead > g->x[p] + 24 * ONE && bell_works(g, m) && luck(now, p, 3, 10) < 2) {
         int t = g->t - QUIET - 4 * m->players - luck(now, p, 2, 60);
         if (t >= 0 && t < 7) b = BTN_B;
@@ -392,5 +409,5 @@ static int fun(const void *state, const Match *m, char *t, int size) {
 }
 
 const GameDef game_redlight = { "Red Light, Santa", "Freeze when Santa looks!", { "+: Right or A: sneak forward", "+: Let go when it goes yellow!", "B: Ring once. Santa turns round!" },
-                                10, 0, SONG_VAULT, GAME(Yard), start, step, draw, TEAMS_NO, icon, demo, cpu, .result = result,
-                                .best_of = arrival, .best_time = 1, .fun = fun };
+                                10, 0, SONG_VAULT, GAME(Yard), start, step, draw, TEAMS_CAN, icon, demo, cpu, .result = result,
+                                .best_of = arrival, .best_time = 1, .fun = fun, .own = "points", .add_up = 1, .team_goal = "Presents are team points!" };

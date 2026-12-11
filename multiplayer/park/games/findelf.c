@@ -8,9 +8,12 @@
 // - No clock: the poster stays until someone finds the elf.
 // - On your own screen your cursor has a dark and white edge and the others' are pale, so you always see yours.
 // - Results: places by elves found (m->score), and next to them how many elves each person clicked (m->shown).
+// - Teams (0142, .add_up): everyone hunts the same way, but the elves you find go in m->own and your team's score is its
+//   people's elves added up (the room evens the teams with CPUs). The first team to 5 wins. The poster bar shows the two
+//   teams' elves; the results page everyone's own. No best for the fewest clicks in teams.
 #include "../park.h"
 
-enum { WIN = 3, INTRO = 100, FOUND_T = 150, FROZEN = 120, SHAKE = 50 };
+enum { WIN = 3, TEAM_WIN = 5, INTRO = 100, FOUND_T = 150, FROZEN = 120, SHAKE = 50 };
 enum { MAXE = 32, HATS = 4, ITEMS = 4 };
 enum { SPEED = 440 };                                 // the cursor, in ONEs a frame
 enum { TOP = 38, BOTTOM = 162, LEFT = 4, RIGHT = 236 }; // the crowd's field; the cursor stays inside
@@ -103,8 +106,9 @@ static void move(Find *g, const Match *m, int p) {
     g->cx[p] = clampi(g->cx[p] + dx * speed, LEFT * ONE, RIGHT * ONE);
     g->cy[p] = clampi(g->cy[p] + dy * speed, TOP * ONE, BOTTOM * ONE);
 }
-static int one_more(const Match *m) { // someone needs just one more elf
-    for (int p = 0; p < MAXP; p++) if (m->here[p] && m->score[p] == WIN - 1) return 1;
+static int goal(const Match *m) { return m->teams ? TEAM_WIN : WIN; } // elves to win: yours, or in teams your team's added up
+static int one_more(const Match *m) { // someone (a team) needs just one more elf
+    for (int p = 0; p < MAXP; p++) if (m->here[p] && m->score[p] == goal(m) - 1) return 1;
     return 0;
 }
 
@@ -138,7 +142,7 @@ static void step(void *state, Match *m) {
             if (i == g->target) {
                 if (!g->fast_p || g->t < g->fast_t) { g->fast_t = g->t; g->fast_p = p + 1; }
                 g->finder = p;
-                m->score[p]++;
+                if (m->teams) { m->own[p]++; team_sum(m); } else m->score[p]++;
                 g->phase = FOUND;
                 g->t = 0;
                 sfx(m, SFX_PERFECT, p);
@@ -152,7 +156,7 @@ static void step(void *state, Match *m) {
             sfx(m, SFX_MISS, p);
         }
     } else if (g->t >= FOUND_T) {
-        if (g->finder >= 0 && m->score[g->finder] >= WIN) { m->over = 1; return; }
+        if (g->finder >= 0 && m->score[g->finder] >= goal(m)) { m->over = 1; return; }
         g->level++;
         next_poster(g, m);
     }
@@ -298,7 +302,16 @@ static void draw(const void *state, const Match *m, int me) {
     else text(17, 16, "?", DARK);
     snprintf(t, sizeof t, "%s hat and %s", hat_name[th], item_name[ti]);
     text_at(36, 9, t, YELLOW);
-    for (int p = 0, k = 0; p < MAXP; p++) {
+    for (int b = 0; m->teams && b < 2; b++) { // teams: each team's elves added up, "3 of 5"
+        int x = 41 + b * 78, y = 23, total = 0;
+        for (int p = 0; p < MAXP; p++) if (m->team[p] == b && m->own[p] != OWN_NONE) total += m->own[p];
+        snprintf(t, sizeof t, "%d of %d", total, TEAM_WIN);
+        if (me >= 0 && m->here[me] && m->team[me] == b) { frame(x - 7, y - 7, text_width(t) + 22, 15, RGB(248, 248, 248)); frame(x - 6, y - 6, text_width(t) + 20, 13, RGB(248, 248, 248)); }
+        disc(x, y, 5, 5, INK);
+        disc(x, y, 4, 4, b ? RGB(56, 112, 232) : RGB(224, 56, 56));
+        text_at(x + 8, y, t, total == TEAM_WIN - 1 ? YELLOW : WHITE);
+    }
+    for (int p = 0, k = 0; p < MAXP && !m->teams; p++) {
         if (!m->here[p]) continue;
         int x = 41 + k++ * 20, y = 23;
         if (p == me) { frame(x - 7, y - 7, 21, 15, RGB(248, 248, 248)); frame(x - 6, y - 6, 19, 13, RGB(248, 248, 248)); }
@@ -324,14 +337,15 @@ static void draw(const void *state, const Match *m, int me) {
     if (me < 0 || !m->here[me]) return;
     const char *say = t;
     int ink = WHITE;
-    if (g->phase == INTRO_P) say = g->level == 0 ? "Find the elf! First to 3 wins" : m->score[me] == WIN - 1 ? "One more elf and you win!" : "A bigger crowd this time!";
+    if (g->phase == INTRO_P) say = g->level == 0 ? (m->teams ? "Find the elf! First team to 5" : "Find the elf! First to 3 wins") : m->score[me] == goal(m) - 1 ? (m->teams ? "One more elf for your team!" : "One more elf and you win!") : "A bigger crowd this time!";
     else if (g->phase == HUNT) {
         say = g->frozen[me] ? "Wrong elf! Wait a moment" : "A: That's the one!";
         if (g->frozen[me]) ink = RED;
     } else if (g->finder == me) {
-        if (m->score[me] >= WIN) say = "You win!"; else snprintf(t, sizeof t, "You found them! %d of %d", (int)m->score[me], WIN);
+        if (m->score[me] >= goal(m)) say = m->teams ? "Your team wins!" : "You win!"; else snprintf(t, sizeof t, m->teams ? "You found them! Team: %d of %d" : "You found them! %d of %d", (int)m->score[me], goal(m));
         ink = YELLOW;
-    } else if (g->finder >= 0) snprintf(t, sizeof t, m->score[g->finder] >= WIN ? "%s wins!" : "%s found them!", names[m->who[g->finder]]);
+    } else if (g->finder >= 0 && m->teams && m->score[g->finder] >= goal(m)) say = m->team[g->finder] == m->team[me] ? "Your team wins!" : m->team[g->finder] ? "The blue team wins!" : "The red team wins!";
+    else if (g->finder >= 0) snprintf(t, sizeof t, m->score[g->finder] >= WIN ? "%s wins!" : "%s found them!", names[m->who[g->finder]]);
     text(120, 173, say, ink);
 }
 
@@ -395,7 +409,7 @@ static int demo(const void *state, const Match *m, int p, int line) {
 }
 
 // Records (0140): the fewest clicks, only for the winner (who found all 3): fewer clicks without winning isn't a better game
-static int clicks(const void *state, const Match *m, int p) { (void)state; return m->score[p] >= WIN ? m->shown[p] : 0; }
+static int clicks(const void *state, const Match *m, int p) { (void)state; return !m->teams && m->score[p] >= WIN ? m->shown[p] : 0; } // not in teams
 // The results page (0140): the quickest find
 static int fun(const void *state, const Match *m, char *t, int size) {
     const Find *g = state;
@@ -407,6 +421,8 @@ static int fun(const void *state, const Match *m, char *t, int size) {
 
 const GameDef game_findelf = { "Find the Elf", "Be the first to find the elf!",
                                { "+: Move your cursor", "A: That's the one! First to 3", "Wrong elf: you wait 2 seconds" },
-                               10, 0, SONG_VAULT, GAME(Find), start, step, draw, TEAMS_NO, icon, demo, cpu,
+                               10, 0, SONG_VAULT, GAME(Find), start, step, draw, TEAMS_CAN, icon, demo, cpu,
                                .shows = SHOWS_NUMBER, .unit = "clicks", .unused = BTN_B,
-                               .best_of = clicks, .best_low = 1, .best_unit = "clicks", .fun = fun };
+                               .best_of = clicks, .best_low = 1, .best_unit = "clicks", .fun = fun,
+                               .own = "found", .add_up = 1, .team_goal = "First team to find 5 elves!",
+                               .team_how = { "+: Move your cursor", "A: That's the one! Team to 5", "Wrong elf: you wait 2 seconds" } };

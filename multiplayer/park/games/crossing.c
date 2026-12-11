@@ -1,4 +1,4 @@
-// Road Crossing (versus, decision 0132): hop forward across snowy roads full of sleighs and icy rivers of floating ice floes,
+// Road Crossing (versus, decision 0132; teams, 0142): hop forward across snowy roads full of sleighs and icy rivers of floating ice floes,
 // while the screen slowly moves forward. Whoever hops the farthest wins.
 // - +: one hop (hold it to keep hopping). Sleighs knock you over. On a river you must stand on a floe: it carries you along.
 //   Fall behind the bottom of the screen and you're knocked over too. People pass through each other.
@@ -13,6 +13,9 @@
 //   with more and faster sleighs and floes. It keeps getting harder, so it always ends.
 // - The road gets wider with more people (240, 304, 352, 400 pixels) and the camera follows you sideways. People out of
 //   the picture show as a face at the edge.
+// - In teams (0142, .add_up): everyone's lanes add up for their team (the room evens the teams with CPUs). When a team has
+//   nobody left, the other team ends it if it is ahead; if not, it's a team chase: it plays on until its lanes pass the
+//   other team's ("2 more lanes to win!"), and ends at once then. Out first: the team with more lanes wins (the same: a tie).
 #include "../park.h"
 
 enum { LANE = 16, RING = 32, MARGIN = 80, HOP = 8, AGAIN = 4, WAIT_GO = 120, LAST_T = 100, NONE_T = 50 };
@@ -39,6 +42,7 @@ typedef struct {
     int32_t cam, made, front, w, left, kind, dir, last, outs, many, end; // many: 2 or more started; end: frames since it's over but one
     int32_t goal, chaser;           // the chase: the best lane of those out, and the last one (seat + 1); 0: no chase
     int32_t close, close_who;       // the closest call of the game (gap in pixels + 1, 0: none) and whose, for the results page (0140)
+    int32_t team_chase;             // in teams: the team that plays on to pass the other team's lanes, + 1 (0: none)
 } Cross;
 
 static const Lane *lane_at(const Cross *g, int L) { return &g->lane[L & (RING - 1)]; }
@@ -137,13 +141,27 @@ static void hop(Cross *g, Match *m, int p, int way) {
 }
 static int alive(const Cross *g, const Match *m, int p) { return m->here[p] && g->kid[p].best && !g->kid[p].gone; }
 static int still_in(const Cross *g, const Match *m) { int n = 0; for (int p = 0; p < MAXP; p++) n += alive(g, m, p); return n; }
+static int team_lanes(const Cross *g, const Match *m, int t) { // in teams: a team's lanes added up, also of those who left (like team_sum)
+    int n = 0;
+    for (int p = 0; p < MAXP; p++) if (g->kid[p].best && m->team[p] == t) n += g->kid[p].best - 1;
+    return n;
+}
+static void team_end(Cross *g, Match *m) { // in teams: when a team has nobody left, the other ends it if it's ahead, or chases
+    int a[2] = { 0, 0 };
+    for (int p = 0; p < MAXP; p++) if (alive(g, m, p)) a[m->team[p] & 1]++;
+    if (g->end || g->team_chase || (a[0] && a[1]) || (!a[0] && !a[1])) return;
+    int t = a[1] > 0; // the team still in
+    if (team_lanes(g, m, t) > team_lanes(g, m, !t)) g->end = 1;
+    else { g->team_chase = t + 1; sfx(m, SFX_POINT, EVERYONE); }
+}
 
 static void step(void *state, Match *m) {
     Cross *g = state;
     int low = GH, in = still_in(g, m);
     for (int i = 0; i < RING; i++) { Lane *l = &g->lane[i]; if (l->speed) l->shift = (int32_t)wrap((int64_t)l->shift + l->dir * l->speed, (int64_t)l->loop * ONE); }
     if (!g->end && !in) g->end = 1; // nobody left: it ends
-    if (!g->end && g->many && in == 1) { // the last one standing: it ends, unless someone who is out got farther. Then it's a chase
+    if (m->teams) team_end(g, m);
+    else if (!g->end && g->many && in == 1) { // the last one standing: it ends, unless someone who is out got farther. Then it's a chase
         int last = 0, best = 0;
         for (int p = 0; p < MAXP; p++) if (alive(g, m, p)) last = p;
         for (int p = 0; p < MAXP; p++) if (p != last && g->kid[p].best > best) best = g->kid[p].best;
@@ -185,6 +203,7 @@ static void step(void *state, Match *m) {
         if (q->lane > q->best && q->hop) q->best = q->lane;
         if (q->lane > g->front && q->hop) { g->front = q->lane; if (g->front % 10 == 1) sfx(m, SFX_POINT, EVERYONE); }
         if (g->chaser == p + 1 && q->best > g->goal && !g->end) g->end = 1; // passed it: it ends at once
+        if (g->team_chase == m->team[p] + 1 && !g->end && team_lanes(g, m, m->team[p]) > team_lanes(g, m, !m->team[p])) g->end = 1; // the team passed the other: at once
         if (g->end) continue;
         if (!q->hop && l->kind == RIVER) q->x = clampi(q->x + l->dir * l->speed, 4 * ONE, (g->w - 4) * ONE); // the floe carries you
         int x = q->x / ONE;
@@ -201,8 +220,12 @@ static void step(void *state, Match *m) {
         if (g->chaser == p + 1 && q->gone && q->best == g->goal) later = 0; // hit while level with the best: the one who got there first is ahead
         m->score[p] = (q->best - 1) * 16 + later;
     }
+    if (m->teams) { // the team's lanes added up (0142); everyone's own lanes for the results page
+        for (int p = 0; p < MAXP; p++) if (g->kid[p].best) m->own[p] = g->kid[p].best - 1;
+        team_sum(m);
+    }
     if (g->end) {
-        if (g->end == 2 && in == 1) sfx(m, SFX_CHEER, EVERYONE);
+        if (g->end == 2 && (m->teams ? in > 0 : in == 1)) sfx(m, SFX_CHEER, EVERYONE);
         if (++g->end > (in ? LAST_T : NONE_T)) m->over = 1;
     }
 }
@@ -363,8 +386,8 @@ static void draw(const void *state, const Match *m, int me) {
     // the top: who is still in (out: grey), and your lanes
     rect(0, 0, GW, 16, RGB(24, 36, 80)); rect(0, 16, GW, 1, RGB(12, 18, 48));
     int k = 0;
-    for (int p = 0; p < MAXP; p++) if (g->kid[p].best && (m->here[p] || g->kid[p].gone)) {
-        int x = 10 + k++ * 12, out = g->kid[p].gone || !m->here[p];
+    for (int b = 0; b < 1 + m->teams; b++) for (int p = 0; p < MAXP; p++) if (g->kid[p].best && (m->here[p] || g->kid[p].gone) && (!m->teams || m->team[p] == b)) { // in teams: red first, then blue
+        int x = 10 + k++ * 12 + (m->teams && b ? 4 : 0), out = g->kid[p].gone || !m->here[p];
         if (p == me) disc(x, 8, 7, 7, WHITE);
         disc(x, 8, 5, 5, out ? RGB(64, 76, 120) : color_of(m, p));
         Sheet head = art_mini[m->who[p]]; head.h = 9;
@@ -372,13 +395,38 @@ static void draw(const void *state, const Match *m, int me) {
         if (out) { shade(x - 5, 2, 11, 12, RGB(24, 36, 80), 18); line(x - 4, 4, x + 4, 12, RGB(232, 48, 56)); line(x + 4, 4, x - 4, 12, RGB(232, 48, 56)); }
     }
     const Kid *mk = me >= 0 ? &g->kid[me] : see >= 0 ? &g->kid[see] : NULL;
-    snprintf(t, sizeof t, "Lanes %d", mk ? (int)mk->best - 1 : (int)g->front - 1);
-    text_at(236 - text_width(t), 8, t, WHITE);
+    int tl[2] = { 0, 0 };
+    if (m->teams) { // the teams' lanes added up: a red and a blue box, yours with a white edge
+        int right = 237;
+        for (int b = 1; b >= 0; b--) {
+            tl[b] = team_lanes(g, m, b);
+            snprintf(t, sizeof t, "%d", tl[b]);
+            int w = text_width(t) + 8;
+            right -= w;
+            if (me >= 0 && m->team[me] == b) rect(right - 1, 0, w + 2, 16, RGB(248, 248, 248));
+            rect(right, 1, w, 14, b ? RGB(56, 112, 232) : RGB(224, 56, 56)); text(right + w / 2, 8, t, WHITE);
+            right -= 4;
+        }
+    } else {
+        snprintf(t, sizeof t, "Lanes %d", mk ? (int)mk->best - 1 : (int)g->front - 1);
+        text_at(236 - text_width(t), 8, t, WHITE);
+    }
     const char *say = NULL;
     int last = -1, red = 0;
     for (int p = 0; p < MAXP; p++) if (alive(g, m, p)) last = p;
-    int ch = g->chaser - 1, lanes = (int)g->goal - 1;
-    if (g->end && g->chaser && last == ch) { snprintf(t, sizeof t, last == me ? "You beat it!" : "%s beat it!", names[m->who[last]]); say = t; }
+    int ch = g->chaser - 1, lanes = (int)g->goal - 1, fresh = me >= 0 && g->kid[me].gone && m->tick - g->kid[me].hit_at < 120;
+    if (m->teams && g->end) { // the team with more lanes
+        int win = tl[0] > tl[1] ? 0 : tl[1] > tl[0] ? 1 : -1;
+        if (win < 0) say = "Same lanes: a tie!";
+        else { snprintf(t, sizeof t, me >= 0 && m->team[me] == win ? "Your team got farther!" : "%s team got farther!", win ? "Blue" : "Red"); say = t; }
+    }
+    else if (m->teams && g->team_chase && !fresh) { // a team chase: how many more lanes the team still in needs
+        int c = g->team_chase - 1, need = tl[!c] - tl[c] + 1;
+        if (me >= 0 && m->team[me] == c) snprintf(t, sizeof t, "%d more %s to win!", need, need == 1 ? "lane" : "lanes");
+        else snprintf(t, sizeof t, "%s: %d more %s to win!", c ? "Blue" : "Red", need, need == 1 ? "lane" : "lanes");
+        say = t;
+    }
+    else if (g->end && g->chaser && last == ch) { snprintf(t, sizeof t, last == me ? "You beat it!" : "%s beat it!", names[m->who[last]]); say = t; }
     else if (g->end && g->chaser) { // the chaser was hit first: the farthest one wins
         int top = -1;
         for (int p = 0; p < MAXP; p++) if (g->kid[p].best && (top < 0 || m->score[p] > m->score[top])) top = p;
@@ -386,7 +434,7 @@ static void draw(const void *state, const Match *m, int me) {
     }
     else if (g->end && last >= 0 && g->many) { snprintf(t, sizeof t, last == me ? "You're the last one!" : "%s is the last one!", names[m->who[last]]); say = t; }
     else if (g->end) say = "Everyone is out!";
-    else if (g->chaser && !(me >= 0 && g->kid[me].gone && m->tick - g->kid[me].hit_at < 120)) {
+    else if (g->chaser && !fresh) {
         if (ch == me) snprintf(t, sizeof t, "Beat %d %s!", lanes, lanes == 1 ? "lane" : "lanes");
         else snprintf(t, sizeof t, "%s: beat %d %s!", names[m->who[ch]], lanes, lanes == 1 ? "lane" : "lanes");
         say = t;
@@ -398,7 +446,7 @@ static void draw(const void *state, const Match *m, int me) {
         else snprintf(t, sizeof t, "Out: watch the others");
         say = t;
     }
-    else if (m->tick < WAIT_GO + 30) say = "One life: hop the farthest!";
+    else if (m->tick < WAIT_GO + 30) say = m->teams ? "One life: your lanes add up!" : "One life: hop the farthest!";
     if (say) { int w = text_width(say) + 12; rect(120 - w / 2, 19, w, 15, RGB(24, 36, 80)); text(120, 26, say, red ? RED : YELLOW); }
 }
 
@@ -485,6 +533,7 @@ static int fun(const void *state, const Match *m, char *t, int size) {
 }
 
 const GameDef game_crossing = { "Road Crossing", "One life: hop the farthest!", { "+: Hop. Don't fall behind!", "Dodge sleighs, ride ice floes", "Hit once and you're out!" },
-                                10, 0, SONG_FLAPPY, GAME(Cross), start, step, draw, TEAMS_NO, icon, demo, cpu, NULL,
+                                10, 0, SONG_FLAPPY, GAME(Cross), start, step, draw, TEAMS_CAN, icon, demo, cpu, NULL,
                                 .shows = SHOWS_NUMBER, .unit = "lanes", .unused = BTN_A | BTN_B,
-                                .best = BEST_SHOWN, .fun = fun };
+                                .best = BEST_SHOWN, .fun = fun, // the best: your own lanes (m->shown, also in teams)
+                                .own = "lanes", .add_up = 1, .team_goal = "Team lanes add up: hop far!" };

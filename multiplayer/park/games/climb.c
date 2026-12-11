@@ -1,4 +1,4 @@
-// Gingerbread Race (versus, decision 0132): Christmas Park's Gingerbread Jump (gba/src/games/climb.cpp) as a race.
+// Gingerbread Race (versus, decision 0132; teams, 0142): Christmas Park's Gingerbread Jump (gba/src/games/climb.cpp) as a race.
 // - Everyone bounces up the same tower inside the gingerbread house (the platforms come from the match's seed). You bounce
 //   by yourself; Left/Right steers, and off one side of the tower you come back on the other.
 // - Platforms: candy-cane bars, candy trains that move to and fro, jack-in-the-boxes (a big jump) and cracked cookies.
@@ -10,6 +10,8 @@
 //   there first). The results list everyone's height in metres (2 m every 15 pixels, as in Christmas Park).
 // - Each Miyoo's camera follows its own climber (the camera is in the state for everyone, the picture only reads it).
 //   The others are drawn where they are; above or below your screen they show as a face with an arrow at the edge.
+// - In teams (0142, .add_up): everyone's height in metres adds up for their team (the room evens the teams with CPUs), the
+//   highest total wins (the same: a tie). The left panel shows both teams' metres under your place.
 #include "../park.h"
 
 enum { FW = 144, X0 = 48 };                  // the tower is 144 px wide, drawn from screen x 48, side panels around it
@@ -182,7 +184,9 @@ static void step(void *state, Match *m) {
         const Climber *c = &g->c[p];
         m->score[p] = c->land * 4096 + 4095 - clampi(c->land_at, 0, 4095);
         m->shown[p] = metres(c->land);
+        if (m->teams) m->own[p] = metres(c->land); // your own metres; the team's added up below (0142)
     }
+    team_sum(m);
     if (m->tick >= LAST - 300 && m->tick < LAST && m->tick % 60 == 0) sfx(m, SFX_TICK, EVERYONE); // the last 5 seconds
     if (m->tick >= LAST) { m->over = 1; sfx(m, SFX_WHISTLE, EVERYONE); }
 }
@@ -228,9 +232,10 @@ static void panel(int x, int w) {
     rect(x, 0, w, GH, RGB(60, 34, 26));
     for (int k = x + 5; k < x + w; k += 9) rect(k, 0, 1, GH, RGB(48, 26, 20));
 }
-static int ranked(const Match *m, int p, int share) { // how many are ahead (share: the same score is the same place; else the lower seat is first)
+static int height(const Climb *g, int p) { return g->c[p].land * 4096 + 4095 - clampi(g->c[p].land_at, 0, 4095); } // the versus score (in teams m->score is the team's)
+static int ranked(const Climb *g, const Match *m, int p, int share) { // how many are higher (share: the same height is the same place; else the lower seat is first)
     int k = 0;
-    for (int q = 0; q < MAXP; q++) k += m->here[q] && (m->score[q] > m->score[p] || (!share && m->score[q] == m->score[p] && q < p));
+    for (int q = 0; q < MAXP; q++) k += m->here[q] && (height(g, q) > height(g, p) || (!share && height(g, q) == height(g, p) && q < p));
     return k;
 }
 static void draw(const void *state, const Match *m, int me) {
@@ -288,14 +293,22 @@ static void draw(const void *state, const Match *m, int me) {
         text(22, 64, see == me ? "You" : names[m->who[see]], YELLOW);
         snprintf(t, sizeof t, "%d m", metres(g->c[see].land));
         text(22, 80, t, WHITE);
-        int k = ranked(m, see, 1) + 1;
+        int k = ranked(g, m, see, 1) + 1;
         snprintf(t, sizeof t, "%d%s", k, k == 1 ? "st" : k == 2 ? "nd" : k == 3 ? "rd" : "th");
         text_big(22, 114, t, k == 1 ? YELLOW : WHITE, k >= 10 ? 1 : 2); // "10th" twice as big is wider than the 44-pixel panel
+    }
+    if (m->teams) for (int b = 0; b < 2; b++) { // the teams' metres added up: red, then blue; yours with a white edge
+        int total = 0, y = 140 + b * 18;
+        for (int p = 0; p < MAXP; p++) if (m->team[p] == b) total += metres(g->c[p].land);
+        if (me >= 0 && m->team[me] == b) rect(1, y - 1, 42, 16, RGB(248, 248, 248));
+        rect(2, y, 40, 14, b ? RGB(56, 112, 232) : RGB(224, 56, 56));
+        snprintf(t, sizeof t, "%d", total);
+        text(22, y + 7, t, WHITE);
     }
     // right: everyone, the highest first
     int n = count_here(m), row = n > 8 ? 17 : 20;
     for (int k = 0; k < MAXP; k++) for (int p = 0; p < MAXP; p++) {
-        if (!m->here[p] || ranked(m, p, 0) != k) continue;
+        if (!m->here[p] || ranked(g, m, p, 0) != k) continue;
         int y = 11 + k * row;
         head(m, p, X0 + FW + 14, y, me);
         snprintf(t, sizeof t, "%d", metres(g->c[p].land));
@@ -303,7 +316,7 @@ static void draw(const void *state, const Match *m, int me) {
     }
     // words in the middle
     const char *say = NULL;
-    if (m->tick < 150) say = "Climb the highest!";
+    if (m->tick < 150) say = m->teams ? "Climb for your team!" : "Climb the highest!";
     else if (m->tick >= LAST - 600 && m->tick < LAST - 480) say = "10 seconds left!";
     if (say) { int w = text_width(say) + 12; rect(X0 + FW / 2 - w / 2, 40, w, 15, RGB(60, 34, 26)); text(X0 + FW / 2, 47, say, YELLOW); }
 }
@@ -379,6 +392,7 @@ static int fun(const void *state, const Match *m, char *t, int size) {
 
 const GameDef game_climb = { "Gingerbread Race", "Highest after 1 minute wins!",
                              { "+: Steer. Bouncing is automatic", "Cookies break after one jump", "Jack-in-the-box: a big bounce!" },
-                             10, 0, SONG_CATCH, GAME(Climb), start, step, draw, TEAMS_NO, icon, demo, cpu, NULL,
+                             10, 0, SONG_CATCH, GAME(Climb), start, step, draw, TEAMS_CAN, icon, demo, cpu, NULL,
                              .shows = SHOWS_NUMBER, .unit = "m", .unused = BTN_A | BTN_B,
-                             .best = BEST_SHOWN, .fun = fun };
+                             .best = BEST_SHOWN, .fun = fun, // the best: your own metres (m->shown, also in teams)
+                             .own = "m", .add_up = 1, .team_goal = "Your team's metres add up!" };

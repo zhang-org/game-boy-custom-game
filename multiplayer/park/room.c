@@ -19,11 +19,20 @@ const char *game_name(int c) { return PLAIN(c) == PARTY ? "Party Mode" : games[P
 const char *game_goal(int c) { return c == PARTY ? "Random games, one winner" : c & ENDLESS ? games[PLAIN(c)]->endless->goal : games[c]->goal; }
 static const char *const *how_lines(const Room *r) { const GameDef *d = games[r->game]; return r->m.endless && d->endless->how[0] ? d->endless->how : r->m.teams && d->team_how[0] ? d->team_how : d->how; }
 static const char *goal_in(int c, int teams) { return teams && c != PARTY && !(c & ENDLESS) && games[c]->team_goal ? games[c]->team_goal : game_goal(c); } // played in teams: GameDef.team_goal
+static void party_label(const Room *r, char *t, int size) { snprintf(t, size, r->party_at >= lengths[r->party] ? "Decider!" : "%d of %d", r->party_at + 1, lengths[r->party]); } // "2 of 5", top left
 static int together(const Room *r) { return r->m.endless || games[r->game]->together; }
 static void choose(Room *r, int c) { r->game = PLAIN(c); r->endless = c != PARTY && c & ENDLESS && games[r->game]->endless; }
 int color_of(const Match *m, int p) { return m->teams ? m->team[p] ? RGB(56, 112, 232) : RGB(224, 56, 56) : seat_color[p]; }
 int shade_of(const Match *m, int p) { return m->teams ? m->team[p] ? RGB(24, 56, 144) : RGB(136, 24, 32) : seat_shade[p]; }
 int team_count(const Match *m, int team) { int n = 0; for (int p = 0; p < MAXP; p++) n += m->here[p] && m->team[p] == team; return n; }
+void team_sum(Match *m) { // park.h, ADDING UP. Seats that never played have own 0
+    int32_t total[2] = { 0, 0 };
+    if (!m->teams) return;
+    for (int p = 0; p < MAXP; p++) if (m->own[p] != OWN_NONE) total[m->team[p] & 1] += m->own[p];
+    for (int p = 0; p < MAXP; p++) m->score[p] = total[m->team[p] & 1];
+}
+int place_points(const Match *m, int place) { return place < 1 ? 0 : m->players - place + 1 > 1 ? m->players - place + 1 : 1; }
+int team_party(const Room *r) { return r->party_at >= 0 && r->party_teams; }
 int people(const Room *r) { int n = 0; for (int p = 0; p < MAXP; p++) n += r->seat[p].on; return n; }
 int humans(const Room *r) { int n = 0; for (int p = 0; p < MAXP; p++) n += r->seat[p].on && !r->seat[p].cpu; return n; }
 static int choosing(const Room *r) { for (int p = 0; p < MAXP; p++) if (r->seat[p].on && !r->seat[p].locked && r->seat[p].wait < 600) return p; return -1; } // the host waits for them, at most 10 seconds
@@ -46,7 +55,7 @@ int hold_on(const Room *r, int time, int held, int press) { // only a press afte
     if (!r->seat[0].ready || !(waits(r) & ~1) || in_game(r) || !(held & BTN_A)) return 0;
     return press & BTN_A ? 1 : time + (time > 0 && time < HOLD_GO);
 }
-int room_song(const Room *r) { return r->phase == LOBBY || r->phase == PODIUM ? SONG_MAP : games[r->game]->song; }
+int room_song(const Room *r) { return r->phase == LOBBY || r->phase == PODIUM || r->game == PARTY ? SONG_MAP : games[r->game]->song; } // PARTY: a Team Party's teams screen, before the first game
 
 void room_start(Room *r, uint32_t seed, int game) {
     memset(r, 0, sizeof *r);
@@ -74,7 +83,7 @@ static int add_cpu(Room *r, int cursor) { // in the first free seat, as this cha
     r->last[p] = 0;
     return 1;
 }
-static void drop_extras(Room *r) { for (int p = 1; p < MAXP; p++) if (r->seat[p].extra) memset(&r->seat[p], 0, sizeof r->seat[p]); } // the CPUs that only evened out the teams
+static void drop_extras(Room *r, int party) { for (int p = 1; p < MAXP; p++) if (r->seat[p].extra == EXTRA_GAME || (party && r->seat[p].extra)) memset(&r->seat[p], 0, sizeof r->seat[p]); } // the CPUs that only evened out the teams. party: also a Team Party's
 static void drop_cpus(Room *r) { // no more than fit in the game: people go first
     for (int p = MAXP - 1; p > 0 && people(r) > lobby_size(r->game); p--) if (r->seat[p].cpu) memset(&r->seat[p], 0, sizeof r->seat[p]);
 }
@@ -88,16 +97,22 @@ static void settle(Room *r, int p) { // gives them the character they point at, 
     s->locked = 1;
 }
 
+static int sides(const Room *r, int side) { int n = 0; for (int p = 0; p < MAXP; p++) n += r->seat[p].on && r->seat[p].side == side; return n; }
+static int party_fits(const Room *r, int g) { // a game Party Mode may pick now. Team Party (0142): only games that can be played in teams, Curling only 1 v 1 or 2 v 2 (.even, max 4), Volleyball at most 3 v 3 (max 6)
+    const GameDef *d = games[g];
+    if (d->together || d->max < 4 || d->max < people(r)) return 0;
+    return !r->party_teams || (d->teams != TEAMS_NO && (!d->even || sides(r, 0) == sides(r, 1)));
+}
 static void next_game(Room *r) { // Party Mode: a versus or team game (never a together one, Adam 0132) that fits and wasn't played yet
     int can[32], n = 0, last = r->used ? r->game : -1;
     for (int again = 0; again < 2 && !n; again++) {
-        for (int g = 0; g < game_count; g++) if (!games[g]->together && games[g]->max >= 4 && games[g]->max >= people(r) && !(r->used >> g & 1) && (!again || g != last)) can[n++] = g;
+        for (int g = 0; g < game_count; g++) if (party_fits(r, g) && !(r->used >> g & 1) && (!again || g != last)) can[n++] = g;
         if (!n) r->used = 0;
     }
+    if (!n && r->party_teams) for (int g = 0; g < game_count; g++) if (!games[g]->together && games[g]->teams != TEAMS_NO && games[g]->max >= people(r)) { can[n++] = g; break; } // never a game without teams
     r->game = n ? can[rnd(&r->m, n)] : 0;
     r->used |= 1 << r->game;
 }
-static int sides(const Room *r, int side) { int n = 0; for (int p = 0; p < MAXP; p++) n += r->seat[p].on && r->seat[p].side == side; return n; }
 static void even_out(Room *r) { // at most one person apart: random teams
     for (int b = 0; b < 2; b++) while (sides(r, b) > sides(r, !b) + 1) {
         int skip = rnd(&r->m, sides(r, b)), p = 0;
@@ -111,6 +126,24 @@ static void balance(Room *r) { // GameDef.balance: a CPU joins the smaller team,
     while (p < MAXP && r->seat[p].on) p++;
     if (!add_cpu(r, rnd(&r->m, 10))) return;
     r->seat[p].side = a > b; r->seat[p].extra = 1;
+}
+static void even_up(Room *r, int extra, int max) { // CPUs join the smaller team until both are the same size, as long as they fit in max (.add_up, Team Party)
+    while (sides(r, 0) != sides(r, 1) && people(r) < max) {
+        int small = sides(r, 0) > sides(r, 1), p = 0;
+        while (p < MAXP && r->seat[p].on) p++;
+        if (!add_cpu(r, rnd(&r->m, 10))) return;
+        r->seat[p].side = small; r->seat[p].extra = extra;
+    }
+}
+static void limit_teams(Room *r, int cap) { // teams chosen by hand, when the CPUs must even them out (.add_up, Team Party): nobody more than cap on a team, or no CPU fits
+    for (int b = 0; b < 2; b++) while (sides(r, b) > cap && sides(r, !b) < cap) {
+        int skip = rnd(&r->m, sides(r, b)), p = 0;
+        while (!r->seat[p].on || r->seat[p].side != b || skip--) p++;
+        r->seat[p].side = !b;
+    }
+}
+static int team_cap(const Room *r) { // the most on one team chosen by hand: half of who fits, when CPUs even the teams (0142); MAXP: uneven is fine (0132)
+    return r->game == PARTY ? r->party_teams ? PARTY_MAX / 2 : MAXP : games[r->game]->add_up ? (games[r->game]->max + 1) / 2 : MAXP;
 }
 static void random_teams(Room *r) {
     int n = people(r), old = r->split;
@@ -130,16 +163,17 @@ static int team_mode(const Room *r) {
     int can = r->game == PARTY || r->endless ? TEAMS_NO : games[r->game]->teams;
     return can == TEAMS_ALWAYS ? r->team_mode == 2 && !games[r->game]->even ? 2 : 1 : can == TEAMS_CAN && people(r) > 2 ? r->team_mode : 0;
 }
-static void open_game(Room *r, int teams) { // teams: 0 none, 1 random, 2 chosen by hand, 3 the same teams as last time ("Play again", 0134)
+static void open_game(Room *r, int teams) { // teams: 0 none, 1 random, 2 chosen by hand, 3 the same teams as last time ("Play again", 0134, and a Team Party's games)
     Match *m = &r->m;
-    if (teams != 3) drop_extras(r); // playing again keeps the CPU that evened out the teams
+    if (teams != 3) drop_extras(r, 0); // playing again keeps the CPU that evened out the teams
     if (teams == 1) random_teams(r);
-    if (teams == 1) { even_out(r); balance(r); } // chosen by hand (2): uneven teams are fine (0132), and no extra CPU
+    if (teams == 1) { even_out(r); balance(r); } // chosen by hand (2): uneven teams are fine (0132), and no extra CPU (but see .add_up below)
     for (int b = 0; teams >= 2 && b < 2; b++) if (!sides(r, b) && people(r) > 1) { // the host went on without waiting: still at least one on each team
         int skip = rnd(&r->m, people(r)), p = 0;
         while (!r->seat[p].on || skip--) p++;
         r->seat[p].side = b;
     }
+    if (teams && games[r->game]->add_up && r->party_at < 0) { limit_teams(r, team_cap(r)); even_up(r, EXTRA_GAME, games[r->game]->max); } // a game that adds up (0142): CPUs even out also teams chosen by hand
     m->teams = teams != 0;
     m->endless = r->endless && r->party_at < 0;
     m->points = 0;
@@ -159,8 +193,16 @@ static void open_game(Room *r, int teams) { // teams: 0 none, 1 random, 2 chosen
     r->size = m->players;
     games[r->game]->start(r->state, m);
 }
-static void open_party_game(Room *r) { // games that can be played either way are everyone for themselves (Adam 0132); team-only games in teams
-    drop_extras(r);
+static void party_teams_again(Room *r) { // Team Party (0142), before each game: the same teams. When people left or came, a CPU still evens them out
+    for (int big = 0; big < 2; big++) for (int p = MAXP - 1; p > 0 && sides(r, big) > sides(r, !big); p--) // a CPU on the bigger team isn't needed any more
+        if (r->seat[p].on && r->seat[p].extra == EXTRA_PARTY && r->seat[p].side == big) memset(&r->seat[p], 0, sizeof r->seat[p]);
+    if (!sides(r, 0) || !sides(r, 1)) even_out(r); // a whole team left: new teams from those still here
+    limit_teams(r, PARTY_MAX / 2); // more than 5 on a team: no CPU could even them out
+    even_up(r, EXTRA_PARTY, PARTY_MAX);
+}
+static void open_party_game(Room *r) { // games that can be played either way are everyone for themselves (Adam 0132); team-only games in teams. Team Party: every game in the party's teams
+    drop_extras(r, 0);
+    if (r->party_teams) { party_teams_again(r); next_game(r); open_game(r, 3); return; }
     next_game(r);
     open_game(r, games[r->game]->teams == TEAMS_ALWAYS);
 }
@@ -173,24 +215,31 @@ static void finish(Room *r) { // places, and Party Mode's points
         if (!m->here[p]) continue;
         for (int q = 0; q < MAXP; q++) s->place += m->here[q] && m->score[q] > m->score[p];
         s->gain = together(r) ? clampi(m->stars, 0, 3) : prize[s->place > 3 ? 3 : s->place];
-        if (r->party_at >= 0) s->points += s->gain;
+        if (r->party_at >= 0 && !r->party_teams) s->points += s->gain;
+    }
+    if (team_party(r)) { // the team that won gets 1 point, in a tie both (0142)
+        int won[2] = { 0, 0 };
+        for (int p = 0; p < MAXP; p++) if (m->here[p] && !r->seat[p].place) won[m->team[p] & 1] = 1;
+        for (int b = 0; b < 2; b++) r->tally[b] += won[b];
+        for (int p = 0; p < MAXP; p++) { Seat *s = &r->seat[p]; s->gain = m->here[p] && won[m->team[p] & 1]; s->points += s->gain; }
     }
     phase(r, RESULT);
 }
+static int decide(const Room *r) { return team_party(r) && r->party_at + 1 >= lengths[r->party] && r->tally[0] == r->tally[1] && r->decider < DECIDERS; } // on a Team Party's results: a Decider comes next (0142)
 static void to_lobby(Room *r) {
     r->again = 0; // the choice on the results starts at "Back to the lobby" again
     if (r->party_at >= 0) { r->game = PARTY; r->endless = 0; }
     r->party_at = -1;
     r->focus = 0; // Start!: once more
     r->picking = 0;
-    drop_extras(r);
+    drop_extras(r, 1); // also the CPU that evened out a Team Party
     phase(r, LOBBY);
 }
 static void play_again(Room *r) { // "Play again" (0134): the same game with the same people, CPUs, teams and settings. Someone who left is missing, someone new joins in
     int moved = people(r) != r->size, shuffle; // someone left or joined on the way: random teams are made even again (0132), as at the start
     for (int p = 0; p < MAXP; p++) moved |= r->seat[p].on && !r->m.here[p];
     shuffle = moved && r->m.teams && team_mode(r) != 2;
-    if (shuffle) drop_extras(r); // the CPU that evened out the old teams makes room
+    if (shuffle) drop_extras(r, 0); // the CPU that evened out the old teams makes room
     if (people(r) < least(choice(r)) || people(r) > lobby_size(r->game)) { to_lobby(r); return; }
     if (shuffle) { even_out(r); balance(r); }
     if (r->m.teams && games[r->game]->even && sides(r, 0) != sides(r, 1)) { to_lobby(r); return; } // Curling: never uneven
@@ -249,14 +298,23 @@ static void start_game(Room *r) {
     sfx(&r->m, SFX_CONFIRM, EVERYONE);
     for (int p = 0; p < MAXP; p++) if (r->seat[p].on && !r->seat[p].locked) settle(r, p);
     if (r->game == PARTY) {
-        r->party_at = r->used = 0;
+        r->party_at = r->used = r->decider = r->tally[0] = r->tally[1] = 0;
         for (int p = 0; p < MAXP; p++) r->seat[p].points = 0;
-        open_party_game(r);
+        if (r->party_teams) random_teams(r); // Team Party (0142): the teams are made once, here. Choose teams: a fair start, then everyone moves
+        if (r->party_teams == 2) { phase(r, TEAMS); r->pick = 0; } else open_party_game(r);
     } else if (team_mode(r) == 2) { random_teams(r); phase(r, TEAMS); r->pick = 0; } // a fair start, then everyone moves. pick: the host's cursor there, a seat
     else open_game(r, team_mode(r));
 }
 static void host(Room *r, int press) {
     Match *m = &r->m;
+    if (r->picking == 3) { // Party Mode's settings (0142): Up/Down a row, Left/Right its value: how many games, and the teams. A or B: done
+        int step = press & BTN_LEFT ? 2 : press & BTN_RIGHT ? 1 : 0;
+        if (press & (BTN_UP | BTN_DOWN)) { r->pick = !r->pick; sfx(m, SFX_SELECT, 0); }
+        else if (step && !r->pick) { r->party = (r->party + step) % 3; sfx(m, SFX_SELECT, EVERYONE); }
+        else if (step) { r->party_teams = (r->party_teams + step) % 3; sfx(m, SFX_SELECT, EVERYONE); }
+        else if (press & (BTN_A | BTN_B)) { r->picking = 0; sfx(m, press & BTN_A ? SFX_CONFIRM : SFX_BACK, 0); }
+        return;
+    }
     if (r->picking == 2) { // up among the characters, to switch CPUs on and off
         if (r->last[0] & BTN_TAB) { // R: as many CPUs as fit, L: none
             int done = 0;
@@ -300,7 +358,7 @@ static void host(Room *r, int press) {
     else if (!r->focus) start_game(r);
     else if (r->focus == 1) { r->picking = 1; r->pick = choice(r); int list[48], n = grid_list(r->tab, fit(r), list); if (!n || list[grid_find(list, n, r->pick)] != r->pick) r->tab = TAB_ALL; sfx(m, SFX_CONFIRM, 0); }
     else {
-        if (r->game == PARTY) r->party = (r->party + 1) % 3;
+        if (r->game == PARTY) { r->picking = 3; r->pick = 0; sfx(m, SFX_CONFIRM, 0); return; } // its settings (0142)
         else r->team_mode = games[r->game]->teams == TEAMS_ALWAYS ? 3 - team_mode(r) : (team_mode(r) + 1) % 3;
         sfx(m, SFX_SELECT, EVERYONE);
     }
@@ -456,7 +514,7 @@ void room_step(Room *r, const Row *row) {
             if (press[p] & BTN_B) s->ready = 0;
         }
         if (people(r) < 2) to_lobby(r);
-        else if (order == ORDER_GO || (!waits(r) && !early && sides(r, 0) && sides(r, 1))) open_game(r, 2);
+        else if (order == ORDER_GO || (!waits(r) && !early && sides(r, 0) && sides(r, 1) && sides(r, 0) <= team_cap(r) && sides(r, 1) <= team_cap(r))) { if (r->party_at >= 0) open_party_game(r); else open_game(r, 2); } // a Team Party's teams, for all its games
         break;
     }
     case HOWTO: if (few(r) || lopsided(r)) { r->news = NOT_ENOUGH; r->news_at = r->frame; to_lobby(r); } else howto(r, press); break; // everyone else left: no how-to, 3-2-1 and results for one
@@ -494,8 +552,9 @@ void room_step(Room *r, const Row *row) {
         if (r->party_at >= 0) {
             if (people(r) < 2) to_lobby(r);
             else if (go) {
-                if (++r->party_at >= lengths[r->party]) { drop_extras(r); phase(r, PODIUM); sfx(m, SFX_BELLS, EVERYONE); }
-                else open_party_game(r);
+                int more = decide(r); // a Team Party tied after its last game: one more, the Decider (0142)
+                if (++r->party_at < lengths[r->party] || more) { r->decider += more; open_party_game(r); }
+                else { drop_extras(r, 0); phase(r, PODIUM); sfx(m, SFX_BELLS, EVERYONE); }
             }
         } else if (go && r->again) play_again(r);
         else if (go) to_lobby(r);
@@ -592,7 +651,8 @@ static int run_best[32][SCORE_LISTS][10];  // endless: each character's own best
 static char scores_path[300];
 static char kept[4096]; // lines of games that aren't in the list any more (decision 0129): written back unchanged, in case they return
 static int32_t scored, crowned; // the last game that was added, and the last Party Mode whose winner was counted
-static int fresh = -1, fresh_best = -1, scored_me = -1, win_now, party_now; // the endless run's place in its list, this Miyoo's person's place in the bests, their seat, the win they just got (how many now), the Party win
+static int fresh = -1, fresh_best = -1, scored_me = -1, win_now, party_now, party_chr; // the endless run's place in its list, this Miyoo's person's place in the bests, their seat, the win they just got (how many now), the Party win
+// party_chr: whose Party win party_now is
 int score_list(int size, int cpus) { return size < 1 ? -1 : cpus ? 3 + clampi(size, 2, 5) : clampi(size, 1, 5) - 1; }
 static const char *list_name(int list) { static const char *const t[SCORE_LISTS] = { "Alone", "2 people", "3 people", "4 people", "5 or more", "2 with CPUs", "3 with CPUs", "4 with CPUs", "5 or more, with CPUs" }; return t[list]; }
 static int place_in(struct Score *top, struct Score s, int low) { // low: smaller is better. An equal one goes after the older ones
@@ -694,8 +754,18 @@ int scores_party(const Room *r, int me) {
     if (r->phase != PODIUM || r->run == crowned || me < 0 || !r->seat[me].on) return 0;
     int w = party_winner(r);
     crowned = r->run; party_now = 0;
+    if (r->party_teams) { // Team Party (0142): everyone on the winning team, never a CPU. The line shows this Miyoo's person if they won, otherwise the team's first
+        int team = r->tally[0] > r->tally[1] ? 0 : r->tally[1] > r->tally[0] ? 1 : -1;
+        for (int p = 0; p < MAXP && team >= 0; p++) if (r->seat[p].on && !r->seat[p].cpu && r->seat[p].side == team) {
+            int chr = pick_order[r->seat[p].cursor], n = ++party_won[chr];
+            if (!party_now || p == me) { party_now = n; party_chr = chr; }
+        }
+        if (party_now) scores_save();
+        return party_now;
+    }
     if (w < 0 || r->seat[w].cpu) return 0;
-    party_now = ++party_won[pick_order[r->seat[w].cursor]];
+    party_chr = pick_order[r->seat[w].cursor];
+    party_now = ++party_won[party_chr];
     scores_save();
     return party_now;
 }
@@ -890,9 +960,25 @@ static void wait_text(char *t, int size, const Room *r, int mask, const char *mo
     const char *who = who_are(r, mask), *and = strstr(who, " and ");
     if (and) snprintf(t, size, "Waiting: %.*s, %s  %s", (int)(and - who), who, and + 5, more); else snprintf(t, size, "Waiting for %s...  %s", who, more);
 }
+static const char *const how[3] = { "No teams", "Random teams", "Choose teams" }; // Adam's words (0130)
+static void party_settings(const Room *r) { // the host's box over the lobby (0142): how many games, and the teams, made once for the whole party
+    static const char *const about[3] = { "Everyone for themselves", "Random teams, kept all party", "Choose teams, kept all party" };
+    char t[24];
+    box(16, 56, 208, 88);
+    text(120, 67, "Party Mode", RED);
+    for (int i = 0; i < 2; i++) {
+        int y = 88 + i * 22, on = r->pick == i;
+        if (i) snprintf(t, sizeof t, "%s", how[r->party_teams]); else snprintf(t, sizeof t, "%d games", lengths[r->party]);
+        if (on) rect(22, y - 9, 196, 19, RGB(255, 228, 136));
+        text_at(30, y, i ? "Teams" : "Games", DARK);
+        text(152, y, t, on ? RED : DARK);
+        if (on) { text(152 - text_width(t) / 2 - 10, y, "<", RED); text(152 + text_width(t) / 2 + 10, y, ">", RED); }
+    }
+    text(120, 132, about[r->party_teams], DARK);
+    ui_hint("+: Change  A: Done");
+}
 // The lobby is the character screen: everyone sees who is a person, a CPU or free. The host also has a row of buttons
 static void draw_lobby(const Room *r, int me) {
-    static const char *const how[3] = { "No teams", "Random teams", "Choose teams" }; // Adam's words (0130)
     char t[64], len[16];
     const char *boss = names[pick_order[r->seat[0].cursor]];
     int n = people(r), real = humans(r), max = lobby_size(r->game), late = choosing(r), choose = me >= 0 && !r->seat[me].locked, cpus = !me && !choose && r->picking == 2;
@@ -915,7 +1001,7 @@ static void draw_lobby(const Room *r, int me) {
         t[0] = 0;
     } else if (beat) score_text(t, sizeof t, "To beat: ", best, r->game);
     else if (!me && real < 2 && few > 1) snprintf(t, sizeof t, ui_code ? "Tell the others the code" : "Others press \"Join a game\"");
-    else if (r->game == PARTY) snprintf(t, sizeof t, "%d random games", lengths[r->party]);
+    else if (r->game == PARTY) snprintf(t, sizeof t, r->party_teams ? "%d random games in teams" : "%d random games", lengths[r->party]);
     else snprintf(t, sizeof t, "%s", goal_in(choice(r), team_mode(r) != 0));
     if (text_width(t) < 168) text_at(64, 32, t, beat ? RED : DARK);
     if (ui_code) { snprintf(t, sizeof t, "Code %s", ui_code); ui_tag(222 - text_width(t), 8, t, GREEN_TAG); }
@@ -964,7 +1050,7 @@ static void draw_lobby(const Room *r, int me) {
     else t[0] = 0;
     if (me) { text(120, 156, t, YELLOW); ui_hint(me < 0 ? "START: Menu" : r->endless ? "A: Games  B: Who you are  Y: Top 5" : "A: Games  B: Who you are  START: Menu"); return; }
     const char *label[4] = { "Start!", "Games", "CPUs", how[team_mode(r)] };
-    if (r->game == PARTY) { snprintf(len, sizeof len, "%d games", lengths[r->party]); label[3] = len; }
+    if (r->game == PARTY) { snprintf(len, sizeof len, r->party_teams ? "%d in teams" : "%d games", lengths[r->party]); label[3] = len; } // how many, and teams (0142)
     int all = buttons(r), pad = 12, gap = 6, sum = 0, x;
     for (int i = 0; i < all; i++) sum += text_width(label[i]);
     if (sum + all * pad + (all - 1) * gap > 228) pad = 10, gap = 4; // "Random teams" and "Choose teams": a little tighter, so all four fit
@@ -982,7 +1068,8 @@ static void draw_lobby(const Room *r, int me) {
         if (more) snprintf(t + strlen(t), 20, "  R: Fill to %d", fill_to(r));
         ui_hint(t);
     }
-    else ui_hint(r->focus == 1 ? "A: See all games  B: Who you are" : r->focus == 2 ? "A: Let the Miyoo play some characters" : r->focus == 3 && all > 3 ? r->game == PARTY ? "A: 3, 5 or 10 games" : team_mode(r) == 2 ? "Everyone chooses a team  A: Change" : team_mode(r) ? "Random teams  A: Change" : "Everyone for themselves  A: Change" :
+    else if (r->picking == 3) party_settings(r);
+    else ui_hint(r->focus == 1 ? "A: See all games  B: Who you are" : r->focus == 2 ? "A: Let the Miyoo play some characters" : r->focus == 3 && all > 3 ? r->game == PARTY ? "A: How many games, and teams" : team_mode(r) == 2 ? "Everyone chooses a team  A: Change" : team_mode(r) ? "Random teams  A: Change" : "Everyone for themselves  A: Change" :
             t[0] ? t : n < few ? "Alone? Press Up to add CPUs" : r->endless ? "A: Start  B: Who you are  Y: Top 5" : "A: Start  B: Who you are  START: Menu");
 }
 static void wait_hint(const Room *r, int me, const char *more) { // I'm ready, the others aren't. more: added when it fits
@@ -1006,7 +1093,7 @@ static void mini_in(int chr, int f, int cx, int top, int h) { // a mini cut to t
 static void draw_teams(const Room *r, int me) {
     int row[2] = { 0, 0 }, ready = 0, cpus = 0;
     char t[48];
-    ui_page("Choose your team", r->frame);
+    ui_page(r->game == PARTY ? "Teams for the party" : "Choose your team", r->frame); // PARTY: a Team Party's, kept for all its games (0142)
     for (int b = 0; b < 2; b++) {
         rect(4 + b * 118, 20, 114, 126, team_colors[b]); rect(6 + b * 118, 36, 110, 108, b ? RGB(208, 224, 255) : RGB(255, 216, 216));
         snprintf(t, sizeof t, b ? "Blue: %d" : "Red: %d", sides(r, b)); text(61 + b * 118, 28, t, WHITE);
@@ -1025,6 +1112,7 @@ static void draw_teams(const Room *r, int me) {
         ready += ok && !s->cpu; cpus += bot;
     }
     snprintf(t, sizeof t, "Ready: %d of %d", ready, humans(r));
+    if (sides(r, 0) > team_cap(r) || sides(r, 1) > team_cap(r)) snprintf(t, sizeof t, "At most %d on a team!", team_cap(r)); // the CPUs even the teams out (0142)
     text(120, 156, !sides(r, 0) || !sides(r, 1) ? "Each team needs a player!" : t, YELLOW);
     if (me >= 0 && r->seat[me].ready) wait_hint(r, me, "B: Not ready");
     else ui_hint(me || !cpus ? "A: Ready  Left/Right: Change team" : "A: Ready  +: Move yourself or a CPU");
@@ -1109,7 +1197,7 @@ static void draw_howto(const Room *r, int me) {
     int in = me >= 0 && m->here[me], at = me >= 0 && r->seat[me].page, ready = 0, n = count_here(m), x = 4;
     run_demo(r, me);
     ui_page(d->name, r->frame);
-    if (r->party_at >= 0) { snprintf(t, sizeof t, "%d of %d", r->party_at + 1, lengths[r->party]); text_at(4, 9, t, YELLOW); }
+    if (r->party_at >= 0) { party_label(r, t, sizeof t); text_at(4, 9, t, YELLOW); }
     snprintf(t, sizeof t, "< %d/2 >", at + 1); text_at(236 - text_width(t), 9, t, WHITE);
     draw_miyoo(1, 18, d->unused);
     box(133, 18, 104, 128);
@@ -1132,6 +1220,12 @@ static void draw_howto(const Room *r, int me) {
         }
     snprintf(t, sizeof t, "Ready %d/%d", ready, n); text_at(236 - text_width(t), 156, t, ready * 2 >= n ? GREEN : WHITE);
     if (in && r->seat[me].ready) wait_hint(r, me, "B: Not ready"); else ui_hint(!in ? "You play in the next game" : at ? "A: Ready!  START: Menu" : "A: Next  START: Menu");
+    if (r->decider && r->timer < 150) { // the Decider (0142): a big ribbon for 2.5 seconds, then "Decider!" stays at the top left
+        int y = 58;
+        rect(8, y + 6, 224, 30, RGB(136, 16, 32)); rect(16, y, 208, 42, RGB(208, 32, 48)); rect(16, y + 41, 208, 1, RGB(136, 16, 32)); // 208 wide: "Red 13 - 13 Blue: one more game" is 195
+        text_big(120, y + 17, "Decider!", YELLOW, 2);
+        snprintf(t, sizeof t, "Red %d - %d Blue: one more game", r->tally[0], r->tally[1]); text(120, y + 34, t, WHITE);
+    }
 }
 static const char *const next_names[2] = { "Back to the lobby", "Play again" }; // by Room.again
 static int choice_pill(int x, const char *t, int on, int cursor) { // a button in the bottom line, like the lobby's. Returns its width
@@ -1282,13 +1376,36 @@ static int own_better(const GameDef *d, int a, int b) { // m->own[] value a goes
     if (a == OWN_NONE) return 0;
     return d->own_time ? a < b : a > b;
 }
+static void gain_text(const Room *r, int p, char *t, int size) { // Party Mode's points for a team: "+5". Team Party (0142): "+1" for a team that won (or tied), nothing for the other
+    *t = 0;
+    if (r->party_at >= 0 && (!r->party_teams || r->seat[p].gain)) snprintf(t, size, "+%d", r->seat[p].gain);
+}
+static void draw_tally(const Room *r, int right, int cy) { // a Team Party's points so far (0142): a red and a blue box with the numbers, right ending at right
+    char t[8];
+    for (int b = 1; b >= 0; b--) {
+        snprintf(t, sizeof t, "%d", r->tally[b]);
+        int w = text_width(t) + 8;
+        right -= w;
+        rect(right, cy - 7, w, 14, team_colors[b]); text(right + w / 2, cy, t, WHITE);
+        if (b) { right -= 9; text(right + 4, cy, "-", WHITE); right -= 1; }
+    }
+}
 // Team games (0132): a column per team, red left and blue right. On top the team's total, under it everyone with their own number (GameDef.own), best first.
 // low: shorter columns, for a line under them (0140). Returns if a "Best!" tag fits next to your number
+static void team_total(const Room *r, int p, int sum, char *num, int size, int brief) { // the number at the top of a team's column. p: its first person, sum: its m->own added up
+    const GameDef *d = games[r->game];
+    if (d->add_up && d->own) count_text(num, size, r->m.score[p], d->own, brief); // the team's total (0142), .shows is for versus
+    else if (d->shows || d->result) result_text(r, p, num, size, brief); else if (d->own) count_text(num, size, sum, own_unit(d), brief); else *num = 0;
+}
+static int best_is_own(const GameDef *d) { // the best is the same kind of number as m->own (metres, lanes), so "Best!" may go next to it. Not a time or clicks (Sled Race, Find the Elf in teams)
+    const char *unit = d->best_unit ? d->best_unit : d->best == BEST_OWN ? d->own : d->unit;
+    return d->own && !best_is_low(d) && (d->best == BEST_OWN || (unit && !strcmp(unit, d->own)));
+}
 static int draw_team_result(const Room *r, int me, int low) {
     const GameDef *d = games[r->game];
     const Match *m = &r->m;
     char t[48], num[48];
-    int brief = 0, nb = new_best(r, me), tagged = 0;
+    int brief = 0, nb = new_best(r, me) && (!d->own || best_is_own(d)), tagged = 0; // otherwise the "New best" line says it
     for (int p = 0; p < MAXP; p++) if (m->here[p]) { // without the unit for everyone if one doesn't fit
         if (d->own) count_text(num, sizeof num, m->own[p], own_unit(d), 0); else if (!result_text(r, p, num, sizeof num, 0)) continue;
         brief |= 22 + text_width(names[m->who[p]]) + 6 + text_width(num) > 108;
@@ -1304,8 +1421,8 @@ static int draw_team_result(const Room *r, int me, int low) {
         }
         ks[b] = k;
         if (!k) continue;
-        if (d->shows || d->result) result_text(r, list[0], num, sizeof num, 0); else if (d->own) count_text(num, sizeof num, totals[b], own_unit(d), 0); else *num = 0;
-        *t = 0; if (r->party_at >= 0) snprintf(t, sizeof t, "+%d", r->seat[list[0]].gain); // Party Mode's points
+        team_total(r, list[0], totals[b], num, sizeof num, 0);
+        gain_text(r, list[0], t, sizeof t);
         head_brief |= 18 + text_width(b ? "Blue" : "Red") + (*t ? 6 + text_width(t) : 0) + 8 + text_width(num) > 108; // both teams without the unit if one doesn't fit
     }
     for (int b = 0; b < 2; b++) {
@@ -1314,8 +1431,8 @@ static int draw_team_result(const Room *r, int me, int low) {
         if (k) sprite(&art_medals, place > 0, x + 9, 28, 0);
         text_at(x + 18, 28, b ? "Blue" : "Red", WHITE);
         if (!k) { text(x + 57, 60, "Nobody left", GREY); continue; }
-        if (d->shows || d->result) result_text(r, list[0], num, sizeof num, head_brief); else if (d->own) count_text(num, sizeof num, total, own_unit(d), head_brief); else *num = 0;
-        *t = 0; if (r->party_at >= 0) snprintf(t, sizeof t, "+%d", r->seat[list[0]].gain); // Party Mode's points
+        team_total(r, list[0], total, num, sizeof num, head_brief);
+        gain_text(r, list[0], t, sizeof t);
         text_at(x + 110 - text_width(num), 28, num, WHITE);
         text_at(x + 18 + text_width(b ? "Blue" : "Red") + 6, 28, t, YELLOW);
         int pitch = k > 6 ? 124 / k : 20;
@@ -1345,7 +1462,8 @@ static void draw_result(const Room *r, int me) {
     const Match *m = &r->m;
     char t[48], num[48], fun[64];
     Lines l = { .n = 0 };
-    int party = r->party_at >= 0, last = r->party_at + 1 >= lengths[r->party], nb = new_best(r, me), tagged = 0, bottom, put, turn = 0, tick = r->timer;
+    int party = r->party_at >= 0, last = r->party_at + 1 >= lengths[r->party], nb = new_best(r, me), tagged = 0, bottom, put, turn = 0, tick = r->timer, more = decide(r);
+    if (more) add_line(&l, "Tied! One more game: the Decider!"); // a Team Party (0142)
     win_line(r, me, &l);
     int has_fun = fun_text(r, fun, sizeof fun), extra = l.n + has_fun + nb; // extra: room is made for a line
     const char *title = m->teams && !d->together ? team_title(r) : d->name;
@@ -1413,10 +1531,49 @@ static void draw_result(const Room *r, int me) {
         int at = put || !l.n ? 0 : tick / 180 % (l.n + 1);
         text(120, 64, at ? l.t[at - 1] : m->stars >= 3 ? "Perfect teamwork!" : m->stars == 2 ? "Great teamwork!" : m->stars == 1 ? "You did it!" : "So close! Try again", YELLOW);
     } else if (!put && l.n) turn = ribbon(title, &l, tick);
-    if (party && !last && !turn) { snprintf(t, sizeof t, "%d of %d", r->party_at + 1, lengths[r->party]); text_at(4, 9, t, YELLOW); }
-    done_hint(r, me, !party ? "A: Back to the lobby" : last ? "A: Who won?" : "A: Next game");
+    if (party && (!last || r->party_teams) && !turn) { party_label(r, t, sizeof t); text_at(4, 9, t, YELLOW); }
+    if (team_party(r) && !turn) draw_tally(r, 236, 9); // Red 2 - 1 Blue (0142)
+    done_hint(r, me, !party ? "A: Back to the lobby" : more ? "A: Decider!" : last ? "A: Who won?" : "A: Next game");
+}
+static void draw_team_podium(const Room *r, int me) { // Team Party (0142): the winning team on the top step, everyone on it. A tie: both teams, side by side
+    static const char *const won[3] = { "Red team wins!", "Blue team wins!", "It's a tie!" };
+    char t[64];
+    int win = r->tally[0] > r->tally[1] ? 0 : r->tally[1] > r->tally[0] ? 1 : -1;
+    backdrop(&art_title, 0, 0);
+    shade(0, 0, GW, GH, RGB(16, 24, 72), 14);
+    snow(r->frame);
+    for (int b = 0; b < 2; b++) {
+        if (win >= 0 && b != win) continue;
+        int list[MAXP], k = 0;
+        for (int p = 0; p < MAXP; p++) if (r->seat[p].on && r->seat[p].side == b) list[k++] = p;
+        if (!k || r->timer < 35) continue;
+        int left = win >= 0 ? 4 : 4 + b * 118, w = win >= 0 ? 232 : 114, pitch = clampi(w / k, 16, 44), top = win >= 0 ? 104 : 112, names_ = pitch >= 44;
+        int x0 = left + w / 2 - pitch * (k - 1) / 2;
+        rect(left + w / 2 - pitch * k / 2 - 4, top, pitch * k + 8, GH - top, win >= 0 ? RGB(248, 200, 48) : RGB(192, 200, 216)); rect(left + w / 2 - pitch * k / 2 - 4, top, pitch * k + 8, 2, 0xFFFF);
+        shade(left + w / 2 - pitch * k / 2 - 4, top + 2, pitch * k + 8, 4, team_colors[b], 20); // the team's color along the top
+        if (win >= 0) sprite(&art_medals, 0, 120, top + 18, 0);
+        snprintf(t, sizeof t, "%d", r->tally[b]); text(left + w / 2, win >= 0 ? 157 : top + 18, t, WHITE);
+        if (r->timer < 70) continue;
+        for (int i = 0; i < k; i++) {
+            int p = list[i], x = x0 + i * pitch, chr = pick_order[r->seat[p].cursor];
+            sprite(&art_people[chr], win >= 0 ? MAN_CHEER : MAN_DOWN, x, top - 15 - (win >= 0 && (r->timer / 8 + i) % 2 ? 2 : 0), 0);
+            if (names_) { rect(x - 21, top - 46, 43, 13, p == me ? team_colors[b] : RGB(16, 24, 72)); text(x, top - 39, r->seat[p].cpu ? "CPU" : names[chr], WHITE); }
+            else if (p == me) ui_arrow(x, top - 38, 0, 0xFFFF); // too close for names: an arrow over you
+        }
+    }
+    if (r->timer > 110) {
+        Lines l = { .n = 0 };
+        char line[64];
+        text_big(120, 22, won[win < 0 ? 2 : win], YELLOW, 2);
+        if (crowned == r->run && party_now && win >= 0) { snprintf(line, sizeof line, "%s's %d%s Party win!", names[party_chr], party_now, nth(party_now)); add_line(&l, line); }
+        snprintf(line, sizeof line, "Red %d - %d Blue", r->tally[0], r->tally[1]); add_line(&l, line);
+        const char *s = l.t[(r->timer - 110) / 180 % l.n];
+        rect(120 - text_width(s) / 2 - 5, 38, text_width(s) + 10, 13, RGB(16, 24, 72)); text(120, 45, s, YELLOW);
+    }
+    done_hint(r, me, "A: Back to the lobby");
 }
 static void draw_podium(const Room *r, int me) {
+    if (team_party(r)) { draw_team_podium(r, me); return; }
     static const int16_t x[4] = { 120, 72, 168, 214 }, h[4] = { 52, 38, 26, 14 };
     static const uint16_t c[4] = { RGB(248, 200, 48), RGB(192, 200, 216), RGB(208, 136, 72), RGB(120, 128, 160) };
     char t[64];

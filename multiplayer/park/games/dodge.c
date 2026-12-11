@@ -12,6 +12,10 @@
 // Endless: everyone together against numbered waves, about 10 seconds each. Every wave has one kind of snow, from wave 10 two.
 // Snowmen don't throw: they walk to a friend. When someone on the ice stands in the snowman's circle for a moment, they are
 // back with 1 heart. After every third wave everyone gets a heart, and all snowmen are back. Everybody out: the end.
+// In teams (0142, not endless): the rounds stay as they are (short rounds only at 1 v 1, as the room evens the teams with CPUs).
+// A snowman's ball flies through friends: only someone of the other team gets them back in. A round ends when one team has nobody
+// left on the ice: that team loses the round. When time is up the team with the most hearts on the ice wins it; the same: nobody.
+// Everyone of the round's team still on the ice gets a star (m->own), and the team's stars added up are the score: most rounds won wins.
 #include "../park.h"
 
 enum { BALLS = 64, WAVE_BALLS = 54, PUFFS = 10, FX = 34 };  // effects: the puffs have their own places, so they never wipe a text. the last 10 balls are kept for the snowmen, one each
@@ -23,7 +27,7 @@ enum { MAX_HEARTS = 3, FALL = 40, HEART_TIME = 360, GRAB = 6 }; // the heart on 
 enum { WAVE_TIME = 390, WARM = 45, CIRCLE = 15, BONUS = 3 }; // endless: frames with new snowballs in a wave, frames to get a snowman back, how near, waves until everyone gets a heart
 enum { AIMED, ROWS, GIANTS, CORNERS, RAIN, SPIN, KINDS };
 enum { NONE, SMALL, BIG };
-enum { FX_PUFF, FX_SPLAT, FX_OUT, FX_BACK, FX_HEART };
+enum { FX_PUFF, FX_SPLAT, FX_OUT, FX_BACK, FX_HEART, FX_STAR };
 typedef struct { int32_t x, y; int16_t vx, vy; uint8_t kind, warn, bounces, target, owner, sound, zero[2]; } Ball; // target, owner: seat + 1, or 0. sound: when it starts to fly
 typedef struct { int32_t x, y; int8_t dx, dy, look; uint8_t hearts, flip, roll, wait, safe, moving, snowman, hop, ready, warm, soon, zero[2]; } Guy; // look: 0 down, 1 up, 2 side. ready: the roll is just back. warm: endless, a friend is getting them back. soon: A was just pressed. zero: no padding, everyone's state must be the same
 typedef struct { int16_t x, y; uint8_t kind, t; } Fx;
@@ -39,6 +43,7 @@ typedef struct {
     Ball ball[BALLS];
     Fx fx[FX];
     int32_t clean[MAXP], clean_t, clean_p; // the results page (0140): frames each person has been on the ice without a hit, the longest of all and who (seat + 1, 0: nobody yet)
+    int32_t round_won;                  // in teams: the team that won the last round + 1, 0: nobody (yet)
 } Dodge;
 
 static int sign(int v) { return (v > 0) - (v < 0); }
@@ -48,6 +53,8 @@ static void effect(Dodge *g, int kind, int x, int y) {
 }
 
 static int rounds(const Match *m) { return m->players < 4 && !m->endless; }
+static int team_in(const Dodge *g, const Match *m, int t) { int n = 0; for (int p = 0; p < MAXP; p++) n += in(g, m, p) && m->team[p] == t; return n; } // on the ice
+static int friends(const Match *m, int p, int q) { return m->teams && m->team[p] == m->team[q]; } // never in versus
 static int storm(const Dodge *g) { return g->t >= g->blizzard - 100; }
 static int best_now(const Match *m) { // the best score of this round
     int best = 0;
@@ -59,10 +66,10 @@ static int sole_winner(const Match *m) { // 1 if exactly one person has the best
     for (int p = 0; p < MAXP; p++) n += m->here[p] && m->score[p] % WIN == best;
     return n == 1;
 }
-static void set_score(const Dodge *g, Match *m, int p, int v) { m->score[p] = g->wins[p] * WIN + v; }
+static void set_score(const Dodge *g, Match *m, int p, int v) { if (!m->teams) m->score[p] = g->wins[p] * WIN + v; } // in teams the stars are the score (team_end_round)
 
 static void next_round(Dodge *g, Match *m) {
-    g->t = g->wave = g->ending = g->heart = g->grab = g->grabbed = 0;
+    g->t = g->wave = g->ending = g->heart = g->grab = g->grabbed = g->round_won = 0;
     g->next = g->round ? 80 : 50;
     g->out_tick = -100;
     memset(g->ball, 0, sizeof g->ball);
@@ -82,6 +89,7 @@ static void start(void *state, Match *m) {
     g->blizzard = rounds(m) ? SHORT_BLIZZARD : BLIZZARD;
     if (m->endless) { g->blizzard = 1 << 30; g->kind2 = -1; }
     next_round(g, m);
+    if (m->teams) { for (int p = 0; p < MAXP; p++) m->own[p] = 0; team_sum(m); } // no stars yet
 }
 
 // ---- waves
@@ -424,6 +432,25 @@ static void end_round(Dodge *g, Match *m) {
     }
 }
 
+// In teams: the team with nobody left on the ice loses the round; time up: the most hearts on the ice win it, the same: nobody.
+// The winners still on the ice get a star each (all snowmen, as the other team left: all of them), and everyone of the team a win (short rounds: 2 wins end the game)
+static void team_end_round(Dodge *g, Match *m) {
+    int in_t[2] = { 0 }, hearts[2] = { 0 }, here[2] = { 0 };
+    for (int p = 0; p < MAXP; p++) if (m->here[p]) { here[m->team[p] & 1]++; if (in(g, m, p)) { in_t[m->team[p] & 1]++; hearts[m->team[p] & 1] += g->guy[p].hearts; } }
+    int none = !in_t[0] && !in_t[1]; // both out at the same moment: a tie, unless the other team all left
+    if (none) { in_t[0] = here[0]; in_t[1] = here[1]; }
+    int w = in_t[0] && !in_t[1] ? 0 : in_t[1] && !in_t[0] ? 1 : !in_t[0] || hearts[0] == hearts[1] ? -1 : hearts[1] > hearts[0];
+    g->round_won = w + 1;
+    if (w < 0) { sfx(m, SFX_AWW, EVERYONE); return; }
+    for (int p = 0; p < MAXP; p++) {
+        int won = m->here[p] && m->team[p] == w;
+        if (won) g->wins[p]++;
+        if (won && (in(g, m, p) || none)) { m->own[p]++; effect(g, FX_STAR, g->guy[p].x, g->guy[p].y); }
+        if (m->here[p]) sfx(m, won ? SFX_CHEER : SFX_AWW, p);
+    }
+    team_sum(m);
+}
+
 static void step(void *state, Match *m) {
     Dodge *g = state;
     g->t++;
@@ -448,7 +475,7 @@ static void step(void *state, Match *m) {
         for (int p = 0; p < MAXP; p++) {
             const Guy *u = &g->guy[p];
             int dx = abs(u->x - b->x), dy = abs(u->y + ONE - b->y);
-            if (dx >= r || dy >= r || dx * dx + dy * dy >= r * r || !in(g, m, p) || u->roll || u->safe) continue;
+            if (dx >= r || dy >= r || dx * dx + dy * dy >= r * r || !in(g, m, p) || u->roll || u->safe || (b->owner && friends(m, p, b->owner - 1))) continue;
             hit(g, m, p);
             gone = b->kind == SMALL; // two people in one place are both hit
         }
@@ -459,6 +486,7 @@ static void step(void *state, Match *m) {
     }
     int left = 0;
     for (int p = 0; p < MAXP; p++) left += in(g, m, p);
+    int going = m->teams ? team_in(g, m, 0) && team_in(g, m, 1) : left >= 2; // in teams: until one team has nobody left
     for (int p = 0; p < MAXP; p++) { // only counted for the results page: on the ice and not hit (a new round or a snowman starts again from 0)
         if (!in(g, m, p) || g->ending) { g->clean[p] = 0; continue; }
         if (++g->clean[p] > g->clean_t) { g->clean_t = g->clean[p]; g->clean_p = p + 1; }
@@ -470,12 +498,13 @@ static void step(void *state, Match *m) {
         return;
     }
     // a moment to see who won. Balls still fly for the first part, so almost the same moment is a tie
-    if (left >= 2 && !g->ending && g->t < g->blizzard + STORM_TIME) return;
-    if (left >= 2 && !g->ending) g->ending = SAME_MOMENT + 1; // time is up: the most hearts win
+    if (going && !g->ending && g->t < g->blizzard + STORM_TIME) return;
+    if (going && !g->ending) g->ending = SAME_MOMENT + 1; // time is up: the most hearts win (in teams: the team's on the ice)
     if (++g->ending == SAME_MOMENT + 2) {
         for (int i = 0; i < BALLS; i++) if (g->ball[i].kind) { effect(g, FX_PUFF, g->ball[i].x, g->ball[i].y); g->ball[i].kind = NONE; }
         g->heart = 0;
-        if (rounds(m)) end_round(g, m);
+        if (m->teams) team_end_round(g, m);
+        else if (rounds(m)) end_round(g, m);
     }
     int done = !rounds(m) || count_here(m) < 2 || g->round == MAX_ROUNDS - 1;
     for (int p = 0; p < MAXP; p++) done |= m->here[p] && g->wins[p] >= WINS;
@@ -500,8 +529,8 @@ static void draw_warning(const Ball *b, int tick, int x, int y) {
     disc(x, y, r + 1, r + 1, RGB(80, 16, 40));
     disc(x, y, r, r, hot ? RGB(248, 72, 64) : RGB(248, 200, 64));
 }
-static void draw_ball(const Ball *b, int x, int y) {
-    int dark = b->owner ? seat_shade[b->owner - 1] : RGB(40, 56, 104);
+static void draw_ball(const Match *m, const Ball *b, int x, int y) {
+    int dark = b->owner ? shade_of(m, b->owner - 1) : RGB(40, 56, 104); // a snowman's ball: their color (in teams the team's)
     if (b->kind == BIG) {
         int turn = (b->x + b->y) / ONE * 3; // rolls
         disc(x, y + 5, 10, 8, RGB(96, 136, 192));
@@ -539,11 +568,11 @@ static void draw_guy(const Dodge *g, const Match *m, int p, int x, int y, int me
         up = clampi(up, 0, y - 21); // the hat stays under the top line
         disc(x, y + 7, 7, 2, RGB(136, 160, 208));
         art(man, 15, x, y - up, 0);
-        rect(x - 4, y - up, 8, 3, seat_shade[p]); rect(x - 4, y - up, 8, 2, seat_color[p]); rect(x + 2, y - up + 2, 2, 4, seat_color[p]); // scarf
+        rect(x - 4, y - up, 8, 3, shade_of(m, p)); rect(x - 4, y - up, 8, 2, color_of(m, p)); rect(x + 2, y - up + 2, 2, 4, color_of(m, p)); // scarf, in teams the team's color
         if (p == me && y >= 40) sprite(&art_arrow, m->tick / 16 & 1, x, y - 14, 0);
         return;
     }
-    int f = u->look == 2 ? MINI_SIDE : u->look ? MINI_UP : MINI_DOWN, won = !m->endless && g->ending > SAME_MOMENT + 2 && m->score[p] % WIN == best_now(m) && (!rounds(m) || sole_winner(m));
+    int f = u->look == 2 ? MINI_SIDE : u->look ? MINI_UP : MINI_DOWN, won = !m->endless && g->ending > SAME_MOMENT + 2 && (m->teams ? g->round_won == m->team[p] + 1 : m->score[p] % WIN == best_now(m) && (!rounds(m) || sole_winner(m)));
     if (won) f = MINI_CHEER;
     else if (u->roll) f = MINI_ROLL + (ROLL_TIME - 1 - u->roll) * 4 / ROLL_TIME;
     else if (u->safe > SAFE - 16) f = MINI_HIT;
@@ -551,7 +580,7 @@ static void draw_guy(const Dodge *g, const Match *m, int p, int x, int y, int me
     int flip = u->look == 2 || u->roll ? u->flip : 0, up = won ? g->ending / 6 % 2 * 3 : 0;
     sprite(&art_mini[m->who[p]], f, x, y - up, flip);
     if (p == me) sprite(&art_arrow, m->tick / 16 & 1, x, y - up - 14, 0);
-    if (!won && u->safe / 4 & 1) sprite_flat(&art_mini[m->who[p]], f, x, y, flip, seat_color[p]); // flashes while nothing can hit them
+    if (!won && u->safe / 4 & 1) sprite_flat(&art_mini[m->who[p]], f, x, y, flip, color_of(m, p)); // flashes while nothing can hit them
     for (int i = 0; i < u->hearts; i++) art(heart, 5, x + i * 6 - (u->hearts - 1) * 3, y + 13, 0);
 }
 static void draw_heart(const Dodge *g, int x, int y) { sprite(&art_heart, 0, x, y - (g->heart < FALL ? (FALL - g->heart) * 3 : g->heart / 12 & 1), 0); }
@@ -609,7 +638,7 @@ static void draw(const void *state, const Match *m, int me) {
     // a snowman sees where the ball will go
     if (mine && mine->snowman && !m->endless && !mine->wait && !g->ending) {
         int x = mine->x / ONE, y = mine->y / ONE, sx = abs(x) > g->hw ? -sign(x) : 0, sy = abs(y) > g->hh ? -sign(y) : 0;
-        for (int i = 0; i < 5; i++) rect(cx + x + sx * (14 + i * 7 + m->tick / 6 % 7) - 1, cy + y + sy * (14 + i * 7 + m->tick / 6 % 7) - 1, 2, 2, seat_shade[me]);
+        for (int i = 0; i < 5; i++) rect(cx + x + sx * (14 + i * 7 + m->tick / 6 % 7) - 1, cy + y + sy * (14 + i * 7 + m->tick / 6 % 7) - 1, 2, 2, shade_of(m, me));
     }
     for (int p = 0; p < MAXP; p++) if (m->here[p]) draw_ring(g, m, p, cx + g->guy[p].x / ONE, cy + g->guy[p].y / ONE, me);
     // people, snowballs and the heart from back to front, by where they touch the ice
@@ -619,7 +648,7 @@ static void draw(const void *state, const Match *m, int me) {
     for (int i = 0; i < BALLS; i++) if (g->ball[i].kind && (!g->ball[i].warn || g->ball[i].owner)) put(list, n++, g->ball[i].y / ONE + (g->ball[i].kind == BIG ? 11 : 8), 200 + i);
     for (int i = 0; i < n; i++) {
         int k = list[i][1];
-        if (k >= 200) draw_ball(&g->ball[k - 200], cx + g->ball[k - 200].x / ONE, cy + g->ball[k - 200].y / ONE);
+        if (k >= 200) draw_ball(m, &g->ball[k - 200], cx + g->ball[k - 200].x / ONE, cy + g->ball[k - 200].y / ONE);
         else if (k == 100) draw_heart(g, cx + g->heart_x / ONE, cy + g->heart_y / ONE);
         else draw_guy(g, m, k, cx + g->guy[k].x / ONE, cy + g->guy[k].y / ONE, me);
     }
@@ -638,16 +667,16 @@ static void draw(const void *state, const Match *m, int me) {
         if (f->kind == FX_PUFF) sprite(&art_puff, (f->t - 1) / 6 % 3, x, y - f->t / 5, 0);
         else if (f->kind == FX_SPLAT) sprite(&art_splat, (f->t - 1) / 6 % 3, x, y, 0);
         else {
-            const char *say = f->kind == FX_OUT ? "Out!" : f->kind == FX_BACK ? "I'm back!" : "+1";
+            const char *say = f->kind == FX_OUT ? "Out!" : f->kind == FX_BACK ? "I'm back!" : f->kind == FX_STAR ? "+1 star" : "+1";
             int half = text_width(say) / 2 + 1, top = clampi(y - 8 - f->t / 4, 24, GH);
             x = clampi(x, 32, GW - 32); y = top;
-            for (int k = 0; k < texts; k++) if (abs(tx[k] - x) < tw[k] + half && abs(ty[k] - y) < 11) {
+            for (int k = 0, tries = 0; k < texts && tries < 40; k++) if (abs(tx[k] - x) < tw[k] + half && abs(ty[k] - y) < 11) {
                 y = ty[k] - 11;
-                if (y < 21) { x = tx[k] + tw[k] + half; y = top; } // no room above: next to it
-                k = -1;
+                if (y < 21) { x = tx[k] + tw[k] + half; if (x + half > GW) x = tx[k] - tw[k] - half; y = top; } // no room above: next to it, on the screen
+                k = -1; tries++;
             }
             tx[texts] = x; ty[texts] = y; tw[texts++] = half;
-            text(x, y, say, f->kind == FX_OUT ? RED : f->kind == FX_BACK ? YELLOW : GREEN);
+            text(x, y, say, f->kind == FX_OUT ? RED : f->kind == FX_BACK || f->kind == FX_STAR ? YELLOW : GREEN);
         }
     }
     // falling snow, a lot of it in the blizzard
@@ -671,21 +700,39 @@ static void draw(const void *state, const Match *m, int me) {
         for (int p = MAXP - 1; p >= 0; p--) {
             if (!m->here[p]) continue;
             x -= 31;
-            rect(x - 5, 0, 15, 14, seat_color[p]);
+            rect(x - 5, 0, 15, 14, color_of(m, p)); // in teams the team's color
             Sheet face = art_mini[m->who[p]]; // without the shoes: they don't fit on the line
             face.h = 14;
             sprite(&face, 0, x + 2, 7, 0);
             for (int i = 0; i < WINS; i++) if (i < g->wins[p]) art(star, 7, x + 14 + i * 8, 7, 0); else rect(x + 13 + i * 8, 6, 3, 3, RGB(88, 104, 160));
+        }
+    } else if (m->teams) { // how many of each team are still on the ice: a red and a blue box, then "left"
+        int right = GW - 6 - text_width("left");
+        text_at(right, 7, "left", WHITE);
+        right -= 4;
+        for (int k = 1; k >= 0; k--) { // blue on the right, red left of it, like the teams on the results page
+            snprintf(t, sizeof t, "%d", team_in(g, m, k));
+            int w = text_width(t) + 8;
+            right -= w;
+            rect(right, 1, w, 12, k ? RGB(56, 112, 232) : RGB(224, 56, 56)); // color_of()'s team colors
+            text(right + w / 2, 7, t, WHITE);
+            right -= 3;
         }
     } else {
         snprintf(t, sizeof t, "%d left", left);
         text_at(GW - 6 - text_width(t), 7, t, WHITE);
     }
     if (mine && mine->snowman) {
-        if (!g->ending) text_at(6, 7, m->endless ? mine->warm ? "Almost back..." : "Walk to a friend!" : stormy ? mine->wait ? "Snowman" : "A: Throw!" : mine->wait ? "Hit someone: back in!" : "A: Throw! Hit: back in", mine->wait && !m->endless ? WHITE : YELLOW);
+        if (!g->ending) text_at(6, 7, m->endless ? mine->warm ? "Almost back..." : "Walk to a friend!" : stormy ? mine->wait ? "Snowman" : "A: Throw!" : mine->wait ? m->teams ? "Hit the other team!" : "Hit someone: back in!" : "A: Throw! Hit: back in", mine->wait && !m->endless ? WHITE : YELLOW);
     } else if (mine) for (int i = 0; i < mine->hearts; i++) sprite(&art_heart, 0, 12 + i * 15, 7, 0);
     // between the rounds, when nothing flies
     if (rounds(m) && !g->round && g->t < 150) text(CX, 170, "Win 2 rounds!", RED);
+    else if (rounds(m) && m->teams && g->ending > SAME_MOMENT + 2 && !m->over) { // in teams (1 v 1): the team's one person, or the team
+        int n = 0, who = 0;
+        for (int p = 0; p < MAXP; p++) if (m->here[p] && m->team[p] == g->round_won - 1) { n++; who = m->who[p]; }
+        snprintf(t, sizeof t, n == 1 ? "%s wins the round!" : "%s team wins the round!", n == 1 ? names[who] : g->round_won == 1 ? "The red" : "The blue");
+        text(CX, 171, g->round_won ? t : "A tie! Nobody wins.", RED);
+    }
     else if (rounds(m) && g->ending > SAME_MOMENT + 2 && !m->over) {
         int best = best_now(m), winners = 0, who = 0;
         for (int p = 0; p < MAXP; p++) if (m->here[p] && m->score[p] % WIN == best) { winners++; who = m->who[p]; }
@@ -742,9 +789,9 @@ static int demo(const void *state, const Match *m, int p, int line) {
     const Guy *u = &g->guy[p], *s = &g->guy[0];
     int x = u->x / ONE, y = u->y / ONE, tap = m->tick % 8 < 4 ? BTN_A : 0, near = -1, best = 9999, tx, ty;
     if (g->ending) return 0;
-    if (u->snowman) { // in front of the nearest person, and throw
+    if (u->snowman) { // in front of the nearest person (in teams of the other team), and throw
         int flat = abs(y) > g->hh;
-        for (int q = 0; q < MAXP; q++) if (in(g, m, q)) { int d = abs(g->guy[q].x / ONE - x) + abs(g->guy[q].y / ONE - y); if (d < best) { best = d; near = q; } }
+        for (int q = 0; q < MAXP; q++) if (in(g, m, q) && !friends(m, p, q)) { int d = abs(g->guy[q].x / ONE - x) + abs(g->guy[q].y / ONE - y); if (d < best) { best = d; near = q; } }
         if (near < 0) return 0;
         int dx = g->guy[near].x / ONE - x, dy = g->guy[near].y / ONE - y, off = flat ? dx : dy;
         if (abs(off) < 7) return u->wait || m->endless ? 0 : tap;
@@ -765,8 +812,8 @@ static int demo(const void *state, const Match *m, int p, int line) {
         if (found) { tx = (part == 0 || part == 3 ? -1 : 1) * 30; ty = part < 2 ? -20 : 20; }
     }
     if (g->heart > FALL && u->hearts < MAX_HEARTS && (line != 2 || p)) { tx = g->heart_x / ONE; ty = g->heart_y / ONE; }
-    if (p && line >= 0 && s->snowman && m->here[0]) { // the nearest friend stands in the way
-        for (int q = 1; q < MAXP; q++) if (in(g, m, q)) { int d = abs(g->guy[q].x - s->x) / ONE + abs(g->guy[q].y - s->y) / ONE; if (d < best) { best = d; near = q; } }
+    if (p && line >= 0 && s->snowman && m->here[0]) { // the nearest friend stands in the way (in teams someone of the other team: its ball flies through friends)
+        for (int q = 1; q < MAXP; q++) if (in(g, m, q) && !friends(m, 0, q)) { int d = abs(g->guy[q].x - s->x) / ONE + abs(g->guy[q].y - s->y) / ONE; if (d < best) { best = d; near = q; } }
         if (near == p) {
             friend = 1;
             tx = clampi(s->x / ONE, 30 - g->hw, g->hw - 30); ty = clampi(s->y / ONE, 30 - g->hh, g->hh - 30);
@@ -798,9 +845,9 @@ static int cpu(const void *state, const Match *m, int p) {
     if (g->ending) return 0;
     if (k) return k < 6 ? m->held[p] : m->held[p] & 15;
     if (!u->snowman && luck(m, p, 40, m->tick / 14) < 12) return m->held[p] & 15; // a moment of not looking
-    if (u->snowman) { // in front of somebody, and throw
+    if (u->snowman) { // in front of somebody (in teams of the other team), and throw
         int flat = abs(y) > g->hh;
-        for (int q = 0; q < MAXP; q++) if (in(g, m, q)) {
+        for (int q = 0; q < MAXP; q++) if (in(g, m, q) && !friends(m, p, q)) {
             int d = abs(g->guy[q].x / ONE - x) + abs(g->guy[q].y / ONE - y) + luck(m, p, q, m->tick / 200) / 2;
             if (d < best) { best = d; near = q; }
         }
@@ -832,7 +879,7 @@ static int cpu(const void *state, const Match *m, int p) {
     int n = 0;
     for (int i = 0; i < BALLS; i++) {
         const Ball *b = &g->ball[i];
-        if (!b->kind || b->owner == p + 1) continue;
+        if (!b->kind || b->owner == p + 1 || (b->owner && friends(m, p, b->owner - 1))) continue; // in teams a friend's ball flies through
         int dx = b->x - u->x, dy = b->y - u->y, key = i * 8 + g->round + (m->endless ? g->t / 300 * 512 : 0);
         unsigned eye = luck(m, p, key, abs(b->vx) + (b->warn ? 0 : 1));
         if (b->warn > 8 + (int)eye / 6) continue;
@@ -878,4 +925,6 @@ static int fun(const void *state, const Match *m, char *t, int size) {
 
 static const Endless together = { "Dodge every wave together!", { "+: Move. Hearts give +1 life", "A: Roll through snowballs", "Out? Go to a friend: back in!" }, "waves", 1, 0 };
 const GameDef game_dodge = { "Snowball Dodge", "Dodge! Last one in wins!", { "+: Move. Hearts give +1 life", "A: Roll through snowballs", "Out? A: Throw. Hit = back in!" },
-                             10, 0, SONG_AVALANCHE, GAME(Dodge), start, step, draw, TEAMS_NO, icon, demo, cpu, &together, .result = result, .fun = fun };
+                             10, 0, SONG_AVALANCHE, GAME(Dodge), start, step, draw, TEAMS_CAN, icon, demo, cpu, &together, .result = result, .fun = fun,
+                             .add_up = 1, .own = "stars", // in teams (0142): a star for every round won still on the ice, the team's added up
+                             .team_goal = "Dodge! Last team in wins!", .team_how = { "+: Move. Hearts give +1 life", "A: Roll through snowballs", "Out? Hit the other team: back in!" } };

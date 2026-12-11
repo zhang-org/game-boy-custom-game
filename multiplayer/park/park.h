@@ -39,7 +39,8 @@ typedef struct {
     uint16_t held[MAXP];    // buttons down now (0 for someone who left)
     uint16_t pressed[MAXP]; // buttons that went down this frame
     int32_t teams;          // 1: this time it's played in two teams (only if the game's .teams allows it)
-    uint8_t team[MAXP];     // 0 red, 1 blue. Random teams are at most one apart, but teams chosen by hand can be uneven (1 against 4, 0132); people can leave.
+    uint8_t team[MAXP];     // 0 red, 1 blue. Random teams are at most one apart, but teams chosen by hand can be uneven (1 against 4, 0132; with .add_up or in a Team Party at most half of who fits on a team, and CPUs even them out as long as they fit); people can leave.
+                            // Team Party (0142): every game of the party is played in the party's teams, also 1 v 1 (2 people) in a TEAMS_CAN game
                             // At least one on each team at the start. The game gives a team's people the same score
     uint8_t lag[MAXP];      // BUTTON DELAY (0134): how many frames late person p's buttons reach the game in this frame. A press in m->pressed[p] now was made
                             // m->lag[p] frames ago on their Miyoo, when they saw the picture of frame m->tick - m->lag[p]. 0 for CPUs and for people a CPU plays for;
@@ -91,7 +92,7 @@ typedef struct {
     const char *unit;       // behind the number: "points", "goals", "off". "1 point" loses the s by itself. NULL: just the number
     int (*result)(const void *state, const Match *m, int p, char *t, int size); // instead of .shows: write anything short (at most 50 px) for person p. 0: nothing
     int balance;            // 1: when played in random teams, the room adds a CPU to the smaller team so both are the same size (if one fits in .max), and takes it away after.
-                            // Not when the host chose the teams by hand: then uneven teams are on purpose. A game's own help for the smaller team stays
+                            // Not when the host chose the teams by hand: then uneven teams are on purpose (but see .add_up). A game's own help for the smaller team stays
     int unused;             // BTN_A and/or BTN_B if the game never uses that button: the how-to picture of the Miyoo leaves it out
     const char *own;        // team games: the unit of m->own[p], "goals", "points", "cookies". NULL: the people have no number of their own (see TEAM RESULTS below)
     int own_time;           // 1: m->own[p] is a time in frames, smaller is better, shown like "12.4 s" (Reindeer Relay's splits, 0134). OWN_NONE still shows "-", last
@@ -105,6 +106,8 @@ typedef struct {
     const char *best_unit;  // behind the number: "lanes", "m", "%". NULL: .own for BEST_OWN, otherwise .unit
     int (*best_of)(const void *state, const Match *m, int p); // instead of .best: person p's number, 0 or less: none this time. Only reads, like draw()
     int (*fun)(const void *state, const Match *m, char *t, int size); // one short line about this game for its results page: "Longest rally: 14". 0: none
+    int add_up;             // 1: the team version adds everyone's numbers up (0142, see ADDING UP below). The room then always evens the teams with CPUs, also when
+                            // the host chose them by hand, and the team's total on the results page is m->score with the unit .own
 } GameDef;
 enum { TEAMS_NO, TEAMS_CAN, TEAMS_ALWAYS };
 enum { BEST_NONE, BEST_SCORE, BEST_SHOWN, BEST_OWN }; // GameDef.best: m->score[p], m->shown[p] or m->own[p]
@@ -119,6 +122,15 @@ enum { SHOWS_NOTHING, SHOWS_SCORE, SHOWS_NUMBER, SHOWS_TIME, SHOWS_SECONDS };
 //     g->score[t]++; for (int q = 0; q < MAXP; q++) if (m->team[q] == t) m->score[q] = g->score[t]; // the team's goals
 //     if (shooter >= 0) m->own[shooter]++;                                                         // and who scored it
 // Versus (not in teams) the page is as before: .own isn't used.
+// ADDING UP (0142): team versions of versus games (.teams = TEAMS_CAN, .add_up = 1, .own = "points"). Played alone, nothing changes: keep the old rules, score,
+// shown and .shows exactly as they were (.shows/.result are only used for versus then). In teams, every person's own number goes in m->own[p], and after
+// every change team_sum(m) gives everyone their team's total as m->score (the places come from it, as always). The teams are always the same size
+// (the room adds CPUs), so adding up is fair. The results page shows the total with .own's unit at the top, and everyone's m->own under it. Examples:
+//     Points games (Penguin Slide):   if (m->teams) { m->own[p] = g->points[p]; team_sum(m); } else m->score[p] = g->points[p];
+//     Races (Sled Race), at the line: if (m->teams) { m->own[p] = place_points(m, ++g->finished); team_sum(m); }  // 1st of 6 gets 6, 2nd 5 ... last 1; never finished: 0
+//     Distance (Road Crossing):       if (m->teams) { m->own[p] = g->lanes[p]; team_sum(m); }
+//     Survival (Snowball Dodge):      a round ends when team_count(m, t) of those still in is 0 for a team; count it yourself from the state (team_count counts m->here)
+// team_sum() and place_points() only read and write the Match, with whole numbers: fine in step(). Both only make sense when m->teams is 1.
 // RECORDS (0140). Each Miyoo keeps its own person's bests, a top 5 per crowd size (like the endless games), on the Records page's Bests tab.
 // A game with a clear number says which one with .best (or .best_of): after a game that was played to the end, this Miyoo's person's number goes in,
 // if it is more than 0 (or not OWN_NONE) and no CPU played for them. A new first place gets a "Best!" tag next to their number on the results page.
@@ -152,6 +164,8 @@ int icos(int angle);
 int isqrt(int64_t v);
 int iatan(int dy, int dx);                      // direction as an angle 0-255
 int count_here(const Match *m);
+void team_sum(Match *m);                        // in teams: everyone's m->score becomes their team's m->own added up (OWN_NONE counts 0). People who left still count. See ADDING UP
+int place_points(const Match *m, int place);    // a finishing place (1 is first) as points: with N players (m->players) 1st gets N, 2nd N-1 ... at least 1. 0 or less: 0 (didn't finish)
 static inline int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 // ---- for draw(). Everything is cut off at the picture's edge. Sprites and centered text: x, y is the MIDDLE.

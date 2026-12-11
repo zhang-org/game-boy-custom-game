@@ -22,3 +22,19 @@ They are playable in Team Party Mode, and also on their own (the Teams tab, rand
 - **Survival games** (Snowball Dodge, Hot Present): a round ends when one team has nobody left, and that team loses the round. Rounds stay as they are. In Hot Present you can pass to anyone, friends too.
 - **Not changed:** the rules of each game played alone (points, rounds, time).
 - **Results:** a team page shows each person's own number, as in the team games now (.own).
+
+## Built (version 21)
+- **Party Mode settings:** the 4th lobby button ("5 games" / "5 in teams") opens a box with two rows: Games (3/5/10) and Teams (No teams / Random teams / Choose teams). Teams are made once, on a "Teams for the party" screen if chosen by hand, and kept for every game. A party CPU evens the teams and goes after the podium.
+- **Even teams:** in a Team Party and in add-up games, a team can have at most 5 people (or half the game's max). The teams screen says "At most 5 on a team!" and won't start. If the host goes on anyway, people are moved to the smaller team at random.
+- **Scoring:** +1 per game to the winning team (both in a tie), with a tally in the top right of the results page. A tie after the last game plays a Decider: at most 3, then the podium shows a tie. The podium shows the winning team. Every person on it gets a Party win; CPUs never do.
+- **New `.add_up` games** (TEAMS_CAN, CPUs always even the teams; helpers `team_sum()` and `place_points()`):
+  - Penguin Slide: points added up.
+  - Stop the Clock: points added up; equal totals are a tie.
+  - Find the Elf: the first team to find 5 elves wins.
+  - Sled and Skate: place points, from N for 1st down to 1 for last.
+  - Red Light: place points for reaching the presents; the game still ends when 3 have arrived.
+  - Road Crossing: lanes added up. When a team is out, the other team plays on until it passes them (a "team chase").
+  - Gingerbread Race: metres added up.
+  - Snowball Dodge: a round is lost when a team has nobody left on the ice; stars for rounds won. 2 v 2 and up is one long round, as when played alone.
+  - Hot Present: the team with nobody left loses; you can pass to anyone.
+- **Played alone,** all ten games give the same score lines as before.

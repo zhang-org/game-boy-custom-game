@@ -15,6 +15,9 @@
 // After the round everyone's stopped time is shown, the closest last. Of the clocks stopped by 0 (by yourself or someone
 // else), the closest gets 3 points, the next 2, the next 1.
 // Three rounds; the clock hides a little sooner each round (4, 3.5, then 3 s). Equal points: less time off in total is better.
+// Teams (0142, .add_up): the same rounds and points, and every button still stops its owner's clock, a friend's too. Your points
+// go in m->own and your team's score is its people's points added up (the room evens the teams with CPUs); equal totals are a tie.
+// Buttons are in their team's color, the teams' totals show at the top right, and CPUs only stop the other team's clocks.
 // This is the example game: a state struct, start, step, draw, and the GameDef at the bottom.
 #include "../park.h"
 
@@ -96,11 +99,12 @@ static int pressing(const Clock *g, const Match *m, int p) {
 }
 static int over_shelf(const Clock *g, int x) { return g->shelf && x >= SHELF_L * ONE && x <= SHELF_R * ONE; }
 
-static void score(Clock *g, Match *m) { // points first; equal points: less time off is better
+static void score(Clock *g, Match *m) { // points first; equal points: less time off is better. Teams: the team's points added up
     for (int p = 0; p < MAXP; p++) {
-        m->score[p] = g->won[p] * 4096 - clampi(g->total[p], 0, 4095);
+        if (m->teams) m->own[p] = g->won[p]; else m->score[p] = g->won[p] * 4096 - clampi(g->total[p], 0, 4095);
         m->shown[p] = g->total[p];
     }
+    team_sum(m);
 }
 static void give_points(Clock *g, Match *m) {
     int n = count_here(m);
@@ -329,6 +333,18 @@ static void draw(const void *state, const Match *m, int me) {
     draw_room(g);
     snprintf(t, sizeof t, "Round %d of %d", (int)g->round + 1, ROUNDS);
     text_at(4, 7, t, WHITE);
+    if (m->teams) { // the teams' points added up, top right: red, then blue. They change when the totals show under the buttons
+        int total[2] = { 0, 0 }, right = GW - 3;
+        for (int p = 0; p < MAXP; p++) if (m->own[p] != OWN_NONE) total[m->team[p] & 1] += m->own[p] - (g->phase == ANSWER && g->t < TOTALS ? g->points[p] : 0);
+        for (int b = 1; b >= 0; b--) {
+            snprintf(t, sizeof t, "%d", (int)total[b]);
+            int w = text_width(t) + 8;
+            right -= w;
+            rect(right, 0, w, 14, b ? RGB(24, 56, 144) : RGB(136, 24, 32)); rect(right + 1, 1, w - 2, 12, b ? RGB(56, 112, 232) : RGB(224, 56, 56));
+            text(right + w / 2, 7, t, WHITE);
+            if (b) { right -= 9; text(right + 4, 7, "-", WHITE); right -= 1; }
+        }
+    }
     draw_clock(g, m);
     // everyone, the lowest first so people on heads are in front
     for (int row = FLOOR; row >= 0; row--)
@@ -451,18 +467,20 @@ static int cpu(const void *state, const Match *m, int p) {
     int when = START + luck(s, p, 1, 91) + luck(s, p, 2, 91) - 90; // up to 1.5 s off, mostly less: about half the time over 0
     if (!luck(s, p, 3, 6)) when += luck(s, p, 4, 2) ? 70 : -70;     // lost count
     int victim = -1, others = 0;
-    for (int q = 0; q < MAXP; q++) others += q != p && m->here[q];
-    if (g->round && others >= 2 && !luck(s, p, 5, 6)) {             // a bit of mischief
+    for (int q = 0; q < MAXP; q++) others += q != p && m->here[q] && (!m->teams || m->team[q] != m->team[p]); // in teams only the other team's
+    if (g->round && others >= (m->teams ? 1 : 2) && !luck(s, p, 5, 6)) { // a bit of mischief
         int k = luck(s, p, 6, others);
-        for (int q = 0; q < MAXP; q++) if (q != p && m->here[q] && !k--) { victim = q; break; }
+        for (int q = 0; q < MAXP; q++) if (q != p && m->here[q] && (!m->teams || m->team[q] != m->team[p]) && !k--) { victim = q; break; }
     }
     return plan(g, m, p, when, victim, START - 400 + luck(s, p, 7, 120));
 }
-// Everyone waits next to their button and steps on near 0, and seat 1 runs over to stop seat 3's clock first, hopping over buttons
+// Everyone waits next to their button and steps on near 0, and seat 1 runs over to stop seat 3's clock first (in teams: seat 3 or 2,
+// whichever is on the other team), hopping over buttons
 static int demo(const void *state, const Match *m, int p, int line) {
     static const int16_t error[4] = { -5, -25, 20, -40 }; // seat 2 goes over
     (void)line; // the round has its own order, and the how-to lines follow it
-    return plan(state, m, p, START + error[p & 3], p == 1 ? 3 : -1, 260);
+    int victim = m->teams && m->team[3] == m->team[1] ? 2 : 3;
+    return plan(state, m, p, START + error[p & 3], p == 1 ? victim : -1, 260);
 }
 
 // The results page: the places come from the points, and equal points from less time off, so show both. With more than 5 people
@@ -489,5 +507,7 @@ static int fun(const void *state, const Match *m, char *t, int size) {
 
 const GameDef game_clock = { "Stop the Clock", "Stop it just before 0!",
                              { "+: Step on your button before 0", "A: Jump over buttons", "+: Walk onto theirs to stop them" },
-                             10, 0, SONG_NONE, GAME(Clock), start, step, draw, TEAMS_NO, icon, demo, cpu, // no music: it would help or spoil the counting
-                             .result = result, .unused = BTN_B, .fun = fun };
+                             10, 0, SONG_NONE, GAME(Clock), start, step, draw, TEAMS_CAN, icon, demo, cpu, // no music: it would help or spoil the counting
+                             .result = result, .unused = BTN_B, .fun = fun,
+                             .own = "points", .add_up = 1, .team_goal = "Most points together wins!",
+                             .team_how = { "+: Step on your button before 0", "A: Jump over buttons", "+: Stop the other team's clocks" } };

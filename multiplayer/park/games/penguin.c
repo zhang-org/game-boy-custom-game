@@ -4,6 +4,8 @@
 // everyone else still on the dock 1. The last round counts double. The ice changes every round: normal, smooth (you slide farther)
 // or fresh snow (you stop sooner), and the dock is a bit longer or shorter. One button, everyone at once, one screen.
 // Round 1 starts right after the room's own 3, 2, 1 (it only shows "GO!"); rounds 2 to 5 count "Ready... Set... GO!" first.
+// Teams (0142, .add_up): the same rounds and points, but everyone's points go in m->own and the team's score is its people's
+// points added up (the room evens the teams with CPUs). The lanes show your own points, the top right the two teams' totals.
 #include "../park.h"
 
 enum { ROUNDS = 5, READY = 110, LIMIT = 8 * 60, REVEAL = 240, SHOWN = 30, // frames: before GO, to get going, the answer, when the points show
@@ -52,8 +54,9 @@ static void give_points(Penguin *g, Match *m) {
         s->points = s->st != STOPPED ? 0 : !s->place ? 3 : s->place == 1 && m->players > 2 ? 2 : 1;
         s->points *= last_round(g) ? 2 : 1;
         if (s->st == STOPPED && (!g->close || off(g, p) < g->close - 1)) { g->close = off(g, p) + 1; g->close_who = p; } // only counted
-        m->score[p] += s->points;
+        if (m->teams) m->own[p] += s->points; else m->score[p] += s->points;
     }
+    team_sum(m); // teams: everyone's score is their team's points added up (nothing when alone)
 }
 
 static void step(void *state, Match *m) {
@@ -204,24 +207,39 @@ static void draw(const void *state, const Match *m, int me) {
         if (!g->lane[p] || !m->here[p]) continue;
         int cy = lane_y(g, p, NULL), shown = g->phase == ANSWER && g->t >= SHOWN;
         disc(6, cy, 4, 4, shade_of(m, p)); disc(6, cy, 3, 3, color_of(m, p));
-        snprintf(t, sizeof t, "%d", (int)(m->score[p] - (g->phase == ANSWER && !shown ? g->s[p].points : 0)));
+        snprintf(t, sizeof t, "%d", (int)((m->teams ? m->own[p] : m->score[p]) - (g->phase == ANSWER && !shown ? g->s[p].points : 0))); // teams: your own points
         text(19, cy, t, p == me ? RED : DARK);
         if (shown && g->s[p].st == STOPPED) { snprintf(t, sizeof t, "+%d", (int)g->s[p].points); text(clampi((g->s[p].x >> 8) + 15, 0, GW - 12), cy - 1, t, g->s[p].place ? WHITE : YELLOW); }
     }
     // the top line
     static const char *const kinds[3] = { "Ice", "Smooth ice: you slide far!", "Fresh snow: you stop soon" };
+    static const char *const short_kinds[3] = { "Ice", "Smooth ice!", "Fresh snow!" }; // teams: shorter, next to the totals
+    int mid = 120;
+    if (m->teams) { // the teams' points added up, top right: red, then blue. Before they show, without this round's
+        int total[2] = { 0, 0 }, right = GW - 3;
+        for (int p = 0; p < MAXP; p++) if (m->own[p] != OWN_NONE) total[m->team[p] & 1] += m->own[p] - (g->phase == ANSWER && g->t < SHOWN ? g->s[p].points : 0);
+        for (int b = 1; b >= 0; b--) {
+            snprintf(t, sizeof t, "%d", (int)total[b]);
+            int w = text_width(t) + 8;
+            right -= w;
+            rect(right, 2, w, 14, b ? RGB(24, 56, 144) : RGB(136, 24, 32)); rect(right + 1, 3, w - 2, 12, b ? RGB(56, 112, 232) : RGB(224, 56, 56));
+            text(right + w / 2, 9, t, WHITE);
+            if (b) { right -= 9; text(right + 4, 9, "-", WHITE); right -= 1; }
+        }
+        mid = right / 2 + 1; // the top line in the room that's left
+    }
     if (g->phase == ANSWER && g->t >= SHOWN) {
         int winners = 0, who = 0, at = 0;
         for (int p = 0; p < MAXP; p++) if (m->here[p] && g->s[p].st == STOPPED && !g->s[p].place) { winners++; who = m->who[p]; at = off(g, p); }
         cm_text(d, sizeof d, at);
         if (winners == 1) snprintf(t, sizeof t, "Closest: %s, %s", names[who], d);
         else snprintf(t, sizeof t, winners ? "A tie! %s" : "Everyone fell in!", d);
-        text(120, 9, t, YELLOW);
+        text(mid, 9, t, YELLOW);
     } else {
-        if (last_round(g)) snprintf(t, sizeof t, "Last round: double points!");
+        if (last_round(g)) snprintf(t, sizeof t, m->teams ? "Last round: double!" : "Last round: double points!");
         else if (g->kind == ICE) snprintf(t, sizeof t, "Round %d of %d", (int)g->round + 1, ROUNDS);
-        else snprintf(t, sizeof t, "Round %d: %s", (int)g->round + 1, kinds[g->kind]);
-        text(120, 9, t, last_round(g) ? YELLOW : WHITE);
+        else snprintf(t, sizeof t, "Round %d: %s", (int)g->round + 1, (m->teams ? short_kinds : kinds)[g->kind]);
+        text(mid, 9, t, last_round(g) ? YELLOW : WHITE);
     }
     if (g->phase == GET_READY && g->t >= READY - 60) text_big(120, 92, g->t < READY - 30 ? "Ready..." : "Set...", WHITE, 2);
     if (g->phase == RUN && g->t < 40) text_big(120, 92, "GO!", YELLOW, 2);
@@ -285,6 +303,9 @@ static int cpu(const void *state, const Match *m, int p) {
     return stops_at(g, s) < (g->edge - aim) * ONE ? BTN_A : 0;
 }
 
+// Records (0140): your own points, also in teams (where m->score is the team's)
+static int own_points(const void *state, const Match *m, int p) { (void)state; return m->teams ? m->own[p] : m->score[p]; }
+
 // The results page's fun line (0140): the closest stop of the game, if it was under a metre
 static int fun(const void *state, const Match *m, char *t, int size) {
     const Penguin *g = state;
@@ -296,5 +317,6 @@ static int fun(const void *state, const Match *m, char *t, int size) {
 }
 
 const GameDef game_penguin = { "Penguin Slide", "Stop closest to the edge!", { "Hold A: Run and belly-slide", "Let go of A to stop", "Too far? Splash! No points" },
-                               10, 0, SONG_FLAPPY, GAME(Penguin), start, step, draw, TEAMS_NO, icon, demo, cpu, .charge = 1, .shows = SHOWS_SCORE, .unit = "points", .unused = BTN_B,
-                               .best = BEST_SCORE, .fun = fun };
+                               10, 0, SONG_FLAPPY, GAME(Penguin), start, step, draw, TEAMS_CAN, icon, demo, cpu, .charge = 1, .shows = SHOWS_SCORE, .unit = "points", .unused = BTN_B,
+                               .best = BEST_SCORE, .best_of = own_points, .fun = fun,
+                               .own = "points", .add_up = 1, .team_goal = "Most points together wins!" };
