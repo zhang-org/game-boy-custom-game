@@ -533,6 +533,8 @@ int main(int argc, char **argv) {
         assert(d->size <= GAME_BYTES && strlen(d->name) <= 16 && strlen(d->goal) <= 38);
         if (text_width(d->goal) > 165 && !(d->endless && d->endless->only)) printf("  goal is too wide: %d pixels of 165\n", text_width(d->goal)); // the lobby's box
         for (int i = 0; i < 3; i++) if (d->how[i] && text_width(d->how[i]) > 190) printf("  how-to line %d is too wide\n", i + 1);
+        if (d->team_goal && text_width(d->team_goal) > 165) printf("  team goal is too wide: %d pixels of 165\n", text_width(d->team_goal));
+        for (int i = 0; i < 3; i++) if (d->team_how[i] && text_width(d->team_how[i]) > 190) printf("  team how-to line %d is too wide\n", i + 1);
         one_game(g, 2, 0, argc > 2 ? argv[2] : NULL);
         if (d->max > 2) one_game(g, d->max, 0, argc > 2 ? argv[2] : NULL);
         one_game(g, d->max, 1, NULL);

@@ -17,7 +17,8 @@ int lobby_size(int c) { return PLAIN(c) == PARTY ? PARTY_MAX : games[PLAIN(c)]->
 int least(int c) { return c & ENDLESS ? games[PLAIN(c)]->endless->min : 2; }
 const char *game_name(int c) { return PLAIN(c) == PARTY ? "Party Mode" : games[PLAIN(c)]->name; }
 const char *game_goal(int c) { return c == PARTY ? "Random games, one winner" : c & ENDLESS ? games[PLAIN(c)]->endless->goal : games[c]->goal; }
-static const char *const *how_lines(const Room *r) { const GameDef *d = games[r->game]; return r->m.endless && d->endless->how[0] ? d->endless->how : d->how; }
+static const char *const *how_lines(const Room *r) { const GameDef *d = games[r->game]; return r->m.endless && d->endless->how[0] ? d->endless->how : r->m.teams && d->team_how[0] ? d->team_how : d->how; }
+static const char *goal_in(int c, int teams) { return teams && c != PARTY && !(c & ENDLESS) && games[c]->team_goal ? games[c]->team_goal : game_goal(c); } // played in teams: GameDef.team_goal
 static int together(const Room *r) { return r->m.endless || games[r->game]->together; }
 static void choose(Room *r, int c) { r->game = PLAIN(c); r->endless = c != PARTY && c & ENDLESS && games[r->game]->endless; }
 int color_of(const Match *m, int p) { return m->teams ? m->team[p] ? RGB(56, 112, 232) : RGB(224, 56, 56) : seat_color[p]; }
@@ -761,7 +762,7 @@ void ui_pick(const Room *r, int me, int at, int tab, int here, int filter, int g
         kind_tag(g, tab == TAB_TEAMS, 18 + text_width(game_name(g)), 137);
         snprintf(t, sizeof t, max > 2 ? "%d-%d" : "2", least(g), max); // how many people
         text_at(228 - text_width(t), 137, t, DARK); sprite(&art_mini[pick_order[0]], MINI_DOWN, 218 - text_width(t), 137, 0);
-        if (best && tick / 180 & 1) { score_text(t, sizeof t, "Best: ", best, PLAIN(g)); text(120, 153, t, RED); } else text(120, 153, game_goal(g), DARK);
+        if (best && tick / 180 & 1) { score_text(t, sizeof t, "Best: ", best, PLAIN(g)); text(120, 153, t, RED); } else text(120, 153, goal_in(g, tab == TAB_TEAMS), DARK);
     } else { snprintf(t, sizeof t, here == 1 ? "No games here for 1 person" : "No games here for %d people", here); text(120, 146, t, DARK); }
     // the order of every hint: A, B, X, Y, L/R, START, SELECT. L/R is left out when it doesn't fit: the tabs show L and R
     int top5 = g != PARTY && g & ENDLESS;
@@ -823,7 +824,7 @@ static void draw_lobby(const Room *r, int me) {
     } else if (beat) score_text(t, sizeof t, "To beat: ", best, r->game);
     else if (!me && real < 2 && few > 1) snprintf(t, sizeof t, ui_code ? "Tell the others the code" : "Others press \"Join a game\"");
     else if (r->game == PARTY) snprintf(t, sizeof t, "%d random games", lengths[r->party]);
-    else snprintf(t, sizeof t, "%s", game_goal(choice(r)));
+    else snprintf(t, sizeof t, "%s", goal_in(choice(r), team_mode(r) != 0));
     if (text_width(t) < 168) text_at(64, 32, t, beat ? RED : DARK);
     if (ui_code) { snprintf(t, sizeof t, "Code %s", ui_code); ui_tag(222 - text_width(t), 8, t, GREEN_TAG); }
     for (int c = 0; c < 10; c++) {
@@ -940,6 +941,8 @@ static int demo_buttons(const GameDef *d, const char *const *how, int p) {
     char key = demo.line < 0 ? '+' : *how[demo.line];
     return dirs[(m->tick / 40 * 3 + p * 5) & 7] | (key != 'B' && (m->tick + p * 23) % 60 < 14 ? BTN_A : 0) | (key != 'A' && (m->tick + p * 31) % 90 > 80 ? BTN_B : 0);
 }
+#define DEMO_SKIP 0x8000 // a demo() that returns this for seat 0 (with its buttons) is fast-forwarded, up to 2 seconds a frame, until it stops: a how-to line about
+                         // something that comes late in a game can show it at once (Snow Fort's blizzard, 0137). Never reaches the game (GAME_KEYS)
 static void run_demo(const Room *r, int me) { // one step for every frame of the room
     const GameDef *d = games[r->game];
     Match *m = &demo.m;
@@ -961,6 +964,11 @@ static void run_demo(const Room *r, int me) { // one step for every frame of the
         for (int p = 0; p < m->players; p++) { int b = demo_buttons(d, how, p); m->pressed[p] = b & ~m->held[p]; m->held[p] = b; }
         d->step(demo.state, m);
         m->tick++;
+        for (int k = 0; k < 120 && d->demo && !m->over && d->demo(demo.state, m, 0, line) & DEMO_SKIP; k++) {
+            for (int p = 0; p < m->players; p++) { int b = demo_buttons(d, how, p); m->pressed[p] = b & ~m->held[p]; m->held[p] = b; }
+            d->step(demo.state, m);
+            m->tick++;
+        }
     }
     d->draw(demo.state, m, 0);
     for (int y = 0; y < 90; y++) for (int x = 0; x < 120; x++) { // half the size
@@ -1010,7 +1018,7 @@ static void draw_howto(const Room *r, int me) {
         int c = r->game | (m->endless ? ENDLESS : 0);
         ui_picture(c, 161, 25, 1, r->frame);
         kind_tag(c, m->teams, 180 - text_width(kinds[kind(c, m->teams)]) / 2, 69);
-        ui_wrap(141, 85, 92, game_goal(c), DARK);
+        ui_wrap(141, 85, 92, goal_in(c, m->teams), DARK);
         if (m->teams && in) ui_tag(141, 133, m->team[me] ? "You are BLUE" : "You are RED", team_colors[m->team[me]]);
     } else for (int i = 0; i < 3; i++) if (how_lines(r)[i]) {
         if (i == demo.line) rect(137, 22 + i * 40, 96, 40, RGB(255, 228, 136));
@@ -1107,7 +1115,7 @@ static void count_text(char *t, int size, int v, const char *unit, int brief) { 
     int n = unit && !brief ? (int)strlen(unit) : 0;
     if (v == OWN_NONE) { snprintf(t, size, "-"); return; }
     if (unit == OWN_TIME_UNIT) { snprintf(t, size, brief ? "%d.%d" : "%d.%d s", v / 60, v % 60 * 10 / 60); return; } // .own_time: "12.4 s"
-    if (n) snprintf(t, size, "%d %.*s", v, abs(v) == 1 && n > 1 && unit[n - 1] == 's' ? n - 1 : n, unit); else snprintf(t, size, "%d", v);
+    if (n) snprintf(t, size, *unit == '%' ? "%d%.*s" : "%d %.*s", v, abs(v) == 1 && n > 1 && unit[n - 1] == 's' ? n - 1 : n, unit); else snprintf(t, size, "%d", v); // "%": "45%" (Paint the Snow, 0137)
 }
 static const char *own_unit(const GameDef *d) { return d->own_time ? OWN_TIME_UNIT : d->own; } // the unit count_text() gets for m->own[]
 static int own_better(const GameDef *d, int a, int b) { // m->own[] value a goes before b: bigger, or with .own_time smaller; OWN_NONE last

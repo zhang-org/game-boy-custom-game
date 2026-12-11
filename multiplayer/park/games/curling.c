@@ -10,7 +10,9 @@
 // in the rings (touching the blue ring counts) that is closer than the other team's closest. The team that didn't score
 // throws last in the next end (the last stone is the best one); with no score, the team that threw last keeps that.
 // The first end's last stone is random. 2 ends. Ties are a shared place.
-// A turn that nobody plays is skipped after 12 seconds, so a game never waits for ever.
+// A turn that nobody plays is skipped after 12 seconds, so a game never waits for ever. Its last 5 seconds count down for
+// everyone (0137): a big blinking number over the thrower, "Hold A now! Skipped in 3" on the thrower's line, and "Bo is
+// skipped in 3" on everyone else's, with a tick each second for the thrower in the last 3, so nobody is surprised.
 // A let go of A is judged by the frame it was made (0134's button delay, m->lag).
 #include "../park.h"
 
@@ -18,8 +20,9 @@
 enum { TOP = 24, BOT = 152, MIDY = 88, STARTX = 26, HOG = 110, TEE = 188, BACK = 222, R = 5, RING3 = 8, RING2 = 19, RING1 = 30, AIMX = TEE - STARTX };
 enum { CURL = 6, CURLMAX = 3, CURL3 = 20 }; // CURL: the sideways push each frame for each step of curl, 1/4096 px; the strongest (3) pushes CURL3.
                                             // Strong (2) bends about 20 px by the target, very strong about 33
-enum { FR = 48, FR_SWEEP = 40, SWEEP = 10, CHARGE = 10, FULL = 1000, THINK = 12 * 60, LONGEST = 16 * 60, SETTLE = 40, AIMMAX = 96 };
-// FR: how much a stone slows each frame (FR_SWEEP while swept). CHARGE: the marker per frame, of FULL (15 before 0134). THINK: frames for a turn
+enum { FR = 48, FR_SWEEP = 40, SWEEP = 10, CHARGE = 10, FULL = 1000, THINK = 12 * 60, HURRY = 5 * 60, LONGEST = 16 * 60, SETTLE = 40, AIMMAX = 96 };
+// FR: how much a stone slows each frame (FR_SWEEP while swept). CHARGE: the marker per frame, of FULL (15 before 0134). THINK: frames for a turn,
+// HURRY: its last frames, when everyone sees the countdown
 enum { STONES = 4, MAXS = 2 * STONES, ENDS = 2 }; // stones per team in an end
 enum { AIM, SLIDE, SCORE };
 enum { NEWS_NONE, NEWS_SHORT, NEWS_OUT, NEWS_SLOW };
@@ -435,10 +438,18 @@ static void draw(const void *state, const Match *m, int me) {
         snprintf(t, sizeof t, "%s throw%s last", who, strcmp(who, "You") ? "s" : "");
         text(120, 59, t, g->lead ? RED : BLUE);
     }
-    // the clock for a slow turn
-    if (g->phase == AIM && !g->charging && g->t >= THINK - 300 && p >= 0) { seconds_left(t, sizeof t, THINK - g->t); text_big(STARTX - 4, MIDY - 30, t, RED, 2); }
+    // the clock for a slow turn (0137): its last 5 seconds, big over the thrower on a dark box, and in words on the line below the ice
+    int hurry = g->phase == AIM && !g->charging && g->t >= THINK - HURRY && p >= 0 && m->here[p];
+    if (hurry) {
+        seconds_left(t, sizeof t, THINK - g->t);
+        int w = text_width(t) * 2 + 8;
+        rect(STARTX - 4 - w / 2, MIDY - 44, w, 20, RGB(24, 24, 40));
+        text_big(STARTX - 4, MIDY - 28, t, (THINK - g->t) / 10 % 6 ? RED : YELLOW, 2); // a blink each second
+    }
     // what to do
-    if (mine_turn && g->phase == AIM) text_at(6, BOT - 9, g->charging ? "Let go of A to slide!" : "+: Aim, curl   Hold A: Power", g->charging ? RED : DARK);
+    if (mine_turn && g->phase == AIM && hurry) { snprintf(t, sizeof t, "Hold A now! Skipped in %d", (THINK - g->t + 59) / 60); text_at(6, BOT - 9, t, RED); }
+    else if (hurry) { snprintf(t, sizeof t, "%s is skipped in %d", names[m->who[p]], (THINK - g->t + 59) / 60); text_at(6, BOT - 9, t, RED); }
+    else if (mine_turn && g->phase == AIM) text_at(6, BOT - 9, g->charging ? "Let go of A to slide!" : "+: Aim, curl   Hold A: Power", g->charging ? RED : DARK);
     else if (g->phase == SLIDE && me >= 0 && m->here[me] && same_side(g, me, g->thrower) && g->sliding >= 0 && g->s[g->sliding].live && (g->s[g->sliding].vx || g->s[g->sliding].vy))
         text_at(6, BOT - 9, "B B B: Sweep!", RED);
     else if (g->phase == AIM && me >= 0 && m->here[me] && thrower_for(g, m, g->turn + 1) == me) text_at(6, BOT - 9, "You're next!", DARK);

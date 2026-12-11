@@ -262,7 +262,7 @@ static void step_pengs(Floe *g, Match *m) {
             for (int p = 0; p < MAXP; p++) // steps around people
                 if (on_floe(g, m, p) && abs(g->guy[p].x - q->x) < 10 * ONE && abs(g->guy[p].y - q->y) < 7 * ONE) { q->x = ox; q->y = oy; q->tx = -q->tx / 2; q->ty = -q->ty / 2; break; }
             if (q->x != ox) q->flip = q->x < ox;
-            if (q->st == P_LEAVE && !inside(g, q->x, q->y, 100)) { q->st = P_NONE; effect(g, FX_DIVE, q->x, q->y); sfx(m, SFX_SPLASH, EVERYONE); }
+            if (q->st == P_LEAVE && !inside(g, q->x, q->y, 100)) { q->st = P_NONE; effect(g, FX_DIVE, q->x, q->y); sfx(m, SFX_HOP, EVERYONE); } // a small hop: the splash is for a person or a present (0137)
             break;
         }
         case P_SLIDE:
@@ -271,7 +271,7 @@ static void step_pengs(Floe *g, Match *m) {
             q->vx -= q->vx / 12; q->vy -= q->vy / 12;
             q->x += q->vx; q->y += q->vy;
             if (q->vx) q->flip = q->vx < 0;
-            if (!inside(g, q->x, q->y, 100)) { q->st = P_NONE; effect(g, FX_DIVE, q->x, q->y); sfx(m, SFX_SPLASH, EVERYONE); }
+            if (!inside(g, q->x, q->y, 100)) { q->st = P_NONE; effect(g, FX_DIVE, q->x, q->y); sfx(m, SFX_HOP, EVERYONE); } // a small hop: the splash is for a person or a present (0137)
             break;
         }
     }

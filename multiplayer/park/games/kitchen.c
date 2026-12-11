@@ -10,6 +10,8 @@
 //      icing and the window on the right, and the cooks start half on each side: hand things over the middle counter.
 // The stars to reach are lower in the harder kitchens. A second A within 0.4 s on the spot where you just put something
 // down (or took it) does nothing, so mashing A never takes a cookie straight back out of the oven.
+// CPU cooks stand around more with more people (0137), so one person with CPUs doesn't always get 3 stars (measured with a
+// weak player and CPUs: 3 stars in about 55-90% of games with 3 to 10 people, was 85-100%). The star goals are the same.
 #include "../park.h"
 
 enum { CELL = 16, MW = 25, MH = 13, TICKETS = 6, FXS = 8, NOBODY = -1, SIZES = 4 };
@@ -699,12 +701,13 @@ static int job(const Kitchen *g, int p, char k, const Item *on, int side, int gi
     }
     return 0;
 }
-static int brain(const void *state, const Match *m, int p, int weak, int rush) { // rush: how keen it is to dash, 0 to 100
+static int brain(const void *state, const Match *m, int p, int weak, int rush) { // rush: how keen it is to dash, 0 to 100. weak 2: a CPU (slower with more people)
     const Kitchen *g = state;
     const Cook *c = &g->cook[p];
     int now = m->tick + (int)luck(m, p, 1, 0), held = m->held[p] & ~BTN_B;
     if (now % (weak ? 8 : 4)) return held;
-    if (weak && luck(m, p, 2, now / 150) < 30) return 0; // stands around for a moment
+    static const uint8_t idle[MAXP + 1] = { 30, 30, 30, 34, 40, 42, 47, 47, 49, 51, 53 }; // percent of the time a CPU stands around, by how many play (0137)
+    if (weak && (int)luck(m, p, 2, now / 150) < (weak > 1 ? idle[clampi(m->players, 0, MAXP)] : 30)) return 0; // stands around for a moment
     // how far every floor cell is from me
     int16_t dist[MH][MW];
     uint8_t qx[MH * MW], qy[MH * MW];
@@ -752,7 +755,7 @@ static int brain(const void *state, const Match *m, int p, int weak, int rush) {
     if (straight && m->tick - c->dash_at >= DASH + REST && (int)luck(m, p, 5, now / 4) < rush) keys |= BTN_B;
     return keys;
 }
-static int cpu(const void *state, const Match *m, int p) { return brain(state, m, p, 1, 10); }
+static int cpu(const void *state, const Match *m, int p) { return brain(state, m, p, 2, 10); }
 static int demo(const void *state, const Match *m, int p, int line) { return brain(state, m, p, 0, line == 0 ? 100 : 20); } // line 0: B dashes
 
 const GameDef game_kitchen = { "Cookie Kitchen", "Bake what they order!", { "+: Walk. B: Dash", "A: Take, put down, cut (3 times)", "A: Ice it the color they ordered" },

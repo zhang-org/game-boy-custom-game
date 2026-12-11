@@ -9,7 +9,7 @@
 // 2 players: first to 3 rounds (at most 5, and up to 2 more when it's a tie). 3 or 4: 4 rounds. 5 to 10: 3 rounds.
 // Up to 10 people. The pond grows with more people, up to nearly the whole screen, and never scrolls.
 // Teams: the last team with someone on the ice gets a point. First to 3 (5 people or more: first to 2). Bumping a team mate mostly stops you.
-// The smaller team starts with big tubes.
+// The smaller team starts with big tubes. In teams the goal and the how-to lines are the team ones (0137).
 // The pond is a real circle in the rules, so every seat is equal. Only the picture is flattened.
 #include "../park.h"
 
@@ -681,7 +681,10 @@ static int demo(const void *state, const Match *m, int p, int line) {
         int dx = (b->x - a->x) / U, dy = (b->y - a->y) / U;
         return (dx > 6 ? BTN_RIGHT : dx < -6 ? BTN_LEFT : 0) | (dy > 6 ? BTN_DOWN : dy < -6 ? BTN_UP : 0) | (best < 42 * 42 && (m->tick + p * 40) % 160 > 90 ? tap : 0);
     }
-    // The how-to page: seat 0 slides around, knocks seat 1 in, then falls in too and floats. Seats 1 and 3 slide off, seat 2 is the last one on the ice and wins
+    // The how-to page: seat 0 slides around, knocks seat 1 in, then falls in too and floats. Seats 1 and 3 slide off, seat 2 is the last one on the ice and wins.
+    // In teams (seats 0 and 2 against 1 and 3, so even: no big tubes to show): line 0 is the knock-in, line 1 seat 0 dashes into its team mate seat 2 and stops
+    if (m->teams && line == 2) return demo(state, m, p, -1);
+    if (m->teams) line = line ? 3 : 1;
     const Tube *one = &g->tube[1];
     if (p & 1 && g->tube[0].out) return BTN_RIGHT; // on to the next round
     if (p == 1) return a->hit ? 0 : go(a, 48, 0);
@@ -693,6 +696,12 @@ static int demo(const void *state, const Match *m, int p, int line) {
         return ux * ux + uy * uy > 44 * 44 ? go(a, 0, 0) : way[m->tick / 28 & 3];
     }
     if (line == 2) return BTN_DOWN | BTN_LEFT | tap;
+    if (line == 3) { // a dash into the team mate: you stop, they hardly move
+        const Tube *two = &g->tube[2];
+        int tx = two->x / U + 30, ty = two->y / U;
+        if (a->hot) return BTN_LEFT;
+        return abs(y - ty) < 9 && abs(x - tx) < 10 && !a->cool && !two->out ? BTN_LEFT | tap : go(a, tx, ty);
+    }
     if (one->out || one->hit) return m->tick % 180 < 108 && !a->cool && x > -12 ? BTN_LEFT | tap : go(a, -24, 34);
     if (a->hot) return BTN_RIGHT;
     return abs(y - one->y / U) < 11 && x < 30 && !a->cool ? BTN_RIGHT | tap : go(a, 8, one->y / U);
@@ -752,4 +761,5 @@ static int cpu(const void *state, const Match *m, int p) {
 
 
 const GameDef game_bumpers = { "Ice Bumpers", "Bump the others off the ice", { "+: Slide. Stay on the ice!", "A: Dash and knock them in", "Last one on the ice wins!" },
-                               10, 0, SONG_PARTY, GAME(Bumpers), start, step, draw, TEAMS_CAN, icon, demo, cpu, .shows = SHOWS_NUMBER, .unit = "knocked in", .own = "knocked in", .unused = BTN_B };
+                               10, 0, SONG_PARTY, GAME(Bumpers), start, step, draw, TEAMS_CAN, icon, demo, cpu, .shows = SHOWS_NUMBER, .unit = "knocked in", .own = "knocked in", .unused = BTN_B,
+                               .team_goal = "Keep your team on the ice!", .team_how = { "A: Knock the other team in", "Bump a teammate: you just stop", "Smaller team: big tubes at first" } };

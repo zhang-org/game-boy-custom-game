@@ -3,9 +3,11 @@
 // The next runner waits at the end of the leg. The track before them turns yellow, then green: press A while your
 // teammate is on the GREEN and you start with a big boost. Press on the yellow (too early) and you fumble the cane:
 // a short stop. Not pressing at all is a normal start. The team whose last runner crosses the line first wins.
-// A team of one (two people in the game) runs three legs: you, your team's reindeer, you again. The reindeer also runs
-// the leg of anyone who left. Results: the team's time, and under it everyone's own time for their leg, their split (0134), like
-// "12.4 s", fastest first; someone who ran two legs (a team of one) the two together. A leg cut short by the end is counted at the
+// Both teams run as many legs as the bigger team has people: a smaller team's people take turns (0137), so in a 1 v 9
+// the lone player runs every leg. Passing to yourself just goes on running: no A, no fumble. With one on each team (two
+// people in the game) it's three legs: you, your team's reindeer, you again. The reindeer also runs the leg of anyone who
+// left. Results: the team's time, and under it everyone's own time for their leg, their split (0134), like
+// "12.4 s", fastest first; someone who ran more legs all of them together. A leg cut short by the end is counted at the
 // pace it had so far, for the whole leg. Someone who never ran shows "-", and so does a team not over the line.
 #include "../park.h"
 
@@ -31,6 +33,7 @@ static int total(const Relay *g) { return g->legs * g->len; }
 static int end_of(const Relay *g, int leg) { return (leg + 1) * g->len * ONE; }
 static int person(const Match *m, int p) { return p >= 0 && m->here[p]; } // a person runs it, else the reindeer
 static int receiver(const Relay *g, int t) { return g->leg[t] + 1 < g->legs ? g->runner[t][g->leg[t] + 1] : DEERSEAT; }
+static int self_pass(const Relay *g, int t, int leg) { return leg + 1 < g->legs && g->runner[t][leg] >= 0 && g->runner[t][leg + 1] == g->runner[t][leg]; } // a team of one passes to itself
 static int to_go(const Relay *g, int t) { return (end_of(g, g->leg[t]) - g->x[t]) / ONE; } // pixels to the next runner
 
 static void start(void *state, Match *m) {
@@ -44,7 +47,7 @@ static void start(void *state, Match *m) {
     g->len = clampi(1800 / g->legs, 360, 600);
     for (int t = 0; t < 2; t++)
         for (int i = 0; i < g->legs; i++)
-            g->runner[t][i] = n[t] == 1 && g->legs == 3 ? (i == 1 ? DEERSEAT : order[t][0]) : i < n[t] ? order[t][i] : DEERSEAT;
+            g->runner[t][i] = n[t] == 1 && n[!t] == 1 ? (i == 1 ? DEERSEAT : order[t][0]) : n[t] ? order[t][i % n[t]] : DEERSEAT; // the smaller team takes turns (0137)
     for (int t = 0; t < 2; t++) g->v[t] = JOG;
 }
 
@@ -75,6 +78,7 @@ static void pass(Relay *g, Match *m, int t) { // the runner reaches the next one
     g->x[t] = end_of(g, g->leg[t]);
     g->leg[t]++;
     int r = g->runner[t][g->leg[t]];
+    if (r == was && was >= 0) { g->grab[t] = NONE; return; } // passed to yourself: keep running as you were
     g->said[t] = person(m, r) ? g->grab[t] : NONE;
     g->said_at[t] = m->tick + 1;
     if (!person(m, r)) g->v[t] = DEER;
@@ -88,7 +92,7 @@ static void run(Relay *g, Match *m, int t) {
     if (g->finish[t]) return;
     int p = g->runner[t][g->leg[t]], r = receiver(g, t), d = to_go(g, t);
     // the next runner's A: only near the handoff, and only the first press counts
-    if (person(m, r) && g->grab[t] == NONE && (m->pressed[r] & BTN_A) && d <= FAR) {
+    if (person(m, r) && r != p && g->grab[t] == NONE && (m->pressed[r] & BTN_A) && d <= FAR) {
         g->grab[t] = d <= NEAR ? GOOD : EARLY;
         sfx(m, d <= NEAR ? SFX_SELECT : SFX_BACK, r);
     }
@@ -144,7 +148,7 @@ static void draw_lane(const Relay *g, const Match *m, int t, int me) {
     for (int k = (cam > 0 ? cam / 50 : 0) * 50; k < cam + GW; k += 50) if (k > 0 && k < end) rect(k - cam, y0 + 66, 1, 3, RGB(176, 192, 222));
     for (int i = 0; i + 1 < g->legs; i++) { // the handoffs: yellow, then green
         int b = (i + 1) * g->len - cam;
-        if (b < -NEAR || b - FAR > GW) continue;
+        if (b < -NEAR || b - FAR > GW || self_pass(g, t, i)) continue; // no handoff zone when you pass to yourself
         shade(b - FAR, y0 + 51, FAR - NEAR, 14, RGB(248, 216, 64), 20);
         shade(b - NEAR, y0 + 51, NEAR, 14, RGB(64, 200, 96), 20);
         rect(b, y0 + 48, 1, 20, color_of(&both, t));

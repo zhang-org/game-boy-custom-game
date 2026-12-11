@@ -3,7 +3,7 @@
 // Power-ups: star (big brush), skates (faster), present (paint bomb, a huge splat at once).
 // The last 10 seconds it rains presents (with a smaller splat) and the standings on top are hidden. Then the snow is counted.
 // In teams a team has one color and one score, and the smaller team has a wider brush (as much wider as the other team is
-// bigger). The results list how much snow each person painted.
+// bigger). The results list each person's share of their team's painting, in percent (0137).
 // The field grows with more people (up to 10). When it's bigger than the picture a camera follows you, and who is off the picture
 // shows at its edge, in their color.
 #include "../park.h"
@@ -26,6 +26,7 @@ typedef struct {
     Fx fx[FX];
     int32_t next_fx, next_item, last_kind;
     int32_t tiles[MAXP];                                // how much snow every side has
+    int32_t painted[MAXP];                              // how much snow each person painted (painted over later or not): their share in teams
     uint8_t tile[MAXH * MAXW];                          // 0 snow, else side + 1
 } Paint;
 
@@ -46,7 +47,7 @@ static int paint(Paint *g, Match *m, int who, int x, int y, int r) { // a round 
             got++;
         }
     g->tiles[s] += got;
-    m->own[who] += got; // for the results in teams: how much snow each person painted (painted over later or not)
+    g->painted[who] += got;
     return got;
 }
 static void splat(Paint *g, Match *m, int who, int x, int y, int r, int what) {
@@ -74,7 +75,7 @@ static void start(void *state, Match *m) {
         a->dy = s > 80 ? -1 : s < -80;
         paint(g, m, order[i], a->x / ONE, a->y / ONE, BRUSH);
     }
-    for (int i = 0; i < n; i++) { m->score[order[i]] = g->tiles[side(m, order[i])]; m->own[order[i]] = 0; } // the first spot is a gift: it isn't anyone's painting
+    for (int i = 0; i < n; i++) { m->score[order[i]] = g->tiles[side(m, order[i])]; g->painted[order[i]] = 0; } // the first spot is a gift: it isn't anyone's painting
 }
 
 // They looked diagonally and hold only one of those two directions now: probably letting go of both
@@ -128,7 +129,7 @@ static void items(Paint *g, Match *m) {
             if (m->here[p] && dx * dx + dy * dy < best) { best = dx * dx + dy * dy; who = p; }
         }
         if (who < 0) continue;
-        if (it->kind == PRESENT) { splat(g, m, who, it->x, it->y, m->tick < TIME - SECRET ? BOMB : RAIN_BOMB, BOOM); sfx(m, SFX_SMASH, EVERYONE); }
+        if (it->kind == PRESENT) { splat(g, m, who, it->x, it->y, m->tick < TIME - SECRET ? BOMB : RAIN_BOMB, BOOM); sfx(m, SFX_SMASH, who); } // only for the one who got it (0137)
         else {
             if (it->kind == STAR) g->p[who].big = POWER; else g->p[who].skates = POWER;
             splat(g, m, who, it->x, it->y, 0, it->kind == STAR ? BIG_BRUSH : FAST);
@@ -139,6 +140,8 @@ static void items(Paint *g, Match *m) {
     if (--g->next_item > 0 || m->tick > TIME - 120) return;
     int rain = m->tick >= TIME - SECRET;
     g->next_item = rain ? 130 - 10 * m->players : 390 - 30 * m->players;
+    int quiet = 0; // more than 4 people: only the first new one of a wave (nothing else on the field) glints, not every one (0137)
+    for (int i = 0; i < ITEMS; i++) if (g->item[i].kind && m->players > 4) quiet = 1;
     for (int i = 0; i < (m->players <= 4 ? 4 : ITEMS); i++) { // more room: more of them at once
         Item *it = &g->item[i];
         if (it->kind) continue;
@@ -155,7 +158,7 @@ static void items(Paint *g, Match *m) {
         g->last_kind = (g->last_kind + rnd(m, 2)) % 3 + 1; // never the same twice in a row
         it->kind = rain ? PRESENT : g->last_kind;
         it->t = 0;
-        sfx(m, SFX_GLINT, EVERYONE);
+        if (!quiet) sfx(m, SFX_GLINT, EVERYONE);
         return;
     }
 }
@@ -198,6 +201,11 @@ static void step(void *state, Match *m) {
     }
     items(g, m);
     for (int p = 0; p < MAXP; p++) m->score[p] = g->tiles[side(m, p)];
+    for (int p = 0; p < MAXP; p++) { // the results in teams: each person's share of what their team painted, in percent (only for showing)
+        int all = 0;
+        for (int q = 0; q < MAXP; q++) if (m->here[q] && side(m, q) == side(m, p)) all += g->painted[q];
+        m->own[p] = all ? (int)(((int64_t)g->painted[p] * 100 + all / 2) / all) : 0;
+    }
     int left = TIME - 1 - m->tick;
     if (left == SECRET) { g->next_item = 20; sfx(m, SFX_BELLS, EVERYONE); }
     else if (left && left < SECRET && left % 60 == 0) sfx(m, SFX_COUNTDOWN, EVERYONE);
@@ -615,4 +623,4 @@ static int result(const void *state, const Match *m, int p, char *t, int size) {
 }
 
 const GameDef game_paint = { "Paint the Snow", "Color the most snow!", { "+: Walk to paint the snow", "Star: big brush. Skates: fast", "Present: a big splat of paint!" },
-                             10, 0, SONG_FLAPPY, GAME(Paint), start, step, draw, TEAMS_CAN, icon, demo, cpu, .result = result, .unused = BTN_A | BTN_B, .own = "spots" };
+                             10, 0, SONG_FLAPPY, GAME(Paint), start, step, draw, TEAMS_CAN, icon, demo, cpu, .result = result, .unused = BTN_A | BTN_B, .own = "%" };

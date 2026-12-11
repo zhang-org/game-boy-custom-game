@@ -16,6 +16,7 @@
 // snowball comes back into your hand when you can throw again (a short wait).
 // Up+B: a rising hit that lifts you high, once per jump (your way back to the stage).
 // When you hit someone, their percent pops up next to them on your screen; when you're hit, your own pops up.
+// Hit and knockout sounds are only for the two involved: the one who hit and the one hit (0137).
 // Now and then a present drops: touch it for power hits, about 10 seconds where your hits send people much farther, and
 // you glow.
 // L or R on the ground: a shield all around you. It shrinks while you hold it and when it's hit, and grows back when you
@@ -210,7 +211,8 @@ static void knock(Brawl *g, Match *m, int p, int by, int dmg, int speed_base, in
     q->jumps = 1; q->lift = 1; // you can always try to come back
     q->by = by; q->by_at = m->tick;
     effect(g, m, speed > 1100 ? FX_BIG : FX_SPARK, q->x / ONE, q->y / ONE - 8, by, face);
-    sfx(m, speed > 1100 ? SFX_SMASH : SFX_BUMP, EVERYONE);
+    int id = speed > 1100 ? SFX_SMASH : SFX_BUMP; // only for the two involved (0137)
+    sfx(m, id, p); if (by >= 0 && by != p) sfx(m, id, by);
 }
 static int ball_out(const Brawl *g, int p) { for (int i = 0; i < BALLS; i++) if (g->ball[i].left && g->ball[i].by == p) return 1; return 0; } // one of yours is flying
 static void throw_ball(Brawl *g, Match *m, int p) { // the way you face, at once
@@ -277,12 +279,13 @@ static void ko(Brawl *g, Match *m, int p) {
     q->atk = q->charge = q->boost = q->stun = q->hold_a = q->drop_wait = 0;
     q->guard = q->dizzy = q->roll = q->hang = q->freeze = q->chain = q->chain_t = 0;
     q->vx = q->vy = 0;
-    if (q->lives > 0) { q->resp = RESPAWN; sfx(m, SFX_CRASH, EVERYONE); return; }
+    sfx(m, SFX_CRASH, p); if (g->ko_by >= 0) sfx(m, SFX_CRASH, g->ko_by); // only the one out and who knocked them out hear it (0137)
+    if (q->lives > 0) { q->resp = RESPAWN; return; }
     if (m->tick - g->last_out > GRACE) g->last_out = m->tick;
     q->out_at = m->tick;
     q->cx = clampi(q->x, 20 * ONE, (g->w - 20) * ONE); q->cy = 40 * ONE;
     q->idle = 100;
-    sfx(m, SFX_AWW, p); sfx(m, SFX_CRASH, EVERYONE);
+    sfx(m, SFX_AWW, p);
 }
 static void respawn(Brawl *g, Match *m, int p) {
     Man *q = &g->man[p];
@@ -997,5 +1000,5 @@ static int result(const void *state, const Match *m, int p, char *t, int size) {
     return 1;
 }
 
-const GameDef game_brawl = { "Snow Brawl", "Knock them off the stage!", { "A: Jab. Hold +, then A: Tilt", "+ and A at once: Smash (hold A)", "X/Y: Jump. Up+B: Fly high. B: Throw" },
+const GameDef game_brawl = { "Snow Brawl", "Knock them off the stage!", { "A: Jab. Hold +, then A: Tilt", "+ and A at once: Smash (hold A)", "X/Y: Jump. B: Throw. Up+B: Fly" },
                              10, 0, SONG_PARTY, GAME(Brawl), start, step, draw, TEAMS_CAN, icon, demo, cpu, .charge = 1, .result = result, .balance = 1, .own = "KO" };

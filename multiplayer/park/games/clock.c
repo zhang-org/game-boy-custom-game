@@ -8,6 +8,8 @@
 // buttons on it. A launch pad at each side of the room throws whoever steps on it up onto the shelf (a pad isn't a clock
 // button); you come down by walking off the shelf's edge. You can jump up through the shelf from below, so a stack of two
 // can climb it too.
+// Sounds (0137): a button's click and a launch pad's throw are heard only by whoever made them (CPUs too, so nobody hears a CPU's);
+// the owner of a clock someone else stopped hears the hurt sound; landing on a head is a bump.
 // The round ends the moment the clock reaches 0: a clock still running then went over and gets nothing (decision 0132).
 // With a button delay (0134) a press counts from when it was made (m->lag), and the round waits those few frames past 0 for it.
 // After the round everyone's stopped time is shown, the closest last. Of the clocks stopped by 0 (by yourself or someone
@@ -120,7 +122,7 @@ static void move(Clock *g, Match *m, int p, int walk) {
             int pad = i ? PAD_R : PAD_L;
             if (abs(g->x[p] - pad * ONE) > PAD_REACH * ONE) continue;
             g->vy[p] = -LAUNCH; g->vx[p] = i ? -LAUNCH_X : LAUNCH_X; g->stand[p] = AIR;
-            sfx(m, SFX_BOUNCE, EVERYONE);
+            sfx(m, SFX_BOUNCE, p); // only the one thrown hears it
         }
     int dx = g->vx[p] ? g->vx[p] : dir * SPEED;
     g->moving[p] = dir != 0 && !g->vx[p];
@@ -183,8 +185,8 @@ static void step(void *state, Match *m) {
             if (q < 0 || g->stopped[q] || when > START) continue;
             g->stopped[q] = when;
             g->by_whom[q] = p;
-            sfx(m, SFX_BUTTON, EVERYONE);
-            if (q != p) sfx(m, SFX_BUMP, q); // someone else stopped yours
+            sfx(m, SFX_BUTTON, p);              // the click: only for whoever pressed it (a CPU's goes to its own seat, so nobody hears it)
+            if (q != p) sfx(m, SFX_HURT, q);    // someone else stopped yours
         }
         int waiting = 0, late = 0;
         for (int p = 0; p < MAXP; p++) {

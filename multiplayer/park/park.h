@@ -96,6 +96,8 @@ typedef struct {
     const char *own;        // team games: the unit of m->own[p], "goals", "points", "cookies". NULL: the people have no number of their own (see TEAM RESULTS below)
     int own_time;           // 1: m->own[p] is a time in frames, smaller is better, shown like "12.4 s" (Reindeer Relay's splits, 0134). OWN_NONE still shows "-", last
     int even;               // 1 (with TEAMS_ALWAYS and .balance): the teams are always the same size, so always random teams; nobody chooses by hand (Curling: 1 v 1 or 2 v 2, 0134)
+    const char *team_goal;  // played in teams: another goal and how-to lines (Ice Bumpers, 0137). NULL / team_how[0] NULL: the same ones. demo() gets the line of these
+    const char *team_how[3];
 } GameDef;
 enum { TEAMS_NO, TEAMS_CAN, TEAMS_ALWAYS };
 // SHOWS_SCORE: m->score[p], "12 points". SHOWS_NUMBER: m->shown[p] the same way. SHOWS_TIME: m->shown[p] is a time in frames, smaller is better: the best one

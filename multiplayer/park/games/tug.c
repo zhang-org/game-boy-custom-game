@@ -1,6 +1,7 @@
 // Tug of War (teams, decision 0129): red pulls left, blue pulls right. Mash A to pull: faster is stronger, up to about 6 presses a second, so nobody has
 // to hurt their thumb. A ring closes in over the rope every 2.5 seconds: press B as it closes for a Heave!, a big pull. B at the wrong moment makes you
-// stumble for half a second. A team's strength is the AVERAGE of its people, so a team that lost someone isn't weaker.
+// stumble for half a second; another B in the same ring after a good Heave! does nothing (0137).
+// A team's strength is the AVERAGE of its people, so a team that lost someone isn't weaker.
 // The bow in the middle of the rope must reach your team's line, or after 20 seconds the side the bow is on wins the round. First to 2 rounds, at most 5.
 // Random teams: the room adds a CPU to the smaller team (.balance); teams chosen by hand may be uneven, the average keeps it fair.
 // A bar at the top on each side shows how close that team is to being pulled over. The results list everyone's pulls.
@@ -92,8 +93,11 @@ static void step(void *state, Match *m) {
     if (g->cue == BEAT) sfx(m, SFX_BELLS, EVERYONE);
     for (int p = 0; p < MAXP; p++) {
         if (!m->here[p]) continue;
-        if (m->pressed[p] & BTN_B) {
-            if (!g->stumble[p] && in_window(g, clampi(m->lag[p], 0, LAG_MAX)) && g->heaved[p] != g->beats + 1) {
+        int late = clampi(m->lag[p], 0, LAG_MAX);
+        if (m->pressed[p] & BTN_B && g->heaved[p] == g->beats + 1 && g->cue - late - BEAT <= LATE + 10) {
+            // another B in the same ring (while it's still shown) after a good Heave!: nothing at all (0137)
+        } else if (m->pressed[p] & BTN_B) {
+            if (!g->stumble[p] && in_window(g, late) && g->heaved[p] != g->beats + 1) {
                 g->heaved[p] = g->beats + 1;
                 g->boost[p] += HEAVE;
                 g->star[p] = 30;

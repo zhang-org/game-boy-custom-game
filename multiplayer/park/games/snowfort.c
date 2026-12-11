@@ -2,6 +2,7 @@
 // Hold A to charge a snowball, let go to throw it the way you face (a tap is a quick short throw). B rolls: nothing hits
 // you while you roll. Snow walls stop snowballs and crumble after 3 hits. After 20 seconds a blizzard closes in: outside
 // the circle you lose a heart every 2 seconds. Now and then a heart appears in the middle.
+// The how-to skips ahead on its last line, so the blizzard is closing in while it says "Run to the middle!" (0137).
 // Who is out is drawn lying in the snow for a moment, then not at all: their Miyoo follows someone still in (Left/Right: someone else). It does nothing to anyone.
 // Teams (the host may choose them): random teams get a CPU from the room so both are the same size; chosen teams may be uneven.
 // Snowballs fly through your own team, and the last team standing wins. Results: hits (in teams the team's, then everyone's own).
@@ -636,7 +637,7 @@ static void icon(int x, int y, int tick) { // two people behind snow walls, and 
 
 static int go(int dx, int dy) { return (dx > 4 ? BTN_RIGHT : dx < -4 ? BTN_LEFT : 0) | (dy > 3 ? BTN_DOWN : dy < -3 ? BTN_UP : 0); }
 static int face(int dx, int dy) { return (abs(dx) * 5 > abs(dy) * 2 ? dx > 0 ? BTN_RIGHT : BTN_LEFT : 0) | (abs(dy) * 5 > abs(dx) * 2 ? dy > 0 ? BTN_DOWN : BTN_UP : 0); }
-static int demo(const void *state, const Match *m, int p, int line) {
+static int demo_keys(const void *state, const Match *m, int p, int line) {
     static const int8_t spots[3][4][2] = { // from the middle
         { { -64, 0 }, { -64, 44 }, { 64, 50 }, { 60, 0 } },        // seat 0 has someone near, below, and someone far away on the right
         { { -64, 0 }, { -90, 52 }, { 64, 50 }, { 8, 0 } },         // seat 3 throws at seat 0
@@ -650,8 +651,8 @@ static int demo(const void *state, const Match *m, int p, int line) {
         int dx = x - b->x / ONE, dy = y - b->y / ONE;
         if (b->left && b->by != p && !mates(m, p, b->by) && !q->roll_cool && dx * b->vx + dy * b->vy > 0 && dx * dx + dy * dy < 42 * 42) return BTN_B | (abs(b->vx) > abs(b->vy) ? y > g->h / 2 + 5 ? BTN_UP : BTN_DOWN : x > g->w / 2 ? BTN_LEFT : BTN_RIGHT);
     }
-    if (line == 2 || cold) { // into the middle, out again, and back in. In the real blizzard they stay
-        int far = !cold && t < CLOSING - 120 && t % 90 < 36 ? 3 : 1;
+    if (line == 2 || cold) { // into the middle, out again, and back in from the closing blizzard. In normal play they stay
+        int far = !cold && t % 90 < 36 ? 3 : 1;
         return go(g->w / 2 + spots[2][p & 3][0] * far - x, g->h / 2 + spots[2][p & 3][1] * far - y);
     }
     if (line >= 0) {
@@ -671,6 +672,12 @@ static int demo(const void *state, const Match *m, int p, int line) {
     if (d > 60) return go(dx, dy);
     int a = iatan(dy, dx) + ((t / 140 + p) & 1 ? 72 : -72); // walks around them
     return go(icos(a) / 12, isin(a) / 12);
+}
+
+#define DEMO_SKIP 0x8000 // room.c fast-forwards the how-to while seat 0's demo returns this
+static int demo(const void *state, const Match *m, int p, int line) {
+    int skip = line == 2 && p == 0 && m->tick < CLOSING + 1050; // "Blizzard? Run to the middle!": skip ahead until the circle is well inside the field (0137)
+    return demo_keys(state, m, p, line) | (skip ? DEMO_SKIP : 0);
 }
 
 // ---- a CPU player. It looks again every 4 ticks and holds its buttons until then, like a person
