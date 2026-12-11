@@ -16,12 +16,13 @@ mkdir -p $run
 echo "$(date +%T) $*"
 
 # A new command replaces the one that is still busy.
+mine() { [ "$(cat $run/wifi.pid 2>/dev/null)" = $$ ]; } # still the newest command: only it may write what the screens show
 old=$(cat $run/wifi.pid 2>/dev/null)
 echo $$ > $run/wifi.pid
 if [ -n "$old" ] && [ "$old" != $$ ] && grep -q wifi.sh /proc/$old/cmdline 2>/dev/null; then kill "$old"; sleep 1; fi
 killall iw 2>/dev/null # a scan the old command left running would block the next one ("scan deny")
 rm -f $run/status
-say() { echo "$(date +%T) $1 $2"; [ "$(cat $run/wifi.pid)" = $$ ] && echo "$1" > $run/status; }
+say() { echo "$(date +%T) $1 $2"; mine && echo "$1" > $run/status; }
 
 quiet() { # stop everything that uses the Wi-Fi. Never kill -9 hostapd: the next start would fail
     killall udhcpc wpa_supplicant hostapd 2>/dev/null
@@ -40,8 +41,10 @@ power() { # the Wi-Fi chip is off on gift cards
 awake() { for d in wlan0 wlan1; do $iw dev $d set power_save off 2>/dev/null; done; } # with power saving the link froze 10-15 times a minute
 
 linked() { pgrep hostapd >/dev/null || ifconfig wlan0 2>/dev/null | grep -q 'inet addr:10\.77\.'; } # to other Miyoos
-online() { ifconfig wlan0 2>/dev/null | grep 'inet addr:' | grep -qv 'addr:10\.77\.' && $iw dev wlan0 link 2>/dev/null | grep -q Connected; } # on the normal Wi-Fi (the address stays while it's only disconnected)
+online() { ifconfig wlan0 2>/dev/null | grep 'inet addr:' | grep -qv 'addr:10\.77\.' && $iw dev wlan0 link 2>/dev/null | grep -q Connected && { ! pgrep wpa_supplicant >/dev/null || [ "$(state)" = COMPLETED ]; }; } # on the normal Wi-Fi (the address stays while it's only disconnected)
 cli="$app/wpa_cli -i wlan0" # talks to the normal Wi-Fi's wpa_supplicant
+state() { $cli status 2>/dev/null | sed -n 's/^wpa_state=//p'; } # the normal Wi-Fi's wpa_supplicant: COMPLETED, DISCONNECTED, SCANNING, ASSOCIATING...
+wanted() { [ "$(/customer/app/jsonval wifi 2>/dev/null)" = 1 ] && grep -q 'ssid=' /appconfigs/wpa_supplicant.conf; } # Wi-Fi is on in Onion and set up
 home() { # connects to the normal Wi-Fi, if one is set up
     grep -q 'ssid=' /appconfigs/wpa_supplicant.conf || return 1
     ifconfig wlan0 up
@@ -127,6 +130,8 @@ join)
     $app/wpa_supplicant -B -D nl80211 -iwlan0 -c $run/wpa.conf
     ifconfig wlan0 $me netmask 255.254.0.0
     awake
+    # the room's network: a closed room can still be in the list for a while (the chip keeps old scan results), so give up after 12 s
+    i=0; until $iw dev wlan0 link 2>/dev/null | grep -q Connected; do i=$((i + 1)); [ $i -gt 12 ] && { say fail "room gone"; exit 1; }; sleep 1; done
     start=$(date +%s)
     until ping -c 1 -W 1 10.76.0.1 >/dev/null 2>&1; do
         [ $(($(date +%s) - start)) -gt 30 ] && { say fail "no answer from the host"; exit 1; }
@@ -136,14 +141,19 @@ join)
 lan)
     power || { say fail "no Wi-Fi chip"; exit 1; }
     linked && quiet
-    online || { pgrep wpa_supplicant >/dev/null && $cli reconnect >/dev/null; home; } || { say fail "no Wi-Fi set up"; exit 1; } # after Nearby: only reconnect
-    i=0; until online; do i=$((i + 1)); [ $i -gt 25 ] && { say fail "not connected"; exit 1; }; sleep 1; done
+    # after a Nearby search it is only disconnected: reconnect. Never while it is still connecting: that starts it over (0138)
+    online || { pgrep wpa_supplicant >/dev/null && [ "$(state)" = DISCONNECTED ] && $cli reconnect >/dev/null; home; } || { say fail "no Wi-Fi set up"; exit 1; }
+    # connected but no address yet: udhcpc may be waiting ~20 s before it asks again, so ask now (every 3 s)
+    i=0; until online; do i=$((i + 1)); [ $i -gt 45 ] && { say fail "not connected"; exit 1; }
+        [ $((i % 3)) = 1 ] && $iw dev wlan0 link 2>/dev/null | grep -q Connected && killall -USR1 udhcpc 2>/dev/null; sleep 1; done
     awake
     # the Wi-Fi's name, for the screens (0138). iw writes other bytes as \xNN: the core turns them into letters
     i=0; until [ -s $run/ssid.new ] || [ $i -gt 5 ]; do $iw dev wlan0 link 2>/dev/null | sed -n 's/^[[:space:]]*SSID: //p' > $run/ssid.new; i=$((i + 1)); [ -s $run/ssid.new ] || sleep 1; done
-    mv $run/ssid.new $run/ssid
+    mine && mv $run/ssid.new $run/ssid
     say ok ;;
-off) linked && quiet ;;
+off) # the core says this after every Nearby game, try or search: the normal Wi-Fi starts coming back at once, not only when it's needed
+    linked && quiet
+    wanted && { home; [ "$(state)" = DISCONNECTED ] && $cli reconnect >/dev/null && sleep 2 && killall -USR1 udhcpc 2>/dev/null; } ;;
 restore)
     quiet
     rm -f /tmp/dont_restart_wifi
