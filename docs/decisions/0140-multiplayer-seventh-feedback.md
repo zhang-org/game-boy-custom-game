@@ -26,3 +26,14 @@ As always: the how-to pages, goal lines, demos, results and dialogue change with
 - **Snowman Defense:** the King only flashes when hit. Since he can't be pushed off now, a hit no longer cancels his wind-up at the snowman: knock him out before he gets there ("Stop him early!"). His health is a little lower in the normal game (2 first-timers win about 87%, was 89%). Big yetis are pushed 2 px instead of 5. Endless grows slowly from wave 9 (wave 21 about 17 yetis, was 43) and gets quicker instead; from wave 7 some waves have a shape: big pushes from a random side or corner with an arrow, escorts, little packs. Good bots now reach about wave 11 / 15 / 22 with 2 / 4 / 8 people (was 10 / 11 / 13).
 - **Snow Volleyball:** touches on the snow, sets too, are met at the head (about 23 px up and 4-7 px to the side, was 33 and 10-17). The jump is higher (20 px, was 16) and hangs near the top (about 46 frames in the air, was 31). CPUs spike about 1 in 4 good sets, aimed at the middle or near someone, never at the gaps. People's share of points about as before.
 - `PARK_VERSION` 18 -> 19.
+
+## Adam's picks
+- **Yeti King:** keep it: hits don't stop his wind-up, so stop him early.
+- **High scores and results, from the survey:**
+  - **Personal bests and a Records tab:** games with a clear number (Sled, Skate and Relay times, Red Light, Road Crossing lanes, Gingerbread Race m, Cookie Grab, Hockey goals, Brawl KOs, Snow Fort hits, Bumpers, Paint %, Find the Elf fewest clicks) keep a best per crowd size; your own number gets a "Best!" tag on the results page, and a Records tab shows each game's best, with a top 5 per crowd size.
+  - **A win count line** on the results page of versus and team games: "Adam's 5th win!" (wins are already counted).
+  - **Own numbers in the together games:** Kitchen cookies served, Floe presents carried, Ornament Attack ornaments popped, Present Stack rows, and Snowman Defense endless hits.
+  - **One fun stat line per game:** Volleyball and Ping Pong longest rally, Brawl most KOs in a row, Hockey hat trick, Cookie Grab most coal, Road Crossing closest call, and so on.
+  - **Party Mode wins:** counted per person, on the podium ("Adam's 3rd Party win!") and as a Party row in the Wins tab.
+  - **Your best on endless pages** that missed the top 5.
+  - Every new line must be drawn properly: no overlap, nothing out of its box, nothing that changes how a game plays.
