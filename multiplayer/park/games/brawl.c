@@ -549,8 +549,8 @@ static void step(void *state, Match *m) {
     if (t >= LENGTH - 300 && t < LENGTH && t % 60 == 0 && !g->end) sfx(m, SFX_COUNTDOWN, EVERYONE);
     if (!g->end && (sides_left(g, m) <= 1 || t >= LENGTH)) {
         g->end = 1;
-        sfx(m, SFX_WHISTLE, EVERYONE);
         for (int p = 0; p < MAXP; p++) { g->man[p].atk = g->man[p].charge = g->man[p].hold_a = 0; if (still_in(g, m, p)) sfx(m, SFX_RECORD, p); }
+        sfx(m, SFX_WHISTLE, EVERYONE); // queued last so the survivors' fanfares can't push it out
         for (int i = 0; i < BALLS; i++) g->ball[i].left = 0;
     } else if (g->end && ++g->end > END) m->over = 1;
 }
@@ -997,5 +997,5 @@ static int result(const void *state, const Match *m, int p, char *t, int size) {
     return 1;
 }
 
-const GameDef game_brawl = { "Snow Brawl", "Knock them off the stage!", { "A: Jab. Hold +, then A: Tilt", "+ and A at once: Smash (hold A)", "X/Y: Jump  Up+B: Fly  B: Throw" },
+const GameDef game_brawl = { "Snow Brawl", "Knock them off the stage!", { "A: Jab. Hold +, then A: Tilt", "+ and A at once: Smash (hold A)", "X/Y: Jump. Up+B: Fly high. B: Throw" },
                              10, 0, SONG_PARTY, GAME(Brawl), start, step, draw, TEAMS_CAN, icon, demo, cpu, .charge = 1, .result = result, .balance = 1, .own = "KO" };

@@ -365,6 +365,7 @@ static void thaw(Room *r, const uint16_t *held) { // after a pause A, B, L, R, X
     for (int p = 0; p < MAXP; p++) { Seat *s = &r->seat[p]; int was = s->cpu || s->stand ? 0 : r->m.held[p] & MUTED; s->mute = held[p] & MUTED & ~was; s->keep = games[r->game]->charge ? was & (BTN_A | BTN_B) : 0; }
 }
 static int few(const Room *r) { return count_here(&r->m) < (r->m.endless ? games[r->game]->endless->min : 2); } // too few people left to play
+static int lopsided(const Room *r) { return r->m.teams && (!team_count(&r->m, 0) || !team_count(&r->m, 1)); } // a whole team left before GO: the game can't start
 static int frozen(Room *r, const uint16_t *press, const uint16_t *held) { // the pause, for everyone the same
     int before = r->wait;
     r->wait = 0;
@@ -450,16 +451,16 @@ void room_step(Room *r, const Row *row) {
             if (!s->on || s->cpu || s->stand) continue;
             Seat *t = p ? s : &r->seat[r->pick]; // the host moves whoever the cursor is on
             int to = press[p] & BTN_LEFT ? 0 : press[p] & BTN_RIGHT ? 1 : t->side;
-            if (to != t->side) { t->side = to; s->ready = 0; sfx(m, SFX_SELECT, EVERYONE); }
+            if (to != t->side) { t->side = to; s->ready = 0; sfx(m, SFX_SELECT, p); } // only who pressed: with 10 people the ticks never stop
             if (press[p] & BTN_B) s->ready = 0;
         }
         if (people(r) < 2) to_lobby(r);
         else if (order == ORDER_GO || (!waits(r) && !early && sides(r, 0) && sides(r, 1))) open_game(r, 2);
         break;
     }
-    case HOWTO: if (few(r)) { r->news = NOT_ENOUGH; r->news_at = r->frame; to_lobby(r); } else howto(r, press); break; // everyone else left: no how-to, 3-2-1 and results for one
+    case HOWTO: if (few(r) || lopsided(r)) { r->news = NOT_ENOUGH; r->news_at = r->frame; to_lobby(r); } else howto(r, press); break; // everyone else left: no how-to, 3-2-1 and results for one
     case COUNT:
-        if (few(r)) { r->news = NOT_ENOUGH; r->news_at = r->frame; to_lobby(r); break; }
+        if (few(r) || lopsided(r)) { r->news = NOT_ENOUGH; r->news_at = r->frame; to_lobby(r); break; }
         if (r->timer % 45 == 1 && r->timer < 135) sfx(m, SFX_COUNTDOWN, EVERYONE);
         if (r->timer >= 135) { sfx(m, SFX_GO, EVERYONE); played(r, choice(r)); played(r, r->game | (m->endless ? ENDLESS : 0)); phase(r, PLAY); } // also the games of Party Mode
         break;
@@ -480,7 +481,14 @@ void room_step(Room *r, const Row *row) {
         if (few(r)) m->over = 1;
         if (m->over) phase(r, FINISH);
         break;
-    case FINISH: if (r->timer > 100) { finish(r); sfx(m, SFX_RECORD, EVERYONE); } break;
+    case FINISH: // the fanfare only where it fits: a together game that got a star, and in versus and teams whoever came first (the others hear nothing more).
+                 // An endless run: only a Miyoo that put it in its top 5 plays it (core.c, from scores_add), as the top 5 is kept on each Miyoo
+        if (r->timer > 100) {
+            finish(r);
+            if (together(r)) { if (!m->endless && m->stars >= 1) sfx(m, SFX_RECORD, EVERYONE); }
+            else for (int p = 0; p < MAXP; p++) if (m->here[p] && !r->seat[p].cpu && !r->seat[p].place) sfx(m, SFX_RECORD, p);
+        }
+        break;
     case RESULT:
         if (r->party_at >= 0) {
             if (people(r) < 2) to_lobby(r);
@@ -593,24 +601,25 @@ void scores_load(const char *path) { // lines of "list points crew bots me name 
     }
     if (f) fclose(f);
 }
-void scores_add(const Room *r, int me) {
+int scores_add(const Room *r, int me) { // an endless run that just went into this Miyoo's top 5: its place there. Otherwise -1
     char part[310];
     int first = 0, last = 0;
-    if (r->run == scored) return;
+    if (r->run == scored) return -1;
     scored = r->run; fresh = -1;
     if (r->m.endless) {
         fresh = place_score(r->game, score_list(r->size, r->bots), (struct Score){ r->m.points, r->crew, r->bots, r->m.who[me] });
-        if (fresh < 0) return;
+        if (fresh < 0) return -1;
+        if (!*scores_path) return fresh;
     } else {
-        if (games[r->game]->together) return;
+        if (games[r->game]->together) return -1;
         for (int p = 0; p < MAXP; p++) if (r->m.here[p]) { if (r->seat[p].place) last = 1; else first |= !r->seat[p].helped; }
-        if (!first || !last) return; // a tie of everyone, or nobody else was left
+        if (!first || !last) return -1; // a tie of everyone, or nobody else was left
         for (int p = 0; p < MAXP; p++) won[r->game][r->m.who[p]] += r->m.here[p] && !r->seat[p].place && !r->seat[p].helped;
     }
-    if (!*scores_path) return;
+    if (!*scores_path) return -1;
     snprintf(part, sizeof part, "%s.new", scores_path); // then renamed, so a power cut never leaves half a file
     FILE *f = fopen(part, "w");
-    if (!f) return;
+    if (!f) return r->m.endless ? fresh : -1;
     for (int g = 0; g < game_count && g < 32; g++) {
         for (int l = 0; l < SCORE_LISTS; l++) for (int i = 0; i < 5; i++) {
             const struct Score *s = &scores[g][l][i];
@@ -621,6 +630,7 @@ void scores_add(const Room *r, int me) {
     fputs(kept, f);
     int ok = !fflush(f) && !ferror(f);
     if (!fclose(f) && ok) rename(part, scores_path);
+    return r->m.endless ? fresh : -1;
 }
 int scores_best(int game, int list, int *where) {
     int best = 0;
@@ -921,7 +931,7 @@ static void draw_teams(const Room *r, int me) {
 }
 
 // ---- the how-to: the game plays itself on a little Miyoo. Only for drawing, so this isn't part of the room.
-static struct { int game, page, chr, teams, frame, t, line; Match m; _Alignas(8) uint8_t state[GAME_BYTES]; } demo;
+static struct { int game, page, chr, teams, mine, frame, t, line; Match m; _Alignas(8) uint8_t state[GAME_BYTES]; } demo; // mine: the viewer's team
 static uint16_t demo_px[90][120];
 static int demo_buttons(const GameDef *d, const char *const *how, int p) {
     static const uint8_t dirs[8] = { BTN_RIGHT, BTN_DOWN, BTN_LEFT, BTN_UP | BTN_RIGHT, BTN_LEFT, BTN_UP, BTN_RIGHT | BTN_DOWN, BTN_LEFT | BTN_DOWN };
@@ -934,17 +944,18 @@ static void run_demo(const Room *r, int me) { // one step for every frame of the
     const GameDef *d = games[r->game];
     Match *m = &demo.m;
     int page = me >= 0 && r->seat[me].page, chr = me >= 0 ? pick_order[r->seat[me].cursor] : 0, lines = 0, gap = r->frame - demo.frame;
+    int mine = r->m.teams && me >= 0 && r->m.here[me] ? r->m.team[me] : 0; // seat 0 is you, in your team's colour: blue players see themselves blue
     const char *const *how = how_lines(r);
     while (lines < 3 && how[lines]) lines++;
-    if (demo.game != r->game || demo.page != page || demo.chr != chr || demo.teams != r->m.teams || m->endless != r->m.endless || gap > 30 || gap < -30 || !m->players) { demo.t = 0; m->over = 1; }
+    if (demo.game != r->game || demo.page != page || demo.chr != chr || demo.teams != r->m.teams || demo.mine != mine || m->endless != r->m.endless || gap > 30 || gap < -30 || !m->players) { demo.t = 0; m->over = 1; }
     else if (gap) demo.t++;
     int line = page && lines ? demo.t / 180 % lines : -1;
-    demo.game = r->game; demo.page = page; demo.chr = chr; demo.teams = r->m.teams; demo.frame = r->frame;
+    demo.game = r->game; demo.page = page; demo.chr = chr; demo.teams = r->m.teams; demo.mine = mine; demo.frame = r->frame;
     demo.line = line; // the game just goes on when the line changes
     if (m->over) {
         memset(m, 0, sizeof *m); memset(demo.state, 0, sizeof demo.state);
         m->seed = 5; m->teams = r->m.teams; m->endless = r->m.endless; m->players = d->max < 4 ? d->max : 4;
-        for (int p = 0; p < m->players; p++) { m->here[p] = 1; m->who[p] = (chr + p * 3) % 10; m->team[p] = m->teams ? p & 1 : 0; }
+        for (int p = 0; p < m->players; p++) { m->here[p] = 1; m->who[p] = (chr + p * 3) % 10; m->team[p] = m->teams ? (p & 1) ^ mine : 0; } // seats 0 and 2 on your team, 1 and 3 on the other
         d->start(demo.state, m);
     } else if (gap) {
         for (int p = 0; p < m->players; p++) { int b = demo_buttons(d, how, p); m->pressed[p] = b & ~m->held[p]; m->held[p] = b; }

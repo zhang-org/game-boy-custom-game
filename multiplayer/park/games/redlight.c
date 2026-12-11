@@ -69,8 +69,7 @@ static void step(void *state, Match *m) {
         if (!m->here[p]) continue;
         if (g->hop[p]) g->hop[p]--;
         if (m->pressed[p] & BTN_B && !g->rang[p]) { // only rings: B never moves you
-            if (quiet && !ring) { g->rang[p] = m->tick + 1; ring = 1; }
-            else sfx(m, SFX_BACK, p);           // too early, or somebody else just rang: keep it for later
+            if (quiet && !ring) { g->rang[p] = m->tick + 1; ring = 1; } // too early, or somebody else just rang: nothing happens (no sound), keep it for later
         }
         if (g->place[p]) {                      // there already: A hops for joy
             if (m->pressed[p] & BTN_A && !g->hop[p]) { g->hop[p] = 20; sfx(m, SFX_JUMP, p); }

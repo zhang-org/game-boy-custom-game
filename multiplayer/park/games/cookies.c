@@ -157,7 +157,7 @@ static void stomps(Cookies *g, Match *m) {
         if (!stomped[p]) continue;
         a->safe = two ? SAFE_2 : SAFE;
         a->stun = STOMP_STUN;
-        sfx(m, SFX_BUMP, EVERYONE);
+        sfx(m, SFX_BUMP, p); // only the one who was stomped (the stomper hears the bounce): with 10 people a thud for everyone came every second
         lose(g, m, p);
     }
 }
@@ -230,7 +230,8 @@ static void step(void *state, Match *m) {
     int sum[2] = { 0, 0 };
     for (int p = 0; p < MAXP; p++) sum[m->team[p] & 1] += g->man[p].pile;
     for (int p = 0; p < MAXP; p++) if (g->man[p].mark) { m->score[p] = m->teams ? sum[m->team[p] & 1] : g->man[p].pile; m->own[p] = g->man[p].pile; }
-    if (left <= 1 || (m->teams && (!team_count(m, 0) || !team_count(m, 1)))) m->over = 1; // or a whole team left
+    if (m->teams && (!team_count(m, 0) || !team_count(m, 1))) m->over = 1; // a whole team left
+    else if (left <= 1) { m->over = 1; sfx(m, SFX_WHISTLE, EVERYONE); } // the time is up
 }
 
 // ---- the picture. ox: where the village's left edge is on the screen
@@ -434,7 +435,7 @@ static void draw(const void *state, const Match *m, int me) {
         int x = k * 134 + 1, flash = 0, total = 0, one = -1, count = 0;
         for (int p = 0; p < MAXP; p++) if (m->here[p] && m->team[p] == k) { one = p; count++; total = m->score[p]; if (g->man[p].flash > flash) flash = g->man[p].flash; }
         if (one < 0) continue;
-        int face = x + 17, gap = count <= 3 ? 17 : 12;
+        int face = x + 17, gap = count <= 3 ? 17 : count > 5 ? 51 / (count - 1) : 12; // 6 or more: closer, so the faces stay left of the total
         panel(x, y, 104, color_of(m, one), shade_of(m, one), flash, me >= 0 && m->team[me] == k);
         for (int p = 0; p < MAXP; p++) if (m->here[p] && m->team[p] == k) { sprite(&art_mini[m->who[p]], MINI_DOWN, face, y + 8, 0); face += gap; }
         if (helped(m, k) && count <= 3) text(face + 3, y + 7, "x2", GREEN);

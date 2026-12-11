@@ -364,8 +364,9 @@ static void step(void *state, Match *m) {
     if (g->phase == PLAY) for (int p = 0; p < MAXP; p++) if (m->here[p] && m->pressed[p] && (m->tick + p) % BEAT) g->people |= 1 << p;
     g->t++;
     if (g->shake) g->shake--;
-    if (g->time > 0 && !(g->extra && g->phase != PLAY)) g->time--;
-    if (g->time && g->time <= 5 * 60 && g->time % 60 == 0 && g->phase != GOAL) sfx(m, SFX_COUNTDOWN, EVERYONE);
+    int runs = g->time > 0 && !(g->extra && g->phase != PLAY); // in extra time the clock waits during face-offs
+    if (runs) g->time--;
+    if (runs && g->time && g->time <= 5 * 60 && g->time % 60 == 0 && g->phase != GOAL) sfx(m, SFX_COUNTDOWN, EVERYONE); // only while it runs, or a frozen clock beeps every frame
 
     if (g->phase == FACEOFF) {
         if (g->t >= (g->faceoffs == 1 ? 1 : g->extra ? 90 : 45)) { g->phase = PLAY; if (g->faceoffs > 1) sfx(m, SFX_WHISTLE, EVERYONE); }
@@ -743,16 +744,17 @@ static int toward(int dx, int dy) { // the d-pad, the nearest of 8 directions
 }
 static int go(int dx, int dy) { return (dx > 4 * ONE ? BTN_RIGHT : dx < -4 * ONE ? BTN_LEFT : 0) | (dy > 4 * ONE ? BTN_DOWN : dy < -4 * ONE ? BTN_UP : 0); }
 static int cpu(const void *state, const Match *m, int p);
-// 4 people: seats 0 and 2 are red, 1 and 3 blue. Seat 0 shows each line, the others mostly keep out of the way
+// 4 people: seats 0 and 2 are on your team (red, or blue for a blue viewer: room.c), 1 and 3 on the other. Seat 0 shows each line, the others mostly keep out of the way.
+// red: your team is red and shoots to the right. For a blue viewer every spot is mirrored, so seat 0 still shoots at the other goal
 static int demo(const void *state, const Match *m, int p, int line) {
     const Hockey *g = state;
     const Skater *s = &g->s[p];
-    int o = g->owner, mid = g->h * ONE / 2, dx = g->x - s->x, dy = g->y - s->y, d = isqrt(dist2(dx, dy)) / ONE, blink = m->tick / 8 % 2;
+    int o = g->owner, mid = g->h * ONE / 2, red = !m->team[0], W = g->w * ONE, dx = g->x - s->x, dy = g->y - s->y, d = isqrt(dist2(dx, dy)) / ONE, blink = m->tick / 8 % 2;
     if (line < 0) return cpu(state, m, p);
     if (g->phase != PLAY) return 0;
     int star = line == 1 ? p == 0 || p == 2 : line == 2 ? p < 2 : p == 0; // who plays in this line
     if (o == p && !star) return blink ? BTN_B : 0; // the wrong one has it: away with it
-    if (!star) return go((p & 1 ? g->w * 3 / 4 : g->w / 4) * ONE - s->x, (p == 1 ? 22 : g->h - 22) * ONE - s->y); // out of the way
+    if (!star) return go((m->team[p] ? g->w * 3 / 4 : g->w / 4) * ONE - s->x, (p == 1 ? 22 : g->h - 22) * ONE - s->y); // out of the way
     if (line == 0) { // seat 0 skates around with the puck, lets it slide away, and bursts after it
         if (o != p) return go(dx, dy) | (d > 30 && !s->rest && blink ? BTN_B : 0);
         if (m->tick - g->since > 70) return go(0, mid - s->y) | (blink ? BTN_B : 0);
@@ -762,21 +764,21 @@ static int demo(const void *state, const Match *m, int p, int line) {
         int to = toward(g->s[2 - p].x - s->x, g->s[2 - p].y - s->y); // facing the other one: the pass goes to them
         if (p == 2) {
             if (o == p) return m->tick - g->since > 20 ? to | (blink ? BTN_A : 0) : 0;
-            return go((g->w / 2 + 40) * ONE - s->x, mid + 34 * ONE - s->y);
+            return go((g->w / 2 + (red ? 40 : -40)) * ONE - s->x, mid + 34 * ONE - s->y);
         }
-        if (o < 0 || (o != p && m->team[o])) return go(dx, dy);
-        if (o != p) return go((g->w / 2 - 20) * ONE - s->x, mid - 10 * ONE - s->y);
+        if (o < 0 || (o != p && m->team[o] != m->team[p])) return go(dx, dy);
+        if (o != p) return go((g->w / 2 + (red ? -20 : 20)) * ONE - s->x, mid - 10 * ONE - s->y);
         if (s->charge || m->tick / 100 % 2) { // the shot
-            int gx = g->w * ONE - s->x;
+            int gx = (red ? W : 0) - s->x;
             if (s->charge) return go(gx, mid - s->y) | (s->charge < 38 ? BTN_B : 0);
-            return go(gx, mid - s->y) | (gx < 100 * ONE && blink ? BTN_B : 0);
+            return go(gx, mid - s->y) | (abs(gx) < 100 * ONE && blink ? BTN_B : 0);
         }
         return m->tick - g->since > 20 ? to | (blink ? BTN_A : 0) : 0; // the pass
     }
-    // line 2: seat 1 skates the puck to the left. Seat 0 gets in front of them and pokes
-    if (p == 1) return o == p ? go(30 * ONE - s->x, mid - s->y) : o < 0 ? go(dx, dy) : 0;
-    if (o == p) return go(g->w * ONE - s->x, mid - s->y) | (s->charge ? s->charge < 20 ? BTN_B : 0 : g->w * ONE - s->x < 90 * ONE && blink ? BTN_B : 0);
-    if (o != 1) return go((g->w / 2 - 30) * ONE - s->x, mid - s->y);
+    // line 2: seat 1 skates the puck toward its goal (to the left for blue). Seat 0 gets in front of them and pokes
+    if (p == 1) return o == p ? go((red ? 30 : g->w - 30) * ONE - s->x, mid - s->y) : o < 0 ? go(dx, dy) : 0;
+    if (o == p) return go((red ? W : 0) - s->x, mid - s->y) | (s->charge ? s->charge < 20 ? BTN_B : 0 : abs((red ? W : 0) - s->x) < 90 * ONE && blink ? BTN_B : 0);
+    if (o != 1) return go((g->w / 2 + (red ? -30 : 30)) * ONE - s->x, mid - s->y);
     const Skater *c = &g->s[1];
     int fx = c->x + icos(c->face * 32) * 26 - s->x, fy = c->y + isin(c->face * 32) * 26 - s->y; // in front of them
     if (d > 24) return go(fx, fy);

@@ -20,7 +20,7 @@ enum { NONE, DOUGH, CUT, BAKED, BURNT, ICED }; // what a cook holds or a counter
 enum { STARS, GINGER, SPLIT };                 // the three kitchens
 enum { HINT_NONE, HINT_NEXT, HINT_ORDER, HINT_TAKEN, HINT_DONE, HINT_JAR };
 
-typedef struct { uint8_t kind, color, ginger, pad; int16_t t; } Item; // ginger: a gingerbread man. t: chops on a board, or how long it has been in the oven
+typedef struct { uint8_t kind, color, ginger, pad; int16_t t; } Item; // ginger: a gingerbread man. t: chops on a board, or how long it has been in the oven. pad: in an oven, 1 + the seat of the cook who put it in
 typedef struct {
     int32_t x, y;               // the middle of the feet
     int8_t dir, walking;        // dir 0 right, 1 down, 2 left, 3 up
@@ -284,7 +284,7 @@ static void use(Kitchen *g, Match *m, int p) {
         else c->act = -100;
         return;
     }
-    if (k == 't') { *h = (Item){ 0 }; sfx(m, SFX_EMPTY, p); return; }
+    if (k == 't') { *h = (Item){ 0 }; sfx(m, SFX_LAND, p); return; } // a soft thud: binning is not a mistake
     if (k == 'g') {
         if (h->kind == DOUGH && !h->ginger) { h->ginger = 1; sfx(m, SFX_POINT, p); say(g, m, p, HINT_NEXT); }
         else { say(g, m, p, HINT_JAR); c->act = -100; }
@@ -312,7 +312,7 @@ static void use(Kitchen *g, Match *m, int p) {
         if (again) { c->act = -100; return; }
         if (on->kind) { say(g, m, p, HINT_TAKEN); c->act = -100; return; }
         if ((k == 'c' && h->kind != DOUGH) || (k == 'o' && h->kind != CUT)) { say(g, m, p, HINT_NEXT); c->act = -100; return; }
-        *on = *h; on->t = 0;
+        *on = *h; on->t = 0; on->pad = p + 1; // pad: who put it there, so only they hear the oven
         *h = (Item){ 0 };
         sfx(m, k == 'o' ? SFX_DOOR : SFX_LAND, p);
         swapped(c, m, tx, ty);
@@ -352,8 +352,9 @@ static void step(void *state, Match *m) {
         Item *o = &g->cell[y][x];
         if (at(g, x, y) != 'o' || !o->kind || o->kind == BURNT) continue;
         o->t++;
-        if (o->kind == CUT && o->t >= BAKE) { o->kind = BAKED; sfx(m, SFX_GLINT, EVERYONE); }
-        else if (o->kind == BAKED && o->t >= BAKE + BURN) { o->kind = BURNT; sfx(m, SFX_MISS, EVERYONE); effect(g, m, x * CELL + 8, y * CELL, 1); }
+        int cook = o->pad && m->here[o->pad - 1] ? o->pad - 1 : -1; // "ready" and "burnt" only for the cook who put it in
+        if (o->kind == CUT && o->t >= BAKE) { o->kind = BAKED; if (cook >= 0) sfx(m, SFX_GLINT, cook); }
+        else if (o->kind == BAKED && o->t >= BAKE + BURN) { o->kind = BURNT; if (cook >= 0) sfx(m, SFX_MISS, cook); effect(g, m, x * CELL + 8, y * CELL, 1); }
     }
     if (g->orders < cap(m) && --g->wait <= 0) { // a new order, now and then. In the gingerbread kitchens 2 in 5 are gingerbread men
         int color = rnd(m, colors_now(m)), ginger = g->kind != STARS && rnd(m, 5) < 2;

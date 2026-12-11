@@ -330,7 +330,8 @@ static void hit(Dodge *g, Match *m, int p) {
     effect(g, FX_SPLAT, u->x, u->y);
     if (--u->hearts) { set_score(g, m, p, STILL_IN + u->hearts); sfx(m, SFX_HURT, p); return; }
     // out: they go to the nearest place around the arena. Out at almost the same moment is the same place
-    if (m->tick - g->out_tick > SAME_MOMENT) { g->out_tick = m->tick; sfx(m, SFX_CRASH, EVERYONE); }
+    if (m->tick - g->out_tick > SAME_MOMENT) { g->out_tick = m->tick; if (rounds(m)) sfx(m, SFX_CRASH, EVERYONE); }
+    if (!rounds(m)) sfx(m, SFX_CRASH, p); // a big or endless game: only the one who went out, or the room hears crashes all the time
     set_score(g, m, p, g->out_tick + 1);
     effect(g, FX_OUT, u->x, u->y);
     sfx(m, SFX_SNOWED, p);

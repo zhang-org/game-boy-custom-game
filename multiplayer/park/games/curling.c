@@ -42,6 +42,7 @@ typedef struct {
     int8_t order[MAXS];                 // the team for each turn
     Stone s[MAXS];
     int32_t count;
+    int32_t push_at[MAXP];              // the tick of each seat's last sweep sound + 1: at most one every 12 frames, so mashing B doesn't stack them
 } Curl;
 
 static int luck(uint32_t seed, int a, int b, int c, int n) { uint32_t h = (seed ^ a * 0x9E3779B1u ^ b * 0x85EBCA6Bu ^ c * 0x27D4EB2Fu) * 0xC2B2AE35u; h = (h ^ h >> 15) * 0x27D4EB2Fu; return (int)((h ^ h >> 13) % (uint32_t)n); }
@@ -216,7 +217,10 @@ static void slide_step(Curl *g, Match *m) {
     Stone *mine = g->sliding >= 0 ? &g->s[g->sliding] : NULL;
     int moving = 0;
     if (mine && mine->live && (mine->vx || mine->vy))
-        for (int q = 0; q < MAXP; q++) if (m->here[q] && m->pressed[q] & BTN_B && same_side(g, q, g->thrower)) { g->sweep = SWEEP; if (q == g->thrower || m->tick % 3 == 0) sfx(m, SFX_PUSH, q); }
+        for (int q = 0; q < MAXP; q++) if (m->here[q] && m->pressed[q] & BTN_B && same_side(g, q, g->thrower)) {
+            g->sweep = SWEEP;
+            if (!g->push_at[q] || m->tick + 1 - g->push_at[q] >= 12) { g->push_at[q] = m->tick + 1; sfx(m, SFX_PUSH, q); }
+        }
     if (g->sweep) g->sweep--;
     for (int i = 0; i < g->count; i++) {
         Stone *s = &g->s[i];
@@ -230,7 +234,7 @@ static void slide_step(Curl *g, Match *m) {
         if (s->x > (BACK + R) * S || s->y < (TOP + R) * S || s->y > (BOT - R) * S) {
             s->live = 0;
             say(g, m, NEWS_OUT, clampi(s->x / S, 20, 214), clampi(s->y / S, TOP + 10, BOT - 10), s->owner);
-            sfx(m, SFX_MISS, EVERYONE);
+            for (int q = 0; q < MAXP; q++) if (m->here[q] && same_side(g, q, s->owner)) sfx(m, SFX_MISS, q); // only its team: knocking the other team's stone out is good
         } else moving |= s->vx || s->vy;
     }
     if (moving) { g->still = 0; return; }

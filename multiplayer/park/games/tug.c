@@ -61,7 +61,8 @@ static void end_round(Tug *g, Match *m, int winner) {
     g->round++;
     if (winner >= 0) g->wins[winner]++;
     for (int p = 0; p < MAXP; p++) m->score[p] = g->wins[m->team[p]];
-    sfx(m, winner >= 0 ? SFX_CHEER : SFX_WHISTLE, EVERYONE);
+    if (winner < 0) sfx(m, SFX_WHISTLE, EVERYONE);
+    else for (int p = 0; p < MAXP; p++) if (m->here[p]) sfx(m, m->team[p] == winner ? SFX_CHEER : SFX_AWW, p); // the losers don't hear applause
 }
 
 static void step(void *state, Match *m) {
@@ -131,8 +132,9 @@ static const char *const bow[] = {
 
 enum { ROPE_Y = 120 };
 
-static int team_x(const Tug *g, int i, int team) { // where the i-th person of a team holds the rope, from the bow
-    int gap = g->big ? 44 : 34, apart = g->big ? 32 : 12; // 5 a side still fit when the rope is dragged past a line (120 + 28 + 34 + 4 * 12 = 230) // the first one stands outside the lines
+static int team_x(const Tug *g, int i, int team, int n) { // where the i-th of a team of n holds the rope, from the bow
+    // 5 a side fit when the rope is dragged past a line (120 + 28 + 34 + 4 * 12 = 230); more than 5 stand closer, in the same room
+    int gap = g->big ? 44 : 34, apart = g->big ? 32 : n > 5 ? 48 / (n - 1) : 12; // the first one stands outside the lines
     return (team ? 1 : -1) * (gap + i * apart);
 }
 
@@ -227,13 +229,14 @@ static void draw(const void *state, const Match *m, int me) {
     for (int p = 0; p < MAXP; p++) {
         if (!m->here[p]) continue;
         int t2 = m->team[p], i = n[t2]++;
-        px[p] = clampi(bx + team_x(g, i, t2), 10 * z, GW - 10 * z); // the far end stays on the screen when the rope is dragged over
+        px[p] = clampi(bx + team_x(g, i, t2, team_count(m, t2)), 10 * z, GW - 10 * z); // the far end stays on the screen when the rope is dragged over
         py[p] = y - (i % 2) * 4;
         if (px[p] - 10 * z < left) left = px[p] - 10 * z;
         if (px[p] + 10 * z > right) right = px[p] + 10 * z;
     }
     for (int k = 0; k < 2; k++) { // behind the rope, then in front of it
-        for (int p = 0; p < MAXP; p++) if (m->here[p] && (py[p] < y) == !k) person(g, m, p, px[p], py[p], me);
+        for (int p = 0; p < MAXP; p++) if (m->here[p] && p != me && (py[p] < y) == !k) person(g, m, p, px[p], py[p], me);
+        if (me >= 0 && m->here[me] && (py[me] < y) == !k) person(g, m, me, px[me], py[me], me); // you last, never hidden behind a teammate
         if (!k) rope(g, left, right, bx);
     }
     for (int p = 0; p < MAXP; p++) if (m->here[p]) overlay(g, m, p, px[p], py[p], me);
@@ -335,7 +338,7 @@ static int demo(const void *state, const Match *m, int p, int line) {
     int t = m->team[p];
     if (line == 0) return play(g, m, p, 9 + p % 3, 0, 0, 0);
     if (line == 1) return play(g, m, p, 10 + p % 2, 0, 1, (p % 3) * 3 - 3);
-    if (line == 2) return play(g, m, p, t ? 20 : 9, 0, !t, 0); // red pulls harder: the bow goes to red's line
+    if (line == 2) return play(g, m, p, t == m->team[0] ? 9 : 20, 0, t == m->team[0], 0); // your team (seat 0's) pulls harder: the bow goes to your line
     return play(g, m, p, 10 + p % 3, 0, (m->tick / CYCLE + p) % 2, 0);
 }
 

@@ -69,7 +69,7 @@ static void pass(Relay *g, Match *m, int t) { // the runner reaches the next one
         g->finish[t] = m->tick + 1;
         if (!g->first) g->first = m->tick + 1;
         g->x[t] = total(g) * ONE;
-        for (int p = 0; p < MAXP; p++) if (m->here[p]) sfx(m, (m->teams ? m->team[p] & 1 : 0) == t ? g->first == g->finish[t] ? SFX_WIN : SFX_CHEER : SFX_NONE, p);
+        for (int p = 0; p < MAXP; p++) if (m->here[p] && (m->teams ? m->team[p] & 1 : 0) == t) sfx(m, g->first == g->finish[t] ? SFX_WIN : SFX_CHEER, p);
         return;
     }
     g->x[t] = end_of(g, g->leg[t]);

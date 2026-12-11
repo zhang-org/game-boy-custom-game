@@ -67,7 +67,7 @@ static void move(Skate *g, Match *m, int p, int32_t leader) {
     if (s->kick) s->kick--;
     if (pressed == BTN_LEFT || pressed == BTN_RIGHT) { // both at once: nothing
         int foot = pressed == BTN_LEFT ? 1 : 2;
-        if (foot == s->foot) { if (s->word != W_FOOT || s->word_t < 30) { say(s, W_FOOT); sfx(m, SFX_MISS, p); } } // the same foot twice: no push
+        if (foot == s->foot) { if (s->word != W_FOOT || s->word_t < 30) say(s, W_FOOT); } // the same foot twice: no push. No sound, "Other foot!" is enough
         else {
             int push = PUSH * clampi(TOP - s->v, 0, TOP) / TOP;
             push += push * clampi(leader - s->prog, 0, 200 * ONE) / (2000 * ONE); // catch-up

@@ -36,6 +36,7 @@ typedef struct {
     int32_t knocks, plus;       // people knocked in this round, frames left of the "+1"
     int32_t want, grew;         // A was pressed a moment ago, frames left of "Big!"
     int32_t sea;                // out: how far from the middle they float at least (the ice when they fell, and a bit)
+    int32_t cue[2], cue_t;      // sounds waiting for this seat (see cue), and the frame the first one came
 } Tube;
 typedef struct { int32_t x, y, t, big; } Bang;
 typedef struct {
@@ -44,7 +45,6 @@ typedef struct {
     int32_t next_bang, round, phase, t, fallen, last_out, size;
     int32_t gift, gift_x, gift_y; // the frame the present lands (0: none), and where
     int32_t ice;                // how far the ice goes now, in pixels
-    int32_t cues;               // seat sounds made this frame
     int32_t wins[2], winner;    // teams: rounds won, and who won this round (-1: draw)
     int32_t ins[MAXP];          // the results page (0134): people each one knocked in over the whole game (gave them the last hit), every round, also
                                 // with 2 players and in teams (not team mates). Only for showing: the points still count knocks as above
@@ -55,8 +55,24 @@ static int length(const Match *m) { return m->players <= 2 ? 900 : m->players <=
 static int radius(const Bumpers *g, int fallen) { return g->size - (g->size - 8) * fallen / STEPS; }
 static int fall_time(const Match *m, int step) { return length(m) * (step + 2) / (STEPS + 1); } // when step 0, 1, ... falls
 
-// Sounds for one seat: at most 3 a frame. The Match keeps only 8 sounds, and the shared ones (ice, splash, bells) must not be pushed out
-static void cue(Bumpers *g, Match *m, int id, int p) { if (g->cues < 3) { g->cues++; sfx(m, id, p); } }
+// Sounds for one seat wait here (two at most), and cues() plays at most 3 a frame: the Match keeps only 16 sounds, and the shared ones
+// (ice, splash, bells) must not be pushed out. Every seat gets its turn (the first seat changes every frame), so at the start of a round
+// all 10 "dash ready" glints come within 4 frames. A sound that waited longer than 4 frames is dropped
+static void cue(Bumpers *g, Match *m, int id, int p) {
+    Tube *a = &g->tube[p];
+    (void)m;
+    if (!a->cue[0]) { a->cue[0] = id; a->cue_t = g->t; }
+    else if (a->cue[0] != id) a->cue[1] = id;
+}
+static void cues(Bumpers *g, Match *m) {
+    int made = 0;
+    for (int i = 0; i < MAXP; i++) {
+        int p = (g->t + i) % MAXP;
+        Tube *a = &g->tube[p];
+        if (a->cue[0] && (g->t - a->cue_t > 4 || !m->here[p])) a->cue[0] = a->cue[1] = 0;
+        for (; a->cue[0] && made < 3; made++) { sfx(m, a->cue[0], p); a->cue[0] = a->cue[1]; a->cue[1] = 0; a->cue_t = g->t; }
+    }
+}
 static int mates(const Match *m, int p, int q) { return m->teams && m->team[p] == m->team[q]; }
 static int rad(const Tube *a) { return a->big ? BIG_RAD : RAD; }
 static int out_for(const Bumpers *g, const Tube *a) { return g->phase == END ? g->t + SAME + g->last_out - a->out : g->t - a->out; }
@@ -272,7 +288,6 @@ static int finished(const Bumpers *g, const Match *m) {
 static void step(void *state, Match *m) {
     Bumpers *g = state;
     g->t++;
-    g->cues = 0;
     for (int p = 0; p < MAXP; p++) if (g->tube[p].plus) g->tube[p].plus--;
     if (m->teams && (!team_count(m, 0) || !team_count(m, 1))) { // a whole team left: the team that stays wins
         int stays = team_count(m, 1) > 0;
@@ -295,6 +310,9 @@ static void step(void *state, Match *m) {
             if (off_ice(g, a)) { a->x = old.x; a->y = old.y; a->vx = a->vy = 0; }
         }
         floating(g, m);
+        // Teams: the winning team cheers, the other team hears aww, each on their own Miyoo. A seat's sound in one of the first 4 frames
+        // (at most 3 a frame), so 10 people don't push sounds out of the Match's 8
+        if (m->teams && g->winner >= 0 && g->t <= 4) for (int p = (g->t - 1) & 3; p < MAXP; p += 4) if (m->here[p]) sfx(m, m->team[p] == g->winner ? SFX_CHEER : SFX_AWW, p);
         if (g->t < CHEER) return;
         g->round++;
         if (finished(g, m)) { g->round--; m->over = 1; }
@@ -305,7 +323,7 @@ static void step(void *state, Match *m) {
     floating(g, m);
     presents(g, m);
     collide(g, m);
-    int alive = 0, side[2] = { 0 }, splash = 0, noise = 0; // sounds for everyone come last: only the newest 8 are kept
+    int alive = 0, side[2] = { 0 }, splash = 0, noise = 0; // sounds for everyone come last: only the newest 16 are kept
     if (g->fallen < STEPS) {
         int left = fall_time(m, g->fallen) - g->t;
         if (left == WARN) noise = SFX_RUMBLE;
@@ -330,13 +348,14 @@ static void step(void *state, Match *m) {
             if (!m->here[p]) continue;
             sfx(m, SFX_HURT, p);
             if (a->by && g->t - a->by_t < BLAME) for (int q = 0; q < MAXP; q++) if (a->by >> q & 1 && !mates(m, p, q)) g->ins[q]++;
-            if (m->players > 2 && a->by && g->t - a->by_t < BLAME) for (int q = 0; q < MAXP; q++) if (a->by >> q & 1) {
+            if (m->players > 2 && !m->teams && a->by && g->t - a->by_t < BLAME) for (int q = 0; q < MAXP; q++) if (a->by >> q & 1) { // teams: knocks score nothing, so no "point" ding
                 g->tube[q].knocks++;
                 g->tube[q].plus = 50;
                 sfx(m, SFX_POINT, q);
             }
         } else { alive++; side[m->team[p] & 1]++; }
     }
+    cues(g, m);
     if (splash) sfx(m, SFX_SPLASH, EVERYONE);
     for (int p = 0; p < MAXP; p++) { // the results page: knock-ins (own), and in teams the team's together (shown, the team's number on top)
         m->own[p] = g->ins[p];
@@ -360,7 +379,7 @@ static void step(void *state, Match *m) {
         if (g->winner >= 0) { g->wins[g->winner]++; score(g, m); }
         g->phase = END;
         g->t = 0;
-        sfx(m, (m->teams ? g->winner >= 0 : alive == 1) ? SFX_CHEER : SFX_AWW, EVERYONE);
+        if (!m->teams || g->winner < 0) sfx(m, !m->teams && alive == 1 ? SFX_CHEER : SFX_AWW, EVERYONE); // teams with a winner: in the END frames below
     }
 }
 
@@ -574,11 +593,13 @@ static void draw(const void *state, const Match *m, int me) {
     // the score
     rect(0, 0, GW, 15, RGB(16, 24, 48)); rect(0, 15, GW, 1, RGB(88, 144, 200));
     if (m->teams) for (int k = 0; k < 2; k++) { // the points in the middle, and a dot for everyone
-        int at = 0, s = k ? 1 : -1;
+        int at = 0, s = k ? 1 : -1, n = 0;
         rect(k ? 121 : 99, 1, 20, 13, k ? RGB(56, 112, 232) : RGB(224, 56, 56));
         snprintf(t, sizeof t, "%d", (int)g->wins[k]);
         text(120 + s * 11, 8, t, WHITE);
-        for (int p = 0; p < MAXP; p++) if (g->tube[p].playing && m->team[p] == k) dot(m, &g->tube[p], p, 120 + s * (34 + 16 * at++), me);
+        for (int p = 0; p < MAXP; p++) n += g->tube[p].playing && m->team[p] == k;
+        int gap = n > 5 ? (120 - 34 - 6) / (n - 1) : 16; // 6 or more on a team (1 v 9): closer together, so the last one stays on the screen
+        for (int p = 0; p < MAXP; p++) if (g->tube[p].playing && m->team[p] == k) dot(m, &g->tube[p], p, 120 + s * (34 + gap * at++), me);
     } else {
         int n = 0, i = 0;
         for (int p = 0; p < MAXP; p++) n += g->tube[p].playing;

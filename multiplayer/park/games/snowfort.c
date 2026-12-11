@@ -274,8 +274,8 @@ static void step(void *state, Match *m) {
     if (g->end <= GRACE) {
         step_balls(g, m);
         // the blizzard
-        if (t == CLOSING) sfx(m, SFX_RUMBLE, EVERYONE);
-        if (t < CLOSING && t >= CLOSING - 180 && t % 60 == 0) sfx(m, SFX_COUNTDOWN, EVERYONE);
+        if (t == CLOSING || t == LAST) sfx(m, SFX_RUMBLE, EVERYONE); // LAST: the circle shrinks to nothing
+        if (((t < CLOSING && t >= CLOSING - 180) || (t < LAST && t >= LAST - 180)) && t % 60 == 0) sfx(m, SFX_COUNTDOWN, EVERYONE);
         for (int p = 0; p < MAXP; p++) {
             Man *q = &g->man[p];
             if (!alive(g, m, p)) continue;
@@ -312,7 +312,7 @@ static void step(void *state, Match *m) {
     }
     if (sides_left(g, m) <= 1 && ++g->end == GRACE + 2) { // the last balls fall down, the winner cheers
         for (int i = 0; i < BALLS; i++) if (g->ball[i].left) { effect(g, m, FX_SPLAT, g->ball[i].x / ONE, g->ball[i].y / ONE, g->ball[i].by); g->ball[i].left = 0; }
-        for (int p = 0; p < MAXP; p++) if (alive(g, m, p)) sfx(m, SFX_RECORD, p);
+        for (int p = 0; p < MAXP; p++) if (alive(g, m, p)) sfx(m, SFX_CHEER, p); // the fanfare comes once, with the results
     }
     if (g->end > 100 || t >= END) m->over = 1;
 }
@@ -563,7 +563,7 @@ static void draw(const void *state, const Match *m, int me) {
     // with how many are still in, "(you)" on yours, the blizzard in the middle (your hearts are under you)
     const char *say; int ink;
     if (m->tick < CLOSING) { snprintf(t, sizeof t, "Blizzard in %d", (CLOSING - (int)m->tick + 59) / 60); say = t; ink = m->tick > CLOSING - 300 && m->tick / 15 & 1 ? YELLOW : WHITE; }
-    else { say = cold ? "Too cold!" : m->tick < CLOSING + 180 ? "Blizzard!" : m->teams ? "Stay inside!" : "Stay in the circle"; ink = cold ? RED : m->tick < CLOSING + 180 ? YELLOW : WHITE; }
+    else { say = cold ? "Too cold!" : m->tick < CLOSING + 180 ? "Blizzard!" : m->tick >= LAST && m->tick < CLOSED ? "Last squeeze!" : m->teams ? "Stay inside!" : "Stay in the circle"; ink = cold ? RED : m->tick < CLOSING + 180 || (m->tick >= LAST && m->tick < CLOSED) ? YELLOW : WHITE; }
     if (m->teams) {
         static const Match both = { .teams = 1, .team = { 0, 1 } }; // to ask for the colors of the teams themselves
         char n[16];
@@ -579,7 +579,7 @@ static void draw(const void *state, const Match *m, int me) {
         }
         if (text_width(say) <= 84) text(120, 7, say, ink);
         else news(22, say, ink); // too long for the middle: just under the bar
-        if (m->tick < 240 && !g->end) news(GH - 20, "Your team's snowballs miss you", WHITE); // the one rule that's new in teams
+        if (me >= 0 && team_count(m, m->team[me]) > 1 && m->tick < 240 && !g->end) news(GH - 20, "Your team's snowballs miss you", WHITE); // the one rule that's new in teams
     } else {
         rect(0, 0, GW, 14, RGB(24, 32, 72)); rect(0, 13, GW, 1, RGB(96, 136, 208));
         if (my) for (int i = 0; i < full(m); i++) { if (i < my->hearts) sprite(&art_heart, 0, 10 + i * (full(m) > 3 ? 12 : 15), 7, 0); else sprite_flat(&art_heart, 0, 10 + i * (full(m) > 3 ? 12 : 15), 7, 0, RGB(64, 72, 112)); }

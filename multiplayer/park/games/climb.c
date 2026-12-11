@@ -288,7 +288,7 @@ static void draw(const void *state, const Match *m, int me) {
         text(22, 80, t, WHITE);
         int k = ranked(m, see, 1) + 1;
         snprintf(t, sizeof t, "%d%s", k, k == 1 ? "st" : k == 2 ? "nd" : k == 3 ? "rd" : "th");
-        text_big(22, 114, t, k == 1 ? YELLOW : WHITE, 2);
+        text_big(22, 114, t, k == 1 ? YELLOW : WHITE, k >= 10 ? 1 : 2); // "10th" twice as big is wider than the 44-pixel panel
     }
     // right: everyone, the highest first
     int n = count_here(m), row = n > 8 ? 17 : 20;

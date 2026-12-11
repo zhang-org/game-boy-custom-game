@@ -571,7 +571,7 @@ static void in_room(int held, int press, int time) { // time: see dpad_time()
     int joined = net.seat >= 0;
     net_tick(&net, send);
     if (!hosting && on) find_host();
-    if (net.status == NET_ON && joined && net.base.phase == RESULT && net.base.m.here[net.seat]) scores_add(&net.base, net.seat); // base: certain, not a guess
+    if (net.status == NET_ON && joined && net.base.phase == RESULT && net.base.m.here[net.seat] && scores_add(&net.base, net.seat) >= 0) beep = SFX_RECORD; // base: certain, not a guess. The fanfare: a new top 5 run on this Miyoo
     const char *why = net.status == NET_CLOSED ? "The host closed the room." : net.status == NET_OUT ? "The host took you\nout of the room." : net.status == NET_LOST ? "Couldn't join that room.\nIs the host still there?" :
         net.status == NET_FULL ? "That room is full." : net.status == NET_OLD ? "The other Miyoo has a different\nChristmas Park. Both need the\nnewest version." : NULL;
     if (why) { fail(why); if (joined) back = MENU; }
@@ -611,8 +611,9 @@ static void bad_signal(void) { // during a game: only who has a bad connection, 
     }
     if (ticks >= until || until - ticks > 120 || !r->seat[who].on) return;
     const char *name = who == net.seat ? "You" : names[r->m.who[who]];
-    int w = text_width(name) + 18, news = news_width(r), y = news && 120 + news / 2 >= 236 - w ? 33 : 17; // under the news line when they would touch
-    rect(238 - w, y, w, 13, RGB(16, 24, 72)); text_at(240 - w, y + 7, name, WHITE); ui_signal(226, y + 2, net.bars >> who * 2 & 3);
+    int small = r->phase == COUNT || r->m.tick < 240; // the 3-2-1 and the first seconds: games show their banners ("You are blue: go left!") here, so only the bars
+    int w = small ? 16 : text_width(name) + 18, news = news_width(r), y = news && 120 + news / 2 >= 236 - w ? 33 : 17; // under the news line when they would touch
+    rect(238 - w, y, w, 13, RGB(16, 24, 72)); if (!small) text_at(240 - w, y + 7, name, WHITE); ui_signal(226, y + 2, net.bars >> who * 2 & 3);
 }
 static void volume_bars(int x, int cy, int level, int on) { // 5 steps, growing
     for (int i = 0; i < LOUDEST; i++) {
@@ -777,27 +778,31 @@ static void draw_screen(void) {
 
 // ---- sound. What is playing is kept outside the room, so a replay never cuts a sound short.
 static void play_sound(void) {
-    static struct { int id, tick, at, room; } voices[8];
+    enum { VOICES = 24 }; // more than the Match's 16 sounds: a sound still in the Match must stay known here, or it plays again
+    static struct { int id, tick, at, room; } voices[VOICES];
     static int next, song, song_at;
     static int16_t out[PER_FRAME * 2];
     const Room *r = &net.live;
     int on = where == ROOM && net.status == NET_ON, now = r->frame, want = on ? room_song(r) : SONG_MAP;
-    for (int i = 0; on && i < 8; i++) {
+    for (int i = 0; on && i < 16; i++) {
         const Noise *n = &r->m.noise[i];
         if (n->id <= 0 || n->id >= SFX_COUNT || (n->who != EVERYONE && n->who != net.seat) || now - n->tick > 12 || now < n->tick) continue;
         bool known = false; // a replay can move a sound by a few frames: don't play it twice
-        for (int v = 0; v < 8; v++) known |= voices[v].room && voices[v].id == n->id && abs(voices[v].tick - n->tick) <= 5;
+        for (int v = 0; v < VOICES; v++) known |= voices[v].room && voices[v].id == n->id && abs(voices[v].tick - n->tick) <= 5;
         if (known) continue;
         voices[next].id = n->id; voices[next].tick = n->tick; voices[next].at = 0; voices[next].room = 1;
-        next = (next + 1) % 8;
+        next = (next + 1) % VOICES;
     }
-    if (beep) { voices[next].id = beep; voices[next].at = voices[next].room = 0; next = (next + 1) % 8; beep = 0; }
+    if (beep) { voices[next].id = beep; voices[next].at = voices[next].room = 0; next = (next + 1) % VOICES; beep = 0; }
     if (want != song) { song = want; song_at = 0; }
     int loud = set.music ? 100 * set.music_volume / LOUDEST : 0, fx = set.sound ? 140 * set.sound_volume / LOUDEST : 0; // Settings: only this Miyoo. The song goes on quietly, so it doesn't start over
+    int active = 0; // several loud sounds at once would clip and crunch: together they are turned down a little. One sound alone stays as loud as ever
+    for (int k = 0; k < VOICES; k++) active += voices[k].at < sounds[voices[k].id].length;
     for (int i = 0; i < PER_FRAME / 2; i++) {
-        int v = song ? songs[song].data[song_at] * loud : 0;
+        int v = song ? songs[song].data[song_at] * loud : 0, e = 0;
         if (song && ++song_at >= songs[song].length) song_at = 0;
-        for (int k = 0; k < 8; k++) if (voices[k].at < sounds[voices[k].id].length) v += sounds[voices[k].id].data[voices[k].at++] * fx;
+        for (int k = 0; k < VOICES; k++) if (voices[k].at < sounds[voices[k].id].length) e += sounds[voices[k].id].data[voices[k].at++] * fx;
+        v += active >= 2 ? e * 3 / (2 + active) : e;
         v = v > 32767 ? 32767 : v < -32768 ? -32768 : v;
         out[i * 4] = out[i * 4 + 1] = out[i * 4 + 2] = out[i * 4 + 3] = v;
     }

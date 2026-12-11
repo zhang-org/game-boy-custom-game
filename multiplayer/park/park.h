@@ -56,7 +56,7 @@ typedef struct {
     int32_t stars;          // together: 0 to 3, how well everyone did
     int32_t points;         // endless: the score you reached together. It never goes down; keep it right at all times
     int32_t over;           // set to 1 when the game has ended. The shared code then shows "Finish!" over your last picture, and the places
-    Noise noise[8];
+    Noise noise[16];        // the sounds of the last frames: only the newest 16 are kept
     int32_t next_noise, clock;  // for sfx()
     int32_t luck;               // another number every game, and it stays the same during one: good for a CPU's luck
 } Match;

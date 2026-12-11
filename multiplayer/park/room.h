@@ -71,7 +71,7 @@ int grid_who(int at, int press);               // the same for the 10 characters
 void ui_pick(const Room *r, int me, int at, int tab, int here, int filter, int list, int tick); // r: whose wishes to show, or NULL. here: hide games for fewer people. filter: this is before the room, X changes it. list: whose high score, see score_list()
 // Records, kept on every Miyoo that played: high scores of the endless games, and everyone's wins in the others. Not part of the room: only for drawing and core.c
 void scores_load(const char *path);
-void scores_add(const Room *r, int me);        // after a game, once. me: this Miyoo's seat
+int scores_add(const Room *r, int me);         // after a game, once. me: this Miyoo's seat. Returns an endless run's new place in this Miyoo's top 5, or -1
 int score_list(int size, int cpus);            // the top 5 for this many people; size 0: the best of all (-1)
 int scores_best(int game, int list, int *where); // 0: none yet. where: the list it is in, or NULL
 void ui_scores(int game, int list, int tick);  // a top 5. list: 0 to SCORE_LISTS - 1

@@ -107,7 +107,7 @@ static void hit(Cross *g, Match *m, int p, int by) { // one life: out
     Kid *q = &g->kid[p];
     q->hit_by = by; q->hit_x = q->x / ONE; q->hit_lane = q->lane; q->hit_at = m->tick; q->hop = 0;
     q->gone = (int16_t)++g->outs;
-    sfx(m, by == BY_WATER ? SFX_SPLASH : by == BY_SLEIGH ? SFX_CRASH : SFX_WHOOSH, EVERYONE);
+    sfx(m, by == BY_WATER ? SFX_SPLASH : by == BY_SLEIGH ? SFX_CRASH : SFX_WHOOSH, p); // only the one who is out: with 10 people a crash for every CPU was too much
     sfx(m, SFX_AWW, p);
 }
 static void hop(Cross *g, Match *m, int p, int way) {

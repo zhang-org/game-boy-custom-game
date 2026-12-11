@@ -21,7 +21,7 @@ typedef struct {
     int32_t cols, goal, packed, people;
     int32_t time, done;             // frames used; done counts up once the goal is reached
     int32_t whoops, cheer;          // ticks of the last ones, 0: never
-    int32_t warned;                 // tick of the last "too high" sound
+    int32_t warned;                 // 1: the stack was too high at the last landing (the "too high" click plays only when it gets there)
     int32_t combo;                  // rows packed at once
     int32_t tumble, chain;          // tumble: frames since things began to fall into the holes, 0: not now; chain: how many tumbles in a row filled one
     uint16_t cell[ROWS][COLS], spilled[OFF][COLS];
@@ -159,7 +159,8 @@ static void land(Stack *g, Match *m, int seat, int from) {
     sfx(m, from < p->y ? SFX_BUMP : SFX_LAND, seat);
     if (!full_rows(g, m) && over) { whoops(g, m); if (m->endless) { g->spills++; g->lost = 1; } } // endless: over the top ends it at once, no tries (Adam, 2026-12-08: no hearts)
     for (int x = 0; x < g->cols; x++) high |= too_high(g, x);
-    if (high && (!g->warned || m->tick - g->warned > 240)) { g->warned = m->tick + 1; sfx(m, SFX_ORDER_FAIL, EVERYONE); }
+    if (high && !g->warned) sfx(m, SFX_TICK_FAST, EVERYONE); // a quick click, not a fail sound: nothing went wrong yet ("Too high!" blinks on the picture)
+    g->warned = high;
     for (int q = 0; q < MAXP; q++) if (m->here[q] && q != seat) unstick(g, &g->piece[q]);
 }
 static void pack_row(Stack *g, Match *m, int row) { // the row leaves, everything above moves down
@@ -226,8 +227,7 @@ static void steer(Stack *g, Match *m, int seat, int busy) { // busy: a row is le
         p->drop = 0;
         while (fits(g, p, 0, 1, p->turn)) p->y++;
         if (!over_top(p)) { land(g, m, seat, from); return; }
-        sfx(m, SFX_MISS, seat);
-    }
+    } // over the top: it stays up, no sound (nothing went wrong)
     if (p->y > p->low) { p->low = p->y; p->lock = p->moves = 0; }
     int lies = !fits(g, p, 0, 1, p->turn);
     if (moved && (lies || p->lock) && p->moves < MOVES) { p->moves++; p->lock = lies ? 0 : 1; } // also a turn that lifts it

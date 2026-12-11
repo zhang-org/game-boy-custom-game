@@ -26,6 +26,7 @@ typedef struct { int16_t x, y, kind, t, by, zero; } Fx;
 typedef struct {
     int32_t w, h, sx, sy;               // the yard, and the snowman's feet in it
     int32_t wave, done, hearts, phase, timer, to_spawn, next_spawn, spawned, ending, won, shake, next_fx, last_side;
+    int32_t gave_heart, last_hop;       // endless: the snowman got a heart back after this wave (it wasn't full). The tick of the last pop sound
     Man man[MAXP];
     Yeti yeti[YETIS];
     Ball ball[BALLS];
@@ -187,7 +188,10 @@ static void hit(Defense *g, Match *m, Yeti *y, int by) {
 static void step_yeti(Defense *g, Match *m, Yeti *y) {
     if (y->flash) y->flash--;
     if (y->wait) {
-        if (--y->wait == 0) { effect(g, FX_PUFF, y->x / ONE, y->y / ONE, -1); sfx(m, SFX_HOP, EVERYONE); }
+        if (--y->wait == 0) { // the pop sound at most once a second: with many people yetis pop all the time (the shaking pile already warns)
+            effect(g, FX_PUFF, y->x / ONE, y->y / ONE, -1);
+            if (!g->last_hop || m->tick - g->last_hop >= 60) { g->last_hop = m->tick; sfx(m, SFX_HOP, EVERYONE); }
+        }
         return;
     }
     y->age++;
@@ -272,7 +276,8 @@ static void step(void *state, Match *m) {
         return;
     }
     g->phase = BREATHER; g->timer = BREAK;
-    if (m->endless && g->wave % 3 == 0 && g->hearts < HEARTS) { g->hearts++; effect(g, FX_LOST, g->sx, g->sy - 60, -2); sfx(m, SFX_RESCUE, EVERYONE); }
+    g->gave_heart = m->endless && g->wave % 3 == 0 && g->hearts < HEARTS;
+    if (g->gave_heart) { g->hearts++; effect(g, FX_LOST, g->sx, g->sy - 60, -2); sfx(m, SFX_RESCUE, EVERYONE); }
     else sfx(m, SFX_BELLS, EVERYONE);
     m->stars = score_stars(g);
 }
@@ -566,10 +571,10 @@ static void draw(const void *state, const Match *m, int me) {
         cy = oy + g->sy < 125 ? 141 : 33; // away from the snowman (its hat is 68 above its feet), and below the lights at the top
         snprintf(t, sizeof t, "Wave %d", (int)g->wave + 1);
         text_big(120, cy, !m->endless && g->wave == WAVES - 1 ? "Last wave!" : t, YELLOW, 2);
-        const char *say = !g->wave ? "Yetis from every side!" : m->endless && g->wave % 3 == 0 ? "+1 heart for the snowman!" : g->wave == 2 ? "Little yetis are quick!" : g->wave == 3 ? "Big yetis take 4 hits!" : "Well done!";
+        const char *say = !g->wave ? "Yetis from every side!" : g->gave_heart ? "+1 heart for the snowman!" : g->wave == 2 ? "Little yetis are quick!" : g->wave == 3 ? "Big yetis take 4 hits!" : "Well done!";
         int w = text_width(say) + 10;
         shade(120 - w / 2, cy + 9, w, 13, RGB(24, 32, 72), 18);
-        text(120, cy + 15, say, m->endless && g->wave && g->wave % 3 == 0 ? GREEN : WHITE);
+        text(120, cy + 15, say, g->gave_heart ? GREEN : WHITE);
     }
 }
 
