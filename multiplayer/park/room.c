@@ -693,7 +693,7 @@ static void draw_wins(int g, int me_chr, int y) { // "Adam 7, Charly 5", the mos
         x += text_width(t) + 5;
     }
 }
-static void ui_tabs(const char *const *tabs, const uint16_t *color, int n, int at) { // L and R
+void ui_tabs(const char *const *tabs, const uint16_t *color, int n, int at) { // L and R
     int x = 13, gap = 214;
     for (int i = 0; i < n; i++) gap -= text_width(tabs[i]);
     gap /= n;
@@ -787,6 +787,7 @@ void ui_who(int at, int taken, int tick) {
 }
 
 const char *ui_code; // a far away room's code, or NULL
+const char *ui_wifi; // the Wi-Fi this Miyoo is on, in a home Wi-Fi or far away room (0138), or NULL
 int ui_browse = -1, ui_browse_tab, ui_hold;
 uint32_t ui_bars = ~0u; // everyone's connection, see net.h
 void ui_signal(int x, int y, int level) { // 11x9. 3 good, 2 fair, 1 bad, 0 nothing
@@ -819,7 +820,7 @@ static void draw_lobby(const Room *r, int me) {
         int at = 68 + text_width(t);
         if (want != PARTY && want & ENDLESS) { forever(at + 7, 32); at += 18; }
         if (232 - at >= 26 || 232 - at >= 12 * __builtin_popcount(wishes(r, want))) draw_wishes(r, me, want, at, 25, 232 - at);
-        else draw_wishes(r, me, want, free_at, 14, 232 - free_at); // under the code's tag // no room for a face and "+3": on the line above
+        else { draw_wishes(r, me, want, free_at, 14, 232 - free_at); free_at = 232; } // under the code's tag // no room for a face and "+3": on the line above
         t[0] = 0;
     } else if (beat) score_text(t, sizeof t, "To beat: ", best, r->game);
     else if (!me && real < 2 && few > 1) snprintf(t, sizeof t, ui_code ? "Tell the others the code" : "Others press \"Join a game\"");
@@ -827,6 +828,13 @@ static void draw_lobby(const Room *r, int me) {
     else snprintf(t, sizeof t, "%s", goal_in(choice(r), team_mode(r) != 0));
     if (text_width(t) < 168) text_at(64, 32, t, beat ? RED : DARK);
     if (ui_code) { snprintf(t, sizeof t, "Code %s", ui_code); ui_tag(222 - text_width(t), 8, t, GREEN_TAG); }
+    if (ui_wifi && 230 - free_at >= 30) { // the Wi-Fi's name, right of "3 of 10", shortened with "..." to fit (0138)
+        int room = 230 - free_at - 11, n = snprintf(t, sizeof t, "%s", ui_wifi);
+        while (n > 0 && text_width(t) > room) snprintf(t, sizeof t, "%.*s...", --n, ui_wifi);
+        int x = 230 - text_width(t);
+        for (int i = 0; i < 3; i++) rect(x - 10 + i * 3, 23 - i * 2, 2, 2 + i * 2, RGB(48, 88, 200)); // little Wi-Fi bars
+        text_at(x, 20, t, DARK);
+    }
     for (int c = 0; c < 10; c++) {
         int x = 4 + c % 5 * 47, y = 42 + c / 5 * 52, p = 0, chr = pick_order[c];
         while (p < MAXP && !(r->seat[p].on && r->seat[p].locked && r->seat[p].cursor == c)) p++;

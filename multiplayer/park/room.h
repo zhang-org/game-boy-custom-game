@@ -79,6 +79,7 @@ void ui_scores(int game, int list, int tick);  // a top 5. list: 0 to SCORE_LIST
 int record_count(int wins);                    // the records page: every endless game, or every game you can win
 int record_game(int wins, int at);
 void ui_records(int wins, int at, int me_chr, int tick);
+void ui_tabs(const char *const *tabs, const uint16_t *color, int n, int at); // a tab bar on top, L and R
 void ui_who(int at, int taken, int tick); // taken: a bit for every place in pick_order
 void ui_picture(int game, int x, int y, int zoom, int tick); // 48x32, or twice that
 void snow(int tick);

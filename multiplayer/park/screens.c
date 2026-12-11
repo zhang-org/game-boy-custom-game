@@ -132,16 +132,17 @@ int main(int argc, char **argv) {
     cursor = 3; shot(); go(SETTINGS); shot(); set_at = SET_MUSIC_VOLUME; set.music_volume = 3; shot(); set_at = SET_SOUND_VOLUME; set.sound = 0; shot(); set_at = SET_WHO; shot(); // Settings
     set_at = 0; set.music_volume = LOUDEST; set.sound = 1; set.music = 0; toast = ticks + 40; go(MENU); shot(); set.music = 1; toast = 0; // SELECT's note
     go(PICK_GAME); cursor = PARTY; shot(); tab = TAB_ENDLESS; few = 1; cursor = grid_move(tab, few, PARTY, 0); shot(); go(HOW); shot();
-    go(ROOMS); shot();
+    join_tab = NEAR; go(ROOMS); shot(); // Join's tabs (0138): Nearby, Home Wi-Fi with a long name, after 10 s, with rooms
+    join_tab = LAN; strcpy(wifi_name, "Adam's iPhone Super Long Network Name"); go(ROOMS); shot(); since = 700; shot(); since = 0;
     room_count = 4; cursor = 0;
     rooms[0] = (struct Listed){ "", ELLA, 4, 3, 10, 0, 5 }; rooms[1] = (struct Listed){ "XPark-A2-11", CHERRY, PARTY, 2, 4, 1, 0 };
     rooms[2] = (struct Listed){ "", CHARLY, 0, 2, 2, 0, 6 }; rooms[3] = (struct Listed){ "XPark-A2-12", LILLIAN, 3, -1, 10, 0, 0 };
-    shot(); cursor = 4; shot();
-    go(CODE); strcpy(code, "4700"); cursor = 2; shot();
+    shot(); cursor = 3; shot(); join_tab = NEAR; shot();
+    join_tab = FAR; strcpy(wifi_name, "URHome"); go(CODE); strcpy(code, "4700"); cursor = 2; shot();
     say("No room has that code.\nAsk the host for it again.", CODE); shot();
     hosting = 1; go(LINKING); shot();
     strcpy(code, "4702");
-    open_room(1, PARTY); mode = FAR; see(0);
+    open_room(1, PARTY); mode = FAR; see(0); open_room(4, PARTY); mode = LAN; strcpy(wifi_name, "Adam's iPhone Super Long Network Name"); see(0); mode = FAR; strcpy(wifi_name, "URHome"); see(0);
     { int can = 0; while (can < game_count - 1 && games[can]->teams != TEAMS_CAN) can++; // the teams button on each setting, and Party Mode's: all four buttons fit (0130)
       for (int k = 0; k < 3; k++) { open_room(4, can); r->focus = 3; r->team_mode = k; see(0); }
       open_room(4, PARTY); r->focus = 3; r->party = 2; see(0); mode = NEAR; }

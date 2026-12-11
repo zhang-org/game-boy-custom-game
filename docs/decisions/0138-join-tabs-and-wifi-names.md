@@ -1,0 +1,11 @@
+# 0138: Join has Nearby, Home Wi-Fi and Far away tabs; screens show the Wi-Fi's name (Adam, 2026-12-11)
+
+Joining over home Wi-Fi didn't work, and after a Far away game a Nearby search found nothing. Join had one list for Nearby and home Wi-Fi rooms and searched the way of the last game played. Since 0136 a Nearby search leaves the normal Wi-Fi (the Miyoo's Wi-Fi chip, 8188fu, refuses to scan while it is busy on a Wi-Fi), so after a Far away or home Wi-Fi game it searched the wrong way.
+
+- **Join has three tabs**, L/R (or left/right on the room list): **Nearby** (always first when you press Join, searching at once), **Home Wi-Fi** (gets on the normal Wi-Fi and lists the rooms there), **Far away** (the code screen). "Enter a code" is no longer a card in the list. B goes back to the menu.
+- **The Wi-Fi's name shows** (long names shortened with "...", letters the font lacks become ? and a curly ' becomes '):
+  - the Home Wi-Fi tab: "Looking on Wi-Fi: NAME";
+  - the Far away code screen: "On Wi-Fi: NAME";
+  - the lobby of a Home Wi-Fi or Far away room, on every Miyoo (its own Wi-Fi), right of "3 of 10".
+- **Blocked Wi-Fi hint:** when the Home Wi-Fi tab finds nothing for 10 seconds: "No rooms? Both need this Wi-Fi. Some Wi-Fi blocks it: try Nearby" (school, hotel and campus Wi-Fi often keep devices apart).
+- **A host's channel scan is limited to 8 seconds** like the search's: the chip can hang in a scan and the room never opened.

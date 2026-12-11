@@ -54,8 +54,12 @@ host)
     quiet
     ifconfig wlan0 0.0.0.0 up
     # the emptiest of the three channels that don't overlap
-    channel=$($iw dev wlan0 scan 2>/dev/null | awk '/freq:/ { f = int($2) } /signal:/ { c = (f - 2407) / 5; w = $2 > -60 ? 4 : $2 > -75 ? 2 : 1
-        n[c < 4 ? 1 : c < 9 ? 6 : 11] += w } END { b = 1; if (n[6] + 0 < n[b] + 0) b = 6; if (n[11] + 0 < n[b] + 0) b = 11; print b }')
+    # (at most 8 seconds: the chip can hang in a scan, and the room would never open)
+    $iw dev wlan0 scan > $run/scan.out 2>/dev/null & s=$!
+    i=0; while kill -0 $s 2>/dev/null && [ $i -lt 8 ]; do sleep 1; i=$((i + 1)); done
+    kill $s 2>/dev/null
+    channel=$(awk '/freq:/ { f = int($2) } /signal:/ { c = (f - 2407) / 5; w = $2 > -60 ? 4 : $2 > -75 ? 2 : 1
+        n[c < 4 ? 1 : c < 9 ? 6 : 11] += w } END { b = 1; if (n[6] + 0 < n[b] + 0) b = 6; if (n[11] + 0 < n[b] + 0) b = 11; print b }' $run/scan.out)
     ifconfig wlan1 up; ifconfig wlan0 down
     ifconfig wlan1 10.76.0.1 netmask 255.254.0.0
     cat > $run/hostapd.conf <<C
@@ -131,6 +135,9 @@ lan)
     online || home || { say fail "no Wi-Fi set up"; exit 1; }
     i=0; until online; do i=$((i + 1)); [ $i -gt 25 ] && { say fail "not connected"; exit 1; }; sleep 1; done
     awake
+    # the Wi-Fi's name, for the screens (0138). iw writes other bytes as \xNN: the core turns them into letters
+    i=0; until [ -s $run/ssid.new ] || [ $i -gt 5 ]; do $iw dev wlan0 link 2>/dev/null | sed -n 's/^[[:space:]]*SSID: //p' > $run/ssid.new; i=$((i + 1)); [ -s $run/ssid.new ] || sleep 1; done
+    mv $run/ssid.new $run/ssid
     say ok ;;
 off) linked && quiet ;;
 restore)
