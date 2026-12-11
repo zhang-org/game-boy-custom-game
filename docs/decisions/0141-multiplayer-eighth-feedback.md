@@ -30,3 +30,18 @@ Adam played version 19 on the Miyoos (2026-12-11).
 - **Volleyball CPUs off the ball:** while the ball flies, the CPUs not playing it slide a step or two toward where it is heading, then drift back to their spot.
 
 Rules that stay: no change to points, rounds or time; CPUs stay beatable (decision 0127 chill rule).
+
+## Built (version 20)
+- **Defense endless:**
+  - From wave 7, waves have 1.5 times the yetis with shorter gaps, and they grow by 1 a wave from wave 9.
+  - Pushes come in 3 groups, 4 from wave 13, 5 from wave 19.
+  - Packs are 3, then 4, 5 and 6 yetis. Escorts get a 4th sled, then a second big or purple yeti.
+  - From wave 12, the next push's arrow comes while the last push is still coming in, from at least 2 spots away. Only one arrow shows at a time.
+  - "Big ones only!" comes in pairs from opposite sides. "All little!" is twice as many, in quick packs, 20% faster (still at most 250%).
+  - Good bots now reach 71% / 63% / 61% of the waves they reached before (2 / 4 / 8 people). The normal game is unchanged.
+- **Volleyball:**
+  - A spike pressed within about 3 frames of the top of the jump is as fast as before and says "Smash!" in yellow. Pressed earlier or later it gets slower, up to 1.6 times the frames ("Spike!"). A press is judged by the frame it was made in (LAG).
+  - About 1 in 5 CPU spikes is well timed.
+  - CPUs not playing the ball move a third of the way toward its landing spot (at most 14 px), then go back.
+  - How-to line: "B: Jump. A at the top: Spike!".
+  - In the bots, the people's share of points is the same or a little higher, rallies are longer, and more spikes are returned.

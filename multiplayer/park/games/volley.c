@@ -11,9 +11,11 @@
 // The 1st touch of a team is a bump (to a friend at the back, or up in front of you alone), the 2nd a set (high, by the net, in front of the friend nearest it),
 // the 3rd goes over. Running starts and stops in a few frames. B jumps with the speed you were running at; in the air the d-pad steers only a little (0136).
 // The jump is a bit higher than it was and hangs a moment at the top (0140): time to aim a spike.
-// In the air by the net, with the ball high, A is a spike, on any touch: fast and down to one of 9 spots in their court, picked by the d-pad held when A was
+// In the air by the net, with the ball high, A is a spike, on any touch: down to one of 9 spots in their court, picked by the d-pad held when A was
 // pressed (with a button delay: the d-pad that came with the press). None: the middle of their court. Toward their back line: deep; back toward the net: short; up and
 // down: the far and the near side; diagonals combine. A small pink marker shows that spot live while you're in the air by the net, for everyone to see.
+// A spike's speed comes from when A was pressed (0141, judged by the frame it was made, m->lag): right at the top of the jump (it hardly moves up or down) a "Smash!",
+// as fast as spikes were before; earlier (still going up) or later (coming down), or A pressed on the snow before the jump, a slower "Spike!", up to 1.6 times the flight.
 // Out: the ball lands outside the lines (spikes, serves and overs aim inside, but a ball off the net or a bump can land out). The team that touched it last gives the point away.
 // Nobody touches twice in a row (a team of one may): the friend a pass goes to has a blinking ring; who just touched it has a grey ring and can't hit it ("Not twice!").
 // Results: the team's points, and each person's own: a point goes to who on the scoring team touched it last.
@@ -27,7 +29,9 @@
 // The ball glows yellow at the top of the serve's toss. CPUs (0136): a normal ball (a bump, set, plain over or plain serve, until a long rally speeds up) they reach and pass 97 times in 100.
 // Against a spike or a power serve they're weak: they run late and often stand a step off, more so on a bigger team, which passes well to itself. A good set
 // (by the net, and a jump meets it high) they spike about 1 in 4 times (0140), easy to read: to the middle of your court or right at one of you; else a plain over.
-// They let balls that will land out go.
+// They time their spikes only so-so (0141): most press A a bit before or after the top of the jump (a slower spike, 1.1 to 1.4 times), 1 in 5 wait for the top (a Smash!), by luck.
+// They let balls that will land out go. A CPU not playing the ball slides a step toward where it comes down (a third of the way, at most 14 pixels, so never
+// onto a friend), and back to its spot when it goes over: it looks ready, but it doesn't reach more (0141).
 // Scale (0136): the court is 200 x 88 pixels, the people 1.25 times the mini size (20 pixels), the ball 5 pixels in radius. Heights (the net, the arms, the jump)
 // stay as they were, so the ball flies the same, just over a roomier court.
 #include "../park.h"
@@ -43,10 +47,13 @@ enum { SERVET = 72, SERVEZ = 80, EASY = 9 }; // frames a fast serve flies, how h
 enum { SLOW = 18, MISS = 32, SLOWER = 4, MISSER = 6, CPUSPIKE = 25 }; // the CPU against a spike or power serve: frames before it runs, how far off it can stand (pixels), and how much more of each for every friend; how often (of 100) it tries a spike
 enum { WIN = 5, AHEAD = 2, TIME = 120 * 60, EXTRA = 30 * 60, CHEER = 110, LATE = 6 };
 enum { SERVE, RALLY, POINT };
-enum { W_NONE, W_BUMP, W_SET, W_OVER, W_SPIKE, W_SERVE, W_NET, W_TWICE, W_OUT, W_ACE };
+enum { W_NONE, W_BUMP, W_SET, W_OVER, W_SPIKE, W_SERVE, W_NET, W_TWICE, W_OUT, W_ACE, W_SMASH };
+enum { PERFECT = 36, BADLY = 336, SLOWS = 154, CPUTIMED = 20, SHIFT = 14, SHIFTD = 8 }; // a spike pressed with the jump's |vz| at most PERFECT: as fast as before; from BADLY on (or on the snow):
+                                    // 256 + SLOWS = 1.6 times the frames. CPUTIMED: how often (of 100) a CPU waits for the top. SHIFT, SHIFTD: how far (pixels) a CPU off the ball slides
 typedef struct {
     int32_t x, d, z, vx, vd, vz; // the feet: x across, d from the far line toward you, z up
     uint8_t swing, cool, flip, moving, aim; // aim: the d-pad held when A was pressed (where a spike goes)
+    int32_t tvz;                 // how fast the jump went up or down when A was pressed (|vz|), 999: on the snow then. How fast a spike goes
 } Player;
 typedef struct { int32_t x, d, z, vx, vd, vz; } Ball;
 typedef struct {
@@ -238,8 +245,9 @@ static void hit(Volley *g, Match *m, int p) {
     if (spikes(g, p)) { // fast and down, to the spot the d-pad picked when A was pressed (give or take a few pixels)
         spike_spot(g, p, s->aim, &x, &d);
         x += (rnd(m, 9) - 4) * ONE; d += (rnd(m, 7) - 3) * ONE;
-        fire(b, x, d, clampi((int)(isqrt(dist2(x - b->x, d - b->d)) * 2 / (9 * ONE)), 12, 20) - clampi(late, 0, 6) / 2);
-        say(g, m, W_SPIKE, p); sfx(m, SFX_SMASH, EVERYONE);
+        int T = clampi((int)(isqrt(dist2(x - b->x, d - b->d)) * 2 / (9 * ONE)), 12, 20), slow = SLOWS * (clampi(s->tvz, PERFECT, BADLY) - PERFECT) / (BADLY - PERFECT); // 0141: by the timing
+        fire(b, x, d, T * (256 + slow) / 256 - clampi(late, 0, 6) / 2);
+        say(g, m, s->tvz <= PERFECT ? W_SMASH : W_SPIKE, p); sfx(m, SFX_SMASH, EVERYONE);
         g->touches = 3; g->overs++; g->fast = 2;
     } else if (g->touches >= 3) { // over: a lob somewhere on their side
         target(g, m, !t, late > 0, &x, &d);
@@ -263,6 +271,12 @@ static void hit(Volley *g, Match *m, int p) {
     }
 }
 
+// The jump's |vz| lag frames ago, when A was pressed (going back along the jump: move() the other way round). 999: on the snow then
+static int press_vz(const Player *s, int lag) {
+    int z = s->z, vz = s->vz;
+    for (int k = 0; k < lag && z > 0; k++) { z -= vz; vz += abs(vz + HANGG) < HANG ? HANGG : PG; }
+    return z > 0 ? abs(vz) : 999;
+}
 static void move(Volley *g, Match *m, int p) {
     Player *s = &g->s[p];
     int t = g->side[p], btn = m->held[p], serving = g->phase == SERVE && p == g->server;
@@ -284,6 +298,7 @@ static void move(Volley *g, Match *m, int p) {
         if (!serving && m->pressed[p] & BTN_A && !s->swing && !s->cool) { // the press was made lag frames ago, with the d-pad that came with it: where a spike goes
             s->swing = SWING - m->lag[p];
             s->aim = btn & (BTN_LEFT | BTN_RIGHT | BTN_UP | BTN_DOWN);
+            s->tvz = press_vz(s, m->lag[p]);
         }
     } else s->vx = s->vd = 0;
     s->x += s->vx; s->d += s->vd;
@@ -543,11 +558,11 @@ static void draw(const void *state, const Match *m, int me) {
         disc(bx, 22 + k, 4, 3, RGB(248, 248, 252));
     }
     if (g->word && m->tick - g->wt < 36) { // what that touch was
-        static const char *const words[] = { "", "Bump!", "Set!", "Over!", "Spike!", "Serve!", "Net!", "Not twice!", "Out!", "Power serve!" };
+        static const char *const words[] = { "", "Bump!", "Set!", "Over!", "Spike!", "Serve!", "Net!", "Not twice!", "Out!", "Power serve!", "Smash!" };
         int age = m->tick - g->wt;
         int half = text_width(words[g->word]) / 2 + 3, wx = sx(g->wx, g->wy), wy = sy(g->wy, 0) - 38;
         if (g->wp >= 0) { const Player *s = &g->s[g->wp]; wx = sx(s->x, s->d); wy = sy(s->d, s->z) - 42; } // over the head and the arrow, even in a jump
-        text(clampi(wx, half, GW - half), clampi(wy - age / 3, 26, GH), words[g->word], g->word == W_SPIKE || g->word == W_ACE ? YELLOW : g->word == W_NET || g->word == W_TWICE || g->word == W_OUT ? RED : WHITE);
+        text(clampi(wx, half, GW - half), clampi(wy - age / 3, 26, GH), words[g->word], g->word == W_SMASH || g->word == W_ACE ? YELLOW : g->word == W_NET || g->word == W_TWICE || g->word == W_OUT ? RED : WHITE);
     }
 
     if (g->phase == POINT) {
@@ -644,6 +659,19 @@ static int jump_meets(const Volley *g, const Match *m, int p, int lead) {
     }
     return 0;
 }
+// In how many frames (from from on, before max) p in the air meets the ball for a spike, with the jump going on as it is; -1: not by then
+static int spike_in(const Volley *g, const Match *m, int p, int from, int max) {
+    Player s = g->s[p];
+    Ball b = g->b;
+    int t = g->side[p], lo = t ? (NET + 8) * ONE : 4 * ONE, hi = t ? (W - 4) * ONE : (NET - 8) * ONE;
+    for (int k = 0; k < max; k++) {
+        if (k >= from && s.z > 5 * ONE && b.z >= (NETH - 4) * ONE && abs(s.x - NET * ONE) < 50 * ONE && near_at(g, m, p, &s, &b)) return k;
+        s.x = clampi(s.x + s.vx, lo, hi); s.d += s.vd;
+        s.vz -= abs(s.vz) < HANG ? HANGG : PG; s.z += s.vz;
+        if (s.z <= 0 || fly(&b)) return -1;
+    }
+    return -1;
+}
 // The d-pad a CPU holds with A for its spike: 0 none (the middle of their court), 1 a deep corner, 2 one of the 9 spots by luck,
 // 3 easy to read (0140): half the time the middle of their court, else right at one of them
 static int spike_pad(const Volley *g, const Match *m, int p, int aim) {
@@ -665,8 +693,9 @@ static int spike_pad(const Volley *g, const Match *m, int p, int aim) {
 }
 // Buttons that play: ex, ed is how many pixels off it stands, lead how much earlier it presses A, spike how often (of 100) it tries a spike, wait how long before a serve,
 // hit_at at which frame of the toss it serves, aim where its spikes and serves go (0: a spike with no direction, the middle of their court; 1 also shows the spike's d-pad all jump long),
-// follow: walk under the serve's ring while it's aimed (people do; a CPU waits for the serve)
-static int play(const Volley *g, const Match *m, int p, int ex, int ed, int spike, int wait, int hit_at, int lead, int aim, int follow) {
+// follow: walk under the serve's ring while it's aimed (people do; a CPU waits for the serve), timed: how often (of 100) it waits for the top of the jump to spike
+// (else a bit before or after it, a slower spike), shift: off the ball, slide a step toward where it comes down
+static int play(const Volley *g, const Match *m, int p, int ex, int ed, int spike, int wait, int hit_at, int lead, int aim, int follow, int timed, int shift) {
     const Player *s = &g->s[p];
     int t = g->side[p], x, d;
     if (g->phase == SERVE) {
@@ -685,11 +714,21 @@ static int play(const Volley *g, const Match *m, int p, int ex, int ed, int spik
     int out = g->on != t && outside(&l, 3); // it will land out: let it
     if (s->z && aiming(g, m, p)) { // in the air by the net: steer a little toward the ball, and spike when it's there, holding where it goes
         int pad = spike_pad(g, m, p, aim);
-        if (!s->swing && reach(g, m, p) && spikes(g, p)) return BTN_A | pad;
+        int k = s->swing || s->cool || g->lock ? -1 : spike_in(g, m, p, 0, SWING - 2), u = luck(m, p, 15, g->hits);
+        if (k >= 0) { // the ball is there for a spike now or in k frames: press A by the timing (0141). It always still hits: A lasts SWING frames
+            int good = (int)(u % 100) < timed, off = 70 + (int)(u / 7 % 10) * 15; // so-so: A with the jump's |vz| about off (70 to 205), going up, or (missed that) coming down
+            int top = abs(s->vz) <= PERFECT || s->vz < -PERFECT;                  // at the top, or past it: waiting longer only gets worse
+            int last = k == 0 && spike_in(g, m, p, 1, 2) != 1;                    // it's there now and gone next frame
+            if (last || (good ? top : s->vz > PERFECT ? s->vz <= off : s->vz < -off)) return BTN_A | pad;
+        }
         return aim == 1 ? pad : go(g->b.x - s->x, g->b.d - s->d);
     }
     if (out || !ours(t, l.x) || !mine(g, m, p, l.x, l.d)) { // not mine: back to my spot, but if it comes right by me I bump or set it
         spot(g, m, p, -1, &x, &d);
+        if (shift && !out) { // 0141: a step toward where it comes down (only up or down when it goes over), a third of the way at most, so never onto a friend
+            int dx = ours(t, l.x) ? l.x - x : 0, dd = l.d - d, cap = (ours(t, l.x) ? SHIFT : SHIFTD) * ONE, e = isqrt((int64_t)dx * dx + (int64_t)dd * dd);
+            if (e > 0) { int k = e / 3 < cap ? e / 3 : cap; x += (int)((int64_t)dx * k / e); d += (int)((int64_t)dd * k / e); }
+        }
         return go(x - s->x, d - s->d) | (!out && !s->swing && !s->z && soon(g, m, p, lead) ? BTN_A : 0);
     }
     int third = g->on == t && g->touches == 2, b = go(l.x + ex * ONE - s->x, l.d + ed * ONE - s->d);
@@ -708,8 +747,8 @@ static int demo(const void *state, const Match *m, int p, int line) {
     const Volley *g = state;
     int lo, hi;
     toss_window(1, &lo, &hi);
-    if (line == 1 && g->phase == SERVE) return play(g, m, p, 0, 0, 0, 30, (lo + hi) / 2, 0, 1, 1); // a serve: up, then A at the top, aimed into a corner
-    return play(g, m, p, 0, 0, line == 2 ? 100 : line == 1 ? 0 : 40, 50, (lo + hi) / 2, 0, line == 1 ? 0 : 1, 1);
+    if (line == 1 && g->phase == SERVE) return play(g, m, p, 0, 0, 0, 30, (lo + hi) / 2, 0, 1, 1, 100, 1); // a serve: up, then A at the top, aimed into a corner
+    return play(g, m, p, 0, 0, line == 2 ? 100 : line == 1 ? 0 : 40, 50, (lo + hi) / 2, 0, line == 1 ? 0 : 1, 1, 100, 1); // spikes at the top of the jump
 }
 // A normal ball (a bump, a set, a plain over or serve, before a long rally gets fast) a CPU almost always reaches and passes (0136).
 // Against a spike or a power serve it starts to run a moment late and sees where it comes down a bit wrong (another guess for every touch), so it often stands a step off.
@@ -724,8 +763,9 @@ static int cpu_late(const Volley *g, const Match *m, int p, int late) { // late:
     toss_window(0, &lo, &hi); // its serve: 1 in 7 at the top, the others a bit early (a slow lob)
     toss_window(1, &top, &end);
     int hit_at = (u < 15 ? (top + end) / 2 : lo + u * (top - lo) / 100) - late;
-    // its spike: on the 3rd touch by the net about 1 in 4 times, if a jump meets the ball high (else a plain over); easy to read (spike_pad 3)
-    return play(g, m, p, ex, ed, CPUSPIKE, 50 + (int)luck(m, p, 4, g->rallies) * 3 / 4, hit_at, late, 3, 1);
+    // its spike: on the 3rd touch by the net about 1 in 4 times, if a jump meets the ball high (else a plain over); easy to read (spike_pad 3), timed so-so (CPUTIMED).
+    // Off the ball it slides a step toward where it comes down
+    return play(g, m, p, ex, ed, CPUSPIKE, 50 + (int)luck(m, p, 4, g->rallies) * 3 / 4, hit_at, late, 3, 1, CPUTIMED, 1);
 }
 static int cpu(const void *state, const Match *m, int p) { return cpu_late(state, m, p, 0); }
 
@@ -738,5 +778,5 @@ static int fun(const void *state, const Match *m, char *t, int size) {
     return 1;
 }
 
-const GameDef game_volley = { "Snow Volleyball", "Pass it on and spike it over!", { "+: Run, aim spikes and serves", "A: Bump, set, over. A, A: Serve", "B: Jump. By the net, A: Spike!" },
+const GameDef game_volley = { "Snow Volleyball", "Pass it on and spike it over!", { "+: Run, aim spikes and serves", "A: Bump, set, over. A, A: Serve", "B: Jump. A at the top: Spike!" },
                              6, 0, SONG_PARTY, GAME(Volley), start, step, draw, TEAMS_ALWAYS, icon, demo, cpu, .shows = SHOWS_SCORE, .unit = "points", .own = "points", .balance = 1, .fun = fun };
