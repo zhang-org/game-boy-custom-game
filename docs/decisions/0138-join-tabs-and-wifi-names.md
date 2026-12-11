@@ -9,3 +9,5 @@ Joining over home Wi-Fi didn't work, and after a Far away game a Nearby search f
   - the lobby of a Home Wi-Fi or Far away room, on every Miyoo (its own Wi-Fi), right of "3 of 10".
 - **Blocked Wi-Fi hint:** when the Home Wi-Fi tab finds nothing for 10 seconds: "No rooms? Both need this Wi-Fi. Some Wi-Fi blocks it: try Nearby" (school, hotel and campus Wi-Fi often keep devices apart).
 - **A host's channel scan is limited to 8 seconds** like the search's: the chip can hang in a scan and the room never opened.
+- **Switching tabs is quick** (Adam found it shaky): a Nearby search only disconnects the normal Wi-Fi (`wpa_cli disconnect`) instead of stopping it, and Home Wi-Fi or Far away reconnects (`wpa_cli reconnect`). Back on Wi-Fi in about 2 seconds instead of 6-9 (measured on Miyoo 1). After a Nearby game (hosting or joining) it still restarts the normal Wi-Fi.
+- **Far away waits for Wi-Fi:** the numbers can be entered while it connects, but A only joins once it's on Wi-Fi ("Wait for Wi-Fi" in the hint).

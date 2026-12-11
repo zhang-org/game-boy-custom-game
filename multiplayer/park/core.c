@@ -452,6 +452,7 @@ static void menus(int press) {
         if (up | down) { code[cursor] = '0' + (code[cursor] - '0' + (up ? 1 : 9)) % 10; beep = SFX_SELECT; }
         if (press & (BTN_LEFT | BTN_RIGHT)) cursor = (cursor + (press & BTN_RIGHT ? 1 : 3)) % 4;
         if (a && cursor < 3) { cursor++; beep = SFX_SELECT; return; }
+        if (a && wifi_status() != 1) { beep = SFX_MISS; return; } // not on Wi-Fi yet: the numbers can be entered, joining waits (0138)
         if (a) join_room(FAR, "");
         else if (b) { link_close(); wifi("off", ""); go(MENU); was = cursor = 1; }
         break;
@@ -767,7 +768,7 @@ static void draw_screen(void) {
         }
         text(120, 124, "Ask the host for the 4 numbers.", WHITE); text(120, 138, "Up/Down: Change the number", YELLOW);
         text(120, 154, wifi_line("On Wi-Fi: ", 224), wifi_status() < 0 && !wifi_name[0] ? RED : WHITE);
-        ui_hint(cursor < 3 ? "A: Next  B: Back  L/R: Tabs" : "A: Join  B: Back  L/R: Tabs");
+        ui_hint(cursor < 3 ? "A: Next  B: Back  L/R: Tabs" : wifi_status() == 1 ? "A: Join  B: Back  L/R: Tabs" : "Wait for Wi-Fi  B: Back  L/R: Tabs");
         break;
     case ROOMS: { // two rooms at a time, under the tabs and a line that says where it looks
         int from = cursor > 0 ? cursor - 1 : 0;

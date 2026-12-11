@@ -39,7 +39,8 @@ power() { # the Wi-Fi chip is off on gift cards
 awake() { for d in wlan0 wlan1; do $iw dev $d set power_save off 2>/dev/null; done; } # with power saving the link froze 10-15 times a minute
 
 linked() { pgrep hostapd >/dev/null || ifconfig wlan0 2>/dev/null | grep -q 'inet addr:10\.77\.'; } # to other Miyoos
-online() { ifconfig wlan0 2>/dev/null | grep 'inet addr:' | grep -qv 'addr:10\.77\.'; }           # on the normal Wi-Fi
+online() { ifconfig wlan0 2>/dev/null | grep 'inet addr:' | grep -qv 'addr:10\.77\.' && $iw dev wlan0 link 2>/dev/null | grep -q Connected; } # on the normal Wi-Fi (the address stays while it's only disconnected)
+cli="$app/wpa_cli -i wlan0" # talks to the normal Wi-Fi's wpa_supplicant
 home() { # connects to the normal Wi-Fi, if one is set up
     grep -q 'ssid=' /appconfigs/wpa_supplicant.conf || return 1
     ifconfig wlan0 up
@@ -98,7 +99,9 @@ scan) # scan near: Nearby rooms only, off the normal Wi-Fi: the chip (8188fu) re
     # BusyTraffic") or while wpa_supplicant looks for a network that isn't there ("scan deny"), so a Miyoo with saved Wi-Fi found no rooms (0136).
     # scan (home Wi-Fi): also gets on the normal Wi-Fi, to find rooms there
     power || { say fail "no Wi-Fi chip"; exit 1; }
-    if [ "$2" = near ]; then quiet; else linked && quiet; fi
+    # Nearby: the normal Wi-Fi only disconnects (wpa_cli), so the chip is free to scan and Home Wi-Fi or Far away is back in a second,
+    # not 6-9 seconds after a restart (0138). Linked to other Miyoos: all off
+    if linked; then quiet; elif [ "$2" = near ] && pgrep wpa_supplicant >/dev/null; then $cli disconnect >/dev/null; fi
     ifconfig wlan0 up
     [ "$2" = near ] || online || home
     while [ "$(cat $run/wifi.pid)" = $$ ] && pgrep retroarch >/dev/null; do
@@ -132,7 +135,7 @@ join)
 lan)
     power || { say fail "no Wi-Fi chip"; exit 1; }
     linked && quiet
-    online || home || { say fail "no Wi-Fi set up"; exit 1; }
+    online || { pgrep wpa_supplicant >/dev/null && $cli reconnect >/dev/null; home; } || { say fail "no Wi-Fi set up"; exit 1; } # after Nearby: only reconnect
     i=0; until online; do i=$((i + 1)); [ $i -gt 25 ] && { say fail "not connected"; exit 1; }; sleep 1; done
     awake
     # the Wi-Fi's name, for the screens (0138). iw writes other bytes as \xNN: the core turns them into letters
