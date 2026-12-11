@@ -27,6 +27,7 @@ typedef struct {
     int32_t next_fx, next_item, last_kind;
     int32_t tiles[MAXP];                                // how much snow every side has
     int32_t painted[MAXP];                              // how much snow each person painted (painted over later or not): their share in teams
+    int32_t best_splat, splat_by;                       // the results page (0140): the most new snow one present splat painted, and whose. Only counted
     uint8_t tile[MAXH * MAXW];                          // 0 snow, else side + 1
 } Paint;
 
@@ -52,6 +53,7 @@ static int paint(Paint *g, Match *m, int who, int x, int y, int r) { // a round 
 }
 static void splat(Paint *g, Match *m, int who, int x, int y, int r, int what) {
     int got = r ? paint(g, m, who, x, y, r) : 0;
+    if (got > g->best_splat) { g->best_splat = got; g->splat_by = who; }
     g->fx[g->next_fx] = (Fx){ x, y, r, got, m->tick + 1, who, what };
     g->next_fx = (g->next_fx + 1) % FX;
 }
@@ -622,5 +624,19 @@ static int result(const void *state, const Match *m, int p, char *t, int size) {
     return 1;
 }
 
+static int share(const void *state, const Match *m, int p) { // the personal bests (0140): your % of the snow, versus only (in teams the snow is the team's)
+    const Paint *g = state;
+    int all = g->w * g->h;
+    return m->teams || !all ? 0 : g->tiles[p] * 100 / all; // whole percent, the same as the results page shows before the point
+}
+static int fun(const void *state, const Match *m, char *t, int size) { // the biggest present splat
+    const Paint *g = state;
+    int all = g->w * g->h, pct = all ? (g->best_splat * 100 + all / 2) / all : 0;
+    if (pct < 1) return 0;
+    snprintf(t, size, "Biggest splat: %s, %d%%!", names[m->who[g->splat_by]], pct);
+    return 1;
+}
+
 const GameDef game_paint = { "Paint the Snow", "Color the most snow!", { "+: Walk to paint the snow", "Star: big brush. Skates: fast", "Present: a big splat of paint!" },
-                             10, 0, SONG_FLAPPY, GAME(Paint), start, step, draw, TEAMS_CAN, icon, demo, cpu, .result = result, .unused = BTN_A | BTN_B, .own = "%" };
+                             10, 0, SONG_FLAPPY, GAME(Paint), start, step, draw, TEAMS_CAN, icon, demo, cpu, .result = result, .unused = BTN_A | BTN_B, .own = "%",
+                             .best_of = share, .best_unit = "%", .fun = fun };

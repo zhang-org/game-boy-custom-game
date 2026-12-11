@@ -23,6 +23,7 @@ typedef struct {
     int32_t heaved[MAXP];              // the last ring (beats + 1) that person heaved on
     int32_t stumble[MAXP], star[MAXP], steps[MAXP]; // frames left of a stumble and of a Heave! star; steps: presses, for the feet
     int32_t counted[MAXP];             // frames until a press counts again for the "pulls" on the results (at most 6 a second)
+    int32_t heaves[MAXP];              // the results page (0140): good Heave!s each. Only counted
 } Tug;
 
 // late: the button delay (m->lag, 0134); a press is judged by where the ring was when it was made. The window (cue 100 to 124) never wraps.
@@ -102,6 +103,7 @@ static void step(void *state, Match *m) {
                 g->boost[p] += HEAVE;
                 g->star[p] = 30;
                 m->own[p] += 3;
+                g->heaves[p]++;
                 sfx(m, SFX_PERFECT, p);
             } else if (!g->stumble[p]) {
                 g->stumble[p] = STUMBLE;
@@ -355,6 +357,18 @@ static int cpu(const void *state, const Match *m, int p) {
     return play(g, m, p, period, rest, heave, off);
 }
 
+static int fun(const void *state, const Match *m, char *t, int size) { // who heaved best (two on a tie, then just how many)
+    const Tug *g = state;
+    int best = -1, other = -1, tied = 0;
+    for (int p = 0; p < MAXP; p++) if (g->heaves[p] >= 2 && (best < 0 || g->heaves[p] > g->heaves[best])) best = p;
+    if (best < 0) return 0;
+    for (int p = 0; p < MAXP; p++) if (p != best && g->heaves[p] == g->heaves[best]) { other = p; tied++; }
+    if (!tied) snprintf(t, size, "Most Heave!s: %s, %d", names[m->who[best]], (int)g->heaves[best]);
+    else if (tied == 1) snprintf(t, size, "%s and %s: %d Heave!s", names[m->who[best]], names[m->who[other]], (int)g->heaves[best]);
+    else snprintf(t, size, "%d people tied: %d Heave!s", tied + 1, (int)g->heaves[best]);
+    return 1;
+}
+
 const GameDef game_tug = { "Tug of War", "Pull the rope over the line!", { "A: Mash to pull the rope", "B: Heave! as the ring closes", "Bow on your side wins the round" },
                              10, 0, SONG_CLIMB_GIFT, GAME(Tug), start, step, draw, TEAMS_ALWAYS, icon, demo, cpu,
-                             .shows = SHOWS_SCORE, .unit = "rounds", .own = "pulls", .balance = 1 };
+                             .shows = SHOWS_SCORE, .unit = "rounds", .own = "pulls", .balance = 1, .fun = fun };

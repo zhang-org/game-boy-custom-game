@@ -74,6 +74,10 @@ static void one_game(int g, int n, int leave, const char *dir) {
         if (dir && !leave && r.phase == HOWTO && r.timer == 20) { snprintf(name, sizeof name, "%dp-howto", n + dir_ok); picture(&r, 1, dir, name); }
         if (dir && !leave && r.phase == FINISH && r.timer == 50) { snprintf(name, sizeof name, "%dp-finish", n + dir_ok); picture(&r, 0, dir, name); }
         if (r.phase == RESULT && r.timer == 100) {
+            const GameDef *d = games[g & 31];
+            char fun[64] = "";
+            if (!leave) scores_add(&r, 0); // bests, wins, "Your best" (0140): seat 0 is this Miyoo
+            if (d->fun && d->fun(r.state, &r.m, fun, sizeof fun) && text_width(fun) > 200) printf("  the fun line is too wide: %d pixels of 200: %s\n", text_width(fun), fun);
             if (dir && !leave) { snprintf(name, sizeof name, "%dp-result", n + dir_ok); picture(&r, 0, dir, name); }
             break;
         }
@@ -502,13 +506,16 @@ static void hints(void) { // "Waiting for" any two people fits in the bottom lin
 static void records(void) { // the old file still loads, wins are counted right, and the records of games that were taken out stay in the file
     static Room r;
     const char *path = "build/net/scores";
-    FILE *f = fopen(path, "w"); fprintf(f, "1 30 3 0 Stop the Clock\n1 40 3 0 1 Stop the Clock\nwin 1 7 Ping Pong\n3 412 1023 0 1 Avalanche Run\nwin 4 3 Gift Vault\n"); fclose(f);
-    scores_load(path); assert(scores_best(0, -1, NULL) == 40);
+    FILE *f = fopen(path, "w"); fprintf(f, "1 30 3 0 Stop the Clock\n1 40 3 0 1 Stop the Clock\nwin 1 7 Ping Pong\n3 412 1023 0 1 Avalanche Run\nwin 4 3 Gift Vault\n"
+                                         "best 1 5 3 0 1 Ping Pong\nbest 4 9 1023 0 2 Ping Pong\nbest 12 9 3 0 1 Ping Pong\nmine 1 4 99 Stop the Clock\nparty 2 4\nbest 0 3 1 0 1 Gift Vault\n"); fclose(f); // 0140's lines
+    scores_load(path); assert(scores_best(0, -1, NULL) == 40 && scores_best(1 | BESTS, -1, NULL) == 9 && scores_best(1 | BESTS, 1, NULL) == 5 && !scores_best(1, -1, NULL));
     room_start(&r, 5, 1); r.run = 77;
     for (int p = 0; p < 3; p++) { r.m.here[p] = 1; r.m.who[p] = p; r.seat[p].place = p == 2; } // 0 and 1 share the first place, but a CPU helped 0
     r.seat[0].helped = 1; scores_add(&r, 0); scores_add(&r, 0);
     char all[400] = ""; f = fopen(path, "r"); all[fread(all, 1, 399, f)] = 0; fclose(f);
     assert(strstr(all, "win 1 8 Ping Pong") && !strstr(all, "win 0") && strstr(all, "1 30 3 0 -1 Stop the Clock") && strstr(all, "1 40 3 0 1 Stop the Clock") && strstr(all, "3 412 1023 0 1 Avalanche Run\n") && strstr(all, "win 4 3 Gift Vault\n"));
+    assert(strstr(all, "best 1 5 3 0 1 Ping Pong\n") && strstr(all, "best 4 9 1023 0 2 Ping Pong\n") && !strstr(all, "best 12") && strstr(all, "mine 1 1 40 Stop the Clock\n") && strstr(all, "mine 1 4 99 Stop the Clock\n")
+           && strstr(all, "party 2 4\n") && strstr(all, "best 0 3 1 0 1 Gift Vault\n"));
     printf("  ok: records\n");
 }
 

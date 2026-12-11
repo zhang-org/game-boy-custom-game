@@ -55,6 +55,7 @@ typedef struct {
     int32_t twist, last_twist, fight_t; // this wave's twist (T_...), the one before, frames since this wave started
     int32_t freeze, next_pow, pows_dropped, king_full, king_call; // frames the yetis still stand still; power-ups; the Yeti King's full health and his next roar
     int32_t shape, last_shape;          // endless: this wave's shape (S_...), the one before
+    int32_t kings, king_by;             // Yeti Kings knocked out, and the seat + 1 of whoever threw the last one's final snowball: for the results (0140)
     int32_t group, group_left, group_wait, spot, warn, gx, gy; // a shaped wave comes in groups: their size, yetis still to come in this one, frames
                                         // until the next one, where it comes from (0 the top, then clockwise to 7 the top left), frames the arrow still shows, its first yeti
     Man man[MAXP];
@@ -384,6 +385,7 @@ static void hit(Defense *g, Match *m, Yeti *y, int by, int hurt) {
     effect(g, FX_GOT, x, yy, by);
     sfx(m, kind == KING ? SFX_CHEER : SFX_POINT, kind == KING ? EVERYONE : by);
     y->kind = NONE;
+    if (kind == KING) { g->kings++; g->king_by = by >= 0 && by < MAXP ? by + 1 : 0; }
     if (kind == KING) { effect(g, FX_POP, x - 14, yy - 20, -1); effect(g, FX_POP, x + 14, yy - 20, -1); effect(g, FX_POP, x, yy - 40, -1); }
     if (kind == SPLIT) for (int k = 0, n = rnd(m, 3) ? 2 : 3; k < n; k++) { // it bursts into little ones
         Yeti *l = free_yeti(g);
@@ -1049,6 +1051,19 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return defend(g, m, p, 1);
 }
 
+// The results' fun line (0140): who knocked out the Yeti King, or (endless, no King) who hit the most
+static int fun(const void *state, const Match *m, char *t, int size) {
+    const Defense *g = state;
+    int top = -1, tie = 0;
+    if (g->kings > 1) { snprintf(t, size, "Yeti Kings knocked out: %d", g->kings); return 1; }
+    if (g->kings) { if (g->king_by) snprintf(t, size, "%s knocked out the King!", names[m->who[g->king_by - 1]]); else snprintf(t, size, "The Yeti King is out!"); return 1; }
+    if (!m->endless) return 0; // the results page lists everyone's hits already
+    for (int p = 0; p < MAXP; p++) if (m->who[p] < 10 && m->own[p] > 0) { if (top < 0 || m->own[p] > m->own[top]) { top = p; tie = 0; } else if (m->own[p] == m->own[top]) tie = 1; }
+    if (top < 0 || tie || m->own[top] < 5) return 0;
+    snprintf(t, size, "Most hits: %s, %d", names[m->who[top]], (int)m->own[top]);
+    return 1;
+}
+
 static const Endless forever = { "Stop wave after wave!", { "+: Walk. Walk over power-ups!", "A: Throw. Hold A: keep throwing", "Every 10th wave: the Yeti King!" }, "waves", 1, 0 };
 const GameDef game_defense = { "Snowman Defense", "Keep the snowman standing!", { "+: Walk. Walk over power-ups!", "A: Throw. Hold A: keep throwing", "5 waves. Wave 5: the Yeti King!" },
-                             10, 1, SONG_CATCH, GAME(Defense), start, step, draw, TEAMS_NO, icon, demo, cpu, &forever, .unused = BTN_B, .own = "hits" };
+                             10, 1, SONG_CATCH, GAME(Defense), start, step, draw, TEAMS_NO, icon, demo, cpu, &forever, .unused = BTN_B, .own = "hits", .fun = fun };

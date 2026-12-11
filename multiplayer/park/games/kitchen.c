@@ -38,7 +38,7 @@ typedef struct {
     Item cell[MH][MW];          // what lies on each counter, board, oven
     Order order[TICKETS];
     Fx fx[FXS];
-    int16_t kind, map, w, h, mid, orders, wait, done, next_fx, pad; // kind: STARS, GINGER or SPLIT. mid: the middle counter's column in Two Rooms, else 0
+    int16_t kind, map, w, h, mid, orders, wait, done, next_fx, burnt; // kind: STARS, GINGER or SPLIT. mid: the middle counter's column in Two Rooms, else 0. burnt: cookies that burnt, for the results (0140)
 } Kitchen;
 
 // ---- the kitchens: # counter, . floor, d dough, g ginger jar, c cutting board, o oven, 1 2 3 icing (white, red, green), w window, t bin,
@@ -298,6 +298,7 @@ static void use(Kitchen *g, Match *m, int p) {
         for (; i < g->orders - 1; i++) g->order[i] = g->order[i + 1];
         g->orders--;
         g->done++; c->made++;
+        m->own[p] = c->made; // each cook's cookies served, for the results (0140)
         *h = (Item){ 0 };
         effect(g, m, tx * CELL + 8, ty * CELL, 0);
         sfx(m, SFX_ORDER_OK, EVERYONE);
@@ -356,7 +357,7 @@ static void step(void *state, Match *m) {
         o->t++;
         int cook = o->pad && m->here[o->pad - 1] ? o->pad - 1 : -1; // "ready" and "burnt" only for the cook who put it in
         if (o->kind == CUT && o->t >= BAKE) { o->kind = BAKED; if (cook >= 0) sfx(m, SFX_GLINT, cook); }
-        else if (o->kind == BAKED && o->t >= BAKE + BURN) { o->kind = BURNT; if (cook >= 0) sfx(m, SFX_MISS, cook); effect(g, m, x * CELL + 8, y * CELL, 1); }
+        else if (o->kind == BAKED && o->t >= BAKE + BURN) { o->kind = BURNT; g->burnt++; if (cook >= 0) sfx(m, SFX_MISS, cook); effect(g, m, x * CELL + 8, y * CELL, 1); }
     }
     if (g->orders < cap(m) && --g->wait <= 0) { // a new order, now and then. In the gingerbread kitchens 2 in 5 are gingerbread men
         int color = rnd(m, colors_now(m)), ginger = g->kind != STARS && rnd(m, 5) < 2;
@@ -756,7 +757,17 @@ static int brain(const void *state, const Match *m, int p, int weak, int rush) {
     return keys;
 }
 static int cpu(const void *state, const Match *m, int p) { return brain(state, m, p, 2, 10); }
+static int fun(const void *state, const Match *m, char *t, int size) { // the results' fun line (0140): the burnt cookies
+    const Kitchen *g = state;
+    (void)m;
+    if (g->burnt == 1) snprintf(t, size, "Just 1 cookie burnt");
+    else if (g->burnt) snprintf(t, size, "Cookies burnt: %d", g->burnt);
+    else if (g->done >= 3) snprintf(t, size, "Not one cookie burnt!");
+    else return 0;
+    return 1;
+}
 static int demo(const void *state, const Match *m, int p, int line) { return brain(state, m, p, 0, line == 0 ? 100 : 20); } // line 0: B dashes
 
 const GameDef game_kitchen = { "Cookie Kitchen", "Bake what they order!", { "+: Walk. B: Dash", "A: Take, put down, cut (3 times)", "A: Ice it the color they ordered" },
-                               10, 1, SONG_WORKSHOP, GAME(Kitchen), start, step, draw, TEAMS_NO, icon, demo, cpu, .endless = NULL };
+                               10, 1, SONG_WORKSHOP, GAME(Kitchen), start, step, draw, TEAMS_NO, icon, demo, cpu, .endless = NULL,
+                               .own = "cookies", .fun = fun };

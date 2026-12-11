@@ -30,12 +30,15 @@ typedef struct {
     int16_t lane, fl, tl, hop, way, cool, gone, best; // hop: frames left; gone: out (1 the first one out, 2 the next...); best: the farthest lane
     int16_t hit_by, hit_x, hit_lane;
     int32_t hit_at;
+    int16_t near;                   // a close call (0140): the gap to a sleigh when hopping lanes, + 1 (0: none); counted if still in NEAR_T frames later
+    int32_t near_at;
 } Kid;
 typedef struct {
     Lane lane[RING];
     Kid kid[MAXP];
     int32_t cam, made, front, w, left, kind, dir, last, outs, many, end; // many: 2 or more started; end: frames since it's over but one
     int32_t goal, chaser;           // the chase: the best lane of those out, and the last one (seat + 1); 0: no chase
+    int32_t close, close_who;       // the closest call of the game (gap in pixels + 1, 0: none) and whose, for the results page (0140)
 } Cross;
 
 static const Lane *lane_at(const Cross *g, int L) { return &g->lane[L & (RING - 1)]; }
@@ -52,6 +55,18 @@ static int sleigh_at(const Lane *l, int x, int ahead, int room) {
 static int floe_at(const Lane *l, int x, int ahead, int give) { // give: how far past the end still counts (less than 0: well on it)
     for (int k = 0; k < l->count; k++) { int a = left_of(l, k, ahead); if (x >= a - give && x <= a + l->len + give) return 1; }
     return 0;
+}
+
+enum { NEAR_PX = 6, NEAR_T = 30 }; // close calls: a sleigh at most this close when you hop out of or into its lane, and still in 0.5 s later
+static int gap_to_sleigh(const Lane *l, int x) { // pixels between you and the nearest sleigh in a road lane (0: touching), 99: none near
+    int best = 99;
+    if (l->kind != ROAD) return best;
+    for (int k = 0; k < l->count; k++) {
+        int a = left_of(l, k, 0), lo = a + 4, hi = a + l->len - 4;
+        int d = x + 5 <= lo ? lo - (x + 5) : x - 5 >= hi ? x - 5 - hi : 0;
+        if (d < best) best = d;
+    }
+    return best;
 }
 
 static void make(Cross *g, Match *m) { // the next lane
@@ -150,6 +165,10 @@ static void step(void *state, Match *m) {
         if (q->hop) {
             q->hop--;
             q->x = q->fx + (q->tx - q->fx) * (HOP - q->hop) / HOP;
+            if (q->hop == HOP / 2 && q->tl != q->lane) { // a close call? Only counted, for the results page
+                int x = q->x / ONE, a = gap_to_sleigh(lane_at(g, q->lane), x), b = gap_to_sleigh(lane_at(g, q->tl), x), d = a < b ? a : b;
+                if (d <= NEAR_PX && (!q->near || d < q->near - 1)) { q->near = (int16_t)(d + 1); q->near_at = m->tick; }
+            }
             if (q->hop == HOP / 2) q->lane = q->tl;
             if (!q->hop) q->cool = AGAIN;
         } else if (!g->end) { // the last one standing stops and cheers
@@ -157,6 +176,10 @@ static void step(void *state, Match *m) {
             int b = m->pressed[p] & 15;
             if (!b && !q->cool) b = m->held[p] & 15;
             if (b) hop(g, m, p, b & BTN_UP ? UP_ : b & BTN_DOWN ? DOWN_ : b & BTN_LEFT ? LEFT_ : RIGHT_);
+        }
+        if (q->near && m->tick - q->near_at >= NEAR_T) { // still in: it was a close call
+            if (!g->close || q->near < g->close) { g->close = q->near; g->close_who = p; }
+            q->near = 0;
         }
         const Lane *l = lane_at(g, q->lane);
         if (q->lane > q->best && q->hop) q->best = q->lane;
@@ -452,6 +475,16 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return think(g, m, p, line == 2 && p == 0, 1);
 }
 
+// The results page's fun line (0140): the closest call with a sleigh
+static int fun(const void *state, const Match *m, char *t, int size) {
+    const Cross *g = state;
+    if (!g->close) return 0;
+    if (g->close == 1) snprintf(t, size, "Closest call: %s, a hair!", names[m->who[g->close_who]]);
+    else snprintf(t, size, "Closest call: %s, %d px!", names[m->who[g->close_who]], g->close - 1);
+    return 1;
+}
+
 const GameDef game_crossing = { "Road Crossing", "One life: hop the farthest!", { "+: Hop. Don't fall behind!", "Dodge sleighs, ride ice floes", "Hit once and you're out!" },
                                 10, 0, SONG_FLAPPY, GAME(Cross), start, step, draw, TEAMS_NO, icon, demo, cpu, NULL,
-                                .shows = SHOWS_NUMBER, .unit = "lanes", .unused = BTN_A | BTN_B };
+                                .shows = SHOWS_NUMBER, .unit = "lanes", .unused = BTN_A | BTN_B,
+                                .best = BEST_SHOWN, .fun = fun };

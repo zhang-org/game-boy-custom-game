@@ -46,6 +46,7 @@ typedef struct {
     Stone s[MAXS];
     int32_t count;
     int32_t push_at[MAXP];              // the tick of each seat's last sweep sound + 1: at most one every 12 frames, so mashing B doesn't stack them
+    int32_t closest, closest_by;        // the results page (0140): the stone closest to the middle at the end of any end, + 1 (S units, 0: none), and whose. Only counted
 } Curl;
 
 static int luck(uint32_t seed, int a, int b, int c, int n) { uint32_t h = (seed ^ a * 0x9E3779B1u ^ b * 0x85EBCA6Bu ^ c * 0x27D4EB2Fu) * 0xC2B2AE35u; h = (h ^ h >> 15) * 0x27D4EB2Fu; return (int)((h ^ h >> 13) % (uint32_t)n); }
@@ -103,6 +104,7 @@ static void begin_score(Curl *g, Match *m) {
         Stone *s = &g->s[i];
         s->pts = s->shot = 0; s->at = 0;
         if (in_house(s) && (!best[(int)s->team] || dist_s(s) + 1 < best[(int)s->team])) best[(int)s->team] = dist_s(s) + 1;
+        if (in_house(s) && s->owner >= 0 && s->owner < MAXP && (!g->closest || dist_s(s) + 1 < g->closest)) { g->closest = dist_s(s) + 1; g->closest_by = s->owner; }
     }
     g->scored = -1; g->gain = 0; g->beat = 0;
     if (best[0] != best[1] && (best[0] || best[1])) {
@@ -510,7 +512,16 @@ static int player(const Curl *g, const Match *m, int p, int aim_err, int power_e
 static int cpu(const void *state, const Match *m, int p) { return player(state, m, p, 28, 130, 5, -1); }
 static int demo(const void *state, const Match *m, int p, int line) { return player(state, m, p, 12, 50, 0, line); }
 
+static int fun(const void *state, const Match *m, char *t, int size) { // the closest stone of the game
+    const Curl *g = state;
+    if (!g->closest) return 0;
+    int px = (g->closest - 1 + S / 2) / S;
+    if (!px) snprintf(t, size, "%s's stone hit the middle!", names[m->who[g->closest_by]]);
+    else snprintf(t, size, "Closest stone: %s, %d px off", names[m->who[g->closest_by]], px);
+    return 1;
+}
+
 // TEAMS_ALWAYS: red against blue, 1 v 1 or 2 v 2. .balance: 3 people in random teams get a CPU, so it's 2 v 2. .even: always random teams, so never 2 v 1 or 3 v 1
 const GameDef game_curling = { "Curling", "Slide closest to the middle!", { "+: Up/Down aim, Left/Right curl", "A: Hold, let go to slide", "B: Mash to sweep it farther" },
                              4, 0, SONG_BIGBALL, GAME(Curl), start, step, draw, TEAMS_ALWAYS, icon, demo, cpu, .charge = 1, .shows = SHOWS_SCORE, .unit = "points",
-                             .own = "points", .balance = 1, .even = 1 };
+                             .own = "points", .balance = 1, .even = 1, .fun = fun };

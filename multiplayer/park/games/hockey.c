@@ -923,5 +923,18 @@ static int cpu(const void *state, const Match *m, int p) {
     return apart(tx - s->x - s->vx * 10, ty - s->y - s->vy * 10) < 14 ? 0 : toward(tx - s->x, ty - s->y);
 }
 
+// The results page (0140): a hat trick, 3 goals or more by one person (who scored the most; the first seat of them on a tie)
+static int fun(const void *state, const Match *m, char *t, int size) {
+    (void)state;
+    int best = -1;
+    for (int p = 0; p < MAXP; p++) if (m->own[p] >= 3 && (best < 0 || m->own[p] > m->own[best])) best = p;
+    if (best < 0) return 0;
+    for (int p = 0; p < MAXP; p++) if (p != best && m->own[p] >= 3) { snprintf(t, size, "Hat tricks: %s and %s!", names[m->who[best]], names[m->who[p]]); return 1; } // two or more: the top one and another
+    if (m->own[best] == 3) snprintf(t, size, "Hat trick for %s!", names[m->who[best]]);
+    else snprintf(t, size, "Hat trick for %s: %d goals!", names[m->who[best]], (int)m->own[best]);
+    return 1;
+}
+
 const GameDef game_hockey = { "Ice Hockey", "Two teams. Most goals wins!", { "+: Skate. B: A quick burst", "A: Pass. B: Shoot (hold: hard)", "A: Steal it from the front" },
-                              10, 0, SONG_HOCKEY, GAME(Hockey), start, step, draw, TEAMS_ALWAYS, icon, demo, cpu, .charge = 1, .shows = SHOWS_SCORE, .unit = "goals", .own = "goals" };
+                              10, 0, SONG_HOCKEY, GAME(Hockey), start, step, draw, TEAMS_ALWAYS, icon, demo, cpu, .charge = 1, .shows = SHOWS_SCORE, .unit = "goals", .own = "goals",
+                              .best = BEST_OWN, .fun = fun };

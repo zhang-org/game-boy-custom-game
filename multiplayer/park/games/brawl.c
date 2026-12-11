@@ -69,6 +69,7 @@ typedef struct {
     Plat plat[PLATS];
     int32_t gift_x, gift_y, gift_vy, ko_at, last_out, team_out[2];
     int16_t stage, w, left, right, plats, gift_on, gift_t, gift_in, next_fx, end, ko_who, ko_by, full, pad;
+    int16_t run[MAXP], best_run, best_by; // the results page (0140): KOs in a row without losing a life, and the most of them (by whom). Only counted
 } Brawl;
 
 // ---- the stages: a main floor, and thin platforms: across in % of half the floor (from the middle), top, half width, only on wide stages
@@ -274,6 +275,8 @@ static void ko(Brawl *g, Match *m, int p) {
     int x = clampi(q->x / ONE, 0, g->w), y = clampi(q->y / ONE, 18, 150), dir = q->x < 0 ? 0 : q->x > g->w * ONE ? 128 : q->y < 0 ? 192 : 64;
     effect(g, m, FX_KO, x, y, p, dir);
     if (q->by >= 0 && m->tick - q->by_at < CREDIT && q->by != p) { g->man[q->by].kos++; m->own[q->by] = g->man[q->by].kos; g->ko_by = q->by; } else g->ko_by = NOBODY;
+    if (g->ko_by >= 0 && ++g->run[g->ko_by] > g->best_run) { g->best_run = g->run[g->ko_by]; g->best_by = g->ko_by; }
+    g->run[p] = 0;
     g->ko_who = p; g->ko_at = m->tick + 1;
     q->lives--;
     q->atk = q->charge = q->boost = q->stun = q->hold_a = q->drop_wait = 0;
@@ -1029,5 +1032,14 @@ static int result(const void *state, const Match *m, int p, char *t, int size) {
     return 1;
 }
 
+static int ko_count(const void *state, const Match *m, int p) { (void)m; return ((const Brawl *)state)->man[p].kos; } // the personal bests (0140)
+static int fun(const void *state, const Match *m, char *t, int size) { // the most KOs in a row without losing a life
+    const Brawl *g = state;
+    if (g->best_run < 2) return 0;
+    snprintf(t, size, "%s: %d KOs in a row!", names[m->who[g->best_by]], g->best_run);
+    return 1;
+}
+
 const GameDef game_brawl = { "Snow Brawl", "Knock them off the stage!", { "A: Jab. Hold +, then A: Tilt", "+ and A at once: Smash (hold A)", "X/Y: Jump. B: Throw. Up+B: Fly" },
-                             10, 0, SONG_PARTY, GAME(Brawl), start, step, draw, TEAMS_CAN, icon, demo, cpu, .charge = 1, .result = result, .balance = 1, .own = "KO" };
+                             10, 0, SONG_PARTY, GAME(Brawl), start, step, draw, TEAMS_CAN, icon, demo, cpu, .charge = 1, .result = result, .balance = 1, .own = "KO",
+                             .best_of = ko_count, .best_unit = "KO", .fun = fun };

@@ -125,6 +125,73 @@ static void again_shots(void) { // 0134: "Play again" on a single game's results
     open_room(3, named("Present Stack") | ENDLESS); play(1, BTN_A, 0); to_result(); play(200, 0, 0); see(0); see(2); // an endless run
     one(0, BTN_RIGHT); one(0, BTN_A); one(1, BTN_A); one(2, BTN_A); if (r->phase != HOWTO || !r->m.endless) printf("again: the endless run didn't start again\n");
 }
+// Decision 0140: bests, win counts, Party wins, "Your best" on endless pages and fun lines. The games don't have the new fields yet: copies of them with the fields get swapped in
+static GameDef dressed[8];
+static int dressed_n;
+static void dress(int g, int best, int low, const char *unit, int (*fun)(const void *, const Match *, char *, int)) {
+    GameDef *d = &dressed[dressed_n++ % 8];
+    *d = *games[g]; d->best = best; d->best_low = low; d->best_unit = unit; d->fun = fun; games[g] = d;
+}
+static int fun_rally(const void *s, const Match *m, char *t, int size) { (void)s; (void)m; snprintf(t, size, "Longest rally: 14"); return 1; }
+static int fun_hat(const void *s, const Match *m, char *t, int size) { (void)s; snprintf(t, size, "Hat trick: %s!", names[m->who[2]]); return 1; }
+static int fun_stack(const void *s, const Match *m, char *t, int size) { (void)s; (void)m; snprintf(t, size, "Most rows at once: 3"); return 1; }
+static int fun_long(const void *s, const Match *m, char *t, int size) { (void)s; (void)m; snprintf(t, size, "A line much too long for the page, that the room cuts off"); return 1; } // cut at 200 px
+static void finished(int seats, int winner) { // the results of the game in the room, with winner first and the others by seat
+    for (int p = 0; p < seats; p++) { r->seat[p].place = p == winner ? 0 : 1 + p; r->m.score[p] = 10 - r->seat[p].place; r->m.shown[p] = 10 - r->seat[p].place; }
+}
+static int add(Room *room, int seat) { static int k; room->run += 7919 * ++k; return scores_add(room, seat); } // each its own run: the rooms here all start the same
+static void records_shots(void) {
+    int pong = named("Ping Pong"), hockey = named("Ice Hockey"), sled = named("Sled Race"), elf = named("Find the Elf"), stack = named("Present Stack"), defense = named("Snowman Defense"), tug = named("Tug of War"), clock_ = named("Stop the Clock");
+    remove("scores-0140"); scores_load("scores-0140");
+    dress(pong, BEST_SCORE, 0, "points", fun_rally); dress(hockey, BEST_OWN, 0, NULL, fun_hat); dress(sled, BEST_SHOWN, 0, NULL, NULL); dress(elf, BEST_SHOWN, 1, "clicks", NULL);
+    dress(stack, 0, 0, NULL, fun_stack); dress(defense, 0, 0, NULL, fun_long); dress(tug, BEST_OWN, 0, NULL, fun_long); dress(clock_, 0, 0, NULL, fun_rally);
+    FILE *f = fopen("scores-0140", "w");
+    fprintf(f, "best 1 2470 3 0 1 Sled Race\nbest 1 2611 3 0 0 Sled Race\nbest 3 2390 15 0 1 Sled Race\nbest 0 7 1 0 1 Find the Elf\nbest 1 4 3 0 1 Find the Elf\nbest 1 9 3 0 0 Find the Elf\nbest 9 3 1 0 1 Ice Hockey\n" // 9: a list that doesn't exist, skipped
+               "best 7 4 1023 960 4 Ice Hockey\nparty 1 2\nparty 0 1\nmine 2 1 140 Present Stack\n");
+    fclose(f);
+    scores_load("scores-0140"); net.status = NET_OFF; me_chr = 1;
+    go(SCORES); wins = REC_BESTS; cursor = 0; shot(); show_top(sled | BESTS, -1); shot(); look = elf | BESTS; look_list = 1; shot(); look = -1; // the Bests tab, a top 5 of times and the fewest clicks
+    wins = REC_WINS; cursor = 0; shot(); // Party Mode's row
+    // Ping Pong, 2 people: Adam's 1st win, a new best with its tag, and the fun line
+    to_play(2, pong, 30); while (r->phase != RESULT) play(1, 0, 0); finished(2, 1); r->m.score[1] = 5; r->m.score[0] = 3; add(r, 1); r->timer = 120; see(1); see(0);
+    add(r, 1); r->timer = 120; see(1); // the 2nd win, no new best (the same score)
+    // Stop the Clock with 5 and 10: only the fun line, one row and two columns
+    to_play(5, clock_, 30); while (r->phase != RESULT) play(1, 0, 0); finished(5, 0); add(r, 0); r->timer = 120; see(0);
+    to_play(10, clock_, 30); while (r->phase != RESULT) play(1, 0, 0); finished(10, 0); add(r, 0); r->timer = 120; see(0); r->timer = 200; see(0);
+    // Ice Hockey 5 against 5: a new best in goals (tag in the column), the win line and the fun line in shorter columns
+    open_room(10, hockey); play(1, BTN_A, 0); to_result();
+    for (int p = 0; p < 10; p++) { r->m.own[p] = (p * 7) % 5; r->seat[p].place = r->m.team[p] != r->m.team[0]; } r->m.own[0] = 6;
+    add(r, 0); r->timer = 120; see(0); r->timer = 300; see(0); r->party_at = 1; r->party = 1; for (int p = 0; p < 10; p++) r->seat[p].gain = 5; r->timer = 120; see(0); r->party_at = -1;
+    // Tug of War 9 against 1: no room under the columns, so the lines take turns with the title
+    open_room(3, tug); add_cpus(3, 10); r->team_mode = 2; r->focus = 0; play(1, BTN_A, 0);
+    for (int p = 0; p < 10; p++) r->seat[p].side = p != 1;
+    play(30, 0, 0); play(1, BTN_A, 0); play(5, 0, 0); to_result(); for (int p = 0; p < 10; p++) r->seat[p].place = r->m.team[p] != r->m.team[1]; r->m.own[1] = 40;
+    add(r, 1); r->timer = 100; see(1); r->timer = 200; see(1); r->timer = 380; see(1); r->timer = 560; see(1);
+    // Snowman Defense (together) with everyone's hits: 4 people (the line under them) and 10 (in turns with "Great teamwork!")
+    open_room(4, defense); play(1, BTN_A, 0); to_result(); for (int p = 0; p < 4; p++) r->m.own[p] = (p * 5) % 13; r->m.stars = 2; add(r, 0); r->timer = 120; see(0);
+    open_room(4, defense); add_cpus(4, 10); play(1, BTN_A, 0); to_result(); for (int p = 0; p < 10; p++) r->m.own[p] = (p * 5) % 13; r->m.stars = 3; add(r, 0); r->timer = 120; see(0); r->timer = 200; see(0);
+    // Present Stack endless: a run that missed the top 5, with this person's best; and in turns the fun line
+    open_room(3, stack | ENDLESS); play(1, BTN_A, 0); ready(); while (r->phase != RESULT) play(1, 0, 0);
+    for (int k = 0; k < 5; k++) { r->m.points = 150 + k * 10; add(r, 2); }
+    r->m.points = 30; add(r, 0); r->timer = 120; see(0); r->timer = 200; see(0); // Charly: his best is 140 (a "mine" line in the file)
+    r->m.points = 20; add(r, 1); r->timer = 120; see(1); // Adam's first run here: his best yet
+    // Party Mode's podium: the winner's Party wins
+    open_room(4, PARTY); play(1, BTN_A, 0);
+    while (r->phase != PODIUM) { if (r->phase == HOWTO) ready(); play(1, r->phase == RESULT && r->timer > 100 && r->timer % 2 ? BTN_A : 0, 0); }
+    for (int p = 0; p < 4; p++) r->seat[p].points = 20 - p * 3; r->seat[1].points = 25; // Adam wins: his 3rd
+    scores_party(r, 0); play(240, 0, 0); see(0); r->timer = 480; see(0);
+    open_room(10, PARTY); play(1, BTN_A, 0);
+    while (r->phase != RESULT) { if (r->phase == HOWTO) ready(); play(1, 0, 0); }
+    for (int p = 0; p < 10; p++) r->seat[p].points = 3 + (p * 7) % 11;
+    r->phase = PODIUM; r->timer = 0; scores_party(r, 8); r->timer = 400; see(8); r->timer = 600; see(8);
+    // Sled Race with 10 (a time: the tag under the row, left of the number) and in Party Mode; Find the Elf with 5 (the fewest clicks)
+    to_play(10, sled, 30); while (r->phase != RESULT) play(1, 0, 0); for (int p = 0; p < 10; p++) { r->seat[p].place = p; r->m.shown[p] = 2400 + p * 30; }
+    add(r, 1); r->timer = 120; see(1); // Adam, 2nd, first in this list: his best is his own time, not the "+0.50 s" gap his row shows, so a line, not a tag
+    add(r, 0); r->timer = 120; see(0); r->party_at = 1; r->party = 1; for (int p = 0; p < 10; p++) { r->seat[p].gain = 5 - p / 2; r->seat[p].points = 20 - p; } see(0); r->party_at = -1;
+    to_play(5, elf, 30); while (r->phase != RESULT) play(1, 0, 0); finished(5, 2); r->m.shown[2] = 3; add(r, 2); r->timer = 120; see(2);
+    go(SCORES); wins = REC_BESTS; cursor = 0; shot(); show_top(sled | BESTS, -1); shot(); show_top(hockey | BESTS, -1); shot(); look = -1; wins = REC_WINS; shot(); // the records afterwards
+    f = fopen("scores-0140", "r"); char all[2000] = ""; all[fread(all, 1, sizeof all - 1, f)] = 0; fclose(f); printf("%s", all);
+}
 int main(int argc, char **argv) {
     ticks = 100;
     if (argc > 1) dir = argv[1];
@@ -182,6 +249,6 @@ int main(int argc, char **argv) {
     for (int p = 0; p < 10; p++) r->seat[p].points = 3 + (p * 7) % 11;
     r->phase = PODIUM; r->timer = 400; see(8); see(0);
 done:
-    again_shots(); team_shots(); waiting(); wishes_shots();
+    again_shots(); team_shots(); waiting(); wishes_shots(); records_shots();
     printf("%d screens\n", count);
 }

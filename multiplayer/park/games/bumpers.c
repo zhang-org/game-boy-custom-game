@@ -48,6 +48,7 @@ typedef struct {
     int32_t wins[2], winner;    // teams: rounds won, and who won this round (-1: draw)
     int32_t ins[MAXP];          // the results page (0134): people each one knocked in over the whole game (gave them the last hit), every round, also
                                 // with 2 players and in teams (not team mates). Only for showing: the points still count knocks as above
+    int32_t round_ins[MAXP], best_ins, best_by; // the results page (0140): knocked in this round, and the most in one round (by whom). Only counted
 } Bumpers;
 
 static int rounds(const Match *m) { return m->teams ? m->players <= 4 ? 5 : 3 : m->players <= 2 ? 5 : m->players <= 4 ? 4 : 3; }
@@ -90,6 +91,7 @@ static void next_round(Bumpers *g, Match *m) {
     g->t = g->fallen = g->last_out = g->gift = 0;
     g->ice = g->size;
     memset(g->bang, 0, sizeof g->bang);
+    memset(g->round_ins, 0, sizeof g->round_ins);
     for (int p = 0; p < MAXP; p++) {
         int total = m->score[p];
         g->tube[p] = (Tube){ .total = total, .playing = m->here[p], .cool = START };
@@ -347,7 +349,10 @@ static void step(void *state, Match *m) {
             splash = 1;
             if (!m->here[p]) continue;
             sfx(m, SFX_HURT, p);
-            if (a->by && g->t - a->by_t < BLAME) for (int q = 0; q < MAXP; q++) if (a->by >> q & 1 && !mates(m, p, q)) g->ins[q]++;
+            if (a->by && g->t - a->by_t < BLAME) for (int q = 0; q < MAXP; q++) if (a->by >> q & 1 && !mates(m, p, q)) {
+                g->ins[q]++;
+                if (++g->round_ins[q] > g->best_ins) { g->best_ins = g->round_ins[q]; g->best_by = q; }
+            }
             if (m->players > 2 && !m->teams && a->by && g->t - a->by_t < BLAME) for (int q = 0; q < MAXP; q++) if (a->by >> q & 1) { // teams: knocks score nothing, so no "point" ding
                 g->tube[q].knocks++;
                 g->tube[q].plus = 50;
@@ -760,6 +765,14 @@ static int cpu(const void *state, const Match *m, int p) {
 }
 
 
+static int fun(const void *state, const Match *m, char *t, int size) { // the most knocked in by one person in one round
+    const Bumpers *g = state;
+    if (g->best_ins < 2) return 0;
+    snprintf(t, size, "%s knocked in %d in one round!", names[m->who[g->best_by]], (int)g->best_ins);
+    return 1;
+}
+
 const GameDef game_bumpers = { "Ice Bumpers", "Bump the others off the ice", { "+: Slide. Stay on the ice!", "A: Dash and knock them in", "Last one on the ice wins!" },
                                10, 0, SONG_PARTY, GAME(Bumpers), start, step, draw, TEAMS_CAN, icon, demo, cpu, .shows = SHOWS_NUMBER, .unit = "knocked in", .own = "knocked in", .unused = BTN_B,
+                               .best = BEST_OWN, .fun = fun,
                                .team_goal = "Keep your team on the ice!", .team_how = { "A: Knock the other team in", "Bump a teammate: you just stop", "Smaller team: big tubes at first" } };

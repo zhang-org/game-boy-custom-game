@@ -21,6 +21,7 @@ typedef struct {
     int32_t kind, edge, brake;          // edge in pixels; brake in 1/256 px a frame, every frame
     int32_t lanes, lane[MAXP];          // lane + 1, 0: not playing
     Slider s[MAXP];
+    int32_t close, close_who;           // the closest stop of the game (1/256 px from the edge, + 1; 0: none) and whose, for the results page (0140)
 } Penguin;
 
 static const int brakes[3] = { 3, 2, 5 };
@@ -50,6 +51,7 @@ static void give_points(Penguin *g, Match *m) {
         for (int q = 0; q < MAXP; q++) s->place += m->here[q] && off(g, q) < off(g, p);
         s->points = s->st != STOPPED ? 0 : !s->place ? 3 : s->place == 1 && m->players > 2 ? 2 : 1;
         s->points *= last_round(g) ? 2 : 1;
+        if (s->st == STOPPED && (!g->close || off(g, p) < g->close - 1)) { g->close = off(g, p) + 1; g->close_who = p; } // only counted
         m->score[p] += s->points;
     }
 }
@@ -283,5 +285,16 @@ static int cpu(const void *state, const Match *m, int p) {
     return stops_at(g, s) < (g->edge - aim) * ONE ? BTN_A : 0;
 }
 
+// The results page's fun line (0140): the closest stop of the game, if it was under a metre
+static int fun(const void *state, const Match *m, char *t, int size) {
+    const Penguin *g = state;
+    char d[16];
+    if (!g->close || (g->close - 1) * CM / ONE >= 100) return 0;
+    cm_text(d, sizeof d, g->close - 1);
+    snprintf(t, size, "Closest stop: %s, %s", names[m->who[g->close_who]], d);
+    return 1;
+}
+
 const GameDef game_penguin = { "Penguin Slide", "Stop closest to the edge!", { "Hold A: Run and belly-slide", "Let go of A to stop", "Too far? Splash! No points" },
-                               10, 0, SONG_FLAPPY, GAME(Penguin), start, step, draw, TEAMS_NO, icon, demo, cpu, .charge = 1, .shows = SHOWS_SCORE, .unit = "points", .unused = BTN_B };
+                               10, 0, SONG_FLAPPY, GAME(Penguin), start, step, draw, TEAMS_NO, icon, demo, cpu, .charge = 1, .shows = SHOWS_SCORE, .unit = "points", .unused = BTN_B,
+                               .best = BEST_SCORE, .fun = fun };

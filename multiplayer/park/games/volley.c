@@ -61,6 +61,7 @@ typedef struct {
     int32_t seen[MAXP];                  // the last tick the ball was at p, ready to hit (for a press made before the button delay)
     uint8_t side[MAXP];                  // 0 left (red), 1 right (blue)
     Player s[MAXP];
+    int32_t rally, longest;              // touches in this rally (the serve too), and the most in one, for the results page (0140): only counted
 } Volley;
 
 static int dir(int t) { return t ? -1 : 1; } // toward the net
@@ -224,7 +225,7 @@ static void hit(Volley *g, Match *m, int p) {
     Ball *b = &g->b;
     int t = g->side[p], x, d;
     if (g->on != t) { g->on = t; g->touches = 0; }
-    g->touches++; g->hits++;
+    g->touches++; g->hits++; g->rally++;
     g->last = p; g->credit[t] = p; g->to = -1; g->fast = 0; g->served = 0;
     s->cool = COOL; s->swing = 0; g->lock = LOCK; g->since = m->tick;
     for (int q = 0; q < MAXP; q++) g->seen[q] = -1000;
@@ -298,6 +299,7 @@ static void move(Volley *g, Match *m, int p) {
 
 static void point(Volley *g, Match *m, int team) {
     g->pts[team]++;
+    if (g->rally > g->longest) g->longest = g->rally;
     int c = g->credit[team];
     if (c >= 0 && m->here[c] && g->side[c] == team) m->own[c]++; // who of them touched it last
     g->winner = team; g->lx = g->b.x; g->ld = g->b.d;
@@ -315,7 +317,7 @@ static void serve(Volley *g, Match *m, int sv, int top) { // the server hits the
     if (top) fire(b, x, d, SERVET); else lob(b, x, d, SERVEZ);
     g->phase = RALLY; g->t = 0; g->on = g->serving; g->touches = 3; g->overs = 0; g->toss = 0; g->fast = top; g->served = !top;
     g->s[sv].cool = COOL; g->since = m->tick;
-    g->last = g->credit[g->serving] = sv; g->to = -1;
+    g->last = g->credit[g->serving] = sv; g->to = -1; g->rally = 1;
     say(g, m, top ? W_ACE : W_SERVE, sv); sfx(m, top ? SFX_SMASH : SFX_WHOOSH, EVERYONE);
 }
 
@@ -727,5 +729,14 @@ static int cpu_late(const Volley *g, const Match *m, int p, int late) { // late:
 }
 static int cpu(const void *state, const Match *m, int p) { return cpu_late(state, m, p, 0); }
 
+// The results page (0140): the longest rally, when it was longer than a serve and one bump, set and over
+static int fun(const void *state, const Match *m, char *t, int size) {
+    const Volley *g = state;
+    (void)m;
+    if (g->longest < 7) return 0;
+    snprintf(t, size, "Longest rally: %d hits", (int)g->longest);
+    return 1;
+}
+
 const GameDef game_volley = { "Snow Volleyball", "Pass it on and spike it over!", { "+: Run, aim spikes and serves", "A: Bump, set, over. A, A: Serve", "B: Jump. By the net, A: Spike!" },
-                             6, 0, SONG_PARTY, GAME(Volley), start, step, draw, TEAMS_ALWAYS, icon, demo, cpu, .shows = SHOWS_SCORE, .unit = "points", .own = "points", .balance = 1 };
+                             6, 0, SONG_PARTY, GAME(Volley), start, step, draw, TEAMS_ALWAYS, icon, demo, cpu, .shows = SHOWS_SCORE, .unit = "points", .own = "points", .balance = 1, .fun = fun };

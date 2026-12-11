@@ -39,6 +39,7 @@ typedef struct {
     int32_t by_whom[MAXP];              // who pressed their button
     int32_t place[MAXP], points[MAXP];  // this round: how many people were closer, and what they got
     int32_t total[MAXP], won[MAXP];     // all rounds: frames off, and points
+    int32_t close_off, close_p;         // the closest anyone stopped their own clock (frames before 0) and who (seat + 1, 0: nobody yet), for the results page (0140)
 } Clock;
 
 static int visible(const Clock *g) { return 240 - 30 * g->round; } // how long the numbers show: 4 s, 3.5 s, then 3 s
@@ -109,6 +110,7 @@ static void give_points(Clock *g, Match *m) {
         g->points[p] = !g->stopped[p] ? 0 : g->place[p] == 0 ? 3 : g->place[p] == 1 && n >= 3 ? 2 : g->place[p] == 2 && n >= 4 ? 1 : 0;
         g->won[p] += g->points[p];
         g->total[p] += off(g, p);
+        if (g->stopped[p] && g->by_whom[p] == p && (!g->close_p || START - g->stopped[p] < g->close_off)) { g->close_off = START - g->stopped[p]; g->close_p = p + 1; }
     }
     score(g, m);
 }
@@ -464,18 +466,28 @@ static int demo(const void *state, const Match *m, int p, int line) {
 }
 
 // The results page: the places come from the points, and equal points from less time off, so show both. With more than 5 people
-// the page has two columns and the number goes on a line of its own: "7 pts 13.05 s off". With 5 or fewer it goes next to the
+// the page has two columns and the number goes on a line of its own: "7 pts, 13.05 s" (0140: shorter, so it stays under its own row). With 5 or fewer it goes next to the
 // name, where Party Mode leaves only about 50 pixels: just the points
 static int result(const void *state, const Match *m, int p, char *t, int size) {
     const Clock *g = state;
     char s[20];
     seconds(s, g->total[p]);
-    if (count_here(m) > 5) snprintf(t, size, "%d pt%s %s s off", (int)g->won[p], g->won[p] == 1 ? "" : "s", s);
+    if (count_here(m) > 5) snprintf(t, size, "%d pt%s, %s s", (int)g->won[p], g->won[p] == 1 ? "" : "s", s);
     else snprintf(t, size, "%d point%s", (int)g->won[p], g->won[p] == 1 ? "" : "s");
+    return 1;
+}
+
+// The results page (0140): the closest anyone stopped their own clock, if it was close
+static int fun(const void *state, const Match *m, char *t, int size) {
+    const Clock *g = state;
+    char s[20];
+    if (!g->close_p || g->close_off >= 120) return 0;
+    seconds(s, g->close_off);
+    snprintf(t, size, "Closest stop: %s, %s s", names[m->who[g->close_p - 1]], s);
     return 1;
 }
 
 const GameDef game_clock = { "Stop the Clock", "Stop it just before 0!",
                              { "+: Step on your button before 0", "A: Jump over buttons", "+: Walk onto theirs to stop them" },
                              10, 0, SONG_NONE, GAME(Clock), start, step, draw, TEAMS_NO, icon, demo, cpu, // no music: it would help or spoil the counting
-                             .result = result, .unused = BTN_B };
+                             .result = result, .unused = BTN_B, .fun = fun };

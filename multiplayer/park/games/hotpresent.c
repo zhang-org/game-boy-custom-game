@@ -39,6 +39,7 @@ typedef struct {
     int32_t phase, t, round, fuse, panic, extra, beat; // fuse: when it pops; panic: when the last, fastest ticking starts
     int32_t hw, hh, map, things, ice_rx, ice_ry;      // the yard: half its size around (120, MIDDLE), in pixels. ice: the pond's half size, 0: none
     uint8_t order[MAPS];                               // the yards, one after the other
+    int32_t close_t, close_p;                          // the closest call: the fewest frames before a pop that someone passed one on, and who (seat + 1, 0: nobody yet). The results page (0140)
 } Hot;
 
 static int alive(const Hot *g, const Match *m, int p) { return m->here[p] && g->guy[p].lives > 0; }
@@ -285,6 +286,8 @@ static void present(Hot *g, Match *m, Present *b) {
         if (dx * dx + dy * dy < best) { best = dx * dx + dy * dy; to = p; }
     }
     if (to < 0) return;
+    int till = g->fuse - g->t; // frames before it pops
+    if (till >= 0 && (!g->close_p || till < g->close_t)) { g->close_t = till; g->close_p = b->holder + 1; }
     sfx(m, SFX_CATCH, b->holder);
     sfx(m, SFX_HURT, to);
     h->safe = g->box[1].on ? SAFE * 3 / 2 : SAFE; // without this, people in a crowd pass 3 presents around like mad
@@ -790,5 +793,13 @@ static int result(const void *state, const Match *m, int p, char *t, int size) {
     return snprintf(t, size, "%d round%s", n, n == 1 ? "" : "s");
 }
 
+// The results page (0140): the pass closest to a pop, if it was close
+static int fun(const void *state, const Match *m, char *t, int size) {
+    const Hot *g = state;
+    if (!g->close_p || g->close_t >= 60) return 0;
+    snprintf(t, size, "Closest call: %s, %d.%02d s left", names[m->who[g->close_p - 1]], (int)g->close_t / 60, (int)g->close_t % 60 * 100 / 60);
+    return 1;
+}
+
 const GameDef game_hotpresent = { "Hot Present", "Don't hold it when it pops!", { "+: Touch someone to pass it", "A: Throw it. A miss comes back", "B: Dash. Last one in wins!" },
-                                  10, 0, SONG_PARTY, GAME(Hot), start, step, draw, TEAMS_NO, icon, demo, cpu, .result = result };
+                                  10, 0, SONG_PARTY, GAME(Hot), start, step, draw, TEAMS_NO, icon, demo, cpu, .result = result, .fun = fun };

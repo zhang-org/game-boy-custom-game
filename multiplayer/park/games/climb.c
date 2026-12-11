@@ -38,6 +38,7 @@ typedef struct {
     Plat pl[MAXPL];
     int32_t n, gen_y, gen_x; // platforms made, and the chain's top
     Climber c[MAXP];
+    int32_t fall, fall_who;  // the biggest drop from one landing to the next (pixels) and whose, for the results page (0140; only counted)
 } Climb;
 
 static int metres(int px) { return px * 2 / 15; }
@@ -126,6 +127,7 @@ static void bounce(Climb *g, Match *m, int p, int i, int top, int big) {
     int was = c->land;
     c->land = i >= 0 ? g->pl[i].y : 0;
     if (c->land != was) c->land_at = m->tick;
+    if (was - c->land > g->fall) { g->fall = was - c->land; g->fall_who = p; }
     c->on = (int16_t)i;
     c->hops++;
     c->hop_at = m->tick;
@@ -367,7 +369,16 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return think(state, m, p, (Way){ 60, 80, 0, 4, 3, 0, line == 1 ? COOKIE : line == 2 ? SPRINGY : -1 });
 }
 
+// The results page's fun line (0140): the biggest fall, from 10 m
+static int fun(const void *state, const Match *m, char *t, int size) {
+    const Climb *g = state;
+    if (metres(g->fall) < 10) return 0;
+    snprintf(t, size, "Biggest fall: %s, %d m", names[m->who[g->fall_who]], metres(g->fall));
+    return 1;
+}
+
 const GameDef game_climb = { "Gingerbread Race", "Highest after 1 minute wins!",
                              { "+: Steer. Bouncing is automatic", "Cookies break after one jump", "Jack-in-the-box: a big bounce!" },
                              10, 0, SONG_CATCH, GAME(Climb), start, step, draw, TEAMS_NO, icon, demo, cpu, NULL,
-                             .shows = SHOWS_NUMBER, .unit = "m", .unused = BTN_A | BTN_B };
+                             .shows = SHOWS_NUMBER, .unit = "m", .unused = BTN_A | BTN_B,
+                             .best = BEST_SHOWN, .fun = fun };

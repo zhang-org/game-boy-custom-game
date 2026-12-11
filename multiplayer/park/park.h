@@ -98,8 +98,16 @@ typedef struct {
     int even;               // 1 (with TEAMS_ALWAYS and .balance): the teams are always the same size, so always random teams; nobody chooses by hand (Curling: 1 v 1 or 2 v 2, 0134)
     const char *team_goal;  // played in teams: another goal and how-to lines (Ice Bumpers, 0137). NULL / team_how[0] NULL: the same ones. demo() gets the line of these
     const char *team_how[3];
+    // Records and the results page (0140), see RECORDS and FUN LINE below. All may be missing
+    int best;               // BEST_...: the number that is a person's result in this game, for their personal bests. 0 (BEST_NONE): the game has no bests
+    int best_low;           // 1: smaller is better (Find the Elf: the fewest clicks)
+    int best_time;          // 1: the number is a time in frames, smaller is better, shown "42.17 s". Not needed with BEST_SHOWN and SHOWS_TIME, or BEST_OWN and .own_time
+    const char *best_unit;  // behind the number: "lanes", "m", "%". NULL: .own for BEST_OWN, otherwise .unit
+    int (*best_of)(const void *state, const Match *m, int p); // instead of .best: person p's number, 0 or less: none this time. Only reads, like draw()
+    int (*fun)(const void *state, const Match *m, char *t, int size); // one short line about this game for its results page: "Longest rally: 14". 0: none
 } GameDef;
 enum { TEAMS_NO, TEAMS_CAN, TEAMS_ALWAYS };
+enum { BEST_NONE, BEST_SCORE, BEST_SHOWN, BEST_OWN }; // GameDef.best: m->score[p], m->shown[p] or m->own[p]
 // SHOWS_SCORE: m->score[p], "12 points". SHOWS_NUMBER: m->shown[p] the same way. SHOWS_TIME: m->shown[p] is a time in frames, smaller is better: the best one
 // shows "42.17 s", the others the gap "+0.42 s"; 0 or less: "-" (didn't finish). SHOWS_SECONDS: m->shown[p] frames as "0.42 s" + unit, like "0.42 s off"
 enum { SHOWS_NOTHING, SHOWS_SCORE, SHOWS_NUMBER, SHOWS_TIME, SHOWS_SECONDS };
@@ -111,6 +119,19 @@ enum { SHOWS_NOTHING, SHOWS_SCORE, SHOWS_NUMBER, SHOWS_TIME, SHOWS_SECONDS };
 //     g->score[t]++; for (int q = 0; q < MAXP; q++) if (m->team[q] == t) m->score[q] = g->score[t]; // the team's goals
 //     if (shooter >= 0) m->own[shooter]++;                                                         // and who scored it
 // Versus (not in teams) the page is as before: .own isn't used.
+// RECORDS (0140). Each Miyoo keeps its own person's bests, a top 5 per crowd size (like the endless games), on the Records page's Bests tab.
+// A game with a clear number says which one with .best (or .best_of): after a game that was played to the end, this Miyoo's person's number goes in,
+// if it is more than 0 (or not OWN_NONE) and no CPU played for them. A new first place gets a "Best!" tag next to their number on the results page.
+// Wins are counted by the room itself: nothing to do. Examples:
+//     Ice Hockey (the goals you scored):        .best = BEST_OWN                       ("goals" from .own)
+//     Sled Race (SHOWS_TIME, a time in frames): .best = BEST_SHOWN                     (a time, smaller is better, by itself)
+//     Find the Elf (fewest clicks):             .best = BEST_SHOWN, .best_low = 1, .best_unit = "clicks"
+//     Road Crossing (lanes, kept in the state): .best_of = lanes, .best_unit = "lanes"  with  static int lanes(const void *s, const Match *m, int p) { return ((const Crossing *)s)->lanes[p]; }
+// FUN LINE (0140): .fun writes one short line about the game that just ended, shown on its results page in every mode (versus, teams, together, endless):
+//     static int fun(const void *state, const Match *m, char *t, int size) { const Pong *g = state; if (g->longest < 3) return 0; snprintf(t, size, "Longest rally: %d", g->longest); return 1; }
+// At most 200 pixels (text_width; test.c warns), plain and short. Count what it needs in step() (state only, like everything else), e.g. g->longest = max(g->longest, g->rally).
+// fun() only reads, like draw(). It may name people: names[m->who[p]]. When there are more lines than room, the page shows them in turns. Return 0 when there is nothing worth saying.
+// OWN NUMBERS in together games: .own and m->own[p] (see TEAM RESULTS) list everyone with their number, best first, also there.
 // LAG (0134). Rollback hides the wait for the others' buttons, but a slow connection makes the host add a delay to everyone's buttons (net.c,
 // DELAY_MAX): a press counts a few frames after it was made. For a timing judgement, judge it by the frame it was made:
 //     if (m->pressed[p] & BTN_A) {

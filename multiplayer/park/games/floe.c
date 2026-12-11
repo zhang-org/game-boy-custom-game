@@ -47,7 +47,7 @@ enum { S_NONE, S_PEEK, S_SLIDE, S_REST, S_LEAVE };        // a seal
 enum { WARN = 100, GUST = 160, WIND_P = 70, WIND_G = 1 }; // wind: warning and gust frames; how hard it pushes people (1/256 px a frame) and presents
 enum { MELT = 15 };                                       // % the floe's edge melts away over the 90 seconds
 
-typedef struct { int32_t x, y; uint8_t look, flip, moving; int8_t dx, dy, ddx, ddy, zero; int16_t wet, safe, dash, cool, carry, zero2; } Guy; // 1/256 px from the floe's middle. carry: present + 1
+typedef struct { int32_t x, y; uint8_t look, flip, moving; int8_t dx, dy, ddx, ddy, zero; int16_t wet, safe, dash, cool, carry, splashes; } Guy; // 1/256 px from the floe's middle. carry: present + 1. splashes: times in the sea, for the results (0140)
 typedef struct { int32_t x, y; int16_t vx, vy; uint8_t st, color, big, zero; int16_t t; uint16_t grip; } Gift; // big: held by the people in grip (bits); t: how long one person has held it alone
 typedef struct { int32_t x, y; int16_t vx, vy; uint8_t st, flip, zero[2]; int16_t t, life, tx, ty; } Peng;
 typedef struct { int32_t x, y; int16_t vx, vy; uint8_t st, flip, zero[2]; int16_t t, a; } Seal; // a: where it came from
@@ -57,6 +57,7 @@ typedef struct {
     int32_t t, tx, ty, mag;             // frames; the tilt (toward the low side) and how big it is
     int32_t next_gift, next_peng, side, streak, landed, saved, lost, dunks, next_fx;
     int32_t next_seal, next_wind, warn, gust, wind;   // wind: the way it blows (angle 0-255)
+    int32_t bigs;                       // big presents saved, for the results (0140)
     Guy guy[MAXP];
     Gift gift[GIFTS];
     Peng peng[PENGS];
@@ -172,7 +173,9 @@ static int near_gift(const Floe *g, int x, int y, int reach, int big) { // the n
 }
 static int in_sack(const Floe *g, int x, int y, int r) { int dx = x / ONE, dy = y / ONE * g->rx / g->ry; return dx * dx + dy * dy < r * r; }
 static void let_go_all(Floe *g, Gift *k) { for (int p = 0; p < MAXP; p++) if (k->grip >> p & 1) g->guy[p].carry = 0; k->grip = 0; }
-static void saved(Floe *g, Match *m, Gift *k) {
+static void saved(Floe *g, Match *m, Gift *k, int who) { // who: the seat that carried it in (a big one: everyone holding it)
+    for (int p = 0; p < MAXP; p++) if (k->big ? k->grip >> p & 1 : p == who) m->own[p]++; // each person's presents carried in, for the results (0140)
+    g->bigs += k->big;
     if (k->big) let_go_all(g, k);
     k->st = NONE; g->saved++;
     effect(g, FX_SPARKLE, 0, -6 * ONE);
@@ -183,7 +186,7 @@ static void let_go(Floe *g, Match *m, Guy *u, int p, int x, int y) { // the pres
     u->carry = 0;
     if (k->big) { k->grip &= ~(1u << p); return; }
     k->st = SITTING; k->x = x; k->y = y; k->vx = k->vy = 0; k->t = 0;
-    if (in_sack(g, x, y, SACK)) saved(g, m, k); // put down into Santa's sack
+    if (in_sack(g, x, y, SACK)) saved(g, m, k, p); // put down into Santa's sack
 }
 static void step_people(Floe *g, Match *m) {
     int32_t ox[MAXP], oy[MAXP]; // where everyone was: a big present moves as its holders do
@@ -235,7 +238,7 @@ static void step_people(Floe *g, Match *m) {
             if (u->carry) let_go(g, m, u, p, u->x * 85 / 100, u->y * 85 / 100); // the present stays on the floe
             effect(g, FX_SPLASH, u->x, u->y);
             u->x = u->x * 106 / 100; u->y = u->y * 106 / 100;
-            u->wet = SWIM; u->dash = 0; g->dunks++;
+            u->wet = SWIM; u->dash = 0; g->dunks++; u->splashes++;
             sfx(m, SFX_SPLASH, EVERYONE);
         }
     }
@@ -285,13 +288,13 @@ static void step_gifts(Floe *g, Match *m) {
         if (k->st == CARRIED) { // over the head of whoever carries it, and into the sack when they walk into it
             Guy *u = &g->guy[k->t];
             k->x = u->x; k->y = u->y;
-            if (in_sack(g, u->x, u->y, BAG)) { u->carry = 0; saved(g, m, k); }
+            if (in_sack(g, u->x, u->y, BAG)) { u->carry = 0; saved(g, m, k, k->t); }
             continue;
         }
         if (k->st != SITTING) continue;
         if (k->big) {
             k->t = grips(k) == 1 ? k->t + 1 : 0; // how long one person has held it alone
-            if (grips(k) >= 2 && in_sack(g, k->x, k->y, BIG_BAG)) { saved(g, m, k); continue; } // carried into the sack
+            if (grips(k) >= 2 && in_sack(g, k->x, k->y, BIG_BAG)) { saved(g, m, k, -1); continue; } // carried into the sack
         }
         int still = held(g, m, k), downhill = s && !still, blown = g->gust && !still;
         if (downhill) { int d = k->big ? s * 2 / 3 : s; k->vx += g->tx * d / g->mag; k->vy += g->ty * d / g->mag; }
@@ -871,5 +874,19 @@ static int cpu(const void *state, const Match *m, int p) {
     return b & ~BTN_A;
 }
 
+// The results' fun line (0140): who fell in the sea most, or the big presents saved
+static int fun(const void *state, const Match *m, char *t, int size) {
+    const Floe *g = state;
+    int top = -1, tie = 0;
+    for (int p = 0; p < MAXP; p++) if (g->guy[p].splashes > 0) {
+        if (top < 0 || g->guy[p].splashes > g->guy[top].splashes) { top = p; tie = 0; } else if (g->guy[p].splashes == g->guy[top].splashes) tie = 1;
+    }
+    if (top >= 0 && !tie && g->guy[top].splashes >= 2) snprintf(t, size, "%s fell in the sea %d times", names[m->who[top]], g->guy[top].splashes);
+    else if (g->bigs == 1) snprintf(t, size, "1 big present saved");
+    else if (g->bigs) snprintf(t, size, "%d big presents saved", g->bigs);
+    else return 0;
+    return 1;
+}
 const GameDef game_floe = { "Balance Floe", "Keep the ice floe level!", { "+: Walk to keep the floe level", "A: Carry presents. Big: 2 of you", "B: Dash, but don't tip the floe!" },
-                             10, 1, SONG_SLED, GAME(Floe), start, step, draw, TEAMS_NO, icon, demo, cpu, .endless = NULL };
+                             10, 1, SONG_SLED, GAME(Floe), start, step, draw, TEAMS_NO, icon, demo, cpu, .endless = NULL,
+                             .own = "presents", .fun = fun };

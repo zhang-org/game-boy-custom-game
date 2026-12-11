@@ -4,7 +4,7 @@
 #include "games/list.h"
 #undef DEF
 #define DEF(x) &x,
-const GameDef *const games[] = {
+const GameDef *games[] = {
 #include "games/list.h"
 };
 const int game_count = sizeof games / sizeof *games;
@@ -561,81 +561,151 @@ static int kind_tag(int g, int teams, int left, int cy) { // returns its width
     return ui_tag(left, cy, kinds[kind(g, teams)], c[kind(g, teams)]);
 }
 
-// ---- high scores of the endless games: a top 5 for 1, 2, 3, 4 and more people, and for 2, 3, 4 and more with CPUs
+// ---- high scores of the endless games: a top 5 for 1, 2, 3, 4 and more people, and for 2, 3, 4 and more with CPUs.
+// And (0140) the personal bests of the other games (GameDef.best) in the same lists, each character's own best endless run, wins and Party Mode wins
+static void time_text(char *t, int size, const char *before, int frames, int brief);
+static void count_text(char *t, int size, int v, const char *unit, int brief);
 static void score_text(char *t, int size, const char *before, int points, int g) { // "12 rows", "1 row"
     const char *u = games[g]->endless->unit;
     int n = strlen(u);
     snprintf(t, size, "%s%d %.*s", before, points, points == 1 && n > 1 && u[n - 1] == 's' ? n - 1 : n, u);
 }
-static struct Score { int points, crew, bots, me; } scores[32][SCORE_LISTS][5]; // crew, bots: characters (bits). me: who this Miyoo's player was, -1: not known
-static int won[32][10];  // how often each character won, in games this Miyoo was in
+static int has_best(const GameDef *d) { return d->best || d->best_of; }
+static int best_is_time(const GameDef *d) { return d->best_time || (!d->best_of && ((d->best == BEST_SHOWN && d->shows == SHOWS_TIME) || (d->best == BEST_OWN && d->own_time))); }
+static int best_is_low(const GameDef *d) { return d->best_low || best_is_time(d); }
+static void best_text(char *t, int size, const char *before, int v, int g) { // "42.17 s", "3 goals", "45%"
+    const GameDef *d = games[g];
+    int n = strlen(before);
+    if (best_is_time(d)) { time_text(t, size, before, v, 0); return; }
+    snprintf(t, size, "%s", before);
+    count_text(t + n, size - n, v, d->best_unit ? d->best_unit : d->best == BEST_OWN ? d->own : d->unit, 0);
+}
+static int best_value(const Room *r, int p) { // person p's number for the bests, 0: none
+    const GameDef *d = games[r->game];
+    const Match *m = &r->m;
+    int v = d->best_of ? d->best_of(r->state, m, p) : d->best == BEST_SCORE ? m->score[p] : d->best == BEST_SHOWN ? m->shown[p] : d->best == BEST_OWN ? m->own[p] : 0;
+    return v == OWN_NONE || v <= 0 ? 0 : v;
+}
+static struct Score { int points, crew, bots, me; } scores[32][SCORE_LISTS][5], bests[32][SCORE_LISTS][5]; // crew, bots: characters (bits). me: who this Miyoo's player was, -1: not known
+static int won[32][10], party_won[10]; // how often each character won, in games this Miyoo was in, and Party Mode
+static int run_best[32][SCORE_LISTS][10];  // endless: each character's own best run in each list, also when it isn't in the top 5 (0140)
 static char scores_path[300];
 static char kept[4096]; // lines of games that aren't in the list any more (decision 0129): written back unchanged, in case they return
-static int32_t scored; // the last game that was added
-static int fresh = -1; // its place in its list
+static int32_t scored, crowned; // the last game that was added, and the last Party Mode whose winner was counted
+static int fresh = -1, fresh_best = -1, scored_me = -1, win_now, party_now; // the endless run's place in its list, this Miyoo's person's place in the bests, their seat, the win they just got (how many now), the Party win
 int score_list(int size, int cpus) { return size < 1 ? -1 : cpus ? 3 + clampi(size, 2, 5) : clampi(size, 1, 5) - 1; }
 static const char *list_name(int list) { static const char *const t[SCORE_LISTS] = { "Alone", "2 people", "3 people", "4 people", "5 or more", "2 with CPUs", "3 with CPUs", "4 with CPUs", "5 or more, with CPUs" }; return t[list]; }
-static int place_score(int g, int list, struct Score s) {
-    struct Score *top = scores[g][list];
+static int place_in(struct Score *top, struct Score s, int low) { // low: smaller is better. An equal one goes after the older ones
     int at = 0;
-    while (at < 5 && top[at].points >= s.points) at++;
-    if (at == 5 || s.points <= 0) return -1;
+    if (s.points <= 0) return -1;
+    while (at < 5 && top[at].points && (low ? top[at].points <= s.points : top[at].points >= s.points)) at++;
+    if (at == 5) return -1;
     memmove(top + at + 1, top + at, sizeof *top * (4 - at));
     top[at] = s;
     return at;
 }
+static int place_score(int g, int list, struct Score s) { return place_in(scores[g][list], s, 0); }
 static int game_by(const char *name) { int g = 0; while (g < game_count && strcmp(games[g]->name, name)) g++; return g < 32 ? g : game_count; }
-void scores_load(const char *path) { // lines of "list points crew bots me name of the game" (before version 9 without me), and "win character times name of the game"
+// The file: lines of "list points crew bots me name of the game" (endless; before version 9 without me) and "win character times name of the game".
+// Since 0140 also "best list points crew bots me name" (personal bests), "mine list character points name" (an endless best) and "party character times".
+// Older versions skip the new lines
+void scores_load(const char *path) {
     char line[100], name[40];
-    int list, n;
+    int list, n, c, kind;
     struct Score s;
     snprintf(scores_path, sizeof scores_path, "%s", path);
-    memset(scores, 0, sizeof scores); memset(won, 0, sizeof won); kept[0] = 0;
+    memset(scores, 0, sizeof scores); memset(bests, 0, sizeof bests); memset(won, 0, sizeof won); memset(party_won, 0, sizeof party_won); memset(run_best, 0, sizeof run_best); kept[0] = 0;
     FILE *f = fopen(path, "r");
     while (f && fgets(line, sizeof line, f)) {
         s.me = -1;
-        int win = sscanf(line, "win %d %d %39[^\r\n]", &list, &n, name) == 3;
-        if (!win && sscanf(line, "%d %d %d %d %d %39[^\r\n]", &list, &s.points, &s.crew, &s.bots, &s.me, name) != 6 && sscanf(line, "%d %d %d %d %39[^\r\n]", &list, &s.points, &s.crew, &s.bots, name) != 5) continue;
-        if (game_by(name) >= game_count) { if (strlen(kept) + strlen(line) + 2 < sizeof kept) { strcat(kept, line); if (kept[strlen(kept) - 1] != '\n') strcat(kept, "\n"); } continue; }
-        if (win) { if (list >= 0 && list < 10 && n > 0) won[game_by(name)][list] = n; continue; }
-        if (list >= 0 && list < SCORE_LISTS) place_score(game_by(name), list, s);
+        if (sscanf(line, "party %d %d", &c, &n) == 2) { if (c >= 0 && c < 10 && n > 0) party_won[c] = n; continue; }
+        if (sscanf(line, "win %d %d %39[^\r\n]", &list, &n, name) == 3) kind = 1;
+        else if (sscanf(line, "best %d %d %d %d %d %39[^\r\n]", &list, &s.points, &s.crew, &s.bots, &s.me, name) == 6) kind = 2;
+        else if (sscanf(line, "mine %d %d %d %39[^\r\n]", &list, &c, &n, name) == 4) kind = 3;
+        else if (sscanf(line, "%d %d %d %d %d %39[^\r\n]", &list, &s.points, &s.crew, &s.bots, &s.me, name) == 6 || sscanf(line, "%d %d %d %d %39[^\r\n]", &list, &s.points, &s.crew, &s.bots, name) == 5) kind = 0;
+        else continue;
+        int g = game_by(name);
+        if (g >= game_count) { if (strlen(kept) + strlen(line) + 2 < sizeof kept) { strcat(kept, line); if (kept[strlen(kept) - 1] != '\n') strcat(kept, "\n"); } continue; }
+        if (kind == 1) { if (list >= 0 && list < 10 && n > 0) won[g][list] = n; continue; }
+        if (list < 0 || list >= SCORE_LISTS) continue;
+        if (kind == 2) place_in(bests[g][list], s, best_is_low(games[g]));
+        else if (kind == 3) { if (c >= 0 && c < 10 && n > run_best[g][list][c]) run_best[g][list][c] = n; }
+        else { place_score(g, list, s); if (s.me >= 0 && s.me < 10 && s.points > run_best[g][list][s.me]) run_best[g][list][s.me] = s.points; }
     }
     if (f) fclose(f);
 }
-int scores_add(const Room *r, int me) { // an endless run that just went into this Miyoo's top 5: its place there. Otherwise -1
+static void scores_save(void) { // to a new file, then renamed, so a power cut never leaves half a file
     char part[310];
-    int first = 0, last = 0;
-    if (r->run == scored) return -1;
-    scored = r->run; fresh = -1;
-    if (r->m.endless) {
-        fresh = place_score(r->game, score_list(r->size, r->bots), (struct Score){ r->m.points, r->crew, r->bots, r->m.who[me] });
-        if (fresh < 0) return -1;
-        if (!*scores_path) return fresh;
-    } else {
-        if (games[r->game]->together) return -1;
-        for (int p = 0; p < MAXP; p++) if (r->m.here[p]) { if (r->seat[p].place) last = 1; else first |= !r->seat[p].helped; }
-        if (!first || !last) return -1; // a tie of everyone, or nobody else was left
-        for (int p = 0; p < MAXP; p++) won[r->game][r->m.who[p]] += r->m.here[p] && !r->seat[p].place && !r->seat[p].helped;
-    }
-    if (!*scores_path) return -1;
-    snprintf(part, sizeof part, "%s.new", scores_path); // then renamed, so a power cut never leaves half a file
+    if (!*scores_path) return;
+    snprintf(part, sizeof part, "%s.new", scores_path);
     FILE *f = fopen(part, "w");
-    if (!f) return r->m.endless ? fresh : -1;
+    if (!f) return;
     for (int g = 0; g < game_count && g < 32; g++) {
         for (int l = 0; l < SCORE_LISTS; l++) for (int i = 0; i < 5; i++) {
             const struct Score *s = &scores[g][l][i];
             if (s->points) fprintf(f, "%d %d %d %d %d %s\n", l, s->points, s->crew, s->bots, s->me, games[g]->name);
         }
         for (int c = 0; c < 10; c++) if (won[g][c]) fprintf(f, "win %d %d %s\n", c, won[g][c], games[g]->name);
+        for (int l = 0; l < SCORE_LISTS; l++) for (int i = 0; i < 5; i++) {
+            const struct Score *s = &bests[g][l][i];
+            if (s->points) fprintf(f, "best %d %d %d %d %d %s\n", l, s->points, s->crew, s->bots, s->me, games[g]->name);
+        }
+        for (int l = 0; l < SCORE_LISTS; l++) for (int c = 0; c < 10; c++) if (run_best[g][l][c]) fprintf(f, "mine %d %d %d %s\n", l, c, run_best[g][l][c], games[g]->name);
     }
+    for (int c = 0; c < 10; c++) if (party_won[c]) fprintf(f, "party %d %d\n", c, party_won[c]);
     fputs(kept, f);
     int ok = !fflush(f) && !ferror(f);
     if (!fclose(f) && ok) rename(part, scores_path);
-    return r->m.endless ? fresh : -1;
+}
+int scores_add(const Room *r, int me) { // after a game, once: an endless run, this Miyoo's person's best (0140) and the wins. Returns an endless run's new place in this Miyoo's top 5, or -1
+    const GameDef *d = games[r->game];
+    const Match *m = &r->m;
+    int first = 0, last = 0, list = score_list(r->size, r->bots), chr = m->who[me], changed = 0;
+    int own = m->here[me] && !r->seat[me].helped; // their own game: no CPU played for them
+    if (r->run == scored) return -1;
+    scored = r->run; scored_me = me; fresh = fresh_best = -1; win_now = 0;
+    if (m->endless) {
+        fresh = place_score(r->game, list, (struct Score){ m->points, r->crew, r->bots, chr });
+        if (list >= 0 && m->points > run_best[r->game][list][chr]) { run_best[r->game][list][chr] = m->points; changed = 1; }
+        if (fresh >= 0 || changed) scores_save();
+        return fresh;
+    }
+    int v = has_best(d) && own && list >= 0 && count_here(m) >= 2 ? best_value(r, me) : 0; // a game played to the end, not one everyone else left
+    if (v) { fresh_best = place_in(bests[r->game][list], (struct Score){ v, r->crew, r->bots, chr }, best_is_low(d)); changed |= fresh_best >= 0; }
+    if (!d->together) {
+        for (int p = 0; p < MAXP; p++) if (m->here[p]) { if (r->seat[p].place) last = 1; else first |= !r->seat[p].helped; }
+        if (first && last) { // not a tie of everyone, and somebody else was left
+            for (int p = 0; p < MAXP; p++) won[r->game][m->who[p]] += m->here[p] && !r->seat[p].place && !r->seat[p].helped;
+            if (own && !r->seat[me].place) win_now = won[r->game][chr];
+            changed = 1;
+        }
+    }
+    if (changed) scores_save();
+    return -1;
+}
+static int party_winner(const Room *r) { // the seat with the most Party Mode points, -1: a tie
+    int best = -1, tie = 0;
+    for (int p = 0; p < MAXP; p++) if (r->seat[p].on) {
+        if (best < 0 || r->seat[p].points > r->seat[best].points) { best = p; tie = 0; } else if (r->seat[p].points == r->seat[best].points) tie = 1;
+    }
+    return tie ? -1 : best;
+}
+int scores_party(const Room *r, int me) {
+    if (r->phase != PODIUM || r->run == crowned || me < 0 || !r->seat[me].on) return 0;
+    int w = party_winner(r);
+    crowned = r->run; party_now = 0;
+    if (w < 0 || r->seat[w].cpu) return 0;
+    party_now = ++party_won[pick_order[r->seat[w].cursor]];
+    scores_save();
+    return party_now;
 }
 int scores_best(int game, int list, int *where) {
-    int best = 0;
-    for (int l = 0; l < SCORE_LISTS; l++) if ((list < 0 || l == list) && scores[PLAIN(game)][l][0].points > best) { best = scores[PLAIN(game)][l][0].points; if (where) *where = l; }
+    int g = PLAIN(game), low = game & BESTS && best_is_low(games[g]), best = 0;
+    struct Score (*top)[5] = game & BESTS ? bests[g] : scores[g];
+    for (int l = 0; l < SCORE_LISTS; l++) {
+        int v = top[l][0].points;
+        if ((list < 0 || l == list) && v > 0 && (!best || (low ? v < best : v > best))) { best = v; if (where) *where = l; }
+    }
     return best;
 }
 static void draw_crew(const struct Score *s, int x, int cy, int right) { // who played. CPUs are dark, you are yellow: with your name, or a frame when it's crowded
@@ -651,45 +721,55 @@ static void draw_crew(const struct Score *s, int x, int cy, int right) { // who 
         if (full) { text_at(x + 18, cy, bot ? "CPU" : names[c], c == s->me ? YELLOW : WHITE); x += 24 + text_width(bot ? "CPU" : names[c]); } else x += wide;
     }
 }
-static void draw_top(int g, int list, int y, int mark) { // 5 rows of 17
+static struct Score setter(const struct Score *s) { struct Score one = *s; if (s->me >= 0 && s->me < 10) { one.crew = 1 << s->me; one.bots = 0; } return one; } // a best: only whose it is
+static void draw_top(int game, int list, int y, int mark) { // 5 rows of 17. game | BESTS: the personal bests
     char t[24];
+    int g = PLAIN(game);
     for (int i = 0; i < 5; i++, y += 17) {
-        const struct Score *s = &scores[g][list][i];
+        const struct Score *s = game & BESTS ? &bests[g][list][i] : &scores[g][list][i];
         rect(8, y, 224, 16, i == mark ? RGB(168, 96, 0) : RGB(24, 40, 96));
         if (i == mark) frame(8, y, 224, 16, RGB(248, 200, 32));
         if (i < 3) sprite(&art_medals, i, 18, y + 7, 0); else { snprintf(t, sizeof t, "%d", i + 1); text(18, y + 8, t, WHITE); }
         if (!s->points) { text_at(32, y + 8, "-", WHITE); continue; }
-        score_text(t, sizeof t, "", s->points, g); text_at(32, y + 8, t, i == mark ? YELLOW : WHITE);
-        draw_crew(s, 32 + text_width(t) + 6 > 84 ? 38 + text_width(t) : 84, y + 8, 230);
+        if (game & BESTS) best_text(t, sizeof t, "", s->points, g); else score_text(t, sizeof t, "", s->points, g);
+        text_at(32, y + 8, t, i == mark ? YELLOW : WHITE);
+        struct Score who = game & BESTS ? setter(s) : *s;
+        draw_crew(&who, 32 + text_width(t) + 6 > 84 ? 38 + text_width(t) : 84, y + 8, 230);
     }
 }
 void ui_scores(int game, int list, int tick) {
     int g = PLAIN(game);
-    ui_page("Top 5", tick);
+    ui_page(game & BESTS ? "Bests" : "Top 5", tick);
     box(4, 18, 232, 48);
-    ui_picture(game, 10, 25, 1, tick);
+    ui_picture(game & ~BESTS, 10, 25, 1, tick);
     text_at(68, 33, games[g]->name, RED);
     text_at(68, 50, "L", RED); text_at(82, 50, list_name(list), DARK); text_at(90 + text_width(list_name(list)), 50, "R", RED);
-    draw_top(g, list, 72, -1);
+    draw_top(game, list, 72, -1);
     ui_hint("B: Back  L/R: How many people");
 }
-int record_count(int wins) { int n = 0; for (int g = 0; g < game_count; g++) n += wins ? !games[g]->together : games[g]->endless != NULL; return n; }
-int record_game(int wins, int at) { int g = 0; while (!(wins ? !games[g]->together : games[g]->endless != NULL) || at--) g++; return wins ? g : g | ENDLESS; }
-static void draw_wins(int g, int me_chr, int y) { // "Adam 7, Charly 5", the most first. Too many for their names: 7 faces, always with you
+static int on_records(int tab, int g) { return tab == REC_WINS ? !games[g]->together : tab == REC_BESTS ? has_best(games[g]) : games[g]->endless != NULL; }
+int record_count(int tab) { int n = tab == REC_WINS; for (int g = 0; g < game_count; g++) n += on_records(tab, g); return n; } // Wins: Party Mode too
+int record_game(int tab, int at) {
+    if (tab == REC_WINS && !at--) return PARTY; // the first row
+    int g = 0;
+    while (g < game_count && (!on_records(tab, g) || at--)) g++;
+    return g >= game_count ? PARTY : tab == REC_ENDLESS ? g | ENDLESS : tab == REC_BESTS ? g | BESTS : g;
+}
+static void draw_wins(const int *won, int me_chr, int y) { // "Adam 7, Charly 5", the most first. Too many for their names: 7 faces, always with you
     char t[24];
     int x = 10, wide = 0, n = 0, order[10];
-    for (int c = 0; c < 10; c++) if (won[g][c]) { int at = n++; while (at && won[g][order[at - 1]] < won[g][c]) { order[at] = order[at - 1]; at--; } order[at] = c; }
-    for (int i = 0; i < n; i++) { snprintf(t, sizeof t, "%s %d, ", names[order[i]], won[g][order[i]]); wide += text_width(t); }
+    for (int c = 0; c < 10; c++) if (won[c]) { int at = n++; while (at && won[order[at - 1]] < won[c]) { order[at] = order[at - 1]; at--; } order[at] = c; }
+    for (int i = 0; i < n; i++) { snprintf(t, sizeof t, "%s %d, ", names[order[i]], won[order[i]]); wide += text_width(t); }
     if (!n) text_at(x, y, "-", WHITE);
     for (int i = 0; i < n; i++) {
         int c = order[i];
         if (wide > 220) {
             if (i > 6) break;
             for (int k = i; i == 6 && k < n; k++) if (order[k] == me_chr) c = me_chr;
-            sprite(&art_mini[c], MINI_DOWN, x + 8 + i * 30, y, 0); snprintf(t, sizeof t, "%d", won[g][c]); text_at(x + 17 + i * 30, y + 1, t, c == me_chr ? YELLOW : WHITE);
+            sprite(&art_mini[c], MINI_DOWN, x + 8 + i * 30, y, 0); snprintf(t, sizeof t, "%d", won[c]); text_at(x + 17 + i * 30, y + 1, t, c == me_chr ? YELLOW : WHITE);
             continue;
         }
-        snprintf(t, sizeof t, "%s %d%s", names[c], won[g][c], i < n - 1 ? "," : ""); text_at(x, y, t, c == me_chr ? YELLOW : WHITE);
+        snprintf(t, sizeof t, "%s %d%s", names[c], won[c], i < n - 1 ? "," : ""); text_at(x, y, t, c == me_chr ? YELLOW : WHITE);
         x += text_width(t) + 5;
     }
 }
@@ -706,24 +786,35 @@ void ui_tabs(const char *const *tabs, const uint16_t *color, int n, int at) { //
         x += w;
     }
 }
-void ui_records(int wins, int at, int me_chr, int tick) {
-    static const char *const tabs[2] = { "Endless", "Wins" };
-    static const uint16_t color[2] = { RGB(200, 112, 0), RGB(208, 48, 56) };
-    char t[24];
-    int n = record_count(wins), top = clampi(at - 2, 0, n > 5 ? n - 5 : 0);
+void ui_records(int tab, int at, int me_chr, int tick) {
+    static const char *const tabs[REC_TABS] = { "Endless", "Wins", "Bests" };
+    static const uint16_t color[REC_TABS] = { RGB(200, 112, 0), RGB(208, 48, 56), RGB(48, 88, 200) };
+    char t[48];
+    int n = record_count(tab), top = clampi(at - 2, 0, n > 5 ? n - 5 : 0);
     ui_page("", tick);
-    ui_tabs(tabs, color, 2, wins);
+    ui_tabs(tabs, color, REC_TABS, tab);
+    if (!n) text(120, 90, "No games with bests yet", WHITE);
     for (int i = top; i < n && i < top + 5; i++) {
-        int y = 20 + (i - top) * 29, g = PLAIN(record_game(wins, i)), list = 0, best = wins ? 0 : scores_best(g, -1, &list);
+        int y = 20 + (i - top) * 29, c = record_game(tab, i), g = PLAIN(c), list = 0, best = tab == REC_WINS ? 0 : scores_best(c, -1, &list);
         rect(4, y, 224, 28, i == at ? RGB(48, 80, 176) : RGB(24, 40, 96)); if (i == at) frame(4, y, 224, 28, RGB(248, 200, 32));
-        text_at(10, y + 7, games[g]->name, i == at ? YELLOW : WHITE);
-        if (wins) { draw_wins(g, me_chr, y + 19); continue; }
-        if (best) { score_text(t, sizeof t, "", best, g); draw_crew(&scores[g][list][0], 10, y + 20, 222); } else strcpy(t, "-");
+        text_at(10, y + 7, game_name(c), i == at ? YELLOW : WHITE);
+        if (tab == REC_WINS) { draw_wins(c == PARTY ? party_won : won[g], me_chr, y + 19); continue; }
+        if (!best) strcpy(t, "-");
+        else if (tab == REC_ENDLESS) { score_text(t, sizeof t, "", best, g); draw_crew(&scores[g][list][0], 10, y + 20, 222); }
+        else { // whose best, and for how many people
+            const struct Score *s = &bests[g][list][0];
+            char who[48];
+            int k = s->me >= 0 && s->me < 10;
+            snprintf(who, sizeof who, "%s%s%s", k ? names[s->me] : "", k ? ", " : "", list_name(list));
+            if (k) sprite(&art_mini[s->me], MINI_DOWN, 18, y + 19, 0);
+            text_at(k ? 28 : 10, y + 20, who, k && s->me == me_chr ? YELLOW : WHITE);
+            best_text(t, sizeof t, "", best, g);
+        }
         text_at(222 - text_width(t), y + 7, t, WHITE);
     }
     if (top) ui_arrow(234, 24, 1, 0xFFFF);
     if (top + 5 < n) ui_arrow(234, 158, 0, 0xFFFF);
-    ui_hint(wins ? "B: Back  L/R: Tabs" : "A: Top 5  B: Back  L/R: Tabs");
+    ui_hint(tab == REC_WINS || !n ? "B: Back  L/R: Tabs" : "A: Top 5  B: Back  L/R: Tabs");
 }
 
 static const uint16_t tab_color[TABS] = { RGB(96, 72, 160), RGB(208, 48, 56), RGB(48, 88, 200), GREEN_TAG, RGB(200, 112, 0) };
@@ -1079,17 +1170,77 @@ static void done_hint(const Room *r, int me, const char *t) {
     if (can_again(r)) { again_hint(r, me); return; }
     if (r->timer < readable(r)) ui_hint(r->phase == PODIUM ? "And the winner is..." : ""); else if (me >= 0 && waits(r) >> me & 1) ui_hint(t); else wait_hint(r, me, "");
 }
+// ---- the results page's extra lines (0140): a win count, a new personal best, the game's fun line. Where there is room under the places,
+// one under the other (the last place takes turns when they don't all fit); without room in the title's ribbon, taking turns with the title
+typedef struct { char t[4][64]; int n; } Lines;
+static void add_line(Lines *l, const char *t) { if (l->n < 4 && *t) snprintf(l->t[l->n++], sizeof l->t[0], "%s", t); }
+static const char *nth(int n) { int e = n % 100 / 10 == 1 ? 0 : n % 10; return e == 1 ? "st" : e == 2 ? "nd" : e == 3 ? "rd" : "th"; } // 1st, 2nd, 3rd, 11th, 12th, 13th, 21st
+static int mine_now(const Room *r, int me) { return me >= 0 && me == scored_me && scored == r->run && !r->m.endless; } // this Miyoo counted this game for this seat
+static int new_best(const Room *r, int me) { return mine_now(r, me) && fresh_best == 0; }
+static void win_line(const Room *r, int me, Lines *l) { // "Adam's 5th win!"
+    char t[64];
+    if (!mine_now(r, me) || !win_now) return;
+    snprintf(t, sizeof t, "%s's %d%s win!", names[r->m.who[me]], win_now, nth(win_now)); add_line(l, t);
+}
+static void best_line(const Room *r, int me, Lines *l) { // when the "Best!" tag had no room next to the number
+    char t[64];
+    best_text(t, sizeof t - 1, "New best: ", best_value(r, me), r->game); strcat(t, "!"); add_line(l, t);
+}
+static int fun_text(const Room *r, char *t, int size) { // the game's fun line, cut to 200 pixels if it wrote too much
+    const GameDef *d = games[r->game];
+    *t = 0;
+    if (!d->fun || !d->fun(r->state, &r->m, t, size)) return 0;
+    t[size - 1] = 0;
+    for (int n = strlen(t); n && text_width(t) > 200; ) t[--n] = 0;
+    return *t != 0;
+}
+static int best_tag(int left, int right, int cy, int draw) { // "Best!" against right, if it fits after left. Returns if it fits
+    int w = text_width("Best!") + 8;
+    if (right - w < left) return 0;
+    if (draw) { rect(right - w, cy - 5, w, 11, NIGHT_BLUE); text_at(right - w + 4, cy, "Best!", YELLOW); } // 11 high: under a row (two columns) it stays clear of your row's white frame
+    return 1;
+}
+static int put_lines(const Lines *l, int top, int bottom, int tick) { // in rows top .. bottom. Returns how many places there were for them, 0: no room
+    int h = bottom - top + 1, k = h < 10 ? 0 : (h - 10) / 13 + 1;
+    if (!l->n || !k) return 0;
+    if (k > l->n) k = l->n;
+    int cy = top + (h - (k - 1) * 13 - 10) / 2 + 5;
+    for (int i = 0; i < k; i++, cy += 13) {
+        const char *t = i < k - 1 ? l->t[i] : l->t[i + tick / 180 % (l->n - i)];
+        int w = text_width(t);
+        shade(120 - w / 2 - 4, cy - 6, w + 8, 12, NIGHT_BLUE, 24);
+        text(120, cy, t, YELLOW);
+    }
+    return k;
+}
+extern int ui_title;
+static int ribbon(const char *title, const Lines *l, int tick) { // the title's ribbon takes turns with the lines. Returns 1 while it shows one
+    int at = tick / 180 % (l->n + 1);
+    if (!at) return 0;
+    const char *t = l->t[at - 1];
+    int w = (text_width(t) > text_width(title) ? text_width(t) : text_width(title)) / 2 + 12, x = ui_title; // at least as wide as the title's, so it covers it
+    rect(x - 8 - w, 4, 16 + 2 * w, 11, RGB(136, 16, 32));
+    rect(x - w, 1, 2 * w, 15, RGB(208, 32, 48)); rect(x - w, 15, 2 * w, 1, RGB(136, 16, 32));
+    text(x, 9, t, YELLOW);
+    return 1;
+}
 static void draw_run(const Room *r, int me) { // after an endless run: the score and its top 5
-    char t[60];
-    int known = scored == r->run, at = known ? fresh : -1; // this Miyoo has added it
+    char t[64];
+    Lines l = { .n = 0 };
+    int known = scored == r->run, at = known ? fresh : -1, list = score_list(r->size, r->bots); // this Miyoo has added it
+    int best = known && me >= 0 && me == scored_me && list >= 0 ? run_best[r->game][list][r->m.who[me]] : 0; // this Miyoo's person's own best (0140)
     ui_page(games[r->game]->name, r->frame);
     score_text(t, sizeof t, "", r->m.points, r->game);
     text_big(120, 31, t, YELLOW, 2);
     shade(4, 41, GW - 8, 31, RGB(16, 24, 72), 24); // over the string of lights and the tree, so the two lines can be read
-    text(120, 49, at == 0 ? "New record!" : at > 0 ? "In the top 5!" : "Good try! Once more?", WHITE);
-    snprintf(t, sizeof t, "Top 5: %s", list_name(score_list(r->size, r->bots)));
+    if (at < 0 && best > r->m.points) { score_text(t, sizeof t, "Good try! Your best: ", best, r->game); if (text_width(t) > 228) score_text(t, sizeof t, "Your best: ", best, r->game); } // missed the top 5
+    else snprintf(t, sizeof t, "%s", at == 0 ? "New record!" : at > 0 ? "In the top 5!" : best ? "Good try! Your best yet!" : "Good try! Once more?");
+    add_line(&l, t);
+    if (fun_text(r, t, sizeof t)) add_line(&l, t);
+    text(120, 49, l.t[r->timer / 180 % l.n], WHITE); // the fun line takes turns with it
+    snprintf(t, sizeof t, "Top 5: %s", list_name(list));
     text(120, 65, t, WHITE);
-    draw_top(r->game, score_list(r->size, r->bots), 74, r->timer / 12 % 4 ? at : -1);
+    draw_top(r->game, list, 74, r->timer / 12 % 4 ? at : -1);
     done_hint(r, me, "A: Back to the lobby");
 }
 // The number next to a place (GameDef.shows or .result). brief: without the unit, when it doesn't fit
@@ -1131,12 +1282,13 @@ static int own_better(const GameDef *d, int a, int b) { // m->own[] value a goes
     if (a == OWN_NONE) return 0;
     return d->own_time ? a < b : a > b;
 }
-// Team games (0132): a column per team, red left and blue right. On top the team's total, under it everyone with their own number (GameDef.own), best first
-static void draw_team_result(const Room *r, int me) {
+// Team games (0132): a column per team, red left and blue right. On top the team's total, under it everyone with their own number (GameDef.own), best first.
+// low: shorter columns, for a line under them (0140). Returns if a "Best!" tag fits next to your number
+static int draw_team_result(const Room *r, int me, int low) {
     const GameDef *d = games[r->game];
     const Match *m = &r->m;
     char t[48], num[48];
-    int brief = 0;
+    int brief = 0, nb = new_best(r, me), tagged = 0;
     for (int p = 0; p < MAXP; p++) if (m->here[p]) { // without the unit for everyone if one doesn't fit
         if (d->own) count_text(num, sizeof num, m->own[p], own_unit(d), 0); else if (!result_text(r, p, num, sizeof num, 0)) continue;
         brief |= 22 + text_width(names[m->who[p]]) + 6 + text_width(num) > 108;
@@ -1157,8 +1309,8 @@ static void draw_team_result(const Room *r, int me) {
         head_brief |= 18 + text_width(b ? "Blue" : "Red") + (*t ? 6 + text_width(t) : 0) + 8 + text_width(num) > 108; // both teams without the unit if one doesn't fit
     }
     for (int b = 0; b < 2; b++) {
-        int x = 4 + b * 118, *list = lists[b], k = ks[b], total = totals[b], place = places[b];
-        rect(x, 20, 114, 144, team_colors[b]); rect(x + 2, 36, 110, 126, b ? RGB(208, 224, 255) : RGB(255, 216, 216));
+        int x = 4 + b * 118, *list = lists[b], k = ks[b], total = totals[b], place = places[b], h = low ? 126 : 144;
+        rect(x, 20, 114, h, team_colors[b]); rect(x + 2, 36, 110, h - 18, b ? RGB(208, 224, 255) : RGB(255, 216, 216));
         if (k) sprite(&art_medals, place > 0, x + 9, 28, 0);
         text_at(x + 18, 28, b ? "Blue" : "Red", WHITE);
         if (!k) { text(x + 57, 60, "Nobody left", GREY); continue; }
@@ -1168,80 +1320,100 @@ static void draw_team_result(const Room *r, int me) {
         text_at(x + 18 + text_width(b ? "Blue" : "Red") + 6, 28, t, YELLOW);
         int pitch = k > 6 ? 124 / k : 20;
         for (int i = 0; i < k; i++) {
-            int p = list[i], y = 38 + pitch / 2 + i * pitch;
-            if (r->timer < 10 + i * 8) continue;
+            int p = list[i], y = 38 + pitch / 2 + i * pitch, shown = r->timer >= 10 + i * 8, has = 1;
+            if (d->own) count_text(num, sizeof num, m->own[p], own_unit(d), brief); else has = result_text(r, p, num, sizeof num, brief);
+            if (p == me && nb && !(has && *num == '+')) tagged = best_tag(x + 22 + text_width(names[m->who[p]]) + 4, x + 108 - (has ? text_width(num) + 4 : 0), y + 1, 0) && pitch >= 12;
+            if (!shown) continue;
             if (p == me) rect(x + 2, y - pitch / 2, 110, pitch, RGB(255, 236, 128));
             if (pitch < 16) mini_in(m->who[p], !place && r->timer / 16 % 2 ? MINI_CHEER : MINI_DOWN, x + 12, y - pitch / 2, pitch); // crowded: cut, so they don't cover each other
             else sprite(&art_mini[m->who[p]], !place && r->timer / 16 % 2 ? MINI_CHEER : MINI_DOWN, x + 12, y, 0);
             text_at(x + 22, y + 1, names[m->who[p]], p == me ? RED : DARK);
-            if (d->own) count_text(num, sizeof num, m->own[p], own_unit(d), brief); else if (!result_text(r, p, num, sizeof num, brief)) continue;
-            text_at(x + 108 - text_width(num), y + 1, num, DARK);
+            if (p == me && tagged) best_tag(0, x + 108 - (has ? text_width(num) + 4 : 0), y + 1, 1);
+            if (has) text_at(x + 108 - text_width(num), y + 1, num, DARK);
         }
     }
+    return tagged;
+}
+static const char *team_title(const Room *r) { // who won, in teams
+    int won = -1, tie = 0;
+    for (int p = 0; p < MAXP; p++) if (r->m.here[p] && !r->seat[p].place) { if (won >= 0 && won != r->m.team[p]) tie = 1; won = r->m.team[p]; }
+    return tie || won < 0 ? "It's a tie!" : won ? "The blue team wins!" : "The red team wins!";
 }
 static void draw_result(const Room *r, int me) {
     if (r->m.endless) { draw_run(r, me); return; }
-    if (r->m.teams && !games[r->game]->together) {
-        const Match *m = &r->m;
-        int won = -1, tie = 0, party = r->party_at >= 0, last = r->party_at + 1 >= lengths[r->party];
-        char t[24];
-        for (int p = 0; p < MAXP; p++) if (m->here[p] && !r->seat[p].place) { if (won >= 0 && won != m->team[p]) tie = 1; won = m->team[p]; }
-        ui_page(tie || won < 0 ? "It's a tie!" : won ? "The blue team wins!" : "The red team wins!", r->frame);
-        draw_team_result(r, me);
-        if (party && !last) { snprintf(t, sizeof t, "%d of %d", r->party_at + 1, lengths[r->party]); text_at(4, 9, t, YELLOW); }
-        done_hint(r, me, !party ? "A: Back to the lobby" : last ? "A: Who won?" : "A: Next game");
-        return;
-    }
     const GameDef *d = games[r->game];
     const Match *m = &r->m;
-    char t[48], num[48];
-    int n = count_here(m), party = r->party_at >= 0, two = n > (d->together ? 4 : 5), rows = two ? (n + 1) / 2 : n, pitch = !d->together ? 26 : rows > 4 ? 16 : 19, row = 0, wide = two && party; // wide: room for everyone's total
-    const char *title = d->name;
-    if (m->teams && !d->together) {
-        int won = -1, tie = 0;
-        for (int p = 0; p < MAXP; p++) if (m->here[p] && !r->seat[p].place) { if (won >= 0 && won != m->team[p]) tie = 1; won = m->team[p]; }
-        title = tie || won < 0 ? "It's a tie!" : won ? "The blue team wins!" : "The red team wins!";
-    }
+    char t[48], num[48], fun[64];
+    Lines l = { .n = 0 };
+    int party = r->party_at >= 0, last = r->party_at + 1 >= lengths[r->party], nb = new_best(r, me), tagged = 0, bottom, put, turn = 0, tick = r->timer;
+    win_line(r, me, &l);
+    int has_fun = fun_text(r, fun, sizeof fun), extra = l.n + has_fun + nb; // extra: room is made for a line
+    const char *title = m->teams && !d->together ? team_title(r) : d->name;
     ui_page(title, r->frame);
-    if (d->together) {
-        for (int i = 0; i < 3; i++) { if (i < m->stars && r->timer > 15 + i * 15) sprite_big(&art_ornaments, 21, 76 + i * 44, 36, 0, 2); else disc(76 + i * 44, 36, 5, 5, RGB(64, 88, 152)); }
-        text(120, 64, m->stars >= 3 ? "Perfect teamwork!" : m->stars == 2 ? "Great teamwork!" : m->stars == 1 ? "You did it!" : "So close! Try again", YELLOW);
-    }
-    int own_brief = 0; // together games with .own: without the unit for everyone if one doesn't fit
-    for (int p = 0; p < MAXP; p++) if (d->together && d->own && m->here[p]) { count_text(num, sizeof num, m->own[p], own_unit(d), 0); own_brief |= 44 + text_width(names[m->who[p]]) > (two ? 108 : 168) - 8 - text_width(num); }
-    int order[MAXP]; // together games with GameDef.own (Snowman Defense's hits, 0132): best first; otherwise by seat
-    for (int i = 0; i < MAXP; i++) {
-        int at = i;
-        while (at > 0 && d->together && d->own && own_better(d, m->own[i], m->own[order[at - 1]])) { order[at] = order[at - 1]; at--; }
-        order[at] = i;
-    }
-    for (int place = 0; place < MAXP; place++)
+    if (m->teams && !d->together) {
+        int low = extra && team_count(m, 0) <= 5 && team_count(m, 1) <= 5;
+        tagged = draw_team_result(r, me, low);
+        bottom = low ? 146 : GH;
+    } else {
+        int n = count_here(m), two = n > (d->together ? 4 : 5), rows = two ? (n + 1) / 2 : n, pitch = !d->together ? 26 : rows > 4 ? 16 : 19, row = 0, wide = two && party; // wide: room for everyone's total
+        int top = d->together ? 78 : rows < 5 ? 34 : two && extra ? 22 : 26; // two columns with the number under each row: a little higher, for a line under them
+        bottom = top + (rows - 1) * pitch + (two && !d->together && (d->shows || d->result) ? 24 : 13);
+        if (d->together) for (int i = 0; i < 3; i++) { if (i < m->stars && r->timer > 15 + i * 15) sprite_big(&art_ornaments, 21, 76 + i * 44, 36, 0, 2); else disc(76 + i * 44, 36, 5, 5, RGB(64, 88, 152)); }
+        int own_brief = 0; // together games with .own: without the unit for everyone if one doesn't fit
+        for (int p = 0; p < MAXP; p++) if (d->together && d->own && m->here[p]) { count_text(num, sizeof num, m->own[p], own_unit(d), 0); own_brief |= 44 + text_width(names[m->who[p]]) > (two ? 108 : 168) - 8 - text_width(num); }
+        int order[MAXP]; // together games with GameDef.own (Snowman Defense's hits, 0132): best first; otherwise by seat
         for (int i = 0; i < MAXP; i++) {
-            int p = order[i];
-            if (!m->here[p] || (d->together ? place != 0 : r->seat[p].place != place)) continue;
-            int w = wide ? 114 : two ? 108 : d->together ? 168 : 200, x = wide ? 4 + row / rows * 118 : two ? 8 + row / rows * 116 : d->together ? 36 : 20, y = (d->together ? 78 : rows < 5 ? 34 : 26) + row % rows * pitch;
-            row++;
-            if (!d->together && r->timer < (n - row) * 8) continue;
-            pill(m, p, me, x + 14, y, w - 14);
-            if (!d->together) { if (place < 3 || m->teams) sprite(&art_medals, m->teams ? place > 0 : place, x + (wide ? 6 : 4), y + 6, 0); else { snprintf(t, sizeof t, "%d", place + 1); text(x + (wide ? 6 : 4), y + 7, t, WHITE); } }
-            sprite(&art_mini[m->who[p]], place || d->together ? MINI_DOWN : MINI_CHEER, x + (wide ? 24 : 26), y + 5, 0);
-            text_at(x + (wide ? 34 : 38), y + 7, names[m->who[p]], WHITE);
-            snprintf(t, sizeof t, two ? "+%d" : "+%d  =  %d", r->seat[p].gain, r->seat[p].points);
-            if (wide) { text_at(x + 78, y + 7, t, YELLOW); snprintf(t, sizeof t, "%d", r->seat[p].points); text_at(x + w - 4 - text_width(t), y + 7, t, WHITE); }
-            else if (party) text_at(x + w - 8 - text_width(t), y + 7, t, YELLOW);
-            if (d->together && d->own) { // everyone's own number at the right of their row, without the unit if it doesn't fit
-                count_text(num, sizeof num, m->own[p], own_unit(d), own_brief);
-                text_at(x + w - 8 - text_width(num), y + 7, num, WHITE);
-                continue;
-            }
-            if (d->together || !result_text(r, p, num, sizeof num, 0)) continue;
-            if (two) { text_at(x + w - 2 - text_width(num), y + 20, num, WHITE); continue; } // under the row: two columns are too narrow
-            int right = x + w - 8 - (party ? text_width(t) + 12 : 0), left = x + 44 + text_width(names[m->who[p]]);
-            if (right - text_width(num) < left) result_text(r, p, num, sizeof num, 1);
-            text_at(right - text_width(num), y + 7, num, WHITE);
+            int at = i;
+            while (at > 0 && d->together && d->own && own_better(d, m->own[i], m->own[order[at - 1]])) { order[at] = order[at - 1]; at--; }
+            order[at] = i;
         }
-    int last = r->party_at + 1 >= lengths[r->party];
-    if (party && !last) { snprintf(t, sizeof t, "%d of %d", r->party_at + 1, lengths[r->party]); text_at(4, 9, t, YELLOW); }
+        for (int place = 0; place < MAXP; place++)
+            for (int i = 0; i < MAXP; i++) {
+                int p = order[i];
+                if (!m->here[p] || (d->together ? place != 0 : r->seat[p].place != place)) continue;
+                int w = wide ? 114 : two ? 108 : d->together ? 168 : 200, x = wide ? 4 + row / rows * 118 : two ? 8 + row / rows * 116 : d->together ? 36 : 20, y = top + row % rows * pitch;
+                int yours = p == me && nb, name_end = x + (wide ? 34 : 38) + text_width(names[m->who[p]]) + 4; // yours: your new best gets a tag
+                row++;
+                snprintf(t, sizeof t, two ? "+%d" : "+%d  =  %d", r->seat[p].gain, r->seat[p].points);
+                int edge = wide ? x + 74 : x + w - 8 - (party ? text_width(t) + 12 : 0); // where the row's right side starts
+                if (d->together && d->own) count_text(num, sizeof num, m->own[p], own_unit(d), own_brief);
+                else if (d->together || !result_text(r, p, num, sizeof num, 0)) *num = 0;
+                else if (!two && edge - text_width(num) < x + 44 + text_width(names[m->who[p]])) result_text(r, p, num, sizeof num, 1);
+                if (*num == '+') yours = 0; // a gap to the winner ("+1.20 s" in Sled, Red Light...), not your own number: the "New best" line says it
+                if (yours) {
+                    if (d->together && d->own) tagged = best_tag(name_end, x + w - 8 - text_width(num) - 4, y + 7, 0);
+                    else if (!*num) tagged = best_tag(name_end, edge, y + 7, 0);
+                    else if (two) tagged = best_tag(x + 14, x + w - 2 - text_width(num) - 4, y + 20, 0);
+                    else tagged = best_tag(name_end, edge - text_width(num) - 4, y + 7, 0);
+                }
+                if (!d->together && r->timer < (n - row) * 8) continue;
+                pill(m, p, me, x + 14, y, w - 14);
+                if (!d->together) { if (place < 3 || m->teams) sprite(&art_medals, m->teams ? place > 0 : place, x + (wide ? 6 : 4), y + 6, 0); else { char k[8]; snprintf(k, sizeof k, "%d", place + 1); text(x + (wide ? 6 : 4), y + 7, k, WHITE); } }
+                sprite(&art_mini[m->who[p]], place || d->together ? MINI_DOWN : MINI_CHEER, x + (wide ? 24 : 26), y + 5, 0);
+                text_at(x + (wide ? 34 : 38), y + 7, names[m->who[p]], WHITE);
+                if (wide) { text_at(x + 78, y + 7, t, YELLOW); snprintf(t, sizeof t, "%d", r->seat[p].points); text_at(x + w - 4 - text_width(t), y + 7, t, WHITE); }
+                else if (party) text_at(x + w - 8 - text_width(t), y + 7, t, YELLOW);
+                if (yours && tagged) {
+                    if (d->together && d->own) best_tag(0, x + w - 8 - text_width(num) - 4, y + 7, 1);
+                    else if (!*num) best_tag(0, edge, y + 7, 1);
+                    else if (two) best_tag(0, x + w - 2 - text_width(num) - 4, y + 20, 1);
+                    else best_tag(0, edge - text_width(num) - 4, y + 7, 1);
+                }
+                if (!*num) continue;
+                if (d->together) text_at(x + w - 8 - text_width(num), y + 7, num, WHITE); // everyone's own number at the right of their row, without the unit if it doesn't fit
+                else if (two) text_at(x + w - 2 - text_width(num), y + 20, num, WHITE); // under the row: two columns are too narrow
+                else text_at(edge - text_width(num), y + 7, num, WHITE);
+            }
+    }
+    if (nb && !tagged) best_line(r, me, &l);
+    if (has_fun) add_line(&l, fun);
+    if (tick < 90) l.n = 0; // after everyone is on the page
+    put = put_lines(&l, bottom + 2, 163, tick);
+    if (d->together) { // "Great teamwork!", or in turns with the lines that had no room
+        int at = put || !l.n ? 0 : tick / 180 % (l.n + 1);
+        text(120, 64, at ? l.t[at - 1] : m->stars >= 3 ? "Perfect teamwork!" : m->stars == 2 ? "Great teamwork!" : m->stars == 1 ? "You did it!" : "So close! Try again", YELLOW);
+    } else if (!put && l.n) turn = ribbon(title, &l, tick);
+    if (party && !last && !turn) { snprintf(t, sizeof t, "%d of %d", r->party_at + 1, lengths[r->party]); text_at(4, 9, t, YELLOW); }
     done_hint(r, me, !party ? "A: Back to the lobby" : last ? "A: Who won?" : "A: Next game");
 }
 static void draw_podium(const Room *r, int me) {
@@ -1275,7 +1447,13 @@ static void draw_podium(const Room *r, int me) {
         int n = mine + 1, e = n % 100 / 10 == 1 ? 0 : n % 10;
         if (mine >= 0) snprintf(t, sizeof t, "You came %d%s with %d points", n, e == 1 ? "st" : e == 2 ? "nd" : e == 3 ? "rd" : "th", r->seat[me].points);
         else snprintf(t, sizeof t, "+%d more", people(r) - 4);
-        rect(120 - text_width(t) / 2 - 5, 38, text_width(t) + 10, 13, RGB(16, 24, 72)); text(120, 45, t, YELLOW);
+    } else *t = 0;
+    if (r->timer > 110) { // and the winner's Party Mode wins, counted on this Miyoo (0140): in turns
+        Lines l = { .n = 0 };
+        char line[64];
+        if (crowned == r->run && party_now && best >= 0 && !tied) { snprintf(line, sizeof line, "%s's %d%s Party win!", names[pick_order[r->seat[best].cursor]], party_now, nth(party_now)); add_line(&l, line); }
+        add_line(&l, t);
+        if (l.n) { const char *s = l.t[(r->timer - 110) / 180 % l.n]; rect(120 - text_width(s) / 2 - 5, 38, text_width(s) + 10, 13, RGB(16, 24, 72)); text(120, 45, s, YELLOW); }
     }
     done_hint(r, me, "A: Back to the lobby");
 }

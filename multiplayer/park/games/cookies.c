@@ -16,7 +16,7 @@ typedef struct {
     uint8_t air, left, coyote, buffer;  // air: not standing; left: faces left; coyote: can still jump; buffer: A was just pressed
     uint8_t stun, safe, drop, soot;     // countdowns: can't move, can't be hit, falling through a platform, black from coal
     uint8_t flash, walk, mark, zero;    // score panel blinks, moved, 1 to 4: the shape that goes with them (0: not in this game)
-    int16_t pile, zero2;                // the points this person caught. It still counts for the team after they leave
+    int16_t pile, coal;                 // the points this person caught. It still counts for the team after they leave. coal: how much coal hit them (0140, the results page)
 } Man;
 typedef struct { int32_t x, y; int16_t vx, vy, t; uint8_t kind, lying, lock, owner, dropped, zero; } Item; // x, y: the middle. zero: no padding, everyone's state must be the same
 typedef struct { int16_t x, y; uint8_t kind, t, n, zero; } Fx; // n: the number after the +
@@ -178,6 +178,7 @@ static void catch_item(Cookies *g, Match *m, Item *it) {
     a->flash = 14;
     if (it->kind == COAL) {
         if (a->pile) a->pile--;
+        if (a->coal < 999) a->coal++;
         a->stun = COAL_STUN; a->safe = SAFE; a->soot = 60; a->vx = 0;
         sfx(m, SFX_HURT, best);
         effect(g, SOOT, x, y); effect(g, MINUS1, a->x / ONE, a->y / ONE - 30);
@@ -549,6 +550,20 @@ static int cpu(const void *state, const Match *m, int p) {
     return go | (land < y - 4 && abs(dx) < 42 ? BTN_A : 0);
 }
 
+// The results page (0140): who caught the most coal, if one person did and it was more than once
+static int fun(const void *state, const Match *m, char *t, int size) {
+    const Cookies *g = state;
+    int most = 0, who = -1;
+    for (int p = 0; p < MAXP; p++) {
+        if (!g->man[p].mark) continue;
+        if (g->man[p].coal > most) { most = g->man[p].coal; who = p; }
+        else if (g->man[p].coal == most) who = -1;
+    }
+    if (who < 0 || most < 2) return 0;
+    snprintf(t, size, "Most coal: %s, %d pieces", names[m->who[who]], most);
+    return 1;
+}
+
 const GameDef game_cookies = { "Cookie Grab", "Catch cookies, not coal!", { "+: Run. Down: Drop down", "A: Jump. Hold it to jump higher", "Land on a head: they drop one" },
                                10, 0, SONG_CATCH, GAME(Cookies), start, step, draw, TEAMS_CAN, icon, demo, cpu,
-                               .shows = SHOWS_SCORE, .unit = "cookies", .own = "cookies", .balance = 1, .unused = BTN_B };
+                               .shows = SHOWS_SCORE, .unit = "cookies", .own = "cookies", .balance = 1, .unused = BTN_B, .best = BEST_OWN, .fun = fun };

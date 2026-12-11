@@ -27,6 +27,7 @@ typedef struct {
     int32_t rang[MAXP];                         // when they rang their bell (+1), 0: they still have it
     int32_t pace[MAXP];                         // CPUs only: how slow to set off this game (some games a CPU is quick, some slow)
     int32_t fake, faked;                        // this turn is a fake; the last turn was one (until he really looks)
+    uint8_t hits[MAXP];                         // snowballs each one got, for the results page (0140; only counted)
 } Yard;
 
 static int luck(uint32_t seed, int a, int b, int n) { uint32_t h = (seed ^ a * 0x9E3779B1u ^ b * 0x85EBCA6Bu) * 0xC2B2AE35u; h = (h ^ h >> 15) * 0x27D4EB2Fu; return (int)((h ^ h >> 13) % (uint32_t)n); }
@@ -90,7 +91,7 @@ static void step(void *state, Match *m) {
             v = go ? (v + 8 < SPEED ? v + 8 : SPEED) : v > SKID ? v - SKID : 0;
             g->speed[p] = v;
             g->x[p] += v;
-            if (go && g->x[p] != was && watching(g)) { g->hurt[p] = HURT; g->speed[p] = 0; thrown = 1; } // only a real step while holding
+            if (go && g->x[p] != was && watching(g)) { g->hurt[p] = HURT; g->speed[p] = 0; thrown = 1; if (g->hits[p] < 255) g->hits[p]++; } // only a real step while holding
             else if (g->x[p] >= FIELD) {
                 g->x[p] = FIELD;
                 if (g->arrived && m->tick - g->lasttick <= TIE) g->place[p] = g->lastplace; // close together: shared place, whatever the seat
@@ -374,5 +375,22 @@ static int result(const void *state, const Match *m, int p, char *t, int size) {
     return 1;
 }
 
+// Records (0140): the frame you reached the presents, smaller is better (the time the results page shows for the winner)
+static int arrival(const void *state, const Match *m, int p) { const Yard *g = state; (void)m; return g->place[p] ? g->since[p] : 0; }
+// The results page's fun line: who got the most snowballs, or nobody got one
+static int fun(const void *state, const Match *m, char *t, int size) {
+    const Yard *g = state;
+    int best = -1, most = 0, tie = 0;
+    for (int p = 0; p < MAXP; p++) {
+        if (!m->here[p]) continue;
+        if (g->hits[p] > most) { most = g->hits[p]; best = p; tie = 0; } else if (g->hits[p] == most) tie = 1;
+    }
+    if (!most && g->arrived) { snprintf(t, size, "Nobody got a snowball!"); return 1; }
+    if (best < 0 || most < 2 || tie) return 0;
+    snprintf(t, size, "Most snowballs: %s, %d", names[m->who[best]], most);
+    return 1;
+}
+
 const GameDef game_redlight = { "Red Light, Santa", "Freeze when Santa looks!", { "+: Right or A: sneak forward", "+: Let go when it goes yellow!", "B: Ring once. Santa turns round!" },
-                                10, 0, SONG_VAULT, GAME(Yard), start, step, draw, TEAMS_NO, icon, demo, cpu, .result = result };
+                                10, 0, SONG_VAULT, GAME(Yard), start, step, draw, TEAMS_NO, icon, demo, cpu, .result = result,
+                                .best_of = arrival, .best_time = 1, .fun = fun };

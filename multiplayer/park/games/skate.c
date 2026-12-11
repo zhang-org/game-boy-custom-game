@@ -19,10 +19,12 @@ typedef struct {
     int8_t lane, home;          // where across the ice, in px from the middle line; home: where you start and drift back to
     uint8_t foot, word;         // foot: 1 left, 2 right, the last one used
     uint16_t strokes;
+    int32_t lap_t;              // the frame this lap started, for the fastest lap (0140; only counted, never used in the race)
 } Skater;
 typedef struct {
     Skater s[MAXP];
     int32_t first; // the frame of the first finish
+    int32_t best_lap, lap_who; // the fastest lap so far in frames (0: none yet) and whose, for the results page
 } Skate;
 
 // ---- the oval. s is along the middle line from the left end of the bottom straight, going right (counter-clockwise on screen); d is outwards
@@ -81,6 +83,11 @@ static void move(Skate *g, Match *m, int p, int32_t leader) {
     if (s->v < 0) s->v = 0;
     int lap = s->prog / (LAP * ONE);
     s->prog += s->v;
+    if (!s->fin && s->prog / (LAP * ONE) != lap) { // a lap done (the last one too): only counted for the results page
+        int took = m->tick + 1 - s->lap_t;
+        if (!g->best_lap || took < g->best_lap) { g->best_lap = took; g->lap_who = p; }
+        s->lap_t = m->tick + 1;
+    }
     if (!s->fin && s->prog / (LAP * ONE) != lap && s->prog < LAPS * LAP * ONE) { say(s, lap + 2 == LAPS ? W_LAST : W_LAP); sfx(m, SFX_POINT, p); }
 }
 
@@ -325,5 +332,15 @@ static int cpu(const void *state, const Match *m, int p) {
     return next_foot(s);
 }
 
+// The results page's fun line (0140): the fastest lap of the race
+static int fun(const void *state, const Match *m, char *t, int size) {
+    const Skate *g = state;
+    if (!g->best_lap) return 0;
+    int c = g->best_lap * 100 / 60;
+    snprintf(t, size, "Fastest lap: %s, %d.%02d s", names[m->who[g->lap_who]], c / 100, c % 100);
+    return 1;
+}
+
 const GameDef game_skate = { "Skate Race", "Two laps. First one wins!", { "Left, Right: Skate, one by one", "Mash Left, Right: Go faster!", "Same one twice: No push" },
-                             10, 0, SONG_LIGHTS, GAME(Skate), start, step, draw, TEAMS_NO, icon, demo, cpu, .shows = SHOWS_TIME, .unused = BTN_A | BTN_B };
+                             10, 0, SONG_LIGHTS, GAME(Skate), start, step, draw, TEAMS_NO, icon, demo, cpu, .shows = SHOWS_TIME, .unused = BTN_A | BTN_B,
+                             .best = BEST_SHOWN, .fun = fun };

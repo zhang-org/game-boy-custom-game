@@ -59,6 +59,7 @@ typedef struct {
     int32_t noises, noise_id[8], noise_who[8]; // the sounds of this step. who: 1 side 0 hears it, 2 side 1, 3 everyone
     int32_t lag[2], now, late; // lag: m->lag of each side. now: this step's place in seen[]. late: frames until a missed ball counts (see update_ball)
     Seen seen[SEEN];           // the start of the last SEEN steps
+    int32_t longest;           // the most hits in one rally, for the results page (0140): only counted, it changes nothing
 } Pong;
 
 
@@ -183,6 +184,7 @@ static void start_serve(Pong *g) {
 static void award(Pong *g, int winner, int good, int bad) {
     g->winner = winner;
     g->score[winner]++;
+    if (g->hits > g->longest) g->longest = g->hits;
     g->phase = POINT;
     g->timer = g->serve_pending = g->aiming = 0;
     g->cheer = CHEER;
@@ -835,5 +837,14 @@ static int cpu(const void *state, const Match *m, int p) {
     return b | (down ? down : key > 0 ? BTN_A : BTN_B);
 }
 
+// The results page (0140): the longest rally, when it was worth one
+static int fun(const void *state, const Match *m, char *t, int size) {
+    const Pong *g = state;
+    (void)m;
+    if (g->longest < 4) return 0;
+    snprintf(t, size, "Longest rally: %d hits", (int)g->longest);
+    return 1;
+}
+
 const GameDef game_pingpong = { "Ping Pong", "First to 5 points, 2 ahead", { "+: Move. You hit by yourself", "A: Hold, let go to serve, smash", "B: The same with your backhand" },
-                                2, 0, SONG_PINGPONG, GAME(Pong), start, step, draw, TEAMS_NO, icon, demo, cpu, .charge = 1, .shows = SHOWS_SCORE, .unit = "points" };
+                                2, 0, SONG_PINGPONG, GAME(Pong), start, step, draw, TEAMS_NO, icon, demo, cpu, .charge = 1, .shows = SHOWS_SCORE, .unit = "points", .fun = fun };

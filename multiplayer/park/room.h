@@ -42,7 +42,7 @@ typedef struct {
     _Alignas(8) uint8_t state[GAME_BYTES];
 } Room;
 
-extern const GameDef *const games[];
+extern const GameDef *games[]; // screens.c may put a copy of a game here, to show what a game's new fields look like
 extern const int game_count;
 extern const int8_t pick_order[10];
 extern uint16_t small[GW * GH], screen[SW * SH];
@@ -73,12 +73,15 @@ void ui_pick(const Room *r, int me, int at, int tab, int here, int filter, int l
 void scores_load(const char *path);
 int scores_add(const Room *r, int me);         // after a game, once. me: this Miyoo's seat. Returns an endless run's new place in this Miyoo's top 5, or -1
 int score_list(int size, int cpus);            // the top 5 for this many people; size 0: the best of all (-1)
-int scores_best(int game, int list, int *where); // 0: none yet. where: the list it is in, or NULL
+int scores_best(int game, int list, int *where); // 0: none yet. where: the list it is in, or NULL. game | BESTS: the personal bests (the best of the lists' first places)
 void ui_scores(int game, int list, int tick);  // a top 5. list: 0 to SCORE_LISTS - 1
 #define SCORE_LISTS 9
-int record_count(int wins);                    // the records page: every endless game, or every game you can win
-int record_game(int wins, int at);
-void ui_records(int wins, int at, int me_chr, int tick);
+int scores_party(const Room *r, int me);        // on Party Mode's podium, once: counts the winner's Party win. Returns how many they have now, 0: none counted
+#define BESTS 128 // with a game for ui_scores() and scores_best(): its personal bests (GameDef.best), not the endless top 5
+enum { REC_ENDLESS, REC_WINS, REC_BESTS, REC_TABS }; // the records page's tabs
+int record_count(int tab);                     // the records page: every endless game, every game you can win (and Party Mode first), or every game with bests
+int record_game(int tab, int at);              // a choice: | ENDLESS, | BESTS, or PARTY
+void ui_records(int tab, int at, int me_chr, int tick);
 void ui_tabs(const char *const *tabs, const uint16_t *color, int n, int at); // a tab bar on top, L and R
 void ui_who(int at, int taken, int tick); // taken: a bit for every place in pick_order
 void ui_picture(int game, int x, int y, int zoom, int tick); // 48x32, or twice that

@@ -27,6 +27,7 @@ typedef struct {
     int32_t finish[2], first;       // frame + 1 a team crossed the line, and the first one
     int32_t time[MAXP];             // everyone's leg time in frames
     uint8_t ran[MAXP];              // how many legs they finished
+    int32_t fast, fast_who;         // the fastest leg a person ran (frames, 0: none yet) and who, for the results page (0140)
 } Relay;
 
 static int total(const Relay *g) { return g->legs * g->len; }
@@ -67,6 +68,7 @@ static void score(Relay *g, Match *m) {
 static void pass(Relay *g, Match *m, int t) { // the runner reaches the next one
     int was = g->runner[t][g->leg[t]];
     if (was >= 0) { g->time[was] += m->tick + 1 - g->since[t]; g->ran[was]++; }
+    if (was >= 0 && m->here[was] && (!g->fast || m->tick + 1 - g->since[t] < g->fast)) { g->fast = m->tick + 1 - g->since[t]; g->fast_who = was; } // only counted
     g->since[t] = m->tick + 1;
     if (g->leg[t] + 1 >= g->legs) { // over the line
         g->finish[t] = m->tick + 1;
@@ -301,6 +303,15 @@ static int result(const void *state, const Match *m, int p, char *t, int size) {
     return 1;
 }
 
+// The results page's fun line (0140): the fastest leg anyone ran
+static int fun(const void *state, const Match *m, char *t, int size) {
+    const Relay *g = state;
+    if (!g->fast) return 0;
+    int c = g->fast * 100 / 60;
+    snprintf(t, size, "Fastest leg: %s, %d.%02d s", names[m->who[g->fast_who]], c / 100, c % 100);
+    return 1;
+}
+
 const GameDef game_relay = { "Reindeer Relay", "Run, then pass the cane!", { "A: Mash to run your leg", "A on the green: a fast start", "A on the yellow: you fumble" },
                              10, 0, SONG_HORSE, GAME(Relay), start, step, draw, TEAMS_ALWAYS, icon, demo, cpu, .result = result, .balance = 1, .unused = BTN_B,
-                             .own = "s", .own_time = 1 };
+                             .own = "s", .own_time = 1, .best = BEST_OWN, .fun = fun }; // the best: your split, as on the results page (a time: smaller is better)

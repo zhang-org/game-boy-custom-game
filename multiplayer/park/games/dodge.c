@@ -38,6 +38,7 @@ typedef struct {
     Guy guy[MAXP];
     Ball ball[BALLS];
     Fx fx[FX];
+    int32_t clean[MAXP], clean_t, clean_p; // the results page (0140): frames each person has been on the ice without a hit, the longest of all and who (seat + 1, 0: nobody yet)
 } Dodge;
 
 static int sign(int v) { return (v > 0) - (v < 0); }
@@ -327,6 +328,7 @@ static void snowman(Dodge *g, Match *m, int p, int dx, int dy) {
 static void hit(Dodge *g, Match *m, int p) {
     Guy *u = &g->guy[p];
     u->safe = SAFE;
+    g->clean[p] = 0;
     effect(g, FX_SPLAT, u->x, u->y);
     if (--u->hearts) { set_score(g, m, p, STILL_IN + u->hearts); sfx(m, SFX_HURT, p); return; }
     // out: they go to the nearest place around the arena. Out at almost the same moment is the same place
@@ -457,6 +459,10 @@ static void step(void *state, Match *m) {
     }
     int left = 0;
     for (int p = 0; p < MAXP; p++) left += in(g, m, p);
+    for (int p = 0; p < MAXP; p++) { // only counted for the results page: on the ice and not hit (a new round or a snowman starts again from 0)
+        if (!in(g, m, p) || g->ending) { g->clean[p] = 0; continue; }
+        if (++g->clean[p] > g->clean_t) { g->clean_t = g->clean[p]; g->clean_p = p + 1; }
+    }
     if (m->endless) { // everybody out: the end
         if (left && !g->ending) return;
         if (++g->ending == 1) sfx(m, SFX_AWW, EVERYONE);
@@ -862,6 +868,14 @@ static int result(const void *state, const Match *m, int p, char *t, int size) {
     return snprintf(t, size, "%d s", (int)(m->score[p] % WIN) / 60);
 }
 
+// The results page (0140): the longest anyone stayed on the ice without a hit, if it was long
+static int fun(const void *state, const Match *m, char *t, int size) {
+    const Dodge *g = state;
+    if (!g->clean_p || g->clean_t < 15 * 60) return 0;
+    snprintf(t, size, "%s: %d s without a hit", names[m->who[g->clean_p - 1]], (int)g->clean_t / 60);
+    return 1;
+}
+
 static const Endless together = { "Dodge every wave together!", { "+: Move. Hearts give +1 life", "A: Roll through snowballs", "Out? Go to a friend: back in!" }, "waves", 1, 0 };
 const GameDef game_dodge = { "Snowball Dodge", "Dodge! Last one in wins!", { "+: Move. Hearts give +1 life", "A: Roll through snowballs", "Out? A: Throw. Hit = back in!" },
-                             10, 0, SONG_AVALANCHE, GAME(Dodge), start, step, draw, TEAMS_NO, icon, demo, cpu, &together, .result = result };
+                             10, 0, SONG_AVALANCHE, GAME(Dodge), start, step, draw, TEAMS_NO, icon, demo, cpu, &together, .result = result, .fun = fun };

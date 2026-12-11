@@ -507,5 +507,20 @@ static int cpu(const void *state, const Match *m, int p) {
     return r->air < 4 + luck(race, next, 9, 14) ? held : 0; // hold it a while to go higher, then let go
 }
 
+// The results page's fun line (0140): who took the most stars (counted from the stars' bits, nothing new in the state)
+static int fun(const void *state, const Match *m, char *t, int size) {
+    const Sled *g = state;
+    int best = -1, most = 0, tie = 0;
+    for (int p = 0; p < MAXP; p++) {
+        if (!m->here[p]) continue;
+        int n = __builtin_popcount(g->r[p].got);
+        if (n > most) { most = n; best = p; tie = 0; } else if (n == most) tie = 1;
+    }
+    if (best < 0 || most < 2 || tie) return 0;
+    snprintf(t, size, "Most stars: %s, %d", names[m->who[best]], most);
+    return 1;
+}
+
 const GameDef game_sled = { "Sled Race", "First one down the hill wins!", { "A: Jump over logs and rocks", "Hold A: Jump higher", "Stars and ice: go faster!" },
-                            MAXP, 0, SONG_SLED, GAME(Sled), start, step, draw, TEAMS_NO, icon, demo, cpu, .shows = SHOWS_TIME, .unused = BTN_B };
+                            MAXP, 0, SONG_SLED, GAME(Sled), start, step, draw, TEAMS_NO, icon, demo, cpu, .shows = SHOWS_TIME, .unused = BTN_B,
+                            .best = BEST_SHOWN, .fun = fun };

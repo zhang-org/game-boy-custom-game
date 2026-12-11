@@ -387,7 +387,7 @@ static int settings_keys(int press, int who_ok) { // the Settings screen, in a r
     beep = SFX_SELECT; // with the new sound volume
     return 0;
 }
-static void show_top(int g, int list) { if (g >= PARTY && !(g & ENDLESS)) return; if (list < 0) { list = 0; scores_best(g, -1, &list); } look = g; look_list = list; beep = SFX_CONFIRM; }
+static void show_top(int g, int list) { if (!(g & BESTS) && g >= PARTY && !(g & ENDLESS)) return; if (list < 0) { list = 0; scores_best(g, -1, &list); } look = g; look_list = list; beep = SFX_CONFIRM; }
 static void top_keys(int press) { // a top 5 is open
     if (press & (KEY_L | KEY_R | BTN_LEFT | BTN_RIGHT)) { look_list = (look_list + (press & (KEY_L | BTN_LEFT) ? SCORE_LISTS - 1 : 1)) % SCORE_LISTS; beep = SFX_SELECT; }
     else if (press & (BTN_B | KEY_Y | KEY_START)) { look = -1; beep = SFX_BACK; }
@@ -440,10 +440,14 @@ static void menus(int press) {
         break;
     }
     case SCORES:
-        if (press & (KEY_L | KEY_R | BTN_LEFT | BTN_RIGHT)) { wins ^= 1; cursor = 0; beep = SFX_SELECT; return; }
-        cursor = (cursor + down - up + record_count(wins)) % record_count(wins);
+    {
+        int n;
+        if (press & (KEY_L | KEY_R | BTN_LEFT | BTN_RIGHT)) { wins = (wins + (press & (KEY_L | BTN_LEFT) ? REC_TABS - 1 : 1)) % REC_TABS; cursor = 0; beep = SFX_SELECT; return; } // Endless, Wins, Bests (0140)
+        n = record_count(wins);
+        cursor = n ? (cursor + down - up + n) % n : 0;
         if (b) { go(MENU); was = cursor; }
-        else if (press & (BTN_A | KEY_Y)) { if (!wins) show_top(record_game(0, cursor), -1); return; } // Y: the top 5 everywhere else too
+        else if (press & (BTN_A | KEY_Y)) { if (wins != REC_WINS && n) show_top(record_game(wins, cursor), -1); return; } // Y: the top 5 everywhere else too
+    }
         break;
     case HOW:
         if (since < 20) a = 0; // a double tap on the screen before: here and on CODE, A uses the Wi-Fi
@@ -636,6 +640,7 @@ static void in_room(int held, int press, int time) { // time: see dpad_time()
     net_tick(&net, send);
     if (!hosting && on) find_host();
     if (net.status == NET_ON && joined && net.base.phase == RESULT && net.base.m.here[net.seat] && scores_add(&net.base, net.seat) >= 0) beep = SFX_RECORD; // base: certain, not a guess. The fanfare: a new top 5 run on this Miyoo
+    if (net.status == NET_ON && joined && net.base.phase == PODIUM) scores_party(&net.base, net.seat); // Party Mode's winner (0140)
     const char *why = net.status == NET_CLOSED ? "The host closed the room." : net.status == NET_OUT ? "The host took you\nout of the room." : net.status == NET_LOST ? "Couldn't join that room.\nIs the host still there?" :
         net.status == NET_FULL ? "That room is full." : net.status == NET_OLD ? "The other Miyoo has a different\nChristmas Park. Both need the\nnewest version." : NULL;
     if (why) { fail(why); if (joined) back = MENU; }

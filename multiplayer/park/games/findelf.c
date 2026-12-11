@@ -23,6 +23,7 @@ typedef struct {
     int32_t cx[MAXP], cy[MAXP];                       // cursors, in ONEs
     int16_t frozen[MAXP], wrong[MAXP], wrong_t[MAXP], misses[MAXP]; // misses: wrong elves on this poster
     int16_t puff[MAXP];                               // A on just snow: a little puff at your cursor, so you see it counted
+    int32_t fast_t, fast_p;                           // the quickest find (frames after GO) and who (seat + 1, 0: nobody yet), for the results page (0140)
 } Find;
 
 static const char *const hat_name[HATS] = { "Red", "Blue", "Gold", "Pink" };
@@ -135,6 +136,7 @@ static void step(void *state, Match *m) {
             }
             m->shown[p]++; // the clicks on the results page
             if (i == g->target) {
+                if (!g->fast_p || g->t < g->fast_t) { g->fast_t = g->t; g->fast_p = p + 1; }
                 g->finder = p;
                 m->score[p]++;
                 g->phase = FOUND;
@@ -392,7 +394,19 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return look_around(g, m, s, p);
 }
 
+// Records (0140): the fewest clicks, only for the winner (who found all 3): fewer clicks without winning isn't a better game
+static int clicks(const void *state, const Match *m, int p) { (void)state; return m->score[p] >= WIN ? m->shown[p] : 0; }
+// The results page (0140): the quickest find
+static int fun(const void *state, const Match *m, char *t, int size) {
+    const Find *g = state;
+    if (!g->fast_p) return 0;
+    int f = g->fast_t;
+    snprintf(t, size, "Fastest find: %s, %d.%d s", names[m->who[g->fast_p - 1]], f / 60, f % 60 / 6);
+    return 1;
+}
+
 const GameDef game_findelf = { "Find the Elf", "Be the first to find the elf!",
                                { "+: Move your cursor", "A: That's the one! First to 3", "Wrong elf: you wait 2 seconds" },
                                10, 0, SONG_VAULT, GAME(Find), start, step, draw, TEAMS_NO, icon, demo, cpu,
-                               .shows = SHOWS_NUMBER, .unit = "clicks", .unused = BTN_B };
+                               .shows = SHOWS_NUMBER, .unit = "clicks", .unused = BTN_B,
+                               .best_of = clicks, .best_low = 1, .best_unit = "clicks", .fun = fun };

@@ -34,6 +34,7 @@ typedef struct {
     Packed last[4];
     int32_t next_last, lost;        // lost: endless, counts up after something went over the top for the last time
     int32_t spills;                 // endless: how often it went over the top
+    int32_t most, most_by;          // the most rows packed at once, and whose present did it (seat + 1, 0: they tumbled in), for the fun line (0140)
 } Stack;
 
 // Our presents: the 7 classic shapes of 4. size: the square they turn in. The first cell has the bow
@@ -124,7 +125,7 @@ static void whoops(Stack *g, Match *m) {
     g->tumble = 1;
     sfx(m, SFX_CRASH, EVERYONE); sfx(m, SFX_AWW, EVERYONE);
 }
-static int full_rows(Stack *g, Match *m) {
+static int full_rows(Stack *g, Match *m, int seat) { // seat: whose present just landed, -1: things tumbled
     int rows = 0;
     for (int y = 0; y < ROWS; y++) {
         int full = !g->flash[y];
@@ -132,11 +133,16 @@ static int full_rows(Stack *g, Match *m) {
         if (!full) continue;
         g->flash[y] = FLASH;
         rows++;
+        int n[MAXP] = { 0 }, top = seat; // the row counts for whoever has the most presents in it (a tie: whose present just landed, else the first seat). Only for the results (0140)
+        for (int x = 0; x < g->cols; x++) { int q = (g->cell[y][x] & 15) - 1; if (q >= 0 && q < MAXP) n[q]++; }
+        for (int q = 0; q < MAXP; q++) if (top < 0 || n[q] > n[top]) top = q;
+        m->own[top]++;
     }
     if (rows) {
         int before = g->packed;
         g->packed += rows;
         g->combo = rows;
+        if (rows > g->most) { g->most = rows; g->most_by = seat + 1; } // for the fun line
         g->cheer = m->tick + 1;
         m->points = g->packed;
         if (m->endless) sfx(m, before / g->goal < g->packed / g->goal ? SFX_CHEER : g->chain ? SFX_TOY_DONE : rows > 1 ? SFX_PERFECT : SFX_BELLS, EVERYONE);
@@ -160,7 +166,7 @@ static void land(Stack *g, Match *m, int seat, int from) {
     g->landing[seat] = (Landing){ m->tick + 1, left, low, right - left + 1, from };
     p->wait = WAIT;
     sfx(m, from < p->y ? SFX_BUMP : SFX_LAND, seat);
-    if (!full_rows(g, m) && over) { whoops(g, m); if (m->endless) { g->spills++; g->lost = 1; } } // endless: over the top ends it at once, no tries (Adam, 2026-12-08: no hearts)
+    if (!full_rows(g, m, seat) && over) { whoops(g, m); if (m->endless) { g->spills++; g->lost = 1; } } // endless: over the top ends it at once, no tries (Adam, 2026-12-08: no hearts)
     for (int x = 0; x < g->cols; x++) high |= too_high(g, x);
     if (high && !g->warned) sfx(m, SFX_TICK_FAST, EVERYONE); // a quick click, not a fail sound: nothing went wrong yet ("Too high!" blinks on the picture)
     g->warned = high;
@@ -187,7 +193,7 @@ static void tumble(Stack *g, Match *m) { // everything with a hole below it move
     if (!moved) {
         g->tumble = 0;
         g->chain++;
-        if (!full_rows(g, m)) g->chain = 0;
+        if (!full_rows(g, m, -1)) g->chain = 0;
         return;
     }
     if (g->tumble == 2) sfx(m, SFX_CRUMBLE, EVERYONE);
@@ -554,6 +560,16 @@ static int cpu(const void *state, const Match *m, int p) {
     return deep > 4 && luck(m, p, born + 2) % 3 ? BTN_DOWN : BTN_UP;
 }
 
+// The results' fun line (0140): the most rows packed at once
+static int fun(const void *state, const Match *m, char *t, int size) {
+    const Stack *g = state;
+    if (g->most < 2) return 0;
+    if (g->most_by) snprintf(t, size, "%s packed %d rows at once!", names[m->who[g->most_by - 1]], g->most);
+    else snprintf(t, size, "%d rows packed at once!", g->most);
+    return 1;
+}
+
 static const Endless forever = { "Don't go over the top!", { "+: Move. Down: faster. Up: drop", "A: Turn. B: Turn back", "Over the top once: it ends!" }, "rows", 1, 1 };
 const GameDef game_stack = { "Present Stack", "Fill rows with presents", { "+: Move. Down: faster. Up: drop", "A: Turn. B: Turn back", "Don't leave holes!" },
-                             4, 1, SONG_HORSE, GAME(Stack), start, step, draw, TEAMS_NO, icon, demo, cpu, .endless = &forever };
+                             4, 1, SONG_HORSE, GAME(Stack), start, step, draw, TEAMS_NO, icon, demo, cpu, .endless = &forever,
+                             .own = "rows", .fun = fun };
