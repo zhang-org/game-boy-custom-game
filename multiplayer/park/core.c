@@ -191,7 +191,7 @@ static void join_room(int how, const char *ssid) {
     if (mode == NEAR) wifi("join", ssid); else wifi("lan", "");
     go(LINKING); stage = 0;
 }
-static void scan_rooms(void) { hosting = 0; seek = to.ip || *to.ssid; room_count = near_count = found_count = changed = 0; wifi("scan", ""); link_open(0); go(ROOMS); }
+static void scan_rooms(void) { hosting = 0; seek = to.ip || *to.ssid; room_count = near_count = found_count = changed = 0; wifi("scan", mode == NEAR ? "near" : ""); link_open(0); go(ROOMS); } // near: off the normal Wi-Fi while it scans (the chip won't scan while it is busy on it)
 static void fail(const char *why) { close_room(); wifi("off", ""); say(why, hosting ? HOW : mode == FAR ? CODE : ROOMS); } // back to where they can try again
 static void enter(void) {
     if (hosting) net_host(&net, link_send, &me_ctx, me_chr, game, (uint32_t)time(NULL) * 2654435761u), net.patient = mode == FAR;

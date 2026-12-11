@@ -90,17 +90,23 @@ C
         [ ${#now} = 8 ] && [ "$now" != "$told" ] && $ctl set vendor_elements dd0758504b$now >/dev/null && $ctl update_beacon >/dev/null && told=$now
         sleep 1
     done ;;
-scan) # also gets on the normal Wi-Fi, to find rooms there
+scan) # scan near: Nearby rooms only, off the normal Wi-Fi: the chip (8188fu) refuses to scan while it is busy on a Wi-Fi ("scan abort!!
+    # BusyTraffic") or while wpa_supplicant looks for a network that isn't there ("scan deny"), so a Miyoo with saved Wi-Fi found no rooms (0136).
+    # scan (home Wi-Fi): also gets on the normal Wi-Fi, to find rooms there
     power || { say fail "no Wi-Fi chip"; exit 1; }
-    linked && quiet
+    if [ "$2" = near ]; then quiet; else linked && quiet; fi
     ifconfig wlan0 up
-    online || home
+    [ "$2" = near ] || online || home
     while [ "$(cat $run/wifi.pid)" = $$ ] && pgrep retroarch >/dev/null; do
+        # one scan at most 8 seconds: a stuck one is stopped and the next one tries again
+        $iw dev wlan0 scan -u > $run/scan.out 2>/dev/null & s=$!
+        i=0; while kill -0 $s 2>/dev/null && [ $i -lt 8 ]; do sleep 1; i=$((i + 1)); done
+        kill $s 2>/dev/null
         # the room's own 4 bytes (see host) become "people max game playing" behind the name
-        $iw dev wlan0 scan -u 2>/dev/null | awk 'function hex(t) { return (index("0123456789abcdef", substr(t, 1, 1)) - 1) * 16 + index("0123456789abcdef", substr(t, 2, 1)) - 1 }
+        awk 'function hex(t) { return (index("0123456789abcdef", substr(t, 1, 1)) - 1) * 16 + index("0123456789abcdef", substr(t, 2, 1)) - 1 }
             function out() { if (name != "") print s, name more; name = more = "" }
             /^BSS/ { out(); age = 0 } /signal:/ { s = int($2) } /last seen:/ { age = $3 } /SSID: XPark-/ { if (age < 8000) name = $2 }
-            /OUI 58:50:4b, data:/ { more = " " hex($6) " " hex($7) " " hex($8) " " hex($9) } END { out() }' | sort -rn > $run/rooms.new
+            /OUI 58:50:4b, data:/ { more = " " hex($6) " " hex($7) " " hex($8) " " hex($9) } END { out() }' $run/scan.out | sort -rn > $run/rooms.new
         [ "$(cat $run/wifi.pid)" = $$ ] && mv $run/rooms.new $run/rooms
         sleep 1
     done ;;
