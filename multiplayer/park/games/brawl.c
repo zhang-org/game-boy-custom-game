@@ -809,7 +809,6 @@ static void draw_pops(const Brawl *g, const Match *m, int ox, int me) { // like 
         int big = ago < 10, w = text_width(t) * (big ? 2 : 1) + 6, h = big ? 22 : 13;
         int x = clampi(ox + v->x / ONE, w / 2 + 2, GW - w / 2 - 2), y = clampi(v->y / ONE - 30 - (big ? 4 : 0) - ago / 10, 18 + h / 2, hud_top(m) - h / 2 - 2);
         int ink = v->dmg >= 100 ? RED : v->dmg >= 50 ? YELLOW : WHITE;
-        shade(x - w / 2, y - h / 2, w, h, RGB(24, 28, 56), 20);
         if (big) text_big(x, y, t, ink, 2); else text(x, y, t, ink);
     }
 }
