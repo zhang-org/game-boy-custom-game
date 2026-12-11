@@ -1,44 +1,69 @@
 // Snowman Defense (together, + endless): grumpy yetis waddle in from the edge of the yard to knock over the big snowman.
 // +: walk. A: throw a snowball the way you face (holding A keeps throwing); a yeti nearly in line is aimed at by itself.
 // A snowball stops a yeti for a moment and pushes it back. Yetis take 2 hits, little ones 1 (but they're quicker), big ones 4.
+// Sled yetis hold a sled in front of them: a snowball from the front just bounces off ("Clonk!"), so hit them from the side or
+// the back (or while they wind up at the snowman, sled raised). That hit knocks the sled away: then it's a normal yeti.
+// Purple yetis burst into 2 or 3 little ones when knocked out (the little ones are dizzy for a second first).
 // A yeti that reaches the snowman winds up for a moment (a "!"), then knocks off one of the snowman's 5 hearts and runs off.
-// Hit it while it winds up and the heart is saved. Five waves, each a little bigger. Stars: the hearts that are left.
-// Players are never hurt: the hard part is that yetis come from every side, so the crowd has to spread out.
-// More people get more yetis, a little quicker, so 10 people find it about as hard as 2 (endless just grows with the crowd).
+// Hit it while it winds up and the heart is saved. Five waves; waves 1 and 2 are busy from the start (0139).
+// Wave 5 is the Yeti King: huge, with a health bar, and every few seconds he roars and helpers pop up from the snow.
+// Wave 3 or 4 has a twist, shown when it starts: "All little!", "Fast yetis!", "From the north only!" or "Big ones only!".
+// Power-ups lie in the yard now and then (the first one is always cocoa). Whoever walks over one gets it for 10 seconds,
+// shown over their head: cocoa (rapid fire, 3 times as fast), a snow shovel (3 snowballs in a fan), a big snowball (rolls
+// through a line of yetis, 2 hits each). Some act at once: an ice crystal (rarer: every yeti stands still for 3 seconds),
+// a heart for the snowman (rare, only when it lost one) and a snow helper (a little snowman that throws by itself for 15 s).
+// Stars: the hearts that are left. Players are never hurt: the hard part is that yetis come from every side, so the crowd has to spread out.
+// More people get more yetis, a little quicker, and a stronger King, so 10 people find it about as hard as 2 (endless just grows with the crowd).
+// More people also find more power-ups.
 // The yard grows with more people (a camera follows you), so the yetis come from farther away. Friends, yetis and the
 // snowman that are off the picture show at its edge.
 // At the end everyone's hits show on the picture, best first (the results page has only the stars).
-// Endless: waves keep coming, bigger and quicker, until the snowman falls. Every third wave gives it a heart back.
+// Endless: waves keep coming, bigger and quicker, until the snowman falls. Every third wave gives it a heart back,
+// every 10th wave is the Yeti King, and some waves from the 4th on have a twist.
 #include "../park.h"
 
-enum { YETIS = 36, BALLS = 40, FXS = 24, HEARTS = 5, WAVES = 5 };
-enum { WALK = 300, WALK_DIAG = 212, COOL = 20, BALL_SPEED = 768, LIFE = 37, RANGE = 110,  // speeds in 1/256 pixel a frame, times in frames
-       WARN = 60, BONK = 50, DAZE = 26, BREAK = 150, FIRST_BREAK = 90, END = 230, TALLY = 40, SHAKE = 24 }; // END: the last picture, with everyone's hits from TALLY on
+enum { YETIS = 48, BALLS = 64, FXS = 24, POWS = 4, HELPERS = 6, HEARTS = 5, WAVES = 5 };
+enum { WALK = 300, WALK_DIAG = 212, COOL = 20, RAPID = 7, BALL_SPEED = 768, LIFE = 37, RANGE = 110,  // speeds in 1/256 pixel a frame, times in frames
+       WARN = 60, BONK = 50, DAZE = 26, BREAK = 150, FIRST_BREAK = 90, END = 230, TALLY = 40, SHAKE = 24, // END: the last picture, with everyone's hits from TALLY on
+       POWER_TIME = 600, HELPER_TIME = 900, HELPER_COOL = 40, FREEZE_TIME = 180, POW_LIFE = 900, FIRST_POW = 240, // power-ups
+       KING_CALL = 540, KING_BONK = 120, TWIST_SHOW = 120 };
 enum { LAZY_SEE = 4, LAZY_DAWDLE = 3, LAZY_LOOK = 2 }; // a CPU in a big crowd, for each person over 4: frames slower to see, % more dawdling and not looking
-enum { NONE, NORMAL, LITTLE, BIG };
+enum { NONE, NORMAL, LITTLE, BIG, SHIELD, SPLIT, KING };              // yetis
+enum { P_NONE, P_RAPID, P_SHOVEL, P_BIG, P_FREEZE, P_HEART, P_HELPER }; // power-ups
+enum { T_NONE, T_LITTLE, T_FAST, T_NORTH, T_BIG, TWISTS };            // wave twists
 enum { BREATHER, FIGHT };
-enum { FX_PUFF = 1, FX_SPLAT, FX_POP, FX_LOST, FX_GOT };
+enum { FX_PUFF = 1, FX_SPLAT, FX_POP, FX_LOST, FX_GOT, FX_POWER, FX_ROAR, FX_CLONK, FX_SLED };
 
-typedef struct { int32_t x, y; int16_t dir, cool, throw, moving, look, flip, zero[2]; } Man; // x, y: the middle of the person. dir 0 to 7: right, down right, down, ...
+typedef struct { int32_t x, y; int16_t dir, cool, throw, moving, look, flip, power, power_t; } Man; // x, y: the middle of the person. dir 0 to 7: right, down right, down, ...
 typedef struct { int32_t x, y; int16_t kind, hp, wait, daze, bonk, flash, age, by; } Yeti;     // x, y: the feet. wait: still a rumbling snow pile
-typedef struct { int32_t x, y; int16_t vx, vy, left, by; } Ball;                              // x, y: on the ground; it's drawn higher up
-typedef struct { int16_t x, y, kind, t, by, zero; } Fx;
+typedef struct { int32_t x, y; int16_t vx, vy, left, by, big, last; } Ball;                   // x, y: on the ground; it's drawn higher up. last: the yeti a big one just went through
+typedef struct { int16_t x, y, kind, t, by, what; } Fx;
+typedef struct { int16_t x, y, kind, t; } Pow;                                                // a power-up lying in the yard. t: frames left
+typedef struct { int16_t x, y, t, cool, by, look; } Helper;                                   // a little snowman that throws by itself. x, y: its feet
 typedef struct {
     int32_t w, h, sx, sy;               // the yard, and the snowman's feet in it
     int32_t wave, done, hearts, phase, timer, to_spawn, next_spawn, spawned, ending, won, shake, next_fx, last_side;
     int32_t gave_heart, last_hop;       // endless: the snowman got a heart back after this wave (it wasn't full). The tick of the last pop sound
+    int32_t twist, last_twist, fight_t; // this wave's twist (T_...), the one before, frames since this wave started
+    int32_t freeze, next_pow, pows_dropped, king_full, king_call; // frames the yetis still stand still; power-ups; the Yeti King's full health and his next roar
     Man man[MAXP];
     Yeti yeti[YETIS];
     Ball ball[BALLS];
     Fx fx[FXS];
+    Pow pow[POWS];
+    Helper helper[HELPERS];
 } Defense;
 
 static const uint8_t keys[8] = { BTN_RIGHT, BTN_RIGHT | BTN_DOWN, BTN_DOWN, BTN_DOWN | BTN_LEFT, BTN_LEFT, BTN_LEFT | BTN_UP, BTN_UP, BTN_UP | BTN_RIGHT };
+static const char *const twist_names[TWISTS] = { "", "All little!", "Fast yetis!", "From the north only!", "Big ones only!" };
+static const char *const power_names[7] = { "", "Cocoa: fast throws!", "Shovel: 3 at once!", "Big snowball!", "Freeze!", "+1 heart", "Snow helper!" };
+static int score_stars(const Defense *g) { return g->hearts <= 0 ? 0 : g->hearts >= HEARTS ? 3 : g->hearts >= 3 ? 2 : 1; }
 static int crowd(const Match *m) { int n = count_here(m); return n < 1 ? 1 : n; }
-static void effect(Defense *g, int kind, int x, int y, int by) {
-    g->fx[g->next_fx] = (Fx){ x, y, kind, 1, by, 0 };
+static void effect_what(Defense *g, int kind, int x, int y, int by, int what) {
+    g->fx[g->next_fx] = (Fx){ x, y, kind, 1, by, what };
     g->next_fx = (g->next_fx + 1) % FXS;
 }
+static void effect(Defense *g, int kind, int x, int y, int by) { effect_what(g, kind, x, y, by, 0); }
 // inside an ellipse around the snowman's feet
 static int near_snowman(const Defense *g, int x, int y, int rx, int ry) {
     int64_t dx = x - g->sx, dy = y - g->sy;
@@ -47,49 +72,85 @@ static int near_snowman(const Defense *g, int x, int y, int rx, int ry) {
 
 // ---- the waves
 // More people make it easier, so the normal version sends more and quicker yetis with more people:
-// 10 people should find it about as hard as 2 do. With 2 it is the same as before. Endless grows with the crowd as before.
+// 10 people should find it about as hard as 2 do. Endless grows with the crowd.
 static int many(const Match *m) { int n = crowd(m); return m->endless ? 2 * n + 1 : n <= 6 ? 3 * n - 1 : 17 + 7 * (n - 6) / 4; } // 5 with 2 people
+static int king_wave(const Defense *g, const Match *m) { return m->endless ? g->wave % 10 == 9 : g->wave == WAVES - 1; }
+static int helpers(const Defense *g, const Match *m) { return clampi(many(m) * 2 / 5 - 1 + (m->endless ? g->wave / 10 : 0), 1, 8); } // the King calls this many at a time
 static int wave_size(const Defense *g, const Match *m) {
-    static const uint8_t base[WAVES] = { 3, 4, 6, 7, 9 };
+    static const uint8_t base[WAVES] = { 5, 6, 6, 6, 0 }; // waves 1 and 2 were 3 and 4: a busier start (0139)
     int w = g->wave, b = m->endless ? 3 + w + w * w / 20 : base[clampi(w, 0, WAVES - 1)];
-    return b * many(m) / 5;
+    if (king_wave(g, m)) return 1 + helpers(g, m); // the King and his first helpers; he calls more
+    if (m->endless && w < 2) b = b * 3 / 2;
+    int n = b * many(m) / 5;
+    if (g->twist == T_LITTLE) n = n * 3 / 2;
+    if (g->twist == T_BIG) n = n * 2 / 3;
+    if (g->twist == T_FAST || g->twist == T_NORTH) n = n * 3 / 4;
+    return n < 2 ? 2 : n;
 }
 static int wave_gap(const Defense *g, const Match *m) { // frames between two yetis
-    int w = g->wave, f = m->endless ? clampi(180 - 10 * w, 30, 180) : 180 - 15 * w;
+    static const uint8_t gap[WAVES] = { 150, 150, 150, 135, 40 }; // waves 1 and 2 were 180 and 165
+    int w = g->wave, f = m->endless ? (king_wave(g, m) ? 40 : w < 2 ? 150 - 10 * w : clampi(180 - 10 * w, 30, 180)) : gap[clampi(w, 0, WAVES - 1)];
+    if (g->twist == T_LITTLE) f = f * 2 / 3;
     return f * 5 / many(m);
 }
 static int pace(const Defense *g, const Match *m) { // in percent
     int w = g->wave, more = m->endless ? 0 : clampi(crowd(m) - 2, 0, 4) * 3; // a little quicker with more people
-    return m->endless ? 100 + 4 * w + w * w / 5 : 100 + 5 * w + more;
+    int p = m->endless ? 100 + 4 * w + w * w / 5 : 100 + 5 * w + more;
+    return g->twist == T_FAST ? p * 120 / 100 : p;
 }
 static int kind_for(const Defense *g, const Match *m, int i) {
     int w = g->wave;
+    if (king_wave(g, m)) return i == 0 ? KING : i % 3 == 0 ? LITTLE : NORMAL;
+    if (g->twist == T_LITTLE) return LITTLE;
+    if (g->twist == T_BIG) return BIG;
     if (m->endless) {
         int every = clampi(6 - w / 4, 2, 6);
+        if (w >= 4 && i % 6 == 2) return SHIELD;
         if (w >= 3 && i % every == every - 1) return BIG;
+        if (w >= 2 && i % 5 == 3) return SPLIT;
         if (w >= 2 && i % (w >= 8 ? 2 : 3) == 1) return LITTLE;
         return NORMAL;
     }
-    if (w == 2) return i % 3 == 2 ? LITTLE : NORMAL;
-    if (w == 3) return i % 4 == 3 ? BIG : NORMAL;
-    if (w == 4) return i % 5 == 4 ? BIG : i % 3 == 1 ? LITTLE : NORMAL;
+    if (w == 1) return i % 5 == 2 ? SPLIT : i % 3 == 2 ? LITTLE : NORMAL;
+    if (w == 2) return i % 4 == 3 ? SHIELD : i % 3 == 1 ? LITTLE : NORMAL;
+    if (w == 3) return i % 5 == 4 ? BIG : i % 4 == 1 ? SHIELD : i % 3 == 2 ? SPLIT : NORMAL;
     return NORMAL;
 }
-static int full_hp(int kind) { return kind == BIG ? 4 : kind == LITTLE ? 1 : 2; }
-static int speed_of(const Defense *g, const Match *m, int kind) { return (kind == BIG ? 50 : kind == LITTLE ? 108 : 70) * pace(g, m) / 100; }
+static int full_hp(const Defense *g, int kind) { return kind == KING ? g->king_full : kind == BIG ? 4 : kind == LITTLE ? 1 : 2; }
+static int speed_of(const Defense *g, const Match *m, int kind) {
+    return (kind == KING ? 28 : kind == BIG ? 50 : kind == LITTLE ? 108 : kind == SHIELD ? 62 : 70) * pace(g, m) / 100;
+}
+static int reach(int kind) { return kind == KING ? 20 : kind == BIG ? 14 : kind == LITTLE ? 8 : 10; } // how wide it is, for snowballs
+static int tall(int kind) { return kind == KING ? 51 : kind == BIG ? 26 : kind == LITTLE ? 13 : 17; }
+static void pick_twist(Defense *g, Match *m) { // for the wave that comes next: some waves get one, not all
+    int w = g->wave, twist = 0;
+    if (king_wave(g, m)) twist = 0;
+    else if (!m->endless) twist = (w == 2 && rnd(m, 2)) || (w == 3 && !g->last_twist);
+    else twist = w >= 3 && !g->last_twist && rnd(m, 5) < 2;
+    g->last_twist = g->twist = twist ? 1 + rnd(m, TWISTS - 1) : T_NONE;
+}
 
+static const Yeti *the_king(const Defense *g) { for (int i = 0; i < YETIS; i++) if (g->yeti[i].kind == KING) return &g->yeti[i]; return NULL; }
+static Yeti *free_yeti(Defense *g) { for (int i = 0; i < YETIS; i++) if (!g->yeti[i].kind) return &g->yeti[i]; return NULL; }
 static void spawn(Defense *g, Match *m) {
-    Yeti *y = NULL;
-    for (int i = 0; i < YETIS && !y; i++) if (!g->yeti[i].kind) y = &g->yeti[i];
+    Yeti *y = free_yeti(g);
     if (!y) { g->next_spawn = 20; return; } // too many: a moment later
-    // a random place on the edge, on another side than the last one
+    // a random place on the edge, on another side than the last one (or always the top: "From the north only!")
     int side, at, x, yy;
-    do side = rnd(m, 4); while (side == g->last_side && rnd(m, 4));
+    if (g->twist == T_NORTH) side = 0;
+    else do side = rnd(m, 4); while (side == g->last_side && rnd(m, 4));
     g->last_side = side;
     if (side & 1) { at = 14 + rnd(m, g->h - 28); x = side == 1 ? 6 : g->w - 6; yy = at; }
     else { at = 14 + rnd(m, g->w - 28); yy = side == 0 ? 10 : g->h - 4; x = at; }
+    const Yeti *k = the_king(g);
+    if (k && !k->wait) { // the King's helpers pop up from the snow around him
+        int a = iatan(k->y - g->sy * ONE, k->x - g->sx * ONE) - 56 + rnd(m, 113);
+        x = clampi(k->x / ONE + icos(a) * 34 / 256, 10, g->w - 10); yy = clampi(k->y / ONE + isin(a) * 24 / 256, 12, g->h - 6);
+        if (near_snowman(g, x, yy, 50, 36)) { x = k->x / ONE; yy = k->y / ONE < g->sy ? 12 : g->h - 6; } // not right at the snowman
+    }
     *y = (Yeti){ x * ONE, yy * ONE, kind_for(g, m, g->spawned), 0, WARN, 0, 0, 0, 0, -1 };
-    y->hp = full_hp(y->kind);
+    if (y->kind == KING) { y->wait = WARN * 2; g->king_call = KING_CALL; }
+    y->hp = full_hp(g, y->kind);
     g->spawned++;
     g->to_spawn--;
     g->next_spawn = wave_gap(g, m);
@@ -104,6 +165,7 @@ static void start(void *state, Match *m) {
     g->sx = g->w / 2; g->sy = g->h / 2 + 14;
     g->hearts = HEARTS;
     g->phase = BREATHER; g->timer = FIRST_BREAK; g->last_side = -1;
+    g->next_pow = FIRST_POW;
     int k = 0, all = 0;
     for (int p = 0; p < MAXP; p++) all += !!m->here[p];
     for (int p = 0; p < MAXP; p++) { // in a ring around the snowman
@@ -115,6 +177,46 @@ static void start(void *state, Match *m) {
         u->look = 0;
     }
     m->stars = 3;
+}
+
+// ---- power-ups
+static void drop_power(Defense *g, Match *m) { // now and then one lies in the yard. More people find more of them
+    int n = crowd(m), most = clampi(1 + n / 4, 1, POWS), lying = 0;
+    Pow *f = NULL;
+    for (int i = 0; i < POWS; i++) { if (g->pow[i].kind) lying++; else if (!f) f = &g->pow[i]; }
+    g->next_pow = clampi((480 + rnd(m, 300)) * 4 / (2 + n), 180, 900);
+    if (!f || lying >= most) return;
+    int x = 0, y = 0, ok = 0;
+    for (int k = 0; k < 4 && !ok; k++) { x = 24 + rnd(m, g->w - 48); y = 24 + rnd(m, g->h - 36); ok = !near_snowman(g, x, y, 46, 32); }
+    if (!ok) { g->next_pow = 60; return; }
+    // the first is always cocoa, to learn it. Then: cocoa and shovel often, the big snowball a bit less, the helper less,
+    // the ice crystal rarer, the heart rare (only when the snowman lost one)
+    int r = rnd(m, 100), kind = r < 24 ? P_RAPID : r < 48 ? P_SHOVEL : r < 68 ? P_BIG : r < 84 ? P_HELPER : r < 94 ? P_FREEZE : P_HEART;
+    if (!g->pows_dropped) kind = P_RAPID;
+    if (kind == P_HEART && g->hearts >= HEARTS) kind = P_RAPID;
+    *f = (Pow){ x, y, kind, POW_LIFE };
+    g->pows_dropped++;
+    effect(g, FX_PUFF, x, y, -1);
+}
+static void pick_up(Defense *g, Match *m, int p) {
+    Man *u = &g->man[p];
+    int x = u->x / ONE, y = u->y / ONE + 7;
+    for (int i = 0; i < POWS; i++) {
+        Pow *f = &g->pow[i];
+        if (!f->kind || abs(f->x - x) >= 10 || abs(f->y - y) >= 8) continue;
+        int k = f->kind;
+        f->kind = NONE;
+        effect_what(g, FX_POWER, f->x, f->y, k == P_FREEZE || k == P_HEART ? -3 : p, k); // freeze and hearts: everyone sees it
+        sfx(m, k == P_HEART ? SFX_RESCUE : SFX_GLINT, k == P_FREEZE || k == P_HEART ? EVERYONE : p);
+        if (k == P_FREEZE) g->freeze = FREEZE_TIME;
+        else if (k == P_HEART) { if (g->hearts < HEARTS) g->hearts++; m->stars = score_stars(g); }
+        else if (k == P_HELPER) {
+            Helper *h = &g->helper[0];
+            for (int j = 1; j < HELPERS; j++) if (g->helper[j].t < h->t) h = &g->helper[j]; // a free one, or the one that's nearly done
+            *h = (Helper){ x, y, HELPER_TIME, 30, p, u->look == 2 ? (u->flip ? -1 : 1) : 0 };
+            effect(g, FX_PUFF, x, y, -1);
+        } else { u->power = k; u->power_t = POWER_TIME; }
+    }
 }
 
 // ---- people
@@ -131,11 +233,19 @@ static int aim(const Defense *g, const Man *u) { // the way a snowball flies now
     }
     return a;
 }
+static int throw_ball(Defense *g, int32_t x, int32_t y, int a, int by, int big) { // x, y on the ground, in 1/256 pixels
+    for (int i = 0; i < BALLS; i++) if (!g->ball[i].left) {
+        g->ball[i] = (Ball){ x, y, icos(a) * BALL_SPEED / 256, isin(a) * BALL_SPEED / 256, big ? LIFE * 3 / 2 : LIFE, by, big, -1 };
+        return 1;
+    }
+    return 0;
+}
 static void walk(Defense *g, Match *m, int p) {
     Man *u = &g->man[p];
     int b = m->held[p], dx = !!(b & BTN_RIGHT) - !!(b & BTN_LEFT), dy = !!(b & BTN_DOWN) - !!(b & BTN_UP);
     if (u->cool) u->cool--;
     if (u->throw) u->throw--;
+    if (u->power_t && --u->power_t == 0) u->power = P_NONE;
     u->moving = dx || dy;
     if (u->moving) {
         u->dir = ((iatan(dy, dx) + 16) & 255) / 32;
@@ -146,16 +256,14 @@ static void walk(Defense *g, Match *m, int p) {
         if (!blocked(g, u->x / ONE, y / ONE + 7)) u->y = y;
     }
     if (b & BTN_A && !u->cool && !g->ending) { // throw
-        Ball *s = NULL;
-        for (int i = 0; i < BALLS && !s; i++) if (!g->ball[i].left) s = &g->ball[i];
-        if (!s) return;
         int a = aim(g, u);
-        *s = (Ball){ u->x, u->y + 7 * ONE, icos(a) * BALL_SPEED / 256, isin(a) * BALL_SPEED / 256, LIFE, p };
-        u->cool = COOL; u->throw = 10;
+        if (!throw_ball(g, u->x, u->y + 7 * ONE, a, p, u->power == P_BIG)) return;
+        if (u->power == P_SHOVEL) { throw_ball(g, u->x, u->y + 7 * ONE, a - 14, p, 0); throw_ball(g, u->x, u->y + 7 * ONE, a + 14, p, 0); } // a fan of 3
+        u->cool = u->power == P_RAPID ? RAPID : COOL; u->throw = u->power == P_RAPID ? 6 : 10;
         int d = ((a + 16) & 255) / 32; // turn to where it flies
         u->look = d == 2 ? 0 : d == 6 ? 1 : 2;
         if (u->look == 2) u->flip = d >= 3 && d <= 5;
-        sfx(m, SFX_WHOOSH, p);
+        sfx(m, u->power == P_BIG ? SFX_SNOW_ROLL : SFX_WHOOSH, p);
     }
 }
 static void apart(Defense *g, const Match *m) { // people in one place slowly slide apart, so everyone stays easy to see
@@ -169,88 +277,143 @@ static void apart(Defense *g, const Match *m) { // people in one place slowly sl
             if (!blocked(g, (b->x + x) / ONE, (b->y + y) / ONE + 7)) { b->x += x; b->y += y; }
         }
 }
+static void step_helper(Defense *g, Match *m, Helper *h) { // throws at the nearest yeti it can reach
+    if (--h->t == 0) { effect(g, FX_PUFF, h->x, h->y, -1); return; }
+    if (h->cool) { h->cool--; return; }
+    int best = -1, near = RANGE;
+    for (int i = 0; i < YETIS; i++) {
+        const Yeti *t = &g->yeti[i];
+        if (!t->kind || t->wait) continue;
+        int dx = t->x / ONE - h->x, dy = t->y / ONE - h->y, d = isqrt(dx * dx + dy * dy);
+        if (d < near) { near = d; best = i; }
+    }
+    if (best < 0) return;
+    const Yeti *t = &g->yeti[best];
+    int dx = t->x / ONE - h->x, dy = t->y / ONE - h->y;
+    if (throw_ball(g, h->x * ONE, h->y * ONE, iatan(dy, dx), h->by, 0)) { h->cool = HELPER_COOL; h->look = dx < -4 ? -1 : dx > 4 ? 1 : 0; sfx(m, SFX_WHOOSH, h->by); }
+}
 
 // ---- yetis and snowballs
-static void hit(Defense *g, Match *m, Yeti *y, int by) {
+static void hit(Defense *g, Match *m, Yeti *y, int by, int hurt) {
     if (by >= 0 && by < MAXP) m->own[by]++; // every snowball that hits counts, for the results
     y->flash = 10;
     y->bonk = 0; // saved!
-    y->daze = y->kind == BIG ? DAZE * 2 / 3 : DAZE;
-    int a = iatan(y->y - g->sy * ONE, y->x - g->sx * ONE), back = y->kind == BIG ? 5 : 9; // pushed back, away from the snowman
+    y->daze = y->kind == KING ? 4 : y->kind == BIG ? DAZE * 2 / 3 : DAZE;
+    int a = iatan(y->y - g->sy * ONE, y->x - g->sx * ONE), back = y->kind == KING ? 2 : y->kind == BIG ? 5 : 9; // pushed back, away from the snowman
     y->x = clampi(y->x + icos(a) * back, 6 * ONE, (g->w - 6) * ONE);
     y->y = clampi(y->y + isin(a) * back, 10 * ONE, (g->h - 4) * ONE);
-    if (--y->hp > 0) { sfx(m, SFX_BUMP, by); return; }
-    effect(g, FX_POP, y->x / ONE, y->y / ONE, by);
-    effect(g, FX_GOT, y->x / ONE, y->y / ONE, by);
-    sfx(m, SFX_POINT, by);
+    y->hp -= hurt;
+    if (y->kind == SHIELD) { y->kind = NORMAL; effect(g, FX_SLED, y->x / ONE, y->y / ONE, by); } // the sled flies off: now it's a normal yeti
+    if (y->hp > 0) { sfx(m, SFX_BUMP, by); return; }
+    int x = y->x / ONE, yy = y->y / ONE, kind = y->kind;
+    effect(g, FX_POP, x, yy, by);
+    effect(g, FX_GOT, x, yy, by);
+    sfx(m, kind == KING ? SFX_CHEER : SFX_POINT, kind == KING ? EVERYONE : by);
     y->kind = NONE;
+    if (kind == KING) { effect(g, FX_POP, x - 14, yy - 20, -1); effect(g, FX_POP, x + 14, yy - 20, -1); effect(g, FX_POP, x, yy - 40, -1); }
+    if (kind == SPLIT) for (int k = 0, n = rnd(m, 3) ? 2 : 3; k < n; k++) { // it bursts into little ones
+        Yeti *l = free_yeti(g);
+        if (!l) break;
+        int b = a - 40 + k * 80 / (n - 1); // fanned out, away from the snowman
+        *l = (Yeti){ clampi(x + icos(b) * 14 / 256, 6, g->w - 6) * ONE, clampi(yy + isin(b) * 10 / 256, 10, g->h - 4) * ONE, LITTLE, 1, 0, 60, 0, 0, 0, -1 };
+    }
 }
 static void step_yeti(Defense *g, Match *m, Yeti *y) {
     if (y->flash) y->flash--;
+    if (g->freeze) return; // the ice crystal: everyone stands still
     if (y->wait) {
         if (--y->wait == 0) { // the pop sound at most once a second: with many people yetis pop all the time (the shaking pile already warns)
             effect(g, FX_PUFF, y->x / ONE, y->y / ONE, -1);
-            if (!g->last_hop || m->tick - g->last_hop >= 60) { g->last_hop = m->tick; sfx(m, SFX_HOP, EVERYONE); }
+            if (y->kind == KING) { effect(g, FX_POP, y->x / ONE, y->y / ONE, -1); sfx(m, SFX_RUMBLE, EVERYONE); }
+            else if (!g->last_hop || m->tick - g->last_hop >= 60) { g->last_hop = m->tick; sfx(m, SFX_HOP, EVERYONE); }
         }
         return;
     }
     y->age++;
     if (y->daze) { y->daze--; return; }
     if (y->bonk) {
-        if (++y->bonk < BONK) return;
-        // the heart is gone, and the yeti runs off laughing
+        if (++y->bonk < (y->kind == KING ? KING_BONK : BONK)) return;
+        // the heart is gone, and the yeti runs off laughing (the King stomps back a bit and comes again)
         g->hearts--; g->shake = SHAKE;
         effect(g, FX_LOST, g->sx, g->sy - 60, -1);
         effect(g, FX_POP, y->x / ONE, y->y / ONE, -1);
         sfx(m, SFX_CRUMBLE, EVERYONE);
-        y->kind = NONE;
+        if (y->kind == KING) {
+            int a = iatan(y->y - g->sy * ONE, y->x - g->sx * ONE);
+            y->x = clampi(y->x + icos(a) * 80, 20 * ONE, (g->w - 20) * ONE); y->y = clampi(y->y + isin(a) * 60, 20 * ONE, (g->h - 4) * ONE);
+            y->bonk = 0; y->daze = 90;
+        } else y->kind = NONE;
         return;
     }
     int dx = g->sx * ONE - y->x, dy = g->sy * ONE - y->y, a = iatan(dy / 16, dx / 16), v = speed_of(g, m, y->kind);
-    if (near_snowman(g, y->x / ONE, y->y / ONE, 26, 18)) { y->bonk = 1; sfx(m, SFX_TICK, EVERYONE); return; }
+    if (y->kind == KING ? near_snowman(g, y->x / ONE, y->y / ONE, 36, 24) : near_snowman(g, y->x / ONE, y->y / ONE, 26, 18)) { y->bonk = 1; sfx(m, SFX_TICK, EVERYONE); return; }
     y->x += icos(a) * v / 256; y->y += isin(a) * v / 256;
+}
+static void step_king(Defense *g, Match *m) { // every few seconds the King roars, and helpers pop up from the snow
+    const Yeti *k = the_king(g);
+    if (!k || k->wait || g->freeze || --g->king_call > 0) return;
+    g->king_call = KING_CALL - 20 * clampi(crowd(m) - 2, 0, 8); // more often with more people
+    g->to_spawn += helpers(g, m);
+    if (g->next_spawn > 10) g->next_spawn = 10;
+    effect(g, FX_ROAR, k->x / ONE, k->y / ONE - 56, -1);
+    sfx(m, SFX_RUMBLE, EVERYONE);
 }
 static void yetis_apart(Defense *g) {
     for (int i = 0; i < YETIS; i++)
         for (int j = i + 1; j < YETIS; j++) {
             Yeti *a = &g->yeti[i], *b = &g->yeti[j];
             if (!a->kind || !b->kind || a->wait || b->wait) continue;
-            int dx = b->x - a->x, dy = b->y - a->y, r = (a->kind == BIG || b->kind == BIG ? 16 : 11) * ONE;
+            int dx = b->x - a->x, dy = b->y - a->y, r = (a->kind == KING || b->kind == KING ? 24 : a->kind == BIG || b->kind == BIG ? 16 : 11) * ONE;
             if (abs(dx) >= r || abs(dy) >= r * 2 / 3) continue;
             int x = dx < 0 ? -40 : 40, yy = dy < 0 ? -20 : 20;
-            if (!a->bonk) { a->x -= x; a->y -= yy; }
-            if (!b->bonk) { b->x += x; b->y += yy; }
+            if (!a->bonk && a->kind != KING) { a->x -= x; a->y -= yy; }
+            if (!b->bonk && b->kind != KING) { b->x += x; b->y += yy; }
         }
+}
+static int shielded(const Defense *g, const Yeti *t, const Ball *s) { // a sled yeti, hit from the front: it bounces off
+    if (t->kind != SHIELD || t->bonk) return 0; // while it winds up at the snowman the sled is up
+    int face = iatan((g->sy * ONE - t->y) / 16, (g->sx * ONE - t->x) / 16), from = iatan(s->vy, s->vx);
+    return abs((int8_t)(from - face - 128)) < 40;
 }
 static void step_ball(Defense *g, Match *m, Ball *s) {
     s->x += s->vx; s->y += s->vy;
     int x = s->x / ONE, y = s->y / ONE;
     for (int i = 0; i < YETIS; i++) {
         Yeti *t = &g->yeti[i];
-        int r = t->kind == BIG ? 14 : t->kind == LITTLE ? 8 : 10;
-        if (!t->kind || t->wait || abs(t->x / ONE - x) >= r || abs(t->y / ONE - y) >= r * 3 / 4 + 2) continue;
+        int r = reach(t->kind) + (s->big ? 3 : 0);
+        if (!t->kind || t->wait || i == s->last || abs(t->x / ONE - x) >= r || abs(t->y / ONE - y) >= r * 3 / 4 + 2) continue;
+        if (shielded(g, t, s)) {
+            effect(g, FX_SPLAT, x, y, s->by);
+            effect(g, FX_CLONK, x, y, s->by);
+            sfx(m, SFX_PUCK, s->by);
+            s->left = 0;
+            return;
+        }
         effect(g, FX_SPLAT, x, y, s->by);
-        hit(g, m, t, s->by);
+        hit(g, m, t, s->by, s->big ? 2 : 1);
+        if (s->big) { s->last = i; continue; } // the big one rolls on
         s->left = 0;
         return;
     }
     if (--s->left == 0 || x < -4 || y < -4 || x > g->w + 4 || y > g->h + 4) { s->left = 0; effect(g, FX_SPLAT, x, y, s->by); }
 }
 
-static int score_stars(const Defense *g) { return g->hearts <= 0 ? 0 : g->hearts >= HEARTS ? 3 : g->hearts >= 3 ? 2 : 1; }
 static void step(void *state, Match *m) {
     Defense *g = state;
     for (int i = 0; i < FXS; i++) if (g->fx[i].t && ++g->fx[i].t > 60) g->fx[i].t = 0;
     if (g->shake) g->shake--;
-    for (int p = 0; p < MAXP; p++) if (m->here[p]) walk(g, m, p);
+    for (int p = 0; p < MAXP; p++) if (m->here[p]) { walk(g, m, p); if (!g->ending) pick_up(g, m, p); }
     apart(g, m);
     for (int i = 0; i < BALLS; i++) if (g->ball[i].left) step_ball(g, m, &g->ball[i]);
     if (g->ending) {
         if (++g->ending > END) m->over = 1;
         return;
     }
+    for (int i = 0; i < HELPERS; i++) if (g->helper[i].t) step_helper(g, m, &g->helper[i]);
+    for (int i = 0; i < POWS; i++) if (g->pow[i].kind && --g->pow[i].t <= 0) { g->pow[i].kind = NONE; effect(g, FX_PUFF, g->pow[i].x, g->pow[i].y, -1); }
     for (int i = 0; i < YETIS; i++) if (g->yeti[i].kind) step_yeti(g, m, &g->yeti[i]);
     yetis_apart(g);
+    if (g->freeze) g->freeze--;
     if (g->hearts <= 0) { // the snowman falls
         g->hearts = 0; g->ending = 1;
         m->stars = 0;
@@ -259,11 +422,16 @@ static void step(void *state, Match *m) {
     }
     if (g->phase == BREATHER) {
         if (--g->timer > 0) return;
-        g->phase = FIGHT;
+        g->phase = FIGHT; g->fight_t = 0;
         g->to_spawn = wave_size(g, m); g->spawned = 0; g->next_spawn = 20;
+        if (king_wave(g, m)) g->king_full = many(m) * (12 + clampi(crowd(m) - 4, 0, 6)) / 5 + (m->endless ? 2 * g->wave : 0); // stronger with more people
         sfx(m, SFX_WHISTLE, EVERYONE);
         return;
     }
+    g->fight_t++;
+    if (--g->next_pow <= 0) drop_power(g, m);
+    if (g->freeze) return; // no new yetis either
+    step_king(g, m);
     if (g->to_spawn > 0 && --g->next_spawn <= 0) spawn(g, m);
     if (yetis_left(g)) return;
     // the wave is over
@@ -276,6 +444,7 @@ static void step(void *state, Match *m) {
         return;
     }
     g->phase = BREATHER; g->timer = BREAK;
+    pick_twist(g, m);
     g->gave_heart = m->endless && g->wave % 3 == 0 && g->hearts < HEARTS;
     if (g->gave_heart) { g->hearts++; effect(g, FX_LOST, g->sx, g->sy - 60, -2); sfx(m, SFX_RESCUE, EVERYONE); }
     else sfx(m, SFX_BELLS, EVERYONE);
@@ -318,45 +487,72 @@ static const char *const little_px[2][13] = {
       "kwwwkkkkwwwk", "ksEwwwwwwEsk", ".k.kwwwwk.k.", "...kwkkwk...", "..kssk.kssk.", "..kkkk.kkkk." },
     { "...kkkkkk...", "..kwwwwwwk..", ".kwkkwwkkwk.", ".kksssssskk.", ".ksksssskskk", ".kssbbbbssk.", "kwkkssssk.wk",
       "kwwwkkkkwwwk", "ksEwwwwwwEsk", ".k.kwwwwk.k.", "...kwkkwk...", "...kssk.kssk", "...kkkk.kkkk" } };
-static void yeti_art(const char *const *rows, int n, int cx, int top, int zoom, int flip, int flat) {
+static void yeti_skin(const char *const *rows, int n, int cx, int top, int zoom, int flip, int flat, int skin) { // skin: another face color, or -1
     int w = strlen(rows[0]);
     for (int r = 0; r < n; r++)
         for (int c = 0; c < w; c++) {
             char k = rows[r][flip ? w - 1 - c : c];
-            int col = k == 'k' ? RGB(32, 24, 48) : k == 'w' ? RGB(248, 248, 248) : k == 'E' ? RGB(192, 200, 224) : k == 's' ? RGB(112, 152, 216) : k == 'b' ? RGB(24, 40, 104) : -1;
+            int col = k == 'k' ? RGB(32, 24, 48) : k == 'w' ? RGB(248, 248, 248) : k == 'E' ? RGB(192, 200, 224) : k == 's' ? (skin >= 0 ? skin : RGB(112, 152, 216)) : k == 'b' ? RGB(24, 40, 104) : -1;
             if (col < 0) continue;
             if (flat >= 0 && k != 'k') col = flat;
             rect(cx - w * zoom / 2 + c * zoom, top + r * zoom, zoom, zoom, col);
         }
 }
+static void yeti_art(const char *const *rows, int n, int cx, int top, int zoom, int flip, int flat) { yeti_skin(rows, n, cx, top, zoom, flip, flat, -1); }
+static void draw_sled(int x, int y, int a, int flip) { // a sled yeti's shield, held up in front: x, y its middle, a the way the yeti goes
+    int side = abs(icos(a)) > abs(isin(a)), ink = RGB(32, 24, 48), wood = RGB(200, 64, 48), light = RGB(240, 120, 88), run = RGB(144, 152, 176);
+    if (side) { // seen from the side: a tall board, runners along its edge
+        int dx = flip ? -1 : 1;
+        rect(x - 2, y - 7, 5, 15, ink); rect(x - 1, y - 6, 3, 13, wood); rect(x - 1, y - 6, 1, 13, light);
+        rect(x + dx * 3, y - 7, 1, 15, run); rect(x + dx * 3 - (dx < 0), y - 8, 2, 1, run);
+    } else { // from the front or the back: a wide board with two runners
+        rect(x - 8, y - 5, 17, 10, ink); rect(x - 7, y - 4, 15, 8, wood); rect(x - 7, y - 4, 15, 1, light);
+        for (int i = 0; i < 3; i++) rect(x - 5 + i * 5, y - 2, 1, 5, RGB(144, 40, 32));
+        rect(x - 6, y + 5, 2, 2, run); rect(x + 5, y + 5, 2, 2, run);
+    }
+}
 static void draw_yeti(const Defense *g, const Match *m, const Yeti *y, int x, int yy) { // x, yy: the feet on the screen
-    if (y->wait) { // a snow pile that shakes more and more
-        int shake = y->wait < WARN / 2 && m->tick / 2 & 1 ? 1 : 0, r = 7 + (WARN - y->wait) / 12;
+    if (y->wait) { // a snow pile that shakes more and more (the King's is huge)
+        int shake = y->wait < WARN / 2 && m->tick / 2 & 1 ? 1 : 0, r = 7 + (WARN - y->wait % WARN) / 12 + (y->kind == KING ? 10 : 0);
         disc(x + shake, yy - 2, r + 1, r / 2 + 2, RGB(96, 120, 176));
         disc(x + shake, yy - 3, r, r / 2 + 1, RGB(248, 248, 248));
         disc(x + shake - 2, yy - 4, r / 2, r / 4 + 1, RGB(216, 228, 248));
         if (y->wait < WARN / 2 && m->tick / 6 & 1) text(x, yy - 16, "!", RED);
         return;
     }
-    int step = y->daze || y->bonk ? 0 : y->age / 10 & 1, flip = y->x / ONE > g->sx, flat = y->flash & 2 ? RGB(232, 72, 72) : -1;
-    int bob = y->bonk ? (y->bonk / 5 & 1) * 2 : step, top;
-    disc(x, yy, y->kind == BIG ? 12 : y->kind == LITTLE ? 6 : 8, y->kind == BIG ? 4 : 3, RGB(136, 160, 208));
-    if (y->kind == LITTLE) { top = yy - 13 - bob; yeti_art(little_px[step], 13, x, top, 1, flip, flat); }
-    else if (y->kind == BIG) { top = yy - 26 - bob; yeti_art(little_px[step], 13, x, top, 2, flip, flat); }
-    else { top = yy - 17 - bob; yeti_art(yeti_px[step], 17, x, top, 1, flip, flat); }
-    int full = full_hp(y->kind);
-    if (full > 1) for (int i = 0; i < full; i++) { // its hits left, as little dots over its head
+    int k = y->kind, step = y->daze || y->bonk || g->freeze ? 0 : y->age / 10 & 1, flip = y->x / ONE > g->sx;
+    int flat = y->flash & 2 ? RGB(232, 72, 72) : g->freeze ? RGB(168, 220, 248) : -1, skin = k == SPLIT ? RGB(184, 112, 216) : k == KING ? RGB(96, 128, 232) : -1;
+    int bob = y->bonk ? (y->bonk / 5 & 1) * 2 : step, top = yy - tall(k) - bob;
+    int face = iatan((g->sy * ONE - y->y) / 16, (g->sx * ONE - y->x) / 16), sx = x + icos(face) * 8 / 256, sy = yy - 8 + isin(face) * 4 / 256 - bob;
+    int behind = k == SHIELD && !y->bonk && isin(face) < -80; // walking up: the sled is in front, so behind it on the picture
+    disc(x, yy, k == KING ? 22 : k == BIG ? 12 : k == LITTLE ? 6 : 8, k == KING ? 6 : k == BIG ? 4 : 3, RGB(136, 160, 208));
+    if (behind) draw_sled(sx, sy, face, flip);
+    if (k == LITTLE) yeti_skin(little_px[step], 13, x, top, 1, flip, flat, skin);
+    else if (k == BIG) yeti_skin(little_px[step], 13, x, top, 2, flip, flat, skin);
+    else yeti_skin(yeti_px[step], 17, x, top, k == KING ? 3 : 1, flip, flat, skin);
+    if (k == SPLIT) { line(x - 4, top + 9, x - 1, top + 12, RGB(32, 24, 48)); line(x + 3, top + 10, x + 1, top + 13, RGB(32, 24, 48)); } // cracks: it bursts
+    if (k == SHIELD && !behind) { if (y->bonk) draw_sled(x, top - 4 - (y->bonk / 6 & 1) * 2, 64, flip); else draw_sled(sx, sy, face, flip); } // up high while it winds up
+    if (k == KING) { // a gold crown
+        int c = RGB(248, 200, 48), d = RGB(176, 120, 24);
+        rect(x - 13, top - 4, 27, 7, RGB(32, 24, 48)); rect(x - 12, top - 3, 25, 5, c); rect(x - 12, top + 1, 25, 1, d);
+        for (int i = 0; i < 4; i++) { rect(x - 13 + i * 8, top - 10, 5, 7, RGB(32, 24, 48)); rect(x - 12 + i * 8, top - 9, 3, 6, c); }
+        rect(x - 1, top - 2, 3, 3, RGB(232, 48, 48));
+    }
+    int full = full_hp(g, k);
+    if (full > 1 && k != KING) for (int i = 0; i < full; i++) { // its hits left, as little dots over its head (the King has his bar at the top)
         int dx = x - (full - 1) * 3 + i * 6;
         rect(dx - 2, top - 7, 5, 4, RGB(32, 24, 48));
         rect(dx - 1, top - 6, 3, 2, i < y->hp ? RGB(232, 48, 48) : RGB(176, 184, 200));
     }
-    if (y->daze) for (int i = 0; i < 3; i++) { // stars go round its head
+    if (y->daze && k != KING) for (int i = 0; i < 3; i++) { // stars go round its head
         int a = m->tick * 6 + i * 85;
         rect(x + icos(a) * 8 / 256 - 1, top + 2 + isin(a) * 3 / 256, 2, 2, RGB(248, 224, 48));
     }
-    if (y->bonk && (y->bonk < BONK - 16 || m->tick / 3 & 1)) { // about to hit the snowman
-        disc(x, top - 12, 6, 6, RGB(144, 16, 32)); disc(x, top - 12, 5, 5, RGB(248, 224, 48));
-        rect(x - 1, top - 16, 2, 5, RGB(144, 16, 32)); rect(x - 1, top - 9, 2, 2, RGB(144, 16, 32));
+    if (g->freeze && m->tick / 10 % 3 == 0) { rect(x - 5, top + 3, 1, 3, RGB(248, 248, 248)); rect(x - 6, top + 4, 3, 1, RGB(248, 248, 248)); } // a glint of ice
+    if (y->bonk && (y->bonk < (k == KING ? KING_BONK : BONK) - 16 || m->tick / 3 & 1)) { // about to hit the snowman
+        int ey = top - (k == KING ? 16 : 12);
+        disc(x, ey, 6, 6, RGB(144, 16, 32)); disc(x, ey, 5, 5, RGB(248, 224, 48));
+        rect(x - 1, ey - 4, 2, 5, RGB(144, 16, 32)); rect(x - 1, ey + 3, 2, 2, RGB(144, 16, 32));
     }
 }
 // The big snowman. It loses a piece with every heart: the hat, an arm, the other arm, the scarf. At 0 it falls over
@@ -404,9 +600,59 @@ static void draw_dropped(const Defense *g, int x, int y) { // what the snowman l
     if (h < 2 && h > 0) { rect(x + 18, y - 6, 12, 3, RGB(144, 16, 32)); rect(x + 19, y - 6, 10, 2, RGB(232, 48, 48)); }
 }
 static void draw_ball(const Ball *s, int ox, int oy) {
-    int x = ox + s->x / ONE, y = oy + s->y / ONE, up = 8 + (LIFE - s->left) * s->left / 120;
+    int x = ox + s->x / ONE, y = oy + s->y / ONE;
+    if (s->big) { // rolls along the ground
+        int a = s->left * 24;
+        disc(x, y, 7, 2, RGB(136, 160, 208));
+        disc(x, y - 6, 7, 7, RGB(64, 88, 152)); disc(x, y - 6, 6, 6, RGB(248, 248, 248)); disc(x + 2, y - 4, 3, 3, RGB(208, 220, 244));
+        rect(x + icos(a) * 4 / 256, y - 6 + isin(a) * 4 / 256, 2, 2, RGB(160, 180, 224));
+        return;
+    }
+    int up = 8 + (LIFE - s->left) * s->left / 120;
     disc(x, y, 3, 1, RGB(136, 160, 208));
     sprite(&art_snowball, 0, x, y - up, 0);
+}
+// A power-up's picture, about 12x12 around x, y: cocoa, a snow shovel, a big snowball, an ice crystal, a heart, a snow helper
+static void power_icon(int kind, int x, int y) {
+    const int ink = RGB(32, 24, 48), white = RGB(248, 248, 248);
+    if (kind == P_RAPID) { // a mug of hot cocoa with steam
+        rect(x - 5, y - 2, 9, 8, ink); rect(x - 4, y - 1, 7, 6, RGB(232, 48, 48)); rect(x - 4, y - 1, 7, 2, RGB(112, 64, 24));
+        rect(x + 4, y, 3, 4, ink); rect(x + 4, y + 1, 1, 2, RGB(232, 48, 48)); rect(x - 3, y + 2, 1, 2, RGB(248, 152, 152));
+        rect(x - 3, y - 5, 1, 2, white); rect(x, y - 6, 1, 2, white); rect(x - 2, y - 7, 1, 1, white);
+    } else if (kind == P_SHOVEL) { // a snow shovel
+        line(x - 6, y - 6, x, y, ink); line(x - 4, y - 6, x + 1, y - 1, ink); line(x - 5, y - 6, x, y - 1, RGB(160, 96, 40)); line(x - 5, y - 5, x, y, RGB(160, 96, 40));
+        rect(x - 8, y - 8, 5, 3, ink); rect(x - 7, y - 7, 3, 1, RGB(160, 96, 40)); // the grip
+        rect(x - 2, y - 1, 8, 7, ink); rect(x - 1, y, 6, 5, RGB(64, 168, 232)); rect(x - 1, y, 6, 1, RGB(168, 216, 248));
+    } else if (kind == P_BIG) { // a big snowball
+        disc(x, y, 6, 6, RGB(64, 88, 152)); disc(x, y, 5, 5, white); disc(x + 2, y + 2, 2, 2, RGB(208, 220, 244)); rect(x - 2, y - 3, 2, 1, RGB(208, 220, 244));
+    } else if (kind == P_FREEZE) { // an ice crystal
+        int c = RGB(40, 136, 224);
+        for (int i = 0; i < 3; i++) { int a = i * 43; line(x - icos(a) * 6 / 256, y - isin(a) * 6 / 256, x + icos(a) * 6 / 256, y + isin(a) * 6 / 256, c); }
+        rect(x - 1, y - 1, 3, 3, white); rect(x - 1, y - 7, 3, 1, c); rect(x - 1, y + 6, 3, 1, c);
+    } else if (kind == P_HEART) sprite(&art_heart, 0, x, y, 0);
+    else if (kind == P_HELPER) { // a little snowman
+        disc(x, y + 2, 5, 4, ink); disc(x, y + 2, 4, 3, white); disc(x, y - 4, 4, 3, ink); disc(x, y - 4, 3, 2, white);
+        rect(x - 2, y - 5, 1, 1, ink); rect(x + 1, y - 5, 1, 1, ink); rect(x, y - 4, 3, 1, RGB(248, 144, 32)); rect(x - 3, y - 1, 7, 1, RGB(232, 48, 48));
+    }
+}
+static void draw_pow(const Pow *f, int x, int y, int tick) { // one lying in the yard: it glows, and blinks when it's nearly gone
+    if (f->t < 120 && tick / 4 & 1) return;
+    int bob = tick / 12 & 1;
+    disc(x, y, 8, 3, RGB(168, 188, 228));
+    ellipse(x, y, 9 + (tick / 8 & 1), 4, RGB(248, 208, 48));
+    disc(x, y - 9 - bob, 8, 8, RGB(255, 244, 192));
+    power_icon(f->kind, x, y - 9 - bob);
+}
+static void draw_helper(const Helper *h, int x, int y, int tick) { // a little snowman that throws: x, y its feet
+    if (h->t < 120 && tick / 4 & 1) return;
+    const int ink = RGB(40, 56, 104), snow = RGB(248, 248, 248), coal = RGB(32, 24, 40);
+    int arm = h->cool > HELPER_COOL - 8 ? -4 : 0, d = h->look;
+    disc(x, y, 8, 3, RGB(136, 160, 208));
+    disc(x, y - 6, 7, 6, ink); disc(x, y - 6, 6, 5, snow);
+    disc(x, y - 15, 5, 5, ink); disc(x, y - 15, 4, 4, snow);
+    rect(x - 2 + d, y - 17, 1, 2, coal); rect(x + 1 + d, y - 17, 1, 2, coal); rect(x + (d < 0 ? -3 : 0) + d, y - 15, 3, 1, RGB(248, 144, 32));
+    rect(x - 5, y - 21, 11, 2, coal); rect(x - 3, y - 26, 7, 5, coal); rect(x - 3, y - 22, 7, 1, RGB(48, 168, 72)); // a little green hat
+    line(x + 5, y - 8, x + 10, y - 11 + arm, RGB(112, 64, 24)); line(x - 5, y - 8, x - 10, y - 11, RGB(112, 64, 24));
 }
 static void draw_man(const Defense *g, const Match *m, int p, int x, int y, int me) {
     const Man *u = &g->man[p];
@@ -416,6 +662,12 @@ static void draw_man(const Defense *g, const Match *m, int p, int x, int y, int 
     else if (u->moving) f += walk_frame(m->tick);
     int up = g->ending && g->won ? (g->ending / 6 + p) % 2 * 3 : 0;
     mini(m, p, f, x, y - up, (u->look == 2 || u->throw) && u->flip, me);
+    if (u->power && !g->ending && (u->power_t > 120 || m->tick / 4 & 1)) { // the power-up, over their head (blinks at the end)
+        int iy = y - up - (p == me ? 30 : 21);
+        disc(x, iy, 8, 8, RGB(32, 24, 48)); disc(x, iy, 7, 7, RGB(255, 244, 192));
+        power_icon(u->power, x, iy);
+        rect(x - 7, iy + 9, 15, 3, RGB(32, 24, 48)); rect(x - 6, iy + 10, u->power_t * 13 / POWER_TIME, 1, RGB(248, 200, 48)); // the time left
+    }
 }
 static void pointer(int x, int y, int angle, int color) { // a small arrow
     for (int pass = 0; pass < 2; pass++) for (int i = 0; i < 8; i++) { int r = (7 - i) / 2 + !pass; disc(x + icos(angle) * i / 256, y + isin(angle) * i / 256, r, r, pass ? color : RGB(32, 24, 40)); }
@@ -509,17 +761,20 @@ static void draw(const void *state, const Match *m, int me) {
     if (big) { ox = clampi(120 - x, GW - g->w - 14, 14); oy = clampi(100 - y, GH - g->h - 10, 34); }
     draw_yard(g, ox, oy, m->tick);
     draw_dropped(g, ox + g->sx, oy + g->sy);
-    // everything with height, the far ones first: the snowman, yetis, people, snowballs
-    struct { int y, what; } list[1 + YETIS + MAXP + BALLS], one;
+    for (int i = 0; i < POWS; i++) if (g->pow[i].kind) draw_pow(&g->pow[i], ox + g->pow[i].x, oy + g->pow[i].y, m->tick);
+    // everything with height, the far ones first: the snowman, yetis, people, snowballs, snow helpers
+    struct { int y, what; } list[1 + YETIS + MAXP + BALLS + HELPERS], one;
     int n = 0;
     list[n].y = g->sy; list[n++].what = 0;
     for (int i = 0; i < YETIS; i++) if (g->yeti[i].kind) { list[n].y = g->yeti[i].y / ONE - (g->yeti[i].wait ? 6 : 0); list[n++].what = 100 + i; }
     for (int p = 0; p < MAXP; p++) if (m->here[p]) { list[n].y = g->man[p].y / ONE + 7; list[n++].what = 200 + p; }
     for (int i = 0; i < BALLS; i++) if (g->ball[i].left) { list[n].y = g->ball[i].y / ONE; list[n++].what = 300 + i; }
+    for (int i = 0; i < HELPERS; i++) if (g->helper[i].t) { list[n].y = g->helper[i].y; list[n++].what = 400 + i; }
     for (int i = 1; i < n; i++) { one = list[i]; int j = i; for (; j && list[j - 1].y > one.y; j--) list[j] = list[j - 1]; list[j] = one; }
     for (int i = 0; i < n; i++) {
         int k = list[i].what;
-        if (k >= 300) draw_ball(&g->ball[k - 300], ox, oy);
+        if (k >= 400) draw_helper(&g->helper[k - 400], ox + g->helper[k - 400].x, oy + g->helper[k - 400].y, m->tick);
+        else if (k >= 300) draw_ball(&g->ball[k - 300], ox, oy);
         else if (k >= 200) draw_man(g, m, k - 200, ox + g->man[k - 200].x / ONE, oy + g->man[k - 200].y / ONE, me);
         else if (k >= 100) draw_yeti(g, m, &g->yeti[k - 100], ox + g->yeti[k - 100].x / ONE, oy + g->yeti[k - 100].y / ONE);
         else draw_snowman(g, m, ox + g->sx, oy + g->sy, g->won);
@@ -527,8 +782,8 @@ static void draw(const void *state, const Match *m, int me) {
     // a yeti behind the snowman still shows its "!"
     for (int i = 0; i < YETIS; i++) {
         const Yeti *u = &g->yeti[i];
-        if (u->kind && u->bonk && u->y / ONE < g->sy && (u->bonk < BONK - 16 || m->tick / 3 & 1)) {
-            int bx = ox + u->x / ONE, by = oy + u->y / ONE - (u->kind == BIG ? 26 : u->kind == LITTLE ? 13 : 17) - 12;
+        if (u->kind && u->bonk && u->y / ONE < g->sy && (u->bonk < (u->kind == KING ? KING_BONK : BONK) - 16 || m->tick / 3 & 1)) {
+            int bx = ox + u->x / ONE, by = oy + u->y / ONE - tall(u->kind) - (u->kind == KING ? 16 : 12);
             disc(bx, by, 6, 6, RGB(144, 16, 32)); disc(bx, by, 5, 5, RGB(248, 224, 48)); rect(bx - 1, by - 4, 2, 5, RGB(144, 16, 32)); rect(bx - 1, by + 3, 2, 2, RGB(144, 16, 32));
         }
     }
@@ -542,6 +797,10 @@ static void draw(const void *state, const Match *m, int me) {
         else if (f->kind == FX_POP && ago < 18) for (int k = 0; k < 6; k++) sprite(&art_puff, ago / 6, fx + icos(k * 43) * (4 + ago) / 256, fy - 8 + isin(k * 43) * (4 + ago) * 2 / 3 / 256 - ago / 4, 0);
         else if (f->kind == FX_GOT && ago < 36 && f->by == me && me >= 0) text(fx, fy - 26 - ago / 4, "Got it!", YELLOW);
         else if (f->kind == FX_LOST && ago < 50) text(fx, fy - ago / 3, f->by == -2 ? "+1 heart" : "-1 heart", f->by == -2 ? GREEN : RED);
+        else if (f->kind == FX_POWER && ago < 50 && (f->by == -3 || (f->by == me && me >= 0))) text(clampi(fx, 60, GW - 60), fy - 30 - ago / 4, power_names[f->what], f->what == P_HEART ? GREEN : f->what == P_FREEZE ? BLUE : RED);
+        else if (f->kind == FX_SLED && ago < 30) draw_sled(fx + ago / 2, fy - 12 - ago * (20 - ago) / 12, ago * 9, ago & 4); // tumbles away
+        else if (f->kind == FX_ROAR && ago < 40) text(fx + (ago / 2 & 1), fy - ago / 6, "ROAR!", RED);
+        else if (f->kind == FX_CLONK && ago < 24 && f->by == me && me >= 0) text(fx, fy - 20 - ago / 4, "Clonk! Hit its side", DARK);
     }
     // gentle snowfall
     for (int i = 0; i < 16; i++) {
@@ -562,6 +821,13 @@ static void draw(const void *state, const Match *m, int me) {
         text_at(r, 7, t, WHITE);
         yeti_art(little_px[0], 7, r - 9, 2, 1, 0, -1);
     }
+    const Yeti *king = the_king(g);
+    if (king && !king->wait && !g->ending) { // the Yeti King's health bar, under the top bar
+        shade(0, 14, GW, 11, RGB(24, 32, 72), 20);
+        text_at(4, 20, "Yeti King", YELLOW);
+        rect(62, 16, 174, 7, RGB(32, 24, 48)); rect(63, 17, 172, 5, RGB(96, 72, 104));
+        rect(63, 17, 172 * clampi(king->hp, 0, g->king_full) / (g->king_full ? g->king_full : 1), 5, king->flash & 2 ? RGB(248, 152, 152) : RGB(232, 48, 48));
+    }
     // the news in the middle
     int cy = 66;
     if (g->ending) {
@@ -571,10 +837,23 @@ static void draw(const void *state, const Match *m, int me) {
         cy = oy + g->sy < 125 ? 141 : 33; // away from the snowman (its hat is 68 above its feet), and below the lights at the top
         snprintf(t, sizeof t, "Wave %d", (int)g->wave + 1);
         text_big(120, cy, !m->endless && g->wave == WAVES - 1 ? "Last wave!" : t, YELLOW, 2);
-        const char *say = !g->wave ? "Yetis from every side!" : g->gave_heart ? "+1 heart for the snowman!" : g->wave == 2 ? "Little yetis are quick!" : g->wave == 3 ? "Big yetis take 4 hits!" : "Well done!";
-        int w = text_width(say) + 10;
-        shade(120 - w / 2, cy + 9, w, 13, RGB(24, 32, 72), 18);
-        text(120, cy + 15, say, g->gave_heart ? GREEN : WHITE);
+        int w = g->wave, e = m->endless; // what's new in this wave
+        const char *say = !w ? "Yetis from every side!" : king_wave(g, m) ? "The Yeti King! He calls helpers" : g->gave_heart ? "+1 heart for the snowman!" :
+                          w == (e ? 2 : 1) ? "Purple yetis burst into little ones!" : w == (e ? 4 : 2) ? "Sled yetis: hit them from the side!" :
+                          w == 3 ? "Big yetis take 4 hits!" : "Well done!";
+        int bw = text_width(say) + 10;
+        shade(120 - bw / 2, cy + 9, bw, 13, RGB(24, 32, 72), 18);
+        text(120, cy + 15, say, g->gave_heart && !king_wave(g, m) ? GREEN : WHITE);
+        if (g->twist) {
+            snprintf(t, sizeof t, "Twist: %s", twist_names[g->twist]);
+            bw = text_width(t) + 10;
+            shade(120 - bw / 2, cy + 23, bw, 13, RGB(144, 16, 32), 22);
+            text(120, cy + 29, t, YELLOW);
+        }
+    } else if (g->phase == FIGHT && g->twist && g->fight_t < TWIST_SHOW) { // and again as the wave starts
+        cy = oy + g->sy < 125 ? 150 : 33;
+        int zoom = text_width(twist_names[g->twist]) * 2 + 12 > GW - 8 ? 1 : 2, bw = text_width(twist_names[g->twist]) * zoom + 12; // the long one small
+        if (g->fight_t / 8 % 4) { shade(120 - bw / 2, cy - 2 - 5 * zoom, bw, 4 + 10 * zoom, RGB(144, 16, 32), 22); text_big(120, cy, twist_names[g->twist], YELLOW, zoom); }
     }
 }
 
@@ -607,7 +886,8 @@ static int home_angle(const Match *m, int p) { // everyone looks after their own
     for (int q = 0; q < MAXP; q++) if (m->here[q]) { if (q < p) k++; n++; }
     return 64 + 128 / (n > 1 ? n : 2) + k * 256 / (n ? n : 1);
 }
-// good: 1 on the how-to page, 0 for a CPU, which is slow to see, often picks a far yeti, misses and dawdles
+// good: 1 on the how-to page, 0 for a CPU, which is slow to see, often picks a far yeti, misses and dawdles.
+// It walks over a power-up that's close by, and walks round a sled yeti to hit its side (a CPU doesn't always think of it)
 static int defend(const Defense *g, const Match *m, int p, int good) {
     const Man *u = &g->man[p];
     int x = u->x / ONE, y = u->y / ONE + 7, home = home_angle(m, p), best = -1, low = 1 << 30, now = m->tick / 40;
@@ -622,6 +902,9 @@ static int defend(const Defense *g, const Match *m, int p, int good) {
         int v = ds + dm / 2 + side / 2 + (t->bonk ? -60 : 0) + (good ? 0 : (int)luck(m, p, 60 + i, now) * 3 / 2);
         if (v < low) { low = v; best = i; }
     }
+    int grab = -1, gl = good ? 100 : 70; // a power-up close by: walk over it, unless a yeti winds up at the snowman (on the how-to only the first person, who shows it)
+    for (int i = 0; i < POWS; i++) if (g->pow[i].kind) { int d = abs(g->pow[i].x - x) + abs(g->pow[i].y - y); if (d < gl) { gl = d; grab = i; } }
+    if (grab >= 0 && (best < 0 || !g->yeti[best].bonk) && (good ? p == 0 : luck(m, p, 90, now) < 60)) return go(g->pow[grab].x - x, g->pow[grab].y - y);
     if (best < 0) { // back to its part of the yard, and wait there
         int hx = g->sx + icos(home) * 46 / 256 - x, hy = g->sy + isin(home) * 32 / 256 - y;
         if (!good && luck(m, p, 70, now) < 40) return 0;
@@ -630,6 +913,10 @@ static int defend(const Defense *g, const Match *m, int p, int good) {
     const Yeti *t = &g->yeti[best];
     int tx = t->x / ONE, ty = t->y / ONE, dx = tx - x, dy = ty - y, d = isqrt(dx * dx + dy * dy);
     if (d < RANGE - (good ? 20 : 40) || (t->bonk && d < RANGE)) { // near enough: turn to it and throw
+        if (t->kind == SHIELD && !t->bonk && (good || luck(m, p, 83, now) < 70)) { // in front of its sled: walk round to its side
+            int face = iatan(g->sy - ty, g->sx - tx), off = (int8_t)(iatan(y - ty, x - tx) - face);
+            if (abs(off) < 44) { int side = face + (off >= 0 ? 72 : -72); return go(tx + icos(side) * 40 / 256 - x, ty + isin(side) * 30 / 256 - y); }
+        }
         int to = iatan(dy, dx), want = ((to + 16) & 255) / 32;
         if (!good) want = (want + (luck(m, p, 80, now) < (few ? 8u : 20u) ? luck(m, p, 81, now) & 1 ? 1 : 7 : 0)) & 7; // looks the wrong way
         if (u->dir != want) return keys[want];
@@ -647,17 +934,19 @@ static int cpu(const void *state, const Match *m, int p) {
     if (luck(m, p, 1, m->tick / 8) < 10u + LAZY_LOOK * (unsigned)clampi(crowd(m) - 4, 0, 6)) return 0; // a moment of not looking (more often in a big crowd)
     return defend(g, m, p, 0);
 }
+#define DEMO_SKIP 0x8000 // room.c fast-forwards the how-to while seat 0's demo returns this
 static int demo(const void *state, const Match *m, int p, int line) {
     const Defense *g = state;
     if (g->ending) return 0;
-    if (line == 0 && p == 0) { // walks a little square
-        static const uint8_t square[4] = { BTN_RIGHT, BTN_DOWN, BTN_LEFT, BTN_UP };
-        return square[m->tick / 30 & 3];
+    if (line == 0 && p == 0) { // walks over a power-up: the game hurries on to the first one
+        int x = g->man[0].x / ONE, y = g->man[0].y / ONE + 7;
+        for (int i = 0; i < POWS; i++) if (g->pow[i].kind) return go(g->pow[i].x - x, g->pow[i].y - y);
+        if (!g->man[0].power) return DEMO_SKIP;
     }
     if ((m->tick + p * 3) % 6) return m->held[p];
     return defend(g, m, p, 1);
 }
 
-static const Endless forever = { "Stop wave after wave!", { "+: Walk to the yetis", "A: Throw. Hold A: keep throwing", "Every 3rd wave: +1 heart!" }, "waves", 1, 0 };
-const GameDef game_defense = { "Snowman Defense", "Keep the snowman standing!", { "+: Walk to the yetis", "A: Throw. Hold A: keep throwing", "5 waves. Keep its 5 hearts!" },
+static const Endless forever = { "Stop wave after wave!", { "+: Walk. Walk over power-ups!", "A: Throw. Hold A: keep throwing", "Every 10th wave: the Yeti King!" }, "waves", 1, 0 };
+const GameDef game_defense = { "Snowman Defense", "Keep the snowman standing!", { "+: Walk. Walk over power-ups!", "A: Throw. Hold A: keep throwing", "5 waves. Wave 5: the Yeti King!" },
                              10, 1, SONG_CATCH, GAME(Defense), start, step, draw, TEAMS_NO, icon, demo, cpu, &forever, .unused = BTN_B, .own = "hits" };

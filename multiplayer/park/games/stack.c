@@ -1,5 +1,8 @@
 // Present Stack (together): everyone drops their own wrapped presents into the same sleigh, all at the same time.
 // A full row gets packed into Santa's bag. Pack 10 rows (12 with 3 or 4 people) within 100 seconds.
+// - The sleigh is 17 rows high and 12, 15, 18 or 21 presents wide for 1 to 4 people (0139: smaller presents, more room; one more column
+//   each than before: more made it much harder with the same goal, measured with build/stack-bots).
+//   A present falls one row every 33 frames at first, and one frame quicker every 10 seconds.
 // - Falling presents pass through each other. When one lands, falling ones that overlap it are pushed up.
 // - Stack over the top: "Whoops!", the top 6 rows fall off. Never game over, and no other punishment.
 //   A drop with UP never does that: over the top it only rests for a moment, so it can still go somewhere else. And a full row saves you.
@@ -11,7 +14,7 @@
 // - Stars: half the goal 1, the goal 2, the goal with 25 seconds left 3. If someone leaves, the rest of the goal shrinks.
 #include "../park.h"
 
-enum { ROWS = 15, COLS = 20, CELL = 9, TOP = 16, TIME = 100 * 60, FAST = 25 * 60, FLASH = 26, FLY = 40, SPILL = 60, WAIT = 14, LOCK = 30, OFF = 6, DANGER = 3 };
+enum { ROWS = 17, COLS = 21, CELL = 8, TOP = 16, TIME = 100 * 60, FAST = 25 * 60, FLASH = 26, FLY = 40, SPILL = 60, WAIT = 14, LOCK = 30, OFF = 6, DANGER = 3 };
 enum { SHAPES = 7, BOW = 256, MOVES = 10 }; // MOVES: so many moves and turns on the ground put off the landing, until it gets lower
 // A cell in the sleigh: 0 is empty, else seat + 1, plus the sides where its present goes on (16 left, 32 right, 64 up, 128 down), plus BOW.
 typedef struct { int32_t x, y, shape, turn, next, fall, lock, moves, repeat, wait, home, soft, drop, low; } Piece; // low: the lowest y it has been at. wait: frames until the next one appears. drop: UP waits until left and right are let go
@@ -102,7 +105,7 @@ static void start(void *state, Match *m) {
     int n = count_here(m), k = 0;
     if (n < 1) n = 1;
     g->people = n;
-    g->cols = clampi(8 + 3 * n, 11, COLS);
+    g->cols = clampi(9 + 3 * n, 12, COLS); // 12, 15, 18, 21 (0139: was 11, 14, 17, 20; 2 more each already took most 3-star games away)
     if (m->endless) g->goal = 10 + 2 * n; // rows until it gets faster
     else g->goal = n < 3 ? 10 : 12; // a wide sleigh is harder to fill
     for (int p = 0; p < MAXP; p++) if (m->here[p]) {
@@ -197,7 +200,7 @@ static void tumble(Stack *g, Match *m) { // everything with a hole below it move
 }
 
 static int level(const Stack *g, const Match *m) { return 1 + g->packed / g->goal + m->tick / (60 * 120); }
-static int pace(const Stack *g, const Match *m) { int l = level(g, m); return l < 10 ? 32 - l * 2 : clampi(23 - l, 3, 13); } // endless: frames for one cell
+static int pace(const Stack *g, const Match *m) { int l = level(g, m); return l < 10 ? 41 - l * 3 : clampi(23 - l, 3, 13); } // endless: frames for one cell. Speed 1 is 38 (0139: a slower start), speed 9 is 14 like before
 static void steer(Stack *g, Match *m, int seat, int busy) { // busy: a row is leaving or things tumble, so there will be more room soon
     Piece *p = &g->piece[seat];
     int held = m->held[seat], hit = m->pressed[seat], side = held & (BTN_LEFT | BTN_RIGHT), moved = 0;
@@ -237,7 +240,7 @@ static void steer(Stack *g, Match *m, int seat, int busy) { // busy: a row is le
         if (p->lock >= LOCK && !(busy && over_top(p))) land(g, m, seat, p->y);
         return;
     }
-    int speed = m->endless ? pace(g, m) : 26 - clampi(m->tick / 600, 0, 12);
+    int speed = m->endless ? pace(g, m) : 33 - clampi(m->tick / 600, 0, 12); // a row every 33 frames at first (0139: was 26), one frame quicker every 10 seconds
     if (down && speed > 3) speed = 3;
     if (++p->fall >= speed) { p->fall = 0; p->y++; }
 }
@@ -273,8 +276,8 @@ static void step(void *state, Match *m) {
 }
 
 // ---- the picture
-static void draw_cell(int x, int y, int v, int s) { // s: 9 in the sleigh, 5 for "next"
-    int seat = (v & 15) - 1, dark = RGB(24, 16, 40), in = s - 1, mid = in / 2 - 1, w = s > 5 ? 2 : 1;
+static void draw_cell(int x, int y, int v, int s) { // s: 8 in the sleigh, 4 or 5 for "next"
+    int seat = (v & 15) - 1, dark = RGB(24, 16, 40), in = s - 1, mid = s / 2 - 1, w = s > 5 ? 2 : 1;
     int ribbon = seat == 3 || seat == 5 || seat == 7 ? seat == 3 ? RGB(216, 40, 48) : RGB(255, 255, 255) : RGB(255, 232, 136);
     int color = seat_color[seat], low = seat_shade[seat];
     if (s <= 5) mid = 1;
@@ -320,12 +323,15 @@ static void small_star(int x, int y, int on) {
 static void draw(const void *state, const Match *m, int me) {
     const Stack *g = state;
     char t[40];
-    int W = g->cols * CELL, H = ROWS * CELL, x0 = 120 - W / 2 + (g->cols == COLS ? 4 : 0), y0 = TOP, now = m->tick + 1, base = TOP + H;
-    int side = (x0 - 4) / 2; // the middle of the room left of the sleigh: the widest one sits a bit right, so "Next" fits there
+    // A sleigh wider than 180 px would leave only a thin strip on each side (none is, since 0139's measuring): the people sit at the edge, the next present is smaller
+    // and has no word, the meter is thinner and the bag smaller.
+    int W = g->cols * CELL, H = ROWS * CELL, wide = W > 180, x0 = wide ? 18 : 120 - W / 2, y0 = TOP, now = m->tick + 1, base = TOP + H;
+    int side = wide ? 9 : (x0 - 4) / 2; // the middle of the room left of the sleigh
     int since = g->whoops ? now - g->whoops : 9999;
     if (since < 24) x0 += (since / 2 & 1 ? 1 : -1) * (24 - since) / 8;
-    backdrop(&art_night, g->cols == COLS ? 90 : 0, 0); // the widest sleigh hides the moon
-    if (g->cols == COLS) rect(108, 14, 16, 2, RGB(8, 8, 40)); // also its top
+    int hide = W >= 160; // a wide sleigh would cut the moon in half: it hides it
+    backdrop(&art_night, hide ? 90 : 0, 0);
+    if (hide) rect(108, 14, 16, 2, RGB(8, 8, 40)); // also its top
     disc(120, 196, 190, 34, RGB(160, 192, 232)); disc(120, 199, 190, 34, RGB(232, 244, 255)); // a snow hill
 
     // the sleigh: runners, red body, candy cane posts
@@ -374,7 +380,7 @@ static void draw(const void *state, const Match *m, int me) {
         int out = x * 2 < g->cols ? -1 : 1;
         draw_cell(x0 + x * CELL + out * since * (2 + (x * 5 + y * 3) % 4) / 2, y0 + y * CELL - since * 2 + since * since / (10 + (x + y) % 3), (g->spilled[y][x] & 15) | BOW, CELL);
     }
-    int right = 226, full = m->endless ? g->packed % g->goal : clampi(g->packed, 0, g->goal), r = 7 + 4 * full / g->goal, by = 150 - r, busy = since < SPILL; // busy: things fly behind the top line
+    int right = wide ? 235 : 226, full = m->endless ? g->packed % g->goal : clampi(g->packed, 0, g->goal), r = wide ? 5 + 2 * full / g->goal : 7 + 4 * full / g->goal, by = 150 - r, busy = since < SPILL; // busy: things fly behind the top line
     for (int i = 0; i < 4; i++) { // packed rows fly into Santa's bag, the oldest first. Behind the bag's edge, so they go in
         const Packed *q = &g->last[(g->next_last + i) & 3];
         int k = q->t ? now - q->t : 99;
@@ -400,32 +406,34 @@ static void draw(const void *state, const Match *m, int me) {
         if (p == me) {
             Piece next = { .shape = g->piece[p].next };
             int up = top_row(next.shape);
-            text_at(clampi(side - text_width("Next") / 2, 1, 60), y + 18, "Next", WHITE);
+            int s = wide ? 4 : 5, at = wide ? y + 16 : y + 26; // wide: no room for the word
+            if (!wide) text_at(clampi(side - text_width("Next") / 2, 1, 60), y + 18, "Next", WHITE);
             for (int i = 0; i < shapes[next.shape].n; i++) {
                 int a, b;
                 where(next.shape, 0, i, &a, &b);
-                draw_cell(side - shapes[next.shape].size * 5 / 2 + a * 5, y + 26 + (b - up) * 5, look(&next, p, i), 5);
+                draw_cell(side - shapes[next.shape].size * s / 2 + a * s, at + (b - up) * s, look(&next, p, i), s);
             }
-            y += 18;
+            y += wide ? 8 : 18;
         }
         y += 33;
     }
 
     // right: the meter with its two stars, and Santa's bag that gets fuller
-    int mh = 78, my = 26, part = mh * full / g->goal;
-    rect(right - 5, my - 2, 10, mh + 4, dark); rect(right - 4, my - 1, 8, mh + 2, RGB(232, 240, 255)); rect(right - 3, my, 6, mh, RGB(40, 48, 96));
-    rect(right - 3, my + mh - part, 6, part, RGB(56, 200, 88)); rect(right - 2, my + mh - part, 1, part, RGB(176, 248, 168));
+    int mh = 78, my = 26, part = mh * full / g->goal, mw = wide ? 4 : 5; // mw: half the meter's width
+    rect(right - mw, my - 2, mw * 2, mh + 4, dark); rect(right - mw + 1, my - 1, mw * 2 - 2, mh + 2, RGB(232, 240, 255)); rect(right - mw + 2, my, mw * 2 - 4, mh, RGB(40, 48, 96));
+    rect(right - mw + 2, my + mh - part, mw * 2 - 4, part, RGB(56, 200, 88)); rect(right - mw + 3, my + mh - part, 1, part, RGB(176, 248, 168));
     if (!m->endless) { small_star(right, my + mh / 2, g->packed * 2 >= g->goal); small_star(right, my, g->packed >= g->goal); }
     int gulp = 0;
     for (int i = 0; i < 4; i++) if (g->last[i].t && now - g->last[i].t >= FLY - 8 && now - g->last[i].t < FLY + 4) gulp = 1;
     int rw = r + gulp, cloth = RGB(192, 48, 56); // a sack with a fur edge, and presents that look out
-    if (full) sprite(&art_present, 0, right - (full * 2 > g->goal ? 3 : 0), by - r - 5, 0);
-    if (full * 2 > g->goal) sprite(&art_present, 1, right + 4, by - r - 4, 0);
+    if (full) sprite(&art_present, 0, right - (full * 2 > g->goal && !wide ? 3 : 0), by - r - 5, 0);
+    if (full * 2 > g->goal && !wide) sprite(&art_present, 1, right + 4, by - r - 4, 0);
     disc(right, by, rw + 1, r + 1, dark); rect(right - rw - 1, by, rw * 2 + 3, r + 2, dark);
     disc(right, by, rw, r, cloth); rect(right - rw, by, rw * 2 + 1, r + 1, cloth);
     rect(right + rw - 2, by, 3, r + 1, wine); rect(right - rw, by + r - 1, rw * 2 + 1, 2, wine);
     rect(right - rw + 2, by - 1, 1, r - 2, RGB(240, 112, 112));
-    rect(right - 8, by - r - 1, 17, 6, dark); rect(right - 7, by - r, 15, 4, RGB(255, 255, 255)); rect(right - 7, by - r + 3, 15, 1, RGB(184, 208, 232));
+    int fur = wide ? 6 : 8;
+    rect(right - fur, by - r - 1, fur * 2 + 1, 6, dark); rect(right - fur + 1, by - r, fur * 2 - 1, 4, RGB(255, 255, 255)); rect(right - fur + 1, by - r + 3, fur * 2 - 1, 1, RGB(184, 208, 232));
 
     // the top line
     if (busy) rect(0, 0, GW, y0 - 1, RGB(8, 8, 40));

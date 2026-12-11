@@ -3,6 +3,7 @@
 // and slide on a bit. Past the edge: splash, no points. Five rounds; the closest gets 3 points, the second 2 (not with two people),
 // everyone else still on the dock 1. The last round counts double. The ice changes every round: normal, smooth (you slide farther)
 // or fresh snow (you stop sooner), and the dock is a bit longer or shorter. One button, everyone at once, one screen.
+// Round 1 starts right after the room's own 3, 2, 1 (it only shows "GO!"); rounds 2 to 5 count "Ready... Set... GO!" first.
 #include "../park.h"
 
 enum { ROUNDS = 5, READY = 110, LIMIT = 8 * 60, REVEAL = 240, SHOWN = 30, // frames: before GO, to get going, the answer, when the points show
@@ -24,7 +25,7 @@ typedef struct {
 
 static const int brakes[3] = { 3, 2, 5 };
 static void next_round(Penguin *g, Match *m) {
-    g->phase = GET_READY;
+    g->phase = g->round == 0 ? RUN : GET_READY; // the room has just counted 3, 2, 1 and said GO, so round 1 goes at once (0139)
     g->t = 0;
     g->kind = g->round == 0 ? ICE : g->round < ROUNDS - 1 ? (g->first + g->round) % 3 : rnd(m, 3);
     g->edge = g->round == 0 ? 196 : 178 + rnd(m, 4) * 8;
@@ -226,7 +227,7 @@ static void draw(const void *state, const Match *m, int me) {
     if (me < 0 || !m->here[me] || !g->lane[me]) return;
     const Slider *s = &g->s[me];
     int y = 172;
-    if (g->phase == GET_READY) text(120, y, g->round == 0 ? "Hold A to slide, let go to stop" : g->kind == SMOOTH ? "Smooth ice: let go sooner!" : g->kind == SNOW ? "Fresh snow: let go later!" : "Hold A to slide, let go to stop", DARK);
+    if (g->phase == GET_READY) text(120, y, g->kind == SMOOTH ? "Smooth ice: let go sooner!" : g->kind == SNOW ? "Fresh snow: let go later!" : "Hold A to slide, let go to stop", DARK);
     else if (g->phase == RUN) {
         if (s->st == WAIT) { snprintf(t, sizeof t, g->t > LIMIT - 4 * 60 ? "Hold A to go! %d" : "Hold A to go!", (int)(LIMIT - g->t + 59) / 60); text(120, y, t, RED); }
         else if (s->st == GO) text(120, y, "Let go of A to stop!", RED);

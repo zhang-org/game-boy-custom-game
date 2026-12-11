@@ -48,3 +48,5 @@ The CPUs all act the same, so many of them come at you the same way, which feels
 - **Each CPU plays its own way,** with more randomness: some rush in, some keep their distance and throw, some go after whoever is nearest or weakest, and some wander. They pause, miss and change targets now and then, so a crowd of CPUs doesn't all pick the same person at the same moment.
 
 As always: the how-to pages, goals and lines change with the games (keep text in sync), and tuning never changes points, tries or rounds.
+
+Version: `PARK_VERSION` 16 -> 17, since the rules of these games changed: a Miyoo with the earlier version 16 (like the third Miyoo's card from 2026-12-11) can't join a room of one with this, instead of falling out of step.
