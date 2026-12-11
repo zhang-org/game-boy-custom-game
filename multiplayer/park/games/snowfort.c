@@ -239,7 +239,6 @@ static void step_man(Fort *g, Match *m, int p, int d) {
         sfx(m, SFX_SNOW_ROLL, p);
         return;
     }
-    if (m->pressed[p] & BTN_B && q->roll_cool > BUFFER) sfx(m, SFX_EMPTY, p); // too soon to roll again
     if (q->charge) {
         if (g->end > GRACE) q->charge = 0;
         else if (!(held & BTN_A) && q->charge >= WINDUP) throw_ball(g, m, p);
