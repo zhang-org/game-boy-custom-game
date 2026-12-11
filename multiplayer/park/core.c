@@ -225,11 +225,20 @@ static void join_room(int how, const char *ssid) {
 }
 // Join has three tabs (decision 0138): Nearby scans for the Miyoos' own Wi-Fi, off the normal Wi-Fi (the chip won't scan while it is busy on it),
 // Home Wi-Fi gets on the normal Wi-Fi and finds the rooms there, Far away gets on it too and asks for the code
+// The screen changes at once, the Wi-Fi only after half a second on the tab (tab_wifi): someone pressing L/R quickly through the tabs
+// moves the Wi-Fi once, when they stop
+static int tab_wifi;
 static void open_tab(int t) {
     hosting = 0; join_tab = mode = t; seek = to.ip || *to.ssid; room_count = near_count = found_count = changed = 0;
-    if (t == NEAR) wifi("scan", "near"); else wifi("lan", "");
+    if (getenv("PARK_WIFI")) { unlink(run_file("status")); unlink(run_file("ssid")); unlink(run_file("rooms")); } // nothing old shows meanwhile
+    wifi_name[0] = 0; tab_wifi = 0;
     link_open(0);
     go(t == FAR ? CODE : ROOMS);
+}
+static void tab_settled(void) { // in ROOMS and CODE, every frame
+    if (tab_wifi || since < 30) return;
+    tab_wifi = 1;
+    if (join_tab == NEAR) wifi("scan", "near"); else wifi("lan", "");
 }
 static void scan_rooms(void) { open_tab(join_tab); } // back to the tab they were on
 static void fail(const char *why) { close_room(); wifi("off", ""); say(why, hosting ? HOW : mode == FAR ? CODE : ROOMS); } // back to where they can try again
@@ -432,6 +441,7 @@ static void menus(int press) {
         if (a) host_room(cursor); else if (b) { go(PICK_GAME); was = cursor = game; }
         break;
     case ROOMS:
+        tab_settled();
         link_search(since);
         link_receive(got, false, busy);
         if (since % 30 == 1) { read_rooms(); read_ssid(); }
@@ -447,6 +457,7 @@ static void menus(int press) {
         break;
     case CODE: // the d-pad enters it, A goes to the next number and joins on the last, B goes back
         if (since < 20) a = 0;
+        tab_settled();
         if (since % 30 == 1) read_ssid();
         if (press & (KEY_L | KEY_R)) { open_tab((join_tab + (press & KEY_L ? 2 : 1)) % 3); beep = SFX_SELECT; return; }
         if (up | down) { code[cursor] = '0' + (code[cursor] - '0' + (up ? 1 : 9)) % 10; beep = SFX_SELECT; }

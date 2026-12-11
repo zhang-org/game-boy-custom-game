@@ -19,6 +19,7 @@ echo "$(date +%T) $*"
 old=$(cat $run/wifi.pid 2>/dev/null)
 echo $$ > $run/wifi.pid
 if [ -n "$old" ] && [ "$old" != $$ ] && grep -q wifi.sh /proc/$old/cmdline 2>/dev/null; then kill "$old"; sleep 1; fi
+killall iw 2>/dev/null # a scan the old command left running would block the next one ("scan deny")
 rm -f $run/status
 say() { echo "$(date +%T) $1 $2"; [ "$(cat $run/wifi.pid)" = $$ ] && echo "$1" > $run/status; }
 
