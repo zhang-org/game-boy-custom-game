@@ -227,5 +227,5 @@ check_card
 say ""
 say "Left out: old games, saves, lists and logs."
 say "Menu: every start opens the main menu, never a game; MENU there opens the options (Refresh roms); Christmas Park starts at its title screen; Christmas Park is the only favourite; Recents tab on; theme $THEME; battery percentage on; menu music off. Consoles: $(ls "$DST/Emu" | tr '\n' ' ')"
-say "Changed: RetroArch autosave every 5 s; MENU+L2, MENU+R2 (load, save state) and MENU+R (fast forward) off; Wi-Fi off; battery icon below 20%, save and exit at 5%; save guard installed."
+say "Changed: RetroArch autosave every 5 s; MENU+L2, MENU+R2 (load, save state) and MENU+R (fast forward) off; Wi-Fi off on a new Miyoo (a Miyoo that had it on keeps it, decision 0135); battery icon below 20%, save and exit at 5%; save guard installed."
 say "Done. Eject the card, put it back in and run the same command with --check at the end. Then it's ready."
