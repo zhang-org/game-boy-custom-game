@@ -111,6 +111,7 @@ typedef struct {
     int duel;               // 1 (with TEAMS_ALWAYS): 2 people play plain 1 v 1, everyone for themselves, no teams screen; 3 or more always play in teams (Ping Pong, 0146)
     int (*team_result)(const void *state, const Match *m, int team, char *t, int size, int brief); // the number at the top of a team's column on the results page, instead of
                             // .shows/.result/.own (Ping Pong: "3 wins", 0146). brief: without the unit, it's tight. 0: nothing. Only reads, like draw()
+    int cut_names;          // 1: the team results page never drops the words of a person's number (brief): a name too long for the column is cut instead, "Cher." (Ping Pong's "lost 2-5", 0146)
 } GameDef;
 enum { TEAMS_NO, TEAMS_CAN, TEAMS_ALWAYS };
 enum { BEST_NONE, BEST_SCORE, BEST_SHOWN, BEST_OWN }; // GameDef.best: m->score[p], m->shown[p] or m->own[p]

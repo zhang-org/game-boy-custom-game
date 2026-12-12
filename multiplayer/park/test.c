@@ -248,6 +248,8 @@ static void run(int ms) {
             const Room *r = &me->live;
             int b = buttons(i, me->clock) & 15, tap = me->clock % 16 < 8 ? BTN_A : 0;
             if (me->status == NET_ON && me->seat >= 0 && r->phase != PLAY) b = r->phase == LOBBY ? i && !r->seat[me->seat].locked ? tap | BTN_RIGHT * !!tap : 0 : r->phase == COUNT ? 0 : tap;
+            if (me->status == NET_ON && r->phase == PLAY && r->game < game_count && !strcmp(games[r->game]->name, "Ping Pong") && me->clock % 64 < 4) b |= me->clock & 64 ? BTN_B : BTN_A; // it waits for a pick and a serve (0146: also in Party Mode): A or B now and then
+                                                                                                                       // (B too: a B kept down after a pause (.charge) waits for a new press)
             if (lazy[i]) b = 0;
             if (press_for[i]) { press_for[i]--; b = press[i]; }
             net_tick(me, b);
@@ -430,6 +432,51 @@ static void pingpong_teams(void) { // Ping Pong in teams (0146): 3 against 3 pic
     for (int k = 0; k < 3000 && H.phase != FINISH && H.phase != RESULT; k++) { press[0] = k & 1 ? BTN_A : 0; press_for[0] = 30; run(500); } // the host serves now and then
     until(RESULT); assert(H.m.teams && count_here(&H.m) == 6);
     all_same("Ping Pong in teams: CPUs play for five, every match ends");
+    for (int n = 2; n <= 3; n++) { // Party Mode has Ping Pong since 0146: 2 people 1 v 1, 3 in teams with a CPU; it never stalls the party
+        int played = 0;
+        begin(n, game_count, (struct Wifi){ 6, 20, 2, 400 }); tap(0, BTN_A);
+        for (int k = 0; k < 20000 && H.phase != PODIUM; k++) { run(100); if (H.phase == PLAY && H.game == g) { played = 1; assert(H.m.teams == (n > 2)); } }
+        assert(played && H.phase == PODIUM);
+        all_same(n > 2 ? "Party Mode: Ping Pong in teams for 3" : "Party Mode: Ping Pong 1 v 1 for 2");
+    }
+}
+// Ping Pong's pick screen and leavers (0146), on the game alone. PongHead: the start of games/pingpong.c's Pong (keep it the same)
+typedef struct { int32_t stage, timer, tables, hold; int8_t table[MAXP], cur[MAXP]; } PongHead;
+static void pong_frame(const GameDef *d, void *st, Match *m, const uint16_t *b) { // b: people's buttons; CPUs (and nobody) by d->cpu
+    for (int p = 0; p < MAXP; p++) { int now = !m->here[p] ? 0 : b ? b[p] : d->cpu(st, m, p); m->pressed[p] = now & ~m->held[p]; m->held[p] = now; m->lag[p] = 0; }
+    d->step(st, m); m->tick++;
+}
+static void pong_picks(void) {
+    const GameDef *d = NULL;
+    for (int k = 0; k < game_count; k++) if (!strcmp(games[k]->name, "Ping Pong")) d = games[k];
+    if (!d) return;
+    static uint64_t mem[GAME_BYTES / 8];
+    static Match m;
+    void *st = mem;
+    const PongHead *P = (const PongHead *)st;
+    uint16_t none[MAXP] = { 0 }, b[MAXP];
+    memset(&m, 0, sizeof m); memset(mem, 0, sizeof mem);
+    m.seed = 4242; m.luck = 77; m.teams = 1; m.players = 6;
+    for (int p = 0; p < 6; p++) { m.here[p] = 1; m.who[p] = p; m.team[p] = p & 1; } // red 0, 2, 4; blue 1, 3, 5
+    d->start(st, &m);
+    for (int f = 0; f < 30; f++) pong_frame(d, st, &m, none);
+    assert(P->stage == 0 && P->cur[0] == 1 && P->cur[2] == 3 && P->cur[4] == 5); // everyone points at someone on the other team
+    memcpy(b, none, sizeof b); b[2] = BTN_UP; pong_frame(d, st, &m, b); pong_frame(d, st, &m, none); assert(P->cur[2] == 1); // 2 moves onto 1 too
+    memcpy(b, none, sizeof b); b[0] = b[2] = BTN_A; pong_frame(d, st, &m, b); pong_frame(d, st, &m, none); // the same frame: the lower seat gets 1
+    assert(P->table[0] >= 0 && P->table[0] == P->table[1] && P->table[2] < 0 && P->cur[2] == 1); // 2 lost the race: nothing, the cursor stays on 1
+    memcpy(b, none, sizeof b); b[2] = BTN_A; pong_frame(d, st, &m, b); pong_frame(d, st, &m, none);
+    assert(P->table[2] < 0 && P->cur[2] == 1 && P->tables == 1); // a late press at someone taken: still nothing
+    assert(P->cur[5] == 0); // 5 pointed at 0, who is taken now: the cursor stays there
+    memcpy(b, none, sizeof b); b[5] = BTN_A; b[2] = BTN_DOWN; pong_frame(d, st, &m, b); pong_frame(d, st, &m, none); // 5 picks 0 anyway (a miss) while 2 moves on to 3
+    assert(P->table[5] < 0 && P->cur[5] == 0 && P->table[2] < 0 && P->cur[2] == 3);
+    m.here[5] = 0; pong_frame(d, st, &m, none); // 4 pointed at 5, who leaves: the cursor moves by itself (to 3), and A right after doesn't pick
+    assert(P->cur[4] == 3 && P->stage == 0);
+    memcpy(b, none, sizeof b); b[4] = BTN_A; pong_frame(d, st, &m, b); pong_frame(d, st, &m, none); assert(P->table[4] < 0);
+    memcpy(b, none, sizeof b); b[2] = BTN_A; pong_frame(d, st, &m, b); // 2 and 3: the last free pair on blue. 4 is left over: a CPU plays for 5, who left
+    assert(P->stage != 0 && P->tables == 3 && P->table[2] == P->table[3] && P->table[4] >= 0 && P->table[4] == P->table[5]);
+    for (int f = 0; f < 60 * 60 * 30 && !m.over; f++) { if (f == 600) m.here[1] = 0; pong_frame(d, st, &m, NULL); } // 1 leaves mid-match: a CPU finishes it
+    assert(m.over && m.score[0] == m.score[2] && m.score[1] == m.score[3] && m.score[0] / 4096 + m.score[1] / 4096 == 3); // every match ended and counted
+    printf("  ok: Ping Pong picks: a lost race is a miss, the cursor stays; a CPU plays for who left, also in the middle of a match\n");
 }
 static int held_for; // the host's finger on A for some frames, like core.c counts it
 static void finger(int frames, int b) { press[0] = b; press_for[0] = 9999; for (int was = net[0].clock, last = held_for < 0; frames > 0; run(1)) if (net[0].clock != was) { was = net[0].clock; held_for = hold_on(&H, held_for < 0 ? 0 : held_for, b, last ? 0 : b); last = 1; frames--; } press_for[0] = b ? 9999 : 0; }
@@ -655,6 +702,7 @@ int main(int argc, char **argv) {
             test_teams = 2; one_game(g, 4, 0, NULL); if (d->max > 5) one_game(g, 5, 0, NULL);
             test_teams = 0;
         }
+        if (!strcmp(d->name, "Ping Pong")) pong_picks();
         again_stories(g); printf("  ok: Play again, also when someone leaves or joins on the results\n");
         if (!d->endless) return 0;
         wish_endless(g);

@@ -7,10 +7,13 @@
 // (m->lag: a slow connection delays them), from a few frames of history (Seen).
 // TEAMS (0146): 2 people play exactly the above, 1 against 1 (GameDef.duel). 3 to 10 always play in two teams that the room evens out with CPUs
 // (.add_up, .balance). The game starts on a pick screen: everyone picks who on the other team they want to play, a pick makes a pair at once
-// (first come; on the same frame the lower seat). When only CPUs are left they pair up by themselves, the last two pair by themselves, and seat 0
-// (the host's powers) can hold A to pair the rest at random. Then every pair plays one match at its own table, all at the same time (a Table each,
-// the 1 v 1 game above). After your match Left/Right shows the other tables. A match won is +1 for the team; equal wins: more points over the whole
-// team wins (m->score = wins * 4096 + points), still equal: a tie. Someone who is removed loses their match; a CPU standing in plays it.
+// (first come). A pick that loses the race (the same frame: the lower seat wins it, or a press after the one you point at was taken) does nothing
+// but a miss sound: your cursor stays and you pick again, never someone you didn't point at. When only CPUs are left they pair up by themselves, the
+// last two pair by themselves, and seat 0 (the host's powers) can hold A to pair the rest at random. Someone left over because people left gets a
+// CPU playing for one who left on the other team. Then every pair plays one match at its own table, all at the same time (a Table each, the 1 v 1
+// game above). After your match Left/Right shows the other tables. A match won is +1 for the team; equal wins: more points over the whole team wins
+// (m->score = wins * 4096 + points), still equal: a tie. Someone who leaves or is removed mid-match: a CPU finishes it for them (Table.bot), it counts.
+// Party Mode and Team Party have it too (2 people: 1 v 1).
 #include "../park.h"
 void ui_page(const char *title, int tick); // gfx.c (room.h): the pick screen looks like the room's teams screen
 void ui_hint(const char *t);
@@ -68,7 +71,7 @@ typedef struct {
     int32_t lag[2], now, late; // lag: m->lag of each side. now: this step's place in seen[]. late: frames until a missed ball counts (see update_ball)
     Seen seen[SEEN];           // the start of the last SEEN steps
     int32_t longest;           // the most hits in one rally, for the results page (0140): only counted, it changes nothing
-    int32_t forfeit;           // teams (0146): the match ended because someone was removed
+    int32_t bot[2];            // teams (0146): the buttons of the CPU that finishes a side's match for someone who left (m->here 0)
 } Table;
 
 #define TABLES 5 // teams: at most 5 against 5
@@ -79,12 +82,15 @@ typedef struct {
     int8_t cur[MAXP];    // the pick screen: whom on the other team they point at (a seat)
     int8_t watch[MAXP];  // after their match: the table they watch, -1: their own
     int8_t bot[MAXP];    // the pick screen: a CPU, or one playing for someone (they hold CPU_MARK)
+    int8_t jump[MAXP];   // the pick screen: frames since the cursor moved by itself (whom it was on left); A doesn't pick while a press may still be from before
+    int8_t in[MAXP];     // in the game at the start (to know who left)
     int32_t wins[2], points[2]; // by team: matches won, points over all its matches
     Table t[TABLES];
 } Pong;
 #define CPU_MARK (BTN_L | BTN_R | BTN_X | BTN_Y) // what cpu() holds on the pick screen: "I'm a CPU, pair me with anyone". A person never needs all four
 #define FAST 0x8000      // room.c's DEMO_SKIP: the how-to skips the pick screen and the "Get ready"
 #define PICK_WAIT 20     // the pick screen ignores buttons this long: a press left over from before
+#define JUMP_WAIT (LAG_MAX + 2) // after the cursor moved by itself, A misses this long: the press may have been made at whom it was on
 #define HOLD_PAIR 90     // seat 0 holds A this long: the rest are paired at random (like the room's HOLD_GO)
 #define INTRO_FRAMES 90
 #define WIN_SCORE 4096   // m->score in teams: wins * WIN_SCORE + points
@@ -522,7 +528,7 @@ static void table_start(Table *g, Match *m, int a, int b) { // a on side 0, b on
 static void start(void *state, Match *m) {
     Pong *P = state;
     int n = 0, seat[2] = { 0, 1 };
-    for (int p = 0; p < MAXP; p++) { P->table[p] = P->watch[p] = -1; P->cur[p] = p; }
+    for (int p = 0; p < MAXP; p++) { P->table[p] = P->watch[p] = -1; P->cur[p] = p; P->in[p] = m->here[p]; }
     if (m->teams) { // the tables come after the pick screen. 1 against 1 in teams (a Team Party of 2): nothing to pick, the room's 3-2-1 is enough
         int a = -1, b = -1;
         for (int p = 0; p < MAXP; p++) if (m->here[p]) { if (m->team[p]) b = b < 0 ? p : MAXP; else a = a < 0 ? p : MAXP; }
@@ -585,14 +591,20 @@ static void play(Table *g, const int buttons[2]) {
 }
 
 static int finished(const Table *g) { return g->phase == DONE && g->timer >= DONE_CHEER; }
+static int cpu_table(const Table *g, const Match *m, int p, int held);
 static void table_step(Pong *P, int k, Match *m) {
     Table *g = &P->t[k];
-    int buttons[2] = { m->held[g->seat[0]], m->held[g->seat[1]] };
-    for (int p = 0; p < 2; p++) g->lag[p] = clampi(m->lag[g->seat[p]], 0, LAG_MAX);
+    int buttons[2];
+    for (int s = 0; s < 2; s++) {
+        int q = g->seat[s];
+        if (m->here[q]) { buttons[s] = m->held[q]; g->lag[s] = clampi(m->lag[q], 0, LAG_MAX); continue; }
+        buttons[s] = g->bot[s] = cpu_table(g, m, q, g->bot[s]); // they left (teams): a CPU finishes their match (0146), from this state only, like cpu()
+        g->lag[s] = 0;
+    }
     g->noises = 0;
     play(g, buttons);
     for (int i = 0; i < g->noises; i++) {
-        if (g->noise_who[i] != 3) sfx(m, g->noise_id[i], g->seat[g->noise_who[i] - 1]);
+        if (g->noise_who[i] != 3) { if (m->here[g->seat[g->noise_who[i] - 1]]) sfx(m, g->noise_id[i], g->seat[g->noise_who[i] - 1]); }
         else if (!m->teams) sfx(m, g->noise_id[i], EVERYONE);
         else for (int q = 0; q < MAXP; q++) if (m->here[q] && (P->table[q] == k ? P->watch[q] < 0 : P->watch[q] == k)) sfx(m, g->noise_id[i], q); // in teams: who is at this table or watches it
     }
@@ -605,10 +617,7 @@ static int next_free(const Pong *P, const Match *m, int team, int from, int dir)
     for (int i = 1; i <= MAXP; i++) { int q = ((from + dir * i) % MAXP + MAXP) % MAXP; if (free_(P, m, q) && m->team[q] == team) return q; }
     return -1;
 }
-static int aim(const Pong *P, const Match *m, int p) { // whom p points at: their cursor, or the next one free when that one is taken, gone or on their own team. -1: nobody
-    int at = P->cur[p];
-    return free_(P, m, at) && m->team[at] != m->team[p] ? at : next_free(P, m, !m->team[p], at, 1);
-}
+static int other(const Match *m, int p, int at) { return at >= 0 && at < MAXP && m->here[at] && m->team[at] != m->team[p]; } // someone on the other team, with a partner or not
 static void pair(Pong *P, Match *m, int a, int b) {
     if (m->team[a]) { int t = a; a = b; b = t; } // red on side 0
     int k = P->tables++;
@@ -626,12 +635,22 @@ static void pair_rest(Pong *P, Match *m) { // at random, from the seed
 static int all_bots(const Pong *P, const Match *m) { for (int p = 0; p < MAXP; p++) if (free_(P, m, p) && !P->bot[p]) return 0; return 1; }
 static void pick_step(Pong *P, Match *m) {
     for (int p = 0; p < MAXP; p++) P->bot[p] = m->here[p] && m->held[p] == CPU_MARK;
-    for (int p = 0; p < MAXP && m->tick >= PICK_WAIT; p++) { // in seat order: on the same frame the lower seat gets the one they both want
-        if (!free_(P, m, p) || P->bot[p]) continue;
-        int them = !m->team[p], at = aim(P, m, p), b = m->pressed[p];
-        if (b & (BTN_UP | BTN_DOWN)) { int to = next_free(P, m, them, at, b & BTN_UP ? -1 : 1); if (to != at) sfx(m, SFX_SELECT, p); at = to; }
-        P->cur[p] = at < 0 ? p : at;
-        if (b & BTN_A) { if (at >= 0) pair(P, m, p, at); else sfx(m, SFX_MISS, p); }
+    for (int p = 0; p < MAXP; p++) { // in seat order: on the same frame the lower seat gets the one they both want, the other one hears a miss
+        if (!free_(P, m, p)) continue;
+        int them = !m->team[p], at = P->cur[p], b = m->tick >= PICK_WAIT && !P->bot[p] ? m->pressed[p] : 0;
+        if (P->jump[p] < JUMP_WAIT) P->jump[p]++;
+        if (!other(m, p, at)) { // never on someone yet, or they left: the cursor moves by itself, and A waits a moment (a press on its way was meant for them)
+            int to = next_free(P, m, them, p, 1);
+            P->cur[p] = to < 0 ? p : to;
+            P->jump[p] = m->tick < PICK_WAIT ? JUMP_WAIT : 0;
+            if (b & BTN_A) sfx(m, SFX_MISS, p);
+            continue;
+        }
+        if (b & BTN_A) { // only whom the cursor is on: taken (by someone faster) or just moved by itself is a miss, and the cursor stays
+            if (free_(P, m, at) && P->jump[p] >= JUMP_WAIT) pair(P, m, p, at); else sfx(m, SFX_MISS, p);
+            continue;
+        }
+        if (b & (BTN_UP | BTN_DOWN)) { int to = next_free(P, m, them, at, b & BTN_UP ? -1 : 1); if (to >= 0 && to != at) { P->cur[p] = to; sfx(m, SFX_SELECT, p); } }
     }
     if (m->here[0] && m->held[0] & BTN_A && m->tick >= PICK_WAIT && (P->hold || m->pressed[0] & BTN_A)) P->hold++; else P->hold = 0; // only a new press
     if (P->hold >= HOLD_PAIR) pair_rest(P, m);
@@ -639,7 +658,13 @@ static void pick_step(Pong *P, Match *m) {
     if (red == 1 && blue == 1) pair_rest(P, m); // no choice left
     else if (red && blue && all_bots(P, m)) pair_rest(P, m); // only CPUs left: they pair up by themselves
     if (free_on(P, m, 0) && free_on(P, m, 1)) return;
-    P->stage = INTRO; P->timer = 0; // everyone who can play has a partner (someone left over sits out: only after people left)
+    for (int p = 0; p < MAXP; p++) if (free_(P, m, p)) { // left over, because people left: a CPU plays for one who left on the other team, in seat order. The teams start
+        int q = 0;                                        // even, so there always is one (if not, they sit out and watch)
+        while (q < MAXP && (!P->in[q] || m->here[q] || P->table[q] >= 0 || m->team[q] == m->team[p])) q++;
+        if (q == MAXP) continue;
+        pair(P, m, p, q);
+    }
+    P->stage = INTRO; P->timer = 0; // everyone who can play has a partner
     for (int k = 0; k < P->tables; k++) table_start(&P->t[k], m, P->t[k].seat[0], P->t[k].seat[1]);
     for (int p = 0; p < MAXP; p++) P->watch[p] = P->table[p] < 0 ? 0 : -1;
 }
@@ -669,12 +694,7 @@ static void step(void *state, Match *m) {
         int done = 1;
         for (int k = 0; k < P->tables; k++) {
             Table *g = &P->t[k];
-            int a = m->here[g->seat[0]], b = m->here[g->seat[1]];
-            if (g->phase != DONE && (!a || !b)) { // removed: the other one wins the match
-                g->phase = DONE; g->timer = DONE_CHEER; g->forfeit = 1; g->winner = a ? 0 : b ? 1 : -1;
-                g->cheer = 0;
-            }
-            table_step(P, k, m); // also when it's over: they still cheer
+            table_step(P, k, m); // also when it's over: they still cheer. Someone who left: a CPU finishes it
             done &= finished(g);
         }
         for (int p = 0; p < MAXP; p++) if (m->here[p]) { // after their match: Left/Right switches the table they watch
@@ -919,7 +939,7 @@ static void draw_pick(const Pong *P, const Match *m, int me) {
             left += at < 0;
             if (p == me) rect(x - 1, y - h / 2, 107, h, RGB(255, 236, 128));
             else if (at >= 0) rect(x - 1, y - h / 2, 107, h, b ? RGB(176, 184, 208) : RGB(208, 176, 184)); // has a partner: grey
-            if (mine && aim(P, m, me) == p) { frame(x - 1, y - h / 2, 107, h, RGB(232, 40, 48)); frame(x, y - h / 2 + 1, 105, h - 2, RGB(232, 40, 48)); } // your cursor
+            if (mine && P->cur[me] == p) { frame(x - 1, y - h / 2, 107, h, RGB(232, 40, 48)); frame(x, y - h / 2 + 1, 105, h - 2, RGB(232, 40, 48)); } // your cursor
             sprite(&art_mini[m->who[p]], at >= 0 && (m->tick / 16 + p) % 2 ? MINI_CHEER : MINI_DOWN, x + 8, y, 0);
             text_at(x + 20, y + 1, names[m->who[p]], p == me ? RED : DARK);
             if (at >= 0) { // the table they play at: the same number on both sides
@@ -929,6 +949,7 @@ static void draw_pick(const Pong *P, const Match *m, int me) {
         }
     }
     if (me >= 0 && P->table[me] >= 0) { const Table *g = &P->t[P->table[me]]; snprintf(t, sizeof t, "You play %s at table %d!", names[m->who[g->seat[g->seat[0] == me]]], P->table[me] + 1); }
+    else if (mine && other(m, me, P->cur[me]) && !free_(P, m, P->cur[me])) snprintf(t, sizeof t, "%s is taken: pick again!", names[m->who[P->cur[me]]]); // they lost the race
     else snprintf(t, sizeof t, mine ? "Who do you want to play?" : "Everyone picks who they play");
     text(120, 157, t, YELLOW);
     if (P->hold) { rect(70, 147, 100, 3, RGB(16, 24, 72)); rect(70, 147, P->hold * 100 / HOLD_PAIR, 3, RGB(48, 200, 88)); } // seat 0 holds A: the rest at random
@@ -1001,8 +1022,8 @@ static int demo_table(const Table *g, const Match *m, int p, int line) {
 // sooner than a person), so it runs the wrong way a little more often. Every ball (and every serve) is decided once, from a hash of m->seed and the score.
 // Its form (0144): how far off its guess of the ball is, and how often it runs completely the wrong way, an eighth less or more a step
 static int luck(uint32_t seed, int a, int b, int n) { uint32_t h = (seed ^ a * 0x9E3779B1u ^ b * 0x85EBCA6Bu) * 0xC2B2AE35u; h = (h ^ h >> 15) * 0x27D4EB2Fu; return (int)((h ^ h >> 13) % (uint32_t)n); }
-static int cpu_table(const Table *g, const Match *m, int p) {
-    int s = p == g->seat[1], d = side(s), down = m->held[p] & (BTN_A | BTN_B), walk = m->held[p] & (BTN_LEFT | BTN_RIGHT);
+static int cpu_table(const Table *g, const Match *m, int p, int held) { // held: what it held the frame before (m->held[p], or Table.bot for someone who left)
+    int s = p == g->seat[1], d = side(s), down = held & (BTN_A | BTN_B), walk = held & (BTN_LEFT | BTN_RIGHT);
     const Player *me = &g->p[s];
     uint32_t match = m->seed + p * 1299709u, ball = match + g->hits * 7919u + (g->score[0] * 32 + g->score[1]) * 104729u;
     int lead = deuce(g) ? 0 : clampi(g->score[s] - g->score[!s], -3, 4), bold = luck(match, 1, 1, 21) - 10 - lead * 12, // ahead it takes it easy, behind it wakes up
@@ -1044,7 +1065,7 @@ static int cpu(const void *state, const Match *m, int p) {
     const Pong *P = state;
     if (P->stage == PICK) return CPU_MARK;
     if (P->stage != MATCHES || P->table[p] < 0 || finished(&P->t[P->table[p]])) return 0;
-    return cpu_table(&P->t[P->table[p]], m, p);
+    return cpu_table(&P->t[P->table[p]], m, p, m->held[p]);
 }
 static int demo(const void *state, const Match *m, int p, int line) { // the how-to (4 people): in teams the pick and "Get ready" are skipped
     const Pong *P = state;
@@ -1068,37 +1089,27 @@ static int fun(const void *state, const Match *m, char *t, int size) {
     snprintf(t, size, "Longest rally: %d hits", longest);
     return 1;
 }
-// The results page: 1 against 1 "5 points" (as .shows did before 0146); in teams each person's match, "won 5-3", "lost 2-5"
-static void match_text(const Pong *P, int p, char *t, int size, int brief) { // brief 1: "W 5-3", 2: just "5-3" (your points first)
-    const Table *g = &P->t[P->table[p]];
-    int s = g->seat[1] == p, won = g->phase == DONE && g->winner == s, lost = g->phase == DONE && g->winner == !s;
-    static const char *const how[3][3] = { { "%d-%d", "won %d-%d", "lost %d-%d" }, { "%d-%d", "W %d-%d", "L %d-%d" }, { "%d-%d", "%d-%d", "%d-%d" } };
-    if (g->forfeit && won) snprintf(t, size, brief ? "W" : "won");
-    else snprintf(t, size, how[brief][won ? 1 : lost ? 2 : 0], (int)g->score[s], (int)g->score[!s]);
-}
+// The results page: 1 against 1 "5 points" (as .shows did before 0146); in teams each person's match, always with the words (Adam, 0146): "won 5-3",
+// "lost 2-5" (your points first). The room cuts a long name instead (.cut_names). A match that didn't end (the game ended early): just "2-1"
 static int result(const void *state, const Match *m, int p, char *t, int size) {
     const Pong *P = state;
-    char full[24];
-    int brief = 0;
     if (!m->teams) { snprintf(t, size, m->score[p] == 1 ? "%d point" : "%d points", (int)m->score[p]); return 1; }
     if (P->table[p] < 0 || P->stage != MATCHES) return 0;
-    for (int b = 0; b < 2; b++) for (int q = 0; q < MAXP; q++) if (m->here[q] && P->table[q] >= 0 && brief == b) { // the team columns are narrow: "won 5-3" for everyone if it fits next to
-        match_text(P, q, full, sizeof full, b);                                                                   // every name (room.c: 108 pixels), else "W 5-3", else "5-3"
-        brief += 22 + text_width(names[m->who[q]]) + 6 + text_width(full) > 108;
-    }
-    match_text(P, p, t, size, brief);
+    const Table *g = &P->t[P->table[p]];
+    int s = g->seat[1] == p, won = g->phase == DONE && g->winner == s, lost = g->phase == DONE && g->winner == !s;
+    snprintf(t, size, won ? "won %d-%d" : lost ? "lost %d-%d" : "%d-%d", (int)g->score[s], (int)g->score[!s]);
     return 1;
 }
 static int team_result(const void *state, const Match *m, int team, char *t, int size, int brief) { // on top of a team's column: "3 wins", and the points when they decided
-    const Pong *P = state;
+    const Pong *P = state;                                                                            // (brief, it's tight: only the points, the fun line says the rest)
     int w = P->wins[team];
     (void)m;
-    if (P->wins[0] == P->wins[1] && P->points[0] != P->points[1]) snprintf(t, size, brief ? "%d, %d pts" : "%d wins, %d pts", w, (int)P->points[team]);
-    else snprintf(t, size, brief ? "%d" : w == 1 ? "%d win" : "%d wins", w);
+    if (P->wins[0] == P->wins[1] && P->points[0] != P->points[1]) { if (brief) snprintf(t, size, "%d pts", (int)P->points[team]); else snprintf(t, size, "%d wins, %d pts", w, (int)P->points[team]); }
+    else snprintf(t, size, w == 1 ? "%d win" : "%d wins", w);
     return 1;
 }
 
 const GameDef game_pingpong = { "Ping Pong", "First to 5 points, 2 ahead", { "+: Move. You hit by yourself", "A: Hold, let go to serve, smash", "B: The same with your backhand" },
                                 10, 0, SONG_PINGPONG, GAME(Pong), start, step, draw, TEAMS_ALWAYS, icon, demo, cpu, .charge = 1, .shows = SHOWS_SCORE, .unit = "points", .result = result, .fun = fun,
-                                .balance = 1, .add_up = 1, .duel = 1, .team_result = team_result, // 0146: 2 people 1 v 1, 3 to 10 in even teams of 1 v 1 matches
+                                .balance = 1, .add_up = 1, .duel = 1, .team_result = team_result, .cut_names = 1, // 0146: 2 people 1 v 1, 3 to 10 in even teams of 1 v 1 matches
                                 .team_goal = "Win more matches than them", .team_how = { "+: Pick who you play, then move", "A: Hold, let go to serve, smash", "B: The same with your backhand" } };

@@ -100,7 +100,7 @@ static void settle(Room *r, int p) { // gives them the character they point at, 
 static int sides(const Room *r, int side) { int n = 0; for (int p = 0; p < MAXP; p++) n += r->seat[p].on && r->seat[p].side == side; return n; }
 static int party_fits(const Room *r, int g) { // a game Party Mode may pick now. Team Party (0142): only games that can be played in teams, Curling only 1 v 1 or 2 v 2 (.even, max 4), Volleyball at most 3 v 3 (max 6)
     const GameDef *d = games[g];
-    if (d->together || d->max < 4 || d->max < people(r) || d->duel) return 0; // .duel: Ping Pong was never in Party Mode (max 2), and still isn't since it fits 10 (0146)
+    if (d->together || d->max < 4 || d->max < people(r)) return 0; // Ping Pong (.duel) too since it fits 10 (0146): 2 people play it 1 v 1
     return !r->party_teams || (d->teams != TEAMS_NO && (!d->even || sides(r, 0) == sides(r, 1)));
 }
 static void next_game(Room *r) { // Party Mode: a versus or team game (never a together one, Adam 0132) that fits and wasn't played yet
@@ -1422,7 +1422,7 @@ static int draw_team_result(const Room *r, int me, int low) {
     int brief = 0, nb = new_best(r, me) && (!d->own || best_is_own(d)), tagged = 0; // otherwise the "New best" line says it
     for (int p = 0; p < MAXP; p++) if (m->here[p]) { // without the unit for everyone if one doesn't fit
         if (d->own) count_text(num, sizeof num, m->own[p], own_unit(d), 0); else if (!result_text(r, p, num, sizeof num, 0)) continue;
-        brief |= 22 + text_width(names[m->who[p]]) + 6 + text_width(num) > 108;
+        brief |= 22 + text_width(names[m->who[p]]) + 6 + text_width(num) > 108 && !d->cut_names; // .cut_names: the name is cut instead (0146)
     }
     int lists[2][MAXP], ks[2] = { 0, 0 }, totals[2] = { 0, 0 }, places[2] = { MAXP, MAXP }, head_brief = 0;
     for (int b = 0; b < 2; b++) {
@@ -1451,14 +1451,17 @@ static int draw_team_result(const Room *r, int me, int low) {
         text_at(x + 18 + text_width(b ? "Blue" : "Red") + 6, 28, t, YELLOW);
         int pitch = k > 6 ? 124 / k : 20;
         for (int i = 0; i < k; i++) {
-            int p = list[i], y = 38 + pitch / 2 + i * pitch, shown = r->timer >= 10 + i * 8, has = 1;
+            int p = list[i], y = 38 + pitch / 2 + i * pitch, shown = r->timer >= 10 + i * 8, has = 1, n = (int)strlen(names[m->who[p]]);
+            char who[24];
             if (d->own) count_text(num, sizeof num, m->own[p], own_unit(d), brief); else has = result_text(r, p, num, sizeof num, brief);
-            if (p == me && nb && !(has && *num == '+')) tagged = best_tag(x + 22 + text_width(names[m->who[p]]) + 4, x + 108 - (has ? text_width(num) + 4 : 0), y + 1, 0) && pitch >= 12;
+            snprintf(who, sizeof who, "%s", names[m->who[p]]);
+            while (d->cut_names && has && n > 1 && 22 + text_width(who) + 4 + text_width(num) > 108) snprintf(who, sizeof who, "%.*s.", --n, names[m->who[p]]); // "Cher." (0146)
+            if (p == me && nb && !(has && *num == '+')) tagged = best_tag(x + 22 + text_width(who) + 4, x + 108 - (has ? text_width(num) + 4 : 0), y + 1, 0) && pitch >= 12;
             if (!shown) continue;
             if (p == me) rect(x + 2, y - pitch / 2, 110, pitch, RGB(255, 236, 128));
             if (pitch < 16) mini_in(m->who[p], !place && r->timer / 16 % 2 ? MINI_CHEER : MINI_DOWN, x + 12, y - pitch / 2, pitch); // crowded: cut, so they don't cover each other
             else sprite(&art_mini[m->who[p]], !place && r->timer / 16 % 2 ? MINI_CHEER : MINI_DOWN, x + 12, y, 0);
-            text_at(x + 22, y + 1, names[m->who[p]], p == me ? RED : DARK);
+            text_at(x + 22, y + 1, who, p == me ? RED : DARK);
             if (p == me && tagged) best_tag(0, x + 108 - (has ? text_width(num) + 4 : 0), y + 1, 1);
             if (has) text_at(x + 108 - text_width(num), y + 1, num, DARK);
         }
