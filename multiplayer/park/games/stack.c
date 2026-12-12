@@ -284,7 +284,7 @@ static void step(void *state, Match *m) {
 // ---- the picture
 // A cell is its own block: a light top-left edge, a dark bottom-right edge. The sides where its present goes on (16 left, 32 right, 64 up, 128 down) have
 // no dark line, so a present's 4 blocks get one dark line around the whole shape. In 8 px cells a thin line in its own color sits between the blocks.
-static void draw_cell(int x, int y, int v, int s) { // s: 8 in the sleigh, 4 or 5 for "next". The BOW bit is not drawn (0145: no ribbons, no bows)
+static void draw_cell(int x, int y, int v, int s) { // s: 8 in the sleigh, 6 for "next" (4 beside a wide sleigh). The BOW bit is not drawn (0145: no ribbons, no bows)
     int seat = (v & 15) - 1, color = seat_color[seat], low = seat_shade[seat], dark = RGB(24, 16, 40);
     int l = !(v & 16), r = !(v & 32), u = !(v & 64), d = !(v & 128), big = s > 5; // l, r, u, d: 1 where the present ends
     int a = x + l, b = y + u, w = s - l - (r || big), h = s - u - (d || big); // the block inside its lines
@@ -414,7 +414,7 @@ static void draw(const void *state, const Match *m, int me) {
         if (p == me) {
             Piece next = { .shape = g->piece[p].next };
             int up = top_row(next.shape);
-            int s = wide ? 4 : 5, at = wide ? y + 16 : y + 26; // wide: no room for the word
+            int s = wide ? 4 : 6, at = wide ? y + 16 : y + 26; // 6 px blocks, so the shape reads well (0145). wide: no room for the word
             if (!wide) text_at(clampi(side - text_width("Next") / 2, 1, 60), y + 18, "Next", WHITE);
             for (int i = 0; i < shapes[next.shape].n; i++) {
                 int a, b;

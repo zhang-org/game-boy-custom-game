@@ -38,8 +38,9 @@ enum { EXTRA_GAME = 1, EXTRA_PARTY }; // Seat.extra
 // keep, mute: after a pause, see thaw()
 // wish: the choice they want to play + 1, 0: none. extra: a CPU the room added to even out the teams: 1 for one game (GameDef.balance, .add_up), gone again in the lobby;
 // 2 for a whole Team Party (EXTRA_PARTY), gone in the lobby after it. shown: 0 never on the park map yet ("NAME joined!" when they appear), 1 on it, 2 choosing a character again.
-// spare: keeps the fields without gaps
-typedef struct { uint8_t on, locked, cursor, ready, page, place, gain, side, cpu, stand, helped, drops, keep, extra, shown, spare; uint16_t mute; int16_t points, wait, wish; } Seat; // no gaps between the fields, or the copies differ
+// late: joined during "GAME starts in 3..." or the teams screen (0145): not in that game, they walk the map and play the next one. played: played a game of this Party Mode
+// (a Team Party's win only counts for them). spare: keeps the fields without gaps
+typedef struct { uint8_t on, locked, cursor, ready, page, place, gain, side, cpu, stand, helped, drops, keep, extra, shown, late, played, spare; uint16_t mute; int16_t points, wait, wish; } Seat; // no gaps between the fields, or the copies differ
 // Someone on the park map (0145): cell by cell, like single player. cx, cy: the cell they stand on or walk to (32x32 cells of 16 px); left: tenths of a pixel to go
 // to get there. face: FACE_... run: B was held this frame. step: frames walked, for the picture. puff: frames left of the snow puff they appeared in (less than 0: the puff
 // they left in, where they stood). rest: a CPU's wait. sit: the bench they sit on + 1. Their snowball: ball, frames it flies (less than 0: frames its splat still lies on
@@ -56,6 +57,7 @@ typedef struct {
     int32_t deer, glow; // the reindeer someone petted (1 or 2), 0: none; frames its nose still glows
     int32_t picker, boss, starting, kick; // 0145. picker: who has the game cabinet open (seat + 1), 0: nobody. boss: the seat with the host's old powers (who picked the game, or the next
                                           // one by seat when they drop). starting: frames left of "GAME starts in 3...". kick: the boss removes this seat + 1: the room starter's Miyoo does it
+    int32_t poof, poof_x, poof_y;         // a CPU that gave its seat to someone who joined: frames left of its puff of snow, and where (map pixels, the feet's middle)
     int32_t party_teams, tally[2], decider; // Team Party (0142): Party Mode's Teams setting, 0 everyone for themselves, 1 random teams, 2 choose; each team's party points; Deciders played so far
     int32_t gone, wait, pause, thaw, excuse; // who is silent (bits), for whom the game waits, who paused it (seat + 1), frames left of the 3-2-1 after it, frames in which being gone doesn't count
     int32_t news, news_who, news_at;         // the last thing to tell everyone, about which character, and when

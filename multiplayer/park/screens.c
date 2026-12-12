@@ -262,6 +262,33 @@ static void team_party_shots(void) {
     play(30, 0, 0); one(0, BTN_A); if (r->phase != TEAMS || r->seat[0].ready) printf("team party: started with 8 on a team\n"); see(0); see(4); // 0143: the host presses A, everyone sees why it won't start
     order = ORDER_GO; play(1, 0, 0); if (r->phase != TEAMS) printf("team party: the hold-to-go started with 8 on a team\n");
 }
+static int has_item(int act) { leaving = 1; build_menu(); leaving = 0; for (int i = 0; i < items; i++) if (item[i].act == act) return 1; return 0; }
+static void review_shots(void) { // Adam's answers to the review of 0145 (2026-12-12)
+    printf("review: from screen %d\n", count + 1);
+    int fort = named("Snow Fort");
+    open_room(4, fort); crowd = 5; { Row row = { .present = 31 }; row.in[4] = ALYSSA; room_step(r, &row); } play(40, 0, 0); see(0); // the picker's cabinet menu: "NAME joined!" under its top box
+    r->picking = 3; r->game = PARTY; see(0); r->picking = 0; r->game = fort; // Party Mode's settings box too
+    ui_browse = fort; ui_browse_tab = TAB_ALL; net.seat = 1; see(1); ui_browse = -1; // someone watching
+    crowd = 2; mode = NEAR; room_start(r, 7, 0); play(60, 0, 0); add_cpus(2, 8); play(2, 0, 0); // CPUs close together near the cabinet: close ones share a tag, "CPU x2"
+    r->walk[0] = (Walker){ .cx = 15, .cy = 19, .face = FACE_UP }; r->walk[2] = (Walker){ .cx = 14, .cy = 18, .face = FACE_RIGHT }; r->walk[3] = (Walker){ .cx = 15, .cy = 18, .face = FACE_RIGHT, .left = 90 };
+    r->walk[4] = (Walker){ .cx = 16, .cy = 18, .face = FACE_LEFT, .left = 60 }; r->walk[5] = (Walker){ .cx = 16, .cy = 19, .face = FACE_UP, .left = 120 }; r->walk[6] = (Walker){ .cx = 13, .cy = 18, .face = FACE_DOWN };
+    r->walk[7] = (Walker){ .cx = 14, .cy = 19, .face = FACE_UP, .left = 140 }; see(0);
+    open_room(3, fort); { Row row = { .present = 7, .in = { BTN_A } }; room_step(r, &row); row.in[0] = 0; for (int f = 0; f < 60; f++) room_step(r, &row); } // "starts in 3...", and someone joins: they play the next game
+    crowd = 4; { Row row = { .present = 15 }; row.in[3] = ALYSSA; room_step(r, &row); row.in[3] = 0; room_step(r, &row); room_step(r, &row); } see(3); see(0);
+    if (!r->seat[3].late || !r->starting) printf("review: a late joiner called off the start\n");
+    play(200, 0, 0); if (r->phase != HOWTO || r->m.here[3]) printf("review: the game didn't start without the late joiner\n");
+    // the cabinet's CPUs with a person who takes a CPU's seat: a puff where the CPU stood
+    crowd = 2; room_start(r, 7, 0); play(60, 0, 0); add_cpus(2, 10); play(2, 0, 0); r->walk[0] = (Walker){ .cx = 15, .cy = 19, .face = FACE_UP }; r->walk[4] = (Walker){ .cx = 14, .cy = 19, .face = FACE_DOWN };
+    { Row row = { .present = 1 | 2 | 16 }; row.in[4] = pick_order[4]; room_step(r, &row); row.in[4] = 0; for (int f = 0; f < 8; f++) room_step(r, &row); } see(0);
+    // "Someone can't play?": never on the park map, only from the 3-2-1 to the podium
+    open_room(3, fort); one(0, BTN_B); net.seat = 0; hosting = 1; if (has_item(PEOPLE)) printf("review: \"Someone can't play?\" on the park map\n");
+    to_play(3, fort, 60); net.seat = 0; if (!has_item(PEOPLE)) printf("review: no \"Someone can't play?\" in a game\n");
+    while (r->phase != RESULT) play(1, 0, 0); play(100, 0, 0); if (!has_item(PEOPLE)) printf("review: no \"Someone can't play?\" on the results\n");
+    // the connection screens' new words
+    net.status = NET_OFF; go(MENU); shot(); join_tab = NEAR; room_count = 0; go(ROOMS); shot(); join_tab = FAR; go(CODE); strcpy(code, "4700"); shot();
+    say("No room has that code.\nAsk for the code again.", CODE); shot(); say("You were taken\nout of the room.", MENU); shot();
+    to_play(2, fort, 30); net.lost = 1; see(1); net.lost = 0;
+}
 int main(int argc, char **argv) {
     ticks = 100;
     if (argc > 1) dir = argv[1];
@@ -276,7 +303,7 @@ int main(int argc, char **argv) {
     rooms[2] = (struct Listed){ "", CHARLY, 0, 10, 10, 1, 6 }; rooms[3] = (struct Listed){ "XPark-A2-12", LILLIAN, 3, -1, 10, 0, 0 };
     shot(); cursor = 3; shot(); join_tab = NEAR; shot();
     join_tab = FAR; strcpy(wifi_name, "URHome"); go(CODE); strcpy(code, "4700"); cursor = 2; shot();
-    say("No room has that code.\nAsk the host for it again.", CODE); shot();
+    say("No room has that code.\nAsk for the code again.", CODE); shot();
     hosting = 1; go(LINKING); shot();
     strcpy(code, "4702");
     open_room(1, PARTY); mode = FAR; see(0); open_room(4, PARTY); mode = LAN; strcpy(wifi_name, "Adam's iPhone Super Long Network Name"); see(0); mode = FAR; strcpy(wifi_name, "URHome"); see(0);
@@ -320,6 +347,6 @@ int main(int argc, char **argv) {
     for (int p = 0; p < 10; p++) r->seat[p].points = 3 + (p * 7) % 11;
     r->phase = PODIUM; r->timer = 400; see(8); see(0);
 done:
-    park_shots(); extras_shots(); again_shots(); team_shots(); waiting(); wishes_shots(); records_shots(); team_party_shots();
+    park_shots(); extras_shots(); review_shots(); again_shots(); team_shots(); waiting(); wishes_shots(); records_shots(); team_party_shots();
     printf("%d screens\n", count);
 }

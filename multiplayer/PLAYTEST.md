@@ -12,7 +12,7 @@ For Adam and Charly. Bots found what was broken or unfair; only you can tell if 
 
 ## Alone, with CPUs
 
-Host a game, go Up into the characters and press A on some of them. Then Start.
+Open a room, go Up into the characters and press A on some of them. Then Start.
 
 - Is it clear how to add a CPU, without reading this?
 - Which CPUs are too good, too bad or odd? Since version 12 a first-time player should beat a CPU about half the time.
@@ -42,6 +42,11 @@ Host a game, go Up into the characters and press A on some of them. Then Start.
 - Teams: are 2 against 1 and 3 against 2 fair?
 - Hand it to someone who never played, and say nothing. Where do they get stuck?
 
+## New in version 24
+The park map is the lobby (decision 0145). Only a few things here need more than one Miyoo:
+1. **A full room:** with 10 real people in a room (no CPUs), an 11th Miyoo presses "Join a room". It should say the room is full. With 9 people and a CPU, the 10th person takes the CPU's seat (a puff of snow) and gets in. Bots can't test 11 Miyoos, so only you can.
+2. **CPU tags in a crowd:** add many CPUs and let them walk round the cabinet. CPUs standing close share one tag ("CPU x2", "CPU x3"). Is "PLAY" on the cabinet still easy to see? Can you tell who is a CPU?
+
 ## Listen
 
 Nobody has heard the new songs and sounds yet. Which ones are too loud, ugly or annoying? Least sure: the crowd's cheer and "aww", and the rumbles.
@@ -68,7 +73,7 @@ Nobody has heard the new songs and sounds yet. Which ones are too loud, ugly or 
 13. **Holding A:** as the host, be ready on a how-to while the other one isn't, then hold A. A bar fills and it asks if you're sure. Is 1.5 seconds right?
 14. **CPUs:** go Up to the characters, press R, then L.
 15. **Room code:** A goes to the next number. Does it feel natural?
-16. **Leave a room and press "Join a game":** the cursor should go to that room by itself.
+16. **Leave a room and press "Join a room":** the cursor should go to that room by itself.
 17. **Snow Fort with two people:** 5 hearts each. Long enough, or too long?
 
 ## New in version 12
@@ -145,7 +150,7 @@ From Adam's fourth feedback round (decision 0134). Tuned with bots only again: f
 
 **Menus**
 1. **Play again:** finish any single game (not Party Mode). In the bottom line the host has "Play again" and "Back to the lobby": Left/Right picks, A chooses, B takes it back. It starts on Back to the lobby. A guest sees "A: Ready  Next: ..." with the host's choice. Play again starts the same game at the how-to, with the same people, CPUs and teams (also the CPU that evened the teams). Next time the choice is already on Play again.
-2. **Host skip:** on a how-to, teams or results page, the host holds A until the green bar is full: it goes on at once, no "are you sure?". (START, "Don't wait any longer" still asks.)
+2. **Skip by holding A:** on a how-to, teams or results page, whoever picked the game (the host before version 24) holds A until the green bar is full: it goes on at once, no "are you sure?". (START, "Don't wait any longer" still asks.)
 3. **Button delay:** on far away or a slow hotspot, the games below that judge timing (Ping Pong, Stop the Clock, Curling, Volleyball) should feel as on one Miyoo. Snow Brawl doesn't correct for it: say if it feels slow.
 
 **Versus**

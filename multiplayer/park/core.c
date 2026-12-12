@@ -303,11 +303,11 @@ static void linking(void) { // runs until we are in the room
         stage = 2;
     } else if (stage == 2 && !hosting && since % 10 == 5) {
         int s = status("farstatus");
-        if (s < 0) fail("No room has that code.\nAsk the host for it again.");
+        if (s < 0) fail("No room has that code.\nAsk for the code again.");
         if (s <= 0) return;
         read_lines("far", l);
         char *colon = strchr(l[0], ':');
-        if (!colon) { fail("No room has that code.\nAsk the host for it again."); return; }
+        if (!colon) { fail("No room has that code.\nAsk for the code again."); return; }
         *colon = 0;
         link_host_is(inet_addr(l[0]), atoi(colon + 1));
         enter();
@@ -523,7 +523,7 @@ static void build_menu(void) {
         if (playing && r->m.endless && !(boss_ && wait) && !map) add_item(TOP5, 0, "High scores");
         if (boss_ && wait && !playing) add_item(DO_GO, 0, "Don't wait any longer");
         if (boss_ && wait && playing) about(first);
-        else if (boss_ && humans(r) > 2 - (me != 0)) add_item(PEOPLE, 0, "Someone can't play?"); // never about yourself or the room starter
+        else if (boss_ && (playing || r->phase == RESULT || r->phase == PODIUM) && humans(r) > 2 - (me != 0)) add_item(PEOPLE, 0, "Someone can't play?"); // only from the 3-2-1 to the podium: on the park map nobody has special powers (0145). Never about yourself or the room starter
         if (boss_ && !lobby) add_item(DO_LOBBY, 0, "Back to the park");
     }
     add_item(TO_SETTINGS, 0, "Settings");
@@ -652,7 +652,7 @@ static void in_room(int held, int press, int time) { // time: see dpad_time()
     if (!hosting && on) find_host();
     if (net.status == NET_ON && joined && net.base.phase == RESULT && net.base.m.here[net.seat] && scores_add(&net.base, net.seat) >= 0) beep = SFX_RECORD; // base: certain, not a guess. The fanfare: a new top 5 run on this Miyoo
     if (net.status == NET_ON && joined && net.base.phase == PODIUM) scores_party(&net.base, net.seat); // Party Mode's winner (0140)
-    const char *why = net.status == NET_CLOSED ? "The host closed the room." : net.status == NET_OUT ? "The host took you\nout of the room." : net.status == NET_LOST ? "Couldn't join that room.\nIs the host still there?" :
+    const char *why = net.status == NET_CLOSED ? "The room was closed." : net.status == NET_OUT ? "You were taken\nout of the room." : net.status == NET_LOST ? "Couldn't join that room.\nIs it still open?" :
         net.status == NET_FULL ? "That room is full." : net.status == NET_OLD ? "The other Miyoo has a different\nChristmas Park. Both need the\nnewest version." : NULL;
     if (why) { fail(why); if (joined) back = MENU; }
 }
@@ -762,7 +762,7 @@ static void draw_screen(void) {
         break;
     case WHO: ui_who(cursor, 0, ticks); ui_hint("A: That's me!  B: Back"); break;
     case MENU: {
-        static const char *const what[4][2] = { { "Host a game", "Open a room for the others" }, { "Join a game", "Find a room, or enter a code" }, { NULL, "Not you? Change it here" }, { "Settings", "Music, sounds, who you are" } };
+        static const char *const what[4][2] = { { "Open a room", "The others join you there" }, { "Join a room", "Find a room, or enter a code" }, { NULL, "Not you? Change it here" }, { "Settings", "Music, sounds, who you are" } };
         ui_page("Multi-player", ticks);
         for (int i = 0; i < 4; i++) { // 4 short cards
             int y = 19 + i * 36, hop = i == cursor ? ticks / 16 & 1 : 0;
@@ -803,8 +803,8 @@ static void draw_screen(void) {
             if (i == cursor) { rect(x + 4, 56, 32, 40, RGB(255, 236, 168)); ui_arrow(x + 20, 41 - hop, 1, RGB(248, 200, 32)); ui_arrow(x + 20, 110 + hop, 0, RGB(248, 200, 32)); }
             text_big(x + 21, 78, one, i == cursor ? RED : DARK, 2);
         }
-        text(120, 124, "Ask the host for the 4 numbers.", WHITE); text(120, 138, "Up/Down: Change the number", YELLOW);
-        text(120, 154, wifi_line("On Wi-Fi: ", 224), wifi_status() < 0 && !wifi_name[0] ? RED : WHITE);
+        text(120, 120, "Ask whoever opened the room", WHITE); text(120, 132, "for the 4 numbers", WHITE); text(120, 145, "Up/Down: Change the number", YELLOW); // 0145: nobody is "the host"
+        text(120, 157, wifi_line("On Wi-Fi: ", 224), wifi_status() < 0 && !wifi_name[0] ? RED : WHITE);
         ui_hint(cursor < 3 ? "A: Next  B: Back  L/R: Tabs" : wifi_status() == 1 ? "A: Join  B: Back  L/R: Tabs" : "Wait for Wi-Fi  B: Back  L/R: Tabs");
         break;
     case ROOMS: { // two rooms at a time, under the tabs and a line that says where it looks
@@ -832,7 +832,7 @@ static void draw_screen(void) {
             waves(120, 61); sprite(&art_people[me_chr], walk_frame(ticks), 120, 71, 0);
             if (off) { text(120, 101, "Connect it to Wi-Fi", RED); text(120, 116, "in Onion's Settings", DARK); }
             else if (lan && wifi_status() != 1) { text(120, 101, dots("Getting on Wi-Fi"), RED); text(120, 116, "Then it looks for rooms", DARK); }
-            else { text(120, 101, dots("Looking for rooms"), RED); text(120, 116, "Ask someone to press \"Host a game\"", DARK); }
+            else { text(120, 101, dots("Looking for rooms"), RED); text(120, 116, "Ask someone to press \"Open a room\"", DARK); }
             if (lan && !off && wifi_name[0] && since > 600) { text(120, 141, "No rooms? Both need this Wi-Fi.", YELLOW); text(120, 155, "Some Wi-Fi blocks it: try Nearby", YELLOW); } // school or hotel Wi-Fi keeps devices apart
         }
         ui_hint(!room_count ? "B: Back  L/R: Tabs" : full(&rooms[cursor]) ? top && since - top < 120 ? "Sorry, that room is full!" : "This room is full  B: Back  L/R: Tabs" :
@@ -855,7 +855,7 @@ static void draw_screen(void) {
         if (net.lost) {
             shade(0, 0, GW, GH, RGB(16, 24, 72), 16);
             box(16, 56, 208, 56);
-            text(120, 76, dots("Waiting for the host"), RED); text(120, 92, "This Miyoo keeps trying", DARK);
+            text(120, 76, dots("Waiting for the room"), RED); text(120, 92, "This Miyoo keeps trying", DARK);
             ui_hint("START: Menu");
         }
         if (leaving == 5) draw_settings(who_ok(), net.seat >= 0 ? pick_order[net.live.seat[net.seat].cursor] : me_chr);
