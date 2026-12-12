@@ -94,3 +94,22 @@ player's color. No ribbons or bows. The "next" preview uses the same look.
   high scores and wins still count.
 - Far away (relay) and Home Wi-Fi rooms, not only Nearby; a reconnect after a drop lands you back where you were.
 - `PARK_VERSION` goes to 24: version 23 Miyoos refuse version 24 rooms.
+
+## Adam's answers to the review (2026-12-12)
+
+- **A CPU makes room:** when all 10 seats are taken and some are CPUs, a joining person takes a CPU's seat (the CPU
+  leaves with a puff of snow). A room is only full with 10 real people. The join card counts people, "n of 10".
+- **Late joiners wait:** someone who joins during the 3-second "starts in 3..." or the teams screen doesn't cancel
+  it. The game goes on without them; they walk the map and play the next one.
+- **"Someone can't play?" only during a game:** from the 3-2-1 to the end of the results (and the podium). On the
+  park map nobody has special powers.
+- **"Open a room" instead of "Host":** "Open a room", "Ask whoever opened the room for the 4 numbers", "Waiting for
+  the room" (and the like) on the connection screens.
+- *(agent's calls, Adam can change them)*
+  - Party Mode's pages between games work like a single game's results: only the picker presses A, nobody else
+    needs to press Ready.
+  - A Team Party win only counts for people who played at least one of its games.
+  - The picker keeps the cabinet through short connection hiccups (up to 1 second, like pausing does).
+  - "NAME joined!" and "is picking" never cover the cabinet menu's top box: they move below it while it is open.
+  - CPU tags never overlap: they move apart when people stand close.
+  - Present Stack's "next" preview uses 6-pixel blocks, so the shapes read better.
