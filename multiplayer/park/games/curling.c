@@ -1,5 +1,5 @@
 // Curling, like real curling (0134): two teams, red and blue, 1 against 1 or 2 against 2 (2 or 4 people), seen from above.
-// Every end each team slides 4 stones, the teams taking turns (1 v 1: 4 stones each; 2 v 2: 2 each, teammates taking turns).
+// Every end each team slides 4 stones, the teams taking turns (1 v 1: 4 stones each; 2 v 2: 2 each, one after the other: each throws 2 in a row, the teams still taking turns).
 // On your turn: up and down aim, left and right pick the curl (very strong, strong and plain left, straight, and the same
 // to the right: 7 choices). A dotted line shows where the stone goes, bending with the curl, with an arrow at its end.
 // Hold A: a marker runs out along the line and back (slower since 0134), and where it is when you let go is where the stone
@@ -87,13 +87,14 @@ static int in_house(const Stone *s) { return s->live && dist_s(s) < (RING1 + R) 
 static int team_color(int t) { return t ? RGB(56, 112, 232) : RGB(224, 56, 56); } // the room's team colors
 static int team_shade(int t) { return t ? RGB(24, 56, 144) : RGB(136, 24, 32); }
 
-// who throws turn i: the team's people take turns (a different one starts each end)
+// who throws turn i: each of the team's people throws 2 stones in a row, then the next one (Adam, 2026-12-12; a different one starts each end).
+// The teams still take turns stone by stone: R1 B1 R1 B1 R2 B2 R2 B2
 static int thrower_for(const Curl *g, const Match *m, int i) {
     if (i < 0 || i >= g->turns) return -1;
     int team = g->order[i], k = 0, list[MAXP], n = 0;
     for (int j = 0; j < i; j++) k += g->order[j] == team;
     for (int p = 0; p < MAXP; p++) if (m->here[p] && g->side[p] == team) list[n++] = p;
-    return n ? list[(k + g->end) % n] : -1;
+    return n ? list[(k / 2 + g->end) % n] : -1;
 }
 static int same_side(const Curl *g, int p, int q) { return p == q || (p >= 0 && q >= 0 && g->side[p] == g->side[q]); }
 
