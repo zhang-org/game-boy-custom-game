@@ -439,7 +439,7 @@ static void pingpong_teams(void) { // Ping Pong in teams (0146): 3 against 3 pic
     int g = -1;
     for (int k = 0; k < game_count; k++) if (!strcmp(games[k]->name, "Ping Pong")) g = k;
     if (g < 0) return;
-    begin(6, g, bad); tap(0, BTN_A); until(PLAY); run(1000); assert(H.m.teams && H.phase == PLAY && !H.m.over);
+    begin(6, g, bad); start(); until(PLAY); run(1000); assert(H.m.teams && H.phase == PLAY && !H.m.over);
     for (int i = 0; i < 6; i++) { press[i] = BTN_A; press_for[i] = 20; }
     run(3000); all_same("Ping Pong in teams: everyone picks at once on bad Wi-Fi");
     for (int i = 1; i < 6; i++) { lazy[i] = 1; net_order(&net[0], ORDER_CPU | seat_of(i)); run(300); }
@@ -448,7 +448,7 @@ static void pingpong_teams(void) { // Ping Pong in teams (0146): 3 against 3 pic
     all_same("Ping Pong in teams: CPUs play for five, every match ends");
     for (int n = 2; n <= 3; n++) { // Party Mode has Ping Pong since 0146: 2 people 1 v 1, 3 in teams with a CPU; it never stalls the party
         int played = 0;
-        begin(n, game_count, (struct Wifi){ 6, 20, 2, 400 }); tap(0, BTN_A);
+        begin(n, game_count, (struct Wifi){ 6, 20, 2, 400 }); start();
         for (int k = 0; k < 20000 && H.phase != PODIUM; k++) { run(100); if (H.phase == PLAY && H.game == g) { played = 1; assert(H.m.teams == (n > 2)); } }
         assert(played && H.phase == PODIUM);
         all_same(n > 2 ? "Party Mode: Ping Pong in teams for 3" : "Party Mode: Ping Pong 1 v 1 for 2");
