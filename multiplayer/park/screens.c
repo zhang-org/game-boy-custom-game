@@ -232,6 +232,19 @@ static void party_to(int phase_, int win) { // plays the room on until phase_; a
         play(1, r->phase == RESULT && r->timer > 200 && r->timer % 2 ? BTN_A : 0, 0);
     }
 }
+// Ping Pong in teams (0146): the pick screen when a pick lost the race, and the results for 10 with every long name ("won 5-3", names cut instead)
+static void step_rows(int frames, const uint16_t *in) { for (int f = 0; f < frames; f++) { Row row = { .present = (1 << crowd) - 1 }; for (int p = 0; p < crowd; p++) row.in[p] = f == frames - 1 ? in[p] : 0; room_step(r, &row); } }
+static void pingpong_shots(void) {
+    int pong = named("Ping Pong");
+    uint16_t in[MAXP] = { 0 };
+    to_play(6, pong, 30); // 3 against 3 on the pick screen: every red presses A on the same frame, so two reds that point at the same blue: one gets them, one misses
+    for (int p = 0; p < MAXP; p++) in[p] = p < crowd && !r->m.team[p] ? BTN_A : 0;
+    step_rows(2, in); play(10, 0, 0);
+    for (int p = 0; p < crowd; p++) see(p);
+    open_room(1, pong); add_cpus(1, 10); play(1, BTN_A, 0); ready(); // 5 against 5 with every name, to the results: the host picks, serves now and then
+    for (int f = 0; f < 60 * 60 * 20 && r->phase != RESULT; f++) { Row row = { .present = 1 }; row.in[0] = f % 40 < 20 && f % 400 < 300 ? BTN_A : 0; room_step(r, &row); }
+    play(150, 0, 0); see(0);
+}
 static void team_party_shots(void) {
     int penguin = named("Penguin Slide");
     open_room(4, PARTY); r->focus = 3; one(0, BTN_A); see(0); // the settings box: Games
@@ -347,6 +360,6 @@ int main(int argc, char **argv) {
     for (int p = 0; p < 10; p++) r->seat[p].points = 3 + (p * 7) % 11;
     r->phase = PODIUM; r->timer = 400; see(8); see(0);
 done:
-    park_shots(); extras_shots(); review_shots(); again_shots(); team_shots(); waiting(); wishes_shots(); records_shots(); team_party_shots();
+    pingpong_shots(); park_shots(); extras_shots(); review_shots(); again_shots(); team_shots(); waiting(); wishes_shots(); records_shots(); team_party_shots(); // pingpong_shots first: records_shots dresses games (dressed[] holds 8)
     printf("%d screens\n", count);
 }
