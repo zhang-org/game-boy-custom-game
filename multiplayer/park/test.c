@@ -400,22 +400,36 @@ static void stories(void) {
 }
 static void wish_(int i, int b) { press[i] = b; press_for[i] = 12; run(500); }
 static int wants(int i) { for (int k = 1; k < n_dev; k++) if (net[k].status == NET_ON) assert(net[k].live.seat[seat_of(i)].wish == H.seat[seat_of(i)].wish); return H.seat[seat_of(i)].wish - 1; } // the same on every device. -1: nothing
-static void wish_stories(void) { // Stop the Clock 0, Ping Pong 1 (2 people), Ice Hockey 2
+static void wish_stories(void) { // Stop the Clock 0, Ping Pong 1 (2 to 10 people, 0146), Ice Hockey 2
     struct Wifi ok = { 6, 20, 2, 400 }, bad = { 15, 50, 10, 100 };
     begin(4, 0, ok);
     wish_(1, WISH(2)); assert(wants(1) == 2 && top_wish(&H) == 2); wish_(1, WISH(PARTY)); assert(wants(1) == PARTY && top_wish(&H) == PARTY); wish_(1, NO_WISH); assert(wants(1) < 0 && top_wish(&H) < 0);
     wish_(0, WISH(2)); wish_(2, WISH(0 | ENDLESS)); wish_(3, WISH(20)); assert(wants(0) < 0 && wants(2) < 0 && wants(3) < 0); // the host, and games that don't exist
-    wish_(1, WISH(1)); wish_(2, WISH(1)); wish_(3, WISH(2)); assert(wants(1) == 1 && top_wish(&H) == 2 && H.phase == LOBBY && !H.game && !H.picking && !H.focus && H.seat[1].locked); // Ping Pong doesn't fit 4 people
+    wish_(1, WISH(1)); wish_(2, WISH(1)); wish_(3, WISH(2)); assert(wants(1) == 1 && top_wish(&H) == 1 && H.phase == LOBBY && !H.game && !H.picking && !H.focus && H.seat[1].locked); // Ping Pong fits 4 people since 0146: two wish it
     all_same("wishes: set, moved, taken back; nothing else changes");
     int s = seat_of(3); cut[3] = 1; run(5000); assert(H.gone && wants(3) == 2); cut[3] = 0; run(1500); assert(seat_of(3) == s && wants(3) == 2);
     cut[3] = 1; run(5000); move_house(3); cut[3] = 0; run(2000); assert(!H.gone && wants(3) == 2); all_same("a wish stays when the connection drops");
-    net_leave(&net[3]); run(500); assert(top_wish(&H) == -1); net_join(&net[3], air_send, &ids[3], 3, 103); run(1500); assert(humans(&H) == 4 && wants(3) < 0); all_same("a wish goes when they leave");
+    net_leave(&net[3]); run(500); assert(top_wish(&H) == 1); // 1 and 2 still wish Ping Pong (fits 3 since 0146)
+    net_join(&net[3], air_send, &ids[3], 3, 103); run(1500); assert(humans(&H) == 4 && wants(3) < 0); all_same("a wish goes when they leave");
     wish_(1, WISH(0)); wish_(2, WISH(2)); wish_(3, WISH(PARTY)); lazy[1] = 1;
     press[0] = BTN_A; press_for[0] = 8; run(30); press[1] = WISH(19); press_for[1] = 60; run(3000); assert(H.phase == HOWTO && !H.seat[seat_of(1)].page && !H.seat[seat_of(1)].ready && wants(1) == 0); // still sending a wish when the host starts: not a button
     lazy[1] = 0; until(PLAY); run(300); assert(wants(1) < 0 && wants(2) == 2 && wants(3) == PARTY); until(LOBBY); assert(wants(2) == 2); all_same("a wish goes once the game was played");
     begin(4, PARTY, ok); wish_(1, WISH(0)); wish_(2, WISH(2)); wish_(3, WISH(PARTY)); tap(0, BTN_A); until(PLAY); run(300); assert(wants(3) < 0 && (wants(1) < 0) == !H.game && (wants(2) < 0) == (H.game == 2)); all_same("Party Mode, and the games in it");
     begin(10, 0, bad); for (int i = 1; i < 10; i++) { press[i] = WISH(i % 3 ? 2 : PARTY); press_for[i] = 12; } run(2000); for (int i = 1; i < 10; i++) assert(wants(i) == (i % 3 ? 2 : PARTY));
     assert(top_wish(&H) == 2); cut[4] = 1; run(4000); for (int i = 1; i < 10; i += 2) { press[i] = NO_WISH; press_for[i] = 12; } run(2000); cut[4] = 0; run(3000); assert(wants(4) == 2 && wants(5) < 0 && wants(6) == PARTY); all_same("10 people wish at once on bad Wi-Fi");
+}
+static void pingpong_teams(void) { // Ping Pong in teams (0146): 3 against 3 pick their partners at the same moment on bad Wi-Fi, then CPUs play for everyone but the host
+    struct Wifi bad = { 15, 50, 10, 100 };
+    int g = -1;
+    for (int k = 0; k < game_count; k++) if (!strcmp(games[k]->name, "Ping Pong")) g = k;
+    if (g < 0) return;
+    begin(6, g, bad); tap(0, BTN_A); until(PLAY); run(1000); assert(H.m.teams && H.phase == PLAY && !H.m.over);
+    for (int i = 0; i < 6; i++) { press[i] = BTN_A; press_for[i] = 20; }
+    run(3000); all_same("Ping Pong in teams: everyone picks at once on bad Wi-Fi");
+    for (int i = 1; i < 6; i++) { lazy[i] = 1; net_order(&net[0], ORDER_CPU | seat_of(i)); run(300); }
+    for (int k = 0; k < 3000 && H.phase != FINISH && H.phase != RESULT; k++) { press[0] = k & 1 ? BTN_A : 0; press_for[0] = 30; run(500); } // the host serves now and then
+    until(RESULT); assert(H.m.teams && count_here(&H.m) == 6);
+    all_same("Ping Pong in teams: CPUs play for five, every match ends");
 }
 static int held_for; // the host's finger on A for some frames, like core.c counts it
 static void finger(int frames, int b) { press[0] = b; press_for[0] = 9999; for (int was = net[0].clock, last = held_for < 0; frames > 0; run(1)) if (net[0].clock != was) { was = net[0].clock; held_for = hold_on(&H, held_for < 0 ? 0 : held_for, b, last ? 0 : b); last = 1; frames--; } press_for[0] = b ? 9999 : 0; }
@@ -610,7 +624,7 @@ int main(int argc, char **argv) {
     if (argc < 2) return 1;
     setvbuf(stdout, NULL, _IONBF, 0); // a failed check still shows the lines before it
     if (!strcmp(argv[1], "net")) {
-        guesses(); pause_buttons(); chosen_teams(); team_parties(); hints(); records(); wish_stories(); hold_stories(); stories();
+        guesses(); pause_buttons(); chosen_teams(); team_parties(); hints(); records(); wish_stories(); hold_stories(); pingpong_teams(); stories();
         for (int g = 0; g < game_count; g++) { again_stories(g); alone_story(g, HOWTO); alone_story(g, COUNT); }
         printf("  ok: Play again in %d games, also when someone leaves or joins on the results; alone in the how-to or 3-2-1: the lobby\n", game_count);
         struct Wifi good = { 3, 6, 0, 0 }, ok = { 6, 20, 2, 400 }, bad = { 15, 50, 10, 100 }, hotspot = { 60, 70, 5, 60 }, steady = { 70, 10, 1, 0 };

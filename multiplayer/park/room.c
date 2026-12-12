@@ -100,7 +100,7 @@ static void settle(Room *r, int p) { // gives them the character they point at, 
 static int sides(const Room *r, int side) { int n = 0; for (int p = 0; p < MAXP; p++) n += r->seat[p].on && r->seat[p].side == side; return n; }
 static int party_fits(const Room *r, int g) { // a game Party Mode may pick now. Team Party (0142): only games that can be played in teams, Curling only 1 v 1 or 2 v 2 (.even, max 4), Volleyball at most 3 v 3 (max 6)
     const GameDef *d = games[g];
-    if (d->together || d->max < 4 || d->max < people(r)) return 0;
+    if (d->together || d->max < 4 || d->max < people(r) || d->duel) return 0; // .duel: Ping Pong was never in Party Mode (max 2), and still isn't since it fits 10 (0146)
     return !r->party_teams || (d->teams != TEAMS_NO && (!d->even || sides(r, 0) == sides(r, 1)));
 }
 static void next_game(Room *r) { // Party Mode: a versus or team game (never a together one, Adam 0132) that fits and wasn't played yet
@@ -163,6 +163,7 @@ static void random_teams(Room *r) {
 // How the chosen game is played: 0 everyone for themselves, 1 random teams, 2 choose
 static int team_mode(const Room *r) {
     int can = r->game == PARTY || r->endless ? TEAMS_NO : games[r->game]->teams;
+    if (can == TEAMS_ALWAYS && games[r->game]->duel && people(r) <= 2) return 0; // Ping Pong (0146): 2 people play plain 1 v 1
     return can == TEAMS_ALWAYS ? r->team_mode == 2 && !games[r->game]->even ? 2 : 1 : can == TEAMS_CAN && people(r) > 2 ? r->team_mode : 0;
 }
 static void open_game(Room *r, int teams) { // teams: 0 none, 1 random, 2 chosen by hand, 3 the same teams as last time ("Play again", 0134, and a Team Party's games)
@@ -207,7 +208,7 @@ static void open_party_game(Room *r) { // games that can be played either way ar
     drop_extras(r, 0);
     if (r->party_teams) { party_teams_again(r); next_game(r); open_game(r, 3); return; }
     next_game(r);
-    open_game(r, games[r->game]->teams == TEAMS_ALWAYS);
+    open_game(r, games[r->game]->teams == TEAMS_ALWAYS && !(games[r->game]->duel && people(r) <= 2)); // .duel: 1 v 1 for 2 (0146)
 }
 static void finish(Room *r) { // places, and Party Mode's points
     static const int8_t prize[4] = { 5, 3, 2, 1 };
@@ -246,6 +247,11 @@ static void play_again(Room *r) { // "Play again" (0134): the same game with the
     if (people(r) < least(choice(r)) || people(r) > lobby_size(r->game)) { to_lobby(r); return; }
     if (shuffle) { even_out(r); balance(r); }
     if (r->m.teams && games[r->game]->even && sides(r, 0) != sides(r, 1)) { to_lobby(r); return; } // Curling: never uneven
+    if (games[r->game]->duel) { // Ping Pong (0146): 2 people play 1 v 1, more in teams. When that changed on the way: random teams, or 1 v 1 without the CPU that evened them out
+        int real = people(r);
+        for (int p = 0; p < MAXP; p++) real -= r->seat[p].on && r->seat[p].extra == EXTRA_GAME;
+        if ((real > 2) != !!r->m.teams) { open_game(r, real > 2); return; }
+    }
     open_game(r, r->m.teams ? 3 : 0);
 }
 
@@ -253,7 +259,7 @@ static int on_tab(int c, int tab) {
     if (c == PARTY || tab == TAB_ALL) return tab == TAB_ALL;
     if (c & ENDLESS) return tab == TAB_ENDLESS;
     const GameDef *d = games[c];
-    return tab == TAB_VERSUS ? !d->together && d->teams != TEAMS_ALWAYS : tab == TAB_TEAMS ? d->teams != TEAMS_NO : tab == TAB_TOGETHER && d->together;
+    return tab == TAB_VERSUS ? !d->together && (d->teams != TEAMS_ALWAYS || d->duel) : tab == TAB_TEAMS ? d->teams != TEAMS_NO : tab == TAB_TOGETHER && d->together;
 }
 int grid_list(int tab, int here, int *out) {
     int n = 0;
@@ -293,7 +299,7 @@ static int fill_to(const Room *r) { return lobby_size(r->game); } // R among the
 static int buttons(const Room *r) {
     int can = r->game == PARTY || r->endless ? TEAMS_NO : games[r->game]->teams;
     if (can == TEAMS_ALWAYS && games[r->game]->even) return 3; // always random, even teams: nothing to change
-    return r->game == PARTY || can == TEAMS_ALWAYS || (can == TEAMS_CAN && people(r) > 2) ? 4 : 3;
+    return r->game == PARTY || (can == TEAMS_ALWAYS && team_mode(r)) || (can == TEAMS_CAN && people(r) > 2) ? 4 : 3; // team_mode: .duel with 2 people has no teams (0146)
 }
 static void start_game(Room *r) {
     if (r->timer < 30) return; // a second tap of the button that opened the lobby
@@ -620,7 +626,7 @@ void ui_picture(int choice, int x, int y, int zoom, int tick) {
     frame(x - 1, y - 1, 48 * zoom + 2, 32 * zoom + 2, RGB(40, 48, 88));
     if (choice & ENDLESS) forever(x + 48 * zoom - 8, y + 32 * zoom - 5);
 }
-static int kind(int c, int teams) { return c == PARTY ? 4 : c & ENDLESS ? 3 : teams ? 1 : games[c]->together ? 2 : games[c]->teams == TEAMS_ALWAYS; } // teams: it is played in teams now
+static int kind(int c, int teams) { return c == PARTY ? 4 : c & ENDLESS ? 3 : teams ? 1 : games[c]->together ? 2 : games[c]->teams == TEAMS_ALWAYS && !games[c]->duel; } // teams: it is played in teams now
 static const char *const kinds[5] = { "Versus", "Teams", "Together", "Endless", "Party" };
 static int kind_tag(int g, int teams, int left, int cy) { // returns its width
     static const uint16_t c[5] = { RGB(208, 48, 56), RGB(48, 88, 200), GREEN_TAG, RGB(200, 112, 0), RGB(96, 72, 160) }; // like the tabs
@@ -1401,7 +1407,8 @@ static void draw_tally(const Room *r, int right, int cy) { // a Team Party's poi
 // low: shorter columns, for a line under them (0140). Returns if a "Best!" tag fits next to your number
 static void team_total(const Room *r, int p, int sum, char *num, int size, int brief) { // the number at the top of a team's column. p: its first person, sum: its m->own added up
     const GameDef *d = games[r->game];
-    if (d->add_up && d->own) count_text(num, size, r->m.score[p], d->own, brief); // the team's total (0142), .shows is for versus
+    if (d->team_result) { if (!d->team_result(r->state, &r->m, r->m.team[p] & 1, num, size, brief)) *num = 0; } // Ping Pong's wins (0146)
+    else if (d->add_up && d->own) count_text(num, size, r->m.score[p], d->own, brief); // the team's total (0142), .shows is for versus
     else if (d->shows || d->result) result_text(r, p, num, size, brief); else if (d->own) count_text(num, size, sum, own_unit(d), brief); else *num = 0;
 }
 static int best_is_own(const GameDef *d) { // the best is the same kind of number as m->own (metres, lanes), so "Best!" may go next to it. Not a time or clicks (Sled Race, Find the Elf in teams)

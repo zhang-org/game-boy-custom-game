@@ -108,6 +108,9 @@ typedef struct {
     int (*fun)(const void *state, const Match *m, char *t, int size); // one short line about this game for its results page: "Longest rally: 14". 0: none
     int add_up;             // 1: the team version adds everyone's numbers up (0142, see ADDING UP below). The room then always evens the teams with CPUs, also when
                             // the host chose them by hand (at most (.max + 1) / 2 on a team, or the teams screen won't start, 0143), and the team's total on the results page is m->score with the unit .own
+    int duel;               // 1 (with TEAMS_ALWAYS): 2 people play plain 1 v 1, everyone for themselves, no teams screen; 3 or more always play in teams (Ping Pong, 0146)
+    int (*team_result)(const void *state, const Match *m, int team, char *t, int size, int brief); // the number at the top of a team's column on the results page, instead of
+                            // .shows/.result/.own (Ping Pong: "3 wins", 0146). brief: without the unit, it's tight. 0: nothing. Only reads, like draw()
 } GameDef;
 enum { TEAMS_NO, TEAMS_CAN, TEAMS_ALWAYS };
 enum { BEST_NONE, BEST_SCORE, BEST_SHOWN, BEST_OWN }; // GameDef.best: m->score[p], m->shown[p] or m->own[p]

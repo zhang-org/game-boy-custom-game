@@ -21,7 +21,10 @@ play one-on-one matches. Lines marked *(default)* are choices the agent made to 
 - **Tie:** if both teams won as many matches, the team that scored more points in total, over all its matches,
   wins. *(default)* Still equal: a tie.
 - **Results:** a column per team: matches won at the top (and the total points when they decided a tie), then each
-  person with their match, like "won 5-3" or "lost 2-5".
+  person with their match, like "won 5-3" or "lost 2-5". When a name in the room is too long for the narrow column,
+  every row shortens to "W 5-3" / "L 2-5", and with very long names to just "5-3" (your points first). *(default, open
+  for Adam)*
+- The top bar's box for your own team has a yellow edge, so you can tell which number is yours while watching.
 - CPU vs CPU matches play for real (the CPU is the same as today's). Someone who drops gets the usual pause and choices
   (0127); a CPU standing in plays their match.
 - `PARK_VERSION` goes up (24 here; whichever of this and 0145 merges second takes 25).

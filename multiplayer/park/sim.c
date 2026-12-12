@@ -6,6 +6,7 @@
 //         ./sim.sh dodge build/dodge/bot.c film 10 600 6 3  12 pictures from tick 600, 6 ticks apart, as seat 3 sees it: build/dodge/film.png
 // Bots see the game as it was 24, 18 or 12 frames ago (a person's reaction time), and sometimes press nothing for a moment.
 // ENDLESS=1 ./sim.sh ... plays the endless version and shows the points.
+// TEAMS=1 ./sim.sh ... plays it in teams (the wins by seat then count the team's first place).
 // LAG=4 ./sim.sh ... plays with a slow connection (0134): every bot's buttons reach the game 4 frames later, and m->lag[p] is 4 (at most LAG_MAX).
 // The state and Match they get are from then; m->held is what they hold now.
 #include "room.h"
@@ -20,7 +21,8 @@ static void begin(const GameDef *g, int n) {
     now.m.seed = dice | 1; now.m.luck = dice; now.m.players = n; now.m.endless = getenv("ENDLESS") != NULL;
     for (int i = 0; i < MAXP; i++) order[i] = i;
     for (int i = MAXP - 1; i; i--) { int j = roll(i + 1), t = order[i]; order[i] = order[j]; order[j] = t; }
-    for (int p = 0; p < MAXP; p++) { now.m.here[p] = p < n; now.m.who[p] = order[p]; skill[p] = roll(3); lapse[p] = 0; }
+    now.m.teams = getenv("TEAMS") != NULL; // TEAMS=1: two teams, seats 0, 2, 4 ... red, 1, 3, 5 ... blue (no CPUs to even them out)
+    for (int p = 0; p < MAXP; p++) { now.m.here[p] = p < n; now.m.who[p] = order[p]; now.m.team[p] = now.m.teams && p & 1; skill[p] = roll(3); lapse[p] = 0; }
     g->start(now.state, &now.m);
     for (int i = 0; i < 32; i++) past[i] = now;
     lag = getenv("LAG") ? clampi(atoi(getenv("LAG")), 0, LAG_MAX) : 0;
