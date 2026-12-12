@@ -282,29 +282,31 @@ static void step(void *state, Match *m) {
 }
 
 // ---- the picture
-static void draw_cell(int x, int y, int v, int s) { // s: 8 in the sleigh, 4 or 5 for "next"
-    int seat = (v & 15) - 1, dark = RGB(24, 16, 40), in = s - 1, mid = s / 2 - 1, w = s > 5 ? 2 : 1;
-    int ribbon = seat == 3 || seat == 5 || seat == 7 ? seat == 3 ? RGB(216, 40, 48) : RGB(255, 255, 255) : RGB(255, 232, 136);
-    int color = seat_color[seat], low = seat_shade[seat];
-    if (s <= 5) mid = 1;
-    int loose = !(v & (240 | BOW)); // a piece that was cut off: one ribbon, no bow, or the sleigh gets too busy
+// A cell is its own block: a light top-left edge, a dark bottom-right edge. The sides where its present goes on (16 left, 32 right, 64 up, 128 down) have
+// no dark line, so a present's 4 blocks get one dark line around the whole shape. In 8 px cells a thin line in its own color sits between the blocks.
+static void draw_cell(int x, int y, int v, int s) { // s: 8 in the sleigh, 4 or 5 for "next". The BOW bit is not drawn (0145: no ribbons, no bows)
+    int seat = (v & 15) - 1, color = seat_color[seat], low = seat_shade[seat], dark = RGB(24, 16, 40);
+    int l = !(v & 16), r = !(v & 32), u = !(v & 64), d = !(v & 128), big = s > 5; // l, r, u, d: 1 where the present ends
+    int a = x + l, b = y + u, w = s - l - (r || big), h = s - u - (d || big); // the block inside its lines
     rect(x, y, s, s, color);
-    if (!(v & 64)) shade(x, y, s, 1, RGB(255, 255, 255), 16);
-    if (!(v & 16)) shade(x, y, 1, s, RGB(255, 255, 255), 12);
-    if (!(v & 128)) rect(x, y + in - 1, s, 1, low);
-    if (v & (16 | BOW)) rect(x, y + mid, mid + w, w, ribbon);
-    if (v & (32 | BOW)) rect(x + mid, y + mid, s - mid, w, ribbon);
-    if (v & (64 | BOW)) rect(x + mid, y, w, mid + w, ribbon);
-    if (v & (128 | BOW)) rect(x + mid, y + mid, w, s - mid, ribbon);
-    if (loose) rect(x + mid, y + 1, w, s - 3, ribbon);
-    if (!(v & 128)) rect(x, y + in, s, 1, dark);
-    if (!(v & 32)) rect(x + in, y, 1, s, dark);
-    if (v & BOW && s > 5) { // two loops and a knot
-        rect(x + 1, y + 2, 2, 2, ribbon); rect(x + 5, y + 2, 2, 2, ribbon);
-        rect(x + 3, y + 3, 2, 2, low);
-    }
+    shade(a, b, w, 1, RGB(255, 255, 255), 18); shade(a, b + 1, 1, h - 1, RGB(255, 255, 255), 12);
+    rect(a + 1, b + h - 1, w - 1, 1, low); rect(a + w - 1, b + 1, 1, h - 1, low);
+    if (big && !r) { rect(x + s - 1, y, 1, s, low); shade(x + s - 1, y, 1, s, dark, 12); } // the line to the next block of the same present
+    if (big && !d) { rect(x, y + s - 1, s, 1, low); shade(x, y + s - 1, s, 1, dark, 12); }
+    if (l) rect(x, y, 1, s, dark);
+    if (r) rect(x + s - 1, y, 1, s, dark);
+    if (u) rect(x, y, s, 1, dark);
+    if (d) rect(x, y + s - 1, s, 1, dark);
 }
-static void draw_piece(const Piece *p, int seat, int x0, int y0, int dy, int how) { // how: 0 someone else's (darker), 1 mine (white edge), 2 ghost
+static int joined(const Stack *g, int x, int y) { // a cell in the sleigh, without the sides whose other half is gone, so its outline is closed
+    int v = g->cell[y][x];
+    if (v & 16 && !(x && g->cell[y][x - 1] & 32)) v &= ~16;
+    if (v & 32 && !(x < g->cols - 1 && g->cell[y][x + 1] & 16)) v &= ~32;
+    if (v & 64 && !(y && g->cell[y - 1][x] & 128)) v &= ~64;
+    if (v & 128 && !(y < ROWS - 1 && g->cell[y + 1][x] & 64)) v &= ~128;
+    return v;
+}
+static void draw_piece(const Piece *p, int seat, int x0, int y0, int dy, int how) { // how: 0 someone else's (darker), 1 mine (a white line around it), 2 ghost
     static const int8_t side[4][5] = { { 16, 0, 0, 1, CELL }, { 32, CELL - 1, 0, 1, CELL }, { 64, 0, 0, CELL, 1 }, { 0, 0, CELL - 1, CELL, 1 } };
     int low = -9, top = 9;
     for (int i = 0; i < shapes[p->shape].n; i++) { int x, y; where(p->shape, p->turn, i, &x, &y); if (y > low) low = y; if (y < top) top = y; }
@@ -318,7 +320,7 @@ static void draw_piece(const Piece *p, int seat, int x0, int y0, int dy, int how
         if (how < 2) draw_cell(x, y, v, CELL);
         else shade(x, y, CELL, CELL, seat_color[seat], 14);
         if (!how) shade(x, y, CELL, CELL, RGB(24, 28, 64), 12);
-        for (int e = 0; e < 4; e++) if (!(v & (e == 3 ? 128 : side[e][0]))) rect(x + side[e][1], y + side[e][2], side[e][3], side[e][4], how == 1 ? RGB(255, 255, 255) : seat_color[seat]);
+        if (how) for (int e = 0; e < 4; e++) if (!(v & (e == 3 ? 128 : side[e][0]))) rect(x + side[e][1], y + side[e][2], side[e][3], side[e][4], how == 1 ? RGB(255, 255, 255) : seat_color[seat]);
     }
 }
 static void small_star(int x, int y, int on) {
@@ -364,7 +366,7 @@ static void draw(const void *state, const Match *m, int me) {
     for (int y = 5; y < ROWS; y += 5) for (int x = 0; x < W; x += 6) rect(x0 + x, y0 + y * CELL - 1, 1, 1, RGB(72, 80, 136));
 
     for (int y = 0; y < ROWS; y++) {
-        for (int x = 0; x < g->cols; x++) if (g->cell[y][x]) draw_cell(x0 + x * CELL, y0 + y * CELL, g->cell[y][x], CELL);
+        for (int x = 0; x < g->cols; x++) if (g->cell[y][x]) draw_cell(x0 + x * CELL, y0 + y * CELL, joined(g, x, y), CELL);
         if (g->flash[y]) { // a white flash, from the middle to the sides
             int k = FLASH - g->flash[y], half = clampi(k * W / 20, 0, W / 2);
             shade(x0 + W / 2 - half, y0 + y * CELL, half * 2, CELL, RGB(255, 255, 255), k / 3 & 1 ? 30 : 18);
@@ -384,7 +386,7 @@ static void draw(const void *state, const Match *m, int me) {
     // the top rows that fell off. They and the packed rows are behind the presents that still fall: you have to see those
     if (since < SPILL) for (int y = 0; y < OFF; y++) for (int x = 0; x < g->cols; x++) if (g->spilled[y][x]) {
         int out = x * 2 < g->cols ? -1 : 1;
-        draw_cell(x0 + x * CELL + out * since * (2 + (x * 5 + y * 3) % 4) / 2, y0 + y * CELL - since * 2 + since * since / (10 + (x + y) % 3), (g->spilled[y][x] & 15) | BOW, CELL);
+        draw_cell(x0 + x * CELL + out * since * (2 + (x * 5 + y * 3) % 4) / 2, y0 + y * CELL - since * 2 + since * since / (10 + (x + y) % 3), g->spilled[y][x] & 15, CELL); // each one alone now
     }
     int right = wide ? 235 : 226, full = m->endless ? g->packed % g->goal : clampi(g->packed, 0, g->goal), r = wide ? 5 + 2 * full / g->goal : 7 + 4 * full / g->goal, by = 150 - r, busy = since < SPILL; // busy: things fly behind the top line
     for (int i = 0; i < 4; i++) { // packed rows fly into Santa's bag, the oldest first. Behind the bag's edge, so they go in

@@ -24,9 +24,11 @@ static void play(int frames, int buttons, int from) { // seats from "from" on pr
         room_step(r, &row);
         if (r->phase == PLAY && r->m.tick > 900) r->m.over = 1;
     }
+    while (r->phase == LOBBY && r->starting) { Row row = { .present = (1 << crowd) - 1, .away = away }; room_step(r, &row); } // "starts in 3...": wait the 3 seconds
 }
+static void cab(void) { for (int f = 0; f < 2; f++) { Row row = { .present = (1 << crowd) - 1, .in = { f ? 0 : BTN_A } }; room_step(r, &row); } } // the room starter faces the game cabinet: A opens it (0145)
 static void see(int seat) { net.seat = seat; hosting = net.hosting = !seat; net.status = NET_ON; where = ROOM; shot(); }
-static void open_room(int people, int g) { crowd = people; mode = NEAR; room_start(r, 7, g); play(60, 0, 0); }
+static void open_room(int people, int g) { crowd = people; mode = NEAR; room_start(r, 7, g); play(60, 0, 0); cab(); } // everyone in the park, the room starter at the open cabinet
 static int find(int people, int kind) { for (int g = 0; g < game_count; g++) if (games[g]->max >= people && (kind == 3 ? games[g]->together : games[g]->teams == kind && !games[g]->together)) return g; return 0; } // kind 3: together
 static void ready(void) { while (r->phase == HOWTO) { play(50, BTN_A, 0); play(1, 0, 0); } }
 
@@ -70,7 +72,6 @@ static void waiting(void) { // decision 0127: pauses, lost connections, the host
     for (int c = 0; c < 10; c++) fprintf(f, "win %d %d Stop the Clock\n", c, 3 + c * 7 % 13);
     fclose(f);
     scores_load("scores-demo"); net.status = NET_OFF; me_chr = 1; go(SCORES); wins = 0; shot(); show_top(record_game(0, 0), -1); shot(); look_list = 8; look = dodge | ENDLESS; shot(); look = -1; wins = 1; shot(); cursor = record_count(1) - 1; shot();
-    go(PICK_GAME); tab = TAB_ENDLESS; few = 0; cursor = record_game(0, 0); ticks = 200; shot(); ticks = 100;
     open_room(2, record_game(0, 1)); see(0); see(1); r->focus = 1; play(2, BTN_A, 0); r->tab = TAB_ENDLESS; r->pick = record_game(0, 0); r->frame = 200; see(0);
 }
 
@@ -103,27 +104,57 @@ static void team_shots(void) { // decision 0132: CPUs on the teams screen, uneve
     for (int p = 0; p < 8; p++) r->m.own[p] = (p * 5) % 13; play(120, 0, 0); see(0);
 }
 
-static void one(int p, int buttons) { Row row = { .present = (1 << crowd) - 1, .order = order }; order = 0; row.in[p] = buttons; room_step(r, &row); Row up = { .present = (1 << crowd) - 1 }; room_step(r, &up); } // only seat p presses
+static void one(int p, int buttons) { Row row = { .present = (1 << crowd) - 1, .order = order }; order = 0; row.in[p] = buttons; room_step(r, &row); Row up = { .present = (1 << crowd) - 1 }; room_step(r, &up); while (r->phase == LOBBY && r->starting) room_step(r, &up); } // only seat p presses. A start waits the 3 seconds
+static void walk_(int p, int b, int frames) { for (int f = 0; f < frames; f++) { Row row = { .present = (1 << crowd) - 1 }; row.in[p] = b; room_step(r, &row); } }
+static void park_shots(void) { // 0145: the park map is the lobby
+    printf("park: from screen %d\n", count + 1);
+    int pong = named("Ping Pong");
+    crowd = 4; mode = NEAR; room_start(r, 7, pong); play(60, 0, 0); see(0); see(2); // everyone next to the tree, nobody at the cabinet
+    walk_(1, BTN_DOWN | BTN_B, 40); walk_(2, BTN_LEFT, 30); walk_(3, BTN_RIGHT, 50); walk_(3, 0, 20); see(1); see(3); // walking and running, the camera follows each one
+    cab(); see(0); see(1); // the room starter opens it: "Ella is picking", for the others
+    ui_browse = 0; ui_browse_tab = TAB_ALL; net.seat = 1; see(1); ui_browse = -1; // watching the picker's cursor
+    one(0, BTN_A); see(0); see(2); // the game list: games for 2 are gray for 4 people
+    r->pick = pong; one(0, BTN_A); see(0); one(0, BTN_B); one(0, BTN_B); see(0); // a gray one can't be picked; closed
+    r->game = named("Snow Fort"); cab(); cab(); { Row row = { .present = 15 }; for (int f = 0; f < 60; f++) room_step(r, &row); } see(0); see(1); // "starts in 3..."
+    play(1, 0, 0); ready(); play(100, 0, 0);
+    crowd = 5; { Row row = { .present = 31 }; row.in[4] = 9; room_step(r, &row); } see(4); play(1, 0, 0); r->seat[4].locked = 1; play(40, 0, 0); see(4); see(0); // someone joins while the game is on: the map, alone, "NAME joined!" for the others
+    net.seat = 4; menu(1, 0); // the START menu on the map
+    crowd = 2; room_start(r, 7, 0); add_cpus(2, 5); play(200, 0, 0); see(0); // CPUs walk round on their own
+}
+static void extras_shots(void) { // 0145: the full tree, the cabinet, a snowball, a bench, the reindeer, the puff someone leaves in
+    printf("extras: from screen %d\n", count + 1);
+    crowd = 5; mode = NEAR; room_start(r, 7, named("Snow Fort")); play(60, 0, 0);
+    r->walk[0] = (Walker){ .cx = 12, .cy = 13, .face = FACE_RIGHT }; r->walk[1] = (Walker){ .cx = 15, .cy = 11, .face = FACE_DOWN }; see(0); // the tree, someone behind it
+    r->walk[0] = (Walker){ .cx = 15, .cy = 21, .face = FACE_UP }; r->walk[1] = (Walker){ .cx = 15, .cy = 24, .face = FACE_UP }; walk_(0, 0, 2);
+    one(1, BTN_A); walk_(0, 0, 7); see(0); walk_(0, 0, 20); see(0); see(1); // a snowball in the air, then a splat
+    r->walk[0].cx = 14; one(0, BTN_A); walk_(0, 0, 30); see(0); // on the snow
+    r->walk[2] = (Walker){ .cx = 8, .cy = 7, .face = FACE_UP }; one(2, BTN_A); walk_(0, 0, 10); see(2); // a bench
+    r->walk[3] = (Walker){ .cx = 5, .cy = 6, .face = FACE_UP }; see(3); one(3, BTN_A); walk_(0, 0, 8); see(3); walk_(0, 0, 40); see(3); // the reindeer: A: Pet, a hop, a heart
+    crowd = 4; walk_(0, 0, 10); see(0); // Alyssa left: a puff of snow
+    walk_(0, 0, 60); crowd = 5; cab(); r->picker = 1; r->walk[2] = (Walker){ .cx = 15, .cy = 19, .face = FACE_UP }; net.seat = 2; ui_browse = -1; see(2); // the picker's face on the cabinet
+}
 static void again_shots(void) { // 0134: "Play again" on a single game's results, and the host's skip without "are you sure"
+    printf("again: from screen %d\n", count + 1);
     int hockey = named("Ice Hockey"), team[MAXP];
     open_room(4, hockey); add_cpus(4, 6); play(1, BTN_A, 0); to_result(); play(120, 0, 0);
     for (int p = 0; p < MAXP; p++) team[p] = r->seat[p].on ? r->seat[p].side : -1;
     int cpus = r->bots, extra = 0; for (int p = 0; p < MAXP; p++) extra += r->seat[p].extra;
-    see(0); see(1); // the host chooses (Back to the lobby first), a guest sees it
-    one(0, BTN_RIGHT); see(0); see(1); // Play again
-    one(0, BTN_A); see(0); one(0, BTN_B); if (r->seat[0].ready) printf("again: B didn't take the host's choice back\n"); one(0, BTN_A);
-    one(1, BTN_A); see(1); r->frame += 150; see(1); r->frame -= 150; see(0); // waiting for the others: the hold bar, and the guest sees "Next: Play again"
-    ui_hold = 60; see(0); ui_hold = 0;
-    order = ORDER_GO; play(1, 0, 0); // what the filled bar sends now, without asking
+    see(0); see(1); // the boss chooses (Play again first, 0145), a guest sees it
+    one(0, BTN_RIGHT); see(0); see(1); // Back to the park
+    one(0, BTN_LEFT); one(0, BTN_A); see(0); if (!r->sure) printf("again: A didn't ask a second time\n"); // "This is for everyone. Play again?"
+    one(0, BTN_B); if (r->sure || r->seat[0].ready) printf("again: B didn't take the boss's choice back\n");
+    one(1, BTN_A); if (r->sure || r->seat[1].ready) printf("again: a guest chose\n");
+    one(0, BTN_A); one(0, BTN_A); // A, A: Play again for everyone
     if (r->phase != HOWTO || r->game != hockey || !r->m.teams) printf("again: not the same game again (phase %d)\n", r->phase);
     for (int p = 0; p < MAXP; p++) if (team[p] != (r->seat[p].on ? r->seat[p].side : -1)) printf("again: seat %d changed team\n", p);
     for (int p = 0; p < MAXP; p++) extra -= r->seat[p].extra;
     if (extra) printf("again: the CPUs that evened the teams changed\n");
     see(0); to_result(); play(120, 0, 0); if (r->bots != cpus) printf("again: other CPUs\n");
-    see(0); // the choice is kept: still Play again
-    one(0, BTN_LEFT); one(0, BTN_A); order = ORDER_GO; play(1, 0, 0); if (r->phase != LOBBY) printf("again: Back to the lobby didn't go to the lobby\n");
+    see(0); // Play again first again
+    one(0, BTN_RIGHT); one(0, BTN_A); see(0); one(0, BTN_A); if (r->phase != LOBBY) printf("again: Back to the park didn't go to the park\n");
+    see(0); see(1); // everyone round the cabinet, nobody at it
     open_room(3, named("Present Stack") | ENDLESS); play(1, BTN_A, 0); to_result(); play(200, 0, 0); see(0); see(2); // an endless run
-    one(0, BTN_RIGHT); one(0, BTN_A); one(1, BTN_A); one(2, BTN_A); if (r->phase != HOWTO || !r->m.endless) printf("again: the endless run didn't start again\n");
+    one(0, BTN_A); one(0, BTN_A); if (r->phase != HOWTO || !r->m.endless) printf("again: the endless run didn't start again\n");
 }
 // Decision 0140: bests, win counts, Party wins, "Your best" on endless pages and fun lines. The games don't have the new fields yet: copies of them with the fields get swapped in
 static GameDef dressed[8];
@@ -237,12 +268,12 @@ int main(int argc, char **argv) {
     shot(); go(WHO); cursor = 3; shot(); go(MENU); shot();
     cursor = 3; shot(); go(SETTINGS); shot(); set_at = SET_MUSIC_VOLUME; set.music_volume = 3; shot(); set_at = SET_SOUND_VOLUME; set.sound = 0; shot(); set_at = SET_WHO; shot(); // Settings
     set_at = 0; set.music_volume = LOUDEST; set.sound = 1; set.music = 0; toast = ticks + 40; go(MENU); shot(); set.music = 1; toast = 0; // SELECT's note
-    go(PICK_GAME); cursor = PARTY; shot(); tab = TAB_ENDLESS; few = 1; cursor = grid_move(tab, few, PARTY, 0); shot(); go(HOW); shot();
+    go(HOW); shot();
     join_tab = NEAR; go(ROOMS); shot(); // Join's tabs (0138): Nearby, Home Wi-Fi with a long name, after 10 s, with rooms
     join_tab = LAN; strcpy(wifi_name, "Adam's iPhone Super Long Network Name"); go(ROOMS); shot(); since = 700; shot(); since = 0;
     room_count = 4; cursor = 0;
-    rooms[0] = (struct Listed){ "", ELLA, 4, 3, 10, 0, 5 }; rooms[1] = (struct Listed){ "XPark-A2-11", CHERRY, PARTY, 2, 4, 1, 0 };
-    rooms[2] = (struct Listed){ "", CHARLY, 0, 2, 2, 0, 6 }; rooms[3] = (struct Listed){ "XPark-A2-12", LILLIAN, 3, -1, 10, 0, 0 };
+    rooms[0] = (struct Listed){ "", ELLA, 4, 3, 10, 1, 5 }; rooms[1] = (struct Listed){ "XPark-A2-11", CHERRY, PARTY, 2, 10, 1, 0 };
+    rooms[2] = (struct Listed){ "", CHARLY, 0, 10, 10, 1, 6 }; rooms[3] = (struct Listed){ "XPark-A2-12", LILLIAN, 3, -1, 10, 0, 0 };
     shot(); cursor = 3; shot(); join_tab = NEAR; shot();
     join_tab = FAR; strcpy(wifi_name, "URHome"); go(CODE); strcpy(code, "4700"); cursor = 2; shot();
     say("No room has that code.\nAsk the host for it again.", CODE); shot();
@@ -289,6 +320,6 @@ int main(int argc, char **argv) {
     for (int p = 0; p < 10; p++) r->seat[p].points = 3 + (p * 7) % 11;
     r->phase = PODIUM; r->timer = 400; see(8); see(0);
 done:
-    again_shots(); team_shots(); waiting(); wishes_shots(); records_shots(); team_party_shots();
+    park_shots(); extras_shots(); again_shots(); team_shots(); waiting(); wishes_shots(); records_shots(); team_party_shots();
     printf("%d screens\n", count);
 }

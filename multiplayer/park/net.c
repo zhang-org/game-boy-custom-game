@@ -121,6 +121,7 @@ static void host_receive(Net *n, int from, const Up *u) {
     if (u->version != version()) { fill_down(&d, OLD, 0); n->send(n->ctx, from, &d, offsetof(Down, rows)); return; }
     int seat = seat_of(n, from, u), again = u->type == INPUT || (u->type == HELLO && u->count);
     for (int p = MAXP - 1; p > 0; p--) if (!n->peer[p].used) free = p;
+    for (int p = MAXP - 1; p > 0; p--) if (!n->peer[p].used && !n->live.seat[p].on) free = p; // rather a seat without a CPU in it
     if (seat < 0) return;
     if (u->type == BYE) { if (seat) n->peer[seat].used = 0; return; }
     for (int i = 0; i < 16 && !seat && u->id; i++) if (n->out[i] == u->id) {
@@ -129,11 +130,9 @@ static void host_receive(Net *n, int from, const Up *u) {
     }
     if (!seat) {
         if (u->type != HELLO) return;
-        int want = n->live.party_at >= 0 ? PARTY : n->live.game, count = 1;
-        for (int p = 1; p < MAXP; p++) count += n->peer[p].used;
         // a seat someone just left stays empty until everyone has seen them go
         if (free && row(n, n->livef - 1)->present >> free & 1) return;
-        if (!free || count >= lobby_size(want)) { fill_down(&d, FULL, 0); n->send(n->ctx, from, &d, offsetof(Down, rows)); return; }
+        if (!free) { fill_down(&d, FULL, 0); n->send(n->ctx, from, &d, offsetof(Down, rows)); return; } // only 10 is full: never because of the game (0145)
         n->peer[free] = (struct Peer){ .used = 1, .addr = from, .id = u->id, .chr = u->chr, .heard = n->clock, .frame = -1, .have = -1, .want_state = 1, .last_state = -99, .joined = n->livef };
         return;
     }
