@@ -18,11 +18,11 @@ static void picture(const Room *r, int me, const char *dir, const char *name) {
     for (int i = 0; i < GW * GH; i++) { int c = small[i]; fputc((c >> 11) * 255 / 31, f); fputc((c >> 5 & 63) * 255 / 63, f); fputc((c & 31) * 255 / 31, f); }
     fclose(f);
 }
-// Seat 0 stands in front of the game cabinet when the room opens (0145): A opens it, A again on Start!, then the 3 seconds of "starts in 3...". Others press nothing
+// Seat 0 stands in front of the game cabinet when the room opens (0145), facing down (0148): Up turns to it, A opens it, A again on Start!, then the 3 seconds of "starts in 3...". Others press nothing
 static void cabinet_start(Room *r, Row *row) {
     uint16_t keep[MAXP];
     memcpy(keep, row->in, sizeof keep); memset(row->in, 0, sizeof row->in);
-    for (int f = 0; f < 4; f++) { row->in[0] = f == 0 || f == 2 ? BTN_A : 0; room_step(r, row); }
+    for (int f = 0; f < 6; f++) { row->in[0] = f == 0 ? BTN_UP : f == 2 || f == 4 ? BTN_A : 0; room_step(r, row); }
     for (int f = 0; f < 200 && r->phase == LOBBY && r->starting; f++) room_step(r, row);
     memcpy(row->in, keep, sizeof keep);
 }
@@ -56,7 +56,7 @@ static void one_game(int g, int n, int leave, const char *dir) {
             row = far;
         }
         if (leave == 1 && r.phase == PLAY) for (int p = 1; p < n; p++) if (r.m.tick > 400 + p * 300 || !r.seat[p].on) row.present &= ~(1 << p);
-        if (r.phase == LOBBY) for (int p = 0; p < MAXP; p++) if (f) row.in[p] = p == 0 && (f == 40 || f == 45) ? BTN_A : 0; // seat 0 stands at the game cabinet: A opens it, A on Start! (0145)
+        if (r.phase == LOBBY) for (int p = 0; p < MAXP; p++) if (f) row.in[p] = p == 0 && (f == 40 || f == 45) ? BTN_A : p == 0 && f == 35 ? BTN_UP : 0; // seat 0 stands at the game cabinet: Up faces it (0148), A opens it, A on Start! (0145)
         if (r.phase == TEAMS) for (int p = 0; p < MAXP; p++) row.in[p] = f & 1 ? BTN_A : 0;
         if (r.phase == TEAMS && f % 16 == 0 && !moved) { moved = 1; for (int p = 0; p < MAXP; p++) r.seat[p].side = p != 1; } // before the copy for the replays
         if (r.phase == RESULT) memset(row.in, 0, sizeof row.in);
@@ -217,10 +217,10 @@ static void network(int n, struct Wifi w, const char *what, int trouble, int cpu
             if (trouble && i == n - 2 && i && now_ms > 30000 && now_ms < 45000) continue; // one is switched off and joins again later
             if (trouble && i == n - 2 && i && now_ms >= 45000 && !rejoined) { rejoined = 1; net_join(me, air_send, &ids[i], 1, 100 + i); }
             int b = buttons(i, frame);
-            if (me->status == NET_ON && me->live.phase == LOBBY) b = i ? frame & 16 ? BTN_A | BTN_RIGHT : 0 : humans(&me->live) >= (cpus ? 2 : n) ? b & BTN_A : 0;
+            if (me->status == NET_ON && me->live.phase == LOBBY) b = i ? frame & 16 ? BTN_A | BTN_RIGHT : 0 : humans(&me->live) >= (cpus ? 2 : n) ? frame % 64 < 4 && me->live.picker != 1 ? BTN_UP : b & BTN_A : 0; // the room starter turns to the cabinet now and then (0148)
             if (me->status == NET_ON && me->live.phase == LOBBY && i && me->live.seat[i].locked) b &= 15 | BTN_B; // they walk and run round the park map (0145), never at the cabinet
             if (me->status == NET_ON && me->live.phase != LOBBY && me->live.phase != PLAY) b = frame & 16 ? BTN_A : 0; // everyone gets ready
-            if (cpus && !i && frame < 200) b = frame % 10 ? 0 : frame == 40 || frame == 60 || frame == 80 || frame == 100 ? BTN_A : frame == 50 ? BTN_UP : frame == 70 || frame == 90 ? BTN_RIGHT : frame == 110 || frame == 120 ? BTN_B : 0; // open the cabinet, 3 CPUs, close it
+            if (cpus && !i && frame < 200) b = frame % 10 ? 0 : frame == 40 || frame == 60 || frame == 80 || frame == 100 ? BTN_A : frame == 50 || frame == 30 ? BTN_UP : frame == 70 || frame == 90 ? BTN_RIGHT : frame == 110 || frame == 120 ? BTN_B : 0; // open the cabinet, 3 CPUs, close it
             if (cpus && !i && frame == 150) assert(people(&me->live) == 4 && humans(&me->live) == 1);
             int old = me->basef;
             net_tick(me, b);
@@ -238,6 +238,7 @@ static void network(int n, struct Wifi w, const char *what, int trouble, int cpu
     for (int i = 0; i < n; i++) { on += net[i].status == NET_ON; if (i && net[i].status == NET_ON && abs(net[i].livef - net[0].livef) > apart) apart = abs(net[i].livef - net[0].livef); }
     printf("  %2d players, %-22s: %d compared, %d different; host replays %.1f frames a second, deepest %d, too late %d; delay %d; joiner %.1f, deepest %d; at most %d frames apart; resyncs %d; host %d kB/s, %d packets/s\n", n, what, checks, wrong,
            net[0].replayed / (float)seconds, net[0].deepest, net[0].late, net[0].delay, net[1].replayed / (float)seconds, net[1].deepest, apart, abs(net[n - 1].resyncs), bytes / 1000 / seconds, packets / seconds);
+    if (wrong || checks <= 1000 || played <= 1000) printf("    wrong %d checks %d played %d apart %d\n", wrong, checks, played, apart);
     assert(!wrong && checks > 1000 && played > 1000 && apart <= 8 + (w.delay + w.jitter) / 16);
     assert(!delayed == !lagged); // the delay reaches the games as m->lag
     assert(on == n && gone == trouble);
@@ -270,7 +271,7 @@ static void run(int ms) {
     }
 }
 static void tap(int i, int b) { press[i] = b; press_for[i] = 8; run(400); }
-static void start(void) { tap(0, BTN_A); tap(0, BTN_A); } // the room starter opens the game cabinet and starts (0145). Then 3 seconds of "starts in 3..."
+static void start(void) { tap(0, BTN_UP); tap(0, BTN_A); tap(0, BTN_A); } // the room starter opens the game cabinet and starts (0145). Then 3 seconds of "starts in 3..."
 static void until_(int phase, int line) {
     for (int k = 0; k < 8000 && net[0].live.phase != phase; k++) run(100);
     if (net[0].live.phase != phase) { const Room *r = &net[0].live; printf("line %d: phase %d, not %d. Waits for %x, gone %x, paused by %d\n", line, (int)r->phase, phase, waits(r), (int)r->gone, (int)r->pause); exit(1); }
@@ -286,6 +287,7 @@ static void begin(int n, int game, struct Wifi w) {
     for (int i = 1; i < n; i++) net_join(&net[i], air_send, &ids[i], i, 100 + i);
     run(3000);
     assert(humans(&net[0].live) == n);
+    tap(0, BTN_UP); assert(at_cabinet(&net[0].live, 0)); // the room starter faces down at first (0148): Up turns to the cabinet
     fresh();
 }
 static void move_house(int i) { static int next; next = next % 50 + 1; ids[i] = 10 + next; owner[ids[i]] = i; } // a new address
@@ -366,7 +368,7 @@ static void stories(void) {
         until(FINISH); lazy[1] = 1; lazy[0] = 1; until(RESULT); cut[1] = 1; run(60000); assert(H.phase == RESULT && waits(&H) == 1 && H.boss == 0); lazy[0] = 0; until(LOBBY); cut[1] = 0; lazy[1] = 0; run(3000);
         all_same(k ? "gone in the lobby and the teams; the results only wait for who picked (0145)" : "gone in the lobby and the how-to; the results only wait for who picked (0145)");
     }
-    begin(3, 0, ok); s = seat_of(1); start(); lazy[1] = 1; run(30000); assert(H.phase == HOWTO); net_order(&net[0], ORDER_GO); run(500); assert(H.phase == COUNT && !H.seat[s].stand); until(RESULT); lazy[0] = 1; run(60000); assert(H.phase == RESULT); lazy[0] = 0; until(LOBBY); all_same("the host goes on from the how-to; the results wait for them only");
+    begin(3, 0, ok); s = seat_of(1); start(); lazy[1] = 1; run(30000); assert(H.phase == HOWTO); net_order(&net[0], ORDER_GO); run(500); assert(H.phase == COUNT && H.seat[s].stand); until(RESULT); lazy[0] = 1; run(60000); assert(H.phase == RESULT); lazy[0] = 0; until(LOBBY); all_same("the host goes on from the how-to (a CPU plays for who wasn't ready, 0148); the results wait for them only");
 
     begin(4, game_count, ok); start(); // Party Mode, someone gone in every kind of screen
     s = seat_of(3); until(HOWTO); lazy[3] = 1; cut[3] = 1; run(5000); assert(H.phase == HOWTO); lazy[3] = 0; cut[3] = 0; until(PLAY); run(3000); cut[3] = 1; run(4000); assert(H.wait == 1 << s); cut[3] = 0; until(RESULT); points = H.seat[s].points;
@@ -457,7 +459,7 @@ static void pingpong_teams(void) { // Ping Pong in teams (0146): 3 against 3 pic
     }
 }
 // Ping Pong's pick screen and leavers (0146), on the game alone. PongHead: the start of games/pingpong.c's Pong (keep it the same)
-typedef struct { int32_t stage, timer, tables, hold, holder; int8_t table[MAXP], cur[MAXP]; } PongHead;
+typedef struct { int32_t stage, timer, tables, hold, holder, finish; int8_t table[MAXP], cur[MAXP], watch[MAXP]; } PongHead;
 static void pong_frame(const GameDef *d, void *st, Match *m, const uint16_t *b) { // b: people's buttons; CPUs (and nobody) by d->cpu
     for (int p = 0; p < MAXP; p++) { int now = !m->here[p] ? 0 : b ? b[p] : d->cpu(st, m, p); m->pressed[p] = now & ~m->held[p]; m->held[p] = now; m->lag[p] = 0; }
     d->step(st, m); m->tick++;
@@ -523,6 +525,41 @@ static void pong_hold(void) { // "Hold A: Pair the rest" belongs to the boss (m-
     assert(P->stage != 0 && P->tables == 5);
     for (int p = 0; p < 10; p++) assert(P->table[p] >= 0);
     printf("  ok: Ping Pong: the boss (not seat 0) holds A to pair the rest; a new boss starts again\n");
+}
+// 0148: after your match you watch a match still on, and the boss (only after their own match) holds A: CPUs finish the other matches from the score as it is.
+// Seat 1 is a person who never presses anything: their match can't end by itself (it waits for their serve), only the CPUs finish it
+static void pong_mixed(const GameDef *d, void *st, Match *m, const int *b) { // b[p] < 0: a CPU
+    for (int p = 0; p < MAXP; p++) { int now = !m->here[p] ? 0 : b[p] < 0 ? d->cpu(st, m, p) : b[p]; m->pressed[p] = now & ~m->held[p]; m->held[p] = now; m->lag[p] = 0; }
+    d->step(st, m); m->tick++;
+}
+static void pong_finish(void) {
+    const GameDef *d = NULL;
+    for (int k = 0; k < game_count; k++) if (!strcmp(games[k]->name, "Ping Pong")) d = games[k];
+    if (!d) return;
+    static uint64_t mem[GAME_BYTES / 8];
+    static Match m;
+    void *st = mem;
+    const PongHead *P = (const PongHead *)st;
+    int b[MAXP];
+    memset(&m, 0, sizeof m); memset(mem, 0, sizeof mem);
+    m.seed = 31; m.luck = 8; m.teams = 1; m.players = 6; m.boss = 0;
+    for (int p = 0; p < MAXP; p++) b[p] = p < 6 ? -1 : 0;
+    for (int p = 0; p < 6; p++) { m.here[p] = 1; m.who[p] = p; m.team[p] = p & 1; } // red 0, 2, 4; blue 1, 3, 5
+    d->start(st, &m);
+    b[1] = 0; for (int f = 0; f < 30; f++) pong_mixed(d, st, &m, b);
+    b[1] = BTN_A; pong_mixed(d, st, &m, b); b[1] = 0; pong_mixed(d, st, &m, b); // 1 picks 2; the CPUs pair up by themselves
+    assert(P->stage != 0 && P->tables == 3 && P->table[1] == P->table[2] && P->table[0] != P->table[1]);
+    int f = 0;
+    for (; f < 60 * 60 * 20 && P->watch[0] < 0; f++) pong_mixed(d, st, &m, b); // a CPU plays the boss's match
+    assert(P->watch[0] >= 0 && !m.over && !P->finish);
+    assert(P->watch[0] != P->table[0]); // a match is still on (at least 1's): they watch one of those, not their own finished table
+    b[0] = BTN_A; for (int k = 0; k < 89; k++) pong_mixed(d, st, &m, b);
+    assert(!P->finish && P->hold == 89);
+    pong_mixed(d, st, &m, b); assert(P->finish && P->watch[1] == P->table[1]); // HOLD_PAIR frames: CPUs finish; 1 now watches their own table
+    b[0] = 0;
+    for (f = 0; f < 60 * 60 * 20 && !m.over; f++) pong_mixed(d, st, &m, b);
+    assert(m.over && m.score[0] / 4096 + m.score[1] / 4096 == 3); // every match ended (1's too, without a button from 1) and counted
+    printf("  ok: Ping Pong: you watch a match still on, and only the boss after their match lets CPUs finish the rest\n");
 }
 // Curling 2 v 2 (version 24): each person throws 2 stones in a row, the teams taking turns; someone who leaves: the teammate throws the rest.
 // CurlHead: the start of games/curling.c's Curl (keep it the same)
@@ -640,7 +677,7 @@ static void wish_endless(int g) { // the endless version is its own wish
     room_start(&r, 5, g | ENDLESS);
     for (int f = 0; f < 2000 && r.phase != PLAY; f++) {
         Row row = { .present = 7, .in = { 0, 1, 2 } };
-        if (f) for (int p = 0; p < 3; p++) row.in[p] = f == 10 && p ? WISH(p == 1 ? g : g | ENDLESS) : ((f == 40 || f == 42) && !p) || (r.phase == HOWTO && f & 1) ? BTN_A : 0; // the cabinet, Start!
+        if (f) for (int p = 0; p < 3; p++) row.in[p] = f == 10 && p ? WISH(p == 1 ? g : g | ENDLESS) : f == 38 && !p ? BTN_UP : ((f == 40 || f == 42) && !p) || (r.phase == HOWTO && f & 1) ? BTN_A : 0; // Up faces the cabinet (0148), A opens it, Start!
         room_step(&r, &row);
         if (f == 20) assert(r.seat[1].wish == (games[g]->endless->only ? 0 : g + 1) && r.seat[2].wish == (g | ENDLESS) + 1);
     }
@@ -651,7 +688,7 @@ static void pause_buttons(void) { // a charge held into the pause doesn't fire, 
     Row row = { .present = 3 };
     room_start(&r, 5, 1);
 #define STEP(k, a, b) for (int i = 0; i < (k); i++) { row.in[0] = r.frame ? (a) : 0; row.in[1] = r.frame ? (b) : 1; room_step(&r, &row); }
-#define CABINET_START STEP(1, BTN_A, 0) STEP(1, 0, 0) STEP(1, BTN_A, 0) STEP(181, 0, 0) // open the cabinet, Start!, 3 seconds (0145)
+#define CABINET_START STEP(1, BTN_UP, 0) STEP(1, 0, 0) STEP(1, BTN_A, 0) STEP(1, 0, 0) STEP(1, BTN_A, 0) STEP(181, 0, 0) // open the cabinet, Start!, 3 seconds (0145)
     STEP(40, 0, 0) CABINET_START while (r.phase != PLAY) { STEP(1, 0, 0) STEP(1, r.phase == HOWTO ? BTN_A : 0, r.phase == HOWTO ? BTN_A : 0) }
     STEP(30, 0, 0) STEP(5, BTN_A, 0) STEP(1, BTN_A | BTN_PAUSE, BTN_A)
     STEP(50, 0, BTN_B) assert(r.pause == 1 && r.m.held[0] == BTN_A);
@@ -719,7 +756,7 @@ static void team_party_story(int n, int chosen, int first_win) {
     for (int p = 0; p < n; p++) row.in[p] = p;
     room_step(&r, &row); memset(row.in, 0, sizeof row.in);
     for (int f = 0; f < 40; f++) room_step(&r, &row);
-    row.in[0] = BTN_A; room_step(&r, &row); row.in[0] = 0; room_step(&r, &row); assert(r.picker == 1); // the cabinet
+    row.in[0] = BTN_UP; room_step(&r, &row); row.in[0] = BTN_A; room_step(&r, &row); row.in[0] = 0; room_step(&r, &row); assert(r.picker == 1); // the cabinet: Up faces it (0148)
     r.party = 0; r.focus = 3; // 3 games. The settings box: A opens it, Right, Down, Right (Random teams), Right again (Choose), A closes
     int keys[] = { BTN_A, BTN_RIGHT, BTN_DOWN, BTN_RIGHT, chosen ? BTN_RIGHT : 0, BTN_A };
     for (int k = 0; k < 6; k++) { row.in[0] = keys[k]; room_step(&r, &row); row.in[0] = 0; room_step(&r, &row); if (!k) assert(r.picking == 3); }
@@ -837,7 +874,8 @@ static void park_stories(void) {
     Row row = { .present = 15, .in = { 0, 1, 2, 3 } };
     room_start(&r, 5, 0);
     step_(&r, &row, 1); memset(row.in, 0, sizeof row.in); step_(&r, &row, 40);
-    assert(r.phase == LOBBY && at_cabinet(&r, 0) && !at_cabinet(&r, 1) && on_map(&r, 3));
+    assert(r.phase == LOBBY && !at_cabinet(&r, 0) && r.walk[0].face == FACE_DOWN && !at_cabinet(&r, 1) && on_map(&r, 3)); // the room starter faces down too (0148)
+    press_(&r, &row, 0, BTN_A); assert(!r.picker); press_(&r, &row, 0, BTN_UP); assert(at_cabinet(&r, 0) && r.walk[0].cy == 18); // a curious A: a snowball, not the cabinet. Up turns to it
     walk_to(&r, &row, 1, 14, 17, FACE_RIGHT); walk_to(&r, &row, 2, 16, 17, FACE_LEFT); // three people at the cabinet
     assert(at_cabinet(&r, 1) && at_cabinet(&r, 2));
     row.in[2] = row.in[1] = BTN_A; room_step(&r, &row); memset(row.in, 0, sizeof row.in); room_step(&r, &row);
@@ -852,7 +890,9 @@ static void park_stories(void) {
     press_(&r, &row, 2, BTN_RIGHT); press_(&r, &row, 2, BTN_A); assert(r.seat[2].locked && r.seat[2].cursor == 4 && !at_cabinet(&r, 2)); // back, next to the tree, facing down
     press_(&r, &row, 1, BTN_A); assert(r.picker == 2); press_(&r, &row, 1, BTN_A); assert(r.starting > 170); // Start!
     step_(&r, &row, 60); press_(&r, &row, 1, BTN_B); assert(!r.starting && r.picker == 2 && r.phase == LOBBY); // changed their mind
-    press_(&r, &row, 1, BTN_A); step_(&r, &row, 60); row.present = 13; step_(&r, &row, 2); assert(!r.starting && !r.picker && r.phase == LOBBY); // the picker left during the 3 seconds
+    press_(&r, &row, 1, BTN_A); step_(&r, &row, 60); row.present = 13; step_(&r, &row, 2); assert(r.starting && !r.picker && r.boss == 2 && r.phase == LOBBY); // the picker left during the 3 seconds:
+    step_(&r, &row, 200); assert(r.phase == HOWTO && r.boss == 2 && r.m.players == 3 && !r.seat[1].on);                                                         // it starts anyway, the boss passes on (0148)
+    row.order = ORDER_LOBBY; step_(&r, &row, 1); row.order = 0; step_(&r, &row, 40); assert(r.phase == LOBBY && !r.picker);
     row.present = 15; row.in[1] = 7; step_(&r, &row, 1); row.in[1] = 0; step_(&r, &row, 40); assert(r.seat[1].locked && r.news == 8); // "NAME joined!"
     walk_to(&r, &row, 3, 15, 18, FACE_UP); press_(&r, &row, 3, BTN_A); assert(r.picker == 4); press_(&r, &row, 3, BTN_A); step_(&r, &row, 200);
     assert(r.phase == HOWTO && r.boss == 3 && !r.picker && r.m.here[0] && r.m.here[3]);
@@ -870,6 +910,7 @@ static void park_stories(void) {
     assert(r.phase == LOBBY && !r.picker && r.seat[4].shown == 1 && r.again == 1);
     printf("  ok: the park map: the cabinet's lock, the 3 seconds, a new character, joining while a game is on, the boss passes on\n");
 }
+static int heard(const Room *r, int id, int who);
 static void extras_stories(void) { // 0145's fun on the map: a snowball only splats, the benches, the reindeer
     static Room r;
     Row row = { .present = 3, .in = { 0, 1 } };
@@ -879,6 +920,7 @@ static void extras_stories(void) { // 0145's fun on the map: a snowball only spl
     Seat was = r.seat[1];
     press_(&r, &row, 0, BTN_A); assert(r.walk[0].ball > 0 && r.walk[0].hit == 2 && !r.picker); // facing someone 2 cells away: at them
     step_(&r, &row, 30); assert(r.walk[1].splat > 0 && !r.walk[0].ball && !memcmp(&was, &r.seat[1], sizeof was)); // a splat, nothing else
+    assert(heard(&r, SFX_THUD, 0) && heard(&r, SFX_THUD, 1) && !heard(&r, SFX_LAND, 1)); // with its own thud (0148), for the thrower and who it hit
     step_(&r, &row, 60); assert(!r.walk[1].splat);
     press_(&r, &row, 0, BTN_A); walk_to(&r, &row, 1, 15, 18, FACE_UP); step_(&r, &row, 30); assert(r.walk[1].splat > 0); // it follows them, even past the thrower
     walk_to(&r, &row, 1, 14, 18, FACE_LEFT); press_(&r, &row, 1, BTN_A); assert(r.walk[1].ball > 0 && !r.walk[1].hit); step_(&r, &row, 30); assert(r.walk[1].ball < 0); // nobody: on the snow
@@ -928,10 +970,12 @@ static void net_review_stories(void) { // Adam's answers to the review of 0145, 
     net_join(&net[2], air_send, &ids[2], 9, 102); run(300); int s = seat_of(2);
     assert(net[2].status == NET_ON && s > 1 && humans(&H) == 3 && people(&H) == 10 && !H.seat[s].cpu); // never "room full" while CPUs sit there
     run(3000); assert(on_map(&H, s)); all_same("a person joins a full room of CPUs: a CPU gives way");
-    // ... and during a game: the CPU leaves it, they walk the map
-    start(); until(PLAY); run(1000); n_dev = 4; net_join(&net[3], air_send, &ids[3], 8, 103); run(2000); int t = seat_of(3);
-    assert(H.phase == PLAY && !H.m.here[t] && !H.seat[t].cpu && humans(&H) == 4 && people(&H) == 10);
-    all_same("a person joins during a game: a CPU leaves it");
+    // ... and during a game: a running game never loses a CPU (0148). They wait on "Joining after this game..." until the results, then a CPU makes room
+    start(); until(PLAY); run(1000); n_dev = 4; net_join(&net[3], air_send, &ids[3], 8, 103); run(13000);
+    assert(H.phase == PLAY && net[3].status == NET_JOINING && net[3].later && humans(&H) == 3 && count_here(&H.m) == 10); // not "Couldn't join" after 10 seconds either
+    until(RESULT); run(1500); int t = seat_of(3);
+    assert(net[3].status == NET_ON && t > 1 && !H.seat[t].cpu && humans(&H) == 4 && people(&H) == 10);
+    all_same("a person joins a full room during a game: they wait until the results, then a CPU makes room");
     // Late joiners wait: someone joins during "starts in 3..."
     begin(3, 0, ok); n_dev = 4; tap(0, BTN_A); press[0] = BTN_A; press_for[0] = 8; run(500); assert(H.starting);
     net_join(&net[3], air_send, &ids[3], 7, 103); run(800); s = seat_of(3); assert(s > 0 && H.phase == LOBBY && H.starting && H.seat[s].late);
@@ -1001,8 +1045,9 @@ static void full_join_story(void) { // a full room of CPUs: someone who joins du
     tap(0, BTN_A); press[0] = BTN_A; press_for[0] = 8; run(500); assert(H.starting);
     net_join(&net[2], air_send, &ids[2], 9, 102); run(800); assert(H.starting && net[2].status == NET_JOINING && humans(&H) == 2);
     until(HOWTO); assert(H.m.players == 10 && people(&H) == 10);
-    run(3000); int s = seat_of(2); assert(net[2].status == NET_ON && s > 1 && !H.seat[s].cpu && H.seat[s].on && !H.m.here[s]); // a CPU makes room now, as during any game
-    all_same("someone joins a full room of CPUs during the 3 seconds: they wait, the start stays as it was");
+    run(3000); assert(net[2].status == NET_JOINING && net[2].later && H.m.players == 10); // "Joining after this game..." (0148): no CPU leaves the game
+    until(RESULT); run(1500); int s = seat_of(2); assert(net[2].status == NET_ON && s > 1 && !H.seat[s].cpu && H.seat[s].on && people(&H) == 10); // a CPU makes room on the results
+    all_same("someone joins a full room of CPUs during the 3 seconds: they wait until the results, the start stays as it was");
 }
 // Someone joins on the teams screen, also when the room is now too big for the game (0145, Adam's answers to the review): the game starts without them,
 // they walk the map and play the next one. Never a game for more than .max
@@ -1063,7 +1108,7 @@ static void review_stories(void) {
     assert(r.phase == PLAY && !r.m.here[7] && !r.seat[7].cpu && on_map(&r, 7) && count_here(&r.m) == 9);
     // Late joiners wait: someone joins during "starts in 3..."; it isn't called off, the game starts without them, and they play the next one
     room_start(&r, 23, 0); row = (Row){ .present = 7, .in = { 0, 1, 2 } }; step_(&r, &row, 1); memset(row.in, 0, sizeof row.in); step_(&r, &row, 40);
-    press_(&r, &row, 0, BTN_A); press_(&r, &row, 0, BTN_A); assert(r.starting > 170);
+    press_(&r, &row, 0, BTN_UP); press_(&r, &row, 0, BTN_A); press_(&r, &row, 0, BTN_A); assert(r.starting > 170);
     step_(&r, &row, 40); join_seat(&r, &row, 3, pick_order[8]); assert(r.starting && r.seat[3].late && on_map(&r, 3)); // a free character: on the map at once
     step_(&r, &row, 20); join_seat(&r, &row, 4, pick_order[0]); assert(r.starting && r.seat[4].late && !r.seat[4].locked); // someone's character: still choosing, that doesn't call it off either
     for (int f = 0; f < 200 && r.phase == LOBBY; f++) room_step(&r, &row);
@@ -1116,11 +1161,206 @@ static void review_stories(void) {
       char not_[20]; snprintf(not_, sizeof not_, "party %d ", ALYSSA); assert(!strstr(all, not_) && strstr(all, "party ")); }
     printf("  ok: a Team Party's win only counts for who played one of its games\n");
 }
+
+// 0148: people who step away, the picker and the boss who walk off, joining and leaving. One room, no network
+enum { NEWS_BACK = 4, NEWS_BREAK = 11, NEWS_GOES_ON = 12 }; // Room.news, as in room.c
+static void cmd_(Room *r, Row *row, int p, int c) { row->in[p] = c; step_(r, row, 12); row->in[p] = 0; step_(r, row, 1); } // a command from p's Miyoo (core.c sends it for 12 frames)
+static void room_of(Room *r, Row *row, int n, int g, uint32_t seed) { room_start(r, seed, g); *row = (Row){ .present = (1 << n) - 1 }; for (int p = 0; p < n; p++) row->in[p] = p; step_(r, row, 1); memset(row->in, 0, sizeof row->in); step_(r, row, 40); }
+static void howto_by(Room *r, Row *row, int mask) { // only these press A, until they are ready. If that is everyone, until the how-to is over
+    for (int f = 0; f < 600 && r->phase == HOWTO && ((waits(r) & mask) || f < 2 || !(waits(r) & ~mask)); f++) { for (int p = 0; p < MAXP; p++) row->in[p] = mask >> p & 1 && waits(r) >> p & 1 && f & 1 ? BTN_A : 0; room_step(r, row); }
+    memset(row->in, 0, sizeof row->in);
+}
+static void to_results(Room *r, Row *row) { for (int f = 0; f < 60 * 60 && r->phase != RESULT; f++) { if (r->phase == PLAY && r->m.tick > 120) r->m.over = 1; room_step(r, row); } assert(r->phase == RESULT); }
+// 0148's looks and sounds: random Ping Pong teams put 2 people on opposite sides; the teams screen plays the park's song, the how-to the game's
+static void looks_stories(void) {
+    static Room r;
+    Row row;
+    int pong = -1, hockey = -1;
+    for (int g = 0; g < game_count; g++) { if (!strcmp(games[g]->name, "Ping Pong")) pong = g; if (!strcmp(games[g]->name, "Ice Hockey")) hockey = g; }
+    for (int seed = 1; pong >= 0 && seed <= 40; seed++) { // 2 people and a CPU: always 2 v 2, each person with a CPU, so the people play each other
+        room_of(&r, &row, 2, pong, seed);
+        r.seat[2] = (Seat){ .on = 1, .locked = 1, .ready = 1, .cpu = 1, .cursor = 5, .shown = 1 }; step_(&r, &row, 2);
+        cabinet_start(&r, &row); assert(r.phase == HOWTO && r.m.teams && r.m.here[0] && r.m.here[1]);
+        assert(r.seat[0].side != r.seat[1].side && people(&r) == 4);
+    }
+    if (pong >= 0) for (int tab = TAB_VERSUS; tab <= TAB_TEAMS; tab++) { int list[48], n = grid_list(tab, 0, list), at = 0; while (at < n && list[at] != pong) at++; assert(at < n); } // on the Versus and the Teams tab
+    if (hockey >= 0) {
+        r.game = hockey; r.party_at = -1; r.phase = TEAMS; assert(room_song(&r) == SONG_MAP);
+        r.phase = HOWTO; assert(room_song(&r) == games[hockey]->song);
+        r.phase = LOBBY; assert(room_song(&r) == SONG_MAP);
+    }
+    printf("  ok: Ping Pong's random teams put 2 people on opposite sides, it is on Versus and Teams; the teams screen plays the park's song\n");
+}
+static void break_stories(void) {
+    static Room r;
+    Row row;
+    // The room opener faces down like everyone else: a curious first A is a snowball, not the cabinet
+    room_of(&r, &row, 3, 0, 41);
+    assert(r.walk[0].face == FACE_DOWN && !at_cabinet(&r, 0)); press_(&r, &row, 0, BTN_A); assert(!r.picker && r.walk[0].ball > 0);
+    // Take a break on the map: a bench, nobody moves them, and the next game a CPU plays for them
+    cmd_(&r, &row, 1, CMD_BREAK);
+    assert(r.seat[1].stand && r.seat[1].rest && r.walk[1].sit >= 1 && r.walk[1].sit <= 3 && r.news == NEWS_BREAK && r.news_who == pick_order[r.seat[1].cursor]);
+    Walker was = r.walk[1]; step_(&r, &row, 300); assert(r.walk[1].sit == was.sit && r.walk[1].cx == was.cx && r.walk[1].cy == was.cy && r.seat[1].stand);
+    cabinet_start(&r, &row); assert(r.phase == HOWTO && r.m.here[1] && r.seat[1].ready && !(waits(&r) >> 1 & 1)); // never waited for
+    howto_by(&r, &row, 1 | 4); assert(r.phase == COUNT && r.seat[1].stand);
+    for (int f = 0; f < 200 && r.phase != PLAY; f++) room_step(&r, &row);
+    step_(&r, &row, 60); assert(r.phase == PLAY && r.seat[1].stand && r.seat[1].helped);
+    // ... and in a game: someone pauses, then takes a break from the START menu. The pause lifts, a CPU plays for them
+    row.in[2] = BTN_PAUSE; step_(&r, &row, 2); row.in[2] = 0; step_(&r, &row, 2); assert(r.pause == 3);
+    cmd_(&r, &row, 2, CMD_BREAK); assert(!r.pause && r.seat[2].stand && r.news == NEWS_BREAK);
+    to_results(&r, &row); step_(&r, &row, 400); press_(&r, &row, 0, BTN_A); press_(&r, &row, 0, BTN_A); step_(&r, &row, 2);
+    assert(r.phase == HOWTO && r.m.here[1] && r.m.here[2] && r.seat[1].stand && r.seat[2].stand); // "Play again": still on their break, every next game
+    row.order = ORDER_LOBBY; step_(&r, &row, 1); row.order = 0; step_(&r, &row, 5);
+    assert(r.phase == LOBBY && r.walk[1].sit && r.walk[2].sit && r.walk[1].sit != r.walk[2].sit && r.walk[1].sit <= 3 && r.walk[2].sit <= 3); // back in the park: each on a bench of their own
+    // Any button brings them back: they stand up next to the bench
+    press_(&r, &row, 1, BTN_LEFT); assert(!r.seat[1].stand && !r.seat[1].rest && !r.walk[1].sit && r.news == NEWS_BACK);
+    printf("  ok: take a break on the map and in a game: a bench and a Break tag, a CPU plays every game, any button brings them back\n");
+
+    // The picker puts someone on the map on a break; nobody else can, and never more than a break
+    press_(&r, &row, 0, BTN_A); assert(r.picker == 1); // the room starter is round the cabinet again, facing it
+    row.order = ORDER_CPU | 1; step_(&r, &row, 1); row.order = 0; step_(&r, &row, 2); assert(r.seat[1].stand && r.walk[1].sit && r.seat[1].on);
+    press_(&r, &row, 1, BTN_A); assert(!r.seat[1].stand);
+    cmd_(&r, &row, 1, BTN_CMD | ORDER_CPU | 0); assert(!r.seat[0].stand); // not the picker: nothing
+    press_(&r, &row, 2, BTN_UP); assert(!r.seat[2].stand); // seat 2 was still on a break: a button brings them back
+    press_(&r, &row, 0, BTN_B); assert(!r.picker); // closed
+    cmd_(&r, &row, 2, CMD_TREE); walk_to(&r, &row, 2, 14, 17, FACE_RIGHT); press_(&r, &row, 2, BTN_A); assert(r.picker == 3); // a guest picks
+    row.order = ORDER_CPU | 1; step_(&r, &row, 1); row.order = 0; step_(&r, &row, 2); assert(!r.seat[1].stand); // the room starter isn't the picker now
+    cmd_(&r, &row, 2, BTN_CMD | ORDER_CPU | 0); assert(r.seat[0].stand && r.walk[0].sit && r.seat[0].on); // the guest picker puts the room starter on a break
+    cmd_(&r, &row, 2, BTN_CMD | ORDER_REMOVE | 1); assert(r.seat[1].on && !r.kick); // never more than a break
+    press_(&r, &row, 0, BTN_RIGHT); assert(!r.seat[0].stand);
+    printf("  ok: the picker puts someone on a break on the map, nobody else can, never more than that\n");
+
+    // "Don't wait any longer" gives a CPU to everyone it skips (0148); they take it back with any button
+    room_of(&r, &row, 3, 0, 43); cabinet_start(&r, &row); howto_by(&r, &row, 1); assert(r.phase == HOWTO && waits(&r) == 6);
+    row.order = ORDER_GO; step_(&r, &row, 1); row.order = 0; step_(&r, &row, 50);
+    assert(r.phase == COUNT && r.seat[1].stand && r.seat[2].stand && !r.seat[0].stand);
+    for (int f = 0; f < 200 && r.phase != PLAY; f++) room_step(&r, &row);
+    press_(&r, &row, 2, BTN_UP); assert(!r.seat[2].stand && r.seat[1].stand && r.m.here[2]);
+    printf("  ok: \"Don't wait any longer\": a CPU plays for whom it skips, until their next button\n");
+
+    // The picker leaves, or takes a break, during "starts in 3...": it starts anyway, the boss passes on
+    room_of(&r, &row, 3, 0, 45); walk_to(&r, &row, 1, 14, 17, FACE_RIGHT); press_(&r, &row, 1, BTN_A); press_(&r, &row, 1, BTN_A); assert(r.starting > 170 && r.picker == 2);
+    step_(&r, &row, 30); cmd_(&r, &row, 1, CMD_BREAK); assert(r.starting && !r.picker && r.boss != 1);
+    for (int f = 0; f < 200 && r.phase == LOBBY; f++) room_step(&r, &row);
+    assert(r.phase == HOWTO && r.m.here[1] && r.seat[1].stand && r.boss == 2 && r.m.players == 3);
+    printf("  ok: the picker takes a break or leaves during the 3 seconds: the game starts anyway\n");
+}
+static void fixer_stories(void) { // the review of 0148
+    static Room r;
+    Row row;
+    // A short Wi-Fi drop never ends a break: only their own button does (Seat.brk). On the map, then in a game
+    room_of(&r, &row, 3, 0, 61); cmd_(&r, &row, 1, CMD_BREAK); assert(r.seat[1].stand && r.seat[1].brk && r.walk[1].sit);
+    row.away = 2; step_(&r, &row, 200); row.away = 0; step_(&r, &row, 5); assert(r.seat[1].stand && r.walk[1].sit && r.news == NEWS_BREAK);
+    cmd_(&r, &row, 1, CMD_ALIVE); assert(r.seat[1].stand); // a button in their menu doesn't either
+    cabinet_start(&r, &row); howto_by(&r, &row, 1 | 4); for (int f = 0; f < 300 && r.phase != PLAY; f++) room_step(&r, &row);
+    cmd_(&r, &row, 2, CMD_BREAK); row.away = 6; step_(&r, &row, 180); row.away = 0; step_(&r, &row, 5); assert(r.phase == PLAY && r.seat[1].stand && r.seat[2].stand && !r.wait);
+    press_(&r, &row, 2, BTN_UP); assert(!r.seat[2].stand && !r.seat[2].brk);
+    printf("  ok: a short Wi-Fi drop never ends a break, a button does\n");
+    // Everyone on a break: the results wait, CPUs never start games by themselves
+    cmd_(&r, &row, 0, CMD_BREAK); cmd_(&r, &row, 2, CMD_BREAK); assert(r.seat[0].stand && r.seat[1].stand && r.seat[2].stand);
+    to_results(&r, &row); step_(&r, &row, 60 * 60 * 5); assert(r.phase == RESULT && r.timer > 60 * 60 * 4);
+    press_(&r, &row, 2, BTN_LEFT); assert(!r.seat[2].stand && r.boss == 2 && r.phase == RESULT && waits(&r) == 4); // back: they choose
+    printf("  ok: everyone on a break: the results wait for someone to come back\n");
+    // A button in a menu counts: a picker busy in Settings (CMD_ALIVE every 5 s) is never gone on for
+    room_of(&r, &row, 3, 0, 63); walk_to(&r, &row, 0, 14, 17, FACE_RIGHT); press_(&r, &row, 0, BTN_A); assert(r.picker == 1);
+    walk_to(&r, &row, 1, 16, 17, FACE_LEFT); assert(at_cabinet(&r, 1));
+    for (int k = 0; k < 30; k++) { step_(&r, &row, 300); cmd_(&r, &row, 0, CMD_ALIVE); assert(!can_take(&r, 1)); }
+    assert(r.picker == 1 && !r.seat[0].stand); step_(&r, &row, IDLE_CABINET); assert(can_take(&r, 1));
+    printf("  ok: a picker who presses buttons in a menu is never gone on for\n");
+    // A boss who is ready on the how-to waits like everyone else: 60 seconds before someone else goes on, not 30
+    room_of(&r, &row, 3, 0, 65); cabinet_start(&r, &row); howto_by(&r, &row, 1 | 2); assert(r.phase == HOWTO && waits(&r) == 4 && r.seat[0].ready);
+    step_(&r, &row, IDLE_BOSS + 60); assert(!can_take(&r, 1)); step_(&r, &row, IDLE_READY - IDLE_BOSS); assert(can_take(&r, 1));
+    printf("  ok: a ready boss on the how-to: 60 seconds\n");
+}
+static void take_stories(void) { // after a long time without a button, someone goes on for the picker or the boss (0148)
+    static Room r;
+    Row row;
+    // The cabinet: never while the picker presses buttons; after 60 seconds without one, someone else at the cabinet
+    room_of(&r, &row, 3, 0, 51); cabinet_start(&r, &row); row.order = ORDER_LOBBY; step_(&r, &row, 1); row.order = 0; step_(&r, &row, 2); // back round the cabinet
+    press_(&r, &row, 0, BTN_A); assert(r.picker == 1);
+    walk_to(&r, &row, 1, 14, 17, FACE_RIGHT); assert(!at_cabinet(&r, 2));
+    for (int k = 0; k < 100; k++) { step_(&r, &row, 98); press_(&r, &row, 0, k & 1 ? BTN_LEFT : BTN_RIGHT); assert(!can_take(&r, 1)); } // 2.7 minutes of a picker who looks round
+    cmd_(&r, &row, 1, CMD_TAKE); assert(r.picker == 1);
+    step_(&r, &row, IDLE_CABINET - 200); assert(!can_take(&r, 1)); cmd_(&r, &row, 1, CMD_TAKE); assert(r.picker == 1); // 59 seconds: not yet
+    step_(&r, &row, 200); assert(can_take(&r, 1) && !can_take(&r, 2) && !can_take(&r, 0)); // 2 isn't at the cabinet
+    cmd_(&r, &row, 1, CMD_TAKE);
+    assert(r.picker == 2 && r.boss == 1 && r.news == NEWS_GOES_ON && r.news_who == pick_order[r.seat[1].cursor] && r.news_by == pick_order[r.seat[0].cursor] && !can_take(&r, 0));
+    printf("  ok: the cabinet: never while the picker presses buttons, after 60 seconds someone at it goes on for them\n");
+
+    // The boss on the how-to: 30 seconds, then anyone ready goes on. A CPU plays for who isn't ready (and the boss)
+    room_of(&r, &row, 3, 0, 53); cabinet_start(&r, &row); howto_by(&r, &row, 2); assert(r.phase == HOWTO && r.boss == 0 && waits(&r) == 5);
+    step_(&r, &row, IDLE_BOSS - 60); assert(!can_take(&r, 1)); step_(&r, &row, 60); assert(can_take(&r, 1) && !can_take(&r, 2)); // 2 isn't ready
+    cmd_(&r, &row, 1, CMD_TAKE); step_(&r, &row, 40); assert(r.phase == COUNT && r.boss == 1 && r.seat[0].stand && r.seat[2].stand && r.news == NEWS_GOES_ON);
+    // ... in a "Waiting for" pause: a CPU plays for whom it waits for
+    for (int f = 0; f < 200 && r.phase != PLAY; f++) room_step(&r, &row);
+    press_(&r, &row, 0, BTN_UP); press_(&r, &row, 2, BTN_UP); assert(!r.seat[0].stand && !r.seat[2].stand); step_(&r, &row, 60);
+    row.away = 4; step_(&r, &row, 5); assert(r.wait == 4 && r.boss == 1);
+    step_(&r, &row, IDLE_BOSS - 30); assert(!can_take(&r, 0)); step_(&r, &row, 40); assert(can_take(&r, 0) && !can_take(&r, 1));
+    cmd_(&r, &row, 0, CMD_TAKE); assert(!r.wait && r.seat[2].stand && r.boss == 0);
+    row.away = 0; step_(&r, &row, 200); assert(!r.seat[2].stand && r.phase == PLAY && !r.thaw); // connected again: theirs again
+    // ... in a START pause, when neither who paused it nor the boss presses anything
+    row.in[2] = BTN_PAUSE; step_(&r, &row, 2); row.in[2] = 0; step_(&r, &row, IDLE_BOSS + 10); assert(r.pause == 3 && can_take(&r, 1) && can_take(&r, 2));
+    cmd_(&r, &row, 1, CMD_TAKE); assert(!r.pause && r.boss == 1 && r.thaw);
+    // ... on the results: on with the choice that shows ("Play again")
+    to_results(&r, &row); step_(&r, &row, 300); assert(r.boss == 1 && !can_take(&r, 0)); step_(&r, &row, IDLE_BOSS); assert(can_take(&r, 0) && can_take(&r, 2));
+    cmd_(&r, &row, 2, CMD_TAKE); assert(r.phase == HOWTO && r.boss == 2 && r.m.players == 3);
+    printf("  ok: the boss, 30 seconds: the how-to, a lost connection's pause, a START pause, the results\n");
+
+    // ... the teams screen (Ice Hockey, choose teams)
+    room_of(&r, &row, 4, 2, 55); r.team_mode = 2; cabinet_start(&r, &row); assert(r.phase == TEAMS);
+    step_(&r, &row, 30); press_(&r, &row, 1, BTN_A); press_(&r, &row, 2, BTN_A); step_(&r, &row, IDLE_BOSS + 10); assert(can_take(&r, 1) && !can_take(&r, 3));
+    cmd_(&r, &row, 1, CMD_TAKE); assert(r.phase == HOWTO && r.boss == 1 && r.seat[0].stand && r.seat[3].stand);
+    // ... and Party Mode's pages between games and its podium
+    room_of(&r, &row, 3, PARTY, 57); r.party = 0; cabinet_start(&r, &row); assert(r.party_at == 0);
+    for (int k = 0; k < 3; k++) {
+        howto_by(&r, &row, 7); to_results(&r, &row); step_(&r, &row, 400 + IDLE_BOSS); int b = r.boss, q = (b + 1) % 3;
+        assert(can_take(&r, q)); cmd_(&r, &row, q, CMD_TAKE); assert(r.boss == q && (k < 2 ? r.phase == HOWTO && r.party_at == k + 1 : r.phase == PODIUM));
+    }
+    step_(&r, &row, 180 + IDLE_BOSS); assert(can_take(&r, (r.boss + 1) % 3)); cmd_(&r, &row, (r.boss + 1) % 3, CMD_TAKE); assert(r.phase == LOBBY);
+    printf("  ok: the boss, 30 seconds: the teams screen, Party Mode's pages and its podium\n");
+}
+static void net_away_stories(void) { // 0148 over the simulated Wi-Fi: the same on every Miyoo
+    struct Wifi ok = { 6, 20, 2, 400 };
+    // Take a break on the map: a CPU plays the next game for them; a button brings them back
+    begin(3, 0, ok); int s = seat_of(1), t = seat_of(2);
+    press[1] = CMD_BREAK; press_for[1] = 12; run(600); assert(H.seat[s].stand && H.walk[s].sit && net[2].live.seat[s].stand);
+    lazy[1] = 1; start(); until(PLAY); run(2000); assert(H.m.here[s] && H.seat[s].stand && H.seat[s].helped);
+    all_same("take a break on the map: a CPU plays the next game for them");
+    lazy[1] = 0; run(1500); assert(!H.seat[s].stand);
+    press[2] = BTN_PAUSE; press_for[2] = 12; run(300); assert(H.pause == t + 1); press[2] = CMD_BREAK; press_for[2] = 12; lazy[2] = 1; run(600); assert(!H.pause && H.seat[t].stand); // in a game, from the START menu
+    all_same("take a break in a game: the pause lifts, a CPU plays"); lazy[2] = 0; run(1500); assert(!H.seat[t].stand);
+    // The picker leaves during "starts in 3...": the game starts anyway
+    begin(3, 0, ok); s = seat_of(1); to_cabinet(s); tap(1, BTN_A); assert(H.picker == s + 1); press[1] = BTN_A; press_for[1] = 8; run(600); assert(H.starting);
+    net_leave(&net[1]); run(400); assert(H.starting && !H.picker && H.boss != s); until(HOWTO); assert(H.m.players == 2 && H.boss == seat_of(2) || H.boss == 0);
+    all_same("the picker leaves during the 3 seconds: the game starts anyway");
+    // The cabinet: a picker who doesn't press anything for a minute; Miyoo 1 goes on for them
+    begin(3, 0, ok); s = seat_of(1); tap(0, BTN_A); assert(H.picker == 1); to_cabinet(s);
+    for (int k = 0; k < 4; k++) { run(20000); tap(0, k & 1 ? BTN_LEFT : BTN_RIGHT); } // the picker looks round now and then: never taken over
+    press[1] = CMD_TAKE; press_for[1] = 12; run(500); assert(H.picker == 1);
+    run(61000); assert(can_take(&H, s)); press[1] = CMD_TAKE; press_for[1] = 12; run(500); assert(H.picker == s + 1 && H.boss == s && net[2].live.picker == s + 1);
+    all_same("a picker who pressed nothing for a minute: someone at the cabinet goes on for them");
+    // The boss on the how-to: 30 seconds, then Miyoo 1 goes on; a CPU plays for the others
+    begin(3, 0, ok); s = seat_of(1); t = seat_of(2); lazy[0] = lazy[2] = 1; start(); until(HOWTO); run(29000); press[1] = CMD_TAKE; press_for[1] = 12; run(500); assert(H.phase == HOWTO);
+    run(2000); assert(can_take(&H, s)); press[1] = CMD_TAKE; press_for[1] = 12; run(1000); assert(H.phase == COUNT && H.boss == s && H.seat[0].stand && H.seat[t].stand);
+    until(PLAY); run(1000); all_same("a boss who pressed nothing for 30 seconds on the how-to: someone goes on, CPUs play for who wasn't ready");
+    lazy[0] = lazy[2] = 0; run(2000); assert(!H.seat[0].stand && !H.seat[t].stand);
+    // A Miyoo that never comes back: its place on the park map is freed after a minute (not while it knocks, not in a game); it can join again
+    begin(3, 0, ok); s = seat_of(2); cut[2] = 1; run(55000); assert(H.seat[s].on && H.gone >> s & 1);
+    run(7000); assert(!H.seat[s].on && humans(&H) == 2 && !(net[0].peer[s].used) && !net[1].live.seat[s].on);
+    printf("  ok: a place on the park map silent for a minute is freed\n");
+    cut[2] = 0; run(6000); assert(net[2].status == NET_ON && humans(&H) == 3 && H.seat[seat_of(2)].on);
+    all_same("... and that Miyoo joins again by itself");
+    s = seat_of(2); press[2] = CMD_BREAK; press_for[2] = 12; lazy[2] = 1; run(600); assert(H.seat[s].brk); cut[2] = 1; run(120000); assert(H.seat[s].on && H.seat[s].stand && H.walk[s].sit); // on a break, put down: 10 minutes
+    cut[2] = 0; run(4000); assert(H.seat[s].on && H.seat[s].stand); lazy[2] = 0; press[2] = BTN_UP; press_for[2] = 8; run(1500); assert(!H.seat[s].stand);
+    all_same("a Miyoo on a break that sleeps for 2 minutes keeps its place and its break");
+    start(); until(PLAY); s = seat_of(2); cut[2] = 1; run(70000); assert(H.seat[s].on && H.wait >> s & 1); cut[2] = 0; run(4000); assert(!H.wait && H.seat[s].on);
+    all_same("in a game a lost place waits, also for over a minute");
+}
 int main(int argc, char **argv) {
     if (argc < 2) return 1;
     setvbuf(stdout, NULL, _IONBF, 0); // a failed check still shows the lines before it
     if (!strcmp(argv[1], "net")) {
-        guesses(); pause_buttons(); chosen_teams(); team_parties(); hints(); records(); park_stories(); extras_stories(); wish_stories(); hold_stories(); boss_stories(); starter_stories(); opener_cut(); net_review_stories(); full_join_story(); review_stories(); pingpong_teams(); stories();
+        guesses(); pause_buttons(); chosen_teams(); team_parties(); hints(); records(); park_stories(); extras_stories(); wish_stories(); hold_stories(); boss_stories(); starter_stories(); opener_cut(); net_review_stories(); full_join_story(); review_stories(); looks_stories(); break_stories(); fixer_stories(); take_stories(); net_away_stories(); pingpong_teams(); stories();
         for (int g = 0; g < game_count; g++) { again_stories(g); alone_story(g, HOWTO); alone_story(g, COUNT); }
         printf("  ok: Play again in %d games, also when someone leaves or joins on the results; alone in the how-to or 3-2-1: the lobby\n", game_count);
         struct Wifi good = { 3, 6, 0, 0 }, ok = { 6, 20, 2, 400 }, bad = { 15, 50, 10, 100 }, hotspot = { 60, 70, 5, 60 }, steady = { 70, 10, 1, 0 };
@@ -1151,7 +1391,7 @@ int main(int argc, char **argv) {
             test_teams = 2; one_game(g, 4, 0, NULL); if (d->max > 5) one_game(g, 5, 0, NULL);
             test_teams = 0;
         }
-        if (!strcmp(d->name, "Ping Pong")) { pong_picks(); pong_hold(); }
+        if (!strcmp(d->name, "Ping Pong")) { pong_picks(); pong_hold(); pong_finish(); }
         if (!strcmp(d->name, "Curling")) curling_pairs();
         if (!strcmp(d->name, "Snow Brawl")) brawl_lift();
         again_stories(g); printf("  ok: Play again, also when someone leaves or joins on the results\n");

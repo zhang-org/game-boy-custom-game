@@ -321,6 +321,16 @@ static void team_name(const Curl *g, const Match *m, int team, int me, char *t, 
     else if (n == 1) snprintf(t, size, "%s", names[m->who[who]]);
     else snprintf(t, size, "%s team", team ? "Blue" : "Red");
 }
+static int team_size(const Curl *g, const Match *m, int team) { int n = 0; for (int p = 0; p < MAXP; p++) n += m->here[p] && g->side[p] == team; return n; }
+// 0148: the order in a team of 2 this end, for the box at its start: "Red: Bo, then Cher" (you: "You"). 0: one person, nothing to say
+static int order_line(const Curl *g, const Match *m, int team, int me, char *t, int size) {
+    int list[MAXP], n = 0;
+    for (int p = 0; p < MAXP; p++) if (m->here[p] && g->side[p] == team) list[n++] = p;
+    if (n < 2) return 0;
+    int a = list[g->end % n], b = list[(g->end + 1) % n]; // like thrower_for(): the team's stones 1 and 2, then 3 and 4
+    snprintf(t, size, "%s: %s, then %s", team ? "Blue" : "Red", a == me ? "You" : names[m->who[a]], b == me ? "you" : names[m->who[b]]);
+    return 1;
+}
 static int team_shown(const Curl *g, int team) { // the team's points, without the ones not shown yet
     int v = g->team_pts[team];
     if (g->phase == SCORE) for (int i = 0; i < g->count; i++) if (g->s[i].pts && g->t < g->s[i].at && g->s[i].team == team) v -= g->s[i].pts;
@@ -441,13 +451,21 @@ static void draw(const void *state, const Match *m, int me) {
         text_at(GW - 4 - text_width(t), 9, t, WHITE);
     }
     // a new end: who has the last stone
-    if (m->tick - g->end_at < 120 && g->phase == AIM) {
-        box(48, 32, 144, 40);
-        if (g->end == ENDS - 1) text(120, 44, "Last end!", DARK);
-        else { snprintf(t, sizeof t, "End %d of %d", (int)g->end + 1, (int)ENDS); text(120, 44, t, DARK); }
+    char order[2][48]; // 2 v 2 (0148): who of each team throws first, so nobody wonders whose turn it is
+    int lines = 0, wide = 128;
+    for (int k = 0; k < 2; k++) if (order_line(g, m, k, me, order[lines], sizeof order[lines])) { if (text_width(order[lines]) > wide) wide = text_width(order[lines]); lines++; }
+    if (m->tick - g->end_at < (lines ? 200 : 120) && g->phase == AIM) {
+        int gap = lines ? 12 : 15; // closer lines with the order: clear of the news above and the GO! below
+        int bw = (wide + 24 + 7) / 8 * 8; // box() draws whole 8 px tiles: round up, so the border is at least 12 px from the text
+        if (bw > GW - 8) bw = GW - 8;
+        // y 35: 3 px under the news ("Charly takes a break", y 17 to 31)
+        box(120 - bw / 2, 35, bw, lines ? 56 : 40);
+        if (g->end == ENDS - 1) text(120, 47 - !!lines, "Last end!", DARK);
+        else { snprintf(t, sizeof t, "End %d of %d", (int)g->end + 1, (int)ENDS); text(120, 47 - !!lines, t, DARK); }
         team_name(g, m, !g->lead, me, who, sizeof who);
         snprintf(t, sizeof t, "%s throw%s last", who, strcmp(who, "You") ? "s" : "");
-        text(120, 59, t, g->lead ? RED : BLUE);
+        text(120, 47 - !!lines + gap, t, g->lead ? RED : BLUE);
+        for (int i = 0; i < lines; i++) text(120, 46 + gap * (2 + i), order[i], DARK);
     }
     // the clock for a slow turn (0137): its last 5 seconds, big over the thrower on a dark box, and in words on the line below the ice
     int hurry = g->phase == AIM && !g->charging && g->t >= THINK - HURRY && p >= 0 && m->here[p];
@@ -463,7 +481,10 @@ static void draw(const void *state, const Match *m, int me) {
     else if (mine_turn && g->phase == AIM) text_at(6, BOT - 9, g->charging ? "Let go of A to slide!" : "+: Aim, curl   Hold A: Power", g->charging ? RED : DARK);
     else if (g->phase == SLIDE && me >= 0 && m->here[me] && same_side(g, me, g->thrower) && g->sliding >= 0 && g->s[g->sliding].live && (g->s[g->sliding].vx || g->s[g->sliding].vy))
         text_at(6, BOT - 9, "B B B: Sweep!", RED);
-    else if (g->phase == AIM && me >= 0 && m->here[me] && thrower_for(g, m, g->turn + 1) == me) text_at(6, BOT - 9, "You're next!", DARK);
+    else if (g->phase == AIM && me >= 0 && m->here[me] && thrower_for(g, m, g->turn + 1) == me) { // "You're up again!" for the second of your 2 stones in a row (2 v 2, 0148)
+        int j = g->turn; while (j >= 0 && g->order[j] != g->order[g->turn + 1]) j--;
+        text_at(6, BOT - 9, team_size(g, m, g->side[me]) > 1 && thrower_for(g, m, j) == me ? "You're up again!" : "You're next!", DARK);
+    }
     // the curl in words, above the hack
     if (g->phase == AIM && p >= 0 && !g->charging && m->here[p]) {
         const char *const curl_name[2 * CURLMAX + 1] = { "Very strong left", "Strong left", "Left", "Straight", "Right", "Strong right", "Very strong right" };

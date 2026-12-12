@@ -12,7 +12,8 @@ for the room opener). These are the choices that were left, and what we do.
 
 - **"Take a break"** in everyone's own START menu, on the map and in games. A CPU plays for you in this game and every
   next one; on the map your character sits on a bench with a small "Break" tag. Any button brings you back
-  ("Grandma is back!"). No rules or points change. The picker can also put someone on a break, on the map too (only a
+  ("Grandma is back!"), never a Wi-Fi drop that ends by itself. Everyone on a break: the results wait for someone to come
+  back, CPUs don't start games on their own. No rules or points change. The picker can also put someone on a break, on the map too (only a
   break, never removing them).
 - **"Don't wait any longer"** now gives a CPU to everyone it skips (they were statues before, and could block a serve
   or a throw). They take it back with any button. The hint says "Hold A: a CPU plays for Uncle".
@@ -27,7 +28,9 @@ for the room opener). These are the choices that were left, and what we do.
   seconds without a button from them, anyone else at the cabinet can hold A for 1.5 s (the green bar) to take it over
   ("Adam goes on for Charly").
 - **The same for the boss** (who picked the game) on every screen that waits for them (how-to, teams, a "Waiting for"
-  pause, results, Party pages): after 30 seconds without a button from the boss, anyone can hold A to take over.
+  pause, results, Party pages): after 30 seconds without a button from the boss, anyone can hold A to take over. On the how-to and teams screen a boss
+  who is ready and only waits for someone slow like everyone else gets 60 seconds. Buttons in a menu (Settings, Records)
+  count as buttons.
 - **Everyone sees who can move things on:** "Charly can go on" under the waiting and pause messages; after the 30
   seconds it becomes "Hold A to go on".
 - **The picker leaves or drops during "starts in 3...":** the game starts anyway (everyone agreed); the boss passes to
@@ -37,7 +40,8 @@ for the room opener). These are the choices that were left, and what we do.
 
 - **Joining a full room during a game:** the joiner waits on "Joining after this game..." (not "Couldn't join") until
   the results or the park, then a CPU that isn't playing makes room. A running game never loses a CPU.
-- **A Miyoo that never comes back:** on the park map, a place that has been disconnected for over 60 seconds is freed
+- **A Miyoo that never comes back:** on the park map, a place that has been disconnected for over 60 seconds (10 minutes for someone on a break, whose
+  Miyoo may be asleep) is freed
   (the character vanishes in a puff). They can join again normally.
 
 ## Games and looks

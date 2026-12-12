@@ -11,7 +11,8 @@
 // but a miss sound: your cursor stays and you pick again, never someone you didn't point at. When only CPUs are left they pair up by themselves, the
 // last two pair by themselves, and whoever has the host's powers (m->boss, 0145) can hold A to pair the rest at random. Someone left over because people left gets a
 // CPU playing for one who left on the other team. Then every pair plays one match at its own table, all at the same time (a Table each, the 1 v 1
-// game above). After your match Left/Right shows the other tables. A match won is +1 for the team; equal wins: more points over the whole team wins
+// game above). After your match you watch the closest match still on, "Waiting for 2 matches", and Left/Right shows the other tables (0148); the boss
+// (m->boss), after their own match, can hold A: CPUs finish every match still on from the score as it is (Pong.finish), the rules don't change. A match won is +1 for the team; equal wins: more points over the whole team wins
 // (m->score = wins * 4096 + points), still equal: a tie. Someone who leaves or is removed mid-match: a CPU finishes it for them (Table.bot), it counts.
 // Party Mode and Team Party have it too (2 people: 1 v 1).
 #include "../park.h"
@@ -77,7 +78,8 @@ typedef struct {
 #define TABLES 5 // teams: at most 5 against 5
 enum { PICK, INTRO, MATCHES }; // teams: the pick screen, "Get ready" at your table, the matches. Without teams it's MATCHES at once
 typedef struct {
-    int32_t stage, timer, tables, hold, holder; // hold: frames the boss (m->boss) has held A on the pick screen; holder: that boss (a new boss starts again)
+    int32_t stage, timer, tables, hold, holder; // hold: frames the boss (m->boss) has held A on the pick screen or, after their match, to let CPUs finish; holder: that boss (a new boss starts again)
+    int32_t finish;      // 0148: the boss held A after their match: CPUs finish every match still on, from the score as it is (the points and win-by-2 stay)
     int8_t table[MAXP];  // each seat's table, -1: none (yet)
     int8_t cur[MAXP];    // the pick screen: whom on the other team they point at (a seat)
     int8_t watch[MAXP];  // after their match: the table they watch, -1: their own
@@ -597,8 +599,8 @@ static void table_step(Pong *P, int k, Match *m) {
     int buttons[2];
     for (int s = 0; s < 2; s++) {
         int q = g->seat[s];
-        if (m->here[q]) { buttons[s] = m->held[q]; g->lag[s] = clampi(m->lag[q], 0, LAG_MAX); continue; }
-        buttons[s] = g->bot[s] = cpu_table(g, m, q, g->bot[s]); // they left (teams): a CPU finishes their match (0146), from this state only, like cpu()
+        if (m->here[q] && !P->finish) { buttons[s] = m->held[q]; g->lag[s] = clampi(m->lag[q], 0, LAG_MAX); continue; }
+        buttons[s] = g->bot[s] = cpu_table(g, m, q, g->bot[s]); // they left (teams), or the boss let CPUs finish (0148): a CPU finishes their match (0146), from this state only, like cpu()
         g->lag[s] = 0;
     }
     g->noises = 0;
@@ -680,6 +682,22 @@ static void tally(Pong *P, Match *m) { // the teams' wins and points, and everyo
     }
     for (int p = 0; p < MAXP; p++) { int t = m->team[p] & 1; m->score[p] = P->wins[t] * WIN_SCORE + clampi(P->points[t], 0, WIN_SCORE - 1); }
 }
+// 0148: the match still on that is the closest (the fewest points apart, then the most points played), -1: none. Who has finished watches it first
+static int closest(const Pong *P) {
+    int best = -1, key = 0;
+    for (int k = 0; k < P->tables; k++) {
+        const Table *g = &P->t[k];
+        if (finished(g)) continue;
+        int apart = g->score[0] > g->score[1] ? g->score[0] - g->score[1] : g->score[1] - g->score[0], v = apart * 256 - (g->score[0] + g->score[1]);
+        if (best < 0 || v < key) { best = k; key = v; }
+    }
+    return best;
+}
+static int matches_on(const Pong *P) { int n = 0; for (int k = 0; k < P->tables; k++) n += !finished(&P->t[k]); return n; }
+// 0148: the boss may let CPUs finish the other matches once their own is over (or they have none), while another one is still on
+static int can_finish(const Pong *P, const Match *m, int p) {
+    return P->stage == MATCHES && !P->finish && p >= 0 && p < MAXP && p == m->boss && m->here[p] && (P->table[p] < 0 || finished(&P->t[P->table[p]])) && matches_on(P);
+}
 static void step(void *state, Match *m) {
     Pong *P = state;
     if (!m->teams) { // 1 against 1: exactly as before 0146
@@ -691,7 +709,7 @@ static void step(void *state, Match *m) {
     }
     P->timer++;
     if (P->stage == PICK) pick_step(P, m);
-    else if (P->stage == INTRO) { if (P->timer >= INTRO_FRAMES) { P->stage = MATCHES; P->timer = 0; sfx(m, SFX_GO, EVERYONE); } }
+    else if (P->stage == INTRO) { if (P->timer >= INTRO_FRAMES) { P->stage = MATCHES; P->timer = 0; P->hold = 0; sfx(m, SFX_GO, EVERYONE); } }
     else {
         int done = 1;
         for (int k = 0; k < P->tables; k++) {
@@ -699,16 +717,26 @@ static void step(void *state, Match *m) {
             table_step(P, k, m); // also when it's over: they still cheer. Someone who left: a CPU finishes it
             done &= finished(g);
         }
-        for (int p = 0; p < MAXP; p++) if (m->here[p]) { // after their match: Left/Right switches the table they watch
+        int near = closest(P);
+        for (int p = 0; p < MAXP; p++) if (m->here[p]) { // after their match: the closest match still on, and Left/Right switches the table they watch
             int k = P->table[p];
             if (k >= 0 && P->watch[p] < 0) {
                 if (!finished(&P->t[k])) continue;
-                P->watch[p] = k; // their own table, unless another one is still playing
-                for (int i = 1; i < P->tables; i++) if (!finished(&P->t[(k + i) % P->tables])) { P->watch[p] = (k + i) % P->tables; break; }
+                P->watch[p] = near >= 0 ? near : k; // their own table when none is still on
                 continue;
             }
+            int w = P->watch[p];
+            if (w >= 0 && w < P->tables && near >= 0 && P->t[w].phase == DONE && P->t[w].timer == DONE_CHEER) { P->watch[p] = near; continue; } // the match they watched just ended: the closest one left
             int step = m->pressed[p] & BTN_LEFT ? P->tables - 1 : m->pressed[p] & BTN_RIGHT ? 1 : 0;
             if (step && P->tables > 1) { P->watch[p] = (P->watch[p] + step) % P->tables; sfx(m, SFX_SELECT, p); }
+        }
+        int boss = m->boss >= 0 && m->boss < MAXP ? m->boss : 0; // 0148: the boss holds A (a new press, like on the pick screen): CPUs finish the other matches
+        if (boss != P->holder) { P->hold = 0; P->holder = boss; }
+        if (can_finish(P, m, boss) && m->held[boss] & BTN_A && (P->hold || m->pressed[boss] & BTN_A)) P->hold++; else P->hold = 0;
+        if (P->hold >= HOLD_PAIR) {
+            P->finish = 1; P->hold = 0;
+            for (int p = 0; p < MAXP; p++) if (P->table[p] >= 0 && P->watch[p] < 0) P->watch[p] = P->table[p]; // still at their table: they watch it now, and Left/Right shows the others
+            sfx(m, SFX_CONFIRM, EVERYONE);
         }
         if (done) m->over = 1;
     }
@@ -973,7 +1001,18 @@ static void draw(const void *state, const Match *m, int me) {
     if (P->stage == INTRO) {
         snprintf(t, sizeof t, own >= 0 ? "Table %d: get ready!" : "Table %d", k + 1);
         rect(120 - text_width(t) / 2 - 6, 59, text_width(t) + 12, 15, RGB(16, 24, 72)); text(120, 66, t, YELLOW);
-    } else if (k != own || (own >= 0 && finished(g))) {
+        return;
+    }
+    int on = matches_on(P);
+    if (on && (k != own || own < 0 || finished(&P->t[own]) || P->finish)) { // 0148: watching while matches are still on: how many, over the hint (the news line is at the top)
+        snprintf(t, sizeof t, "Waiting for %d match%s", on, on == 1 ? "" : "es");
+        rect(120 - text_width(t) / 2 - 6, 146, text_width(t) + 12, 15, RGB(16, 24, 72)); text(120, 153, t, YELLOW);
+    }
+    if (can_finish(P, m, me)) { // the boss: "CPUs finish the other matches", a green bar while A is held
+        ui_hint(P->tables > 1 ? "Hold A: CPUs finish the rest  +: Tables" : "Hold A: CPUs finish the rest");
+        if (P->hold) { rect(70, 161, 100, 3, RGB(16, 24, 72)); rect(70, 161, P->hold * 100 / HOLD_PAIR, 3, RGB(48, 200, 88)); }
+    } else if (P->finish && own >= 0 && k == own && !finished(g)) ui_hint(P->tables > 1 ? "A CPU finishes your match  +: Tables" : "A CPU finishes your match");
+    else if (k != own || (own >= 0 && finished(g)) || P->finish) {
         snprintf(t, sizeof t, P->tables > 1 ? "Table %d of %d  +: Other tables" : "Table %d of %d", k + 1, (int)P->tables);
         ui_hint(t);
     }

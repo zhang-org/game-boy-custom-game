@@ -22,6 +22,14 @@
 #define IS_CMD(b) (((b) & 0xC000) == BTN_CMD)
 #define CMD_WHO (BTN_CMD | 0x100)  // START > Change character: back to "Who are you?"
 #define CMD_TREE (BTN_CMD | 0x200) // START > Go to the tree: next to the game cabinet
+#define CMD_BREAK (BTN_CMD | 0x300) // START > Take a break (0148): a CPU plays for them in this game and every next one, on the map they sit on a bench. Any button brings them back
+#define CMD_TAKE (BTN_CMD | 0x400)  // held A for HOLD_GO frames: goes on for a picker or boss who pressed nothing for a long time (0148, see can_take())
+#define CMD_ALIVE (BTN_CMD | 0x500) // a button in a menu, the records or a top 5, which the room never sees: only counts as "pressed something" for IDLE_ (core.c, at most every 5 s)
+#define IDLE_CABINET 3600 // 0148: frames without a button from the picker before someone else at the cabinet may hold A to go on for them (60 s)
+#define IDLE_BOSS 1800    // ... and from the boss on a screen that waits for them (30 s)
+#define IDLE_READY 3600   // ... the how-to and the teams screen when the boss is ready and waits for someone slow like everyone else (60 s)
+#define GHOST 3600        // frames a place on the park map stays after its Miyoo went silent (net.c frees it, 0148)
+#define GHOST_BREAK 36000 // ... and a place on a break (Seat.brk): 10 minutes, a Miyoo put down on a break may sleep and wake again
 enum { TAB_ALL, TAB_VERSUS, TAB_TEAMS, TAB_TOGETHER, TAB_ENDLESS, TABS };
 
 typedef struct { uint16_t present, known, away, order, lag; uint16_t in[MAXP]; } Row; // one frame: who has a seat, who of them is silent, what the room starter decided or relays, the button delay (Match.lag), and everyone's buttons.
@@ -39,8 +47,10 @@ enum { EXTRA_GAME = 1, EXTRA_PARTY }; // Seat.extra
 // wish: the choice they want to play + 1, 0: none. extra: a CPU the room added to even out the teams: 1 for one game (GameDef.balance, .add_up), gone again in the lobby;
 // 2 for a whole Team Party (EXTRA_PARTY), gone in the lobby after it. shown: 0 never on the park map yet ("NAME joined!" when they appear), 1 on it, 2 choosing a character again.
 // late: joined during "GAME starts in 3..." or the teams screen (0145): not in that game, they walk the map and play the next one. played: played a game of this Party Mode
-// (a Team Party's win only counts for them). spare: keeps the fields without gaps
-typedef struct { uint8_t on, locked, cursor, ready, page, place, gain, side, cpu, stand, helped, drops, keep, extra, shown, late, played, spare; uint16_t mute; int16_t points, wait, wish; } Seat; // no gaps between the fields, or the copies differ
+// (a Team Party's win only counts for them). rest: a CPU plays for them (stand) and the map sat them on a bench (sit_down()), so back() stands them up.
+// brk: on a break they took or were put on (0148, take_break()): only their button brings them back, never a reconnection (a CPU that stands in for a lost
+// connection goes when it is back). pad: always 0
+typedef struct { uint8_t on, locked, cursor, ready, page, place, gain, side, cpu, stand, helped, drops, keep, extra, shown, late, played, rest, brk, pad; uint16_t mute; int16_t points, wait, wish; } Seat; // no gaps between the fields, or the copies differ
 // Someone on the park map (0145): cell by cell, like single player. cx, cy: the cell they stand on or walk to (32x32 cells of 16 px); left: tenths of a pixel to go
 // to get there. face: FACE_... run: B was held this frame. step: frames walked, for the picture. puff: frames left of the snow puff they appeared in (less than 0: the puff
 // they left in, where they stood). rest: a CPU's wait. sit: the bench they sit on + 1. Their snowball: ball, frames it flies (less than 0: frames its splat still lies on
@@ -60,7 +70,8 @@ typedef struct {
     int32_t poof, poof_x, poof_y;         // a CPU that gave its seat to someone who joined: frames left of its puff of snow, and where (map pixels, the feet's middle)
     int32_t party_teams, tally[2], decider; // Team Party (0142): Party Mode's Teams setting, 0 everyone for themselves, 1 random teams, 2 choose; each team's party points; Deciders played so far
     int32_t gone, wait, pause, thaw, excuse; // who is silent (bits), for whom the game waits, who paused it (seat + 1), frames left of the 3-2-1 after it, frames in which being gone doesn't count
-    int32_t news, news_who, news_at;         // the last thing to tell everyone, about which character, and when
+    int32_t news, news_who, news_at, news_by; // the last thing to tell everyone, about which character, and when. news_by: a second character ("Adam goes on for Charly")
+    int32_t idle, idle_of;                   // 0148: frames without a button from whoever moves things on now (the picker at the cabinet, else the boss), and who that is (seat + 1)
     Walker walk[MAXP];
     Seat seat[MAXP];
     uint16_t last[MAXP];
@@ -88,6 +99,8 @@ int waits(const Room *r);                      // whom everyone waits for now (b
 const char *who_are(const Room *r, int mask);  // "Adam", "Adam and Ella", "3 people"
 int hold_on(const Room *r, int me, int time, int held, int press); // the boss holds A on a screen that waits: how long now, at most HOLD_GO
 int on_map(const Room *r, int p);              // p walks on the park map now: in the lobby, or not in the game that is on (0145)
+int can_take(const Room *r, int p);            // 0148: p may hold A to go on for the picker or boss, who pressed nothing for a long time (CMD_TAKE)
+int parked(const Room *r, int p);              // p is a person who isn't in the game that is on, if any (net.c frees such a place after GHOST silent frames, 0148)
 int at_cabinet(const Room *r, int p);          // p stands in front of the game cabinet, facing it
 int room_fits(const Room *r, int choice);         // the room isn't too big for it: games that don't fit are gray in the list
 int again_fits(const Room *r);                 // a single game's results: "Play again" can be chosen, the room still fits the game

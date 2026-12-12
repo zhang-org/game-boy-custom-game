@@ -889,9 +889,10 @@ static int demo(const void *state, const Match *m, int p, int line) {
     if (line < 0 || p) return k < 40 ? go : 0; // the others stand at their place
     int to = g->man[1].x + (g->man[1].x > q->x ? -13 : 13) * ONE, toward = g->man[1].x > q->x ? BTN_RIGHT : BTN_LEFT;
     int walk = q->x < to - 3 * ONE ? BTN_RIGHT : q->x > to + 3 * ONE ? BTN_LEFT : 0;
-    if (line == 0) { // walk up to seat 1: three jabs in a row; then hold toward, A: a forward tilt; hold Up, A: an up tilt
+    if (line == 0) { // walk up to seat 1: three jabs in a row, a snowball; then hold toward, A: a forward tilt; hold Up, A: an up tilt
         if (k < 22) return walk;
         if ((k >= 24 && k < 26) || (k >= 33 && k < 35) || (k >= 42 && k < 44)) return BTN_A;
+        if (k >= 50 && k < 53) return toward | BTN_B;
         if (k >= 60 && k < 66) return k < 64 ? walk : 0;
         if (k >= 72 && k < 82) return k >= 80 ? toward | BTN_A : toward;
         if (k >= 96 && k < 106) return k >= 104 ? BTN_UP | BTN_A : BTN_UP;
@@ -904,10 +905,9 @@ static int demo(const void *state, const Match *m, int p, int line) {
         if (k >= 96 && k < 99) return BTN_UP | BTN_A;
         return 0;
     }
-    // line 2: Up+B flies high; back down, a snowball at seat 1, then a jump with X
+    // line 2: Up+B flies high (once a jump: a second Up+B in the air does nothing); back down, then a jump with X
     if (k < 3) return BTN_UP | BTN_B;
     if (k >= 3 && k < 56) return go;
-    if (k >= 62 && k < 65) return toward | BTN_B;
     if (k >= 80 && k < 83) return BTN_X;
     return 0;
 }
@@ -1046,6 +1046,6 @@ static int fun(const void *state, const Match *m, char *t, int size) { // the mo
     return 1;
 }
 
-const GameDef game_brawl = { "Snow Brawl", "Knock them off the stage!", { "A: Jab. Hold +, then A: Tilt", "+ and A at once: Smash (hold A)", "X/Y: Jump. B: Throw. Up+B: Fly" },
+const GameDef game_brawl = { "Snow Brawl", "Knock them off the stage!", { "A: Jab. B: Throw. Hold +, A: Tilt", "+ and A at once: Smash (hold A)", "X/Y: Jump. Up+B: Fly (once)" },
                              10, 0, SONG_PARTY, GAME(Brawl), start, step, draw, TEAMS_CAN, icon, demo, cpu, .charge = 1, .result = result, .balance = 1, .own = "KO",
                              .best_of = ko_count, .best_unit = "KO", .fun = fun };
