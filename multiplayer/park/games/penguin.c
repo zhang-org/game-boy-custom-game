@@ -3,6 +3,9 @@
 // and slide on a bit. Past the edge: splash, no points. Five rounds; the closest gets 3 points, the second 2 (not with two people),
 // everyone else still on the dock 1. The last round counts double. The ice changes every round: normal, smooth (you slide farther)
 // or fresh snow (you stop sooner), and the dock is a bit longer or shorter. One button, everyone at once, one screen.
+// Round 1 starts right after the room's own 3, 2, 1 (it only shows "GO!"); rounds 2 to 5 count "Ready... Set... GO!" first.
+// Teams (0142, .add_up): the same rounds and points, but everyone's points go in m->own and the team's score is its people's
+// points added up (the room evens the teams with CPUs). The lanes show your own points, the top right the two teams' totals.
 #include "../park.h"
 
 enum { ROUNDS = 5, READY = 110, LIMIT = 8 * 60, REVEAL = 240, SHOWN = 30, // frames: before GO, to get going, the answer, when the points show
@@ -20,11 +23,12 @@ typedef struct {
     int32_t kind, edge, brake;          // edge in pixels; brake in 1/256 px a frame, every frame
     int32_t lanes, lane[MAXP];          // lane + 1, 0: not playing
     Slider s[MAXP];
+    int32_t close, close_who;           // the closest stop of the game (1/256 px from the edge, + 1; 0: none) and whose, for the results page (0140)
 } Penguin;
 
 static const int brakes[3] = { 3, 2, 5 };
 static void next_round(Penguin *g, Match *m) {
-    g->phase = GET_READY;
+    g->phase = g->round == 0 ? RUN : GET_READY; // the room has just counted 3, 2, 1 and said GO, so round 1 goes at once (0139)
     g->t = 0;
     g->kind = g->round == 0 ? ICE : g->round < ROUNDS - 1 ? (g->first + g->round) % 3 : rnd(m, 3);
     g->edge = g->round == 0 ? 196 : 178 + rnd(m, 4) * 8;
@@ -49,8 +53,10 @@ static void give_points(Penguin *g, Match *m) {
         for (int q = 0; q < MAXP; q++) s->place += m->here[q] && off(g, q) < off(g, p);
         s->points = s->st != STOPPED ? 0 : !s->place ? 3 : s->place == 1 && m->players > 2 ? 2 : 1;
         s->points *= last_round(g) ? 2 : 1;
-        m->score[p] += s->points;
+        if (s->st == STOPPED && (!g->close || off(g, p) < g->close - 1)) { g->close = off(g, p) + 1; g->close_who = p; } // only counted
+        if (m->teams) m->own[p] += s->points; else m->score[p] += s->points;
     }
+    team_sum(m); // teams: everyone's score is their team's points added up (nothing when alone)
 }
 
 static void step(void *state, Match *m) {
@@ -201,24 +207,39 @@ static void draw(const void *state, const Match *m, int me) {
         if (!g->lane[p] || !m->here[p]) continue;
         int cy = lane_y(g, p, NULL), shown = g->phase == ANSWER && g->t >= SHOWN;
         disc(6, cy, 4, 4, shade_of(m, p)); disc(6, cy, 3, 3, color_of(m, p));
-        snprintf(t, sizeof t, "%d", (int)(m->score[p] - (g->phase == ANSWER && !shown ? g->s[p].points : 0)));
+        snprintf(t, sizeof t, "%d", (int)((m->teams ? m->own[p] : m->score[p]) - (g->phase == ANSWER && !shown ? g->s[p].points : 0))); // teams: your own points
         text(19, cy, t, p == me ? RED : DARK);
         if (shown && g->s[p].st == STOPPED) { snprintf(t, sizeof t, "+%d", (int)g->s[p].points); text(clampi((g->s[p].x >> 8) + 15, 0, GW - 12), cy - 1, t, g->s[p].place ? WHITE : YELLOW); }
     }
     // the top line
     static const char *const kinds[3] = { "Ice", "Smooth ice: you slide far!", "Fresh snow: you stop soon" };
+    static const char *const short_kinds[3] = { "Ice", "Smooth ice!", "Fresh snow!" }; // teams: shorter, next to the totals
+    int mid = 120;
+    if (m->teams) { // the teams' points added up, top right: red, then blue. Before they show, without this round's
+        int total[2] = { 0, 0 }, right = GW - 3;
+        for (int p = 0; p < MAXP; p++) if (m->own[p] != OWN_NONE) total[m->team[p] & 1] += m->own[p] - (g->phase == ANSWER && g->t < SHOWN ? g->s[p].points : 0);
+        for (int b = 1; b >= 0; b--) {
+            snprintf(t, sizeof t, "%d", (int)total[b]);
+            int w = text_width(t) + 8;
+            right -= w;
+            rect(right, 2, w, 14, b ? RGB(24, 56, 144) : RGB(136, 24, 32)); rect(right + 1, 3, w - 2, 12, b ? RGB(56, 112, 232) : RGB(224, 56, 56));
+            text(right + w / 2, 9, t, WHITE);
+            if (b) { right -= 9; text(right + 4, 9, "-", WHITE); right -= 1; }
+        }
+        mid = right / 2 + 1; // the top line in the room that's left
+    }
     if (g->phase == ANSWER && g->t >= SHOWN) {
         int winners = 0, who = 0, at = 0;
         for (int p = 0; p < MAXP; p++) if (m->here[p] && g->s[p].st == STOPPED && !g->s[p].place) { winners++; who = m->who[p]; at = off(g, p); }
         cm_text(d, sizeof d, at);
         if (winners == 1) snprintf(t, sizeof t, "Closest: %s, %s", names[who], d);
         else snprintf(t, sizeof t, winners ? "A tie! %s" : "Everyone fell in!", d);
-        text(120, 9, t, YELLOW);
+        text(mid, 9, t, YELLOW);
     } else {
-        if (last_round(g)) snprintf(t, sizeof t, "Last round: double points!");
+        if (last_round(g)) snprintf(t, sizeof t, m->teams ? "Last round: double!" : "Last round: double points!");
         else if (g->kind == ICE) snprintf(t, sizeof t, "Round %d of %d", (int)g->round + 1, ROUNDS);
-        else snprintf(t, sizeof t, "Round %d: %s", (int)g->round + 1, kinds[g->kind]);
-        text(120, 9, t, last_round(g) ? YELLOW : WHITE);
+        else snprintf(t, sizeof t, "Round %d: %s", (int)g->round + 1, (m->teams ? short_kinds : kinds)[g->kind]);
+        text(mid, 9, t, last_round(g) ? YELLOW : WHITE);
     }
     if (g->phase == GET_READY && g->t >= READY - 60) text_big(120, 92, g->t < READY - 30 ? "Ready..." : "Set...", WHITE, 2);
     if (g->phase == RUN && g->t < 40) text_big(120, 92, "GO!", YELLOW, 2);
@@ -226,7 +247,7 @@ static void draw(const void *state, const Match *m, int me) {
     if (me < 0 || !m->here[me] || !g->lane[me]) return;
     const Slider *s = &g->s[me];
     int y = 172;
-    if (g->phase == GET_READY) text(120, y, g->round == 0 ? "Hold A to slide, let go to stop" : g->kind == SMOOTH ? "Smooth ice: let go sooner!" : g->kind == SNOW ? "Fresh snow: let go later!" : "Hold A to slide, let go to stop", DARK);
+    if (g->phase == GET_READY) text(120, y, g->kind == SMOOTH ? "Smooth ice: let go sooner!" : g->kind == SNOW ? "Fresh snow: let go later!" : "Hold A to slide, let go to stop", DARK);
     else if (g->phase == RUN) {
         if (s->st == WAIT) { snprintf(t, sizeof t, g->t > LIMIT - 4 * 60 ? "Hold A to go! %d" : "Hold A to go!", (int)(LIMIT - g->t + 59) / 60); text(120, y, t, RED); }
         else if (s->st == GO) text(120, y, "Let go of A to stop!", RED);
@@ -268,7 +289,8 @@ static int demo(const void *state, const Match *m, int p, int line) {
 }
 
 // A CPU waits a moment, slides, and lets go when it thinks it will stop a little before the edge. It misjudges by a lot:
-// often too early, sometimes too late (a splash). A first-time player beats it about half the time
+// often too early, sometimes too late (a splash). A first-time player beats it about half the time.
+// Its form (0144): how far off its aim is, an eighth less or more a step (and the scare of the water with it)
 static int luck(uint32_t seed, int a, int b, int n) { uint32_t h = (seed ^ a * 0x9E3779B1u ^ b * 0x85EBCA6Bu) * 0xC2B2AE35u; h = (h ^ h >> 15) * 0x27D4EB2Fu; return (int)((h ^ h >> 13) % (uint32_t)n); }
 static int cpu(const void *state, const Match *m, int p) {
     const Penguin *g = state;
@@ -279,8 +301,24 @@ static int cpu(const void *state, const Match *m, int p) {
     if (s->st != GO) return 0;
     int aim = luck(seed, p, 2, 40) - 12;                       // -12 to 27 pixels before the edge
     if (!luck(seed, p, 3, 6)) aim += 20 + luck(seed, p, 4, 30); // scared of the water
+    aim = aim * (8 - cpu_form(m, p)) / 8;
     return stops_at(g, s) < (g->edge - aim) * ONE ? BTN_A : 0;
 }
 
+// Records (0140): your own points, also in teams (where m->score is the team's)
+static int own_points(const void *state, const Match *m, int p) { (void)state; return m->teams ? m->own[p] : m->score[p]; }
+
+// The results page's fun line (0140): the closest stop of the game, if it was under a metre
+static int fun(const void *state, const Match *m, char *t, int size) {
+    const Penguin *g = state;
+    char d[16];
+    if (!g->close || (g->close - 1) * CM / ONE >= 100) return 0;
+    cm_text(d, sizeof d, g->close - 1);
+    snprintf(t, size, "Closest stop: %s, %s", names[m->who[g->close_who]], d);
+    return 1;
+}
+
 const GameDef game_penguin = { "Penguin Slide", "Stop closest to the edge!", { "Hold A: Run and belly-slide", "Let go of A to stop", "Too far? Splash! No points" },
-                               10, 0, SONG_FLAPPY, GAME(Penguin), start, step, draw, TEAMS_NO, icon, demo, cpu, .charge = 1, .shows = SHOWS_SCORE, .unit = "points", .unused = BTN_B };
+                               10, 0, SONG_FLAPPY, GAME(Penguin), start, step, draw, TEAMS_CAN, icon, demo, cpu, .charge = 1, .shows = SHOWS_SCORE, .unit = "points", .unused = BTN_B,
+                               .best = BEST_SCORE, .best_of = own_points, .fun = fun,
+                               .own = "points", .add_up = 1, .team_goal = "Most points together wins!" };

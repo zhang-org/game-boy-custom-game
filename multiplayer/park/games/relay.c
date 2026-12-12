@@ -3,9 +3,11 @@
 // The next runner waits at the end of the leg. The track before them turns yellow, then green: press A while your
 // teammate is on the GREEN and you start with a big boost. Press on the yellow (too early) and you fumble the cane:
 // a short stop. Not pressing at all is a normal start. The team whose last runner crosses the line first wins.
-// A team of one (two people in the game) runs three legs: you, your team's reindeer, you again. The reindeer also runs
-// the leg of anyone who left. Results: the team's time, and under it everyone's own time for their leg, their split (0134), like
-// "12.4 s", fastest first; someone who ran two legs (a team of one) the two together. A leg cut short by the end is counted at the
+// Both teams run as many legs as the bigger team has people: a smaller team's people take turns (0137), so in a 1 v 9
+// the lone player runs every leg. Passing to yourself just goes on running: no A, no fumble. With one on each team (two
+// people in the game) it's three legs: you, your team's reindeer, you again. The reindeer also runs the leg of anyone who
+// left. Results: the team's time, and under it everyone's own time for their leg, their split (0134), like
+// "12.4 s", fastest first; someone who ran more legs all of them together. A leg cut short by the end is counted at the
 // pace it had so far, for the whole leg. Someone who never ran shows "-", and so does a team not over the line.
 #include "../park.h"
 
@@ -25,12 +27,14 @@ typedef struct {
     int32_t finish[2], first;       // frame + 1 a team crossed the line, and the first one
     int32_t time[MAXP];             // everyone's leg time in frames
     uint8_t ran[MAXP];              // how many legs they finished
+    int32_t fast, fast_who;         // the fastest leg a person ran (frames, 0: none yet) and who, for the results page (0140)
 } Relay;
 
 static int total(const Relay *g) { return g->legs * g->len; }
 static int end_of(const Relay *g, int leg) { return (leg + 1) * g->len * ONE; }
 static int person(const Match *m, int p) { return p >= 0 && m->here[p]; } // a person runs it, else the reindeer
 static int receiver(const Relay *g, int t) { return g->leg[t] + 1 < g->legs ? g->runner[t][g->leg[t] + 1] : DEERSEAT; }
+static int self_pass(const Relay *g, int t, int leg) { return leg + 1 < g->legs && g->runner[t][leg] >= 0 && g->runner[t][leg + 1] == g->runner[t][leg]; } // a team of one passes to itself
 static int to_go(const Relay *g, int t) { return (end_of(g, g->leg[t]) - g->x[t]) / ONE; } // pixels to the next runner
 
 static void start(void *state, Match *m) {
@@ -44,7 +48,7 @@ static void start(void *state, Match *m) {
     g->len = clampi(1800 / g->legs, 360, 600);
     for (int t = 0; t < 2; t++)
         for (int i = 0; i < g->legs; i++)
-            g->runner[t][i] = n[t] == 1 && g->legs == 3 ? (i == 1 ? DEERSEAT : order[t][0]) : i < n[t] ? order[t][i] : DEERSEAT;
+            g->runner[t][i] = n[t] == 1 && n[!t] == 1 ? (i == 1 ? DEERSEAT : order[t][0]) : n[t] ? order[t][i % n[t]] : DEERSEAT; // the smaller team takes turns (0137)
     for (int t = 0; t < 2; t++) g->v[t] = JOG;
 }
 
@@ -64,17 +68,19 @@ static void score(Relay *g, Match *m) {
 static void pass(Relay *g, Match *m, int t) { // the runner reaches the next one
     int was = g->runner[t][g->leg[t]];
     if (was >= 0) { g->time[was] += m->tick + 1 - g->since[t]; g->ran[was]++; }
+    if (was >= 0 && m->here[was] && (!g->fast || m->tick + 1 - g->since[t] < g->fast)) { g->fast = m->tick + 1 - g->since[t]; g->fast_who = was; } // only counted
     g->since[t] = m->tick + 1;
     if (g->leg[t] + 1 >= g->legs) { // over the line
         g->finish[t] = m->tick + 1;
         if (!g->first) g->first = m->tick + 1;
         g->x[t] = total(g) * ONE;
-        for (int p = 0; p < MAXP; p++) if (m->here[p]) sfx(m, (m->teams ? m->team[p] & 1 : 0) == t ? g->first == g->finish[t] ? SFX_WIN : SFX_CHEER : SFX_NONE, p);
+        for (int p = 0; p < MAXP; p++) if (m->here[p] && (m->teams ? m->team[p] & 1 : 0) == t) sfx(m, g->first == g->finish[t] ? SFX_WIN : SFX_CHEER, p);
         return;
     }
     g->x[t] = end_of(g, g->leg[t]);
     g->leg[t]++;
     int r = g->runner[t][g->leg[t]];
+    if (r == was && was >= 0) { g->grab[t] = NONE; return; } // passed to yourself: keep running as you were
     g->said[t] = person(m, r) ? g->grab[t] : NONE;
     g->said_at[t] = m->tick + 1;
     if (!person(m, r)) g->v[t] = DEER;
@@ -88,7 +94,7 @@ static void run(Relay *g, Match *m, int t) {
     if (g->finish[t]) return;
     int p = g->runner[t][g->leg[t]], r = receiver(g, t), d = to_go(g, t);
     // the next runner's A: only near the handoff, and only the first press counts
-    if (person(m, r) && g->grab[t] == NONE && (m->pressed[r] & BTN_A) && d <= FAR) {
+    if (person(m, r) && r != p && g->grab[t] == NONE && (m->pressed[r] & BTN_A) && d <= FAR) {
         g->grab[t] = d <= NEAR ? GOOD : EARLY;
         sfx(m, d <= NEAR ? SFX_SELECT : SFX_BACK, r);
     }
@@ -144,7 +150,7 @@ static void draw_lane(const Relay *g, const Match *m, int t, int me) {
     for (int k = (cam > 0 ? cam / 50 : 0) * 50; k < cam + GW; k += 50) if (k > 0 && k < end) rect(k - cam, y0 + 66, 1, 3, RGB(176, 192, 222));
     for (int i = 0; i + 1 < g->legs; i++) { // the handoffs: yellow, then green
         int b = (i + 1) * g->len - cam;
-        if (b < -NEAR || b - FAR > GW) continue;
+        if (b < -NEAR || b - FAR > GW || self_pass(g, t, i)) continue; // no handoff zone when you pass to yourself
         shade(b - FAR, y0 + 51, FAR - NEAR, 14, RGB(248, 216, 64), 20);
         shade(b - NEAR, y0 + 51, NEAR, 14, RGB(64, 200, 96), 20);
         rect(b, y0 + 48, 1, 20, color_of(&both, t));
@@ -274,12 +280,14 @@ static int act(const Relay *g, const Match *m, int p, int every, int phase, int 
     if (receiver(g, t) == p && g->grab[t] == NONE && at && to_go(g, t) <= at) return m->held[p] & BTN_A ? 0 : BTN_A;
     return 0;
 }
-// A weak CPU: mashes a bit slower than a person, takes a breather now and then, and gets about half the handoffs right
+// A weak CPU: mashes a bit slower than a person, takes a breather now and then, and gets about half the handoffs right.
+// Its form for this game (0144, cpu_form -2 to 2): each step mashes about 1/8 faster or slower and gets 6 in 100 more or fewer handoffs right
 static int cpu(const void *state, const Match *m, int p) {
     const Relay *g = state;
-    int t = team_of(m, p), every = 8 + (int)(luck(m, p, 1) % 3), plan = (int)(luck(m, p, 50 + g->leg[t]) % 100);
+    int form = cpu_form(m, p), t = team_of(m, p), every = 8 + (int)(luck(m, p, 1) % 3), plan = (int)(luck(m, p, 50 + g->leg[t]) % 100);
+    every -= form * every / 8;
     if (luck(m, p, m->tick / 90 + 100) % 100 < 20) every += 5; // tired for a moment
-    int at = plan < 50 ? 10 + (int)(luck(m, p, 70 + g->leg[t]) % 26) : plan < 78 ? 46 + (int)(luck(m, p, 90 + g->leg[t]) % 24) : 0;
+    int at = plan < 50 + form * 6 ? 10 + (int)(luck(m, p, 70 + g->leg[t]) % 26) : plan < 78 ? 46 + (int)(luck(m, p, 90 + g->leg[t]) % 24) : 0;
     return act(g, m, p, every, (int)(luck(m, p, 2) % 8), at);
 }
 // line 0: everyone mashes, line 1: perfect passes on the green, line 2: too early on the yellow
@@ -297,6 +305,15 @@ static int result(const void *state, const Match *m, int p, char *t, int size) {
     return 1;
 }
 
+// The results page's fun line (0140): the fastest leg anyone ran
+static int fun(const void *state, const Match *m, char *t, int size) {
+    const Relay *g = state;
+    if (!g->fast) return 0;
+    int c = g->fast * 100 / 60;
+    snprintf(t, size, "Fastest leg: %s, %d.%02d s", names[m->who[g->fast_who]], c / 100, c % 100);
+    return 1;
+}
+
 const GameDef game_relay = { "Reindeer Relay", "Run, then pass the cane!", { "A: Mash to run your leg", "A on the green: a fast start", "A on the yellow: you fumble" },
                              10, 0, SONG_HORSE, GAME(Relay), start, step, draw, TEAMS_ALWAYS, icon, demo, cpu, .result = result, .balance = 1, .unused = BTN_B,
-                             .own = "s", .own_time = 1 };
+                             .own = "s", .own_time = 1, .best = BEST_OWN, .fun = fun }; // the best: your split, as on the results page (a time: smaller is better)

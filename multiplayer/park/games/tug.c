@@ -1,6 +1,7 @@
 // Tug of War (teams, decision 0129): red pulls left, blue pulls right. Mash A to pull: faster is stronger, up to about 6 presses a second, so nobody has
 // to hurt their thumb. A ring closes in over the rope every 2.5 seconds: press B as it closes for a Heave!, a big pull. B at the wrong moment makes you
-// stumble for half a second. A team's strength is the AVERAGE of its people, so a team that lost someone isn't weaker.
+// stumble for half a second; another B in the same ring after a good Heave! does nothing (0137).
+// A team's strength is the AVERAGE of its people, so a team that lost someone isn't weaker.
 // The bow in the middle of the rope must reach your team's line, or after 20 seconds the side the bow is on wins the round. First to 2 rounds, at most 5.
 // Random teams: the room adds a CPU to the smaller team (.balance); teams chosen by hand may be uneven, the average keeps it fair.
 // A bar at the top on each side shows how close that team is to being pulled over. The results list everyone's pulls.
@@ -22,6 +23,7 @@ typedef struct {
     int32_t heaved[MAXP];              // the last ring (beats + 1) that person heaved on
     int32_t stumble[MAXP], star[MAXP], steps[MAXP]; // frames left of a stumble and of a Heave! star; steps: presses, for the feet
     int32_t counted[MAXP];             // frames until a press counts again for the "pulls" on the results (at most 6 a second)
+    int32_t heaves[MAXP];              // the results page (0140): good Heave!s each. Only counted
 } Tug;
 
 // late: the button delay (m->lag, 0134); a press is judged by where the ring was when it was made. The window (cue 100 to 124) never wraps.
@@ -61,7 +63,8 @@ static void end_round(Tug *g, Match *m, int winner) {
     g->round++;
     if (winner >= 0) g->wins[winner]++;
     for (int p = 0; p < MAXP; p++) m->score[p] = g->wins[m->team[p]];
-    sfx(m, winner >= 0 ? SFX_CHEER : SFX_WHISTLE, EVERYONE);
+    if (winner < 0) sfx(m, SFX_WHISTLE, EVERYONE);
+    else for (int p = 0; p < MAXP; p++) if (m->here[p]) sfx(m, m->team[p] == winner ? SFX_CHEER : SFX_AWW, p); // the losers don't hear applause
 }
 
 static void step(void *state, Match *m) {
@@ -91,12 +94,16 @@ static void step(void *state, Match *m) {
     if (g->cue == BEAT) sfx(m, SFX_BELLS, EVERYONE);
     for (int p = 0; p < MAXP; p++) {
         if (!m->here[p]) continue;
-        if (m->pressed[p] & BTN_B) {
-            if (!g->stumble[p] && in_window(g, clampi(m->lag[p], 0, LAG_MAX)) && g->heaved[p] != g->beats + 1) {
+        int late = clampi(m->lag[p], 0, LAG_MAX);
+        if (m->pressed[p] & BTN_B && g->heaved[p] == g->beats + 1 && g->cue - late - BEAT <= LATE + 10) {
+            // another B in the same ring (while it's still shown) after a good Heave!: nothing at all (0137)
+        } else if (m->pressed[p] & BTN_B) {
+            if (!g->stumble[p] && in_window(g, late) && g->heaved[p] != g->beats + 1) {
                 g->heaved[p] = g->beats + 1;
                 g->boost[p] += HEAVE;
                 g->star[p] = 30;
                 m->own[p] += 3;
+                g->heaves[p]++;
                 sfx(m, SFX_PERFECT, p);
             } else if (!g->stumble[p]) {
                 g->stumble[p] = STUMBLE;
@@ -131,8 +138,9 @@ static const char *const bow[] = {
 
 enum { ROPE_Y = 120 };
 
-static int team_x(const Tug *g, int i, int team) { // where the i-th person of a team holds the rope, from the bow
-    int gap = g->big ? 44 : 34, apart = g->big ? 32 : 12; // 5 a side still fit when the rope is dragged past a line (120 + 28 + 34 + 4 * 12 = 230) // the first one stands outside the lines
+static int team_x(const Tug *g, int i, int team, int n) { // where the i-th of a team of n holds the rope, from the bow
+    // 5 a side fit when the rope is dragged past a line (120 + 28 + 34 + 4 * 12 = 230); more than 5 stand closer, in the same room
+    int gap = g->big ? 44 : 34, apart = g->big ? 32 : n > 5 ? 48 / (n - 1) : 12; // the first one stands outside the lines
     return (team ? 1 : -1) * (gap + i * apart);
 }
 
@@ -145,12 +153,14 @@ static void person(const Tug *g, const Match *m, int p, int x, int y, int me) {
     else if (g->phase == PULL) {
         f = MINI_SIDE + (g->steps[p] % 2 ? 1 : 2) * (g->pull[p] > 20);
         lean = g->pull[p] + g->boost[p] > 50 ? z : 0;
+        if (g->star[p] > 12) lean = 3 * z; // a Heave!: thrown right back (0144: easy to see on anyone, CPUs too)
     }
     x += (t ? lean : -lean);
     disc(x, y + 6 * z + 1, 9 * z, 4 * z, shade_of(m, p)); // the ring in the team's color
     disc(x, y + 6 * z, 9 * z, 4 * z, color_of(m, p));
     disc(x, y + 6 * z, 7 * z, 3 * z, p == me ? RGB(248, 224, 48) : RGB(216, 228, 240));
-    if (g->phase == PULL && g->pull[p] > 70 && (m->tick + p * 7) % 18 < 9) // kicked-up snow behind the feet
+    if (g->phase == PULL && g->star[p] > 12) sprite(&art_puff, (30 - g->star[p]) / 6 % 3, x + (t ? 10 : -10) * z, y + 4 * z, flip); // a Heave!'s burst of snow
+    else if (g->phase == PULL && g->pull[p] > 70 && (m->tick + p * 7) % 18 < 9) // kicked-up snow behind the feet
         sprite(&art_puff, (m->tick + p) / 6 % 3, x + (t ? 8 : -8) * z, y + 6 * z, flip);
     if (z == 2) sprite_big(&art_mini[m->who[p]], f, x, y - hop, flip, 2);
     else sprite(&art_mini[m->who[p]], f, x, y - hop, flip);
@@ -227,13 +237,14 @@ static void draw(const void *state, const Match *m, int me) {
     for (int p = 0; p < MAXP; p++) {
         if (!m->here[p]) continue;
         int t2 = m->team[p], i = n[t2]++;
-        px[p] = clampi(bx + team_x(g, i, t2), 10 * z, GW - 10 * z); // the far end stays on the screen when the rope is dragged over
+        px[p] = clampi(bx + team_x(g, i, t2, team_count(m, t2)), 10 * z, GW - 10 * z); // the far end stays on the screen when the rope is dragged over
         py[p] = y - (i % 2) * 4;
         if (px[p] - 10 * z < left) left = px[p] - 10 * z;
         if (px[p] + 10 * z > right) right = px[p] + 10 * z;
     }
     for (int k = 0; k < 2; k++) { // behind the rope, then in front of it
-        for (int p = 0; p < MAXP; p++) if (m->here[p] && (py[p] < y) == !k) person(g, m, p, px[p], py[p], me);
+        for (int p = 0; p < MAXP; p++) if (m->here[p] && p != me && (py[p] < y) == !k) person(g, m, p, px[p], py[p], me);
+        if (me >= 0 && m->here[me] && (py[me] < y) == !k) person(g, m, me, px[me], py[me], me); // you last, never hidden behind a teammate
         if (!k) rope(g, left, right, bx);
     }
     for (int p = 0; p < MAXP; p++) if (m->here[p]) overlay(g, m, p, px[p], py[p], me);
@@ -335,19 +346,35 @@ static int demo(const void *state, const Match *m, int p, int line) {
     int t = m->team[p];
     if (line == 0) return play(g, m, p, 9 + p % 3, 0, 0, 0);
     if (line == 1) return play(g, m, p, 10 + p % 2, 0, 1, (p % 3) * 3 - 3);
-    if (line == 2) return play(g, m, p, t ? 20 : 9, 0, !t, 0); // red pulls harder: the bow goes to red's line
+    if (line == 2) return play(g, m, p, t == m->team[0] ? 9 : 20, 0, t == m->team[0], 0); // your team (seat 0's) pulls harder: the bow goes to your line
     return play(g, m, p, 10 + p % 3, 0, (m->tick / CYCLE + p) % 2, 0);
 }
 
-// CPU: about 4.5 to 5 presses a second, a short rest now and then, and only half the rings, not always on time
+// CPU: about 4.5 to 5 presses a second, a short rest now and then. It goes for about 3 rings in 4, and about 1 try in 4 is too
+// early or too late, so it stumbles like a person (0144: before, it went for half the rings and nearly never missed).
+// Its form (cpu_form, 0144) makes it mash a little faster or slower, go for more or fewer rings and miss less or more
 static int cpu(const void *state, const Match *m, int p) {
     const Tug *g = state;
-    int period = 10 + (int)luck(m, p, g->round) % 4, chunk = m->tick / 150; // some rounds a little stronger than others
+    int form = cpu_form(m, p), chunk = m->tick / 150;
+    int period = (10 + (int)luck(m, p, g->round) % 4) * (12 - form) / 12; // some rounds a little stronger than others
     int rest = luck(m, p, chunk + 100) % 100 < 15 && m->tick % 150 > 100;
-    int heave = luck(m, p, g->beats + 1000) % 100 < 50, off = (int)luck(m, p, g->beats + 2000) % 24 - 8;
+    int spread = 32 - form * 3, heave = (int)(luck(m, p, g->beats + 1000) % 100) < 75 + form * 8; // the ring is good from -10 to +14
+    int off = (int)luck(m, p, g->beats + 2000) % spread - spread / 2 + 2;
     return play(g, m, p, period, rest, heave, off);
+}
+
+static int fun(const void *state, const Match *m, char *t, int size) { // who heaved best (two on a tie, then just how many)
+    const Tug *g = state;
+    int best = -1, other = -1, tied = 0;
+    for (int p = 0; p < MAXP; p++) if (g->heaves[p] >= 2 && (best < 0 || g->heaves[p] > g->heaves[best])) best = p;
+    if (best < 0) return 0;
+    for (int p = 0; p < MAXP; p++) if (p != best && g->heaves[p] == g->heaves[best]) { other = p; tied++; }
+    if (!tied) snprintf(t, size, "Most Heave!s: %s, %d", names[m->who[best]], (int)g->heaves[best]);
+    else if (tied == 1) snprintf(t, size, "%s and %s: %d Heave!s", names[m->who[best]], names[m->who[other]], (int)g->heaves[best]);
+    else snprintf(t, size, "%d people tied: %d Heave!s", tied + 1, (int)g->heaves[best]);
+    return 1;
 }
 
 const GameDef game_tug = { "Tug of War", "Pull the rope over the line!", { "A: Mash to pull the rope", "B: Heave! as the ring closes", "Bow on your side wins the round" },
                              10, 0, SONG_CLIMB_GIFT, GAME(Tug), start, step, draw, TEAMS_ALWAYS, icon, demo, cpu,
-                             .shows = SHOWS_SCORE, .unit = "rounds", .own = "pulls", .balance = 1 };
+                             .shows = SHOWS_SCORE, .unit = "rounds", .own = "pulls", .balance = 1, .fun = fun };

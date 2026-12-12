@@ -39,7 +39,8 @@ typedef struct {
     uint16_t held[MAXP];    // buttons down now (0 for someone who left)
     uint16_t pressed[MAXP]; // buttons that went down this frame
     int32_t teams;          // 1: this time it's played in two teams (only if the game's .teams allows it)
-    uint8_t team[MAXP];     // 0 red, 1 blue. Random teams are at most one apart, but teams chosen by hand can be uneven (1 against 4, 0132); people can leave.
+    uint8_t team[MAXP];     // 0 red, 1 blue. Random teams are at most one apart, but teams chosen by hand can be uneven (1 against 4, 0132; with .add_up or in a Team Party at most half of who fits on a team, or the host can't start (0143), and CPUs even them out as long as they fit); people can leave.
+                            // Team Party (0142): every game of the party is played in the party's teams, also 1 v 1 (2 people) in a TEAMS_CAN game
                             // At least one on each team at the start. The game gives a team's people the same score
     uint8_t lag[MAXP];      // BUTTON DELAY (0134): how many frames late person p's buttons reach the game in this frame. A press in m->pressed[p] now was made
                             // m->lag[p] frames ago on their Miyoo, when they saw the picture of frame m->tick - m->lag[p]. 0 for CPUs and for people a CPU plays for;
@@ -56,7 +57,7 @@ typedef struct {
     int32_t stars;          // together: 0 to 3, how well everyone did
     int32_t points;         // endless: the score you reached together. It never goes down; keep it right at all times
     int32_t over;           // set to 1 when the game has ended. The shared code then shows "Finish!" over your last picture, and the places
-    Noise noise[8];
+    Noise noise[16];        // the sounds of the last frames: only the newest 16 are kept
     int32_t next_noise, clock;  // for sfx()
     int32_t luck;               // another number every game, and it stays the same during one: good for a CPU's luck
 } Match;
@@ -91,13 +92,25 @@ typedef struct {
     const char *unit;       // behind the number: "points", "goals", "off". "1 point" loses the s by itself. NULL: just the number
     int (*result)(const void *state, const Match *m, int p, char *t, int size); // instead of .shows: write anything short (at most 50 px) for person p. 0: nothing
     int balance;            // 1: when played in random teams, the room adds a CPU to the smaller team so both are the same size (if one fits in .max), and takes it away after.
-                            // Not when the host chose the teams by hand: then uneven teams are on purpose. A game's own help for the smaller team stays
-    int unused;             // BTN_A and/or BTN_B if the game never uses that button: the how-to picture of the Miyoo leaves it out
+                            // Not when the host chose the teams by hand: then uneven teams are on purpose (but see .add_up). A game's own help for the smaller team stays
+    int unused;             // BTN_A and/or BTN_B if the game never uses that button: the how-to picture of the Miyoo leaves it out. All four directions: no D-pad
     const char *own;        // team games: the unit of m->own[p], "goals", "points", "cookies". NULL: the people have no number of their own (see TEAM RESULTS below)
     int own_time;           // 1: m->own[p] is a time in frames, smaller is better, shown like "12.4 s" (Reindeer Relay's splits, 0134). OWN_NONE still shows "-", last
     int even;               // 1 (with TEAMS_ALWAYS and .balance): the teams are always the same size, so always random teams; nobody chooses by hand (Curling: 1 v 1 or 2 v 2, 0134)
+    const char *team_goal;  // played in teams: another goal and how-to lines (Ice Bumpers, 0137). NULL / team_how[0] NULL: the same ones. demo() gets the line of these
+    const char *team_how[3];
+    // Records and the results page (0140), see RECORDS and FUN LINE below. All may be missing
+    int best;               // BEST_...: the number that is a person's result in this game, for their personal bests. 0 (BEST_NONE): the game has no bests
+    int best_low;           // 1: smaller is better (Find the Elf: the fewest clicks)
+    int best_time;          // 1: the number is a time in frames, smaller is better, shown "42.17 s". Not needed with BEST_SHOWN and SHOWS_TIME, or BEST_OWN and .own_time
+    const char *best_unit;  // behind the number: "lanes", "m", "%". NULL: .own for BEST_OWN, otherwise .unit
+    int (*best_of)(const void *state, const Match *m, int p); // instead of .best: person p's number, 0 or less: none this time. Only reads, like draw()
+    int (*fun)(const void *state, const Match *m, char *t, int size); // one short line about this game for its results page: "Longest rally: 14". 0: none
+    int add_up;             // 1: the team version adds everyone's numbers up (0142, see ADDING UP below). The room then always evens the teams with CPUs, also when
+                            // the host chose them by hand (at most (.max + 1) / 2 on a team, or the teams screen won't start, 0143), and the team's total on the results page is m->score with the unit .own
 } GameDef;
 enum { TEAMS_NO, TEAMS_CAN, TEAMS_ALWAYS };
+enum { BEST_NONE, BEST_SCORE, BEST_SHOWN, BEST_OWN }; // GameDef.best: m->score[p], m->shown[p] or m->own[p]
 // SHOWS_SCORE: m->score[p], "12 points". SHOWS_NUMBER: m->shown[p] the same way. SHOWS_TIME: m->shown[p] is a time in frames, smaller is better: the best one
 // shows "42.17 s", the others the gap "+0.42 s"; 0 or less: "-" (didn't finish). SHOWS_SECONDS: m->shown[p] frames as "0.42 s" + unit, like "0.42 s off"
 enum { SHOWS_NOTHING, SHOWS_SCORE, SHOWS_NUMBER, SHOWS_TIME, SHOWS_SECONDS };
@@ -109,6 +122,28 @@ enum { SHOWS_NOTHING, SHOWS_SCORE, SHOWS_NUMBER, SHOWS_TIME, SHOWS_SECONDS };
 //     g->score[t]++; for (int q = 0; q < MAXP; q++) if (m->team[q] == t) m->score[q] = g->score[t]; // the team's goals
 //     if (shooter >= 0) m->own[shooter]++;                                                         // and who scored it
 // Versus (not in teams) the page is as before: .own isn't used.
+// ADDING UP (0142): team versions of versus games (.teams = TEAMS_CAN, .add_up = 1, .own = "points"). Played alone, nothing changes: keep the old rules, score,
+// shown and .shows exactly as they were (.shows/.result are only used for versus then). In teams, every person's own number goes in m->own[p], and after
+// every change team_sum(m) gives everyone their team's total as m->score (the places come from it, as always). The teams are always the same size
+// (the room adds CPUs), so adding up is fair. The results page shows the total with .own's unit at the top, and everyone's m->own under it. Examples:
+//     Points games (Penguin Slide):   if (m->teams) { m->own[p] = g->points[p]; team_sum(m); } else m->score[p] = g->points[p];
+//     Races (Sled Race), at the line: if (m->teams) { m->own[p] = place_points(m, ++g->finished); team_sum(m); }  // 1st of 6 gets 6, 2nd 5 ... last 1; never finished: 0
+//     Distance (Road Crossing):       if (m->teams) { m->own[p] = g->lanes[p]; team_sum(m); }
+//     Survival (Snowball Dodge):      a round ends when team_count(m, t) of those still in is 0 for a team; count it yourself from the state (team_count counts m->here)
+// team_sum() and place_points() only read and write the Match, with whole numbers: fine in step(). Both only make sense when m->teams is 1.
+// RECORDS (0140). Each Miyoo keeps its own person's bests, a top 5 per crowd size (like the endless games), on the Records page's Bests tab.
+// A game with a clear number says which one with .best (or .best_of): after a game that was played to the end, this Miyoo's person's number goes in,
+// if it is more than 0 (or not OWN_NONE) and no CPU played for them. A new first place gets a "Best!" tag next to their number on the results page.
+// Wins are counted by the room itself: nothing to do. Examples:
+//     Ice Hockey (the goals you scored):        .best = BEST_OWN                       ("goals" from .own)
+//     Sled Race (SHOWS_TIME, a time in frames): .best = BEST_SHOWN                     (a time, smaller is better, by itself)
+//     Find the Elf (fewest clicks):             .best = BEST_SHOWN, .best_low = 1, .best_unit = "clicks"
+//     Road Crossing (lanes, kept in the state): .best_of = lanes, .best_unit = "lanes"  with  static int lanes(const void *s, const Match *m, int p) { return ((const Crossing *)s)->lanes[p]; }
+// FUN LINE (0140): .fun writes one short line about the game that just ended, shown on its results page in every mode (versus, teams, together, endless):
+//     static int fun(const void *state, const Match *m, char *t, int size) { const Pong *g = state; if (g->longest < 3) return 0; snprintf(t, size, "Longest rally: %d", g->longest); return 1; }
+// At most 200 pixels (text_width; test.c warns), plain and short. Count what it needs in step() (state only, like everything else), e.g. g->longest = max(g->longest, g->rally).
+// fun() only reads, like draw(). It may name people: names[m->who[p]]. When there are more lines than room, the page shows them in turns. Return 0 when there is nothing worth saying.
+// OWN NUMBERS in together games: .own and m->own[p] (see TEAM RESULTS) list everyone with their number, best first, also there.
 // LAG (0134). Rollback hides the wait for the others' buttons, but a slow connection makes the host add a delay to everyone's buttons (net.c,
 // DELAY_MAX): a press counts a few frames after it was made. For a timing judgement, judge it by the frame it was made:
 //     if (m->pressed[p] & BTN_A) {
@@ -129,7 +164,17 @@ int icos(int angle);
 int isqrt(int64_t v);
 int iatan(int dy, int dx);                      // direction as an angle 0-255
 int count_here(const Match *m);
+void team_sum(Match *m);                        // in teams: everyone's m->score becomes their team's m->own added up (OWN_NONE counts 0). People who left still count. See ADDING UP
+int place_points(const Match *m, int place);    // a finishing place (1 is first) as points: with N players (m->players) 1st gets N, 2nd N-1 ... at least 1. 0 or less: 0 (didn't finish)
 static inline int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+// A CPU's form in this game (0144): -2 (an off day) to +2 (good at this game), the same all game long, new every game.
+// Mostly -1 to 1 (2 in 9 get -2 or +2), and 0 on average, so the CPUs together are as strong as before but differ from each other.
+// Every cpu() uses it to make its own skill (reach, reaction, timing, mistakes) a bit better or worse: about 10 to 15% a step.
+static inline int cpu_form(const Match *m, int p) {
+    uint32_t h = ((uint32_t)m->luck ^ (uint32_t)(p + 1) * 2654435761u) * 2246822519u;
+    h = (h ^ h >> 15) * 3266489917u; h ^= h >> 13;
+    return (int)(h % 3) + (int)(h / 3 % 3) - 2;
+}
 
 // ---- for draw(). Everything is cut off at the picture's edge. Sprites and centered text: x, y is the MIDDLE.
 #define RGB(r, g, b) ((uint16_t)((r) >> 3 << 11 | (g) >> 2 << 5 | (b) >> 3))

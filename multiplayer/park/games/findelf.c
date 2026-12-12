@@ -6,11 +6,17 @@
 // - Exactly one elf has the hat AND the thing on the poster.
 // - A on a wrong elf: "Not me!", and your cursor is frozen for 2 seconds. A on just snow does nothing (a little puff).
 // - No clock: the poster stays until someone finds the elf.
+// - Fair start (0143), in every game, teams or not: while the poster comes up it covers the whole crowd (nobody can look
+//   early), the cursors can't move, and everyone's cursor waits in the middle of the picture, all together. The hunt
+//   starts when the cover goes away.
 // - On your own screen your cursor has a dark and white edge and the others' are pale, so you always see yours.
 // - Results: places by elves found (m->score), and next to them how many elves each person clicked (m->shown).
+// - Teams (0142, .add_up): everyone hunts the same way, but the elves you find go in m->own and your team's score is its
+//   people's elves added up (the room evens the teams with CPUs). The first team to 5 wins. The poster bar shows the two
+//   teams' elves; the results page everyone's own. No best for the fewest clicks in teams.
 #include "../park.h"
 
-enum { WIN = 3, INTRO = 100, FOUND_T = 150, FROZEN = 120, SHAKE = 50 };
+enum { WIN = 3, TEAM_WIN = 5, INTRO = 100, FOUND_T = 150, FROZEN = 120, SHAKE = 50 };
 enum { MAXE = 32, HATS = 4, ITEMS = 4 };
 enum { SPEED = 440 };                                 // the cursor, in ONEs a frame
 enum { TOP = 38, BOTTOM = 162, LEFT = 4, RIGHT = 236 }; // the crowd's field; the cursor stays inside
@@ -23,6 +29,7 @@ typedef struct {
     int32_t cx[MAXP], cy[MAXP];                       // cursors, in ONEs
     int16_t frozen[MAXP], wrong[MAXP], wrong_t[MAXP], misses[MAXP]; // misses: wrong elves on this poster
     int16_t puff[MAXP];                               // A on just snow: a little puff at your cursor, so you see it counted
+    int32_t fast_t, fast_p;                           // the quickest find (frames after GO) and who (seat + 1, 0: nobody yet), for the results page (0140)
 } Find;
 
 static const char *const hat_name[HATS] = { "Red", "Blue", "Gold", "Pink" };
@@ -79,22 +86,13 @@ static void next_poster(Find *g, Match *m) {
         g->hat[i] = h; g->item[i] = k;
     }
     for (int p = 0; p < MAXP; p++) g->frozen[p] = g->wrong_t[p] = g->misses[p] = g->puff[p] = 0, g->wrong[p] = -1;
+    for (int p = 0; p < MAXP; p++) g->cx[p] = (LEFT + RIGHT) / 2 * ONE, g->cy[p] = (TOP + BOTTOM) / 2 * ONE; // everyone in the middle, together (0143)
     g->phase = INTRO_P;
     g->t = 0;
     g->finder = -1;
 }
 
-static void start(void *state, Match *m) {
-    Find *g = state;
-    int n = count_here(m), k = 0;
-    for (int p = 0; p < MAXP; p++) {
-        if (!m->here[p]) continue;
-        g->cx[p] = (120 + (k * 2 - n + 1) * (n > 6 ? 11 : 16)) * ONE; // a row in the middle
-        g->cy[p] = 100 * ONE;
-        k++;
-    }
-    next_poster(g, m);
-}
+static void start(void *state, Match *m) { next_poster(state, m); } // it puts the cursors in the middle
 
 static void move(Find *g, const Match *m, int p) {
     int b = m->held[p], dx = !!(b & BTN_RIGHT) - !!(b & BTN_LEFT), dy = !!(b & BTN_DOWN) - !!(b & BTN_UP);
@@ -102,8 +100,9 @@ static void move(Find *g, const Match *m, int p) {
     g->cx[p] = clampi(g->cx[p] + dx * speed, LEFT * ONE, RIGHT * ONE);
     g->cy[p] = clampi(g->cy[p] + dy * speed, TOP * ONE, BOTTOM * ONE);
 }
-static int one_more(const Match *m) { // someone needs just one more elf
-    for (int p = 0; p < MAXP; p++) if (m->here[p] && m->score[p] == WIN - 1) return 1;
+static int goal(const Match *m) { return m->teams ? TEAM_WIN : WIN; } // elves to win: yours, or in teams your team's added up
+static int one_more(const Match *m) { // someone (a team) needs just one more elf
+    for (int p = 0; p < MAXP; p++) if (m->here[p] && m->score[p] == goal(m) - 1) return 1;
     return 0;
 }
 
@@ -114,7 +113,7 @@ static void step(void *state, Match *m) {
         if (g->frozen[p]) g->frozen[p]--;
         if (g->wrong_t[p]) g->wrong_t[p]--;
         if (g->puff[p]) g->puff[p]--;
-        if (m->here[p] && !g->frozen[p]) move(g, m, p); // you can move in every phase: look around while the poster comes up
+        if (m->here[p] && !g->frozen[p] && g->phase != INTRO_P) move(g, m, p); // not while the poster covers the crowd: everyone starts in the middle (0143)
     }
     if (g->phase == INTRO_P) {
         if (g->t == 1) sfx(m, one_more(m) ? SFX_WHISTLE : SFX_SELECT, EVERYONE);
@@ -135,8 +134,9 @@ static void step(void *state, Match *m) {
             }
             m->shown[p]++; // the clicks on the results page
             if (i == g->target) {
+                if (!g->fast_p || g->t < g->fast_t) { g->fast_t = g->t; g->fast_p = p + 1; }
                 g->finder = p;
-                m->score[p]++;
+                if (m->teams) { m->own[p]++; team_sum(m); } else m->score[p]++;
                 g->phase = FOUND;
                 g->t = 0;
                 sfx(m, SFX_PERFECT, p);
@@ -150,7 +150,7 @@ static void step(void *state, Match *m) {
             sfx(m, SFX_MISS, p);
         }
     } else if (g->t >= FOUND_T) {
-        if (g->finder >= 0 && m->score[g->finder] >= WIN) { m->over = 1; return; }
+        if (g->finder >= 0 && m->score[g->finder] >= goal(m)) { m->over = 1; return; }
         g->level++;
         next_poster(g, m);
     }
@@ -294,9 +294,19 @@ static void draw(const void *state, const Match *m, int me) {
     rect(4, 3, 26, 25, RGB(248, 240, 208));
     if (g->phase != INTRO_P || g->t >= 20) draw_elf(th, ti, 15, 16, 0, 1);
     else text(17, 16, "?", DARK);
-    snprintf(t, sizeof t, "%s hat and %s", hat_name[th], item_name[ti]);
+    if (g->phase == INTRO_P && g->t < 20) snprintf(t, sizeof t, "Who is it this time?"); // the same moment as the big card's "?"
+    else snprintf(t, sizeof t, "%s hat and %s", hat_name[th], item_name[ti]);
     text_at(36, 9, t, YELLOW);
-    for (int p = 0, k = 0; p < MAXP; p++) {
+    for (int b = 0; m->teams && b < 2; b++) { // teams: each team's elves added up, "3 of 5"
+        int x = 41 + b * 78, y = 23, total = 0;
+        for (int p = 0; p < MAXP; p++) if (m->team[p] == b && m->own[p] != OWN_NONE) total += m->own[p];
+        snprintf(t, sizeof t, "%d of %d", total, TEAM_WIN);
+        if (me >= 0 && m->here[me] && m->team[me] == b) { frame(x - 7, y - 7, text_width(t) + 22, 15, RGB(248, 248, 248)); frame(x - 6, y - 6, text_width(t) + 20, 13, RGB(248, 248, 248)); }
+        disc(x, y, 5, 5, INK);
+        disc(x, y, 4, 4, b ? RGB(56, 112, 232) : RGB(224, 56, 56));
+        text_at(x + 8, y, t, total == TEAM_WIN - 1 ? YELLOW : WHITE);
+    }
+    for (int p = 0, k = 0; p < MAXP && !m->teams; p++) {
         if (!m->here[p]) continue;
         int x = 41 + k++ * 20, y = 23;
         if (p == me) { frame(x - 7, y - 7, 21, 15, RGB(248, 248, 248)); frame(x - 6, y - 6, 19, 13, RGB(248, 248, 248)); }
@@ -306,15 +316,18 @@ static void draw(const void *state, const Match *m, int me) {
         text_at(x + 6, y, t, m->score[p] == WIN - 1 ? YELLOW : WHITE);
     }
 
-    // the poster comes up big at the start
-    if (g->phase == INTRO_P && g->t >= 20) {
-        box(64, 52, 112, 88);
-        text(120, 66, "Wanted!", DARK);
-        disc(120, 96, 22, 22, SNOW);
-        draw_elf(th, ti, 117, 96, 0, 2);
-        snprintf(t, sizeof t, "%s hat", hat_name[th]);
-        text(120, 122, t, DARK);
-        text(120, 133, item_name[ti], DARK);
+    // the poster comes up big at the start, on a curtain that covers the whole crowd (0143): nobody can look early
+    if (g->phase == INTRO_P) {
+        rect(0, 35, GW, 131, RGB(120, 28, 40));
+        for (int x = 0; x < GW; x += 16) { rect(x + 10, 35, 4, 131, RGB(96, 20, 32)); rect(x + 3, 35, 1, 131, RGB(150, 44, 56)); } // folds
+        rect(0, 35, GW, 3, RGB(72, 16, 24));
+        box(64, 56, 112, 88); // the middle of the crowd's field (35 to 166)
+        text(120, 70, "Wanted!", DARK);
+        disc(120, 100, 22, 22, SNOW);
+        if (g->t >= 20) draw_elf(th, ti, 116, 100, 0, 2); // 116: the elf and the thing in its hand together are centred
+        else text(120, 100, "?", DARK);
+        snprintf(t, sizeof t, "%s hat and", hat_name[th]);
+        if (g->t >= 20) { text(120, 126, t, DARK); text(120, 137, item_name[ti], DARK); } // "Blue hat and / a cookie", like the line at the top
     }
 
     // your own line at the bottom
@@ -322,14 +335,15 @@ static void draw(const void *state, const Match *m, int me) {
     if (me < 0 || !m->here[me]) return;
     const char *say = t;
     int ink = WHITE;
-    if (g->phase == INTRO_P) say = g->level == 0 ? "Find the elf! First to 3 wins" : m->score[me] == WIN - 1 ? "One more elf and you win!" : "A bigger crowd this time!";
+    if (g->phase == INTRO_P) say = g->level == 0 ? (m->teams ? "Find the elf! First team to 5" : "Find the elf! First to 3 wins") : m->score[me] == goal(m) - 1 ? (m->teams ? "One more elf for your team!" : "One more elf and you win!") : "A bigger crowd this time!";
     else if (g->phase == HUNT) {
         say = g->frozen[me] ? "Wrong elf! Wait a moment" : "A: That's the one!";
         if (g->frozen[me]) ink = RED;
     } else if (g->finder == me) {
-        if (m->score[me] >= WIN) say = "You win!"; else snprintf(t, sizeof t, "You found them! %d of %d", (int)m->score[me], WIN);
+        if (m->score[me] >= goal(m)) say = m->teams ? "Your team wins!" : "You win!"; else snprintf(t, sizeof t, m->teams ? "You found them! Team: %d of %d" : "You found them! %d of %d", (int)m->score[me], goal(m));
         ink = YELLOW;
-    } else if (g->finder >= 0) snprintf(t, sizeof t, m->score[g->finder] >= WIN ? "%s wins!" : "%s found them!", names[m->who[g->finder]]);
+    } else if (g->finder >= 0 && m->teams && m->score[g->finder] >= goal(m)) say = m->team[g->finder] == m->team[me] ? "Your team wins!" : m->team[g->finder] ? "The blue team wins!" : "The red team wins!";
+    else if (g->finder >= 0) snprintf(t, sizeof t, m->score[g->finder] >= WIN ? "%s wins!" : "%s found them!", names[m->who[g->finder]]);
     text(120, 173, say, ink);
 }
 
@@ -371,11 +385,13 @@ static int look_around(const Find *g, const Match *m, uint32_t s, int p) { // dr
     int i = luck(s, p, 20 + g->t / 100, g->count);
     return go_to(g, p, elf_x(g, m, i), g->ey[i] + 12);
 }
+// How good it is this game (0144): cpu_form() (f, -2 to 2) makes each step spot the elf about 1/8 sooner (or later)
 static int cpu(const void *state, const Match *m, int p) {
     const Find *g = state;
     uint32_t s = m->seed + g->level * 977 + m->luck;
     if (g->phase != HUNT || g->frozen[p]) return g->phase == INTRO_P ? look_around(g, m, s, p) : 0;
-    int seen = 120 + luck(s, p, 1, 240) + luck(s, p, 2, 240) + g->count * 10; // about 3 to 12 seconds
+    int seen = 120 + luck(s, p, 1, 240) + luck(s, p, 2, 240) + g->count * 10, f = cpu_form(m, p); // about 3 to 12 seconds
+    seen -= f * seen / 8;
     if (g->t < seen) return look_around(g, m, s, p);
     int d = luck(s, p, 3, 3) ? -1 : decoy(g, s, p);   // one in three times a wrong guess first
     if (d >= 0 && !g->misses[p]) return press_on(g, m, p, d, seen);
@@ -392,7 +408,21 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return look_around(g, m, s, p);
 }
 
+// Records (0140): the fewest clicks, only for the winner (who found all 3): fewer clicks without winning isn't a better game
+static int clicks(const void *state, const Match *m, int p) { (void)state; return !m->teams && m->score[p] >= WIN ? m->shown[p] : 0; } // not in teams
+// The results page (0140): the quickest find
+static int fun(const void *state, const Match *m, char *t, int size) {
+    const Find *g = state;
+    if (!g->fast_p) return 0;
+    int f = g->fast_t;
+    snprintf(t, size, "Fastest find: %s, %d.%d s", names[m->who[g->fast_p - 1]], f / 60, f % 60 / 6);
+    return 1;
+}
+
 const GameDef game_findelf = { "Find the Elf", "Be the first to find the elf!",
                                { "+: Move your cursor", "A: That's the one! First to 3", "Wrong elf: you wait 2 seconds" },
-                               10, 0, SONG_VAULT, GAME(Find), start, step, draw, TEAMS_NO, icon, demo, cpu,
-                               .shows = SHOWS_NUMBER, .unit = "clicks", .unused = BTN_B };
+                               10, 0, SONG_VAULT, GAME(Find), start, step, draw, TEAMS_CAN, icon, demo, cpu,
+                               .shows = SHOWS_NUMBER, .unit = "clicks", .unused = BTN_B,
+                               .best_of = clicks, .best_low = 1, .best_unit = "clicks", .fun = fun,
+                               .own = "found", .add_up = 1, .team_goal = "First team to find 5 elves!",
+                               .team_how = { "+: Move your cursor", "A: That's the one! Team to 5", "Wrong elf: you wait 2 seconds" } };

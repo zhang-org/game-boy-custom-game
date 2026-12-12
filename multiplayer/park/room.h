@@ -2,7 +2,7 @@
 #pragma once
 #include <stddef.h>
 #include "park.h"
-#define PARK_VERSION 15 // add 1 when the rules of any game or the packets change: only equal versions play together
+#define PARK_VERSION 23 // add 1 when the rules of any game or the packets change: only equal versions play together
 #define SW 640
 #define SH 480
 // What a Miyoo sends the room (Row.in) is 16 bits: the game's buttons (GAME_KEYS), or one of these, which are never a game's button
@@ -23,17 +23,21 @@ typedef struct { uint16_t present, known, away, order, lag; uint16_t in[MAXP]; }
 enum { ORDER_CPU = 0x10, ORDER_REMOVE = 0x20, ORDER_WITHOUT = 0x30, ORDER_LOBBY = 0x40, ORDER_GO = 0x50, ORDER_MINE = 0x100 };
 // On the frame someone appears, in[] holds the character they'd like to be instead.
 enum { LOBBY, HOWTO, COUNT, PLAY, FINISH, RESULT, PODIUM, TEAMS };
+enum { EXTRA_GAME = 1, EXTRA_PARTY }; // Seat.extra
+#define DECIDERS 3 // a Team Party that is still tied after this many Deciders ends in a tie
 // cursor: a place in pick_order. page: of the how-to. wait: frames they spent choosing a character
 // cpu: nobody sits here, the game's demo() presses the buttons, the same on every Miyoo. Only the host adds them
 // stand: a CPU plays for this person until they are back. helped: one did in this game. drops: how often they were gone in this game
 // keep, mute: after a pause, see thaw()
-// wish: the choice they want to play + 1, 0: none. extra: a CPU the room added to even out random teams (GameDef.balance), gone again in the lobby. spare: keeps the fields without gaps
+// wish: the choice they want to play + 1, 0: none. extra: a CPU the room added to even out the teams: 1 for one game (GameDef.balance, .add_up), gone again in the lobby;
+// 2 for a whole Team Party (EXTRA_PARTY), gone in the lobby after it. spare: keeps the fields without gaps
 typedef struct { uint8_t on, locked, cursor, ready, page, place, gain, side, cpu, stand, helped, drops, keep, extra, spare[2]; uint16_t mute; int16_t points, wait, wish; } Seat; // no gaps between the fields, or the copies differ
 typedef struct {
     int32_t frame, phase, timer, game, party, party_at, used, team_mode, split; // team_mode: 0 everyone for themselves, 1 random teams, 2 choose. split: who was blue last time
-    int32_t focus, picking, pick; // the host's button in the lobby; 1: the game grid is open, 2: the CPUs, and its cursor (a choice, or a place in pick_order). On the teams screen pick is the seat the host moves
+    int32_t focus, picking, pick; // the host's button in the lobby; 1: the game grid is open, 2: the CPUs, 3: Party Mode's settings (0142), and its cursor (a choice, a place in pick_order, or the settings' row). On the teams screen pick is the seat the host moves
     int32_t endless, tab, run, crew, bots, size; // the endless version is chosen; the picker's tab; this run's number, its characters and which of them are CPUs (bits), how many
     int32_t again; // a single game's results: the host's choice, 1 "Play again" (the same game, teams, CPUs and settings), 0 "Back to the lobby" (0134). Kept while they play again
+    int32_t party_teams, tally[2], decider; // Team Party (0142): Party Mode's Teams setting, 0 everyone for themselves, 1 random teams, 2 choose; each team's party points; Deciders played so far
     int32_t gone, wait, pause, thaw, excuse; // who is silent (bits), for whom the game waits, who paused it (seat + 1), frames left of the 3-2-1 after it, frames in which being gone doesn't count
     int32_t news, news_who, news_at;         // the last thing to tell everyone, about which character, and when
     Seat seat[MAXP];
@@ -42,7 +46,7 @@ typedef struct {
     _Alignas(8) uint8_t state[GAME_BYTES];
 } Room;
 
-extern const GameDef *const games[];
+extern const GameDef *games[]; // screens.c may put a copy of a game here, to show what a game's new fields look like
 extern const int game_count;
 extern const int8_t pick_order[10];
 extern uint16_t small[GW * GH], screen[SW * SH];
@@ -71,14 +75,20 @@ int grid_who(int at, int press);               // the same for the 10 characters
 void ui_pick(const Room *r, int me, int at, int tab, int here, int filter, int list, int tick); // r: whose wishes to show, or NULL. here: hide games for fewer people. filter: this is before the room, X changes it. list: whose high score, see score_list()
 // Records, kept on every Miyoo that played: high scores of the endless games, and everyone's wins in the others. Not part of the room: only for drawing and core.c
 void scores_load(const char *path);
-void scores_add(const Room *r, int me);        // after a game, once. me: this Miyoo's seat
+int scores_add(const Room *r, int me);         // after a game, once. me: this Miyoo's seat. Returns an endless run's new place in this Miyoo's top 5, or -1
 int score_list(int size, int cpus);            // the top 5 for this many people; size 0: the best of all (-1)
-int scores_best(int game, int list, int *where); // 0: none yet. where: the list it is in, or NULL
+int scores_best(int game, int list, int *where); // 0: none yet. where: the list it is in, or NULL. game | BESTS: the personal bests (the best of the lists' first places)
 void ui_scores(int game, int list, int tick);  // a top 5. list: 0 to SCORE_LISTS - 1
 #define SCORE_LISTS 9
-int record_count(int wins);                    // the records page: every endless game, or every game you can win
-int record_game(int wins, int at);
-void ui_records(int wins, int at, int me_chr, int tick);
+int scores_party(const Room *r, int me);        // on Party Mode's podium, once: counts the winner's Party win (Team Party: everyone on the winning team, not CPUs). Returns how many they have now
+                                               // (Team Party: this Miyoo's person, if on the winning team, else the team's first person), 0: none counted
+int team_party(const Room *r);                 // 1: a Team Party is on (0142)
+#define BESTS 128 // with a game for ui_scores() and scores_best(): its personal bests (GameDef.best), not the endless top 5
+enum { REC_ENDLESS, REC_WINS, REC_BESTS, REC_TABS }; // the records page's tabs
+int record_count(int tab);                     // the records page: every endless game, every game you can win (and Party Mode first), or every game with bests
+int record_game(int tab, int at);              // a choice: | ENDLESS, | BESTS, or PARTY
+void ui_records(int tab, int at, int me_chr, int tick);
+void ui_tabs(const char *const *tabs, const uint16_t *color, int n, int at); // a tab bar on top, L and R
 void ui_who(int at, int taken, int tick); // taken: a bit for every place in pick_order
 void ui_picture(int game, int x, int y, int zoom, int tick); // 48x32, or twice that
 void snow(int tick);

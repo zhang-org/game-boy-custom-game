@@ -25,6 +25,7 @@ static int buttons(int p, int f) {
     return dir[p] | (roll(7) == 0 ? BTN_A : 0) | (roll(12) == 0 ? BTN_B : 0) | (roll(20) == 0 ? BTN_X : 0) | (roll(20) == 0 ? BTN_Y : 0);
 }
 
+static int test_teams; // one_game() in teams: 1 random, 2 chosen by hand, seat 1 alone against everyone (0142, .add_up)
 static void one_game(int g, int n, int leave, const char *dir) {
     static Room r, was, again;
     static Row log[32];
@@ -33,8 +34,11 @@ static void one_game(int g, int n, int leave, const char *dir) {
     int f = 0, t = 0, shots = 0;
     double slow = 0, spent = 0;
     int most = 0, dir_ok = g & ENDLESS ? 100 : 0;
+    int moved = 0;
     room_start(&r, 77 + n, g);
-    for (; f < 60 * 60 * 11; f++) {
+    r.team_mode = test_teams;
+    int cap = strcmp(games[g & 31]->name, "Find the Elf") ? 11 : 30; // Find the Elf has no clock: 10 random button-mashers can take long (0143)
+    for (; f < 60 * 60 * cap; f++) {
         Row row = { .present = (1 << n) - 1 };
         for (int p = 0; p < n; p++) row.in[p] = f == 0 ? p : leave == 2 ? 0 : buttons(p, f);
         if (leave == 3) { // the same people, but in seats 0, 9, 8, ...: what happens after others left the room
@@ -45,6 +49,8 @@ static void one_game(int g, int n, int leave, const char *dir) {
         }
         if (leave == 1 && r.phase == PLAY) for (int p = 1; p < n; p++) if (r.m.tick > 400 + p * 300 || !r.seat[p].on) row.present &= ~(1 << p);
         if (r.phase == LOBBY) for (int p = 0; p < MAXP; p++) if (f) row.in[p] = p == 0 && f == 40 ? BTN_A : 0;
+        if (r.phase == TEAMS) for (int p = 0; p < MAXP; p++) row.in[p] = f & 1 ? BTN_A : 0;
+        if (r.phase == TEAMS && f % 16 == 0 && !moved) { moved = 1; for (int p = 0; p < MAXP; p++) r.seat[p].side = p != 1; } // before the copy for the replays
         if (r.phase == RESULT) memset(row.in, 0, sizeof row.in);
         if (r.phase == HOWTO) for (int p = 0; p < MAXP; p++) row.in[p] = f & 1 ? BTN_A : 0;
         if (f % 16 == 0) was = r;
@@ -53,7 +59,7 @@ static void one_game(int g, int n, int leave, const char *dir) {
         clock_t c = clock();
         room_step(&r, &row);
         double ms = (clock() - c) / 1000.0;
-        if (phase == HOWTO && r.phase != HOWTO && r.m.teams && games[g & 31]->balance && team_count(&r.m, 0) != team_count(&r.m, 1) && r.m.players < games[g & 31]->max) { printf("%s: the room didn't even out the teams with a CPU\n", game_name(g)); exit(1); }
+        if (phase == HOWTO && r.phase != HOWTO && r.m.teams && (games[g & 31]->balance || games[g & 31]->add_up) && team_count(&r.m, 0) != team_count(&r.m, 1) && r.m.players < games[g & 31]->max) { printf("%s: the room didn't even out the teams with a CPU\n", game_name(g)); exit(1); }
         if (phase == PLAY) { spent += ms; if (ms > slow) slow = ms; t = r.m.tick; if (r.m.points < most) { printf("%s: the points went down\n", game_name(g)); exit(1); } most = r.m.points; }
         if (f % 16 == 15) { // replay 16 frames: first with wrong buttons, then the right ones
             again = was;
@@ -74,11 +80,15 @@ static void one_game(int g, int n, int leave, const char *dir) {
         if (dir && !leave && r.phase == HOWTO && r.timer == 20) { snprintf(name, sizeof name, "%dp-howto", n + dir_ok); picture(&r, 1, dir, name); }
         if (dir && !leave && r.phase == FINISH && r.timer == 50) { snprintf(name, sizeof name, "%dp-finish", n + dir_ok); picture(&r, 0, dir, name); }
         if (r.phase == RESULT && r.timer == 100) {
+            const GameDef *d = games[g & 31];
+            char fun[64] = "";
+            if (!leave) scores_add(&r, 0); // bests, wins, "Your best" (0140): seat 0 is this Miyoo
+            if (d->fun && d->fun(r.state, &r.m, fun, sizeof fun) && text_width(fun) > 200) printf("  the fun line is too wide: %d pixels of 200: %s\n", text_width(fun), fun);
             if (dir && !leave) { snprintf(name, sizeof name, "%dp-result", n + dir_ok); picture(&r, 0, dir, name); }
             break;
         }
     }
-    printf("  %2d players%s: %d s", n, leave == 1 ? ", all but one leave" : leave == 2 ? ", nobody presses anything" : leave == 3 ? ", far seats" : "", t / 60);
+    printf("  %2d players%s%s: %d s", n, test_teams == 1 ? " in random teams" : test_teams == 2 ? " in teams 1 against the rest" : "", leave == 1 ? ", all but one leave" : leave == 2 ? ", nobody presses anything" : leave == 3 ? ", far seats" : "", t / 60);
     if (r.m.endless) printf(", ENDLESS: %d points", (int)r.m.points);
     else if (games[g & 31]->together) printf(", %d stars", (int)r.m.stars);
     else { printf(", scores"); for (int p = 0; p < MAXP; p++) if (r.m.here[p] || p < n) printf(" %d", (int)r.m.score[p]); }
@@ -471,7 +481,88 @@ static void chosen_teams(void) { // 0132: the host moves CPUs, uneven teams stay
     STEP(40, BTN_A, BTN_A) STEP(1, 0, 0) STEP(1, BTN_A, BTN_A) STEP(30, 0, 0) assert(r.phase == TEAMS);
     STEP(1, 0, BTN_LEFT) STEP(1, 0, 0) STEP(1, 0, BTN_A) STEP(1, 0, 0) STEP(1, BTN_A, 0) STEP(5, 0, 0) // the guest alone on red: 1 against 4
     assert(r.phase == HOWTO && people(&r) == 5 && team_count(&r.m, 0) == 1 && team_count(&r.m, 1) == 4 && r.m.team[1] == 0);
-    printf("  ok: teams chosen by hand, with CPUs, uneven\n");
+    static GameDef sum; // the same with .add_up (0142): CPUs even out the teams also when they were chosen by hand
+    const GameDef *was = games[hockey];
+    sum = *was; sum.add_up = 1; games[hockey] = &sum;
+    { Row back = { .present = 3, .order = ORDER_LOBBY }; room_step(&r, &back); }
+    assert(r.phase == LOBBY);
+    STEP(40, 0, 0)
+    for (int p = 2; p < 5; p++) r.seat[p] = (Seat){ .on = 1, .locked = 1, .ready = 1, .cpu = 1, .cursor = p + 3, .side = 1 };
+    r.team_mode = 2; r.focus = 0;
+    STEP(2, BTN_A, 0) assert(r.phase == TEAMS);
+    for (int p = 0; p < 5; p++) r.seat[p].side = p > 0;
+    STEP(40, BTN_A, BTN_A) STEP(1, 0, 0) STEP(1, BTN_A, BTN_A) STEP(5, 0, 0)
+    assert(r.phase == HOWTO && team_count(&r.m, 0) == 4 && team_count(&r.m, 1) == 4);
+    games[hockey] = was;
+    printf("  ok: teams chosen by hand, with CPUs, uneven; with .add_up evened out\n");
+}
+// Team Party (0142): Party Mode's settings box, teams made once (random or chosen) and kept, a CPU for odd numbers, only team games, 1 point a game, the Decider, the podium
+static void party_step(Room *r, Row *row, int n, int win) { // one frame of a party: everyone presses A on the how-to and the results; a game ends after 2 seconds, won by team win (-1: a tie)
+    for (int p = 0; p < MAXP; p++) row->in[p] = (r->phase == HOWTO || ((r->phase == RESULT || r->phase == PODIUM) && r->timer > 200)) && r->frame & 1 && p < n ? BTN_A : 0;
+    if (r->phase == PLAY && r->m.tick > 120) r->m.over = 1;
+    if (r->phase == FINISH) for (int p = 0; p < MAXP; p++) r->m.score[p] = win >= 0 && r->m.team[p] == win; // after the game's last step
+    room_step(r, row);
+}
+static void team_party_story(int n, int chosen, int first_win) {
+    static Room r;
+    Row row = { .present = (1 << n) - 1 };
+    int side[MAXP], games_ = 0, at = -1, deciders = first_win < 0 ? DECIDERS : 0;
+    room_start(&r, 11 + n, PARTY);
+    for (int p = 0; p < n; p++) row.in[p] = p;
+    room_step(&r, &row); memset(row.in, 0, sizeof row.in);
+    for (int f = 0; f < 40; f++) room_step(&r, &row);
+    r.party = 0; r.focus = 3; // 3 games. The settings box: A opens it, Right, Down, Right (Random teams), Right again (Choose), A closes
+    int keys[] = { BTN_A, BTN_RIGHT, BTN_DOWN, BTN_RIGHT, chosen ? BTN_RIGHT : 0, BTN_A };
+    for (int k = 0; k < 6; k++) { row.in[0] = keys[k]; room_step(&r, &row); row.in[0] = 0; room_step(&r, &row); if (!k) assert(r.picking == 3); }
+    assert(!r.picking && r.party == 1 && r.party_teams == 1 + chosen);
+    r.party = 0; r.focus = 0;
+    row.in[0] = BTN_A; room_step(&r, &row); row.in[0] = 0;
+    if (chosen) { // everyone on red but seat 1: 1 against n - 1
+        assert(r.phase == TEAMS && r.game == PARTY && room_song(&r) == SONG_MAP);
+        for (int p = 0; p < n; p++) r.seat[p].side = p == 1;
+        for (int f = 0; f < 60; f++) { for (int p = 0; p < n; p++) row.in[p] = f & 1 && f > 30 ? BTN_A : 0; room_step(&r, &row); }
+        if (n - 1 > PARTY_MAX / 2) { // more than 5 on a team: no CPU could even it out, so it doesn't start (0143): not with A, not with the hold-to-go
+            assert(r.phase == TEAMS && !r.seat[0].ready && news_width(&r) && news_width(&r) <= 236); // the news line: "Too many on one team! Even them out"
+            row.order = ORDER_GO; room_step(&r, &row); row.order = 0;
+            assert(r.phase == TEAMS && !r.seat[0].ready);
+            for (int p = 0; p < n; p++) assert(r.seat[p].side == (p == 1)); // nobody was moved
+            for (int p = 2, red = n - 1; red > PARTY_MAX / 2; p++) { r.seat[p].side = 1; red--; } // they even it out themselves: 5 against the rest
+            for (int f = 0; f < 60 && r.phase == TEAMS; f++) { for (int p = 0; p < n; p++) row.in[p] = f & 1 && f > 30 ? BTN_A : 0; room_step(&r, &row); }
+        }
+    }
+    for (int f = 0; f < 60 * 60 * 10 && r.phase != PODIUM; f++) {
+        if (r.phase == HOWTO && r.party_at != at) { // a new game of the party
+            const GameDef *d = games[r.game];
+            int extra = 0;
+            at = r.party_at; games_++;
+            for (int p = 0; p < MAXP; p++) extra += r.seat[p].on && r.seat[p].extra == EXTRA_PARTY;
+            assert(r.m.teams && d->teams != TEAMS_NO && !d->together && team_count(&r.m, 0) == team_count(&r.m, 1));
+            assert(extra == (chosen ? n - 1 > PARTY_MAX / 2 ? PARTY_MAX - n : n - 2 : n % 2));
+            if (games_ == 1) for (int p = 0; p < MAXP; p++) side[p] = r.seat[p].on ? r.seat[p].side : -1;
+            for (int p = 0; p < MAXP; p++) assert(side[p] == (r.seat[p].on ? r.seat[p].side : -1)); // the same teams, the same CPU
+            assert(r.decider == (at >= 3 ? at - 2 : 0));
+        }
+        party_step(&r, &row, n, games_ == 1 ? first_win : -1);
+    }
+    assert(r.phase == PODIUM && games_ == 3 + deciders && r.decider == deciders);
+    if (first_win >= 0) assert(r.tally[first_win] == 3 && r.tally[!first_win] == 2);
+    else assert(r.tally[0] == 3 + DECIDERS && r.tally[1] == 3 + DECIDERS);
+    for (int p = 0; p < MAXP; p++) if (r.seat[p].on) assert(r.seat[p].points == r.tally[r.seat[p].side]);
+    int got = scores_party(&r, 0); // Party wins: everyone on the winning team (no CPUs); none in a tie
+    assert(first_win < 0 ? !got : got > 0); assert(!scores_party(&r, 0)); // only once
+    for (int f = 0; f < 400 && r.phase == PODIUM; f++) party_step(&r, &row, n, -1);
+    assert(r.phase == LOBBY);
+    for (int p = 0; p < MAXP; p++) assert(!r.seat[p].extra);
+}
+static void team_parties(void) {
+    int hockey = 0;
+    while (hockey < game_count && strcmp(games[hockey]->name, "Ice Hockey")) hockey++;
+    if (hockey == game_count) return;
+    team_party_story(3, 0, 1); team_party_story(4, 0, 0); team_party_story(5, 0, -1); team_party_story(3, 1, 0); team_party_story(4, 1, 1); team_party_story(8, 1, 0); team_party_story(9, 1, 1); // 1 v 7 and 1 v 8 by hand: at most 5 on a team, it won't start until they move
+    Match m = { .players = 6, .teams = 1, .team = { 0, 1, 0, 1, 0, 1 }, .own = { 3, 1, 2, OWN_NONE, 0, 4 } };
+    team_sum(&m); assert(m.score[0] == 5 && m.score[2] == 5 && m.score[1] == 5 && m.score[5] == 5 && m.score[3] == 5); m.own[0] = 4; team_sum(&m); assert(m.score[4] == 6 && m.score[1] == 5);
+    assert(place_points(&m, 1) == 6 && place_points(&m, 6) == 1 && place_points(&m, 0) == 0);
+    printf("  ok: Team Party: random and chosen teams kept, a CPU evens them, only team games, the Decider\n");
 }
 static void guesses(void) { // a joiner guesses that the host keeps holding what it held, also when it plays several frames past the host's newest row
     begin(2, 0, (struct Wifi){ 200, 0, 0, 0 }); // longer than the longest delay
@@ -502,13 +593,16 @@ static void hints(void) { // "Waiting for" any two people fits in the bottom lin
 static void records(void) { // the old file still loads, wins are counted right, and the records of games that were taken out stay in the file
     static Room r;
     const char *path = "build/net/scores";
-    FILE *f = fopen(path, "w"); fprintf(f, "1 30 3 0 Stop the Clock\n1 40 3 0 1 Stop the Clock\nwin 1 7 Ping Pong\n3 412 1023 0 1 Avalanche Run\nwin 4 3 Gift Vault\n"); fclose(f);
-    scores_load(path); assert(scores_best(0, -1, NULL) == 40);
+    FILE *f = fopen(path, "w"); fprintf(f, "1 30 3 0 Stop the Clock\n1 40 3 0 1 Stop the Clock\nwin 1 7 Ping Pong\n3 412 1023 0 1 Avalanche Run\nwin 4 3 Gift Vault\n"
+                                         "best 1 5 3 0 1 Ping Pong\nbest 4 9 1023 0 2 Ping Pong\nbest 12 9 3 0 1 Ping Pong\nmine 1 4 99 Stop the Clock\nparty 2 4\nbest 0 3 1 0 1 Gift Vault\n"); fclose(f); // 0140's lines
+    scores_load(path); assert(scores_best(0, -1, NULL) == 40 && scores_best(1 | BESTS, -1, NULL) == 9 && scores_best(1 | BESTS, 1, NULL) == 5 && !scores_best(1, -1, NULL));
     room_start(&r, 5, 1); r.run = 77;
     for (int p = 0; p < 3; p++) { r.m.here[p] = 1; r.m.who[p] = p; r.seat[p].place = p == 2; } // 0 and 1 share the first place, but a CPU helped 0
     r.seat[0].helped = 1; scores_add(&r, 0); scores_add(&r, 0);
     char all[400] = ""; f = fopen(path, "r"); all[fread(all, 1, 399, f)] = 0; fclose(f);
     assert(strstr(all, "win 1 8 Ping Pong") && !strstr(all, "win 0") && strstr(all, "1 30 3 0 -1 Stop the Clock") && strstr(all, "1 40 3 0 1 Stop the Clock") && strstr(all, "3 412 1023 0 1 Avalanche Run\n") && strstr(all, "win 4 3 Gift Vault\n"));
+    assert(strstr(all, "best 1 5 3 0 1 Ping Pong\n") && strstr(all, "best 4 9 1023 0 2 Ping Pong\n") && !strstr(all, "best 12") && strstr(all, "mine 1 1 40 Stop the Clock\n") && strstr(all, "mine 1 4 99 Stop the Clock\n")
+           && strstr(all, "party 2 4\n") && strstr(all, "best 0 3 1 0 1 Gift Vault\n"));
     printf("  ok: records\n");
 }
 
@@ -516,7 +610,7 @@ int main(int argc, char **argv) {
     if (argc < 2) return 1;
     setvbuf(stdout, NULL, _IONBF, 0); // a failed check still shows the lines before it
     if (!strcmp(argv[1], "net")) {
-        guesses(); pause_buttons(); chosen_teams(); hints(); records(); wish_stories(); hold_stories(); stories();
+        guesses(); pause_buttons(); chosen_teams(); team_parties(); hints(); records(); wish_stories(); hold_stories(); stories();
         for (int g = 0; g < game_count; g++) { again_stories(g); alone_story(g, HOWTO); alone_story(g, COUNT); }
         printf("  ok: Play again in %d games, also when someone leaves or joins on the results; alone in the how-to or 3-2-1: the lobby\n", game_count);
         struct Wifi good = { 3, 6, 0, 0 }, ok = { 6, 20, 2, 400 }, bad = { 15, 50, 10, 100 }, hotspot = { 60, 70, 5, 60 }, steady = { 70, 10, 1, 0 };
@@ -533,6 +627,8 @@ int main(int argc, char **argv) {
         assert(d->size <= GAME_BYTES && strlen(d->name) <= 16 && strlen(d->goal) <= 38);
         if (text_width(d->goal) > 165 && !(d->endless && d->endless->only)) printf("  goal is too wide: %d pixels of 165\n", text_width(d->goal)); // the lobby's box
         for (int i = 0; i < 3; i++) if (d->how[i] && text_width(d->how[i]) > 190) printf("  how-to line %d is too wide\n", i + 1);
+        if (d->team_goal && text_width(d->team_goal) > 165) printf("  team goal is too wide: %d pixels of 165\n", text_width(d->team_goal));
+        for (int i = 0; i < 3; i++) if (d->team_how[i] && text_width(d->team_how[i]) > 190) printf("  team how-to line %d is too wide\n", i + 1);
         one_game(g, 2, 0, argc > 2 ? argv[2] : NULL);
         if (d->max > 2) one_game(g, d->max, 0, argc > 2 ? argv[2] : NULL);
         one_game(g, d->max, 1, NULL);
@@ -540,6 +636,11 @@ int main(int argc, char **argv) {
         one_game(g, 2, 3, NULL);
         if (d->max > 2) one_game(g, 4, 3, NULL);
         if (d->balance && d->max > 3) { one_game(g, 3, 0, NULL); if (d->max > 5) one_game(g, 5, 0, NULL); } // the room adds a CPU to the smaller team
+        if (d->add_up && d->max > 3) { // the team version that adds up (0142): random teams, and teams chosen by hand 1 against 3 or 4. CPUs even them out
+            test_teams = 1; one_game(g, 3, 0, argc > 2 ? argv[2] : NULL); one_game(g, 5, 0, NULL); one_game(g, 4, 1, NULL);
+            test_teams = 2; one_game(g, 4, 0, NULL); if (d->max > 5) one_game(g, 5, 0, NULL);
+            test_teams = 0;
+        }
         again_stories(g); printf("  ok: Play again, also when someone leaves or joins on the results\n");
         if (!d->endless) return 0;
         wish_endless(g);

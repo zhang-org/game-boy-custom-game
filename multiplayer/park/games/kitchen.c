@@ -10,6 +10,8 @@
 //      icing and the window on the right, and the cooks start half on each side: hand things over the middle counter.
 // The stars to reach are lower in the harder kitchens. A second A within 0.4 s on the spot where you just put something
 // down (or took it) does nothing, so mashing A never takes a cookie straight back out of the oven.
+// CPU cooks stand around more with more people (0137), so one person with CPUs doesn't always get 3 stars (measured with a
+// weak player and CPUs: 3 stars in about 55-90% of games with 3 to 10 people, was 85-100%). The star goals are the same.
 #include "../park.h"
 
 enum { CELL = 16, MW = 25, MH = 13, TICKETS = 6, FXS = 8, NOBODY = -1, SIZES = 4 };
@@ -20,7 +22,7 @@ enum { NONE, DOUGH, CUT, BAKED, BURNT, ICED }; // what a cook holds or a counter
 enum { STARS, GINGER, SPLIT };                 // the three kitchens
 enum { HINT_NONE, HINT_NEXT, HINT_ORDER, HINT_TAKEN, HINT_DONE, HINT_JAR };
 
-typedef struct { uint8_t kind, color, ginger, pad; int16_t t; } Item; // ginger: a gingerbread man. t: chops on a board, or how long it has been in the oven
+typedef struct { uint8_t kind, color, ginger, pad; int16_t t; } Item; // ginger: a gingerbread man. t: chops on a board, or how long it has been in the oven. pad: in an oven, 1 + the seat of the cook who put it in
 typedef struct {
     int32_t x, y;               // the middle of the feet
     int8_t dir, walking;        // dir 0 right, 1 down, 2 left, 3 up
@@ -36,7 +38,7 @@ typedef struct {
     Item cell[MH][MW];          // what lies on each counter, board, oven
     Order order[TICKETS];
     Fx fx[FXS];
-    int16_t kind, map, w, h, mid, orders, wait, done, next_fx, pad; // kind: STARS, GINGER or SPLIT. mid: the middle counter's column in Two Rooms, else 0
+    int16_t kind, map, w, h, mid, orders, wait, done, next_fx, burnt; // kind: STARS, GINGER or SPLIT. mid: the middle counter's column in Two Rooms, else 0. burnt: cookies that burnt, for the results (0140)
 } Kitchen;
 
 // ---- the kitchens: # counter, . floor, d dough, g ginger jar, c cutting board, o oven, 1 2 3 icing (white, red, green), w window, t bin,
@@ -284,7 +286,7 @@ static void use(Kitchen *g, Match *m, int p) {
         else c->act = -100;
         return;
     }
-    if (k == 't') { *h = (Item){ 0 }; sfx(m, SFX_EMPTY, p); return; }
+    if (k == 't') { *h = (Item){ 0 }; sfx(m, SFX_LAND, p); return; } // a soft thud: binning is not a mistake
     if (k == 'g') {
         if (h->kind == DOUGH && !h->ginger) { h->ginger = 1; sfx(m, SFX_POINT, p); say(g, m, p, HINT_NEXT); }
         else { say(g, m, p, HINT_JAR); c->act = -100; }
@@ -296,6 +298,7 @@ static void use(Kitchen *g, Match *m, int p) {
         for (; i < g->orders - 1; i++) g->order[i] = g->order[i + 1];
         g->orders--;
         g->done++; c->made++;
+        m->own[p] = c->made; // each cook's cookies served, for the results (0140)
         *h = (Item){ 0 };
         effect(g, m, tx * CELL + 8, ty * CELL, 0);
         sfx(m, SFX_ORDER_OK, EVERYONE);
@@ -312,7 +315,7 @@ static void use(Kitchen *g, Match *m, int p) {
         if (again) { c->act = -100; return; }
         if (on->kind) { say(g, m, p, HINT_TAKEN); c->act = -100; return; }
         if ((k == 'c' && h->kind != DOUGH) || (k == 'o' && h->kind != CUT)) { say(g, m, p, HINT_NEXT); c->act = -100; return; }
-        *on = *h; on->t = 0;
+        *on = *h; on->t = 0; on->pad = p + 1; // pad: who put it there, so only they hear the oven
         *h = (Item){ 0 };
         sfx(m, k == 'o' ? SFX_DOOR : SFX_LAND, p);
         swapped(c, m, tx, ty);
@@ -352,8 +355,9 @@ static void step(void *state, Match *m) {
         Item *o = &g->cell[y][x];
         if (at(g, x, y) != 'o' || !o->kind || o->kind == BURNT) continue;
         o->t++;
-        if (o->kind == CUT && o->t >= BAKE) { o->kind = BAKED; sfx(m, SFX_GLINT, EVERYONE); }
-        else if (o->kind == BAKED && o->t >= BAKE + BURN) { o->kind = BURNT; sfx(m, SFX_MISS, EVERYONE); effect(g, m, x * CELL + 8, y * CELL, 1); }
+        int cook = o->pad && m->here[o->pad - 1] ? o->pad - 1 : -1; // "ready" and "burnt" only for the cook who put it in
+        if (o->kind == CUT && o->t >= BAKE) { o->kind = BAKED; if (cook >= 0) sfx(m, SFX_GLINT, cook); }
+        else if (o->kind == BAKED && o->t >= BAKE + BURN) { o->kind = BURNT; g->burnt++; if (cook >= 0) sfx(m, SFX_MISS, cook); effect(g, m, x * CELL + 8, y * CELL, 1); }
     }
     if (g->orders < cap(m) && --g->wait <= 0) { // a new order, now and then. In the gingerbread kitchens 2 in 5 are gingerbread men
         int color = rnd(m, colors_now(m)), ginger = g->kind != STARS && rnd(m, 5) < 2;
@@ -698,12 +702,14 @@ static int job(const Kitchen *g, int p, char k, const Item *on, int side, int gi
     }
     return 0;
 }
-static int brain(const void *state, const Match *m, int p, int weak, int rush) { // rush: how keen it is to dash, 0 to 100
+static int brain(const void *state, const Match *m, int p, int weak, int rush, int form) { // rush: how keen it is to dash, 0 to 100. weak 2: a CPU (slower with more people). form: cpu_form (0144)
     const Kitchen *g = state;
     const Cook *c = &g->cook[p];
     int now = m->tick + (int)luck(m, p, 1, 0), held = m->held[p] & ~BTN_B;
     if (now % (weak ? 8 : 4)) return held;
-    if (weak && luck(m, p, 2, now / 150) < 30) return 0; // stands around for a moment
+    static const uint8_t idle[MAXP + 1] = { 30, 30, 30, 34, 40, 42, 47, 47, 49, 51, 53 }; // percent of the time a CPU stands around, by how many play (0137)
+    int stand = weak > 1 ? idle[clampi(m->players, 0, MAXP)] : 30;
+    if (weak && (int)luck(m, p, 2, now / 150) < stand - form * stand / 10) return 0; // stands around for a moment
     // how far every floor cell is from me
     int16_t dist[MH][MW];
     uint8_t qx[MH * MW], qy[MH * MW];
@@ -737,7 +743,7 @@ static int brain(const void *state, const Match *m, int p, int weak, int rush) {
     if (gx == mx && gy == my) { // there: face it, and press A
         int key = (int[]){ BTN_RIGHT, BTN_DOWN, BTN_LEFT, BTN_UP }[face];
         if (c->dir != face) return key;
-        if (weak && luck(m, p, 4, now / 8) < 25) return key; // a slow hand
+        if (weak && (int)luck(m, p, 4, now / 8) < 25 - form * 3) return key; // a slow hand
         return held & BTN_A ? key : key | BTN_A;
     }
     // walk back along the path to the next cell
@@ -751,8 +757,19 @@ static int brain(const void *state, const Match *m, int p, int weak, int rush) {
     if (straight && m->tick - c->dash_at >= DASH + REST && (int)luck(m, p, 5, now / 4) < rush) keys |= BTN_B;
     return keys;
 }
-static int cpu(const void *state, const Match *m, int p) { return brain(state, m, p, 1, 10); }
-static int demo(const void *state, const Match *m, int p, int line) { return brain(state, m, p, 0, line == 0 ? 100 : 20); } // line 0: B dashes
+// Its form (0144), mildly: it stands around a tenth less or more a step, and has a quicker or slower hand
+static int cpu(const void *state, const Match *m, int p) { return brain(state, m, p, 2, 10, cpu_form(m, p)); }
+static int fun(const void *state, const Match *m, char *t, int size) { // the results' fun line (0140): the burnt cookies
+    const Kitchen *g = state;
+    (void)m;
+    if (g->burnt == 1) snprintf(t, size, "Just 1 cookie burnt");
+    else if (g->burnt) snprintf(t, size, "Cookies burnt: %d", g->burnt);
+    else if (g->done >= 3) snprintf(t, size, "Not one cookie burnt!");
+    else return 0;
+    return 1;
+}
+static int demo(const void *state, const Match *m, int p, int line) { return brain(state, m, p, 0, line == 0 ? 100 : 20, 0); } // line 0: B dashes
 
 const GameDef game_kitchen = { "Cookie Kitchen", "Bake what they order!", { "+: Walk. B: Dash", "A: Take, put down, cut (3 times)", "A: Ice it the color they ordered" },
-                               10, 1, SONG_WORKSHOP, GAME(Kitchen), start, step, draw, TEAMS_NO, icon, demo, cpu, .endless = NULL };
+                               10, 1, SONG_WORKSHOP, GAME(Kitchen), start, step, draw, TEAMS_NO, icon, demo, cpu, .endless = NULL,
+                               .own = "cookies", .fun = fun };

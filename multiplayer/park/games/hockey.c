@@ -6,6 +6,8 @@
 // A tie goes on until the next goal, at most 30 seconds.
 // An elf stands in each goal. Fair teams: the smaller team's elf is bigger and faster, and the bigger team's goal a bit wider.
 // The rink grows with more people (a camera follows you), and who is off the picture shows at its edge.
+// CPUs skate a bit faster than people, and on a team with a friend each has a role, so every team gets a mix (0139): a Shooter goes for the net
+// and shoots harder and more often, a Defender stays back and pokes better, a Playmaker passes more and quicker. They are still easy to beat: the crowd is the challenge.
 #include "../park.h"
 
 enum { R = 24, GOALS = 5, TIME = 180 * 60, EXTRA = 30 * 60, STUCK = 240 };  // R: the round corners, in pixels
@@ -16,9 +18,10 @@ enum { CONE = 40, BEAT = 3, QUICK = 4, OPEN = 80, OFTEN = 20 };
 // CONE: the pass looks this far to each side of where you face (of 256: about 56 degrees). A CPU presses something new only every BEAT frames (its own beat),
 // so whoever presses in between is a person. With the puck and a friend it looks every QUICK beats for a pass (to a person more often),
 // or for an open shot (nobody in the way, at most OPEN pixels from the goal), which it takes OFTEN times in 100
-enum { JAB1 = 12, JAB2 = 22, JAB3 = 30, MASH = 22 };
-// How strong the CPUs are, tuned with bots so that casual players win about half (0132). JAB: a CPU next to who has the puck pokes this often in 100 when it
-// thinks: one against one, 4 or fewer people, a crowd (5 or more). MASH: in a crowd it also may poke every other beat in between (a team of 3 or more: 10 more)
+enum { JAB1 = 12, JAB2 = 22, JAB3 = 30, MASH = 22, DEF = 6, FAST = 2, LOOK = 60 }; // LOOK: in 100 shots, how often a CPU first looks for a way past the elf (0139)
+// How strong the CPUs are, tuned with bots so that casual players win about half (0132, again in 0139 with the roles: build/hk0139/run.sh). JAB: a CPU next to who has the puck pokes this often in 100 when it
+// thinks: one against one, 4 or fewer people, a crowd (5 or more). MASH: in a crowd it also may poke every other beat in between (a team of 3 or more: 10 more).
+// DEF: a defender pokes this much more often (0139). FAST: CPUs push this much harder when they skate, so they are a bit quicker (people push 19 without the puck)
 enum { FACEOFF, PLAY, GOAL };
 enum { PUFF = 1, STEAL, SPARK };
 typedef struct {
@@ -86,12 +89,14 @@ static int boards(const Hockey *g, int32_t *x, int32_t *y, int32_t *vx, int32_t 
 }
 
 static void face_off(Hockey *g, Match *m) {
-    static const int8_t spot[5][2] = { { 34, 0 }, { 44, -38 }, { 44, 38 }, { 92, -20 }, { 92, 20 } }; // from the middle, the same for both teams
+    // from the middle, the same for both teams. 10, so a team of up to 10 never puts two on one spot (they were pushed apart
+    // right after the face-off: it looked like a jump, 0139)
+    static const int8_t spot[10][2] = { { 34, 0 }, { 44, -38 }, { 44, 38 }, { 92, -20 }, { 92, 20 }, { 66, 0 }, { 70, -58 }, { 70, 58 }, { 104, -46 }, { 104, 46 } };
     int n[2] = { 0, 0 };
     for (int p = 0; p < MAXP; p++) {
         Skater *s = &g->s[p];
         if (!m->here[p]) continue;
-        int side = m->team[p] ? 1 : -1, i = (n[m->team[p]]++ + g->faceoffs) % team_count(m, m->team[p]) % 5; // someone else in front each time
+        int side = m->team[p] ? 1 : -1, i = (n[m->team[p]]++ + g->faceoffs) % team_count(m, m->team[p]) % 10; // someone else in front each time
         int sx = spot[i][0] * (g->w > 240 ? g->w : 240) / 240, sy = spot[i][1] * (g->h > 150 ? g->h : 150) / 150; // spread out on a big rink
         *s = (Skater){ .x = (g->w / 2 + side * (sx < g->w / 2 - 16 ? sx : g->w / 2 - 16)) * ONE, .y = (g->h / 2 + side * sy) * ONE, .face = m->team[p] ? 4 : 0 };
     }
@@ -187,7 +192,7 @@ static void skate(Hockey *g, Match *m, int p) {
             s->steps++;
             if (s->vx * dx + s->vy * dy < -250 && m->tick % 6 == 0) effect(g, m, PUFF, s->x, s->y + 2 * ONE); // braking
         }
-        int push = !mine ? 19 : s->charge ? 12 : 17;
+        int push = (!mine ? 19 : s->charge ? 12 : 17) + (g->people >> p & 1 ? 0 : FAST); // CPUs skate a bit faster (0139)
         if (dx && dy) push = push * 181 / 256;
         s->vx += dx * push;
         s->vy += dy * push;
@@ -364,8 +369,9 @@ static void step(void *state, Match *m) {
     if (g->phase == PLAY) for (int p = 0; p < MAXP; p++) if (m->here[p] && m->pressed[p] && (m->tick + p) % BEAT) g->people |= 1 << p;
     g->t++;
     if (g->shake) g->shake--;
-    if (g->time > 0 && !(g->extra && g->phase != PLAY)) g->time--;
-    if (g->time && g->time <= 5 * 60 && g->time % 60 == 0 && g->phase != GOAL) sfx(m, SFX_COUNTDOWN, EVERYONE);
+    int runs = g->time > 0 && !(g->extra && g->phase != PLAY); // in extra time the clock waits during face-offs
+    if (runs) g->time--;
+    if (runs && g->time && g->time <= 5 * 60 && g->time % 60 == 0 && g->phase != GOAL) sfx(m, SFX_COUNTDOWN, EVERYONE); // only while it runs, or a frozen clock beeps every frame
 
     if (g->phase == FACEOFF) {
         if (g->t >= (g->faceoffs == 1 ? 1 : g->extra ? 90 : 45)) { g->phase = PLAY; if (g->faceoffs > 1) sfx(m, SFX_WHISTLE, EVERYONE); }
@@ -743,16 +749,17 @@ static int toward(int dx, int dy) { // the d-pad, the nearest of 8 directions
 }
 static int go(int dx, int dy) { return (dx > 4 * ONE ? BTN_RIGHT : dx < -4 * ONE ? BTN_LEFT : 0) | (dy > 4 * ONE ? BTN_DOWN : dy < -4 * ONE ? BTN_UP : 0); }
 static int cpu(const void *state, const Match *m, int p);
-// 4 people: seats 0 and 2 are red, 1 and 3 blue. Seat 0 shows each line, the others mostly keep out of the way
+// 4 people: seats 0 and 2 are on your team (red, or blue for a blue viewer: room.c), 1 and 3 on the other. Seat 0 shows each line, the others mostly keep out of the way.
+// red: your team is red and shoots to the right. For a blue viewer every spot is mirrored, so seat 0 still shoots at the other goal
 static int demo(const void *state, const Match *m, int p, int line) {
     const Hockey *g = state;
     const Skater *s = &g->s[p];
-    int o = g->owner, mid = g->h * ONE / 2, dx = g->x - s->x, dy = g->y - s->y, d = isqrt(dist2(dx, dy)) / ONE, blink = m->tick / 8 % 2;
+    int o = g->owner, mid = g->h * ONE / 2, red = !m->team[0], W = g->w * ONE, dx = g->x - s->x, dy = g->y - s->y, d = isqrt(dist2(dx, dy)) / ONE, blink = m->tick / 8 % 2;
     if (line < 0) return cpu(state, m, p);
     if (g->phase != PLAY) return 0;
     int star = line == 1 ? p == 0 || p == 2 : line == 2 ? p < 2 : p == 0; // who plays in this line
     if (o == p && !star) return blink ? BTN_B : 0; // the wrong one has it: away with it
-    if (!star) return go((p & 1 ? g->w * 3 / 4 : g->w / 4) * ONE - s->x, (p == 1 ? 22 : g->h - 22) * ONE - s->y); // out of the way
+    if (!star) return go((m->team[p] ? g->w * 3 / 4 : g->w / 4) * ONE - s->x, (p == 1 ? 22 : g->h - 22) * ONE - s->y); // out of the way
     if (line == 0) { // seat 0 skates around with the puck, lets it slide away, and bursts after it
         if (o != p) return go(dx, dy) | (d > 30 && !s->rest && blink ? BTN_B : 0);
         if (m->tick - g->since > 70) return go(0, mid - s->y) | (blink ? BTN_B : 0);
@@ -762,28 +769,28 @@ static int demo(const void *state, const Match *m, int p, int line) {
         int to = toward(g->s[2 - p].x - s->x, g->s[2 - p].y - s->y); // facing the other one: the pass goes to them
         if (p == 2) {
             if (o == p) return m->tick - g->since > 20 ? to | (blink ? BTN_A : 0) : 0;
-            return go((g->w / 2 + 40) * ONE - s->x, mid + 34 * ONE - s->y);
+            return go((g->w / 2 + (red ? 40 : -40)) * ONE - s->x, mid + 34 * ONE - s->y);
         }
-        if (o < 0 || (o != p && m->team[o])) return go(dx, dy);
-        if (o != p) return go((g->w / 2 - 20) * ONE - s->x, mid - 10 * ONE - s->y);
+        if (o < 0 || (o != p && m->team[o] != m->team[p])) return go(dx, dy);
+        if (o != p) return go((g->w / 2 + (red ? -20 : 20)) * ONE - s->x, mid - 10 * ONE - s->y);
         if (s->charge || m->tick / 100 % 2) { // the shot
-            int gx = g->w * ONE - s->x;
+            int gx = (red ? W : 0) - s->x;
             if (s->charge) return go(gx, mid - s->y) | (s->charge < 38 ? BTN_B : 0);
-            return go(gx, mid - s->y) | (gx < 100 * ONE && blink ? BTN_B : 0);
+            return go(gx, mid - s->y) | (abs(gx) < 100 * ONE && blink ? BTN_B : 0);
         }
         return m->tick - g->since > 20 ? to | (blink ? BTN_A : 0) : 0; // the pass
     }
-    // line 2: seat 1 skates the puck to the left. Seat 0 gets in front of them and pokes
-    if (p == 1) return o == p ? go(30 * ONE - s->x, mid - s->y) : o < 0 ? go(dx, dy) : 0;
-    if (o == p) return go(g->w * ONE - s->x, mid - s->y) | (s->charge ? s->charge < 20 ? BTN_B : 0 : g->w * ONE - s->x < 90 * ONE && blink ? BTN_B : 0);
-    if (o != 1) return go((g->w / 2 - 30) * ONE - s->x, mid - s->y);
+    // line 2: seat 1 skates the puck toward its goal (to the left for blue). Seat 0 gets in front of them and pokes
+    if (p == 1) return o == p ? go((red ? 30 : g->w - 30) * ONE - s->x, mid - s->y) : o < 0 ? go(dx, dy) : 0;
+    if (o == p) return go((red ? W : 0) - s->x, mid - s->y) | (s->charge ? s->charge < 20 ? BTN_B : 0 : abs((red ? W : 0) - s->x) < 90 * ONE && blink ? BTN_B : 0);
+    if (o != 1) return go((g->w / 2 + (red ? -30 : 30)) * ONE - s->x, mid - s->y);
     const Skater *c = &g->s[1];
     int fx = c->x + icos(c->face * 32) * 26 - s->x, fy = c->y + isin(c->face * 32) * 26 - s->y; // in front of them
     if (d > 24) return go(fx, fy);
     return go(dx, dy) | (!s->wait && blink ? BTN_A : 0);
 }
 
-// ---- the CPU players: slow and easy to beat (decision 0129)
+// ---- the CPU players: easy to beat (decision 0129), a bit quicker and with roles (0139)
 static uint32_t luck(const Match *m, int p, int k) { uint32_t h = (m->seed ^ (uint32_t)k * 2246822519u) + (uint32_t)(p + 1) * 2654435761u; h = (h ^ h >> 15) * 3266489917u; return (h ^ h >> 13) & 0xFFFF; }
 static int apart(int dx, int dy) { dx = abs(dx); dy = abs(dy); return (dx > dy ? dx + dy * 3 / 8 : dy + dx * 3 / 8) / ONE; } // about, in pixels
 // nobody of the other team (the elf doesn't count) near the line from the puck to the middle of their goal, and not from too far to the side
@@ -797,79 +804,140 @@ static int open_shot(const Hockey *g, const Match *m, int p) {
     }
     return 1;
 }
-// who a CPU passes to: the nearest person on its team, otherwise the nearest friend. Not one right next to it. -1: nobody
+// A shot that way (dir -1 up, 0 straight, 1 down: the d-pad's diagonals) goes in past the elf? Where it crosses the goal line, and whether
+// the elf (it follows the puck up and down) gets there first. CPUs used to shoot at the middle, into the elf, nearly every time (0139)
+static int lane(const Hockey *g, const Match *m, int p, int dir) {
+    int t = m->team[p], hf = half(g, m, !t) - 3, mid = g->h * ONE / 2, dx = abs((t ? 0 : g->w) * ONE - g->x), y = g->y, cross;
+    int big = fewer(m, !t), reach = (big ? 9 : 7) + 3, frames = dx / (dir ? 760 : 1050) + 1; // a shot's speed, along the rink
+    if (dir) cross = y + dir * dx;
+    else if (abs(y - mid) < hf * ONE) cross = y;
+    else { // from beside the goal it turns a little toward the nearest post (see shoot)
+        int post = y < mid ? mid - hf * ONE : mid + hf * ONE;
+        if (abs(y - post) > dx * 3 / 4) return 0;
+        cross = post;
+    }
+    if (abs(cross - mid) > hf * ONE) return 0; // wide
+    return abs(cross - g->elf[!t]) > (big ? 90 : 50) * frames + reach * ONE;
+}
+// Each CPU on a team with a friend has a role, in turns, so every team gets a mix (0139). Alone on its team it does a bit of everything.
+// SHOOTER: goes for the net, shoots harder and more often. DEFENDER: stays back and pokes better. PLAYMAKER: passes more, and quicker.
+// People (who pressed something off the CPUs' beat) are skipped, so in the first second a role may move once. Which seat starts the turns changes every game
+enum { ALL, SHOOTER, DEFENDER, PLAYMAKER };
+static int role(const Hockey *g, const Match *m, int p) {
+    int t = m->team[p], k = 0;
+    if (team_count(m, t) < 2 || g->people >> p & 1) return ALL;
+    for (int q = 0; q < p; q++) k += m->here[q] && m->team[q] == t && !(g->people >> q & 1);
+    return SHOOTER + (k + (int)((uint32_t)m->luck % 3) + t) % 3;
+}
+// who a CPU passes to: the nearest person on its team, otherwise a shooter, otherwise the nearest friend. Not one right next to it. -1: nobody
 static int mate(const Hockey *g, const Match *m, int p) {
     int to = -1, you = 0, best = 1 << 30;
     for (int q = 0; q < MAXP; q++) {
         if (!m->here[q] || q == p || m->team[q] != m->team[p]) continue;
-        int d = apart(g->s[q].x - g->s[p].x, g->s[q].y - g->s[p].y), y = g->people >> q & 1;
+        int d = apart(g->s[q].x - g->s[p].x, g->s[q].y - g->s[p].y), y = g->people >> q & 1 ? 2 : role(g, m, q) == SHOOTER && luck(m, p, m->tick / 60 + 17) % 4 == 0;
         if (d <= 28 || d > 170 || y < you || (y == you && d >= best)) continue;
         to = q; you = y; best = d;
     }
     return to;
 }
 // Without the puck: a new idea every 15 to 45 frames (slowest one against one, quickest in a big team; lazier when they're ahead), in between the thumb stays where it is.
-// One goes to the puck (in a crowd a second one helps against who has it), one stays back, the others keep their own lane. With it they also look every 12 frames
-// for a quick shot when nobody is in the way, or a pass now and then, more often to a person. They poke only now and then, and shoot without aiming much
+// One goes to the puck (in a crowd a second one helps against who has it), one stays back (a defender if there is one), the others keep their own lane:
+// a shooter waits near the other goal, a defender behind the puck. With it they also look every 12 frames (a playmaker 6) for a quick shot when nobody is
+// in the way, or a pass now and then, more often to a person. They poke only now and then, and shoot without aiming much
+// Its form (0144), in every role: with the puck it looks for a way past the elf more or less often, without it it pokes more or less
+// often (about 1/8 more or less a step), and it just glides along a bit less or more
 static int cpu(const void *state, const Match *m, int p) {
     const Hockey *g = state;
     const Skater *s = &g->s[p];
-    int t = m->team[p], way = t ? -1 : 1, o = g->owner, W = g->w * ONE, H = g->h * ONE, gx = t ? 0 : W, far = abs(gx - s->x) / ONE;
-    int n = team_count(m, t), solo = n == 1 && team_count(m, !t) == 1, crowd = n > 1 && n + team_count(m, !t) > 4, near_goal = far < 60 + (int)luck(m, p, g->since) % 30, was = m->held[p], ahead = clampi(g->goals[t] - g->goals[!t], 0, 3);
-    int every = (solo ? 13 : n == 1 ? 11 : n > 2 ? 5 : crowd ? 6 : 8) + (int)luck(m, p, 0) % 3 + ahead * 2, c = m->tick / BEAT; // in beats. One against one: slower, in a crowd: quicker
+    int t = m->team[p], way = t ? -1 : 1, o = g->owner, W = g->w * ONE, H = g->h * ONE, gx = t ? 0 : W, far = abs(gx - s->x) / ONE, r = role(g, m, p);
+    int n = team_count(m, t), solo = n == 1 && team_count(m, !t) == 1, crowd = n > 1 && n + team_count(m, !t) > 4, was = m->held[p], ahead = clampi(g->goals[t] - g->goals[!t], 0, 3);
+    int form = cpu_form(m, p), sk = 8 + form; // a chance * sk / 8: about 1/8 better or worse a step
+    int near_goal = far < (r == SHOOTER ? 80 : r == DEFENDER ? 45 : 60) + (int)luck(m, p, g->since) % 30;
+    int every = (solo ? 13 : n == 1 ? 11 : n > 2 ? 5 : crowd ? 6 : 8) + (int)luck(m, p, 0) % 3 + ahead * 2 - (r == PLAYMAKER), c = m->tick / BEAT; // in beats. One against one: slower, in a crowd: quicker
     if (g->phase != PLAY) return 0;
     if ((m->tick + p) % BEAT) return was & (o == p && s->charge ? 15 | BTN_B : 15); // between its beats a CPU presses nothing new
-    if (o == p && s->charge) { // B is down: let go when it's hard enough
-        if (s->charge >= (near_goal ? 8 + (int)luck(m, p, g->since + 1) % 30 : 5)) return was & 15;
+    if (o == p && s->charge) { // B is down: let go when it's hard enough (a shooter's are harder)
+        if (s->charge >= (near_goal ? (r == SHOOTER ? 12 : 8) + (int)luck(m, p, g->since + 1) % 30 : 5)) return was & 15;
         return (was & 15) | BTN_B;
     }
-    int think = (c + p * 5) % every == 0, quick = o == p && n > 1 && (c + p) % QUICK == 0; // quick: with the puck and a friend, a look for a shot or a pass in between
+    int think = (c + p * 5) % every == 0, quick = o == p && n > 1 && (c + p) % (r == PLAYMAKER ? QUICK / 2 : QUICK) == 0; // quick: with the puck and a friend, a look for a shot or a pass in between
     if (!think && !quick && crowd && o >= 0 && m->team[o] != t && !s->wait && apart(g->x - s->x, g->y - s->y) < 24 && !behind(g, p, o) && c % 2 == 0 &&
-        luck(m, p, c + 13) % 100 < (n > 2 ? MASH + 10 : MASH)) return (was & 15) | BTN_A; // in a crowd: close to who has it, a poke in between too
+        luck(m, p, c + 13) % 100 < (unsigned)((MASH + (n > 2 ? 10 : 0) + (r == DEFENDER ? DEF : 0)) * sk / 8)) return (was & 15) | BTN_A; // in a crowd: close to who has it, a poke in between too
     if (!think && !quick) return was & 15;
-    if (think && luck(m, p, c / every + 11) % 100 < 30) return 0; // a moment of just gliding along
+    if (think && (int)(luck(m, p, c / every + 11) % 100) < 30 - form * 4) return 0; // a moment of just gliding along
     int foe = -1, fd = 999, w = m->tick / 40;
     for (int q = 0; q < MAXP; q++) if (m->here[q] && m->team[q] != t) { int d = apart(g->s[q].x - s->x, g->s[q].y - s->y); if (d < fd) { fd = d; foe = q; } }
     if (o == p) {
-        if (m->tick - g->since < (solo ? 30 : 12) + ahead * 8) return was & 15; // oh, I have it (one against one: a longer look)
-        int aim = toward(gx - s->x, H / 2 + ((int)luck(m, p, w) % 41 - 20) * (solo + 1 + ahead) * ONE - s->y);
-        if ((near_goal && think) || (far < OPEN && open_shot(g, m, p) && luck(m, p, c / QUICK + 3) % 100 < OFTEN)) return aim | BTN_B; // a shot
-        int f = mate(g, m, p), you = f >= 0 && g->people >> f & 1; // a pass, to a person more often: turn to them, and A
-        if (f >= 0 && luck(m, p, c / QUICK + 7) % 100 < (you ? fd < 34 ? 55u : 35u : fd < 34 ? 20u : 5u)) return toward(g->s[f].x - s->x, g->s[f].y - s->y) | BTN_A;
+        if (m->tick - g->since < ((solo ? 30 : 12) + ahead * 8) / (r == PLAYMAKER ? 2 : 1)) return was & 15; // oh, I have it (one against one: a longer look)
+        int aim = toward(gx - s->x, H / 2 + ((int)luck(m, p, w) % 41 - 20) * (solo + 1 + ahead) * ONE - s->y), open = -2;
+        for (int k = (int)(luck(m, p, c / QUICK + 23) % 100) < LOOK * sk / 8 ? 0 : 3, d0 = (int)luck(m, p, c) % 3; k < 3 && open < -1; k++) if (lane(g, m, p, (d0 + k) % 3 - 1)) open = (d0 + k) % 3 - 1; // a way past the elf
+        if (open > -2) aim = toward(way * 256, open * 256);
+        int sloppy = luck(m, p, c / QUICK + 21) % 100 < (unsigned)(r == SHOOTER ? 20 : 35); // now and then it shoots anyway, without looking
+        if (((near_goal && think) || (far < OPEN + (r == SHOOTER ? 20 : 0) && open_shot(g, m, p) && luck(m, p, c / QUICK + 3) % 100 < (unsigned)(r == SHOOTER ? OFTEN * 3 / 2 : r == DEFENDER ? OFTEN / 2 : OFTEN)))
+            && (open > -2 || sloppy)) return aim | BTN_B; // a shot
+        if (near_goal && think && luck(m, p, w + 5) % 100 < 70) { // no way past the elf: around to the side away from it, for an angle
+            int side = g->elf[!t] > H / 2 ? -1 : 1;
+            return toward(gx - s->x - way * 30 * ONE, H / 2 + side * (half(g, m, !t) + 14) * ONE - s->y);
+        }
+        int f = mate(g, m, p), you = f >= 0 && g->people >> f & 1, chance = you ? fd < 34 ? 55 : 35 : fd < 34 ? 20 : 5; // a pass, to a person more often: turn to them, and A
+        chance = r == PLAYMAKER ? chance + 30 : r == SHOOTER ? chance / 2 : r == DEFENDER && far > g->w / 2 ? chance + 15 : chance;
+        if (f >= 0 && luck(m, p, c / QUICK + 7) % 100 < (unsigned)chance) return toward(g->s[f].x - s->x, g->s[f].y - s->y) | BTN_A;
         if (!think) return was & 15;
         int dx = gx - s->x, dy = far < 110 ? H / 2 - s->y : ((int)luck(m, p, w) % 61 - 30) * ONE;
         if (foe >= 0 && fd < 44 && (g->s[foe].x - s->x) * way > 0 && luck(m, p, w + 3) % 2) dy = (g->s[foe].y > s->y) == (s->y > 24 * ONE || s->y > H - 24 * ONE) ? -abs(dx) : abs(dx); // around them, sometimes
         return toward(dx, dy);
     }
     int ours = o >= 0 && m->team[o] == t, px = g->x, py = g->y, first = -1, second = -1, back = -1, best = 9999, next = 9999, low = 1 << 30;
-    for (int q = 0; q < MAXP; q++) if (m->here[q] && m->team[q] == t) { // who goes? Not someone who just stands there
-        int d = apart(g->s[q].x - px, g->s[q].y - py) + (abs(g->s[q].vx) + abs(g->s[q].vy) < 90 ? 45 : 0);
+    int deep = (px - W / 2) * way > 0; // the puck is in the other team's half
+    for (int q = 0; q < MAXP; q++) if (m->here[q] && m->team[q] == t) { // who goes? Not someone who just stands there, nor a defender far from home
+        int d = apart(g->s[q].x - px, g->s[q].y - py) + (abs(g->s[q].vx) + abs(g->s[q].vy) < 90 ? 45 : 0) + (deep && role(g, m, q) == DEFENDER ? 40 : 0);
         if (ours ? q == o : d < best) { second = first; next = best; best = d; first = q; }
         else if (d < next) { next = d; second = q; }
     }
-    if (first == p || (p == second && n > 2 && o >= 0 && !ours)) { // in a big team a second one helps against who has the puck // to where the puck will be, more or less
-        int d = apart(px - s->x, py - s->y), lead = clampi(d / 3, 0, 24) + (int)luck(m, p, w) % 31 - 18;
+    int dp = apart(px - s->x, py - s->y);
+    if (first == p || (p == second && n > 2 && o >= 0 && !ours) || (r == DEFENDER && o >= 0 && !ours && dp < 40)) { // in a big team a second one helps against who has it,
+        int d = dp, lead = clampi(d / 3, 0, 24) + (int)luck(m, p, w) % 31 - 18;                                     // and a defender when they come close. To where the puck will be, more or less
         if (o < 0 && d < 12 && s->no) return 0;
         if (o >= 0) { // in front of who has it, then a poke now and then
             const Skater *c = &g->s[o];
-            if (d < 24 && !s->wait && !behind(g, p, o) && luck(m, p, m->tick / 20) % 100 < (solo ? JAB1 : crowd ? JAB3 : JAB2)) return toward(px - s->x, py - s->y) | BTN_A;
-            if (luck(m, p, m->tick / 60 + 9) % 100 < 45) { px = c->x + icos(c->face * 32) * 20; py = c->y + isin(c->face * 32) * 20; } // else it just chases, often from behind
+            if (d < 24 && !s->wait && !behind(g, p, o) && luck(m, p, m->tick / 20) % 100 < (unsigned)(((solo ? JAB1 : crowd ? JAB3 : JAB2) + (r == DEFENDER ? DEF : 0)) * sk / 8)) return toward(px - s->x, py - s->y) | BTN_A;
+            if (luck(m, p, m->tick / 60 + 9) % 100 < (r == DEFENDER ? 75u : 45u)) { px = c->x + icos(c->face * 32) * 20; py = c->y + isin(c->face * 32) * 20; } // else it just chases, often from behind
         } else { px = clampi(px + g->vx * lead, 0, W); py = clampi(py + g->vy * lead, 0, H); }
         return toward(px - s->x, py - s->y) | (d > 80 && !s->rest && luck(m, p, m->tick / 30 + 5) % 100 < 15 ? BTN_B : 0);
     }
-    for (int q = 0; q < MAXP; q++) if (m->here[q] && m->team[q] == t && q != first && abs(g->s[q].x - (W - gx)) < low) { low = abs(g->s[q].x - (W - gx)); back = q; }
+    for (int q = 0; q < MAXP; q++) if (m->here[q] && m->team[q] == t && q != first) { // who stays back: the one nearest our goal, a defender sooner, a shooter later
+        int k = role(g, m, q), d = abs(g->s[q].x - (W - gx)) + (k == DEFENDER ? -60 : k == SHOOTER ? 80 : 0) * ONE;
+        if (d < low) { low = d; back = q; }
+    }
     int tx, ty;
     if (p == back && (n > 2 || !ours)) { // between the puck and our goal
         tx = W - gx + (px - (W - gx)) * 2 / 5; ty = H / 2 + (py - H / 2) / 2;
+    } else if (r == SHOOTER && ours) { // ready at the other goal, a bit to the side
+        tx = gx - way * (44 + (int)luck(m, p, w / 2) % 24) * ONE; ty = H / 2 + (p & 1 ? 26 : -26) * ONE;
+    } else if (r == DEFENDER && ours) { // behind the puck, in the middle
+        tx = clampi(px - way * 40 * ONE, 34 * ONE, W - 34 * ONE); ty = H / 2;
     } else {
-        int k = 0, r = 0;
-        for (int q = 0; q < MAXP; q++) if (m->here[q] && m->team[q] == t && q != first && (q != back || (n < 3 && ours))) { k++; r += g->s[q].y < s->y || (g->s[q].y == s->y && q < p); }
-        tx = clampi(px + way * (o >= 0 && !ours ? -20 : 46 + r % 2 * 22) * ONE, 34 * ONE, W - 34 * ONE);
-        ty = k < 2 ? py < H / 2 ? H * 3 / 4 : H / 4 : 18 * ONE + (H - 36 * ONE) * r / (k - 1);
+        int k = 0, i = 0;
+        for (int q = 0; q < MAXP; q++) if (m->here[q] && m->team[q] == t && q != first && (q != back || (n < 3 && ours))) { k++; i += g->s[q].y < s->y || (g->s[q].y == s->y && q < p); }
+        tx = clampi(px + way * (o >= 0 && !ours ? -20 : 46 + i % 2 * 22) * ONE, 34 * ONE, W - 34 * ONE);
+        ty = k < 2 ? py < H / 2 ? H * 3 / 4 : H / 4 : 18 * ONE + (H - 36 * ONE) * i / (k - 1);
     }
     tx += ((int)luck(m, p, w / 2) % 33 - 16) * ONE;
     return apart(tx - s->x - s->vx * 10, ty - s->y - s->vy * 10) < 14 ? 0 : toward(tx - s->x, ty - s->y);
 }
 
+// The results page (0140): a hat trick, 3 goals or more by one person (who scored the most; the first seat of them on a tie)
+static int fun(const void *state, const Match *m, char *t, int size) {
+    (void)state;
+    int best = -1;
+    for (int p = 0; p < MAXP; p++) if (m->own[p] >= 3 && (best < 0 || m->own[p] > m->own[best])) best = p;
+    if (best < 0) return 0;
+    for (int p = 0; p < MAXP; p++) if (p != best && m->own[p] >= 3) { snprintf(t, size, "Hat tricks: %s and %s!", names[m->who[best]], names[m->who[p]]); return 1; } // two or more: the top one and another
+    if (m->own[best] == 3) snprintf(t, size, "Hat trick for %s!", names[m->who[best]]);
+    else snprintf(t, size, "Hat trick for %s: %d goals!", names[m->who[best]], (int)m->own[best]);
+    return 1;
+}
+
 const GameDef game_hockey = { "Ice Hockey", "Two teams. Most goals wins!", { "+: Skate. B: A quick burst", "A: Pass. B: Shoot (hold: hard)", "A: Steal it from the front" },
-                              10, 0, SONG_HOCKEY, GAME(Hockey), start, step, draw, TEAMS_ALWAYS, icon, demo, cpu, .charge = 1, .shows = SHOWS_SCORE, .unit = "goals", .own = "goals" };
+                              10, 0, SONG_HOCKEY, GAME(Hockey), start, step, draw, TEAMS_ALWAYS, icon, demo, cpu, .charge = 1, .shows = SHOWS_SCORE, .unit = "goals", .own = "goals",
+                              .best = BEST_OWN, .fun = fun };

@@ -16,6 +16,7 @@
 // snowball comes back into your hand when you can throw again (a short wait).
 // Up+B: a rising hit that lifts you high, once per jump (your way back to the stage).
 // When you hit someone, their percent pops up next to them on your screen; when you're hit, your own pops up.
+// Hit and knockout sounds are only for the two involved: the one who hit and the one hit (0137).
 // Now and then a present drops: touch it for power hits, about 10 seconds where your hits send people much farther, and
 // you glow.
 // L or R on the ground: a shield all around you. It shrinks while you hold it and when it's hit, and grows back when you
@@ -68,6 +69,7 @@ typedef struct {
     Plat plat[PLATS];
     int32_t gift_x, gift_y, gift_vy, ko_at, last_out, team_out[2];
     int16_t stage, w, left, right, plats, gift_on, gift_t, gift_in, next_fx, end, ko_who, ko_by, full, pad;
+    int16_t run[MAXP], best_run, best_by; // the results page (0140): KOs in a row without losing a life, and the most of them (by whom). Only counted
 } Brawl;
 
 // ---- the stages: a main floor, and thin platforms: across in % of half the floor (from the middle), top, half width, only on wide stages
@@ -210,7 +212,8 @@ static void knock(Brawl *g, Match *m, int p, int by, int dmg, int speed_base, in
     q->jumps = 1; q->lift = 1; // you can always try to come back
     q->by = by; q->by_at = m->tick;
     effect(g, m, speed > 1100 ? FX_BIG : FX_SPARK, q->x / ONE, q->y / ONE - 8, by, face);
-    sfx(m, speed > 1100 ? SFX_SMASH : SFX_BUMP, EVERYONE);
+    int id = speed > 1100 ? SFX_SMASH : SFX_BUMP; // only for the two involved (0137)
+    sfx(m, id, p); if (by >= 0 && by != p) sfx(m, id, by);
 }
 static int ball_out(const Brawl *g, int p) { for (int i = 0; i < BALLS; i++) if (g->ball[i].left && g->ball[i].by == p) return 1; return 0; } // one of yours is flying
 static void throw_ball(Brawl *g, Match *m, int p) { // the way you face, at once
@@ -272,17 +275,20 @@ static void ko(Brawl *g, Match *m, int p) {
     int x = clampi(q->x / ONE, 0, g->w), y = clampi(q->y / ONE, 18, 150), dir = q->x < 0 ? 0 : q->x > g->w * ONE ? 128 : q->y < 0 ? 192 : 64;
     effect(g, m, FX_KO, x, y, p, dir);
     if (q->by >= 0 && m->tick - q->by_at < CREDIT && q->by != p) { g->man[q->by].kos++; m->own[q->by] = g->man[q->by].kos; g->ko_by = q->by; } else g->ko_by = NOBODY;
+    if (g->ko_by >= 0 && ++g->run[g->ko_by] > g->best_run) { g->best_run = g->run[g->ko_by]; g->best_by = g->ko_by; }
+    g->run[p] = 0;
     g->ko_who = p; g->ko_at = m->tick + 1;
     q->lives--;
     q->atk = q->charge = q->boost = q->stun = q->hold_a = q->drop_wait = 0;
     q->guard = q->dizzy = q->roll = q->hang = q->freeze = q->chain = q->chain_t = 0;
     q->vx = q->vy = 0;
-    if (q->lives > 0) { q->resp = RESPAWN; sfx(m, SFX_CRASH, EVERYONE); return; }
+    sfx(m, SFX_CRASH, p); if (g->ko_by >= 0) sfx(m, SFX_CRASH, g->ko_by); // only the one out and who knocked them out hear it (0137)
+    if (q->lives > 0) { q->resp = RESPAWN; return; }
     if (m->tick - g->last_out > GRACE) g->last_out = m->tick;
     q->out_at = m->tick;
     q->cx = clampi(q->x, 20 * ONE, (g->w - 20) * ONE); q->cy = 40 * ONE;
     q->idle = 100;
-    sfx(m, SFX_AWW, p); sfx(m, SFX_CRASH, EVERYONE);
+    sfx(m, SFX_AWW, p);
 }
 static void respawn(Brawl *g, Match *m, int p) {
     Man *q = &g->man[p];
@@ -549,8 +555,8 @@ static void step(void *state, Match *m) {
     if (t >= LENGTH - 300 && t < LENGTH && t % 60 == 0 && !g->end) sfx(m, SFX_COUNTDOWN, EVERYONE);
     if (!g->end && (sides_left(g, m) <= 1 || t >= LENGTH)) {
         g->end = 1;
-        sfx(m, SFX_WHISTLE, EVERYONE);
         for (int p = 0; p < MAXP; p++) { g->man[p].atk = g->man[p].charge = g->man[p].hold_a = 0; if (still_in(g, m, p)) sfx(m, SFX_RECORD, p); }
+        sfx(m, SFX_WHISTLE, EVERYONE); // queued last so the survivors' fanfares can't push it out
         for (int i = 0; i < BALLS; i++) g->ball[i].left = 0;
     } else if (g->end && ++g->end > END) m->over = 1;
 }
@@ -809,7 +815,6 @@ static void draw_pops(const Brawl *g, const Match *m, int ox, int me) { // like 
         int big = ago < 10, w = text_width(t) * (big ? 2 : 1) + 6, h = big ? 22 : 13;
         int x = clampi(ox + v->x / ONE, w / 2 + 2, GW - w / 2 - 2), y = clampi(v->y / ONE - 30 - (big ? 4 : 0) - ago / 10, 18 + h / 2, hud_top(m) - h / 2 - 2);
         int ink = v->dmg >= 100 ? RED : v->dmg >= 50 ? YELLOW : WHITE;
-        shade(x - w / 2, y - h / 2, w, h, RGB(24, 28, 56), 20);
         if (big) text_big(x, y, t, ink, 2); else text(x, y, t, ink);
     }
 }
@@ -906,19 +911,31 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return 0;
 }
 
-// ---- a CPU player: weak on purpose. It looks again every other frame and holds its buttons until then, like a person
+// ---- a CPU player: weak on purpose, and each one plays its own way (0139). It looks again every 2 or 3 frames and holds its
+// buttons until then, like a person. Nothing is kept between frames: the same game, seat and moment always give the same buttons
 static unsigned luck(const Match *m, int p, unsigned what, unsigned when) { // 0 to 99. The same numbers give the same luck, all game long
     unsigned game = m->luck, h = what * 0x9E3779B1u ^ (when + 1) * 0x85EBCA6Bu ^ (game * 10 + p + 1) * 0xC2B2AE35u;
     h = (h ^ h >> 15) * 0x2C1B3C6Du; h = (h ^ h >> 12) * 0x297A2D39u;
     return (h ^ h >> 15) % 100;
 }
-enum { CPU_JAB = 50, CPU_TILT = 65, CPU_SMASH = 50 }; // close by, every 10 frames: luck below CPU_JAB a jab, below CPU_TILT a tilt or smash; CPU_SMASH % of those are smashes
+// The four ways to play. They go round the seats from a random start every game, so a crowd of CPUs is always a mix:
+// - RUSHER: runs at whoever is nearest and swings a lot.
+// - THROWER: keeps its distance and throws snowballs; it only swings when someone comes close.
+// - HUNTER: goes after whoever has the most damage (the easiest to knock off), even a bit farther away.
+// - WANDERER: strolls around the stage and hops on the platforms, and fights whoever comes near. Now and then it joins in for a while.
+// Every CPU changes target now and then (each at its own pace), doesn't like to pile onto someone who already has others
+// around them, stops for a moment now and then, and sometimes swings from too far away and misses
+enum { RUSHER, THROWER, HUNTER, WANDERER, STYLES };
+static int style(const Match *m, int p) { return (int)(luck(m, MAXP, 30, 0) + p) % STYLES; }
+enum { CPU_JAB = 48, CPU_TILT = 62, CPU_SMASH = 45 }; // close by, every 10 frames: luck below CPU_JAB a jab, below CPU_TILT a tilt or smash; CPU_SMASH % of those are smashes
+// How good it is this game (0144): cpu_form() (sk, -2 to 2) makes each step about 1/8 fewer (or more) mistakes off the stage,
+// moments standing still and swings from too far away, and shields or rolls a bit more (or less). The style and form above stay
 static int cpu(const void *state, const Match *m, int p) {
     const Brawl *g = state;
     const Man *q = &g->man[p];
-    int now = m->tick + (int)luck(m, p, 1, 0), held = m->held[p], form = luck(m, p, 2, 0);
+    int now = m->tick + (int)luck(m, p, 1, 0), held = m->held[p], form = luck(m, p, 2, 0), pace = 2 + (luck(m, p, 31, 0) < 30), sk = cpu_form(m, p);
     int off = q->x < (g->left - 2) * ONE || q->x > (g->right + 2) * ONE || (q->y > FLOOR_Y * ONE && !q->ground);
-    if (now % 2 && !off) return held; // thinks every other frame; off the stage, every frame
+    if (now % pace && !off) return held; // thinks every 2 frames (some every 3); off the stage, every frame
     if (!still_in(g, m, p) || q->resp || g->end) return 0;
     if (q->cloud) return luck(m, p, 3, now / 30) < 30 ? (q->x < g->w / 2 * ONE ? BTN_RIGHT : BTN_LEFT) : 0;
     if (q->hang) { // on the edge: waits a moment, then jumps up (mostly) or climbs
@@ -931,7 +948,8 @@ static int cpu(const void *state, const Match *m, int p) {
     // off the stage: back to the middle. Now and then it gets it wrong, or waits too long
     if (off) {
         int way = x < g->w / 2 ? BTN_RIGHT : BTN_LEFT;
-        if ((int)luck(m, p, 4, now / 40) < 12 + form / 10) return luck(m, p, 5, now / 40) < 50 ? 0 : way ^ (BTN_LEFT | BTN_RIGHT);
+        int lost = 12 + form / 10;
+        if ((int)luck(m, p, 4, now / 40) < lost - sk * lost / 8) return luck(m, p, 5, now / 40) < 50 ? 0 : way ^ (BTN_LEFT | BTN_RIGHT);
         if (q->vy > 0 && y > FLOOR_Y - 24) {
             if (q->jumps && !(held & BTN_X)) return way | BTN_X;
             if (!q->jumps && q->lift && !(held & BTN_B) && y > FLOOR_Y - 14) return way | BTN_UP | BTN_B;
@@ -941,15 +959,22 @@ static int cpu(const void *state, const Match *m, int p) {
     // a smash: it keeps holding A a while, then lets go. m->tick - q->charge stays the same during one charge
     if (charging(q)) return q->charge < 4 + (int)luck(m, p, 6, m->tick - q->charge) / 3 ? held : held & ~BTN_A;
     // the present, if it's near
-    if (g->gift_on && !q->boost && abs(g->gift_x / ONE - x) < 70 && luck(m, p, 7, now / 120) < 70) {
+    if (g->gift_on && !q->boost && abs(g->gift_x / ONE - x) < 70 && luck(m, p, 7, now / 120) < 60) {
         int dx = g->gift_x / ONE - x, dy = g->gift_y / ONE - y;
         return (dx > 4 ? BTN_RIGHT : dx < -4 ? BTN_LEFT : 0) | (dy < -20 && q->ground && luck(m, p, 8, now / 20) < 40 ? BTN_X : 0);
     }
-    // the nearest one it can hit, the same one for a while
-    int best = NOBODY, near = 1 << 30;
+    int way = style(m, p), span = 150 + luck(m, p, 32, 0) % 150, turn = (m->tick + (int)luck(m, p, 33, 0) * 3) / span;
+    if ((way == WANDERER && (int)luck(m, p, 34, now / 300) < (count_in(g, m) <= 3 ? 70 : 30)) || (way == THROWER && count_in(g, m) <= 2 && luck(m, p, 34, now / 300) < 50))
+        way = RUSHER; // joins in for a while (more often with few left; a thrower too, one against one)
+    // who to go after, the same one for a few seconds: near (or hurt, for a hunter), a little luck, and not where others already are
+    int best = NOBODY, low = 1 << 30;
     for (int o = 0; o < MAXP; o++) if (o != p && in_play(g, m, o) && !mates(m, o, p) && !g->man[o].cloud) {
-        int d = abs(g->man[o].x / ONE - x) + abs(g->man[o].y / ONE - y) * 2 + (int)luck(m, p, 10 + o, now / 240) / 2;
-        if (d < near) { near = d; best = o; }
+        const Man *v = &g->man[o];
+        int d = abs(v->x / ONE - x) + abs(v->y / ONE - y) * 2, crowd = 0;
+        if (way == HUNTER) d = d / 3 - v->dmg;
+        for (int k = 0; k < MAXP; k++) crowd += k != p && k != o && in_play(g, m, k) && abs(g->man[k].x - v->x) < 30 * ONE && abs(g->man[k].y - v->y) < 20 * ONE;
+        d += crowd * (way == RUSHER ? 25 : 40) + (int)luck(m, p, 10 + o, turn);
+        if (d < low) { low = d; best = o; }
     }
     if (best < 0) return 0;
     const Man *v = &g->man[best];
@@ -957,30 +982,44 @@ static int cpu(const void *state, const Match *m, int p) {
     if (held & BTN_A) return held & ~(BTN_A | BTN_UP | BTN_DOWN); // let go
     // shield or roll when the nearest one is about to hit it, now and then. A shield is let go before it breaks
     int danger = abs(dx) < 32 && abs(dy) < 16 && (charging(v) || (v->atk && v->atk != AT_THROW && v->atk_t < hits[v->atk].from));
-    if (held & LR) return danger && q->shield > SHIELD / 3 && luck(m, p, 16, now / 20) < 70 ? held & LR : 0;
+    if (held & LR) return danger && q->shield > SHIELD / 3 && luck(m, p, 16, now / 20) < 60 ? held & LR : 0;
     if (danger && q->ground) {
         unsigned r = luck(m, p, 17, now / 20);
-        if (r < 12 + (unsigned)form / 10) return BTN_L;
-        if (r < 18 + (unsigned)form / 10 && !q->roll_cool) return BTN_R | toward; // rolls past them
+        int shield = 8 + form / 12, roll = 13 + form / 12;
+        if ((int)r < shield + sk * shield / 8) return BTN_L;
+        if ((int)r < roll + sk * roll / 8 && !q->roll_cool) return BTN_R | toward; // rolls past them
     }
-    if (luck(m, p, 9, now / 50) < 8) return 0; // stands still for a moment
-    if (!q->throw_cool && !ball_out(g, p) && abs(dy) < 12 && abs(dx) > 30 && abs(dx) < 140 && luck(m, p, 11, now) < 6) return toward | BTN_B; // now and then a snowball
-    if (abs(dx) < 20 && abs(dy) < 14 && !q->atk) { // close: a jab, a tilt, now and then a smash (the direction pressed with A), or up when they're above
+    int idle = 8 + (int)luck(m, p, 35, 0) % 8;
+    if ((int)luck(m, p, 9, now / 50) < idle - sk * idle / 8) return 0; // stands still for a moment
+    if (!q->throw_cool && !ball_out(g, p) && abs(dy) < 12 && abs(dx) > 30 && abs(dx) < 150 && (int)luck(m, p, 11, now) < (way == THROWER ? (count_in(g, m) > 4 ? 2 : 3) : 1)) return toward | BTN_B;
+        // a snowball: a thrower about every 1.5 s (2 s in a crowd), the others now and then. 0139 round 2: every 20 frames knocked people out
+    int reach = 19 + (int)luck(m, p, 36, now / 90) % (7 - sk), calm = (way == THROWER || way == WANDERER) && count_in(g, m) > 3 ? 8 : 0; // from more than about 20 away it misses
+    if (abs(dx) < reach && abs(dy) < 14 && !q->atk) { // close: a jab, a tilt, now and then a smash (the direction pressed with A), or up when they're above
         unsigned r = luck(m, p, 12, now / 10);
         if (!facing) return toward;
-        if (r < CPU_JAB + (unsigned)form / 8) a = BTN_A;
-        else if (r < CPU_TILT + (unsigned)form / 8) { // a smash (let go of the d-pad first, then the direction and A together) or a tilt
+        if (r + calm < CPU_JAB + (unsigned)form / 8) a = BTN_A;
+        else if (r + calm < CPU_TILT + (unsigned)form / 8) { // a smash (let go of the d-pad first, then the direction and A together) or a tilt
             if (luck(m, p, 19, now / 10) < CPU_SMASH && held & DIRS) return 0;
             a = BTN_A | (dy < -6 ? BTN_UP : toward);
         }
         if (a) return a;
-        return luck(m, p, 13, now / 30) < 50 ? toward : 0;
+        if (way != THROWER) return luck(m, p, 13, now / 30) < 50 ? toward : 0;
     }
-    if (!q->ground && abs(dx) < 24 && abs(dy) < 22 && !q->atk && luck(m, p, 18, now / 10) < 14) return BTN_A | (dy < -8 ? BTN_UP : dy > 8 ? BTN_DOWN : 0); // an air attack
-    if (dy < -20 && abs(dx) < 50 && q->ground && luck(m, p, 14, now / 10) < 25) return toward | BTN_X;
-    if (dy > 20 && q->ground && q->y != FLOOR_Y * ONE && luck(m, p, 15, now / 20) < 30) return BTN_DOWN;
-    if (q->ground && ((x < g->left + 8 && dx < 0) || (x > g->right - 8 && dx > 0))) return 0; // not off the edge after them
-    return abs(dx) > 10 ? toward : 0;
+    if (!q->ground && abs(dx) < 24 && abs(dy) < 22 && !q->atk && luck(m, p, 18, now / 10) < 10) return BTN_A | (dy < -8 ? BTN_UP : dy > 8 ? BTN_DOWN : 0); // an air attack
+    int go = abs(dx) > 10 ? toward : 0, away = toward ^ (BTN_LEFT | BTN_RIGHT);
+    if (way == THROWER) { // keeps 45 to 85 pixels away, and turns to face them
+        int keep = 45 + (int)luck(m, p, 37, 0) % 40;
+        go = abs(dx) < keep - 15 ? away : abs(dx) > keep + 30 ? toward : facing ? 0 : toward;
+    } else if (way == WANDERER) { // a stroll to another spot every few seconds, and a hop now and then
+        int spot = g->left + 10 + (int)luck(m, p, 38, now / 200) * (g->right - g->left - 20) / 100;
+        go = spot > x + 6 ? BTN_RIGHT : spot < x - 6 ? BTN_LEFT : 0;
+        if (q->ground && luck(m, p, 39, now / 20) < 8) return go | BTN_X;
+    } else {
+        if (dy < -20 && abs(dx) < 50 && q->ground && luck(m, p, 14, now / 10) < 25) return toward | BTN_X;
+        if (dy > 20 && q->ground && q->y != FLOOR_Y * ONE && luck(m, p, 15, now / 20) < 30) return BTN_DOWN;
+    }
+    if (q->ground && ((x < g->left + 8 && go == BTN_LEFT) || (x > g->right - 8 && go == BTN_RIGHT))) return 0; // not off the edge
+    return go;
 }
 
 static int result(const void *state, const Match *m, int p, char *t, int size) {
@@ -998,5 +1037,14 @@ static int result(const void *state, const Match *m, int p, char *t, int size) {
     return 1;
 }
 
-const GameDef game_brawl = { "Snow Brawl", "Knock them off the stage!", { "A: Jab. Hold +, then A: Tilt", "+ and A at once: Smash (hold A)", "X/Y: Jump  Up+B: Fly  B: Throw" },
-                             10, 0, SONG_PARTY, GAME(Brawl), start, step, draw, TEAMS_CAN, icon, demo, cpu, .charge = 1, .result = result, .balance = 1, .own = "KO" };
+static int ko_count(const void *state, const Match *m, int p) { (void)m; return ((const Brawl *)state)->man[p].kos; } // the personal bests (0140)
+static int fun(const void *state, const Match *m, char *t, int size) { // the most KOs in a row without losing a life
+    const Brawl *g = state;
+    if (g->best_run < 2) return 0;
+    snprintf(t, size, "%s: %d KOs in a row!", names[m->who[g->best_by]], g->best_run);
+    return 1;
+}
+
+const GameDef game_brawl = { "Snow Brawl", "Knock them off the stage!", { "A: Jab. Hold +, then A: Tilt", "+ and A at once: Smash (hold A)", "X/Y: Jump. B: Throw. Up+B: Fly" },
+                             10, 0, SONG_PARTY, GAME(Brawl), start, step, draw, TEAMS_CAN, icon, demo, cpu, .charge = 1, .result = result, .balance = 1, .own = "KO",
+                             .best_of = ko_count, .best_unit = "KO", .fun = fun };

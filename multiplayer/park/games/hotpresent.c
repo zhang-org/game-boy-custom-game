@@ -7,6 +7,9 @@
 // Every round is played in another yard (decision 0129): the Snowman Garden, the Big Tree, the Ice Pond (you slide on the ice) and the
 // Snow Walls, in a shuffled order. The yard is as big as the people still in need: up to 4 it fits on the screen, with more it grows
 // and the picture follows you. People off the picture are shown at its edge, the ones with a present first.
+// In teams (0142): the room evens the teams with CPUs. You may pass it to anyone, friends too. The game ends when one team has
+// nobody left: the other team wins. The score is the team's hearts left added up (m->own: everyone's own hearts). Snowballs from
+// the fence roll through friends. The hearts and the "in" count use the team colors.
 #include "../park.h"
 
 enum { DROP, RUN, POP, WIN };                                   // the present falls to its holder, the chase, the bang, the end
@@ -39,6 +42,7 @@ typedef struct {
     int32_t phase, t, round, fuse, panic, extra, beat; // fuse: when it pops; panic: when the last, fastest ticking starts
     int32_t hw, hh, map, things, ice_rx, ice_ry;      // the yard: half its size around (120, MIDDLE), in pixels. ice: the pond's half size, 0: none
     uint8_t order[MAPS];                               // the yards, one after the other
+    int32_t close_t, close_p;                          // the closest call: the fewest frames before a pop that someone passed one on, and who (seat + 1, 0: nobody yet). The results page (0140)
 } Hot;
 
 static int alive(const Hot *g, const Match *m, int p) { return m->here[p] && g->guy[p].lives > 0; }
@@ -47,6 +51,10 @@ static int holding(const Hot *g, int p) { // 0: no, 1 to 3: which present
     return 0;
 }
 static int left(const Hot *g, const Match *m) { int n = 0; for (int p = 0; p < MAXP; p++) n += alive(g, m, p); return n; }
+static int team_left(const Hot *g, const Match *m, int t) { int n = 0; for (int p = 0; p < MAXP; p++) n += alive(g, m, p) && m->team[p] == t; return n; }
+static int decided(const Hot *g, const Match *m) { return m->teams ? !team_left(g, m, 0) || !team_left(g, m, 1) : left(g, m) <= 1; } // last one in, or in teams the last team
+static int won(const Hot *g, const Match *m, int p) { return m->teams ? team_left(g, m, m->team[p]) > 0 : alive(g, m, p); }     // at the end: still in, or on the team that is
+static int friends(const Match *m, int p, int q) { return m->teams && m->team[p] == m->team[q]; } // never in versus
 static int roll_wait(const Hot *g, const Match *m) { return 90 + 15 * (count_here(m) - left(g, m)); } // more people at the fence, fewer balls each
 static int row(const Hot *g) { return MIDDLE - g->hh - 18; }        // where the people who are out stand, behind the fence
 static int big(const Hot *g) { return g->hw > 112 || g->hh > 62; }  // bigger than the picture: it follows you
@@ -100,6 +108,11 @@ static void new_yard(Hot *g, const Match *m, int n) {
 }
 
 static void scores(const Hot *g, Match *m) {
+    if (m->teams) { // everyone's own hearts left, and the team's added up as the score: the team with nobody left has 0
+        for (int p = 0; p < MAXP; p++) m->own[p] = g->guy[p].lives > 0 ? g->guy[p].lives : 0;
+        team_sum(m);
+        return;
+    }
     for (int p = 0; p < MAXP; p++) m->score[p] = g->guy[p].lives > 0 ? 20 + g->guy[p].lives : g->guy[p].out;
 }
 
@@ -244,7 +257,7 @@ static void snowballs(Hot *g, Match *m) {
         for (int i = 0; i < g->things; i++) { const Thing *t = &g->thing[i]; stop |= abs(x - t->x) < t->r && y > t->y - (t->kind == BLOCK ? 14 : 28) && y < t->y; } // behind a tree you're safe
         for (int p = 0; p < MAXP && g->phase == RUN; p++) {
             Guy *u = &g->guy[p];
-            if (!alive(g, m, p) || abs(u->x / ONE - x) >= 12 || abs(u->y / ONE - y) >= 9) continue;
+            if (!alive(g, m, p) || abs(u->x / ONE - x) >= 12 || abs(u->y / ONE - y) >= 9 || friends(m, p, q)) continue; // in teams it rolls through friends
             stop = 1;
             if (u->dash || u->snow) continue;
             u->snow = SNOWED + SNOW_SAFE;
@@ -285,6 +298,8 @@ static void present(Hot *g, Match *m, Present *b) {
         if (dx * dx + dy * dy < best) { best = dx * dx + dy * dy; to = p; }
     }
     if (to < 0) return;
+    int till = g->fuse - g->t; // frames before it pops
+    if (till >= 0 && (!g->close_p || till < g->close_t)) { g->close_t = till; g->close_p = b->holder + 1; }
     sfx(m, SFX_CATCH, b->holder);
     sfx(m, SFX_HURT, to);
     h->safe = g->box[1].on ? SAFE * 3 / 2 : SAFE; // without this, people in a crowd pass 3 presents around like mad
@@ -298,7 +313,7 @@ static void win(Hot *g, Match *m) {
     g->phase = WIN; g->t = 0;
     memset(g->box, 0, sizeof g->box);
     if (m->players > 2) sfx(m, SFX_CHEER, EVERYONE);
-    for (int p = 0; p < MAXP; p++) if (m->here[p] && (alive(g, m, p) || m->players <= 2)) sfx(m, alive(g, m, p) ? SFX_WIN : SFX_LOSE, p);
+    for (int p = 0; p < MAXP; p++) if (m->here[p] && (won(g, m, p) || m->players <= 2 || m->teams)) sfx(m, won(g, m, p) ? SFX_WIN : SFX_LOSE, p);
 }
 
 static int heat(const Hot *g) { return g->phase != RUN ? 0 : g->t >= g->panic ? 3 : g->t * 3 / g->panic; }
@@ -315,9 +330,9 @@ static void step(void *state, Match *m) {
     snowballs(g, m);
     int n = left(g, m);
     if (g->phase == WIN) { if (g->t >= WIN_T) m->over = 1; }
-    else if (n <= 1 && g->phase != POP) win(g, m);
+    else if (decided(g, m) && g->phase != POP) win(g, m);
     else if (g->phase == POP) {
-        if (g->t >= POP_T) { if (n > 1) next_round(g, m); else win(g, m); }
+        if (g->t >= POP_T) { if (!decided(g, m)) next_round(g, m); else win(g, m); }
     } else {
         int boxes = 0; // people left: always fewer presents than people, so somebody stays in
         for (int i = 0; i < BOXES; i++) boxes += g->box[i].on;
@@ -421,7 +436,7 @@ static int guy_frame(const Hot *g, const Match *m, int p, int *flip, int *dy) {
     if (hop(u) == WALK && !u->moving) f = MINI_DOWN;
     if (u->down && u->down < LIE) f = MINI_LYING;
     else if (u->stun) { f = MINI_HIT; *dy = u->stun > STUN / 2 ? -2 : 0; }
-    else if (u->cheer || (g->phase == WIN && u->lives > 0)) { f = MINI_CHEER; *dy = -(m->tick / 6 % 2 * 3); }
+    else if (u->cheer || (g->phase == WIN && (m->teams ? won(g, m, p) : u->lives > 0))) { f = MINI_CHEER; *dy = -(m->tick / 6 % 2 * 3); }
     else if (u->moving) f += walk_frame(m->tick);
     return f;
 }
@@ -636,7 +651,8 @@ static void draw(const void *state, const Match *m, int me) {
     const char *s = "Watch out!";
     if (g->phase == WIN) {
         s = "Finished!";
-        for (int p = 0; p < MAXP; p++) if (alive(g, m, p)) { snprintf(t, sizeof t, p == me ? "You win!" : "%s wins!", names[m->who[p]]); s = t; }
+        if (m->teams) { for (int b = 0; b < 2; b++) if (team_left(g, m, b)) s = me >= 0 && m->team[me] == b ? "Your team wins!" : b ? "The blue team wins!" : "The red team wins!"; }
+        else for (int p = 0; p < MAXP; p++) if (alive(g, m, p)) { snprintf(t, sizeof t, p == me ? "You win!" : "%s wins!", names[m->who[p]]); s = t; }
         ink = YELLOW;
     } else if (g->phase == POP) { s = "POP!"; ink = YELLOW; }
     else if (has) { s = g->phase == DROP ? "It's coming to you!" : "Pass it on!  A: Throw"; ink = m->tick / 10 % 2 ? YELLOW : WHITE; }
@@ -648,14 +664,23 @@ static void draw(const void *state, const Match *m, int me) {
     else if (g->phase == RUN && on_ice(g, g->guy[me].x / ONE, g->guy[me].y / ONE)) s = "Slippery ice!   B: Dash";
     else if (g->phase == RUN) s = "Run away!   B: Dash";
     text(120, 8, s, ink);
-    if (m->players > 4) { snprintf(t, sizeof t, "%d in", left(g, m)); text_at(206, 8, t, WHITE); }
+    if (m->players > 4 && m->teams) { // how many of each team are in: a red and a blue box
+        for (int b = 1, right = GW - 3; b >= 0; b--) {
+            snprintf(t, sizeof t, "%d", team_left(g, m, b));
+            int w = text_width(t) + 8;
+            right -= w;
+            rect(right, 1, w, 13, b ? RGB(56, 112, 232) : RGB(224, 56, 56)); // color_of()'s team colors
+            text(right + w / 2, 8, t, WHITE);
+            right -= 3;
+        }
+    } else if (m->players > 4) { snprintf(t, sizeof t, "%d in", left(g, m)); text_at(206, 8, t, WHITE); }
     else { // hearts at the bottom
         int lives = m->players <= 2 ? 3 : 2, all = count_here(m);
         n = 0;
         for (int p = 0; p < MAXP; p++) {
             if (!m->here[p]) continue;
             int x = 120 + (n++ * 2 - all + 1) * 29 - 27;
-            rect(x, 168, 54, 12, RGB(32, 40, 80)); rect(x, 168, 3, 12, seat_color[p]);
+            rect(x, 168, 54, 12, RGB(32, 40, 80)); rect(x, 168, 3, 12, color_of(m, p)); // in teams the team's color
             sprite(&art_mini[m->who[p]], MINI_DOWN, x + 13, 176, 0);
             for (int i = 0; i < lives; i++) art(i < g->guy[p].lives ? heart : no_heart, 7, x + 27 + i * 9, 174, 0);
         }
@@ -719,7 +744,9 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return away(g, m, p, to) | (d < 34 && (!u->wait || u->wait > DASH_WAIT - 10) ? BTN_B : 0);
 }
 
-// ---- a CPU player. It decides again a few times a second and holds its buttons until then, like a person
+// ---- a CPU player. It decides again a few times a second and holds its buttons until then, like a person.
+// How weak it is this game (0 to 99, was its own luck) now comes from its form (0144): 49 for an average CPU, 24 less or more a step.
+// Weaker: more often it doesn't know what to do, throws and dashes less often, and lets them come closer before it strolls off
 static unsigned luck(const Match *m, int p, unsigned what, unsigned when) { // 0 to 99. The same numbers give the same luck, all game long
     unsigned game = m->luck, h = what * 0x9E3779B1u ^ (when + 1) * 0x85EBCA6Bu ^ (game * 10 + p + 1) * 0xC2B2AE35u; // not m->seed: that changes with every rnd()
     h = (h ^ h >> 15) * 0x2C1B3C6Du; h = (h ^ h >> 12) * 0x297A2D39u;
@@ -730,13 +757,13 @@ static int cpu(const void *state, const Match *m, int p) {
     const Hot *g = state;
     const Guy *u = &g->guy[p];
     int k = (m->tick + p * 5) % 8, has = holding(g, p), to = -1, best = 1 << 30, x = u->x / ONE, y = u->y / ONE;
-    unsigned form = luck(m, p, 99, 0);
+    unsigned form = (unsigned)(49 - cpu_form(m, p) * 24); // 1 to 97: higher is weaker
     int lead = 0, all = 0; // more hearts than the others: it gets careless
     for (int q = 0; q < MAXP; q++) if (q != p && alive(g, m, q)) { lead += u->lives - g->guy[q].lives; all++; }
     if (all) lead = clampi(lead / all, -1, 2);
     if (k) return k < 6 ? m->held[p] : m->held[p] & 15;
-    if (u->lives <= 0) { // at the fence: above somebody, and let it roll
-        for (int q = 0; q < MAXP; q++) if (alive(g, m, q)) {
+    if (u->lives <= 0) { // at the fence: above somebody (in teams of the other team), and let it roll
+        for (int q = 0; q < MAXP; q++) if (alive(g, m, q) && !friends(m, p, q)) {
             int d = abs(g->guy[q].x / ONE - x) + (int)luck(m, p, q, m->tick / 150) - (holding(g, q) ? 30 : 0);
             if (d < best) { best = d; to = q; }
         }
@@ -745,9 +772,9 @@ static int cpu(const void *state, const Match *m, int p) {
         return abs(dx) > 8 ? dx > 0 ? BTN_RIGHT : BTN_LEFT : !u->wait && luck(m, p, 21, m->tick) < 40 ? BTN_A : 0;
     }
     if (g->phase != RUN || (int)luck(m, p, 1, m->tick / 24) < 30 + (int)form / 6 + lead * 9) return 0; // often it doesn't know what to do: a CPU is meant to be weak (decision 0129)
-    for (int q = 0; q < MAXP; q++) { // the nearest one who can take it, or who has it
-        if (q == p || !alive(g, m, q) || (has ? holding(g, q) || g->guy[q].safe > 20 : !holding(g, q))) continue;
-        int dx = g->guy[q].x / ONE - x, dy = g->guy[q].y / ONE - y, d = isqrt(dx * dx + dy * dy) + (has ? luck(m, p, q, m->tick / 120) / 4 : 0);
+    for (int q = 0; q < MAXP; q++) { // the nearest one who can take it (in teams of the other team), or who has it (a friend with one: less scary)
+        if (q == p || !alive(g, m, q) || (has ? holding(g, q) || g->guy[q].safe > 20 || friends(m, p, q) : !holding(g, q))) continue;
+        int dx = g->guy[q].x / ONE - x, dy = g->guy[q].y / ONE - y, d = isqrt(dx * dx + dy * dy) + (has ? luck(m, p, q, m->tick / 120) / 4 : friends(m, p, q) ? 30 : 0);
         if (d < best) { best = d; to = q; }
     }
     if (to < 0) return 0;
@@ -790,5 +817,15 @@ static int result(const void *state, const Match *m, int p, char *t, int size) {
     return snprintf(t, size, "%d round%s", n, n == 1 ? "" : "s");
 }
 
+// The results page (0140): the pass closest to a pop, if it was close
+static int fun(const void *state, const Match *m, char *t, int size) {
+    const Hot *g = state;
+    if (!g->close_p || g->close_t >= 60) return 0;
+    snprintf(t, size, "Closest call: %s, %d.%02d s left", names[m->who[g->close_p - 1]], (int)g->close_t / 60, (int)g->close_t % 60 * 100 / 60);
+    return 1;
+}
+
 const GameDef game_hotpresent = { "Hot Present", "Don't hold it when it pops!", { "+: Touch someone to pass it", "A: Throw it. A miss comes back", "B: Dash. Last one in wins!" },
-                                  10, 0, SONG_PARTY, GAME(Hot), start, step, draw, TEAMS_NO, icon, demo, cpu, .result = result };
+                                  10, 0, SONG_PARTY, GAME(Hot), start, step, draw, TEAMS_CAN, icon, demo, cpu, .result = result, .fun = fun,
+                                  .add_up = 1, .own = "hearts", // in teams (0142): the hearts left, the team's added up
+                                  .team_goal = "Pass it! Last team in wins!", .team_how = { "+: Touch anyone to pass it", "A: Throw it. A miss comes back", "B: Dash. Last team in wins!" } };

@@ -6,6 +6,11 @@
 // still holds RIGHT or A and moves gets a snowball and slides back a quarter of the way they came. Ringing the bell (B, once a game)
 // makes Santa turn round, with the same warning; it never moves you, so it never gets you caught. First at the presents wins.
 // It ends when three are there (or all but one), after 75 seconds, or 30 seconds after the first one arrived. Ranking: arrival, then distance.
+// In teams (0142, .add_up): reaching the presents is points for your team (N people: 1st N, 2nd N-1, 3rd N-2; not there when it ends: 0), and
+// the team with the most points wins. It ends when one whole team is there (everyone on it who is still here, 0143), or when the time runs out
+// (75 seconds; no 30-second cut after the first one, 0143), not after three. The room evens the teams with CPUs. Everyone
+// wears the team's color, and the team points show at the top right instead of the three presents. A CPU only rings its bell when the other team
+// is close to being all there: its last one still on the way is far ahead of my team's last one.
 #include "../park.h"
 
 enum { LEFT_X = 14, FIELD = 164 * ONE, PRESENT_X = 192, SANTA_X = 221, SANTA_Y = 124, // the yard; Santa's feet
@@ -27,6 +32,7 @@ typedef struct {
     int32_t rang[MAXP];                         // when they rang their bell (+1), 0: they still have it
     int32_t pace[MAXP];                         // CPUs only: how slow to set off this game (some games a CPU is quick, some slow)
     int32_t fake, faked;                        // this turn is a fake; the last turn was one (until he really looks)
+    uint8_t hits[MAXP];                         // snowballs each one got, for the results page (0140; only counted)
 } Yard;
 
 static int luck(uint32_t seed, int a, int b, int n) { uint32_t h = (seed ^ a * 0x9E3779B1u ^ b * 0x85EBCA6Bu) * 0xC2B2AE35u; h = (h ^ h >> 15) * 0x27D4EB2Fu; return (int)((h ^ h >> 13) % (uint32_t)n); }
@@ -64,13 +70,12 @@ static int watching(const Yard *g) { return g->phase == LOOK && g->t >= GRACE &&
 static void step(void *state, Match *m) {
     Yard *g = state;
     if (!g->done) santa(g, m);
-    int before = g->arrived, waiting = 0, thrown = 0, ring = 0, quiet = bell_works(g, m);
+    int before = g->arrived, waiting = 0, thrown = 0, ring = 0, quiet = bell_works(g, m), in = 0, out = 0; // in, out: a bit per team with someone there, on the way
     for (int p = 0; p < MAXP; p++) {
         if (!m->here[p]) continue;
         if (g->hop[p]) g->hop[p]--;
         if (m->pressed[p] & BTN_B && !g->rang[p]) { // only rings: B never moves you
-            if (quiet && !ring) { g->rang[p] = m->tick + 1; ring = 1; }
-            else sfx(m, SFX_BACK, p);           // too early, or somebody else just rang: keep it for later
+            if (quiet && !ring) { g->rang[p] = m->tick + 1; ring = 1; } // too early, or somebody else just rang: nothing happens (no sound), keep it for later
         }
         if (g->place[p]) {                      // there already: A hops for joy
             if (m->pressed[p] & BTN_A && !g->hop[p]) { g->hop[p] = 20; sfx(m, SFX_JUMP, p); }
@@ -91,7 +96,7 @@ static void step(void *state, Match *m) {
             v = go ? (v + 8 < SPEED ? v + 8 : SPEED) : v > SKID ? v - SKID : 0;
             g->speed[p] = v;
             g->x[p] += v;
-            if (go && g->x[p] != was && watching(g)) { g->hurt[p] = HURT; g->speed[p] = 0; thrown = 1; } // only a real step while holding
+            if (go && g->x[p] != was && watching(g)) { g->hurt[p] = HURT; g->speed[p] = 0; thrown = 1; if (g->hits[p] < 255) g->hits[p]++; } // only a real step while holding
             else if (g->x[p] >= FIELD) {
                 g->x[p] = FIELD;
                 if (g->arrived && m->tick - g->lasttick <= TIE) g->place[p] = g->lastplace; // close together: shared place, whatever the seat
@@ -102,16 +107,19 @@ static void step(void *state, Match *m) {
             }
         }
         if (!g->place[p]) waiting++;
-        m->score[p] = g->place[p] ? 100000 - g->place[p] * 1000 : g->x[p] / ONE;
+        if (m->teams) m->own[p] = place_points(m, g->place[p]); // teams (0142): reaching the presents is points for your team; not there: 0
+        else m->score[p] = g->place[p] ? 100000 - g->place[p] * 1000 : g->x[p] / ONE;
     }
+    team_sum(m);
+    for (int p = 0; p < MAXP; p++) if (m->teams && m->here[p]) { if (g->place[p]) in |= 1 << (m->team[p] & 1); else out |= 1 << (m->team[p] & 1); } // teams: bits per team
     if (ring) { phase(g, RUNG, 8); sfx(m, SFX_KEY, EVERYONE); }
     if (thrown) sfx(m, SFX_WHOOSH, EVERYONE);
     if (g->arrived > before) {
         sfx(m, before ? SFX_POINT : SFX_RECORD, EVERYONE);
-        if (!before && m->tick + AFTER_FIRST < g->deadline) g->deadline = m->tick + AFTER_FIRST;
+        if (!before && !m->teams && m->tick + AFTER_FIRST < g->deadline) g->deadline = m->tick + AFTER_FIRST;
     }
     if (g->done) { if (++g->done > END) m->over = 1; }
-    else if (g->arrived >= 3 || waiting <= (m->players > 1) || m->tick >= g->deadline) g->done = 1;
+    else if (m->teams ? (in & ~out) || !waiting || m->tick >= g->deadline : g->arrived >= 3 || waiting <= (m->players > 1) || m->tick >= g->deadline) g->done = 1; // teams (0143): a whole team is there
     else if (g->deadline - m->tick <= 300 && (g->deadline - m->tick) % 60 == 0) sfx(m, SFX_COUNTDOWN, EVERYONE);
 }
 
@@ -306,6 +314,18 @@ static void draw(const void *state, const Match *m, int me) {
         rect(90, 17, 62, 7, RGB(24, 16, 32)); rect(92, 19, w, 3, RGB(255, 216, 48));
     }
     int goal = n > 3 ? 3 : n > 1 ? n - 1 : 1;
+    if (m->teams) { // the teams' points so far, a red and a blue box with the numbers, ending at the right edge
+        int total[2] = { 0, 0 }, x = GW - 3;
+        for (int p = 0; p < MAXP; p++) total[m->team[p] & 1] = m->score[p]; // team_sum() gave every seat its team's points
+        for (int b = 1; b >= 0; b--) {
+            snprintf(t, sizeof t, "%d", total[b]);
+            int w = text_width(t) + 8;
+            x -= w;
+            rect(x - 1, 0, w + 2, 16, RGB(24, 16, 32)); rect(x, 1, w, 14, b ? RGB(56, 112, 232) : RGB(224, 56, 56)); text(x + w / 2, 8, t, WHITE);
+            if (b) { x -= 12; text(x + 5, 8, "-", WHITE); }
+        }
+        goal = 0;
+    }
     for (int i = 0; i < goal; i++) {
         if (i < g->arrived) sprite(&art_present, i, 230 - (goal - 1 - i) * 15, 8, 0);
         else sprite_flat(&art_present, i, 230 - (goal - 1 - i) * 15, 8, 0, RGB(72, 80, 128));
@@ -341,14 +361,21 @@ static int demo(const void *state, const Match *m, int p, int line) {
 // and it stops a moment after the warning, sometimes too late for a short one. About one warning in three it doesn't look (more just
 // after a fake-out: it thinks he's faking again), and then it is caught a bit more than half the time (0132: caught more often, about
 // twice a game; it sets off a little quicker to make up for it, so a casual player still beats one about half the time). It rings its bell only now and then, when someone is far ahead
+// (in teams: when the other team's last one on the way is far ahead of its own team's last one, 0143).
+// Its form (0144), on top of its pace: it misses a warning an eighth less or more often a step, and stops a bit sooner or later after one
 static int cpu(const void *state, const Match *m, int p) {
     const Yard *g = state;
     uint32_t now = m->seed; // a new one whenever Santa does something, so every time they decide again
-    int lead = 0, b = 0, go = m->held[p] & (BTN_RIGHT | BTN_A);
+    int lead = 0, mine = g->x[p], b = 0, go = m->held[p] & (BTN_RIGHT | BTN_A);
     if (g->done) return 0;
     if (g->place[p]) return m->tick - g->since[p] > 20 && (m->tick - g->since[p]) % (50 + p * 7) < 7 ? BTN_A : 0; // hops for joy
-    for (int q = 0; q < MAXP; q++) if (q != p && m->here[q] && !g->place[q] && g->x[q] > lead) lead = g->x[q];
-    if (!g->rang[p] && lead > FIELD / 2 && lead > g->x[p] + 24 * ONE && bell_works(g, m) && luck(now, p, 3, 10) < 2) {
+    if (m->teams) { // teams (0143): the race is to get the whole team there, so it is the last one on the way of each team that counts
+        int last[2] = { FIELD, FIELD };
+        for (int q = 0; q < MAXP; q++) if (m->here[q] && !g->place[q] && g->x[q] < last[m->team[q] & 1]) last[m->team[q] & 1] = g->x[q];
+        lead = last[!(m->team[p] & 1)]; mine = last[m->team[p] & 1];
+        if (lead >= FIELD) lead = 0; // nobody of theirs on the way (they can't be all there: then it's over)
+    } else for (int q = 0; q < MAXP; q++) if (q != p && m->here[q] && !g->place[q] && g->x[q] > lead) lead = g->x[q];
+    if (!g->rang[p] && lead > FIELD / 2 && lead > mine + 24 * ONE && bell_works(g, m) && luck(now, p, 3, 10) < 2) {
         int t = g->t - QUIET - 4 * m->players - luck(now, p, 2, 60);
         if (t >= 0 && t < 7) b = BTN_B;
     }
@@ -359,8 +386,9 @@ static int cpu(const void *state, const Match *m, int p) {
         return b | BTN_RIGHT;
     }
     if (g->phase == LOOK) return g->t < GRACE - 10 + luck(now, p, 10, 24) ? b | go : b; // still going: it didn't look, caught or just in time
-    if (g->phase == TURN && luck(now, p, 8, 100) < (g->faked ? 2 * CARELESS : CARELESS)) return b | go;
-    return g->t < 14 + luck(now, p, 9, 30) ? b | go : b; // the warning: it lets go a moment later
+    int form = cpu_form(m, p);
+    if (g->phase == TURN && luck(now, p, 8, 100) < (g->faked ? 2 * CARELESS : CARELESS) * (8 - form) / 8) return b | go;
+    return g->t < 14 - form * 3 + luck(now, p, 9, 30) ? b | go : b; // the warning: it lets go a moment later
 }
 
 static int result(const void *state, const Match *m, int p, char *t, int size) { // the winner's time, the others' gap to it, or how far to go
@@ -375,5 +403,22 @@ static int result(const void *state, const Match *m, int p, char *t, int size) {
     return 1;
 }
 
+// Records (0140): the frame you reached the presents, smaller is better (the time the results page shows for the winner)
+static int arrival(const void *state, const Match *m, int p) { const Yard *g = state; (void)m; return g->place[p] ? g->since[p] : 0; }
+// The results page's fun line: who got the most snowballs, or nobody got one
+static int fun(const void *state, const Match *m, char *t, int size) {
+    const Yard *g = state;
+    int best = -1, most = 0, tie = 0;
+    for (int p = 0; p < MAXP; p++) {
+        if (!m->here[p]) continue;
+        if (g->hits[p] > most) { most = g->hits[p]; best = p; tie = 0; } else if (g->hits[p] == most) tie = 1;
+    }
+    if (!most && g->arrived) { snprintf(t, size, "Nobody got a snowball!"); return 1; }
+    if (best < 0 || most < 2 || tie) return 0;
+    snprintf(t, size, "Most snowballs: %s, %d", names[m->who[best]], most);
+    return 1;
+}
+
 const GameDef game_redlight = { "Red Light, Santa", "Freeze when Santa looks!", { "+: Right or A: sneak forward", "+: Let go when it goes yellow!", "B: Ring once. Santa turns round!" },
-                                10, 0, SONG_VAULT, GAME(Yard), start, step, draw, TEAMS_NO, icon, demo, cpu, .result = result };
+                                10, 0, SONG_VAULT, GAME(Yard), start, step, draw, TEAMS_CAN, icon, demo, cpu, .result = result,
+                                .best_of = arrival, .best_time = 1, .fun = fun, .own = "points", .add_up = 1, .team_goal = "Get your whole team in!" };

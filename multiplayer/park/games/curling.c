@@ -10,7 +10,9 @@
 // in the rings (touching the blue ring counts) that is closer than the other team's closest. The team that didn't score
 // throws last in the next end (the last stone is the best one); with no score, the team that threw last keeps that.
 // The first end's last stone is random. 2 ends. Ties are a shared place.
-// A turn that nobody plays is skipped after 12 seconds, so a game never waits for ever.
+// A turn that nobody plays is skipped after 12 seconds, so a game never waits for ever. Its last 5 seconds count down for
+// everyone (0137): a big blinking number over the thrower, "Hold A now! Skipped in 3" on the thrower's line, and "Bo is
+// skipped in 3" on everyone else's, with a tick each second for the thrower in the last 3, so nobody is surprised.
 // A let go of A is judged by the frame it was made (0134's button delay, m->lag).
 #include "../park.h"
 
@@ -18,8 +20,9 @@
 enum { TOP = 24, BOT = 152, MIDY = 88, STARTX = 26, HOG = 110, TEE = 188, BACK = 222, R = 5, RING3 = 8, RING2 = 19, RING1 = 30, AIMX = TEE - STARTX };
 enum { CURL = 6, CURLMAX = 3, CURL3 = 20 }; // CURL: the sideways push each frame for each step of curl, 1/4096 px; the strongest (3) pushes CURL3.
                                             // Strong (2) bends about 20 px by the target, very strong about 33
-enum { FR = 48, FR_SWEEP = 40, SWEEP = 10, CHARGE = 10, FULL = 1000, THINK = 12 * 60, LONGEST = 16 * 60, SETTLE = 40, AIMMAX = 96 };
-// FR: how much a stone slows each frame (FR_SWEEP while swept). CHARGE: the marker per frame, of FULL (15 before 0134). THINK: frames for a turn
+enum { FR = 48, FR_SWEEP = 40, SWEEP = 10, CHARGE = 10, FULL = 1000, THINK = 12 * 60, HURRY = 5 * 60, LONGEST = 16 * 60, SETTLE = 40, AIMMAX = 96 };
+// FR: how much a stone slows each frame (FR_SWEEP while swept). CHARGE: the marker per frame, of FULL (15 before 0134). THINK: frames for a turn,
+// HURRY: its last frames, when everyone sees the countdown
 enum { STONES = 4, MAXS = 2 * STONES, ENDS = 2 }; // stones per team in an end
 enum { AIM, SLIDE, SCORE };
 enum { NEWS_NONE, NEWS_SHORT, NEWS_OUT, NEWS_SLOW };
@@ -42,6 +45,8 @@ typedef struct {
     int8_t order[MAXS];                 // the team for each turn
     Stone s[MAXS];
     int32_t count;
+    int32_t push_at[MAXP];              // the tick of each seat's last sweep sound + 1: at most one every 12 frames, so mashing B doesn't stack them
+    int32_t closest, closest_by;        // the results page (0140): the stone closest to the middle at the end of any end, + 1 (S units, 0: none), and whose. Only counted
 } Curl;
 
 static int luck(uint32_t seed, int a, int b, int c, int n) { uint32_t h = (seed ^ a * 0x9E3779B1u ^ b * 0x85EBCA6Bu ^ c * 0x27D4EB2Fu) * 0xC2B2AE35u; h = (h ^ h >> 15) * 0x27D4EB2Fu; return (int)((h ^ h >> 13) % (uint32_t)n); }
@@ -99,6 +104,7 @@ static void begin_score(Curl *g, Match *m) {
         Stone *s = &g->s[i];
         s->pts = s->shot = 0; s->at = 0;
         if (in_house(s) && (!best[(int)s->team] || dist_s(s) + 1 < best[(int)s->team])) best[(int)s->team] = dist_s(s) + 1;
+        if (in_house(s) && s->owner >= 0 && s->owner < MAXP && (!g->closest || dist_s(s) + 1 < g->closest)) { g->closest = dist_s(s) + 1; g->closest_by = s->owner; }
     }
     g->scored = -1; g->gain = 0; g->beat = 0;
     if (best[0] != best[1] && (best[0] || best[1])) {
@@ -216,7 +222,10 @@ static void slide_step(Curl *g, Match *m) {
     Stone *mine = g->sliding >= 0 ? &g->s[g->sliding] : NULL;
     int moving = 0;
     if (mine && mine->live && (mine->vx || mine->vy))
-        for (int q = 0; q < MAXP; q++) if (m->here[q] && m->pressed[q] & BTN_B && same_side(g, q, g->thrower)) { g->sweep = SWEEP; if (q == g->thrower || m->tick % 3 == 0) sfx(m, SFX_PUSH, q); }
+        for (int q = 0; q < MAXP; q++) if (m->here[q] && m->pressed[q] & BTN_B && same_side(g, q, g->thrower)) {
+            g->sweep = SWEEP;
+            if (!g->push_at[q] || m->tick + 1 - g->push_at[q] >= 12) { g->push_at[q] = m->tick + 1; sfx(m, SFX_PUSH, q); }
+        }
     if (g->sweep) g->sweep--;
     for (int i = 0; i < g->count; i++) {
         Stone *s = &g->s[i];
@@ -230,7 +239,7 @@ static void slide_step(Curl *g, Match *m) {
         if (s->x > (BACK + R) * S || s->y < (TOP + R) * S || s->y > (BOT - R) * S) {
             s->live = 0;
             say(g, m, NEWS_OUT, clampi(s->x / S, 20, 214), clampi(s->y / S, TOP + 10, BOT - 10), s->owner);
-            sfx(m, SFX_MISS, EVERYONE);
+            for (int q = 0; q < MAXP; q++) if (m->here[q] && same_side(g, q, s->owner)) sfx(m, SFX_MISS, q); // only its team: knocking the other team's stone out is good
         } else moving |= s->vx || s->vy;
     }
     if (moving) { g->still = 0; return; }
@@ -431,10 +440,18 @@ static void draw(const void *state, const Match *m, int me) {
         snprintf(t, sizeof t, "%s throw%s last", who, strcmp(who, "You") ? "s" : "");
         text(120, 59, t, g->lead ? RED : BLUE);
     }
-    // the clock for a slow turn
-    if (g->phase == AIM && !g->charging && g->t >= THINK - 300 && p >= 0) { seconds_left(t, sizeof t, THINK - g->t); text_big(STARTX - 4, MIDY - 30, t, RED, 2); }
+    // the clock for a slow turn (0137): its last 5 seconds, big over the thrower on a dark box, and in words on the line below the ice
+    int hurry = g->phase == AIM && !g->charging && g->t >= THINK - HURRY && p >= 0 && m->here[p];
+    if (hurry) {
+        seconds_left(t, sizeof t, THINK - g->t);
+        int w = text_width(t) * 2 + 8;
+        rect(STARTX - 4 - w / 2, MIDY - 44, w, 20, RGB(24, 24, 40));
+        text_big(STARTX - 4, MIDY - 28, t, (THINK - g->t) / 10 % 6 ? RED : YELLOW, 2); // a blink each second
+    }
     // what to do
-    if (mine_turn && g->phase == AIM) text_at(6, BOT - 9, g->charging ? "Let go of A to slide!" : "+: Aim, curl   Hold A: Power", g->charging ? RED : DARK);
+    if (mine_turn && g->phase == AIM && hurry) { snprintf(t, sizeof t, "Hold A now! Skipped in %d", (THINK - g->t + 59) / 60); text_at(6, BOT - 9, t, RED); }
+    else if (hurry) { snprintf(t, sizeof t, "%s is skipped in %d", names[m->who[p]], (THINK - g->t + 59) / 60); text_at(6, BOT - 9, t, RED); }
+    else if (mine_turn && g->phase == AIM) text_at(6, BOT - 9, g->charging ? "Let go of A to slide!" : "+: Aim, curl   Hold A: Power", g->charging ? RED : DARK);
     else if (g->phase == SLIDE && me >= 0 && m->here[me] && same_side(g, me, g->thrower) && g->sliding >= 0 && g->s[g->sliding].live && (g->s[g->sliding].vx || g->s[g->sliding].vy))
         text_at(6, BOT - 9, "B B B: Sweep!", RED);
     else if (g->phase == AIM && me >= 0 && m->here[me] && thrower_for(g, m, g->turn + 1) == me) text_at(6, BOT - 9, "You're next!", DARK);
@@ -492,10 +509,20 @@ static int player(const Curl *g, const Match *m, int p, int aim_err, int power_e
     target = clampi(target, 60, FULL - 30);
     return g->dir > 0 && g->power >= target ? 0 : BTN_A;
 }
-static int cpu(const void *state, const Match *m, int p) { return player(state, m, p, 28, 130, 5, -1); }
+// How good it is this game (0144): cpu_form() (f, -2 to 2) makes each step aim and throw about 1/8 closer (or farther off)
+static int cpu(const void *state, const Match *m, int p) { int f = cpu_form(m, p); return player(state, m, p, 28 - f * 28 / 8, 130 - f * 130 / 8, 5, -1); }
 static int demo(const void *state, const Match *m, int p, int line) { return player(state, m, p, 12, 50, 0, line); }
+
+static int fun(const void *state, const Match *m, char *t, int size) { // the closest stone of the game
+    const Curl *g = state;
+    if (!g->closest) return 0;
+    int px = (g->closest - 1 + S / 2) / S;
+    if (!px) snprintf(t, size, "%s's stone hit the middle!", names[m->who[g->closest_by]]);
+    else snprintf(t, size, "Closest stone: %s, %d px off", names[m->who[g->closest_by]], px);
+    return 1;
+}
 
 // TEAMS_ALWAYS: red against blue, 1 v 1 or 2 v 2. .balance: 3 people in random teams get a CPU, so it's 2 v 2. .even: always random teams, so never 2 v 1 or 3 v 1
 const GameDef game_curling = { "Curling", "Slide closest to the middle!", { "+: Up/Down aim, Left/Right curl", "A: Hold, let go to slide", "B: Mash to sweep it farther" },
                              4, 0, SONG_BIGBALL, GAME(Curl), start, step, draw, TEAMS_ALWAYS, icon, demo, cpu, .charge = 1, .shows = SHOWS_SCORE, .unit = "points",
-                             .own = "points", .balance = 1, .even = 1 };
+                             .own = "points", .balance = 1, .even = 1, .fun = fun };

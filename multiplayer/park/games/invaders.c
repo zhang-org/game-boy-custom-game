@@ -34,6 +34,7 @@ typedef struct {
     Bell bell[BELLS];
     Guy guy[MAXP];
     Fx fx[FX];
+    int16_t swats[MAXP];            // bells each person knocked away with a snowball, for the results' fun line (0140)
 } Invaders;
 
 static int wall_x(int w) { return 36 + w * 56 - WCOLS * CELL / 2; } // the left edge of a wall
@@ -153,6 +154,7 @@ static void step_bells(Invaders *g, Match *m) {
 static void pop(Invaders *g, Match *m, int r, int c, int p) {
     add_fx(g, col_x(g, c), row_y(g, r), g->orn[r][c] - 1);
     g->orn[r][c] = 0; g->alive--; g->popped++;
+    m->own[p]++; // each person's ornaments popped, for the results (0140)
     if (m->endless) m->points = g->popped;
     sfx(m, SFX_POINT, p);
     if (!g->alive) {
@@ -188,7 +190,7 @@ static void step_guy(Invaders *g, Match *m, int p) {
     if (y < 14) { s->on = 0; return; }
     for (int i = 0; i < BELLS; i++) { // a snowball knocks a bell away
         Bell *b = &g->bell[i];
-        if (b->on && abs(b->x / ONE - x) <= 4 && abs(b->y / ONE - y) <= 6) { b->on = 0; s->on = 0; add_fx(g, x, y, 5); sfx(m, SFX_BUMP, p); return; }
+        if (b->on && abs(b->x / ONE - x) <= 4 && abs(b->y / ONE - y) <= 6) { b->on = 0; s->on = 0; g->swats[p]++; add_fx(g, x, y, 5); sfx(m, SFX_BUMP, p); return; }
     }
     if (g->intro || g->ending) return;
     for (int r = ROWS - 1; r >= 0; r--) for (int c = 0; c < COLS; c++)
@@ -374,10 +376,25 @@ static int plan(const Invaders *g, const Match *m, int p, int miss, int lazy, in
     if (abs(aim - x) < 8 && m->tick % 12 < 3 && luck(m, p, m->tick / 12, 100) >= lazy) b |= BTN_A;
     return b;
 }
-static int cpu(const void *state, const Match *m, int p) { return plan(state, m, p, 8, 40, 35, 0); }
+// Its form (0144): about 1/8 better or worse a step at aiming (miss), throwing when it can (lazy) and stepping aside from bells (careful)
+static int cpu(const void *state, const Match *m, int p) { int f = cpu_form(m, p); return plan(state, m, p, 8 - f, 40 - f * 5, 35 + f * 4, 0); }
 // Line 0: everyone walks and throws. Line 1: seat 0 and 1 stand behind walls. Line 2: everyone plays
 static int demo(const void *state, const Match *m, int p, int line) { return plan(state, m, p, 6, 30, 70, line == 1 && p < 2); }
 
+// The results' fun line (0140): who knocked the most bells away, or how often bells bonked someone
+static int fun(const void *state, const Match *m, char *t, int size) {
+    const Invaders *g = state;
+    int top = -1, tie = 0;
+    for (int p = 0; p < MAXP; p++) if (m->who[p] < 10 && g->swats[p] > 0) {
+        if (top < 0 || g->swats[p] > g->swats[top]) { top = p; tie = 0; } else if (g->swats[p] == g->swats[top]) tie = 1;
+    }
+    if (top >= 0 && !tie && g->swats[top] >= 2) snprintf(t, size, "%s hit %d bells away", names[m->who[top]], g->swats[top]);
+    else if (g->knocked >= 2) snprintf(t, size, "Bells bonked people %d times", g->knocked);
+    else return 0;
+    return 1;
+}
+
 static const Endless forever = { "Stop the ornaments!", { "+: Move. A: Throw a snowball", "Hide from bells behind walls", "Each wave comes a bit faster" }, "ornaments", 1, 1 };
 const GameDef game_invaders = { "Ornament Attack", "Pop 3 waves of ornaments!", { "+: Move. A: Throw a snowball", "Hide from bells behind walls", "Don't let them reach the snow!" },
-                                10, 1, SONG_AVALANCHE, GAME(Invaders), start, step, draw, TEAMS_NO, icon, demo, cpu, &forever, .unused = BTN_B };
+                                10, 1, SONG_AVALANCHE, GAME(Invaders), start, step, draw, TEAMS_NO, icon, demo, cpu, &forever, .unused = BTN_B,
+                                .own = "popped", .fun = fun };

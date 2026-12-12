@@ -5,6 +5,9 @@
 // start in two rows (the back row, a different one each race, has 14 px further to go), and skaters step sideways to make room, so a
 // pack spreads over the ice. A race takes about 35 seconds (2 laps). It ends 10 seconds after the first finish, or after 2 minutes. The results
 // show each time and the gap to 1st; who didn't finish is placed by how far they got.
+// In teams (0142, .add_up): the race is the same, but your place over the line is points for your team (N people: 1st N, 2nd N-1 ... last 1; not
+// over the line when it ends: 0), and the team with the most points wins. The room evens the teams with CPUs. Skaters wear the team's color, and
+// after the start the team points show at the bottom left. Your own place ("3rd") and time stay yours, and a best is still your own time.
 #include "../park.h"
 
 enum { CX = 120, CY = 90, A = 46, R = 50, W = 18, // the oval: two straights 2A long, two half circles of radius R; the ice is 2W wide
@@ -19,10 +22,13 @@ typedef struct {
     int8_t lane, home;          // where across the ice, in px from the middle line; home: where you start and drift back to
     uint8_t foot, word;         // foot: 1 left, 2 right, the last one used
     uint16_t strokes;
+    int32_t lap_t;              // the frame this lap started, for the fastest lap (0140; only counted, never used in the race)
+    int32_t key;                // the place: how far (still racing) or when they crossed the line (much bigger). Alone it is m->score
 } Skater;
 typedef struct {
     Skater s[MAXP];
     int32_t first; // the frame of the first finish
+    int32_t best_lap, lap_who; // the fastest lap so far in frames (0: none yet) and whose, for the results page
 } Skate;
 
 // ---- the oval. s is along the middle line from the left end of the bottom straight, going right (counter-clockwise on screen); d is outwards
@@ -67,7 +73,7 @@ static void move(Skate *g, Match *m, int p, int32_t leader) {
     if (s->kick) s->kick--;
     if (pressed == BTN_LEFT || pressed == BTN_RIGHT) { // both at once: nothing
         int foot = pressed == BTN_LEFT ? 1 : 2;
-        if (foot == s->foot) { if (s->word != W_FOOT || s->word_t < 30) { say(s, W_FOOT); sfx(m, SFX_MISS, p); } } // the same foot twice: no push
+        if (foot == s->foot) { if (s->word != W_FOOT || s->word_t < 30) say(s, W_FOOT); } // the same foot twice: no push. No sound, "Other foot!" is enough
         else {
             int push = PUSH * clampi(TOP - s->v, 0, TOP) / TOP;
             push += push * clampi(leader - s->prog, 0, 200 * ONE) / (2000 * ONE); // catch-up
@@ -81,6 +87,11 @@ static void move(Skate *g, Match *m, int p, int32_t leader) {
     if (s->v < 0) s->v = 0;
     int lap = s->prog / (LAP * ONE);
     s->prog += s->v;
+    if (!s->fin && s->prog / (LAP * ONE) != lap) { // a lap done (the last one too): only counted for the results page
+        int took = m->tick + 1 - s->lap_t;
+        if (!g->best_lap || took < g->best_lap) { g->best_lap = took; g->lap_who = p; }
+        s->lap_t = m->tick + 1;
+    }
     if (!s->fin && s->prog / (LAP * ONE) != lap && s->prog < LAPS * LAP * ONE) { say(s, lap + 2 == LAPS ? W_LAST : W_LAP); sfx(m, SFX_POINT, p); }
 }
 
@@ -114,14 +125,23 @@ static void step(void *state, Match *m) {
         move(g, m, p, leader);
         if (!s->fin && s->prog >= LAPS * LAP * ONE) {
             s->fin = m->tick + 1;
-            m->shown[p] = s->fin; // the results: the time, and the gap to 1st
-            m->score[p] = 100000000 - s->fin * 4096 + clampi((s->prog - LAPS * LAP * ONE) * 4095 / (s->v + 1), 0, 4095); // the same frame: who crossed first
+            m->shown[p] = s->fin; // the results: the time, and the gap to 1st (also in teams: a best is your own time)
+            s->key = 100000000 - s->fin * 4096 + clampi((s->prog - LAPS * LAP * ONE) * 4095 / (s->v + 1), 0, 4095); // the same frame: who crossed first
             sfx(m, SFX_RECORD, p);
             if (!g->first) { g->first = s->fin; sfx(m, SFX_BELLS, EVERYONE); sfx(m, SFX_CHEER, p); }
         }
-        if (!s->fin) m->score[p] = s->prog >> 8;
+        if (!s->fin) s->key = s->prog >> 8;
+        if (!m->teams) m->score[p] = s->key;
         racing += !s->fin;
         if (s->fin > last) last = s->fin;
+    }
+    if (m->teams) { // teams (0142): a place over the line is points for your team, 1st of N gets N ... last 1; not over the line: 0
+        for (int p = 0; p < MAXP; p++) {
+            int n = 1;
+            for (int q = 0; q < MAXP; q++) n += g->s[q].fin && g->s[q].key > g->s[p].key;
+            m->own[p] = g->s[p].fin ? place_points(m, n) : 0;
+        }
+        team_sum(m);
     }
     make_room(g, m);
     int left = g->first ? g->first + WAIT - m->tick : 9999;
@@ -161,7 +181,20 @@ static const char *const tree_art[] = {
 static int ext(int dy, int r) { return abs(dy) > r ? -1 : A + isqrt((int64_t)r * r - dy * dy); } // how far out from CX a circle of radius r reaches in this row
 static void band(int y, int r, int color) { int e = ext(y - CY, r); if (e >= 0) rect(CX - e, y, 2 * e + 1, 1, color); }
 
-static int place(const Match *m, int p) { int n = 1; for (int q = 0; q < MAXP; q++) n += m->here[q] && m->score[q] > m->score[p]; return n; }
+static int place(const Skate *g, const Match *m, int p) { int n = 1; for (int q = 0; q < MAXP; q++) n += m->here[q] && g->s[q].key > g->s[p].key; return n; } // your own place in the race, also in teams
+// Teams (0142): the teams' points so far, a red and a blue box with the numbers, from x on
+static void team_score(const Match *m, int x, int cy) {
+    int total[2] = { 0, 0 };
+    char t[8];
+    for (int p = 0; p < MAXP; p++) total[m->team[p] & 1] = m->score[p]; // team_sum() gave every seat its team's points
+    for (int b = 0; b < 2; b++) {
+        snprintf(t, sizeof t, "%d", total[b]);
+        int w = text_width(t) + 8;
+        rect(x - 1, cy - 8, w + 2, 16, INK); rect(x, cy - 7, w, 14, b ? RGB(56, 112, 232) : RGB(224, 56, 56)); text(x + w / 2, cy, t, WHITE);
+        x += w + 2;
+        if (!b) { text(x + 4, cy, "-", WHITE); x += 10; }
+    }
+}
 static void nth(char *t, int size, int n) { snprintf(t, size, "%d%s", n, n == 1 ? "st" : n == 2 ? "nd" : n == 3 ? "rd" : "th"); }
 static void rink(int tick) {
     fill(SNOW);
@@ -217,11 +250,11 @@ static void draw(const void *state, const Match *m, int me) {
     rink(m->tick);
     // the middle: your lap, big
     int eye = me >= 0 && m->here[me] ? me : -1;
-    if (eye < 0) for (int p = 0; p < MAXP; p++) if (m->here[p] && (eye < 0 || m->score[p] > m->score[eye])) eye = p; // watching: the leader
+    if (eye < 0) for (int p = 0; p < MAXP; p++) if (m->here[p] && (eye < 0 || g->s[p].key > g->s[eye].key)) eye = p; // watching: the leader
     if (eye >= 0) {
         const Skater *s = &g->s[eye];
         int lap = clampi(s->prog / (LAP * ONE) + 1, 1, LAPS);
-        if (s->fin) nth(t, sizeof t, place(m, eye)); else snprintf(t, sizeof t, "%d/%d", lap, LAPS);
+        if (s->fin) nth(t, sizeof t, place(g, m, eye)); else snprintf(t, sizeof t, "%d/%d", lap, LAPS);
         text(CX, CY - 19, s->fin ? "Finished" : lap == LAPS ? "Last lap" : "Lap", lap == LAPS || s->fin ? RED : DARK);
         text_big(CX, CY + 7, t, lap == LAPS || s->fin ? RED : DARK, 2);
     }
@@ -256,7 +289,7 @@ static void draw(const void *state, const Match *m, int me) {
         const Skater *s = &g->s[eye];
         if (s->fin) snprintf(t, sizeof t, "Done!"); else snprintf(t, sizeof t, "Lap %d/%d", clampi(s->prog / (LAP * ONE) + 1, 1, LAPS), LAPS);
         text_at(6, 8, t, s->prog / (LAP * ONE) == LAPS - 1 && !s->fin ? YELLOW : WHITE);
-        if (m->tick > 60 || s->fin) { nth(t, sizeof t, place(m, eye)); text(GW - 20, 8, t, place(m, eye) == 1 ? YELLOW : WHITE); }
+        if (m->tick > 60 || s->fin) { nth(t, sizeof t, place(g, m, eye)); text(GW - 20, 8, t, place(g, m, eye) == 1 ? YELLOW : WHITE); }
         int c = (s->fin ? s->fin : m->tick) * 100 / 60;
         if (left <= WAIT / 60 && left > 0 && !s->fin && !m->over) snprintf(t, sizeof t, "Ends in %d", left);
         else snprintf(t, sizeof t, "%d.%02d s", c / 100, c % 100);
@@ -277,6 +310,7 @@ static void draw(const void *state, const Match *m, int me) {
         if (s->word_t && s->word) text(202, 172, words[s->word], s->word == W_FOOT ? WHITE : YELLOW);
         else if (m->tick < 240 && !s->fin) text(40, 172, "Left Right", WHITE);
     }
+    if (m->teams && (m->tick >= 240 || me < 0 || !m->here[me])) team_score(m, 6, 172); // after the "Left Right" hint
 }
 
 // ---- the game picker and the how-to
@@ -307,7 +341,7 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return gap >= 7 + p * 2 ? next_foot(s) : 0;
 }
 
-// A CPU has a form for each race (luck 5: 0 is its best day, 99 its worst). It mashes steadily, a stroke every 5 to 23 frames (slower on a
+// A CPU has a form for each race (0144: from cpu_form, 26 is its best day, 74 its worst, 50 most often; it was luck 0 to 99). It mashes steadily, a stroke every 5 to 23 frames (slower on a
 // bad day), now and then hits the same foot twice (which does nothing) or takes a short rest. Because the form changes from race to race,
 // a better player wins more often, step by step: sim.sh against a mashing bot (build/skate-bots/mash.c), a sloppy beginner (about 5
 // strokes a second, looking away now and then) wins about 40%, a steady one (7 a second) about 80%, a fast one nearly always.
@@ -316,7 +350,7 @@ static int luck(const Match *m, int p, int a, int b, int n) { uint32_t h = ((uin
 static int cpu(const void *state, const Match *m, int p) {
     const Skate *g = state;
     const Skater *s = &g->s[p];
-    int gap = m->tick - s->last, form = luck(m, p, 5, 0, 100), n = s->strokes;
+    int gap = m->tick - s->last, form = 50 - cpu_form(m, p) * 12, n = s->strokes; // 0144: the form is cpu_form (26 to 74, each step about 1/8 faster or slower), no longer its own luck
     if (s->fin) return 0;
     int want = CPU_GAP + form * CPU_GAP_BAD / 100 + luck(m, p, 4, n, 5) - 2, r = luck(m, p, 3, n, 1000);
     if (r < CPU_REST) want += 20 + r; // a short rest
@@ -325,5 +359,15 @@ static int cpu(const void *state, const Match *m, int p) {
     return next_foot(s);
 }
 
+// The results page's fun line (0140): the fastest lap of the race
+static int fun(const void *state, const Match *m, char *t, int size) {
+    const Skate *g = state;
+    if (!g->best_lap) return 0;
+    int c = g->best_lap * 100 / 60;
+    snprintf(t, size, "Fastest lap: %s, %d.%02d s", names[m->who[g->lap_who]], c / 100, c % 100);
+    return 1;
+}
+
 const GameDef game_skate = { "Skate Race", "Two laps. First one wins!", { "Left, Right: Skate, one by one", "Mash Left, Right: Go faster!", "Same one twice: No push" },
-                             10, 0, SONG_LIGHTS, GAME(Skate), start, step, draw, TEAMS_NO, icon, demo, cpu, .shows = SHOWS_TIME, .unused = BTN_A | BTN_B };
+                             10, 0, SONG_LIGHTS, GAME(Skate), start, step, draw, TEAMS_CAN, icon, demo, cpu, .shows = SHOWS_TIME, .unused = BTN_A | BTN_B,
+                             .best = BEST_SHOWN, .fun = fun, .own = "points", .add_up = 1, .team_goal = "Places become team points!" };

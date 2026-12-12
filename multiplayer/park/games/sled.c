@@ -2,6 +2,9 @@
 // A jumps (hold it: higher). After a landing the next jump waits REST frames, so mashing A doesn't make you fly over everything.
 // Landing on a downhill part (white snow) is fast. Stars and ice: fast. Logs and rocks: tumble. Snow piles: slow. Ramps: a big jump.
 // Whoever is behind gets up to 12% more speed. Up to 10 people: each has a lane, yours in front; with more than 4 the lanes get thinner. It ends 12 seconds after the first finish. The results show each time and the gap to 1st.
+// In teams (0142, .add_up): the race is the same, but your place over the line is points for your team (N people: 1st N, 2nd N-1 ... last 1; not over
+// the line when it ends: 0), and the team with the most points wins. The room evens the teams with CPUs. Sleds are in the team's colors, and from the
+// first finish on the team points show at the bottom left. Your own place ("3rd") and your time stay yours, and a best is still your own time.
 #include "../park.h"
 
 enum { LEN = 9600, NODES = LEN / 32 + 24, THINGS = 80, START_X = 64, // pixels; the hill has a height every 32 pixels
@@ -17,6 +20,7 @@ typedef struct {
     uint32_t got;               // stars taken, one bit each
     int16_t air, fast, down, safe, land, word_t; // frames: in the air, boost left, tumble left, can't be hit, since landing, word left
     uint8_t jumped, buffer, word, next, rolling; // next: the first thing that isn't far behind yet. rolling: on ice or in a snow pile
+    int32_t key;                // the place: how far (still racing) or when they crossed the line (much bigger). Alone it is m->score
 } Rider;
 typedef struct {
     int16_t h[NODES];           // in quarter pixels
@@ -183,13 +187,22 @@ static void step(void *state, Match *m) {
         move(g, m, p, leader);
         if (!r->fin && r->x >= LEN * ONE) {
             r->fin = m->tick + 1; r->buffer = 0;
-            m->shown[p] = r->fin; // the results: the time, and the gap to 1st
-            m->score[p] = 100000000 - r->fin * 4096 + clampi((r->x - LEN * ONE) * 4095 / (r->v + 1), 0, 4095); // the same frame: who crossed the line first
+            m->shown[p] = r->fin; // the results: the time, and the gap to 1st (also in teams: a best is your own time)
+            r->key = 100000000 - r->fin * 4096 + clampi((r->x - LEN * ONE) * 4095 / (r->v + 1), 0, 4095); // the same frame: who crossed the line first
             sfx(m, SFX_RECORD, p);
             if (!g->first) { g->first = r->fin; sfx(m, SFX_BELLS, EVERYONE); sfx(m, SFX_CHEER, p); }
         }
         racing += !r->fin;
-        if (!r->fin) m->score[p] = r->x >> 8;
+        if (!r->fin) r->key = r->x >> 8;
+        if (!m->teams) m->score[p] = r->key;
+    }
+    if (m->teams) { // teams (0142): a place over the line is points for your team, 1st of N gets N ... last 1; not over the line: 0
+        for (int p = 0; p < MAXP; p++) {
+            int n = 1;
+            for (int q = 0; q < MAXP; q++) n += g->r[q].fin && g->r[q].key > g->r[p].key;
+            m->own[p] = g->r[p].fin ? place_points(m, n) : 0;
+        }
+        team_sum(m);
     }
     int left = g->first ? g->first + WAIT - m->tick : 9999;
     if (racing && left <= 180 && left > 0 && left % 60 == 0) sfx(m, SFX_COUNTDOWN, EVERYONE);
@@ -260,7 +273,7 @@ static void rider(const Match *m, int p, int pose, int x, int y, int angle) {
         int lx = ((dx * co + dy * si + 128) >> 8) + 14, ly = ((dy * co - dx * si + 128) >> 8) - 12, c = -1; // 0, 0 is the middle of the sled's bottom
         if (lx < 0 || lx >= 28 || ly < -36 || ly >= 0) continue;
         char k = ly >= -9 ? sled_art[ly + 9][lx] : '.';
-        if (k != '.') c = k == 'X' ? seat_color[p] : k == 'x' ? seat_shade[p] : k == 'k' ? RGB(32, 24, 40) : k == 'w' ? RGB(248, 248, 248) : RGB(176, 184, 200);
+        if (k != '.') c = k == 'X' ? color_of(m, p) : k == 'x' ? shade_of(m, p) : k == 'k' ? RGB(32, 24, 40) : k == 'w' ? RGB(248, 248, 248) : RGB(176, 184, 200);
         else if (ly < -6 && lx >= 4 && lx < 20 && px[(ly + 37) * 16 + lx - 4] != CLEAR) c = px[(ly + 37) * 16 + lx - 4];
         if (c >= 0) rect(x + dx, y - 12 + dy, 1, 1, c);
     }
@@ -274,7 +287,20 @@ static void pointer(int x, int y, int way, int color) {
     }
 }
 
-static int place(const Match *m, int p) { int n = 1; for (int q = 0; q < MAXP; q++) n += m->here[q] && m->score[q] > m->score[p]; return n; }
+static int place(const Sled *g, const Match *m, int p) { int n = 1; for (int q = 0; q < MAXP; q++) n += m->here[q] && g->r[q].key > g->r[p].key; return n; } // your own place in the race, also in teams
+// Teams (0142): the teams' points so far, a red and a blue box with the numbers, from x on
+static void team_score(const Match *m, int x, int cy) {
+    int total[2] = { 0, 0 };
+    char t[8];
+    for (int p = 0; p < MAXP; p++) total[m->team[p] & 1] = m->score[p]; // team_sum() gave every seat its team's points
+    for (int b = 0; b < 2; b++) {
+        snprintf(t, sizeof t, "%d", total[b]);
+        int w = text_width(t) + 8;
+        rect(x - 1, cy - 8, w + 2, 16, RGB(32, 24, 40)); rect(x, cy - 7, w, 14, b ? RGB(56, 112, 232) : RGB(224, 56, 56)); text(x + w / 2, cy, t, WHITE);
+        x += w + 2;
+        if (!b) { text(x + 4, cy, "-", WHITE); x += 10; }
+    }
+}
 
 static void draw(const void *state, const Match *m, int me) {
     const Sled *g = state;
@@ -282,7 +308,7 @@ static void draw(const void *state, const Match *m, int me) {
     int eye = me, lane[MAXP], lanes = 0;
     if (me < 0 || !m->here[me]) { // only watching: look at the leader
         eye = -1;
-        for (int p = 0; p < MAXP; p++) if (m->here[p] && (eye < 0 || m->score[p] > m->score[eye])) eye = p;
+        for (int p = 0; p < MAXP; p++) if (m->here[p] && (eye < 0 || g->r[p].key > g->r[eye].key)) eye = p;
         if (eye < 0) eye = 0;
     }
     // you are always in front, the others behind you
@@ -397,17 +423,17 @@ static void draw(const void *state, const Match *m, int me) {
                 if (!hit) break;
                 at = at + 12 > 156 ? 22 : at + 12;
             }
-            far[fars].x = x < 0 ? 5 : GW - 6; far[fars].y = at; far[fars].way = x > 0; far[fars++].color = seat_color[p];
+            far[fars].x = x < 0 ? 5 : GW - 6; far[fars].y = at; far[fars].way = x > 0; far[fars++].color = color_of(m, p);
         } else if (out) {
             int at = y < 30 ? 19 : 154;
             for (int i = 0; i < fars; i++) if (far[i].way == (y < 30 ? 2 : 3) && abs(far[i].x - x) < 13) at += y < 30 ? 9 : -9;
             at = clampi(at, 19, 154);
-            far[fars].x = x; far[fars].y = at; far[fars].way = y < 30 ? 2 : 3; far[fars++].color = seat_color[p];
+            far[fars].x = x; far[fars].y = at; far[fars].way = y < 30 ? 2 : 3; far[fars++].color = color_of(m, p);
         }
         if (!out) {
             if (r->fast) for (int i = 0; i < 4; i++) { // speed lines
                 int l = 10 + (m->tick * 5 + i * 13) % 14;
-                rect(x - 18 - l, y - 3 - i * 6, l, i & 1 ? 1 : 2, i == 1 || i == 2 ? seat_color[p] : RGB(248, 232, 120));
+                rect(x - 18 - l, y - 3 - i * 6, l, i & 1 ? 1 : 2, i == 1 || i == 2 ? color_of(m, p) : RGB(248, 232, 120));
             }
             if (r->down) {
                 int t = TUMBLE - r->down;
@@ -438,17 +464,18 @@ static void draw(const void *state, const Match *m, int me) {
     for (int k = lanes - 1; k >= 0; k--) {
         int p = lane[k], x = 12 + clampi((g->r[p].x >> 8) - START_X, 0, LEN - START_X) * 212 / (LEN - START_X);
         if (!m->here[p]) continue;
-        disc(x, 8, p == me ? 5 : 4, p == me ? 5 : 4, p == me ? RGB(248, 248, 248) : RGB(32, 24, 40)); disc(x, 8, 3, 3, seat_color[p]);
+        disc(x, 8, p == me ? 5 : 4, p == me ? 5 : 4, p == me ? RGB(248, 248, 248) : RGB(32, 24, 40)); disc(x, 8, 3, 3, color_of(m, p));
     }
     // bottom: your place
     if (me >= 0 && m->here[me]) {
-        char nth[8]; int n = place(m, me);
+        char nth[8]; int n = place(g, m, me);
         snprintf(nth, sizeof nth, "%d%s", n, n == 1 ? "st" : n == 2 ? "nd" : n == 3 ? "rd" : "th");
         if (my->fin) { char t[30]; int c = my->fin * 100 / 60, w; snprintf(t, sizeof t, "%s!  %d.%02d s", nth, c / 100, c % 100); w = text_width(t) / 2; text(clampi(fx + 42 + w, 120, GW - 2 - w), 30, t, YELLOW); } // never over the FINISH sign
         else if (m->tick > 60) text(222, 172, nth, n == 1 ? YELLOW : WHITE);
     }
     int left = g->first ? (g->first + WAIT - m->tick + 59) / 60 : 99;
     if (left <= WAIT / 60 && left > 0 && !m->over) { char t[20]; snprintf(t, sizeof t, "Ends in %d", left); text(150, 172, t, WHITE); }
+    if (m->teams && g->first) team_score(m, 6, 171); // from the first finish on: the points over the line so far
 }
 
 // ---- the game picker and the how-to
@@ -486,6 +513,7 @@ static int demo(const void *state, const Match *m, int p, int line) {
 }
 
 // A CPU jumps a bit early or late, holds A for a random time, and forgets quite a few logs (about a third), so a first-time player beats it about half the time.
+// Its form (0144, cpu_form -2 to 2, in place of its own skill luck): each step forgets 4 in 100 fewer or more logs (31.5 in 100 at 0, as the average was)
 // Now and then it hops in a free stretch for nothing. Well ahead of the others it takes it easy.
 // "Luck" comes from the hill (new every race, and the same all race long: step() never calls rnd()), the seat and what is next on it
 static int luck(uint32_t seed, int a, int b, int n) { uint32_t h = (seed ^ a * 0x9E3779B1u ^ b * 0x85EBCA6Bu) * 0xC2B2AE35u; h = (h ^ h >> 15) * 0x27D4EB2Fu; return (int)((h ^ h >> 13) % (uint32_t)n); }
@@ -500,12 +528,27 @@ static int cpu(const void *state, const Match *m, int p) {
         if (kind != ICE && kind != RAMP && kind != STAR && g->thing[next].x - (kind == DRIFT ? g->thing[next].size : 0) > x) { near = g->thing[next].x - (kind == DRIFT ? g->thing[next].size : 0) - x; break; }
     }
     for (int q = 0; q < MAXP; q++) if (q != p && m->here[q]) { others++; rest += (g->r[q].x >> 8) - x; }
-    int easy = rest < -40 * others, skill = luck(race, 1, 1, 4), miss = luck(race, next, 2, 100) < MISS - skill * 3 + easy * 15, lead = 16 + r->v / 40 + luck(race, next, 3, 31) - 14; // sometimes asleep, sometimes too early or late
+    int easy = rest < -40 * others, miss = luck(race, next, 2, 100) * 2 < 2 * MISS - 9 - cpu_form(m, p) * 8 + easy * 30, lead = 16 + r->v / 40 + luck(race, next, 3, 31) - 14; // sometimes asleep, sometimes too early or late
     if (near < lead && (!miss || near < 4)) jump = 1;
     if (luck(race, next, 4, 100) < 8 && near > 175 + luck(race, next, 5, 50) && r->land > 16 + luck(race, next, 6, 30) && m->tick > 60) jump = 1; // a hop for nothing
     if (!r->air) return !r->down && (held ? r->buffer > 0 : jump && r->land >= 6) ? BTN_A : 0;
     return r->air < 4 + luck(race, next, 9, 14) ? held : 0; // hold it a while to go higher, then let go
 }
 
+// The results page's fun line (0140): who took the most stars (counted from the stars' bits, nothing new in the state)
+static int fun(const void *state, const Match *m, char *t, int size) {
+    const Sled *g = state;
+    int best = -1, most = 0, tie = 0;
+    for (int p = 0; p < MAXP; p++) {
+        if (!m->here[p]) continue;
+        int n = __builtin_popcount(g->r[p].got);
+        if (n > most) { most = n; best = p; tie = 0; } else if (n == most) tie = 1;
+    }
+    if (best < 0 || most < 2 || tie) return 0;
+    snprintf(t, size, "Most stars: %s, %d", names[m->who[best]], most);
+    return 1;
+}
+
 const GameDef game_sled = { "Sled Race", "First one down the hill wins!", { "A: Jump over logs and rocks", "Hold A: Jump higher", "Stars and ice: go faster!" },
-                            MAXP, 0, SONG_SLED, GAME(Sled), start, step, draw, TEAMS_NO, icon, demo, cpu, .shows = SHOWS_TIME, .unused = BTN_B };
+                            MAXP, 0, SONG_SLED, GAME(Sled), start, step, draw, TEAMS_CAN, icon, demo, cpu, .shows = SHOWS_TIME, .unused = BTN_B,
+                            .best = BEST_SHOWN, .fun = fun, .own = "points", .add_up = 1, .team_goal = "Places become team points!" };

@@ -16,7 +16,7 @@ typedef struct {
     uint8_t air, left, coyote, buffer;  // air: not standing; left: faces left; coyote: can still jump; buffer: A was just pressed
     uint8_t stun, safe, drop, soot;     // countdowns: can't move, can't be hit, falling through a platform, black from coal
     uint8_t flash, walk, mark, zero;    // score panel blinks, moved, 1 to 4: the shape that goes with them (0: not in this game)
-    int16_t pile, zero2;                // the points this person caught. It still counts for the team after they leave
+    int16_t pile, coal;                 // the points this person caught. It still counts for the team after they leave. coal: how much coal hit them (0140, the results page)
 } Man;
 typedef struct { int32_t x, y; int16_t vx, vy, t; uint8_t kind, lying, lock, owner, dropped, zero; } Item; // x, y: the middle. zero: no padding, everyone's state must be the same
 typedef struct { int16_t x, y; uint8_t kind, t, n, zero; } Fx; // n: the number after the +
@@ -157,7 +157,7 @@ static void stomps(Cookies *g, Match *m) {
         if (!stomped[p]) continue;
         a->safe = two ? SAFE_2 : SAFE;
         a->stun = STOMP_STUN;
-        sfx(m, SFX_BUMP, EVERYONE);
+        sfx(m, SFX_BUMP, p); // only the one who was stomped (the stomper hears the bounce): with 10 people a thud for everyone came every second
         lose(g, m, p);
     }
 }
@@ -178,6 +178,7 @@ static void catch_item(Cookies *g, Match *m, Item *it) {
     a->flash = 14;
     if (it->kind == COAL) {
         if (a->pile) a->pile--;
+        if (a->coal < 999) a->coal++;
         a->stun = COAL_STUN; a->safe = SAFE; a->soot = 60; a->vx = 0;
         sfx(m, SFX_HURT, best);
         effect(g, SOOT, x, y); effect(g, MINUS1, a->x / ONE, a->y / ONE - 30);
@@ -230,7 +231,8 @@ static void step(void *state, Match *m) {
     int sum[2] = { 0, 0 };
     for (int p = 0; p < MAXP; p++) sum[m->team[p] & 1] += g->man[p].pile;
     for (int p = 0; p < MAXP; p++) if (g->man[p].mark) { m->score[p] = m->teams ? sum[m->team[p] & 1] : g->man[p].pile; m->own[p] = g->man[p].pile; }
-    if (left <= 1 || (m->teams && (!team_count(m, 0) || !team_count(m, 1)))) m->over = 1; // or a whole team left
+    if (m->teams && (!team_count(m, 0) || !team_count(m, 1))) m->over = 1; // a whole team left
+    else if (left <= 1) { m->over = 1; sfx(m, SFX_WHISTLE, EVERYONE); } // the time is up
 }
 
 // ---- the picture. ox: where the village's left edge is on the screen
@@ -434,7 +436,7 @@ static void draw(const void *state, const Match *m, int me) {
         int x = k * 134 + 1, flash = 0, total = 0, one = -1, count = 0;
         for (int p = 0; p < MAXP; p++) if (m->here[p] && m->team[p] == k) { one = p; count++; total = m->score[p]; if (g->man[p].flash > flash) flash = g->man[p].flash; }
         if (one < 0) continue;
-        int face = x + 17, gap = count <= 3 ? 17 : 12;
+        int face = x + 17, gap = count <= 3 ? 17 : count > 5 ? 51 / (count - 1) : 12; // 6 or more: closer, so the faces stay left of the total
         panel(x, y, 104, color_of(m, one), shade_of(m, one), flash, me >= 0 && m->team[me] == k);
         for (int p = 0; p < MAXP; p++) if (m->here[p] && m->team[p] == k) { sprite(&art_mini[m->who[p]], MINI_DOWN, face, y + 8, 0); face += gap; }
         if (helped(m, k) && count <= 3) text(face + 3, y + 7, "x2", GREEN);
@@ -503,6 +505,8 @@ static unsigned luck(const Match *m, int p, unsigned what, unsigned when) { // 0
     h = (h ^ h >> 15) * 0x2C1B3C6Du; h = (h ^ h >> 12) * 0x297A2D39u;
     return (h ^ h >> 15) % 100;
 }
+// How good it is this game (0144): cpu_form() (sk, -2 to 2) makes each step about 1/8 less (or more) standing and looking,
+// on top of its own calm (luck 99), and it steps away from coal about 1/8 more (or less) often
 static int cpu(const void *state, const Match *m, int p) {
     const Cookies *g = state;
     const Man *a = &g->man[p];
@@ -511,11 +515,12 @@ static int cpu(const void *state, const Match *m, int p) {
     int lead = 0; // ahead of the others: it gets lazy
     for (int q = 0; q < MAXP; q++) if (m->here[q]) lead += m->score[p] - m->score[q];
     lead = clampi(lead, -8, 25);
-    if (a->stun > 6 || (int)luck(m, p, 1, m->tick / 40) < 44 + (int)luck(m, p, 99, 0) / 8 + lead) return 0; // stands and looks almost half the time
+    int sk = cpu_form(m, p), calm = 44 + (int)luck(m, p, 99, 0) / 8, dodge = 35 + sk * 35 / 8;
+    if (a->stun > 6 || (int)luck(m, p, 1, m->tick / 40) < calm - sk * calm / 8 + lead) return 0; // stands and looks almost half the time
     for (int i = 0; i < ITEMS; i++) { // away from coal, if it sees it
         const Item *it = &g->item[i];
         int dx = it->x / ONE - x, dy = y - it->y / ONE;
-        if (it->kind == COAL && abs(dx) < 17 && dy > 0 && dy < 70 && !a->safe && luck(m, p, i, it->vy) < 35) return x < 30 ? BTN_RIGHT : x > g->w - 30 ? BTN_LEFT : dx > 0 || (!dx && keep & BTN_LEFT) ? BTN_LEFT : BTN_RIGHT;
+        if (it->kind == COAL && abs(dx) < 17 && dy > 0 && dy < 70 && !a->safe && (int)luck(m, p, i, it->vy) < dodge) return x < 30 ? BTN_RIGHT : x > g->w - 30 ? BTN_LEFT : dx > 0 || (!dx && keep & BTN_LEFT) ? BTN_LEFT : BTN_RIGHT;
     }
     for (int q = 0; q < MAXP; q++) { // somebody close by with cookies: now and then a jump at their head
         const Man *b = &g->man[q];
@@ -548,6 +553,20 @@ static int cpu(const void *state, const Match *m, int p) {
     return go | (land < y - 4 && abs(dx) < 42 ? BTN_A : 0);
 }
 
+// The results page (0140): who caught the most coal, if one person did and it was more than once
+static int fun(const void *state, const Match *m, char *t, int size) {
+    const Cookies *g = state;
+    int most = 0, who = -1;
+    for (int p = 0; p < MAXP; p++) {
+        if (!g->man[p].mark) continue;
+        if (g->man[p].coal > most) { most = g->man[p].coal; who = p; }
+        else if (g->man[p].coal == most) who = -1;
+    }
+    if (who < 0 || most < 2) return 0;
+    snprintf(t, size, "Most coal: %s, %d pieces", names[m->who[who]], most);
+    return 1;
+}
+
 const GameDef game_cookies = { "Cookie Grab", "Catch cookies, not coal!", { "+: Run. Down: Drop down", "A: Jump. Hold it to jump higher", "Land on a head: they drop one" },
                                10, 0, SONG_CATCH, GAME(Cookies), start, step, draw, TEAMS_CAN, icon, demo, cpu,
-                               .shows = SHOWS_SCORE, .unit = "cookies", .own = "cookies", .balance = 1, .unused = BTN_B };
+                               .shows = SHOWS_SCORE, .unit = "cookies", .own = "cookies", .balance = 1, .unused = BTN_B, .best = BEST_OWN, .fun = fun };
