@@ -157,3 +157,33 @@ A free middle step: show who has the best connection in the lobby, and suggest t
   closest offered).
 - **Not measured yet: the Miyoos' own Wi-Fi.** Both Miyoos were off. Their 8188fu chip and a phone hotspot are now the
   most likely cause of the lag, which is what a server helps with only on the host's side.
+
+## Measured on Miyoo 1 over Adam's iPhone hotspot (2026-12-12, 30 pings each)
+
+| From Miyoo 1 to | average | best | worst |
+|---|---|---|---|
+| the phone (only the Miyoo's Wi-Fi radio) | 9 ms | 3 ms | 64 ms |
+| Cloudflare's relay | 80 ms | 46 ms | 208 ms |
+| a server in Chicago | 127 ms | 104 ms | 166 ms |
+
+From the home internet (wired Mac): Cloudflare 3.7 ms, Chicago 12 ms.
+
+- On a hotspot the phone network is the slow part, not the Miyoo's radio (9 ms, with a spike now and then).
+- The phone network reaches Cloudflare sooner than Chicago (80 vs 127 ms), so for someone on a hotspot a Park server
+  room is a bit slower on their own leg. What they win: nobody else's hotspot sits on their path any more, and a host
+  on a hotspot no longer slows down everyone.
+- Adam's playtests: Nearby was often worse than Far away, even in the same room, because the Miyoo's radio is weak as
+  a hotspot; Far away over strong Wi-Fi (URHome) was better.
+
+## Adam's choices (2026-12-12): ACCEPTED
+
+- **Build it.** The family plays from different houses, sometimes many in one house and a few farther away.
+- **Where:** Chicago (Fly.io's "ord" region).
+- **The server runs the games itself,** so it can give a joiner the game as it is now.
+- **Turned on and off with a GitHub button** that Adam or Charly can press (a GitHub Action), only for the holidays.
+- **Its name: "Park server".**
+- **"Far away" is renamed or explained,** because people don't see that it is a direct connection to the host's
+  Miyoo. *(agent's call, Adam can change it)* The Join tabs become: Nearby, Home Wi-Fi, Direct, Park server, each with
+  one line under the tab name: Nearby "Miyoos talk to each other, no internet"; Home Wi-Fi "Everyone on the same
+  Wi-Fi"; Direct "By code, straight to the host's Miyoo: the host needs good internet"; Park server "By code, through
+  our server: best when people are in different places".
