@@ -146,3 +146,14 @@ A free middle step: show who has the best connection in the lobby, and suggest t
 5. **Turning it on and off:** by hand, or a GitHub button for both brothers?
 6. **The tab's name:** "Server", or something friendlier ("Park server", "Big room")?
 7. **Measure first?** Before building, Claude can measure the real time from the Miyoos to Cloudflare (the 40 ms above), so we know how much there is to gain.
+
+## Real measurement (2026-12-12, from Adam's Mac on the home internet, wired)
+
+- **To Cloudflare's relay (the Far away path): 3.7 ms there and back** (UDP, 200 tries, none lost, 95% under 4.2 ms). The
+  nearest Cloudflare site is Indianapolis. The 40 ms guessed above is ten times too much: the internet part of Far away
+  is almost free for people near here.
+- **To rented servers:** Hetzner Ashburn (Virginia) 26 ms, Vultr New Jersey 25 ms, Hetzner Oregon 64 ms. A server
+  adds about 25 ms there and back compared with Cloudflare, unless it is in Chicago (Fly.io's "ord" region is the
+  closest offered).
+- **Not measured yet: the Miyoos' own Wi-Fi.** Both Miyoos were off. Their 8188fu chip and a phone hotspot are now the
+  most likely cause of the lag, which is what a server helps with only on the host's side.
