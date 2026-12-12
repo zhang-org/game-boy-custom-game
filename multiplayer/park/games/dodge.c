@@ -838,13 +838,16 @@ static unsigned luck(const Match *m, int p, unsigned what, unsigned when) { // 0
     h = (h ^ h >> 15) * 0x2C1B3C6Du; h = (h ^ h >> 12) * 0x297A2D39u;
     return (h ^ h >> 15) % 100;
 }
+// How good it is this game (0144): cpu_form() (sk, -2 to 2) makes each step about 1/8 fewer (or more) moments of not looking
+// and aim about 1/8 closer (or farther off) as a snowman, and it misses about 1/16 fewer (or more) balls, on top of its form (luck 99)
 static int cpu(const void *state, const Match *m, int p) {
     const Dodge *g = state;
     const Guy *u = &g->guy[p];
+    int sk = cpu_form(m, p);
     int k = (m->tick + p * 5) % 14, x = u->x / ONE, y = u->y / ONE, best = 9999, near = -1;
     if (g->ending) return 0;
     if (k) return k < 6 ? m->held[p] : m->held[p] & 15;
-    if (!u->snowman && luck(m, p, 40, m->tick / 14) < 12) return m->held[p] & 15; // a moment of not looking
+    if (!u->snowman && (int)luck(m, p, 40, m->tick / 14) < 12 - sk * 12 / 8) return m->held[p] & 15; // a moment of not looking
     if (u->snowman) { // in front of somebody (in teams of the other team), and throw
         int flat = abs(y) > g->hh;
         for (int q = 0; q < MAXP; q++) if (in(g, m, q) && !friends(m, p, q)) {
@@ -853,7 +856,7 @@ static int cpu(const void *state, const Match *m, int p) {
         }
         if (near < 0) return 0;
         if (m->endless) { int dx = g->guy[near].x / ONE - x, dy = g->guy[near].y / ONE - y; return flat ? go(dx, 0) : go(0, dy); } // to a friend
-        int miss = (int)luck(m, p, 20, m->tick / 100) / 3 - 16, off = (flat ? g->guy[near].x / ONE - x : g->guy[near].y / ONE - y) + miss;
+        int miss = ((int)luck(m, p, 20, m->tick / 100) / 3 - 16) * (8 - sk) / 8, off = (flat ? g->guy[near].x / ONE - x : g->guy[near].y / ONE - y) + miss;
         int stuck = m->held[p] & 15 && !u->moving; // another snowman or a corner is in the way
         if (abs(off) < 9 || stuck) return !u->wait && luck(m, p, 21, m->tick) < 22 ? BTN_A : stuck && luck(m, p, 22, m->tick) < 50 ? go(-off * flat * 9, -off * !flat * 9) : 0;
         return flat ? go(off, 0) : go(0, off);
@@ -883,7 +886,8 @@ static int cpu(const void *state, const Match *m, int p) {
         int dx = b->x - u->x, dy = b->y - u->y, key = i * 8 + g->round + (m->endless ? g->t / 300 * 512 : 0);
         unsigned eye = luck(m, p, key, abs(b->vx) + (b->warn ? 0 : 1));
         if (b->warn > 8 + (int)eye / 6) continue;
-        if (eye < (unsigned)(52 + (int)form / 5 + lead) && (b->warn || abs(dx) + abs(dy) > 20 * ONE)) continue;
+        int blind = 52 + (int)form / 5;
+        if (eye < (unsigned)(blind - sk * blind / 16 + lead) && (b->warn || abs(dx) + abs(dy) > 20 * ONE)) continue;
         int r = (b->kind == BIG ? 11 : 6) * ONE + (int)luck(m, p, key, 7) * 14;
         int reach = r + 45 * WALK;
         if (abs(dx + b->vx * 20) > reach + abs(b->vx) * 25 || abs(dy + b->vy * 20) > reach + abs(b->vy) * 25) continue;

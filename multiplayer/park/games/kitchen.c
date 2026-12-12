@@ -702,13 +702,14 @@ static int job(const Kitchen *g, int p, char k, const Item *on, int side, int gi
     }
     return 0;
 }
-static int brain(const void *state, const Match *m, int p, int weak, int rush) { // rush: how keen it is to dash, 0 to 100. weak 2: a CPU (slower with more people)
+static int brain(const void *state, const Match *m, int p, int weak, int rush, int form) { // rush: how keen it is to dash, 0 to 100. weak 2: a CPU (slower with more people). form: cpu_form (0144)
     const Kitchen *g = state;
     const Cook *c = &g->cook[p];
     int now = m->tick + (int)luck(m, p, 1, 0), held = m->held[p] & ~BTN_B;
     if (now % (weak ? 8 : 4)) return held;
     static const uint8_t idle[MAXP + 1] = { 30, 30, 30, 34, 40, 42, 47, 47, 49, 51, 53 }; // percent of the time a CPU stands around, by how many play (0137)
-    if (weak && (int)luck(m, p, 2, now / 150) < (weak > 1 ? idle[clampi(m->players, 0, MAXP)] : 30)) return 0; // stands around for a moment
+    int stand = weak > 1 ? idle[clampi(m->players, 0, MAXP)] : 30;
+    if (weak && (int)luck(m, p, 2, now / 150) < stand - form * stand / 10) return 0; // stands around for a moment
     // how far every floor cell is from me
     int16_t dist[MH][MW];
     uint8_t qx[MH * MW], qy[MH * MW];
@@ -742,7 +743,7 @@ static int brain(const void *state, const Match *m, int p, int weak, int rush) {
     if (gx == mx && gy == my) { // there: face it, and press A
         int key = (int[]){ BTN_RIGHT, BTN_DOWN, BTN_LEFT, BTN_UP }[face];
         if (c->dir != face) return key;
-        if (weak && luck(m, p, 4, now / 8) < 25) return key; // a slow hand
+        if (weak && (int)luck(m, p, 4, now / 8) < 25 - form * 3) return key; // a slow hand
         return held & BTN_A ? key : key | BTN_A;
     }
     // walk back along the path to the next cell
@@ -756,7 +757,8 @@ static int brain(const void *state, const Match *m, int p, int weak, int rush) {
     if (straight && m->tick - c->dash_at >= DASH + REST && (int)luck(m, p, 5, now / 4) < rush) keys |= BTN_B;
     return keys;
 }
-static int cpu(const void *state, const Match *m, int p) { return brain(state, m, p, 2, 10); }
+// Its form (0144), mildly: it stands around a tenth less or more a step, and has a quicker or slower hand
+static int cpu(const void *state, const Match *m, int p) { return brain(state, m, p, 2, 10, cpu_form(m, p)); }
 static int fun(const void *state, const Match *m, char *t, int size) { // the results' fun line (0140): the burnt cookies
     const Kitchen *g = state;
     (void)m;
@@ -766,7 +768,7 @@ static int fun(const void *state, const Match *m, char *t, int size) { // the re
     else return 0;
     return 1;
 }
-static int demo(const void *state, const Match *m, int p, int line) { return brain(state, m, p, 0, line == 0 ? 100 : 20); } // line 0: B dashes
+static int demo(const void *state, const Match *m, int p, int line) { return brain(state, m, p, 0, line == 0 ? 100 : 20, 0); } // line 0: B dashes
 
 const GameDef game_kitchen = { "Cookie Kitchen", "Bake what they order!", { "+: Walk. B: Dash", "A: Take, put down, cut (3 times)", "A: Ice it the color they ordered" },
                                10, 1, SONG_WORKSHOP, GAME(Kitchen), start, step, draw, TEAMS_NO, icon, demo, cpu, .endless = NULL,

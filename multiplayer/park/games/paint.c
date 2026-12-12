@@ -574,9 +574,10 @@ static int demo(const void *state, const Match *m, int p, int line) {
 }
 
 // ---- a CPU player. It decides again a few times a second and holds its buttons until then, like a person.
-// Weak on purpose (decision 0129): it often stands and looks around and picks its way loosely,
-// so someone playing for the first time beats it about half the time
-enum { IDLE = 35, NOISE = 60 }; // percent of half-seconds it stands, how loosely it picks a way
+// Weak on purpose (decision 0129): it stands and looks around now and then and picks its way loosely. A little better since
+// 0144 (it stood 35% of the time, picked even more loosely and skipped more presents). Its form (cpu_form, 0144): about 4 points
+// less standing, a tighter way and more presents a step
+enum { IDLE = 24, NOISE = 46, GRAB = 72 }; // percent of half-seconds it stands, how loosely it picks a way, how often it goes for a present
 static unsigned luck(const Match *m, int p, unsigned what, unsigned when) { // 0 to 99. The same numbers give the same luck, all game long
     unsigned game = m->luck, h = what * 0x9E3779B1u ^ (when + 1) * 0x85EBCA6Bu ^ (game * 10 + p + 1) * 0xC2B2AE35u; // not m->seed: that changes with every rnd()
     h = (h ^ h >> 15) * 0x2C1B3C6Du; h = (h ^ h >> 12) * 0x297A2D39u;
@@ -590,13 +591,14 @@ static int cpu(const void *state, const Match *m, int p) {
     if (m->tick >= TIME) return 0;
     if (k) return m->held[p] & 15;
     unsigned form = luck(m, p, 99, 0);
+    int skill = cpu_form(m, p);
     int all = 0, sides = 0; // ahead of the others: it gets lazy
     for (int s = 0; s < MAXP; s++) if (playing(m, s)) { all += g->tiles[s]; sides++; }
     int lead = all ? clampi((g->tiles[mine] * sides - all) * 25 / all, -5, 18) : 0;
-    if ((int)luck(m, p, 1, m->tick / 30) < IDLE + lead) return 0; // looks around for a moment
+    if ((int)luck(m, p, 1, m->tick / 30) < IDLE - skill * 4 + lead) return 0; // looks around for a moment
     for (int i = 0; i < ITEMS; i++) { // a present, if it's the nearest one to it, more or less
         const Item *it = &g->item[i];
-        int dx = it->x - x, dy = it->y - y, d = abs(dx) + abs(dy), go_on = it->kind && it->t > 15 && d < 110 && luck(m, p, it->x, it->y) < 60;
+        int dx = it->x - x, dy = it->y - y, d = abs(dx) + abs(dy), go_on = it->kind && it->t > 15 && d < 110 && (int)luck(m, p, it->x, it->y) < GRAB + skill * 6;
         for (int q = 0; q < MAXP && go_on; q++) if (q != p && m->here[q] && abs(g->p[q].x / ONE - it->x) + abs(g->p[q].y / ONE - it->y) < d - 15) go_on = 0;
         if (go_on) return d < 12 ? m->held[p] & 15 : go(dx, dy);
     }
@@ -605,7 +607,7 @@ static int cpu(const void *state, const Match *m, int p) {
     for (int i = 0; i < 8; i++) if (way[i][0] == a->dx && way[i][1] == a->dy) now = i;
     int tx = (int)luck(m, p, 4, m->tick / 150) * g->w * TILE / 100 - x, ty = (int)luck(m, p, 5, m->tick / 150) * g->h * TILE / 100 - y; // it likes some part of the field
     for (int i = 0; i < 8; i++) { // where is the most snow that isn't ours?
-        int turn = now < 0 ? 0 : abs((i - now + 12) % 8 - 4), v = (turn == 4 ? 0 : turn == 0 ? 16 : 8) + (way[i][0] * tx + way[i][1] * ty > 0 ? 6 : 0) + luck(m, p, 10 + i, m->tick / 20) * (NOISE + form / 8) / 100;
+        int turn = now < 0 ? 0 : abs((i - now + 12) % 8 - 4), v = (turn == 4 ? 0 : turn == 0 ? 16 : 8) + (way[i][0] * tx + way[i][1] * ty > 0 ? 6 : 0) + luck(m, p, 10 + i, m->tick / 20) * (NOISE - skill * 6 + form / 8) / 100;
         for (int j = 2; j < 16; j++) for (int s = -1; s < 2; s++) {
             int cx = x / TILE + way[i][0] * j - way[i][1] * s, cy = y / TILE + way[i][1] * j + way[i][0] * s;
             if (cx > 0 && cy > 0 && cx < g->w - 1 && cy < g->h - 1) v += g->tile[cy * MAXW + cx] == mine + 1 ? 0 : j < 8 ? 2 : 1;

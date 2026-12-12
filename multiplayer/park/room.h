@@ -2,7 +2,7 @@
 #pragma once
 #include <stddef.h>
 #include "park.h"
-#define PARK_VERSION 22 // add 1 when the rules of any game or the packets change: only equal versions play together
+#define PARK_VERSION 23 // add 1 when the rules of any game or the packets change: only equal versions play together
 #define SW 640
 #define SH 480
 // What a Miyoo sends the room (Row.in) is 16 bits: the game's buttons (GAME_KEYS), or one of these, which are never a game's button

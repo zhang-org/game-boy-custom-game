@@ -482,19 +482,22 @@ static int lane_ok(const Cross *g, int L, int x, int look) { // can you stand th
     if (l->kind == RIVER) return floe_at(l, x, HOP, -5) && floe_at(l, x + l->dir * l->speed * look / ONE, HOP + look, -3);
     return 1;
 }
+// How good it is this game (0144): cpu_form() (f, -2 to 2) makes each step about 1/8 fewer (or more) moments looking
+// around, hops without looking and misjudged hops. The how-to's sharp players don't use it
 static int think(const Cross *g, const Match *m, int p, int reckless, int sharp) {
     const Kid *q = &g->kid[p];
+    int f = cpu_form(m, p); // the % below are compared as luck * 8 < % * (8 - f): with f = 0 just luck < %
     if (!alive(g, m, p) || q->hop || g->end) return 0;
     int every = sharp ? 8 : EVERY + (int)luck(m, p, 0) % 6, now = m->tick + (int)luck(m, p, 1) % 16, turn = now / every;
     if (now % every) return 0; // let go between hops
-    if (!sharp && luck(m, p, turn + 7) % 100 < AROUND) return 0; // looking around
+    if (!sharp && luck(m, p, turn + 7) % 100 * 8 < (uint32_t)(AROUND * (8 - f))) return 0; // looking around
     const Lane *l = lane_at(g, q->lane);
     int x = q->x / ONE, y = sy(g, q->lane), behind = y > 132, look = sharp ? 18 : 3 + (int)luck(m, p, turn + 3) % 5;
-    int careless = reckless || (!sharp && luck(m, p, q->lane * 8 + q->x / ONE / 16 + 900) % 100 < (behind ? CARELESS * 3 / 2 : CARELESS));
+    int careless = reckless || (!sharp && luck(m, p, q->lane * 8 + q->x / ONE / 16 + 900) % 100 * 8 < (uint32_t)((behind ? CARELESS * 3 / 2 : CARELESS) * (8 - f)));
     int danger = (l->kind == ROAD && sleigh_at(l, x, 10, 4)) || (l->kind == RIVER && !floe_at(l, x + l->dir * l->speed * 16 / ONE, 16, -2));
     int can_up = sy(g, q->lane + 1) >= TOP_Y;
     if (can_up && !careless && lane_at(g, q->lane + 1)->kind != SNOW && sy(g, q->lane + 2) < TOP_Y && !danger) can_up = 0; // don't wait on a road or river at the top
-    if (can_up && !sharp && lane_at(g, q->lane + 1)->kind != SNOW && luck(m, p, q->lane * 8 + 901) % 100 < MISJUDGE && !lane_ok(g, q->lane + 1, x, look))
+    if (can_up && !sharp && lane_at(g, q->lane + 1)->kind != SNOW && luck(m, p, q->lane * 8 + 901) % 100 * 8 < (uint32_t)(MISJUDGE * (8 - f)) && !lane_ok(g, q->lane + 1, x, look))
         return BTN_UP; // misjudged it: hops right in front of a sleigh, or where there's no floe
     if (can_up && (careless || lane_ok(g, q->lane + 1, x, look)) && (behind || danger || reckless || sharp || luck(m, p, turn + 11) % 100 < 75)) return BTN_UP;
     if (danger) {

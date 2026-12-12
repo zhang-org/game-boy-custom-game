@@ -289,7 +289,8 @@ static int demo(const void *state, const Match *m, int p, int line) {
 }
 
 // A CPU waits a moment, slides, and lets go when it thinks it will stop a little before the edge. It misjudges by a lot:
-// often too early, sometimes too late (a splash). A first-time player beats it about half the time
+// often too early, sometimes too late (a splash). A first-time player beats it about half the time.
+// Its form (0144): how far off its aim is, an eighth less or more a step (and the scare of the water with it)
 static int luck(uint32_t seed, int a, int b, int n) { uint32_t h = (seed ^ a * 0x9E3779B1u ^ b * 0x85EBCA6Bu) * 0xC2B2AE35u; h = (h ^ h >> 15) * 0x27D4EB2Fu; return (int)((h ^ h >> 13) % (uint32_t)n); }
 static int cpu(const void *state, const Match *m, int p) {
     const Penguin *g = state;
@@ -300,6 +301,7 @@ static int cpu(const void *state, const Match *m, int p) {
     if (s->st != GO) return 0;
     int aim = luck(seed, p, 2, 40) - 12;                       // -12 to 27 pixels before the edge
     if (!luck(seed, p, 3, 6)) aim += 20 + luck(seed, p, 4, 30); // scared of the water
+    aim = aim * (8 - cpu_form(m, p)) / 8;
     return stops_at(g, s) < (g->edge - aim) * ONE ? BTN_A : 0;
 }
 

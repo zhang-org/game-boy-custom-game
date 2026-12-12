@@ -6,7 +6,8 @@
 // the back (or while they wind up at the snowman, sled raised). That hit knocks the sled away: then it's a normal yeti.
 // Purple yetis burst into 2 or 3 little ones when knocked out (the little ones are dizzy for a second first).
 // A yeti that reaches the snowman winds up for a moment (a "!"), then knocks off one of the snowman's 5 hearts and runs off.
-// Hit it while it winds up and the heart is saved. Five waves; waves 1 and 2 are busy from the start (0139).
+// Hit it while it winds up and the heart is saved. Five waves; waves 1 and 2 are busy from the start (0139), and 0144 made waves 2 to 5
+// harder (they were too easy): more yetis, closer together, a bit quicker, and a stronger King who calls his helpers sooner.
 // Wave 5 is the Yeti King: huge, with a health bar, and every few seconds he roars and helpers pop up from the snow.
 // Snowballs don't stop or push him, he only flashes (0140), and once he winds up at the snowman he can't be stopped.
 // Wave 3 or 4 has a twist, shown when it starts: "All little!", "Fast yetis!", "From the north only!" or "Big ones only!".
@@ -110,9 +111,10 @@ static int kind_for(const Defense *g, const Match *m, int i);
 static int full_hp(const Defense *g, int kind);
 static int wave_size(const Defense *g, const Match *m) {
     static const uint8_t base[WAVES] = { 5, 6, 6, 6, 0 }; // waves 1 and 2 were 3 and 4: a busier start (0139)
+    static const uint8_t extra[WAVES] = { 0, 1, 1, 2, 0 }; // 0144 (too easy): more in waves 2 to 4, growing less past about 5 people (big crowds were hard enough)
     int w = g->wave, b = m->endless ? endless_base(w) : base[clampi(w, 0, WAVES - 1)];
     if (king_wave(g, m)) return 1 + helpers(g, m); // the King and his first helpers; he calls more
-    int n = b * many(m) / 5;
+    int n = b * many(m) / 5 + (m->endless ? 0 : extra[clampi(w, 0, WAVES - 1)] * (many(m) < 12 ? many(m) : 12) / 5);
     if (m->endless && w >= 6) n = n * 3 / 2;     // from wave 7 the waves are 1.5 times longer (0141)
     if (m->endless && g->twist == T_BIG) {       // as many big ones as make the hits of a normal wave (0141), in pairs
         Defense plain = *g;
@@ -130,7 +132,7 @@ static int wave_size(const Defense *g, const Match *m) {
     return n < 2 ? 2 : n;
 }
 static int wave_gap(const Defense *g, const Match *m) { // frames between two yetis
-    static const uint8_t gap[WAVES] = { 150, 150, 150, 135, 40 }; // waves 1 and 2 were 180 and 165
+    static const uint8_t gap[WAVES] = { 150, 140, 130, 115, 36 }; // waves 1 and 2 were 180 and 165. 0144 (too easy): 150, 150, 150, 135, 40
     int w = g->wave, f = m->endless ? (king_wave(g, m) ? 40 : w < 2 ? 150 - 10 * w : w < 8 ? 180 - 10 * w : clampi(110 - 5 * (w - 8), 45, 110)) : gap[clampi(w, 0, WAVES - 1)]; // quicker from wave 9 (0141: was 2 a wave, down to 60)
     if (g->twist == T_LITTLE) f = f * 2 / 3;
     if (m->endless && w >= 6 && !king_wave(g, m)) f = f * 3 / 4; // from wave 7 the yetis come closer together too (0141), not only more of them
@@ -138,7 +140,7 @@ static int wave_gap(const Defense *g, const Match *m) { // frames between two ye
 }
 static int pace(const Defense *g, const Match *m) { // in percent
     int w = g->wave, more = m->endless ? 0 : clampi(crowd(m) - 2, 0, 4) * 3; // a little quicker with more people
-    int p = m->endless ? (w < 8 ? 100 + 4 * w + w * w / 5 : clampi(140 + 5 * (w - 8), 140, 250)) : 100 + 5 * w + more;
+    int p = m->endless ? (w < 8 ? 100 + 4 * w + w * w / 5 : clampi(140 + 5 * (w - 8), 140, 250)) : 100 + 6 * w + more; // 0144: 5 a wave
     if (m->endless && g->twist == T_LITTLE) return p * 120 / 100 < 250 ? p * 120 / 100 : p > 250 ? p : 250; // "All little!" quicker too, but not past 250% (0141)
     return g->twist == T_FAST ? p * 120 / 100 : p;
 }
@@ -539,7 +541,7 @@ static void step(void *state, Match *m) {
             else g->to_spawn = clampi((g->to_spawn + g->group / 2) / g->group, f == S_PAIRS ? 1 : parts_n, f == S_ESCORT ? 12 : 16) * g->group; // whole groups
             g->group_left = 0; g->group_wait = f == S_PUSH ? PUSH_WARN + 1 : 20; g->spot = -1;
         }
-        if (king_wave(g, m)) g->king_full = many(m) * (11 + clampi(crowd(m) - 4, 0, 6) / 2) / 5 + (m->endless ? g->wave : 0); // stronger with more people (and in endless every time: was 2 * wave before he stopped being pushed, 0140)
+        if (king_wave(g, m)) g->king_full = many(m) * ((m->endless ? 11 : 12) + clampi(crowd(m) - 4, 0, 6) / 2) / 5 /* 0144: 12 in the 5 waves, was 11 */ + (m->endless ? g->wave : 0); // stronger with more people (and in endless every time: was 2 * wave before he stopped being pushed, 0140)
         sfx(m, SFX_WHISTLE, EVERYONE);
         return;
     }

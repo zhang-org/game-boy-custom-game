@@ -385,11 +385,13 @@ static int look_around(const Find *g, const Match *m, uint32_t s, int p) { // dr
     int i = luck(s, p, 20 + g->t / 100, g->count);
     return go_to(g, p, elf_x(g, m, i), g->ey[i] + 12);
 }
+// How good it is this game (0144): cpu_form() (f, -2 to 2) makes each step spot the elf about 1/8 sooner (or later)
 static int cpu(const void *state, const Match *m, int p) {
     const Find *g = state;
     uint32_t s = m->seed + g->level * 977 + m->luck;
     if (g->phase != HUNT || g->frozen[p]) return g->phase == INTRO_P ? look_around(g, m, s, p) : 0;
-    int seen = 120 + luck(s, p, 1, 240) + luck(s, p, 2, 240) + g->count * 10; // about 3 to 12 seconds
+    int seen = 120 + luck(s, p, 1, 240) + luck(s, p, 2, 240) + g->count * 10, f = cpu_form(m, p); // about 3 to 12 seconds
+    seen -= f * seen / 8;
     if (g->t < seen) return look_around(g, m, s, p);
     int d = luck(s, p, 3, 3) ? -1 : decoy(g, s, p);   // one in three times a wrong guess first
     if (d >= 0 && !g->misses[p]) return press_on(g, m, p, d, seen);

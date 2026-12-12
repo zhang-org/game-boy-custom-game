@@ -373,8 +373,11 @@ static int think(const Climb *g, const Match *m, int p, Way w) {
     if ((dx > 0) == (c->vx > 0) && c->vx && abs(dx) <= stop + ONE) return 0; // let go and glide in
     return dx > 0 ? BTN_RIGHT : BTN_LEFT;
 }
+// How good it is this game (0144): cpu_form() (f, -2 to 2) makes each step about 1/8 quicker (or slower) to steer, and about
+// 1/8 fewer (or more) bounces on the same bar and jumps right past the bar
 static int cpu(const void *state, const Match *m, int p) {
-    return think(state, m, p, (Way){ CPU_REACH, CPU_BEST, CPU_IDLE, CPU_SLOW, CPU_ERR, CPU_MISS, -1 });
+    int f = cpu_form(m, p);
+    return think(state, m, p, (Way){ CPU_REACH, CPU_BEST, CPU_IDLE - f * CPU_IDLE / 8, CPU_SLOW - f * CPU_SLOW / 8, CPU_ERR, CPU_MISS - f * CPU_MISS / 8, -1 });
 }
 // 4 people play. Line 0: steering up the bars. Line 1: they go for the cookies. Line 2: for the jack-in-the-boxes
 static int demo(const void *state, const Match *m, int p, int line) {

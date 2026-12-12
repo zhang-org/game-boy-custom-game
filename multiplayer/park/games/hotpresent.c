@@ -744,7 +744,9 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return away(g, m, p, to) | (d < 34 && (!u->wait || u->wait > DASH_WAIT - 10) ? BTN_B : 0);
 }
 
-// ---- a CPU player. It decides again a few times a second and holds its buttons until then, like a person
+// ---- a CPU player. It decides again a few times a second and holds its buttons until then, like a person.
+// How weak it is this game (0 to 99, was its own luck) now comes from its form (0144): 49 for an average CPU, 24 less or more a step.
+// Weaker: more often it doesn't know what to do, throws and dashes less often, and lets them come closer before it strolls off
 static unsigned luck(const Match *m, int p, unsigned what, unsigned when) { // 0 to 99. The same numbers give the same luck, all game long
     unsigned game = m->luck, h = what * 0x9E3779B1u ^ (when + 1) * 0x85EBCA6Bu ^ (game * 10 + p + 1) * 0xC2B2AE35u; // not m->seed: that changes with every rnd()
     h = (h ^ h >> 15) * 0x2C1B3C6Du; h = (h ^ h >> 12) * 0x297A2D39u;
@@ -755,7 +757,7 @@ static int cpu(const void *state, const Match *m, int p) {
     const Hot *g = state;
     const Guy *u = &g->guy[p];
     int k = (m->tick + p * 5) % 8, has = holding(g, p), to = -1, best = 1 << 30, x = u->x / ONE, y = u->y / ONE;
-    unsigned form = luck(m, p, 99, 0);
+    unsigned form = (unsigned)(49 - cpu_form(m, p) * 24); // 1 to 97: higher is weaker
     int lead = 0, all = 0; // more hearts than the others: it gets careless
     for (int q = 0; q < MAXP; q++) if (q != p && alive(g, m, q)) { lead += u->lives - g->guy[q].lives; all++; }
     if (all) lead = clampi(lead / all, -1, 2);

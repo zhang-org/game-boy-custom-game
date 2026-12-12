@@ -376,7 +376,8 @@ static int plan(const Invaders *g, const Match *m, int p, int miss, int lazy, in
     if (abs(aim - x) < 8 && m->tick % 12 < 3 && luck(m, p, m->tick / 12, 100) >= lazy) b |= BTN_A;
     return b;
 }
-static int cpu(const void *state, const Match *m, int p) { return plan(state, m, p, 8, 40, 35, 0); }
+// Its form (0144): about 1/8 better or worse a step at aiming (miss), throwing when it can (lazy) and stepping aside from bells (careful)
+static int cpu(const void *state, const Match *m, int p) { int f = cpu_form(m, p); return plan(state, m, p, 8 - f, 40 - f * 5, 35 + f * 4, 0); }
 // Line 0: everyone walks and throws. Line 1: seat 0 and 1 stand behind walls. Line 2: everyone plays
 static int demo(const void *state, const Match *m, int p, int line) { return plan(state, m, p, 6, 30, 70, line == 1 && p < 2); }
 

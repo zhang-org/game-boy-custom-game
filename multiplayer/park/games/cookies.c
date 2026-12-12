@@ -505,6 +505,8 @@ static unsigned luck(const Match *m, int p, unsigned what, unsigned when) { // 0
     h = (h ^ h >> 15) * 0x2C1B3C6Du; h = (h ^ h >> 12) * 0x297A2D39u;
     return (h ^ h >> 15) % 100;
 }
+// How good it is this game (0144): cpu_form() (sk, -2 to 2) makes each step about 1/8 less (or more) standing and looking,
+// on top of its own calm (luck 99), and it steps away from coal about 1/8 more (or less) often
 static int cpu(const void *state, const Match *m, int p) {
     const Cookies *g = state;
     const Man *a = &g->man[p];
@@ -513,11 +515,12 @@ static int cpu(const void *state, const Match *m, int p) {
     int lead = 0; // ahead of the others: it gets lazy
     for (int q = 0; q < MAXP; q++) if (m->here[q]) lead += m->score[p] - m->score[q];
     lead = clampi(lead, -8, 25);
-    if (a->stun > 6 || (int)luck(m, p, 1, m->tick / 40) < 44 + (int)luck(m, p, 99, 0) / 8 + lead) return 0; // stands and looks almost half the time
+    int sk = cpu_form(m, p), calm = 44 + (int)luck(m, p, 99, 0) / 8, dodge = 35 + sk * 35 / 8;
+    if (a->stun > 6 || (int)luck(m, p, 1, m->tick / 40) < calm - sk * calm / 8 + lead) return 0; // stands and looks almost half the time
     for (int i = 0; i < ITEMS; i++) { // away from coal, if it sees it
         const Item *it = &g->item[i];
         int dx = it->x / ONE - x, dy = y - it->y / ONE;
-        if (it->kind == COAL && abs(dx) < 17 && dy > 0 && dy < 70 && !a->safe && luck(m, p, i, it->vy) < 35) return x < 30 ? BTN_RIGHT : x > g->w - 30 ? BTN_LEFT : dx > 0 || (!dx && keep & BTN_LEFT) ? BTN_LEFT : BTN_RIGHT;
+        if (it->kind == COAL && abs(dx) < 17 && dy > 0 && dy < 70 && !a->safe && (int)luck(m, p, i, it->vy) < dodge) return x < 30 ? BTN_RIGHT : x > g->w - 30 ? BTN_LEFT : dx > 0 || (!dx && keep & BTN_LEFT) ? BTN_LEFT : BTN_RIGHT;
     }
     for (int q = 0; q < MAXP; q++) { // somebody close by with cookies: now and then a jump at their head
         const Man *b = &g->man[q];

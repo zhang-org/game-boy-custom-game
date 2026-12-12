@@ -928,10 +928,12 @@ static unsigned luck(const Match *m, int p, unsigned what, unsigned when) { // 0
 enum { RUSHER, THROWER, HUNTER, WANDERER, STYLES };
 static int style(const Match *m, int p) { return (int)(luck(m, MAXP, 30, 0) + p) % STYLES; }
 enum { CPU_JAB = 48, CPU_TILT = 62, CPU_SMASH = 45 }; // close by, every 10 frames: luck below CPU_JAB a jab, below CPU_TILT a tilt or smash; CPU_SMASH % of those are smashes
+// How good it is this game (0144): cpu_form() (sk, -2 to 2) makes each step about 1/8 fewer (or more) mistakes off the stage,
+// moments standing still and swings from too far away, and shields or rolls a bit more (or less). The style and form above stay
 static int cpu(const void *state, const Match *m, int p) {
     const Brawl *g = state;
     const Man *q = &g->man[p];
-    int now = m->tick + (int)luck(m, p, 1, 0), held = m->held[p], form = luck(m, p, 2, 0), pace = 2 + (luck(m, p, 31, 0) < 30);
+    int now = m->tick + (int)luck(m, p, 1, 0), held = m->held[p], form = luck(m, p, 2, 0), pace = 2 + (luck(m, p, 31, 0) < 30), sk = cpu_form(m, p);
     int off = q->x < (g->left - 2) * ONE || q->x > (g->right + 2) * ONE || (q->y > FLOOR_Y * ONE && !q->ground);
     if (now % pace && !off) return held; // thinks every 2 frames (some every 3); off the stage, every frame
     if (!still_in(g, m, p) || q->resp || g->end) return 0;
@@ -946,7 +948,8 @@ static int cpu(const void *state, const Match *m, int p) {
     // off the stage: back to the middle. Now and then it gets it wrong, or waits too long
     if (off) {
         int way = x < g->w / 2 ? BTN_RIGHT : BTN_LEFT;
-        if ((int)luck(m, p, 4, now / 40) < 12 + form / 10) return luck(m, p, 5, now / 40) < 50 ? 0 : way ^ (BTN_LEFT | BTN_RIGHT);
+        int lost = 12 + form / 10;
+        if ((int)luck(m, p, 4, now / 40) < lost - sk * lost / 8) return luck(m, p, 5, now / 40) < 50 ? 0 : way ^ (BTN_LEFT | BTN_RIGHT);
         if (q->vy > 0 && y > FLOOR_Y - 24) {
             if (q->jumps && !(held & BTN_X)) return way | BTN_X;
             if (!q->jumps && q->lift && !(held & BTN_B) && y > FLOOR_Y - 14) return way | BTN_UP | BTN_B;
@@ -982,13 +985,15 @@ static int cpu(const void *state, const Match *m, int p) {
     if (held & LR) return danger && q->shield > SHIELD / 3 && luck(m, p, 16, now / 20) < 60 ? held & LR : 0;
     if (danger && q->ground) {
         unsigned r = luck(m, p, 17, now / 20);
-        if (r < 8 + (unsigned)form / 12) return BTN_L;
-        if (r < 13 + (unsigned)form / 12 && !q->roll_cool) return BTN_R | toward; // rolls past them
+        int shield = 8 + form / 12, roll = 13 + form / 12;
+        if ((int)r < shield + sk * shield / 8) return BTN_L;
+        if ((int)r < roll + sk * roll / 8 && !q->roll_cool) return BTN_R | toward; // rolls past them
     }
-    if ((int)luck(m, p, 9, now / 50) < 8 + (int)luck(m, p, 35, 0) % 8) return 0; // stands still for a moment
+    int idle = 8 + (int)luck(m, p, 35, 0) % 8;
+    if ((int)luck(m, p, 9, now / 50) < idle - sk * idle / 8) return 0; // stands still for a moment
     if (!q->throw_cool && !ball_out(g, p) && abs(dy) < 12 && abs(dx) > 30 && abs(dx) < 150 && (int)luck(m, p, 11, now) < (way == THROWER ? (count_in(g, m) > 4 ? 2 : 3) : 1)) return toward | BTN_B;
         // a snowball: a thrower about every 1.5 s (2 s in a crowd), the others now and then. 0139 round 2: every 20 frames knocked people out
-    int reach = 19 + (int)luck(m, p, 36, now / 90) % 7, calm = (way == THROWER || way == WANDERER) && count_in(g, m) > 3 ? 8 : 0; // from more than about 20 away it misses
+    int reach = 19 + (int)luck(m, p, 36, now / 90) % (7 - sk), calm = (way == THROWER || way == WANDERER) && count_in(g, m) > 3 ? 8 : 0; // from more than about 20 away it misses
     if (abs(dx) < reach && abs(dy) < 14 && !q->atk) { // close: a jab, a tilt, now and then a smash (the direction pressed with A), or up when they're above
         unsigned r = luck(m, p, 12, now / 10);
         if (!facing) return toward;

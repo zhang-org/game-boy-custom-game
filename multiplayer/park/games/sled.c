@@ -513,6 +513,7 @@ static int demo(const void *state, const Match *m, int p, int line) {
 }
 
 // A CPU jumps a bit early or late, holds A for a random time, and forgets quite a few logs (about a third), so a first-time player beats it about half the time.
+// Its form (0144, cpu_form -2 to 2, in place of its own skill luck): each step forgets 4 in 100 fewer or more logs (31.5 in 100 at 0, as the average was)
 // Now and then it hops in a free stretch for nothing. Well ahead of the others it takes it easy.
 // "Luck" comes from the hill (new every race, and the same all race long: step() never calls rnd()), the seat and what is next on it
 static int luck(uint32_t seed, int a, int b, int n) { uint32_t h = (seed ^ a * 0x9E3779B1u ^ b * 0x85EBCA6Bu) * 0xC2B2AE35u; h = (h ^ h >> 15) * 0x27D4EB2Fu; return (int)((h ^ h >> 13) % (uint32_t)n); }
@@ -527,7 +528,7 @@ static int cpu(const void *state, const Match *m, int p) {
         if (kind != ICE && kind != RAMP && kind != STAR && g->thing[next].x - (kind == DRIFT ? g->thing[next].size : 0) > x) { near = g->thing[next].x - (kind == DRIFT ? g->thing[next].size : 0) - x; break; }
     }
     for (int q = 0; q < MAXP; q++) if (q != p && m->here[q]) { others++; rest += (g->r[q].x >> 8) - x; }
-    int easy = rest < -40 * others, skill = luck(race, 1, 1, 4), miss = luck(race, next, 2, 100) < MISS - skill * 3 + easy * 15, lead = 16 + r->v / 40 + luck(race, next, 3, 31) - 14; // sometimes asleep, sometimes too early or late
+    int easy = rest < -40 * others, miss = luck(race, next, 2, 100) * 2 < 2 * MISS - 9 - cpu_form(m, p) * 8 + easy * 30, lead = 16 + r->v / 40 + luck(race, next, 3, 31) - 14; // sometimes asleep, sometimes too early or late
     if (near < lead && (!miss || near < 4)) jump = 1;
     if (luck(race, next, 4, 100) < 8 && near > 175 + luck(race, next, 5, 50) && r->land > 16 + luck(race, next, 6, 30) && m->tick > 60) jump = 1; // a hop for nothing
     if (!r->air) return !r->down && (held ? r->buffer > 0 : jump && r->land >= 6) ? BTN_A : 0;

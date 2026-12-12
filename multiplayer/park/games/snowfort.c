@@ -698,11 +698,12 @@ static int wall_between(const Fort *g, int x, int y, int dx, int dy, int d) { //
     }
     return 0;
 }
+// Its form (0144): 50 + cpu_form * 12 (26 to 74, the higher the better: it sees more snowballs, throws more and more carefully, minds the cold sooner), no longer its own luck 0 to 99
 static int cpu(const void *state, const Match *m, int p) {
     static const uint8_t keys[8] = { BTN_RIGHT, BTN_RIGHT | BTN_DOWN, BTN_DOWN, BTN_DOWN | BTN_LEFT, BTN_LEFT, BTN_LEFT | BTN_UP, BTN_UP, BTN_UP | BTN_RIGHT };
     const Fort *g = state;
     const Man *q = &g->man[p];
-    int now = m->tick + (int)luck(m, p, 1, 0), t = m->tick, held = m->held[p], form = luck(m, p, 2, 0), x = q->x / ONE, y = q->y / ONE, best = NOBODY, near = 1 << 30, many = m->players > 2; // with many it takes its time: snowballs come from everywhere
+    int now = m->tick + (int)luck(m, p, 1, 0), t = m->tick, held = m->held[p], form = 50 + cpu_form(m, p) * 12, x = q->x / ONE, y = q->y / ONE, best = NOBODY, near = 1 << 30, many = m->players > 2; // with many it takes its time: snowballs come from everywhere
     if (now % 4) return held;
     if (g->end > GRACE) return 0;
     if (!q->hearts) return 0; // out: nothing to do

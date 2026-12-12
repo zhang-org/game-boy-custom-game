@@ -280,12 +280,14 @@ static int act(const Relay *g, const Match *m, int p, int every, int phase, int 
     if (receiver(g, t) == p && g->grab[t] == NONE && at && to_go(g, t) <= at) return m->held[p] & BTN_A ? 0 : BTN_A;
     return 0;
 }
-// A weak CPU: mashes a bit slower than a person, takes a breather now and then, and gets about half the handoffs right
+// A weak CPU: mashes a bit slower than a person, takes a breather now and then, and gets about half the handoffs right.
+// Its form for this game (0144, cpu_form -2 to 2): each step mashes about 1/8 faster or slower and gets 6 in 100 more or fewer handoffs right
 static int cpu(const void *state, const Match *m, int p) {
     const Relay *g = state;
-    int t = team_of(m, p), every = 8 + (int)(luck(m, p, 1) % 3), plan = (int)(luck(m, p, 50 + g->leg[t]) % 100);
+    int form = cpu_form(m, p), t = team_of(m, p), every = 8 + (int)(luck(m, p, 1) % 3), plan = (int)(luck(m, p, 50 + g->leg[t]) % 100);
+    every -= form * every / 8;
     if (luck(m, p, m->tick / 90 + 100) % 100 < 20) every += 5; // tired for a moment
-    int at = plan < 50 ? 10 + (int)(luck(m, p, 70 + g->leg[t]) % 26) : plan < 78 ? 46 + (int)(luck(m, p, 90 + g->leg[t]) % 24) : 0;
+    int at = plan < 50 + form * 6 ? 10 + (int)(luck(m, p, 70 + g->leg[t]) % 26) : plan < 78 ? 46 + (int)(luck(m, p, 90 + g->leg[t]) % 24) : 0;
     return act(g, m, p, every, (int)(luck(m, p, 2) % 8), at);
 }
 // line 0: everyone mashes, line 1: perfect passes on the green, line 2: too early on the yellow

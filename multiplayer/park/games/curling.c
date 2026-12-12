@@ -509,7 +509,8 @@ static int player(const Curl *g, const Match *m, int p, int aim_err, int power_e
     target = clampi(target, 60, FULL - 30);
     return g->dir > 0 && g->power >= target ? 0 : BTN_A;
 }
-static int cpu(const void *state, const Match *m, int p) { return player(state, m, p, 28, 130, 5, -1); }
+// How good it is this game (0144): cpu_form() (f, -2 to 2) makes each step aim and throw about 1/8 closer (or farther off)
+static int cpu(const void *state, const Match *m, int p) { int f = cpu_form(m, p); return player(state, m, p, 28 - f * 28 / 8, 130 - f * 130 / 8, 5, -1); }
 static int demo(const void *state, const Match *m, int p, int line) { return player(state, m, p, 12, 50, 0, line); }
 
 static int fun(const void *state, const Match *m, char *t, int size) { // the closest stone of the game

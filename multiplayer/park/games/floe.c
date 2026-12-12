@@ -845,21 +845,23 @@ static int demo(const void *state, const Match *m, int p, int line) {
 // Now and then it goes for a present; when it's next to one it grabs it, and it carries it slowly toward the sack. A dash now and then.
 // Big presents (0139): it often comes to help someone who holds one alone, now and then takes hold of one itself, and lets go
 // when nobody comes for a while or the floe tips.
+// Its form (0144) makes it stand still less or more often, notice a tilt sooner or later and grab a present quicker or slower: mildly.
 enum { WANTS = 20 }; // % of the time a CPU is after a present
 static int cpu(const void *state, const Match *m, int p) {
     const Floe *g = state;
     const Guy *u = &g->guy[p];
     if (u->wet) return 0;
     unsigned now = m->tick / 28;
+    int form = cpu_form(m, p);
     const Gift *mine = u->carry ? &g->gift[u->carry - 1] : NULL;
     int alone = mine && mine->big && grips(mine) < 2, start = luck(m, p, 12, now / 8) < 25;
     if (alone && (mine->t > PATIENCE / 2 + (int)luck(m, p, 11, now / 8) * 2 || g->mag > TIPPY)) return m->held[p] & BTN_A ? 0 : BTN_A; // nobody came: let go
     int wants = u->carry || luck(m, p, 5, now / 8) < WANTS || (lone_big(g, u, 100) >= 0 && luck(m, p, 10, now / 4) < 50); // after a present for a while
-    if (wants && !u->carry && luck(m, p, 7, m->tick / 10) < 15 && (fetch_or_start(g, m, p, start) & BTN_A)) return BTN_A; // slow to grab
+    if (wants && !u->carry && (int)luck(m, p, 7, m->tick / 10) < 15 + form * 2 && (fetch_or_start(g, m, p, start) & BTN_A)) return BTN_A; // slow to grab
     int k = (m->tick + p * 7) % 28;
     if (k) return m->held[p] & ~(BTN_A | BTN_B);
-    if (luck(m, p, 1, now) < 30) return 0;
-    int x = u->x / ONE, y = u->y / ONE, tx, ty, care = LEVEL - 60 + (int)luck(m, p, 2, now / 5), b = -1;
+    if ((int)luck(m, p, 1, now) < 30 - form * 4) return 0;
+    int x = u->x / ONE, y = u->y / ONE, tx, ty, care = LEVEL - 60 - form * 12 + (int)luck(m, p, 2, now / 5), b = -1;
     spot(g, m, p, m->tick / 600 * 40 + (int)luck(m, p, 3, now / 10) / 4, &tx, &ty);
     if (g->mag > care) uphill(g, 25 + (int)luck(m, p, 4, now / 4) / 2, &tx, &ty);
     else if (wants) {

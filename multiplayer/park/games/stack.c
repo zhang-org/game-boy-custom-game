@@ -509,15 +509,16 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return t % (line ? 40 : 20) < 8 ? BTN_UP : 0;
 }
 
-// ---- the CPU players: they think first, turn and move press by press, and are not very tidy
+// ---- the CPU players: they think first, turn and move press by press, and are not very tidy.
+// Their form (0144, cpu_form -2 to 2): each step thinks and presses about 1/8 quicker or slower, and is about 1/8 tidier or sloppier
 static uint32_t luck(const Match *m, int p, int k) { uint32_t h = (m->seed ^ (uint32_t)k * 2246822519u) + (uint32_t)(p + 1) * 2654435761u; h = (h ^ h >> 15) * 3266489917u; return (h ^ h >> 13) & 0xFFFF; }
 static int cpu(const void *state, const Match *m, int p) {
     const Stack *g = state;
     const Piece *q = &g->piece[p];
-    int born = g->landing[p].t, age = m->tick - born - WAIT, slow = (int)luck(m, p, 0) % 5, every = 15 + slow, was = m->held[p], high = 0; // born: also the number of this present
+    int born = g->landing[p].t, age = m->tick - born - WAIT, slow = (int)luck(m, p, 0) % 5, form = cpu_form(m, p), every = (15 + slow) * (8 - form) / 8, was = m->held[p], high = 0; // born: also the number of this present
     if (q->wait || g->done || g->lost) return 0;
     for (int x = 0; x < g->cols && !high; x++) high = g->cell[clampi(8 - g->people, 4, 6)][x] != 0; // hurry up
-    age -= (30 + (int)luck(m, p, born) % 30) / (1 + high);
+    age -= (30 + (int)luck(m, p, born) % 30) * (8 - form) / 8 / (1 + high);
     if (age < 0) return 0;
     int at = age % every, side = was & (BTN_LEFT | BTN_RIGHT);
     if (at && (at != 6 || !side)) return was & (BTN_DOWN | (at < 6 ? 63 : BTN_LEFT | BTN_RIGHT));
@@ -548,7 +549,7 @@ static int cpu(const void *state, const Match *m, int p) {
                     if (k < g->cols - 1) bump += abs(h[k] - r) * sign;
                     if (h[k] - (l > r ? l : r) >= 2) bump += 3 * sign; // a well: lower than both sides
                 }
-            v = v * 4 / n - bump * 6 + (rows ? 60 : 0) - abs(x + size / 2 - q->home) * (high ? 1 : 4) - abs(x - q->x) * 3 - (turn != q->turn) * 4 + (int)luck(m, p, born * 128 + x * 4 + turn) % (high ? 10 : 16);
+            v = v * 4 / n - bump * 6 + (rows ? 60 : 0) - abs(x + size / 2 - q->home) * (high ? 1 : 4) - abs(x - q->x) * 3 - (turn != q->turn) * 4 + (int)luck(m, p, born * 128 + x * 4 + turn) % ((high ? 10 : 16) * (8 - form) / 8);
             for (int o = 0; o < MAXP; o++) if (o != p && m->here[o] && !g->piece[o].wait && g->piece[o].y > q->y && abs(g->piece[o].x - x) < 3) v -= 25; // someone else is already going there
             if (v > best) { best = v; to_x = x; to_turn = turn; deep = y; }
         }

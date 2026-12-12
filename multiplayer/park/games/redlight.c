@@ -361,7 +361,8 @@ static int demo(const void *state, const Match *m, int p, int line) {
 // and it stops a moment after the warning, sometimes too late for a short one. About one warning in three it doesn't look (more just
 // after a fake-out: it thinks he's faking again), and then it is caught a bit more than half the time (0132: caught more often, about
 // twice a game; it sets off a little quicker to make up for it, so a casual player still beats one about half the time). It rings its bell only now and then, when someone is far ahead
-// (in teams: when the other team's last one on the way is far ahead of its own team's last one, 0143)
+// (in teams: when the other team's last one on the way is far ahead of its own team's last one, 0143).
+// Its form (0144), on top of its pace: it misses a warning an eighth less or more often a step, and stops a bit sooner or later after one
 static int cpu(const void *state, const Match *m, int p) {
     const Yard *g = state;
     uint32_t now = m->seed; // a new one whenever Santa does something, so every time they decide again
@@ -385,8 +386,9 @@ static int cpu(const void *state, const Match *m, int p) {
         return b | BTN_RIGHT;
     }
     if (g->phase == LOOK) return g->t < GRACE - 10 + luck(now, p, 10, 24) ? b | go : b; // still going: it didn't look, caught or just in time
-    if (g->phase == TURN && luck(now, p, 8, 100) < (g->faked ? 2 * CARELESS : CARELESS)) return b | go;
-    return g->t < 14 + luck(now, p, 9, 30) ? b | go : b; // the warning: it lets go a moment later
+    int form = cpu_form(m, p);
+    if (g->phase == TURN && luck(now, p, 8, 100) < (g->faked ? 2 * CARELESS : CARELESS) * (8 - form) / 8) return b | go;
+    return g->t < 14 - form * 3 + luck(now, p, 9, 30) ? b | go : b; // the warning: it lets go a moment later
 }
 
 static int result(const void *state, const Match *m, int p, char *t, int size) { // the winner's time, the others' gap to it, or how far to go

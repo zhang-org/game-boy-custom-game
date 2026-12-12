@@ -1177,7 +1177,7 @@ static void draw_miyoo(int x, int y, int unused) { // 130x128. unused: buttons t
     rect(x + 2, y + 1, 126, 125, RGB(232, 236, 244)); rect(x + 1, y + 2, 128, 122, RGB(232, 236, 244));
     rect(x + 3, y + 3, 124, 94, RGB(24, 24, 40));
     for (int i = 0; i < 90; i++) memcpy(small + (y + 5 + i) * GW + x + 5, demo_px[i], sizeof demo_px[i]);
-    rect(cx - 12, cy - 4, 25, 9, RGB(48, 48, 64)); rect(cx - 4, cy - 12, 9, 25, RGB(48, 48, 64));
+    if ((unused & 15) != 15) { rect(cx - 12, cy - 4, 25, 9, RGB(48, 48, 64)); rect(cx - 4, cy - 12, 9, 25, RGB(48, 48, 64)); } // no D-pad when the game has no use for it (Stop the Clock, 0144)
     if (b & BTN_LEFT) rect(cx - 11, cy - 3, 7, 7, RGB(248, 200, 32));
     if (b & BTN_RIGHT) rect(cx + 5, cy - 3, 7, 7, RGB(248, 200, 32));
     if (b & BTN_UP) rect(cx - 3, cy - 11, 7, 7, RGB(248, 200, 32));

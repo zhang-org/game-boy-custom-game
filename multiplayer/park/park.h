@@ -93,7 +93,7 @@ typedef struct {
     int (*result)(const void *state, const Match *m, int p, char *t, int size); // instead of .shows: write anything short (at most 50 px) for person p. 0: nothing
     int balance;            // 1: when played in random teams, the room adds a CPU to the smaller team so both are the same size (if one fits in .max), and takes it away after.
                             // Not when the host chose the teams by hand: then uneven teams are on purpose (but see .add_up). A game's own help for the smaller team stays
-    int unused;             // BTN_A and/or BTN_B if the game never uses that button: the how-to picture of the Miyoo leaves it out
+    int unused;             // BTN_A and/or BTN_B if the game never uses that button: the how-to picture of the Miyoo leaves it out. All four directions: no D-pad
     const char *own;        // team games: the unit of m->own[p], "goals", "points", "cookies". NULL: the people have no number of their own (see TEAM RESULTS below)
     int own_time;           // 1: m->own[p] is a time in frames, smaller is better, shown like "12.4 s" (Reindeer Relay's splits, 0134). OWN_NONE still shows "-", last
     int even;               // 1 (with TEAMS_ALWAYS and .balance): the teams are always the same size, so always random teams; nobody chooses by hand (Curling: 1 v 1 or 2 v 2, 0134)
@@ -167,6 +167,14 @@ int count_here(const Match *m);
 void team_sum(Match *m);                        // in teams: everyone's m->score becomes their team's m->own added up (OWN_NONE counts 0). People who left still count. See ADDING UP
 int place_points(const Match *m, int place);    // a finishing place (1 is first) as points: with N players (m->players) 1st gets N, 2nd N-1 ... at least 1. 0 or less: 0 (didn't finish)
 static inline int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+// A CPU's form in this game (0144): -2 (an off day) to +2 (good at this game), the same all game long, new every game.
+// Mostly -1 to 1 (2 in 9 get -2 or +2), and 0 on average, so the CPUs together are as strong as before but differ from each other.
+// Every cpu() uses it to make its own skill (reach, reaction, timing, mistakes) a bit better or worse: about 10 to 15% a step.
+static inline int cpu_form(const Match *m, int p) {
+    uint32_t h = ((uint32_t)m->luck ^ (uint32_t)(p + 1) * 2654435761u) * 2246822519u;
+    h = (h ^ h >> 15) * 3266489917u; h ^= h >> 13;
+    return (int)(h % 3) + (int)(h / 3 % 3) - 2;
+}
 
 // ---- for draw(). Everything is cut off at the picture's edge. Sprites and centered text: x, y is the MIDDLE.
 #define RGB(r, g, b) ((uint16_t)((r) >> 3 << 11 | (g) >> 2 << 5 | (b) >> 3))

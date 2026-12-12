@@ -341,7 +341,7 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return gap >= 7 + p * 2 ? next_foot(s) : 0;
 }
 
-// A CPU has a form for each race (luck 5: 0 is its best day, 99 its worst). It mashes steadily, a stroke every 5 to 23 frames (slower on a
+// A CPU has a form for each race (0144: from cpu_form, 26 is its best day, 74 its worst, 50 most often; it was luck 0 to 99). It mashes steadily, a stroke every 5 to 23 frames (slower on a
 // bad day), now and then hits the same foot twice (which does nothing) or takes a short rest. Because the form changes from race to race,
 // a better player wins more often, step by step: sim.sh against a mashing bot (build/skate-bots/mash.c), a sloppy beginner (about 5
 // strokes a second, looking away now and then) wins about 40%, a steady one (7 a second) about 80%, a fast one nearly always.
@@ -350,7 +350,7 @@ static int luck(const Match *m, int p, int a, int b, int n) { uint32_t h = ((uin
 static int cpu(const void *state, const Match *m, int p) {
     const Skate *g = state;
     const Skater *s = &g->s[p];
-    int gap = m->tick - s->last, form = luck(m, p, 5, 0, 100), n = s->strokes;
+    int gap = m->tick - s->last, form = 50 - cpu_form(m, p) * 12, n = s->strokes; // 0144: the form is cpu_form (26 to 74, each step about 1/8 faster or slower), no longer its own luck
     if (s->fin) return 0;
     int want = CPU_GAP + form * CPU_GAP_BAD / 100 + luck(m, p, 4, n, 5) - 2, r = luck(m, p, 3, n, 1000);
     if (r < CPU_REST) want += 20 + r; // a short rest

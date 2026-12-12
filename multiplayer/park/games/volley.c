@@ -752,12 +752,15 @@ static int demo(const void *state, const Match *m, int p, int line) {
 }
 // A normal ball (a bump, a set, a plain over or serve, before a long rally gets fast) a CPU almost always reaches and passes (0136).
 // Against a spike or a power serve it starts to run a moment late and sees where it comes down a bit wrong (another guess for every touch), so it often stands a step off.
+// Its form (0144, cpu_form -2 to 2): each step starts to run about 1/8 sooner or later and stands about 1/8 nearer or further off against a spike,
+// and waits for the top of the jump 3 in 100 more or less often (play()'s timed)
 static int cpu_late(const Volley *g, const Match *m, int p, int late) { // late: it sees the game that many frames late (for bots)
+    int form = cpu_form(m, p);
     int ahead = clampi(g->pts[g->side[p]] - g->pts[!g->side[p]], 0, 3), more = clampi(members(g, m, g->side[p]) - 1, 0, 4); // more: friends (a team passes well to itself, so each CPU of a bigger team is weaker)
     int now = g->hits * 64 + g->rallies; // a new guess for every touch and every serve
     int normal = g->phase == RALLY && !g->fast && g->overs <= LATE && luck(m, p, 10, now) < 97; // 3 in 100 it slips up
-    if (g->phase == RALLY && !normal && m->tick - g->since < SLOW + more * SLOWER - late) return 0;
-    int size = MISS + more * MISSER + ahead * 4, ex = ((int)luck(m, p, 1, now) - 50) * size / 50, ed = ((int)luck(m, p, 2, now) - 50) * size / 70;
+    if (g->phase == RALLY && !normal && m->tick - g->since < (SLOW + more * SLOWER) * (8 - form) / 8 - late) return 0;
+    int size = (MISS + more * MISSER + ahead * 4) * (8 - form) / 8, ex = ((int)luck(m, p, 1, now) - 50) * size / 50, ed = ((int)luck(m, p, 2, now) - 50) * size / 70;
     if (normal || luck(m, p, 3, now) < 30) ex = ed = 0;
     int lo, hi, top, end, u = luck(m, p, 6, g->rallies);
     toss_window(0, &lo, &hi); // its serve: 1 in 7 at the top, the others a bit early (a slow lob)
@@ -765,7 +768,7 @@ static int cpu_late(const Volley *g, const Match *m, int p, int late) { // late:
     int hit_at = (u < 15 ? (top + end) / 2 : lo + u * (top - lo) / 100) - late;
     // its spike: on the 3rd touch by the net about 1 in 4 times, if a jump meets the ball high (else a plain over); easy to read (spike_pad 3), timed so-so (CPUTIMED).
     // Off the ball it slides a step toward where it comes down
-    return play(g, m, p, ex, ed, CPUSPIKE, 50 + (int)luck(m, p, 4, g->rallies) * 3 / 4, hit_at, late, 3, 1, CPUTIMED, 1);
+    return play(g, m, p, ex, ed, CPUSPIKE, 50 + (int)luck(m, p, 4, g->rallies) * 3 / 4, hit_at, late, 3, 1, CPUTIMED + form * 3, 1);
 }
 static int cpu(const void *state, const Match *m, int p) { return cpu_late(state, m, p, 0); }
 

@@ -153,12 +153,14 @@ static void person(const Tug *g, const Match *m, int p, int x, int y, int me) {
     else if (g->phase == PULL) {
         f = MINI_SIDE + (g->steps[p] % 2 ? 1 : 2) * (g->pull[p] > 20);
         lean = g->pull[p] + g->boost[p] > 50 ? z : 0;
+        if (g->star[p] > 12) lean = 3 * z; // a Heave!: thrown right back (0144: easy to see on anyone, CPUs too)
     }
     x += (t ? lean : -lean);
     disc(x, y + 6 * z + 1, 9 * z, 4 * z, shade_of(m, p)); // the ring in the team's color
     disc(x, y + 6 * z, 9 * z, 4 * z, color_of(m, p));
     disc(x, y + 6 * z, 7 * z, 3 * z, p == me ? RGB(248, 224, 48) : RGB(216, 228, 240));
-    if (g->phase == PULL && g->pull[p] > 70 && (m->tick + p * 7) % 18 < 9) // kicked-up snow behind the feet
+    if (g->phase == PULL && g->star[p] > 12) sprite(&art_puff, (30 - g->star[p]) / 6 % 3, x + (t ? 10 : -10) * z, y + 4 * z, flip); // a Heave!'s burst of snow
+    else if (g->phase == PULL && g->pull[p] > 70 && (m->tick + p * 7) % 18 < 9) // kicked-up snow behind the feet
         sprite(&art_puff, (m->tick + p) / 6 % 3, x + (t ? 8 : -8) * z, y + 6 * z, flip);
     if (z == 2) sprite_big(&art_mini[m->who[p]], f, x, y - hop, flip, 2);
     else sprite(&art_mini[m->who[p]], f, x, y - hop, flip);
@@ -348,12 +350,16 @@ static int demo(const void *state, const Match *m, int p, int line) {
     return play(g, m, p, 10 + p % 3, 0, (m->tick / CYCLE + p) % 2, 0);
 }
 
-// CPU: about 4.5 to 5 presses a second, a short rest now and then, and only half the rings, not always on time
+// CPU: about 4.5 to 5 presses a second, a short rest now and then. It goes for about 3 rings in 4, and about 1 try in 4 is too
+// early or too late, so it stumbles like a person (0144: before, it went for half the rings and nearly never missed).
+// Its form (cpu_form, 0144) makes it mash a little faster or slower, go for more or fewer rings and miss less or more
 static int cpu(const void *state, const Match *m, int p) {
     const Tug *g = state;
-    int period = 10 + (int)luck(m, p, g->round) % 4, chunk = m->tick / 150; // some rounds a little stronger than others
+    int form = cpu_form(m, p), chunk = m->tick / 150;
+    int period = (10 + (int)luck(m, p, g->round) % 4) * (12 - form) / 12; // some rounds a little stronger than others
     int rest = luck(m, p, chunk + 100) % 100 < 15 && m->tick % 150 > 100;
-    int heave = luck(m, p, g->beats + 1000) % 100 < 50, off = (int)luck(m, p, g->beats + 2000) % 24 - 8;
+    int spread = 32 - form * 3, heave = (int)(luck(m, p, g->beats + 1000) % 100) < 75 + form * 8; // the ring is good from -10 to +14
+    int off = (int)luck(m, p, g->beats + 2000) % spread - spread / 2 + 2;
     return play(g, m, p, period, rest, heave, off);
 }
 

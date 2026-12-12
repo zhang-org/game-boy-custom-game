@@ -721,11 +721,14 @@ static unsigned luck(const Match *m, int p, unsigned what, unsigned when) { // 0
 static int steer(int dx, int dy) { // the nearest of the 8 ways
     return (dx * 5 > abs(dy) * 2 ? BTN_RIGHT : -dx * 5 > abs(dy) * 2 ? BTN_LEFT : 0) | (dy * 5 > abs(dx) * 2 ? BTN_DOWN : -dy * 5 > abs(dx) * 2 ? BTN_UP : 0);
 }
+// How good it is this game (0144): cpu_form() (sk, -2 to 2) makes each step about 1/8 fewer (or more) moments letting go
+// and times it forgets to look at the edge. The form below (how far from the edge it turns back, how often it dashes) stays
 static int cpu(const void *state, const Match *m, int p) {
     const Bumpers *g = state;
     const Tube *a = &g->tube[p];
     int k = (m->tick + p * 5) % 12, x = a->x / U, y = a->y / U, near = -1, best = 1 << 30;
     unsigned form = luck(m, p, 99, 0);
+    int sk = cpu_form(m, p);
     if (g->phase != PLAY) return 0;
     if (k) return k < 6 ? m->held[p] : m->held[p] & 15;
     int lead = 0; // ahead of the others: it gets careless
@@ -733,11 +736,11 @@ static int cpu(const void *state, const Match *m, int p) {
     lead = clampi(lead * 5 / clampi(count_here(m) - 1, 1, MAXP), -6, 12);
     if (a->out) return 0; // floats in the water
     if (a->hit > 18 && luck(m, p, 1, g->t / 34) < 45) return m->held[p] & 15; // what was that?
-    if ((int)luck(m, p, 2, g->t / 30) < 25 + lead) return 0; // lets go for a moment
+    if ((int)luck(m, p, 2, g->t / 30) < 25 - sk * 25 / 8 + lead) return 0; // lets go for a moment
     int ice = g->fallen < STEPS && fall_time(m, g->fallen) - g->t < WARN - 25 ? radius(g, g->fallen + 1) : g->ice; // it sees the cracks
     int ahead = 8 + luck(m, p, 3, g->t / 40) / 10, fx = (a->x + a->vx * ahead) / U, fy = (a->y + a->vy * ahead) / U; // where it slides to
     int limit = ice * (54 + (int)form / 6) / 100, d = isqrt(x * x + y * y);
-    if (fx * fx + fy * fy > limit * limit && luck(m, p, 12, g->t / 40) >= 22) { // now and then it forgets to look at the edge
+    if (fx * fx + fy * fy > limit * limit && (int)luck(m, p, 12, g->t / 40) >= 22 - sk * 22 / 8) { // now and then it forgets to look at the edge
         int help = d > ice - 14 && d > 12 && x * a->vx / U + y * a->vy / U > 0; // sliding off
         return steer(-fx, -fy) | (help && !a->cool && luck(m, p, 4, g->t) < 20 ? BTN_A : 0);
     }

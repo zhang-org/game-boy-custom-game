@@ -844,11 +844,14 @@ static int mate(const Hockey *g, const Match *m, int p) {
 // One goes to the puck (in a crowd a second one helps against who has it), one stays back (a defender if there is one), the others keep their own lane:
 // a shooter waits near the other goal, a defender behind the puck. With it they also look every 12 frames (a playmaker 6) for a quick shot when nobody is
 // in the way, or a pass now and then, more often to a person. They poke only now and then, and shoot without aiming much
+// Its form (0144), in every role: with the puck it looks for a way past the elf more or less often, without it it pokes more or less
+// often (about 1/8 more or less a step), and it just glides along a bit less or more
 static int cpu(const void *state, const Match *m, int p) {
     const Hockey *g = state;
     const Skater *s = &g->s[p];
     int t = m->team[p], way = t ? -1 : 1, o = g->owner, W = g->w * ONE, H = g->h * ONE, gx = t ? 0 : W, far = abs(gx - s->x) / ONE, r = role(g, m, p);
     int n = team_count(m, t), solo = n == 1 && team_count(m, !t) == 1, crowd = n > 1 && n + team_count(m, !t) > 4, was = m->held[p], ahead = clampi(g->goals[t] - g->goals[!t], 0, 3);
+    int form = cpu_form(m, p), sk = 8 + form; // a chance * sk / 8: about 1/8 better or worse a step
     int near_goal = far < (r == SHOOTER ? 80 : r == DEFENDER ? 45 : 60) + (int)luck(m, p, g->since) % 30;
     int every = (solo ? 13 : n == 1 ? 11 : n > 2 ? 5 : crowd ? 6 : 8) + (int)luck(m, p, 0) % 3 + ahead * 2 - (r == PLAYMAKER), c = m->tick / BEAT; // in beats. One against one: slower, in a crowd: quicker
     if (g->phase != PLAY) return 0;
@@ -859,15 +862,15 @@ static int cpu(const void *state, const Match *m, int p) {
     }
     int think = (c + p * 5) % every == 0, quick = o == p && n > 1 && (c + p) % (r == PLAYMAKER ? QUICK / 2 : QUICK) == 0; // quick: with the puck and a friend, a look for a shot or a pass in between
     if (!think && !quick && crowd && o >= 0 && m->team[o] != t && !s->wait && apart(g->x - s->x, g->y - s->y) < 24 && !behind(g, p, o) && c % 2 == 0 &&
-        luck(m, p, c + 13) % 100 < (unsigned)(MASH + (n > 2 ? 10 : 0) + (r == DEFENDER ? DEF : 0))) return (was & 15) | BTN_A; // in a crowd: close to who has it, a poke in between too
+        luck(m, p, c + 13) % 100 < (unsigned)((MASH + (n > 2 ? 10 : 0) + (r == DEFENDER ? DEF : 0)) * sk / 8)) return (was & 15) | BTN_A; // in a crowd: close to who has it, a poke in between too
     if (!think && !quick) return was & 15;
-    if (think && luck(m, p, c / every + 11) % 100 < 30) return 0; // a moment of just gliding along
+    if (think && (int)(luck(m, p, c / every + 11) % 100) < 30 - form * 4) return 0; // a moment of just gliding along
     int foe = -1, fd = 999, w = m->tick / 40;
     for (int q = 0; q < MAXP; q++) if (m->here[q] && m->team[q] != t) { int d = apart(g->s[q].x - s->x, g->s[q].y - s->y); if (d < fd) { fd = d; foe = q; } }
     if (o == p) {
         if (m->tick - g->since < ((solo ? 30 : 12) + ahead * 8) / (r == PLAYMAKER ? 2 : 1)) return was & 15; // oh, I have it (one against one: a longer look)
         int aim = toward(gx - s->x, H / 2 + ((int)luck(m, p, w) % 41 - 20) * (solo + 1 + ahead) * ONE - s->y), open = -2;
-        for (int k = luck(m, p, c / QUICK + 23) % 100 < LOOK ? 0 : 3, d0 = (int)luck(m, p, c) % 3; k < 3 && open < -1; k++) if (lane(g, m, p, (d0 + k) % 3 - 1)) open = (d0 + k) % 3 - 1; // a way past the elf
+        for (int k = (int)(luck(m, p, c / QUICK + 23) % 100) < LOOK * sk / 8 ? 0 : 3, d0 = (int)luck(m, p, c) % 3; k < 3 && open < -1; k++) if (lane(g, m, p, (d0 + k) % 3 - 1)) open = (d0 + k) % 3 - 1; // a way past the elf
         if (open > -2) aim = toward(way * 256, open * 256);
         int sloppy = luck(m, p, c / QUICK + 21) % 100 < (unsigned)(r == SHOOTER ? 20 : 35); // now and then it shoots anyway, without looking
         if (((near_goal && think) || (far < OPEN + (r == SHOOTER ? 20 : 0) && open_shot(g, m, p) && luck(m, p, c / QUICK + 3) % 100 < (unsigned)(r == SHOOTER ? OFTEN * 3 / 2 : r == DEFENDER ? OFTEN / 2 : OFTEN)))
@@ -897,7 +900,7 @@ static int cpu(const void *state, const Match *m, int p) {
         if (o < 0 && d < 12 && s->no) return 0;
         if (o >= 0) { // in front of who has it, then a poke now and then
             const Skater *c = &g->s[o];
-            if (d < 24 && !s->wait && !behind(g, p, o) && luck(m, p, m->tick / 20) % 100 < (unsigned)((solo ? JAB1 : crowd ? JAB3 : JAB2) + (r == DEFENDER ? DEF : 0))) return toward(px - s->x, py - s->y) | BTN_A;
+            if (d < 24 && !s->wait && !behind(g, p, o) && luck(m, p, m->tick / 20) % 100 < (unsigned)(((solo ? JAB1 : crowd ? JAB3 : JAB2) + (r == DEFENDER ? DEF : 0)) * sk / 8)) return toward(px - s->x, py - s->y) | BTN_A;
             if (luck(m, p, m->tick / 60 + 9) % 100 < (r == DEFENDER ? 75u : 45u)) { px = c->x + icos(c->face * 32) * 20; py = c->y + isin(c->face * 32) * 20; } // else it just chases, often from behind
         } else { px = clampi(px + g->vx * lead, 0, W); py = clampi(py + g->vy * lead, 0, H); }
         return toward(px - s->x, py - s->y) | (d > 80 && !s->rest && luck(m, p, m->tick / 30 + 5) % 100 < 15 ? BTN_B : 0);
