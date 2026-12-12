@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Copies art, font, sounds and songs out of Christmas Park (gba/) into assets/. Run it again when that art changes.
 Needs Pillow, ffmpeg and libxmp (brew install libxmp)."""
-import pathlib, subprocess, sys
+import pathlib, re, subprocess, sys
 sys.dont_write_bytecode = True
 import make_audio
 from PIL import Image
@@ -85,6 +85,35 @@ sheet("pp_arena", "pingpong/pingpong_arena", 180, (0, 0, 256, 180))  # Ma Long's
 sheet("pp_panel", "pingpong/pingpong_arena", 25, (0, 99, 51, 124))  # its score panel, drawn again over everyone: it's on the TV picture
 for n, path, fh in (("pp_tvcam", "pingpong/pingpong_tvcam", 32), ("pp_tally", "pingpong/pingpong_tally", 8), ("pp_sparkle", "pingpong/pingpong_gsparkle", 8)):
     sheet(n, path, fh)
+# The park map (0145): the multiplayer lobby is the single-player map. Its picture, the layer drawn over people (roofs, treetops),
+# and which cells you can walk on and what people stand behind, read from the GBA's layout header so both stay the same
+sheet("world", "world/world_map", 512, None, True)
+sheet("world_top", "world/world_top", 512)
+lay = (gba / "include/sb_world_layout.h").read_text()
+rows = re.findall(r'^\s*"([^"]{32})",$', lay.split("world_layout[")[1].split("};")[0], re.M)
+objs = re.findall(r"\{ (\d+), (\d+), (\d+), (\d+) \}", lay.split("world_objects[")[1].split("};")[0])
+assert len(rows) == 32 and objs
+c.append("const char park_layout[32][33] = { " + ", ".join(f'"{r}"' for r in rows) + " };")
+c.append(f"const int16_t park_objects[{len(objs)}][4] = {{ " + ", ".join("{ %s, %s, %s, %s }" % o for o in objs) + " };")
+c.append(f"const int park_object_count = {len(objs)};")
+h.append("extern const char park_layout[32][33]; // the map's 32x32 cells of 16 px, sb_world_layout.h: T # o B H are walls, the rest you can walk on")
+h.append("extern const int16_t park_objects[][4]; // x0, x1, top, base in map pixels: a person whose feet are above base (and below top) stands behind it")
+h.append("extern const int park_object_count;")
+for name in "benches reindeer_yard hay_cells reindeer tree_hooks tree_star tree_present_slots".split():  # what's where round the tree and the map's extras, as plain numbers
+    nums = re.search(r"constexpr \w+ world_%s(?:\[\w*\])? = \{(.*?)\};" % name, lay, re.S).group(1)
+    nums = re.findall(r"-?\d+", nums)
+    c.append(f"const int16_t park_{name}[{len(nums)}] = {{ {', '.join(nums)} }};")
+    h.append(f"extern const int16_t park_{name}[{len(nums)}]; // world_{name} of sb_world_layout.h: x, y pairs (reindeer_yard: x0, y0, x1, y1)")
+sheet("reindeer", "world/world_reindeer", 32)  # the two outside the Roost: 0 head up, 1 and 2 looking round
+# The Christmas tree's lights (2 px tall bulbs on the top layer): their top pixel and color, so they can twinkle
+top = Image.open(g / "world/world_top.bmp")
+tp, tpal = top.load(), top.getpalette()
+bulbs = [(x, y, tp[x, y]) for y in range(140, 262) for x in range(210, 290) if tp[x, y] in (5, 16, 17, 56) and tp[x, y - 1] != tp[x, y]]
+assert len(bulbs) >= 8
+c.append(f"const int16_t park_lights[{len(bulbs)}][3] = {{ " + ", ".join("{ %d, %d, %d }" % (x, y, tpal[i * 3] >> 3 << 11 | tpal[i * 3 + 1] >> 2 << 5 | tpal[i * 3 + 2] >> 3) for x, y, i in bulbs) + " };")
+c.append(f"const int park_light_count = {len(bulbs)};")
+h.append("extern const int16_t park_lights[][3]; // x, y in map pixels (the top of a 1x2 bulb), color")
+h.append("extern const int park_light_count;")
 for kind, path, fh, n in (("people", "characters/chr_%s", 32, 12), ("mini", "characters/chr_%s_mini", 16, 26), ("crowd", "crowd/crowd_%s", 32, 3)):
     for who in NAMES:
         array(f"{kind}_{who}", pixels(g / f"{path % who}.bmp", (0, 0, 16, fh * n))[2])

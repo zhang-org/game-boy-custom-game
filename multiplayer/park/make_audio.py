@@ -173,6 +173,7 @@ SFX = {
     "tick_fast": (-14, lambda: mix(tone(2700, 2500, .03, "soft", 5, .0003), band(noise(.012, 5), 3500, 1))),
     "win": (-11, lambda: mix(run((784, 988, 784, 1175, 1319), .09, .1), at(.45, tone(1568, 1568, .4, "square", 3)), at(.45, vol(tone(988, 988, .4, "square", 3), .6)), at(.45, vol(ping(3136, .4, 4), .4)))),
     "lose": (-12, lambda: mix(run((784, 740, 622), .15, .16), at(.45, shape(tone(523, 494, .38, "square", 2), lambda t: 1 + .25 * math.sin(TAU * 7 * t))))),
+    "thud": (-12, lambda: mix(tone(190, 70, .16, "soft", 5), vol(band(noise(.14, 6, 12), 800, .8), 2.4), at(.015, vol(band(noise(.09, 7, 13), 2300, 1.4), .7)))),  # a snowball hits someone on the park map (0148)
 }
 
 # ---- drums

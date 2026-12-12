@@ -2,7 +2,7 @@
 
 #define ROWS_MAX 35 // rows in one Down: 30 bytes each, so a packet stays under link.c's PIECE (1100 bytes) and is never cut up
 #define MAGIC 0x31504358u // "XCP1": change the number when the rules or packets change
-enum { HELLO = 1, INPUT, BYE, STATE, ROWS, FULL, OLD, OUT };
+enum { HELLO = 1, INPUT, BYE, STATE, ROWS, FULL, OLD, OUT, LATER };
 typedef struct { uint32_t magic, version; uint8_t type, chr, count, delay; int32_t frame, have; int32_t lead; uint32_t id; uint16_t in[22]; } Up; // in: the last count frames, oldest first (22 is 0.37 s, more than LATE_MAX + DELAY_MAX). HELLO with count 1: they lost us and try again by themselves. Keep its size, or an older version isn't told to update
 typedef struct { uint32_t magic, version; uint8_t type, seat, count, delay; int32_t frame, final, first, lead, hash_frame; uint32_t hash, bars; Row rows[64]; } Down;
 typedef struct { uint32_t magic, version; uint8_t type, seat, pad[2]; int32_t frame, host_frame; Room room; } State;
@@ -120,7 +120,13 @@ static void host_receive(Net *n, int from, const Up *u) {
     Down d;
     if (u->version != version()) { fill_down(&d, OLD, 0); n->send(n->ctx, from, &d, offsetof(Down, rows)); return; }
     int seat = seat_of(n, from, u), again = u->type == INPUT || (u->type == HELLO && u->count);
-    for (int p = MAXP - 1; p > 0; p--) if (!n->peer[p].used) free = p;
+    const Room *lr = &n->live; // a CPU that plays the game that is on (or starts now: "starts in 3...", the teams screen) keeps its seat: they wait until the results or the park (0145, 0148)
+    int busy = 0;
+    for (int p = MAXP - 1; p > 0; p--) if (!n->peer[p].used) {
+        int cpu = lr->seat[p].on && lr->seat[p].cpu, plays = cpu && !lr->seat[p].late && ((lr->phase == LOBBY && lr->starting) || lr->phase == TEAMS || ((lr->phase == HOWTO || in_game(lr)) && lr->m.here[p]));
+        if (plays) busy = 1; else if (!cpu || !free || lr->seat[free].on) free = p; // rather a seat without a CPU in it, then a CPU that isn't playing
+    }
+    if (!free && busy) free = -1;
     if (seat < 0) return;
     if (u->type == BYE) { if (seat) n->peer[seat].used = 0; return; }
     for (int i = 0; i < 16 && !seat && u->id; i++) if (n->out[i] == u->id) {
@@ -129,11 +135,10 @@ static void host_receive(Net *n, int from, const Up *u) {
     }
     if (!seat) {
         if (u->type != HELLO) return;
-        int want = n->live.party_at >= 0 ? PARTY : n->live.game, count = 1;
-        for (int p = 1; p < MAXP; p++) count += n->peer[p].used;
+        if (free < 0) { fill_down(&d, LATER, 0); n->send(n->ctx, from, &d, offsetof(Down, rows)); return; } // "Joining after this game...": they knock again every 12 frames
         // a seat someone just left stays empty until everyone has seen them go
         if (free && row(n, n->livef - 1)->present >> free & 1) return;
-        if (!free || count >= lobby_size(want)) { fill_down(&d, FULL, 0); n->send(n->ctx, from, &d, offsetof(Down, rows)); return; }
+        if (!free) { fill_down(&d, FULL, 0); n->send(n->ctx, from, &d, offsetof(Down, rows)); return; } // only 10 is full: never because of the game (0145)
         n->peer[free] = (struct Peer){ .used = 1, .addr = from, .id = u->id, .chr = u->chr, .heard = n->clock, .frame = -1, .have = -1, .want_state = 1, .last_state = -99, .joined = n->livef };
         return;
     }
@@ -164,6 +169,7 @@ static void joiner_receive(Net *n, const void *data, int size) {
     n->heard = n->clock;
     if (d->type == BYE || d->type == OUT) { n->status = d->type == OUT ? NET_OUT : NET_CLOSED; return; }
     if (n->status == NET_JOINING && d->type == FULL) { n->status = NET_FULL; return; }
+    if (n->status == NET_JOINING && d->type == LATER) { n->later = 1; return; } // the room is there: keep knocking, without "Couldn't join"
     if (d->type == STATE && size == sizeof(State)) {
         const State *s = data;
         if (n->status == NET_ON && n->final >= s->frame && !n->stalled && !n->lost && n->resyncs >= 0) return; // an old copy
@@ -264,6 +270,10 @@ static void host_tick(Net *n, int buttons) {
         else if (q->steady > STEADY && !q->want_state && q->have > f - 60) q->away = 0;
         away |= q->away << p; guests++; quiet += silent > DROP * 3 / 4;
         if (!f || !(row(n, f - 1)->present >> p & 1)) { r->in[p] = q->chr; r->known |= 1 << p; q->joined = f; }
+    }
+    for (int p = 1; p < MAXP; p++) { // 0148: a Miyoo that never comes back: a place on the park map silent for GHOST frames is freed (a puff of snow), they can join again.
+        struct Peer *q = &n->peer[p];      // Not while it knocks to come back, and not when everyone is silent at once: that's our own Wi-Fi. On a break: after GHOST_BREAK
+        if (q->used && n->clock - q->heard > (n->live.seat[p].brk ? GHOST_BREAK : GHOST) && n->clock - q->knock > DROP && parked(&n->live, p) && !(guests > 1 && quiet == guests)) { q->used = 0; here &= ~(1 << p); away &= ~(1 << p); r->known &= ~(1 << p); r->in[p] = 0; }
     }
     r->present = here; r->away = away; r->lag = n->delay; // Match.lag: the buttons in this row were pressed this many frames ago
     r->order = n->order | (n->mine || (guests > 1 && quiet == guests) ? ORDER_MINE : 0); // everyone silent at once: it's us

@@ -47,6 +47,9 @@ typedef struct {
                             // 0 to 6 for people (the host raises it on a slow connection, for everyone the same). Part of the synced frame, the same on every Miyoo,
                             // so step() may use it like the buttons. Use it to judge timing fairly ("was A on time?"), see LAG below. Never use it for anything else
     int32_t endless;        // 1: the endless version (only if the game has .endless). Everyone together, no goal and no time limit
+    int32_t boss;           // the seat with the host's powers (0145: who picked the game, or the next one by seat when they drop), set by the room
+                            // before every step. A game screen that one person moves on (Ping Pong's "Hold A: Pair the rest") listens to this seat.
+                            // It may not be in the game (m->here[boss] 0): then nobody has that power. 0 in the how-to's demo
     // the game writes these
     int32_t score[MAXP];    // versus: higher is better, equal is a shared place. Keep it right at all times: if people leave, it counts
     int32_t shown[MAXP];    // the number next to each place on the results page, when the GameDef has .shows = SHOWS_NUMBER, SHOWS_TIME or SHOWS_SECONDS.
@@ -108,6 +111,10 @@ typedef struct {
     int (*fun)(const void *state, const Match *m, char *t, int size); // one short line about this game for its results page: "Longest rally: 14". 0: none
     int add_up;             // 1: the team version adds everyone's numbers up (0142, see ADDING UP below). The room then always evens the teams with CPUs, also when
                             // the host chose them by hand (at most (.max + 1) / 2 on a team, or the teams screen won't start, 0143), and the team's total on the results page is m->score with the unit .own
+    int duel;               // 1 (with TEAMS_ALWAYS): 2 people play plain 1 v 1, everyone for themselves, no teams screen; 3 or more always play in teams (Ping Pong, 0146)
+    int (*team_result)(const void *state, const Match *m, int team, char *t, int size, int brief); // the number at the top of a team's column on the results page, instead of
+                            // .shows/.result/.own (Ping Pong: "3 wins", 0146). brief: without the unit, it's tight. 0: nothing. Only reads, like draw()
+    int cut_names;          // 1: the team results page never drops the words of a person's number (brief): a name too long for the column is cut instead, "Cher." (Ping Pong's "lost 2-5", 0146)
 } GameDef;
 enum { TEAMS_NO, TEAMS_CAN, TEAMS_ALWAYS };
 enum { BEST_NONE, BEST_SCORE, BEST_SHOWN, BEST_OWN }; // GameDef.best: m->score[p], m->shown[p] or m->own[p]

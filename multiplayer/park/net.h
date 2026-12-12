@@ -30,6 +30,7 @@ typedef struct {
     uint32_t bars;                      // everyone's connection, 2 bits a seat: 3 good, 2 fair, 1 bad, 0 silent
     uint32_t id;                        // this device's own number: with it they get their seat back from any address
     int lost, steady;                   // joiner: the host is silent, we keep trying; frames of packets in a row
+    int later;                          // joiner: the room is full of people and CPUs that play the game that is on: "Joining after this game..." (0148)
     int patient;                        // host: see LATE_MAX. Set it after net_host()
     int order, mine;                    // host: what net_order() wants; the silence was our own connection's fault
     uint32_t out[16]; int outs;         // host: who was removed. They may come back, but not by themselves

@@ -600,18 +600,22 @@ static void draw(const void *state, const Match *m, int me) {
 }
 
 // ---- the game picker and the how-to
-static void icon(int x, int y, int tick) { // a snowball flies over the net, back and forth, and its pink ring waits on the snow
-    int k = tick * 2 % 96, f = k < 48 ? k : 96 - k, bx = x + 8 + f * 32 / 48, by = y + 22 - (f * (48 - f)) / 30, lx = k < 48 ? x + 40 : x + 8;
-    rect(x, y, 48, 32, RGB(112, 160, 224));
-    rect(x, y + 20, 48, 12, RGB(236, 242, 250));
-    for (int i = 0; i < 10; i++) rect(x + 2 + i / 2, y + 21 + i, 44, 1, RGB(198, 220, 246));
-    disc(lx, y + 27, 5, 2, PINK);
-    disc(bx, y + 27, 3, 1, RGB(120, 140, 184));
-    for (int i = 0; i < 12; i++) rect(x + 22 + i / 3, y + 10 + i, 2, 1, i & 2 ? RGB(248, 248, 248) : RGB(216, 40, 48)); // the post and the net
-    line(x + 22, y + 10, x + 26, y + 20, RGB(40, 40, 72));
-    rect(x + 18, y + 9, 10, 2, RGB(248, 248, 252));
-    disc(x + 7, y + 25, 4, 3, color_of(&both, 0)); disc(x + 41, y + 25, 4, 3, color_of(&both, 1));
-    disc(bx, by, 5, 5, RGB(40, 40, 72)); disc(bx, by, 4, 4, RGB(248, 248, 252)); rect(bx - 2, by - 2, 2, 2, RGB(176, 204, 240));
+static void icon(int x, int y, int tick) { // Adam jumps at the net and spikes; the ball shoots down past the tape onto the pink ring by Charly
+    int k = tick % 64, up = k < 24 ? isin(k * 64 / 24 * 2) * 5 / 256 : k < 34 ? 5 - (k - 24) / 2 : 0; // up: Adam's jump, in pixels
+    int f = k < 24 ? 0 : k < 40 ? k - 24 : 16, bx = k < 24 ? x + 18 : f < 6 ? x + 19 + f * 10 / 6 : x + 29 + (f - 6) * 11 / 10, by = k < 24 ? y + 9 - up : f < 6 ? y + 4 + f / 3 : y + 6 + (f - 6) * 2; // over the tape, then down // the ball: in Adam's hand, then down to the ring
+    rect(x, y, 48, 22, RGB(132, 180, 236));
+    rect(x, y, 48, 7, RGB(112, 160, 224));
+    rect(x, y + 22, 48, 10, RGB(236, 242, 250));
+    rect(x, y + 22, 48, 1, RGB(198, 220, 246));
+    disc(x + 40, y + 27, 6, 2, PINK); disc(x + 40, y + 27, 4, 1, RGB(236, 242, 250)); // the aim ring
+    rect(x + 23, y + 12, 2, 16, RGB(64, 64, 96)); // the post
+    for (int j = 0; j < 7; j++) for (int i = 0; i < 6; i++) if ((i + j) % 2) rect(x + 21 + i, y + 14 + j, 1, 1, RGB(40, 40, 72)); // the mesh
+    rect(x + 20, y + 12, 8, 2, RGB(248, 248, 252)); rect(x + 20, y + 21, 8, 1, RGB(248, 248, 252)); // the white tape at the top, the cord below
+    sprite(&art_mini[ADAM], k < 34 ? MINI_THROW : MINI_SIDE, x + 11, y + 18 - up, 0);
+    sprite(&art_mini[CHARLY], k < 40 ? MINI_WINDUP : MINI_CHEER, x + 39, y + 18, 1);
+    if (k >= 40 && k < 48) disc(x + 40, y + 26, 5 - (k - 40) / 2, 1, RGB(248, 248, 252)); // a puff of snow where it lands
+    disc(bx, by, 4, 4, RGB(40, 40, 72)); disc(bx, by, 3, 3, RGB(248, 248, 252)); // the ball, with its seams
+    rect(bx - 2, by - 1, 5, 1, RGB(88, 136, 216)); rect(bx, by - 3, 1, 3, RGB(232, 72, 72));
 }
 
 static unsigned luck(const Match *m, int p, unsigned what, unsigned when) { // 0 to 99. The same numbers give the same luck, all game long
