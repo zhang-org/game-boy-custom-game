@@ -1,0 +1,46 @@
+# The Park server's on/off button (decision 0147). Actions tab -> "Park server" -> Run workflow -> pick one:
+#   status            is it on? How many rooms are open? (changes nothing)
+#   on                builds the newest server from main and starts it in Chicago (ord). The first time it also
+#                     makes the Fly.io app and gets its IPv4 address
+#   off               stops it: no machine runs, so it costs almost nothing (the address stays, about $2 a month)
+#   off-for-the-year  off, and gives the address back too: then it costs nothing at all
+# Needs the repo secrets FLY_API_TOKEN, FLY_APP_NAME, FAMILY_KEY and PARK_URL (docs/park-server-setup.md).
+# The work is in multiplayer/server/button.sh. This repo is public, and so are these logs: nothing may print the
+# app's name, its IP address or PARK_URL (GitHub hides secrets as ***, button.sh hides the address).
+name: Park server
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do
+        type: choice
+        options: [status, "on", "off", off-for-the-year]
+        default: status
+
+permissions:
+  contents: read
+
+concurrency:
+  group: park-server
+  cancel-in-progress: false
+
+jobs:
+  button:
+    # Only from main: the secrets are never used by a run started on another branch.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1  # release 1.6, pinned
+
+      - name: ${{ inputs.action }}
+        run: multiplayer/server/button.sh "$ACTION"
+        env:
+          ACTION: ${{ inputs.action }}
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          FLY_APP: ${{ secrets.FLY_APP_NAME }}
+          FAMILY_KEY: ${{ secrets.FAMILY_KEY }}
+          PARK_URL: ${{ secrets.PARK_URL }}

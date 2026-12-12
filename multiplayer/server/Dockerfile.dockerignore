@@ -1,0 +1,12 @@
+# Only what the Dockerfile copies (Docker reads this file because it sits next to the Dockerfile)
+*
+!gba
+gba/build
+gba/*.gba
+!multiplayer/park
+multiplayer/park/build
+multiplayer/park/assets
+!multiplayer/server
+multiplayer/server/build
+**/*.secret
+**/far.cfg
