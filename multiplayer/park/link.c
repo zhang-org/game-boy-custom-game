@@ -16,9 +16,15 @@
 #define PIECE_MAGIC 0x50504358u
 #define ASK_MAGIC 0x51504358u
 #define ROOM_MAGIC 0x52504358u
+#define TICKET_MAGIC 0x54504358u  // the Park server's, see ../server/server.c
+#define WELCOME_MAGIC 0x57504358u
 typedef struct sockaddr_in Addr;
 typedef struct { uint32_t magic; uint16_t id; uint8_t at, count; uint16_t size, pad; } Piece;
 typedef struct { uint32_t magic; int8_t chr, game, people, max, playing, pad[3]; } RoomInfo;
+typedef struct { uint32_t magic; uint8_t kind, chr; int8_t game; uint8_t pad; uint32_t id; char ticket[80]; } Ticket;
+typedef struct { uint32_t magic; uint8_t status, pad[3]; uint32_t rooms, version; } Welcome;
+_Static_assert(sizeof(Ticket) == 92 && sizeof(Welcome) == 16, "the Park server's sizes");
+static struct { Ticket t; int on, wait, status, rooms; uint32_t version; } park; // the ticket we show the Park server, and its last answer
 
 static int sock = -1, peer_count;
 static Addr peers[PEERS];
@@ -234,8 +240,19 @@ void link_permit(uint32_t ip) {
 }
 void link_ask_address(uint32_t server, int port) { memset(&turn, 0, sizeof turn); turn.ask = (Addr){ .sin_family = AF_INET, .sin_port = htons(port), .sin_addr.s_addr = server }; turn.asking = 1; }
 uint32_t link_my_address(void) { return turn.mine; }
+// The Park server (0147): the ticket before the first HELLO, and every 2 s after that, so it learns our new address when a phone network changes it.
+// Until it answers, every half second: a lost ticket shouldn't make anyone wait long
+void link_server(uint32_t ip, int port, const char *ticket, int chr, int game, uint32_t id) {
+    link_host_is(ip, port);
+    memset(&park, 0, sizeof park);
+    park.t = (Ticket){ .magic = TICKET_MAGIC, .kind = 1, .chr = chr, .game = game, .id = id };
+    strncpy(park.t.ticket, ticket, sizeof park.t.ticket - 1); // NUL-padded
+    park.on = 1; park.status = -1;
+}
+int link_welcome(uint32_t *version, int *rooms) { if (version) *version = park.version; if (rooms) *rooms = park.rooms; return park.status; }
 void link_tick(void) {
     if (sock < 0) return;
+    if (park.on && park.wait-- <= 0 && peer_count) { sendto(sock, &park.t, sizeof park.t, 0, (const struct sockaddr *)&peers[0], sizeof peers[0]); park.wait = park.status < 0 ? 30 : 120; }
     if (turn.asking && !turn.mine && turn.age++ % 30 == 0) { Msg m; begin(&m, BINDING); finish(&m, &turn.ask); }
     if (!turn.server.sin_port || turn.state < 0) return;
     if (!turn.state) {
@@ -258,7 +275,7 @@ void link_tick(void) {
 bool link_open(int port) {
     link_close();
     peer_count = 0; info.game = -1;
-    memset(&turn, 0, sizeof turn);
+    memset(&turn, 0, sizeof turn); memset(&park, 0, sizeof park);
     return new_socket(port);
 }
 void link_close(void) {
@@ -315,6 +332,15 @@ void link_receive(void (*got)(int, const void *, int), bool hosting, bool (*busy
         memcpy(&magic, d, 4);
         if (magic == ASK_MAGIC) { if (hosting && info.game >= 0 && !turn.server.sin_port) sendto(sock, &info, sizeof info, 0, (struct sockaddr *)&from, sizeof from); continue; }
         if (magic == ROOM_MAGIC) { if (size == sizeof(RoomInfo)) room_found(&from, (RoomInfo *)d); continue; }
+        if (magic == WELCOME_MAGIC) { // only from the Park server we showed our ticket
+            Welcome w;
+            if (park.on && size == sizeof w && peer_count && from.sin_addr.s_addr == peers[0].sin_addr.s_addr && from.sin_port == peers[0].sin_port) {
+                memcpy(&w, d, sizeof w);
+                if (park.status != WEL_OK || w.status == WEL_OK) park.status = w.status; // in a room, a later "bad ticket" (one older than 4 hours) changes nothing: core.c gets a new one
+                park.version = w.version; park.rooms = w.rooms;
+            }
+            continue;
+        }
         while (k < peer_count && (peers[k].sin_addr.s_addr != from.sin_addr.s_addr || peers[k].sin_port != from.sin_port)) k++;
         if (k == peer_count) {
             if (!hosting) continue;

@@ -1,5 +1,6 @@
 // Checks on the Mac, no Miyoo needed.
 //   test GAME [PICTURE_DIR]   one game: random buttons with 2 and with the most players, people leaving, replays, and pictures
+//   test lagtest              measures Far away with a connection of its own for each Miyoo, and with a server (decision 0147)
 //   test net                  up to 10 players over a simulated bad Wi-Fi: everyone must see exactly the same game. Also lost connections, pauses and the host's choices (decision 0127)
 #include <assert.h>
 #include <time.h>
@@ -28,7 +29,7 @@ static void cabinet_start(Room *r, Row *row) {
 }
 // Holds a direction for a while, sometimes with L or R, and taps A, B, X and Y.
 static int buttons(int p, int f) {
-    static int dir[MAXP], until[MAXP];
+    static int dir[MAXP + 2], until[MAXP + 2]; // by device: a Park server and 11 people in the tests
     if (f >= until[p] || f < 5) { static const uint16_t d[12] = { 0, 1, 2, 4, 8, 5, 6, 9, 10, BTN_L, BTN_R, BTN_L | BTN_RIGHT }; dir[p] = d[roll(12)]; until[p] = f + 5 + roll(40); }
     return dir[p] | (roll(7) == 0 ? BTN_A : 0) | (roll(12) == 0 ? BTN_B : 0) | (roll(20) == 0 ? BTN_X : 0) | (roll(20) == 0 ? BTN_Y : 0);
 }
@@ -175,16 +176,34 @@ typedef struct { int at, from, to, size; void *data; } Packet;
 static Packet air[20000];
 static int in_air, now_ms, bytes, packets;
 static int patient; // the host is far away, see LATE_MAX
+static int server_room; // device 0 is a Park server (0147): no seat, presses nothing. The people are devices 1 and up
+#define DEVS (MAXP + 2) // devices: a Park server, 10 people and one more who finds the room full
 static struct Wifi { int delay, jitter, loss, hiccup; } wifi; // ms, ms, percent, one in this many packets waits 150 ms more
-static Net net[MAXP];
-static int ids[MAXP], owner[64], cut[MAXP]; // everyone's address, whose address it is, and who is out of reach
+static Net net[DEVS];
+static int ids[DEVS], owner[80], cut[DEVS]; // everyone's address, whose address it is, and who is out of reach
+// lagtest: every Miyoo has its own way to the internet (a "leg"). A packet from a to b goes a's leg, then b's leg, like through Cloudflare's relay
+typedef struct { int delay, jitter, loss, stall_every, stall_ms; } Leg; // one way: ms, up to this many ms more, per thousand lost, one stall of up to stall_ms about every stall_every ms
+static Leg leg[DEVS];
+static int per_leg, stall_until[DEVS];
+static void legs_tick(void) { // a phone's hotspot sometimes stops for a moment: what is sent or arrives then waits until it's over
+    for (int i = 0; i < DEVS; i++)
+        if (leg[i].stall_every && stall_until[i] < now_ms && roll(leg[i].stall_every) == 0) stall_until[i] = now_ms + leg[i].stall_ms / 3 + roll(leg[i].stall_ms * 2 / 3 + 1);
+}
 static void air_send(void *ctx, int to, const void *d, int size) {
     int from = *(int *)ctx;
     packets++; bytes += size;
-    if (roll(100) < wifi.loss || cut[owner[from]]) return;
+    int a = owner[from], b = owner[to], at;
+    if (per_leg) {
+        if (roll(1000) < leg[a].loss || roll(1000) < leg[b].loss || cut[a]) return;
+        at = (stall_until[a] > now_ms ? stall_until[a] : now_ms) + leg[a].delay + roll(leg[a].jitter + 1) + leg[b].delay + roll(leg[b].jitter + 1);
+        if (at < stall_until[b]) at = stall_until[b];
+    } else {
+        if (roll(100) < wifi.loss || cut[owner[from]]) return;
+        at = now_ms + wifi.delay + roll(wifi.jitter + 1) + (wifi.hiccup && roll(wifi.hiccup) == 0 ? 150 : 0);
+    }
     assert(in_air < 20000);
     Packet *k = &air[in_air++];
-    *k = (Packet){ now_ms + wifi.delay + roll(wifi.jitter + 1) + (wifi.hiccup && roll(wifi.hiccup) == 0 ? 150 : 0), from, to, size, malloc(size) };
+    *k = (Packet){ at, from, to, size, malloc(size) };
     memcpy(k->data, d, size);
 }
 static void deliver(void) {
@@ -197,14 +216,16 @@ static void deliver(void) {
         free(k.data);
     }
 }
+static void host_up(int game) { if (server_room) net_host_server(&net[0], air_send, &ids[0], game, 99); else net_host(&net[0], air_send, &ids[0], 0, game, 99); }
 static void network(int n, struct Wifi w, const char *what, int trouble, int cpus) { // cpus: the host adds 3, then one person joins in the lobby and one in the middle of a game, each in a seat of their own: the CPUs stay (0145)
     static Room truth[HISTORY * 4];
     int checks = 0, wrong = 0, seconds = getenv("SECONDS_LONG") ? atoi(getenv("SECONDS_LONG")) : 60;
     wifi = w; in_air = now_ms = bytes = packets = 0; memset(truth, 0, sizeof truth);
     memset(net, 0, sizeof net);
-    for (int i = 0; i < MAXP; i++) ids[i] = owner[i] = i;
-    int begin[MAXP], played = 0, rejoined = 0, gone = 0, delayed = 0, lagged = 0; // frames with a delay, and with Match.lag (0134) in a game
-    net_host(&net[0], air_send, &ids[0], 0, 0, 99); net[0].patient = patient;
+    for (int i = 0; i < DEVS; i++) ids[i] = owner[i] = i;
+    int begin[DEVS], played = 0, rejoined = 0, gone = 0, delayed = 0, lagged = 0; // frames with a delay, and with Match.lag (0134) in a game
+    host_up(0); if (!server_room) net[0].patient = patient;
+    int folk = n - server_room; // people: a Park server is none
     for (int i = 0; i < n; i++) begin[i] = cpus ? i * i * 5000 : i * 400;
     for (now_ms = 0; now_ms < seconds * 1000; now_ms++) {
         deliver();
@@ -216,9 +237,9 @@ static void network(int n, struct Wifi w, const char *what, int trouble, int cpu
             if (trouble && i == n - 1 && now_ms > 20000 && now_ms < 24000) continue; // one freezes for 4 seconds
             if (trouble && i == n - 2 && i && now_ms > 30000 && now_ms < 45000) continue; // one is switched off and joins again later
             if (trouble && i == n - 2 && i && now_ms >= 45000 && !rejoined) { rejoined = 1; net_join(me, air_send, &ids[i], 1, 100 + i); }
-            int b = buttons(i, frame);
-            if (me->status == NET_ON && me->live.phase == LOBBY) b = i ? frame & 16 ? BTN_A | BTN_RIGHT : 0 : humans(&me->live) >= (cpus ? 2 : n) ? frame % 64 < 4 && me->live.picker != 1 ? BTN_UP : b & BTN_A : 0; // the room starter turns to the cabinet now and then (0148)
-            if (me->status == NET_ON && me->live.phase == LOBBY && i && me->live.seat[i].locked) b &= 15 | BTN_B; // they walk and run round the park map (0145), never at the cabinet
+            int b = buttons(i, frame), lead = server_room ? me->status == NET_ON && me->seat == 0 : !i; // lead: in seat 0, starts the games (on a Park server a person like the others)
+            if (me->status == NET_ON && me->live.phase == LOBBY) b = !lead ? frame & 16 ? BTN_A | BTN_RIGHT : 0 : humans(&me->live) >= (cpus ? 2 : folk) ? frame % 64 < 4 && me->live.picker != 1 ? BTN_UP : b & BTN_A : 0; // the room starter turns to the cabinet now and then (0148)
+            if (me->status == NET_ON && me->live.phase == LOBBY && !lead && i && me->live.seat[server_room ? me->seat : i].locked) b &= 15 | BTN_B; // they walk and run round the park map (0145), never at the cabinet
             if (me->status == NET_ON && me->live.phase != LOBBY && me->live.phase != PLAY) b = frame & 16 ? BTN_A : 0; // everyone gets ready
             if (cpus && !i && frame < 200) b = frame % 10 ? 0 : frame == 40 || frame == 60 || frame == 80 || frame == 100 ? BTN_A : frame == 50 || frame == 30 ? BTN_UP : frame == 70 || frame == 90 ? BTN_RIGHT : frame == 110 || frame == 120 ? BTN_B : 0; // open the cabinet, 3 CPUs, close it
             if (cpus && !i && frame == 150) assert(people(&me->live) == 4 && humans(&me->live) == 1);
@@ -227,7 +248,7 @@ static void network(int n, struct Wifi w, const char *what, int trouble, int cpu
             if (i == 0) for (int f = old; f < me->basef; f++) if (f == me->basef - 1) truth[(f + 1) % (HISTORY * 4)] = me->base;
             if (me->live.phase == PLAY) played++;
             if (i == 0 && me->base.phase == PLAY && me->base.m.tick > 1) { delayed += me->delay > 0; lagged += me->base.m.lag[0] > 0; for (int p = 0; p < MAXP; p++) assert(me->base.m.lag[p] <= LAG_MAX && (!me->base.seat[p].cpu || !me->base.m.lag[p])); }
-            if (i == 0 && now_ms > 40000 && now_ms < 44000) gone = humans(&me->live) == n && me->live.gone;
+            if (i == 0 && now_ms > 40000 && now_ms < 44000) gone = humans(&me->live) == folk && me->live.gone;
             if (i && me->status == NET_ON && me->basef != old && me->basef <= net[0].basef) {
                 const Room *t = &truth[me->basef % (HISTORY * 4)];
                 if (t->frame == me->basef) { checks++; wrong += memcmp(t, &me->base, sizeof *t) != 0; }
@@ -236,18 +257,152 @@ static void network(int n, struct Wifi w, const char *what, int trouble, int cpu
     }
     int on = 0, apart = 0;
     for (int i = 0; i < n; i++) { on += net[i].status == NET_ON; if (i && net[i].status == NET_ON && abs(net[i].livef - net[0].livef) > apart) apart = abs(net[i].livef - net[0].livef); }
-    printf("  %2d players, %-22s: %d compared, %d different; host replays %.1f frames a second, deepest %d, too late %d; delay %d; joiner %.1f, deepest %d; at most %d frames apart; resyncs %d; host %d kB/s, %d packets/s\n", n, what, checks, wrong,
+    printf("  %2d players, %-22s: %d compared, %d different; %s replays %.1f frames a second, deepest %d, too late %d; delay %d; joiner %.1f, deepest %d; at most %d frames apart; resyncs %d; host %d kB/s, %d packets/s\n", folk, what, checks, wrong, server_room ? "server" : "host",
            net[0].replayed / (float)seconds, net[0].deepest, net[0].late, net[0].delay, net[1].replayed / (float)seconds, net[1].deepest, apart, abs(net[n - 1].resyncs), bytes / 1000 / seconds, packets / seconds);
     if (wrong || checks <= 1000 || played <= 1000) printf("    wrong %d checks %d played %d apart %d\n", wrong, checks, played, apart);
     assert(!wrong && checks > 1000 && played > 1000 && apart <= 8 + (w.delay + w.jitter) / 16);
     assert(!delayed == !lagged); // the delay reaches the games as m->lag
     assert(on == n && gone == trouble);
-    assert(humans(&net[0].live) == n && people(&net[0].live) == (cpus ? cpus : n));
+    assert(humans(&net[0].live) == folk && people(&net[0].live) == (cpus ? cpus : folk));
+    if (server_room) assert(net[0].seat < 0 && net[0].live.server && net[0].peer[0].used); // seat 0 is a person's
     for (int i = 0; i < in_air; i++) free(air[i].data);
 }
 
+// ---- lagtest (decision 0147): what people feel Far away, when each Miyoo has its own connection. Measures, checks nothing but "everyone sees the same game".
+// server: device 0 is the Park server in a data centre (net_host_server): no seat, never plays. Whoever is in seat 0 starts the games.
+// own_delay: each person's buttons wait as long as their own connection needs, instead of everyone the worst one's (overrides Net.delay from outside, Row.lag is then wrong for the games)
+typedef struct { double play, delay, rollbacks, replayed, deep[64], stalled, frames, cut, presses, lost, late; } Feel;
+static struct Hand { int dir, until, a_from, a_to, b_from, b_to; } hand[DEVS]; // cleared for each run
+static int human(int p, int f) { // more like a person than buttons(): a direction for 0.2 to 0.8 s, a tap of A (5 to 8 frames) about every second, B now and then, sometimes held
+    struct Hand *h = &hand[p];
+    if (f >= h->until) { static const uint16_t d[9] = { 0, 1, 2, 4, 8, 5, 6, 9, 10 }; h->dir = d[roll(9)]; h->until = f + 12 + roll(38); }
+    if (f >= h->a_to + 4 && roll(60) == 0) { h->a_from = f; h->a_to = f + 5 + roll(4); }
+    if (f >= h->b_to + 4 && roll(150) == 0) { h->b_from = f; h->b_to = f + 5 + (roll(3) ? roll(4) : 20 + roll(30)); }
+    return h->dir | (f >= h->a_from && f < h->a_to ? BTN_A : 0) | (f >= h->b_from && f < h->b_to ? BTN_B : 0);
+}
+static Feel feel[DEVS];
+static uint16_t sent[DEVS][4096]; static int sent_f[DEVS][4096];
+static double paused, play_seconds;
+static int press_ok[DEVS];
+static void lagrun(int n, int game, int server, int own_delay, int seconds) {
+    static Room truth[HISTORY * 4];
+    static uint16_t known[HISTORY];
+    int checks = 0, wrong = 0, filled[DEVS], mine[MAXP] = { 0 };
+    in_air = now_ms = bytes = packets = 0; memset(truth, 0, sizeof truth); memset(stall_until, 0, sizeof stall_until);
+    memset(net, 0, sizeof net); memset(sent_f, -1, sizeof sent_f); memset(hand, 0, sizeof hand);
+    for (int i = 0; i < DEVS; i++) { ids[i] = owner[i] = i; filled[i] = -1; }
+    server_room = server; host_up(game); server_room = 0; net[0].patient = 1;
+    for (now_ms = 0; now_ms < seconds * 1000; now_ms++) {
+        legs_tick();
+        deliver();
+        for (int i = 0; i < n; i++) {
+            int ms = now_ms + i * 5, frame = (int)(ms * (int64_t)(60000 + i * 20) / 1000000);
+            if (frame == (int)((ms - 1) * (int64_t)(60000 + i * 20) / 1000000) || now_ms < i * 400) continue;
+            Net *me = &net[i];
+            if (i && me->status == NET_OFF) net_join(me, air_send, &ids[i], i % 3, 100 + i);
+            int b = human(i, frame), lead = me->status == NET_ON && me->seat == 0; // the room starter, or on a Park server the person in seat 0: starts the games
+            if (me->status == NET_ON && me->live.phase == LOBBY) b = !lead ? frame & 16 ? BTN_A | BTN_RIGHT : 0 : humans(&me->live) >= n - server ? frame % 64 < 4 && me->live.picker != 1 ? BTN_UP : b & BTN_A : 0; // Up: faces the cabinet (0148)
+            if (me->status == NET_ON && me->live.phase == LOBBY && !lead && me->seat >= 0 && me->live.seat[me->seat].locked) b = 0;
+            if (me->status == NET_ON && me->live.phase != LOBBY && me->live.phase != PLAY) b = frame & 16 ? BTN_A : 0;
+            if (own_delay && me->status == NET_ON) { // each their own: what the host measured for their buttons, with the in-game rule of measure()
+                if (!i && me->clock % 30 == 0) for (int p = 0; p < MAXP; p++) mine[p] = clampi(me->peer[p].slow - 1, 0, DELAY_MAX);
+                me->delay = i ? mine[me->seat >= 0 ? me->seat : 0] : 0; // the host's own buttons need no wait to reach the host (the server has none)
+            }
+            int old = me->basef, rb = me->rollbacks, rp = me->replayed, final = me->final;
+            if (!i) for (int f = me->final + 1; f <= me->livef; f++) known[f & (HISTORY - 1)] = me->rows[f & (HISTORY - 1)].known;
+            net_tick(me, b);
+            int s = me->seat; // a Miyoo host: 0, the server: -1
+            if (me->status == NET_ON && s >= 0) {
+                if (me->filled < filled[i]) filled[i] = me->filled;
+                for (int k = filled[i] + 1; k <= me->filled; k++) { sent[i][k & 4095] = me->rows[k & (HISTORY - 1)].in[s]; sent_f[i][k & 4095] = k; }
+                filled[i] = me->filled;
+            }
+            if (i == 0) for (int f = old; f < me->basef; f++) if (f == me->basef - 1) truth[(f + 1) % (HISTORY * 4)] = me->base;
+            if (i && me->status == NET_ON && me->basef != old && me->basef <= net[0].basef) {
+                const Room *t = &truth[me->basef % (HISTORY * 4)];
+                if (t->frame == me->basef) { checks++; wrong += memcmp(t, &me->base, sizeof *t) != 0; }
+            }
+            if (net[0].live.phase != PLAY) continue;
+            Feel *e = &feel[i];
+            e->play++; e->delay += me->delay; e->stalled += me->stalled || me->lost || me->status != NET_ON;
+            if (me->rollbacks > rb) { e->rollbacks++; e->replayed += me->replayed - rp; e->deep[clampi(me->replayed - rp, 0, 63)]++; }
+            if (i) continue;
+            play_seconds += 1 / 60.0;
+            paused += (me->live.wait || me->live.gone || me->live.pause) / 60.0;
+            for (int f = final + 1; f <= me->final; f++) { // frames that just became certain: whose buttons came too late, and were presses lost?
+                const Row *r = &me->rows[f & (HISTORY - 1)];
+                for (int d = 1; d < n; d++) {
+                    int p = net[d].seat;
+                    if (net[d].status != NET_ON || p < 0 || !(r->present >> p & 1)) continue;
+                    Feel *x = &feel[d];
+                    x->frames++; x->cut += !(known[f & (HISTORY - 1)] >> p & 1);
+                    if (sent_f[d][f & 4095] != f) continue;
+                    int a = sent[d][f & 4095] & BTN_A, before = sent_f[d][(f - 1) & 4095] == f - 1 && sent[d][(f - 1) & 4095] & BTN_A, got = r->in[p] & BTN_A;
+                    if (a && !before) { x->presses++; x->late += !got; press_ok[d] = got; } // a press: does any of its frames count? Does it start on time?
+                    else if (a) press_ok[d] |= got;
+                    else if (before) x->lost += !press_ok[d];
+                }
+            }
+        }
+    }
+    for (int i = 0; i < in_air; i++) free(air[i].data);
+    assert(!wrong && checks > 1000);
+}
+static void lagtest(const char *what, int n, int game, int server, int own_delay, Leg host, Leg guest, Leg odd, int odd_one) { // odd: the leg of device odd_one (a guest), -1: none
+    static const int seeds[] = { 12345, 777, 4242 };
+    double sec = 0, pause = 0;
+    Feel good = { 0 }, bad = { 0 };
+    for (int s = 0; s < 3; s++) {
+        dice = seeds[s]; per_leg = 1; memset(feel, 0, sizeof feel); paused = play_seconds = 0;
+        for (int i = 0; i < DEVS; i++) leg[i] = i ? i == odd_one ? odd : guest : host;
+        lagrun(n, game, server, own_delay, 90);
+        sec += play_seconds; pause += paused;
+        for (int i = server; i < n; i++) { // the referee isn't a person
+            Feel *to = (i == 0 && host.delay > guest.delay && !server) || i == odd_one ? &bad : &good, *e = &feel[i];
+            double *a = (double *)to, *b = (double *)e;
+            for (unsigned k = 0; k < sizeof(Feel) / sizeof(double); k++) a[k] += b[k];
+        }
+    }
+    per_leg = 0;
+    for (int w = 0; w < 2; w++) {
+        Feel *e = w ? &bad : &good;
+        if (!e->play) continue;
+        double all = 0, sum = 0; int p95 = 0, most = 0;
+        for (int k = 0; k < 64; k++) { all += e->deep[k]; if (e->deep[k]) most = k; }
+        for (; p95 < 63 && (sum += e->deep[p95]) < all * 0.95; p95++) {}
+        printf("| %s | %d | %s | %.1f (%.0f ms) | %.1f | %.1f | %d | %d | %.1f%% | %.1f%% | %.2f%% | %.2f%% | %.1f s |\n", w ? "" : what, n - server, w ? "on the hotspot" : "good Wi-Fi",
+               e->delay / e->play, e->delay / e->play * 1000 / 60, e->rollbacks / e->play * 60, e->rollbacks ? e->replayed / e->rollbacks : 0, p95, most,
+               e->frames ? 100 * e->cut / e->frames : 0, e->presses ? 100 * e->late / e->presses : 0, e->presses ? 100 * e->lost / e->presses : 0, 100 * e->stalled / e->play, sec ? pause / sec * 60 : 0);
+    }
+}
+static void lagtests(void) {
+    // ms one way from a Miyoo to Cloudflare (or to the server), up to +jitter, lost per thousand, stalls
+    Leg good = { 40, 10, 5, 0, 0 }, hotspot = { 120, 60, 30, 5000, 400 }, dc = { 8, 2, 0, 0, 0 }, near = { 20, 6, 5, 0, 0 }; // dc: the referee in a data centre near the family
+    printf("| scenario | players | who | button delay, frames | rollbacks a second | frames replayed, average | 95%% at most | most | buttons cut | presses late | presses lost | frames stalled | paused, s a minute |\n");
+    printf("|---|---|---|---|---|---|---|---|---|---|---|---|---|\n");
+    for (int g = 0; g < game_count; g++) {
+        const char *name = games[g]->name;
+        int sizes[3] = { 4, 8, 2 }; // 2: only Ping Pong, 1 against 1 (0147: with a server that takes no seat, now it can be measured)
+        for (int z = 0; z < 3; z++) {
+            if (z == 2 && strcmp(name, "Ping Pong")) continue;
+            int n = sizes[z];
+            if (n > games[g]->max) { if (z == 1) continue; n = games[g]->max; }
+            char t[80];
+            snprintf(t, sizeof t, "%s a) everyone good", name); lagtest(t, n, g, 0, 0, good, good, good, -1);
+            if (!g && !z) { snprintf(t, sizeof t, "%s a') everyone good, 20 ms", name); lagtest(t, n, g, 0, 0, near, near, near, -1); }
+            snprintf(t, sizeof t, "%s b) host on hotspot", name); lagtest(t, n, g, 0, 0, hotspot, good, good, -1);
+            snprintf(t, sizeof t, "%s b+e) b + own delay each", name); lagtest(t, n, g, 0, 1, hotspot, good, good, -1);
+            snprintf(t, sizeof t, "%s c) a guest on hotspot", name); lagtest(t, n, g, 0, 0, good, good, hotspot, n - 1);
+            snprintf(t, sizeof t, "%s e) c + own delay each", name); lagtest(t, n, g, 0, 1, good, good, hotspot, n - 1);
+            snprintf(t, sizeof t, "%s d) server, everyone good", name); lagtest(t, n + 1, g, 1, 0, dc, good, good, -1);
+            snprintf(t, sizeof t, "%s d) server, one on hotspot", name); lagtest(t, n + 1, g, 1, 0, dc, good, hotspot, n);
+            snprintf(t, sizeof t, "%s d+e) server, hotspot, own delay", name); lagtest(t, n + 1, g, 1, 1, dc, good, hotspot, n);
+        }
+    }
+}
+
 // ---- stories: what happens when people drop out, walk away or leave. n devices that behave normally, until the story changes something
-static int n_dev, lazy[MAXP], press[MAXP], press_for[MAXP], waited, changes, counted, told_cpu;
+static int n_dev, lead, lazy[DEVS], press[DEVS], press_for[DEVS], waited, changes, counted, told_cpu;
 static void run(int ms) {
     static int was;
     for (int end = now_ms + ms; now_ms < end; now_ms++) {
@@ -263,7 +418,7 @@ static void run(int ms) {
                                                                                                                        // (B too: a B kept down after a pause (.charge) waits for a new press)
             if (lazy[i]) b = 0;
             if (press_for[i]) { press_for[i]--; b = press[i]; }
-            if (!i && me->status == NET_ON && me->base.kick > 1 && me->base.kick <= MAXP && me->peer[me->base.kick - 1].used) net_order(me, ORDER_REMOVE | (me->base.kick - 1)); // as core.c: the boss removed someone
+            if (!i && !me->server && me->status == NET_ON && me->base.kick > 1 && me->base.kick <= MAXP && me->peer[me->base.kick - 1].used) net_order(me, ORDER_REMOVE | (me->base.kick - 1)); // as core.c: the boss removed someone
             net_tick(me, b);
         }
         const Room *h = &net[0].live;
@@ -271,7 +426,7 @@ static void run(int ms) {
     }
 }
 static void tap(int i, int b) { press[i] = b; press_for[i] = 8; run(400); }
-static void start(void) { tap(0, BTN_UP); tap(0, BTN_A); tap(0, BTN_A); } // the room starter opens the game cabinet and starts (0145). Then 3 seconds of "starts in 3..."
+static void start(void) { tap(lead, BTN_UP); tap(lead, BTN_A); tap(lead, BTN_A); } // the room starter (on a Park server whoever is in seat 0) opens the game cabinet and starts (0145). Then 3 seconds of "starts in 3..."
 static void until_(int phase, int line) {
     for (int k = 0; k < 8000 && net[0].live.phase != phase; k++) run(100);
     if (net[0].live.phase != phase) { const Room *r = &net[0].live; printf("line %d: phase %d, not %d. Waits for %x, gone %x, paused by %d\n", line, (int)r->phase, phase, waits(r), (int)r->gone, (int)r->pause); exit(1); }
@@ -282,15 +437,18 @@ static void begin(int n, int game, struct Wifi w) {
     for (int i = 0; i < in_air; i++) free(air[i].data);
     wifi = w; in_air = now_ms = bytes = 0; n_dev = n;
     memset(net, 0, sizeof net); memset(lazy, 0, sizeof lazy); memset(cut, 0, sizeof cut); memset(press_for, 0, sizeof press_for);
-    for (int i = 0; i < MAXP; i++) ids[i] = owner[i] = i;
-    net_host(&net[0], air_send, &ids[0], 0, game, 99);
+    for (int i = 0; i < DEVS; i++) ids[i] = owner[i] = i;
+    host_up(game);
     for (int i = 1; i < n; i++) net_join(&net[i], air_send, &ids[i], i, 100 + i);
     run(3000);
-    assert(humans(&net[0].live) == n);
-    tap(0, BTN_UP); assert(at_cabinet(&net[0].live, 0)); // the room starter faces down at first (0148): Up turns to the cabinet
+    assert(humans(&net[0].live) == n - server_room);
+    lead = 0;
+    for (int i = 1; i < n && server_room; i++) if (net[i].seat == 0) lead = i; // on a Park server the first to arrive has seat 0
+    assert(net[lead].seat == 0);
+    tap(lead, BTN_UP); assert(at_cabinet(&net[0].live, 0)); // the room starter faces down at first (0148): Up turns to the cabinet
     fresh();
 }
-static void move_house(int i) { static int next; next = next % 50 + 1; ids[i] = 10 + next; owner[ids[i]] = i; } // a new address
+static void move_house(int i) { static int next; next = next % 50 + 1; ids[i] = 20 + next; owner[ids[i]] = i; } // a new address
 static void all_same(const char *what) { // after 1.5 good seconds: the host's game and everyone's, at the same frame
     static Room a;
     struct Wifi w = wifi;
@@ -309,6 +467,8 @@ static void all_same(const char *what) { // after 1.5 good seconds: the host's g
 }
 static int seat_of(int i) { return net[i].seat; }
 #define H net[0].live
+static int dev_of(int seat) { for (int i = 1; i < n_dev; i++) if (net[i].status == NET_ON && net[i].seat == seat) return i; return -1; }
+static int boss_dev(void) { for (int i = net[0].server; i < n_dev; i++) if (net[i].status == NET_ON && net[i].seat == H.boss) return i; return -1; }
 static void stories(void) {
     struct Wifi good = { 3, 6, 0, 0 }, ok = { 6, 20, 2, 400 }, bad = { 15, 50, 10, 100 };
     begin(3, 0, ok); start(); until(PLAY); fresh();
@@ -391,29 +551,32 @@ static void stories(void) {
 
     for (int round = 0; round < (getenv("ROUNDS") ? atoi(getenv("ROUNDS")) : 12); round++) { // anything, at any moment
         static const int orders[] = { ORDER_CPU, ORDER_REMOVE, ORDER_WITHOUT, ORDER_LOBBY, ORDER_GO };
-        int n = 2 + roll(7);
-        begin(n, round % 3 == 2 ? game_count : round % 3 * 2, round & 1 ? bad : ok);
+        int srv = round % 4 == 3, n = 2 + roll(7) + srv; // every 4th round on a Park server: device 0 has no seat
+        server_room = srv; begin(n, round % 3 == 2 ? game_count : round % 3 * 2, round & 1 ? bad : ok); server_room = 0;
         for (int k = 0; k < 120; k++) {
-            int i = 1 + roll(n - 1), what = roll(12);
+            int i = 1 + roll(n - 1), what = roll(12), boss = srv ? boss_dev() : 0;
             if (what < 4) cut[i] ^= 1;
             if (what == 4) move_house(i);
             if (what == 5) { press[i] = roll(2) ? BTN_PAUSE : BTN_GO; press_for[i] = 12; }
-            if (what == 6) { press[0] = roll(2) ? BTN_PAUSE : BTN_GO; press_for[0] = 12; }
-            if (what == 7) net_order(&net[0], orders[roll(5)] | i);
+            if (what == 6 && boss >= 0) { press[boss] = roll(2) ? BTN_PAUSE : BTN_GO; press_for[boss] = 12; }
+            if (what == 7 && !srv) net_order(&net[0], orders[roll(5)] | i);
+            if (what == 7 && srv && boss > 0) { press[boss] = BTN_CMD | orders[roll(5)] | (net[i].seat >= 0 ? net[i].seat : 0); press_for[boss] = 12; } // the boss's orders as commands
             if (what == 8) { if (roll(2)) net_leave(&net[i]); net_join(&net[i], air_send, &ids[i], i, 100 + i); }
             if (what == 9) lazy[i] ^= 1;
             if (what == 10) cut[0] = !roll(3);
             if (what == 11) { press[i] = WISH(roll(3)); if (!roll(3)) press[i] = BTN_WISH | roll(63); press_for[i] = 12; }
-            if (H.phase == LOBBY && roll(2)) { press[0] = BTN_A; press_for[0] = 8; }
+            int l = srv ? dev_of(0) : 0;
+            if (H.phase == LOBBY && roll(2) && l >= 0) { press[l] = BTN_A; press_for[l] = 8; }
             run(roll(3000));
         }
         memset(cut, 0, sizeof cut); memset(lazy, 0, sizeof lazy); run(3000);
         for (int i = 1; i < n; i++) if (net[i].status != NET_ON) net_join(&net[i], air_send, &ids[i], i, 100 + i);
         run(6000);
-        if (H.gone || H.wait || humans(&H) != n) { printf("round %d: %d of %d people, gone %x, waits for %x\n", round, humans(&H), n, (int)H.gone, (int)H.wait); for (int i = 0; i < n; i++) printf("  %d: status %d seat %d lost %d stalled %d final %d live %d base %d resyncs %d drift %.1f\n", i, net[i].status, net[i].seat, net[i].lost, net[i].stalled, net[i].final, net[i].livef, net[i].basef, net[i].resyncs, net[i].drift); exit(1); }
-        press[0] = BTN_GO; press_for[0] = 12; run(4000); assert(!H.pause && !H.thaw);
+        if (H.gone || H.wait || humans(&H) != n - srv) { printf("round %d%s: %d of %d people, gone %x, waits for %x\n", round, srv ? " (Park server)" : "", humans(&H), n - srv, (int)H.gone, (int)H.wait); for (int i = 0; i < n; i++) printf("  %d: status %d seat %d lost %d stalled %d final %d live %d base %d resyncs %d drift %.1f\n", i, net[i].status, net[i].seat, net[i].lost, net[i].stalled, net[i].final, net[i].livef, net[i].basef, net[i].resyncs, net[i].drift); exit(1); }
+        int boss = srv ? boss_dev() : 0; assert(boss >= 0);
+        press[boss] = BTN_GO; press_for[boss] = 12; run(4000); assert(!H.pause && !H.thaw);
         until(H.phase == LOBBY ? LOBBY : H.party_at >= 0 ? PODIUM : RESULT);
-        all_same("chaos");
+        all_same(srv ? "chaos on a Park server" : "chaos");
     }
 }
 static void wish_(int i, int b) { press[i] = b; press_for[i] = 12; run(500); }
@@ -932,13 +1095,14 @@ static void extras_stories(void) { // 0145's fun on the map: a snowball only spl
     row.present = 1; step_(&r, &row, 2); assert(r.walk[1].puff < 0); step_(&r, &row, 40); assert(!r.walk[1].puff); // left: a puff of snow
     printf("  ok: the map's extras: snowballs, benches, the reindeer, a puff when someone leaves\n");
 }
-static void to_cabinet(int s) { // Miyoo 1 (seat s) walks to the cabinet's left side: 14,17 facing right
+static void to_cabinet_by(int i, int s) { // Miyoo i (seat s) walks to the cabinet's left side: 14,17 facing right
     for (int k = 0; k < 400 && !at_cabinet(&H, s); k++) {
-        const Walker *w = &net[1].live.walk[s];
-        press[1] = w->left ? 0 : w->cy == 17 && w->cx != 14 ? BTN_DOWN : w->cx > 14 ? BTN_LEFT : w->cx < 14 ? BTN_RIGHT : w->cy > 17 ? BTN_UP : w->cy < 17 ? BTN_DOWN : BTN_RIGHT; press_for[1] = 1; run(20);
+        const Walker *w = &net[i].live.walk[s];
+        press[i] = w->left ? 0 : w->cy == 17 && w->cx != 14 ? BTN_DOWN : w->cx > 14 ? BTN_LEFT : w->cx < 14 ? BTN_RIGHT : w->cy > 17 ? BTN_UP : w->cy < 17 ? BTN_DOWN : BTN_RIGHT; press_for[i] = 1; run(20);
     }
     assert(at_cabinet(&H, s));
 }
+static void to_cabinet(int s) { to_cabinet_by(1, s); }
 static void boss_stories(void) { // a guest picks: the host's old powers are theirs, sent as commands; the room starter's Miyoo removes for them
     struct Wifi ok = { 6, 20, 2, 400 };
     begin(4, 0, ok);
@@ -995,6 +1159,64 @@ static void net_review_stories(void) { // Adam's answers to the review of 0145, 
     press[1] = BTN_CMD | ORDER_LOBBY; press_for[1] = 12; run(1000); assert(H.phase == LOBBY);
     to_cabinet(s); tap(1, BTN_A); assert(H.picker == s + 1); cut[1] = 1; run(4000); assert(!H.picker); cut[1] = 0; run(3000); assert(!H.picker);
     all_same("a picker gone for longer: the cabinet is free");
+}
+// ---- the Park server (0147): device 0 is the server, with no seat. The people are devices 1 to n, the first to arrive in seat 0
+static void begin_server(int n, int game, struct Wifi w) { server_room = 1; begin(n + 1, game, w); server_room = 0; }
+static void server_stories(void) {
+    struct Wifi ok = { 6, 20, 2, 400 }, bad = { 15, 50, 10, 100 };
+    begin_server(3, 0, ok); // who joins: seats 0, 1 and 2, none for the server
+    assert(net[0].seat < 0 && H.server && net[1].live.server && humans(&H) == 3 && people(&H) == 3 && lead > 0 && !H.seat[3].on);
+    for (int i = 1; i < 4; i++) assert(net[i].seat >= 0 && net[i].seat < 3 && H.seat[net[i].seat].on && !H.seat[net[i].seat].cpu);
+    start(); until(PLAY); assert(H.m.players == 3 && H.boss == 0 && H.m.here[0]); // seat 0 picked and plays like anyone
+    all_same("Park server: 3 people in seats 0 to 2, the one in seat 0 picks and plays");
+    lazy[lead] = 1; until(RESULT); run(4000); assert(H.phase == RESULT && H.again); // only the boss goes on: Play again is first (0145)
+    tap(lead, BTN_A); tap(lead, BTN_A); run(500); assert(H.phase != RESULT && H.phase != LOBBY && H.m.players == 3); lazy[lead] = 0;
+    until(PLAY); all_same("Park server: Play again");
+    int s = seat_of(2), t = seat_of(3), copies = net[0].copies;
+    fresh(); cut[2] = 1; run(3000); assert(H.wait == 1 << s); cut[2] = 0; for (int k = 0; k < 30 && H.wait; k++) run(100); assert(!H.wait); run(3000);
+    assert(seat_of(2) == s && H.m.here[s] && !told_cpu); all_same("Park server: a 3 second drop, back in the same seat");
+    cut[lead] = 1; run(3000); assert(H.wait == 1); cut[lead] = 0; for (int k = 0; k < 30 && H.wait; k++) run(100); assert(!H.wait && seat_of(lead) == 0); run(3000);
+    all_same("Park server: seat 0 drops like anyone; the room waits for them, nobody closes it");
+    cut[2] = 1; run(60000); move_house(2); cut[2] = 0; run(4000); assert(seat_of(2) == s && humans(&H) == 3 && !H.wait); all_same("Park server: gone for a minute, back from a new address");
+    assert(net[0].copies > copies && !net[0].differ); // copies for who came back, never because a game differed
+    printf("  ok: the server sent %d copies of the whole game (3 people came, 3 came back), no game differed\n", net[0].copies);
+    fresh(); cut[0] = 1; run(4000); assert(net[1].lost && net[2].lost && H.wait); cut[0] = 0; run(4500); assert(!H.wait && !net[1].lost && humans(&H) == 3 && !told_cpu);
+    all_same("Park server: the server's own line drops: everyone waits, no CPUs");
+    int b = boss_dev(), o = 0;
+    for (int i = 1; i < 4; i++) if (i != b && i != lead) o = i; // neither the boss nor in seat 0
+    assert(b > 0 && o > 0 && seat_of(lead) == 0);
+    press[o] = BTN_CMD | ORDER_REMOVE | 0; press_for[o] = 12; run(800); assert(net[lead].status == NET_ON); // not the boss: nothing
+    t = seat_of(o); press[b] = BTN_CMD | ORDER_REMOVE | t; press_for[b] = 12; run(1500); assert(net[o].status == NET_OUT && !H.seat[t].on && humans(&H) == 2 && !H.kick); // the boss removes: the server does it
+    all_same("Park server: the boss removes someone, the server takes them out");
+    net_join(&net[o], air_send, &ids[o], 3, 100 + o); run(2000); assert(net[o].status == NET_ON && humans(&H) == 3);
+    press[b] = BTN_CMD | ORDER_LOBBY; press_for[b] = 12; run(1000); assert(H.phase == LOBBY);
+    t = seat_of(o); to_cabinet_by(o, t); tap(o, BTN_A); assert(H.picker == t + 1 && H.boss == t); tap(o, BTN_A); until(HOWTO);
+    press[o] = BTN_CMD | ORDER_REMOVE | 0; press_for[o] = 12; run(1500); assert(net[lead].status == NET_OUT && !H.seat[0].on && humans(&H) == 2 && !H.kick); // seat 0 too: it's a person here
+    all_same("Park server: a guest boss removes the person in seat 0");
+    net_join(&net[lead], air_send, &ids[lead], 4, 100 + lead); run(2000); assert(net[lead].status == NET_ON && humans(&H) == 3 && seat_of(lead) == 0);
+    until(PLAY); run(1000); assert(count_here(&H.m) == 2 && !H.m.here[0] && on_map(&H, 0)); all_same("... and comes back to the park map: the game goes on without them");
+    // Breaks: seat 0 takes a break; a CPU plays the next game for them
+    press[o] = BTN_CMD | ORDER_LOBBY; press_for[o] = 12; run(800); until(LOBBY);
+    press[lead] = CMD_BREAK; press_for[lead] = 12; lazy[lead] = 1; run(600); assert(H.seat[0].stand && H.seat[0].brk && H.walk[0].sit);
+    to_cabinet_by(o, t); tap(o, BTN_A); tap(o, BTN_A); until(PLAY); run(2000); assert(H.m.here[0] && H.seat[0].stand && H.seat[0].helped && H.boss == t);
+    all_same("Park server: seat 0 on a break, a CPU plays for them");
+    lazy[lead] = 0; run(1500); assert(!H.seat[0].stand);
+    // Everyone leaves: nothing breaks; the next to come gets seat 0 and picks
+    for (int i = 1; i < 4; i++) net_leave(&net[i]);
+    run(2000); assert(humans(&H) == 0 && net[0].status == NET_ON);
+    net_join(&net[2], air_send, &ids[2], 2, 102); run(3000); assert(net[2].status == NET_ON && seat_of(2) == 0 && humans(&H) == 1);
+    net_join(&net[1], air_send, &ids[1], 1, 101); run(3000); assert(humans(&H) == 2);
+    lead = 2; until(LOBBY); start(); until(PLAY); assert(H.boss == 0 && H.m.players == 2); all_same("Park server: everyone left; who comes next has seat 0 and plays");
+    // A place on the park map that never comes back is freed, seat 0 too
+    begin_server(3, 0, ok); cut[lead] = 1; run(62000); assert(!H.seat[0].on && humans(&H) == 2 && !net[0].peer[0].used);
+    cut[lead] = 0; run(6000); assert(net[lead].status == NET_ON && humans(&H) == 3); all_same("Park server: seat 0 silent for a minute is freed, and joins again");
+    // Ping Pong 1 against 1: 2 people fill it, the server takes no seat
+    begin_server(2, 1, ok); start(); until(PLAY); assert(H.m.players == 2 && count_here(&H.m) == 2 && !strcmp(games[H.game]->name, "Ping Pong")); run(5000);
+    all_same("Park server: Ping Pong, 1 against 1");
+    // 10 people: every seat is a person's. An 11th finds it full
+    begin_server(10, 0, bad); assert(humans(&H) == 10 && people(&H) == 10);
+    n_dev = 12; net_join(&net[11], air_send, &ids[11], 3, 111); run(2000); assert(net[11].status == NET_FULL); n_dev = 11;
+    start(); until(PLAY); assert(H.m.players == 10); all_same("Park server: 10 people, and the 11th is told it's full");
 }
 // Not next to each other (Adam, 2026-12-12): the room starter walks off, the room starter's own Wi-Fi drops, a late joiner on a full room of CPUs
 static void play_to(Room *r, Row *row, int n, int phase) { for (int f = 0; f < 60 * 60 * 3 && r->phase != phase; f++) { for (int p = 0; p < n; p++) row->in[p] = (r->phase == HOWTO || r->phase == TEAMS) && f & 1 ? BTN_A : 0; if (r->phase == PLAY && r->m.tick > 120) r->m.over = 1; room_step(r, row); } memset(row->in, 0, sizeof row->in); assert(r->phase == phase); }
@@ -1359,14 +1581,16 @@ static void net_away_stories(void) { // 0148 over the simulated Wi-Fi: the same 
 int main(int argc, char **argv) {
     if (argc < 2) return 1;
     setvbuf(stdout, NULL, _IONBF, 0); // a failed check still shows the lines before it
+    if (!strcmp(argv[1], "lagtest")) { lagtests(); return 0; }
     if (!strcmp(argv[1], "net")) {
-        guesses(); pause_buttons(); chosen_teams(); team_parties(); hints(); records(); park_stories(); extras_stories(); wish_stories(); hold_stories(); boss_stories(); starter_stories(); opener_cut(); net_review_stories(); full_join_story(); review_stories(); looks_stories(); break_stories(); fixer_stories(); take_stories(); net_away_stories(); pingpong_teams(); stories();
+        guesses(); pause_buttons(); chosen_teams(); team_parties(); hints(); records(); park_stories(); extras_stories(); wish_stories(); hold_stories(); boss_stories(); starter_stories(); opener_cut(); net_review_stories(); full_join_story(); review_stories(); looks_stories(); break_stories(); fixer_stories(); take_stories(); net_away_stories(); pingpong_teams(); server_stories(); stories();
         for (int g = 0; g < game_count; g++) { again_stories(g); alone_story(g, HOWTO); alone_story(g, COUNT); }
         printf("  ok: Play again in %d games, also when someone leaves or joins on the results; alone in the how-to or 3-2-1: the lobby\n", game_count);
         struct Wifi good = { 3, 6, 0, 0 }, ok = { 6, 20, 2, 400 }, bad = { 15, 50, 10, 100 }, hotspot = { 60, 70, 5, 60 }, steady = { 70, 10, 1, 0 };
         network(2, good, "good Wi-Fi", 0, 0); network(2, bad, "bad Wi-Fi", 0, 0); network(4, ok, "normal Wi-Fi", 0, 0);
         network(10, ok, "normal Wi-Fi", 0, 0); network(4, ok, "freeze and rejoin", 1, 0); network(10, bad, "bad, freeze and rejoin", 1, 0);
         network(3, bad, "bad, with CPUs", 0, 6);
+        server_room = 1; network(3, ok, "Park server", 0, 0); network(11, ok, "Park server, 10 people", 0, 0); network(5, bad, "Park server, freeze", 1, 0); network(3, hotspot, "Park server, hotspot", 0, 0); server_room = 0;
         patient = 1; network(2, steady, "far away", 0, 0); network(2, hotspot, "far away, hotspot", 0, 0); network(4, hotspot, "far away, hotspot", 1, 0);
         return 0;
     }

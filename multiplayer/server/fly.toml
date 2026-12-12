@@ -1,0 +1,26 @@
+# The Park server on Fly.io (decision 0147). The GitHub button (.github/workflows/park-server.yml) uses this file.
+# No "app = ..." line on purpose: the app's name gives away the server's address, and this repo is public. The button
+# takes it from the GitHub secret FLY_APP_NAME. Setup: docs/park-server-setup.md.
+primary_region = "ord" # Chicago, the closest to the family (0147)
+kill_signal = "SIGTERM"
+kill_timeout = 5
+
+[env]
+  PARK_SERVER_PORT = "55446"
+  PARK_MAX_ROOMS = "6"
+
+# UDP only works with a dedicated IPv4 address (about $2 a month), which the button gets the first time.
+# Fly.io can't start a machine by itself for UDP, so nothing stops or starts on its own: only the button does.
+[[services]]
+  protocol = "udp"
+  internal_port = 55446
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 0
+
+  [[services.ports]]
+    port = 55446
+
+[[vm]]
+  size = "shared-cpu-1x" # the smallest: ten rooms of ten people is still very little work
+  memory = "256mb"

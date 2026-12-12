@@ -3,6 +3,10 @@
 #   far.sh host                      -> $run/far: code, secret, relay user name, relay password
 #   far.sh open CODE SECRET RELAY    opens the room; then $run/who is kept up to date: the addresses of people who are joining
 #   far.sh join CODE ADDRESS         -> $run/far: the host's relay address
+#   far.sh server-status             -> $run/far: "on" and the rooms open there, or "off" (Park server, decision 0147)
+#   far.sh server-host               -> $run/far: code, ticket, the server's address "ip:port"
+#   far.sh server-join CODE          -> $run/far: ticket, the server's address
+# For the Park server commands $run/farstatus gets "off" when the server is off, "none" when there's no such room.
 # $run/farstatus gets "ok" or "fail". far.cfg has the service's address and the family key; it isn't in git.
 run=${PARK_RUN:-/tmp/park}; dir=$(cd "$(dirname "$0")" && pwd); sys=/mnt/SDCARD/.tmp_update
 unset LD_PRELOAD
@@ -20,6 +24,11 @@ rm -f $run/farstatus $run/who
 case $1 in
 host) ask host > $run/far.new && mv $run/far.new $run/far && echo ok > $run/farstatus || echo fail > $run/farstatus ;;
 join) ask join -d "code=$2&ip=$3" > $run/far.new && mv $run/far.new $run/far && echo ok > $run/farstatus || echo fail > $run/farstatus ;;
+server-status) ask server/status > $run/far.new && mv $run/far.new $run/far && echo ok > $run/farstatus || echo fail > $run/farstatus ;;
+server-host|server-join)
+    # without -f, to tell "off" (503) and "no such room" (404) from no internet
+    http=$($curl -4 -s -m 12 -o $run/far.new -w '%{http_code}' -X POST -H "X-Park-Key: $FAMILY_KEY" -d "code=$2" "$PARK_URL/server/${1#server-}")
+    case $http in 200) mv $run/far.new $run/far; echo ok ;; 503) echo off ;; 404) echo none ;; *) echo fail ;; esac > $run/farstatus ;;
 open)
     ask open -d "code=$2&secret=$3&relay=$4" >/dev/null && echo ok > $run/farstatus || { echo fail > $run/farstatus; exit 1; }
     while [ "$(cat $run/far.pid 2>/dev/null)" = $$ ] && kill -0 ${5:-$PPID} 2>/dev/null; do

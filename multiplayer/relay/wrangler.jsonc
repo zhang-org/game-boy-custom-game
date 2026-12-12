@@ -1,5 +1,7 @@
 {
   // Room codes for playing from different houses. Deploy: see README.md
+  // Secrets (never here, this file is public): FAMILY_KEY, TURN_KEY_ID, TURN_KEY_TOKEN, and for Park server rooms
+  // PARK_SERVER = "<your-fly-app-name>.fly.dev:55446" (decision 0147, docs/park-server-setup.md)
   "name": "christmas-park-rooms",
   "main": "worker.js",
   "compatibility_date": "2026-11-01",

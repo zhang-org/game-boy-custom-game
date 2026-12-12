@@ -368,6 +368,33 @@ static void looks_shots(void) {
     // Brawl's how-to, the line with Up+B
     open_room(4, brawl); play(1, BTN_A, 0); r->seat[0].page = 1; for (int f = 0; f < 400; f++) { play(1, 0, 0); net.seat = 0; draw(); } see(0);
 }
+// 0147: the Park server. Join's four tabs (Direct is Far away's new name), the fourth way to open a room, its messages, and a room on the server:
+// nobody is its host, everyone has "Leave the room", and the boss may remove whoever is in seat 0
+static void server_see(int seat) { net.seat = seat; hosting = net.hosting = 0; net.status = NET_ON; where = ROOM; shot(); }
+static void server_shots(void) {
+    printf("server: from screen %d\n", count + 1);
+    int fort = named("Snow Fort");
+    net.status = NET_OFF; hosting = opener = 0; strcpy(wifi_name, "URHome");
+    go(HOW); shot(); cursor = 2; shot(); cursor = 3; shot(); // the four ways to open a room
+    join_tab = NEAR; room_count = 0; go(ROOMS); shot(); join_tab = LAN; go(ROOMS); room_count = 0; shot(); // what each tab is, in one line
+    join_tab = FAR; go(CODE); strcpy(code, "4700"); cursor = 3; shot(); // Direct
+    join_tab = SRV; go(CODE); srv_on = -1; srv_asking = 1; shot(); srv_asking = 0; srv_on = 1; shot(); srv_on = 0; shot(); srv_on = -2; shot(); srv_on = 1; // Park server: asking, on, off, couldn't ask
+    say(server_off, HOW); shot(); say(server_other, CODE); shot(); say("The Park server didn't let\nthis Miyoo in. Try again,\nor try Direct.", CODE); shot();
+    say("The Park server is busy.\nTry again in a minute,\nor try Direct.", HOW); shot(); say("The Park server doesn't answer.\nTry again, or try Direct.", CODE); shot();
+    say("Couldn't reach the Park server.\nCheck the Wi-Fi and try again.", CODE); shot();
+    opener = 1; mode = SRV; net.status = NET_JOINING; net.later = 0; go(LINKING); shot(); opener = 0; // "Opening your room..."
+    // a room on the server: the code in the park, seat 0 is a guest like anyone
+    away = 0; open_room(4, fort); r->server = 1; mode = SRV; strcpy(code, "4747"); net.bars = ~0u & ~3u; server_see(0); server_see(1);
+    net.seat = 0; hosting = 0; menu(1, 0); asked = DO_LEAVE; menu(4, 0); // "Leave the room", never "Close the room"
+    leaving = 1; build_menu(); for (int i = 0; i < items; i++) if (!strcmp(item[i].t, "Close the room")) printf("server: \"Close the room\" in a Park server room\n"); leaving = 0;
+    to_play(4, fort, 60); r->server = 1; mode = SRV; net.bars = ~0u & ~3u; net.seat = 1; hosting = 0; r->boss = 1; play(1, BTN_PAUSE, 1); play(2, 0, 0); // the boss (seat 1) about seat 0
+    menu(1, 0); menu(2, 0); person = 0; menu(3, 0); leaving = 3; build_menu();
+    int remove = 0; for (int i = 0; i < items; i++) remove |= item[i].act == DO_REMOVE && item[i].who == 0; leaving = 0;
+    if (!remove) printf("server: the boss can't remove seat 0 in a Park server room\n");
+    r->server = 0; leaving = 3; build_menu(); for (int i = 0; i < items; i++) if (item[i].act == DO_REMOVE && item[i].who == 0) printf("server: seat 0 can be removed in a Miyoo host's room\n"); leaving = 0; r->server = 1;
+    play(1, BTN_GO, 1); play(30, 0, 0); server_see(1); // seat 0's bad signal shows for the others
+    r->server = 0; mode = NEAR; net.bars = ~0u;
+}
 int main(int argc, char **argv) {
     ticks = 100;
     if (argc > 1) dir = argv[1];
@@ -426,6 +453,6 @@ int main(int argc, char **argv) {
     for (int p = 0; p < 10; p++) r->seat[p].points = 3 + (p * 7) % 11;
     r->phase = PODIUM; r->timer = 400; see(8); see(0);
 done:
-    pingpong_shots(); park_shots(); away_shots(); extras_shots(); review_shots(); again_shots(); team_shots(); waiting(); wishes_shots(); looks_shots(); records_shots(); team_party_shots(); // pingpong_shots and looks_shots before records_shots: it dresses games (dressed[] holds 8)
+    pingpong_shots(); park_shots(); away_shots(); extras_shots(); review_shots(); again_shots(); team_shots(); waiting(); wishes_shots(); looks_shots(); records_shots(); team_party_shots(); server_shots(); // pingpong_shots and looks_shots before records_shots: it dresses games (dressed[] holds 8)
     printf("%d screens\n", count);
 }

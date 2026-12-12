@@ -5,10 +5,11 @@ For Adam and Charly. Bots found what was broken or unfair; only you can tell if 
 ## First: does it connect?
 
 1. **Nearby** (both in one room): one opens a room, the other joins. Nothing needs Wi-Fi.
-2. **Far away** (each at home): both Miyoos on Wi-Fi first (Onion's Settings). Whoever opens the room picks Far away and reads out the code.
-3. Back on the park map, press A at the game cabinet and play **Party Mode** with 3 games.
-4. Press START in a room, and leave. Then join again.
-5. Short press on POWER in a room: tell Claude what happens. It probably ends the room.
+2. **Direct** (each at home; called "Far away" before version 25): both Miyoos on Wi-Fi first (Onion's Settings). Whoever opens the room picks Direct and reads out the code.
+3. **Park server** (each at home, only when the server is on): like Direct, but the room is on our server. See "New in version 25".
+4. Back on the park map, press A at the game cabinet and play **Party Mode** with 3 games.
+5. Press START in a room, and leave. Then join again.
+6. Short press on POWER in a room: tell Claude what happens. It probably ends the room.
 
 ## Alone, with CPUs
 
@@ -42,6 +43,17 @@ Open a room, press A at the game cabinet in front of the tree, choose CPUs and p
 - Teams: are 2 against 1 and 3 against 2 fair?
 - Hand it to someone who never played, and say nothing. Where do they get stuck?
 
+## New in version 25: the Park server
+Decision 0147. A Park server room is played through our server in Chicago, not through anyone's Miyoo. Only for the holidays: someone presses "on" first (the GitHub button, see `docs/park-server-setup.md`).
+1. **The tabs:** "Join a room" has four tabs now: Nearby, Home Wi-Fi, Direct (Far away's new name) and Park server, each with one line saying what it is. "Open a room" has the same four. Is each line clear? With the server off, the Park server tab says "The server is off. It runs over the holidays. Try Direct.", and opening a Park server room says the same. Try that first, before the server is on. With the server on, the line says "Best for people in different houses"; if the Miyoo couldn't ask the server (Wi-Fi trouble), it says "Couldn't check the Park server. Check the Wi-Fi, or try Direct."
+   **Before copying a new version onto the Miyoos, run the server's button with on again** (it builds the new version). A Miyoo and a server with different versions say "The Park server has a different Christmas Park version. Ask Adam or Charly."
+2. **Opening and joining:** turn the server on. Open a Park server room on Miyoo 1: it shows a code, like Direct. Join with Miyoo 2 on the Park server tab with that code. A wrong code says "No room has that code".
+3. **Nobody is the host:** open a Park server room on Miyoo 1 and join with Miyoo 2. Both are just people on the park map. START shows "Leave the room" on both, never "Close the room". Leave with Miyoo 1 (who opened it): the room goes on for Miyoo 2.
+4. **Ping Pong 1 against 1 with 2 Miyoos:** pick Ping Pong at the cabinet. It's 1 v 1 at once (no CPU, the server takes no place).
+5. **Removing the opener:** whoever picked a game can remove anyone in that game, also the one who opened the room. They see "removed" and can join again with the code.
+6. **The long run:** Miyoo 1 on a phone's hotspot, Miyoo 2 on home Wi-Fi, 15 minutes of games. Who sees jumps, and how big? Then ask Claude to read the server's log line for that room: "games that differed" should be 0.
+7. **Compared with Direct:** the same two Miyoos, the same game, once Direct and once on the Park server. Which feels better? Does it matter who opens the room on Direct, and not on the Park server?
+
 ## New in version 24
 The park map is the lobby (decision 0145). Only a few things here need more than one Miyoo:
 1. **A full room:** with 10 real people in a room (no CPUs), an 11th Miyoo presses "Join a room". It should say the room is full. With 9 people and a CPU, the 10th person takes the CPU's seat (a puff of snow) and gets in. Bots can't test 11 Miyoos, so only you can.
@@ -69,7 +81,7 @@ Nobody has heard the new songs and sounds yet. Which ones are too loud, ugly or 
 ## New in version 8
 1. **Endless:** in the game list press R until Endless. Play Present Stack and Snowball Dodge. Does each get hard at a nice pace? Also try one alone (no CPUs).
 2. **High scores:** after a run, is the top 5 right on both Miyoos? On the Multi-player menu, Y shows them all.
-3. **Far away:** the code is 4 numbers. Play Snow Fort as the one who joined. Do people still jump around? Do your buttons feel slow? Do the bars match how it feels?
+3. **Direct** (was Far away): the code is 4 numbers. Play Snow Fort as the one who joined. Do people still jump around? Do your buttons feel slow? Do the bars match how it feels?
 4. **Single-player:** choosing it opens the game at once, never RetroArch's menu. In the game: START, Settings, Multi-player. It must open within about 7 seconds, and your progress must still be there afterwards.
 
 ## New in version 9 to 11
@@ -166,7 +178,7 @@ From Adam's fourth feedback round (decision 0134). Tuned with bots only again: f
 **Menus**
 1. **Play again:** finish any single game (not Party Mode). In the bottom line the boss (whoever picked the game, since version 24) has "Play again" and "Back to the park": Left/Right picks, A asks a second time ("This is for everyone."), A again chooses, B takes it back. It starts on Play again. Only the boss chooses; everyone else sees "Next: ..." with the boss's choice and presses nothing. Play again starts the same game at the how-to, with the same people, CPUs and teams (also the CPU that evened the teams). Next time the choice is already on Play again.
 2. **Skip by holding A:** on a how-to, teams or results page, whoever picked the game (the host before version 24) holds A until the green bar is full: it goes on at once, no "are you sure?". (START, "Don't wait any longer" still asks.)
-3. **Button delay:** on far away or a slow hotspot, the games below that judge timing (Ping Pong, Stop the Clock, Curling, Volleyball) should feel as on one Miyoo. Snow Brawl doesn't correct for it: say if it feels slow.
+3. **Button delay:** on Direct, the Park server or a slow hotspot, the games below that judge timing (Ping Pong, Stop the Clock, Curling, Volleyball) should feel as on one Miyoo. Snow Brawl doesn't correct for it: say if it feels slow.
 
 **Versus**
 4. **Ping Pong** (1 v 1; for 3 or more see "New in version 24"):

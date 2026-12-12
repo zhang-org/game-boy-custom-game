@@ -20,7 +20,9 @@ static uint32_t version(void) { // both sides need the same games
     for (int g = 0; g < game_count; g++) v = v * 33 + games[g]->size * 7 + games[g]->max;
     return v * 33 + PARK_VERSION;
 }
+uint32_t net_version(void) { return version(); }
 static Row *row(Net *n, int f) { return &n->rows[f & (HISTORY - 1)]; }
+static int first(const Net *n) { return !n->server; } // the first seat a guest gets: 1, as a Miyoo host sits in seat 0. On a Park server 0
 
 // Anyone whose buttons for a frame haven't arrived keeps holding what they held before.
 static Row guess(Net *n, int f) {
@@ -78,6 +80,11 @@ void net_host(Net *n, SendTo send, void *ctx, int chr, int game, uint32_t seed) 
     room_start(&n->base, seed, game);
     n->live = n->base;
 }
+void net_host_server(Net *n, SendTo send, void *ctx, int game, uint32_t seed) {
+    net_host(n, send, ctx, 0, game, seed);
+    n->server = n->patient = 1; n->seat = -1; n->cut = LATE_MAX;
+    n->base.server = 1; n->live = n->base;
+}
 void net_join(Net *n, SendTo send, void *ctx, int chr, uint32_t id) { prepare(n, send, ctx, chr); n->id = id; n->status = NET_JOINING; n->seat = -1; }
 
 static void fill_up(Net *n, Up *u, int type) { memset(u, 0, sizeof *u); u->magic = MAGIC; u->version = version(); u->type = type; u->chr = n->chr; u->id = n->id; }
@@ -85,8 +92,9 @@ static void fill_down(Down *d, int type, int seat) { memset(d, 0, offsetof(Down,
 
 void net_order(Net *n, int order) {
     n->order = order;
-    struct Peer *q = &n->peer[order & 15];
-    if ((order & 0xF0) != ORDER_REMOVE || !(order & 15) || !q->used) return;
+    int p = order & 15;
+    if ((order & 0xF0) != ORDER_REMOVE || p < first(n) || p >= MAXP || !n->peer[p].used) return; // never the Miyoo host itself: that would close the room
+    struct Peer *q = &n->peer[p];
     q->used = 0;
     n->out[n->outs++ & 15] = q->id;
     Down d; fill_down(&d, OUT, 0); n->send(n->ctx, q->addr, &d, offsetof(Down, rows)); // if it gets lost, they hear it at their next packet
@@ -94,65 +102,65 @@ void net_order(Net *n, int order) {
 
 void net_leave(Net *n) {
     for (int again = 0; again < 3; again++) {
-        if (n->hosting) { for (int p = 1; p < MAXP; p++) if (n->peer[p].used) { Down d; fill_down(&d, BYE, p); n->send(n->ctx, n->peer[p].addr, &d, offsetof(Down, rows)); } }
+        if (n->hosting) { for (int p = first(n); p < MAXP; p++) if (n->peer[p].used) { Down d; fill_down(&d, BYE, p); n->send(n->ctx, n->peer[p].addr, &d, offsetof(Down, rows)); } }
         else if (n->status == NET_ON || n->status == NET_JOINING) { Up u; fill_up(n, &u, BYE); n->send(n->ctx, 0, &u, sizeof u); }
     }
     n->status = NET_OFF;
 }
 
-// Whose packet is it? By address, or by the device's number when their address changed. 0: someone new, -1: wait
+// Whose packet is it? By address, or by the device's number when their address changed. NEW: someone new, WAIT: wait
+enum { WAIT = -1, NEW = -2 };
 static int seat_of(Net *n, int from, const Up *u) {
-    for (int p = 1; p < MAXP; p++) if (n->peer[p].used && n->peer[p].addr == from && n->peer[p].id == u->id) return p;
-    for (int p = 1; p < MAXP && u->id; p++) {
+    for (int p = first(n); p < MAXP; p++) if (n->peer[p].used && n->peer[p].addr == from && n->peer[p].id == u->id) return p;
+    for (int p = first(n); p < MAXP && u->id; p++) {
         struct Peer *q = &n->peer[p];
         if (!q->used || q->id != u->id) continue;
         if (n->clock - q->heard < 60) { // both talk: is the old address still on its way out, or are these two copies of one SD card?
             if (!q->doubt) q->doubt = n->clock;
-            return n->clock - q->doubt < 240 ? -1 : 0;
+            return n->clock - q->doubt < 240 ? WAIT : NEW;
         }
         q->addr = from; q->doubt = 0; q->want_state = 1; q->last_state = -99;
         return p;
     }
-    return 0;
+    return NEW;
 }
 static void host_receive(Net *n, int from, const Up *u) {
-    int free = 0;
+    int free = -1; // the seat for someone new, -1: none
     Down d;
     if (u->version != version()) { fill_down(&d, OLD, 0); n->send(n->ctx, from, &d, offsetof(Down, rows)); return; }
     int seat = seat_of(n, from, u), again = u->type == INPUT || (u->type == HELLO && u->count);
     const Room *lr = &n->live; // a CPU that plays the game that is on (or starts now: "starts in 3...", the teams screen) keeps its seat: they wait until the results or the park (0145, 0148)
     int busy = 0;
-    for (int p = MAXP - 1; p > 0; p--) if (!n->peer[p].used) {
+    for (int p = MAXP - 1; p >= first(n); p--) if (!n->peer[p].used) {
         int cpu = lr->seat[p].on && lr->seat[p].cpu, plays = cpu && !lr->seat[p].late && ((lr->phase == LOBBY && lr->starting) || lr->phase == TEAMS || ((lr->phase == HOWTO || in_game(lr)) && lr->m.here[p]));
-        if (plays) busy = 1; else if (!cpu || !free || lr->seat[free].on) free = p; // rather a seat without a CPU in it, then a CPU that isn't playing
+        if (plays) busy = 1; else if (!cpu || free < 0 || lr->seat[free].on) free = p; // rather a seat without a CPU in it, then a CPU that isn't playing
     }
-    if (!free && busy) free = -1;
-    if (seat < 0) return;
-    if (u->type == BYE) { if (seat) n->peer[seat].used = 0; return; }
-    for (int i = 0; i < 16 && !seat && u->id; i++) if (n->out[i] == u->id) {
+    if (seat == WAIT) return;
+    if (u->type == BYE) { if (seat >= 0) n->peer[seat].used = 0; return; }
+    for (int i = 0; i < 16 && seat == NEW && u->id; i++) if (n->out[i] == u->id) {
         if (again) { fill_down(&d, OUT, 0); n->send(n->ctx, from, &d, offsetof(Down, rows)); return; }
         n->out[i] = 0; // they chose to come back
     }
-    if (!seat) {
+    if (seat == NEW) {
         if (u->type != HELLO) return;
-        if (free < 0) { fill_down(&d, LATER, 0); n->send(n->ctx, from, &d, offsetof(Down, rows)); return; } // "Joining after this game...": they knock again every 12 frames
+        if (free < 0 && busy) { fill_down(&d, LATER, 0); n->send(n->ctx, from, &d, offsetof(Down, rows)); return; } // "Joining after this game...": they knock again every 12 frames
         // a seat someone just left stays empty until everyone has seen them go
-        if (free && row(n, n->livef - 1)->present >> free & 1) return;
-        if (!free) { fill_down(&d, FULL, 0); n->send(n->ctx, from, &d, offsetof(Down, rows)); return; } // only 10 is full: never because of the game (0145)
+        if (free >= 0 && row(n, n->livef - 1)->present >> free & 1) return;
+        if (free < 0) { fill_down(&d, FULL, 0); n->send(n->ctx, from, &d, offsetof(Down, rows)); return; } // only 10 is full: never because of the game (0145)
         n->peer[free] = (struct Peer){ .used = 1, .addr = from, .id = u->id, .chr = u->chr, .heard = n->clock, .frame = -1, .have = -1, .want_state = 1, .last_state = -99, .joined = n->livef };
         return;
     }
     struct Peer *p = &n->peer[seat];
     if (u->type == HELLO) {
         p->want_state = 1; p->knock = n->clock;
-        if (again && !p->away) { p->away = n->mine = 1; p->steady = 0; } // they didn't hear us, but we heard them
+        if (again && !p->away) { p->away = 1; n->mine |= !n->server; p->steady = 0; } // they didn't hear us, but we heard them: our Wi-Fi. A Park server's line is fine: theirs
         return;
     }
     if (u->type != INPUT || u->count > sizeof u->in / sizeof u->in[0]) return;
     p->heard = n->clock;
     if (u->delay > DELAY_MAX) return;
     if (u->frame - u->delay > p->frame) { p->frame = u->frame - u->delay; p->lead = u->lead; }
-    if (u->have == -2) p->want_state = 1; // their game differs from ours
+    if (u->have == -2) { n->differ += !p->want_state; p->want_state = 1; } // their game differs from ours
     else if (u->have > p->have || p->want_state) { p->have = u->have; p->want_state = 0; }
     for (int i = 0; i < u->count; i++) {
         int f = u->frame - u->count + 1 + i;
@@ -231,7 +239,7 @@ static void own_buttons(Net *n, int f, int buttons) { // the frames up to f + de
 }
 static void measure(Net *n, int f) { // how old are people's newest buttons, 85% of the time? Then everyone's delay
     int worst = 0, guests = 0;
-    for (int p = 1; p < MAXP; p++) {
+    for (int p = first(n); p < MAXP; p++) {
         struct Peer *q = &n->peer[p];
         guests += q->used;
         if (!q->used || q->frame < 0) { n->bars |= 3u << p * 2; continue; }
@@ -251,16 +259,17 @@ static void measure(Net *n, int f) { // how old are people's newest buttons, 85%
     int want = clampi(worst - (in_game(&n->live) ? 1 : 3), 0, DELAY_MAX); // correcting 3 frames is hardly visible in a menu, but in a ball game the ball and the others jump
     if (want > n->delay) n->delay++;
     else if (want < n->delay - 1 || (!want && worst < 3)) n->delay -= n->delay > 0 && n->clock % 120 == 0;
-    n->cut = clampi(worst - n->delay + 4, n->patient && guests == 1 ? LATE_MAX : LATE, LATE_MAX);
+    n->cut = clampi(worst - n->delay + 4, n->server || (n->patient && guests == 1) ? LATE_MAX : LATE, LATE_MAX);
 }
 
 static void host_tick(Net *n, int buttons) {
-    int f = n->livef, here = 1, away = 0, guests = 0, quiet = 0;
+    int f = n->livef, here = !n->server, away = 0, guests = 0, quiet = 0; // a Park server isn't in a seat
     Row *r = row(n, f), *far = row(n, f + 120);
     memset(far, 0, sizeof *far); // rows are reused: clear the one that comes up next
+    if (n->server) { int k = n->base.kick - 1; if (k >= 0 && k < MAXP && n->peer[k].used) net_order(n, ORDER_REMOVE | k); } // the boss removed someone: a Miyoo host's core.c does this, on a Park server we do
     measure(n, f);
-    own_buttons(n, f, f ? buttons : n->chr);
-    for (int p = 1; p < MAXP; p++) {
+    if (n->server) n->filled = f; else own_buttons(n, f, f ? buttons : n->chr); // the server presses nothing
+    for (int p = first(n); p < MAXP; p++) {
         struct Peer *q = &n->peer[p];
         if (!q->used) { r->known &= ~(1 << p); r->in[p] = 0; continue; }
         here |= 1 << p;
@@ -271,7 +280,7 @@ static void host_tick(Net *n, int buttons) {
         away |= q->away << p; guests++; quiet += silent > DROP * 3 / 4;
         if (!f || !(row(n, f - 1)->present >> p & 1)) { r->in[p] = q->chr; r->known |= 1 << p; q->joined = f; }
     }
-    for (int p = 1; p < MAXP; p++) { // 0148: a Miyoo that never comes back: a place on the park map silent for GHOST frames is freed (a puff of snow), they can join again.
+    for (int p = first(n); p < MAXP; p++) { // 0148: a Miyoo that never comes back: a place on the park map silent for GHOST frames is freed (a puff of snow), they can join again.
         struct Peer *q = &n->peer[p];      // Not while it knocks to come back, and not when everyone is silent at once: that's our own Wi-Fi. On a break: after GHOST_BREAK
         if (q->used && n->clock - q->heard > (n->live.seat[p].brk ? GHOST_BREAK : GHOST) && n->clock - q->knock > DROP && parked(&n->live, p) && !(guests > 1 && quiet == guests)) { q->used = 0; here &= ~(1 << p); away &= ~(1 << p); r->known &= ~(1 << p); r->in[p] = 0; }
     }
@@ -282,10 +291,10 @@ static void host_tick(Net *n, int buttons) {
     while (n->final < f) { // which frames are certain?
         Row *o = row(n, n->final + 1);
         int missing = 0;
-        for (int p = 1; p < MAXP; p++) if ((o->present & ~o->known) >> p & 1 && n->peer[p].used && n->clock - n->peer[p].heard < 30) missing = 1;
+        for (int p = first(n); p < MAXP; p++) if ((o->present & ~o->known) >> p & 1 && n->peer[p].used && n->clock - n->peer[p].heard < 30) missing = 1;
         if (missing && f - (n->final + 1) < n->cut) break;
         Row g = guess(n, n->final + 1);
-        for (int p = 1; p < MAXP; p++) if ((o->present & ~o->known) >> p & 1 && (!n->peer[p].used || n->clock - n->peer[p].heard >= 30)) g.in[p] = 0;
+        for (int p = first(n); p < MAXP; p++) if ((o->present & ~o->known) >> p & 1 && (!n->peer[p].used || n->clock - n->peer[p].heard >= 30)) g.in[p] = 0;
         memcpy(o->in, g.in, sizeof o->in);
         o->known = o->present;
         n->final++;
@@ -293,7 +302,7 @@ static void host_tick(Net *n, int buttons) {
     for (int k = f + 1; k <= n->filled; k++) { row(n, k)->present = here; row(n, k)->away = away; row(n, k)->lag = n->delay; } // our buttons for later go along; who is here and the delay may still change
     advance(n, f + 1);
     int every = send_every(n);
-    for (int p = 1; p < MAXP; p++) {
+    for (int p = first(n); p < MAXP; p++) {
         struct Peer *q = &n->peer[p];
         if (!q->used) continue;
         if (q->have >= 0 && q->have < f - 110) q->want_state = 1; // too far behind to catch up with buttons alone
@@ -302,7 +311,7 @@ static void host_tick(Net *n, int buttons) {
             static State s;
             memset(&s, 0, offsetof(State, room));
             s.magic = MAGIC; s.version = version(); s.type = STATE; s.seat = p; s.frame = n->basef; s.host_frame = f; s.room = n->base;
-            q->last_state = n->clock; q->have = n->basef - 1;
+            q->last_state = n->clock; q->have = n->basef - 1; n->copies++;
             n->send(n->ctx, q->addr, &s, sizeof s);
             continue;
         }
