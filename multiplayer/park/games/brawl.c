@@ -14,7 +14,8 @@
 // X or Y: jump, and once more in the air. Up on the d-pad doesn't jump. Down on a thin platform: drop through it.
 // B: throw a snowball the way you face, at once. It only pushes a little, and only one of yours flies at a time: the
 // snowball comes back into your hand when you can throw again (a short wait).
-// Up+B: a rising hit that lifts you high, once per jump (your way back to the stage).
+// Up+B: a rising hit that lifts you high, once each time you are in the air, also when you start it on the ground (your way back to the stage).
+// Landing, being hit or grabbing the edge gives it back.
 // When you hit someone, their percent pops up next to them on your screen; when you're hit, your own pops up.
 // Hit and knockout sounds are only for the two involved: the one who hit and the one hit (0137).
 // Now and then a present drops: touch it for power hits, about 10 seconds where your hits send people much farther, and
@@ -226,7 +227,7 @@ static void attack(Brawl *g, Match *m, int p, int kind) {
     Man *q = &g->man[p];
     q->atk = kind; q->atk_t = 0; q->hitmask = 0; q->charge = 0; q->hold_a = 0;
     if (kind != AT_THROW && kind != AT_RISE) q->want_a = 0;
-    if (kind == AT_RISE && q->lift) { if (!q->ground) q->lift = 0; q->vy = -LIFT; q->ground = 0; } // once per jump: it lifts you
+    if (kind == AT_RISE && q->lift) { q->lift = 0; q->vy = -LIFT; q->ground = 0; } // once per time in the air, also when it starts on the ground (Adam, 2026-12-12): landing, a hit or a ledge gives it back
     if (kind != AT_THROW) sfx(m, is_smash(kind) || kind == AT_FIN ? SFX_CAST : SFX_WHOOSH, p);
 }
 static void step_hits(Brawl *g, Match *m) {
