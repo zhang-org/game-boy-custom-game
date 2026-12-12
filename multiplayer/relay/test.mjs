@@ -1,5 +1,8 @@
 // Tests the room code service offline, with node (no Cloudflare account, nothing online): node test.mjs
 // node test.mjs --print-ticket KEY: prints an opener ticket for a new Park server room, for ../server/test.sh
+// node test.mjs --print-tickets KEY: the same, then a joiner's ticket for that room (../server/test.sh's end-to-end test)
+// node test.mjs --serve KEY PORT SERVER: the service on http://127.0.0.1:PORT for far.sh, with the Park server at SERVER ("127.0.0.1:55998"),
+//   on, until it's stopped. Only for ../server/test.sh: on this computer, with a test key
 import { registerHooks } from "node:module";
 import assert from "node:assert/strict";
 registerHooks({ // worker.js imports this from Cloudflare; here it's a stand-in
@@ -13,7 +16,8 @@ function storage() {
   const m = new Map();
   return { get: async (k) => m.get(k), put: async (k, v) => { if (typeof k === "object") for (const [a, b] of Object.entries(k)) m.set(a, b); else m.set(k, v); }, deleteAll: async () => m.clear(), setAlarm: async () => {} };
 }
-const KEY = process.argv[2] === "--print-ticket" ? process.argv[3] : "test-family-key-0123456789";
+const printing = process.argv[2] === "--print-ticket" || process.argv[2] === "--print-tickets" || process.argv[2] === "--serve";
+const KEY = printing ? process.argv[3] : "test-family-key-0123456789";
 const env = {
   FAMILY_KEY: KEY, TURN_KEY_ID: "id", TURN_KEY_TOKEN: "token", PARK_SERVER: "203.0.113.7:55446", // an address for documentation (RFC 5737), never a real one
   ROOMS: { idFromName: (n) => n, get: (id) => { if (!objects.has(id)) objects.set(id, new Room({ storage: storage() }, {})); return objects.get(id); } },
@@ -29,9 +33,25 @@ const ask = async (path, form = {}, key = KEY, ip = "192.0.2.50") => {
   return { status: r.status, lines: (await r.text()).trim().split("\n") };
 };
 
-if (process.argv[2] === "--print-ticket") {
+if (process.argv[2] === "--serve") {
+  const { createServer } = await import("node:http");
+  env.PARK_SERVER = process.argv[5];
   await ask("/server/alive", { rooms: 0 });
-  console.log((await ask("/server/host")).lines[1]);
+  setInterval(() => ask("/server/alive", { rooms: 0 }), 60e3); // like the server's run.sh
+  createServer((req, res) => {
+    let body = "";
+    req.on("data", (d) => body += d);
+    req.on("end", async () => {
+      const r = await worker.fetch(new Request("https://park.example" + req.url, { method: "POST", headers: { "X-Park-Key": req.headers["x-park-key"] ?? "", "CF-Connecting-IP": "127.0.0.1", "content-type": "application/x-www-form-urlencoded" }, body }), env);
+      res.writeHead(r.status); res.end(await r.text());
+    });
+  }).listen(+process.argv[4], "127.0.0.1");
+  await new Promise(() => {}); // serves until it's stopped; the tests below never run
+} else if (printing) {
+  await ask("/server/alive", { rooms: 0 });
+  const [scode, opener] = (await ask("/server/host")).lines;
+  console.log(opener);
+  if (process.argv[2] === "--print-tickets") console.log((await ask("/server/join", { code: scode })).lines[0]);
   process.exit(0);
 }
 

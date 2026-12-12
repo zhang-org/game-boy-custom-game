@@ -90,7 +90,7 @@ static int add_cpu(Room *r, int cursor) { // in the first free seat, as this cha
     r->last[p] = 0;
     return 1;
 }
-static void drop_extras(Room *r, int party) { for (int p = 1; p < MAXP; p++) if (r->seat[p].extra == EXTRA_GAME || (party && r->seat[p].extra)) memset(&r->seat[p], 0, sizeof r->seat[p]); } // the CPUs that only evened out the teams. party: also a Team Party's
+static void drop_extras(Room *r, int party) { for (int p = 0; p < MAXP; p++) if (r->seat[p].extra == EXTRA_GAME || (party && r->seat[p].extra)) memset(&r->seat[p], 0, sizeof r->seat[p]); } // the CPUs that only evened out the teams. party: also a Team Party's
 static void vanish(Room *r, int p);
 static void give_way(Room *r, int cursor, int p) { // a person takes a CPU's character: that CPU goes
     int c = cpu_as(r, cursor);
@@ -349,7 +349,7 @@ static void open_game(Room *r, int teams) { // teams: 0 none, 1 random, 2 chosen
     games[r->game]->start(r->state, m);
 }
 static void party_teams_again(Room *r) { // Team Party (0142), before each game: the same teams. When people left or came, a CPU still evens them out
-    for (int big = 0; big < 2; big++) for (int p = MAXP - 1; p > 0 && sides(r, big) > sides(r, !big); p--) // a CPU on the bigger team isn't needed any more
+    for (int big = 0; big < 2; big++) for (int p = MAXP - 1; p >= 0 && sides(r, big) > sides(r, !big); p--) // a CPU on the bigger team isn't needed any more
         if (r->seat[p].on && r->seat[p].extra == EXTRA_PARTY && r->seat[p].side == big) memset(&r->seat[p], 0, sizeof r->seat[p]);
     if (!sides(r, 0) || !sides(r, 1)) even_out(r); // a whole team left: new teams from those still here
     limit_teams(r, PARTY_MAX / 2); // last resort: more than 5 on a team after people came during the party, no CPU could even them out
@@ -495,7 +495,7 @@ static void cabinet(Room *r, int me, int press) { // the picker's buttons: the o
             int done = 0;
             if (!(press & BTN_TAB)) return;
             if (r->last[me] & BTN_RIGHT) while (people(r) < fill_to(r) && add_cpu(r, r->pick)) done = 1;
-            else for (int p = 1; p < MAXP; p++) if (r->seat[p].on && r->seat[p].cpu) { vanish(r, p); memset(&r->seat[p], 0, sizeof r->seat[p]); done = 1; }
+            else for (int p = 0; p < MAXP; p++) if (r->seat[p].on && r->seat[p].cpu) { vanish(r, p); memset(&r->seat[p], 0, sizeof r->seat[p]); done = 1; }
             sfx(m, !done ? SFX_MISS : r->last[me] & BTN_RIGHT ? SFX_DOOR : SFX_BACK, done ? EVERYONE : me);
             return;
         }
@@ -750,7 +750,7 @@ void room_step(Room *r, const Row *row) {
         else r->idle += r->idle < 1 << 20;
         r->idle_of = d + 1;
     }
-    if (order == ORDER_REMOVE && who && who < MAXP && r->seat[who].on && !r->seat[who].cpu && !(row->order & 0xF0)) r->kick = who + 1; // the room starter's Miyoo takes them out (core.c)
+    if (order == ORDER_REMOVE && (who || r->server) && who < MAXP && r->seat[who].on && !r->seat[who].cpu && !(row->order & 0xF0)) r->kick = who + 1; // the room starter's Miyoo takes them out (core.c), on a Park server the server (net.c). Never a Miyoo host itself
     if (order == ORDER_LOBBY && r->phase == PLAY && m->endless) { m->over = 1; r->pause = r->thaw = 0; phase(r, FINISH); return; } // the score so far counts
     if (order == ORDER_LOBBY && r->phase != LOBBY) { to_lobby(r); return; }
     if (order == ORDER_CPU && who < MAXP && r->phase == LOBBY) { if (r->picker == from + 1 && on_map(r, who)) take_break(r, who); } // the picker puts someone on the map on a break (0148), never anything more
@@ -1126,11 +1126,13 @@ static void draw_wins(const int *won, int me_chr, int y) { // "Adam 7, Charly 5"
     }
 }
 void ui_tabs(const char *const *tabs, const uint16_t *color, int n, int at) { // L and R
-    int x = 13, gap = 214;
+    int x = 13, gap = 214, wide;
     for (int i = 0; i < n; i++) gap -= text_width(tabs[i]);
+    wide = gap / n < 3; // too tight (Join's four tabs, 0147): the whole width, without the L and R. The hint says "L/R: Tabs"
+    if (wide) x = 1, gap += 24;
     gap /= n;
     rect(0, 0, GW, 17, RGB(16, 24, 72));
-    text(7, 9, "L", YELLOW); text(234, 9, "R", YELLOW);
+    if (!wide) { text(7, 9, "L", YELLOW); text(234, 9, "R", YELLOW); }
     for (int i = 0; i < n; i++) {
         int w = text_width(tabs[i]) + gap;
         if (i == at) { rect(x, 0, w, 17, 0xFFFF); rect(x + 1, 1, w - 2, 15, color[i]); }
@@ -1320,7 +1322,7 @@ static void draw_cabinet(const Room *r, int me) {
         if (gone) shade(x + 1, y + 1, 42, 38, RGB(16, 24, 72), 20); // their connection is lost
         text(x + 22, y + 45, cpu ? "CPU" : gone && r->frame / 40 & 1 ? "Gone" : names[chr], p == me ? YELLOW : WHITE);
         if (!on) shade(x + 1, y + 39, 42, 11, RGB(72, 88, 136), 14);
-        if (on && p && !r->seat[p].cpu) ui_signal(x + 32, y + 2, ui_bars >> p * 2 & 3); // the room starter is the one the others connect to
+        if (on && (p || r->server) && !r->seat[p].cpu) ui_signal(x + 32, y + 2, ui_bars >> p * 2 & 3); // the room starter is the one the others connect to (a Park server has no seat)
         if (on && p == me) frame(x, y, 44, 51, 0xFFFF);
     }
     if (cpus) { // the picker's cursor among the characters

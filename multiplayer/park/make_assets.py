@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Copies art, font, sounds and songs out of Christmas Park (gba/) into assets/. Run it again when that art changes.
-Needs Pillow, ffmpeg and libxmp (brew install libxmp)."""
-import pathlib, re, subprocess, sys
+Needs Pillow, ffmpeg and libxmp (Mac: brew install libxmp; Linux: the libxmp-dev package)."""
+import pathlib, re, shutil, subprocess, sys
 sys.dont_write_bytecode = True
 import make_audio
 from PIL import Image
@@ -133,7 +133,14 @@ for s in sfx:
     raw = subprocess.run(["ffmpeg", "-v", "error", "-i", gba / f"audio/sfx_{s}.wav", "-ac", "1", "-ar", "24000", "-f", "s8", "-"], capture_output=True, check=True).stdout
     (out / f"sfx_{s}.raw").write_bytes(raw)
     files.append(("sfx_" + s, len(raw)))
-xmp = subprocess.run(["brew", "--prefix", "libxmp"], capture_output=True, text=True, check=True).stdout.strip()
+def libxmp():  # where libxmp is: Homebrew's on a Mac, else the system's (Linux, like the Park server's Docker build)
+    if shutil.which("brew"):
+        return subprocess.run(["brew", "--prefix", "libxmp"], capture_output=True, text=True, check=True).stdout.strip()
+    for p in ("/usr", "/usr/local"):
+        if (pathlib.Path(p) / "include/xmp.h").exists():
+            return p
+    sys.exit("libxmp is missing (Mac: brew install libxmp; Linux: the libxmp-dev package)")
+xmp = libxmp()
 subprocess.run(["cc", "-o", out / "render_song", here / "render_song.c", f"-I{xmp}/include", f"-L{xmp}/lib", "-lxmp"], check=True)
 for s in songs:
     subprocess.run([out / "render_song", gba / f"audio/{s}_song.mod", out / f"song_{s}.raw"], check=True)

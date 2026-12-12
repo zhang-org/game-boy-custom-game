@@ -2,6 +2,7 @@
 # Tests the Park server, its part of the room code service and the on/off button, all on this computer: nothing online,
 # never the real keys, never Fly.io or Cloudflare. Needs node, python3 and a C compiler (Mac: Xcode's).
 #   ./test.sh          the service (node), its tickets checked by the server's C code, the server with a pretend Miyoo,
+#                      three whole Miyoos without a screen (the core) opening, joining and playing a room on it (end to end, about 40 s),
 #                      the button with a pretend flyctl (it must never print the address)
 #   ./test.sh docker   also builds the real Linux server (the Dockerfile Fly.io uses) and tests it in Docker
 # Windows: test.ps1 does the Docker part.
@@ -25,6 +26,53 @@ sleep 0.5
 python3 test_client.py 127.0.0.1 $PORT $KEY "$ticket"; r=$?
 kill $pid; wait $pid 2>/dev/null
 [ $r = 0 ] || { cat build/server.log; fail "the pretend Miyoo"; }
+grep -q "arrivals, [0-9]* copies of the whole game sent, games that differed: 0" build/server.log || { cat build/server.log; fail "the log says how a room went when it closes"; }
+grep -qE '127\.0\.0\.1|0\.0\.0\.0' build/server.log && { cat build/server.log; fail "an address in the log"; }
+echo "ok   the log: how each room went when it closes (copies of the whole game, games that differed), never an address"
+
+# End to end (0147): three whole Miyoos without a screen (build/park-e2e: the real core.c, link.c, net.c, room.c and far.sh, with core.c's test bot)
+# and the room code service (../relay/test.mjs --serve, the real worker.js). One opens a Park server room (far.sh server-host, its ticket, the WELCOME),
+# two join it with the code (server-join), the first one in turns to the game cabinet, fills the room with CPUs and starts Ice Hockey; everyone plays.
+# All three must see the same game, frame by frame. $1 the server's port, $2 what
+d=$PWD/build/e2e
+miyoo() { PARK_RUN=$d/$1 PARK_SAVE=$d/$1/who.txt PARK_WHO=$1 PARK_FAR=$d/far.sh PARK_MODE=s PARK_BOT=1 PARK_CPUS=1 PARK_AUTO=$2 E2E_CODE=$3 build/park-e2e $4 $d/seat$1.txt "Ice Hockey" > $d/seat$1.out; }
+service() { # $1 the Park server's address, or "" for off
+    mkdir -p $d/1 $d/2 $d/3; rm -f $d/code $d/seat*.txt $d/seat*.out $d/*/code $d/*/far* $d/*/who.txt*
+    cp ../park/far.sh $d/far.sh; printf 'PARK_URL=http://127.0.0.1:%s\nFAMILY_KEY=%s\n' $((PORT + 5)) $KEY > $d/far.cfg
+    node ../relay/test.mjs --serve $KEY $((PORT + 5)) "$1" & svc=$!
+    sleep 0.5
+}
+e2e() {
+    service 127.0.0.1:$1
+    miyoo 1 host $d/code 36 & e1=$!
+    miyoo 2 join "" 34 & e2=$!
+    miyoo 3 join "" 33 & e3=$!
+    for i in 1 2 3 4 5 6 7 8 9 10; do [ -s $d/code ] && break; sleep 0.5; done
+    [ -s $d/code ] && cp $d/code $d/2/code && cp $d/code $d/3/code
+    wait $e1 $e2 $e3; kill $svc; wait $svc 2>/dev/null
+    for k in 1 2 3; do
+        tail -1 $d/seat$k.out | awk '$1 == "seat" && $4 == 2 && $8 >= 600 && $10 > 0 && $12 == 0 && $20 == 1 { ok = 1 } END { exit !ok }' || { cat $d/seat*.out; fail "$2: Miyoo $k didn't play a game with CPUs in a Park server room, or its game differed (status 2: in the room)"; }
+    done
+    [ "$(cat $d/seat*.out | awk '$1 == "seat" { print $2 }' | sort | tr -d '\n')" = 012 ] || { cat $d/seat*.out; fail "$2: the three didn't get seats 0, 1 and 2"; }
+    same=$(awk 'FNR == 1 { f++ } { h[f, $1] = $2; n[$1]++ } END { s = d = 0; for (k in n) if (n[k] == f) { ok = 1; for (i = 2; i <= f; i++) ok = ok && h[i, k] == h[1, k]; if (ok) s++; else d++ } print d ? -d : s }' $d/seat1.txt $d/seat2.txt $d/seat3.txt)
+    [ "$same" -ge 600 ] || fail "$2: the three Miyoos' games differ, or too few frames to compare ($same)"
+    echo "ok   $2: three Miyoos (the whole core, far.sh, the service) open and join a Park server room by code, CPUs fill it, Ice Hockey: $same frames the same on all three"
+}
+FAMILY_KEY=$KEY PARK_SERVER_PORT=$((PORT + 4)) build/park-server > build/e2e-server.log 2>&1 & pid=$!
+sleep 0.5
+e2e $((PORT + 4)) "end to end"
+kill $pid; wait $pid 2>/dev/null
+grep -q "3 arrivals, 3 copies of the whole game sent, games that differed: 0" build/e2e-server.log || { cat build/e2e-server.log; fail "end to end: the server's log (3 people, one copy each, nothing differed)"; }
+grep -qE '127\.0\.0\.1|0\.0\.0\.0' build/e2e-server.log && { cat build/e2e-server.log; fail "end to end: an address in the log"; }
+echo "ok   end to end: the server's log says 3 arrivals, 3 copies of the whole game, nothing differed, no address"
+service ""
+miyoo 1 host "" 6; grep -q "^message: The server is off" $d/seat1.out || { kill $svc; cat $d/seat1.out; fail "the server is off: opening a room doesn't say so"; }
+kill $svc; wait $svc 2>/dev/null
+echo "ok   the server is off: opening a Park server room says \"The server is off. It runs over the holidays. Try Direct.\""
+service 127.0.0.1:$((PORT + 4))
+echo 0000 > $d/2/code; miyoo 2 join "" 6; grep -q "^message: No room has that code" $d/seat2.out || { kill $svc; cat $d/seat2.out; fail "a code without a room: joining doesn't say so"; }
+kill $svc; wait $svc 2>/dev/null
+echo "ok   a code without a Park server room: \"No room has that code\""
 
 echo "== the button, with a pretend flyctl"
 fake=$(mktemp -d)
@@ -88,6 +136,7 @@ if [ "${1:-}" = docker ]; then
     docker run -d --rm --name park-server-test -p $((PORT + 2)):55446/udp -e FAMILY_KEY=$KEY park-server-test >/dev/null || fail "docker run"
     sleep 2
     python3 test_client.py 127.0.0.1 $((PORT + 2)) $KEY "$(node ../relay/test.mjs --print-ticket $KEY)"; r=$?
+    [ $r = 0 ] && { (e2e $((PORT + 2)) "end to end with the Linux server (Miyoos built here: both must compute the same game)"); r=$?; }
     docker logs park-server-test 2>&1 | tail -5
     docker stop -t 5 park-server-test >/dev/null
     [ $r = 0 ] || fail "the server in Docker"

@@ -1,5 +1,5 @@
-// Sends packets between Miyoos: directly (nearby or the same Wi-Fi), or through a TURN relay on the internet (far away).
-// Only the host uses the relay; joiners send to the address the relay gives the host.
+// Sends packets between Miyoos: directly (nearby or the same Wi-Fi), or through a TURN relay on the internet (Direct, called far away before 0147).
+// Only the host uses the relay; joiners send to the address the relay gives the host. Or to the Park server (0147), straight to its address.
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
@@ -17,6 +17,11 @@ void link_search(int tick);
 void link_answer(int chr, int game, int people, int max, int playing); // hosts: what to answer; game -1: don't
 extern FoundRoom found[12];
 extern int found_count;
+
+// the Park server (0147): everyone is a joiner there. It only listens to an address that showed a ticket from the room code service
+enum { WEL_OK, WEL_BAD, WEL_NO_ROOM, WEL_FULL, WEL_BUSY }; // its answer, the WELCOME
+void link_server(uint32_t ip, int port, const char *ticket, int chr, int game, uint32_t id); // also link_host_is(). Sends the ticket at once, then every 2 s
+int link_welcome(uint32_t *version, int *rooms);  // -1: no answer yet, else WEL_. version: the server's net_version()
 
 // the relay
 void link_relay(uint32_t server, int port, const char *user, const char *password);

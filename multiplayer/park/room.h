@@ -2,7 +2,7 @@
 #pragma once
 #include <stddef.h>
 #include "park.h"
-#define PARK_VERSION 24 // add 1 when the rules of any game or the packets change: only equal versions play together
+#define PARK_VERSION 25 // add 1 when the rules of any game or the packets change: only equal versions play together
 #define SW 640
 #define SH 480
 // What a Miyoo sends the room (Row.in) is 16 bits: the game's buttons (GAME_KEYS), or one of these, which are never a game's button
@@ -67,6 +67,7 @@ typedef struct {
     int32_t deer, glow; // the reindeer someone petted (1 or 2), 0: none; frames its nose still glows
     int32_t picker, boss, starting, kick; // 0145. picker: who has the game cabinet open (seat + 1), 0: nobody. boss: the seat with the host's old powers (who picked the game, or the next
                                           // one by seat when they drop). starting: frames left of "GAME starts in 3...". kick: the boss removes this seat + 1: the room starter's Miyoo does it
+    int32_t server;                       // 0147: a Park server runs the room. Nobody has its seat: seat 0 is a person like any other (or empty), and the boss may remove them too
     int32_t poof, poof_x, poof_y;         // a CPU that gave its seat to someone who joined: frames left of its puff of snow, and where (map pixels, the feet's middle)
     int32_t party_teams, tally[2], decider; // Team Party (0142): Party Mode's Teams setting, 0 everyone for themselves, 1 random teams, 2 choose; each team's party points; Deciders played so far
     int32_t gone, wait, pause, thaw, excuse; // who is silent (bits), for whom the game waits, who paused it (seat + 1), frames left of the 3-2-1 after it, frames in which being gone doesn't count

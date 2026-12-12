@@ -120,6 +120,8 @@ If the `.fly.dev` name ever doesn't work, use the address instead: on Fly.io's D
 
 A red cross means something went wrong: see [If something goes wrong](#if-something-goes-wrong).
 
+**A new Christmas Park version:** the server and every Miyoo must have the same version. When a new version is merged, run **on** again (it builds the server from `main`) **before** copying the new cards onto the Miyoos. Otherwise the Park server tab says "The Park server has a different Christmas Park version. Ask Adam or Charly." (Nearby, Home Wi-Fi and Direct still work.)
+
 ## Is it on?
 
 - Run the button with **status** (steps 1 to 5 above, pick **status**). It changes nothing, and the box at the bottom says what's going on.

@@ -11,7 +11,7 @@ It does the host's job for each room: it is `../park/net.c` as the host, with `r
 | `run.sh` | Starts it on Fly.io, and tells the room code service every minute that it's on |
 | `Dockerfile`, `fly.toml` | The Linux build and the Fly.io settings. No app name in them on purpose: it gives away the address |
 | `button.sh` | What the GitHub button (`.github/workflows/park-server.yml`) does: on, off, status, off-for-the-year |
-| `test.sh`, `test.ps1`, `test_client.py`, `ticket_tool.c` | Tests on this computer (below) |
+| `test.sh`, `test.ps1`, `test_client.py`, `ticket_tool.c`, `e2e.c` | Tests on this computer (below). `e2e.c` is a whole Miyoo without a screen |
 
 ## How a Miyoo gets in
 
@@ -31,30 +31,50 @@ Limits: at most `PARK_MAX_ROOMS` rooms (6), 16 addresses a room (net.c still all
 - **The address is a name.** The Worker secret `PARK_SERVER` is `APPNAME.fly.dev:55446`, and the Worker looks the name up (Cloudflare's DNS). The address can change (next year's **on** gets a new one) without touching the Worker.
 - **A fourth button choice, off-for-the-year,** gives the IPv4 address back too, so nothing costs anything until next year.
 - **The logs never show people's addresses, the app's name or the server's address** (the repo and its Actions logs are public).
-- Built with `-funsigned-char` (like the Miyoo's ARM compiler) and `-ffp-contract=off`. Checked on 2026-12-12: the Miyoo (ARMv7), Linux x86-64 and the Mac compute the same `version()` (881047721: the same `Room` and game sizes).
+- Built with `-funsigned-char` (like the Miyoo's ARM compiler) and `-ffp-contract=off`. Checked on 2026-12-12: the Miyoo (ARMv7), Linux x86-64 and the Mac computed the same `version()` for version 24 (881047721: the same `Room` and game sizes). Version 25: Linux x86-64 (Docker, read from the WELCOME) and the Mac both say 3529176775; the Miyoo's number isn't checked yet (it shows up as OLD if it differs).
 
 ## Tests
 
 `./test.sh` (Mac or Linux, about 10 seconds; nothing online, never the real keys):
 - the room code service with node (`../relay/test.mjs`): every old endpoint as before, and the new ones,
 - the service's tickets are accepted by the server's C code, and only with the right key,
-- the server, built on this computer, with a pretend Miyoo (`test_client.py`): forged, old and wrong tickets are refused, nothing answers without a ticket, a wrong version hears OLD, the opener and a joiner get the whole room (STATE, in link.c's pieces) in the right seats and then frames (ROWS),
+- the server, built on this computer, with a pretend Miyoo (`test_client.py`): forged, old and wrong tickets are refused, nothing answers without a ticket, a wrong version hears OLD, the WELCOME carries the same version, the room plays the opener's choice (game 2, not 0, so a server that ignored it and fell back to game 0 would fail), the opener and a joiner get the whole room (STATE, in link.c's pieces) in seats 0 and 1 (the server takes none) and then frames (ROWS),
+- the server's log: when a room closes it says how it went (arrivals, copies of the whole game sent, games that differed), and never an address,
+- **end to end**: three whole Miyoos without a screen (`e2e.c`, which is `../park/core.c` with its test bot, `link.c`, `net.c`, `room.c` and `far.sh`) and the room code service (`../relay/test.mjs --serve`: the real `worker.js` under node, on this computer). One opens a Park server room, two join with its code, the first one in turns to the game cabinet, fills the room with CPUs and starts Ice Hockey, and everyone plays for about half a minute. Every frame all three wrote down must be the same game, nobody's game may differ, and the server's log must say 3 arrivals and nothing differed. Then "The server is off" (the service says off) and "No room has that code",
 - the button with a pretend flyctl: what each choice does, and that it never prints the address, the app's name or `PARK_URL`.
 
-`./test.sh docker` also builds the real Linux server with the Dockerfile and tests it in Docker. On Windows, `.\test.ps1` does the node and Docker parts.
+`./test.sh docker` also builds the real Linux server with the Dockerfile and tests it in Docker, also end to end: Miyoos built on this computer play on the Linux server, so both must compute every frame the same. On Windows, `.\test.ps1` does the node and Docker parts, but not the end to end run (it needs the Mac/Linux build of the whole Miyoo); the Mac and CI cover that.
 
-## What is left, after the park map PR (#188) lands
+## What is left
 
-These need changes in files #188 is rewriting (`net.c`, `room.c`, `link.c`, `core.c`), so they wait. Until then the server works at the packet level (tested above), but it is not playable from a Miyoo.
+The park map PR (#188, merged as #194) gave the old host powers to the picker and the boss, and the room starter only runs the connection. On top of that, the server side and the Miyoo side are done (version 25). Only the tests on real Miyoos are left.
 
-1. **A host with no seat of its own** (`net.c`). Today the host is always seat 0 and a player: the server sits there as character 0 (`SERVER_CHR` in `server.c`), takes a character and a place in the lobby (a 2-person game like Ping Pong is full with one Miyoo), and stands still in games. Wanted: e.g. `net_host_server()`, where seat 0 is never present (no `own_buttons`, no character on frame 0, not counted in `count` in `host_receive`).
-2. **The one who opened the room leads the lobby** (`room.c`, `net.c`). Everything the host does in the lobby (focus, start, CPUs, Party Mode settings, teams, Play again, removing someone, holding A to go on) reads seat 0's buttons today. Wanted: a `lead` seat in `Room`, set by the host with a new order (e.g. `ORDER_LEAD | seat`), passed on to the next person when the lead leaves. The server knows who opened it (the `h` ticket's device number) and gives the order once net.c gives them a seat. Removing someone is a net.c order: room.c should note "the lead wants seat N out", and the server calls `net_order(ORDER_REMOVE | N)` after `net_tick`.
-3. **Wait longer for late buttons on the server** (`net.c`). 0147 says: on the server, wait as long as Far away with two people (`LATE_MAX`), whatever the number of people. Today `patient` only counts with one guest. `server.c` already sets `patient = 1`.
-4. **`net_version()`** (`net.c`): so the WELCOME can carry the version and a Miyoo can say "update" before HELLO. Optional; OLD already works.
-5. **The Miyoo side** (`link.c`, `core.c`):
-   - `link.c`: send the TICKET packet (92 bytes: magic `0x54504358`, kind 1, chr, game, pad, the device's number, the ticket text in 80 bytes) before the first HELLO and every 2 s; read the WELCOME (12 bytes, magic `0x57504358`, status 0 ok, 1 bad ticket, 2 no such room, 3 full, 4 busy) for the messages. Talk to the server with `link_host_is(ip, port)` and no TURN, which already works: the server's packets are net.c's own, cut into link.c's pieces.
-   - The opener is a *joiner* as far as net.c is concerned (`net_join`); it sends its game choice in the TICKET's `game`.
-   - `core.c`: the fourth Join tab "Park server" and the fourth way to open a room, using `far.sh server-status`, `server-host`, `server-join CODE` (already there; `farstatus` says `off` or `none`). The "off" message from 0147: "The server is off. It runs over the holidays. Try Direct." Rename Far away to Direct, with the one-line explanations under each tab (0147).
-6. **Tests after that:** `check.sh lagtest` with the server case using the seatless host (today the referee takes a seat, so Ping Pong can't be measured); `check.sh net` with a server room; then on the Miyoos: Miyoo 1 on a phone's hotspot, Miyoo 2 on home Wi-Fi, a long run, and watch the server's log for rooms that keep sending whole copies (a sign the server and the Miyoos compute something differently).
-7. **Logging copies:** have the server count the STATE copies it sends per room and print them when the room closes, to spot (6) on the real server.
-8. `make_assets.py` asks Homebrew for libxmp; the Dockerfile fakes `brew` on Linux. If #188 or later work touches `make_assets.py`, it could look for libxmp in `/usr` by itself, and the fake can go.
+1. ~~**A host with no seat of its own.**~~ Done: `net_host_server()` (`net.c`). The server's own seat is -1. All 10 seats are for people and CPUs, the first person in gets seat 0, and seat 0 is a person like any other: they can be removed, go on a break, drop, or have their place freed after a minute of silence. Nothing in the room is the server's. `Room.server` is 1 in these rooms, so every Miyoo knows (the boss may remove seat 0 there; on a Miyoo host never). The server removes whom the boss removes by itself (`Room.kick`), which a Miyoo host's `core.c` does. Nobody can close a Park server room: everyone has Leave, and the server closes it 60 s after the last packet. `SERVER_CHR` is gone. Version 25, because rooms look different now.
+2. ~~**The one who opened the room leads the lobby.**~~ Not needed: since 0145 the picker (whoever reaches the game cabinet first) and the boss have the old host powers, and they send them as commands like any guest. The one who opened the room is just the first one in, in seat 0.
+3. ~~**Wait longer for late buttons on the server.**~~ Done: a Park server always waits `LATE_MAX` (0.3 s), however many people. In `check.sh lagtest` the person on a phone's hotspot now loses 0.5% of their presses in a server room, not 3.4%.
+4. ~~**`net_version()`.**~~ Done. The WELCOME carries it (now 16 bytes, see below).
+5. ~~**The Miyoo side** (`link.c`, `core.c`).~~ Done (version 25):
+   - `link.c`: `link_server(ip, port, ticket, ...)` sends the TICKET (92 bytes) at once, every half second until the WELCOME (16 bytes) comes, and every 2 s after that; `link_welcome()` gives its status and the server's `net_version()`. No TURN: straight to the server's address.
+   - `core.c`: the fourth way to open a room and the fourth Join tab, "Park server", using `far.sh server-status`, `server-host`, `server-join CODE`. Far away is called **Direct** on screen now, and every tab and way has its one line from 0147. When the server is off: "The server is off. It runs over the holidays. Try Direct." A WELCOME with another version says "The Park server has a different Christmas Park version. Ask Adam or Charly.", before it joins (the version is a check number, so it can't say which side is newer; redeploy the server, the button's **on**, before copying new cards). A failed status check says "Couldn't check the Park server" on the tab. Everyone, also the one who opened the room, joins with `net_join`; the opener's ticket carries its game choice (`PARTY`, like a Miyoo host). In the room, everyone has "Leave the room", and "Remove" may list seat 0. Lost in a room, the Miyoo asks for a new ticket every 7 s (they last 4 hours).
+   - `server.c` now takes `PARTY` (and endless choices of a game) from the ticket; before, anything but a plain game fell back to Ping Pong. `PARTY | ENDLESS` (no picker offers it) becomes plain `PARTY`: `room.c`'s `choose()` would read past the game list with it.
+6. **Tests.** ~~`check.sh lagtest` with the seatless server~~, ~~`check.sh net` with server rooms~~ and ~~a whole Miyoo end to end on this computer~~ are done (see above and below). Left: on the Miyoos (`../PLAYTEST.md`, "New in version 25"), Miyoo 1 on a phone's hotspot, Miyoo 2 on home Wi-Fi, a long run, and the server's log.
+7. ~~**Logging copies.**~~ Done. When a room closes the log says, for example, `[1234] closed: empty after 42 minutes: 5 arrivals, 9 copies of the whole game sent, games that differed: 0`. **"games that differed" should always be 0**: more means the server and a Miyoo computed a frame differently (send Claude the log). Copies are about one per arrival, plus one every 2 s to someone who is silent, so someone who was gone for a while adds some.
+8. ~~`make_assets.py` and Homebrew.~~ Done: it finds libxmp in `/usr` or `/usr/local` when there is no Homebrew, and the Dockerfile's pretend `brew` is gone.
+
+### What the server-side tests cover (`../park/check.sh net`, version 25)
+
+Park server rooms (device 0 is the server, the people are devices 1 and up): 3 people get seats 0 to 2 and none goes to the server; seat 0 picks and plays; Play again; a 3 second drop and a minute away from a new address come back to the same seat; seat 0 drops like anyone and the room waits for them; the server's own line drops (everyone waits, no CPUs); the boss removes someone and the server takes them out; a guest boss removes the person in seat 0, who comes back to the park map; seat 0 on a break (a CPU plays for them); everyone leaves and who comes next gets seat 0; seat 0 silent for a minute is freed and joins again; Ping Pong 1 against 1 with 2 people; 10 people and an 11th told the room is full. Every 4th "chaos" round is on a Park server (with `ROUNDS=400`, 100 of them), and four simulated Wi-Fi runs (3, 10 and 4 people, and a hotspot). In all of them every Miyoo's game is the same as the server's, frame by frame.
+
+`../park/check.sh lagtest` measures the server case with the seatless server too, also Ping Pong with 2 people. (Since 0148 the room starter faced down at first, so the lagtest never started a game and printed an empty table; the one who starts now turns to the cabinet first.) With the seatless server and `LATE_MAX`, measured on 2026-12-12:
+
+| Server room | Who | Button delay | Frames replayed, usually (95% at most) | Presses lost |
+|---|---|---|---|---|
+| Ice Hockey, 4 people, everyone good | everyone | 67 ms | 2.6 (4) | 0% |
+| Ice Hockey, 4 people, one on a hotspot | the other three | 100 ms | 6.3 (8) | 0% |
+| | that one | 100 ms | 12.3 (15) | 0.5% (was 3.4%) |
+| Ice Hockey, 8 people, everyone good | everyone | 67 ms | 3.9 (5) | 0% |
+| Ping Pong, 2 people, everyone good | both | 65 ms | 2.5 (4) | 0% |
+| Ping Pong, 2 people, one on a hotspot | the other one | 100 ms | 5.8 (8) | 0% |
+| | that one | 100 ms | 12.5 (16) | 0% |
+
+For comparison, Ping Pong with 2 people Far away (Direct): everyone good 100 ms and 5.6 frames; the host on a hotspot, the other one replays 16.1 frames.

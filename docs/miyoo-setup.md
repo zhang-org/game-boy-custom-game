@@ -37,7 +37,7 @@ That's a finished card. It never formats or deletes anything, only takes an empt
 
 Volume, brightness and the 15-minute sleep stay as in the setup folder. `--keep-gbc` (`-KeepGbc`) also copies the old Game Boy Color Ping Pong. What isn't copied is listed in `tools/miyoo/card-leave-out.txt`.
 
-**Multiplayer (not released yet).** `--multiplayer multiplayer/park/build/card/ChristmasPark` (`-Multiplayer`) makes Christmas Park open with a Single-player / Multi-player screen. It also makes Settings > Multi-player in the GBA game work (decision 0125). `multiplayer/park/build.sh` makes that folder (Mac only for now). Give the option with `--check` too. Nearby games need no Wi-Fi settings; Home Wi-Fi and Far away need the Miyoo connected to Wi-Fi once in Onion's settings.
+**Multiplayer (not released yet).** `--multiplayer multiplayer/park/build/card/ChristmasPark` (`-Multiplayer`) makes Christmas Park open with a Single-player / Multi-player screen. It also makes Settings > Multi-player in the GBA game work (decision 0125). `multiplayer/park/build.sh` makes that folder (Mac only for now). Give the option with `--check` too. Nearby games need no Wi-Fi settings; Home Wi-Fi, Direct (called Far away before version 25) and Park server need the Miyoo connected to Wi-Fi once in Onion's settings.
 
 ## Test one card on a real Miyoo
 

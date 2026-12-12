@@ -18,7 +18,7 @@ hide() { [ -z "${GITHUB_ACTIONS:-}" ] || ips true | while read -r ip; do echo ":
 v4s() { ips '(.Type // .type) == "v4"'; } # the app's own IPv4 address (not "shared_v4": UDP doesn't work on a shared one)
 port=${PARK_PORT:-55446} # fly.toml's
 # Does the server really answer over UDP at this address? It sends a ticket that can't be good: a working server answers
-# WELCOME "bad ticket" (12 bytes) and touches no room. Nothing secret is sent. The only test of Fly.io's real UDP path.
+# WELCOME "bad ticket" (16 bytes) and touches no room. Nothing secret is sent. The only test of Fly.io's real UDP path.
 answers() {
     python3 -I - "$1" "$port" <<'EOF'
 import socket, struct, sys
@@ -27,7 +27,7 @@ for _ in range(5):
     try:
         s.sendto(struct.pack("<IBBbBI80s", 0x54504358, 1, 0, 0, 0, 0, b"probe"), (sys.argv[1], int(sys.argv[2])))
         d = s.recv(64)
-        if len(d) == 12 and d[:4] == b"XCPW": sys.exit(0)
+        if len(d) == 16 and d[:4] == b"XCPW": sys.exit(0)
     except OSError: pass
 sys.exit(1)
 EOF

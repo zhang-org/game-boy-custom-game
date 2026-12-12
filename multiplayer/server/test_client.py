@@ -8,9 +8,10 @@ HOST, PORT, KEY = sys.argv[1], int(sys.argv[2]), sys.argv[3].encode()
 GIVEN = sys.argv[4] if len(sys.argv) > 4 else None
 TICKET_MAGIC, WELCOME_MAGIC, PIECE_MAGIC, NET_MAGIC = 0x54504358, 0x57504358, 0x50504358, 0x31504358
 HELLO, INPUT, STATE, ROWS, OLD = 1, 2, 4, 5, 7
-HOCKEY = 17  # games/list.h. Not Ping Pong: until #188 the server's own seat counts, and Ping Pong has two
+CHOICE = 2  # games/list.h: the opener's choice. Not 0 (Ping Pong): a server that ignored the ticket's game and fell back to game 0 would pass
 WELCOME = ["ok", "bad ticket", "no such room", "full", "busy"]
 failed = 0
+welcome_version = None  # net_version() in the WELCOME
 
 
 def ticket(code, role, rid, expires=None, key=KEY):
@@ -28,10 +29,12 @@ class Miyoo:
         self.s.sendto(data, (HOST, PORT))
 
     def show(self, t, chr_=1, game=0):
+        global welcome_version
         self.send(struct.pack("<IBBbBI80s", TICKET_MAGIC, 1, chr_, game, 0, self.id, t.encode()))
         for _ in range(10):
             d = self.recv()
-            if d and len(d) == 12 and struct.unpack_from("<I", d)[0] == WELCOME_MAGIC:
+            if d and len(d) == 16 and struct.unpack_from("<I", d)[0] == WELCOME_MAGIC:
+                welcome_version = struct.unpack_from("<I", d, 12)[0]
                 return WELCOME[d[4]]
         return "silence"
 
@@ -81,15 +84,16 @@ check("no answer without a ticket", stranger.recv() is None)
 
 if GIVEN:
     code, rid = GIVEN.split(".")[0], GIVEN.split(".")[3]
-    check("the service's ticket opens a room", opener.show(GIVEN, game=HOCKEY) == "ok", GIVEN.split(".")[0])
+    check("the service's ticket opens a room", opener.show(GIVEN, game=CHOICE) == "ok", GIVEN.split(".")[0])
 else:
-    check("the opener's ticket opens a room", opener.show(ticket(code, "h", rid), game=HOCKEY) == "ok")
+    check("the opener's ticket opens a room", opener.show(ticket(code, "h", rid), game=CHOICE) == "ok")
 
 # net.c: an older version is told to update, and the answer says which version is right
 opener.send(opener.up(HELLO, 0))
 old = [p for p in opener.packets(0.5) if p[8] == OLD]
 check("a wrong version hears OLD", bool(old))
 version = struct.unpack_from("<I", old[0], 4)[0] if old else 0
+check("the WELCOME says the same version (a Miyoo can say \"update\" before it joins)", welcome_version == version and version != 0)
 
 def join(m, seat_wanted):
     m.send(m.up(HELLO, version))
@@ -98,6 +102,8 @@ def join(m, seat_wanted):
     if not states:
         return
     seat, frame = states[-1][9], struct.unpack_from("<i", states[-1], 12)[0]
+    game = struct.unpack_from("<i", states[-1], 24 + 3 * 4)[0]  # State: 20 bytes, 4 to line Room up, then Room: frame, phase, timer, game
+    check(f"seat {seat_wanted}: the room plays the opener's game", game == CHOICE, f"game {game}")
     check(f"seat {seat_wanted}: the right seat", seat == seat_wanted, f"seat {seat}, frame {frame}")
     for f in range(frame, frame + 30):  # play half a second: nothing pressed
         m.send(m.up(INPUT, version, frame=f, have=frame - 1))
@@ -105,9 +111,9 @@ def join(m, seat_wanted):
     rows = [p for p in m.packets(0.5) if p[8] == ROWS]
     check(f"seat {seat_wanted}: frames come in (ROWS)", len(rows) > 5, f"{len(rows)} packets")
 
-join(opener, 1)
+join(opener, 0)  # the server has no seat: the first one in gets seat 0
 check("a joiner with a ticket for the room gets in", guest.show(ticket(code, "j", rid)) == "ok")
-join(guest, 2)
+join(guest, 1)  # the server takes no seat: the joiner gets seat 1
 check("a ticket for the same code but another room is refused while it plays", Miyoo(104).show(ticket(code, "h", "00000001")) == "busy")
 print("FAILED" if failed else "all good")
 sys.exit(1 if failed else 0)

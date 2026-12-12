@@ -3,8 +3,6 @@
 # The GitHub button (.github/workflows/park-server.yml) does this for you.
 FROM debian:bookworm-slim AS build
 RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev make python3 python3-pil ffmpeg libxmp-dev && rm -rf /var/lib/apt/lists/*
-# make_assets.py asks Homebrew where libxmp is (it was written on a Mac). On Linux it's in /usr
-RUN printf '#!/bin/sh\necho /usr\n' > /usr/local/bin/brew && chmod +x /usr/local/bin/brew
 WORKDIR /w
 COPY gba gba
 COPY multiplayer/park multiplayer/park

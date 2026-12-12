@@ -1,14 +1,17 @@
 // The Park server (decision 0147): hosts Christmas Park rooms in a data centre, so nobody's home Wi-Fi sits in the middle.
-// Each room is the same net.c host a Miyoo runs, with room.c and the games, but without a screen, sound or a person of its own.
+// Each room is the same net.c host a Miyoo runs, with room.c and the games, but without a screen, sound or a person of its own
+// (net_host_server: it has no seat, all 10 seats are for people). Whoever comes first gets seat 0. Nobody can close a room: everyone
+// just leaves, and the server closes it EMPTY_SECONDS after the last packet.
 // One UDP port, many rooms at once, one room per 4-digit code from the room code service (../relay/worker.js).
 //
 // Packets (all little-endian, like the Miyoos):
-//   TICKET  client -> server, 92 bytes: magic "XCPT" (0x54504358), kind 1, chr, game, pad, id (u32, the device's number),
+//   TICKET  client -> server, 92 bytes: magic "XCPT" (0x54504358), kind 1, chr, game (a choice: a game, maybe | ENDLESS, or PARTY; a Miyoo sends PARTY like a Miyoo host), pad, id (u32, the device's number),
 //           ticket[80] (text, NUL-padded): "CODE.EXP.ROLE.RID.SIG" from the room code service.
 //           CODE 4 digits; EXP Unix seconds; ROLE h (opened the room) or j (joins); RID 8 hex digits, the room's own number;
 //           SIG the first 16 bytes, in hex, of HMAC-SHA256(FAMILY_KEY, "park-server-1:CODE.EXP.ROLE.RID").
 //           Send it before the first net.c HELLO and again every 2 seconds: that is how the server learns a new address.
-//   WELCOME server -> client, 12 bytes: magic "XCPW" (0x57504358), status (WEL_OK, ...), pad[3], rooms open now (u32).
+//   WELCOME server -> client, 16 bytes: magic "XCPW" (0x57504358), status (WEL_OK, ...), pad[3], rooms open now (u32),
+//           net_version() (u32): when it isn't the Miyoo's own net_version(), that Miyoo needs an update (it would hear OLD after HELLO anyway).
 //           Always smaller than the TICKET, so the server can't be used to make someone else's traffic bigger.
 //   Everything else is net.c's packets, exactly as between Miyoos. The server cuts its big ones (STATE) into
 //   link.c's pieces ("XCPP"). Packets from an address that hasn't shown a good ticket are dropped without an answer.
@@ -38,14 +41,13 @@
 #define EMPTY_SECONDS 60        // a room nobody has talked to for this long closes
 #define FORGET_SECONDS 60       // an address that went quiet this long is forgotten
 #define ROOM_HOURS 6            // no room lives longer than this
-#define SERVER_CHR 0            // TODO(after #188): the server has no person. Until net.c knows that, seat 0 is a character that never moves
 
 enum { WEL_OK, WEL_BAD, WEL_NO_ROOM, WEL_FULL, WEL_BUSY };
 typedef struct { uint32_t magic; uint8_t kind, chr; int8_t game; uint8_t pad; uint32_t id; char ticket[TICKET_TEXT]; } Ticket;
-typedef struct { uint32_t magic; uint8_t status, pad[3]; uint32_t rooms; } Welcome;
+typedef struct { uint32_t magic; uint8_t status, pad[3]; uint32_t rooms, version; } Welcome;
 typedef struct { uint32_t magic; uint16_t id; uint8_t at, count; uint16_t size, pad; } Piece;
 _Static_assert(sizeof(Ticket) == 92, "the Miyoo's side must match");
-_Static_assert(sizeof(Welcome) == 12 && sizeof(Welcome) < sizeof(Ticket), "never answer with more than was sent");
+_Static_assert(sizeof(Welcome) == 16 && sizeof(Welcome) < sizeof(Ticket), "never answer with more than was sent");
 
 typedef struct { int used, num; struct sockaddr_in addr; double heard; uint32_t id; } Client;
 typedef struct {
@@ -53,7 +55,7 @@ typedef struct {
     char code[5];
     uint32_t rid;
     double opened, heard;
-    int next_num;
+    int next_num, arrivals; // arrivals: addresses that showed a ticket (people, or someone back from a new address)
     uint16_t piece_id;
     Client c[CLIENTS];
     Net net;
@@ -91,14 +93,17 @@ static void room_send(void *ctx, int to, const void *data, int size) {
     }
 }
 
-static void welcome(const struct sockaddr_in *to, int status) { Welcome w = { WELCOME_MAGIC, status, { 0 }, open_rooms() }; send_raw(to, &w, sizeof w); }
+static void welcome(const struct sockaddr_in *to, int status) { Welcome w = { WELCOME_MAGIC, status, { 0 }, open_rooms(), net_version() }; send_raw(to, &w, sizeof w); }
 
 static void close_room(ParkRoom *r, const char *why) {
     if (r->used) {
         net_leave(&r->net); // everyone hears BYE
-        char code[5]; memcpy(code, r->code, 5);
+        char code[5], t[200]; memcpy(code, r->code, 5);
         r->used = 0;
-        say(code, why);
+        // How it went, to spot rooms where the server and a Miyoo compute something differently (0147): "differed" should be 0,
+        // and copies about one per arrival plus a few for people who were gone for a while. Never addresses
+        snprintf(t, sizeof t, "%s after %d minutes: %d arrivals, %d copies of the whole game sent, games that differed: %d", why, (int)((now_s() - r->opened) / 60), r->arrivals, r->net.copies, r->net.differ);
+        say(code, t);
     }
 }
 
@@ -109,7 +114,7 @@ static ParkRoom *room_of(const struct sockaddr_in *a, Client **out) {
     return NULL;
 }
 
-// TODO(after #188), known and low risk (only people with the family key can do any of it):
+// TODO, known and low risk (only people with the family key can do any of it):
 // - a ticket is good for its 4 hours and can be shown many times, so the opener's ticket can open its room again after it
 //   closed (same RID). Fix: remember closed RIDs until their tickets run out.
 // - coming back from a new address finds the seat by the device's id, a number the Miyoo picks. Fix: an id the server hands out.
@@ -131,9 +136,8 @@ static void got_ticket(const struct sockaddr_in *from, const Ticket *t, double n
         memset(r, 0, sizeof *r);
         r->used = 1; memcpy(r->code, info.code, 5); r->rid = info.rid; r->opened = r->heard = now; r->next_num = 1;
         uint32_t seed = (uint32_t)time(NULL) * 2654435761u ^ info.rid;
-        // TODO(after #188): a host seat with no person, and the one who opened the room leads the lobby (net_host_server() or similar)
-        net_host(&r->net, room_send, r, SERVER_CHR, t->game >= 0 && t->game < game_count ? t->game : 0, seed);
-        r->net.patient = 1; // decision 0147: wait as long as Far away with two people does, so a hotspot's short stops lose fewer presses
+        net_host_server(&r->net, room_send, r, t->game >= 0 && ((t->game & ~ENDLESS) < PARTY || t->game == PARTY) ? t->game : PARTY, seed); // no seat of its own; waits LATE_MAX for late buttons (0147).
+            // Not "<= PARTY": PARTY | ENDLESS would make room.c's choose() read games[PARTY], past the list. No picker offers an endless Party Mode; it becomes plain PARTY
         say(r->code, "opened");
     }
     Client *c = NULL;
@@ -146,6 +150,7 @@ static void got_ticket(const struct sockaddr_in *from, const Ticket *t, double n
         Client *old; ParkRoom *other = room_of(from, &old);
         if (other && other != r) old->used = 0;
         if (c->used) c->num = r->next_num++; // a new address gets a new number, so nothing for the old one reaches it
+        r->arrivals++;
         say(r->code, info.opener ? "the opener is here" : "someone joins"); // never people's addresses in the log
     }
     c->used = 1; c->addr = *from; c->heard = now; c->id = t->id;
@@ -177,7 +182,7 @@ static void tick_rooms(double now) {
         for (int k = 0; k < CLIENTS; k++) if (r->c[k].used && now - r->c[k].heard > FORGET_SECONDS) r->c[k].used = 0;
         if (now - r->heard > EMPTY_SECONDS) { close_room(r, "closed: empty"); continue; }
         if (now - r->opened > ROOM_HOURS * 3600) { close_room(r, "closed: too old"); continue; }
-        net_tick(&r->net, 0); // TODO(after #188): the server presses nothing; the opener's lobby choices come in their own buttons
+        net_tick(&r->net, 0); // the server presses nothing; the boss's removals it carries out by itself (net.c)
     }
 }
 
@@ -217,7 +222,7 @@ int main(void) {
     if (sock >= 0) { fcntl(sock, F_SETFL, O_NONBLOCK); setsockopt(sock, SOL_SOCKET, SO_RCVBUF, &big, sizeof big); setsockopt(sock, SOL_SOCKET, SO_SNDBUF, &big, sizeof big); }
     if (sock < 0 || bind(sock, (struct sockaddr *)&a, sizeof a)) { perror("bind"); return 1; }
     signal(SIGTERM, stop); signal(SIGINT, stop);
-    printf("Park server: UDP %s:%d, at most %d rooms, version %d\n", inet_ntoa(a.sin_addr), port, max_rooms, PARK_VERSION); fflush(stdout);
+    printf("Park server: UDP port %d, at most %d rooms, version %d\n", port, max_rooms, PARK_VERSION); fflush(stdout); // never an address in the log (public repo)
 
     const double frame = 1.0 / 60;
     double next = now_s(), last_status = 0, last_report = now_s();
