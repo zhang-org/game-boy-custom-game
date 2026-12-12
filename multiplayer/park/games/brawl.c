@@ -189,12 +189,12 @@ static void move(Brawl *g, Match *m, int p) {
 static int untouchable(const Man *v) { // just back, on the cloud, rolling, or just grabbed the edge
     return v->safe || v->cloud || (v->roll && v->roll > ROLL_T - ROLL_SAFE) || (v->hang && v->hang <= HANG_SAFE);
 }
-static void block(Brawl *g, Match *m, int p, int dmg, int face) { // a hit on the shield: it shrinks, and you slide back a little
+static void block(Brawl *g, Match *m, int p, int by, int dmg, int face) { // a hit on the shield (by: who hit it, -1 none): it shrinks, and you slide back a little
     Man *q = &g->man[p];
     q->shield -= dmg * SHIELD_HIT;
     q->vx = face * 300;
     effect(g, m, FX_SPARK, q->x / ONE + face * 4, q->y / ONE - 8, p, face);
-    if (q->shield > 0) { sfx(m, SFX_PADDLE, EVERYONE); return; }
+    if (q->shield > 0) { sfx(m, SFX_PADDLE, p); if (by >= 0 && by != p) sfx(m, SFX_PADDLE, by); return; } // only for the two involved (0137): jab spam on a shield doesn't ping on 10 Miyoos
     q->shield = 0; q->guard = 0; q->dizzy = DIZZY; q->vy = -500; q->ground = 0; // broken: dizzy for a moment
     effect(g, m, FX_BIG, q->x / ONE, q->y / ONE - 8, p, face);
     sfx(m, SFX_CRUMBLE, EVERYONE);
@@ -245,7 +245,7 @@ static void step_hits(Brawl *g, Match *m) {
             if (abs(v->x / ONE - hx) > h->hw + 5 || v->y / ONE - 14 > hy + h->hh || v->y / ONE < hy - h->hh) continue;
             q->hitmask |= 1 << o;
             int face = h->both ? (v->x > q->x ? 1 : v->x < q->x ? -1 : q->face) : q->face; // "both": away from you
-            if (v->guard) { block(g, m, o, dmg, face); continue; }
+            if (v->guard) { block(g, m, o, p, dmg, face); continue; }
             if (q->atk == AT_JAB) { q->chain = q->chain_t && q->chain < 2 ? q->chain + 1 : 1; q->chain_t = COMBO; } // jabs that land chain
             else if (q->atk == AT_FIN) { q->chain = 3; q->chain_t = 40; } // shows "3 hits!" a moment
             knock(g, m, o, p, dmg, base, grow, h->angle, face, freeze, q->boost);
@@ -261,7 +261,7 @@ static void step_hits(Brawl *g, Match *m) {
             Man *v = &g->man[o];
             if (o == b->by || !in_play(g, m, o) || mates(m, o, b->by) || untouchable(v) || abs(v->x / ONE - x) > 7 || y < v->y / ONE - 15 || y > v->y / ONE + 1) continue;
             hit = 1;
-            if (v->guard) { block(g, m, o, 4, b->vx > 0 ? 1 : -1); continue; }
+            if (v->guard) { block(g, m, o, b->by, 4, b->vx > 0 ? 1 : -1); continue; }
             knock(g, m, o, b->by, 4, 240, 2, 236, b->vx > 0 ? 1 : -1, 0, 0); // only a little push: snowballs are no way to win
         }
         if (!hit && y > FLOOR_Y && x > g->left && x < g->right) hit = 1;
@@ -420,7 +420,7 @@ static void step_man(Brawl *g, Match *m, int p) {
         }
         if (q->shield > 0) {
             q->guard = 1; q->want_a = 0; q->atk = AT_NONE;
-            if (--q->shield <= 0) block(g, m, p, 0, 0); // held too long: it breaks
+            if (--q->shield <= 0) block(g, m, p, -1, 0, 0); // held too long: it breaks
             q->vx = q->vx > FRICT ? q->vx - FRICT : q->vx < -FRICT ? q->vx + FRICT : 0;
             if (q->y == FLOOR_Y * ONE && on_floor(g, q->x)) q->vx = clampi(q->x + q->vx, g->left * ONE, g->right * ONE) - q->x; // a hit on the shield never slides you off the floor
             move(g, m, p);

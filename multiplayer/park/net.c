@@ -122,6 +122,8 @@ static void host_receive(Net *n, int from, const Up *u) {
     int seat = seat_of(n, from, u), again = u->type == INPUT || (u->type == HELLO && u->count);
     for (int p = MAXP - 1; p > 0; p--) if (!n->peer[p].used) free = p;
     for (int p = MAXP - 1; p > 0; p--) if (!n->peer[p].used && !n->live.seat[p].on) free = p; // rather a seat without a CPU in it
+    const Room *lr = &n->live; // a CPU that plays the game starting now ("starts in 3...", the teams screen) keeps its seat: they wait for the start to be over (0145)
+    if (free && lr->seat[free].on && lr->seat[free].cpu && !lr->seat[free].late && ((lr->phase == LOBBY && lr->starting) || lr->phase == TEAMS)) free = -1;
     if (seat < 0) return;
     if (u->type == BYE) { if (seat) n->peer[seat].used = 0; return; }
     for (int i = 0; i < 16 && !seat && u->id; i++) if (n->out[i] == u->id) {
@@ -130,6 +132,7 @@ static void host_receive(Net *n, int from, const Up *u) {
     }
     if (!seat) {
         if (u->type != HELLO) return;
+        if (free < 0) return; // no answer yet: they knock again every 12 frames
         // a seat someone just left stays empty until everyone has seen them go
         if (free && row(n, n->livef - 1)->present >> free & 1) return;
         if (!free) { fill_down(&d, FULL, 0); n->send(n->ctx, from, &d, offsetof(Down, rows)); return; } // only 10 is full: never because of the game (0145)

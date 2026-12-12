@@ -1,5 +1,6 @@
 // Curling, like real curling (0134): two teams, red and blue, 1 against 1 or 2 against 2 (2 or 4 people), seen from above.
 // Every end each team slides 4 stones, the teams taking turns (1 v 1: 4 stones each; 2 v 2: 2 each, one after the other: each throws 2 in a row, the teams still taking turns).
+// Someone who leaves in 2 v 2: their teammate throws the rest of their stones, also the one they were about to throw.
 // On your turn: up and down aim, left and right pick the curl (very strong, strong and plain left, straight, and the same
 // to the right: 7 choices). A dotted line shows where the stone goes, bending with the curl, with an arrow at its end.
 // Hold A: a marker runs out along the line and back (slower since 0134), and where it is when you let go is where the stone
@@ -173,7 +174,14 @@ static void throw_stone(Curl *g, Match *m) {
 
 static void aim_step(Curl *g, Match *m) {
     int p = g->thrower;
-    if (!m->here[p]) { next_turn(g, m); return; }
+    if (!m->here[p]) { // they left on their turn: a teammate throws this stone (2 v 2), else it's skipped
+        int q = thrower_for(g, m, g->turn);
+        if (q < 0) { next_turn(g, m); return; }
+        g->thrower = p = q; g->t = 0;
+        g->aim = g->power = g->charging = g->sweep = g->still = g->curl = 0; g->dir = 1; g->sliding = -1;
+        sfx(m, SFX_SELECT, p);
+        return;
+    }
     if (!g->charging) {
         if (m->held[p] & BTN_UP) g->aim = clampi(g->aim - 1, -AIMMAX, AIMMAX);
         if (m->held[p] & BTN_DOWN) g->aim = clampi(g->aim + 1, -AIMMAX, AIMMAX);

@@ -9,7 +9,7 @@
 // (.add_up, .balance). The game starts on a pick screen: everyone picks who on the other team they want to play, a pick makes a pair at once
 // (first come). A pick that loses the race (the same frame: the lower seat wins it, or a press after the one you point at was taken) does nothing
 // but a miss sound: your cursor stays and you pick again, never someone you didn't point at. When only CPUs are left they pair up by themselves, the
-// last two pair by themselves, and seat 0 (the host's powers) can hold A to pair the rest at random. Someone left over because people left gets a
+// last two pair by themselves, and whoever has the host's powers (m->boss, 0145) can hold A to pair the rest at random. Someone left over because people left gets a
 // CPU playing for one who left on the other team. Then every pair plays one match at its own table, all at the same time (a Table each, the 1 v 1
 // game above). After your match Left/Right shows the other tables. A match won is +1 for the team; equal wins: more points over the whole team wins
 // (m->score = wins * 4096 + points), still equal: a tie. Someone who leaves or is removed mid-match: a CPU finishes it for them (Table.bot), it counts.
@@ -77,7 +77,7 @@ typedef struct {
 #define TABLES 5 // teams: at most 5 against 5
 enum { PICK, INTRO, MATCHES }; // teams: the pick screen, "Get ready" at your table, the matches. Without teams it's MATCHES at once
 typedef struct {
-    int32_t stage, timer, tables, hold; // hold: frames seat 0 has held A on the pick screen
+    int32_t stage, timer, tables, hold, holder; // hold: frames the boss (m->boss) has held A on the pick screen; holder: that boss (a new boss starts again)
     int8_t table[MAXP];  // each seat's table, -1: none (yet)
     int8_t cur[MAXP];    // the pick screen: whom on the other team they point at (a seat)
     int8_t watch[MAXP];  // after their match: the table they watch, -1: their own
@@ -91,7 +91,7 @@ typedef struct {
 #define FAST 0x8000      // room.c's DEMO_SKIP: the how-to skips the pick screen and the "Get ready"
 #define PICK_WAIT 20     // the pick screen ignores buttons this long: a press left over from before
 #define JUMP_WAIT (LAG_MAX + 2) // after the cursor moved by itself, A misses this long: the press may have been made at whom it was on
-#define HOLD_PAIR 90     // seat 0 holds A this long: the rest are paired at random (like the room's HOLD_GO)
+#define HOLD_PAIR 90     // the boss (m->boss) holds A this long: the rest are paired at random (like the room's HOLD_GO)
 #define INTRO_FRAMES 90
 #define WIN_SCORE 4096   // m->score in teams: wins * WIN_SCORE + points
 
@@ -652,7 +652,9 @@ static void pick_step(Pong *P, Match *m) {
         }
         if (b & (BTN_UP | BTN_DOWN)) { int to = next_free(P, m, them, at, b & BTN_UP ? -1 : 1); if (to >= 0 && to != at) { P->cur[p] = to; sfx(m, SFX_SELECT, p); } }
     }
-    if (m->here[0] && m->held[0] & BTN_A && m->tick >= PICK_WAIT && (P->hold || m->pressed[0] & BTN_A)) P->hold++; else P->hold = 0; // only a new press
+    int boss = m->boss >= 0 && m->boss < MAXP ? m->boss : 0; // the host's powers (0145), not seat 0: the room starter may not even know the game
+    if (boss != P->holder) { P->hold = 0; P->holder = boss; } // the powers moved: the new boss starts with a new press
+    if (m->here[boss] && m->held[boss] & BTN_A && m->tick >= PICK_WAIT && (P->hold || m->pressed[boss] & BTN_A)) P->hold++; else P->hold = 0; // only a new press
     if (P->hold >= HOLD_PAIR) pair_rest(P, m);
     int red = free_on(P, m, 0), blue = free_on(P, m, 1);
     if (red == 1 && blue == 1) pair_rest(P, m); // no choice left
@@ -952,9 +954,9 @@ static void draw_pick(const Pong *P, const Match *m, int me) {
     else if (mine && other(m, me, P->cur[me]) && !free_(P, m, P->cur[me])) snprintf(t, sizeof t, "%s is taken: pick again!", names[m->who[P->cur[me]]]); // they lost the race
     else snprintf(t, sizeof t, mine ? "Who do you want to play?" : "Everyone picks who they play");
     text(120, 157, t, YELLOW);
-    if (P->hold) { rect(70, 147, 100, 3, RGB(16, 24, 72)); rect(70, 147, P->hold * 100 / HOLD_PAIR, 3, RGB(48, 200, 88)); } // seat 0 holds A: the rest at random
-    if (mine) ui_hint(!me && left > 2 ? "A: Play them  Hold A: Pair all  +: Choose" : "A: Play them  +: Choose");
-    else if (!me && left > 1) ui_hint("Hold A: Pair the rest at random");
+    if (P->hold) { rect(70, 147, 100, 3, RGB(16, 24, 72)); rect(70, 147, P->hold * 100 / HOLD_PAIR, 3, RGB(48, 200, 88)); } // the boss holds A: the rest at random
+    if (mine) ui_hint(me == m->boss && left > 2 ? "A: Play them  Hold A: Pair all  +: Choose" : "A: Play them  +: Choose");
+    else if (me >= 0 && me == m->boss && left > 1) ui_hint("Hold A: Pair the rest at random");
     else ui_hint("Waiting for the others to pick");
 }
 static void draw(const void *state, const Match *m, int me) {

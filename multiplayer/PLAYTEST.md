@@ -4,15 +4,15 @@ For Adam and Charly. Bots found what was broken or unfair; only you can tell if 
 
 ## First: does it connect?
 
-1. **Nearby** (both in one room): one hosts, the other joins. Nothing needs Wi-Fi.
-2. **Far away** (each at home): both Miyoos on Wi-Fi first (Onion's Settings). The host picks Far away and reads out the code.
-3. Back in the lobby, play **Party Mode** with 3 games.
+1. **Nearby** (both in one room): one opens a room, the other joins. Nothing needs Wi-Fi.
+2. **Far away** (each at home): both Miyoos on Wi-Fi first (Onion's Settings). Whoever opens the room picks Far away and reads out the code.
+3. Back on the park map, press A at the game cabinet and play **Party Mode** with 3 games.
 4. Press START in a room, and leave. Then join again.
 5. Short press on POWER in a room: tell Claude what happens. It probably ends the room.
 
 ## Alone, with CPUs
 
-Open a room, go Up into the characters and press A on some of them. Then Start.
+Open a room, press A at the game cabinet in front of the tree, choose CPUs and press A on some characters. Then Start.
 
 - Is it clear how to add a CPU, without reading this?
 - Which CPUs are too good, too bad or odd? Since version 12 a first-time player should beat a CPU about half the time.
@@ -22,7 +22,7 @@ Open a room, go Up into the characters and press A on some of them. Then Start.
 
 | Game | What to judge |
 |---|---|
-| Ping Pong | Can you return a perfect A serve now? Is it fun when both are good? Is a match to 5 about 1.5 to 2 minutes? |
+| Ping Pong | Can you return a perfect A serve now? Is it fun when both are good? Is a match to 5 about 1.5 to 2 minutes? (With 3 or more people it's teams since version 24: see "New in version 24".) |
 | Snow Fort | Do the dots that show your throw help, or make it too easy? Does the blizzard come too early? |
 | Stop the Clock | It's silent on purpose. Tense or dull? Walk onto someone else's button in round 2 or 3: does it stop their clock early, and does their bottom line say who did it? |
 | Red Light, Santa | Running against sneaking: is either always better? Is the bell fun? |
@@ -45,7 +45,12 @@ Open a room, go Up into the characters and press A on some of them. Then Start.
 ## New in version 24
 The park map is the lobby (decision 0145). Only a few things here need more than one Miyoo:
 1. **A full room:** with 10 real people in a room (no CPUs), an 11th Miyoo presses "Join a room". It should say the room is full. With 9 people and a CPU, the 10th person takes the CPU's seat (a puff of snow) and gets in. Bots can't test 11 Miyoos, so only you can.
-2. **CPU tags in a crowd:** add many CPUs and let them walk round the cabinet. CPUs standing close share one tag ("CPU x2", "CPU x3"). Is "PLAY" on the cabinet still easy to see? Can you tell who is a CPU?
+2. **CPU tags in a crowd:** add many CPUs and let them walk round the cabinet. CPUs standing close share one tag ("CPU x2", "CPU x3"), and tags step aside or up so they never cover each other or the cabinet. Is "PLAY" on the cabinet still easy to see? Can you tell who is a CPU?
+3. **Ping Pong with 3, 5 and 10 people** (decision 0146): with 3 a CPU joins so it's 2 v 2, with 5 it's 3 v 3. First a pick screen: everyone picks whom on the other team they play, first come (a pick that lost the race is just a miss sound, pick again). Whoever picked the game can hold A to pair the rest. Then every pair plays its own match at once; after yours, Left/Right watches the others. Results: matches won per team, each person's "won 5-3" or "lost 2-5". With 2 people it's still plain 1 v 1.
+4. **Curling 2 v 2, someone leaves mid-end:** in 2 v 2 each of you throws 2 stones in a row (R1 B1 R1 B1 R2 B2 R2 B2). Leave with one Miyoo in the middle of an end, also while aiming: the teammate throws the rest.
+5. **Snow Brawl Up+B:** on the ground press Up+B, then Up+B again in the air: the second does nothing. You get it back after landing, a hit or the edge grab.
+6. **Present Stack's look:** every cell is its own bevelled block with a thick outline round the whole shape, in your color; the "next" preview too. Easy to read?
+7. **Snow Volleyball's picture** in the game list is new. Does it look like the game?
 
 ## Listen
 
@@ -62,15 +67,15 @@ Nobody has heard the new songs and sounds yet. Which ones are too loud, ugly or 
 2. **"Who are you?" in a room:** B now opens the menu to leave. Closing that menu with B must not give up your character.
 3. **Results:** keep tapping A when a game ends. Can everyone still read the points? After any game, A on Start! plays it again.
 4. **Paint the Snow and Hot Present:** walk diagonally, let go, and throw. It should go diagonally.
-5. **Nothing happens by itself:** in Ping Pong, don't serve for 2 minutes. It should just wait.
+5. **Nothing happens by itself:** in Ping Pong with 2 people, don't serve for 2 minutes. It should just wait.
 6. **START in a game** pauses it for both. The other one sees who paused. Try it while holding A for a smash, as the host and as the one who joined.
 7. **Lost connection:** walk far away with one Miyoo, or turn it off in the middle of a game. After 2 seconds the other one says "Waiting for...". Come back (after turning it off: join the same room again). You should have your place and score, after 3-2-1. Too fast, too slow, too often?
 8. **The third time in one game** a CPU plays for you until you are back. Is it clear who is played by a CPU?
-9. **The host's START menu:** "Someone can't play?" Try all three choices. Are the words clear?
-10. **Results:** everyone presses A now. Annoying or nice?
+9. **The boss's START menu** (since version 24 the boss is whoever picked the game, not the one who opened the room): "Someone can't play?" is only there in a game, from the 3-2-1 to the results. Try all three choices. Are the words clear?
+10. **Results:** since version 24 only the boss chooses; everyone else just waits. Annoying or nice?
 11. **Records:** Y on the Multi-player menu (SELECT before version 12), then L and R: endless games and wins. Y shows the top 5 in the game list and the lobby.
-12. **Wishes:** as the one who joined, press A in the lobby, look through the games and press A on one. Does the host see your face on it, and "Wish:" at the top of the lobby? Press A again to take it back.
-13. **Holding A:** as the host, be ready on a how-to while the other one isn't, then hold A. A bar fills and it asks if you're sure. Is 1.5 seconds right?
+12. **Wishes:** while someone else is at the game cabinet, press A at it too (or START, Games), look through the games and press A on one. Does the picker see your face on it, and "Wish:" at the top of the cabinet's menu? Press A again to take it back.
+13. **Holding A:** as the boss (whoever picked the game), be ready on a how-to while the other one isn't, then hold A. A bar fills and it asks if you're sure. Is 1.5 seconds right?
 14. **CPUs:** go Up to the characters, press R, then L.
 15. **Room code:** A goes to the next number. Does it feel natural?
 16. **Leave a room and press "Join a room":** the cursor should go to that room by itself.
@@ -111,7 +116,7 @@ Everything below was tuned with bots only. **The big question for every game: do
 25. **Road Crossing** (Endless): a first-timer should reach about 30 to 50 lanes. Put the Miyoo down while CPUs play: after 3 s you stop costing hearts.
 
 **Music, Settings and buttons**
-- **SELECT** anywhere (menus, lobby, in a game): the music stops or starts, and a small "♪ Off"/"♪ On" tag shows in the bottom right for about a second. The game itself must not notice: SELECT in the middle of Ping Pong does nothing to your paddle. Only your Miyoo goes quiet.
+- **SELECT** anywhere (menus, lobby, in a game): the music stops or starts, and a small "♪ Off"/"♪ On" tag shows for about a second, in the bottom line left of the hints, or at the top right when the hints are too wide. The game itself must not notice: SELECT in the middle of Ping Pong does nothing to your paddle. Only your Miyoo goes quiet.
 - **Settings:** the 4th card on the Multi-player screen, and "Settings" in the START menu in a room or a game. Try music off, sound effects off, and both volumes (Left/Right, or A for louder). Turn the Miyoo off and on: the settings must still be there.
 - **Settings in a game:** START (the game pauses for everyone and says who paused), Settings, change the volume, B, then START: the game goes on with the 3-2-1 as before. "Change who you are" is grey there ("In the lobby").
 - **Settings in the lobby:** "Change who you are" puts you on "Who are you?", like B does.
@@ -123,8 +128,8 @@ Everything below was tuned with bots only. **The big question for every game: do
 From Adam's second feedback round (decision 0130). Again tuned with bots only: say "too strong" or "too weak" for the CPUs, and "too easy" or "too hard" for the Together games with many people.
 
 **Menus and buttons**
-1. **START on a how-to page** opens the START menu (Settings, Back to the lobby...), and no longer skips. The bottom line says "A: Next  START: Menu". The host still skips by holding A.
-2. **Teams button** in the lobby: press A on it a few times. It reads "No teams", "Random teams", "Choose teams", and all four buttons stay on the screen.
+1. **START on a how-to page** opens the START menu (Settings, Back to the park...), and no longer skips. The bottom line says "A: Next  START: Menu". Whoever picked the game (the boss) still skips by holding A.
+2. **Teams button** in the game cabinet's menu: press A on it a few times. It reads "No teams", "Random teams", "Choose teams", and all four buttons stay on the screen.
 3. **Jump Rope** is gone from the game list.
 
 **Games**
@@ -149,12 +154,12 @@ From Adam's second feedback round (decision 0130). Again tuned with bots only: s
 From Adam's fourth feedback round (decision 0134). Tuned with bots only again: for the CPUs say "too strong" or "too weak" (a first-timer should win about half), and "keep", "fix" or "drop" for every changed game. Nothing has run on a Miyoo yet.
 
 **Menus**
-1. **Play again:** finish any single game (not Party Mode). In the bottom line the host has "Play again" and "Back to the lobby": Left/Right picks, A chooses, B takes it back. It starts on Back to the lobby. A guest sees "A: Ready  Next: ..." with the host's choice. Play again starts the same game at the how-to, with the same people, CPUs and teams (also the CPU that evened the teams). Next time the choice is already on Play again.
+1. **Play again:** finish any single game (not Party Mode). In the bottom line the boss (whoever picked the game, since version 24) has "Play again" and "Back to the park": Left/Right picks, A asks a second time ("This is for everyone."), A again chooses, B takes it back. It starts on Play again. Only the boss chooses; everyone else sees "Next: ..." with the boss's choice and presses nothing. Play again starts the same game at the how-to, with the same people, CPUs and teams (also the CPU that evened the teams). Next time the choice is already on Play again.
 2. **Skip by holding A:** on a how-to, teams or results page, whoever picked the game (the host before version 24) holds A until the green bar is full: it goes on at once, no "are you sure?". (START, "Don't wait any longer" still asks.)
 3. **Button delay:** on far away or a slow hotspot, the games below that judge timing (Ping Pong, Stop the Clock, Curling, Volleyball) should feel as on one Miyoo. Snow Brawl doesn't correct for it: say if it feels slow.
 
 **Versus**
-4. **Ping Pong:**
+4. **Ping Pong** (1 v 1; for 3 or more see "New in version 24"):
    - It is in Christmas Park's arena now: dark TV hall, banner, your names on the bar at the top, a LIVE light that blinks, camera flashes in the far stands, the family on the side stands, one filming behind the TV camera bottom right.
    - Stand still where a plain ball comes: the automatic swing comes just before the ball reaches you, later than before, also far left and far right. Does it feel like Christmas Park's?
    - Hold A as the ball passes: "Too late! Weak return" only once it is clearly past you.
@@ -170,14 +175,14 @@ From Adam's fourth feedback round (decision 0134). Tuned with bots only again: f
    - Hold Right, then A: a forward tilt. Hold Up, then A: a hit in an arc over your head. Hold Down, then A: a low kick.
    - Let go of the d-pad, then press Right and A together: a forward smash. Keep holding A: crouch, meter and arrow; it swings when you let go or when full. Up+A together: up smash; Down+A together hits both sides.
    - In the air: A alone hits all round you, Right/Up/Down with A the forward, up and down aerials. Do they reach farther than before?
-   - Up on the d-pad no longer jumps; X or Y jumps (twice). Up+B lifts you clearly higher than a jump.
+   - Up on the d-pad no longer jumps; X or Y jumps (twice). Up+B lifts you clearly higher than a jump, once per time in the air, also from the ground; you get it back after landing, a hit or the edge grab (version 24).
    - B throws at once; you can throw again soon, but never two of yours in the air.
    - Hit someone: their percent pops up big next to them, on your screen. Get hit: your own percent pops up.
    - Down on a thin platform drops through.
    - The how-to no longer mentions shield (L/R) and roll; they still work.
 7. **Curling** (like real curling), 1 v 1, then 2 v 2:
    - Only on the Teams tab now, at most 4 people. With 3 a CPU joins so it's 2 v 2; the teams button is gone (always random, even teams).
-   - Only red and blue stones, yours with a white ring. 2 ends of 8 stones, the teams taking turns; in 2 v 2 you and your teammate alternate. Dots in the bottom bar show the stones left.
+   - Only red and blue stones, yours with a white ring. 2 ends of 8 stones, the teams taking turns; in 2 v 2 each of you throws 2 stones in a row (R1 B1 R1 B1 R2 B2 R2 B2). Dots in the bottom bar show the stones left.
    - The box at each end's start: "End 1 of 2", then who throws last.
    - Left/Right: 7 curls, Very strong left to Very strong right. The power marker moves slower.
    - Scoring: a white circle through the other team's best stone, "+1" on each of yours inside it, "Charly: 2 points!", "A tie: no points" or "Nobody in the rings". Next end the team that didn't score throws last.

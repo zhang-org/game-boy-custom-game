@@ -47,6 +47,9 @@ typedef struct {
                             // 0 to 6 for people (the host raises it on a slow connection, for everyone the same). Part of the synced frame, the same on every Miyoo,
                             // so step() may use it like the buttons. Use it to judge timing fairly ("was A on time?"), see LAG below. Never use it for anything else
     int32_t endless;        // 1: the endless version (only if the game has .endless). Everyone together, no goal and no time limit
+    int32_t boss;           // the seat with the host's powers (0145: who picked the game, or the next one by seat when they drop), set by the room
+                            // before every step. A game screen that one person moves on (Ping Pong's "Hold A: Pair the rest") listens to this seat.
+                            // It may not be in the game (m->here[boss] 0): then nobody has that power. 0 in the how-to's demo
     // the game writes these
     int32_t score[MAXP];    // versus: higher is better, equal is a shared place. Keep it right at all times: if people leave, it counts
     int32_t shown[MAXP];    // the number next to each place on the results page, when the GameDef has .shows = SHOWS_NUMBER, SHOWS_TIME or SHOWS_SECONDS.

@@ -15,8 +15,8 @@
 #include "../park.h"
 
 enum { ROWS = 17, COLS = 21, CELL = 8, TOP = 16, TIME = 100 * 60, FAST = 25 * 60, FLASH = 26, FLY = 40, SPILL = 60, WAIT = 14, LOCK = 30, OFF = 6, DANGER = 3 };
-enum { SHAPES = 7, BOW = 256, MOVES = 10 }; // MOVES: so many moves and turns on the ground put off the landing, until it gets lower
-// A cell in the sleigh: 0 is empty, else seat + 1, plus the sides where its present goes on (16 left, 32 right, 64 up, 128 down), plus BOW.
+enum { SHAPES = 7, MOVES = 10 }; // MOVES: so many moves and turns on the ground put off the landing, until it gets lower
+// A cell in the sleigh: 0 is empty, else seat + 1, plus the sides where its present goes on (16 left, 32 right, 64 up, 128 down): no outline between them.
 typedef struct { int32_t x, y, shape, turn, next, fall, lock, moves, repeat, wait, home, soft, drop, low; } Piece; // low: the lowest y it has been at. wait: frames until the next one appears. drop: UP waits until left and right are let go
 typedef struct { int32_t t, x, y, w, from; } Landing; // the last landing, for the picture
 typedef struct { int32_t t, y, seat; } Packed;
@@ -37,7 +37,7 @@ typedef struct {
     int32_t most, most_by;          // the most rows packed at once, and whose present did it (seat + 1, 0: they tumbled in), for the fun line (0140)
 } Stack;
 
-// Our presents: the 7 classic shapes of 4. size: the square they turn in. The first cell has the bow
+// Our presents: the 7 classic shapes of 4. size: the square they turn in
 enum { I_SHAPE, O_SHAPE, T_SHAPE, S_SHAPE, Z_SHAPE, J_SHAPE, L_SHAPE };
 static const struct { int8_t size, n, at[4][2]; } shapes[SHAPES] = {
     { 4, 4, { { 1, 1 }, { 0, 1 }, { 2, 1 }, { 3, 1 } } }, // I: 4 in a row
@@ -82,7 +82,7 @@ static uint16_t look(const Piece *p, int seat, int i) { // what cell i of a piec
         if (b == y) v |= a == x - 1 ? 16 : a == x + 1 ? 32 : 0;
         if (a == x) v |= b == y - 1 ? 64 : b == y + 1 ? 128 : 0;
     }
-    return (uint16_t)(i ? v : v | BOW);
+    return (uint16_t)v;
 }
 
 static const int8_t lucky[12] = { I_SHAPE, I_SHAPE, O_SHAPE, O_SHAPE, T_SHAPE, T_SHAPE, S_SHAPE, Z_SHAPE, J_SHAPE, J_SHAPE, L_SHAPE, L_SHAPE }; // S and Z leave holes: they come half as often
@@ -197,7 +197,7 @@ static void tumble(Stack *g, Match *m) { // everything with a hole below it move
         return;
     }
     if (g->tumble == 2) sfx(m, SFX_CRUMBLE, EVERYONE);
-    for (int y = 0; y < ROWS; y++) for (int x = 0; x < g->cols; x++) { // presents that broke apart: cut the ribbon there
+    for (int y = 0; y < ROWS; y++) for (int x = 0; x < g->cols; x++) { // presents that broke apart: the outline between them is cut there
         uint16_t *c = &g->cell[y][x];
         if (*c & 16 && !(x && g->cell[y][x - 1] & 32)) *c &= (uint16_t)~16;
         if (*c & 32 && !(x < g->cols - 1 && g->cell[y][x + 1] & 16)) *c &= (uint16_t)~32;
@@ -284,7 +284,7 @@ static void step(void *state, Match *m) {
 // ---- the picture
 // A cell is its own block: a light top-left edge, a dark bottom-right edge. The sides where its present goes on (16 left, 32 right, 64 up, 128 down) have
 // no dark line, so a present's 4 blocks get one dark line around the whole shape. In 8 px cells a thin line in its own color sits between the blocks.
-static void draw_cell(int x, int y, int v, int s) { // s: 8 in the sleigh, 6 for "next" (4 beside a wide sleigh). The BOW bit is not drawn (0145: no ribbons, no bows)
+static void draw_cell(int x, int y, int v, int s) { // s: 8 in the sleigh, 6 for "next" (4 beside a wide sleigh)
     int seat = (v & 15) - 1, color = seat_color[seat], low = seat_shade[seat], dark = RGB(24, 16, 40);
     int l = !(v & 16), r = !(v & 32), u = !(v & 64), d = !(v & 128), big = s > 5; // l, r, u, d: 1 where the present ends
     int a = x + l, b = y + u, w = s - l - (r || big), h = s - u - (d || big); // the block inside its lines
@@ -467,8 +467,8 @@ static void draw(const void *state, const Match *m, int me) {
 // ---- for the menus
 static void icon(int x, int y, int tick) { // a present falls into the last gap
     static const struct { int8_t x, y; int16_t v; } at[12] = {
-        { 0, 12, 3 | 32 | BOW }, { 1, 12, 3 | 16 }, { 5, 12, 2 | 128 }, { 0, 20, 1 | 32 }, { 1, 20, 1 | 16 | 32 | BOW }, { 2, 20, 1 | 16 }, { 4, 20, 2 | 32 }, { 5, 20, 2 | 16 | 64 | BOW },
-        { 2, 0, 4 | 32 }, { 3, 0, 4 | 16 | 32 | 128 | BOW }, { 4, 0, 4 | 16 }, { 3, 8, 4 | 64 } };
+        { 0, 12, 3 | 32 }, { 1, 12, 3 | 16 }, { 5, 12, 2 | 128 }, { 0, 20, 1 | 32 }, { 1, 20, 1 | 16 | 32 }, { 2, 20, 1 | 16 }, { 4, 20, 2 | 32 }, { 5, 20, 2 | 16 | 64 },
+        { 2, 0, 4 | 32 }, { 3, 0, 4 | 16 | 32 | 128 }, { 4, 0, 4 | 16 }, { 3, 8, 4 | 64 } };
     int t = tick % 96, fall = clampi(t / 4 - 4, 0, 12);
     rect(x, y, 48, 32, RGB(32, 40, 96));
     for (int i = 0; i < 12; i++) draw_cell(x + at[i].x * 8, y + at[i].y + (i > 7 ? fall : 0), at[i].v, 8);
