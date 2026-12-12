@@ -28,3 +28,15 @@ play one-on-one matches. Lines marked *(default)* are choices the agent made to 
 - CPU vs CPU matches play for real (the CPU is the same as today's). Someone who drops gets the usual pause and choices
   (0127); a CPU standing in plays their match.
 - `PARK_VERSION` goes up (24 here; whichever of this and 0145 merges second takes 25).
+
+## Adam's answers to the review (2026-12-12)
+
+- **Results keep the words:** always "won 5-3" / "lost 2-5", never "W 5-3" or a bare "5-3". Ping Pong makes the name column
+  narrower (or shortens names) instead.
+- **A pick that lost the race does nothing:** a miss sound, the cursor stays, you pick again. Never paired with someone
+  you didn't point at.
+- **Ping Pong is in Party Mode and Team Party,** now that it fits 2 to 10.
+- **Someone leaves in the middle of a match:** a CPU finishes it for them, like other games' stand-ins, so the points
+  for the tiebreak stay fair. No forfeit.
+- *(agent's call)* Someone left without an opponent after people left gets a CPU opponent instead of sitting out. The
+  last free pair still pairs by itself. The room's 3-2-1 over the pick screen stays as it is.
